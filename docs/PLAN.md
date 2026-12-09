@@ -6,7 +6,7 @@ The owner's brief: the same game, rebuilt from scratch, far better in every way.
 the best looking and the fastest, with building and playing both better and a much bigger, better map. It must be
 built so that it does not repeat the first game's mistakes.
 
-This plan has fifteen parts:
+This plan has sixteen parts:
 1. What the first game taught us (the mistakes, with evidence).
 2. The rules that prevent each one.
 3. "1000x better", made measurable.
@@ -22,6 +22,7 @@ This plan has fifteen parts:
 13. Core first and bug-free, and working without the owner: the agent player.
 14. See everything flow and move: no magic, anywhere.
 15. Parts: the best possible design.
+16. The body designer: free-flowing, curved bodies made in the game.
 
 ---
 
@@ -903,4 +904,88 @@ Every part family meets all of this before it enters the catalogue.
   families, each with its design sheet.
 - **The Pickup slice (Phase 3):** the first proof. It reaches its real mass with no ballast, and every part on it
   meets the standard.
+
+---
+
+## 16. The body designer: free-flowing, curved bodies made in the game (owner, 2026-12-10)
+
+The owner's words: "We have to design a pickup, an SUV and a sports car. Why do we have to go to Blender to design
+parts specific to it? Our game should be able to design free-flowing bodies with curves and everything."
+
+They are right, and this follows from R1: **no vehicle's body is ever made outside the game.** The game carries a
+real surface designer, good enough for a sports car's curves. It is a core system of the builder with its own lab,
+held to the same bug-free gate.
+
+### 16.1 How a body is shaped
+
+This is the way car designers work, made playable.
+1. **Curves first.** Draw the side profile, plan and front section as smooth curves over optional reference images
+   the player loads (their own sketches or photos; nothing is shipped), with symmetry on. Points snap to the chassis:
+   wheel centres, the seat's eye point, the engine's top.
+2. **The surface follows.** The tool skins a smooth surface through the curve network.
+3. **Refine.** Refine it as a subdivision surface:
+   - push and pull a control cage;
+   - crease edges for sharp character lines;
+   - soften with fillets;
+   - add patches for wheel arches, scoops and vents.
+
+   Curvature is shown live (zebra stripes and a curvature colour map) so the surfaces can be made smooth to a
+   designer's standard.
+4. **Cut it into panels.** Draw split lines on the surface: bonnet, doors, wings, roof, tailgate, bumpers. Each
+   becomes a real panel with:
+   - a chosen material and thickness (steel, aluminium, glass fibre, carbon fibre, plastic);
+   - flanged edges;
+   - a real gap to its neighbours.
+
+   Openings are cut for glass, lamps, grilles and handles. Glazing takes any outline on the surface.
+5. **Hang and fix the panels as real parts.** Doors, bonnets and tailgates hang on placed hinges with latches, struts
+   and seals. Fixed panels bolt or bond to the frame at real fixing points.
+6. **Finish it.** Paint, two-tone, decals, trim, chrome and rubber from the material library (15.2). Wear and dirt
+   come from use.
+
+### 16.2 The body is physics, not decoration
+
+- **Mass:** each panel's mass is its area × thickness × density, so a carbon body really is lighter.
+- **Strength and damage:** panels are shells in the damage model (5.3a). They dent, crease and tear by their material
+  and thickness.
+- **Aerodynamics come from the shape itself.** Drag, lift and side force are computed from the actual surface, with a
+  fast surface-flow method validated against published drag coefficients for body types; no coefficient is typed in.
+  A spoiler's downforce, a pickup's drag and a sports car's lift come from what was drawn. The flow view (14.3) shows
+  the airflow.
+- **Collision:** the body collides as drawn, from the same surfaces (15.2, point 3).
+
+### 16.3 Beyond outer panels
+
+The same tools shape:
+- frames (tube frames and roll cages along splines; ladder frames from beams);
+- interiors (dashboards, consoles, door cards);
+- hulls for boats;
+- fuselages, cowlings and fairings for aircraft.
+
+A hull's buoyancy and an aircraft's drag come from its drawn shape too.
+
+### 16.4 Quality and speed
+
+- **Surface maths:** precise surface maths with adaptive tessellation, so curves stay smooth up close and cheap far
+  away.
+- **Generated detail:** panel gaps, edge rolls and flanges are generated with the bevels and materials of the
+  parts standard.
+- **Responsiveness:** editing stays interactive at 60 fps on the owner's Mac.
+
+### 16.5 Our ready-builts are made with it
+
+- **The vehicles:** the Pickup, the SUV, a sports car and every other ready-built body are designed in this tool, by
+  us, as players would design them.
+- **Clean room:** each is our own design to real proportions, never a copy of a real brand's car.
+- **Shared like any vehicle:** bodies are saved and shared as sub-assemblies, and players can mod and share them.
+
+### 16.6 In the roadmap
+
+- **Phase 2:** the body designer is a core system with a **body lab**:
+  - shape a car from curves;
+  - cut panels and hang doors;
+  - see its mass and drag;
+  - crash it.
+- **The vertical slice (Phase 3):** the Pickup's body is made in the body designer.
+- **Phase 5:** a sports car joins the ready-builts.
 
