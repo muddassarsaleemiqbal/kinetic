@@ -35,6 +35,8 @@ Two rules hold everywhere:
 | Computers | Luau programs on placed controllers with a cycle budget | Read only wired sensors; drive only wired outputs; buses with timing | A program reading the game's state directly |
 | Sound | Synthesised from each part's state | Firing, turbos, fans, hydraulics, tyres, wind, rain; rooms and distance | A recorded loop pitched up and down |
 | People on foot | A body that walks, climbs and uses tools with its hands | Reach, step height and strength limits | Interaction through a wall or across the vehicle |
+| Moving parts | Every rotating or sliding part is real geometry driven by its body's simulated angle and position | Shafts, joints, gears meshing at true ratio and tooth phase, belts, chains, propellers, rotors, fans, pumps, spools, rods, pistons; cutaways | An animation not driven by the solver; power through no placed part |
+| Flows seen | The flow view and live readouts draw the networks' own values | Electric pulses (current, voltage, phase), fluid particles (velocity, pressure, fluid), heat, signals and bus messages | A flow drawn where the solver has none, or at a speed it does not have |
 | The world | Traffic and infrastructure as real networks and routes | Grid, water and fuel supply that storms can break | A blackout or a jam scripted without a cause |
 
 **Sign-off:** the owner, or, while the owner is away, the next phase starts on this draft. Any change the owner asks

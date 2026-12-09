@@ -6,7 +6,7 @@ The owner's brief: the same game, rebuilt from scratch, far better in every way.
 the best looking and the fastest, with building and playing both better and a much bigger, better map. It must be
 built so that it does not repeat the first game's mistakes.
 
-This plan has thirteen parts:
+This plan has fourteen parts:
 1. What the first game taught us (the mistakes, with evidence).
 2. The rules that prevent each one.
 3. "1000x better", made measurable.
@@ -20,6 +20,7 @@ This plan has thirteen parts:
 11. Decisions for the owner.
 12. The game's design: physics, builder, mechanics and world, as the owner chose them.
 13. Core first and bug-free, and working without the owner: the agent player.
+14. See everything flow and move: no magic, anywhere.
 
 ---
 
@@ -196,6 +197,7 @@ Each rule names the mistake it answers. These become the new `CLAUDE.md`.
 | R17 | **Sound against references.** Free (CC0) recordings per sound family, measured with the same tools as the synthesis, used only for comparison and never shipped. The owner listens to rendered samples. Automated runs stay silent. | 1.15 |
 | R19 | **Core first, bug-free.** A core system is built on only when it has zero open bugs, its few physics tests pass, it holds its budget, and it has passed its lab (13.2). A bug in anything finished is fixed before any new work continues. | 1.13 |
 | R20 | **The agent player plays like a person.** It sees only the rendered screen and presses only keys and the mouse, through the same input path as a player. It plays every build so work goes on while the owner is away (13.3). | 1.6, 1.12 |
+| R21 | **No magic, and everything visible** (owner, 2026-12-10). Electricity, fluids and air are seen flowing, and every shaft, gear, belt, chain, propeller, fan and rotor visibly turns as real geometry at the solver's own angle and speed. A visual only ever shows a solver value: never a separate animation. | 1.3 (and the owner's "any magic") |
 | R18 | **Agents work in lanes:** at most 2-3 at once, each owning a crate or folder, with integration owned by one agent. No claim reaches the owner unverified. | 1.4, 1.17 |
 
 Kept from the first game, because they worked:
@@ -733,4 +735,72 @@ Its verdict is the sign-off when the owner is not there. The owner's own play, w
     publishing);
   - a problem that cannot be resolved within the plan's rules.
 - **Those go in the report,** and work continues on anything not blocked.
+
+---
+
+## 14. See everything flow and move: no magic, anywhere (owner, 2026-12-10)
+
+The owner's words: "The previous game did not have a good visual way to see how electricity is flowing or how fluids
+are flowing, like hydraulics. I want to be the best at it. If an engine is rotating the propeller or driving
+something, or a motor driving something, we should see the shaft rotating, gears rotating like real life, not magic.
+I don't want any, and I mean it, any magic in this game."
+
+This is a core pillar, built into the core systems from Phase 1, not added later.
+
+### 14.1 No magic
+
+- **Every effect has a placed cause.** Torque reaches a propeller only through placed shafts, couplings, gears, belts
+  or chains. Power reaches a lamp only through placed cables. Pressure reaches a cylinder only through placed hoses
+  and valves.
+- **Every visual is the solver's own value.** A turning gear is drawn at its body's simulated angle. A flowing
+  particle moves at the conductor's simulated speed. Nothing is animated separately from the physics. So if something
+  looks wrong, the physics is wrong, and the agent player can see it.
+
+### 14.2 Moving parts, seen as they really move
+
+- **Parts that turn and move:**
+  - shafts, couplings, universal and constant-velocity joints;
+  - gears with meshing teeth at their true ratio and tooth phase;
+  - belts and pulleys, chains and sprockets, clutches;
+  - differentials, propellers, rotors, fans, pumps and alternator pulleys;
+  - winch drums with rope paying out, valve spools, cylinder rods, pistons.
+- **Seeing inside:** a cutaway or X-ray view shows the insides of gearboxes, engines (crank, rods and pistons at their
+  crank angle), pumps and valves, in motion.
+- **Fast motion stays readable:**
+  - motion blur at real speeds;
+  - an optional slow-motion and strobe inspection mode, which slows the simulation's clock, never fakes the motion.
+
+### 14.3 Flows, seen
+
+- **The flow view** is one key that makes bodies translucent and shows every network running live:
+  - **Electricity:** cables carry moving pulses whose speed shows current and whose colour shows voltage class, with
+    direction from the solver's current. AC shows as alternating pulses per phase. Overloaded conductors glow with
+    their temperature.
+  - **Fluids:** hoses and pipes carry moving particles at the fluid's simulated velocity, coloured by fluid: hydraulic
+    oil, fuel, coolant, lube, water, air. Pressure shows as brightness. Cavitation and air in a line show as bubbles.
+  - **Heat:** a thermal overlay shows real temperatures: exhaust, radiator, brakes, motors, cables.
+  - **Signals and data:** wires flash with their state, and bus messages travel along the bus.
+- **Always-on cues without the flow view:** a sight glass shows its level, gauges read real values, a hose stiffens
+  under pressure, a cable sags by its weight, and a leak drips at its rate.
+- **Point and read:** hovering a cable, hose, shaft or port shows its live values: V, A, W; bar, L/min, °C; rpm and
+  N·m.
+- **Diagnostics:** the builder's diagnostics view (12.2) uses the same visuals to show why something does not work:
+  an open fuse, a closed valve, a slipping clutch.
+
+### 14.4 Performance and look
+
+- **Rendering:** flow particles and pulses are drawn on the GPU, instanced along each conductor's curve, with levels
+  of detail by distance. Their cost is a line in the performance overlay.
+- **Clean room:** the look is our own design: clear, beautiful and readable.
+
+### 14.5 In the roadmap
+
+- **Phase 1a:** the solver supports ratio couplings (gear pairs, belts, chains, differentials). The physics lab has a
+  gear train turning visibly at its true ratios.
+- **Phase 1b:** the networks lab is built around the flow view (electric, hydraulic, fuel and coolant flows seen
+  live), with point-and-read.
+- **Phase 2:** every drivetrain and fluid-power family in the catalogue is drawn moving: gears, belts, chains,
+  shafts, cutaways.
+- **The agent player checks it:** two screenshots a known number of frames apart must show each moving part turned
+  by its simulated amount, and each flow moved in its simulated direction.
 
