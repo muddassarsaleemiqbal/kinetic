@@ -23,8 +23,9 @@ pub(crate) enum Side {
 /// What the row is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Kind {
-    /// A contact's normal: `λ ≥ 0`, separation recomputed from the bodies' poses.
-    Normal { a: usize, b: usize, local_a: DVec3, local_b: DVec3, local_n: DVec3 },
+    /// A contact's normal: `λ ≥ 0`, its separation from the anchors' current places along the step's fixed
+    /// world normal (see `ContactPoint`).
+    Normal { a: usize, b: usize, local_a: DVec3, local_b: DVec3, n: DVec3 },
     /// A contact's friction, bounded by `μ` times the normal row's impulse.
     Friction { normal: usize, mu: f64 },
     /// A one-sided joint limit, `C ≥ 0`.
@@ -94,31 +95,28 @@ impl World {
         }
     }
 
-    /// A contact's separation and world normal from the bodies' current poses.
+    /// A contact's separation, world normal and anchors now, from the bodies' current poses.
     pub(crate) fn separation(&self, kind: &Kind) -> (f64, DVec3, DVec3, DVec3) {
-        let Kind::Normal { a, b, local_a, local_b, local_n } = *kind else {
+        let Kind::Normal { a, b, local_a, local_b, n } = *kind else {
             return (0.0, DVec3::Y, DVec3::ZERO, DVec3::ZERO);
         };
-        let (pa, pb) = (self.pose_of(a), self.pose_of(b));
-        let (xa, xb) = (pa.transform_point(local_a), pb.transform_point(local_b));
-        let n = pa.rotation * local_n;
+        let (xa, xb) = (self.pose_of(a).transform_point(local_a), self.pose_of(b).transform_point(local_b));
         ((xb - xa).dot(n), n, xa, xb)
     }
 
     /// Every row for this substep, warm-started from the kept impulses.
-    pub(crate) fn build_rows(&self) -> Vec<Row> {
-        let mut rows = Vec::new();
-        self.joint_rows(&mut rows);
-        self.loop_rows(&mut rows);
-        self.coupling_rows(&mut rows);
-        self.contact_rows(&mut rows);
-        rows
+    pub(crate) fn build_rows(&self, rows: &mut Vec<Row>) {
+        rows.clear();
+        self.joint_rows(rows);
+        self.loop_rows(rows);
+        self.coupling_rows(rows);
+        self.contact_rows(rows);
     }
 
     fn contact_rows(&self, rows: &mut Vec<Row>) {
         for (&(a, b), points) in &self.contacts {
             for (k, p) in points.iter().enumerate() {
-                let kind = Kind::Normal { a, b, local_a: p.local_a, local_b: p.local_b, local_n: p.local_n };
+                let kind = Kind::Normal { a, b, local_a: p.local_a, local_b: p.local_b, n: p.normal };
                 let (s, n, xa, xb) = self.separation(&kind);
                 let normal = rows.len();
                 let sides =

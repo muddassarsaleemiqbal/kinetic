@@ -26,7 +26,18 @@ pub(crate) fn collider(shape: &Shape) -> SharedShape {
             let h = half_length.value();
             SharedShape::capsule(DVec3::new(-h, 0.0, 0.0), DVec3::new(h, 0.0, 0.0), radius.value())
         }
+        Shape::Cylinder { half_length, radius } => {
+            // parry's cylinder stands along y; turned a quarter about z it lies along x.
+            let turn = kn_math::DQuat::from_rotation_z(-core::f64::consts::FRAC_PI_2);
+            let cylinder = SharedShape::cylinder(half_length.value(), radius.value());
+            SharedShape::compound(vec![(PPose::from_parts(DVec3::ZERO, turn), cylinder)])
+        }
     }
+}
+
+/// A contact feature told apart by the sub-shape it is on, so warm starting never mixes two sub-shapes' points.
+fn sub_feature(feature: u32, subshape: u32) -> u32 {
+    feature ^ subshape.wrapping_mul(0x9E37_79B9)
 }
 
 /// One body's bounds for the broad phase.
@@ -134,7 +145,7 @@ impl World {
             return;
         }
         let pair = (ba.body.min(bb.body), ba.body.max(bb.body));
-        if self.jointed.binary_search(&pair).is_err() {
+        if self.jointed.binary_search(&pair).is_err() && self.ignored.binary_search(&pair).is_err() {
             pairs.push(pair);
         }
     }
@@ -160,6 +171,10 @@ impl World {
             let pos12 = PPose::from_parts(pos12.position, pos12.rotation);
             let speed = self.relative_speed(a, b);
             let prediction = 2.0 * MARGIN + speed * dt;
+            // parry asserts on a non-finite margin; a body gone non-finite simply finds no contacts.
+            if !prediction.is_finite() || !pos12.translation.is_finite() {
+                continue;
+            }
             manifolds.clear();
             let mut workspace = None;
             let shape_a = ea.collider.as_ref();
@@ -174,13 +189,16 @@ impl World {
             let old = self.contacts.get(&(a, b));
             let mut points = Vec::new();
             for m in &manifolds {
+                // A composite shape's manifold is given in its sub-shape's frame; bring it into the body's.
+                let (sub_a, sub_b) = (m.subshape_pos1().copied(), m.subshape_pos2().copied());
+                let normal = pa.rotation * sub_a.map_or(m.local_n1, |s| s.transform_vector(m.local_n1));
                 for p in &m.points {
-                    let features = (p.fid1.0, p.fid2.0);
+                    let features = (sub_feature(p.fid1.0, m.subshape1), sub_feature(p.fid2.0, m.subshape2));
                     let warm = old.and_then(|o| o.iter().find(|c| c.features == features));
                     points.push(ContactPoint {
-                        local_a: p.local_p1,
-                        local_b: p.local_p2,
-                        local_n: m.local_n1,
+                        local_a: sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1)),
+                        local_b: sub_b.map_or(p.local_p2, |s| s.transform_point(p.local_p2)),
+                        normal,
                         friction,
                         features,
                         lambda_n: warm.map_or(0.0, |c| c.lambda_n),

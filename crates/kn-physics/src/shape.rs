@@ -29,6 +29,13 @@ pub enum Shape {
         /// The radius of the cylinder and the caps.
         radius: Meters,
     },
+    /// A solid cylinder along its local x axis: a disc, a shaft, a gear's blank.
+    Cylinder {
+        /// Half its length.
+        half_length: Meters,
+        /// Its radius.
+        radius: Meters,
+    },
 }
 
 /// Mass, central inertia (principal, in the body's axes) and volume.
@@ -60,6 +67,7 @@ impl Shape {
                 let (l, r) = (2.0 * half_length.value(), radius.value());
                 pi * r * r * l + 4.0 / 3.0 * pi * r * r * r
             }
+            Self::Cylinder { half_length, radius } => pi * radius.value() * radius.value() * 2.0 * half_length.value(),
         })
     }
 
@@ -79,6 +87,11 @@ impl Shape {
                 [v, v, v]
             }
             Self::Capsule { half_length, radius } => capsule_inertia(rho, half_length.value(), radius.value()),
+            Self::Cylinder { half_length, radius } => {
+                let (l, r) = (2.0 * half_length.value(), radius.value());
+                let transverse = m * (3.0 * r * r + l * l) / 12.0;
+                [0.5 * m * r * r, transverse, transverse]
+            }
         };
         MassProperties { mass: Kilograms::new(m), inertia: i.map(KilogramMetersSquared::new), volume }
     }
@@ -91,6 +104,7 @@ impl Shape {
             Self::Capsule { half_length, radius } => {
                 DVec3::new(half_length.value() + radius.value(), radius.value(), radius.value())
             }
+            Self::Cylinder { half_length, radius } => DVec3::new(half_length.value(), radius.value(), radius.value()),
         }
     }
 }

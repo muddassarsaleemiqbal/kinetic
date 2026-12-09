@@ -6,7 +6,7 @@
 use std::time::Instant;
 
 use kn_math::DVec3;
-use kn_physics::{BodyDesc, CouplingDesc, JointDesc, JointKind, Material, Pose, Settings, Shape, World};
+use kn_physics::{BodyDesc, CouplingDesc, JointDesc, JointFriction, JointKind, Material, Pose, Settings, Shape, World};
 use kn_units::{Meters, NewtonMeters};
 
 /// Runs `steps` steps and returns (average, worst) in milliseconds.
@@ -70,7 +70,7 @@ fn pile(n: u32) -> World {
     w
 }
 
-fn chain() -> World {
+fn chain(friction: f64) -> World {
     let mut w = World::default();
     let at = DVec3::new(0.0, 12.0, 0.0);
     let anchor = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(at)));
@@ -79,7 +79,8 @@ fn chain() -> World {
     for i in 0..50 {
         let centre = at + DVec3::new(0.1 + 0.2 * f64::from(i), 0.0, 0.0);
         let body = w.add_body(&BodyDesc::dynamic(link, Material::STEEL, Pose::at(centre)));
-        let joint = JointDesc::new(JointKind::Ball, prev.1, DVec3::new(-0.1, 0.0, 0.0), DVec3::X);
+        let joint = JointDesc::new(JointKind::Ball, prev.1, DVec3::new(-0.1, 0.0, 0.0), DVec3::X)
+            .with_friction(JointFriction { torque: NewtonMeters::new(friction), ..JointFriction::default() });
         if w.add_joint(prev.0, body, &joint).is_err() {
             break;
         }
@@ -135,7 +136,8 @@ fn main() {
         report("10,000 boxes (25x25x16)", time(&mut boxes(25, 16), 300));
     }
     if run("chain") {
-        report("50-link chain, released", time(&mut chain(), 600));
+        report("50-link chain, released", time(&mut chain(0.0), 600));
+        report("50-link chain, 0.05 N m friction", time(&mut chain(0.05), 600));
     }
     if run("gears") {
         report("3-stage gear train", time(&mut gears(), 600));

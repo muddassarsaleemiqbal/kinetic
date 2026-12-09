@@ -10,6 +10,7 @@ pub(crate) struct OverlayPlugin;
 impl Plugin for OverlayPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((FrameTimeDiagnosticsPlugin::default(), EntityCountDiagnosticsPlugin::default()))
+            .init_resource::<OverlayLines>()
             .add_systems(Startup, spawn)
             .add_systems(Update, (toggle, refresh));
     }
@@ -17,6 +18,10 @@ impl Plugin for OverlayPlugin {
 
 #[derive(Component)]
 struct Overlay;
+
+/// Lines other systems add to the overlay, by name, in name order: the physics lab's step time.
+#[derive(Resource, Default)]
+pub(crate) struct OverlayLines(pub(crate) std::collections::BTreeMap<&'static str, String>);
 
 fn spawn(mut commands: Commands) {
     commands.spawn((
@@ -47,7 +52,7 @@ fn value(store: &DiagnosticsStore, path: &bevy::diagnostic::DiagnosticPath) -> O
     store.get(path).and_then(bevy::diagnostic::Diagnostic::smoothed)
 }
 
-fn refresh(store: Res<DiagnosticsStore>, mut overlay: Query<&mut Text, With<Overlay>>) {
+fn refresh(store: Res<DiagnosticsStore>, lines: Res<OverlayLines>, mut overlay: Query<&mut Text, With<Overlay>>) {
     let fps = value(&store, &FrameTimeDiagnosticsPlugin::FPS).unwrap_or(0.0);
     let ms = value(&store, &FrameTimeDiagnosticsPlugin::FRAME_TIME).unwrap_or(0.0);
     let entities = value(&store, &EntityCountDiagnosticsPlugin::ENTITY_COUNT).unwrap_or(0.0);
@@ -56,6 +61,10 @@ fn refresh(store: Res<DiagnosticsStore>, mut overlay: Query<&mut Text, With<Over
     let memory = memory_stats::memory_stats().map_or(0.0, |m| gib(m.physical_mem));
     for mut text in &mut overlay {
         text.0 = format!("{fps:5.1} fps  {ms:5.2} ms\n{entities:.0} entities\n{memory:.2} GiB");
+        for line in lines.0.values() {
+            text.0.push('\n');
+            text.0.push_str(line);
+        }
     }
 }
 

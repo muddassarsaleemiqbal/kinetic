@@ -15,12 +15,13 @@ use crate::Material;
 /// A member's cross-section, normal to its long (local x) axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Section {
-    /// A solid rectangle: `width` along local y, `height` along local z.
+    /// A solid rectangle, sized along the joint frame's local y and z (for a beam whose frame is the world's,
+    /// `y` is its depth and `z` its width).
     Rectangle {
         /// Size along local y.
-        width: Meters,
+        y: Meters,
         /// Size along local z.
-        height: Meters,
+        z: Meters,
     },
     /// A solid round bar.
     Round {
@@ -96,7 +97,7 @@ impl Section {
     pub fn area(&self) -> SquareMeters {
         let pi = core::f64::consts::PI;
         SquareMeters::new(match *self {
-            Self::Rectangle { width, height } => width.value() * height.value(),
+            Self::Rectangle { y, z } => y.value() * z.value(),
             Self::Round { diameter } => pi * diameter.value() * diameter.value() / 4.0,
             Self::Tube { outer_diameter, wall } => {
                 let (d, di) = (outer_diameter.value(), (outer_diameter - wall * 2.0).value().max(0.0));
@@ -110,8 +111,9 @@ impl Section {
     pub fn second_moments(&self) -> [MetersToFourth; 2] {
         let pi = core::f64::consts::PI;
         let [iy, iz] = match *self {
-            Self::Rectangle { width, height } => {
-                let (b, h) = (width.value(), height.value());
+            // I_y = (size along y)(size along z)³ / 12 bends about y; I_z likewise about z.
+            Self::Rectangle { y, z } => {
+                let (b, h) = (y.value(), z.value());
                 [b * h * h * h / 12.0, h * b * b * b / 12.0]
             }
             Self::Round { diameter } => {
@@ -137,8 +139,8 @@ impl Section {
         let (my, mz, t) = (load.moment.y.abs(), load.moment.z.abs(), load.moment.x.abs());
         let shear_force = kn_math::det::hypot(load.force.y, load.force.z);
         let (bending, torsion, shear) = match *self {
-            Self::Rectangle { width, height } => {
-                let (b, h) = (width.value(), height.value());
+            Self::Rectangle { y, z } => {
+                let (b, h) = (y.value(), z.value());
                 // The worst corner carries both bending stresses (Gere & Goodno, section 6.4).
                 let bending = my * (h / 2.0) / iy + mz * (b / 2.0) / iz;
                 let (long, short) = (b.max(h), b.min(h));

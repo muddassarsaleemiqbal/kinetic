@@ -111,6 +111,8 @@ impl World {
             couplings: Vec::new(),
             contacts: std::collections::BTreeMap::new(),
             jointed: Vec::new(),
+            ignored: Vec::new(),
+            row_buffer: Vec::new(),
             steps: 0,
             substeps_now,
         }
@@ -165,6 +167,16 @@ impl World {
     /// Fewer than two or more than three terms, or a term that is not an unbroken hinge or slider in a tree.
     pub fn add_coupling(&mut self, desc: &CouplingDesc) -> Result<CouplingId, JointError> {
         self.couple(desc).map(CouplingId)
+    }
+
+    /// Stops two bodies touching, for a contact that another model carries: a pair of gears whose teeth are a
+    /// coupling, not colliding shapes.
+    pub fn ignore_contacts(&mut self, a: BodyId, b: BodyId) {
+        let pair = (a.0.min(b.0), a.0.max(b.0));
+        if let Err(at) = self.ignored.binary_search(&pair) {
+            self.ignored.insert(at, pair);
+        }
+        self.contacts.remove(&pair);
     }
 
     /// Sets a joint's drive: a motor's torque (hinge, N·m) held until changed. Ignored for other joints.
@@ -243,10 +255,18 @@ impl World {
         self.bodies.iter().enumerate().filter(|(_, b)| b.place != Place::Removed).map(|(i, _)| BodyId(i))
     }
 
-    /// A joint's load in its child-side frame at the anchor, from the last step.
+    /// A joint's load in its child-side frame at the anchor (see [`World::joint_frame`]), from the last step.
     #[must_use]
     pub fn joint_load(&self, joint: JointId) -> Option<JointLoad> {
         self.joints.get(joint.0).map(|j| j.load)
+    }
+
+    /// The frame a joint's load is given in, in the world: the child side's joint frame at its anchor. When a
+    /// joint was made with a static body as its child, the sides are swapped and the moving body is the child.
+    #[must_use]
+    pub fn joint_frame(&self, joint: JointId) -> Option<Pose> {
+        let j = self.joints.get(joint.0)?;
+        Some(self.pose_of(j.child).compose(&Pose::new(j.desc.anchor_child, j.desc.frame_child)))
     }
 
     /// A joint's member stresses from the last step, if it holds a member.

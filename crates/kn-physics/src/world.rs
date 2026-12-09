@@ -61,6 +61,9 @@ pub enum JointError {
     NotCouplable,
     /// A coupling needs two or three terms.
     BadCouplingTerms,
+    /// The two joint frames do not meet where the bodies stand now: the anchors are more than a millimetre
+    /// apart, or the axes (all three, for a fixed joint or a slider) differ by more than a milliradian.
+    FramesApart,
 }
 
 /// Where a body lives.
@@ -115,13 +118,19 @@ pub(crate) struct CouplingEntry {
     pub(crate) load: f64,
 }
 
-/// One contact point between two bodies, kept from step to step for warm starting.
+/// One contact point between two bodies, found at the start of a step and kept to the next for warm starting.
+///
+/// The anchors move with their bodies, but the normal stays fixed in world axes for the step (Catto, "Solver2D",
+/// 2024, as in Box2D v3). A normal held in body a's axes turned with it: a shaft turning ten radians a step swung
+/// its normal round, and a contact two metres off read as touching.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ContactPoint {
+    /// The anchor on body a, in a's coordinates.
     pub(crate) local_a: DVec3,
+    /// The anchor on body b, in b's coordinates.
     pub(crate) local_b: DVec3,
-    /// The normal in body a's coordinates, pointing from a to b.
-    pub(crate) local_n: DVec3,
+    /// The world normal, from a to b, as found at the start of the step.
+    pub(crate) normal: DVec3,
     pub(crate) friction: f64,
     pub(crate) features: (u32, u32),
     pub(crate) lambda_n: f64,
@@ -143,8 +152,12 @@ pub struct World {
     pub(crate) contacts: BTreeMap<(usize, usize), Vec<ContactPoint>>,
     /// Body pairs joined by a joint, which never collide (sorted).
     pub(crate) jointed: Vec<(usize, usize)>,
+    /// Body pairs whose touching is modelled another way (a gear mesh's coupling), sorted.
+    pub(crate) ignored: Vec<(usize, usize)>,
     /// Steps taken.
     pub(crate) steps: u64,
     /// Substeps in the current step: the settings' count, or more while something turns fast.
     pub(crate) substeps_now: usize,
+    /// The constraint rows' buffer, reused every substep.
+    pub(crate) row_buffer: Vec<rows::Row>,
 }

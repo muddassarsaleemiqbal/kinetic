@@ -1,6 +1,7 @@
 //! `kn-play`: plays the game as the agent player (plan, section 13.3).
 //!
-//! `kn-play [--game PATH] [--port N] [SCRIPT]` starts the game silently with `--agent`, connects, sends each command
+//! `kn-play [--game PATH] [--port N] [--lab NAME] [SCRIPT]` starts the game silently with `--agent` (and
+//! `--lab NAME`, as a person would start it from the command line), connects, sends each command
 //! of the script (one JSON command a line; `#` starts a comment; stdin when no script is named) and prints each
 //! reply. The screenshots it asks for are the agent player's eyes.
 
@@ -13,14 +14,16 @@ struct Options {
     game: String,
     port: u16,
     script: Option<String>,
+    lab: Option<String>,
 }
 
 fn options() -> Result<Options, String> {
-    let mut o = Options { game: "target/debug/kinetic".into(), port: 47_011, script: None };
+    let mut o = Options { game: "target/debug/kinetic".into(), port: 47_011, script: None, lab: None };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--game" => o.game = args.next().ok_or("--game needs a path")?,
+            "--lab" => o.lab = Some(args.next().ok_or("--lab needs a name")?),
             "--port" => o.port = args.next().and_then(|p| p.parse().ok()).ok_or("--port needs a number")?,
             _ => o.script = Some(arg),
         }
@@ -30,11 +33,12 @@ fn options() -> Result<Options, String> {
 
 fn start(o: &Options) -> Result<(Child, TcpStream), String> {
     let address = format!("127.0.0.1:{}", o.port);
-    let child = Process::new(&o.game)
-        .args(["--agent", &address])
-        .env("KINETIC_SILENT", "1")
-        .spawn()
-        .map_err(|e| format!("cannot start {}: {e}", o.game))?;
+    let mut game = Process::new(&o.game);
+    game.args(["--agent", &address]);
+    if let Some(lab) = &o.lab {
+        game.args(["--lab", lab]);
+    }
+    let child = game.env("KINETIC_SILENT", "1").spawn().map_err(|e| format!("cannot start {}: {e}", o.game))?;
     for _ in 0..600 {
         if let Ok(stream) = TcpStream::connect(&address) {
             return Ok((child, stream));

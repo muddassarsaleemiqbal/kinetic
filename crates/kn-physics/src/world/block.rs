@@ -28,48 +28,67 @@ pub(super) fn at(m: &[f64], n: usize, i: usize, j: usize) -> f64 {
     m.get(i * n + j).copied().unwrap_or(0.0)
 }
 
-/// Solves `m x = rhs` in place (`rhs` becomes `x`) by Gaussian elimination with partial pivoting. `false` if `m` is
-/// singular.
+/// Solves `m x = rhs` in place (`rhs` becomes `x`) by Gaussian elimination with partial pivoting. A column with no
+/// pivot left (below 1e-9 of the largest diagonal) belongs to a row that depends on the others, such as a loop's
+/// rows along directions the tree already holds: its unknown is set to zero and its equation dropped, so the
+/// independent rows are still solved (rank-revealing elimination; Golub & Van Loan, *Matrix Computations*, 4th ed.,
+/// section 5.4). `false` only if the matrix is not finite.
 pub(super) fn solve_dense(m: &mut [f64], rhs: &mut [f64], n: usize) -> bool {
+    let scale = (0..n).map(|i| at(m, n, i, i).abs()).fold(0.0, kn_math::det::max);
+    let tiny = kn_math::det::max(scale * 1e-9, f64::MIN_POSITIVE * 1e10);
+    let mut row = 0;
+    let mut pivots: Vec<(usize, usize)> = Vec::new();
     for col in 0..n {
+        if row == n {
+            break;
+        }
         let pivot =
-            (col..n).fold(col, |best, r| if at(m, n, r, col).abs() > at(m, n, best, col).abs() { r } else { best });
+            (row..n).fold(row, |best, r| if at(m, n, r, col).abs() > at(m, n, best, col).abs() { r } else { best });
         let p = at(m, n, pivot, col);
-        if p.abs() < f64::MIN_POSITIVE * 1e10 || !p.is_finite() {
+        if !p.is_finite() {
             return false;
         }
-        if pivot != col {
-            for k in 0..n {
-                m.swap(pivot * n + k, col * n + k);
-            }
-            rhs.swap(pivot, col);
+        if p.abs() < tiny {
+            continue;
         }
-        for r in col + 1..n {
-            let f = at(m, n, r, col) / p;
+        if pivot != row {
+            let (top, bottom) = m.split_at_mut(pivot * n);
+            if let (Some(a), Some(b)) = (top.get_mut(row * n..row * n + n), bottom.get_mut(..n)) {
+                a.swap_with_slice(b);
+            }
+            rhs.swap(pivot, row);
+        }
+        // Row operations on whole slices, from the pivot column on (the columns before it are zero below `row`).
+        let (top, bottom) = m.split_at_mut((row + 1) * n);
+        let pivot_row = top.get(row * n + col..row * n + n).unwrap_or(&[]);
+        let pivot_rhs = rhs.get(row).copied().unwrap_or(0.0);
+        for (r, below) in bottom.chunks_exact_mut(n).enumerate() {
+            let Some(target) = below.get_mut(col..) else { continue };
+            let f = target.first().copied().unwrap_or(0.0) / p;
             if f == 0.0 {
                 continue;
             }
-            for k in col..n {
-                let v = at(m, n, r, k) - f * at(m, n, col, k);
-                if let Some(slot) = m.get_mut(r * n + k) {
-                    *slot = v;
-                }
+            for (v, &q) in target.iter_mut().zip(pivot_row) {
+                *v -= f * q;
             }
-            let v = rhs.get(r).copied().unwrap_or(0.0) - f * rhs.get(col).copied().unwrap_or(0.0);
-            if let Some(slot) = rhs.get_mut(r) {
-                *slot = v;
+            if let Some(slot) = rhs.get_mut(row + 1 + r) {
+                *slot -= f * pivot_rhs;
             }
         }
+        pivots.push((row, col));
+        row += 1;
     }
-    for col in (0..n).rev() {
-        let mut v = rhs.get(col).copied().unwrap_or(0.0);
-        for k in col + 1..n {
-            v -= at(m, n, col, k) * rhs.get(k).copied().unwrap_or(0.0);
-        }
-        if let Some(slot) = rhs.get_mut(col) {
-            *slot = v / at(m, n, col, col);
+    // Back substitution; a dependent column's unknown stays zero, so it drops out of the sums.
+    let mut x = vec![0.0; n];
+    for &(r, col) in pivots.iter().rev() {
+        let coefficients = m.get(r * n + col + 1..r * n + n).unwrap_or(&[]);
+        let known = x.get(col + 1..).unwrap_or(&[]);
+        let v = coefficients.iter().zip(known).fold(rhs.get(r).copied().unwrap_or(0.0), |v, (&c, &xk)| v - c * xk);
+        if let Some(slot) = x.get_mut(col) {
+            *slot = v / at(m, n, r, col);
         }
     }
+    rhs.copy_from_slice(&x);
     true
 }
 
@@ -249,6 +268,9 @@ fn active_set(m: &[f64], base: &[f64], terms: &[Terms], start: &[f64], n: usize)
         .map(|(t, &x0)| {
             if t.lo == t.hi {
                 State::Bound(t.lo)
+            } else if t.hi.is_finite() && x0 >= t.hi {
+                // Warm start: dry friction that slipped last time most likely slips again.
+                State::Bound(t.hi)
             } else if x0 > t.lo || t.lo == f64::NEG_INFINITY {
                 State::Free
             } else {
@@ -259,6 +281,7 @@ fn active_set(m: &[f64], base: &[f64], terms: &[Terms], start: &[f64], n: usize)
     let mut x = start.to_vec();
     for _ in 0..MAX_CHANGES {
         let free: Vec<usize> = (0..n).filter(|&i| state.get(i) == Some(&State::Free)).collect();
+        let is_free: Vec<bool> = state.iter().map(|s| *s == State::Free).collect();
         for (i, s) in state.iter().enumerate() {
             if let (State::Bound(b), Some(slot)) = (*s, x.get_mut(i)) {
                 *slot = b;
@@ -268,8 +291,10 @@ fn active_set(m: &[f64], base: &[f64], terms: &[Terms], start: &[f64], n: usize)
         let mut sub = vec![0.0; f * f];
         let mut rhs = vec![0.0; f];
         for (r, &i) in free.iter().enumerate() {
-            let fixed: f64 =
-                (0..n).filter(|k| !free.contains(k)).map(|k| at(m, n, i, k) * x.get(k).copied().unwrap_or(0.0)).sum();
+            let fixed: f64 = (0..n)
+                .filter(|&k| !is_free.get(k).copied().unwrap_or(false))
+                .map(|k| at(m, n, i, k) * x.get(k).copied().unwrap_or(0.0))
+                .sum();
             if let Some(slot) = rhs.get_mut(r) {
                 *slot = -(base.get(i).copied().unwrap_or(0.0) + fixed);
             }

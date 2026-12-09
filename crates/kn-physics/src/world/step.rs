@@ -87,7 +87,10 @@ impl World {
             }
         }
         self.statics = statics;
-        let mut rows = self.build_rows();
+        // The rows' buffer is kept from substep to substep: growing a new one each time left the allocator
+        // holding every discarded block (macOS keeps freed large blocks resident), 1.4 GB for 1,000 boxes.
+        let mut rows = core::mem::take(&mut self.row_buffer);
+        self.build_rows(&mut rows);
         for row in &mut rows {
             self.prepare_row(row);
         }
@@ -113,6 +116,7 @@ impl World {
         if last {
             self.record_impulses(&rows);
         }
+        self.row_buffer = rows;
     }
 
     /// Each driven joint's drive, by (tree, link).

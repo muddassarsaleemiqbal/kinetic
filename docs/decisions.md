@@ -62,3 +62,38 @@ work is a parallel contact solve and cheaper contact rows. The Rapier spike is d
 - **Islands sleep** together (bodies joined by couplings, loop joints or contacts).
 - Joint loads come from the solver's own impulses; the gear mesh's share is kept apart, so a hinge's held torque
   reads the torque the gear carries.
+
+## 3. Solver corrections found by the agent player in the lab (2026-12-10)
+
+Playing the physics lab found eight solver and lab faults (issues #2 to #10). Each core fix began with a failing
+test against a hand value:
+
+- **Compound shapes.** A contact on a compound collider (the cylinder, a rotated parry cylinder) is read through
+  its sub-shape's pose. Before, a cylinder fell through the ground and the gear train jammed (#2). Test: a cylinder
+  lying on its side rests at its radius.
+- **Contact frame fixed for the step.** A contact's normal is held in world axes for the whole step, while its
+  anchors move with their bodies (Box2D v3, Catto 2024). A normal that turned with a spinning shaft pushed it from
+  a contact it never touched (#3). Test: a 500 rad/s shaft keeps its spin beside another shaft.
+- **Non-finite poses** are skipped in the narrow phase, not passed to parry (#4).
+- **Joint frames must meet.** `add_joint` returns `FramesApart` when the two frames are more than 1 mm or 1 mrad
+  apart along the joint's constrained directions. A misplaced bearing used to be grafted silently, which hid the
+  gear train's input pinion (#6).
+- **Rank-revealing block solve.** Gaussian elimination drops the row of a column with no pivot left (Golub & Van
+  Loan, section 5.4) instead of skipping the whole block. A closed hinge loop (the rope bridge's last hinge) holds
+  both posts (#7). Test: each post carries half the bridge's weight within 1 %.
+- **Rectangle sections are named by joint-frame axis** (`y`, `z`). The lab had swapped them (#8).
+- **Row buffer reused** across substeps. A thousand-box block went from 1.4 GB resident to 80 MB (#9).
+- **Faster exact blocks.** Row operations work on whole slices, free rows are a mask, and dry friction that
+  slipped starts at its bound. A 50-link chain with friction at every joint (150 rows in one block) went from
+  21.6 ms to 8.0 ms a step (#10). Building the block's matrix (one response per row) is now the larger part of the
+  cost.
+
+**Current figures** (release build, Apple M4, `cargo run --release -p kn-physics --example bench`):
+
+| Scene | Average | Worst |
+|---|---|---|
+| 1,000 boxes settling in a 4-layer pile | 1.65 ms | 7.7 ms |
+| 10,000 boxes settling | 20.5 ms | 147 ms |
+| 50-link chain released | 3.8 ms | 22 ms |
+| 50-link chain, 0.05 N·m friction per joint | 8.0 ms | 34 ms |
+| Three-stage gear train | 0.28 ms | 2.6 ms |

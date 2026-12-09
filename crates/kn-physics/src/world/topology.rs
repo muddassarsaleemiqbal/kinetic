@@ -62,6 +62,9 @@ impl World {
             (_, Place::Static(_)) => (child, parent, desc.reversed()),
             _ => (parent, child, *desc),
         };
+        if !self.frames_meet(parent, child, &desc) {
+            return Err(JointError::FramesApart);
+        }
         let id = self.joints.len();
         let graft = match self.bodies.get(child).map(|b| b.place) {
             Some(Place::Link { tree, link: 0 }) => {
@@ -93,6 +96,24 @@ impl World {
         self.contacts.remove(&pair);
         self.wake_joint(id);
         Ok(id)
+    }
+
+    /// Whether a joint's two frames meet where the bodies stand: the same point (a slider's may differ along its
+    /// axis) and the same axis (the same orientation for a fixed joint or a slider).
+    fn frames_meet(&self, parent: usize, child: usize, desc: &JointDesc) -> bool {
+        const GAP: f64 = 1e-3;
+        const TURN: f64 = 1e-3;
+        let fp = self.pose_of(parent).compose(&Pose::new(desc.anchor_parent, desc.frame_parent));
+        let fc = self.pose_of(child).compose(&Pose::new(desc.anchor_child, desc.frame_child));
+        let (gap, axis) = (fc.position - fp.position, fp.rotation * DVec3::X);
+        let axis_turn = kn_math::rotation_vector(kn_math::DQuat::from_rotation_arc(axis, fc.rotation * DVec3::X));
+        let turn = kn_math::rotation_vector(fp.rotation.inverse() * fc.rotation);
+        match desc.kind {
+            JointKind::Ball => gap.length() <= GAP,
+            JointKind::Hinge { .. } => gap.length() <= GAP && axis_turn.length() <= TURN,
+            JointKind::Fixed => gap.length() <= GAP && turn.length() <= TURN,
+            JointKind::Slider { .. } => (gap - axis * gap.dot(axis)).length() <= GAP && turn.length() <= TURN,
+        }
     }
 
     /// Hangs the free tree `child_tree` (its root is the child body) from `parent` with joint `id`.

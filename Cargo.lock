@@ -3457,6 +3457,9 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "kn-agent",
+ "kn-math",
+ "kn-physics",
+ "kn-units",
  "memory-stats",
  "serde_json",
 ]

@@ -61,10 +61,13 @@ fn cantilever_root_stress_matches_mc_over_i() {
     let beam = w.add_body(&BodyDesc::dynamic(beam_shape, Material::STEEL, Pose::at(DVec3::new(l / 2.0, 2.0, 0.0))));
     let tip_shape = Shape::cuboid(DVec3::splat(0.3));
     let tip = w.add_body(&BodyDesc::dynamic(tip_shape, Material::STEEL, Pose::at(DVec3::new(l, 2.0, 0.0))));
-    let section = Section::Rectangle { width: Meters::new(b), height: Meters::new(b) };
+    let section = Section::Rectangle { y: Meters::new(b), z: Meters::new(b) };
     let member = Member { section, material: Material::STEEL };
     let root = JointDesc::new(JointKind::Fixed, DVec3::new(0.2, 0.0, 0.0), DVec3::new(-l / 2.0, 0.0, 0.0), DVec3::X)
         .with_member(member);
+    // Frames that do not meet are refused rather than snapped together: the anchor 0.1 m off the wall's face.
+    let apart = JointDesc { anchor_parent: DVec3::new(0.3, 0.0, 0.0), ..root };
+    assert_eq!(w.add_joint(wall, beam, &apart), Err(JointError::FramesApart));
     let root = w.add_joint(wall, beam, &root).unwrap();
     w.add_joint(beam, tip, &JointDesc::new(JointKind::Fixed, DVec3::new(l / 2.0, 0.0, 0.0), DVec3::ZERO, DVec3::X))
         .unwrap();
@@ -190,4 +193,94 @@ fn gear_train_holds_its_ratio_and_multiplies_torque() {
     }
     let held = w.joint_load(shafts[3]).unwrap().moment.x;
     assert!((held.abs() / 270.0 - 1.0).abs() < 1e-3, "output holds {held} N·m, expected 270");
+}
+
+/// A solid steel cylinder (0.3 m radius, 1 m long) laid on its side on the ground comes to rest with its centre
+/// one radius up and its axis still level: the contact between a cylinder and a box is the line along its lowest
+/// generator. Tolerance 1 mm and 0.1°.
+#[test]
+fn cylinder_lying_on_its_side_rests_at_its_radius() {
+    let mut w = World::default();
+    ground(&mut w);
+    let shape = Shape::Cylinder { half_length: Meters::new(0.5), radius: Meters::new(0.3) };
+    let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, 0.32, 0.0))));
+    for _ in 0..120 {
+        w.step();
+    }
+    let pose = w.pose(body).unwrap();
+    assert!((pose.position.y - 0.3).abs() < 1e-3, "centre at {} m, expected 0.3 m", pose.position.y);
+    let tilt = (pose.rotation * DVec3::X).y.abs().asin();
+    assert!(tilt < 0.1_f64.to_radians(), "axis tilted by {} rad", tilt);
+}
+
+/// A free 40 mm steel shaft spinning at 500 rad/s about its own axis (a principal axis), with a second shaft
+/// lying 0.3 m beside it and no gravity, keeps its spin and its axis: Euler's equations give a steady spin about a
+/// principal axis (Meriam & Kraige, *Dynamics*, section 7/12), and nothing touches it. Tolerance 1e-9 relative.
+#[test]
+fn spinning_shaft_beside_another_keeps_its_spin() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let shape = Shape::Cylinder { half_length: Meters::new(0.2), radius: Meters::new(0.02) };
+    let mut spinning = BodyDesc::dynamic(shape, Material::STEEL, Pose::IDENTITY);
+    spinning.angular_velocity = DVec3::new(500.0, 0.0, 0.0);
+    let shaft = w.add_body(&spinning);
+    w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, 0.0, 0.34))));
+    for _ in 0..60 {
+        w.step();
+    }
+    let (v, omega) = w.velocity(shaft).unwrap();
+    assert!((omega - DVec3::new(500.0, 0.0, 0.0)).length() < 500.0 * 1e-9, "spin {omega:?}");
+    assert!(v.length() < 1e-9, "drifting at {v:?}");
+}
+
+/// A rope bridge: fourteen 0.45 m pine planks hinged edge to edge between two posts, hanging with half a metre of
+/// slack, the last hinge closing the loop. The frictionless deck keeps swinging, but over a long time the posts'
+/// vertical forces must average to its weight (the deck's momentum stays bounded), half on each by symmetry
+/// (Meriam & Kraige, *Statics*, section 5/8): the closing hinge holds its half. Averaged over 10 s; tolerance 1 %.
+#[test]
+fn rope_bridge_hangs_from_both_posts() {
+    let mut w = World::default();
+    let posts = [-3.5, 3.5].map(|x| {
+        w.add_body(&BodyDesc::fixed(
+            Shape::cuboid(DVec3::new(0.5, 2.0, 1.6)),
+            Material::CONCRETE,
+            Pose::at(DVec3::new(x, 1.0, 0.0)),
+        ))
+    });
+    let (planks, pitch) = (14_u32, 0.5);
+    let angle = |a: f64, i: u32| -a + 2.0 * a * (f64::from(i) + 0.5) / f64::from(planks);
+    let reach = |a: f64| (0..planks).map(|i| pitch * angle(a, i).cos()).sum::<f64>();
+    let (mut lo, mut hi) = (0.0, 1.5);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if reach(mid) > 6.5 { lo = mid } else { hi = mid }
+    }
+    let a = 0.5 * (lo + hi);
+    let mut point = DVec3::new(-3.25, 1.975, 0.0);
+    let mut prev = (posts[0], point - DVec3::new(-3.5, 1.0, 0.0));
+    let plank = Shape::cuboid(DVec3::new(0.45, 0.05, 1.2));
+    let hinge = |p, c| JointDesc::new(JointKind::Hinge { limits: None }, p, c, DVec3::Z);
+    let mut first = None;
+    for i in 0..planks {
+        let phi = angle(a, i);
+        let next = point + DVec3::new(phi.cos(), phi.sin(), 0.0) * pitch;
+        let pose = Pose::new((point + next) * 0.5, kn_math::DQuat::from_rotation_z(phi));
+        let body = w.add_body(&BodyDesc::dynamic(plank, Material::WOOD, pose));
+        let joint = w.add_joint(prev.0, body, &hinge(prev.1, DVec3::new(-pitch / 2.0, 0.0, 0.0))).unwrap();
+        first.get_or_insert(joint);
+        prev = (body, DVec3::new(pitch / 2.0, 0.0, 0.0));
+        point = next;
+    }
+    let last = w.add_joint(prev.0, posts[1], &hinge(prev.1, point - DVec3::new(3.5, 1.0, 0.0))).unwrap();
+    let joints = [first.unwrap(), last];
+    let mut lift = [0.0; 2];
+    for _ in 0..600 {
+        w.step();
+        for (sum, &joint) in lift.iter_mut().zip(&joints) {
+            *sum += (w.joint_frame(joint).unwrap().rotation * w.joint_load(joint).unwrap().force).y.abs() / 600.0;
+        }
+    }
+    let weight = f64::from(planks) * plank.mass_properties(&Material::WOOD).mass.value() * w.settings().g().value();
+    for carried in lift {
+        assert!((carried / (weight / 2.0) - 1.0).abs() < 0.01, "a post carries {carried} N of {weight} N");
+    }
 }

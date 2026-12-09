@@ -10,6 +10,9 @@ publish.workspace = true
 [dependencies]
 bevy = { workspace = true, features = ["serialize"] }
 kn-agent.workspace = true
+kn-math.workspace = true
+kn-physics.workspace = true
+kn-units.workspace = true
 memory-stats = "=1.2.0"
 serde_json.workspace = true
 

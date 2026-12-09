@@ -1,0 +1,164 @@
+//! The lab's world: the solver stepped at its own fixed rate, each body drawn where the solver puts it, between its
+//! last two steps, and the lab reset to bare ground.
+
+use std::time::Instant;
+
+use bevy::prelude::*;
+use kn_math::DVec3;
+use kn_physics::{BodyDesc, BodyId, Material, Pose, Shape, World};
+
+use super::demos::{self, Readouts};
+use super::look::{Look, Looks, Visual};
+use crate::overlay::OverlayLines;
+
+/// The most steps one frame may run to catch up; past that the lab runs slower than real time rather than
+/// falling ever further behind.
+const MAX_CATCH_UP: u32 = 4;
+
+/// The lab's state.
+#[derive(Resource)]
+pub(crate) struct Lab {
+    /// The world being simulated.
+    pub(super) world: World,
+    /// What the HUD reads out.
+    pub(super) readouts: Readouts,
+    /// Bodies made since the last frame, still to be drawn.
+    pub(super) pending: Vec<Visual>,
+    /// Asked to start again.
+    pub(super) reset: bool,
+    accumulator: f64,
+    /// The last step's wall time, smoothed, in milliseconds (for the overlay only).
+    step_ms: f64,
+    steps_last_frame: u32,
+}
+
+impl Lab {
+    /// A lab with bare ground.
+    pub(super) fn new() -> Self {
+        let mut lab = Self {
+            world: World::default(),
+            readouts: Readouts::default(),
+            pending: Vec::new(),
+            reset: false,
+            accumulator: 0.0,
+            step_ms: 0.0,
+            steps_last_frame: 0,
+        };
+        lab.ground();
+        lab
+    }
+
+    /// The ground: a 200 m slab of concrete whose top is at y = 0.
+    fn ground(&mut self) {
+        let shape = Shape::cuboid(DVec3::new(200.0, 1.0, 200.0));
+        self.add(BodyDesc::fixed(shape, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))), Look::Plain);
+    }
+
+    /// Adds a body and queues it to be drawn.
+    pub(super) fn add(&mut self, desc: BodyDesc, look: Look) -> BodyId {
+        let body = self.world.add_body(&desc);
+        self.pending.push(Visual { body, shape: desc.shape, material: desc.material, look });
+        body
+    }
+}
+
+/// A drawn body: where the solver had it at the last two steps.
+#[derive(Component)]
+pub(super) struct Drawn {
+    body: BodyId,
+    before: Pose,
+    now: Pose,
+}
+
+/// The sun, and a sky to see the world against.
+pub(super) fn spawn_light(mut commands: Commands) {
+    commands.insert_resource(ClearColor(Color::srgb(0.55, 0.68, 0.82)));
+    commands.spawn((
+        DirectionalLight { illuminance: 18_000.0, shadow_maps_enabled: true, ..default() },
+        Transform::from_xyz(8.0, 14.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+}
+
+/// Gives each new body its mesh.
+pub(super) fn draw_new(
+    mut commands: Commands,
+    mut lab: ResMut<Lab>,
+    mut looks: ResMut<Looks>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    for visual in core::mem::take(&mut lab.pending) {
+        let pose = lab.world.pose(visual.body).unwrap_or(Pose::IDENTITY);
+        let mut body = commands.spawn((
+            Drawn { body: visual.body, before: pose, now: pose },
+            Mesh3d(looks.mesh(&mut meshes, visual.shape, visual.look)),
+            MeshMaterial3d(looks.material(&mut materials, &visual)),
+            transform(&pose, &pose, 0.0),
+        ));
+        if let Look::Gear(spec) = visual.look {
+            let (mesh, paint) = looks.mark(&mut meshes, &mut materials, &spec);
+            body.with_child((Mesh3d(mesh), MeshMaterial3d(paint)));
+        }
+    }
+}
+
+/// Starts again with bare ground when asked.
+pub(super) fn reset(mut commands: Commands, mut lab: ResMut<Lab>, drawn: Query<Entity, With<Drawn>>) {
+    if !lab.reset {
+        return;
+    }
+    for entity in &drawn {
+        commands.entity(entity).despawn();
+    }
+    *lab = Lab::new();
+}
+
+/// Steps the solver as many times as real time asks, then draws every body between its last two steps.
+pub(super) fn step(
+    time: Res<Time>,
+    mut lab: ResMut<Lab>,
+    mut lines: ResMut<OverlayLines>,
+    mut drawn: Query<(&mut Drawn, &mut Transform)>,
+) {
+    let dt = lab.world.settings().step.value();
+    lab.accumulator += f64::from(time.delta_secs());
+    let mut steps = 0;
+    while lab.accumulator >= dt {
+        if steps == MAX_CATCH_UP {
+            lab.accumulator = 0.0;
+            break;
+        }
+        let lab = &mut *lab;
+        demos::before_step(&mut lab.world, &lab.readouts);
+        let start = Instant::now();
+        lab.world.step();
+        let ms = start.elapsed().as_secs_f64() * 1e3;
+        lab.step_ms = if lab.step_ms == 0.0 { ms } else { 0.9 * lab.step_ms + 0.1 * ms };
+        lab.accumulator -= dt;
+        steps += 1;
+        for (mut d, _) in &mut drawn {
+            d.before = d.now;
+            d.now = lab.world.pose(d.body).unwrap_or(d.now);
+        }
+    }
+    lab.steps_last_frame = steps;
+    let alpha = lab.accumulator / dt;
+    for (d, mut t) in &mut drawn {
+        *t = transform(&d.before, &d.now, alpha);
+    }
+    let (bodies, awake, contacts) = lab.world.counts();
+    lines.0.insert(
+        "physics",
+        format!(
+            "physics {:.2} ms/step x{}\n{bodies} bodies, {awake} awake, {contacts} contacts",
+            lab.step_ms, lab.steps_last_frame
+        ),
+    );
+}
+
+/// A pose between two steps, for drawing.
+fn transform(before: &Pose, now: &Pose, alpha: f64) -> Transform {
+    let position = before.position.lerp(now.position, alpha);
+    let rotation = before.rotation.slerp(now.rotation, alpha);
+    Transform::from_translation(position.as_vec3()).with_rotation(rotation.as_quat())
+}
