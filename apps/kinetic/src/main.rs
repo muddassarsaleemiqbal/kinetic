@@ -1,0 +1,30 @@
+//! Kinetic: a realistic vehicle building and driving game (plan: `docs/PLAN.md`).
+
+mod agent;
+mod overlay;
+mod scene;
+mod stamp;
+
+use bevy::prelude::*;
+use bevy::window::WindowResolution;
+
+fn main() -> AppExit {
+    let agent = agent::Link::from_args(std::env::args());
+    let silent = std::env::var("KINETIC_SILENT").is_ok_and(|v| v == "1");
+    let window = Window {
+        title: format!("Kinetic {}", stamp::STAMP),
+        resolution: WindowResolution::new(1280, 720),
+        ..default()
+    };
+    let mut plugins = DefaultPlugins.build().set(WindowPlugin { primary_window: Some(window), ..default() });
+    if silent {
+        // Automated runs never open the audio device (CLAUDE.md, rule 0).
+        plugins = plugins.disable::<bevy::audio::AudioPlugin>();
+    }
+    let mut app = App::new();
+    app.add_plugins(plugins).add_plugins((stamp::StampPlugin, overlay::OverlayPlugin, scene::ScenePlugin));
+    if let Some(link) = agent {
+        app.add_plugins(agent::AgentPlugin(link));
+    }
+    app.run()
+}

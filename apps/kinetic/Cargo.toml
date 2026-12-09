@@ -1,0 +1,21 @@
+[package]
+name = "kinetic"
+version = "0.1.0"
+description = "Kinetic: a realistic vehicle building and driving game."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy = { workspace = true, features = ["serialize"] }
+kn-agent.workspace = true
+memory-stats = "=1.2.0"
+serde_json.workspace = true
+
+[features]
+# `just run` uses Bevy's dynamic linking so a change to the game relinks in seconds.
+dev = ["bevy/dynamic_linking"]
+
+[lints]
+workspace = true

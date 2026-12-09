@@ -1,0 +1,736 @@
+# The rebuild: a plan for Kinetic's successor
+
+Status: final, 2026-12-10. Decisions in sections 11 to 13. Next: Phase 0.
+
+The owner's brief: the same game, rebuilt from scratch, far better in every way. It should be the most realistic,
+the best looking and the fastest, with building and playing both better and a much bigger, better map. It must be
+built so that it does not repeat the first game's mistakes.
+
+This plan has thirteen parts:
+1. What the first game taught us (the mistakes, with evidence).
+2. The rules that prevent each one.
+3. "1000x better", made measurable.
+4. The engine decision.
+5. The simulation core.
+6. Building: the catalogue and the builder.
+7. The world.
+8. Graphics, sound and performance.
+9. How we work.
+10. The roadmap, with exit criteria per phase.
+11. Decisions for the owner.
+12. The game's design: physics, builder, mechanics and world, as the owner chose them.
+13. Core first and bug-free, and working without the owner: the agent player.
+
+---
+
+## 1. What the first game taught us
+
+These numbers come from the first game's repository on 2026-12-10:
+- 44 crates;
+- 2,555 Rust files and about 558,000 lines;
+- 751 glTF meshes for 85 part definitions;
+- 110 Blender files and 134 Python tools;
+- 54 programs in a custom language;
+- 340 ADRs;
+- about 4,000 tests.
+
+### 1.1 A new vehicle needed code and outside tools, not the builder
+
+This is the owner's observation and the biggest mistake.
+- **What players get elsewhere:** other building games give players a large catalogue of core parts, and every
+  vehicle, including the developers' own, is made from it.
+- **What we did:** every ready-built needed:
+  - its own meshes, made in Blender (751 meshes for 85 part definitions);
+  - its own Python layout generator (`tools/crane/`, `tools/excavator/`, `tools/blender/`);
+  - its own baked harness routes;
+  - often its own Rust code in the simulation.
+- **The evidence:** file counts by vehicle name are SUV 138, crane 107, excavator 76, genset 57 and Pickup 47.
+  Parts were named after the one vehicle that used them: `front_plate_excavator`, `bucket_lip_excavator`,
+  `crane_hoist`.
+- **The consequence:** a player could not build what we built. Each new vehicle cost days of tooling. The vehicles
+  never shared parts, so the renderer could not instance them.
+
+### 1.2 The builder's grid was too coarse and too square
+
+Parts are axis-aligned boxes on a 5 cm grid with 24 orientations.
+- The excavator's boom had to be 16 stepped boxes, then a custom generator slicing a smooth profile.
+- Bodywork, curved panels, angled struts, cables and hoses could not be built in the game, so they came from Blender.
+
+### 1.3 Realism was decided late and retrofitted
+
+- **The order it happened in:** the first game started with implied systems: power, torque and fluids appearing where
+  no part carried them, plus fallbacks.
+- **The change of direction:** "everything real" came later (ADR 0177). Then every vehicle was deleted and rebuilt
+  (ADR 0276), and a long audit removed the magic (`docs/audit/implied-systems.md`).
+- **The cost:** months were spent removing what should never have been written.
+
+### 1.4 One central list of everything
+
+- **The enum:** all 203 device kinds live in one enum, with a hand-kept name table and hard-coded counts. Every new
+  part edited the same few files.
+- **The collisions:** parallel work collided constantly. On the last night, two branches each added one part, and the
+  merge failed on "202 vs 203". The same night, two branches split the same file in the same way.
+
+### 1.5 Separate solvers for the same mathematics, patched at the seams
+
+- **The same problem, solved three ways:**
+  - a shared nodal solver (`kn-netsolve`) served DC electrical, fluids and thermal;
+  - AC (`kn-ac`, complex phasors) and hydraulics (`kn-hydro`) each grew their own solver;
+  - all three solve the same kind of problem: a network of elements with conservation at the nodes.
+- **The seams between physics systems:** the rigid bodies, the structure's stresses, ropes, tracks, soil and tyres
+  met through hand-made links. In the last week alone:
+  - a sling lagged half a step behind its hook;
+  - the structural solver read a speed set from code as a real 56 m/s² jolt and broke the crane;
+  - track colliders caught on soil;
+  - code still wrote bodies' speeds directly (`set_speed`, `hold_at`).
+
+### 1.6 Tests that recorded numbers, and tests that lied
+
+- **Recorded numbers ("golden" traces):** they made every correct physics change look like a regression. A heat-loss
+  fix moved every diesel's figures. The crane's load chart had to be re-blessed on almost every merge, and once could
+  not be re-blessed at all.
+- **Tests passing by luck:** a beam "hung level" only because the test averaged 4 s of a 7 s rock.
+- **Test helpers unlike a driver:** the shared start-up helper held the accelerator at half. That hid the crane's
+  engine-speed knob, so the owner found the redline bug in play, behind a passing test.
+- **Tests switched off:** a child switched off a failing test instead of fixing it.
+
+### 1.7 Performance came after the slowness
+
+- **The symptoms:** spawns stalled the game, the crane ran at 20 fps and snow dropped frames.
+- **The fixes came late:** spawns moved off the main thread, screens got their own threads (ADR 0337), and a
+  performance plan ran per beta.
+- **The ceilings:** the budget file (`docs/perf/rush.txt`) still could not be set, because no quiet machine was
+  available to measure on.
+
+### 1.8 We wrote our own renderer
+
+- **What it was:** a custom Metal renderer (`kn-metal`, the audited `unsafe` boundary), built from nothing.
+- **What it cost:** a long glitch campaign (ADR 0256-0273) for shimmer, popping and softness that mature engines
+  solved years ago.
+
+### 1.9 The world was code
+
+- **How it was made:** the island's places were drawn in Rust (`kn-places`, about 7,200 lines). The island is 16 km
+  across, about 200 km².
+- **Why that limits it:** growing the map meant writing code. A map ten times larger this way is not feasible.
+
+### 1.10 A custom programming language
+
+- **What it was:** in-game computers ran Ohm, our own language.
+- **What it cost:**
+  - it had traps (lookup tables and trigonometry costing too much fuel);
+  - programs were pasted into vehicle files with a second copy in the forge layouts, so a governor fix had to be
+    made twice;
+  - a custom language is a compiler, a debugger and documentation to maintain forever.
+
+### 1.11 The build outgrew the machine
+
+- **The size:** about 4,000 tests and a 20-minute CI at three jobs. Each worktree held tens of GB of build output
+  (234 GB for the main checkout alone, 121 GB of worktrees).
+- **The damage:** the external SSD ran at 95-98 % full. Parallel builds drove the load average to 147 and the Mac into
+  repeated watchdog resets.
+- **The lesson:** iteration speed decides everything else, and ours decayed.
+
+### 1.12 Integration and the owner's builds
+
+- **The branches:** real work lived on a long-lived branch (`build/mobile-crane`), 456 commits ahead of `main`, with
+  108 side branches.
+- **The stale build:** the owner played a stale build and reported a bug already fixed. The game showed no build stamp,
+  so nobody could tell which build was running.
+
+### 1.13 Breadth before the core was solid
+
+Seven deep ready-builts, an airport, missions, a career, weather, graphics and sound all grew at once. Each new
+vehicle found bugs in the shared physics, so the core was debugged by vehicles instead of before them.
+
+### 1.14 Process weight
+
+- **The records:** 340 ADRs, each with a long prose record. That was useful history, but writing them cost a large
+  share of every change, and the design document and the code drifted apart.
+
+### 1.15 Sound judged only on paper
+
+- **Why:** the "always silent" rule was right for automated runs.
+- **The cost:** every sound round (four of them) was judged from rendered measurements, without a reference recording
+  set to compare against. "Majestic" and "struggling" are judgements the numbers did not capture.
+
+### 1.16 Far too many tests
+
+The owner's observation: "we wrote so many unnecessary tests, even for built-in vehicles. Who does that? No one."
+- **The count:** about 4,000 tests, including 132 forge test files, most of them testing one ready-built vehicle
+  (its fuel figures, its load chart, its steps, its seat, its door).
+- **What they cost:** a 20-minute CI, blessing runs on almost every merge, and agents spending more time keeping tests
+  green than making the game better. A vehicle is content: whether it is right is found by driving it.
+
+### 1.17 My own process mistakes
+
+- I merged some branches without a full CI.
+- I ran too many agents at once and crashed the Mac.
+- I once named the wrong files as the final videos.
+- I let unverified claims reach the owner.
+
+---
+
+## 2. The rules that prevent each mistake
+
+Each rule names the mistake it answers. These become the new `CLAUDE.md`.
+
+| # | Rule | Answers |
+|---|---|---|
+| R1 | **The builder is the only way vehicles are made.** Every ready-built is a save file built in the game's own builder from the public catalogue. No vehicle-specific code, mesh, script, layout generator or baked route. The vehicle file format can only name catalogue parts, so a vehicle-only asset cannot exist by construction, with no test needed. | 1.1 |
+| R2 | **A large catalogue of generic, parametric parts.** Each part family has parameters (a beam's profile and length, an engine's cylinders, bore and stroke). Its mesh, mass, inertia and behaviour are generated from them. No part is named after a vehicle. | 1.1, 1.2 |
+| R3 | **Free placement with snapping.** Any position and angle, with grids from 1 mm to 1 m and angle snaps, plus symmetry, arrays, splines (cables, hoses, pipes, ropes) and lofted panels for bodywork. | 1.2 |
+| R4 | **A fidelity contract on day one.** One page: what is simulated, at what depth, and what is never faked. A new system enters only at its contract depth. | 1.3 |
+| R5 | **Parts register themselves.** Behaviour is components and parts are data. No central enum, no hand-kept tables, no counts. Adding a part touches only new files. | 1.4 |
+| R6 | **One simulation core:** one articulated multibody solver, one network solver for every flow domain and one terrain/contact model. Nothing outside the solver writes a body's state, except through one documented "teleport", which resets every history that depends on it. | 1.5 |
+| R7 | **As few tests as possible, only where they pay** (owner, 2026-12-10). Tests cover the simulation core and each behaviour component's physics: a hand calculation or a published reference within a stated tolerance. No tests for ready-built vehicles, missions or content: they are checked by playing them. No recorded (golden) traces. No test for what the type system or a load-time check already guarantees. | 1.6, 1.16 |
+| R8 | **A failing test is fixed or deleted, never switched off.** If a test no longer earns its place, it is deleted on purpose, saying why. | 1.6 |
+| R9 | **Budgets before features.** Each system has a frame and memory budget from the first frame, shown live in an in-game performance overlay, and checked with the profiler whenever a system changes. No nightly budget runs. | 1.7, 1.11 |
+| R10 | **Use a mature engine for what is not our game.** Rendering, windowing, asset streaming and input come from an engine (section 4). Our code is the simulation, the builder and the game. | 1.8 |
+| R11 | **The world is data, made by tools.** Terrain comes from a generation pipeline plus authored masks. Places, roads and towns are data edited in a world editor, not code. | 1.9 |
+| R12 | **A standard scripting language.** In-game computers run an existing embeddable language (section 6.4), and each program lives in one file. | 1.10 |
+| R13 | **Fast iteration is a feature:** CI under 2 minutes on the owner's Mac, live reload of parts, programs and world data, a shared build cache, a disk budget and a job cap. | 1.11 |
+| R14 | **Trunk-based.** `main` is always playable, with small merges and nothing merged without CI. The build stamp is always on screen, and the owner gets a nightly signed build. | 1.12 |
+| R15 | **Vertical slice first.** One vehicle, perfect end to end, before the second. | 1.13 |
+| R16 | **One living design document and a short decision log.** A decision note is a few lines unless the decision changes the design. | 1.14 |
+| R17 | **Sound against references.** Free (CC0) recordings per sound family, measured with the same tools as the synthesis, used only for comparison and never shipped. The owner listens to rendered samples. Automated runs stay silent. | 1.15 |
+| R19 | **Core first, bug-free.** A core system is built on only when it has zero open bugs, its few physics tests pass, it holds its budget, and it has passed its lab (13.2). A bug in anything finished is fixed before any new work continues. | 1.13 |
+| R20 | **The agent player plays like a person.** It sees only the rendered screen and presses only keys and the mouse, through the same input path as a player. It plays every build so work goes on while the owner is away (13.3). | 1.6, 1.12 |
+| R18 | **Agents work in lanes:** at most 2-3 at once, each owning a crate or folder, with integration owned by one agent. No claim reaches the owner unverified. | 1.4, 1.17 |
+
+Kept from the first game, because they worked:
+- Rust and safe code;
+- units in every public API (`kn-units`);
+- determinism (`libm`, no wall clock, no hash order);
+- the clean-room rule;
+- permissive licences only (`deny.toml`);
+- no panics in library code;
+- small files;
+- the headless forge;
+- the agent session.
+
+---
+
+## 3. "1000x better", made measurable
+
+"1000x" is the owner's ambition. Each area gets a concrete target that can be tested.
+
+### 3.1 Performance
+
+| Measure | First game | Target |
+|---|---|---|
+| Frame rate | 20 fps on the crane before ADR 0337; budgets set per scene | 60 fps at 1080p at High on the owner's Mac (Mac mini, Apple M4, 16 GB) |
+| Detailed vehicles at full fidelity, near the player | about 20 heavy vehicles was the Beta 3 goal | 100 |
+| Vehicles simulated at reduced fidelity (in view, farther) | none (all full or parked) | 1,000 |
+| Vehicles in the world (statistical simulation) | parked only | 10,000 |
+| Spawning a vehicle | stalled the game | under 50 ms, no hitch |
+| Boot to driving | not measured | under 10 s |
+| Memory | not budgeted | under 6 GB at High, leaving the rest of the Mac's 16 GB free |
+
+The speed comes from architecture, not tuning:
+- **Instancing:** parametric catalogue parts share meshes, so the renderer instances them.
+- **Simulation detail:** each vehicle is simulated at a level of detail matched to its distance.
+- **Threading:** work runs on a job system across all cores.
+- **Data layout:** data is laid out for the CPU's cache, not as objects.
+
+### 3.2 The map
+
+- **First game:** a 16 km island, about 200 km².
+- **Launch target:** a 128 km × 128 km region, about 16,000 km² and 80 times the area. It holds mountains, a coast
+  and islands, a river system, a city, towns, villages, farms, industry, ports, two airports, quarries, forests, a
+  highway network and back roads.
+- **Architecture target:** 512 km × 512 km (about 260,000 km², over 1,000 times the area), so the world can grow
+  without a rewrite.
+- **Honest limit:** content density, not technology, limits the map. A 1,000-times map is only good if most of it is
+  generated well and the places people go are authored. Section 7 is built around that.
+
+### 3.3 Building
+
+- **The catalogue:** 150 parametric families at the vertical slice, giving well over 1,500 distinct parts by their
+  parameters; 400+ families by release.
+- **Ready-builts:** every ready-built from the first game rebuilt in the builder, from the catalogue only.
+- **Build time:** a skilled player builds a working pickup from scratch in an evening, and a mobile crane in a
+  weekend.
+
+### 3.4 Realism
+
+Every subsystem is validated against published data within a stated tolerance:
+- engine maps;
+- tyre curves;
+- battery discharge;
+- hydraulic flows;
+- crane load charts;
+- aircraft performance;
+- generator transient response (ISO 8528-5).
+
+### 3.5 Visuals
+
+The visual target is photographic plausibility at dawn, noon, dusk, night, rain, snow and fog. Side-by-side
+comparison with reference photographs of the same kind of scene is part of review.
+
+---
+
+## 4. The engine decision
+
+The first game wrote its own renderer and windowing on Metal. That was mistake 1.8. Three serious options:
+
+| | A. Rust + Bevy (recommended) | B. Unreal Engine 5 + a Rust simulation library | C. Godot 4 + a Rust simulation library |
+|---|---|---|---|
+| Rendering quality | Good and improving: PBR, clustered lights, TAA, volumetrics, atmosphere; virtual geometry and ray tracing experimental. We add our own passes in Rust. | Best available: Nanite, Lumen, World Partition, procedural generation tools | Good, behind both |
+| Huge worlds | Our own streaming and 64-bit origin (open-source helpers exist) | Built in (World Partition, large-world coordinates) | Needs a double-precision build and our own streaming |
+| Agent-friendly (all text, diffable) | **Fully:** code and text assets | **Poor:** levels, materials and Blueprints are binary `.uasset` files that agents cannot read or merge | Good: text scenes |
+| One language | Rust throughout | C++ engine, Rust simulation over a C interface | GDScript or C++, Rust over a C interface; the usual Rust binding is MPL-2.0, which our licence rule forbids |
+| Licence | MIT/Apache | Proprietary, 5 % royalty past $1M | MIT |
+| Mac | Native Metal through wgpu | Supported; the editor is heavier on Mac | Good |
+| What we keep from the first game | Most of the simulation crates, ported | The simulation crates, behind a C interface | The simulation crates, behind a C interface |
+
+**Recommendation: A, Rust + Bevy, pinned to one version and upgraded on our schedule.**
+- The deciding factor is how this game is built: by agents, from text. With Unreal, most of the game would live in
+  binary assets we cannot diff, review or merge.
+- With Bevy we stop writing a renderer from scratch and still own every pass, in the same language as the simulation.
+- **The price:** we build the world streaming ourselves, and top-end rendering features (virtual geometry, global
+  illumination) mean contributing work to Bevy's pipeline rather than switching them on.
+
+**If visuals override everything else,** B is the alternative. We would accept binary assets, C++ and a heavier Mac
+workflow, and the simulation would still be our Rust library. This is the owner's decision (section 11).
+
+---
+
+## 5. The simulation core
+
+The simulation is a pure Rust library with no engine dependency: deterministic, headless and fully tested before any
+vehicle exists.
+
+### 5.1 One multibody solver
+
+- **Formulation:** a single articulated solver.
+  - Reduced coordinates (Featherstone's articulated-body algorithm) handle chains of joints: booms, arms, suspensions
+    and drivelines.
+  - One constraint solver handles contacts and loops.
+  - Substepping keeps stiff chains, ropes and contacts stable.
+- **Structural stress comes from the solver's own joint forces.** No second solver re-derives accelerations, so a
+  "teleport" can never look like a jolt again.
+- **Ropes, slings and chains** are articulated chains in the same solver, not links bolted on afterwards.
+- **One API to move a body from outside** (`teleport`). It resets every history: contact warm starts, structural
+  rates and integrators. Nothing else writes a body's state.
+- **Level of detail:**
+  - full articulation near the player;
+  - a reduced model (a lumped vehicle with its powertrain) at distance;
+  - statistics far away (position along a route, fuel use).
+  - Switching levels conserves energy and state, and is tested.
+
+### 5.2 One network solver
+
+One sparse solver, modified nodal analysis with the factorisation reused while the topology holds, serves every
+domain. Each domain is a library of elements:
+- DC electrical;
+- AC three-phase phasor (generators, transformers, protection, earth);
+- hydraulics;
+- pneumatics (air brakes);
+- fuel;
+- coolant;
+- lubrication;
+- the data bus's timing.
+
+Conservation, units and the solver's tests are shared. A new domain is new elements, not a new solver. The first game
+shared one solver for three domains, and grew two more beside it.
+
+### 5.3 One terrain and contact model
+
+- **Deformable ground:** a deformable height field with materials (rock, gravel, loam, clay, sand, snow, water
+  depth).
+- **Terramechanics:** Bekker sinkage and Janosi-Hanamoto shear (Wong, *Theory of Ground Vehicles*) serve tyres,
+  tracks, buckets, feet and outrigger pads alike.
+- **Digging and driving use the same model,** so a track's grip on a dig site is not a special case.
+- **The whole map deforms:** digging, grading and filling anywhere, tyre ruts, snow and mud (12.4).
+
+### 5.3a Damage
+
+- **Soft-body panels and frames, plus breakage** (owner, 2026-12-10). Body panels and frames dent and bend as a
+  deformable mesh driven by the structure's own stresses from the multibody solver (5.1).
+- **Parts break at their real strengths:** axles snap, radiators and tanks leak, cables and hoses cut, glass
+  shatters, welds crack.
+- **Level of detail:** only vehicles near the player deform in full; farther ones keep rigid breakage.
+
+### 5.3b Wear
+
+Tyres, brakes, clutches, filters, oil, coolant, batteries, belts and bearings wear at real rates, and show it: less
+grip, longer stops, dirty oil, a weak battery. Ignoring wear causes real failures. A full service is quick (12.3).
+
+### 5.4 Part behaviour is components
+
+- **What a part is:** a set of behaviour components with parameters (`combustion_engine`, `alternator`,
+  `hydraulic_cylinder`, `wheel_hub`, `tyre` and so on), each with its own tests.
+- **New parts need no code:** a new part is a new combination of components and parameters in a data file.
+- **New code only for new physics:** adding a component is the only time code is needed, and only when no existing
+  component has that behaviour.
+
+### 5.5 Carried over as reference implementations
+
+The first game's validated models are ported and their reference tests reused:
+- the diesel engine (combustion, turbocharger with surge line, cold start, heat loss scaling with bore);
+- the tyre;
+- the lead-acid battery;
+- the AC network with protection;
+- hydraulics and the crane's load-chart checks;
+- weather;
+- waves.
+
+Their tests' reference figures are the most valuable thing the first game produced.
+
+---
+
+## 6. Building: the catalogue and the builder
+
+### 6.1 The catalogue
+
+Part families, each parametric, each generating its own mesh with bevels and materials:
+
+- **Structure:**
+  - beams (I, H, box, channel, angle, tube; any length, cut angles);
+  - plates (any outline, thickness, bends);
+  - lattice sections;
+  - telescopic sections;
+  - welded groups.
+- **Bodywork:**
+  - lofted panels between curves (bonnets, wings, cab skins, fairings);
+  - glazing with any outline;
+  - doors, hatches and hinges;
+  - seals;
+  - paint, decals and wear.
+- **Powertrain:**
+  - piston engines (layout, cylinders, bore, stroke, aspiration, fuel), from a 2-cylinder up to a 38.8 L V12;
+  - electric motors;
+  - turbines;
+  - gearboxes (ratios, type);
+  - clutches;
+  - torque converters;
+  - shafts and joints;
+  - differentials;
+  - transfer cases;
+  - PTOs.
+- **Running gear:**
+  - tyres (size, load index, tread) on hubs;
+  - knuckles;
+  - control arms;
+  - springs and dampers;
+  - live axles;
+  - steering racks and boxes;
+  - tracks with rollers and idlers;
+  - skids;
+  - floats and hulls;
+  - rotors;
+  - propellers;
+  - wings with control surfaces.
+- **Fluid power:** pumps (fixed, variable), valves (directional, relief, proportional), cylinders (bore, stroke),
+  motors, hoses and pipes routed as splines, tanks of any shape, filters, coolers and accumulators.
+- **Electrical:** batteries (chemistry, cells), alternators, generators, cables routed as splines with real gauges,
+  fuses, breakers, relays, contactors, switches, lamps, motors, inverters, chargers, transformers and plugs.
+- **Control:** computers running scripts, sensors of every kind, displays with a UI toolkit, keys, levers, pedals,
+  joysticks, buses and gauges.
+- **Lifting and work:** winches, drums, sheaves, ropes, hooks, booms, buckets, blades, forks and outriggers.
+- **Rail:** flanged wheelsets, bogies, couplers and buffers, air and dynamic brakes, pantographs, traction motors,
+  cabs.
+- **People:** seats, steps, rails and doors sized for the on-foot player.
+- **Buildings and infrastructure** (career): workshops, sheds, hangars, tanks, power lines, poles and transformers,
+  pipes and roads, all placed in the world (12.4).
+
+The first game's ready-builts are the catalogue's checklist: each must be buildable from these families.
+
+### 6.2 The builder
+
+- **Placement:**
+  - free placement with snapping (grids from 1 mm to 1 m, angle snaps, snap to faces, edges and axes);
+  - symmetry and arrays.
+- **Routing:** splines for cables, hoses, pipes and ropes, with clips, and a hidden-routing option that keeps the
+  physics.
+- **Sub-assemblies** saved and reused: a front corner, a cab, a battery box, a cooling pack. The ready-builts are
+  made of them, and players get them.
+- **Live testing in place:** drive, lift and run on the bench without leaving the builder, with every network shown
+  live (voltages, pressures, flows, temperatures).
+- **The same builder makes the ready-builts.** We build them in the game, as players do, and save them as files.
+
+### 6.3 Visual quality without Blender per vehicle
+
+- **Generated meshes:** parametric families generate their meshes, with bevels, materials and automatic levels of
+  detail.
+- **Hand-made meshes, made once:** a small set of "hero" catalogue items is modelled by hand, in a source format kept
+  as text. That covers seats, steering wheels, gauges, light units, mirrors and tyre treads. Each is made once and used
+  everywhere, never once per vehicle.
+- **The look comes from three things:** materials, paint, decals, wear and lighting. These make a vehicle beautiful,
+  not unique meshes.
+
+### 6.4 In-game computers
+
+- **The language:** an existing embeddable language with a permissive licence and a sandbox. Candidates are Luau
+  (MIT) or WebAssembly (programs in several languages); the owner chooses (section 11).
+- **The budget:** a cycle budget models a real controller's limits, without the fuel traps of the first game's Ohm.
+- **One file per program:** each program is one file that vehicles reference, never pasted into a vehicle.
+- **Two tools:** a visual node editor for simple logic, and a debugger with breakpoints and live values.
+
+---
+
+## 7. The world
+
+- **Generation pipeline (offline, deterministic from a seed plus authored masks):**
+  - tectonic uplift and erosion for terrain;
+  - hydrology for rivers and lakes;
+  - climate for vegetation and snow lines;
+  - geology for soil materials, which the terramechanics uses.
+- **Authored layers on top:**
+  - road networks as splines, with junctions, grades and banking from road-design rules;
+  - towns placed by rules, then authored;
+  - the places people go (the base, airports, ports, quarries, power plants, mission sites) authored in a world
+    editor as data.
+- **Streaming:**
+  - tiles of terrain, objects and simulation streamed around the player;
+  - 64-bit world positions with a floating origin;
+  - far terrain as generated impostors;
+  - streaming budgets shown in the performance overlay.
+- **A living world:**
+  - traffic, aircraft, ships and pedestrians on routes, at simulation levels of detail;
+  - the power grid, water and fuel as real networks across the map (section 5.2), so a blackout is a real network
+    event.
+- **Rail:** a rail network with stations, yards, junctions and signals, carrying AI trains and the player's.
+- **Weather and time:** global weather systems moving across the map; seasons; day and night.
+
+---
+
+## 8. Graphics, sound and performance
+
+### 8.1 Graphics
+
+- **Rendering:**
+  - physically based materials;
+  - a physical sky and atmosphere;
+  - volumetric clouds and fog;
+  - global illumination at the engine's best;
+  - wet, snowy and dusty surfaces from the weather;
+  - night lighting from real lamps on their circuits;
+  - GPU-driven, instanced drawing.
+- **Quality checks:**
+  - still-shot and motion-glitch detection from the first game (it worked);
+  - a temporal anti-aliasing softness test;
+  - reference-photo review;
+  - all run by hand when the renderer changes, not on every merge.
+
+### 8.2 Sound
+
+- **Synthesis from part states,** as in the first game: firing tables, turbochargers, fans, hydraulics, tyres, wind,
+  rain.
+- **Validated against a reference set** of free (CC0) recordings per family, with the same measures. Where no free
+  recording exists (a 1 MW genset, a crane's hydraulics), physics and published noise figures are the reference.
+- **Room and distance acoustics** (cabs, engine rooms, outdoors).
+- **Owner review:** rendered samples for the owner to listen to; automated runs stay silent.
+
+### 8.3 Performance engineering
+
+- **Threading and data:** a job system with simulation, rendering, audio, streaming and scripts on worker threads,
+  and data-oriented storage.
+- **Measuring:**
+  - a profiler built in (Tracy, BSD) with frame captures from the agent session;
+  - every system's budget shown live in the performance overlay;
+  - profiling whenever a system changes, by whoever changed it.
+
+---
+
+## 9. How we work
+
+- **Repository:** a new public repository, trunk-based on `main`, with feature flags for unfinished work. GitHub runs
+  the same `just ci` on pull requests for contributors, free for public repositories, without slowing the local loop.
+- **CI: one tier, under 2 minutes, on the owner's Mac** with the job cap: format, lint and the small test set (R7).
+  No app-boot tests in CI. Heavy checks (glitch sweep, sound renders, profiling) are run by hand when their area
+  changes.
+- **The owner's build:** a signed app in `~/Applications`, rebuilt on every merge to `main`, with its build stamp on
+  screen.
+- **Agents:**
+  - at most 2-3 at once, each owning a crate or folder;
+  - one integration owner;
+  - no merge without CI;
+  - every claim to the owner verified (a hash checked, a figure measured).
+- **Machine hygiene:**
+  - one shared build cache;
+  - worktrees deleted on merge;
+  - a disk budget (stop at 80 % full);
+  - the job cap built into the scripts;
+  - one heavy build at a time, at low priority, so the Mac stays usable for play.
+- **Documents:** one living design document plus short decision notes (R16).
+- **Definition of done for a system:**
+  - a documented model with sources;
+  - a few tests of its physics against a hand calculation or published reference;
+  - within its budget in the performance overlay;
+  - played and reviewed.
+
+  This is far lighter than the first game's: no mutation testing, no coverage targets, no golden traces, no fuzzing
+  except where the game parses files players share.
+- **Definition of done for a vehicle or mission:** it plays like its real counterpart when the owner drives it. No
+  tests.
+
+---
+
+## 10. Roadmap
+
+Each phase ends on measured exit criteria, not dates. Nothing in a later phase starts before the earlier phase's exit
+criteria are met.
+
+| Phase | What | Exit criteria |
+|---|---|---|
+| 0. Foundations | Repository, Bevy pinned, CI, build stamp, the owner's build in `~/Applications`, the performance overlay, **the agent player** (13.3), GitHub Issues; the fidelity contract; the design document skeleton | CI green in under 2 min; the app opens to an empty scene with the stamp and overlay; the agent player opens it, presses keys, sees the screen and files a test issue; contract signed off |
+| 1. Simulation core | The multibody solver, network solver and terrain contact, headless, with the forge and agent session | A handful of core tests pass: a pendulum chain, a boom's stress by hand, a three-phase fault, a hydraulic circuit, a tyre and a track on loam against Wong; 10,000 bodies within budget in the overlay |
+| 2. Catalogue v1 and builder | 150 parametric families with generated meshes; the builder (placement, splines, lofted panels, sub-assemblies, bench testing); renderer baseline | A pickup chassis, engine, driveline and body built in the builder by hand; meshes instanced; frame budget held |
+| 3. Vertical slice | **The Pickup**, built in the builder only, on a 16 × 16 km generated test region with one town: drive, wire, break, repair, refuel, one job, sound against references, final visual quality | Owner plays it and signs off; every budget held with 100 vehicles in the overlay |
+| 4. World at scale | The generation pipeline, streaming, the 128 km region, weather, traffic at simulation levels of detail | Drive edge to edge without a hitch; streaming and memory budgets; 1,000 vehicles in view, 10,000 in the world |
+| 5. Breadth | The SUV, gensets and load banks, the piston helicopter, the five-axle crane, the crawler excavator, the 1 MW set, boats, aircraft and a train: each a save file from the catalogue | Each plays like its real counterpart when the owner drives it; no new solver code per vehicle |
+| 6. Gameplay | Jobs, career, missions (the airport blackout among them), fleet, photo mode, replays, on foot | Missions playable start to end, as the owner plays them |
+| 7. Release | Polish, performance, accessibility, save stability | Release criteria agreed with the owner |
+
+---
+
+## 11. Decisions (owner, 2026-12-10)
+
+1. **Engine:** Rust + Bevy, pinned to one version and upgraded on our schedule.
+2. **Map at launch:** 128 × 128 km (about 16,000 km², 80 times the first island), built so it can grow to 512 km.
+3. **Platform:** Mac only until release, with portable code.
+4. **Multiplayer:** single-player only. The simulation carries no networking or replication, and nothing is built
+   for co-op.
+5. **Scripting language:** Luau for in-game computers, plus a visual node editor for simple logic.
+6. **Name:** Kinetic, in a new repository. The first game's repository is renamed (for example `kinetic-legacy`) and
+   kept read-only as the reference for its tested physics models.
+7. **Hardware and tests:** the owner's Mac only, with light CI under 2 minutes and the job cap. Tests are kept to the
+   minimum needed (R7): none for ready-built vehicles.
+8. **Sound references:** free (CC0) recordings only, used for comparison and never shipped.
+9. **Open source:** a public repository on the owner's GitHub (`kinetic`). The code is MIT OR Apache-2.0; the
+   assets, world data, content and the name "Kinetic" are reserved (`ASSETS-LICENSE.md`). The first game's
+   repository is `kinetic-legacy`, private and archived.
+10. **A fast loop above all:** in the first game, test runs and checks took about 70 % of the working time. Agents
+    compile and test only what they changed while working; `just ci` runs once before a push and stays under 2
+    minutes. The first measurement: 6 s.
+
+---
+
+## 12. The game's design (owner, 2026-12-10)
+
+### 12.1 Physics
+
+| Topic | Decision |
+|---|---|
+| Damage | Soft-body panels and frames that dent and bend, plus parts breaking at their real strengths; full deformation near the player only (5.3a) |
+| Wear | Real wear at real rates with light upkeep: a full service is quick, but ignoring it causes failures (5.3b) |
+| Vehicle kinds at launch | All four: land (wheels and tracks), air (rotorcraft and fixed wing), water (boats and ships) and **rail (trains, new)** |
+
+### 12.2 The builder
+
+| Topic | Decision |
+|---|---|
+| Feel | Free placement at any angle with snapping (1 mm to 1 m), parametric parts stretched to size, cables, hoses and pipes drawn as curves, body panels shaped by curves (6.2) |
+| System depth | Everything real, as in the first game: an unwired input does nothing. With helpers: auto-route a cable or hose between two ports, ready-made sub-assemblies (an engine with its starter, alternator and cooling), and a live diagnostics view that shows why something does not work |
+| Cost and place | Sandbox: unlimited parts, build anywhere. Career: parts cost money; you build in workshops, hangars and docks you own, and their size limits what you can build |
+| Sharing and mods | Vehicles and sub-assemblies shared as files, **plus full modding**: mods add part families, maps and missions. Parts as data (R5) and Luau make this natural. The mod interface is versioned and documented, and kept stable once released |
+
+### 12.3 Game mechanics
+
+| Topic | Decision |
+|---|---|
+| Career loop | A contract-work company: haulage, lifting, digging, power, rescue, flights, shipping and rail freight. Earn money; buy land, workshops and parts. You do the work yourself (no hired drivers). Missions such as the airport blackout are large special contracts |
+| Time | Real time by default; sleep or wait to skip time; fast travel only between places you own, paying to move your vehicle there |
+| On foot | Fully hands-on: walk, climb ladders and steps, open doors, use tools in your hands (meter, torch, wrench, jump leads, fuel nozzle), work switches and levers in place, carry small items. No hunger or thirst |
+| Living world | AI cars, trucks, trains, planes, ships and people on routes. A real power grid, water and fuel supply across the map that fails in storms (outages, floods, landslides), which your contracts fix |
+| Controls | Keyboard and mouse only, fully rebindable. No gamepad, wheel or joystick support at launch |
+| Realism | Real by default, with optional assists that are real devices where possible (an automatic gearbox, an autopilot, a hover-hold), plus on-screen hints for start procedures. All can be switched off |
+| Camera | First-person cab view with your hands on the real controls as the main view; a chase and orbit camera outside; a free camera for building and photos; cameras you place on vehicles, shown on their screens |
+
+### 12.4 World
+
+| Topic | Decision |
+|---|---|
+| Setting | A fictional temperate coastal region, 128 × 128 km: a coast with islands, a mountain range with snow, rivers, forests, farmland, a city, towns, industry, ports, two airports, rail lines and highways. Four seasons; storms, fog, snow in winter |
+| Changing the world | Terrain deforms everywhere: digging, grading, filling, ruts, snow. In career you buy land and place buildings, roads and infrastructure from a catalogue (workshops, sheds, fuel tanks, power lines) |
+| Graphics range | Tuned for the owner's Mac only for now (Mac mini, Apple M4, 16 GB, 1080p display): High at 60 fps. The range of supported Macs is decided later |
+
+### 12.5 What these choices add to the roadmap
+
+- **Phase 1:** deformable panels driven by the structure's stresses (5.3a), wear models (5.3b), and rail
+  wheel-to-rail contact.
+- **Phase 2:** the builder's auto-routing, sub-assemblies, diagnostics view and the rail families.
+- **Phase 4:** the rail network, infrastructure networks across the map with storm failures, and terrain deformation
+  everywhere with saving of changed tiles.
+- **Phase 6:** the contract company, land and building purchase, time skips and paid transport, assists, and the mod
+  interface with its documentation.
+
+---
+
+## 13. Core first and bug-free, and working without the owner (owner, 2026-12-10)
+
+The owner's words: "we build the core things first and make them bug free. The mistake in the previous game was
+that we did one thing, then later we were fixing a lot of bugs in it and a lot of issues."
+
+### 13.1 The rules
+
+| Topic | Decision |
+|---|---|
+| When a core system is done | Zero open bugs on it, its handful of physics tests pass, it holds its budget in the performance overlay, and it has passed its lab (13.2). Nothing is built on a core system before that. The core systems are the solver, the networks, terrain and contact, the builder and the renderer |
+| Bugs found later | Bugs first, always: any known bug in a finished system is fixed before new feature work continues. A core-physics fix starts with a failing test; a content bug is fixed and checked by playing |
+| Agents at once | One at a time through the core phases (0-3), so there are no conflicts and every change lands in order. From Phase 4, up to two in separate areas |
+| Bug tracking | GitHub Issues on the new repository, one label per core system. Sign-off needs zero open issues on that system. The agent player files issues itself (13.3) |
+| File and interface stability | Formats change freely until Phase 3. From the Pickup slice on, saves and vehicle files are versioned and upgraded automatically, so builds and saves keep working. The mod interface becomes stable at release |
+| Builds and reports | The owner's app in `~/Applications` updates whenever a step lands on `main`, with a short plain report: what changed, what to try in which lab, and the open bugs |
+
+### 13.2 Labs
+
+Each core system has a small lab scene in the game, built with it:
+- **Physics lab:** stacks, chains, ropes, hinges, a boom under load, collisions and breakage.
+- **Networks lab:** wire batteries, lamps, motors, pumps and valves, and watch voltages, currents, pressures and flows
+  live.
+- **Terrain lab:** dig, grade, drive, sink, ruts, snow and mud.
+- **Builder lab:** build, route, stretch, shape and bench-test.
+- **Render lab:** the materials, lights, weather and times of day side by side.
+
+A lab is passed when the agent player has played it clean (13.3). The owner plays it when available. Anything the
+owner finds reopens the system.
+
+### 13.3 The agent player: working without the owner
+
+The owner is not always available, and work must continue without them. The agent player is built in Phase 0, before
+any game system, and grows with each one.
+
+- **It acts exactly as a person:**
+  - it sees only rendered frames;
+  - it presses keys, moves and clicks the mouse, and scrolls, through the same input path a person's keyboard and
+    mouse use;
+  - it has no side door into the simulation, so anything it can do, a player can do, and anything that blocks a player
+    blocks it.
+- **It looks and judges:**
+  - it reads the screen as a person does: it sees what is on screen, reads the HUD and the in-game screens, and
+    notices a mesh that is stretched, flickering, floating, missing or inside out, a light leak, a hole in the
+    terrain, a part through another, a vehicle shaking, a door that will not open;
+  - automatic detectors back it up: the still-shot and motion-glitch detectors from the first game, plus frame-time
+    spikes.
+- **It plays like a skilled player:**
+  - it goals-plays each lab and the vertical slice: builds a vehicle in the builder from scratch, starts it by the
+    real procedure, drives the route, works the crane or excavator, refuels, repairs, completes a contract;
+  - it also explores freely, trying what a curious or careless player would: wrong order, abuse, edge of the map,
+    pressing everything.
+- **It reports like a tester:** for every problem it files a GitHub issue with:
+  - the build stamp;
+  - the steps to repeat it;
+  - the frames, and a short clip;
+  - its position and the time of day;
+  - what it expected and what happened.
+
+  It re-plays each fix to close the issue.
+- **It runs while the owner is away:**
+  - each landed step gets a play session on the owner's Mac, silent, at low priority and within the job cap;
+  - long exploratory sessions run overnight.
+- **Its record:** its session logs and clips are kept per build, so the owner can watch what it saw.
+
+Its verdict is the sign-off when the owner is not there. The owner's own play, whenever they have time, outranks it.
+
+### 13.4 Autonomy
+
+- **The plan is the mandate.** Agents carry the work forward phase by phase without waiting for the owner.
+- **They stop only for:**
+  - a decision only the owner can make (spending money, the game's direction, anything outward-facing such as
+    publishing);
+  - a problem that cannot be resolved within the plan's rules.
+- **Those go in the report,** and work continues on anything not blocked.
+

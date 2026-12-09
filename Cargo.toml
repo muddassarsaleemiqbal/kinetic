@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["apps/kinetic", "crates/kn-agent", "tools/kn-play"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.97.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/muddassarsaleemiqbal/kinetic"
+publish = false
+
+[workspace.dependencies]
+bevy = { version = "=0.20.1" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+kn-agent = { path = "crates/kn-agent" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+as_conversions = "deny"
+too_many_lines = "deny"
+
+# Fast loop: our code builds quickly with light optimisation; dependencies (Bevy) are optimised once and cached.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 16

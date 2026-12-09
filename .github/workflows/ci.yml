@@ -1,0 +1,23 @@
+# The same checks as `just ci`, for pull requests from contributors. Free for public repositories, and it never
+# blocks the owner's local loop.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+env:
+  KINETIC_SILENT: "1"
+  CARGO_TERM_COLOR: always
+jobs:
+  ci:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-nextest,cargo-deny
+      - run: just ci

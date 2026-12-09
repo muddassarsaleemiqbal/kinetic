@@ -1,0 +1,37 @@
+# Kinetic: the fast loop. `just ci` must stay under 2 minutes (plan, R13).
+
+set shell := ["zsh", "-cu"]
+export KINETIC_SILENT := "1"
+
+# Everything a merge needs: format, lints, the small test set, licences.
+ci: fmt-check lint test licences
+
+fmt-check:
+    cargo fmt --all --check
+
+lint:
+    cargo clippy --workspace --all-targets -- -D warnings
+
+test:
+    cargo nextest run --workspace --no-tests=pass
+
+# Licences only: offline and quick (advisories are checked by GitHub's dependency alerts).
+licences:
+    cargo deny --offline check licenses bans
+
+# While working: compile only, the fastest check.
+check:
+    cargo check --workspace
+
+# One crate's tests while working on it.
+test-crate crate:
+    cargo nextest run -p {{crate}} --no-tests=pass
+
+# Play the game yourself (dynamic linking: changes relink in seconds).
+run:
+    KINETIC_SILENT=0 cargo run -p kinetic --features dev
+
+# The agent player plays a script (see docs/agent-player.md).
+play script:
+    cargo build -p kinetic -p kn-play
+    ./target/debug/kn-play {{script}}
