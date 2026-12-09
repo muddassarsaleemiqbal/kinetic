@@ -6,7 +6,7 @@ The owner's brief: the same game, rebuilt from scratch, far better in every way.
 the best looking and the fastest, with building and playing both better and a much bigger, better map. It must be
 built so that it does not repeat the first game's mistakes.
 
-This plan has fourteen parts:
+This plan has fifteen parts:
 1. What the first game taught us (the mistakes, with evidence).
 2. The rules that prevent each one.
 3. "1000x better", made measurable.
@@ -21,6 +21,7 @@ This plan has fourteen parts:
 12. The game's design: physics, builder, mechanics and world, as the owner chose them.
 13. Core first and bug-free, and working without the owner: the agent player.
 14. See everything flow and move: no magic, anywhere.
+15. Parts: the best possible design.
 
 ---
 
@@ -198,6 +199,7 @@ Each rule names the mistake it answers. These become the new `CLAUDE.md`.
 | R19 | **Core first, bug-free.** A core system is built on only when it has zero open bugs, its few physics tests pass, it holds its budget, and it has passed its lab (13.2). A bug in anything finished is fixed before any new work continues. | 1.13 |
 | R20 | **The agent player plays like a person.** It sees only the rendered screen and presses only keys and the mouse, through the same input path as a player. It plays every build so work goes on while the owner is away (13.3). | 1.6, 1.12 |
 | R21 | **No magic, and everything visible** (owner, 2026-12-10). Electricity, fluids and air are seen flowing, and every shaft, gear, belt, chain, propeller, fan and rotor visibly turns as real geometry at the solver's own angle and speed. A visual only ever shows a solver value: never a separate animation. | 1.3 (and the owner's "any magic") |
+| R22 | **Parts are designed, not improvised** (owner, 2026-12-10). Every part family follows the parts standard (section 15): real dimensions, real standards, mass from material and geometry, collision equal to what is drawn, typed connections, ratings that matter, visible function, one art direction, and a design sheet reviewed before code. | 15.1 |
 | R18 | **Agents work in lanes:** at most 2-3 at once, each owning a crate or folder, with integration owned by one agent. No claim reaches the owner unverified. | 1.4, 1.17 |
 
 Kept from the first game, because they worked:
@@ -803,4 +805,102 @@ This is a core pillar, built into the core systems from Phase 1, not added later
   shafts, cutaways.
 - **The agent player checks it:** two screenshots a known number of frames apart must show each moving part turned
   by its simulated amount, and each flow moved in its simulated direction.
+
+---
+
+## 15. Parts: the best possible design (owner, 2026-12-10)
+
+The owner asked for honesty: the first game's parts were badly designed. They were.
+
+### 15.1 What was wrong with the first game's parts
+
+The evidence comes from its repository.
+- **Hidden lead to make the masses right.** The parts did not add up to real vehicles, so hidden ballast made up the
+  difference: 17.7 % of the Pickup's mass, 13.4 % of the SUV's and 18.5 % of the crane's (`ballast_ratchet.txt`). A
+  part's mass was not its material and shape.
+- **Boxes with pictures on them.** A part was an axis-aligned box on a 5 cm grid with a mesh laid over it. The two
+  disagreed: the excavator's counterweight collided 0.27 m beyond what was drawn, and the bucket bore load on a box
+  where the real one is curved.
+- **Parts named after one vehicle:** `crane_boom`, `crane_cab`, `crane_chassis`, `coupe_body`, `aircraft_cabin`,
+  `front_plate_excavator`, `bucket_lip_excavator`. Most of the 751 meshes served one vehicle each.
+- **Two ideas for one thing.** A "part" (a box) and a "device" (one of 203 behaviours in an enum) were separate
+  concepts, joined by hand.
+- **Connections were rules, not objects.** Mount ports "joined the port they met, else bolted to the face they
+  touched". Wiring was text lines between labels. Harness routes were baked by a script. Nothing about a connection
+  could be seen, chosen or rated.
+- **No real standards.** Sizes and ratings were picked per vehicle, not from the sizes real components come in.
+- **No visible function.** Gears, belts, pumps and valves did not move; flows were invisible.
+- **No single look.** Detail and style varied part to part, made in different tools by different passes.
+
+### 15.2 The parts standard
+
+Every part family meets all of this before it enters the catalogue.
+
+1. **A real component.**
+   - It has real dimensions and real geometry.
+   - Its mass, centre of mass and inertia are computed from its geometry and materials, never typed in.
+   - Vehicles reach their real masses with no ballast at all. Each family's mass model is checked once against a real
+     datasheet component of its kind.
+2. **Real standards and sizes.** Families take their sizes from the standards real parts are made to, with the common
+   sizes as presets and free values in between where reality allows:
+   - beam and tube profiles (EN 10365, EN 10219);
+   - pipe and hose sizes and pressure classes (ISO 6162, SAE J517);
+   - cable cross-sections (IEC 60228);
+   - gear modules (ISO 54);
+   - roller chains (ISO 606);
+   - belts (ISO 4184);
+   - hydraulic cylinder bores and rods (ISO 3320);
+   - bolts and threads (ISO 261);
+   - tyre sizes (ISO 4000, ETRTO);
+   - battery and connector types.
+3. **What you see is what collides.** Collision shapes are generated from the same parametric source as the drawn
+   mesh, by convex decomposition. They never differ by more than a small stated tolerance.
+4. **One concept.** A part is its geometry, its materials, its connections and its behaviour components, in one data
+   file. No separate device list.
+5. **Typed, visible connections.** Every connection is a real interface with a type and a rating:
+   - a shaft spline or flange of a size;
+   - an electrical terminal of a stud size and current rating;
+   - a fluid port of a thread, size and pressure rating;
+   - a structural bolt pattern or weld.
+
+   Connections are drawn, snap together only when compatible, and adapters are parts. Fasteners, terminals, clamps and
+   clips appear where they are.
+6. **Ratings that matter.** Each part has its real limits: current, voltage, pressure, speed, torque, temperature,
+   load. Exceeding them has real consequences: heat, wear, failure, fire, burst. A datasheet card shows them.
+7. **Visible function:**
+   - moving parts move (section 14);
+   - lamps light from their own current;
+   - gauges read their own sensor;
+   - sight glasses show their level.
+8. **One art direction.**
+   - **Materials:** a single library: painted, galvanised and stainless steel, aluminium, cast iron, rubber, plastics,
+     glass, copper.
+   - **Generated detail:** bevels, fillets, fasteners, weld beads, casting texture, labels and part numbers in our own
+     style.
+   - **Wear:** wear, dirt and paint layers driven by the part's own wear state.
+   - **Detail levels:** automatic.
+   - **Review:** each family is shown in the render lab beside reference photographs of real components.
+9. **Usable.**
+   - The catalogue is organised by system, with search, preset sizes and a part card: specs, mass, ratings, cost and
+     a live 3D preview.
+   - Sub-assemblies are made of parts and are the same kind of thing players save.
+10. **A design sheet before code.** Each family is first written up and reviewed:
+    - its real-world references;
+    - parameters and their ranges;
+    - presets from the standard;
+    - connections and their types;
+    - the mass model;
+    - behaviour components and their sources;
+    - the moving parts and how they are drawn;
+    - the failure modes.
+
+    Then it is built. Quality comes before quantity: a smaller catalogue of excellent families beats a large one of
+    weak parts.
+
+### 15.3 In the roadmap
+
+- **Phase 2:** the parts standard, the connection system and the material library come first. Then the first 150
+  families, each with its design sheet.
+- **The Pickup slice (Phase 3):** the first proof. It reaches its real mass with no ballast, and every part on it
+  meets the standard.
 
