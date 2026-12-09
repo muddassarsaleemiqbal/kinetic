@@ -1,0 +1,193 @@
+//! The core's few tests, each against a hand calculation or a published reference within a stated tolerance.
+
+use kn_math::DVec3;
+use kn_units::{Meters, NewtonMeters};
+
+use crate::*;
+
+fn ground(w: &mut World) -> BodyId {
+    let shape = Shape::cuboid(DVec3::new(100.0, 1.0, 100.0));
+    w.add_body(&BodyDesc::fixed(shape, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))))
+}
+
+/// A simple pendulum's small-amplitude period is 2π√(L/g) (Meriam & Kraige, *Dynamics*, sample problem 8/?;
+/// any mechanics text). A 20 mm steel ball on a 1 m massless link released at 0.05 rad: the physical-pendulum and
+/// amplitude corrections, (L² + 2r²/5)/L² and 1 + θ₀²/16, add 0.03 %. Tolerance 0.1 %.
+#[test]
+fn pendulum_period_matches_two_pi_root_l_over_g() {
+    let mut w = World::default();
+    let pivot = DVec3::new(0.0, 3.0, 0.0);
+    let anchor = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(pivot)));
+    let (l, r, theta) = (1.0, 0.02, 0.05_f64);
+    let bob_at = pivot + DVec3::new(l * theta.sin(), -l * theta.cos(), 0.0);
+    let ball = Shape::Sphere { radius: Meters::new(r) };
+    let bob = w.add_body(&BodyDesc::dynamic(ball, Material::STEEL, Pose::at(bob_at)));
+    let joint = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, pivot - bob_at, DVec3::Z);
+    w.add_joint(anchor, bob, &joint).unwrap();
+    let dt = w.settings().step.value();
+    let (mut last_x, mut crossings) = (bob_at.x, Vec::new());
+    for k in 1..=1200 {
+        w.step();
+        let x = w.pose(bob).unwrap().position.x;
+        if last_x < 0.0 && x >= 0.0 {
+            crossings.push(dt * (f64::from(k - 1) + last_x / (last_x - x)));
+        }
+        last_x = x;
+    }
+    let periods: Vec<f64> = crossings.windows(2).map(|p| p[1] - p[0]).collect();
+    let measured = periods.iter().sum::<f64>() / f64::from(u32::try_from(periods.len()).unwrap());
+    let g = w.settings().g().value();
+    let expected = core::f64::consts::TAU
+        * (l / g).sqrt()
+        * ((l * l + 0.4 * r * r) / (l * l)).sqrt()
+        * (1.0 + theta * theta / 16.0);
+    assert!(periods.len() >= 5, "{periods:?}");
+    assert!((measured / expected - 1.0).abs() < 1e-3, "period {measured} s, expected {expected} s");
+}
+
+/// A cantilever's root bending stress is σ = M c / I (Gere & Goodno, eq. 5-13) with M = m_b g L/2 + m_t g L. A
+/// 2 m steel beam of 100 × 100 mm (157 kg) welded to a wall, carrying a 0.3 m steel cube (212 kg) welded to its
+/// tip. Tolerance 0.5 %.
+#[test]
+fn cantilever_root_stress_matches_mc_over_i() {
+    let mut w = World::default();
+    let wall = w.add_body(&BodyDesc::fixed(
+        Shape::cuboid(DVec3::splat(0.4)),
+        Material::CONCRETE,
+        Pose::at(DVec3::new(-0.2, 2.0, 0.0)),
+    ));
+    let (l, b) = (2.0, 0.1);
+    let beam_shape = Shape::cuboid(DVec3::new(l, b, b));
+    let beam = w.add_body(&BodyDesc::dynamic(beam_shape, Material::STEEL, Pose::at(DVec3::new(l / 2.0, 2.0, 0.0))));
+    let tip_shape = Shape::cuboid(DVec3::splat(0.3));
+    let tip = w.add_body(&BodyDesc::dynamic(tip_shape, Material::STEEL, Pose::at(DVec3::new(l, 2.0, 0.0))));
+    let section = Section::Rectangle { width: Meters::new(b), height: Meters::new(b) };
+    let member = Member { section, material: Material::STEEL };
+    let root = JointDesc::new(JointKind::Fixed, DVec3::new(0.2, 0.0, 0.0), DVec3::new(-l / 2.0, 0.0, 0.0), DVec3::X)
+        .with_member(member);
+    let root = w.add_joint(wall, beam, &root).unwrap();
+    w.add_joint(beam, tip, &JointDesc::new(JointKind::Fixed, DVec3::new(l / 2.0, 0.0, 0.0), DVec3::ZERO, DVec3::X))
+        .unwrap();
+    w.step();
+    let g = w.settings().g().value();
+    let (mb, mt) = (7850.0 * l * b * b, 7850.0 * 0.027);
+    let moment = mb * g * l / 2.0 + mt * g * l;
+    let expected = moment * (b / 2.0) / (b * b * b * b / 12.0);
+    let stress = w.joint_stress(root).unwrap();
+    assert!((stress.bending.value() / expected - 1.0).abs() < 5e-3, "{} Pa vs {expected} Pa", stress.bending.value());
+    let load = w.joint_load(root).unwrap();
+    assert!((load.shear().value() / ((mb + mt) * g) - 1.0).abs() < 5e-3, "shear {load:?}");
+}
+
+/// A scene with a stack, a chain and a rolling ball, run twice: every pose bit-identical.
+#[test]
+fn two_runs_are_bit_identical() {
+    let run = || {
+        let mut w = World::default();
+        ground(&mut w);
+        let mut bodies = Vec::new();
+        for i in 0..6 {
+            let pose = Pose::at(DVec3::new(0.01 * f64::from(i), 0.5 + f64::from(i), 0.0));
+            bodies.push(w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::ONE), Material::WOOD, pose)));
+        }
+        let mut ball = BodyDesc::dynamic(
+            Shape::Sphere { radius: Meters::new(0.3) },
+            Material::STEEL,
+            Pose::at(DVec3::new(-4.0, 0.3, 0.0)),
+        );
+        ball.velocity = DVec3::new(3.0, 0.0, 0.1);
+        bodies.push(w.add_body(&ball));
+        bodies.extend(chain(&mut w, 12, DVec3::new(3.0, 4.0, 0.0)));
+        for _ in 0..240 {
+            w.step();
+        }
+        bodies
+            .iter()
+            .flat_map(|b| {
+                let p = w.pose(*b).unwrap();
+                [p.position.x, p.position.y, p.position.z, p.rotation.x, p.rotation.w].map(f64::to_bits)
+            })
+            .collect::<Vec<u64>>()
+    };
+    assert_eq!(run(), run());
+}
+
+/// A chain of `n` 0.2 m steel capsule links hanging from a static anchor, laid out horizontally along +x.
+fn chain(w: &mut World, n: usize, at: DVec3) -> Vec<BodyId> {
+    let anchor = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(at)));
+    let link = Shape::Capsule { half_length: Meters::new(0.07), radius: Meters::new(0.02) };
+    let mut prev = (anchor, DVec3::ZERO);
+    let mut out = Vec::new();
+    for i in 0..n {
+        let centre = at + DVec3::new(0.1 + 0.2 * f64::from(u32::try_from(i).unwrap()), 0.0, 0.0);
+        let body = w.add_body(&BodyDesc::dynamic(link, Material::STEEL, Pose::at(centre)));
+        let joint = JointDesc::new(JointKind::Ball, prev.1, DVec3::new(-0.1, 0.0, 0.0), DVec3::X);
+        w.add_joint(prev.0, body, &joint).unwrap();
+        prev = (body, DVec3::new(0.1, 0.0, 0.0));
+        out.push(body);
+    }
+    out
+}
+
+/// A 50-link chain released horizontally: its energy never grows (kinetic plus potential stays within 1 % of
+/// the start, the solver only dissipates) and its links never come apart (reduced coordinates: < 1 µm).
+#[test]
+fn fifty_link_chain_keeps_its_energy_bounded_and_its_links_together() {
+    let mut w = World::default();
+    let links = chain(&mut w, 50, DVec3::new(0.0, 12.0, 0.0));
+    let g = w.settings().g().value();
+    let mass = Shape::Capsule { half_length: Meters::new(0.07), radius: Meters::new(0.02) }
+        .mass_properties(&Material::STEEL)
+        .mass
+        .value();
+    let energy = |w: &World| {
+        let potential: f64 = links.iter().map(|b| mass * g * w.pose(*b).unwrap().position.y).sum();
+        potential + w.kinetic_energy().value()
+    };
+    let start = energy(&w);
+    let scale = 50.0 * mass * g * 10.0;
+    for _ in 0..600 {
+        w.step();
+        assert!(energy(&w) <= start + 0.01 * scale, "energy {} grew from {start}", energy(&w));
+        for pair in links.windows(2) {
+            let (a, b) = (w.pose(pair[0]).unwrap(), w.pose(pair[1]).unwrap());
+            let gap = a.transform_point(DVec3::new(0.1, 0.0, 0.0)) - b.transform_point(DVec3::new(-0.1, 0.0, 0.0));
+            assert!(gap.length() < 1e-6, "links apart by {} m", gap.length());
+        }
+    }
+}
+
+/// A three-stage gear train (10:30 teeth per stage, 27:1 overall) on four shafts hinged to a housing: driven, the
+/// output turns at −1/27 of the input (Shigley's *Mechanical Engineering Design*, 10th ed., eq. 13-29), and with
+/// the output held by a limit, a 10 N·m input holds 270 N·m there (losses-free gears). Tolerance 0.1 %.
+#[test]
+fn gear_train_holds_its_ratio_and_multiplies_torque() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let housing = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::IDENTITY));
+    let mut shafts = Vec::new();
+    for i in 0..4 {
+        let x = 0.2 * f64::from(i);
+        let disc = Shape::Capsule { half_length: Meters::new(0.02), radius: Meters::new(0.03 + 0.02 * f64::from(i)) };
+        let body = w.add_body(&BodyDesc::dynamic(disc, Material::STEEL, Pose::at(DVec3::new(x, 0.0, 0.0))));
+        let limits = (i == 3).then_some([kn_units::Radians::new(-0.5), kn_units::Radians::new(0.5)]);
+        let joint = JointDesc::new(JointKind::Hinge { limits }, DVec3::new(x, 0.0, 0.0), DVec3::ZERO, DVec3::X);
+        shafts.push(w.add_joint(housing, body, &joint).unwrap());
+    }
+    for pair in shafts.windows(2) {
+        w.add_coupling(&CouplingDesc { terms: vec![(pair[0], 10.0), (pair[1], 30.0)] }).unwrap();
+    }
+    w.set_drive(shafts[0], NewtonMeters::new(10.0));
+    // One step: the output has turned about 0.07 rad, short of its stop.
+    w.step();
+    let rate = |j: JointId| match w.joint_motion(j).unwrap() {
+        JointMotion::Turning { rate, .. } => rate.value(),
+        JointMotion::Sliding { .. } => unreachable!(),
+    };
+    let (w_in, w_out) = (rate(shafts[0]), rate(shafts[3]));
+    assert!((w_out / w_in + 1.0 / 27.0).abs() < 1e-3 / 27.0, "ratio {} vs {}", w_out / w_in, -1.0 / 27.0);
+    for _ in 0..600 {
+        w.step();
+    }
+    let held = w.joint_load(shafts[3]).unwrap().moment.x;
+    assert!((held.abs() / 270.0 - 1.0).abs() < 1e-3, "output holds {held} N·m, expected 270");
+}

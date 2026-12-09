@@ -1,0 +1,11 @@
+[package]
+name = "kn-units"
+version = "0.1.0"
+description = "Physical quantities as zero-cost, dimension-checked newtypes (SI units, f64)."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

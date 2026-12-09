@@ -1,0 +1,163 @@
+//! Joints: what connects two bodies, and how stiff, limited and rough it is.
+
+use kn_math::{DQuat, DVec3};
+use kn_units::{
+    Meters, NewtonMeterSecondsPerRadian, NewtonMeters, NewtonMetersPerRadian, NewtonSecondsPerMeter, Newtons,
+    NewtonsPerMeter, Radians,
+};
+
+use crate::Material;
+use crate::structure::Section;
+
+/// The kind of joint, with its motion limits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum JointKind {
+    /// No relative motion: a weld or a bolted flange.
+    Fixed,
+    /// Rotation about the joint frame's x axis.
+    Hinge {
+        /// The lowest and highest angle allowed, if limited.
+        limits: Option<[Radians; 2]>,
+    },
+    /// Translation along the joint frame's x axis.
+    Slider {
+        /// The shortest and longest travel allowed, if limited.
+        limits: Option<[Meters; 2]>,
+    },
+    /// Free rotation about the anchor point.
+    Ball,
+}
+
+/// A joint's spring and damper about its rest position (zero angle or travel), for hinges, sliders and balls.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Compliance {
+    /// Angular stiffness (hinge, ball).
+    pub angular_stiffness: NewtonMetersPerRadian,
+    /// Angular damping (hinge, ball).
+    pub angular_damping: NewtonMeterSecondsPerRadian,
+    /// Linear stiffness (slider).
+    pub linear_stiffness: NewtonsPerMeter,
+    /// Linear damping (slider).
+    pub linear_damping: NewtonSecondsPerMeter,
+}
+
+/// Dry (Coulomb) friction in a joint's free motion: the torque or force needed to move it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct JointFriction {
+    /// Breakaway torque for hinges and balls.
+    pub torque: NewtonMeters,
+    /// Breakaway force for sliders.
+    pub force: Newtons,
+}
+
+/// The structural member a joint holds: the section and material of the part that carries the joint's load into
+/// the child body. With one, the joint reports stresses and breaks at the material's ultimate strength.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Member {
+    /// The cross-section at the joint, normal to the joint frame's x axis.
+    pub section: Section,
+    /// What it is made of.
+    pub material: Material,
+}
+
+/// Where and how a joint connects two bodies.
+///
+/// Each body carries a joint frame, given in the body's own coordinates: the anchor point and an orientation whose
+/// x axis is the hinge axis, the slider's direction, or the member's long axis. In the rest position the two frames
+/// coincide in the world.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct JointDesc {
+    /// What kind of joint.
+    pub kind: JointKind,
+    /// The anchor in the first (parent) body's coordinates, in metres.
+    pub anchor_parent: DVec3,
+    /// The joint frame's orientation in the first body.
+    pub frame_parent: DQuat,
+    /// The anchor in the second (child) body's coordinates, in metres.
+    pub anchor_child: DVec3,
+    /// The joint frame's orientation in the second body.
+    pub frame_child: DQuat,
+    /// Spring and damper about the rest position.
+    pub compliance: Compliance,
+    /// Dry friction.
+    pub friction: JointFriction,
+    /// The member it holds, if it reports stress and can break.
+    pub member: Option<Member>,
+}
+
+impl JointDesc {
+    /// A joint of `kind` with both frames at the given anchors and their x axes along `axis` (in each body's
+    /// coordinates, both bodies taken unrotated relative to each other), no spring, no friction and no member.
+    #[must_use]
+    pub fn new(kind: JointKind, anchor_parent: DVec3, anchor_child: DVec3, axis: DVec3) -> Self {
+        let frame = DQuat::from_rotation_arc(DVec3::X, axis.normalize_or(DVec3::X));
+        Self {
+            kind,
+            anchor_parent,
+            frame_parent: frame,
+            anchor_child,
+            frame_child: frame,
+            compliance: Compliance::default(),
+            friction: JointFriction::default(),
+            member: None,
+        }
+    }
+
+    /// The same joint holding a member.
+    #[must_use]
+    pub fn with_member(mut self, member: Member) -> Self {
+        self.member = Some(member);
+        self
+    }
+
+    /// The same joint with a spring and damper.
+    #[must_use]
+    pub fn with_compliance(mut self, compliance: Compliance) -> Self {
+        self.compliance = compliance;
+        self
+    }
+
+    /// The same joint with dry friction.
+    #[must_use]
+    pub fn with_friction(mut self, friction: JointFriction) -> Self {
+        self.friction = friction;
+        self
+    }
+
+    /// Degrees of freedom.
+    pub(crate) fn dofs(&self) -> usize {
+        match self.kind {
+            JointKind::Fixed => 0,
+            JointKind::Hinge { .. } | JointKind::Slider { .. } => 1,
+            JointKind::Ball => 3,
+        }
+    }
+}
+
+/// Where a one-axis joint is and how fast it moves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum JointMotion {
+    /// A hinge.
+    Turning {
+        /// The angle from the joint frames' alignment.
+        angle: kn_units::Radians,
+        /// The rate of turn.
+        rate: kn_units::RadiansPerSecond,
+    },
+    /// A slider.
+    Sliding {
+        /// The travel from the joint frames' alignment.
+        travel: kn_units::Meters,
+        /// The rate of travel.
+        rate: kn_units::MetersPerSecond,
+    },
+}
+
+/// A generalized force on a one-axis joint: a torque on a hinge, a force on a slider.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Effort {
+    /// On a hinge.
+    Torque(kn_units::NewtonMeters),
+    /// On a slider.
+    Force(kn_units::Newtons),
+}

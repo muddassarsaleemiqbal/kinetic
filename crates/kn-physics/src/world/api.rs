@@ -1,0 +1,312 @@
+//! The world's public interface.
+
+use kn_math::DVec3;
+use kn_units::{
+    Joules, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Newtons, Radians, RadiansPerSecond, Seconds,
+};
+
+use super::{BodyEntry, BodyId, CouplingId, JointError, JointId, Place, World, contact::collider};
+use crate::articulation::{JointPos, Tree};
+use crate::pose::Pose;
+use crate::structure::{JointLoad, Stress};
+use crate::{Effort, JointDesc, JointMotion, Material, Shape};
+
+/// How the world is stepped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    /// Gravitational acceleration, world (y is up), in m/s².
+    pub gravity: DVec3,
+    /// One step's length.
+    pub step: Seconds,
+    /// Substeps per step.
+    pub substeps: usize,
+}
+
+impl Default for Settings {
+    /// Standard gravity (9.806 65 m/s², ISO 80000-3), 60 steps a second, 4 substeps.
+    fn default() -> Self {
+        Self { gravity: DVec3::new(0.0, -9.806_65, 0.0), step: Seconds::new(1.0 / 60.0), substeps: 4 }
+    }
+}
+
+impl Settings {
+    /// The magnitude of gravity.
+    #[must_use]
+    pub fn g(&self) -> MetersPerSecondSquared {
+        MetersPerSecondSquared::new(self.gravity.length())
+    }
+}
+
+/// Whether a body moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BodyKind {
+    /// Moved by forces.
+    Dynamic,
+    /// Never moves (the ground, a wall); it may anchor joints.
+    Static,
+}
+
+/// A new body.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BodyDesc {
+    /// Its shape, centred on its centre of mass.
+    pub shape: Shape,
+    /// What it is made of: its mass and inertia follow from the shape and the material's density.
+    pub material: Material,
+    /// Where it starts.
+    pub pose: Pose,
+    /// Dynamic or static.
+    pub kind: BodyKind,
+    /// Its starting velocity, in m/s.
+    pub velocity: DVec3,
+    /// Its starting angular velocity, in rad/s.
+    pub angular_velocity: DVec3,
+}
+
+impl BodyDesc {
+    /// A dynamic body at rest.
+    #[must_use]
+    pub fn dynamic(shape: Shape, material: Material, pose: Pose) -> Self {
+        Self { shape, material, pose, kind: BodyKind::Dynamic, velocity: DVec3::ZERO, angular_velocity: DVec3::ZERO }
+    }
+
+    /// A static body.
+    #[must_use]
+    pub fn fixed(shape: Shape, material: Material, pose: Pose) -> Self {
+        Self { kind: BodyKind::Static, ..Self::dynamic(shape, material, pose) }
+    }
+}
+
+/// A ratio coupling between two or three one-degree-of-freedom joints (hinges or sliders):
+/// `Σ ratioₖ · qₖ` stays constant, so `Σ ratioₖ · q̇ₖ = 0`.
+///
+/// A gear pair with `z₁` and `z₂` teeth on two hinges turning against each other is `[(j1, z₁), (j2, z₂)]`
+/// (`z₁ ω₁ + z₂ ω₂ = 0`); a belt or chain, which turns both the same way, is `[(j1, r₁), (j2, -r₂)]`; a rack is
+/// `[(pinion, r), (rack, -1)]`; an open differential with its side gears hinged to the housing and the carrier at
+/// `c` is `[(left, 1), (right, 1), (c, -2)]` (Wilson & Sadler, *Kinematics and Dynamics of Machinery*, ch. 10).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CouplingDesc {
+    /// The terms: a joint and its ratio.
+    pub terms: Vec<(JointId, f64)>,
+}
+
+impl Default for World {
+    fn default() -> Self {
+        Self::new(Settings::default())
+    }
+}
+
+impl World {
+    /// An empty world.
+    #[must_use]
+    pub fn new(settings: Settings) -> Self {
+        let substeps_now = settings.substeps.max(1);
+        Self {
+            settings,
+            bodies: Vec::new(),
+            statics: Vec::new(),
+            static_bodies: Vec::new(),
+            trees: Vec::new(),
+            joints: Vec::new(),
+            couplings: Vec::new(),
+            contacts: std::collections::BTreeMap::new(),
+            jointed: Vec::new(),
+            steps: 0,
+            substeps_now,
+        }
+    }
+
+    /// The settings.
+    #[must_use]
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// Adds a body.
+    pub fn add_body(&mut self, desc: &BodyDesc) -> BodyId {
+        let id = self.bodies.len();
+        let place = match desc.kind {
+            BodyKind::Static => {
+                self.statics.push(desc.pose);
+                self.static_bodies.push(id);
+                Place::Static(self.statics.len() - 1)
+            }
+            BodyKind::Dynamic => {
+                let mp = desc.shape.mass_properties(&desc.material);
+                let inertia = DVec3::new(mp.inertia[0].value(), mp.inertia[1].value(), mp.inertia[2].value());
+                let tree = Tree::single(id, desc.pose, mp.mass.value(), inertia, desc.angular_velocity, desc.velocity);
+                self.trees.push(tree);
+                Place::Link { tree: self.trees.len() - 1, link: 0 }
+            }
+        };
+        self.bodies.push(BodyEntry {
+            shape: desc.shape,
+            material: desc.material,
+            collider: collider(&desc.shape),
+            place,
+        });
+        BodyId(id)
+    }
+
+    /// Joins `parent` and `child` with a joint. A child that is a free body becomes a link of the parent's tree;
+    /// otherwise the joint closes a loop and is held by constraint rows.
+    ///
+    /// # Errors
+    ///
+    /// A missing body, two static bodies, or a loop joint of a kind loops do not support (sliders).
+    pub fn add_joint(&mut self, parent: BodyId, child: BodyId, desc: &JointDesc) -> Result<JointId, JointError> {
+        self.join(parent.0, child.0, desc).map(JointId)
+    }
+
+    /// Couples two or three joints by ratios (see [`CouplingDesc`]).
+    ///
+    /// # Errors
+    ///
+    /// Fewer than two or more than three terms, or a term that is not an unbroken hinge or slider in a tree.
+    pub fn add_coupling(&mut self, desc: &CouplingDesc) -> Result<CouplingId, JointError> {
+        self.couple(desc).map(CouplingId)
+    }
+
+    /// Sets a joint's drive: a motor's torque (hinge, N·m) held until changed. Ignored for other joints.
+    pub fn set_drive(&mut self, joint: JointId, torque: NewtonMeters) {
+        if let Some(j) = self.joints.get_mut(joint.0) {
+            j.drive = torque.value();
+        }
+        self.wake_joint(joint.0);
+    }
+
+    /// Applies a force (world, in newtons) at a world point for the next step only, and wakes the body.
+    pub fn apply_force(&mut self, body: BodyId, force: DVec3, point: DVec3) {
+        if let Some(Place::Link { tree, link }) = self.bodies.get(body.0).map(|b| b.place)
+            && let Some(t) = self.trees.get_mut(tree)
+            && let Some(l) = t.links.get_mut(link)
+        {
+            l.force += force;
+            l.torque += (point - l.pose.position).cross(force);
+            t.asleep = false;
+            t.still_time = 0.0;
+        }
+    }
+
+    /// Advances the world by one step.
+    pub fn step(&mut self) {
+        self.step_once();
+    }
+
+    /// A body's pose, or `None` if it does not exist.
+    #[must_use]
+    pub fn pose(&self, body: BodyId) -> Option<Pose> {
+        match self.bodies.get(body.0)?.place {
+            Place::Static(s) => self.statics.get(s).copied(),
+            Place::Link { tree, link } => self.trees.get(tree)?.links.get(link).map(|l| l.pose),
+            Place::Removed => None,
+        }
+    }
+
+    /// A body's linear and angular velocity (world), or `None` if it does not exist. A static body's is zero.
+    #[must_use]
+    pub fn velocity(&self, body: BodyId) -> Option<(DVec3, DVec3)> {
+        match self.bodies.get(body.0)?.place {
+            Place::Static(_) => Some((DVec3::ZERO, DVec3::ZERO)),
+            Place::Link { tree, link } => {
+                let t = self.trees.get(tree)?;
+                let l = t.links.get(link)?;
+                Some((t.point_velocity(link, l.pose.position), l.v.ang))
+            }
+            Place::Removed => None,
+        }
+    }
+
+    /// A body's shape.
+    #[must_use]
+    pub fn shape(&self, body: BodyId) -> Option<Shape> {
+        self.bodies.get(body.0).map(|b| b.shape)
+    }
+
+    /// A body's material.
+    #[must_use]
+    pub fn material(&self, body: BodyId) -> Option<Material> {
+        self.bodies.get(body.0).map(|b| b.material)
+    }
+
+    /// Whether a body is asleep (resting, not simulated until something touches it).
+    #[must_use]
+    pub fn is_asleep(&self, body: BodyId) -> bool {
+        match self.bodies.get(body.0).map(|b| b.place) {
+            Some(Place::Link { tree, .. }) => self.trees.get(tree).is_some_and(|t| t.asleep),
+            _ => false,
+        }
+    }
+
+    /// The bodies, in the order they were added (removed ones left out).
+    pub fn bodies(&self) -> impl Iterator<Item = BodyId> + '_ {
+        self.bodies.iter().enumerate().filter(|(_, b)| b.place != Place::Removed).map(|(i, _)| BodyId(i))
+    }
+
+    /// A joint's load in its child-side frame at the anchor, from the last step.
+    #[must_use]
+    pub fn joint_load(&self, joint: JointId) -> Option<JointLoad> {
+        self.joints.get(joint.0).map(|j| j.load)
+    }
+
+    /// A joint's member stresses from the last step, if it holds a member.
+    #[must_use]
+    pub fn joint_stress(&self, joint: JointId) -> Option<Stress> {
+        self.joints.get(joint.0).and_then(|j| j.stress)
+    }
+
+    /// Whether a joint has broken.
+    #[must_use]
+    pub fn is_broken(&self, joint: JointId) -> bool {
+        self.joints.get(joint.0).is_some_and(|j| j.place == super::JointPlace::Broken)
+    }
+
+    /// A hinge's angle and rate or a slider's travel and rate, if the joint is a tree joint.
+    #[must_use]
+    pub fn joint_motion(&self, joint: JointId) -> Option<JointMotion> {
+        let super::JointPlace::Tree { tree, link } = self.joints.get(joint.0)?.place else { return None };
+        let l = self.trees.get(tree)?.links.get(link)?;
+        match l.q {
+            JointPos::Angle(a) => {
+                Some(JointMotion::Turning { angle: Radians::new(a), rate: RadiansPerSecond::new(l.qd.x) })
+            }
+            JointPos::Travel(d) => {
+                Some(JointMotion::Sliding { travel: Meters::new(d), rate: MetersPerSecond::new(l.qd.x) })
+            }
+            _ => None,
+        }
+    }
+
+    /// The effort a coupling put on one of its joints over the last step (a gear mesh's torque on its shaft),
+    /// or `None` if the joint is not one of its terms.
+    #[must_use]
+    pub fn coupling_effort(&self, coupling: CouplingId, joint: JointId) -> Option<Effort> {
+        let c = self.couplings.get(coupling.0)?;
+        let &(_, ratio) = c.terms.iter().find(|&&(j, _)| j == joint.0)?;
+        let value = ratio * c.load;
+        Some(match self.joints.get(joint.0)?.desc.kind {
+            crate::JointKind::Slider { .. } => Effort::Force(Newtons::new(value)),
+            _ => Effort::Torque(NewtonMeters::new(value)),
+        })
+    }
+
+    /// The total kinetic energy of the awake bodies.
+    #[must_use]
+    pub fn kinetic_energy(&self) -> Joules {
+        Joules::new(self.trees.iter().filter(|t| !t.asleep).map(Tree::kinetic_energy).sum())
+    }
+
+    /// Steps taken since the world was made.
+    #[must_use]
+    pub fn steps(&self) -> u64 {
+        self.steps
+    }
+
+    /// Bodies, awake bodies and contact points, for the performance overlay.
+    #[must_use]
+    pub fn counts(&self) -> (usize, usize, usize) {
+        let awake = self.trees.iter().filter(|t| !t.asleep).map(|t| t.links.len()).sum();
+        let contacts = self.contacts.values().map(Vec::len).sum();
+        (self.bodies().count(), awake, contacts)
+    }
+}

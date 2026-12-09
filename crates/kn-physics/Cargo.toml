@@ -1,0 +1,16 @@
+[package]
+name = "kn-physics"
+version = "0.1.0"
+description = "Kinetic's rigid-body core: one articulated multibody solver with contacts, joint loads and member stresses."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-math.workspace = true
+parry3d-f64 = { version = "=0.31.1", features = ["enhanced-determinism"] }
+
+[lints]
+workspace = true

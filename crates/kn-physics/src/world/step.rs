@@ -1,0 +1,245 @@
+//! One step: detect contacts, then substeps of dynamics, constraint solving and integration, then the readout,
+//! breaking and sleeping.
+
+use super::{Place, World};
+use crate::articulation::Tree;
+use crate::spatial::Sv;
+
+/// A tree whose every point moves slower than this (m/s) ...
+const SLEEP_SPEED: f64 = 0.05;
+/// ... for this long (s) falls asleep.
+const SLEEP_TIME: f64 = 0.5;
+/// An awake body touching a sleeping one faster than this (m/s) wakes it.
+const WAKE_SPEED: f64 = 0.1;
+
+/// The most a joint may turn in one substep, in radians.
+const MAX_TURN: f64 = 0.25;
+/// The most a step's substeps are multiplied by.
+const MAX_SPLIT: usize = 16;
+
+impl World {
+    pub(crate) fn step_once(&mut self) {
+        let pairs = self.broad_phase();
+        self.narrow_phase(&pairs);
+        self.wake_touched();
+        self.wake_islands();
+        self.substeps_now = self.substeps_needed();
+        let h = self.substep();
+        let n = self.substeps_now;
+        for k in 0..n {
+            self.substep_once(h, k + 1 == n);
+        }
+        self.read_loads(h);
+        let statics = core::mem::take(&mut self.statics);
+        for t in self.trees.iter_mut().filter(|t| !t.asleep) {
+            t.sync_velocities(&statics);
+        }
+        self.statics = statics;
+        self.break_members();
+        self.update_sleep();
+        for t in &mut self.trees {
+            for l in &mut t.links {
+                l.force = kn_math::DVec3::ZERO;
+                l.torque = kn_math::DVec3::ZERO;
+            }
+        }
+        self.steps += 1;
+    }
+
+    /// The settings' substeps, or more so that no joint or free body turns more than [`MAX_TURN`] in a
+    /// substep: the contacts and joint rows are solved at the substep's start configuration, which is only valid
+    /// while it changes little (a whipping chain's tip turns at thousands of rad/s). At most [`MAX_SPLIT`] times
+    /// the settings' count.
+    fn substeps_needed(&self) -> usize {
+        let base = self.settings.substeps.max(1);
+        let fastest = self
+            .trees
+            .iter()
+            .filter(|t| !t.asleep)
+            .flat_map(|t| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]))
+            .fold(0.0, kn_math::det::max);
+        let wanted = fastest * self.settings.step.value() / MAX_TURN;
+        let mut n = base;
+        while f64::from(u32::try_from(n).unwrap_or(u32::MAX)) < wanted && n < base * MAX_SPLIT {
+            n += base;
+        }
+        n
+    }
+
+    fn substep_once(&mut self, h: f64, last: bool) {
+        let g = self.settings.gravity;
+        let statics = core::mem::take(&mut self.statics);
+        let drives = self.drives();
+        for (ti, t) in self.trees.iter_mut().enumerate() {
+            if t.asleep || t.links.is_empty() {
+                continue;
+            }
+            for (li, l) in t.links.iter_mut().enumerate() {
+                l.dyn_.impulse = Sv::ZERO;
+                l.dyn_.joint_impulse = kn_math::DVec3::ZERO;
+                l.dyn_.mesh_impulse = kn_math::DVec3::ZERO;
+                l.dyn_.drive = drives.get(&(ti, li)).copied().unwrap_or(0.0);
+            }
+            if !t.integrate_free(&statics, g, h) {
+                // A singular inertia or a motion too fast to integrate: the tree stops where it started.
+                t.restore_start(&statics);
+                sleep(t);
+            }
+        }
+        self.statics = statics;
+        let mut rows = self.build_rows();
+        for row in &mut rows {
+            self.prepare_row(row);
+        }
+        let blocks = self.joint_blocks(&rows, super::solve::first_contact(&rows));
+        self.warm_start(&rows);
+        self.sweep(&mut rows, &blocks, true);
+        let statics = core::mem::take(&mut self.statics);
+        for t in &mut self.trees {
+            if !t.asleep && !t.links.is_empty() {
+                t.integrate_positions(&statics, h);
+            }
+        }
+        self.statics = statics;
+        self.project(&rows, &blocks, h);
+        self.sweep(&mut rows, &blocks, false);
+        for t in &mut self.trees {
+            if !t.asleep && t.is_free() {
+                t.root_w = t.root_sv.ang;
+                t.root_v = t.root_sv.lin;
+            }
+        }
+        self.store_impulses(&rows);
+        if last {
+            self.record_impulses(&rows);
+        }
+    }
+
+    /// Each driven joint's drive, by (tree, link).
+    fn drives(&self) -> std::collections::BTreeMap<(usize, usize), f64> {
+        self.joints
+            .iter()
+            .filter_map(|j| match j.place {
+                super::JointPlace::Tree { tree, link } if j.drive != 0.0 => Some(((tree, link), j.drive)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Wakes sleeping trees that an awake, moving body touches, and the neighbours of trees woken last step.
+    fn wake_touched(&mut self) {
+        let mut wake = Vec::new();
+        for &(a, b) in self.contacts.keys() {
+            let (ta, tb) = (self.tree_of(a), self.tree_of(b));
+            for (me, other, other_body) in [(ta, tb, b), (tb, ta, a)] {
+                let (Some(me), Some(other)) = (me, other) else { continue };
+                let asleep = self.trees.get(me).is_some_and(|t| t.asleep);
+                let other_awake = self.trees.get(other).is_some_and(|t| !t.asleep && t.still_time == 0.0);
+                if asleep && other_awake && self.body_speed(other_body) > WAKE_SPEED {
+                    wake.push(me);
+                }
+            }
+        }
+        for t in wake {
+            if let Some(t) = self.trees.get_mut(t) {
+                t.asleep = false;
+                t.still_time = 0.0;
+            }
+        }
+    }
+
+    pub(crate) fn tree_of(&self, body: usize) -> Option<usize> {
+        match self.bodies.get(body)?.place {
+            Place::Link { tree, .. } => Some(tree),
+            _ => None,
+        }
+    }
+
+    fn body_speed(&self, body: usize) -> f64 {
+        match self.bodies.get(body).map(|b| b.place) {
+            Some(Place::Link { tree, link }) => self.trees.get(tree).map_or(0.0, |t| {
+                t.links.get(link).map_or(0.0, |l| t.point_velocity(link, l.pose.position).length() + l.v.ang.length())
+            }),
+            _ => 0.0,
+        }
+    }
+
+    /// Islands still for long enough fall asleep together, unless a joint drive holds them awake.
+    fn update_sleep(&mut self) {
+        let dt = self.settings.step.value();
+        let islands = self.islands();
+        let driven: Vec<usize> = self.drives().keys().filter_map(|k| islands.get(k.0).copied()).collect();
+        let mut moving = vec![false; self.trees.len()];
+        for (ti, t) in self.trees.iter().enumerate() {
+            if t.asleep || t.links.is_empty() {
+                continue;
+            }
+            let fastest = t
+                .links
+                .iter()
+                .enumerate()
+                .map(|(i, l)| t.point_velocity(i, l.pose.position).length() + l.v.ang.length())
+                .fold(0.0, kn_math::det::max);
+            if let Some(island) = islands.get(ti).copied()
+                && (fastest >= SLEEP_SPEED || driven.contains(&island))
+                && let Some(m) = moving.get_mut(island)
+            {
+                *m = true;
+            }
+        }
+        let mut ready = vec![true; self.trees.len()];
+        for (ti, t) in self.trees.iter_mut().enumerate() {
+            let island = islands.get(ti).copied().unwrap_or(ti);
+            if t.asleep || t.links.is_empty() {
+                continue;
+            }
+            if moving.get(island).copied().unwrap_or(true) {
+                t.still_time = 0.0;
+            } else {
+                t.still_time += dt;
+            }
+            if t.still_time < SLEEP_TIME
+                && let Some(r) = ready.get_mut(island)
+            {
+                *r = false;
+            }
+        }
+        for (ti, t) in self.trees.iter_mut().enumerate() {
+            let island = islands.get(ti).copied().unwrap_or(ti);
+            if !t.asleep && ready.get(island).copied().unwrap_or(false) {
+                sleep(t);
+            }
+        }
+    }
+
+    /// Wakes every tree whose island has an awake tree.
+    fn wake_islands(&mut self) {
+        let islands = self.islands();
+        let mut awake = vec![false; self.trees.len()];
+        for (ti, t) in self.trees.iter().enumerate() {
+            if !t.asleep
+                && let Some(a) = islands.get(ti).and_then(|&i| awake.get_mut(i))
+            {
+                *a = true;
+            }
+        }
+        for (ti, t) in self.trees.iter_mut().enumerate() {
+            if t.asleep && islands.get(ti).and_then(|&i| awake.get(i)).copied().unwrap_or(false) {
+                t.asleep = false;
+                t.still_time = 0.0;
+            }
+        }
+    }
+}
+
+/// Puts a tree to sleep: still, and skipped by the solver until something wakes it.
+fn sleep(t: &mut Tree) {
+    t.asleep = true;
+    t.root_w = kn_math::DVec3::ZERO;
+    t.root_v = kn_math::DVec3::ZERO;
+    t.root_sv = Sv::ZERO;
+    for l in &mut t.links {
+        l.qd = kn_math::DVec3::ZERO;
+        l.v = Sv::ZERO;
+    }
+}

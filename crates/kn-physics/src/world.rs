@@ -1,0 +1,150 @@
+//! The world: bodies, joints and couplings, stepped by one solver.
+//!
+//! Each step runs `substeps` substeps. A substep integrates every awake tree's velocities by the articulated-body
+//! algorithm, solves the contact, limit, loop and coupling constraints by soft projected Gauss-Seidel (Catto,
+//! "Solver2D", 2024: a soft step with relaxation), integrates positions, and relaxes. The last substep's
+//! constraint impulses feed the joint-load readout. Collision detection runs once a step with a speculative margin.
+//!
+//! Nothing outside the solver writes a body's state except [`World::teleport`], which resets every history that
+//! depends on it.
+
+mod api;
+mod block;
+mod contact;
+mod islands;
+mod project;
+mod readout;
+mod rows;
+mod solve;
+mod step;
+mod topology;
+/// Re-exported teleport error.
+pub mod topology_api {
+    pub use super::topology::TeleportError;
+}
+
+pub use api::{BodyDesc, BodyKind, CouplingDesc, Settings};
+
+use std::collections::BTreeMap;
+
+use kn_math::DVec3;
+use parry3d_f64::shape::SharedShape;
+
+use crate::articulation::Tree;
+use crate::joint::JointDesc;
+use crate::pose::Pose;
+use crate::structure::{JointLoad, Stress};
+use crate::{Material, Shape};
+
+/// A body in a [`World`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BodyId(pub(crate) usize);
+
+/// A joint in a [`World`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct JointId(pub(crate) usize);
+
+/// A ratio coupling (gears, belt, chain, rack, differential) in a [`World`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CouplingId(pub(crate) usize);
+
+/// Why a joint or coupling could not be made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JointError {
+    /// A body id that is not in this world, or was removed.
+    NoSuchBody,
+    /// Both bodies are static.
+    BothStatic,
+    /// A joint that closes a loop must be a ball, hinge or fixed joint.
+    LoopKindUnsupported,
+    /// A coupling term names a joint that is not a hinge or slider inside a tree, or is broken.
+    NotCouplable,
+    /// A coupling needs two or three terms.
+    BadCouplingTerms,
+}
+
+/// Where a body lives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    Static(usize),
+    Link { tree: usize, link: usize },
+    Removed,
+}
+
+#[derive(Clone)]
+pub(crate) struct BodyEntry {
+    pub(crate) shape: Shape,
+    pub(crate) material: Material,
+    pub(crate) collider: SharedShape,
+    pub(crate) place: Place,
+}
+
+/// Where a joint lives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum JointPlace {
+    /// A tree joint: the joint of this link.
+    Tree {
+        tree: usize,
+        link: usize,
+    },
+    /// A loop-closing joint solved as constraint rows.
+    Loop,
+    Broken,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct JointEntry {
+    pub(crate) desc: JointDesc,
+    pub(crate) parent: usize,
+    pub(crate) child: usize,
+    pub(crate) place: JointPlace,
+    pub(crate) load: JointLoad,
+    pub(crate) stress: Option<Stress>,
+    /// A loop joint's accumulated row impulses (3 linear, then up to 3 angular), kept across substeps.
+    pub(crate) lambda: [f64; 6],
+    /// A generalized drive force on the joint (a motor's torque), held until changed.
+    pub(crate) drive: f64,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct CouplingEntry {
+    /// (joint index, coefficient) terms: `Σ cₖ qₖ` is held at its value when the coupling was made.
+    pub(crate) terms: Vec<(usize, f64)>,
+    pub(crate) rest: f64,
+    pub(crate) lambda: f64,
+    pub(crate) load: f64,
+}
+
+/// One contact point between two bodies, kept from step to step for warm starting.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ContactPoint {
+    pub(crate) local_a: DVec3,
+    pub(crate) local_b: DVec3,
+    /// The normal in body a's coordinates, pointing from a to b.
+    pub(crate) local_n: DVec3,
+    pub(crate) friction: f64,
+    pub(crate) features: (u32, u32),
+    pub(crate) lambda_n: f64,
+    pub(crate) lambda_t: [f64; 2],
+}
+
+/// The world.
+#[derive(Clone)]
+pub struct World {
+    pub(crate) settings: Settings,
+    pub(crate) bodies: Vec<BodyEntry>,
+    /// Static bodies' poses, by static index, and their body index.
+    pub(crate) statics: Vec<Pose>,
+    pub(crate) static_bodies: Vec<usize>,
+    pub(crate) trees: Vec<Tree>,
+    pub(crate) joints: Vec<JointEntry>,
+    pub(crate) couplings: Vec<CouplingEntry>,
+    /// Contact points by body pair (lower index first), from the last step.
+    pub(crate) contacts: BTreeMap<(usize, usize), Vec<ContactPoint>>,
+    /// Body pairs joined by a joint, which never collide (sorted).
+    pub(crate) jointed: Vec<(usize, usize)>,
+    /// Steps taken.
+    pub(crate) steps: u64,
+    /// Substeps in the current step: the settings' count, or more while something turns fast.
+    pub(crate) substeps_now: usize,
+}

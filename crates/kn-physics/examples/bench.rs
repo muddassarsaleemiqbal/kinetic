@@ -1,0 +1,143 @@
+//! Step-time benchmark for the decision record: `cargo run --release -p kn-physics --example bench`.
+//!
+//! Prints the average and worst step time for boxes falling into a pile, a 50-link chain released level, and a
+//! driven three-stage gear train.
+
+use std::time::Instant;
+
+use kn_math::DVec3;
+use kn_physics::{BodyDesc, CouplingDesc, JointDesc, JointKind, Material, Pose, Settings, Shape, World};
+use kn_units::{Meters, NewtonMeters};
+
+/// Runs `steps` steps and returns (average, worst) in milliseconds.
+fn time(world: &mut World, steps: u32) -> (f64, f64) {
+    let mut worst: f64 = 0.0;
+    let start = Instant::now();
+    for _ in 0..steps {
+        let t = Instant::now();
+        world.step();
+        worst = worst.max(t.elapsed().as_secs_f64() * 1e3);
+    }
+    println!("  end counts (bodies, awake, contacts) {:?}", world.counts());
+    (start.elapsed().as_secs_f64() * 1e3 / f64::from(steps), worst)
+}
+
+fn ground(world: &mut World) {
+    world.add_body(&BodyDesc::fixed(
+        Shape::cuboid(DVec3::new(400.0, 1.0, 400.0)),
+        Material::CONCRETE,
+        Pose::at(DVec3::new(0.0, -0.5, 0.0)),
+    ));
+}
+
+fn boxes(n_side: u32, layers: u32) -> World {
+    let mut w = World::default();
+    ground(&mut w);
+    for y in 0..layers {
+        for x in 0..n_side {
+            for z in 0..n_side {
+                let at = DVec3::new(f64::from(x) * 1.2, 0.5 + f64::from(y) * 1.2, f64::from(z) * 1.2);
+                w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at)));
+            }
+        }
+    }
+    w
+}
+
+/// The Rapier spike's pile: `n` boxes in four loose layers (1.1 m apart, 1.05 m up), for a like-for-like time.
+fn pile(n: u32) -> World {
+    let mut w = World::default();
+    ground(&mut w);
+    let per_layer = n.div_ceil(4);
+    let mut side = 1;
+    while side * side < per_layer {
+        side += 1;
+    }
+    let half = f64::from(side) * 0.55;
+    let mut k = 0;
+    'fill: for y in 0..4 {
+        for i in 0..side {
+            for j in 0..side {
+                if k == n {
+                    break 'fill;
+                }
+                let at = DVec3::new(f64::from(i) * 1.1 - half, 0.5 + f64::from(y) * 1.05, f64::from(j) * 1.1 - half);
+                w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at)));
+                k += 1;
+            }
+        }
+    }
+    w
+}
+
+fn chain() -> World {
+    let mut w = World::default();
+    let at = DVec3::new(0.0, 12.0, 0.0);
+    let anchor = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(at)));
+    let link = Shape::Capsule { half_length: Meters::new(0.07), radius: Meters::new(0.02) };
+    let mut prev = (anchor, DVec3::ZERO);
+    for i in 0..50 {
+        let centre = at + DVec3::new(0.1 + 0.2 * f64::from(i), 0.0, 0.0);
+        let body = w.add_body(&BodyDesc::dynamic(link, Material::STEEL, Pose::at(centre)));
+        let joint = JointDesc::new(JointKind::Ball, prev.1, DVec3::new(-0.1, 0.0, 0.0), DVec3::X);
+        if w.add_joint(prev.0, body, &joint).is_err() {
+            break;
+        }
+        prev = (body, DVec3::new(0.1, 0.0, 0.0));
+    }
+    w
+}
+
+fn gears() -> World {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let housing = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::IDENTITY));
+    let mut shafts = Vec::new();
+    for i in 0..4 {
+        let x = 0.2 * f64::from(i);
+        let disc = Shape::Capsule { half_length: Meters::new(0.02), radius: Meters::new(0.03 + 0.02 * f64::from(i)) };
+        let body = w.add_body(&BodyDesc::dynamic(disc, Material::STEEL, Pose::at(DVec3::new(x, 0.0, 0.0))));
+        let mut joint =
+            JointDesc::new(JointKind::Hinge { limits: None }, DVec3::new(x, 0.0, 0.0), DVec3::ZERO, DVec3::X);
+        if i == 3 {
+            // A viscous load on the output, so the train reaches a steady speed (input about 3,500 rpm).
+            joint.compliance.angular_damping = kn_units::NewtonMeterSecondsPerRadian::new(2.0);
+        }
+        if let Ok(j) = w.add_joint(housing, body, &joint) {
+            shafts.push(j);
+        }
+    }
+    for pair in shafts.windows(2) {
+        if let [a, b] = *pair {
+            let _ = w.add_coupling(&CouplingDesc { terms: vec![(a, 10.0), (b, 30.0)] });
+        }
+    }
+    if let Some(&input) = shafts.first() {
+        w.set_drive(input, NewtonMeters::new(1.0));
+    }
+    w
+}
+
+fn main() {
+    let only = std::env::args().nth(1).unwrap_or_default();
+    let report = |name: &str, (avg, worst): (f64, f64)| println!("{name:<28} avg {avg:7.3} ms  worst {worst:7.3} ms");
+    let run = |key: &str| only.is_empty() || only == key;
+    if run("boxes") {
+        report("1,000 boxes (10x10x10)", time(&mut boxes(10, 10), 600));
+    }
+    if run("pile") {
+        report("1,000 boxes, 4 layers", time(&mut pile(1_000), 300));
+        report("10,000 boxes, 4 layers", time(&mut pile(10_000), 300));
+    }
+    if run("tenk") {
+        report("10,000 boxes, 4 layers", time(&mut pile(10_000), 300));
+    }
+    if run("many") {
+        report("10,000 boxes (25x25x16)", time(&mut boxes(25, 16), 300));
+    }
+    if run("chain") {
+        report("50-link chain, released", time(&mut chain(), 600));
+    }
+    if run("gears") {
+        report("3-stage gear train", time(&mut gears(), 600));
+    }
+}

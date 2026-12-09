@@ -1,0 +1,354 @@
+//! Changing the world's structure: joining bodies into trees or loops, coupling joints, breaking joints, and
+//! teleporting.
+
+use kn_math::DVec3;
+
+use super::api::CouplingDesc;
+use super::{BodyId, CouplingEntry, JointEntry, JointError, JointPlace, Place, World};
+use crate::articulation::{JointPos, Parent, Tree};
+use crate::joint::{JointDesc, JointKind};
+use crate::pose::Pose;
+use crate::spatial::Sv;
+use crate::structure::JointLoad;
+
+/// Why a teleport was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TeleportError {
+    /// No such body.
+    NoSuchBody,
+    /// The body hangs from the world through its joints; move the static body it hangs from instead.
+    Anchored,
+}
+
+impl JointDesc {
+    /// The same joint seen from the child's side: frames swapped, limits mirrored.
+    fn reversed(&self) -> Self {
+        let kind = match self.kind {
+            JointKind::Hinge { limits } => JointKind::Hinge { limits: limits.map(|[lo, hi]| [-hi, -lo]) },
+            JointKind::Slider { limits } => JointKind::Slider { limits: limits.map(|[lo, hi]| [-hi, -lo]) },
+            k => k,
+        };
+        Self {
+            kind,
+            anchor_parent: self.anchor_child,
+            frame_parent: self.frame_child,
+            anchor_child: self.anchor_parent,
+            frame_child: self.frame_parent,
+            ..*self
+        }
+    }
+}
+
+/// The joint position that places a child frame `fc` (world) relative to a parent frame `fp` (world).
+fn joint_position(kind: JointKind, fp: &Pose, fc: &Pose) -> JointPos {
+    let rel = fp.inverse().compose(fc);
+    match kind {
+        JointKind::Fixed => JointPos::None,
+        JointKind::Hinge { .. } => JointPos::Angle(kn_math::angle_about(rel.rotation, DVec3::X)),
+        JointKind::Slider { .. } => JointPos::Travel(rel.position.x),
+        JointKind::Ball => JointPos::Rot(rel.rotation),
+    }
+}
+
+impl World {
+    pub(crate) fn join(&mut self, parent: usize, child: usize, desc: &JointDesc) -> Result<usize, JointError> {
+        let (Some(pp), Some(cp)) = (self.bodies.get(parent).map(|b| b.place), self.bodies.get(child).map(|b| b.place))
+        else {
+            return Err(JointError::NoSuchBody);
+        };
+        let (parent, child, desc) = match (pp, cp) {
+            (Place::Removed, _) | (_, Place::Removed) => return Err(JointError::NoSuchBody),
+            (Place::Static(_), Place::Static(_)) => return Err(JointError::BothStatic),
+            (_, Place::Static(_)) => (child, parent, desc.reversed()),
+            _ => (parent, child, *desc),
+        };
+        let id = self.joints.len();
+        let graft = match self.bodies.get(child).map(|b| b.place) {
+            Some(Place::Link { tree, link: 0 }) => {
+                let free = self.trees.get(tree).is_some_and(Tree::is_free);
+                let other = self.tree_of(parent) != Some(tree);
+                (free && other).then_some(tree)
+            }
+            _ => None,
+        };
+        let place = match graft {
+            Some(tree) => self.graft(parent, tree, id, &desc),
+            None if matches!(desc.kind, JointKind::Slider { .. }) => return Err(JointError::LoopKindUnsupported),
+            None => JointPlace::Loop,
+        };
+        self.joints.push(JointEntry {
+            desc,
+            parent,
+            child,
+            place,
+            load: JointLoad::default(),
+            stress: None,
+            lambda: [0.0; 6],
+            drive: 0.0,
+        });
+        let pair = (parent.min(child), parent.max(child));
+        if let Err(at) = self.jointed.binary_search(&pair) {
+            self.jointed.insert(at, pair);
+        }
+        self.contacts.remove(&pair);
+        self.wake_joint(id);
+        Ok(id)
+    }
+
+    /// Hangs the free tree `child_tree` (its root is the child body) from `parent` with joint `id`.
+    fn graft(&mut self, parent: usize, child_tree: usize, id: usize, desc: &JointDesc) -> JointPlace {
+        let pose = self.pose_of(parent);
+        let (pv, pw) = self.velocity_of(parent);
+        let fp = pose.compose(&Pose::new(desc.anchor_parent, desc.frame_parent));
+        let mut moved = self.trees.get_mut(child_tree).map(|t| core::mem::take(&mut t.links)).unwrap_or_default();
+        let (cw, cv) = self.trees.get(child_tree).map_or((DVec3::ZERO, DVec3::ZERO), |t| (t.root_w, t.root_v));
+        let target = match self.bodies.get(parent).map(|b| b.place) {
+            Some(Place::Link { tree, link }) => Some((tree, link)),
+            _ => None,
+        };
+        let offset = target.and_then(|(t, _)| self.trees.get(t)).map_or(0, |t| t.links.len());
+        if let Some(root) = moved.first_mut() {
+            let fc = root.pose.compose(&Pose::new(desc.anchor_child, desc.frame_child));
+            root.q = joint_position(desc.kind, &fp, &fc);
+            let axis = fp.rotation * DVec3::X;
+            let rel_w = cw - pw;
+            let rel_v = cv + cw.cross(fc.position - root.pose.position) - (pv + pw.cross(fc.position - pose.position));
+            root.qd = match desc.kind {
+                JointKind::Fixed => DVec3::ZERO,
+                JointKind::Hinge { .. } => DVec3::new(rel_w.dot(axis), 0.0, 0.0),
+                JointKind::Slider { .. } => DVec3::new(rel_v.dot(axis), 0.0, 0.0),
+                JointKind::Ball => rel_w,
+            };
+            root.joint = Some((id, *desc));
+            root.parent = match (target, self.bodies.get(parent).map(|b| b.place)) {
+                (Some((_, link)), _) => Parent::Link(link),
+                (None, Some(Place::Static(s))) => Parent::World(s),
+                _ => Parent::Free,
+            };
+        }
+        for l in moved.iter_mut().skip(1) {
+            if let Parent::Link(p) = l.parent {
+                l.parent = Parent::Link(p + offset);
+            }
+        }
+        let tree = match target {
+            Some((t, _)) => {
+                if let Some(tt) = self.trees.get_mut(t) {
+                    tt.links.append(&mut moved);
+                }
+                t
+            }
+            None => {
+                if let Some(tt) = self.trees.get_mut(child_tree) {
+                    tt.links = moved;
+                    tt.root_w = DVec3::ZERO;
+                    tt.root_v = DVec3::ZERO;
+                }
+                child_tree
+            }
+        };
+        self.reindex(tree);
+        if let Some(t) = self.trees.get_mut(tree) {
+            t.forward_kinematics(&self.statics);
+        }
+        let link = if target.is_some() { offset } else { 0 };
+        JointPlace::Tree { tree, link }
+    }
+
+    /// Points every body and joint of `tree` at its link.
+    fn reindex(&mut self, tree: usize) {
+        let Some(t) = self.trees.get(tree) else { return };
+        let entries: Vec<(usize, Option<usize>)> = t.links.iter().map(|l| (l.body, l.joint.map(|j| j.0))).collect();
+        for (link, (body, joint)) in entries.into_iter().enumerate() {
+            if let Some(b) = self.bodies.get_mut(body) {
+                b.place = Place::Link { tree, link };
+            }
+            if let Some(j) = joint.and_then(|j| self.joints.get_mut(j)) {
+                j.place = JointPlace::Tree { tree, link };
+            }
+        }
+    }
+
+    /// A body's centre-of-mass velocity and angular velocity.
+    fn velocity_of(&self, body: usize) -> (DVec3, DVec3) {
+        match self.bodies.get(body).map(|b| b.place) {
+            Some(Place::Link { tree, link }) => self.trees.get(tree).map_or((DVec3::ZERO, DVec3::ZERO), |t| {
+                t.links
+                    .get(link)
+                    .map_or((DVec3::ZERO, DVec3::ZERO), |l| (t.point_velocity(link, l.pose.position), l.v.ang))
+            }),
+            _ => (DVec3::ZERO, DVec3::ZERO),
+        }
+    }
+
+    pub(crate) fn couple(&mut self, desc: &CouplingDesc) -> Result<usize, JointError> {
+        if !(2..=3).contains(&desc.terms.len()) {
+            return Err(JointError::BadCouplingTerms);
+        }
+        let mut rest = 0.0;
+        let mut terms = Vec::new();
+        for &(joint, ratio) in &desc.terms {
+            let j = self.joints.get(joint.0).ok_or(JointError::NotCouplable)?;
+            let JointPlace::Tree { tree, link } = j.place else { return Err(JointError::NotCouplable) };
+            let q = match self.trees.get(tree).and_then(|t| t.links.get(link)).map(|l| l.q) {
+                Some(JointPos::Angle(q) | JointPos::Travel(q)) => q,
+                _ => return Err(JointError::NotCouplable),
+            };
+            rest += ratio * q;
+            terms.push((joint.0, ratio));
+        }
+        self.couplings.push(CouplingEntry { terms, rest, lambda: 0.0, load: 0.0 });
+        Ok(self.couplings.len() - 1)
+    }
+
+    /// Wakes the trees a joint touches.
+    pub(crate) fn wake_joint(&mut self, joint: usize) {
+        let Some(j) = self.joints.get(joint) else { return };
+        for body in [j.parent, j.child] {
+            if let Some(t) = self.tree_of(body).and_then(|t| self.trees.get_mut(t)) {
+                t.asleep = false;
+                t.still_time = 0.0;
+            }
+        }
+    }
+
+    /// Breaks a joint: a loop joint stops acting; a tree joint's child subtree becomes a free tree of its own,
+    /// keeping its motion.
+    pub(crate) fn break_joint(&mut self, joint: usize) {
+        let Some(j) = self.joints.get(joint) else { return };
+        let (place, pair) = (j.place, (j.parent.min(j.child), j.parent.max(j.child)));
+        if let Ok(at) = self.jointed.binary_search(&pair) {
+            self.jointed.remove(at);
+        }
+        if let Some(j) = self.joints.get_mut(joint) {
+            j.place = JointPlace::Broken;
+            j.lambda = [0.0; 6];
+        }
+        if let JointPlace::Tree { tree, link } = place {
+            self.split(tree, link);
+        }
+    }
+
+    /// Cuts link `cut` and its descendants out of `tree` into a new free tree.
+    fn split(&mut self, tree: usize, cut: usize) {
+        let Some(t) = self.trees.get_mut(tree) else { return };
+        t.asleep = false;
+        t.still_time = 0.0;
+        let mut inside = vec![false; t.links.len()];
+        for i in 0..t.links.len() {
+            let parent_inside = match t.links.get(i).map(|l| l.parent) {
+                Some(Parent::Link(p)) => inside.get(p).copied().unwrap_or(false),
+                _ => false,
+            };
+            if let Some(slot) = inside.get_mut(i) {
+                *slot = i == cut || parent_inside;
+            }
+        }
+        let (w, v) =
+            t.links.get(cut).map_or((DVec3::ZERO, DVec3::ZERO), |l| (l.v.ang, t.point_velocity(cut, l.pose.position)));
+        let old = core::mem::take(&mut t.links);
+        let (mut keep, mut out) = (Vec::new(), Vec::new());
+        let mut map = vec![0usize; old.len()];
+        for (i, l) in old.into_iter().enumerate() {
+            let side = if inside.get(i).copied().unwrap_or(false) { &mut out } else { &mut keep };
+            if let Some(m) = map.get_mut(i) {
+                *m = side.len();
+            }
+            side.push(l);
+        }
+        for l in keep.iter_mut().chain(out.iter_mut()) {
+            if let Parent::Link(p) = l.parent {
+                l.parent = Parent::Link(map.get(p).copied().unwrap_or(0));
+            }
+        }
+        if let Some(root) = out.first_mut() {
+            root.parent = Parent::Free;
+            root.joint = None;
+            root.q = JointPos::None;
+            root.qd = DVec3::ZERO;
+        }
+        t.links = keep;
+        let mut fresh = Tree { links: out, root_w: w, root_v: v, ..Tree::default() };
+        fresh.root_sv = Sv::new(w, v);
+        self.trees.push(fresh);
+        let new = self.trees.len() - 1;
+        self.reindex(tree);
+        self.reindex(new);
+    }
+
+    /// Moves a body, and the whole free tree it belongs to, rigidly to `pose` with the given velocities (m/s,
+    /// rad/s; joints come to rest relative to each other), and resets every history that depends on its state:
+    /// contact warm starts, joint and coupling impulses, loads, stresses and sleep timers. A static body is simply
+    /// moved. This is the only way to set a body's state from outside the solver.
+    ///
+    /// # Errors
+    ///
+    /// No such body, or a body hanging from the world through its joints.
+    pub fn teleport(
+        &mut self,
+        body: BodyId,
+        pose: Pose,
+        velocity: DVec3,
+        angular_velocity: DVec3,
+    ) -> Result<(), TeleportError> {
+        let place = self.bodies.get(body.0).map(|b| b.place).ok_or(TeleportError::NoSuchBody)?;
+        let moved: Vec<usize> = match place {
+            Place::Removed => return Err(TeleportError::NoSuchBody),
+            Place::Static(s) => {
+                if let Some(p) = self.statics.get_mut(s) {
+                    *p = pose;
+                }
+                vec![body.0]
+            }
+            Place::Link { tree, link } => {
+                let t = self.trees.get_mut(tree).ok_or(TeleportError::NoSuchBody)?;
+                if !t.is_free() {
+                    return Err(TeleportError::Anchored);
+                }
+                let current = t.links.get(link).map_or(Pose::IDENTITY, |l| l.pose);
+                let shift = pose.compose(&current.inverse());
+                if let Some(root) = t.links.first_mut() {
+                    root.pose = shift.compose(&root.pose);
+                    root.pose.rotation = root.pose.rotation.normalize();
+                }
+                let centre = t.links.first().map_or(DVec3::ZERO, |r| r.pose.position);
+                t.root_w = angular_velocity;
+                t.root_v = velocity + angular_velocity.cross(centre - pose.position);
+                t.root_sv = Sv::new(t.root_w, t.root_v);
+                t.asleep = false;
+                t.still_time = 0.0;
+                for l in &mut t.links {
+                    l.qd = DVec3::ZERO;
+                    l.force = DVec3::ZERO;
+                    l.torque = DVec3::ZERO;
+                    l.dyn_ = crate::articulation::LinkDynamics::default();
+                }
+                t.forward_kinematics(&self.statics);
+                t.sync_velocities(&self.statics);
+                t.links.iter().map(|l| l.body).collect()
+            }
+        };
+        self.forget(&moved);
+        Ok(())
+    }
+
+    /// Clears every history involving these bodies.
+    fn forget(&mut self, bodies: &[usize]) {
+        self.contacts.retain(|(a, b), _| !bodies.contains(a) && !bodies.contains(b));
+        let mut touched = Vec::new();
+        for (ji, j) in self.joints.iter_mut().enumerate() {
+            if bodies.contains(&j.parent) || bodies.contains(&j.child) {
+                j.lambda = [0.0; 6];
+                j.load = JointLoad::default();
+                j.stress = None;
+                touched.push(ji);
+            }
+        }
+        for c in &mut self.couplings {
+            if c.terms.iter().any(|(j, _)| touched.contains(j)) {
+                c.lambda = 0.0;
+                c.load = 0.0;
+            }
+        }
+    }
+}

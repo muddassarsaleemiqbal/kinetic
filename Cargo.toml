@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/kinetic", "crates/kn-agent", "tools/kn-play"]
+members = ["apps/kinetic", "crates/*", "tools/kn-play"]
 
 [workspace.package]
 edition = "2024"
@@ -14,6 +14,10 @@ bevy = { version = "=0.20.1" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 kn-agent = { path = "crates/kn-agent" }
+kn-units = { path = "crates/kn-units" }
+kn-math = { path = "crates/kn-math" }
+glam = { version = "0.33", default-features = false, features = ["std", "f64", "libm"] }
+libm = "0.2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
