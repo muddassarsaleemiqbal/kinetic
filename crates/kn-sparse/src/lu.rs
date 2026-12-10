@@ -15,7 +15,7 @@ pub enum SolveError {
 
 /// A sparse matrix with its fill-in, factorised in place.
 #[derive(Clone, Debug)]
-pub(crate) struct Lu<S: Scalar> {
+pub struct Lu<S: Scalar> {
     /// `perm[k]` is the original unknown at position `k`.
     perm: Vec<usize>,
     /// `pos[i]` is the position of original unknown `i`.
@@ -31,7 +31,7 @@ pub(crate) struct Lu<S: Scalar> {
 
 impl<S: Scalar> Lu<S> {
     /// The symbolic factorisation for `n` unknowns whose matrix has entries at `pairs` (original indices).
-    pub(crate) fn symbolic(n: usize, pairs: &[(usize, usize)]) -> Self {
+    pub fn symbolic(n: usize, pairs: &[(usize, usize)]) -> Self {
         let perm = super::order::minimum_degree(n, pairs);
         let mut pos = vec![0; n];
         for (k, &i) in perm.iter().enumerate() {
@@ -83,17 +83,25 @@ impl<S: Scalar> Lu<S> {
     }
 
     /// Unknowns.
-    pub(crate) fn len(&self) -> usize {
+    #[must_use]
+    pub fn len(&self) -> usize {
         self.perm.len()
     }
 
+    /// Whether there are no unknowns.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.perm.is_empty()
+    }
+
     /// Entries stored, fill-in included.
-    pub(crate) fn stored(&self) -> usize {
+    #[must_use]
+    pub fn stored(&self) -> usize {
         self.cols.len()
     }
 
     /// Sets every value to zero, ready for a new stamp.
-    pub(crate) fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.vals.iter_mut().for_each(|v| *v = S::ZERO);
     }
 
@@ -102,7 +110,7 @@ impl<S: Scalar> Lu<S> {
     }
 
     /// Adds `v` at (row, column) in original indices. `false` if the entry is not in the pattern.
-    pub(crate) fn add(&mut self, row: usize, col: usize, v: S) -> bool {
+    pub fn add(&mut self, row: usize, col: usize, v: S) -> bool {
         let (Some(&r), Some(&c)) = (self.pos.get(row), self.pos.get(col)) else { return false };
         let (s, e) = self.range(r);
         let Some(cols) = self.cols.get(s..e) else { return false };
@@ -122,7 +130,7 @@ impl<S: Scalar> Lu<S> {
     /// # Errors
     ///
     /// [`SolveError::Singular`] on a zero or non-finite pivot.
-    pub(crate) fn factor(&mut self) -> Result<(), SolveError> {
+    pub fn factor(&mut self) -> Result<(), SolveError> {
         for i in 0..self.len() {
             let (s, _) = self.range(i);
             let d = self.diag.get(i).copied().unwrap_or(s);
@@ -161,7 +169,7 @@ impl<S: Scalar> Lu<S> {
     }
 
     /// Solves `A x = b` with the factorised values; `b` (original order) is replaced by `x`.
-    pub(crate) fn solve(&mut self, b: &mut [S]) {
+    pub fn solve(&mut self, b: &mut [S]) {
         let mut y = core::mem::take(&mut self.scratch);
         y.clear();
         y.extend(self.perm.iter().map(|&i| b.get(i).copied().unwrap_or(S::ZERO)));

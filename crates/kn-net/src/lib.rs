@@ -6,7 +6,7 @@
 //!   (Kirchhoff's current law, the continuity of mass, the balance of heat) is the solver's, shared by all.
 //!   Every source has its own internal impedance, as real ones do, so no extra branch unknowns are needed.
 //! - **Sparse and reused:** a minimum-degree order and the symbolic factorisation are found once per topology;
-//!   only the numbers are refactorised each Newton iteration (`sparse`).
+//!   only the numbers are refactorised each Newton iteration (`kn-sparse`).
 //! - **Nonlinear:** Newton's method with a backtracking line search and a convergence [`Report`].
 //! - **Two number kinds, one solver:** `Network<f64>` for DC, hydraulics, fuel, coolant and heat;
 //!   `Network<Complex>` for three-phase AC phasors ([`kn_math::Complex`]).
@@ -26,14 +26,11 @@ pub mod fluid;
 pub mod heat;
 mod network;
 pub mod protection;
-mod scalar;
-mod sparse;
 mod stamp;
 
 pub use element::{Ctx, Domain, Element, Handle, Node, PortDrive, PortKind, PortMotion};
+pub use kn_sparse::{Scalar, SolveError};
 pub use network::{Network, Report, Settings};
-pub use scalar::Scalar;
-pub use sparse::SolveError;
 
 #[cfg(test)]
 mod tests;

@@ -7,7 +7,7 @@ use kn_units::{RadiansPerSecond, Seconds};
 
 use crate::Scalar;
 use crate::element::{Ctx, Domain, Element, Handle, Node};
-use crate::sparse::{Lu, SolveError};
+use kn_sparse::{Lu, SolveError};
 
 /// How a network is solved.
 #[derive(Clone, Copy, Debug, PartialEq)]

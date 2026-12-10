@@ -5,7 +5,7 @@ use kn_units::{
     Joules, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Newtons, Radians, RadiansPerSecond, Seconds,
 };
 
-use super::{BodyEntry, BodyId, CouplingId, JointError, JointId, Place, World, contact::collider};
+use super::{BodyEntry, BodyId, CouplingId, JointError, JointId, Place, World};
 use crate::articulation::{JointPos, Tree};
 use crate::pose::Pose;
 use crate::structure::{JointLoad, Stress};
@@ -144,7 +144,7 @@ impl World {
                 Place::Static(self.statics.len() - 1)
             }
             BodyKind::Dynamic => {
-                let mp = desc.shape.mass_properties(&desc.material);
+                let mp = crate::MassProperties::of(&desc.shape, &desc.material);
                 let inertia = DVec3::new(mp.inertia[0].value(), mp.inertia[1].value(), mp.inertia[2].value());
                 let tree = Tree::single(id, desc.pose, mp.mass.value(), inertia, desc.angular_velocity, desc.velocity);
                 self.trees.push(tree);
@@ -154,7 +154,7 @@ impl World {
         self.bodies.push(BodyEntry {
             shape: desc.shape,
             material: desc.material,
-            collider: collider(&desc.shape),
+            collider: kn_geom::collider(&desc.shape),
             place,
         });
         BodyId(id)

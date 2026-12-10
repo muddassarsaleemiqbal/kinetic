@@ -1,5 +1,8 @@
-//! The sparse direct solver: a fill-reducing order found once, the symbolic factorisation (where fill-in lands)
-//! found once, and only the numbers refactorised while the network's topology holds.
+//! The sparse direct solver shared by every solver (plan, section 19.2: foundation): a fill-reducing order found
+//! once, the symbolic factorisation (where fill-in lands) found once, and only the numbers refactorised while a
+//! network's topology holds. Generic over the [`Scalar`] it works in: real (DC, fluids, heat) or complex (AC phasors).
+//!
+//! It depends only on `kn-math`: it is in the foundation layer, below every solver.
 //!
 //! - **Order:** minimum degree on the symmetric pattern (Tinney & Walker, "Direct solutions of sparse network
 //!   equations by optimally ordered triangular factorization", *Proc. IEEE* 55(11), 1967, scheme 2), ties broken by
@@ -11,6 +14,7 @@
 
 mod lu;
 mod order;
+mod scalar;
 
-pub(crate) use lu::Lu;
-pub use lu::SolveError;
+pub use lu::{Lu, SolveError};
+pub use scalar::Scalar;

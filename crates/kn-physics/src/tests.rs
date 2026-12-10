@@ -174,10 +174,8 @@ fn fifty_link_chain_keeps_its_energy_bounded_and_its_links_together() {
     let mut w = World::default();
     let links = chain(&mut w, 50, DVec3::new(0.0, 12.0, 0.0));
     let g = w.settings().g().value();
-    let mass = Shape::Capsule { half_length: Meters::new(0.07), radius: Meters::new(0.02) }
-        .mass_properties(&Material::STEEL)
-        .mass
-        .value();
+    let capsule = Shape::Capsule { half_length: Meters::new(0.07), radius: Meters::new(0.02) };
+    let mass = MassProperties::of(&capsule, &Material::STEEL).mass.value();
     let energy = |w: &World| {
         let potential: f64 = links.iter().map(|b| mass * g * w.pose(*b).unwrap().position.y).sum();
         potential + w.kinetic_energy().value()
@@ -317,7 +315,8 @@ fn rope_bridge_hangs_from_both_posts() {
             *sum += (w.joint_frame(joint).unwrap().rotation * w.joint_load(joint).unwrap().force).y.abs() / 600.0;
         }
     }
-    let weight = f64::from(planks) * plank.mass_properties(&Material::WOOD).mass.value() * w.settings().g().value();
+    let weight =
+        f64::from(planks) * MassProperties::of(&plank, &Material::WOOD).mass.value() * w.settings().g().value();
     for carried in lift {
         assert!((carried / (weight / 2.0) - 1.0).abs() < 0.01, "a post carries {carried} N of {weight} N");
     }

@@ -11,8 +11,9 @@ publish.workspace = true
 kn-units.workspace = true
 kn-math.workspace = true
 rayon.workspace = true
-wide = "=1.7.1"
-parry3d-f64 = { version = "=0.31.1", features = ["enhanced-determinism"] }
+wide.workspace = true
+parry3d-f64.workspace = true
+kn-geom.workspace = true
 
 [features]
 # Times each phase of a step (`kn_physics::profile`), for the benchmark.

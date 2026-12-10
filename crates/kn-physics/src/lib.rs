@@ -21,18 +21,19 @@
 
 mod articulation;
 mod joint;
+mod mass;
 mod material;
 mod pose;
 pub mod profile;
-mod shape;
 mod spatial;
 mod structure;
 mod world;
 
 pub use joint::{Compliance, Drive, Effort, JointDesc, JointFriction, JointKind, JointMotion, Member};
+pub use kn_geom::Shape;
+pub use mass::MassProperties;
 pub use material::Material;
 pub use pose::Pose;
-pub use shape::{MassProperties, Shape};
 pub use structure::{JointLoad, Section, Stress};
 pub use world::topology_api::TeleportError;
 pub use world::{BodyDesc, BodyId, BodyKind, CouplingDesc, CouplingId, JointError, JointId, Settings, World};

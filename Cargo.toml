@@ -18,9 +18,13 @@ kn-units = { path = "crates/kn-units" }
 kn-math = { path = "crates/kn-math" }
 kn-physics = { path = "crates/kn-physics" }
 kn-net = { path = "crates/kn-net" }
+kn-sparse = { path = "crates/kn-sparse" }
+kn-geom = { path = "crates/kn-geom" }
 glam = { version = "0.33", default-features = false, features = ["std", "f64", "libm"] }
 libm = "0.2"
 rayon = "1.12"
+parry3d-f64 = { version = "=0.31.1", features = ["enhanced-determinism"] }
+wide = "=1.7.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

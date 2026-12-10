@@ -4,7 +4,7 @@
 
 use super::{Network, Report};
 use crate::Scalar;
-use crate::sparse::{Lu, SolveError};
+use kn_sparse::{Lu, SolveError};
 
 /// Each node's shunt to the reference is its domain's `gmin` plus this fraction of its own diagonal (issue #22).
 /// The factorisation does not pivot, so a part of the network joined to the reference only by its shunts (an

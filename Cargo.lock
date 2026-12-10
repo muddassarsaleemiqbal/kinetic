@@ -3494,6 +3494,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-geom"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-units",
+ "parry3d-f64",
+]
+
+[[package]]
 name = "kn-math"
 version = "0.1.0"
 dependencies = [
@@ -3507,6 +3516,7 @@ name = "kn-net"
 version = "0.1.0"
 dependencies = [
  "kn-math",
+ "kn-sparse",
  "kn-units",
  "libm",
 ]
@@ -3515,6 +3525,7 @@ dependencies = [
 name = "kn-physics"
 version = "0.1.0"
 dependencies = [
+ "kn-geom",
  "kn-math",
  "kn-units",
  "parry3d-f64",
@@ -3528,6 +3539,13 @@ version = "0.1.0"
 dependencies = [
  "kn-agent",
  "serde_json",
+]
+
+[[package]]
+name = "kn-sparse"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
 ]
 
 [[package]]

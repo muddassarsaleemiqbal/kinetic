@@ -1,0 +1,12 @@
+//! Shapes and their collision geometry (plan, section 19.2: foundation): a body's [`Shape`], the box that bounds
+//! it, and the parry collider made from it ([`collider`]). The solvers collide and weigh exactly these shapes, and
+//! the game draws them (plan, section 15).
+//!
+//! It depends only on `kn-units`, `kn-math` and parry: it is in the foundation layer, below every solver.
+
+mod collider;
+mod shape;
+
+pub use collider::collider;
+pub use parry3d_f64::shape::SharedShape;
+pub use shape::Shape;
