@@ -1,0 +1,24 @@
+//! A: the monster machine (plan, section 17.2, item 1). A crane-scale machine of about a thousand bodies, every
+//! actuator driven through its hydraulic network:
+//!
+//! - a carrier resting on four outriggers, each a beam on a cylinder and a jack on a cylinder;
+//! - a superstructure on a slewing ring, turned by a hydraulic motor's pinion through a gear coupling;
+//! - a six-section telescopic boom (five sliders, each its cylinder) luffed by two pinned cylinders (loops);
+//! - a main winch whose 200-link rope runs over the boom-tip sheave to a hook block with a slung load (its slings
+//!   close loops), an auxiliary winch over its own sheave, and tag winches;
+//! - knuckle arms, each four pinned cylinders (loops) and a telescopic tip;
+//! - the network: a battery, a soft-starting chopper and two DC motors on shafts driving four pumps, each feeding a
+//!   stack of tandem-centre valves in series, hoses in segments with their oil's compressibility, and every
+//!   cylinder and motor.
+//!
+//! Scaled `k` times, it has `k` times the tag winches and knuckle arms on a carrier long enough to hold them.
+
+mod arms;
+mod frame;
+mod oil;
+mod rope;
+mod run;
+mod spec;
+mod winches;
+
+pub(crate) use run::single;

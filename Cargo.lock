@@ -3722,6 +3722,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-stress"
+version = "0.1.0"
+dependencies = [
+ "kn-couple",
+ "kn-math",
+ "kn-net",
+ "kn-physics",
+ "kn-units",
+ "libm",
+ "memory-stats",
+ "rayon",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "kn-structure"
 version = "0.1.0"
 dependencies = [

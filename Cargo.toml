@@ -33,6 +33,7 @@ kn-net-dc = { path = "crates/kn-net-dc" }
 kn-net-ac = { path = "crates/kn-net-ac" }
 kn-net-fluid = { path = "crates/kn-net-fluid" }
 kn-couple = { path = "crates/kn-couple" }
+kn-stress = { path = "crates/kn-stress" }
 kn-shell = { path = "crates/kn-shell" }
 kn-agent-host = { path = "crates/kn-agent-host" }
 kn-flowview = { path = "crates/kn-flowview" }

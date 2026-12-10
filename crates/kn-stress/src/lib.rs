@@ -1,0 +1,37 @@
+//! The core stress gate (plan, section 17): the monster scenes, built in code at a scale (1, 2, 4 or 8 times) from
+//! a fixed seed, each timed against its budget.
+//!
+//! - [`Scene`]: a monster scene (A to H of section 17.2), stepped and timed by solver: physics, networks and their
+//!   coupling ([`Split`]). [`Kind::budget`] gives its budget (section 17.3).
+//! - [`Stage`]: a world and the networks coupled to it through their mechanical ports, stepped together.
+//!
+//! A layer of its own above the coupling (plan, section 19.2): it uses the physics and networks layers and
+//! `kn-couple`, and no Bevy, so the bench, the fuzzer and the game's stress lab share it.
+
+mod composite;
+mod couple;
+mod hash;
+mod rig;
+mod rng;
+mod scene;
+mod scenes;
+mod stage;
+
+pub use composite::{Composite, Part};
+pub use couple::Coupled;
+pub use hash::Hasher;
+pub use rng::Rng;
+pub use scene::{Budget, Info, Kind, Per, Scene, build};
+pub use stage::{Split, Stage};
+
+/// The coupled step, s: 240 a second, the step the networks and the multibody world share
+/// (`docs/decisions.md`, entry 4).
+pub const DT_COUPLED: f64 = 1.0 / 240.0;
+
+/// The time after `steps` steps of `dt`, s.
+#[must_use]
+pub fn time_of(steps: u64, dt: f64) -> f64 {
+    let hi = u32::try_from(steps >> 32).unwrap_or(0);
+    let lo = u32::try_from(steps & 0xffff_ffff).unwrap_or(0);
+    (f64::from(hi) * 4_294_967_296.0 + f64::from(lo)) * dt
+}

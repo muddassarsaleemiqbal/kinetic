@@ -10,8 +10,9 @@ group foundation uses
 group physics uses foundation
 group networks uses foundation
 group couple uses foundation physics networks
-group game uses foundation physics networks couple bevy
-group app uses foundation physics networks couple game bevy
+group stress uses foundation physics networks couple
+group game uses foundation physics networks couple stress bevy
+group app uses foundation physics networks couple stress game bevy
 group tool uses foundation
 
 # crate GROUP RANK
@@ -37,6 +38,8 @@ kn-net-fluid networks 12
 kn-net networks 13
 
 kn-couple couple 20
+
+kn-stress stress 21
 
 kn-shell game 30
 kn-agent-host game 30

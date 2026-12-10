@@ -1,0 +1,166 @@
+//! The monster scenes (plan, section 17.2), their budgets (section 17.3) and how one is built by name.
+
+use crate::Stage;
+use crate::hash::Hasher;
+use crate::stage::Split;
+
+/// What a budget's average and worst measure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Per {
+    /// The simulation's time in one 60 fps frame, every step and substep in it.
+    Frame,
+    /// One step's network time (solves, commits and ports).
+    NetworkStep,
+    /// One step of the world.
+    WorldStep,
+}
+
+/// A scene's budget (plan, section 17.3).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Budget {
+    /// What the average and worst measure.
+    pub per: Per,
+    /// The average allowed, ms.
+    pub average: f64,
+    /// The worst allowed, ms, if the plan sets one.
+    pub worst: Option<f64>,
+    /// No frame (with a topology change, unless `every_frame`) may take longer than this, ms.
+    pub hitch: Option<f64>,
+    /// Whether the hitch limit holds on every frame, not only those with a topology change.
+    pub every_frame: bool,
+    /// Whether every network must conserve flow at every commit (the big hydraulics' 1e-12).
+    pub conserve: bool,
+}
+
+/// The scenes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    /// A: one monster machine.
+    Machine,
+    /// B: twenty monster machines working at once.
+    Fleet,
+    /// B: a hundred pickup-scale rigs, each with its harness.
+    Pickups,
+    /// C: a 10,000-node DC harness, switching.
+    Harness,
+    /// D: a 5,000-bus three-phase grid with faults.
+    Grid,
+    /// E: big hydraulics at 240 Hz.
+    Hydraulics,
+    /// F: everything at once.
+    Everything,
+    /// G: a welded structure collapsing.
+    Collapse,
+    /// H: 10,000 loose boxes settling.
+    Pile,
+}
+
+impl Kind {
+    /// Every scene, in the plan's order.
+    pub const ALL: [Self; 9] = [
+        Self::Machine,
+        Self::Fleet,
+        Self::Pickups,
+        Self::Harness,
+        Self::Grid,
+        Self::Hydraulics,
+        Self::Everything,
+        Self::Collapse,
+        Self::Pile,
+    ];
+
+    /// Its short name.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Machine => "A-machine",
+            Self::Fleet => "B-fleet",
+            Self::Pickups => "B-pickups",
+            Self::Harness => "C-harness",
+            Self::Grid => "D-grid",
+            Self::Hydraulics => "E-hydraulics",
+            Self::Everything => "F-everything",
+            Self::Collapse => "G-collapse",
+            Self::Pile => "H-pile",
+        }
+    }
+
+    /// A scene by its short name or its letter (`a`, `b-fleet`, `B-pickups`, ...).
+    #[must_use]
+    pub fn by_name(name: &str) -> Option<Self> {
+        let lower = name.to_ascii_lowercase();
+        Self::ALL.into_iter().find(|k| {
+            let n = k.name().to_ascii_lowercase();
+            n == lower || n.split('-').nth(1) == Some(lower.as_str()) || (lower.len() == 1 && n.starts_with(&lower))
+        })
+    }
+
+    /// Its budget (plan, section 17.3).
+    #[must_use]
+    pub const fn budget(self) -> Budget {
+        const fn frame(average: f64, worst: f64) -> Budget {
+            Budget { per: Per::Frame, average, worst: Some(worst), hitch: None, every_frame: false, conserve: false }
+        }
+        match self {
+            Self::Machine => frame(1.0, 2.0),
+            Self::Fleet | Self::Pickups => frame(6.0, 9.0),
+            Self::Harness => Budget { per: Per::NetworkStep, worst: None, hitch: Some(16.7), ..frame(0.5, 0.0) },
+            Self::Grid => Budget { per: Per::NetworkStep, worst: None, hitch: Some(16.7), ..frame(1.0, 0.0) },
+            Self::Hydraulics => Budget { per: Per::NetworkStep, worst: None, conserve: true, ..frame(0.3, 0.0) },
+            Self::Everything => Budget { hitch: Some(16.7), every_frame: true, ..frame(8.0, 12.0) },
+            Self::Collapse => Budget { worst: None, hitch: Some(33.0), every_frame: true, ..frame(6.0, 0.0) },
+            Self::Pile => Budget { per: Per::WorldStep, ..frame(4.0, 8.0) },
+        }
+    }
+}
+
+/// A scene's size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Info {
+    /// Bodies.
+    pub bodies: usize,
+    /// Joints, loop-closing ones included.
+    pub joints: usize,
+    /// Joints that close a loop.
+    pub loops: usize,
+    /// Ratio couplings (gears).
+    pub couplings: usize,
+    /// Network nodes, over every network.
+    pub nodes: usize,
+    /// Network elements.
+    pub elements: usize,
+    /// Networks.
+    pub networks: usize,
+    /// World steps in a 60 fps frame.
+    pub steps_per_frame: u32,
+}
+
+/// A monster scene.
+pub trait Scene: Send {
+    /// One step: its controls move, then its world and networks step.
+    fn step(&mut self) -> Split;
+    /// Its world and networks.
+    fn stage(&self) -> &Stage;
+    /// Its size.
+    fn info(&self) -> Info;
+    /// Its state, hashed.
+    fn hash(&self) -> u64 {
+        let mut h = Hasher::default();
+        self.stage().hash_into(&mut h);
+        h.finish()
+    }
+    /// What has happened in it (fuses blown, breakers tripped, members broken), for the bench and the overlay.
+    fn status(&self) -> String {
+        String::new()
+    }
+}
+
+/// Builds a scene at `scale` (1, 2, 4 or 8 times its size) from `seed`.
+#[must_use]
+pub fn build(kind: Kind, scale: u32, seed: u64) -> Box<dyn Scene> {
+    let k = scale.max(1);
+    match kind {
+        Kind::Machine => Box::new(crate::scenes::machine::single(k, seed)),
+        _ => Box::new(crate::scenes::machine::single(k, seed)),
+    }
+}

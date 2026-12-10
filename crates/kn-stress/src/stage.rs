@@ -1,0 +1,145 @@
+//! A scene's simulation: one world and the networks coupled to it, stepped together, each phase timed.
+
+use std::time::Instant;
+
+use rayon::prelude::*;
+
+use kn_couple::Line;
+use kn_math::Complex;
+use kn_physics::World;
+
+use crate::Coupled;
+use crate::hash::Hasher;
+
+/// Where one step's time went, wall clock, ms.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Split {
+    /// The multibody world's step.
+    pub physics: f64,
+    /// The networks' solves and commits.
+    pub networks: f64,
+    /// The ports: sensing, drive lines, settling.
+    pub coupling: f64,
+    /// Whether a switch, fuse, relay, breaker or fault changed the networks' topology this step.
+    pub event: bool,
+}
+
+impl Split {
+    /// The step's whole time.
+    #[must_use]
+    pub fn total(&self) -> f64 {
+        self.physics + self.networks + self.coupling
+    }
+
+    /// Adds another step's.
+    pub fn add(&mut self, other: &Self) {
+        self.physics += other.physics;
+        self.networks += other.networks;
+        self.coupling += other.coupling;
+        self.event |= other.event;
+    }
+}
+
+/// Milliseconds since `t`.
+fn ms(t: Instant) -> f64 {
+    t.elapsed().as_secs_f64() * 1e3
+}
+
+/// A world and its coupled networks.
+pub struct Stage {
+    /// The world.
+    pub world: World,
+    /// The real-valued networks (DC, fluids, heat).
+    pub nets: Vec<Coupled<f64>>,
+    /// The AC phasor networks.
+    pub ac: Vec<Coupled<Complex>>,
+    /// The step, s.
+    pub dt: f64,
+    lines: Vec<Line>,
+}
+
+impl Stage {
+    /// A stage over `world`, stepped at `dt`.
+    #[must_use]
+    pub fn new(world: World, dt: f64) -> Self {
+        Self { world, nets: Vec::new(), ac: Vec::new(), dt, lines: Vec::new() }
+    }
+
+    /// One coupled step. Independent networks are solved in parallel; each is deterministic on its own, so the
+    /// results never depend on the threads.
+    pub fn step(&mut self) -> Split {
+        let mut split = Split::default();
+        let dt = self.dt;
+        let t = Instant::now();
+        let world = &self.world;
+        self.nets.par_iter_mut().for_each(|c| c.sense(world));
+        self.ac.par_iter_mut().for_each(|c| c.sense(world));
+        split.coupling += ms(t);
+        let t = Instant::now();
+        self.nets.par_iter_mut().for_each(|c| {
+            c.solve(dt);
+        });
+        self.ac.par_iter_mut().for_each(|c| {
+            c.solve(dt);
+        });
+        split.networks += ms(t);
+        let t = Instant::now();
+        self.lines.clear();
+        for c in &self.nets {
+            c.drive(&mut self.lines);
+        }
+        for c in &self.ac {
+            c.drive(&mut self.lines);
+        }
+        kn_couple::apply(&mut self.world, &self.lines);
+        split.coupling += ms(t);
+        let t = Instant::now();
+        self.world.step();
+        split.physics += ms(t);
+        let t = Instant::now();
+        let world = &self.world;
+        self.nets.par_iter_mut().for_each(|c| c.settle(world, dt));
+        self.ac.par_iter_mut().for_each(|c| c.settle(world, dt));
+        split.coupling += ms(t);
+        let t = Instant::now();
+        self.nets.par_iter_mut().for_each(Coupled::commit);
+        self.ac.par_iter_mut().for_each(Coupled::commit);
+        split.networks += ms(t);
+        split
+    }
+
+    /// Adds the world's and every network's state to a hash.
+    pub fn hash_into(&self, h: &mut Hasher) {
+        h.world(&self.world);
+        for c in &self.nets {
+            h.network(&c.net);
+        }
+        for c in &self.ac {
+            h.network(&c.net);
+        }
+    }
+
+    /// Nodes and elements over every network.
+    #[must_use]
+    pub fn network_size(&self) -> (usize, usize) {
+        let dc = self.nets.iter().map(|c| (c.net.node_count(), c.net.element_count()));
+        let ac = self.ac.iter().map(|c| (c.net.node_count(), c.net.element_count()));
+        dc.chain(ac).fold((0, 0), |(n, e), (a, b)| (n + a, e + b))
+    }
+
+    /// Failed and unconverged solves over every network.
+    #[must_use]
+    pub fn solve_faults(&self) -> (u32, u32) {
+        let dc = self.nets.iter().map(|c| (c.failures, c.unconverged));
+        let ac = self.ac.iter().map(|c| (c.failures, c.unconverged));
+        dc.chain(ac).fold((0, 0), |(f, u), (a, b)| (f + a, u + b))
+    }
+
+    /// The largest conservation error at any network's last commit, as a multiple of its tolerance.
+    #[must_use]
+    pub fn imbalance(&self) -> f64 {
+        let dc = self.nets.iter().map(|c| c.net.imbalance());
+        let ac = self.ac.iter().map(|c| c.net.imbalance());
+        dc.chain(ac).fold(0.0, kn_math::det::max)
+    }
+}

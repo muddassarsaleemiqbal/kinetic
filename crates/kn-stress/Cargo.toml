@@ -1,0 +1,23 @@
+[package]
+name = "kn-stress"
+version = "0.1.0"
+description = "The core stress gate's monster scenes (plan, section 17.2), their bench and the fuzzer."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-couple.workspace = true
+kn-math.workspace = true
+kn-net.workspace = true
+kn-physics.workspace = true
+kn-units.workspace = true
+libm.workspace = true
+memory-stats.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
