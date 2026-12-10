@@ -1,9 +1,11 @@
 //! The lone bodies' contact constraints: which touching pairs the packed solver takes, its constraints of up to
 //! four points, their colours, and each substep's anchors and effective masses.
 
-use kn_math::DVec3;
+use kn_math::{DMat3, DVec3};
 
 use super::state::BodyMass;
+use rayon::prelude::*;
+
 use super::{Lone, STILL};
 use crate::pose::Pose;
 use crate::world::{ContactPoint, JointPlace, Place, World};
@@ -13,43 +15,59 @@ pub(crate) const MAX_POINTS: usize = 4;
 /// Colours tried before a constraint goes to the overflow colour, which is solved in order on one thread.
 const COLOURS: u32 = 48;
 
-/// One contact point in the packed solver.
+/// One row of a contact point, along a direction `d` (the normal, or a friction direction), with its angular
+/// terms on each side, `r × d`, and their responses, `I⁻¹ (r × d)`, formed once a substep: every pass then needs
+/// only dot products and scaled sums, and never the bodies' inertia.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Row {
+    pub(crate) ca: DVec3,
+    pub(crate) cb: DVec3,
+    pub(crate) ia: DVec3,
+    pub(crate) ib: DVec3,
+    /// The effective mass, `1 / (Σ m⁻¹ + (r × d) · I⁻¹ (r × d))`, or 0 if nothing moves.
+    pub(crate) mass: f64,
+    pub(crate) lambda: f64,
+    /// How far the bodies' free motion over the substep moves the point along `d` beyond what their end velocities
+    /// give, `J ε` ([`BodyMass::drift`]).
+    pub(crate) drift: f64,
+}
+
+/// One contact point in the packed solver: its anchors, start separation and three rows.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Point {
     /// The anchors relative to each body's centre of mass at the substep's start, in world axes.
     pub(crate) ra: DVec3,
     pub(crate) rb: DVec3,
-    /// The step's world normal, from a to b.
-    pub(crate) n: DVec3,
-    /// The normal row's angular terms on each side, `r × n`, and their responses `I⁻¹ (r × n)`: the normal row
-    /// is used in every pass, so these are formed once a substep.
-    pub(crate) ca: DVec3,
-    pub(crate) cb: DVec3,
-    pub(crate) ia: DVec3,
-    pub(crate) ib: DVec3,
     /// The separation at the substep's start.
     pub(crate) s0: f64,
-    pub(crate) mass_n: f64,
-    pub(crate) mass_t: [f64; 2],
-    pub(crate) lambda_n: f64,
-    pub(crate) lambda_t: [f64; 2],
-    /// Where the position projection puts this point's separation, if it is pushing.
-    pub(crate) target: Option<f64>,
+    /// The normal row, then the two friction rows.
+    pub(crate) rows: [Row; 3],
 }
 
-/// A packed contact constraint: up to four points between two bodies.
+/// A packed contact constraint: up to four points between two bodies, sharing one normal.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Constraint {
     /// Each side's packed body, or [`STILL`].
     pub(crate) a: u32,
     pub(crate) b: u32,
-    /// A still side's pose, fixed for the step.
-    pub(crate) still: [Pose; 2],
-    /// The first point's index in the contact set, and how many.
+    /// How many points.
+    pub(crate) count: u32,
+    /// The first point's index in the contact set.
     pub(crate) first: usize,
-    pub(crate) count: usize,
     pub(crate) friction: f64,
+    /// Each side's inverse mass (0 for a still side), for the substep.
+    pub(crate) inv_mass: [f64; 2],
+    /// The step's world normal, from a to b, and its friction directions.
+    pub(crate) n: DVec3,
+    pub(crate) t: [DVec3; 2],
     pub(crate) points: [Point; MAX_POINTS],
+}
+
+impl Constraint {
+    /// The points in use.
+    pub(crate) fn used(&self) -> usize {
+        usize::try_from(self.count).unwrap_or(0).min(MAX_POINTS)
+    }
 }
 
 /// A constraint before its points are filled in: what the colouring needs.
@@ -57,10 +75,11 @@ pub(crate) struct Constraint {
 struct Head {
     a: u32,
     b: u32,
-    still: [Pose; 2],
+    still: Pose,
     first: usize,
     count: usize,
     friction: f64,
+    n: DVec3,
 }
 
 /// What a side of a touching pair is to the solvers.
@@ -133,10 +152,15 @@ impl World {
                         Role::General => (STILL, Pose::IDENTITY),
                     };
                     let ((a, pa), (b, pb)) = (side(&ra), side(&rb));
+                    let still = if a == STILL { pa } else { pb };
+                    // Runs of points sharing a normal (one manifold), at most four to a constraint.
                     let mut k = 0;
-                    while k < count {
-                        let n = (count - k).min(MAX_POINTS);
-                        heads.push(Head { a, b, still: [pa, pb], first: first + k, count: n, friction });
+                    while let Some(p) = points.get(k) {
+                        let same = points
+                            .get(k..)
+                            .map_or(0, |r| r.iter().take(MAX_POINTS).take_while(|q| q.normal == p.normal).count());
+                        let n = same.max(1);
+                        heads.push(Head { a, b, still, first: first + k, count: n, friction, n: p.normal });
                         k += n;
                     }
                 }
@@ -155,7 +179,7 @@ impl World {
         }
         lone.shared.sort_unstable();
         lone.shared.dedup();
-        lone.colour(&heads);
+        lone.colour(&heads, self.contacts.point_count());
         self.lone = lone;
     }
 }
@@ -165,7 +189,7 @@ impl Lone {
     /// two constraints on one body and a colour's constraints can be solved at once (Catto, "Solver2D", 2024, and
     /// Box2D v3's graph colouring). Constraints are then grouped by colour, keeping their order within it. It runs
     /// in order on one thread, so the colours never depend on the thread count.
-    fn colour(&mut self, heads: &[Head]) {
+    fn colour(&mut self, heads: &[Head], points: usize) {
         let mut used = vec![0_u64; self.trees.len()];
         let mask = |used: &[u64], i: u32| usize::try_from(i).ok().and_then(|i| used.get(i)).copied().unwrap_or(0);
         let mut colour_of = Vec::with_capacity(heads.len());
@@ -204,16 +228,43 @@ impl Lone {
                 *slot += 1;
             }
         }
-        self.constraints.clear();
-        self.constraints.extend(order.iter().filter_map(|&i| heads.get(i)).map(|h| Constraint {
-            a: h.a,
-            b: h.b,
-            still: h.still,
-            first: h.first,
-            count: h.count,
-            friction: h.friction,
+        // The constraints are kept from step to step and only their heads written here: their points are all
+        // set by `prepare`, and building them afresh wrote some 17 MB a step for a 10,000-box pile.
+        let empty = Constraint {
+            a: STILL,
+            b: STILL,
+            count: 0,
+            first: 0,
+            friction: 0.0,
+            inv_mass: [0.0; 2],
+            n: DVec3::Y,
+            t: tangents(DVec3::Y),
             points: [Point::default(); MAX_POINTS],
-        }));
+        };
+        self.constraints.resize(heads.len(), empty);
+        self.stills.resize(heads.len(), Pose::IDENTITY);
+        self.constraints
+            .par_iter_mut()
+            .zip(self.stills.par_iter_mut())
+            .zip(order.par_iter())
+            .with_min_len(256)
+            .for_each(|((c, still), &i)| {
+                if let Some(h) = heads.get(i) {
+                    (c.a, c.b, c.first, c.friction, c.n, c.t) = (h.a, h.b, h.first, h.friction, h.n, tangents(h.n));
+                    c.count = u32::try_from(h.count).unwrap_or(0);
+                    *still = h.still;
+                }
+            });
+        // Each contact point's constraint and place in it, for keeping the impulses.
+        self.slots.clear();
+        self.slots.resize(points, STILL);
+        for (ci, c) in self.constraints.iter().enumerate() {
+            for k in 0..c.used() {
+                if let (Some(slot), Ok(v)) = (self.slots.get_mut(c.first + k), u32::try_from(ci * MAX_POINTS + k)) {
+                    *slot = v;
+                }
+            }
+        }
     }
 }
 
@@ -232,58 +283,54 @@ pub(crate) fn tangents(n: DVec3) -> [DVec3; 2] {
     [t1, n.cross(t1)]
 }
 
-/// `1 / (Σ m⁻¹ + (r × d) · I⁻¹ (r × d))` over the moving sides, or 0 if nothing moves.
-fn effective_mass(d: DVec3, sides: [(Option<&BodyMass>, DVec3); 2]) -> f64 {
-    let k: f64 = sides
-        .iter()
-        .filter_map(|&(m, r)| {
-            let m = m?;
-            let rd = r.cross(d);
-            Some(m.inv_mass + rd.dot(m.inv_inertia * rd))
-        })
-        .sum();
-    if k > 1e-12 { 1.0 / k } else { 0.0 }
-}
-
 impl Constraint {
-    /// Sets the anchors, separations and effective masses from the bodies' poses at the substep's start, keeping
-    /// the impulses.
-    pub(crate) fn refresh(&mut self, mass: &[BodyMass], points: &[ContactPoint]) {
-        let (pa, ma) = side(self.a, self.still[0], mass);
-        let (pb, mb) = side(self.b, self.still[1], mass);
-        let found = points.get(self.first..self.first + self.count).unwrap_or(&[]);
+    /// Sets the rows (their angular terms and effective masses, and the impulses kept with the contact points) for
+    /// the step, from the bodies' poses at its first substep, then the anchors for that substep. The rows are kept through the step's substeps, as Box2D v3 keeps
+    /// a contact's anchors and masses fixed in world axes for the step (Catto, "Solver2D", 2024): forming them
+    /// every substep cost more than a solving pass.
+    pub(crate) fn prepare(&mut self, mass: &[BodyMass], still: Pose, points: &[ContactPoint], h: f64) {
+        let (pa, ma) = side(self.a, still, mass);
+        let (pb, mb) = side(self.b, still, mass);
+        let inv = |m: Option<&BodyMass>| m.map_or((0.0, DMat3::ZERO), |m| (m.inv_mass, m.inv_inertia));
+        let ((ima, iia), (imb, iib)) = (inv(ma), inv(mb));
+        self.inv_mass = [ima, imb];
+        let dirs = [self.n, self.t[0], self.t[1]];
+        let found = points.get(self.first..self.first + self.used()).unwrap_or(&[]);
         for (q, p) in self.points.iter_mut().zip(found) {
-            let (xa, xb) = (pa.transform_point(p.local_a), pb.transform_point(p.local_b));
-            let n = p.normal;
-            q.n = n;
-            q.s0 = (xb - xa).dot(n);
-            q.ra = xa - pa.position;
-            q.rb = xb - pb.position;
-            q.ca = q.ra.cross(n);
-            q.cb = q.rb.cross(n);
-            q.ia = ma.map_or(DVec3::ZERO, |m| m.inv_inertia * q.ca);
-            q.ib = mb.map_or(DVec3::ZERO, |m| m.inv_inertia * q.cb);
-            let sides = [(ma, q.ra), (mb, q.rb)];
-            q.mass_n = effective_mass(n, sides);
-            q.mass_t = tangents(n).map(|t| effective_mass(t, sides));
+            let (ra, rb) = (pa.rotation * p.local_a, pb.rotation * p.local_b);
+            let kept = [p.lambda_n, p.lambda_t[0], p.lambda_t[1]];
+            for ((row, d), lambda) in q.rows.iter_mut().zip(dirs).zip(kept) {
+                let (ca, cb) = (ra.cross(d), rb.cross(d));
+                let (ia, ib) = (iia * ca, iib * cb);
+                let k = ima + imb + ca.dot(ia) + cb.dot(ib);
+                *row = Row { ca, cb, ia, ib, mass: if k > 1e-12 { 1.0 / k } else { 0.0 }, lambda, drift: 0.0 };
+            }
+        }
+        self.refresh(mass, still, points, h);
+    }
+
+    /// Sets each point's anchors, start separation and drifts from the bodies' poses and free motion at the
+    /// substep's start, keeping the rows and the impulses.
+    pub(crate) fn refresh(&mut self, mass: &[BodyMass], still: Pose, points: &[ContactPoint], h: f64) {
+        let (pa, ma) = side(self.a, still, mass);
+        let (pb, mb) = side(self.b, still, mass);
+        let zero = (DVec3::ZERO, DVec3::ZERO);
+        let ((ea, eta), (eb, etb)) = (ma.map_or(zero, |m| m.drift(h)), mb.map_or(zero, |m| m.drift(h)));
+        let dirs = [self.n, self.t[0], self.t[1]];
+        let found = points.get(self.first..self.first + self.used()).unwrap_or(&[]);
+        for (q, p) in self.points.iter_mut().zip(found) {
+            let (ra, rb) = (pa.rotation * p.local_a, pb.rotation * p.local_b);
+            q.s0 = (pb.position + rb - pa.position - ra).dot(self.n);
+            (q.ra, q.rb) = (ra, rb);
+            for (row, d) in q.rows.iter_mut().zip(dirs) {
+                row.drift = d.dot(eb - ea) + etb.dot(row.cb) - eta.dot(row.ca);
+            }
         }
     }
 
-    /// Takes the impulses kept with the contact points.
-    pub(crate) fn load_impulses(&mut self, points: &[ContactPoint]) {
-        let found = points.get(self.first..self.first + self.count).unwrap_or(&[]);
-        for (q, p) in self.points.iter_mut().zip(found) {
-            q.lambda_n = p.lambda_n;
-            q.lambda_t = p.lambda_t;
-        }
-    }
-
-    /// Keeps the impulses with the contact points, for the next step.
-    pub(crate) fn store_impulses(&self, points: &mut [ContactPoint]) {
-        let found = points.get_mut(self.first..self.first + self.count).unwrap_or(&mut []);
-        for (q, p) in self.points.iter().zip(found) {
-            p.lambda_n = q.lambda_n;
-            p.lambda_t = q.lambda_t;
-        }
+    /// Point `k`'s impulses: normal, then friction.
+    pub(crate) fn impulses(&self, k: usize) -> Option<(f64, [f64; 2])> {
+        let [n, t1, t2] = &self.points.get(k)?.rows;
+        Some((n.lambda, [t1.lambda, t2.lambda]))
     }
 }

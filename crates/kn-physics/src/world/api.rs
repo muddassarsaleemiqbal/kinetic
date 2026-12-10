@@ -112,7 +112,7 @@ impl World {
             contacts: super::contact_set::ContactSet::default(),
             spare_contacts: super::contact_set::ContactSet::default(),
             lone: super::lone::Lone::default(),
-            still_grid: super::broad::StillGrid::default(),
+            broad: super::broad::Broad::default(),
             moves: 0,
             jointed: Vec::new(),
             ignored: Vec::new(),

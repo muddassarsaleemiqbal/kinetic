@@ -2,7 +2,8 @@
 
 use rayon::prelude::*;
 
-use super::constraint::Constraint;
+use super::STILL;
+use super::constraint::{Constraint, MAX_POINTS};
 use super::stages::{Blocks, Context, Stage};
 use super::state::{BodyMass, BodyState};
 use crate::pose::Pose;
@@ -10,12 +11,15 @@ use crate::world::World;
 use crate::world::rows::{CONTACT_DAMPING, CONTACT_HERTZ};
 use crate::world::solve::Soft;
 
-/// Constraints per task.
-const CHUNK: usize = 64;
 /// Bodies per task when reading and writing them.
 const BODY_CHUNK: usize = 256;
-/// Position-level passes over the pushing points, as the general solver's contacts get (`world/project.rs`).
-const PASSES: usize = 3;
+/// Biased passes a substep. A box's face touches at four corners in one plane, one more than the three freedoms
+/// they hold (its height and two tilts), and projected Gauss-Seidel converges slowly on such a redundant set
+/// (Erleben, *Stable, Robust, and Versatile Multibody Dynamics Animation*, 2004, chapter 6): after one pass the
+/// leftover was a small turning that friction made into a sway, and columns of two and three boxes never came to
+/// rest (issue #15). Two passes settle every column of one to eight boxes; Box2D's one pass is for two dimensions,
+/// where a face touches at two points.
+const PUSHES: usize = 2;
 
 /// The packed solver for lone bodies (single free bodies: most of a pile of boxes).
 #[derive(Debug, Default)]
@@ -28,6 +32,10 @@ pub(crate) struct Lone {
     pub(crate) state: Vec<BodyState>,
     /// The touching pairs left to the general solver, by index in the contact set.
     pub(crate) general: Vec<usize>,
+    /// Each constraint's still side's pose (if it has one), fixed for the step.
+    pub(crate) stills: Vec<Pose>,
+    /// Each contact point's constraint and place in it (`constraint × 4 + point`), or [`STILL`].
+    pub(crate) slots: Vec<u32>,
     /// The constraints, grouped by colour.
     pub(crate) constraints: Vec<Constraint>,
     /// Each colour's range in `constraints`.
@@ -54,7 +62,7 @@ impl Lone {
 }
 
 impl World {
-    /// Reads the lone bodies from their trees at the step's start, and the constraints' kept impulses.
+    /// Reads the lone bodies from their trees at the step's start.
     pub(crate) fn lone_gather(&mut self) {
         let lone = &mut self.lone;
         let trees = &self.trees;
@@ -70,8 +78,6 @@ impl World {
             .with_min_len(BODY_CHUNK)
             .map(|&t| trees.get(t).map_or_else(BodyState::default, BodyState::of))
             .collect();
-        let points = self.contacts.points();
-        lone.constraints.par_chunks_mut(CHUNK).for_each(|chunk| chunk.iter_mut().for_each(|c| c.load_impulses(points)));
     }
 
     /// Integrates the lone bodies' free motion over the substep, and gives the shared bodies' trees what the
@@ -121,7 +127,14 @@ impl World {
         let h = self.substep();
         let soft = Soft::new(kn_math::det::min(CONTACT_HERTZ, 0.25 / h), CONTACT_DAMPING, h);
         let lone = &mut self.lone;
-        let cx = Context { state: &lone.state, mass: &lone.mass, points: self.contacts.points(), h, soft };
+        let cx = Context {
+            state: &lone.state,
+            mass: &lone.mass,
+            stills: &lone.stills,
+            points: self.contacts.points(),
+            h,
+            soft,
+        };
         Blocks::new(&mut lone.constraints, &lone.colours, lone.overflow).run(stages, &cx);
     }
 
@@ -129,24 +142,23 @@ impl World {
         0..self.lone.colours.len()
     }
 
-    /// The constraints' anchors and masses for the substep, then the warm start.
-    pub(crate) fn lone_begin(&mut self) {
-        let stages: Vec<Stage> = [Stage::Refresh].into_iter().chain(self.colours().map(Stage::Warm)).collect();
+    /// The constraints' rows for the step (on its `first` substep) or their anchors for the substep, then the warm
+    /// start.
+    pub(crate) fn lone_begin(&mut self, first: bool) {
+        let stages: Vec<Stage> = self.colours().map(|c| Stage::Warm(c, first)).collect();
         self.lone_run(&stages);
     }
 
-    /// The biased pass, then the bodies' positions.
+    /// The biased passes, then the bodies' positions.
     pub(crate) fn lone_push(&mut self) {
-        let stages: Vec<Stage> = self.colours().map(|c| Stage::Solve(c, true)).chain([Stage::Integrate]).collect();
+        let stages: Vec<Stage> =
+            (0..PUSHES).flat_map(|_| self.colours().map(|c| Stage::Solve(c, true))).chain([Stage::Integrate]).collect();
         self.lone_run(&stages);
     }
 
-    /// The position passes (the first sets each pushing point's target from its velocity, which these passes do
-    /// not change), then the relaxing pass.
+    /// The relaxing pass.
     pub(crate) fn lone_settle(&mut self) {
-        let mut stages: Vec<Stage> =
-            (0..PASSES).flat_map(|pass| self.colours().map(move |c| Stage::Project(c, pass))).collect();
-        stages.extend(self.colours().map(|c| Stage::Solve(c, false)));
+        let stages: Vec<Stage> = self.colours().map(|c| Stage::Solve(c, false)).collect();
         self.lone_run(&stages);
     }
 
@@ -164,12 +176,19 @@ impl World {
         });
     }
 
-    /// Keeps the constraints' impulses with the contact points for the next step.
+    /// Keeps the constraints' impulses with the contact points for the next step, each point reading its own.
     pub(crate) fn lone_store(&mut self) {
-        let points = self.contacts.points_mut();
-        for c in &self.lone.constraints {
-            c.store_impulses(points);
-        }
+        let lone = &self.lone;
+        let slots = &lone.slots;
+        self.contacts.points_mut().par_iter_mut().zip(slots.par_iter()).with_min_len(BODY_CHUNK).for_each(
+            |(p, &slot)| {
+                let Some(slot) = (slot != STILL).then(|| usize::try_from(slot).ok()).flatten() else { return };
+                let found = lone.constraints.get(slot / MAX_POINTS).and_then(|c| c.impulses(slot % MAX_POINTS));
+                if let Some((n, t)) = found {
+                    (p.lambda_n, p.lambda_t) = (n, t);
+                }
+            },
+        );
     }
 }
 

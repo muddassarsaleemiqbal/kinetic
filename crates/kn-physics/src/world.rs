@@ -156,7 +156,7 @@ pub struct World {
     /// The contact set being built, kept for its storage.
     pub(crate) spare_contacts: contact_set::ContactSet,
     /// The broad phase's grid of still bodies, kept from step to step.
-    pub(crate) still_grid: broad::StillGrid,
+    pub(crate) broad: broad::Broad,
     /// Bodies moved from outside (teleports), counted, so the still grid knows when to rebuild.
     pub(crate) moves: u64,
     /// The packed solver for lone bodies.

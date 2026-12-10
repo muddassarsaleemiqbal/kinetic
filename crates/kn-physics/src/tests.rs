@@ -397,3 +397,90 @@ fn a_boom_lifted_by_its_cylinder_stays_within_its_stops_and_on_its_pin() {
     let swung = along.y.atan2(along.x).to_degrees() + 0.15_f64.to_degrees();
     assert!((swung - 28.1675).abs() < 0.01, "the boom swung {swung} degrees");
 }
+
+/// The result does not depend on the number of threads: 1,200 boxes tipped onto the ground (enough constraints
+/// for the packed solver to share its passes out), stepped on one thread and on four, end bit for bit the same.
+#[test]
+fn one_thread_and_four_give_the_same_bits() {
+    let run = |threads: usize| {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+        pool.install(|| {
+            let mut w = World::default();
+            ground(&mut w);
+            let bodies: Vec<BodyId> = (0..1_200)
+                .map(|k| {
+                    let (i, j) = (f64::from(k % 40), f64::from(k / 40));
+                    let tilt = kn_math::DQuat::from_rotation_z(0.02 * (i - j));
+                    let pose = Pose { position: DVec3::new(1.1 * i, 0.52, 1.1 * j), rotation: tilt };
+                    w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::ONE), Material::WOOD, pose))
+                })
+                .collect();
+            for _ in 0..30 {
+                w.step();
+            }
+            bodies.iter().flat_map(|b| w.pose(*b).unwrap().position.to_array().map(f64::to_bits)).collect::<Vec<u64>>()
+        })
+    };
+    assert_eq!(run(1), run(4));
+}
+
+/// A column of three 1 m wooden boxes placed on the ground is in static equilibrium (each face carries the weight
+/// above it; Meriam & Kraige, *Statics*, chapter 3): it must come to rest, and so sleep (still for 0.5 s) within
+/// 1.5 s. With one biased pass a substep the four corners' leftover turning became a sway that never died
+/// (issue #15).
+#[test]
+fn a_column_of_three_boxes_comes_to_rest_and_sleeps() {
+    let mut w = World::default();
+    ground(&mut w);
+    for k in 0..3 {
+        let at = DVec3::new(0.0, 0.5 + f64::from(k), 0.0);
+        w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at)));
+    }
+    for _ in 0..90 {
+        w.step();
+    }
+    assert_eq!(w.counts().1, 0, "the column is still moving after 1.5 s");
+}
+
+/// A 1 m wooden box sliding at 3 m/s on concrete stops after `v² / (2 μ g)` (Coulomb friction; Meriam & Kraige,
+/// *Dynamics*, section 3/4), with `μ = √(0.4 × 0.6)` the materials' combined coefficient: 0.937 m. Tolerance 2 %
+/// (the substep's lag in the first contact is `v h`, 1.3 %).
+#[test]
+fn a_sliding_box_stops_at_v_squared_over_two_mu_g() {
+    let mut w = World::default();
+    ground(&mut w);
+    let mut desc =
+        BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(DVec3::new(0.0, 0.5, 0.0)));
+    desc.velocity = DVec3::new(3.0, 0.0, 0.0);
+    let body = w.add_body(&desc);
+    for _ in 0..90 {
+        w.step();
+    }
+    let mu = (Material::WOOD.friction * Material::CONCRETE.friction).sqrt();
+    let expected = 9.0 / (2.0 * mu * 9.806_65);
+    let x = w.pose(body).unwrap().position.x;
+    assert!((x - expected).abs() < 0.02 * expected, "stopped at {x} m, expected {expected} m");
+    assert!(w.velocity(body).unwrap().0.length() < 1e-3, "still moving");
+}
+
+/// A 1 m wooden box on a concrete slab tilted 20° holds still: static friction holds while `tan θ` (0.364) is below
+/// `μ` (0.49; Meriam & Kraige, *Statics*, section 6/3). Placed touching, in 2.5 s it may move at most 1 mm; friction
+/// on the velocity alone let it creep by the exact integration's `½ g h² sin θ` a substep.
+#[test]
+fn a_box_on_a_gentle_incline_holds_still() {
+    let mut w = World::default();
+    let tilt = kn_math::DQuat::from_rotation_z(20_f64.to_radians());
+    let slab = Pose { position: DVec3::ZERO, rotation: tilt };
+    w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(10.0, 1.0, 10.0)), Material::CONCRETE, slab));
+    let start = tilt * DVec3::Y;
+    let body = w.add_body(&BodyDesc::dynamic(
+        Shape::cuboid(DVec3::splat(1.0)),
+        Material::WOOD,
+        Pose { position: start, rotation: tilt },
+    ));
+    for _ in 0..150 {
+        w.step();
+    }
+    let crept = (w.pose(body).unwrap().position - start).length();
+    assert!(crept < 1e-3, "moved {crept} m in 2.5 s");
+}

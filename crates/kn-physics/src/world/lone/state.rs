@@ -83,6 +83,13 @@ impl BodyMass {
         }
     }
 
+    /// How far the free motion over `h` takes the body beyond `h` times its end velocities, in translation and in
+    /// rotation: `Δx − h v` (`½ g h²` under gravity alone, since the translation is exact) and `Δθ − h ω` (zero for
+    /// a body spinning freely with equal principal inertias).
+    pub(crate) fn drift(&self, h: f64) -> (DVec3, DVec3) {
+        (self.dx - self.v_free * h, self.dth - self.w_free * h)
+    }
+
     /// Integrates the free motion over `h` from where the last substep left the body (`state`), and starts the
     /// substep there with the free motion's velocities.
     pub(crate) fn integrate(&mut self, state: &BodyState, g: DVec3, h: f64) {

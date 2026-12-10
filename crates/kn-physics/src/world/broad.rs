@@ -1,10 +1,13 @@
-//! The broad phase: candidate pairs from a uniform grid, sorted by cell.
+//! The broad phase: candidate pairs from enlarged bounds kept from step to step.
 //!
-//! Only awake bodies are binned each step. The still ones (static, and asleep) are binned once into a grid kept
-//! from step to step and rebuilt only when the set of still bodies changes or one is moved, so a resting pile costs
-//! nothing here; each awake body's cells are looked up in it. Cells are named by a hash of their coordinates: two
-//! cells sharing a hash only add candidates, which the bounds test then drops. Every list is sorted by body index
-//! at the end, so the pairs never depend on the hash, the thread count or timing.
+//! Each body keeps an enlarged box, its bounds grown by [`FAT`] on every side, and the pairs whose enlarged boxes
+//! overlap are kept in a sorted list. A body whose bounds leave its enlarged box gets a new one and is looked up
+//! again in a uniform grid of the enlarged boxes; every other body's pairs stand, so a pile that is settling, whose
+//! boxes move millimetres a step, costs almost nothing here (Box2D's enlarged AABBs and move buffer; Catto,
+//! "Dynamic AABB Tree", GDC 2019). Each step the kept pairs are filtered by the bodies' bounds, so the narrow
+//! phase is handed exactly the pairs whose bounds overlap. Grid cells are named by a hash of their coordinates:
+//! two cells sharing a hash only add candidates, which the bounds test drops. Every list is sorted by body index,
+//! so the pairs never depend on the hash, the thread count or timing.
 
 use kn_math::{DMat3, DVec3};
 use rayon::prelude::*;
@@ -16,13 +19,14 @@ use super::{Place, World};
 const CELL: f64 = 2.0;
 /// A box spanning more cells than this along any axis is tested against everything instead of gridded.
 const BIG: f64 = 24.0;
-/// Bodies (or cell runs) per task on the thread pool.
+/// How far an enlarged box reaches beyond the bounds, in metres (Box2D's `B2_AABB_MARGIN`).
+const FAT: f64 = 0.1;
+/// Bodies (or pairs) per task on the thread pool.
 const CHUNK: usize = 256;
 
-/// One body's bounds.
-#[derive(Clone, Copy, Debug)]
+/// A box in world axes.
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Bounds {
-    body: usize,
     min: DVec3,
     max: DVec3,
 }
@@ -37,12 +41,20 @@ impl Bounds {
             && b.min.z <= self.max.z
     }
 
+    fn contains(&self, b: &Self) -> bool {
+        self.min.cmple(b.min).all() && b.max.cmple(self.max).all()
+    }
+
+    fn grown(&self, by: f64) -> Self {
+        Self { min: self.min - DVec3::splat(by), max: self.max + DVec3::splat(by) }
+    }
+
     fn big(&self) -> bool {
         (self.max - self.min).max_element() > BIG * CELL
     }
 
-    /// Each cell this box covers, by its hash.
-    fn cells(&self, out: &mut Vec<(u64, u32)>, k: u32) {
+    /// Each cell this box covers, by its hash, with the body's index.
+    fn cells(&self, out: &mut Vec<(u64, u32)>, body: u32) {
         let (lo, hi) = (self.min.map(cell), self.max.map(cell));
         let mut x = lo.x;
         while x <= hi.x {
@@ -50,7 +62,7 @@ impl Bounds {
             while y <= hi.y {
                 let mut z = lo.z;
                 while z <= hi.z {
-                    out.push((hash(x, y, z), k));
+                    out.push((hash(x, y, z), body));
                     z += 1.0;
                 }
                 y += 1.0;
@@ -72,45 +84,118 @@ fn hash(x: f64, y: f64, z: f64) -> u64 {
     mix(x, 0x9E37_79B9_7F4A_7C15) ^ mix(y, 0xC2B2_AE3D_27D4_EB4F) ^ mix(z, 0x1656_67B1_9E37_79F9)
 }
 
-/// The still bodies' grid, kept from step to step.
+/// The broad phase's state, kept from step to step.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct StillGrid {
-    /// The still bodies it was built from, and the world's move count then.
-    bodies: Vec<usize>,
-    moves: u64,
-    bounds: Vec<Bounds>,
-    /// (cell hash, index in `bounds`), sorted.
+pub(crate) struct Broad {
+    /// Each body's bounds when last computed (a still body's stay as they were), and its enlarged box.
+    tight: Vec<Option<Bounds>>,
+    fat: Vec<Option<Bounds>>,
+    /// (cell hash, body) for every gridded enlarged box, sorted.
     cells: Vec<(u64, u32)>,
-    /// Bodies too big to grid, by index in `bounds`.
+    /// Bodies whose enlarged boxes are too big to grid, sorted.
     big: Vec<usize>,
+    /// The pairs (lower body first) whose enlarged boxes overlap, sorted.
+    pairs: Vec<(usize, usize)>,
+    /// The world's move count when every body was last looked at.
+    moves: u64,
 }
 
-impl StillGrid {
-    /// The still bodies in a cell.
+impl Broad {
+    /// The bodies in a cell.
     fn in_cell(&self, key: u64) -> &[(u64, u32)] {
         let start = self.cells.partition_point(|c| c.0 < key);
         let end = start + self.cells.get(start..).map_or(0, |r| r.partition_point(|c| c.0 == key));
         self.cells.get(start..end).unwrap_or(&[])
     }
-}
 
-/// Bins boxes: their (cell, index) entries, sorted, and the big ones apart.
-fn bin(bounds: &[Bounds]) -> (Vec<(u64, u32)>, Vec<usize>) {
-    let mut cells = Vec::with_capacity(bounds.len() * 2);
-    let mut big = Vec::new();
-    for (k, b) in bounds.iter().enumerate() {
-        if b.big() {
-            big.push(k);
-        } else if let Ok(k) = u32::try_from(k) {
-            b.cells(&mut cells, k);
+    fn fat_of(&self, body: usize) -> Option<&Bounds> {
+        self.fat.get(body).and_then(Option::as_ref)
+    }
+
+    /// Every body whose enlarged box overlaps body `a`'s, as pairs (lower first).
+    fn query(&self, a: usize, out: &mut Vec<(usize, usize)>) {
+        let Some(fa) = self.fat_of(a) else { return };
+        let mut push = |b: usize| {
+            if b != a && self.fat_of(b).is_some_and(|fb| fb.overlaps(fa)) {
+                out.push((a.min(b), a.max(b)));
+            }
+        };
+        if fa.big() {
+            (0..self.fat.len()).for_each(&mut push);
+            return;
+        }
+        self.big.iter().for_each(|&b| push(b));
+        let mut own = Vec::new();
+        if let Ok(body) = u32::try_from(a) {
+            fa.cells(&mut own, body);
+        }
+        for (key, _) in own {
+            for &(_, b) in self.in_cell(key) {
+                if let Ok(b) = usize::try_from(b) {
+                    push(b);
+                }
+            }
         }
     }
-    if cells.len() > 4 * CHUNK {
-        cells.par_sort_unstable();
-    } else {
-        cells.sort_unstable();
+
+    /// Gives the moved bodies their new enlarged boxes (`None` for one that is gone), regrids them and finds their
+    /// pairs again. `moved` is sorted by body.
+    fn update(&mut self, moved: &[(usize, Option<Bounds>)]) {
+        let is_moved = |b: usize| moved.binary_search_by_key(&b, |m| m.0).is_ok();
+        for &(b, fat) in moved {
+            if let Some(slot) = self.fat.get_mut(b) {
+                *slot = fat;
+            }
+        }
+        let mut added = Vec::new();
+        for &(b, fat) in moved {
+            if let (Some(fat), Ok(body)) = (fat, u32::try_from(b))
+                && !fat.big()
+            {
+                fat.cells(&mut added, body);
+            }
+        }
+        added.par_sort_unstable();
+        let kept: Vec<(u64, u32)> =
+            self.cells.iter().copied().filter(|&(_, b)| usize::try_from(b).map_or(true, |b| !is_moved(b))).collect();
+        self.cells = merge(&kept, &added);
+        self.big.retain(|&b| !is_moved(b));
+        self.big.extend(moved.iter().filter(|m| m.1.is_some_and(|f| f.big())).map(|m| m.0));
+        self.big.sort_unstable();
+        let mut found: Vec<(usize, usize)> = moved
+            .par_chunks(CHUNK / 4)
+            .flat_map_iter(|chunk| {
+                let mut out = Vec::new();
+                for &(b, _) in chunk {
+                    self.query(b, &mut out);
+                }
+                out
+            })
+            .collect();
+        found.par_sort_unstable();
+        found.dedup();
+        let kept: Vec<(usize, usize)> =
+            self.pairs.iter().copied().filter(|&(a, b)| !is_moved(a) && !is_moved(b)).collect();
+        self.pairs = merge(&kept, &found);
     }
-    (cells, big)
+}
+
+/// Two sorted lists as one sorted list.
+fn merge<T: Copy + Ord>(a: &[T], b: &[T]) -> Vec<T> {
+    let mut out = Vec::with_capacity(a.len() + b.len());
+    let (mut i, mut j) = (a.iter().peekable(), b.iter().peekable());
+    loop {
+        let next = match (i.peek(), j.peek()) {
+            (Some(&&x), Some(&&y)) if x <= y => i.next(),
+            (_, Some(_)) => j.next(),
+            (Some(_), None) => i.next(),
+            (None, None) => break,
+        };
+        if let Some(&v) = next {
+            out.push(v);
+        }
+    }
+    out
 }
 
 impl World {
@@ -131,7 +216,7 @@ impl World {
         let r = DMat3::from_quat(pose.rotation);
         let abs = DMat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
         let half = abs * b.shape.local_half_extents() + DVec3::splat(MARGIN + speed * self.settings.step.value());
-        Some(Bounds { body, min: pose.position - half, max: pose.position + half })
+        Some(Bounds { min: pose.position - half, max: pose.position + half })
     }
 
     /// Whether a body is awake (a link of an awake tree).
@@ -142,89 +227,54 @@ impl World {
         }
     }
 
-    /// Rebuilds the still grid if its bodies changed or one was moved.
-    fn refresh_still(&mut self, still: Vec<usize>) {
-        if still == self.still_grid.bodies && self.moves == self.still_grid.moves {
-            return;
+    /// Looks at the bodies that may have moved (every body when one was added or moved by hand, else the awake
+    /// ones), keeps their bounds, and gives those that left their enlarged boxes new ones.
+    fn refresh_bounds(&self, broad: &mut Broad) {
+        let n = self.bodies.len();
+        let all = broad.moves != self.moves || broad.fat.len() != n;
+        broad.tight.resize(n, None);
+        broad.fat.resize(n, None);
+        broad.moves = self.moves;
+        let looked: Vec<usize> = (0..n).filter(|&b| all || self.awake_body(b)).collect();
+        let bounds: Vec<Option<Bounds>> = looked.par_iter().with_min_len(CHUNK).map(|&b| self.bounds_of(b)).collect();
+        let mut moved = Vec::new();
+        for (&b, &now) in looked.iter().zip(&bounds) {
+            if let Some(slot) = broad.tight.get_mut(b) {
+                *slot = now;
+            }
+            let escaped = match (now, broad.fat_of(b)) {
+                (Some(now), Some(fat)) => !fat.contains(&now),
+                (None, None) => false,
+                _ => true,
+            };
+            if escaped {
+                moved.push((b, now.map(|t| t.grown(FAT))));
+            }
         }
-        let bounds: Vec<Bounds> = still.iter().filter_map(|&b| self.bounds_of(b)).collect();
-        let (cells, big) = bin(&bounds);
-        self.still_grid = StillGrid { bodies: still, moves: self.moves, bounds, cells, big };
+        if !moved.is_empty() {
+            broad.update(&moved);
+        }
     }
 
-    /// Candidate pairs (lower body first), sorted, at least one side awake, not joined by a joint.
+    /// Candidate pairs (lower body first), sorted: their bounds overlap, at least one side is awake, and no joint
+    /// joins them and they are not told to ignore each other.
     pub(crate) fn broad_phase(&mut self) -> Vec<(usize, usize)> {
-        let (awake, still): (Vec<usize>, Vec<usize>) = (0..self.bodies.len())
-            .filter(|&b| self.bodies.get(b).is_some_and(|e| e.place != Place::Removed))
-            .partition(|&b| self.awake_body(b));
-        self.refresh_still(still);
-        let bounds: Vec<Bounds> = awake.par_iter().with_min_len(CHUNK).filter_map(|&b| self.bounds_of(b)).collect();
-        let (cells, big) = bin(&bounds);
-        // The runs of awake entries sharing a cell.
-        let mut runs = Vec::new();
-        let mut start = 0;
-        while start < cells.len() {
-            let key = cells.get(start).map(|c| c.0);
-            let len = cells.get(start..).map_or(0, |r| r.partition_point(|c| Some(c.0) == key));
-            runs.push((start, start + len.max(1)));
-            start += len.max(1);
-        }
-        let grid = &self.still_grid;
-        let mut pairs: Vec<(usize, usize)> = runs
-            .par_chunks(CHUNK)
-            .flat_map_iter(|chunk| {
-                let mut out = Vec::new();
-                for &(s, e) in chunk {
-                    let run = cells.get(s..e).unwrap_or(&[]);
-                    for (n, &(key, a)) in run.iter().enumerate() {
-                        let Some(ba) = usize::try_from(a).ok().and_then(|a| bounds.get(a)) else { continue };
-                        for &(_, b) in run.iter().skip(n + 1) {
-                            self.consider(ba, usize::try_from(b).ok().and_then(|b| bounds.get(b)), &mut out);
-                        }
-                        if n == 0 {
-                            for &(_, b) in grid.in_cell(key) {
-                                for &(_, a) in run {
-                                    let ba = usize::try_from(a).ok().and_then(|a| bounds.get(a));
-                                    let bb = usize::try_from(b).ok().and_then(|b| grid.bounds.get(b));
-                                    if let Some(ba) = ba {
-                                        self.consider(ba, bb, &mut out);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                out
+        let mut broad = core::mem::take(&mut self.broad);
+        self.refresh_bounds(&mut broad);
+        let tight = |x: usize| broad.tight.get(x).copied().flatten();
+        let pairs = broad
+            .pairs
+            .par_iter()
+            .with_min_len(CHUNK)
+            .filter(|&&(a, b)| {
+                tight(a).zip(tight(b)).is_some_and(|(ta, tb)| ta.overlaps(&tb))
+                    && (self.awake_body(a) || self.awake_body(b))
+                    && self.jointed.binary_search(&(a, b)).is_err()
+                    && self.ignored.binary_search(&(a, b)).is_err()
             })
+            .copied()
             .collect();
-        // Big bodies: an awake one against every body, a still one against every awake body.
-        for ba in big.iter().filter_map(|&k| bounds.get(k)) {
-            for bb in bounds.iter().chain(&grid.bounds) {
-                self.consider(ba, Some(bb), &mut pairs);
-            }
-        }
-        for ba in grid.big.iter().filter_map(|&k| grid.bounds.get(k)) {
-            for bb in &bounds {
-                self.consider(ba, Some(bb), &mut pairs);
-            }
-        }
-        if pairs.len() > 4 * CHUNK {
-            pairs.par_sort_unstable();
-        } else {
-            pairs.sort_unstable();
-        }
-        pairs.dedup();
+        self.broad = broad;
         pairs
-    }
-
-    fn consider(&self, ba: &Bounds, bb: Option<&Bounds>, pairs: &mut Vec<(usize, usize)>) {
-        let Some(bb) = bb else { return };
-        if ba.body == bb.body || !ba.overlaps(bb) {
-            return;
-        }
-        let pair = (ba.body.min(bb.body), ba.body.max(bb.body));
-        if self.jointed.binary_search(&pair).is_err() && self.ignored.binary_search(&pair).is_err() {
-            pairs.push(pair);
-        }
     }
 }

@@ -7,8 +7,10 @@
 //! arrays; each contact constraint holds up to four points with their anchors and effective masses; and the
 //! constraints are coloured so that no colour has two on one body, which lets a colour's constraints be solved at
 //! once on the thread pool with results that do not depend on the number of threads (Catto, "Solver2D", 2024;
-//! Box2D v3's graph colouring and solver stages). The mathematics is the general solver's, row for row: the same
-//! soft contact (`world/solve.rs`) and the same position projection (`world/project.rs`).
+//! Box2D v3's graph colouring and solver stages). The rows are the general solver's soft contact
+//! (`world/solve.rs`); where the general solver projects positions after the push (`world/project.rs`), to take
+//! out the free motion's drift beyond `h v`, the packed one folds that drift into the biased row, which is exact
+//! for it and saves three passes (`solve.rs`).
 //!
 //! A lone body that a general row also touches (a box against an arm of a vehicle) stays packed: its velocity and
 //! pose are handed to its tree around the general solver's passes and taken back after.

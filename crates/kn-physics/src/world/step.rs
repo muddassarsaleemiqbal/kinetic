@@ -33,7 +33,7 @@ impl World {
         let h = self.substep();
         let n = self.substeps_now;
         for k in 0..n {
-            self.substep_once(h, k + 1 == n);
+            self.substep_once(h, k == 0, k + 1 == n);
         }
         self.lone_store();
         self.lone_finish();
@@ -110,7 +110,7 @@ impl World {
 
     /// One substep. The packed solver (lone bodies' contacts) and the general one (every other row) take turns in
     /// each pass; the bodies they share are handed across between them (see `world/lone.rs`).
-    fn substep_once(&mut self, h: f64, last: bool) {
+    fn substep_once(&mut self, h: f64, first: bool, last: bool) {
         self.integrate_trees(h);
         self.lone_free(h);
         // The rows' buffer is kept from substep to substep: growing a new one each time left the allocator
@@ -121,7 +121,7 @@ impl World {
             self.prepare_row(row);
         }
         let blocks = self.joint_blocks(&rows, super::solve::first_contact(&rows));
-        self.lone_begin();
+        self.lone_begin(first);
         self.lone_hand_out(true);
         self.warm_start(&rows);
         self.sweep(&mut rows, &blocks, true);

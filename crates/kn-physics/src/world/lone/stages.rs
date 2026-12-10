@@ -1,7 +1,7 @@
 //! Stages: a run of the packed solver's passes handed to the thread pool at once.
 //!
 //! A parallel loop costs about 30 µs to start and finish on the owner's Mac, and a substep has some twenty passes
-//! (each colour of the warm start, the two sweeps and three projections); a step of a 10,000-box pile spent about
+//! (each colour of the warm start and of the two sweeps); a step of a 10,000-box pile spent about
 //! 3 ms only starting and joining them. Here one broadcast runs a whole sequence of stages on every thread: each
 //! stage's blocks are claimed one at a time from a shared counter by whichever thread is free, and no thread starts
 //! a stage before every block of the one before is done (Box2D v3's solver stages; Catto, "Solver2D", 2024). A
@@ -26,22 +26,20 @@ const SPINS: u32 = 128;
 /// One stage of a run.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Stage {
-    /// Every constraint's anchors and masses, from the substep's start poses.
-    Refresh,
-    /// A colour's warm start.
-    Warm(usize),
+    /// A colour's rows for the step (when `true`, on its first substep) or anchors for the substep, from the
+    /// substep's start poses, and its warm start: one pass, as they read nothing the warm start writes.
+    Warm(usize, bool),
     /// A colour's soft Gauss-Seidel pass, biased or relaxing.
     Solve(usize, bool),
     /// Every body's position: its free motion plus what the contacts changed.
     Integrate,
-    /// A colour's position pass (the first also sets the targets).
-    Project(usize, usize),
 }
 
 /// What a stage's work reads.
 pub(crate) struct Context<'a> {
     pub(crate) state: &'a [BodyState],
     pub(crate) mass: &'a [BodyMass],
+    pub(crate) stills: &'a [crate::pose::Pose],
     pub(crate) points: &'a [crate::world::ContactPoint],
     /// The substep, and the contacts' softness.
     pub(crate) h: f64,
@@ -51,7 +49,9 @@ pub(crate) struct Context<'a> {
 /// The constraints cut into blocks, each colour's blocks together; the overflow colour is one block, solved in
 /// order.
 pub(crate) struct Blocks<'a> {
+    /// Each block's constraints, and the index of its first in the solver's list.
     blocks: Vec<Mutex<&'a mut [Constraint]>>,
+    starts: Vec<usize>,
     /// Each colour's range in `blocks`.
     colours: Vec<(usize, usize)>,
 }
@@ -59,8 +59,10 @@ pub(crate) struct Blocks<'a> {
 impl<'a> Blocks<'a> {
     pub(crate) fn new(constraints: &'a mut [Constraint], colours: &[(usize, usize)], overflow: bool) -> Self {
         let mut blocks = Vec::new();
+        let mut starts = Vec::new();
         let mut ranges = Vec::new();
         let mut rest = constraints;
+        let mut at = 0;
         let last = colours.len().saturating_sub(1);
         // The colours' ranges follow one another from the start.
         for (k, &(s, e)) in colours.iter().enumerate() {
@@ -68,14 +70,15 @@ impl<'a> Blocks<'a> {
             let (colour, tail) = core::mem::take(&mut rest).split_at_mut(n);
             rest = tail;
             let first = blocks.len();
-            if overflow && k == last {
-                blocks.push(Mutex::new(colour));
-            } else {
-                blocks.extend(colour.chunks_mut(BLOCK).map(Mutex::new));
+            let size = if overflow && k == last { n.max(1) } else { BLOCK };
+            for chunk in colour.chunks_mut(size) {
+                starts.push(at);
+                at += chunk.len();
+                blocks.push(Mutex::new(chunk));
             }
             ranges.push((first, blocks.len()));
         }
-        Self { blocks, colours: ranges }
+        Self { blocks, starts, colours: ranges }
     }
 
     fn colour(&self, c: usize) -> (usize, usize) {
@@ -85,8 +88,7 @@ impl<'a> Blocks<'a> {
     /// The number of blocks a stage has.
     fn count(&self, stage: Stage, bodies: usize) -> usize {
         match stage {
-            Stage::Refresh => self.blocks.len(),
-            Stage::Warm(c) | Stage::Solve(c, _) | Stage::Project(c, _) => {
+            Stage::Warm(c, _) | Stage::Solve(c, _) => {
                 let (s, e) = self.colour(c);
                 e - s
             }
@@ -107,22 +109,24 @@ impl<'a> Blocks<'a> {
             return;
         }
         let index = match stage {
-            Stage::Warm(c) | Stage::Solve(c, _) | Stage::Project(c, _) => self.colour(c).0 + block,
-            _ => block,
+            Stage::Warm(c, _) | Stage::Solve(c, _) => self.colour(c).0 + block,
+            Stage::Integrate => block,
         };
         let Some(lock) = self.blocks.get(index) else { return };
+        let start = self.starts.get(index).copied().unwrap_or(0);
         let mut guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        for c in guard.iter_mut() {
+        for (k, c) in guard.iter_mut().enumerate() {
             match stage {
-                Stage::Refresh => c.refresh(cx.mass, cx.points),
-                Stage::Warm(_) => c.warm_start(cx.state, cx.mass),
-                Stage::Solve(_, bias) => c.solve(cx.state, cx.mass, cx.h, bias, cx.soft),
-                Stage::Project(_, pass) => {
-                    if pass == 0 {
-                        c.set_targets(cx.state, cx.mass, cx.h);
+                Stage::Warm(_, first) => {
+                    let still = cx.stills.get(start + k).copied().unwrap_or_default();
+                    if first {
+                        c.prepare(cx.mass, still, cx.points, cx.h);
+                    } else {
+                        c.refresh(cx.mass, still, cx.points, cx.h);
                     }
-                    c.project(cx.state, cx.mass);
+                    c.warm_start(cx.state);
                 }
+                Stage::Solve(_, bias) => c.solve(cx.state, cx.h, bias, cx.soft),
                 Stage::Integrate => {}
             }
         }

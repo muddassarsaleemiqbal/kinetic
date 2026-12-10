@@ -159,6 +159,22 @@ fn main() {
         }
         println!("one dispatch: {:.1} us", t.elapsed().as_secs_f64() * 1e6 / 2_000.0);
     }
+    if only == "column" {
+        // Columns of one to eight boxes placed touching on the ground: the step at which each comes to rest.
+        for k in 1..=8_u32 {
+            let mut w = World::default();
+            ground(&mut w);
+            for y in 0..k {
+                let at = DVec3::new(0.0, 0.5 + f64::from(y), 0.0);
+                w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at)));
+            }
+            let asleep = (1..=600).find(|_| {
+                w.step();
+                w.counts().1 == 0
+            });
+            println!("column of {k}: asleep after {asleep:?} steps");
+        }
+    }
     if only == "settle" {
         // The 10,000-box pile's settling alone, five times over (for profiling).
         for _ in 0..5 {
