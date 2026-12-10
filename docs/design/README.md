@@ -8,3 +8,4 @@ with budgets, and validation tolerances.
 | --- | --- | --- |
 | [`terrain.md`](terrain.md) | Terrain, soil mechanics, earthmoving tools, soft-ground interface and streaming | Ready for implementation (Phase 1c) |
 | `tyres-tracks-rail.md` | Brush tyre model, crawler tracks and rail wheel–rail contact | Planned (Phase 1d) |
+| [`validation.md`](validation.md) | Reference validation suite, permissive reference tools, maker cases and stated-accuracy manual page | Design (Phase 1–3 gates) |
