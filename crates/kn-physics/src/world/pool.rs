@@ -3,28 +3,77 @@
 //! each of its some twenty loops was handed to the pool and waited on. A small world's step runs on a pool of half
 //! the threads: its loops are too short to share among many, and each thread more only adds to their waits (a
 //! 1,000-box pile, landed: 0.93 ms a step on the ten threads of the owner's Mac, 0.65-0.80 ms on four or five; at
-//! 5,000 boxes the two are even). The results never depend on the pool (`tests::one_thread_and_many_give_the_same_bits`).
+//! 5,000 boxes the two are even). A tiny world's step runs on the calling thread itself, made the one thread of a
+//! pool of its own, so nothing is handed to another thread: when other work holds the cores, a thread handed a
+//! step can wait a whole time slice for one. The results never depend on the pool
+//! (`tests::one_thread_and_many_give_the_same_bits`).
 
+use std::cell::OnceCell;
 use std::sync::OnceLock;
 
 /// Below this many awake trees a step runs on the smaller pool.
 const SMALL: usize = 4_000;
 
-/// The smaller pool, made when first wanted (`None` if it could not be).
-static HALF: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+/// Below this many trees in all a step runs on the calling thread.
+const TINY: usize = 128;
 
-/// Runs a step of a world with about `awake` awake trees on the pool that suits it.
-pub(super) fn run(awake: usize, step: impl FnOnce() + Send) {
-    if rayon::current_thread_index().is_some() {
+/// The global pool's threads, read once from outside any pool (a thread made a pool of its own reads 1).
+static THREADS: OnceLock<usize> = OnceLock::new();
+
+/// The pools a step is handed to: half the threads, and all of them (for a caller that is a pool of its own, which
+/// cannot reach the global pool). `None` if one could not be made.
+static HALF: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+static FULL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+
+thread_local! {
+    /// The calling thread as the one thread of its own pool, made when first wanted (`None` if it could not be).
+    static OWN: OnceCell<Option<rayon::ThreadPool>> = const { OnceCell::new() };
+}
+
+/// A pool of `threads` threads, if that is more than one and it could be made.
+fn pool(threads: usize) -> Option<rayon::ThreadPool> {
+    (threads > 1).then(|| rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()).flatten()
+}
+
+/// Runs a step of a world with `trees` trees, about `awake` of them awake, on the threads that suit it.
+pub(super) fn run(awake: usize, trees: usize, step: impl FnOnce() + Send) {
+    let on_pool = rayon::current_thread_index().is_some();
+    if on_pool && rayon::current_num_threads() > 1 {
         step();
         return;
     }
-    let half = || {
-        let threads = rayon::current_num_threads() / 2;
-        (threads > 1).then(|| rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()).flatten()
-    };
-    match HALF.get_or_init(half) {
-        Some(pool) if awake < SMALL => pool.install(step),
-        _ => rayon::join(step, || ()).0,
+    let threads = *THREADS.get_or_init(rayon::current_num_threads);
+    if trees < TINY || threads < 2 {
+        return here(on_pool, step);
+    }
+    if awake < SMALL
+        && let Some(half) = HALF.get_or_init(|| pool(threads / 2))
+    {
+        return half.install(step);
+    }
+    if !on_pool {
+        return rayon::join(step, || ()).0;
+    }
+    match FULL.get_or_init(|| pool(threads)) {
+        Some(full) => full.install(step),
+        None => step(),
+    }
+}
+
+/// Runs a step on the calling thread: as the one thread of its own pool, so its parallel loops stay here too.
+fn here(on_pool: bool, step: impl FnOnce() + Send) {
+    if on_pool {
+        step();
+        return;
+    }
+    let own = || rayon::ThreadPoolBuilder::new().num_threads(1).use_current_thread().build().ok();
+    let mut step = Some(step);
+    OWN.with(|cell| {
+        if let (Some(pool), Some(step)) = (cell.get_or_init(own), step.take()) {
+            pool.install(step);
+        }
+    });
+    if let Some(step) = step {
+        step();
     }
 }

@@ -219,7 +219,7 @@ impl World {
     /// Advances the world by one step.
     pub fn step(&mut self) {
         let awake = self.awake_trees + self.trees.len().saturating_sub(self.trees_counted);
-        super::pool::run(awake, || self.step_once());
+        super::pool::run(awake, self.trees.len(), || self.step_once());
     }
 
     /// A body's pose, or `None` if it does not exist.

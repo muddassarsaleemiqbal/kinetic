@@ -313,6 +313,15 @@ In the installed app (load 3.6), the lab's N: 40 settling steps, average 7.53 ms
 17.2 ms and the worst frame 31.7 ms (it was 72 ms); 0.59 ms a step asleep, at 69 fps. Its B (1,000 crates): average
 1.26 ms, worst 3.6 ms, worst frame 29.3 ms. The pile lies flat; nothing sinks, floats or jitters.
 
+**A small world steps on the calling thread (#18).** In the game, with the render job holding seven cores, the
+ten-box stack stepped at 2.0-3.1 ms (worst 10.1 ms, one time slice) and 2-2.7 ms asleep; on a quiet Mac, 0.10 ms.
+Ten busy-looping processes and the bench paced at 16 ms frames (`FRAME_MS=16`) did not reproduce it, and neither did
+one rayon thread (2.65 ms, worst 10.13 ms): the step was handed from the game's thread to a pool thread, which then
+waited for a core. A world of fewer than 128 trees now steps on the calling thread itself, made the one thread of a
+pool of its own (`use_current_thread`), so its parallel loops stay there too. Under the same load (26-27) the stack
+reads 0.09-0.12 ms, worst 0.24-1.55 ms, and 0.01 ms asleep; in the bench a ten-box pile went from 0.07 to 0.017 ms.
+Bits unchanged at 1 and 10 threads.
+
 **The physics lab paces its frames.** The frame a demo is made in draws it and does not step; the next frame
 steps; a frame stops catching up once its steps have taken 12 ms. The overlay shows the spawn frame's own time.
 
@@ -327,11 +336,6 @@ first settle and constant to 20 s.
 
 - Eight lanes (four registers a value): 6.4–6.6 ms against 5.7–5.9 ms; the values spilled.
 - The quaternion refresh in wide lanes: the same bits and no faster; it is bound by gathering the bodies' poses.
-- Running small worlds on one thread to avoid handing work between threads: under ten busy-looping processes the
-  10-box stack stepped at 0.12 ms on the pool, as fast as on one thread, and the bench paced at 16 ms frames
-  (`FRAME_MS=16`) stepped a small pile at 0.07 ms. The 2–5 ms steps seen in small scenes
-  appeared only while the render job held seven cores, and could not be reproduced otherwise, so nothing was
-  changed for them.
 
 **Not met:** the 10,000-box pile's settling average, 5.31 ms against 4 ms (its worst, 7.49 ms, meets 8 ms; the
 spawn frame and the 1,000-box pile meet theirs). What would close the 1.3 ms, by the profile: keeping the packed
