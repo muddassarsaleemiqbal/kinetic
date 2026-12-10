@@ -15,6 +15,8 @@ enum Lab {
     Physics,
     /// The network solver: DC, three-phase AC, hydraulics, fuel and coolant, each coupled to real shafts.
     Networks,
+    /// The core stress gate's monster scenes, each against its budget live.
+    Stress,
 }
 
 impl Lab {
@@ -25,6 +27,7 @@ impl Lab {
                 return match args.next().as_deref() {
                     Some("physics") => Some(Self::Physics),
                     Some("networks") => Some(Self::Networks),
+                    Some("stress") => Some(Self::Stress),
                     _ => None,
                 };
             }
@@ -48,6 +51,7 @@ fn main() -> AppExit {
     match lab {
         Some(Lab::Physics) => app.add_plugins(kn_lab_physics::PhysicsLabPlugin),
         Some(Lab::Networks) => app.add_plugins(kn_lab_networks::NetworksLabPlugin),
+        Some(Lab::Stress) => app.add_plugins(kn_lab_stress::StressLabPlugin),
         None => app.add_plugins(kn_shell::ScenePlugin),
     };
     if let Some(link) = agent {

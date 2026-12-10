@@ -39,6 +39,7 @@ kn-agent-host = { path = "crates/kn-agent-host" }
 kn-flowview = { path = "crates/kn-flowview" }
 kn-lab-physics = { path = "crates/kn-lab-physics" }
 kn-lab-networks = { path = "crates/kn-lab-networks" }
+kn-lab-stress = { path = "crates/kn-lab-stress" }
 glam = { version = "0.33", default-features = false, features = ["std", "f64", "libm"] }
 libm = "0.2"
 memory-stats = "=1.2.0"

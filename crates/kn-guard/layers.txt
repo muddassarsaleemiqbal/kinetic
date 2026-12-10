@@ -46,6 +46,7 @@ kn-agent-host game 30
 kn-flowview game 31
 kn-lab-physics game 32
 kn-lab-networks game 32
+kn-lab-stress game 32
 
 kinetic app 40
 

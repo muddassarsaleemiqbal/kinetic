@@ -7,7 +7,7 @@ use crate::scene::{Info, Scene};
 use crate::stage::Split;
 
 /// A part of a scene: its controls and its size.
-pub trait Part: Send {
+pub trait Part: Send + Sync {
     /// Moves its controls for the step about to run at time `t` (s), the `step`-th; returns whether it changed a
     /// network's topology (a switch, fuse, relay, breaker or fault).
     fn control(&mut self, stage: &mut Stage, t: f64, step: u64) -> bool;

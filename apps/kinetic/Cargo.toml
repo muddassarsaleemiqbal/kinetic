@@ -11,6 +11,7 @@ publish.workspace = true
 bevy.workspace = true
 kn-agent-host.workspace = true
 kn-lab-networks.workspace = true
+kn-lab-stress.workspace = true
 kn-lab-physics.workspace = true
 kn-shell.workspace = true
 

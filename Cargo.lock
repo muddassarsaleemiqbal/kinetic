@@ -3478,6 +3478,7 @@ dependencies = [
  "kn-agent-host",
  "kn-lab-networks",
  "kn-lab-physics",
+ "kn-lab-stress",
  "kn-shell",
 ]
 
@@ -3599,6 +3600,17 @@ dependencies = [
  "kn-physics",
  "kn-shell",
  "kn-units",
+]
+
+[[package]]
+name = "kn-lab-stress"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kn-math",
+ "kn-physics",
+ "kn-shell",
+ "kn-stress",
 ]
 
 [[package]]

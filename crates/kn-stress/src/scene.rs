@@ -136,7 +136,7 @@ pub struct Info {
 }
 
 /// A monster scene.
-pub trait Scene: Send {
+pub trait Scene: Send + Sync {
     /// One step: its controls move, then its world and networks step.
     fn step(&mut self) -> Split;
     /// Its world and networks.
