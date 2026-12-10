@@ -112,6 +112,8 @@ impl World {
             contacts: super::contact_set::ContactSet::default(),
             spare_contacts: super::contact_set::ContactSet::default(),
             now: Vec::new(),
+            awake_trees: 0,
+            trees_counted: 0,
             lone: super::lone::Lone::default(),
             broad: super::broad::Broad::default(),
             moves: 0,
@@ -216,7 +218,8 @@ impl World {
 
     /// Advances the world by one step.
     pub fn step(&mut self) {
-        self.step_once();
+        let awake = self.awake_trees + self.trees.len().saturating_sub(self.trees_counted);
+        super::pool::run(awake, || self.step_once());
     }
 
     /// A body's pose, or `None` if it does not exist.

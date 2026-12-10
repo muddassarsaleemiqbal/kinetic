@@ -14,6 +14,10 @@ use crate::overlay::OverlayLines;
 /// The most steps one frame may run to catch up; past that the lab runs slower than real time rather than
 /// falling ever further behind.
 const MAX_CATCH_UP: u32 = 4;
+/// The wall time (ms) a frame's steps may take before it stops stepping and the lab runs slower than real time: a
+/// frame at 30 fps has 33 ms, and drawing takes the rest. Catching up four steps of a settling 10,000-crate pile
+/// after its spawn frame made one frame of 70 ms, which left the next ones behind in turn.
+const STEP_BUDGET_MS: f64 = 12.0;
 
 /// The lab's state.
 #[derive(Resource)]
@@ -42,6 +46,10 @@ struct Since {
     total_ms: f64,
     worst_ms: f64,
     worst_frame_ms: f64,
+    /// The frame the demo was made in, as the next frame's start reads it (0 until then).
+    spawn_frame_ms: f64,
+    /// The demo was made this frame: it is drawn but not stepped until the next.
+    fresh: bool,
 }
 
 impl Lab {
@@ -69,7 +77,7 @@ impl Lab {
 
     /// Starts the overlay's step and frame times afresh, as a demo is made.
     pub(super) fn spawned(&mut self) {
-        self.since = Since::default();
+        self.since = Since { fresh: true, ..Since::default() };
     }
 
     /// Adds a body and queues it to be drawn.
@@ -139,10 +147,23 @@ pub(super) fn step(
     mut drawn: Query<(&mut Drawn, &mut Transform)>,
 ) {
     let dt = lab.world.settings().step.value();
-    lab.accumulator += f64::from(time.delta_secs());
+    let frame_ms = f64::from(time.delta_secs()) * 1e3;
+    if lab.since.fresh {
+        // The frame a demo is made in adds its bodies and draws them; the first step waits for the next frame, and
+        // that frame's long start is not caught up.
+        lab.since.fresh = false;
+        lab.since.spawn_frame_ms = -1.0;
+        lab.accumulator = 0.0;
+    } else if lab.since.spawn_frame_ms < 0.0 {
+        lab.since.spawn_frame_ms = frame_ms;
+        lab.accumulator = dt;
+    } else {
+        lab.accumulator += frame_ms / 1e3;
+    }
     let mut steps = 0;
-    while lab.accumulator >= dt {
-        if steps == MAX_CATCH_UP {
+    let mut spent = 0.0;
+    while lab.accumulator >= dt && lab.since.spawn_frame_ms >= 0.0 {
+        if steps == MAX_CATCH_UP || spent >= STEP_BUDGET_MS {
             lab.accumulator = 0.0;
             break;
         }
@@ -150,6 +171,7 @@ pub(super) fn step(
         let start = Instant::now();
         lab.world.step();
         let ms = start.elapsed().as_secs_f64() * 1e3;
+        spent += ms;
         lab.step_ms = if lab.step_ms == 0.0 { ms } else { 0.9 * lab.step_ms + 0.1 * ms };
         if lab.world.counts().1 > 0 {
             let since = &mut lab.since;
@@ -165,7 +187,7 @@ pub(super) fn step(
         }
     }
     lab.steps_last_frame = steps;
-    lab.since.worst_frame_ms = kn_math::det::max(lab.since.worst_frame_ms, f64::from(time.delta_secs()) * 1e3);
+    lab.since.worst_frame_ms = kn_math::det::max(lab.since.worst_frame_ms, frame_ms);
     let alpha = lab.accumulator / dt;
     for (d, mut t) in &mut drawn {
         *t = transform(&d.before, &d.now, alpha);
@@ -177,8 +199,13 @@ pub(super) fn step(
         "physics",
         format!(
             "physics {:.2} ms/step x{}\n{bodies} bodies, {awake} awake, {contacts} contacts\nsince spawn: {} settling \
-             steps, avg {average:.2} ms, worst {:.2} ms; worst frame {:.1} ms",
-            lab.step_ms, lab.steps_last_frame, since.steps, since.worst_ms, since.worst_frame_ms
+             steps, avg {average:.2} ms, worst {:.2} ms; spawn frame {:.1} ms, worst frame {:.1} ms",
+            lab.step_ms,
+            lab.steps_last_frame,
+            since.steps,
+            since.worst_ms,
+            kn_math::det::max(since.spawn_frame_ms, 0.0),
+            since.worst_frame_ms
         ),
     );
 }

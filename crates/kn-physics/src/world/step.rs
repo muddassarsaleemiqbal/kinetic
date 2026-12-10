@@ -301,6 +301,8 @@ impl World {
                 sleep(t);
             }
         });
+        self.awake_trees = self.trees.par_iter().with_min_len(TREE_CHUNK * 4).filter(|t| !t.asleep).count();
+        self.trees_counted = self.trees.len();
     }
 
     /// Wakes every tree whose island has an awake tree.

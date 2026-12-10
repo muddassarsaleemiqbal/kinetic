@@ -16,6 +16,7 @@ mod contact_set;
 mod islands;
 mod lone;
 mod now;
+mod pool;
 mod project;
 mod readout;
 mod rows;
@@ -160,6 +161,9 @@ pub struct World {
     pub(crate) spare_contacts: contact_set::ContactSet,
     /// Each body at the step's start (`world/now.rs`).
     pub(crate) now: Vec<now::Now>,
+    /// The awake trees at the last step's end, and how many trees there were then (`world/pool.rs`).
+    pub(crate) awake_trees: usize,
+    pub(crate) trees_counted: usize,
     /// The broad phase's grid of still bodies, kept from step to step.
     pub(crate) broad: broad::Broad,
     /// Bodies moved from outside (teleports), counted, so the still grid knows when to rebuild.
