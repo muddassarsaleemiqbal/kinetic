@@ -28,18 +28,18 @@ fn main() {
             let (bodies, awake, contacts) = w.counts();
             let (fails, unconv) = scene.stage().solve_faults();
             if std::env::var_os("TOP").is_some() {
-                let mut ke: Vec<(f64, usize, kn_math::DVec3, kn_math::DVec3)> = w
+                let mut ke: Vec<(f64, usize, kn_math::DVec3, kn_math::DVec3, kn_math::DVec3)> = w
                     .bodies()
                     .enumerate()
                     .filter_map(|(i, b)| {
                         let (v, om) = w.velocity(b)?;
                         let m = w.material(b)?.density.value() * w.shape(b)?.volume().value();
-                        Some((0.5 * m * v.length_squared(), i, w.pose(b)?.position, om))
+                        Some((0.5 * m * v.length_squared(), i, w.pose(b)?.position, om, v))
                     })
                     .collect();
                 ke.sort_by(|a, b| b.0.total_cmp(&a.0));
-                for (e, i, p, om) in ke.iter().take(5) {
-                    println!("   body {i:4} KE {e:10.1} J at {p:.2} w {om:.2}");
+                for (e, i, p, om, v) in ke.iter().take(5) {
+                    println!("   body {i:4} KE {e:10.1} J at {p:.4} v {v:.3} w {om:.2}");
                 }
             }
             println!(

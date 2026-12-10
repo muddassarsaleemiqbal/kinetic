@@ -21,4 +21,4 @@ mod run;
 mod spec;
 mod winches;
 
-pub(crate) use run::single;
+pub(crate) use run::{coupled_world, single};

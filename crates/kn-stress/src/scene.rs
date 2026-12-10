@@ -161,6 +161,7 @@ pub fn build(kind: Kind, scale: u32, seed: u64) -> Box<dyn Scene> {
     let k = scale.max(1);
     match kind {
         Kind::Machine => Box::new(crate::scenes::machine::single(k, seed)),
+        Kind::Harness => Box::new(crate::scenes::harness::scene(k, seed)),
         _ => Box::new(crate::scenes::machine::single(k, seed)),
     }
 }
