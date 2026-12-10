@@ -11,9 +11,9 @@ use kn_net::ac::{Breaker, Fault, FaultKind, Generator, Line, Load, Trip};
 use kn_net::dc::{Battery, Chopper, DcMotor, Switch};
 use kn_net::{Handle, Network, Node};
 use kn_physics::{JointMotion, World};
-use kn_units::{RadiansPerSecond, Seconds};
+use kn_units::{Kelvin, RadiansPerSecond, Seconds};
 
-use super::parts::{AIR, Conductor, PULSE_MAX, PULSE_PER_AMP, rating, rpm, smooth};
+use super::parts::{AIR, Conductor, Core, PULSE_MAX, PULSE_PER_AMP, rating, rpm, smooth};
 use crate::labs::networks::bench::{Bench, DT};
 use crate::labs::networks::kit::{Cues, Flow, Kit};
 use crate::labs::networks::port::{Line as DriveLine, Port};
@@ -25,9 +25,22 @@ const SPEED: f64 = 50.0 * core::f64::consts::PI;
 /// The drive motor's torque constant (V·s/rad) and armature resistance with its cables (Ω).
 const K: f64 = 1.9;
 const R_ARMATURE: f64 = 0.45;
-/// The governor's gains: duty per rad/s of speed error, and per rad of its integral.
-const KP: f64 = 0.004;
-const KI: f64 = 0.002;
+/// The shaft train's moment of inertia, kg·m²: the steel rotor (0.12 m radius, 0.36 m long, 127.8 kg) 0.920, the
+/// field (0.15 m, 0.4 m, 221.9 kg) 2.496, the hub 0.020 and the shaft 0.004 (`½ m r²` each).
+const INERTIA: f64 = 3.44;
+/// The speed loop's natural frequency, rad/s: a tenth of the armature's corner, `R / L` = 45 rad/s, so the
+/// current follows the duty within the loop's time, as a cascade's inner loop must.
+const BANDWIDTH: f64 = 4.0;
+/// The governor's gains, as torque: N·m per rad/s of speed error, and per rad of its integral. An isochronous
+/// governor is integral control of speed, with a proportional part for its damping (Kundur, *Power System
+/// Stability and Control*, 1994, section 9.1.1). The shaft obeys `J ω̇ = k i − T`, and the armature gives
+/// `i = (d V − k ω) / R`, so a torque `τ` asks a duty `τ R / (k V)` and the motor damps the shaft by `k² / R`. The
+/// closed loop, `J s² + (k²/R + K_P) s + K_I = 0`, is placed at `ω_n` = [`BANDWIDTH`] with a damping ratio of 1
+/// (Ogata, *Modern Control Engineering*, 5th ed., section 5-3): `K_P = 2 ω_n J − k²/R`, `K_I = ω_n² J`. A load
+/// step `ΔT` then dips the speed at most `ΔT / (e J ω_n)` at `1/ω_n`, 2.6 % for the 24 kW heaters, and recovers
+/// with no overshoot.
+const KP: f64 = 2.0 * BANDWIDTH * INERTIA - K * K / R_ARMATURE;
+const KI: f64 = BANDWIDTH * BANDWIDTH * INERTIA;
 /// The drive's current limit, A.
 const CURRENT_LIMIT: f64 = 150.0;
 
@@ -56,7 +69,8 @@ mod probe {
     pub(super) const HEATER_CABLE: u16 = 44;
 }
 
-/// The speed governor: a PI controller on the shaft's speed, with the drive's current limit and anti-windup.
+/// The speed governor: an isochronous PI controller on the shaft's speed ([`KP`], [`KI`]), with the drive's
+/// current limit and anti-windup.
 #[derive(Clone, Copy, Debug, Default)]
 struct Governor {
     on: bool,
@@ -85,6 +99,9 @@ pub(super) struct Ac {
     generator: Handle<Generator>,
     /// Generator to breaker, breaker to transformer, transformer to distribution box.
     lines: [Handle<Line>; 3],
+    /// The lines' conductors' heat nodes, and each line's conductors' (phases, then the LV neutral).
+    heat: Network<f64>,
+    cores: [Vec<Core>; 3],
     breaker: Handle<Breaker>,
     lamps: Handle<Load>,
     heaters: Handle<Load>,
@@ -125,7 +142,9 @@ impl Ac {
             g.duty = 0.0;
         } else {
             let e = SPEED - w;
-            let raw = K * SPEED / bank + KP * e + KI * g.integral;
+            // The duty for no current at the set speed, then the PI's torque as duty at the bank's voltage.
+            let per_torque = R_ARMATURE / (K * bank);
+            let raw = K * SPEED / bank + (KP * e + KI * g.integral) * per_torque;
             let limit = ((K * w + CURRENT_LIMIT * R_ARMATURE) / bank).clamp(0.0, 0.98);
             let duty = raw.clamp(0.0, limit);
             if (duty - raw).abs() < 1e-12 {
@@ -158,6 +177,41 @@ impl Ac {
         out
     }
 
+    /// Warms each line's conductors by the I²R of the step just committed and sets their resistances from the
+    /// temperatures they reach (`kn_net::ac::Line`); a step behind, far shorter than a cable's thermal time
+    /// constant of minutes.
+    fn warm_lines(&mut self) {
+        for (h, cores) in self.lines.iter().zip(&self.cores) {
+            let Some(losses) = self.net.get(*h).map(Line::losses) else { continue };
+            for (c, w) in cores.iter().zip(losses) {
+                if let Some(s) = self.heat.get_mut(c.source) {
+                    s.power = w;
+                }
+            }
+        }
+        if self.heat.step(Seconds::new(DT)).is_err() {
+            self.run.failures += 1;
+        }
+        for (h, cores) in self.lines.iter().zip(&self.cores) {
+            let mut t = [AIR; 4];
+            for (slot, c) in t.iter_mut().zip(cores) {
+                *slot = self.core_temperature(c);
+            }
+            if let Some(l) = self.net.get_mut(*h) {
+                l.set_temperatures(t);
+            }
+        }
+    }
+
+    fn core_temperature(&self, c: &Core) -> Kelvin {
+        Kelvin::new(self.heat.potential(c.node)).unwrap_or(AIR)
+    }
+
+    /// Line `line`'s conductor `k`'s temperature.
+    fn line_temperature(&self, line: usize, k: usize) -> Kelvin {
+        self.cores.get(line).and_then(|c| c.get(k)).map_or(AIR, |c| self.core_temperature(c))
+    }
+
     fn line_flow(&self, line: usize, k: usize, rated: f64) -> Flow {
         let Some(l) = self.lines.get(line).and_then(|h| self.net.get(*h)) else { return Flow::default() };
         let i = l.phasors().get(k).copied().unwrap_or(Complex::ZERO);
@@ -165,13 +219,13 @@ impl Ac {
             Some(n) if k < 3 => self.net.potential(*n),
             _ => Complex::ZERO,
         };
-        ac_flow(i, v, rated, k == 3)
+        ac_flow(i, v, rated, k == 3, self.line_temperature(line, k))
     }
 }
 
 /// A three-phase conductor's flow: pulses at its RMS current's speed, the way its active power flows (a neutral's
-/// toward the source, as the return).
-fn ac_flow(i: Complex, v: Complex, rated: f64, neutral: bool) -> Flow {
+/// toward the source, as the return), tinted by its conductor's temperature.
+fn ac_flow(i: Complex, v: Complex, rated: f64, neutral: bool, heat: Kelvin) -> Flow {
     let mag = i.abs();
     let p = (v * i.conj()).re;
     let sign = if neutral || p < 0.0 { -1.0 } else { 1.0 };
@@ -179,7 +233,7 @@ fn ac_flow(i: Complex, v: Complex, rated: f64, neutral: bool) -> Flow {
         speed: (sign * mag * PULSE_PER_AMP).clamp(-PULSE_MAX, PULSE_MAX),
         bright: (v.abs() / 240.0).clamp(0.0, 1.0),
         overload: (mag / rated - 1.0).clamp(0.0, 1.0),
-        heat: AIR.value(),
+        heat: heat.value(),
     }
 }
 
@@ -245,6 +299,7 @@ impl Bench for Ac {
         self.dc.commit();
         self.generator_port.settle(world, &mut self.net, self.generator, DT);
         self.net.commit();
+        self.warm_lines();
         if let Some(b) = self.net.get(self.breaker) {
             let multiple = b.currents().iter().map(|i| i.value()).fold(0.0, f64::max) / b.rating().value();
             let over = b.closed() && multiple > b.law().k && multiple < 7.5;
@@ -269,16 +324,16 @@ impl Bench for Ac {
         let lamps = self.load_currents(self.lamps);
         for (k, i) in lamps.iter().enumerate() {
             let v = self.phase_voltage(k);
-            flows.push(ac_flow(*i, v, rating(2.5), false));
-            flows.push(ac_flow(*i, v, rating(2.5), true));
+            flows.push(ac_flow(*i, v, rating(2.5), false, AIR));
+            flows.push(ac_flow(*i, v, rating(2.5), true, AIR));
         }
         let heat = self.load_currents(self.heaters);
         let mut neutral = Complex::ZERO;
         for (k, i) in heat.iter().enumerate() {
-            flows.push(ac_flow(*i, self.phase_voltage(k), rating(6.0), false));
+            flows.push(ac_flow(*i, self.phase_voltage(k), rating(6.0), false, AIR));
             neutral += *i;
         }
-        flows.push(ac_flow(neutral, Complex::ZERO, rating(6.0), true));
+        flows.push(ac_flow(neutral, Complex::ZERO, rating(6.0), true, AIR));
         for (o, f) in out.iter_mut().zip(flows) {
             *o = f;
         }
@@ -320,6 +375,8 @@ impl Bench for Ac {
 }
 
 mod reading;
+#[cfg(test)]
+mod tests;
 
 /// The trip, as words.
 fn trip_words(t: Option<(Trip, Seconds)>) -> String {

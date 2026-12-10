@@ -1,4 +1,5 @@
-//! Parts the benches share: a copper cable with its own heat node, and the readings every bench formats.
+//! Parts the benches share: a copper cable with its own heat node, a three-phase cable's conductors' heat nodes,
+//! and the readings every bench formats.
 //!
 //! A cable's heat node holds its conductor's and insulation's heat capacity and loses heat to the air through a
 //! combined convection and radiation coefficient of 10 W/(m²·K) over its outer surface (Incropera & DeWitt,
@@ -8,7 +9,7 @@
 //! where the standard's table B.52.4 gives 24 A for method C.
 
 use kn_net::dc::Cable;
-use kn_net::heat::{Convection, HeatCapacity};
+use kn_net::heat::{Convection, HeatCapacity, HeatSource};
 use kn_net::{Domain, Handle, Network, Node};
 use kn_units::{JoulesPerKelvin, Kelvin, Meters, SquareMeters, WattsPerKelvin};
 
@@ -48,20 +49,47 @@ pub(super) struct Conductor {
     pub(super) rating: f64,
 }
 
-/// Adds a PVC-insulated copper cable of `length` metres and `mm2` square millimetres between `a` and `b`, with its
-/// heat node.
-pub(super) fn cable(net: &mut Network<f64>, a: Node, b: Node, length: f64, mm2: f64) -> Conductor {
+/// A PVC-insulated copper conductor's heat capacity (J/K) and loss to the air (W/K) over `length` metres of
+/// `mm2` square millimetres.
+fn thermal(length: f64, mm2: f64) -> (f64, f64) {
     let area = mm2 * 1e-6;
     let d = 2.0 * libm::sqrt(area / core::f64::consts::PI);
     let outer = d + 2.0 * INSULATION;
     let insulation = core::f64::consts::FRAC_PI_4 * (outer * outer - d * d);
     let ua = SURFACE * core::f64::consts::PI * outer * length;
-    let capacity = (COPPER_RHO_C * area + PVC_RHO_C * insulation) * length;
+    ((COPPER_RHO_C * area + PVC_RHO_C * insulation) * length, ua)
+}
+
+/// A conductor's heat node in `net`, at the air's temperature, losing heat to it.
+fn heat_node(net: &mut Network<f64>, length: f64, mm2: f64) -> Node {
+    let (capacity, ua) = thermal(length, mm2);
     let heat = net.node(Domain::Thermal);
     net.add(HeatCapacity::new(heat, JoulesPerKelvin::new(capacity), AIR));
     net.add(Convection::new(heat, WattsPerKelvin::new(ua), AIR));
-    let cable = net.add(Cable::copper(a, b, heat, Meters::new(length), SquareMeters::new(area)));
+    heat
+}
+
+/// Adds a PVC-insulated copper cable of `length` metres and `mm2` square millimetres between `a` and `b`, with its
+/// heat node.
+pub(super) fn cable(net: &mut Network<f64>, a: Node, b: Node, length: f64, mm2: f64) -> Conductor {
+    let heat = heat_node(net, length, mm2);
+    let cable = net.add(Cable::copper(a, b, heat, Meters::new(length), SquareMeters::new(mm2 * 1e-6)));
     Conductor { cable, ends: [a, b], mm2, length, rating: rating(mm2) }
+}
+
+/// One conductor of a three-phase cable in a heat network: its heat node and the source its I²R feeds
+/// (`kn_net::ac::Line::losses`).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Core {
+    pub(super) node: Node,
+    pub(super) source: Handle<HeatSource>,
+}
+
+/// Adds the heat node of one conductor of a PVC-insulated copper cable, as [`cable`]'s, and the source its I²R
+/// feeds.
+pub(super) fn core_heat(net: &mut Network<f64>, length: f64, mm2: f64) -> Core {
+    let node = heat_node(net, length, mm2);
+    Core { node, source: net.add(HeatSource::new(node)) }
 }
 
 /// A PVC-insulated copper conductor's rating, A: the current that holds it at 70 °C in still air by the balance

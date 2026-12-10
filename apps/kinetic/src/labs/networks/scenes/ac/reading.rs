@@ -202,5 +202,14 @@ fn line(ac: &Ac, n: usize, name: &str) -> String {
     let i = l.currents().map(|a| a.value());
     let loss: f64 = l.losses().iter().map(|w| w.value()).sum();
     let neutral = if n == 2 { format!("  N {:.2} A", i[3]) } else { String::new() };
-    format!("{name}\nL1 {:.2} A  L2 {:.2} A  L3 {:.2} A{neutral}\n{loss:.1} W lost", i[0], i[1], i[2])
+    let t = |k: usize| ac.line_temperature(n, k).to_celsius();
+    format!(
+        "{name}\nL1 {:.2} A  L2 {:.2} A  L3 {:.2} A{neutral}\n{loss:.1} W lost, conductors {:.1} / {:.1} / {:.1} °C",
+        i[0],
+        i[1],
+        i[2],
+        t(0),
+        t(1),
+        t(2)
+    )
 }

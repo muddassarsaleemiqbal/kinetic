@@ -12,7 +12,7 @@ use kn_units::{Volts, Watts};
 use super::{Ac, Governor, OMEGA, Run, SPEED, probe};
 use crate::labs::networks::kit::{Carrier, Kit, Paint, cuboid, cylinder, sphere, v};
 use crate::labs::networks::port::Port;
-use crate::labs::networks::scenes::parts::cable;
+use crate::labs::networks::scenes::parts::{cable, core_heat};
 
 /// 4 × 10 mm² copper: 1.7241e-8 / 10e-6 = 1.724 mΩ a metre at 20 °C, and about 0.08 mΩ a metre of reactance
 /// (IEC 60909-2, a four-core PVC cable); `r` and `l` for `length` metres.
@@ -81,6 +81,10 @@ pub(super) fn build(kit: &mut Kit) -> Option<Ac> {
     let heaters = net.add(heaters);
     let fault = net.add(Fault::new([at(&d, 0), at(&d, 1), at(&d, 2), Node::REFERENCE]));
     net.set_frequency(RadiansPerSecond::new(0.0));
+    // Each line's conductors' heat nodes, which their I²R warms (the three phases, and the LV cable's neutral).
+    let mut heat = Network::<f64>::default();
+    let cores = [(3.0, 16.0, 3), (3.0, 16.0, 3), (15.0, 10.0, 4)]
+        .map(|(length, mm2, n)| (0..n).map(|_| core_heat(&mut heat, length, mm2)).collect());
     Some(Ac {
         dc,
         net,
@@ -91,6 +95,8 @@ pub(super) fn build(kit: &mut Kit) -> Option<Ac> {
         dc_cables,
         generator,
         lines: [gen_line, hv_line, lv_line],
+        heat,
+        cores,
         breaker,
         lamps,
         heaters,

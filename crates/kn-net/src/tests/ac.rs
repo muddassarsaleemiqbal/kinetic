@@ -1,10 +1,12 @@
 //! Three-phase AC: short circuits against IEC 60909-0 by hand, and a breaker's trips by its curves.
 
 use kn_math::Complex;
-use kn_units::{Amps, Henries, Ohms, Radians, RadiansPerSecond, Seconds, VoltAmperes, Volts, Watts};
+use kn_units::{Amps, Henries, JoulesPerKelvin, Kelvin, Ohms, Radians, RadiansPerSecond, Seconds, VoltAmperes, Volts};
+use kn_units::{Watts, WattsPerKelvin};
 
 use super::close;
 use crate::ac::{Breaker, Fault, FaultKind, Generator, Line, Load, Transformer, Trip};
+use crate::heat::{Convection, HeatCapacity, HeatSource};
 use crate::protection::Curve;
 use crate::{Domain, Handle, Network, Node, PortMotion};
 
@@ -17,6 +19,7 @@ const SPEED: f64 = 50.0 * core::f64::consts::PI;
 struct Rig {
     net: Network<Complex>,
     breaker: Handle<Breaker>,
+    line: Handle<Line>,
     fault: Handle<Fault>,
     end: [Node; 4],
 }
@@ -52,9 +55,9 @@ fn rig() -> Rig {
         net.add(Breaker::moulded_case([lv[0], lv[1], lv[2], after[0], after[1], after[2]], Amps::new(250.0), Curve::C));
     let (r, l) = (Ohms::new(0.193e-3 * 20.0), Henries::new(0.080e-3 * 20.0 / OMEGA));
     let from = [after[0], after[1], after[2], Node::REFERENCE];
-    net.add(Line::new(&from, &end, r, l));
+    let line = net.add(Line::new(&from, &end, r, l));
     let fault = net.add(Fault::new([end[0], end[1], end[2], end[3]]));
-    Rig { net, breaker, fault, end: [end[0], end[1], end[2], end[3]] }
+    Rig { net, breaker, line, fault, end: [end[0], end[1], end[2], end[3]] }
 }
 
 /// By hand (IEC 60909-0, equations 29 and 52), on the 400 V side: `Z_G = (0.01152 + j0.07680) Ω` (referred by
@@ -108,4 +111,45 @@ fn an_overload_trips_the_breaker_by_its_thermal_curve() {
         "{} s, curve {want} s",
         after.value()
     );
+}
+
+/// A loaded three-phase cable heats each conductor by its own I²R into its heat node, which loses `UA ΔT` to the
+/// air (Incropera & DeWitt, section 5.1), and its resistance rises with that heat (copper's α = 0.00393 /K,
+/// IEC 60028). A balanced 0.95 Ω-a-phase load draws about 240 A through each of the rig's 20 m of 95 mm²
+/// (R₂₀ = 3.86 mΩ); with UA = 7.9 W/K (10 W/(m²·K) over a 12.6 mm sheath) each phase settles where
+/// `UA ΔT = I² R₂₀ (1 + α ΔT)`, `ΔT = I² R₂₀ / (UA − α I² R₂₀)`: about 33 K, for the current that flows; the
+/// neutral, carrying nothing, stays at the air's. The heat capacity is cut to 40 J/K so the 5 s time constant
+/// settles in a minute; the steady state does not depend on it. Tolerance 0.5 %.
+#[test]
+fn a_loaded_cable_settles_where_its_i_squared_r_meets_its_loss_to_the_air() {
+    let (air, ua, r20) = (Kelvin::STANDARD_AMBIENT, 7.9, 0.193e-3 * 20.0);
+    let mut rig = rig();
+    let u = 1.05 * 400.0 / libm::sqrt(3.0);
+    rig.net.add(Load::star(rig.end, [Watts::new(u * u / 0.95); 3], 1.0, Volts::new(u), OMEGA));
+    let mut heat = Network::<f64>::default();
+    let mut nodes = [Node::REFERENCE; 4];
+    let mut sources = Vec::new();
+    for n in &mut nodes {
+        *n = heat.node(Domain::Thermal);
+        heat.add(HeatCapacity::new(*n, JoulesPerKelvin::new(40.0), air));
+        heat.add(Convection::new(*n, WattsPerKelvin::new(ua), air));
+        sources.push(heat.add(HeatSource::new(*n)));
+    }
+    for _ in 0..3_600 {
+        rig.net.step(DT).unwrap();
+        let losses = rig.net.get(rig.line).unwrap().losses();
+        for (s, w) in sources.iter().zip(losses) {
+            heat.get_mut(*s).unwrap().power = w;
+        }
+        heat.step(DT).unwrap();
+        let t = nodes.map(|n| Kelvin::new(heat.potential(n)).unwrap());
+        rig.net.get_mut(rig.line).unwrap().set_temperatures(t);
+    }
+    let i = rig.net.get(rig.line).unwrap().currents()[0].value();
+    assert!((220.0..260.0).contains(&i), "{i} A");
+    let loss = i * i * r20;
+    let want = loss / (ua - 0.003_93 * loss);
+    let rise = heat.potential(nodes[0]) - air.value();
+    assert!(close(rise, want, 0.005), "{rise} K, expected {want} K at {i} A");
+    assert!((heat.potential(nodes[3]) - air.value()).abs() < 0.01, "the neutral warmed");
 }
