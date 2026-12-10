@@ -343,5 +343,9 @@ near 7 ms.
 
 **Agent runs stay in the background** (owner, 2026-12-10; 3bc2398). With `--agent` the window opens unfocused and
 hidden, is centred on the second display once the displays are known, and updates continuously while unfocused.
-The tours' black screenshots (whole runs, or from part-way through) were the window losing its place in front: in
-the background path none came out black.
+Some tours' screenshots come out black, in the foreground and in the background path alike: whole runs, or from
+part-way through, while the game keeps stepping at its usual frame rate. The window was covered: on the second
+display it sat behind two full-size windows (System Events listed both at x = 1920, 1920 × 1080), and a covered
+window's picture is not kept. Replaying when it is uncovered gives good pictures, so a black screenshot means
+replay, not a fault in the scene. The lasting fix is for agent runs to render into an image of their own and take
+screenshots from it, not from the window.

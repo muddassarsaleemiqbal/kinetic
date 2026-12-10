@@ -39,7 +39,8 @@ reply. A script is one JSON command per line; `#` starts a comment:
 never activated and never comes to the front, and it is centred on the second display: the first one that is not
 the main display, or the one `KINETIC_MONITOR=<index>` names (winit's order). With one display it opens where macOS
 puts it, still unfocused. It updates continuously while unfocused (`WinitSettings::continuous`), so screenshots and
-step times are those of a running game. The game's icon still shows in the Dock while it runs. Never run the game in
+step times are those of a running game. The game's icon still shows in the Dock while it runs. A window covered by
+others on its display gives black screenshots (the game still runs): replay the script when it is uncovered. Never run the game in
 the foreground for automated work.
 
 Key names are Bevy's physical key codes: `KeyW`, `Digit1`, `Space`, `Enter`, `Escape`, `ShiftLeft`, `ArrowUp`,
