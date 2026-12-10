@@ -61,6 +61,8 @@ pub(crate) struct Lone {
     /// exactly as `lone_gather` would read them: nothing has touched a tree since (every change through the
     /// world's interface, a tree falling asleep, clears it), no body was frozen and none had a force on it.
     pub(crate) kept: Vec<usize>,
+    /// Each touching pair's sides and its number of constraints, as last planned (kept for its storage).
+    pub(crate) plan: Vec<(super::constraint::Side, super::constraint::Side, u32)>,
     pub(crate) resident: bool,
 }
 

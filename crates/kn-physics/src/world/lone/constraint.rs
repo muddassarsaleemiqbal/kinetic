@@ -32,6 +32,26 @@ enum Role {
     General,
 }
 
+/// A side's role as the plan keeps it for each pair: a still side's pose is looked up again only when its pair's
+/// constraints are written, so a pair's plan is 20 bytes, not two poses' 130.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Side {
+    #[default]
+    Still,
+    Lone(u32),
+    General,
+}
+
+impl From<Role> for Side {
+    fn from(r: Role) -> Self {
+        match r {
+            Role::Still(_) => Self::Still,
+            Role::Lone(i) => Self::Lone(i),
+            Role::General => Self::General,
+        }
+    }
+}
+
 /// The packed solver's bodies and still pose for a pair whose sides have these roles, if it takes the pair: one
 /// side lone and the other lone or still. A pair with a general side is the general solver's; two still sides
 /// need no solving.
@@ -61,16 +81,18 @@ fn runs(points: &[ContactPoint]) -> impl Iterator<Item = (usize, usize, DVec3)> 
 }
 
 impl World {
+    /// A body's role. A packed body (an awake lone tree's) is known from `lone.index` alone, without a look into
+    /// its tree, scattered in memory: most sides of a pile's pairs.
     fn role(&self, body: usize, lone: &Lone) -> Role {
         match self.bodies.get(body).map(|b| b.place) {
             Some(Place::Static(s)) => Role::Still(self.statics.get(s).copied().unwrap_or_default()),
-            Some(Place::Link { tree, link }) => match self.trees.get(tree) {
-                Some(t) if t.asleep => Role::Still(t.links.get(link).map_or(Pose::IDENTITY, |l| l.pose)),
-                Some(_) => match lone.index.get(tree).copied() {
-                    Some(i) if i != STILL => Role::Lone(i),
-                    _ => Role::General,
+            Some(Place::Link { tree, link }) => match lone.index.get(tree).copied() {
+                Some(i) if i != STILL => Role::Lone(i),
+                _ => match self.trees.get(tree) {
+                    Some(t) if t.asleep => Role::Still(t.links.get(link).map_or(Pose::IDENTITY, |l| l.pose)),
+                    Some(_) => Role::General,
+                    None => Role::Still(Pose::IDENTITY),
                 },
-                None => Role::Still(Pose::IDENTITY),
             },
             _ => Role::Still(Pose::IDENTITY),
         }
@@ -117,20 +139,21 @@ impl World {
         // Each pair's sides' roles and its number of constraints, found on the thread pool: each is a look into a
         // body's tree, scattered in memory.
         let pairs = self.contacts.pairs();
-        let plan: Vec<(Role, Role, usize)> = pairs
+        let mut plan = core::mem::take(&mut lone.plan);
+        pairs
             .par_iter()
             .with_min_len(PAIR_CHUNK)
             .map(|pair| {
                 let (ra, rb) = (self.role(pair.a, &lone), self.role(pair.b, &lone));
                 let count = packed(ra, rb).map_or(0, |_| runs(self.contacts.points_of(pair)).count());
-                (ra, rb, count)
+                (Side::from(ra), Side::from(rb), u32::try_from(count).unwrap_or(u32::MAX))
             })
-            .collect();
-        for (pi, &(ra, rb, _)) in plan.iter().enumerate() {
-            if matches!(ra, Role::General) || matches!(rb, Role::General) {
+            .collect_into_vec(&mut plan);
+        for (pi, &(sa, sb, _)) in plan.iter().enumerate() {
+            if sa == Side::General || sb == Side::General {
                 lone.general.push(pi);
-                for r in [ra, rb] {
-                    if let Role::Lone(i) = r
+                for side in [sa, sb] {
+                    if let Side::Lone(i) = side
                         && let Ok(i) = usize::try_from(i)
                     {
                         lone.shared.push(i);
@@ -138,28 +161,9 @@ impl World {
                 }
             }
         }
-        // The constraints in pair order, written on the thread pool, each chunk of pairs into its own run.
         let mut heads = core::mem::take(&mut lone.heads);
-        heads.resize(plan.iter().map(|p| p.2).sum(), Head::default());
-        let mut jobs = Vec::with_capacity(plan.len().div_ceil(PAIR_CHUNK));
-        let mut rest = heads.as_mut_slice();
-        for (ci, chunk) in plan.chunks(PAIR_CHUNK).enumerate() {
-            let (dst, tail) = core::mem::take(&mut rest).split_at_mut(chunk.iter().map(|p| p.2).sum());
-            rest = tail;
-            jobs.push((ci * PAIR_CHUNK, chunk, dst));
-        }
-        let contacts = &self.contacts;
-        jobs.into_par_iter().for_each(|(start, chunk, dst)| {
-            let mut out = dst.iter_mut();
-            for (pair, &(ra, rb, _)) in pairs.get(start..).unwrap_or(&[]).iter().zip(chunk) {
-                let Some((a, b, still)) = packed(ra, rb) else { continue };
-                let points = contacts.points_of(pair);
-                let friction = points.first().map_or(0.0, |p| p.friction);
-                for ((k, count, n), slot) in runs(points).zip(&mut out) {
-                    *slot = Head { a, b, still, first: pair.start() + k, count, friction, n };
-                }
-            }
-        });
+        self.write_heads(&lone, &plan, &mut heads);
+        lone.plan = plan;
         // A loop joint's rows are the general solver's, on whichever bodies it joins.
         for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop) {
             for body in [j.parent, j.child] {
@@ -176,6 +180,42 @@ impl World {
         lone.heads = heads;
         self.lone = lone;
     }
+
+    /// The packed constraints in pair order, written on the thread pool, each chunk of pairs into its own run.
+    fn write_heads(&self, lone: &Lone, plan: &[(Side, Side, u32)], heads: &mut Vec<Head>) {
+        let count = |p: &(Side, Side, u32)| usize::try_from(p.2).unwrap_or(0);
+        let pairs = self.contacts.pairs();
+        heads.resize(plan.iter().map(count).sum(), Head::default());
+        let mut jobs = Vec::with_capacity(plan.len().div_ceil(PAIR_CHUNK));
+        let mut rest = heads.as_mut_slice();
+        for (ci, chunk) in plan.chunks(PAIR_CHUNK).enumerate() {
+            let (dst, tail) = core::mem::take(&mut rest).split_at_mut(chunk.iter().map(count).sum());
+            rest = tail;
+            jobs.push((ci * PAIR_CHUNK, chunk, dst));
+        }
+        let contacts = &self.contacts;
+        let world: &Self = self;
+        jobs.into_par_iter().for_each(|(start, chunk, dst)| {
+            let mut out = dst.iter_mut();
+            for (pair, &(sa, sb, n)) in pairs.get(start..).unwrap_or(&[]).iter().zip(chunk) {
+                if n == 0 {
+                    continue;
+                }
+                // A still side's pose, looked up again.
+                let role = |side: Side, body: usize| match side {
+                    Side::Still => world.role(body, lone),
+                    Side::Lone(i) => Role::Lone(i),
+                    Side::General => Role::General,
+                };
+                let Some((a, b, still)) = packed(role(sa, pair.a), role(sb, pair.b)) else { continue };
+                let points = contacts.points_of(pair);
+                let friction = points.first().map_or(0.0, |p| p.friction);
+                for ((k, count, n), slot) in runs(points).zip(&mut out) {
+                    *slot = Head { a, b, still, first: pair.start() + k, count, friction, n };
+                }
+            }
+        });
+    }
 }
 
 impl Lone {
@@ -186,10 +226,11 @@ impl Lone {
     fn colour(&mut self, heads: &[Head], points: usize) {
         // A pile at rest has the same constraints step after step: they keep their colours and places, and only
         // their heads are written again.
-        let keys: Vec<(u32, u32, usize, usize)> =
-            heads.par_iter().with_min_len(PAIR_CHUNK).map(|h| (h.a, h.b, h.first, h.count)).collect();
-        if keys != self.keys || self.slots.len() != points || self.first.len() != self.trees.len() {
-            self.keys = keys;
+        let key = |h: &Head| (h.a, h.b, h.first, h.count);
+        let same = heads.len() == self.keys.len()
+            && heads.par_iter().zip(&self.keys).with_min_len(PAIR_CHUNK).all(|(h, k)| key(h) == *k);
+        if !same || self.slots.len() != points || self.first.len() != self.trees.len() {
+            heads.par_iter().with_min_len(PAIR_CHUNK).map(key).collect_into_vec(&mut self.keys);
             self.layout(heads, points);
         }
         let layout = &self.layout;
