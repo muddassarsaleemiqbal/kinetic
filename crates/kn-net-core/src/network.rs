@@ -23,9 +23,13 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    /// 40 iterations.
+    /// 100 iterations, SPICE's limit for a circuit's operating point (`ITL1`; Nagel, *SPICE2*, UCB/ERL M520, 1975).
+    /// A network's first step, and a step after a switching that moves many junctions, is such an operating point
+    /// found from far away: each junction comes up a little an iteration under its step limit before Newton's
+    /// convergence turns quadratic, and in 27 of 500 random circuits that took 41 to 62 iterations (issue #45). A
+    /// step that converges stops at once, so the limit costs only the steps that need it.
     fn default() -> Self {
-        Self { max_iterations: 40 }
+        Self { max_iterations: 100 }
     }
 }
 
