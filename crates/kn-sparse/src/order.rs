@@ -16,35 +16,29 @@ pub(crate) fn minimum_degree(n: usize, pairs: &[(usize, usize)]) -> Vec<usize> {
             }
         }
     }
-    let mut done = vec![false; n];
+    // The uneliminated unknowns by (degree, index): the least degree first, the lowest index among equals, found
+    // in O(log n) instead of a scan of every unknown at every elimination (which made a 10,000-node harness's first
+    // factorisation take 150 ms).
+    let mut queue: BTreeSet<(usize, usize)> = adj.iter().enumerate().map(|(i, s)| (s.len(), i)).collect();
     let mut order = Vec::with_capacity(n);
-    for _ in 0..n {
-        // The uneliminated unknown of least degree, lowest index first.
-        let mut best: Option<(usize, usize)> = None;
-        for (i, s) in adj.iter().enumerate() {
-            if done.get(i).copied().unwrap_or(true) {
-                continue;
-            }
-            if best.is_none_or(|(_, d)| s.len() < d) {
-                best = Some((i, s.len()));
-            }
-        }
-        let Some((v, _)) = best else { break };
+    while let Some((_, v)) = queue.pop_first() {
         let neighbours: Vec<usize> = adj.get(v).map(|s| s.iter().copied().collect()).unwrap_or_default();
         // Eliminating v joins its neighbours into a clique.
         for &a in &neighbours {
             if let Some(s) = adj.get_mut(a) {
+                queue.remove(&(s.len(), a));
                 s.remove(&v);
                 s.extend(neighbours.iter().copied().filter(|&b| b != a));
+                queue.insert((s.len(), a));
             }
         }
         if let Some(s) = adj.get_mut(v) {
             s.clear();
         }
-        if let Some(d) = done.get_mut(v) {
-            *d = true;
-        }
         order.push(v);
     }
     order
 }
+
+#[cfg(test)]
+mod tests;
