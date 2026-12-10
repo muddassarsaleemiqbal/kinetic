@@ -14,6 +14,7 @@ use rayon::prelude::*;
 
 use super::World;
 use super::contact::MARGIN;
+use super::now::Now;
 
 /// Grid cell size, in metres.
 const CELL: f64 = 2.0;
@@ -259,8 +260,8 @@ fn merge<T: Copy + Ord>(a: &[T], b: &[T]) -> Vec<T> {
 
 impl World {
     /// A body's bounds, grown by the margin and by how far it can move this step.
-    fn bounds_of(&self, body: usize) -> Option<Bounds> {
-        let (b, now) = (self.bodies.get(body)?, self.now(body));
+    fn bounds_of(&self, body: usize, now: &Now) -> Option<Bounds> {
+        let b = self.bodies.get(body)?;
         let pose = now.pose?;
         let speed = if now.awake { now.speed() } else { 0.0 };
         let r = DMat3::from_quat(pose.rotation);
@@ -274,36 +275,43 @@ impl World {
         self.now(body).awake
     }
 
-    /// Looks at the bodies that may have moved (every body when one was added or moved by hand, else the awake
-    /// ones), keeps their bounds, and gives those that left their enlarged boxes new ones.
-    fn refresh_bounds(&self, broad: &mut Broad) {
+    /// Reads every body's pose and motion for the step (`World::now`) and, in the same pass, looks at the bodies
+    /// that may have moved (every body when one was added or moved by hand, else the awake ones), keeps their
+    /// bounds, and gives those that left their enlarged boxes new ones.
+    fn refresh_bounds(&mut self, broad: &mut Broad) {
         let n = self.bodies.len();
         let all = broad.moves != self.moves || broad.fat.len() != n;
         broad.tight.resize(n, None);
         broad.fat.resize(n, None);
         broad.moves = self.moves;
-        // Each looked-at body's bounds kept in place, and those that left its enlarged box gathered in order, on the
-        // thread pool.
+        let mut now = core::mem::take(&mut self.now);
+        now.resize(n, Now::default());
+        // Each body read, each looked-at body's bounds kept in place, and those that left its enlarged box gathered
+        // in order, on the thread pool.
+        let world: &Self = self;
         let fat = &broad.fat;
         let moved: Vec<(usize, Option<Bounds>)> = broad
             .tight
             .par_iter_mut()
+            .zip(&mut now)
             .enumerate()
             .with_min_len(CHUNK)
-            .filter_map(|(b, slot)| {
-                if !all && !self.awake_body(b) {
+            .filter_map(|(b, (slot, now))| {
+                *now = world.now_of(b);
+                if !all && !now.awake {
                     return None;
                 }
-                let now = self.bounds_of(b);
-                *slot = now;
-                let escaped = match (now, fat.get(b).and_then(Option::as_ref)) {
-                    (Some(now), Some(fat)) => !fat.contains(&now),
+                let bounds = world.bounds_of(b, now);
+                *slot = bounds;
+                let escaped = match (bounds, fat.get(b).and_then(Option::as_ref)) {
+                    (Some(bounds), Some(fat)) => !fat.contains(&bounds),
                     (None, None) => false,
                     _ => true,
                 };
-                escaped.then(|| (b, now.map(|t| t.grown(FAT))))
+                escaped.then(|| (b, bounds.map(|t| t.grown(FAT))))
             })
             .collect();
+        self.now = now;
         if !moved.is_empty() {
             crate::profile::phase("broad.update", || broad.update(&moved));
         }

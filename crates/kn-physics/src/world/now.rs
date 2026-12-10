@@ -4,13 +4,9 @@
 //! 40,000 pairs' worth a step. Nothing in the list changes during the step's detection phases, which read it.
 
 use kn_math::DVec3;
-use rayon::prelude::*;
 
 use super::{Place, World};
 use crate::pose::Pose;
-
-/// Bodies per task when gathering.
-const CHUNK: usize = 256;
 
 /// A body at the step's start.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -35,15 +31,8 @@ impl Now {
 }
 
 impl World {
-    /// Reads every body's pose and motion for the step.
-    pub(crate) fn gather_now(&mut self) {
-        let mut now = core::mem::take(&mut self.now);
-        now.resize(self.bodies.len(), Now::default());
-        now.par_iter_mut().enumerate().with_min_len(CHUNK).for_each(|(b, slot)| *slot = self.now_of(b));
-        self.now = now;
-    }
-
-    fn now_of(&self, body: usize) -> Now {
+    /// A body read from its tree (the broad phase reads every body so, `World::refresh_bounds`).
+    pub(super) fn now_of(&self, body: usize) -> Now {
         let Some(b) = self.bodies.get(body) else { return Now::default() };
         let reach = b.shape.local_half_extents().length();
         match b.place {

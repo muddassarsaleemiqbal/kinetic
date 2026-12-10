@@ -24,7 +24,6 @@ const TREE_CHUNK: usize = 64;
 
 impl World {
     pub(crate) fn step_once(&mut self) {
-        phase("now", || self.gather_now());
         let pairs = phase("broad", || self.broad_phase());
         phase("narrow", || self.narrow_phase(&pairs));
         // Nothing asleep, nothing to wake: a settling pile is all awake until its islands fall asleep together.
