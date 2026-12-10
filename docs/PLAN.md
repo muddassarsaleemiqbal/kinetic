@@ -6,7 +6,7 @@ The owner's brief: the same game, rebuilt from scratch, far better in every way.
 the best looking and the fastest, with building and playing both better and a much bigger, better map. It must be
 built so that it does not repeat the first game's mistakes.
 
-This plan has sixteen parts:
+This plan has seventeen parts:
 1. What the first game taught us (the mistakes, with evidence).
 2. The rules that prevent each one.
 3. "1000x better", made measurable.
@@ -23,6 +23,7 @@ This plan has sixteen parts:
 14. See everything flow and move: no magic, anywhere.
 15. Parts: the best possible design.
 16. The body designer: free-flowing, curved bodies made in the game.
+17. The core stress gate: the biggest creations, at full speed, before anything else.
 
 ---
 
@@ -988,4 +989,93 @@ A hull's buoyancy and an aircraft's drag come from its drawn shape too.
   - crash it.
 - **The vertical slice (Phase 3):** the Pickup's body is made in the body designer.
 - **Phase 5:** a sports car joins the ready-builts.
+
+---
+
+## 17. The core stress gate: the biggest creations, at full speed, before anything else (owner, 2026-12-10)
+
+The owner's words: "Until the core physics and simulation is really polished, don't move to the next things. In the
+previous game we built the crane and the fps dropped quite a lot, also on very big electrical or other solvers. This
+time optimise everything to the max with the most complex and biggest creations, like really big electrical
+circuits, hydraulics and other physics. Once we are sure it is optimised to the max, then move forward. And ensure no
+bugs remain."
+
+The first game measured the crane only after building it: 20 fps, and an 18.7 ms main-thread frame. This time the
+core is measured against creations bigger than any we plan to ship, before a single catalogue part exists.
+
+### 17.1 The rule
+
+**Nothing after the simulation core starts until every scene below meets its budget, every bug found is fixed, and
+the agent player has played the stress lab clean.** This gate is part of Phase 1's exit criteria, and it is re-run
+whenever a core system changes. A budget is never loosened to pass. It changes only when the owner says so.
+
+### 17.2 The monster scenes
+
+They are built in code as benches and as an in-game **stress lab**, where the performance overlay shows each budget
+live. They are deliberately bigger than anything we plan to ship:
+1. **One monster machine:** a crane-scale articulated machine with 1,000 bodies and 1,200 joints, including loops:
+   - a six-section telescopic boom, outriggers and a slewing ring;
+   - a 200-link rope with hook block and a slung load;
+   - 30 hydraulic cylinders and 10 winches.
+2. **A fleet:** 20 monster machines working at once, and 100 pickup-scale vehicles (150 bodies, a 300-node harness
+   each) at once.
+3. **A huge DC harness:** 10,000 nodes and 20,000 elements: lamps, diodes, motors, relays and fuses. Switches toggle
+   every frame.
+4. **A town grid:** a 5,000-bus three-phase AC network, unbalanced, with transformers, protection and faults.
+5. **Big hydraulics:** a machine with 40 cylinders, 100 valves and 500 hose segments, plus accumulators. Stiff: short
+   hoses and a real bulk modulus.
+6. **Everything at once:** all of the above in one world, coupled, at the 240 Hz step.
+7. **A collapse:** a 2,000-member structure breaking in a cascade.
+
+### 17.3 The budgets
+
+They are measured on the owner's Mac (M4, 16 GB), in the installed build, with the machine's load stated. Simulation
+time is per rendered frame at 60 fps, all substeps included. It leaves the renderer the rest of the 16.7 ms frame.
+
+| Scene | Average | Worst |
+|---|---|---|
+| One monster machine | ≤ 1.0 ms | ≤ 2 ms |
+| 20 monster machines, or 100 pickup-scale vehicles | ≤ 6 ms | ≤ 9 ms |
+| 10,000-node DC harness, switching | ≤ 0.5 ms a step | no frame over 16.7 ms on a switch or a blown fuse |
+| 5,000-bus AC grid, with a fault | ≤ 1 ms a step | no frame over 16.7 ms when a breaker trips |
+| Big hydraulics at 240 Hz | ≤ 0.3 ms a step | stable, conserving to 1e-12 |
+| Everything at once | ≤ 8 ms | ≤ 12 ms; no frame over 16.7 ms |
+| The collapse | ≤ 6 ms | no frame over 33 ms |
+| 10,000 loose bodies settling (Phase 1a) | ≤ 4 ms a step | ≤ 8 ms |
+
+**Scaling:** each scene is also measured at 1×, 2×, 4× and 8× its size. The cost must grow close to linearly, so a
+creation twice as big costs about twice as much, never four times.
+
+### 17.4 No bugs remain
+
+- **Fuzzing:** random networks and machines are run for hours: floating nodes, zero-length parts, stiffness ratios
+  of 1e9, singular circuits and broken loops. They must never panic, produce NaN or explode. Each failure becomes a
+  failing test, then a fix.
+- **Soak:** everything-at-once runs for four hours with memory flat, no drift in conserved quantities, and frame
+  times steady.
+- **Determinism:** every scene is bit-identical at 1 thread and at all threads.
+- **The agent player** plays the stress lab and every other lab clean, with zero open issues.
+
+### 17.5 How the speed is found
+
+Profile first (Tracy and the overlay), then fix what the profile shows. The known levers:
+- **Networks:**
+  - fill-reducing ordering (AMD) and supernodal factorisation;
+  - factorisation reused while the topology holds, and low-rank updates when a switch or fuse changes it, never a
+    full refactor in a frame;
+  - independent sub-networks solved in parallel;
+  - Jacobian reuse in Newton.
+- **Multibody:**
+  - articulated trees in parallel;
+  - loop and limit rows solved in blocks;
+  - wide-lane contacts.
+- **Coupling:** the coupling between them is never per element per substep where a block will do.
+- **Data and threads:** data laid out for the cache, and work spread across all cores, deterministically.
+
+### 17.6 In the roadmap
+
+- **Phase 1:** the stress gate for the physics and network solvers is run now, before terrain.
+- **Terrain (Phase 1c):** it is built against its own monster scenes from the start: an excavator digging a 100 m
+  trench, and 100 vehicles in mud.
+- **Before Phase 2:** the whole gate is run once more across all three solvers together.
 
