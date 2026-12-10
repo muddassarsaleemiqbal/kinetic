@@ -75,10 +75,11 @@ impl Scene<'_> {
             }
         });
         let blocks = phase("sub.blocks", || self.blocks_for(&rows));
+        let clusters = phase("sub.clusters", || self.contact_clusters(&rows));
         self.lone_begin(first);
         self.lone_hand_out(true);
         phase("sub.warm", || self.warm_start(&rows));
-        phase("sub.biased", || self.sweep(&mut rows, &blocks, true));
+        phase("sub.biased", || self.sweep(&mut rows, (&blocks, &clusters), true));
         self.lone_take_back(true);
         self.lone_push();
         let statics = self.statics;
@@ -94,7 +95,7 @@ impl Scene<'_> {
         self.lone_take_back(false);
         self.lone_settle();
         self.lone_hand_out(true);
-        phase("sub.relax", || self.sweep(&mut rows, &blocks, false));
+        phase("sub.relax", || self.sweep(&mut rows, (&blocks, &clusters), false));
         self.lone_take_back(true);
         for &ti in &self.lone.general_trees {
             if let Some(t) = self.trees.get_mut(ti)

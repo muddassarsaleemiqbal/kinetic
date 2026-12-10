@@ -6,6 +6,7 @@ use kn_body::profile::phase;
 use kn_math::det::{clamp, max};
 
 use super::block::Block;
+use super::cluster::Clusters;
 use super::rows::{CONTACT_DAMPING, CONTACT_HERTZ, Kind, NO_FAST, Owner, Row, Side};
 use crate::Scene;
 use kn_articulation::{Source, Tree};
@@ -209,7 +210,7 @@ impl Scene<'_> {
     /// One sweep over the rows, with position correction (`bias`) or without (relaxing): the contacts by
     /// projected Gauss-Seidel, then the joint rows exactly, block by block, so a gear train ends each sweep in
     /// mesh.
-    pub(crate) fn sweep(&mut self, rows: &mut [Row], blocks: &[Block], bias: bool) {
+    pub(crate) fn sweep(&mut self, rows: &mut [Row], (blocks, clusters): (&[Block], &Clusters), bias: bool) {
         let h = self.substep();
         let contact_hertz = kn_math::det::min(CONTACT_HERTZ, 0.25 / h);
         let contact = Soft::new(contact_hertz, CONTACT_DAMPING, h);
@@ -224,7 +225,7 @@ impl Scene<'_> {
         }
         for i in first_contact..rows.len() {
             let Some(row) = rows.get(i).copied() else { continue };
-            if row.mass == 0.0 {
+            if row.mass == 0.0 || clusters.member.get(i).copied().unwrap_or(false) {
                 continue;
             }
             let idle = row.lambda == 0.0 && row.mass.is_nan();
@@ -268,8 +269,24 @@ impl Scene<'_> {
                 r.lambda = new;
             }
         }
+        phase("sweep.clusters", || self.solve_clusters(rows, clusters, (bias, contact), &mut touched));
         phase("sweep.blocks", || self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_slice())));
         self.flush_trees();
+        if std::env::var_os("KN_CDBG").is_some() {
+            let (mut n, mut f, mut cmin, mut held, mut active) = (0, 0.0, f64::INFINITY, 0.0, 0);
+            for i in first_contact..rows.len() {
+                let Some(row) = rows.get(i).copied() else { continue };
+                if let Kind::Normal { .. } = row.kind {
+                    n += 1;
+                    f += row.lambda / h;
+                    held += row.held / h;
+                    if row.lambda > 0.0 { active += 1; }
+                    let s = self.separation(&row.kind).0;
+                    cmin = kn_math::det::min(cmin, s);
+                }
+            }
+            eprintln!("    sweep bias {bias}: normals {n} active {active} force {f:.0} held {held:.0} min sep {cmin:.4}");
+        }
     }
 
     /// Keeps each row's impulse for the next substep and step.
