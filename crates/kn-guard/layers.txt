@@ -1,0 +1,50 @@
+# The workspace's layers (plan, section 19.2), checked by kn-guard's test on every `just ci`.
+#
+# A crate may depend (normal, dev or build) only on a crate of a strictly lower rank, in its own group or a group
+# its group uses. Only the groups marked `bevy` may depend on Bevy. Every workspace crate is listed here, and
+# everything listed must be a workspace crate. A new crate gets a line; a new edge that fails is a design question,
+# not a table edit.
+#
+# group NAME uses GROUP... [bevy]
+group foundation uses
+group physics uses foundation
+group networks uses foundation
+group couple uses foundation physics networks
+group game uses foundation physics networks couple bevy
+group app uses foundation physics networks couple game bevy
+group tool uses foundation
+
+# crate GROUP RANK
+kn-units foundation 0
+kn-agent foundation 0
+kn-math foundation 1
+kn-sparse foundation 2
+kn-geom foundation 2
+
+kn-body physics 10
+kn-structure physics 11
+kn-contact physics 11
+kn-articulation physics 12
+kn-constraint physics 13
+kn-physics physics 14
+
+kn-net-core networks 10
+kn-net-protection networks 10
+kn-net-heat networks 11
+kn-net-dc networks 12
+kn-net-ac networks 12
+kn-net-fluid networks 12
+kn-net networks 13
+
+kn-couple couple 20
+
+kn-shell game 30
+kn-agent-host game 30
+kn-flowview game 31
+kn-lab-physics game 32
+kn-lab-networks game 32
+
+kinetic app 40
+
+kn-play tool 40
+kn-guard tool 40
