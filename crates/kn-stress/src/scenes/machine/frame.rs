@@ -121,11 +121,33 @@ pub(super) fn boom(
     let mut sheaves = [prev; 2];
     for (slot, (radius, lift, z)) in sheaves.iter_mut().zip([(0.45, 0.5, 0.0), (0.35, 0.45, 0.45)]) {
         let at = tip + up * lift + DVec3::Z * z;
-        let sheave = rig.part(cylinder(radius, 0.15), Material::STEEL, at, along(DVec3::Z));
-        rig.joint(JointKind::Hinge { limits: None }, prev, sheave, at, DVec3::Z)?;
-        *slot = sheave;
+        *slot = sheave(rig, prev, at, radius)?;
     }
     Some((prev, tip, sheaves))
+}
+
+/// A sheave's groove: its width, m, for the 20 mm hoist rope (40 mm across) with 5 mm each side, and its flanges'
+/// height above the groove's root and their thickness. A rope sheave's groove holds the rope in its plane: ISO 4309
+/// and the usual practice (Feyrer, *Wire Ropes*, 2nd ed., 2015, section 5.4) give a groove radius of 0.53 to 0.55
+/// times the rope's diameter, flanges at least 1.5 diameters deep. A flat rim 150 mm wide let the rope's links, spun by
+/// friction about their own axes, walk sideways off it.
+const GROOVE: f64 = 0.05;
+const FLANGE_DEPTH: f64 = 0.06;
+const FLANGE_THICKNESS: f64 = 0.02;
+
+/// A grooved sheave of root `radius` hinged to `parent` at `at` about z: the groove's root, and a flange welded to each
+/// side of it.
+fn sheave(rig: &mut Rig<'_>, parent: BodyId, at: DVec3, radius: f64) -> Option<BodyId> {
+    let root = rig.part(cylinder(radius, GROOVE), Material::STEEL, at, along(DVec3::Z));
+    rig.joint(JointKind::Hinge { limits: None }, parent, root, at, DVec3::Z)?;
+    for side in [-1.0, 1.0] {
+        let face = at + DVec3::Z * (side * GROOVE / 2.0);
+        let centre = face + DVec3::Z * (side * FLANGE_THICKNESS / 2.0);
+        let flange =
+            rig.part(cylinder(radius + FLANGE_DEPTH, FLANGE_THICKNESS), Material::STEEL, centre, along(DVec3::Z));
+        rig.joint(JointKind::Fixed, root, flange, face, DVec3::Z)?;
+    }
+    Some(root)
 }
 
 /// A pinned cylinder from point `p` on `parent` to point `q` on `child`: a barrel hinged at `p`, a rod sliding in

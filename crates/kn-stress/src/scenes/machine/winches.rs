@@ -1,9 +1,9 @@
-//! The winches: each a drum on a hinge turned by its hydraulic motor, its rope laid over the drum and, for the
-//! main and auxiliary hoists, over the boom-tip sheaves. The main hook carries a load on four slings (three of
-//! them close loops); the tag winches each hang a small weight.
+//! The winches: each a drum on a hinge turned by its hydraulic motor (the hoists' through a planetary gearbox), its
+//! rope laid over the drum and, for the main and auxiliary hoists, over the boom-tip sheaves. The main hook carries a
+//! load on four slings (three of them close loops); the tag winches each hang a small weight.
 
 use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyId, JointKind, Material};
+use kn_physics::{BodyId, CouplingDesc, JointKind, Material};
 
 use super::frame::{Frame, ROPE_CLEAR};
 use super::rope::{arc, lay, over_tops};
@@ -26,13 +26,25 @@ struct Hoist {
     cc: f64,
     /// Where the rope's free end hangs, m above the machine's origin.
     end_height: f64,
+    /// Where the motor sits beside the drum, along z from its centre, m.
+    motor_side: f64,
 }
+
+/// A hoist's planetary gearbox ratio: a crane winch's motor turns its drum through a reduction of 20:1 to 60:1, so a
+/// motor of a few hundred cc a revolution gives the drum thousands (Rexroth GFT winch gearboxes; Liebherr's hoist
+/// winches). Its motor's displacement is the hoist's own over this.
+const GEARBOX: f64 = 30.0;
 
 /// Lays a hoist: its drum and motor, its rope over its sheave; returns the rope's free end and last link.
 fn hoist(rig: &mut Rig<'_>, acts: &mut Vec<Act>, upper: BodyId, h: &Hoist) -> Option<(BodyId, DVec3)> {
     let drum = rig.part(cylinder(h.drum_radius, 0.8), Material::STEEL, h.drum_at, along(DVec3::Z));
     let joint = rig.joint(JointKind::Hinge { limits: None }, upper, drum, h.drum_at, DVec3::Z)?;
-    acts.push(Act::motor(joint, h.cc, 6.0));
+    // The motor's rotor beside the drum, turning it through a planetary gearbox of `GEARBOX`:1 (a coupling).
+    let rotor_at = h.drum_at + DVec3::Z * h.motor_side;
+    let rotor = rig.part(cylinder(0.05, 0.2), Material::STEEL, rotor_at, along(DVec3::Z));
+    let shaft = rig.joint(JointKind::Hinge { limits: None }, upper, rotor, rotor_at, DVec3::Z)?;
+    rig.world.add_coupling(&CouplingDesc { terms: vec![(joint, GEARBOX), (shaft, 1.0)] }).ok()?;
+    acts.push(Act::motor(shaft, h.cc / GEARBOX, 6.0));
     let (ra, rb) = (h.drum_radius + ROPE_CLEAR, h.sheave_radius + ROPE_CLEAR);
     let (t1, _, angle) = over_tops(h.drum_at, ra, h.sheave_at, rb);
     let mut path = vec![t1];
@@ -61,9 +73,12 @@ pub(super) fn hoists(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, shea
         sheave_at: rig.world.pose(*sheaves.first()?)?.position,
         sheave_radius: 0.45,
         links: 200,
-        cc: 6000.0,
+        // 12 L a drum revolution: the 4.6 t load and its hook on a 0.36 m lay hold at about 95 bar, well under the
+        // relief's 160 bar and the counterbalance valves' 210 bar (at 6 L they needed 190 bar and paid out).
+        cc: 12000.0,
         // The load's underside 1.5 m off the ground.
         end_height: frame.origin.y + 3.6,
+        motor_side: -0.6,
     };
     let (last, end) = hoist(rig, acts, frame.upper, &main)?;
     hook_and_load(rig, last, end)?;
@@ -75,9 +90,13 @@ pub(super) fn hoists(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, shea
         links: 130,
         cc: 3000.0,
         end_height: frame.origin.y + 4.5,
+        motor_side: 0.6,
     };
     let (last, end) = hoist(rig, acts, frame.upper, &aux)?;
-    let hook = rig.loose(cuboid(0.25, 0.3, 0.2), Material::STEEL, end - DVec3::Y * 0.15, DQuat::IDENTITY);
+    // An overhaul weight, 1.2 t of steel: the rope's own drum-side span (40 mm, 9.9 kg/m over 15 m) pulls rope over
+    // the sheave until its sag balances the hook's side, and a 118 kg hook was hauled 1.6 m up by it. A crane's
+    // auxiliary line carries a ball heavy enough to overhaul its rope for that reason; it holds at about 90 bar.
+    let hook = rig.loose(cuboid(0.5, 0.6, 0.5), Material::STEEL, end - DVec3::Y * 0.3, DQuat::IDENTITY);
     rig.joint(JointKind::Ball, last, hook, end, DVec3::Y)?;
     Some(())
 }

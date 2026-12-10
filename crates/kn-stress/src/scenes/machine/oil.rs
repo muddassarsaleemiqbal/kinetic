@@ -1,10 +1,12 @@
 //! The machine's network: a battery, a soft-starting chopper and two DC motors, each on a shaft with two pumps;
 //! each pump feeds a stack of tandem-centre valves in series (each valve's tank port is the next one's pressure
 //! port, so a centred valve passes the oil on), every valve's A and B lines run in hose segments to its cylinder or
-//! motor, and the last valve returns to the tank.
+//! motor through a counterbalance valve on each port, and the last valve returns to the tank.
 
 use kn_net::dc::{Battery, Chopper, DcMotor};
-use kn_net::fluid::{Cylinder, DirectionalValve, HYDRAULIC_OIL, HydraulicMotor, Pump, Relief, Tank};
+use kn_net::fluid::{
+    Counterbalance, Cylinder, DirectionalValve, HYDRAULIC_OIL, HydraulicMotor, Pump, Relief, Tank, Volume,
+};
 use kn_net::{Domain, Handle, Network, Node};
 use kn_physics::JointId;
 use kn_units::{
@@ -74,19 +76,36 @@ pub(super) fn build(acts: &[Act], rotors: [JointId; 2]) -> Oil {
     Oil { coupled: c, valves, chopper }
 }
 
-/// One actuator: its valve between `p` and `t`, its two lines in hose segments, and the cylinder or motor.
+/// A winch motor's port passages and its counterbalance valve's cavity on each side, m³ (20 cc).
+const MOTOR_PORT: f64 = 2e-5;
+
+/// One actuator: its valve between `p` and `t`, its two lines in hose segments to a counterbalance valve on each of
+/// the actuator's ports (each piloted from the other line), and the cylinder or motor. The counterbalance valves sit
+/// on the ports, as real ones are screwed into the cylinder or the motor, so the oil they hold is the actuator's own,
+/// not the hoses': a held load sinks only by that oil's compression, never by a spool's leak.
 fn actuator(c: &mut Coupled<f64>, [p, t]: [Node; 2], act: &Act) -> Handle<DirectionalValve> {
     let oil = HYDRAULIC_OIL;
     let mut node = || c.net.node(Domain::Hydraulic);
-    let (a, b, ca, cb) = (node(), node(), node(), node());
+    let (a, b, va, vb, ca, cb) = (node(), node(), node(), node(), node(), node());
     let big = match act.drive {
         Drive::Cylinder { bore, .. } => bore >= 0.1,
-        Drive::Motor { cc } => cc >= 200.0,
+        Drive::Motor { cc } => cc >= 100.0,
     };
-    let (area, bore) = if big { (1.2e-4, 0.016) } else { (2.5e-5, 0.01) };
+    let (area, bore, rated) = if big { (1.2e-4, 0.016, 150.0) } else { (2.5e-5, 0.01, 40.0) };
     let valve = c.net.add(DirectionalValve::new([p, t, a, b], SquareMeters::new(area), oil));
-    hose(&mut c.net, (a, ca), (bore, act.hose, 2), oil);
-    hose(&mut c.net, (b, cb), (bore, act.hose, 2), oil);
+    hose(&mut c.net, (a, va), (bore, act.hose, 2), oil);
+    hose(&mut c.net, (b, vb), (bore, act.hose, 2), oil);
+    // Set at 1.3 times the highest working pressure, the relief's 160 bar, with a 4.5:1 pilot ratio on a cylinder and
+    // 3:1 on a winch's motor (Sun Hydraulics' guidance for a stable load and for an overrunning one).
+    let ratio = match act.drive {
+        Drive::Cylinder { .. } => 4.5,
+        Drive::Motor { .. } => 3.0,
+    };
+    let rated = CubicMetersPerSecond::from_liters_per_minute(rated);
+    let setting = Pascals::from_bar(210.0);
+    let poppet = SquareMeters::new(area);
+    c.net.add(Counterbalance::new([va, ca, vb], setting, ratio, poppet, rated, oil));
+    c.net.add(Counterbalance::new([vb, cb, va], setting, ratio, poppet, rated, oil));
     match act.drive {
         Drive::Cylinder { bore, rod, stroke } => {
             let cyl = Cylinder::new(ca, cb, Meters::new(bore), Meters::new(rod), Meters::new(stroke), oil);
@@ -97,6 +116,12 @@ fn actuator(c: &mut Coupled<f64>, [p, t]: [Node; 2], act: &Act) -> Handle<Direct
             let d = CubicMetersPerRadian::from_cc_per_rev(cc);
             let h = c.net.add(HydraulicMotor::new(ca, cb, d, 0.92, 0.02, Pascals::from_bar(250.0), 20.0));
             c.link(act.joint, h);
+            // Each side's oil between the counterbalance valve and the motor: half its working chambers plus the
+            // valve block's passages. A cylinder keeps its chambers' oil itself; a motor does not, and without it
+            // the two ports' level between two seated valves was set only by their seat leakage.
+            let side = CubicMeters::new(cc * 1e-6 / 2.0 + MOTOR_PORT);
+            c.net.add(Volume::new(ca, side, oil));
+            c.net.add(Volume::new(cb, side, oil));
         }
     }
     valve

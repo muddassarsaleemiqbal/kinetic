@@ -9,6 +9,11 @@ use super::frame::{Frame, pinned, ram};
 use super::spec::Act;
 use crate::rig::{Rig, along, cuboid};
 
+/// The arms' cylinders' bore and rod, m: sized so the outstretched arm's moment about its base, about 25 kN·m, needs
+/// under 160 bar on a 0.45 m lever (an 80 mm bore needed 230 bar, past the relief).
+const ARM_BORE: f64 = 0.125;
+const ARM_ROD: f64 = 0.07;
+
 /// The segments' lengths, m, and each one's lean from the last, rad.
 const SEGMENTS: [(f64, f64); 4] = [(1.6, 0.25), (1.4, 0.6), (1.2, 0.6), (1.0, 0.5)];
 
@@ -40,7 +45,7 @@ fn arm(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, base: DVec3) -> Op
         rig.joint(JointKind::Hinge { limits }, parent, segment, joint_at, DVec3::Z)?;
         let p = joint_at - parent_dir * 0.5 + side * 0.18;
         let q = joint_at + dir * 0.45 + side * 0.18;
-        pinned(rig, acts, (parent, segment), (p, q), (0.08, 0.05, 4.0))?;
+        pinned(rig, acts, (parent, segment), (p, q), (ARM_BORE, ARM_ROD, 4.0))?;
         parent = segment;
         parent_dir = dir;
         last = segment;
