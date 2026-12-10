@@ -131,6 +131,23 @@ impl<S: Scalar> Network<S> {
         self.x.get(node.0).copied().unwrap_or(S::ZERO)
     }
 
+    /// Every node but the reference, in the order they were made.
+    pub fn nodes(&self) -> impl Iterator<Item = Node> + '_ {
+        (1..self.domains.len()).map(Node)
+    }
+
+    /// Nodes other than the reference.
+    #[must_use]
+    pub fn node_count(&self) -> usize {
+        self.domains.len().saturating_sub(1)
+    }
+
+    /// Elements.
+    #[must_use]
+    pub fn element_count(&self) -> usize {
+        self.elements.len()
+    }
+
     /// A node's domain.
     #[must_use]
     pub fn domain(&self, node: Node) -> Option<Domain> {

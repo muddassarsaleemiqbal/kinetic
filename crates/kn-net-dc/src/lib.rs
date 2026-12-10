@@ -6,17 +6,21 @@
 mod battery;
 mod cable;
 mod chopper;
+mod diode;
 mod fuse;
 mod lamp;
 mod motor;
+mod relay;
 mod resistor;
 
 pub use battery::Battery;
 pub use cable::Cable;
 pub use chopper::Chopper;
+pub use diode::Diode;
 pub use fuse::Fuse;
 pub use lamp::Lamp;
 pub use motor::DcMotor;
+pub use relay::Relay;
 pub use resistor::{Resistor, Switch};
 
 #[cfg(test)]

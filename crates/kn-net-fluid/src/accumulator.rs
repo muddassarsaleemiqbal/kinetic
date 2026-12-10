@@ -1,0 +1,85 @@
+//! A gas-charged (bladder or piston) accumulator: a gas volume `V₀` precharged to absolute pressure `p₀` is
+//! squeezed by the oil let in, polytropically, `p Vₙ = const`, so above its precharge it holds
+//! `V_oil = V₀ (1 − (p₀/p)^(1/n))` (absolute pressures; Esposito, *Fluid Power with Applications*, 7th ed.,
+//! section 7.10; ISO 6806). Nitrogen squeezed in a working cycle is near adiabatic, `n = 1.4`. Below its precharge
+//! it is empty, exactly; the change is smoothed by a quadratic over ±0.5 bar so Newton's method sees a continuous
+//! slope. Like a chamber, it
+//! keeps the oil it holds as its state, so its backward-Euler step neither makes nor loses oil.
+
+use kn_units::{CubicMeters, Pascals};
+
+use kn_net_core::stamp::{at, shunt};
+use kn_net_core::{Ctx, Element, Node};
+
+/// A standard atmosphere, Pa (ISO 2533): gauge zero.
+const ATMOSPHERE: f64 = 101_325.0;
+/// Nitrogen's polytropic exponent in a working cycle (adiabatic).
+const EXPONENT: f64 = 1.4;
+/// The width over which it starts to fill at its precharge, Pa.
+const KNEE: f64 = 5e4;
+
+/// A gas-charged accumulator at a node.
+#[derive(Clone, Debug)]
+pub struct Accumulator {
+    terminals: [Node; 1],
+    gas: f64,
+    precharge: f64,
+    /// The oil held at the last commit, m³.
+    held: f64,
+}
+
+impl Accumulator {
+    /// An accumulator of gas volume `gas` precharged to `precharge` (gauge), empty.
+    #[must_use]
+    pub fn new(node: Node, gas: CubicMeters, precharge: Pascals) -> Self {
+        Self { terminals: [node], gas: gas.value(), precharge: precharge.value() + ATMOSPHERE, held: 0.0 }
+    }
+
+    /// The oil it holds at gauge pressure `p`, and its derivative in `p`.
+    fn oil(&self, p: f64) -> (f64, f64) {
+        // The gas's pressure is the oil's once it is above the precharge: a smooth max(p_abs, p₀).
+        let (over, slope) = ramp(p + ATMOSPHERE - self.precharge);
+        let gas_p = self.precharge + over;
+        let ratio = libm::pow(self.precharge / gas_p, 1.0 / EXPONENT);
+        let held = self.gas * (1.0 - ratio);
+        // d/dp of V₀ (1 − (p₀/g)^(1/n)) = V₀ (p₀/g)^(1/n) / (n g) · dg/dp.
+        (held, self.gas * ratio / (EXPONENT * gas_p) * slope)
+    }
+
+    /// The oil it holds at the last commit.
+    #[must_use]
+    pub fn contents(&self) -> CubicMeters {
+        CubicMeters::new(self.held)
+    }
+}
+
+/// A C¹ ramp: zero below `−KNEE`, `x` above `KNEE`, the quadratic `(x + KNEE)² / 4 KNEE` between; and its slope.
+fn ramp(x: f64) -> (f64, f64) {
+    if x <= -KNEE {
+        (0.0, 0.0)
+    } else if x >= KNEE {
+        (x, 1.0)
+    } else {
+        ((x + KNEE) * (x + KNEE) / (4.0 * KNEE), (x + KNEE) / (2.0 * KNEE))
+    }
+}
+
+impl Element<f64> for Accumulator {
+    fn terminals(&self) -> &[Node] {
+        &self.terminals
+    }
+
+    fn nonlinear(&self) -> bool {
+        true
+    }
+
+    fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        let (now, slope) = self.oil(at(v, 0));
+        let dt = ctx.dt.value();
+        shunt(flows, jac, 1, 0, (now - self.held) / dt, slope / dt);
+    }
+
+    fn commit(&mut self, _: &Ctx, v: &[f64]) {
+        self.held = self.oil(at(v, 0)).0;
+    }
+}

@@ -4,11 +4,13 @@
 //! Part of the networks layer (plan, section 19.2). It depends only on `kn-net-core`, `kn-units`, `kn-math` and
 //! `libm`. No Bevy.
 
+mod accumulator;
 mod burner;
 mod compress;
 mod cylinder;
 mod hose;
 mod liquid;
+mod motor;
 mod orifice;
 mod pump;
 mod tank;
@@ -16,10 +18,12 @@ mod valve;
 mod valves;
 mod volume;
 
+pub use accumulator::Accumulator;
 pub use burner::Burner;
 pub use cylinder::Cylinder;
 pub use hose::Hose;
 pub use liquid::{COOLANT, DIESEL, Fluid, HYDRAULIC_OIL};
+pub use motor::HydraulicMotor;
 pub use orifice::Orifice;
 pub use pump::Pump;
 pub use tank::Tank;

@@ -2,7 +2,7 @@
 
 use kn_units::{Amps, Coulombs, Henries, Ohms, Radians, RadiansPerSecond, Seconds, VoltSecondsPerRadian, Volts, Watts};
 
-use crate::{Battery, DcMotor, Fuse, Lamp, Resistor, Switch};
+use crate::{Battery, DcMotor, Diode, Fuse, Lamp, Relay, Resistor, Switch};
 use kn_net_core::{Domain, Network, Node, PortDrive, PortMotion};
 
 /// `true` if `got` is within `tolerance` (a fraction) of `want`.
@@ -83,4 +83,62 @@ fn a_dc_motor_has_its_stall_torque_and_no_load_speed() {
         net.commit();
     }
     assert!(close(w, 254.4, 1e-3), "no-load speed {w} rad/s");
+}
+
+/// A 1 A rectifier (`I_s` = 1 nA, `n` = 1.5) in series with 10 Ω across the 12.72 V battery (10 mΩ). By hand,
+/// iterating `I = (E − V)/R`, `V = n V_T ln(I/I_s + 1)` with `V_T` = 25.852 mV: V = 0.81035 V, I = 1.18978 A.
+/// Reversed, it passes only its saturation current and leakage. Tolerances 0.01 % and 1 nA.
+#[test]
+fn a_diode_drops_its_shockley_voltage_and_blocks_reversed() {
+    let mut net = Network::<f64>::default();
+    let (pos, mid) = (net.node(Domain::Electric), net.node(Domain::Electric));
+    net.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(0.01), Coulombs::from_amp_hours(600.0)));
+    net.add(Resistor::new(pos, mid, Ohms::new(10.0)));
+    let diode = net.add(Diode::rectifier(mid, Node::REFERENCE));
+    net.step(DT).unwrap();
+    let d = net.get(diode).unwrap();
+    assert!(close(d.voltage().value(), 0.810_345, 1e-4), "forward drop {} V", d.voltage().value());
+    assert!(close(d.current().value(), 1.189_776, 1e-4), "forward current {} A", d.current().value());
+    let mut back = Network::<f64>::default();
+    let (pos, mid) = (back.node(Domain::Electric), back.node(Domain::Electric));
+    back.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(0.01), Coulombs::from_amp_hours(600.0)));
+    back.add(Resistor::new(pos, mid, Ohms::new(10.0)));
+    let diode = back.add(Diode::rectifier(Node::REFERENCE, mid));
+    back.step(DT).unwrap();
+    let i = back.get(diode).unwrap().current().value();
+    assert!(i.abs() < 1e-9 + 13e-12, "reverse current {i} A");
+}
+
+/// An automotive relay (85 Ω, 0.2 H coil; pull-in 75 % of 141 mA, 5 ms to operate) switched on across the battery
+/// at 240 steps a second. By hand, backward Euler on the coil (`L/Δt` = 48 Ω) gives 94.7 mA after the first step
+/// and 128.9 mA after the second (past the 105.9 mA pull-in), so the armature has been pulled for 4.17 ms at the
+/// second step's end and 8.33 ms at the third's: the contact closes there. Its 1 Ω load then shares the battery's
+/// 10 mΩ with the coil: `V = E / (1 + r (1/85 + 1/1.005))` = 12.5932 V, 12.5306 A through the contact and
+/// 148.2 mA in the coil. Opened, it releases. Tolerance 0.01 %.
+#[test]
+fn a_relay_pulls_in_after_its_operate_time_and_carries_its_load() {
+    let dt = Seconds::new(1.0 / 240.0);
+    let mut net = Network::<f64>::default();
+    let (pos, coil, load) = (net.node(Domain::Electric), net.node(Domain::Electric), net.node(Domain::Electric));
+    net.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(0.01), Coulombs::from_amp_hours(600.0)));
+    let switch = net.add(Switch::new(pos, coil));
+    let relay = net.add(Relay::automotive([coil, Node::REFERENCE, pos, load]));
+    net.add(Resistor::new(load, Node::REFERENCE, Ohms::new(1.0)));
+    net.get_mut(switch).unwrap().closed = true;
+    let mut closed_at = None;
+    for k in 1..=240 {
+        net.step(dt).unwrap();
+        if closed_at.is_none() && net.get(relay).unwrap().closed() {
+            closed_at = Some(k);
+        }
+    }
+    assert_eq!(closed_at, Some(3), "the contact closes at the third step's end");
+    let r = net.get(relay).unwrap();
+    assert!(close(r.contact_current().value(), 12.530_6, 1e-4), "load {} A", r.contact_current().value());
+    assert!(close(r.coil_current().value(), 0.148_155, 1e-4), "coil {} A", r.coil_current().value());
+    net.get_mut(switch).unwrap().closed = false;
+    for _ in 0..3 {
+        net.step(dt).unwrap();
+    }
+    assert!(!net.get(relay).unwrap().closed(), "released");
 }

@@ -29,6 +29,8 @@ pub trait Scalar:
     fn magnitude(self) -> f64;
     /// `true` if every part is finite.
     fn finite(self) -> bool;
+    /// The real and imaginary parts (a real number's second is zero).
+    fn parts(self) -> [f64; 2];
 }
 
 impl Scalar for f64 {
@@ -43,6 +45,9 @@ impl Scalar for f64 {
     fn finite(self) -> bool {
         self.is_finite()
     }
+    fn parts(self) -> [f64; 2] {
+        [self, 0.0]
+    }
 }
 
 impl Scalar for Complex {
@@ -56,5 +61,8 @@ impl Scalar for Complex {
     }
     fn finite(self) -> bool {
         self.is_finite()
+    }
+    fn parts(self) -> [f64; 2] {
+        [self.re, self.im]
     }
 }
