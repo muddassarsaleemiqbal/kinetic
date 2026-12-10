@@ -1721,6 +1721,46 @@ Features alone do not do it. The best-looking games combine:
 
 We add the passes Bevy lacks ourselves, in Rust, inside its pipeline, and offer them upstream where it helps.
 
+### 21.2a Exhaust smoke and a living engine, from the engine's real state (owner, 2026-12-11)
+
+The owner's words: "Like in the real world, when a load is put on a generator, an excavator or a crane, we see black
+smoke coming from the exhaust pipe. Same for diesel cars climbing uphill when they need torque: really high-pressure
+exhaust coming out. I want visually good-looking, realistic smoke, with the engine as well."
+
+**Smoke is an output of the engine model, never an effect switched on by a throttle.** The engine model (17.6,
+machines) computes each cylinder's air and fuel, and from them the exhaust's flow, temperature and make-up:
+- **Black smoke (soot):** a diesel makes soot when fuel outruns air. That happens when load arrives before the
+  turbocharger has spooled up (a genset taking a block load, an excavator digging in, a crane lifting, a truck pulling
+  away uphill), with a clogged air filter, a worn injector, or a smoke limiter turned up. The puff grows with the fuel
+  excess and clears as boost builds, just as a real one does.
+- **White smoke:** unburnt fuel at a cold start, and water vapour condensing in cold or damp air (thickest on a winter
+  morning, gone once warm). Coolant burning from a failed head gasket also shows white, with its sweet steam.
+- **Blue smoke:** oil burning, from worn rings, valve seals or a failing turbocharger seal.
+- **Aftertreatment changes it:** a particulate filter catches most soot, so a modern diesel in good order shows
+  little black smoke; a full filter raises back-pressure and power falls; a cracked or removed filter lets the smoke
+  through; a regeneration burns the soot off with hot, clear exhaust.
+- **Clear but visible exhaust:** high-flow exhaust under hard load as a fast, hot jet with heat shimmer, pulsing at
+  each cylinder's firing at idle; a vertical stack's rain cap lifting and chattering with the pulses.
+
+**How it is drawn:**
+- volumetric smoke lit by the sun, sky and lamps, with self-shadowing and soft edges;
+- density and colour from the soot, oil and water in the exhaust; buoyancy from its temperature; carried and torn by
+  the weather's real wind; thinning as it mixes;
+- leaving the pipe at the exhaust's real velocity, so a hard pull looks like a jet and an idle like lazy puffs;
+- soot slowly darkening the pipe's tip and the bodywork behind it.
+
+**A living engine:**
+- the engine rocks on its mounts against its torque, shudders at a cold start, settles at idle and kicks at a hard
+  load step; you see it through an open bonnet and feel it in the cab camera (22.3);
+- fans, belts and pulleys turn at their real speeds; the exhaust manifold and turbocharger glow under sustained load
+  (14.4a); heat haze rises from the bonnet and stacks;
+- the sound follows the same state (22.1): the turbocharger spooling, the note dropping under load, the governor
+  recovering.
+
+**The bar:** beauty shots of a genset taking a block load, an excavator digging, a crane lifting and a diesel pulling
+uphill, compared with real footage of the same events, and reviewed by the owner. Smoke holds its budget with a
+fleet of engines working at once.
+
 ### 21.3 Performance
 
 - **High at 60 fps at 1080p on the owner's Mac** (12.4), with every render pass's GPU time shown in the overlay
