@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use bevy::text::FontSize;
-use bevy::window::PrimaryWindow;
+use bevy::window::{CursorLeft, CursorMoved, PrimaryWindow};
 use kn_math::{DQuat, DVec3};
 use kn_physics::Shape;
 
@@ -25,20 +25,29 @@ pub(super) fn spawn(mut commands: Commands) {
     ));
 }
 
-/// Finds what is under the pointer and shows its reading.
+/// Finds what is under the pointer and shows its reading. The pointer is followed from the window system's own
+/// pointer messages, which a person's mouse and the agent player's both make.
 pub(super) fn read(
     lab: Res<Lab>,
+    mut moved: MessageReader<CursorMoved>,
+    mut left: MessageReader<CursorLeft>,
+    mut pointer: Local<Option<Vec2>>,
     window: Query<&Window, With<PrimaryWindow>>,
     camera: Query<(&Camera, &GlobalTransform), With<Flyer>>,
     mut tip: Query<(&mut Text, &mut Node, &mut Visibility), With<Tip>>,
 ) {
+    if let Some(m) = moved.read().last() {
+        *pointer = Some(m.position);
+    }
+    if left.read().last().is_some() {
+        *pointer = None;
+    }
     let Ok((mut text, mut node, mut vis)) = tip.single_mut() else { return };
-    let hit =
-        window.single().ok().and_then(|w| w.cursor_position().map(|c| (c, w.width()))).and_then(|(cursor, width)| {
-            let (cam, at) = camera.single().ok()?;
-            let ray = cam.viewport_to_world(at, cursor).ok()?;
-            pick(&lab, ray.origin.as_dvec3(), ray.direction.as_vec3().as_dvec3()).map(|(b, p)| (b, p, cursor, width))
-        });
+    let hit = window.single().ok().and_then(|w| pointer.map(|c| (c, w.width()))).and_then(|(cursor, width)| {
+        let (cam, at) = camera.single().ok()?;
+        let ray = cam.viewport_to_world(at, cursor).ok()?;
+        pick(&lab, ray.origin.as_dvec3(), ray.direction.as_vec3().as_dvec3()).map(|(b, p)| (b, p, cursor, width))
+    });
     let Some((bench, probe, cursor, width)) = hit else {
         if *vis != Visibility::Hidden {
             *vis = Visibility::Hidden;

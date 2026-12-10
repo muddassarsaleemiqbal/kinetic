@@ -3,7 +3,10 @@
 //! `kn-play [--game PATH] [--port N] [--lab NAME] [SCRIPT]` starts the game silently with `--agent` (and
 //! `--lab NAME`, as a person would start it from the command line), connects, sends each command
 //! of the script (one JSON command a line; `#` starts a comment; stdin when no script is named) and prints each
-//! reply. The screenshots it asks for are the agent player's eyes.
+//! reply. The screenshots it asks for are the agent player's eyes. The game runs as a background app, with no Dock
+//! icon (`bundle`).
+
+mod bundle;
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -33,7 +36,7 @@ fn options() -> Result<Options, String> {
 
 fn start(o: &Options) -> Result<(Child, TcpStream), String> {
     let address = format!("127.0.0.1:{}", o.port);
-    let mut game = Process::new(&o.game);
+    let mut game = Process::new(bundle::program(&o.game));
     game.args(["--agent", &address]);
     if let Some(lab) = &o.lab {
         game.args(["--lab", lab]);

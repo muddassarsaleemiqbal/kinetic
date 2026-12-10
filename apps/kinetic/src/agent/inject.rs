@@ -11,6 +11,7 @@ use bevy::window::{CursorMoved, PrimaryWindow, WindowEvent};
 use kn_agent::{Button, Command, Reply};
 
 use super::link::Channel;
+use super::screen::Screen;
 
 /// What the agent player is waiting for.
 #[derive(Resource, Default)]
@@ -19,6 +20,8 @@ pub(crate) struct Pending {
     waiting: bool,
     capturing: bool,
     frame: u64,
+    /// Where the pointer was last moved to, for the next move's delta.
+    pointer: Option<Vec2>,
 }
 
 /// The inputs a command writes, as the window system would.
@@ -36,9 +39,10 @@ pub(crate) struct Inputs<'w> {
 pub(crate) fn step(
     mut commands: Commands,
     channel: Res<Channel>,
+    screen: Res<Screen>,
     mut pending: ResMut<Pending>,
     mut inputs: Inputs,
-    mut window: Query<(Entity, &mut Window), With<PrimaryWindow>>,
+    window: Query<Entity, With<PrimaryWindow>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     pending.frame += 1;
@@ -57,7 +61,7 @@ pub(crate) fn step(
     let Some(command) = channel.next() else {
         return;
     };
-    let Ok((id, mut win)) = window.single_mut() else {
+    let Ok(id) = window.single() else {
         let _ = channel.replies.send(Reply::Refused { reason: "no window".into() });
         return;
     };
@@ -67,7 +71,7 @@ pub(crate) fn step(
         | Command::MouseMotion { .. }
         | Command::MouseButton { .. }
         | Command::Wheel { .. } => {
-            mouse(&mut inputs, id, &mut win, command);
+            mouse(&mut inputs, id, &mut pending.pointer, command);
             Ok(Reply::Done { frame })
         }
         Command::Wait { frames } => {
@@ -79,7 +83,8 @@ pub(crate) fn step(
             pending.capturing = true;
             let replies = channel.replies.clone();
             let mut save = save_to_disk(path.clone());
-            commands.spawn(Screenshot::primary_window()).observe(
+            // From the offscreen picture, never the window's surface (`screen`).
+            commands.spawn(Screenshot::image(screen.0.clone())).observe(
                 move |shot: On<ScreenshotCaptured>, mut pending: ResMut<Pending>| {
                     save(shot);
                     pending.capturing = false;
@@ -96,13 +101,14 @@ pub(crate) fn step(
     let _ = channel.replies.send(reply.unwrap_or_else(|reason| Reply::Refused { reason }));
 }
 
-/// A pointer, button or wheel input, as the window system writes it.
-fn mouse(inputs: &mut Inputs, id: Entity, win: &mut Window, command: Command) {
+/// A pointer, button or wheel input, as the window system writes it. The system's own pointer is never moved, so the
+/// person at the Mac keeps theirs.
+fn mouse(inputs: &mut Inputs, id: Entity, pointer: &mut Option<Vec2>, command: Command) {
     match command {
         Command::MouseMove { x, y } => {
             let position = Vec2::new(x, y);
-            let delta = win.cursor_position().map(|last| position - last);
-            win.set_cursor_position(Some(position));
+            let delta = pointer.map(|last| position - last);
+            *pointer = Some(position);
             let moved = CursorMoved { window: id, position, delta };
             inputs.events.write(WindowEvent::CursorMoved(moved.clone()));
             inputs.cursor.write(moved);

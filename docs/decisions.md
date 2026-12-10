@@ -353,3 +353,48 @@ display it sat behind two full-size windows (System Events listed both at x = 19
 window's picture is not kept. Replaying when it is uncovered gives good pictures, so a black screenshot means
 replay, not a fault in the scene. The lasting fix is for agent runs to render into an image of their own and take
 screenshots from it, not from the window.
+
+## 8. Agent runs draw offscreen, and the last of the ten-thousand-box budget (2026-12-10)
+
+**An agent run draws into a picture of its own (#19).** With `--agent`, every game camera renders to an image at
+the window's physical size and scale factor, and that image is the default UI camera's target too, so the HUD,
+the overlay, the build stamp and the point-and-read labels are in it. A display camera on a layer of its own shows
+the image in the window. `screenshot` saves the image (`Screenshot::image`), never the window's surface, so it is
+the same picture whether the window is covered, minimised or off every display; the black screenshots of
+section 7 are gone. Picking reads the injected mouse through bevy_picking against the image (`PointerInput` on
+`NormalizedRenderTarget::Image`, the window's own mouse picking switched off), so a pointer at (x, y) in the
+window's logical pixels is the captured pixel at (x, y) × scale factor. Ordinary play is unchanged.
+
+**It keeps out of the way.** The window opens unfocused and hidden, then sits on the second display below every
+other window (`WindowLevel::AlwaysOnBottom`). The agent's mouse moves are fed to the game as events from a pointer
+it tracks itself; the system pointer is never moved (#20, the old run warped it). `kn-play` starts the game from a
+hard-linked copy inside an app bundle with `LSUIElement` set, so the run has no Dock icon and never appears in the
+app switcher; winit leaves the activation policy to the bundle, so this needs no `unsafe` and no Objective-C. If
+the bundle cannot be made (another volume), it says so and runs the game with its Dock icon. Across all 26 tours,
+sampled every second, the frontmost application was only ever one the owner was using (Chrome, T3 Code, WhatsApp,
+CrossOver), never the game, and the game's `ApplicationType` was `UIElement` in every sample.
+
+**It runs at 60 fps when covered (#21).** macOS does not hold a covered window to the display's refresh, so the
+frame loop ran uncapped at about 405 fps on one core. The run now updates continuously and waits out the rest of
+each 16.67 ms frame at its end. Bevy's clock had read its instants from the render thread, so a frame that waited
+read as a burst (124-342 fps in the overlay); the clock now takes its instant from the main loop as each frame
+starts (`TimeUpdateStrategy::ManualInstant`), and the overlay reads 53-66 fps under loads of 14-19. Turning the
+display camera off when the window is occluded was tried and dropped: an always-on-bottom window is never reported
+occluded.
+
+**The frame waits by yielding, not sleeping (#23).** With the wait a `thread::sleep`, small scenes (the pendulum,
+physics under 0.1 ms a step) had worst frames of 85-95 ms at a load of 15-18, against 8-10 ms unpaced. The slow
+frames were the frame's own work (logged: 30-134 ms), not a late wake. With more runnable threads than cores (the
+owner's other work takes eight of ten), a main thread that slept gave its core away, and every wakeup in the next
+frame (the render thread, the pool) waited for one. App Nap was suspected and ruled out (`NSAppSleepDisabled` in
+the run's bundle changed nothing), and so was a sleep followed by 4 ms of yielding (worse). The wait now yields its
+core until the frame is due: worst frame 26.6-26.7 ms at a load of 17-19, the game at 61-75 % of one core against a
+full core uncapped.
+
+**A three-phase solve failed at 0 Hz (#22).** Replaying the networks tours through the new capture showed the
+three-phase bench's `SOLVER FAILED 1 times`: with the set standing, its shaft asleep at exactly 0 rad/s, the
+unearthed generator side (star point, line, breaker, delta primary) reached the reference only through its
+1e-12 S shunts, and the factorisation, which does not pivot, ended that island on a pivot of the shunts' sum plus
+rounding of the closed breaker's 2e4 S: exactly zero. Each node's shunt is now `gmin` plus 1e-10 of its own
+diagonal, six orders above the rounding and a ten-billionth of any node's current; the kn-net hand values are
+unchanged.

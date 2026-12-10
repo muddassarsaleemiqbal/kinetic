@@ -8,7 +8,8 @@ Only what a person's hands and eyes can:
 - **In:** keys pressed and released, the pointer moved, the mouse moved while captured (looking around), buttons
   pressed and released, and the wheel turned. Each becomes the same input message the window system makes from a
   real keyboard or mouse, written before the game's input systems run. The game cannot tell it from a person.
-- **Out:** screenshots of the window, saved as PNG files.
+- **Out:** screenshots of what the window shows, saved as PNG files: the scene, the HUD, the overlay and the stamp,
+  pixel for pixel as a person sees them.
 
 There is no command that reads or changes the game's state (positions, values, teleports). `crates/kn-agent` defines
 the protocol, and its test checks that such a command is refused. Never add one: anything the agent player can do
@@ -35,13 +36,27 @@ reply. A script is one JSON command per line; `#` starts a comment:
 {"cmd":"mouse_motion","dx":40,"dy":0}
 ```
 
-**The window stays out of the way** (owner, 2026-12-10). With `--agent` the window opens unfocused, so the app is
-never activated and never comes to the front, and it is centred on the second display: the first one that is not
-the main display, or the one `KINETIC_MONITOR=<index>` names (winit's order). With one display it opens where macOS
-puts it, still unfocused. It updates continuously while unfocused (`WinitSettings::continuous`), so screenshots and
-step times are those of a running game. The game's icon still shows in the Dock while it runs. A window covered by
-others on its display gives black screenshots (the game still runs): replay the script when it is uncovered. Never run the game in
-the foreground for automated work.
+**The window stays out of the way** (owner, 2026-12-10):
+- The game draws into a picture of its own (an offscreen image the window's size, at its scale factor). The window
+  shows that picture one pixel to one pixel, and screenshots are taken from the picture, never from the window. So a
+  covered, unfocused or offscreen window still gives true screenshots. macOS keeps no picture of a covered window,
+  and screenshots taken from the window came out black.
+- The interface is drawn into the same picture. The mouse picks on it at the point the window shows it, so hovering,
+  clicking a button and point-and-read work as they do on the window.
+- The window opens unfocused, below every other window (`AlwaysOnBottom`), on the second display: the first display
+  that is not the main one, or the one `KINETIC_MONITOR=<index>` names (winit's order). It is never activated, never
+  comes to the front and covers nothing. To watch a run, move the windows above it aside.
+- `kn-play` starts the game as a background app, so it has no Dock icon and no menu bar. It does this by
+  hard-linking the game's program into a small bundle whose `Info.plist` sets `LSUIElement`. Bevy does not expose
+  winit's activation policy, and winit leaves it to the bundle. Where a hard link cannot be made, the game keeps its
+  icon and `kn-play` says so.
+- Frames come at 60 a second, as on a person's display, whether the window is seen or covered. A covered window is
+  not held to the display's refresh, and its frames ran at about 400 a second, which changed what a `wait` of so
+  many frames meant.
+- The agent player never moves the system's pointer. Its pointer moves are window messages only, so the person at
+  the Mac keeps theirs.
+
+Never run the game in the foreground for automated work.
 
 Key names are Bevy's physical key codes: `KeyW`, `Digit1`, `Space`, `Enter`, `Escape`, `ShiftLeft`, `ArrowUp`,
 `F3` and so on.
