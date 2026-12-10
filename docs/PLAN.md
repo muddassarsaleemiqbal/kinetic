@@ -824,6 +824,50 @@ This is a core pillar, built into the core systems from Phase 1, not added later
   of detail by distance. Their cost is a line in the performance overlay.
 - **Clean room:** the look is our own design: clear, beautiful and readable.
 
+### 14.4a The most beautiful way to see what is going on (owner, 2026-12-11)
+
+The owner's words: "The visual way of seeing gases, oils, electricity and everything else that exists in the game, I
+want it to be the most beautiful looking and the best. Same for mechanical links like engines, basically everything
+that exists in this game, so the user can see what's going on."
+
+The flow view is a showpiece of the game, art-directed to the same bar as its graphics (section 21). Every visual
+still comes from the solvers' own values (14.1): beautiful, never fake.
+
+- **The ghosted vehicle:** bodies fade to glass with soft edge outlines, so the systems inside read clearly against
+  them, lit by the scene's real light.
+- **Electricity:**
+  - a glowing core inside each translucent cable, with energy pulses travelling at a speed and density set by the
+    current, and a hue set by the voltage class from one palette that colour-blind players can read;
+  - AC shimmering per phase; busbars, windings and battery cells lighting as current flows; a battery showing its
+    charge level and whether it charges or discharges;
+  - real arcs and sparks at a short, a breaker opening or a blown fuse.
+- **Liquids:** the real fluid rendered flowing inside clear hoses and pipes, in its real colour (amber hydraulic oil,
+  pale diesel, coolant, engine oil, water):
+  - smooth when the flow is laminar, swirling when it is turbulent (from the Reynolds number), bubbles where it
+    cavitates or carries air;
+  - pressure as a soft glow and a taut look in the hose; tanks with their free surface sloshing;
+  - cylinders filling chamber by chamber as the rod moves; valve spools opening and the passages they connect lighting.
+- **Gases:** intake air, exhaust, compressed air and gas fuels as translucent volumetric wisps moving at their real
+  speed, coloured cold blue to hot orange by temperature; a turbocharger's compressor and turbine flows; air-brake
+  reservoirs filling.
+- **Heat:** real incandescence where parts get hot enough (an exhaust manifold glowing dull red under load), heat haze
+  above hot parts, and an optional thermal-camera palette.
+- **Mechanical power:**
+  - a travelling band along each shaft whose brightness shows the power it carries, from the engine to the wheels;
+  - gear teeth highlighted where they mesh; belts and chains showing their tight side; a slipping clutch glowing
+    with the heat it makes;
+  - the engine cutaway: pistons, rods, valves, the fuel spray and each cylinder's combustion flash in its real firing
+    order and timing.
+- **Following the energy:** select a wheel, a lamp or a cylinder and the whole chain feeding it lights up, back to the
+  fuel tank or the battery. An optional power overlay shows the kilowatts at each stage and the losses turned into
+  heat at each part, so efficiency is visible.
+- **Readable at a glance:** one key cycles the systems (all, electrical, fluids, gases, heat, mechanical), dimming the
+  rest; labels and legends in the shared typeface (22.2) stay minimal and sized to the camera's distance.
+- **The bar:** flow-view beauty shots join the set in 21.4 (an engine running in cutaway, a crane lifting with its
+  hydraulics shown, a genset taking load, a cold start at night), reviewed by the owner at each gate. The agent
+  player's checks (14.5) prove each visual matches the solver. It holds its line in the performance overlay on the
+  100,000-part vehicle (17.1a).
+
 ### 14.5 In the roadmap
 
 - **Phase 1a:** the solver supports ratio couplings (gear pairs, belts, chains, differentials). The physics lab has a
