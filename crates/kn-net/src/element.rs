@@ -138,7 +138,7 @@ pub enum PortDrive {
 }
 
 /// A network element.
-pub trait Element<S: Scalar>: Any {
+pub trait Element<S: Scalar>: Any + Send + Sync {
     /// The nodes it connects, in its own terminal order.
     fn terminals(&self) -> &[Node];
 

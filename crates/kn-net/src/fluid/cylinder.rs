@@ -1,7 +1,13 @@
 //! A double-acting cylinder: each chamber's oil is compressed as the piston moves and flow enters
-//! (`(V/β) dp/dt = Q − A v`, with cavitation below zero gauge), and the chambers' pressures push the rod, `F = p_A A_A − p_B A_B` (Merritt,
-//! *Hydraulic Control Systems*, section 6.2). The rod is a mechanical port on a slider joint: its velocity comes
-//! from the multibody solver and its force goes back. Seal friction is the joint's.
+//! (`(V/β) dp/dt = Q − A v`, with cavitation near a vacuum), and the chambers' pressures push the rod,
+//! `F = p_A A_A − p_B A_B` (Merritt, *Hydraulic Control Systems*, section 6.2). The rod is a mechanical port on a
+//! slider joint: its velocity comes from the multibody solver and its force goes back. Seal friction is the joint's.
+//!
+//! Each chamber keeps the oil it holds as its state, `V (1 + p/β)` less any cavity, at the chamber's volume at the
+//! end of the step (the travel at the last commit plus the rate times the step). Its backward-Euler law is then
+//! `held(p, V_end) − held_before = Q dt`, so oil is neither made nor lost however the rod moves: the rate form
+//! `C dp + A v dt`, its compliance taken at one end of the step, pumped oil into a sealed chamber worked back and
+//! forth (issue #13).
 
 use kn_units::{Meters, Newtons, Pascals};
 
@@ -21,6 +27,12 @@ pub struct Cylinder {
     bulk: f64,
     rate: f64,
     travel: f64,
+    /// The travel at the last commit: the step's start.
+    start: f64,
+    /// The oil each chamber held at the last commit, m³ at gauge zero.
+    oil: [f64; 2],
+    /// Whether `start` and `oil` were set from the first motion.
+    primed: bool,
     previous: [f64; 2],
     force: Newtons,
 }
@@ -41,15 +53,34 @@ impl Cylinder {
             bulk: fluid.bulk_modulus.value(),
             rate: 0.0,
             travel: 0.0,
+            start: 0.0,
+            oil: [0.0; 2],
+            primed: false,
             previous: [0.0; 2],
             force: Newtons::ZERO,
         }
     }
 
-    /// The chambers' volumes now.
-    fn volumes(&self) -> [f64; 2] {
-        let x = kn_math::det::max(kn_math::det::min(self.travel, self.stroke), 0.0);
+    /// The chambers' volumes at travel `x`.
+    fn volumes(&self, x: f64) -> [f64; 2] {
+        let x = kn_math::det::max(kn_math::det::min(x, self.stroke), 0.0);
         [self.dead + self.cap_area * x, self.dead + self.rod_area * (self.stroke - x)]
+    }
+
+    /// The chambers' volumes at the end of a step of `dt`.
+    fn volumes_at_end(&self, dt: f64) -> [f64; 2] {
+        self.volumes(self.start + self.rate * dt)
+    }
+
+    /// The oil a chamber of volume `vol` holds at gauge pressure `p`, m³ at gauge zero, and its derivative in `p`.
+    fn held(&self, p: f64, vol: f64) -> (f64, f64) {
+        let (squeezed, slope) = stored(p, vol / self.bulk);
+        (vol + squeezed, slope)
+    }
+
+    /// The oil each chamber holds at pressures `p` and volumes `vol`.
+    fn held_by_each(&self, [pa, pb]: [f64; 2], [va, vb]: [f64; 2]) -> [f64; 2] {
+        [self.held(pa, va).0, self.held(pb, vb).0]
     }
 
     /// The force on the rod at the last commit, extending positive.
@@ -88,17 +119,17 @@ impl Element<f64> for Cylinder {
 
     fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let dt = ctx.dt.value();
-        let volumes = self.volumes();
-        let moving = [self.cap_area * self.rate, -self.rod_area * self.rate];
-        for (k, ((&vol, &before), &q)) in volumes.iter().zip(&self.previous).zip(&moving).enumerate() {
-            let cap = vol / self.bulk;
-            let (now, slope) = stored(at(v, k), cap);
-            shunt(flows, jac, 2, k, (now - stored(before, cap).0) / dt + q, slope / dt);
+        for (k, (&vol, &before)) in self.volumes_at_end(dt).iter().zip(&self.oil).enumerate() {
+            let (now, slope) = self.held(at(v, k), vol);
+            shunt(flows, jac, 2, k, (now - before) / dt, slope / dt);
         }
     }
 
-    fn commit(&mut self, _: &Ctx, v: &[f64]) {
+    fn commit(&mut self, ctx: &Ctx, v: &[f64]) {
+        let volumes = self.volumes_at_end(ctx.dt.value());
         self.previous = [at(v, 0), at(v, 1)];
+        self.oil = self.held_by_each(self.previous, volumes);
+        self.start = self.travel;
         self.force = Newtons::new(at(v, 0) * self.cap_area - at(v, 1) * self.rod_area);
     }
 
@@ -109,6 +140,11 @@ impl Element<f64> for Cylinder {
     fn set_motion(&mut self, rate: f64, position: f64) {
         self.rate = rate;
         self.travel = position;
+        if !self.primed {
+            self.primed = true;
+            self.start = position;
+            self.oil = self.held_by_each(self.previous, self.volumes(position));
+        }
     }
 
     fn motion(&self) -> (f64, f64) {

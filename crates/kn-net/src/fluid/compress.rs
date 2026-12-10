@@ -1,17 +1,31 @@
 //! A liquid's stored volume under pressure, with cavitation.
 //!
-//! Above zero gauge pressure a liquid compresses by `ΔV = (V/β) p` (Merritt, section 2.3). Below it, the air
-//! dissolved in the oil comes out and the liquid cannot hold tension: the effective bulk modulus falls away as the
-//! pressure falls (the trend Merritt's figure 2-5 shows for oil with entrained air), so a chamber being emptied
-//! by a moving piston bottoms out near −1 bar instead of pulling an impossible vacuum. Here the compliance grows
-//! as `1 − 2p/p_s` below zero (`ΔV = (V/β)(p − p²/p_s)`): 21 times at −1 bar. A steeper (exponential) law made the
-//! coupling's linear step overshoot. Storing the volume itself, not `C dp/dt`, keeps the backward-Euler step
-//! conservative.
+//! Above its vapour pressure a liquid compresses by `ΔV = (V/β) p` (Merritt, *Hydraulic Control Systems*,
+//! section 2.3). It cannot hold tension: a chamber emptied faster than it fills cavitates, its dissolved air and
+//! vapour forming a cavity that takes up the volume while the pressure stays just above a perfect vacuum. Here the
+//! cavity sets in smoothly about 5 kPa above a vacuum (gauge zero is a standard atmosphere, 101.325 kPa, ISO 2533)
+//! and grows by a litre for each further 2 kPa, so no pressure falls below a vacuum; when the flow returns, the
+//! cavity collapses first, at that floor, before the pressure rises (the column separation and rejoining of
+//! Wylie & Streeter, *Fluid Transients in Systems*, section 8.6). Storing the volume itself, not `C dp/dt`, keeps
+//! the backward-Euler step conservative.
 
-/// The pressure scale of air release, Pa.
-const RELEASE: f64 = 1e4;
+/// A standard atmosphere, Pa (ISO 2533).
+const ATMOSPHERE: f64 = 101_325.0;
+/// Where the cavity forms (gauge, Pa) and the width over which it sets in.
+const FLOOR: f64 = -ATMOSPHERE + 5000.0;
+const WIDTH: f64 = 1000.0;
+/// The cavity's compliance past the floor, m³/Pa: a litre for each 2 kPa.
+const CAVITY: f64 = 5e-7;
 
 /// The volume stored at gauge pressure `p` by a volume of compliance `cap` (V/β, m³/Pa), and its derivative.
 pub(crate) fn stored(p: f64, cap: f64) -> (f64, f64) {
-    if p >= 0.0 { (cap * p, cap) } else { (cap * (p - p * p / RELEASE), cap * (1.0 - 2.0 * p / RELEASE)) }
+    // The cavity: a smooth max(floor − p, 0) (the softplus), its volume CAVITY times that.
+    let z = (FLOOR - p) / WIDTH;
+    let (soft, slope) = if z > 30.0 {
+        (z, 1.0)
+    } else {
+        let e = libm::exp(z);
+        (libm::log1p(e), e / (1.0 + e))
+    };
+    (cap * p - CAVITY * WIDTH * soft, cap + CAVITY * slope)
 }

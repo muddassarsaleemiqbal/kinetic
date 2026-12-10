@@ -77,7 +77,8 @@ pub(super) fn step(c: &mut Circuit, m: f64, w: f64, (v, x): (f64, f64), stroke: 
     (v1, x1)
 }
 
-/// The valve thrown to A: the rod extends at `Q / A` = 2.5e-4 / 1.9635e-3 = 0.1273 m/s against 10 kN (51 bar);
+/// The valve thrown to A: the rod extends at `Q / (A (1 + p/β))` = 2.5e-4 / (1.9635e-3 × 1.0052) = 0.1267 m/s
+/// against 10 kN (51 bar at the piston, 52 bar in the cap end; the oil filling it is squeezed by `p/β` = 0.52 %);
 /// the closed lands' leakage at that pressure takes 1.1 % by hand. At the end stop the relief valve holds its
 /// pressure line, `150 bar + 15 L/min ÷ (30 L/min / 15 bar)` = 157.5 bar, and the pump takes
 /// `T = D p / (2π η_hm)` = 10 cc × 157.5 bar / (2π × 0.9) = 27.85 N·m from its shaft. Tolerances 2 % on the speed
@@ -91,7 +92,7 @@ fn a_cylinder_extends_at_q_over_a_and_the_relief_holds_at_the_stop() {
     for _ in 0..360 {
         state = step(&mut c, 200.0, 10_000.0, state, 0.5);
     }
-    assert!(close(state.0, 0.127_32, 0.02), "extending at {} m/s", state.0);
+    assert!(close(state.0, 0.126_66, 0.02), "extending at {} m/s", state.0);
     while state.1 < 0.5 {
         state = step(&mut c, 200.0, 10_000.0, state, 0.5);
     }
@@ -109,4 +110,71 @@ fn a_cylinder_extends_at_q_over_a_and_the_relief_holds_at_the_stop() {
     c.net.commit();
     let at_speed = on_shaft.value();
     assert!(at_speed < 0.0, "the pump brakes its shaft");
+}
+
+/// A cylinder's cap end is drawn out at 0.1 m/s while a 0.5 mm² orifice from the tank can feed it only
+/// 0.3 L/min of the 11.8 L/min it needs. Oil cannot hold tension: the cap end must bottom out just above a perfect
+/// vacuum, −1.013 25 bar gauge (ISO 2533's sea-level atmosphere), and never below it (Merritt, section 2.3).
+#[test]
+fn a_starved_chamber_bottoms_out_above_vacuum() {
+    let oil = HYDRAULIC_OIL;
+    let mut net = Network::<f64>::default();
+    let (tank, cap, rod) = (net.node(Domain::Hydraulic), net.node(Domain::Hydraulic), net.node(Domain::Hydraulic));
+    net.add(Tank::new(tank, SquareMeters::new(0.25), CubicMeters::new(0.1), CubicMeters::new(0.05), oil));
+    net.add(crate::fluid::Orifice::new(tank, cap, SquareMeters::new(0.5e-6), oil));
+    net.add(Hose::new(rod, tank, Meters::new(0.01), Meters::new(1.0), oil));
+    let cyl = net.add(Cylinder::new(cap, rod, Meters::new(0.05), Meters::new(0.028), Meters::new(0.5), oil));
+    let (mut x, v, mut lowest) = (0.0, 0.1, 0.0_f64);
+    for _ in 0..480 {
+        let motion = |x| PortMotion::Sliding { travel: Meters::new(x), rate: kn_units::MetersPerSecond::new(v) };
+        net.set_motion(cyl, motion(x));
+        net.solve(DT).unwrap();
+        x += v * DT.value();
+        net.set_motion(cyl, motion(x));
+        net.commit();
+        lowest = lowest.min(net.get(cyl).unwrap().pressures()[0].value());
+    }
+    assert!(lowest > -101_325.0, "the cap end fell to {lowest} Pa, below a vacuum");
+    assert!(lowest < -95_000.0, "the starved cap end only fell to {lowest} Pa");
+}
+
+/// A sealed cylinder whose rod is worked back and forth makes no oil: each chamber cavitates on its out-stroke and
+/// the cavity collapses on its in-stroke, so after whole cycles both pressures are what they were (conservation of
+/// mass; Wylie & Streeter, section 8.6). Rod at 200 mm ± 10 mm, 8 Hz, 20 cycles. The rate form this replaced went
+/// from 3.1 to 66.9 bar in the cap end over 19 cycles (issue #13).
+#[test]
+fn a_sealed_cylinder_worked_back_and_forth_makes_no_oil() {
+    let oil = HYDRAULIC_OIL;
+    let mut net = Network::<f64>::default();
+    let (cap, rod) = (net.node(Domain::Hydraulic), net.node(Domain::Hydraulic));
+    let cyl = net.add(Cylinder::new(cap, rod, Meters::new(0.05), Meters::new(0.028), Meters::new(0.5), oil));
+    let w = 2.0 * core::f64::consts::PI * 8.0;
+    let at = |n: u32| 0.2 + 0.01 * libm::sin(w * f64::from(n) * DT.value());
+    let motion = |x, v| PortMotion::Sliding { travel: Meters::new(x), rate: kn_units::MetersPerSecond::new(v) };
+    let (steps_per_cycle, mut after, mut highest) = (30_u32, Vec::new(), 0.0_f64);
+    for n in 0..steps_per_cycle * 20 {
+        let (x0, x1) = (at(n), at(n + 1));
+        let rate = (x1 - x0) / DT.value();
+        net.set_motion(cyl, motion(x0, rate));
+        net.solve(DT).unwrap();
+        net.set_motion(cyl, motion(x1, rate));
+        net.commit();
+        let p = net.get(cyl).unwrap().pressures().map(|p| p.value());
+        highest = highest.max(p[0]);
+        if (n + 1) % steps_per_cycle == 0 {
+            after.push(p);
+        }
+    }
+    let (first, last) = (after.first().copied().unwrap(), after.last().copied().unwrap());
+    for k in 0..2 {
+        assert!(
+            (last[k] - first[k]).abs() < 1e4,
+            "chamber {k} went from {} to {} Pa over 19 cycles",
+            first[k],
+            last[k]
+        );
+    }
+    // By hand, from where the cavity closes at 200 mm to 190 mm: β A Δx / V = 1 GPa × 19.6 cm³ / (19.6 cm² × 190 mm
+    // + 69 cm³ dead) = 444 bar, the chamber stiffening as it shrinks (440 bar with the volume at 195 mm).
+    assert!(highest > 4.2e7 && highest < 4.7e7, "the cap end peaked at {highest} Pa");
 }
