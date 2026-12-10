@@ -57,8 +57,9 @@ impl World {
         self.steps += 1;
     }
 
-    /// The step's end: the lone bodies' impulses and states kept, the joints' loads read, the general trees'
-    /// velocities synchronised, members broken, and the step's applied forces cleared.
+    /// The step's end: the lone bodies' impulses and states kept and every tree's applied forces cleared (in one
+    /// pass over the trees, `lone_finish`), the joints' loads read, the general trees' velocities synchronised, and
+    /// members broken.
     fn finish_step(&mut self, h: f64) {
         phase("finish.store", || self.lone_store());
         phase("finish.lone", || self.lone_finish());
@@ -75,12 +76,6 @@ impl World {
         self.lone.general_trees = general;
         self.statics = statics;
         self.break_members();
-        self.trees.par_iter_mut().with_min_len(TREE_CHUNK * 4).for_each(|t| {
-            for l in &mut t.links {
-                l.force = kn_math::DVec3::ZERO;
-                l.torque = kn_math::DVec3::ZERO;
-            }
-        });
     }
 
     /// The settings' substeps, or more so that no joint or free body turns more than [`MAX_TURN`] in a
@@ -91,10 +86,11 @@ impl World {
         let base = self.settings.substeps.max(1);
         let fastest = self
             .trees
-            .iter()
+            .par_iter()
+            .with_min_len(TREE_CHUNK * 4)
             .filter(|t| !t.asleep)
-            .flat_map(|t| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]))
-            .fold(0.0, kn_math::det::max);
+            .map(|t| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max))
+            .reduce(|| 0.0, kn_math::det::max);
         let wanted = fastest * self.settings.step.value() / MAX_TURN;
         let mut n = base;
         while f64::from(u32::try_from(n).unwrap_or(u32::MAX)) < wanted && n < base * MAX_SPLIT {
@@ -320,18 +316,24 @@ impl World {
             }
         }
         // The islands ready fall asleep, and the trees left awake are counted, in one pass.
-        self.awake_trees = self
+        let (awake, fell) = self
             .trees
             .par_iter_mut()
             .zip(&islands)
             .with_min_len(TREE_CHUNK * 4)
             .map(|(t, &island)| {
-                if !t.asleep && ready.get(island).copied().unwrap_or(false) {
+                let falls = !t.asleep && ready.get(island).copied().unwrap_or(false);
+                if falls {
                     sleep(t);
                 }
-                usize::from(!t.asleep)
+                (usize::from(!t.asleep), falls)
             })
-            .sum();
+            .reduce(|| (0, false), |a, b| (a.0 + b.0, a.1 || b.1));
+        self.awake_trees = awake;
+        // A tree fallen asleep has its velocities zeroed: the packed state no longer matches it.
+        if fell {
+            self.lone.resident = false;
+        }
         self.trees_counted = self.trees.len();
     }
 

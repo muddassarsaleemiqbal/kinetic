@@ -115,6 +115,41 @@ fn two_runs_are_bit_identical() {
     assert_eq!(run(), run());
 }
 
+/// The packed solver keeps its bodies from one step to the next while nothing touches them: a world stepped on,
+/// and one cloned before every step (a clone gathers everything afresh), give the same bits through settling,
+/// sleeping, a push, a teleport and the wake it causes.
+#[test]
+fn kept_bodies_match_a_fresh_gather() {
+    let run = |fresh: bool| {
+        let mut w = World::default();
+        ground(&mut w);
+        let mut bodies = Vec::new();
+        for i in 0..6 {
+            let pose = Pose::at(DVec3::new(0.02 * f64::from(i), 0.5 + 1.01 * f64::from(i), 2.0 * f64::from(i % 2)));
+            bodies.push(w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::ONE), Material::WOOD, pose)));
+        }
+        let mut bits = Vec::new();
+        for k in 0..400 {
+            if k % 50 == 25 {
+                w.apply_force(bodies[5], DVec3::new(40.0, 0.0, 0.0), DVec3::new(0.0, 0.0, 0.0));
+            }
+            if k == 200 {
+                w.teleport(bodies[5], Pose::at(DVec3::new(0.0, 9.0, 0.0)), DVec3::ZERO, DVec3::ZERO).unwrap();
+            }
+            if fresh {
+                w = w.clone();
+            }
+            w.step();
+            bits.extend(bodies.iter().flat_map(|b| {
+                let p = w.pose(*b).unwrap();
+                [p.position.x, p.position.y, p.position.z, p.rotation.x, p.rotation.w].map(f64::to_bits)
+            }));
+        }
+        bits
+    };
+    assert_eq!(run(false), run(true));
+}
+
 /// A chain of `n` 0.2 m steel capsule links hanging from a static anchor, laid out horizontally along +x.
 fn chain(w: &mut World, n: usize, at: DVec3) -> Vec<BodyId> {
     let anchor = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(at)));

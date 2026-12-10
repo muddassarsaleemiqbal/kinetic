@@ -57,6 +57,11 @@ pub(crate) struct Lone {
     pub(crate) first: Vec<u32>,
     pub(crate) last: Vec<u32>,
     pub(crate) loose: Vec<u32>,
+    /// The packed bodies' trees at the last step's end, and whether `mass` and `state` still hold those trees
+    /// exactly as `lone_gather` would read them: nothing has touched a tree since (every change through the
+    /// world's interface, a tree falling asleep, clears it), no body was frozen and none had a force on it.
+    pub(crate) kept: Vec<usize>,
+    pub(crate) resident: bool,
 }
 
 impl Clone for Lone {
@@ -76,6 +81,10 @@ impl World {
     /// Reads the lone bodies from their trees at the step's start.
     pub(crate) fn lone_gather(&mut self) {
         let lone = &mut self.lone;
+        // The bodies the last step left, unchanged since: their packed state is already what a gather reads.
+        if lone.resident && lone.kept == lone.trees {
+            return;
+        }
         let trees = &self.trees;
         // The arrays are kept from step to step, and filled in one pass.
         let n = lone.trees.len();
@@ -212,18 +221,33 @@ impl World {
         self.lone_run(&stages);
     }
 
-    /// Writes every lone body's state into its tree at the step's end; a body that could not be integrated is put
-    /// to sleep.
+    /// Writes every lone body's state into its tree at the step's end, leaving the packed state as the next step's
+    /// gather would read it back; a body that could not be integrated is put to sleep. Every tree's applied forces,
+    /// which were the step's, are cleared in the same pass.
     pub(crate) fn lone_finish(&mut self) {
         let lone = &self.lone;
-        self.trees.par_iter_mut().enumerate().with_min_len(BODY_CHUNK).for_each(|(ti, t)| {
-            let Some(i) = lone.index.get(ti).and_then(|&i| usize::try_from(i).ok()) else { return };
-            let Some((s, m, _)) = lone.body(i) else { return };
-            s.finish(m, t);
-            if m.frozen() {
-                crate::world::step::sleep(t);
-            }
-        });
+        let kept = self
+            .trees
+            .par_iter_mut()
+            .enumerate()
+            .with_min_len(BODY_CHUNK)
+            .map(|(ti, t)| {
+                for l in &mut t.links {
+                    l.force = kn_math::DVec3::ZERO;
+                    l.torque = kn_math::DVec3::ZERO;
+                }
+                let Some(i) = lone.index.get(ti).and_then(|&i| usize::try_from(i).ok()) else { return true };
+                let Some((s, m, _)) = lone.body(i) else { return true };
+                s.finish(m, t);
+                if m.frozen() {
+                    crate::world::step::sleep(t);
+                }
+                !m.frozen() && m.force == kn_math::DVec3::ZERO && m.torque == kn_math::DVec3::ZERO
+            })
+            .reduce(|| true, |a, b| a && b);
+        let lone = &mut self.lone;
+        lone.resident = kept;
+        lone.kept.clone_from(&lone.trees);
     }
 
     /// Keeps the constraints' impulses with the contact points for the next step, each point reading its own.

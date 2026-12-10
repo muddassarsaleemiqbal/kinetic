@@ -268,12 +268,17 @@ impl BodyState {
         self.write_velocity(t);
     }
 
-    /// Writes the step's end state into the tree, as `Tree::sync_velocities` leaves a free root.
+    /// Writes the step's end state into the tree, as `Tree::sync_velocities` leaves a free root, and restarts the
+    /// body there, as `BodyMass::of` and `BodyState::of` would read it back (the same pose, no displacement).
     pub(crate) fn finish(&self, m: &BodyMass, t: &mut Tree) {
         self.write_velocity(t);
         t.root_ia_inv = Si { aa: m.inv_inertia(), al: DMat3::ZERO, ll: DMat3::IDENTITY * m.inv_mass() };
+        let pose = self.pose(m);
+        m.set_start(pose);
+        self.dp.set(DVec3::ZERO);
+        self.dth.set(DVec3::ZERO);
         if let Some(l) = t.links.first_mut() {
-            l.pose = self.pose(m);
+            l.pose = pose;
             l.dyn_.at = l.pose.position;
             l.dyn_.s = [Sv::ZERO; 3];
             l.dyn_.n = 0;

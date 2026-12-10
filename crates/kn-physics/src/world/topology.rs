@@ -225,6 +225,8 @@ impl World {
 
     /// Wakes the trees a joint touches.
     pub(crate) fn wake_joint(&mut self, joint: usize) {
+        // The packed bodies' state no longer matches the trees.
+        self.lone.resident = false;
         let Some(j) = self.joints.get(joint) else { return };
         for body in [j.parent, j.child] {
             if let Some(t) = self.tree_of(body).and_then(|t| self.trees.get_mut(t)) {
@@ -237,6 +239,8 @@ impl World {
     /// Breaks a joint: a loop joint stops acting; a tree joint's child subtree becomes a free tree of its own,
     /// keeping its motion.
     pub(crate) fn break_joint(&mut self, joint: usize) {
+        // The packed bodies' state no longer matches the trees.
+        self.lone.resident = false;
         let Some(j) = self.joints.get(joint) else { return };
         let (place, pair) = (j.place, (j.parent.min(j.child), j.parent.max(j.child)));
         if let Ok(at) = self.jointed.binary_search(&pair) {
@@ -313,6 +317,8 @@ impl World {
         velocity: DVec3,
         angular_velocity: DVec3,
     ) -> Result<(), TeleportError> {
+        // The packed bodies' state no longer matches the trees.
+        self.lone.resident = false;
         let place = self.bodies.get(body.0).map(|b| b.place).ok_or(TeleportError::NoSuchBody)?;
         let moved: Vec<usize> = match place {
             Place::Removed => return Err(TeleportError::NoSuchBody),

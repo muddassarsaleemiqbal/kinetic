@@ -134,6 +134,8 @@ impl World {
 
     /// Adds a body.
     pub fn add_body(&mut self, desc: &BodyDesc) -> BodyId {
+        // The packed bodies' state no longer matches the trees.
+        self.lone.resident = false;
         let id = self.bodies.len();
         let place = match desc.kind {
             BodyKind::Static => {
@@ -165,6 +167,8 @@ impl World {
     ///
     /// A missing body, two static bodies, or a loop joint of a kind loops do not support (sliders).
     pub fn add_joint(&mut self, parent: BodyId, child: BodyId, desc: &JointDesc) -> Result<JointId, JointError> {
+        // The packed bodies' state no longer matches the trees.
+        self.lone.resident = false;
         self.join(parent.0, child.0, desc).map(JointId)
     }
 
@@ -174,6 +178,8 @@ impl World {
     ///
     /// Fewer than two or more than three terms, or a term that is not an unbroken hinge or slider in a tree.
     pub fn add_coupling(&mut self, desc: &CouplingDesc) -> Result<CouplingId, JointError> {
+        // The packed bodies' state no longer matches the trees.
+        self.lone.resident = false;
         self.couple(desc).map(CouplingId)
     }
 
@@ -192,6 +198,8 @@ impl World {
     /// implicitly in every substep, so a stiff drive (an electric motor's `k²/R`, a hydraulic cylinder's `A²/G`)
     /// stays stable at any value (`docs/decisions.md`, entry 4). A drive of the wrong kind for the joint is ignored.
     pub fn set_joint_drive(&mut self, joint: JointId, drive: Drive) {
+        // The packed bodies' state no longer matches the trees.
+        self.lone.resident = false;
         let Some(j) = self.joints.get_mut(joint.0) else { return };
         let (effort, damping) = match (drive, j.desc.kind) {
             (Drive::Torque { torque, damping }, crate::JointKind::Hinge { .. }) => (torque.value(), damping.value()),
@@ -205,6 +213,8 @@ impl World {
 
     /// Applies a force (world, in newtons) at a world point for the next step only, and wakes the body.
     pub fn apply_force(&mut self, body: BodyId, force: DVec3, point: DVec3) {
+        // The packed bodies' state no longer matches the trees.
+        self.lone.resident = false;
         if let Some(Place::Link { tree, link }) = self.bodies.get(body.0).map(|b| b.place)
             && let Some(t) = self.trees.get_mut(tree)
             && let Some(l) = t.links.get_mut(link)
