@@ -294,7 +294,12 @@ impl Trial for CoupledTrial {
         bounded(&self.stage.world, &self.bodies, 1.0e3)?;
         let (fails, unconverged) = self.stage.solve_faults();
         if fails + unconverged > 0 {
-            return Err(format!("network solves failed {fails}, unconverged {unconverged}"));
+            let last = self.stage.nets.first().map(|c| c.last).unwrap_or_default();
+            return Err(format!(
+                "network solves failed {fails}, unconverged {unconverged} (the last after {} iterations, residual \
+                 {:.3e})",
+                last.iterations, last.residual
+            ));
         }
         if self.stage.imbalance() > 1.0 {
             return Err(format!("imbalance {:.3e} tolerances", self.stage.imbalance()));
