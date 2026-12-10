@@ -1,0 +1,16 @@
+[package]
+name = "kn-agent-host"
+version = "0.1.0"
+description = "The agent player's way into the game: a local link carrying a person's inputs in and the screen's picture out."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+kn-agent.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

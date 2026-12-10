@@ -1,0 +1,16 @@
+[package]
+name = "kn-shell"
+version = "0.1.0"
+description = "The game's shell: window, plugins, build stamp, performance overlay, default scene, fly camera and drawing helpers."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+kn-geom.workspace = true
+memory-stats.workspace = true
+
+[lints]
+workspace = true

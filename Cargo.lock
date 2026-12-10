@@ -3475,14 +3475,10 @@ name = "kinetic"
 version = "0.1.0"
 dependencies = [
  "bevy",
- "kn-agent",
- "kn-math",
- "kn-net",
- "kn-physics",
- "kn-units",
- "libm",
- "memory-stats",
- "serde_json",
+ "kn-agent-host",
+ "kn-lab-networks",
+ "kn-lab-physics",
+ "kn-shell",
 ]
 
 [[package]]
@@ -3490,6 +3486,15 @@ name = "kn-agent"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kn-agent-host"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kn-agent",
  "serde_json",
 ]
 
@@ -3536,12 +3541,57 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-couple"
+version = "0.1.0"
+dependencies = [
+ "kn-net-core",
+ "kn-physics",
+ "kn-units",
+]
+
+[[package]]
+name = "kn-flowview"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kn-math",
+ "kn-shell",
+ "libm",
+]
+
+[[package]]
 name = "kn-geom"
 version = "0.1.0"
 dependencies = [
  "kn-math",
  "kn-units",
  "parry3d-f64",
+]
+
+[[package]]
+name = "kn-lab-networks"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kn-couple",
+ "kn-flowview",
+ "kn-math",
+ "kn-net",
+ "kn-physics",
+ "kn-shell",
+ "kn-units",
+ "libm",
+]
+
+[[package]]
+name = "kn-lab-physics"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kn-math",
+ "kn-physics",
+ "kn-shell",
+ "kn-units",
 ]
 
 [[package]]
@@ -3646,6 +3696,15 @@ version = "0.1.0"
 dependencies = [
  "kn-agent",
  "serde_json",
+]
+
+[[package]]
+name = "kn-shell"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kn-geom",
+ "memory-stats",
 ]
 
 [[package]]

@@ -1,0 +1,18 @@
+[package]
+name = "kn-lab-physics"
+version = "0.1.0"
+description = "The physics lab: the rigid-body core in a world of its own, to be played with by hand and by the agent player."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+kn-math.workspace = true
+kn-physics.workspace = true
+kn-shell.workspace = true
+kn-units.workspace = true
+
+[lints]
+workspace = true

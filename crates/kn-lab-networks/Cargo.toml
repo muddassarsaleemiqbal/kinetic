@@ -1,0 +1,22 @@
+[package]
+name = "kn-lab-networks"
+version = "0.1.0"
+description = "The networks lab: the network solver on four benches, each coupled to real shafts, with the flow view."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+kn-couple.workspace = true
+kn-flowview.workspace = true
+kn-math.workspace = true
+kn-net.workspace = true
+kn-physics.workspace = true
+kn-shell.workspace = true
+kn-units.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

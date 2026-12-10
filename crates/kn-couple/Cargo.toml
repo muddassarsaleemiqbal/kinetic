@@ -1,0 +1,16 @@
+[package]
+name = "kn-couple"
+version = "0.1.0"
+description = "The coupling between a network's mechanical ports and the multibody world's joints."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-net-core.workspace = true
+kn-physics.workspace = true
+kn-units.workspace = true
+
+[lints]
+workspace = true

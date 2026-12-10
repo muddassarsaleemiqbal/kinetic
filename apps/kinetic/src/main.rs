@@ -1,41 +1,57 @@
 //! Kinetic: a realistic vehicle building and driving game (plan: `docs/PLAN.md`).
-
-mod agent;
-mod labs;
-mod overlay;
-mod scene;
-mod stamp;
+//!
+//! The app is only this file and its build script (the build stamp): it reads the command line and puts the
+//! game's crates together (plan, section 19.2).
 
 use bevy::prelude::*;
-use bevy::window::WindowResolution;
+
+/// The build this binary was made from (`build.rs`).
+const STAMP: &str = env!("KINETIC_STAMP");
+
+/// A lab the game can boot into (plan, section 13.2), named after `--lab`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lab {
+    /// The rigid-body core: bodies, joints, contacts, stress, breaking and gears.
+    Physics,
+    /// The network solver: DC, three-phase AC, hydraulics, fuel and coolant, each coupled to real shafts.
+    Networks,
+}
+
+impl Lab {
+    /// The lab named after `--lab`, if the game was started with one.
+    fn from_args(mut args: impl Iterator<Item = String>) -> Option<Self> {
+        while let Some(arg) = args.next() {
+            if arg == "--lab" {
+                return match args.next().as_deref() {
+                    Some("physics") => Some(Self::Physics),
+                    Some("networks") => Some(Self::Networks),
+                    _ => None,
+                };
+            }
+        }
+        None
+    }
+}
 
 fn main() -> AppExit {
-    let agent = agent::Link::from_args(std::env::args());
-    let lab = labs::Lab::from_args(std::env::args());
+    let agent = kn_agent_host::Link::from_args(std::env::args());
+    let lab = Lab::from_args(std::env::args());
     let silent = std::env::var("KINETIC_SILENT").is_ok_and(|v| v == "1");
-    let mut window = Window {
-        title: format!("Kinetic {}", stamp::STAMP),
-        resolution: WindowResolution::new(1280, 720),
-        ..default()
-    };
+    let mut window = kn_shell::boot::window(STAMP);
     if agent.is_some() {
         // Agent runs stay in the background, on the second display (owner, 2026-12-10).
-        window = agent::window(window);
-    }
-    let mut plugins = DefaultPlugins.build().set(WindowPlugin { primary_window: Some(window), ..default() });
-    if silent {
-        // Automated runs never open the audio device (CLAUDE.md, rule 0).
-        plugins = plugins.disable::<bevy::audio::AudioPlugin>();
+        window = kn_agent_host::window(window);
     }
     let mut app = App::new();
-    app.add_plugins(plugins).add_plugins((stamp::StampPlugin, overlay::OverlayPlugin));
+    app.add_plugins(kn_shell::boot::plugins(window, silent))
+        .add_plugins((kn_shell::StampPlugin(STAMP), kn_shell::OverlayPlugin));
     match lab {
-        Some(labs::Lab::Physics) => app.add_plugins(labs::physics::PhysicsLabPlugin),
-        Some(labs::Lab::Networks) => app.add_plugins(labs::networks::NetworksLabPlugin),
-        None => app.add_plugins(scene::ScenePlugin),
+        Some(Lab::Physics) => app.add_plugins(kn_lab_physics::PhysicsLabPlugin),
+        Some(Lab::Networks) => app.add_plugins(kn_lab_networks::NetworksLabPlugin),
+        None => app.add_plugins(kn_shell::ScenePlugin),
     };
     if let Some(link) = agent {
-        app.add_plugins(agent::AgentPlugin(link));
+        app.add_plugins(kn_agent_host::AgentPlugin(link));
     }
     app.run()
 }

@@ -1,0 +1,17 @@
+[package]
+name = "kn-flowview"
+version = "0.1.0"
+description = "The flow view: conductor tubes whose pattern travels at their own flow, coloured by what they carry."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+bevy.workspace = true
+kn-math.workspace = true
+kn-shell.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

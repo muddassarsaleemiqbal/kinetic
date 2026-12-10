@@ -10,7 +10,8 @@ repository = "https://github.com/muddassarsaleemiqbal/kinetic"
 publish = false
 
 [workspace.dependencies]
-bevy = { version = "=0.20.1" }
+# One feature set for every crate, so building one crate alone (`just test-crate`) reuses the workspace's Bevy.
+bevy = { version = "=0.20.1", features = ["serialize"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 kn-agent = { path = "crates/kn-agent" }
@@ -31,8 +32,15 @@ kn-net-heat = { path = "crates/kn-net-heat" }
 kn-net-dc = { path = "crates/kn-net-dc" }
 kn-net-ac = { path = "crates/kn-net-ac" }
 kn-net-fluid = { path = "crates/kn-net-fluid" }
+kn-couple = { path = "crates/kn-couple" }
+kn-shell = { path = "crates/kn-shell" }
+kn-agent-host = { path = "crates/kn-agent-host" }
+kn-flowview = { path = "crates/kn-flowview" }
+kn-lab-physics = { path = "crates/kn-lab-physics" }
+kn-lab-networks = { path = "crates/kn-lab-networks" }
 glam = { version = "0.33", default-features = false, features = ["std", "f64", "libm"] }
 libm = "0.2"
+memory-stats = "=1.2.0"
 rayon = "1.12"
 parry3d-f64 = { version = "=0.31.1", features = ["enhanced-determinism"] }
 wide = "=1.7.1"
