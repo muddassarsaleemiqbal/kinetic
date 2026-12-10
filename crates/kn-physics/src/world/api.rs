@@ -184,15 +184,6 @@ impl World {
         self.contacts.retain(|a, b| (a, b) != pair);
     }
 
-    /// Sets a joint's drive: a motor's torque (hinge, N·m) held until changed. Ignored for other joints.
-    pub fn set_drive(&mut self, joint: JointId, torque: NewtonMeters) {
-        if let Some(j) = self.joints.get_mut(joint.0) {
-            j.drive = torque.value();
-            j.drive_damping = 0.0;
-        }
-        self.wake_joint(joint.0);
-    }
-
     /// Sets a one-axis joint's drive as a straight line in its rate, held until changed: a torque
     /// `τ = torque − damping · ω` on a hinge, or a force `F = force − damping · v` on a slider. The damping is solved
     /// implicitly in every substep, so a stiff drive (an electric motor's `k²/R`, a hydraulic cylinder's `A²/G`)

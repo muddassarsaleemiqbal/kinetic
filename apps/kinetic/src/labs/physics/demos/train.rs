@@ -4,9 +4,10 @@
 
 use kn_math::{DQuat, DVec3};
 use kn_physics::{
-    BodyDesc, BodyId, CouplingDesc, CouplingId, JointDesc, JointFriction, JointId, JointKind, Material, Pose, Shape,
+    BodyDesc, BodyId, CouplingDesc, CouplingId, Drive, JointDesc, JointFriction, JointId, JointKind, Material, Pose,
+    Shape,
 };
-use kn_units::{Meters, NewtonMeters};
+use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMeters};
 
 use crate::labs::physics::gears::{GearSpec, centre_distance, iso_54_module};
 use crate::labs::physics::look::Look;
@@ -133,6 +134,9 @@ fn couple(lab: &mut Lab, shafts: &[JointId], gears: &[[Option<BodyId>; 2]]) {
     let (Ok(shafts), Ok(meshes)) = (<[JointId; 4]>::try_from(shafts), <[CouplingId; 3]>::try_from(meshes)) else {
         return;
     };
-    let free_speed = 120.0 * core::f64::consts::TAU / 60.0;
-    lab.readouts.trains.push(Train { shafts, meshes, stall: NewtonMeters::new(40.0), free_speed, brake: BRAKE });
+    let (stall, free_speed) = (NewtonMeters::new(40.0), 120.0 * core::f64::consts::TAU / 60.0);
+    // The motor's straight torque-speed line (`readouts::motor_torque`), its slope solved implicitly by the drive.
+    let damping = NewtonMeterSecondsPerRadian::new(stall.value() / free_speed);
+    lab.world.set_joint_drive(shafts[0], Drive::Torque { torque: stall, damping });
+    lab.readouts.trains.push(Train { shafts, meshes, stall, free_speed, brake: BRAKE });
 }

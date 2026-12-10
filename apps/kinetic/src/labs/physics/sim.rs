@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, Material, Pose, Shape, World};
 
-use super::demos::{self, Readouts};
+use super::demos::Readouts;
 use super::look::{Look, Looks, Visual};
 use crate::overlay::OverlayLines;
 
@@ -147,7 +147,6 @@ pub(super) fn step(
             break;
         }
         let lab = &mut *lab;
-        demos::before_step(&mut lab.world, &lab.readouts);
         let start = Instant::now();
         lab.world.step();
         let ms = start.elapsed().as_secs_f64() * 1e3;

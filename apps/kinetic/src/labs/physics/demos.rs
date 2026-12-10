@@ -8,5 +8,5 @@ mod train;
 
 pub(super) use catalogue::{Demo, spawn};
 pub(super) use loose::throw;
-pub(super) use readouts::{Readouts, before_step, motor_torque, speed};
+pub(super) use readouts::{Readouts, motor_torque, speed};
 pub(super) use train::Train;

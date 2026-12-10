@@ -179,7 +179,10 @@ fn gear_train_holds_its_ratio_and_multiplies_torque() {
     for pair in shafts.windows(2) {
         w.add_coupling(&CouplingDesc { terms: vec![(pair[0], 10.0), (pair[1], 30.0)] }).unwrap();
     }
-    w.set_drive(shafts[0], NewtonMeters::new(10.0));
+    w.set_joint_drive(
+        shafts[0],
+        Drive::Torque { torque: NewtonMeters::new(10.0), damping: kn_units::NewtonMeterSecondsPerRadian::new(0.0) },
+    );
     // One step: the output has turned about 0.07 rad, short of its stop.
     w.step();
     let rate = |j: JointId| match w.joint_motion(j).unwrap() {

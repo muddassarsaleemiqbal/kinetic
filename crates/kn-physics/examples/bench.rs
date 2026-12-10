@@ -6,7 +6,9 @@
 use std::time::Instant;
 
 use kn_math::DVec3;
-use kn_physics::{BodyDesc, CouplingDesc, JointDesc, JointFriction, JointKind, Material, Pose, Settings, Shape, World};
+use kn_physics::{
+    BodyDesc, CouplingDesc, Drive, JointDesc, JointFriction, JointKind, Material, Pose, Settings, Shape, World,
+};
 use kn_units::{Meters, NewtonMeters};
 
 /// Runs `steps` steps and returns (average, worst) in milliseconds, and prints the average over the steps that
@@ -129,7 +131,10 @@ fn gears() -> World {
         }
     }
     if let Some(&input) = shafts.first() {
-        w.set_drive(input, NewtonMeters::new(1.0));
+        w.set_joint_drive(
+            input,
+            Drive::Torque { torque: NewtonMeters::new(1.0), damping: kn_units::NewtonMeterSecondsPerRadian::new(0.0) },
+        );
     }
     w
 }
