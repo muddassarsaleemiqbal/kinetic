@@ -188,3 +188,50 @@ fn a_chain_sliding_off_a_bar_keeps_its_energy() {
         assert!(gained < 0.01, "{links} links (anchored {anchored}) gained {gained} J");
     }
 }
+
+/// A pendulum of two 1 g steel capsules carrying 100 t on their end, laid level and let go at 240 Hz: every body's
+/// motion must stay finite and no tree may fault, and it may gain no energy beyond 1 % of its fall's. The load's
+/// pull on the light links is a transverse stiffness `T r` far past what the explicit Runge-Kutta steps resolve
+/// (they swing at 6e4 rad/s and more). Still failing: it gains megajoules when the light links whip (core stress
+/// gate, the fuzzer); it needs the geometric stiffness integrated implicitly (see its issue).
+#[test]
+#[ignore = "open: a chain 1e8 lighter than its load gains energy (geometric stiffness needs implicit integration)"]
+fn a_light_chain_holds_a_heavy_load() {
+    let settings =
+        crate::Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps: 1, ..crate::Settings::default() };
+    let mut world = World::new(settings);
+    let top = DVec3::new(0.0, 5.0, 0.0);
+    let anchor = world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(top)));
+    let (mut prev, mut at, mut links) = (anchor, top, Vec::new());
+    for m in [1e-3, 1e-3, 1e5] {
+        let shape = Shape::Capsule { half_length: Meters::new(0.1), radius: Meters::new(0.03) };
+        let density = kn_units::KilogramsPerCubicMeter::new(m / shape.volume().value());
+        let link = world.add_body(&BodyDesc::dynamic(
+            shape,
+            Material { density, ..Material::STEEL },
+            Pose::at(at + DVec3::X * 0.13),
+        ));
+        world.add_joint(prev, link, &desc_at(&world, JointKind::Ball, prev, link, at, DVec3::X)).unwrap();
+        (prev, at) = (link, at + DVec3::X * 0.26);
+        links.push(link);
+    }
+    let energy = |w: &World| {
+        let pe: f64 = links
+            .iter()
+            .map(|&b| {
+                let m = crate::MassProperties::of(&w.shape(b).unwrap(), &w.material(b).unwrap()).mass.value();
+                m * 9.80665 * w.pose(b).unwrap().position.y
+            })
+            .sum();
+        w.kinetic_energy().value() + pe
+    };
+    let e0 = energy(&world);
+    let fall = 1e5 * 9.80665 * 0.78;
+    for n in 0..120 {
+        world.step();
+        let finite = links.iter().all(|&b| world.velocity(b).is_some_and(|(v, w)| v.is_finite() && w.is_finite()));
+        assert!(finite && world.faults() == 0, "step {n}: finite {finite}, faults {}", world.faults());
+        let gained = energy(&world) - e0;
+        assert!(gained < 0.01 * fall, "step {n}: gained {gained} J");
+    }
+}

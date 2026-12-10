@@ -15,6 +15,15 @@ use crate::solve::first_contact;
 /// Trees per task on the thread pool.
 const TREE_CHUNK: usize = 64;
 
+/// Whether a tree's rates, velocities and poses are all finite.
+fn finite(t: &kn_articulation::Tree) -> bool {
+    t.root_sv.lin.is_finite()
+        && t.root_sv.ang.is_finite()
+        && t.links
+            .iter()
+            .all(|l| l.qd.is_finite() && l.v.lin.is_finite() && l.v.ang.is_finite() && l.pose.position.is_finite())
+}
+
 impl Scene<'_> {
     /// Integrates the free motion of every awake tree the general solver takes, over the substep, on the thread
     /// pool (each tree on its own).
@@ -99,6 +108,13 @@ impl Scene<'_> {
                 && !t.asleep
             {
                 t.keep_momenta(statics, g);
+                // A state the solve left not finite goes no further: the tree stops where the substep started,
+                // counted, as a failed free motion does (the fuzzer found non-finite velocities read out).
+                if !finite(t) {
+                    t.restore_start(statics);
+                    sleep(t);
+                    *self.faults += 1;
+                }
             }
         }
         // Before the impulses are stored: the loop joints still hold what this substep's free motion applied.

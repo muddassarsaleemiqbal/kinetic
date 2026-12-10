@@ -155,14 +155,21 @@ impl Tree {
             let ball = dy.n == 3;
             let anchor = ball_anchor(&dy.s);
             let about_anchor = ia_now.shift(-anchor);
+            // A ball's armature: its own, plus the floor that bounds its inertia's conditioning (`BALL_CONDITION`).
+            let aa = about_anchor.aa;
+            let armature = if ball {
+                dy.armature + BALL_CONDITION * (aa.x_axis.x + aa.y_axis.y + aa.z_axis.z) / 3.0
+            } else {
+                dy.armature
+            };
             if ball {
                 // The same D, from the inertia about the anchor (where S = (I, 0)): better conditioned.
-                d = about_anchor.aa + DMat3::IDENTITY * dy.armature;
+                d = aa + DMat3::IDENTITY * armature;
             }
             dy.dinv = kn_body::spatial::inverse(d).unwrap_or(DMat3::ZERO);
             dy.uu = dy.tau - ut(&dy.s, dy.pa);
             let ia = if ball {
-                ball_projected(&about_anchor, &dy.dinv, dy.armature).shift(anchor)
+                ball_projected(&about_anchor, &dy.dinv, armature).shift(anchor)
             } else {
                 let mut ia = dy.ia;
                 for (row, ur) in dy.u.iter().enumerate().take(dy.n) {
@@ -260,6 +267,15 @@ fn ball_projected(about_anchor: &Si, dinv: &DMat3, armature: f64) -> Si {
     }
     Si { aa: sym(a * *dinv * armature), al: *dinv * b * armature, ll: sym(ll) }
 }
+
+/// The least armature a ball joint carries, as a fraction of its subtree's mean inertia about its anchor. A thin
+/// link holding a heavy load on a ball at its end turns about its own axis on its own inertia alone: a 1 g link
+/// under 100 t has 4.5e-7 kg·m² about its axis against 7e3 across it, and rounding in the load's terms spun it up
+/// until its motion was no longer finite (core stress gate, the fuzzer; `kn-physics` test
+/// `a_light_chain_holds_a_heavy_load`, still open: see its issue). A floor of 1e-8 bounds the condition to 1e8, eight orders above double
+/// precision's rounding; it adds inertia only to such a spin, which carries no load (a joint's armature,
+/// Featherstone, *Rigid Body Dynamics Algorithms*, 2008, section 9.6).
+const BALL_CONDITION: f64 = 1e-8;
 
 /// A matrix with element (row, col) set.
 fn set_el(m: DMat3, row: usize, col: usize, x: f64) -> DMat3 {
