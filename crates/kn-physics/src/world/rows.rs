@@ -26,8 +26,8 @@ pub(crate) enum Kind {
     /// A contact's normal: `λ ≥ 0`, its separation from the anchors' current places along the step's fixed
     /// world normal (see `ContactPoint`).
     Normal { a: usize, b: usize, local_a: DVec3, local_b: DVec3, n: DVec3 },
-    /// A contact's friction, bounded by `μ` times the normal row's impulse.
-    Friction { normal: usize, mu: f64 },
+    /// A contact's friction along the world direction `t`, bounded by `μ` times the normal row's impulse.
+    Friction { normal: usize, mu: f64, t: DVec3 },
     /// A one-sided joint limit, `C ≥ 0`.
     Limit,
     /// Dry joint friction: `|λ| ≤ max`.
@@ -115,6 +115,13 @@ impl World {
         ((xb - xa).dot(n), n, xa, xb)
     }
 
+    /// How far a contact's anchors are apart now along the world direction `t` (`normal` is the contact's
+    /// normal row).
+    pub(crate) fn slip(&self, normal: &Kind, t: DVec3) -> f64 {
+        let Kind::Normal { a, b, local_a, local_b, .. } = *normal else { return 0.0 };
+        (self.pose_of(b).transform_point(local_b) - self.pose_of(a).transform_point(local_a)).dot(t)
+    }
+
     /// Every row for this substep, warm-started from the kept impulses.
     pub(crate) fn build_rows(&self, rows: &mut Vec<Row>) {
         rows.clear();
@@ -145,9 +152,9 @@ impl World {
                     let lambda = p.lambda_t.get(axis).copied().unwrap_or(0.0);
                     rows.push(Row {
                         sides,
-                        kind: Kind::Friction { normal, mu: p.friction },
+                        kind: Kind::Friction { normal, mu: p.friction, t },
                         owner,
-                        c: 0.0,
+                        c: (xb - xa).dot(t),
                         mass: 0.0,
                         fast: NO_FAST,
                         lambda,

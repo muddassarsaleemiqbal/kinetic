@@ -301,6 +301,21 @@ fn main() {
     if only == "hash" {
         hash();
     }
+    if only == "spawn" {
+        // Adding the lab's 10,000 crates, then the first step: the physics' part of the spawn frame.
+        for _ in 0..3 {
+            let t = Instant::now();
+            let mut w = lab();
+            let added = t.elapsed().as_secs_f64() * 1e3;
+            let t = Instant::now();
+            w.step();
+            println!("10,000 crates: added in {added:.2} ms, first step {:.2} ms", t.elapsed().as_secs_f64() * 1e3);
+            #[cfg(feature = "profile")]
+            for (name, ms, _) in kn_physics::profile::take().iter().filter(|p| p.1 > 0.3) {
+                println!("  {name:<16} {ms:7.3} ms");
+            }
+        }
+    }
     if run("tenk") {
         report("10,000 boxes, 4 layers", time(&mut pile(10_000), 300));
     }

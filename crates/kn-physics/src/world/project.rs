@@ -123,15 +123,26 @@ impl World {
             .iter()
             .enumerate()
             .skip(first)
-            .filter(|(_, r)| matches!(r.kind, Kind::Normal { .. }) && r.mass > 0.0)
-            .filter_map(|(i, r)| self.row_target(r, h).map(|t| (i, t)))
+            .filter(|(_, r)| r.mass > 0.0)
+            .filter_map(|(i, r)| match r.kind {
+                Kind::Normal { .. } => self.row_target(r, h).map(|t| (i, t)),
+                Kind::Friction { normal, mu, .. } => {
+                    let pushed = rows.get(normal).map_or(0.0, |n| n.lambda);
+                    sticks(r.lambda, pushed, mu).then(|| (i, r.c + h * self.row_velocity(r)))
+                }
+                _ => None,
+            })
             .collect();
         for _ in 0..CONTACT_PASSES {
             for &(i, target) in &targets {
                 let Some(row) = rows.get(i).copied() else { continue };
                 // Both ways: the row is pushing (λ > 0), so its velocity says where it is, and a body the free
                 // motion's curvature left hovering above the ground is put back on it.
-                let error = self.row_position(&row).unwrap_or(target) - target;
+                let position = match row.kind {
+                    Kind::Friction { normal, t, .. } => rows.get(normal).map(|n| self.slip(&n.kind, t)),
+                    _ => self.row_position(&row),
+                };
+                let error = position.unwrap_or(target) - target;
                 if error != 0.0 {
                     self.displace_row(&row, -row.mass * error);
                 }
@@ -174,4 +185,13 @@ impl World {
             self.displace_row(row, yk);
         }
     }
+}
+
+/// Whether a friction row sticks: its contact pushes and its impulse is inside the friction cone's bound, so the
+/// contact point must not slide. Its position is projected as a pushing contact's is: the free motion's curvature
+/// otherwise carried a box held on a slope down it by `½ g sin θ h²` each substep (3.5 mm in 10 s on 20°, its
+/// friction 0.6), which no velocity row sees. A sliding row is left to move as its velocity and the curvature
+/// take it.
+fn sticks(lambda: f64, pushed: f64, mu: f64) -> bool {
+    pushed > 0.0 && lambda.abs() < mu * pushed
 }

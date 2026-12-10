@@ -495,6 +495,41 @@ fn a_sliding_box_stops_at_v_squared_over_two_mu_g() {
 /// A 1 m wooden box on a concrete slab tilted 20° holds still: static friction holds while `tan θ` (0.364) is below
 /// `μ` (0.49; Meriam & Kraige, *Statics*, section 6/3). Placed touching, in 2.5 s it may move at most 1 mm; friction
 /// on the velocity alone let it creep by the exact integration's `½ g h² sin θ` a substep.
+/// A 1 m box on a 20° slope, both surfaces of friction 0.6, released at rest, through the packed solver alone
+/// (`welded` false) or, with a small block welded on top so that it is a tree of two links, through the general
+/// solver. `tan 20° = 0.364 < 0.6`, so static friction holds it (Coulomb): it must stay within 1 mm for 10 s.
+fn creep_on_a_slope(welded: bool) -> f64 {
+    let mut w = World::default();
+    let tilt = kn_math::DQuat::from_rotation_z(20_f64.to_radians());
+    let grip = Material { friction: 0.6, ..Material::WOOD };
+    let slab = Pose { position: DVec3::ZERO, rotation: tilt };
+    w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(10.0, 1.0, 10.0)), grip, slab));
+    let start = tilt * DVec3::Y;
+    let body = w.add_body(&BodyDesc::dynamic(
+        Shape::cuboid(DVec3::splat(1.0)),
+        grip,
+        Pose { position: start, rotation: tilt },
+    ));
+    if welded {
+        let at = Pose { position: start + tilt * DVec3::new(0.0, 0.6, 0.0), rotation: tilt };
+        let block = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.2)), grip, at));
+        let weld = JointDesc::new(JointKind::Fixed, DVec3::new(0.0, 0.6, 0.0), DVec3::ZERO, DVec3::X);
+        w.add_joint(body, block, &weld).unwrap();
+    }
+    for _ in 0..600 {
+        w.step();
+    }
+    (w.pose(body).unwrap().position - start).length()
+}
+
+#[test]
+fn a_box_on_a_20_degree_slope_with_friction_0_6_stays_put_for_10_s() {
+    for welded in [false, true] {
+        let crept = creep_on_a_slope(welded);
+        assert!(crept < 1e-3, "welded {welded}: moved {crept} m in 10 s");
+    }
+}
+
 #[test]
 fn a_box_on_a_gentle_incline_holds_still() {
     let mut w = World::default();

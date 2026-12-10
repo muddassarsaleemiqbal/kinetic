@@ -188,7 +188,7 @@ impl World {
                     let d = -row.mass * soft.mass_scale * (v + b) - soft.impulse_scale * row.lambda;
                     max(row.lambda + d, 0.0)
                 }
-                Kind::Friction { normal, mu } => {
+                Kind::Friction { normal, mu, .. } => {
                     let limit = rows.get(normal).map_or(0.0, |n| n.lambda) * mu;
                     clamp(row.lambda - row.mass * v, -limit, limit)
                 }
