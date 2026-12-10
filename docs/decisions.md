@@ -180,7 +180,8 @@ gives back any overlap. Test: a boom lifted by its cylinder from 500 N to 30 kN 
   1.267 m/s); cables pulse at 0.1 m/s per ampere (capped at 4 m/s), since electron drift is far too slow to see.
 - **AC cables carry no heat model** yet; DC cables do (insulation glows over its rating).
 - **Benches' views** (keys 1–4) give back, up and an across offset, so the HUD panel never covers the machine.
-- **Legends** are placed greedily: a gauge's label is shown only when clear of those already shown.
+- **Legends** are placed greedily: a gauge's label goes under it, or a row lower, wherever it is clear of those
+  already shown.
 
 Measured against hand values in the lab (debug build): 12 V lamp 22.6 W at 12.69 V; fuse blew 1.42 s after a
 1.75× overload (curve 1.47 s); pump torque 6.37 N·m (`D Δp / 2πη`); boom at its stop 28.2° (hand 28.17°), relief

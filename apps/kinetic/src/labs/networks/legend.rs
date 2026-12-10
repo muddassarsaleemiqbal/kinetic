@@ -35,8 +35,8 @@ pub(super) fn spawn(commands: &mut Commands, bench: usize, gauge: usize, text: &
     ));
 }
 
-/// Puts each legend under its dial, while the dial is near and in view and its legend clear of the ones before
-/// it (dials close together seen from afar would print their legends over each other).
+/// Puts each legend under its dial, or a row lower, while the dial is near and in view and its legend clear of the
+/// ones before it (dials close together seen from afar would print their legends over each other).
 pub(super) fn place(
     lab: Res<Lab>,
     camera: Query<(&Camera, &GlobalTransform), With<Flyer>>,
@@ -57,11 +57,11 @@ pub(super) fn place(
     }
     wanted.sort_by_key(|w| (w.0, w.1));
     let mut shown: Vec<(f32, f32, f32)> = Vec::new();
-    for (_, _, e, left, top, width) in wanted {
-        let clear = shown.iter().all(|&(l, t, w)| left + width < l || l + w < left || (top - t).abs() > HEIGHT);
-        if !clear {
-            continue;
-        }
+    for (_, _, e, left, below, width) in wanted {
+        // Under its gauge, or one row lower when a neighbour's legend is already there.
+        let clear =
+            |top: f32| shown.iter().all(|&(l, t, w)| left + width < l || l + w < left || (top - t).abs() > HEIGHT);
+        let Some(top) = [below, below + HEIGHT + 2.0].into_iter().find(|&top| clear(top)) else { continue };
         shown.push((left, top, width));
         if let Ok((_, _, mut node, mut vis)) = legends.get_mut(e) {
             node.left = px(left);
