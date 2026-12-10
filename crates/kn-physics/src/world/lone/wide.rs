@@ -1,7 +1,7 @@
-//! Two lanes of `f64` worked in step: one 128-bit vector register (NEON on the M4, SSE2 elsewhere), through the
+//! Four lanes of `f64` worked in step: two 128-bit vector registers (NEON on the M4, SSE2 elsewhere), through the
 //! `wide` crate's portable vectors, so this crate stays safe Rust.
 //!
-//! The packed solver works two constraints of one colour at once, one a lane, as Box2D v3 solves its contacts in
+//! The packed solver works four constraints of one colour at once, one a lane, as Box2D v3 solves its contacts in
 //! wide lanes (Catto, "Solver2D", 2024, and "SIMD Matters", 2024). Every operation is IEEE 754 arithmetic, a
 //! comparison or a bit select, never a fused multiply-add or an approximation, so a lane gives the same bits on
 //! every machine; [`Wide::max`] and [`Wide::min`] are exactly `kn_math::det`'s, signed zeros and NaN included.
@@ -198,12 +198,6 @@ impl WVec {
         self.x * o.x + self.y * o.y + self.z * o.z
     }
 
-    /// The cross product, in glam's order.
-    #[inline(always)]
-    pub(crate) fn cross(self, o: Self) -> Self {
-        Self { x: self.y * o.z - o.y * self.z, y: self.z * o.x - o.z * self.x, z: self.x * o.y - o.x * self.y }
-    }
-
     /// Each lane scaled.
     #[inline(always)]
     pub(crate) fn scale(self, s: Wide) -> Self {
@@ -262,6 +256,22 @@ impl WSym {
     }
 
     /// The matrix times a vector.
+    /// Column `i` (the matrix is symmetric, so also row `i`).
+    #[inline(always)]
+    pub(crate) fn col(&self, i: usize) -> WVec {
+        match i {
+            0 => WVec { x: self.xx, y: self.xy, z: self.xz },
+            1 => WVec { x: self.xy, y: self.yy, z: self.yz },
+            _ => WVec { x: self.xz, y: self.yz, z: self.zz },
+        }
+    }
+
+    /// The matrix in a frame's axes, `Fᵀ M F`: its entries are `f_i · M f_j`.
+    pub(crate) fn in_frame(&self, f: &Frame) -> Self {
+        let (u0, u1, u2) = (self.mul(f.n), self.mul(f.t1), self.mul(f.t2));
+        Self { xx: f.n.dot(u0), yy: f.t1.dot(u1), zz: f.t2.dot(u2), xy: f.n.dot(u1), xz: f.n.dot(u2), yz: f.t1.dot(u2) }
+    }
+
     #[inline(always)]
     pub(crate) fn mul(&self, v: WVec) -> WVec {
         WVec {
@@ -269,5 +279,47 @@ impl WSym {
             y: self.xy * v.x + self.yy * v.y + self.yz * v.z,
             z: self.xz * v.x + self.yz * v.y + self.zz * v.z,
         }
+    }
+}
+
+/// An orthonormal frame in each lane, right-handed (`t2 = n × t1`): a contact's normal and friction directions.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Frame {
+    pub(crate) n: WVec,
+    pub(crate) t1: WVec,
+    pub(crate) t2: WVec,
+}
+
+impl Frame {
+    /// A world vector's parts along the frame's axes, `Fᵀ v`.
+    #[inline(always)]
+    pub(crate) fn to(&self, v: WVec) -> WVec {
+        WVec { x: self.n.dot(v), y: self.t1.dot(v), z: self.t2.dot(v) }
+    }
+
+    /// The world vector with parts `v` along the frame's axes, `F v`.
+    #[inline(always)]
+    pub(crate) fn from(&self, v: WVec) -> WVec {
+        self.n.scale(v.x) + self.t1.scale(v.y) + self.t2.scale(v.z)
+    }
+}
+
+/// Part `i` of a vector (0, 1 or 2 for x, y and z).
+#[inline(always)]
+pub(crate) fn part(v: &WVec, i: usize) -> Wide {
+    match i {
+        0 => v.x,
+        1 => v.y,
+        _ => v.z,
+    }
+}
+
+/// Part `i` of a vector, to write.
+#[inline(always)]
+pub(crate) fn part_mut(v: &mut WVec, i: usize) -> &mut Wide {
+    match i {
+        0 => &mut v.x,
+        1 => &mut v.y,
+        _ => &mut v.z,
     }
 }

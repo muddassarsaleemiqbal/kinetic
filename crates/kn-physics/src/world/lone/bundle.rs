@@ -1,21 +1,23 @@
-//! The packed solver's contact constraints, two to a bundle: up to four points between two bodies sharing one
-//! normal, one constraint a lane ([`LANES`]), stored lane by lane (structure of arrays) so the passes work both at
-//! once (Box2D v3's wide contact constraints; Catto, "Solver2D", 2024). The constraints of a bundle are of one
+//! The packed solver's contact constraints, four to a bundle: up to four points between two bodies sharing one
+//! normal, one constraint a lane ([`LANES`]), stored lane by lane (structure of arrays) so the passes work them all
+//! at once (Box2D v3's wide contact constraints; Catto, "Solver2D", 2024). The constraints of a bundle are of one
 //! colour, so no two share a body.
 //!
-//! A bundle keeps only what the passes cannot form cheaply: each point's anchors, separation, effective masses,
-//! drifts and impulses, and each constraint's normal, friction directions and its bodies' inverse masses and
-//! inertias. The rows' angular terms `r × d` and responses `I⁻¹ (r × d)` are formed in each pass from those, in
-//! registers: storing them made a constraint 1.7 KB, and with ten threads the passes waited on memory (a 10,000-box
-//! pile's constraints were 17 MB, read and written sixteen times a step). The effective masses and the inertias are
-//! fixed for the step, as Box2D v3 fixes a contact's masses for the step; each substep moves the anchors to the
-//! bodies' new start poses.
+//! Each constraint is worked in its own contact frame `F = (n, t1, t2)`, the normal and the friction directions:
+//! its anchors are kept as their parts along those axes, and each side's inverse inertia as `K = Fᵀ I⁻¹ F`, fixed
+//! for the step as Box2D v3 fixes a contact's masses. A row's direction is then an axis `e_j`, so its angular term
+//! `r × e_j` is two of the anchor's parts, its response `K (r × e_j)` two columns of `K`, and its speed along the
+//! row one part of the velocities: a frame is orthonormal, so every dot product is the world one (Erleben,
+//! *Stable, Robust, and Versatile Multibody Dynamics Animation*, 2004, works contacts in their frames too). In
+//! world axes each row formed two cross products and two inertia products every pass, half the passes' work.
+//! The rows' terms are formed in each pass from the anchors and `K`, in registers: storing them made a constraint
+//! 1.7 KB, and with ten threads the passes waited on memory.
 
 use kn_math::DVec3;
 
 use super::STILL;
 use super::state::BodyMass;
-use super::wide::{LANES, Mask, WSym, WVec, Wide};
+use super::wide::{Frame, LANES, Mask, WSym, WVec, Wide, part};
 use crate::pose::Pose;
 use crate::world::ContactPoint;
 
@@ -27,7 +29,8 @@ const NO_RESPONSE: f64 = 1e-12;
 /// One contact point in each lane.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Point {
-    /// The anchors relative to each body's centre of mass at the substep's start, in world axes.
+    /// The anchors relative to each body's centre of mass at the substep's start, as parts along the contact
+    /// frame's axes.
     pub(crate) ra: WVec,
     pub(crate) rb: WVec,
     /// The separation at the substep's start.
@@ -42,13 +45,36 @@ pub(crate) struct Point {
     pub(crate) lambda: [Wide; 3],
 }
 
-/// A row's angular terms on each side, `r × d`, and their responses, `I⁻¹ (r × d)`.
+/// Each axis of the contact frame (0 the normal, 1 and 2 the friction directions) with the two others after it.
+pub(crate) const AXES: [(usize, usize, usize); 3] = [(0, 1, 2), (1, 2, 0), (2, 0, 1)];
+
+/// A row's angular term on one side, `r × e_j` for the row along axis `j`: in a right-handed frame only its parts
+/// `k` and `l` (the axes after `j`) are not zero, and they are `r_l` and `−r_k`.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Terms {
-    pub(crate) ca: WVec,
-    pub(crate) cb: WVec,
-    pub(crate) ia: WVec,
-    pub(crate) ib: WVec,
+pub(crate) struct Arm {
+    k: usize,
+    l: usize,
+    ck: Wide,
+    cl: Wide,
+}
+
+impl Arm {
+    #[inline(always)]
+    pub(crate) fn new(r: &WVec, (_, k, l): (usize, usize, usize)) -> Self {
+        Self { k, l, ck: part(r, l), cl: -part(r, k) }
+    }
+
+    /// `w · (r × e_j)`.
+    #[inline(always)]
+    pub(crate) fn dot(&self, w: &WVec) -> Wide {
+        part(w, self.k) * self.ck + part(w, self.l) * self.cl
+    }
+
+    /// The response `K (r × e_j)`: two columns of `K`.
+    #[inline(always)]
+    pub(crate) fn response(&self, inv_inertia: &WSym) -> WVec {
+        inv_inertia.col(self.k).scale(self.ck) + inv_inertia.col(self.l).scale(self.cl)
+    }
 }
 
 /// What a lane needs to be filled in: its bodies, its still side's pose, and its points.
@@ -80,7 +106,8 @@ pub(crate) struct Bundle {
     /// How many points each lane has.
     pub(crate) count: [u32; LANES],
     pub(crate) friction: Wide,
-    /// Each side's inverse mass and inverse inertia in world axes (zero for a still side), for the step.
+    /// Each side's inverse mass and inverse inertia in the contact frame, `Fᵀ I⁻¹ F` (zero for a still side), for
+    /// the step.
     pub(crate) inv_mass: [Wide; 2],
     pub(crate) inv_inertia: [WSym; 2],
     /// The step's world normal, from a to b, and its friction directions.
@@ -120,9 +147,9 @@ impl Bundle {
         Mask::from_flags(self.count.map(|c| usize::try_from(c).is_ok_and(|c| k < c)))
     }
 
-    /// The normal and the friction directions.
-    pub(crate) fn dirs(&self) -> [WVec; 3] {
-        [self.n, self.t[0], self.t[1]]
+    /// The contact frame: the normal and the friction directions.
+    pub(crate) fn frame(&self) -> Frame {
+        Frame { n: self.n, t1: self.t[0], t2: self.t[1] }
     }
 
     /// Writes each lane's head (or empties it); the points are filled in by [`Bundle::prepare`].
@@ -175,19 +202,19 @@ impl Bundle {
                 }
             }
         }
+        let frame = self.frame();
         self.inv_mass = inv_mass.map(Wide::new);
-        self.inv_inertia = inv_inertia.map(WSym::new);
+        self.inv_inertia = inv_inertia.map(|m| WSym::new(m).in_frame(&frame));
         for (q, k) in self.points.iter_mut().zip(kept) {
             q.lambda = k.map(Wide::new);
         }
         self.refresh(lanes, mass, points, h);
         let (ims, threshold, one) = (self.inv_mass[0] + self.inv_mass[1], Wide::splat(NO_RESPONSE), Wide::splat(1.0));
-        let dirs = self.dirs();
-        let (used, inv_inertia) = (self.used(), self.inv_inertia);
+        let (used, [ka, kb]) = (self.used(), self.inv_inertia);
         for q in self.points.iter_mut().take(used) {
-            for (m, d) in q.mass.iter_mut().zip(dirs) {
-                let (ca, cb) = (q.ra.cross(d), q.rb.cross(d));
-                let k = ims + ca.dot(inv_inertia[0].mul(ca)) + cb.dot(inv_inertia[1].mul(cb));
+            for (m, axes) in q.mass.iter_mut().zip(AXES) {
+                let (a, b) = (Arm::new(&q.ra, axes), Arm::new(&q.rb, axes));
+                let k = ims + a.dot(&a.response(&ka)) + b.dot(&b.response(&kb));
                 *m = Wide::select(k.gt(threshold), one.over(k), Wide::ZERO);
             }
         }
@@ -220,14 +247,14 @@ impl Bundle {
                 }
             }
         }
-        let [ea, eta, eb, etb] = drifts.map(WVec::new);
-        let dirs = self.dirs();
+        let frame = self.frame();
+        let [ea, eta, eb, etb] = drifts.map(|d| frame.to(WVec::new(d)));
         let used = self.used();
         for ((q, [ra, rb]), s) in self.points.iter_mut().zip(anchors).zip(s0).take(used) {
-            (q.ra, q.rb, q.s0) = (WVec::new(ra), WVec::new(rb), Wide::new(s));
-            for (drift, d) in q.drift.iter_mut().zip(dirs) {
-                let (ca, cb) = (q.ra.cross(d), q.rb.cross(d));
-                *drift = d.dot(eb - ea) + etb.dot(cb) - eta.dot(ca);
+            (q.ra, q.rb, q.s0) = (frame.to(WVec::new(ra)), frame.to(WVec::new(rb)), Wide::new(s));
+            for (drift, axes) in q.drift.iter_mut().zip(AXES) {
+                let (a, b, j) = (Arm::new(&q.ra, axes), Arm::new(&q.rb, axes), axes.0);
+                *drift = (part(&eb, j) - part(&ea, j)) + b.dot(&etb) - a.dot(&eta);
             }
         }
     }

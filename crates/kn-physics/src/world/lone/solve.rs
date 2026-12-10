@@ -1,30 +1,52 @@
 //! The packed solver's passes over a bundle of four constraints: warm start and soft projected Gauss-Seidel with
 //! and without bias (Catto, "Solver2D", 2024). They are the general solver's contact rows (`world/solve.rs`) for
-//! two lone bodies, written out and worked four constraints at once: a bundle reads its bodies once, solves its
-//! points in order (each normal, then its two friction directions), and writes them back. A lane's arithmetic is
-//! the scalar rows' in the same order, so each constraint's result does not depend on its lane or its neighbours.
+//! two lone bodies, written out and worked four constraints at once, each in its contact frame (`bundle.rs`): a
+//! bundle reads its bodies once into each lane's frame, solves its points in order (each normal, then its two
+//! friction directions), and adds what the impulses changed back in world axes. Lanes never mix, so each
+//! constraint's result does not depend on its lane or its neighbours.
 
 use kn_math::DVec3;
 
 use super::STILL;
-use super::bundle::{Bundle, MAX_POINTS, Point, Terms};
+use super::bundle::{AXES, Arm, Bundle, MAX_POINTS, Point};
 use super::state::BodyState;
-use super::wide::{LANES, Mask, WSym, WVec, Wide};
+use super::wide::{Frame, LANES, Mask, WSym, WVec, Wide, part, part_mut};
 use crate::world::solve::{MAX_PUSH, Soft};
 
-/// The two sides of each lane, read into registers: a still side has no velocity and no inverse mass.
+/// The two sides of each lane, read into registers in the lane's contact frame: a still side has no velocity
+/// and no inverse mass.
 #[derive(Clone, Copy)]
 struct Ends {
     va: WVec,
     wa: WVec,
     vb: WVec,
     wb: WVec,
+    /// The velocities as read, so that only what the impulses changed is written back.
+    read: [WVec; 4],
     dpa: WVec,
     dtha: WVec,
     dpb: WVec,
     dthb: WVec,
     ima: Wide,
     imb: Wide,
+}
+
+/// A row along axis `j` of the frame: its angular terms on each side and their responses.
+#[derive(Clone, Copy)]
+struct Row {
+    j: usize,
+    a: Arm,
+    b: Arm,
+    ia: WVec,
+    ib: WVec,
+}
+
+impl Row {
+    #[inline(always)]
+    fn new(q: &Point, axes: (usize, usize, usize), inv_inertia: &[WSym; 2]) -> Self {
+        let (a, b) = (Arm::new(&q.ra, axes), Arm::new(&q.rb, axes));
+        Self { j: axes.0, a, b, ia: a.response(&inv_inertia[0]), ib: b.response(&inv_inertia[1]) }
+    }
 }
 
 /// A packed body's state, if the index names one.
@@ -36,7 +58,7 @@ impl Ends {
     /// Reads each lane's bodies: their velocities, and their displacements when `positions`. Each side is read
     /// into lane arrays first and made a vector once: setting a vector's lanes one by one went through memory.
     #[inline(always)]
-    fn load(c: &Bundle, state: &[BodyState], positions: bool) -> Self {
+    fn load(c: &Bundle, frame: &Frame, state: &[BodyState], positions: bool) -> Self {
         let side = |ids: &[u32; LANES], inv_mass: Wide| {
             let mut v = [DVec3::ZERO; LANES];
             let mut w = [DVec3::ZERO; LANES];
@@ -53,60 +75,63 @@ impl Ends {
                     (*dp, *dth) = (s.dp.get(), s.dth.get());
                 }
             }
-            (WVec::new(v), WVec::new(w), WVec::new(dp), WVec::new(dth), Wide::new(im))
+            let (dp, dth) =
+                if positions { (frame.to(WVec::new(dp)), frame.to(WVec::new(dth))) } else { (WVec::ZERO, WVec::ZERO) };
+            (frame.to(WVec::new(v)), frame.to(WVec::new(w)), dp, dth, Wide::new(im))
         };
         let (va, wa, dpa, dtha, ima) = side(&c.a, c.inv_mass[0]);
         let (vb, wb, dpb, dthb, imb) = side(&c.b, c.inv_mass[1]);
-        Self { va, wa, vb, wb, dpa, dtha, dpb, dthb, ima, imb }
+        Self { va, wa, vb, wb, read: [va, wa, vb, wb], dpa, dtha, dpb, dthb, ima, imb }
     }
 
-    /// Writes each lane's velocities back to its bodies.
+    /// Adds what the impulses changed to each lane's bodies' velocities, in world axes: a lane no impulse moved
+    /// keeps its bodies' velocities to the bit.
     #[inline(always)]
-    fn store(&self, c: &Bundle, state: &[BodyState]) {
-        let sides = [(&c.a, self.va.lanes(), self.wa.lanes()), (&c.b, self.vb.lanes(), self.wb.lanes())];
-        for (ids, v, w) in sides {
-            for ((&i, v), w) in ids.iter().zip(v).zip(w) {
+    fn store(&self, c: &Bundle, frame: &Frame, state: &[BodyState]) {
+        let [va, wa, vb, wb] = self.read;
+        let change = |now: WVec, was: WVec| frame.from(now - was).lanes();
+        let sides =
+            [(&c.a, change(self.va, va), change(self.wa, wa)), (&c.b, change(self.vb, vb), change(self.wb, wb))];
+        for (ids, dv, dw) in sides {
+            for ((&i, dv), dw) in ids.iter().zip(dv).zip(dw) {
                 if let Some(s) = body(i, state) {
-                    s.v.set(v);
-                    s.w.set(w);
+                    s.v.set(s.v.get() + dv);
+                    s.w.set(s.w.get() + dw);
                 }
             }
         }
     }
 
-    /// A row's `J v`: the closing speed along `d`, `d · (v_b − v_a) + ω_b · (r_b × d) − ω_a · (r_a × d)`.
+    /// A row's `J v`: the closing speed along `e_j`, `(v_b − v_a)_j + ω_b · (r_b × e_j) − ω_a · (r_a × e_j)`.
     #[inline(always)]
-    fn row_velocity(&self, r: &Terms, d: WVec) -> Wide {
-        d.dot(self.vb - self.va) + self.wb.dot(r.cb) - self.wa.dot(r.ca)
+    fn row_velocity(&self, r: &Row) -> Wide {
+        (part(&self.vb, r.j) - part(&self.va, r.j)) + r.b.dot(&self.wb) - r.a.dot(&self.wa)
     }
 
-    /// An impulse `x` along a row, in the lanes `on`: each side's velocity changes by `±d x / m` and
-    /// `±I⁻¹ (r × d) x`.
+    /// An impulse `x` along a row, in the lanes `on`: each side's velocity changes by `±e_j x / m` and
+    /// `±K (r × e_j) x`.
     #[inline(always)]
-    fn push(&mut self, r: &Terms, d: WVec, x: Wide, on: Mask) {
-        let va = self.va - d.scale(x * self.ima);
-        let wa = self.wa - r.ia.scale(x);
-        let vb = self.vb + d.scale(x * self.imb);
-        let wb = self.wb + r.ib.scale(x);
-        self.va = WVec::select(on, va, self.va);
-        self.wa = WVec::select(on, wa, self.wa);
-        self.vb = WVec::select(on, vb, self.vb);
-        self.wb = WVec::select(on, wb, self.wb);
+    fn push(&mut self, r: &Row, x: Wide, on: Mask) {
+        let (va, vb) = (part(&self.va, r.j), part(&self.vb, r.j));
+        *part_mut(&mut self.va, r.j) = Wide::select(on, va - x * self.ima, va);
+        *part_mut(&mut self.vb, r.j) = Wide::select(on, vb + x * self.imb, vb);
+        self.wa = WVec::select(on, self.wa - r.ia.scale(x), self.wa);
+        self.wb = WVec::select(on, self.wb + r.ib.scale(x), self.wb);
     }
 }
 
 impl Bundle {
     /// Applies the kept impulses.
     pub(crate) fn warm_start(&self, state: &[BodyState]) {
-        let mut e = Ends::load(self, state, false);
-        let dirs = self.dirs();
+        let frame = self.frame();
+        let mut e = Ends::load(self, &frame, state, false);
         for (k, q) in self.points.iter().enumerate().take(self.used()) {
             let on = self.has(k);
-            for (&lambda, d) in q.lambda.iter().zip(dirs) {
-                e.push(&terms(&self.inv_inertia, q, d), d, lambda, on);
+            for (&lambda, axes) in q.lambda.iter().zip(AXES) {
+                e.push(&Row::new(q, axes, &self.inv_inertia), lambda, on);
             }
         }
-        e.store(self, state);
+        e.store(self, &frame, state);
     }
 
     /// One soft projected Gauss-Seidel pass over the points, with position correction (`bias`) or without: the
@@ -123,30 +148,32 @@ impl Bundle {
 
     /// [`Bundle::solve`], compiled once with and once without the bias.
     fn pass<const BIAS: bool>(&mut self, state: &[BodyState], h: f64, soft: Soft) {
-        let mut e = Ends::load(self, state, !BIAS);
+        let frame = self.frame();
+        let mut e = Ends::load(self, &frame, state, !BIAS);
         let used = self.used();
         let has: [Mask; MAX_POINTS] = core::array::from_fn(|k| self.has(k));
-        let Self { friction, inv_inertia, n, t: [t1, t2], points, .. } = self;
-        let (n, t1, t2, friction) = (*n, *t1, *t2, *friction);
+        let Self { friction, inv_inertia, points, .. } = self;
+        let (friction, inv_inertia) = (*friction, *inv_inertia);
         let fold = Wide::splat(if BIAS { 1.0 / h } else { 0.0 });
         for (q, &on) in points.iter_mut().zip(&has).take(used) {
             let live = on.and(q.mass[0].ne(Wide::ZERO));
             if !live.any() {
                 continue;
             }
-            let r = terms(inv_inertia, q, n);
-            let s = if BIAS { q.s0 } else { separation(q, &r, n, &e) };
+            let r = Row::new(q, AXES[0], &inv_inertia);
+            let s = if BIAS { q.s0 } else { separation(q, &r, &e) };
             let (bias_v, mass_scale, impulse_scale) = speculative(s, h, BIAS, soft);
             let lambda = q.lambda[0];
             let d =
-                -q.mass[0] * mass_scale * (e.row_velocity(&r, n) + q.drift[0] * fold + bias_v) - impulse_scale * lambda;
+                -q.mass[0] * mass_scale * (e.row_velocity(&r) + q.drift[0] * fold + bias_v) - impulse_scale * lambda;
             let new = (lambda + d).max(Wide::ZERO);
-            e.push(&r, n, new - lambda, live);
+            e.push(&r, new - lambda, live);
             q.lambda[0] = Wide::select(live, new, lambda);
         }
         for (q, &on) in points.iter_mut().zip(&has).take(used) {
             let limit = q.lambda[0] * friction;
-            for (j, d) in [(1, t1), (2, t2)] {
+            for axes in [AXES[1], AXES[2]] {
+                let j = axes.0;
                 let (Some(&mass), Some(&drift), Some(&lambda)) = (q.mass.get(j), q.drift.get(j), q.lambda.get(j))
                 else {
                     continue;
@@ -155,24 +182,17 @@ impl Bundle {
                 if !live.any() {
                     continue;
                 }
-                let r = terms(inv_inertia, q, d);
-                let vt = e.row_velocity(&r, d) + drift * fold;
+                let r = Row::new(q, axes, &inv_inertia);
+                let vt = e.row_velocity(&r) + drift * fold;
                 let new = (lambda - mass * vt).max(-limit).min(limit);
-                e.push(&r, d, new - lambda, live);
+                e.push(&r, new - lambda, live);
                 if let Some(l) = q.lambda.get_mut(j) {
                     *l = Wide::select(live, new, lambda);
                 }
             }
         }
-        e.store(self, state);
+        e.store(self, &frame, state);
     }
-}
-
-/// A point's row along `d`: its angular terms and responses.
-#[inline(always)]
-fn terms(inv_inertia: &[WSym; 2], q: &Point, d: WVec) -> Terms {
-    let (ca, cb) = (q.ra.cross(d), q.rb.cross(d));
-    Terms { ca, cb, ia: inv_inertia[0].mul(ca), ib: inv_inertia[1].mul(cb) }
 }
 
 /// A speculative contact's target speed and softness, lane by lane, as `world::solve::speculative` gives them: a
@@ -198,11 +218,12 @@ fn speculative(c: Wide, h: f64, bias: bool, soft: Soft) -> (Wide, Wide, Wide) {
 /// The point's separation now: its start value plus how far each anchor has moved along the normal. An anchor
 /// at offset `r` turned by `θ` moves by `θ × r + ½ θ × (θ × r)` (the rotation's series to second order; its error
 /// is `|θ|³ |r| / 6`, 0.3 % of `r` at a quarter radian, the most a body turns in a substep), whose part along `n`
-/// is `θ · (r × n) + ½ ((θ · n)(θ · r) − |θ|² (r · n))`.
+/// is `θ · (r × n) + ½ ((θ · n)(θ · r) − |θ|² (r · n))`. Every vector is in the contact frame, where `n` is the
+/// first axis.
 #[inline(always)]
-fn separation(q: &Point, normal: &Terms, n: WVec, e: &Ends) -> Wide {
-    let along = |dp: WVec, t: WVec, r: WVec, c: WVec| {
-        n.dot(dp) + t.dot(c) + Wide::splat(0.5) * (t.dot(n) * t.dot(r) - t.dot(t) * r.dot(n))
+fn separation(q: &Point, normal: &Row, e: &Ends) -> Wide {
+    let along = |dp: WVec, t: WVec, r: WVec, arm: &Arm| {
+        dp.x + arm.dot(&t) + Wide::splat(0.5) * (t.x * t.dot(r) - t.dot(t) * r.x)
     };
-    q.s0 + along(e.dpb, e.dthb, q.rb, normal.cb) - along(e.dpa, e.dtha, q.ra, normal.ca)
+    q.s0 + along(e.dpb, e.dthb, q.rb, &normal.b) - along(e.dpa, e.dtha, q.ra, &normal.a)
 }
