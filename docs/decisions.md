@@ -699,3 +699,63 @@ The drums hold. Two faults kept the steps split:
 - The main load still sinks through its sheave, and scene A's steps still split 9 to 16 times, from the rope's whip and the slings' geometric stiffness. Its links' contacts, pressed by the rope's tension, are coupled through the chain, and one Gauss-Seidel sweep a substep builds the wrap's force over about ten substeps (#48, test `a_rope_over_a_bar_holds_its_load`).
 
 **Tried for #48, and kept off `main`.** Solving a tree's contacts against one body exactly, as one cluster, by a box QP (primal active set). It holds 500 kg within 1 mm at four substeps or more, where Gauss-Seidel sinks 10 cm. It fails at one substep and for 5 t at any count. The code is on the local branch `exp/contact-clusters`; the numbers are in #48. The rest needs the implicit treatment of #42, contacts held through the free motion included.
+
+## 15. Core stress gate, round 2: stiff trees step implicitly (design, 2026-12-11)
+
+**The fault (#42, and half of #48).** A light link carrying a heavy pull swings about its joint at `ω² ≈ T r / I`. Here `T` is the pull the link carries, `r` is its length, and `I` is its own inertia about its joint. Two 1 g links under 100 t swing at 6e4 rad/s and more, so `h ω ≈ 250` at 240 Hz. The free motion is classical Runge-Kutta, which is explicit and stable only for `h ω < 2.8`. Each fix tried so far is recorded in #42, with the reason it was dropped:
+- bounding the step by the swing;
+- an `h² k` armature inside the Runge-Kutta stages;
+- a weighted backward-Euler pair.
+
+The same stiffness in the rope over a sheave (#48) is why the rope's steps split and its wrap force builds over many substeps.
+
+**Chosen: a linearly implicit, L-stable free motion for stiff trees.** It uses ROS2, the two-stage Rosenbrock method of Verwer, Spee, Blom and Hundsdorfer ("A second-order Rosenbrock method applied to photochemical dispersion problems", *SIAM J. Sci. Comput.* 20, 1999), with `γ = 1 − 1/√2`, which is L-stable and has the smaller error of the method's two L-stable choices. For `y = (q, v)` and `F(y) = (v, a(q, v))`, where `a` is the articulated-body algorithm:
+
+    W k₁ = F(y₀)
+    W k₂ = F(y₀ + h k₁) − 2 k₁
+    y₁ = y₀ + (3/2) h k₁ + (1/2) h k₂
+    W = I − γ h J
+
+**Why ROS2:**
+- It is second order for any `W`; it is a W-method. So the Jacobian may be approximate: finite differences, a frozen value, the stiff joints only. Order does not depend on it; only stability does, and stability needs `W` to hold the stiff modes.
+- It is L-stable. An unresolved swing is damped, not pumped, so energy cannot be gained from it.
+- It damps resolved motion very little. Its stability function on the imaginary axis gives a crane load swinging at 3.5 rad/s at 240 Hz about 2e-10 of its amplitude a step. A swing at `h ω = 1` loses 0.3 % a step, and one at `h ω = 10` loses 56 %. Linearly implicit Euler was rejected because it loses about 9 % of such a swing's energy each period.
+
+**The solve.** `J = [[C, B], [A_q, A_v]]`, with `A_q = ∂a/∂q` and `A_v = ∂a/∂v`. `B` and `C` are the joint rates' dependence on `v` and `q`: a ball's rate is its angular velocity in its parent frame's axes. In phase 1 every block comes from finite differences and the `2n` system is solved as it stands. It could be reduced to `n` unknowns, `(I − γh A_v − γ²h² A_q B) k_v = r_v + γh A_q r_q`, once its cost matters. One factorisation serves both stages.
+- A ball joint's `q` moves on the rotation group, as in the Runge-Kutta-Munthe-Kaas steps. `y₀ + h k₁` is `exp(h k_q) q₀`, and the rate at the second stage goes through `dexp⁻¹`.
+- Held loop and contact forces enter `a` as they do now: constant through the free motion.
+
+**Which trees, and what `J` costs.**
+- *Selection.* A tree steps implicitly when a joint's swing `ω = √(T r / I)` gives `h ω > 1`. `T` is the force its child joints transmit at the substep's start (`f = Iᴬ a + pᴬ`), `r` is its lever, and `I` is its own inertia about its joint. Other trees keep Runge-Kutta unchanged, with their hashes unchanged.
+- *Phase 1, small trees (up to 96 DOF): the full `J` by finite differences.* That is `2n + 2` articulated-body passes and a dense LU of the `2n` system. It is `O(n²)` work, about 10 µs for #42's nine DOF. Analytical derivatives (Carpentier and Mansard, "Analytical derivatives of rigid body dynamics algorithms", *RSS* 2018) would be about four times cheaper. They are deferred until finite differences prove too slow; they are a second implementation of the same answers.
+- *Phase 2, large trees (scene A's 1,000-link machine with its ropes): `W` on the stiff joints only.* Finite differences there would cost `O(k n)` for `k` stiff DOF: about 0.2 s a substep for scene A, far too much. Instead, each stiff joint gets the geometric stiffness of the pull it carries, `K = T r (I − d dᵀ)` across its lever `d` (Andrews, Teichmann and Kry, "Geometric stiffness for real-time constrained multibody dynamics", *Computer Graphics Forum* 36, 2017). It goes through the joint's own inertia, so `W` is block-diagonal and costs `O(n)`. Because ROS2 is a W-method, this approximate `W` keeps second order. Its stability is the open question, which phase 1's tests will answer before phase 2 is built.
+- *Phase 3 (#48).* Contact rows pressed by such a pull: their normal force's change with configuration joins `W` as a stiffness along the normal. The cluster solve on `exp/contact-clusters` stays off `main` until then.
+
+**Rejected:**
+- Implicit midpoint and the trapezoidal rule. They are A-stable but not L-stable. An unresolved swing keeps its amplitude at a wrong frequency, and on a whipping chain that amplitude is nonlinear.
+- A velocity-level implicit step for every tree. It damps every tree first-order, it costs a Jacobian for the trees that need none, and it changes every hash.
+- Fully implicit Runge-Kutta with Newton iterations: several factorisations a step, for accuracy the substep does not need.
+
+**Tests (phase 1):**
+- un-ignore `a_light_chain_holds_a_heavy_load`;
+- a resolved pendulum stepped by ROS2 against its hand period and energy, within 1e-4 over ten periods;
+- the method's order measured: error ratio about 4 when the step is halved;
+- every existing hash unchanged on non-stiff scenes.
+
+**Phase 1, tried the same day, and kept off `main`: not sound as designed.** ROS2 was built with a finite-difference `J` and a dense LU, and selected for trees of up to 96 DOF. The patch is kept with #42.
+
+What worked:
+- With the pull read from the last free motion alone, the selection missed the chain while it hung slack, and a Runge-Kutta step met the snatch.
+- Selecting also on the weight each link carries keeps the chain implicit.
+- With error control (the embedded first-order solution, steps halved down to `h/256`), the energy then tracks within 0.04 J of a 7.6e5 J fall for 26 steps. Before, the chain had gained 1.1e7 J by step 16.
+
+What did not:
+- The result swings with the finite-difference step. Forward differences of 1e-4, 1e-6 and 1e-8 fail at steps 16, 28 and 13. Central differences of 1e-3, 1e-4 and 1e-5 fail at steps 3, 3 and 50.
+- At the shortest step, the light links' speed grows a hundredfold a step, where the pull there gives `h ω ≈ 0.5`. That is a wrong `W`, not physics.
+- The reduced inertia's condition, 1e8, leaves forward differences between rounding (`|a| 1e-8 / ε`) and the whip's nonlinearity within one step. No step size serves both.
+
+**Next for #42, in order:**
+1. Analytical derivatives (Carpentier and Mansard 2018), which remove the rounding term.
+2. Or treat such links as what they are at this ratio: massless rods whose motion is slaved to the load, a singular perturbation. That means reducing them out of the tree rather than integrating them.
+
+Either is a multi-day change. #42's test stays ignored.
