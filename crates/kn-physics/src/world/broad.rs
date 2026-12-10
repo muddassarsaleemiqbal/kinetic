@@ -282,30 +282,28 @@ impl World {
         broad.tight.resize(n, None);
         broad.fat.resize(n, None);
         broad.moves = self.moves;
-        let looked: Vec<usize> = (0..n).filter(|&b| all || self.awake_body(b)).collect();
-        // Each looked-at body's bounds, and whether they left its enlarged box, on the thread pool.
-        let bounds: Vec<(Option<Bounds>, bool)> = looked
-            .par_iter()
+        // Each looked-at body's bounds kept in place, and those that left its enlarged box gathered in order, on the
+        // thread pool.
+        let fat = &broad.fat;
+        let moved: Vec<(usize, Option<Bounds>)> = broad
+            .tight
+            .par_iter_mut()
+            .enumerate()
             .with_min_len(CHUNK)
-            .map(|&b| {
+            .filter_map(|(b, slot)| {
+                if !all && !self.awake_body(b) {
+                    return None;
+                }
                 let now = self.bounds_of(b);
-                let escaped = match (now, broad.fat_of(b)) {
+                *slot = now;
+                let escaped = match (now, fat.get(b).and_then(Option::as_ref)) {
                     (Some(now), Some(fat)) => !fat.contains(&now),
                     (None, None) => false,
                     _ => true,
                 };
-                (now, escaped)
+                escaped.then(|| (b, now.map(|t| t.grown(FAT))))
             })
             .collect();
-        let mut moved = Vec::new();
-        for (&b, &(now, escaped)) in looked.iter().zip(&bounds) {
-            if let Some(slot) = broad.tight.get_mut(b) {
-                *slot = now;
-            }
-            if escaped {
-                moved.push((b, now.map(|t| t.grown(FAT))));
-            }
-        }
         if !moved.is_empty() {
             crate::profile::phase("broad.update", || broad.update(&moved));
         }

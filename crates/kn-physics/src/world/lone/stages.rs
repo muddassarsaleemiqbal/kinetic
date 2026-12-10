@@ -28,27 +28,32 @@ const SPINS: u32 = 128;
 /// One stage of a run.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Stage {
-    /// A colour's rows for the step (when `true`, on its first substep) or anchors for the substep, from the
-    /// substep's start poses, and its warm start: one pass, as they read nothing the warm start writes.
-    Warm(usize, bool),
-    /// A colour's soft Gauss-Seidel pass, biased or relaxing.
-    Solve(usize, bool),
+    /// A colour's rows for the step (on its `first` substep) or anchors for the substep, from the substep's start
+    /// poses, and its warm start: one pass, as they read nothing the warm start writes. With `free`, each body whose
+    /// first constraint this is takes its free motion over the substep first (in place of a [`Stage::Free`]).
+    Warm { colour: usize, first: bool, free: bool },
+    /// A colour's soft Gauss-Seidel pass, biased or relaxing. With `place`, each body whose last constraint this is
+    /// then takes its position (in place of a [`Stage::Integrate`] after the substep's last biased pass).
+    Solve { colour: usize, bias: bool, place: bool },
     /// Every body's position: its free motion plus what the contacts changed.
     Integrate,
     /// Every body's free motion over the substep, from where the last left it.
     Free,
+    /// The free motion and position of each body in no constraint, which nothing else moves.
+    Loose,
 }
 
 impl Stage {
     /// The stage's kind, for the profile.
     fn name(self) -> &'static str {
         match self {
-            Self::Warm(_, true) => "stage.prepare",
-            Self::Warm(_, false) => "stage.refresh",
-            Self::Solve(_, true) => "stage.bias",
-            Self::Solve(_, false) => "stage.relax",
+            Self::Warm { first: true, .. } => "stage.prepare",
+            Self::Warm { first: false, .. } => "stage.refresh",
+            Self::Solve { bias: true, .. } => "stage.bias",
+            Self::Solve { bias: false, .. } => "stage.relax",
             Self::Integrate => "stage.integrate",
             Self::Free => "stage.free",
+            Self::Loose => "stage.loose",
         }
     }
 }
@@ -59,6 +64,11 @@ pub(crate) struct Context<'a> {
     pub(crate) mass: &'a [BodyMass],
     pub(crate) lanes: &'a [super::bundle::Lanes],
     pub(crate) points: &'a [crate::world::ContactPoint],
+    /// Each packed body's first and last constraint in solving order (`bundle × LANES + lane`, or [`STILL`]), and
+    /// the bodies in none.
+    pub(crate) first: &'a [u32],
+    pub(crate) last: &'a [u32],
+    pub(crate) loose: &'a [u32],
     /// The substep, gravity, and the contacts' softness.
     pub(crate) h: f64,
     pub(crate) g: kn_math::DVec3,
@@ -106,44 +116,36 @@ impl<'a> Blocks<'a> {
     }
 
     /// The number of blocks a stage has.
-    fn count(&self, stage: Stage, bodies: usize) -> usize {
+    fn count(&self, stage: Stage, bodies: usize, loose: usize) -> usize {
         match stage {
-            Stage::Warm(c, _) | Stage::Solve(c, _) => {
-                let (s, e) = self.colour(c);
+            Stage::Warm { colour, .. } | Stage::Solve { colour, .. } => {
+                let (s, e) = self.colour(colour);
                 e - s
             }
             Stage::Integrate | Stage::Free => bodies.div_ceil(BODY_BLOCK),
+            Stage::Loose => loose.div_ceil(BODY_BLOCK),
         }
     }
 
     /// Runs a block of a stage.
     fn work(&self, stage: Stage, block: usize, cx: &Context<'_>) {
-        if matches!(stage, Stage::Integrate | Stage::Free) {
-            let start = block * BODY_BLOCK;
-            let end = (start + BODY_BLOCK).min(cx.state.len());
-            let (Some(state), Some(mass)) = (cx.state.get(start..end), cx.mass.get(start..end)) else { return };
-            for (s, m) in state.iter().zip(mass) {
-                if stage == Stage::Free {
-                    m.integrate(s, cx.g, cx.h);
-                } else {
-                    let (dp, dth) = m.displacement(s.v.get(), s.w.get(), cx.h);
-                    s.dp.set(dp);
-                    s.dth.set(dth);
-                }
-            }
-            return;
-        }
-        let index = match stage {
-            Stage::Warm(c, _) | Stage::Solve(c, _) => self.colour(c).0 + block,
-            Stage::Integrate | Stage::Free => block,
+        let colour = match stage {
+            Stage::Integrate | Stage::Free => return bodies(stage, block, cx),
+            Stage::Loose => return loose(block, cx),
+            Stage::Warm { colour, .. } | Stage::Solve { colour, .. } => colour,
         };
+        let index = self.colour(colour).0 + block;
         let Some(lock) = self.blocks.get(index) else { return };
         let start = self.starts.get(index).copied().unwrap_or(0);
         let mut guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
         for (k, c) in guard.iter_mut().enumerate() {
+            let at = start + k;
             match stage {
-                Stage::Warm(_, first) => {
-                    let lanes = cx.lanes.get(start + k).copied().unwrap_or_default();
+                Stage::Warm { first, free, .. } => {
+                    if free {
+                        each_body(c, at, cx.first, cx, |s, m| m.integrate(s, cx.g, cx.h));
+                    }
+                    let lanes = cx.lanes.get(at).copied().unwrap_or_default();
                     if first {
                         c.prepare(&lanes, cx.mass, cx.points, cx.h);
                     } else {
@@ -151,15 +153,20 @@ impl<'a> Blocks<'a> {
                     }
                     c.warm_start(cx.state);
                 }
-                Stage::Solve(_, bias) => c.solve(cx.state, cx.h, bias, cx.soft),
-                Stage::Integrate | Stage::Free => {}
+                Stage::Solve { bias, place, .. } => {
+                    c.solve(cx.state, cx.h, bias, cx.soft);
+                    if place {
+                        each_body(c, at, cx.last, cx, |s, m| place_body(s, m, cx.h));
+                    }
+                }
+                Stage::Integrate | Stage::Free | Stage::Loose => {}
             }
         }
     }
 
     /// Runs the stages in order, each one's blocks shared among the pool's threads.
     pub(crate) fn run(&self, stages: &[Stage], cx: &Context<'_>) {
-        let counts: Vec<usize> = stages.iter().map(|&s| self.count(s, cx.state.len())).collect();
+        let counts: Vec<usize> = stages.iter().map(|&s| self.count(s, cx.state.len(), cx.loose.len())).collect();
         let bundles: usize = self.blocks.len() * BLOCK;
         if bundles < PARALLEL || rayon::current_num_threads() < 2 {
             for (&stage, &n) in stages.iter().zip(&counts) {
@@ -206,5 +213,55 @@ impl<'a> Blocks<'a> {
                 if ctx.index() == 0 { crate::profile::phase(stage.name(), body) } else { body() }
             }
         });
+    }
+}
+
+/// A block of every body's free motion ([`Stage::Free`]) or position ([`Stage::Integrate`]).
+fn bodies(stage: Stage, block: usize, cx: &Context<'_>) {
+    let start = block * BODY_BLOCK;
+    let end = (start + BODY_BLOCK).min(cx.state.len());
+    let (Some(state), Some(mass)) = (cx.state.get(start..end), cx.mass.get(start..end)) else { return };
+    for (s, m) in state.iter().zip(mass) {
+        if stage == Stage::Free {
+            m.integrate(s, cx.g, cx.h);
+        } else {
+            place_body(s, m, cx.h);
+        }
+    }
+}
+
+/// A block of the bodies in no constraint: their free motion, which is all that moves them, then their position.
+fn loose(block: usize, cx: &Context<'_>) {
+    let start = block * BODY_BLOCK;
+    let end = (start + BODY_BLOCK).min(cx.loose.len());
+    for &i in cx.loose.get(start..end).unwrap_or(&[]) {
+        let Ok(i) = usize::try_from(i) else { continue };
+        if let (Some(s), Some(m)) = (cx.state.get(i), cx.mass.get(i)) {
+            m.integrate(s, cx.g, cx.h);
+            place_body(s, m, cx.h);
+        }
+    }
+}
+
+/// A body's displacement and turn over the substep, from its velocities at the substep's end.
+fn place_body(s: &BodyState, m: &BodyMass, h: f64) {
+    let (dp, dth) = m.displacement(s.v.get(), s.w.get(), h);
+    s.dp.set(dp);
+    s.dth.set(dth);
+}
+
+/// Runs `f` on each body of bundle `at` whose constraint in `slots` (its first or its last) is this bundle's lane.
+fn each_body(c: &Bundle, at: usize, slots: &[u32], cx: &Context<'_>, f: impl Fn(&BodyState, &BodyMass)) {
+    for (lane, (&a, &b)) in c.a.iter().zip(&c.b).enumerate() {
+        let Ok(here) = u32::try_from(at * super::wide::LANES + lane) else { continue };
+        for body in [a, b] {
+            let Ok(i) = usize::try_from(body) else { continue };
+            if body == super::STILL || slots.get(i) != Some(&here) {
+                continue;
+            }
+            if let (Some(s), Some(m)) = (cx.state.get(i), cx.mass.get(i)) {
+                f(s, m);
+            }
+        }
     }
 }

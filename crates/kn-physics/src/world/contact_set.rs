@@ -96,10 +96,19 @@ impl ContactSet {
         &mut self.points
     }
 
-    /// A pair's points and how they were found, if it touches.
-    pub(crate) fn get(&self, a: usize, b: usize) -> Option<(&[ContactPoint], Found)> {
-        let i = self.pairs.binary_search_by(|p| (p.a, p.b).cmp(&(a, b))).ok()?;
-        self.pairs.get(i).map(|p| (self.points_of(p), p.found))
+    /// The place of the first pair not before `(a, b)`.
+    pub(crate) fn lower_bound(&self, a: usize, b: usize) -> usize {
+        self.pairs.partition_point(|p| (p.a, p.b) < (a, b))
+    }
+
+    /// Pair `(a, b)`'s points and how they were found, if it touches, looked for from place `at` onwards, which is
+    /// moved past every pair before it: pairs asked for in order are found in one walk through the set, not a search
+    /// each.
+    pub(crate) fn seek(&self, at: &mut usize, a: usize, b: usize) -> Option<(&[ContactPoint], Found)> {
+        while self.pairs.get(*at).is_some_and(|p| (p.a, p.b) < (a, b)) {
+            *at += 1;
+        }
+        self.pairs.get(*at).filter(|p| (p.a, p.b) == (a, b)).map(|p| (self.points_of(p), p.found))
     }
 
     /// The number of points.

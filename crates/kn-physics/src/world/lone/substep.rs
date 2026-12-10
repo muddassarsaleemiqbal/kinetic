@@ -52,6 +52,11 @@ pub(crate) struct Lone {
     pub(crate) shared: Vec<usize>,
     /// The awake trees the general solver integrates (every awake tree that is not packed).
     pub(crate) general_trees: Vec<usize>,
+    /// Each packed body's first and last constraint in solving order (`bundle × LANES + lane`, or [`STILL`]), and
+    /// the packed bodies in none, as last laid out.
+    pub(crate) first: Vec<u32>,
+    pub(crate) last: Vec<u32>,
+    pub(crate) loose: Vec<u32>,
 }
 
 impl Clone for Lone {
@@ -140,6 +145,9 @@ impl World {
             mass: &lone.mass,
             lanes: &lone.lanes,
             points: self.contacts.points(),
+            first: &lone.first,
+            last: &lone.last,
+            loose: &lone.loose,
             h,
             soft,
         };
@@ -153,20 +161,23 @@ impl World {
     /// The constraints' rows for the step (on its `first` substep) or their anchors for the substep, then the warm
     /// start.
     pub(crate) fn lone_begin(&mut self, first: bool) {
-        let stages: Vec<Stage> = self.colours().map(|c| Stage::Warm(c, first)).collect();
+        let stages: Vec<Stage> = self.colours().map(|colour| Stage::Warm { colour, first, free: false }).collect();
         self.lone_run(&stages);
     }
 
     /// The biased passes, then the bodies' positions.
     pub(crate) fn lone_push(&mut self) {
-        let stages: Vec<Stage> =
-            (0..PUSHES).flat_map(|_| self.colours().map(|c| Stage::Solve(c, true))).chain([Stage::Integrate]).collect();
+        let stages: Vec<Stage> = (0..PUSHES)
+            .flat_map(|_| self.colours().map(|colour| Stage::Solve { colour, bias: true, place: false }))
+            .chain([Stage::Integrate])
+            .collect();
         self.lone_run(&stages);
     }
 
     /// The relaxing pass.
     pub(crate) fn lone_settle(&mut self) {
-        let stages: Vec<Stage> = self.colours().map(|c| Stage::Solve(c, false)).collect();
+        let stages: Vec<Stage> =
+            self.colours().map(|colour| Stage::Solve { colour, bias: false, place: false }).collect();
         self.lone_run(&stages);
     }
 
@@ -179,18 +190,24 @@ impl World {
 
     /// Every substep of a step the packed solver has to itself ([`World::lone_alone`]), in one broadcast on the
     /// thread pool: each substep's free motion, rows and warm start, biased passes, positions and relaxing pass.
-    /// A broadcast costs some 30 µs to start and join; a step of four substeps made twenty.
+    /// A broadcast costs some 30 µs to start and join; a step of four substeps made twenty. Each body takes its free
+    /// motion in the warm start of its first constraint and its position after its last in the last biased pass,
+    /// as nothing touches it in between, so a substep has no stage for either but one for the bodies in no
+    /// constraint (when there are any): two waits for every thread fewer a substep, with the same results.
     pub(crate) fn lone_steps(&mut self, substeps: usize) {
         let colours = self.colours();
+        let loose = !self.lone.loose.is_empty();
         let mut stages = Vec::new();
         for k in 0..substeps {
-            stages.push(Stage::Free);
-            stages.extend(colours.clone().map(|c| Stage::Warm(c, k == 0)));
-            for _ in 0..PUSHES {
-                stages.extend(colours.clone().map(|c| Stage::Solve(c, true)));
+            if loose {
+                stages.push(Stage::Loose);
             }
-            stages.push(Stage::Integrate);
-            stages.extend(colours.clone().map(|c| Stage::Solve(c, false)));
+            stages.extend(colours.clone().map(|colour| Stage::Warm { colour, first: k == 0, free: true }));
+            for pass in 0..PUSHES {
+                let place = pass + 1 == PUSHES;
+                stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: true, place }));
+            }
+            stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: false, place: false }));
         }
         self.lone_run(&stages);
     }

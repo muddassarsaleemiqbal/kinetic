@@ -16,6 +16,14 @@ const PAIR_CHUNK: usize = 256;
 /// Colours tried before a constraint goes to the overflow colour, which is solved in order on one thread.
 const COLOURS: u32 = 48;
 
+/// What an awake tree is to the solvers, or that it is asleep or empty.
+#[derive(Clone, Copy)]
+enum Kind {
+    Idle,
+    Lone,
+    General,
+}
+
 /// What a side of a touching pair is to the solvers.
 #[derive(Clone, Copy)]
 enum Role {
@@ -77,17 +85,32 @@ impl World {
         lone.trees.clear();
         lone.general_trees.clear();
         lone.shared.clear();
-        for (ti, t) in self.trees.iter().enumerate() {
-            if t.asleep || t.links.is_empty() {
-                continue;
-            }
-            if t.is_lone() {
-                if let (Some(slot), Ok(i)) = (lone.index.get_mut(ti), u32::try_from(lone.trees.len())) {
-                    *slot = i;
+        // Each tree's kind, read on the thread pool (each a look into a tree, scattered in memory), then numbered
+        // in order.
+        let kinds: Vec<Kind> = self
+            .trees
+            .par_iter()
+            .with_min_len(PAIR_CHUNK)
+            .map(|t| {
+                if t.asleep || t.links.is_empty() {
+                    Kind::Idle
+                } else if t.is_lone() {
+                    Kind::Lone
+                } else {
+                    Kind::General
                 }
-                lone.trees.push(ti);
-            } else {
-                lone.general_trees.push(ti);
+            })
+            .collect();
+        for (ti, kind) in kinds.into_iter().enumerate() {
+            match kind {
+                Kind::Idle => {}
+                Kind::Lone => {
+                    if let (Some(slot), Ok(i)) = (lone.index.get_mut(ti), u32::try_from(lone.trees.len())) {
+                        *slot = i;
+                    }
+                    lone.trees.push(ti);
+                }
+                Kind::General => lone.general_trees.push(ti),
             }
         }
         lone.general.clear();
@@ -165,7 +188,7 @@ impl Lone {
         // their heads are written again.
         let keys: Vec<(u32, u32, usize, usize)> =
             heads.par_iter().with_min_len(PAIR_CHUNK).map(|h| (h.a, h.b, h.first, h.count)).collect();
-        if keys != self.keys || self.slots.len() != points {
+        if keys != self.keys || self.slots.len() != points || self.first.len() != self.trees.len() {
             self.keys = keys;
             self.layout(heads, points);
         }
@@ -256,6 +279,37 @@ impl Lone {
                 }
             }
         }
+        self.ends(heads, &lanes);
         self.layout = lanes;
+    }
+
+    /// Each packed body's first and last constraint in solving order (colour by colour, the overflow's in order),
+    /// and the bodies in none.
+    fn ends(&mut self, heads: &[Head], lanes: &[[Option<usize>; LANES]]) {
+        let n = self.trees.len();
+        self.first.clear();
+        self.first.resize(n, STILL);
+        self.last.clear();
+        self.last.resize(n, STILL);
+        for (ci, bundle) in lanes.iter().enumerate() {
+            for (lane, i) in bundle.iter().enumerate() {
+                let (Some(h), Ok(slot)) = (i.and_then(|i| heads.get(i)), u32::try_from(ci * LANES + lane)) else {
+                    continue;
+                };
+                for body in [h.a, h.b] {
+                    let Some(i) = (body != STILL).then(|| usize::try_from(body).ok()).flatten() else { continue };
+                    if let Some(f) = self.first.get_mut(i)
+                        && *f == STILL
+                    {
+                        *f = slot;
+                    }
+                    if let Some(l) = self.last.get_mut(i) {
+                        *l = slot;
+                    }
+                }
+            }
+        }
+        self.loose =
+            (0..n).filter(|&i| self.first.get(i) == Some(&STILL)).filter_map(|i| u32::try_from(i).ok()).collect();
     }
 }

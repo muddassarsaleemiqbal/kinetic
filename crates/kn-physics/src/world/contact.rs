@@ -60,8 +60,11 @@ impl World {
                 let mut part = ContactSet::default();
                 let mut manifolds = Vec::new();
                 let mut points = Vec::new();
+                // The candidates are sorted, as are the last step's pairs: one search, then a walk.
+                let mut at = chunk.first().map_or(0, |&(a, b)| self.contacts.lower_bound(a, b));
                 for &(a, b) in chunk {
-                    if let Some(found) = self.collide(a, b, &mut manifolds, &mut points) {
+                    let old = self.contacts.seek(&mut at, a, b);
+                    if let Some(found) = self.collide(a, b, old, &mut manifolds, &mut points) {
                         part.push(a, b, &points, found);
                     }
                 }
@@ -73,7 +76,7 @@ impl World {
         self.spare_contacts = core::mem::replace(&mut self.contacts, next);
     }
 
-    /// One pair's contact points into `points`, warm-started from the last step's, and how they were found.
+    /// One pair's contact points into `points`, warm-started from the last step's (`old`), and how they were found.
     ///
     /// A pair keeps last step's manifold while it has moved too little to have brought any new point within its
     /// speculative distance (Jolt's body-pair cache; Bullet's persistent manifolds, Coumans): the manifold was taken
@@ -87,6 +90,7 @@ impl World {
         &self,
         a: usize,
         b: usize,
+        old: Option<(&[ContactPoint], Found)>,
         manifolds: &mut Vec<ContactManifold<(), ()>>,
         points: &mut Vec<ContactPoint>,
     ) -> Option<Found> {
@@ -106,7 +110,6 @@ impl World {
         if !prediction.is_finite() || !relative.position.is_finite() {
             return None;
         }
-        let old = self.contacts.get(a, b);
         if let Some((kept, found)) = old {
             let turn = (relative.rotation * found.relative.rotation.conjugate()).xyz().length();
             // `θ ≤ π sin(θ/2)` on [0, π], and `sin(θ/2)` is the turn's quaternion's vector part.

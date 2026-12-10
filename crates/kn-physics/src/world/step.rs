@@ -27,10 +27,13 @@ impl World {
         phase("now", || self.gather_now());
         let pairs = phase("broad", || self.broad_phase());
         phase("narrow", || self.narrow_phase(&pairs));
-        phase("wake", || {
-            phase("wake.touched", || self.wake_touched());
-            phase("wake.islands", || self.wake_islands());
-        });
+        // Nothing asleep, nothing to wake: a settling pile is all awake until its islands fall asleep together.
+        if self.trees.par_iter().with_min_len(TREE_CHUNK * 4).any(|t| t.asleep) {
+            phase("wake", || {
+                phase("wake.touched", || self.wake_touched());
+                phase("wake.islands", || self.wake_islands());
+            });
+        }
         phase("plan", || {
             phase("plan.lone", || self.plan_lone());
             phase("plan.gather", || self.lone_gather());
@@ -250,25 +253,45 @@ impl World {
     /// the trees runs on the thread pool, and only the islands' flags are gathered in order.
     fn update_sleep(&mut self) {
         let dt = self.settings.step.value();
-        let islands = phase("sleep.islands", || self.islands());
-        let driven: Vec<usize> = self.drives().keys().filter_map(|k| islands.get(k.0).copied()).collect();
-        // Each awake tree's island and whether its fastest point or a drive moves it.
-        let awake: Vec<Option<(usize, bool)>> = self
+        // Each awake tree's fastest point: moving, or still enough to count towards sleep.
+        let fast: Vec<Option<bool>> = self
             .trees
             .par_iter()
-            .zip(&islands)
             .with_min_len(TREE_CHUNK * 4)
-            .map(|(t, &island)| {
-                let fast = || {
+            .map(|t| {
+                (!t.asleep && !t.links.is_empty()).then(|| {
                     t.links
                         .iter()
                         .enumerate()
                         .map(|(i, l)| t.point_velocity(i, l.pose.position).length() + l.v.ang.length())
                         .fold(0.0, kn_math::det::max)
                         >= SLEEP_SPEED
-                };
-                (!t.asleep && !t.links.is_empty()).then(|| (island, fast() || driven.contains(&island)))
+                })
             })
+            .collect();
+        // Every awake tree moving: every island with one is moving, so none is still and none falls asleep, and its
+        // islands need not be found (a settling pile's first steps).
+        // (A tree of no links is an island of its own with nothing moving it, and sleeps, as below.)
+        if fast.iter().flatten().all(|&f| f) {
+            self.trees.par_iter_mut().with_min_len(TREE_CHUNK * 4).for_each(|t| {
+                if t.links.is_empty() {
+                    sleep(t);
+                } else if !t.asleep {
+                    t.still_time = 0.0;
+                }
+            });
+            self.awake_trees = fast.iter().flatten().count();
+            self.trees_counted = self.trees.len();
+            return;
+        }
+        let islands = phase("sleep.islands", || self.islands());
+        let driven: Vec<usize> = self.drives().keys().filter_map(|k| islands.get(k.0).copied()).collect();
+        // Each awake tree's island and whether its fastest point or a drive moves it.
+        let awake: Vec<Option<(usize, bool)>> = fast
+            .par_iter()
+            .zip(&islands)
+            .with_min_len(TREE_CHUNK * 4)
+            .map(|(f, &island)| f.map(|f| (island, f || driven.contains(&island))))
             .collect();
         let mut moving = vec![false; self.trees.len()];
         for &(island, fast) in awake.iter().flatten() {
@@ -296,12 +319,19 @@ impl World {
                 *r = false;
             }
         }
-        self.trees.par_iter_mut().zip(&islands).with_min_len(TREE_CHUNK * 4).for_each(|(t, &island)| {
-            if !t.asleep && ready.get(island).copied().unwrap_or(false) {
-                sleep(t);
-            }
-        });
-        self.awake_trees = self.trees.par_iter().with_min_len(TREE_CHUNK * 4).filter(|t| !t.asleep).count();
+        // The islands ready fall asleep, and the trees left awake are counted, in one pass.
+        self.awake_trees = self
+            .trees
+            .par_iter_mut()
+            .zip(&islands)
+            .with_min_len(TREE_CHUNK * 4)
+            .map(|(t, &island)| {
+                if !t.asleep && ready.get(island).copied().unwrap_or(false) {
+                    sleep(t);
+                }
+                usize::from(!t.asleep)
+            })
+            .sum();
         self.trees_counted = self.trees.len();
     }
 
