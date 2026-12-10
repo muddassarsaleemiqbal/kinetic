@@ -5,6 +5,7 @@ use rayon::prelude::*;
 
 use super::{Place, World};
 use crate::articulation::Tree;
+use crate::profile::phase;
 use crate::spatial::Sv;
 
 /// A tree whose every point moves slower than this (m/s) ...
@@ -23,18 +24,38 @@ const TREE_CHUNK: usize = 64;
 
 impl World {
     pub(crate) fn step_once(&mut self) {
-        let pairs = self.broad_phase();
-        self.narrow_phase(&pairs);
-        self.wake_touched();
-        self.wake_islands();
-        self.plan_lone();
-        self.lone_gather();
+        let pairs = phase("broad", || self.broad_phase());
+        phase("narrow", || self.narrow_phase(&pairs));
+        phase("wake", || {
+            self.wake_touched();
+            self.wake_islands();
+        });
+        phase("plan", || {
+            self.plan_lone();
+            self.lone_gather();
+        });
         self.substeps_now = self.substeps_needed();
         let h = self.substep();
         let n = self.substeps_now;
-        for k in 0..n {
-            self.substep_once(h, k == 0, k + 1 == n);
-        }
+        phase("substeps", || {
+            if self.lone_alone() {
+                self.lone_steps(n);
+                self.row_buffer.clear();
+                self.block_cache = (Vec::new(), Vec::new());
+            } else {
+                for k in 0..n {
+                    self.substep_once(h, k == 0, k + 1 == n);
+                }
+            }
+        });
+        phase("finish", || self.finish_step(h));
+        phase("sleep", || self.update_sleep());
+        self.steps += 1;
+    }
+
+    /// The step's end: the lone bodies' impulses and states kept, the joints' loads read, the general trees'
+    /// velocities synchronised, members broken, and the step's applied forces cleared.
+    fn finish_step(&mut self, h: f64) {
         self.lone_store();
         self.lone_finish();
         self.read_loads(h);
@@ -50,14 +71,12 @@ impl World {
         self.lone.general_trees = general;
         self.statics = statics;
         self.break_members();
-        self.update_sleep();
         for t in &mut self.trees {
             for l in &mut t.links {
                 l.force = kn_math::DVec3::ZERO;
                 l.torque = kn_math::DVec3::ZERO;
             }
         }
-        self.steps += 1;
     }
 
     /// The settings' substeps, or more so that no joint or free body turns more than [`MAX_TURN`] in a
@@ -83,6 +102,9 @@ impl World {
     /// Integrates the free motion of every awake tree the general solver takes, over the substep, on the thread
     /// pool (each tree on its own).
     fn integrate_trees(&mut self, h: f64) {
+        if self.lone.general_trees.is_empty() {
+            return;
+        }
         let g = self.settings.gravity;
         let statics = core::mem::take(&mut self.statics);
         let drives = self.drives();

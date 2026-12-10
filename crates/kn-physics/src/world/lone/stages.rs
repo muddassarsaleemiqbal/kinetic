@@ -11,15 +11,15 @@
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use super::constraint::Constraint;
+use super::bundle::Bundle;
 use super::state::{BodyMass, BodyState};
 
-/// Constraints per block.
-pub(crate) const BLOCK: usize = 64;
+/// Bundles (of four constraints) per block.
+pub(crate) const BLOCK: usize = 16;
 /// Bodies per block.
 pub(crate) const BODY_BLOCK: usize = 256;
-/// Below this many constraints a run stays on the calling thread: the broadcast would cost more than it saves.
-const PARALLEL: usize = 1_024;
+/// Below this many bundles a run stays on the calling thread: the broadcast would cost more than it saves.
+const PARALLEL: usize = 256;
 /// Spins before a waiting thread yields its core.
 const SPINS: u32 = 128;
 
@@ -33,38 +33,42 @@ pub(crate) enum Stage {
     Solve(usize, bool),
     /// Every body's position: its free motion plus what the contacts changed.
     Integrate,
+    /// Every body's free motion over the substep, from where the last left it.
+    Free,
 }
 
 /// What a stage's work reads.
 pub(crate) struct Context<'a> {
     pub(crate) state: &'a [BodyState],
     pub(crate) mass: &'a [BodyMass],
-    pub(crate) stills: &'a [crate::pose::Pose],
+    pub(crate) lanes: &'a [super::bundle::Lanes],
     pub(crate) points: &'a [crate::world::ContactPoint],
-    /// The substep, and the contacts' softness.
+    /// The substep, gravity, and the contacts' softness.
     pub(crate) h: f64,
+    pub(crate) g: kn_math::DVec3,
     pub(crate) soft: crate::world::solve::Soft,
 }
 
-/// The constraints cut into blocks, each colour's blocks together; the overflow colour is one block, solved in
-/// order.
+/// The bundles cut into blocks, each colour's blocks together. The overflow colour (one constraint a bundle, as
+/// its constraints may share bodies) is one block, solved in order.
 pub(crate) struct Blocks<'a> {
-    /// Each block's constraints, and the index of its first in the solver's list.
-    blocks: Vec<Mutex<&'a mut [Constraint]>>,
+    blocks: Vec<Mutex<&'a mut [Bundle]>>,
+    /// Each block's first bundle's index.
     starts: Vec<usize>,
     /// Each colour's range in `blocks`.
     colours: Vec<(usize, usize)>,
 }
 
 impl<'a> Blocks<'a> {
-    pub(crate) fn new(constraints: &'a mut [Constraint], colours: &[(usize, usize)], overflow: bool) -> Self {
+    /// `colours` are each colour's range of bundles, following one another from the start; the overflow colour,
+    /// if any, is last.
+    pub(crate) fn new(bundles: &'a mut [Bundle], colours: &[(usize, usize)], overflow: bool) -> Self {
         let mut blocks = Vec::new();
-        let mut starts = Vec::new();
         let mut ranges = Vec::new();
-        let mut rest = constraints;
+        let mut starts = Vec::new();
         let mut at = 0;
+        let mut rest = bundles;
         let last = colours.len().saturating_sub(1);
-        // The colours' ranges follow one another from the start.
         for (k, &(s, e)) in colours.iter().enumerate() {
             let n = (e - s).min(rest.len());
             let (colour, tail) = core::mem::take(&mut rest).split_at_mut(n);
@@ -92,25 +96,30 @@ impl<'a> Blocks<'a> {
                 let (s, e) = self.colour(c);
                 e - s
             }
-            Stage::Integrate => bodies.div_ceil(BODY_BLOCK),
+            Stage::Integrate | Stage::Free => bodies.div_ceil(BODY_BLOCK),
         }
     }
 
     /// Runs a block of a stage.
     fn work(&self, stage: Stage, block: usize, cx: &Context<'_>) {
-        if stage == Stage::Integrate {
+        if matches!(stage, Stage::Integrate | Stage::Free) {
             let start = block * BODY_BLOCK;
             let end = (start + BODY_BLOCK).min(cx.state.len());
             let (Some(state), Some(mass)) = (cx.state.get(start..end), cx.mass.get(start..end)) else { return };
             for (s, m) in state.iter().zip(mass) {
-                s.dp.set(m.dx + (s.v.get() - m.v_free) * cx.h);
-                s.dth.set(m.dth + (s.w.get() - m.w_free) * cx.h);
+                if stage == Stage::Free {
+                    m.integrate(s, cx.g, cx.h);
+                } else {
+                    let (dp, dth) = m.displacement(s.v.get(), s.w.get(), cx.h);
+                    s.dp.set(dp);
+                    s.dth.set(dth);
+                }
             }
             return;
         }
         let index = match stage {
             Stage::Warm(c, _) | Stage::Solve(c, _) => self.colour(c).0 + block,
-            Stage::Integrate => block,
+            Stage::Integrate | Stage::Free => block,
         };
         let Some(lock) = self.blocks.get(index) else { return };
         let start = self.starts.get(index).copied().unwrap_or(0);
@@ -118,16 +127,16 @@ impl<'a> Blocks<'a> {
         for (k, c) in guard.iter_mut().enumerate() {
             match stage {
                 Stage::Warm(_, first) => {
-                    let still = cx.stills.get(start + k).copied().unwrap_or_default();
+                    let lanes = cx.lanes.get(start + k).copied().unwrap_or_default();
                     if first {
-                        c.prepare(cx.mass, still, cx.points, cx.h);
+                        c.prepare(&lanes, cx.mass, cx.points, cx.h);
                     } else {
-                        c.refresh(cx.mass, still, cx.points, cx.h);
+                        c.refresh(&lanes, cx.mass, cx.points, cx.h);
                     }
                     c.warm_start(cx.state);
                 }
                 Stage::Solve(_, bias) => c.solve(cx.state, cx.h, bias, cx.soft),
-                Stage::Integrate => {}
+                Stage::Integrate | Stage::Free => {}
             }
         }
     }
@@ -135,8 +144,8 @@ impl<'a> Blocks<'a> {
     /// Runs the stages in order, each one's blocks shared among the pool's threads.
     pub(crate) fn run(&self, stages: &[Stage], cx: &Context<'_>) {
         let counts: Vec<usize> = stages.iter().map(|&s| self.count(s, cx.state.len())).collect();
-        let constraints: usize = self.blocks.len() * BLOCK;
-        if constraints < PARALLEL || rayon::current_num_threads() < 2 {
+        let bundles: usize = self.blocks.len() * BLOCK;
+        if bundles < PARALLEL || rayon::current_num_threads() < 2 {
             for (&stage, &n) in stages.iter().zip(&counts) {
                 for b in 0..n {
                     self.work(stage, b, cx);

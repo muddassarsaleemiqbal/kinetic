@@ -88,6 +88,31 @@ fn pile(n: u32) -> World {
     w
 }
 
+/// The physics lab's 10,000-box demo exactly: 0.4 m crates in four layers of 50 x 50.
+fn lab() -> World {
+    let mut w = World::default();
+    ground(&mut w);
+    for n in 0..10_000_u32 {
+        let (i, j, k) = (f64::from(n % 50), f64::from(n / 50 % 50), f64::from(n / 2_500));
+        let at = DVec3::new(0.44 * i - 11.0, 0.21 + 0.42 * k, 0.44 * j - 11.0);
+        w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::WOOD, Pose::at(at)));
+    }
+    w
+}
+
+/// 1,200 boxes tipped at small angles onto the ground, so they tumble and touch their neighbours.
+fn tilted() -> World {
+    let mut w = World::default();
+    ground(&mut w);
+    for k in 0..1_200_u32 {
+        let (i, j) = (f64::from(k % 40), f64::from(k / 40));
+        let tilt = kn_math::DQuat::from_rotation_z(0.02 * (i - j));
+        let pose = Pose { position: DVec3::new(1.1 * i, 0.52, 1.1 * j), rotation: tilt };
+        w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::ONE), Material::WOOD, pose));
+    }
+    w
+}
+
 fn chain(friction: f64) -> World {
     let mut w = World::default();
     let at = DVec3::new(0.0, 12.0, 0.0);
@@ -165,15 +190,7 @@ fn main() {
         println!("one dispatch: {:.1} us", t.elapsed().as_secs_f64() * 1e6 / 2_000.0);
     }
     if only == "lab" {
-        // The physics lab's 10,000-box demo exactly: 0.4 m crates in four layers of 50 x 50.
-        let mut w = World::default();
-        ground(&mut w);
-        for n in 0..10_000_u32 {
-            let (i, j, k) = (f64::from(n % 50), f64::from(n / 50 % 50), f64::from(n / 2_500));
-            let at = DVec3::new(0.44 * i - 11.0, 0.21 + 0.42 * k, 0.44 * j - 11.0);
-            w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::WOOD, Pose::at(at)));
-        }
-        report("lab demo, 10,000 0.4 m crates", time(&mut w, 300));
+        report("lab demo, 10,000 0.4 m crates", time(&mut lab(), 300));
     }
     if only == "column" {
         // Columns of one to eight boxes placed touching on the ground: the step at which each comes to rest.
@@ -195,6 +212,26 @@ fn main() {
         // The 10,000-box pile's settling alone, five times over (for profiling).
         for _ in 0..5 {
             report("10,000 boxes settling", time(&mut pile(10_000), 52));
+            #[cfg(feature = "profile")]
+            for (name, ms, calls) in kn_physics::profile::take() {
+                println!("  {name:<10} {:7.3} ms a step  ({calls} calls)", ms / 52.0);
+            }
+        }
+    }
+    if only == "hash" {
+        // A fingerprint of every pose after the piles settle, to check a change gives the same bits.
+        for (name, mut w, steps) in [("pile 10k", pile(10_000), 120), ("lab", lab(), 120), ("tilted", tilted(), 60)] {
+            for _ in 0..steps {
+                w.step();
+            }
+            let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+            for b in w.bodies().collect::<Vec<_>>() {
+                let p = w.pose(b).unwrap_or(Pose::IDENTITY);
+                for x in [p.position.x, p.position.y, p.position.z, p.rotation.x, p.rotation.y, p.rotation.z] {
+                    h = (h ^ x.to_bits()).wrapping_mul(0x0100_0000_01b3);
+                }
+            }
+            println!("{name}: {h:016x}  counts {:?}", w.counts());
         }
     }
     if run("tenk") {

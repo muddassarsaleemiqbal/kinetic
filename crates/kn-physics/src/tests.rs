@@ -402,9 +402,10 @@ fn a_boom_lifted_by_its_cylinder_stays_within_its_stops_and_on_its_pin() {
 }
 
 /// The result does not depend on the number of threads: 1,200 boxes tipped onto the ground (enough constraints
-/// for the packed solver to share its passes out), stepped on one thread and on four, end bit for bit the same.
+/// for the packed solver to share its passes out), stepped on one thread, on four and on every core, end bit for
+/// bit the same.
 #[test]
-fn one_thread_and_four_give_the_same_bits() {
+fn one_thread_and_many_give_the_same_bits() {
     let run = |threads: usize| {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
         pool.install(|| {
@@ -424,7 +425,9 @@ fn one_thread_and_four_give_the_same_bits() {
             bodies.iter().flat_map(|b| w.pose(*b).unwrap().position.to_array().map(f64::to_bits)).collect::<Vec<u64>>()
         })
     };
-    assert_eq!(run(1), run(4));
+    let one = run(1);
+    assert_eq!(one, run(4));
+    assert_eq!(one, run(std::thread::available_parallelism().map_or(8, usize::from)));
 }
 
 /// A column of three 1 m wooden boxes placed on the ground is in static equilibrium (each face carries the weight

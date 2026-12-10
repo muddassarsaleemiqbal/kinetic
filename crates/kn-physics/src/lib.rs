@@ -23,6 +23,7 @@ mod articulation;
 mod joint;
 mod material;
 mod pose;
+pub mod profile;
 mod shape;
 mod spatial;
 mod structure;

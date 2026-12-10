@@ -42,9 +42,11 @@ impl World {
 
     /// Every joint's and coupling's load from the last substep.
     pub(crate) fn read_loads(&mut self, h: f64) {
-        for t in &mut self.trees {
-            // A lone body has no joint to load.
-            if !t.asleep && !t.links.is_empty() && !t.is_lone() {
+        // Every awake tree that is not a lone body (which has no joint to load).
+        for &ti in &self.lone.general_trees {
+            if let Some(t) = self.trees.get_mut(ti)
+                && !t.asleep
+            {
                 t.transmitted_forces(h);
             }
         }

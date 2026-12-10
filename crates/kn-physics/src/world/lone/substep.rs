@@ -3,10 +3,10 @@
 use rayon::prelude::*;
 
 use super::STILL;
-use super::constraint::{Constraint, MAX_POINTS};
+use super::bundle::{Bundle, Lanes, MAX_POINTS};
 use super::stages::{Blocks, Context, Stage};
 use super::state::{BodyMass, BodyState};
-use crate::pose::Pose;
+use super::wide::LANES;
 use crate::world::World;
 use crate::world::rows::{CONTACT_DAMPING, CONTACT_HERTZ};
 use crate::world::solve::Soft;
@@ -32,13 +32,13 @@ pub(crate) struct Lone {
     pub(crate) state: Vec<BodyState>,
     /// The touching pairs left to the general solver, by index in the contact set.
     pub(crate) general: Vec<usize>,
-    /// Each constraint's still side's pose (if it has one), fixed for the step.
-    pub(crate) stills: Vec<Pose>,
-    /// Each contact point's constraint and place in it (`constraint × 4 + point`), or [`STILL`].
+    /// Each contact point's bundle, lane and place in it (`(bundle × 4 + lane) × 4 + point`), or [`STILL`].
     pub(crate) slots: Vec<u32>,
-    /// The constraints, grouped by colour.
-    pub(crate) constraints: Vec<Constraint>,
-    /// Each colour's range in `constraints`.
+    /// The constraints, four to a bundle, grouped by colour.
+    pub(crate) bundles: Vec<Bundle>,
+    /// Each bundle's points' place in the contact set and its still sides' poses.
+    pub(crate) lanes: Vec<Lanes>,
+    /// Each colour's range in `bundles`.
     pub(crate) colours: Vec<(usize, usize)>,
     /// Whether the last colour is the overflow, solved in order on one thread.
     pub(crate) overflow: bool,
@@ -70,7 +70,7 @@ impl World {
             .trees
             .par_iter()
             .with_min_len(BODY_CHUNK)
-            .map(|&t| trees.get(t).map_or(still_mass(Pose::IDENTITY), BodyMass::of))
+            .map(|&t| trees.get(t).map_or_else(BodyMass::still, BodyMass::of))
             .collect();
         lone.state = lone
             .trees
@@ -85,7 +85,7 @@ impl World {
     pub(crate) fn lone_free(&mut self, h: f64) {
         let g = self.settings.gravity;
         let lone = &mut self.lone;
-        lone.mass.par_iter_mut().zip(&lone.state).with_min_len(BODY_CHUNK).for_each(|(m, s)| m.integrate(s, g, h));
+        lone.mass.par_iter().zip(&lone.state).with_min_len(BODY_CHUNK).for_each(|(m, s)| m.integrate(s, g, h));
         for &i in &self.lone.shared {
             let Some((s, m, t)) = self.lone.body(i) else { continue };
             if let Some(t) = self.trees.get_mut(t) {
@@ -128,14 +128,15 @@ impl World {
         let soft = Soft::new(kn_math::det::min(CONTACT_HERTZ, 0.25 / h), CONTACT_DAMPING, h);
         let lone = &mut self.lone;
         let cx = Context {
+            g: self.settings.gravity,
             state: &lone.state,
             mass: &lone.mass,
-            stills: &lone.stills,
+            lanes: &lone.lanes,
             points: self.contacts.points(),
             h,
             soft,
         };
-        Blocks::new(&mut lone.constraints, &lone.colours, lone.overflow).run(stages, &cx);
+        Blocks::new(&mut lone.bundles, &lone.colours, lone.overflow).run(stages, &cx);
     }
 
     fn colours(&self) -> core::ops::Range<usize> {
@@ -162,6 +163,31 @@ impl World {
         self.lone_run(&stages);
     }
 
+    /// Whether the packed solver has the step to itself: no awake tree for the general solver, no pair left to it
+    /// and no body shared with it. Then the general solver has no row in any substep (a loop joint or coupling is
+    /// always within or between trees the general solver takes), and every substep's stages run in one broadcast.
+    pub(crate) fn lone_alone(&self) -> bool {
+        self.lone.general_trees.is_empty() && self.lone.general.is_empty() && self.lone.shared.is_empty()
+    }
+
+    /// Every substep of a step the packed solver has to itself ([`World::lone_alone`]), in one broadcast on the
+    /// thread pool: each substep's free motion, rows and warm start, biased passes, positions and relaxing pass.
+    /// A broadcast costs some 30 µs to start and join; a step of four substeps made twenty.
+    pub(crate) fn lone_steps(&mut self, substeps: usize) {
+        let colours = self.colours();
+        let mut stages = Vec::new();
+        for k in 0..substeps {
+            stages.push(Stage::Free);
+            stages.extend(colours.clone().map(|c| Stage::Warm(c, k == 0)));
+            for _ in 0..PUSHES {
+                stages.extend(colours.clone().map(|c| Stage::Solve(c, true)));
+            }
+            stages.push(Stage::Integrate);
+            stages.extend(colours.clone().map(|c| Stage::Solve(c, false)));
+        }
+        self.lone_run(&stages);
+    }
+
     /// Writes every lone body's state into its tree at the step's end; a body that could not be integrated is put
     /// to sleep.
     pub(crate) fn lone_finish(&mut self) {
@@ -170,7 +196,7 @@ impl World {
             let Some(i) = lone.index.get(ti).and_then(|&i| usize::try_from(i).ok()) else { return };
             let Some((s, m, _)) = lone.body(i) else { return };
             s.finish(m, t);
-            if m.frozen {
+            if m.frozen() {
                 crate::world::step::sleep(t);
             }
         });
@@ -183,29 +209,12 @@ impl World {
         self.contacts.points_mut().par_iter_mut().zip(slots.par_iter()).with_min_len(BODY_CHUNK).for_each(
             |(p, &slot)| {
                 let Some(slot) = (slot != STILL).then(|| usize::try_from(slot).ok()).flatten() else { return };
-                let found = lone.constraints.get(slot / MAX_POINTS).and_then(|c| c.impulses(slot % MAX_POINTS));
+                let (bundle, lane, k) = (slot / (LANES * MAX_POINTS), slot / MAX_POINTS % LANES, slot % MAX_POINTS);
+                let found = lone.bundles.get(bundle).and_then(|c| c.impulses(lane, k));
                 if let Some((n, t)) = found {
                     (p.lambda_n, p.lambda_t) = (n, t);
                 }
             },
         );
-    }
-}
-
-/// A body that does not move, at `start`.
-fn still_mass(start: Pose) -> BodyMass {
-    BodyMass {
-        mass: 0.0,
-        inertia: kn_math::DVec3::ZERO,
-        force: kn_math::DVec3::ZERO,
-        torque: kn_math::DVec3::ZERO,
-        frozen: true,
-        inv_mass: 0.0,
-        inv_inertia: kn_math::DMat3::ZERO,
-        start,
-        dx: kn_math::DVec3::ZERO,
-        dth: kn_math::DVec3::ZERO,
-        v_free: kn_math::DVec3::ZERO,
-        w_free: kn_math::DVec3::ZERO,
     }
 }

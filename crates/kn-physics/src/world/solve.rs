@@ -11,7 +11,7 @@ use crate::articulation::Tree;
 use crate::spatial::Sv;
 
 /// The largest speed at which overlap is pushed out, in m/s.
-const MAX_PUSH: f64 = 3.0;
+pub(crate) const MAX_PUSH: f64 = 3.0;
 
 /// A soft constraint's coefficients for a substep `h` (Catto 2024, "soft step").
 #[derive(Clone, Copy, Debug)]

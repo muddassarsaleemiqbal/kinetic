@@ -3519,6 +3519,7 @@ dependencies = [
  "kn-units",
  "parry3d-f64",
  "rayon",
+ "wide",
 ]
 
 [[package]]
