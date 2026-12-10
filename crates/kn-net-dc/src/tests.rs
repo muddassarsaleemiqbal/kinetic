@@ -174,3 +174,35 @@ fn a_switched_diode_and_lamp_converge_every_step() {
         assert!(!closed || (0.8..1.0).contains(&drop), "step {n}: the diode drops {drop} V");
     }
 }
+
+/// Issue #45, reduced from fuzz seed 100666 to its 13 elements. A loop of 26 cells through a lamp and the coil of
+/// a relay pulls the relay in on the third step; its contact joins a floating node to a string of 47 cells that hangs,
+/// floating, from a string of 23 cells through a rectifier. When the contact closes the string's diode must come
+/// from where it stood to about 0.3 V forward. Each line-search trial limited the junction from the trial before
+/// it, and two points followed each other for all 40 iterations; every step must converge.
+#[test]
+fn a_string_floating_behind_a_diode_converges_when_a_relay_joins_it() {
+    let mut net = Network::<f64>::default();
+    let [a, b, c, d, e, f, g, h, k, m, p, q, r] = [(); 13].map(|()| net.node(Domain::Electric));
+    let gnd = Node::REFERENCE;
+    let ah = Coulombs::from_amp_hours;
+    // The relay's loop: ground, 1 mΩ, a fuse, 4.7 µΩ, the lamp, 2 and 24 cells, the coil, a fuse, ground.
+    net.add(Resistor::new(gnd, b, Ohms::new(1.057e-3)));
+    net.add(Fuse::blade(c, b, Amps::new(64.9)));
+    net.add(Resistor::new(c, d, Ohms::new(4.718e-6)));
+    net.add(Lamp::new(d, e, Volts::new(12.0), Watts::new(83.3)));
+    net.add(Battery::lead_acid(e, f, 2, Ohms::new(2.642e-4), ah(1.46)));
+    net.add(Battery::lead_acid(f, g, 24, Ohms::new(2.064e-3), ah(45.7)));
+    net.add(Relay::automotive([g, h, k, m]));
+    net.add(Fuse::blade(gnd, h, Amps::new(50.4)));
+    // The floating string: ground, two fuses, 23 cells, the rectifier, 47 cells, the relay's contact (k to m).
+    net.add(Fuse::blade(p, gnd, Amps::new(77.7)));
+    net.add(Fuse::blade(q, p, Amps::new(41.3)));
+    net.add(Battery::lead_acid(q, r, 23, Ohms::new(0.0566), ah(193.3)));
+    net.add(Diode::rectifier(r, a));
+    net.add(Battery::lead_acid(m, a, 47, Ohms::new(0.156), ah(335.5)));
+    for step in 0..10 {
+        let report = net.step(Seconds::new(1.0 / 240.0)).unwrap();
+        assert!(report.converged, "step {step}: {report:?}");
+    }
+}

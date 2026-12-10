@@ -53,6 +53,9 @@ pub(crate) struct Component<S: Scalar> {
     /// Each nonlinear element's terminal potentials where it was last linearised, for its step limit
     /// ([`Element::limit`]); empty for an element not yet linearised.
     pub(crate) linearised: Vec<Vec<S>>,
+    /// The same as a stamp finds them, kept as `linearised` only when its point is taken: a line search's trial
+    /// limits from the last point taken, not from the trial before it.
+    trial: Vec<Vec<S>>,
     /// Each unknown's shunt to the reference at the last stamp (`gmin` scaled to its diagonal).
     pub(crate) shunts: Vec<f64>,
     /// Whether any of its elements' ports has been given a motion (its Jacobian is then needed factorised).
@@ -104,6 +107,7 @@ impl<S: Scalar> Component<S> {
         Self {
             x: vec![S::ZERO; nodes.len() + 1],
             linearised: vec![Vec::new(); elements.len()],
+            trial: vec![Vec::new(); elements.len()],
             nodes,
             domains: local_domains,
             elements,
@@ -233,6 +237,10 @@ impl<S: Scalar> Component<S> {
     /// step from `last` and raised the residual, the step is halved (back to [`FRACTIONS`]' smallest) until it does
     /// not: a backtracking line search (see the module's documentation) whose trials are the next stamps
     /// themselves, so each costs one evaluation of the elements, not a residual's and then a stamp's.
+    ///
+    /// Each trial limits its junctions from the last point taken (see `trial`): when each trial limited from the one
+    /// before, a junction floating behind a relay just closed, limited at its first stamp to near its answer, was
+    /// walked up by the trials to 1.4 V, and two points followed each other for all 40 iterations (issue #45).
     fn evaluate(
         &mut self,
         lu: &mut Lu<S>,
@@ -241,7 +249,10 @@ impl<S: Scalar> Component<S> {
     ) -> (Vec<S>, f64) {
         let mut stamped = self.stamp(lu, around);
         let mut r = stamped.1;
-        let Some((from, step, r0)) = last else { return (stamped.0, r) };
+        let Some((from, step, r0)) = last else {
+            core::mem::swap(&mut self.linearised, &mut self.trial);
+            return (stamped.0, r);
+        };
         // A step that leaves every node within tolerance is taken whole: at a residual of rounding size the search
         // would otherwise halve the step on a floating node (behind a switch just opened) until it ran out.
         for &a in FRACTIONS.iter().skip(1) {
@@ -254,6 +265,7 @@ impl<S: Scalar> Component<S> {
             stamped = self.stamp(lu, around);
             r = stamped.1;
         }
+        core::mem::swap(&mut self.linearised, &mut self.trial);
         (stamped.0, r)
     }
 
@@ -268,8 +280,9 @@ impl<S: Scalar> Component<S> {
         let mut diag = vec![S::ZERO; lu.len()];
         let mut sums = vec![S::ZERO; self.x.len()];
         let (mut v, mut f, mut j, mut before) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let parts = self.elements.iter().zip(&self.terms).zip(&mut self.linearised).zip(&self.slots);
-        for (((&g, t), last), slots) in parts {
+        let parts =
+            self.elements.iter().zip(&self.terms).zip(self.linearised.iter().zip(&mut self.trial)).zip(&self.slots);
+        for (((&g, t), (last, trial)), slots) in parts {
             let Some(e) = around.all.get(g) else { continue };
             let n = t.len();
             v.clear();
@@ -284,7 +297,7 @@ impl<S: Scalar> Component<S> {
                     e.limit(last, &mut v);
                     at_x = v != before;
                 }
-                last.clone_from(&v);
+                trial.clone_from(&v);
             }
             f.clear();
             f.resize(n, S::ZERO);
