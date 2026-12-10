@@ -14,6 +14,41 @@ just run      # play
 just ci       # format, lints, tests, licences (under 2 minutes)
 ```
 
+## Crates
+
+Deep crates in strict layers (plan, section 19.2): dependencies only point down, the two solver layers never meet
+except in `kn-couple`, and only the game and the app use Bevy. `crates/kn-guard/layers.txt` gives every crate its
+place, and `just ci` fails on any edge that breaks it.
+
+| Layer | Crate | What it is |
+| --- | --- | --- |
+| foundation | `kn-units` | Physical quantities as types. |
+| | `kn-math` | f64 vectors, quaternions, complex numbers, deterministic min and max. |
+| | `kn-sparse` | The sparse LU: fill-reducing order, symbolic and numeric factorisation. |
+| | `kn-geom` | Shapes and their parry colliders. |
+| | `kn-agent` | The agent player's wire format (no Bevy, so `kn-play` builds in seconds). |
+| physics | `kn-body` | Poses, spatial algebra, materials, mass properties, the body record, the step profiler. |
+| | `kn-structure` | Members, sections, joint loads and stress. |
+| | `kn-contact` | Broad and narrow phase, the contact set. |
+| | `kn-articulation` | Featherstone trees, joints, rest and transmitted forces. |
+| | `kn-constraint` | Rows, blocks, the solvers, projection and the substep. |
+| | `kn-physics` | The world: ids, topology, the step, islands, readout. Re-exports the layer. |
+| networks | `kn-net-core` | Elements, nodes, the sparse Newton solve, mechanical ports. |
+| | `kn-net-protection` | Fuse and breaker time-current laws. |
+| | `kn-net-heat` | Heat networks. |
+| | `kn-net-dc`, `kn-net-ac`, `kn-net-fluid` | One crate per flow domain. |
+| | `kn-net` | The facade: the core at its root, each domain as a module. |
+| coupling | `kn-couple` | A network's mechanical port on a multibody joint. |
+| game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers. |
+| | `kn-agent-host` | The agent player's link, offscreen picture and input injection. |
+| | `kn-flowview` | The flow view's material, shader and tubes. |
+| | `kn-lab-physics`, `kn-lab-networks` | The labs. |
+| app | `kinetic` | `main.rs` and the build stamp. |
+| tools | `kn-play`, `kn-guard` | The agent player's client; the structural checks. |
+
+Inside a crate: feature folders, `foo.rs` beside `foo/`, roots that only index, tests in `foo/tests.rs`, files
+under 800 lines.
+
 ## Licence
 
 The code is open source under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option. The game's assets,

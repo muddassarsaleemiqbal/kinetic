@@ -61,6 +61,10 @@ steps, screenshots, expected and actual.
    **Small files:** about 400 lines as the target and 800 as the limit; functions under 100 lines (clippy enforces).
    Group by feature, not by type. Roots (`main.rs`, `lib.rs`, a folder's root file) hold only docs, `mod` lines and
    re-exports.
+   **The layers are checked:** `crates/kn-guard/layers.txt` gives every crate a group and a rank, and `just ci`
+   fails when a crate depends on its own rank or above, on a group its own may not use, or on Bevy outside the game
+   and the app, or when a crate is missing from the table. A new crate gets a line there; the crate map is in
+   `README.md`. The app (`apps/kinetic`) is only `main.rs` and the build stamp.
 10. **Mac only for now, portable code.** Graphics are tuned for the owner's Mac (M4, 16 GB, 1080p) at High, 60 fps.
 
 ## Machine

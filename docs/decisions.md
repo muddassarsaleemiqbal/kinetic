@@ -436,3 +436,73 @@ first step of 12.3-14.4 ms (target for the spawn frame 33). Threads: 5.63 ms on 
 passes, which are bound by the solve itself; what would close the last 0.4 ms is a cheaper `Bundle::solve` (fewer
 spills, as section 7's did) or an ordering of the passes that settles the columns as fast with one stage fewer a
 substep, which changes the bits and needs the stacks re-checked.
+
+## 9. Deep crates in strict layers (2026-12-10)
+
+**The owner's order:** "the code should be separated really deeply by crates, so builds remain really fast, and code
+should be easy to read". The workspace now follows plan 19.2's layers, 28 crates, and the app is `main.rs` alone. The
+crate map is in `README.md`; `crates/kn-guard/layers.txt` gives every crate a group and a rank.
+
+- **Foundation:** `kn-units`, `kn-math`, `kn-sparse` (the LU, out of kn-net), `kn-geom` (shapes and their
+  colliders, out of kn-physics), `kn-agent` (the wire format; small, but it keeps Bevy out of `kn-play`).
+- **Physics:** `kn-body`, `kn-structure`, `kn-contact`, `kn-articulation`, `kn-constraint` under a thin
+  `kn-physics` (the world: ids, topology, the step, islands, readout), which re-exports the same public paths. The
+  constraint solvers work on a `Scene`, a borrow of the world's fields under the same names, so their bodies moved
+  almost unchanged.
+- **Networks:** `kn-net-core`, `kn-net-protection` (90 lines, but a real seam: both DC fuses and AC breakers use it,
+  and it needs nothing of the solver), `kn-net-heat`, `kn-net-dc`, `kn-net-ac`, `kn-net-fluid`, and `kn-net` as the
+  facade. The two solver layers never depend on each other.
+- **Coupling:** `kn-couple`, a network port on a joint, the one place they meet. It uses `kn-net-core`, not the
+  facade, so a domain change does not rebuild it.
+- **Game:** `kn-shell` (window, plugins, stamp, overlay, default scene, fly camera, drawing helpers),
+  `kn-agent-host`, `kn-flowview` (the flow view's material, shader and tubes, knowing nothing of the solvers),
+  `kn-lab-physics`, `kn-lab-networks`. The camera, 74 lines, stays in the shell until the game's cameras give it a
+  crate's worth. No `kn-hud`: each lab's HUD is its own, and the shared overlay is the shell's.
+- The build stamp comes from the app's build script into `kn_shell::StampPlugin` through `main`, so a commit
+  rebuilds only the app. Bevy's features are set once in `[workspace.dependencies]`, so `just test-crate` on one
+  crate reuses the workspace's Bevy.
+
+**The layering check** (`kn-guard`) reads `cargo metadata --no-deps --offline` and fails on an edge to the same
+rank or higher, on a group a crate's group may not use, on Bevy outside the game and the app, and on a crate
+missing from the table or listed but gone. It runs in 15 ms. Broken four ways at once on purpose, it reported each.
+
+**No behaviour change.**
+- The 31 tests pass at every step.
+- bench `hash` at one and ten threads, after every step: pile 3ea861ffa1911d9c, lab 2713797fe955b7ba, tilted
+  2bfa5aad34e3ba96, the same as before.
+- The networks lab's four coupled benches over 3,000 scripted steps (flows, panels and poses hashed, a temporary
+  test): flows+panels e0cfd8c9972c6b2d, poses bf0b874fab9a04f4, the same before (02b2d72) and after every step. A
+  first "before" value recorded differently was the timing script's fault: it restored each probed file with `mv`,
+  which kept an older mtime, so cargo kept the probed build; with the probes applied, 02b2d72 gives that value
+  exactly.
+- All 26 lab tours (13 physics, 13 networks, 128 screenshots) replayed through `kn-play` with the debug app built
+  before (02b2d72) and after: every command carried out, nothing refused. Pairs compared by PSNR and the lowest
+  looked at side by side: the same scenes, readings and flow view, differing only by where real-time pacing caught
+  moving gears and the chain (26-38 dB; the rest 44-65 dB). The overlay counts one more entity: the stamp's
+  resource, as Bevy 0.20 keeps resources in entities.
+
+**Build times** (`cargo check --workspace` and `cargo build -p kinetic --features dev` after one constant changed,
+best of two; before at load 5, after at load 2):
+
+| Change | Check before | Check after | Dev build before | Dev build after | Rebuilt after |
+| --- | --- | --- | --- | --- | --- |
+| Networks lab HUD | 0.37 s | 0.42 s | 1.02 s | 0.86 s | kn-lab-networks, kinetic |
+| AC line (a network domain) | 0.55 s | 0.58 s | 1.09 s | 0.92 s | kn-net-ac, kn-net, kn-lab-networks, kinetic |
+| Contact narrow phase | 0.56 s | 0.80 s | 2.11 s | 1.39 s | kn-contact, kn-constraint, kn-physics, kn-couple, both labs, kinetic |
+
+Before the split, a change anywhere in the networks rebuilt all of kn-net, and a change to the contacts all of
+kn-physics; now a domain change rebuilds that domain, the facade and the networks lab only, and a contact change
+the crates above contacts. The times were already far inside the targets (check under 3 s, dev build and relaunch
+under 10 s) and stay there: a networks-lab change is checked in 0.4 s, built in 0.9 s and running again
+in 0.35-1.0 s more (`kn-play` to the lab's first screenshot); a physics change checks 0.2 s slower because more crates sit above the contacts.
+
+`just ci`: 9.56 s right after a commit (the stamp rebuilds the app), 3.28 s warm, 5.28 s after a network-domain
+change, at a load of 1.4-3 (before: 9.76 s and 3.51 s at 4-4.5). The layering check adds 15 ms to the tests.
+
+**Bench**, interleaved, two rounds each, pre-split build against the split one: boxes, piles, the lab and the spawn
+the same within noise (10,000-box pile 0.86-0.88 against 0.82-0.85 ms); the 50-link chain 2.72 against 2.26 ms
+and the gear train 0.25 against 0.21 ms in both rounds, with the same bits.
+
+**Measuring notes.** A worktree built into the main target shares its units with the main checkout (cargo hashes
+workspace crates by their path relative to the root), so the after-build's debug stamp read the worktree's commit;
+the binary itself was the new one. Restore probed files with `touch` after `mv`.

@@ -12,8 +12,9 @@ Only what a person's hands and eyes can:
   pixel for pixel as a person sees them.
 
 There is no command that reads or changes the game's state (positions, values, teleports). `crates/kn-agent` defines
-the protocol, and its test checks that such a command is refused. Never add one: anything the agent player can do
-must be something a player can do.
+the protocol, and its test checks that such a command is refused; `crates/kn-agent-host` is the game's side of the
+link and `tools/kn-play` the agent player's. Never add one: anything the agent player can do must be something a
+player can do.
 
 ## Running it
 
