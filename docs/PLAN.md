@@ -1975,6 +1975,18 @@ datasheets and common shop-bought components, clear schematics and a parts list 
 sizing with voltage drop and pressure loss shown, protection that trips when the real one would, and plain-language
 warnings when a design is unsafe or undersized. Lessons, fault-finding training and deep engineering exports follow.
 
+**Fun first, depth on request (owner, 2026-12-11):** "It does not mean the game should trouble normal players
+about this. No normal player wants to read datasheets; they want to have fun playing the game."
+- **Two layers over one simulation.** The physics is the same for everyone; only how much of it is shown changes.
+- **The default layer is a game:** parts are picked by plain names and sizes ("small", "truck", "heavy"), sensible
+  values are filled in, cables and hoses size themselves when auto-routed, and problems show as a short, friendly
+  hint with a fix ("this cable is too thin for the winch: use the thicker one?"). No datasheet, unit table or
+  schematic ever appears unless the player opens it.
+- **The engineering layer is opt-in:** a setting (and per-part "details" buttons) reveals datasheet fields,
+  schematics, instruments, exports and stated accuracy. Players who never turn it on lose nothing: their machines
+  still behave correctly, because the depth is in the simulation, not in the menus.
+- **The test:** a new player finishes the first hour (22.5) without meeting a number they did not ask for.
+
 ### 24.1 Trustworthy models
 
 - **Every model states its accuracy and its limits** in the game's manual: what it captures, what it does not, and how
