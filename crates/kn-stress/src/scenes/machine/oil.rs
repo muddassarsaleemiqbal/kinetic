@@ -27,7 +27,7 @@ pub(super) struct Oil {
 }
 
 /// The supply: battery, cable, chopper and two motors on the rotors' hinges.
-fn supply(c: &mut Coupled<f64>, rotors: [JointId; 2]) -> Handle<Chopper> {
+pub(crate) fn supply(c: &mut Coupled<f64>, rotors: [JointId; 2]) -> Handle<Chopper> {
     let net = &mut c.net;
     let (pos, chop, out) = (net.node(Domain::Electric), net.node(Domain::Electric), net.node(Domain::Electric));
     let cells = Coulombs::from_amp_hours(2000.0);

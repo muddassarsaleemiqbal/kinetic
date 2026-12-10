@@ -21,4 +21,5 @@ mod run;
 mod spec;
 mod winches;
 
-pub(crate) use run::{coupled_world, single};
+pub(crate) use oil::supply;
+pub(crate) use run::{Worked, coupled_world, single};

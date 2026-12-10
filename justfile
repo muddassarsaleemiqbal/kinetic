@@ -27,6 +27,19 @@ check:
 test-crate crate:
     cargo nextest run -p {{crate}} --no-tests=pass
 
+# The core stress gate's bench, optimised: every scene or one, at each scale, against its budget (kn-stress example
+# `stress`; `just stress c 1,2 240 60`). Not part of `ci`.
+stress *args:
+    cargo run --release -p kn-stress --example stress -- {{args}}
+
+# The fuzzer, optimised, for `minutes` (seeded and deterministic; prints each failure's seed). Not part of `ci`.
+fuzz minutes first="1":
+    cargo run --release -p kn-stress --example fuzz -- {{minutes}} {{first}}
+
+# Replays one fuzz seed.
+fuzz-seed seed:
+    cargo run --release -p kn-stress --example fuzz -- seed {{seed}}
+
 # Play the game yourself (dynamic linking: changes relink in seconds).
 run:
     KINETIC_SILENT=0 cargo run -p kinetic --features dev

@@ -161,7 +161,13 @@ pub fn build(kind: Kind, scale: u32, seed: u64) -> Box<dyn Scene> {
     let k = scale.max(1);
     match kind {
         Kind::Machine => Box::new(crate::scenes::machine::single(k, seed)),
+        Kind::Fleet => Box::new(crate::scenes::fleet::fleet(k, seed)),
+        Kind::Pickups => Box::new(crate::scenes::pickups::scene(k, seed)),
         Kind::Harness => Box::new(crate::scenes::harness::scene(k, seed)),
-        _ => Box::new(crate::scenes::machine::single(k, seed)),
+        Kind::Grid => Box::new(crate::scenes::grid::scene(k, seed)),
+        Kind::Hydraulics => Box::new(crate::scenes::hydraulics::scene(k, seed)),
+        Kind::Everything => Box::new(crate::scenes::fleet::everything(k, seed)),
+        Kind::Collapse => Box::new(crate::scenes::collapse::scene(k, seed)),
+        Kind::Pile => Box::new(crate::scenes::pile::scene(k)),
     }
 }

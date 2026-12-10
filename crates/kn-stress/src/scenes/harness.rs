@@ -33,7 +33,7 @@ pub struct Harness {
 }
 
 /// One circuit off the bus: fuse, switch, cable and its load.
-fn circuit(net: &mut Network<f64>, rng: &mut Rng, bus: Node) -> (Handle<Switch>, Vec<Handle<Fuse>>) {
+pub(crate) fn circuit(net: &mut Network<f64>, rng: &mut Rng, bus: Node) -> (Handle<Switch>, Vec<Handle<Fuse>>) {
     let (f, s, m) = (net.node(Domain::Electric), net.node(Domain::Electric), net.node(Domain::Electric));
     let rating = [5.0, 7.5, 10.0, 15.0].get(rng.below(4)).copied().unwrap_or(10.0);
     let mut fuses = vec![net.add(Fuse::blade(bus, f, Amps::new(rating)))];

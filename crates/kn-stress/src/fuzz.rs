@@ -1,0 +1,122 @@
+//! The fuzzer: seeded random cases that each build a small world or network, step it, and check the invariants
+//! after every step:
+//!
+//! - no panic (the driver catches one and reports its seed);
+//! - no NaN or infinity in any pose, velocity or potential;
+//! - no explosion: no body faster than ten times the fastest at the start (and 200 m/s), and no tree fault;
+//! - conservation: the mechanical energy never gains more than 5 % of the case's energy scale (contacts and joints
+//!   only dissipate); every network converges, its imbalance within tolerance at every commit;
+//! - determinism: the same seed gives the same hash, and on one thread.
+//!
+//! The cases ([`Case`]) cover floating nodes, zero-length parts, stiffness ratios of 1e9 and more, singular
+//! circuits, broken loops, joints at their limits, extreme masses (1 g against 100 t), huge velocities and topology
+//! changes mid-run. A case's seed reproduces it exactly: `just fuzz-seed <seed>`.
+
+mod circuits;
+mod physics;
+
+use crate::hash::Hasher;
+use crate::rng::Rng;
+
+/// Steps a case runs.
+pub const STEPS: u32 = 240;
+
+/// A case's kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Case {
+    /// A chain of random joints, shapes and masses, sometimes closing loops, at limits, with huge velocities.
+    Chain,
+    /// A pile of boxes from 1 g to 100 t.
+    Pile,
+    /// A random DC network: floating nodes, 1e-6 to 1e9 Ω, sources in parallel, switching mid-run.
+    Circuit,
+    /// A hydraulic cylinder or a DC motor on a joint, its load from 1 kg to 100 t.
+    Coupled,
+}
+
+impl Case {
+    /// Every case.
+    pub const ALL: [Self; 4] = [Self::Chain, Self::Pile, Self::Circuit, Self::Coupled];
+
+    /// Its name.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Chain => "chain",
+            Self::Pile => "pile",
+            Self::Circuit => "circuit",
+            Self::Coupled => "coupled",
+        }
+    }
+
+    /// The case a seed runs.
+    #[must_use]
+    pub fn of(seed: u64) -> Self {
+        let n = usize::try_from(seed % 4).unwrap_or(0);
+        Self::ALL.get(n).copied().unwrap_or(Self::Chain)
+    }
+}
+
+/// An invariant broken.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    /// The case's seed.
+    pub seed: u64,
+    /// Its kind.
+    pub case: Case,
+    /// The step it failed at.
+    pub step: u32,
+    /// What failed.
+    pub what: String,
+}
+
+/// A case built and ready to step: it steps itself and checks its own invariants, and hashes its state.
+pub(crate) trait Trial {
+    /// One step at `step`; `Err` with what failed.
+    fn step(&mut self, step: u32) -> Result<(), String>;
+    /// Its state.
+    fn hash(&self, h: &mut Hasher);
+}
+
+/// Builds the case for `seed`.
+fn trial(seed: u64) -> Box<dyn Trial> {
+    let mut rng = Rng::new(seed);
+    match Case::of(seed) {
+        Case::Chain => Box::new(physics::chain(&mut rng)),
+        Case::Pile => Box::new(physics::pile(&mut rng)),
+        Case::Circuit => Box::new(circuits::circuit(&mut rng)),
+        Case::Coupled => Box::new(physics::coupled(&mut rng)),
+    }
+}
+
+/// Runs the case for `seed` for `steps` steps; its hash, or the first invariant it broke.
+fn run_for(seed: u64, steps: u32) -> Result<u64, Failure> {
+    let mut t = trial(seed);
+    for step in 0..steps {
+        t.step(step).map_err(|what| Failure { seed, case: Case::of(seed), step, what })?;
+    }
+    let mut h = Hasher::default();
+    t.hash(&mut h);
+    Ok(h.finish())
+}
+
+/// Runs the case for `seed`, and again (on one thread too when `one_thread`) to check its determinism.
+///
+/// # Errors
+///
+/// The first invariant broken.
+pub fn run(seed: u64, one_thread: bool) -> Result<(), Failure> {
+    let first = run_for(seed, STEPS)?;
+    let again = run_for(seed, STEPS)?;
+    let fail = |what: String| Failure { seed, case: Case::of(seed), step: STEPS, what };
+    if again != first {
+        return Err(fail(format!("not deterministic: {first:016x} then {again:016x}")));
+    }
+    if one_thread && let Ok(pool) = rayon::ThreadPoolBuilder::new().num_threads(1).build() {
+        let one = pool.install(|| run_for(seed, STEPS))?;
+        if one != first {
+            return Err(fail(format!("differs on one thread: {first:016x} against {one:016x}")));
+        }
+    }
+    Ok(())
+}

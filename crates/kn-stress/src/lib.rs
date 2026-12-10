@@ -4,12 +4,16 @@
 //! - [`Scene`]: a monster scene (A to H of section 17.2), stepped and timed by solver: physics, networks and their
 //!   coupling ([`Split`]). [`Kind::budget`] gives its budget (section 17.3).
 //! - [`Stage`]: a world and the networks coupled to it through their mechanical ports, stepped together.
+//! - [`bench`]: a scene measured against its budget, its memory and its hashes (`just stress`).
+//! - [`fuzz`]: seeded random cases and their invariants (`just fuzz`).
 //!
 //! A layer of its own above the coupling (plan, section 19.2): it uses the physics and networks layers and
 //! `kn-couple`, and no Bevy, so the bench, the fuzzer and the game's stress lab share it.
 
+pub mod bench;
 mod composite;
 mod couple;
+pub mod fuzz;
 mod hash;
 mod rig;
 mod rng;

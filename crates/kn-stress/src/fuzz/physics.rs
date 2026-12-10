@@ -1,0 +1,315 @@
+//! The fuzzer's mechanical cases: random chains, piles and a coupled actuator, and their checks.
+
+use kn_math::{DQuat, DVec3};
+use kn_physics::{
+    BodyDesc, BodyId, Compliance, JointDesc, JointKind, MassProperties, Material, Member, Pose, Section, Settings,
+    Shape, World,
+};
+use kn_units::{KilogramsPerCubicMeter, Meters, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Radians, Seconds};
+
+use super::Trial;
+use crate::hash::Hasher;
+use crate::rig::{along, capsule, cuboid, cylinder};
+use crate::rng::Rng;
+
+/// The fastest any body may go: this many times the fastest at the start, and at least `FLOOR` m/s.
+const SPEED_FACTOR: f64 = 10.0;
+const FLOOR: f64 = 200.0;
+/// The share of a case's energy scale it may gain.
+const GAIN: f64 = 0.05;
+
+/// A world under test: its bodies, its energy baseline and scale, and its mid-run changes.
+pub(crate) struct WorldTrial {
+    pub(crate) world: World,
+    bodies: Vec<BodyId>,
+    e0: f64,
+    scale: f64,
+    fastest: f64,
+    /// Whether energy may enter (drives): then only finiteness and speed are checked.
+    pub(crate) driven: bool,
+    /// At this step, graft a body onto this one.
+    graft: Option<(u32, BodyId)>,
+}
+
+/// A body's mass, kg.
+fn mass(world: &World, b: BodyId) -> f64 {
+    match (world.shape(b), world.material(b)) {
+        (Some(s), Some(m)) => MassProperties::of(&s, &m).mass.value(),
+        _ => 0.0,
+    }
+}
+
+/// A material of density chosen so `shape` weighs `kg`.
+fn weighing(shape: &Shape, kg: f64) -> Material {
+    let v = shape.volume().value().max(1e-12);
+    Material { density: KilogramsPerCubicMeter::new(kg / v), ..Material::STEEL }
+}
+
+impl WorldTrial {
+    fn new(world: World, bodies: Vec<BodyId>) -> Self {
+        let mut t = Self { world, bodies, e0: 0.0, scale: 1.0, fastest: 0.0, driven: false, graft: None };
+        t.rebase();
+        t
+    }
+
+    /// Kinetic energy and potential energy over the dynamic bodies, J.
+    fn energy(&self) -> f64 {
+        let g = self.world.settings().g().value();
+        let pe: f64 =
+            self.bodies.iter().filter_map(|&b| Some(mass(&self.world, b) * g * self.world.pose(b)?.position.y)).sum();
+        self.world.kinetic_energy().value() + pe
+    }
+
+    /// Takes the present state as the baseline: energy, its scale and the fastest body.
+    fn rebase(&mut self) {
+        let g = self.world.settings().g().value();
+        let height: f64 = self
+            .bodies
+            .iter()
+            .filter_map(|&b| Some(mass(&self.world, b) * g * self.world.pose(b)?.position.y.abs()))
+            .sum();
+        self.e0 = self.energy();
+        self.scale = self.world.kinetic_energy().value() + height + 1.0;
+        self.fastest = self
+            .bodies
+            .iter()
+            .filter_map(|&b| self.world.velocity(b))
+            .map(|(v, _)| v.length())
+            .fold(0.0, kn_math::det::max);
+    }
+
+    /// The invariants after a step.
+    pub(crate) fn check(&self) -> Result<(), String> {
+        bounded(&self.world, &self.bodies, self.fastest)?;
+        let gained = self.energy() - self.e0;
+        if !self.driven && gained > GAIN * self.scale {
+            return Err(format!("gained {gained:.3e} J of a scale {:.3e} J", self.scale));
+        }
+        Ok(())
+    }
+}
+
+impl Trial for WorldTrial {
+    fn step(&mut self, step: u32) -> Result<(), String> {
+        if let Some((at, onto)) = self.graft.filter(|&(at, _)| at == step) {
+            let before = self.energy();
+            if let Some(p) = self.world.pose(onto) {
+                let shape = cuboid(0.2, 0.2, 0.2);
+                let b = self.world.add_body(&BodyDesc::dynamic(
+                    shape,
+                    Material::STEEL,
+                    Pose::at(p.position + DVec3::Y * 0.3),
+                ));
+                let desc = JointDesc::new(JointKind::Ball, DVec3::Y * 0.1, DVec3::NEG_Y * 0.2, DVec3::X);
+                // A refused joint leaves the body loose: still a topology change.
+                let _ = self.world.add_joint(onto, b, &desc);
+                self.bodies.push(b);
+            }
+            self.e0 += self.energy() - before;
+            let _ = at;
+        }
+        self.world.step();
+        self.check()
+    }
+
+    fn hash(&self, h: &mut Hasher) {
+        h.world(&self.world);
+    }
+}
+
+/// Every body finite and no faster than ten times `fastest` at the start (and 200 m/s); no tree fault.
+pub(crate) fn bounded(world: &World, bodies: &[BodyId], fastest: f64) -> Result<(), String> {
+    let limit = kn_math::det::max(SPEED_FACTOR * fastest, FLOOR);
+    for &b in bodies {
+        let (Some(p), Some((v, w))) = (world.pose(b), world.velocity(b)) else { continue };
+        let finite = p.position.is_finite() && p.rotation.is_finite() && v.is_finite() && w.is_finite();
+        if !finite {
+            return Err(format!("body {b:?} not finite: {p:?} {v} {w}"));
+        }
+        if v.length() > limit {
+            return Err(format!("body {b:?} at {:.1} m/s, past {limit:.1}", v.length()));
+        }
+    }
+    if world.faults() > 0 {
+        return Err(format!("{} tree faults", world.faults()));
+    }
+    Ok(())
+}
+
+/// Whether a feature is switched off for diagnosis (`KN_FZ_<NAME>`).
+fn off(name: &str) -> bool {
+    std::env::var_os(format!("KN_FZ_{name}")).is_some()
+}
+
+/// A random world's settings: 240 Hz with one substep, or 60 Hz with four.
+fn settings(rng: &mut Rng) -> Settings {
+    if rng.chance(0.5) {
+        Settings { step: Seconds::new(1.0 / 240.0), substeps: 1, ..Settings::default() }
+    } else {
+        Settings::default()
+    }
+}
+
+/// A world with its ground.
+pub(crate) fn grounded(rng: &mut Rng) -> World {
+    let mut w = World::new(settings(rng));
+    w.add_body(&BodyDesc::fixed(cuboid(200.0, 1.0, 200.0), Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))));
+    w
+}
+
+/// A random link shape and its length along its x axis: capsules (some of zero length), boxes down to 0.1 mm,
+/// cylinders.
+fn link_shape(rng: &mut Rng) -> (Shape, f64) {
+    match rng.below(3) {
+        0 => {
+            let r = rng.log_range(1e-3, 0.2);
+            let half = if rng.chance(0.15) { 0.0 } else { rng.log_range(1e-3, 0.8) };
+            (capsule(r, 2.0 * half), 2.0 * (half + r))
+        }
+        1 => {
+            let x = rng.log_range(1e-4, 1.5);
+            (cuboid(x, rng.log_range(1e-4, 0.5), rng.log_range(1e-4, 0.5)), x)
+        }
+        _ => {
+            let l = rng.log_range(1e-3, 1.5);
+            (cylinder(rng.log_range(1e-3, 0.3), l), l)
+        }
+    }
+}
+
+/// A random joint kind between links: balls (some sprung, from 1 to 1e9 N·m/rad), hinges and sliders (some with
+/// limits they start at), welds (some on members weak enough to break), as a description at `at` along `axis`.
+fn link_joint(
+    rng: &mut Rng,
+    world: &World,
+    parent: BodyId,
+    child: BodyId,
+    at: DVec3,
+    axis: DVec3,
+) -> Option<JointDesc> {
+    let kind = match rng.below(4) {
+        0 => JointKind::Ball,
+        1 => {
+            JointKind::Hinge { limits: rng.chance(0.5).then(|| [Radians::new(0.0), Radians::new(rng.range(0.0, 2.0))]) }
+        }
+        2 => JointKind::Slider { limits: Some([Meters::new(0.0), Meters::new(rng.range(0.0, 0.5))]) },
+        _ => JointKind::Fixed,
+    };
+    let (pp, pc) = (world.pose(parent)?, world.pose(child)?);
+    let frame = along(axis);
+    let mut d = JointDesc::new(kind, DVec3::ZERO, DVec3::ZERO, DVec3::X);
+    d.anchor_parent = pp.inverse().transform_point(at);
+    d.frame_parent = pp.rotation.inverse() * frame;
+    d.anchor_child = pc.inverse().transform_point(at);
+    d.frame_child = pc.rotation.inverse() * frame;
+    let kind = if off("KIND") { JointKind::Ball } else { kind };
+    d.kind = kind;
+    if rng.chance(0.3) && !off("SPRING") {
+        let k = rng.log_range(1.0, 1e9);
+        d = d.with_compliance(Compliance {
+            angular_stiffness: NewtonMetersPerRadian::new(k),
+            angular_damping: NewtonMeterSecondsPerRadian::new(rng.log_range(1e-3, 1e6)),
+            ..Compliance::default()
+        });
+    }
+    if matches!(kind, JointKind::Fixed) && rng.chance(0.3) && !off("MEMBER") {
+        let side = Meters::new(rng.log_range(1e-4, 0.05));
+        d = d.with_member(Member { section: Section::Rectangle { y: side, z: side }, material: Material::STEEL });
+    }
+    Some(d)
+}
+
+/// A chain of 2 to 61 random links, held at one end or free, sometimes closed by a loop (some mismatched), some
+/// links flung at up to 1 km/s, and a body grafted on mid-run.
+pub(crate) fn chain(rng: &mut Rng) -> WorldTrial {
+    let mut world = grounded(rng);
+    let n = 2 + rng.below(60);
+    let anchored = rng.chance(0.6);
+    let mut at = DVec3::new(0.0, rng.range(0.5, 20.0), 0.0);
+    let mut prev =
+        anchored.then(|| world.add_body(&BodyDesc::fixed(cuboid(0.1, 0.1, 0.1), Material::STEEL, Pose::at(at))));
+    let mut links = Vec::new();
+    for _ in 0..n {
+        let dir = DVec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 0.3), rng.range(-1.0, 1.0)).normalize_or(DVec3::X);
+        let (shape, len) = link_shape(rng);
+        let kg = rng.log_range(1e-3, 1e5);
+        let kg = if off("MASS") { 1.0 } else { kg };
+        let (shape, len) = if off("SHAPE") { (capsule(0.03, 0.2), 0.26) } else { (shape, len) };
+        let material = weighing(&shape, kg);
+        let b = world.add_body(&BodyDesc::dynamic(shape, material, Pose::new(at + dir * (len / 2.0), along(dir))));
+        if let Some(p) = prev
+            && let Some(d) = link_joint(rng, &world, p, b, at, dir)
+        {
+            let _ = world.add_joint(p, b, &d);
+        }
+        links.push(b);
+        prev = Some(b);
+        at += dir * len;
+    }
+    if n > 3 && rng.chance(0.3) && !off("LOOP") {
+        let (i, j) = (rng.below(n / 2), n / 2 + rng.below(n / 2));
+        if let (Some(&a), Some(&b)) = (links.get(i), links.get(j)) {
+            // Closed at b's centre, from a: mismatched unless they happen to meet.
+            let p = world.pose(b).map_or(DVec3::ZERO, |p| p.position);
+            if let Some(mut d) = link_joint(rng, &world, a, b, p, DVec3::X) {
+                d.kind = JointKind::Ball;
+                let _ = world.add_joint(a, b, &d);
+            }
+        }
+    }
+    if !anchored
+        && rng.chance(0.3)
+        && !off("FLING")
+        && let Some(&first) = links.first()
+        && let Some(p) = world.pose(first)
+    {
+        let v =
+            DVec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0)) * rng.log_range(10.0, 1000.0);
+        let _ = world.teleport(first, p, v, DVec3::ZERO);
+    }
+    let graft = (!off("GRAFT") && rng.chance(0.3))
+        .then(|| links.get(rng.below(links.len())).copied())
+        .flatten()
+        .map(|b| (super::STEPS / 2, b));
+    let mut t = WorldTrial::new(world, links);
+    t.graft = graft;
+    t
+}
+
+/// A pile of 5 to 125 boxes from 1 g to 100 t, in columns with small offsets, some flung sideways.
+pub(crate) fn pile(rng: &mut Rng) -> WorldTrial {
+    let mut world = grounded(rng);
+    let n = 5 + rng.below(121);
+    let mut boxes = Vec::new();
+    let mut heights = [0.0_f64; 9];
+    for _ in 0..n {
+        let col = rng.below(9);
+        let s = rng.log_range(0.05, 2.0);
+        let shape = cuboid(s, s * rng.range(0.3, 1.0), s);
+        let material = weighing(&shape, rng.log_range(1e-3, 1e5));
+        let base = heights.get(col).copied().unwrap_or(0.0);
+        let x = f64::from(u32::try_from(col % 3).unwrap_or(0)) * 2.5 + rng.range(-0.2, 0.2);
+        let z = f64::from(u32::try_from(col / 3).unwrap_or(0)) * 2.5 + rng.range(-0.2, 0.2);
+        let b = world.add_body(&BodyDesc::dynamic(
+            shape,
+            material,
+            Pose::new(DVec3::new(x, base + s / 2.0 + 0.01, z), DQuat::IDENTITY),
+        ));
+        if let Some(h) = heights.get_mut(col) {
+            *h = base + s + 0.02;
+        }
+        if rng.chance(0.05)
+            && let Some(p) = world.pose(b)
+        {
+            let _ = world.teleport(b, p, DVec3::new(rng.log_range(10.0, 1000.0), 0.0, 0.0), DVec3::ZERO);
+        }
+        boxes.push(b);
+    }
+    WorldTrial::new(world, boxes)
+}
+
+/// A coupled actuator: see `circuits.rs` (it builds the network and the joint together).
+pub(crate) fn coupled(rng: &mut Rng) -> super::circuits::CoupledTrial {
+    let world = grounded(rng);
+    super::circuits::coupled(rng, world)
+}

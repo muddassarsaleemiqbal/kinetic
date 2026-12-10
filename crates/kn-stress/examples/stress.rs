@@ -1,0 +1,120 @@
+//! The stress bench (`just stress [scene] [scales] [frames] [cap seconds]`): every scene, or one by name, at each
+//! scale, against its budget; the scaling ratios; the determinism hashes at the pool's width and at one thread; the
+//! machine's load and each scene's memory; and the results as JSON in `target/stress.json`.
+//!
+//! `just stress` runs every scene at 1, 2, 4 and 8 times; `just stress c 1,2 240 60` runs scene C at 1 and 2 times
+//! for 240 frames, at most 60 s each. A scale whose estimated memory passes 12 GB is not built; its estimate is
+//! reported instead.
+
+use kn_stress::Kind;
+use kn_stress::bench::{Measure, determinism, measure, resident_mb, verdict};
+
+/// Memory a scale may be estimated to need before it is skipped, MB.
+const MEMORY_LIMIT_MB: f64 = 12_000.0;
+
+fn load() -> String {
+    std::process::Command::new("sysctl")
+        .args(["-n", "vm.loadavg"])
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map_or_else(|| "unknown".to_owned(), |s| s.trim().trim_matches(['{', '}']).trim().to_owned())
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let pick = args.first().map_or("all", String::as_str);
+    let kinds: Vec<Kind> = if pick == "all" { Kind::ALL.to_vec() } else { Kind::by_name(pick).into_iter().collect() };
+    let scales: Vec<u32> =
+        args.get(1).map_or_else(|| vec![1, 2, 4, 8], |s| s.split(',').filter_map(|x| x.parse().ok()).collect());
+    let frames: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(120);
+    let cap: f64 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(60.0);
+    let threads = rayon::current_num_threads();
+    println!("load before: {} | threads {threads} | {frames} frames a run, at most {cap} s", load());
+    let mut all: Vec<(Measure, Vec<kn_stress::bench::Line>)> = Vec::new();
+    for kind in kinds {
+        let mut first: Option<Measure> = None;
+        let mut stuck = false;
+        for &k in &scales {
+            if stuck {
+                println!("{:<13} x{k}: skipped, a smaller scale could not run two frames in {cap} s", kind.name());
+                continue;
+            }
+            let base = resident_mb();
+            let estimate = first.as_ref().map(|m| (m.memory_mb[1] - base).max(0.0) * f64::from(k));
+            if let Some(e) = estimate.filter(|&e| e > MEMORY_LIMIT_MB) {
+                println!("{:<13} x{k}: skipped, about {e:.0} MB estimated from x1", kind.name());
+                continue;
+            }
+            let m = measure(kind, k, 1, frames, cap);
+            let lines = verdict(kind, &m);
+            stuck = m.capped && m.frames < 2;
+            print_measure(&m, &lines, first.as_ref());
+            if first.is_none() {
+                first = Some(m.clone());
+            }
+            all.push((m, lines));
+        }
+        // As many steps as one thread can run in about the cap (taken as ten times slower than the pool).
+        let steps = first.as_ref().map_or(0, |m| {
+            let per_step = m.frame_ms[0] / f64::from(m.steps_per_frame.max(1)) * 10.0;
+            let fit = cap * 1e3 / per_step.max(1e-6);
+            let mut n = 2;
+            while f64::from(n + 1) <= fit && n < 240 {
+                n += 1;
+            }
+            n
+        });
+        let (wide, one) = determinism(kind, 1, 1, steps);
+        let same = one.as_deref() == Some(wide.as_str());
+        println!(
+            "  determinism x1, {steps} steps: {threads} threads {wide}, 1 thread {} {}",
+            one.unwrap_or_default(),
+            if same { "same" } else { "DIFFERENT" }
+        );
+    }
+    println!("load after: {}", load());
+    let json: Vec<serde_json::Value> =
+        all.iter().map(|(m, l)| serde_json::json!({ "measure": m, "budget": l })).collect();
+    let out = serde_json::json!({ "load": load(), "threads": threads, "frames": frames, "runs": json });
+    if let Ok(text) = serde_json::to_string_pretty(&out) {
+        let _ = std::fs::create_dir_all("target");
+        if std::fs::write("target/stress.json", text).is_ok() {
+            println!("written target/stress.json");
+        }
+    }
+}
+
+fn print_measure(m: &Measure, lines: &[kn_stress::bench::Line], first: Option<&Measure>) {
+    let [b, j, l, n, e, nets] = m.size;
+    println!(
+        "{:<13} x{}: {b} bodies, {j} joints ({l} loops), {n} nodes, {e} elements in {nets} networks; built {:.0} ms; {} frames{}; {:.0}/{:.0} MB",
+        m.scene,
+        m.scale,
+        m.build_ms,
+        m.frames,
+        if m.capped { " (capped)" } else { "" },
+        m.memory_mb[0],
+        m.memory_mb[1]
+    );
+    for line in lines {
+        let mark = if line.pass { "ok  " } else { "MISS" };
+        println!("    {mark} {:<22} {:>10.3} ms  (budget {} ms)", line.what, line.value, line.limit);
+    }
+    let [p, nw, c] = m.split_ms;
+    println!(
+        "    frame by solver: physics {p:.3}, networks {nw:.3}, coupling {c:.3} ms; worst frame {:.3} ms",
+        m.frame_ms[1]
+    );
+    if let Some(f) = first.filter(|f| f.scale != m.scale) {
+        let ratio = m.frame_ms[0] / f.frame_ms[0].max(1e-9);
+        println!(
+            "    scaling: x{} / x{} = {ratio:.2} (linear would be {})",
+            m.scale,
+            f.scale,
+            m.scale / f.scale.max(1)
+        );
+    }
+    let [faults, fails, unconv] = m.faults;
+    println!("    faults {faults}, failed solves {fails}, unconverged {unconv}; hash {}; {}", m.hash, m.status);
+}

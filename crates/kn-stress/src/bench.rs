@@ -1,0 +1,186 @@
+//! The stress bench's measurements: a scene at a scale stepped for a number of 60 fps frames (or until a wall-clock
+//! cap), each frame's simulation time split by solver, against its budget (plan, section 17.3); its memory; and its
+//! state's hash at the thread pool's width and at one thread.
+
+use std::time::Instant;
+
+use serde::Serialize;
+
+use crate::scene::{Kind, Per, build};
+
+/// One scene at one scale, measured.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Measure {
+    /// The scene's short name.
+    pub scene: String,
+    /// Its scale.
+    pub scale: u32,
+    /// Bodies, joints, loop joints, network nodes and elements, networks.
+    pub size: [usize; 6],
+    /// Frames run (the last perhaps cut short by the cap, and then counted at its steps' mean).
+    pub frames: u32,
+    /// World steps run.
+    pub steps: u32,
+    /// World steps in a frame.
+    pub steps_per_frame: u32,
+    /// Whether the wall-clock cap stopped it before its frames.
+    pub capped: bool,
+    /// Building it, ms.
+    pub build_ms: f64,
+    /// The simulation's time in a frame, average and worst, ms.
+    pub frame_ms: [f64; 2],
+    /// One step's network time (solves, commits, ports), average and worst, ms.
+    pub network_step_ms: [f64; 2],
+    /// One step of the world, average and worst, ms.
+    pub world_step_ms: [f64; 2],
+    /// The worst frame with a topology change (a switch, fuse, relay, breaker or fault), ms.
+    pub hitch_ms: Option<f64>,
+    /// A frame's time by solver, average: physics, networks, coupling, ms.
+    pub split_ms: [f64; 3],
+    /// Resident memory after building and at the end, MB.
+    pub memory_mb: [f64; 2],
+    /// What happened in it.
+    pub status: String,
+    /// Trees whose motion could not be integrated, and failed and unconverged network solves.
+    pub faults: [u64; 3],
+    /// The state's hash at the end.
+    pub hash: String,
+}
+
+/// One budget line: what, the value, the limit, whether it passes.
+#[derive(Clone, Debug, Serialize)]
+pub struct Line {
+    /// What is measured.
+    pub what: String,
+    /// The value, ms.
+    pub value: f64,
+    /// The limit, ms.
+    pub limit: f64,
+    /// Whether the value is within the limit.
+    pub pass: bool,
+}
+
+/// Resident memory now, MB (0 if unknown).
+#[must_use]
+pub fn resident_mb() -> f64 {
+    memory_stats::memory_stats()
+        .map_or(0.0, |m| f64::from(u32::try_from(m.physical_mem / 1024).unwrap_or(u32::MAX)) / 1024.0)
+}
+
+/// Milliseconds since `t`.
+fn ms(t: Instant) -> f64 {
+    t.elapsed().as_secs_f64() * 1e3
+}
+
+/// Average and worst of `xs`.
+fn avg_worst(xs: &[f64]) -> [f64; 2] {
+    let n = f64::from(u32::try_from(xs.len().max(1)).unwrap_or(u32::MAX));
+    [xs.iter().sum::<f64>() / n, xs.iter().copied().fold(0.0, kn_math::det::max)]
+}
+
+/// Measures `kind` at `scale` from `seed` for `frames` frames, or until `cap_s` seconds of wall clock have passed.
+#[must_use]
+pub fn measure(kind: Kind, scale: u32, seed: u64, frames: u32, cap_s: f64) -> Measure {
+    let t = Instant::now();
+    let mut scene = build(kind, scale, seed);
+    let build_ms = ms(t);
+    let after_build = resident_mb();
+    let info = scene.info();
+    let per = info.steps_per_frame.max(1);
+    let (mut frame, mut net, mut world, mut hitches) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut split = [0.0; 3];
+    let started = Instant::now();
+    let mut capped = false;
+    for _ in 0..frames {
+        let mut total = 0.0;
+        let mut event = false;
+        let mut ran = 0;
+        for _ in 0..per {
+            ran += 1;
+            let s = scene.step();
+            total += s.total();
+            net.push(s.networks + s.coupling);
+            world.push(s.physics);
+            split[0] += s.physics;
+            split[1] += s.networks;
+            split[2] += s.coupling;
+            event |= s.event;
+            if started.elapsed().as_secs_f64() > cap_s {
+                capped = true;
+                break;
+            }
+        }
+        // A frame the cap cut short counts at its steps' mean.
+        frame.push(total * f64::from(per) / f64::from(ran.max(1)));
+        if event {
+            hitches.push(total);
+        }
+        if capped {
+            break;
+        }
+    }
+    let done = u32::try_from(frame.len()).unwrap_or(u32::MAX);
+    let steps = u32::try_from(world.len()).unwrap_or(u32::MAX);
+    let n = f64::from(done.max(1));
+    let stage = scene.stage();
+    let (fails, unconverged) = stage.solve_faults();
+    let (nodes, elements) = stage.network_size();
+    Measure {
+        scene: kind.name().to_owned(),
+        scale,
+        size: [info.bodies, info.joints, info.loops, nodes, elements, info.networks],
+        frames: done,
+        steps,
+        steps_per_frame: per,
+        capped,
+        build_ms,
+        frame_ms: avg_worst(&frame),
+        network_step_ms: avg_worst(&net),
+        world_step_ms: avg_worst(&world),
+        hitch_ms: (!hitches.is_empty()).then(|| avg_worst(&hitches)[1]),
+        split_ms: split.map(|x| x / n),
+        memory_mb: [after_build, resident_mb()],
+        status: scene.status(),
+        faults: [stage.world.faults(), u64::from(fails), u64::from(unconverged)],
+        hash: format!("{:016x}", scene.hash()),
+    }
+}
+
+/// The scene's budget lines (plan, section 17.3) for a measure.
+#[must_use]
+pub fn verdict(kind: Kind, m: &Measure) -> Vec<Line> {
+    let b = kind.budget();
+    let (what, [avg, worst]) = match b.per {
+        Per::Frame => ("frame", m.frame_ms),
+        Per::NetworkStep => ("network step", m.network_step_ms),
+        Per::WorldStep => ("world step", m.world_step_ms),
+    };
+    let line = |w: String, value: f64, limit: f64| Line { what: w, value, limit, pass: value <= limit };
+    let mut out = vec![line(format!("{what} average"), avg, b.average)];
+    if let Some(limit) = b.worst {
+        out.push(line(format!("{what} worst"), worst, limit));
+    }
+    if let Some(limit) = b.hitch {
+        let value = if b.every_frame { Some(m.frame_ms[1]) } else { m.hitch_ms };
+        if let Some(v) = value {
+            let w = if b.every_frame { "every frame" } else { "topology hitch" };
+            out.push(line(w.to_owned(), v, limit));
+        }
+    }
+    out
+}
+
+/// The scene's hash after `steps` steps at the thread pool's width and on a pool of one thread.
+#[must_use]
+pub fn determinism(kind: Kind, scale: u32, seed: u64, steps: u32) -> (String, Option<String>) {
+    let run = || {
+        let mut scene = build(kind, scale, seed);
+        for _ in 0..steps {
+            scene.step();
+        }
+        format!("{:016x}", scene.hash())
+    };
+    let wide = run();
+    let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().ok().map(|pool| pool.install(run));
+    (wide, one)
+}
