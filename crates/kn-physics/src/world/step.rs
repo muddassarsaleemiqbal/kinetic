@@ -249,32 +249,38 @@ impl World {
     fn update_sleep(&mut self) {
         let dt = self.settings.step.value();
         // Each awake tree's fastest point: moving, or still enough to count towards sleep.
-        let fast: Vec<Option<bool>> = self
+        // And whether it would be changed by the pass below for an island-less step (a still time to reset, or no
+        // links and awake).
+        let (fast, stale): (Vec<Option<bool>>, Vec<bool>) = self
             .trees
             .par_iter()
             .with_min_len(TREE_CHUNK * 4)
             .map(|t| {
-                (!t.asleep && !t.links.is_empty()).then(|| {
+                let fast = (!t.asleep && !t.links.is_empty()).then(|| {
                     t.links
                         .iter()
                         .enumerate()
                         .map(|(i, l)| t.point_velocity(i, l.pose.position).length() + l.v.ang.length())
                         .fold(0.0, kn_math::det::max)
                         >= SLEEP_SPEED
-                })
+                });
+                (fast, !t.asleep && (t.links.is_empty() || t.still_time != 0.0))
             })
-            .collect();
+            .unzip();
         // Every awake tree moving: every island with one is moving, so none is still and none falls asleep, and its
         // islands need not be found (a settling pile's first steps).
         // (A tree of no links is an island of its own with nothing moving it, and sleeps, as below.)
+        // A settling pile's trees already have no still time, and the pass is skipped.
         if fast.iter().flatten().all(|&f| f) {
-            self.trees.par_iter_mut().with_min_len(TREE_CHUNK * 4).for_each(|t| {
-                if t.links.is_empty() {
-                    sleep(t);
-                } else if !t.asleep {
-                    t.still_time = 0.0;
-                }
-            });
+            if stale.iter().any(|&s| s) {
+                self.trees.par_iter_mut().with_min_len(TREE_CHUNK * 4).for_each(|t| {
+                    if t.links.is_empty() {
+                        sleep(t);
+                    } else if !t.asleep {
+                        t.still_time = 0.0;
+                    }
+                });
+            }
             self.awake_trees = fast.iter().flatten().count();
             self.trees_counted = self.trees.len();
             return;
