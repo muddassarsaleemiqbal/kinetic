@@ -368,6 +368,11 @@ fn joint_here(w: &World, kind: JointKind, parent: BodyId, child: BodyId, at: DVe
 /// seal friction, `limits` on its travel), the rod pinned to the boom 0.9 m out (the pin closes the loop). Returns
 /// the world and the slider.
 fn boom_on_a_cylinder(limits: Option<[Meters; 2]>) -> (World, JointId, BodyId) {
+    boom_on_a_cylinder_off(limits, 0.0)
+}
+
+/// The boom of [`boom_on_a_cylinder`], its rod's slider placed `off` metres along the cylinder's axis from the pin.
+fn boom_on_a_cylinder_off(limits: Option<[Meters; 2]>, off: f64) -> (World, JointId, BodyId) {
     use kn_math::DQuat;
     let mut w = World::default();
     let g = ground(&mut w);
@@ -392,7 +397,7 @@ fn boom_on_a_cylinder(limits: Option<[Meters; 2]>) -> (World, JointId, BodyId) {
     let hinge = JointKind::Hinge { limits: None };
     let d = joint_here(&w, hinge, g, barrel, base, DVec3::Z);
     w.add_joint(g, barrel, &d).unwrap();
-    let mut d = joint_here(&w, JointKind::Slider { limits }, barrel, rod, pin, dir);
+    let mut d = joint_here(&w, JointKind::Slider { limits }, barrel, rod, pin + dir * off, dir);
     d.friction = JointFriction { force: kn_units::Newtons::new(300.0), ..JointFriction::default() };
     let slider = w.add_joint(barrel, rod, &d).unwrap();
     let d = joint_here(&w, hinge, g, boom, pivot, DVec3::Z);

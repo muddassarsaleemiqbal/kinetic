@@ -295,10 +295,14 @@ impl Scene<'_> {
                             *slot = row.lambda;
                         }
                         j.lambda_step = h;
+                        // The least mass of the linear rows that can move: a row with nothing to move (the out-of-plane
+                        // row of a planar linkage, mass 0) has no swing, and taken as the least it hid the loop's
+                        // frequency from the substep count altogether.
+                        let mass = if row.mass > 0.0 { row.mass } else { f64::INFINITY };
                         if r == 0 {
-                            j.loop_mass = row.mass;
+                            j.loop_mass = mass;
                         } else if r < 3 {
-                            j.loop_mass = kn_math::det::min(j.loop_mass, row.mass);
+                            j.loop_mass = kn_math::det::min(j.loop_mass, mass);
                         }
                     }
                 }

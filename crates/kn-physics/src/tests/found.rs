@@ -235,3 +235,17 @@ fn a_light_chain_holds_a_heavy_load() {
         assert!(gained < 0.01 * fall, "step {n}: gained {gained} J");
     }
 }
+
+/// A boom lifted by a pinned cylinder is stepped without splitting: its rod meets the loop pin on its own slider's
+/// axis, where the tension only pulls along the rod and cannot swing it. The pin's lever was read as the distance
+/// from the rod's joint, a rounding's 1e-12 m here as in scene A, so its loop's frequency `√(T / m r)` came out near
+/// 1e9 rad/s and every step was split as far as it goes (scene A ran its steps in sixteen parts for this alone).
+#[test]
+fn a_cylinder_pinned_on_its_own_axis_does_not_split_the_step() {
+    let (mut w, _, _) = super::boom_on_a_cylinder_off(None, 1e-12);
+    let substeps = w.settings().substeps;
+    for _ in 0..60 {
+        w.step();
+    }
+    assert_eq!(w.substeps_last(), substeps);
+}

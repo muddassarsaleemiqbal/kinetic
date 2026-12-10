@@ -177,12 +177,26 @@ impl World {
             .fold(0.0, kn_math::det::max)
     }
 
-    /// The distance from a link's own joint to the point `anchor` on it (body frame), or `None` for a root.
+    /// The lever about which a loop joint's tension swings a link: the distance from the link's own joint to the
+    /// point `anchor` on it (body frame), across a hinge's axis. `None` for a root, and for a link whose joint does not
+    /// let it swing (a slider or a weld), which the tension only pulls along: a pinned cylinder's rod meets its loop pin
+    /// on its own slider's axis, and that distance, rounding at 1e-17 m, read as a swing of 1e9 rad/s and split scene
+    /// A's every step sixteen times.
     fn lever(&self, body: usize, anchor: kn_math::DVec3) -> Option<f64> {
         let Some(Place::Link { tree, link }) = self.bodies.get(body).map(|b| b.place) else { return None };
         let l = self.trees.get(tree)?.links.get(link)?;
         let (_, desc) = l.joint?;
-        Some((anchor - desc.anchor_child).length())
+        let d = anchor - desc.anchor_child;
+        let lever = match desc.kind {
+            kn_articulation::JointKind::Hinge { .. } => {
+                let axis = desc.frame_child * kn_math::DVec3::X;
+                (d - axis * d.dot(axis)).length()
+            }
+            kn_articulation::JointKind::Ball => d.length(),
+            kn_articulation::JointKind::Slider { .. } | kn_articulation::JointKind::Fixed => return None,
+        };
+        // A lever of rounding's size is none: the tension passes through the joint.
+        (lever > 1e-9).then_some(lever)
     }
 
     /// Wakes sleeping trees that an awake, moving body touches, and the neighbours of trees woken last step.
