@@ -3,14 +3,12 @@
 
 use rayon::prelude::*;
 
-use super::{Place, World};
-use crate::articulation::Tree;
-use crate::profile::phase;
-use crate::spatial::Sv;
+use super::World;
+use kn_articulation::{sleep, speed};
+use kn_body::Place;
+use kn_body::profile::phase;
 
-/// A tree whose every point moves slower than this (m/s) ...
-const SLEEP_SPEED: f64 = 0.05;
-/// ... for this long (s) falls asleep.
+/// A tree slower than [`kn_articulation::SLEEP_SPEED`] for this long (s) falls asleep.
 const SLEEP_TIME: f64 = 0.5;
 /// An awake body touching a sleeping one faster than this (m/s) wakes it.
 const WAKE_SPEED: f64 = 0.1;
@@ -34,20 +32,20 @@ impl World {
             });
         }
         phase("plan", || {
-            phase("plan.lone", || self.plan_lone());
-            phase("plan.gather", || self.lone_gather());
+            phase("plan.lone", || self.scene().plan_lone());
+            phase("plan.gather", || self.scene().lone_gather());
         });
         self.substeps_now = self.substeps_needed();
-        let h = self.substep();
+        let h = self.settings.substep_length(self.substeps_now).value();
         let n = self.substeps_now;
         phase("substeps", || {
-            if self.lone_alone() {
-                self.lone_steps(n);
+            if self.scene().lone_alone() {
+                self.scene().lone_steps(n);
                 self.row_buffer.clear();
                 self.block_cache = (Vec::new(), Vec::new());
             } else {
                 for k in 0..n {
-                    self.substep_once(h, k == 0, k + 1 == n);
+                    self.scene().substep_once(h, k == 0, k + 1 == n);
                 }
             }
         });
@@ -60,8 +58,8 @@ impl World {
     /// pass over the trees, `lone_finish`), the joints' loads read, the general trees' velocities synchronised, and
     /// members broken.
     fn finish_step(&mut self, h: f64) {
-        phase("finish.store", || self.lone_store());
-        phase("finish.lone", || self.lone_finish());
+        phase("finish.store", || self.scene().lone_store());
+        phase("finish.lone", || self.scene().lone_finish());
         phase("finish.loads", || self.read_loads(h));
         let statics = core::mem::take(&mut self.statics);
         let general = core::mem::take(&mut self.lone.general_trees);
@@ -96,119 +94,6 @@ impl World {
             n += base;
         }
         n
-    }
-
-    /// Integrates the free motion of every awake tree the general solver takes, over the substep, on the thread
-    /// pool (each tree on its own).
-    fn integrate_trees(&mut self, h: f64) {
-        if self.lone.general_trees.is_empty() {
-            return;
-        }
-        let g = self.settings.gravity;
-        let statics = core::mem::take(&mut self.statics);
-        let drives = self.drives();
-        let general = &self.lone.general_trees;
-        self.trees.par_iter_mut().enumerate().with_min_len(TREE_CHUNK).for_each(|(ti, t)| {
-            if general.binary_search(&ti).is_err() || t.asleep || t.links.is_empty() {
-                return;
-            }
-            for (li, l) in t.links.iter_mut().enumerate() {
-                l.dyn_.impulse = Sv::ZERO;
-                l.dyn_.joint_impulse = kn_math::DVec3::ZERO;
-                l.dyn_.mesh_impulse = kn_math::DVec3::ZERO;
-                let (drive, damping) = drives.get(&(ti, li)).copied().unwrap_or((0.0, 0.0));
-                l.dyn_.drive = drive;
-                l.dyn_.drive_damping = damping;
-            }
-            if !t.integrate_free(&statics, g, h) {
-                // A singular inertia or a motion too fast to integrate: the tree stops where it started.
-                t.restore_start(&statics);
-                sleep(t);
-            }
-        });
-        self.statics = statics;
-    }
-
-    /// One substep. The packed solver (lone bodies' contacts) and the general one (every other row) take turns in
-    /// each pass; the bodies they share are handed across between them (see `world/lone.rs`).
-    fn substep_once(&mut self, h: f64, first: bool, last: bool) {
-        self.integrate_trees(h);
-        self.lone_free(h);
-        // The rows' buffer is kept from substep to substep: growing a new one each time left the allocator
-        // holding every discarded block (macOS keeps freed large blocks resident), 1.4 GB for 1,000 boxes.
-        let mut rows = core::mem::take(&mut self.row_buffer);
-        self.build_rows(&mut rows);
-        for row in &mut rows {
-            self.prepare_row(row);
-        }
-        let blocks = self.blocks_for(&rows, first);
-        self.lone_begin(first);
-        self.lone_hand_out(true);
-        self.warm_start(&rows);
-        self.sweep(&mut rows, &blocks, true);
-        self.lone_take_back(true);
-        self.lone_push();
-        let statics = core::mem::take(&mut self.statics);
-        for &ti in &self.lone.general_trees {
-            if let Some(t) = self.trees.get_mut(ti)
-                && !t.asleep
-            {
-                t.integrate_positions(&statics, h);
-            }
-        }
-        self.statics = statics;
-        self.lone_hand_out(false);
-        self.project(&rows, &blocks, h);
-        self.lone_take_back(false);
-        self.lone_settle();
-        self.lone_hand_out(true);
-        self.sweep(&mut rows, &blocks, false);
-        self.lone_take_back(true);
-        for &ti in &self.lone.general_trees {
-            if let Some(t) = self.trees.get_mut(ti)
-                && !t.asleep
-                && t.is_free()
-            {
-                t.root_w = t.root_sv.ang;
-                t.root_v = t.root_sv.lin;
-            }
-        }
-        self.store_impulses(&rows);
-        if last {
-            self.record_impulses(&rows);
-        }
-        self.row_buffer = rows;
-        self.block_cache.1 = blocks;
-    }
-
-    /// The joint rows' blocks: formed on the step's first substep and kept through its others while the same
-    /// joint rows stand, as the contacts keep their masses for the step (`world/lone/constraint.rs`, Box2D v3).
-    /// The impulses are still applied through the trees' true responses, so a block whose matrix has aged by a
-    /// substep's motion misses by that change times its impulse's, which the position projection takes out; and
-    /// forming it was most of a 50-link chain's dry friction (150 rows, 150 tree passes a substep).
-    fn blocks_for(&mut self, rows: &[super::rows::Row], first: bool) -> Vec<super::block::Block> {
-        let count = super::solve::first_contact(rows);
-        let owners: Vec<super::rows::Owner> = rows.iter().take(count).map(|r| r.owner).collect();
-        let (kept_owners, kept) = core::mem::take(&mut self.block_cache);
-        if !first && kept_owners == owners {
-            self.block_cache.0 = kept_owners;
-            return kept;
-        }
-        self.block_cache.0 = owners;
-        self.joint_blocks(rows, count)
-    }
-
-    /// Each driven joint's drive and its damping, by (tree, link).
-    fn drives(&self) -> std::collections::BTreeMap<(usize, usize), (f64, f64)> {
-        self.joints
-            .iter()
-            .filter_map(|j| match j.place {
-                super::JointPlace::Tree { tree, link } if j.drive != 0.0 || j.drive_damping != 0.0 => {
-                    Some(((tree, link), (j.drive, j.drive_damping)))
-                }
-                _ => None,
-            })
-            .collect()
     }
 
     /// Wakes sleeping trees that an awake, moving body touches, and the neighbours of trees woken last step.
@@ -260,7 +145,7 @@ impl World {
             .enumerate()
             .with_min_len(TREE_CHUNK * 4)
             .map(|(ti, t)| match (index.get(ti), pre.get(ti)) {
-                (Some(&i), Some(&known)) if i != super::lone::STILL => known,
+                (Some(&i), Some(&known)) if i != kn_constraint::STILL => known,
                 _ => speed(t),
             })
             .unzip();
@@ -284,7 +169,8 @@ impl World {
             return;
         }
         let islands = phase("sleep.islands", || self.islands());
-        let driven: Vec<usize> = self.drives().keys().filter_map(|k| islands.get(k.0).copied()).collect();
+        let driven: Vec<usize> =
+            kn_articulation::drives(&self.joints).keys().filter_map(|k| islands.get(k.0).copied()).collect();
         // Each awake tree's island and whether its fastest point or a drive moves it.
         let awake: Vec<Option<(usize, bool)>> = fast
             .par_iter()
@@ -356,32 +242,5 @@ impl World {
                 t.still_time = 0.0;
             }
         });
-    }
-}
-
-/// Whether a tree is awake and its fastest point moves at [`SLEEP_SPEED`] or more (`None` if it is asleep or has no
-/// links), and whether the sleep update's island-less pass would change it (a still time to reset, or no links and
-/// awake).
-pub(crate) fn speed(t: &Tree) -> (Option<bool>, bool) {
-    let fast = (!t.asleep && !t.links.is_empty()).then(|| {
-        t.links
-            .iter()
-            .enumerate()
-            .map(|(i, l)| t.point_velocity(i, l.pose.position).length() + l.v.ang.length())
-            .fold(0.0, kn_math::det::max)
-            >= SLEEP_SPEED
-    });
-    (fast, !t.asleep && (t.links.is_empty() || t.still_time != 0.0))
-}
-
-/// Puts a tree to sleep: still, and skipped by the solver until something wakes it.
-pub(crate) fn sleep(t: &mut Tree) {
-    t.asleep = true;
-    t.root_w = kn_math::DVec3::ZERO;
-    t.root_v = kn_math::DVec3::ZERO;
-    t.root_sv = Sv::ZERO;
-    for l in &mut t.links {
-        l.qd = kn_math::DVec3::ZERO;
-        l.v = Sv::ZERO;
     }
 }

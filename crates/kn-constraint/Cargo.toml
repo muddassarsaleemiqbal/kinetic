@@ -1,0 +1,20 @@
+[package]
+name = "kn-constraint"
+version = "0.1.0"
+description = "The constraint solvers: soft PGS contacts, exact joint blocks, position projection and the packed parallel solve."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-articulation.workspace = true
+kn-body.workspace = true
+kn-contact.workspace = true
+kn-math.workspace = true
+kn-units.workspace = true
+rayon.workspace = true
+wide.workspace = true
+
+[lints]
+workspace = true

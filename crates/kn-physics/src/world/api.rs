@@ -1,41 +1,15 @@
 //! The world's public interface.
 
 use kn_math::DVec3;
-use kn_units::{
-    Joules, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Newtons, Radians, RadiansPerSecond, Seconds,
-};
+use kn_units::{Joules, Meters, MetersPerSecond, NewtonMeters, Newtons, Radians, RadiansPerSecond};
 
-use super::{BodyEntry, BodyId, CouplingId, JointError, JointId, Place, World};
-use crate::articulation::{JointPos, Tree};
-use crate::pose::Pose;
-use crate::structure::{JointLoad, Stress};
+use kn_articulation::{JointPlace, JointPos, Tree};
+use kn_body::{BodyEntry, Place, Pose};
+use kn_constraint::Settings;
+use kn_structure::{JointLoad, Stress};
+
+use super::{BodyId, CouplingId, JointError, JointId, World};
 use crate::{Drive, Effort, JointDesc, JointMotion, Material, Shape};
-
-/// How the world is stepped.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Settings {
-    /// Gravitational acceleration, world (y is up), in m/s².
-    pub gravity: DVec3,
-    /// One step's length.
-    pub step: Seconds,
-    /// Substeps per step.
-    pub substeps: usize,
-}
-
-impl Default for Settings {
-    /// Standard gravity (9.806 65 m/s², ISO 80000-3), 60 steps a second, 4 substeps.
-    fn default() -> Self {
-        Self { gravity: DVec3::new(0.0, -9.806_65, 0.0), step: Seconds::new(1.0 / 60.0), substeps: 4 }
-    }
-}
-
-impl Settings {
-    /// The magnitude of gravity.
-    #[must_use]
-    pub fn g(&self) -> MetersPerSecondSquared {
-        MetersPerSecondSquared::new(self.gravity.length())
-    }
-}
 
 /// Whether a body moves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,13 +83,13 @@ impl World {
             trees: Vec::new(),
             joints: Vec::new(),
             couplings: Vec::new(),
-            contacts: super::contact_set::ContactSet::default(),
-            spare_contacts: super::contact_set::ContactSet::default(),
+            contacts: kn_contact::ContactSet::default(),
+            spare_contacts: kn_contact::ContactSet::default(),
             now: Vec::new(),
             awake_trees: 0,
             trees_counted: 0,
-            lone: super::lone::Lone::default(),
-            broad: super::broad::Broad::default(),
+            lone: kn_constraint::Lone::default(),
+            broad: kn_contact::Broad::default(),
             moves: 0,
             jointed: Vec::new(),
             ignored: Vec::new(),
@@ -305,13 +279,13 @@ impl World {
     /// Whether a joint has broken.
     #[must_use]
     pub fn is_broken(&self, joint: JointId) -> bool {
-        self.joints.get(joint.0).is_some_and(|j| j.place == super::JointPlace::Broken)
+        self.joints.get(joint.0).is_some_and(|j| j.place == JointPlace::Broken)
     }
 
     /// A hinge's angle and rate or a slider's travel and rate, if the joint is a tree joint.
     #[must_use]
     pub fn joint_motion(&self, joint: JointId) -> Option<JointMotion> {
-        let super::JointPlace::Tree { tree, link } = self.joints.get(joint.0)?.place else { return None };
+        let JointPlace::Tree { tree, link } = self.joints.get(joint.0)?.place else { return None };
         let l = self.trees.get(tree)?.links.get(link)?;
         match l.q {
             JointPos::Angle(a) => {

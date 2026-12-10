@@ -20,6 +20,11 @@ kn-physics = { path = "crates/kn-physics" }
 kn-net = { path = "crates/kn-net" }
 kn-sparse = { path = "crates/kn-sparse" }
 kn-geom = { path = "crates/kn-geom" }
+kn-body = { path = "crates/kn-body" }
+kn-structure = { path = "crates/kn-structure" }
+kn-articulation = { path = "crates/kn-articulation" }
+kn-contact = { path = "crates/kn-contact" }
+kn-constraint = { path = "crates/kn-constraint" }
 glam = { version = "0.33", default-features = false, features = ["std", "f64", "libm"] }
 libm = "0.2"
 rayon = "1.12"

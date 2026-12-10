@@ -1,23 +1,26 @@
 [package]
 name = "kn-physics"
 version = "0.1.0"
-description = "Kinetic's rigid-body core: one articulated multibody solver with contacts, joint loads and member stresses."
+description = "Kinetic's rigid-body core: the world over the physics crates, stepping one articulated multibody solver."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
-kn-units.workspace = true
-kn-math.workspace = true
-rayon.workspace = true
-wide.workspace = true
-parry3d-f64.workspace = true
+kn-articulation.workspace = true
+kn-body.workspace = true
+kn-constraint.workspace = true
+kn-contact.workspace = true
 kn-geom.workspace = true
+kn-math.workspace = true
+kn-structure.workspace = true
+kn-units.workspace = true
+rayon.workspace = true
 
 [features]
 # Times each phase of a step (`kn_physics::profile`), for the benchmark.
-profile = []
+profile = ["kn-body/profile"]
 
 [dev-dependencies]
 rayon.workspace = true

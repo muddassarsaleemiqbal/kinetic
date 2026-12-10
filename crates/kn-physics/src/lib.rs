@@ -1,4 +1,10 @@
-//! Kinetic's rigid-body core (plan, section 5.1): one articulated multibody solver.
+//! Kinetic's rigid-body core (plan, section 5.1): one articulated multibody solver, and the thin world over the
+//! physics crates (plan, section 19.2): it owns the state and runs each step (detection, the substeps, the
+//! readout, breaking and sleep), the islands, the teleport and the thread pool, and re-exports what a user needs.
+//!
+//! Its layers, each a crate with no Bevy: `kn-geom` (shapes), `kn-body` (bodies, materials, poses), `kn-structure`
+//! (members and stresses), `kn-articulation` (trees and joints), `kn-contact` (detection) and `kn-constraint` (the
+//! solvers). It depends only on them and the foundation.
 //!
 //! - **Bodies** get their mass and inertia from their [`Shape`] and [`Material`].
 //! - **Joints** ([`JointDesc`]: fixed, hinge, slider, ball, with limits, dry friction and a spring-damper) join
@@ -19,24 +25,14 @@
 //! Units: scalars are `kn-units` types; vectors are `kn-math`'s `DVec3` in SI units (metres, m/s, rad/s,
 //! newtons, newton metres), world y up.
 
-mod articulation;
-mod joint;
-mod mass;
-mod material;
-mod pose;
-pub mod profile;
-mod spatial;
-mod structure;
 mod world;
 
-pub use joint::{Compliance, Drive, Effort, JointDesc, JointFriction, JointKind, JointMotion, Member};
+pub use kn_articulation::{Compliance, Drive, Effort, JointDesc, JointFriction, JointKind, JointMotion};
+pub use kn_body::{MassProperties, Material, Pose, profile};
+pub use kn_constraint::Settings;
 pub use kn_geom::Shape;
-pub use mass::MassProperties;
-pub use material::Material;
-pub use pose::Pose;
-pub use structure::{JointLoad, Section, Stress};
-pub use world::topology_api::TeleportError;
-pub use world::{BodyDesc, BodyId, BodyKind, CouplingDesc, CouplingId, JointError, JointId, Settings, World};
+pub use kn_structure::{JointLoad, Member, Section, Stress};
+pub use world::{BodyDesc, BodyId, BodyKind, CouplingDesc, CouplingId, JointError, JointId, TeleportError, World};
 
 #[cfg(test)]
 mod tests;

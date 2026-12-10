@@ -1,0 +1,267 @@
+//! A tree of links: its links, their joints and articulated-body quantities, and its free root.
+
+use kn_math::{DMat3, DQuat, DVec3};
+
+use kn_body::{Pose, Si, Sv};
+
+use crate::JointDesc;
+
+/// What a link hangs from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Parent {
+    /// Nothing: the tree's free-floating root.
+    Free,
+    /// A static body (by its index among the statics): the root of a tree fixed to the world.
+    World(usize),
+    /// Another link of the same tree, by its index (always lower than this link's).
+    Link(usize),
+}
+
+/// A joint's position.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum JointPos {
+    /// No joint coordinate (fixed joint, or a free root).
+    None,
+    /// A hinge's angle, in radians.
+    Angle(f64),
+    /// A slider's travel, in metres.
+    Travel(f64),
+    /// A ball joint's rotation of the child frame relative to the parent frame.
+    Rot(DQuat),
+}
+
+/// One link: a body in a tree, with its joint to its parent.
+#[derive(Clone, Debug)]
+pub struct Link {
+    /// The body's index in the world.
+    pub body: usize,
+    /// What it hangs from.
+    pub parent: Parent,
+    /// The joint to the parent (`None` for a free root), its index in the world, and its description.
+    pub joint: Option<(usize, JointDesc)>,
+    /// Its joint's position.
+    pub q: JointPos,
+    /// Joint velocity: rad/s or m/s per degree of freedom (a ball's is the relative angular velocity, world axes).
+    pub qd: DVec3,
+    /// The body's pose.
+    pub pose: Pose,
+    /// The body's mass.
+    pub mass: f64,
+    /// Principal central inertia in the body's axes.
+    pub inertia: DVec3,
+    /// External force (world, through the centre of mass) and moment, applied for one step.
+    pub force: DVec3,
+    /// External moment (world), applied for one step.
+    pub torque: DVec3,
+    /// Spatial velocity about the link's reference point `dyn_.at`.
+    pub v: Sv,
+    /// Its articulated-body quantities for the current substep.
+    pub dyn_: LinkDynamics,
+    /// Its Runge-Kutta bookkeeping for the current substep.
+    pub rk: Stage,
+}
+
+/// A link's Runge-Kutta bookkeeping for one substep.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Stage {
+    /// The joint position at the substep's start.
+    pub start: Option<JointPos>,
+    /// The joint position and rate at the current Runge-Kutta step's start.
+    pub q0: Option<JointPos>,
+    /// The joint rate at the current Runge-Kutta step's start.
+    pub qd0: DVec3,
+    /// The weighted sums of the stages' rates and accelerations.
+    pub sum_qd: DVec3,
+    /// The weighted sum of the stages' accelerations.
+    pub sum_qdd: DVec3,
+    /// The free motion's displacement over the substep, and the rate it ended with.
+    pub dq: DVec3,
+    /// The rate the free motion ended with.
+    pub qd_free: DVec3,
+}
+
+/// A link's articulated-body quantities for the current substep (RBDA table 7.1).
+#[derive(Clone, Copy, Debug)]
+pub struct LinkDynamics {
+    /// The link's reference point (its centre of mass when last computed), about which its spatial quantities are.
+    pub at: DVec3,
+    /// The joint's degrees of freedom.
+    pub n: usize,
+    /// The joint's motion subspace, one column a degree of freedom (`S`).
+    pub s: [Sv; 3],
+    /// The velocity-product acceleration (`c`).
+    pub c: Sv,
+    /// The articulated-body inertia (`Iᴬ`).
+    pub ia: Si,
+    /// The articulated bias force (`pᴬ`).
+    pub pa: Sv,
+    /// The bias force from pass 1, before the children's are added (for the readout).
+    pub pa1: Sv,
+    /// `U = Iᴬ S`.
+    pub u: [Sv; 3],
+    /// `D⁻¹ = (Sᵀ U)⁻¹`, with the armature added.
+    pub dinv: DMat3,
+    /// The generalized joint force (`τ`).
+    pub tau: DVec3,
+    /// The implicit spring-damper term added to `D` (`h c + h² k`).
+    pub armature: f64,
+    /// A motor's generalized force on the joint (first coordinate).
+    pub drive: f64,
+    /// The drive's fall in force per unit of joint rate, solved implicitly (`docs/decisions.md`, entry 4).
+    pub drive_damping: f64,
+    /// `u = τ − Sᵀ pᴬ`.
+    pub uu: DVec3,
+    /// The link's spatial acceleration.
+    pub a: Sv,
+    /// The joint's acceleration.
+    pub qdd: DVec3,
+    /// Constraint impulses applied this substep, for the joint-load readout.
+    pub impulse: Sv,
+    /// Constraint impulses on the joint's coordinates this substep, for the readout.
+    pub joint_impulse: DVec3,
+    /// The ratio couplings' share of `joint_impulse`: a gear mesh's torque acts on the gear, not through its
+    /// bearing, so the joint-load readout leaves it out.
+    pub mesh_impulse: DVec3,
+    /// Scratch for impulse propagation.
+    pub sp: Sv,
+    /// Scratch for impulse propagation: the joint-space part.
+    pub su: DVec3,
+    /// Whether the scratch holds a propagated impulse to clear.
+    pub dirty: bool,
+    /// Scratch: the link's velocity change from a propagated impulse (and the readout's transmitted force).
+    pub dv: Sv,
+    /// Scratch: the joint's rate change from a propagated impulse.
+    pub dqd: DVec3,
+}
+
+impl Default for LinkDynamics {
+    fn default() -> Self {
+        Self {
+            at: DVec3::ZERO,
+            n: 0,
+            s: [Sv::ZERO; 3],
+            c: Sv::ZERO,
+            ia: Si::ZERO,
+            pa: Sv::ZERO,
+            pa1: Sv::ZERO,
+            u: [Sv::ZERO; 3],
+            dinv: DMat3::IDENTITY,
+            tau: DVec3::ZERO,
+            armature: 0.0,
+            drive: 0.0,
+            drive_damping: 0.0,
+            uu: DVec3::ZERO,
+            a: Sv::ZERO,
+            qdd: DVec3::ZERO,
+            impulse: Sv::ZERO,
+            joint_impulse: DVec3::ZERO,
+            mesh_impulse: DVec3::ZERO,
+            sp: Sv::ZERO,
+            su: DVec3::ZERO,
+            dirty: false,
+            dv: Sv::ZERO,
+            dqd: DVec3::ZERO,
+        }
+    }
+}
+
+/// A tree of links.
+#[derive(Clone, Debug, Default)]
+pub struct Tree {
+    /// Links in topological order: every parent before its children. Empty when the tree has been dissolved.
+    pub links: Vec<Link>,
+    /// A free root's angular velocity and centre-of-mass velocity (world).
+    pub root_w: DVec3,
+    /// A free root's centre-of-mass velocity (world).
+    pub root_v: DVec3,
+    /// The free root's spatial velocity about its centre of mass, and its articulated inertia's inverse.
+    pub root_sv: Sv,
+    /// The free root's articulated inertia's inverse.
+    pub root_ia_inv: Si,
+    /// Whether it is asleep: still, and skipped by the solver.
+    pub asleep: bool,
+    /// How long it has been still, in seconds.
+    pub still_time: f64,
+    /// The free root's Runge-Kutta bookkeeping for the current substep.
+    pub root_rk: RootStage,
+}
+
+/// The free root's Runge-Kutta bookkeeping for one substep (centre-of-mass position and velocity, rotation and
+/// angular velocity).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RootStage {
+    /// The pose at the substep's start.
+    pub start: Pose,
+    /// The pose at the current Runge-Kutta step's start.
+    pub pose0: Pose,
+    /// The angular velocity at the current Runge-Kutta step's start.
+    pub w0: DVec3,
+    /// The centre-of-mass velocity at the current Runge-Kutta step's start.
+    pub v0: DVec3,
+    /// The weighted sum of the stages' velocities.
+    pub sum_v: DVec3,
+    /// The weighted sum of the stages' angular velocities.
+    pub sum_w: DVec3,
+    /// The weighted sum of the stages' accelerations.
+    pub sum_a: DVec3,
+    /// The weighted sum of the stages' angular accelerations.
+    pub sum_alpha: DVec3,
+    /// The free motion's displacement over the substep.
+    pub dx: DVec3,
+    /// The free motion's turn over the substep (a rotation vector).
+    pub dth: DVec3,
+    /// The velocity the free motion ended with.
+    pub v_free: DVec3,
+    /// The angular velocity the free motion ended with.
+    pub w_free: DVec3,
+}
+
+impl Tree {
+    /// A one-link tree for a lone body.
+    pub fn single(body: usize, pose: Pose, mass: f64, inertia: DVec3, w: DVec3, v: DVec3) -> Self {
+        let link = Link {
+            body,
+            parent: Parent::Free,
+            joint: None,
+            q: JointPos::None,
+            qd: DVec3::ZERO,
+            pose,
+            mass,
+            inertia,
+            force: DVec3::ZERO,
+            torque: DVec3::ZERO,
+            v: Sv::ZERO,
+            dyn_: LinkDynamics { at: pose.position, ..LinkDynamics::default() },
+            rk: Stage::default(),
+        };
+        Self { links: vec![link], root_w: w, root_v: v, ..Self::default() }
+    }
+
+    /// Whether the root floats free (no joint to the world).
+    pub fn is_free(&self) -> bool {
+        self.links.first().is_some_and(|l| l.parent == Parent::Free)
+    }
+
+    /// The world velocity of a body point at `p` on link `i`, from the current substep's spatial velocities.
+    pub fn point_velocity(&self, i: usize, p: DVec3) -> DVec3 {
+        self.links.get(i).map_or(DVec3::ZERO, |l| l.v.point_velocity(p - l.dyn_.at))
+    }
+
+    /// Kinetic energy, for sleeping and for tests.
+    pub fn kinetic_energy(&self) -> f64 {
+        self.links
+            .iter()
+            .map(|l| {
+                let ic = world_inertia(l.pose.rotation, l.inertia);
+                let i = Si::rigid(l.mass, l.pose.position - l.dyn_.at, ic);
+                0.5 * l.v.dot(i.mul_motion(l.v))
+            })
+            .sum()
+    }
+}
+
+/// A body's central inertia in world axes, `R diag(I) Rᵀ`.
+pub fn world_inertia(rotation: DQuat, principal: DVec3) -> DMat3 {
+    let r = DMat3::from_quat(rotation);
+    r * DMat3::from_diagonal(principal) * r.transpose()
+}

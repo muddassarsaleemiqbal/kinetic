@@ -1,0 +1,361 @@
+//! Which touching pairs the packed solver takes, its constraints of up to four points, their colours, and their
+//! bundles of four.
+
+use rayon::prelude::*;
+
+use super::bundle::{Bundle, Head, Lanes, MAX_POINTS};
+use super::wide::LANES;
+use super::{Lone, STILL};
+use kn_math::DVec3;
+
+use crate::Scene;
+use kn_articulation::JointPlace;
+use kn_body::Place;
+use kn_body::Pose;
+use kn_contact::ContactPoint;
+
+/// Pairs per task when planning.
+const PAIR_CHUNK: usize = 256;
+/// Colours tried before a constraint goes to the overflow colour, which is solved in order on one thread.
+const COLOURS: u32 = 48;
+
+/// What an awake tree is to the solvers, or that it is asleep or empty.
+#[derive(Clone, Copy)]
+enum Kind {
+    Idle,
+    Lone,
+    General,
+}
+
+/// What a side of a touching pair is to the solvers.
+#[derive(Clone, Copy)]
+enum Role {
+    Still(Pose),
+    Lone(u32),
+    General,
+}
+
+/// A side's role as the plan keeps it for each pair: a still side's pose is looked up again only when its pair's
+/// constraints are written, so a pair's plan is 20 bytes, not two poses' 130.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Side {
+    #[default]
+    Still,
+    Lone(u32),
+    General,
+}
+
+impl From<Role> for Side {
+    fn from(r: Role) -> Self {
+        match r {
+            Role::Still(_) => Self::Still,
+            Role::Lone(i) => Self::Lone(i),
+            Role::General => Self::General,
+        }
+    }
+}
+
+/// The packed solver's bodies and still pose for a pair whose sides have these roles, if it takes the pair: one
+/// side lone and the other lone or still. A pair with a general side is the general solver's; two still sides
+/// need no solving.
+fn packed(ra: Role, rb: Role) -> Option<(u32, u32, Pose)> {
+    let side = |r: Role| match r {
+        Role::Lone(i) => Some((i, Pose::IDENTITY)),
+        Role::Still(p) => Some((STILL, p)),
+        Role::General => None,
+    };
+    let ((a, pa), (b, pb)) = (side(ra)?, side(rb)?);
+    (a != STILL || b != STILL).then_some((a, b, if a == STILL { pa } else { pb }))
+}
+
+/// A pair's constraints: runs of points sharing a normal (one manifold), at most four to a constraint, as (first
+/// point, count, normal).
+fn runs(points: &[ContactPoint]) -> impl Iterator<Item = (usize, usize, DVec3)> + '_ {
+    let mut k = 0;
+    core::iter::from_fn(move || {
+        let p = points.get(k)?;
+        let same =
+            points.get(k..).map_or(0, |r| r.iter().take(MAX_POINTS).take_while(|q| q.normal == p.normal).count());
+        let n = same.max(1);
+        let run = (k, n, p.normal);
+        k += n;
+        Some(run)
+    })
+}
+
+impl Scene<'_> {
+    /// A body's role. A packed body (an awake lone tree's) is known from `lone.index` alone, without a look into
+    /// its tree, scattered in memory: most sides of a pile's pairs.
+    fn role(&self, body: usize, lone: &Lone) -> Role {
+        match self.bodies.get(body).map(|b| b.place) {
+            Some(Place::Static(s)) => Role::Still(self.statics.get(s).copied().unwrap_or_default()),
+            Some(Place::Link { tree, link }) => match lone.index.get(tree).copied() {
+                Some(i) if i != STILL => Role::Lone(i),
+                _ => match self.trees.get(tree) {
+                    Some(t) if t.asleep => Role::Still(t.links.get(link).map_or(Pose::IDENTITY, |l| l.pose)),
+                    Some(_) => Role::General,
+                    None => Role::Still(Pose::IDENTITY),
+                },
+            },
+            _ => Role::Still(Pose::IDENTITY),
+        }
+    }
+
+    /// Sorts the step's touching pairs between the packed solver (lone bodies against lone, still or static ones)
+    /// and the general one, packs the former's constraints, and colours them.
+    pub fn plan_lone(&mut self) {
+        let mut lone = core::mem::take(&mut *self.lone);
+        lone.index.clear();
+        lone.index.resize(self.trees.len(), STILL);
+        lone.trees.clear();
+        lone.general_trees.clear();
+        lone.shared.clear();
+        // Each tree's kind, read on the thread pool (each a look into a tree, scattered in memory), then numbered
+        // in order.
+        let kinds: Vec<Kind> = self
+            .trees
+            .par_iter()
+            .with_min_len(PAIR_CHUNK)
+            .map(|t| {
+                if t.asleep || t.links.is_empty() {
+                    Kind::Idle
+                } else if t.is_lone() {
+                    Kind::Lone
+                } else {
+                    Kind::General
+                }
+            })
+            .collect();
+        for (ti, kind) in kinds.into_iter().enumerate() {
+            match kind {
+                Kind::Idle => {}
+                Kind::Lone => {
+                    if let (Some(slot), Ok(i)) = (lone.index.get_mut(ti), u32::try_from(lone.trees.len())) {
+                        *slot = i;
+                    }
+                    lone.trees.push(ti);
+                }
+                Kind::General => lone.general_trees.push(ti),
+            }
+        }
+        lone.general.clear();
+        // Each pair's sides' roles and its number of constraints, found on the thread pool: each is a look into a
+        // body's tree, scattered in memory.
+        let pairs = self.contacts.pairs();
+        let mut plan = core::mem::take(&mut lone.plan);
+        pairs
+            .par_iter()
+            .with_min_len(PAIR_CHUNK)
+            .map(|pair| {
+                let (ra, rb) = (self.role(pair.a, &lone), self.role(pair.b, &lone));
+                let count = packed(ra, rb).map_or(0, |_| runs(self.contacts.points_of(pair)).count());
+                (Side::from(ra), Side::from(rb), u32::try_from(count).unwrap_or(u32::MAX))
+            })
+            .collect_into_vec(&mut plan);
+        // The pairs left to the general solver, in order: none in a pile of free bodies, found on the thread pool.
+        let general = |&(sa, sb, _): &(Side, Side, u32)| sa == Side::General || sb == Side::General;
+        if plan.par_iter().with_min_len(PAIR_CHUNK).any(general) {
+            for (pi, p) in plan.iter().enumerate().filter(|(_, p)| general(p)) {
+                lone.general.push(pi);
+                for side in [p.0, p.1] {
+                    if let Side::Lone(i) = side
+                        && let Ok(i) = usize::try_from(i)
+                    {
+                        lone.shared.push(i);
+                    }
+                }
+            }
+        }
+        let mut heads = core::mem::take(&mut lone.heads);
+        self.write_heads(&lone, &plan, &mut heads);
+        lone.plan = plan;
+        // A loop joint's rows are the general solver's, on whichever bodies it joins.
+        for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop) {
+            for body in [j.parent, j.child] {
+                if let Role::Lone(i) = self.role(body, &lone)
+                    && let Ok(i) = usize::try_from(i)
+                {
+                    lone.shared.push(i);
+                }
+            }
+        }
+        lone.shared.sort_unstable();
+        lone.shared.dedup();
+        kn_body::profile::phase("plan.colour", || lone.colour(&heads, self.contacts.point_count()));
+        lone.heads = heads;
+        *self.lone = lone;
+    }
+
+    /// The packed constraints in pair order, written on the thread pool, each chunk of pairs into its own run.
+    fn write_heads(&self, lone: &Lone, plan: &[(Side, Side, u32)], heads: &mut Vec<Head>) {
+        let count = |p: &(Side, Side, u32)| usize::try_from(p.2).unwrap_or(0);
+        let pairs = self.contacts.pairs();
+        heads.resize(plan.iter().map(count).sum(), Head::default());
+        let mut jobs = Vec::with_capacity(plan.len().div_ceil(PAIR_CHUNK));
+        let mut rest = heads.as_mut_slice();
+        for (ci, chunk) in plan.chunks(PAIR_CHUNK).enumerate() {
+            let (dst, tail) = core::mem::take(&mut rest).split_at_mut(chunk.iter().map(count).sum());
+            rest = tail;
+            jobs.push((ci * PAIR_CHUNK, chunk, dst));
+        }
+        let contacts = &self.contacts;
+        let world: &Self = self;
+        jobs.into_par_iter().for_each(|(start, chunk, dst)| {
+            let mut out = dst.iter_mut();
+            for (pair, &(sa, sb, n)) in pairs.get(start..).unwrap_or(&[]).iter().zip(chunk) {
+                if n == 0 {
+                    continue;
+                }
+                // A still side's pose, looked up again.
+                let role = |side: Side, body: usize| match side {
+                    Side::Still => world.role(body, lone),
+                    Side::Lone(i) => Role::Lone(i),
+                    Side::General => Role::General,
+                };
+                let Some((a, b, still)) = packed(role(sa, pair.a), role(sb, pair.b)) else { continue };
+                let points = contacts.points_of(pair);
+                let friction = points.first().map_or(0.0, |p| p.friction);
+                for ((k, count, n), slot) in runs(points).zip(&mut out) {
+                    *slot = Head { a, b, still, first: pair.start() + k, count, friction, n };
+                }
+            }
+        });
+    }
+}
+
+impl Lone {
+    /// Greedy colouring: each constraint takes the lowest colour neither of its bodies has yet, so no colour has
+    /// two constraints on one body and a colour's constraints can be solved at once (Catto, "Solver2D", 2024, and
+    /// Box2D v3's graph colouring). Constraints are then grouped by colour, keeping their order within it. It runs
+    /// in order on one thread, so the colours never depend on the thread count.
+    fn colour(&mut self, heads: &[Head], points: usize) {
+        // A pile at rest has the same constraints step after step: they keep their colours and places, and only
+        // their heads are written again.
+        let key = |h: &Head| (h.a, h.b, h.first, h.count);
+        let same = heads.len() == self.keys.len()
+            && heads.par_iter().zip(&self.keys).with_min_len(PAIR_CHUNK).all(|(h, k)| key(h) == *k);
+        if !same || self.slots.len() != points || self.first.len() != self.trees.len() {
+            heads.par_iter().with_min_len(PAIR_CHUNK).map(key).collect_into_vec(&mut self.keys);
+            self.layout(heads, points);
+        }
+        let layout = &self.layout;
+        self.bundles
+            .par_iter_mut()
+            .zip(self.lanes.par_iter_mut())
+            .zip(layout.par_iter())
+            .with_min_len(64)
+            .for_each(|((c, cold), lanes)| c.set_heads(cold, lanes.map(|i| i.and_then(|i| heads.get(i)))));
+    }
+
+    /// Colours the constraints and places them in bundles, and each contact point in its bundle's lane.
+    fn layout(&mut self, heads: &[Head], points: usize) {
+        let mut used = vec![0_u64; self.trees.len()];
+        let mask = |used: &[u64], i: u32| usize::try_from(i).ok().and_then(|i| used.get(i)).copied().unwrap_or(0);
+        let mut colour_of = Vec::with_capacity(heads.len());
+        let mut counts = vec![0_usize; usize::try_from(COLOURS).unwrap_or(0) + 1];
+        for c in heads {
+            let taken = mask(&used, c.a) | mask(&used, c.b);
+            let colour = (!taken).trailing_zeros().min(COLOURS);
+            if colour < COLOURS {
+                for i in [c.a, c.b] {
+                    if let Some(m) = usize::try_from(i).ok().and_then(|i| used.get_mut(i)) {
+                        *m |= 1_u64 << colour;
+                    }
+                }
+            }
+            let colour = usize::try_from(colour).unwrap_or(0);
+            colour_of.push(colour);
+            if let Some(n) = counts.get_mut(colour) {
+                *n += 1;
+            }
+        }
+        // A counting sort by colour, stable.
+        let mut starts = Vec::with_capacity(counts.len());
+        let mut at = 0;
+        for &n in &counts {
+            starts.push(at);
+            at += n;
+        }
+        let mut order = vec![0_usize; heads.len()];
+        let mut next = starts.clone();
+        for (i, &colour) in colour_of.iter().enumerate() {
+            if let Some(slot) = next.get_mut(colour) {
+                if let Some(dst) = order.get_mut(*slot) {
+                    *dst = i;
+                }
+                *slot += 1;
+            }
+        }
+        // Each colour's constraints four to a bundle, its last bundle part empty; the overflow colour's one to a
+        // bundle, as its constraints may share bodies and are solved one after another.
+        let last = counts.len().saturating_sub(1);
+        let mut lanes: Vec<[Option<usize>; LANES]> = Vec::new();
+        self.colours.clear();
+        for (colour, (&s, &n)) in starts.iter().zip(&counts).enumerate() {
+            if n == 0 {
+                continue;
+            }
+            let first = lanes.len();
+            let width = if colour == last { 1 } else { LANES };
+            for chunk in order.get(s..s + n).unwrap_or(&[]).chunks(width) {
+                let mut bundle = [None; LANES];
+                for (slot, &i) in bundle.iter_mut().zip(chunk) {
+                    *slot = Some(i);
+                }
+                lanes.push(bundle);
+            }
+            self.colours.push((first, lanes.len()));
+        }
+        self.overflow = counts.last().copied().unwrap_or(0) > 0;
+        // The bundles are kept from step to step and only their heads written here: their points are all set by
+        // `prepare`, and building them afresh wrote some 17 MB a step for a 10,000-box pile.
+        self.bundles.resize(lanes.len(), Bundle::EMPTY);
+        self.lanes.resize(lanes.len(), Lanes::default());
+        // Each contact point's bundle, lane and place in it, for keeping the impulses.
+        self.slots.clear();
+        self.slots.resize(points, STILL);
+        for (ci, lanes) in lanes.iter().enumerate() {
+            for (lane, i) in lanes.iter().enumerate() {
+                let Some(h) = i.and_then(|i| heads.get(i)) else { continue };
+                for k in 0..h.count.min(MAX_POINTS) {
+                    let slot = u32::try_from((ci * LANES + lane) * MAX_POINTS + k);
+                    if let (Some(dst), Ok(v)) = (self.slots.get_mut(h.first + k), slot) {
+                        *dst = v;
+                    }
+                }
+            }
+        }
+        self.ends(heads, &lanes);
+        self.layout = lanes;
+    }
+
+    /// Each packed body's first and last constraint in solving order (colour by colour, the overflow's in order),
+    /// and the bodies in none.
+    fn ends(&mut self, heads: &[Head], lanes: &[[Option<usize>; LANES]]) {
+        let n = self.trees.len();
+        self.first.clear();
+        self.first.resize(n, STILL);
+        self.last.clear();
+        self.last.resize(n, STILL);
+        for (ci, bundle) in lanes.iter().enumerate() {
+            for (lane, i) in bundle.iter().enumerate() {
+                let (Some(h), Ok(slot)) = (i.and_then(|i| heads.get(i)), u32::try_from(ci * LANES + lane)) else {
+                    continue;
+                };
+                for body in [h.a, h.b] {
+                    let Some(i) = (body != STILL).then(|| usize::try_from(body).ok()).flatten() else { continue };
+                    if let Some(f) = self.first.get_mut(i)
+                        && *f == STILL
+                    {
+                        *f = slot;
+                    }
+                    if let Some(l) = self.last.get_mut(i) {
+                        *l = slot;
+                    }
+                }
+            }
+        }
+        self.loose =
+            (0..n).filter(|&i| self.first.get(i) == Some(&STILL)).filter_map(|i| u32::try_from(i).ok()).collect();
+    }
+}

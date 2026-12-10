@@ -1,0 +1,20 @@
+[package]
+name = "kn-body"
+version = "0.1.0"
+description = "The base of the physics solvers: body records, materials, mass properties, poses, spatial algebra."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-geom.workspace = true
+kn-math.workspace = true
+kn-units.workspace = true
+
+[features]
+# Times each phase of a step (`kn_body::profile`), for the benchmark.
+profile = []
+
+[lints]
+workspace = true

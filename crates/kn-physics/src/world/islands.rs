@@ -4,7 +4,8 @@
 
 use rayon::prelude::*;
 
-use super::{JointPlace, World};
+use super::World;
+use kn_articulation::JointPlace;
 
 /// Union-find over tree indices.
 struct Sets(Vec<usize>);

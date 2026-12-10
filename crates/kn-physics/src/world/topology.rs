@@ -4,12 +4,10 @@
 use kn_math::DVec3;
 
 use super::api::CouplingDesc;
-use super::{BodyId, CouplingEntry, JointEntry, JointError, JointPlace, Place, World};
-use crate::articulation::{JointPos, Parent, Tree};
-use crate::joint::{JointDesc, JointKind};
-use crate::pose::Pose;
-use crate::spatial::Sv;
-use crate::structure::JointLoad;
+use super::{BodyId, JointError, World};
+use kn_articulation::{CouplingEntry, JointDesc, JointEntry, JointKind, JointPlace, JointPos, Parent, Tree};
+use kn_body::{Place, Pose, Sv};
+use kn_structure::JointLoad;
 
 /// Why a teleport was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,25 +16,6 @@ pub enum TeleportError {
     NoSuchBody,
     /// The body hangs from the world through its joints; move the static body it hangs from instead.
     Anchored,
-}
-
-impl JointDesc {
-    /// The same joint seen from the child's side: frames swapped, limits mirrored.
-    fn reversed(&self) -> Self {
-        let kind = match self.kind {
-            JointKind::Hinge { limits } => JointKind::Hinge { limits: limits.map(|[lo, hi]| [-hi, -lo]) },
-            JointKind::Slider { limits } => JointKind::Slider { limits: limits.map(|[lo, hi]| [-hi, -lo]) },
-            k => k,
-        };
-        Self {
-            kind,
-            anchor_parent: self.anchor_child,
-            frame_parent: self.frame_child,
-            anchor_child: self.anchor_parent,
-            frame_child: self.frame_parent,
-            ..*self
-        }
-    }
 }
 
 /// The joint position that places a child frame `fc` (world) relative to a parent frame `fp` (world).
@@ -349,7 +328,7 @@ impl World {
                     l.qd = DVec3::ZERO;
                     l.force = DVec3::ZERO;
                     l.torque = DVec3::ZERO;
-                    l.dyn_ = crate::articulation::LinkDynamics::default();
+                    l.dyn_ = kn_articulation::LinkDynamics::default();
                 }
                 t.forward_kinematics(&self.statics);
                 t.sync_velocities(&self.statics);

@@ -1,0 +1,16 @@
+[package]
+name = "kn-structure"
+version = "0.1.0"
+description = "Structural members: sections, joint loads and the stresses at which members yield and break."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-body.workspace = true
+kn-math.workspace = true
+kn-units.workspace = true
+
+[lints]
+workspace = true

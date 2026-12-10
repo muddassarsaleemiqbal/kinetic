@@ -1,0 +1,100 @@
+//! The world's state: its bodies, trees, joints, couplings and contacts, and the solvers' kept state.
+
+use kn_articulation::{CouplingEntry, JointEntry, Tree};
+use kn_body::{BodyEntry, Pose};
+use kn_constraint::{Block, Lone, Owner, Row, Scene, Settings};
+use kn_contact::{Broad, ContactSet, Now};
+
+/// A body in a [`World`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BodyId(pub(crate) usize);
+
+/// A joint in a [`World`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct JointId(pub(crate) usize);
+
+/// A ratio coupling (gears, belt, chain, rack, differential) in a [`World`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CouplingId(pub(crate) usize);
+
+/// Why a joint or coupling could not be made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JointError {
+    /// A body id that is not in this world, or was removed.
+    NoSuchBody,
+    /// Both bodies are static.
+    BothStatic,
+    /// A joint that closes a loop must be a ball, hinge or fixed joint.
+    LoopKindUnsupported,
+    /// A coupling term names a joint that is not a hinge or slider inside a tree, or is broken.
+    NotCouplable,
+    /// A coupling needs two or three terms.
+    BadCouplingTerms,
+    /// The two joint frames do not meet where the bodies stand now: the anchors are more than a millimetre
+    /// apart, or the axes (all three, for a fixed joint or a slider) differ by more than a milliradian.
+    FramesApart,
+}
+
+/// The world.
+#[derive(Clone)]
+pub struct World {
+    pub(crate) settings: Settings,
+    pub(crate) bodies: Vec<BodyEntry>,
+    /// Static bodies' poses, by static index, and their body index.
+    pub(crate) statics: Vec<Pose>,
+    pub(crate) static_bodies: Vec<usize>,
+    pub(crate) trees: Vec<Tree>,
+    pub(crate) joints: Vec<JointEntry>,
+    pub(crate) couplings: Vec<CouplingEntry>,
+    /// Contact points by body pair (lower index first), from the last step.
+    pub(crate) contacts: ContactSet,
+    /// The contact set being built, kept for its storage.
+    pub(crate) spare_contacts: ContactSet,
+    /// Each body at the step's start (`world/now.rs`).
+    pub(crate) now: Vec<Now>,
+    /// The awake trees at the last step's end, and how many trees there were then (`world/pool.rs`).
+    pub(crate) awake_trees: usize,
+    pub(crate) trees_counted: usize,
+    /// The broad phase's grid of still bodies, kept from step to step.
+    pub(crate) broad: Broad,
+    /// Bodies moved from outside (teleports), counted, so the still grid knows when to rebuild.
+    pub(crate) moves: u64,
+    /// The packed solver for lone bodies.
+    pub(crate) lone: Lone,
+    /// Body pairs joined by a joint, which never collide (sorted).
+    pub(crate) jointed: Vec<(usize, usize)>,
+    /// Body pairs whose touching is modelled another way (a gear mesh's coupling), sorted.
+    pub(crate) ignored: Vec<(usize, usize)>,
+    /// Steps taken.
+    pub(crate) steps: u64,
+    /// Substeps in the current step: the settings' count, or more while something turns fast.
+    pub(crate) substeps_now: usize,
+    /// The constraint rows' buffer, reused every substep.
+    pub(crate) row_buffer: Vec<Row>,
+    /// The joint rows' owners and blocks, kept through a step's substeps.
+    pub(crate) block_cache: (Vec<Owner>, Vec<Block>),
+}
+
+impl World {
+    /// The world as the constraint solvers see it, lent for one pass.
+    pub(crate) fn scene(&mut self) -> Scene<'_> {
+        Scene {
+            settings: self.settings,
+            substeps_now: self.substeps_now,
+            bodies: &self.bodies,
+            statics: &self.statics,
+            trees: &mut self.trees,
+            joints: &mut self.joints,
+            couplings: &mut self.couplings,
+            contacts: &mut self.contacts,
+            lone: &mut self.lone,
+            row_buffer: &mut self.row_buffer,
+            block_cache: &mut self.block_cache,
+        }
+    }
+
+    /// A body's current pose (static or link).
+    pub(crate) fn pose_of(&self, body: usize) -> Pose {
+        kn_constraint::pose_of(&self.bodies, &self.statics, &self.trees, body)
+    }
+}

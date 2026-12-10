@@ -3,32 +3,9 @@
 //! read went from the body to its tree to its link, three loads far apart in memory: for a 10,000-box pile, some
 //! 40,000 pairs' worth a step. Nothing in the list changes during the step's detection phases, which read it.
 
-use kn_math::DVec3;
-
-use super::{Place, World};
-use crate::pose::Pose;
-
-/// A body at the step's start.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Now {
-    /// Its pose (`None` for a removed body).
-    pub(crate) pose: Option<Pose>,
-    /// The velocity of its origin and its angular velocity (zero for a static body).
-    pub(crate) v: DVec3,
-    pub(crate) w: DVec3,
-    /// Its farthest point from its origin.
-    pub(crate) reach: f64,
-    /// Its tree, if it is a link of one, and whether that tree is awake.
-    pub(crate) tree: Option<usize>,
-    pub(crate) awake: bool,
-}
-
-impl Now {
-    /// The fastest any of its points moves: `|v| + |ω| r`.
-    pub(crate) fn speed(&self) -> f64 {
-        self.v.length() + self.w.length() * self.reach
-    }
-}
+use super::World;
+use kn_body::Place;
+use kn_contact::Now;
 
 impl World {
     /// A body read from its tree (the broad phase reads every body so, `World::refresh_bounds`).

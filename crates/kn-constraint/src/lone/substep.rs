@@ -1,0 +1,280 @@
+//! The packed solver's state and its part of each substep, run colour by colour on the thread pool.
+
+use rayon::prelude::*;
+
+use super::STILL;
+use super::bundle::{Bundle, Lanes, MAX_POINTS};
+use super::stages::{Blocks, Context, Stage};
+use super::state::{BodyMass, BodyState};
+use super::wide::LANES;
+use crate::Scene;
+use crate::rows::{CONTACT_DAMPING, CONTACT_HERTZ};
+use crate::solve::Soft;
+
+/// Bodies per task when reading and writing them.
+const BODY_CHUNK: usize = 256;
+/// Biased passes a substep. A box's face touches at four corners in one plane, one more than the three freedoms
+/// they hold (its height and two tilts), and projected Gauss-Seidel converges slowly on such a redundant set
+/// (Erleben, *Stable, Robust, and Versatile Multibody Dynamics Animation*, 2004, chapter 6): after one pass the
+/// leftover was a small turning that friction made into a sway, and columns of two and three boxes never came to
+/// rest (issue #15). Two passes settle every column of one to eight boxes; Box2D's one pass is for two dimensions,
+/// where a face touches at two points.
+const PUSHES: usize = 2;
+
+/// The packed solver for lone bodies (single free bodies: most of a pile of boxes).
+#[derive(Debug, Default)]
+pub struct Lone {
+    /// Each tree's packed body, or [`STILL`] if it is not an awake lone body.
+    pub index: Vec<u32>,
+    /// Each packed body's tree.
+    pub(crate) trees: Vec<usize>,
+    pub(crate) mass: Vec<BodyMass>,
+    pub(crate) state: Vec<BodyState>,
+    /// The touching pairs left to the general solver, by index in the contact set.
+    pub(crate) general: Vec<usize>,
+    /// Each contact point's bundle, lane and place in it (`(bundle × 4 + lane) × 4 + point`), or [`STILL`].
+    pub(crate) slots: Vec<u32>,
+    /// The step's constraints in pair order, before colouring (kept from step to step for its storage).
+    pub(crate) heads: Vec<super::bundle::Head>,
+    /// Each constraint's bodies and points, as last coloured, and each bundle's lanes' constraints then: kept
+    /// while the constraints stay the same.
+    pub(crate) keys: Vec<(u32, u32, usize, usize)>,
+    pub(crate) layout: Vec<[Option<usize>; super::wide::LANES]>,
+    /// The constraints, four to a bundle, grouped by colour.
+    pub(crate) bundles: Vec<Bundle>,
+    /// Each bundle's points' place in the contact set and its still sides' poses.
+    pub(crate) lanes: Vec<Lanes>,
+    /// Each colour's range in `bundles`.
+    pub(crate) colours: Vec<(usize, usize)>,
+    /// Whether the last colour is the overflow, solved in order on one thread.
+    pub(crate) overflow: bool,
+    /// Packed bodies the general solver's rows also touch: their state is handed across around its passes.
+    pub(crate) shared: Vec<usize>,
+    /// The awake trees the general solver integrates (every awake tree that is not packed).
+    pub general_trees: Vec<usize>,
+    /// Each packed body's first and last constraint in solving order (`bundle × LANES + lane`, or [`STILL`]), and
+    /// the packed bodies in none, as last laid out.
+    pub(crate) first: Vec<u32>,
+    pub(crate) last: Vec<u32>,
+    pub(crate) loose: Vec<u32>,
+    /// The packed bodies' trees at the last step's end, and whether `mass` and `state` still hold those trees
+    /// exactly as `lone_gather` would read them: nothing has touched a tree since (every change through the
+    /// world's interface, a tree falling asleep, clears it), no body was frozen and none had a force on it.
+    pub(crate) kept: Vec<usize>,
+    /// Each touching pair's sides and its number of constraints, as last planned (kept for its storage).
+    pub(crate) plan: Vec<(super::constraint::Side, super::constraint::Side, u32)>,
+    /// Each tree's speed for the sleep update as the step's end left it (`kn_articulation::speed`), found for the packed
+    /// trees in `lone_finish`'s pass.
+    pub speeds: Vec<(Option<bool>, bool)>,
+    /// Whether `mass` and `state` still hold the packed trees exactly as a gather would read them; the world clears
+    /// it whenever it changes a tree.
+    pub resident: bool,
+}
+
+impl Clone for Lone {
+    /// The packed solver holds only one step's working state, rebuilt at every step's start.
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl Lone {
+    fn body(&self, i: usize) -> Option<(&BodyState, &BodyMass, usize)> {
+        Some((self.state.get(i)?, self.mass.get(i)?, *self.trees.get(i)?))
+    }
+}
+
+impl Scene<'_> {
+    /// Reads the lone bodies from their trees at the step's start.
+    pub fn lone_gather(&mut self) {
+        let lone = &mut self.lone;
+        // The bodies the last step left, unchanged since: their packed state is already what a gather reads.
+        if lone.resident && lone.kept == lone.trees {
+            return;
+        }
+        let trees = &self.trees;
+        // The arrays are kept from step to step, and filled in one pass.
+        let n = lone.trees.len();
+        lone.mass.truncate(n);
+        lone.mass.resize_with(n, BodyMass::default);
+        lone.state.truncate(n);
+        lone.state.resize_with(n, BodyState::default);
+        lone.mass.par_iter_mut().zip(&mut lone.state).zip(&lone.trees).with_min_len(BODY_CHUNK).for_each(
+            |((m, s), &t)| {
+                let t = trees.get(t);
+                *m = t.map_or_else(BodyMass::still, BodyMass::of);
+                *s = t.map_or_else(BodyState::default, BodyState::of);
+            },
+        );
+    }
+
+    /// Integrates the lone bodies' free motion over the substep, and gives the shared bodies' trees what the
+    /// general solver reads.
+    pub(crate) fn lone_free(&mut self, h: f64) {
+        let g = self.settings.gravity;
+        let lone = &mut self.lone;
+        lone.mass.par_iter().zip(&lone.state).with_min_len(BODY_CHUNK).for_each(|(m, s)| m.integrate(s, g, h));
+        for &i in &self.lone.shared {
+            let Some((s, m, t)) = self.lone.body(i) else { continue };
+            if let Some(t) = self.trees.get_mut(t) {
+                s.hand_out_start(m, t);
+            }
+        }
+    }
+
+    /// Hands the shared bodies' velocities (`velocity`) or poses to the general solver's trees.
+    pub(crate) fn lone_hand_out(&mut self, velocity: bool) {
+        for &i in &self.lone.shared {
+            let Some((s, m, t)) = self.lone.body(i) else { continue };
+            if let Some(t) = self.trees.get_mut(t) {
+                if velocity {
+                    s.write_velocity(t);
+                } else {
+                    s.write_pose(m, t);
+                }
+            }
+        }
+    }
+
+    /// Takes the shared bodies' velocities or poses back from the general solver's trees.
+    pub(crate) fn lone_take_back(&mut self, velocity: bool) {
+        for &i in &self.lone.shared {
+            let Some((s, m, t)) = self.lone.body(i) else { continue };
+            if let Some(t) = self.trees.get(t) {
+                if velocity {
+                    s.read_velocity(t);
+                } else {
+                    s.read_pose(m, t);
+                }
+            }
+        }
+    }
+
+    /// Runs a sequence of the packed solver's stages on the thread pool.
+    fn lone_run(&mut self, stages: &[Stage]) {
+        let h = self.substep();
+        let soft = Soft::new(kn_math::det::min(CONTACT_HERTZ, 0.25 / h), CONTACT_DAMPING, h);
+        let lone = &mut self.lone;
+        let cx = Context {
+            g: self.settings.gravity,
+            state: &lone.state,
+            mass: &lone.mass,
+            lanes: &lone.lanes,
+            points: self.contacts.points(),
+            first: &lone.first,
+            last: &lone.last,
+            loose: &lone.loose,
+            h,
+            soft,
+        };
+        Blocks::new(&mut lone.bundles, &lone.colours, lone.overflow).run(stages, &cx);
+    }
+
+    fn colours(&self) -> core::ops::Range<usize> {
+        0..self.lone.colours.len()
+    }
+
+    /// The constraints' rows for the step (on its `first` substep) or their anchors for the substep, then the warm
+    /// start.
+    pub(crate) fn lone_begin(&mut self, first: bool) {
+        let stages: Vec<Stage> = self.colours().map(|colour| Stage::Warm { colour, first, free: false }).collect();
+        self.lone_run(&stages);
+    }
+
+    /// The biased passes, then the bodies' positions.
+    pub(crate) fn lone_push(&mut self) {
+        let stages: Vec<Stage> = (0..PUSHES)
+            .flat_map(|_| self.colours().map(|colour| Stage::Solve { colour, bias: true, place: false }))
+            .chain([Stage::Integrate])
+            .collect();
+        self.lone_run(&stages);
+    }
+
+    /// The relaxing pass.
+    pub(crate) fn lone_settle(&mut self) {
+        let stages: Vec<Stage> =
+            self.colours().map(|colour| Stage::Solve { colour, bias: false, place: false }).collect();
+        self.lone_run(&stages);
+    }
+
+    /// Whether the packed solver has the step to itself: no awake tree for the general solver, no pair left to it
+    /// and no body shared with it. Then the general solver has no row in any substep (a loop joint or coupling is
+    /// always within or between trees the general solver takes), and every substep's stages run in one broadcast.
+    pub fn lone_alone(&self) -> bool {
+        self.lone.general_trees.is_empty() && self.lone.general.is_empty() && self.lone.shared.is_empty()
+    }
+
+    /// Every substep of a step the packed solver has to itself ([`Scene::lone_alone`]), in one broadcast on the
+    /// thread pool: each substep's free motion, rows and warm start, biased passes, positions and relaxing pass.
+    /// A broadcast costs some 30 µs to start and join; a step of four substeps made twenty. Each body takes its free
+    /// motion in the warm start of its first constraint and its position after its last in the last biased pass,
+    /// as nothing touches it in between, so a substep has no stage for either but one for the bodies in no
+    /// constraint (when there are any): two waits for every thread fewer a substep, with the same results.
+    pub fn lone_steps(&mut self, substeps: usize) {
+        let colours = self.colours();
+        let loose = !self.lone.loose.is_empty();
+        let mut stages = Vec::new();
+        for k in 0..substeps {
+            if loose {
+                stages.push(Stage::Loose);
+            }
+            stages.extend(colours.clone().map(|colour| Stage::Warm { colour, first: k == 0, free: true }));
+            for pass in 0..PUSHES {
+                let place = pass + 1 == PUSHES;
+                stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: true, place }));
+            }
+            stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: false, place: false }));
+        }
+        self.lone_run(&stages);
+    }
+
+    /// Writes every lone body's state into its tree at the step's end, leaving the packed state as the next step's
+    /// gather would read it back, and each packed tree's speed for the sleep update; a body that could not be
+    /// integrated is put to sleep. Every tree's applied forces, which were the step's, are cleared in the same pass.
+    pub fn lone_finish(&mut self) {
+        let mut speeds = core::mem::take(&mut self.lone.speeds);
+        let mut keep = Vec::new();
+        let lone = &self.lone;
+        self.trees
+            .par_iter_mut()
+            .enumerate()
+            .with_min_len(BODY_CHUNK)
+            .map(|(ti, t)| {
+                for l in &mut t.links {
+                    l.force = kn_math::DVec3::ZERO;
+                    l.torque = kn_math::DVec3::ZERO;
+                }
+                let Some(i) = lone.index.get(ti).and_then(|&i| usize::try_from(i).ok()) else {
+                    return ((None, false), true);
+                };
+                let Some((s, m, _)) = lone.body(i) else { return ((None, false), true) };
+                s.finish(m, t);
+                if m.frozen() {
+                    kn_articulation::sleep(t);
+                }
+                let kept = !m.frozen() && m.force == kn_math::DVec3::ZERO && m.torque == kn_math::DVec3::ZERO;
+                (kn_articulation::speed(t), kept)
+            })
+            .unzip_into_vecs(&mut speeds, &mut keep);
+        let lone = &mut self.lone;
+        lone.resident = keep.iter().all(|&k| k);
+        lone.speeds = speeds;
+        lone.kept.clone_from(&lone.trees);
+    }
+
+    /// Keeps the constraints' impulses with the contact points for the next step, each point reading its own.
+    pub fn lone_store(&mut self) {
+        let lone = &self.lone;
+        let slots = &lone.slots;
+        self.contacts.points_mut().par_iter_mut().zip(slots.par_iter()).with_min_len(BODY_CHUNK).for_each(
+            |(p, &slot)| {
+                let Some(slot) = (slot != STILL).then(|| usize::try_from(slot).ok()).flatten() else { return };
+                let (bundle, lane, k) = (slot / (LANES * MAX_POINTS), slot / MAX_POINTS % LANES, slot % MAX_POINTS);
+                let found = lone.bundles.get(bundle).and_then(|c| c.impulses(lane, k));
+                if let Some((n, t)) = found {
+                    (p.lambda_n, p.lambda_t) = (n, t);
+                }
+            },
+        );
+    }
+}

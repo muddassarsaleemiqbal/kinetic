@@ -3494,6 +3494,48 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-articulation"
+version = "0.1.0"
+dependencies = [
+ "kn-body",
+ "kn-math",
+ "kn-structure",
+ "kn-units",
+]
+
+[[package]]
+name = "kn-body"
+version = "0.1.0"
+dependencies = [
+ "kn-geom",
+ "kn-math",
+ "kn-units",
+]
+
+[[package]]
+name = "kn-constraint"
+version = "0.1.0"
+dependencies = [
+ "kn-articulation",
+ "kn-body",
+ "kn-contact",
+ "kn-math",
+ "kn-units",
+ "rayon",
+ "wide",
+]
+
+[[package]]
+name = "kn-contact"
+version = "0.1.0"
+dependencies = [
+ "kn-body",
+ "kn-math",
+ "parry3d-f64",
+ "rayon",
+]
+
+[[package]]
 name = "kn-geom"
 version = "0.1.0"
 dependencies = [
@@ -3525,12 +3567,15 @@ dependencies = [
 name = "kn-physics"
 version = "0.1.0"
 dependencies = [
+ "kn-articulation",
+ "kn-body",
+ "kn-constraint",
+ "kn-contact",
  "kn-geom",
  "kn-math",
+ "kn-structure",
  "kn-units",
- "parry3d-f64",
  "rayon",
- "wide",
 ]
 
 [[package]]
@@ -3546,6 +3591,15 @@ name = "kn-sparse"
 version = "0.1.0"
 dependencies = [
  "kn-math",
+]
+
+[[package]]
+name = "kn-structure"
+version = "0.1.0"
+dependencies = [
+ "kn-body",
+ "kn-math",
+ "kn-units",
 ]
 
 [[package]]

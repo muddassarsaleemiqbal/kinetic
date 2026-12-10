@@ -1,0 +1,296 @@
+//! The lone bodies' state for one substep, packed: what the passes read (inverse mass and inertia, the free
+//! motion) in one array, and what they change (velocities, displacements) in another, both of atomics so the
+//! stages can update their bodies from many threads in safe Rust. A colour never has two constraints on one body,
+//! so no two threads touch one body at once: the atomics are only plain loads and stores (`Relaxed`), and the
+//! barriers between stages order them.
+
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use kn_math::{DMat3, DQuat, DVec3};
+
+use kn_articulation::{Rigid, Tree, free_motion};
+use kn_body::Pose;
+use kn_body::{Si, Sv};
+
+/// Three `f64`s stored as atomics.
+#[derive(Debug, Default)]
+pub(crate) struct AtomicVec3([AtomicU64; 3]);
+
+impl AtomicVec3 {
+    pub(crate) fn new(v: DVec3) -> Self {
+        Self([AtomicU64::new(v.x.to_bits()), AtomicU64::new(v.y.to_bits()), AtomicU64::new(v.z.to_bits())])
+    }
+
+    pub(crate) fn get(&self) -> DVec3 {
+        let [x, y, z] = &self.0;
+        DVec3::new(
+            f64::from_bits(x.load(Ordering::Relaxed)),
+            f64::from_bits(y.load(Ordering::Relaxed)),
+            f64::from_bits(z.load(Ordering::Relaxed)),
+        )
+    }
+
+    pub(crate) fn set(&self, v: DVec3) {
+        let [x, y, z] = &self.0;
+        x.store(v.x.to_bits(), Ordering::Relaxed);
+        y.store(v.y.to_bits(), Ordering::Relaxed);
+        z.store(v.z.to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// An `f64` stored as an atomic.
+#[derive(Debug, Default)]
+pub(crate) struct AtomicF64(AtomicU64);
+
+impl AtomicF64 {
+    pub(crate) fn get(&self) -> f64 {
+        f64::from_bits(self.0.load(Ordering::Relaxed))
+    }
+
+    pub(crate) fn set(&self, v: f64) {
+        self.0.store(v.to_bits(), Ordering::Relaxed);
+    }
+}
+
+/// A rotation stored as atomics.
+#[derive(Debug, Default)]
+pub(crate) struct AtomicQuat([AtomicF64; 4]);
+
+impl AtomicQuat {
+    pub(crate) fn get(&self) -> DQuat {
+        let [x, y, z, w] = &self.0;
+        DQuat::from_xyzw(x.get(), y.get(), z.get(), w.get())
+    }
+
+    pub(crate) fn set(&self, q: DQuat) {
+        let [x, y, z, w] = &self.0;
+        x.set(q.x);
+        y.set(q.y);
+        z.set(q.z);
+        w.set(q.w);
+    }
+}
+
+/// A lone body's mass and the forces on it for the step, which nothing changes during the step, and its free
+/// motion over the current substep, which the free-motion stage writes and the colour passes read. The free motion
+/// is held in atomics so a stage on the thread pool can write it in safe Rust; a stage never writes what another
+/// thread reads in the same stage, so the atomics are only plain loads and stores (`Relaxed`), ordered by the
+/// stages' barriers.
+#[derive(Debug, Default)]
+pub(crate) struct BodyMass {
+    pub(crate) mass: f64,
+    /// Principal central inertia, body axes.
+    pub(crate) inertia: DVec3,
+    /// The step's force (through the centre of mass) and moment, world.
+    pub(crate) force: DVec3,
+    pub(crate) torque: DVec3,
+    inv_mass: AtomicF64,
+    /// The inverse central inertia in world axes, at the substep's start, by columns.
+    inv_inertia: [AtomicVec3; 3],
+    /// The pose at the substep's start (its position is the centre of mass).
+    start_position: AtomicVec3,
+    start_rotation: AtomicQuat,
+    /// The free motion over the substep: its displacement, turn, and the velocities it ended with.
+    dx: AtomicVec3,
+    dth: AtomicVec3,
+    v_free: AtomicVec3,
+    w_free: AtomicVec3,
+    /// Its motion could not be integrated (no mass, or turning too fast): it stays where it is and is put to sleep
+    /// at the step's end, as the general solver does.
+    frozen: AtomicBool,
+}
+
+impl BodyMass {
+    /// A lone tree's, at the step's start. A sleeping tree's body does not move.
+    pub(crate) fn of(t: &Tree) -> Self {
+        let l = t.links.first();
+        let m = Self {
+            mass: l.map_or(0.0, |l| l.mass),
+            inertia: l.map_or(DVec3::ZERO, |l| l.inertia),
+            force: l.map_or(DVec3::ZERO, |l| l.force),
+            torque: l.map_or(DVec3::ZERO, |l| l.torque),
+            ..Self::default()
+        };
+        m.set_start(l.map_or(Pose::IDENTITY, |l| l.pose));
+        m.frozen.store(t.asleep || l.is_none(), Ordering::Relaxed);
+        m
+    }
+
+    /// A body that does not move, at the origin.
+    pub(crate) fn still() -> Self {
+        let m = Self::default();
+        m.set_start(Pose::IDENTITY);
+        m.frozen.store(true, Ordering::Relaxed);
+        m
+    }
+
+    fn set_start(&self, p: Pose) {
+        self.start_position.set(p.position);
+        self.start_rotation.set(p.rotation);
+    }
+
+    /// The pose at the substep's start.
+    pub(crate) fn start(&self) -> Pose {
+        Pose::new(self.start_position.get(), self.start_rotation.get())
+    }
+
+    pub(crate) fn inv_mass(&self) -> f64 {
+        self.inv_mass.get()
+    }
+
+    /// The inverse central inertia in world axes at the substep's start.
+    pub(crate) fn inv_inertia(&self) -> DMat3 {
+        let [x, y, z] = &self.inv_inertia;
+        DMat3::from_cols(x.get(), y.get(), z.get())
+    }
+
+    fn set_inv_inertia(&self, m: DMat3) {
+        let [x, y, z] = &self.inv_inertia;
+        x.set(m.x_axis);
+        y.set(m.y_axis);
+        z.set(m.z_axis);
+    }
+
+    pub(crate) fn frozen(&self) -> bool {
+        self.frozen.load(Ordering::Relaxed)
+    }
+
+    /// The displacement and turn over the substep with the velocities `v` and `w` at its end: the free motion's,
+    /// plus `h` times what the contacts changed.
+    pub(crate) fn displacement(&self, v: DVec3, w: DVec3, h: f64) -> (DVec3, DVec3) {
+        (self.dx.get() + (v - self.v_free.get()) * h, self.dth.get() + (w - self.w_free.get()) * h)
+    }
+
+    /// How far the free motion over `h` takes the body beyond `h` times its end velocities, in translation and in
+    /// rotation: `Δx − h v` (`½ g h²` under gravity alone, since the translation is exact) and `Δθ − h ω` (zero for
+    /// a body spinning freely with equal principal inertias).
+    pub(crate) fn drift(&self, h: f64) -> (DVec3, DVec3) {
+        (self.dx.get() - self.v_free.get() * h, self.dth.get() - self.w_free.get() * h)
+    }
+
+    /// Integrates the free motion over `h` from where the last substep left the body (`state`), and starts the
+    /// substep there with the free motion's velocities.
+    pub(crate) fn integrate(&self, state: &BodyState, g: DVec3, h: f64) {
+        let pose = state.pose(self);
+        self.set_start(pose);
+        let body = Rigid {
+            rotation: pose.rotation,
+            mass: self.mass,
+            inertia: self.inertia,
+            force: self.force,
+            torque: self.torque,
+            v: state.v.get(),
+            w: state.w.get(),
+        };
+        let motion = if self.frozen() { None } else { free_motion(&body, g, h) };
+        let (dx, dth, v, w) = match motion {
+            Some(m) => {
+                self.inv_mass.set(1.0 / self.mass);
+                self.set_inv_inertia(m.inv_inertia);
+                (m.dx, m.dth, m.v, m.w)
+            }
+            None => {
+                self.frozen.store(true, Ordering::Relaxed);
+                self.inv_mass.set(0.0);
+                self.set_inv_inertia(DMat3::ZERO);
+                (DVec3::ZERO, DVec3::ZERO, DVec3::ZERO, DVec3::ZERO)
+            }
+        };
+        self.dx.set(dx);
+        self.dth.set(dth);
+        self.v_free.set(v);
+        self.w_free.set(w);
+        state.v.set(v);
+        state.w.set(w);
+        state.dp.set(DVec3::ZERO);
+        state.dth.set(DVec3::ZERO);
+    }
+}
+
+/// What the solver changes of a lone body: its velocity and its displacement from the substep's start.
+#[derive(Debug, Default)]
+pub(crate) struct BodyState {
+    pub(crate) v: AtomicVec3,
+    pub(crate) w: AtomicVec3,
+    pub(crate) dp: AtomicVec3,
+    pub(crate) dth: AtomicVec3,
+}
+
+impl BodyState {
+    pub(crate) fn of(t: &Tree) -> Self {
+        Self {
+            v: AtomicVec3::new(if t.asleep { DVec3::ZERO } else { t.root_v }),
+            w: AtomicVec3::new(if t.asleep { DVec3::ZERO } else { t.root_w }),
+            dp: AtomicVec3::default(),
+            dth: AtomicVec3::default(),
+        }
+    }
+
+    /// The body's pose now: its start moved by its displacement.
+    pub(crate) fn pose(&self, m: &BodyMass) -> Pose {
+        let turn = DQuat::from_scaled_axis(self.dth.get());
+        let start = m.start();
+        Pose::new(start.position + self.dp.get(), (turn * start.rotation).normalize())
+    }
+
+    /// Writes the velocities into the tree, as the general solver keeps them.
+    pub(crate) fn write_velocity(&self, t: &mut Tree) {
+        let (v, w) = (self.v.get(), self.w.get());
+        t.root_sv = Sv::new(w, v);
+        t.root_v = v;
+        t.root_w = w;
+        if let Some(l) = t.links.first_mut() {
+            l.v = t.root_sv;
+        }
+    }
+
+    /// Reads the velocities back from the tree after the general solver changed them.
+    pub(crate) fn read_velocity(&self, t: &Tree) {
+        self.v.set(t.root_sv.lin);
+        self.w.set(t.root_sv.ang);
+    }
+
+    /// Writes the pose into the tree.
+    pub(crate) fn write_pose(&self, m: &BodyMass, t: &mut Tree) {
+        if let Some(l) = t.links.first_mut() {
+            l.pose = self.pose(m);
+        }
+    }
+
+    /// Gives the tree everything the general solver reads of a lone body at a substep's start: its pose and
+    /// reference point, its inverse inertia, and its free motion's velocities.
+    pub(crate) fn hand_out_start(&self, m: &BodyMass, t: &mut Tree) {
+        t.root_ia_inv = Si { aa: m.inv_inertia(), al: DMat3::ZERO, ll: DMat3::IDENTITY * m.inv_mass() };
+        if let Some(l) = t.links.first_mut() {
+            l.pose = m.start();
+            l.dyn_.at = l.pose.position;
+        }
+        self.write_velocity(t);
+    }
+
+    /// Writes the step's end state into the tree, as `Tree::sync_velocities` leaves a free root, and restarts the
+    /// body there, as `BodyMass::of` and `BodyState::of` would read it back (the same pose, no displacement).
+    pub(crate) fn finish(&self, m: &BodyMass, t: &mut Tree) {
+        self.write_velocity(t);
+        t.root_ia_inv = Si { aa: m.inv_inertia(), al: DMat3::ZERO, ll: DMat3::IDENTITY * m.inv_mass() };
+        let pose = self.pose(m);
+        m.set_start(pose);
+        self.dp.set(DVec3::ZERO);
+        self.dth.set(DVec3::ZERO);
+        if let Some(l) = t.links.first_mut() {
+            l.pose = pose;
+            l.dyn_.at = l.pose.position;
+            l.dyn_.s = [Sv::ZERO; 3];
+            l.dyn_.n = 0;
+        }
+    }
+
+    /// Reads the displacement back from the tree's pose after the general solver moved it.
+    pub(crate) fn read_pose(&self, m: &BodyMass, t: &Tree) {
+        if let Some(l) = t.links.first() {
+            let start = m.start();
+            self.dp.set(l.pose.position - start.position);
+            self.dth.set(kn_math::rotation_vector(l.pose.rotation * start.rotation.inverse()));
+        }
+    }
+}
