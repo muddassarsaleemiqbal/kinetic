@@ -15,6 +15,8 @@ use crate::rng::Rng;
 /// The fastest any body may go: this many times the fastest at the start, and at least `FLOOR` m/s.
 const SPEED_FACTOR: f64 = 10.0;
 const FLOOR: f64 = 200.0;
+/// How far above the ground a chain's lowest link starts, m.
+const CLEARANCE: f64 = 0.01;
 /// The share of a case's energy scale it may gain.
 const GAIN: f64 = 0.05;
 
@@ -220,21 +222,35 @@ fn link_joint(
 }
 
 /// A chain of 2 to 61 random links, held at one end or free, sometimes closed by a loop (some mismatched), some
-/// links flung at up to 1 km/s, and a body grafted on mid-run.
+/// links flung at up to 1 km/s, and a body grafted on mid-run. It starts clear of the ground: a link begun inside
+/// it is pushed out, and that work is the contact's, not an energy the solver made.
 pub(crate) fn chain(rng: &mut Rng) -> WorldTrial {
     let mut world = grounded(rng);
     let n = 2 + rng.below(60);
     let anchored = rng.chance(0.6);
     let mut at = DVec3::new(0.0, rng.range(0.5, 20.0), 0.0);
+    let drawn: Vec<(DVec3, Shape, f64, f64)> = (0..n)
+        .map(|_| {
+            let dir =
+                DVec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 0.3), rng.range(-1.0, 1.0)).normalize_or(DVec3::X);
+            let (shape, len) = link_shape(rng);
+            let kg = rng.log_range(1e-3, 1e5);
+            let kg = if off("MASS") { 1.0 } else { kg };
+            let (shape, len) = if off("SHAPE") { (capsule(0.03, 0.2), 0.26) } else { (shape, len) };
+            (dir, shape, len, kg)
+        })
+        .collect();
+    // The lowest any link reaches, from the chain's start: each link's centre less its bounding radius.
+    let (mut lowest, mut y) = (0.0_f64, 0.0);
+    for (dir, shape, len, _) in &drawn {
+        lowest = kn_math::det::min(lowest, y + dir.y * len / 2.0 - shape.local_half_extents().length());
+        y += dir.y * len;
+    }
+    at.y = kn_math::det::max(at.y, CLEARANCE - lowest);
     let mut prev =
         anchored.then(|| world.add_body(&BodyDesc::fixed(cuboid(0.1, 0.1, 0.1), Material::STEEL, Pose::at(at))));
     let mut links = Vec::new();
-    for _ in 0..n {
-        let dir = DVec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 0.3), rng.range(-1.0, 1.0)).normalize_or(DVec3::X);
-        let (shape, len) = link_shape(rng);
-        let kg = rng.log_range(1e-3, 1e5);
-        let kg = if off("MASS") { 1.0 } else { kg };
-        let (shape, len) = if off("SHAPE") { (capsule(0.03, 0.2), 0.26) } else { (shape, len) };
+    for (dir, shape, len, kg) in drawn {
         let material = weighing(&shape, kg);
         let b = world.add_body(&BodyDesc::dynamic(shape, material, Pose::new(at + dir * (len / 2.0), along(dir))));
         if let Some(p) = prev

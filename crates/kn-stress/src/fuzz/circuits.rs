@@ -11,6 +11,9 @@ use kn_units::{
     SquareMeters, VoltSecondsPerRadian, Volts, Watts,
 };
 
+#[cfg(test)]
+mod reduce;
+
 use super::Trial;
 use super::physics::bounded;
 use crate::hash::Hasher;
@@ -43,60 +46,103 @@ pub(crate) struct NetTrial {
     rng: Rng,
 }
 
+/// One element of a random circuit, between nodes by index (0 the reference, `i` the `i`th made).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Part {
+    Resistor([usize; 2], f64),
+    /// Cells, internal resistance (Ω) and capacity (A·h).
+    Battery([usize; 2], u8, f64, f64),
+    Diode([usize; 2]),
+    /// Rated watts at 12 V.
+    Lamp([usize; 2], f64),
+    /// Closed at the start.
+    Switch([usize; 2], bool),
+    /// Rated amperes.
+    Fuse([usize; 2], f64),
+    Relay([usize; 4]),
+}
+
+/// A random circuit as drawn: its nodes, floating ones among them, its parts, and the seed of its switching.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Drawn {
+    pub(crate) nodes: usize,
+    pub(crate) parts: Vec<Part>,
+    pub(crate) switching: u64,
+}
+
 /// A random circuit: 2 to 301 nodes, some floating, and one to three times as many elements between random nodes
 /// and the reference: resistors from 1 µΩ to 1 GΩ, batteries (some in parallel), diodes, lamps, switches, fuses and
 /// relays.
-pub(crate) fn circuit(rng: &mut Rng) -> NetTrial {
-    let mut net = Network::<f64>::default();
+pub(crate) fn draw(rng: &mut Rng) -> Drawn {
     let n = 2 + rng.below(300);
-    let nodes: Vec<Node> = (0..n).map(|_| net.node(Domain::Electric)).collect();
     // Floating nodes: on no element at all.
-    for _ in 0..rng.below(5) {
-        net.node(Domain::Electric);
-    }
-    let pick = |rng: &mut Rng| -> Node {
-        if rng.chance(0.15) {
-            Node::REFERENCE
-        } else {
-            nodes.get(rng.below(nodes.len())).copied().unwrap_or(Node::REFERENCE)
-        }
-    };
-    let mut switches = Vec::new();
+    let floating = rng.below(5);
+    let pick = |rng: &mut Rng| -> usize { if rng.chance(0.15) { 0 } else { 1 + rng.below(n) } };
+    let mut parts = Vec::new();
     for _ in 0..n + rng.below(2 * n) {
         let (a, b) = (pick(rng), pick(rng));
         if a == b {
             continue;
         }
-        match rng.below(8) {
-            0 | 1 => {
-                net.add(Resistor::new(a, b, Ohms::new(rng.log_range(1e-6, 1e9))));
-            }
+        parts.push(match rng.below(8) {
+            0 | 1 => Part::Resistor([a, b], rng.log_range(1e-6, 1e9)),
             2 => {
                 let cells = u8::try_from(1 + rng.below(48)).unwrap_or(6);
-                let cap = Coulombs::from_amp_hours(rng.log_range(1.0, 500.0));
-                net.add(Battery::lead_acid(a, b, cells, Ohms::new(rng.log_range(1e-4, 1.0)), cap));
+                let ah = rng.log_range(1.0, 500.0);
+                Part::Battery([a, b], cells, rng.log_range(1e-4, 1.0), ah)
             }
-            3 => {
-                net.add(Diode::rectifier(a, b));
-            }
-            4 => {
-                net.add(Lamp::new(a, b, Volts::new(12.0), Watts::new(rng.range(1.0, 100.0))));
-            }
-            5 => {
-                let mut s = Switch::new(a, b);
-                s.closed = rng.chance(0.5);
-                switches.push(net.add(s));
-            }
-            6 => {
-                net.add(Fuse::blade(a, b, Amps::new(rng.range(1.0, 100.0))));
-            }
+            3 => Part::Diode([a, b]),
+            4 => Part::Lamp([a, b], rng.range(1.0, 100.0)),
+            5 => Part::Switch([a, b], rng.chance(0.5)),
+            6 => Part::Fuse([a, b], rng.range(1.0, 100.0)),
             _ => {
                 let (c, d) = (pick(rng), pick(rng));
-                net.add(Relay::automotive([a, b, c, d]));
+                Part::Relay([a, b, c, d])
+            }
+        });
+    }
+    Drawn { nodes: n + floating, parts, switching: rng.next_u64() }
+}
+
+/// The circuit drawn, built.
+pub(crate) fn build(drawn: &Drawn) -> NetTrial {
+    let mut net = Network::<f64>::default();
+    let nodes: Vec<Node> = (0..drawn.nodes).map(|_| net.node(Domain::Electric)).collect();
+    let at = |i: usize| i.checked_sub(1).and_then(|k| nodes.get(k)).copied().unwrap_or(Node::REFERENCE);
+    let mut switches = Vec::new();
+    for part in &drawn.parts {
+        match *part {
+            Part::Resistor([a, b], ohms) => {
+                net.add(Resistor::new(at(a), at(b), Ohms::new(ohms)));
+            }
+            Part::Battery([a, b], cells, r, ah) => {
+                net.add(Battery::lead_acid(at(a), at(b), cells, Ohms::new(r), Coulombs::from_amp_hours(ah)));
+            }
+            Part::Diode([a, b]) => {
+                net.add(Diode::rectifier(at(a), at(b)));
+            }
+            Part::Lamp([a, b], watts) => {
+                net.add(Lamp::new(at(a), at(b), Volts::new(12.0), Watts::new(watts)));
+            }
+            Part::Switch([a, b], closed) => {
+                let mut s = Switch::new(at(a), at(b));
+                s.closed = closed;
+                switches.push(net.add(s));
+            }
+            Part::Fuse([a, b], amps) => {
+                net.add(Fuse::blade(at(a), at(b), Amps::new(amps)));
+            }
+            Part::Relay(t) => {
+                net.add(Relay::automotive(t.map(at)));
             }
         }
     }
-    NetTrial { net, switches, rng: Rng::new(rng.next_u64()) }
+    NetTrial { net, switches, rng: Rng::new(drawn.switching) }
+}
+
+/// A random circuit, drawn and built.
+pub(crate) fn circuit(rng: &mut Rng) -> NetTrial {
+    build(&draw(rng))
 }
 
 impl Trial for NetTrial {
