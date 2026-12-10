@@ -7,6 +7,7 @@
 mod accumulator;
 mod burner;
 mod compress;
+mod counterbalance;
 mod cylinder;
 mod hose;
 mod liquid;
@@ -20,6 +21,7 @@ mod volume;
 
 pub use accumulator::Accumulator;
 pub use burner::Burner;
+pub use counterbalance::Counterbalance;
 pub use cylinder::Cylinder;
 pub use hose::Hose;
 pub use liquid::{COOLANT, DIESEL, Fluid, HYDRAULIC_OIL};

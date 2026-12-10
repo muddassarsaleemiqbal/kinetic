@@ -1,6 +1,7 @@
 //! The fluid elements' tests, each against a hand calculation or a published reference within a stated tolerance,
 //! and the solver's invariants on a hydraulic circuit.
 
+mod counterbalance;
 mod elements;
 mod hydraulic;
 mod invariants;
