@@ -5,9 +5,17 @@ how it is simulated and how it looks. It carries out the plan's sections 6.1 (th
 parts and flows), 15 (the parts standard), 16 (the body designer), 17.6a (what the first game missed) and 18 (a huge
 catalogue, shaped in the game, modular first).
 
-The catalogue is **333 families** in 31 category files, **157** of them in Phase 2 and all of them by release, with
-**3,744 presets**. Every planned vehicle is built from them with no special part (`coverage.md`,
-`coverage-heavy.md`), and the first game's 1,250 parts are mapped onto them (`old-game-audit.md`).
+The catalogue is **366 families** in 33 category files, **178** of them in Phase 2 and all of them by release, with
+**4,082 presets**. Every planned vehicle and machine is built from them with no special part (`coverage.md`,
+`coverage-heavy.md`, `coverage-machines.md`), and the first game's 1,250 parts are mapped onto them
+(`old-game-audit.md`).
+
+Electrical circuits, hydraulics, pneumatics, generating sets, cranes, excavators, construction machines, tractors and
+PTOs are the game's heart (the owner, 2026-12-11; plan, section 23), and hobbyists and makers come first (plan,
+section 24). Those areas therefore have the deepest families. A workshop's wiring, an off-grid solar set, a log
+splitter, a compressor and its air lines, and a trailer's brakes and lights can all be built from shop-bought
+component classes. Every family starts from plain-name presets, and datasheet entry is an optional detail (see "Two
+layers").
 
 ## Contents
 
@@ -15,8 +23,9 @@ The catalogue is **333 families** in 31 category files, **157** of them in Phase
 | --- | --- |
 | `README.md` | This overview: modularity, stretching, terms, shared systems, totals, sub-assemblies, validation, mods |
 | `connections.md` | The connection standard: mechanical, electrical, fluid, signal and data, rope and chain; mating, refusal and adapters |
-| 31 category files | The families, one block each (listed under "Categories") |
-| `coverage.md`, `coverage-heavy.md` | The thirteen planned vehicles as trees of sub-assemblies and modules, with swap checks |
+| 33 category files | The families, one block each (listed under "Categories") |
+| `coverage.md`, `coverage-heavy.md` | The thirteen original planned vehicles as trees of sub-assemblies and modules, with swap checks |
+| `coverage-machines.md` | The farm tractor and its six implements, five construction machines, the towed compressor, and the five maker projects |
 | `old-game-audit.md` | The first game's parts: fixed groups, monoliths, fakes and duplicates, and what replaces each |
 
 ## Modularity
@@ -69,6 +78,12 @@ can fit any other insert the parent accepts, or the wrong one, with its conseque
 | `wiper_system` | Blades | Frame, flat or hybrid; rubber; winter boot: wipe quality, chatter, icing, life |
 | `pantograph` | Contact strips | Plain or metallised carbon (EN 50405): strip wear, arcing, contact wire wear |
 | `bucket`, `blade` (from `ground_engaging_tool`) | Teeth, cutting edges | Profile and hardness: penetration force, wear life, breakage |
+| `plough_body`, `tine`, `disc_tool` | Shares, points, shins, wear strips, sweeps | Plain or hard-faced: draft, penetration, wear life, stone damage |
+| `cutterbar_rotary`, `crop_rotor`, `crop_pickup`, `rotary_harrow_beam` | Knives, tines | Twist angle, hardness, carbide tip: cut quality, crop loss, power, wear |
+| `spray_nozzle` | Tips | Size and colour (ISO 10625), material: flow, droplet size, wear (a worn tip passes more liquid) |
+| `torque_limiter` | Shear bolts | Grade and size: the release torque (the wrong bolt protects nothing) |
+| `air_treatment`, `air_separator` | Filter and separator elements | Grade: air quality class (ISO 8573-1), oil carry-over, pressure drop |
+| `air_tool_percussive`, `hydraulic_hand_tool` | Steels | Moil point, chisel, spade, asphalt cutter: penetration, wear, breakage |
 
 Most inserts are defined inside their parent's block. Two ranges are wide enough to have a block of their own that
 serves as the insert's catalogue, `emitter` for bulbs and `ground_engaging_tool` for teeth and edges; they are still
@@ -97,11 +112,12 @@ interface families, each a real standard, are these.
 | Wheel fixing | Bolt circle and stud count (ISO 4107), centre bore, nut seat | Rims to hubs |
 | Pins and couplers | Pin diameter, centres and ear width for each machine class; quick-coupler wedge patterns | Buckets, hammers, grapples to excavators; booms to bases |
 | Hydraulic ports | ISO 6149 and SAE J1926 straight threads, ISO 1179 BSPP, ISO 6162 flanges, ISO 8434 tube fittings | Every hydraulic module |
-| Quick couplings | ISO 7241 and ISO 16028 hydraulic couplings, ISO 1728 trailer air couplings, SAE J2044 fuel connectors | Disconnectable lines |
+| Quick couplings | ISO 7241 and ISO 16028 hydraulic couplings, ISO 5675 agricultural couplers, ISO 6150 and claw air couplings, ISO 1728 trailer air couplings, SAE J2044 fuel connectors | Disconnectable lines |
+| Three-point linkage and PTO | ISO 730 hitch categories (`M-HITCH`), ISO 8759 front hitches, ISO 500-1 PTO shaft types and speeds, ISO 5673-1 drivelines with ISO 5674 guards | Implements to tractors |
 | Brake and air lines | ISO 4038 brake pipe flares, SAE J844 air tube, M16 and M22 air ports | Brake and air modules |
 | Electrical terminals | Stud sizes M5 to M16 with lug sizes, battery posts (EN 50342), blade terminals (ISO 8092) | Cables to every electrical module |
-| Connectors | Multi-pin connector families sized by pin and seal class, ISO 11446 and ISO 12098 trailer sockets, IEC 60309 and IEC 62196 power connectors, single-pole 400 A connectors | Harnesses, trailers, mains and charging |
-| Data buses | CAN (ISO 11898), LIN (ISO 17987), automotive and industrial Ethernet, RS-485 | Controllers and devices |
+| Connectors | Multi-pin connector families sized by pin and seal class, ISO 11446 and ISO 12098 trailer sockets, ISO 11783 implement and ISO 12369 cab sockets, IEC 60309 and IEC 62196 power connectors, IEC 62852 PV connectors, single-pole 400 A connectors | Harnesses, trailers, implements, mains, solar and charging |
+| Data buses | CAN (ISO 11898; ISOBUS to ISO 11783 at 250 kbit/s), LIN (ISO 17987), automotive and industrial Ethernet, RS-485 | Controllers, devices and implements |
 | Rope and chain | Rope diameters (EN 12385), sheave grooves, shackle and hook sizes (EN 13889, EN 1677), chain grades (EN 818) | Winches, sheaves, hooks, slings |
 | Structure | Bolt patterns (ISO 261 threads, EN 1993-1-8 spacing), welds, rivets, bonded joints | Frames, brackets, panels, bodies |
 
@@ -175,13 +191,58 @@ limit for this stroke").
 
 Every family block has a **Stretch and snap** line that states which dimensions stretch freely and which snap.
 
+## Two layers: plain-name presets and optional datasheet details
+
+Fun first, depth on request (the owner, 2026-12-11; plan, section 24).
+
+**The default layer is presets.** Every family offers three to five plain-name presets that work out of the box:
+"small", "car", "truck", "workshop", "heavy duty", or "solar charge controller" and "log splitter valve" where the
+thing has a name everyone knows. Each one maps onto one of the family's standard presets, with sensible values for
+everything else. A player can build a working tractor, a workshop's wiring or a log splitter without seeing a single
+number. Cables and hoses size themselves when they are auto-routed:
+
+- a cable's cross-section comes from the load, length and installation method (IEC 60364-5-52), and its protective
+  device's rating from the cable;
+- a hose's bore comes from the flow, and its pressure class from the relief setting it sits behind.
+
+A hand-routed cable or hose takes the size the player picks, with its real consequences.
+
+**Datasheet entry is an optional detail.** It is for players who turn the engineering layer on. Where a family models a
+shop-bought product, its **Parameters** line ends with "details (optional)": the numbers printed on a real product's
+datasheet or nameplate. Typing them in makes the part behave as that product would, and the validator checks them
+against the family's real limits. They are never required. A part with no details uses its preset's values, and the game
+never asks for one. Products appear only as generic classes ("400 W monocrystalline panel, 41 V Voc"), never by brand or
+trade name.
+
+The datasheet fields for the maker families:
+
+| Family | Details (optional) |
+| --- | --- |
+| `pv_module` | Pmax, Voc, Isc, Vmp, Imp, temperature coefficients, NOCT (IEC 61215, IEC 61730) |
+| `dcdc_converter` (MPPT) | PV input voltage and current limits, charge current, battery voltages, charge profile, efficiency |
+| `inverter_charger` | Continuous and surge VA, battery voltage, charge current, transfer time, AC input rating, idle draw |
+| `battery_lithium`, `battery_lead_acid` | Capacity at its rate, nominal voltage, charge and discharge limits, BMS cut-offs, cycle life at a depth of discharge |
+| `breaker`, `fuse` | Rated current, curve (B, C, D; gG, gPV, class T), breaking capacity, residual current and type for RCDs and RCBOs |
+| `cable` | Conductor size, insulation, installation method, ambient, grouping (IEC 60364-5-52) |
+| `motor_induction`, `motor_protection` | Nameplate kW, voltage, current, speed, efficiency class; trip class and setting |
+| `power_pack_hydraulic`, `pump_gear` | Motor or engine rating, displacement of each stage, relief setting, tank volume |
+| `cylinder_hydraulic` | Bore, rod, stroke, rated pressure, mounting |
+| `valve_directional`, `valve_pressure` | Rated flow and pressure, spool type, detent and kick-out pressure, relief setting |
+| `compressor_air` | Displacement or free air delivery (ISO 1217), maximum pressure, motor rating, duty cycle |
+| `pressure_vessel` | Volume, maximum allowable pressure, safety valve setting |
+| `air_treatment`, `coupling_air` | Filter grade, regulator range, rated flow; coupling profile and bore |
+| `brake_controller_electric`, `brake_drum` | Output current, magnet current per brake, drum size, axle rating |
+| `trailer_coupling` | Rated mass, nose load, overrun device rating (ECE R13) |
+
 ## Terms
 
 - **Family:** a parametric part type with one generator, one parameter set, interfaces, behaviour components and a
   mass model (`tyre`, `engine_piston`). A family covers its real range; it is never a single size.
 - **Parameter:** a value of a family with a real range (bore 50 to 270 mm).
 - **Preset:** a named parameter set from a standard or a common real component (a 275/65R18 tyre). Presets are
-  shortcuts, never separate parts.
+  shortcuts, never separate parts. The plain-name presets ("small", "truck", "heavy duty") are the default layer (see
+  "Two layers").
+- **Details:** the optional datasheet fields of a family, entered only in the engineering layer and never required.
 - **Option:** a feature added to a family instance (a heated mirror, a spiral guard on a hose).
 - **Interface:** a typed connection a family offers or accepts (`connections.md`).
 - **Module:** a part that is a separately replaceable unit (see "The granularity rule").
@@ -232,6 +293,15 @@ Each family is one block:
 | EX | The 20 t crawler excavator (6.7 L I6) |
 | TR | The train: a Co-Co diesel-electric locomotive (59.6 L V16, about 2 MW) with an electric variant, a covered hopper, a container wagon, a tank wagon and a passenger coach |
 | TL | The trailer: twin-axle 3.5 t braked plant trailer with overrun brakes |
+| FT | The farm tractor: about 110 kW (150 hp), 6.7 L I6, 18F/6R powershift without a converter, category 3 hitch with electronic draft and position control, rear and front PTOs, four remote spools, ISOBUS, front loader |
+| FI | The farm implements: a five-furrow reversible plough, a 3.2 m disc mower, a fixed-chamber round baler, a 3.0 m power harrow, a 3,000 L 24 m trailed sprayer and a 14 t tipping trailer |
+| BH | The backhoe loader: about 8.5 t, 74 kW, 4F/4R powershift with converter, 1.0 m³ 4-in-1 loader, extending dipper |
+| WL | The wheel loader: about 16 t, 150 kW, 3.0 m³, 4F/3R powershift with lock-up, articulated, Z-bar |
+| DZ | The bulldozer: about 20 t, 140 kW, dual-path hydrostatic drive, 5.6 m³ semi-U blade, three-shank ripper |
+| AD | The articulated dump truck: 28 t payload, 6 × 6, 250 kW, 8F/4R powershift, retarder |
+| TH | The telehandler: 4.0 t, 14 m, three-section boom, hydrostatic drive, four-wheel steer, load moment indicator |
+| CP | The towed screw compressor: 5.0 m³/min at 7 bar, diesel, with a 25 kg breaker and a 1 in impact wrench |
+| MK | The maker projects: a workshop's wiring, an off-grid solar set, a log splitter, a compressor with air lines, a trailer's brakes and lights |
 | W | The world: buildings, infrastructure, places (plan, section 20) |
 
 ### Phases and priority
@@ -303,67 +373,80 @@ Counted by script from the family blocks (`**Phase:**` and `**Presets (n):**` li
 
 | File | Category | Families | Phase 2 | Presets |
 | --- | --- | ---: | ---: | ---: |
-| `structure.md` | Structure and frames | 26 | 17 | 648 |
+| `structure.md` | Structure and frames | 26 | 17 | 650 |
 | `body.md` | Body panels, closures, glazing | 17 | 16 | 135 |
 | `joints.md` | Bearings, bushings, joints, springs, cables and rods | 11 | 9 | 312 |
-| `wheels-brakes.md` | Tyres, rims, hubs, brakes | 10 | 9 | 220 |
-| `suspension-steering.md` | Suspension and steering | 16 | 11 | 112 |
+| `wheels-brakes.md` | Tyres, rims, hubs, brakes | 10 | 9 | 222 |
+| `suspension-steering.md` | Suspension and steering | 16 | 11 | 113 |
 | `tracks.md` | Tracks | 5 | 0 | 23 |
 | `rail.md` | Rail running gear | 9 | 0 | 36 |
 | `engines.md` | Piston engines, turbines and their modules | 17 | 14 | 133 |
-| `electric-machines.md` | Motors, alternators, actuators | 5 | 3 | 74 |
-| `drivetrain.md` | Flywheels, clutches, converters, actuators, differentials, shafts, joints, belts and chains | 16 | 12 | 119 |
-| `gearboxes.md` | Stepped gearboxes and their shift actuators, CVT, transfer, fixed-ratio, planetary and hydrostatic drives | 10 | 3 | 66 |
-| `energy-storage.md` | Batteries, tanks, pressure vessels, accumulators | 5 | 2 | 62 |
-| `electrical.md` | Cables, terminals, connectors, harness and routing | 9 | 7 | 190 |
-| `electrical-protection.md` | Fuses, breakers, relays, contactors, switches, distribution | 11 | 6 | 174 |
-| `power-electronics.md` | Inverters, converters, chargers, drives, transformers | 8 | 0 | 58 |
-| `ac-power.md` | Generators, switchboards, protection, mains | 11 | 0 | 70 |
+| `electric-machines.md` | Motors, alternators, actuators | 5 | 4 | 74 |
+| `drivetrain.md` | Flywheels, clutches, converters, actuators, differentials, shafts, joints, belts and chains | 15 | 12 | 116 |
+| `gearboxes.md` | Stepped gearboxes and their shift actuators, CVT, power-split CVT, transfer, fixed-ratio, planetary and hydrostatic drives | 11 | 3 | 74 |
+| `pto.md` | Power take-offs: truck, engine and tractor PTOs, PTO drivelines, torque limiters | 4 | 0 | 29 |
+| `energy-storage.md` | Batteries, tanks, pressure vessels, accumulators | 5 | 3 | 67 |
+| `electrical.md` | Cables, terminals, connectors, harness and routing | 9 | 7 | 196 |
+| `electrical-protection.md` | Fuses, breakers, relays, contactors, motor protection, switches, enclosures, distribution | 12 | 11 | 199 |
+| `power-electronics.md` | Inverters, converters, chargers, drives, soft starters, inverter-chargers, solar modules, transformers | 10 | 0 | 78 |
+| `ac-power.md` | Generators, synchronisers, power controllers, switchboards, protection, capacitors, mains | 14 | 0 | 97 |
 | `lighting.md` | Lamps and emitters | 3 | 2 | 70 |
 | `controls.md` | Buttons, switches, levers, pedals, gauges, screens | 11 | 10 | 148 |
-| `computers.md` | Controllers, sensors, navigation, cameras, radios | 19 | 14 | 147 |
-| `hydraulics.md` | Pumps, motors, cylinders, valves, reservoirs | 14 | 0 | 104 |
-| `pneumatics.md` | Compressors, air brakes, air cylinders and valves | 7 | 0 | 51 |
-| `fluids.md` | Hoses, tubes, fittings, filters, pumps, valves, ducts | 9 | 8 | 261 |
+| `computers.md` | Controllers, sensors, navigation, cameras, radios | 19 | 14 | 151 |
+| `hydraulics.md` | Pumps, motors, cylinders, valves, reservoirs, couplers, power units, brake valves, hand tools | 17 | 9 | 151 |
+| `pneumatics.md` | Compressors, air treatment, couplings, air tools and motors, air brakes, cylinders and valves | 13 | 5 | 108 |
+| `fluids.md` | Hoses, tubes, fittings, filters, pumps, valves, ducts | 9 | 8 | 268 |
 | `thermal.md` | Heat exchangers, fans, thermostats, A/C, heaters | 10 | 8 | 73 |
-| `lifting.md` | Booms, winches, ropes, hooks, rigging, work tools | 18 | 0 | 129 |
+| `lifting.md` | Booms, winches, ropes, hooks, rigging, work tools | 18 | 0 | 140 |
+| `farm.md` | Farm implement tools: plough bodies, tines, discs, harrows, rollers, cutterbars, crop handling, spraying | 12 | 0 | 63 |
 | `aero.md` | Rotors, propellers, wings, landing gear | 7 | 0 | 38 |
 | `marine.md` | Marine propulsion, steering and fittings | 9 | 0 | 44 |
 | `cab.md` | Seats, belts, airbags, trim, interior | 6 | 5 | 50 |
 | `safety.md` | Extinguishers, beacons, warnings, detection | 5 | 1 | 37 |
-| `towing.md` | Hitches and couplings | 7 | 0 | 26 |
-| `tools.md` | Hand tools and carried items | 11 | 0 | 68 |
-| `world.md` | World and infrastructure families | 11 | 0 | 66 |
-| **Total** | | **333** | **157** | **3,744** |
+| `towing.md` | Hitches, couplings, three-point linkage, trailer brake controllers | 9 | 0 | 44 |
+| `tools.md` | Hand tools, test kits and carried items | 11 | 0 | 74 |
+| `world.md` | World and infrastructure families | 11 | 0 | 69 |
+| **Total** | | **366** | **178** | **4,082** |
 
 ### By phase
 
 | Phase | Families | Of which A / B / C | Running total |
 | --- | ---: | --- | ---: |
-| 2: catalogue v1 and builder | 157 | 126 / 31 / 0 | 157 |
-| 3: vertical slice (on-foot tools) | 9 | 7 / 2 / 0 | 166 |
-| 5: breadth (the other vehicles) | 129 | 89 / 37 / 3 | 295 |
-| 6: gameplay | 20 | 13 / 4 / 3 | 315 |
-| 7: release | 18 | 3 / 10 / 5 | 333 |
+| 2: catalogue v1 and builder | 178 | 126 / 52 / 0 | 178 |
+| 3: vertical slice (on-foot tools) | 10 | 7 / 3 / 0 | 188 |
+| 5: breadth (the other vehicles and machines) | 143 | 103 / 37 / 3 | 331 |
+| 6: gameplay | 21 | 14 / 5 / 2 | 352 |
+| 7: release | 14 | 2 / 8 / 4 | 366 |
 
 ### Why these numbers
 
-- **Phase 2, 157 families** (plan target about 150): everything the Pickup's chassis, engine, driveline, body,
+- **Phase 2, 178 families** (plan target about 150): everything the Pickup's chassis, engine, driveline, body,
   electrics, cab and controls need, plus the general structure, fluid and thermal families every later vehicle shares.
   The diesel Pickup (owner, 2026-12-11) brought its turbocharger, rail pump, glow plugs and EGR cooler into Phase 2
   (`turbocharger`, `injection_pump`, `starting_aid`, `heat_exchanger_liquid`), and the clutch actuator joins the
   manual-gearbox families there. The Phase 2 exit criterion (a pickup built by hand in the builder) uses 125 of them
   (the Pickup's 134 families less its Phase 3 and 5 extras: airbags, tow hitch, recovery points, load restraints, the
   cabin's electric heater, tools and carried items).
-- **Release, 333 families** (plan target 300 or more): the Phase 2 set plus hydraulics, pneumatics, AC power, power
-  electronics, lifting, tracks, rail, aero, marine, towing, tools and the world, each needed by a planned vehicle or
-  place. 286 families are used by the thirteen planned vehicles (the train counted with its wagons and coach); the other
-  47 are world, tool, rigging and general families (a vane pump, a fifth wheel, a fuel dispenser, a powershift
-  transmission) that missions, places and players' own builds need.
-- **Presets, 3,744:** "huge" comes from families that each cover a real range, not from meshes (plan, 18.3). The
-  largest preset lists are structural sections (648, the EN profile series) and joints and bearings (312, the ISO
+- **The bench set, 21 of the 178** (plan, 23.4): the families the builder's test bench and the networks lab need to
+  show electrical, hydraulic and pneumatic circuits working on their own, before any machine exists. They are all
+  priority B:
+  - electrical: `breaker`, `contactor`, `motor_protection`, `din_terminal`, `electrical_enclosure`, `motor_induction`;
+  - hydraulic: `power_pack_hydraulic`, `pump_gear`, `motor_hydraulic`, `cylinder_hydraulic`, `valve_directional`,
+    `valve_pressure`, `valve_load_holding`, `reservoir_hydraulic`, `quick_coupler_hydraulic`;
+  - pneumatic: `compressor_air`, `pressure_vessel`, `air_treatment`, `coupling_air`, `cylinder_pneumatic`,
+    `valve_pneumatic`.
+
+  The PTO and farm families stay in Phase 5, because they need a machine to drive and pull them.
+- **Release, 366 families** (plan target 300 or more): the Phase 2 set plus hydraulics, pneumatics, AC power, power
+  electronics, PTOs, farm tools, lifting, tracks, rail, aero, marine, towing, tools and the world. Each is needed by a
+  planned vehicle, machine, maker project or place. 343 families are used by the twenty-one planned vehicles and
+  machines (the train counted with its wagons and coach, and the six implements as one), and 52 by the maker
+  projects. The other 23 are world, tool, adapter and general families (a gear pair, a fifth wheel, a fuel dispenser,
+  a soft starter, a hydrostatic transaxle) that missions, places and players' own builds need.
+- **Presets, 4,082:** "huge" comes from families that each cover a real range, not from meshes (plan, 18.3). The
+  largest preset lists are structural sections (650, the EN profile series) and joints and bearings (312, the ISO
   bearing and bushing series).
-- **Against the first game:** 1,250 fixed parts became 333 families. 62% of the old parts were made for or used by one
+- **Against the first game:** 1,250 fixed parts became 366 families. 62% of the old parts were made for or used by one
   vehicle; here none are (`old-game-audit.md`).
 
 ## Sub-assemblies
@@ -381,12 +464,14 @@ The coverage files use these.
   (motor, inverter, reduction gear, differential); traction battery box (modules, contactors, fuses, BMS, cooling,
   tray); charging inlet set (inlet, on-board charger, DC-DC converter); gas turbine pack (turbine, controller,
   reduction gearbox); remote radiator (core, fans, motors, drives).
-- **Driveline (10):** automatic gearbox pack (converter, gearbox, controller, cooler lines); manual gearbox pack
+- **Driveline (12):** automatic gearbox pack (converter, gearbox, controller, cooler lines); manual gearbox pack
   (flywheel, clutch, clutch actuator, gearbox, lever); automated compound gearbox pack (clutch, clutch actuator,
   compound gearbox, shift actuator, controller, retarder, air supply); transaxle drive line (torque tube with its
   shaft, rear transaxle, half shafts); transfer case pack; prop shaft (shaft, joints, slip spline);
   driven front axle; live rear axle; hub-reduction truck axle; helicopter rotor drive (belts, clutch actuator,
-  freewheel, shafts, main and tail gearboxes).
+  freewheel, shafts, main and tail gearboxes); powershift pack (converter or none, powershift gearbox, shift
+  controller, cooler lines); wet-brake machine axle (housing, differential with lock, wet brakes, planetary final
+  drives).
 - **Chassis (10):** MacPherson corner; double-wishbone corner; multi-link rear corner; leaf-sprung live axle;
   hydropneumatic axle; wheel set (tyre, rim, hub); hydraulic brake system (pedal, booster, master cylinder, ABS unit,
   lines); air brake system (compressor, air processing, reservoirs, valves, chambers, slack adjusters); park brake
@@ -396,17 +481,38 @@ The coverage files use these.
   switches, vents); HVAC unit (blower, heater core, evaporator, flaps, actuators); front lighting set; rear lighting
   set;
   wiper and washer set; generating set canopy.
-- **Electrical (9):** harness (loom with connectors, coverings, clips); fuse and relay box; battery bank (batteries,
+- **Electrical (16):** harness (loom with connectors, coverings, clips); fuse and relay box; battery bank (batteries,
   isolator, links); set control panel (controller, screen, buttons, breaker); switchboard section; load bank step
   (elements, contactor, wiring); MV kiosk (ring main unit, transformer, LV board); cable set (cores, plugs, reel); ROPS
-  cab electrical (fuses, relays, controllers).
-- **Hydraulics (6):** pump drive (PTO or pump drive gearbox, pumps); main valve bank (manifold and sections);
+  cab electrical (fuses, relays, controllers); direct-on-line starter (contactor, overload or motor protection
+  breaker, buttons); star-delta starter (three contactors, timer relay, overload); soft-start panel; VFD panel (drive,
+  line reactor, isolator, enclosure); synchronising and AMF panel (synchroniser, power controller, breakers, relays);
+  power factor correction bank (capacitor steps, contactors, controller); off-grid solar set (modules with a combiner,
+  string fuses and isolator, MPPT controller, battery bank with BMS and fuse, monitor shunt, inverter-charger, consumer
+  unit).
+- **Hydraulics (11):** pump drive (PTO or pump drive gearbox, pumps); main valve bank (manifold and sections);
   cylinder with load holding valve; reservoir pack (tank, filter, breather, cooler); swing drive (motor, brake,
-  planetary); travel drive (motor, brake, counterbalance valve, planetary).
-- **Lifting and work (8):** telescopic boom set (sections, telescoping cylinder, head); outrigger (box, beam,
+  planetary); travel drive (motor, brake, counterbalance valve, planetary); hydrostatic drive loop (closed-circuit
+  pump with charge and flushing, motor, final drive, brake); load-sensing steering set (priority valve, steering unit,
+  cylinders); full-power brake circuit (pump, charging valve, accumulators, brake valve); ride control set
+  (accumulator, valve section); log splitter circuit (power pack or engine and two-stage pump, detent valve, relief,
+  cylinder, hoses).
+- **Pneumatics (4):** compressor set (compressor, motor or engine drive, receiver with pressure switch, safety valve
+  and drain); air line drop (FRL, drop leg, couplers); screw compressor package (air end, inlet valve, separator,
+  oil and aftercooler, controls); air tool line (hose, claw couplings, in-line lubricator).
+- **PTOs and farm (9):** category 3 hitch with electronic draft and position control (links, lift cylinders, draft
+  pins, position sensor, controller, hitch valve); rear PTO pack (shaft, wet clutch, brake, fender switches); front
+  hitch and PTO; front loader (booms, cylinders, self-levelling linkage, carrier, multi-coupler); PTO driveline set
+  (driveline, guard, torque limiter, overrunning coupler); remote valve bank with couplers (spools, ISO 5675 pairs,
+  power beyond); ISOBUS implement set (ECU, ISO 11783 plug, harness); plough leg with hydraulic reset (body, leg,
+  cylinder, accumulator); spray boom section (boom section, nozzles, section valve, height sensor).
+- **Lifting and work (13):** telescopic boom set (sections, telescoping cylinder, head); outrigger (box, beam,
   cylinders, float); winch set (drum, motor, gearbox, brake, rope); hook block (sheaves, hook, plates); digging front
   (boom, arm, cylinders, pins, linkage, coupler, bucket); attachment set (coupler with bucket, hammer or grapple); tilt
-  rotator; track side frame (chain, sprocket, idler and recoil, rollers, travel drive).
+  rotator; track side frame (chain, sprocket, idler and recoil, rollers, travel drive); dozer blade (push arms,
+  cylinders, blade, edges); ripper (parallelogram frame, cylinders, shanks); Z-bar loader linkage (boom, bellcrank,
+  cylinders, coupler, bucket); backhoe (kingpost and swing cylinders, boom, extending dipper, stabilisers);
+  telehandler boom (sections, leaf chains, lift, extend, compensation and tilt cylinders, load holding valves).
 - **Aero and marine (8):** main rotor head (hub, blades, swashplate, pitch links); tail rotor (hub, blades, gearbox,
   pitch control); wing panel with surfaces; landing gear leg (leg, wheel set, brake); control run (cables, pulleys,
   rods, horns); outboard (power head and modules, leg, propeller, bracket); stern drive or shaft line; hydraulic helm.
@@ -414,8 +520,8 @@ The coverage files use these.
   coupler set (coupler, draft gear, air hoses); wagon brake set (distributor, empty-load valve, reservoir, rigging
   with its cylinder, slack adjuster and handbrake, brake pipe, end cocks and hoses).
 
-That is 82 standard sub-assemblies at release, of which the Phase 2 set is the engine, driveline, chassis, body and
-electrical groups the Pickup uses.
+That is 114 standard sub-assemblies at release, of which the Phase 2 set is the engine, driveline, chassis, body and
+electrical groups the Pickup uses, plus the bench set's starters, compressor set and log splitter circuit.
 
 ## How a family is defined and validated
 

@@ -3,7 +3,8 @@
 Every planned vehicle is built here from catalogue families, with no special parts (plan, 18.1a). Each vehicle is a
 tree: the vehicle, its sub-assemblies, their modules (family instances with their key parameters), and the
 non-unit details the modules generate (bolts, clips, brackets, hose clamps, which are not listed). `×n` is a count.
-The heavy machines and generating sets are in `coverage-heavy.md`.
+The generating sets, crane, excavator and train are in `coverage-heavy.md`; the farm tractor and implements, the
+construction machines, the towed compressor and the maker projects are in `coverage-machines.md`.
 
 Each vehicle ends with a **swaps** check: real changes a mechanic or owner makes, done by unbolting modules and fitting
 others through the same interfaces (`connections.md`), with what else must change and why.
