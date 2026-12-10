@@ -52,7 +52,13 @@ steps, screenshots, expected and actual.
 7. **Determinism in the simulation:** `libm` for transcendental functions, no hash-map iteration order, no wall-clock
    time.
 8. **Parts register themselves** (R5): no central enum or hand-kept list that every new part edits.
-9. **Small files:** about 400 lines as the target and 800 as the limit; functions under 100 lines (clippy enforces).
+9. **Deep crates, feature folders, small files** (owner; plan section 19):
+   - one crate per subsystem, and big subsystems split into several crates in strict layers: foundation, then
+     solvers with no Bevy, then game crates with Bevy, then apps;
+   - dependencies only point down;
+   - a new subsystem is a new crate;
+   - inside a crate, code goes in feature folders, never `utils`/`types` files.
+   **Small files:** about 400 lines as the target and 800 as the limit; functions under 100 lines (clippy enforces).
    Group by feature, not by type. Roots (`main.rs`, `lib.rs`, a folder's root file) hold only docs, `mod` lines and
    re-exports.
 10. **Mac only for now, portable code.** Graphics are tuned for the owner's Mac (M4, 16 GB, 1080p) at High, 60 fps.
@@ -62,8 +68,10 @@ steps, screenshots, expected and actual.
 - One heavy build at a time, at low priority: `source ~/.kinetic-agent/env.sh` (on the development machine) caps jobs and sets the
   silent flag and a scratch `HOME`.
 - **Agent runs of the game stay in the background** (owner, 2026-12-10): `--agent` (what `kn-play` and `just play`
-  pass) opens the window unfocused, on the second display (`KINETIC_MONITOR=<index>` picks another), so it never
-  takes focus or comes to the front. Never run the game in the foreground for automated work.
+  pass) opens the window unfocused, below every other window, on the second display (`KINETIC_MONITOR=<index>` picks
+  another), so it never takes focus, comes to the front or covers anything. `kn-play` runs it without a Dock icon.
+  The game draws into an offscreen picture and screenshots come from it, so a covered window still gives true
+  screenshots. Never run the game in the foreground for automated work.
 - Delete a worktree and its `target/` when its branch merges. Stop and clean up if the SSD passes 80 % full.
 
 ## Work

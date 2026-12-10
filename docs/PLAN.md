@@ -6,7 +6,7 @@ The owner's brief: the same game, rebuilt from scratch, far better in every way.
 the best looking and the fastest, with building and playing both better and a much bigger, better map. It must be
 built so that it does not repeat the first game's mistakes.
 
-This plan has eighteen parts:
+This plan has nineteen parts:
 1. What the first game taught us (the mistakes, with evidence).
 2. The rules that prevent each one.
 3. "1000x better", made measurable.
@@ -25,6 +25,7 @@ This plan has eighteen parts:
 16. The body designer: free-flowing, curved bodies made in the game.
 17. The core stress gate: the biggest creations, at full speed, before anything else.
 18. A huge catalogue where everything is shaped in the game.
+19. Code split deeply: many small crates, feature folders, small files.
 
 ---
 
@@ -1212,4 +1213,79 @@ It files anything weird.
 - **Then the families:** one design sheet at a time (15.2, point 10), each passing the validator and the agent
   player before the next.
 - **The order holds:** the catalogue starts only after the core is solid (section 17).
+
+---
+
+## 19. Code split deeply: many small crates, feature folders, small files (owner, 2026-12-10)
+
+The owner's words: "Since we are starting the new game, the code should be separated really deeply by crates, so
+builds remain really fast, and code should be easy to read: really deeply separated into separate crates, then
+feature folders, separate files."
+
+### 19.1 Three levels, everywhere
+
+1. **Crates:** one crate per subsystem, and a large subsystem is split into several crates (19.2). A change in one
+   recompiles only that crate and the few that depend on it.
+2. **Feature folders:** inside a crate, code is grouped by feature (`contact/broad.rs`), never by kind
+   (`utils.rs`, `types.rs`). A module is `foo.rs` beside `foo/`.
+3. **Small files:**
+   - about 400 lines as the target and 800 as the limit;
+   - functions under 100 lines;
+   - roots (`lib.rs`, `main.rs`, each folder's `foo.rs`) hold only docs, `mod` lines and re-exports;
+   - tests in `foo/tests.rs`.
+
+### 19.2 The crate layers
+
+Dependencies point only downward, and a check in CI enforces it from `cargo metadata`:
+1. **Foundation:**
+   - `kn-units`;
+   - `kn-math`;
+   - `kn-sparse` (sparse ordering and LU, shared by every solver);
+   - `kn-geom` (shapes and collision geometry over parry).
+2. **Solvers, no Bevy:**
+   - **Physics:**
+     - `kn-body` (bodies, materials, mass properties);
+     - `kn-articulation` (Featherstone, integrators);
+     - `kn-contact` (broad and narrow phase, manifolds);
+     - `kn-constraint` (rows, blocks, colouring, the parallel solve);
+     - `kn-structure` (member stress, breakage);
+     - `kn-physics`, a thin world over them: step, islands, sleep, teleport, readout.
+   - **Networks:**
+     - `kn-net-core` (network, Newton, element trait, ports);
+     - `kn-net-dc`, `kn-net-ac`, `kn-net-fluid`, `kn-net-heat`, `kn-net-protection`;
+     - `kn-net`, a thin facade.
+   - **Coupling:** `kn-couple`, physics and networks joined (drives, ports).
+   - **Later solvers:** terrain, tyres, engines, aero, water and the rest of the core (17.6), each split the same way.
+3. **Game, with Bevy:**
+   - `kn-shell` (window, stamp, overlay, settings);
+   - `kn-agent-host` (the agent player's side in the game);
+   - `kn-camera`;
+   - `kn-hud` (point and read, panels);
+   - `kn-flowview`;
+   - one crate per lab (`kn-lab-physics`, `kn-lab-networks`, ...);
+   - later, one crate per game feature.
+4. **Apps and tools:**
+   - `apps/kinetic`, only `main.rs` wiring the plugins;
+   - `tools/kn-play`;
+   - `kn-agent` (the protocol).
+
+**Rules:**
+- Only layer 3 and 4 depend on Bevy.
+- Solver crates depend only on layers below them.
+- A new subsystem is a new crate from day one.
+- A crate stays meaningful: a few hundred lines or more, split by feature when it grows past a few thousand.
+
+### 19.3 Measured build speed
+
+These are measured on the owner's Mac and recorded in `docs/decisions.md`. Each split is checked against them:
+- **One-line change in a lab or game-feature crate:** `just check` under 3 s; rebuild and relaunch with `just run`
+  (dynamic linking) under 10 s.
+- **One-line change in one network domain:** recompiles that domain, the facade and their dependants only.
+- **CI:** `just ci` stays under 2 minutes.
+
+### 19.4 In the roadmap
+
+- **Now:** the existing code is split into these crates before the stress gate. The code is small today, so the
+  split is cheap.
+- **Every later system** is born split.
 
