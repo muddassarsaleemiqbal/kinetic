@@ -6,7 +6,7 @@ use kn_math::det::{clamp, max};
 
 use super::World;
 use super::block::Block;
-use super::rows::{CONTACT_DAMPING, CONTACT_HERTZ, JOINT_DAMPING, JOINT_HERTZ, Kind, NO_FAST, Owner, Row, Side};
+use super::rows::{CONTACT_DAMPING, CONTACT_HERTZ, Kind, NO_FAST, Owner, Row, Side};
 use crate::articulation::Tree;
 use crate::spatial::Sv;
 
@@ -166,7 +166,6 @@ impl World {
         let h = self.substep();
         let contact_hertz = kn_math::det::min(CONTACT_HERTZ, 0.25 / h);
         let contact = Soft::new(contact_hertz, CONTACT_DAMPING, h);
-        let joint = Soft::new(kn_math::det::min(JOINT_HERTZ, 0.5 / h), JOINT_DAMPING, h);
         let first_contact = first_contact(rows);
         for i in first_contact..rows.len() {
             let Some(row) = rows.get(i) else { continue };
@@ -185,7 +184,7 @@ impl World {
                     let limit = rows.get(normal).map_or(0.0, |n| n.lambda) * mu;
                     clamp(row.lambda - row.mass * v, -limit, limit)
                 }
-                Kind::Limit | Kind::Bounded { .. } | Kind::Equality { .. } => continue,
+                Kind::Limit | Kind::Bounded { .. } | Kind::Equality => continue,
             };
             let delta = new - row.lambda;
             if delta != 0.0 {
@@ -195,7 +194,7 @@ impl World {
                 r.lambda = new;
             }
         }
-        self.solve_blocks(rows, blocks, h, bias, joint);
+        self.solve_blocks(rows, blocks, h);
     }
 
     /// Keeps each row's impulse for the next substep and step.

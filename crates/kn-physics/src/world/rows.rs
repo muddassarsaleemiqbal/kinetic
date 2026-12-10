@@ -32,9 +32,9 @@ pub(crate) enum Kind {
     Limit,
     /// Dry joint friction: `|λ| ≤ max`.
     Bounded { max: f64 },
-    /// An equality (loop joint row, coupling): `C = 0`. A rigid one (gear teeth) has no spring: its position is
-    /// projected exactly after each substep, so it holds its phase under any load.
-    Equality { rigid: bool },
+    /// An equality (loop joint row, coupling): `C = 0`, rigid, with no spring: its position is projected exactly
+    /// after each substep, so a gear holds its phase and a pin stays closed under any load.
+    Equality,
 }
 
 /// Where the row's impulse is kept between substeps and steps.
@@ -64,11 +64,9 @@ pub(crate) struct Row {
 /// A row without the lone-body shortcut.
 pub(crate) const NO_FAST: [Option<(usize, Sv)>; 2] = [None, None];
 
-/// Contact and joint row softness (Catto, "Solver2D", 2024; Box2D v3's defaults).
+/// Contact row softness (Catto, "Solver2D", 2024; Box2D v3's defaults).
 pub(crate) const CONTACT_HERTZ: f64 = 30.0;
 pub(crate) const CONTACT_DAMPING: f64 = 10.0;
-pub(crate) const JOINT_HERTZ: f64 = 60.0;
-pub(crate) const JOINT_DAMPING: f64 = 5.0;
 /// A joint limit row is made when the joint is this close to its limit (rad or m).
 const LIMIT_MARGIN: f64 = 0.1;
 
@@ -220,7 +218,7 @@ impl World {
                 let owner = Owner::Loop { joint: ji, row };
                 rows.push(Row {
                     sides,
-                    kind: Kind::Equality { rigid: false },
+                    kind: Kind::Equality,
                     owner,
                     c: (xb - xa).dot(e),
                     mass: 0.0,
@@ -249,15 +247,7 @@ impl World {
                 ];
                 let lambda = j.lambda.get(3 + k).copied().unwrap_or(0.0);
                 let owner = Owner::Loop { joint: ji, row: 3 + k };
-                rows.push(Row {
-                    sides,
-                    kind: Kind::Equality { rigid: false },
-                    owner,
-                    c,
-                    mass: 0.0,
-                    fast: NO_FAST,
-                    lambda,
-                });
+                rows.push(Row { sides, kind: Kind::Equality, owner, c, mass: 0.0, fast: NO_FAST, lambda });
             }
         }
     }
@@ -290,7 +280,7 @@ impl World {
                 let owner = Owner::Coupling(ci);
                 rows.push(Row {
                     sides,
-                    kind: Kind::Equality { rigid: true },
+                    kind: Kind::Equality,
                     owner,
                     c: error,
                     mass: 0.0,
@@ -326,6 +316,6 @@ impl World {
 }
 
 /// The rotation vector taking frame a to frame b (world axes), small-angle exact.
-fn rotation_error(a: DQuat, b: DQuat) -> DVec3 {
+pub(super) fn rotation_error(a: DQuat, b: DQuat) -> DVec3 {
     kn_math::rotation_vector(b * a.inverse())
 }

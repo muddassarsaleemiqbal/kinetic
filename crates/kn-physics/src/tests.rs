@@ -311,3 +311,89 @@ fn a_stiff_damped_drive_settles_at_its_torque_over_damping() {
     assert!((rate.value() / 40.0 - 1.0).abs() < 1e-4, "{} rad/s", rate.value());
     assert!(fastest <= 40.0 * (1.0 + 1e-4), "overshot to {fastest} rad/s");
 }
+
+/// A joint between two bodies as they stand, its frames at world point `at` with x along world `axis`.
+fn joint_here(w: &World, kind: JointKind, parent: BodyId, child: BodyId, at: DVec3, axis: DVec3) -> JointDesc {
+    let (pp, pc) = (w.pose(parent).unwrap(), w.pose(child).unwrap());
+    let frame = kn_math::DQuat::from_rotation_arc(DVec3::X, axis.normalize());
+    let mut desc = JointDesc::new(kind, DVec3::ZERO, DVec3::ZERO, DVec3::X);
+    desc.anchor_parent = pp.inverse().transform_point(at);
+    desc.frame_parent = pp.rotation.inverse() * frame;
+    desc.anchor_child = pc.inverse().transform_point(at);
+    desc.frame_child = pc.rotation.inverse() * frame;
+    desc
+}
+
+/// The networks lab's hydraulic boom without its network: a 2.5 m aluminium boom hinged at its foot carries a 0.3 m
+/// steel block (212 kg) at its tip; a steel barrel hinged to the ground pushes it through a rod on a slider (300 N of
+/// seal friction, `limits` on its travel), the rod pinned to the boom 0.9 m out (the pin closes the loop). Returns
+/// the world and the slider.
+fn boom_on_a_cylinder(limits: Option<[Meters; 2]>) -> (World, JointId, BodyId) {
+    use kn_math::DQuat;
+    let mut w = World::default();
+    let g = ground(&mut w);
+    let (pivot, base, rest) = (DVec3::new(0.6, 1.0, 0.0), DVec3::new(1.2, 0.25, 0.0), -0.15_f64);
+    let ahead = DVec3::new(rest.cos(), rest.sin(), 0.0);
+    let pin = pivot + ahead * 0.9;
+    let dir = (pin - base).normalize();
+    let turn = DQuat::from_rotation_arc(DVec3::X, dir);
+    let cyl = |r: f64, l: f64| Shape::Cylinder { half_length: Meters::new(l / 2.0), radius: Meters::new(r) };
+    let barrel = w.add_body(&BodyDesc::dynamic(cyl(0.025, 0.5), Material::STEEL, Pose::new(base + dir * 0.25, turn)));
+    let rod = w.add_body(&BodyDesc::dynamic(cyl(0.011, 0.6), Material::STEEL, Pose::new(pin - dir * 0.3, turn)));
+    let boom_turn = DQuat::from_rotation_z(rest);
+    let boom_shape = Shape::cuboid(DVec3::new(2.5, 0.1, 0.08));
+    let boom =
+        w.add_body(&BodyDesc::dynamic(boom_shape, Material::ALUMINIUM, Pose::new(pivot + ahead * 1.25, boom_turn)));
+    let block = Shape::cuboid(DVec3::splat(0.3));
+    let load = w.add_body(&BodyDesc::dynamic(
+        block,
+        Material::STEEL,
+        Pose::new(pivot + ahead * 2.35 - DVec3::Y * 0.2, boom_turn),
+    ));
+    let hinge = JointKind::Hinge { limits: None };
+    let d = joint_here(&w, hinge, g, barrel, base, DVec3::Z);
+    w.add_joint(g, barrel, &d).unwrap();
+    let mut d = joint_here(&w, JointKind::Slider { limits }, barrel, rod, pin, dir);
+    d.friction = JointFriction { force: kn_units::Newtons::new(300.0), ..JointFriction::default() };
+    let slider = w.add_joint(barrel, rod, &d).unwrap();
+    let d = joint_here(&w, hinge, g, boom, pivot, DVec3::Z);
+    w.add_joint(g, boom, &d).unwrap();
+    let d = joint_here(&w, hinge, rod, boom, pin, DVec3::Z);
+    w.add_joint(rod, boom, &d).unwrap();
+    let d = joint_here(&w, JointKind::Fixed, boom, load, pivot + ahead * 2.35 - DVec3::Y * 0.05, DVec3::Z);
+    w.add_joint(boom, load, &d).unwrap();
+    (w, slider, boom)
+}
+
+fn sliding(w: &World, slider: JointId) -> (f64, f64) {
+    match w.joint_motion(slider) {
+        Some(JointMotion::Sliding { travel, rate }) => (travel.value(), rate.value()),
+        _ => (0.0, 0.0),
+    }
+}
+
+/// The boom resting on its cylinder's bottom stop is lifted to its top stop: the oil's force rises by 500 N a step
+/// to 30 kN with the stiff drive line the network hands the slider (`c` = 19 kN·s/m). The bottom stop pushes only
+/// outward, so the rod may leave it but never pass it: its travel stays above −1 mm (it sank 1.6 mm before lifting
+/// off, and in the lab 50 mm at 2 m/s, issue #14). At the top stop (400 mm) the closing pin holds the boom where
+/// the geometry puts it: the cylinder's length 680.36 + 400 mm from its base pin swings the boom 28.1675° from
+/// rest, by hand; tolerance 0.01° (the soft loop rows had let the pin open 4.9 mm under the boom's 13 kN).
+#[test]
+fn a_boom_lifted_by_its_cylinder_stays_within_its_stops_and_on_its_pin() {
+    use kn_units::{NewtonSecondsPerMeter, Newtons};
+    let (mut w, slider, boom) = boom_on_a_cylinder(Some([Meters::new(0.0), Meters::new(0.4)]));
+    let (mut force, mut lowest) = (0.0_f64, 0.0_f64);
+    for _ in 0..240 {
+        force = (force + 500.0).min(30_000.0);
+        let damping = NewtonSecondsPerMeter::new(19_000.0);
+        w.set_joint_drive(slider, Drive::Force { force: Newtons::new(force), damping });
+        w.step();
+        lowest = lowest.min(sliding(&w, slider).0);
+    }
+    assert!(lowest > -1e-3, "the rod passed its stop, to {lowest} m");
+    let (travel, _) = sliding(&w, slider);
+    assert!((travel - 0.4).abs() < 1e-6, "the rod stopped at {travel} m");
+    let along = w.pose(boom).unwrap().rotation * DVec3::X;
+    let swung = along.y.atan2(along.x).to_degrees() + 0.15_f64.to_degrees();
+    assert!((swung - 28.1675).abs() < 0.01, "the boom swung {swung} degrees");
+}

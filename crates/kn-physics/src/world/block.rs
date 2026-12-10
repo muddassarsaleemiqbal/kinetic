@@ -9,7 +9,6 @@
 
 use super::World;
 use super::rows::{Kind, Row, Side};
-use super::solve::Soft;
 
 /// The most active-set changes per solve; a solve that has not settled by then keeps its last bounded answer.
 const MAX_CHANGES: usize = 32;
@@ -100,11 +99,10 @@ enum State {
     Bound(f64),
 }
 
-/// A row's terms for one solve: `w = r + Σ M x`, with `M = A + diag(ε)`, and the bounds on its impulse `x`.
+/// A row's terms for one solve: `w = r + Σ A x`, and the bounds on its impulse `x`.
 #[derive(Clone, Copy, Debug)]
 struct Terms {
     r: f64,
-    eps: f64,
     lo: f64,
     hi: f64,
 }
@@ -192,53 +190,36 @@ impl World {
     }
 
     /// A row's terms for this solve, from its kind, its velocity now and its impulse so far.
-    fn terms(&self, row: &Row, h: f64, bias: bool, joint: Soft) -> Terms {
+    fn terms(&self, row: &Row, h: f64) -> Terms {
         let v = self.row_velocity(row);
-        let soft_eps = |soft: Soft| {
-            if soft.mass_scale > 0.0 && row.mass > 0.0 {
-                soft.impulse_scale / (soft.mass_scale * row.mass)
-            } else {
-                0.0
-            }
-        };
         match row.kind {
-            Kind::Equality { rigid } => {
-                let (b, soft) = match (bias, rigid) {
-                    (false, _) => (0.0, Soft::RIGID),
-                    // Its position is projected exactly after each substep instead (see `World::project`).
-                    (true, true) => (0.0, Soft::RIGID),
-                    (true, false) => (joint.bias_rate * row.c, joint),
-                };
-                Terms { r: v + b, eps: soft_eps(soft), lo: f64::NEG_INFINITY, hi: f64::INFINITY }
-            }
+            // Rigid: its position is projected exactly after each substep instead (see `World::project`).
+            Kind::Equality => Terms { r: v, lo: f64::NEG_INFINITY, hi: f64::INFINITY },
             // A hard stop: rigid, closing a gap at most to zero; an overlap is projected out (`World::project`).
-            Kind::Limit => Terms { r: v + kn_math::det::max(row.c, 0.0) / h, eps: 0.0, lo: 0.0, hi: f64::INFINITY },
-            Kind::Bounded { max } => Terms { r: v, eps: 0.0, lo: -max, hi: max },
-            Kind::Normal { .. } | Kind::Friction { .. } => Terms { r: v, eps: 0.0, lo: 0.0, hi: 0.0 },
+            Kind::Limit => Terms { r: v + kn_math::det::max(row.c, 0.0) / h, lo: 0.0, hi: f64::INFINITY },
+            Kind::Bounded { max } => Terms { r: v, lo: -max, hi: max },
+            Kind::Normal { .. } | Kind::Friction { .. } => Terms { r: v, lo: 0.0, hi: 0.0 },
         }
     }
 
     /// Solves each block exactly and applies the change in its rows' impulses.
-    pub(crate) fn solve_blocks(&mut self, rows: &mut [Row], blocks: &[Block], h: f64, bias: bool, joint: Soft) {
+    pub(crate) fn solve_blocks(&mut self, rows: &mut [Row], blocks: &[Block], h: f64) {
         for block in blocks {
             let n = block.rows.len();
             let terms: Vec<Terms> = block
                 .rows
                 .iter()
-                .map(|&i| {
-                    rows.get(i)
-                        .map_or(Terms { r: 0.0, eps: 0.0, lo: 0.0, hi: 0.0 }, |row| self.terms(row, h, bias, joint))
-                })
+                .map(|&i| rows.get(i).map_or(Terms { r: 0.0, lo: 0.0, hi: 0.0 }, |row| self.terms(row, h)))
                 .collect();
             let previous: Vec<f64> = block.rows.iter().map(|&i| rows.get(i).map_or(0.0, |r| r.lambda)).collect();
-            // With x the new impulses: w = r + A (x − previous) + ε x = (r − A previous) + M x.
+            // With x the new impulses: w = r + A (x − previous) = (r − A previous) + M x, M = A regularised.
             let mut m = block.a.clone();
             let mut base = vec![0.0; n];
             for i in 0..n {
                 let t = terms.get(i).copied();
                 let diag = at(&block.a, n, i, i);
                 if let Some(slot) = m.get_mut(i * n + i) {
-                    *slot += t.map_or(0.0, |t| t.eps) + diag.abs() * REGULARISE;
+                    *slot += diag.abs() * REGULARISE;
                 }
                 let ap: f64 = (0..n).map(|k| at(&block.a, n, i, k) * previous.get(k).copied().unwrap_or(0.0)).sum();
                 if let Some(slot) = base.get_mut(i) {

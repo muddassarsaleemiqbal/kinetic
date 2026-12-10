@@ -7,14 +7,21 @@
 //! active row's position is moved back to where its velocity puts it, `C₀ + h J v`, by the mass-weighted
 //! displacement `M⁻¹ Jᵀ y` (the "post-stabilisation" of Cline & Pai, "Post-stabilization for rigid body
 //! simulation with contact and constraints", ICRA 2003): exactly, block by block, for the joint rows; by a few
-//! position-level Gauss-Seidel passes (Catto, "Box2D", non-linear Gauss-Seidel) for the contacts. A coupling is
-//! projected to `C = 0` itself, so a gear's teeth never drift out of phase.
+//! position-level Gauss-Seidel passes (Catto, "Box2D", non-linear Gauss-Seidel) for the contacts. A coupling and
+//! a loop joint are projected to `C = 0` itself, so a gear's teeth never drift out of phase and a pin never opens.
+//! A loop joint was once a soft spring corrected by a velocity bias: a cylinder's 1.8 kg rod under 30 kN, its force
+//! balanced by the loop's impulse, was carried 0.14 m from the boom it is pinned to each substep by the free motion
+//! alone, so the slider read travel that never happened, and the pin opened 4.9 mm under the boom's 13 kN, its
+//! softness scaled by the light rod's mass (issue #14).
 
 use super::block::{Block, REGULARISE, at, solve_dense};
-use super::rows::{Kind, Owner, Row};
+use super::rows::{Kind, Owner, Row, Side, rotation_error};
 use super::{JointPlace, World};
 use crate::articulation::JointPos;
 use crate::joint::JointKind;
+use crate::pose::Pose;
+use crate::spatial::Sv;
+use kn_math::DVec3;
 
 /// Position-level passes over the active contacts.
 const CONTACT_PASSES: usize = 3;
@@ -25,6 +32,7 @@ impl World {
         match (row.kind, row.owner) {
             (Kind::Normal { .. }, _) => Some(self.separation(&row.kind).0),
             (_, Owner::Coupling(ci)) => self.coupling_error(ci),
+            (_, Owner::Loop { joint, row: r }) => self.loop_error(joint, r, row),
             (Kind::Limit, Owner::Limit { joint, upper }) => {
                 let j = self.joints.get(joint)?;
                 let JointPlace::Tree { tree, link } = j.place else { return None };
@@ -46,10 +54,38 @@ impl World {
     /// Where an active row's position should be: zero for a coupling, else where its velocity takes it.
     fn row_target(&self, row: &Row, h: f64) -> Option<f64> {
         match (row.kind, row.owner) {
-            (_, Owner::Coupling(_)) => Some(0.0),
+            (_, Owner::Coupling(_) | Owner::Loop { .. }) => Some(0.0),
             (Kind::Normal { .. }, _) if row.lambda > 0.0 => Some(row.c + h * self.row_velocity(row)),
-            // A hard stop also gives back any overlap.
-            (Kind::Limit, _) if row.lambda > 0.0 => Some(kn_math::det::max(row.c + h * self.row_velocity(row), 0.0)),
+            // A hard stop also gives back any overlap, pushing this substep or not: the biased pass can leave a stop
+            // that overlaps without impulse while a loop's soft rows pull its joint in, and unprojected the joint
+            // then sank through the stop a little more every substep (issue #14).
+            (Kind::Limit, _) if row.lambda > 0.0 || self.row_position(row).is_some_and(|p| p < 0.0) => {
+                Some(kn_math::det::max(row.c + h * self.row_velocity(row), 0.0))
+            }
+            _ => None,
+        }
+    }
+
+    /// A loop joint's row's position now: the anchors' gap along the row (rows 0–2), or the frames' misalignment
+    /// about it (rows 3 on), from the bodies' current poses; the row's direction is read from its sides.
+    fn loop_error(&self, joint: usize, r: usize, row: &Row) -> Option<f64> {
+        let j = self.joints.get(joint)?;
+        let (pa, pb) = (self.pose_of(j.parent), self.pose_of(j.child));
+        let fa = pa.compose(&Pose::new(j.desc.anchor_parent, j.desc.frame_parent));
+        let fb = pb.compose(&Pose::new(j.desc.anchor_child, j.desc.frame_child));
+        let linear = r < 3;
+        let pick = |j: Sv| if linear { j.lin } else { j.ang };
+        let e = match (row.sides.get(1), row.sides.first()) {
+            (Some(&Side::Body { j, .. }), _) => pick(j),
+            (_, Some(&Side::Body { j, .. })) => -pick(j),
+            _ => return None,
+        };
+        if linear {
+            return Some((fb.position - fa.position).dot(e));
+        }
+        match j.desc.kind {
+            JointKind::Fixed => Some(rotation_error(fa.rotation, fb.rotation).dot(e)),
+            JointKind::Hinge { .. } => Some((fa.rotation * DVec3::X).cross(fb.rotation * DVec3::X).dot(e)),
             _ => None,
         }
     }
