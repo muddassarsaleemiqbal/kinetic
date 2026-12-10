@@ -68,6 +68,10 @@ pub struct Network<S: Scalar> {
     /// Which elements' ports have been given a motion ([`Network::set_motion`]); only those are linearised.
     pub(crate) moved: Vec<bool>,
     pub(crate) lu: Option<Lu<S>>,
+    /// Each element's matrix entries' slots in `lu` (row-major over its terminals, `usize::MAX` where a terminal is
+    /// the reference), and each unknown's diagonal slot, found with the symbolic factorisation.
+    pub(crate) slots: Vec<Vec<usize>>,
+    pub(crate) diagonal: Vec<usize>,
     /// Each unknown node's shunt to the reference at the last stamp (`gmin` scaled to its diagonal).
     pub(crate) shunts: Vec<f64>,
     pub(crate) ctx: Ctx,
@@ -75,6 +79,9 @@ pub struct Network<S: Scalar> {
     pub(crate) report: Report,
     /// The conservation error at the last commit, before the elements' states moved on.
     pub(crate) imbalance: f64,
+    /// The scaled residual at the present potentials, when the last Newton step left it known (its last stamp was at
+    /// them) and nothing has moved them since.
+    pub(crate) residual_here: Option<f64>,
 }
 
 impl<S: Scalar> Default for Network<S> {
@@ -95,11 +102,14 @@ impl<S: Scalar> Network<S> {
             linearised: Vec::new(),
             moved: Vec::new(),
             lu: None,
+            slots: Vec::new(),
+            diagonal: Vec::new(),
             shunts: Vec::new(),
             ctx: Ctx { dt: Seconds::new(1.0 / 60.0), omega: RadiansPerSecond::ZERO },
             lines: Vec::new(),
             report: Report::default(),
             imbalance: 0.0,
+            residual_here: None,
         }
     }
 
@@ -108,6 +118,7 @@ impl<S: Scalar> Network<S> {
         self.domains.push(domain);
         self.x.push(S::ZERO);
         self.lu = None;
+        self.residual_here = None;
         Node(self.domains.len() - 1)
     }
 
@@ -115,6 +126,7 @@ impl<S: Scalar> Network<S> {
     pub fn add<T: Element<S>>(&mut self, element: T) -> Handle<T> {
         self.elements.push(Box::new(element));
         self.lu = None;
+        self.residual_here = None;
         Handle::new(self.elements.len() - 1)
     }
 
@@ -128,6 +140,7 @@ impl<S: Scalar> Network<S> {
     /// An element to change (a switch thrown, a valve moved), by its handle. A change takes effect at the next
     /// solve; the topology (and so the symbolic factorisation) is unaffected.
     pub fn get_mut<T: Element<S>>(&mut self, handle: Handle<T>) -> Option<&mut T> {
+        self.residual_here = None;
         let e: &mut dyn core::any::Any = self.elements.get_mut(handle.index)?.as_mut();
         e.downcast_mut::<T>()
     }
@@ -198,8 +211,10 @@ impl<S: Scalar> Network<S> {
     /// circuit's finished commit drifted from the line the multibody solver used and rang
     /// (`docs/decisions.md`, entry 4).
     pub fn commit(&mut self) {
+        let moved = !self.lines.is_empty();
         self.correct_for_motion();
-        self.imbalance = self.scaled_residual(&self.x);
+        let known = self.residual_here.take().filter(|_| !moved);
+        self.imbalance = known.unwrap_or_else(|| self.scaled_residual(&self.x));
         if self.imbalance > 1.0 {
             // A nonlinear network moved off its line: Newton finishes from there, so every node's law holds at
             // the commit. The matrix was factorised a moment ago, so it cannot have become singular; a failure

@@ -18,6 +18,7 @@ impl<S: Scalar> Network<S> {
     /// Sets a port's motion from the multibody solver: before [`Network::solve`] its present motion, before
     /// [`Network::commit`] its mean over the step. Ignored for an element with no port.
     pub fn set_motion<T: Element<S>>(&mut self, handle: Handle<T>, motion: PortMotion) {
+        self.residual_here = None;
         let Some(e) = self.elements.get_mut(handle.index) else { return };
         if let Some(m) = self.moved.get_mut(handle.index) {
             *m = true;

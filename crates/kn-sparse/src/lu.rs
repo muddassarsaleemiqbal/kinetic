@@ -109,6 +109,22 @@ impl<S: Scalar> Lu<S> {
         (self.row_start.get(k).copied().unwrap_or(0), self.row_start.get(k + 1).copied().unwrap_or(0))
     }
 
+    /// Where the entry at (row, column), original indices, is stored, for [`Lu::add_at`]; `None` if it is not in the
+    /// pattern. Found once per pattern, it spares each stamp a search per entry.
+    #[must_use]
+    pub fn slot(&self, row: usize, col: usize) -> Option<usize> {
+        let (&r, &c) = (self.pos.get(row)?, self.pos.get(col)?);
+        let (s, e) = self.range(r);
+        self.cols.get(s..e)?.binary_search(&c).ok().map(|i| s + i)
+    }
+
+    /// Adds `v` to the entry stored at `slot` (from [`Lu::slot`]).
+    pub fn add_at(&mut self, slot: usize, v: S) {
+        if let Some(x) = self.vals.get_mut(slot) {
+            *x += v;
+        }
+    }
+
     /// Adds `v` at (row, column) in original indices. `false` if the entry is not in the pattern.
     pub fn add(&mut self, row: usize, col: usize, v: S) -> bool {
         let (Some(&r), Some(&c)) = (self.pos.get(row), self.pos.get(col)) else { return false };
