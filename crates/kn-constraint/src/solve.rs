@@ -2,12 +2,13 @@
 //! frequency `f` and damping ratio `ζ` while biased, then relaxed rigidly without bias so the position correction
 //! adds no energy.
 
+use kn_body::profile::phase;
 use kn_math::det::{clamp, max};
 
 use super::block::Block;
 use super::rows::{CONTACT_DAMPING, CONTACT_HERTZ, Kind, NO_FAST, Owner, Row, Side};
 use crate::Scene;
-use kn_articulation::Tree;
+use kn_articulation::{Source, Tree};
 use kn_body::Sv;
 
 /// The largest speed at which overlap is pushed out, in m/s.
@@ -34,20 +35,17 @@ impl Soft {
 }
 
 impl Scene<'_> {
-    /// `J v` for a row.
-    pub(super) fn row_velocity(&self, row: &Row) -> f64 {
-        row.sides
-            .iter()
-            .map(|s| match *s {
+    /// `J v` for a row, the trees' pending impulses included (`kn-articulation`, `sparse.rs`).
+    pub(super) fn row_velocity(&mut self, row: &Row) -> f64 {
+        let mut v = 0.0;
+        for s in &row.sides {
+            v += match *s {
                 Side::Still => 0.0,
-                Side::Body { tree, link, j } => {
-                    self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| l.v.dot(j))
-                }
-                Side::Dof { tree, link, j } => {
-                    self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| l.qd.dot(j))
-                }
-            })
-            .sum()
+                Side::Body { tree, link, j } => self.trees.get_mut(tree).map_or(0.0, |t| t.velocity_at(link).0.dot(j)),
+                Side::Dof { tree, link, j } => self.trees.get_mut(tree).map_or(0.0, |t| t.velocity_at(link).1.dot(j)),
+            };
+        }
+        v
     }
 
     /// The distinct trees a row touches.
@@ -85,7 +83,16 @@ impl Scene<'_> {
         for tree in Self::row_trees(row).into_iter().flatten() {
             let (sources, n) = Self::sources(&row.sides, tree, lambda);
             if let (Some(t), Some(src)) = (self.trees.get_mut(tree), sources.get(..n)) {
-                t.apply(src);
+                t.push_impulse(src);
+            }
+        }
+    }
+
+    /// Adds the impulses pushed on the general solver's trees to their velocities (`kn-articulation`, `sparse.rs`).
+    pub(crate) fn flush_trees(&mut self) {
+        for k in 0..self.lone.general_trees.len() {
+            if let Some(t) = self.lone.general_trees.get(k).copied().and_then(|ti| self.trees.get_mut(ti)) {
+                t.flush();
             }
         }
     }
@@ -124,9 +131,25 @@ impl Scene<'_> {
             row.mass = if k > 1e-12 { 1.0 / k } else { 0.0 };
             row.fast = fast;
         } else {
-            row.mass = self.row_mass(row);
             row.fast = NO_FAST;
+            // A contact row on a tree with no kept impulse waits for its mass until a pass needs it (`mass_of`): most
+            // are speculative points across gaps that never close, and the mass costs a pass along each side's path.
+            let contact = matches!(row.kind, Kind::Normal { .. } | Kind::Friction { .. });
+            row.mass = if contact && row.lambda == 0.0 { f64::NAN } else { self.row_mass(row) };
         }
+    }
+
+    /// Row `i`'s effective mass, found now if it was left for later (`prepare_row`).
+    fn mass_of(&mut self, rows: &mut [Row], i: usize) -> f64 {
+        let Some(row) = rows.get(i).copied() else { return 0.0 };
+        if !row.mass.is_nan() {
+            return row.mass;
+        }
+        let mass = self.row_mass(&row);
+        if let Some(r) = rows.get_mut(i) {
+            r.mass = mass;
+        }
+        mass
     }
 
     pub(crate) fn row_mass(&mut self, row: &Row) -> f64 {
@@ -134,7 +157,17 @@ impl Scene<'_> {
         for tree in Self::row_trees(row).into_iter().flatten() {
             let (sources, n) = Self::sources(&row.sides, tree, 1.0);
             let Some(t) = self.trees.get_mut(tree) else { continue };
-            t.propagate(sources.get(..n).unwrap_or(&[]));
+            let src = sources.get(..n).unwrap_or(&[]);
+            // The response along the row's own paths to the root: its links are all it reads.
+            let mut span = core::mem::take(&mut t.path);
+            t.span(
+                src.iter().map(|s| match *s {
+                    Source::Link(i, _) | Source::Joint(i, _) => i,
+                }),
+                &mut span,
+            );
+            t.respond(&span, src);
+            t.path = span;
             for s in &row.sides {
                 k += match *s {
                     Side::Body { tree: tt, link, j } if tt == tree => {
@@ -167,7 +200,7 @@ impl Scene<'_> {
                 }
                 let (sources, n) = Self::sources(&row.sides, tree, row.lambda);
                 if let (Some(t), Some(src)) = (self.trees.get_mut(tree), sources.get(..n)) {
-                    t.apply(src);
+                    t.push_impulse(src);
                 }
             }
         }
@@ -190,30 +223,42 @@ impl Scene<'_> {
             }
         }
         for i in first_contact..rows.len() {
-            let Some(row) = rows.get(i) else { continue };
+            let Some(row) = rows.get(i).copied() else { continue };
             if row.mass == 0.0 {
                 continue;
             }
-            let v = self.row_velocity(row);
+            let idle = row.lambda == 0.0 && row.mass.is_nan();
             let new = match row.kind {
                 Kind::Normal { .. } => {
+                    let v = self.row_velocity(&row);
                     // The biased pass reads where the row was built, with its drift; the relaxing one reads the
                     // positions already moved.
                     let s = if bias { row.c } else { self.separation(&row.kind).0 };
                     let (b, soft) = speculative(s, h, bias, contact);
-                    let d = -row.mass * soft.mass_scale * (v + b) - soft.impulse_scale * row.lambda;
+                    // A row with no impulse that its velocity does not close stays at none, whatever its mass.
+                    if idle && v + b >= 0.0 {
+                        continue;
+                    }
+                    let mass = self.mass_of(rows, i);
+                    let d = -mass * soft.mass_scale * (v + b) - soft.impulse_scale * row.lambda;
                     max(row.lambda + d, 0.0)
                 }
                 Kind::Friction { normal, mu, .. } => {
                     let limit = rows.get(normal).map_or(0.0, |n| n.lambda) * mu;
-                    clamp(row.lambda - row.mass * v, -limit, limit)
+                    // Friction with no impulse under a contact that does not push stays at none.
+                    if idle && limit == 0.0 {
+                        continue;
+                    }
+                    let v = self.row_velocity(&row);
+                    let mass = self.mass_of(rows, i);
+                    clamp(row.lambda - mass * v, -limit, limit)
                 }
                 Kind::Limit | Kind::Bounded { .. } | Kind::Equality => continue,
             };
             let delta = new - row.lambda;
             if delta != 0.0 {
-                self.apply_row(row, delta);
-                for t in Self::row_trees(row).into_iter().flatten() {
+                self.apply_row(&row, delta);
+                for t in Self::row_trees(&row).into_iter().flatten() {
                     if let Some(slot) = touched.get_mut(t) {
                         *slot = true;
                     }
@@ -223,7 +268,8 @@ impl Scene<'_> {
                 r.lambda = new;
             }
         }
-        self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_slice()));
+        phase("sweep.blocks", || self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_slice())));
+        self.flush_trees();
     }
 
     /// Keeps each row's impulse for the next substep and step.

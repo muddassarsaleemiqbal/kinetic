@@ -1,0 +1,110 @@
+//! The response along paths must be the whole tree's response, to rounding.
+
+use kn_body::{Pose, Sv};
+use kn_math::{DQuat, DVec3};
+
+use crate::{JointDesc, JointKind, JointPos, Link, LinkDynamics, Parent, Source, Stage, Tree};
+
+/// A free root with two branches: hinges, a slider and ball joints, at various angles.
+fn branched() -> Tree {
+    // (parent, kind, anchor in parent, anchor in child, axis)
+    let joints: [(usize, JointKind, DVec3, DVec3, DVec3); 7] = [
+        (0, JointKind::Hinge { limits: None }, DVec3::new(0.5, 0.0, 0.0), DVec3::new(-0.4, 0.0, 0.0), DVec3::Z),
+        (1, JointKind::Ball, DVec3::new(0.4, 0.0, 0.0), DVec3::new(-0.3, 0.0, 0.0), DVec3::X),
+        (2, JointKind::Slider { limits: None }, DVec3::new(0.3, 0.1, 0.0), DVec3::ZERO, DVec3::new(1.0, 1.0, 0.0)),
+        (0, JointKind::Ball, DVec3::new(-0.5, 0.0, 0.2), DVec3::new(0.0, 0.3, 0.0), DVec3::Y),
+        (4, JointKind::Hinge { limits: None }, DVec3::new(0.0, -0.3, 0.0), DVec3::new(0.0, 0.2, 0.0), DVec3::X),
+        (5, JointKind::Fixed, DVec3::new(0.0, -0.2, 0.0), DVec3::new(0.0, 0.1, 0.0), DVec3::Y),
+        (4, JointKind::Hinge { limits: None }, DVec3::new(0.1, 0.0, 0.0), DVec3::new(-0.2, 0.0, 0.0), DVec3::Y),
+    ];
+    let link = |body: usize, parent: Parent, joint: Option<(usize, JointDesc)>, q: JointPos| Link {
+        body,
+        parent,
+        joint,
+        q,
+        qd: DVec3::new(0.3, -0.2, 0.1) * f(body),
+        pose: Pose::new(DVec3::new(0.0, 2.0, 0.0), DQuat::from_rotation_y(0.3)),
+        mass: 1.0 + f(body),
+        inertia: DVec3::new(0.1, 0.2, 0.3) * (1.0 + f(body)),
+        force: DVec3::ZERO,
+        torque: DVec3::ZERO,
+        v: Sv::ZERO,
+        dyn_: LinkDynamics::default(),
+        rk: Stage::default(),
+    };
+    let mut links = vec![link(0, Parent::Free, None, JointPos::None)];
+    for (k, (parent, kind, a, b, axis)) in joints.into_iter().enumerate() {
+        let q = match kind {
+            JointKind::Hinge { .. } => JointPos::Angle(0.2 * f(k)),
+            JointKind::Slider { .. } => JointPos::Travel(0.05),
+            JointKind::Ball => JointPos::Rot(DQuat::from_rotation_z(0.3)),
+            JointKind::Fixed => JointPos::None,
+        };
+        links.push(link(k + 1, Parent::Link(parent), Some((k, JointDesc::new(kind, a, b, axis))), q));
+    }
+    let mut t =
+        Tree { links, root_w: DVec3::new(0.1, 0.2, -0.3), root_v: DVec3::new(1.0, 0.0, 0.5), ..Tree::default() };
+    t.forward_kinematics(&[]);
+    assert!(t.articulated_body(&[], DVec3::new(0.0, -9.81, 0.0), 1.0 / 240.0));
+    t.refresh_velocities();
+    t
+}
+
+/// A small index as a float.
+fn f(i: usize) -> f64 {
+    f64::from(u32::try_from(i).unwrap_or(0))
+}
+
+fn sources() -> Vec<Source> {
+    vec![
+        Source::Link(3, Sv::new(DVec3::new(0.1, 0.0, 0.3), DVec3::new(2.0, -1.0, 0.5))),
+        Source::Joint(5, DVec3::new(0.7, 0.0, 0.0)),
+        Source::Link(6, Sv::new(DVec3::ZERO, DVec3::new(0.0, 3.0, 0.0))),
+        Source::Link(2, Sv::new(DVec3::new(0.0, 0.2, 0.0), DVec3::new(-1.0, 0.0, 0.0))),
+        Source::Joint(4, DVec3::new(0.1, -0.2, 0.3)),
+        Source::Link(7, Sv::new(DVec3::new(0.0, 0.0, 0.4), DVec3::new(0.5, 0.5, 0.0))),
+    ]
+}
+
+fn close(a: Sv, b: Sv) -> bool {
+    let d = a - b;
+    d.lin.length() + d.ang.length() <= 1e-12 * (1.0 + a.lin.length() + a.ang.length())
+}
+
+#[test]
+fn pushed_impulses_give_the_whole_trees_response() {
+    let mut whole = branched();
+    let mut lazy = whole.clone();
+    for s in sources() {
+        whole.apply(&[s]);
+        lazy.push_impulse(&[s]);
+    }
+    // Read along their paths before the flush, then every link after it.
+    for k in 0..whole.links.len() {
+        let (v, qd) = lazy.velocity_at(k);
+        assert!(close(v, whole.links[k].v), "link {k} read {v:?} against {:?}", whole.links[k].v);
+        assert!((qd - whole.links[k].qd).length() <= 1e-12 * (1.0 + qd.length()), "link {k}'s rate");
+    }
+    lazy.flush();
+    assert!(!lazy.is_pending());
+    assert!(close(lazy.root_sv, whole.root_sv));
+    for (a, b) in lazy.links.iter().zip(&whole.links) {
+        assert!(close(a.v, b.v) && (a.qd - b.qd).length() <= 1e-12 * (1.0 + a.qd.length()));
+    }
+}
+
+#[test]
+fn a_response_over_a_span_matches_the_whole_trees_at_its_links() {
+    let mut whole = branched();
+    let mut part = whole.clone();
+    let src =
+        [Source::Link(3, Sv::new(DVec3::new(0.0, 1.0, 0.0), DVec3::new(0.0, 0.0, 2.0))), Source::Joint(5, DVec3::X)];
+    whole.propagate(&src);
+    let mut span = Vec::new();
+    part.span([3, 5, 7], &mut span);
+    assert_eq!(span, vec![0, 1, 2, 3, 4, 5, 7]);
+    part.respond(&span, &src);
+    for &k in &span {
+        assert!(close(part.links[k].dyn_.dv, whole.links[k].dyn_.dv), "link {k}");
+    }
+}

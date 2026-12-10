@@ -84,6 +84,7 @@ pub struct Row {
     /// when built (a contact's separation), plus the free motion's drift beyond `h J v` on a row touching a tree
     /// that holds forces (`drift.rs`).
     pub(crate) c: f64,
+    /// The effective mass `1 / (J M⁻¹ Jᵀ)` (0 if nothing can move; `NaN` until a pass needs it, `prepare_row`).
     pub(crate) mass: f64,
     /// For a row whose moving sides are all lone bodies (most contacts): each side's tree and its response to a
     /// unit impulse, `M⁻¹ Jᵀ`, so an impulse is applied without the tree's general propagation.

@@ -133,6 +133,10 @@ pub struct LinkDynamics {
     pub dv: Sv,
     /// Scratch: the joint's rate change from a propagated impulse.
     pub dqd: DVec3,
+    /// The joint-space articulated impulse of the impulses pushed and not yet flushed (`sparse.rs`).
+    pub pending_u: DVec3,
+    /// Scratch: marks a link already on a span being gathered (`sparse.rs`); clear between uses.
+    pub mark: bool,
 }
 
 impl Default for LinkDynamics {
@@ -162,6 +166,8 @@ impl Default for LinkDynamics {
             dirty: false,
             dv: Sv::ZERO,
             dqd: DVec3::ZERO,
+            pending_u: DVec3::ZERO,
+            mark: false,
         }
     }
 }
@@ -187,6 +193,12 @@ pub struct Tree {
     pub root_rk: RootStage,
     /// Loop joints' and contacts' forces on its links held through the current substep's free motion, by link.
     pub held: Vec<Held>,
+    /// The free root's articulated impulse of the impulses pushed and not yet flushed (`sparse.rs`).
+    pub pending_root: Sv,
+    /// Whether impulses are pushed and not yet flushed.
+    pub pending: bool,
+    /// Scratch for a path through the tree.
+    pub path: Vec<usize>,
 }
 
 /// A force on a link held through a substep's free motion (see `held.rs` in `kn-constraint`): a loop joint's at a

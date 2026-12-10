@@ -20,6 +20,7 @@ mod response;
 mod rest;
 mod rigid;
 mod rk4;
+mod sparse;
 mod transmitted;
 mod tree;
 

@@ -21,6 +21,7 @@ use crate::Scene;
 use kn_articulation::JointKind;
 use kn_articulation::JointPlace;
 use kn_articulation::JointPos;
+use kn_articulation::Source;
 use kn_body::Pose;
 use kn_body::Sv;
 use kn_math::DVec3;
@@ -54,7 +55,7 @@ impl Scene<'_> {
     }
 
     /// Where an active row's position should be: zero for a coupling, else where its velocity takes it.
-    fn row_target(&self, row: &Row, h: f64) -> Option<f64> {
+    fn row_target(&mut self, row: &Row, h: f64) -> Option<f64> {
         match (row.kind, row.owner) {
             (_, Owner::Coupling(_) | Owner::Loop { .. }) => Some(0.0),
             (Kind::Normal { .. }, _) if row.lambda > 0.0 => Some(row.c + h * self.row_velocity(row)),
@@ -120,24 +121,27 @@ impl Scene<'_> {
             self.project_block(rows, block, h);
         }
         let first = super::solve::first_contact(rows);
-        let targets: Vec<(usize, f64)> = rows
-            .iter()
-            .enumerate()
-            .skip(first)
-            .filter(|(_, r)| r.mass > 0.0)
+        let mut targets: Vec<(usize, f64)> = Vec::new();
+        for (i, r) in rows.iter().enumerate().skip(first) {
             // A row touching a tree that holds forces has its free motion's drift in its biased pass (`drift.rs`);
             // projected through a long chain's response, one row's correction swung the rest of the chain, and the
             // passes diverged.
-            .filter(|(_, r)| !Self::row_trees(r).into_iter().flatten().any(|t| self.holds(t)))
-            .filter_map(|(i, r)| match r.kind {
-                Kind::Normal { .. } => self.row_target(r, h).map(|t| (i, t)),
+            // (A row whose mass was never needed, `NaN`, touches a tree that holds forces.)
+            if r.mass.is_nan() || r.mass <= 0.0 || Self::row_trees(r).into_iter().flatten().any(|t| self.holds(t)) {
+                continue;
+            }
+            let target = match r.kind {
+                Kind::Normal { .. } => self.row_target(r, h),
                 Kind::Friction { normal, mu, .. } => {
                     let pushed = rows.get(normal).map_or(0.0, |n| n.lambda);
-                    sticks(r.lambda, pushed, mu).then(|| (i, r.c + h * self.row_velocity(r)))
+                    sticks(r.lambda, pushed, mu).then(|| r.c + h * self.row_velocity(r))
                 }
                 _ => None,
-            })
-            .collect();
+            };
+            if let Some(t) = target {
+                targets.push((i, t));
+            }
+        }
         for _ in 0..CONTACT_PASSES {
             for &(i, target) in &targets {
                 let Some(row) = rows.get(i).copied() else { continue };
@@ -186,8 +190,35 @@ impl Scene<'_> {
         if !solve_symmetric(&mut sub, &mut y, f) {
             return;
         }
+        // The block's displacements were solved together, from the same responses, so they are applied together:
+        // one pass over each tree for the whole block rather than one for each row.
+        let mut per_tree: Vec<(usize, Vec<Source>)> = Vec::new();
         for ((_, row, _), &yk) in active.iter().zip(&y) {
-            self.displace_row(row, yk);
+            if row.fast[0].is_some() {
+                self.displace_row(row, yk);
+                continue;
+            }
+            for tree in Self::row_trees(row).into_iter().flatten() {
+                let (sources, m) = Self::sources(&row.sides, tree, yk);
+                let k = match per_tree.iter().position(|(t, _)| *t == tree) {
+                    Some(k) => k,
+                    None => {
+                        per_tree.push((tree, Vec::new()));
+                        per_tree.len() - 1
+                    }
+                };
+                if let Some((_, list)) = per_tree.get_mut(k) {
+                    list.extend_from_slice(sources.get(..m).unwrap_or(&[]));
+                }
+            }
+        }
+        per_tree.sort_by_key(|(t, _)| *t);
+        let statics = self.statics;
+        for (tree, sources) in per_tree {
+            if let Some(t) = self.trees.get_mut(tree) {
+                let d_root = t.propagate(&sources);
+                t.displace(statics, d_root);
+            }
         }
     }
 }

@@ -6,6 +6,7 @@ use rayon::prelude::*;
 
 use kn_articulation::{drives, sleep};
 use kn_body::Sv;
+use kn_body::profile::phase;
 
 use crate::Scene;
 use crate::block::Block;
@@ -62,20 +63,22 @@ impl Scene<'_> {
     /// One substep. The packed solver (lone bodies' contacts) and the general one (every other row) take turns in
     /// each pass; the bodies they share are handed across between them (see `lone.rs`).
     pub fn substep_once(&mut self, h: f64, first: bool, last: bool) {
-        self.integrate_trees(h);
+        phase("sub.free", || self.integrate_trees(h));
         self.lone_free(h);
         // The rows' buffer is kept from substep to substep: growing a new one each time left the allocator
         // holding every discarded block (macOS keeps freed large blocks resident), 1.4 GB for 1,000 boxes.
         let mut rows = core::mem::take(self.row_buffer);
-        self.build_rows(&mut rows);
-        for row in &mut rows {
-            self.prepare_row(row);
-        }
-        let blocks = self.blocks_for(&rows);
+        phase("sub.rows", || self.build_rows(&mut rows));
+        phase("sub.prepare", || {
+            for row in &mut rows {
+                self.prepare_row(row);
+            }
+        });
+        let blocks = phase("sub.blocks", || self.blocks_for(&rows));
         self.lone_begin(first);
         self.lone_hand_out(true);
-        self.warm_start(&rows);
-        self.sweep(&mut rows, &blocks, true);
+        phase("sub.warm", || self.warm_start(&rows));
+        phase("sub.biased", || self.sweep(&mut rows, &blocks, true));
         self.lone_take_back(true);
         self.lone_push();
         let statics = self.statics;
@@ -87,11 +90,11 @@ impl Scene<'_> {
             }
         }
         self.lone_hand_out(false);
-        self.project(&rows, &blocks, h);
+        phase("sub.project", || self.project(&rows, &blocks, h));
         self.lone_take_back(false);
         self.lone_settle();
         self.lone_hand_out(true);
-        self.sweep(&mut rows, &blocks, false);
+        phase("sub.relax", || self.sweep(&mut rows, &blocks, false));
         self.lone_take_back(true);
         for &ti in &self.lone.general_trees {
             if let Some(t) = self.trees.get_mut(ti)
@@ -107,7 +110,7 @@ impl Scene<'_> {
             if let Some(t) = self.trees.get_mut(ti)
                 && !t.asleep
             {
-                t.keep_momenta(statics, g);
+                phase("sub.momenta", || t.keep_momenta(statics, g));
                 // A state the solve left not finite goes no further: the tree stops where the substep started,
                 // counted, as a failed free motion does (the fuzzer found non-finite velocities read out).
                 if !finite(t) {

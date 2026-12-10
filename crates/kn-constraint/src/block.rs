@@ -87,16 +87,39 @@ impl Scene<'_> {
         groups.into_values().map(|members| self.block_matrix(rows, members)).collect()
     }
 
-    /// A block's `A`: column `j` is every row's velocity change from a unit impulse on row `j`.
+    /// A block's `A`: column `j` is every row's velocity change from a unit impulse on row `j`, each response taken
+    /// over the links on the block's rows' paths to the root alone (`kn-articulation`, `sparse.rs`).
     fn block_matrix(&mut self, rows: &[Row], members: Vec<usize>) -> Block {
         let n = members.len();
         let mut a = vec![0.0; n * n];
+        let mut trees: Vec<usize> = members
+            .iter()
+            .filter_map(|&r| rows.get(r))
+            .flat_map(|r| Self::row_trees(r).into_iter().flatten())
+            .collect();
+        trees.sort_unstable();
+        trees.dedup();
+        let mut spans: Vec<Vec<usize>> = Vec::with_capacity(trees.len());
+        for &tree in &trees {
+            let links = members.iter().filter_map(|&r| rows.get(r)).flat_map(|r| {
+                r.sides.iter().filter_map(move |s| match *s {
+                    Side::Body { tree: t, link, .. } | Side::Dof { tree: t, link, .. } if t == tree => Some(link),
+                    _ => None,
+                })
+            });
+            let mut span = Vec::new();
+            if let Some(t) = self.trees.get_mut(tree) {
+                t.span(links, &mut span);
+            }
+            spans.push(span);
+        }
         for (col, &rj) in members.iter().enumerate() {
             let Some(row_j) = rows.get(rj).copied() else { continue };
             for tree in Self::row_trees(&row_j).into_iter().flatten() {
                 let (sources, k) = Self::sources(&row_j.sides, tree, 1.0);
+                let span = trees.binary_search(&tree).ok().and_then(|i| spans.get(i)).map_or(&[][..], Vec::as_slice);
                 let Some(t) = self.trees.get_mut(tree) else { continue };
-                t.propagate(sources.get(..k).unwrap_or(&[]));
+                t.respond(span, sources.get(..k).unwrap_or(&[]));
                 for (r, &ri) in members.iter().enumerate() {
                     let Some(row_i) = rows.get(ri) else { continue };
                     let dv: f64 = row_i
@@ -122,7 +145,7 @@ impl Scene<'_> {
     }
 
     /// A row's terms for this solve, from its kind, its velocity now and its impulse so far.
-    fn terms(&self, row: &Row, h: f64) -> Terms {
+    fn terms(&mut self, row: &Row, h: f64) -> Terms {
         let v = self.row_velocity(row);
         match row.kind {
             // Rigid: its position is projected exactly after each substep instead (see `Scene::project`).

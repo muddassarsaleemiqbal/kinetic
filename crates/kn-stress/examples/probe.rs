@@ -56,6 +56,10 @@ fn main() {
             );
         }
     }
+    #[cfg(feature = "profile")]
+    for (name, ms, calls) in kn_physics::profile::take() {
+        println!("  {name:<16} {:10.3} ms total, {calls} calls, {:.4} ms a call", ms, ms / f64::from(calls.max(1)));
+    }
     let n = f64::from(steps);
     println!(
         "average {:.3} ms a step (phys {:.3} net {:.3} cpl {:.3}), worst {worst:.3} ms; hash {:016x}",
