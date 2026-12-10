@@ -63,6 +63,8 @@ pub struct Network<S: Scalar> {
     /// Each node's potential; `x[0]` is the reference's zero.
     pub(crate) x: Vec<S>,
     pub(crate) lu: Option<Lu<S>>,
+    /// Each unknown node's shunt to the reference at the last stamp (`gmin` scaled to its diagonal).
+    pub(crate) shunts: Vec<f64>,
     pub(crate) ctx: Ctx,
     pub(crate) lines: Vec<PortLine<S>>,
     pub(crate) report: Report,
@@ -86,6 +88,7 @@ impl<S: Scalar> Network<S> {
             elements: Vec::new(),
             x: vec![S::ZERO],
             lu: None,
+            shunts: Vec::new(),
             ctx: Ctx { dt: Seconds::new(1.0 / 60.0), omega: RadiansPerSecond::ZERO },
             lines: Vec::new(),
             report: Report::default(),
@@ -205,7 +208,7 @@ impl<S: Scalar> Network<S> {
     }
 
     /// The largest conservation error at any node at the last commit, from the elements' own flows at the
-    /// committed potentials (and the `gmin` shunts), as a multiple of the node's domain tolerance: at most 1 when
+    /// committed potentials (and the shunts to the reference), as a multiple of the node's domain tolerance: at most 1 when
     /// converged.
     #[must_use]
     pub fn imbalance(&self) -> f64 {

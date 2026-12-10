@@ -6,6 +6,15 @@ use super::{Network, Report};
 use crate::Scalar;
 use crate::sparse::{Lu, SolveError};
 
+/// Each node's shunt to the reference is its domain's `gmin` plus this fraction of its own diagonal (issue #22).
+/// The factorisation does not pivot, so a part of the network joined to the reference only by its shunts (an
+/// unearthed generator and a delta primary, a closed loop of pipe behind shut valves) ends on a pivot equal to the
+/// sum of its shunts plus the elimination's rounding, of order ε times its largest conductance (Higham, *Accuracy
+/// and Stability of Numerical Algorithms*, 2nd ed., theorem 9.3). A fixed `gmin` of 1e-12 S is no larger than the
+/// rounding behind a closed breaker's 2e4 S, and the pivot came out exactly zero; a shunt of 1e-10 of the node's
+/// own conductance stays six orders above it, and lets through at most a ten-billionth of the node's current.
+const SHUNT_PER_DIAGONAL: f64 = 1e-10;
+
 /// Step fractions tried by the line search.
 const FRACTIONS: [f64; 6] = [1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125];
 
@@ -48,8 +57,9 @@ impl<S: Scalar> Network<S> {
                 }
             }
         }
-        for ((s, &xi), d) in sums.iter_mut().zip(x).zip(&self.domains).skip(1) {
-            *s += S::real(d.gmin()) * xi;
+        for (i, ((s, &xi), d)) in sums.iter_mut().zip(x).zip(&self.domains).enumerate().skip(1) {
+            let shunt = self.shunts.get(i - 1).copied().unwrap_or_else(|| d.gmin());
+            *s += S::real(shunt) * xi;
         }
         sums
     }
@@ -68,6 +78,7 @@ impl<S: Scalar> Network<S> {
     fn stamp(&mut self, lu: &mut Lu<S>) -> Vec<S> {
         lu.clear();
         let mut b = vec![S::ZERO; lu.len()];
+        let mut diag = vec![S::ZERO; lu.len()];
         let (mut v, mut f, mut j) = (Vec::new(), Vec::new(), Vec::new());
         for e in &self.elements {
             let t = e.terminals();
@@ -90,14 +101,22 @@ impl<S: Scalar> Network<S> {
                     if col.0 != 0 {
                         lu.add(row.0 - 1, col.0 - 1, jrc);
                     }
+                    if col.0 == row.0
+                        && let Some(d) = diag.get_mut(row.0 - 1)
+                    {
+                        *d += jrc;
+                    }
                 }
                 if let Some(bi) = b.get_mut(row.0 - 1) {
                     *bi += rhs;
                 }
             }
         }
-        for (i, d) in self.domains.iter().enumerate().skip(1) {
-            lu.add(i - 1, i - 1, S::real(d.gmin()));
+        self.shunts.clear();
+        for (i, (d, y)) in self.domains.iter().skip(1).zip(&diag).enumerate() {
+            let shunt = d.gmin() + SHUNT_PER_DIAGONAL * y.magnitude();
+            self.shunts.push(shunt);
+            lu.add(i, i, S::real(shunt));
         }
         b
     }
@@ -114,10 +133,14 @@ impl<S: Scalar> Network<S> {
     }
 
     fn iterate(&mut self, lu: &mut Lu<S>, nonlinear: bool, report: &mut Report) -> Result<(), SolveError> {
-        let mut r0 = if nonlinear { self.scaled_residual(&self.x) } else { f64::INFINITY };
+        let mut r0 = f64::INFINITY;
         for it in 1..=self.settings.max_iterations {
             report.iterations = it;
             let mut b = self.stamp(lu);
+            if it == 1 && nonlinear {
+                // The starting residual, with the shunts this stamp set.
+                r0 = self.scaled_residual(&self.x);
+            }
             lu.factor()?;
             lu.solve(&mut b);
             if !nonlinear {

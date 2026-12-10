@@ -64,3 +64,18 @@ fn the_governor_meets_iso_8528_5_class_g2_on_a_load_step() {
     assert!(last_out <= 5.0, "back in band only after {last_out:.2} s");
     assert!((after / SPEED - 1.0).abs() < 0.015, "not back at speed");
 }
+
+/// Issue #22: the set standing (its shaft asleep at exactly 0 Hz, the unearthed generator side held to earth only
+/// by its shunts) and then started must solve every step.
+#[test]
+fn the_bench_solves_every_step_standing_and_started() {
+    let (mut world, mut ac) = bench();
+    for i in 0..(240 * 30) {
+        if i == 240 * 13 {
+            ac.key(KeyCode::KeyG);
+        }
+        step(&mut world, &mut ac);
+    }
+    assert_eq!(ac.run.failures, 0);
+    assert!((ac.speed(&world) / SPEED - 1.0).abs() < 0.015, "not at speed");
+}
