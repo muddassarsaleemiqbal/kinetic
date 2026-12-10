@@ -582,3 +582,45 @@ toggled every step) failed to converge on 83 % of its steps and took 93 ms a ste
 Scene C after both: 17.3 ms a step against 0.5 ms, every solve converged (load about 2). The rest is each closing
 switch making the whole network iterate about ten times: the next lever is to solve each connected component on its
 own (the zones meet only at the reference), so a switch iterates its zone alone.
+
+## 12. Core stress gate: the baseline (2026-12-10)
+
+`just stress all 1,2,4,8 120 60` at commit bd8d600: 120 frames a run, each run cut at 60 s of wall clock (a cut frame
+counted at its steps' mean), ten threads; the load 9.0 before (the owner's ffmpeg on one core, and the build just
+finished) and 3.6 after. One run, not interleaved: the slow scenes take up to ten minutes a frame. The figures are
+the simulation's time (world and networks), not drawing. The budgets are plan section 17.3's, at scale 1.
+
+| Scene | Size at x1 | Measured at x1 | Budget | x2 | x4 | x8 |
+| --- | --- | --- | --- | --- | --- | --- |
+| A machine | 996 bodies, 1,012 joints (17 loops), 304 nodes | frame 3,629 ms, worst 4,145 | 1 / 2 ms | 10,146 | 24,583 | 112,915 |
+| B fleet | 19,920 bodies, 20 networks | frame 42,554 ms | 6 / 9 ms | 84,308 | 164,651 | 312,528 |
+| B pickups | 14,600 bodies, 31,093 nodes in 100 networks | frame 630 ms, worst 822 | 6 / 9 ms | 1,082 | 1,687 | 2,436 |
+| C harness | 10,623 nodes, 15,067 elements | network step 18.4 ms; hitch 145 ms | 0.5; 16.7 ms | 38.0 | 78.0 | 164.8 |
+| D grid | 20,628 nodes (5,000 buses), 10,308 elements | network step 6.5 ms; hitch 24 ms | 1; 16.7 ms | 17.4 | 52.9 | 198.4 |
+| E hydraulics | 84 bodies, 637 nodes, 1,682 elements | network step 0.77 ms | 0.3 ms | 2.14 | 6.18 | 20.4 |
+| F everything | 21,000 bodies, 38,272 nodes, 24 networks | frame 39,937 ms | 8 / 12; 16.7 ms | 78,096 | 154,833 | 314,026 |
+| G collapse | 1,940 members | frame 7.96 ms, worst 17.9 | 6; 33 ms | 10.5 | 18.2 | 41.9 |
+| H pile | 10,000 boxes | world step 1.80 ms, worst 5.90 | 4 / 8 ms | 3.80 | 7.66 | 16.1 |
+
+Only H meets its budget at x1. Scaling x8/x1: A 31, fleet 7.3, pickups 3.9, C 9.0, D 30, E 23, F 7.9, G 5.3, H 9.0
+(linear is 8; A, D and E grow faster than their size). Every scene gives the same hash at ten threads and at one.
+Memory: resident 8-74 MB for A, 0.1-1.0 GB for the fleet, 0.6-1.9 GB for the pickups, and at most 1.8 GB for any
+run (the figures are the process's, which keeps the allocator's pages from the runs before); nothing came near the
+12 GB guard.
+
+**Profiles** (`sample`, 12 s, scene at x1, the probe example):
+- **A:** `Tree::propagate` takes 86 % of the busy samples: every row's impulse is propagated through the whole tree
+  (about 3,000 rows and a 1,000-link tree a sweep), then `Tree::apply` 3 %, `forward_kinematics` 3 %, the dense
+  block solve 1.5 %. A also runs 16 substeps a step once its load falls: the winch and the cylinders do not hold it
+  (open), and the rope's links then turn fast.
+- **C:** the Newton line search's `scaled_residual` 33 % (it evaluates every element again for every trial step),
+  the Newton loop 22 %, `pow` in the lamps' filament law 21 %, the sparse factorisation 10 %, clearing buffers 7 %.
+
+**The levers, by measured payoff:**
+1. Physics (A, B, F; 86 % of A): propagate a row's impulse only up its path to the root and read a link's velocity
+   down the path from the root on demand (O(depth) per row instead of O(links)), and split a machine's ropes into
+   trees of their own joined by loops. Then hold A's load so its substeps fall back to one.
+2. Networks (C, D, E): solve each connected component on its own (C's 44 zones meet only at the reference: a
+   closing switch iterates its zone, not 10,000 nodes); reuse the stamp's flows for the residual instead of
+   evaluating every element again; take the lamp's `pow` from a table or its own Newton state.
+3. G: its 1,940-link tree pays the same per-row propagation once its arms break and touch.
