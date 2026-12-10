@@ -1072,10 +1072,60 @@ Profile first (Tracy and the overlay), then fix what the profile shows. The know
 - **Coupling:** the coupling between them is never per element per substep where a block will do.
 - **Data and threads:** data laid out for the cache, and work spread across all cores, deterministically.
 
-### 17.6 In the roadmap
+### 17.6 What "the core" means: everything that simulates (owner, 2026-12-10)
+
+The core is every piece of the game that computes physical behaviour. All of it is finished, stress-tested and
+bug-free before the builder, parts catalogue, body designer, world or gameplay start. Each item gets a lab, a few
+hand-value tests, its monster scene in the stress gate, and the agent player's clean pass.
+
+1. **The three solvers:**
+   - the multibody solver: bodies, joints, contacts, ropes, chains, gears, belts, differentials, structural stress
+     and breakage;
+   - the network solver: DC, three-phase AC with protection, hydraulics, pneumatics for air brakes, fuel, coolant,
+     lubrication, heat, and the data bus's timing;
+   - terrain and ground: a deformable height field with materials, terramechanics, digging, ruts, snow and mud.
+2. **Contact models on those solvers:** tyres (brush model with pressure, temperature, wear and puncture), tracks,
+   and rail wheel-to-rail contact.
+3. **Machines:**
+   - engines: the per-cylinder combustion cycle, turbocharger, cold start and governor;
+   - electric motors and generators;
+   - the drivetrain: clutches, gearboxes, torque converters and differentials as solver joints;
+   - batteries.
+4. **Air and water:**
+   - aerodynamics per surface: wings, blade-element rotors and drawn bodies;
+   - buoyancy from a hull's immersed volume, waves, propellers and rudders.
+5. **Damage and wear:** soft-body panels and frames dented by the structure's own stresses; parts breaking at real
+   strengths; wear at real rates.
+6. **Weather's effect on the physics:** wind on surfaces; wet, icy and snowy grip; temperature in engines and
+   batteries.
+7. **The person's body:** walking, climbing and reaching, as a physical body.
+8. **Level of detail:** full, reduced and statistical simulation, with energy and state conserved when switching.
+9. **The core's machinery:**
+   - the fixed step;
+   - determinism at any thread count;
+   - one `teleport`;
+   - saving and restoring the simulation's full state;
+   - the performance overlay;
+   - the flow view and point-and-read, and moving parts drawn from the solver's own values;
+   - the agent player.
+
+**Not the core** (built on it afterwards): the parts catalogue, builder and body designer; rendering and graphics;
+sound synthesis; in-game computers; the world, traffic and infrastructure; gameplay.
+
+### 17.7 In the roadmap
 
 - **Phase 1:** the stress gate for the physics and network solvers is run now, before terrain.
 - **Terrain (Phase 1c):** it is built against its own monster scenes from the start: an excavator digging a 100 m
   trench, and 100 vehicles in mud.
-- **Before Phase 2:** the whole gate is run once more across all three solvers together.
+- **Phase 1 grows** to cover every item in 17.6, in this order:
+  1. physics and networks gate;
+  2. terrain;
+  3. tyres, tracks and rail;
+  4. machines;
+  5. air and water;
+  6. damage and wear;
+  7. weather's effects;
+  8. the person's body;
+  9. level of detail.
+- **Before Phase 2:** the whole gate is run once more across the entire core.
 
