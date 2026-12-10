@@ -29,7 +29,7 @@ tell-tale `indicator_lamp` in `controls.md`.
   repeater, number plate lamp, LED work lamp 2,500 lm, dome lamp, aviation position lights red, green and white, strobe,
   landing lamp, marine masthead light.
 - **Options:** washer jet; heated lens (LED headlamps clear snow poorly without one); integrated indicator; customised
-  graphics (drawn light guide paths).
+  graphics (drawn light guide paths); the bulbs in its sockets, chosen as **service inserts** from `emitter`.
 - **Interfaces:** `M-BOLT` or clips to an opening; `E-CONN` per function; levelling actuator.
 - **Simulation:**
   - light output from each emitter's current and temperature; filament bulbs dim with voltage, LEDs hold until their
@@ -56,7 +56,10 @@ tell-tale `indicator_lamp` in `controls.md`.
 - **Simulation:** filament resistance cold and hot (inrush), light output and colour by voltage, filament life by
   voltage and shock; LEDs' junction temperature and lumen depreciation.
 - **Look:** filament glow at its temperature; LEDs as point emitters.
-- **Use:** blown bulbs replaced by hand.
+- **Use:** blown bulbs replaced by hand. A replaceable light source is a **service insert** of its `lamp`: chosen on the
+  lamp's card in the builder (category, long-life or high-output version, colour temperature; a long-life bulb lasts
+  about twice as long with less light, a high-output one gives more light and lasts about half as long) and carried
+  as a spare. LEDs fixed on a board are inside the lamp and are not inserts.
 - **Vehicles:** every vehicle, W.
 - **Phase:** 2 A.
 

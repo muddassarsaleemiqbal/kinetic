@@ -12,7 +12,11 @@ The family ids are those in the category files; a validator script checks that e
 
 ## Pickup (PU)
 
-A full-size crew-cab pickup, 4 × 4, 5.3 L V8 petrol, 6-speed automatic, 12 V. Kerb mass about 2,350 kg; towing 3.5 t.
+A full-size crew-cab pickup, 4 × 4, 3.0 L inline-six turbo-diesel (205 kW, 600 N·m), 10-speed automatic, 12 V
+(owner, 2026-12-11: the Pickup is a diesel). Kerb mass about 2,450 kg (about 100 kg more than the petrol V8 it
+replaced: the turbo, intercooler, EGR, aftertreatment and DEF), gross 3,400 kg. Towing 4.5 t with an electrically
+braked trailer and 3.5 t with an overrun-braked one (the trailer below, the limit for overrun brakes under UN ECE R13),
+gross combination 7.9 t.
 
 - **Frame and body**
   - Ladder frame: `chassis_rail` ×2 (boxed C 230 × 75 × 4 mm front, open C rear, S420), `cross_member` ×6, body and
@@ -25,84 +29,108 @@ A full-size crew-cab pickup, 4 × 4, 5.3 L V8 petrol, 6-speed automatic, 12 V. K
     tandem), `washer_system`.
   - Load bed: `panel_skin` (bed sides, floor 1.7 m long), `closure_panel` (tailgate with `gas_strut_stay` damper),
     `load_restraint` (bed tie-downs ×4), `trim_panel` (bed liner).
-  - Front end: `bumper_beam` (front and rear), `grille_vent`, `plate_marking` ×2, `shield` (skid plate, fuel tank
-    guard), `recovery_point` ×2, `step` (side steps ×2).
+  - Front end: `bumper_beam` (front and rear), `grille_vent` (with an `air_damper` active shutter that opens for the
+    intercooler when towing), `plate_marking` ×2, `shield` (skid plate, fuel tank guard), `recovery_point` ×2, `step`
+    (side steps ×2).
 - **Powertrain**
-  - Engine (sub-assembly "5.3 L V8"): `engine_piston` (90° V8, 96 × 92 mm, 10.5:1, pushrod two-valve, port injection,
-    aluminium block), `intake_manifold` (composite, long runners), `throttle_body` (80 mm,
-    electronic), `fuel_injectors` ×8 (port, 4 bar), `ignition` (coil-on-plug ×8), `exhaust_manifold` ×2,
-    `flywheel` (flexplate), `starter_motor` (12 V 1.7 kW), `alternator_vehicle` (12 V 220 A), `belt_drive`
-    (serpentine: alternator, water pump, A/C compressor, idler and tensioner), `pump_liquid` (belt water pump),
-    `thermostat` (82 °C), `filter` (spin-on oil), `air_filter` (dry panel) with `duct` (intake with resonator),
-    `mount_isolator` ×2 (hydraulic engine mounts), `controller` (engine control unit with its program),
-    `sensor_position` (crank, cam ×2, throttle, pedal), `sensor_pressure` (manifold), `sensor_temperature`
-    (coolant, intake), `sensor_gas` (oxygen sensors ×4), `sensor_flow` (mass air flow).
-  - Exhaust: `exhaust_pipe` (dual down-pipes into a single 76 mm system), `aftertreatment` (three-way catalysts ×2),
-    `silencer`, `route_support` hangers.
-  - Cooling: `heat_exchanger_finned` (radiator 700 × 500 × 32 mm; transmission oil cooler in its tank),
-    `fan` (500 mm viscous), `hose` (coolant), `tank_liquid` (expansion tank).
-  - Fuel: `tank_liquid` (98 L, HDPE, drawn between the rails), `pump_liquid` (in-tank module 4 bar), `filler_neck`
-    (petrol, ISO 9158), `tube` (fuel and vapour lines), `filter` (inline fuel), `valve_line` (purge valve) with
-    `sensor_level` (sender).
+  - Engine (sub-assembly "3.0 L I6 TD"): `engine_piston` (I6, 84 × 90 mm, 2,993 cm³, 16:1, DOHC four-valve, compacted
+    graphite iron block and aluminium head, chain-driven cams; 205 kW at 3,750 rpm, 600 N·m from 1,500 to 2,750 rpm),
+    `turbocharger` (variable geometry, electric vane actuator, water-cooled centre housing), `heat_exchanger_finned`
+    (air-to-air intercooler ahead of the radiator) with `hose` and `duct` charge pipes, `intake_manifold` (swirl flaps,
+    EGR mixer), `throttle_body` (diesel intake throttle), `valve_line` (EGR valve) with `heat_exchanger_liquid` (EGR
+    cooler with bypass) and `tube`, `injection_pump` (2,500 bar rail pump, chain-driven), `fuel_injectors` ×6 (piezo,
+    on a rail with its pressure sensor), `starting_aid` (ceramic glow plugs ×6 with their glow control module),
+    `exhaust_manifold` (pulse-split into the turbine), `flywheel` (flexplate with trigger teeth), `starter_motor` (12 V
+    2.2 kW), `alternator_vehicle` (12 V 250 A), `belt_drive` (8PK serpentine: alternator, water pump, A/C compressor,
+    idler and tensioner), `pump_liquid` (belt water pump), `thermostat` (88 °C), `filter` (cartridge oil),
+    `air_filter` (dry cylindrical) with `duct` (intake with resonator), `mount_isolator` ×2 (hydraulic engine mounts),
+    `controller` (engine control unit with its program: fuelling, boost, EGR, glow, DPF regeneration and DEF dosing),
+    `sensor_position` (crank, cam, pedal, EGR valve, turbine vanes), `sensor_pressure` (boost, rail, DPF differential,
+    exhaust back pressure), `sensor_temperature` (coolant, intake, exhaust ×4), `sensor_gas` (NOx ×2, wideband oxygen,
+    particulate), `sensor_flow` (mass air flow).
+  - Exhaust and aftertreatment (sub-assembly "diesel aftertreatment set"): `exhaust_pipe` (89 mm), `aftertreatment`
+    (DOC and DPF close behind the turbine, then the DEF doser and mixer, SCR and ammonia slip catalyst underfloor),
+    `tank_liquid` (DEF 21 L, HDPE, heated, with a level and quality `sensor_level`), `pump_liquid` (DEF supply
+    module), `hose` (heated DEF line), `filler_neck` (DEF, ISO 22241-4, beside the diesel filler), `silencer`,
+    `route_support` hangers.
+  - Cooling: `heat_exchanger_finned` (radiator 760 × 560 × 36 mm, and a separate transmission oil cooler core),
+    `fan` (550 mm electronically controlled viscous, sized for towing at full load up a grade), `hose` (coolant),
+    `tank_liquid` (expansion tank).
+  - Fuel: `tank_liquid` (98 L diesel, HDPE, drawn between the rails), `pump_liquid` (in-tank lift module 4 bar),
+    `filler_neck` (diesel, ISO 9159, with a misfuel guard), `tube` (feed and return lines), `filter` (4 μm fuel
+    element with a water-separating stage, drain and water-in-fuel sensor), `starting_aid` (250 W fuel filter heater,
+    so diesel does not wax in the cold), `sensor_level` (sender). A diesel has no evaporative purge system.
 - **Driveline**
-  - `torque_converter` (300 mm, lock-up), `gearbox_planetary_auto` (6-speed, 4.03 to 0.67:1), `controller`
-    (transmission control program), `stalk` (column selector).
+  - `torque_converter` (300 mm, lock-up, low-stall curve for the diesel's torque), `gearbox_planetary_auto` (10-speed,
+    4.70 to 0.64:1, rated about 1,000 N·m input), `controller` (transmission control program with a tow-haul mode),
+    `stalk` (column selector).
   - `transfer_case` (part-time, chain drive, 1.00 and 2.64:1, electric shift motor `actuator_electric`).
   - `shaft` ×2 (front and rear prop shafts) with `universal_joint` ×4 and a slip spline.
-  - Front axle (sub-assembly): `differential` (open, 3.42:1 in its carrier on the frame), `cv_joint` ×4, `shaft` ×2
+  - Front axle (sub-assembly): `differential` (open, 3.55:1 in its carrier on the frame), `cv_joint` ×4, `shaft` ×2
     (half shafts), `actuator_electric` (axle disconnect).
-  - Rear axle (sub-assembly): `axle_beam` (banjo housing, 3.42:1 `differential` with clutch-type limited slip),
+  - Rear axle (sub-assembly): `axle_beam` (banjo housing, 3.55:1 `differential` with clutch-type limited slip),
     `shaft` ×2 (semi-floating axle shafts), `bearing_rolling` ×2.
 - **Chassis**
   - Front suspension: `control_arm` ×4 (upper and lower, SLA), `knuckle` ×2, `ball_joint` ×4, `bushing_elastomer`,
-    `coil_spring` ×2, `damper` ×2, `anti_roll_bar` with links (`linkage_rod`), `bump_stop` ×2.
-  - Rear suspension: `leaf_spring` ×2 (multi-leaf, 1.5 m, shackled), `damper` ×2, `bump_stop` ×2.
+    `coil_spring` ×2 (rated for the diesel's front axle load of about 1,400 kg), `damper` ×2, `anti_roll_bar` with
+    links (`linkage_rod`), `bump_stop` ×2.
+  - Rear suspension: `leaf_spring` ×2 (multi-leaf, 1.5 m, shackled, with a helper leaf for towing), `damper` ×2,
+    `bump_stop` ×2.
   - Steering: `steering_rack` (electric assist, motor on the rack), `steering_column` (tilt and telescopic, collapsing),
     `universal_joint` ×2, `steering_linkage` (tie rods), `steering_wheel` (with airbag).
   - Wheels: `tyre` ×5 (LT275/65R18, one spare), `wheel_rim` ×5 (18 × 8, 6 × 139.7), `wheel_hub` ×4 (front unit
     bearings, rear on the axle shafts), `sensor_speed` ×4.
   - Brakes: `brake_disc` ×4 (front 345 × 32 mm vented, rear 345 × 22 mm), `brake_caliper` ×4 (twin-piston front,
     single rear), `brake_drum` ×2 (drum-in-hat park brakes), `control_cable` (park), `pedal` ×2 (accelerator by
-    wire, brake), `master_cylinder` (tandem), `brake_booster` (vacuum, fed from the intake manifold), `abs_modulator` (with stability control program), `tube` (brake pipe
-    4.75 mm), `hose` (brake hoses ×4).
+    wire, brake), `master_cylinder` (tandem), `brake_booster` (electromechanical: a diesel's intake has no useful
+    vacuum), `abs_modulator` (with stability control and trailer sway programs), `tube` (brake pipe 4.75 mm), `hose`
+    (brake hoses ×4).
 - **Electrical**
-  - `battery_lead_acid` (12 V 80 Ah, EN 50342 H7), `cable` (starter and alternator feeds 25 to 35 mm², harness),
-    `cable_terminal`, `connector`, `harness_covering`, `route_support`, `fuse` (blade and maxi), `relay`,
-    `distribution_box` ×2 (under bonnet and cabin), `earthing` (body and engine straps), `busbar_strap`.
+  - `battery_lead_acid` (12 V 95 Ah AGM, EN 50342 H8, for the diesel's cranking and glow load), `cable` (starter and
+    alternator feeds 35 mm², harness), `cable_terminal`, `connector`, `harness_covering`, `route_support`, `fuse`
+    (blade and maxi; a 100 A strip fuse for the glow control), `relay`, `distribution_box` ×2 (under bonnet and
+    cabin), `earthing` (body and engine straps), `busbar_strap`.
   - Controllers on two CAN buses (`D-CAN` via `cable`): engine, transmission, body, ABS, airbag, cluster, steering,
     with `bus_device` (gateway) and the diagnostic `connector` (SAE J1962).
   - Lighting: `lamp` (headlamps LED with low, high, position and turn; tail lamps with stop, tail, turn, reverse;
-    high-mounted stop; plate; cab marker lamps ×5 roof), `emitter` (cabin lights), `indicator_lamp` (cluster tell-tales).
-  - Towing: `tow_hitch` (receiver with 50 mm ball mount), `connector_power` (13-pin trailer socket, `E-TRL`),
-    `controller` (trailer brake controller program for electric trailer brakes).
+    high-mounted stop; plate; cab marker lamps ×5 roof), `emitter` (cabin lights), `indicator_lamp` (cluster tell-tales,
+    including glow, DPF and DEF).
+  - Towing: `tow_hitch` (receiver with 50 mm ball mount, rated 4.5 t), `connector_power` (13-pin trailer socket,
+    `E-TRL`), `controller` (trailer brake controller program for electric trailer brakes).
   - Audible: `audible_warning` (horns ×2, chimes).
 - **Cab interior**
   - `seat` ×2 front (40/20/40 bench with fold-down centre), `seat` (rear 60/40 bench), `seat_belt` ×6,
     `airbag_module` ×6 (front, curtains, seat), `trim_panel` (dashboard shell, door cards, headliner, carpet),
     `vent_outlet` ×6, `interior_fitting` (visors, grab handles, mirror).
   - Controls: `screen` ×2 (12.3 in driver display, 13.4 in centre), `stalk` ×2 (lights and indicators, wipers),
-    `rotary_control` (4WD mode, lights), `push_button` (hazard, start), `toggle_switch` (windows ×4, mirrors).
+    `rotary_control` (4WD mode, lights), `push_button` (hazard, start, tow-haul, exhaust brake), `toggle_switch`
+    (windows ×4, mirrors).
   - HVAC (sub-assembly): `blower`, `heat_exchanger_finned` (heater core, evaporator), `air_damper` ×4 (blend, mode,
     recirculation), `actuator_electric` ×4, `duct`, `ac_compressor` (belt, 160 cm³), `heat_exchanger_finned`
-    (condenser), `refrigerant_component` (expansion valve, receiver-drier), `hose` (refrigerant).
-- **Carried**: `jack`, `tyre_tools`, `safety_equipment` (warning triangle).
+    (condenser), `refrigerant_component` (expansion valve, receiver-drier), `hose` (refrigerant), `heater_electric`
+    (1 kW PTC: an efficient diesel warms the cabin slowly).
+- **Carried**: `jack`, `tyre_tools`, `safety_equipment` (warning triangle), `portable_container` (DEF jug).
 
 **Swaps.**
 
-1. *Bigger engine:* a 6.2 L V8 is the same `engine_piston` family with 103.25 × 92 mm. It fits the same bell housing
-   (SAE J617 pattern), the same flexplate pattern and the same mounts; the radiator core grows by 40 mm (stretch),
-   injectors grow (flow), the converter changes stall (parameter). The validator re-checks the gearbox's torque rating
-   (the 6-speed's limit is shown); a heavier automatic module is offered if exceeded.
-2. *Manual instead of automatic:* remove `torque_converter`, `gearbox_planetary_auto` and its controller; fit `flywheel`
-   (dual-mass), `clutch_friction` (280 mm, hydraulic release with `master_cylinder` and slave cylinder
-   `cylinder_hydraulic`), `gearbox_layshaft` (6-speed); the bell housing pattern matches, the column stalk is replaced
-   by a `lever` on the tunnel, and the clutch `pedal` is added. The prop shaft length changes (stretch).
-3. *Another axle ratio:* 3.42:1 to 3.73:1 is a parameter of the rear and front `differential`s (both must match; the
+1. *More output:* the same `engine_piston` with a larger `turbocharger` frame and more fuelling (parameters and the
+   engine program). The validator shows BMEP and peak cylinder pressure against the family's limits, the 10-speed's
+   1,000 N·m rating, the converter's capacity, and whether the radiator and intercooler still hold temperature at the
+   full towing load up a 7 % grade; the EGR and DEF dosing follow through the programs.
+2. *Petrol V8 instead of diesel:* the 5.3 L V8 preset of `engine_piston` with `ignition` (coil-on-plug ×8),
+   `throttle_body` (80 mm), port `fuel_injectors` ×8, `exhaust_manifold` ×2 and three-way catalysts (`aftertreatment`
+   ×2); out go the turbo, intercooler, EGR valve and cooler, rail pump, glow plugs, fuel heater, DPF, SCR, DEF tank,
+   pump and filler. The fuel `filler_neck` becomes ISO 9158 and a purge `valve_line` and canister join the tank. The
+   10-speed fits the V8 through its bell housing variant (a parameter) or an `adapter_mech` plate. The kerb mass falls
+   about 100 kg; the brake booster can stay electromechanical. The validator recomputes the towing rating from the
+   torque curve, gearing and cooling: about 3.5 t.
+3. *Manual instead of automatic:* remove `torque_converter`, `gearbox_planetary_auto` and its controller; fit `flywheel`
+   (dual-mass), `clutch_friction` (300 mm), `clutch_actuator` (hydraulic concentric slave) fed by a `master_cylinder`,
+   and `gearbox_layshaft` (6-speed light-truck manual, rated about 650 N·m, checked against the engine's 600 N·m); the
+   bell housing pattern matches, the column stalk is replaced by a `lever` on the tunnel, and the clutch `pedal` is
+   added. The prop shaft length changes (stretch). The towing rating is re-checked for clutch heat on a hill start.
+4. *Another axle ratio:* 3.55:1 to 3.73:1 is a parameter of the rear and front `differential`s (both must match; the
    validator refuses a mismatch with the transfer case locked).
-4. *Diesel conversion:* a 3.0 L I6 turbo-diesel `engine_piston` with `turbocharger`, `fuel_injectors` (common rail),
-   `injection_pump` (rail pump), `starting_aid` (glow plugs), `aftertreatment` (oxidation catalyst, DPF, SCR with a
-   urea `tank_liquid` and `filler_neck`); the bell housing pattern is changed with an `adapter_mech` or a matching
-   gearbox front.
 5. *Lift kit:* longer `coil_spring`s, `damper`s, a front diff drop `bracket`, longer brake `hose`s; the CV angle limit
    is checked and shown.
 
@@ -120,7 +148,8 @@ an 8-speed automatic driving the front wheels, a 120 kW electric rear axle, 18 k
   `bumper_beam` ×2, `grille_vent` (with `air_damper` active shutter), `seal_profile`, `handle_lock` (flush, with
   `actuator_electric`), `plate_marking`.
 - **Engine** (sub-assembly "2.5 L I4 hybrid"): `engine_piston` (I4, 87.5 × 103.5 mm, 14:1, Atkinson valve timing,
-  direct and port injection), `intake_manifold`, `throttle_body`, `fuel_injectors` ×8, `ignition`, `exhaust_manifold`
+  direct and port injection), `intake_manifold`, `throttle_body`, `injection_pump` (petrol direct, 350 bar),
+  `fuel_injectors` ×8, `ignition`, `exhaust_manifold`
   (integrated in head option), `flywheel` (light, with damper), `pump_liquid` (electric water pump), `thermostat`
   (map-controlled), `filter`, `air_filter`, `duct`, `aftertreatment` (close-coupled catalyst, particulate filter),
   `exhaust_pipe`, `silencer` ×2, `mount_isolator` ×3, `controller`. No starter motor: the P1 starts it.
@@ -163,41 +192,65 @@ an 8-speed automatic driving the front wheels, a 120 kW electric rear axle, 18 k
 
 ## Sports car (SC)
 
-A two-seat mid-engined coupé: 4.0 L twin-turbo V8, 7-speed dual-clutch, rear-wheel drive. Kerb mass about 1,450 kg.
+A two-seat front-engined grand tourer in the classic layout (owner, 2026-12-11): a 4.0 L twin-turbo V8 mounted
+front-mid, wholly behind the front axle line; a carbon prop shaft in a torque tube to a rear 7-speed dual-clutch
+transaxle; rear-wheel drive. 450 kW and 750 N·m. Kerb mass about 1,600 kg (more than a mid-engined car of the same
+power: the torque tube and the longer body), with 49:51 front to rear weight distribution, which puts the heavy
+masses between the axles and evens the tyres' load front and rear.
 
-- **Structure and body**: aluminium `shell_frame` (bonded and riveted tub, `extrusion` sills, `body_member` crash
-  structures), `subframe` (rear, carrying engine and gearbox), carbon `panel_skin` (roof, bonnet), `closure_panel` ×4
-  (doors, front lid, engine cover with `glazing`), `glazing` (windscreen, side glass), `wing` (rear wing with an
-  active `control_surface` flap and `actuator_electric`), `grille_vent` (side intakes, ducted), `mirror` ×2,
-  `wiper_system` (single arm), `bumper_beam` ×2 (aluminium, crash cans).
-- **Engine** (sub-assembly "4.0 L V8 TT"): `engine_piston` (flat-plane V8, 86 × 86 mm, 9.4:1, DOHC four-valve, direct
-  injection, dry sump), `turbocharger` ×2 (twin-scroll, inside the V), `heat_exchanger_finned` ×2 (charge-air
-  coolers, water-to-air with a `pump_liquid` circuit option), `intake_manifold`, `throttle_body` ×2, `fuel_injectors`
-  ×8, `ignition`, `exhaust_manifold` ×2 (integrated with the turbine housings), `flywheel` (dual-mass),
-  `starter_motor`, `alternator_vehicle`, `pump_liquid` ×3 (water, auxiliary), `tank_liquid` (dry sump oil tank),
-  `filter`, `air_filter` ×2, `controller`.
-- **Driveline**: `clutch_wet` ×2 (dual clutch), `gearbox_layshaft` (7-speed dual-clutch, transaxle with
-  `differential` electronically locked), `cv_joint` ×4, `shaft` ×2.
-- **Exhaust**: `exhaust_pipe` (with bypass `valve_line`), `aftertreatment` (catalysts and particulate filters ×2),
-  `silencer`.
+- **Structure and body**: aluminium spaceframe (`shell_frame` bonded and riveted, `extrusion` sills and the central
+  tunnel that carries the torque tube, `body_member` front and rear crash structures), `subframe` ×2 (front, carrying
+  the engine and the front suspension; rear, carrying the transaxle and the rear suspension), aluminium `panel_skin`
+  (wings, doors), carbon `panel_skin` (roof), `closure_panel` ×4 (doors, a long front-hinged bonnet, boot lid),
+  `glazing` (windscreen, side glass, rear screen), `wing` (active rear spoiler in the boot lid's trailing edge, an
+  active `control_surface` with `actuator_electric`), `grille_vent` (front grille, bonnet extraction vents, side vents
+  behind the front wheels, ducted), `mirror` ×2, `wiper_system` (single arm), `bumper_beam` ×2 (aluminium, crash
+  cans).
+- **Engine** (sub-assembly "4.0 L V8 TT front-mid"): `engine_piston` (flat-plane V8, 86 × 86 mm, 9.4:1, DOHC four-valve,
+  direct injection, dry sump so it sits low; 450 kW at 6,750 rpm, 750 N·m from 2,000 to 5,500 rpm; its front cylinders
+  behind the front axle line), `turbocharger` ×2 (twin-scroll, inside the vee), `heat_exchanger_finned` ×2 (water-to-air
+  charge-air coolers in the plenum, on a low-temperature circuit with its `pump_liquid`), `intake_manifold`,
+  `throttle_body` ×2, `injection_pump` ×2 (petrol direct, 350 bar, cam-driven), `fuel_injectors` ×8, `ignition`
+  (coil-on-plug ×8), `exhaust_manifold` ×2 (integrated with the turbine housings), `flywheel` (light, with a torsional
+  damper ahead of the shaft), `starter_motor`, `alternator_vehicle`, `belt_drive`, `pump_liquid` (water), `thermostat`,
+  `tank_liquid` (dry sump oil tank), `filter`, `air_filter` ×2, `mount_isolator` ×2 (active engine mounts),
+  `controller`.
+- **Driveline** (sub-assembly "transaxle drive line"): `shaft` (carbon prop shaft turning at engine speed inside an
+  aluminium torque tube bolted rigidly between the engine's bell housing and the transaxle, on two support bearings),
+  `gearbox_layshaft` (7-speed dual-clutch rear transaxle) with `clutch_wet` ×2 (the dual clutch at the transaxle's
+  front), `gearshift_actuator` (dual-clutch mechatronic unit), `differential` (in the transaxle, electronically
+  controlled clutch limited slip), `heat_exchanger_liquid` (transaxle oil cooler), `cv_joint` ×4, `shaft` ×2 (half
+  shafts).
+- **Exhaust**: `exhaust_pipe` (twin runs beside the tunnel, with bypass `valve_line`s), `aftertreatment` (catalysts and
+  particulate filters ×2), `silencer` (behind the transaxle).
+- **Fuel**: `tank_liquid` (75 L, behind the seats and ahead of the rear axle, so its changing mass sits near the
+  centre), `pump_liquid` (in-tank module), `filler_neck` (petrol, ISO 9158), `tube`, `sensor_level`.
 - **Chassis**: double wishbones at both ends (`control_arm` ×8, `knuckle` ×4, `ball_joint` ×8), `coil_spring` ×4,
-  `damper` ×4 (adaptive), `anti_roll_bar` ×2, `steering_rack`, `tyre` ×4 (245/35ZR20 front, 305/30ZR21 rear),
-  `wheel_rim` ×4 (5 × 112), `brake_disc` ×4 (carbon-ceramic 390 mm option), `brake_caliper`
-  ×4 (six-piston front, four rear), `abs_modulator`, `master_cylinder`, `brake_booster`.
-- **Cooling**: `heat_exchanger_finned` ×3 (front radiators), `fan` ×2 (electric), `duct`.
+  `damper` ×4 (adaptive), `anti_roll_bar` ×2, `steering_rack` (electric assist, ahead of the front axle, clear of the
+  engine), `steering_column`, `tyre` ×4 (245/35ZR20 front, 305/30ZR21 rear), `wheel_rim` ×4 (5 × 112), `brake_disc` ×4
+  (carbon-ceramic 390 mm option), `brake_caliper` ×4 (six-piston front, four rear), `abs_modulator`,
+  `master_cylinder`, `brake_booster`.
+- **Cooling**: `heat_exchanger_finned` ×4 (front radiators: a main core, two side cores and the low-temperature
+  charge-air core), `fan` ×2 (electric), `duct`.
 - **Cabin**: `seat` ×2 (bucket), `seat_belt` ×2, `airbag_module` ×4, `steering_wheel` (with paddle `lever`s ×2),
   `screen` (driver), `trim_panel` (leather, carbon), HVAC sub-assembly.
-- **Electrical**: `battery_lithium` (12 V lithium starter battery variant), harness families, `lamp` (LED headlamps,
-  tail lamps).
+- **Electrical**: `battery_lithium` (12 V lithium starter battery variant, in the boot for balance), harness families,
+  `lamp` (LED headlamps, tail lamps).
 
 **Swaps.**
 
-1. *Manual gearbox:* `clutch_friction` + `gearbox_layshaft` 6-speed transaxle with the same input pattern; a `lever`
-   and a clutch `pedal`.
+1. *Manual transaxle:* `gearbox_layshaft` (6-speed manual rear transaxle) with `clutch_friction` (twin-plate 240 mm)
+   and a `clutch_actuator` (hydraulic concentric slave) at the transaxle's front, so the prop shaft's inertia stays on
+   the engine side of the clutch and the synchros never have to speed it up or slow it down; the `gearshift_actuator`
+   gives way to a `lever` with `control_cable`s to the rear, and a clutch `pedal` with its `master_cylinder` is added.
+   The validator checks the manual's torque rating against the engine's 750 N·m.
 2. *Track tyres and brakes:* slick `tyre`s, `brake_disc` steel with larger `brake_caliper` pads; the brake ducts are
    `duct` modules.
 3. *More boost:* `turbocharger` frame size up; the validator shows the engine's BMEP and peak cylinder pressure
-   against the family's limit, and the clutch packs' torque rating.
+   against the family's limit, and the dual clutch's torque rating in the transaxle.
+4. *2+2 body:* the wheelbase grows by 200 mm; the torque tube and shaft stretch with it, and the validator re-checks the
+   shaft's critical speed against 7,200 rpm (a longer shaft needs a larger diameter or a third support bearing) and
+   shows the new weight distribution.
 
 ## Piston helicopter (HE)
 

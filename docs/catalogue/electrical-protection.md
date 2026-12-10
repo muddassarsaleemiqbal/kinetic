@@ -19,7 +19,8 @@ assemblies built from them (switchboards, distribution boards) are in `ac-power.
 - **Simulation:** element heating by I²t with its melting curve; opens and stays open until replaced; the gap may arc
   at DC; nuisance blowing from undersizing.
 - **Look:** coloured blade with visible element (broken when blown), rating moulded on top.
-- **Use:** pulled with a fuse puller and replaced; checked with a meter.
+- **Use:** pulled with a fuse puller and replaced; checked with a meter. A plug-in fuse is placed in its holder's socket
+  in the builder like a **service insert** (README) and carried as a spare.
 - **Vehicles:** every vehicle, W.
 - **Phase:** 2 A.
 

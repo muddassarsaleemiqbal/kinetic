@@ -45,12 +45,14 @@ compressible-gas elements (plan, 5.2). Air receivers are `pressure_vessel` (`ene
 
 - **Covers:** the valves of air braking systems: dual-circuit foot brake valves, relay valves, quick-release valves,
   hand control valves for spring brakes, trailer control valves, load-sensing valves, ABS modulator valves, levelling
-  valves for air suspension, check and double-check valves; for trains, distributor (control) valves and driver's brake
-  valves.
+  valves for air suspension, check and double-check valves; for trains, distributor (control) valves, driver's brake
+  valves, empty-load changeover and load-sensing valves for wagons, wheel-slide dump valves and passenger emergency
+  brake valves.
 - **Parameters:** function; port sizes (M16 × 1.5, M22 × 1.5); ratios and settings; electrical control (ABS and EBS).
 - **Stretch and snap:** snaps to the function's body sizes.
-- **Presets (16):** foot brake valve, relay valve, quick-release valve, hand control valve, trailer control valve,
-  ABS modulator, levelling valve, double check, train distributor valve, driver's brake valve.
+- **Presets (18):** foot brake valve, relay valve, quick-release valve, hand control valve, trailer control valve,
+  ABS modulator, levelling valve, double check, train distributor valve, driver's brake valve, wagon empty-load valve,
+  passenger emergency brake valve.
 - **Options:** pressure sensor ports.
 - **Interfaces:** `F-AIR` ports; `E-CONN` (electrical versions); linkage (foot and levelling valves).
 - **Simulation:** balances diaphragm and piston forces to meter pressure with real response time (air brakes are slower
@@ -109,13 +111,18 @@ compressible-gas elements (plan, 5.2). Air receivers are `pressure_vessel` (`ene
 ### `valve_pneumatic`: pneumatic solenoid valve
 
 - **Covers:** 2/2, 3/2 and 5/2 solenoid and pilot valves (ISO 5599 and ISO 15407 interfaces), valve islands, air horn
-  valves, cab tilt and seat valves.
+  valves, cab tilt and seat valves, and the air shift valves of manual compound gearboxes: the gear-knob master valve
+  (range and splitter switches), the slave valve on the gearbox that feeds the range cylinder, and the range interlock
+  valve that blocks a range shift while a gear is engaged. Each is a separate unit a mechanic swaps, so they are
+  presets here, not a family of their own.
 - **Parameters:** function; size; voltage; manual override.
 - **Stretch and snap:** snaps to the interface series; islands grow by stations.
-- **Presets (6):** 3/2 solenoid 24 V, 5/2 valve, 4-station island, air horn valve.
+- **Presets (9):** 3/2 solenoid 24 V, 5/2 valve, 4-station island, air horn valve, gear-knob range and splitter valve,
+  range slave valve, range interlock valve.
 - **Options:** none.
 - **Interfaces:** `F-AIR`; `E-CONN`.
-- **Simulation:** switches when its coil is powered; sticks with oily wet air.
+- **Simulation:** switches when its coil or its pilot is powered; sticks with oily wet air; a leaking knob valve lets
+  the splitter drift.
 - **Look:** compact valve with coil and connector.
 - **Use:** none.
 - **Vehicles:** CR, TR.

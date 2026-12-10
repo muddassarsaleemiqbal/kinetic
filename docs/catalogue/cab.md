@@ -98,15 +98,17 @@ belt, and sees out only through placed glazing. Controls are in `controls.md`; h
 ### `interior_fitting`: interior fitting
 
 - **Covers:** sun visors, grab handles, cup holders, storage bins, cargo hooks, interior mirrors (manual and
-  auto-dimming), coat hooks, bed covers (tonneau), roof racks and rails, footrests, cab steps (inner).
+  auto-dimming), coat hooks, bed covers (tonneau), roof racks and rails, footrests, cab steps (inner), luggage racks
+  and tables for passenger coaches, and washroom modules (a retention toilet with its water and waste tank connections,
+  a washbasin).
 - **Parameters:** type; outline; mounting.
 - **Stretch and snap:** sizes stretch where the real item does (bins, racks); mounting snaps.
-- **Presets (12):** sun visor, grab handle, cup holder pair, interior mirror, roof rail pair, tonneau cover, roof
-  rack platform.
+- **Presets (14):** sun visor, grab handle, cup holder pair, interior mirror, roof rail pair, tonneau cover, roof
+  rack platform, coach luggage rack, coach washroom module.
 - **Options:** illumination; mirror camera display.
 - **Interfaces:** `M-BOLT` or clip; `E-CONN` for lit or powered fittings.
 - **Simulation:** mass; loads on racks; items carried in bins move.
 - **Look:** in the design language.
 - **Use:** used by the person.
-- **Vehicles:** PU, SUV, SC, CR, EX, HE, LA, BT.
+- **Vehicles:** PU, SUV, SC, CR, EX, HE, LA, BT, TR (coach).
 - **Phase:** 2 B.

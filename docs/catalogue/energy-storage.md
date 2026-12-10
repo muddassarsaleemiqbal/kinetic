@@ -50,22 +50,26 @@ oil under nitrogen) that only placed conductors, pipes and hoses can take in or 
 
 - **Covers:** every tank for a liquid on a vehicle or a machine: fuel (petrol, diesel, aviation), diesel exhaust fluid,
   water, washer fluid, engine and gear oil, coolant expansion tanks (pressurised), fresh and grey water; integral wing
-  tanks and bladders for aircraft; bunded base tanks for generator sets; 1 to 5,000 L.
+  tanks and bladders for aircraft; bunded base tanks for generator sets; and transport tanks, the self-supporting
+  barrels of road tankers and rail tank wagons, with shells and heads to RID and ADR chapter 6.8 for their tank code and
+  tank wagon equipment to EN 12561 (manlids, bottom outlets, walkways); 1 L to 120 m³.
 - **Parameters:** shape (any, fitted to the space by the player: drawn outline, lofted section, or a box with fillets);
   material (blow-moulded HDPE, steel, stainless, aluminium, GRP, rubber bladder); wall thickness; baffles (placed
   planes with holes); fittings (filler, sender, pick-up and return, vent and rollover valve, drain, sight glass,
-  pressure cap) placed on its surface; double wall or bund.
+  pressure cap, manlid, bottom outlet seat, saddles for a self-supporting barrel) placed on its surface; double wall or
+  bund; tank code (transport tanks), which sets the minimum shell thickness and the openings allowed.
 - **Stretch and snap:** shape and capacity are free (capacity is computed from the shape); wall thickness snaps to the
   material's gauges; fittings keep their real sizes and threads.
-- **Presets (14):** pickup 98 L saddle tank (HDPE), SUV 50 L tank, aircraft wing tank, helicopter 100 L tank, boat
-  under-floor 150 L, genset bunded base tank 400 L, 1 MW day tank 1,000 L, crane 400 L steel tank, DEF 20 L, coolant
-  expansion tank with 1.1 bar cap.
+- **Presets (15):** rail tank wagon barrel 95 m³ for diesel, pickup 98 L saddle tank (HDPE), SUV 50 L tank, aircraft
+  wing tank, helicopter 100 L tank, boat under-floor 150 L, genset bunded base tank 400 L, 1 MW day tank 1,000 L,
+  crane 400 L steel tank, DEF 20 L, coolant expansion tank with 1.1 bar cap, pickup DEF tank 21 L heated.
 - **Options:** fuel cooler return; evaporative canister; heated pick-up; lockable filler.
 - **Interfaces:** `F-FILL` filler; `F-PORT` or `F-SPIGOT` outlets and returns; `E-CONN` sender; `M-CLAMP` straps or
   `M-BOLT` feet.
 - **Simulation:** liquid mass as a dynamic sloshing mass (17.6a) damped by baffles; pick-up starves on steep slopes
   and low levels; vents and pressure caps hold pressure; leaks at punctures and seams; fuel vapour; water condensing
-  in diesel tanks; freezing water and DEF.
+  in diesel tanks; freezing water and DEF; a part-filled unbaffled barrel surges fore and aft in braking (which is why
+  tank wagons are filled close to full or carry baffles).
 - **Look:** mould parting lines, strap channels, translucent level visible on plastic tanks, sender and lines on top.
 - **Use:** filled at its filler by a nozzle that fits; drained; level read on gauges or sight glasses.
 - **Vehicles:** every vehicle.
@@ -73,15 +77,16 @@ oil under nitrogen) that only placed conductors, pipes and hoses can take in or 
 
 ### `pressure_vessel`: gas cylinder and air receiver
 
-- **Covers:** air receivers for air brakes and air systems (EN 286-2, steel and aluminium, 5 to 80 L), LPG tanks,
+- **Covers:** air receivers for air brakes and air systems (EN 286-2, steel and aluminium, 5 to 1,000 L, including
+  rail main and auxiliary reservoirs and air suspension reservoirs), LPG tanks,
   compressed natural gas cylinders (types 1 to 4), nitrogen, oxygen and acetylene bottles, fixed fire suppression
   cylinders, breathing air bottles.
 - **Parameters:** role; volume; working pressure; construction (steel, aluminium, composite-wrapped); valves (drain,
   safety, check, cylinder valve); mounting.
 - **Stretch and snap:** volume stretches freely within the cylinder's diameter series; diameter snaps to the series;
   working pressure snaps to the role's standard ratings.
-- **Presets (12):** air receiver 30 L 12.5 bar, air receiver 60 L, LPG 60 L, CNG type 4 80 L, nitrogen bottle,
-  CO2 suppression cylinder 45 kg.
+- **Presets (13):** air receiver 30 L 12.5 bar, air receiver 60 L, rail auxiliary reservoir 150 L, LPG 60 L, CNG type
+  4 80 L, nitrogen bottle, CO2 suppression cylinder 45 kg.
 - **Options:** automatic drain valve; pressure gauge; protective cage.
 - **Interfaces:** `F-AIR` or `F-PORT` ports; `M-CLAMP` straps.
 - **Simulation:** gas law with temperature; water collecting in air receivers until drained; bursts above its test

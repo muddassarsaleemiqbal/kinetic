@@ -21,7 +21,7 @@ one programmable controller family: the first game's 47 controller parts (`engin
   - supply (9 to 32 V) and standby draw; housing (sealed cast aluminium or plastic, IP67).
 - **Stretch and snap:** pin counts and housing sizes grow together in real steps (the connector series); performance
   class snaps to a few classes so budgets stay comparable.
-- **Presets (12):** engine controller (Pickup V8), gearbox controller, body controller, brake controller (in the
+- **Presets (12):** engine controller (Pickup diesel), gearbox controller, body controller, brake controller (in the
   modulator), battery management controller, genset controller with screen, crane load moment controller, excavator
   main controller, autopilot, small 12-pin general controller.
 - **Options:** integrated screen and keys (`screen`); real-time clock (the game's time, never the wall clock);
@@ -167,7 +167,7 @@ one programmable controller family: the first game's 47 controller parts (`engin
 - **Simulation:** reads the gas around it with its warm-up time and poisoning by oil and coolant.
 - **Look:** threaded probe with louvred tip.
 - **Use:** replaced.
-- **Vehicles:** PU, SUV, SC, G250, G1M, CR, EX, BT.
+- **Vehicles:** PU, SUV, SC, G250, G1M, CR, EX, BT, TR (coach CO₂).
 - **Phase:** 2 A.
 
 ### `sensor_inertial`: inertial sensor

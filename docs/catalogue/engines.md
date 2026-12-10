@@ -11,8 +11,11 @@ the workshop's overhaul view with their own wear, never placed by hand. Everythi
 unit is its own module, joined to the core through standard interfaces:
 - intake: `air_filter`, `duct`, `intake_manifold`, `throttle_body` or `carburettor`;
 - boost: `turbocharger`, `supercharger`, `heat_exchanger_finned` as a charge-air cooler;
-- fuel and ignition: `injection_pump`, `fuel_injectors`, `ignition`, `pump_liquid` (lift pump), `filter`;
-- exhaust: `exhaust_manifold`, `exhaust_pipe`, `silencer`, `aftertreatment`;
+- fuel and ignition: `injection_pump`, `fuel_injectors`, `ignition`, `pump_liquid` (lift pump), `filter` (with the
+  water separator on a diesel), `starting_aid` (glow plugs, fuel heater);
+- exhaust: `exhaust_manifold`, `exhaust_pipe`, `silencer`, `aftertreatment` (with its DEF `tank_liquid`, supply
+  `pump_liquid` and heated `hose` on a diesel);
+- exhaust gas recirculation: `valve_line` (the EGR valve), `heat_exchanger_liquid` (the EGR cooler), `tube`;
 - cooling: `pump_liquid` (water pump), `thermostat`, `heat_exchanger_finned` (radiator), `fan`;
 - lubrication: `filter` (oil), `heat_exchanger_liquid` (oil cooler);
 - drive and starting: `flywheel`, `belt_drive`, `alternator_vehicle`, `starter_motor`, `starting_aid`, and pumps or
@@ -50,10 +53,14 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
     rated speed up to about 25 m/s for sports engines and 8 to 12 m/s for large diesels; brake mean effective
     pressure up to about 13 bar unboosted petrol, 25 bar boosted petrol, 30 bar boosted diesel. A 2 cm V12 is refused
     with the bore limit named.
-- **Presets (24):**
-  - 5.3 L 90° V8 petrol, port injected (Pickup);
+- **Presets (25):**
+  - 3.0 L inline-six turbodiesel, 84 × 90 mm, 16:1, common rail 2,500 bar, variable-geometry turbo, cooled EGR, 205
+    kW at 3,750 rpm and 600 N·m from 1,500 to 2,750 rpm (BMEP 25.2 bar, mean piston speed 12.6 m/s at 4,200 rpm)
+    (Pickup);
+  - 5.3 L 90° V8 petrol, port injected (petrol trucks and the Pickup's petrol swap);
   - 2.5 L inline-four petrol, high compression, for hybrids (SUV);
-  - 4.0 L 90° V8 twin-turbo petrol (sports car);
+  - 4.0 L 90° V8 twin-turbo petrol, flat-plane crank, turbos in the vee, dry sump, 450 kW at 6,750 rpm and 750 N·m
+    (BMEP 23.6 bar, 20.6 m/s at 7,200 rpm), set low and behind the front axle (sports car);
   - 5.2 L air-cooled flat-four aviation petrol (light aircraft; derated in the helicopter);
   - 1.6 L three-cylinder diesel at 1,500 rpm (20 kVA set);
   - 11.1 L inline-six turbodiesel at 1,500 rpm (250 kVA set);
@@ -62,7 +69,8 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
   - 6.7 L inline-six turbodiesel, 125 kW at 2,000 rpm (excavator);
   - 2.0 L inline-four petrol, marine (boat);
   - about 60 L V16 diesel at 1,800 rpm, about 2 MW (locomotive).
-- **Options:** exhaust gas recirculation (valve and cooler); balance shafts; cylinder deactivation; torsional damper;
+- **Options:** exhaust gas recirculation passages and ports (the valve and the cooler are their own modules); swirl
+  ports; balance shafts; cylinder deactivation; torsional damper;
   dual-mass flywheel; compression-release engine brake; dry sump; marine heat exchanger cooling and wet exhaust.
 - **Interfaces:**
   - `M-FLANGE` SAE J617 housing and SAE J620 flywheel at the rear; `M-FLANGE` drive pads (SAE J744);
@@ -118,7 +126,11 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
 - **Stretch and snap:** housing shape and size stretch freely; element pleat pitch stays real; ports snap to duct
   sizes.
 - **Presets (10):** car panel filter, pickup cylindrical, truck two-stage, genset heavy-duty, aircraft induction.
-- **Options:** pre-cleaner bowl or ejector; snow intake; restriction gauge.
+- **Options:**
+  - pre-cleaner bowl or ejector; snow intake; restriction gauge;
+  - **service insert, the element** (chosen here, swapped on foot): cellulose (the standard), nanofibre-faced (higher
+    efficiency on fine dust per ISO 5011 and longer life, a little more restriction), oiled cotton (lower restriction
+    but lets more fine dust through, so the engine wears faster), with or without a safety element.
 - **Interfaces:** `F-GAS` (hose with clamps) to `duct` and the engine.
 - **Simulation:** restriction rising with dust loading (ISO 5011 test style), wet elements restricting more, snow
   blocking; a missing or torn filter lets dust wear the engine.
@@ -136,8 +148,8 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
   sensor and vacuum ports (MAP, brake booster vacuum, crankcase ventilation).
 - **Stretch and snap:** runner paths and plenum shape stretch freely; the head flange snaps to the engine's port pattern
   and the throttle flange to its bore; walls stay real (3 to 5 mm).
-- **Presets (6):** V8 long-runner manifold (Pickup), I4 manifold for hybrids, diesel inlet manifold with intake heater
-  flange, charge-air pipe for a V12.
+- **Presets (7):** I6 diesel inlet manifold with swirl flaps and EGR mixer (Pickup), V8 long-runner manifold, I4
+  manifold for hybrids, diesel inlet manifold with intake heater flange, charge-air pipe for a V12.
 - **Options:** variable runner flaps (with `actuator_electric`); injector bosses for port injection.
 - **Interfaces:** offers `F-GAS` throttle flange and spigots, `F-SPIGOT` vacuum ports, sensor bosses; accepts the engine
   head's `F-GAS` port pattern.
@@ -154,7 +166,8 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
   intake throttles and shut-off flaps.
 - **Parameters:** bore; actuation (motor, cable); sensors; idle air path.
 - **Stretch and snap:** bore snaps to 2 mm steps; flange matches the intake.
-- **Presets (4):** 80 mm electronic (Pickup), 60 mm electronic, diesel intake throttle, cable throttle.
+- **Presets (4):** 80 mm electronic, 60 mm electronic, diesel intake throttle for EGR and regeneration (Pickup), cable
+  throttle.
 - **Options:** coolant heating.
 - **Interfaces:** `F-GAS` flange; `E-CONN`; or `control_cable`.
 - **Simulation:** flow through the plate's opening angle; the motor needs power and a controller command; a sticking
@@ -190,8 +203,9 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
 - **Stretch and snap:** wheel diameters stretch freely in 1 mm steps; the compressor and turbine maps follow by
   similarity scaling of non-dimensional characteristics; housing flanges snap to the engine's exhaust flange pattern
   and the compressor outlet to hose sizes.
-- **Presets (12):** small petrol twin-scroll (sports car, two placed), 6.7 L machine diesel, 11 L genset, 12.8 L crane
-  variable geometry, 38.8 L genset pair.
+- **Presets (13):** 3 L diesel variable geometry with electric vane actuator, water-cooled (Pickup), small petrol
+  twin-scroll (sports car, two placed), 6.7 L machine diesel, 11 L genset, 12.8 L crane variable geometry, 38.8 L
+  genset pair.
 - **Options:** electric wastegate actuator; blow-off valve; speed sensor.
 - **Interfaces:** `F-GAS` turbine inlet and outlet, compressor inlet and outlet; `F-PORT` oil feed and drain;
   `F-SPIGOT` coolant; `E-CONN`.
@@ -201,8 +215,8 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
 - **Look:** compressor wheel visible through the inlet spinning at shaft speed, glowing turbine housing at load,
   V-band clamps, oil lines.
 - **Use:** listened to for whistle; checked for shaft play.
-- **Vehicles:** SC, G250, G1M, CR, EX, TR, BT (option).
-- **Phase:** 5 A.
+- **Vehicles:** PU, SC, G250, G1M, CR, EX, TR, BT (option).
+- **Phase:** 2 A.
 
 ### `supercharger`: supercharger
 
@@ -227,16 +241,16 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
 - **Parameters:** type; delivery per revolution; drive (gear, cam, belt); metering (inlet metering valve, rack);
   governor (electronic via controller, mechanical with flyweights).
 - **Stretch and snap:** delivery stretches within the type's range; drive flange to the engine's pump pad.
-- **Presets (6):** common-rail pump for 6 to 13 L, large-engine rail pump pair, inline pump with mechanical governor,
-  petrol direct-injection pump.
+- **Presets (7):** light-duty 2,500 bar rail pump for 2 to 4 L (Pickup), common-rail pump for 6 to 13 L, large-engine
+  rail pump pair, inline pump with mechanical governor, petrol direct-injection pump 350 bar (sports car, two placed).
 - **Options:** hand priming pump; stop solenoid.
 - **Interfaces:** `M-FLANGE` pump pad; `F-FIT` high-pressure lines; `F-PORT` feed and return; `E-CONN`.
 - **Simulation:** delivery from speed and metering; rail pressure held by its controller; air in the fuel stalls the
   engine; poor fuel wears it; a mechanical governor's flyweights balance against its spring.
 - **Look:** cast body, high-pressure lines in steel, governor housing.
 - **Use:** bled of air after a filter change.
-- **Vehicles:** G20, G250, G1M, CR, EX, TR.
-- **Phase:** 5 A.
+- **Vehicles:** PU, SC, SUV, G20, G250, G1M, CR, EX, TR.
+- **Phase:** 2 A.
 
 ### `fuel_injectors`: injectors and rail
 
@@ -244,7 +258,8 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
   (solenoid and piezo) with their rail and leak-off, mechanical diesel nozzles.
 - **Parameters:** type; flow rate; spray pattern; rail volume; count (follows the engine).
 - **Stretch and snap:** sized to the engine's cylinders and the head's injector bores.
-- **Presets (5):** port injector set (Pickup), common-rail set, petrol direct set, mechanical nozzle set.
+- **Presets (6):** piezo common-rail set 2,500 bar (Pickup), port injector set, common-rail solenoid set, petrol
+  direct set, mechanical nozzle set.
 - **Options:** rail pressure sensor; pressure regulator.
 - **Interfaces:** in the head's bores; `F-FIT` rail feed; `E-CONN` per injector.
 - **Simulation:** flow from pulse width and pressure; spray and mixing feed the cycle model; clogged or leaking
@@ -261,13 +276,18 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
 - **Parameters:** type; spark energy; plug thread, reach and heat range; magneto timing.
 - **Stretch and snap:** sized to the engine; plug sizes snap to their series.
 - **Presets (5):** coil-on-plug set, dual magneto set, distributor system, small-engine magneto.
-- **Options:** resistor plugs; shielded leads.
+- **Options:**
+  - shielded leads;
+  - **service insert, the spark plugs** (chosen here, swapped on foot): heat range (a hotter plug burns off deposits
+    at low load but pre-ignites under boost; a colder one survives boost but fouls in town), electrode (copper-nickel,
+    about 30,000 km; platinum or iridium fine-wire, about 100,000 km and a lower firing voltage), gap (wider gives a
+    bigger spark but needs more voltage, so a weak coil misfires sooner), resistor or not (radio noise).
 - **Interfaces:** in the head; `E-CONN`; magnetos on the engine's accessory pads.
 - **Simulation:** spark energy and timing (from a controller, or the magneto's own drive); misfire with worn plugs or
   wet leads; magnetos run the engine with the battery off, as in real aircraft.
 - **Look:** coils with connectors, plugs with ceramic insulators.
 - **Use:** plugs gapped and changed; magneto checked on the ground.
-- **Vehicles:** PU, SUV, SC, LA, HE, BT.
+- **Vehicles:** SUV, SC, LA, HE, BT.
 - **Phase:** 2 A.
 
 ## Exhaust
@@ -279,7 +299,8 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
 - **Parameters:** collector layout (log, 4-2-1, 4-1, pulse-split for twin-scroll); runner bore and length; material
   (ductile iron SiMo, stainless 1.4301 or 1.4828); turbo flange.
 - **Stretch and snap:** runner paths stretch freely; flanges snap to the head and turbo patterns; walls stay real.
-- **Presets (6):** V8 log manifolds (Pickup), tubular headers, I6 pulse manifold for turbo.
+- **Presets (6):** I6 pulse-split manifold for a turbo (Pickup), V8 log manifolds, tubular headers, turbine-housing
+  manifolds for a hot vee (sports car).
 - **Options:** heat shield; integrated catalyst.
 - **Interfaces:** `F-GAS` flanges with gaskets and studs.
 - **Simulation:** gas flow and pulse tuning; heat into the engine bay; cracks from thermal cycling; leaking gaskets
@@ -297,7 +318,7 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
 - **Parameters:** path (bends at the bender's real radius, at least 1 D); diameter and wall; material; joints; hangers.
 - **Stretch and snap:** path stretches freely; diameter snaps to tube sizes (2 mm metric or 1/4 in steps); bends are
   real bends with straight runs between.
-- **Presets (8):** 63 mm car pipe, 76 mm pickup pipe, 127 mm stack, 200 mm genset pipe, flex joint, rain cap.
+- **Presets (8):** 63 mm car pipe, 89 mm pickup diesel pipe, 127 mm stack, 200 mm genset pipe, flex joint, rain cap.
 - **Options:** exhaust brake butterfly; heat wrap; tips.
 - **Interfaces:** `F-GAS` at every joint; `M-MOUNT` hangers.
 - **Simulation:** back pressure; heat along the pipe; condensation and rust from the inside on short trips; rattles
@@ -326,18 +347,23 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
 
 ### `aftertreatment`: catalyst and aftertreatment
 
-- **Covers:** three-way catalysts, diesel oxidation catalysts, particulate filters, selective catalytic reduction
-  with urea dosing, ammonia slip catalysts, singly or in a combined box.
+- **Covers:** three-way catalysts, diesel oxidation catalysts (DOC), diesel particulate filters (DPF), selective
+  catalytic reduction (SCR) with diesel exhaust fluid (DEF, 32.5 % urea to ISO 22241-1) dosing, ammonia slip catalysts,
+  singly or in a combined box. The doser and mixer are part of the box; the DEF tank, its supply pump module and the
+  heated line are separate modules (`tank_liquid`, `pump_liquid`, `hose`).
 - **Parameters:** elements and their order; substrate volume and cell density; can shape; dosing module; sensor bosses
   (lambda, NOx, temperature, pressure difference).
 - **Stretch and snap:** can shape and volume stretch freely; cell density snaps to the common values.
-- **Presets (6):** close-coupled three-way catalyst (Pickup, two placed), diesel DOC + DPF + SCR box for 6 to 13 L,
-  large genset SCR.
+- **Presets (7):** light-duty DOC + DPF + SCR with doser and ammonia slip catalyst, underfloor (Pickup), close-coupled
+  three-way catalyst (petrol V8, two placed), diesel DOC + DPF + SCR box for 6 to 13 L, large genset SCR.
 - **Options:** heat insulation; doser heating.
 - **Interfaces:** `F-GAS`; `F-SPIGOT` urea line from a `tank_liquid`; `E-CONN` sensors.
 - **Simulation:** light-off temperature (about 250 to 300 °C); conversion efficiency by temperature and age; DPF soot
-  loading raising back pressure until regenerated by its controller; urea consumed at a few per cent of diesel use;
-  an empty urea tank and a controller that follows the rules derate the engine.
+  loading raising back pressure (read by its differential pressure sensor) until burnt off, passively at motorway load
+  or actively when its controller post-injects fuel (short trips never regenerate and the filter blocks); ash that
+  never burns; SCR converting NOx only above about 200 °C; DEF consumed at about 2 to 5 % of diesel use; DEF freezes
+  at −11 °C, so the tank and line heaters must thaw it before dosing; an empty or wrong DEF tank and a controller that
+  follows the rules derate the engine.
 - **Look:** insulated cans with sensor bosses, a urea doser with its line.
 - **Use:** urea filled at its own filler; DPF regenerated.
 - **Vehicles:** PU, SUV, SC, G250, G1M, CR, EX, TR.
@@ -354,7 +380,8 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
   flange; reduction ratio.
 - **Stretch and snap:** sized by power and voltage; the pinion snaps to the ring gear's module; the flange to the
   housing's starter opening.
-- **Presets (6):** 1.7 kW 12 V (Pickup), 1.0 kW 12 V aero, 4 kW 24 V, 7.5 kW 24 V, twin 9 kW 24 V (1 MW set).
+- **Presets (7):** 2.2 kW 12 V diesel (Pickup), 1.7 kW 12 V petrol, 1.0 kW 12 V aero, 4 kW 24 V, 7.5 kW 24 V, twin 9
+  kW 24 V (1 MW set).
 - **Options:** soft engagement; thermal cut-out.
 - **Interfaces:** `M-GEAR` pinion to ring gear; `M-BOLT` flange; `E-STUD` main terminal; `E-BLADE` solenoid.
 - **Simulation:** DC motor torque and speed from the battery's sagging voltage; engages only where its pinion meets a
@@ -367,16 +394,23 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
 
 ### `starting_aid`: cold-start aid
 
-- **Covers:** glow plugs (fast-heat 4.4 V and 11 V types), intake grid heaters (1 to 3 kW at 12 or 24 V), coolant block
+- **Covers:** glow plugs (metal-sheath fast-heat 4.4 V and 11 V types, ceramic glow plugs to about 1,300 °C driven by a
+  pulse-width glow control module), intake grid heaters (1 to 3 kW at 12 or 24 V), coolant block
   heaters (230 V, 0.5 to 2 kW), fuel filter heaters, oil sump heaters.
 - **Parameters:** type; power; voltage; thread or mounting.
 - **Stretch and snap:** sized by engine; threads snap to the head's glow plug bores.
-- **Presets (6):** glow plug set, 2.4 kW 24 V grid heater, 1 kW block heater, fuel heater.
-- **Options:** controller-driven or thermostat.
+- **Presets (7):** ceramic glow plug set with control module (Pickup), metal glow plug set, 2.4 kW 24 V grid heater,
+  1 kW block heater, 250 W fuel filter heater (Pickup), sump heater.
+- **Options:**
+  - controller-driven or thermostat;
+  - **service insert, the glow plugs** (chosen here, swapped on foot): metal sheath (cheap, about 5 s to 1,000 °C,
+    short life with long after-glow) or ceramic (about 2 s to 1,000 °C and 1,300 °C peak, long after-glow that cuts
+    cold-start smoke, dearer and brittle); rated voltage, which must match the glow control (an 11 V plug on a 4.4 V
+    control never heats; a 4.4 V plug on full battery voltage burns out).
 - **Interfaces:** in the head or intake; `E-STUD` or `E-CONN`; `E-MAINS` for mains heaters.
 - **Simulation:** heats the air, coolant or fuel by its current and the engine's thermal model; burnt-out glow plugs
   make starting hard.
 - **Look:** glow plug terminal bus bars, heater element with its plug.
 - **Use:** run before cranking in the cold; block heater plugged into mains overnight.
-- **Vehicles:** G20, G250, G1M, CR, EX, TR, PU (block heater option).
-- **Phase:** 5 A.
+- **Vehicles:** PU (glow plugs, fuel heater, block heater option), G20, G250, G1M, CR, EX, TR.
+- **Phase:** 2 A.

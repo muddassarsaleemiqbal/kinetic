@@ -203,8 +203,12 @@ cranes), EN 13001 (crane design), EN 474 (earth-moving machinery) and the rope a
 - **Stretch and snap:** tooth sizes snap to the system; edges stretch in length and snap in thickness.
 - **Presets (6):** 20 t class tooth set, cutting edge 1,000 mm, ripper shank, side cutter pair.
 - **Options:** none.
-- **Interfaces:** accepts the parent's adapter; a **service insert** for wear.
-- **Simulation:** penetration force by profile and wear; tooth breaks under shock.
+- **Interfaces:** accepts the parent's adapter; a **service insert** of the `bucket`, `blade` or ripper that carries
+  it: never placed loose, chosen on the parent's card in the builder (profile: general, penetration, abrasion or
+  twin-point; edge: bolt-on reversible or weld-on; hardness 400 to 500 HBW) and swapped on foot.
+- **Simulation:** penetration force by profile and wear (a penetration tooth digs hard ground with less force but wears
+  through sooner in abrasive sand; an abrasion tooth carries more wear metal and blunts slower); tooth breaks under
+  shock; a worn-through adapter loses its tooth.
 - **Look:** cast teeth with wear blunting.
 - **Use:** knocked off and on with pins.
 - **Vehicles:** EX.
@@ -300,15 +304,18 @@ cranes), EN 13001 (crane design), EN 474 (earth-moving machinery) and the rope a
 
 ### `load_restraint`: load restraint
 
-- **Covers:** ratchet straps (EN 12195-2), lashing points and rails, cargo nets, load bars, tie-down rings; a load is
-  only secure when restrained by these.
+- **Covers:** ratchet straps (EN 12195-2), lashing points and rails, cargo nets, load bars, tie-down rings, and
+  container fixings (fixed and retractable spigots and twist-locks that engage ISO 1161 corner fittings at the ISO 668
+  positions for 20, 30, 40 and 45 ft containers); a load is only secure when restrained by these.
 - **Parameters:** type; lashing capacity (LC, daN); length; anchor type.
 - **Stretch and snap:** length free; capacity snaps.
-- **Presets (6):** 50 mm ratchet strap 2,500 daN, 25 mm strap, cargo net, floor track rail, D-ring 1 t.
+- **Presets (7):** 50 mm ratchet strap 2,500 daN, 25 mm strap, cargo net, floor track rail, D-ring 1 t, container
+  spigot and twist-lock set.
 - **Options:** edge protectors.
 - **Interfaces:** `R-SOFT` to `lifting_point` or rails.
-- **Simulation:** tension from the ratchet; loads shift when unrestrained or slack; straps cut on edges.
+- **Simulation:** tension from the ratchet; loads shift when unrestrained or slack; straps cut on edges; a container
+  sits on its spigots and lifts off them only if a twist-lock is left open.
 - **Look:** coloured webbing with ratchets.
 - **Use:** tightened by the person.
-- **Vehicles:** PU, TL, CR, W.
+- **Vehicles:** PU, TL, CR, TR (container wagon), W.
 - **Phase:** 5 A.

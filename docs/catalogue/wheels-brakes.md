@@ -17,7 +17,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
 - **Stretch and snap:** width, aspect and rim snap to the standard size series (tyres are made only in them); the free
   values are pressure and tread wear. The tread pattern is a hand-made hero element (plan, 6.3), wrapped at the
   tyre's real circumference so blocks never stretch.
-- **Presets (120):** 265/70R17 (pickup), 255/55R19 (SUV), 245/35R20 and 295/30R20 (sports car), 445/95R25 (crane),
+- **Presets (120):** LT275/65R18 (pickup), 255/55R19 (SUV), 245/35R20 and 305/30R21 (sports car), 445/95R25 (crane),
   385/65R22.5 (truck), 6.00-6 (light aircraft), 185R14C (trailer).
 - **Options:** run-flat; studs (winter); sipes; valve type; TPMS sensor (with `sensor_pressure`).
 - **Interfaces:** bead seat on `wheel_rim` (rim contour must match: 15° drop centre for tubeless truck tyres, 5° for
@@ -39,7 +39,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
   (`M-HUB`); spoke design (count, profile, curvature, window shape) for alloy wheels; construction; finish.
 - **Stretch and snap:** diameter, width and pattern snap to the ETRTO and ISO 4107 series; spoke designs stretch freely
   within cast or forged limits (minimum wall 3.5 mm cast); offset stretches in 1 mm steps.
-- **Presets (40):** 8J × 17 6 × 139.7 (pickup), 8.5J × 19 5 × 114.3 (SUV), 9J × 20 and 11J × 20 (sports car),
+- **Presets (40):** 8J × 18 6 × 139.7 (pickup), 8.5J × 19 5 × 114.3 (SUV), 9J × 20 and 11J × 21 (sports car),
   25-11.25/2.0 multi-piece (crane), aircraft split 5.00-5, trailer 5.5J × 14.
 - **Options:** centre caps; wheel weights placed to balance; bead locks.
 - **Interfaces:** `M-HUB` to `wheel_hub`; bead seats to `tyre`.
@@ -98,7 +98,13 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
 - **Stretch and snap:** sized to the disc diameter and thickness it straddles; piston diameters snap to their series.
 - **Presets (10):** single-piston floating (pickup rear), twin-piston floating (pickup front), 6-piston fixed (sports
   car), truck air disc, EPB rear caliper, aircraft single-disc caliper.
-- **Options:** EPB motor; anti-rattle springs; colour.
+- **Options:**
+  - EPB motor; anti-rattle springs; colour;
+  - **service insert, the pads** (chosen here, swapped on foot): compound, organic (quiet, gentle on the disc, fades
+    early), ceramic (low dust and noise, steady friction to about 500 °C), semi-metallic (strong bite and heat
+    tolerance for towing, more noise and disc wear), sintered (racing and truck air discs), or carbon-ceramic matched
+    pads; each with its friction coefficient and fade curve (edge code per SAE J866), cold bite, wear rate for pad and
+    disc, noise and dust.
 - **Interfaces:** `M-BOLT` to `knuckle` or axle flange; `F-BRAKE` port; `E-CONN` (wear sensor, EPB).
 - **Simulation:** clamping force from line pressure × piston area; pad friction coefficient falling with temperature
   (fade), wet and glazed pads bite less; brake fluid in the caliper boils (vapour lock, 17.6a); pistons seize with
@@ -116,7 +122,11 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
   cable); adjuster (manual star wheel, automatic).
 - **Stretch and snap:** diameter and width snap to common sizes (drums are made in them); linings follow.
 - **Presets (8):** 295 × 55 light truck, drum-in-hat 190 mm, 410 × 180 S-cam, trailer overrun drum 200 × 50.
-- **Options:** automatic adjuster; reverse release (overrun trailers).
+- **Options:**
+  - automatic adjuster; reverse release (overrun trailers);
+  - **service insert, the shoes or linings** (chosen here, swapped on foot): organic (smooth, fades as the drum
+    heats), semi-metallic or low-steel (holds friction hotter, wears the drum faster), and heavy-duty truck linings by
+    their friction class (SAE J866 edge codes); each with its friction, fade and wear.
 - **Interfaces:** backplate `M-BOLT` to axle flange; drum `M-HUB`; `F-BRAKE` or a cam shaft spline.
 - **Simulation:** self-servo action (duo-servo is strong but sensitive to friction changes), fade as the drum expands,
   shoe wear, adjuster drift (longer pedal), water in the drum.
@@ -165,7 +175,8 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
   hydraulic boosters (fed by the steering pump), air-over-hydraulic actuators for medium trucks.
 - **Parameters:** type; diameter (vacuum); boost ratio; vacuum or hydraulic or electric supply.
 - **Stretch and snap:** vacuum diameters snap to inch sizes; ratio stretches within the type's range.
-- **Presets (5):** 11 in single (pickup), 8 + 9 in tandem, electric booster (SUV), air-over-hydraulic.
+- **Presets (5):** 11 in vacuum single, 8 + 9 in vacuum tandem, electromechanical booster (Pickup, SUV),
+  air-over-hydraulic.
 - **Options:** vacuum check valve; brake assist.
 - **Interfaces:** `M-BOLT` to bulkhead; push rod; `F-SPIGOT` vacuum hose; or `E-CONN`; or `F-AIR`.
 - **Simulation:** assist from the vacuum or air pressure difference across its diaphragm; runs out after a few pedal

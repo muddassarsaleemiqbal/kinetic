@@ -2,7 +2,9 @@
 
 Rail vehicles run on wheel-to-rail contact with flange and creep (plan, 12.1 and the fidelity contract). Track itself
 (rails, sleepers, turnouts) is a world family in `world.md`. Traction motors, transformers and converters come from
-the electrical categories; train air brakes come from `pneumatics.md`.
+the electrical categories; train air brakes come from `pneumatics.md`. Wagons and coaches are built from these and the
+structure, body, energy-storage, brake, pneumatic, electrical and cab families; the two families made for them here,
+`gangway` and `discharge_gate`, are generic (buses and silos use them too).
 
 ### `wheelset`: wheelset
 
@@ -60,7 +62,8 @@ the electrical categories; train air brakes come from `pneumatics.md`.
   centre-buffer automatic couplers for multiple units with air and electrical heads; draft gear.
 - **Parameters:** type; height above rail; proof load; draft gear stroke and capacity; buffer stroke.
 - **Stretch and snap:** sized by type and rating; mounting height snaps to the standard.
-- **Presets (4):** screw coupling with buffers, knuckle coupler, multiple-unit automatic coupler.
+- **Presets (4):** screw coupling with buffers, knuckle coupler, tightlock knuckle coupler for coaches (less slack for
+  ride comfort), multiple-unit automatic coupler.
 - **Options:** air and electric heads (multiple-unit couplers).
 - **Interfaces:** `M-COUPLE` to the same type; `M-BOLT` to the headstock.
 - **Simulation:** couples by geometry (knuckles close on impact); slack and draft gear springs; breaks at overload.
@@ -73,13 +76,19 @@ the electrical categories; train air brakes come from `pneumatics.md`.
 
 - **Covers:** tread brake units, clasp brakes with cast iron or composite blocks, axle-mounted disc brakes with
   calipers, brake cylinders, slack adjusters and handbrakes.
-- **Parameters:** type; cylinder size; leverage; block or pad material.
+- **Parameters:** type; cylinder size; leverage; empty-load changeover (wagons); spring parking brake.
 - **Stretch and snap:** lever lengths and positions stretch freely; cylinders snap to series.
 - **Presets (4):** freight clasp rigging, coach disc brakes, tread brake unit, handbrake wheel.
-- **Options:** spring-applied parking.
+- **Options:**
+  - spring-applied parking;
+  - **service insert, the brake blocks or pads** (chosen here, swapped on foot): cast iron (friction falls sharply
+    with speed and roughens the wheel tread, so the wagon is loud), composite K-blocks (nearly constant friction, a
+    quiet smooth tread, but need a re-set rigging ratio), composite LL-blocks (a drop-in for cast iron rigging), and for
+    disc brakes organic or sintered pads; types per UIC 541-4. Each changes stopping distance, wheel heating and noise.
 - **Interfaces:** `F-AIR` from distributor valves; `M-PIN` levers; mounts to bogie.
-- **Simulation:** force through the lever ratio, block friction falling with speed (cast iron), wheel heating, wheel
-  flats from locked wheels.
+- **Simulation:** force through the lever ratio (halved by the empty-load valve when the wagon is empty, so an empty
+  wagon does not lock its wheels), block friction by its material and speed, wheel heating, wheel flats from locked
+  wheels.
 - **Look:** levers and rods under the frame, brake blocks against the tread.
 - **Use:** blocks changed; handbrake wound by hand.
 - **Vehicles:** TR.
@@ -94,7 +103,11 @@ the electrical categories; train air brakes come from `pneumatics.md`.
 - **Stretch and snap:** arm lengths stretch freely within the working range; collector width snaps to the line's
   system.
 - **Presets (3):** AC line pantograph, DC line pantograph.
-- **Options:** automatic dropping device.
+- **Options:**
+  - automatic dropping device;
+  - **service insert, the contact strips** (chosen here, swapped on foot): plain carbon (gentle on the contact wire,
+    the AC choice) or metallised carbon with copper (lower resistance for the high currents of DC lines, more wire
+    wear); tested per EN 50405. Each changes strip wear, arcing and the line's wear.
 - **Interfaces:** `F-AIR` raising; `E-STUD` to the roof line and main circuit breaker.
 - **Simulation:** contact force against the moving line (bounce and arcing at speed); strips wear; lowers on loss of
   air.
@@ -116,3 +129,53 @@ the electrical categories; train air brakes come from `pneumatics.md`.
 - **Use:** filled with sand.
 - **Vehicles:** TR.
 - **Phase:** 5 C.
+
+### `gangway`: gangway
+
+- **Covers:** the connections people walk through between two vehicles: rubber or coated-fabric bellows, single or
+  double, with a footplate and side linings, for passenger coaches, multiple units and articulated buses; clear widths
+  0.9 to 1.9 m.
+- **Parameters:** clear width and height; bellows (single or double; rubber or coated fabric; fold count); allowed
+  movement (lateral offset in curves, vertical, roll, length change in buff and draft); footplate (bridge plate or
+  turntable on buses); coupling to its mate (hand clamps, or automatic with the coupler); sealing (standard or
+  pressure-tight for fast trains).
+- **Stretch and snap:** the opening's outline stretches freely within the vehicle's end; the folds keep their real
+  pitch, so more travel means more folds; the frame's bolts repeat at their pitch.
+- **Presets (4):** coach rubber-bellows gangway 1.1 m, wide multiple-unit gangway 1.6 m, pressure-tight double bellows,
+  articulated bus bellows with turntable.
+- **Options:** fire barrier; noise insulation; lit side linings.
+- **Interfaces:** `M-BOLT` frame to the carbody end; `M-CLAMP` face to the next vehicle's gangway, with the footplate
+  resting on its mate.
+- **Simulation:** a flexible member between the two bodies with its stiffness in each direction; it tears when the
+  vehicles part with it still clamped (an uncoupling done in the wrong order, or a derailment); a torn bellows lets in
+  noise, draught and rain; the footplate slides under its mate in curves.
+- **Look:** folded bellows that open on the outside of a curve and close on the inside; tread plate on the footplate;
+  scuffed folds.
+- **Use:** clamped and unclamped by the person when coupling and uncoupling coaches; inspected for tears.
+- **Vehicles:** TR (coach), W (buses).
+- **Phase:** 5 B.
+
+### `discharge_gate`: bulk discharge gate
+
+- **Covers:** the outlets that let bulk solids out of a hopper: gravity outlet gates (a sliding gate in a frame opened
+  by a rack and pinion or a lever, 300 × 300 to 1,000 × 700 mm), pneumatic outlets (an air-fluidised outlet with a
+  discharge pipe, for fine powders such as cement and flour), slide gates and rotary valves for silos and bins; on
+  covered hopper wagons, hopper trailers, tipping bodies and silos.
+- **Parameters:** type; opening (width × length); the slope sheet angle it fits; operator (capstan with rack and
+  pinion turned by a bar, lever, air cylinder, electric actuator); seal; lock and seal points.
+- **Stretch and snap:** the opening stretches freely within the type's range; the frame's flange bolts repeat at their
+  pitch; the capstan's drive end snaps to the standard square for a gate bar.
+- **Presets (5):** wagon gravity gate 760 × 610 mm, wagon pneumatic outlet 150 mm, silo slide gate 400 mm, rotary valve
+  250 mm, hopper trailer gate.
+- **Options:** vibrator mount; dust boot; remote air operation.
+- **Interfaces:** `M-BOLT` flange to the hopper's outlet; `F-AIR` (pneumatic outlet, air operator); `F-SPIGOT`
+  discharge spout; `E-CONN` actuator.
+- **Simulation:** the discharge rate of the granular material through the opening by Beverloo's correlation (Beverloo,
+  Leniger and van de Velde, *Chemical Engineering Science* 15, 1961); arching when the opening is too small for the
+  material, caking when it is damp; gate friction rising with the load above it; the load's mass leaves the vehicle as
+  it flows, so the wagon rises on its springs; a gate opened while moving spreads the load along the track.
+- **Look:** steel frame under the slope sheets, gate with rack teeth and capstan, paint worn where the bar fits; grain
+  streaming out in the flow view.
+- **Use:** opened with a gate bar or air over a pit; sealed shut with a numbered seal after loading.
+- **Vehicles:** TR (covered hopper wagon), W (silos, the grain terminal).
+- **Phase:** 5 B.

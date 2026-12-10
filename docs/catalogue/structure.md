@@ -86,7 +86,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   at point loads; thin walls dent.
 - **Look:** sharp but radiused bends, punch marks, galvanised or e-coated.
 - **Use:** light frames, enclosure framing, floor bearers, body stiffeners.
-- **Vehicles:** G20, G250 (canopy frame), TL (floor bearers), W.
+- **Vehicles:** G20, G250 (canopy frame), TL (floor bearers), TR (hopper roof), W.
 - **Phase:** 2 B.
 
 ### `extrusion`: extruded profile
@@ -104,7 +104,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   softening at welds.
 - **Look:** die lines along the length, anodised sheen, sharp cut ends.
 - **Use:** builders draw their own profile; the library holds common ones.
-- **Vehicles:** SUV (crash management), SC, G250 (control panel frame), LA, BT, W.
+- **Vehicles:** SUV (crash management), SC, G250 (control panel frame), LA, BT, TR (coach body), W.
 - **Phase:** 5 B.
 
 ### `girder_fabricated`: welded plate girder and box
@@ -126,7 +126,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Look:** visible weld beads along seams, bevelled plate edges, ground weld toes at highly stressed ends, primer and
   paint.
 - **Use:** booms are built in the builder as players would draw them; cracks appear at real hot spots.
-- **Vehicles:** EX (boom, arm, upper frame, track frames), CR (carrier frame, outrigger boxes, superstructure), W.
+- **Vehicles:** EX (boom, arm, upper frame, track frames), CR (carrier frame, outrigger boxes, superstructure), TR (underframes, wagon sills), W.
 - **Phase:** 5 A.
 
 ### `lattice_section`: lattice section
@@ -302,7 +302,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   absorbed by folding (5.3a).
 - **Look:** spot-weld dimples at pitch, flanges, sealer beads.
 - **Use:** drawn on the body designer's surface in the builder.
-- **Vehicles:** PU (cab), SUV, SC, CR (cabs), EX (cab).
+- **Vehicles:** PU (cab), SUV, SC, CR (cabs), EX (cab), TR (hopper, coach).
 - **Phase:** 2 A.
 
 ### `shell_frame`: shell frame, rib and stringer
@@ -320,7 +320,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Simulation:** flexible member in the shell's structure; skin buckling between frames.
 - **Look:** rivet lines at pitch, flanged holes, laminate weave under gelcoat on GRP.
 - **Use:** generated as a pattern over a surface: "frames every 500 mm".
-- **Vehicles:** LA, HE (cabin, tail boom), BT, SUV and PU (closure inner frames).
+- **Vehicles:** LA, HE (cabin, tail boom), BT, SUV and PU (closure inner frames), SC (spaceframe), TR (locomotive, coach).
 - **Phase:** 2 B.
 
 ### `counterweight`: counterweight
@@ -439,7 +439,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Simulation:** rigid; the person's climbing uses it.
 - **Look:** square or round rungs with anti-slip serrations.
 - **Use:** climbed with hands and feet.
-- **Vehicles:** CR, G1M, W.
+- **Vehicles:** CR, G1M, TR (wagons), W.
 - **Phase:** 5 B.
 
 ### `handrail`: handrail and guard rail

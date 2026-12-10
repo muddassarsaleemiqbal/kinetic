@@ -81,9 +81,15 @@ bends them.
 - **Stretch and snap:** element and housing sizes snap to their series; heads snap to the port standard.
 - **Presets (20):** car spin-on oil filter, heavy-duty oil filter pair, fuel filter and water separator, hydraulic
   return 10 μm, pressure filter, aircraft fuel strainer.
-- **Options:** fuel heater (with `starting_aid`); differential pressure switch.
+- **Options:**
+  - fuel heater (with `starting_aid`); differential pressure switch; water-in-fuel sensor (with `sensor_level`);
+  - **service insert, the element** (chosen here, swapped on foot): grade (nominal μm and the β ratio per ISO 16889;
+    a finer element keeps the fluid cleaner per ISO 4406 and slows wear downstream, but loads faster and opens its
+    bypass sooner), media (cellulose, synthetic glass fibre with more capacity, water-coalescing media for diesel), and
+    capacity (standard or extended interval). A common-rail diesel needs a fine fuel element (about 4 μm) with a water
+    stage; a coarse one passes grit that erodes the injectors.
 - **Interfaces:** accepts flow at `F-PORT` inlet and outlet; offers a **service insert**: the element, an item that is
-  bought, held and swapped.
+  bought, held and swapped, and chosen on the filter's card in the builder (README, "Service inserts").
 - **Simulation:** pressure drop rising as it captures contamination; bypass opens when blocked (dirty fluid flows on
   and wears what is downstream); water separators fill and must be drained.
 - **Look:** canister with our label and arrow, drain valve, a clogging indicator turning red.
@@ -95,13 +101,15 @@ bends them.
 
 - **Covers:** pumps that move liquids without being hydraulic power components: engine water pumps (belt and gear
   driven, electric 12/24 V auxiliary pumps), fuel lift pumps (electric in-tank modules at 3 to 6 bar, mechanical),
+  DEF supply modules (pump, pressure sensor, filter and heater in one unit, to about 9 bar),
   transfer pumps, pre-lube pumps, washer pumps, bilge pumps, raw-water impeller pumps, fire pumps (centrifugal, 1,000 to
   4,000 L/min at 10 bar).
 - **Parameters:** type (centrifugal, roller vane, gear, flexible impeller, diaphragm); flow and head; drive (belt,
   gear, shaft, electric motor with its rating); ports.
 - **Stretch and snap:** impeller diameter and width stretch within the type and the curve follows the affinity laws;
   ports snap to their standards.
-- **Presets (16):** V8 belt water pump (Pickup), electric coolant pump 50 W, in-tank fuel module 4 bar, 24 V transfer
+- **Presets (17):** I6 belt water pump (Pickup), V8 belt water pump, electric coolant pump 50 W, in-tank diesel lift
+  module 4 bar (Pickup), DEF supply module 9 bar (Pickup), 24 V transfer
   pump, 24 V pre-lube pump 0.75 kW, washer pump, bilge pump 2,000 L/h, raw-water impeller pump, portable fire pump.
 - **Options:** speed control (PWM).
 - **Interfaces:** accepts a drive (`M-BELT`, `M-GEAR`, `M-FLANGE`) or power (`E-CONN`); offers `F-SPIGOT` or `F-PORT`
@@ -117,14 +125,19 @@ bends them.
 
 - **Covers:** valves in liquid and gas lines that are not hydraulic power valves: ball valves (manual and motorised),
   butterfly and gate valves, check valves, fuel shut-off solenoids, fuel pressure regulators, aircraft fuel selectors,
-  heater valves, drain cocks, seacocks (with `through_hull`), safety and pressure-relief valves for receivers.
+  heater valves, drain cocks, seacocks (with `through_hull`), safety and pressure-relief valves for receivers;
+  exhaust gas recirculation valves (poppet or flap, electric actuator with position feedback, coolant-cooled); tank
+  bottom outlet valves (an internal foot valve with an external ball or butterfly valve and a cap, for tank wagons and
+  road tankers).
 - **Parameters:** type; size; pressure; actuation (lever, motor, solenoid, thermostatic); ports.
 - **Stretch and snap:** snaps to the port standard; bodies follow size.
-- **Presets (14):** 1/2 in ball valve, motorised 1 in, fuel shut-off solenoid 12 V, fuel pressure regulator 3.5 bar,
+- **Presets (16):** 1/2 in ball valve, motorised 1 in, fuel shut-off solenoid 12 V, fuel pressure regulator 3.5 bar,
+  EGR valve 12 V (Pickup), tank wagon bottom outlet DN 100,
   aircraft fuel selector (left, right, both, off), heater valve, drain cock, relief valve 12.5 bar.
 - **Options:** position switch.
 - **Interfaces:** `F-PORT`, `F-SPIGOT` or flanges; `E-CONN`.
-- **Simulation:** flow through its opening; seizing when left unused; leaks past worn seats.
+- **Simulation:** flow through its opening; seizing when left unused; leaks past worn seats; an EGR valve cokes with
+  soot and sticks part-open (rough idle, smoke) until cleaned.
 - **Look:** lever and body; position visible.
 - **Use:** turned by the person's hand.
 - **Vehicles:** every vehicle.
@@ -163,7 +176,7 @@ bends them.
 - **Simulation:** connects and seals; spills on disconnection except dry-break types.
 - **Look:** standard shapes and colours.
 - **Use:** connected by the person's hands.
-- **Vehicles:** PU, SUV (fuel lines), G1M (fuel transfer), W.
+- **Vehicles:** PU, SUV (fuel lines), G1M (fuel transfer), TR (tank wagon), W.
 - **Phase:** 5 B.
 
 ### `duct`: air duct

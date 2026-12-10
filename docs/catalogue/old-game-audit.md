@@ -32,15 +32,16 @@ excavator 83, 1,250 kVA set 37, helicopter 33, 250 kVA set 27, small set 23, 300
 
 What it means: the old catalogue grew one vehicle at a time. Two parts in three were made for one vehicle, a third
 were never used, and only one in seven was shared. Every new vehicle added another windscreen, another engine, another
-set of lamps. The new catalogue has 326 families, and the coverage files (`coverage.md`, `coverage-heavy.md`) build all
+set of lamps. The new catalogue has 333 families, and the coverage files (`coverage.md`, `coverage-heavy.md`) build all
 thirteen planned vehicles from them with no special parts.
 
 ## Fixed-size groups and the family that replaces each
 
 The owner's complaint: 28 window parts, 16 engines, 17 gearboxes, each a fixed size for one vehicle. Every group below
 was a list of fixed parts; each is replaced by ONE stretchable family (plan, 18.1a and the README's "Modular and
-stretchable, never fixed sizes"). Where an old group mixed different real machines (a manual and an automatic
-gearbox, a pneumatic and a hydraulic cylinder), it is split by mechanism, never by size, and each half is one family.
+stretchable, never fixed sizes"). Where an old group mixed different real machines (a car manual, an automatic
+and a heavy compound gearbox, a pneumatic and a hydraulic cylinder), it is split by mechanism, never by size, and each
+part is one family.
 
 ### Windows and glass (28 old parts): `glazing`
 
@@ -67,16 +68,24 @@ pumps that the old engines carried inside are now their own modules (see "Monoli
 6 gas turbines (turboshaft, turboprop, turbojet_small, turbojet, turbojet_afterburner, turbofan) become `gas_turbine`
 (release B). The outboard becomes a sub-assembly (see below).
 
-### Gearboxes (19 old parts): `gearbox_layshaft` and `gearbox_planetary_auto`
+### Gearboxes (19 old parts): `gearbox_layshaft`, `gearbox_planetary_auto` and `gearbox_compound`
 
-Layshaft machines (8): gearbox_manual, gearbox_manual_sport, gearbox_manual_truck, gearbox_sequential, gearbox_crawler,
-gearbox_dual_clutch, gearbox_dual_clutch_sport, and the generic gearbox where used as a manual. Replaced by
-`gearbox_layshaft`: gear count and every ratio dialled in, shift type (synchro, dog, dual clutch), sizes following the
-input torque.
+The owner decided (2026-12-11) that the stepped gearboxes are four families, because heavy trucks and machines build
+their boxes and clutches differently from cars; the fourth, `gearbox_powershift`, replaces no old part.
 
-Planetary automatics (7): gearbox_sport, gearbox_truck, gearbox_converter, gearbox_converter_truck,
-gearbox_truck_converter, gearbox_8speed, gearbox_crane. Replaced by `gearbox_planetary_auto`: gear sets and clutch
-packs for 4 to 10 speeds; the torque converter or start clutch is its own module.
+Layshaft machines (7): gearbox_manual, gearbox_manual_sport, gearbox_sequential, gearbox_crawler, gearbox_dual_clutch,
+gearbox_dual_clutch_sport, and the generic gearbox where used as a manual. Replaced by `gearbox_layshaft`: gear count
+and every ratio dialled in, shift type (synchro, dog, dual clutch), sizes following the input torque; automated and
+dual-clutch shifting through a `gearshift_actuator`.
+
+Heavy compound boxes (2): gearbox_manual_truck and gearbox_crane. Replaced by `gearbox_compound`: splitter, main and
+range sections dialled in (9 to 18 speeds), air range and splitter shifting or an automated `gearshift_actuator`, a
+clutch brake, with the clutch released by a `clutch_actuator`; the crane's box gains its converter module as a
+separate `torque_converter`.
+
+Planetary automatics (6): gearbox_sport, gearbox_truck, gearbox_converter, gearbox_converter_truck,
+gearbox_truck_converter, gearbox_8speed. Replaced by `gearbox_planetary_auto`: gear sets and clutch packs for 4 to 10
+speeds; the torque converter or start clutch is its own module.
 
 The other four: gearbox_cvt and gearbox_cvt_clutch become `gearbox_cvt`; transfer_case and transfer_case_full_time
 become `transfer_case`.

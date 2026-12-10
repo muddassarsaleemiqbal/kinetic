@@ -7,7 +7,9 @@ charger is the only path from a socket into a battery.
 ### `inverter_traction`: traction inverter
 
 - **Covers:** three-phase inverters for traction and drive motors: IGBT and SiC power stages, 20 to 400 kW, DC links of
-  48 V to 800 V; motor controllers for hybrid modules, e-axles and rail traction.
+  48 V to 800 V; motor controllers for hybrid modules and e-axles; rail traction converters to about 1 MW per motor
+  on DC links to 3.6 kV; and rail auxiliary converters, which turn a train line or a locomotive's DC link into 400 V
+  three-phase and 110 V DC for heating, air conditioning, lighting and battery charging (20 to 600 kVA).
 - **Parameters:** rated power and phase current; DC link voltage range; switching device (IGBT, SiC); cooling (liquid
   plate, air); control (field-oriented, from a placed controller over the bus, or its own control board running a
   program); housing shape.

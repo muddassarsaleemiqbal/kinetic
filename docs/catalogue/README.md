@@ -5,8 +5,8 @@ how it is simulated and how it looks. It carries out the plan's sections 6.1 (th
 parts and flows), 15 (the parts standard), 16 (the body designer), 17.6a (what the first game missed) and 18 (a huge
 catalogue, shaped in the game, modular first).
 
-The catalogue is **326 families** in 30 category files, **153** of them in Phase 2 and all of them by release, with
-**3,683 presets**. Every planned vehicle is built from them with no special part (`coverage.md`,
+The catalogue is **333 families** in 31 category files, **157** of them in Phase 2 and all of them by release, with
+**3,744 presets**. Every planned vehicle is built from them with no special part (`coverage.md`,
 `coverage-heavy.md`), and the first game's 1,250 parts are mapped onto them (`old-game-audit.md`).
 
 ## Contents
@@ -15,7 +15,7 @@ The catalogue is **326 families** in 30 category files, **153** of them in Phase
 | --- | --- |
 | `README.md` | This overview: modularity, stretching, terms, shared systems, totals, sub-assemblies, validation, mods |
 | `connections.md` | The connection standard: mechanical, electrical, fluid, signal and data, rope and chain; mating, refusal and adapters |
-| 30 category files | The families, one block each (listed under "Categories") |
+| 31 category files | The families, one block each (listed under "Categories") |
 | `coverage.md`, `coverage-heavy.md` | The thirteen planned vehicles as trees of sub-assemblies and modules, with swap checks |
 | `old-game-audit.md` | The first game's parts: fixed groups, monoliths, fakes and duplicates, and what replaces each |
 
@@ -33,8 +33,8 @@ swap.** What lives inside such a unit is simulated inside its family and never p
 | --- | --- |
 | Engine core: block, heads, crank, cams, pistons as one `engine_piston` | Pistons, rods, valves, oil pump, the crank's balance |
 | Its starter, alternator, turbocharger, injection pump, injectors, ignition, manifolds, flywheel, water pump, thermostat, filters, fan | The turbo's bearings, the alternator's diodes, the pump's impeller |
-| Gearbox, torque converter, clutch, transfer case, each shaft, each joint | A gearbox's gears, synchros and clutch packs; a converter's stator |
-| Tyre, rim, hub, disc, caliper, drum, master cylinder, booster | Pads and shoes (service inserts, see below), seals, bearings in a hub unit |
+| Gearbox, torque converter, clutch, clutch and gear-shift actuators, transfer case, each shaft, each joint | A gearbox's gears, synchros, range and splitter cylinders and clutch packs; a converter's stator |
+| Tyre, rim, hub, disc, caliper, drum, master cylinder, booster | Seals, bearings in a hub unit (pads and shoes are service inserts, see below) |
 | Pump, valve section, cylinder, motor, reservoir, filter, accumulator | Vanes, pistons, spools, springs |
 | Boom section, sheave, winch drum, rope, hook | Slide pads, sheave bearings |
 | Window, door, hinge, latch, regulator, seat, mirror, lamp | The glass plies, the latch's pawls, the lamp's LEDs |
@@ -46,10 +46,34 @@ the hub with their own wear. Where real practice varies, the family follows the 
 
 ### Service inserts
 
-Some wearing items are neither modules nor invisible internals: brake pads and shoes, clutch discs, filter elements,
-wiper blades, belts, spark plugs, fuses, bulbs, cutting edges and bucket teeth. Their parent family generates them as
-**service inserts**: items with their own wear, a part number, a price and a place in the inventory, swapped by the
-person on foot without opening the parent's internals. They never appear as separate parts in the builder.
+Some wearing items are neither modules nor invisible internals: brake pads, shoes and blocks, clutch discs, filter
+elements, belts, spark plugs and glow plugs, bulbs, wiper blades, pantograph contact strips, cutting edges and bucket
+teeth. Their parent family generates them as **service inserts**: items with their own wear, a part number, a price and
+a place in the inventory, swapped by the person on foot without opening the parent's internals.
+
+**They are also chosen in the builder** (owner, 2026-12-11). An insert is never placed loose; it sits in its parent's
+socket, and the parent's part card lists it under **Options** with its real specification to choose from, each with
+its real effect on behaviour and wear. The vehicle leaves the builder with the inserts chosen there; on foot, the person
+can fit any other insert the parent accepts, or the wrong one, with its consequences.
+
+| Parent | Insert | What the player chooses, and what it changes |
+| --- | --- | --- |
+| `brake_caliper`, `brake_drum` | Pads, shoes, linings | Compound (organic, ceramic, semi-metallic, sintered): friction and fade curve (SAE J866 edge code), cold bite, pad and disc wear, noise, dust |
+| `brake_rigging` | Rail brake blocks, disc pads | Cast iron or composite K- or LL-blocks (UIC 541-4): friction against speed, tread roughness and noise, wheel heating |
+| `clutch_friction` | Driven plate | Facing (organic, ceramic-metallic, aramid): torque capacity, take-up, heat tolerance, flywheel wear |
+| `filter`, `air_filter` | Element | Grade (μm and β ratio, ISO 16889; ISO 5011 for air), media, capacity: downstream cleanliness and wear, restriction, change interval |
+| `belt_drive` | Belt | Type (EPDM ribbed, chloroprene, aramid cord, stretch-fit; wrapped or cogged V): slip, squeal, heat, life |
+| `ignition` | Spark plugs | Heat range, electrode (copper-nickel, platinum, iridium), gap: fouling or pre-ignition, firing voltage, life |
+| `starting_aid` | Glow plugs | Metal or ceramic, rated voltage: time to temperature, cold-start limit, life, burn-out on a mismatched control |
+| `lamp` (from `emitter`) | Bulbs | Category, long-life or high-output version, colour temperature: light output, life, current |
+| `wiper_system` | Blades | Frame, flat or hybrid; rubber; winter boot: wipe quality, chatter, icing, life |
+| `pantograph` | Contact strips | Plain or metallised carbon (EN 50405): strip wear, arcing, contact wire wear |
+| `bucket`, `blade` (from `ground_engaging_tool`) | Teeth, cutting edges | Profile and hardness: penetration force, wear life, breakage |
+
+Most inserts are defined inside their parent's block. Two ranges are wide enough to have a block of their own that
+serves as the insert's catalogue, `emitter` for bulbs and `ground_engaging_tool` for teeth and edges; they are still
+chosen on the parent's card and generated in its sockets. Fuses (`fuse`) are their own modules plugged into a
+holder's socket in the same way, and are carried and swapped as spares like inserts.
 
 ### Generated details
 
@@ -162,13 +186,17 @@ Every family block has a **Stretch and snap** line that states which dimensions 
 - **Interface:** a typed connection a family offers or accepts (`connections.md`).
 - **Module:** a part that is a separately replaceable unit (see "The granularity rule").
 - **Sub-assembly:** a saved group of modules (see "The levels of assembly").
-- **Service insert:** a wearing item generated by its parent family (see "Service inserts").
+- **Service insert:** a wearing item generated by its parent family, chosen on the parent's card in the builder and
+  swapped on foot as an inventory item (see "Service inserts").
 - **Material:** an entry in the material library (see below), giving density, strength, stiffness, thermal and
   electrical properties, finish and cost.
 - **Behaviour component:** a simulation model shared across families (a rigid body, a flexible member, a pump curve, an
   electrical machine, a thermal mass), parameterised by the family (plan, 15.2 point 4).
 - **Variant:** a family's preset group for a different mechanism inside the same family (a vented or solid disc).
-  Mechanisms that differ in kind are separate families (`gearbox_layshaft` and `gearbox_planetary_auto`).
+  Mechanisms that differ in kind are separate families. **Decided (owner, 2026-12-11):** the stepped gearboxes are four
+  families, `gearbox_layshaft` (cars and light trucks), `gearbox_planetary_auto` (road automatics), `gearbox_compound`
+  (heavy truck range and splitter boxes) and `gearbox_powershift` (machines), with `clutch_actuator` and
+  `gearshift_actuator` as their actuator modules (`gearboxes.md`).
 
 ## How to read a family block
 
@@ -179,7 +207,7 @@ Each family is one block:
 - **Parameters:** what the player sets, with ranges.
 - **Stretch and snap:** which dimensions stretch freely and which snap to standard sizes.
 - **Presets (n):** the number of presets and examples.
-- **Options:** features added to an instance.
+- **Options:** features added to an instance, and the service inserts chosen for it (see "Service inserts").
 - **Interfaces:** what it offers and accepts, in the codes of `connections.md`.
 - **Simulation:** the models it uses (behaviour components), its failure modes, and its sources.
 - **Look:** how it is drawn: real details, moving parts, wear (design language, below).
@@ -191,18 +219,18 @@ Each family is one block:
 
 | Code | Vehicle |
 | --- | --- |
-| PU | The Pickup: full-size crew cab, 5.3 L V8, 6-speed automatic, 4 × 4 |
+| PU | The Pickup: full-size crew cab, 3.0 L I6 turbo-diesel (205 kW, 600 N·m), 10-speed automatic, 4 × 4, tows 4.5 t |
 | SUV | The SUV: seven-seat plug-in hybrid, 2.5 L I4, 8-speed, 120 kW e-axle, 18 kWh |
-| SC | The sports car: mid-engined, 4.0 L twin-turbo V8, 7-speed dual clutch |
+| SC | The sports car: front-engined grand tourer, 4.0 L twin-turbo V8 front-mid, torque tube to a rear 7-speed dual-clutch transaxle, 49:51 |
 | HE | The piston helicopter: two seats, 5.2 L flat-four, belt drive, teetering rotor |
 | LA | The light aircraft: four-seat high wing, 5.2 L flat-four |
 | BT | The boat: 7 m centre console, 150 kW outboard |
 | G20 | The small generating set (20 kVA) with its 20 kW load bank |
 | G250 | The 250 kVA set with its 300 kW load bank and 400 A cable set |
 | G1M | The 1 MW set (1,250 kVA, 38.8 L V12) |
-| CR | The five-axle all-terrain crane (60 t, 12.8 L I6, 7-speed automatic, 48 m boom) |
+| CR | The five-axle all-terrain crane (60 t, 12.8 L I6, 16-speed automated compound gearbox, 48 m boom) |
 | EX | The 20 t crawler excavator (6.7 L I6) |
-| TR | The train: a Co-Co diesel-electric locomotive (59.6 L V16, about 2 MW), with an electric variant |
+| TR | The train: a Co-Co diesel-electric locomotive (59.6 L V16, about 2 MW) with an electric variant, a covered hopper, a container wagon, a tank wagon and a passenger coach |
 | TL | The trailer: twin-axle 3.5 t braked plant trailer with overrun brakes |
 | W | The world: buildings, infrastructure, places (plan, section 20) |
 
@@ -281,11 +309,12 @@ Counted by script from the family blocks (`**Phase:**` and `**Presets (n):**` li
 | `wheels-brakes.md` | Tyres, rims, hubs, brakes | 10 | 9 | 220 |
 | `suspension-steering.md` | Suspension and steering | 16 | 11 | 112 |
 | `tracks.md` | Tracks | 5 | 0 | 23 |
-| `rail.md` | Rail running gear | 7 | 0 | 27 |
-| `engines.md` | Piston engines, turbines and their modules | 17 | 11 | 125 |
+| `rail.md` | Rail running gear | 9 | 0 | 36 |
+| `engines.md` | Piston engines, turbines and their modules | 17 | 14 | 133 |
 | `electric-machines.md` | Motors, alternators, actuators | 5 | 3 | 74 |
-| `drivetrain.md` | Flywheels, clutches, gearboxes, shafts, joints, differentials | 21 | 14 | 154 |
-| `energy-storage.md` | Batteries, tanks, pressure vessels, accumulators | 5 | 2 | 60 |
+| `drivetrain.md` | Flywheels, clutches, converters, actuators, differentials, shafts, joints, belts and chains | 16 | 12 | 119 |
+| `gearboxes.md` | Stepped gearboxes and their shift actuators, CVT, transfer, fixed-ratio, planetary and hydrostatic drives | 10 | 3 | 66 |
+| `energy-storage.md` | Batteries, tanks, pressure vessels, accumulators | 5 | 2 | 62 |
 | `electrical.md` | Cables, terminals, connectors, harness and routing | 9 | 7 | 190 |
 | `electrical-protection.md` | Fuses, breakers, relays, contactors, switches, distribution | 11 | 6 | 174 |
 | `power-electronics.md` | Inverters, converters, chargers, drives, transformers | 8 | 0 | 58 |
@@ -294,43 +323,47 @@ Counted by script from the family blocks (`**Phase:**` and `**Presets (n):**` li
 | `controls.md` | Buttons, switches, levers, pedals, gauges, screens | 11 | 10 | 148 |
 | `computers.md` | Controllers, sensors, navigation, cameras, radios | 19 | 14 | 147 |
 | `hydraulics.md` | Pumps, motors, cylinders, valves, reservoirs | 14 | 0 | 104 |
-| `pneumatics.md` | Compressors, air brakes, air cylinders and valves | 7 | 0 | 46 |
-| `fluids.md` | Hoses, tubes, fittings, filters, pumps, valves, ducts | 9 | 8 | 258 |
+| `pneumatics.md` | Compressors, air brakes, air cylinders and valves | 7 | 0 | 51 |
+| `fluids.md` | Hoses, tubes, fittings, filters, pumps, valves, ducts | 9 | 8 | 261 |
 | `thermal.md` | Heat exchangers, fans, thermostats, A/C, heaters | 10 | 8 | 73 |
-| `lifting.md` | Booms, winches, ropes, hooks, rigging, work tools | 18 | 0 | 128 |
+| `lifting.md` | Booms, winches, ropes, hooks, rigging, work tools | 18 | 0 | 129 |
 | `aero.md` | Rotors, propellers, wings, landing gear | 7 | 0 | 38 |
 | `marine.md` | Marine propulsion, steering and fittings | 9 | 0 | 44 |
-| `cab.md` | Seats, belts, airbags, trim, interior | 6 | 5 | 48 |
+| `cab.md` | Seats, belts, airbags, trim, interior | 6 | 5 | 50 |
 | `safety.md` | Extinguishers, beacons, warnings, detection | 5 | 1 | 37 |
 | `towing.md` | Hitches and couplings | 7 | 0 | 26 |
 | `tools.md` | Hand tools and carried items | 11 | 0 | 68 |
 | `world.md` | World and infrastructure families | 11 | 0 | 66 |
-| **Total** | | **326** | **153** | **3,683** |
+| **Total** | | **333** | **157** | **3,744** |
 
 ### By phase
 
 | Phase | Families | Of which A / B / C | Running total |
 | --- | ---: | --- | ---: |
-| 2: catalogue v1 and builder | 153 | 122 / 31 / 0 | 153 |
-| 3: vertical slice (on-foot tools) | 9 | 7 / 2 / 0 | 162 |
-| 5: breadth (the other vehicles) | 128 | 90 / 35 / 3 | 290 |
-| 6: gameplay | 20 | 13 / 4 / 3 | 310 |
-| 7: release | 16 | 3 / 9 / 4 | 326 |
+| 2: catalogue v1 and builder | 157 | 126 / 31 / 0 | 157 |
+| 3: vertical slice (on-foot tools) | 9 | 7 / 2 / 0 | 166 |
+| 5: breadth (the other vehicles) | 129 | 89 / 37 / 3 | 295 |
+| 6: gameplay | 20 | 13 / 4 / 3 | 315 |
+| 7: release | 18 | 3 / 10 / 5 | 333 |
 
 ### Why these numbers
 
-- **Phase 2, 153 families** (plan target about 150): everything the Pickup's chassis, engine, driveline, body,
+- **Phase 2, 157 families** (plan target about 150): everything the Pickup's chassis, engine, driveline, body,
   electrics, cab and controls need, plus the general structure, fluid and thermal families every later vehicle shares.
-  The Phase 2 exit criterion (a pickup built by hand in the builder) uses 121 of them (the Pickup's 128 modules less its
-  Phase 3 and 5 extras: airbags, tow hitch, recovery points, tools).
-- **Release, 326 families** (plan target 300 or more): the Phase 2 set plus hydraulics, pneumatics, AC power, power
+  The diesel Pickup (owner, 2026-12-11) brought its turbocharger, rail pump, glow plugs and EGR cooler into Phase 2
+  (`turbocharger`, `injection_pump`, `starting_aid`, `heat_exchanger_liquid`), and the clutch actuator joins the
+  manual-gearbox families there. The Phase 2 exit criterion (a pickup built by hand in the builder) uses 125 of them
+  (the Pickup's 134 families less its Phase 3 and 5 extras: airbags, tow hitch, recovery points, load restraints, the
+  cabin's electric heater, tools and carried items).
+- **Release, 333 families** (plan target 300 or more): the Phase 2 set plus hydraulics, pneumatics, AC power, power
   electronics, lifting, tracks, rail, aero, marine, towing, tools and the world, each needed by a planned vehicle or
-  place. 276 families are used by the thirteen planned vehicles; the other 50 are world, tool, rigging and general
-  families (a vane pump, a fifth wheel, a fuel dispenser) that missions, places and players' own builds need.
-- **Presets, 3,683:** "huge" comes from families that each cover a real range, not from meshes (plan, 18.3). The
+  place. 286 families are used by the thirteen planned vehicles (the train counted with its wagons and coach); the other
+  47 are world, tool, rigging and general families (a vane pump, a fifth wheel, a fuel dispenser, a powershift
+  transmission) that missions, places and players' own builds need.
+- **Presets, 3,744:** "huge" comes from families that each cover a real range, not from meshes (plan, 18.3). The
   largest preset lists are structural sections (648, the EN profile series) and joints and bearings (312, the ISO
   bearing and bushing series).
-- **Against the first game:** 1,250 fixed parts became 326 families. 62% of the old parts were made for or used by one
+- **Against the first game:** 1,250 fixed parts became 333 families. 62% of the old parts were made for or used by one
   vehicle; here none are (`old-game-audit.md`).
 
 ## Sub-assemblies
@@ -339,16 +372,19 @@ Ready-made sub-assemblies ship with the game and are what players save (plan, 18
 sub-assemblies"). Each is a tree of modules from the families above, with open interfaces where it joins its vehicle.
 The coverage files use these.
 
-- **Engine and powertrain (14):** engine pack (core with starter, alternator, accessory drive, filters, intake and
-  exhaust manifolds); turbo kit (turbocharger, charge-air cooler, ducts); cooling pack (radiator, charge-air cooler,
+- **Engine and powertrain (15):** engine pack (core with starter, alternator, accessory drive, filters, intake and
+  exhaust manifolds); turbo kit (turbocharger, charge-air cooler, ducts); diesel aftertreatment set (DOC, DPF, SCR
+  with doser, DEF tank, supply module, heated line and filler, sensors); cooling pack (radiator, charge-air cooler,
   fan, shroud, expansion tank); fuel system (tank, sender, pump module, filter, filler, lines); exhaust system
   (down-pipes, aftertreatment, silencers, hangers); starting system (battery, starter, cables, relay); charging system
   (alternator, cables, fuse); accessory drive (belt, tensioner, idlers); hybrid module (clutch, motor, inverter); e-axle
   (motor, inverter, reduction gear, differential); traction battery box (modules, contactors, fuses, BMS, cooling,
   tray); charging inlet set (inlet, on-board charger, DC-DC converter); gas turbine pack (turbine, controller,
   reduction gearbox); remote radiator (core, fans, motors, drives).
-- **Driveline (8):** automatic gearbox pack (converter, gearbox, controller, cooler lines); manual gearbox pack
-  (flywheel, clutch, release system, gearbox, lever); transfer case pack; prop shaft (shaft, joints, slip spline);
+- **Driveline (10):** automatic gearbox pack (converter, gearbox, controller, cooler lines); manual gearbox pack
+  (flywheel, clutch, clutch actuator, gearbox, lever); automated compound gearbox pack (clutch, clutch actuator,
+  compound gearbox, shift actuator, controller, retarder, air supply); transaxle drive line (torque tube with its
+  shaft, rear transaxle, half shafts); transfer case pack; prop shaft (shaft, joints, slip spline);
   driven front axle; live rear axle; hub-reduction truck axle; helicopter rotor drive (belts, clutch actuator,
   freewheel, shafts, main and tail gearboxes).
 - **Chassis (10):** MacPherson corner; double-wishbone corner; multi-link rear corner; leaf-sprung live axle;
@@ -374,10 +410,11 @@ The coverage files use these.
 - **Aero and marine (8):** main rotor head (hub, blades, swashplate, pitch links); tail rotor (hub, blades, gearbox,
   pitch control); wing panel with surfaces; landing gear leg (leg, wheel set, brake); control run (cables, pulleys,
   rods, horns); outboard (power head and modules, leg, propeller, bracket); stern drive or shaft line; hydraulic helm.
-- **Rail (3):** bogie (frame, wheelsets, axleboxes, springs, dampers, brakes, sanders); traction motor with gear;
-  coupler set (coupler, draft gear, air hoses).
+- **Rail (4):** bogie (frame, wheelsets, axleboxes, springs, dampers, brakes, sanders); traction motor with gear;
+  coupler set (coupler, draft gear, air hoses); wagon brake set (distributor, empty-load valve, reservoir, rigging
+  with its cylinder, slack adjuster and handbrake, brake pipe, end cocks and hoses).
 
-That is 78 standard sub-assemblies at release, of which the Phase 2 set is the engine, driveline, chassis, body and
+That is 82 standard sub-assemblies at release, of which the Phase 2 set is the engine, driveline, chassis, body and
 electrical groups the Pickup uses.
 
 ## How a family is defined and validated

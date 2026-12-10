@@ -1,7 +1,8 @@
 # Coverage: generating sets, heavy machines and the train
 
 The continuation of `coverage.md`: the three generating sets with their load banks and cables, the five-axle crane,
-the crawler excavator and the locomotive, each as a tree of sub-assemblies and modules, with a swaps check.
+the crawler excavator, and the train (the locomotive, three freight wagons and a passenger coach), each as a tree of
+sub-assemblies and modules, with a swaps check.
 
 ## Small generating set and load bank (G20)
 
@@ -129,9 +130,17 @@ A 1,250 kVA (1,000 kW standby) containerised set at 1,500 rpm, 400 V, and the ai
 
 ## Five-axle all-terrain crane (CR)
 
-A 60 t all-terrain mobile crane: carrier 12.8 L I6 turbo-diesel 400 kW, 7-speed automatic with a torque converter, 10
-× 6 × 10 drive (five axles, three driven, all steered), hydropneumatic suspension, air brakes; superstructure driven
-from the carrier engine through a PTO; 48 m five-section boom.
+A 60 t all-terrain mobile crane: carrier 12.8 L I6 turbo-diesel 400 kW (2,600 N·m), a 16-speed automated compound
+gearbox behind a converter module with an integral retarder, 10 × 6 × 10 drive (five axles, three driven, all
+steered), hydropneumatic suspension, air brakes; superstructure driven from the carrier engine through a PTO; 48 m
+five-section boom.
+
+**Why this gearbox.** Real five-axle all-terrain cranes run 12- or 16-speed automated compound boxes with a
+retarder, many with a converter module ahead of them. The 16-speed is chosen here: a 60 t crane on 445/95R25 tyres
+needs both a crawl ratio for creeping on site and close steps (about 1.2 between gears against about 1.3 for a
+12-speed) to hold 80 km/h on the road with 400 kW; its 3,100 N·m rating leaves margin over the engine's 2,600 N·m
+where the 12-speed's 2,600 N·m leaves none; and the converter module launches the full mass and inches it on site
+without slipping the dry clutch.
 
 - **Carrier frame and body**: `girder_fabricated` (box frame in S700), `cross_member`s, `deck` ×8 (side decks,
   aluminium tread plate), `step` and `ladder` (access), `handrail`, `shield` (mudguards), `bumper_beam`,
@@ -148,8 +157,12 @@ from the carrier engine through a PTO; 48 m five-section boom.
   750 mm), `starter_motor` (24 V 7 kW), `alternator_vehicle` (28 V 150 A), `compressor_air` (gear-driven, 720 cm³),
   `pto` (engine and gearbox PTOs for the superstructure pumps), `aftertreatment` (DOC, DPF, SCR with urea
   `tank_liquid`), `exhaust_pipe`, `silencer`, `air_filter`, `filter`s, `controller`.
-- **Driveline**: `torque_converter` with lock-up, `gearbox_planetary_auto` (7-speed), `retarder` (hydrodynamic on the
-  gearbox output), `gearbox_layshaft` (drop box and off-road range, two-speed), `differential` (inter-axle, lockable),
+- **Driveline**: `torque_converter` (converter module with lock-up) and its separating `clutch_friction` (430 mm
+  pull-type, with a pneumatic concentric `clutch_actuator`), `gearbox_compound` (16-speed AMT overdrive, 3,100 N·m,
+  with the clutch brake) with a `gearshift_actuator` (electro-pneumatic XY unit) and a `controller` (transmission
+  program, which limits engine torque while the converter multiplies so the box's input stays within its rating),
+  `retarder` (integral hydrodynamic, on the gearbox's rear housing), `transfer_case` (crane drop box with a two-speed
+  off-road range and a lockable inter-axle differential), `differential` (inter-axle, lockable, between the driven axles),
   `shaft` ×6 with `universal_joint`s, driven axles ×3 (`axle_beam` with `differential` lockable and hub reductions
   `gearbox_planetary` ×2 each), steered non-driven axles ×2 (`axle_beam` steer), `wheel_hub` ×10, `tyre` ×10
   (445/95R25), `wheel_rim` ×10 (multi-piece 25-11.25/2.0).
@@ -195,9 +208,12 @@ from the carrier engine through a PTO; 48 m five-section boom.
    the structure and the counterweight; a fly jib is a `lattice_section` sub-assembly on the head's jib pins.
 2. *Separate superstructure engine:* an `engine_piston` (6.7 L) in the superstructure driving its own pumps; the
    carrier PTO is removed; the slip ring's power circuits change.
-3. *Hydraulic winch motor size:* a larger `motor_hydraulic` on the winch's spline; the line pull and hoist speed
+3. *12-speed gearbox:* a `gearbox_compound` 12-speed AMT through the same SAE J617 size 1 bell housing and the same
+   shift-unit pad; the validator shows the wider steps, the lower crawl speed, and its 2,600 N·m rating with no margin
+   over the engine.
+4. *Hydraulic winch motor size:* a larger `motor_hydraulic` on the winch's spline; the line pull and hoist speed
    change on the load chart; the valve section's flow must rise.
-4. *Air brakes to a trailer dolly:* `air_coupling_trailer` pair and a trailer control valve (`air_brake_valve`).
+5. *Air brakes to a trailer dolly:* `air_coupling_trailer` pair and a trailer control valve (`air_brake_valve`).
 
 ## Crawler excavator (EX)
 
@@ -288,8 +304,8 @@ about 22 bar), a traction alternator, a DC link and six AC traction motors; stan
   HVAC, `wiper_system`, `extinguisher`, `controller` (vigilance and train protection program).
 - **Electrical**: `battery_lead_acid` (74 V or 110 V bank, 450 Ah), `ac_dc_supply` (battery charger), `breaker`s,
   `relay`s, harness families, `D-CAN` and `D-ETH` train bus, multiple-unit jumper `connector`s.
-- **Rail**: runs on `rail_track`; couples to wagons (wagons are `bogie_frame`, `wheelset`, `axlebox`, `coupler_rail`,
-  `brake_rigging` and a body).
+- **Rail**: runs on `rail_track`; couples to the freight wagons and the passenger coach below through its knuckle
+  couplers, brake pipe and main reservoir pipe.
 
 **Swaps.**
 
@@ -301,3 +317,125 @@ about 22 bar), a traction alternator, a DC link and six AC traction motors; stan
    tractive effort curve.
 3. *Bo-Bo:* two-axle bogies (`bogie_frame` variant) with four motors; the axle load is checked against the track's
    limit.
+4. *Head-end power for the coach:* an `inverter_traction` (rail auxiliary converter, 600 kVA) from the DC link and a
+   `transformer` to the 1,500 V 50 Hz train line of UIC 552, a `breaker`, and `connector_power` train-line sockets at
+   each end; the prime mover then feeds both, and the validator shows the traction power less the train line's load.
+
+## Freight wagons (TR)
+
+The locomotive's train (owner, 2026-12-11: the train is the locomotive plus wagons and coaches). Three four-axle bogie
+wagons, standard gauge, 22.5 t axle load (line category D4 of EN 15528), so 90 t gross, with knuckle couplers that
+match the locomotive's. They share the running gear and the brake set; the bodies differ. A train of twenty loaded
+wagons (1,800 t) is within the locomotive's tractive effort on a 1 % grade.
+
+- **Running gear** (sub-assembly "freight bogie" ×2 per wagon): `bogie_frame` (three-piece freight bogie, 1.83 m
+  wheelbase, cast side frames and bolster with friction-wedge damping inside the family, centre bowl and side
+  bearers), `wheelset` ×2 (920 mm freight), `axlebox` ×4 (cartridge bearings with hot-box `sensor_temperature`
+  option), `coil_spring` (load spring nests ×2).
+- **Wagon brake set** (sub-assembly, the same on every wagon): `air_brake_valve` (distributor valve, and an empty-load
+  changeover valve), `pressure_vessel` (auxiliary reservoir 150 L), `brake_rigging` (body-mounted brake cylinder,
+  levers and rods to both bogies, slack adjuster, composite blocks ×16 as **service inserts**, handbrake wheel at one
+  end), `tube` (1¼ in brake pipe), `valve_line` ×2 (end cocks) and an isolating cock, `hose` ×2 with the rail brake
+  hose couplings of `air_coupling_trailer`, `valve_line` (release valve, pulled by the person to release a wagon's
+  brake for shunting).
+- **Ends and marking**: `coupler_rail` ×2 (knuckle with draft gear), `step` ×4 and `handrail`s (shunter's steps and
+  grab irons), `plate_marking` (number, tare, load table, brake weights), `lamp` (end-of-train lamp brackets, the
+  lamp an option).
+
+### Covered hopper wagon
+
+For grain, fertiliser and plastic pellets: 100 m³, tare 24 t, payload 66 t (wheat at about 0.78 t/m³ reaches the
+payload at 85 m³; lighter loads fill the volume first). Length over couplers 15.7 m.
+
+- **Body**: `girder_fabricated` (stub centre sills, bolsters and end structures), `panel_skin` (sides and slope sheets
+  in 5 mm S355, sheets at 45° so the load slides out), `body_member` (side posts and top chords), `section_formed`
+  (roof carlines), `panel_skin` (roof), `closure_panel` ×4 (roof trough hatches with `closure_hinge`s and `latch`es),
+  `discharge_gate` ×3 (gravity gates 760 × 610 mm under the three pockets, opened by a capstan), `ladder` ×2 and
+  `deck` (end platforms and roof walkway) with `handrail`s.
+
+### Container wagon
+
+A 60 ft (18.3 m deck) spine wagon: tare 19 t, payload 71 t, for one 40 ft and one 20 ft container or three 20 ft
+(ISO 668). It carries the 1 MW set's 40 ft container.
+
+- **Body**: `girder_fabricated` (centre spine sill with bolsters and end sills, S355), `beam_rolled` (cross bearers),
+  `load_restraint` ×16 (container spigots and retractable twist-locks at the 20, 30, 40 and 45 ft positions), `deck`
+  (end walkways), `step`, `handrail`.
+
+### Tank wagon
+
+For diesel (UN 1202): a 95 m³ self-supporting carbon steel barrel, tare 24 t, payload 66 t (diesel at 0.84 t/m³
+reaches the payload at 79 m³, so the barrel suits lighter liquids too). Length over couplers 16.2 m. It refills the world's
+bulk fuel tanks (`tank_stationary`).
+
+- **Body**: `tank_liquid` (95 m³ barrel, 2.9 m diameter, shell and heads to RID chapter 6.8 for its tank code, with a
+  manlid on the dome), `girder_fabricated` (stub sills and bolsters on the barrel's saddles), `valve_line` (bottom
+  outlet DN 100: internal foot valve, external ball valve and cap, EN 12561-2), `valve_line` (pressure and vacuum relief
+  valve with flame arrester), `coupling_fluid` (dry-break discharge connection), `deck` (top walkway) with `handrail`s
+  and `ladder` ×2, `plate_marking` (orange plates 30/1202 and danger labels per RID chapter 5.3).
+
+**Swaps.**
+
+1. *Pneumatic outlets for flour or pellets:* `discharge_gate` pneumatic outlets in place of the gravity gates, joined
+   to the terminal's vacuum conveying line through their discharge spouts; the hopper body stays as it is; the flow
+   view shows the powder drawn out instead of falling.
+2. *Aluminium hopper body:* `panel_skin` in 5083 aluminium; the tare falls about 4 t and the payload rises the same;
+   the validator re-checks the slope sheets' buckling under the load.
+3. *Screw couplings and buffers:* `coupler_rail` screw coupling with side buffers; it no longer mates with the
+   locomotive's knuckle coupler (another `M-COUPLE` form, refused) unless the whole train is converted; the validator
+   shows the buffer loads on the headstock.
+4. *Petrol instead of diesel in the tank wagon:* the validator checks the barrel's tank code against the substance's
+   and refuses the vented relief valve where the substance needs a closed tank; vapour return is a second
+   `coupling_fluid` and `valve_line`.
+
+## Passenger coach (TR)
+
+A 26.4 m four-axle second-class coach for the locomotive's train: 80 seats in 2 + 2 bays, 160 km/h, tare about 46 t,
+standard gauge, air conditioned, two doors a side, gangways at both ends.
+
+- **Carbody** (sub-assembly): `shell_frame` (welded aluminium carbody: underframe, side walls, roof and ends as one
+  shell, to the proof loads of EN 12663-1 and the crash scenarios of EN 15227), `extrusion` (large hollow floor, side
+  and roof extrusions), `body_member` (end crash structures, door pillars), `panel_skin` (end fairings), `glazing` ×24
+  (sealed double-glazed windows, four with emergency-egress panes), `closure_panel` ×4 (plug-sliding side doors 1.3 m
+  with `linear_guide`s, `actuator_electric` door operators and `seal_profile`s), `closure_panel` ×2 (sliding end doors
+  with `actuator_electric`), `gangway` ×2, `step` ×4 (fixed steps under the doors), `handrail` (door grab rails),
+  `plate_marking` (number, class), `trim_panel` (side linings, ceiling, floor covering).
+- **Running gear** (sub-assembly "coach bogie" ×2): `bogie_frame` (coach bogie with air springs, 2.5 m wheelbase),
+  `wheelset` ×2 (840 mm with two axle-mounted discs each), `axlebox` ×4 (coach boxes with coil primary springs),
+  `air_spring` ×2 (secondary) with `air_brake_valve` (levelling valves) and a `pressure_vessel` (air suspension
+  reservoir), `damper` ×6 (primary vertical, secondary lateral and yaw), `sensor_speed` ×2 (axle speed for wheel-slide
+  protection).
+- **Brakes**: `air_brake_valve` (distributor, passenger setting; wheel-slide dump valves ×4; passenger emergency brake
+  valves ×6 behind red handles), `pressure_vessel` (auxiliary reservoir), `brake_rigging` (coach disc brakes: caliper
+  units on the eight discs with organic pads as **service inserts**, spring parking brake), `controller` (wheel-slide
+  protection program), `tube` (brake pipe and main reservoir pipe), `valve_line` ×4 (end cocks), `hose` with the rail
+  hose couplings of `air_coupling_trailer`.
+- **Power**: `connector_power` ×4 (train-line jumpers and sockets at each end, UIC 552, 1,500 V 50 Hz, `E-PWR`),
+  `cable` (train line through the coach), `breaker` (train-line breaker), `inverter_traction` (rail auxiliary
+  converter, 60 kVA: 400 V three-phase for the HVAC and 110 V DC), `battery_lead_acid` (110 V 180 Ah bank, which runs
+  lights, doors and controls for about 90 minutes with no train-line supply, the HVAC off), `distribution_box`,
+  `contactor`s, `fuse`s, `relay`s, `earthing` (axle earthing brushes and body bonds), `connector` ×2 (UIC 558 control
+  jumpers carrying the train bus, `D-CAN`).
+- **HVAC** (sub-assembly, roof unit): `ac_compressor` ×2 (electric scroll on 400 V), `heat_exchanger_finned`
+  (condensers, evaporators), `blower` ×2, `refrigerant_component`, `heater_electric` (air heaters 24 kW and floor
+  heaters 12 kW), `air_damper` (fresh air and recirculation), `duct` (ceiling air ducts), `controller` (HVAC program),
+  `sensor_temperature`, `sensor_gas` (CO₂, for fresh-air control).
+- **Interior**: `seat` ×80, `interior_fitting` (luggage racks, tables, coat hooks, washroom module with a retention
+  toilet), `tank_liquid` ×2 (fresh water 400 L, retention tank 600 L), `pump_liquid` (water pump), `lamp` (ceiling
+  luminaires with LED `emitter`s, door lamps, end-of-train lamps), `screen` ×4 (passenger information), `push_button`
+  ×10 (door open buttons, emergency intercom), `audible_warning` (door chimes, public address), `controller` (doors,
+  passenger information, train bus gateway), `fire_detection` (smoke detectors in the washroom and the HVAC),
+  `extinguisher` ×2, `safety_equipment` (emergency hammers).
+- **Ends**: `coupler_rail` ×2 (tightlock knuckle with draft gear, matching the locomotive's knuckle).
+
+**Swaps.**
+
+1. *First class:* 2 + 1 seating (`seat` ×54), wider bays and tables; the validator recomputes the mass (about 1 t up)
+   and the HVAC load per seat.
+2. *Tread brakes:* `brake_rigging` tread brake units with composite blocks on the same bogie; the validator lowers the
+   coach's permitted speed to what its brakes can stop within the line's signalling distance.
+3. *Screw couplings and side buffers:* `coupler_rail` screw coupling with buffers and a matching `gangway`; refused at
+   the locomotive's knuckle (another `M-COUPLE` form) unless the locomotive is converted too.
+4. *Hauled by a locomotive without train power:* nothing refuses it, since the jumpers simply have nothing to plug
+   into; the coach runs on its battery with the HVAC off, and the validator warns. The locomotive's head-end power swap
+   (above) fixes it.

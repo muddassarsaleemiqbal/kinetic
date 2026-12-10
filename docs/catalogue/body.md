@@ -277,7 +277,11 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Stretch and snap:** arm, blade length and pivots stretch freely; the swept area is drawn on the glass; blades snap
   to the real 25 mm length steps.
 - **Presets (5):** car tandem, opposed, truck pantograph, rear wiper, boat straight-line.
-- **Options:** heated park; rain-sensing (with `sensor_presence`).
+- **Options:**
+  - heated park; rain-sensing (with `sensor_presence`);
+  - **service insert, the blades** (chosen here, swapped on foot): frame, flat beam or hybrid; rubber (natural,
+    graphite-coated for less chatter, silicone for longer life); winter blades with a boot that keeps ice out of the
+    frame. Each changes the wiped quality, chatter, icing and life; the length snaps to its 25 mm steps.
 - **Interfaces:** `M-BOLT` pivots; `E-CONN` motor.
 - **Simulation:** motor torque through the linkage against friction on wet or dry glass (dry glass loads the motor);
   clears water and snow from the glass in the renderer.

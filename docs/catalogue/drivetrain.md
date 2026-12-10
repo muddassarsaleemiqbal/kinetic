@@ -6,8 +6,10 @@ backlash and losses (17.6a), and each is drawn turning at its simulated angle, w
 (14.2).
 
 There is one gearbox family per mechanical principle, not one per vehicle. The first game's 17 fixed gearboxes
-(`gearbox_crane`, `gearbox_truck`, `gearbox_sport`, `gearbox_manual_truck`...) become presets of
-`gearbox_layshaft` and `gearbox_planetary_auto`, with the gear count and every ratio dialled in.
+(`gearbox_crane`, `gearbox_truck`, `gearbox_sport`, `gearbox_manual_truck`...) become presets of the stepped gearbox
+families, with the gear count and every ratio dialled in. The gearboxes are in `gearboxes.md`; this file holds the
+clutches and converters, their actuators, the differentials, shafts, joints, couplings, PTOs, retarders, gears, belts
+and chains.
 
 ## Clutches and converters
 
@@ -19,8 +21,8 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
   pattern.
 - **Stretch and snap:** the size snaps to SAE J620; the rim's width and the mass stretch within it; ring gear teeth
   whole.
-- **Presets (8):** V8 flexplate (Pickup), 240 mm clutch flywheel, dual-mass flywheel, SAE J620 11.5 in genset flywheel,
-  SAE J620 14 in (1 MW set).
+- **Presets (8):** flexplate with trigger teeth (Pickup), 240 mm clutch flywheel, dual-mass flywheel, SAE J620 11.5 in
+  genset flywheel, SAE J620 14 in (1 MW set).
 - **Options:** timing marks and trigger teeth for a crank sensor.
 - **Interfaces:** accepts the crank's bolt pattern (`M-BOLT`); offers `M-FLANGE` SAE J620 face for a clutch, a converter
   or a flexible disc, and `M-GEAR` ring gear for a starter.
@@ -33,22 +35,59 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 
 ### `clutch_friction`: dry friction clutch
 
-- **Covers:** dry single- and twin-plate clutches with diaphragm springs, 160 to 430 mm, for cars, trucks, cranes,
-  tractors and PTOs; centrifugal clutches for small engines and helicopter belt drives as a variant.
-- **Parameters:** friction diameter; plate count; clamp load; friction material (organic, ceramic-metallic); actuation
-  (cable, hydraulic slave, air-assisted, electric actuator for automated boxes, centrifugal shoes); torsional damper
-  springs.
+- **Covers:** dry single- and twin-plate clutches with diaphragm springs, 160 to 430 mm: car clutches, and heavy truck
+  and machine clutches of 395 to 430 mm, single- and dual-plate, push-type and pull-type, rated to about 3,500 N·m;
+  clutches for tractors and PTOs; centrifugal clutches for small engines and helicopter belt drives as a variant. The
+  cover, the driven plates and the release bearing are this module; what moves the bearing is a `clutch_actuator`
+  (or a cable, a lever or a release fork drawn as part of it for simple builds).
+- **Parameters:** friction diameter; plate count (one or two); clamp load; release type (push, where the bearing
+  presses the diaphragm fingers, or pull, where it draws them back, common on heavy trucks for its lower pedal effort);
+  release bearing; torsional damper springs (rates and stages, a pre-damper for idle rattle); centrifugal shoes for the
+  variant.
 - **Stretch and snap:** diameter snaps to the common sizes (in 10 mm steps up to 430 mm); clamp load stretches within
-  the cover's range; the flywheel face snaps to SAE J620.
-- **Presets (10):** 240 mm car, 280 mm sports twin-plate, 430 mm truck, centrifugal 120 mm, helicopter belt-drive
-  engagement clutch.
-- **Options:** self-adjusting cover; dual-mass flywheel pairing.
-- **Interfaces:** `M-FLANGE` to the flywheel; `M-SPLINE` to the gearbox input; release bearing to its actuator.
-- **Simulation:** torque capacity from clamp load × friction × radius × surfaces; slip heating with fade and burning;
-  wear thinning the plate (the bite point moves); judder from contamination.
-- **Look:** diaphragm fingers, damper springs and lining rivets in cutaway, the release fork moving with the pedal.
-- **Use:** pedal free play adjusted; replaced when it slips.
-- **Vehicles:** SC (option), CR (automated box), HE (belt-drive engagement).
+  the cover's range; the flywheel face snaps to SAE J620 sizes (heavy clutches to the 14 in and larger flywheels).
+- **Presets (12):** 240 mm car, 280 mm sports twin-plate, 395 mm truck single-plate push, 430 mm truck single-plate pull
+  self-adjusting, 400 mm dual-plate pull (3,500 N·m), centrifugal 120 mm, helicopter belt-drive engagement clutch.
+- **Options:**
+  - self-adjusting cover (keeps the clamp load and release travel as the facings wear, as real heavy clutches do);
+    dual-mass flywheel pairing; the cover's release ring for an air-assisted servo or a concentric actuator;
+  - **service insert, the driven plate** (chosen here, swapped on foot): facing material, organic (smooth take-up,
+    friction about 0.3, fades above about 250 °C), ceramic-metallic buttons (friction about 0.4 and higher heat
+    tolerance, but grabbing take-up and faster flywheel wear) or aramid-reinforced organic; damper spring stage.
+- **Interfaces:** `M-FLANGE` to the flywheel; `M-SPLINE` to the gearbox input (SAE and ISO 4156 splines, 1.75 in and 2
+  in 10-spline for heavy boxes); the release bearing's face to a `clutch_actuator`, a fork or a cable.
+- **Simulation:** torque capacity from clamp load × friction × mean radius × surfaces; slip heating with fade and
+  burning; wear thinning the facings (on a manual cover the bite point moves; a self-adjusting cover holds it until the
+  adjuster runs out); judder from contamination; a clutch brake (on `gearbox_compound`) loads the release bearing at the
+  end of the pedal's travel.
+- **Look:** diaphragm fingers, damper springs and lining rivets in cutaway, the release bearing moving with its actuator.
+- **Use:** pedal free play or the wear indicator checked; replaced when it slips.
+- **Vehicles:** SC (manual option), CR (behind the converter as the separating clutch), HE (belt-drive engagement).
+- **Phase:** 2 B.
+
+### `clutch_actuator`: clutch actuator
+
+- **Covers:** the units that move a clutch's release bearing: external hydraulic slave cylinders with a fork,
+  hydraulic concentric slave cylinders (CSC) round the input shaft, pneumatic concentric actuators for automated truck
+  boxes, air-assisted clutch servos (a hydraulic input from the pedal's master cylinder boosted by an air piston, the
+  usual heavy-truck release), and electric clutch actuators (motor with a worm or ball screw and a position sensor) for
+  automated manuals. Release forces 0.5 to 15 kN, travel 8 to 50 mm.
+- **Parameters:** type; piston diameter and stroke; boost ratio (servo); air or hydraulic supply; position and wear
+  sensors; motor rating (electric).
+- **Stretch and snap:** bore and stroke snap to the type's series; a concentric actuator's bore follows the gearbox's
+  input shaft and bell housing pattern; hose and air ports keep their standard sizes.
+- **Presets (6):** car hydraulic CSC, car external slave with fork, truck air-assisted servo, truck pneumatic
+  concentric actuator with travel sensor, electric clutch actuator, machine hydraulic slave.
+- **Options:** bleed extension; integrated wear sensor.
+- **Interfaces:** `M-BOLT` to the bell housing or gearbox front; `F-BRAKE` (from a `master_cylinder`) or `F-AIR`;
+  `E-CONN` sensors and motor.
+- **Simulation:** release force from pressure × area (and the servo's air boost) against the diaphragm's force curve;
+  a leaking seal gives a sinking pedal and a dragging clutch; no air on an air servo gives a heavy pedal, as in a real
+  truck; an electric actuator follows its controller's position command and slips the clutch only as commanded.
+- **Look:** cylinder with bleed nipple and hose, air servo with its breather and stroke indicator, actuator motor with
+  connector.
+- **Use:** bled after a hose change; the servo's stroke checked as the clutch wears.
+- **Vehicles:** CR, SC (manual option), PU (manual option).
 - **Phase:** 2 B.
 
 ### `clutch_wet`: wet multi-plate clutch
@@ -86,12 +125,14 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 ### `torque_converter`: torque converter
 
 - **Covers:** three-element torque converters with lock-up clutches, 230 to 430 mm, for cars, trucks, cranes and
-  machines.
+  machines; the converter module ahead of a heavy automated box (converter, lock-up and a separating dry clutch behind
+  it, so the box shifts as a manual while the converter launches heavy loads).
 - **Parameters:** diameter; capacity factor (K) curve; stall torque ratio (1.6 to 3.0); lock-up clutch; stator one-way
   clutch.
 - **Stretch and snap:** diameter stretches in 1 mm steps; the K-factor curve scales by similarity with diameter (torque
   capacity with diameter to the fifth power); the flexplate snaps to the engine's flywheel standard.
-- **Presets (6):** 300 mm light truck (Pickup), 260 mm car, 360 mm crane, 330 mm machine.
+- **Presets (6):** 300 mm light truck with a low-stall diesel curve (Pickup), 260 mm car, 360 mm converter module for
+  a heavy automated box (crane), 330 mm machine powershift converter.
 - **Options:** controller-modulated lock-up; damper in the lock-up.
 - **Interfaces:** `M-FLANGE` flexplate; `M-SPLINE` turbine shaft into the gearbox.
 - **Simulation:** fluid coupling with torque multiplication from the converter's characteristic; heat into the gearbox
@@ -100,126 +141,6 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Use:** none by hand.
 - **Vehicles:** PU, CR, TR (hydrodynamic option).
 - **Phase:** 2 A.
-
-## Gearboxes
-
-### `gearbox_layshaft`: layshaft gearbox
-
-- **Covers:** every gearbox built on layshafts: manual gearboxes (3 to 8 speeds), truck range and splitter boxes (9 to
-  18 speeds), automated manuals, dual-clutch boxes (6 to 9 speeds), sequential dog boxes, and the crane's automated
-  box.
-- **Parameters:** speed count; every ratio (from 0.6 to 15:1) and reverse; shift (synchromesh, dog); actuation (hand
-  lever via cables or rods, electro-pneumatic, electro-hydraulic); clutches (single, dual); range and splitter
-  sections; input and output standards; parking pawl.
-- **Stretch and snap:** speed count is a whole number; each ratio stretches freely and the gears regenerate with whole
-  tooth counts at a real module (ISO 54), so the achieved ratio is shown beside the asked one; the case grows with
-  the gears' widths and centres. Never a scaled box.
-- **Presets (10):** 6-speed manual car, 6-speed sports manual, 7-speed dual-clutch (sports car), 12-speed automated
-  truck, 16-speed truck manual, 5-speed sequential.
-- **Options:** PTO aperture (SAE J704); retarder mount; oil cooler ports.
-- **Interfaces:** `M-SPLINE` input; `M-FLANGE` output; `M-FLANGE` SAE J617 bell housing; `E-CONN`; `F-AIR` or
-  `F-PORT` for actuators.
-- **Simulation:** each gear pair a ratio coupling with mesh losses; synchros with friction cones (crunching when
-  rushed); dog engagement; oil churning losses with temperature; gear and bearing wear; gear teeth break under shock.
-- **Look:** cutaway with the selected gear's dog engaged, shift forks moving, oil level; ribbed cast case.
-- **Use:** oil changed; shift linkage adjusted.
-- **Vehicles:** SC, CR.
-- **Phase:** 2 B.
-
-### `gearbox_planetary_auto`: planetary automatic gearbox
-
-- **Covers:** automatic gearboxes built from planetary sets, clutches and brakes behind a torque converter or a wet
-  start clutch: 4 to 10 speeds, for cars, trucks, buses, cranes and machines; powershift boxes for machines as a
-  variant.
-- **Parameters:** speed count and ratios (from the chosen layout of planetary sets: Simpson, Ravigneaux, Lepelletier,
-  or three to four simple sets); torque rating; starting element (converter or wet clutch); valve body with shift
-  solenoids; parking pawl; transfer of control to a placed controller.
-- **Stretch and snap:** ratios come from tooth counts of the planetary sets (sun, planets, ring with whole teeth and
-  assembly conditions met); the player picks the speed count and the target spread, and the family finds the nearest
-  real tooth counts; the case grows with the sets.
-- **Presets (8):** 6-speed light truck (Pickup), 8-speed with wet start clutch for hybrids (SUV), 7-speed heavy (crane),
-  10-speed.
-- **Options:** PTO; integral retarder; external cooler.
-- **Interfaces:** `M-SPLINE` input from the converter; `M-FLANGE` output or a transfer case flange; `F-PORT` cooler;
-  `E-CONN` solenoids and sensors.
-- **Simulation:** planetary kinematics with clutch and brake slip during shifts (shift quality from pressure profiles
-  set by the controller program); fluid temperature, slipping and burning clutches when the fluid is low; limp mode is
-  the controller's choice, not the gearbox's.
-- **Look:** cutaway showing planetaries turning at their speeds, clutch packs, valve body below.
-- **Use:** fluid checked hot; cooler lines leak.
-- **Vehicles:** PU, SUV, CR.
-- **Phase:** 2 A.
-
-### `gearbox_cvt`: continuously variable gearbox
-
-- **Covers:** push-belt and chain CVTs for small cars, rubber-belt CVTs for small vehicles.
-- **Parameters:** ratio range (spread 5 to 7); torque rating; belt type; launch device.
-- **Stretch and snap:** spread and pulley sizes stretch within the type.
-- **Presets (2):** car push-belt CVT, small-vehicle rubber belt.
-- **Options:** none.
-- **Interfaces:** as `gearbox_layshaft`.
-- **Simulation:** ratio set by pulley clamping from its controller; belt slip and wear.
-- **Look:** variable pulleys moving apart in cutaway.
-- **Use:** fluid changed.
-- **Vehicles:** none of the planned ready-builts; players' builds.
-- **Phase:** 7 C.
-
-### `transfer_case`: transfer case
-
-- **Covers:** part-time chain-driven transfer cases with a low range (2.0 to 2.7:1), full-time cases with a planetary
-  or bevel centre differential and lock, on-demand cases with a wet clutch; geared drop boxes for trucks and cranes.
-- **Parameters:** type; low-range ratio; front output offset; chain or gear drive; centre differential split;
-  shift actuation (lever, motor).
-- **Stretch and snap:** the output offset stretches freely (the chain length follows at its pitch); ratios come from
-  whole tooth counts.
-- **Presets (5):** part-time 2.64:1 (Pickup), full-time with centre lock, on-demand, crane drop box with inter-axle
-  splitter.
-- **Options:** PTO; neutral for flat towing.
-- **Interfaces:** `M-SPLINE` input; `M-FLANGE` outputs; `E-CONN` shift motor and sensors.
-- **Simulation:** gears, chain and differential as ratio couplings; wind-up in part-time 4×4 on grip (tyre scrub on
-  tarmac, real); chain stretch.
-- **Look:** chain and sprockets in cutaway; shift motor on the case.
-- **Use:** shifted standing still or rolling slowly.
-- **Vehicles:** PU, CR.
-- **Phase:** 2 A.
-
-### `gearbox_fixed`: fixed-ratio gearbox
-
-- **Covers:** fixed-ratio gearboxes: right-angle bevel drives, offset and drop boxes, speed increasers and reducers,
-  pump-drive splitter boxes with several outputs, helicopter main gearboxes (spiral bevel and planetary), tail rotor
-  and intermediate gearboxes, electric drive reductions, marine reverse-reduction gearboxes.
-- **Parameters:** layout (inline helical, offset, right angle, splitter with 2 to 4 outputs, bevel plus planetary);
-  each stage's ratio; torque rating; lubrication (splash, pump, with cooler); mounting.
-- **Stretch and snap:** ratios from whole tooth counts at real modules; the housing grows with the gears; outputs placed
-  freely around a splitter's main gear.
-- **Presets (10):** helicopter main gearbox about 6:1 with tail take-off, tail rotor 90° gearbox, e-axle reduction about
-  9:1 (SUV), pump splitter box with three pads (excavator option), marine reverse-reduction 2:1, rail axle gearbox.
-- **Options:** chip detector (with `sensor_presence`); oil pump and cooler.
-- **Interfaces:** `M-SPLINE` and `M-FLANGE` shafts; `M-FLANGE` pads; `F-PORT` oil.
-- **Simulation:** ratio couplings with mesh losses; oil temperature; chips from wearing gears.
-- **Look:** cutaway with turning gears, cooling fins, chip detector plug.
-- **Use:** oil checked through a sight glass.
-- **Vehicles:** HE, SUV, BT, TR, EX (option).
-- **Phase:** 5 A.
-
-### `gearbox_planetary`: planetary drive
-
-- **Covers:** compact planetary reductions with one to three stages: track final drives, swing drives, winch drives,
-  wheel hub reductions, slew drives; ratios 3:1 to 200:1, output torque 1 to 300 kN·m.
-- **Parameters:** stages and ratios; output (spline, flange, sprocket hub, pinion, drum); input (SAE J744 motor
-  flange); integrated brake (`brake_multidisc`); bearings.
-- **Stretch and snap:** ratios from whole tooth counts; the housing follows the ring gear; output bolt pattern repeats
-  at its pitch.
-- **Presets (8):** 20 t excavator travel drive, 20 t swing drive with pinion, crane winch drive, crane hub reduction,
-  slew drive.
-- **Options:** freewheel disconnect (towing); oil level plug and drain.
-- **Interfaces:** `M-FLANGE` motor input; outputs as chosen; `F-PORT` brake release.
-- **Simulation:** planetary ratio coupling with efficiency; oil heating; gear wear; seal failure lets oil out and
-  gears die.
-- **Look:** planets turning in cutaway; hub with drain plugs.
-- **Use:** oil changed at the plugs.
-- **Vehicles:** EX, CR.
-- **Phase:** 5 A.
 
 ## Differentials
 
@@ -232,8 +153,9 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
   drop-in, Salisbury integral, independent housing).
 - **Stretch and snap:** ratios from whole teeth; ring size snaps to 5 mm steps within load classes; the carrier fits
   its `axle_beam` or independent housing.
-- **Presets (10):** pickup rear 9.75 in-class 3.73:1 with electric locker, pickup front independent 3.73:1, SUV rear
-  e-axle differential, sports car helical limited-slip, crane hub-reduction axle 4.1:1.
+- **Presets (10):** pickup rear 9.75 in-class 3.55:1 with clutch-type limited slip, pickup front independent 3.55:1,
+  SUV rear e-axle differential, sports car transaxle differential with electronically controlled clutch limited slip,
+  crane hub-reduction axle 4.1:1.
 - **Options:** breather; temperature sensor.
 - **Interfaces:** `M-FLANGE` pinion; `M-SPLINE` side gears to axle shafts; `M-BOLT` carrier to housing; `E-CONN` or
   `F-AIR` locker.
@@ -250,17 +172,20 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 
 - **Covers:** propeller shafts (one- and two-piece with centre bearings), half shafts, full-floating axle shafts,
   jackshafts, line shafts, steering intermediate shafts, rotor masts, tail rotor drive shafts with hanger bearings,
-  marine propeller shafts.
+  marine propeller shafts, and torque-tube drive lines (a slim shaft turning at engine speed on bearings inside a
+  rigid tube bolted between a front engine's bell housing and a rear transaxle, replaced as one unit).
 - **Parameters:** length; tube outside diameter and wall, or solid diameter; material (steel, aluminium, carbon
-  fibre); ends (yokes, splines, flanges, tapers); slip joint; centre bearing.
+  fibre); ends (yokes, splines, flanges, tapers); slip joint; centre bearing; torque tube (tube section and material,
+  support bearing count, flanges at each end).
 - **Stretch and snap:** length stretches freely; diameters and walls snap to tube series; the critical speed is checked
   against the maximum shaft speed and the builder warns when a centre bearing is needed.
-- **Presets (12):** pickup front and rear prop shafts, pickup half shafts, SUV half shafts, tail rotor drive shaft,
-  marine 30 mm shaft, axle shaft full-floating.
+- **Presets (12):** pickup front and rear prop shafts, pickup half shafts, SUV half shafts, sports car carbon shaft in
+  an aluminium torque tube, tail rotor drive shaft, marine 30 mm shaft, axle shaft full-floating.
 - **Options:** balancing weights; dampers.
 - **Interfaces:** `M-SPLINE`, `M-FLANGE` and tapers at ends; `M-BEARING` supports.
 - **Simulation:** torsional compliance and backlash (17.6a); whirl near critical speed; twists and snaps at its
-  strength; imbalance vibration.
+  strength; imbalance vibration; a torque tube carries the engine's and transaxle's reaction as one stiff structure
+  between them, and its support bearings wear and hum.
 - **Look:** balancing weights welded on, grease points, rotation visible.
 - **Use:** joints greased; balance weights checked.
 - **Vehicles:** PU, SUV, SC, HE, BT, CR, TR, G20, G250, G1M (couplings).
@@ -333,7 +258,8 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 
 ### `retarder`: retarder
 
-- **Covers:** hydrodynamic retarders on gearbox outputs and electromagnetic (eddy current) retarders on drive lines.
+- **Covers:** hydrodynamic retarders on gearbox outputs (standalone, or integral on the rear of a `gearbox_compound`
+  or `gearbox_planetary_auto`) and electromagnetic (eddy current) retarders on drive lines.
 - **Parameters:** type; braking torque (1 to 4 kN·m); cooling (into the engine coolant or air).
 - **Stretch and snap:** sized by torque class.
 - **Presets (2):** hydrodynamic 3.5 kN·m, eddy current 2 kN·m.
@@ -372,8 +298,14 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
   tensioner (automatic spring, fixed, adjustable); idlers.
 - **Stretch and snap:** pulley positions and diameters stretch freely (above the section's minimum diameter); the belt
   length snaps to the nearest available belt length; ribs are whole numbers.
-- **Presets (8):** V8 serpentine (Pickup, 6PK), heavy-duty 8PK, helicopter multi-V drive, fan drive 2 × SPB.
-- **Options:** clutched pulley; overrunning alternator pulley.
+- **Presets (8):** I6 diesel serpentine 8PK (Pickup), V8 serpentine 6PK, heavy-duty 10PK, helicopter multi-V drive,
+  fan drive 2 × SPB.
+- **Options:**
+  - clutched pulley; overrunning alternator decoupler pulley;
+  - **service insert, the belt** (chosen here, swapped on foot): EPDM ribbed (the default, long life, wears without
+    cracking), chloroprene (older, cracks with age and heat), aramid-cord heavy-duty (less stretch under high loads such
+    as an A/C compressor and a big alternator), elastic stretch-fit (for drives with no tensioner, fitted with a tool);
+    for V-belts, wrapped or raw-edge cogged (cooler running, smaller pulleys). Each changes slip, squeal, heat and life.
 - **Interfaces:** `M-BELT` on every pulley.
 - **Simulation:** each pulley a ratio coupling with belt creep and slip (squeal when wet or loose); belt wear and
   cracks; snaps and stops everything it drove.

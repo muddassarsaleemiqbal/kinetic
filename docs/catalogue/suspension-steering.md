@@ -202,7 +202,7 @@ where the parts are placed, not from a table. Every family here moves with the w
   cylinder, electric column, pinion or rack-concentric motor); mounting points.
 - **Stretch and snap:** housing length and mounting points stretch freely; travel and ratio stretch within the real
   range.
-- **Presets (5):** pickup electric rack, SUV electric rack, sports car manual rack, hydraulic rack.
+- **Presets (5):** pickup electric rack, SUV electric rack, sports car quick-ratio electric rack, hydraulic rack.
 - **Options:** variable ratio; steering angle sensor.
 - **Interfaces:** `M-SPLINE` pinion; `M-BOLT` mounts; tie rods; `F-PORT` (hydraulic) or `E-CONN` and `D-CAN`
   (electric).

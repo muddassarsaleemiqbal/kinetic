@@ -14,9 +14,9 @@ these modules (blower, evaporator, heater core, blend flaps), not one part.
   pressure rating; role (sets the fluid and port standards).
 - **Stretch and snap:** core width, height and depth stretch freely; fins and tubes repeat at their real pitch (more
   fins, never fatter ones); ports snap to hose and fitting sizes.
-- **Presets (18):** pickup radiator 700 × 500 × 32 mm, A/C condenser, charge-air cooler for 11 L, 250 kVA set radiator,
-  1 MW set radiator with pusher fans, hydraulic oil cooler for 20 t excavator, heater core, evaporator, aircraft oil
-  cooler.
+- **Presets (18):** pickup radiator 760 × 560 × 36 mm, pickup air-to-air intercooler, A/C condenser, charge-air cooler
+  for 11 L, 250 kVA set radiator, 1 MW set radiator with pusher fans, hydraulic oil cooler for 20 t excavator, heater
+  core, evaporator, aircraft oil cooler.
 - **Options:** drain cock; integrated gearbox oil cooler; fan shroud mounts.
 - **Interfaces:** offers ports per role (`F-SPIGOT`, `F-PORT`, `F-REFR`, `F-GAS` for charge air); accepts `M-MOUNT`
   isolators and a `fan` on its shroud.
@@ -35,15 +35,16 @@ these modules (blower, evaporator, heater core, blend flaps), not one part.
   engines), shell-and-tube exchangers (marine engine heat exchangers, generator set coolers), keel coolers, EGR coolers.
 - **Parameters:** type; plate count or tube count and length; ports; materials.
 - **Stretch and snap:** plate counts and tube counts whole; lengths free.
-- **Presets (6):** engine oil cooler plate stack, battery chiller, marine heat exchanger, keel cooler, EGR cooler.
+- **Presets (6):** engine oil cooler plate stack, battery chiller, marine heat exchanger, keel cooler, EGR cooler with
+  bypass flap (Pickup).
 - **Options:** zinc anodes (marine).
 - **Interfaces:** `F-PORT`, `F-SPIGOT` on each circuit.
 - **Simulation:** two-stream heat transfer; internal leaks mix the fluids (oil in coolant: a real failure); scaling and
-  corrosion.
+  corrosion; an EGR cooler fouls with soot and loses effectiveness, and a cracked one leaks coolant into the intake.
 - **Look:** plate stacks or tube shells with end caps.
 - **Use:** anodes replaced.
-- **Vehicles:** PU, SUV, BT, G250, G1M, CR, EX, TR.
-- **Phase:** 2 B.
+- **Vehicles:** PU (EGR cooler), SUV, BT, G250, G1M, CR, EX, TR.
+- **Phase:** 2 A.
 
 ### `fan`: fan
 
@@ -54,8 +55,8 @@ these modules (blower, evaporator, heater core, blend flaps), not one part.
   clutch, hydraulic motor, electric motor with its rating); shroud (ring, box) and guard.
 - **Stretch and snap:** diameter and pitch stretch freely; blades whole; the fan curve follows the affinity laws; guards
   keep ISO 13857 openings.
-- **Presets (12):** pickup viscous fan 500 mm, twin electric 300 mm, 1 MW set 1,800 mm pusher fan, load bank 900 mm,
-  enclosure fan 250 mm.
+- **Presets (12):** pickup electronically controlled viscous fan 550 mm, twin electric 300 mm, 1 MW set 1,800 mm
+  pusher fan, load bank 900 mm, enclosure fan 250 mm.
 - **Options:** reversible (cleaning); variable pitch.
 - **Interfaces:** accepts a drive (`M-FLANGE`, `M-BELT`, motor shaft); offers mounting to a `heat_exchanger_finned`
   shroud.
@@ -112,7 +113,7 @@ these modules (blower, evaporator, heater core, blend flaps), not one part.
 - **Simulation:** flow by blade angle; freezes shut in ice storms; louvres left shut overheat a set.
 - **Look:** blades and linkage moving with the actuator.
 - **Use:** checked for free movement.
-- **Vehicles:** PU, SUV, SC, CR, EX, G250, G1M, W.
+- **Vehicles:** PU, SUV, SC, CR, EX, G250, G1M, TR (coach), W.
 - **Phase:** 2 B.
 
 ### `ac_compressor`: refrigerant compressor
@@ -129,7 +130,7 @@ these modules (blower, evaporator, heater core, blend flaps), not one part.
   without oil; clutch slips when its coil voltage is low.
 - **Look:** clutch plate engaging, refrigerant lines.
 - **Use:** system serviced at its ports.
-- **Vehicles:** PU, SUV, SC, CR, EX.
+- **Vehicles:** PU, SUV, SC, CR, EX, TR (coach).
 - **Phase:** 2 B.
 
 ### `refrigerant_component`: refrigerant circuit component
@@ -144,7 +145,7 @@ these modules (blower, evaporator, heater core, blend flaps), not one part.
 - **Simulation:** meters refrigerant to hold superheat; driers saturate with moisture, valves ice.
 - **Look:** small blocks and cylinders on aluminium lines.
 - **Use:** replaced when the circuit is opened.
-- **Vehicles:** PU, SUV, SC, CR, EX.
+- **Vehicles:** PU, SUV, SC, CR, EX, TR (coach).
 - **Phase:** 2 B.
 
 ### `heater_fuel`: fuel-fired heater
@@ -173,5 +174,5 @@ these modules (blower, evaporator, heater core, blend flaps), not one part.
 - **Simulation:** resistance by temperature (PTC limits itself); heat into air or surface.
 - **Look:** finned element block.
 - **Use:** switched by its controller.
-- **Vehicles:** SUV, G250, G1M, W.
+- **Vehicles:** SUV, G250, G1M, PU (cabin PTC heater), TR (coach), W.
 - **Phase:** 5 A.

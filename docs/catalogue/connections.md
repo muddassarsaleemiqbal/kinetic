@@ -192,7 +192,8 @@ mates only with its counterpart and carries its rated D-value (towing) or proof 
   size cannot swap, with locking levers and secondary locks. Pin count and coding are parameters.
 - **`E-PWR`, vehicle power connectors:** high-voltage two-pole connectors with an interlock loop (HVIL) and a shield
   (orange per SAE J1673 practice, marked per UN ECE R100), genderless DC power connectors (50 to 350 A), and trailer
-  sockets.
+  sockets; rail train-line jumpers and sockets for coach power (UIC 552: 1,000 V 16.7 Hz, 1,500 V 50 Hz, 1,500 V and
+  3,000 V DC) and control jumpers (the UIC 558 18-pole cable).
 - **`E-TRL`, trailer sockets:** ISO 1724 (12 V 7-pin N), ISO 11446-1 (12 V 13-pin), ISO 1185 (24 V 7-pin N), ISO 3731
   (24 V 7-pin S), ISO 12098 (24 V 15-pin) and ISO 7638 (ABS and EBS supply and data).
 - **`E-MAINS`, mains connectors:** IEC 60309 industrial plugs and sockets (16, 32, 63 and 125 A; blue 230 V, red 400 V,
