@@ -270,3 +270,78 @@ and meshes.
   (hand 0.61 s), with no offset. In the lab the set holds 1,499.8 rpm at 30.8 kW, and the breaker trips on its
   curve 108.4 s into the overload (curve 109.6 s).
 
+
+## 7. Ten thousand bodies, round 2 (2026-12-10)
+
+**Profile first.** After section 6 the passes were bound by latency and spills, not memory: `Bundle::solve` was
+37 % stack loads and stores (macOS `sample`), and the step's serial phases left threads parked between parallel
+ones. Single thread, the 10,000-box pile settling now costs 17.3 ms a step: substeps 11.7 (biased passes, relax,
+refresh, free motion, prepare), narrow 1.3, finish 1.1, plan 0.9, wake 0.8, broad 0.7, sleep 0.5, now 0.2.
+
+**Changes, each measured** (bench, M4, ten threads; the Mac shared with an unrelated render job, so each figure
+gives the load average it was taken at; the pile is `pile`, average step while settling, unless a row says
+landed, the pile at rest but awake):
+
+| Change | Before | After | Load |
+| --- | --- | --- | --- |
+| Four contacts at once in wide lanes (two `f64x2` a value, Box2D v3's wide solver); a step's substeps in one broadcast (66ccd5b) | 8.0 ms | 6.0 ms | quiet |
+| A pair keeps its manifold while it barely moves (2 mm slack; Jolt's body-pair cache); plan, wake, islands and sleep on the pool (b2fdf0d) | not timed alone | landed (bench `steady`) 6.0–6.2 ms | ~4 |
+| Each contact worked in its own frame, K = Fᵀ I⁻¹ F per side for the step (Erleben 2004) (7844102) | 6.0–6.2 ms; one thread 22.4 | 5.7–5.9 ms; one thread 20.1 | ~4 |
+| Fewer spilled values: closing velocity only, friction axes as constants; stages take only the threads their blocks need (8ec78d6) | substeps, one thread, 16.2 ms | 13.4 ms | ~14 |
+| Broad phase by flags, on the pool, with a cell directory (8ec78d6) | first step 15.2, worst landing step 11.1 ms | 7.1, 7.8 ms | ~4 |
+| Colours kept while the constraints stay the same; one read of each body a step (`world/now.rs`) (12e9661) | plan 0.63, narrow 0.59, broad 0.29 ms | 0.56, 0.45, 0.20 ms | ~4 |
+| A step runs on a pool thread; a world under 4,000 awake trees on half the pool (ba9ebb8) | 1,000 boxes settling 1.26 ms | 0.79 ms | ~4 |
+
+Every change kept the bits the same at 1 and 10 threads (bench `hash`); 7844102 and 8ec78d6 changed them once, as
+their arithmetic changed order. Hashes now: pile 3ea861ffa1911d9c, lab 2713797fe955b7ba, tilted 2bfa5aad34e3ba96.
+
+**Where it stands** (load 3.3–5, best of three):
+
+| Scene | Section 6 | Now |
+| --- | --- | --- |
+| 10,000-box pile, settling (bench `pile`) | 7.6–7.9 ms, worst 16 | 5.31 ms, worst 7.49 ms |
+| 10,000-box pile, 300 steps with the asleep ones (Rapier: 2.29 ms, worst 29) | | 1.12 ms |
+| 1,000-box pile, settling | | 0.77 ms, worst 1.77 ms |
+| 1,000 boxes, 10 × 10 × 10 (bench `boxes`) | 1.7 ms, worst 2.6 | 0.75 ms, worst 1.77 ms |
+| The lab's 10,000 crates (bench `lab`) | 11.9 ms, worst 20 | 7.0 ms, worst 16.0 ms |
+| The lab's 10,000 crates, added and first step (bench `spawn`) | | 1.1–2.3 ms, 13.3 ms |
+| 50-link chain, 0.05 N·m joint friction | 5.8 ms | 5.18 ms |
+| 50-link chain, frictionless | 4.2 ms | 3.0 ms |
+| Columns of 1 to 8 boxes, steps to sleep | | 31–37 |
+
+In the installed app (load 3.6), the lab's N: 40 settling steps, average 7.53 ms, worst 16.9 ms; the spawn frame
+17.2 ms and the worst frame 31.7 ms (it was 72 ms); 0.59 ms a step asleep, at 69 fps. Its B (1,000 crates): average
+1.26 ms, worst 3.6 ms, worst frame 29.3 ms. The pile lies flat; nothing sinks, floats or jitters.
+
+**The physics lab paces its frames.** The frame a demo is made in draws it and does not step; the next frame
+steps; a frame stops catching up once its steps have taken 12 ms. The overlay shows the spawn frame's own time.
+
+**A box on a slope (#17).** A 1 m box on 20°, friction 0.6, must stay within 1 mm over 10 s. Welded to a block (the
+general solver) it slid 3.5 mm: the friction rows acted on J v alone and the position projection moved only pushing
+contacts and joints back to C₀ + h J v, so the free motion's curvature carried the box down by ½ g sin θ h² a
+substep. A sticking friction row (its contact pushing, its impulse inside μ λn) now has its anchors' slip projected
+back with the contacts (Cline & Pai, post-stabilisation). Welded 0.38 mm, alone (packed solver) 0.16 mm, both the
+first settle and constant to 20 s.
+
+**Tried and rejected, measured:**
+
+- Eight lanes (four registers a value): 6.4–6.6 ms against 5.7–5.9 ms; the values spilled.
+- The quaternion refresh in wide lanes: the same bits and no faster; it is bound by gathering the bodies' poses.
+- Running small worlds on one thread to avoid handing work between threads: under ten busy-looping processes the
+  10-box stack stepped at 0.12 ms on the pool, as fast as on one thread, and the bench paced at 16 ms frames
+  (`FRAME_MS=16`) stepped a small pile at 0.07 ms. The 2–5 ms steps seen in small scenes
+  appeared only while the render job held seven cores, and could not be reproduced otherwise, so nothing was
+  changed for them.
+
+**Not met:** the 10,000-box pile's settling average, 5.31 ms against 4 ms (its worst, 7.49 ms, meets 8 ms; the
+spawn frame and the 1,000-box pile meet theirs). What would close the 1.3 ms, by the profile: keeping the packed
+bodies between steps rather than gathering and writing them back each step (plan.gather and finish.lone, about
+0.3 ms on ten threads); folding the refresh and warm start into the first biased pass, which changes the
+Gauss-Seidel order and so needs the stacks re-checked (about 0.3 ms); a wide box-box test in the narrow phase
+(about 0.2 ms); and the rest from the serial phases' remaining waits. The lab's denser crates (45,000 points) stay
+near 7 ms.
+
+**Agent runs stay in the background** (owner, 2026-12-10; 3bc2398). With `--agent` the window opens unfocused and
+hidden, is centred on the second display once the displays are known, and updates continuously while unfocused.
+The tours' black screenshots (whole runs, or from part-way through) were the window losing its place in front: in
+the background path none came out black.

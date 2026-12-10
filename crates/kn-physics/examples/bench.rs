@@ -16,8 +16,17 @@ use kn_units::{Meters, NewtonMeters};
 fn time(world: &mut World, steps: u32) -> (f64, f64) {
     let mut worst: f64 = 0.0;
     let (mut awake_ms, mut awake_steps) = (0.0, 0_u32);
+    // `FRAME_MS` waits that long between steps, as the game's frames do, so the pool's threads fall idle between
+    // them; the wait is left out of the times.
+    let frame = std::env::var("FRAME_MS").ok().and_then(|ms| ms.parse().ok()).map(std::time::Duration::from_millis);
+    let mut waited = std::time::Duration::ZERO;
     let start = Instant::now();
     for _ in 0..steps {
+        if let Some(frame) = frame {
+            let t = Instant::now();
+            std::thread::sleep(frame);
+            waited += t.elapsed();
+        }
         let t = Instant::now();
         world.step();
         let ms = t.elapsed().as_secs_f64() * 1e3;
@@ -37,7 +46,7 @@ fn time(world: &mut World, steps: u32) -> (f64, f64) {
         "  end counts (bodies, awake, contacts) {:?}; {awake_steps} steps awake, {settling:.3} ms average then",
         world.counts()
     );
-    (start.elapsed().as_secs_f64() * 1e3 / f64::from(steps), worst)
+    ((start.elapsed() - waited).as_secs_f64() * 1e3 / f64::from(steps), worst)
 }
 
 /// Prints a run's average and worst step.
