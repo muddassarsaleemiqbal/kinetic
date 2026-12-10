@@ -321,7 +321,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Look:** rivet lines at pitch, flanged holes, laminate weave under gelcoat on GRP.
 - **Use:** generated as a pattern over a surface: "frames every 500 mm".
 - **Vehicles:** LA, HE (cabin, tail boom), BT, SUV and PU (closure inner frames).
-- **Phase:** 5 A.
+- **Phase:** 2 B.
 
 ### `counterweight`: counterweight
 

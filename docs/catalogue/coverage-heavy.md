@@ -91,7 +91,7 @@ set (the owner's direction 4 in the project rules).
 A 1,250 kVA (1,000 kW standby) containerised set at 1,500 rpm, 400 V, and the airport blackout mission's power source
 (with an 11 kV step-up option).
 
-- **Container**: 40 ft high-cube container (`shell_frame` with corner castings `lifting_point` ×4 to ISO 1161,
+- **Container**: 40 ft high-cube container (`section_formed` frame with corner castings `lifting_point` ×4 to ISO 1161,
   `panel_corrugated` walls, `deck`), `closure_panel` ×4 (personnel doors, end doors), `trim_panel` (acoustic lining
   100 mm), `air_damper` ×2 (intake and discharge louvre banks with `actuator_electric` ×2), `grille_vent`, `lamp`
   (LED battens ×6, emergency luminaires ×2 with their own `battery_lead_acid`), `fire_detection` and `extinguisher`
@@ -139,7 +139,7 @@ from the carrier engine through a PTO; 48 m five-section boom.
 - **Outriggers** (sub-assembly ×4): `telescopic_section` (outrigger box in the frame and beam, 7.2 m spread),
   `cylinder_hydraulic` (beam extension), `cylinder_hydraulic` (jack, with `valve_load_holding`), `ground_pad`
   (float), `sensor_load` (jack pressure for outrigger load monitoring), `sensor_position` (beam extension).
-- **Carrier cab**: `shell_frame` and `panel_skin`, `glazing`, `closure_panel` (door), `seat` ×2 (air suspension
+- **Carrier cab**: `body_member` and `panel_skin`, `glazing`, `closure_panel` (door), `seat` ×2 (air suspension
   driver), `seat_belt`, `steering_wheel`, `steering_column`, `pedal` ×3 (accelerator, brake valve treadle, retarder),
   `stalk` ×2, `screen` (cluster), `rotary_control` (axle steering programme selector), HVAC sub-assembly,
   `mirror` ×4, `wiper_system`, `lamp`s.
@@ -180,7 +180,8 @@ from the carrier engine through a PTO; 48 m five-section boom.
   auxiliary), `valve_directional` (proportional sections for hoist, aux hoist, luff, telescope, slew),
   `valve_pressure`, `manifold_block`, `reservoir_hydraulic` (400 L with return `filter` and breather),
   `heat_exchanger_finned` (oil cooler with `fan`), `hose`, `tube`, `accumulator_hydraulic` (pilot).
-- **Crane cab**: `shell_frame` (tilting cab with `cylinder_hydraulic`), `glazing` (roof window, laminated),
+- **Crane cab**: `body_member` and `panel_skin` (tilting cab with `cylinder_hydraulic`), `glazing` (roof window,
+  laminated),
   `seat` (operator with armrest consoles), `control_stick` ×2 (electronic joysticks), `screen` (load moment limiter
   display, cameras), `controller` (load moment limiter program reading the sensors and the outrigger configuration),
   `push_button` (e-stop, override key `rotary_control`), HVAC, `wiper_system`.
@@ -229,7 +230,8 @@ A 20 t hydraulic crawler excavator: 6.7 L I6 turbo-diesel 125 kW at 2,000 rpm, t
   and side links), `quick_coupler` (hydraulic pin-grabber with safety lock), `bucket` (1,000 mm, 0.9 m³),
   `ground_engaging_tool` (teeth ×5, side cutters), `hose` runs with `route_support`, `lamp` (boom work light
   `floodlight`), `sensor_position` (boom, arm, bucket angles for grade control option).
-- **Cab**: ROPS and FOPS cab (`shell_frame` to ISO 12117-2 and ISO 10262), `glazing` (front sliding upper window,
+- **Cab**: ROPS and FOPS cab (`tube_structural` and `body_member` to ISO 12117-2 and ISO 10262), `glazing` (front
+  sliding upper window,
   laminated lower), `closure_panel` (door), `seat` (air suspension with armrest consoles), `control_stick` ×2 (pilot
   joysticks: hydraulic pilot `valve_directional` heads), `lever` ×2 (travel levers) with `pedal` ×2, `lever`
   (pilot lock, through a `valve_directional` solenoid), `screen` (7 in monitor), `rotary_control` (throttle dial, key),
@@ -259,7 +261,8 @@ about 22 bar), a traction alternator, a DC link and six AC traction motors; stan
   `closure_panel`), `coupler_rail` ×2 (automatic couplers with draft gear), `step` and `handrail`s, `glazing` (cab
   windscreens, armoured), `shield` (pilot / obstacle deflectors), `plate_marking` (numbers).
 - **Bogies** (sub-assembly ×2): `bogie_frame` (three-axle fabricated), `wheelset` ×3 (1,000 mm wheels), `axlebox` ×6
-  (roller bearing), primary `coil_spring` ×12, secondary `coil_spring` ×8 (flexicoil) with `damper`s (vertical,
+  (roller bearing), primary `coil_spring` ×12, secondary `coil_spring` ×8 (tall flexible coils) with `damper`s
+  (vertical,
   lateral, yaw), traction motors (`motor_induction` ×3, axle-hung on `bearing_plain` nose suspension, each with a
   `gear_pair` 17:90), `brake_rigging` (tread brakes with `brake_chamber` brake cylinders), `sander` ×4 with
   `pressure_vessel` sand boxes, `sensor_speed` ×3.

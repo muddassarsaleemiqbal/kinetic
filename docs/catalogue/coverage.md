@@ -17,7 +17,8 @@ A full-size crew-cab pickup, 4 × 4, 5.3 L V8 petrol, 6-speed automatic, 12 V. K
 - **Frame and body**
   - Ladder frame: `chassis_rail` ×2 (boxed C 230 × 75 × 4 mm front, open C rear, S420), `cross_member` ×6, body and
     cab mounts (`mount_isolator` ×8), `bracket` (spring hangers, engine mounts, generated).
-  - Cab (sub-assembly, saved and reusable): `shell_frame` (pillars and rails drawn), `panel_skin` (roof, sides, floor),
+  - Cab (sub-assembly, saved and reusable): `body_member` (pillars, sills and roof rails drawn), `shell_frame` (door and
+    bonnet inner frames), `panel_skin` (roof, sides, floor),
     `closure_panel` ×4 doors and the bonnet, `closure_hinge` ×10, `latch` ×5, `handle_lock` ×8, `gas_strut_stay`
     (bonnet), `glazing` (laminated windscreen 5 mm, door glass 4 mm ×4, rear slider), `window_regulator` ×4,
     `seal_profile` (doors, glass), `mirror` ×2 (towing arms, heated, with turn repeaters), `wiper_system` (two-arm
@@ -111,7 +112,8 @@ A seven-seat plug-in hybrid SUV, all-wheel drive: 2.5 L I4 petrol with a P1 star
 an 8-speed automatic driving the front wheels, a 120 kW electric rear axle, 18 kWh 350 V battery. Kerb mass about
 2,250 kg.
 
-- **Body**: unibody (`shell_frame`, `body_member` crush rails and sills, `panel_skin`), `subframe` ×2 (front and
+- **Body**: unibody (`body_member` pillars, crush rails and sills, `shell_frame` closure inner frames, `panel_skin`),
+  `subframe` ×2 (front and
   rear, on `mount_isolator`s), `closure_panel` ×6 (four doors, bonnet, power tailgate with `actuator_electric` struts),
   `glazing` (windscreen, door glass ×4, quarter glass ×2, tailgate glass, panoramic roof), `glazing` (sunroof slider
   with `actuator_electric`), `mirror` ×2 (power fold), `wiper_system` ×2 (front, rear), `washer_system`,

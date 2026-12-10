@@ -266,7 +266,8 @@ ISO 6162-1 (code 61, the SAE J518 pattern) and ISO 6162-2 (code 62) four-bolt sp
   coolant, fuel return, vacuum and washer lines.
 - **`F-QC`:** fuel quick connectors per SAE J2044, coolant quick connectors, dry-break transfer couplings,
   cam-and-groove
-  couplings (EN 14420-7), fire couplings (the Storz system) *(check the DIN number per size)*.
+  couplings (EN 14420-7), fire hose couplings (symmetrical claw couplings, 25 to 110 mm, to the fire-service standards)
+  *(check the standard per size)*.
 - **`F-GAS`:** exhaust and intake joints: two- and three-bolt flanges with gaskets, V-band clamps, slip joints with a
   clamp, ball-and-socket joints, and silicone hose with T-bolt clamps for charge air. Gas joints leak at their gap,
   and exhaust leaks are heard and are hot.

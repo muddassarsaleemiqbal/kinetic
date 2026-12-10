@@ -151,7 +151,8 @@ bends them.
 ### `coupling_fluid`: fluid coupling for transfer
 
 - **Covers:** disconnectable couplings for non-hydraulic fluids: fuel quick connectors (SAE J2044), coolant quick
-  connectors, dry-break transfer couplings, cam-and-groove couplings (EN 14420-7), fire couplings (the Storz system),
+  connectors, dry-break transfer couplings, cam-and-groove couplings (EN 14420-7), fire hose couplings (symmetrical claw
+  type),
   garden and workshop air couplings.
 - **Parameters:** system; size; gender.
 - **Stretch and snap:** snaps to the system.
