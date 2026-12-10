@@ -484,6 +484,20 @@ The first game's ready-builts are the catalogue's checklist: each must be builda
     a little each tick, so no pauses;
   - one sandboxed VM per computer, run in parallel on worker threads; a fault stops that computer, never the game;
   - editor support comes from Luau's existing tools: types, autocomplete and error messages with line numbers.
+- **What a program can reach,** all through placed, wired parts (section 14):
+  - **pins:** a program declares its inputs and outputs; each is a real terminal. An input reads its sensor's
+    voltage through a converter with real resolution and range; an output drives its load through a driver with a
+    current limit. Booleans, numbers and PWM duty;
+  - **the data bus:** messages sent and received over placed bus cables, with real bandwidth, priority and latency;
+    a cut bus cable stops them;
+  - **screens:** each screen is a part with its own resolution. A program's `draw` calls (shapes, lines, text in the
+    shared typeface, gauges, images, maps and camera feeds) become a command list the renderer draws crisply on the
+    screen in the world. Touches arrive as inputs. Unchanged screens are not redrawn, and drawing counts towards
+    the budget;
+  - **its own clock:** each computer runs at its part's tick rate, in a fixed order, so results never depend on
+    frame rate.
+- **The node editor writes Luau,** so simple logic and code share one runtime, one budget and one debugger.
+- **Screens are previewed without the game** in a screens lab and in the forge, as in the first game.
 - **Its own monster scene** when computers arrive (Phase 2): 1,000 computers on one vehicle and 10,000 in the world,
   within budget, held to the same rules as section 17.
 
