@@ -10,8 +10,11 @@
 
 mod api;
 mod block;
+mod broad;
 mod contact;
+mod contact_set;
 mod islands;
+mod lone;
 mod project;
 mod readout;
 mod rows;
@@ -24,8 +27,6 @@ pub mod topology_api {
 }
 
 pub use api::{BodyDesc, BodyKind, CouplingDesc, Settings};
-
-use std::collections::BTreeMap;
 
 use kn_math::DVec3;
 use parry3d_f64::shape::SharedShape;
@@ -151,7 +152,15 @@ pub struct World {
     pub(crate) joints: Vec<JointEntry>,
     pub(crate) couplings: Vec<CouplingEntry>,
     /// Contact points by body pair (lower index first), from the last step.
-    pub(crate) contacts: BTreeMap<(usize, usize), Vec<ContactPoint>>,
+    pub(crate) contacts: contact_set::ContactSet,
+    /// The contact set being built, kept for its storage.
+    pub(crate) spare_contacts: contact_set::ContactSet,
+    /// The broad phase's grid of still bodies, kept from step to step.
+    pub(crate) still_grid: broad::StillGrid,
+    /// Bodies moved from outside (teleports), counted, so the still grid knows when to rebuild.
+    pub(crate) moves: u64,
+    /// The packed solver for lone bodies.
+    pub(crate) lone: lone::Lone,
     /// Body pairs joined by a joint, which never collide (sorted).
     pub(crate) jointed: Vec<(usize, usize)>,
     /// Body pairs whose touching is modelled another way (a gear mesh's coupling), sorted.

@@ -16,61 +16,113 @@ fn angular_acceleration(r: DQuat, ib: DVec3, w: DVec3, tau: DVec3) -> DVec3 {
     r * ((tb - wb.cross(lb)) / ib)
 }
 
+/// A lone rigid body's state for its free motion.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Rigid {
+    pub(crate) rotation: DQuat,
+    pub(crate) mass: f64,
+    /// Principal central inertia, body axes.
+    pub(crate) inertia: DVec3,
+    /// Force through the centre of mass and moment, world.
+    pub(crate) force: DVec3,
+    pub(crate) torque: DVec3,
+    /// Centre-of-mass velocity and angular velocity, world.
+    pub(crate) v: DVec3,
+    pub(crate) w: DVec3,
+}
+
+/// A lone body's free motion over a substep.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FreeMotion {
+    /// The centre of mass's displacement and the turn (a rotation vector, world).
+    pub(crate) dx: DVec3,
+    pub(crate) dth: DVec3,
+    /// The velocities it ends with.
+    pub(crate) v: DVec3,
+    pub(crate) w: DVec3,
+    /// The inverse central inertia in world axes at the start.
+    pub(crate) inv_inertia: DMat3,
+}
+
+/// A lone body's free motion over `h`: the translation exactly (its acceleration is constant over the substep),
+/// the rotation by Runge-Kutta-Munthe-Kaas on Euler's equations, in steps of at most [`MAX_TURN`]. `None` for a
+/// body without mass or inertia, or one turning too fast to integrate.
+pub(crate) fn free_motion(body: &Rigid, g: DVec3, h: f64) -> Option<FreeMotion> {
+    let (ib, tau) = (body.inertia, body.torque);
+    if !(ib.min_element() > 0.0 && body.mass > 0.0) {
+        return None;
+    }
+    let a = g + body.force / body.mass;
+    let (v0, w0) = (body.v, body.w);
+    let start = body.rotation;
+    let mut r = start;
+    let mut w = w0;
+    // A body whose inertia is the same about every axis (a cube, a sphere) with no torque on it keeps its angular
+    // velocity exactly (Euler's equations: `ω × I ω` is zero when `I` is a multiple of the identity), so its turn
+    // is `ω h` in closed form, as Runge-Kutta would find it, at a fraction of the cost.
+    let still_spin = tau == DVec3::ZERO && ib.x == ib.y && ib.y == ib.z;
+    let mut left = if still_spin { 0.0 } else { h };
+    let min_dt = h / f64::from(MAX_STEPS);
+    while left > 0.0 {
+        let fast = w.length();
+        let dt = if fast * left > MAX_TURN { kn_math::det::max(MAX_TURN / fast, min_dt) } else { left };
+        let dt = if dt * 1.5 >= left { left } else { dt };
+        let k1 = (w, angular_acceleration(r, ib, w, tau));
+        let stage = |c: f64, prev: (DVec3, DVec3)| {
+            let theta = prev.0 * (c * dt);
+            let rs = (DQuat::from_scaled_axis(theta) * r).normalize();
+            let ws = w + prev.1 * (c * dt);
+            (dexp_inv(theta, ws), angular_acceleration(rs, ib, ws, tau))
+        };
+        let k2 = stage(0.5, k1);
+        let k3 = stage(0.5, k2);
+        let k4 = stage(1.0, k3);
+        let turn = (k1.0 + (k2.0 + k3.0) * 2.0 + k4.0) * (dt / 6.0);
+        r = (DQuat::from_scaled_axis(turn) * r).normalize();
+        w += (k1.1 + (k2.1 + k3.1) * 2.0 + k4.1) * (dt / 6.0);
+        left -= dt;
+    }
+    if !w.is_finite() {
+        return None;
+    }
+    Some(FreeMotion {
+        dx: v0 * h + a * (0.5 * h * h),
+        dth: if still_spin { w * h } else { kn_math::rotation_vector(r * start.inverse()) },
+        v: v0 + a * h,
+        w,
+        inv_inertia: world_inertia(start, DVec3::ONE / ib),
+    })
+}
+
 impl Tree {
     /// Whether the tree is a single free body.
     pub(crate) fn is_lone(&self) -> bool {
         self.links.len() == 1 && self.is_free()
     }
 
-    /// [`Tree::integrate_free`] for a lone body: the translation exactly (its acceleration is constant over the
-    /// substep), the rotation by Runge-Kutta-Munthe-Kaas on Euler's equations, in steps of at most [`MAX_TURN`].
+    /// [`Tree::integrate_free`] for a lone body (see [`free_motion`]).
     pub(crate) fn integrate_lone(&mut self, g: DVec3, h: f64) -> bool {
         let Some(l) = self.links.first_mut() else { return false };
         let start = l.pose;
-        let (ib, tau) = (l.inertia, l.torque);
-        if !(ib.min_element() > 0.0 && l.mass > 0.0) {
-            return false;
-        }
-        let a = g + l.force / l.mass;
-        let (v0, w0) = (self.root_v, self.root_w);
-        let mut r = start.rotation;
-        let mut w = w0;
-        let mut left = h;
-        let min_dt = h / f64::from(MAX_STEPS);
-        while left > 0.0 {
-            let fast = w.length();
-            let dt = if fast * left > MAX_TURN { kn_math::det::max(MAX_TURN / fast, min_dt) } else { left };
-            let dt = if dt * 1.5 >= left { left } else { dt };
-            let k1 = (w, angular_acceleration(r, ib, w, tau));
-            let stage = |c: f64, prev: (DVec3, DVec3)| {
-                let theta = prev.0 * (c * dt);
-                let rs = (DQuat::from_scaled_axis(theta) * r).normalize();
-                let ws = w + prev.1 * (c * dt);
-                (dexp_inv(theta, ws), angular_acceleration(rs, ib, ws, tau))
-            };
-            let k2 = stage(0.5, k1);
-            let k3 = stage(0.5, k2);
-            let k4 = stage(1.0, k3);
-            let turn = (k1.0 + (k2.0 + k3.0) * 2.0 + k4.0) * (dt / 6.0);
-            r = (DQuat::from_scaled_axis(turn) * r).normalize();
-            w += (k1.1 + (k2.1 + k3.1) * 2.0 + k4.1) * (dt / 6.0);
-            left -= dt;
-        }
-        if !w.is_finite() {
-            return false;
-        }
-        let v = v0 + a * h;
+        let body = Rigid {
+            rotation: start.rotation,
+            mass: l.mass,
+            inertia: l.inertia,
+            force: l.force,
+            torque: l.torque,
+            v: self.root_v,
+            w: self.root_w,
+        };
+        let Some(m) = free_motion(&body, g, h) else { return false };
         self.root_rk.start = start;
-        self.root_rk.dx = v0 * h + a * (0.5 * h * h);
-        self.root_rk.dth = kn_math::rotation_vector(r * start.rotation.inverse());
-        self.root_rk.v_free = v;
-        self.root_rk.w_free = w;
-        self.root_v = v;
-        self.root_w = w;
-        self.root_sv = Sv::new(w, v);
-        let principal_inverse = DVec3::ONE / ib;
-        self.root_ia_inv =
-            Si { aa: world_inertia(start.rotation, principal_inverse), al: DMat3::ZERO, ll: DMat3::IDENTITY / l.mass };
+        self.root_rk.dx = m.dx;
+        self.root_rk.dth = m.dth;
+        self.root_rk.v_free = m.v;
+        self.root_rk.w_free = m.w;
+        self.root_v = m.v;
+        self.root_w = m.w;
+        self.root_sv = Sv::new(m.w, m.v);
+        self.root_ia_inv = Si { aa: m.inv_inertia, al: DMat3::ZERO, ll: DMat3::IDENTITY / l.mass };
         l.rk.start = Some(JointPos::None);
         l.v = self.root_sv;
         l.dyn_.at = start.position;

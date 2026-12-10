@@ -57,7 +57,7 @@ impl World {
                 sets.join(a, b);
             }
         }
-        for &(a, b) in self.contacts.keys() {
+        for (a, b) in self.contacts.keys() {
             if let (Some(a), Some(b)) = (self.tree_of(a), self.tree_of(b)) {
                 sets.join(a, b);
             }

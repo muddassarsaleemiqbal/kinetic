@@ -9,16 +9,32 @@ use kn_math::DVec3;
 use kn_physics::{BodyDesc, CouplingDesc, JointDesc, JointFriction, JointKind, Material, Pose, Settings, Shape, World};
 use kn_units::{Meters, NewtonMeters};
 
-/// Runs `steps` steps and returns (average, worst) in milliseconds.
+/// Runs `steps` steps and returns (average, worst) in milliseconds, and prints the average over the steps that
+/// had something awake (the settling time, before the scene sleeps).
 fn time(world: &mut World, steps: u32) -> (f64, f64) {
     let mut worst: f64 = 0.0;
+    let (mut awake_ms, mut awake_steps) = (0.0, 0_u32);
     let start = Instant::now();
     for _ in 0..steps {
         let t = Instant::now();
         world.step();
-        worst = worst.max(t.elapsed().as_secs_f64() * 1e3);
+        let ms = t.elapsed().as_secs_f64() * 1e3;
+        worst = worst.max(ms);
+        let (_, awake, contacts) = world.counts();
+        if awake > 0 {
+            awake_ms += ms;
+            awake_steps += 1;
+        }
+        if std::env::var_os("TRACE").is_some() {
+            let substeps = world.substeps_last();
+            println!("step {:4} {ms:8.2} ms  awake {awake:6} contacts {contacts:6} substeps {substeps}", world.steps());
+        }
     }
-    println!("  end counts (bodies, awake, contacts) {:?}", world.counts());
+    let settling = awake_ms / f64::from(awake_steps.max(1));
+    println!(
+        "  end counts (bodies, awake, contacts) {:?}; {awake_steps} steps awake, {settling:.3} ms average then",
+        world.counts()
+    );
     (start.elapsed().as_secs_f64() * 1e3 / f64::from(steps), worst)
 }
 
@@ -128,6 +144,26 @@ fn main() {
     if run("pile") {
         report("1,000 boxes, 4 layers", time(&mut pile(1_000), 300));
         report("10,000 boxes, 4 layers", time(&mut pile(10_000), 300));
+    }
+    if only == "dispatch" {
+        // The cost of one parallel loop on the thread pool, with a little work between loops.
+        use rayon::prelude::*;
+        let data: Vec<std::sync::atomic::AtomicU64> = (0..10_000).map(std::sync::atomic::AtomicU64::new).collect();
+        let t = Instant::now();
+        for _ in 0..2_000 {
+            data.par_chunks(64).for_each(|c| {
+                for x in c {
+                    x.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+            });
+        }
+        println!("one dispatch: {:.1} us", t.elapsed().as_secs_f64() * 1e6 / 2_000.0);
+    }
+    if only == "settle" {
+        // The 10,000-box pile's settling alone, five times over (for profiling).
+        for _ in 0..5 {
+            report("10,000 boxes settling", time(&mut pile(10_000), 52));
+        }
     }
     if run("tenk") {
         report("10,000 boxes, 4 layers", time(&mut pile(10_000), 300));

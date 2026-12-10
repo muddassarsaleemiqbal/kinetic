@@ -16,9 +16,9 @@ const MAX_PUSH: f64 = 3.0;
 /// A soft constraint's coefficients for a substep `h` (Catto 2024, "soft step").
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Soft {
-    pub(super) bias_rate: f64,
-    pub(super) mass_scale: f64,
-    pub(super) impulse_scale: f64,
+    pub(crate) bias_rate: f64,
+    pub(crate) mass_scale: f64,
+    pub(crate) impulse_scale: f64,
 }
 
 impl Soft {
@@ -199,18 +199,20 @@ impl World {
 
     /// Keeps each row's impulse for the next substep and step.
     pub(crate) fn store_impulses(&mut self, rows: &[Row]) {
-        // The contact rows were built in the contact map's order, three to a point (normal, two frictions).
-        let mut contact_rows = rows.iter().skip(first_contact(rows));
-        for p in self.contacts.values_mut().flatten() {
-            let (Some(n), Some(t1), Some(t2)) = (contact_rows.next(), contact_rows.next(), contact_rows.next()) else {
-                break;
-            };
-            p.lambda_n = n.lambda;
-            p.lambda_t = [t1.lambda, t2.lambda];
-        }
         for row in rows {
             match row.owner {
-                Owner::Contact { .. } => {}
+                Owner::Contact { point, axis } => {
+                    if let Some(p) = self.contacts.points_mut().get_mut(point) {
+                        match axis {
+                            0 => p.lambda_n = row.lambda,
+                            k => {
+                                if let Some(t) = p.lambda_t.get_mut(k - 1) {
+                                    *t = row.lambda;
+                                }
+                            }
+                        }
+                    }
+                }
                 Owner::Loop { joint, row: r } => {
                     if let Some(slot) = self.joints.get_mut(joint).and_then(|j| j.lambda.get_mut(r)) {
                         *slot = row.lambda;
@@ -236,7 +238,7 @@ impl World {
 
 /// A one-sided row's bias and softness: a gap closes at most to zero this substep (speculative), an overlap is
 /// pushed out softly while biased.
-pub(super) fn speculative(c: f64, h: f64, bias: bool, soft: Soft) -> (f64, Soft) {
+pub(crate) fn speculative(c: f64, h: f64, bias: bool, soft: Soft) -> (f64, Soft) {
     if c > 0.0 {
         (c / h, Soft::RIGID)
     } else if bias {

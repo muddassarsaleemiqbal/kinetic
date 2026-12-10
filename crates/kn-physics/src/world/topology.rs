@@ -94,7 +94,7 @@ impl World {
         if let Err(at) = self.jointed.binary_search(&pair) {
             self.jointed.insert(at, pair);
         }
-        self.contacts.remove(&pair);
+        self.contacts.retain(|a, b| (a, b) != pair);
         self.wake_joint(id);
         Ok(id)
     }
@@ -351,12 +351,13 @@ impl World {
             }
         };
         self.forget(&moved);
+        self.moves += 1;
         Ok(())
     }
 
     /// Clears every history involving these bodies.
     fn forget(&mut self, bodies: &[usize]) {
-        self.contacts.retain(|(a, b), _| !bodies.contains(a) && !bodies.contains(b));
+        self.contacts.retain(|a, b| !bodies.contains(&a) && !bodies.contains(&b));
         let mut touched = Vec::new();
         for (ji, j) in self.joints.iter_mut().enumerate() {
             if bodies.contains(&j.parent) || bodies.contains(&j.child) {

@@ -1,0 +1,25 @@
+//! The packed solver: contacts between lone bodies (single free bodies, most of a pile of boxes), and between a
+//! lone body and a static or sleeping one, solved on packed arrays in parallel.
+//!
+//! The general solver handles any row on any tree, one row at a time, through each tree's articulated quantities;
+//! for a box on a box that is many times the work the physics needs, and a pile of ten thousand boxes took 110 ms
+//! a step. Here each lone body is a velocity, a displacement, an inverse mass and an inverse inertia in packed
+//! arrays; each contact constraint holds up to four points with their anchors and effective masses; and the
+//! constraints are coloured so that no colour has two on one body, which lets a colour's constraints be solved at
+//! once on the thread pool with results that do not depend on the number of threads (Catto, "Solver2D", 2024;
+//! Box2D v3's graph colouring and solver stages). The mathematics is the general solver's, row for row: the same
+//! soft contact (`world/solve.rs`) and the same position projection (`world/project.rs`).
+//!
+//! A lone body that a general row also touches (a box against an arm of a vehicle) stays packed: its velocity and
+//! pose are handed to its tree around the general solver's passes and taken back after.
+
+mod constraint;
+mod solve;
+mod stages;
+mod state;
+mod substep;
+
+pub(crate) use substep::Lone;
+
+/// No packed body: a still or static side, or a tree the packed solver does not take.
+pub(crate) const STILL: u32 = u32::MAX;

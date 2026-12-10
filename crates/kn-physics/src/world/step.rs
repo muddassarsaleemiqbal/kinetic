@@ -1,6 +1,8 @@
 //! One step: detect contacts, then substeps of dynamics, constraint solving and integration, then the readout,
 //! breaking and sleeping.
 
+use rayon::prelude::*;
+
 use super::{Place, World};
 use crate::articulation::Tree;
 use crate::spatial::Sv;
@@ -16,6 +18,8 @@ const WAKE_SPEED: f64 = 0.1;
 const MAX_TURN: f64 = 0.25;
 /// The most a step's substeps are multiplied by.
 const MAX_SPLIT: usize = 16;
+/// Trees per task on the thread pool.
+const TREE_CHUNK: usize = 64;
 
 impl World {
     pub(crate) fn step_once(&mut self) {
@@ -23,17 +27,27 @@ impl World {
         self.narrow_phase(&pairs);
         self.wake_touched();
         self.wake_islands();
+        self.plan_lone();
+        self.lone_gather();
         self.substeps_now = self.substeps_needed();
         let h = self.substep();
         let n = self.substeps_now;
         for k in 0..n {
             self.substep_once(h, k + 1 == n);
         }
+        self.lone_store();
+        self.lone_finish();
         self.read_loads(h);
         let statics = core::mem::take(&mut self.statics);
-        for t in self.trees.iter_mut().filter(|t| !t.asleep) {
-            t.sync_velocities(&statics);
+        let general = core::mem::take(&mut self.lone.general_trees);
+        for &ti in &general {
+            if let Some(t) = self.trees.get_mut(ti)
+                && !t.asleep
+            {
+                t.sync_velocities(&statics);
+            }
         }
+        self.lone.general_trees = general;
         self.statics = statics;
         self.break_members();
         self.update_sleep();
@@ -66,13 +80,16 @@ impl World {
         n
     }
 
-    fn substep_once(&mut self, h: f64, last: bool) {
+    /// Integrates the free motion of every awake tree the general solver takes, over the substep, on the thread
+    /// pool (each tree on its own).
+    fn integrate_trees(&mut self, h: f64) {
         let g = self.settings.gravity;
         let statics = core::mem::take(&mut self.statics);
         let drives = self.drives();
-        for (ti, t) in self.trees.iter_mut().enumerate() {
-            if t.asleep || t.links.is_empty() {
-                continue;
+        let general = &self.lone.general_trees;
+        self.trees.par_iter_mut().enumerate().with_min_len(TREE_CHUNK).for_each(|(ti, t)| {
+            if general.binary_search(&ti).is_err() || t.asleep || t.links.is_empty() {
+                return;
             }
             for (li, l) in t.links.iter_mut().enumerate() {
                 l.dyn_.impulse = Sv::ZERO;
@@ -87,8 +104,15 @@ impl World {
                 t.restore_start(&statics);
                 sleep(t);
             }
-        }
+        });
         self.statics = statics;
+    }
+
+    /// One substep. The packed solver (lone bodies' contacts) and the general one (every other row) take turns in
+    /// each pass; the bodies they share are handed across between them (see `world/lone.rs`).
+    fn substep_once(&mut self, h: f64, last: bool) {
+        self.integrate_trees(h);
+        self.lone_free(h);
         // The rows' buffer is kept from substep to substep: growing a new one each time left the allocator
         // holding every discarded block (macOS keeps freed large blocks resident), 1.4 GB for 1,000 boxes.
         let mut rows = core::mem::take(&mut self.row_buffer);
@@ -97,19 +121,33 @@ impl World {
             self.prepare_row(row);
         }
         let blocks = self.joint_blocks(&rows, super::solve::first_contact(&rows));
+        self.lone_begin();
+        self.lone_hand_out(true);
         self.warm_start(&rows);
         self.sweep(&mut rows, &blocks, true);
+        self.lone_take_back(true);
+        self.lone_push();
         let statics = core::mem::take(&mut self.statics);
-        for t in &mut self.trees {
-            if !t.asleep && !t.links.is_empty() {
+        for &ti in &self.lone.general_trees {
+            if let Some(t) = self.trees.get_mut(ti)
+                && !t.asleep
+            {
                 t.integrate_positions(&statics, h);
             }
         }
         self.statics = statics;
+        self.lone_hand_out(false);
         self.project(&rows, &blocks, h);
+        self.lone_take_back(false);
+        self.lone_settle();
+        self.lone_hand_out(true);
         self.sweep(&mut rows, &blocks, false);
-        for t in &mut self.trees {
-            if !t.asleep && t.is_free() {
+        self.lone_take_back(true);
+        for &ti in &self.lone.general_trees {
+            if let Some(t) = self.trees.get_mut(ti)
+                && !t.asleep
+                && t.is_free()
+            {
                 t.root_w = t.root_sv.ang;
                 t.root_v = t.root_sv.lin;
             }
@@ -137,7 +175,7 @@ impl World {
     /// Wakes sleeping trees that an awake, moving body touches, and the neighbours of trees woken last step.
     fn wake_touched(&mut self) {
         let mut wake = Vec::new();
-        for &(a, b) in self.contacts.keys() {
+        for (a, b) in self.contacts.keys() {
             let (ta, tb) = (self.tree_of(a), self.tree_of(b));
             for (me, other, other_body) in [(ta, tb, b), (tb, ta, a)] {
                 let (Some(me), Some(other)) = (me, other) else { continue };
@@ -241,7 +279,7 @@ impl World {
 }
 
 /// Puts a tree to sleep: still, and skipped by the solver until something wakes it.
-fn sleep(t: &mut Tree) {
+pub(crate) fn sleep(t: &mut Tree) {
     t.asleep = true;
     t.root_w = kn_math::DVec3::ZERO;
     t.root_v = kn_math::DVec3::ZERO;

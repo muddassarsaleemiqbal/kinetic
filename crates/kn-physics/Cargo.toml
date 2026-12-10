@@ -10,7 +10,11 @@ publish.workspace = true
 [dependencies]
 kn-units.workspace = true
 kn-math.workspace = true
+rayon.workspace = true
 parry3d-f64 = { version = "=0.31.1", features = ["enhanced-determinism"] }
+
+[dev-dependencies]
+rayon.workspace = true
 
 [lints]
 workspace = true

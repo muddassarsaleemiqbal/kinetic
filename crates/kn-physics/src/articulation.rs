@@ -15,6 +15,7 @@ mod rk4;
 
 pub(crate) use dynamics::{u_mul, ut};
 pub(crate) use response::Source;
+pub(crate) use rigid::{Rigid, free_motion};
 
 use kn_math::{DMat3, DQuat, DVec3};
 

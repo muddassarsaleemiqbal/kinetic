@@ -40,10 +40,23 @@ pub(crate) enum Kind {
 /// Where the row's impulse is kept between substeps and steps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Owner {
-    Contact { pair: (usize, usize), point: usize, axis: usize },
-    Loop { joint: usize, row: usize },
-    Limit { joint: usize, upper: bool },
-    JointFriction { joint: usize, dof: usize },
+    /// A contact point (its index in the contact set) and its axis: 0 the normal, 1 and 2 the friction directions.
+    Contact {
+        point: usize,
+        axis: usize,
+    },
+    Loop {
+        joint: usize,
+        row: usize,
+    },
+    Limit {
+        joint: usize,
+        upper: bool,
+    },
+    JointFriction {
+        joint: usize,
+        dof: usize,
+    },
     Coupling(usize),
 }
 
@@ -111,21 +124,24 @@ impl World {
         self.contact_rows(rows);
     }
 
+    /// The contact rows of the pairs the packed solver leaves to this one (see `world/lone.rs`).
     fn contact_rows(&self, rows: &mut Vec<Row>) {
-        for (&(a, b), points) in &self.contacts {
-            for (k, p) in points.iter().enumerate() {
+        for pair in self.lone.general.iter().filter_map(|&i| self.contacts.pairs().get(i)) {
+            let (a, b) = (pair.a, pair.b);
+            for (k, p) in self.contacts.points_of(pair).iter().enumerate() {
+                let point = pair.start() + k;
                 let kind = Kind::Normal { a, b, local_a: p.local_a, local_b: p.local_b, n: p.normal };
                 let (s, n, xa, xb) = self.separation(&kind);
                 let normal = rows.len();
                 let sides =
                     [self.body_side(a, -n, xa, DVec3::ZERO), self.body_side(b, n, xb, DVec3::ZERO), Side::Still];
-                let owner = Owner::Contact { pair: (a, b), point: k, axis: 0 };
+                let owner = Owner::Contact { point, axis: 0 };
                 rows.push(Row { sides, kind, owner, c: s, mass: 0.0, fast: NO_FAST, lambda: p.lambda_n });
                 let t1 = n.any_orthonormal_vector();
                 for (axis, t) in [t1, n.cross(t1)].into_iter().enumerate() {
                     let sides =
                         [self.body_side(a, -t, xa, DVec3::ZERO), self.body_side(b, t, xb, DVec3::ZERO), Side::Still];
-                    let owner = Owner::Contact { pair: (a, b), point: k, axis: axis + 1 };
+                    let owner = Owner::Contact { point, axis: axis + 1 };
                     let lambda = p.lambda_t.get(axis).copied().unwrap_or(0.0);
                     rows.push(Row {
                         sides,

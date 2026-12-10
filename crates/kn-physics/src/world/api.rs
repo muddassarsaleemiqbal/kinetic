@@ -109,7 +109,11 @@ impl World {
             trees: Vec::new(),
             joints: Vec::new(),
             couplings: Vec::new(),
-            contacts: std::collections::BTreeMap::new(),
+            contacts: super::contact_set::ContactSet::default(),
+            spare_contacts: super::contact_set::ContactSet::default(),
+            lone: super::lone::Lone::default(),
+            still_grid: super::broad::StillGrid::default(),
+            moves: 0,
             jointed: Vec::new(),
             ignored: Vec::new(),
             row_buffer: Vec::new(),
@@ -176,7 +180,7 @@ impl World {
         if let Err(at) = self.ignored.binary_search(&pair) {
             self.ignored.insert(at, pair);
         }
-        self.contacts.remove(&pair);
+        self.contacts.retain(|a, b| (a, b) != pair);
     }
 
     /// Sets a joint's drive: a motor's torque (hinge, N·m) held until changed. Ignored for other joints.
@@ -339,11 +343,17 @@ impl World {
         self.steps
     }
 
+    /// The substeps the last step took: the settings' count, or more while something turned fast.
+    #[must_use]
+    pub fn substeps_last(&self) -> usize {
+        self.substeps_now
+    }
+
     /// Bodies, awake bodies and contact points, for the performance overlay.
     #[must_use]
     pub fn counts(&self) -> (usize, usize, usize) {
         let awake = self.trees.iter().filter(|t| !t.asleep).map(|t| t.links.len()).sum();
-        let contacts = self.contacts.values().map(Vec::len).sum();
+        let contacts = self.contacts.point_count();
         (self.bodies().count(), awake, contacts)
     }
 }
