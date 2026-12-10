@@ -1337,10 +1337,60 @@ the agent player then:
 
 It files anything weird.
 
+### 18.4a Beautiful and consistent: one design language for every part (owner, 2026-12-10)
+
+The owner's words: "The wiring looked really bad visually, same for pipes and other things. I want really good
+meshes, same for buttons in interiors, or lamps. Basically I want really beautiful, consistent and really thoughtful
+design for each and every part, plus wires, pipes, buttons, everything."
+
+In the first game, cables were plain tubes that kinked, floated and passed through parts, with no connectors or
+clips. Pipes had no fittings, and buttons and lamps were simple boxes. Every part was styled on its own.
+
+**One design language, applied by code.** Consistency comes from shared generators that every family uses, not
+from careful hand work on each part:
+- one style guide: edge bevel and fillet radii scaled to the part's size, one fastener set, one material and finish
+  library, one colour palette, one typeface and one icon set for every legend, label and screen;
+- real small details on every part: bolt heads, seams, weld beads, rubber boots, casting marks, labels and wear,
+  kept at every detail level a player can see them;
+- **a lineup render:** every family shown side by side in one scene, so any part that looks out of place stands out.
+
+**Cables and harnesses** are built like real ones:
+- the conductor size sets the real diameter, and insulation colours follow the wiring standards;
+- cables bundle into looms with tape, braided sleeve or corrugated conduit, held by clips and P-clamps at real
+  spacing, and pass through panels in grommets;
+- smooth curves that respect the minimum bend radius, sag under gravity between clips, and never pass through a part:
+  routing goes around geometry;
+- real ends: ring and spade terminals, multi-pin connectors with their boots, fuse and relay boxes.
+
+**Hoses and pipes:**
+- hydraulic hose at its real outside diameter for its size and pressure class, with crimped fittings, a minimum bend
+  radius, no twist, and protective sleeves where it rubs;
+- rigid pipes bent as a pipe bender bends them, with straight runs between bends and flare, compression or flange
+  fittings;
+- coolant and fuel hoses with their clamps; exhausts with flanges, gaskets and heat shields.
+
+**Controls:** buttons, switches, knobs, levers, pedals and gauges are one family set:
+- real travel, detents and press animation, driven by the control's actual state;
+- legends backlit by their own current; consistent sizes that suit a hand;
+- gauges and screens with crisp faces in the shared typeface.
+
+**Lamps:** lens, reflector and LED or bulb arrays modelled as they are built, lit only by the current reaching them,
+with a real light output in lumens that the renderer uses.
+
+**The quality bar:** each family's design sheet (15.2) has reference photographs of real components. The parts lab
+shows each part close up on a turntable, at three distances and under day, night and workshop light, beside its
+references. The agent player files anything ugly, inconsistent or unlike the real component as a bug with a
+`visual` label, and a family is not done until it looks right.
+
+**Performance:** all of this holds the frame budget on the 100,000-part vehicle (17.1a): cables and hoses are
+built from instanced segments with generated detail levels, and fine details fade out at distance.
+
 ### 18.5 In the roadmap
 
 - **Phase 2, first:** the parts standard, the connection system, the material library, the family validator and the
   parts lab.
+- **With them:** the design language (18.4a), and cables, hoses, pipes, controls and lamps among the first families,
+  since every vehicle uses them.
 - **Then the families:** one design sheet at a time (15.2, point 10), each passing the validator and the agent
   player before the next.
 - **The order holds:** the catalogue starts only after the core is solid (section 17).
