@@ -123,9 +123,6 @@ fn a_slung_load_holds_at_any_step() {
     }
 }
 
-/// A rope of `links` capsule links over a free sheave: one end ball-jointed to a fixed drum's rim, the other
-/// hanging `drop` metres with a `load` kg block on it. Returns the most kinetic energy over `seconds` at 240 Hz,
-/// one substep, and the faults.
 /// A free chain of `links` steel links (12 cm, 2 cm radius, ball-jointed) laid straight across a fixed 0.45 m bar
 /// and let go, or held at one end (`anchored`). Returns the most energy, kinetic and potential, gained over
 /// `seconds` at 240 Hz, one substep a step.
@@ -233,6 +230,75 @@ fn a_light_chain_holds_a_heavy_load() {
         assert!(finite && world.faults() == 0, "step {n}: finite {finite}, faults {}", world.faults());
         let gained = energy(&world) - e0;
         assert!(gained < 0.01 * fall, "step {n}: gained {gained} J");
+    }
+}
+
+/// A point `s` metres along a rope's path: level from `start` to the top of a bar of lay radius `r` centred at
+/// `centre`, a quarter turn over it, then straight down.
+fn over_bar(start: DVec3, centre: DVec3, r: f64, s: f64) -> DVec3 {
+    let level = centre.x - start.x;
+    let arc = core::f64::consts::FRAC_PI_2 * r;
+    if s <= level {
+        start + DVec3::X * s
+    } else if s <= level + arc {
+        let a = (s - level) / r;
+        centre + DVec3::new(kn_math::det::sin(a), kn_math::det::cos(a), 0.0) * r
+    } else {
+        centre + DVec3::new(r, -(s - level - arc), 0.0)
+    }
+}
+
+/// A steel rope of 12 cm capsule links (2 cm radius) anchored to a post 0.3 m from a fixed 0.45 m bar, laid over it
+/// and hanging 2 m down with a `load` kg block on its end, as a hoist rope runs over a boom's sheave. Stepped for
+/// `seconds` at 240 Hz with one substep; returns how far the block sank.
+fn rope_over_bar(load: f64, seconds: u32) -> f64 {
+    let settings =
+        crate::Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps: 1, ..crate::Settings::default() };
+    let mut world = World::new(settings);
+    let along_z = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+    let centre = DVec3::new(0.0, 5.0, 0.0);
+    let bar = Shape::Capsule { half_length: Meters::new(0.5), radius: Meters::new(0.45) };
+    world.add_body(&BodyDesc::fixed(bar, Material::STEEL, Pose::new(centre, along_z)));
+    let r = 0.45 + 0.021;
+    let start = DVec3::new(-0.3, centre.y + r, 0.0);
+    let post = Shape::cuboid(DVec3::splat(0.05));
+    let mut prev = world.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(start - DVec3::X * 0.05)));
+    let (pitch, length) = (0.12, 0.3 + core::f64::consts::FRAC_PI_2 * r + 2.0);
+    let mut at = start;
+    let mut s = pitch;
+    while s <= length {
+        let next = over_bar(start, centre, r, s);
+        let shape = Shape::Capsule { half_length: Meters::new((pitch - 0.04) / 2.0), radius: Meters::new(0.02) };
+        let pose = Pose::new((at + next) * 0.5, DQuat::from_rotation_arc(DVec3::X, (next - at).normalize()));
+        let link = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, pose));
+        world.add_joint(prev, link, &desc_at(&world, JointKind::Ball, prev, link, at, next - at)).unwrap();
+        (prev, at, s) = (link, next, s + pitch);
+    }
+    let block = Shape::cuboid(DVec3::splat(0.5));
+    let density = kn_units::KilogramsPerCubicMeter::new(load / block.volume().value());
+    let pose = Pose::at(at - DVec3::Y * 0.25);
+    let hung = world.add_body(&BodyDesc::dynamic(block, Material { density, ..Material::STEEL }, pose));
+    world.add_joint(prev, hung, &desc_at(&world, JointKind::Ball, prev, hung, at, DVec3::Y)).unwrap();
+    let y0 = world.pose(hung).unwrap().position.y;
+    for _ in 0..seconds * 240 {
+        world.step();
+    }
+    y0 - world.pose(hung).unwrap().position.y
+}
+
+/// A rope anchored at one end and laid over a bar holds its load: the block sinks no more than the rope's links
+/// settle onto the bar, 2 cm. Still failing: the stress gate's crane let its 4.6 t load through its boom's sheave
+/// this way. The links' contacts are solved by one Gauss-Seidel sweep a substep, and pressed by the rope's tension
+/// they are coupled through the chain so tightly that the sweep builds the wrap's force over about ten substeps:
+/// the rope sinks into the bar meanwhile and then cuts through it (5 t sank 0.54 m in 2 s, 500 kg went under the
+/// bar). Solving each tree's contacts against one body exactly holds 500 kg within a millimetre at four substeps but
+/// not at one, nor 5 t at any (issue #48).
+#[test]
+#[ignore = "open: a rope's contacts on a sheave under load do not converge (issue #48)"]
+fn a_rope_over_a_bar_holds_its_load() {
+    for load in [50.0, 500.0, 5000.0] {
+        let sank = rope_over_bar(load, 2);
+        assert!(sank.abs() < 0.02, "{load} kg: sank {sank} m");
     }
 }
 
