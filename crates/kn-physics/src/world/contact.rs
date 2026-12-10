@@ -134,17 +134,22 @@ impl World {
         }
     }
 
+    /// The fastest any point of `b` can close on any point of `a`: their centres' relative speed plus each
+    /// one's spin times its reach, `|v_b − v_a| + |ω_a| r_a + |ω_b| r_b`, since a point at `r` moves at
+    /// `v + ω × r`. The sum of the two speeds, as it was, let two crates falling side by side 4 cm apart find
+    /// points across the gap that their fall never closes: 180,000 points as the lab's pile landed.
     fn relative_speed(&self, a: usize, b: usize) -> f64 {
-        let speed = |body: usize| match self.bodies.get(body).map(|e| e.place) {
-            Some(Place::Link { tree, link }) => self.trees.get(tree).map_or(0.0, |t| {
+        let motion = |body: usize| match self.bodies.get(body).map(|e| e.place) {
+            Some(Place::Link { tree, link }) => self.trees.get(tree).map_or((DVec3::ZERO, 0.0), |t| {
                 let r = self.bodies.get(body).map_or(0.0, |e| e.shape.local_half_extents().length());
                 t.links
                     .get(link)
-                    .map_or(0.0, |l| t.point_velocity(link, l.pose.position).length() + l.v.ang.length() * r)
+                    .map_or((DVec3::ZERO, 0.0), |l| (t.point_velocity(link, l.pose.position), l.v.ang.length() * r))
             }),
-            _ => 0.0,
+            _ => (DVec3::ZERO, 0.0),
         };
-        speed(a) + speed(b)
+        let ((va, spin_a), (vb, spin_b)) = (motion(a), motion(b));
+        (vb - va).length() + spin_a + spin_b
     }
 }
 
