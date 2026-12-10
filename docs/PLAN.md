@@ -1955,3 +1955,68 @@ five-axle crane and the crawler excavator) are joined by machines built around t
   (`docs/catalogue/`).
 - **Phase 5:** the machines in 23.2 come first among the new ready-builts.
 - **Phase 6:** the contracts in 23.3.
+
+---
+
+## 24. Good enough for real work, and fun to play (owner, 2026-12-11)
+
+The owner's words: "What I want this game to be is like how NASA used Kerbal Space Program. I want this game to be so
+good at electrical, hydraulic, air and other kinds of physics and circuits that people even use it for real work, for
+simulating or building things, as well as people playing it for fun."
+
+The aim: an engineer, a technician, a teacher or a student can build a real circuit or machine in Kinetic, trust what
+it shows within a stated accuracy, and learn or decide something from it. Players who only want fun never see any of
+this unless they look for it.
+
+### 24.1 Trustworthy models
+
+- **Every model states its accuracy and its limits** in the game's manual: what it captures, what it does not, and how
+  far its results can be trusted (for example, "steady-state voltage drop within 1 % of IEC 60364 tables; switching
+  transients below 1 ms not modelled").
+- **A reference validation suite**, run at every core gate, compares each network element and each multibody model
+  with published references and established tools, within stated tolerances:
+  - electrical: textbook circuits, IEC 60909 faults (already passing), IEC 60364 voltage drop, cable heating to IEC
+    60287, motor and generator equivalent circuits, and SPICE results for the same circuits (ngspice, BSD licensed,
+    used only offline as a reference, never shipped);
+  - hydraulics and pneumatics: textbook and ISO calculations (orifice flow, line losses, valve characteristics,
+    cylinder speeds and forces, compressor and receiver behaviour), and the Modelica Standard Library (BSD licensed)
+    as a reference;
+  - mechanics: the hand-value tests of Phase 1a, plus published vehicle and machine test data.
+- **Real data in, real behaviour out:** a part's settings accept real datasheet values: a motor's rated power, speed,
+  efficiency and current; a pump's displacement and efficiency curves; a cable's size, insulation and installation
+  method; a valve's flow curve; a battery's discharge curves. A part built from a real datasheet behaves as that
+  product does, within the model's stated accuracy.
+
+### 24.2 Engineering tools inside the game
+
+- **Schematics:** every circuit can be shown as a standard schematic, drawn automatically from what is built:
+  electrical in IEC 60617 symbols, hydraulic and pneumatic in ISO 1219. Editing the schematic edits the build, and the
+  reverse.
+- **Instruments:** multimeter, clamp meter, oscilloscope, pressure gauges, flow meters, thermometers and a data
+  logger, used on foot as tools and also attachable to any point for live plots.
+- **Data out:** logged signals export as CSV; schematics as SVG or PDF; a bill of materials with ratings.
+- **Test benches:** any sub-assembly can be put on a bench and driven through a scripted test (a load step, a fault,
+  a duty cycle) with its results plotted and saved.
+- **Headless runs:** the forge (the game's command line) runs the same simulation without graphics, for parameter
+  sweeps and batch tests, from text files that can be kept in version control.
+- **Reproducible:** results are deterministic (17.4), so the same file and the same inputs always give the same
+  answer, on any Mac.
+
+### 24.3 Learning
+
+- **Guided lessons** built on real tasks: Ohm's law with a lamp, a relay latch, star-delta starting, synchronising two
+  sets, a load-sensing circuit, bleeding air brakes. Each uses the same parts and solvers as the rest of the game.
+- **Explain mode:** point at any part and it shows the equation it follows and its live values in that equation.
+
+### 24.4 Honesty about its use
+
+- Kinetic is a simulator, not certified engineering software. The manual says so plainly, and states each model's
+  accuracy (24.1). It is for learning, exploring, prototyping and training, with real decisions confirmed against the
+  standards and certified tools.
+
+### 24.5 In the roadmap
+
+- **Phase 1 (the core):** each model's stated accuracy and its reference comparisons join the core's exit criteria.
+- **Phase 2:** datasheet-driven parameters in the parts standard; schematic views and instruments with the builder.
+- **Phase 3:** the workshop bench and data export with the vertical slice.
+- **Phase 6:** lessons and explain mode with the career.
