@@ -1968,6 +1968,13 @@ The aim: an engineer, a technician, a teacher or a student can build a real circ
 it shows within a stated accuracy, and learn or decide something from it. Players who only want fun never see any of
 this unless they look for it.
 
+**Who comes first (owner, 2026-12-11): hobbyists and makers.** People designing their own real projects (a
+workshop's wiring, a log splitter's hydraulics, an off-grid solar and battery system, a compressor and its air lines, a
+trailer's brakes and lights) and checking them before they build. So the tools that come first are: parts from real
+datasheets and common shop-bought components, clear schematics and a parts list to take to the shop, cable and hose
+sizing with voltage drop and pressure loss shown, protection that trips when the real one would, and plain-language
+warnings when a design is unsafe or undersized. Lessons, fault-finding training and deep engineering exports follow.
+
 ### 24.1 Trustworthy models
 
 - **Every model states its accuracy and its limits** in the game's manual: what it captures, what it does not, and how
