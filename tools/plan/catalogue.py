@@ -28,17 +28,22 @@ for f in order:
         nav.append('<a href="#%s">%s</a>' % (sid, re.sub('<[^>]+>', '', m.group(2))))
     sections.append(body)
 fam = sum(len(re.findall(r'^### `', open(os.path.join(cat, f)).read(), flags=re.M)) for f in files)
+alltext = ''.join(open(os.path.join(cat, f)).read() for f in files)
+phase2 = len(re.findall(r'^- \*\*Phase:\*\* 2\b', alltext, flags=re.M))
+presets = sum(int(n) for n in re.findall(r'Presets \((\d+)\)', alltext))
+subs = re.search(r'That is (\d+) standard sub-assemblies', readme)
+subs = subs.group(1) if subs else '?'
 head = ('<title>Kinetic parts catalogue</title>\n<meta name="claude:viewport-fit-sides" content="cover">\n'
         '<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?'
         'family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">\n' + style)
 hero = ('<header class="band hero"><div class="wrap"><h1>The parts catalogue</h1>'
         '<p class="ask">Every part family in the game: modular, stretched and shaped in the builder, joined through real '
         'standard interfaces, with no part made for one vehicle.</p>'
-        '<p class="status">Specification from <code>docs/catalogue/</code>. %d family blocks across %d files.</p>'
-        '<div class="figs"><div><strong>326</strong>families</div><div><strong>153</strong>in Phase 2</div>'
-        '<div><strong>3,683</strong>presets</div><div><strong>78</strong>ready sub-assemblies</div>'
-        '<div><strong>13</strong>vehicles, no special parts</div><div><strong>1,250 → 326</strong>old parts to families</div></div>'
-        '<nav>%s</nav></div></header>') % (fam, len(order), ''.join(nav))
+        f'<p class="status">Specification from <code>docs/catalogue/</code>. {fam} family blocks across {len(order)} files.</p>'
+        f'<div class="figs"><div><strong>{fam}</strong>families</div><div><strong>{phase2}</strong>in Phase 2</div>'
+        f'<div><strong>{presets:,}</strong>presets</div><div><strong>{subs}</strong>ready sub-assemblies</div>'
+        f'<div><strong>13</strong>vehicles, no special parts</div><div><strong>1,250 → {fam}</strong>old parts to families</div></div>'
+        f'<nav>{"".join(nav)}</nav></div></header>')
 out = head + '\n' + hero + '\n<main class="band"><div class="doc">' + '\n'.join(sections) + '</div></main>\n'
 open(os.path.join(root, 'catalogue.html'), 'w').write(out)
 print(len(order), 'files,', fam, 'families,', len(out) // 1024, 'KB')
