@@ -1893,3 +1893,65 @@ How it feels in the hands is part of the physics bar, not an afterthought:
 - **Phase 3, the vertical slice:** the Pickup is the proof. Its sound, feel, interface, loading times and first hour
   are each signed off by the owner.
 - **Later phases** hold the same bar for every vehicle and place.
+
+---
+
+## 23. The heart of the game: systems and the machines that use them (owner, 2026-12-11)
+
+The owner's words: "I really love electrical circuits, hydraulic things, pneumatic air-powered things, then gensets,
+excavators, cranes, construction equipment, tractors, PTOs, everything like that. Please make this new game focus
+more on these as well."
+
+These are the game's heart. Wherever the plan sets priorities (the catalogue's depth, the order of ready-builts, the
+contracts, the labs), these come first.
+
+### 23.1 Deepest systems
+
+- **Electrical:** DC and three-phase AC at every scale, from a lamp circuit to a substation:
+  - generators run in parallel and synchronised (a synchroscope, voltage and frequency matching, load sharing by
+    droop or isochronous control, reverse-power trips);
+  - motors started direct, star-delta, by soft starter or by variable-frequency drive;
+  - automatic transfer switches, UPS units, protection relays with real curves and discrimination, earthing and
+    earth-fault protection, power factor and its correction;
+  - control panels built from real devices (contactors, relays, timers, PLC-style controllers), wired in the builder.
+- **Hydraulics:** every real circuit type:
+  - fixed and variable pumps, load sensing with a priority valve, pressure compensation, horsepower limiting;
+  - pilot-operated controls from joysticks; float, regeneration and load-holding (counterbalance and pilot-operated
+    check) valves; flow sharing between functions;
+  - open and closed-loop hydrostatic drives; accumulators, coolers, filters and their bypasses; cavitation, aeration,
+    heat and contamination as real failures.
+- **Pneumatics:** compressors (piston and screw), receivers, dryers and drains, air tools (impact wrenches, breakers,
+  grinders), air motors and starters, air suspension, air brakes, and air horns; pressure drops along long hoses,
+  water in the lines, freezing in winter.
+- **Power take-offs:** gearbox, engine and transfer-case PTOs; tractor rear and front PTOs at 540 and 1,000 rpm with
+  shear bolts, slip clutches and overrunning couplers; PTO shafts with guards and real angle limits.
+
+### 23.2 The machines, first in line
+
+The ready-builts already planned (the Pickup, the SUV, the gensets and load banks, the 250 kVA and 1 MW sets, the
+five-axle crane and the crawler excavator) are joined by machines built around these systems:
+- **a farm tractor** with a three-point hitch (draft and position control), rear and front PTOs, remote hydraulic
+  valves and a front loader, and its implements: a plough, a rotary mower, a baler, a power harrow, a sprayer and a
+  trailer;
+- **construction equipment:** a backhoe loader, a wheel loader (powershift box), a bulldozer, an articulated dump
+  truck, a telehandler and a towed air compressor with its tools;
+- each is built only from the catalogue (section 18), with no special part and no code of its own (Phase 5).
+
+### 23.3 What players do with them
+
+- **Contracts** (12.3) weighted to these systems: power (supplying events, sites and the blackout mission,
+  synchronising sets, restoring the grid after storms), construction (earthworks, trenches, lifting, demolition),
+  farming through the seasons, and workshop jobs (diagnosing a dead circuit, a slow hydraulic function or an air leak
+  with real tools and meters).
+- **A workshop:** benches where circuits, hydraulic and pneumatic systems are built and tested before they go on a
+  machine, with pressure gauges, flow meters, clamp meters and an oscilloscope as hand tools.
+
+### 23.4 In the roadmap
+
+- **Phase 1 (the core):** the network solver supports every element in 23.1 (synchronising, protection
+  discrimination, load sensing, pilot control, compressible air with condensation). Where an element is new, it
+  arrives with its hand-value test and joins the stress scenes.
+- **Phase 2:** the catalogue's electrical, hydraulic, pneumatic and PTO families are among the first and deepest
+  (`docs/catalogue/`).
+- **Phase 5:** the machines in 23.2 come first among the new ready-builts.
+- **Phase 6:** the contracts in 23.3.
