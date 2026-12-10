@@ -149,10 +149,12 @@ impl World {
                 (Side::from(ra), Side::from(rb), u32::try_from(count).unwrap_or(u32::MAX))
             })
             .collect_into_vec(&mut plan);
-        for (pi, &(sa, sb, _)) in plan.iter().enumerate() {
-            if sa == Side::General || sb == Side::General {
+        // The pairs left to the general solver, in order: none in a pile of free bodies, found on the thread pool.
+        let general = |&(sa, sb, _): &(Side, Side, u32)| sa == Side::General || sb == Side::General;
+        if plan.par_iter().with_min_len(PAIR_CHUNK).any(general) {
+            for (pi, p) in plan.iter().enumerate().filter(|(_, p)| general(p)) {
                 lone.general.push(pi);
-                for side in [sa, sb] {
+                for side in [p.0, p.1] {
                     if let Side::Lone(i) = side
                         && let Ok(i) = usize::try_from(i)
                     {
