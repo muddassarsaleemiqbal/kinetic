@@ -3458,8 +3458,10 @@ dependencies = [
  "bevy",
  "kn-agent",
  "kn-math",
+ "kn-net",
  "kn-physics",
  "kn-units",
+ "libm",
  "memory-stats",
  "serde_json",
 ]

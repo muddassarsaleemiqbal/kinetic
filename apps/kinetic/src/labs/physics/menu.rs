@@ -7,9 +7,9 @@ use bevy::ui::Pressed;
 use bevy::ui_widgets::{Activate, Button};
 use kn_math::DVec3;
 
-use super::camera::{Flyer, spot_ahead};
 use super::demos::{self, Demo};
 use super::sim::Lab;
+use crate::labs::camera::{Flyer, spot_ahead};
 
 /// A menu button and the demo it makes.
 #[derive(Component)]

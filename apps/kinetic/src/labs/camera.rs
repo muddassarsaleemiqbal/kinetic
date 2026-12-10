@@ -10,13 +10,13 @@ const SPEED: f32 = 6.0;
 const LOOK: f32 = 0.003;
 
 /// The flying camera and where it looks.
-#[derive(Component)]
-pub(super) struct Flyer {
+#[derive(Component, Default)]
+pub(crate) struct Flyer {
     yaw: f32,
     pitch: f32,
 }
 
-pub(super) fn spawn(mut commands: Commands) {
+pub(crate) fn spawn(mut commands: Commands) {
     let (yaw, pitch) = (0.0, -0.25);
     commands.spawn((
         Camera3d::default(),
@@ -26,7 +26,7 @@ pub(super) fn spawn(mut commands: Commands) {
 }
 
 /// Moves and turns the camera from the keys and mouse.
-pub(super) fn fly(
+pub(crate) fn fly(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     buttons: Res<ButtonInput<MouseButton>>,
@@ -56,8 +56,18 @@ pub(super) fn fly(
     t.translation += way.normalize_or_zero() * SPEED * fast * time.delta_secs();
 }
 
+impl Flyer {
+    /// Puts the camera at `eye`, looking at `target`.
+    pub(crate) fn aim(&mut self, t: &mut Transform, eye: Vec3, target: Vec3) {
+        let d = (target - eye).normalize_or(Vec3::NEG_Z);
+        self.yaw = (-d.x).atan2(-d.z);
+        self.pitch = d.y.clamp(-1.0, 1.0).asin();
+        *t = Transform::from_translation(eye).with_rotation(Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, 0.0));
+    }
+}
+
 /// The point on the ground about eight metres ahead of the camera, where a demo appears.
-pub(super) fn spot_ahead(t: &Transform) -> Vec3 {
+pub(crate) fn spot_ahead(t: &Transform) -> Vec3 {
     let ahead = Vec3::new(t.forward().x, 0.0, t.forward().z).normalize_or(Vec3::NEG_Z);
     let p = t.translation + ahead * 8.0;
     Vec3::new((p.x * 2.0).round() / 2.0, 0.0, (p.z * 2.0).round() / 2.0)

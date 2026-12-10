@@ -1,11 +1,10 @@
 //! How a body is drawn: a mesh made from the very shape the solver collides and weighs, coloured by its material.
 
-use bevy::asset::RenderAssetUsages;
-use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use kn_physics::{BodyId, Material, Shape};
 
 use super::gears::GearSpec;
+use crate::labs::draw::{f32_of, shape_mesh as plain};
 
 /// What a body looks like beyond its shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -105,12 +104,6 @@ impl Looks {
     }
 }
 
-/// A metre value as the renderer's single precision. Drawing only; the solver stays in f64.
-#[expect(clippy::as_conversions, reason = "f64 to f32 for drawing has no lossless conversion; precision loss is fine")]
-pub(super) fn f32_of(x: f64) -> f32 {
-    x as f32
-}
-
 /// A material's colour, by what it is.
 fn colour(material: &Material, look: Look) -> [u8; 3] {
     let d = material.density.value();
@@ -134,25 +127,6 @@ fn colour(material: &Material, look: Look) -> [u8; 3] {
     }
 }
 
-/// A shape's own mesh. Bevy's capsule and cylinder stand along y; the solver's lie along x.
-fn plain(shape: Shape) -> Mesh {
-    let lie = Quat::from_rotation_z(-core::f32::consts::FRAC_PI_2);
-    match shape {
-        Shape::Box { half_extents } => Cuboid::from_size(half_extents.as_vec3() * 2.0).mesh().build(),
-        Shape::Sphere { radius } => Sphere::new(f32_of(radius.value())).mesh().uv(32, 18),
-        Shape::Capsule { half_length, radius } => {
-            Capsule3d::new(f32_of(radius.value()), f32_of(2.0 * half_length.value())).mesh().build().rotated_by(lie)
-        }
-        Shape::Cylinder { half_length, radius } => {
-            Cylinder::new(f32_of(radius.value()), f32_of(2.0 * half_length.value()))
-                .mesh()
-                .resolution(48)
-                .build()
-                .rotated_by(lie)
-        }
-    }
-}
-
 /// A cylinder (along x) with a raised stripe across one face.
 fn striped_drum(shape: Shape) -> Mesh {
     let mut mesh = plain(shape);
@@ -162,15 +136,5 @@ fn striped_drum(shape: Shape) -> Mesh {
     if mesh.merge(&stripe).is_err() {
         return plain(shape);
     }
-    mesh
-}
-
-/// A triangle mesh from positions alone, with flat normals.
-pub(super) fn flat_mesh(positions: Vec<[f32; 3]>, triangles: Vec<u32>) -> Mesh {
-    let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_indices(Indices::U32(triangles));
-    mesh.duplicate_vertices();
-    mesh.compute_flat_normals();
     mesh
 }

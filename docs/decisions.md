@@ -131,9 +131,14 @@ finish, every commit conserved flow to 1e-14 m³/s and the rod's speed was smoot
 an overrunning retraction. The networks lab steps its world at 240 Hz with one substep (the same physics cost as
 60 Hz with four).
 
-**Cavitation.** Below zero gauge pressure a chamber's compliance grows as `1 − 2p/p_s` (`p_s` = 0.1 bar): oil cannot
-hold tension, and a rod end emptied by an overrunning load bottoms out near −1 bar. An exponential law was steeper
-and made the linear step overshoot.
+**Cylinder chambers hold oil, not rates.** Each chamber's state is the oil it holds, `V + stored(p, V/β)`, with
+`V` taken at the end-of-step volume; its law is `(held now − held before)/Δt` = inflow. The rate form it replaced,
+`C dp/dt + A v`, was re-solved at commit with the end position and was not conservative: a sealed cylinder worked
+back and forth pumped itself from 3.1 to 66.9 bar in 19 cycles, and the lab's held boom rose past 2,000 bar (#13).
+
+**Cavitation.** Oil cannot hold tension: below zero gauge a chamber's stored oil follows a softplus floor that bottoms
+out 5 kPa above vacuum (gas release; Merritt, section 2.3). The earlier compliance law `1 − 2p/p_s` let an
+overrunning boom drive the rod end below vacuum, to −3 bar absolute (#11).
 
 **The tests** (`crates/kn-net/src/tests`), against hand values:
 
@@ -147,8 +152,37 @@ and made the linear step overshoot.
 | Line-to-earth fault through a Dyn11 transformer | 2,951.95 A | 2,951.96 A | 0.5 % |
 | Magnetic trip on both faults | the fault's step | at once | |
 | 2.003 In overload, IEC 60947-2 long-time release | 83.433 s | 83.427 s | the step |
-| Cylinder speed `Q / A` against 10 kN | 0.1252 m/s | 0.1273 m/s (1.1 % leak) | 2 % |
+| Cylinder speed `Q / (A (1 + p/β))` against 10 kN | 0.1246 m/s | 0.1267 m/s (1.1 % leak) | 2 % |
 | Relief valve holding at the stop | 157.29 bar | 157.5 bar | 1 % |
 | Pump torque `D p / (2π η)` | 27.81 N·m | 27.85 N·m | 1 % |
+| Sealed cylinder worked ± 10 mm at 8 Hz, 19 cycles | Δp < 0.1 bar | 0 | 0.1 bar |
+| Its cap end's peak as the cavity closes, `β A Δx / V` | 42–47 MPa | 44.4 MPa | 6 % |
+| A starved chamber bottoms out between −0.95 bar and vacuum | in range | −1.013 bar floor | |
 | Conservation at every solve and commit through a cycle | ≤ 1e-14 m³/s | 1e-10 | |
 | Two runs | bit-identical | | |
+
+**Rigid loop joints (kn-physics, #14).** Playing the hydraulics bench found the boom's cylinder sinking through its
+stop and its rod pin opening by 4.9 mm. Loop-closing joint rows and couplings were soft (a 60 Hz spring), and a
+slider stop was only projected while its impulse was positive. Loop rows are now rigid equality rows, solved with
+the tree's other rows and projected exactly to zero error from the current poses (Cline & Pai 2003), and a stop
+gives back any overlap. Test: a boom lifted by its cylinder from 500 N to 30 kN stays above its lower stop
+(−1 mm), reaches the upper one, and swings 28.1675° ± 0.01° (hand geometry).
+
+## 5. The networks lab (2026-12-10)
+
+`kinetic --lab networks`: four benches side by side (12 V, three-phase, hydraulics, fuel and coolant), each a
+`kn-net` network coupled to real joints through ports. Choices:
+
+- **240 Hz world, one substep** (section 4).
+- **The flow view (V)** draws each conductor as a tube with a procedural pattern in its shader, the pattern's travel
+  being `∫ speed dt` per conductor, not instanced particles: 57 conductors, 65,000 triangles, 0.03–0.17 ms CPU.
+  Hoses move at the liquid's own speed `Q/A` (checked by cross-correlation of two shots: 1.264 m/s against a hand
+  1.267 m/s); cables pulse at 0.1 m/s per ampere (capped at 4 m/s), since electron drift is far too slow to see.
+- **AC cables carry no heat model** yet; DC cables do (insulation glows over its rating).
+- **Benches' views** (keys 1–4) give back, up and an across offset, so the HUD panel never covers the machine.
+- **Legends** are placed greedily: a gauge's label is shown only when clear of those already shown.
+
+Measured against hand values in the lab (debug build): 12 V lamp 22.6 W at 12.69 V; fuse blew 1.42 s after a
+1.75× overload (curve 1.47 s); pump torque 6.37 N·m (`D Δp / 2πη`); boom at its stop 28.2° (hand 28.17°), relief
+106.1 bar; AC 227.6 V, 12.8 A a phase at 1,497 rpm; thermal trip 108.8 s after a 1.80× overload (curve 109.8 s);
+magnetic trip on a line-to-earth fault within 4 ms; radiator 60.1 °C shedding 14.05 kW (UA ΔT = 14.0 kW).

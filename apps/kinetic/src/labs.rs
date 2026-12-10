@@ -1,6 +1,9 @@
 //! The labs (plan, section 13.2): a test bench for each core system, played by hand and by the agent player before
 //! anything is built on the system. `--lab NAME` boots straight into one.
 
+pub(crate) mod camera;
+pub(crate) mod draw;
+pub(crate) mod networks;
 pub(crate) mod physics;
 
 /// A lab the game can boot into.
@@ -8,6 +11,8 @@ pub(crate) mod physics;
 pub(crate) enum Lab {
     /// The rigid-body core: bodies, joints, contacts, stress, breaking and gears.
     Physics,
+    /// The network solver: DC, three-phase AC, hydraulics, fuel and coolant, each coupled to real shafts.
+    Networks,
 }
 
 impl Lab {
@@ -17,6 +22,7 @@ impl Lab {
             if arg == "--lab" {
                 return match args.next().as_deref() {
                     Some("physics") => Some(Self::Physics),
+                    Some("networks") => Some(Self::Networks),
                     _ => None,
                 };
             }

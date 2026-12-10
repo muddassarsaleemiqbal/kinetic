@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use kn_physics::Shape;
 use kn_units::Meters;
 
-use super::look::{f32_of, flat_mesh};
+use crate::labs::draw::{f32_of, flat_mesh};
 
 /// ISO 54's first-choice modules, in millimetres.
 const ISO_54_SERIES_1: [f64; 18] =

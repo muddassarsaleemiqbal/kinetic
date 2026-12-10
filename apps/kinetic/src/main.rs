@@ -27,6 +27,7 @@ fn main() -> AppExit {
     app.add_plugins(plugins).add_plugins((stamp::StampPlugin, overlay::OverlayPlugin));
     match lab {
         Some(labs::Lab::Physics) => app.add_plugins(labs::physics::PhysicsLabPlugin),
+        Some(labs::Lab::Networks) => app.add_plugins(labs::networks::NetworksLabPlugin),
         None => app.add_plugins(scene::ScenePlugin),
     };
     if let Some(link) = agent {

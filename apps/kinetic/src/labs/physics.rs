@@ -11,7 +11,6 @@
 //! Every body is drawn from the same shape the solver collides and weighs (plan, section 15): mass, centre of mass
 //! and inertia come from the shape and its material; nothing is typed in.
 
-mod camera;
 mod demos;
 mod gears;
 mod hud;
@@ -20,6 +19,8 @@ mod menu;
 mod sim;
 
 use bevy::prelude::*;
+
+use super::camera;
 
 /// The physics lab.
 pub(crate) struct PhysicsLabPlugin;
