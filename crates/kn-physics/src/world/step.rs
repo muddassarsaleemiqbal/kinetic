@@ -27,12 +27,12 @@ impl World {
         let pairs = phase("broad", || self.broad_phase());
         phase("narrow", || self.narrow_phase(&pairs));
         phase("wake", || {
-            self.wake_touched();
-            self.wake_islands();
+            phase("wake.touched", || self.wake_touched());
+            phase("wake.islands", || self.wake_islands());
         });
         phase("plan", || {
-            self.plan_lone();
-            self.lone_gather();
+            phase("plan.lone", || self.plan_lone());
+            phase("plan.gather", || self.lone_gather());
         });
         self.substeps_now = self.substeps_needed();
         let h = self.substep();
@@ -56,9 +56,9 @@ impl World {
     /// The step's end: the lone bodies' impulses and states kept, the joints' loads read, the general trees'
     /// velocities synchronised, members broken, and the step's applied forces cleared.
     fn finish_step(&mut self, h: f64) {
-        self.lone_store();
-        self.lone_finish();
-        self.read_loads(h);
+        phase("finish.store", || self.lone_store());
+        phase("finish.lone", || self.lone_finish());
+        phase("finish.loads", || self.read_loads(h));
         let statics = core::mem::take(&mut self.statics);
         let general = core::mem::take(&mut self.lone.general_trees);
         for &ti in &general {
@@ -71,12 +71,12 @@ impl World {
         self.lone.general_trees = general;
         self.statics = statics;
         self.break_members();
-        for t in &mut self.trees {
+        self.trees.par_iter_mut().with_min_len(TREE_CHUNK * 4).for_each(|t| {
             for l in &mut t.links {
                 l.force = kn_math::DVec3::ZERO;
                 l.torque = kn_math::DVec3::ZERO;
             }
-        }
+        });
     }
 
     /// The settings' substeps, or more so that no joint or free body turns more than [`MAX_TURN`] in a
@@ -214,18 +214,23 @@ impl World {
 
     /// Wakes sleeping trees that an awake, moving body touches, and the neighbours of trees woken last step.
     fn wake_touched(&mut self) {
-        let mut wake = Vec::new();
-        for (a, b) in self.contacts.keys() {
-            let (ta, tb) = (self.tree_of(a), self.tree_of(b));
-            for (me, other, other_body) in [(ta, tb, b), (tb, ta, a)] {
-                let (Some(me), Some(other)) = (me, other) else { continue };
-                let asleep = self.trees.get(me).is_some_and(|t| t.asleep);
-                let other_awake = self.trees.get(other).is_some_and(|t| !t.asleep && t.still_time == 0.0);
-                if asleep && other_awake && self.body_speed(other_body) > WAKE_SPEED {
-                    wake.push(me);
-                }
-            }
-        }
+        let world: &Self = self;
+        let wake: Vec<usize> = world
+            .contacts
+            .pairs()
+            .par_iter()
+            .with_min_len(512)
+            .flat_map_iter(|pair| {
+                let (a, b) = (pair.a, pair.b);
+                let (ta, tb) = (world.tree_of(a), world.tree_of(b));
+                [(ta, tb, b), (tb, ta, a)].into_iter().filter_map(move |(me, other, other_body)| {
+                    let (me, other) = (me?, other?);
+                    let asleep = world.trees.get(me).is_some_and(|t| t.asleep);
+                    let other_awake = world.trees.get(other).is_some_and(|t| !t.asleep && t.still_time == 0.0);
+                    (asleep && other_awake && world.body_speed(other_body) > WAKE_SPEED).then_some(me)
+                })
+            })
+            .collect();
         for t in wake {
             if let Some(t) = self.trees.get_mut(t) {
                 t.asleep = false;
@@ -250,71 +255,79 @@ impl World {
         }
     }
 
-    /// Islands still for long enough fall asleep together, unless a joint drive holds them awake.
+    /// Islands still for long enough fall asleep together, unless a joint drive holds them awake. Each pass over
+    /// the trees runs on the thread pool, and only the islands' flags are gathered in order.
     fn update_sleep(&mut self) {
         let dt = self.settings.step.value();
-        let islands = self.islands();
+        let islands = phase("sleep.islands", || self.islands());
         let driven: Vec<usize> = self.drives().keys().filter_map(|k| islands.get(k.0).copied()).collect();
+        // Each awake tree's island and whether its fastest point or a drive moves it.
+        let awake: Vec<Option<(usize, bool)>> = self
+            .trees
+            .par_iter()
+            .zip(&islands)
+            .with_min_len(TREE_CHUNK * 4)
+            .map(|(t, &island)| {
+                let fast = || {
+                    t.links
+                        .iter()
+                        .enumerate()
+                        .map(|(i, l)| t.point_velocity(i, l.pose.position).length() + l.v.ang.length())
+                        .fold(0.0, kn_math::det::max)
+                        >= SLEEP_SPEED
+                };
+                (!t.asleep && !t.links.is_empty()).then(|| (island, fast() || driven.contains(&island)))
+            })
+            .collect();
         let mut moving = vec![false; self.trees.len()];
-        for (ti, t) in self.trees.iter().enumerate() {
-            if t.asleep || t.links.is_empty() {
-                continue;
-            }
-            let fastest = t
-                .links
-                .iter()
-                .enumerate()
-                .map(|(i, l)| t.point_velocity(i, l.pose.position).length() + l.v.ang.length())
-                .fold(0.0, kn_math::det::max);
-            if let Some(island) = islands.get(ti).copied()
-                && (fastest >= SLEEP_SPEED || driven.contains(&island))
-                && let Some(m) = moving.get_mut(island)
-            {
+        for &(island, fast) in awake.iter().flatten() {
+            if fast && let Some(m) = moving.get_mut(island) {
                 *m = true;
             }
         }
+        // Each awake tree's time still, and then each island that has a tree not yet still for long enough.
+        let still: Vec<Option<(usize, f64)>> = self
+            .trees
+            .par_iter_mut()
+            .zip(&awake)
+            .with_min_len(TREE_CHUNK * 4)
+            .map(|(t, a)| {
+                let &(island, _) = a.as_ref()?;
+                t.still_time = if moving.get(island).copied().unwrap_or(true) { 0.0 } else { t.still_time + dt };
+                Some((island, t.still_time))
+            })
+            .collect();
         let mut ready = vec![true; self.trees.len()];
-        for (ti, t) in self.trees.iter_mut().enumerate() {
-            let island = islands.get(ti).copied().unwrap_or(ti);
-            if t.asleep || t.links.is_empty() {
-                continue;
-            }
-            if moving.get(island).copied().unwrap_or(true) {
-                t.still_time = 0.0;
-            } else {
-                t.still_time += dt;
-            }
-            if t.still_time < SLEEP_TIME
+        for &(island, time) in still.iter().flatten() {
+            if time < SLEEP_TIME
                 && let Some(r) = ready.get_mut(island)
             {
                 *r = false;
             }
         }
-        for (ti, t) in self.trees.iter_mut().enumerate() {
-            let island = islands.get(ti).copied().unwrap_or(ti);
+        self.trees.par_iter_mut().zip(&islands).with_min_len(TREE_CHUNK * 4).for_each(|(t, &island)| {
             if !t.asleep && ready.get(island).copied().unwrap_or(false) {
                 sleep(t);
             }
-        }
+        });
     }
 
     /// Wakes every tree whose island has an awake tree.
     fn wake_islands(&mut self) {
         let islands = self.islands();
+        let asleep: Vec<bool> = self.trees.par_iter().with_min_len(TREE_CHUNK * 4).map(|t| t.asleep).collect();
         let mut awake = vec![false; self.trees.len()];
-        for (ti, t) in self.trees.iter().enumerate() {
-            if !t.asleep
-                && let Some(a) = islands.get(ti).and_then(|&i| awake.get_mut(i))
-            {
+        for (&island, &asleep) in islands.iter().zip(&asleep) {
+            if !asleep && let Some(a) = awake.get_mut(island) {
                 *a = true;
             }
         }
-        for (ti, t) in self.trees.iter_mut().enumerate() {
-            if t.asleep && islands.get(ti).and_then(|&i| awake.get(i)).copied().unwrap_or(false) {
+        self.trees.par_iter_mut().zip(&islands).with_min_len(TREE_CHUNK * 4).for_each(|(t, &island)| {
+            if t.asleep && awake.get(island).copied().unwrap_or(false) {
                 t.asleep = false;
                 t.still_time = 0.0;
             }
-        }
+        });
     }
 }
 

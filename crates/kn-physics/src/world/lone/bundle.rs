@@ -52,7 +52,7 @@ pub(crate) struct Terms {
 }
 
 /// What a lane needs to be filled in: its bodies, its still side's pose, and its points.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Head {
     pub(crate) a: u32,
     pub(crate) b: u32,
@@ -125,21 +125,20 @@ impl Bundle {
         [self.n, self.t[0], self.t[1]]
     }
 
-    /// Writes lane `lane`'s head (or empties it); its points are filled in by [`Bundle::prepare`].
-    pub(crate) fn set_head(&mut self, lanes: &mut Lanes, lane: usize, head: Option<&Head>) {
+    /// Writes each lane's head (or empties it); the points are filled in by [`Bundle::prepare`].
+    pub(crate) fn set_heads(&mut self, lanes: &mut Lanes, heads: [Option<&Head>; LANES]) {
         let empty = Head { a: STILL, b: STILL, still: Pose::IDENTITY, first: 0, count: 0, friction: 0.0, n: DVec3::Y };
-        let h = head.unwrap_or(&empty);
-        let slots = (self.a.get_mut(lane), self.b.get_mut(lane), self.count.get_mut(lane));
-        let (Some(a), Some(b), Some(count)) = slots else { return };
-        (*a, *b, *count) = (h.a, h.b, u32::try_from(h.count).unwrap_or(0));
-        if let (Some(first), Some(still)) = (lanes.first.get_mut(lane), lanes.still.get_mut(lane)) {
-            (*first, *still) = (h.first, h.still);
-        }
-        self.friction.set(lane, h.friction);
-        let t = tangents(h.n);
-        self.n.set(lane, h.n);
-        self.t[0].set(lane, t[0]);
-        self.t[1].set(lane, t[1]);
+        let h = heads.map(|h| *h.unwrap_or(&empty));
+        self.a = h.map(|h| h.a);
+        self.b = h.map(|h| h.b);
+        self.count = h.map(|h| u32::try_from(h.count).unwrap_or(0));
+        lanes.first = h.map(|h| h.first);
+        lanes.still = h.map(|h| h.still);
+        self.friction = Wide::new(h.map(|h| h.friction));
+        let n = h.map(|h| h.n);
+        let t = n.map(tangents);
+        self.n = WVec::new(n);
+        self.t = [WVec::new(t.map(|t| t[0])), WVec::new(t.map(|t| t[1]))];
     }
 
     /// Lane `lane`'s bodies, still pose and points.

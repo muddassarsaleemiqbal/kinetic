@@ -8,7 +8,7 @@ use parry3d_f64::shape::SharedShape;
 
 use rayon::prelude::*;
 
-use super::contact_set::ContactSet;
+use super::contact_set::{ContactSet, Found};
 use super::{ContactPoint, Place, World};
 use crate::Shape;
 use crate::pose::Pose;
@@ -19,6 +19,9 @@ const NARROW_CHUNK: usize = 128;
 /// times its 5 mm linear slop). Each body's bounds reach half of it (`broad.rs`). It was twice this, and a grid of
 /// crates 4 cm apart then carried some 200,000 points that never pushed, three quarters of its step.
 pub(super) const MARGIN: f64 = 0.02;
+/// How much farther than its speculative distance a pair's manifold is found (m), so that it can be kept for the
+/// next steps while the pair moves less than this relative to each other (see [`World::collide`]).
+const KEEP_SLACK: f64 = 0.002;
 /// How near (m, on body a) a new point must be to one of the last step's for it to keep that point's impulses
 /// when its features have changed: Jolt's contact cache keeps a point's impulse within 1 cm, and Bullet's
 /// persistent manifold matches points by distance alone (Coumans, Bullet 2.x `btPersistentManifold`).
@@ -67,56 +70,71 @@ impl World {
                 let mut manifolds = Vec::new();
                 let mut points = Vec::new();
                 for &(a, b) in chunk {
-                    self.collide(a, b, &mut manifolds, &mut points);
-                    part.push(a, b, &points);
+                    if let Some(found) = self.collide(a, b, &mut manifolds, &mut points) {
+                        part.push(a, b, &points, found);
+                    }
                 }
                 part
             })
             .collect();
         let mut next = core::mem::take(&mut self.spare_contacts);
-        next.clear();
-        for part in &parts {
-            next.append(part);
-        }
+        next.join(&parts);
         self.spare_contacts = core::mem::replace(&mut self.contacts, next);
     }
 
-    /// One pair's contact points into `points`, warm-started from the last step's.
+    /// One pair's contact points into `points`, warm-started from the last step's, and how they were found.
+    ///
+    /// A pair keeps last step's manifold while it has moved too little to have brought any new point within its
+    /// speculative distance (Jolt's body-pair cache; Bullet's persistent manifolds, Coumans): the manifold was taken
+    /// out to `reach`, and since then no point of b has moved by more than `δ = |Δt| + θ r_b` relative to a (`Δt`
+    /// the change of b's position in a's coordinates, `θ` of its turn, `r_b` b's farthest point from its origin),
+    /// so while `δ ≤ reach − prediction` every point now within `prediction` was within `reach` then. The kept
+    /// points' anchors stay on their bodies and their normal turns with a; their separations are found afresh
+    /// from the poses each substep. A manifold is found `KEEP_SLACK` beyond its speculative distance so a pair at
+    /// rest keeps it.
     fn collide(
         &self,
         a: usize,
         b: usize,
         manifolds: &mut Vec<ContactManifold<(), ()>>,
         points: &mut Vec<ContactPoint>,
-    ) {
+    ) -> Option<Found> {
         points.clear();
         let dt = self.settings.step.value();
-        let (Some(pa), Some(pb)) = (self.body_pose(a), self.body_pose(b)) else { return };
-        let (Some(ea), Some(eb)) = (self.bodies.get(a), self.bodies.get(b)) else { return };
-        let pos12 = pa.inverse().compose(&pb);
-        let pos12 = PPose::from_parts(pos12.position, pos12.rotation);
+        let (pa, pb) = (self.body_pose(a)?, self.body_pose(b)?);
+        let (ea, eb) = (self.bodies.get(a)?, self.bodies.get(b)?);
+        let relative = pa.inverse().compose(&pb);
         let speed = self.relative_speed(a, b);
         let prediction = MARGIN + speed * dt;
         // parry asserts on a non-finite margin; a body gone non-finite simply finds no contacts.
-        if !prediction.is_finite() || !pos12.translation.is_finite() {
-            return;
+        if !prediction.is_finite() || !relative.position.is_finite() {
+            return None;
         }
+        let old = self.contacts.get(a, b);
+        if let Some((kept, found)) = old {
+            let turn = (relative.rotation * found.relative.rotation.conjugate()).xyz().length();
+            // `θ ≤ π sin(θ/2)` on [0, π], and `sin(θ/2)` is the turn's quaternion's vector part.
+            let moved = (relative.position - found.relative.position).length()
+                + core::f64::consts::PI * turn * eb.shape.local_half_extents().length();
+            if moved <= found.reach - prediction {
+                points.extend(kept.iter().map(|p| ContactPoint { normal: pa.rotation * p.local_n, ..*p }));
+                return Some(found);
+            }
+        }
+        let reach = prediction + KEEP_SLACK;
+        let pos12 = PPose::from_parts(relative.position, relative.rotation);
         manifolds.clear();
         let mut workspace = None;
         let (shape_a, shape_b) = (ea.collider.as_ref(), eb.collider.as_ref());
-        if DefaultQueryDispatcher
-            .contact_manifolds(&pos12, shape_a, shape_b, prediction, manifolds, &mut workspace)
-            .is_err()
-        {
-            return;
-        }
+        DefaultQueryDispatcher.contact_manifolds(&pos12, shape_a, shape_b, reach, manifolds, &mut workspace).ok()?;
         let friction = (ea.material.friction * eb.material.friction).sqrt();
-        let old = self.contacts.get(a, b);
+        let old = old.map(|(points, _)| points);
         let mut taken = 0_u64;
         for m in manifolds.iter() {
             // A composite shape's manifold is given in its sub-shape's frame; bring it into the body's.
             let (sub_a, sub_b) = (m.subshape_pos1().copied(), m.subshape_pos2().copied());
-            let normal = pa.rotation * sub_a.map_or(m.local_n1, |s| s.transform_vector(m.local_n1));
+            let local_n = sub_a.map_or(m.local_n1, |s| s.transform_vector(m.local_n1));
+            let normal = pa.rotation * local_n;
             for p in &m.points {
                 let features = (sub_feature(p.fid1.0, m.subshape1), sub_feature(p.fid2.0, m.subshape2));
                 let local_a = sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1));
@@ -125,6 +143,7 @@ impl World {
                     local_a,
                     local_b: sub_b.map_or(p.local_p2, |s| s.transform_point(p.local_p2)),
                     normal,
+                    local_n,
                     friction,
                     features,
                     lambda_n: warm.map_or(0.0, |c| c.lambda_n),
@@ -132,6 +151,7 @@ impl World {
                 });
             }
         }
+        Some(Found { relative, reach })
     }
 
     /// The fastest any point of `b` can close on any point of `a`: their centres' relative speed plus each

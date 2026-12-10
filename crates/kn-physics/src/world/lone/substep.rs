@@ -34,6 +34,8 @@ pub(crate) struct Lone {
     pub(crate) general: Vec<usize>,
     /// Each contact point's bundle, lane and place in it (`(bundle × 4 + lane) × 4 + point`), or [`STILL`].
     pub(crate) slots: Vec<u32>,
+    /// The step's constraints in pair order, before colouring (kept from step to step for its storage).
+    pub(crate) heads: Vec<super::bundle::Head>,
     /// The constraints, four to a bundle, grouped by colour.
     pub(crate) bundles: Vec<Bundle>,
     /// Each bundle's points' place in the contact set and its still sides' poses.
@@ -66,18 +68,19 @@ impl World {
     pub(crate) fn lone_gather(&mut self) {
         let lone = &mut self.lone;
         let trees = &self.trees;
-        lone.mass = lone
-            .trees
-            .par_iter()
-            .with_min_len(BODY_CHUNK)
-            .map(|&t| trees.get(t).map_or_else(BodyMass::still, BodyMass::of))
-            .collect();
-        lone.state = lone
-            .trees
-            .par_iter()
-            .with_min_len(BODY_CHUNK)
-            .map(|&t| trees.get(t).map_or_else(BodyState::default, BodyState::of))
-            .collect();
+        // The arrays are kept from step to step, and filled in one pass.
+        let n = lone.trees.len();
+        lone.mass.truncate(n);
+        lone.mass.resize_with(n, BodyMass::default);
+        lone.state.truncate(n);
+        lone.state.resize_with(n, BodyState::default);
+        lone.mass.par_iter_mut().zip(&mut lone.state).zip(&lone.trees).with_min_len(BODY_CHUNK).for_each(
+            |((m, s), &t)| {
+                let t = trees.get(t);
+                *m = t.map_or_else(BodyMass::still, BodyMass::of);
+                *s = t.map_or_else(BodyState::default, BodyState::of);
+            },
+        );
     }
 
     /// Integrates the lone bodies' free motion over the substep, and gives the shared bodies' trees what the

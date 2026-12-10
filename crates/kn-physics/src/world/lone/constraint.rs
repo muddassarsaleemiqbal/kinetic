@@ -6,17 +6,50 @@ use rayon::prelude::*;
 use super::bundle::{Bundle, Head, Lanes, MAX_POINTS};
 use super::wide::LANES;
 use super::{Lone, STILL};
-use crate::pose::Pose;
-use crate::world::{JointPlace, Place, World};
+use kn_math::DVec3;
 
+use crate::pose::Pose;
+use crate::world::{ContactPoint, JointPlace, Place, World};
+
+/// Pairs per task when planning.
+const PAIR_CHUNK: usize = 256;
 /// Colours tried before a constraint goes to the overflow colour, which is solved in order on one thread.
 const COLOURS: u32 = 48;
 
 /// What a side of a touching pair is to the solvers.
+#[derive(Clone, Copy)]
 enum Role {
     Still(Pose),
     Lone(u32),
     General,
+}
+
+/// The packed solver's bodies and still pose for a pair whose sides have these roles, if it takes the pair: one
+/// side lone and the other lone or still. A pair with a general side is the general solver's; two still sides
+/// need no solving.
+fn packed(ra: Role, rb: Role) -> Option<(u32, u32, Pose)> {
+    let side = |r: Role| match r {
+        Role::Lone(i) => Some((i, Pose::IDENTITY)),
+        Role::Still(p) => Some((STILL, p)),
+        Role::General => None,
+    };
+    let ((a, pa), (b, pb)) = (side(ra)?, side(rb)?);
+    (a != STILL || b != STILL).then_some((a, b, if a == STILL { pa } else { pb }))
+}
+
+/// A pair's constraints: runs of points sharing a normal (one manifold), at most four to a constraint, as (first
+/// point, count, normal).
+fn runs(points: &[ContactPoint]) -> impl Iterator<Item = (usize, usize, DVec3)> + '_ {
+    let mut k = 0;
+    core::iter::from_fn(move || {
+        let p = points.get(k)?;
+        let same =
+            points.get(k..).map_or(0, |r| r.iter().take(MAX_POINTS).take_while(|q| q.normal == p.normal).count());
+        let n = same.max(1);
+        let run = (k, n, p.normal);
+        k += n;
+        Some(run)
+    })
 }
 
 impl World {
@@ -58,45 +91,52 @@ impl World {
             }
         }
         lone.general.clear();
-        let mut heads = Vec::new();
-        let mut first = 0;
-        for (pi, pair) in self.contacts.pairs().iter().enumerate() {
-            let points = self.contacts.points_of(pair);
-            let (count, friction) = (points.len(), points.first().map_or(0.0, |p| p.friction));
-            match (self.role(pair.a, &lone), self.role(pair.b, &lone)) {
-                (ra @ Role::General, rb) | (ra, rb @ Role::General) => {
-                    lone.general.push(pi);
-                    for r in [ra, rb] {
-                        if let Role::Lone(i) = r
-                            && let Ok(i) = usize::try_from(i)
-                        {
-                            lone.shared.push(i);
-                        }
-                    }
-                }
-                (Role::Still(_), Role::Still(_)) => {}
-                (ra, rb) => {
-                    let side = |r: &Role| match *r {
-                        Role::Lone(i) => (i, Pose::IDENTITY),
-                        Role::Still(p) => (STILL, p),
-                        Role::General => (STILL, Pose::IDENTITY),
-                    };
-                    let ((a, pa), (b, pb)) = (side(&ra), side(&rb));
-                    let still = if a == STILL { pa } else { pb };
-                    // Runs of points sharing a normal (one manifold), at most four to a constraint.
-                    let mut k = 0;
-                    while let Some(p) = points.get(k) {
-                        let same = points
-                            .get(k..)
-                            .map_or(0, |r| r.iter().take(MAX_POINTS).take_while(|q| q.normal == p.normal).count());
-                        let n = same.max(1);
-                        heads.push(Head { a, b, still, first: first + k, count: n, friction, n: p.normal });
-                        k += n;
+        // Each pair's sides' roles and its number of constraints, found on the thread pool: each is a look into a
+        // body's tree, scattered in memory.
+        let pairs = self.contacts.pairs();
+        let plan: Vec<(Role, Role, usize)> = pairs
+            .par_iter()
+            .with_min_len(PAIR_CHUNK)
+            .map(|pair| {
+                let (ra, rb) = (self.role(pair.a, &lone), self.role(pair.b, &lone));
+                let count = packed(ra, rb).map_or(0, |_| runs(self.contacts.points_of(pair)).count());
+                (ra, rb, count)
+            })
+            .collect();
+        for (pi, &(ra, rb, _)) in plan.iter().enumerate() {
+            if matches!(ra, Role::General) || matches!(rb, Role::General) {
+                lone.general.push(pi);
+                for r in [ra, rb] {
+                    if let Role::Lone(i) = r
+                        && let Ok(i) = usize::try_from(i)
+                    {
+                        lone.shared.push(i);
                     }
                 }
             }
-            first += count;
         }
+        // The constraints in pair order, written on the thread pool, each chunk of pairs into its own run.
+        let mut heads = core::mem::take(&mut lone.heads);
+        heads.resize(plan.iter().map(|p| p.2).sum(), Head::default());
+        let mut jobs = Vec::with_capacity(plan.len().div_ceil(PAIR_CHUNK));
+        let mut rest = heads.as_mut_slice();
+        for (ci, chunk) in plan.chunks(PAIR_CHUNK).enumerate() {
+            let (dst, tail) = core::mem::take(&mut rest).split_at_mut(chunk.iter().map(|p| p.2).sum());
+            rest = tail;
+            jobs.push((ci * PAIR_CHUNK, chunk, dst));
+        }
+        let contacts = &self.contacts;
+        jobs.into_par_iter().for_each(|(start, chunk, dst)| {
+            let mut out = dst.iter_mut();
+            for (pair, &(ra, rb, _)) in pairs.get(start..).unwrap_or(&[]).iter().zip(chunk) {
+                let Some((a, b, still)) = packed(ra, rb) else { continue };
+                let points = contacts.points_of(pair);
+                let friction = points.first().map_or(0.0, |p| p.friction);
+                for ((k, count, n), slot) in runs(points).zip(&mut out) {
+                    *slot = Head { a, b, still, first: pair.start() + k, count, friction, n };
+                }
+            }
+        });
         // A loop joint's rows are the general solver's, on whichever bodies it joins.
         for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop) {
             for body in [j.parent, j.child] {
@@ -109,7 +149,8 @@ impl World {
         }
         lone.shared.sort_unstable();
         lone.shared.dedup();
-        lone.colour(&heads, self.contacts.point_count());
+        crate::profile::phase("plan.colour", || lone.colour(&heads, self.contacts.point_count()));
+        lone.heads = heads;
         self.lone = lone;
     }
 }
@@ -182,13 +223,12 @@ impl Lone {
         // `prepare`, and building them afresh wrote some 17 MB a step for a 10,000-box pile.
         self.bundles.resize(lanes.len(), Bundle::EMPTY);
         self.lanes.resize(lanes.len(), Lanes::default());
-        self.bundles.par_iter_mut().zip(self.lanes.par_iter_mut()).zip(lanes.par_iter()).with_min_len(64).for_each(
-            |((c, cold), lanes)| {
-                for (lane, i) in lanes.iter().enumerate() {
-                    c.set_head(cold, lane, i.and_then(|i| heads.get(i)));
-                }
-            },
-        );
+        self.bundles
+            .par_iter_mut()
+            .zip(self.lanes.par_iter_mut())
+            .zip(lanes.par_iter())
+            .with_min_len(64)
+            .for_each(|((c, cold), lanes)| c.set_heads(cold, lanes.map(|i| i.and_then(|i| heads.get(i)))));
         // Each contact point's bundle, lane and place in it, for keeping the impulses.
         self.slots.clear();
         self.slots.resize(points, STILL);

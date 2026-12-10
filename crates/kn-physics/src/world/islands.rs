@@ -2,6 +2,8 @@
 //! only when all of it is still and wakes all at once (Catto, "Box2D", island sleeping), so a gear train never has
 //! one shaft asleep, locked, while its neighbours turn.
 
+use rayon::prelude::*;
+
 use super::{JointPlace, World};
 
 /// Union-find over tree indices.
@@ -60,11 +62,18 @@ impl World {
         // Only a contact that pushed joins its bodies: a speculative point across a gap carries no impulse and
         // couples nothing, as Box2D joins islands only through touching contacts. Joining through it made a grid
         // of crates 4 cm apart one island that slept only when every crate was still at once.
-        for pair in self.contacts.pairs() {
-            let pushed = self.contacts.points_of(pair).iter().any(|p| p.lambda_n > 0.0);
-            if pushed && let (Some(a), Some(b)) = (self.tree_of(pair.a), self.tree_of(pair.b)) {
-                sets.join(a, b);
-            }
+        // The pairs that pushed, found on the thread pool (each is a look at two bodies, scattered in memory), then
+        // joined in order.
+        let pushed: Vec<(usize, usize)> = self
+            .contacts
+            .pairs()
+            .par_iter()
+            .with_min_len(512)
+            .filter(|pair| self.contacts.points_of(pair).iter().any(|p| p.lambda_n > 0.0))
+            .filter_map(|pair| self.tree_of(pair.a).zip(self.tree_of(pair.b)))
+            .collect();
+        for (a, b) in pushed {
+            sets.join(a, b);
         }
         (0..self.trees.len()).map(|t| sets.find(t)).collect()
     }

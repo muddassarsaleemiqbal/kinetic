@@ -37,6 +37,20 @@ pub(crate) enum Stage {
     Free,
 }
 
+impl Stage {
+    /// The stage's kind, for the profile.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Warm(_, true) => "stage.prepare",
+            Self::Warm(_, false) => "stage.refresh",
+            Self::Solve(_, true) => "stage.bias",
+            Self::Solve(_, false) => "stage.relax",
+            Self::Integrate => "stage.integrate",
+            Self::Free => "stage.free",
+        }
+    }
+}
+
 /// What a stage's work reads.
 pub(crate) struct Context<'a> {
     pub(crate) state: &'a [BodyState],
@@ -155,27 +169,31 @@ impl<'a> Blocks<'a> {
         }
         let claimed: Vec<AtomicUsize> = stages.iter().map(|_| AtomicUsize::new(0)).collect();
         let done: Vec<AtomicUsize> = stages.iter().map(|_| AtomicUsize::new(0)).collect();
-        rayon::broadcast(|_| {
+        rayon::broadcast(|ctx| {
             for (k, (&stage, &n)) in stages.iter().zip(&counts).enumerate() {
                 let (Some(claim), Some(finished)) = (claimed.get(k), done.get(k)) else { return };
-                loop {
-                    let b = claim.fetch_add(1, Ordering::Relaxed);
-                    if b >= n {
-                        break;
+                let body = || {
+                    loop {
+                        let b = claim.fetch_add(1, Ordering::Relaxed);
+                        if b >= n {
+                            break;
+                        }
+                        self.work(stage, b, cx);
+                        finished.fetch_add(1, Ordering::Release);
                     }
-                    self.work(stage, b, cx);
-                    finished.fetch_add(1, Ordering::Release);
-                }
-                // The barrier: every block of this stage is done (and its writes seen) before the next starts.
-                let mut spins = 0;
-                while finished.load(Ordering::Acquire) < n {
-                    if spins < SPINS {
-                        core::hint::spin_loop();
-                        spins += 1;
-                    } else {
-                        std::thread::yield_now();
+                    // The barrier: every block of this stage is done (and its writes seen) before the next starts.
+                    let mut spins = 0;
+                    while finished.load(Ordering::Acquire) < n {
+                        if spins < SPINS {
+                            core::hint::spin_loop();
+                            spins += 1;
+                        } else {
+                            std::thread::yield_now();
+                        }
                     }
-                }
+                };
+                // The first thread times each kind of stage, barrier to barrier (with the `profile` feature).
+                if ctx.index() == 0 { crate::profile::phase(stage.name(), body) } else { body() }
             }
         });
     }

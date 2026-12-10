@@ -75,16 +75,6 @@ impl Wide {
         self.lanes().get(i).copied().unwrap_or(0.0)
     }
 
-    /// Sets lane `i`.
-    #[inline(always)]
-    pub(crate) fn set(&mut self, i: usize, v: f64) {
-        let mut a = self.lanes();
-        if let Some(x) = a.get_mut(i) {
-            *x = v;
-        }
-        *self = Self::new(a);
-    }
-
     /// Each lane's [`kn_math::det::max`]: NaN if either is, the greater, and `+0` over `−0`.
     #[inline(always)]
     pub(crate) fn max(self, o: Self) -> Self {
@@ -200,14 +190,6 @@ impl WVec {
     pub(crate) fn lanes(self) -> [DVec3; LANES] {
         let ([x0, x1, x2, x3], [y0, y1, y2, y3], [z0, z1, z2, z3]) = (self.x.lanes(), self.y.lanes(), self.z.lanes());
         [DVec3::new(x0, y0, z0), DVec3::new(x1, y1, z1), DVec3::new(x2, y2, z2), DVec3::new(x3, y3, z3)]
-    }
-
-    /// Sets lane `i`.
-    #[inline(always)]
-    pub(crate) fn set(&mut self, i: usize, v: DVec3) {
-        self.x.set(i, v.x);
-        self.y.set(i, v.y);
-        self.z.set(i, v.z);
     }
 
     /// The dot product, in glam's order: `(x x' + y y') + z z'`.

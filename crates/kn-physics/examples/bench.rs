@@ -218,6 +218,20 @@ fn main() {
             }
         }
     }
+    if only == "steady" {
+        // The 10,000-box pile at rest but awake (steps 16 to 45): the cost of a step once the layers have landed.
+        let mut w = pile(10_000);
+        for _ in 0..15 {
+            w.step();
+        }
+        #[cfg(feature = "profile")]
+        drop(kn_physics::profile::take());
+        report("10,000 boxes, landed", time(&mut w, 30));
+        #[cfg(feature = "profile")]
+        for (name, ms, calls) in kn_physics::profile::take() {
+            println!("  {name:<14} {:7.3} ms a step  ({calls} calls)", ms / 30.0);
+        }
+    }
     if only == "hash" {
         // A fingerprint of every pose after the piles settle, to check a change gives the same bits.
         for (name, mut w, steps) in [("pile 10k", pile(10_000), 120), ("lab", lab(), 120), ("tilted", tilted(), 60)] {

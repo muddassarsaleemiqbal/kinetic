@@ -260,7 +260,7 @@ impl World {
     /// joins them and they are not told to ignore each other.
     pub(crate) fn broad_phase(&mut self) -> Vec<(usize, usize)> {
         let mut broad = core::mem::take(&mut self.broad);
-        self.refresh_bounds(&mut broad);
+        crate::profile::phase("broad.bounds", || self.refresh_bounds(&mut broad));
         let tight = |x: usize| broad.tight.get(x).copied().flatten();
         let pairs = broad
             .pairs

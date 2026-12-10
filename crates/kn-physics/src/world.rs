@@ -126,7 +126,7 @@ pub(crate) struct CouplingEntry {
 /// The anchors move with their bodies, but the normal stays fixed in world axes for the step (Catto, "Solver2D",
 /// 2024, as in Box2D v3). A normal held in body a's axes turned with it: a shaft turning ten radians a step swung
 /// its normal round, and a contact two metres off read as touching.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct ContactPoint {
     /// The anchor on body a, in a's coordinates.
     pub(crate) local_a: DVec3,
@@ -134,6 +134,8 @@ pub(crate) struct ContactPoint {
     pub(crate) local_b: DVec3,
     /// The world normal, from a to b, as found at the start of the step.
     pub(crate) normal: DVec3,
+    /// The normal in a's coordinates, as the manifold was found (so a kept manifold can be turned with a).
+    pub(crate) local_n: DVec3,
     pub(crate) friction: f64,
     pub(crate) features: (u32, u32),
     pub(crate) lambda_n: f64,
