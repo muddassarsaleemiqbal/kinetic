@@ -1,0 +1,918 @@
+# Terrain and terramechanics design
+
+Design specification for Kinetic's terrain, soil mechanics, earthmoving tools, and soft-ground contact core (Phase 1c;
+plan sections 5.3, 12.4, 17.6, 17.6a, 17.7, 20.2 and 23).
+
+**Hardware target:** Apple M4 Mac mini (10 CPU cores: 4 performance, 6 efficiency; 16 GB unified memory), 60 fps
+(16.7 ms frame) with the simulation stepped at 240 Hz (4 steps per frame), total game memory under 6 GB.
+
+**Clean-room rule:** Every equation and material table below comes from published terramechanics, geotechnical and
+agricultural engineering literature. Nothing is derived from any other game.
+
+---
+
+## 1. Audit of the legacy `kn-soil` crate
+
+The previous game's soil crate (`crates/kn-soil` in the legacy repo) implemented a clean, well-tested dig-site
+excavation kernel. Before designing the rebuild's terrain core, each part is classified as keep/extend or drop/replace:
+
+| Legacy module | Verdict | What to keep or extend | What to drop or replace |
+| --- | --- | --- | --- |
+| `mass.rs` (`SoilMass`) | **Keep & compact** | Exact integer mass conservation ledger across bank, loose soil, buckets and relaxation; proportional deterministic `take()`. | Fixed `[u64; 4]` for 4 kinds (32 B/cell). Compact to `[u32; 8]` in 625 µg ticks (still 32 B/cell) to cover 8 soil kinds with exact integer conservation on 0.125 m cells. |
+| `soil.rs`, `soil/table.rs` | **Extend** | Validated bank/loose densities, swell, cohesion, friction, soil–steel `δ`/`c_a`, angle of repose, grain size. | Only 4 dry static kinds (`Sand`, `Clay`, `Gravel`, `Loam`), no moisture, frost, snow, peat, compaction, or Bekker/Janosi parameters. |
+| `cutting.rs` | **Keep & extend** | Reece's Fundamental Earthmoving Equation with McKyes's planar wedge and McKyes–Ali side crescents (verified to 1e-9 against Rankine/Coulomb). | Static-only force (missing Swick–Perumpral speed/inertia term `ρ v² d N_a`, Godwin–Spoor critical depth for narrow rippers, bucket heel/side bearing, and fast warm-started β search: 129 trig evaluations per call is 5× slower than needed). |
+| `bearing.rs` | **Keep & wire** | Terzaghi–Prandtl–Reissner–Vesić bearing capacity `q_u`. | Never connected to bucket backs, outrigger pads, or soft-ground deep-shear caps; add rectangular shape factors (`s_c, s_q, s_γ`). |
+| `stability.rs` | **Keep & extend** | Exact closed-form Culmann planar-wedge height `H*(L)` and Terzaghi critical height `H_c` without iteration or cancellation. | Static dry strength only; feed moisture- and frost-adjusted `(c, φ, γ)` into `Face`. |
+| `discharge.rs`, `bucket.rs` | **Keep & extend** | ISO 7451 struck + 1:1 heaped capacity; Beverloo rectangular/circular granular flow. | No dynamic CoM/inertia shift inside the bucket, no wet-clay adhesion/clumping resistance, and instantaneous ground teleport on pour (replace with conserved ballistic `SoilParcel`s). |
+| `site/loose.rs`, `site/relax.rs` | **Keep & extend** | Lazy sparse allocation of loose-soil tiles (empty tiles cost zero) and order-independent Jacobi passes preserving exact bit symmetry. | Hard-coded single bounded `Site` (max 4096×4096, ±1 km elevation, walled edges, single global `Strata`). |
+| `site/cut.rs` | **Replace** | Basic swept-edge concept and bedrock clamp. | Lumpy whole-cell-centre cutting (force spikes at 240 Hz), explicit force-only `CutReport` with no solver damping/constraint coupling, single-cell look-ahead surcharge. |
+| `site/cave.rs` | **Keep & bound** | Order-independent caving converting failed bank into swelled loose soil. | Unbounded full-tile `MARCH = 8` scans without cross-tile halo exchange. |
+| `tests/it/validation.rs` | **Keep** | Analytical validation against Rankine, Coulomb, Terzaghi, Beverloo. | Drop `tests/it/golden.rs` (no golden traces, `CLAUDE.md`) and `kn-hack` dependency. |
+
+**Key lesson:** `kn-soil` solved excavation in isolation on a small fenced sandbox, with zero vehicle terramechanics and
+zero multibody stability coupling. The rebuild unifies digging, grading, ploughing, rutting, snow, mud and streaming
+into one terrain core (plan 5.3).
+
+---
+
+## 2. Representation and streaming over a 128 km (→ 512 km) world
+
+### 2.1 Requirements
+
+- **Whole-map deformation** (plan 5.3, 12.4, 17.6a): digging, grading, filling, ploughing, ripping, rutting and snow
+  compaction anywhere across 128 km × 128 km (16,384 km²; architecture scales to 512 km × 512 km = 262,144 km² using
+  64-bit world coordinates in metres and millimetres).
+- **Fine resolution for tyres and tools:** tyre patches are 0.18–0.65 m wide; buckets 0.4–1.8 m; plough shares
+  0.30–0.45 m; ripper shanks 0.08–0.15 m.
+- **Persistence:** deformation saved per tile/region on disk; untouched terrain costs zero disk bytes.
+- **Visual continuity** (plan 20.2): dug trenches and spoil heaps stay visible from kilometres away without LOD seams.
+
+### 2.2 Options compared
+
+All figures are for an Apple M4 (10 cores, 16 GB RAM, 6 GB game budget, 240 Hz step = 4 steps per 60 fps frame).
+
+| Option | Resolution | Dense memory / km² | Active memory (128 km streamed world + 2,500 rutted/dug patches) | Bucket cut pass (1.2 m edge, 1 step) | 100 vehicles (400 tyres) queries / step | Overhangs & tunnels | 100 m trench save (zstd) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **A. Dense layered heightfield** | 0.125 m everywhere | 64M cells × 48 B = **3.07 GB/km²** (50 TB map) | 4 km² alone = **12.3 GB** (breaks 6 GB budget) | 15–25 µs | 80–150 µs | Static mesh portals | ~100 KB if tiled |
+| **B. Sparse 3D voxels / SVO (VDB-style)** | 0.125 m³ voxels, 4 m soil depth | 8.2 GB/km² dense; **0.4–1.2 GB/km²** sparse surface shell | 250–650 MB near active sites; 3–6× slower random height queries & dual-contouring remesh | 80–250 µs (3D CSG + topology update) | 400–900 µs (3D traversal per wheel) | Native overhangs & caves | 5–20 MB |
+| **C. Heightfield + local DEM / MPM particles** | 0.125 m field + 50k–200k particles (2–5 cm) per excavator | Base + 64 B/particle → 3–12 MB/excavator | Manageable RAM, **CPU-bound**: 100k DEM particles = **8–25 ms/step** on M4 CPU (blows 16.7 ms frame, breaks 2×–8× scaling) | **2–10 ms** (10× over budget) | Heightfield + particle coupling adds 1–4 ms | Local piles/clods | Hard to persist stably |
+| **D. Recommended: Hierarchical layered heightfield + sparse on-demand 0.125 m fine patches + lazy loose overlay** | Macro LOD tiles (2 m → 128 m) + on-demand 4×4 m fine patches (0.125 m) + lazy 2×2 m loose blocks | Macro 2 m: **2.0 MB/km²**; Fine 0.125 m: 1.02 GB/km² if dense, **0 B where untouched** | Macro horizon: **~105 MB**; 2,500 touched fine patches (40,000 m²): **~72 MB**; **Total < 180 MB** | **12–25 µs** | **40–70 µs** parallel (200 µs 1-thread) | Static mesh portals (tunnels, cliffs); soil overhangs cave via Culmann anyway | **45–120 KB** |
+
+### 2.3 Recommendation: Option D
+
+Option D meets every performance, memory, persistence and realism constraint:
+- **Why not voxels (Option B)?** Real soil overhangs collapse immediately under Culmann/Terzaghi stability (`H_c` for
+  sand/gravel is 0 m; even firm clay caves past ~3.5 m). Hard rock overhangs, cliffs, road tunnels and culverts are
+  already authored static meshes with terrain cut-outs (plan 20.2–20.3). Paying 4–6× query cost and 50× save size for
+  3D soil voxels buys nothing that real soil mechanics needs.
+- **Why not DEM/MPM (Option C)?** At 240 Hz on CPU, particle-particle collision solvers cannot meet the 1–3 ms terrain
+  budget at 1×, let alone scale linearly to 8 excavators or 100 vehicles. Instead, soil pouring from a bucket travels as
+  lightweight **conserved ballistic `SoilParcel`s** (64 B each, ~50–400 active, < 5 µs/step) carrying exact `SoilMass`
+  from bucket mouth to landing cell, giving realistic falling streams without DEM cost.
+
+### 2.4 Exact multi-resolution data layout
+
+#### Coordinate hierarchy (exact power-of-two nesting)
+
+| Level | Footprint | Grid | Cell spacing | Purpose |
+| --- | --- | --- | --- | --- |
+| **World** | 128 × 128 km (scales to 512 × 512 km) | 128 × 128 regions | — | 64-bit world coords (`i64` mm / `f64` m), floating origin for rendering |
+| **Region (save unit)** | 1,024 × 1,024 m | 4 × 4 macro tiles | — | One sparse delta file on disk (`r_<rx>_<rz>.knd`) |
+| **Macro LOD 0–3** | 256 m / 1 km / 4 km / 128 km | 128 × 128 per tile | 2 m / 8 m / 32 m / 128 m | Base elevation, geology strata ID, biome moisture, baked fine deltas |
+| **Fine Patch (deformable)** | **4.0 × 4.0 m** | **32 × 32 cells** | **0.125 m (125 mm)** | Allocated lazily when deformed or loaded from save; bank, compaction, moisture, frost, snow |
+| **Loose Block** | **2.0 × 2.0 m** | **16 × 16 cells** | **0.125 m (125 mm)** | 4 sub-blocks per fine patch; allocated lazily only where loose soil mass > 0, compacted when empty |
+
+**Why `0.125 m` (125 mm) cells:**
+1. Exact binary float (`2⁻³ m`) — zero rounding drift converting cell indices to world metres.
+2. Exact power-of-two subdivision of 1 m / 2 m macro tiles (`16 × 16` fine cells per 2 m macro cell; `32 × 32` per 4 m
+   patch; `64 × 64` fine patches per 256 m macro tile) — indexing uses shifts and masks.
+3. Exact integer mass conservation: one 125 mm × 125 mm cell has area `15,625 mm² = 25 × 625 mm²`. Measuring loose
+   mass in **625 µg ticks** (`u32`), 1 mm of bank of any integer density `ρ` kg/m³ weighs **exactly `25 × ρ` ticks**.
+   One `u32` holds up to `4,294,967,295 × 625 µg = 2,684.35 kg` per kind per cell — **89.5 m** of loose gravel on a
+   single 12.5 cm column, at **28.6 nm** height resolution!
+
+#### Memory footprint per cell and per streamed ring
+
+- **Macro tile cell (8 B/cell):** `elevation_mm: i32` (4 B) + `strata_id: u16` (2 B) + `base_moisture: u8` (1 B) +
+  `flags: u8` (1 B: road overlay, tunnel portal cutout, water mask).
+  - LOD 0 (2 m, 4 × 4 km around player): 33.6 MB.
+  - LOD 1 (8 m, 16 × 16 km ring): 32.0 MB.
+  - LOD 2 (32 m, 64 × 64 km ring): 32.0 MB.
+  - LOD 3 (128 m, full 128 × 128 km map): 8.0 MB (LOD 4 at 512 m adds 8 MB for a 512 km map).
+  - **Total resident macro terrain: ~105.6 MB.**
+- **Fine patch (32 × 32 = 1,024 cells, 16 B/cell = 16 KiB/patch):**
+  - `original_mm: [i32; 1024]` — 4 KiB (cached from macro bicubic/procedural detail on allocation; **not saved on disk**).
+  - `bank_mm: [i32; 1024]` — 4 KiB (current in-situ bank elevation, mm, ±2,147 km range).
+  - `compaction: [u16; 1024]` — 2 KiB (pre-consolidation rut/compaction state; encodes prior max stress `p_u` on a
+    log scale from 0 to 10 MPa plus fractional void-ratio compression).
+  - `moisture_frost: [u16; 1024]` — 2 KiB (high byte: volumetric moisture fraction `0..255` → `0.0..1.0`; low byte:
+    frozen depth from surface `0..255` in 1 cm steps, `0..2.55 m`, or frost index).
+  - `snow_mm: [u16; 1024]` — 2 KiB (snowpack thickness in mm, up to 65.5 m).
+  - `snow_density: [u8; 1024]` — 1 KiB (linear map `0..255` → `50..900 kg/m³`, fresh powder to compacted ice crust).
+  - `strata_id: [u8; 1024]` — 1 KiB (index into the parent macro tile's palette of up to 256 `Strata` profiles, each up
+    to 8 soil layers over bedrock).
+- **Loose sub-block (16 × 16 = 256 cells, 32 B/cell = 8 KiB/block):**
+  - `mass_ticks: [[u32; 8]; 256]` — exact 625 µg ledger across all 8 excavatable soil kinds (`Sand`, `Loam`, `Clay`,
+    `Gravel`, `Peat`, `Silt`, `Snow`, `CrushedRock`).
+  - Allocated only on the first deposit/cave/berm write; freed automatically when all 256 cells return to zero.
+- **Working-set totals:**
+  - 100 m trench + spoil heap (~50 fine patches, ~100 loose blocks): **~1.6 MiB RAM**.
+  - 100 vehicles in 200 m × 200 m mud (~2,500 fine patches, ~4,000 loose blocks): **~72 MiB RAM**.
+
+### 2.5 Streaming, persistence and distant LOD delta baking
+
+- **Read-only queries never allocate fine patches.** Driving over asphalt or querying untouched terrain evaluates the
+  macro tile's deterministic surface interpolation + micro-detail function directly. A fine patch is allocated only on
+  the first plastic deformation (sinkage > 1 mm, cut, rip, plough, deposit, or snow compression).
+- **Per-region sparse delta files:** Each 1,024 × 1,024 m region stores only dirty fine patches (patches where
+  `max |bank_mm - original_mm| >= 3 mm`, `compaction` changed, `snow_mm` changed, or loose mass > 0.5 kg), encoded as:
+  - `(patch_local_morton: u16, bank_delta_rle, compaction_delta_rle, sparse_loose_cells)` compressed with `zstd`
+    (level 3, permissive BSD-3-Clause licence).
+  - Untouched regions write **0 bytes**. A 100 m trench compresses to **45–120 KB**.
+- **Streaming rings:**
+  - **0–256 m** around active player/vehicles: fine patches resident in RAM (prefetched asynchronously from disk at
+    512 m).
+  - **Beyond 256 m:** fine patches flush their delta to the in-memory region cache (and asynchronously to disk on save)
+    and evict their 16 KiB/8 KiB buffers.
+  - **Distant visibility (Macro LOD delta baking):** Whenever a fine patch changes by ≥ 5 cm mean elevation (e.g., a
+    dug trench, quarry cut, or spoil mound), its 16 × 16 cell mean surface delta bakes into the corresponding 2 m cell
+    of Macro LOD 0 and propagates up to LOD 1–2. Thus a dug hillside or highway cutting remains visible at 4–16 km with
+    zero fine patches loaded in RAM.
+- **Seam-free stitching:** Whenever deformation approaches within 0.5 m (4 cells) of an unallocated fine patch, the
+  neighbouring fine patch is allocated immediately; outer perimeter cells of allocated islands clamp to the macro tile's
+  exact bilinear boundary elevation so meshes never crack.
+
+---
+
+## 3. Soil mechanics
+
+### 3.1 Pressure–sinkage: Bekker and Reece, with unloading–reloading hysteresis
+
+#### Virgin loading curve
+
+**Bekker's equation** (Bekker, *Theory of Land Locomotion*, Univ. of Michigan Press, 1956; *Introduction to
+Terrain-Vehicle Systems*, Univ. of Michigan Press, 1969, ISBN 978-0-472-04144-2):
+
+```text
+p_B(z) = (k_c / b + k_φ) · z^n
+```
+
+where `p` is normal pressure (Pa), `z` is sinkage (m), `b` is the smaller dimension of the contact footprint (m),
+`k_c` is the cohesive sinkage modulus (N/m^(n+1)), `k_φ` is the frictional sinkage modulus (N/m^(n+2)), and `n` is the
+dimensionless sinkage exponent.
+
+**Reece's non-dimensional equation** (Reece, "Principles of soil–vehicle mechanics", *Proc. IMechE Automobile Division*
+180(9):45–66, 1965, DOI `10.1243/PIME_AUTO_1965_180_009_02`; Wong, *Theory of Ground Vehicles*, 4th ed., Wiley, 2008,
+ISBN 978-0-470-17038-0, ch. 2):
+
+```text
+p_R(z) = (c · k'_c + γ · b · k'_φ) · (z / b)^n
+```
+
+where `c` is cohesion (Pa), `γ = ρ g` is soil unit weight (N/m³), and `k'_c`, `k'_φ` are dimensionless.
+
+**Unified formulation in Kinetic:**
+- Published terramechanics datasets (Wong 2008, Table 2.3) tabulate `(k_c, k_φ, n)` in Bekker form directly; using
+  Bekker at each soil's reference moisture/compaction state lets our validation suite match Wong's tables with zero
+  conversion error.
+- When moisture, frost or compaction modifies `(c, γ)` away from the reference state `(c_0, γ_0)`, we scale the two
+  moduli using Reece's physical proportionality (and apply Reece's width scaling `(b / b_ref)^(1 - n)` for narrow feet
+  and grousers where `b < 0.15 m`, preventing Bekker's well-known failure on narrow plates in cohesionless sand):
+
+```text
+k_c_eff = k_c · s_c(θ_w, T, κ)
+k_φ_eff = k_φ · s_φ(θ_w, T, κ) · (b_clamp / b_ref)^(1 − n)     [Reece width correction for b < b_ref = 0.25 m]
+p_virgin(z) = (k_c_eff / b + k_φ_eff) · z^n
+```
+
+- **Finite-depth bedrock floor (plan 17.6a):** In shallow soil of thickness `H_soil` over bedrock, pressure stiffens
+  asymptotically as `z → H_soil` so thin parts (outrigger legs, wheels, buckets) never sink through bedrock:
+
+```text
+p_layer(z) = p_virgin(z) / (1 − min(z / H_soil, 0.98)²)       capped at rock elastic response
+```
+
+- **Terzaghi ultimate bearing capacity cap:** For deep sinkage in soft clay, mud or peat where general/local shear
+  failure governs before `p_virgin` diverges, normal stress is capped by Terzaghi's bearing capacity with Vesić's
+  factors and rectangular shape factors (Terzaghi, *Theoretical Soil Mechanics*, Wiley, 1943; Vesić, "Analysis of
+  ultimate loads of shallow foundations", *J. Soil Mech. Found. Div.* ASCE 99(SM1):45–73, 1973):
+
+```text
+q_u = c N_c s_c + γ z N_q s_q + ½ γ b N_γ s_γ
+N_q = exp(π tan φ) · tan²(45° + φ/2),   N_c = (N_q − 1) cot φ,   N_γ = 2 (N_q + 1) tan φ
+s_c = 1 + (b/l)(N_q/N_c),   s_q = 1 + (b/l) tan φ,   s_γ = 1 − 0.4 (b/l)     (b ≤ l)
+```
+
+For loose/soft saturated soils (local shear), Terzaghi's reduced parameters `c' = (2/3) c`,
+`tan φ' = (2/3) tan φ` are blended smoothly by compaction index `κ`.
+
+#### Unloading–reloading hysteresis (elasto-plastic ruts)
+
+Soil is elasto-plastic, never a bouncy elastic spring (Wong 2008, §2.4, eqs. 2.13–2.14):
+
+```text
+k_u(z_u) = k_0 + A_u · z_u
+p_unload(z) = max(0, p_u − k_u(z_u) · (z_u − z))
+z_plastic = max(0, z_u − p_u / k_u(z_u))
+```
+
+where `z_u` is the historical maximum sinkage at that cell, `p_u = p_virgin(z_u)` is its pre-consolidation pressure,
+and `k_0` (N/m³), `A_u` (N/m⁴) are the unloading–reloading stiffness parameters (typically `k_0 ≈ 5–30 MN/m³`,
+`A_u ≈ 50–300 MN/m⁴` for mineral soils; `k_0 ≈ 0.5–3 MN/m³` for snow/peat). Reloading follows the stiff line `k_u`
+until `p > p_u`, where the soil yields again onto `p_virgin(z)`.
+
+### 3.2 Shear stress–displacement: Janosi–Hanamoto and Wong brittle shear
+
+- **Ductile / plastic soils** (loose sand, moist loam, soft clay, fresh snow) — Janosi & Hanamoto ("The analytical
+  determination of drawbar pull as a function of slip for tracked vehicles in deformable soils", *Proc. 1st Int. Conf.
+  Mechanics of Soil–Vehicle Systems*, Turin, 1961, pp. 707–736; Wong 2008, eq. 2.28):
+
+```text
+τ(j) = (c + σ tan φ) · (1 − exp(−j / K))
+```
+
+where `j` is cumulative shear displacement along the contact patch (m) and `K` is the shear deformation modulus (m).
+
+- **Brittle / peak-and-residual soils** (undisturbed dense clay, compacted loam, turf/sod, crusted snow, peat mat) —
+  Wong & Preston-Thomas ("On the characterization of the shear stress–displacement relationship of terrain",
+  *J. Terramechanics* 19(4):225–234, 1983, DOI `10.1016/0022-4898(83)90028-9`; Wong 2008, eqs. 2.22–2.27):
+
+```text
+τ(j) = τ_max · K_r · [1 + (1 / (K_r (1 − e⁻¹)) − 1) · exp(1 − j / K_w)] · (1 − exp(−j / K_w))
+```
+
+where `K_r = τ_res / τ_peak ∈ (0, 1]` is the residual-to-peak strength ratio and `K_w` is the shear displacement at peak
+stress. At `K_r = 1` this reduces smoothly to ductile Janosi–Hanamoto. When a driver spins the wheels past `j > K_w` on
+turf, firm clay or snow crust, traction drops sharply to `K_r τ_max` (0.55–0.85×), rewarding throttle control and
+differential locks.
+
+- **Peat / muskeg mat tearing** (Wong 2008, §2.2.3): Peat supports moderate loads through its surface root mat until
+  contact pressure exceeds the mat's punching shear capacity `p_mat = m_m · (perimeter / area)` (`m_m ≈ 2–6 kN/m`),
+  after which `compaction` marks the mat torn and `k_c, k_φ` drop by 60–80% into underlying saturated peat bog.
+
+### 3.3 Multi-pass effect, slip-sinkage and rutting
+
+- **Multi-pass compaction** (Holm, "Multi-pass behaviour of pneumatic tires", *J. Terramechanics* 6(3):47–71, 1969,
+  DOI `10.1016/0022-4898(69)90128-1`; Senatore & Sandu, "Off-road tire modeling and the multi-pass effect for vehicle
+  dynamics simulation", *J. Terramechanics* 48(4):265–276, 2011, DOI `10.1016/j.jterram.2011.06.002`):
+  - Pass 1 compacts the cell from `bank_mm` to `bank_mm − z_p1` and records pre-consolidation stress `p_u1` in
+    `compaction`.
+  - Pass 2 (rear axle, trailer axle, or trailing track road wheels) reloads along the stiff slope `k_u(z_u1)`. Under the
+    same static load it sinks only slightly more (from cyclic/shear reloading softening `p_u_eff = 0.85–0.92 p_u` per
+    Holm 1969) and pays **40–70% less compaction resistance** than Pass 1.
+- **Slip-sinkage** (Reece 1965; Lyasko, "Slip sinkage effect in soil–vehicle mechanics", *J. Terramechanics*
+  47(1):21–31, 2010, DOI `10.1016/j.jterra.2009.08.005`):
+  - A spinning wheel or track (slip ratio `i = 1 − v / (ω r)`) excavates soil below its static sinkage `z_0`:
+
+```text
+z_total = z_0 + z_s,     z_s = min(z_s_max, k_s · z_0 · |i| / (1 − min(|i|, 0.92)))
+dz_s/dt ≤ α_exc · |v_slip|     (excavation rate bounded by lug/tread sweep, α_exc ≈ 0.05–0.18)
+```
+
+  where `k_s ≈ 0.25–0.55` for sand/loam/mud, `0.15–0.35` for snow, and `0` for rigid surfaces.
+- **Volume-conserving rut displacement (compaction vs lateral berms):**
+  - Each soil has a maximum void-ratio compaction fraction `ε_comp_max` (0.04–0.08 for dense bank sand/gravel,
+    0.12–0.22 for loose loam/tilled soil, 0.50–0.75 for fresh snow, **0.01–0.03 for saturated undrained mud/clay**
+    because pore water is incompressible!).
+  - When a wheel or track depresses a cell by `Δz`, the compactable fraction reduces cell void volume (increasing
+    compaction `κ` and bank density toward `ρ_comp_max`); **all remaining displaced mass (`(1 − f_comp) · Δz · A · ρ`)
+    is pushed sideways into the left and right adjacent cells as loose soil berms** in the exact integer ledger.
+  - Result: driving through fresh snow leaves crisp sunken tracks with small ridges; driving through saturated clay mud
+    squeezes deep parallel berms along both sides of every rut!
+
+### 3.4 Compaction and bulldozing resistance
+
+- **Compaction resistance** (Bekker 1956; Wong 2008, eq. 2.49): work per unit distance compressing the soil column from
+  its current surface to sinkage `z_0`, integrating the piecewise reload + virgin curve:
+
+```text
+R_c = b · ∫[0..z_0] p(z) dz     (virgin case: R_c = b · (k_c / b + k_φ) · z_0^(n+1) / (n + 1))
+```
+
+- **Longitudinal bulldozing resistance** (Hegedus 1960; Bekker 1960; Wong 2008, eqs. 2.57–2.60): passive soil wedge
+  pushed ahead of the leading edge whenever ground elevation ahead exceeds the rut floor by `z_ahead > 0`:
+
+```text
+R_b = b · (c · z_ahead · K_pc + ½ · γ · z_ahead² · K_pγ)
+K_pc = (N_c − tan φ) cos² φ,     K_pγ = (2 N_γ / tan φ + 1) cos² φ
+```
+
+  (using local shear `c', φ'` for loose/muddy ground). When reversing back into an already-cut rut, `z_ahead ≈ 0`, so
+  `R_b` vanishes naturally.
+- **Lateral bulldozing (rut-wall tramlining):** Applying the same passive wedge over contact length `l` and embedded
+  sidewall height `z_side` resists lateral motion out of deep ruts and governs crawler skid-steering yaw resistance.
+
+### 3.5 Soil types and published parameter table
+
+Kinetic defines **8 deformable soil kinds** (stored in the 8-slot loose ledger) plus **4 non-diggable rigid surface
+materials** (`Bedrock`, `Asphalt`, `Concrete`, `CompactedAggregate`). Parameters below are taken from Wong (*Theory of
+Ground Vehicles*, 4th ed., 2008, Table 2.3 & ch. 2), Bekker (1969), McKyes (1985), Peurifoy et al. (2006), Das (2010),
+Potyondy (1961) and ISO 14688-1.
+
+| Kind | Reference state (source) | `ρ_bank` / `ρ_loose` (kg/m³) | `n` | `k_c` (kN/m^(n+1)) | `k_φ` (kN/m^(n+2)) | `c` (kPa) | `φ` (°) | `K` (m) | `K_r` | `δ` (°) / `c_a` (kPa) | Repose (°) | Grain / clod (mm) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Sand** | Dry/damp sand (Wong T2.3; Das) | 1900 / 1690 | 1.10 | 0.99 | 1528.4 | 1.04 | 28–34 (31) | 0.020 | 1.00 | 20 / 0 | 33 | 0.4 |
+| **Loam** | Sandy loam, 15% MC (Wong T2.3; McKyes) | 1750 / 1400 | 0.70 | 5.27 | 1515.0 | 1.7–8.0 (5.0) | 28–29 (28) | 0.025 | 0.85 | 15 / 3.0 | 35 | 25 |
+| **Clay** | Heavy clay WES, 25% MC firm (Wong T2.3) | 2000 / 1600 | 0.13 | 12.70 | 1556.0 | 12–69 (28) | 20–34 (24) | 0.015 | 0.75 | 12 / 6.0 | 40 | 60 |
+| **Gravel** | Dense sandy gravel (Das; Peurifoy) | 2150 / 1920 | 1.00 | 0.50 | 4500–6500 (5500) | 0.0 | 38 | 0.015 | 0.95 | 23 / 0 | 37 | 10 |
+| **Peat** | Muskeg / peat, unfrozen (Wong T2.3) | 1050 / 820 | 0.35–0.50 (0.40) | 4.0–15.0 (8.0) | 80–250 (140) | 3.0–6.0 (4.5) | 14–20 (16) | 0.100 | 0.60 | 10 / 2.0 | 28 | 40 |
+| **Silt** | Alluvial silt, 20% MC (Das; Wong) | 1800 / 1450 | 0.55 | 10.5 | 820.0 | 4.0 | 22 | 0.030 | 0.90 | 12 / 2.0 | 30 | 15 |
+| **Snow** | U.S. / Harrison snow (Wong T2.3) | 350 / 220 | 1.44–1.60 (1.50) | 4.37–10.55 (6.5) | 66.1–196.7 (130) | 0.6–1.5 (1.0) | 19–23 (21) | 0.035 | 0.70 | 8 / 0.3 | 38 | 5 |
+| **CrushedRock** | Quarry/road aggregate (Das; Peurifoy) | 2300 / 1700 | 1.05 | 0.0 | 7000–10000 (8500) | 0.0 | 42 | 0.012 | 0.95 | 26 / 0 | 39 | 30 |
+
+*Note on ranges:* Where Wong Table 2.3 and geotechnical texts report field ranges (e.g., firm clay cohesion 12–69 kPa
+between agricultural firm clay and desiccated WES heavy clay), the default reference value is shown in parentheses and
+specific validation tests instantiate the exact Wong Table 2.3 row (e.g., LETE sand `n = 0.79, k_c = 102, k_φ = 5301`;
+Heavy clay WES 25% MC `n = 0.13, k_c = 12.70, k_φ = 1555.95, c = 68.95 kPa, φ = 34°`; Heavy clay WES 40% MC
+`n = 0.11, k_c = 1.84, k_φ = 103.27, c = 20.69 kPa, φ = 6°`; Clayey soil Thailand 38% MC `n = 0.50, k_c = 13.19,
+k_φ = 692.15, c = 4.14 kPa, φ = 13°`).
+
+#### Mud by moisture content (anchor points from Wong 2008 Table 2.3)
+
+Mud is **not** a separate static material; it is the high-moisture state of `Clay`, `Loam` and `Silt` driven by the
+cell's volumetric moisture `θ_w ∈ [0, 1]` (normalized saturation `S_r = θ_w / θ_sat`, where `θ_sat ≈ 0.40–0.55` for
+mineral soils):
+
+| Soil & Moisture (`MC` gravimetric / `S_r` saturation) | `n` | `k_c` (kN/m^(n+1)) | `k_φ` (kN/m^(n+2)) | `c` (kPa) | `φ` (°) | `K` (m) | Physical behaviour |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Heavy clay 25% MC** (`S_r ≈ 0.55`, firm; Wong T2.3) | 0.13 | 12.70 | 1556.0 | 68.95 | 34 | 0.015 | Firm; supports 30 t truck with < 2 cm rut |
+| **Clayey soil 38% MC** (`S_r ≈ 0.78`, soft mud; Wong T2.3) | 0.50 | 13.19 | 692.2 | 4.14 | 13 | 0.030 | Moderate mud; 5–12 cm ruts, spinning wheels bog |
+| **Heavy clay 40% MC** (`S_r ≈ 0.88`, deep mud; Wong T2.3) | 0.11 | 1.84 | 103.3 | 20.69 | 6 | 0.045 | Sticky mud; very low `φ`, high adhesion, rapid sinkage |
+| **Saturated silt/clay slurry** (`S_r → 1.0`, liquefied mud) | 0.10–0.25 | 0.5–1.5 | 25–80 | 1.5–4.0 | 2–5 | 0.060 | Vehicles sink to belly pan; loose repose slumps to 8–12° |
+| **Sandy loam 15% MC** (`S_r ≈ 0.35`, moist; Wong T2.3) | 0.70 | 5.27 | 1515.0 | 1.72 | 29 | 0.025 | Good agricultural traction |
+| **Sandy loam 22% MC** (`S_r ≈ 0.65`, wet; Wong T2.3) | 0.20 | 2.56 | 43.1 | 1.38 | 38 (drained) / 15–22 (undrained) | 0.040 | Softens sharply in sinkage (`k_φ` drops 35×!) |
+
+### 3.6 Moisture, freezing and weather coupling
+
+Weather feeds each active tile at 1 Hz (every 240th physics step): rainfall rate `R` (m/s), snowfall rate `S` (m/s),
+air temperature `T_air` (K), solar/evaporation flux `E` (m/s), and local water-table height `y_wt` (m).
+
+1. **Moisture balance per cell (Green–Ampt inspired infiltration + drainage):**
+   - Infiltration into surface soil limited by saturated hydraulic conductivity `K_sat` (`10⁻⁴ m/s` gravel/sand,
+     `10⁻⁵ m/s` loam, `10⁻⁷ m/s` clay): excess rain becomes surface water film `h_water` (reducing tyre grip on rigid
+     roads and saturating low-lying ruts/trenches).
+   - Cells below `y_wt` saturate rapidly (`S_r → 1.0`).
+   - Drying follows evaporation `E` plus downward gravity drainage proportional to `K_sat · S_r³`.
+   - **Moisture curves:**
+     - **Cohesive soils (`Clay`, `Loam`, `Silt`):** `k_φ` and `k_c` decay exponentially past the plastic-limit
+       saturation `S_p ≈ 0.55`: `s_φ(S_r) = exp(−α_w · max(0, S_r − S_p))` (with `α_w ≈ 6–9` matching Wong's 15–35× drop
+       between 25% and 40% MC clay and 15% and 22% MC loam); effective `φ` drops toward undrained `4°–8°`; `c` peaks
+       near `S_r ≈ 0.35` (matric suction) and falls to 15–30% at `S_r = 1.0`; soil–steel adhesion `c_a` peaks near
+       `S_r ≈ 0.75` (sticky mud clumping on buckets/tyres) and drops near `S_r = 1.0` (lubricated slurry); loose angle
+       of repose drops linearly from `θ_dry` to `8°–12°` above `S_r = 0.80`.
+     - **Granular soils (`Sand`, `Gravel`):** Damp sand (`S_r ≈ 0.15–0.45`) gains modest apparent cohesion
+       `c_app ≈ 1–3 kPa` from capillary suction (so damp sand castles stand steeper!), then drops back to `c = 0` when
+       dry or fully submerged (`S_r = 1.0`, effective unit weight drops to buoyant `γ' = γ_sat − γ_w`!).
+2. **Freezing and thaw (Andersland & Ladanyi, *Frozen Ground Engineering*, 2nd ed., Wiley, 2004, ISBN 978-0-471-61549-1):**
+   - Frost penetration depth `z_f` (stored in `moisture_frost` low byte, 0–2.55 m in 1 cm steps) advances via the
+     modified Stefan equation when `T_air < 273.15 K` and retreats from the surface down during spring thaw:
+
+```text
+Δz_f = (k_th · (273.15 − T_air) / (L_f · ρ_w · θ_w · max(z_f, 0.02))) · Δt
+```
+
+   - **Frozen strength:** Ice cementation multiplies cohesion and sinkage moduli sharply as a function of frozen
+     moisture fraction `θ_ice` and sub-freezing temperature `ΔT = 273.15 − T_air` (Andersland & Ladanyi 2004, ch. 3):
+     - `c_frozen = c_unfrozen + k_ice · θ_ice · ΔT^0.6` (`k_ice ≈ 150–400 kPa/K^0.6`, reaching 0.3–1.5 MPa in solidly
+       frozen wet clay — requiring a **ripper** before a dozer or small excavator can cut it!).
+     - `k_c, k_φ` scale up 20–100× when `z_f ≥ 0.15 m`, turning an impassable autumn peat bog or mud pit into a solid
+       winter haul road!
+     - **Spring thaw ("mud season"):** A thawed top layer (`0.05–0.25 m`) trapped over an impermeable frozen base
+       prevents downward drainage (`K_sat → 0`), pushing surface `S_r → 1.0` and creating realistic spring mud!
+3. **Snowpack:**
+   - Accumulates in `snow_mm` at fresh density `100–180 kg/m³` (cold dry vs wet snow).
+   - Wheel/track passage compacts snow via Bekker–Reece up to `550–700 kg/m³` (packed snow road) and eventually icy
+     glaze (`μ → 0.10–0.18`).
+   - Dozer/snowplough blades clear `snow_mm` first (low cutting resistance, high volume) into roadside snowbanks that
+     relax to `38°–42°` repose and melt back into cell moisture when `T_air > 273.15 K`.
+
+### 3.7 Compaction
+
+- Each fine cell tracks compaction state `κ ∈ [0, 1]` (derived from its stored pre-consolidation stress `p_u` in
+  `compaction: u16`):
+  - `κ = 0.0`: freshly dumped/tilled/ripped loose soil (loose density `ρ_loose`, low `k_c, k_φ`, zero cohesion).
+  - `κ = 0.5`: natural undisturbed bank soil.
+  - `κ = 1.0`: roller-compacted subgrade / heavy haul-road hardpan (`ρ` up to 1.05–1.12× bank, `k_c, k_φ` 2–4× bank,
+    cohesion 1.3–1.8× bank).
+- **Consolidating loose soil back into bank:** When a vibratory roller, compactor plate, or repeated heavy wheel passes
+  compress a loose layer past threshold `p_u > p_consolidate` (e.g., 200 kPa), the compressed loose mass commits back
+  into `bank_mm` at bank density (conserving exact integer mass!) so players can **build real compacted embankments and
+  dirt roads** that hold heavy trucks without rutting!
+- **Loosening by rippers & ploughs:** A ripper shank or plough share resets `κ → 0.0` along its swept furrow, converting
+  the cut bank depth to swelled loose soil in place.
+
+---
+
+## 4. Tools in soil: bucket, blade, ripper, plough and spoil heaps
+
+All four tool types share one earthmoving solver (`kn-terrain-tool`) built on **Reece's Fundamental Earthmoving
+Equation** (Reece 1964, DOI `10.1243/PIME_CONF_1964_179_134_02`), **McKyes's planar wedge** (McKyes, *Soil Cutting and
+Tillage*, Elsevier, 1985, ISBN 978-0-444-42548-5, ch. 4), **McKyes & Ali's 3D side crescents** (1977, DOI
+`10.1016/0022-4898(77)90001-5`), **Swick & Perumpral's dynamic inertia term** (1988, DOI
+`10.1016/0022-4898(88)90061-4`), and **Godwin & Spoor's narrow-tine critical depth** (1977, DOI
+`10.1016/0021-8634(77)90044-0`).
+
+### 4.1 Unified cutting force equation
+
+```text
+P(β) = (γ d² N_γ + c d N_c + q d N_q + c_a d N_ca + ρ v² d N_a) · w
+
+D    = cos(α + δ) + sin(α + δ) · cot(β + φ)
+r    = d · (cot α + cot β),     cos ρ_c = cot α / (cot α + cot β),     s = (r / w) · sin ρ_c
+N_γ  = (r / (2d)) · (1 + (2/3) s) / D
+N_c  = (1 + cot β · cot(β + φ)) · (1 + s) / D
+N_q  = (r / d) · (1 + s) / D
+N_ca = (1 − cot α · cot(β + φ)) / D
+N_a  = (tan β + cot(β + φ)) / (D · (1 + tan β · cot α))
+```
+
+Minimized over `β ∈ (0.5°, min(89.5°, 180° − α − δ − φ − 0.5°))` to find the least-energy failure plane `β*`, clamped
+at `P = max(P(β*), 0)` so adhesion never pulls soil toward the blade. The resolved tool forces are:
+
+```text
+H = P sin(α + δ) + c_a d w cot α       (draft force opposing cut direction)
+V = P cos(α + δ) − c_a d w             (vertical force: +downward suction, −upward lift)
+```
+
+**Fast deterministic `β*` solver:** Instead of `kn-soil`'s 89-degree scan + 40 golden-section steps (129 trig
+evaluations, ~6–10 µs), we use a **16-point uniform coarse bracket** over the valid `β` interval followed by **16
+golden-section steps** (32 evaluations, `< 1e-4 rad` in `β`, `< 1e-8` relative error in `P`, **~1.2 µs/call** on M4).
+The search is stateless (no warm-start history drift), guaranteeing exact determinism.
+
+### 4.2 Tool-specific mechanics
+
+#### A. Excavator and loader buckets (`ToolKind::Bucket`)
+- **Continuous swept cut (eliminating `kn-soil`'s cell-centre lumpiness):** Over each 240 Hz step, the cutting lip
+  sweeps a quad of width `w` by travel `v Δt`. Every overlapping 0.125 m cell computes its exact **fractional swept
+  area** `f_area ∈ (0, 1]` via 2D polygon/segment-square overlap; the cell's bank/loose depth is cut incrementally
+  proportional to `f_area`, eliminating sawtooth volume/force spikes when moving slowly.
+- **Additional physical resistances:**
+  - *Tip / tooth plunging:* When cutting nearly vertically or into dense soil, Terzaghi bearing capacity on tooth/lip
+    area `A_lip` resists plunging.
+  - *Heel / side-plate bearing & friction:* Back and side plates contacting the trench floor/walls produce normal
+    support (Bekker–Reece / Terzaghi) and soil–steel sliding friction (`tan δ` + `c_a`).
+  - *Fill surcharge:* As bucket fill ratio `f = V_loose / V_struck` passes `0.60`, internal soil compression adds
+    surcharge `q_fill = γ_loose · h_bucket · (f − 0.60)²` into `N_q`, making the last 20% of a heaped bucket harder to
+    force in, just as on a real excavator (Blouin, Hemami & Lipsett, *J. Aerospace Eng.* 14(3):102–111, 2001, DOI
+    `10.1061/(ASCE)0893-1321(2001)14:3(102)`).
+- **Carried soil & ISO 7451 capacity:**
+  - Struck volume `V_struck` + 1:1 hip-roof heap `V_heap = s² (3 l − s) / 12` (ISO 7451:2007).
+  - Exact integer mass `SoilMass` held in the bucket shifts the bucket rigid body's mass, CoM and inertia tensor once
+    per 240 Hz step (see §6.3), so a full 1.2 m³ clay bucket (~2,000 kg) genuinely loads the boom cylinders, tilts the
+    excavator forward, and reads directly on the hydraulic pressure gauges.
+  - Excess past `V_heaped` spills immediately off the lip edges as `SoilParcel`s.
+- **Pouring & sticky clay:**
+  - When bucket floor tilt exceeds `θ_repose_eff = θ_repose + Δθ_stick(c_a, S_r)`, Beverloo rectangular orifice flow
+    (Beverloo, Leniger & van de Velde, *Chem. Eng. Sci.* 15:260–269, 1961, DOI `10.1016/0009-2509(61)85030-6`; Nedderman
+    1992, ISBN 978-0-521-40435-8) emits ballistic `SoilParcel`s (spawned every 4th step at 60 Hz, carrying exact
+    integer mass) that fall under gravity and deposit onto the cell they hit.
+  - Wet sticky clay increases `Δθ_stick` up to +25°; rapid bucket acceleration ("shaking the bucket" `|a_bucket| >
+    c_a A_inner / m_soil`) breaks the adhesion bond and drops the clod.
+
+#### B. Dozer and grader blades (`ToolKind::Blade`)
+- **Live rolling blade carry (`blade_carry: SoilMass`):** A blade pushes a rolling prism of soil directly in front of
+  its mouldboard, bounded by blade capacity `V_blade_max = k_blade · w · h_blade² / (2 tan θ_repose)` (`k_blade ≈ 0.8`
+  straight blade, `1.0` semi-U, `1.25` full U-blade).
+- **Forces:**
+  1. Reece–McKyes cutting force at the cutting edge (with surcharge `q = m_carry g / (w · L_prism)` from the rolling
+     pile);
+  2. Sliding friction of the rolling prism over the ground ahead: `F_push = m_carry g · tan φ_loose + c_loose · A_prism`;
+  3. Mouldboard soil–steel upward lift & friction along the curved face.
+- **Spill & side-casting:**
+  - Excess soil beyond `V_blade_max` spills off the left and right ends into **windrows** on the ground.
+  - If the blade is angled by yaw `ψ` (motor grader or angle-dozer), soil shifts laterally across the blade and
+    discharges off the trailing wing in proportion to `sin ψ`, forming a clean continuous roadside windrow.
+  - When the blade lifts clear of the ground (`height > surface + 0.05 m`) or reverses, `blade_carry` drops immediately
+    onto the cells ahead of the blade, conserving exact mass.
+
+#### C. Rippers (`ToolKind::Ripper`)
+- Narrow deep shanks (`d / w > 2`, e.g., `w = 0.08–0.14 m`, `d = 0.4–1.0 m`).
+- **Godwin & Spoor (1977) two-zone failure:**
+  - Solve critical depth `d_c ∈ (0, d]` where incremental crescent failure force equals lateral horizontal flow force.
+  - **Upper zone (`0..d_c`):** 3D McKyes–Ali crescent failure to the surface (`H_upper`, `V_upper`).
+  - **Lower zone (`d_c..d`):** Horizontal lateral bearing failure around the shank (`H_lower = w (d − d_c) · (c N'_c +
+    q_mid N'_q)` using Prandtl–Terzaghi lateral factors, `V_lower = H_lower tan δ`).
+- **Terrain effect:** Fractures compacted, hardpan or frozen cells along the swept slot — resetting `compaction → 0`,
+  halving frozen cohesion locally along the ripped groove, and swelling the fractured bank strip in place (exact mass
+  conservation) so dozers and scrapers can cut it on the next pass.
+
+#### D. Mouldboard ploughs (`ToolKind::Plough`)
+- Each furrow body is modelled as a narrow-to-medium share (`w_s = 0.30–0.45 m`, `d = 0.18–0.30 m`, rake `α ≈ 22°–30°`)
+  followed by a lateral turning mouldboard (angle `ψ ≈ 35°–45°`).
+- **Draft & side force:** Reece–McKyes + Swick–Perumpral speed term (`ρ v² d N_a`, contributing 15–30% of draft at
+  2.0–3.0 m/s) + mouldboard turning momentum `ρ v² w_s d (1 − cos ψ)` and lateral reaction `ρ v² w_s d sin ψ` (which
+  a real plough's landside balances against the furrow wall!).
+- **Terrain effect:** Cuts bank strip at the share, resets compaction `κ → 0`, and deposits the swelled loose furrow
+  slice shifted laterally by `w_s` into the adjacent open furrow. Draft forces transmit straight through the tractor's
+  three-point hitch links for real draft-control hydraulics (plan 23.2).
+
+### 4.3 Spoil heaps and cut-wall caving
+
+- **Repose relaxation (Jacobi, order-independent):** Carried over from `kn-soil` (Musgrave et al. 1989; Sumner, O'Brien
+  & Hodgins, *Computer Graphics Forum* 18(1):17–26, 1999, DOI `10.1111/1467-8659.00299`), extended across streaming
+  fine-patch boundaries with a 1-cell halo read and deterministic gather pass (`LINK_SHARE = 1/16`, `SETTLE_TOLERANCE =
+  1 mm`).
+- **Cadence:** Runs at **60 Hz** (every 4th fixed 240 Hz step, strictly step-indexed — never frame-rate dependent). On
+  0.125 m cells, 1–2 passes per 60 Hz tick yields physical avalanche front speeds of 1.5–4.0 m/s while cutting CPU cost
+  4× vs 240 Hz.
+- **Cut-wall caving (Culmann planar wedge):** Runs at 60 Hz on patches whose `bank_mm` changed or whose moisture rose
+  above a softening threshold. Looks up to `MARCH = 8` cells (1.0 m horizontal run; extended to `16` for tall >2 m
+  faces via two-stage coarse check) across patch halos, lowers unstable bank to `H*(L)`, and converts the collapsed
+  bank into swelled loose soil at exact integer mass.
+
+---
+
+## 5. Interface to wheels, tracks and feet (`docs/design/tyres-tracks-rail.md` seam)
+
+Terrain (`kn-terrain-contact`) knows **nothing** about tyre carcasses, tread patterns, suspensions, or track chains;
+likewise, the upcoming tyre/track/rail design (`docs/design/tyres-tracks-rail.md`) knows **nothing** about fine-patch
+storage or heightfield tiles. They communicate exclusively through three unit-typed, allocation-free structs.
+
+### 5.1 What terrain gives a contact patch (`PatchQuery` → `PatchSample`)
+
+```rust
+/// Input from a wheel, track shoe, outrigger pad or foot (stack-allocated, <= 16 sample points).
+pub struct PatchQuery {
+    pub body: BodyId,
+    pub sub_id: u16,                      // wheel/shoe index for deterministic commit sorting
+    pub centre: DVec3,                    // 64-bit world metres
+    pub forward: DVec3,                   // unit horizontal/patch heading
+    pub right: DVec3,                     // unit lateral axis
+    pub length: Meters,                   // patch length l
+    pub width: Meters,                    // patch width b
+    pub grouser_height: Meters,           // 0 for road tyres, 0.015–0.08 m for ag lugs / track grousers
+    pub sample_offsets: [(Meters, Meters); 16], // local (fwd, right) sample coords
+    pub sample_count: u8,                 // e.g., 9 (3x3) for tyres, 3 (1x3) per track shoe, 1–4 for feet
+}
+
+/// Output from terrain (read-only, zero heap allocation, safe in parallel).
+pub struct PatchSample {
+    pub surface_height: Meters,           // weighted mean surface elevation under patch
+    pub surface_normal: DVec3,            // area-averaged geometric normal
+    pub point_heights: [Meters; 16],      // exact elevation at each requested sample (kerbs, steps, ruts!)
+    pub point_loose: [Meters; 16],        // loose thickness at each sample
+    pub ahead_step: Meters,               // ground height ahead of leading edge minus patch floor (for R_b)
+    pub side_rut_left: Meters,            // left rut-wall rise above patch floor (for lateral tramlining)
+    pub side_rut_right: Meters,           // right rut-wall rise above patch floor
+    pub bedrock_clearance: Meters,        // remaining deformable depth H_soil above bedrock
+    pub water_depth: Meters,              // standing surface water depth (hydroplaning / drag)
+    pub snow_depth: Meters,               // snowpack depth above soil
+    pub surface_class: SurfaceClass,      // Rigid | Deformable | SnowOverSoil | Submerged
+    pub rigid_mu_dry: f64,                // asphalt/concrete/rock dry friction
+    pub rigid_mu_wet: f64,                // wet/icy rigid friction
+    pub bekker: BekkerLocal,              // effective (k_c, k_phi, n, k_0, A_u, z_u, p_u)
+    pub shear: ShearLocal,                // effective (c, phi, K, K_r, K_w, c_adhesion)
+    pub bearing: BearingLocal,            // Terzaghi q_u cap, unit weight gamma, local-shear blend
+    pub slip_sinkage_k: f64,              // Lyasko k_s
+    pub viscous_drag: f64,                // mud/water squeeze & hydrodynamic damping coefficient
+    pub abrasiveness: f64,                // dimensionless wear rate factor for tyre/track wear (plan 5.3b)
+}
+```
+
+**Why multi-sample `point_heights[16]` matters:** A tyre or track never casts a single ray (plan 17.6a). Sampling a
+`3 × 3` (or `5 × 3`) grid across the real footprint width and length captures kerbs, steps, road crowns, rocks, and
+asymmetric one-sided ruts directly in the patch normal and wheel-climbing geometry.
+
+### 5.2 What a contact patch gives back (`PatchCommit`)
+
+After the tyre/track/foot model solves its internal contact distribution (using `kn-terrain-contact` helper functions for
+Bekker–Reece sinkage, Janosi–Hanamoto/Wong shear, and Hegedus bulldozing), it emits a `PatchCommit`:
+
+```rust
+pub struct PatchCommit {
+    pub body: BodyId,
+    pub sub_id: u16,
+    pub centre: DVec3,
+    pub forward: DVec3,
+    pub right: DVec3,
+    pub length: Meters,
+    pub width: Meters,
+    pub peak_pressure: Pascals,           // max normal pressure applied this step (updates p_u / compaction)
+    pub plastic_sinkage: Meters,          // target rut floor depression (static z_0 + slip-sinkage z_s)
+    pub slip_displacement: DVec2,         // (longitudinal, lateral) shear slip over dt (scour & berm bias)
+    pub lateral_berm_bias: f64,           // [-1, 1] left/right berm split from steering/crabbing
+}
+```
+
+### 5.3 How each ground-engaging machine uses the seam
+
+- **Tyres (brush model on soft ground):**
+  - Compares tyre ground pressure `p_g = p_inflation + p_carcass` against `bekker.pressure(z)`.
+  - If `p(z_max) ≤ p_g`: **rigid-wheel mode** (Wong & Reece 1967, radial/tangential integration over entry/exit arc).
+  - If `p(z)` reaches `p_g`: **elastic-wheel mode** (Wong 2008, §2.5.2, flat bottom chord at uniform pressure `p_g`,
+    lower sinkage and compaction drag) — airing down tyres physically enlarges the patch and reduces rutting!
+  - Longitudinal/lateral brush bristles evaluate `shear.tau(j)` (Janosi–Hanamoto or Wong hump) and add `R_c` + `R_b`.
+- **Crawler tracks:**
+  - Evaluates one `PatchQuery` per track pad or road-wheel contact span; front road wheel commits `p_u` so trailing
+    road wheels ride on pre-compacted soil (automatic multi-pass within one vehicle!).
+  - Grouser height `h_g` activates Bekker side-wall shear `2 h_g l (c + K_0 σ tan φ)` (Wong 2008, eqs. 2.41–2.44),
+    giving tracked machines 2–3× higher tractive effort in mud and snow than tyres.
+- **Feet and outrigger pads:**
+  - Pure Bekker–Reece sinkage capped by Terzaghi `q_u` (`bearing.q_ult`). Overloading a narrow crane outrigger on wet
+    clay exceeds `q_u`, punching into the ground; placing a wide timber/steel cribbing mat lowers `p` below `q_u`.
+- **Getting stuck and unstuck (100% emergent):**
+  - Excessive wheelspin drives `z_s` down via Lyasko slip-sinkage while Wong's hump drops shear from peak to residual
+    `K_r τ_max`; once rut depth exceeds axle/belly clearance, the rigid chassis hull contacts the centre crown of the
+    heightfield, unloading the tyres (`σ → 0`, traction collapses) — genuine **high-centring**.
+  - Recovery works by real physics: lowering tyre pressure, locking diffs & feathering throttle to stay near `K_w`,
+    rocking backward/forward in the compacted rut (`z_ahead ≈ 0 ⇒ R_b ≈ 0`), winching, or digging out the centre ridge.
+
+---
+
+## 6. Coupling to the multibody solver at 240 Hz
+
+### 6.1 Why explicit forces fail at 240 Hz
+
+Kinetic's multibody solver (`kn-physics`) steps at `Δt = 1/240 s` (4.167 ms) using Featherstone reduced coordinates,
+RKMK4 free motion, exact active-set blocks for joints/loops/couplings, and soft PGS for contacts (`docs/decisions.md`
+entries 2, 4, 10, 14). Applying terrain forces explicitly via `World::apply_force` fails two ways:
+1. **Unloading stiffness explosion:** Compacted loam/sand has `k_u ≈ 5–50 MN/m³`. Over a 0.09 m² tyre patch or 0.24 m²
+   bucket heel, vertical stiffness `K_z = 1–12 MN/m`. On a 40 kg wheel hub, `ω_n Δt = √(5e6 / 40) / 240 = 1.47` — an
+   explicit spring diverges within 3 steps.
+2. **Cutting chatter:** Reece's cutting force `P_max` is dry plastic yield. Applying `P_max = 30 kN` explicitly to a
+   500 kg bucket moving at 0.02 m/s reverses velocity by `0.25 m/s` in one step, causing violent 120 Hz ringing.
+
+### 6.2 Implicit and constraint-based coupling (`kn-couple-terrain`)
+
+Following the exact implicit-port architecture proven in `kn-couple` (`docs/decisions.md` entry 4), `kn-physics` gains
+three minimal, terrain-agnostic hooks (zero dependency on `kn-terrain`):
+
+1. **Bounded plastic resistance rows (`ExternalRow::Bounded` / `Unilateral`):**
+   - Tool cutting resistance (`H_cut` along cut direction, `R_b` bulldozing, and tyre/track peak static traction) enters
+     `kn-constraint` as a **bounded velocity constraint row** (`λ ∈ [0, P_max h]` opposing penetration/advance, identical
+     to existing `Kind::Bounded` joint friction rows).
+   - When hydraulic cylinder force `< P_max`, the row holds the bucket **motionless against the bank with zero creep
+     and zero chatter** while cylinder pressure climbs to relief. When cylinder force `> P_max`, the row saturates at
+     `P_max h`, the bucket cuts smoothly at hydraulic flow speed `Q/A`, and the full reaction appears in boom/stick
+     joint loads and structural stress (`kn-structure`).
+   - Vertical cutting suction/lift `V` scales with the realized cutting fraction `λ_cut / (P_max h)`, so a stalled
+     bucket is never pulled downward by phantom cutting forces.
+2. **Soil-compliant normal contact rows & implicit spatial damping (`ExternalRow::Compliant` + `BodyDamping`):**
+   - Soft-ground normal support (tyres, tracks, feet, bucket heels) builds a unilateral contact row whose Catto (2024)
+     softness parameters `(hertz, damping_ratio)` are derived directly from the local tangent stiffness `K_t = ∂F_z/∂z`
+     (`k_u A` on unloading, virgin Bekker tangent on loading) and hysteretic/viscous damping `C_z`, keeping the contact
+     unconditionally stable at 240 Hz across all soil stiffnesses from soft mud (`10 kN/m`) to frozen rock (`100 MN/m`).
+   - Dynamic velocity terms (Swick–Perumpral `ρ v² d N_a`, mud viscous drag, mouldboard turning force) are linearised
+     about current velocity `v_0` as an implicit symmetric positive semi-definite spatial damping wrench
+     `F(v) = F_0 − C (v − v_0)` applied inside the articulated-body pass (mirroring `Drive { effort, damping }`).
+3. **Rigid-body heightfield contacts (belly pans, rocks, mats, bedrock):**
+   - `kn-couple-terrain` queries the AABB of every awake dynamic body overlapping terrain surface + 0.05 m margin and
+     feeds analytic local height-column contacts into `kn-physics`'s PGS manifold cache. Because each cell is tested as
+     a solid vertical prism down to `−∞` (never a thin triangle sheet), thin parts (keels, outrigger legs, forks) cannot
+     tunnel through terrain (plan 17.6a).
+
+### 6.3 Conservative dynamic mass transfer (soil in buckets & blades)
+
+At the start of each 240 Hz step (outside RKMK4 substeps), `kn-couple-terrain` updates each bucket's `MassProperties`
+via `World::set_body_payload(body, payload_mp)` from its `Bucket::mass()` and fill-dependent local CoM/inertia tensor.
+When mass `Δm` enters from the stationary bank (`v_soil = 0`), an impulse `−Δm · v_bucket` accounts for accelerating
+the picked-up soil to bucket speed; when mass pours out, it leaves at the bucket's current velocity (no recoil kick).
+
+### 6.4 Substep splitting safety
+
+When `kn-physics` splits a 240 Hz step into `N ∈ [1, 16]` substeps (e.g., because of a whipping crane sling), terrain
+cutting and `PatchCommit`s execute **once per 240 Hz step** using the full step displacement, while the bounded
+constraint rows rescale their impulse caps `P_max · h` automatically alongside `World::rescale_impulses`. No soil is
+double-cut.
+
+### 6.5 Strict determinism (bit-identical at 1 and N threads)
+
+Every 240 Hz step executes five strictly ordered phases:
+
+```text
+Phase 1 [Parallel, Read-Only]   Query terrain for all tools, tyres, tracks, feet and awake rigid bodies.
+                                Output stored in pre-indexed slots by (BodyId, SubId).
+Phase 2 [Parallel, Locked Order] Step kn-net, kn-couple, kn-couple-terrain rows, and kn-physics (240 Hz).
+Phase 3 [Parallel by Patch]     Gather all ToolCuts & PatchCommits, sort by (patch_morton, BodyId, SubId).
+                                Each fine patch applies its own commits in sorted order (disjoint writes).
+                                Deposit any landed SoilParcels from Phase 5 into the same sorted stream.
+Phase 4 [Parallel, 60 Hz only]  If step % 4 == 0: Jacobi repose relaxation + Culmann caving.
+                                Pass A (read-only): each active patch computes outflows/caves from pre-pass
+                                snapshot + halo reads into its own flow buffer.
+                                Pass B (write-disjoint): each patch gathers incoming integer ticks from its
+                                8 neighbours in fixed order 0..8 and adds them (integer sum is exact).
+Phase 5 [Serial/Parallel, Det.] Advance ballistic SoilParcels in sorted ParcelId order; if step % 240 == 0,
+                                run 1 Hz weather/moisture/frost diffusion in Morton patch order.
+```
+
+- **No `HashMap`/`HashSet` iteration:** Fine patches are stored in a flat vector indexed via a deterministic sorted
+  Morton directory (`Vec<(u64, u32)>` / B-tree lookup) and iterated strictly in ascending Morton key order.
+- **Math:** Every `pow`, `exp`, `sin`, `cos`, `tan`, `atan`, `sqrt` calls `kn_math::det` (`libm`).
+- **Proof:** `just stress terrain` hashes `(bank_mm, compaction, loose_ticks, bucket_masses, body_poses)` at 1 thread
+  and at 10 threads and asserts bit equality.
+
+---
+
+## 7. Monster scenes and budgets
+
+In the style of plan 17.2 and 17.3, every terrain subsystem is built against six monster scenes from day one, measured
+in release mode on the Apple M4 Mac mini (10 cores, 60 fps = 16.7 ms frame, 240 Hz = 4 steps/frame, all terrain phases
+included: queries, cutting, commits, relaxation, caving, streaming and coupling).
+
+### 7.1 Scene definitions
+
+| ID | Scene | Size at 1× | What it stress-tests |
+| --- | --- | --- | --- |
+| **T1** | **100 m Trench** (plan 17.7) | 1 full hydraulic crawler excavator digging a 100 m × 2 m × 2.5 m trench in 3-layer loam/clay/sand to bedrock, swinging & pouring a continuous 100 m spoil heap | Continuous Reece–McKyes cutting, hydraulic relief coupling, ISO 7451 spill + Beverloo parcels, Culmann caving, Jacobi repose, exact mass ledger |
+| **T2** | **100 Vehicles in Mud** (plan 17.7) | 100 4×4 vehicles (400 tyre patches + occasional belly-pan contacts) driving continuously across 200 × 200 m saturated clay/loam mud (40% MC) | Parallel `PatchQuery` throughput, multi-pass rutting, Lyasko slip-sinkage, incompressible lateral berm displacement, 2,500 fine patches in RAM |
+| **T3** | **Dozer Pushing 50 m³ Pile** | 1 heavy tracked bulldozer (40 t, 4 m semi-U blade, 14 road wheels) pushing a 50 m³ (~80 t) loose loam/gravel heap 40 m across uneven ground | High-surcharge blade carry, windrow spilling, crawler grouser shear + multi-pass under one track, high-flux Jacobi relaxation across 100+ active loose blocks |
+| **T4** | **Tractors Ploughing & Ripping** | 4 farm tractors pulling 6-furrow ploughs (24 shares, 16 tyres) + 2 dozers pulling 3-shank deep rippers (6 shanks, 4 tracks) at 2.5 m/s across 100 × 100 m compacted clay/loam | Godwin–Spoor critical depth, Swick–Perumpral speed forces, furrow lateral inversion, compaction reset, rapid on-demand fine-patch allocation |
+| **T5** | **128 km Streaming & Storm Front** | 10 high-speed movers (40 m/s) traversing a 128 × 128 km world with 200 saved deformed regions while a rain/freeze weather front sweeps across active tiles | Async zstd region delta load/save, fine-to-macro LOD delta baking, 1 Hz moisture/frost/snow tick, zero streaming hitches |
+| **T6** | **Construction Site Everything-at-Once** | 4 excavators + 4 dozers + 4 dump trucks + 4 ploughing tractors + 20 mud trucks + active rainfront turning loam to mud, all coupled with `kn-physics` & `kn-net` | Full core integration at 240 Hz: terrain + multibody + hydraulics + weather together |
+
+### 7.2 Per-frame budgets (at 1×) and 1× / 2× / 4× / 8× scaling targets
+
+Times are **per rendered 60 fps frame** (4 fixed 240 Hz steps + 1 fixed 60 Hz relaxation/caving tick).
+
+| Scene | Terrain Avg (1×) | Terrain Worst (1×) | Total Sim Avg / Worst (1×, incl. physics & net) | Peak Terrain RAM (1×) | Scaling 2× (target) | Scaling 4× (target) | Scaling 8× (target) | Linear ratio `8× / 1×` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **T1 — 100 m Trench** | ≤ 0.6 ms | ≤ 1.5 ms | ≤ 2.0 / 4.0 ms | ≤ 6 MB | ≤ 1.2 ms | ≤ 2.5 ms | ≤ 5.5 ms | ≤ 9.2× |
+| **T2 — 100 Vehicles in Mud** | ≤ 2.0 ms | ≤ 3.5 ms | ≤ 8.0 / 12.0 ms | ≤ 90 MB | ≤ 4.2 ms | ≤ 8.5 ms | ≤ 17.5 ms | ≤ 8.8× |
+| **T3 — Dozer 50 m³ Pile** | ≤ 0.8 ms | ≤ 1.8 ms | ≤ 2.2 / 4.5 ms | ≤ 15 MB | ≤ 1.6 ms | ≤ 3.3 ms | ≤ 7.0 ms | ≤ 8.8× |
+| **T4 — Tractors Plough & Rip** | ≤ 1.0 ms | ≤ 2.2 ms | ≤ 3.5 / 6.0 ms | ≤ 45 MB | ≤ 2.1 ms | ≤ 4.3 ms | ≤ 9.0 ms | ≤ 9.0× |
+| **T5 — 128 km Streaming + Weather** | ≤ 0.5 ms | ≤ 2.0 ms (no frame > 16.7 ms) | ≤ 1.5 / 4.0 ms | ≤ 220 MB (incl. macro) | ≤ 1.0 ms | ≤ 2.1 ms | ≤ 4.5 ms | ≤ 9.0× |
+| **T6 — Everything-at-Once** | ≤ 3.0 ms | ≤ 5.0 ms | ≤ 8.0 / 12.0 ms (no frame > 16.7 ms) | ≤ 250 MB | ≤ 6.2 ms | ≤ 12.8 ms | ≤ 26.0 ms | ≤ 8.7× |
+
+**Budget breakdown check (Scene T2 at 1×, 400 tyres, 4 steps/frame on M4 10 cores):**
+- 400 `PatchQuery` (3×3 samples each, ~0.5 µs 1-thread → ~50 µs parallel) × 4 steps = **0.20 ms**.
+- 400 `PatchCommit` + berm writes (~3,600 cells/step, ~80 µs parallel) × 4 steps = **0.32 ms**.
+- Rigid belly-pan heightfield narrow phase + compliant row assembly (~60 µs) × 4 steps = **0.24 ms**.
+- 60 Hz Jacobi berm relaxation (1–2 passes over ~200 active loose blocks, ~0.40 ms parallel) × 1 = **0.40 ms**.
+- **Estimated total: ~1.16 ms/frame** — leaving ~0.84 ms headroom inside the **2.0 ms** average budget.
+
+**Gate invariants (plan 17.4):**
+- **Mass conservation:** exact `0` ledger-tick error across all runs.
+- **Determinism:** 1-thread and 10-thread state hashes bit-identical on T1–T6.
+- **4-hour soak on T6:** flat resident memory, zero NaN/panics, steady frame times.
+
+---
+
+## 8. Validation against published data
+
+Each physics law gets a small, fast unit/integration test against either an exact analytical formula or published
+experimental rig data, with stated tolerances (`CLAUDE.md` rule: no golden traces).
+
+| # | Test case | Published reference | Quantity checked | Tolerance |
+| --- | --- | --- | --- | --- |
+| 1 | **Bekker–Reece plate sinkage** | Wong (2008), Table 2.3 (LETE sand, Sandy loam 15%, Heavy clay 25% & 40%, Snow) | `p(z)` at 5 depths, plus unloading–reloading residual rut `z_p` | `≤ 1e-6` relative |
+| 2 | **Janosi–Hanamoto & Wong hump shear** | Janosi & Hanamoto (1961); Wong & Preston-Thomas (1983) | `τ(j)` across `j ∈ [0, 0.3 m]`; peak at `K_w` and residual `K_r τ_max` | `≤ 1e-6` relative |
+| 3 | **Driven & towed rigid wheel on sand** | Wong & Reece (1967), Parts I & II (*J. Terramechanics* 4(1–2)), 1.24 m × 0.15 m rigid wheel | Analytical integration vs Wong–Reece: sinkage, motion resistance, drawbar pull, torque (`i ∈ [0, 60%]`); vs test-rig measurements | `≤ 1%` analytical; `≤ 15%` rig data |
+| 4 | **Tracked vehicle on loam & snow** | Wong (2008), ch. 3 worked examples (sandy loam & snow) | Compaction drag `R_c`, grouser thrust `F(i)`, net drawbar pull vs slip | `≤ 2%` vs analytical |
+| 5 | **Four-pass wheel rutting** | Holm (1969); Senatore & Sandu (2011) | Multi-pass sinkage ratio `z_N / z_1` (passes 1–4) and rolling resistance drop | `≤ 15%` vs Holm rig data |
+| 6 | **Rankine & Coulomb passive walls** | Terzaghi (1943); Das (2010), ch. 13 | `N_γ`, `N_c`, `N_q`, failure angle `β = 45° − φ/2` over `φ ∈ [0°, 45°]` | `≤ 1e-9` relative |
+| 7 | **Narrow blade 3D cutting** | McKyes & Ali (1977), *J. Terramechanics* 14(2) | Draft `H` and vertical `V` for `w = 0.05–0.15 m`, `α = 30°–90°` in sandy loam | `≤ 1e-6` analytical; `≤ 15%` measured |
+| 8 | **Narrow tine critical depth** | Godwin & Spoor (1977), *J. Agric. Eng. Res.* 22(3) | Critical depth `d_c` and draft curve across `d / w = 1..8` | `≤ 15%` vs measured |
+| 9 | **Excavator bucket breakout & cut** | Blouin, Hemami & Lipsett (2001), *J. Aerospace Eng.* 14(3) | 1.1 m bucket, 0.3 m cut in firm loam/clay: draft force trajectory & peak | `≤ 20%` vs published instrumented cuts |
+| 10 | **Mouldboard plough speed draft** | ASABE Standard D497.7 (Agricultural Machinery Management Data); Swick & Perumpral (1988) | Plough draft per unit width in medium loam at `0.20 m` depth, `5–10 km/h` | `≤ 15%` vs ASABE D497.7 |
+| 11 | **Slope stability, bearing & discharge** | Culmann (1866); Terzaghi (1943); Vesić (1973); Beverloo et al. (1961); ISO 7451 | `H_c`, `H*(L)`, `q_u`, Beverloo `W`, ISO heap volume; relaxed cone repose angle | `≤ 1e-6` closed form; `±1.0°` relaxed cone |
+| 12 | **Frozen soil & mud transition** | Andersland & Ladanyi (2004); Wong (2008) Table 2.3 (clay 25% vs 40% MC) | Sinkage jump at 40% MC mud; cohesion/stiffness jump at −5 °C frozen clay | Matches Wong 40% MC within `≤ 10%`; frozen `c` within published range |
+| 13 | **Conservation, determinism & save** | Internal invariants | Exact `0` integer tick mass error; 1 vs 10 thread bit-identical hash; save/restore bit-identical | Exact (`0` diff) |
+
+---
+
+## 9. Crates in the layer table and `--lab terrain`
+
+### 9.1 Crate architecture (`crates/kn-guard/layers.txt`)
+
+Following plan 19.2 and `docs/decisions.md` entry 9 (deep crates, feature folders, ~400-line target / 800-line limit,
+index-only root files, no Bevy outside `game`/`app`), terrain forms its own parallel solver group at Layer 2 —
+completely decoupled from `physics` and `networks`, meeting `physics` only in `group couple`:
+
+```text
+# Additions to crates/kn-guard/layers.txt
+group terrain uses foundation
+group couple uses foundation physics networks terrain
+group stress uses foundation physics networks terrain couple
+group game uses foundation physics networks terrain couple stress bevy
+group app uses foundation physics networks terrain couple stress game bevy
+
+# crate                GROUP    RANK
+kn-terrain-soil        terrain  10
+kn-terrain-tool        terrain  11
+kn-terrain-contact     terrain  11
+kn-terrain-world       terrain  12
+kn-terrain             terrain  13
+kn-couple-terrain      couple   20
+kn-lab-terrain         game     32
+```
+
+| Crate | Purpose | Feature folders (all files ≤ 800 lines) |
+| --- | --- | --- |
+| `kn-terrain-soil` | Soil kinds, exact 625 µg `SoilLedger`, Bekker–Reece sinkage + unloading hysteresis, Janosi–Hanamoto & Wong hump shear, moisture/frost/compaction state modifiers, Terzaghi bearing, Culmann stability. | `soil/`, `ledger/`, `sinkage/`, `shear/`, `state/`, `bearing/`, `stability/` |
+| `kn-terrain-tool` | Reece–McKyes–Ali–Swick cutting solver, Godwin–Spoor critical depth, ISO 7451 bucket + Beverloo discharge, dozer/grader blade carry & windrow, ripper fracturing, mouldboard plough. | `cutting/`, `bucket/`, `blade/`, `ripper/`, `plough/`, `discharge/` |
+| `kn-terrain-contact` | `PatchQuery`, `PatchSample`, `PatchCommit`, multi-pass compaction, Lyasko slip-sinkage, Hegedus–Bekker longitudinal & lateral bulldozing (clean interface for `tyres-tracks-rail.md`). | `patch/`, `multipass/`, `bulldoze/` |
+| `kn-terrain-world` | Macro LOD tiles (2–128 m), sparse 4×4 m fine patches (0.125 m), lazy 2×2 m loose blocks, Morton directory, parallel Jacobi relaxation & Culmann caving with halos, ballistic `SoilParcel`s, zstd region delta save/load, macro LOD delta baking. | `macro_tile/`, `patch/`, `loose/`, `relax/`, `cave/`, `parcel/`, `stream/`, `save/` |
+| `kn-terrain` | Thin facade: `TerrainWorld`, 5-phase deterministic step, 1 Hz weather/moisture/frost tick, profiler scopes, re-exports. | `world/`, `weather/` |
+| `kn-couple-terrain` | Joins `kn-physics` & `kn-terrain`: tool bounded plastic cutting rows, implicit damping wrenches, soil-compliant contact rows, rigid heightfield contacts, conservative bucket payload updates, sorted commit dispatch. | `tool_rows/`, `ground_rows/`, `payload/`, `step/` |
+| `kn-lab-terrain` | Bevy `--lab terrain` visual benches, dynamic terrain chunk/displacement rendering, diagnostic overlays, live F3 budget panel. | `benches/`, `mesh/`, `overlay/`, `hud/`, `sim/` |
+
+**Incremental build speed impact:** Changing a soil curve or cutting formula rebuilds only `kn-terrain-*`,
+`kn-couple-terrain`, `kn-lab-terrain` and `kinetic` — never `kn-physics` or `kn-net`. Changing an electrical or
+hydraulic element never touches any terrain crate.
+
+### 9.2 `--lab terrain` for the agent player
+
+`kinetic --lab terrain` boots into six interactive benches (keys `1`–`6`, `[`/`]` scale, `R` reset, `V` cycles visual
+overlays, `M` cycles moisture dry/moist/saturated, `F` toggles freeze/thaw, `F3` performance & budget panel, hover
+point-and-read on every cell/tool):
+
+1. **Bench 1 — Bevameter (Sinkage & Shear Rig):** Eight hydraulic plates and shear rings testing all 8 soil kinds side
+   by side, plotting live loading/unloading `p(z)` hysteresis and `τ(j)` curves against the analytical reference.
+2. **Bench 2 — Wheel & Track in Mud, Sand, Peat & Snow:** Driven test wheel (adjustable load, inflation pressure, slip)
+   and crawler track making 4 consecutive passes across strips of sand, loam, 40% MC clay mud, peat and snow — showing
+   multi-pass hardening, slip-sinkage, belly-out high-centring, and airing-down recovery.
+3. **Bench 3 — Excavator Trench & Spoil Heap:** Coupled hydraulic crawler excavator (`kn-net-fluid` + `kn-physics` +
+   `kn-terrain`) with manual controls and a toggleable scripted dig cycle (`Space`) excavating layered loam/clay/sand
+   to bedrock, pouring ballistic streams onto a repose-angle spoil heap, and demonstrating sand caving vs vertical clay
+   walls.
+4. **Bench 4 — Dozer, Ripper & Tractor Plough:** Three parallel test lanes: a 40 t dozer pushing a 50 m³ pile with
+   windrows, a ripper fracturing frozen/compacted clay ahead of a blade, and a tractor with 3-point hitch draft control
+   pulling a 4-furrow mouldboard plough.
+5. **Bench 5 — Outrigger Bearing & Rain-Induced Slope Failure:** Narrow crane outrigger punching through wet clay
+   beside a spread cribbing mat holding steady, next to a clay cut bank that caves when rain saturates it.
+6. **Bench 6 — Monster Stress Preview:** Live view of T1 (100 m trench) and T2 (100 vehicles in mud) at 1×–8× with
+   green/red F3 budget lines and live `Δmass = 0` ledger readout.
+
+**Visual overlays (`V`):** PBR surface → soil kind & loose depth → moisture & frost depth → compaction/pre-consolidation
+stress → live tool force vectors (`H`, `V`, McKyes failure wedge `β*`, Terzaghi `p / q_u`).
+
+**Agent-player visual checklist (`docs/agent-player.md`):** zero cracks or Z-fighting at 4 m fine-patch seams; visible
+sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking through bedrock; green F3 budget bars and
+`Δmass = 0` across all six benches.
+
+---
+
+## 10. Risks and open questions
+
+### 10.1 Technical risks
+
+1. **GPU terrain update cost in Scene T2 (100 vehicles in mud):** Rebuilding CPU triangle meshes for 200+ dirty 4 m
+   patches at 60 Hz could bottleneck rendering. *Mitigation:* Physics stays purely data-oriented in `kn-terrain`; the
+   renderer should upload dirty 32×32 height/material patches into a GPU displacement atlas (`queue.write_texture`:
+   200 × 32 × 32 × 8 B = 1.6 MB/frame, < 0.2 ms on M4 unified memory) rather than rebuilding CPU index/vertex buffers.
+2. **Stiff hydraulic + plastic cutting coupling at 240 Hz:** An excavator bucket hitting bedrock or frozen clay couples
+   a stiff hydraulic cylinder (`kn-net-fluid`) with a bounded plastic cutting row (`kn-couple-terrain`) on an
+   articulated tree (`kn-physics`). *Mitigation:* Use `kn-constraint`'s existing active-set/PGS bounded rows with
+   implicit hydraulic damping and test directly in the fuzzer with 1e8 stiffness ratios and abrupt bedrock impacts.
+3. **Sub-cell aliasing on narrow rippers (`w = 0.08 m < 0.125 m`):** Cutting forces use exact tool width `w` in
+   Godwin–Spoor/Reece (never quantized to cell width), while cell fracture/compaction applies fractional overlap
+   weighting `f_area ∈ (0, 1]` to prevent sawtooth force ripples.
+4. **Fine-to-macro LOD visual popping:** Excavated quarries and deep trenches must blend seamlessly from 0.125 m fine
+   patches into 2 m macro tiles. *Mitigation:* Auto-allocate a 1-patch guard ring when deformation nears a patch edge,
+   clamp outer vertices to macro bilinear height, and bake ≥ 5 cm mean deltas into Macro LOD 0–2.
+5. **Save-file bloat over long careers:** Driving hundreds of kilometres on dirt tracks could dirty tens of thousands
+   of patches. *Mitigation:* Persist only patches exceeding a significance threshold (`|Δbank| ≥ 3 mm` or loose mass >
+   0.5 kg) with RLE + zstd per 1 km² region.
+
+### 10.2 Open questions
+
+1. **Cell size confirmation (`0.125 m` vs `0.10 m` vs `0.0625 m`):** We recommend `0.125 m` (power-of-two macro alignment,
+   exact binary float, exact 625 µg integer ledger, 16 KiB/patch). `0.0625 m` quadruples memory (~360 MiB in T2) and
+   relaxation cost; `0.10 m` breaks power-of-two tile nesting. Confirm `0.125 m` before implementation.
+2. **`kn-physics` external row & payload hooks:** Confirm with the physics solver owner that `kn-physics` will expose
+   terrain-agnostic `ExternalRow` (bounded/compliant), `BodyDamping` (implicit 6×6 PSD wrench), and
+   `set_body_payload` so `physics` and `terrain` remain strictly decoupled at Layer 2.
+3. **Surface water / water-table ownership:** Confirm whether `kn-terrain` owns lightweight per-cell `water_depth_mm`
+   (for mud saturation, puddle infiltration and hydroplaning in Phase 1c) until the Water solver (Phase 1e) arrives and
+   takes over free-surface flow.
+4. **Destructibility of paved roads:** Should players be able to rip up asphalt/concrete roads with heavy rippers and
+   hydraulic breakers (requiring a road-surface strength layer in the strata palette), or should roadbeds be
+   non-diggable outside designated construction sites?
+5. **Long-term rut healing / seasonal weathering:** Should shallow unpaved ruts (< 5 cm) remain permanent until graded
+   (strictly mass-conserving and simplest), or slowly smooth over simulated weeks of rain and freeze-thaw?
+6. **Tyre contact sample budget (`docs/design/tyres-tracks-rail.md`):** Confirm whether the fixed 16-sample stack array
+   in `PatchQuery` covers all planned tyre brush models (including wide agricultural/flotation tyres and duals) and
+   multi-link crawler shoes without needing dynamic allocation.
+
+---
+
+## 11. References
+
+- Andersland, O. B., & Ladanyi, B. (2004). *Frozen Ground Engineering* (2nd ed.). John Wiley & Sons. ISBN `978-0-471-61549-1`.
+- Bekker, M. G. (1956). *Theory of Land Locomotion*. University of Michigan Press.
+- Bekker, M. G. (1969). *Introduction to Terrain-Vehicle Systems*. University of Michigan Press. ISBN `978-0-472-04144-2`.
+- Beverloo, W. A., Leniger, H. A., & van de Velde, J. (1961). The flow of granular solids through orifices. *Chemical Engineering Science*, 15(3–4), 260–269. DOI `10.1016/0009-2509(61)85030-6`.
+- Blouin, S., Hemami, A., & Lipsett, M. G. (2001). Review of resistive force models for earthmoving processes. *Journal of Aerospace Engineering* (ASCE), 14(3), 102–111. DOI `10.1061/(ASCE)0893-1321(2001)14:3(102)`.
+- Culmann, K. (1866). *Die graphische Statik*. Meyer & Zeller, Zürich.
+- Das, B. M. (2010). *Principles of Geotechnical Engineering* (7th ed.). Cengage Learning. ISBN `978-0-495-41130-7`.
+- Godwin, R. J., & Spoor, G. (1977). Soil failure with narrow tines. *Journal of Agricultural Engineering Research*, 22(3), 213–228. DOI `10.1016/0021-8634(77)90044-0`.
+- Holm, I. C. (1969). Multi-pass behaviour of pneumatic tires. *Journal of Terramechanics*, 6(3), 47–71. DOI `10.1016/0022-4898(69)90128-1`.
+- ISO 7451:2007. *Earth-moving machinery — Volumetric ratings for hoe-type and grab-type buckets of hydraulic excavators and backhoe loaders*.
+- Janosi, Z., & Hanamoto, B. (1961). The analytical determination of drawbar pull as a function of slip for tracked vehicles in deformable soils. *Proc. 1st International Conference on the Mechanics of Soil–Vehicle Systems*, Turin, pp. 707–736.
+- Lyasko, M. (2010). Slip sinkage effect in soil–vehicle mechanics. *Journal of Terramechanics*, 47(1), 21–31. DOI `10.1016/j.jterra.2009.08.005`.
+- McKyes, E. (1985). *Soil Cutting and Tillage* (Developments in Agricultural Engineering, Vol. 7). Elsevier. ISBN `978-0-444-42548-5`.
+- McKyes, E., & Ali, O. S. (1977). The cutting of soil by narrow blades. *Journal of Terramechanics*, 14(2), 43–58. DOI `10.1016/0022-4898(77)90001-5`.
+- Nedderman, R. M. (1992). *Statics and Kinematics of Granular Materials*. Cambridge University Press. ISBN `978-0-521-40435-8`.
+- Peurifoy, R. L., Schexnayder, C. J., & Shapira, A. (2006). *Construction Planning, Equipment, and Methods* (7th ed.). McGraw-Hill. ISBN `978-0-07-296420-2`.
+- Potyondy, J. G. (1961). Skin friction between various soils and construction materials. *Géotechnique*, 11(4), 339–353. DOI `10.1680/geot.1961.11.4.339`.
+- Reece, A. R. (1964). The fundamental equation of earth-moving mechanics. *Proc. Institution of Mechanical Engineers: Conference Proceedings*, 179(3F), 16–23. DOI `10.1243/PIME_CONF_1964_179_134_02`.
+- Reece, A. R. (1965). Principles of soil–vehicle mechanics. *Proc. Institution of Mechanical Engineers: Automobile Division*, 180(9), 45–66. DOI `10.1243/PIME_AUTO_1965_180_009_02`.
+- Senatore, C., & Sandu, C. (2011). Off-road tire modeling and the multi-pass effect for vehicle dynamics simulation. *Journal of Terramechanics*, 48(4), 265–276. DOI `10.1016/j.jterram.2011.06.002`.
+- Sumner, R. W., O'Brien, J. F., & Hodgins, J. K. (1999). Animating sand, mud, and snow. *Computer Graphics Forum*, 18(1), 17–26. DOI `10.1111/1467-8659.00299`.
+- Swick, W. C., & Perumpral, J. V. (1988). A model for predicting soil-tool interaction. *Journal of Terramechanics*, 25(1), 43–56. DOI `10.1016/0022-4898(88)90061-4`.
+- Terzaghi, K. (1943). *Theoretical Soil Mechanics*. John Wiley & Sons.
+- Vesić, A. S. (1973). Analysis of ultimate loads of shallow foundations. *Journal of the Soil Mechanics and Foundations Division* (ASCE), 99(SM1), 45–73.
+- Wong, J. Y. (2008). *Theory of Ground Vehicles* (4th ed.). John Wiley & Sons. ISBN `978-0-470-17038-0`.
+- Wong, J. Y. (2010). *Terramechanics and Off-Road Vehicle Engineering* (2nd ed.). Butterworth-Heinemann. ISBN `978-0-7506-8561-0`.
+- Wong, J. Y., & Preston-Thomas, J. (1983). On the characterization of the shear stress–displacement relationship of terrain. *Journal of Terramechanics*, 19(4), 225–234. DOI `10.1016/0022-4898(83)90028-9`.
+- Wong, J. Y., & Reece, A. R. (1967). Prediction of rigid wheel performance based on the analysis of soil–wheel stresses. Part I: Performance of driven rigid wheels; Part II: Performance of towed rigid wheels. *Journal of Terramechanics*, 4(1), 81–98 & 4(2), 7–25. DOI `10.1016/0022-4898(67)90105-X`.
