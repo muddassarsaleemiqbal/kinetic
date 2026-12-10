@@ -1114,12 +1114,120 @@ hand-value tests, its monster scene in the stress gate, and the agent player's c
 **Not the core** (built on it afterwards): the parts catalogue, builder and body designer; rendering and graphics;
 sound synthesis; in-game computers; the world, traffic and infrastructure; gameplay.
 
+### 17.6a What the first game missed: each is a requirement of the new core (owner, 2026-12-10)
+
+From an audit of the first game's code, ADRs and audit notes. Each item below is built into the core system named,
+with a hand-value test or a lab check, and none is left as a workaround.
+
+- **Solver** (the first game patched Rapier's one-pass solver with workarounds):
+  - joints and contacts solved together;
+  - true static friction, so a parked machine never walks (the crane walked 4.6 m in 12 minutes);
+  - motors and cylinders that push at their end stops;
+  - bodies that never sink while asleep;
+  - joint stops strong enough that no extra spring is needed (the trailer's roll);
+  - no phantom loads on spawning;
+  - thin parts (keels, legs) that never sink through terrain;
+  - continuous collision that stays cheap.
+- **Structure and damage:**
+  - parts break from force and their real strength, never a "break speed" set as game balance;
+  - joints fail under sustained load, not only from a blow;
+  - flexible members, so a chassis twists and a boom deflects;
+  - fatigue on every member, not only welds;
+  - collision shapes dent with the mesh;
+  - holes sized by the force and the material;
+  - fire with a heat-release and spread model;
+  - broken pieces float, sink and burn by their own physics.
+- **Towing:**
+  - coupled bodies collide, so jack-knife is a real contact;
+  - couplings latch by their geometry;
+  - coupling strengths are real ratings;
+  - overrun brakes and air service lines work a trailer's brakes.
+- **Tyres and ground:**
+  - a tyre with real shape and width meets the ground (kerbs, steps), never one ray;
+  - truck and car tyres differ by their data;
+  - wheels sink and rut soft ground;
+  - the whole map can be dug, not only dig sites;
+  - track and soil values come from cited sources only;
+  - a track can come off its idler.
+- **Suspension and steering:**
+  - wheels and links are real bodies, giving bump steer, toe change, anti-dive, anti-squat and axle wind-up;
+  - suspension parts move with the wheel.
+- **Brakes:**
+  - brake fluid boils (vapour lock) and fades with heat;
+  - wheel-speed sensors measure by their tone ring, not the true slip.
+- **Drivetrain and engines:**
+  - shafts have torsional compliance and backlash;
+  - far vehicles use a reduced model with conserved state, never a giant damper;
+  - per-cylinder engines with spark knock, octane and ignition timing;
+  - oil ages and gets contaminated;
+  - fuel sloshes as a dynamic mass;
+  - viscous fans;
+  - no ballast anywhere (section 15).
+- **Electrical:**
+  - the chassis and earth are real conductors, with ground loops, earth resistance and bad-earth faults;
+  - inverters make real AC;
+  - motors include permanent-magnet synchronous machines with field weakening;
+  - batteries are cell by cell, with thermal models, balancing and thermal runaway;
+  - contacts arc;
+  - street and building lights run on real circuits;
+  - signal wires are real parts with length.
+- **AC:**
+  - electromechanical transients and inrush;
+  - rotor angle, so sets synchronise, run in parallel and share load;
+  - transformers between voltages;
+  - exciters that survive faults as real ones do;
+  - fast DC charging;
+  - time skips that advance chemistry correctly.
+- **Hydraulics and pneumatics:**
+  - every line is placed: suction, return, drain, cooler water;
+  - oil temperature is simulated, never pinned;
+  - jet reactions apply;
+  - slewing rings and drums are real geared joints with bearing ratings;
+  - hoses and lines burst at their rated pressure.
+- **Ropes and cranes:**
+  - hooks latch by geometry;
+  - slings into slings;
+  - rope bending losses;
+  - load air drag.
+- **Aerodynamics:**
+  - drag from the actual shape in every direction, so a crosswind pushes the side area (section 16);
+  - rotors with blade flapping, H-force, gyroscopic precession and a real swashplate;
+  - vortex ring state with its thrust loss and roughness;
+  - airframe and rotor icing;
+  - wake turbulence.
+- **Water:**
+  - frequency-dependent added mass and damping;
+  - spray drag;
+  - tides, currents and shallow water;
+  - wakes acting on other boats;
+  - propeller ventilation and water-jet cavitation.
+- **Weather:**
+  - gusts that vary in space, with shelter by terrain and buildings;
+  - lightning that strikes and does damage;
+  - rain that affects insulation and air intakes.
+- **Sensors:** the IMU, GPS and speed sensors read at their mounting point, with real noise, bias and lag.
+- **Level of detail:** far vehicles keep running (engines idle, controllers run, fuel burns), at reduced fidelity
+  with conserved state. Traffic is simulated, not drawn points.
+- **Determinism:** no dropped steps change results. Results are identical on any thread count.
+- **Saves and moves:** saves keep the full state:
+  - tread, pressure and cuts;
+  - pad wear and fatigue;
+  - blown fuses and burnt cables;
+  - joint poses and speeds;
+  - broken pieces.
+
+  Moving a vehicle keeps its trailer and state. A repair is a repair, never a respawn.
+- **Performance** (the first game missed every target): the stress gate (17.3) covers it:
+  - the AC network factors sparsely and once per topology, never densely every step;
+  - water costs a budgeted share;
+  - spawning stays under budget.
+
 ### 17.7 In the roadmap
 
 - **Phase 1:** the stress gate for the physics and network solvers is run now, before terrain.
 - **Terrain (Phase 1c):** it is built against its own monster scenes from the start: an excavator digging a 100 m
   trench, and 100 vehicles in mud.
-- **Phase 1 grows** to cover every item in 17.6, in this order:
+- **Phase 1 grows** to cover every item in 17.6 and 17.6a, in this order:
   1. physics and networks gate;
   2. terrain;
   3. tyres, tracks and rail;
