@@ -29,6 +29,9 @@ pub struct Lamp {
     rated_power: Watts,
     hot_resistance: Ohms,
     temperature: f64,
+    /// The filament's conductance at `temperature`, S: fixed through a step's solve, so it is found once a step
+    /// rather than at every Newton evaluation (a `pow` each, a fifth of a 10,000-node harness's solve).
+    conductance: f64,
     current: Amps,
     voltage: Volts,
 }
@@ -38,14 +41,17 @@ impl Lamp {
     #[must_use]
     pub fn new(a: Node, b: Node, voltage: Volts, power: Watts) -> Self {
         let hot_resistance = Ohms::new(voltage.value() * voltage.value() / power.value());
-        Self {
+        let mut lamp = Self {
             terminals: [a, b],
             rated_power: power,
             hot_resistance,
             temperature: ROOM,
+            conductance: 0.0,
             current: Amps::ZERO,
             voltage: Volts::ZERO,
-        }
+        };
+        lamp.conductance = 1.0 / lamp.resistance_at(ROOM);
+        lamp
     }
 
     fn resistance_at(&self, t: f64) -> f64 {
@@ -90,7 +96,7 @@ impl Element<f64> for Lamp {
     }
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
-        let g = 1.0 / self.resistance_at(self.temperature);
+        let g = self.conductance;
         between(flows, jac, 2, (0, 1), g * (at(v, 0) - at(v, 1)), g);
     }
 
@@ -108,5 +114,6 @@ impl Element<f64> for Lamp {
             let slope = 4.0 * k * t * t * t + EXPONENT * volts * volts / (self.resistance_at(t) * t);
             self.temperature = kn_math::det::max(t + h * heat / (c + h * slope), ROOM);
         }
+        self.conductance = 1.0 / self.resistance_at(self.temperature);
     }
 }
