@@ -1308,6 +1308,14 @@ This builds on the parts standard (section 15) and the body designer (section 16
 
 ### 18.2 Everything is shaped, nothing is a fixed mesh
 
+The owner's words (2026-12-11): "In games, if you have to put a window you can scale it and put it around the blocks
+you want. In our game we had windows in fixed sizes for the crane and other vehicles. Same for engines and gearboxes,
+fixed sizes and types, and a lot of other parts." The first game's files confirm it: 28 window parts (among them
+`crane_cab_windscreen` and four separate `suv_door_glass` parts), 16 engines (`engine_crane`, `engine_excavator`,
+`engine_genset`...) and 17 gearboxes (`gearbox_crane`, `gearbox_truck`...). Each of those groups becomes **one
+family**, stretched and shaped in the builder: drag handles, draw an outline on any surface, dial in cylinders, bore,
+stroke and gear count. Snapping to standard sizes is offered, never forced, and parameters stay within real limits.
+
 A part is never a scaled mesh. Changing a parameter regenerates it, and its features stay real: bolt spacing,
 hinges, ribs and fins repeat at their real pitch, wall thicknesses stay real, and fasteners keep their size.
 Examples:
