@@ -624,3 +624,39 @@ run (the figures are the process's, which keeps the allocator's pages from the r
    closing switch iterates its zone, not 10,000 nodes); reuse the stamp's flows for the residual instead of
    evaluating every element again; take the lamp's `pow` from a table or its own Newton state.
 3. G: its 1,940-link tree pays the same per-row propagation once its arms break and touch.
+
+## 13. Core stress gate: the lab, the agent player and the fuzzer (2026-12-10)
+
+**The stress lab** (`--lab stress`, `kn-lab-stress`):
+- Keys `1`-`9` pick the scene, `[` and `]` set its scale, and `R` rebuilds it. Every frame runs the scene's world steps for one 60 fps frame, in full.
+- The panel (F3) shows each budget line over the last 120 frames in green or red, the frame's time by solver, and the scene's status.
+- Bodies are drawn from their own shapes, with one mesh and one material per kind, shared, so Bevy instances them.
+- The flow view is not in it yet: the network-only scenes (C, D) have no geometry to draw their conductors along.
+
+**The agent player** played every scene at x1 and x2 through `kn-play --lab stress`, offscreen, with the release build. The scripts are in `scratch/play/stress/`.
+- F and B's fleet take 40 s to 3 min a frame, so their x2 sessions got only their first screenshot.
+- It found two faults, both fixed and replayed:
+  - the camera opened inside the pile (#32);
+  - the panel's red lines could not be read over bright geometry (#41).
+- Every screenshot showed the scene whole: no missing or floating parts, and the panel's values matched the bench's.
+- A `kn-play` killed by its time limit left the game running, holding the agent port. The next run then failed to connect. Kill the game too when a run is cut short.
+
+**The fuzzer** (`just fuzz <minutes>`, `just fuzz-seed <seed>`; `kn-stress::fuzz`) runs seeded cases and checks every invariant after every step:
+- **Chains:** random joints, shapes from 0.1 mm and masses from 1 g to 100 t; loops, some mismatched; links flung at up to 1 km/s; weak welds; a body grafted on mid-run.
+- **Piles:** from 1 g to 100 t.
+- **Random DC circuits:** floating nodes, 1 µΩ to 1 GΩ, sources in parallel, switching.
+- **A coupled actuator:** a DC motor and a pump lifting 1 kg to 100 t.
+
+Its first runs found the faults fixed in 1affe3a and 7b30724: a ball joint's conditioning, and non-finite values read out of a stopped tree. A pendulum of 1 g links under 100 t still gains energy (#42).
+
+**The two-hour run:** `just fuzz 115 100000` at 7b30724 ran 32,855 seeds in 115 minutes, 8,214 of each case, plus about 5 minutes of triage runs before it. A 55-minute run was lost with its log when the Mac restarted. No panics and no determinism failures (one seed in eight was also run on one thread).
+
+| Case | Failed | What | Issue |
+| --- | --- | --- | --- |
+| Chains | 7,539 of 8,214 | 4,640 tree faults, 1,529 overspeeds, 1,365 energy gains | #43, #42 |
+| Chains | 5 | a position not finite | #44 |
+| Circuits | 1,246 of 8,214 | Newton not converged in 40 iterations (residual 1e-3) | #45 |
+| Coupled actuator | 529 of 8,213 | 280 unconverged, 245 imbalances, 4 loads flung | #46 |
+| Piles | 11 of 8,214 | energy gained on the first step under 1e8 mass ratios | #47 |
+
+The chain failures come from the extremes: with every extreme off, none fail. Masses of 1 g to 100 t a link, shapes down to 0.1 mm, and hinges, sliders and welds at their limits each fail on their own. These bugs are open; each is to be reduced to a test, then fixed.
