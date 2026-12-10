@@ -475,6 +475,17 @@ The first game's ready-builts are the catalogue's checklist: each must be builda
 - **The budget:** a cycle budget models a real controller's limits, without the fuel traps of the first game's Ohm.
 - **One file per program:** each program is one file that vehicles reference, never pasted into a vehicle.
 - **Two tools:** a visual node editor for simple logic, and a debugger with breakpoints and live values.
+- **How Luau is embedded** (owner's choice, section 11):
+  - through `mlua` (MIT) in one boundary crate, the only one allowed `unsafe` for it, behind a small interface so
+    the language could be swapped without touching the rest of the game;
+  - deterministic: its maths library is replaced with our `libm` functions, there is no clock or unseeded random,
+    and each tick's inputs come only from wired pins;
+  - the cycle budget is counted by Luau's interrupt hook, with a memory cap and the garbage collector stepped
+    a little each tick, so no pauses;
+  - one sandboxed VM per computer, run in parallel on worker threads; a fault stops that computer, never the game;
+  - editor support comes from Luau's existing tools: types, autocomplete and error messages with line numbers.
+- **Its own monster scene** when computers arrive (Phase 2): 1,000 computers on one vehicle and 10,000 in the world,
+  within budget, held to the same rules as section 17.
 
 ---
 
