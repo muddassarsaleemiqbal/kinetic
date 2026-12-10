@@ -31,5 +31,8 @@ pub fn sleep(t: &mut Tree) {
     for l in &mut t.links {
         l.qd = kn_math::DVec3::ZERO;
         l.v = Sv::ZERO;
+        // A tree stopped after a failed step kept that step's reference points, not finite, and a point's velocity
+        // read `0 × NaN` (the fuzzer).
+        l.dyn_.at = l.pose.position;
     }
 }

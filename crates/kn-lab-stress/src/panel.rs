@@ -28,7 +28,8 @@ pub(crate) fn spawn(mut commands: Commands) {
             Text::new(""),
             TextFont { font_size: FontSize::Px(14.0), ..default() },
             TextColor(PLAIN),
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.6)),
+            // Nearly opaque: at 60 % the red lines could not be read over the bright mast of scene G.
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.88)),
             Node {
                 position_type: PositionType::Absolute,
                 top: px(8.0),
