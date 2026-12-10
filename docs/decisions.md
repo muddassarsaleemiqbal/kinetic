@@ -660,3 +660,42 @@ Its first runs found the faults fixed in 1affe3a and 7b30724: a ball joint's con
 | Piles | 11 of 8,214 | energy gained on the first step under 1e8 mass ratios | #47 |
 
 The chain failures come from the extremes: with every extreme off, none fail. Masses of 1 g to 100 t a link, shapes down to 0.1 mm, and hinges, sliders and welds at their limits each fail on their own. These bugs are open; each is to be reduced to a test, then fixed.
+
+## 14. Core stress gate, round 2: a row costs its depth, and scene A's load (2026-12-11)
+
+**The solver's cost per row (scenes A, B, F, G).** Applying a row's impulse ran the inward pass along its path and then the outward pass over the whole tree. Reading a row's velocity needed the whole tree's velocities to be up to date. So a row on a 1,000-link machine cost 1,000 links, and scene A's 2,168 rows (676 contacts, most of them speculative pairs between a tag rope's links i and i+2; mean depth 35, at most 208) cost 57 ms a substep.
+
+**Chosen: impulses pending on the path to the root** (`kn-articulation/src/sparse.rs`, ea105f4).
+- `push_impulse` runs the inward pass from the row's links to the root only. It leaves each link on the way a pending change in its joint rate, `u`, and the root a pending change in velocity.
+- A row's velocity is then read by walking from the root down to its link, adding the pending changes on the way. That costs the link's depth.
+- One outward pass at the end of the sweep (`flush`) applies them all.
+- Blocks and row masses take their responses over the union of their rows' paths to the root (`span`, `respond`), not the whole tree.
+- A contact row with no kept impulse gets its mass only when a pass needs it (`NaN` until then): most speculative pairs never close.
+
+It is the propagation of an impulse through the articulated-body quantities, as Mirtich applied collision impulses to articulated bodies (*Impulse-based Dynamic Simulation of Rigid Body Systems*, PhD thesis, UC Berkeley, 1996), with the outward half deferred until every row of the sweep has pushed its impulse.
+
+**Rejected:**
+- A sparse `L Lᵀ` factorisation of the joint-space inertia matrix (Featherstone, "Efficient factorization of the joint-space inertia matrix for branched kinematic trees", *IJRR* 24, 2005). Its cost is also the path's depth for each response. But it needs the mass matrix formed and factorised each substep, `O(n d)` work for a tree of depth `d`, where the articulated-body quantities are already there from the free motion. It would be a second code path with its own rounding against the same answers.
+- Splitting ropes into trees of their own, joined to the machine by loop joints. It would make each rope cheap, but every rope would close a loop, and their blocks and substep splits would grow with the rope count.
+
+**Results** (ten threads, load about 6):
+- Scene A: 57 ms a substep, then 12.4 ms with the pending impulses, then 7.6 ms with the lazy masses. The hash did not change across the lazy masses.
+- The box hashes are unchanged: pile 3ea861ffa1911d9c, lab 2713797fe955b7ba, tilted 2bfa5aad34e3ba96.
+- Interleaved runs, before → after:
+  - the 50-link chain: 4.09/3.86 → 3.42/3.12 ms;
+  - the chain with friction: 7.62/7.25 → 7.30/6.77 ms;
+  - the gear train: 0.364/0.309 → 0.319/0.307 ms.
+
+**Scene A's load (item 2), and what is left open.** The machine now has the parts a real one holds with (62ac9af, 4ff4fa2):
+- a counterbalance valve on every actuator's ports;
+- port volumes on the winch motors (without them Newton failed up to 56 times in 2 s);
+- 30:1 gearboxes on the hoists, and a main hoist sized to hold at 95 bar;
+- an overhaul weight on the aux line;
+- larger arm cylinders;
+- grooved sheaves.
+
+The drums hold. Two faults kept the steps split:
+- A loop's swing frequency was read from a lever of 1e-12 m, a cylinder rod's pin on its own slider axis. A planar loop's motionless row also hid such loops from the count. Fixed in b34fad4.
+- The main load still sinks through its sheave, and scene A's steps still split 9 to 16 times, from the rope's whip and the slings' geometric stiffness. Its links' contacts, pressed by the rope's tension, are coupled through the chain, and one Gauss-Seidel sweep a substep builds the wrap's force over about ten substeps (#48, test `a_rope_over_a_bar_holds_its_load`).
+
+**Tried for #48, and kept off `main`.** Solving a tree's contacts against one body exactly, as one cluster, by a box QP (primal active set). It holds 500 kg within 1 mm at four substeps or more, where Gauss-Seidel sinks 10 cm. It fails at one substep and for 5 t at any count. The code is on the local branch `exp/contact-clusters`; the numbers are in #48. The rest needs the implicit treatment of #42, contacts held through the free motion included.
