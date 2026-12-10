@@ -80,13 +80,18 @@ pub struct Row {
     pub(crate) sides: [Side; 3],
     pub(crate) kind: Kind,
     pub(crate) owner: Owner,
-    /// Position error at build time (separation for contacts).
+    /// The row's position as `c + h J v` will put it after this substep's positions are integrated: its position
+    /// when built (a contact's separation), plus the free motion's drift beyond `h J v` on a row touching a tree
+    /// that holds forces (`drift.rs`).
     pub(crate) c: f64,
     pub(crate) mass: f64,
     /// For a row whose moving sides are all lone bodies (most contacts): each side's tree and its response to a
     /// unit impulse, `M⁻¹ Jᵀ`, so an impulse is applied without the tree's general propagation.
     pub(crate) fast: [Option<(usize, Sv)>; 2],
     pub(crate) lambda: f64,
+    /// The part of the kept impulse that the free motion already applied, as a force held through it, on the
+    /// trees that hold forces (`held.rs`): a loop joint's linear rows, a contact's, a joint stop's and a coupling's.
+    pub(crate) held: f64,
 }
 
 /// A row without the lone-body shortcut.
@@ -138,6 +143,7 @@ impl Scene<'_> {
         self.loop_rows(rows);
         self.coupling_rows(rows);
         self.contact_rows(rows);
+        self.add_drift(rows);
     }
 
     /// The contact rows of the pairs the packed solver leaves to this one (see `lone.rs`).
@@ -152,7 +158,16 @@ impl Scene<'_> {
                 let sides =
                     [self.body_side(a, -n, xa, DVec3::ZERO), self.body_side(b, n, xb, DVec3::ZERO), Side::Still];
                 let owner = Owner::Contact { point, axis: 0 };
-                rows.push(Row { sides, kind, owner, c: s, mass: 0.0, fast: NO_FAST, lambda: p.lambda_n });
+                rows.push(Row {
+                    sides,
+                    kind,
+                    owner,
+                    c: s,
+                    mass: 0.0,
+                    fast: NO_FAST,
+                    lambda: p.lambda_n,
+                    held: p.lambda_n,
+                });
                 let t1 = n.any_orthonormal_vector();
                 for (axis, t) in [t1, n.cross(t1)].into_iter().enumerate() {
                     let sides =
@@ -167,6 +182,7 @@ impl Scene<'_> {
                         mass: 0.0,
                         fast: NO_FAST,
                         lambda,
+                        held: lambda,
                     });
                 }
             }
@@ -191,9 +207,11 @@ impl Scene<'_> {
             };
             if let (Some(q), Some([lo, hi])) = (q, limits) {
                 for (upper, c, sign) in [(false, q - lo, 1.0), (true, hi - q, -1.0)] {
-                    if c < LIMIT_MARGIN {
+                    let lambda = j.lambda.get(if upper { 4 } else { 3 }).copied().unwrap_or(0.0);
+                    // A stop with a kept impulse has its row, which takes back the force held through the free
+                    // motion (`held.rs`) and keeps the impulse current.
+                    if c < LIMIT_MARGIN || lambda != 0.0 {
                         let side = Side::Dof { tree, link, j: DVec3::new(sign, 0.0, 0.0) };
-                        let lambda = j.lambda.get(if upper { 4 } else { 3 }).copied().unwrap_or(0.0);
                         let owner = Owner::Limit { joint: ji, upper };
                         rows.push(Row {
                             sides: [side, Side::Still, Side::Still],
@@ -203,6 +221,7 @@ impl Scene<'_> {
                             mass: 0.0,
                             fast: NO_FAST,
                             lambda,
+                            held: lambda,
                         });
                     }
                 }
@@ -223,6 +242,7 @@ impl Scene<'_> {
                         mass: 0.0,
                         fast: NO_FAST,
                         lambda: 0.0,
+                        held: 0.0,
                     });
                 }
             }
@@ -232,6 +252,7 @@ impl Scene<'_> {
     /// Rows holding loop-closing joints: three for the anchors to meet, plus two (hinge) or three (fixed) to hold
     /// the frames' orientations.
     fn loop_rows(&self, rows: &mut Vec<Row>) {
+        let h = self.substep();
         for (ji, j) in self.joints.iter().enumerate() {
             if j.place != JointPlace::Loop {
                 continue;
@@ -246,7 +267,7 @@ impl Scene<'_> {
                     self.body_side(j.child, e, xb, DVec3::ZERO),
                     Side::Still,
                 ];
-                let lambda = j.lambda.get(row).copied().unwrap_or(0.0);
+                let lambda = Self::held_impulse(j.lambda.get(row).copied().unwrap_or(0.0), j.lambda_step, h);
                 let owner = Owner::Loop { joint: ji, row };
                 rows.push(Row {
                     sides,
@@ -256,6 +277,7 @@ impl Scene<'_> {
                     mass: 0.0,
                     fast: NO_FAST,
                     lambda,
+                    held: lambda,
                 });
             }
             let axes: Vec<(DVec3, f64)> = match j.desc.kind {
@@ -279,7 +301,7 @@ impl Scene<'_> {
                 ];
                 let lambda = j.lambda.get(3 + k).copied().unwrap_or(0.0);
                 let owner = Owner::Loop { joint: ji, row: 3 + k };
-                rows.push(Row { sides, kind: Kind::Equality, owner, c, mass: 0.0, fast: NO_FAST, lambda });
+                rows.push(Row { sides, kind: Kind::Equality, owner, c, mass: 0.0, fast: NO_FAST, lambda, held: 0.0 });
             }
         }
     }
@@ -318,6 +340,7 @@ impl Scene<'_> {
                     mass: 0.0,
                     fast: NO_FAST,
                     lambda: c.lambda,
+                    held: c.lambda,
                 });
             }
         }

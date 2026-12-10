@@ -25,7 +25,9 @@ fn joint_position(kind: JointKind, fp: &Pose, fc: &Pose) -> JointPos {
         JointKind::Fixed => JointPos::None,
         JointKind::Hinge { .. } => JointPos::Angle(kn_math::angle_about(rel.rotation, DVec3::X)),
         JointKind::Slider { .. } => JointPos::Travel(rel.position.x),
-        JointKind::Ball => JointPos::Rot(rel.rotation),
+        // Normalised: a link's pose is its parent's composed with this, so any rounding left in it would be squared
+        // at every link down a chain (a 200-link rope's frames stopped meeting at the 23rd link).
+        JointKind::Ball => JointPos::Rot(rel.rotation.normalize()),
     }
 }
 
@@ -40,6 +42,11 @@ impl World {
             (Place::Static(_), Place::Static(_)) => return Err(JointError::BothStatic),
             (_, Place::Static(_)) => (child, parent, desc.reversed()),
             _ => (parent, child, *desc),
+        };
+        let desc = JointDesc {
+            frame_parent: desc.frame_parent.normalize(),
+            frame_child: desc.frame_child.normalize(),
+            ..desc
         };
         if !self.frames_meet(parent, child, &desc) {
             return Err(JointError::FramesApart);
@@ -66,6 +73,8 @@ impl World {
             load: JointLoad::default(),
             stress: None,
             lambda: [0.0; 6],
+            lambda_step: 0.0,
+            loop_mass: 0.0,
             drive: 0.0,
             drive_damping: 0.0,
         });

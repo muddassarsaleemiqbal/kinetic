@@ -4,9 +4,10 @@
 //! Gauss-Seidel sweeps barely converge (a 27:1 train hitting its stop bounced off it instead of holding). The joint
 //! rows are few, so each connected block is solved directly instead: its matrix `A = J M⁻¹ Jᵀ` comes from the trees'
 //! exact impulse responses, and an active-set method (Nocedal & Wright, *Numerical Optimization*, 2nd ed.,
-//! section 16.5) settles which limits push and which friction rows slip, each step a dense solve by Gaussian
-//! elimination with partial pivoting (Golub & Van Loan, *Matrix Computations*, 4th ed., algorithm 3.4.1).
+//! section 16.5) settles which limits push and which friction rows slip, each step a dense `L D Lᵀ` solve (Golub & Van
+//! Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2).
 
+use super::dense::{at, solve_symmetric};
 use super::rows::{Kind, Row, Side};
 use crate::Scene;
 
@@ -20,143 +21,6 @@ pub(super) const REGULARISE: f64 = 1e-10;
 pub struct Block {
     pub(super) rows: Vec<usize>,
     pub(super) a: Vec<f64>,
-}
-
-/// A square matrix stored row-major, read without panicking.
-pub(super) fn at(m: &[f64], n: usize, i: usize, j: usize) -> f64 {
-    m.get(i * n + j).copied().unwrap_or(0.0)
-}
-
-/// Solves `m x = rhs` in place (`rhs` becomes `x`) by Gaussian elimination with partial pivoting. A column with no
-/// pivot left (below 1e-9 of the largest diagonal) belongs to a row that depends on the others, such as a loop's
-/// rows along directions the tree already holds: its unknown is set to zero and its equation dropped, so the
-/// independent rows are still solved (rank-revealing elimination; Golub & Van Loan, *Matrix Computations*, 4th ed.,
-/// section 5.4). `false` only if the matrix is not finite.
-pub(super) fn solve_dense(m: &mut [f64], rhs: &mut [f64], n: usize) -> bool {
-    let scale = (0..n).map(|i| at(m, n, i, i).abs()).fold(0.0, kn_math::det::max);
-    let tiny = kn_math::det::max(scale * 1e-9, f64::MIN_POSITIVE * 1e10);
-    let mut row = 0;
-    let mut pivots: Vec<(usize, usize)> = Vec::new();
-    for col in 0..n {
-        if row == n {
-            break;
-        }
-        let pivot =
-            (row..n).fold(row, |best, r| if at(m, n, r, col).abs() > at(m, n, best, col).abs() { r } else { best });
-        let p = at(m, n, pivot, col);
-        if !p.is_finite() {
-            return false;
-        }
-        if p.abs() < tiny {
-            continue;
-        }
-        if pivot != row {
-            let (top, bottom) = m.split_at_mut(pivot * n);
-            if let (Some(a), Some(b)) = (top.get_mut(row * n..row * n + n), bottom.get_mut(..n)) {
-                a.swap_with_slice(b);
-            }
-            rhs.swap(pivot, row);
-        }
-        // Row operations on whole slices, from the pivot column on (the columns before it are zero below `row`).
-        let (top, bottom) = m.split_at_mut((row + 1) * n);
-        let pivot_row = top.get(row * n + col..row * n + n).unwrap_or(&[]);
-        let pivot_rhs = rhs.get(row).copied().unwrap_or(0.0);
-        for (r, below) in bottom.chunks_exact_mut(n).enumerate() {
-            let Some(target) = below.get_mut(col..) else { continue };
-            let f = target.first().copied().unwrap_or(0.0) / p;
-            if f == 0.0 {
-                continue;
-            }
-            for (v, &q) in target.iter_mut().zip(pivot_row) {
-                *v -= f * q;
-            }
-            if let Some(slot) = rhs.get_mut(row + 1 + r) {
-                *slot -= f * pivot_rhs;
-            }
-        }
-        pivots.push((row, col));
-        row += 1;
-    }
-    // Back substitution; a dependent column's unknown stays zero, so it drops out of the sums.
-    let mut x = vec![0.0; n];
-    for &(r, col) in pivots.iter().rev() {
-        let coefficients = m.get(r * n + col + 1..r * n + n).unwrap_or(&[]);
-        let known = x.get(col + 1..).unwrap_or(&[]);
-        let v = coefficients.iter().zip(known).fold(rhs.get(r).copied().unwrap_or(0.0), |v, (&c, &xk)| v - c * xk);
-        if let Some(slot) = x.get_mut(col) {
-            *slot = v / at(m, n, r, col);
-        }
-    }
-    rhs.copy_from_slice(&x);
-    true
-}
-
-/// Solves `m x = rhs` in place for a symmetric positive semidefinite `m` (row-major; only its lower triangle is
-/// read) by the `L D Lᵀ` factorisation (Golub & Van Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2): half
-/// the work of Gaussian elimination, and stable without pivoting for such a matrix. A pivot below 1e-9 of the
-/// largest diagonal belongs to a row that depends on those before it: its unknown is set to zero and its equation
-/// dropped, as [`solve_dense`] does. `false` only if the matrix is not finite.
-fn solve_symmetric(m: &mut [f64], rhs: &mut [f64], n: usize) -> bool {
-    let scale = (0..n).map(|i| at(m, n, i, i).abs()).fold(0.0, kn_math::det::max);
-    let tiny = kn_math::det::max(scale * 1e-9, f64::MIN_POSITIVE * 1e10);
-    let mut d = vec![0.0; n];
-    let mut column = vec![0.0; n];
-    for j in 0..n {
-        let dj = at(m, n, j, j);
-        if !dj.is_finite() {
-            return false;
-        }
-        if dj < tiny {
-            continue;
-        }
-        if let Some(slot) = d.get_mut(j) {
-            *slot = dj;
-        }
-        // Column j below the diagonal, before it is scaled into L, updates the trailing lower triangle.
-        for i in j + 1..n {
-            if let Some(slot) = column.get_mut(i) {
-                *slot = at(m, n, i, j);
-            }
-        }
-        for i in j + 1..n {
-            let ci = column.get(i).copied().unwrap_or(0.0);
-            if ci == 0.0 {
-                continue;
-            }
-            let l = ci / dj;
-            if let (Some(row), Some(col)) = (m.get_mut(i * n + j + 1..=i * n + i), column.get(j + 1..=i)) {
-                for (v, &c) in row.iter_mut().zip(col) {
-                    *v -= l * c;
-                }
-            }
-            if let Some(slot) = m.get_mut(i * n + j) {
-                *slot = l;
-            }
-        }
-    }
-    // L z = rhs, then x = D⁻¹ z, then Lᵀ x; a dropped row's unknown is zero and takes no part.
-    for i in 0..n {
-        let z: f64 = (0..i)
-            .filter(|&k| d.get(k).is_some_and(|&dk| dk != 0.0))
-            .map(|k| at(m, n, i, k) * rhs.get(k).copied().unwrap_or(0.0))
-            .sum();
-        if let Some(slot) = rhs.get_mut(i) {
-            *slot -= z;
-        }
-    }
-    for (x, &dk) in rhs.iter_mut().zip(&d) {
-        *x = if dk != 0.0 { *x / dk } else { 0.0 };
-    }
-    for i in (0..n).rev() {
-        if d.get(i).is_none_or(|&di| di == 0.0) {
-            continue;
-        }
-        let known: f64 = (i + 1..n).map(|k| at(m, n, k, i) * rhs.get(k).copied().unwrap_or(0.0)).sum();
-        if let Some(slot) = rhs.get_mut(i) {
-            *slot -= known;
-        }
-    }
-    true
 }
 
 /// Where a row stands in the active set.

@@ -73,6 +73,8 @@ impl Tree {
 
     /// Pass 1: velocities, velocity-product accelerations, rigid inertias and bias forces.
     fn outward_velocities(&mut self, statics: &[Pose], g: DVec3, h: f64) {
+        // The held forces are sorted by link: a cursor walks them with the links.
+        let mut held = 0;
         for i in 0..self.links.len() {
             let (s, n) = self.motion_subspace(i, statics);
             let Some(link) = self.links.get(i) else { continue };
@@ -108,7 +110,15 @@ impl Tree {
             };
             let at = link.pose.position;
             let inertia = Si::rigid(link.mass, DVec3::ZERO, world_inertia(link.pose.rotation, link.inertia));
-            let f_ext = Sv::new(link.torque, g * link.mass + link.force);
+            let mut f_ext = Sv::new(link.torque, g * link.mass + link.force);
+            let mut held_tau = DVec3::ZERO;
+            while let Some(k) = self.held.get(held).filter(|k| k.link <= i) {
+                if k.link == i {
+                    f_ext += Sv::new((link.pose.rotation * k.local).cross(k.force) + k.moment, k.force);
+                    held_tau += k.tau;
+                }
+                held += 1;
+            }
             let pa = v.cross_force(inertia.mul_motion(v)) - f_ext;
             let Some(l) = self.links.get_mut(i) else { continue };
             l.v = v;
@@ -120,7 +130,7 @@ impl Tree {
             dy.ia = inertia;
             dy.pa = pa;
             dy.pa1 = pa;
-            dy.tau = tau + DVec3::new(dy.drive, 0.0, 0.0);
+            dy.tau = tau + held_tau + DVec3::new(dy.drive, 0.0, 0.0);
             dy.armature = armature;
         }
     }

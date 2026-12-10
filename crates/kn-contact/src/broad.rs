@@ -321,11 +321,18 @@ impl Broad {
 
     /// Candidate pairs (lower body first), sorted: their bounds overlap, at least one side is awake (as `now`
     /// says), and no joint joins them (`jointed`) and they are not told to ignore each other (`ignored`), both
-    /// sorted.
+    /// sorted, and they are not in the same collision group (`groups`, by body; 0 is no group).
     #[must_use]
-    pub fn pairs(&self, now: &[Now], jointed: &[(usize, usize)], ignored: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    pub fn pairs(
+        &self,
+        now: &[Now],
+        jointed: &[(usize, usize)],
+        ignored: &[(usize, usize)],
+        groups: &[u32],
+    ) -> Vec<(usize, usize)> {
         let tight = |x: usize| self.tight.get(x).copied().flatten();
         let awake_body = |x: usize| now.get(x).copied().unwrap_or_default().awake;
+        let group = |x: usize| groups.get(x).copied().unwrap_or(0);
         self.pairs
             .par_iter()
             .with_min_len(CHUNK)
@@ -334,6 +341,7 @@ impl Broad {
                     && (awake_body(a) || awake_body(b))
                     && jointed.binary_search(&(a, b)).is_err()
                     && ignored.binary_search(&(a, b)).is_err()
+                    && (group(a) == 0 || group(a) != group(b))
             })
             .copied()
             .collect()

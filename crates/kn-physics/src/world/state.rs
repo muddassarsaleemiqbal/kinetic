@@ -2,7 +2,7 @@
 
 use kn_articulation::{CouplingEntry, JointEntry, Tree};
 use kn_body::{BodyEntry, Pose};
-use kn_constraint::{Block, Lone, Owner, Row, Scene, Settings};
+use kn_constraint::{Lone, Row, Scene, Settings};
 use kn_contact::{Broad, ContactSet, Now};
 
 /// A body in a [`World`].
@@ -65,14 +65,20 @@ pub struct World {
     pub(crate) jointed: Vec<(usize, usize)>,
     /// Body pairs whose touching is modelled another way (a gear mesh's coupling), sorted.
     pub(crate) ignored: Vec<(usize, usize)>,
+    /// Each body's collision group (0 for none): bodies in the same group never collide. Shorter than `bodies`
+    /// when the last ones have none.
+    pub(crate) groups: Vec<u32>,
     /// Steps taken.
     pub(crate) steps: u64,
     /// Substeps in the current step: the settings' count, or more while something turns fast.
     pub(crate) substeps_now: usize,
     /// The constraint rows' buffer, reused every substep.
     pub(crate) row_buffer: Vec<Row>,
-    /// The joint rows' owners and blocks, kept through a step's substeps.
-    pub(crate) block_cache: (Vec<Owner>, Vec<Block>),
+    /// Trees whose motion could not be integrated, counted (see [`World::faults`]).
+    pub(crate) faults: u64,
+    /// The substep length the kept contact, limit and coupling impulses were solved at, 0 before the first (see
+    /// [`World::rescale_impulses`]).
+    pub(crate) impulse_step: f64,
 }
 
 impl World {
@@ -89,7 +95,7 @@ impl World {
             contacts: &mut self.contacts,
             lone: &mut self.lone,
             row_buffer: &mut self.row_buffer,
-            block_cache: &mut self.block_cache,
+            faults: &mut self.faults,
         }
     }
 

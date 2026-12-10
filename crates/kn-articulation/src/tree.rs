@@ -74,10 +74,11 @@ pub struct Stage {
     pub sum_qd: DVec3,
     /// The weighted sum of the stages' accelerations.
     pub sum_qdd: DVec3,
-    /// The free motion's displacement over the substep, and the rate it ended with.
-    pub dq: DVec3,
     /// The rate the free motion ended with.
     pub qd_free: DVec3,
+    /// The link's rotation at the free motion's end, where the constraint solver leaves its velocity (for
+    /// [`Tree::keep_momenta`]).
+    pub rot_free: DQuat,
 }
 
 /// A link's articulated-body quantities for the current substep (RBDA table 7.1).
@@ -184,6 +185,25 @@ pub struct Tree {
     pub still_time: f64,
     /// The free root's Runge-Kutta bookkeeping for the current substep.
     pub root_rk: RootStage,
+    /// Loop joints' and contacts' forces on its links held through the current substep's free motion, by link.
+    pub held: Vec<Held>,
+}
+
+/// A force on a link held through a substep's free motion (see `held.rs` in `kn-constraint`): a loop joint's at a
+/// point fixed in the link, so its moment turns with the link as a pin's does; a contact's through the link's centre
+/// of mass with its moment fixed in the world; a joint stop's or a gear mesh's on the link's joint coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Held {
+    /// The link.
+    pub link: usize,
+    /// The point it acts at, in the link's body frame.
+    pub local: DVec3,
+    /// The force (world).
+    pub force: DVec3,
+    /// A moment (world) added to the force's own.
+    pub moment: DVec3,
+    /// A generalized force on the link's joint, in its rates' axes.
+    pub tau: DVec3,
 }
 
 /// The free root's Runge-Kutta bookkeeping for one substep (centre-of-mass position and velocity, rotation and

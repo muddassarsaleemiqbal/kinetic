@@ -506,3 +506,57 @@ and the gear train 0.25 against 0.21 ms in both rounds, with the same bits.
 **Measuring notes.** A worktree built into the main target shares its units with the main checkout (cargo hashes
 workspace crates by their path relative to the root), so the after-build's debug stamp read the worktree's commit;
 the binary itself was the new one. Restore probed files with `touch` after `mv`.
+
+## 10. Core stress gate: the solver faults the stress scenes found (2026-12-10)
+
+Scene A of the stress gate (a crane-like machine: a telescopic boom, slings, a 200-link rope over sheaves, `kn-stress`)
+broke the solver in several ways. Each was reproduced by a failing test (`kn-physics`, `tests/found.rs` and
+`tests.rs`), then fixed:
+
+1. **Ball joints stored unnormalised rotations** (`topology.rs`): a 200-link rope's 23rd link no longer met its
+   frames. Test `a_long_rope_laid_at_an_angle_keeps_unit_rotations`.
+2. **Dependent loop rows** (four taut slings) made the dense block near singular: pivots of 1.6e-9 against their own
+   diagonal, impulses of 5e7 N·s, one sling carrying twice its share. Pivots below 1e-6 of their own diagonal are
+   now dropped and the answer is the least-norm one, by null vectors from the factors (`dense.rs`).
+3. **Blocks kept through a step's substeps** were wrong by the substep's motion: formed every substep now
+   (the 50-link chain with friction 13 % dearer).
+4. **Geometric stiffness of loops**: light links pulled through a loop swing for a whole substep as if slack
+   (Andrews, Teichmann and Kry 2017). Loop impulses are held as forces through the next free motion (`held.rs`), and
+   the step is split while `h √(T / (m L))` is large (`World::loop_frequency`, refined within a step). Test
+   `a_slung_load_holds_at_any_step` (240 Hz × 1 and 60 Hz × 4).
+5. **Silent faults**: a tree whose free motion went non-finite slept with no trace; now counted (`World::faults`).
+6. **Warm-start impulses across substep lengths**: contact, stop and mesh impulses were kept as raw impulses, so a
+   substep half as long pushed with twice the force; they are rescaled to each substep (`World::rescale_impulses`).
+7. **Contacts, stops and meshes on trees** (a chain sliding off a bar gained 1.9 kJ in 3 s, its free twin 1 MJ; a
+   cylinder's rod driven at 30 kN bounced off its stop in a three-step cycle):
+   - their impulses are held through the free motion like a loop's (a contact's moment fixed in the world, so a thin
+     link's spin does not carry it off the contact; stops and meshes as generalized forces on the joint);
+   - a tree's rows are built and solved at the free motion's end, where its velocities are, with each row's
+     position given the free motion's drift beyond `h J v` (`drift.rs`), instead of reading the end velocities
+     through the start's lever arms;
+   - after the position update the tree is given the joint rates that best keep each link's momentum
+     (`q̇ = M⁻¹ Jᵀ p`, `momentum.rs`): kinetic energy never rises there, and a spinning link keeps its angular
+     momentum through its turn;
+   - contact rows on trees are no longer position-projected: through a long chain's response one row's correction
+     swung the chain and the passes diverged.
+   Test `a_chain_sliding_off_a_bar_keeps_its_energy` (30 and 60 links, held and free: gain under 0.01 J; it gained
+   1.9 kJ and 1 MJ before).
+
+**Bench** (best of three, load 2.2-2.8; before from the same machine earlier today at 2.4-2.7):
+
+| Scene | Before | After |
+| --- | --- | --- |
+| 10,000 boxes, 4 layers | 0.82-0.85 ms | 0.82-0.84 ms |
+| 10,000 boxes (25×25×16) | 4.1 ms | 4.13-4.16 ms |
+| 50-link chain, released | 2.21-2.24 ms | 3.53-3.55 ms |
+| 50-link chain, friction | 4.41-4.45 ms | 5.59-5.63 ms |
+| 3-stage gear train | 0.208 ms | 0.253-0.262 ms |
+
+The bits of the box scenes are unchanged at 1 and 10 threads (pile 3ea861ffa1911d9c, lab 2713797fe955b7ba, tilted
+2bfa5aad34e3ba96). The trees pay two more articulated-body passes a substep (at the free motion's end, and the
+momentum response); the next lever is to reuse the momentum pass as the next substep's first stage.
+
+**Still open.** A rope of thin ball-jointed links over a flat-rimmed sheave walks off it: friction spins the links
+about their own axes (a ball joint has no twist stiffness), and a spinning link rolls along the sheave's axle. Real
+ropes resist twist and real sheaves are grooved; scene A models both. Scene A as a whole is unstable and about
+50 ms a step at one substep, against 0.25 ms (see the stress baseline).

@@ -93,10 +93,12 @@ impl World {
             moves: 0,
             jointed: Vec::new(),
             ignored: Vec::new(),
+            groups: Vec::new(),
             row_buffer: Vec::new(),
-            block_cache: (Vec::new(), Vec::new()),
             steps: 0,
             substeps_now,
+            faults: 0,
+            impulse_step: 0.0,
         }
     }
 
@@ -165,6 +167,26 @@ impl World {
             self.ignored.insert(at, pair);
         }
         self.contacts.retain(|a, b| (a, b) != pair);
+    }
+
+    /// Puts a body in a collision group: bodies in the same group (other than 0, no group) never touch each other.
+    /// A machine's parts that slide inside one another (a telescopic boom's nested sections, a cylinder's rod in
+    /// its barrel) are one group, as their shapes are solid where the real parts are hollow.
+    pub fn set_group(&mut self, body: BodyId, group: u32) {
+        if body.0 >= self.bodies.len() {
+            return;
+        }
+        if self.groups.len() <= body.0 {
+            self.groups.resize(body.0 + 1, 0);
+        }
+        if let Some(g) = self.groups.get_mut(body.0) {
+            *g = group;
+        }
+        if group != 0 {
+            let groups = &self.groups;
+            let same = |a: usize, b: usize| groups.get(a).zip(groups.get(b)).is_some_and(|(x, y)| x == y);
+            self.contacts.retain(|a, b| !same(a, b) || !(a == body.0 || b == body.0));
+        }
     }
 
     /// Sets a one-axis joint's drive as a straight line in its rate, held until changed: a torque
@@ -276,6 +298,18 @@ impl World {
         self.joints.get(joint.0).and_then(|j| j.stress)
     }
 
+    /// Whether a joint closes a loop (it is held by constraint rows, not a tree's coordinates).
+    #[must_use]
+    pub fn is_loop(&self, joint: JointId) -> bool {
+        self.joints.get(joint.0).is_some_and(|j| j.place == JointPlace::Loop)
+    }
+
+    /// Joints made, broken ones included.
+    #[must_use]
+    pub fn joint_count(&self) -> usize {
+        self.joints.len()
+    }
+
     /// Whether a joint has broken.
     #[must_use]
     pub fn is_broken(&self, joint: JointId) -> bool {
@@ -321,6 +355,14 @@ impl World {
     #[must_use]
     pub fn steps(&self) -> u64 {
         self.steps
+    }
+
+    /// How many times a tree's motion could not be integrated (its inertia singular, or its state no longer finite):
+    /// the tree was stopped where its substep started and put to sleep. Zero in a sound world; the stress gate's
+    /// scenes and fuzzer count it as a failure.
+    #[must_use]
+    pub fn faults(&self) -> u64 {
+        self.faults
     }
 
     /// The substeps the last step took: the settings' count, or more while something turned fast.

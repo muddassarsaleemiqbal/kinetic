@@ -1,0 +1,190 @@
+//! Faults the core stress gate's scenes and its fuzzer found, each kept as the failing test that reproduced it.
+
+use kn_math::{DQuat, DVec3};
+
+use crate::{BodyDesc, JointDesc, JointKind, Material, Pose, Shape, World};
+use kn_units::Meters;
+
+/// A joint's description at world point `at` with its x axis along world `axis`, from the bodies' poses now, as
+/// a builder places joints.
+fn desc_at(
+    world: &World,
+    kind: JointKind,
+    parent: crate::BodyId,
+    child: crate::BodyId,
+    at: DVec3,
+    axis: DVec3,
+) -> JointDesc {
+    let (pp, pc) = (world.pose(parent).unwrap(), world.pose(child).unwrap());
+    let frame = DQuat::from_rotation_arc(DVec3::X, axis.normalize());
+    let mut desc = JointDesc::new(kind, DVec3::ZERO, DVec3::ZERO, DVec3::X);
+    desc.anchor_parent = pp.inverse().transform_point(at);
+    desc.frame_parent = pp.rotation.inverse() * frame;
+    desc.anchor_child = pc.inverse().transform_point(at);
+    desc.frame_child = pc.rotation.inverse() * frame;
+    desc
+}
+
+/// A rope laid at 34° from a drum, 200 capsule links on ball joints, each joint placed from the bodies' poses as
+/// the stress scene's builder places them. Every link's rotation must stay a unit quaternion: each grafted ball
+/// joint stored the relative rotation of its frames unnormalised, so a link's pose carried its parent's rounding
+/// squared, and at the 23rd link the frames no longer met (`FramesApart`).
+#[test]
+fn a_long_rope_laid_at_an_angle_keeps_unit_rotations() {
+    let mut world = World::default();
+    let drum_at = DVec3::new(0.0, 3.0, 0.0);
+    let turn = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+    let drum_shape = Shape::Cylinder { half_length: Meters::new(0.4), radius: Meters::new(0.35) };
+    let ground = world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::ONE), Material::STEEL, Pose::IDENTITY));
+    let drum = world.add_body(&BodyDesc::dynamic(drum_shape, Material::STEEL, Pose::new(drum_at, turn)));
+    let hinge = desc_at(&world, JointKind::Hinge { limits: None }, ground, drum, drum_at, DVec3::Z);
+    world.add_joint(ground, drum, &hinge).unwrap();
+    let dir = DVec3::new(0.825_335_614_909_678_3, 0.564_642_473_395_035_4, 0.0);
+    let link_shape = Shape::Capsule { half_length: Meters::new(0.04), radius: Meters::new(0.02) };
+    let mut prev = drum;
+    let mut at = drum_at + DVec3::Y * 0.375;
+    for k in 0..200 {
+        let next = at + dir * 0.12;
+        let pose = Pose::new((at + next) * 0.5, DQuat::from_rotation_arc(DVec3::X, dir));
+        let link = world.add_body(&BodyDesc::dynamic(link_shape, Material::STEEL, pose));
+        let ball = desc_at(&world, JointKind::Ball, prev, link, at, dir);
+        assert!(world.add_joint(prev, link, &ball).is_ok(), "link {k}: the frames no longer meet");
+        let norm = world.pose(link).unwrap().rotation.length();
+        assert!((norm - 1.0).abs() < 1e-12, "link {k}: rotation's norm {norm}");
+        prev = link;
+        at = next;
+    }
+}
+
+/// A 576 kg concrete block hung by four slings of four 1 kg chain links from a 59 kg hook (fixed, or itself
+/// hung on a ball joint), stepped for four seconds at `hz` with `substeps`. Returns the most kinetic energy seen
+/// and the world's faults.
+fn slung_load(hook_fixed: bool, (hz, substeps): (u32, usize)) -> (f64, u64) {
+    let settings =
+        crate::Settings { step: kn_units::Seconds::new(1.0 / f64::from(hz)), substeps, ..crate::Settings::default() };
+    let mut world = World::new(settings);
+    let ground = Shape::cuboid(DVec3::new(20.0, 0.5, 20.0));
+    world.add_body(&BodyDesc::fixed(ground, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))));
+    let (load_top, under) = (DVec3::new(0.0, 1.8, 0.0), DVec3::new(0.0, 2.6, 0.0));
+    let hook_pose = Pose::at(under + DVec3::Y * 0.25);
+    let hook_shape = Shape::cuboid(DVec3::new(0.4, 0.5, 0.3));
+    let hook = if hook_fixed {
+        world.add_body(&BodyDesc::fixed(hook_shape, Material::STEEL, hook_pose))
+    } else {
+        let anchor_pose = Pose::at(under + DVec3::Y * 3.0);
+        let anchor = world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, anchor_pose));
+        let hook = world.add_body(&BodyDesc::dynamic(hook_shape, Material::STEEL, hook_pose));
+        let at = under + DVec3::Y * 0.5;
+        world.add_joint(anchor, hook, &desc_at(&world, JointKind::Ball, anchor, hook, at, DVec3::Y)).unwrap();
+        hook
+    };
+    let load_pose = Pose::at(load_top - DVec3::Y * 0.2);
+    let load =
+        world.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::new(1.0, 0.4, 0.6)), Material::CONCRETE, load_pose));
+    for (x, z) in [(-0.9, -0.5), (0.9, -0.5), (0.9, 0.5), (-0.9, 0.5)] {
+        let bottom = load_top + DVec3::new(x, 0.0, z);
+        let top = under + DVec3::new(x * 0.1, 0.0, z * 0.1);
+        let (mut prev, mut at) = (hook, top);
+        for k in 1..=4 {
+            let next = top + (bottom - top) * (f64::from(k) / 4.0);
+            let shape = Shape::Capsule { half_length: Meters::new(0.08), radius: Meters::new(0.015) };
+            let pose = Pose::new((at + next) * 0.5, DQuat::from_rotation_arc(DVec3::X, (next - at).normalize()));
+            let link = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, pose));
+            world.add_joint(prev, link, &desc_at(&world, JointKind::Ball, prev, link, at, next - at)).unwrap();
+            (prev, at) = (link, next);
+        }
+        // The first sling brings the block into the tree; the other three close loops on it.
+        world.add_joint(prev, load, &desc_at(&world, JointKind::Ball, prev, load, bottom, DVec3::Y)).unwrap();
+    }
+    let mut most: f64 = 0.0;
+    for _ in 0..4 * hz {
+        world.step();
+        let e = world.kinetic_energy().value();
+        most = if e.is_finite() { most.max(e) } else { f64::INFINITY };
+    }
+    (most, world.faults())
+}
+
+/// A block hung at rest on four slings must stay at rest: under 5.6 J, its energy falling 1 mm.
+///
+/// It blew up three ways. The four slings' loop rows are dependent (their tensions can balance with no net load),
+/// and the solver kept the last row, its pivot 1.6e-9 of its diagonal, so the impulses ran to 5e7 N·s along the
+/// self-stress. The rows' blocks were kept through a step's substeps, wrong by a substep's motion. And the light
+/// links swung for a whole substep as if slack under 1.4 kN, yanked back after it (the tension's geometric
+/// stiffness left out), unstable below 720 Hz. The dependent rows are dropped by their own diagonals and the least
+/// answer taken, blocks are formed every substep, the loops' forces are held through the free motion, and the
+/// substeps follow the tension's frequency.
+#[test]
+fn a_slung_load_holds_at_any_step() {
+    for (fixed, timing) in [(false, (240, 1)), (true, (60, 4))] {
+        let (most, faults) = slung_load(fixed, timing);
+        assert!(most < 5.6, "hook fixed {fixed}, {timing:?}: {most:.3e} J");
+        assert_eq!(faults, 0, "hook fixed {fixed}, {timing:?}");
+    }
+}
+
+/// A rope of `links` capsule links over a free sheave: one end ball-jointed to a fixed drum's rim, the other
+/// hanging `drop` metres with a `load` kg block on it. Returns the most kinetic energy over `seconds` at 240 Hz,
+/// one substep, and the faults.
+/// A free chain of `links` steel links (12 cm, 2 cm radius, ball-jointed) laid straight across a fixed 0.45 m bar
+/// and let go, or held at one end (`anchored`). Returns the most energy, kinetic and potential, gained over
+/// `seconds` at 240 Hz, one substep a step.
+fn chain_on_bar(links: u32, seconds: u32, anchored: bool) -> f64 {
+    let settings =
+        crate::Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps: 1, ..crate::Settings::default() };
+    let mut world = World::new(settings);
+    let along_z = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+    let bar = Shape::Capsule { half_length: Meters::new(0.5), radius: Meters::new(0.45) };
+    world.add_body(&BodyDesc::fixed(bar, Material::STEEL, Pose::new(DVec3::new(0.0, 5.0, 0.0), along_z)));
+    let pitch = 0.12;
+    let y = 5.0 + 0.45 + 0.021;
+    let x0 = -pitch * f64::from(links) / 2.0;
+    let mut prev: Option<(crate::BodyId, DVec3)> = None;
+    if anchored {
+        let post = Shape::cuboid(DVec3::splat(0.05));
+        let a = world.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(DVec3::new(x0 - 0.05, y, 0.0))));
+        prev = Some((a, DVec3::new(x0, y, 0.0)));
+    }
+    let mut chain = Vec::new();
+    for i in 0..links {
+        let a = DVec3::new(x0 + pitch * f64::from(i), y, 0.0);
+        let shape = Shape::Capsule { half_length: Meters::new((pitch - 0.04) / 2.0), radius: Meters::new(0.02) };
+        let link = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(a + DVec3::X * pitch / 2.0)));
+        if let Some((p, at)) = prev {
+            world.add_joint(p, link, &desc_at(&world, JointKind::Ball, p, link, at, DVec3::X)).unwrap();
+        }
+        prev = Some((link, a + DVec3::X * pitch));
+        chain.push(link);
+    }
+    let energy = |world: &World| -> f64 {
+        let pe: f64 = chain
+            .iter()
+            .map(|&b| {
+                let m = crate::MassProperties::of(&world.shape(b).unwrap(), &world.material(b).unwrap()).mass.value();
+                m * 9.80665 * world.pose(b).unwrap().position.y
+            })
+            .sum();
+        world.kinetic_energy().value() + pe
+    };
+    let e0 = energy(&world);
+    let mut most = f64::NEG_INFINITY;
+    for _ in 0..seconds * 240 {
+        world.step();
+        let gained = energy(&world) - e0;
+        most = if gained.is_finite() { most.max(gained) } else { f64::INFINITY };
+    }
+    most
+}
+
+/// A chain sliding off a bar, its links' contacts pressed by its own tension, may lose energy to its contacts but
+/// never gain it. A 60-link chain gained 1.9 kJ in 3 s, and its free twin 1 MJ, when the contacts' rows read the
+/// free motion's end velocities through the substep start's lever arms and projected positions through its
+/// response there; holding the contacts' forces through the free motion, solving at its end and keeping the links'
+/// momenta through the position update, it loses energy, as a frictional chain does. Tolerance 0.01 J.
+#[test]
+fn a_chain_sliding_off_a_bar_keeps_its_energy() {
+    for (links, anchored) in [(30, true), (60, true), (60, false)] {
+        let gained = chain_on_bar(links, 3, anchored);
+        assert!(gained < 0.01, "{links} links (anchored {anchored}) gained {gained} J");
+    }
+}

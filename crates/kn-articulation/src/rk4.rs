@@ -10,7 +10,7 @@
 use kn_math::{DQuat, DVec3};
 
 use super::kinematics::{parent_frame, parent_pose};
-use super::{JointPos, LinkDynamics, Parent, RootStage, Tree};
+use super::{JointPos, RootStage, Tree};
 use kn_body::Pose;
 use kn_body::Sv;
 
@@ -28,17 +28,6 @@ fn moved(q: JointPos, d: DVec3) -> JointPos {
         JointPos::Angle(a) => JointPos::Angle(a + d.x),
         JointPos::Travel(t) => JointPos::Travel(t + d.x),
         JointPos::Rot(r) => JointPos::Rot((DQuat::from_scaled_axis(d) * r).normalize()),
-    }
-}
-
-/// The displacement taking `from` to `to`, the inverse of [`moved`].
-fn displacement(from: JointPos, to: JointPos) -> DVec3 {
-    match (from, to) {
-        (JointPos::Angle(a), JointPos::Angle(b)) | (JointPos::Travel(a), JointPos::Travel(b)) => {
-            DVec3::new(b - a, 0.0, 0.0)
-        }
-        (JointPos::Rot(a), JointPos::Rot(b)) => kn_math::rotation_vector(b * a.inverse()),
-        _ => DVec3::ZERO,
     }
 }
 
@@ -103,9 +92,9 @@ impl Tree {
         if dt * 1.5 >= left { left } else { dt }
     }
 
-    /// One Runge-Kutta step of `h` from the current state, leaving the tree at the end state. Returns the
-    /// articulated quantities of the start configuration, or `None` if the inertia was singular.
-    fn rk4_step(&mut self, statics: &[Pose], g: DVec3, h: f64) -> Option<Vec<LinkDynamics>> {
+    /// One Runge-Kutta step of `h` from the current state, leaving the tree at the end state. Returns `false` if
+    /// the inertia was singular.
+    fn rk4_step(&mut self, statics: &[Pose], g: DVec3, h: f64) -> bool {
         for l in &mut self.links {
             l.rk.q0 = Some(l.q);
             l.rk.qd0 = l.qd;
@@ -117,7 +106,6 @@ impl Tree {
             RootStage { start: self.root_rk.start, pose0, w0: self.root_w, v0: self.root_v, ..Default::default() };
         let mut rates = vec![(DVec3::ZERO, DVec3::ZERO); self.links.len()];
         let mut root = (DVec3::ZERO, DVec3::ZERO, DVec3::ZERO, DVec3::ZERO);
-        let mut start = Vec::new();
         for (k, &(c, weight)) in STAGES.iter().enumerate() {
             // The stage's displacement in the Lie algebra, for the Munthe-Kaas correction below.
             let theta: Vec<DVec3> = rates.iter().map(|r| r.0 * (c * h)).collect();
@@ -126,10 +114,7 @@ impl Tree {
                 self.stage_state(statics, c * h, &rates, root);
             }
             if !self.articulated_body(statics, g, h) {
-                return None;
-            }
-            if k == 0 {
-                start = self.links.iter().map(|l| l.dyn_).collect();
+                return false;
             }
             // A ball's rotation rate in its parent frame's axes: dR/dt = [R_p⁻¹ ω] R.
             let rot = self.parent_rotations(statics);
@@ -164,13 +149,12 @@ impl Tree {
             self.root_v = rs.v0 + rs.sum_a * h;
         }
         self.forward_kinematics(statics);
-        Some(start)
+        true
     }
 
-    /// Integrates the smooth dynamics over `h`, leaving the tree at the substep's start configuration with the
-    /// end velocities, the articulated quantities of the start configuration (for the constraint solver), and
-    /// the free motion's displacement kept for [`Tree::integrate_positions`]. Returns `false` if the inertia was
-    /// singular.
+    /// Integrates the smooth dynamics over `h`, leaving the tree at the free motion's end with its velocities and
+    /// the articulated quantities there (for the constraint solver, whose rows are built there too), the start kept
+    /// for [`Tree::restore_start`]. Returns `false` if the inertia was singular.
     pub fn integrate_free(&mut self, statics: &[Pose], g: DVec3, h: f64) -> bool {
         if self.is_lone() {
             return self.integrate_lone(g, h);
@@ -179,39 +163,26 @@ impl Tree {
             l.rk.start = Some(l.q);
         }
         self.root_rk.start = self.links.first().map_or(Pose::IDENTITY, |l| l.pose);
-        let mut first = None;
         let mut left = h;
         while left > 0.0 {
             let dt = self.step_length(h, left);
-            let Some(d) = self.rk4_step(statics, g, dt) else { return false };
-            if !self.links.iter().all(|l| l.qd.is_finite()) {
+            if !self.rk4_step(statics, g, dt) || !self.links.iter().all(|l| l.qd.is_finite()) {
                 return false;
             }
-            first.get_or_insert(d);
             left -= dt;
         }
-        let first = first.unwrap_or_default();
-        for (l, d) in self.links.iter_mut().zip(first) {
-            if let Some(s) = l.rk.start {
-                l.rk.dq = displacement(s, l.q);
-                l.q = s;
-            }
+        for l in &mut self.links {
             l.rk.qd_free = l.qd;
-            l.dyn_ = d;
-        }
-        let start = self.root_rk.start;
-        if self.is_free()
-            && let Some(r) = self.links.first_mut()
-            && r.parent == Parent::Free
-        {
-            self.root_rk.dx = r.pose.position - start.position;
-            self.root_rk.dth = kn_math::rotation_vector(r.pose.rotation * start.rotation.inverse());
-            r.pose = start;
+            l.rk.rot_free = l.pose.rotation;
         }
         self.root_rk.w_free = self.root_w;
         self.root_rk.v_free = self.root_v;
-        self.forward_kinematics(statics);
-        self.root_sv = Sv::new(self.root_w, self.root_v);
+        // The rows are solved here, at the free motion's end, where these velocities are: read through the start's
+        // lever arms they were not the links' velocities, and on a whipping chain the rows drove the wrong ones to
+        // zero (`kn-physics` test `a_chain_sliding_off_a_bar_keeps_its_energy`).
+        if !self.articulated_body(statics, g, h) {
+            return false;
+        }
         self.refresh_velocities();
         true
     }
@@ -232,28 +203,33 @@ impl Tree {
         self.forward_kinematics(statics);
     }
 
-    /// Moves the joints and the free root by the free motion's displacement plus what the rows' impulses changed
+    /// Moves the joints and the free root on from the free motion's end by what the rows' impulses changed
     /// (`h Δv`), then the link poses.
     pub fn integrate_positions(&mut self, statics: &[Pose], h: f64) {
-        if self.is_free() {
-            let rs = self.root_rk;
-            self.root_w = self.root_sv.ang;
-            self.root_v = self.root_sv.lin;
+        self.root_w = self.root_sv.ang;
+        self.root_v = self.root_sv.lin;
+        let rs = self.root_rk;
+        if self.is_lone() {
             if let Some(root) = self.links.first_mut() {
                 root.pose.position = rs.start.position + rs.dx + (self.root_v - rs.v_free) * h;
                 let turn = rs.dth + (self.root_w - rs.w_free) * h;
                 root.pose.rotation = (DQuat::from_scaled_axis(turn) * rs.start.rotation).normalize();
             }
-        }
-        if self.is_lone() {
             return;
+        }
+        if self.is_free()
+            && let Some(root) = self.links.first_mut()
+        {
+            root.pose.position += (self.root_v - rs.v_free) * h;
+            let turn = (self.root_w - rs.w_free) * h;
+            root.pose.rotation = (DQuat::from_scaled_axis(turn) * root.pose.rotation).normalize();
         }
         let rot = self.parent_rotations(statics);
         for (l, r) in self.links.iter_mut().zip(&rot) {
-            if let Some(s) = l.rk.start {
+            if l.rk.start.is_some() {
                 let fix = (l.qd - l.rk.qd_free) * h;
-                let fix = if matches!(s, JointPos::Rot(_)) { r.inverse() * fix } else { fix };
-                l.q = moved(s, l.rk.dq + fix);
+                let fix = if matches!(l.q, JointPos::Rot(_)) { r.inverse() * fix } else { fix };
+                l.q = moved(l.q, fix);
             }
         }
         self.forward_kinematics(statics);

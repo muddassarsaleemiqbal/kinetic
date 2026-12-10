@@ -1,5 +1,6 @@
 //! The packed solver's state and its part of each substep, run colour by colour on the thread pool.
 
+use kn_math::DVec3;
 use rayon::prelude::*;
 
 use super::STILL;
@@ -81,6 +82,11 @@ impl Clone for Lone {
 impl Lone {
     fn body(&self, i: usize) -> Option<(&BodyState, &BodyMass, usize)> {
         Some((self.state.get(i)?, self.mass.get(i)?, *self.trees.get(i)?))
+    }
+
+    /// Packed body `i`'s free motion's drift over `h` beyond its velocities ([`BodyMass::drift`]).
+    pub(crate) fn body_drift(&self, i: u32, h: f64) -> Option<(DVec3, DVec3)> {
+        self.mass.get(usize::try_from(i).ok()?).map(|m| m.drift(h))
     }
 }
 

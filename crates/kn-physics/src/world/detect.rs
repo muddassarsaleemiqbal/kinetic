@@ -15,7 +15,7 @@ impl World {
         let dt = world.settings.step.value();
         phase("broad.bounds", || broad.refresh(&mut now, &world.bodies, world.moves, dt, |b| world.now_of(b)));
         self.now = now;
-        let pairs = broad.pairs(&self.now, &self.jointed, &self.ignored);
+        let pairs = broad.pairs(&self.now, &self.jointed, &self.ignored, &self.groups);
         self.broad = broad;
         pairs
     }

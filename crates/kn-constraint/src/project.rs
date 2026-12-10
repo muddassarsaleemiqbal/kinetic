@@ -14,7 +14,8 @@
 //! alone, so the slider read travel that never happened, and the pin opened 4.9 mm under the boom's 13 kN, its
 //! softness scaled by the light rod's mass (issue #14).
 
-use super::block::{Block, REGULARISE, at, solve_dense};
+use super::block::{Block, REGULARISE};
+use super::dense::{at, solve_symmetric};
 use super::rows::{Kind, Owner, Row, Side, rotation_error};
 use crate::Scene;
 use kn_articulation::JointKind;
@@ -124,6 +125,10 @@ impl Scene<'_> {
             .enumerate()
             .skip(first)
             .filter(|(_, r)| r.mass > 0.0)
+            // A row touching a tree that holds forces has its free motion's drift in its biased pass (`drift.rs`);
+            // projected through a long chain's response, one row's correction swung the rest of the chain, and the
+            // passes diverged.
+            .filter(|(_, r)| !Self::row_trees(r).into_iter().flatten().any(|t| self.holds(t)))
             .filter_map(|(i, r)| match r.kind {
                 Kind::Normal { .. } => self.row_target(r, h).map(|t| (i, t)),
                 Kind::Friction { normal, mu, .. } => {
@@ -178,7 +183,7 @@ impl Scene<'_> {
                 }
             }
         }
-        if !solve_dense(&mut sub, &mut y, f) {
+        if !solve_symmetric(&mut sub, &mut y, f) {
             return;
         }
         for ((_, row, _), &yk) in active.iter().zip(&y) {

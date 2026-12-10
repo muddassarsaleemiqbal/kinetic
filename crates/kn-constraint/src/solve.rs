@@ -151,10 +151,24 @@ impl Scene<'_> {
     }
 
     /// Applies every row's kept impulse.
+    /// A row held through the free motion (a loop joint's linear row, a contact's) skips the trees that held it (`held.rs`).
     pub(crate) fn warm_start(&mut self, rows: &[Row]) {
         for row in rows {
-            if row.lambda != 0.0 {
+            if row.lambda == 0.0 {
+                continue;
+            }
+            if row.held == 0.0 || !Self::row_trees(row).into_iter().flatten().any(|t| self.holds(t)) {
                 self.apply_row(row, row.lambda);
+                continue;
+            }
+            for tree in Self::row_trees(row).into_iter().flatten() {
+                if self.applied_in_free_motion(row, tree) {
+                    continue;
+                }
+                let (sources, n) = Self::sources(&row.sides, tree, row.lambda);
+                if let (Some(t), Some(src)) = (self.trees.get_mut(tree), sources.get(..n)) {
+                    t.apply(src);
+                }
             }
         }
     }
@@ -183,7 +197,9 @@ impl Scene<'_> {
             let v = self.row_velocity(row);
             let new = match row.kind {
                 Kind::Normal { .. } => {
-                    let (s, ..) = self.separation(&row.kind);
+                    // The biased pass reads where the row was built, with its drift; the relaxing one reads the
+                    // positions already moved.
+                    let s = if bias { row.c } else { self.separation(&row.kind).0 };
                     let (b, soft) = speculative(s, h, bias, contact);
                     let d = -row.mass * soft.mass_scale * (v + b) - soft.impulse_scale * row.lambda;
                     max(row.lambda + d, 0.0)
@@ -212,6 +228,7 @@ impl Scene<'_> {
 
     /// Keeps each row's impulse for the next substep and step.
     pub(crate) fn store_impulses(&mut self, rows: &[Row]) {
+        let h = self.substep();
         for row in rows {
             match row.owner {
                 Owner::Contact { point, axis } => {
@@ -227,8 +244,16 @@ impl Scene<'_> {
                     }
                 }
                 Owner::Loop { joint, row: r } => {
-                    if let Some(slot) = self.joints.get_mut(joint).and_then(|j| j.lambda.get_mut(r)) {
-                        *slot = row.lambda;
+                    if let Some(j) = self.joints.get_mut(joint) {
+                        if let Some(slot) = j.lambda.get_mut(r) {
+                            *slot = row.lambda;
+                        }
+                        j.lambda_step = h;
+                        if r == 0 {
+                            j.loop_mass = row.mass;
+                        } else if r < 3 {
+                            j.loop_mass = kn_math::det::min(j.loop_mass, row.mass);
+                        }
                     }
                 }
                 Owner::Limit { joint, upper } => {

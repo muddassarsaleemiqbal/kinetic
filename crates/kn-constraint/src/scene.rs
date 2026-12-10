@@ -6,9 +6,8 @@ use kn_body::{BodyEntry, Place, Pose};
 use kn_contact::ContactSet;
 
 use crate::Settings;
-use crate::block::Block;
 use crate::lone::Lone;
-use crate::rows::{Owner, Row};
+use crate::rows::Row;
 
 /// A world as the constraint solvers see it: the world (`kn-physics`) lends its parts for each pass.
 pub struct Scene<'a> {
@@ -32,8 +31,8 @@ pub struct Scene<'a> {
     pub lone: &'a mut Lone,
     /// The constraint rows' buffer, reused every substep.
     pub row_buffer: &'a mut Vec<Row>,
-    /// The joint rows' owners and blocks, kept through a step's substeps.
-    pub block_cache: &'a mut (Vec<Owner>, Vec<Block>),
+    /// Trees whose motion could not be integrated, counted.
+    pub faults: &'a mut u64,
 }
 
 /// A body's current pose (static or link), from a world's bodies, statics and trees.

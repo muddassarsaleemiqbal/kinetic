@@ -5,6 +5,8 @@ use kn_units::{Meters, NewtonMeters};
 
 use crate::*;
 
+mod found;
+
 fn ground(w: &mut World) -> BodyId {
     let shape = Shape::cuboid(DVec3::new(100.0, 1.0, 100.0));
     w.add_body(&BodyDesc::fixed(shape, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))))

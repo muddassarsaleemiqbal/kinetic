@@ -24,8 +24,10 @@ impl Scene<'_> {
         }
         let g = self.settings.gravity;
         let statics = self.statics;
+        self.hold_forces(h);
         let drives = drives(self.joints);
         let general = &self.lone.general_trees;
+        let faults = core::sync::atomic::AtomicU64::new(0);
         self.trees.par_iter_mut().enumerate().with_min_len(TREE_CHUNK).for_each(|(ti, t)| {
             if general.binary_search(&ti).is_err() || t.asleep || t.links.is_empty() {
                 return;
@@ -39,11 +41,13 @@ impl Scene<'_> {
                 l.dyn_.drive_damping = damping;
             }
             if !t.integrate_free(statics, g, h) {
-                // A singular inertia or a motion too fast to integrate: the tree stops where it started.
+                // A singular inertia or a state no longer finite: the tree stops where it started, counted.
                 t.restore_start(statics);
                 sleep(t);
+                faults.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             }
         });
+        *self.faults += faults.into_inner();
     }
 
     /// One substep. The packed solver (lone bodies' contacts) and the general one (every other row) take turns in
@@ -58,7 +62,7 @@ impl Scene<'_> {
         for row in &mut rows {
             self.prepare_row(row);
         }
-        let blocks = self.blocks_for(&rows, first);
+        let blocks = self.blocks_for(&rows);
         self.lone_begin(first);
         self.lone_hand_out(true);
         self.warm_start(&rows);
@@ -89,44 +93,51 @@ impl Scene<'_> {
                 t.root_v = t.root_sv.lin;
             }
         }
-        self.store_impulses(&rows);
+        let (statics, g) = (self.statics, self.settings.gravity);
+        for &ti in &self.lone.general_trees {
+            if let Some(t) = self.trees.get_mut(ti)
+                && !t.asleep
+            {
+                t.keep_momenta(statics, g);
+            }
+        }
+        // Before the impulses are stored: the loop joints still hold what this substep's free motion applied.
         if last {
             self.record_impulses(&rows);
         }
+        self.store_impulses(&rows);
         *self.row_buffer = rows;
-        self.block_cache.1 = blocks;
     }
 
-    /// The joint rows' blocks: formed on the step's first substep and kept through its others while the same
-    /// joint rows stand, as the contacts keep their masses for the step (`lone/constraint.rs`, Box2D v3).
-    /// The impulses are still applied through the trees' true responses, so a block whose matrix has aged by a
-    /// substep's motion misses by that change times its impulse's, which the position projection takes out; and
-    /// forming it was most of a 50-link chain's dry friction (150 rows, 150 tree passes a substep).
-    fn blocks_for(&mut self, rows: &[Row], first: bool) -> Vec<Block> {
-        let count = first_contact(rows);
-        let owners: Vec<Owner> = rows.iter().take(count).map(|r| r.owner).collect();
-        let (kept_owners, kept) = core::mem::take(self.block_cache);
-        if !first && kept_owners == owners {
-            self.block_cache.0 = kept_owners;
-            return kept;
-        }
-        self.block_cache.0 = owners;
-        self.joint_blocks(rows, count)
+    /// The joint rows' blocks, formed every substep. They were once kept through a step's substeps while the same
+    /// joint rows stood, the impulses applied through the trees' true responses; but a block aged by a substep's
+    /// motion is wrong by that motion times its impulses, and near a dependent set of rows (four taut slings) it
+    /// carried a 576 kg block's slings off at 30 rad/s within two substeps (`kn-physics` test
+    /// `a_slung_load_holds_at_any_step`). Forming them costs a 50-link chain with dry friction 13 % more.
+    fn blocks_for(&mut self, rows: &[Row]) -> Vec<Block> {
+        self.joint_blocks(rows, first_contact(rows))
     }
 
-    /// Adds the last substep's row impulses to the links and joints they acted on.
+    /// Adds the last substep's row impulses to the links and joints they acted on. A force held through the
+    /// free motion (a loop joint's, a contact's) is already in its links' bias forces (`held.rs`), so only the rest
+    /// is added there.
     fn record_impulses(&mut self, rows: &[Row]) {
         for row in rows {
             for s in &row.sides {
                 match *s {
                     Side::Body { tree, link, j } => {
+                        let lambda =
+                            if self.applied_in_free_motion(row, tree) { row.lambda - row.held } else { row.lambda };
                         if let Some(l) = self.trees.get_mut(tree).and_then(|t| t.links.get_mut(link)) {
-                            l.dyn_.impulse += j * row.lambda;
+                            l.dyn_.impulse += j * lambda;
                         }
                     }
                     Side::Dof { tree, link, j } => {
+                        let lambda =
+                            if self.applied_in_free_motion(row, tree) { row.lambda - row.held } else { row.lambda };
                         if let Some(l) = self.trees.get_mut(tree).and_then(|t| t.links.get_mut(link)) {
-                            l.dyn_.joint_impulse += j * row.lambda;
+                            // The mesh's whole load: its held part is in the joint's generalized force too.
+                            l.dyn_.joint_impulse += j * lambda;
                             if matches!(row.owner, Owner::Coupling(_)) {
                                 l.dyn_.mesh_impulse += j * row.lambda;
                             }

@@ -41,6 +41,10 @@ pub struct JointEntry {
     pub stress: Option<Stress>,
     /// A loop joint's accumulated row impulses (3 linear, then up to 3 angular), kept across substeps.
     pub lambda: [f64; 6],
+    /// The substep's length those impulses were gathered over, in seconds (0 before any).
+    pub lambda_step: f64,
+    /// A loop joint's least effective mass along its linear rows over the last substep, in kg (0 before any).
+    pub loop_mass: f64,
     /// A generalized drive force on the joint (a motor's torque), held until changed.
     pub drive: f64,
     /// The drive's fall per unit of joint rate (N·m·s/rad or N·s/m), solved implicitly.
