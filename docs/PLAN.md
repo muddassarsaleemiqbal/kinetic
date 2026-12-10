@@ -6,7 +6,7 @@ The owner's brief: the same game, rebuilt from scratch, far better in every way.
 the best looking and the fastest, with building and playing both better and a much bigger, better map. It must be
 built so that it does not repeat the first game's mistakes.
 
-This plan has seventeen parts:
+This plan has eighteen parts:
 1. What the first game taught us (the mistakes, with evidence).
 2. The rules that prevent each one.
 3. "1000x better", made measurable.
@@ -24,6 +24,7 @@ This plan has seventeen parts:
 15. Parts: the best possible design.
 16. The body designer: free-flowing, curved bodies made in the game.
 17. The core stress gate: the biggest creations, at full speed, before anything else.
+18. A huge catalogue where everything is shaped in the game.
 
 ---
 
@@ -1128,4 +1129,87 @@ sound synthesis; in-game computers; the world, traffic and infrastructure; gamep
   8. the person's body;
   9. level of detail.
 - **Before Phase 2:** the whole gate is run once more across the entire core.
+
+---
+
+## 18. A huge catalogue where everything is shaped in the game (owner, 2026-12-10)
+
+The owner's words: "The parts catalogue needs to be huge, and 1000x better than the previous game. Each part should
+be thought ahead and polished to the max, bug-free in every way: meshes, connecting with each other. The original
+game had so many weird parts, and for each new vehicle we were adding new parts. For example, if there is a window,
+you should be able to design custom windows that can be stretched, instead of Blender."
+
+This builds on the parts standard (section 15) and the body designer (section 16).
+
+### 18.1 No part is ever made for one vehicle
+
+- **The rule:** if a vehicle needs something the catalogue lacks, an existing family gains a parameter, or a new
+  general family is designed for every vehicle that could use it. A part for one vehicle cannot be added.
+- **One family, every vehicle:** a pickup's window and a bus's window are the same family. A crane's boom and a
+  bridge's girder are the same structural families.
+- **Proof:** the ready-builts are made only from families, and each family is used by several of them.
+
+### 18.2 Everything is shaped, nothing is a fixed mesh
+
+A part is never a scaled mesh. Changing a parameter regenerates it, and its features stay real: bolt spacing,
+hinges, ribs and fins repeat at their real pitch, wall thicknesses stay real, and fasteners keep their size.
+Examples:
+- **Windows:**
+  - any outline, on a flat or curved surface (drawn on a body, section 16);
+  - glass: laminated or toughened, with a thickness and a tint;
+  - frame and seal profiles;
+  - how it opens: fixed, sliding, hinged, drop-down with a regulator, pop-out.
+  - Heating elements, wipers and washers are parts on it.
+- **Doors and hatches:** any outline cut from a body, with hinges, latches, handles, checks, seals and regulators.
+- **Tanks:** any shape fitted to the space, with baffles, fillers, sender units and drains; liquids slosh.
+- **Structure:** plates of any outline and bend, brackets, gussets, frames and cross-members cut and welded as drawn.
+- **Lamps:** any lens outline and housing around standard emitters (bulbs and LEDs), lit by their own current.
+- **Grilles and vents:** any outline with a chosen pattern.
+- **Splines:** ducts and exhausts drawn as splines with real bends.
+- **People's parts:** steps, ladders and handrails sized to the person (section 12.3).
+- **Interiors:** seats, dashboards and trim shaped in the body designer.
+
+### 18.3 Huge, by covering reality
+
+- **Size from parameters:** "huge" comes from families that each cover their part's full real range: every beam
+  profile, every cable size, an engine from 2 cylinders to a V12. It never comes from thousands of one-off meshes.
+- **Targets:**
+  - about 150 families in Phase 2;
+  - 300 or more by release;
+  - a large library of ready sub-assemblies: engine packs, corners, cabs, cooling packs, battery boxes.
+- **Coverage check:** every real vehicle class in the plan (cars, trucks, cranes, excavators, gensets, helicopters,
+  aircraft, boats, trains) can be built from the catalogue.
+
+### 18.4 Polished and bug-free: the family validator
+
+Every family is checked across its whole parameter space, at its corners and at thousands of random points, by one
+automatic validator:
+- **Meshes:**
+  - watertight and manifold, with no self-intersections;
+  - bevels and fillets that never invert at small sizes;
+  - correct normals, tangents and UVs;
+  - consistent detail levels.
+- **Collision:** within the stated tolerance of the drawn mesh.
+- **Mass:** positive inertia, matching the geometry and materials.
+- **Connections:**
+  - each lies on the surface, facing the right way;
+  - compatible connections mate exactly, with no gap and no overlap;
+  - incompatible ones refuse.
+- **Physics:** the behaviour components stay stable over the whole range. There is no setting that explodes.
+
+The validator runs on every changed family in CI and on the whole catalogue at each phase gate. In a **parts lab**,
+the agent player then:
+- stretches every family through its range;
+- connects families together;
+- looks at each beside reference photographs of real components.
+
+It files anything weird.
+
+### 18.5 In the roadmap
+
+- **Phase 2, first:** the parts standard, the connection system, the material library, the family validator and the
+  parts lab.
+- **Then the families:** one design sheet at a time (15.2, point 10), each passing the validator and the agent
+  player before the next.
+- **The order holds:** the catalogue starts only after the core is solid (section 17).
 
