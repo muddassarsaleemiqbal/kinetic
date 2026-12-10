@@ -105,6 +105,8 @@ pub(crate) struct LinkDynamics {
     pub(crate) armature: f64,
     /// A motor's generalized force on the joint (first coordinate).
     pub(crate) drive: f64,
+    /// The drive's fall in force per unit of joint rate, solved implicitly (`docs/decisions.md`, entry 4).
+    pub(crate) drive_damping: f64,
     pub(crate) uu: DVec3,
     pub(crate) a: Sv,
     pub(crate) qdd: DVec3,
@@ -137,6 +139,7 @@ impl Default for LinkDynamics {
             tau: DVec3::ZERO,
             armature: 0.0,
             drive: 0.0,
+            drive_damping: 0.0,
             uu: DVec3::ZERO,
             a: Sv::ZERO,
             qdd: DVec3::ZERO,

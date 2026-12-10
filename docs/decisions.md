@@ -97,3 +97,58 @@ test against a hand value:
 | 50-link chain released | 3.8 ms | 22 ms |
 | 50-link chain, 0.05 N·m friction per joint | 8.0 ms | 34 ms |
 | Three-stage gear train | 0.28 ms | 2.6 ms |
+
+## 4. One network solver, and how it is coupled to the multibody solver (2026-12-10)
+
+**The solver** (`crates/kn-net`, plan section 5.2): one sparse nodal solver for every domain. Every element reports
+its terminal flows and their Jacobian through one trait; the solver forms the Newton companion stamp from them
+(Ho, Ruehli & Brennan 1975) and owns conservation at the nodes. Every source carries its own impedance (a battery's
+internal resistance, a generator's sub-transient reactance, a pump's leakage), so the matrix stays a nodal
+admittance matrix: diagonally dominant by columns, factorised by LU without pivoting in a minimum-degree order
+found once per topology (Tinney & Walker 1967); only the numbers are refactorised. Newton's method has a
+backtracking line search and a convergence report. `Network<f64>` serves DC, hydraulics, fuel, coolant and heat;
+`Network<Complex>` serves three-phase AC phasors, phase by phase (unbalance, neutral and earth solved as they are).
+A per-domain `gmin` shunt keeps an isolated node solvable: a single 1e-12 for every domain was a real 5 L/min leak at
+54 bar in hydraulic units, found by the conservation test, so fluids use 1e-20 m³/(s·Pa).
+
+**The coupling.** Motors, pumps, generators and cylinders have mechanical ports. Each step:
+1. the network is solved at the joints' present rates;
+2. each port's rate is nudged and the change in every potential found by one back-substitution with the step's
+   own factorisation, giving the port's damping `c = −∂effort/∂rate` (a DC motor's `k²/R`, a cylinder's
+   `A²/(G + C/Δt)`);
+3. the multibody solver applies `effort − c (ω − ω₀)` as a joint drive with the damping solved implicitly in every
+   substep (`kn_physics::Drive`, new): stable at any stiffness (test: `c h / J` = 106 settles without overshoot);
+4. the potentials are moved along the same line to the joint's actual mean rate over the step, Newton finishes
+   them where the network is nonlinear, and the elements commit.
+
+This replaces the physics lab's motor torque set once per step from the last speed (an explicit drive) with a
+speed-dependent drive solved implicitly: the Phase 1a motor-oscillation item is answered for every port.
+
+**The step must be 1/240 s or finer.** At 1/60 s a stiff hydraulic circuit (a 50 mm cylinder with 0.15 L chambers,
+hydraulic stiffness about 2.6e7 N/m on a 200 kg rod, `ω Δt` = 6) either kept a commit error of up to 60 % of the
+pump's flow for a step (committing along the line only) or rang (finishing with Newton). At 1/240 s with Newton's
+finish, every commit conserved flow to 1e-14 m³/s and the rod's speed was smooth through extension, the relief and
+an overrunning retraction. The networks lab steps its world at 240 Hz with one substep (the same physics cost as
+60 Hz with four).
+
+**Cavitation.** Below zero gauge pressure a chamber's compliance grows as `1 − 2p/p_s` (`p_s` = 0.1 bar): oil cannot
+hold tension, and a rod end emptied by an overrunning load bottoms out near −1 bar. An exponential law was steeper
+and made the linear step overshoot.
+
+**The tests** (`crates/kn-net/src/tests`), against hand values:
+
+| Test | Solver | Hand | Tolerance |
+|---|---|---|---|
+| 55 W lamp on a 12 V battery through a 10 A blade fuse | 4.7118 A | 4.712 A | 0.5 % |
+| 0.5 Ω fault: fuse blows (ISO 8820-3 law from the lamp's heat) | in the step ending 0.333 s | 0.318 s | the step |
+| DC motor stall torque `k E / R` | 3.028568 N·m | 3.028571 N·m | 0.01 % |
+| DC motor no-load speed `E / k`, flywheel through the port | 254.399 rad/s | 254.4 rad/s | 0.1 % |
+| Bolted three-phase fault, IEC 60909-0 | 2,300.94 A | 2,300.94 A | 0.5 % |
+| Line-to-earth fault through a Dyn11 transformer | 2,951.95 A | 2,951.96 A | 0.5 % |
+| Magnetic trip on both faults | the fault's step | at once | |
+| 2.003 In overload, IEC 60947-2 long-time release | 83.433 s | 83.427 s | the step |
+| Cylinder speed `Q / A` against 10 kN | 0.1252 m/s | 0.1273 m/s (1.1 % leak) | 2 % |
+| Relief valve holding at the stop | 157.29 bar | 157.5 bar | 1 % |
+| Pump torque `D p / (2π η)` | 27.81 N·m | 27.85 N·m | 1 % |
+| Conservation at every solve and commit through a cycle | ≤ 1e-14 m³/s | 1e-10 | |
+| Two runs | bit-identical | | |

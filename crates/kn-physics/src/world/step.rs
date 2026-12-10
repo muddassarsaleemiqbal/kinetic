@@ -78,7 +78,9 @@ impl World {
                 l.dyn_.impulse = Sv::ZERO;
                 l.dyn_.joint_impulse = kn_math::DVec3::ZERO;
                 l.dyn_.mesh_impulse = kn_math::DVec3::ZERO;
-                l.dyn_.drive = drives.get(&(ti, li)).copied().unwrap_or(0.0);
+                let (drive, damping) = drives.get(&(ti, li)).copied().unwrap_or((0.0, 0.0));
+                l.dyn_.drive = drive;
+                l.dyn_.drive_damping = damping;
             }
             if !t.integrate_free(&statics, g, h) {
                 // A singular inertia or a motion too fast to integrate: the tree stops where it started.
@@ -119,12 +121,14 @@ impl World {
         self.row_buffer = rows;
     }
 
-    /// Each driven joint's drive, by (tree, link).
-    fn drives(&self) -> std::collections::BTreeMap<(usize, usize), f64> {
+    /// Each driven joint's drive and its damping, by (tree, link).
+    fn drives(&self) -> std::collections::BTreeMap<(usize, usize), (f64, f64)> {
         self.joints
             .iter()
             .filter_map(|j| match j.place {
-                super::JointPlace::Tree { tree, link } if j.drive != 0.0 => Some(((tree, link), j.drive)),
+                super::JointPlace::Tree { tree, link } if j.drive != 0.0 || j.drive_damping != 0.0 => {
+                    Some(((tree, link), (j.drive, j.drive_damping)))
+                }
                 _ => None,
             })
             .collect()

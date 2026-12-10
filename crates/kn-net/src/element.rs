@@ -1,0 +1,213 @@
+//! The one element interface every domain's elements implement, and the types it speaks in.
+//!
+//! An element reports, at given terminal potentials, the flow from each terminal's node into it and the Jacobian
+//! of those flows. The network turns that into its Newton companion stamp (Ho, Ruehli & Brennan, "The modified nodal
+//! approach to network analysis", *IEEE Trans. Circuits Syst.* 22(6), 1975; Nagel, *SPICE2*, UCB/ERL M520, 1975,
+//! ch. 4), sums the flows into each node's conservation law, and checks convergence on them. One function gives
+//! both the stamp and the residual, so they can never disagree.
+//!
+//! The interface's numbers are SI values of the element's domain: volts and amperes (phasors for AC), pascals and
+//! m³/s, kelvin and watts. Each element's own constructor and readouts are typed with `kn-units`.
+
+use core::any::Any;
+use core::marker::PhantomData;
+
+use kn_units::{
+    Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters, NewtonSecondsPerMeter, Newtons, Radians,
+    RadiansPerSecond, Seconds,
+};
+
+use crate::Scalar;
+
+/// A node of a network. [`Node::REFERENCE`] is the datum: earth, the tank's atmosphere, or absolute zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Node(pub(crate) usize);
+
+impl Node {
+    /// The reference node, at zero potential.
+    pub const REFERENCE: Self = Self(0);
+
+    /// The node's index (0 is the reference).
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self.0
+    }
+}
+
+/// What flows through a node: it sets the node's units and the solver's tolerances there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Domain {
+    /// Electricity: volts and amperes.
+    Electric,
+    /// Hydraulic oil: pascals (gauge) and m³/s.
+    Hydraulic,
+    /// Fuel: pascals (gauge) and m³/s.
+    Fuel,
+    /// Coolant: pascals (gauge) and m³/s.
+    Coolant,
+    /// Heat: kelvin and watts.
+    Thermal,
+}
+
+impl Domain {
+    /// The potential change below which Newton's method has converged, in SI units.
+    pub(crate) const fn potential_tolerance(self) -> f64 {
+        match self {
+            Self::Electric => 1e-7,
+            Self::Hydraulic | Self::Fuel | Self::Coolant => 1e-2,
+            Self::Thermal => 1e-7,
+        }
+    }
+
+    /// The shunt from a node to the reference that keeps an isolated node (behind an open switch or a shut
+    /// valve) from making the matrix singular, in the domain's conductance units (SPICE's `GMIN`; Nagel 1975):
+    /// far below any real path, so it moves no reading.
+    pub(crate) const fn gmin(self) -> f64 {
+        match self {
+            Self::Electric => 1e-12,
+            Self::Hydraulic | Self::Fuel | Self::Coolant => 1e-20,
+            Self::Thermal => 1e-9,
+        }
+    }
+
+    /// The conservation error that counts as zero, in SI units.
+    pub(crate) const fn flow_tolerance(self) -> f64 {
+        match self {
+            Self::Electric => 1e-6,
+            Self::Hydraulic | Self::Fuel | Self::Coolant => 1e-10,
+            Self::Thermal => 1e-4,
+        }
+    }
+}
+
+/// What the elements see of the step being solved.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ctx {
+    /// The step's length (backward Euler for every stored quantity).
+    pub dt: Seconds,
+    /// The AC network's electrical angular frequency (unused elsewhere).
+    pub omega: RadiansPerSecond,
+}
+
+/// The kind of mechanical port an element has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortKind {
+    /// A shaft: rate in rad/s, effort in N·m.
+    Rotary,
+    /// A rod: rate in m/s, effort in N.
+    Linear,
+}
+
+/// Where a mechanical port's joint is and how fast it moves, read from the multibody solver.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PortMotion {
+    /// A shaft.
+    Turning {
+        /// Its angle.
+        angle: Radians,
+        /// Its rate of turn.
+        rate: RadiansPerSecond,
+    },
+    /// A rod.
+    Sliding {
+        /// Its travel.
+        travel: Meters,
+        /// Its rate of travel.
+        rate: MetersPerSecond,
+    },
+}
+
+/// The effort a network puts on a mechanical port over the next step, as a straight line in the port's rate: the
+/// network's own linearisation at the step's start. Hand it to the multibody solver's joint drive.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PortDrive {
+    /// On a shaft: `τ = torque − damping · ω`.
+    Torque {
+        /// The torque at zero rate.
+        torque: NewtonMeters,
+        /// The fall in torque per unit of rate.
+        damping: NewtonMeterSecondsPerRadian,
+    },
+    /// On a rod: `F = force − damping · v`.
+    Force {
+        /// The force at zero rate.
+        force: Newtons,
+        /// The fall in force per unit of rate.
+        damping: NewtonSecondsPerMeter,
+    },
+}
+
+/// A network element.
+pub trait Element<S: Scalar>: Any {
+    /// The nodes it connects, in its own terminal order.
+    fn terminals(&self) -> &[Node];
+
+    /// At terminal potentials `v`, writes the flow from each terminal's node into the element (`flows[i]`) and
+    /// its Jacobian (`jac[i · n + j] = ∂flows[i]/∂v[j]`, `n` terminals). Both arrive zeroed.
+    fn eval(&self, ctx: &Ctx, v: &[S], flows: &mut [S], jac: &mut [S]);
+
+    /// Whether its flows are nonlinear in the potentials (Newton then iterates).
+    fn nonlinear(&self) -> bool {
+        false
+    }
+
+    /// Advances its stored state to the end of the step, at the step's final potentials.
+    fn commit(&mut self, ctx: &Ctx, v: &[S]) {
+        let _ = (ctx, v);
+    }
+
+    /// Its mechanical port, if it has one.
+    fn port(&self) -> Option<PortKind> {
+        None
+    }
+
+    /// The port's rate and position (SI), from the multibody solver.
+    fn set_motion(&mut self, rate: f64, position: f64) {
+        let _ = (rate, position);
+    }
+
+    /// The port's rate and position (SI).
+    fn motion(&self) -> (f64, f64) {
+        (0.0, 0.0)
+    }
+
+    /// The effort the element puts on its port (N·m or N, positive along the port's positive rate) at terminal
+    /// potentials `v`.
+    fn effort(&self, ctx: &Ctx, v: &[S]) -> f64 {
+        let _ = (ctx, v);
+        0.0
+    }
+}
+
+/// A typed handle to an element in a network.
+#[derive(Debug)]
+pub struct Handle<T> {
+    pub(crate) index: usize,
+    kind: PhantomData<fn() -> T>,
+}
+
+impl<T> Handle<T> {
+    pub(crate) const fn new(index: usize) -> Self {
+        Self { index, kind: PhantomData }
+    }
+
+    /// The element's index in its network.
+    #[must_use]
+    pub const fn index(&self) -> usize {
+        self.index
+    }
+}
+
+impl<T> Clone for Handle<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for Handle<T> {}
+
+impl<T> PartialEq for Handle<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.index == other.index
+    }
+}

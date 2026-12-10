@@ -9,6 +9,10 @@ use crate::{
     Ohms, Pascals, PascalsPerMeter, Radians, RadiansPerSecond, RadiansPerSecondSquared, Seconds, Siemens, SquareMeters,
     Volts, Watts,
 };
+use crate::{
+    CubicMetersPerRadian, DeltaKelvin, JoulesPerKelvin, JoulesPerKilogram, KilogramsPerSecond, VoltSecondsPerRadian,
+    WattsPerKelvin,
+};
 
 macro_rules! product {
     ($a:ident * $b:ident = $c:ident) => {
@@ -87,3 +91,14 @@ square!(Meters * Meters = SquareMeters);
 product!(SquareMeters * Meters = CubicMeters);
 product!(CubicMetersPerSecond * Seconds = CubicMeters);
 product!(KilogramsPerCubicMeter * CubicMeters = Kilograms);
+
+// Heat
+product!(WattsPerKelvin * DeltaKelvin = Watts);
+product!(JoulesPerKelvin * DeltaKelvin = Joules);
+product!(KilogramsPerSecond * JoulesPerKilogram = Watts);
+
+// Machines
+product!(CubicMetersPerRadian * RadiansPerSecond = CubicMetersPerSecond);
+product!(CubicMetersPerRadian * Pascals = NewtonMeters);
+product!(VoltSecondsPerRadian * RadiansPerSecond = Volts);
+product!(VoltSecondsPerRadian * Amps = NewtonMeters);

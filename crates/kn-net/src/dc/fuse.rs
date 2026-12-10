@@ -1,0 +1,112 @@
+//! A fuse: its element heats by its time-current law and opens when it melts.
+
+use kn_units::{Amps, Ohms, Seconds};
+
+use crate::protection::{BLADE_FUSE, InverseTime};
+use crate::stamp::{at, between};
+use crate::{Ctx, Element, Node};
+
+/// A fuse.
+#[derive(Clone, Debug)]
+pub struct Fuse {
+    terminals: [Node; 2],
+    rating: Amps,
+    resistance: Ohms,
+    law: InverseTime,
+    theta: f64,
+    blown: bool,
+    current: Amps,
+    /// Time since the current last rose past its law's operating multiple.
+    over: Seconds,
+    blew_after: Option<Seconds>,
+}
+
+impl Fuse {
+    /// An automotive blade fuse of `rating` (ISO 8820-3): about 75 mV dropped at its rating.
+    #[must_use]
+    pub fn blade(a: Node, b: Node, rating: Amps) -> Self {
+        Self {
+            terminals: [a, b],
+            rating,
+            resistance: Ohms::new(0.075 / rating.value()),
+            law: BLADE_FUSE,
+            theta: 0.0,
+            blown: false,
+            current: Amps::ZERO,
+            over: Seconds::ZERO,
+            blew_after: None,
+        }
+    }
+
+    /// Its rating.
+    #[must_use]
+    pub fn rating(&self) -> Amps {
+        self.rating
+    }
+
+    /// Its law.
+    #[must_use]
+    pub fn law(&self) -> InverseTime {
+        self.law
+    }
+
+    /// Whether it has blown.
+    #[must_use]
+    pub fn blown(&self) -> bool {
+        self.blown
+    }
+
+    /// How far its element is toward melting, 0 to 1.
+    #[must_use]
+    pub fn heat(&self) -> f64 {
+        kn_math::det::min(self.theta / self.law.limit(), 1.0)
+    }
+
+    /// The current through it.
+    #[must_use]
+    pub fn current(&self) -> Amps {
+        self.current
+    }
+
+    /// How long it had carried more than its operating current when it blew.
+    #[must_use]
+    pub fn blew_after(&self) -> Option<Seconds> {
+        self.blew_after
+    }
+
+    /// Fits a new fuse of the same rating.
+    pub fn replace(&mut self) {
+        self.blown = false;
+        self.theta = 0.0;
+        self.over = Seconds::ZERO;
+        self.blew_after = None;
+    }
+
+    fn conductance(&self) -> f64 {
+        if self.blown { 0.0 } else { 1.0 / self.resistance.value() }
+    }
+}
+
+impl Element<f64> for Fuse {
+    fn terminals(&self) -> &[Node] {
+        &self.terminals
+    }
+
+    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        let g = self.conductance();
+        between(flows, jac, 2, (0, 1), g * (at(v, 0) - at(v, 1)), g);
+    }
+
+    fn commit(&mut self, ctx: &Ctx, v: &[f64]) {
+        self.current = Amps::new(self.conductance() * (at(v, 0) - at(v, 1)));
+        if self.blown {
+            return;
+        }
+        let multiple = self.current / self.rating;
+        self.over = if multiple.abs() > self.law.k { self.over + ctx.dt } else { Seconds::ZERO };
+        if self.law.step(&mut self.theta, multiple, ctx.dt) {
+            self.blown = true;
+            self.blew_after = Some(self.over);
+        }
+    }
+}

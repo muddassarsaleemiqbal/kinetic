@@ -88,6 +88,7 @@ impl World {
             stress: None,
             lambda: [0.0; 6],
             drive: 0.0,
+            drive_damping: 0.0,
         });
         let pair = (parent.min(child), parent.max(child));
         if let Err(at) = self.jointed.binary_search(&pair) {

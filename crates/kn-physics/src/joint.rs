@@ -161,3 +161,23 @@ pub enum Effort {
     /// On a slider.
     Force(kn_units::Newtons),
 }
+
+/// A motor's or an actuator's drive on a one-axis joint: an effort that falls in a straight line with the joint's
+/// rate. The line is the network's own linearisation at the start of the step (`kn-net`'s port drive).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Drive {
+    /// On a hinge: `τ = torque − damping · ω`.
+    Torque {
+        /// The torque at zero rate.
+        torque: kn_units::NewtonMeters,
+        /// The fall in torque per unit of rate.
+        damping: kn_units::NewtonMeterSecondsPerRadian,
+    },
+    /// On a slider: `F = force − damping · v`.
+    Force {
+        /// The force at zero rate.
+        force: kn_units::Newtons,
+        /// The fall in force per unit of rate.
+        damping: kn_units::NewtonSecondsPerMeter,
+    },
+}

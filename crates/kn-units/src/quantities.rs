@@ -380,3 +380,50 @@ quantity!(
     /// *Mechanics of Materials*, ch. 5) or, as the polar moment, to torsion (ch. 3).
     MetersToFourth, "m⁴"
 );
+
+quantity!(
+    /// Heat capacity in joules per kelvin (J/K): the heat that warms a body by one kelvin.
+    JoulesPerKelvin, "J/K"
+);
+quantity!(
+    /// Thermal conductance in watts per kelvin (W/K): the heat flow per kelvin of difference (UA, hA, kA/L).
+    WattsPerKelvin, "W/K"
+);
+quantity!(
+    /// Specific energy in joules per kilogram (J/kg): a fuel's heating value.
+    JoulesPerKilogram, "J/kg"
+);
+quantity!(
+    /// A machine's displacement per radian in cubic metres per radian (m³/rad): a pump's or motor's
+    /// displacement per revolution divided by 2π (Merritt, *Hydraulic Control Systems*, section 3.10).
+    CubicMetersPerRadian, "m³/rad"
+);
+quantity!(
+    /// A motor's or generator's constant in volt seconds per radian (V·s/rad, equal to N·m/A): back-EMF per unit
+    /// of speed, and torque per unit of current (Hughes & Drury, *Electric Motors and Drives*, section 3.2).
+    VoltSecondsPerRadian, "V·s/rad"
+);
+
+impl CubicMetersPerRadian {
+    /// From a displacement per revolution in cubic centimetres (cc/rev), the catalogue unit.
+    #[must_use]
+    pub const fn from_cc_per_rev(cc: f64) -> Self {
+        Self::new(cc * 1e-6 / core::f64::consts::TAU)
+    }
+}
+
+impl CubicMetersPerSecond {
+    /// In litres per minute.
+    #[must_use]
+    pub const fn to_liters_per_minute(self) -> f64 {
+        self.value() * 60e3
+    }
+}
+
+impl Pascals {
+    /// In bar.
+    #[must_use]
+    pub const fn to_bar(self) -> f64 {
+        self.value() * 1e-5
+    }
+}

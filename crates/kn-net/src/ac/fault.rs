@@ -1,0 +1,80 @@
+//! A fault: a bolted (near-zero resistance) short between phases or from a phase to earth (IEC 60909-0's
+//! balanced three-phase and line-to-earth short circuits).
+
+use kn_math::Complex;
+use kn_units::{Amps, Ohms};
+
+use crate::stamp::{at, between};
+use crate::{Ctx, Element, Node};
+
+/// Which fault is applied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FaultKind {
+    /// No fault.
+    None,
+    /// The three phases joined.
+    ThreePhase,
+    /// Phase A to the earth terminal.
+    LineToEarth,
+}
+
+/// A fault point. Terminals: a, b, c and earth (or the protective conductor).
+#[derive(Clone, Debug)]
+pub struct Fault {
+    terminals: [Node; 4],
+    /// The fault applied.
+    pub kind: FaultKind,
+    resistance: Ohms,
+    currents: [Complex; 3],
+}
+
+impl Fault {
+    /// A fault point, clear, with a bolted fault's 1 µΩ.
+    #[must_use]
+    pub fn new(terminals: [Node; 4]) -> Self {
+        Self { terminals, kind: FaultKind::None, resistance: Ohms::new(1e-6), currents: [Complex::ZERO; 3] }
+    }
+
+    /// The branches it closes: terminal pairs.
+    fn branches(&self) -> &'static [(usize, usize)] {
+        match self.kind {
+            FaultKind::None => &[],
+            // A delta of three conductances is a bolted three-phase short with no current to earth.
+            FaultKind::ThreePhase => &[(0, 1), (1, 2), (2, 0)],
+            FaultKind::LineToEarth => &[(0, 3)],
+        }
+    }
+
+    /// The fault current in each phase (RMS).
+    #[must_use]
+    pub fn currents(&self) -> [Amps; 3] {
+        self.currents.map(|c| Amps::new(c.abs()))
+    }
+}
+
+impl Element<Complex> for Fault {
+    fn terminals(&self) -> &[Node] {
+        &self.terminals
+    }
+
+    fn eval(&self, _: &Ctx, v: &[Complex], flows: &mut [Complex], jac: &mut [Complex]) {
+        let y = Complex::real(1.0 / self.resistance.value());
+        for &(p, q) in self.branches() {
+            between(flows, jac, 4, (p, q), (at(v, p) - at(v, q)) * y, y);
+        }
+    }
+
+    fn commit(&mut self, _: &Ctx, v: &[Complex]) {
+        let y = 1.0 / self.resistance.value();
+        self.currents = [Complex::ZERO; 3];
+        for &(p, q) in self.branches() {
+            let i = (at(v, p) - at(v, q)).scale(y);
+            if let Some(c) = self.currents.get_mut(p) {
+                *c += i;
+            }
+            if let Some(c) = self.currents.get_mut(q) {
+                *c -= i;
+            }
+        }
+    }
+}

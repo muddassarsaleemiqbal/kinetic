@@ -1,0 +1,111 @@
+//! Three-phase AC: short circuits against IEC 60909-0 by hand, and a breaker's trips by its curves.
+
+use kn_math::Complex;
+use kn_units::{Amps, Henries, Ohms, Radians, RadiansPerSecond, Seconds, VoltAmperes, Volts, Watts};
+
+use super::close;
+use crate::ac::{Breaker, Fault, FaultKind, Generator, Line, Load, Transformer, Trip};
+use crate::protection::Curve;
+use crate::{Domain, Handle, Network, Node, PortMotion};
+
+const DT: Seconds = Seconds::new(1.0 / 60.0);
+/// 50 Hz.
+const OMEGA: f64 = 100.0 * core::f64::consts::PI;
+/// 1,500 rpm, a four-pole set at 50 Hz.
+const SPEED: f64 = 50.0 * core::f64::consts::PI;
+
+struct Rig {
+    net: Network<Complex>,
+    breaker: Handle<Breaker>,
+    fault: Handle<Fault>,
+    end: [Node; 4],
+}
+
+/// A 250 kVA, 690 V four-pole generator (x″d = 0.12, R = 0.15 X″d) feeds a 250 kVA Dyn11 690/400 V transformer
+/// (u_k = 4 %, u_R = 1.2 %) whose star point is solidly earthed; a 250 A moulded-case breaker (magnetic C,
+/// 7.5 In) and 20 m of 4 × 95 mm² copper cable (0.193 + j0.080 Ω/km a conductor) run to a fault point. The EMF is
+/// set to IEC 60909-0's equivalent source, `c Un / √3` with `c = 1.05`, and the correction factors to 1.
+fn rig() -> Rig {
+    let mut net = Network::<Complex>::default();
+    let nodes =
+        |n: usize, net: &mut Network<Complex>| -> Vec<Node> { (0..n).map(|_| net.node(Domain::Electric)).collect() };
+    let hv = nodes(4, &mut net);
+    let lv = nodes(3, &mut net);
+    let after = nodes(3, &mut net);
+    let end = nodes(4, &mut net);
+    let emf = Volts::new(1.05 * 690.0 / libm::sqrt(3.0));
+    let generator = Generator::new(
+        [hv[0], hv[1], hv[2], hv[3]],
+        VoltAmperes::new(250e3),
+        Volts::new(690.0),
+        4,
+        RadiansPerSecond::new(SPEED),
+        0.12,
+        emf,
+    );
+    let g = net.add(generator);
+    net.set_motion(g, PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(SPEED) });
+    net.set_frequency(RadiansPerSecond::new(OMEGA));
+    let t = [hv[0], hv[1], hv[2], lv[0], lv[1], lv[2], Node::REFERENCE];
+    net.add(Transformer::dyn11(t, VoltAmperes::new(250e3), Volts::new(690.0), Volts::new(400.0), 0.04, 0.012, OMEGA));
+    let breaker =
+        net.add(Breaker::moulded_case([lv[0], lv[1], lv[2], after[0], after[1], after[2]], Amps::new(250.0), Curve::C));
+    let (r, l) = (Ohms::new(0.193e-3 * 20.0), Henries::new(0.080e-3 * 20.0 / OMEGA));
+    let from = [after[0], after[1], after[2], Node::REFERENCE];
+    net.add(Line::new(&from, &end, r, l));
+    let fault = net.add(Fault::new([end[0], end[1], end[2], end[3]]));
+    Rig { net, breaker, fault, end: [end[0], end[1], end[2], end[3]] }
+}
+
+/// By hand (IEC 60909-0, equations 29 and 52), on the 400 V side: `Z_G = (0.01152 + j0.07680) Ω` (referred by
+/// t² = 2.9756), `Z_T = (0.00768 + j0.02442) Ω`, `Z_L = (0.00386 + j0.00160) Ω`, and the breaker's 50 µΩ:
+/// `Z₁ = 0.02311 + j0.10282`, |Z₁| = 0.10539 Ω. `I″k3 = c Un / (√3 |Z₁|)` = 2,301 A. For phase A to the PEN
+/// conductor, the delta winding blocks the generator's zero sequence: `Z₀ = Z_T + Z_L + 3 Z_N` (plus the
+/// breaker) = 0.02317 + j0.03082, and `I″k1 = 3 c Un / (√3 |2 Z₁ + Z₀|)` = 2,952 A. Both pass the magnetic
+/// release's 1,875 A, which opens the breaker in the step of the fault. Tolerance 0.5 % (the 1 µΩ fault).
+#[test]
+fn bolted_faults_match_iec_60909_and_trip_the_breaker_at_once() {
+    for (kind, want) in [(FaultKind::ThreePhase, 2300.94), (FaultKind::LineToEarth, 2951.96)] {
+        let mut rig = rig();
+        rig.net.step(DT).unwrap();
+        assert!(rig.net.get(rig.breaker).unwrap().closed());
+        let no_load = rig.net.potential(rig.end[0]).abs();
+        assert!(close(no_load, 1.05 * 400.0 / libm::sqrt(3.0), 1e-3), "{no_load} V at no load");
+        rig.net.get_mut(rig.fault).unwrap().kind = kind;
+        rig.net.step(DT).unwrap();
+        let i = rig.net.get(rig.fault).unwrap().currents()[0].value();
+        assert!(close(i, want, 0.005), "{kind:?}: {i} A, expected {want} A");
+        let b = rig.net.get(rig.breaker).unwrap();
+        assert!(!b.closed());
+        assert_eq!(b.trip().map(|t| t.0), Some(Trip::Magnetic));
+        rig.net.step(DT).unwrap();
+        assert!(rig.net.get(rig.fault).unwrap().currents()[0].value() < 1e-3, "cleared");
+    }
+}
+
+/// An overload: a balanced 0.45 Ω-a-phase resistive load at the cable's end draws about 2 In through the 250 A
+/// breaker. Its long-time release (IEC 60947-2, `k = 1.17`, `τ = 200 s`) must open it at `τ ln(m² / (m² − k²))`
+/// for the current that flows: about 84 s at 2 In. Tolerance: the step it falls in.
+#[test]
+fn an_overload_trips_the_breaker_by_its_thermal_curve() {
+    let mut rig = rig();
+    let u = 1.05 * 400.0 / libm::sqrt(3.0);
+    let p = Watts::new(u * u / 0.45);
+    let load = rig.net.add(Load::star(rig.end, [p; 3], 1.0, Volts::new(u), OMEGA));
+    rig.net.step(DT).unwrap();
+    let multiple = rig.net.get(load).unwrap().currents()[0].value() / 250.0;
+    assert!((1.8..2.2).contains(&multiple), "{multiple} In");
+    let want = rig.net.get(rig.breaker).unwrap().law().time(multiple).unwrap().value();
+    let mut steps = 1;
+    while rig.net.get(rig.breaker).unwrap().closed() && steps < 20_000 {
+        rig.net.step(DT).unwrap();
+        steps += 1;
+    }
+    let (trip, after) = rig.net.get(rig.breaker).unwrap().trip().unwrap();
+    assert_eq!(trip, Trip::Thermal);
+    assert!(
+        after.value() >= want - 1e-6 && after.value() < want + DT.value() + 1e-6,
+        "{} s, curve {want} s",
+        after.value()
+    );
+}

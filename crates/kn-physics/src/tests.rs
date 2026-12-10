@@ -284,3 +284,30 @@ fn rope_bridge_hangs_from_both_posts() {
         assert!((carried / (weight / 2.0) - 1.0).abs() < 0.01, "a post carries {carried} N of {weight} N");
     }
 }
+
+/// A drive that falls with speed, `τ = τ₀ − c ω`, on a free disc settles at `ω = τ₀ / c` with no overshoot, even
+/// when the damping is far too stiff to apply explicitly: a 40 mm steel disc 10 mm thick (J = 1.97e-5 kg·m²) with
+/// c = 0.5 N·m·s/rad has `c h / J` = 106 at a 1/240 s substep (an explicit step diverges above 2). The steady speed
+/// is exact by hand: 20 N·m / 0.5 N·m·s/rad = 40 rad/s.
+/// Tolerance 0.01 %.
+#[test]
+fn a_stiff_damped_drive_settles_at_its_torque_over_damping() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let housing = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::IDENTITY));
+    let disc = Shape::Cylinder { half_length: Meters::new(0.005), radius: Meters::new(0.02) };
+    let body = w.add_body(&BodyDesc::dynamic(disc, Material::STEEL, Pose::IDENTITY));
+    let hinge = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::X);
+    let joint = w.add_joint(housing, body, &hinge).unwrap();
+    let damping = kn_units::NewtonMeterSecondsPerRadian::new(0.5);
+    w.set_joint_drive(joint, Drive::Torque { torque: NewtonMeters::new(20.0), damping });
+    let mut fastest = 0.0_f64;
+    for _ in 0..120 {
+        w.step();
+        if let Some(JointMotion::Turning { rate, .. }) = w.joint_motion(joint) {
+            fastest = fastest.max(rate.value());
+        }
+    }
+    let Some(JointMotion::Turning { rate, .. }) = w.joint_motion(joint) else { unreachable!() };
+    assert!((rate.value() / 40.0 - 1.0).abs() < 1e-4, "{} rad/s", rate.value());
+    assert!(fastest <= 40.0 * (1.0 + 1e-4), "overshot to {fastest} rad/s");
+}

@@ -28,7 +28,7 @@ mod spatial;
 mod structure;
 mod world;
 
-pub use joint::{Compliance, Effort, JointDesc, JointFriction, JointKind, JointMotion, Member};
+pub use joint::{Compliance, Drive, Effort, JointDesc, JointFriction, JointKind, JointMotion, Member};
 pub use material::Material;
 pub use pose::Pose;
 pub use shape::{MassProperties, Shape};

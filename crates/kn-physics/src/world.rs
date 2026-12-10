@@ -107,6 +107,8 @@ pub(crate) struct JointEntry {
     pub(crate) lambda: [f64; 6],
     /// A generalized drive force on the joint (a motor's torque), held until changed.
     pub(crate) drive: f64,
+    /// The drive's fall per unit of joint rate (N·m·s/rad or N·s/m), solved implicitly.
+    pub(crate) drive_damping: f64,
 }
 
 #[derive(Clone, Debug)]

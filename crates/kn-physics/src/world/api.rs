@@ -9,7 +9,7 @@ use super::{BodyEntry, BodyId, CouplingId, JointError, JointId, Place, World, co
 use crate::articulation::{JointPos, Tree};
 use crate::pose::Pose;
 use crate::structure::{JointLoad, Stress};
-use crate::{Effort, JointDesc, JointMotion, Material, Shape};
+use crate::{Drive, Effort, JointDesc, JointMotion, Material, Shape};
 
 /// How the world is stepped.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -183,7 +183,24 @@ impl World {
     pub fn set_drive(&mut self, joint: JointId, torque: NewtonMeters) {
         if let Some(j) = self.joints.get_mut(joint.0) {
             j.drive = torque.value();
+            j.drive_damping = 0.0;
         }
+        self.wake_joint(joint.0);
+    }
+
+    /// Sets a one-axis joint's drive as a straight line in its rate, held until changed: a torque
+    /// `τ = torque − damping · ω` on a hinge, or a force `F = force − damping · v` on a slider. The damping is solved
+    /// implicitly in every substep, so a stiff drive (an electric motor's `k²/R`, a hydraulic cylinder's `A²/G`)
+    /// stays stable at any value (`docs/decisions.md`, entry 4). A drive of the wrong kind for the joint is ignored.
+    pub fn set_joint_drive(&mut self, joint: JointId, drive: Drive) {
+        let Some(j) = self.joints.get_mut(joint.0) else { return };
+        let (effort, damping) = match (drive, j.desc.kind) {
+            (Drive::Torque { torque, damping }, crate::JointKind::Hinge { .. }) => (torque.value(), damping.value()),
+            (Drive::Force { force, damping }, crate::JointKind::Slider { .. }) => (force.value(), damping.value()),
+            _ => return,
+        };
+        j.drive = effort;
+        j.drive_damping = damping.max(0.0);
         self.wake_joint(joint.0);
     }
 

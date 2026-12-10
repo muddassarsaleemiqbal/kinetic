@@ -87,7 +87,10 @@ impl Tree {
                 Some((_, desc)) => {
                     let pf = parent_pose(&self.links, statics, link.parent)
                         .map_or(kn_math::DQuat::IDENTITY, |b| b.compose(&parent_frame(&desc)).rotation);
-                    compliance(&desc, link.q, link.qd, h, pf)
+                    let (tau, armature) = compliance(&desc, link.q, link.qd, h, pf);
+                    // A drive's damping, like a damper's, is moved onto the left-hand side: one-axis joints only.
+                    let c = if desc.dofs() == 1 { link.dyn_.drive_damping } else { 0.0 };
+                    (tau - DVec3::new(c * link.qd.x, 0.0, 0.0), armature + h * c)
                 }
                 None => (DVec3::ZERO, 0.0),
             };
