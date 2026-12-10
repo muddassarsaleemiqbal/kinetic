@@ -1652,3 +1652,94 @@ We add the passes Bevy lacks ourselves, in Rust, inside its pipeline, and offer 
   slice. The beauty bar is part of Phase 3's exit, signed off by the owner.
 - **Phase 4 and later:** the same bar across the whole 128 km region.
 - **The order holds:** the renderer starts only after the core is solid (section 17).
+
+---
+
+## 22. What else the first game missed: sound, interface, feel, stability and the first hour (owner, 2026-12-10)
+
+The owner was asked what else fell short. Their answers:
+- **Sound:** every part was weak. Engines sounded fake, the world was quiet, machines lacked sound, and the mix and
+  sense of space were off.
+- **Menus, HUD and screens:** weak. They chose a **clean, premium** style.
+- **Driving and flying feel:** weak.
+- **Loading, saving and crashes:** slow start-up and loading, crashes or hangs, and stutters in play.
+- **The audience:** **an easy start, with depth later.**
+
+### 22.1 Sound that sounds real
+
+The first game's sound was checked only against numbers (1.15). This time it is judged by ear as well as measured.
+- **Engines:**
+  - synthesised from the engine's real state: each cylinder's firing, load, intake and exhaust resonance,
+    turbocharger whine and blow-off, gear whine, and mechanical noise;
+  - blended with short recorded layers where synthesis alone sounds thin;
+  - compared with CC0 recordings of the same kind of engine (8.2) at idle, under load, revving and on the overrun.
+- **Machines:** every moving part makes its sound from its own state: hydraulic pumps whining with pressure, relief
+  valves hissing, cylinders knocking at their ends, relays and switches clicking, motors and fans, tyres by surface
+  (asphalt, gravel, mud, snow), suspension knocks, impacts, and parts creaking, cracking and breaking.
+- **A living world:** wind by speed and terrain, rain on each surface, thunder, birds and insects by biome and time,
+  distant traffic, trains, aircraft and machines, water and surf.
+- **Space and mix:**
+  - sound travels with distance, direction, the air's absorption and the Doppler shift;
+  - cabs, workshops and rooms sound like their size and material; a closed cab muffles the outside;
+  - a mix that keeps important sounds clear (warnings, the engine you drive) without being loud.
+- **The bar:** reference comparisons by measure, plus **listening tests:** rendered clips of each machine and scene
+  for the owner, played next to real recordings, at each phase gate.
+
+### 22.2 A clean, premium interface
+
+- **Style:** like a modern premium car or a top simulator: a minimal HUD, clear type, smooth animation, and
+  everything readable at a glance. One typeface and one icon set, shared with the parts' labels and screens (18.4a).
+- **In-vehicle screens** look and behave like real equipment: crisp, backlit and responsive.
+- **Menus and settings:** fast, clear and complete, with every setting explained, and a preview where it helps.
+- **The builder's interface:** direct manipulation, clear handles, and undo for everything. Nothing is hidden
+  behind text.
+- **The bar:** the agent player and the owner review the interface at each gate. Nothing ships that looks
+  unfinished or is hard to read at 1080p.
+
+### 22.3 Driving and flying feel
+
+How it feels in the hands is part of the physics bar, not an afterthought:
+- **Weight and grip:** vehicles feel their real mass, grip and suspension. A loaded truck feels heavy and planted;
+  a car on gravel feels loose.
+- **Controls with keyboard and mouse** (12.3): smooth, responsive steering, throttle and brakes, with real rates
+  (a steering rack's ratio, a pedal's travel), never lag or twitch. Optional mouse steering and fine control.
+- **The camera:** head movement with acceleration, bumps and turns, inertia, vibration from the engine and road,
+  and a real sense of speed. Your hands on the real controls in the cab (12.3).
+- **Aircraft:** fly like their real counterparts, with real assists (12.3) that make them learnable.
+- **The bar:** handling is compared with published real-vehicle tests (lap and lane-change behaviour, braking
+  distances, a helicopter's hover and transitions). The agent player drives and flies the test routes, and the
+  owner signs off the feel at the Phase 3 gate.
+
+### 22.4 Fast, stable and smooth
+
+- **Start-up and loading:**
+  - the game opens to the menu in under 5 seconds;
+  - it loads into the world in under 15 seconds;
+  - a vehicle spawns without a frame over 16.7 ms (the first game froze on spawns).
+- **Never a crash or a hang:** library code never panics (rule 7); a fault in one system is contained and logged,
+  never fatal. A crash report is written if it happens anyway, and every crash becomes a bug with a failing test.
+- **Saves:** quick and automatic, written in the background without a hitch, and restoring the world and every
+  vehicle exactly (17.6a).
+- **No stutters:** worst-frame budgets, not averages, in every scene. Streaming, spawning, saving and shader
+  compilation happen off the frame; shaders are compiled ahead of time.
+- **The bar:** the soak test (17.4), plus the agent player's long sessions, with zero crashes and no frame over
+  budget.
+
+### 22.5 An easy start, with depth later
+
+- **Minutes to fun:** a new player starts in a ready-built vehicle on a guided first job and is driving within
+  minutes.
+- **Depth opens step by step:** starting an engine, then fixing a fault, wiring a lamp, plumbing a hose, then
+  building a sub-assembly and a whole vehicle. Each is taught by doing, in the world, with real devices.
+- **Help at any time:** a diagnostics view that shows why something does not work (12.2), hints for start
+  procedures, and a manual for every part.
+- **The full depth is always there** for those who want it from the start.
+
+### 22.6 In the roadmap
+
+- **Phase 1:** the stability rules (contained faults, crash reports) and the feel requirements of the tyre, drive
+  and aero models are part of the core, under the stress gate.
+- **Phase 2:** the interface style and the builder's interface; the sound engine's base.
+- **Phase 3, the vertical slice:** the Pickup is the proof. Its sound, feel, interface, loading times and first hour
+  are each signed off by the owner.
+- **Later phases** hold the same bar for every vehicle and place.
