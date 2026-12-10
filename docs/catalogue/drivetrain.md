@@ -11,6 +11,26 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 
 ## Clutches and converters
 
+### `flywheel`: flywheel and flexplate
+
+- **Covers:** the module between a crankshaft and what it drives: solid flywheels with starter ring gears and clutch
+  faces, dual-mass flywheels, flexplates for torque converters, generator coupling hubs; to SAE J620 sizes 6.5 to 24 in.
+- **Parameters:** type; SAE J620 size; mass and inertia (from its shape); ring gear teeth and module; crank flange bolt
+  pattern.
+- **Stretch and snap:** the size snaps to SAE J620; the rim's width and the mass stretch within it; ring gear teeth
+  whole.
+- **Presets (8):** V8 flexplate (Pickup), 240 mm clutch flywheel, dual-mass flywheel, SAE J620 11.5 in genset flywheel,
+  SAE J620 14 in (1 MW set).
+- **Options:** timing marks and trigger teeth for a crank sensor.
+- **Interfaces:** accepts the crank's bolt pattern (`M-BOLT`); offers `M-FLANGE` SAE J620 face for a clutch, a converter
+  or a flexible disc, and `M-GEAR` ring gear for a starter.
+- **Simulation:** inertia smoothing firing pulses (a light flywheel revs fast and idles roughly); a dual-mass flywheel's
+  springs isolate torsional vibration and wear out; ring gear teeth wear where starters always engage.
+- **Look:** machined clutch face, ring gear teeth, balance drillings.
+- **Use:** changed with the clutch.
+- **Vehicles:** PU, SUV, SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR.
+- **Phase:** 2 A.
+
 ### `clutch_friction`: dry friction clutch
 
 - **Covers:** dry single- and twin-plate clutches with diaphragm springs, 160 to 430 mm, for cars, trucks, cranes,
@@ -23,7 +43,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Presets (10):** 240 mm car, 280 mm sports twin-plate, 430 mm truck, centrifugal 120 mm, helicopter belt-drive
   engagement clutch.
 - **Options:** self-adjusting cover; dual-mass flywheel pairing.
-- **Connections:** `M-FLANGE` to the flywheel; `M-SPLINE` to the gearbox input; release bearing to its actuator.
+- **Interfaces:** `M-FLANGE` to the flywheel; `M-SPLINE` to the gearbox input; release bearing to its actuator.
 - **Simulation:** torque capacity from clamp load × friction × radius × surfaces; slip heating with fade and burning;
   wear thinning the plate (the bite point moves); judder from contamination.
 - **Look:** diaphragm fingers, damper springs and lining rivets in cutaway, the release fork moving with the pedal.
@@ -40,7 +60,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Stretch and snap:** plate count and diameter stretch within the housing; plates keep their real thickness.
 - **Presets (6):** hybrid disconnect clutch (SUV), on-demand 4×4 coupling, PTO clutch, brake band set.
 - **Options:** controller-modulated pressure.
-- **Connections:** `M-SPLINE` inner and outer; `F-PORT` apply pressure; `E-CONN`.
+- **Interfaces:** `M-SPLINE` inner and outer; `F-PORT` apply pressure; `E-CONN`.
 - **Simulation:** torque from apply pressure, drag torque when open (oil viscosity, cold mornings), heat into oil.
 - **Look:** plate stack and piston in cutaway.
 - **Use:** none by hand: inside a housing.
@@ -55,7 +75,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Stretch and snap:** sized by torque rating.
 - **Presets (4):** helicopter freewheel, sprag 500 N·m, roller clutch.
 - **Options:** lockable (backstop).
-- **Connections:** `M-SPLINE` both sides.
+- **Interfaces:** `M-SPLINE` both sides.
 - **Simulation:** drives one way, freewheels the other (the rotor keeps turning when the engine stops: autorotation);
   sprags wear and slip.
 - **Look:** sprag elements in cutaway.
@@ -73,7 +93,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
   capacity with diameter to the fifth power); the flexplate snaps to the engine's flywheel standard.
 - **Presets (6):** 300 mm light truck (Pickup), 260 mm car, 360 mm crane, 330 mm machine.
 - **Options:** controller-modulated lock-up; damper in the lock-up.
-- **Connections:** `M-FLANGE` flexplate; `M-SPLINE` turbine shaft into the gearbox.
+- **Interfaces:** `M-FLANGE` flexplate; `M-SPLINE` turbine shaft into the gearbox.
 - **Simulation:** fluid coupling with torque multiplication from the converter's characteristic; heat into the gearbox
   oil at stall (long stalls cook the oil); lock-up clutch slip.
 - **Look:** pump, turbine and stator blades in cutaway.
@@ -97,7 +117,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Presets (10):** 6-speed manual car, 6-speed sports manual, 7-speed dual-clutch (sports car), 12-speed automated
   truck, 16-speed truck manual, 5-speed sequential.
 - **Options:** PTO aperture (SAE J704); retarder mount; oil cooler ports.
-- **Connections:** `M-SPLINE` input; `M-FLANGE` output; `M-FLANGE` SAE J617 bell housing; `E-CONN`; `F-AIR` or
+- **Interfaces:** `M-SPLINE` input; `M-FLANGE` output; `M-FLANGE` SAE J617 bell housing; `E-CONN`; `F-AIR` or
   `F-PORT` for actuators.
 - **Simulation:** each gear pair a ratio coupling with mesh losses; synchros with friction cones (crunching when
   rushed); dog engagement; oil churning losses with temperature; gear and bearing wear; gear teeth break under shock.
@@ -120,7 +140,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Presets (8):** 6-speed light truck (Pickup), 8-speed with wet start clutch for hybrids (SUV), 7-speed heavy (crane),
   10-speed.
 - **Options:** PTO; integral retarder; external cooler.
-- **Connections:** `M-SPLINE` input from the converter; `M-FLANGE` output or a transfer case flange; `F-PORT` cooler;
+- **Interfaces:** `M-SPLINE` input from the converter; `M-FLANGE` output or a transfer case flange; `F-PORT` cooler;
   `E-CONN` solenoids and sensors.
 - **Simulation:** planetary kinematics with clutch and brake slip during shifts (shift quality from pressure profiles
   set by the controller program); fluid temperature, slipping and burning clutches when the fluid is low; limp mode is
@@ -137,7 +157,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Stretch and snap:** spread and pulley sizes stretch within the type.
 - **Presets (2):** car push-belt CVT, small-vehicle rubber belt.
 - **Options:** none.
-- **Connections:** as `gearbox_layshaft`.
+- **Interfaces:** as `gearbox_layshaft`.
 - **Simulation:** ratio set by pulley clamping from its controller; belt slip and wear.
 - **Look:** variable pulleys moving apart in cutaway.
 - **Use:** fluid changed.
@@ -155,7 +175,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Presets (5):** part-time 2.64:1 (Pickup), full-time with centre lock, on-demand, crane drop box with inter-axle
   splitter.
 - **Options:** PTO; neutral for flat towing.
-- **Connections:** `M-SPLINE` input; `M-FLANGE` outputs; `E-CONN` shift motor and sensors.
+- **Interfaces:** `M-SPLINE` input; `M-FLANGE` outputs; `E-CONN` shift motor and sensors.
 - **Simulation:** gears, chain and differential as ratio couplings; wind-up in part-time 4×4 on grip (tyre scrub on
   tarmac, real); chain stretch.
 - **Look:** chain and sprockets in cutaway; shift motor on the case.
@@ -175,7 +195,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Presets (10):** helicopter main gearbox about 6:1 with tail take-off, tail rotor 90° gearbox, e-axle reduction about
   9:1 (SUV), pump splitter box with three pads (excavator option), marine reverse-reduction 2:1, rail axle gearbox.
 - **Options:** chip detector (with `sensor_presence`); oil pump and cooler.
-- **Connections:** `M-SPLINE` and `M-FLANGE` shafts; `M-FLANGE` pads; `F-PORT` oil.
+- **Interfaces:** `M-SPLINE` and `M-FLANGE` shafts; `M-FLANGE` pads; `F-PORT` oil.
 - **Simulation:** ratio couplings with mesh losses; oil temperature; chips from wearing gears.
 - **Look:** cutaway with turning gears, cooling fins, chip detector plug.
 - **Use:** oil checked through a sight glass.
@@ -193,7 +213,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Presets (8):** 20 t excavator travel drive, 20 t swing drive with pinion, crane winch drive, crane hub reduction,
   slew drive.
 - **Options:** freewheel disconnect (towing); oil level plug and drain.
-- **Connections:** `M-FLANGE` motor input; outputs as chosen; `F-PORT` brake release.
+- **Interfaces:** `M-FLANGE` motor input; outputs as chosen; `F-PORT` brake release.
 - **Simulation:** planetary ratio coupling with efficiency; oil heating; gear wear; seal failure lets oil out and
   gears die.
 - **Look:** planets turning in cutaway; hub with drain plugs.
@@ -215,7 +235,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Presets (10):** pickup rear 9.75 in-class 3.73:1 with electric locker, pickup front independent 3.73:1, SUV rear
   e-axle differential, sports car helical limited-slip, crane hub-reduction axle 4.1:1.
 - **Options:** breather; temperature sensor.
-- **Connections:** `M-FLANGE` pinion; `M-SPLINE` side gears to axle shafts; `M-BOLT` carrier to housing; `E-CONN` or
+- **Interfaces:** `M-FLANGE` pinion; `M-SPLINE` side gears to axle shafts; `M-BOLT` carrier to housing; `E-CONN` or
   `F-AIR` locker.
 - **Simulation:** differential kinematics with friction (locking torque for limited-slip types); ring and pinion mesh
   loss; whine from wear; teeth break when a locked axle shocks; overheating when oil is low.
@@ -238,7 +258,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Presets (12):** pickup front and rear prop shafts, pickup half shafts, SUV half shafts, tail rotor drive shaft,
   marine 30 mm shaft, axle shaft full-floating.
 - **Options:** balancing weights; dampers.
-- **Connections:** `M-SPLINE`, `M-FLANGE` and tapers at ends; `M-BEARING` supports.
+- **Interfaces:** `M-SPLINE`, `M-FLANGE` and tapers at ends; `M-BEARING` supports.
 - **Simulation:** torsional compliance and backlash (17.6a); whirl near critical speed; twists and snaps at its
   strength; imbalance vibration.
 - **Look:** balancing weights welded on, grease points, rotation visible.
@@ -255,7 +275,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Stretch and snap:** sized by torque class (our numbered series aligned with `M-FLANGE`).
 - **Presets (8):** steering joint, car prop shaft joint, truck joint, double cardan.
 - **Options:** greaseable or sealed.
-- **Connections:** yokes to `shaft` and flanges.
+- **Interfaces:** yokes to `shaft` and flanges.
 - **Simulation:** non-constant velocity (speed fluctuates at twice shaft speed unless phased and equal-angled, as the
   solver shows); needle bearings wear and clunk.
 - **Look:** cross with bearing caps and circlips, grease nipple.
@@ -270,7 +290,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Stretch and snap:** sized by torque class.
 - **Presets (6):** car outboard fixed, inboard tripod, SUV joints, high-angle off-road.
 - **Options:** boot clamp type.
-- **Connections:** `M-SPLINE` to shaft and hub; `M-FLANGE` inboard.
+- **Interfaces:** `M-SPLINE` to shaft and hub; `M-FLANGE` inboard.
 - **Simulation:** constant velocity; a torn boot lets grit in and the joint clicks then fails.
 - **Look:** convoluted boot moving with the angle, clamps.
 - **Use:** boots inspected and replaced.
@@ -287,7 +307,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Presets (8):** SAE J620 14 in flex disc (1 MW set), 11.5 in (250 kVA set), jaw coupling for a pump, tyre coupling,
   helicopter disc pack.
 - **Options:** spacer.
-- **Connections:** `M-FLANGE` both sides.
+- **Interfaces:** `M-FLANGE` both sides.
 - **Simulation:** torsional spring and damper that tunes the drive line's torsional resonance; rubber heats and
   fatigues; misalignment wears it.
 - **Look:** rubber elements between flanges, bolts.
@@ -304,7 +324,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Stretch and snap:** sized by torque; ratio from tooth counts; flanges snap to standards.
 - **Presets (5):** six-bolt gearbox PTO with SAE B pump flange, engine rear PTO, split-shaft PTO, ISO 500 type 1.
 - **Options:** overspeed protection in its controller.
-- **Connections:** `M-FLANGE` to aperture; output as chosen; `F-AIR` or `E-CONN` engagement.
+- **Interfaces:** `M-FLANGE` to aperture; output as chosen; `F-AIR` or `E-CONN` engagement.
 - **Simulation:** gears engaged by its actuator only; damages gears when engaged moving.
 - **Look:** small gear housing with engagement cylinder.
 - **Use:** engaged from the cab.
@@ -318,7 +338,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Stretch and snap:** sized by torque class.
 - **Presets (2):** hydrodynamic 3.5 kN·m, eddy current 2 kN·m.
 - **Options:** none.
-- **Connections:** `M-FLANGE`; `F-SPIGOT` coolant (hydrodynamic); `E-STUD` (eddy current).
+- **Interfaces:** `M-FLANGE`; `F-SPIGOT` coolant (hydrodynamic); `E-STUD` (eddy current).
 - **Simulation:** torque from fill or excitation, heat into the cooling system (fades when the coolant is hot).
 - **Look:** ribbed housing, glowing rotor in cutaway at load (eddy current).
 - **Use:** stalk-controlled through a controller.
@@ -336,7 +356,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Stretch and snap:** module snaps to ISO 54; teeth are whole numbers; face width stretches freely.
 - **Presets (12):** module 2 to 10 spur pairs, worm 30:1, rack module 4.
 - **Options:** guard (`grille_vent` or `plate_bent`).
-- **Connections:** `M-GEAR` to its mate; `M-KEY` or `M-SPLINE` bore.
+- **Interfaces:** `M-GEAR` to its mate; `M-KEY` or `M-SPLINE` bore.
 - **Simulation:** ratio coupling at true tooth phase (14.2); tooth bending and pitting per ISO 6336; backlash.
 - **Look:** involute teeth drawn true, meshing visibly.
 - **Use:** builders compose their own gear trains.
@@ -354,7 +374,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
   length snaps to the nearest available belt length; ribs are whole numbers.
 - **Presets (8):** V8 serpentine (Pickup, 6PK), heavy-duty 8PK, helicopter multi-V drive, fan drive 2 × SPB.
 - **Options:** clutched pulley; overrunning alternator pulley.
-- **Connections:** `M-BELT` on every pulley.
+- **Interfaces:** `M-BELT` on every pulley.
 - **Simulation:** each pulley a ratio coupling with belt creep and slip (squeal when wet or loose); belt wear and
   cracks; snaps and stops everything it drove.
 - **Look:** belt running at its speed, ribs visible, tensioner arm moving with load.
@@ -370,7 +390,7 @@ There is one gearbox family per mechanical principle, not one per vehicle. The f
 - **Stretch and snap:** centres stretch freely and the link count follows (even counts preferred); teeth whole.
 - **Presets (6):** 08B simplex, 16B duplex, transfer case silent chain, timing chain.
 - **Options:** oiler; guard.
-- **Connections:** `M-CHAIN`.
+- **Interfaces:** `M-CHAIN`.
 - **Simulation:** ratio coupling with polygon effect; stretch with wear; jumps teeth when slack; snaps.
 - **Look:** links articulating around sprockets.
 - **Use:** tension adjusted; lubricated.

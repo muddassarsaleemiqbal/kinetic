@@ -21,7 +21,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   UPN 160, L 80 × 8.
 - **Options:** cambered; tapered by cutting and welding (becomes a fabricated girder); lightening or service holes on
   the web, kept within the section's rules (hole depth at most 0.6 of web depth).
-- **Connections:** `M-BOLT` patterns anywhere on flanges and web (gauge lines per the section's tables); `M-WELD` along
+- **Interfaces:** `M-BOLT` patterns anywhere on flanges and web (gauge lines per the section's tables); `M-WELD` along
   any edge.
 - **Simulation:** multibody flexible member; axial, biaxial bending and torsion with warping for open sections (weak
   in torsion, as real I beams are); yield, lateral-torsional and local buckling (EN 1993-1-1); fatigue at holes and
@@ -42,7 +42,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   EN 10210 series by default; free sizes between series are allowed for aluminium extruded tube (EN 755).
 - **Presets (120):** SHS 40 × 40 × 3, RHS 100 × 50 × 4, CHS 48.3 × 3.2 (scaffold), CHS 60.3 × 4, and the series.
 - **Options:** end caps welded or plastic; tapped inserts; internal sleeve at a splice.
-- **Connections:** `M-WELD` (saddle joints computed for any intersection); `M-BOLT` through bolts with crush tubes;
+- **Interfaces:** `M-WELD` (saddle joints computed for any intersection); `M-BOLT` through bolts with crush tubes;
   `M-CLAMP`.
 - **Simulation:** flexible member with closed-section torsion (stiff, unlike open sections); local wall buckling,
   crushing at bolt holes without crush tubes; ovalisation of bends; fatigue at saddle welds.
@@ -63,7 +63,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   millimetres or inch fractions); free values are refused because drawn tube is sold only in those sizes.
 - **Presets (40):** 38 × 2.0 and 45 × 2.5 (motorsport cages), 25.4 × 0.89 (light aircraft), 12 × 1 (push rods).
 - **Options:** dimpled or swaged ends; gussets (with `gusset`); rod-end inserts.
-- **Connections:** `M-WELD` (TIG fish-mouth joints), `M-PIN` through tabs, threaded inserts for rod ends.
+- **Interfaces:** `M-WELD` (TIG fish-mouth joints), `M-PIN` through tabs, threaded inserts for rod ends.
 - **Simulation:** flexible member; buckling of slender members (Euler and Johnson); weld heat-affected zone in 4130
   (normalised strength near welds); fatigue at cluster joints.
 - **Look:** clean TIG bead ripples, heat tint at welds, bends with slight ovality, satin or powder-coated finish.
@@ -81,7 +81,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   to sheet gauges (EN 10051, EN 10131); inner bend radius follows the material's minimum for that thickness.
 - **Presets (30):** C 150 × 65 × 20 × 2.0 (purlin), hat 40 × 20 × 1.5 (stiffener), U 100 × 50 × 4.
 - **Options:** punched hole lines (racking); joggles; swaged ends.
-- **Connections:** `M-BOLT`, `M-RIVET`, `M-WELD` (spot or fillet).
+- **Interfaces:** `M-BOLT`, `M-RIVET`, `M-WELD` (spot or fillet).
 - **Simulation:** flexible member with effective-width local buckling (EN 1993-1-3), distortional buckling, crippling
   at point loads; thin walls dent.
 - **Look:** sharp but radiused bends, punch marks, galvanised or e-coated.
@@ -99,7 +99,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   the circumscribing circle; slot grids snap to their own pitch.
 - **Presets (24):** slotted 40 × 40, 40 × 80, 45 × 90; seat rail; crash box; window channel; sill profile.
 - **Options:** anodised, powder coated, raw; end caps; T-nuts and corner brackets for slotted profiles.
-- **Connections:** `M-BOLT` (T-nuts in slots), `M-WELD` (MIG, with heat-affected zone), `M-BOND`.
+- **Interfaces:** `M-BOLT` (T-nuts in slots), `M-WELD` (MIG, with heat-affected zone), `M-BOND`.
 - **Simulation:** flexible member; aluminium's lower stiffness (70 GPa) and fatigue without an endurance limit; HAZ
   softening at welds.
 - **Look:** die lines along the length, anodised sheen, sharp cut ends.
@@ -120,7 +120,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   buckling limit.
 - **Presets (12):** 20 t excavator boom, 20 t arm, 60 t carrier side member, 12 m girder.
 - **Options:** cover plates; access holes; internal hose routing; wear strips.
-- **Connections:** `M-WELD`, `M-PIN` (via `pin_lug`), `M-BOLT`.
+- **Interfaces:** `M-WELD`, `M-PIN` (via `pin_lug`), `M-BOLT`.
 - **Simulation:** flexible member assembled from plate elements' section properties; plate buckling between
   diaphragms; weld fatigue (the usual failure of excavator booms, at boss welds and cover-plate ends).
 - **Look:** visible weld beads along seams, bevelled plate edges, ground weld toes at highly stressed ends, primer and
@@ -140,7 +140,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   panel pitch the player sets (within buckling limits); member sizes snap to their families' series.
 - **Presets (10):** 1.2 m square crane jib section, 0.6 m triangular mast, 3 m roof truss.
 - **Options:** walkway, ladder, cable trays, aviation light brackets.
-- **Connections:** `M-PIN` or `M-BOLT` at section ends; `M-WELD` inside.
+- **Interfaces:** `M-PIN` or `M-BOLT` at section ends; `M-WELD` inside.
 - **Simulation:** each chord and lacing member a flexible member; global and member buckling; one failed lacing member
   weakens the whole section, as on a real jib.
 - **Look:** welded nodes with gusset plates, pin lugs at chord ends, paint with chipped edges.
@@ -161,7 +161,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Presets (40):** gauges for steel, aluminium and stainless; common plates: base plates, doubler plates.
 - **Options:** cut process (laser, plasma, guillotine, waterjet: edge finish differs); countersunk holes; embossed
   pattern.
-- **Connections:** `M-BOLT`, `M-WELD`, `M-RIVET`, `M-BOND` anywhere on faces and edges.
+- **Interfaces:** `M-BOLT`, `M-WELD`, `M-RIVET`, `M-BOND` anywhere on faces and edges.
 - **Simulation:** shell element group in the damage model: dents, creases, tears; membrane and bending stresses;
   bearing failure at holes.
 - **Look:** cut-edge texture per process, mill finish or paint, chequer pattern at real pitch.
@@ -178,7 +178,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   shorter than the die's minimum (about 4 t plus radius) are refused with the reason.
 - **Presets (20):** angle bracket, U channel, tray, box cover, bump guard.
 - **Options:** hems (open, closed, teardrop); joggles; louvres.
-- **Connections:** `M-BOLT`, `M-WELD`, `M-RIVET`.
+- **Interfaces:** `M-BOLT`, `M-WELD`, `M-RIVET`.
 - **Simulation:** shell elements with the bend's work-hardening; springback is a fabrication effect not simulated.
 - **Look:** smooth bend radii with slight orange-peel on the outside of tight bends, relief notches.
 - **Use:** flat pattern shown with its K-factor.
@@ -195,7 +195,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   they take; thickness snaps to gauges.
 - **Presets (30):** leaf spring hanger, shackle bracket, damper bracket, radiator mount tab, cable tab.
 - **Options:** single or double shear (clevis); with rubber bush (`bushing_elastomer`).
-- **Connections:** `M-BOLT` or `M-WELD` at the base; `M-PIN` or `M-BOLT` at the hole.
+- **Interfaces:** `M-BOLT` or `M-WELD` at the base; `M-PIN` or `M-BOLT` at the hole.
 - **Simulation:** shell or solid element group; bearing, tear-out and bending; fatigue at the weld toe.
 - **Look:** bent or fabricated form with true bend radii, weld fillets, sharp machined hole edges.
 - **Use:** auto-suggested when a part needs mounting to a frame member it does not touch.
@@ -209,7 +209,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Stretch and snap:** outline stretches freely; corner snipes follow the weld size; thickness snaps to gauges.
 - **Presets (8):** 45° triangle, curved knee, web stiffener.
 - **Options:** lightening hole; flange.
-- **Connections:** `M-WELD`, `M-BOLT`.
+- **Interfaces:** `M-WELD`, `M-BOLT`.
 - **Simulation:** shell element group; reduces stress concentrations as the solver shows.
 - **Look:** snipes at corners, continuous weld beads.
 - **Use:** dropped into a corner, it fits itself to both members.
@@ -226,7 +226,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   below the minimum net section the standard requires, and the builder says so.
 - **Presets (16):** 20 t excavator boom foot (pin about 100 mm), bucket ears, cylinder eye 40 mm.
 - **Options:** single, double or cheek-plate lug; replaceable bush; shims.
-- **Connections:** `M-WELD` to its member, `M-PIN` to its pin.
+- **Interfaces:** `M-WELD` to its member, `M-PIN` to its pin.
 - **Simulation:** net-section tension, bearing, shear tear-out and dishing; bush wear and pin clearance growing with
   use (the knock of a worn boom).
 - **Look:** machined bore with chamfer, bush flange, grease nipple, boss weld ground at the toe.
@@ -248,7 +248,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   pitch snaps to the chosen pattern.
 - **Presets (8):** pickup front rail, pickup rear rail, light-truck C 220 × 70 × 6, heavy C 300 × 90 × 8, crane rail.
 - **Options:** body-builder hole lines; riveted or bolted liners; spring hanger pads.
-- **Connections:** `M-BOLT`, `M-RIVET` (lockbolts), `M-WELD` for light frames.
+- **Interfaces:** `M-BOLT`, `M-RIVET` (lockbolts), `M-WELD` for light frames.
 - **Simulation:** flexible member: frame twist between axles is real, cracks start at holes near flange edges.
 - **Look:** pressed radii, punched hole lines, e-coat black, riveted cross-members, stencilled frame number.
 - **Use:** the backbone a builder starts from.
@@ -264,7 +264,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Stretch and snap:** span, drop and pad positions stretch freely; sections snap to their families' series.
 - **Presets (8):** gearbox cross-member, rear spring cross-member, tubular cross-member.
 - **Options:** removable (bolted) for gearbox removal; tow-hitch receiver pad.
-- **Connections:** `M-BOLT`, `M-RIVET`, `M-WELD` to the rails.
+- **Interfaces:** `M-BOLT`, `M-RIVET`, `M-WELD` to the rails.
 - **Simulation:** flexible member; its end joints carry frame twist.
 - **Look:** as `chassis_rail`.
 - **Use:** auto-sized between two rails.
@@ -280,7 +280,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Stretch and snap:** outline and pick-up points stretch freely; section and wall snap to series.
 - **Presets (4):** front perimeter frame, rear multi-link frame, engine cradle.
 - **Options:** solid or bushed mounting; steering rack mounts.
-- **Connections:** `M-BOLT` to the body through `bushing_elastomer`; `M-PIN` pick-ups.
+- **Interfaces:** `M-BOLT` to the body through `bushing_elastomer`; `M-PIN` pick-ups.
 - **Simulation:** flexible member group; bush compliance changes handling.
 - **Look:** hydroformed bulges, e-coat, cast ribs for cast versions.
 - **Use:** drops out as a unit with its suspension.
@@ -297,7 +297,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   stays real (25 to 50 mm) as the member grows.
 - **Presets (10):** A pillar, B pillar with hardened insert, sill, roof rail, front rail with crush zones.
 - **Options:** crush initiators (beads); foam fill.
-- **Connections:** `M-WELD` spot welds to `panel_skin` and other members; `M-BOND`.
+- **Interfaces:** `M-WELD` spot welds to `panel_skin` and other members; `M-BOND`.
 - **Simulation:** flexible shell member with crush behaviour; press-hardened parts strong but brittle; crash energy
   absorbed by folding (5.3a).
 - **Look:** spot-weld dimples at pitch, flanges, sealer beads.
@@ -316,7 +316,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   ply counts; hull scantlings are checked against ISO 12215-5 for small craft and reported.
 - **Presets (12):** aircraft Z frame, hat stringer, wing rib, hull frame (aluminium), GRP top-hat stiffener.
 - **Options:** flanged lightening holes; joggled flanges; doublers.
-- **Connections:** `M-RIVET`, `M-WELD`, `M-BOND` to skins.
+- **Interfaces:** `M-RIVET`, `M-WELD`, `M-BOND` to skins.
 - **Simulation:** flexible member in the shell's structure; skin buckling between frames.
 - **Look:** rivet lines at pitch, flanged holes, laminate weave under gelcoat on GRP.
 - **Use:** generated as a pattern over a surface: "frames every 500 mm".
@@ -333,7 +333,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Stretch and snap:** shape stretches freely; mass follows from volume and density. There is no mass parameter.
 - **Presets (6):** 20 t excavator counterweight (about 3.5 to 4 t), crane slab (1 t, 2.5 t, 5 t).
 - **Options:** stackable slabs with locating pins; lights and camera recess.
-- **Connections:** `M-BOLT` large studs; `R-HOOK` lifting points.
+- **Interfaces:** `M-BOLT` large studs; `R-HOOK` lifting points.
 - **Simulation:** rigid body; heavy, so impacts are heavy; can be removed for transport.
 - **Look:** cast texture and parting lines, or plate box with welds; machine colour.
 - **Use:** the only legitimate "weight" in the catalogue: it is a real component, never ballast standing in for
@@ -351,7 +351,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   common profiles or is drawn.
 - **Presets (6):** container side (trapezoid 36 mm deep), roof sheet, cladding.
 - **Options:** door cut-outs; vents.
-- **Connections:** `M-WELD` (container), `M-BOLT` and self-drilling screws (cladding).
+- **Interfaces:** `M-WELD` (container), `M-BOLT` and self-drilling screws (cladding).
 - **Simulation:** orthotropic shell: stiff across the corrugations, flexible along; dents.
 - **Look:** profile at real pitch, paint with rust streaks in wear.
 - **Use:** with `lifting_point` corner castings it makes container bodies.
@@ -369,7 +369,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   pitch.
 - **Presets (8):** 50 mm rock wool acoustic panel, 80 mm PIR insulated panel, aluminium honeycomb floor.
 - **Options:** cut-outs with framed edges; fire-rated core.
-- **Connections:** `M-BOLT`, `M-RIVET`, `M-BOND`.
+- **Interfaces:** `M-BOLT`, `M-RIVET`, `M-BOND`.
 - **Simulation:** shell with sandwich stiffness; thermal conduction; sound absorption coefficients by frequency feed
   the sound system (plan, 22.1).
 - **Look:** perforations at pitch, capped edges, rivets, powder-coated outer skin.
@@ -386,7 +386,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   the type's series.
 - **Presets (8):** 30 mm hardwood trailer floor, 25 × 3 mm grating, 4/6 mm chequer plate, 18 mm phenolic ply.
 - **Options:** anti-slip coating; lashing rails.
-- **Connections:** `M-BOLT`, `M-WELD`, screws to `section_formed` bearers.
+- **Interfaces:** `M-BOLT`, `M-WELD`, screws to `section_formed` bearers.
 - **Simulation:** shell or plank group spanning its supports; wood's strength and moisture.
 - **Look:** grain, chequer pattern at real pitch, worn paths.
 - **Use:** walkable surfaces for the person.
@@ -402,7 +402,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   rating.
 - **Presets (20):** padeye 5 t, eye bolt M20, corner casting (top and bottom), fork pocket 260 × 90 mm.
 - **Options:** swivel; recessed (flush) lashing ring.
-- **Connections:** `M-WELD` or `M-BOLT` to structure; `R-HOOK` to rigging.
+- **Interfaces:** `M-WELD` or `M-BOLT` to structure; `R-HOOK` to rigging.
 - **Simulation:** strength from the lug rules; fails in tear-out or weld.
 - **Look:** WLL stamped in our typeface, yellow paint on lifting points.
 - **Use:** where cranes, helicopters and straps attach (17.6a: hooks latch by geometry).
@@ -421,7 +421,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   when a ladder is needed.
 - **Presets (8):** truck boarding step, running board, folding step.
 - **Options:** illuminated; folding with a spring.
-- **Connections:** `M-BOLT`, `M-WELD`.
+- **Interfaces:** `M-BOLT`, `M-WELD`.
 - **Simulation:** rigid; bends under overload; slippery when wet or icy.
 - **Look:** grating or chequer tread, worn paint at the edge.
 - **Use:** the person climbs it.
@@ -435,7 +435,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Stretch and snap:** height and width stretch freely; rungs repeat at their pitch.
 - **Presets (4):** cab ladder, container ladder, folding ladder.
 - **Options:** safety cage; extendable.
-- **Connections:** `M-BOLT`, `M-WELD`, hooks.
+- **Interfaces:** `M-BOLT`, `M-WELD`, hooks.
 - **Simulation:** rigid; the person's climbing uses it.
 - **Look:** square or round rungs with anti-slip serrations.
 - **Use:** climbed with hands and feet.
@@ -449,7 +449,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Stretch and snap:** path and height stretch freely; stanchions repeat at their pitch.
 - **Presets (6):** grab handle 300 mm, walkway guard rail, folding rail.
 - **Options:** folding stanchions; yellow powder coat.
-- **Connections:** `M-BOLT`, `M-WELD`.
+- **Interfaces:** `M-BOLT`, `M-WELD`.
 - **Simulation:** rigid; holds the person's weight within its rating.
 - **Look:** bent tube with welded flanges.
 - **Use:** the person holds it while climbing.
@@ -464,7 +464,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Stretch and snap:** thickness stretches freely; its two faces snap to their connection standards.
 - **Presets (10):** SAE J744 B to A adapter, wheel spacer 20 mm, SAE J617 3 to 4 housing adapter.
 - **Options:** with pilot; with longer studs.
-- **Connections:** the two it adapts.
+- **Interfaces:** the two it adapts.
 - **Simulation:** adds its compliance and mass; a spacer adds lever arm to wheel studs.
 - **Look:** machined faces, our part mark.
 - **Use:** the builder suggests one when two ports refuse.

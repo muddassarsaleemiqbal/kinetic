@@ -15,7 +15,7 @@ assemblies built from them (switchboards, distribution boards) are in `ac-power.
   00
   63 to 160 A, gG NH 2 400 A.
 - **Options:** fuse holder (inline, panel, bolt-on).
-- **Connections:** `E-BLADE` in a `distribution_box`; `E-STUD`; fuse bases.
+- **Interfaces:** `E-BLADE` in a `distribution_box`; `E-STUD`; fuse bases.
 - **Simulation:** element heating by I²t with its melting curve; opens and stays open until replaced; the gap may arc
   at DC; nuisance blowing from undersizing.
 - **Look:** coloured blade with visible element (broken when blown), rating moulded on top.
@@ -37,7 +37,7 @@ assemblies built from them (switchboards, distribution boards) are in `ac-power.
 - **Presets (40):** MCB 6 to 63 A in B and C curves, RCBO 16 A 30 mA type A, MCCB 160, 400 and 630 A, ACB 2,000 A with
   motor operator, vehicle breaker 30 A.
 - **Options:** padlock; door handle.
-- **Connections:** `E-TERM` or `E-BUS`; DIN rail (`din_terminal`) or chassis mounting; `E-CONN` for accessories.
+- **Interfaces:** `E-TERM` or `E-BUS`; DIN rail (`din_terminal`) or chassis mounting; `E-CONN` for accessories.
 - **Simulation:** thermal and magnetic (or electronic) trip curves with real tolerances; residual current detection;
   breaking current limits (a fault above the breaking capacity damages it); the handle falls to tripped and must be
   reset by hand; contacts wear with switching under load and arc (17.6a).
@@ -56,7 +56,7 @@ assemblies built from them (switchboards, distribution boards) are in `ac-power.
 - **Presets (10):** mini 40 A make, mini changeover, micro 20 A, high-current 70 A, DIN interface relay 24 V, time
   relay.
 - **Options:** latching; sealed.
-- **Connections:** `E-BLADE` in a `distribution_box` socket; DIN rail.
+- **Interfaces:** `E-BLADE` in a `distribution_box` socket; DIN rail.
 - **Simulation:** coil current and pull-in and drop-out voltages (a weak battery leaves it chattering); contact
   resistance, welding and wear; coil back-EMF without suppression disturbs controllers.
 - **Look:** cube with pin diagram printed, click heard and the armature moving in cutaway.
@@ -74,7 +74,7 @@ assemblies built from them (switchboards, distribution boards) are in `ac-power.
 - **Presets (14):** DC 200 A 12 V, HV main contactor 250 A, HV pre-charge set, AC 9 to 800 A in steps, load bank step
   contactor 63 A.
 - **Options:** mechanical interlock pairs (for changeovers and star-delta).
-- **Connections:** `E-STUD` main terminals; `E-BLADE` or `E-TERM` coil and auxiliaries.
+- **Interfaces:** `E-STUD` main terminals; `E-BLADE` or `E-TERM` coil and auxiliaries.
 - **Simulation:** coil pull-in; contact arcing (worse at DC), welding on high inrush (a welded HV contactor is a real
   failure the management system must detect); contact wear by switching category.
 - **Look:** block with large studs, coil terminals, auxiliary blocks.
@@ -91,7 +91,7 @@ assemblies built from them (switchboards, distribution boards) are in `ac-power.
 - **Presets (10):** battery isolator 300 A, 2-pole 24 V isolator, rotary 63 A 4-pole, changeover 125 A, switch-
   disconnector 1,250 A.
 - **Options:** padlock; auxiliary contact.
-- **Connections:** `E-STUD` or `E-BUS`; panel mounting.
+- **Interfaces:** `E-STUD` or `E-BUS`; panel mounting.
 - **Simulation:** opens circuits by hand; switching under fault load damages it if beyond its making capacity.
 - **Look:** red removable key (battery isolator), rotary handle with on and off marks.
 - **Use:** turned by the person's hand; locked off for work.
@@ -108,7 +108,7 @@ assemblies built from them (switchboards, distribution boards) are in `ac-power.
 - **Presets (16):** 30 × 5 mm Cu, 60 × 10 mm Cu, 100 × 10 mm Cu, braided earth strap 25 and 50 mm², battery link
   70 mm², comb busbar 12-way.
 - **Options:** heat-shrink; supports.
-- **Connections:** `E-BUS` bolted joints; `E-STUD`.
+- **Interfaces:** `E-BUS` bolted joints; `E-STUD`.
 - **Simulation:** resistance and heating; electromagnetic forces in short circuits; a loose joint heats and discolours.
 - **Look:** tinned copper, bend radii, discolouration from heat.
 - **Use:** bolted and torqued.
@@ -123,7 +123,7 @@ assemblies built from them (switchboards, distribution boards) are in `ac-power.
 - **Stretch and snap:** electrode length snaps to rod lengths that couple together; studs snap to thread sizes.
 - **Presets (8):** M8 earth stud, earth bar 10-way, 1.2 m rod, coupled 2.4 m rod, earth clamp.
 - **Options:** inspection pit.
-- **Connections:** `E-STUD`; `E-EARTH` to the frame or the ground.
+- **Interfaces:** `E-STUD`; `E-EARTH` to the frame or the ground.
 - **Simulation:** chassis and earth as real conductors (17.6a): bad earth faults, ground loops; an electrode's
   resistance to ground from soil resistivity and moisture (dry summer earth is worse), so a set without a good earth
   rod leaves a fault dangerous.
@@ -140,7 +140,7 @@ assemblies built from them (switchboards, distribution boards) are in `ac-power.
 - **Stretch and snap:** rail length stretches freely; terminals sit at their real widths.
 - **Presets (8):** rail, 2.5 mm² feed-through, 16 mm², 35 mm², earth terminal, fused terminal.
 - **Options:** jumpers; test disconnects.
-- **Connections:** `E-TERM` for conductors; rail clip for devices.
+- **Interfaces:** `E-TERM` for conductors; rail clip for devices.
 - **Simulation:** terminal contact resistance; loose screws heat.
 - **Look:** grey and blue and green-yellow blocks with printed markers.
 - **Use:** wired with a screwdriver.
@@ -155,7 +155,7 @@ assemblies built from them (switchboards, distribution boards) are in `ac-power.
 - **Stretch and snap:** the housing grows with its slot layout at real pitches; outline free around them.
 - **Presets (6):** under-bonnet 40-slot box, cab 30-slot box, 12-way blade panel, 24 V truck box.
 - **Options:** printed legend; spare fuse holders.
-- **Connections:** `E-STUD` battery feed; `connector` outputs; sockets for `fuse` and `relay`.
+- **Interfaces:** `E-STUD` battery feed; `connector` outputs; sockets for `fuse` and `relay`.
 - **Simulation:** busbar resistance; water ingress when the lid is missing.
 - **Look:** black box with legend in our icon set inside the lid.
 - **Use:** opened by its clips; fuses pulled.
@@ -172,7 +172,7 @@ assemblies built from them (switchboards, distribution boards) are in `ac-power.
   M63.
 - **Presets (10):** junction box 150 × 150, control box 400 × 300 × 200, floor cabinet 800 × 2,000 × 600, battery box.
 - **Options:** filter fan; heater; lock.
-- **Connections:** `M-BOLT`; `route_support` glands.
+- **Interfaces:** `M-BOLT`; `route_support` glands.
 - **Simulation:** internal temperature from losses and ventilation; condensation without a heater; water ingress per IP
   rating.
 - **Look:** folded steel with gasket, hinges, our labels.
@@ -188,7 +188,7 @@ assemblies built from them (switchboards, distribution boards) are in `ac-power.
 - **Stretch and snap:** ring count whole; ring size by current.
 - **Presets (4):** crane 24-ring with 2 × 100 A, reel slip ring, signal slip ring.
 - **Options:** combined with a rotary hydraulic union.
-- **Connections:** `E-CONN` and `E-STUD` on each side.
+- **Interfaces:** `E-CONN` and `E-STUD` on each side.
 - **Simulation:** brush resistance and wear; dirt causes intermittent signals.
 - **Look:** rings and brushes in cutaway.
 - **Use:** brushes replaced.

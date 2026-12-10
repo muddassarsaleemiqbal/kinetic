@@ -19,7 +19,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Presets (14):** steel 0.7 mm skin, aluminium 1.0 mm bonnet skin, GFRP 3 mm cowling, PP bumper fascia, CFRP roof.
 - **Options:** inner reinforcement (with `shell_frame`); sound-deadening layer; openings cut for lamps, grilles,
   handles, fillers and glass.
-- **Connections:** `M-WELD` (spot), `M-BOND`, `M-RIVET`, `M-BOLT` and clips at real pitches to the structure.
+- **Interfaces:** `M-WELD` (spot), `M-BOND`, `M-RIVET`, `M-BOLT` and clips at real pitches to the structure.
 - **Simulation:** a shell in the damage model: mass from area × thickness × density; dents, creases and tears by
   material; drag, lift and buoyancy from the surface (plan, 16.2).
 - **Look:** paint layers (primer, base, clear) from the material library; panel gaps with rolled edges; dents and
@@ -37,7 +37,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Stretch and snap:** span, sweep and crash box length stretch freely; sections snap to their series.
 - **Presets (6):** car aluminium beam with crash boxes, pickup pressed steel bumper, tubular bull bar, truck bumper.
 - **Options:** chrome, painted or textured; step pads; winch mount (with `winch_drum`).
-- **Connections:** `M-BOLT` to `chassis_rail` or `body_member`; `M-BOLT` for lamps and plates.
+- **Interfaces:** `M-BOLT` to `chassis_rail` or `body_member`; `M-BOLT` for lamps and plates.
 - **Simulation:** flexible member with progressive crush of the boxes (energy absorption).
 - **Look:** chrome or paint, rubber step pads, fixing bolts behind the fascia.
 - **Use:** the first part to meet a wall.
@@ -53,7 +53,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Stretch and snap:** outline stretches freely; embossing repeats at its pitch; thickness snaps to gauges.
 - **Presets (10):** exhaust heat shield, sump skid plate, wheel-arch liner, truck mudguard, mudflap.
 - **Options:** insulation layer; drain holes; spray-suppression flaps (on mudguards).
-- **Connections:** `M-BOLT`, clips, `M-CLAMP`.
+- **Interfaces:** `M-BOLT`, clips, `M-CLAMP`.
 - **Simulation:** shell; blocks radiant heat in the thermal network; dents on rocks.
 - **Look:** embossed dimples, aluminised sheen, discoloured by heat.
 - **Use:** removed for service.
@@ -70,7 +70,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
   openings are checked against the safety distances of ISO 13857.
 - **Presets (12):** honeycomb grille, horizontal bar grille, woven mesh guard, louvred canopy vent, perforated plate.
 - **Options:** chrome or black; acoustic louvres; insect mesh.
-- **Connections:** clips or `M-BOLT` to a `panel_skin` opening.
+- **Interfaces:** clips or `M-BOLT` to a `panel_skin` opening.
 - **Simulation:** flow restriction through the cooling pack (open area ratio); blocks debris; dents.
 - **Look:** clean pattern edges meeting the outline, a moulded frame.
 - **Use:** cleaned of leaves and snow, which really block airflow.
@@ -86,7 +86,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Stretch and snap:** outline and text stretch freely; number plates snap to the island's plate sizes.
 - **Presets (10):** island number plate (front, rear), rating plate, warning label set, chevron panel.
 - **Options:** illuminated surround; embossed.
-- **Connections:** `M-BOLT`, adhesive.
+- **Interfaces:** `M-BOLT`, adhesive.
 - **Simulation:** reflective materials reflect headlights; tape adds no strength.
 - **Look:** our own clean graphic style; no real brand names or logos.
 - **Use:** the player adds names and markings.
@@ -101,7 +101,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Stretch and snap:** outline stretches freely; eyelets repeat at their pitch.
 - **Presets (4):** pickup tonneau, trailer tarp, bimini.
 - **Options:** zipped windows; roll-up sides.
-- **Connections:** eyelets to hooks and rails.
+- **Interfaces:** eyelets to hooks and rails.
 - **Simulation:** cloth with wind loading and flapping; tears.
 - **Look:** fabric weave, sagging between bows, stitched hems.
 - **Use:** opened and rolled by hand.
@@ -121,7 +121,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
   flanges and seal channels stay real.
 - **Presets (12):** front side door, rear side door, bonnet, tailgate, liftgate, fuel flap, canopy door, access panel.
 - **Options:** frameless glass; power sliding; soft-close.
-- **Connections:** `M-HINGE` to `closure_hinge`; `M-LATCH` for `latch`; `M-SEAL` for `seal_profile`; mounts for
+- **Interfaces:** `M-HINGE` to `closure_hinge`; `M-LATCH` for `latch`; `M-SEAL` for `seal_profile`; mounts for
   `window_regulator`, `handle_lock`, mirror and speakers.
 - **Simulation:** a body on a hinge joint in the multibody solver, with its real mass and inertia; slams, sags on worn
   hinges, deforms in crashes; seals give closing force.
@@ -139,7 +139,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Presets (8):** car door hinge, bonnet four-bar hinge, piano hinge (stretches to any length, knuckles at pitch),
   canopy door hinge.
 - **Options:** integral check; detent.
-- **Connections:** `M-HINGE` to body and closure.
+- **Interfaces:** `M-HINGE` to body and closure.
 - **Simulation:** revolute joint with friction, play growing with wear, stops.
 - **Look:** pin and knuckles visible, bolt heads, paint chipped at stops.
 - **Use:** greased; adjusted with shims to set gaps.
@@ -156,7 +156,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Stretch and snap:** sized by type and rating; positions are free.
 - **Presets (8):** car door latch, bonnet latch, tailgate latch, compression latch, cam lock.
 - **Options:** 12 V lock motor (central locking); child lock; electric release (with switch).
-- **Connections:** `M-LATCH` with a striker; `M-BOLT`; link rods or cables (`control_cable`); `E-CONN`.
+- **Interfaces:** `M-LATCH` with a striker; `M-BOLT`; link rods or cables (`control_cable`); `E-CONN`.
 - **Simulation:** latches by geometry (the striker enters the claw); holds to its rating; a crash can open a weak
   latch.
 - **Look:** real claw and pawl shapes, striker loop, rubber bumpers.
@@ -172,7 +172,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Stretch and snap:** grip length stretches freely within a hand's comfortable range (90 to 200 mm).
 - **Presets (6):** pull handle, flush handle, inside lever, T-handle, recessed paddle.
 - **Options:** illuminated; keyless sensor (with `sensor_presence`).
-- **Connections:** `M-BOLT` on the closure; rod or cable to `latch`.
+- **Interfaces:** `M-BOLT` on the closure; rod or cable to `latch`.
 - **Simulation:** a lever with travel and return spring; breaks if forced.
 - **Look:** satin, chrome or black finishes; the hand fits it.
 - **Use:** the person pulls it.
@@ -188,7 +188,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
   stroke + 50 mm); force snaps to 10 N steps.
 - **Presets (6):** tailgate strut, bonnet strut, canopy strut, bonnet prop rod, door check.
 - **Options:** locking; damping.
-- **Connections:** `M-PIN` ball studs at both ends.
+- **Interfaces:** `M-PIN` ball studs at both ends.
 - **Simulation:** gas law force with temperature (weak in the cold, as real struts are), friction, leakage over years.
 - **Look:** polished rod, black body, ball sockets.
 - **Use:** replaced when the bonnet will not stay up.
@@ -210,7 +210,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Presets (12):** car windscreen, door drop glass, rear quarter, backlight, cab-over windscreen, operator cab front,
   aircraft windscreen, boat screen, building pane.
 - **Options:** heated (printed elements or wires); antenna print; acoustic interlayer; sun visor band.
-- **Connections:** `M-BOND` (urethane bead) or `M-SEAL` (gasket) to an opening; regulator clamps.
+- **Interfaces:** `M-BOND` (urethane bead) or `M-SEAL` (gasket) to an opening; regulator clamps.
 - **Simulation:** shell; toughened glass shatters into small pieces, laminated glass cracks and holds; heated glass
   clears frost and draws current; light transmission feeds the renderer.
 - **Look:** frit dots at the edge, real thickness at edges, reflections and tint; cracks spread from impacts.
@@ -225,7 +225,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Stretch and snap:** travel and rail length stretch freely with the glass.
 - **Presets (3):** cable electric, scissor manual, sliding window guide.
 - **Options:** anti-trap (current sensing in the controller).
-- **Connections:** `M-BOLT` to the door inner; clamps to the glass; `E-CONN`.
+- **Interfaces:** `M-BOLT` to the door inner; clamps to the glass; `E-CONN`.
 - **Simulation:** motor through gearing and cable; stalls at the ends and draws stall current; freezes in ice.
 - **Look:** cable drums and rails visible inside the door when its card is off.
 - **Use:** driven by a switch through a controller or relay.
@@ -240,7 +240,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Stretch and snap:** follows any loop; corners are moulded or mitred; the profile's section stays its real size.
 - **Presets (10):** door bulb seal, glass run channel, H gasket, edge trim, compression hatch seal.
 - **Options:** flocked; steel-cored grip.
-- **Connections:** `M-SEAL` on a flange or channel.
+- **Interfaces:** `M-SEAL` on a flange or channel.
 - **Simulation:** closing force from its compression, water and air sealing, wind noise when worn, hardens with age
   and cold.
 - **Look:** matte rubber with moulded corners and a clean join.
@@ -261,7 +261,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Presets (6):** car door mirror, pickup towing mirror, truck class II + IV head, class V kerb mirror, interior
   mirror.
 - **Options:** integrated indicator (with `lamp`); auto-dimming; camera instead (with `camera`).
-- **Connections:** `M-BOLT`; `E-CONN` for motors and heating.
+- **Interfaces:** `M-BOLT`; `E-CONN` for motors and heating.
 - **Simulation:** a real mirror rendered by the renderer's reflection; folds on impact (spring detent); vibrates on
   stiff arms.
 - **Look:** housing in body colour or black, glass edge, adjustment joint.
@@ -278,7 +278,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
   to the real 25 mm length steps.
 - **Presets (5):** car tandem, opposed, truck pantograph, rear wiper, boat straight-line.
 - **Options:** heated park; rain-sensing (with `sensor_presence`).
-- **Connections:** `M-BOLT` pivots; `E-CONN` motor.
+- **Interfaces:** `M-BOLT` pivots; `E-CONN` motor.
 - **Simulation:** motor torque through the linkage against friction on wet or dry glass (dry glass loads the motor);
   clears water and snow from the glass in the renderer.
 - **Look:** linkage visible under the scuttle, blade rubber wearing.
@@ -294,7 +294,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Stretch and snap:** reservoir shape and jet positions are free.
 - **Presets (3):** car washer, truck washer, headlamp washer.
 - **Options:** heated jets; level sensor.
-- **Connections:** `F-SPIGOT` hoses; `E-CONN`.
+- **Interfaces:** `F-SPIGOT` hoses; `E-CONN`.
 - **Simulation:** fluid level, pump flow, spray hitting the glass in the renderer; water freezes, screen wash does not
   until its rated temperature.
 - **Look:** translucent reservoir with level visible.

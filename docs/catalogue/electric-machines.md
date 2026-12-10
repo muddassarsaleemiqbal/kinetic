@@ -24,7 +24,7 @@ sets) are `generator_synchronous` in `ac-power.md`; starter motors are in `engin
   - 50 W cooling fan motor; 300 W pump motor; 2 kW drone and propeller motor; 350 kW sports traction motor.
 - **Options:** resolver or encoder (with `sensor_position`); winding temperature sensors; integrated reduction (use
   `gearbox_fixed`).
-- **Connections:** `M-SPLINE` or `M-KEY` shaft; `M-FLANGE`; `E-PWR` three-phase terminals; `E-CONN` sensors; `F-PORT`
+- **Interfaces:** `M-SPLINE` or `M-KEY` shaft; `M-FLANGE`; `E-PWR` three-phase terminals; `E-CONN` sensors; `F-PORT`
   coolant.
 - **Simulation:**
   - d-q machine model with field weakening above base speed (17.6a), torque from inverter-imposed currents only;
@@ -49,7 +49,7 @@ sets) are `generator_synchronous` in `ac-power.md`; starter motors are in `engin
 - **Presets (24):** the IEC series 0.37 to 315 kW in 4-pole, plus 1.1 kW radiator fan (2-pole), 7.5 kW load bank fan,
   400 kW rail traction motor.
 - **Options:** brake (spring-applied); encoder; thermistors; space heater.
-- **Connections:** `M-FLANGE` IEC; `M-KEY` shaft; `E-STUD` terminal box (six terminals with links); `E-CONN`.
+- **Interfaces:** `M-FLANGE` IEC; `M-KEY` shaft; `E-STUD` terminal box (six terminals with links); `E-CONN`.
 - **Simulation:** equivalent-circuit model with slip, starting current at 5 to 8 times rated (direct-on-line inrush
   dips a generating set's voltage, 17.6a), star-delta and drive starting; overheats when stalled or single-phased;
   bearings wear.
@@ -68,7 +68,7 @@ sets) are `generator_synchronous` in `ac-power.md`; starter motors are in `engin
 - **Presets (16):** wiper motor 12 V with park switch, window motor, blower motor 250 W, 6 kW winch motor, 12 V pump
   motor.
 - **Options:** park switch; thermal cut-out; brake.
-- **Connections:** `M-KEY` or `M-SPLINE` shaft; `M-BOLT`; `E-BLADE` or `E-STUD` terminals.
+- **Interfaces:** `M-KEY` or `M-SPLINE` shaft; `M-BOLT`; `E-BLADE` or `E-STUD` terminals.
 - **Simulation:** torque from current, back-EMF from speed, brush wear and sparking, stall current heating the winding;
   dies when its brushes wear out or it floods.
 - **Look:** can with brush holders, worm gear visible on geared motors.
@@ -85,7 +85,7 @@ sets) are `generator_synchronous` in `ac-power.md`; starter motors are in `engin
 - **Stretch and snap:** sized by rated current, which snaps to the series; the pulley stretches within belt limits.
 - **Presets (8):** 150 A 12 V (Pickup), 80 A 24 V (genset), 110 A 24 V (crane), 60 A 12 V aircraft, 200 A 12 V.
 - **Options:** controller-driven regulator (smart charging over LIN); second regulator for dual batteries.
-- **Connections:** `M-BELT` or `M-GEAR`; `M-BOLT` mounts; `E-STUD` B+ output; `E-CONN` sense and lamp.
+- **Interfaces:** `M-BELT` or `M-GEAR`; `M-BOLT` mounts; `E-STUD` B+ output; `E-CONN` sense and lamp.
 - **Simulation:** output current against speed (zero below cut-in, rated at about 6,000 alternator rpm); excitation from
   the regulator; diode failure gives ripple and drains the battery; a slipping belt cuts output; drag torque on the
   engine.
@@ -104,7 +104,7 @@ sets) are `generator_synchronous` in `ac-power.md`; starter motors are in `engin
 - **Presets (10):** flap actuator 12 V, louvre actuator 24 V, damper actuator, fuel stop solenoid, headlamp levelling,
   seat motor.
 - **Options:** limit switches; manual override.
-- **Connections:** `M-PIN` ends or `M-SPLINE` shaft; `E-CONN`.
+- **Interfaces:** `M-PIN` ends or `M-SPLINE` shaft; `E-CONN`.
 - **Simulation:** motor through the screw or gear with its efficiency (screw jacks hold load when unpowered, others
   back-drive); stalls and draws current at its ends; freezes in ice.
 - **Look:** motor and gearbox body with a rod or shaft.

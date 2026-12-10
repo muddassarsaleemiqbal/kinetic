@@ -26,7 +26,7 @@ and real terminals and connectors at the ends. A cable never passes through a pa
 - **Presets (60):** the IEC 60228 series in vehicle wire, 35 mm² battery cable, 50 mm² high-voltage shielded, H07RN-F
   5G2.5, 5G16, single-core 120 mm² and 240 mm² flexible, CAN twisted pair, RG-58-class coax, 4-core screened sensor.
 - **Options:** fire-resistant; oil-resistant sheath; UV-resistant; armour.
-- **Connections:** ends take `cable_terminal`, `connector` cavities or `connector_power`; route held by
+- **Interfaces:** ends take `cable_terminal`, `connector` cavities or `connector_power`; route held by
   `route_support`; inside `harness_covering`.
 - **Simulation:** each conductor's resistance from length, size and temperature; I²R heating with cooling by its
   insulation and bundle; insulation ageing and melting, short circuits to neighbours and to earth when chafed or
@@ -47,7 +47,7 @@ and real terminals and connectors at the ends. A cable never passes through a pa
 - **Presets (40):** ring M6 for 16 mm², M8 for 35 mm², M10 for 50 mm², 6.3 mm receptacle, battery clamp positive and
   negative, 120 mm² M12 lug, ferrule 2.5 mm².
 - **Options:** heat-shrink boot; colour.
-- **Connections:** crimped to a `cable`; `E-STUD`, `E-POST`, `E-BLADE`, `E-TERM` to devices.
+- **Interfaces:** crimped to a `cable`; `E-STUD`, `E-POST`, `E-BLADE`, `E-TERM` to devices.
 - **Simulation:** contact and crimp resistance; a poor crimp or a loose nut heats, arcs and fails (17.6a); corrosion
   with moisture and dissimilar metals.
 - **Look:** crimp marks, tinned copper, coloured boots, nut and washer on the stud.
@@ -69,7 +69,7 @@ and real terminals and connectors at the ends. A cable never passes through a pa
 - **Presets (24):** 2-pin sensor, 3-pin sensor, 6-pin, 12-pin inline, 48-pin and 96-pin controller headers, 16-pin
   diagnostic connector (SAE J1962), 9-pin heavy-vehicle diagnostic (SAE J1939-13), 12-way bulkhead.
 - **Options:** terminating resistor insert (CAN); blind plugs in unused cavities.
-- **Connections:** `E-CONN` housings mate; each cavity holds a `cable` end (`S-PIN`, `D-*` or power).
+- **Interfaces:** `E-CONN` housings mate; each cavity holds a `cable` end (`S-PIN`, `D-*` or power).
 - **Simulation:** each pin's contact resistance; water ingress in unsealed or damaged connectors gives intermittent
   faults and corrosion; fretting under vibration; a connector half-latched opens on bumps.
 - **Look:** moulded housings in our palette (black, grey, blue, by function), seals, wire colours entering in order,
@@ -88,7 +88,7 @@ and real terminals and connectors at the ends. A cable never passes through a pa
 - **Presets (14):** HV 2-pole 250 A, HV 3-phase motor connector, DC 175 A genderless, ISO 11446 13-pin socket and plug,
   ISO 12098 15-pin, ISO 7638, 12 V accessory socket, USB-C supply.
 - **Options:** sprung cover; parking socket.
-- **Connections:** `E-PWR` or `E-TRL` mating; `cable` terminations inside.
+- **Interfaces:** `E-PWR` or `E-TRL` mating; `cable` terminations inside.
 - **Simulation:** contact resistance and heating; interlock loop opens before the power contacts break (the system
   must open its contactors first); a trailer plug's pins each carry their circuit.
 - **Look:** orange for high voltage, black trailer sockets with spring lids, pin numbers moulded.
@@ -104,7 +104,7 @@ and real terminals and connectors at the ends. A cable never passes through a pa
 - **Stretch and snap:** lead length free; interfaces snap to their standards.
 - **Presets (8):** 13-pin to 7-pin trailer, 16-pin breakout box, IEC 60309 16 A to household.
 - **Options:** none.
-- **Connections:** its two interfaces.
+- **Interfaces:** its two interfaces.
 - **Simulation:** adds resistance and a failure point; refuses adaptations the standards forbid (a 400 V plug cannot
   become a household plug).
 - **Look:** moulded adapter in its standards' colours.
@@ -123,7 +123,7 @@ and real terminals and connectors at the ends. A cable never passes through a pa
 - **Presets (10):** fleece tape, PVC tape, NW 10, NW 17 and NW 23 conduit, braided sleeve 10 to 40 mm, hose abrasion
   sleeve.
 - **Options:** branch moulding (Y-pieces); end caps.
-- **Connections:** around `cable` and `hose` routes.
+- **Interfaces:** around `cable` and `hose` routes.
 - **Simulation:** protects against abrasion and heat; adds mass; changes bundle cooling (tighter bundles run hotter).
 - **Look:** clean wraps, conduit ribs, branch points with tape transitions.
 - **Use:** generated around a routed bundle; opened to repair a wire.
@@ -141,7 +141,7 @@ and real terminals and connectors at the ends. A cable never passes through a pa
 - **Presets (24):** P-clamp 6 to 50 mm, edge clip, fir-tree clip, cable tie 4.8 mm, DIN 3015 twin clamp 12 mm, grommet
   20 mm, cable gland M20 to M63, cable tray 100 to 600 mm.
 - **Options:** rubber or plastic lining; stainless.
-- **Connections:** `M-BOLT`, weld studs, panel holes; holds `cable`, `hose`, `tube`.
+- **Interfaces:** `M-BOLT`, weld studs, panel holes; holds `cable`, `hose`, `tube`.
 - **Simulation:** fixes the route against vibration; a missing clip lets a line chafe and fail (as real ones do); a
   missing grommet cuts a cable at a panel edge.
 - **Look:** consistent clip shapes across the catalogue, rubber linings, ties trimmed flush.
@@ -157,7 +157,7 @@ and real terminals and connectors at the ends. A cable never passes through a pa
 - **Stretch and snap:** travel stretches freely (link count follows at its pitch); inner sizes snap to series.
 - **Presets (4):** 45 × 50 mm chain, 100 × 80 mm chain, festoon trolley.
 - **Options:** separators; covers.
-- **Connections:** `M-BOLT` ends; holds `cable` and `hose`.
+- **Interfaces:** `M-BOLT` ends; holds `cable` and `hose`.
 - **Simulation:** links articulate as a chain body; overbending breaks contents' insulation.
 - **Look:** link chain rolling over itself.
 - **Use:** contents replaced by opening the links.
@@ -174,7 +174,7 @@ and real terminals and connectors at the ends. A cable never passes through a pa
 - **Presets (6):** boom hose reel, boom cable reel with slip ring, 25 m air hose reel, 50 m extension reel, 400 A
   cable drum.
 - **Options:** level winding guide.
-- **Connections:** `M-BOLT` frame; `slip_ring` or rotary joint; line ends.
+- **Interfaces:** `M-BOLT` frame; `slip_ring` or rotary joint; line ends.
 - **Simulation:** line pays out and winds with real length; coiled cable heats more than uncoiled (derating).
 - **Look:** drum with wound turns visible, spring cover.
 - **Use:** paid out by hand or retracted.

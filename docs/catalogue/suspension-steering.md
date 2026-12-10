@@ -15,7 +15,7 @@ where the parts are placed, not from a table. Every family here moves with the w
   rate and stress follow from the geometry. Coils never scale: a longer spring has more coils at a real pitch.
 - **Presets (16):** pickup front 70 N/mm, SUV rear 35 N/mm, sports coilover 2.25 in ID springs 80 to 200 N/mm.
 - **Options:** helper and tender springs; isolator pads.
-- **Connections:** spring seats on dampers, arms and axles.
+- **Interfaces:** spring seats on dampers, arms and axles.
 - **Simulation:** force from deflection with coil bind at solid height; stress checked against the material's limit;
   sag with age; fatigue break (a dropped corner).
 - **Look:** coils at true pitch, powder coat with chips, isolator rubbers.
@@ -34,7 +34,7 @@ where the parts are placed, not from a table. Every family here moves with the w
   bar sizes; eye bushes snap to `bushing_elastomer`.
 - **Presets (10):** pickup rear 1,500 × 76 mm 4-leaf with helper, trailer 1,200 × 60 mm, truck parabolic 1,600 × 90 mm.
 - **Options:** slipper end; rebound clips; anti-friction pads.
-- **Connections:** eyes `M-PIN` to hangers and shackles; seat `M-CLAMP` U-bolts to `axle_beam`.
+- **Interfaces:** eyes `M-PIN` to hangers and shackles; seat `M-CLAMP` U-bolts to `axle_beam`.
 - **Simulation:** a flexible beam with inter-leaf friction (hysteresis damping), axle wind-up under torque, leaf
   breakage at its stress limit, sag with age.
 - **Look:** leaves stacked with clips, eye wraps, U-bolts and plates, rust and grease between leaves.
@@ -54,7 +54,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Presets (14):** pickup front coilover, pickup rear damper, SUV MacPherson strut, sports car adjustable coilover,
   truck cab damper.
 - **Options:** semi-active valves (driven by a controller); hydraulic bump stop; reservoir.
-- **Connections:** `M-PIN` eyes or `M-BOLT` stems; struts `M-BOLT` to `knuckle`.
+- **Interfaces:** `M-PIN` eyes or `M-BOLT` stems; struts `M-BOLT` to `knuckle`.
 - **Simulation:** force from velocity through its valving; oil heats and thins (fade on long rough roads); gas
   pressure; seals leak with wear and the damper weakens; a strut carries bending.
 - **Look:** chrome rod, body with label, boots and bump stops; oil mist on a leaking one.
@@ -73,7 +73,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Presets (14):** pickup upper and lower A-arms, SUV front lower L-arm, SUV rear integral link, four-link bar,
   Panhard rod.
 - **Options:** adjustable length (threaded); spring and damper pads on lower arms.
-- **Connections:** `M-PIN` and `M-BOLT` bushes, tapered ball joints.
+- **Interfaces:** `M-PIN` and `M-BOLT` bushes, tapered ball joints.
 - **Simulation:** a body in the multibody solver; geometry gives camber gain, roll centre and anti-features; bending and
   buckling under kerb strikes.
 - **Look:** pressed flanges or forged ribs, bushes and ball joints at the ends.
@@ -92,7 +92,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Presets (8):** pickup front driven knuckle, SUV MacPherson knuckle, sports car double-wishbone upright, multi-link
   rear upright.
 - **Options:** wheel speed sensor boss; ABS tone ring clearance.
-- **Connections:** `M-BEARING` hub; tapered ball joints; `M-BOLT` caliper and strut.
+- **Interfaces:** `M-BEARING` hub; tapered ball joints; `M-BOLT` caliper and strut.
 - **Simulation:** a body; its geometry sets steering feel and bump steer; breaks in big impacts.
 - **Look:** cast surface, machined faces, ribs.
 - **Use:** removed with the hub for bearing changes.
@@ -111,7 +111,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Presets (8):** pickup rear 9.75 in-class semi-floating, crane drive-steer axle 12 t, trailer 1.8 t braked tube,
   truck steer beam 7.5 t.
 - **Options:** breather; diff lock actuator mount.
-- **Connections:** `M-CLAMP` U-bolts to leaf springs or `M-PIN` link brackets; `M-BEARING` hub seats; carrier flange.
+- **Interfaces:** `M-CLAMP` U-bolts to leaf springs or `M-PIN` link brackets; `M-BEARING` hub seats; carrier flange.
 - **Simulation:** a body (or two for steer axles with knuckles); wind-up and tramp from real geometry; housing bends
   when overloaded.
 - **Look:** cast centre, welded tubes, breather hose, oily seals.
@@ -127,7 +127,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Stretch and snap:** path and arms stretch freely; diameter snaps to bar stock in 1 mm steps.
 - **Presets (6):** pickup front 32 mm, SUV rear 22 mm, sports car adjustable blade.
 - **Options:** electric disconnect (actuator); adjustable arm holes.
-- **Connections:** `M-CLAMP` bushes to frame; `M-PIN` drop links to arms.
+- **Interfaces:** `M-CLAMP` bushes to frame; `M-PIN` drop links to arms.
 - **Simulation:** torsion member; roll stiffness from geometry; links break when articulated past their range.
 - **Look:** bent bar in black, clamps, short links with ball ends.
 - **Use:** links replaced when knocking.
@@ -142,7 +142,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Stretch and snap:** sized from series of bellows diameters; stroke stretches within each bellows' range.
 - **Presets (6):** truck rolling lobe, rail secondary spring, cab air spring, seat air spring.
 - **Options:** auxiliary volume; integrated damper.
-- **Connections:** `F-AIR` port; `M-BOLT` plates.
+- **Interfaces:** `F-AIR` port; `M-BOLT` plates.
 - **Simulation:** gas-law spring with its volume; levelling by valve; bursts when punctured.
 - **Look:** rubber bellows with fabric texture, crimped plates.
 - **Use:** levels set; leaks heard.
@@ -157,7 +157,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Stretch and snap:** bore snaps to ISO 3320; stroke and accumulator volume stretch freely.
 - **Presets (3):** crane axle strut 100 mm bore, lockable strut.
 - **Options:** cross-linking between sides (roll stiffness).
-- **Connections:** `M-PIN`; `F-PORT` to accumulator and valves.
+- **Interfaces:** `M-PIN`; `F-PORT` to accumulator and valves.
 - **Simulation:** gas-law spring, orifice damping, locked for crane duty so the carrier stands on rigid axles.
 - **Look:** cylinder with hose to a sphere accumulator.
 - **Use:** locked and unlocked from the cab.
@@ -171,7 +171,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Stretch and snap:** height and diameter stretch freely within each type.
 - **Presets (4):** pickup front, leaf-spring snubber, damper-mounted PU stop.
 - **Options:** none.
-- **Connections:** `M-BOLT` to frame or on a damper rod.
+- **Interfaces:** `M-BOLT` to frame or on a damper rod.
 - **Simulation:** progressive stiffness; tears when hit too hard too often.
 - **Look:** convoluted rubber.
 - **Use:** inspected for cracks.
@@ -185,7 +185,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Stretch and snap:** length stretches freely; diameter in 1 mm steps; splines to `M-SPLINE`.
 - **Presets (2):** light truck front, trailing-arm bar.
 - **Options:** none.
-- **Connections:** `M-SPLINE` ends.
+- **Interfaces:** `M-SPLINE` ends.
 - **Simulation:** torsion spring; ride height set by the adjuster; fatigue.
 - **Look:** long bar with spline ends.
 - **Use:** ride height adjusted.
@@ -204,7 +204,7 @@ where the parts are placed, not from a table. Every family here moves with the w
   range.
 - **Presets (5):** pickup electric rack, SUV electric rack, sports car manual rack, hydraulic rack.
 - **Options:** variable ratio; steering angle sensor.
-- **Connections:** `M-SPLINE` pinion; `M-BOLT` mounts; tie rods; `F-PORT` (hydraulic) or `E-CONN` and `D-CAN`
+- **Interfaces:** `M-SPLINE` pinion; `M-BOLT` mounts; tie rods; `F-PORT` (hydraulic) or `E-CONN` and `D-CAN`
   (electric).
 - **Simulation:** gear with friction and compliance; assist only from its placed supply and controller program (no
   assist with the engine off for hydraulic, or no power for electric); aligning torque felt back at the wheel.
@@ -221,7 +221,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Stretch and snap:** sized by axle load; Pitman arm length stretches freely.
 - **Presets (3):** truck integral box, light truck box, manual worm-and-roller.
 - **Options:** secondary cylinder; relief valves.
-- **Connections:** `M-SPLINE` input and output; `F-PORT`; `M-BOLT` to frame.
+- **Interfaces:** `M-SPLINE` input and output; `F-PORT`; `M-BOLT` to frame.
 - **Simulation:** gear with friction; hydraulic assist from pressure; wear gives free play.
 - **Look:** cast box, Pitman arm, hoses.
 - **Use:** play adjusted with its screw.
@@ -237,7 +237,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Stretch and snap:** length, rake and joint angles stretch freely; joints snap to `universal_joint` sizes.
 - **Presets (4):** car column, truck column with air-release tilt, intermediate shaft.
 - **Options:** electric steering lock; electric adjustment.
-- **Connections:** `M-SPLINE` at wheel and rack; `M-BOLT` to cross-car beam.
+- **Interfaces:** `M-SPLINE` at wheel and rack; `M-BOLT` to cross-car beam.
 - **Simulation:** shafts and joints in the driveline sense: compliance, joint angle effects, collapse in a crash.
 - **Look:** shroud, stalks, joints and boots under the dash.
 - **Use:** adjusted by the seated person.
@@ -252,7 +252,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Stretch and snap:** length stretches freely; tube and joint sizes snap to series.
 - **Presets (6):** car tie rod, truck drag link, track rod, crane relay rod.
 - **Options:** dampers.
-- **Connections:** tapered ball joints; threaded adjusters.
+- **Interfaces:** tapered ball joints; threaded adjusters.
 - **Simulation:** members with ball joints; toe changes with their geometry (bump steer from placement); bending under
   impacts.
 - **Look:** clamps on adjusters, lock nuts, boots.
@@ -268,7 +268,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Stretch and snap:** displacement snaps to the series.
 - **Presets (3):** 160 cc/rev load-sensing, 100 cc/rev open centre.
 - **Options:** emergency steering pump.
-- **Connections:** `M-SPLINE` column; `F-PORT` ports.
+- **Interfaces:** `M-SPLINE` column; `F-PORT` ports.
 - **Simulation:** meters oil to the steering cylinders in proportion to wheel rotation; no oil, manual pumping only.
 - **Look:** compact block under the column.
 - **Use:** no mechanical connection to the wheels: the oil is the linkage.

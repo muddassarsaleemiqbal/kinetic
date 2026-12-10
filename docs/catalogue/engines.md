@@ -5,10 +5,22 @@ never a fixed size: the player dials in cylinders, layout, bore, stroke and the 
 every bolt are generated at their real proportions. The first game had 16 fixed engines (`engine_v8`, `engine_crane`,
 `engine_excavator`, `engine_diesel_genset_200`...). Here they are all presets of `engine_piston`.
 
-An engine's subsystems are separate placed parts, joined by real connections: air filter and ducts, turbocharger,
-injection, ignition, exhaust and aftertreatment, cooling (`thermal.md`), lubrication filters (`fluids.md`) and
-starting. An engine with no air filter breathes unfiltered air and wears. With no fuel line, no starter or no
-coolant, it simply does not run, or it overheats.
+**Modules (plan, 18.1a).** `engine_piston` is the engine's core: block, heads, crank, rods, pistons, camshafts and
+valvetrain, timing drive, sump, covers and the internal oil pump. These are simulated inside the family and opened in
+the workshop's overhaul view with their own wear, never placed by hand. Everything a mechanic unbolts and swaps as a
+unit is its own module, joined to the core through standard interfaces:
+- intake: `air_filter`, `duct`, `intake_manifold`, `throttle_body` or `carburettor`;
+- boost: `turbocharger`, `supercharger`, `heat_exchanger_finned` as a charge-air cooler;
+- fuel and ignition: `injection_pump`, `fuel_injectors`, `ignition`, `pump_liquid` (lift pump), `filter`;
+- exhaust: `exhaust_manifold`, `exhaust_pipe`, `silencer`, `aftertreatment`;
+- cooling: `pump_liquid` (water pump), `thermostat`, `heat_exchanger_finned` (radiator), `fan`;
+- lubrication: `filter` (oil), `heat_exchanger_liquid` (oil cooler);
+- drive and starting: `flywheel`, `belt_drive`, `alternator_vehicle`, `starter_motor`, `starting_aid`, and pumps or
+  compressors on the drive pads;
+- control: `controller` and its sensors.
+
+An engine without an air filter breathes unfiltered air and wears. With no fuel line, no starter or no coolant, it does
+not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a player going fast.
 
 ## Engines
 
@@ -26,7 +38,7 @@ coolant, it simply does not run, or it overheats.
   - block and head materials: grey iron, compacted graphite iron, aluminium with liners;
   - crank: forged or cast, counterweights, firing order generated for even firing where the layout allows;
   - lubrication: wet or dry sump, sump depth and capacity;
-  - flywheel and housing to SAE J617 and J620; rated and governed speeds;
+  - flywheel housing to SAE J617 (the flywheel itself is the `flywheel` module); rated and governed speeds;
   - drive pads: gear-driven take-offs for pumps and compressors (SAE J744), with count and positions;
   - accessory drive: front pulley, belt or gear.
 - **Stretch and snap:**
@@ -52,7 +64,7 @@ coolant, it simply does not run, or it overheats.
   - about 60 L V16 diesel at 1,800 rpm, about 2 MW (locomotive).
 - **Options:** exhaust gas recirculation (valve and cooler); balance shafts; cylinder deactivation; torsional damper;
   dual-mass flywheel; compression-release engine brake; dry sump; marine heat exchanger cooling and wet exhaust.
-- **Connections:**
+- **Interfaces:**
   - `M-FLANGE` SAE J617 housing and SAE J620 flywheel at the rear; `M-FLANGE` drive pads (SAE J744);
   - front crank nose `M-KEY` or `M-SPLINE` for pulleys and dampers; `M-MOUNT` feet;
   - `F-GAS` intake and exhaust flanges per head; `F-SPIGOT` or `F-PORT` coolant, oil and fuel ports;
@@ -86,7 +98,7 @@ coolant, it simply does not run, or it overheats.
   numbers; the casing follows the flow path; flanges keep their real bolt pitch.
 - **Presets (6):** 320 kW light helicopter turboshaft, 500 kW turboprop, 2.5 kN small turbojet, 15 kN turbofan.
 - **Options:** inlet particle separator; afterburner (turbojet); starter-generator.
-- **Connections:** `M-FLANGE` output (or reduction gearbox); `F-GAS` inlet and exhaust; `F-PORT` fuel and oil; `E-CONN`.
+- **Interfaces:** `M-FLANGE` output (or reduction gearbox); `F-GAS` inlet and exhaust; `F-PORT` fuel and oil; `E-CONN`.
 - **Simulation:** Brayton cycle through component maps (compressor map with surge line, turbine map); spool inertia
   (seconds to spool up); exhaust temperature limits; flameout, compressor stall, hot start, damage from ingested
   objects; fuel control only through a placed controller.
@@ -107,12 +119,33 @@ coolant, it simply does not run, or it overheats.
   sizes.
 - **Presets (10):** car panel filter, pickup cylindrical, truck two-stage, genset heavy-duty, aircraft induction.
 - **Options:** pre-cleaner bowl or ejector; snow intake; restriction gauge.
-- **Connections:** `F-GAS` (hose with clamps) to `duct` and the engine.
+- **Interfaces:** `F-GAS` (hose with clamps) to `duct` and the engine.
 - **Simulation:** restriction rising with dust loading (ISO 5011 test style), wet elements restricting more, snow
   blocking; a missing or torn filter lets dust wear the engine.
 - **Look:** housing with clips, pleated element, dust on the dirty side.
 - **Use:** element changed when the indicator shows red.
 - **Vehicles:** PU, SUV, SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR.
+- **Phase:** 2 A.
+
+### `intake_manifold`: intake manifold
+
+- **Covers:** intake manifolds and plenums fitted to any engine's head flange: cast aluminium and moulded polyamide
+  manifolds for petrol engines, with tuned runners and plenums; diesel inlet manifolds and charge-air distribution
+  pipes; manifolds with variable runners.
+- **Parameters:** runner length and bore; plenum volume; throttle position (flange for `throttle_body`); material;
+  sensor and vacuum ports (MAP, brake booster vacuum, crankcase ventilation).
+- **Stretch and snap:** runner paths and plenum shape stretch freely; the head flange snaps to the engine's port pattern
+  and the throttle flange to its bore; walls stay real (3 to 5 mm).
+- **Presets (6):** V8 long-runner manifold (Pickup), I4 manifold for hybrids, diesel inlet manifold with intake heater
+  flange, charge-air pipe for a V12.
+- **Options:** variable runner flaps (with `actuator_electric`); injector bosses for port injection.
+- **Interfaces:** offers `F-GAS` throttle flange and spigots, `F-SPIGOT` vacuum ports, sensor bosses; accepts the engine
+  head's `F-GAS` port pattern.
+- **Simulation:** air flow, pulse tuning by runner length, manifold vacuum that feeds the brake booster; a cracked
+  manifold or a split vacuum hose leaks air and the engine runs lean.
+- **Look:** cast runners or moulded plastic with ribs, sensor and hose connections.
+- **Use:** removed to reach the valley of a V engine.
+- **Vehicles:** PU, SUV, SC, BT, G20, G250, G1M, CR, EX, TR.
 - **Phase:** 2 A.
 
 ### `throttle_body`: throttle
@@ -123,7 +156,7 @@ coolant, it simply does not run, or it overheats.
 - **Stretch and snap:** bore snaps to 2 mm steps; flange matches the intake.
 - **Presets (4):** 80 mm electronic (Pickup), 60 mm electronic, diesel intake throttle, cable throttle.
 - **Options:** coolant heating.
-- **Connections:** `F-GAS` flange; `E-CONN`; or `control_cable`.
+- **Interfaces:** `F-GAS` flange; `E-CONN`; or `control_cable`.
 - **Simulation:** flow through the plate's opening angle; the motor needs power and a controller command; a sticking
   plate gives rough idle.
 - **Look:** cast body with motor housing, plate visible through the bore.
@@ -139,7 +172,7 @@ coolant, it simply does not run, or it overheats.
 - **Stretch and snap:** venturi and jets snap to standard sizes; flange to the intake.
 - **Presets (3):** aircraft updraft, small-engine fixed-jet, constant-velocity.
 - **Options:** accelerator pump; primer.
-- **Connections:** `F-GAS`; `F-PORT` fuel; `control_cable` throttle, mixture and heat.
+- **Interfaces:** `F-GAS`; `F-PORT` fuel; `control_cable` throttle, mixture and heat.
 - **Simulation:** venturi metering; carburettor icing from air temperature and humidity (cured by heat); flooding when
   tilted or over-primed; mixture leaning at altitude.
 - **Look:** cast body, float bowl, linkages moving with the controls.
@@ -160,7 +193,7 @@ coolant, it simply does not run, or it overheats.
 - **Presets (12):** small petrol twin-scroll (sports car, two placed), 6.7 L machine diesel, 11 L genset, 12.8 L crane
   variable geometry, 38.8 L genset pair.
 - **Options:** electric wastegate actuator; blow-off valve; speed sensor.
-- **Connections:** `F-GAS` turbine inlet and outlet, compressor inlet and outlet; `F-PORT` oil feed and drain;
+- **Interfaces:** `F-GAS` turbine inlet and outlet, compressor inlet and outlet; `F-PORT` oil feed and drain;
   `F-SPIGOT` coolant; `E-CONN`.
 - **Simulation:** compressor map with surge and choke lines, turbine map, shaft inertia (lag), wastegate or vane
   control from a placed controller; no oil, the bearings fail in seconds; overspeed bursts the wheel; heat soak cokes
@@ -178,7 +211,7 @@ coolant, it simply does not run, or it overheats.
 - **Stretch and snap:** displacement stretches within each type's range; pulley ratio free; mounting to the intake.
 - **Presets (4):** Roots on a V8, twin-screw 2.3 L, centrifugal.
 - **Options:** charge cooler (with `heat_exchanger_finned`).
-- **Connections:** `M-BELT` pulley; `F-GAS`.
+- **Interfaces:** `M-BELT` pulley; `F-GAS`.
 - **Simulation:** positive-displacement flow map; parasitic drive power; whine from the rotor lobes.
 - **Look:** rotors visible in cutaway, ribbed case.
 - **Use:** belt tension checked.
@@ -197,7 +230,7 @@ coolant, it simply does not run, or it overheats.
 - **Presets (6):** common-rail pump for 6 to 13 L, large-engine rail pump pair, inline pump with mechanical governor,
   petrol direct-injection pump.
 - **Options:** hand priming pump; stop solenoid.
-- **Connections:** `M-FLANGE` pump pad; `F-FIT` high-pressure lines; `F-PORT` feed and return; `E-CONN`.
+- **Interfaces:** `M-FLANGE` pump pad; `F-FIT` high-pressure lines; `F-PORT` feed and return; `E-CONN`.
 - **Simulation:** delivery from speed and metering; rail pressure held by its controller; air in the fuel stalls the
   engine; poor fuel wears it; a mechanical governor's flyweights balance against its spring.
 - **Look:** cast body, high-pressure lines in steel, governor housing.
@@ -213,7 +246,7 @@ coolant, it simply does not run, or it overheats.
 - **Stretch and snap:** sized to the engine's cylinders and the head's injector bores.
 - **Presets (5):** port injector set (Pickup), common-rail set, petrol direct set, mechanical nozzle set.
 - **Options:** rail pressure sensor; pressure regulator.
-- **Connections:** in the head's bores; `F-FIT` rail feed; `E-CONN` per injector.
+- **Interfaces:** in the head's bores; `F-FIT` rail feed; `E-CONN` per injector.
 - **Simulation:** flow from pulse width and pressure; spray and mixing feed the cycle model; clogged or leaking
   injectors misfire, smoke and wash cylinder walls.
 - **Look:** injectors in a row with clips and connectors.
@@ -229,7 +262,7 @@ coolant, it simply does not run, or it overheats.
 - **Stretch and snap:** sized to the engine; plug sizes snap to their series.
 - **Presets (5):** coil-on-plug set, dual magneto set, distributor system, small-engine magneto.
 - **Options:** resistor plugs; shielded leads.
-- **Connections:** in the head; `E-CONN`; magnetos on the engine's accessory pads.
+- **Interfaces:** in the head; `E-CONN`; magnetos on the engine's accessory pads.
 - **Simulation:** spark energy and timing (from a controller, or the magneto's own drive); misfire with worn plugs or
   wet leads; magnetos run the engine with the battery off, as in real aircraft.
 - **Look:** coils with connectors, plugs with ceramic insulators.
@@ -248,7 +281,7 @@ coolant, it simply does not run, or it overheats.
 - **Stretch and snap:** runner paths stretch freely; flanges snap to the head and turbo patterns; walls stay real.
 - **Presets (6):** V8 log manifolds (Pickup), tubular headers, I6 pulse manifold for turbo.
 - **Options:** heat shield; integrated catalyst.
-- **Connections:** `F-GAS` flanges with gaskets and studs.
+- **Interfaces:** `F-GAS` flanges with gaskets and studs.
 - **Simulation:** gas flow and pulse tuning; heat into the engine bay; cracks from thermal cycling; leaking gaskets
   heard as ticking.
 - **Look:** cast texture or welded tubes, heat colour from straw to blue to red glow by temperature.
@@ -266,7 +299,7 @@ coolant, it simply does not run, or it overheats.
   real bends with straight runs between.
 - **Presets (8):** 63 mm car pipe, 76 mm pickup pipe, 127 mm stack, 200 mm genset pipe, flex joint, rain cap.
 - **Options:** exhaust brake butterfly; heat wrap; tips.
-- **Connections:** `F-GAS` at every joint; `M-MOUNT` hangers.
+- **Interfaces:** `F-GAS` at every joint; `M-MOUNT` hangers.
 - **Simulation:** back pressure; heat along the pipe; condensation and rust from the inside on short trips; rattles
   when hangers fail.
 - **Look:** bends with slight wrinkles on the inside radius, clamps and gaskets, soot at the tip.
@@ -283,7 +316,7 @@ coolant, it simply does not run, or it overheats.
 - **Stretch and snap:** shell stretches freely; internal perforations and baffles keep their size and pitch.
 - **Presets (8):** car rear silencer, pickup silencer, resonator, genset residential, critical grade, marine water-lift.
 - **Options:** valve (switchable); spark arrestor screen.
-- **Connections:** `F-GAS`.
+- **Interfaces:** `F-GAS`.
 - **Simulation:** back pressure and frequency-dependent attenuation that the sound synthesis uses (plan, 22.1);
   packing burns out and it gets louder; rusts through.
 - **Look:** rolled seams, internal baffles in cutaway.
@@ -301,7 +334,7 @@ coolant, it simply does not run, or it overheats.
 - **Presets (6):** close-coupled three-way catalyst (Pickup, two placed), diesel DOC + DPF + SCR box for 6 to 13 L,
   large genset SCR.
 - **Options:** heat insulation; doser heating.
-- **Connections:** `F-GAS`; `F-SPIGOT` urea line from a `tank_liquid`; `E-CONN` sensors.
+- **Interfaces:** `F-GAS`; `F-SPIGOT` urea line from a `tank_liquid`; `E-CONN` sensors.
 - **Simulation:** light-off temperature (about 250 to 300 °C); conversion efficiency by temperature and age; DPF soot
   loading raising back pressure until regenerated by its controller; urea consumed at a few per cent of diesel use;
   an empty urea tank and a controller that follows the rules derate the engine.
@@ -323,7 +356,7 @@ coolant, it simply does not run, or it overheats.
   housing's starter opening.
 - **Presets (6):** 1.7 kW 12 V (Pickup), 1.0 kW 12 V aero, 4 kW 24 V, 7.5 kW 24 V, twin 9 kW 24 V (1 MW set).
 - **Options:** soft engagement; thermal cut-out.
-- **Connections:** `M-GEAR` pinion to ring gear; `M-BOLT` flange; `E-STUD` main terminal; `E-BLADE` solenoid.
+- **Interfaces:** `M-GEAR` pinion to ring gear; `M-BOLT` flange; `E-STUD` main terminal; `E-BLADE` solenoid.
 - **Simulation:** DC motor torque and speed from the battery's sagging voltage; engages only where its pinion meets a
   ring gear; mills the ring gear when misaligned; overheats after long cranking; the solenoid clicks without turning
   on a flat battery.
@@ -340,7 +373,7 @@ coolant, it simply does not run, or it overheats.
 - **Stretch and snap:** sized by engine; threads snap to the head's glow plug bores.
 - **Presets (6):** glow plug set, 2.4 kW 24 V grid heater, 1 kW block heater, fuel heater.
 - **Options:** controller-driven or thermostat.
-- **Connections:** in the head or intake; `E-STUD` or `E-CONN`; `E-MAINS` for mains heaters.
+- **Interfaces:** in the head or intake; `E-STUD` or `E-CONN`; `E-MAINS` for mains heaters.
 - **Simulation:** heats the air, coolant or fuel by its current and the engine's thermal model; burnt-out glow plugs
   make starting hard.
 - **Look:** glow plug terminal bus bars, heater element with its plug.

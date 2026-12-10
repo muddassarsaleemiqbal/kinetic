@@ -16,7 +16,7 @@ are `motor_hydraulic` with `gearbox_planetary`.
 - **Presets (8):** 20 t excavator (pitch about 190 mm, 49 links, 600 mm triple grouser), 8 t (about 154 mm), 35 t
   (about 216 mm), rubber-pad shoes for road work.
 - **Options:** master link (split); rock guards; snow grousers.
-- **Connections:** links mate with `sprocket` teeth at their pitch and run on `track_roller` treads; shoes `M-BOLT`.
+- **Interfaces:** links mate with `sprocket` teeth at their pitch and run on `track_roller` treads; shoes `M-BOLT`.
 - **Simulation:** each link a body in the solver (reduced to a band model at distance); grousers shear soil by the
   terramechanics model (Wong); pin and bush wear lengthens the pitch and the track climbs the sprocket; tension from
   the recoil unit; a slack track or a side load derails it.
@@ -33,7 +33,7 @@ are `motor_hydraulic` with `gearbox_planetary`.
 - **Stretch and snap:** length free, link count at pitch; width snaps to the series.
 - **Presets (4):** 300 mm mini-excavator, 450 mm compact loader, 600 mm agricultural.
 - **Options:** steel-embedded or friction-drive.
-- **Connections:** to `sprocket` and `track_roller`.
+- **Interfaces:** to `sprocket` and `track_roller`.
 - **Simulation:** flexible band with tread on the ground model; cords snap from cuts; de-tracks more easily than steel.
 - **Look:** moulded tread with mould flash.
 - **Use:** tension adjusted with grease.
@@ -48,7 +48,7 @@ are `motor_hydraulic` with `gearbox_planetary`.
   flange.
 - **Presets (4):** 20 t excavator 23 teeth, 8 t, 35 t.
 - **Options:** segmented for replacement without splitting the track.
-- **Connections:** `M-BOLT` to `gearbox_planetary` output; teeth mesh with `track_chain`.
+- **Interfaces:** `M-BOLT` to `gearbox_planetary` output; teeth mesh with `track_chain`.
 - **Simulation:** tooth contact; tooth wear "hooks" the teeth with use and drops the efficiency.
 - **Look:** induction-hardened tooth faces, bolts, packed mud.
 - **Use:** segments replaced.
@@ -62,7 +62,7 @@ are `motor_hydraulic` with `gearbox_planetary`.
 - **Stretch and snap:** diameter snaps to its class; spring force and travel follow the machine class.
 - **Presets (3):** 20 t excavator idler and recoil, 8 t, 35 t.
 - **Options:** none.
-- **Connections:** `M-BOLT` and sliding guides in the track frame; idler runs on the track.
+- **Interfaces:** `M-BOLT` and sliding guides in the track frame; idler runs on the track.
 - **Simulation:** grease volume sets track tension; the spring recoils when stones jam; the idler's bearing wears.
 - **Look:** idler wheel with central flange, grease valve visible through an access hole.
 - **Use:** grease pumped in or bled out to set tension (`tools.md` grease gun).
@@ -77,7 +77,7 @@ are `motor_hydraulic` with `gearbox_planetary`.
 - **Stretch and snap:** sized by machine class.
 - **Presets (4):** 20 t bottom single and double flange, 20 t carrier roller.
 - **Options:** none.
-- **Connections:** `M-BOLT` to the track frame; tread on `track_chain` rails.
+- **Interfaces:** `M-BOLT` to the track frame; tread on `track_chain` rails.
 - **Simulation:** revolute joints with bearing friction; oil seal failure seizes a roller, which then wears flat.
 - **Look:** flanged steel rollers, end caps with oil plugs.
 - **Use:** checked for leaks and flats.

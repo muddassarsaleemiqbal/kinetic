@@ -15,7 +15,7 @@ the electrical categories; train air brakes come from `pneumatics.md`.
   gauge snap to their standards; journals to the bearing series.
 - **Presets (6):** 920 mm freight, 840 mm coach, 1,100 mm locomotive, 760 mm multiple unit.
 - **Options:** axle-mounted discs; gear seat; earthing brush.
-- **Connections:** `M-BEARING` journals in `axlebox`; disc seats; gear seat for `gearbox_fixed`.
+- **Interfaces:** `M-BEARING` journals in `axlebox`; disc seats; gear seat for `gearbox_fixed`.
 - **Simulation:** wheel-to-rail contact with creep forces (Kalker's theory, simplified), flange contact, adhesion
   falling with wet leaves and rising with sand; hunting at speed from conicity; wheel flats from sliding; profile wear.
 - **Look:** machined tread with a polished running band, flange, axle with bearing end caps.
@@ -31,7 +31,7 @@ the electrical categories; train air brakes come from `pneumatics.md`.
 - **Stretch and snap:** sized by axle load; spring rates stretch within the type.
 - **Presets (4):** freight cartridge box, coach box with coils, locomotive box with link arm.
 - **Options:** temperature sensor (hot-box detection); speed sensor.
-- **Connections:** `M-BEARING` to `wheelset`; seats in `bogie_frame`.
+- **Interfaces:** `M-BEARING` to `wheelset`; seats in `bogie_frame`.
 - **Simulation:** primary suspension stiffness and damping; hot-box when a bearing fails.
 - **Look:** cast box with end cover bolts, springs on top.
 - **Use:** bearing temperature watched.
@@ -47,7 +47,7 @@ the electrical categories; train air brakes come from `pneumatics.md`.
 - **Stretch and snap:** wheelbase and frame stretch freely; sections snap to their families.
 - **Presets (4):** freight three-piece bogie, coach bogie with air springs, locomotive powered bogie.
 - **Options:** tilting; steering linkages.
-- **Connections:** `M-BOLT` and pivot to the body; axleboxes; `brake_rigging`.
+- **Interfaces:** `M-BOLT` and pivot to the body; axleboxes; `brake_rigging`.
 - **Simulation:** bodies in the solver; curving and hunting from real geometry; derailment by flange climb.
 - **Look:** welded frame with lightening holes, springs, dampers, sanding pipes, brake cylinders.
 - **Use:** inspected over a pit.
@@ -62,7 +62,7 @@ the electrical categories; train air brakes come from `pneumatics.md`.
 - **Stretch and snap:** sized by type and rating; mounting height snaps to the standard.
 - **Presets (4):** screw coupling with buffers, knuckle coupler, multiple-unit automatic coupler.
 - **Options:** air and electric heads (multiple-unit couplers).
-- **Connections:** `M-COUPLE` to the same type; `M-BOLT` to the headstock.
+- **Interfaces:** `M-COUPLE` to the same type; `M-BOLT` to the headstock.
 - **Simulation:** couples by geometry (knuckles close on impact); slack and draft gear springs; breaks at overload.
 - **Look:** buffers with greased heads, screw coupling hanging on its hook.
 - **Use:** the person couples and uncouples by hand.
@@ -77,7 +77,7 @@ the electrical categories; train air brakes come from `pneumatics.md`.
 - **Stretch and snap:** lever lengths and positions stretch freely; cylinders snap to series.
 - **Presets (4):** freight clasp rigging, coach disc brakes, tread brake unit, handbrake wheel.
 - **Options:** spring-applied parking.
-- **Connections:** `F-AIR` from distributor valves; `M-PIN` levers; mounts to bogie.
+- **Interfaces:** `F-AIR` from distributor valves; `M-PIN` levers; mounts to bogie.
 - **Simulation:** force through the lever ratio, block friction falling with speed (cast iron), wheel heating, wheel
   flats from locked wheels.
 - **Look:** levers and rods under the frame, brake blocks against the tread.
@@ -95,7 +95,7 @@ the electrical categories; train air brakes come from `pneumatics.md`.
   system.
 - **Presets (3):** AC line pantograph, DC line pantograph.
 - **Options:** automatic dropping device.
-- **Connections:** `F-AIR` raising; `E-STUD` to the roof line and main circuit breaker.
+- **Interfaces:** `F-AIR` raising; `E-STUD` to the roof line and main circuit breaker.
 - **Simulation:** contact force against the moving line (bounce and arcing at speed); strips wear; lowers on loss of
   air.
 - **Look:** articulated arms, insulators, carbon strips, arcing glow at night.
@@ -110,7 +110,7 @@ the electrical categories; train air brakes come from `pneumatics.md`.
 - **Stretch and snap:** box shape free; nozzles placed.
 - **Presets (2):** locomotive sander, multiple-unit sander.
 - **Options:** heated.
-- **Connections:** `F-AIR`; filler.
+- **Interfaces:** `F-AIR`; filler.
 - **Simulation:** raises adhesion where sand falls; uses sand.
 - **Look:** hoppers with nozzles aimed at the rail.
 - **Use:** filled with sand.

@@ -20,7 +20,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
 - **Presets (120):** 265/70R17 (pickup), 255/55R19 (SUV), 245/35R20 and 295/30R20 (sports car), 445/95R25 (crane),
   385/65R22.5 (truck), 6.00-6 (light aircraft), 185R14C (trailer).
 - **Options:** run-flat; studs (winter); sipes; valve type; TPMS sensor (with `sensor_pressure`).
-- **Connections:** bead seat on `wheel_rim` (rim contour must match: 15° drop centre for tubeless truck tyres, 5° for
+- **Interfaces:** bead seat on `wheel_rim` (rim contour must match: 15° drop centre for tubeless truck tyres, 5° for
   passenger); valve through the rim.
 - **Simulation:** brush-type tyre on the ground model: slip, load, pressure from the gas law (warming and cooling),
   camber, temperature and wear; rolling resistance; puncture and slow leaks; sidewall cuts from sharp objects;
@@ -42,7 +42,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
 - **Presets (40):** 8J × 17 6 × 139.7 (pickup), 8.5J × 19 5 × 114.3 (SUV), 9J × 20 and 11J × 20 (sports car),
   25-11.25/2.0 multi-piece (crane), aircraft split 5.00-5, trailer 5.5J × 14.
 - **Options:** centre caps; wheel weights placed to balance; bead locks.
-- **Connections:** `M-HUB` to `wheel_hub`; bead seats to `tyre`.
+- **Interfaces:** `M-HUB` to `wheel_hub`; bead seats to `tyre`.
 - **Simulation:** rigid body with real mass and inertia (rotating inertia matters for acceleration); fatigue cracking
   near spokes and stud holes; bends on kerbs (out of true wobble); imbalance felt as vibration.
 - **Look:** spoke shading, machined faces, wheel nuts visible, brake dust collecting.
@@ -60,7 +60,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
 - **Presets (10):** car gen-3 unit, pickup front driven with locking hub, pickup rear full-floating, truck steer hub,
   trailer hub with tapered pair.
 - **Options:** manual or automatic locking hubs (part-time 4×4); hub reduction (with `gearbox_planetary`).
-- **Connections:** `M-BEARING` to `knuckle` or `axle_beam`; `M-SPLINE` to `shaft`; `M-HUB` to the wheel and brake disc
+- **Interfaces:** `M-BEARING` to `knuckle` or `axle_beam`; `M-SPLINE` to `shaft`; `M-HUB` to the wheel and brake disc
   or drum.
 - **Simulation:** revolute joint with bearing friction and play; bearings wear and overheat when under-greased;
   locking hubs couple or free the half shaft.
@@ -80,7 +80,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
 - **Presets (14):** 330 × 32 vented (pickup front), 336 × 22 with drum-in-hat (pickup rear), 380 × 34 two-piece (sports
   car), 434 × 45 truck air disc.
 - **Options:** slots and drilling; coated hat.
-- **Connections:** `M-HUB` between hub and wheel.
+- **Interfaces:** `M-HUB` between hub and wheel.
 - **Simulation:** thermal mass and convection by vane flow; fade at temperature with the pad; thermal cracking and
   warping (judder) after abuse; wear with each stop; rust film when wet and parked.
 - **Look:** machined friction faces with wear lip, heat colours (blue tint), glowing at high temperature in the
@@ -99,7 +99,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
 - **Presets (10):** single-piston floating (pickup rear), twin-piston floating (pickup front), 6-piston fixed (sports
   car), truck air disc, EPB rear caliper, aircraft single-disc caliper.
 - **Options:** EPB motor; anti-rattle springs; colour.
-- **Connections:** `M-BOLT` to `knuckle` or axle flange; `F-BRAKE` port; `E-CONN` (wear sensor, EPB).
+- **Interfaces:** `M-BOLT` to `knuckle` or axle flange; `F-BRAKE` port; `E-CONN` (wear sensor, EPB).
 - **Simulation:** clamping force from line pressure × piston area; pad friction coefficient falling with temperature
   (fade), wet and glazed pads bite less; brake fluid in the caliper boils (vapour lock, 17.6a); pistons seize with
   corrosion; pads wear to their backing plate and score the disc.
@@ -117,7 +117,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
 - **Stretch and snap:** diameter and width snap to common sizes (drums are made in them); linings follow.
 - **Presets (8):** 295 × 55 light truck, drum-in-hat 190 mm, 410 × 180 S-cam, trailer overrun drum 200 × 50.
 - **Options:** automatic adjuster; reverse release (overrun trailers).
-- **Connections:** backplate `M-BOLT` to axle flange; drum `M-HUB`; `F-BRAKE` or a cam shaft spline.
+- **Interfaces:** backplate `M-BOLT` to axle flange; drum `M-HUB`; `F-BRAKE` or a cam shaft spline.
 - **Simulation:** self-servo action (duo-servo is strong but sensitive to friction changes), fade as the drum expands,
   shoe wear, adjuster drift (longer pedal), water in the drum.
 - **Look:** drum fins, backplate with adjuster hole and springs visible in cutaway.
@@ -134,7 +134,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
 - **Stretch and snap:** disc count and diameter stretch within the housing they fit; plate thickness stays real.
 - **Presets (4):** swing brake, travel motor brake, axle wet brake, aircraft carbon stack.
 - **Options:** release port; wear indicator pin.
-- **Connections:** splines to shaft and housing; `F-PORT` release port.
+- **Interfaces:** splines to shaft and housing; `F-PORT` release port.
 - **Simulation:** torque from pressure or spring force × friction × surfaces; oil drag when open; heat into the oil.
 - **Look:** plate stack in cutaway, splines.
 - **Use:** wear checked by indicator; released by pressure.
@@ -150,7 +150,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
 - **Stretch and snap:** bore and stroke snap to their series; the reservoir shape is free (fitted to space).
 - **Presets (6):** 25.4 mm tandem (pickup), 23.8 mm tandem (SUV), 19.05 mm clutch master, clutch slave 20.6 mm.
 - **Options:** remote reservoir; level switch.
-- **Connections:** `M-BOLT` to booster; push rod `M-PIN`; `F-BRAKE` outlets; `F-SPIGOT` reservoir hoses; `E-CONN`.
+- **Interfaces:** `M-BOLT` to booster; push rod `M-PIN`; `F-BRAKE` outlets; `F-SPIGOT` reservoir hoses; `E-CONN`.
 - **Simulation:** pressure from push rod force over bore area; two circuits isolate on a leak (pedal travels further
   to the remaining circuit); fluid absorbs water over time and its boiling point falls (DOT 4 dry 230 °C, wet
   155 °C).
@@ -167,7 +167,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
 - **Stretch and snap:** vacuum diameters snap to inch sizes; ratio stretches within the type's range.
 - **Presets (5):** 11 in single (pickup), 8 + 9 in tandem, electric booster (SUV), air-over-hydraulic.
 - **Options:** vacuum check valve; brake assist.
-- **Connections:** `M-BOLT` to bulkhead; push rod; `F-SPIGOT` vacuum hose; or `E-CONN`; or `F-AIR`.
+- **Interfaces:** `M-BOLT` to bulkhead; push rod; `F-SPIGOT` vacuum hose; or `E-CONN`; or `F-AIR`.
 - **Simulation:** assist from the vacuum or air pressure difference across its diaphragm; runs out after a few pedal
   presses with the engine off; electric booster draws current and stores no reserve.
 - **Look:** black pressed can, check valve, mounting studs through bulkhead.
@@ -183,7 +183,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
 - **Stretch and snap:** sized by channel count; ports snap to `F-BRAKE`.
 - **Presets (3):** 4-channel with stability control, 3-channel, trailer ABS (air type in `air_brake_valve`).
 - **Options:** integrated yaw sensor.
-- **Connections:** `F-BRAKE` ports; `E-CONN` with `D-CAN`.
+- **Interfaces:** `F-BRAKE` ports; `E-CONN` with `D-CAN`.
 - **Simulation:** valves hold, dump and reapply each wheel's pressure only as its controller program commands, from
   wheel-speed sensors that see tone-ring teeth (17.6a); pump draws current; no power, no ABS.
 - **Look:** aluminium block with brake lines and a black connector.

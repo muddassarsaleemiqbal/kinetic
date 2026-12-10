@@ -14,7 +14,7 @@ oil under nitrogen) that only placed conductors, pipes and hoses can take in or 
 - **Presets (16):** 12 V 80 Ah 760 A (Pickup), 12 V 70 Ah AGM (SUV auxiliary), 12 V 225 Ah (crane, two in series for
   24 V), 12 V 35 Ah aircraft, 12 V 18 Ah VRLA (load bank control), 2 V 400 Ah cell.
 - **Options:** hold-down clamp and tray (generated to fit); battery sensor (`sensor_electrical`); heater pad.
-- **Connections:** `E-POST` terminals; `M-CLAMP` hold-down.
+- **Interfaces:** `E-POST` terminals; `M-CLAMP` hold-down.
 - **Simulation:** the validated lead-acid model of the first game (plan, 5.5): open-circuit voltage from state of
   charge,
   internal resistance rising in the cold, Peukert capacity, gassing at high charge voltage, sulphation when left flat,
@@ -36,7 +36,7 @@ oil under nitrogen) that only placed conductors, pipes and hoses can take in or 
 - **Presets (10):** 18 kWh 350 V plug-in hybrid pack (SUV), 12 V LFP auxiliary, 48 V 2 kWh mild-hybrid pack, 6S drone
   pack, 80 kWh 400 V floor pack, 400 V stationary rack.
 - **Options:** service disconnect; pre-charge circuit; heater; fire barrier between modules.
-- **Connections:** `E-PWR` high-voltage terminals with interlock; `E-CONN` and `D-CAN` for the management system;
+- **Interfaces:** `E-PWR` high-voltage terminals with interlock; `E-CONN` and `D-CAN` for the management system;
   `F-SPIGOT` coolant; `M-BOLT` mounts.
 - **Simulation:** cell by cell (17.6a): open-circuit voltage curves per chemistry, resistance and capacity by
   temperature and age, heat generation and conduction to the cold plate, balancing, lithium plating when charged
@@ -61,7 +61,7 @@ oil under nitrogen) that only placed conductors, pipes and hoses can take in or 
   under-floor 150 L, genset bunded base tank 400 L, 1 MW day tank 1,000 L, crane 400 L steel tank, DEF 20 L, coolant
   expansion tank with 1.1 bar cap.
 - **Options:** fuel cooler return; evaporative canister; heated pick-up; lockable filler.
-- **Connections:** `F-FILL` filler; `F-PORT` or `F-SPIGOT` outlets and returns; `E-CONN` sender; `M-CLAMP` straps or
+- **Interfaces:** `F-FILL` filler; `F-PORT` or `F-SPIGOT` outlets and returns; `E-CONN` sender; `M-CLAMP` straps or
   `M-BOLT` feet.
 - **Simulation:** liquid mass as a dynamic sloshing mass (17.6a) damped by baffles; pick-up starves on steep slopes
   and low levels; vents and pressure caps hold pressure; leaks at punctures and seams; fuel vapour; water condensing
@@ -83,7 +83,7 @@ oil under nitrogen) that only placed conductors, pipes and hoses can take in or 
 - **Presets (12):** air receiver 30 L 12.5 bar, air receiver 60 L, LPG 60 L, CNG type 4 80 L, nitrogen bottle,
   CO2 suppression cylinder 45 kg.
 - **Options:** automatic drain valve; pressure gauge; protective cage.
-- **Connections:** `F-AIR` or `F-PORT` ports; `M-CLAMP` straps.
+- **Interfaces:** `F-AIR` or `F-PORT` ports; `M-CLAMP` straps.
 - **Simulation:** gas law with temperature; water collecting in air receivers until drained; bursts above its test
   pressure; safety valve lifts at set pressure.
 - **Look:** painted cylinders with drain valve at the bottom, stamped data plate in our typeface.
@@ -100,7 +100,7 @@ oil under nitrogen) that only placed conductors, pipes and hoses can take in or 
   free within limits.
 - **Presets (8):** 0.75 L pilot accumulator (excavator), 4 L brake accumulator, 0.32 L diaphragm suspension sphere.
 - **Options:** safety block with relief and dump valve.
-- **Connections:** `F-PORT`; `M-CLAMP`.
+- **Interfaces:** `F-PORT`; `M-CLAMP`.
 - **Simulation:** gas law (polytropic) with precharge; bladder failure loses the gas and the accumulator stops
   working; stored energy stays dangerous after shutdown until dumped.
 - **Look:** spherical or bottle shape, gas valve cap, warning label.

@@ -17,7 +17,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
 - **Presets (150):** the 60, 62, 63 deep groove series, 302 and 322 tapered series, 222 spherical, NU 2 series,
   wheel-bearing pairs, for example 6205, 30210, 22220.
 - **Options:** housing (plummer block, flange unit, take-up); lubrication (grease, oil bath).
-- **Connections:** `M-BEARING` seats on shaft and housing.
+- **Interfaces:** `M-BEARING` seats on shaft and housing.
 - **Simulation:** revolute joint with friction torque (load- and speed-dependent), stiffness and play; basic ratings C
   and C₀ with L10 life per ISO 281 consumed by load cycles; failure by spalling (noise and vibration rise first),
   overheating when dry, seizing.
@@ -35,7 +35,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
   material's standard series.
 - **Presets (40):** bronze bush 40 × 50 × 40, composite bush 20 × 23 × 20, excavator pin bush 90 × 110 × 90.
 - **Options:** grease grooves; seals; thrust washer.
-- **Connections:** `M-PIN` (bore), press fit (outside).
+- **Interfaces:** `M-PIN` (bore), press fit (outside).
 - **Simulation:** friction from load and the PV limit; wear grows clearance with sliding distance and contamination;
   seizes when dry; the knock of a worn joint.
 - **Look:** bronze colour, oil grooves, grease nipple.
@@ -52,7 +52,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
   compound (a datasheet bush checks the model, 15.2).
 - **Presets (20):** control arm bush, spring eye bush, anti-roll bar bush, cab mount, subframe hydro bush.
 - **Options:** sleeve flanges; offset inner.
-- **Connections:** press fit in an eye; `M-BOLT` through the inner sleeve.
+- **Interfaces:** press fit in an eye; `M-BOLT` through the inner sleeve.
 - **Simulation:** six-axis stiffness and damping, non-linear at large deflection; heat build-up; ageing hardens and
   cracks it; a failed bush gives clunks and toe changes.
 - **Look:** rubber with mould lines and voids visible from the end.
@@ -68,7 +68,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
 - **Stretch and snap:** sized by load; geometry follows the rating within each type's series.
 - **Presets (14):** car engine hydromount, truck conical cab mount, genset spring isolator 500 kg, sandwich mount 50 mm.
 - **Options:** fail-safe snubbing; levelling.
-- **Connections:** `M-MOUNT`.
+- **Interfaces:** `M-MOUNT`.
 - **Simulation:** stiffness, damping and travel to snubbers; transmits vibration to the frame (sound and comfort);
   rubber fatigue tears it, and the engine drops onto its snubber.
 - **Look:** rubber between steel plates, bolts and snubbing washers.
@@ -86,7 +86,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
   stack freely.
 - **Presets (24):** cylinder pins 25 to 120 mm, boom foot pin, bucket pin, clevis pin ISO 2341.
 - **Options:** eccentric pin for adjustment; quick-release pin.
-- **Connections:** `M-PIN`.
+- **Interfaces:** `M-PIN`.
 - **Simulation:** revolute joint with clearance; shear and bending strength; wear with the bush; pin walk-out when
   retention fails.
 - **Look:** chamfered ends, grease nipple, flag plate with bolt.
@@ -102,7 +102,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
 - **Stretch and snap:** sizes snap to the ball series; stud length stretches within its range.
 - **Presets (20):** lower ball joint, upper ball joint, tie rod end, rod end M12, spherical bearing 30 mm.
 - **Options:** greaseable; preloaded.
-- **Connections:** tapered stud in a tapered eye (`M-SPLINE`, tapers); `M-BOLT`; press fit.
+- **Interfaces:** tapered stud in a tapered eye (`M-SPLINE`, tapers); `M-BOLT`; press fit.
 - **Simulation:** spherical joint with friction and play; play grows with wear and a torn boot (water gets in);
   separates when worn out, a classic real failure.
 - **Look:** rubber boot with clamp ring, castellated nut and split pin.
@@ -121,7 +121,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
 - **Presets (8):** 20 t excavator (about 1.2 m track, internal gear), 60 t crane (about 1.8 m, external gear), trailer
   turntable.
 - **Options:** grease points and automatic lubrication; rotation sensor (with `sensor_position`).
-- **Connections:** `M-BOLT` rings to structure; `M-GEAR` to swing drive pinions.
+- **Interfaces:** `M-BOLT` rings to structure; `M-GEAR` to swing drive pinions.
 - **Simulation:** a geared revolute joint with bearing ratings from load (axial, radial, tilting moment) checked against
   the manufacturer-style limit curve; bolt preload and fatigue; raceway wear gives tilting play (17.6a: slewing rings
   are real geared joints with bearing ratings).
@@ -138,7 +138,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
 - **Stretch and snap:** length stretches freely; rail sizes snap to their series; wear pads keep their size and repeat.
 - **Presets (8):** boom wear pad set, profile rail 25, seat rail, sliding door track.
 - **Options:** grease points; adjustment screws.
-- **Connections:** `M-BOLT`.
+- **Interfaces:** `M-BOLT`.
 - **Simulation:** prismatic joint with friction (stick-slip on dry pads), play growing with pad wear; jams when bent.
 - **Look:** pads visible at section ends, shim packs.
 - **Use:** pads shimmed and replaced.
@@ -155,7 +155,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
 - **Stretch and snap:** dimensions stretch freely; wire diameter snaps to the wire series; rate and stress follow.
 - **Presets (12):** pedal return, latch spring, governor spring, valve spring.
 - **Options:** pre-tension (extension); legs (torsion).
-- **Connections:** seats, hooks and legs on the parts they act on.
+- **Interfaces:** seats, hooks and legs on the parts they act on.
 - **Simulation:** force from deflection; breaks by fatigue; sets when over-stressed.
 - **Look:** coils at true pitch, ground ends.
 - **Use:** replaced when broken.
@@ -171,7 +171,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
 - **Stretch and snap:** path and length stretch freely; sizes snap to the series; minimum bend radius is enforced.
 - **Presets (8):** parking brake cable, throttle cable, shift cable pair, bonnet release, aircraft control cable.
 - **Options:** pulleys and fairleads (aircraft); turnbuckles.
-- **Connections:** end fittings to levers, `M-PIN`.
+- **Interfaces:** end fittings to levers, `M-PIN`.
 - **Simulation:** friction along the path rising with bends and contamination; stretch; seizing in ice or rust;
   snapping at its strength.
 - **Look:** conduit with ferrules, exposed inner at the ends, clips along the route.
@@ -188,7 +188,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
 - **Stretch and snap:** lengths, arm lengths and angles stretch freely; tube sizes snap to `tube_drawn`.
 - **Presets (8):** brake push rod, bellcrank 90°, helicopter cyclic push rod, torque tube.
 - **Options:** adjustable length (threaded ends with lock nuts).
-- **Connections:** `M-PIN`, `M-BOLT` at ends.
+- **Interfaces:** `M-PIN`, `M-BOLT` at ends.
 - **Simulation:** rigid or flexible members with joints; play adds up along the chain; buckling of slender push rods.
 - **Look:** lock nuts, witness marks, safety wire on aircraft fittings.
 - **Use:** adjusted to rig controls.
