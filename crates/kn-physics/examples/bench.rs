@@ -40,6 +40,11 @@ fn time(world: &mut World, steps: u32) -> (f64, f64) {
     (start.elapsed().as_secs_f64() * 1e3 / f64::from(steps), worst)
 }
 
+/// Prints a run's average and worst step.
+fn report(name: &str, (avg, worst): (f64, f64)) {
+    println!("{name:<28} avg {avg:7.3} ms  worst {worst:7.3} ms");
+}
+
 fn ground(world: &mut World) {
     world.add_body(&BodyDesc::fixed(
         Shape::cuboid(DVec3::new(400.0, 1.0, 400.0)),
@@ -164,9 +169,102 @@ fn gears() -> World {
     w
 }
 
+/// The cost of one parallel loop on the thread pool.
+fn dispatch() {
+    // The cost of one parallel loop on the thread pool, with a little work between loops.
+    use rayon::prelude::*;
+    let data: Vec<std::sync::atomic::AtomicU64> = (0..10_000).map(std::sync::atomic::AtomicU64::new).collect();
+    let t = Instant::now();
+    for _ in 0..2_000 {
+        data.par_chunks(64).for_each(|c| {
+            for x in c {
+                x.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+    }
+    println!("one dispatch: {:.1} us", t.elapsed().as_secs_f64() * 1e6 / 2_000.0);
+}
+
+/// Columns of one to eight boxes: the step at which each comes to rest.
+fn column() {
+    // Columns of one to eight boxes placed touching on the ground: the step at which each comes to rest.
+    for k in 1..=8_u32 {
+        let mut w = World::default();
+        ground(&mut w);
+        for y in 0..k {
+            let at = DVec3::new(0.0, 0.5 + f64::from(y), 0.0);
+            w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at)));
+        }
+        let asleep = (1..=600).find(|_| {
+            w.step();
+            w.counts().1 == 0
+        });
+        println!("column of {k}: asleep after {asleep:?} steps");
+    }
+}
+
+/// The pile at rest but awake, and its profile.
+fn steady() {
+    // The 10,000-box pile (or as many as the next argument says) at rest but awake (steps 16 to 45): the cost
+    // of a step once the layers have landed.
+    let n = std::env::args().nth(2).and_then(|n| n.parse().ok()).unwrap_or(10_000);
+    let mut w = pile(n);
+    for _ in 0..15 {
+        w.step();
+    }
+    #[cfg(feature = "profile")]
+    drop(kn_physics::profile::take());
+    report(&format!("{n} boxes, landed"), time(&mut w, 30));
+    #[cfg(feature = "profile")]
+    for (name, ms, calls) in kn_physics::profile::take() {
+        println!("  {name:<14} {:7.3} ms a step  ({calls} calls)", ms / 30.0);
+    }
+}
+
+/// The phases of each slow step of the 10,000-box pile.
+fn worst() {
+    // The phases of each step of the 10,000-box pile's settling that takes over 7 ms.
+    let mut w = pile(10_000);
+    for _ in 0..50 {
+        let t = Instant::now();
+        w.step();
+        let ms = t.elapsed().as_secs_f64() * 1e3;
+        #[cfg(feature = "profile")]
+        {
+            let phases = kn_physics::profile::take();
+            if ms > 7.0 {
+                println!("step {} {ms:.2} ms, contacts {}", w.steps(), w.counts().2);
+                for (name, ms, _) in phases.iter().filter(|p| p.1 > 0.2) {
+                    println!("  {name:<16} {ms:7.3} ms");
+                }
+            }
+        }
+        let _ = ms;
+    }
+}
+
+/// A fingerprint of every pose after the piles settle.
+fn hash() {
+    // A fingerprint of every pose after the piles settle, to check a change gives the same bits.
+    for (name, mut w, steps) in [("pile 10k", pile(10_000), 120), ("lab", lab(), 120), ("tilted", tilted(), 60)] {
+        for _ in 0..steps {
+            w.step();
+        }
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in w.bodies().collect::<Vec<_>>() {
+            let p = w.pose(b).unwrap_or(Pose::IDENTITY);
+            for x in [p.position.x, p.position.y, p.position.z, p.rotation.x, p.rotation.y, p.rotation.z] {
+                h = (h ^ x.to_bits()).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+        println!("{name}: {h:016x}  counts {:?}", w.counts());
+    }
+}
+
 fn main() {
     let only = std::env::args().nth(1).unwrap_or_default();
-    let report = |name: &str, (avg, worst): (f64, f64)| println!("{name:<28} avg {avg:7.3} ms  worst {worst:7.3} ms");
+    // The thread pool is started before any timing, as the game's is running long before a pile is spawned.
+    rayon::broadcast(|_| ());
     let run = |key: &str| only.is_empty() || only == key;
     if run("boxes") {
         report("1,000 boxes (10x10x10)", time(&mut boxes(10, 10), 600));
@@ -176,37 +274,13 @@ fn main() {
         report("10,000 boxes, 4 layers", time(&mut pile(10_000), 300));
     }
     if only == "dispatch" {
-        // The cost of one parallel loop on the thread pool, with a little work between loops.
-        use rayon::prelude::*;
-        let data: Vec<std::sync::atomic::AtomicU64> = (0..10_000).map(std::sync::atomic::AtomicU64::new).collect();
-        let t = Instant::now();
-        for _ in 0..2_000 {
-            data.par_chunks(64).for_each(|c| {
-                for x in c {
-                    x.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                }
-            });
-        }
-        println!("one dispatch: {:.1} us", t.elapsed().as_secs_f64() * 1e6 / 2_000.0);
+        dispatch();
     }
     if only == "lab" {
         report("lab demo, 10,000 0.4 m crates", time(&mut lab(), 300));
     }
     if only == "column" {
-        // Columns of one to eight boxes placed touching on the ground: the step at which each comes to rest.
-        for k in 1..=8_u32 {
-            let mut w = World::default();
-            ground(&mut w);
-            for y in 0..k {
-                let at = DVec3::new(0.0, 0.5 + f64::from(y), 0.0);
-                w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at)));
-            }
-            let asleep = (1..=600).find(|_| {
-                w.step();
-                w.counts().1 == 0
-            });
-            println!("column of {k}: asleep after {asleep:?} steps");
-        }
+        column();
     }
     if only == "settle" {
         // The 10,000-box pile's settling alone, five times over (for profiling).
@@ -219,34 +293,13 @@ fn main() {
         }
     }
     if only == "steady" {
-        // The 10,000-box pile at rest but awake (steps 16 to 45): the cost of a step once the layers have landed.
-        let mut w = pile(10_000);
-        for _ in 0..15 {
-            w.step();
-        }
-        #[cfg(feature = "profile")]
-        drop(kn_physics::profile::take());
-        report("10,000 boxes, landed", time(&mut w, 30));
-        #[cfg(feature = "profile")]
-        for (name, ms, calls) in kn_physics::profile::take() {
-            println!("  {name:<14} {:7.3} ms a step  ({calls} calls)", ms / 30.0);
-        }
+        steady();
+    }
+    if only == "worst" {
+        worst();
     }
     if only == "hash" {
-        // A fingerprint of every pose after the piles settle, to check a change gives the same bits.
-        for (name, mut w, steps) in [("pile 10k", pile(10_000), 120), ("lab", lab(), 120), ("tilted", tilted(), 60)] {
-            for _ in 0..steps {
-                w.step();
-            }
-            let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-            for b in w.bodies().collect::<Vec<_>>() {
-                let p = w.pose(b).unwrap_or(Pose::IDENTITY);
-                for x in [p.position.x, p.position.y, p.position.z, p.rotation.x, p.rotation.y, p.rotation.z] {
-                    h = (h ^ x.to_bits()).wrapping_mul(0x0100_0000_01b3);
-                }
-            }
-            println!("{name}: {h:016x}  counts {:?}", w.counts());
-        }
+        hash();
     }
     if run("tenk") {
         report("10,000 boxes, 4 layers", time(&mut pile(10_000), 300));

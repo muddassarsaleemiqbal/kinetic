@@ -20,6 +20,8 @@ pub(crate) const BLOCK: usize = 16;
 pub(crate) const BODY_BLOCK: usize = 256;
 /// Below this many bundles a run stays on the calling thread: the broadcast would cost more than it saves.
 const PARALLEL: usize = 256;
+/// Blocks of a run's largest stage for each thread taking part.
+const BLOCKS_A_THREAD: usize = 2;
 /// Spins before a waiting thread yields its core.
 const SPINS: u32 = 128;
 
@@ -169,7 +171,15 @@ impl<'a> Blocks<'a> {
         }
         let claimed: Vec<AtomicUsize> = stages.iter().map(|_| AtomicUsize::new(0)).collect();
         let done: Vec<AtomicUsize> = stages.iter().map(|_| AtomicUsize::new(0)).collect();
+        // Threads that take part: enough for each to have a few blocks of the largest stage. The others leave at
+        // once, as a thread with nothing to claim only adds to every barrier's wait (a 1,000-box pile's stages
+        // took 0.68 ms a step on ten threads and 0.58 ms on four).
+        let largest = counts.iter().copied().max().unwrap_or(0);
+        let active = (largest / BLOCKS_A_THREAD).clamp(1, rayon::current_num_threads());
         rayon::broadcast(|ctx| {
+            if ctx.index() >= active {
+                return;
+            }
             for (k, (&stage, &n)) in stages.iter().zip(&counts).enumerate() {
                 let (Some(claim), Some(finished)) = (claimed.get(k), done.get(k)) else { return };
                 let body = || {

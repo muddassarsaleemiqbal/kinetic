@@ -21,6 +21,8 @@ const CELL: f64 = 2.0;
 const BIG: f64 = 24.0;
 /// How far an enlarged box reaches beyond the bounds, in metres (Box2D's `B2_AABB_MARGIN`).
 const FAT: f64 = 0.1;
+/// Cells between two entries of the cell directory.
+const STRIDE: usize = 64;
 /// Bodies (or pairs) per task on the thread pool.
 const CHUNK: usize = 256;
 
@@ -92,6 +94,9 @@ pub(crate) struct Broad {
     fat: Vec<Option<Bounds>>,
     /// (cell hash, body) for every gridded enlarged box, sorted.
     cells: Vec<(u64, u32)>,
+    /// Every [`STRIDE`]th cell's hash: a directory small enough to stay in the nearest cache, so finding a cell
+    /// searches it and then one stretch of `cells`, not all of `cells` (some 1.3 MB for 10,000 boxes).
+    index: Vec<u64>,
     /// Bodies whose enlarged boxes are too big to grid, sorted.
     big: Vec<usize>,
     /// The pairs (lower body first) whose enlarged boxes overlap, sorted.
@@ -103,79 +108,133 @@ pub(crate) struct Broad {
 impl Broad {
     /// The bodies in a cell.
     fn in_cell(&self, key: u64) -> &[(u64, u32)] {
-        let start = self.cells.partition_point(|c| c.0 < key);
-        let end = start + self.cells.get(start..).map_or(0, |r| r.partition_point(|c| c.0 == key));
+        // The cell starts after the last stretch that begins below its hash, and no later than the next.
+        let block = self.index.partition_point(|&k| k < key);
+        let lo = block.saturating_sub(1) * STRIDE;
+        let hi = (block * STRIDE + 1).min(self.cells.len());
+        let start = lo + self.cells.get(lo..hi).map_or(0, |r| r.partition_point(|c| c.0 < key));
+        let end = start + self.cells.get(start..).map_or(0, |r| r.iter().take_while(|c| c.0 == key).count());
         self.cells.get(start..end).unwrap_or(&[])
+    }
+
+    /// Rebuilds the cell directory after the cells changed.
+    fn reindex(&mut self) {
+        self.index.clear();
+        self.index.extend(self.cells.iter().step_by(STRIDE).map(|c| c.0));
     }
 
     fn fat_of(&self, body: usize) -> Option<&Bounds> {
         self.fat.get(body).and_then(Option::as_ref)
     }
 
-    /// Every body whose enlarged box overlaps body `a`'s, as pairs (lower first).
-    fn query(&self, a: usize, out: &mut Vec<(usize, usize)>) {
+    /// Every body whose enlarged box overlaps body `a`'s, as pairs (lower first), once each, appended to `out`:
+    /// a body `b` that `also` says moved too is left for whichever of the two is lower to find.
+    fn query(&self, a: usize, also: impl Fn(usize) -> bool, out: &mut Vec<(usize, usize)>) {
         let Some(fa) = self.fat_of(a) else { return };
+        let from = out.len();
         let mut push = |b: usize| {
-            if b != a && self.fat_of(b).is_some_and(|fb| fb.overlaps(fa)) {
+            if b != a && !(also(b) && b < a) && self.fat_of(b).is_some_and(|fb| fb.overlaps(fa)) {
                 out.push((a.min(b), a.max(b)));
             }
         };
         if fa.big() {
             (0..self.fat.len()).for_each(&mut push);
-            return;
-        }
-        self.big.iter().for_each(|&b| push(b));
-        let mut own = Vec::new();
-        if let Ok(body) = u32::try_from(a) {
-            fa.cells(&mut own, body);
-        }
-        for (key, _) in own {
-            for &(_, b) in self.in_cell(key) {
-                if let Ok(b) = usize::try_from(b) {
-                    push(b);
+        } else {
+            self.big.iter().for_each(|&b| push(b));
+            let mut own = Vec::new();
+            if let Ok(body) = u32::try_from(a) {
+                fa.cells(&mut own, body);
+            }
+            for (key, _) in own {
+                for &(_, b) in self.in_cell(key) {
+                    if let Ok(b) = usize::try_from(b) {
+                        push(b);
+                    }
                 }
             }
         }
+        // A body met in several cells is found once.
+        if let Some(found) = out.get_mut(from..) {
+            found.sort_unstable();
+        }
+        let mut seen = from;
+        let mut k = from;
+        while let Some(&p) = out.get(k) {
+            if seen == from || out.get(seen - 1) != Some(&p) {
+                if let Some(slot) = out.get_mut(seen) {
+                    *slot = p;
+                }
+                seen += 1;
+            }
+            k += 1;
+        }
+        out.truncate(seen);
     }
 
     /// Gives the moved bodies their new enlarged boxes (`None` for one that is gone), regrids them and finds their
-    /// pairs again. `moved` is sorted by body.
+    /// pairs again. `moved` is sorted by body. Every pass over the cells and pairs runs on the thread pool; a
+    /// moved body is told by a flag, where a binary search in `moved` for each of some 80,000 cells and pairs took
+    /// a 10,000-box pile's first step 9 ms on one thread.
     fn update(&mut self, moved: &[(usize, Option<Bounds>)]) {
-        let is_moved = |b: usize| moved.binary_search_by_key(&b, |m| m.0).is_ok();
+        let mut flags = vec![false; self.fat.len()];
         for &(b, fat) in moved {
             if let Some(slot) = self.fat.get_mut(b) {
                 *slot = fat;
             }
-        }
-        let mut added = Vec::new();
-        for &(b, fat) in moved {
-            if let (Some(fat), Ok(body)) = (fat, u32::try_from(b))
-                && !fat.big()
-            {
-                fat.cells(&mut added, body);
+            if let Some(f) = flags.get_mut(b) {
+                *f = true;
             }
         }
+        let is_moved = |b: usize| flags.get(b).copied().unwrap_or(false);
+        let mut added: Vec<(u64, u32)> = crate::profile::phase("broad.cells", || {
+            moved
+                .par_chunks(CHUNK)
+                .flat_map_iter(|chunk| {
+                    let mut out = Vec::new();
+                    for &(b, fat) in chunk {
+                        if let (Some(fat), Ok(body)) = (fat, u32::try_from(b))
+                            && !fat.big()
+                        {
+                            fat.cells(&mut out, body);
+                        }
+                    }
+                    out
+                })
+                .collect()
+        });
         added.par_sort_unstable();
-        let kept: Vec<(u64, u32)> =
-            self.cells.iter().copied().filter(|&(_, b)| usize::try_from(b).map_or(true, |b| !is_moved(b))).collect();
+        let kept: Vec<(u64, u32)> = self
+            .cells
+            .par_iter()
+            .with_min_len(CHUNK * 4)
+            .copied()
+            .filter(|&(_, b)| usize::try_from(b).map_or(true, |b| !is_moved(b)))
+            .collect();
         self.cells = merge(&kept, &added);
+        self.reindex();
         self.big.retain(|&b| !is_moved(b));
         self.big.extend(moved.iter().filter(|m| m.1.is_some_and(|f| f.big())).map(|m| m.0));
         self.big.sort_unstable();
-        let mut found: Vec<(usize, usize)> = moved
-            .par_chunks(CHUNK / 4)
-            .flat_map_iter(|chunk| {
-                let mut out = Vec::new();
-                for &(b, _) in chunk {
-                    self.query(b, &mut out);
-                }
-                out
-            })
-            .collect();
+        let mut found: Vec<(usize, usize)> = crate::profile::phase("broad.query", || {
+            moved
+                .par_chunks(CHUNK / 4)
+                .flat_map_iter(|chunk| {
+                    let mut out = Vec::new();
+                    for &(b, _) in chunk {
+                        self.query(b, is_moved, &mut out);
+                    }
+                    out
+                })
+                .collect()
+        });
         found.par_sort_unstable();
-        found.dedup();
-        let kept: Vec<(usize, usize)> =
-            self.pairs.iter().copied().filter(|&(a, b)| !is_moved(a) && !is_moved(b)).collect();
+        let kept: Vec<(usize, usize)> = self
+            .pairs
+            .par_iter()
+            .with_min_len(CHUNK * 4)
+            .copied()
+            .filter(|&(a, b)| !is_moved(a) && !is_moved(b))
+            .collect();
         self.pairs = merge(&kept, &found);
     }
 }
@@ -236,23 +295,31 @@ impl World {
         broad.fat.resize(n, None);
         broad.moves = self.moves;
         let looked: Vec<usize> = (0..n).filter(|&b| all || self.awake_body(b)).collect();
-        let bounds: Vec<Option<Bounds>> = looked.par_iter().with_min_len(CHUNK).map(|&b| self.bounds_of(b)).collect();
+        // Each looked-at body's bounds, and whether they left its enlarged box, on the thread pool.
+        let bounds: Vec<(Option<Bounds>, bool)> = looked
+            .par_iter()
+            .with_min_len(CHUNK)
+            .map(|&b| {
+                let now = self.bounds_of(b);
+                let escaped = match (now, broad.fat_of(b)) {
+                    (Some(now), Some(fat)) => !fat.contains(&now),
+                    (None, None) => false,
+                    _ => true,
+                };
+                (now, escaped)
+            })
+            .collect();
         let mut moved = Vec::new();
-        for (&b, &now) in looked.iter().zip(&bounds) {
+        for (&b, &(now, escaped)) in looked.iter().zip(&bounds) {
             if let Some(slot) = broad.tight.get_mut(b) {
                 *slot = now;
             }
-            let escaped = match (now, broad.fat_of(b)) {
-                (Some(now), Some(fat)) => !fat.contains(&now),
-                (None, None) => false,
-                _ => true,
-            };
             if escaped {
                 moved.push((b, now.map(|t| t.grown(FAT))));
             }
         }
         if !moved.is_empty() {
-            broad.update(&moved);
+            crate::profile::phase("broad.update", || broad.update(&moved));
         }
     }
 

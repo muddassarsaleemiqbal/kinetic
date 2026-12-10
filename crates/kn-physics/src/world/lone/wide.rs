@@ -203,12 +203,6 @@ impl WVec {
     pub(crate) fn scale(self, s: Wide) -> Self {
         Self { x: self.x * s, y: self.y * s, z: self.z * s }
     }
-
-    /// `a` where the mask is set, else `b`.
-    #[inline(always)]
-    pub(crate) fn select(m: Mask, a: Self, b: Self) -> Self {
-        Self { x: Wide::select(m, a.x, b.x), y: Wide::select(m, a.y, b.y), z: Wide::select(m, a.z, b.z) }
-    }
 }
 
 impl Add for WVec {

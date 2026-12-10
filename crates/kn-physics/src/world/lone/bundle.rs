@@ -212,11 +212,13 @@ impl Bundle {
         let (ims, threshold, one) = (self.inv_mass[0] + self.inv_mass[1], Wide::splat(NO_RESPONSE), Wide::splat(1.0));
         let (used, [ka, kb]) = (self.used(), self.inv_inertia);
         for q in self.points.iter_mut().take(used) {
-            for (m, axes) in q.mass.iter_mut().zip(AXES) {
+            // Each axis written out, so that it is a constant and the vectors' parts stay in registers.
+            let mass = |axes| {
                 let (a, b) = (Arm::new(&q.ra, axes), Arm::new(&q.rb, axes));
                 let k = ims + a.dot(&a.response(&ka)) + b.dot(&b.response(&kb));
-                *m = Wide::select(k.gt(threshold), one.over(k), Wide::ZERO);
-            }
+                Wide::select(k.gt(threshold), one.over(k), Wide::ZERO)
+            };
+            q.mass = [mass(AXES[0]), mass(AXES[1]), mass(AXES[2])];
         }
     }
 
@@ -252,10 +254,11 @@ impl Bundle {
         let used = self.used();
         for ((q, [ra, rb]), s) in self.points.iter_mut().zip(anchors).zip(s0).take(used) {
             (q.ra, q.rb, q.s0) = (frame.to(WVec::new(ra)), frame.to(WVec::new(rb)), Wide::new(s));
-            for (drift, axes) in q.drift.iter_mut().zip(AXES) {
+            let drift = |axes: (usize, usize, usize)| {
                 let (a, b, j) = (Arm::new(&q.ra, axes), Arm::new(&q.rb, axes), axes.0);
-                *drift = (part(&eb, j) - part(&ea, j)) + b.dot(&etb) - a.dot(&eta);
-            }
+                (part(&eb, j) - part(&ea, j)) + b.dot(&etb) - a.dot(&eta)
+            };
+            q.drift = [drift(AXES[0]), drift(AXES[1]), drift(AXES[2])];
         }
     }
 
