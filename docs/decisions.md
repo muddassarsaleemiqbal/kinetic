@@ -398,3 +398,41 @@ unearthed generator side (star point, line, breaker, delta primary) reached the 
 rounding of the closed breaker's 2e4 S: exactly zero. Each node's shunt is now `gmin` plus 1e-10 of its own
 diagonal, six orders above the rounding and a ten-billionth of any node's current; the kn-net hand values are
 unchanged.
+
+**The ten-thousand-box step, round 3.** Section 7 left the settling average at 5.31 ms against 4 ms. Each change
+below keeps the bits (bench `hash` at 1 and 10 threads, every commit: pile 3ea861ffa1911d9c, lab 2713797fe955b7ba,
+tilted 2bfa5aad34e3ba96), the hand-value tests and the columns' steps to sleep (31-37). Timed with bench `tenk`
+(average of the 47 settling steps, the first included), interleaved, best of four, in windows when the owner's
+other work was idle (`holdout` at 0 %, one ffmpeg core busy, the load average still 8-13 as it lags):
+
+| Change | Settling average, best (range) |
+| --- | --- |
+| Before (488ad80) | 5.11 ms (5.11-5.55); second window 5.22 (5.22-5.79) |
+| No wake pass while nothing sleeps; the sleep update skips the islands while every tree moves; a substep's free motion folded into its first warm-start stage and its positions into its last biased pass; the narrow phase walks last step's pairs instead of searching each (0f8c806) | 4.74 ms (4.74-5.14) |
+| The packed bodies kept between steps: the step's end restarts each where it wrote its tree, and the next step skips the gather unless anything touched a tree (d31155d; a test steps a world and a clone of it made before every step, which gathers afresh: same bits through sleep, a push and a teleport) | 4.49 ms (4.49-4.85) |
+| The bodies read in the bounds pass (b9bf4e4); the plan's pairs in 20 bytes, kept, and a packed body's role from its index alone (40d2b57) | 4.42 ms (4.42-4.68) |
+| The sleep pass that would change nothing skipped (b17e83b) | 4.46 ms (4.46-4.69) |
+| The packed trees' sleep speeds found as the step's end writes them (b2d2414); no scan for general pairs when there are none (99bdf81) | 4.37 ms (4.37-4.64), second window |
+
+Profile after 40d2b57 (ten threads, quiet): substeps 2.38 ms (biased passes 0.96, warm starts 0.59 and 0.29 on the
+first substep, relax 0.48), narrow 0.38, finish 0.33, broad 0.32, plan 0.28, sleep 0.28. The first step, which
+finds everything afresh, takes 9.9 ms (broad 3.5).
+
+**Where it stands:** the 10,000-box pile settles at 4.37-4.8 ms a step on a quiet Mac, its worst step 6.5-6.8 ms
+(target 8); the 1,000-box pile 0.76 ms (base 0.80; target 1); the lab's 10,000 crates added in 1.1-1.9 ms with a
+first step of 12.3-14.4 ms (target for the spawn frame 33). Threads: 5.63 ms on four, 4.71 on six, 4.40 on eight,
+4.45 on ten. With the owner's other work holding seven to eight of the ten cores, the same step takes 20-35 ms.
+
+**Tried and rejected, measured:**
+
+- The warm start folded into the first biased pass: columns of four to eight boxes took 47, 111, never, 492 and
+  502 steps to sleep against 31-37; reverted.
+- Each thread starting at its own share of a stage's blocks (Box2D v3's affinity): 5.0-5.5 ms against 4.48-4.55;
+  on four fast and six slow cores, equal shares leave the fast ones stealing back in small runs.
+- Blocks of 8 or 32 bundles: 4.83 and 4.79 ms against 4.74 for 16.
+- A thread adding its finished blocks once a stage, and each counter on its own cache line: 4.82 against 4.81.
+
+**Not met:** the settling average, 4.37 ms at best against 4 ms. More than half the step is now the substeps'
+passes, which are bound by the solve itself; what would close the last 0.4 ms is a cheaper `Bundle::solve` (fewer
+spills, as section 7's did) or an ordering of the passes that settles the columns as fast with one stage fewer a
+substep, which changes the bits and needs the stacks re-checked.
