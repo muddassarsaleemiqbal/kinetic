@@ -61,6 +61,9 @@ steps, screenshots, expected and actual.
 
 - One heavy build at a time, at low priority: `source ~/.kinetic-agent/env.sh` (on the development machine) caps jobs and sets the
   silent flag and a scratch `HOME`.
+- **Agent runs of the game stay in the background** (owner, 2026-12-10): `--agent` (what `kn-play` and `just play`
+  pass) opens the window unfocused, on the second display (`KINETIC_MONITOR=<index>` picks another), so it never
+  takes focus or comes to the front. Never run the game in the foreground for automated work.
 - Delete a worktree and its `target/` when its branch merges. Stop and clean up if the SSD passes 80 % full.
 
 ## Work

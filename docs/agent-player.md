@@ -35,6 +35,13 @@ reply. A script is one JSON command per line; `#` starts a comment:
 {"cmd":"mouse_motion","dx":40,"dy":0}
 ```
 
+**The window stays out of the way** (owner, 2026-12-10). With `--agent` the window opens unfocused, so the app is
+never activated and never comes to the front, and it is centred on the second display: the first one that is not
+the main display, or the one `KINETIC_MONITOR=<index>` names (winit's order). With one display it opens where macOS
+puts it, still unfocused. It updates continuously while unfocused (`WinitSettings::continuous`), so screenshots and
+step times are those of a running game. The game's icon still shows in the Dock while it runs. Never run the game in
+the foreground for automated work.
+
 Key names are Bevy's physical key codes: `KeyW`, `Digit1`, `Space`, `Enter`, `Escape`, `ShiftLeft`, `ArrowUp`,
 `F3` and so on.
 

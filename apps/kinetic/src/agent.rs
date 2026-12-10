@@ -7,8 +7,10 @@
 
 mod inject;
 mod link;
+mod window;
 
 pub(crate) use link::Link;
+pub(crate) use window::window;
 
 use bevy::prelude::*;
 
@@ -20,6 +22,8 @@ impl Plugin for AgentPlugin {
         let channel = self.0.listen();
         app.insert_resource(channel)
             .init_resource::<inject::Pending>()
-            .add_systems(PreUpdate, inject::step.before(bevy::input::InputSystems));
+            .insert_resource(bevy::winit::WinitSettings::continuous())
+            .add_systems(PreUpdate, inject::step.before(bevy::input::InputSystems))
+            .add_systems(Update, window::place);
     }
 }
