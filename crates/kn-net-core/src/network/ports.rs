@@ -1,7 +1,8 @@
 //! The no-magic link to the multibody solver: each mechanical port's effort, and how it falls with the port's rate.
 //!
-//! After the step's potentials converge, each port's rate is nudged and the change in every potential is found by
-//! one back-substitution with the step's own factorisation (`Δx = −G⁻¹ Δf`). The effort's change gives the port's
+//! After the step's potentials converge, each port's rate is nudged and the change in its terminals' potentials is
+//! found with the step's own factorisation (`Δx = −G⁻¹ Δf`, solved for those unknowns alone). The effort's change
+//! gives the port's
 //! damping `c = −∂effort/∂rate`: an electric motor's `k²/R`, a cylinder's `A²/(G + C/Δt)`. The multibody solver
 //! applies `effort − c (rate − rate₀)` implicitly in each substep, so the stiffest coupling stays stable, and at the
 //! step's end the potentials move along the same line to the port's actual mean rate before any state is committed:
@@ -10,15 +11,37 @@
 
 use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters, NewtonSecondsPerMeter, Newtons};
 
+use rayon::prelude::*;
+
 use super::{Network, PortLine};
 use crate::Scalar;
-use crate::element::{Element, Handle, PortDrive, PortKind, PortMotion};
+use crate::element::{Ctx, Element, Handle, PortDrive, PortKind, PortMotion};
+
+/// A port's state between its nudge and its line.
+struct Nudged<S: Scalar> {
+    element: usize,
+    component: usize,
+    /// Its terminals as its component's local nodes, and their potentials.
+    terms: Vec<usize>,
+    v: Vec<S>,
+    rate: f64,
+    position: f64,
+    delta: f64,
+    effort: f64,
+    /// The right-hand side of its component's solve for the nudge (local unknown, value), and the solve's answer
+    /// at those unknowns.
+    rhs: Vec<(usize, S)>,
+    at: Vec<(usize, S)>,
+}
 
 impl<S: Scalar> Network<S> {
     /// Sets a port's motion from the multibody solver: before [`Network::solve`] its present motion, before
     /// [`Network::commit`] its mean over the step. Ignored for an element with no port.
     pub fn set_motion<T: Element<S>>(&mut self, handle: Handle<T>, motion: PortMotion) {
-        self.residual_here = None;
+        if let Some(c) = self.owner.get(handle.index).and_then(|&c| self.components.get_mut(c)) {
+            c.residual_here = None;
+            c.ports = true;
+        }
         let Some(e) = self.elements.get_mut(handle.index) else { return };
         if let Some(m) = self.moved.get_mut(handle.index) {
             *m = true;
@@ -49,65 +72,115 @@ impl<S: Scalar> Network<S> {
         })
     }
 
-    /// Finds each port's effort and its linearisation.
+    /// Finds each port's effort and its linearisation, with its own component's factorisation: each port's
+    /// element is evaluated in turn (a nudge to its rate), and the solves for its terminals run side by side, each
+    /// along its terminals' paths in the elimination tree alone (`Lu::solve_at`).
     pub(super) fn linearise_ports(&mut self) {
         self.lines.clear();
-        let Some(mut lu) = self.lu.take() else { return };
         let ctx = self.ctx;
-        let (mut v, mut f0, mut f1, mut jac) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let mut nudged = Vec::new();
         for index in 0..self.elements.len() {
-            let Some(e) = self.elements.get(index) else { continue };
             // A port nothing has moved is held still and needs no line: a harness's 550 motors on no shaft cost
-            // a back-substitution and a 10,000-entry line each, every step (core stress gate, scene C).
-            if e.port().is_none() || !self.moved.get(index).copied().unwrap_or(false) {
+            // a solve each, every step (core stress gate, scene C).
+            if !self.moved.get(index).copied().unwrap_or(false) {
                 continue;
             }
-            let n = e.terminals().len();
-            self.terminal_potentials(e.as_ref(), &mut v);
-            let (rate, position) = e.motion();
-            let effort = e.effort(&ctx, &v);
-            let delta = 1e-3 * kn_math::det::max(rate.abs(), 1.0);
-            f0.clear();
-            f0.resize(n, S::ZERO);
-            f1.clear();
-            f1.resize(n, S::ZERO);
-            jac.clear();
-            jac.resize(n * n, S::ZERO);
-            e.eval(&ctx, &v, &mut f0, &mut jac);
-            let terminals: Vec<usize> = e.terminals().iter().map(|t| t.0).collect();
-            let Some(e) = self.elements.get_mut(index) else { continue };
-            e.set_motion(rate + delta, position);
-            jac.iter_mut().for_each(|j| *j = S::ZERO);
-            e.eval(&ctx, &v, &mut f1, &mut jac);
-            let mut dx = vec![S::ZERO; lu.len()];
-            for ((&t, &a), &b) in terminals.iter().zip(&f0).zip(&f1) {
-                if let Some(d) = t.checked_sub(1).and_then(|k| dx.get_mut(k)) {
-                    *d -= b - a;
-                }
+            if let Some(n) = self.nudge(index, &ctx) {
+                nudged.push(n);
             }
-            lu.solve(&mut dx);
-            let moved: Vec<S> = terminals
-                .iter()
-                .zip(&v)
-                .map(|(&t, &vi)| vi + t.checked_sub(1).and_then(|k| dx.get(k)).copied().unwrap_or(S::ZERO))
-                .collect();
-            let pushed = e.effort(&ctx, &moved);
-            e.set_motion(rate, position);
-            let inv = S::real(1.0 / delta);
-            dx.iter_mut().for_each(|d| *d = *d * inv);
-            let damping = -(pushed - effort) / delta;
-            self.lines.push(PortLine { element: index, rate, effort, damping, dx });
         }
-        self.lu = Some(lu);
+        let components = &self.components;
+        nudged.par_iter_mut().for_each_init(
+            || (Vec::new(), Vec::new()),
+            |(y, rows), n| {
+                n.at.clone_from(&n.rhs);
+                if let Some(c) = components.get(n.component) {
+                    c.lu.solve_at(&mut n.at, y, rows);
+                }
+            },
+        );
+        for n in nudged {
+            let Some(e) = self.elements.get_mut(n.element) else { continue };
+            let mut at = n.at.iter();
+            let moved: Vec<S> = n
+                .terms
+                .iter()
+                .zip(&n.v)
+                .map(|(&t, &vi)| if t == 0 { vi } else { vi + at.next().map_or(S::ZERO, |a| a.1) })
+                .collect();
+            e.set_motion(n.rate + n.delta, n.position);
+            let pushed = e.effort(&ctx, &moved);
+            e.set_motion(n.rate, n.position);
+            let inv = S::real(1.0 / n.delta);
+            let rhs = n.rhs.into_iter().map(|(k, r)| (k, r * inv)).collect();
+            let damping = -(pushed - n.effort) / n.delta;
+            let (element, component, rate, effort) = (n.element, n.component, n.rate, n.effort);
+            self.lines.push(PortLine { element, component, rate, effort, damping, rhs });
+        }
     }
 
-    /// Moves the potentials along each port's line to its rate now set.
+    /// A port's effort, and the change in its terminal flows when its rate is nudged as the right-hand side of its
+    /// component's solve; `None` for an element with no port.
+    fn nudge(&mut self, index: usize, ctx: &Ctx) -> Option<Nudged<S>> {
+        let e = self.elements.get_mut(index)?;
+        e.port()?;
+        let component = self.owner.get(index).copied().unwrap_or(usize::MAX);
+        let part = self.components.get(component);
+        let n = e.terminals().len();
+        let terms: Vec<usize> = match part {
+            Some(c) => c.elements.binary_search(&index).ok().and_then(|k| c.terms.get(k)).cloned().unwrap_or_default(),
+            None => vec![0; n],
+        };
+        let v: Vec<S> = terms.iter().map(|&k| part.and_then(|c| c.x.get(k)).copied().unwrap_or(S::ZERO)).collect();
+        let (rate, position) = e.motion();
+        let effort = e.effort(ctx, &v);
+        let delta = 1e-3 * kn_math::det::max(rate.abs(), 1.0);
+        let (mut f0, mut f1, mut jac) = (vec![S::ZERO; n], vec![S::ZERO; n], vec![S::ZERO; n * n]);
+        e.eval(ctx, &v, &mut f0, &mut jac);
+        e.set_motion(rate + delta, position);
+        jac.iter_mut().for_each(|j| *j = S::ZERO);
+        e.eval(ctx, &v, &mut f1, &mut jac);
+        e.set_motion(rate, position);
+        let rhs = terms
+            .iter()
+            .zip(f0.iter().zip(&f1))
+            .filter(|(t, _)| **t != 0)
+            .map(|(&t, (&a, &b))| (t - 1, a - b))
+            .collect();
+        Some(Nudged { element: index, component, terms, v, rate, position, delta, effort, rhs, at: Vec::new() })
+    }
+
+    /// Moves the potentials along each port's line to its rate now set: each component's lines summed into one
+    /// right-hand side (the lines are linear in the rates), so a component takes one solve however many ports it
+    /// has.
     pub(super) fn correct_for_motion(&mut self) {
+        let mut rhs: Vec<Option<Vec<S>>> = vec![None; self.components.len()];
         for line in &self.lines {
             let Some(e) = self.elements.get(line.element) else { continue };
+            let (Some(c), Some(b)) = (self.components.get_mut(line.component), rhs.get_mut(line.component)) else {
+                continue;
+            };
+            c.residual_here = None;
+            let b = b.get_or_insert_with(|| vec![S::ZERO; c.nodes.len()]);
             let shift = S::real(e.motion().0 - line.rate);
-            for (xi, &d) in self.x.iter_mut().skip(1).zip(&line.dx) {
-                *xi += d * shift;
+            for &(k, r) in &line.rhs {
+                if let Some(bk) = b.get_mut(k) {
+                    *bk += r * shift;
+                }
+            }
+        }
+        let components = &self.components;
+        rhs.par_iter_mut().zip(components.par_iter()).for_each_init(Vec::new, |y, (b, c)| {
+            if let Some(b) = b {
+                c.lu.solve_using(b, y);
+            }
+        });
+        for (c, b) in self.components.iter().zip(&rhs) {
+            let Some(b) = b else { continue };
+            for (&n, &d) in c.nodes.iter().zip(b) {
+                if let Some(xi) = self.x.get_mut(n) {
+                    *xi += d;
+                }
             }
         }
     }

@@ -1,13 +1,19 @@
 //! A network: nodes, the elements between them, and the solve that ties them.
 
+mod component;
 mod newton;
 mod ports;
 
 use kn_units::{RadiansPerSecond, Seconds};
+use rayon::prelude::*;
 
 use crate::Scalar;
 use crate::element::{Ctx, Domain, Element, Handle, Node};
-use kn_sparse::{Lu, SolveError};
+use component::{Around, Component};
+use kn_sparse::SolveError;
+
+/// Elements committed by one task at least: a lamp's commit is a few hundred nanoseconds.
+const COMMITS_PER_TASK: usize = 512;
 
 /// How a network is solved.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -44,14 +50,17 @@ pub struct Report {
 #[derive(Clone, Debug)]
 pub(crate) struct PortLine<S: Scalar> {
     pub(crate) element: usize,
+    /// The element's component (`usize::MAX` for none).
+    pub(crate) component: usize,
     /// The port's rate when the step was solved.
     pub(crate) rate: f64,
     /// Its effort at that rate.
     pub(crate) effort: f64,
     /// The fall in effort per unit of rate.
     pub(crate) damping: f64,
-    /// The change in every unknown per unit of rate.
-    pub(crate) dx: Vec<S>,
+    /// The right-hand side of its component's solve per unit of rate (local unknown, value): the change in the
+    /// potentials is the solve of the sum over the component's ports of each one's times its change in rate.
+    pub(crate) rhs: Vec<(usize, S)>,
 }
 
 /// A network of one scalar kind: `f64` for DC, fluids and heat; [`kn_math::Complex`] for AC phasors.
@@ -62,26 +71,18 @@ pub struct Network<S: Scalar> {
     pub(crate) elements: Vec<Box<dyn Element<S>>>,
     /// Each node's potential; `x[0]` is the reference's zero.
     pub(crate) x: Vec<S>,
-    /// Each nonlinear element's terminal potentials where it was last linearised, for its step limit
-    /// ([`Element::limit`]); empty for an element not yet linearised.
-    pub(crate) linearised: Vec<Vec<S>>,
     /// Which elements' ports have been given a motion ([`Network::set_motion`]); only those are linearised.
     pub(crate) moved: Vec<bool>,
-    pub(crate) lu: Option<Lu<S>>,
-    /// Each element's matrix entries' slots in `lu` (row-major over its terminals, `usize::MAX` where a terminal is
-    /// the reference), and each unknown's diagonal slot, found with the symbolic factorisation.
-    pub(crate) slots: Vec<Vec<usize>>,
-    pub(crate) diagonal: Vec<usize>,
-    /// Each unknown node's shunt to the reference at the last stamp (`gmin` scaled to its diagonal).
-    pub(crate) shunts: Vec<f64>,
+    /// The connected components, each with its own factorisation, valid while `built`.
+    pub(crate) components: Vec<Component<S>>,
+    pub(crate) built: bool,
+    /// Each element's component (`usize::MAX` for one whose every terminal is the reference).
+    pub(crate) owner: Vec<usize>,
     pub(crate) ctx: Ctx,
     pub(crate) lines: Vec<PortLine<S>>,
     pub(crate) report: Report,
     /// The conservation error at the last commit, before the elements' states moved on.
     pub(crate) imbalance: f64,
-    /// The scaled residual at the present potentials, when the last Newton step left it known (its last stamp was at
-    /// them) and nothing has moved them since.
-    pub(crate) residual_here: Option<f64>,
 }
 
 impl<S: Scalar> Default for Network<S> {
@@ -99,17 +100,14 @@ impl<S: Scalar> Network<S> {
             domains: vec![Domain::Electric],
             elements: Vec::new(),
             x: vec![S::ZERO],
-            linearised: Vec::new(),
             moved: Vec::new(),
-            lu: None,
-            slots: Vec::new(),
-            diagonal: Vec::new(),
-            shunts: Vec::new(),
+            components: Vec::new(),
+            built: false,
+            owner: Vec::new(),
             ctx: Ctx { dt: Seconds::new(1.0 / 60.0), omega: RadiansPerSecond::ZERO },
             lines: Vec::new(),
             report: Report::default(),
             imbalance: 0.0,
-            residual_here: None,
         }
     }
 
@@ -117,16 +115,14 @@ impl<S: Scalar> Network<S> {
     pub fn node(&mut self, domain: Domain) -> Node {
         self.domains.push(domain);
         self.x.push(S::ZERO);
-        self.lu = None;
-        self.residual_here = None;
+        self.built = false;
         Node(self.domains.len() - 1)
     }
 
     /// Adds an element; its terminals must be nodes of this network.
     pub fn add<T: Element<S>>(&mut self, element: T) -> Handle<T> {
         self.elements.push(Box::new(element));
-        self.lu = None;
-        self.residual_here = None;
+        self.built = false;
         Handle::new(self.elements.len() - 1)
     }
 
@@ -140,7 +136,9 @@ impl<S: Scalar> Network<S> {
     /// An element to change (a switch thrown, a valve moved), by its handle. A change takes effect at the next
     /// solve; the topology (and so the symbolic factorisation) is unaffected.
     pub fn get_mut<T: Element<S>>(&mut self, handle: Handle<T>) -> Option<&mut T> {
-        self.residual_here = None;
+        if let Some(c) = self.owner.get(handle.index).and_then(|&c| self.components.get_mut(c)) {
+            c.residual_here = None;
+        }
         let e: &mut dyn core::any::Any = self.elements.get_mut(handle.index)?.as_mut();
         e.downcast_mut::<T>()
     }
@@ -211,27 +209,32 @@ impl<S: Scalar> Network<S> {
     /// circuit's finished commit drifted from the line the multibody solver used and rang
     /// (`docs/decisions.md`, entry 4).
     pub fn commit(&mut self) {
-        let moved = !self.lines.is_empty();
         self.correct_for_motion();
-        let known = self.residual_here.take().filter(|_| !moved);
-        self.imbalance = known.unwrap_or_else(|| self.scaled_residual(&self.x));
-        if self.imbalance > 1.0 {
-            // A nonlinear network moved off its line: Newton finishes from there, so every node's law holds at
-            // the commit. The matrix was factorised a moment ago, so it cannot have become singular; a failure
-            // leaves the corrected potentials in place and shows in the imbalance.
-            if let Ok(r) = self.newton() {
-                self.report.iterations += r.iterations;
-                self.report.converged &= r.converged;
-            }
-            self.imbalance = self.scaled_residual(&self.x);
+        // A nonlinear component moved off its line: Newton finishes from there, so every node's law holds at the
+        // commit. Its matrix was factorised a moment ago, so it cannot have become singular; a failure leaves the
+        // corrected potentials in place and shows in the imbalance.
+        let finished = self.newton_where(|c, around| {
+            let r = c.residual_here.unwrap_or_else(|| c.scaled_residual(around));
+            c.residual_here = Some(r);
+            r > 1.0
+        });
+        if let Ok(r) = finished {
+            self.report.iterations += r.iterations;
+            self.report.converged &= r.converged;
         }
-        let ctx = self.ctx;
-        let mut v = Vec::new();
-        for e in &mut self.elements {
+        let around = Around { all: &self.elements, ctx: &self.ctx, max_iterations: self.settings.max_iterations };
+        self.imbalance = self
+            .components
+            .iter_mut()
+            .map(|c| c.residual_here.take().unwrap_or_else(|| c.scaled_residual(around)))
+            .fold(0.0, kn_math::det::max);
+        // Each element's state advances from its own terminals alone, so they advance side by side.
+        let (ctx, x) = (self.ctx, &self.x);
+        self.elements.par_iter_mut().with_min_len(COMMITS_PER_TASK).for_each_init(Vec::new, |v, e| {
             v.clear();
-            v.extend(e.terminals().iter().map(|n| self.x.get(n.0).copied().unwrap_or(S::ZERO)));
-            e.commit(&ctx, &v);
-        }
+            v.extend(e.terminals().iter().map(|n| x.get(n.0).copied().unwrap_or(S::ZERO)));
+            e.commit(&ctx, v);
+        });
         self.lines.clear();
     }
 
@@ -252,11 +255,5 @@ impl<S: Scalar> Network<S> {
     #[must_use]
     pub fn imbalance(&self) -> f64 {
         self.imbalance
-    }
-
-    /// The terminal potentials of an element.
-    pub(crate) fn terminal_potentials(&self, e: &dyn Element<S>, v: &mut Vec<S>) {
-        v.clear();
-        v.extend(e.terminals().iter().map(|n| self.x.get(n.0).copied().unwrap_or(S::ZERO)));
     }
 }

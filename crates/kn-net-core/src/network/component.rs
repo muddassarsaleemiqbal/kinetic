@@ -1,0 +1,350 @@
+//! One connected part of a network (nodes joined by elements other than through the reference) and Newton's method
+//! on its nodes' conservation laws, with a backtracking line search (Dennis & Schnabel, *Numerical Methods for
+//! Unconstrained Optimization and Nonlinear Equations*, section 6.3) so a step from far away (a relief valve still
+//! shut, a check valve at its knee) cannot overshoot.
+//!
+//! Parts that share no node but the reference have block-diagonal matrices, so each is solved on its own: a part
+//! that has converged stops iterating while another (a switch just thrown, a fuse just blown) goes on, and the parts
+//! are solved side by side, each the same whichever thread runs it.
+
+use super::Report;
+use crate::Scalar;
+use crate::element::{Ctx, Domain, Element};
+use kn_sparse::{Lu, SolveError};
+
+/// Each node's shunt to the reference is its domain's `gmin` plus this fraction of its own diagonal (issue #22).
+/// The factorisation does not pivot, so a part of the network joined to the reference only by its shunts (an
+/// unearthed generator and a delta primary, a closed loop of pipe behind shut valves) ends on a pivot equal to the
+/// sum of its shunts plus the elimination's rounding, of order ε times its largest conductance (Higham, *Accuracy
+/// and Stability of Numerical Algorithms*, 2nd ed., theorem 9.3). A fixed `gmin` of 1e-12 S is no larger than the
+/// rounding behind a closed breaker's 2e4 S, and the pivot came out exactly zero; a shunt of 1e-10 of the node's
+/// own conductance stays six orders above it, and lets through at most a ten-billionth of the node's current.
+const SHUNT_PER_DIAGONAL: f64 = 1e-10;
+
+/// Step fractions tried by the line search.
+const FRACTIONS: [f64; 6] = [1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125];
+
+/// What a component's solve reads from the network around it.
+#[derive(Clone, Copy)]
+pub(crate) struct Around<'a, S: Scalar> {
+    /// Every element of the network, by its global index.
+    pub(crate) all: &'a [Box<dyn Element<S>>],
+    pub(crate) ctx: &'a Ctx,
+    pub(crate) max_iterations: u32,
+}
+
+/// A connected part of a network.
+pub(crate) struct Component<S: Scalar> {
+    /// Each unknown's node in the network: local unknown `k` is node `nodes[k]`.
+    pub(crate) nodes: Vec<usize>,
+    /// Each local node's domain; index 0 is the reference.
+    pub(crate) domains: Vec<Domain>,
+    /// Its elements' indices in the network, in the network's order.
+    pub(crate) elements: Vec<usize>,
+    /// Each element's terminals as local nodes (0 the reference).
+    pub(crate) terms: Vec<Vec<usize>>,
+    /// Each element's matrix entries' slots in `lu` (row-major over its terminals, `usize::MAX` where a terminal is
+    /// the reference), and each unknown's diagonal slot.
+    pub(crate) slots: Vec<Vec<usize>>,
+    pub(crate) diagonal: Vec<usize>,
+    pub(crate) lu: Lu<S>,
+    /// Each local node's potential; `x[0]` is the reference's zero.
+    pub(crate) x: Vec<S>,
+    /// Each nonlinear element's terminal potentials where it was last linearised, for its step limit
+    /// ([`Element::limit`]); empty for an element not yet linearised.
+    pub(crate) linearised: Vec<Vec<S>>,
+    /// Each unknown's shunt to the reference at the last stamp (`gmin` scaled to its diagonal).
+    pub(crate) shunts: Vec<f64>,
+    /// Whether any of its elements' ports has been given a motion (its Jacobian is then needed factorised).
+    pub(crate) ports: bool,
+    /// The scaled residual at the present potentials, when the last Newton step left it known (its last stamp was at
+    /// them) and nothing has moved them since.
+    pub(crate) residual_here: Option<f64>,
+}
+
+impl<S: Scalar> Component<S> {
+    /// A component of `nodes` (sorted network indices) and `elements`, `local` mapping each network node to its
+    /// local index (0 for the reference).
+    pub(crate) fn new(
+        nodes: Vec<usize>,
+        elements: Vec<usize>,
+        all: &[Box<dyn Element<S>>],
+        domains: &[Domain],
+        local: &[usize],
+    ) -> Self {
+        let terms: Vec<Vec<usize>> = elements
+            .iter()
+            .map(|&g| {
+                all.get(g).map_or_else(Vec::new, |e| {
+                    e.terminals().iter().map(|t| local.get(t.0).copied().unwrap_or(0)).collect()
+                })
+            })
+            .collect();
+        let mut pairs = Vec::new();
+        for t in &terms {
+            for &a in t.iter().filter(|&&a| a != 0) {
+                for &b in t.iter().filter(|&&b| b != 0) {
+                    pairs.push((a - 1, b - 1));
+                }
+            }
+        }
+        let lu = Lu::symbolic(nodes.len(), &pairs);
+        let slots = terms
+            .iter()
+            .map(|t| {
+                t.iter()
+                    .flat_map(|&a| t.iter().map(move |&b| (a, b)))
+                    .map(|(a, b)| if a == 0 || b == 0 { None } else { lu.slot(a - 1, b - 1) }.unwrap_or(usize::MAX))
+                    .collect()
+            })
+            .collect();
+        let diagonal = (0..nodes.len()).map(|i| lu.slot(i, i).unwrap_or(usize::MAX)).collect();
+        let mut local_domains = vec![Domain::Electric];
+        local_domains.extend(nodes.iter().map(|&n| domains.get(n).copied().unwrap_or(Domain::Electric)));
+        Self {
+            x: vec![S::ZERO; nodes.len() + 1],
+            linearised: vec![Vec::new(); elements.len()],
+            nodes,
+            domains: local_domains,
+            elements,
+            terms,
+            slots,
+            diagonal,
+            lu,
+            shunts: Vec::new(),
+            ports: false,
+            residual_here: None,
+        }
+    }
+
+    /// Takes its potentials from the network's.
+    pub(crate) fn gather(&mut self, x: &[S]) {
+        for (xi, &n) in self.x.iter_mut().skip(1).zip(&self.nodes) {
+            *xi = x.get(n).copied().unwrap_or(S::ZERO);
+        }
+    }
+
+    /// Puts its potentials into the network's.
+    pub(crate) fn scatter(&self, x: &mut [S]) {
+        for (&xi, &n) in self.x.iter().skip(1).zip(&self.nodes) {
+            if let Some(g) = x.get_mut(n) {
+                *g = xi;
+            }
+        }
+    }
+
+    /// The largest conservation error at the present potentials, scaled by each node's tolerance, from the
+    /// elements' own flows (and the shunts to the reference).
+    pub(crate) fn scaled_residual(&self, around: Around<'_, S>) -> f64 {
+        let mut sums = vec![S::ZERO; self.x.len()];
+        let (mut v, mut f, mut j) = (Vec::new(), Vec::new(), Vec::new());
+        for (&g, t) in self.elements.iter().zip(&self.terms) {
+            let Some(e) = around.all.get(g) else { continue };
+            self.evaluate_at(e.as_ref(), around.ctx, t, &mut v, &mut f, &mut j);
+            add_flows(&mut sums, t, &f);
+        }
+        let mut residual = 0.0;
+        for (i, (d, s)) in self.domains.iter().zip(&sums).enumerate().skip(1) {
+            let shunt = self.shunts.get(i - 1).copied().unwrap_or_else(|| d.gmin());
+            let sum = *s + S::real(shunt) * self.x.get(i).copied().unwrap_or(S::ZERO);
+            residual = kn_math::det::max(residual, sum.magnitude() / d.flow_tolerance());
+        }
+        residual
+    }
+
+    /// One element's flows and Jacobian at the present potentials.
+    fn evaluate_at(&self, e: &dyn Element<S>, ctx: &Ctx, t: &[usize], v: &mut Vec<S>, f: &mut Vec<S>, j: &mut Vec<S>) {
+        let n = t.len();
+        v.clear();
+        v.extend(t.iter().map(|&k| self.x.get(k).copied().unwrap_or(S::ZERO)));
+        f.clear();
+        f.resize(n, S::ZERO);
+        j.clear();
+        j.resize(n * n, S::ZERO);
+        e.eval(ctx, v, f, j);
+    }
+
+    /// Newton's method from the present potentials.
+    pub(crate) fn newton(&mut self, around: Around<'_, S>) -> Result<Report, SolveError> {
+        self.residual_here = None;
+        let nonlinear = self.elements.iter().any(|&g| around.all.get(g).is_some_and(|e| e.nonlinear()));
+        let mut lu = core::mem::replace(&mut self.lu, Lu::symbolic(0, &[]));
+        let mut report = Report { unknowns: lu.len(), stored: lu.stored(), ..Report::default() };
+        let result = self.iterate(&mut lu, nonlinear, around, &mut report);
+        self.lu = lu;
+        result.map(|()| report)
+    }
+
+    fn iterate(
+        &mut self,
+        lu: &mut Lu<S>,
+        nonlinear: bool,
+        around: Around<'_, S>,
+        report: &mut Report,
+    ) -> Result<(), SolveError> {
+        if !nonlinear {
+            report.iterations = 1;
+            let (mut step, _) = self.stamp(lu, around);
+            lu.factor()?;
+            lu.solve(&mut step);
+            for (xi, &s) in self.x.iter_mut().skip(1).zip(&step) {
+                *xi += s;
+            }
+            report.residual = self.scaled_residual(around);
+            report.converged = report.residual <= 1.0;
+            return Ok(());
+        }
+        // The last point stepped from, the step, and the residual there.
+        let mut last: Option<(Vec<S>, Vec<S>, f64)> = None;
+        let mut small = false;
+        for it in 1..=around.max_iterations {
+            report.iterations = it;
+            let (mut step, r) = self.evaluate(lu, last.as_ref(), around);
+            report.residual = r;
+            // The point the last step reached is within tolerance and the step was small: converged there.
+            if small && r <= 1.0 {
+                report.converged = true;
+                self.residual_here = Some(r);
+                // The ports' lines are solved with the factorised Jacobian (`linearise_ports`): this one, at the
+                // answer itself.
+                if self.ports {
+                    lu.factor()?;
+                }
+                return Ok(());
+            }
+            lu.factor()?;
+            lu.solve(&mut step);
+            small = step
+                .iter()
+                .zip(self.x.iter().skip(1))
+                .zip(self.domains.iter().skip(1))
+                .all(|((&s, &x), d)| s.magnitude() <= d.potential_tolerance() + 1e-9 * (x + s).magnitude());
+            let from = self.x.clone();
+            for (xi, &s) in self.x.iter_mut().skip(1).zip(&step) {
+                *xi += s;
+            }
+            last = Some((from, step, r));
+        }
+        report.residual = self.scaled_residual(around);
+        Ok(())
+    }
+
+    /// Stamps at the present potentials and returns the right-hand side and the residual there. If they came by a
+    /// step from `last` and raised the residual, the step is halved (back to [`FRACTIONS`]' smallest) until it does
+    /// not: a backtracking line search (see the module's documentation) whose trials are the next stamps
+    /// themselves, so each costs one evaluation of the elements, not a residual's and then a stamp's.
+    fn evaluate(
+        &mut self,
+        lu: &mut Lu<S>,
+        last: Option<&(Vec<S>, Vec<S>, f64)>,
+        around: Around<'_, S>,
+    ) -> (Vec<S>, f64) {
+        let mut stamped = self.stamp(lu, around);
+        let mut r = stamped.1;
+        let Some((from, step, r0)) = last else { return (stamped.0, r) };
+        // A step that leaves every node within tolerance is taken whole: at a residual of rounding size the search
+        // would otherwise halve the step on a floating node (behind a switch just opened) until it ran out.
+        for &a in FRACTIONS.iter().skip(1) {
+            if r < *r0 || r <= 1.0 || !r0.is_finite() {
+                break;
+            }
+            for ((xi, &x0), &s) in self.x.iter_mut().skip(1).zip(from.iter().skip(1)).zip(step) {
+                *xi = x0 + S::real(a) * s;
+            }
+            stamped = self.stamp(lu, around);
+            r = stamped.1;
+        }
+        (stamped.0, r)
+    }
+
+    /// Stamps every element's Jacobian at the present potentials into the matrix and returns the right-hand side of
+    /// Newton's step, `J Δx = −F(x)`, with the scaled residual there from the same evaluations. In this form a
+    /// linear element's stamp is its Jacobian and its flows alone (no `J v` product a matrix entry), and a linear
+    /// network's step is an iterative refinement of the last answer. A junction that limited its step adds
+    /// `J (x − v)` for the potentials `v` it was stamped at.
+    fn stamp(&mut self, lu: &mut Lu<S>, around: Around<'_, S>) -> (Vec<S>, f64) {
+        lu.clear();
+        let mut b = vec![S::ZERO; lu.len()];
+        let mut diag = vec![S::ZERO; lu.len()];
+        let mut sums = vec![S::ZERO; self.x.len()];
+        let (mut v, mut f, mut j, mut before) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let parts = self.elements.iter().zip(&self.terms).zip(&mut self.linearised).zip(&self.slots);
+        for (((&g, t), last), slots) in parts {
+            let Some(e) = around.all.get(g) else { continue };
+            let n = t.len();
+            v.clear();
+            v.extend(t.iter().map(|&k| self.x.get(k).copied().unwrap_or(S::ZERO)));
+            // A junction that limits its step is stamped where it limited to, and its flows at `x` itself are
+            // evaluated again for the residual.
+            let mut at_x = false;
+            if e.nonlinear() {
+                if last.len() == n {
+                    before.clear();
+                    before.extend_from_slice(&v);
+                    e.limit(last, &mut v);
+                    at_x = v != before;
+                }
+                last.clone_from(&v);
+            }
+            f.clear();
+            f.resize(n, S::ZERO);
+            j.clear();
+            j.resize(n * n, S::ZERO);
+            e.eval(around.ctx, &v, &mut f, &mut j);
+            if at_x {
+                let (mut fx, mut jx) = (vec![S::ZERO; n], vec![S::ZERO; n * n]);
+                e.eval(around.ctx, &before, &mut fx, &mut jx);
+                add_flows(&mut sums, t, &fx);
+            } else {
+                add_flows(&mut sums, t, &f);
+            }
+            for (r, &row) in t.iter().enumerate() {
+                if row == 0 {
+                    continue;
+                }
+                let mut rhs = S::ZERO - f.get(r).copied().unwrap_or(S::ZERO);
+                for (c, &col) in t.iter().enumerate() {
+                    let jrc = j.get(r * n + c).copied().unwrap_or(S::ZERO);
+                    if at_x {
+                        let moved = before.get(c).copied().unwrap_or(S::ZERO) - v.get(c).copied().unwrap_or(S::ZERO);
+                        rhs -= jrc * moved;
+                    }
+                    if col != 0 {
+                        lu.add_at(slots.get(r * n + c).copied().unwrap_or(usize::MAX), jrc);
+                    }
+                    if col == row
+                        && let Some(d) = diag.get_mut(row - 1)
+                    {
+                        *d += jrc;
+                    }
+                }
+                if let Some(bi) = b.get_mut(row - 1) {
+                    *bi += rhs;
+                }
+            }
+        }
+        self.shunts.clear();
+        let mut residual = 0.0;
+        for (i, (d, y)) in self.domains.iter().skip(1).zip(&diag).enumerate() {
+            let shunt = d.gmin() + SHUNT_PER_DIAGONAL * y.magnitude();
+            self.shunts.push(shunt);
+            lu.add_at(self.diagonal.get(i).copied().unwrap_or(usize::MAX), S::real(shunt));
+            let x = self.x.get(i + 1).copied().unwrap_or(S::ZERO);
+            let sum = sums.get(i + 1).copied().unwrap_or(S::ZERO) + S::real(shunt) * x;
+            residual = kn_math::det::max(residual, sum.magnitude() / d.flow_tolerance());
+            if let Some(bi) = b.get_mut(i) {
+                *bi -= S::real(shunt) * x;
+            }
+        }
+        (b, residual)
+    }
+}
+
+/// Adds an element's terminal flows to its nodes' sums.
+fn add_flows<S: Scalar>(sums: &mut [S], terms: &[usize], flows: &[S]) {
+    for (&k, &fi) in terms.iter().zip(flows) {
+        if let Some(s) = sums.get_mut(k) {
+            *s += fi;
+        }
+    }
+}

@@ -3654,6 +3654,7 @@ dependencies = [
  "kn-sparse",
  "kn-units",
  "libm",
+ "rayon",
 ]
 
 [[package]]
