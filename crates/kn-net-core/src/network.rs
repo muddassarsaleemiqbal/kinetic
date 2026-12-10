@@ -62,6 +62,11 @@ pub struct Network<S: Scalar> {
     pub(crate) elements: Vec<Box<dyn Element<S>>>,
     /// Each node's potential; `x[0]` is the reference's zero.
     pub(crate) x: Vec<S>,
+    /// Each nonlinear element's terminal potentials where it was last linearised, for its step limit
+    /// ([`Element::limit`]); empty for an element not yet linearised.
+    pub(crate) linearised: Vec<Vec<S>>,
+    /// Which elements' ports have been given a motion ([`Network::set_motion`]); only those are linearised.
+    pub(crate) moved: Vec<bool>,
     pub(crate) lu: Option<Lu<S>>,
     /// Each unknown node's shunt to the reference at the last stamp (`gmin` scaled to its diagonal).
     pub(crate) shunts: Vec<f64>,
@@ -87,6 +92,8 @@ impl<S: Scalar> Network<S> {
             domains: vec![Domain::Electric],
             elements: Vec::new(),
             x: vec![S::ZERO],
+            linearised: Vec::new(),
+            moved: Vec::new(),
             lu: None,
             shunts: Vec::new(),
             ctx: Ctx { dt: Seconds::new(1.0 / 60.0), omega: RadiansPerSecond::ZERO },

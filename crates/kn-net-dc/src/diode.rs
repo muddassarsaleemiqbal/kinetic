@@ -61,6 +61,34 @@ impl Diode {
         }
     }
 
+    /// SPICE's junction limit (`pnjlim`, Nagel 1975, section 4.4): above the critical voltage
+    /// `n V_T ln(n V_T / (√2 I_s))`, where the exponential's curvature turns large, a forward step of more than
+    /// `2 n V_T` from the last iterate's voltage `old` is cut to the logarithm of where the current would go.
+    ///
+    /// A falling step from the exponential's steep part is moved to where the law's current equals the tangent's
+    /// at `new` (the current limiting of Colon and Nagel, SPICE2, section 4.4): on its tangent alone a junction
+    /// left floating behind a switch just opened came down by only `n V_T` an iteration, 22 iterations from 0.84 V.
+    fn limited(&self, new: f64, old: f64) -> f64 {
+        let vt = self.slope_voltage;
+        let critical = vt * libm::log(vt / (core::f64::consts::SQRT_2 * self.saturation));
+        if new < old && old > critical {
+            let (i, g) = self.law(old);
+            let along = i + g * (new - old);
+            // A tangent that reverses the current turns the junction off: from zero, a junction that does conduct
+            // is brought back up by the forward limit below.
+            return if along > 0.0 { vt * libm::log(1.0 + along / self.saturation) } else { new.min(0.0) };
+        }
+        if new <= critical || (new - old).abs() <= 2.0 * vt {
+            return new;
+        }
+        if old > 0.0 {
+            let arg = 1.0 + (new - old) / vt;
+            if arg > 0.0 { old + vt * libm::log(arg) } else { critical }
+        } else {
+            vt * libm::log(new / vt)
+        }
+    }
+
     /// The current, anode to cathode, at the last commit.
     #[must_use]
     pub fn current(&self) -> Amps {
@@ -81,6 +109,14 @@ impl Element<f64> for Diode {
 
     fn nonlinear(&self) -> bool {
         true
+    }
+
+    fn limit(&self, prev: &[f64], v: &mut [f64]) {
+        let (new, old) = (at(v, 0) - at(v, 1), at(prev, 0) - at(prev, 1));
+        let limited = self.limited(new, old);
+        if let Some(a) = v.first_mut() {
+            *a += limited - new;
+        }
     }
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {

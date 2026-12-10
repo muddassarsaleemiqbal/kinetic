@@ -560,3 +560,25 @@ momentum response); the next lever is to reuse the momentum pass as the next sub
 about their own axes (a ball joint has no twist stiffness), and a spinning link rolls along the sheave's axle. Real
 ropes resist twist and real sheaves are grooved; scene A models both. Scene A as a whole is unstable and about
 50 ms a step at one substep, against 0.25 ms (see the stress baseline).
+
+## 11. Core stress gate: the network faults scene C found (2026-12-10)
+
+Scene C (a 10,623-node, 15,067-element DC harness: zones of a battery, a main fuse and a bus, each feeding 50
+circuits of fuse, switch, cable and a lamp, a diode and a lamp, a relay, or a stalled motor; one switch in a hundred
+toggled every step) failed to converge on 83 % of its steps and took 93 ms a step.
+
+1. **Junctions had no step limit.** A lamp behind a rectifier never converged when switched on (Newton cycled
+   between two states 1e10 tolerances out), and when switched off its floating node came down by only `n V_T` an
+   iteration (27 iterations). Elements may now limit the potentials they are linearised at, from where they were
+   last linearised (`Element::limit`, SPICE's junction limiting, Nagel 1975 section 4.4); the diode limits forward
+   steps logarithmically (`pnjlim`) and falling ones by its current (Colon's limiting), turning off when the tangent
+   reverses the current. The line search still reads the true residual, and now takes any step that leaves every
+   node within tolerance. Test `a_switched_diode_and_lamp_converge_every_step`: closing within 12 iterations,
+   opening within 4 (it was 40 and 27).
+2. **Every port was linearised every step**, a back-substitution and a line as long as the network each: the
+   harness's 550 motors on no shaft cost 125 ms a step. Only ports the multibody side has moved
+   (`Network::set_motion`) are linearised now; any other is held still (1.2 ms).
+
+Scene C after both: 17.3 ms a step against 0.5 ms, every solve converged (load about 2). The rest is each closing
+switch making the whole network iterate about ten times: the next lever is to solve each connected component on its
+own (the zones meet only at the reference), so a switch iterates its zone alone.

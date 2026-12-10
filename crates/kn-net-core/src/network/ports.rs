@@ -5,7 +5,8 @@
 //! damping `c = −∂effort/∂rate`: an electric motor's `k²/R`, a cylinder's `A²/(G + C/Δt)`. The multibody solver
 //! applies `effort − c (rate − rate₀)` implicitly in each substep, so the stiffest coupling stays stable, and at the
 //! step's end the potentials move along the same line to the port's actual mean rate before any state is committed:
-//! both solvers see the same step (`docs/decisions.md`, entry 4).
+//! both solvers see the same step (`docs/decisions.md`, entry 4). Only ports the multibody solver has moved
+//! ([`Network::set_motion`]) are linearised; any other port is held still.
 
 use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters, NewtonSecondsPerMeter, Newtons};
 
@@ -18,6 +19,12 @@ impl<S: Scalar> Network<S> {
     /// [`Network::commit`] its mean over the step. Ignored for an element with no port.
     pub fn set_motion<T: Element<S>>(&mut self, handle: Handle<T>, motion: PortMotion) {
         let Some(e) = self.elements.get_mut(handle.index) else { return };
+        if let Some(m) = self.moved.get_mut(handle.index) {
+            *m = true;
+        } else {
+            self.moved.resize(handle.index, false);
+            self.moved.push(true);
+        }
         let (rate, position) = match motion {
             PortMotion::Turning { angle, rate } => (rate.value(), angle.value()),
             PortMotion::Sliding { travel, rate } => (rate.value(), travel.value()),
@@ -49,7 +56,9 @@ impl<S: Scalar> Network<S> {
         let (mut v, mut f0, mut f1, mut jac) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for index in 0..self.elements.len() {
             let Some(e) = self.elements.get(index) else { continue };
-            if e.port().is_none() {
+            // A port nothing has moved is held still and needs no line: a harness's 550 motors on no shaft cost
+            // a back-substitution and a 10,000-entry line each, every step (core stress gate, scene C).
+            if e.port().is_none() || !self.moved.get(index).copied().unwrap_or(false) {
                 continue;
             }
             let n = e.terminals().len();

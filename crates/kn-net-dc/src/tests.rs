@@ -67,6 +67,8 @@ fn a_dc_motor_has_its_stall_torque_and_no_load_speed() {
     for _ in 0..30 {
         net.step(DT).unwrap();
     }
+    // The shaft held still: a port is linearised once the multibody side has given it a motion.
+    net.set_motion(motor, PortMotion::Turning { angle: Radians::new(0.0), rate: RadiansPerSecond::new(0.0) });
     net.solve(DT).unwrap();
     let PortDrive::Torque { torque, .. } = net.drive(motor).unwrap() else { panic!("a motor drives a shaft") };
     net.commit();
@@ -141,4 +143,34 @@ fn a_relay_pulls_in_after_its_operate_time_and_carries_its_load() {
         net.step(dt).unwrap();
     }
     assert!(!net.get(relay).unwrap().closed(), "released");
+}
+
+/// A lamp behind a rectifier on a 10 A blade fuse and a switch, switched every three steps at 240 Hz. Every solve
+/// must converge, closing within 12 Newton iterations and opening within 4. Without junction limiting the closed
+/// circuit never converged (40 iterations, the residual 1e10 times its tolerance, cycling), and the node left
+/// floating when it opened came down by only `n V_T` an iteration (27 iterations); a 10,000-node harness of such
+/// circuits failed to converge on 83 % of its steps (core stress gate, scene C).
+#[test]
+fn a_switched_diode_and_lamp_converge_every_step() {
+    let dt = Seconds::new(1.0 / 240.0);
+    let mut net = Network::<f64>::default();
+    let [pos, f, s, m, d] = [(); 5].map(|()| net.node(Domain::Electric));
+    net.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(0.004), Coulombs::from_amp_hours(200.0)));
+    net.add(Fuse::blade(pos, f, Amps::new(10.0)));
+    let switch = net.add(Switch::new(f, s));
+    net.add(Resistor::new(s, m, Ohms::new(0.05)));
+    let diode = net.add(Diode::rectifier(m, d));
+    net.add(Lamp::new(d, Node::REFERENCE, Volts::new(12.0), Watts::new(21.0)));
+    for n in 0..12 {
+        if n % 3 == 0 {
+            let sw = net.get_mut(switch).unwrap();
+            sw.closed = !sw.closed;
+        }
+        let closed = net.get(switch).unwrap().closed;
+        let r = net.step(dt).unwrap();
+        let most = if closed { 12 } else { 4 };
+        assert!(r.converged && r.iterations <= most, "step {n} (closed {closed}): {} iterations, {r:?}", r.iterations);
+        let drop = net.get(diode).unwrap().voltage().value();
+        assert!(!closed || (0.8..1.0).contains(&drop), "step {n}: the diode drops {drop} V");
+    }
 }

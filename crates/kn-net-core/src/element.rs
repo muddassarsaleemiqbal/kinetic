@@ -151,6 +151,14 @@ pub trait Element<S: Scalar>: Any + Send + Sync {
         false
     }
 
+    /// Moves the terminal potentials `v` a nonlinear element is linearised at, given those it was last linearised
+    /// at, `prev`: a junction's exponential limits its own step, as SPICE does (Nagel, *SPICE2*, UCB/ERL M520,
+    /// 1975, section 4.4), since the network's line search can only shorten the whole step at once. The residual
+    /// the line search reads is the true one. The default leaves them.
+    fn limit(&self, prev: &[S], v: &mut [S]) {
+        let _ = (prev, v);
+    }
+
     /// Advances its stored state to the end of the step, at the step's final potentials.
     fn commit(&mut self, ctx: &Ctx, v: &[S]) {
         let _ = (ctx, v);

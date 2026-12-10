@@ -80,11 +80,18 @@ impl<S: Scalar> Network<S> {
         let mut b = vec![S::ZERO; lu.len()];
         let mut diag = vec![S::ZERO; lu.len()];
         let (mut v, mut f, mut j) = (Vec::new(), Vec::new(), Vec::new());
-        for e in &self.elements {
+        self.linearised.resize_with(self.elements.len(), Vec::new);
+        for (e, last) in self.elements.iter().zip(&mut self.linearised) {
             let t = e.terminals();
             let n = t.len();
             v.clear();
             v.extend(t.iter().map(|node| self.x.get(node.0).copied().unwrap_or(S::ZERO)));
+            if e.nonlinear() {
+                if last.len() == n {
+                    e.limit(last, &mut v);
+                }
+                last.clone_from(&v);
+            }
             f.clear();
             f.resize(n, S::ZERO);
             j.clear();
@@ -177,7 +184,10 @@ impl<S: Scalar> Network<S> {
                 *xi += S::real(a) * s;
             }
             let r = self.scaled_residual(&x);
-            if r < r0 || !r0.is_finite() {
+            // A step that leaves every node within tolerance is taken whole: at a residual of rounding size the
+            // search would otherwise halve the step on a floating node (behind a switch just opened) until the
+            // iterations ran out.
+            if r < r0 || r <= 1.0 || !r0.is_finite() {
                 return (x, r);
             }
             last = (x, r);
