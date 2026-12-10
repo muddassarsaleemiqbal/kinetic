@@ -178,7 +178,8 @@ gives back any overlap. Test: a boom lifted by its cylinder from 500 N to 30 kN 
   being `∫ speed dt` per conductor, not instanced particles: 57 conductors, 65,000 triangles, 0.03–0.17 ms CPU.
   Hoses move at the liquid's own speed `Q/A` (checked by cross-correlation of two shots: 1.264 m/s against a hand
   1.267 m/s); cables pulse at 0.1 m/s per ampere (capped at 4 m/s), since electron drift is far too slow to see.
-- **AC cables carry no heat model** yet; DC cables do (insulation glows over its rating).
+- **Cables carry heat**: each DC cable and each conductor of an AC line has a heat node fed its own I²R, which sets
+  its resistance and tints it; it glows past its rating (section 6).
 - **Benches' views** (keys 1–4) give back, up and an across offset, so the HUD panel never covers the machine.
 - **Legends** are placed greedily: a gauge's label goes under it, or a row lower, wherever it is clear of those
   already shown.
@@ -187,3 +188,85 @@ Measured against hand values in the lab (debug build): 12 V lamp 22.6 W at 12.69
 1.75× overload (curve 1.47 s); pump torque 6.37 N·m (`D Δp / 2πη`); boom at its stop 28.2° (hand 28.17°), relief
 106.1 bar; AC 227.6 V, 12.8 A a phase at 1,497 rpm; thermal trip 108.8 s after a 1.80× overload (curve 109.8 s);
 magnetic trip on a line-to-earth fault within 4 ms; radiator 60.1 °C shedding 14.05 kW (UA ΔT = 14.0 kW).
+
+## 6. Ten thousand bodies, and the leftovers of Phase 1 (2026-12-10)
+
+**Profile first.** macOS `sample` on the 10,000-box pile settling (bench `settle`): `Constraint::solve` took 699 of
+some 1,150 working samples, then `refresh` 198, the warm start 107, `separation` 79, `prepare` 78, the impulse
+store 67, and parry's box-box SAT about 120. Another 1,250 samples were threads parked or spinning: the serial
+phases between parallel ones. An instrumented step (ms): biased passes 2.25, rows and warm start 1.4, relaxing
+pass 1.2, narrow phase 1.08, broad phase 0.5, colouring 0.46, free motion 0.34, write-back 0.28, store 0.21,
+gather 0.18.
+
+**Changes, each measured** (bench, M4; average step while settling; the Mac shared with other work, so ±5 %):
+
+| Change | 10,000 boxes, 1 m, 10 cm apart |
+| --- | --- |
+| Before (general solver for everything) | 111 ms |
+| Packed solver for lone bodies: graph colouring, stages on one broadcast, atomics (c1b138f) | about 12 ms |
+| Incremental broad phase: enlarged bounds (Box2D's 0.1 m margin), kept sorted pairs, a hashed grid | 10.4 ms |
+| Constraints kept between steps, only their headers rewritten | 9.4 ms |
+| Position projection folded into the biased rows; two biased passes (#15) | 9.4 ms |
+| Rows' masses formed once a step, as Box2D v3 does | 8.5 ms |
+| Book-keeping (parallel store through a slot table, no impulse gather) | 8.4 ms (worst 16) |
+| Speculative distance 2 cm (#16) | 7.6–7.9 ms |
+
+**The lab's pile never slept (#16).** 0.4 m crates 4 cm apart in four layers (the lab's N): 242,000 points and
+81 ms a step in the game, never asleep. Three causes, each reproduced headless:
+
+1. parry clips a resting face from whichever face it takes as the reference, and a tilt of microradians swaps
+   it, so all four corners came back under new features with no warm start. The support fell onto the other
+   corners and the crate rocked: a column of four, kept awake, rocked in bursts of up to 0.08 m/s, exactly in
+   the steps with those misses. A point now keeps the impulses of the nearest old point within 1 cm when its
+   features change (Jolt's contact cache; Bullet's persistent manifold).
+2. Speculative points across the gaps, which never pushed, joined the grid into one island, so it slept only
+   when every crate was still at once. Islands now join only through contacts that pushed (Box2D joins only
+   through touching ones).
+3. The pair's speculative distance was 4 cm (2 cm per body). It is now Box2D v3's 2 cm, and a pair's reach grows
+   with its relative motion `|v_b − v_a| + |ω_a| r_a + |ω_b| r_b`, not the sum of the two speeds. The sum let
+   crates falling side by side find 180,000 points across gaps their fall never closes.
+
+| Lab layout (bench `lab`) | Before | 1 + 2 | + 2 cm | + relative reach |
+| --- | --- | --- | --- | --- |
+| Steps to sleep | never | 78 | 40 | 40 |
+| Average step while settling | 40–50 ms | 36 ms | 12.8 ms | 11.9 ms |
+| Worst step | | 90 ms | 45 ms | 20 ms |
+
+In the installed app at 2 cm, before the relative reach: 40 settling steps, average 13.9 ms, worst 45.1 ms,
+worst frame 67.1 ms. Asleep it costs 0.67 ms a step, at 60 fps. The 1,000-box pile settles at 1.7 ms a step
+(worst 2.6 ms).
+
+**The chain with friction.** The joint blocks are solved by a symmetric LDLᵀ (Golub & Van Loan, algorithm 4.1.2)
+in place of Gaussian elimination. The relaxing sweep skips a block when no tree it reads was touched, and blocks
+are kept through a step's substeps while the same joint rows stand. The 50-link chain with 0.05 N·m of joint
+friction went from 8.4 to 5.8 ms a step; frictionless it takes 4.2 ms.
+
+**Tried and rejected, measured:**
+
+- Rows without their stored angular terms (Box2D v3's layout, 0.7 KB a constraint in place of 1.8 KB): 12.5 ms
+  against 11.6 ms on the lab layout. The passes are not bound by memory on the M4.
+- One biased pass in place of two: columns of two and three boxes no longer sleep (#15 stands).
+- Blocks of 16 and 32 constraints: no gain.
+- Extra Gauss-Seidel iterations inside a constraint: did not settle the grid.
+
+**Not met:** an average of 4 ms and a worst of 8 ms while settling, and no frame over 33 ms when spawning. Next:
+the serial phases (islands, sleep, colouring, waking) in parallel; reusing a pair's manifold when it has barely
+moved (Jolt's body-pair cache); a wide (SIMD) constraint solve as in Box2D v3; and the spawn frame's 10,000 adds
+and meshes.
+
+**Leftovers:**
+
+- **Motors.** The physics lab's gear-train motor is a `Drive::Torque` with damping `τ_stall/ω₀`, solved
+  implicitly, in place of a torque computed from the last step's speed. `World::set_drive` is removed, so every
+  motor in both labs is a `kn_physics::Drive`. A light shaft under a stiff drive (`c h / J` = 106) settles with
+  no overshoot.
+- **AC cable heat.** Each conductor of the three AC lines has a heat node (copper and PVC capacity, 10 W/(m²·K)
+  to still air), fed its own I²R. Its temperature sets its resistance, tints it in the flow view, and shows in the
+  readings. Test: a loaded 95 mm² cable settles where `UA ΔT = I² R₂₀ (1 + α ΔT)`, within 0.5 %.
+- **Governor.** The drive's PI had untraced gains: the 24 kW heater step (80 % of 30 kVA) dipped 4.7 % and took
+  5.39 s to come back within 1.5 %, against ISO 8528-5 class G2's 5 s. The gains now come from pole placement on
+  the shaft and armature (Kundur 9.1.1; Ogata 5-3): ω_n = 4 rad/s (a tenth of R/L), damping ratio 1,
+  `K_P = 2 ω_n J − k²/R`, `K_I = ω_n² J`. The same step dips 2.54 % (hand 2.6 %) and is back in band in 0.55 s
+  (hand 0.61 s), with no offset. In the lab the set holds 1,499.8 rpm at 30.8 kW, and the breaker trips on its
+  curve 108.4 s into the overload (curve 109.6 s).
+
