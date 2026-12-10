@@ -36,6 +36,10 @@ pub(crate) struct Lone {
     pub(crate) slots: Vec<u32>,
     /// The step's constraints in pair order, before colouring (kept from step to step for its storage).
     pub(crate) heads: Vec<super::bundle::Head>,
+    /// Each constraint's bodies and points, as last coloured, and each bundle's lanes' constraints then: kept
+    /// while the constraints stay the same.
+    pub(crate) keys: Vec<(u32, u32, usize, usize)>,
+    pub(crate) layout: Vec<[Option<usize>; super::wide::LANES]>,
     /// The constraints, four to a bundle, grouped by colour.
     pub(crate) bundles: Vec<Bundle>,
     /// Each bundle's points' place in the contact set and its still sides' poses.

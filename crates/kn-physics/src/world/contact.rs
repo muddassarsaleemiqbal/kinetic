@@ -9,9 +9,8 @@ use parry3d_f64::shape::SharedShape;
 use rayon::prelude::*;
 
 use super::contact_set::{ContactSet, Found};
-use super::{ContactPoint, Place, World};
+use super::{ContactPoint, World};
 use crate::Shape;
-use crate::pose::Pose;
 
 /// Candidate pairs per narrow-phase task.
 const NARROW_CHUNK: usize = 128;
@@ -51,14 +50,6 @@ fn sub_feature(feature: u32, subshape: u32) -> u32 {
 }
 
 impl World {
-    fn body_pose(&self, body: usize) -> Option<Pose> {
-        match self.bodies.get(body)?.place {
-            Place::Static(s) => self.statics.get(s).copied(),
-            Place::Link { tree, link } => self.trees.get(tree)?.links.get(link).map(|l| l.pose),
-            Place::Removed => None,
-        }
-    }
-
     /// Contact points for every candidate pair, warm-started from last step's points with the same features. The
     /// pairs are split into chunks collided on the thread pool, each into its own list, joined in pair order: the
     /// result does not depend on the number of threads.
@@ -101,10 +92,15 @@ impl World {
     ) -> Option<Found> {
         points.clear();
         let dt = self.settings.step.value();
-        let (pa, pb) = (self.body_pose(a)?, self.body_pose(b)?);
+        let (na, nb) = (self.now(a), self.now(b));
+        let (pa, pb) = (na.pose?, nb.pose?);
         let (ea, eb) = (self.bodies.get(a)?, self.bodies.get(b)?);
         let relative = pa.inverse().compose(&pb);
-        let speed = self.relative_speed(a, b);
+        // The fastest any point of b can close on any point of a: their origins' relative speed plus each one's
+        // spin times its reach, `|v_b − v_a| + |ω_a| r_a + |ω_b| r_b`, since a point at `r` moves at `v + ω × r`.
+        // The sum of the two speeds, as it was, let two crates falling side by side 4 cm apart find points across
+        // the gap that their fall never closes: 180,000 points as the lab's pile landed.
+        let speed = (nb.v - na.v).length() + na.w.length() * na.reach + nb.w.length() * nb.reach;
         let prediction = MARGIN + speed * dt;
         // parry asserts on a non-finite margin; a body gone non-finite simply finds no contacts.
         if !prediction.is_finite() || !relative.position.is_finite() {
@@ -114,8 +110,8 @@ impl World {
         if let Some((kept, found)) = old {
             let turn = (relative.rotation * found.relative.rotation.conjugate()).xyz().length();
             // `θ ≤ π sin(θ/2)` on [0, π], and `sin(θ/2)` is the turn's quaternion's vector part.
-            let moved = (relative.position - found.relative.position).length()
-                + core::f64::consts::PI * turn * eb.shape.local_half_extents().length();
+            let moved =
+                (relative.position - found.relative.position).length() + core::f64::consts::PI * turn * nb.reach;
             if moved <= found.reach - prediction {
                 points.extend(kept.iter().map(|p| ContactPoint { normal: pa.rotation * p.local_n, ..*p }));
                 return Some(found);
@@ -152,24 +148,6 @@ impl World {
             }
         }
         Some(Found { relative, reach })
-    }
-
-    /// The fastest any point of `b` can close on any point of `a`: their centres' relative speed plus each
-    /// one's spin times its reach, `|v_b − v_a| + |ω_a| r_a + |ω_b| r_b`, since a point at `r` moves at
-    /// `v + ω × r`. The sum of the two speeds, as it was, let two crates falling side by side 4 cm apart find
-    /// points across the gap that their fall never closes: 180,000 points as the lab's pile landed.
-    fn relative_speed(&self, a: usize, b: usize) -> f64 {
-        let motion = |body: usize| match self.bodies.get(body).map(|e| e.place) {
-            Some(Place::Link { tree, link }) => self.trees.get(tree).map_or((DVec3::ZERO, 0.0), |t| {
-                let r = self.bodies.get(body).map_or(0.0, |e| e.shape.local_half_extents().length());
-                t.links
-                    .get(link)
-                    .map_or((DVec3::ZERO, 0.0), |l| (t.point_velocity(link, l.pose.position), l.v.ang.length() * r))
-            }),
-            _ => (DVec3::ZERO, 0.0),
-        };
-        let ((va, spin_a), (vb, spin_b)) = (motion(a), motion(b));
-        (vb - va).length() + spin_a + spin_b
     }
 }
 

@@ -161,6 +161,25 @@ impl Lone {
     /// Box2D v3's graph colouring). Constraints are then grouped by colour, keeping their order within it. It runs
     /// in order on one thread, so the colours never depend on the thread count.
     fn colour(&mut self, heads: &[Head], points: usize) {
+        // A pile at rest has the same constraints step after step: they keep their colours and places, and only
+        // their heads are written again.
+        let keys: Vec<(u32, u32, usize, usize)> =
+            heads.par_iter().with_min_len(PAIR_CHUNK).map(|h| (h.a, h.b, h.first, h.count)).collect();
+        if keys != self.keys || self.slots.len() != points {
+            self.keys = keys;
+            self.layout(heads, points);
+        }
+        let layout = &self.layout;
+        self.bundles
+            .par_iter_mut()
+            .zip(self.lanes.par_iter_mut())
+            .zip(layout.par_iter())
+            .with_min_len(64)
+            .for_each(|((c, cold), lanes)| c.set_heads(cold, lanes.map(|i| i.and_then(|i| heads.get(i)))));
+    }
+
+    /// Colours the constraints and places them in bundles, and each contact point in its bundle's lane.
+    fn layout(&mut self, heads: &[Head], points: usize) {
         let mut used = vec![0_u64; self.trees.len()];
         let mask = |used: &[u64], i: u32| usize::try_from(i).ok().and_then(|i| used.get(i)).copied().unwrap_or(0);
         let mut colour_of = Vec::with_capacity(heads.len());
@@ -223,12 +242,6 @@ impl Lone {
         // `prepare`, and building them afresh wrote some 17 MB a step for a 10,000-box pile.
         self.bundles.resize(lanes.len(), Bundle::EMPTY);
         self.lanes.resize(lanes.len(), Lanes::default());
-        self.bundles
-            .par_iter_mut()
-            .zip(self.lanes.par_iter_mut())
-            .zip(lanes.par_iter())
-            .with_min_len(64)
-            .for_each(|((c, cold), lanes)| c.set_heads(cold, lanes.map(|i| i.and_then(|i| heads.get(i)))));
         // Each contact point's bundle, lane and place in it, for keeping the impulses.
         self.slots.clear();
         self.slots.resize(points, STILL);
@@ -243,5 +256,6 @@ impl Lone {
                 }
             }
         }
+        self.layout = lanes;
     }
 }

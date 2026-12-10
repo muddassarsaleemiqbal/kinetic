@@ -24,6 +24,7 @@ const TREE_CHUNK: usize = 64;
 
 impl World {
     pub(crate) fn step_once(&mut self) {
+        phase("now", || self.gather_now());
         let pairs = phase("broad", || self.broad_phase());
         phase("narrow", || self.narrow_phase(&pairs));
         phase("wake", || {
@@ -222,12 +223,11 @@ impl World {
             .with_min_len(512)
             .flat_map_iter(|pair| {
                 let (a, b) = (pair.a, pair.b);
-                let (ta, tb) = (world.tree_of(a), world.tree_of(b));
-                [(ta, tb, b), (tb, ta, a)].into_iter().filter_map(move |(me, other, other_body)| {
-                    let (me, other) = (me?, other?);
-                    let asleep = world.trees.get(me).is_some_and(|t| t.asleep);
-                    let other_awake = world.trees.get(other).is_some_and(|t| !t.asleep && t.still_time == 0.0);
-                    (asleep && other_awake && world.body_speed(other_body) > WAKE_SPEED).then_some(me)
+                let (na, nb) = (world.now(a), world.now(b));
+                [(na, nb), (nb, na)].into_iter().filter_map(move |(me, other)| {
+                    let (me_tree, other_tree) = (me.tree?, other.tree?);
+                    let other_awake = other.awake && world.trees.get(other_tree).is_some_and(|t| t.still_time == 0.0);
+                    (!me.awake && other_awake && other.v.length() + other.w.length() > WAKE_SPEED).then_some(me_tree)
                 })
             })
             .collect();
@@ -243,15 +243,6 @@ impl World {
         match self.bodies.get(body)?.place {
             Place::Link { tree, .. } => Some(tree),
             _ => None,
-        }
-    }
-
-    fn body_speed(&self, body: usize) -> f64 {
-        match self.bodies.get(body).map(|b| b.place) {
-            Some(Place::Link { tree, link }) => self.trees.get(tree).map_or(0.0, |t| {
-                t.links.get(link).map_or(0.0, |l| t.point_velocity(link, l.pose.position).length() + l.v.ang.length())
-            }),
-            _ => 0.0,
         }
     }
 

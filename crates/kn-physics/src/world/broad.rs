@@ -12,8 +12,8 @@
 use kn_math::{DMat3, DVec3};
 use rayon::prelude::*;
 
+use super::World;
 use super::contact::MARGIN;
-use super::{Place, World};
 
 /// Grid cell size, in metres.
 const CELL: f64 = 2.0;
@@ -260,18 +260,9 @@ fn merge<T: Copy + Ord>(a: &[T], b: &[T]) -> Vec<T> {
 impl World {
     /// A body's bounds, grown by the margin and by how far it can move this step.
     fn bounds_of(&self, body: usize) -> Option<Bounds> {
-        let b = self.bodies.get(body)?;
-        let (pose, speed) = match b.place {
-            Place::Static(s) => (self.statics.get(s).copied()?, 0.0),
-            Place::Link { tree, link } => {
-                let t = self.trees.get(tree)?;
-                let l = t.links.get(link)?;
-                let radius = b.shape.local_half_extents().length();
-                let v = t.point_velocity(link, l.pose.position).length() + l.v.ang.length() * radius;
-                (l.pose, if t.asleep { 0.0 } else { v })
-            }
-            Place::Removed => return None,
-        };
+        let (b, now) = (self.bodies.get(body)?, self.now(body));
+        let pose = now.pose?;
+        let speed = if now.awake { now.speed() } else { 0.0 };
         let r = DMat3::from_quat(pose.rotation);
         let abs = DMat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
         let half = abs * b.shape.local_half_extents() + DVec3::splat(0.5 * MARGIN + speed * self.settings.step.value());
@@ -280,10 +271,7 @@ impl World {
 
     /// Whether a body is awake (a link of an awake tree).
     fn awake_body(&self, body: usize) -> bool {
-        match self.bodies.get(body).map(|b| b.place) {
-            Some(Place::Link { tree, .. }) => self.trees.get(tree).is_some_and(|t| !t.asleep),
-            _ => false,
-        }
+        self.now(body).awake
     }
 
     /// Looks at the bodies that may have moved (every body when one was added or moved by hand, else the awake

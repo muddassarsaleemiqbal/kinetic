@@ -70,7 +70,7 @@ impl World {
             .par_iter()
             .with_min_len(512)
             .filter(|pair| self.contacts.points_of(pair).iter().any(|p| p.lambda_n > 0.0))
-            .filter_map(|pair| self.tree_of(pair.a).zip(self.tree_of(pair.b)))
+            .filter_map(|pair| self.now(pair.a).tree.zip(self.now(pair.b).tree))
             .collect();
         for (a, b) in pushed {
             sets.join(a, b);

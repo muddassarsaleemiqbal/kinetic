@@ -111,6 +111,7 @@ impl World {
             couplings: Vec::new(),
             contacts: super::contact_set::ContactSet::default(),
             spare_contacts: super::contact_set::ContactSet::default(),
+            now: Vec::new(),
             lone: super::lone::Lone::default(),
             broad: super::broad::Broad::default(),
             moves: 0,
