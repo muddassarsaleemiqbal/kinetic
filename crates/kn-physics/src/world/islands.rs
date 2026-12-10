@@ -1,4 +1,4 @@
-//! Islands: trees that move together because a coupling, a loop joint or a contact joins them. An island sleeps
+//! Islands: trees that move together because a coupling, a loop joint or a contact that pushes joins them. An island sleeps
 //! only when all of it is still and wakes all at once (Catto, "Box2D", island sleeping), so a gear train never has
 //! one shaft asleep, locked, while its neighbours turn.
 
@@ -57,8 +57,12 @@ impl World {
                 sets.join(a, b);
             }
         }
-        for (a, b) in self.contacts.keys() {
-            if let (Some(a), Some(b)) = (self.tree_of(a), self.tree_of(b)) {
+        // Only a contact that pushed joins its bodies: a speculative point across a gap carries no impulse and
+        // couples nothing, as Box2D joins islands only through touching contacts. Joining through it made a grid
+        // of crates 4 cm apart one island that slept only when every crate was still at once.
+        for pair in self.contacts.pairs() {
+            let pushed = self.contacts.points_of(pair).iter().any(|p| p.lambda_n > 0.0);
+            if pushed && let (Some(a), Some(b)) = (self.tree_of(pair.a), self.tree_of(pair.b)) {
                 sets.join(a, b);
             }
         }

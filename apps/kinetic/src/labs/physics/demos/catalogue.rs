@@ -20,11 +20,12 @@ pub(in crate::labs::physics) enum Demo {
     Break,
     Gears,
     Thousand,
+    TenThousand,
 }
 
 impl Demo {
     /// Every demo, in menu order.
-    pub(in crate::labs::physics) const ALL: [Self; 11] = [
+    pub(in crate::labs::physics) const ALL: [Self; 12] = [
         Self::Boxes,
         Self::Spheres,
         Self::Stack,
@@ -36,6 +37,7 @@ impl Demo {
         Self::Break,
         Self::Gears,
         Self::Thousand,
+        Self::TenThousand,
     ];
 
     /// The menu's words for it.
@@ -52,6 +54,7 @@ impl Demo {
             Self::Break => "Break demo",
             Self::Gears => "Gear train",
             Self::Thousand => "1,000 boxes",
+            Self::TenThousand => "10,000 boxes",
         }
     }
 
@@ -69,6 +72,7 @@ impl Demo {
             Self::Break => KeyCode::Digit9,
             Self::Gears => KeyCode::Digit0,
             Self::Thousand => KeyCode::KeyB,
+            Self::TenThousand => KeyCode::KeyN,
         }
     }
 
@@ -86,18 +90,21 @@ impl Demo {
             Self::Break => "9",
             Self::Gears => "0",
             Self::Thousand => "B",
+            Self::TenThousand => "N",
         }
     }
 }
 
 /// Makes a demo standing on the ground at `at`.
 pub(in crate::labs::physics) fn spawn(lab: &mut Lab, demo: Demo, at: DVec3) {
+    lab.spawned();
     match demo {
         Demo::Boxes => loose::boxes(lab, at),
         Demo::Spheres => loose::spheres(lab, at),
         Demo::Stack => loose::stack(lab, at),
         Demo::Chain => loose::chain(lab, at),
         Demo::Thousand => loose::thousand(lab, at),
+        Demo::TenThousand => loose::ten_thousand(lab, at),
         Demo::Bridge => structures::bridge(lab, at),
         Demo::Door => structures::door(lab, at),
         Demo::Pendulum => structures::pendulum(lab, at),

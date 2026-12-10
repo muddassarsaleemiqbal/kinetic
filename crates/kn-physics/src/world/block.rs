@@ -91,6 +91,74 @@ pub(super) fn solve_dense(m: &mut [f64], rhs: &mut [f64], n: usize) -> bool {
     true
 }
 
+/// Solves `m x = rhs` in place for a symmetric positive semidefinite `m` (row-major; only its lower triangle is
+/// read) by the `L D Lᵀ` factorisation (Golub & Van Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2): half
+/// the work of Gaussian elimination, and stable without pivoting for such a matrix. A pivot below 1e-9 of the
+/// largest diagonal belongs to a row that depends on those before it: its unknown is set to zero and its equation
+/// dropped, as [`solve_dense`] does. `false` only if the matrix is not finite.
+fn solve_symmetric(m: &mut [f64], rhs: &mut [f64], n: usize) -> bool {
+    let scale = (0..n).map(|i| at(m, n, i, i).abs()).fold(0.0, kn_math::det::max);
+    let tiny = kn_math::det::max(scale * 1e-9, f64::MIN_POSITIVE * 1e10);
+    let mut d = vec![0.0; n];
+    let mut column = vec![0.0; n];
+    for j in 0..n {
+        let dj = at(m, n, j, j);
+        if !dj.is_finite() {
+            return false;
+        }
+        if dj < tiny {
+            continue;
+        }
+        if let Some(slot) = d.get_mut(j) {
+            *slot = dj;
+        }
+        // Column j below the diagonal, before it is scaled into L, updates the trailing lower triangle.
+        for i in j + 1..n {
+            if let Some(slot) = column.get_mut(i) {
+                *slot = at(m, n, i, j);
+            }
+        }
+        for i in j + 1..n {
+            let ci = column.get(i).copied().unwrap_or(0.0);
+            if ci == 0.0 {
+                continue;
+            }
+            let l = ci / dj;
+            if let (Some(row), Some(col)) = (m.get_mut(i * n + j + 1..=i * n + i), column.get(j + 1..=i)) {
+                for (v, &c) in row.iter_mut().zip(col) {
+                    *v -= l * c;
+                }
+            }
+            if let Some(slot) = m.get_mut(i * n + j) {
+                *slot = l;
+            }
+        }
+    }
+    // L z = rhs, then x = D⁻¹ z, then Lᵀ x; a dropped row's unknown is zero and takes no part.
+    for i in 0..n {
+        let z: f64 = (0..i)
+            .filter(|&k| d.get(k).is_some_and(|&dk| dk != 0.0))
+            .map(|k| at(m, n, i, k) * rhs.get(k).copied().unwrap_or(0.0))
+            .sum();
+        if let Some(slot) = rhs.get_mut(i) {
+            *slot -= z;
+        }
+    }
+    for (x, &dk) in rhs.iter_mut().zip(&d) {
+        *x = if dk != 0.0 { *x / dk } else { 0.0 };
+    }
+    for i in (0..n).rev() {
+        if d.get(i).is_none_or(|&di| di == 0.0) {
+            continue;
+        }
+        let known: f64 = (i + 1..n).map(|k| at(m, n, k, i) * rhs.get(k).copied().unwrap_or(0.0)).sum();
+        if let Some(slot) = rhs.get_mut(i) {
+            *slot -= known;
+        }
+    }
+    true
+}
+
 /// Where a row stands in the active set.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum State {
@@ -202,9 +270,18 @@ impl World {
         }
     }
 
-    /// Solves each block exactly and applies the change in its rows' impulses.
-    pub(crate) fn solve_blocks(&mut self, rows: &mut [Row], blocks: &[Block], h: f64) {
+    /// Solves each block exactly and applies the change in its rows' impulses. With `touched` (each tree, whether
+    /// a velocity on it changed since the last solve), a block on untouched trees keeps its answer.
+    pub(crate) fn solve_blocks(&mut self, rows: &mut [Row], blocks: &[Block], h: f64, touched: Option<&[bool]>) {
         for block in blocks {
+            if let Some(touched) = touched {
+                let stale = block.rows.iter().filter_map(|&i| rows.get(i)).any(|row| {
+                    Self::row_trees(row).into_iter().flatten().any(|t| touched.get(t).copied().unwrap_or(true))
+                });
+                if !stale {
+                    continue;
+                }
+            }
             let n = block.rows.len();
             let terms: Vec<Terms> = block
                 .rows
@@ -285,7 +362,7 @@ fn active_set(m: &[f64], base: &[f64], terms: &[Terms], start: &[f64], n: usize)
                 }
             }
         }
-        if !solve_dense(&mut sub, &mut rhs, f) {
+        if !solve_symmetric(&mut sub, &mut rhs, f) {
             break;
         }
         for (r, &i) in free.iter().enumerate() {

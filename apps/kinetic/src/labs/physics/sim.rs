@@ -30,6 +30,18 @@ pub(crate) struct Lab {
     /// The last step's wall time, smoothed, in milliseconds (for the overlay only).
     step_ms: f64,
     steps_last_frame: u32,
+    /// Step and frame times since the last demo was made (for the overlay only).
+    since: Since,
+}
+
+/// Wall times since a demo was made, for the overlay: the steps with something awake (the settling) and the
+/// frames.
+#[derive(Clone, Copy, Debug, Default)]
+struct Since {
+    steps: u32,
+    total_ms: f64,
+    worst_ms: f64,
+    worst_frame_ms: f64,
 }
 
 impl Lab {
@@ -43,6 +55,7 @@ impl Lab {
             accumulator: 0.0,
             step_ms: 0.0,
             steps_last_frame: 0,
+            since: Since::default(),
         };
         lab.ground();
         lab
@@ -52,6 +65,11 @@ impl Lab {
     fn ground(&mut self) {
         let shape = Shape::cuboid(DVec3::new(200.0, 1.0, 200.0));
         self.add(BodyDesc::fixed(shape, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))), Look::Plain);
+    }
+
+    /// Starts the overlay's step and frame times afresh, as a demo is made.
+    pub(super) fn spawned(&mut self) {
+        self.since = Since::default();
     }
 
     /// Adds a body and queues it to be drawn.
@@ -134,6 +152,12 @@ pub(super) fn step(
         lab.world.step();
         let ms = start.elapsed().as_secs_f64() * 1e3;
         lab.step_ms = if lab.step_ms == 0.0 { ms } else { 0.9 * lab.step_ms + 0.1 * ms };
+        if lab.world.counts().1 > 0 {
+            let since = &mut lab.since;
+            since.steps += 1;
+            since.total_ms += ms;
+            since.worst_ms = kn_math::det::max(since.worst_ms, ms);
+        }
         lab.accumulator -= dt;
         steps += 1;
         for (mut d, _) in &mut drawn {
@@ -142,16 +166,20 @@ pub(super) fn step(
         }
     }
     lab.steps_last_frame = steps;
+    lab.since.worst_frame_ms = kn_math::det::max(lab.since.worst_frame_ms, f64::from(time.delta_secs()) * 1e3);
     let alpha = lab.accumulator / dt;
     for (d, mut t) in &mut drawn {
         *t = transform(&d.before, &d.now, alpha);
     }
     let (bodies, awake, contacts) = lab.world.counts();
+    let since = lab.since;
+    let average = if since.steps > 0 { since.total_ms / f64::from(since.steps) } else { 0.0 };
     lines.0.insert(
         "physics",
         format!(
-            "physics {:.2} ms/step x{}\n{bodies} bodies, {awake} awake, {contacts} contacts",
-            lab.step_ms, lab.steps_last_frame
+            "physics {:.2} ms/step x{}\n{bodies} bodies, {awake} awake, {contacts} contacts\nsince spawn: {} settling \
+             steps, avg {average:.2} ms, worst {:.2} ms; worst frame {:.1} ms",
+            lab.step_ms, lab.steps_last_frame, since.steps, since.worst_ms, since.worst_frame_ms
         ),
     );
 }

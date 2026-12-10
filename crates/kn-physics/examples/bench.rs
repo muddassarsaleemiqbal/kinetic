@@ -159,6 +159,17 @@ fn main() {
         }
         println!("one dispatch: {:.1} us", t.elapsed().as_secs_f64() * 1e6 / 2_000.0);
     }
+    if only == "lab" {
+        // The physics lab's 10,000-box demo exactly: 0.4 m crates in four layers of 50 x 50.
+        let mut w = World::default();
+        ground(&mut w);
+        for n in 0..10_000_u32 {
+            let (i, j, k) = (f64::from(n % 50), f64::from(n / 50 % 50), f64::from(n / 2_500));
+            let at = DVec3::new(0.44 * i - 11.0, 0.21 + 0.42 * k, 0.44 * j - 11.0);
+            w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::WOOD, Pose::at(at)));
+        }
+        report("lab demo, 10,000 0.4 m crates", time(&mut w, 300));
+    }
     if only == "column" {
         // Columns of one to eight boxes placed touching on the ground: the step at which each comes to rest.
         for k in 1..=8_u32 {

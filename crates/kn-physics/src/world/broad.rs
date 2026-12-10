@@ -215,7 +215,7 @@ impl World {
         };
         let r = DMat3::from_quat(pose.rotation);
         let abs = DMat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
-        let half = abs * b.shape.local_half_extents() + DVec3::splat(MARGIN + speed * self.settings.step.value());
+        let half = abs * b.shape.local_half_extents() + DVec3::splat(0.5 * MARGIN + speed * self.settings.step.value());
         Some(Bounds { min: pose.position - half, max: pose.position + half })
     }
 

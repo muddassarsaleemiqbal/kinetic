@@ -120,7 +120,7 @@ impl World {
         for row in &mut rows {
             self.prepare_row(row);
         }
-        let blocks = self.joint_blocks(&rows, super::solve::first_contact(&rows));
+        let blocks = self.blocks_for(&rows, first);
         self.lone_begin(first);
         self.lone_hand_out(true);
         self.warm_start(&rows);
@@ -157,6 +157,24 @@ impl World {
             self.record_impulses(&rows);
         }
         self.row_buffer = rows;
+        self.block_cache.1 = blocks;
+    }
+
+    /// The joint rows' blocks: formed on the step's first substep and kept through its others while the same
+    /// joint rows stand, as the contacts keep their masses for the step (`world/lone/constraint.rs`, Box2D v3).
+    /// The impulses are still applied through the trees' true responses, so a block whose matrix has aged by a
+    /// substep's motion misses by that change times its impulse's, which the position projection takes out; and
+    /// forming it was most of a 50-link chain's dry friction (150 rows, 150 tree passes a substep).
+    fn blocks_for(&mut self, rows: &[super::rows::Row], first: bool) -> Vec<super::block::Block> {
+        let count = super::solve::first_contact(rows);
+        let owners: Vec<super::rows::Owner> = rows.iter().take(count).map(|r| r.owner).collect();
+        let (kept_owners, kept) = core::mem::take(&mut self.block_cache);
+        if !first && kept_owners == owners {
+            self.block_cache.0 = kept_owners;
+            return kept;
+        }
+        self.block_cache.0 = owners;
+        self.joint_blocks(rows, count)
     }
 
     /// Each driven joint's drive and its damping, by (tree, link).

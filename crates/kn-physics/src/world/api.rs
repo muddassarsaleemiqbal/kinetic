@@ -117,6 +117,7 @@ impl World {
             jointed: Vec::new(),
             ignored: Vec::new(),
             row_buffer: Vec::new(),
+            block_cache: (Vec::new(), Vec::new()),
             steps: 0,
             substeps_now,
         }

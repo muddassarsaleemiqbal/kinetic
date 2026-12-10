@@ -167,6 +167,14 @@ impl World {
         let contact_hertz = kn_math::det::min(CONTACT_HERTZ, 0.25 / h);
         let contact = Soft::new(contact_hertz, CONTACT_DAMPING, h);
         let first_contact = first_contact(rows);
+        // In the relaxing sweep a block's answer from the biased one still holds unless a velocity it reads has
+        // changed since: a contact row here, or the packed solver's relaxing pass on a body it shares.
+        let mut touched = if bias { Vec::new() } else { vec![false; self.trees.len()] };
+        for &i in &self.lone.shared {
+            if let Some(slot) = self.lone.trees.get(i).and_then(|&t| touched.get_mut(t)) {
+                *slot = true;
+            }
+        }
         for i in first_contact..rows.len() {
             let Some(row) = rows.get(i) else { continue };
             if row.mass == 0.0 {
@@ -189,12 +197,17 @@ impl World {
             let delta = new - row.lambda;
             if delta != 0.0 {
                 self.apply_row(row, delta);
+                for t in Self::row_trees(row).into_iter().flatten() {
+                    if let Some(slot) = touched.get_mut(t) {
+                        *slot = true;
+                    }
+                }
             }
             if let Some(r) = rows.get_mut(i) {
                 r.lambda = new;
             }
         }
-        self.solve_blocks(rows, blocks, h);
+        self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_slice()));
     }
 
     /// Keeps each row's impulse for the next substep and step.

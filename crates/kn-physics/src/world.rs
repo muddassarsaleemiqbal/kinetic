@@ -171,4 +171,6 @@ pub struct World {
     pub(crate) substeps_now: usize,
     /// The constraint rows' buffer, reused every substep.
     pub(crate) row_buffer: Vec<rows::Row>,
+    /// The joint rows' owners and blocks, kept through a step's substeps.
+    pub(crate) block_cache: (Vec<rows::Owner>, Vec<block::Block>),
 }

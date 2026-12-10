@@ -442,6 +442,29 @@ fn a_column_of_three_boxes_comes_to_rest_and_sleeps() {
     assert_eq!(w.counts().1, 0, "the column is still moving after 1.5 s");
 }
 
+/// The physics lab's pile in small: four layers of 0.4 m crates 4 cm apart, placed 2 cm above each other, is in
+/// static equilibrium once landed, each column apart from its neighbours: it must come to rest and sleep within
+/// 2 s. It never slept (issue #16): parry swapped the reference face of a resting face as the crate tilted by
+/// microradians and every corner lost its kept impulse, so the columns rocked; and the speculative points across
+/// the gaps, which never pushed, made the grid one island that slept only when every crate was still at once.
+#[test]
+fn a_grid_of_crates_a_few_centimetres_apart_comes_to_rest_and_sleeps() {
+    let mut w = World::default();
+    ground(&mut w);
+    for k in 0..4 {
+        for i in 0..4 {
+            for j in 0..4 {
+                let at = DVec3::new(0.44 * f64::from(i), 0.21 + 0.42 * f64::from(k), 0.44 * f64::from(j));
+                w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::WOOD, Pose::at(at)));
+            }
+        }
+    }
+    for _ in 0..120 {
+        w.step();
+    }
+    assert_eq!(w.counts().1, 0, "the crates are still moving after 2 s");
+}
+
 /// A 1 m wooden box sliding at 3 m/s on concrete stops after `v² / (2 μ g)` (Coulomb friction; Meriam & Kraige,
 /// *Dynamics*, section 3/4), with `μ = √(0.4 × 0.6)` the materials' combined coefficient: 0.937 m. Tolerance 2 %
 /// (the substep's lag in the first contact is `v h`, 1.3 %).

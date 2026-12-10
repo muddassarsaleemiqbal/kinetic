@@ -1,4 +1,4 @@
-//! Loose bodies: boxes, spheres, a stack, a hanging chain, a thousand boxes, and a thrown ball.
+//! Loose bodies: boxes, spheres, a stack, a hanging chain, a thousand and ten thousand boxes, and a thrown ball.
 
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, JointDesc, JointFriction, JointKind, Material, Pose, Shape};
@@ -65,6 +65,16 @@ pub(super) fn thousand(lab: &mut Lab, at: DVec3) {
     for n in 0..1000_u32 {
         let (i, j, k) = (n % 10, n / 10 % 10, n / 100);
         let p = at + DVec3::new(0.45 * f(i) - 2.0, 0.3 + 0.45 * f(k), 0.45 * f(j) - 2.0);
+        lab.add(BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::WOOD, Pose::at(p)), Look::Plain);
+    }
+}
+
+/// Ten thousand 0.4 m crates in four layers of 50 × 50, a little apart, dropped from just above the ground: the
+/// solver's 10,000-body scene (Phase 1), as the solver's benchmark has it (`kn-physics/examples/bench.rs`).
+pub(super) fn ten_thousand(lab: &mut Lab, at: DVec3) {
+    for n in 0..10_000_u32 {
+        let (i, j, k) = (n % 50, n / 50 % 50, n / 2_500);
+        let p = at + DVec3::new(0.44 * f(i) - 11.0, 0.21 + 0.42 * f(k), 0.44 * f(j) - 11.0);
         lab.add(BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::WOOD, Pose::at(p)), Look::Plain);
     }
 }

@@ -15,8 +15,14 @@ use crate::pose::Pose;
 
 /// Candidate pairs per narrow-phase task.
 const NARROW_CHUNK: usize = 128;
-/// The smallest speculative margin, in metres.
+/// How far apart (m) two still bodies' points are found, speculatively: Box2D v3's speculative distance (four
+/// times its 5 mm linear slop). Each body's bounds reach half of it (`broad.rs`). It was twice this, and a grid of
+/// crates 4 cm apart then carried some 200,000 points that never pushed, three quarters of its step.
 pub(super) const MARGIN: f64 = 0.02;
+/// How near (m, on body a) a new point must be to one of the last step's for it to keep that point's impulses
+/// when its features have changed: Jolt's contact cache keeps a point's impulse within 1 cm, and Bullet's
+/// persistent manifold matches points by distance alone (Coumans, Bullet 2.x `btPersistentManifold`).
+const KEEP_DISTANCE: f64 = 0.01;
 
 /// The collision shape for a body's shape.
 pub(crate) fn collider(shape: &Shape) -> SharedShape {
@@ -90,7 +96,7 @@ impl World {
         let pos12 = pa.inverse().compose(&pb);
         let pos12 = PPose::from_parts(pos12.position, pos12.rotation);
         let speed = self.relative_speed(a, b);
-        let prediction = 2.0 * MARGIN + speed * dt;
+        let prediction = MARGIN + speed * dt;
         // parry asserts on a non-finite margin; a body gone non-finite simply finds no contacts.
         if !prediction.is_finite() || !pos12.translation.is_finite() {
             return;
@@ -106,15 +112,17 @@ impl World {
         }
         let friction = (ea.material.friction * eb.material.friction).sqrt();
         let old = self.contacts.get(a, b);
+        let mut taken = 0_u64;
         for m in manifolds.iter() {
             // A composite shape's manifold is given in its sub-shape's frame; bring it into the body's.
             let (sub_a, sub_b) = (m.subshape_pos1().copied(), m.subshape_pos2().copied());
             let normal = pa.rotation * sub_a.map_or(m.local_n1, |s| s.transform_vector(m.local_n1));
             for p in &m.points {
                 let features = (sub_feature(p.fid1.0, m.subshape1), sub_feature(p.fid2.0, m.subshape2));
-                let warm = old.and_then(|o| o.iter().find(|c| c.features == features));
+                let local_a = sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1));
+                let warm = old.and_then(|o| kept(o, features, local_a, &mut taken));
                 points.push(ContactPoint {
-                    local_a: sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1)),
+                    local_a,
                     local_b: sub_b.map_or(p.local_p2, |s| s.transform_point(p.local_p2)),
                     normal,
                     friction,
@@ -138,4 +146,32 @@ impl World {
         };
         speed(a) + speed(b)
     }
+}
+
+/// The last step's point a new one continues, so that it keeps its impulses: the one with the same features, or
+/// else the nearest within [`KEEP_DISTANCE`] that no other new point has taken. A face resting on a face is
+/// clipped from whichever face parry takes as the reference, and a tilt of microradians can swap it: every point
+/// is then the same corner under new features, and starting them all from nothing let the support fall onto the
+/// others, which rocked the box and swapped the faces again, so a column of four crates never came to rest.
+fn kept<'a>(
+    old: &'a [ContactPoint],
+    features: (u32, u32),
+    local_a: DVec3,
+    taken: &mut u64,
+) -> Option<&'a ContactPoint> {
+    let bit = |i: usize| u32::try_from(i).ok().and_then(|i| 1_u64.checked_shl(i)).unwrap_or(0);
+    let free = |i: &usize| *taken & bit(*i) == 0;
+    let same = old.iter().enumerate().filter(|(i, _)| free(i)).find(|(_, c)| c.features == features);
+    let near = || {
+        old.iter()
+            .enumerate()
+            .filter(|(i, _)| free(i))
+            .map(|(i, c)| (i, c, c.local_a.distance_squared(local_a)))
+            .filter(|&(_, _, d)| d < KEEP_DISTANCE * KEEP_DISTANCE)
+            .min_by(|x, y| x.2.total_cmp(&y.2))
+            .map(|(i, c, _)| (i, c))
+    };
+    let (i, c) = same.or_else(near)?;
+    *taken |= bit(i);
+    Some(c)
 }
