@@ -63,6 +63,9 @@ pub(crate) struct Lone {
     pub(crate) kept: Vec<usize>,
     /// Each touching pair's sides and its number of constraints, as last planned (kept for its storage).
     pub(crate) plan: Vec<(super::constraint::Side, super::constraint::Side, u32)>,
+    /// Each tree's speed for the sleep update as the step's end left it (`world::step::speed`), found for the packed
+    /// trees in `lone_finish`'s pass.
+    pub(crate) speeds: Vec<(Option<bool>, bool)>,
     pub(crate) resident: bool,
 }
 
@@ -224,12 +227,13 @@ impl World {
     }
 
     /// Writes every lone body's state into its tree at the step's end, leaving the packed state as the next step's
-    /// gather would read it back; a body that could not be integrated is put to sleep. Every tree's applied forces,
-    /// which were the step's, are cleared in the same pass.
+    /// gather would read it back, and each packed tree's speed for the sleep update; a body that could not be
+    /// integrated is put to sleep. Every tree's applied forces, which were the step's, are cleared in the same pass.
     pub(crate) fn lone_finish(&mut self) {
+        let mut speeds = core::mem::take(&mut self.lone.speeds);
+        let mut keep = Vec::new();
         let lone = &self.lone;
-        let kept = self
-            .trees
+        self.trees
             .par_iter_mut()
             .enumerate()
             .with_min_len(BODY_CHUNK)
@@ -238,17 +242,21 @@ impl World {
                     l.force = kn_math::DVec3::ZERO;
                     l.torque = kn_math::DVec3::ZERO;
                 }
-                let Some(i) = lone.index.get(ti).and_then(|&i| usize::try_from(i).ok()) else { return true };
-                let Some((s, m, _)) = lone.body(i) else { return true };
+                let Some(i) = lone.index.get(ti).and_then(|&i| usize::try_from(i).ok()) else {
+                    return ((None, false), true);
+                };
+                let Some((s, m, _)) = lone.body(i) else { return ((None, false), true) };
                 s.finish(m, t);
                 if m.frozen() {
                     crate::world::step::sleep(t);
                 }
-                !m.frozen() && m.force == kn_math::DVec3::ZERO && m.torque == kn_math::DVec3::ZERO
+                let kept = !m.frozen() && m.force == kn_math::DVec3::ZERO && m.torque == kn_math::DVec3::ZERO;
+                (crate::world::step::speed(t), kept)
             })
-            .reduce(|| true, |a, b| a && b);
+            .unzip_into_vecs(&mut speeds, &mut keep);
         let lone = &mut self.lone;
-        lone.resident = kept;
+        lone.resident = keep.iter().all(|&k| k);
+        lone.speeds = speeds;
         lone.kept.clone_from(&lone.trees);
     }
 

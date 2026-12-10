@@ -250,23 +250,21 @@ impl World {
         let dt = self.settings.step.value();
         // Each awake tree's fastest point: moving, or still enough to count towards sleep.
         // And whether it would be changed by the pass below for an island-less step (a still time to reset, or no
-        // links and awake).
+        // links and awake). A packed tree's were found as the step's end wrote it (`lone_finish`), and nothing has
+        // touched it since; the others' are found here.
+        let pre = core::mem::take(&mut self.lone.speeds);
+        let index = &self.lone.index;
         let (fast, stale): (Vec<Option<bool>>, Vec<bool>) = self
             .trees
             .par_iter()
+            .enumerate()
             .with_min_len(TREE_CHUNK * 4)
-            .map(|t| {
-                let fast = (!t.asleep && !t.links.is_empty()).then(|| {
-                    t.links
-                        .iter()
-                        .enumerate()
-                        .map(|(i, l)| t.point_velocity(i, l.pose.position).length() + l.v.ang.length())
-                        .fold(0.0, kn_math::det::max)
-                        >= SLEEP_SPEED
-                });
-                (fast, !t.asleep && (t.links.is_empty() || t.still_time != 0.0))
+            .map(|(ti, t)| match (index.get(ti), pre.get(ti)) {
+                (Some(&i), Some(&known)) if i != super::lone::STILL => known,
+                _ => speed(t),
             })
             .unzip();
+        self.lone.speeds = pre;
         // Every awake tree moving: every island with one is moving, so none is still and none falls asleep, and its
         // islands need not be found (a settling pile's first steps).
         // (A tree of no links is an island of its own with nothing moving it, and sleeps, as below.)
@@ -359,6 +357,21 @@ impl World {
             }
         });
     }
+}
+
+/// Whether a tree is awake and its fastest point moves at [`SLEEP_SPEED`] or more (`None` if it is asleep or has no
+/// links), and whether the sleep update's island-less pass would change it (a still time to reset, or no links and
+/// awake).
+pub(crate) fn speed(t: &Tree) -> (Option<bool>, bool) {
+    let fast = (!t.asleep && !t.links.is_empty()).then(|| {
+        t.links
+            .iter()
+            .enumerate()
+            .map(|(i, l)| t.point_velocity(i, l.pose.position).length() + l.v.ang.length())
+            .fold(0.0, kn_math::det::max)
+            >= SLEEP_SPEED
+    });
+    (fast, !t.asleep && (t.links.is_empty() || t.still_time != 0.0))
 }
 
 /// Puts a tree to sleep: still, and skipped by the solver until something wakes it.
