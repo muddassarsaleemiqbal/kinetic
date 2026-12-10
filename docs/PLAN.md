@@ -1011,6 +1011,26 @@ core is measured against creations bigger than any we plan to ship, before a sin
 the agent player has played the stress lab clean.** This gate is part of Phase 1's exit criteria, and it is re-run
 whenever a core system changes. A budget is never loosened to pass. It changes only when the owner says so.
 
+### 17.1a The owner's bar: 100 times the first game's biggest creations
+
+The owner's words (2026-12-10): "I will not push you until we have, let's say, 100x bigger circuits and vehicles in
+good performance. You can go on and improve and optimise the core game." There is no deadline on the gate; quality
+comes first.
+
+The first game's biggest creations, counted from its vehicle files:
+
+| What | The first game's biggest | 100 times that | Scene that proves it |
+|---|---|---|---|
+| Parts in one vehicle | the crane: 1,028 parts | 100,000 parts | **New scene 8**, below |
+| Power cables in one vehicle | the SUV: 128 cables (and 281 signal wires) | 12,800 cables, 28,000 signals | The DC harness (3) at 2x |
+| Hoses in one vehicle | the excavator: 85 hoses | 8,500 hoses | Big hydraulics (5) at 16x |
+| Circuits on one AC system | the 1,250 kVA set: 83 cables | 8,300 cables | The town grid (4) |
+
+**"Good performance"** means the 100x size runs at 60 fps on the owner's Mac with the renderer's share left free:
+simulation at most 8 ms a frame for the scene alone, no frame over 16.7 ms on a switch, a fault or a part breaking off,
+and cost growing linearly with size. The 17.3 budgets still apply at each scene's 1x size; the 100x row above is the
+extra target, measured in `just stress` as its own tier.
+
 ### 17.2 The monster scenes
 
 They are built in code as benches and as an in-game **stress lab**, where the performance overlay shows each budget
@@ -1028,6 +1048,9 @@ live. They are deliberately bigger than anything we plan to ship:
    hoses and a real bulk modulus.
 6. **Everything at once:** all of the above in one world, coupled, at the 240 Hz step.
 7. **A collapse:** a 2,000-member structure breaking in a cascade.
+8. **A 100,000-part vehicle** (17.1a): parts welded into rigid groups that keep every member's stress, about 1,000
+   moving bodies, 13,000 cables and 8,500 hoses. Loading it, editing one part, and a part breaking off each re-split
+   the groups without a frame over 16.7 ms.
 
 ### 17.3 The budgets
 
