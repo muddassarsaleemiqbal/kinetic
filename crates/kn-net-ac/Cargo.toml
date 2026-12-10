@@ -1,0 +1,21 @@
+[package]
+name = "kn-net-ac"
+version = "0.1.0"
+description = "Three-phase AC elements on phasors: generator, line, transformer, loads, fault and breaker."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-net-core.workspace = true
+kn-net-protection.workspace = true
+kn-units.workspace = true
+libm.workspace = true
+
+[dev-dependencies]
+kn-net-heat.workspace = true
+
+[lints]
+workspace = true

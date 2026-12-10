@@ -3557,8 +3557,70 @@ dependencies = [
 name = "kn-net"
 version = "0.1.0"
 dependencies = [
+ "kn-net-ac",
+ "kn-net-core",
+ "kn-net-dc",
+ "kn-net-fluid",
+ "kn-net-heat",
+ "kn-net-protection",
+]
+
+[[package]]
+name = "kn-net-ac"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-net-core",
+ "kn-net-heat",
+ "kn-net-protection",
+ "kn-units",
+ "libm",
+]
+
+[[package]]
+name = "kn-net-core"
+version = "0.1.0"
+dependencies = [
  "kn-math",
  "kn-sparse",
+ "kn-units",
+ "libm",
+]
+
+[[package]]
+name = "kn-net-dc"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-net-core",
+ "kn-net-protection",
+ "kn-units",
+ "libm",
+]
+
+[[package]]
+name = "kn-net-fluid"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-net-core",
+ "kn-units",
+ "libm",
+]
+
+[[package]]
+name = "kn-net-heat"
+version = "0.1.0"
+dependencies = [
+ "kn-net-core",
+ "kn-units",
+]
+
+[[package]]
+name = "kn-net-protection"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
  "kn-units",
  "libm",
 ]

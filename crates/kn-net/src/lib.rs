@@ -1,36 +1,20 @@
-//! Kinetic's one network solver (plan, section 5.2): every flow domain is a library of elements on one sparse
-//! nodal solver.
+//! Kinetic's one network solver (plan, section 5.2), as one crate: the facade over the networks layer's crates
+//! (plan, section 19.2).
 //!
-//! - **Formulation:** nodal analysis in the companion form of the modified nodal approach (Ho, Ruehli & Brennan,
-//!   1975). Every element reports its terminal flows and their Jacobian ([`Element`]); conservation at the nodes
-//!   (Kirchhoff's current law, the continuity of mass, the balance of heat) is the solver's, shared by all.
-//!   Every source has its own internal impedance, as real ones do, so no extra branch unknowns are needed.
-//! - **Sparse and reused:** a minimum-degree order and the symbolic factorisation are found once per topology;
-//!   only the numbers are refactorised each Newton iteration (`kn-sparse`).
-//! - **Nonlinear:** Newton's method with a backtracking line search and a convergence [`Report`].
-//! - **Two number kinds, one solver:** `Network<f64>` for DC, hydraulics, fuel, coolant and heat;
-//!   `Network<Complex>` for three-phase AC phasors ([`kn_math::Complex`]).
-//! - **Coupled to the multibody solver without magic:** motors, pumps, generators and cylinders have mechanical
-//!   ports whose effort and its fall with rate drive real joints (`network::ports`).
-//! - **Deterministic:** no hash-map iteration, `libm` for transcendental functions, no wall clock.
+//! The solver itself, its elements' interface and the mechanical ports are `kn-net-core`'s, re-exported here at
+//! the root. Each flow domain is its own crate, re-exported as a module: [`dc`] (battery, resistor, switch, cable,
+//! lamp, fuse, chopper, DC motor), [`ac`] (generator, line, transformer, loads, fault, breaker), [`fluid`] (pump,
+//! tank, hose, orifice, relief, check and directional valves, cylinder, volume, burner) and [`heat`] (heat
+//! capacity, conductance, convection, source, coolant transport), with [`protection`]'s time-current laws shared
+//! by fuses and breakers. A change inside one domain rebuilds that domain, this facade and their dependants only.
 //!
-//! Domains: [`dc`] (battery, resistor, switch, cable, lamp, fuse, DC motor), [`ac`] (generator, line, transformer,
-//! loads, fault, breaker), [`fluid`] (pump, tank, hose, orifice, relief, check and directional valves, cylinder,
-//! volume) and [`heat`] (heat capacity, conductance, radiator, burner, coolant transport, thermostat), with
-//! [`protection`]'s time-current laws shared by fuses and breakers.
+//! It depends only on the networks layer's crates. No Bevy.
 
-pub mod ac;
-pub mod dc;
-mod element;
-pub mod fluid;
-pub mod heat;
-mod network;
-pub mod protection;
-mod stamp;
-
-pub use element::{Ctx, Domain, Element, Handle, Node, PortDrive, PortKind, PortMotion};
-pub use kn_sparse::{Scalar, SolveError};
-pub use network::{Network, Report, Settings};
-
-#[cfg(test)]
-mod tests;
+pub use kn_net_ac as ac;
+pub use kn_net_core::{
+    Ctx, Domain, Element, Handle, Network, Node, PortDrive, PortKind, PortMotion, Report, Scalar, Settings, SolveError,
+};
+pub use kn_net_dc as dc;
+pub use kn_net_fluid as fluid;
+pub use kn_net_heat as heat;
+pub use kn_net_protection as protection;

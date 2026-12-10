@@ -8,10 +8,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-kn-math.workspace = true
-kn-sparse.workspace = true
-kn-units.workspace = true
-libm.workspace = true
+kn-net-ac.workspace = true
+kn-net-core.workspace = true
+kn-net-dc.workspace = true
+kn-net-fluid.workspace = true
+kn-net-heat.workspace = true
+kn-net-protection.workspace = true
 
 [lints]
 workspace = true

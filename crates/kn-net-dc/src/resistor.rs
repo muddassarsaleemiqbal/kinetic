@@ -1,0 +1,91 @@
+//! A resistor and a switch.
+
+use kn_units::{Amps, Ohms, Volts};
+
+use kn_net_core::stamp::{at, between};
+use kn_net_core::{Ctx, Element, Node};
+
+/// A fixed resistance (Ohm's law).
+#[derive(Clone, Debug)]
+pub struct Resistor {
+    terminals: [Node; 2],
+    resistance: Ohms,
+    current: Amps,
+    voltage: Volts,
+}
+
+impl Resistor {
+    /// A resistance between two nodes.
+    #[must_use]
+    pub fn new(a: Node, b: Node, resistance: Ohms) -> Self {
+        Self { terminals: [a, b], resistance, current: Amps::ZERO, voltage: Volts::ZERO }
+    }
+
+    /// The current from the first terminal to the second, at the last commit.
+    #[must_use]
+    pub fn current(&self) -> Amps {
+        self.current
+    }
+
+    /// The voltage across it, first terminal minus second.
+    #[must_use]
+    pub fn voltage(&self) -> Volts {
+        self.voltage
+    }
+}
+
+impl Element<f64> for Resistor {
+    fn terminals(&self) -> &[Node] {
+        &self.terminals
+    }
+
+    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        let g = 1.0 / self.resistance.value();
+        between(flows, jac, 2, (0, 1), g * (at(v, 0) - at(v, 1)), g);
+    }
+
+    fn commit(&mut self, _: &Ctx, v: &[f64]) {
+        self.voltage = Volts::new(at(v, 0) - at(v, 1));
+        self.current = self.voltage / self.resistance;
+    }
+}
+
+/// A switch: its contact resistance when closed, open circuit when open.
+#[derive(Clone, Debug)]
+pub struct Switch {
+    terminals: [Node; 2],
+    /// Whether it is closed.
+    pub closed: bool,
+    contact: Ohms,
+    current: Amps,
+}
+
+impl Switch {
+    /// A switch, open, with a 1 mΩ contact (a typical toggle or relay contact).
+    #[must_use]
+    pub fn new(a: Node, b: Node) -> Self {
+        Self { terminals: [a, b], closed: false, contact: Ohms::new(1e-3), current: Amps::ZERO }
+    }
+
+    /// The current through it at the last commit.
+    #[must_use]
+    pub fn current(&self) -> Amps {
+        self.current
+    }
+}
+
+impl Element<f64> for Switch {
+    fn terminals(&self) -> &[Node] {
+        &self.terminals
+    }
+
+    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        let g = if self.closed { 1.0 / self.contact.value() } else { 0.0 };
+        between(flows, jac, 2, (0, 1), g * (at(v, 0) - at(v, 1)), g);
+    }
+
+    fn commit(&mut self, _: &Ctx, v: &[f64]) {
+        let g = if self.closed { 1.0 / self.contact.value() } else { 0.0 };
+        self.current = Amps::new(g * (at(v, 0) - at(v, 1)));
+    }
+}

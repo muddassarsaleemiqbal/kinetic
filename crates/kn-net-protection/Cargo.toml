@@ -1,0 +1,16 @@
+[package]
+name = "kn-net-protection"
+version = "0.1.0"
+description = "Protective devices' time-current laws: inverse-time thermal elements and magnetic releases, shared by fuses and breakers."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-units.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

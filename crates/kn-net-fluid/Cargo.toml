@@ -1,0 +1,17 @@
+[package]
+name = "kn-net-fluid"
+version = "0.1.0"
+description = "Fluid elements for oil, fuel and coolant: pumps, tanks, hoses, orifices, valves, cylinders and volumes."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-net-core.workspace = true
+kn-units.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

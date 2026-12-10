@@ -1,0 +1,52 @@
+//! A volume of liquid at a node: its compressibility stores flow, `Q = (V/β) dp/dt` (Merritt, section 2.3),
+//! with cavitation below zero gauge (`compress`), integrated by backward Euler. Every hose's and chamber's volume belongs at a node as one of these.
+
+use kn_units::{CubicMeters, Pascals};
+
+use super::Fluid;
+use super::compress::stored;
+use kn_net_core::stamp::{at, shunt};
+use kn_net_core::{Ctx, Element, Node};
+
+/// A compressible volume at a node.
+#[derive(Clone, Debug)]
+pub struct Volume {
+    terminals: [Node; 1],
+    capacitance: f64,
+    previous: f64,
+}
+
+impl Volume {
+    /// `volume` of `fluid` at `node`, starting at zero gauge pressure.
+    #[must_use]
+    pub fn new(node: Node, volume: CubicMeters, fluid: Fluid) -> Self {
+        Self { terminals: [node], capacitance: volume.value() / fluid.bulk_modulus.value(), previous: 0.0 }
+    }
+
+    /// Its pressure at the last commit.
+    #[must_use]
+    pub fn pressure(&self) -> Pascals {
+        Pascals::new(self.previous)
+    }
+}
+
+impl Element<f64> for Volume {
+    fn terminals(&self) -> &[Node] {
+        &self.terminals
+    }
+
+    fn nonlinear(&self) -> bool {
+        true
+    }
+
+    fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        let (now, slope) = stored(at(v, 0), self.capacitance);
+        let (before, _) = stored(self.previous, self.capacitance);
+        let dt = ctx.dt.value();
+        shunt(flows, jac, 1, 0, (now - before) / dt, slope / dt);
+    }
+
+    fn commit(&mut self, _: &Ctx, v: &[f64]) {
+        self.previous = at(v, 0);
+    }
+}

@@ -1,0 +1,31 @@
+//! Fluid elements: gauge pressure (Pa, the reference is the atmosphere) and volume flow (m³/s) on `Network<f64>`.
+//! Hydraulic oil, fuel and coolant are the same elements with different [`Fluid`]s.
+//!
+//! Part of the networks layer (plan, section 19.2). It depends only on `kn-net-core`, `kn-units`, `kn-math` and
+//! `libm`. No Bevy.
+
+mod burner;
+mod compress;
+mod cylinder;
+mod hose;
+mod liquid;
+mod orifice;
+mod pump;
+mod tank;
+mod valve;
+mod valves;
+mod volume;
+
+pub use burner::Burner;
+pub use cylinder::Cylinder;
+pub use hose::Hose;
+pub use liquid::{COOLANT, DIESEL, Fluid, HYDRAULIC_OIL};
+pub use orifice::Orifice;
+pub use pump::Pump;
+pub use tank::Tank;
+pub use valve::DirectionalValve;
+pub use valves::{Check, Relief, Thermostat};
+pub use volume::Volume;
+
+#[cfg(test)]
+mod tests;
