@@ -70,19 +70,22 @@ impl Stage {
     pub fn step(&mut self) -> Split {
         let mut split = Split::default();
         let dt = self.dt;
-        let t = Instant::now();
-        let world = &self.world;
-        self.nets.par_iter_mut().for_each(|c| c.sense(world));
-        self.ac.par_iter_mut().for_each(|c| c.sense(world));
-        split.coupling += ms(t);
-        let t = Instant::now();
-        self.nets.par_iter_mut().for_each(|c| {
-            c.solve(dt);
+        // The networks run on every thread, whatever pool the world's step left this thread in (`kn_physics::wide`).
+        let (nets, ac, world) = (&mut self.nets, &mut self.ac, &self.world);
+        kn_physics::wide(|| {
+            let t = Instant::now();
+            nets.par_iter_mut().for_each(|c| c.sense(world));
+            ac.par_iter_mut().for_each(|c| c.sense(world));
+            split.coupling += ms(t);
+            let t = Instant::now();
+            nets.par_iter_mut().for_each(|c| {
+                c.solve(dt);
+            });
+            ac.par_iter_mut().for_each(|c| {
+                c.solve(dt);
+            });
+            split.networks += ms(t);
         });
-        self.ac.par_iter_mut().for_each(|c| {
-            c.solve(dt);
-        });
-        split.networks += ms(t);
         let t = Instant::now();
         self.lines.clear();
         for c in &self.nets {
@@ -96,15 +99,17 @@ impl Stage {
         let t = Instant::now();
         self.world.step();
         split.physics += ms(t);
-        let t = Instant::now();
-        let world = &self.world;
-        self.nets.par_iter_mut().for_each(|c| c.settle(world, dt));
-        self.ac.par_iter_mut().for_each(|c| c.settle(world, dt));
-        split.coupling += ms(t);
-        let t = Instant::now();
-        self.nets.par_iter_mut().for_each(Coupled::commit);
-        self.ac.par_iter_mut().for_each(Coupled::commit);
-        split.networks += ms(t);
+        let (nets, ac, world) = (&mut self.nets, &mut self.ac, &self.world);
+        kn_physics::wide(|| {
+            let t = Instant::now();
+            nets.par_iter_mut().for_each(|c| c.settle(world, dt));
+            ac.par_iter_mut().for_each(|c| c.settle(world, dt));
+            split.coupling += ms(t);
+            let t = Instant::now();
+            nets.par_iter_mut().for_each(Coupled::commit);
+            ac.par_iter_mut().for_each(Coupled::commit);
+            split.networks += ms(t);
+        });
         split
     }
 

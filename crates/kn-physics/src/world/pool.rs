@@ -60,6 +60,25 @@ pub(super) fn run(awake: usize, trees: usize, step: impl FnOnce() + Send) {
     }
 }
 
+/// Runs `work` on all the global pool's threads, whatever pool the calling thread is part of, and returns its
+/// result. A tiny world's step makes the calling thread the one thread of a pool of its own and leaves it there
+/// (see [`run`]), so later parallel work on that thread (the networks coupled to the world) ran alone: scene C's
+/// 44 harnesses were solved one after another, 4.2 ms a step instead of the pool's share of it.
+pub fn wide<R: Send>(work: impl FnOnce() -> R + Send) -> R {
+    if rayon::current_thread_index().is_none() {
+        // Handed to the global pool whole, so its loops are split there rather than each handed over and waited on.
+        return rayon::join(work, || ()).0;
+    }
+    if rayon::current_num_threads() > 1 {
+        return work();
+    }
+    let threads = *THREADS.get_or_init(rayon::current_num_threads);
+    match FULL.get_or_init(|| pool(threads)) {
+        Some(full) => full.install(work),
+        None => work(),
+    }
+}
+
 /// Runs a step on the calling thread: as the one thread of its own pool, so its parallel loops stay here too.
 fn here(on_pool: bool, step: impl FnOnce() + Send) {
     if on_pool {

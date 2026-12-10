@@ -19,5 +19,6 @@ mod step;
 mod topology;
 
 pub use api::{BodyDesc, BodyKind, CouplingDesc};
+pub use pool::wide;
 pub use state::{BodyId, CouplingId, JointError, JointId, World};
 pub use topology::TeleportError;
