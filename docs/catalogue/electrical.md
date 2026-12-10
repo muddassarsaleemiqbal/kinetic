@@ -15,22 +15,26 @@ and real terminals and connectors at the ends. A cable never passes through a pa
 - **Covers:** every insulated conductor: single-core vehicle wire (0.35 to 120 mm², ISO 6722-1 and SAE J1128), battery
   and starter cable (16 to 120 mm²), shielded high-voltage vehicle cable (orange, 600 V and 1,000 V), flexible
   multi-core cords and power cables (2 to 61 cores, for example 5G2.5 and 5G120), single-core generator cables (120 to
-  240 mm²), armoured fixed cables for buildings, welding and jump-lead cable (class 6), twisted pairs for buses,
-  screened signal cable, coaxial cable.
+  240 mm²), flat twin-and-earth and armoured fixed cables for buildings, PV cable (EN 50618), welding and jump-lead
+  cable (class 6), twisted pairs for buses, screened signal cable, coaxial cable.
 - **Parameters:** conductor size (IEC 60228) and class; core count and arrangement (twisted pairs, screens); insulation
   and sheath (PVC, XLPE, silicone, EPR rubber, PUR); temperature class (ISO 6722-1 A to H); voltage rating; colour code
-  per core; route (a spline with clips).
+  per core; route (a spline with clips); installation method (the reference methods of IEC 60364-5-52: in conduit,
+  clipped direct, on a tray, buried, in insulation), which sets its current capacity; details (optional): conductor
+  size, insulation and its temperature, installation method, grouping, ambient temperature.
 - **Stretch and snap:** length and route are free; conductor sizes snap to IEC 60228 (or AWG); outside diameter
   follows the conductor, insulation and sheath and never scales; bend radius is held at the cable's minimum (about 4
   to 10 × diameter by type).
-- **Presets (60):** the IEC 60228 series in vehicle wire, 35 mm² battery cable, 50 mm² high-voltage shielded, H07RN-F
-  5G2.5, 5G16, single-core 120 mm² and 240 mm² flexible, CAN twisted pair, RG-58-class coax, 4-core screened sensor.
+- **Presets (63):** the IEC 60228 series in vehicle wire, 35 mm² battery cable, 50 mm² high-voltage shielded, H07RN-F
+  5G2.5, 5G16, single-core 120 mm² and 240 mm² flexible, twin and earth 2.5 mm², armoured 3-core 6 mm² (buried), PV
+  cable 6 mm², CAN twisted pair, RG-58-class coax, 4-core screened sensor.
 - **Options:** fire-resistant; oil-resistant sheath; UV-resistant; armour.
 - **Interfaces:** ends take `cable_terminal`, `connector` cavities or `connector_power`; route held by
   `route_support`; inside `harness_covering`.
 - **Simulation:** each conductor's resistance from length, size and temperature; I²R heating with cooling by its
   insulation and bundle; insulation ageing and melting, short circuits to neighbours and to earth when chafed or
-  burnt; voltage drop; capacitance and inductance for AC and signals; cut by sharp edges and crushes.
+  burnt; voltage drop; capacitance and inductance for AC and signals; cut by sharp edges and crushes. Current capacity
+  and voltage drop by installation method are validated against the tables of IEC 60364-5-52 (plan, 24.1).
 - **Look:** real diameter and colour, print on the insulation in our typeface (size and class), smooth curves with sag,
   glow in the flow view by temperature.
 - **Use:** auto-routed between two ports or drawn by hand; cut and crimped; repaired with a butt splice.
@@ -82,18 +86,21 @@ and real terminals and connectors at the ends. A cable never passes through a pa
 
 - **Covers:** high-voltage two-pole and three-phase connectors with interlock loops and shields (orange), genderless
   DC power connectors (50 to 350 A), trailer sockets and plugs (ISO 1724, ISO 11446-1, ISO 1185, ISO 3731, ISO 12098,
-  ISO 7638), auxiliary power sockets (12 V accessory sockets, USB supplies).
+  ISO 7638), agricultural sockets (the ISO 11783-2 ISOBUS implement connector carrying power and CAN, the ISO 12369
+  three-pole 12 V auxiliary socket), PV connectors (IEC 62852), auxiliary power sockets (12 V accessory sockets, USB
+  supplies).
 - **Parameters:** standard; current rating; pole count; mounting (panel, inline, device); cover.
 - **Stretch and snap:** snaps to the standard's form; there are no free sizes.
-- **Presets (14):** HV 2-pole 250 A, HV 3-phase motor connector, DC 175 A genderless, ISO 11446 13-pin socket and plug,
-  ISO 12098 15-pin, ISO 7638, 12 V accessory socket, USB-C supply.
+- **Presets (17):** HV 2-pole 250 A, HV 3-phase motor connector, DC 175 A genderless, ISO 11446 13-pin socket and plug,
+  ISO 12098 15-pin, ISO 7638, ISOBUS implement connector, three-pole auxiliary socket, PV connector pair, 12 V
+  accessory socket, USB-C supply.
 - **Options:** sprung cover; parking socket.
 - **Interfaces:** `E-PWR` or `E-TRL` mating; `cable` terminations inside.
 - **Simulation:** contact resistance and heating; interlock loop opens before the power contacts break (the system
   must open its contactors first); a trailer plug's pins each carry their circuit.
 - **Look:** orange for high voltage, black trailer sockets with spring lids, pin numbers moulded.
 - **Use:** plugged by hand (trailers); unplugged only isolated (high voltage).
-- **Vehicles:** SUV, SC, PU (trailer socket), TL, CR, TR.
+- **Vehicles:** SUV, SC, PU (trailer socket), TL, CR, TR, FT, FI, CP, MK.
 - **Phase:** 2 A.
 
 ### `adapter_elec`: electrical adapter
@@ -161,7 +168,7 @@ and real terminals and connectors at the ends. A cable never passes through a pa
 - **Simulation:** links articulate as a chain body; overbending breaks contents' insulation.
 - **Look:** link chain rolling over itself.
 - **Use:** contents replaced by opening the links.
-- **Vehicles:** CR, EX (option), W.
+- **Vehicles:** CR, EX (option), TH, W.
 - **Phase:** 5 B.
 
 ### `reel`: cable and hose reel
@@ -178,5 +185,5 @@ and real terminals and connectors at the ends. A cable never passes through a pa
 - **Simulation:** line pays out and winds with real length; coiled cable heats more than uncoiled (derating).
 - **Look:** drum with wound turns visible, spring cover.
 - **Use:** paid out by hand or retracted.
-- **Vehicles:** CR, G250 (cable set), W.
+- **Vehicles:** CR, G250 (cable set), MK, W.
 - **Phase:** 5 B.

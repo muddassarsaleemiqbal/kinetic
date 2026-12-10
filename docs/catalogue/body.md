@@ -57,7 +57,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Simulation:** shell; blocks radiant heat in the thermal network; dents on rocks.
 - **Look:** embossed dimples, aluminised sheen, discoloured by heat.
 - **Use:** removed for service.
-- **Vehicles:** PU, SUV, SC, CR, EX, TL.
+- **Vehicles:** PU, SUV, SC, CR, EX, TL, FT, FI.
 - **Phase:** 2 A.
 
 ### `grille_vent`: grille, mesh and vent
@@ -105,7 +105,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Simulation:** cloth with wind loading and flapping; tears.
 - **Look:** fabric weave, sagging between bows, stitched hems.
 - **Use:** opened and rolled by hand.
-- **Vehicles:** PU, TL, BT.
+- **Vehicles:** PU, TL, BT, FI.
 - **Phase:** 5 C.
 
 ## Closures
@@ -127,7 +127,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
   hinges, deforms in crashes; seals give closing force.
 - **Look:** hemmed outer edge, inner panel with access holes and plugs, gap even all round when hung well.
 - **Use:** opened by its handle, held by a check or strut, latched by geometry.
-- **Vehicles:** PU, SUV, SC, CR, EX, HE, LA, BT, G20, G250, G1M, TR, W.
+- **Vehicles:** PU, SUV, SC, CR, EX, HE, LA, BT, G20, G250, G1M, TR, FT, FI, BH, WL, AD, CP, W.
 - **Phase:** 2 A.
 
 ### `closure_hinge`: closure hinge
@@ -192,7 +192,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
 - **Simulation:** gas law force with temperature (weak in the cold, as real struts are), friction, leakage over years.
 - **Look:** polished rod, black body, ball sockets.
 - **Use:** replaced when the bonnet will not stay up.
-- **Vehicles:** PU, SUV, SC, CR, EX, G20, G250, G1M, BT.
+- **Vehicles:** PU, SUV, SC, CR, EX, G20, G250, G1M, BT, FT, CP.
 - **Phase:** 2 A.
 
 ## Glass and seals
@@ -266,7 +266,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
   stiff arms.
 - **Look:** housing in body colour or black, glass edge, adjustment joint.
 - **Use:** adjusted by hand or switch; the person sees in it.
-- **Vehicles:** PU, SUV, SC, CR, EX, TR, BT.
+- **Vehicles:** PU, SUV, SC, CR, EX, TR, BT, FT, BH, WL, AD, TH.
 - **Phase:** 2 A.
 
 ### `wiper_system`: wiper
@@ -287,7 +287,7 @@ builds the real part around it: flanges, hems, inner frames, seals, fasteners.
   clears water and snow from the glass in the renderer.
 - **Look:** linkage visible under the scuttle, blade rubber wearing.
 - **Use:** blades replaced as they smear.
-- **Vehicles:** PU, SUV, SC, CR, EX, TR, BT.
+- **Vehicles:** PU, SUV, SC, CR, EX, TR, BT, FT, BH.
 - **Phase:** 2 A.
 
 ### `washer_system`: washer reservoir and jets

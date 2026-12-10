@@ -22,7 +22,7 @@ are `motor_hydraulic` with `gearbox_planetary`.
   the recoil unit; a slack track or a side load derails it.
 - **Look:** grousers with wear rounding, polished link rails, mud packing between links, master link bolts.
 - **Use:** tension checked by sag and adjusted with grease; split at the master link to remove.
-- **Vehicles:** EX.
+- **Vehicles:** EX, DZ.
 - **Phase:** 5 A.
 
 ### `track_rubber`: rubber track
@@ -52,7 +52,7 @@ are `motor_hydraulic` with `gearbox_planetary`.
 - **Simulation:** tooth contact; tooth wear "hooks" the teeth with use and drops the efficiency.
 - **Look:** induction-hardened tooth faces, bolts, packed mud.
 - **Use:** segments replaced.
-- **Vehicles:** EX.
+- **Vehicles:** EX, DZ.
 - **Phase:** 5 A.
 
 ### `idler_recoil`: idler and recoil unit
@@ -66,7 +66,7 @@ are `motor_hydraulic` with `gearbox_planetary`.
 - **Simulation:** grease volume sets track tension; the spring recoils when stones jam; the idler's bearing wears.
 - **Look:** idler wheel with central flange, grease valve visible through an access hole.
 - **Use:** grease pumped in or bled out to set tension (`tools.md` grease gun).
-- **Vehicles:** EX.
+- **Vehicles:** EX, DZ.
 - **Phase:** 5 A.
 
 ### `track_roller`: track and carrier roller
@@ -81,5 +81,5 @@ are `motor_hydraulic` with `gearbox_planetary`.
 - **Simulation:** revolute joints with bearing friction; oil seal failure seizes a roller, which then wears flat.
 - **Look:** flanged steel rollers, end caps with oil plugs.
 - **Use:** checked for leaks and flats.
-- **Vehicles:** EX.
+- **Vehicles:** EX, DZ.
 - **Phase:** 5 A.

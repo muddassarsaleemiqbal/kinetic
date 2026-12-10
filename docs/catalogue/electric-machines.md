@@ -43,7 +43,8 @@ sets) are `generator_synchronous` in `ac-power.md`; starter motors are in `engin
   50 Hz, 2, 4, 6 and 8 poles, efficiency classes IE1 to IE4 per IEC 60034-30-1), single-phase capacitor motors, and
   induction traction motors for rail.
 - **Parameters:** frame size; rated power; poles; voltage and connection (230/400 V star or delta); mounting (B3, B5,
-  B14); efficiency class; enclosure (IP55 typical); cooling (TEFC, forced).
+  B14); efficiency class; enclosure (IP55 typical); cooling (TEFC, forced); details (optional): the nameplate's
+  rated current, speed, efficiency and power factor, starting current ratio and torque.
 - **Stretch and snap:** frame size and power snap to the IEC series, since standard motors exist in it; traction
   motors stretch freely in diameter and length like `motor_pm`.
 - **Presets (24):** the IEC series 0.37 to 315 kW in 4-pole, plus 1.1 kW radiator fan (2-pole), 7.5 kW load bank fan,
@@ -55,8 +56,8 @@ sets) are `generator_synchronous` in `ac-power.md`; starter motors are in `engin
   bearings wear.
 - **Look:** cooling fins at true pitch, fan cowl, rating plate in our style, terminal box with cable glands.
 - **Use:** wired star or delta at its terminal box links.
-- **Vehicles:** G1M (radiator fans), G250 (load bank fans), TR, W.
-- **Phase:** 5 A.
+- **Vehicles:** G1M (radiator fans), G250 (load bank fans), TR, CP, MK, W.
+- **Phase:** 2 B.
 
 ### `motor_dc`: brushed DC motor
 
@@ -91,7 +92,7 @@ sets) are `generator_synchronous` in `ac-power.md`; starter motors are in `engin
   engine.
 - **Look:** fan and pulley spinning, vents, B+ stud with a boot.
 - **Use:** belt tension checked; output tested with a meter.
-- **Vehicles:** PU, SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR.
+- **Vehicles:** PU, SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR, FT, BH, WL, AD, TH, CP.
 - **Phase:** 2 A.
 
 ### `actuator_electric`: electric actuator

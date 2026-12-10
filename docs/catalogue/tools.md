@@ -11,11 +11,12 @@ parent's card (README, "Service inserts"), and the one a person fits on foot may
 
 - **Covers:** digital multimeters (CAT III 600 V / CAT IV 300 V per IEC 61010), clamp meters (AC and DC, 400 to 1,000
   A), insulation testers (250 V to 5 kV, IEC 61557-2), earth loop and RCD testers (IEC 61557-3/-6), voltage
-  indicators, phase rotation testers.
+  indicators, phase rotation testers, handheld oscilloscopes (two to four isolated channels), and multi-channel data
+  loggers for voltages, currents, pressures and temperatures.
 - **Parameters:** type; ranges; category rating; leads and probes.
 - **Stretch and snap:** none; real sizes.
-- **Presets (6):** multimeter, clamp meter 600 A AC/DC, insulation tester 1 kV, loop and RCD tester, two-pole voltage
-  tester, phase rotation tester.
+- **Presets (8):** multimeter, clamp meter 600 A AC/DC, insulation tester 1 kV, loop and RCD tester, two-pole voltage
+  tester, phase rotation tester, handheld oscilloscope, data logger.
 - **Options:** test lead set; back-probe pins.
 - **Interfaces:** probes touch any `E-*` terminal or `S-PIN`; the clamp closes round any `cable`.
 - **Simulation:** reads the network solver's true values at the probed points with the meter's accuracy and loading
@@ -139,18 +140,21 @@ parent's card (README, "Service inserts"), and the one a person fits on foot may
 - **Simulation:** greased joints wear slowly; neglected ones wear and squeak, then seize.
 - **Look:** in the design language.
 - **Use:** pumped on a nipple by the person.
-- **Vehicles:** carried in CR, EX; W workshops.
+- **Vehicles:** carried in CR, EX, DZ; W workshops.
 - **Phase:** 3 B.
 
 ### `test_gauge_kit`: fluid test gauges
 
 - **Covers:** hydraulic test gauges with test-point hoses (ISO 15171 test points), pressure gauge sets for fuel, oil and
   coolant, coolant system pressure testers, cooling hydrometers and refractometers, refrigerant manifold gauges,
-  compression testers, leak-down testers, vacuum gauges.
+  compression testers, leak-down testers, vacuum gauges, hydraulic flow testers (a turbine meter with a load valve, to
+  about 300 L/min), compressed-air pressure and flow gauges, accumulator charging kits, and contact and infrared
+  thermometers.
 - **Parameters:** type; range.
 - **Stretch and snap:** none.
-- **Presets (8):** hydraulic gauge set 0 to 600 bar, fuel pressure gauge, coolant pressure tester, refractometer,
-  refrigerant manifold, compression tester, leak-down tester, vacuum gauge.
+- **Presets (12):** hydraulic gauge set 0 to 600 bar, hydraulic flow tester 300 L/min, accumulator charging kit, air
+  pressure and flow gauge, fuel pressure gauge, coolant pressure tester, refractometer, refrigerant manifold,
+  compression tester, leak-down tester, vacuum gauge, infrared thermometer.
 - **Options:** none.
 - **Interfaces:** the test point couplings (`F-QC`), spark plug threads, refrigerant service ports.
 - **Simulation:** reads the network's true values; compression tests read each cylinder's simulated compression
@@ -158,7 +162,7 @@ parent's card (README, "Service inserts"), and the one a person fits on foot may
 - **Look:** gauges with real dials.
 - **Use:** connected by the person; read on the dial.
 - **Vehicles:** W workshops; carried in CR, EX.
-- **Phase:** 6 B.
+- **Phase:** 3 B.
 
 ### `portable_container`: portable container
 

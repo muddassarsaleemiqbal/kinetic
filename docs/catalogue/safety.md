@@ -35,7 +35,7 @@ maintained.
 - **Simulation:** an emitter with its pattern (lights the world at night and reflects); draws current.
 - **Look:** domes and lenses with real LED arrays.
 - **Use:** switched on when working.
-- **Vehicles:** PU (option), CR, EX, HE, LA, TR, W.
+- **Vehicles:** PU (option), CR, EX, HE, LA, TR, FT, BH, WL, AD, TH, W.
 - **Phase:** 5 A.
 
 ### `audible_warning`: horn and audible warning
@@ -52,7 +52,7 @@ maintained.
   horns go quiet.
 - **Look:** horn bodies and grilles.
 - **Use:** sounded by its control.
-- **Vehicles:** every powered vehicle, G250, G1M.
+- **Vehicles:** every powered vehicle, G250, G1M, BH, WL, DZ, AD, TH.
 - **Phase:** 2 A.
 
 ### `fire_detection`: fire and gas detection

@@ -40,7 +40,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
   seizes when dry; the knock of a worn joint.
 - **Look:** bronze colour, oil grooves, grease nipple.
 - **Use:** greased on schedule; pressed out and replaced.
-- **Vehicles:** EX, CR, PU (kingpin-free but spring eyes), TL, LA, HE.
+- **Vehicles:** EX, CR, PU (kingpin-free but spring eyes), TL, LA, HE, FT.
 - **Phase:** 2 A.
 
 ### `bushing_elastomer`: rubber and polyurethane bush
@@ -91,7 +91,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
   retention fails.
 - **Look:** chamfered ends, grease nipple, flag plate with bolt.
 - **Use:** greased; driven out with a drift.
-- **Vehicles:** EX, CR, TL, LA, HE.
+- **Vehicles:** EX, CR, TL, LA, HE, FI, BH, WL, DZ, AD, TH.
 - **Phase:** 2 A.
 
 ### `ball_joint`: ball joint and rod end
@@ -142,7 +142,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
 - **Simulation:** prismatic joint with friction (stick-slip on dry pads), play growing with pad wear; jams when bent.
 - **Look:** pads visible at section ends, shim packs.
 - **Use:** pads shimmed and replaced.
-- **Vehicles:** CR (boom and outriggers), PU (seat rails), SUV, BT, TR.
+- **Vehicles:** CR (boom and outriggers), PU (seat rails), SUV, BT, TR, BH, TH.
 - **Phase:** 5 B.
 
 ## Mechanisms
@@ -176,7 +176,7 @@ motion. Each is a joint in the multibody solver with its real friction, play and
   snapping at its strength.
 - **Look:** conduit with ferrules, exposed inner at the ends, clips along the route.
 - **Use:** adjusted at the adjuster; lubricated.
-- **Vehicles:** PU, SUV, CR, EX, LA, HE, BT.
+- **Vehicles:** PU, SUV, CR, EX, LA, HE, BT, MK.
 - **Phase:** 2 A.
 
 ### `linkage_rod`: rod, lever and bellcrank
@@ -192,5 +192,5 @@ motion. Each is a joint in the multibody solver with its real friction, play and
 - **Simulation:** rigid or flexible members with joints; play adds up along the chain; buckling of slender push rods.
 - **Look:** lock nuts, witness marks, safety wire on aircraft fittings.
 - **Use:** adjusted to rig controls.
-- **Vehicles:** PU (brake push rod), SC, LA, HE, EX, CR.
+- **Vehicles:** PU (brake push rod), SC, LA, HE, EX, CR, FT, BH, WL, AD.
 - **Phase:** 2 A.

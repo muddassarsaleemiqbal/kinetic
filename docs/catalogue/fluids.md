@@ -10,14 +10,16 @@ bends them.
 
 - **Covers:** every flexible hose class (`connections.md`, 4.4): hydraulic (SAE J517, EN 853, EN 856, EN 857, ISO
   18752), brake (SAE J1401), air brake (SAE J1402), fuel (SAE J30), coolant and heater (SAE J20), charge air and intake
-  (silicone, fabric-reinforced), refrigerant (SAE J2064), vacuum, washer, water, fire (layflat) and suction hoses;
+  (silicone, fabric-reinforced), refrigerant (SAE J2064), compressed air (ISO 2398 rubber and hybrid polymer hose for
+  tools and site compressors), vacuum, washer, water, fire (layflat) and suction hoses;
   bores 3 to 150 mm.
 - **Parameters:** class; nominal size (DN or dash size); route (a spline with minimum bend radius); ends (crimped
   fittings to `F-FIT` forms, spigot with clamp, quick coupling); cover and sleeve; colour.
 - **Stretch and snap:** route and length are free; size and class snap to their standards; the outside diameter, braid
   or spiral layers and bend radius follow the class and never scale; crimped ends keep their real length.
-- **Presets (60):** 2SN DN 6 to DN 25, 4SH DN 19 to DN 32, R13 DN 25, brake hose 3.2 mm, coolant 16 to 63 mm, fuel 8 mm,
-  silicone charge-air 63 to 76 mm, air brake 1/2 in, refrigerant suction and discharge, fire hose 45 and 70 mm.
+- **Presets (63):** 2SN DN 6 to DN 25, 4SH DN 19 to DN 32, R13 DN 25, brake hose 3.2 mm, coolant 16 to 63 mm, fuel 8 mm,
+  silicone charge-air 63 to 76 mm, air brake 1/2 in, workshop air hose 10 mm, site air hose 19 mm (3/4 in), site air
+  hose 25 mm (1 in), refrigerant suction and discharge, fire hose 45 and 70 mm.
 - **Options:** spiral guard, fire sleeve, abrasion sleeve (with `harness_covering`); reusable ends.
 - **Interfaces:** offers its two ends in the chosen forms (`F-FIT`, `F-SPIGOT`, `F-QC`, `F-BRAKE`, `F-AIR`); accepts
   `route_support` clamps along its route.
@@ -35,13 +37,14 @@ bends them.
 - **Covers:** hydraulic seamless precision steel tube (EN 10305-4, 6 to 42 mm OD), stainless tube, brake pipe (ISO 4038:
   4.75 mm and 6 mm, steel and copper-nickel), fuel and vapour lines (steel, polyamide to SAE J2260), air brake tube
   (polyamide to SAE J844, 4 to 16 mm), copper and aluminium refrigerant and coolant tubes, aviation tubing (5052 and
-  6061 aluminium, stainless).
+  6061 aluminium, stainless), and compressed-air pipe for workshops (aluminium 20 to 63 mm with push-on fittings,
+  galvanised steel, copper and polyamide).
 - **Parameters:** material; outside diameter and wall; route (straight runs and bends at the bender's radius, at least
   2 to 3 D for steel, laid in minimum-radius curves for polyamide); ends (flares, ferrules, beads, push-in); coating.
 - **Stretch and snap:** route is free but drawn as a bender bends it, with straight lengths between bends; diameters and
   walls snap to the tube series; flares and nuts keep their real sizes.
-- **Presets (40):** brake pipe 4.75 mm, hydraulic 12 × 1.5, 16 × 2, 25 × 3, 38 × 4, polyamide 8 × 1 and 12 × 1.5, fuel
-  steel 8 mm, coolant 25 mm aluminium, refrigerant 8 and 16 mm.
+- **Presets (42):** brake pipe 4.75 mm, hydraulic 12 × 1.5, 16 × 2, 25 × 3, 38 × 4, polyamide 8 × 1 and 12 × 1.5, fuel
+  steel 8 mm, coolant 25 mm aluminium, refrigerant 8 and 16 mm, workshop air pipe 20 mm and 25 mm aluminium.
 - **Options:** clip strip; protective coil spring.
 - **Interfaces:** offers its ends in `F-FIT`, `F-BRAKE`, `F-AIR` or `F-SPIGOT` forms; accepts `route_support` clamps
   (DIN 3015 for hydraulic tube).
@@ -103,14 +106,16 @@ bends them.
   driven, electric 12/24 V auxiliary pumps), fuel lift pumps (electric in-tank modules at 3 to 6 bar, mechanical),
   DEF supply modules (pump, pressure sensor, filter and heater in one unit, to about 9 bar),
   transfer pumps, pre-lube pumps, washer pumps, bilge pumps, raw-water impeller pumps, fire pumps (centrifugal, 1,000 to
-  4,000 L/min at 10 bar).
+  4,000 L/min at 10 bar), and sprayer pumps (PTO-driven piston-diaphragm pumps, 100 to 300 L/min at up to 20 bar, and
+  centrifugal pumps).
 - **Parameters:** type (centrifugal, roller vane, gear, flexible impeller, diaphragm); flow and head; drive (belt,
   gear, shaft, electric motor with its rating); ports.
 - **Stretch and snap:** impeller diameter and width stretch within the type and the curve follows the affinity laws;
   ports snap to their standards.
-- **Presets (17):** I6 belt water pump (Pickup), V8 belt water pump, electric coolant pump 50 W, in-tank diesel lift
+- **Presets (19):** I6 belt water pump (Pickup), V8 belt water pump, electric coolant pump 50 W, in-tank diesel lift
   module 4 bar (Pickup), DEF supply module 9 bar (Pickup), 24 V transfer
-  pump, 24 V pre-lube pump 0.75 kW, washer pump, bilge pump 2,000 L/h, raw-water impeller pump, portable fire pump.
+  pump, 24 V pre-lube pump 0.75 kW, washer pump, bilge pump 2,000 L/h, raw-water impeller pump, portable fire pump,
+  sprayer diaphragm pump 200 L/min on a 540 rpm PTO, sprayer centrifugal pump.
 - **Options:** speed control (PWM).
 - **Interfaces:** accepts a drive (`M-BELT`, `M-GEAR`, `M-FLANGE`) or power (`E-CONN`); offers `F-SPIGOT` or `F-PORT`
   ports.

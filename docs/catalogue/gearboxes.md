@@ -15,7 +15,8 @@ build their gearboxes and clutches differently from cars, so they are families o
 Their actuators are separate modules a mechanic swaps: `clutch_actuator` (slave cylinders, clutch servos, electric
 clutch actuators) and `gearshift_actuator` (automated-manual shift units, dual-clutch mechatronic units). The
 continuously variable box (`gearbox_cvt`), the fixed-ratio boxes (`gearbox_fixed`), the planetary reductions
-(`gearbox_planetary`) and the integrated hydrostatic transmission (`hydrostatic_transmission`) are other principles.
+(`gearbox_planetary`), the integrated hydrostatic transmission (`hydrostatic_transmission`) and the tractor's
+power-split CVT (`gearbox_power_split`) are other principles.
 
 ## Stepped gearboxes
 
@@ -162,7 +163,8 @@ continuously variable box (`gearbox_cvt`), the fixed-ratio boxes (`gearbox_fixed
   - **planetary powershift** (the variant for dozers and large haul trucks), planetary sets held by wet clutches and
     brakes, 3 to 7 speeds.
 - **Parameters:** layout (countershaft, planetary); forward and reverse speeds and ratios; clutch packs (plates,
-  diameters, apply pressure about 15 to 25 bar); converter (a `torque_converter` module, with lock-up); control
+  diameters, apply pressure about 15 to 25 bar); converter (a `torque_converter` module with lock-up, or none: a
+  tractor's powershift launches on its clutch packs and its shuttle); control
   (electro-hydraulic valve body with proportional solenoids from a `controller`, or a hydraulic-manual selector);
   inching or declutch (a pedal that slips the drive clutch so the engine can run fast for the hydraulics while the
   machine creeps); output (drop box, front and rear flanges, parking brake).
@@ -170,7 +172,7 @@ continuously variable box (`gearbox_cvt`), the fixed-ratio boxes (`gearbox_fixed
   grows with the packs and gears; the converter housing snaps to SAE J617.
 - **Presets (6):** 4F/3R countershaft for a wheel loader or telehandler, 6F/3R countershaft for a backhoe or a
   rough-terrain crane, 8F/4R countershaft for an articulated dump truck, 3F/3R planetary for a dozer, 7-speed planetary
-  for a haul truck, tractor full powershift 16F/16R.
+  for a haul truck, tractor full powershift 18F/6R with a power shuttle (no converter).
 - **Options:** front axle disconnect; parking brake on the output (`brake_multidisc`); PTO; kick-down (a button for one
   gear down when digging into a pile); auto-shift program.
 - **Interfaces:** `M-SPLINE` input from the converter; `M-FLANGE` outputs front and rear; `M-FLANGE` SAE J617
@@ -182,8 +184,8 @@ continuously variable box (`gearbox_cvt`), the fixed-ratio boxes (`gearbox_fixed
 - **Look:** compact case with the converter at the front, valve body on the side, drop box and two outputs; cutaway
   with clutch packs on each shaft.
 - **Use:** oil and filter changed; clutch pressures tested at the test ports with the `test_gauge_kit`.
-- **Vehicles:** none of the planned ready-builts; players' loaders, telehandlers, dump trucks, dozers and tractors.
-- **Phase:** 7 B.
+- **Vehicles:** FT, BH, WL, AD.
+- **Phase:** 5 A.
 
 ## Continuously variable, transfer, fixed-ratio and hydrostatic
 
@@ -217,7 +219,7 @@ continuously variable box (`gearbox_cvt`), the fixed-ratio boxes (`gearbox_fixed
   tarmac, real); chain stretch.
 - **Look:** chain and sprockets in cutaway; shift motor on the case.
 - **Use:** shifted standing still or rolling slowly.
-- **Vehicles:** PU, CR.
+- **Vehicles:** PU, CR, AD, TH.
 - **Phase:** 2 A.
 
 ### `gearbox_fixed`: fixed-ratio gearbox
@@ -229,14 +231,16 @@ continuously variable box (`gearbox_cvt`), the fixed-ratio boxes (`gearbox_fixed
   each stage's ratio; torque rating; lubrication (splash, pump, with cooler); mounting.
 - **Stretch and snap:** ratios from whole tooth counts at real modules; the housing grows with the gears; outputs placed
   freely around a splitter's main gear.
-- **Presets (10):** helicopter main gearbox about 6:1 with tail take-off, tail rotor 90° gearbox, e-axle reduction about
-  9:1 (SUV), pump splitter box with three pads (excavator option), marine reverse-reduction 2:1, rail axle gearbox.
+- **Presets (14):** helicopter main gearbox about 6:1 with tail take-off, tail rotor 90° gearbox, e-axle reduction about
+  9:1 (SUV), pump splitter box with three pads (excavator option), marine reverse-reduction 2:1, rail axle gearbox, PTO
+  speed-up box 1:2.8 for a generator or pump, mower right-angle gearbox, power harrow input gearbox with change gears,
+  baler main gearbox.
 - **Options:** chip detector (with `sensor_presence`); oil pump and cooler.
 - **Interfaces:** `M-SPLINE` and `M-FLANGE` shafts; `M-FLANGE` pads; `F-PORT` oil.
 - **Simulation:** ratio couplings with mesh losses; oil temperature; chips from wearing gears.
 - **Look:** cutaway with turning gears, cooling fins, chip detector plug.
 - **Use:** oil checked through a sight glass.
-- **Vehicles:** HE, SUV, BT, TR, EX (option).
+- **Vehicles:** HE, SUV, BT, TR, EX (option), FI, DZ, CP.
 - **Phase:** 5 A.
 
 ### `gearbox_planetary`: planetary drive
@@ -255,7 +259,7 @@ continuously variable box (`gearbox_cvt`), the fixed-ratio boxes (`gearbox_fixed
   gears die.
 - **Look:** planets turning in cutaway; hub with drain plugs.
 - **Use:** oil changed at the plugs.
-- **Vehicles:** EX, CR.
+- **Vehicles:** EX, CR, FT, BH, WL, DZ, AD, TH.
 - **Phase:** 5 A.
 
 ### `hydrostatic_transmission`: integrated hydrostatic transmission
@@ -283,3 +287,28 @@ continuously variable box (`gearbox_cvt`), the fixed-ratio boxes (`gearbox_fixed
 - **Use:** oil and filter changed; bypass opened to push the machine.
 - **Vehicles:** none of the planned ready-builts; players' mowers, compact tractors and small machines.
 - **Phase:** 7 C.
+
+### `gearbox_power_split`: power-split CVT
+
+- **Covers:** hydro-mechanical power-split continuously variable transmissions for tractors and some machines, 60 to
+  400 kW: a hydrostatic unit (a variable pump and a fixed or variable motor, inside the case) whose output is summed
+  with a mechanical path in planetary sets, over two to four ranges changed by wet clutches, from 0 to 50 km/h with
+  active standstill.
+- **Parameters:** rated power and input torque; ranges and planetary ratios; hydrostatic unit displacements; range
+  clutches; control (engine speed and ratio set by a `controller`); reverse; details (optional): rated input torque,
+  top speed, efficiency map.
+- **Stretch and snap:** ratios from whole tooth counts at real modules; hydrostatic displacements snap to their frames;
+  the case follows.
+- **Presets (4):** small CVT (80 kW), tractor CVT with four ranges (150 hp), large tractor CVT (200 kW), machine
+  power-split (loader).
+- **Options:** PTO drive; creeper; front axle clutch; park lock.
+- **Interfaces:** `M-FLANGE` input through a torsional damper on the SAE J620 flywheel; `M-FLANGE` outputs front and
+  rear; `F-PORT` cooler and filter; `E-CONN` solenoids and sensors.
+- **Simulation:** the hydrostatic path's flow and pressure (Merritt) and the planetary summation set the output speed;
+  efficiency peaks where the hydrostatic path carries no power (the range change points) and dips between them; active
+  standstill holds the tractor on a slope with the hydrostatic unit; range changes hand torque from one clutch to the
+  next; hot oil leaks more in the hydrostatic unit. Source: Renius, *Fundamentals of Tractor Design* (Springer, 2020).
+- **Look:** a large case with the hydrostatic unit in cutaway, its swash plate tilting, planetary sets turning.
+- **Use:** oil and filters changed.
+- **Vehicles:** FT (swap), players' tractors and machines.
+- **Phase:** 7 B.

@@ -39,7 +39,7 @@ where the parts are placed, not from a table. Every family here moves with the w
   breakage at its stress limit, sag with age.
 - **Look:** leaves stacked with clips, eye wraps, U-bolts and plates, rust and grease between leaves.
 - **Use:** U-bolts re-torqued; leaves replaced.
-- **Vehicles:** PU (rear), TL, CR (option for older carriers).
+- **Vehicles:** PU (rear), TL, CR (option for older carriers), FI.
 - **Phase:** 2 A.
 
 ### `damper`: damper, coilover and strut
@@ -96,7 +96,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Simulation:** a body; its geometry sets steering feel and bump steer; breaks in big impacts.
 - **Look:** cast surface, machined faces, ribs.
 - **Use:** removed with the hub for bearing changes.
-- **Vehicles:** PU, SUV, SC.
+- **Vehicles:** PU, SUV, SC, FT, BH, TH.
 - **Phase:** 2 A.
 
 ### `axle_beam`: beam axle
@@ -116,7 +116,7 @@ where the parts are placed, not from a table. Every family here moves with the w
   when overloaded.
 - **Look:** cast centre, welded tubes, breather hose, oily seals.
 - **Use:** oil level checked at the filler plug.
-- **Vehicles:** PU (rear), CR (all five axles), TL.
+- **Vehicles:** PU (rear), CR (all five axles), TL, FT, FI, BH, WL, AD, TH, CP, MK.
 - **Phase:** 2 A.
 
 ### `anti_roll_bar`: anti-roll bar and drop link
@@ -161,7 +161,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Simulation:** gas-law spring, orifice damping, locked for crane duty so the carrier stands on rigid axles.
 - **Look:** cylinder with hose to a sphere accumulator.
 - **Use:** locked and unlocked from the cab.
-- **Vehicles:** CR.
+- **Vehicles:** CR, FT, AD.
 - **Phase:** 5 A.
 
 ### `bump_stop`: bump stop
@@ -241,7 +241,7 @@ where the parts are placed, not from a table. Every family here moves with the w
 - **Simulation:** shafts and joints in the driveline sense: compliance, joint angle effects, collapse in a crash.
 - **Look:** shroud, stalks, joints and boots under the dash.
 - **Use:** adjusted by the seated person.
-- **Vehicles:** PU, SUV, SC, CR.
+- **Vehicles:** PU, SUV, SC, CR, FT.
 - **Phase:** 2 A.
 
 ### `steering_linkage`: tie rod and drag link
@@ -266,11 +266,11 @@ where the parts are placed, not from a table. Every family here moves with the w
   cc/rev, open or closed centre, load-sensing.
 - **Parameters:** displacement; centre type; priority valve; relief settings.
 - **Stretch and snap:** displacement snaps to the series.
-- **Presets (3):** 160 cc/rev load-sensing, 100 cc/rev open centre.
+- **Presets (4):** 160 cc/rev load-sensing, 100 cc/rev open centre, 500 cc/rev load-sensing (articulated loader).
 - **Options:** emergency steering pump.
 - **Interfaces:** `M-SPLINE` column; `F-PORT` ports.
 - **Simulation:** meters oil to the steering cylinders in proportion to wheel rotation; no oil, manual pumping only.
 - **Look:** compact block under the column.
 - **Use:** no mechanical connection to the wheels: the oil is the linkage.
-- **Vehicles:** CR (rear axles).
+- **Vehicles:** CR (rear axles), FT, BH, WL, AD, TH.
 - **Phase:** 5 A.

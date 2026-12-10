@@ -43,7 +43,7 @@ these modules (blower, evaporator, heater core, blend flaps), not one part.
   corrosion; an EGR cooler fouls with soot and loses effectiveness, and a cracked one leaks coolant into the intake.
 - **Look:** plate stacks or tube shells with end caps.
 - **Use:** anodes replaced.
-- **Vehicles:** PU (EGR cooler), SUV, BT, G250, G1M, CR, EX, TR.
+- **Vehicles:** PU (EGR cooler), SUV, BT, G250, G1M, CR, EX, TR, FT.
 - **Phase:** 2 A.
 
 ### `fan`: fan
@@ -81,7 +81,7 @@ these modules (blower, evaporator, heater core, blend flaps), not one part.
   full speed); leaves in the inlet unbalance it.
 - **Look:** scroll housing, wheel visible through the inlet.
 - **Use:** replaced when noisy.
-- **Vehicles:** PU, SUV, SC, CR, EX, TR.
+- **Vehicles:** PU, SUV, SC, CR, EX, TR, FT.
 - **Phase:** 2 A.
 
 ### `thermostat`: thermostat
@@ -97,7 +97,7 @@ these modules (blower, evaporator, heater core, blend flaps), not one part.
   both real failures.
 - **Look:** brass valve and spring in cutaway.
 - **Use:** replaced.
-- **Vehicles:** every liquid-cooled engine.
+- **Vehicles:** every liquid-cooled engine, FT.
 - **Phase:** 2 A.
 
 ### `air_damper`: air flap and louvre
@@ -130,7 +130,7 @@ these modules (blower, evaporator, heater core, blend flaps), not one part.
   without oil; clutch slips when its coil voltage is low.
 - **Look:** clutch plate engaging, refrigerant lines.
 - **Use:** system serviced at its ports.
-- **Vehicles:** PU, SUV, SC, CR, EX, TR (coach).
+- **Vehicles:** PU, SUV, SC, CR, EX, TR (coach), FT, WL, AD.
 - **Phase:** 2 B.
 
 ### `refrigerant_component`: refrigerant circuit component
@@ -145,7 +145,7 @@ these modules (blower, evaporator, heater core, blend flaps), not one part.
 - **Simulation:** meters refrigerant to hold superheat; driers saturate with moisture, valves ice.
 - **Look:** small blocks and cylinders on aluminium lines.
 - **Use:** replaced when the circuit is opened.
-- **Vehicles:** PU, SUV, SC, CR, EX, TR (coach).
+- **Vehicles:** PU, SUV, SC, CR, EX, TR (coach), FT.
 - **Phase:** 2 B.
 
 ### `heater_fuel`: fuel-fired heater
@@ -174,5 +174,5 @@ these modules (blower, evaporator, heater core, blend flaps), not one part.
 - **Simulation:** resistance by temperature (PTC limits itself); heat into air or surface.
 - **Look:** finned element block.
 - **Use:** switched by its controller.
-- **Vehicles:** SUV, G250, G1M, PU (cabin PTC heater), TR (coach), W.
+- **Vehicles:** SUV, G250, G1M, PU (cabin PTC heater), TR (coach), MK, W.
 - **Phase:** 5 A.

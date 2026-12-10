@@ -29,7 +29,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Look:** true root radii and flange taper (UPN tapered, IPE parallel); mill scale or paint; saw-cut ends with burr
   marks; drilled holes with chamfers; our stencil marks with grade and heat number.
 - **Use:** cut, drill, bolt, weld; repaired by cutting out and welding in a section or a fish plate.
-- **Vehicles:** TL, CR, G250, G1M, TR, W.
+- **Vehicles:** TL, CR, G250, G1M, TR, DZ, MK, W.
 - **Phase:** 2 A.
 
 ### `tube_structural`: structural hollow section
@@ -49,7 +49,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Look:** cold-formed corner radii (2 to 3 t), weld seam line on the inside, saddle welds with a continuous bead,
   galvanising spangle when galvanised.
 - **Use:** cut, bend, weld, bolt; dented tubes lose strength visibly.
-- **Vehicles:** PU (bed frame), SUV, TL, CR (cab frame), EX (cab), G20 (frame), G250, LA (gear legs), W.
+- **Vehicles:** PU (bed frame), SUV, TL, CR (cab frame), EX (cab), G20 (frame), G250, LA (gear legs), FT, BH, WL, W.
 - **Phase:** 2 A.
 
 ### `tube_drawn`: precision and chromoly tube
@@ -104,7 +104,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   softening at welds.
 - **Look:** die lines along the length, anodised sheen, sharp cut ends.
 - **Use:** builders draw their own profile; the library holds common ones.
-- **Vehicles:** SUV (crash management), SC, G250 (control panel frame), LA, BT, TR (coach body), W.
+- **Vehicles:** SUV (crash management), SC, G250 (control panel frame), LA, BT, TR (coach body), MK, W.
 - **Phase:** 5 B.
 
 ### `girder_fabricated`: welded plate girder and box
@@ -126,7 +126,8 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Look:** visible weld beads along seams, bevelled plate edges, ground weld toes at highly stressed ends, primer and
   paint.
 - **Use:** booms are built in the builder as players would draw them; cracks appear at real hot spots.
-- **Vehicles:** EX (boom, arm, upper frame, track frames), CR (carrier frame, outrigger boxes, superstructure), TR (underframes, wagon sills), W.
+- **Vehicles:** EX (boom, arm, upper frame, track frames), CR (carrier frame, outrigger boxes, superstructure), TR
+  (underframes, wagon sills), FT, FI, BH, WL, DZ, AD, TH, W.
 - **Phase:** 5 A.
 
 ### `lattice_section`: lattice section
@@ -252,7 +253,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Simulation:** flexible member: frame twist between axles is real, cracks start at holes near flange edges.
 - **Look:** pressed radii, punched hole lines, e-coat black, riveted cross-members, stencilled frame number.
 - **Use:** the backbone a builder starts from.
-- **Vehicles:** PU, CR, TL.
+- **Vehicles:** PU, CR, TL, FT, FI.
 - **Phase:** 2 A.
 
 ### `cross_member`: frame cross-member
@@ -268,7 +269,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Simulation:** flexible member; its end joints carry frame twist.
 - **Look:** as `chassis_rail`.
 - **Use:** auto-sized between two rails.
-- **Vehicles:** PU, CR, TL.
+- **Vehicles:** PU, CR, TL, FI.
 - **Phase:** 2 A.
 
 ### `subframe`: subframe and cradle
@@ -302,7 +303,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
   absorbed by folding (5.3a).
 - **Look:** spot-weld dimples at pitch, flanges, sealer beads.
 - **Use:** drawn on the body designer's surface in the builder.
-- **Vehicles:** PU (cab), SUV, SC, CR (cabs), EX (cab), TR (hopper, coach).
+- **Vehicles:** PU (cab), SUV, SC, CR (cabs), EX (cab), TR (hopper, coach), FT.
 - **Phase:** 2 A.
 
 ### `shell_frame`: shell frame, rib and stringer
@@ -320,25 +321,28 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Simulation:** flexible member in the shell's structure; skin buckling between frames.
 - **Look:** rivet lines at pitch, flanged holes, laminate weave under gelcoat on GRP.
 - **Use:** generated as a pattern over a surface: "frames every 500 mm".
-- **Vehicles:** LA, HE (cabin, tail boom), BT, SUV and PU (closure inner frames), SC (spaceframe), TR (locomotive, coach).
+- **Vehicles:** LA, HE (cabin, tail boom), BT, SUV and PU (closure inner frames), SC (spaceframe), TR (locomotive,
+  coach).
 - **Phase:** 2 B.
 
 ### `counterweight`: counterweight
 
 - **Covers:** dense structural masses that are real parts of machines: excavator and crane counterweights, forklift
-  rears, slab weights on cranes, from 50 kg to 60 t.
+  rears, slab weights on cranes, wheel loader rear weights, tractor front weights and wheel weights, from 50 kg to
+  60 t.
 - **Parameters:** outline (drawn, any shape lofted between sections); material (cast iron EN-GJL-200 about 7,200 kg/m³,
   steel plate boxes filled with steel punchings or concrete, concrete about 2,400 kg/m³); lifting points; mounting
   pattern.
 - **Stretch and snap:** shape stretches freely; mass follows from volume and density. There is no mass parameter.
-- **Presets (6):** 20 t excavator counterweight (about 3.5 to 4 t), crane slab (1 t, 2.5 t, 5 t).
+- **Presets (8):** 20 t excavator counterweight (about 3.5 to 4 t), crane slab (1 t, 2.5 t, 5 t), tractor front weight
+  900 kg (on the front linkage), tractor wheel weight discs.
 - **Options:** stackable slabs with locating pins; lights and camera recess.
 - **Interfaces:** `M-BOLT` large studs; `R-HOOK` lifting points.
 - **Simulation:** rigid body; heavy, so impacts are heavy; can be removed for transport.
 - **Look:** cast texture and parting lines, or plate box with welds; machine colour.
 - **Use:** the only legitimate "weight" in the catalogue: it is a real component, never ballast standing in for
   missing parts (plan, 15.1).
-- **Vehicles:** EX, CR.
+- **Vehicles:** EX, CR, FT, WL, DZ, TH.
 - **Phase:** 5 A.
 
 ### `panel_corrugated`: corrugated and profiled sheet
@@ -355,7 +359,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Simulation:** orthotropic shell: stiff across the corrugations, flexible along; dents.
 - **Look:** profile at real pitch, paint with rust streaks in wear.
 - **Use:** with `lifting_point` corner castings it makes container bodies.
-- **Vehicles:** G1M (container enclosure), W.
+- **Vehicles:** G1M (container enclosure), FI, W.
 - **Phase:** 5 A.
 
 ### `panel_sandwich`: sandwich and acoustic panel
@@ -390,7 +394,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Simulation:** shell or plank group spanning its supports; wood's strength and moisture.
 - **Look:** grain, chequer pattern at real pitch, worn paths.
 - **Use:** walkable surfaces for the person.
-- **Vehicles:** TL, CR (walkways), G250, TR, W.
+- **Vehicles:** TL, CR (walkways), G250, TR, MK, W.
 - **Phase:** 2 B.
 
 ### `lifting_point`: lifting and lashing point
@@ -406,7 +410,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Simulation:** strength from the lug rules; fails in tear-out or weld.
 - **Look:** WLL stamped in our typeface, yellow paint on lifting points.
 - **Use:** where cranes, helicopters and straps attach (17.6a: hooks latch by geometry).
-- **Vehicles:** G20, G250, G1M, EX, CR, PU (bed tie-downs), TL, W.
+- **Vehicles:** G20, G250, G1M, EX, CR, PU (bed tie-downs), TL, CP, W.
 - **Phase:** 2 B.
 
 ## Access for the person
@@ -425,7 +429,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Simulation:** rigid; bends under overload; slippery when wet or icy.
 - **Look:** grating or chequer tread, worn paint at the edge.
 - **Use:** the person climbs it.
-- **Vehicles:** PU, CR, EX, G250, G1M, TR.
+- **Vehicles:** PU, CR, EX, G250, G1M, TR, WL.
 - **Phase:** 2 B.
 
 ### `ladder`: ladder
@@ -453,7 +457,7 @@ Abbreviations, phases and the block format are explained in `README.md`.
 - **Simulation:** rigid; holds the person's weight within its rating.
 - **Look:** bent tube with welded flanges.
 - **Use:** the person holds it while climbing.
-- **Vehicles:** CR, EX, G1M, TR, BT, W.
+- **Vehicles:** CR, EX, G1M, TR, BT, WL, W.
 - **Phase:** 2 B.
 
 ### `adapter_mech`: mechanical adapter

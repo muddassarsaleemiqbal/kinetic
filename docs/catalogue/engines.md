@@ -92,7 +92,7 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
   - a yellow dipstick handle, filler caps, sensors with clipped harnesses; heat colour on the exhaust side.
 - **Use:** oil and coolant checked and topped up; filters and belts changed; valves adjusted on pushrod engines;
   compression tested; overhauled in a workshop.
-- **Vehicles:** PU, SUV, SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR.
+- **Vehicles:** PU, SUV, SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR, FT, BH, WL, DZ, AD, TH, CP, MK.
 - **Phase:** 2 A.
 
 ### `gas_turbine`: gas turbine
@@ -136,7 +136,7 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
   blocking; a missing or torn filter lets dust wear the engine.
 - **Look:** housing with clips, pleated element, dust on the dirty side.
 - **Use:** element changed when the indicator shows red.
-- **Vehicles:** PU, SUV, SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR.
+- **Vehicles:** PU, SUV, SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR, FT, BH, DZ, AD, CP.
 - **Phase:** 2 A.
 
 ### `intake_manifold`: intake manifold
@@ -215,7 +215,7 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
 - **Look:** compressor wheel visible through the inlet spinning at shaft speed, glowing turbine housing at load,
   V-band clamps, oil lines.
 - **Use:** listened to for whistle; checked for shaft play.
-- **Vehicles:** PU, SC, G250, G1M, CR, EX, TR, BT (option).
+- **Vehicles:** PU, SC, G250, G1M, CR, EX, TR, BT (option), FT, BH, WL, DZ, AD, TH.
 - **Phase:** 2 A.
 
 ### `supercharger`: supercharger
@@ -249,7 +249,7 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
   engine; poor fuel wears it; a mechanical governor's flyweights balance against its spring.
 - **Look:** cast body, high-pressure lines in steel, governor housing.
 - **Use:** bled of air after a filter change.
-- **Vehicles:** PU, SC, SUV, G20, G250, G1M, CR, EX, TR.
+- **Vehicles:** PU, SC, SUV, G20, G250, G1M, CR, EX, TR, FT.
 - **Phase:** 2 A.
 
 ### `fuel_injectors`: injectors and rail
@@ -266,7 +266,7 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
   injectors misfire, smoke and wash cylinder walls.
 - **Look:** injectors in a row with clips and connectors.
 - **Use:** tested for balance over the bus.
-- **Vehicles:** PU, SUV, SC, BT, G20, G250, G1M, CR, EX, TR.
+- **Vehicles:** PU, SUV, SC, BT, G20, G250, G1M, CR, EX, TR, FT.
 - **Phase:** 2 A.
 
 ### `ignition`: ignition
@@ -325,7 +325,7 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
   when hangers fail.
 - **Look:** bends with slight wrinkles on the inside radius, clamps and gaskets, soot at the tip.
 - **Use:** hangers replaced; leaks heard.
-- **Vehicles:** PU, SUV, SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR.
+- **Vehicles:** PU, SUV, SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR, FT.
 - **Phase:** 2 A.
 
 ### `silencer`: silencer
@@ -342,7 +342,7 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
   packing burns out and it gets louder; rusts through.
 - **Look:** rolled seams, internal baffles in cutaway.
 - **Use:** replaced when blowing.
-- **Vehicles:** PU, SUV, SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR.
+- **Vehicles:** PU, SUV, SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR, FT, CP.
 - **Phase:** 2 A.
 
 ### `aftertreatment`: catalyst and aftertreatment
@@ -366,7 +366,7 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
   follows the rules derate the engine.
 - **Look:** insulated cans with sensor bosses, a urea doser with its line.
 - **Use:** urea filled at its own filler; DPF regenerated.
-- **Vehicles:** PU, SUV, SC, G250, G1M, CR, EX, TR.
+- **Vehicles:** PU, SUV, SC, G250, G1M, CR, EX, TR, FT, BH, WL, DZ, AD, TH.
 - **Phase:** 2 A.
 
 ## Starting
@@ -389,7 +389,8 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
   on a flat battery.
 - **Look:** solenoid on top, main cable on its stud, pinion moving out in cutaway.
 - **Use:** replaced when it grinds.
-- **Vehicles:** PU, SUV (as the starter-generator, see `motor_pm`), SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR.
+- **Vehicles:** PU, SUV (as the starter-generator, see `motor_pm`), SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR, FT, BH,
+  WL, DZ, AD, TH, CP.
 - **Phase:** 2 A.
 
 ### `starting_aid`: cold-start aid
@@ -412,5 +413,5 @@ not run, or it overheats. A ready "engine pack" sub-assembly (README) gets a pla
   make starting hard.
 - **Look:** glow plug terminal bus bars, heater element with its plug.
 - **Use:** run before cranking in the cold; block heater plugged into mains overnight.
-- **Vehicles:** PU (glow plugs, fuel heater, block heater option), G20, G250, G1M, CR, EX, TR.
+- **Vehicles:** PU (glow plugs, fuel heater, block heater option), G20, G250, G1M, CR, EX, TR, FT.
 - **Phase:** 2 A.

@@ -76,5 +76,5 @@ tell-tale `indicator_lamp` in `controls.md`.
 - **Simulation:** as `lamp`; pan and tilt from its motors' commands only.
 - **Look:** finned housing, wide lens, yoke bracket.
 - **Use:** aimed by hand or remote.
-- **Vehicles:** CR, EX, BT, HE (option), W.
+- **Vehicles:** CR, EX, BT, HE (option), FT, BH, WL, DZ, AD, TH, W.
 - **Phase:** 5 B.

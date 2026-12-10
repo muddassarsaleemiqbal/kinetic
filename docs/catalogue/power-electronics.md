@@ -31,18 +31,25 @@ charger is the only path from a socket into a battery.
 ### `dcdc_converter`: DC-DC converter
 
 - **Covers:** isolated high-voltage to 12 V or 24 V converters (1 to 4 kW), non-isolated 12 V / 24 V / 48 V converters
-  in both directions, battery-to-battery chargers, solar charge controllers (MPPT).
+  in both directions, battery-to-battery chargers, and solar charge controllers (PWM, and MPPT with photovoltaic inputs
+  to 100, 150 or 250 V open-circuit, 10 to 100 A of battery current, with charge profiles for lead-acid and lithium
+  iron phosphate).
 - **Parameters:** input and output voltage ranges; rated power; direction (buck, boost, bidirectional); isolation;
-  cooling; control (fixed set point or from a controller).
+  cooling; control (fixed set point or from a controller); charge profile (solar and battery-to-battery chargers);
+  details (optional): maximum PV open-circuit voltage, maximum PV short-circuit current, maximum battery current,
+  efficiency curve, charge voltages.
 - **Stretch and snap:** power stretches freely in the type's range; voltages snap to the system classes.
-- **Presets (8):** 350 V to 14 V 2.5 kW (SUV), 12 to 24 V 20 A, 24 to 12 V 30 A, 48 to 12 V 3 kW, 12 V 30 A MPPT.
+- **Presets (11):** 350 V to 14 V 2.5 kW (SUV), 12 to 24 V 20 A, 24 to 12 V 30 A, 48 to 12 V 3 kW, battery-to-battery
+  charger 12 V 30 A, small MPPT 100 V 20 A, MPPT 150 V 60 A, large MPPT 250 V 100 A, PWM controller 12 V 10 A.
 - **Options:** enable input; current limit setting.
 - **Interfaces:** `E-PWR` or `E-STUD` power terminals; `E-CONN`; `F-SPIGOT` coolant on large ones.
 - **Simulation:** efficiency curve by load; current limiting; thermal derating; output collapses when the input sags
-  below range.
+  below range; an MPPT controller tracks the array's real maximum power point from the modules' I-V curves, and a
+  string whose cold-morning open-circuit voltage exceeds its input limit damages it (the classic design error, which
+  the builder warns about).
 - **Look:** finned housing, labelled terminals.
 - **Use:** enabled by its controller.
-- **Vehicles:** SUV, CR (24 to 12 V), BT, W.
+- **Vehicles:** SUV, CR (24 to 12 V), BT, MK, W.
 - **Phase:** 5 A.
 
 ### `charger_onboard`: on-board charger
@@ -97,17 +104,19 @@ charger is the only path from a socket into a battery.
 ### `vfd`: variable-frequency drive
 
 - **Covers:** variable-frequency drives for induction and PM motors (IEC 61800), 0.37 to 500 kW at 230 V and 400 V,
-  wall-mounted and cabinet; soft starters as a variant.
-- **Parameters:** rated power; supply; control mode (V/f, vector); braking chopper and resistor; filters.
+  wall-mounted and cabinet, including single-phase-input drives for workshop machines. Soft starters, which control
+  voltage but not frequency, are `soft_starter`.
+- **Parameters:** rated power; supply; control mode (V/f, vector); braking chopper and resistor; filters; details
+  (optional): rated output current, overload rating, motor data (rating plate), ramp times.
 - **Stretch and snap:** power snaps to the series.
-- **Presets (8):** 2.2 kW, 7.5 kW, 30 kW, 160 kW drives, 45 kW soft starter.
+- **Presets (8):** small 0.75 kW single-phase input, 2.2 kW, 7.5 kW, 30 kW, 55 kW pump drive, 160 kW.
 - **Options:** EMC filter; harmonic filter; bus interface (`D-485`).
 - **Interfaces:** `E-TERM` power; `E-CONN` and bus.
 - **Simulation:** ramps motors without inrush (a set that starts large motors on drives keeps its voltage); harmonic
   currents load the generator; overheats; trips on faults.
 - **Look:** wall unit with keypad and display.
 - **Use:** parameters set on its keypad.
-- **Vehicles:** G1M (fans option), W.
+- **Vehicles:** G1M (fans option), MK, W.
 - **Phase:** 5 B.
 
 ### `transformer`: transformer
@@ -119,7 +128,7 @@ charger is the only path from a socket into a battery.
   (ONAN, AN, AF); tap changer (off-load ±2 × 2.5 %).
 - **Stretch and snap:** rating snaps to the IEC preferred series; voltages to IEC 60038; the tank or core grows with the
   rating.
-- **Presets (12):** 230/24 V 250 VA control transformer, 400/230 V 10 kVA isolation, 500 kVA 11 kV/400 V pole-mount,
+- **Presets (12):** 230/24 V 250 VA control transformer, 400/230 V 10 kVA isolation, 200 kVA 11 kV/400 V pole-mount,
   1,600 kVA 400 V/11 kV step-up (1 MW set export), traction transformer.
 - **Options:** temperature monitor; Buchholz relay (oil); surge arresters.
 - **Interfaces:** `E-BUS` or bushings; `E-STUD`; `earthing`.
@@ -132,14 +141,66 @@ charger is the only path from a socket into a battery.
 
 ### `pv_module`: solar module
 
-- **Covers:** photovoltaic modules (IEC 61215), 20 to 450 W, rigid and flexible.
-- **Parameters:** cell count and type; rated power; frame; mounting.
-- **Stretch and snap:** cell count whole, the module follows; power from cells.
-- **Presets (4):** 100 W 12 V, 400 W, flexible 50 W marine.
-- **Options:** bypass diodes (inside, real).
-- **Interfaces:** `E-PWR` DC connectors.
-- **Simulation:** I-V curve from irradiance and temperature; shading of single cells; dirt.
-- **Look:** cells and busbars, aluminium frame.
-- **Use:** cleaned.
-- **Vehicles:** BT, W.
-- **Phase:** 7 C.
+- **Covers:** photovoltaic modules (IEC 61215 and IEC 61730), 20 to 600 W, rigid and flexible, monocrystalline and
+  polycrystalline, half-cell and bifacial; wired into strings in series and parallel with two-pole PV connectors (IEC
+  62852) and PV cable.
+- **Parameters:** cell count and type; rated power; frame; mounting (roof rails, ground frame, flexible bonded);
+  details (optional): the datasheet's STC figures (Pmax, Voc, Isc, Vmp, Imp), temperature coefficients and nominal
+  operating cell temperature.
+- **Stretch and snap:** cell count is whole and the module follows; power comes from the cells; a string is several
+  placed modules.
+- **Presets (6):** small 100 W 12 V (about 22 V Voc), 400 W monocrystalline (about 41 V Voc), 450 W half-cell (about 50
+  V Voc), bifacial 550 W, flexible 50 W (boat), 20 W trickle charger.
+- **Options:** bypass diodes (inside, real); mounting kit.
+- **Interfaces:** `E-PWR` PV connectors; `M-BOLT` frame clamps.
+- **Simulation:** I-V curve from irradiance (the sky model's sun, cloud and season) and cell temperature; open-circuit
+  voltage rising in the cold; shading of single cells, with the bypass diodes; dirt and snow cover.
+- **Look:** cells and busbars under glass, aluminium frame, junction box with leads.
+- **Use:** cleaned; strings measured with the `multimeter`.
+- **Vehicles:** BT, MK, W.
+- **Phase:** 5 A.
+
+### `soft_starter`: soft starter
+
+- **Covers:** soft starters for three-phase induction motors (IEC 60947-4-2), 3 to 1,000 kW: thyristor pairs in two or
+  three phases with a bypass contactor, voltage-ramp and current-limit starts, soft stops for pumps, kick start.
+- **Parameters:** rating; controlled phases; start mode (voltage ramp, or current limit at about 3 to 4 times full-load
+  current); ramp times; bypass; connection (in line or inside the delta); details (optional): rated current, starts
+  per hour, current limit.
+- **Stretch and snap:** ratings snap to the series.
+- **Presets (6):** small 7.5 kW, 15 kW, 45 kW, 110 kW, pump starter with soft stop 30 kW, inside-delta 250 kW.
+- **Options:** built-in motor protection; bus interface (`D-485`).
+- **Interfaces:** `E-TERM` power and control.
+- **Simulation:** phase-angle control lowers the motor's voltage, so the starting current falls and the torque falls
+  with the square of the voltage (a fan starts softly, a loaded conveyor may not start at all); harmonics during the
+  ramp; thyristors heat until the bypass closes at speed; too many starts an hour trip it on temperature.
+- **Look:** compact unit with a heatsink and setting dials.
+- **Use:** ramp time and current limit set on its dials.
+- **Vehicles:** MK, W.
+- **Phase:** 5 B.
+
+### `inverter_charger`: battery inverter, inverter-charger and UPS
+
+- **Covers:** battery inverters and the units built around them: stand-alone sine-wave inverters (0.3 to 10 kVA from
+  12, 24 or 48 V), inverter-chargers with an AC input transfer relay and a multi-stage charger, hybrid solar inverters
+  with built-in MPPT inputs, and uninterruptible power supplies (offline, line-interactive and online
+  double-conversion, IEC 62040-3, 0.5 to 500 kVA); batteries are always separate placed banks.
+- **Parameters:** rating (continuous and surge); battery voltage; topology (stand-alone, inverter-charger, hybrid,
+  online UPS); charger current and charge profile; transfer time; PV inputs (hybrids); parallel and three-phase
+  stacking; details (optional): continuous and peak power, efficiency curve, no-load draw, low-voltage cut-off, charger
+  current, transfer time, PV input limits.
+- **Stretch and snap:** ratings snap to the series; stacks grow in whole units.
+- **Presets (9):** small inverter 12 V 500 VA, camper inverter-charger 12 V 1.6 kVA, off-grid inverter-charger 24 V
+  3 kVA, off-grid hybrid 48 V 5 kVA with a 250 V MPPT input, three-phase stack 48 V 15 kVA, marine inverter-charger 24 V
+  3 kVA, office UPS 1 kVA line-interactive, server UPS 10 kVA online, facility UPS 200 kVA online.
+- **Options:** battery temperature sensor; remote panel (`screen`); generator start contact.
+- **Interfaces:** `E-STUD` battery terminals; `E-TERM` or `E-MAINS` AC in and out; `E-PWR` PV inputs; `D-CAN` or
+  `D-485`.
+- **Simulation:** makes AC from the battery through a real inverter model: an efficiency curve and a no-load draw (an
+  idle inverter flattens a small bank overnight), surge capacity for motor starts, a low-voltage cut-off read at its own
+  terminals (thin battery cables drop the voltage and trip it early); charges by the battery's profile; transfers to
+  the AC input within its transfer time (none for an online UPS); derates when hot.
+- **Look:** wall unit with cooling fins, battery terminals under a cover, a status display.
+- **Use:** switched on; settings chosen on its display; the battery isolated before work.
+- **Vehicles:** BT, MK, W.
+- **Phase:** 5 A.

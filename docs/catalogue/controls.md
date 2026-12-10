@@ -89,7 +89,7 @@ real contacts or sensors wired to what it commands. The person works them with t
   cable's tension).
 - **Look:** knob with pattern in our icon set, gaiter.
 - **Use:** moved by the person's hand.
-- **Vehicles:** PU, SUV, SC, LA, CR, EX, BT, TR.
+- **Vehicles:** PU, SUV, SC, LA, CR, EX, BT, TR, FT, BH, TH.
 - **Phase:** 2 A.
 
 ### `pedal`: pedal
@@ -107,7 +107,7 @@ real contacts or sensors wired to what it commands. The person works them with t
 - **Simulation:** a body with spring and friction; force felt from what it pushes; travel limited by real stops.
 - **Look:** rubber-padded pads, steel arms.
 - **Use:** pressed by the person's foot.
-- **Vehicles:** PU, SUV, SC, HE, LA, CR, EX, TR.
+- **Vehicles:** PU, SUV, SC, HE, LA, CR, EX, TR, FT, BH.
 - **Phase:** 2 A.
 
 ### `steering_wheel`: steering wheel and yoke
@@ -124,7 +124,7 @@ real contacts or sensors wired to what it commands. The person works them with t
 - **Simulation:** inertia; the driver's hands; the aligning torque from the tyres felt back through the column.
 - **Look:** stitching, hand-sized grip, buttons in the shared set.
 - **Use:** held by both hands in the cab view.
-- **Vehicles:** PU, SUV, SC, CR, LA (yoke), BT (helm).
+- **Vehicles:** PU, SUV, SC, CR, LA (yoke), BT (helm), FT, BH, WL, AD, TH.
 - **Phase:** 2 A.
 
 ### `control_stick`: joystick and control stick
@@ -143,7 +143,7 @@ real contacts or sensors wired to what it commands. The person works them with t
   feedback through linkages).
 - **Look:** sculpted grips with buttons in the shared set, rubber boots.
 - **Use:** moved by the person's hand.
-- **Vehicles:** HE, LA, CR, EX, TR.
+- **Vehicles:** HE, LA, CR, EX, TR, FT, BH, WL, DZ, TH.
 - **Phase:** 5 A.
 
 ### `gauge_analogue`: analogue gauge
@@ -184,7 +184,7 @@ real contacts or sensors wired to what it commands. The person works them with t
   draw; slow to warm in deep cold; touches arrive at its computer as inputs.
 - **Look:** glass with real reflections, pixels at their density close up, bezel buttons.
 - **Use:** read and touched by the person.
-- **Vehicles:** PU, SUV, SC, HE, LA, CR, EX, G20, G250, G1M, TR, BT.
+- **Vehicles:** PU, SUV, SC, HE, LA, CR, EX, G20, G250, G1M, TR, BT, FT, BH, WL, DZ, AD, TH, CP.
 - **Phase:** 2 A.
 
 ### `indicator_lamp`: tell-tale and pilot light

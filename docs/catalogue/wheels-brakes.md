@@ -18,8 +18,10 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
   values are pressure and tread wear. The tread pattern is a hand-made hero element (plan, 6.3), wrapped at the
   tyre's real circumference so blocks never stretch.
 - **Presets (120):** LT275/65R18 (pickup), 255/55R19 (SUV), 245/35R20 and 305/30R21 (sports car), 445/95R25 (crane),
-  385/65R22.5 (truck), 6.00-6 (light aircraft), 185R14C (trailer).
-- **Options:** run-flat; studs (winter); sipes; valve type; TPMS sensor (with `sensor_pressure`).
+  385/65R22.5 (truck), 650/65R38 and 540/65R28 (tractor), 23.5R25 (wheel loader and dump truck), 480/80R26 (backhoe
+  loader), 6.00-6 (light aircraft), 185R14C (trailer).
+- **Options:** run-flat; studs (winter); sipes; valve type; TPMS sensor (with `sensor_pressure`); liquid ballast
+  (water with antifreeze, about three-quarters full, for tractors).
 - **Interfaces:** bead seat on `wheel_rim` (rim contour must match: 15° drop centre for tubeless truck tyres, 5° for
   passenger); valve through the rim.
 - **Simulation:** brush-type tyre on the ground model: slip, load, pressure from the gas law (warming and cooling),
@@ -28,7 +30,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
 - **Look:** sidewall lettering in our typeface (size, load index, our fictional maker), tread blocks and sipes, wear
   bars at 1.6 mm, mud and snow packing in grooves.
 - **Use:** pressure checked with a gauge; inflated at a compressor; changed with a jack and a wrench (`tools.md`).
-- **Vehicles:** PU, SUV, SC, CR, LA, TL, G250 (site trailer), W (traffic).
+- **Vehicles:** PU, SUV, SC, CR, LA, TL, G250 (site trailer), FT, FI, BH, WL, AD, TH, CP, MK, W (traffic).
 - **Phase:** 2 A.
 
 ### `wheel_rim`: wheel
@@ -47,7 +49,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
   near spokes and stud holes; bends on kerbs (out of true wobble); imbalance felt as vibration.
 - **Look:** spoke shading, machined faces, wheel nuts visible, brake dust collecting.
 - **Use:** removed by undoing its nuts in a star order.
-- **Vehicles:** PU, SUV, SC, CR, LA, TL, G250 (trailer).
+- **Vehicles:** PU, SUV, SC, CR, LA, TL, G250 (trailer), FT, FI, WL, AD.
 - **Phase:** 2 A.
 
 ### `wheel_hub`: hub and wheel bearing
@@ -66,7 +68,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
   locking hubs couple or free the half shaft.
 - **Look:** hub cap, studs, grease cap, tone ring teeth.
 - **Use:** bearings adjusted and greased (trailers), play checked by rocking the wheel.
-- **Vehicles:** PU, SUV, SC, CR, LA, TL.
+- **Vehicles:** PU, SUV, SC, CR, LA, TL, FT, FI, CP, MK.
 - **Phase:** 2 A.
 
 ### `brake_disc`: brake disc
@@ -111,28 +113,32 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
   corrosion; pads wear to their backing plate and score the disc.
 - **Look:** cast body with bleed nipple, pad backing visible through the window, our lettering on the body.
 - **Use:** pads changed; bled with a spanner and a hose.
-- **Vehicles:** PU, SUV, SC, CR, LA, TL.
+- **Vehicles:** PU, SUV, SC, CR, LA, TL, AD.
 - **Phase:** 2 A.
 
 ### `brake_drum`: drum brake
 
 - **Covers:** drum brakes: leading-trailing and duo-servo hydraulic drums for cars and light trucks (200 to 300 mm),
-  S-cam air drums for trucks and trailers (about 410 × 180 mm), wedge brakes, drum-in-hat parking shoes.
+  S-cam air drums for trucks and trailers (about 410 × 180 mm), wedge brakes, drum-in-hat parking shoes, and electric
+  trailer drums (180 to 305 mm), in which a magnet dragged by the turning drum works the shoe lever.
 - **Parameters:** drum diameter and width; shoe arrangement; actuation (wheel cylinder, S-cam with slack adjuster,
-  cable); adjuster (manual star wheel, automatic).
+  cable, electric magnet, hydraulic trailer cylinder); adjuster (manual star wheel, automatic); details (optional):
+  brake factor, magnet current.
 - **Stretch and snap:** diameter and width snap to common sizes (drums are made in them); linings follow.
-- **Presets (8):** 295 × 55 light truck, drum-in-hat 190 mm, 410 × 180 S-cam, trailer overrun drum 200 × 50.
+- **Presets (10):** 295 × 55 light truck, drum-in-hat 190 mm, 410 × 180 S-cam, trailer overrun drum 200 × 50,
+  electric trailer drum 254 × 57, electric trailer drum 305 × 51.
 - **Options:**
   - automatic adjuster; reverse release (overrun trailers);
   - **service insert, the shoes or linings** (chosen here, swapped on foot): organic (smooth, fades as the drum
     heats), semi-metallic or low-steel (holds friction hotter, wears the drum faster), and heavy-duty truck linings by
     their friction class (SAE J866 edge codes); each with its friction, fade and wear.
-- **Interfaces:** backplate `M-BOLT` to axle flange; drum `M-HUB`; `F-BRAKE` or a cam shaft spline.
+- **Interfaces:** backplate `M-BOLT` to axle flange; drum `M-HUB`; `F-BRAKE`, a cam shaft spline, or `E-CONN` for a
+  magnet.
 - **Simulation:** self-servo action (duo-servo is strong but sensitive to friction changes), fade as the drum expands,
   shoe wear, adjuster drift (longer pedal), water in the drum.
 - **Look:** drum fins, backplate with adjuster hole and springs visible in cutaway.
 - **Use:** adjusted; shoes changed.
-- **Vehicles:** PU (parking), CR (S-cam option), TL.
+- **Vehicles:** PU (parking), CR (S-cam option), TL, FI, CP, MK.
 - **Phase:** 2 A.
 
 ### `brake_multidisc`: multi-disc brake
@@ -148,7 +154,7 @@ the `tube` and `hose` families (`fluids.md`) in their brake classes.
 - **Simulation:** torque from pressure or spring force × friction × surfaces; oil drag when open; heat into the oil.
 - **Look:** plate stack in cutaway, splines.
 - **Use:** wear checked by indicator; released by pressure.
-- **Vehicles:** EX, CR, LA (larger aircraft).
+- **Vehicles:** EX, CR, LA (larger aircraft), FT, BH, WL, DZ, AD, TH.
 - **Phase:** 5 B.
 
 ### `master_cylinder`: master cylinder

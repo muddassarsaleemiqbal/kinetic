@@ -16,11 +16,13 @@ The first game's `genset_200_*`, `genset_1250_*` and `loadbank_300_*` parts beco
 - **Parameters:** rated kVA and power factor; voltage and connection (star, with neutral); poles; frame (core length
   and diameter); exciter type (shunt, auxiliary winding, permanent-magnet pilot exciter); bearing arrangement (single
   bearing with SAE J620 discs, two bearing with a shaft); winding pitch (2/3 for gensets); temperature rise class
-  (insulation class H, rise class F or H).
+  (insulation class H, rise class F or H); details (optional): rated kVA and power factor, reactances (X″d, X′d, Xd),
+  time constants, efficiency.
 - **Stretch and snap:** core length and diameter stretch freely and the rating follows from the electromagnetic model;
   flanges and discs snap to SAE J617 and J620; voltages to IEC 60038.
-- **Presets (10):** 20 kVA 4-pole single-bearing (small set), 250 kVA 4-pole (250 kVA set), 1,250 kVA 4-pole with PMG
-  (1 MW set), 2,000 kVA traction alternator (locomotive), 5 kVA 2-pole portable.
+- **Presets (11):** 20 kVA 4-pole single-bearing (small set), 250 kVA 4-pole (250 kVA set), 1,250 kVA 4-pole with PMG
+  (1 MW set), 2,000 kVA traction alternator (locomotive), 5 kVA 2-pole portable, 40 kVA PTO generator (4-pole, driven
+  at 1,500 rpm from a tractor's 540 rpm PTO through a speed-up box).
 - **Options:** anti-condensation heater; winding and bearing temperature sensors; current transformers in the terminal
   box.
 - **Interfaces:** `M-FLANGE` to the engine; `E-BUS` or `E-STUD` main terminals in its terminal box; `E-CONN` field and
@@ -31,7 +33,7 @@ The first game's `genset_200_*`, `genset_1250_*` and `loadbank_300_*` parts beco
 - **Look:** ventilated frame with fan guards, terminal box with cable glands, rating plate, cutaway showing the
   rotating field.
 - **Use:** insulation tested; terminals torqued.
-- **Vehicles:** G20, G250, G1M, TR.
+- **Vehicles:** G20, G250, G1M, TR, MK.
 - **Phase:** 5 A.
 
 ### `voltage_regulator`: generator voltage regulator
@@ -60,7 +62,8 @@ The first game's `genset_200_*`, `genset_1250_*` and `loadbank_300_*` parts beco
   ATS, terminals placed inside); form of separation; enclosure (from `electrical_enclosure`); cable entry.
 - **Stretch and snap:** sections stretch freely in width; busbar sizes snap to rating; devices sit at their real
   widths and pitches.
-- **Presets (8):** 12-way distribution board, generator output panel 400 A, 2,000 A main switchboard, site
+- **Presets (9):** consumer unit (an RCD-split 10-way board for a house or a garage), 12-way distribution board,
+  workshop board with 32 A three-phase sockets, generator output panel 400 A, 2,000 A main switchboard, site
   distribution board with sockets.
 - **Options:** metering section; ATS section; door-interlocked isolators.
 - **Interfaces:** `E-BUS` internal; `E-STUD` and glands for cables; sockets (`plug_socket_mains`) on the front.
@@ -68,7 +71,7 @@ The first game's `genset_200_*`, `genset_1250_*` and `loadbank_300_*` parts beco
   by its own family.
 - **Look:** painted cabinet with labelled doors, devices through cut-outs, single-line diagram label in our style.
 - **Use:** switched and reset by hand; locked off.
-- **Vehicles:** G20, G250, G1M, W.
+- **Vehicles:** G20, G250, G1M, MK, W.
 - **Phase:** 5 A.
 
 ### `transfer_switch`: automatic transfer switch
@@ -90,19 +93,29 @@ The first game's `genset_200_*`, `genset_1250_*` and `loadbank_300_*` parts beco
 
 ### `protection_relay`: protection relay
 
-- **Covers:** protection relays for generators and feeders: overcurrent and earth fault, reverse power, under and over
-  voltage and frequency, synchronism check, loss of excitation, differential (device numbers per IEEE C37.2).
-- **Parameters:** functions; settings (pickup, curve, time); CT and VT inputs; trip outputs.
-- **Stretch and snap:** settings stretch within each function's range.
-- **Presets (4):** generator protection relay, feeder overcurrent relay, synch check.
-- **Options:** event recorder; bus interface.
-- **Interfaces:** `E-TERM`; `instrument_transformer` inputs; trip outputs to breakers.
-- **Simulation:** measures through placed transformers and trips breakers by wire; badly set relays fail to protect
-  or nuisance-trip.
-- **Look:** panel-mounted relay with display.
-- **Use:** settings entered.
-- **Vehicles:** G1M, W.
-- **Phase:** 5 B.
+- **Covers:** numerical protection relays for generators, feeders, transformers and motors, with the functions numbered
+  by IEEE C37.2: synchronism check (25), undervoltage (27), reverse power (32), loss of excitation (40), negative
+  sequence (46), thermal (49), instantaneous and time overcurrent (50, 51) and their earth-fault forms (50N, 51N),
+  voltage-restrained overcurrent (51V), overvoltage (59), earth fault (64), directional overcurrent (67), under- and
+  over-frequency (81U, 81O), rate of change of frequency, differential (87) and lockout (86); inverse-time curves of IEC
+  60255-151 (standard, very, extremely and long-time inverse) and IEEE C37.112; earth-leakage relays on core-balance
+  transformers.
+- **Parameters:** functions enabled; settings for each (pickup, curve, time multiplier, definite time); CT and VT
+  ratios; trip and alarm outputs; details (optional): every setting, entered from a protection study.
+- **Stretch and snap:** settings stretch within each function's range; curves snap to the standard families.
+- **Presets (8):** generator relay (27, 32, 40, 46, 51V, 59, 81), feeder overcurrent and earth fault (50/51,
+  50N/51N), transformer relay (50/51, 64, 87), sync check (25), mains decoupling relay (27, 59, 81 and rate of change of
+  frequency), earth-leakage relay with core-balance CT, simple overcurrent relay (small set), lockout relay (86).
+- **Options:** event and disturbance recorder; bus interface (`D-485`, `D-ETH`).
+- **Interfaces:** `E-TERM`; `instrument_transformer` inputs; trip outputs wired to breakers' shunt trips.
+- **Simulation:** measures only through placed transformers and trips breakers only by wire; its curves give real
+  discrimination, so with grading margins of about 0.3 to 0.4 s the device nearest a fault clears it first, and wrong
+  settings trip the whole site or fail to protect; a saturating CT under-reads a heavy fault. Source: Blackburn and
+  Domin, *Protective Relaying: Principles and Applications* (CRC Press, 4th edition, 2014).
+- **Look:** panel-mounted relay with a display, LEDs and keys.
+- **Use:** settings entered on its keys; tested by injecting current with a test set.
+- **Vehicles:** G250, G1M, W.
+- **Phase:** 5 A.
 
 ### `instrument_transformer`: current and voltage transformer
 
@@ -110,7 +123,8 @@ The first game's `genset_200_*`, `genset_1250_*` and `loadbank_300_*` parts beco
   classes) and voltage transformers for metering and protection.
 - **Parameters:** type; ratio; class; burden; aperture.
 - **Stretch and snap:** ratio snaps to the series; aperture to the conductor.
-- **Presets (8):** 400/5 A ring, 2,000/5 A bar, 1,600/1 A protection, 11 kV/110 V VT.
+- **Presets (9):** 400/5 A ring, 2,000/5 A bar, 1,600/1 A protection, core-balance CT for earth leakage, 11 kV/110 V
+  VT.
 - **Options:** none.
 - **Interfaces:** around a conductor or busbar; `E-TERM` secondary.
 - **Simulation:** ratio with saturation at fault currents (protection class holds accuracy to its limit factor); an
@@ -132,7 +146,7 @@ The first game's `genset_200_*`, `genset_1250_*` and `loadbank_300_*` parts beco
 - **Simulation:** reads what it measures, with its accuracy class.
 - **Look:** segment or graphic display in the shared typeface.
 - **Use:** read by the person.
-- **Vehicles:** G20, G250, G1M, W.
+- **Vehicles:** G20, G250, G1M, MK, W.
 - **Phase:** 5 B.
 
 ### `plug_socket_mains`: mains plug and socket
@@ -150,7 +164,7 @@ The first game's `genset_200_*`, `genset_1250_*` and `loadbank_300_*` parts beco
   or phase position refuses (`connections.md`).
 - **Look:** standard colours (blue 230 V, red 400 V), single-pole connectors coloured per IEC 60445.
 - **Use:** plugged by the person; locking rings turned.
-- **Vehicles:** G20, G250, G1M, W.
+- **Vehicles:** G20, G250, G1M, MK, W.
 - **Phase:** 5 A.
 
 ### `resistor_grid`: resistor grid
@@ -195,5 +209,83 @@ The first game's `genset_200_*`, `genset_1250_*` and `loadbank_300_*` parts beco
 - **Simulation:** clamps lightning surges (17.6a: lightning strikes and does damage); wears out with each surge.
 - **Look:** DIN module with a status window.
 - **Use:** cartridge replaced when the window shows red.
-- **Vehicles:** G1M, W.
+- **Vehicles:** G1M, MK, W.
 - **Phase:** 7 B.
+
+### `synchroniser`: synchroscope and synchroniser
+
+- **Covers:** the devices that bring a generator into step with a live busbar before its breaker closes: synchroscopes
+  (a rotating pointer or LED ring showing phase difference and slip), synchronising lamp sets (dark and bright lamp
+  methods), double voltmeters and frequency meters, automatic synchronisers that bias the governor and the voltage
+  regulator until voltage, frequency and phase match and then close the breaker, and sync-check relays (25) that allow
+  a close only inside the window.
+- **Parameters:** type; window (voltage within about 5 %, slip within about 0.1 to 0.3 Hz, phase within about 10 to
+  20°, by the machine's rating as IEEE 1547 sets them); breaker closing-time compensation; outputs (raise and lower
+  contacts or analogue bias to the governor and regulator, the close command); details (optional): the window's
+  settings, breaker closing time, dead-bus closing.
+- **Stretch and snap:** settings stretch within range; panel instruments snap to the 96 mm and 72 mm cut-outs.
+- **Presets (5):** synchroscope 96 mm, synchronising lamps (dark method), double voltmeter and frequency meter,
+  automatic synchroniser, sync-check relay.
+- **Options:** dead-bus closing for the first set onto a dead bar; a check-synchronising interlock in the breaker's
+  closing circuit.
+- **Interfaces:** `E-TERM` voltage inputs from both sides of the breaker (through `instrument_transformer`s); outputs
+  wired to the breaker's closing coil and the set's governor and regulator.
+- **Simulation:** compares the two phasors from the network solver; slip shows as the pointer turning; a close out of
+  phase (by hand, past the relay) gives the real current and torque shock: the breaker may trip, the coupling and shaft
+  take the transient torque, and the machine can slip a pole. Source: Kundur, *Power System Stability and Control*
+  (McGraw-Hill, 1994).
+- **Look:** a synchroscope pointer creeping toward twelve o'clock, lamps darkening together.
+- **Use:** the person trims speed and voltage with the panel switches and closes at the top of the dial, or switches
+  the automatic synchroniser on.
+- **Vehicles:** G250, G1M, W.
+- **Phase:** 5 A.
+
+### `power_controller`: generator and power control module
+
+- **Covers:** dedicated AC control modules with metering inputs: generating set controllers (start, stop, protection,
+  engine and alternator metering), automatic mains-failure controllers, load-share and synchronising controllers for
+  sets in parallel (droop, or isochronous sharing over analogue share lines or a bus), transfer switch controllers,
+  power management controllers (starting and stopping sets by load, shedding load), power factor regulators for
+  capacitor banks, load bank controllers, and governor speed control units. Each runs its own functions and accepts a
+  player's program on top (plan, 6.4).
+- **Parameters:** function; AC inputs (three-phase voltage on one or two sides, three or four CTs at 1 or 5 A); engine
+  inputs (magnetic pickup, oil and temperature senders, SAE J1939 over `D-CAN`); outputs (fuel, crank, breaker open and
+  close, governor and regulator bias, step relays); bus ports; display (built in, or a placed `screen`); details
+  (optional): protection settings, droop, ramp rates, step timings.
+- **Stretch and snap:** sizes snap to panel cut-outs; input and output counts to the module's expansion steps.
+- **Presets (8):** small set controller (auto start), mains-failure controller, set controller with synchronising and
+  load sharing, power management controller (several sets), transfer switch controller, power factor regulator 12
+  steps, speed control unit, load bank controller.
+- **Options:** event log; remote monitoring over `D-ETH`; expansion I/O.
+- **Interfaces:** `E-TERM` voltage and CT inputs; `E-CONN`; `D-CAN`, `D-485`; panel cut-out `M-BOLT`.
+- **Simulation:** measures only through its placed transformers and senders; sets share load by droop (each set's
+  frequency falls with its load, so sets of unequal droop share unequally) or isochronously over the share lines (a
+  broken share line makes the sets hunt, and one takes all the load); reverse power and the other protections trip by
+  their curves; it runs its program at its tick rate as any `controller` does.
+- **Look:** panel module with a graphic display and keys, terminals on the back.
+- **Use:** settings entered on its keys; sets started and stopped from its buttons.
+- **Vehicles:** G20, G250, G1M, W.
+- **Phase:** 5 A.
+
+### `capacitor_power`: power capacitor
+
+- **Covers:** power factor correction capacitors (IEC 60831-1, self-healing metallised film, 1 to 50 kvar a unit at 400
+  to 525 V) with discharge resistors, built into automatic banks with capacitor-duty contactors (`contactor`),
+  detuning reactors (`reactor_inductive`) and a regulator (`power_controller`); and motor run and start capacitors for
+  single-phase motors (run 2 to 80 µF, start 50 to 600 µF).
+- **Parameters:** type; rated kvar and voltage (or µF); connection (delta or star); detuning (7 % or 14 %); details
+  (optional): rated kvar at 50 Hz, rated voltage, inrush limit.
+- **Stretch and snap:** ratings snap to the series; a bank grows in whole steps.
+- **Presets (7):** 5 kvar 400 V unit, 25 kvar unit, 50 kvar unit, automatic bank 100 kvar in six steps, detuned 7 % step
+  25 kvar, motor run 20 µF, motor start 200 µF.
+- **Options:** discharge resistor; over-pressure disconnector; cabinet fan.
+- **Interfaces:** `E-TERM`; `E-STUD` on large units; `M-BOLT`.
+- **Simulation:** reactive power from its capacitance and voltage (Q = V²ωC), so the power factor improves upstream of
+  where it is connected; switching a step without pre-charge resistors welds contactor tips; harmonics from drives
+  resonate with an undetuned bank and overheat it; it loses capacitance with heat and over-voltage; a charged
+  capacitor stays dangerous until its resistor drains it; a bank left switched in on a lightly loaded generator gives
+  a leading power factor and over-excites the set.
+- **Look:** cylindrical cans in a ventilated cabinet with step contactors and a regulator on the door.
+- **Use:** steps checked with a clamp meter; capacitance measured with the `multimeter`.
+- **Vehicles:** MK, W.
+- **Phase:** 5 B.

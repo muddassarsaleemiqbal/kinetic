@@ -30,7 +30,7 @@ cranes), EN 13001 (crane design), EN 474 (earth-moving machinery) and the rope a
   beyond its rated chart; the load chart comes from the simulated structure, not from a table.
 - **Look:** painted boxes with section numbers, slide pads, rope over the head sheaves, wear on pads.
 - **Use:** extended by `cylinder_hydraulic` and rope systems; checked against the load moment limiter on `screen`.
-- **Vehicles:** CR (boom, outriggers), W (port cranes).
+- **Vehicles:** CR (boom, outriggers), BH, TH, W (port cranes).
 - **Phase:** 5 A.
 
 ### `winch_drum`: winch and drum
@@ -91,7 +91,7 @@ cranes), EN 13001 (crane design), EN 474 (earth-moving machinery) and the rope a
   angle; stretched links show overload; wear at link contacts.
 - **Look:** links with grade marks.
 - **Use:** measured with a gauge; discarded at 10% wear or stretch.
-- **Vehicles:** CR, BT, TL, W.
+- **Vehicles:** CR, BT, TL, TH, W.
 - **Phase:** 5 B.
 
 ### `sheave`: sheave
@@ -109,7 +109,7 @@ cranes), EN 13001 (crane design), EN 474 (earth-moving machinery) and the rope a
   bearings wear grooves.
 - **Look:** turning sheave, rope in the groove, guard.
 - **Use:** greased; groove gauged.
-- **Vehicles:** CR, BT, PU (snatch block), W.
+- **Vehicles:** CR, BT, PU (snatch block), TH, W.
 - **Phase:** 5 A.
 
 ### `hook`: hook
@@ -126,7 +126,7 @@ cranes), EN 13001 (crane design), EN 474 (earth-moving machinery) and the rope a
   swivel spin.
 - **Look:** forged hook with WLL marking in our style, yellow latch.
 - **Use:** inspected for opening and cracks.
-- **Vehicles:** CR, PU, TL, W.
+- **Vehicles:** CR, PU, TL, TH, W.
 - **Phase:** 5 A.
 
 ### `rigging_hardware`: rigging hardware
@@ -171,19 +171,21 @@ cranes), EN 13001 (crane design), EN 474 (earth-moving machinery) and the rope a
 - **Simulation:** spreads load by area; sinks in soft ground by terramechanics; a pad on a void fails.
 - **Look:** float with rim, scuffed mats.
 - **Use:** placed by the person before setting up.
-- **Vehicles:** CR, EX (dozer blade), PU (chocks), W.
+- **Vehicles:** CR, EX (dozer blade), PU (chocks), BH, TH, W.
 - **Phase:** 5 A.
 
 ### `bucket`: bucket
 
-- **Covers:** excavator buckets (digging, trenching, ditching, tilting, riddle; 0.1 to 3 m³), loader buckets (general
-  purpose, high tip), skeleton buckets.
+- **Covers:** excavator and backhoe buckets (digging, trenching, ditching, tilting, riddle; 0.1 to 3 m³, rated to ISO
+  7451), loader buckets (general purpose, rock, light material and high tip, 0.3 to 6 m³ rated to ISO 7546), 4-in-1
+  multipurpose loader buckets (a clamshell front opened by its own cylinders), skeleton buckets.
 - **Parameters:** width; capacity (SAE J296 / ISO 7451 rated heaped); profile; wall and cutting edge thickness;
   hanger (pin pattern for direct mounting or a quick coupler wedge pattern); teeth (`ground_engaging_tool`).
 - **Stretch and snap:** width and profile stretch freely; capacity follows; the hanger snaps to the machine's pin
   pattern (pin diameter, centres, ear width).
-- **Presets (8):** 20 t excavator digging bucket 1,000 mm 0.9 m³, trenching 600 mm, ditching 2,000 mm, tilt bucket,
-  riddle bucket, loader bucket 2.5 m³.
+- **Presets (11):** 20 t excavator digging bucket 1,000 mm 0.9 m³, trenching 600 mm, ditching 2,000 mm, tilt bucket,
+  riddle bucket, backhoe bucket 600 mm, loader bucket 2.5 m³, wheel loader general-purpose bucket 3.0 m³, 4-in-1
+  backhoe loader bucket 1.0 m³, tractor front loader bucket 2.0 m.
 - **Options:** side cutters; wear strips; wear plate liners (400 to 500 HBW).
 - **Interfaces:** offers the hanger: `M-PIN` pattern for direct pinning or the coupler wedge for `quick_coupler`;
   accepts `ground_engaging_tool` on its edge.
@@ -191,7 +193,7 @@ cranes), EN 13001 (crane design), EN 474 (earth-moving machinery) and the rope a
   fill and spill of soil particles; wear of edge and teeth; overloading cracks the shell.
 - **Look:** welded bucket with real thickness, worn edge and teeth, soil inside.
 - **Use:** dig, carry, dump.
-- **Vehicles:** EX, W.
+- **Vehicles:** EX, FT, BH, WL, TH, W.
 - **Phase:** 5 A.
 
 ### `ground_engaging_tool`: teeth and cutting edges
@@ -211,53 +213,59 @@ cranes), EN 13001 (crane design), EN 474 (earth-moving machinery) and the rope a
   shock; a worn-through adapter loses its tooth.
 - **Look:** cast teeth with wear blunting.
 - **Use:** knocked off and on with pins.
-- **Vehicles:** EX.
+- **Vehicles:** EX, BH, WL, DZ.
 - **Phase:** 5 B.
 
 ### `blade`: dozer blade
 
-- **Covers:** dozer blades on excavators and dozers, snow ploughs (straight, V, angle), grader blades.
+- **Covers:** dozer blades on excavators and crawler dozers (straight, semi-universal, universal and
+  power-angle-tilt, with capacities rated to SAE J1265), snow ploughs (straight, V, angle), grader blades.
 - **Parameters:** width; height; curvature; mounting (push frame with lift cylinder pins); edge.
 - **Stretch and snap:** width, height and curvature stretch freely; pins snap.
-- **Presets (5):** 20 t excavator dozer blade 2,500 mm, snow plough 2.4 m, V plough.
+- **Presets (7):** 20 t excavator dozer blade 2,500 mm, semi-universal blade 4 m³ (20 t dozer), straight
+  power-angle-tilt blade (dozer), snow plough 2.4 m, V plough.
 - **Options:** float mode (a valve mode on `valve_directional`).
 - **Interfaces:** `M-PIN` to its arms; accepts `ground_engaging_tool` edges.
 - **Simulation:** soil or snow pushing (terramechanics); stabilises when lowered as a jack.
 - **Look:** curved mouldboard with a worn edge.
 - **Use:** lowered and pushed.
-- **Vehicles:** EX, PU (plough option), W.
-- **Phase:** 5 B.
+- **Vehicles:** EX, PU (plough option), DZ, W.
+- **Phase:** 5 A.
 
 ### `forks`: forks
 
 - **Covers:** fork arms and carriages for forklifts, telehandlers and excavator pallet forks (ISO 2328 carriage
-  classes).
+  classes), and bale spikes for loaders.
 - **Parameters:** length; section; carriage class; rating.
 - **Stretch and snap:** length free; section and class snap.
-- **Presets (4):** class II forks 1,200 mm, excavator pallet forks 2 t.
+- **Presets (6):** class II forks 1,200 mm, telehandler carriage with forks 1,200 × 125 × 50 mm (4 t), excavator pallet
+  forks 2 t, bale spike pair.
 - **Options:** fork positioner.
 - **Interfaces:** carriage hooks to ISO 2328 classes; or the coupler pattern.
 - **Simulation:** bending; loads slide off when tilted.
 - **Look:** tapered forks.
 - **Use:** pallets lifted.
-- **Vehicles:** EX, W.
-- **Phase:** 6 C.
+- **Vehicles:** EX, FT, WL, TH, W.
+- **Phase:** 5 A.
 
 ### `quick_coupler`: attachment quick coupler
 
 - **Covers:** excavator couplers (pin-grabber and wedge types; hydraulic with a safety lock to EN 474-1 annex), tilt
-  rotators (as a sub-assembly of a coupler, slewing ring, motor and cylinders).
+  rotators (as a sub-assembly of a coupler, slewing ring, motor and cylinders), and loader couplers: wheel loader
+  hook-and-pin couplers (ISO 23727), skid-steer plates (ISO 24410), tractor front loader carriers, and telehandler boom
+  heads with their carriage locks.
 - **Parameters:** machine pin pattern (upper side, to the stick and link); attachment pattern (lower side); locking
   (mechanical, hydraulic with lock valve); hydraulic pass-through.
 - **Stretch and snap:** patterns snap to pin diameter, centres and ear widths for the machine class.
-- **Presets (4):** 20 t hydraulic pin-grabber, 20 t wedge coupler, 3 t mechanical coupler.
+- **Presets (8):** 20 t hydraulic pin-grabber, 20 t wedge coupler, 3 t mechanical coupler, backhoe rear coupler,
+  wheel loader hydraulic coupler, skid-steer plate, tractor front loader carrier, telehandler carriage lock.
 - **Options:** automatic hydraulic connection of attachment services.
 - **Interfaces:** accepts the machine's `M-PIN` pattern; offers the attachment pattern; `F-PORT` lock line.
 - **Simulation:** locking state (an unlocked coupler drops the bucket: the real hazard the safety lock prevents); wear
   play in pins.
 - **Look:** coupler with locking pin indicator.
 - **Use:** attachment changed from the seat.
-- **Vehicles:** EX.
+- **Vehicles:** EX, FT, BH, WL, TH.
 - **Phase:** 5 A.
 
 ### `grapple_clamshell`: grapple and clamshell
@@ -285,7 +293,7 @@ cranes), EN 13001 (crane design), EN 474 (earth-moving machinery) and the rope a
 - **Simulation:** impacts fracture rock and concrete by energy; blank firing damages it; heat in the oil.
 - **Look:** box housing with the tool pounding.
 - **Use:** breaking.
-- **Vehicles:** EX.
+- **Vehicles:** EX, BH.
 - **Phase:** 6 C.
 
 ### `lifting_magnet`: lifting magnet
@@ -317,5 +325,5 @@ cranes), EN 13001 (crane design), EN 474 (earth-moving machinery) and the rope a
   sits on its spigots and lifts off them only if a twist-lock is left open.
 - **Look:** coloured webbing with ratchets.
 - **Use:** tightened by the person.
-- **Vehicles:** PU, TL, CR, TR (container wagon), W.
+- **Vehicles:** PU, TL, CR, TR (container wagon), MK, W.
 - **Phase:** 5 A.

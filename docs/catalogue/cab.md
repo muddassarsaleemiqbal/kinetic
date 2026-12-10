@@ -110,5 +110,5 @@ belt, and sees out only through placed glazing. Controls are in `controls.md`; h
 - **Simulation:** mass; loads on racks; items carried in bins move.
 - **Look:** in the design language.
 - **Use:** used by the person.
-- **Vehicles:** PU, SUV, SC, CR, EX, HE, LA, BT, TR (coach).
+- **Vehicles:** PU, SUV, SC, CR, EX, HE, LA, BT, TR (coach), FT.
 - **Phase:** 2 B.

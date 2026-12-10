@@ -8,8 +8,8 @@ backlash and losses (17.6a), and each is drawn turning at its simulated angle, w
 There is one gearbox family per mechanical principle, not one per vehicle. The first game's 17 fixed gearboxes
 (`gearbox_crane`, `gearbox_truck`, `gearbox_sport`, `gearbox_manual_truck`...) become presets of the stepped gearbox
 families, with the gear count and every ratio dialled in. The gearboxes are in `gearboxes.md`; this file holds the
-clutches and converters, their actuators, the differentials, shafts, joints, couplings, PTOs, retarders, gears, belts
-and chains.
+clutches and converters, their actuators, the differentials, shafts, joints, couplings, retarders, gears, belts and
+chains. Power take-offs, PTO shafts and torque limiters have their own page, `pto.md`.
 
 ## Clutches and converters
 
@@ -30,7 +30,7 @@ and chains.
   springs isolate torsional vibration and wear out; ring gear teeth wear where starters always engage.
 - **Look:** machined clutch face, ring gear teeth, balance drillings.
 - **Use:** changed with the clutch.
-- **Vehicles:** PU, SUV, SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR.
+- **Vehicles:** PU, SUV, SC, HE, LA, BT, G20, G250, G1M, CR, EX, TR, FT.
 - **Phase:** 2 A.
 
 ### `clutch_friction`: dry friction clutch
@@ -60,7 +60,8 @@ and chains.
   burning; wear thinning the facings (on a manual cover the bite point moves; a self-adjusting cover holds it until the
   adjuster runs out); judder from contamination; a clutch brake (on `gearbox_compound`) loads the release bearing at the
   end of the pedal's travel.
-- **Look:** diaphragm fingers, damper springs and lining rivets in cutaway, the release bearing moving with its actuator.
+- **Look:** diaphragm fingers, damper springs and lining rivets in cutaway, the release bearing moving with its
+  actuator.
 - **Use:** pedal free play or the wear indicator checked; replaced when it slips.
 - **Vehicles:** SC (manual option), CR (behind the converter as the separating clutch), HE (belt-drive engagement).
 - **Phase:** 2 B.
@@ -103,23 +104,24 @@ and chains.
 - **Simulation:** torque from apply pressure, drag torque when open (oil viscosity, cold mornings), heat into oil.
 - **Look:** plate stack and piston in cutaway.
 - **Use:** none by hand: inside a housing.
-- **Vehicles:** SUV, PU (transfer case option), CR, EX (PTO).
+- **Vehicles:** SUV, PU (transfer case option), CR, EX (PTO), FT, BH.
 - **Phase:** 2 B.
 
 ### `clutch_overrunning`: freewheel
 
 - **Covers:** sprag and roller one-way clutches, helicopter freewheel units, starter overrunning clutches, bicycle-
-  style ratchets.
-- **Parameters:** type; torque rating; size.
-- **Stretch and snap:** sized by torque rating.
-- **Presets (4):** helicopter freewheel, sprag 500 N·m, roller clutch.
+  style ratchets, and PTO overrunning couplers (a ratchet freewheel at the implement end of a PTO shaft, so a heavy
+  rotor cannot drive the tractor when its PTO brakes).
+- **Parameters:** type; torque rating; size; for PTO couplers, the ISO 500 stub and the shaft series.
+- **Stretch and snap:** sized by torque rating; PTO couplers snap to the stub and shaft series.
+- **Presets (5):** helicopter freewheel, sprag 500 N·m, roller clutch, PTO overrunning coupler (mower or baler).
 - **Options:** lockable (backstop).
 - **Interfaces:** `M-SPLINE` both sides.
-- **Simulation:** drives one way, freewheels the other (the rotor keeps turning when the engine stops: autorotation);
-  sprags wear and slip.
+- **Simulation:** drives one way, freewheels the other (the rotor keeps turning when the engine stops: autorotation;
+  a mower's discs run down on their own after the PTO stops instead of pushing the tractor); sprags wear and slip.
 - **Look:** sprag elements in cutaway.
 - **Use:** inspected at overhaul.
-- **Vehicles:** HE.
+- **Vehicles:** HE, FI.
 - **Phase:** 5 A.
 
 ### `torque_converter`: torque converter
@@ -139,7 +141,7 @@ and chains.
   oil at stall (long stalls cook the oil); lock-up clutch slip.
 - **Look:** pump, turbine and stator blades in cutaway.
 - **Use:** none by hand.
-- **Vehicles:** PU, CR, TR (hydrodynamic option).
+- **Vehicles:** PU, CR, TR (hydrodynamic option), BH, WL, AD.
 - **Phase:** 2 A.
 
 ## Differentials
@@ -163,7 +165,7 @@ and chains.
   loss; whine from wear; teeth break when a locked axle shocks; overheating when oil is low.
 - **Look:** cutaway showing spider gears turning when wheels differ in speed; ribbed cover with filler plug.
 - **Use:** oil changed; lockers engaged from the cab.
-- **Vehicles:** PU, SUV, SC, CR.
+- **Vehicles:** PU, SUV, SC, CR, FT, BH, WL, AD, TH.
 - **Phase:** 2 A.
 
 ## Shafts and joints
@@ -188,7 +190,7 @@ and chains.
   between them, and its support bearings wear and hum.
 - **Look:** balancing weights welded on, grease points, rotation visible.
 - **Use:** joints greased; balance weights checked.
-- **Vehicles:** PU, SUV, SC, HE, BT, CR, TR, G20, G250, G1M (couplings).
+- **Vehicles:** PU, SUV, SC, HE, BT, CR, TR, G20, G250, G1M (couplings), FT, BH, WL, AD, TH.
 - **Phase:** 2 A.
 
 ### `universal_joint`: universal joint
@@ -205,7 +207,7 @@ and chains.
   solver shows); needle bearings wear and clunk.
 - **Look:** cross with bearing caps and circlips, grease nipple.
 - **Use:** greased; replaced when it clunks.
-- **Vehicles:** PU, CR, BT, TR, and steering columns.
+- **Vehicles:** PU, CR, BT, TR, FT, BH, WL, AD, and steering columns.
 - **Phase:** 2 A.
 
 ### `cv_joint`: constant-velocity joint
@@ -237,23 +239,7 @@ and chains.
   fatigues; misalignment wears it.
 - **Look:** rubber elements between flanges, bolts.
 - **Use:** inspected for cracks.
-- **Vehicles:** G20, G250, G1M, HE, EX (pump drive), TR.
-- **Phase:** 5 A.
-
-### `pto`: power take-off
-
-- **Covers:** gearbox-mounted PTOs (SAE J704 six- and eight-bolt), engine front and rear PTOs, split-shaft PTOs, and
-  agricultural PTO stubs (ISO 500).
-- **Parameters:** type; ratio; output (SAE J744 pump flange, flange, ISO 500 stub); engagement (air, electric,
-  hydraulic, manual); torque rating.
-- **Stretch and snap:** sized by torque; ratio from tooth counts; flanges snap to standards.
-- **Presets (5):** six-bolt gearbox PTO with SAE B pump flange, engine rear PTO, split-shaft PTO, ISO 500 type 1.
-- **Options:** overspeed protection in its controller.
-- **Interfaces:** `M-FLANGE` to aperture; output as chosen; `F-AIR` or `E-CONN` engagement.
-- **Simulation:** gears engaged by its actuator only; damages gears when engaged moving.
-- **Look:** small gear housing with engagement cylinder.
-- **Use:** engaged from the cab.
-- **Vehicles:** CR (pump drives on the excavator are the engine's own pads).
+- **Vehicles:** G20, G250, G1M, HE, EX (pump drive), TR, FT, CP.
 - **Phase:** 5 A.
 
 ### `retarder`: retarder
@@ -268,7 +254,7 @@ and chains.
 - **Simulation:** torque from fill or excitation, heat into the cooling system (fades when the coolant is hot).
 - **Look:** ribbed housing, glowing rotor in cutaway at load (eddy current).
 - **Use:** stalk-controlled through a controller.
-- **Vehicles:** CR.
+- **Vehicles:** CR, AD.
 - **Phase:** 5 B.
 
 ## Gears, belts and chains
@@ -311,20 +297,20 @@ and chains.
   cracks; snaps and stops everything it drove.
 - **Look:** belt running at its speed, ribs visible, tensioner arm moving with load.
 - **Use:** tension checked; belt changed by releasing the tensioner.
-- **Vehicles:** PU, SUV, SC, HE, LA (alternator), BT, G20, G250, G1M, CR, EX, TR.
+- **Vehicles:** PU, SUV, SC, HE, LA (alternator), BT, G20, G250, G1M, CR, EX, TR, FI, MK.
 - **Phase:** 2 A.
 
 ### `chain_drive`: chain drive
 
 - **Covers:** roller chain drives (ISO 606), silent chains (transfer cases, camshafts), timing chains, with sprockets
-  and tensioners.
+  and tensioners; and leaf chains (ISO 4347) over sheaves for telescopic boom and mast extension.
 - **Parameters:** chain number; strands; sprocket teeth; centres; tensioner.
 - **Stretch and snap:** centres stretch freely and the link count follows (even counts preferred); teeth whole.
-- **Presets (6):** 08B simplex, 16B duplex, transfer case silent chain, timing chain.
+- **Presets (7):** 08B simplex, 16B duplex, transfer case silent chain, timing chain, leaf chain for boom extension.
 - **Options:** oiler; guard.
 - **Interfaces:** `M-CHAIN`.
 - **Simulation:** ratio coupling with polygon effect; stretch with wear; jumps teeth when slack; snaps.
 - **Look:** links articulating around sprockets.
 - **Use:** tension adjusted; lubricated.
-- **Vehicles:** PU (transfer case), players' builds.
+- **Vehicles:** PU (transfer case), FI, TH, players' builds.
 - **Phase:** 2 B.

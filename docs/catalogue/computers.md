@@ -10,8 +10,10 @@ one programmable controller family: the first game's 47 controller parts (`engin
 ### `controller`: programmable controller
 
 - **Covers:** every electronic control unit that runs a Luau program: engine, gearbox, body, brake, battery management,
-  generator set, crane load moment, excavator, flight and autopilot controllers, and players' own computers; from a
-  palm-sized 12-pin module to a 154-pin cast housing.
+  generator set, crane load moment, excavator, flight and autopilot controllers, tractor and implement controllers
+  on ISOBUS (ISO 11783), and players' own computers; from a palm-sized 12-pin module to a 154-pin cast housing; and
+  DIN-rail logic controllers with plug-on I/O modules (24 V DC inputs and outputs to IEC 61131-2, relay outputs, 4 to
+  20 mA) for control panels.
 - **Parameters:**
   - inputs: analogue (0 to 5 V, 0 to 10 V, 4 to 20 mA, resistive) with their converter resolution (10 to 16 bit);
     digital; frequency (for speed sensors);
@@ -21,9 +23,10 @@ one programmable controller family: the first game's 47 controller parts (`engin
   - supply (9 to 32 V) and standby draw; housing (sealed cast aluminium or plastic, IP67).
 - **Stretch and snap:** pin counts and housing sizes grow together in real steps (the connector series); performance
   class snaps to a few classes so budgets stay comparable.
-- **Presets (12):** engine controller (Pickup diesel), gearbox controller, body controller, brake controller (in the
+- **Presets (15):** engine controller (Pickup diesel), gearbox controller, body controller, brake controller (in the
   modulator), battery management controller, genset controller with screen, crane load moment controller, excavator
-  main controller, autopilot, small 12-pin general controller.
+  main controller, tractor hitch and transmission controller, implement controller (ISOBUS), autopilot, small 12-pin
+  general controller, DIN-rail logic controller with 12 I/O, DIN-rail I/O expansion module.
 - **Options:** integrated screen and keys (`screen`); real-time clock (the game's time, never the wall clock);
   watchdog output.
 - **Interfaces:** `E-CONN` headers; `M-BOLT` mounting; earth stud.
@@ -86,7 +89,7 @@ one programmable controller family: the first game's 47 controller parts (`engin
   dirt and gap give real errors.
 - **Look:** sensor head facing a toothed ring.
 - **Use:** cleaned and gapped.
-- **Vehicles:** PU, SUV, SC, HE, CR, EX, TR.
+- **Vehicles:** PU, SUV, SC, HE, CR, EX, TR, FT, DZ.
 - **Phase:** 2 A.
 
 ### `sensor_pressure`: pressure sensor and switch
@@ -152,7 +155,7 @@ one programmable controller family: the first game's 47 controller parts (`engin
 - **Simulation:** reads real flow with contamination drift (a dirty air mass sensor under-reads).
 - **Look:** sensor in a duct section.
 - **Use:** cleaned or replaced.
-- **Vehicles:** PU, SUV, SC, LA, G1M.
+- **Vehicles:** PU, SUV, SC, LA, G1M, FI, WL.
 - **Phase:** 2 A.
 
 ### `sensor_gas`: gas and exhaust sensor
@@ -198,22 +201,24 @@ one programmable controller family: the first game's 47 controller parts (`engin
 - **Simulation:** reads the solver's force through the part with its accuracy and temperature drift.
 - **Look:** pin with cable gland.
 - **Use:** calibrated.
-- **Vehicles:** CR, EX (option), W.
+- **Vehicles:** CR, EX (option), FT, TH, W.
 - **Phase:** 5 A.
 
 ### `sensor_electrical`: electrical sensor
 
 - **Covers:** current sensors (shunts, Hall), battery sensors on the negative terminal, voltage dividers, insulation
-  monitoring devices (IEC 61557-8) for high-voltage and IT systems, earth leakage sensors.
+  monitoring devices (IEC 61557-8) for high-voltage and IT systems, earth leakage sensors, and battery monitors (a
+  shunt with a coulomb-counting display that shows state of charge, current and time remaining).
 - **Parameters:** type; range; output.
 - **Stretch and snap:** range snaps to the series.
-- **Presets (6):** battery sensor (LIN), 500 A shunt, Hall 200 A, insulation monitor, residual current sensor.
+- **Presets (7):** battery sensor (LIN), 500 A shunt, battery monitor with 500 A shunt, Hall 200 A, insulation monitor,
+  residual current sensor.
 - **Options:** none.
 - **Interfaces:** `E-STUD` or around a conductor; `E-CONN`.
 - **Simulation:** reads the network's real current or insulation resistance.
 - **Look:** shunt block or ring.
 - **Use:** fitted on cables.
-- **Vehicles:** PU, SUV, SC, G1M, TR.
+- **Vehicles:** PU, SUV, SC, G1M, TR, MK.
 - **Phase:** 2 B.
 
 ### `sensor_presence`: switch sensor
@@ -245,7 +250,7 @@ one programmable controller family: the first game's 47 controller parts (`engin
 - **Simulation:** sees what the world's geometry presents to it, with mud, snow and rain blinding it.
 - **Look:** painted ultrasonic discs, radar behind a plain panel.
 - **Use:** cleaned.
-- **Vehicles:** PU, SUV, SC, HE (option).
+- **Vehicles:** PU, SUV, SC, HE (option), FT, FI.
 - **Phase:** 2 B.
 
 ### `sensor_air_data`: air data and weather sensor
@@ -276,7 +281,7 @@ one programmable controller family: the first game's 47 controller parts (`engin
 - **Simulation:** position with real error, lost under cover and in tunnels and valleys, multipath near buildings.
 - **Look:** puck antenna on the roof.
 - **Use:** none.
-- **Vehicles:** SUV, LA, HE, BT, EX (option).
+- **Vehicles:** SUV, LA, HE, BT, EX (option), FT, FI.
 - **Phase:** 5 B.
 
 ## Cameras and radios
@@ -295,7 +300,7 @@ one programmable controller family: the first game's 47 controller parts (`engin
   water on the lens blur it; low light adds noise; shown only where a screen's program displays it.
 - **Look:** small housing with lens.
 - **Use:** lens cleaned.
-- **Vehicles:** PU, SUV, SC, CR, EX, TR, W.
+- **Vehicles:** PU, SUV, SC, CR, EX, TR, WL, AD, W.
 - **Phase:** 2 B.
 
 ### `radio`: radio
@@ -312,7 +317,7 @@ one programmable controller family: the first game's 47 controller parts (`engin
 - **Simulation:** range from power, antenna and terrain shadow; noise and squelch; radio traffic from the living world.
 - **Look:** panel radio with display in the shared typeface.
 - **Use:** tuned and keyed by the person.
-- **Vehicles:** PU, SUV, SC, HE, LA, BT, CR, EX, TR.
+- **Vehicles:** PU, SUV, SC, HE, LA, BT, CR, EX, TR, FT.
 - **Phase:** 5 B.
 
 ### `antenna`: antenna

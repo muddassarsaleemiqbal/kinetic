@@ -155,7 +155,24 @@ marked *(check)* are ones where the exact clause or table must be confirmed.
 
 Defined in `towing.md` and `rail.md`: 50 mm tow balls (ISO 1103), drawbar eyes and jaw couplings, 2 in and 3.5 in
 fifth-wheel king pins (ISO 337, ISO 4086), rail screw couplings and buffers, and automatic knuckle couplers. Each
-mates only with its counterpart and carries its rated D-value (towing) or proof load (rail).
+mates only with its counterpart and carries its rated D-value (towing) or proof load (rail). Tractor drawbar hitches
+follow the ISO 6489 series and the 80 mm ball coupling ISO 24347.
+
+### 2.12 Three-point linkage (`M-HITCH`)
+
+- **Rear linkages** to ISO 730: an implement's two lower hitch pins and one upper pin mate with a tractor's lower links
+  and top link of the same category. The categories, with their upper and lower pin diameters and lower-hitch spread
+  *(check against ISO 730)*:
+  - category 1: 19.0 and 22.4 mm, 683 mm (tractors to about 48 kW);
+  - category 2: 25.5 and 28.7 mm, 825 mm (to about 92 kW);
+  - category 3: 31.75 and 37.4 mm, 965 mm (about 80 to 185 kW);
+  - category 4: 45.0 and 51.0 mm, 1,166 mm (above about 150 kW);
+  - the narrow categories 1N to 4N keep their category's pins on the spread of the category below.
+- **Front linkages** to ISO 8759-2; **quick-attach hooks** to ISO 11001 take implements with the matching balls.
+- **Mating:** pins and balls of the same category mate; a lower category's ball on a higher category's pin needs a
+  sleeve, which is a real adapter part; a lower link hook refuses a ball of another category.
+- **PTO and services** are separate connections: the ISO 500 stub (2.3), hydraulic couplers (`F-QC`, ISO 5675) and the
+  implement's sockets (`E-TRL`).
 
 ## 3. Electrical
 
@@ -193,9 +210,11 @@ mates only with its counterpart and carries its rated D-value (towing) or proof 
 - **`E-PWR`, vehicle power connectors:** high-voltage two-pole connectors with an interlock loop (HVIL) and a shield
   (orange per SAE J1673 practice, marked per UN ECE R100), genderless DC power connectors (50 to 350 A), and trailer
   sockets; rail train-line jumpers and sockets for coach power (UIC 552: 1,000 V 16.7 Hz, 1,500 V 50 Hz, 1,500 V and
-  3,000 V DC) and control jumpers (the UIC 558 18-pole cable).
-- **`E-TRL`, trailer sockets:** ISO 1724 (12 V 7-pin N), ISO 11446-1 (12 V 13-pin), ISO 1185 (24 V 7-pin N), ISO 3731
-  (24 V 7-pin S), ISO 12098 (24 V 15-pin) and ISO 7638 (ABS and EBS supply and data).
+  3,000 V DC) and control jumpers (the UIC 558 18-pole cable); and photovoltaic two-pole connectors (IEC 62852), which
+  mate only with their own type.
+- **`E-TRL`, trailer and implement sockets:** ISO 1724 (12 V 7-pin N), ISO 11446-1 (12 V 13-pin), ISO 1185 (24 V 7-pin
+  N), ISO 3731 (24 V 7-pin S), ISO 12098 (24 V 15-pin) and ISO 7638 (ABS and EBS supply and data); for implements, the
+  ISO 11783-2 ISOBUS connector (power and CAN) and the ISO 12369 three-pole 12 V auxiliary socket.
 - **`E-MAINS`, mains connectors:** IEC 60309 industrial plugs and sockets (16, 32, 63 and 125 A; blue 230 V, red 400 V,
   yellow 110 V; the earth pin's clock position keys the voltage), household sockets (CEE 7, the island's chosen type),
   and single-pole power connectors of 400 A and 660 A class for generator cable sets, colour-coded per IEC 60445 and
@@ -280,7 +299,10 @@ ISO 6162-1 (code 61, the SAE J518 pattern) and ISO 6162-2 (code 62) four-bolt sp
 - **`F-AIR`:**
   - air brake tube per SAE J844 (polyamide, 4 to 16 mm OD) with push-in fittings;
   - valve ports M16×1.5 and M22×1.5;
-  - trailer palm couplings per ISO 1728, red for supply and yellow for control.
+  - trailer palm couplings per ISO 1728, red for supply and yellow for control;
+  - tool and workshop couplings: ISO 6150 interchange profiles (each mates only with its own profile, so a workshop
+    keeps to one) and universal two-lug claw couplings for site hose (3/4 in and 1 in), always with a safety clip;
+  - workshop and compressor ports in ISO 228-1 parallel threads with bonded seals.
 
 ### 4.7 Fillers (`F-FILL`)
 
@@ -318,7 +340,8 @@ a low-side, high-side or H-bridge driver with a current limit and short-circuit 
 - **`D-CAN`:** CAN per ISO 11898-1 and -2 at 125 kbit/s to 1 Mbit/s, and CAN FD's faster data phase.
   - Twisted pair of 120 Ω characteristic impedance, a 120 Ω terminator at each end.
   - Length falls with bit rate: about 40 m at 1 Mbit/s, 100 m at 500 kbit/s, 250 m at 250 kbit/s.
-  - Heavy vehicles use SAE J1939's 29-bit messages at 250 or 500 kbit/s.
+  - Heavy vehicles use SAE J1939's 29-bit messages at 250 or 500 kbit/s; tractors and implements use ISOBUS (ISO
+    11783) at 250 kbit/s, with the implement's controller showing its own screens on the tractor's terminal.
   - Diagnostic connectors: the 16-pin connector of SAE J1962 (ISO 15031-3) for cars, the 9-pin round connector of
     SAE J1939-13 for heavy vehicles.
 - **`D-LIN`:** LIN per ISO 17987, one wire, up to 20 kbit/s, one commander and up to 15 responders, for body switches,
@@ -362,6 +385,7 @@ a low-side, high-side or H-bridge driver with a current limit and short-circuit 
 | `M-FLANGE` | The same series and face | Another series or a flat face on a serrated one | `adapter_mech` |
 | `M-SPLINE` | Same standard, module or DP, tooth count, fit class | Anything else | `adapter_mech` (spline sleeve) |
 | `M-HUB` | Same PCD, stud, seat and centre bore | Wrong seat (cone nut on a ball seat) | Spacer or adapter in `wheel_hub` |
+| `M-HITCH` | Pins and balls of the same ISO 730 category | Another category's ball in a hook | `adapter_mech` (ball sleeve) |
 | `M-GEAR` | Same module, pressure angle, valid centre distance | Different module | None: change the gear |
 | `M-BELT` / `M-CHAIN` | Same section or chain number | Others | None |
 | `E-STUD` | Ring lug of the stud size, any conductor in its range | Lug too small for the stud | `cable_terminal` (other lug) |

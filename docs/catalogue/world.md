@@ -151,12 +151,14 @@ switchgear, fuel only through placed pipes, and a place only works when its part
 ### `mv_switchgear`: medium-voltage switchgear
 
 - **Covers:** ring main units and secondary switchgear at 11 to 33 kV (IEC 62271-200 metal-enclosed, with switch
-  disconnectors, circuit breakers, earthing switches), pole-mounted reclosers, substation transformers' HV terminals,
-  packaged substations (with `transformer`).
+  disconnectors, circuit breakers, earthing switches), and the pole-top equipment of overhead networks: auto-reclosers,
+  expulsion drop-out fuse cut-outs (IEC 60282-2), air-break switch-disconnectors and sectionalisers, and metal-oxide
+  surge arresters (IEC 60099-4); substation transformers' HV terminals and packaged substations (with `transformer`).
 - **Parameters:** voltage; panels (incomers, transformer feeder, breakers); protection (`protection_relay`); interlocks.
 - **Stretch and snap:** panels snap to their widths and ratings.
-- **Presets (4):** 11 kV ring main unit (two switches and a fused transformer feeder), 11 kV breaker panel, recloser,
-  packaged substation 1,000 kVA 11 kV / 400 V.
+- **Presets (7):** 11 kV ring main unit (two switches and a fused transformer feeder), 11 kV breaker panel, recloser,
+  packaged substation 1,000 kVA 11 kV / 400 V, drop-out fuse cut-out set, pole-mounted air-break switch, 11 kV surge
+  arrester set.
 - **Options:** motorised operation; remote control (`D-ETH`).
 - **Interfaces:** `E-BUS` cable terminations; `E-EARTH`; protection relay wiring.
 - **Simulation:** in the AC phasor network: switching, faults, protection trips and reclosing; interlocks prevent
@@ -164,7 +166,7 @@ switchgear, fuel only through placed pipes, and a place only works when its part
 - **Look:** grey panels with mimic diagrams and operating handles.
 - **Use:** switched by the person in missions (the airport blackout).
 - **Vehicles:** W, G1M (connection to a site's MV board through its transformer).
-- **Phase:** 7 A.
+- **Phase:** 6 A.
 
 ### `fence_barrier`: fence and barrier
 
