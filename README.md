@@ -39,10 +39,11 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-net-dc`, `kn-net-ac`, `kn-net-fluid` | One crate per flow domain. |
 | | `kn-net` | The facade: the core at its root, each domain as a module. |
 | coupling | `kn-couple` | A network's mechanical port on a multibody joint. |
+| stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`). |
 | game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers. |
 | | `kn-agent-host` | The agent player's link, offscreen picture and input injection. |
 | | `kn-flowview` | The flow view's material, shader and tubes. |
-| | `kn-lab-physics`, `kn-lab-networks` | The labs. |
+| | `kn-lab-physics`, `kn-lab-networks`, `kn-lab-stress` | The labs. |
 | app | `kinetic` | `main.rs` and the build stamp. |
 | tools | `kn-play`, `kn-guard` | The agent player's client; the structural checks. |
 
