@@ -188,17 +188,43 @@ strictly well under the **6 GB** total RAM ceiling).
 
 ### 5.2 Per-frame CPU budgets (at 1×), 1×–8× scaling and peak memory
 
-Weather grid updates run at `1 Hz` (every 240th step); to eliminate `1 Hz` frame spikes, grid updates can either run in
-`< 0.15 ms` whole-grid on 10 cores (already `< 1%` of a frame!) or amortise across 4 chunks of 64 rows per 60 Hz frame.
-Budgets below measure **worst single frame** (including a 1 Hz grid tick + lightning flashover step) and **average frame**:
+Weather grid updates run at `1 Hz` of simulated time. **The grid tick is 26–78 ms of work, not 0.06–0.15 ms**
+(pre-validation 2026-12-12; estimate from operation counts, none measured in the real core). Each synoptic cell
+evaluates 12 Gaussian pressure systems (an `exp` each), 2–24 front `tanh`, a Magnus `exp`, Bolton's `ln` and
+Koschmieder: about 200–600 ns a cell, 13–39 ms for 256², with radiation and surface grids adding as much again. The
+first figure, about 1 ns a cell, is not possible with these transcendentals. Done in one step it would be an **8–24 ms
+spike** of wall time. So the tick is **spread over the second**: 1/240 of the rows each 240 Hz step, in a **fixed row
+schedule** (never a "work until time runs out" loop), which is deterministic and costs 0.09–0.25 ms of wall time a
+frame, at the weather row's limit (0.15 / 0.40 ms, `consistency.md` §3.1). Caching each system's contribution and
+updating only cells where it changed by more than a tolerance is the next lever. WTH-19 tests it.
+
+**The "Total Sim" columns leave out the machines** (pre-validation 2026-12-12): W1's 100 vehicles and W5's mixed fleet
+carry engines and drivetrains that cost far more than the weather (a pickup-class machine is about 7.25 P-core ms a
+frame today against a target of 1.2, `kernels-and-fleets.md`). They are recomputed from the machines' and physics rows,
+and the fleets need the machine LOD; the weather columns stand.
+
+Budgets below measure **worst single frame** (including the spread grid tick + lightning flashover step) and **average
+frame**:
 
 | Scene | Weather Avg (1×) | Weather Worst (1×) | Total Sim Avg / Worst (1×) | Peak Weather RAM (1×) | Peak Total Process RAM (1× / 8×) | 2× (Weather) | 4× (Weather) | 8× (Weather) | Ratio `8×/1×` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **W1 — 128 km Front + 100 Vehicles** | **≤ 0.15 ms** | **≤ 0.45 ms** | ≤ 6.5 / 10.5 ms | ≤ 8 MB | ≤ 280 MB / ≤ 1.6 GB | ≤ 0.30 ms | ≤ 0.62 ms | ≤ 1.25 ms | ≤ 8.5× |
 | **W2 — Construction Site Blizzard** | **≤ 0.18 ms** | **≤ 0.50 ms** | ≤ 6.0 / 10.0 ms | ≤ 8 MB | ≤ 240 MB / ≤ 1.4 GB | ≤ 0.36 ms | ≤ 0.74 ms | ≤ 1.50 ms | ≤ 8.5× |
 | **W3 — Lightning on 5,000-Bus Grid** | **≤ 0.12 ms** | **≤ 0.60 ms** (strike hitch `≤ 16.7 ms` total) | ≤ 4.5 / 11.0 ms | ≤ 10 MB | ≤ 190 MB / ≤ 1.1 GB | ≤ 0.25 ms | ≤ 0.52 ms | ≤ 1.05 ms | ≤ 8.8× |
-| **W4 — 365-Day Time Skip + 100 PV/Veh** | **≤ 0.8 ms / simulated day** (`≤ 300 ms` full year) | `≤ 2.5 ms` per 24 h skip | — | ≤ 9 MB | ≤ 150 MB / ≤ 0.8 GB | ≤ 1.6 ms/d | ≤ 3.3 ms/d | ≤ 6.8 ms/d | ≤ 8.5× |
+| **W4 — 365-Day Time Skip + 100 PV/Veh** | **re-set from the skip method below** (the first `≤ 0.8 ms / simulated day`, `≤ 300 ms` a year, is off by about 10⁴ with full grids at every sub-step) | a 24 h skip `≤ 50 ms` (WTH-19) | — | ≤ 9 MB | ≤ 150 MB / ≤ 0.8 GB | ≤ 1.6 ms/d | ≤ 3.3 ms/d | ≤ 6.8 ms/d | ≤ 8.5× |
 | **W5 — Storm Coast All-at-Once** | **≤ 0.25 ms** | **≤ 0.75 ms** | **≤ 8.0 / 12.0 ms** (no frame `> 16.7 ms`) | **≤ 12 MB** | **≤ 480 MB / ≤ 2.9 GB** | ≤ 0.52 ms | ≤ 1.08 ms | ≤ 2.20 ms | ≤ 8.8× |
+
+**Time skips advance the driver and integrals, not full grids** (pre-validation 2026-12-12). Evaluating the grids at
+every 10-minute sub-step makes a 24 h skip 144 × 26–78 ms = **4–11 s** (against the first claim of under 0.8 ms) and
+W4's year 30–90 minutes (against 300 ms). Instead:
+- only the synoptic driver (about 4 KB) advances at 10-minute sub-steps;
+- per-cell integrals (rain, snow, freeze–thaw count, mean radiation) accumulate in closed form along each system's
+  track, or on a 64 × 64 skip grid at 1-hour sub-steps;
+- the full grids are evaluated once, at the end;
+- fine-grained state is evaluated only where something the player owns or uses lies: sites, roads in use, catchments.
+
+A skip heals ruts (`terrain.md` §2.5) but carves no new creeks: run-time erosion runs only in simulated real time
+(`air-water-hydro.md` §2.4). *This is the parent agent's default and the owner's to confirm* (`terrain.md` §10.2 Q7).
 
 **Memory safety against the 16 GB machine / 6 GB cap (`PLAN.md` §3.1, `decisions.md` §17):**
 - Combined resident memory of all four weather crates (`kn-weather-synoptic` `2.6 MB` + `kn-weather-radiation` `1.7 MB` +
@@ -222,8 +248,9 @@ Budgets below measure **worst single frame** (including a 1 Hz grid tick + light
 5. **Fixed 5-phase cadence (inside the 240 Hz world step):**
    ```text
    Phase A [1/60 Hz, step%14400==0]  Advance SynopticDriver (pressure centres, fronts, seasons) & Nash catchments.
-   Phase B [1 Hz,    step%240==0]    Parallel update: SolarState + 256×256 SynopticCell + Radiation + SurfaceWeatherCell;
-                                     push synoptic grid to kn-atmo, fluxes to kn-terrain, sea-state to kn-water-surface.
+   Phase B [1 Hz, spread]            Each step, the fixed next 1/240 of the rows: SolarState + SynopticCell + Radiation
+                                     + SurfaceWeatherCell; at step%240==0 swap the completed grids and push them to
+                                     kn-atmo, fluxes to kn-terrain, sea-state to kn-water-surface.
    Phase C [10 Hz,   step%24==0]     Update vehicle/part surface wetness, glazing film, wiper/washer freeze, PV POA &
                                      WeatherRadiationBoundary heat-network nodes; evaluate lightning flash spawns.
    Phase D [Event]                   On CG lightning strike: deterministic EGM rolling sphere -> arrester/flashover solve
@@ -351,7 +378,8 @@ irradiance/surface temp → water film/black ice → lightning rolling-sphere pr
 These are engineering architecture choices with clear physical/performance winners and are **decided as recommended**:
 
 1. **Coarse synoptic grid size (`256 × 256` at `500 m` over 128 km):** Fits in `2.0 MB` (L2/SLC cache friendly on M4),
-   updates in `~0.06 ms` across 10 cores, and matches `air-water-atmosphere.md` §6.2 verbatim. For future 512 km maps,
+   and matches `air-water-atmosphere.md` §6.2 verbatim. Its update is 13–39 ms of work a second, spread over 240 steps
+   (§5.2; the first figure, `~0.06 ms` across 10 cores, was about 200× low). For future 512 km maps,
    the same `256 × 256` array seamlessly runs at `2 km` synoptic spacing with exact local `2 m` elevation lapse.
    *Decision: Adopted.*
 2. **Quasi-static IEC 62305 / IEEE 1243 lightning surge model feeding `kn-net-ac` phasor faults:** Full microsecond
@@ -365,7 +393,8 @@ These are engineering architecture choices with clear physical/performance winne
    pre-freezing, $+60\,^\circ\text{C}$ summer asphalt and clear-night frost at `0.04 ms` / `1.5 MB` with unconditional
    stability across 10-minute time skips. *Decision: Adopted.*
 5. **10-minute (`600 s`) synoptic sub-step for time skips and 72 h forecasts:** Guarantees identical physics across
-   real-time play, sleeping/waiting skips and forecast propagation (`< 0.8 ms` per simulated day). *Decision: Adopted.*
+   real-time play, sleeping/waiting skips and forecast propagation, **for the driver only**; grids are integrated in
+   closed form and evaluated at the end (§5.2). *Decision: Adopted, revised 2026-12-12.*
 
 ### 9.3 Open questions for the owner (genuine gameplay decisions)
 
@@ -420,3 +449,15 @@ Domain-specific meteorological, solar, hydrological and electrical references ar
 - Stull, R. B. (2017). *Practical Meteorology: An Algebra-based Survey of Atmospheric Science*. Univ. of British Columbia.
 - Wallace, J. M., & Hobbs, P. V. (2006). *Atmospheric Science: An Introductory Survey* (2nd ed.). Academic Press.
 - WMO (2021). *Guide to Instruments and Methods of Observation (WMO-No. 8)*. World Meteorological Organization.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, corrections 21 and 22, and the time-skip part of
+23). Costs are that report's estimates from operation counts; none is measured in the real core.
+- §5.2, §6: the 1 Hz grid tick is 26–78 ms of work, spread over 240 steps in a fixed row schedule (correction 22).
+- §5.2, §9.2: time skips advance the driver and closed-form integrals, not full grids; W4 re-set (the first figures
+  were off by about 10⁴) (correction 22).
+- §5.2: the "Total Sim" columns leave out the machines (correction 21).
+- §5.2: time skips heal ruts but carve no new creeks, the parent's default for the owner to confirm.
