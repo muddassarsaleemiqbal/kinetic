@@ -75,6 +75,11 @@ pub(crate) struct Component<S: Scalar> {
     cached: bool,
     /// Whether a junction whose limit is its damping limited its step at the last stamp ([`Limit::Junction`]).
     limited: bool,
+    /// Whether its next Newton solve is a commit's check: one that stops at its first point if the residual there is
+    /// within tolerance, as the check would have, so the check's evaluation of every element is not made twice.
+    pub(crate) checking: bool,
+    /// Whether any of its elements is nonlinear, once found.
+    nonlinear: Option<bool>,
     /// Buffers reused by every stamp and iteration, so a solve allocates nothing after its first.
     work: Work<S>,
 }
@@ -184,6 +189,8 @@ impl<S: Scalar> Component<S> {
             linear_kept: false,
             cached: false,
             limited: false,
+            checking: false,
+            nonlinear: None,
             work: Work::default(),
         }
     }
@@ -224,11 +231,17 @@ impl<S: Scalar> Component<S> {
         residual
     }
 
+    /// Whether any of its elements is nonlinear.
+    pub(crate) fn is_nonlinear(&mut self, around: Around<'_, S>) -> bool {
+        let all = around.all;
+        *self.nonlinear.get_or_insert_with(|| self.elements.iter().any(|&g| all.get(g).is_some_and(|e| e.nonlinear())))
+    }
+
     /// Newton's method from the present potentials.
     pub(crate) fn newton(&mut self, around: Around<'_, S>) -> Result<Report, SolveError> {
         self.residual_here = None;
         self.linear_kept = false;
-        let nonlinear = self.elements.iter().any(|&g| around.all.get(g).is_some_and(|e| e.nonlinear()));
+        let nonlinear = self.is_nonlinear(around);
         let mut lu = core::mem::replace(&mut self.lu, Lu::symbolic(0, &[]));
         let mut report = Report { unknowns: lu.len(), stored: lu.stored(), ..Report::default() };
         let result = self.iterate(&mut lu, nonlinear, around, &mut report);
@@ -259,11 +272,20 @@ impl<S: Scalar> Component<S> {
         }
         // The residual at the last point stepped from (`work.from`, by `work.last_step`), once there is one.
         let mut last: Option<f64> = None;
+        let checking = core::mem::take(&mut self.checking);
         for it in 1..=around.max_iterations {
             report.iterations = it;
             let mut step = core::mem::take(&mut self.work.step);
             let r = self.evaluate(lu, last, it, around, &mut step);
             report.residual = r;
+            // A commit's check: within tolerance where the motion left it, so nothing is solved.
+            if checking && it == 1 && r <= 1.0 {
+                report.iterations = 0;
+                report.converged = true;
+                self.residual_here = Some(r);
+                self.work.step = step;
+                return Ok(());
+            }
             let factored = lu.factor();
             if let Err(e) = factored {
                 self.work.step = step;

@@ -218,6 +218,12 @@ impl<S: Scalar> Network<S> {
         // commit. Its matrix was factorised a moment ago, so it cannot have become singular; a failure leaves the
         // corrected potentials in place and shows in the imbalance.
         let finished = self.newton_where(|c, around| {
+            // A nonlinear component the motion moved is checked by its Newton solve's first stamp, which evaluates
+            // every element there anyway (`Component::checking`).
+            if c.residual_here.is_none() && c.is_nonlinear(around) {
+                c.checking = true;
+                return true;
+            }
             let r = c.residual_here.unwrap_or_else(|| c.scaled_residual(around));
             c.residual_here = Some(r);
             r > 1.0
