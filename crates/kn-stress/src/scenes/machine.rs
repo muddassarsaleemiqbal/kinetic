@@ -1,7 +1,8 @@
 //! A: the monster machine (plan, section 17.2, item 1). A crane-scale machine of about a thousand bodies, every
 //! actuator driven through its hydraulic network:
 //!
-//! - a carrier resting on four outriggers, each a beam on a cylinder and a jack on a cylinder;
+//! - a carrier on six axle lines of independent hydropneumatic suspension, set up on four outriggers, each a beam on
+//!   a cylinder and a jack on a cylinder;
 //! - a superstructure on a slewing ring, turned by a hydraulic motor's pinion through a gear coupling;
 //! - a six-section telescopic boom (five sliders, each its cylinder) luffed by two pinned cylinders (loops);
 //! - a main winch whose rope runs over the boom-tip sheave to a hook block with a slung load on four chain slings
@@ -15,6 +16,7 @@
 //! Scaled `k` times, it has `k` times the tag winches and knuckle arms on a carrier long enough to hold them.
 
 mod arms;
+mod axles;
 mod frame;
 mod oil;
 mod run;
