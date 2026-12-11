@@ -11,6 +11,7 @@ use super::dense::{at, solve_symmetric};
 use super::rows::{Kind, Row, Side, row_trees, sources};
 use crate::part::Part;
 
+mod branch;
 mod tie;
 
 /// The most active-set changes per solve; a solve that has not settled by then keeps its last bounded answer.
@@ -46,18 +47,10 @@ struct Terms {
 }
 
 impl Part<'_> {
-    /// Groups the joint rows (the first `count`) into blocks joined by shared trees and builds each block's `A`.
+    /// Groups the joint rows (the first `count`) into blocks joined by the trees' branches they share
+    /// (`branch.rs`) and builds each block's `A`.
     pub(crate) fn joint_blocks(&mut self, rows: &[Row], count: usize) -> Vec<Block> {
-        let trees_of = |row: &Row| -> Vec<usize> {
-            row.sides
-                .iter()
-                .filter_map(|s| match *s {
-                    Side::Body { tree, .. } | Side::Dof { tree, .. } => Some(tree),
-                    Side::Still => None,
-                })
-                .collect()
-        };
-        // Union-find over rows through the trees they touch.
+        // Union-find over rows through the keys they stand on.
         let mut owner: Vec<usize> = (0..count).collect();
         let find = |owner: &mut Vec<usize>, mut i: usize| {
             while let Some(&p) = owner.get(i) {
@@ -68,17 +61,13 @@ impl Part<'_> {
             }
             i
         };
-        let mut first_row_of_tree = std::collections::BTreeMap::new();
+        let mut cache = std::collections::BTreeMap::new();
+        let mut first_row_of_key = std::collections::BTreeMap::new();
         for (i, row) in rows.iter().take(count).enumerate() {
-            // A rope's spans share a block, keyed past every tree, so a rim it slips over can tie them (`tie.rs`).
-            let rope = match row.owner {
-                crate::rows::Owner::Rope { rope, .. } => Some(usize::MAX - rope),
-                _ => None,
-            };
-            for t in trees_of(row).into_iter().chain(rope) {
-                match first_row_of_tree.get(&t).copied() {
+            for key in self.row_keys(row, self.branches, &mut cache) {
+                match first_row_of_key.get(&key).copied() {
                     None => {
-                        first_row_of_tree.insert(t, i);
+                        first_row_of_key.insert(key, i);
                     }
                     Some(other) => {
                         let (ra, rb) = (find(&mut owner, i), find(&mut owner, other));

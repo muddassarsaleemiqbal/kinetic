@@ -12,12 +12,22 @@ pub struct Settings {
     pub step: Seconds,
     /// Substeps per step.
     pub substeps: usize,
+    /// Whether a tree's light branches have joint blocks of their own, solved one after another, rather than every
+    /// joint row of the tree in one exact block (`block/branch.rs`). On by default; off, the solve is the exact one
+    /// the split is measured against.
+    pub branch_blocks: bool,
 }
 
 impl Default for Settings {
-    /// Standard gravity (9.806 65 m/s², ISO 80000-3), 60 steps a second, 4 substeps.
+    /// Standard gravity (9.806 65 m/s², ISO 80000-3), 60 steps a second, 4 substeps, light branches in blocks of
+    /// their own.
     fn default() -> Self {
-        Self { gravity: DVec3::new(0.0, -9.806_65, 0.0), step: Seconds::new(1.0 / 60.0), substeps: 4 }
+        Self {
+            gravity: DVec3::new(0.0, -9.806_65, 0.0),
+            step: Seconds::new(1.0 / 60.0),
+            substeps: 4,
+            branch_blocks: true,
+        }
     }
 }
 
