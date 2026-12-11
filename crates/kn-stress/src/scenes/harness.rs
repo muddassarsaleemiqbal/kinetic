@@ -15,7 +15,7 @@ use crate::composite::{Composite, Part};
 use crate::rng::Rng;
 use crate::scenes::machine::coupled_world;
 use crate::scenes::parts::cable;
-use crate::{Coupled, DT_COUPLED, Stage};
+use crate::{Coupled, Stage};
 
 /// Circuits a zone.
 const PER_ZONE: usize = 50;
@@ -129,7 +129,7 @@ impl Part for Harness {
 /// Scene C at scale `k`.
 #[must_use]
 pub fn scene(k: u32, seed: u64) -> Composite {
-    let mut stage = Stage::new(coupled_world(), DT_COUPLED);
+    let mut stage = Stage::new(coupled_world());
     let harness = Harness::add(&mut stage, k, seed);
     Composite::new(stage, vec![Box::new(harness)], 4)
 }

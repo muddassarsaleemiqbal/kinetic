@@ -58,6 +58,5 @@ pub fn scene(k: u32) -> Composite {
             }
         }
     }
-    let dt = world.settings().step.value();
-    Composite::new(Stage::new(world, dt), vec![Box::new(Pile { boxes })], 1)
+    Composite::new(Stage::new(world), vec![Box::new(Pile { boxes })], 1)
 }

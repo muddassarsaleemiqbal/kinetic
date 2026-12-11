@@ -380,6 +380,12 @@ pub(crate) fn pile(rng: &mut Rng) -> Result<WorldTrial, String> {
 ///
 /// A body the core refuses (the fuzzer's fault).
 pub(crate) fn coupled(rng: &mut Rng) -> Result<super::circuits::CoupledTrial, String> {
-    let world = grounded(rng)?;
+    // A coupled rig steps at the networks' 1/240 s (`docs/decisions.md`, entry 4), in one substep or four.
+    let substeps = if rng.chance(0.5) { 1 } else { 4 };
+    let mut world = World::new(Settings { step: Seconds::new(crate::DT_COUPLED), substeps, ..Settings::default() });
+    built(
+        &mut world,
+        &BodyDesc::fixed(cuboid(200.0, 1.0, 200.0), Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))),
+    )?;
     super::circuits::coupled(rng, world)
 }

@@ -160,7 +160,7 @@ impl Part for Worked {
 /// Scene A: one monster machine of scale `k`.
 #[must_use]
 pub fn single(k: u32, seed: u64) -> Composite {
-    let mut stage = Stage::new(coupled_world(), DT_COUPLED);
+    let mut stage = Stage::new(coupled_world());
     let parts: Vec<Box<dyn Part>> = Worked::add(&mut stage, DVec3::ZERO, k, 1, seed)
         .into_iter()
         .map(|w| -> Box<dyn Part> { Box::new(w) })

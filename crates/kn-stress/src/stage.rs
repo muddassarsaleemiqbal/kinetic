@@ -62,9 +62,13 @@ pub struct Stage {
 }
 
 impl Stage {
-    /// A stage over `world`, stepped at `dt`.
+    /// A stage over `world`, stepped at its step.
     #[must_use]
-    pub fn new(world: World, dt: f64) -> Self {
+    ///
+    /// The networks step with the world's own step: a stage stepped at another length read each port's mean rate over
+    /// the wrong time, and a light rotor on a 60 Hz world coupled at 1/240 s rang to 1e8 rad/s (issue #70).
+    pub fn new(world: World) -> Self {
+        let dt = world.settings().step.value();
         Self { world, nets: Vec::new(), ac: Vec::new(), dt, lines: Vec::new() }
     }
 

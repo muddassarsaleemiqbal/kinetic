@@ -14,14 +14,14 @@ mod tests;
 
 use kn_math::DVec3;
 
+use crate::Stage;
 use crate::composite::{Composite, Part};
 use crate::scenes::{harness, hydraulics};
-use crate::{DT_COUPLED, Stage};
 
 /// Scene I at scale `k`: `k` rows of wagons, `k` times the hydraulics and harness.
 #[must_use]
 pub fn scene(k: u32, seed: u64) -> Composite {
-    let mut stage = Stage::new(crate::scenes::machine::coupled_world(), DT_COUPLED);
+    let mut stage = Stage::new(crate::scenes::machine::coupled_world());
     let mut parts: Vec<Box<dyn Part>> = Vec::new();
     // The train stands beside the rigs, which run along +z from z = 4 m by 1.6 m a group (105 m at scale 1).
     if let Some(t) = train::Train::add(&mut stage, k, DVec3::new(0.0, 0.0, -10.0)) {

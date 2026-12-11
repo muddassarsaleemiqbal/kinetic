@@ -122,3 +122,6 @@ pub fn run(seed: u64, one_thread: bool) -> Result<(), Failure> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

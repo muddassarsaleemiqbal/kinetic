@@ -21,7 +21,7 @@ use crate::rng::Rng;
 use crate::scenes::harness::circuit;
 use crate::scenes::machine::coupled_world;
 use crate::scenes::parts::cable;
-use crate::{Coupled, DT_COUPLED, Stage};
+use crate::{Coupled, Stage};
 
 /// Rigs at scale 1, a side of their grid, and their spacing, m.
 const RIGS: u32 = 100;
@@ -135,7 +135,7 @@ impl Part for Pickups {
 /// Scene B (pickups) at scale `k`.
 #[must_use]
 pub fn scene(k: u32, seed: u64) -> Composite {
-    let mut stage = Stage::new(coupled_world(), DT_COUPLED);
+    let mut stage = Stage::new(coupled_world());
     let mut rng = Rng::new(seed ^ 0xB0B0);
     let n = RIGS * k.max(1);
     let mut side = 1;

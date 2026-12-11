@@ -47,7 +47,7 @@ fn mass(shape: &Shape, material: Material) -> f64 {
 /// their masses) had above their start, `Σ ½ m v² + m g (y − y₀)` (rotation left out: a lower bound on what they
 /// hold, which the start's zero bounds from above while nothing is gained), J; and the network's failed solves.
 fn run(world: World, joint: JointId, bodies: &[(BodyId, f64)], seconds: f64) -> (f64, u32) {
-    let mut stage = Stage::new(world, DT_COUPLED);
+    let mut stage = Stage::new(world);
     stage.nets.push(strut_circuit(joint));
     let g = stage.world.settings().g().value();
     let height =

@@ -15,7 +15,7 @@ use crate::rig::{Rig, along, cuboid, cylinder};
 use crate::rng::Rng;
 use crate::scenes::machine::{coupled_world, supply};
 use crate::scenes::parts::hose;
-use crate::{Coupled, DT_COUPLED, Stage};
+use crate::{Coupled, Stage};
 
 /// Cylinders a group, and groups (one pump each) at scale 1.
 const PER_GROUP: usize = 10;
@@ -167,7 +167,7 @@ impl Part for Rig240 {
 /// Scene E at scale `k`.
 #[must_use]
 pub fn scene(k: u32, seed: u64) -> Composite {
-    let mut stage = Stage::new(coupled_world(), DT_COUPLED);
+    let mut stage = Stage::new(coupled_world());
     let parts: Vec<Box<dyn Part>> =
         build(&mut stage, DVec3::ZERO, k, seed).into_iter().map(|r| -> Box<dyn Part> { Box::new(r) }).collect();
     Composite::new(stage, parts, 4)

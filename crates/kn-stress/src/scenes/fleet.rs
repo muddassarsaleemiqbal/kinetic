@@ -3,12 +3,12 @@
 
 use kn_math::DVec3;
 
+use crate::Stage;
 use crate::composite::{Composite, Part};
 use crate::scenes::grid::Grid;
 use crate::scenes::harness::Harness;
 use crate::scenes::hydraulics;
 use crate::scenes::machine::{Worked, coupled_world};
-use crate::{DT_COUPLED, Stage};
 
 /// Machines in the fleet at scale 1, and their spacing, m.
 const MACHINES: u32 = 20;
@@ -27,7 +27,7 @@ fn machines(stage: &mut Stage, parts: &mut Vec<Box<dyn Part>>, n: u32, z0: f64, 
 /// Scene B (fleet) at scale `k`: `20 k` machines.
 #[must_use]
 pub fn fleet(k: u32, seed: u64) -> Composite {
-    let mut stage = Stage::new(coupled_world(), DT_COUPLED);
+    let mut stage = Stage::new(coupled_world());
     let mut parts = Vec::new();
     machines(&mut stage, &mut parts, MACHINES * k.max(1), 0.0, 1, seed);
     Composite::new(stage, parts, 4)
@@ -38,7 +38,7 @@ pub fn fleet(k: u32, seed: u64) -> Composite {
 #[must_use]
 pub fn everything(k: u32, seed: u64) -> Composite {
     let k = k.max(1);
-    let mut stage = Stage::new(coupled_world(), DT_COUPLED);
+    let mut stage = Stage::new(coupled_world());
     let mut parts: Vec<Box<dyn Part>> = Vec::new();
     machines(&mut stage, &mut parts, 1 + MACHINES * k, 0.0, 1, seed);
     parts.push(Box::new(Harness::add(&mut stage, k, seed)));

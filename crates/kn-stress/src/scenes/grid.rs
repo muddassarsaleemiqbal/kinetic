@@ -16,7 +16,7 @@ use kn_units::{Amps, Henries, Ohms, Radians, RadiansPerSecond, VoltAmperes, Volt
 use crate::composite::{Composite, Part};
 use crate::rng::Rng;
 use crate::scenes::machine::coupled_world;
-use crate::{Coupled, DT_COUPLED, Stage};
+use crate::{Coupled, Stage};
 
 /// 50 Hz, rad/s, and a four-pole generator's rated speed.
 const OMEGA: f64 = 2.0 * core::f64::consts::PI * 50.0;
@@ -173,7 +173,7 @@ impl Part for Grid {
 /// Scene D at scale `k`.
 #[must_use]
 pub fn scene(k: u32, seed: u64) -> Composite {
-    let mut stage = Stage::new(coupled_world(), DT_COUPLED);
+    let mut stage = Stage::new(coupled_world());
     let grid = Grid::add(&mut stage, k, seed);
     Composite::new(stage, vec![Box::new(grid)], 4)
 }

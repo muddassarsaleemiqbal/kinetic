@@ -178,7 +178,7 @@ pub(crate) struct CoupledTrial {
 ///
 /// A body the core refuses (the fuzzer's fault).
 pub(crate) fn coupled(rng: &mut Rng, world: World) -> Result<CoupledTrial, String> {
-    let mut stage = Stage::new(world, DT_COUPLED);
+    let mut stage = Stage::new(world);
     let mut rig = Rig::new(&mut stage.world, 1);
     let frame = built(
         rig.world,

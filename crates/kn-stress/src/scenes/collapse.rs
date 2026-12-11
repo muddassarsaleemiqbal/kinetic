@@ -132,6 +132,5 @@ pub fn scene(k: u32, seed: u64) -> Composite {
         // A missing mast leaves the scene smaller; the bench reports its size.
         let _ = mast(&mut world, &mut rng, f64::from(n) * 16.0, &mut part);
     }
-    let dt = world.settings().step.value();
-    Composite::new(Stage::new(world, dt), vec![Box::new(part)], 1)
+    Composite::new(Stage::new(world), vec![Box::new(part)], 1)
 }
