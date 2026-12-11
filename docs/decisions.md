@@ -916,3 +916,275 @@ not re-run.
 
 **Not done this round:** fewer network stamps per step, scene G's welded collapse cost, the self-contacts behind
 #43, and the ×100 tier beyond scene I (which carries E at 16× and C at 2×).
+
+## 18. Core stress gate, round 4: the loops' armature, rigid groups' welds, fewer stamps and a truer bench (2026-12-11)
+
+**Loop joints get an armature from their design force; steps no longer split for loop tension (1ffe764).**
+- A loop joint's force `F` gives each tree joint between its anchor and the loop's other side a geometric stiffness
+  `K = F d` (Andrews, Teichmann and Kry, 2017), with `d` the link's lever. `F` is the loop's share of the weight it
+  carries, or a pinned actuator's own force (`effort − damping · v`) where that is more. Both are set by the masses
+  and the networks, never by the rows. A joint's design is raised to `2K` when `K` passes it and never lowered, and
+  its armature is `h² K_design / MAX_TURN²`, as §17's tree armature.
+- Rejected:
+  - A design from the rows' measured tension, fed back: a 4.6 t load's slings' self-stress grew with the armature to
+    1e9 N m/rad.
+  - Raising the design after each substep: the same, faster.
+  - The anchor's own distance as an ancestor's lever: it spun fuzz seed 292's chain up to 30,000 times a 5 kg link's
+    inertia.
+- The loop-tension split (`loop_frequency`, `loop_mass`) is removed: it also counted the slings' self-stress.
+- Result: `a_slung_load_holds_at_the_set_substeps` (576 kg and 4.6 t) holds within 12 mJ, unsplit; it split 8 to 16
+  times before. Scene A ×1 runs 1 to 2 substeps a step (10 to 14 before), 22.6 ms a step against 97 ms. Box hashes
+  are unchanged; fuzz seeds 1 to 628 show no new failures.
+- Its cost: scene A's main load now sinks 0.45 m over its sheave in the first second (5 cm before). That is #48,
+  which the split had partly hidden. The knuckle arms' blow-up below (#58) may be another such cost.
+
+**A rope over a bar (#48) stays open.** Persistent contacts are not the gap: the narrow phase keeps each manifold
+while the pair moves less than its slack (9 of 9 bar points kept from step to step under 5 t).
+- The root cause: each contact is Catto's soft step, which settles at an overlap of `F / (m ω²)`, with `m` the row's
+  own effective mass (2.6 kg) and ω = 2π·30. Under a wrap's `T θ` (about 11 kN a link at 5 t) that is about 12 cm, the
+  measured sink. Clusters solve the same rows exactly and do not change it; only the stiffness does.
+- Stiffer contacts fling the load instead. An energy audit by substep phase (50 kg, 1 substep, load-sized stiffness,
+  90 steps): the free motion +148 J, the biased sweep −84 J, the position update +110 J, the relaxing sweep −34 J,
+  keeping momenta −10 J. The forces held through the free motion do work as the links slide along their normals, and
+  the push-out of overlap lifts the load.
+- Tried and not kept: load-sized stiffness (soft, rigid, and capped at 0.25/h), and round 3's clusters with and
+  without friction. The numbers are in #48.
+- Next, in order:
+  1. Hold only a contact's sustained force, `λ/h − m Δv/h`.
+  2. Post-stabilise in the tree's geometric-stiffness metric.
+  3. Or a rope over a sheave as its own model (Servin, Lacoursière, Nordfelth and Bodin, IEEE TVCG 17(7), 2011).
+
+The test covers 1, 4 and 16 substeps and stays ignored.
+
+**A rigid group's welds are a space frame (#56, closed).** Chosen:
+- **The model (7a71626).** Each part is a node of six degrees of freedom, each weld an Euler–Bernoulli beam (McGuire,
+  Gallagher and Ziemian, eq. 4.34), solved by the direct stiffness method on a factorised `kn-sparse` stiffness. The
+  group is a free body: its rigid acceleration comes from the applied loads (inertia relief, MSC Nastran), each part
+  carries `m (g − a)` and its inertial moment, the loads balance exactly, and no support is assumed.
+  - Rejected: round 3's tree statics on a spanning tree of the welds. They put a whole wagon's weight on its root
+    weld, broke the train into 5,933 pieces in two steps and passed 3 GB.
+- **The physics side (ab9b02b, eff0d9d).** `BodyDesc::with_mass` and `World::set_mass` give a group its parts'
+  summed mass and composite inertia, not its box's. `World::remove_body` retires a body. `World::body_loads` lists
+  every joint's and contact's load on a body: the supports' reactions the frame needs. Tests check them against
+  statics: a hinge in free fall carries nothing, and a cart's four wheel hinges carry its chassis's weight.
+- **Off-node loads (32302b3).** A load off the nodes (a wheel's on an axle) is spread RBE3-style (MSC Nastran Quick
+  Reference Guide): equal shares over the nodes within twice the nearest one's distance, with its resultant kept.
+- **Shared, batched solves (6dabbdb, 882f1f2).** Groups of one shape share one factorised frame: scene I's 72 chassis
+  share one of 1,330 nodes and 1.04 million stored entries.
+  - `Lu::solve_block::<K>` solves K right-hand sides in one pass over the factors, each bit for bit the single
+    solve's. `Frame::member_loads_many` uses it eight at a time.
+  - A beam's load is read from its ends' motion turned into its own frame, not from its stiffness turned into the
+    group's.
+  - Every body's loads are read in parallel.
+  - The weld solves went from 13.3 to 4.3 ms a step on 10 threads (36 to 14.9 ms on one).
+- **Shapes met in play (ccbe34e).** A shape first met during play (an edit's new chassis) is factorised on a thread
+  of its own and taken up exactly 480 steps (2 s) after the re-split. It is waited for only if still unfinished then,
+  so the results do not depend on how fast it was built. Until then that group's welds are not checked. Frames met
+  at load are built at once.
+  - Rejected: factorising inside the step. The edit's frame took 1,455 ms against an edit's 16.7 ms.
+  - Rejected: taking a frame up as soon as it is ready. That makes the results depend on the machine's speed.
+- **Scene I's layout (44740e6).** Scene I's train stood inside scene E's rigs, which run along +z to 105 m at
+  scale 1. That overlap was behind its 47 to 135× weld readings. The train now stands at z = −10 m. Its worst weld is
+  0.34 of steel's ultimate, with none past it.
+- **Scene I's rows (51446ff).** At scale k the train was one row of 72 k wagons. At ×2 it ran to x = −1,076 m, past
+  the 2 km ground's edge, and its last wagons hung off it: 1,065 welds past ultimate at ×2 (worst 5.19 times) and
+  2,030 at ×4. Each unit of scale is now its own row of 72 wagons, 4 m beside the last, each drawn by its first
+  wagon. The worst weld is 0.35 to 0.36 of ultimate at every scale, with none past it. ×1 is laid as before, and its
+  hash is unchanged.
+
+**The bench measures what it claims:**
+- **Controls are timed (da160ea).** The bench timed a stage's step but not the parts' controls before it, so scene
+  I's 13.3 ms of weld solves were missing from its 24.4 ms. `Split` gains `control`, counted in the total.
+- **The first frame is the load (e47b5aa).** It holds the networks' first factorisations and their first solves
+  from rest. It is reported beside the build time, and the worst frame and the hitches are taken after it. Scene C's
+  ×4 "topology hitch" of 31 ms was its first frame; its worst switching frame is 15.0 ms.
+- **Runs reach their events (4e01e7a).** `Kind::event_frames`: G runs at least 360 frames (its cascade starts about
+  3.5 s in) and I at least 240 (edit at 2 s, break at 3 s). Round 3's G figure of 7.6 ms was measured before the
+  collapse.
+- **Settled runs.** A run may warm up (frames kept out of every figure but the first frame) and go uncapped (a cap
+  of 0). `just stress b-fleet 1 10 0 10` measures ten settled frames, where the 60 s cap held B and F to their first
+  3 to 8.
+
+**Networks: fewer stamps.**
+- **Newton's stopping rule (a9024c3).** A component stopped when the step into a point had been small and the
+  residual there was within tolerance, so every solve spent one more stamp only to confirm it. It now stops where
+  the residual is within tolerance and Newton's step from there moves no node beyond tolerance. That step is found
+  with the factorisation the iteration makes anyway. The rule is at least as strict and a stamp cheaper.
+  - A diode network solved again from its own answer takes one iteration (two before).
+  - Scene E: 8.03 → 6.14 stamps a step, network step 0.588 → 0.493 ms. Scene C: 276 → 235 stamps, 1.24 → 1.20 ms.
+  - D is linear and unchanged.
+- **Port lines in tasks of 64 (4a72e8a).** A port's line costs a third of a microsecond (46 in 16 µs). One to a
+  task, they cost more to hand out than to solve. E: 0.542 → 0.485 ms.
+- Rejected:
+  - Warm-starting the hose flow's inner Newton: it averages 0.17 iterations a call, so there is nothing to save.
+  - A predictor that extrapolates each commit's start from the last two: E 6.14 → 6.06 stamps, and C worse
+    (235 → 268).
+- **C's and D's hitches.** At ×4 they are within budget (C 15.0 ms, D 13.2 ms). At ×8 (C 35.5 ms, D 30.3 ms) they
+  are those scenes' ordinary frames: about 26 ms of network work, the step cost, not an event.
+
+**Physics runs serially across islands; that is the next lever.**
+- Every row of every island is built into one list. `prepare_row`, the sweeps, the projection, the tree positions
+  and `keep_momenta` run serially over it (`kn-constraint` `substep_once`). Only the free motion and the lone bodies'
+  packed solver are parallel.
+- Settled B fleet (twenty machines in twenty islands, 30 m apart) used 70 s of CPU in 57 s of wall clock. F used 75 s
+  in 60 s.
+- Scene G's collapse is one island and as serial: step 240 takes 54 ms on one thread and 44 ms on ten. Its shares
+  over 300 steps: free motion 1,447 ms, relaxing sweep 1,002, biased sweep 935, rows 862, momenta 519, prepare 445.
+  - Parallelising the per-tree positions and momenta loops alone: 23.4 → 22.85 ms. Not kept.
+  - The base 49807f9 gives G's hash 4184fbcf118a067a at 480 steps, as now, so this is not a regression.
+- The lever: solve independent islands' rows on the thread pool. With each island's Gauss–Seidel order kept, the
+  result is bit for bit the serial one. Then colour one island's trees for G, A and I.
+
+**Scene A ×1's knuckle arms blow up (#58).** In this round's remeasure, scene A ×1 faults from step 143:
+- At 1 substep a knuckle arm (four pinned cylinders and a telescopic tip) reaches 650 m/s.
+- The whole 1,002-link tree goes non-finite, is restored and put to sleep, and faults every step after. The ×1
+  average below is a sleeping machine's.
+- a9024c3 exposed it: the networks' answers moved within tolerance, and the trajectory with them. 882f1f2, just
+  before it, is clean.
+- The instability is older. Since 1ffe764, those loops run at one substep with an armature from the cylinder's drive,
+  fixed before the step.
+- ×2 to ×8 have no faults.
+
+**#43 (self-contacts of welded links) is unchanged.** It needs a design for an impulse bound on near-locked rows.
+
+**Results.**
+- **Command.** `stress all 1,2,4,8 120 60` at 4e01e7a, ten threads, load 3.20 before and 2.43 after. Each run is
+  120 frames (G 360, I 240), at most 60 s.
+- **Reruns.** C was rerun alone at ccbe34e (load 3.6 to 4.4). I was rerun uncapped at 51446ff, 240 frames each:
+  ×1 and ×2 at load 3.5 to 4.7, ×4 and ×8 at load 4.2 to 4.2.
+- **Settled rows.** The settled B fleet and F rows come from `stress <scene> 1 10 0 10`, at load 2.8 to 3.2.
+- **Peak RSS.** `/usr/bin/time -l` for one scene a process: 8 steps at ×1, ×2 and ×4, and the settled runs whole.
+
+| Scene | Budget | Round 3, ×1 | Round 4, ×1 | ×2 | ×4 | ×8 | ×8 / ×1 | Peak RSS ×1 / ×2 / ×4 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 1 ms | 389 ms | 20.1 ms (#58: asleep) | 176 ms | 589 ms | 1,871 ms | – | 14 / 20 / 37 MB |
+| B fleet (frame, capped) | 6 ms | 8.04 s | 2.87 s | 2.97 s | 5.66 s | 7.37 s | 2.57 | 166 / 337 / 665 MB |
+| B fleet (frame, settled) | 6 ms | – | 4.71 s (worst 8.90) | | | | | 232 MB |
+| B pickups (frame) | 6 ms | 320 ms | 330 ms | 644 ms | 1,086 ms | 1,630 ms | 4.94 | 149 / 299 / 619 MB |
+| C harness (network step / hitch) | 0.5 / 16.7 ms | 1.23 / 7.6 ms | 1.21 / 5.9 ms | 1.83 / 7.9 | 3.38 / 15.0 | 6.51 / 35.5 | 5.38 | 13 / 19 / 37 MB |
+| D grid (network step / hitch) | 1 / 16.7 ms | 1.05 / 4.7 ms | 1.05 / 5.6 ms | 1.89 / 8.2 | 3.22 / 13.2 | 6.75 / 30.3 | 6.41 | 41 / 76 / 122 MB |
+| E hydraulics (network step) | 0.3 ms | 0.605 ms | 0.423 ms | 0.845 | 1.59 | 3.22 | 7.62 | 5 / 7 / 9 MB |
+| F everything (frame, capped) | 8 ms | 8.44 s | 3.13 s | 3.10 s | 5.78 s | 6.73 s | 2.15 | 214 / 424 / 825 MB |
+| F everything (frame, settled) | 8 ms | – | 4.97 s (worst 9.61) | | | | | 260 MB |
+| G collapse (frame, now with its cascade) | 6 ms | 7.61 ms (before it) | 30.4 ms (worst 101) | 51.4 | 186 | 214 | 7.06 | 13 / 21 / 42 MB |
+| H pile (world step) | 4 ms | 1.73 ms | 1.78 ms | 3.89 | 7.85 | 16.7 | 9.41 | 72 / 142 / 294 MB |
+| I vehicle (frame) | 8 ms | 126 ms | 186 ms (worst 281) | 378 (564) | 794 (1,310) | 1,681 (2,937) | 9.04 | 145 / 202 / 312 MB; ×8 633 MB |
+
+- Round 3's I (126 ms) counted neither the controls nor its edit; round 4's counts both. Its ×8 / ×1 of 9.04 is the
+  serial physics (967 of 1,681 ms at ×8) and the networks (523 ms).
+- These runs reached the 60 s cap: A ×4 (102 frames), A ×8 (34), G ×4 (324) and G ×8 (281). B and F capped ran
+  21 frames at ×1.
+- The settled B fleet and F frames are the honest ones. They are 1.6 times their capped first frames, and still
+  0.6 times round 3's capped ones.
+- The whole bench peaked at 2.76 GB. The 6 GB watchdog never fired, and `memory_pressure` stayed above 80 % free.
+- No scene had a fault, failed solve or unconverged solve at any scale, except scene A ×1 (#58).
+
+**Determinism.** Every scene's 1-thread and 10-thread hashes agree at every scale measured. Box hashes: pile
+3ea861ffa1911d9c, lab 2713797fe955b7ba and tilted 2bfa5aad34e3ba96, unchanged on one thread and on ten (checked at
+the end of the round, with §19's limits in).
+
+The stress scenes' ×1 hashes changed on purpose:
+- The loop armature changes every tree with loops (A, B and F).
+- The Newton rule moves every nonlinear network's answers within tolerance (B, C, E, F and I).
+- Scene I's masses, layout and frames changed it to d67d2ee77c66fbce at 240 steps (44740e6).
+
+The new ×1 hashes (120 frames; G 360, I 240):
+- A 81f3252b951094fc (with #58's faults)
+- B fleet 17a2841de48b4f48
+- B pickups aeb6e813f329b424
+- C 97bb176408b7000f
+- D 00b71e46cbdd9e78 (unchanged)
+- E db47144e6f241ba1
+- F 43ae75b81c280ec6
+- G bdaff348163ae754
+- H 3402100b7da9d7e3 (unchanged)
+- I a54710da1a71a862
+
+**Open questions for the owner:**
+1. Should a weld past its ultimate break of itself in play? Today scene I counts it and breaks only what the scene
+   breaks.
+2. May welds be checked once a frame (60 Hz) rather than every step (240 Hz)? That would cut scene I's weld solves
+   about fourfold; a load peak shorter than a frame would go unseen.
+
+**Next levers, by size:**
+1. Islands' rows solved in parallel, then trees coloured within an island (physics in A, B, F, G and I).
+2. #58: the knuckle arms' loops at one substep.
+3. #48: a contact's held force and its push-out.
+4. Scene E's and C's stamp cost (E is 0.42 ms against 0.3).
+5. A 60 Hz weld check (question 2).
+6. A nested-dissection ordering for plate-like frames.
+7. #43's near-locked rows.
+
+## 19. The core simulates only what can be built: real-world ranges (owner, 2026-12-11)
+
+**The owner's decision (2026-12-11).**
+- Narrow the physics fuzzer to real-world ranges, and stop testing impossible cases such as 0.1 mm chain links and
+  densities up to 1e17 kg/m³.
+- Fuzz only what a player can build: parts from the builder's smallest real size (about 5 mm) up, real material
+  densities (about 1 kg/m³ for foams to about 22,600 kg/m³ for osmium), and real mass ratios across joints.
+- The builder and the core refuse values outside those ranges with a clear error rather than simulate them.
+
+**The ranges live in one place, `kn_physics::limits`, each with its source:**
+- **Size.** A part's smallest dimension is at least 5 mm (`SMALLEST_PART`; the owner).
+- **Density.** From 1 kg/m³ (`LIGHTEST_DENSITY`; the owner, the order of the lightest foams and aerogels: Hüsing and
+  Schubert, 1998) to 22,600 kg/m³ (`DENSEST_DENSITY`; osmium's 22.59 g/cm³, CRC Handbook). A body given its mass
+  outright (a rigid group) is held to the same range over its shape's volume.
+- **Mass ratio across a joint.** At most 10,000 between the two moving bodies a joint joins
+  (`LARGEST_MASS_RATIO`). The owner said "real" without a number; 10,000 is chosen here. It allows a 5 kg sling
+  link under a 50 t lift, or a 10 g lever on a 100 kg part. Scene A's slings are 1 to 920, and every stress scene's
+  joints pass. A joint to a static body has no ratio.
+
+**How the core refuses:**
+- `World::add_body` now returns `Result<BodyId, BodyError>`: `TooSmall` or `Density`, each with a message that
+  names the value and the range.
+- `World::add_joint` returns `JointError::MassRatio`.
+- Static bodies are checked for size only.
+- The labs' and the stress scenes' builders pass a refusal on as a missing body (`Option`). No stress scene lost a
+  body or a joint: all ten scenes' ×1 counts are unchanged, and so are the box hashes.
+- There is no builder in the rebuild yet. When it comes, it reads the same constants.
+- The test `bodies_and_joints_outside_real_ranges_are_refused` checks:
+  - size: 4 mm is refused and 5 mm taken;
+  - density: osmium and a 1 kg/m³ foam are taken, 23,000 and 0.5 kg/m³ refused, and 500 kg given to a 5 cm box is
+    refused;
+  - mass ratio: a joint from 1 kg to 10 t is taken and one to 10.1 t refused.
+
+**Two tests used impossible bodies and were rewritten to the real extreme:**
+- `a_body_given_its_mass_moves_by_it`: 500 kg is now given to a 0.4 m cube, not a 0.05 m one (4e6 kg/m³).
+- `a_light_chain_holds_a_heavy_load` (#42): 1 g links under 100 t (a ratio of 1e8, 1.5e8 kg/m³) are now 5.3 kg
+  steel links under a 50 t steel block, a ratio of 9,400. It holds within 1 % of its fall over 10 s.
+
+**The fuzzer draws only from inside the ranges:**
+- Chain links: every dimension is from 5 mm up and each link is of a real density. Each link is drawn within the
+  ratio of the link it joins; it is redrawn up to 16 times, and failing that it repeats the previous link.
+- Weld members: from 5 mm square.
+- Piles: boxes of 5 cm to 2 m in real materials (0.04 g to 180 t).
+- Coupled rotors: from 5 mm, of real densities.
+- Lift loads: cubes of 0.2 to 2 m in real materials, where they were a fixed 0.5 m cube of up to 800,000 kg/m³.
+- A body the core refuses fails the case at step 0, because the fuzzer's own draw was wrong.
+- My reading of "only what a player can build": flung links and boxes go at up to 100 m/s, not 1 km/s. No
+  vehicle or part a player builds leaves at 1 km/s.
+- Unchanged: springs from 1 to 1e9 N·m/rad (stiff mounts are real), loops, limits, grafts, and the circuits'
+  ranges (1 µΩ shunts to 1 GΩ insulation are real).
+
+**Results.** `just fuzz 10 200000` with ee9f243's code (load 8.0 before, 5.2 after) reached 3,857 seeds. Round 2's
+run of the same command on the old ranges reached 3,107 seeds, on older code (issues #43 to #47).
+
+| Case | Round 2, old ranges | Real ranges | What fails now |
+| --- | --- | --- | --- |
+| chain (#43, #44) | 723 of 777 (93 %) | 859 of 965 (89 %) | 387 tree faults (262 at step 0), 257 overspeeds, 212 energy gains, 3 NaN poses (#44) |
+| pile (#47) | 2 of 777 | 0 of 964 | none; 2,000 more pile seeds (300001 to 307997, each also on one thread): none |
+| circuit (#45) | 2 of 777 | 1 of 964 | one unconverged solve (the circuits' ranges are unchanged) |
+| coupled (#46) | 35 of 776 (4.5 %) | 82 of 964 (8.5 %) | 45 commits past their imbalance, 37 unconverged solves |
+
+- **Chains still fail.** They fail with real parts too: 262 trees fault at their first step. #43 is the solver's
+  gap, not the fuzzer's. Its triage (#43) found the mass ratio and the joint limits behind the faults; the ratio is
+  now at most 10,000, so the limits and the shapes are left.
+- **Coupled rigs fail more often.** Their real ranges reach further than the old ones:
+  - rotors up to 11 t of osmium, where 1 t was the most before;
+  - loads up to 181 t, where 100 t was the most before.
+
+  The failures are the same two network faults as #46's.
+
+**Open question for the owner.** The 10,000 mass ratio is this agent's choice. Should it be higher, so that a 10 g
+switch lever can hinge on a 30 t crane? Then the solver must hold that ratio, which #43 shows it does not today
+past about 1e6.
