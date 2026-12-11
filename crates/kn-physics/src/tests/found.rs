@@ -260,10 +260,10 @@ fn over_bar(start: DVec3, centre: DVec3, r: f64, s: f64) -> DVec3 {
 
 /// A steel rope of 12 cm capsule links (2 cm radius) anchored to a post 0.3 m from a fixed 0.45 m bar, laid over it
 /// and hanging 2 m down with a `load` kg block on its end, as a hoist rope runs over a boom's sheave. Stepped for
-/// `seconds` at 240 Hz with one substep; returns how far the block sank.
-fn rope_over_bar(load: f64, seconds: u32) -> f64 {
+/// `seconds` at 240 Hz with `substeps`; returns how far the block sank.
+fn rope_over_bar(load: f64, seconds: u32, substeps: usize) -> f64 {
     let settings =
-        crate::Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps: 1, ..crate::Settings::default() };
+        crate::Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps, ..crate::Settings::default() };
     let mut world = World::new(settings);
     let along_z = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
     let centre = DVec3::new(0.0, 5.0, 0.0);
@@ -297,18 +297,20 @@ fn rope_over_bar(load: f64, seconds: u32) -> f64 {
 }
 
 /// A rope anchored at one end and laid over a bar holds its load: the block sinks no more than the rope's links
-/// settle onto the bar, 2 cm. Still failing: the stress gate's crane let its 4.6 t load through its boom's sheave
-/// this way. The links' contacts are solved by one Gauss-Seidel sweep a substep, and pressed by the rope's tension
-/// they are coupled through the chain so tightly that the sweep builds the wrap's force over about ten substeps:
-/// the rope sinks into the bar meanwhile and then cuts through it (5 t sank 0.54 m in 2 s, 500 kg went under the
-/// bar). Solving each tree's contacts against one body exactly holds 500 kg within a millimetre at four substeps but
-/// not at one, nor 5 t at any (issue #48).
+/// settle onto the bar, 2 cm, at 1, 4 and 16 substeps. Still failing: the stress gate's crane lets its 4.6 t load
+/// through its boom's sheave this way. Each link's contact is a soft spring of `m ω²` with `m` the row's own
+/// effective mass, a link's kilogram or two, so under a wrap's `T θ` the rope settles `T θ / (m ω²)` into the bar:
+/// about 12 cm a link for 5 t at 16 substeps. Stiffer contacts (by the load they carry, or exact clusters) fling
+/// the block instead: the contact forces held through the free motion do work while the links move along their
+/// normals, and the push-out of overlap lifts the load through the positions (issue #48, decisions §18).
 #[test]
-#[ignore = "open: a rope's contacts on a sheave under load do not converge (issue #48)"]
+#[ignore = "open: a rope's contacts on a sheave under load sink or fling it (issue #48)"]
 fn a_rope_over_a_bar_holds_its_load() {
-    for load in [50.0, 500.0, 5000.0] {
-        let sank = rope_over_bar(load, 2);
-        assert!(sank.abs() < 0.02, "{load} kg: sank {sank} m");
+    for substeps in [1, 4, 16] {
+        for load in [50.0, 500.0, 5000.0] {
+            let sank = rope_over_bar(load, 2, substeps);
+            assert!(sank.abs() < 0.02, "{load} kg at {substeps} substeps: sank {sank} m");
+        }
     }
 }
 
