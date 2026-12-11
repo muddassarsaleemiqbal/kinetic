@@ -1,17 +1,17 @@
-//! Parts welded into rigid groups: the groups found by union-find over the unbroken welds, each group's spanning
-//! tree of welds, and every weld's load recovered from its group's rigid motion by statics.
+//! Parts welded into rigid groups: the groups found by union-find over the unbroken welds, each group's mass and
+//! composite inertia, and its welds as a space frame (`kn-structure`) whose members' loads follow from the loads
+//! on the group's body, the supports' reactions where they act.
 //!
-//! A group moves as one rigid body, so each part's acceleration is the body's at the part,
-//! `a_i = a + α × r + ω × (ω × r)`, and the weld nearest the group's root on the tree carries all the parts beyond
-//! it: `F = Σ m_i (a_i − g)` and their moment about the weld (Newton's second law for the cut-off subtree; Meriam &
-//! Kraige, *Engineering Mechanics: Dynamics*, 8th ed., section 4.2). A weld closing a cycle in the group carries
-//! nothing in this model: the tree makes each group statically determinate, an upper bound on the tree welds'
-//! loads.
+//! A group's frame is solved with every unbroken weld inside it, so where the welds close loops the share each takes
+//! follows their stiffnesses (a spanning tree of the welds put a whole wagon's weight on its root weld, issue #56).
+//! Groups of the same parts and welds in the same places share one factorised frame.
 
-use kn_math::{DQuat, DVec3};
-use kn_physics::{JointLoad, Material, Section};
-use kn_units::Meters;
-use rayon::prelude::*;
+use std::collections::BTreeMap;
+
+use kn_math::DVec3;
+use kn_physics::{BodyLoad, MassProperties, Material, Member, Pose, Section};
+use kn_structure::{Beam, Frame, Load, Node};
+use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters};
 
 /// A part: its centre in its group's body frame (m) and its mass (kg).
 #[derive(Clone, Copy, Debug)]
@@ -20,22 +20,20 @@ pub(super) struct PartSpec {
     pub(super) mass: f64,
 }
 
-/// A weld between two parts: its axis in the body frame, its square section's side (m), and whether it is broken.
+/// A weld between two parts: its square section's side (m), and whether it is broken.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Weld {
     pub(super) a: usize,
     pub(super) b: usize,
-    pub(super) axis: DVec3,
     pub(super) side: f64,
     pub(super) broken: bool,
 }
 
-/// One rigid group: its parts in breadth-first order from its first part, each part's parent (its index in
-/// `parts`) and the weld to it (`None` for the root), its mass and its centre of mass in the body frame.
+/// One rigid group: its parts (indices into the specs) in breadth-first order from its lowest part, its mass and
+/// its centre of mass in the parts' frame.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Group {
     pub(super) parts: Vec<usize>,
-    pub(super) up: Vec<Option<(usize, usize)>>,
     pub(super) mass: f64,
     pub(super) centre: DVec3,
 }
@@ -93,10 +91,8 @@ pub(super) fn split(parts: &[usize], specs: &[PartSpec], welds: &[Weld], adjacen
             *s = true;
         }
         g.parts.push(start);
-        g.up.push(None);
         let mut next = 0;
         while let Some(&p) = g.parts.get(next) {
-            let here = next;
             next += 1;
             for &wi in adjacent.get(p).into_iter().flatten() {
                 let Some(w) = welds.get(wi) else { continue };
@@ -108,7 +104,6 @@ pub(super) fn split(parts: &[usize], specs: &[PartSpec], welds: &[Weld], adjacen
                     *s = true;
                 }
                 g.parts.push(other);
-                g.up.push(Some((here, wi)));
             }
         }
         let (mass, moment) = g
@@ -123,65 +118,111 @@ pub(super) fn split(parts: &[usize], specs: &[PartSpec], welds: &[Weld], adjacen
     groups
 }
 
-/// A group body's motion: its orientation, acceleration and angular velocity and acceleration (world frame).
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Motion {
-    pub(super) rotation: DQuat,
-    pub(super) accel: DVec3,
-    pub(super) omega: DVec3,
-    pub(super) alpha: DVec3,
+/// A part's own principal inertia: a solid cube of side `pitch`, `m s² / 6` about each axis (Meriam & Kraige,
+/// *Engineering Mechanics: Dynamics*, appendix D).
+fn own(mass: f64, pitch: f64) -> f64 {
+    mass * pitch * pitch / 6.0
 }
 
-/// Each tree weld's ratio of von Mises stress to steel's ultimate strength in `group` under `motion` and gravity
-/// `g`, written into `ratios` by weld index. `scratch` holds each part's subtree force and moment.
-fn group_ratios(
+/// A group's mass and inertia about its centre of mass along the body's axes: its parts' own inertias moved there
+/// by the parallel-axis theorem (Meriam & Kraige, section 7/8). The products of inertia are left out: they are zero
+/// for the symmetric chassis and wheels, and small for the pieces that break off them.
+pub(super) fn mass_of(group: &Group, specs: &[PartSpec], pitch: f64) -> MassProperties {
+    let mut i = DVec3::ZERO;
+    for s in group.parts.iter().filter_map(|&p| specs.get(p)) {
+        let r = s.at - group.centre;
+        i += DVec3::splat(own(s.mass, pitch))
+            + DVec3::new(r.y * r.y + r.z * r.z, r.x * r.x + r.z * r.z, r.x * r.x + r.y * r.y) * s.mass;
+    }
+    let volume = pitch * pitch * pitch * f64::from(u32::try_from(group.parts.len()).unwrap_or(u32::MAX));
+    MassProperties {
+        mass: Kilograms::new(group.mass),
+        inertia: [i.x, i.y, i.z].map(KilogramMetersSquared::new),
+        volume: CubicMeters::new(volume),
+    }
+}
+
+/// A group's welds as a frame, in the body frame whose origin is `origin` in the parts' frame: its nodes, its
+/// beams, and the frame's key (identical keys, identical frames). `local` is scratch, one slot a
+/// part, left all `usize::MAX`.
+pub(super) fn frame_parts(
     group: &Group,
-    specs: &[PartSpec],
-    welds: &[Weld],
-    (motion, g): (Motion, DVec3),
-    scratch: &mut Vec<(DVec3, DVec3)>,
-) -> Vec<(usize, f64)> {
-    let local = |p: usize| specs.get(p).map_or(DVec3::ZERO, |s| motion.rotation * (s.at - group.centre));
-    scratch.clear();
-    scratch.resize(group.parts.len(), (DVec3::ZERO, DVec3::ZERO));
-    let mut out = Vec::with_capacity(group.parts.len());
-    for k in (0..group.parts.len()).rev() {
-        let (Some(&p), Some(&up)) = (group.parts.get(k), group.up.get(k)) else { continue };
-        let r = local(p);
-        let a = motion.accel + motion.alpha.cross(r) + motion.omega.cross(motion.omega.cross(r));
-        let mass = specs.get(p).map_or(0.0, |s| s.mass);
-        let (mut f, m) = scratch.get(k).copied().unwrap_or_default();
-        f += (a - g) * mass;
-        let Some((above, wi)) = up else { continue };
-        let (Some(w), Some(&above_part)) = (welds.get(wi), group.parts.get(above)) else { continue };
-        let r_up = local(above_part);
-        let at = (r + r_up) * 0.5;
-        // The load the weld carries into the subtree, about the weld's centre, in its own frame (x along it).
-        let about = m + (r - at).cross(f);
-        let frame = motion.rotation * DQuat::from_rotation_arc(DVec3::X, w.axis);
-        let load = JointLoad { force: frame.inverse() * f, moment: frame.inverse() * about };
-        let section = Section::Rectangle { y: Meters::new(w.side), z: Meters::new(w.side) };
-        out.push((wi, section.stress(&load, &Material::STEEL).utilisation));
-        if let Some(slot) = scratch.get_mut(above) {
-            slot.0 += f;
-            slot.1 += about + (at - r_up).cross(f);
+    (specs, welds, adjacent): (&[PartSpec], &[Weld], &[Vec<usize>]),
+    (origin, pitch): (DVec3, f64),
+    local: &mut [usize],
+) -> (Vec<Node>, Vec<Beam>, Vec<u64>) {
+    for (k, &p) in group.parts.iter().enumerate() {
+        if let Some(slot) = local.get_mut(p) {
+            *slot = k;
         }
     }
-    out
+    let mut key = Vec::with_capacity(4 * group.parts.len());
+    let nodes: Vec<Node> = group
+        .parts
+        .iter()
+        .filter_map(|&p| specs.get(p))
+        .map(|s| {
+            let at = s.at - origin;
+            key.extend([at.x.to_bits(), at.y.to_bits(), at.z.to_bits(), s.mass.to_bits()]);
+            let i = KilogramMetersSquared::new(own(s.mass, pitch));
+            Node { at, mass: Kilograms::new(s.mass), inertia: [i; 3] }
+        })
+        .collect();
+    let mut beams = Vec::new();
+    for &p in &group.parts {
+        for &wi in adjacent.get(p).into_iter().flatten() {
+            let Some(w) = welds.get(wi) else { continue };
+            // Each weld once, from its first part.
+            if w.broken || w.a != p {
+                continue;
+            }
+            let (Some(&a), Some(&b)) = (local.get(w.a), local.get(w.b)) else { continue };
+            if a == usize::MAX || b == usize::MAX {
+                continue;
+            }
+            let side = Meters::new(w.side);
+            let member = Member { section: Section::Rectangle { y: side, z: side }, material: Material::STEEL };
+            key.extend([a, b].map(|i| u64::try_from(i).unwrap_or(u64::MAX)));
+            key.push(w.side.to_bits());
+            beams.push(Beam { a, b, member });
+        }
+    }
+    for &p in &group.parts {
+        if let Some(slot) = local.get_mut(p) {
+            *slot = usize::MAX;
+        }
+    }
+    (nodes, beams, key)
 }
 
-/// Every group's tree welds' stress ratios, side by side over the groups.
-pub(super) fn ratios(
-    groups: &[Group],
-    motions: &[Motion],
-    specs: &[PartSpec],
-    welds: &[Weld],
-    g: DVec3,
-) -> Vec<(usize, f64)> {
-    groups
-        .par_iter()
-        .zip(motions)
-        .map_init(Vec::new, |scratch, (group, &motion)| group_ratios(group, specs, welds, (motion, g), scratch))
-        .flatten()
-        .collect()
+/// The frames built so far, by key: groups of the same parts and welds share one.
+#[derive(Default)]
+pub(super) struct Frames {
+    pub(super) frames: Vec<Frame>,
+    keys: BTreeMap<Vec<u64>, usize>,
+}
+
+impl Frames {
+    /// The frame for `nodes` and `beams` with `key`, built and factorised unless one with that key exists.
+    pub(super) fn get(&mut self, key: Vec<u64>, nodes: Vec<Node>, beams: &[Beam]) -> Option<usize> {
+        if let Some(&i) = self.keys.get(&key) {
+            return Some(i);
+        }
+        let frame = Frame::new(nodes, beams).ok()?;
+        self.frames.push(frame);
+        let i = self.frames.len() - 1;
+        self.keys.insert(key, i);
+        Some(i)
+    }
+}
+
+/// The loads on a body from the world, body frame, each spread over its frame's nodes around where it acts
+/// ([`Frame::spread`]).
+pub(super) fn node_loads(frame: &Frame, pose: Pose, loads: &[BodyLoad]) -> Vec<Load> {
+    let turn = pose.rotation.inverse();
+    let mut out = Vec::with_capacity(8 * loads.len());
+    for l in loads {
+        frame.spread(turn * (l.at - pose.position), turn * l.force, turn * l.moment, &mut out);
+    }
+    out
 }

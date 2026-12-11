@@ -12,6 +12,7 @@ kn-couple.workspace = true
 kn-math.workspace = true
 kn-net.workspace = true
 kn-physics.workspace = true
+kn-structure.workspace = true
 kn-units.workspace = true
 libm.workspace = true
 memory-stats.workspace = true

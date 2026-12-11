@@ -3742,6 +3742,7 @@ dependencies = [
  "kn-math",
  "kn-net",
  "kn-physics",
+ "kn-structure",
  "kn-units",
  "libm",
  "memory-stats",
