@@ -872,7 +872,7 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
 2. **`kn-physics` external row & payload hooks:** Confirm with the physics solver owner that `kn-physics` will expose
    terrain-agnostic `ExternalRow` (bounded/compliant), `BodyDamping` (implicit 6×6 PSD wrench), and
    `set_body_payload` so `physics` and `terrain` remain strictly decoupled at Layer 2.
-3. **Surface water / water-table ownership:** Confirm whether `kn-terrain` owns lightweight per-cell `water_depth_mm`
+3. **Surface water / water-table ownership: decided (2026-12-11, `air-water.md` §9.2):** terrain keeps soil moisture and thin puddles; `kn-water-surface` owns open water and merges puddles on query. Confirm whether `kn-terrain` owns lightweight per-cell `water_depth_mm`
    (for mud saturation, puddle infiltration and hydroplaning in Phase 1c) until the Water solver (Phase 1e) arrives and
    takes over free-surface flow.
 4. **Destructibility of paved roads: decided (owner, 2026-12-11): only at work sites.** Rippers, breakers and

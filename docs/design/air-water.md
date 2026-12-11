@@ -364,7 +364,17 @@ Each sub-step lands with its CI validation cases green and zero open bugs before
    Lock number $\gamma$, solidity $\sigma$), so light piston and medium turbine helicopters both emerge naturally from
    their real geometry and blade mass.
 
-### 9.2 Open questions for the owner
+### 9.2 Open questions (technical; decided 2026-12-11)
+
+All six are engineering choices rather than owner decisions, and all six are taken as recommended: (1) the generic
+added-inertia hook goes into the physics core; (2) terrain keeps soil moisture and thin puddles, the water-surface crate
+owns open water and merges puddles on query (this also settles `terrain.md` §10.2 Q3); (3) rotor blades flap and lag in
+the rotor crate's implicit solve and are drawn at their solved angles, with the mast, swashplate and skids as physics
+bodies (still no implied motion: every drawn angle is a solver value); (4) the ocean's sim FFT runs at 60 Hz with
+Hermite interpolation to 240 Hz; (5) a ready-built boat's bilge assist is a placed float switch wired to a placed pump,
+never water removed by magic; (6) Dryden is the default turbulence, von Kármán the engineering-view option. The
+original questions follow for the record.
+
 
 1. **`World::set_added_inertia` in `kn-articulation` / `kn-physics`:** Confirm adding a generic, water-agnostic
    per-link `SpatialInertia6x6` added-inertia hook inside Featherstone's articulated-body pass (alongside `BodyDamping`,
