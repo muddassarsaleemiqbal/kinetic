@@ -759,3 +759,39 @@ What did not:
 2. Or treat such links as what they are at this ratio: massless rods whose motion is slaved to the load, a singular perturbation. That means reducing them out of the tree rather than integrating them.
 
 Either is a multi-day change. #42's test stays ignored.
+
+## 16. Core stress gate, round 2: networks solve by component (2026-12-11)
+
+**The cost (scenes C, D, E).** Every network was one sparse system and one Newton loop. A switch anywhere in C's harness of 44 zones, which meet only at the reference, made the whole harness iterate about ten times (§11). The residual was a second pass over every element after each assembly. A matrix stamped exactly as before was factorised again. The ports' linearisation solved the whole system once for each port.
+
+**Chosen:**
+- **One solve per connected component** (51e46ed). A union-find over the non-reference terminals gives the components. Each one owns its unknowns, its stamp slots, its LU and its Newton loop, and the components are solved side by side (rayon, in a fixed order, so the result does not depend on the thread count). A switch then iterates only its own component.
+- **The residual from the assembly** (0b790b4). Each stamp writes its current into the same slots as its conductances, so `F(x)` comes out of the assembly that builds `J`. The line search reads that true residual.
+- **A factorisation is kept while the matrix is unchanged** (347fb20). `kn-sparse`'s `Lu` keeps the matrix it was factorised from and skips the refactorisation when the new stamp is equal bit for bit.
+- **The ports ask for a few unknowns** (347fb20, 51e46ed). `solve_at` follows only the elimination-tree paths of the unknowns asked for (Gilbert and Peierls, "Sparse partial pivoting in time proportional to arithmetic operations", *SIAM J. Sci. Stat. Comput.* 9, 1988; Liu, "The role of elimination trees in sparse factorization", *SIAM J. Matrix Anal. Appl.* 11, 1990). The motion correction at commit is one solve per component with the ports' right-hand sides summed, by superposition.
+- **Elements commit in parallel**, in chunks of 512, in a fixed order.
+- **A lamp's filament** finds its resistance once a substep, not on every stamp: 16 `pow` calls a step instead of 34, with the result unchanged bit for bit (222c49d, ffb27ee).
+- **Work run wide** (5011bf4). A world of fewer than 128 trees stepped on the calling thread made rayon's one-thread pool that thread's own (`use_current_thread`). Every later parallel call from that thread then ran serially, the networks' included. `kn_physics::wide` runs work on the full pool; the stress stage wraps the network phases in it.
+
+**Two Newton faults the fuzzer found (#45):**
+- A line search's trial points limited their junctions (pnjlim) from the previous trial, not from the last point taken. A rejected trial so moved the reference of the next, and a diode string floating behind a relay failed to converge, with a residual of 7.5e12. Trials now write a scratch linearisation that is swapped in only for the accepted point (7160c25, test `a_string_floating_behind_a_diode_converges_when_a_relay_joins_it`).
+- 27 of 500 random circuits took 41 to 62 iterations. The limit is now SPICE's ITL1 of 100 (Nagel, *SPICE2: A Computer Program to Simulate Semiconductor Circuits*, UC Berkeley ERL-M520, 1975) (5cdbefe).
+
+**Rejected:**
+- Iterative refinement of a linear component's solve: it left fuzz seed 100087 at 1.96 tolerances.
+- A full Newton step as the line search's last resort: unnecessary once the limiting was fixed.
+- One global system with the switched components' rows reordered last: it keeps the coupling of every component's iteration count.
+
+
+**Results** (`just stress` at 6245b72, ten threads, load 3.5 before and 3.9 after; the owner's other automation was running):
+
+| Scene | Before (step / hitch) | Round 2, ×1 (step / hitch) | ×8 / ×1 |
+| --- | --- | --- | --- |
+| C harness | 18.4 ms / 155 ms | 1.24 ms / 8.2 ms | 5.50 |
+| D grid | 7.05 ms / 25.5 ms | 1.08 ms / 5.0 ms | 6.22 |
+| E hydraulics | 0.77 ms | 0.58 ms | 6.67 |
+
+- Run alone, best of 3 at load 3.6 to 4.2: C 1.43 ms, D 1.47 ms, E 0.590 ms.
+- The topology hitches now meet the 16.7 ms budget at ×1 and ×2; they do not at ×4 and ×8.
+- The step budgets (C 0.5 ms, D 1 ms, E 0.3 ms) are still missed.
+- Each scene is deterministic at one thread and ten, with no failed or unconverged solve.
