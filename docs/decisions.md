@@ -2492,7 +2492,7 @@ physics, each row's effective mass, read and push a walk along its link's path t
 
 ### The round 11 review (`kinetic-research/review-round11a.md`), mid-round, each confirmed and tested
 
-1. **A tree woken from outside kept its wall impulses (3e93aa4).** Real: the wake's drop compared against a snapshot
+1. **A tree woken from outside kept its wall impulses (4289ab4).** Real: the wake's drop compared against a snapshot
    taken at the step's start, after `apply_force` or a drive had woken the tree. A 1.3 g foam box under a 785 kg plank,
    woken by a 1 mN force, left at 26.6 m/s. The world now keeps each tree's sleep at every step's end.
 2. **A clamped rope wound by a teleport (cb97fbf).** Real half: `forget` kept the clamp's last reading, and a hook
@@ -2507,7 +2507,7 @@ physics, each row's effective mass, read and push a walk along its link's path t
    run; a bound in m/s read three honest rotors as faults, one back-driven by its lifted load). With #70's mismatch
    recreated for a check, it flags the seeds at steps 10 to 13. Test: a light rotor on a stiff motor peaks within the
    motor's own second-order overshoot (36 %) and settles at its no-load speed.
-6. **Indexing in `ContactPoint::friction` (3e93aa4):** destructured.
+6. **Indexing in `ContactPoint::friction` (4289ab4):** destructured.
 
 ### Results
 
