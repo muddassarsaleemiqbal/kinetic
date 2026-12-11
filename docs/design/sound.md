@@ -127,7 +127,7 @@ Measured on the owner's Mac in the installed build (details and per-voice costs 
 | Director thread | ≤ 0.6 ms per frame | ≤ 1.2 ms | Runs on an efficiency core |
 | Acoustic ray queries | ≤ 0.4 ms per frame | ≤ 0.8 ms | Job system, off the main thread |
 | Main-thread adapters (Bevy) | ≤ 0.15 ms per frame | ≤ 0.3 ms | Copying snapshots into `SoundFrame` |
-| Output latency (event to ear) | ≈ 20 ms | ≤ 30 ms | Matched to the picture within ±20 ms (ITU-R BT.1359) |
+| Output latency (event to ear) | ≈ 20 ms in the audio path, then held back by `L` to the measured video latency (about 80–90 ms input to photon) | ≤ 30 ms in the audio path | Matched to the picture within ±20 ms and never more than 15 ms ahead (ITU-R BT.1359); no catch-up after a late frame (`sound-runtime.md` §1.4) |
 | Resident memory | ≤ 160 MB | ≤ 200 MB | Inside the CPU-side game, ECS and audio line of `rendering.md`'s memory budget |
 | Rendered voices | up to 384 mono emitters | — | Plus unlimited virtual voices kept as state |
 
@@ -285,7 +285,7 @@ Sound is not part of the simulation core (`PLAN.md` §17.6) and starts after the
    estimates over acoustic proxies; convolution only for small fixed filters.
 6. **Synthesis carries all state-dependent character; v1 ships no recordings.** Recorded texture layers are added only
    where a listening gate finds synthesis thin, and only from our own or licensed recordings (§9.2, question 2).
-7. **Procedural birds and insects first** (`sound-world.md` §6), recordings only on the owner's call.
+7. **Procedural birds and insects first** (`sound-world.md` §6), recordings only where a listening gate asks for them.
 8. **Two render workers with fixed partitions**, deterministic summing order, rather than a work-stealing pool.
 9. **Agent hearing is an output capture**, like a screenshot, never a state read (`sound-runtime.md` §4).
 10. **No golden audio files in tests** (R7): tests check hand-calculated properties and determinism by rendering twice.
@@ -294,7 +294,7 @@ Sound is not part of the simulation core (`PLAN.md` §17.6) and starts after the
 
 **Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 
-Questions 4 to 8 are small and are taken as recommended until the owner says otherwise (generic birds first; real
+Questions 4 to 8 are small and are decided as recommended, under the owner's delegation (generic birds first; real
 loudness fatigue tamed by ear comfort, no tinnitus; no `unsafe` macOS audio crate now; no human voices until gameplay
 asks; captions offered in the first-run setup). Questions 1 to 3 are asked of the owner. The original list follows.
 
@@ -341,3 +341,7 @@ Each part lists its full references. The core texts across the whole design:
 - Vorländer, M. (2020). *Auralization* (2nd ed.). Springer.
 - ISO 9613-1:1993; ISO 9613-2:2024; ITU-R BS.1770-5 (2023); EBU R 128 (2020); EBU Tech 3341, 3342; ITU-R BS.1534-3;
   ITU-R BT.1359; IEC 61260-1; IEC 61672-1; ISO 3382-1; ISO 3744; AES69 (SOFA).
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` S5, owner-pending item 17): the latency row
+points to `sound-runtime.md` §1.4 (sound held back to the measured 80–90 ms video latency, no catch-up); the small
+questions recorded as decided as recommended, under the owner's delegation.

@@ -207,7 +207,7 @@ Simple logic without typing (plan §6.4), one runtime, one budget, one debugger,
 
 ## 7. The machine library (`@std`)
 
-Written in Luau, typed, shipped read-only, versioned with the computer API, and licensed for reuse (an owner question,
+Written in Luau, typed, shipped read-only, versioned with the computer API, and licensed for reuse under MIT OR Apache-2.0, as the code is (decided as recommended,
 [master §11.2](computers.md#112-owner-decisions)).
 
 | Module | Contents | Source |

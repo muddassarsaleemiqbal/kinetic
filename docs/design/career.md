@@ -14,7 +14,8 @@ To keep every document focused and well under 800 lines, the domain specificatio
 | **[`career-workshop.md`](career-workshop.md)** | Workshops, hangars, docks and their bays, tools and benches, the inspection–diagnosis–repair–service loop, building and modifying, parts supply, salvage, kits (`kn-company`, seams to `damage-wear*.md` and `builder*.md`) | A bay's floor, door, height, floor load and crane hook bound what the builder may place; on-foot repair anywhere, building only in a bay; Quick Service bills the exact parts it fits; parts from a counter with real lead times; customers' machines arrive with real faults |
 | **[`career-progression.md`](career-progression.md)** | The depth ladder, licences and certificates as in-world tests, the logbook, reputation, what opens when, sandbox, and the world's reactions: storms, outages, traffic, seasons, time skips, machines left on site, fast travel (`kn-licence`, `kn-couple-career`) | No XP, no levels: skill is shown by what the player does; tests follow ISO 15513, the EU driving and train-driver directives, EN 50110-1 and the public FAA certification standards; time skips stop at events; machines left on site stay real and keep running at LOD2 |
 
-**Hardware target:** Apple M4 Mac mini (10 cores, 16 GB), High at 60 fps at 1080p (`16.7 ms`), simulation at 240 Hz.
+**Hardware target:** Apple M4 Mac mini (4 P + 6 E cores; the simulation has about 4.0 P-units in the game frame, under the background-load harness, `consistency.md` §3.1; 16 GB), High at 60 fps at 1080p (`16.7 ms`), simulation at 240 Hz with one
+substep.
 The career's own work is small by design: under `0.05 ms` a frame on the main thread on average, everything heavier on
 a worker (§10).
 
@@ -481,9 +482,9 @@ slice's job is not throwaway.
 | T16 | Telemetry local only | Privacy; nothing outward-facing |
 | T17 | Career follows the flow view always being available (`flow-view.md` §10.2 Q3, taken as recommended) and recommends real-rate wear with used machines as the main source of worn machines (`damage-wear.md` §9.3 Q1) | Consistent answers across designs |
 
-### 14.2 Open questions for the owner
+### 14.2 Questions (decided)
 
-All five are taken as recommended until the owner says otherwise (2026-12-11): the player chooses a start, with the
+All five are decided as recommended, under the owner's delegation (2026-12-11): the player chooses a start, with the
 small start as the default; other firms fix routine faults out of sight after real repair times, with a switch so the
 region depends on you; rescue covers vehicles, property, stranded but unhurt people and supplies, with no injuries; three
 special contracts after the airport blackout; a road truck (tipper, and a tractor unit with a low-loader), a roller and a
@@ -563,3 +564,7 @@ Domain references are in each sub-file. Cross-cutting:
 - Schell, J. *The Art of Game Design: A Book of Lenses* (3rd ed.). CRC Press, 2019.
 - Csikszentmihalyi, M. *Flow: The Psychology of Optimal Experience.* Harper & Row, 1990.
 - Steele, G. L., Lea, D., Flood, C. H. "Fast splittable pseudorandom number generators." OOPSLA 2014.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` S10, owner-pending item 17): the hardware line
+names the 4.0 P-units and one substep; §14.2's questions recorded as decided as recommended, under the owner's
+delegation.

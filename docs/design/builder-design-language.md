@@ -97,7 +97,7 @@ Colour carries meaning where real standards give it meaning, and nowhere else:
 - **System colours belong to the flow view.** In the world, a hydraulic line is black hose with silver ferrules, as it
   is in reality. In the flow view (plan 14.4a) and the diagnostics view, the same line glows amber oil or blue
   coolant. No accent appears in the world: real colours only (decided as recommended,
-  [`builder.md` §12.2](builder.md#122-open-questions-for-the-owner), Q2).
+  [`builder.md` §12.2](builder.md#122-questions-decided), Q2).
 
 ## 5. Labels, markings, typeface and icons
 

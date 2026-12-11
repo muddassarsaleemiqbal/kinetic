@@ -306,7 +306,7 @@ only work before it, and only because it is a few lines inside code already bein
 
 ## 10. Open questions
 
-### 10.1 Technical choices, decided here (the owner may override)
+### 10.1 Technical choices, decided here (under the owner's delegation)
 
 1. **Ghost as a composited layer, not sorted glass.** The body is drawn once into its own thin buffer and composited
    behind the systems with Fresnel rim, outlines and a frosted transmission from the bloom chain; Ultra adds a second
@@ -336,7 +336,7 @@ only work before it, and only because it is a few lines inside code already bein
 
 **Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 
-Questions 2 to 4 are taken as recommended until the owner says otherwise (2026-12-11): the flash limiter is on by default
+Questions 2 to 4 are decided as recommended, under the owner's delegation (2026-12-11): the flash limiter is on by default
 (ITU-R BT.1702); the flow view is always available in career; colour-blind modes switch fluids to the colour-blind
 palette. Question 1 (the default glass look): **(a) clear frosted glass, with the dark smoked look as a setting** (owner,
 `PLAN.md` §25), drawn by the composited layer of §10.1.1.

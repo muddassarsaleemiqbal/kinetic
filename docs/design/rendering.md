@@ -13,13 +13,14 @@ world, vehicles, interiors, materials, weather, water, day and night — at **Hi
 (**Mac mini, Apple M4, 10-core GPU, 16 GB unified memory**, `PLAN.md` §3.1, §12.4), with no stutter, and an **Ultra**
 setting for photo mode and screenshots.
 
-**The visual target by chip (pending with the owner; written as the parent agent recommended, 2026-12-12).** The
+**The visual target by chip (decided by the parent agent under the owner's delegation, 2026-12-12; `PLAN.md` §3.5,
+`docs/decisions.md` §27).** The
 pre-validation of the whole frame (`docs/research/prevalidate-frame-budget.md` §6) found the base M4 has about twice a
 last-generation console's compute but about 0.7× its bandwidth. So: **High on the base M4 at 60 fps is about the
 last-generation-console look, upscaled** (MetalFX from 77–85 %, with strong art direction); **Ultra is photographic,
-at 60 fps on an M4 Pro or M4 Max**, and photo mode only (about 25 fps) on the base M4. The beauty-shot comparisons
-stay at Ultra (§4); the High gameplay gate is judged against last-generation console versions of the owner's
-reference games. *The owner confirms or changes this target (§9.2, question 5).*
+at 60 fps on an M4 Pro or M4 Max**, and **photo mode is photographic on every chip** (Ultra, at about 25 fps on the
+base M4). The beauty-shot comparisons stay at Ultra (§4); the High gameplay gate on the base M4 is judged against the
+look of the last console generation and against reference photographs.
 
 Three domain documents sit beside this master:
 
@@ -140,7 +141,7 @@ largest stress scenes.
 **Chip notes (estimates from the research's GPU scaling; Apple's core counts and bandwidths reproduced from memory,
 to verify).** The tiers are one set of settings; what changes is the render scale and the budgets:
 - **Base M4** (10-core GPU, 120 GB/s): High = 77–85 % + MetalFX + drops 1–4 of §3.4; Ultra is photo mode at about
-  25 fps; `SIM_BUDGET_WU` about 50,000 (`lod.md` §3.3).
+  25 fps; `SIM_BUDGET_WU` about 32,000 (`lod.md` §3.3).
 - **M4 Pro** (20-core GPU): High native at 1080p (≈ 11 ms), or High at 1440p with MetalFX; Ultra photo mode at about
   48 fps; LOD0 radius and `SIM_BUDGET_WU` about 2×.
 - **M4 Max** (40-core GPU): **Ultra at 60 fps at 1080p** (≈ 11.4 ms), or High at 1440p–4K with MetalFX; texture pool
@@ -315,11 +316,11 @@ one QoS-classed thread plan, 0.07 %, with a p99 frame of 16.5 ms. Main = max(gam
 
 | Thread | Work | Average | Worst |
 | --- | --- | --- | --- |
-| Simulation thread + pools | Simulation (`PLAN.md` §17.3, everything at once): **busy work ≤ 40 P-ms, serial chain ≤ 6 ms** (`consistency.md` §3.1) | `≤ 8.0 ms` wall **only with about 4.0 P-units** (the thread plan); 10–13 ms with the 3.2 left without it | `≤ 12.0 ms` (work ≤ 50 P-ms, chain ≤ 8 ms) |
+| Simulation thread + pools | Simulation (`PLAN.md` §17.3, everything at once): **work ≤ 32 P-ms, serial chain ≤ 6 ms** (`consistency.md` §3.1) | `≤ 8.0 ms` of in-game wall time under the background-load harness, with about **4.0 P-units** (the thread plan); without the plan the simulation has about 3.2, so the same 8 ms would hold only ≤ about 26 P-ms of work | `≤ 12.0 ms` (work ≤ 48 P-ms, chain ≤ 8 ms) |
 | Main | Game systems, snapshot publish and render extraction | `≤ 2.0 ms` (extraction `≤ 0.8`, a gate with the 100,000-part vehicle and 1,000 vehicles in view; split in [`consistency.md`](consistency.md) §3.2) | `≤ 3.0 ms` |
 | Render | Bevy prepare/queue, our passes' CPU work, command encoding (unmeasured; research estimate 5–6.5 ms) | `≤ 6.0 ms` | `≤ 9.0 ms` |
 | Audio (Core Audio's real-time thread + 1 render worker) | Voices (`sound-runtime.md`) | 0.2 of a P core typical | ≤ 1.0 ms a 2.67 ms block (voice caps; render two blocks ahead) |
-| Streaming (Bevy async compute, utility QoS) | Generation, mesh and LOD building, decoding, BLAS build requests | ≤ 2 E cores | Never blocks a frame |
+| Streaming (Bevy async compute, background QoS) | Generation, mesh and LOD building, decoding, BLAS build requests | ≤ 2 E cores (at background's lower E-core clock) | Never blocks a frame |
 | macOS, WindowServer, drivers | Not ours | ≈ 0.15 P + 0.3 E | + compositor when windowed |
 
 **The thread plan (one plan, set at boot; research §1.3).** About 17 threads instead of 35–40 unclassed ones; no
@@ -331,18 +332,23 @@ results (`tests::one_thread_and_many_give_the_same_bits`), so the plan is free t
 | Main (Bevy) | 1 | user-interactive | P | Input, game systems, extraction |
 | Simulation thread (worker 0 of the hot pool) | 1 | user-interactive | P | Starts each frame's steps at frame start; the critical island first (longest first) |
 | Simulation hot workers | 2 | user-interactive | P | Large islands, the largest network components |
-| Simulation cold pool | 5 | utility | E | Light islands, LOD1–LOD3, computers' ticks (counted at 0.4× speed), weld checks, the statistical world |
+| Simulation cold pool | 5 | utility | E, or a free P | Light islands, LOD1–LOD3, computers' ticks (counted at 0.4× speed even on a P core), weld checks, the statistical world |
 | Render thread (Bevy) | 1 | user-interactive | P | Prepare, queue, encode |
 | Bevy compute pool | 2 | user-initiated | P/E | Parallel systems of the main and render schedules |
-| Bevy async compute | 3 | utility | E | Streaming generation (capped at 2 cores), mesh generation, decoding |
-| Bevy IO | 1 | utility | E | File reads |
+| Bevy async compute | 3 | background | E | Streaming generation (capped at 2 cores), mesh generation, decoding |
+| Bevy IO | 1 | background | E | File reads |
 | Audio | IO thread + 1 worker | real-time / user-interactive | P | Voices |
-| Audio director | 1 | utility | E | 120 Hz control |
+| Audio director | 1 | background | E | 120 Hz control |
 
 Setting QoS needs `pthread_set_qos_class_self_np`, an `unsafe` FFI call, made in the **audited boundary crate**
 (§6.1), from rayon's `start_handler` and Bevy's `on_thread_spawn` hook (which exists and is unused today). macOS places
-threads by QoS class (user-interactive and user-initiated prefer P cores; utility and background go to E cores;
-summarised from Apple's documentation from memory: verify the wording); nothing pins a thread.
+threads by QoS class: **only background QoS is confined to the efficiency cores**; utility, user-initiated and
+user-interactive threads may run on P or E cores, preferring P, and a lower-QoS thread is never promoted to a P core
+(Apple, "Tuning your code's performance for Apple silicon"; measured behaviour; `docs/research/verified-reference-data-B.md`
+correction 6). So streaming, file IO and the sound director run at **background** QoS, the only class kept on E cores
+(decided 2026-12-12, `docs/decisions.md` §27), and their budgets are checked at background's lower E-core clock; the
+simulation's cold pool stays at utility, so it may take a free P core, and its work is still counted at E-core speed.
+Nothing pins a thread.
 
 Extraction is the one step that stops both threads, so it stays small: snapshots are copied as flat buffers, not
 entity by entity. The 100,000-part vehicle reaches the render world as about `120–350` merged chunks, not 100,000
@@ -525,8 +531,9 @@ kn-visual-check        tool   40    Offline PNG/sequence checks of §3.7 (no Bev
   group) holds the macOS calls the frame needs: **thread QoS** (`pthread_set_qos_class_self_np` from rayon's
   `start_handler` and Bevy's `on_thread_spawn`), the process activity assertion, and the **MetalFX** temporal scaler
   (`objc2-metal-fx` and wgpu's HAL interop). Like the Luau boundary (`PLAN.md` §6.4) it is the only place allowed
-  `unsafe` for these purposes. **Decided 2026-12-12 by the parent agent** on the pre-validation; it joins the design
-  document's boundary list (section 2) and needs an entry in `docs/decisions.md`, both the parent's to write.
+  `unsafe` for these purposes. **Decided 2026-12-12 by the parent agent** on the pre-validation, under the owner's
+  delegation; recorded in `docs/decisions.md` §27, in `consistency.md` §6 and in the rebuild's `CLAUDE.md` (rule 4,
+  the audited boundary crates, with `kn-luau`).
 
 ### 6.2 Technical decisions
 
@@ -572,7 +579,7 @@ Starts only after the core's stress gate (`PLAN.md` §17.1).
 | ID | Test | Pass |
 | --- | --- | --- |
 | **FB-01** | The G1 frame + renderer at High + the heaviest sound scene (S-M1) + highway streaming, 30 min, owner's Mac, fullscreen | p99 presentation interval ≤ 16.7 ms; missed vblanks ≤ 0.1 %; no interval > 33.4 ms |
-| **FB-02** | Stress gate under the background-load harness (`consistency.md` §3.1) | Every `PLAN.md` §17.3 budget, as wall time under load; busy work ≤ 40 P-ms avg, chain ≤ 6 ms |
+| **FB-02** | Stress gate under the background-load harness (`consistency.md` §3.1) | Every `PLAN.md` §17.3 budget, as in-game wall time under load; work ≤ 32 P-ms avg, chain ≤ 6 ms; the idle-bench figure reported beside it |
 | **FB-03** | Each scene's 1-thread vs N-thread hash with the thread plan, QoS on and off | Bit-identical |
 | **FB-04** | Autosave of L5 every 10 s for 10 min | No frame over 16.7 ms; resident memory rises ≤ 64 MB during a save |
 | **FB-05** | Input-to-photon, key to lamp, 100 samples, fullscreen | p50 ≤ 85 ms, p99 ≤ 100 ms (target after per-step input: p50 ≤ 75 ms) |
@@ -623,7 +630,7 @@ Starts only after the core's stress gate (`PLAN.md` §17.1).
 
 ## 9. Open questions
 
-### 9.1 Technical choices, decided here (the owner may override)
+### 9.1 Technical choices, decided here (under the owner's delegation)
 
 1. Forward+ opaque with a full prepass and our own SSR (§6.2.1), confirmed or reversed by step 2.0's measurement.
 2. Cascaded DDGI with Metal ray queries and an SDF fallback for High; Solari evaluated for Ultra only once it runs on
@@ -648,14 +655,15 @@ Starts only after the core's stress gate (`PLAN.md` §17.1).
 3. **MetalFX.** Allow one audited `unsafe` boundary crate for Apple's MetalFX upscaler (better and cheaper than our own
    upscaler), or keep the workspace free of `unsafe` and write our own. *Decided 2026-12-12 by the parent agent on the
    pre-validation's evidence (the frame does not fit natively): build the boundary crate, shared with thread QoS
-   (§6.1). The owner may still override.*
+   (§6.1), under the owner's delegation (`docs/decisions.md` §27).*
 4. **The flow view's default look** (`PLAN.md` §14.4a). (a) Clear frosted glass with crisp outlines (best in daylight
    and with real scene light); (b) dark smoked-glass X-ray (strongest contrast for currents and flows).
    *Recommendation: (a)*, with (b) as a setting.
-5. **The visual target by chip (pending with the owner).** The base M4 cannot hold the current-generation
-   photographic look at 60 fps. *Recommendation (parent agent, 2026-12-12), written into this design:* **High on the
-   base M4 at 60 fps ≈ the last-generation-console look, upscaled** (MetalFX 77–85 %, strong art direction); **Ultra
-   photographic, at 60 fps on M4 Pro and M4 Max**, photo mode only on the base M4. *The owner confirms or changes it.*
+5. **The visual target by chip (decided by the parent agent under the owner's delegation, 2026-12-12; `PLAN.md`
+   §3.5).** The base M4 cannot hold the current-generation photographic look at 60 fps. **High on the base M4 at
+   60 fps ≈ the last-generation-console look, upscaled** (MetalFX 77–85 %, strong art direction); **Ultra
+   photographic, at 60 fps on M4 Pro and M4 Max**; **photo mode photographic on every chip** (Ultra at about 25 fps on
+   the base M4). PLAN §25's photographic realism holds for the look's direction, for Ultra and for photo mode.
 
 ---
 
@@ -722,6 +730,12 @@ with thread QoS, with 13.1 ms at native 1080p taken as about 1.45× optimistic (
 and chip notes in the tier table (§2.1); the heat derate (×1.07), the compositor cost, the drop order (§3.4); Bevy's
 upload limiter, pre-sized mesh slabs and Metal's lack of indirect count (§3.3); memory rows for pipelines,
 fragmentation, render-world copies, the save snapshot and slab growth (§3.6); whole-frame tests FB-01 to FB-09 (§7.1).
-The visual target by chip is pending with the owner and written as the parent agent recommended (High on the base M4
-≈ the last-generation-console look, upscaled; Ultra photographic on M4 Pro and Max). Shipped games appear only as
+The visual target by chip was then pending, written as the parent agent recommended (High on the base M4 ≈ the
+last-generation-console look, upscaled; Ultra photographic on M4 Pro and Max); it is now decided (below). Shipped games appear only as
 public frame-rate measurements on this hardware, never as models. All figures are estimates until step 2.0.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`, `docs/research/verified-reference-data-B.md`,
+`docs/decisions.md` §27): the simulation row as in-game wall time under the harness, work ≤ 32 P-ms and chain ≤ 6 ms,
+and `SIM_BUDGET_WU` about 32,000 (C1, C2); the visual target by chip decided, with photo mode photographic on every
+chip, so PLAN §25's photographic realism and §3.5 agree with it (C15); `kn-platform-mac` recorded (S7); streaming, file
+IO and the sound director at background QoS, the only class macOS keeps on efficiency cores (reference B correction 6).

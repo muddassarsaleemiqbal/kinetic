@@ -17,7 +17,7 @@ from any other game.
 ```text
  Bevy main thread ── kn-audio-host adapters (≤ 0.15 ms/frame) ──▶ SoundFrame ring (triple buffer)
                                                                         │
- Director thread (utility QoS → efficiency core, 120 Hz) ◀──────────────┘
+ Director thread (background QoS → efficiency core, 120 Hz) ◀──────────────┘
    · retarded-time solve, audibility ranking, tiers, path parameters
    · posts ParamBlock and VoiceCommand records ──▶ rtrb rings (one per render worker)
    · ray-query jobs ──▶ job system (Bevy task pool, off main thread) ──▶ results ring
@@ -37,7 +37,8 @@ from any other game.
 - **Fixed partitions.** Voices are assigned to workers by `VoiceId` parity, not stolen, so the summing order and
   therefore the output bits never depend on timing (§1.6).
 - **Thread classes (the frame's thread plan, `rendering.md` §3.5).** macOS does not pin threads; it places them by
-  QoS class. "The director runs on an efficiency core" is true only because its thread is set to **utility** QoS; the
+  QoS class. "The director runs on an efficiency core" is true only because its thread is set to **background** QoS,
+  the only class macOS keeps on efficiency cores (utility may run on a P core; `rendering.md` §3.5); the
   render workers are **user-interactive** (non-real-time) P-core threads, and only Core Audio's own IO thread is
   time-constraint scheduled. QoS is set through the frame's audited boundary crate (`rendering.md` §6.1), so no
   `unsafe` audio-workgroup join is needed.
@@ -122,7 +123,7 @@ from any other game.
 | Item | Average | Worst | Where |
 | --- | --- | --- | --- |
 | Render, all workers together | **≤ 1.0 ms per 2.67 ms block** in S-M1 (voice tiers capped to hold it), ≈ 0.2 of a P core typical | ≤ 60 % of one P core per worker, never a missed block | Up to 2 workers, P cores |
-| Director | ≤ 0.6 ms per frame | ≤ 1.2 ms | Utility QoS, efficiency core |
+| Director | ≤ 0.6 ms per frame (at background's lower E-core clock) | ≤ 1.2 ms | Background QoS, efficiency core |
 | Ray queries and reverb tracer | ≤ 0.4 ms per frame | ≤ 0.8 ms | Job system |
 | Bevy adapters | ≤ 0.15 ms per frame | ≤ 0.3 ms | Main thread |
 | Acoustic graph compile (engine, cab, part banks) | ≤ 0.2 ms each | — | Director, never in a frame-critical path |
@@ -422,6 +423,10 @@ budgets, the sound panel, captions):
 Corrections from `docs/research/prevalidate-frame-budget.md` (§8.3, items 15 and 16), applied here: S-M1's 1.93 ms a
 block is 72 % of a P core all the time, about 12 P-ms a frame taken from the simulation, so voice tiers are capped to
 hold S-M1 at ≤ 1.0 ms a block and the workers render two blocks ahead on non-real-time P-core threads (§1.1, §2.1,
-§2.3); the director lands on an efficiency core only through a utility QoS class, set through the frame's boundary
+§2.3); the director lands on an efficiency core only through a QoS class, background since 2026-12-12, set through the frame's boundary
 crate (§1.1); the video latency the audio offset must match is about 80–90 ms, set from `FB-05`'s measurement, and the
 no-catch-up rule replaces "the simulation catches up" (§1.4). Costs are estimates until measured on the owner's Mac.
+
+Consistency pass (2026-12-12; `docs/research/verified-reference-data-B.md` correction 6, `docs/decisions.md` §27): the
+director runs at background QoS, the only class macOS confines to efficiency cores; its 0.6 ms is checked at that
+class's lower clock.

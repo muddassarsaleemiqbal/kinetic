@@ -473,7 +473,9 @@ The first game's ready-builts are the catalogue's checklist: each must be builda
   detail.
 - **Hand-made meshes, made once:** a small set of "hero" catalogue items is modelled by hand, in a source format kept
   as text. That covers seats, steering wheels, gauges, light units, mirrors and tyre treads. Each is made once and used
-  everywhere, never once per vehicle.
+  everywhere, never once per vehicle. Since 2026-12-12 (decisions §27) these hand-made part assets, engines, pumps and
+  valves among them, are made in Blender and kept as Blender Python scripts in text; vehicle bodies are never made
+  there, only in the game's body designer (16), and parametric families keep their generated meshes.
 - **The look comes from three things:** materials, paint, decals, wear and lighting. These make a vehicle beautiful,
   not unique meshes.
 

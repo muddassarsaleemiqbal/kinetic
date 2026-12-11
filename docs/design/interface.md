@@ -117,7 +117,8 @@ about).
 **The instrument repeater** is the one place a HUD shows vehicle values, and only under the no-magic rule (plan §14.1):
 it repeats what the vehicle's own instruments show, from the same sensor parts. A vehicle with no speed sensor shows no
 speed; a dead instrument cluster empties the repeater too. It is an assist (plan §12.3), shown only in outside cameras
-(chase, orbit), because in the cab the gauges are in view. Its default is an owner question (§13.3 Q3).
+(chase, orbit), because in the cab the gauges are in view. It is on by default in outside cameras (§13.3 Q3, decided as
+recommended).
 
 **The phone** (career T12) is a catalogue item in the hand with a real screen drawn through the same command-list path
 as any screen, so it lights, reflects and washes out in sun like one. Its screens are `kn-ui` layouts rendered into the
@@ -238,7 +239,7 @@ pieces built by us:
   chosen.
 - **Input methods:** text fields accept macOS input-method composition through winit's IME events (for Chinese,
   Japanese and Korean) when such a language is added.
-- **Launch languages** are an owner question (§13.3 Q4).
+- **Launch languages:** English only at release, built ready for translation, decided again at Phase 7 (§13.3 Q4).
 
 ---
 
@@ -248,7 +249,7 @@ pieces built by us:
 
 | Situation | Main thread | Render thread | GPU | Notes |
 | --- | --- | --- | --- | --- |
-| Driving, HUD only | `≤ 0.3 ms` average, `≤ 0.6 ms` worst | `≤ 0.2 ms` | `≤ 0.15 ms` | Inside `rendering.md` §3.5's 1.5 ms game-systems line and §3.4's 0.85 ms post-and-UI line |
+| Driving, HUD only | `≤ 0.3 ms` average, `≤ 0.6 ms` worst | `≤ 0.2 ms` | `≤ 0.15 ms` | Inside the main thread's game systems, 2.0 ms average and 3.0 ms worst, where the UI's share is 0.30 ms (`consistency.md` §3.2), and `rendering.md` §3.4's 0.85 ms post-and-UI GPU row |
 | Flow view with 32 point-and-read tags and 8 probe plots | `≤ 0.8 ms` | `≤ 0.4 ms` | `≤ 0.35 ms` | Plots at 60 Hz redraw from decimated buffers |
 | Builder panels open (part card, browser, diagnostics) | `≤ 1.0 ms` | `≤ 0.5 ms` | `≤ 0.4 ms` | Inside `builder.md` §6.2 |
 | A full menu over the paused world | `≤ 2.0 ms` | `≤ 1.0 ms` | `≤ 1.5 ms` | The world is not rendered: a blurred still of its last frame is the background (§7.2) |
@@ -453,9 +454,9 @@ audit tool and the agent player at gates. Cases:
 | T11 | The UI audit tool (`kinetic --ui-audit`, silent) checks contrast against real pixels, clipping, sizes, focus and names | Catches what screenshots alone miss; a check, not a player |
 | T12 | Units: SI by default with per-quantity choices (bar or kPa or psi; °C or °F; km/h or mph; L or US gal), the default set derived from the system region at first run | Makers worldwide (plan §24); one formatter |
 
-### 13.3 Open questions for the owner
+### 13.3 Questions (decided)
 
-All four are taken as recommended until the owner says otherwise (2026-12-11): graphite night with a blue accent and a
+All four are decided as recommended, under the owner's delegation (2026-12-11): graphite night with a blue accent and a
 light theme available; first launch is one welcome card then straight into the first contract; the instrument repeater
 is on by default in outside cameras; English only at release, built ready for translation, decided again at Phase 7.
 The original questions follow.
@@ -534,3 +535,7 @@ Correction from `docs/research/prevalidate-frame-budget.md` (§8.3, item 20), ap
 fullscreen, direct-to-display mode (about −16 ms of latency, no compositor GPU cost), with windowed as a setting
 (§2, §7.1), and the `F3` overlay's engineering layer gains a latency readout beside the simulation's busy work, chain
 and missed vblanks (§5). The UI budgets themselves were not changed by the pre-validation.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` S2, owner-pending item 17): the HUD's main-thread
+cost sits inside the 2.0 / 3.0 ms game systems with the UI's 0.30 ms share (`consistency.md` §3.2); §13.3's questions
+recorded as decided as recommended, under the owner's delegation.

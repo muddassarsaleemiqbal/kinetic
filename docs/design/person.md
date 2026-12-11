@@ -365,7 +365,7 @@ These engineering architecture decisions have clear physical and performance win
    regardless of user comfort settings (`bob_scale`, `horizon_lock`, `fov_deg`) or 1st/3rd-person toggle.
    *Decision: Adopted.*
 
-### 9.3 Open questions for the owner (genuine gameplay decisions)
+### 9.3 Gameplay questions (decided)
 
 **Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 

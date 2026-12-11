@@ -502,7 +502,7 @@ carries materials, moisture and deformation for the look.
 | T11 | Traffic side and signage | Data flags in `WorldDef` (`TrafficSide`, sign set), so the owner's choice (Q2) flips the world without code |
 | T12 | CI scope | Fixture region in `just ci`; slice per bake; region per gate (§10.1) |
 
-### 13.2 Open questions for the owner
+### 13.2 Questions (decided)
 
 **Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 

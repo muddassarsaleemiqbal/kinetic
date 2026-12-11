@@ -350,7 +350,7 @@ standard's definition, or a bit-identical reference; none records a golden trace
 
 ### 11.2 Owner decisions
 
-Taken as recommended until the owner says otherwise (2026-12-11): (1) a ladder diagram editor after the node editor;
+Decided as recommended, under the owner's delegation (2026-12-11): (1) a ladder diagram editor after the node editor;
 (2) programs in imported vehicles run automatically, sandboxed and capped, with a notice and a per-vehicle off switch;
 (3) the machine library and example programs are MIT OR Apache-2.0 like the rest of the code, so makers can reuse them;
 (4) a read-only, opt-in data export for makers after Phase 3, with no hardware-in-the-loop yet. The original questions

@@ -259,7 +259,8 @@ an entry.
 ## 4. The first run
 
 From launching the app to driving the Pickup on a guided first job within minutes (plan §22.5), asking only what
-cannot be guessed. The recommended path is owner question Q2 (`interface.md` §13.3), option (a).
+cannot be guessed. The path is `interface.md` §13.3 Q2's option (a), one welcome card then straight into the first
+contract, decided as recommended.
 
 ### 4.1 The welcome card
 
@@ -324,7 +325,8 @@ interface adds these measures:
 - no frame over 16.7 ms on any screen change (`UI-09`).
 
 The owner plays the same hour and signs it off at the Phase 3 gate (plan §22.6). A session with a person new to the
-game is worth more than any measure; whether to arrange one is the owner's call.
+game is worth more than any measure; one is welcome whenever it can be arranged, but it is never a gate, since the
+agent cannot arrange it (decided under the owner's delegation, 2026-12-12).
 
 ---
 

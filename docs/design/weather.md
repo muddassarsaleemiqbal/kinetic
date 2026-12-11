@@ -399,7 +399,7 @@ These are engineering architecture choices with clear physical/performance winne
    real-time play, sleeping/waiting skips and forecast propagation, **for the driver only**; grids are integrated in
    closed form and evaluated at the end (§5.2). *Decision: Adopted, revised 2026-12-12.*
 
-### 9.3 Open questions for the owner (genuine gameplay decisions)
+### 9.3 Gameplay questions (decided)
 
 **Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 
