@@ -20,6 +20,8 @@ pub(super) struct Circuit {
     pub(super) valve: Handle<DirectionalValve>,
     pub(super) relief: Handle<Relief>,
     pub(super) cylinder: Handle<Cylinder>,
+    /// The tank's port and the pump's inlet, the two ends of the suction hose.
+    pub(super) suction: (kn_net_core::Node, kn_net_core::Node),
 }
 
 /// A 10 cc/rev pump (η_hm = 0.9, no slip) at 1,500 rpm draws from a tank through a suction hose; a relief valve
@@ -31,7 +33,7 @@ pub(super) fn circuit() -> Circuit {
     let mut node = || net.node(Domain::Hydraulic);
     let (tank, inlet, p, t, a, b, ca, cb) = (node(), node(), node(), node(), node(), node(), node(), node());
     net.add(Tank::new(tank, SquareMeters::new(0.25), CubicMeters::new(0.1), CubicMeters::new(0.05), oil));
-    net.add(Hose::new(tank, inlet, Meters::new(0.02 * 25.0), Meters::new(0.5), oil));
+    net.add(Hose::new(tank, inlet, Meters::new(0.025), Meters::new(0.5), oil));
     let d = CubicMetersPerRadian::from_cc_per_rev(10.0);
     let pump = net.add(Pump::new(inlet, p, d, 0.9, 0.0, Pascals::from_bar(150.0), SPEED));
     let rated = CubicMetersPerSecond::from_liters_per_minute(30.0);
@@ -48,7 +50,7 @@ pub(super) fn circuit() -> Circuit {
     let cyl = Cylinder::new(ca, cb, Meters::new(0.05), Meters::new(0.028), Meters::new(0.5), oil);
     let cylinder = net.add(cyl);
     net.set_motion(pump, PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(SPEED) });
-    Circuit { net, pump, valve, relief, cylinder }
+    Circuit { net, pump, valve, relief, cylinder, suction: (tank, inlet) }
 }
 
 /// One step with the rod's mass `m` against a load `w` (N), integrated by backward Euler with the port's drive
@@ -84,6 +86,10 @@ pub(super) fn step(c: &mut Circuit, m: f64, w: f64, (v, x): (f64, f64), stroke: 
 /// `T = D p / (2π η_hm)` = 10 cc × 157.5 bar / (2π × 0.9) = 27.85 N·m from its shaft. Tolerances 2 % on the speed
 /// (the leakage), 1 % on the pressure and torque, and 4 % on the relief's flow (the closed lands leak 0.4 L/min
 /// at 157 bar, by the orifice law).
+///
+/// The pump draws its whole 15 L/min through the 25 mm × 0.5 m suction hose: `Re` = 4ρQ/(πμd) = 426, laminar, so
+/// Hagen-Poiseuille's `128 μ L Q / (π d⁴)` = 128 × 0.026 × 0.5 × 2.5e-4 / (π × 0.025⁴) = 339 Pa is lost between the
+/// tank and the inlet, far from cavitation (issue #51: the bore was 0.5 m, a typo). Tolerance 2 %.
 #[test]
 fn a_cylinder_extends_at_q_over_a_and_the_relief_holds_at_the_stop() {
     let mut c = circuit();
@@ -93,6 +99,9 @@ fn a_cylinder_extends_at_q_over_a_and_the_relief_holds_at_the_stop() {
         state = step(&mut c, 200.0, 10_000.0, state, 0.5);
     }
     assert!(close(state.0, 0.126_66, 0.02), "extending at {} m/s", state.0);
+    let (tank, inlet) = c.suction;
+    let lost = c.net.potential(tank) - c.net.potential(inlet);
+    assert!(close(lost, 339.0, 0.02), "the suction hose loses {lost} Pa");
     while state.1 < 0.5 {
         state = step(&mut c, 200.0, 10_000.0, state, 0.5);
     }
