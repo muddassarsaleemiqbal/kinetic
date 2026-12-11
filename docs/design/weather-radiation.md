@@ -280,7 +280,7 @@ pub struct RadiationSample {
 | Component | Update cadence | Cost (M4, 10 threads) | RAM |
 | --- | --- | --- | --- |
 | `SolarState` (NOAA/Meeus sun + moon) | `1 Hz` | `< 0.001 ms` | `64 B` |
-| Coarse surface energy grid ($256 \times 256$ force-restore) | `1 Hz` (parallel chunks) | **`~0.04 ms`** | `1.5 MB` (24 B/cell) |
+| Coarse surface energy grid ($256 \times 256$ force-restore) | `1 Hz` of simulated time, spread over the 240 steps in a fixed row schedule (`weather.md` §5.2) | part of the 26–78 ms of work a second the three weather grids cost (estimate, pre-validation 2026-12-12; the first `~0.04 ms` was about 1 ns a cell) | `1.5 MB` (24 B/cell) |
 | `irradiance_on_plane(n̂, albedo, shadow)` (PV / vehicle panels) | `1 Hz` | `~20 ns` per panel | `0 B` heap |
 | Vehicle/building `WeatherRadiationBoundary` nodes (`≤ 4,096`) | `1 Hz` | `< 0.02 ms` | `128 KB` |
 
@@ -340,3 +340,13 @@ All five cases run in **CI** (`< 20 ms` total):
 - Reindl, D. T., Beckman, W. A., & Duffie, J. A. (1990). Evaluation of hourly tilted surface radiation models. *Solar Energy*, 45(1), 9–17.
 - Spencer, J. W. (1971). Fourier series representation of the position of the sun. *Search*, 2(5), 172.
 - Stephens, G. L. (1978). Radiation profiles in extended water clouds. II: Parameterization schemes. *Journal of the Atmospheric Sciences*, 35(11), 2123–2132.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, correction 22, by extension: the report costs
+the radiation grid with the synoptic and surface grids). The coarse surface energy grid's 1 Hz update is part of the
+26–78 ms of work a second the three grids cost (an estimate from operation counts, not measured), spread over 240
+steps in a fixed row schedule; time skips integrate it in closed form and evaluate it once at the end
+(`weather-synoptic.md` §5.1). The physics is unchanged.
