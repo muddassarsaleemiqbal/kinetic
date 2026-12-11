@@ -95,3 +95,36 @@ fn a_sleeping_stack_woken_from_above_keeps_its_places() {
     }
     assert!(woken, "the block never woke the stack");
 }
+
+/// A light box asleep under a heavy plank laid on it at rest, woken from outside (a force applied to it) before the
+/// step, does not start from the impulse the plank built against it while it slept (the round 11 review, finding 1):
+/// the plank met the box slower than any wake, so no island joined them and it was solved against the sleeping box as
+/// against a wall. Woken by the step's own wake, that impulse was dropped; woken by `apply_force` before the step,
+/// the step's snapshot of who slept read the box as awake, and it kept it.
+#[test]
+fn a_light_box_woken_from_outside_under_a_plank_is_not_flung() {
+    let mut w = World::default();
+    ground(&mut w);
+    let foam = Material { density: kn_units::KilogramsPerCubicMeter::new(2.0), ..Material::WOOD };
+    let small = Shape::cuboid(DVec3::new(0.1, 0.065, 0.1));
+    let light = w.add_body(&BodyDesc::dynamic(small, foam, Pose::at(DVec3::new(0.0, 0.0325, 0.0)))).unwrap();
+    for _ in 0..120 {
+        w.step();
+    }
+    assert!(w.is_asleep(light), "the light box did not fall asleep");
+    let y = w.pose(light).unwrap().position.y + 0.0325;
+    // A 785 kg steel plank laid at rest from the box's top to the ground, touching both.
+    let plank = Shape::cuboid(DVec3::new(1.0, 0.1, 1.0));
+    let tilt = (y / 0.95).asin();
+    let centre = DVec3::new(0.45, y / 2.0, 0.0) + kn_math::DQuat::from_rotation_z(-tilt) * DVec3::new(0.0, 0.05, 0.0);
+    w.add_body(&BodyDesc::dynamic(plank, Material::STEEL, Pose::new(centre, kn_math::DQuat::from_rotation_z(-tilt))))
+        .unwrap();
+    w.step();
+    w.apply_force(light, DVec3::new(1e-3, 0.0, 0.0), w.pose(light).unwrap().position);
+    let mut fastest: f64 = 0.0;
+    for _ in 0..30 {
+        w.step();
+        fastest = fastest.max(w.velocity(light).unwrap().0.length());
+    }
+    assert!(fastest < 5.0, "the light box was flung at {fastest} m/s");
+}

@@ -89,6 +89,8 @@ pub struct World {
     pub(crate) impulse_step: f64,
     /// Inputs refused for not being finite: a drive or a force (see [`World::refused`]).
     pub(crate) refused: u64,
+    /// Each tree's sleep at the last step's end (`world/step.rs`, `forget_walls`).
+    pub(crate) slept: Vec<bool>,
 }
 
 impl World {
@@ -109,8 +111,8 @@ impl World {
         )?;
         write!(
             out,
-            "{} {} {} {:?} {} {}",
-            self.steps, self.substeps_now, self.faults, self.impulse_step, self.awake_links, self.refused
+            "{} {} {} {:?} {} {} {:?}",
+            self.steps, self.substeps_now, self.faults, self.impulse_step, self.awake_links, self.refused, self.slept
         )
     }
 

@@ -60,8 +60,8 @@ impl ContactPoint {
     /// Its friction impulse as a vector in world axes.
     #[must_use]
     pub fn friction(&self) -> DVec3 {
-        let [t1, t2] = tangents(self.normal);
-        t1 * self.lambda_t[0] + t2 * self.lambda_t[1]
+        let ([t1, t2], [f1, f2]) = (tangents(self.normal), self.lambda_t);
+        t1 * f1 + t2 * f2
     }
 
     /// Its friction impulses along the tangents of a new normal `n`: its impulse as a vector, projected onto `n`'s

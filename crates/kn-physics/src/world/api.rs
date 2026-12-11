@@ -120,6 +120,7 @@ impl World {
             faults: 0,
             impulse_step: 0.0,
             refused: 0,
+            slept: Vec::new(),
         }
     }
 

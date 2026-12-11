@@ -28,12 +28,17 @@ impl World {
         if self.trees.par_iter().with_min_len(TREE_CHUNK * 4).any(|t| t.asleep) {
             // A tree woken here has its contacts already: a sleeping body keeps its pairs with the ground and with
             // other sleepers (`kn-contact`, `Broad::pairs`), and the island it wakes with is joined through them.
-            let asleep: Vec<bool> = self.trees.par_iter().with_min_len(TREE_CHUNK * 4).map(|t| t.asleep).collect();
             phase("wake", || {
                 phase("wake.touched", || self.wake_touched());
                 phase("wake.islands", || self.wake_islands());
-                phase("wake.forget", || self.forget_walls(&asleep));
             });
+        }
+        // Who slept as the last step was solved, against who is awake now: woken by the wake above or from outside
+        // (a force, a drive, a new mass) since.
+        if self.slept.iter().any(|&s| s) {
+            let slept = core::mem::take(&mut self.slept);
+            phase("wake.forget", || self.forget_walls(&slept));
+            self.slept = slept;
         }
         phase("plan", || {
             phase("plan.lone", || self.scene().plan_lone());
@@ -59,6 +64,8 @@ impl World {
         let h = self.settings.substep_length(self.substeps_now).value();
         phase("finish", || self.finish_step(h));
         phase("sleep", || self.update_sleep());
+        self.slept.clear();
+        self.slept.extend(self.trees.iter().map(|t| t.asleep));
         self.steps += 1;
     }
 
@@ -344,8 +351,11 @@ impl World {
         self.trees_counted = self.trees.len();
     }
 
-    /// Drops the kept impulses of every contact between a tree just woken and one that was awake (`asleep`: each
-    /// tree's sleep before the wake). The awake side was solved against the sleeping one as against a wall
+    /// Drops the kept impulses of every contact between a tree woken since the last step was solved and one that was
+    /// awake then (`asleep`: each tree's sleep at the last step's end; a tree added since has kept nothing). Woken from
+    /// outside before the step (`World::apply_force`, a drive, a new mass), a tree read as awake to a snapshot taken at
+    /// the step's start, and a light box under a plank kept the plank's weight as its warm start and left at 26 m/s
+    /// (the round 11 review, finding 1). The awake side was solved against the sleeping one as against a wall
     /// (`Side::Still`): a pair met slower than any wake has no impulse yet and joins no island, so a heavy body that
     /// came to rest on a sleeping light one built its weight and friction against an immovable side. That is no warm
     /// start once both move: a fuzzed pile's 1.6 g foam box, woken under a body with 5.6 kN of friction kept against
