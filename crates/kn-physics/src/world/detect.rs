@@ -10,11 +10,11 @@ use super::World;
 impl World {
     /// Candidate pairs (lower body first), sorted: their bounds overlap, at least one side is a link, no joint joins
     /// them, they are not welded to each other through other links, and they are not told to ignore each other.
-    pub(crate) fn broad_phase(&mut self) -> Vec<(usize, usize)> {
+    /// Each awake body's bounds are grown by how far it can move in `dt`, the time until contacts are next found.
+    pub(crate) fn broad_phase(&mut self, dt: f64) -> Vec<(usize, usize)> {
         let mut broad = core::mem::take(&mut self.broad);
         let mut now = core::mem::take(&mut self.now);
         let world: &Self = self;
-        let dt = world.settings.step.value();
         phase("broad.bounds", || broad.refresh(&mut now, &world.bodies, world.moves, dt, |b| world.now_of(b)));
         self.now = now;
         let mut pairs = broad.pairs(&self.now, &self.jointed, &self.ignored, &self.groups);
@@ -40,9 +40,9 @@ impl World {
         Some((tree, link))
     }
 
-    /// Contact points for every candidate pair, warm-started from last step's points with the same features.
-    pub(crate) fn narrow_phase(&mut self, pairs: &[(usize, usize)]) {
-        let dt = self.settings.step.value();
+    /// Contact points for every candidate pair, warm-started from last step's points with the same features; points
+    /// are taken out to where the bodies can close in `dt`, the time until contacts are next found.
+    pub(crate) fn narrow_phase(&mut self, pairs: &[(usize, usize)], dt: f64) {
         kn_contact::narrow_phase(&mut self.contacts, &mut self.spare_contacts, pairs, &self.now, &self.bodies, dt);
     }
 }

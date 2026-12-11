@@ -22,8 +22,9 @@ const TREE_CHUNK: usize = 64;
 
 impl World {
     pub(crate) fn step_once(&mut self) {
-        let pairs = phase("broad", || self.broad_phase());
-        phase("narrow", || self.narrow_phase(&pairs));
+        let dt = self.settings.step.value();
+        let pairs = phase("broad", || self.broad_phase(dt));
+        phase("narrow", || self.narrow_phase(&pairs, dt));
         // Nothing asleep, nothing to wake: a settling pile is all awake until its islands fall asleep together.
         if self.trees.par_iter().with_min_len(TREE_CHUNK * 4).any(|t| t.asleep) {
             // A tree woken here has its contacts already: a sleeping body keeps its pairs with the ground and with
@@ -33,42 +34,69 @@ impl World {
                 phase("wake.islands", || self.wake_islands());
             });
         }
-        phase("plan", || {
-            phase("plan.lone", || self.scene().plan_lone());
-            phase("plan.gather", || self.scene().lone_gather());
-        });
+        self.plan();
         phase("loops", || self.raise_loop_design());
         self.substeps_now = self.substeps_needed();
         if kn_math::profile::ENABLED {
             self.profile_split();
         }
+        let base = self.settings.substeps.max(1);
+        let groups = (self.substeps_now / base).max(1);
+        let h = self.settings.substep_length(self.substeps_now).value();
         phase("substeps", || {
-            if self.scene().lone_alone() {
-                let n = self.substeps_now;
-                self.rescale_impulses(self.settings.substep_length(n).value());
-                self.scene().lone_steps(n);
-            } else {
-                self.general_substeps();
+            for group in 0..groups {
+                if group > 0 {
+                    let short = dt / f64::from(u32::try_from(groups).unwrap_or(1));
+                    phase("regroup", || self.find_contacts_again(short));
+                }
+                self.substep_group(base, h, group + 1 == groups);
             }
         });
-        let h = self.settings.substep_length(self.substeps_now).value();
         phase("finish", || self.finish_step(h));
         phase("sleep", || self.update_sleep());
         self.steps += 1;
     }
 
-    /// The step's substeps through the general solver. The loops' armature, set before the step from their weight
-    /// shares ([`World::raise_loop_design`]), slows the links a loop's tension swings to what the set substeps
-    /// resolve. The steps were once split finer within the step while the loops' measured tension swung a link
-    /// faster than `MAX_TURN` a substep, and scene A ran 10 to 13 substeps a step for its slings and pinned rods; that
-    /// tension also counted the slings' self-stress, which split a 4.6 t load's steps fourfold where the armature
-    /// alone held it within 1 mJ.
-    fn general_substeps(&mut self) {
-        let n = self.substeps_now;
-        let h = self.settings.substep_length(n).value();
+    /// Sorts the step's pairs between the packed and the general solvers and reads the packed bodies.
+    fn plan(&mut self) {
+        phase("plan", || {
+            phase("plan.lone", || self.scene().plan_lone());
+            phase("plan.gather", || self.scene().lone_gather());
+        });
+    }
+
+    /// Finds the contacts again within a step split into groups of the set substeps ([`World::substeps_needed`]):
+    /// the packed bodies' state and impulses are written back, the contacts found out to where the bodies can close
+    /// in a group's time `dt`, and the pairs sorted between the solvers again. A step split `k` ways is split because
+    /// something turns `k` times as far in it as the set substeps resolve; the contacts found at its start, each
+    /// with its normal fixed in world axes and its anchors on the bodies, held for the whole step, so a contact
+    /// between two links that had turned a radian since pushed along a normal and between points that no longer
+    /// faced each other. A whipping chain's links striking each other gained up to 160 J a step of its 10 kJ so;
+    /// found again for each group, as `k` shorter steps would find them, none does.
+    fn find_contacts_again(&mut self, dt: f64) {
+        self.scene().lone_store();
+        self.scene().lone_sync();
+        let pairs = phase("broad", || self.broad_phase(dt));
+        phase("narrow", || self.narrow_phase(&pairs, dt));
+        self.plan();
+    }
+
+    /// A group of `n` substeps of length `h`: the packed solver's alone when it has the step to itself, else the
+    /// general solver's with the packed one's turns; `last` if it ends the step. The loops' armature, set before
+    /// the step from their weight shares ([`World::raise_loop_design`]), slows the links a loop's tension swings to
+    /// what the set substeps resolve. The steps were once split finer within the step while the loops' measured
+    /// tension swung a link faster than `MAX_TURN` a substep, and scene A ran 10 to 13 substeps a step for its
+    /// slings and pinned rods; that tension also counted the slings' self-stress, which split a 4.6 t load's steps
+    /// fourfold where the armature alone held it within 1 mJ.
+    fn substep_group(&mut self, n: usize, h: f64, last: bool) {
+        if self.scene().lone_alone() {
+            self.rescale_impulses(h);
+            self.scene().lone_steps(n);
+            return;
+        }
         for done in 0..n {
             self.rescale_impulses(h);
-            self.scene().substep_once(h, done == 0, done + 1 == n);
+            self.scene().substep_once(h, done == 0, last && done + 1 == n);
         }
     }
 

@@ -271,6 +271,21 @@ impl Scene<'_> {
         lone.kept.clone_from(&lone.trees);
     }
 
+    /// Writes every packed body's state into its tree within a step, its applied forces left as they are, so the
+    /// contacts can be found again from the trees (a step split into groups, `kn-physics`): the packed state stays
+    /// what a gather would read. A body that could not be integrated is put to sleep, as at the step's end.
+    pub fn lone_sync(&mut self) {
+        let lone = &self.lone;
+        self.trees.par_iter_mut().enumerate().with_min_len(BODY_CHUNK).for_each(|(ti, t)| {
+            let Some(i) = lone.index.get(ti).and_then(|&i| usize::try_from(i).ok()) else { return };
+            let Some((s, m, _)) = lone.body(i) else { return };
+            s.finish(m, t);
+            if m.frozen() {
+                kn_articulation::sleep(t);
+            }
+        });
+    }
+
     /// Keeps the constraints' impulses with the contact points for the next step, each point reading its own.
     pub fn lone_store(&mut self) {
         let lone = &self.lone;
