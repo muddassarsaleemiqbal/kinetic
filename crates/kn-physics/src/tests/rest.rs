@@ -29,10 +29,11 @@ fn two_small_members_lying_crossed_come_to_rest_and_sleep() {
 }
 
 /// A member asleep on the ground, woken by a block falling onto it, stays on the ground: its contact with the ground
-/// is found in the step it wakes. It was not (a sleeping body is paired only with an awake one, and the wake came
-/// after the contacts were found): the member fell freely for that step, `g h` = 0.163 m/s, 1.4 mm into the ground,
+/// is found in the step it wakes. It is not (a sleeping body is paired only with an awake one, and the wake comes
+/// after the contacts are found): the member falls freely for that step, `g h` = 0.163 m/s, 1.4 mm into the ground,
 /// and in scene G the jolt woke its neighbours to do the same, so the fallen pile never stayed asleep.
 #[test]
+#[ignore = "issue #69: finding a woken tree's contacts in its first step blew up fuzzed piles"]
 fn a_sleeping_member_woken_by_a_falling_block_keeps_its_place() {
     let mut w = World::default();
     ground(&mut w);

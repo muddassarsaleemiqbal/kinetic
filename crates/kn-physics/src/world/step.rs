@@ -26,19 +26,14 @@ impl World {
         phase("narrow", || self.narrow_phase(&pairs));
         // Nothing asleep, nothing to wake: a settling pile is all awake until its islands fall asleep together.
         if self.trees.par_iter().with_min_len(TREE_CHUNK * 4).any(|t| t.asleep) {
-            let woke = phase("wake", || {
-                let touched = phase("wake.touched", || self.wake_touched());
-                let islands = phase("wake.islands", || self.wake_islands());
-                touched || islands
+            // A tree just woken has no contacts found this step: a sleeping body is paired only with an awake one,
+            // so its contacts with the ground and with other sleeping bodies are not looked for, and it falls freely
+            // for its first step, `g h` into the ground. Finding them again after a wake fixed that but blew up 14 of
+            // 686 fuzzed piles (issue #69), so it waits.
+            phase("wake", || {
+                phase("wake.touched", || self.wake_touched());
+                phase("wake.islands", || self.wake_islands());
             });
-            // A tree just woken had no contacts found: a sleeping body is paired only with an awake one, so its
-            // contacts with the ground and with other sleeping bodies were not looked for. Unfound, it fell freely
-            // for its first step, `g h` into the ground, and the jolt woke its neighbours to do the same: scene G's
-            // fallen pile woke and slept for good.
-            if woke {
-                let pairs = phase("broad", || self.broad_phase());
-                phase("narrow", || self.narrow_phase(&pairs));
-            }
         }
         phase("plan", || {
             phase("plan.lone", || self.scene().plan_lone());
