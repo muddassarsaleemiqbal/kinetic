@@ -16,11 +16,13 @@ const MAX_CHANGES: usize = 32;
 /// Added to each diagonal, relative to it, so redundant rows (a closed loop of gears) stay solvable.
 pub(super) const REGULARISE: f64 = 1e-10;
 
-/// A connected group of joint rows and its dense `A` (row-major).
+/// A connected group of joint rows, its dense `A` (row-major), and each row's diagonal with its bodies free (what a
+/// row's pivot is measured against to find whether it is dependent, `dense.rs`).
 #[derive(Clone, Debug, Default)]
 pub struct Block {
     pub(super) rows: Vec<usize>,
     pub(super) a: Vec<f64>,
+    pub(super) free: Vec<f64>,
 }
 
 /// Where a row stands in the active set.
@@ -138,7 +140,32 @@ impl Part<'_> {
                 }
             }
         }
-        Block { rows: members, a }
+        let free = members
+            .iter()
+            .enumerate()
+            .map(|(k, &r)| kn_math::det::max(rows.get(r).map_or(0.0, |row| self.free_diagonal(row)), at(&a, n, k, k)))
+            .collect();
+        Block { rows: members, a, free }
+    }
+
+    /// A row's diagonal `J M⁻¹ Jᵀ` with each body it acts on taken as free, on its own rigid mass and inertia: what the
+    /// row's diagonal would be if no joint of its trees held them. The trees' joints only add inertia to what a
+    /// row moves (Rayleigh's theorem on constraints; Meirovitch, *Fundamentals of Vibrations*, 2001, section 7.14),
+    /// so this is never below the row's diagonal in `A`. A row on a joint's coordinates (a limit, dry friction, a
+    /// coupling) moves only the tree's own coordinates, and has its diagonal in `A` instead (0 here).
+    fn free_diagonal(&self, row: &Row) -> f64 {
+        row.sides
+            .iter()
+            .map(|s| match *s {
+                Side::Body { tree, link, j } => self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| {
+                    let local = l.pose.rotation.inverse() * j.ang;
+                    let turn = |x: f64, i: f64| if i > 0.0 { x * x / i } else { 0.0 };
+                    let lin = if l.mass > 0.0 { j.lin.length_squared() / l.mass } else { 0.0 };
+                    lin + turn(local.x, l.inertia.x) + turn(local.y, l.inertia.y) + turn(local.z, l.inertia.z)
+                }),
+                Side::Dof { .. } | Side::Still => 0.0,
+            })
+            .sum()
     }
 
     /// A row's terms for this solve, from its kind, its velocity now and its impulse so far.
@@ -190,7 +217,7 @@ impl Part<'_> {
                     *slot = t.map_or(0.0, |t| t.r) - ap;
                 }
             }
-            let x = active_set(&m, &base, &terms, &previous, n);
+            let x = active_set(&m, &base, (&terms, &block.free), &previous, n);
             for (k, &ri) in block.rows.iter().enumerate() {
                 let new = x.get(k).copied().unwrap_or(0.0);
                 let Some(row) = rows.get_mut(ri) else { continue };
@@ -205,8 +232,9 @@ impl Part<'_> {
     }
 }
 
-/// Finds impulses `x` within their bounds with `w = base + M x` zero on free rows and pushing outward at bounds.
-fn active_set(m: &[f64], base: &[f64], terms: &[Terms], start: &[f64], n: usize) -> Vec<f64> {
+/// Finds impulses `x` within their bounds with `w = base + M x` zero on free rows and pushing outward at bounds
+/// (`alone`: each row's diagonal with its bodies free, for finding dependent rows).
+fn active_set(m: &[f64], base: &[f64], (terms, alone): (&[Terms], &[f64]), start: &[f64], n: usize) -> Vec<f64> {
     let mut state: Vec<State> = terms
         .iter()
         .zip(start)
@@ -249,7 +277,8 @@ fn active_set(m: &[f64], base: &[f64], terms: &[Terms], start: &[f64], n: usize)
                 }
             }
         }
-        if !solve_symmetric(&mut sub, &mut rhs, f) {
+        let reference: Vec<f64> = free.iter().map(|&i| alone.get(i).copied().unwrap_or(0.0)).collect();
+        if !solve_symmetric(&mut sub, &mut rhs, &reference, f) {
             break;
         }
         for (r, &i) in free.iter().enumerate() {

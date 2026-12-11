@@ -333,7 +333,7 @@ fn a_rope_over_a_bar_holds_its_load() {
 /// 1e9 rad/s and every step was split as far as it goes (scene A ran its steps in sixteen parts for this alone).
 #[test]
 fn a_cylinder_pinned_on_its_own_axis_does_not_split_the_step() {
-    let (mut w, _, _) = super::boom_on_a_cylinder_off(None, 1e-12);
+    let (mut w, _, _) = super::boom_on_a_cylinder_off(None, 1e-12, false);
     let substeps = w.settings().substeps;
     for _ in 0..60 {
         w.step();

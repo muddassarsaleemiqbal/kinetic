@@ -188,7 +188,8 @@ impl Part<'_> {
                 }
             }
         }
-        if !solve_symmetric(&mut sub, &mut y, f) {
+        let reference: Vec<f64> = active.iter().map(|&(k, ..)| block.free.get(k).copied().unwrap_or(0.0)).collect();
+        if !solve_symmetric(&mut sub, &mut y, &reference, f) {
             return;
         }
         // The block's displacements were solved together, from the same responses, so they are applied together:

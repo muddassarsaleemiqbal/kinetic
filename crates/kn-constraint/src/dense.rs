@@ -1,8 +1,8 @@
 //! Small dense solves for the joint rows' blocks: a symmetric semidefinite matrix stored row-major, factorised as
 //! `L D Lᵀ` with dependent rows dropped, and the least of its answers.
 
-/// A pivot below this fraction of its row's own diagonal marks the row as dependent on the rows before it: within
-/// about a milliradian of their span (see [`solve_symmetric`]).
+/// A pivot below this fraction of its row's diagonal with its bodies free marks the row as dependent on the rows
+/// before it and the trees' joints: within about a milliradian of their span (see [`solve_symmetric`]).
 pub(super) const DEPENDENT: f64 = 1e-6;
 
 /// A square matrix stored row-major, read without panicking.
@@ -15,21 +15,28 @@ pub(super) fn at(m: &[f64], n: usize, i: usize, j: usize) -> f64 {
 /// the work of Gaussian elimination, and stable without pivoting for such a matrix.
 ///
 /// A row that depends on those before it has its unknown set to zero and its equation dropped. Its pivot is what
-/// is left of its diagonal once the earlier rows are taken out, so the ratio of the two is the squared sine of the
-/// angle between the row and the earlier rows' span, in the metric of `m` (Golub & Van Loan, section 5.4.1). Below
-/// [`DEPENDENT`] the row is dependent to within rounding and the geometry's own error. Four taut slings converging
-/// on a hook are such a set: their tensions can balance with no net load (a self-stress), so the last loop row's
-/// ratio was 1.6e-9. Kept, it carried impulses of 5e7 N·s along the self-stress, which cancel only while the
-/// geometry stays exactly as it was solved, and the load blew up a substep later.
+/// is left of its diagonal once the earlier rows are taken out. Measured against `reference`, the row's diagonal
+/// with its bodies free (as if no joint of their trees held them), the ratio is the squared sine of the angle
+/// between the row and the span of the earlier rows and of the trees' own joints, in the metric of the bodies'
+/// masses (Golub & Van Loan, section 5.4.1; a tree's joints are constraints eliminated into its coordinates,
+/// Featherstone, *Rigid Body Dynamics Algorithms*, 2008, section 8.1). Below [`DEPENDENT`] the row is dependent to
+/// within rounding and the geometry's own error.
+/// - Four taut slings converging on a hook are such a set: their tensions can balance with no net load (a
+///   self-stress), so the last loop row's ratio was 1.6e-9. Kept, it carried impulses of 5e7 N·s along the
+///   self-stress, which cancel only while the geometry stays exactly as it was solved, and the load blew up a
+///   substep later.
+/// - The pin closing a planar linkage is another: its row out of the plane is held by the linkage's own hinges, so
+///   its diagonal is only rounding, and measured against that diagonal itself it looked independent. Kept, it
+///   carried 1e5 to 1e6 N·s on scene A's knuckle cylinders, and the arms blew up (#58; `kn-physics` test
+///   `a_planar_linkage_carries_no_load_out_of_its_plane`).
 ///
 /// Where rows were dropped the answer is not unique: any multiple of a self-stress may be added. The one returned
 /// is the least (minimum-norm) answer, which shares a self-stress evenly as equally stiff slings do: setting the
 /// dropped row's unknown to zero instead loaded one sling of four twice as hard as the others, and the choice
 /// jumped from step to step. `false` only if the matrix is not finite.
-pub(super) fn solve_symmetric(m: &mut [f64], rhs: &mut [f64], n: usize) -> bool {
+pub(super) fn solve_symmetric(m: &mut [f64], rhs: &mut [f64], reference: &[f64], n: usize) -> bool {
     let scale = (0..n).map(|i| at(m, n, i, i).abs()).fold(0.0, kn_math::det::max);
     let tiny = kn_math::det::max(scale * 1e-12, f64::MIN_POSITIVE * 1e10);
-    let diagonal: Vec<f64> = (0..n).map(|i| at(m, n, i, i)).collect();
     let mut d = vec![0.0; n];
     let mut column = vec![0.0; n];
     for j in 0..n {
@@ -37,7 +44,7 @@ pub(super) fn solve_symmetric(m: &mut [f64], rhs: &mut [f64], n: usize) -> bool 
         if !dj.is_finite() {
             return false;
         }
-        if dj < tiny || dj < DEPENDENT * diagonal.get(j).copied().unwrap_or(0.0) {
+        if dj < tiny || dj < DEPENDENT * reference.get(j).copied().unwrap_or(0.0) {
             continue;
         }
         if let Some(slot) = d.get_mut(j) {

@@ -377,14 +377,21 @@ fn joint_here(w: &World, kind: JointKind, parent: BodyId, child: BodyId, at: DVe
 /// seal friction, `limits` on its travel), the rod pinned to the boom 0.9 m out (the pin closes the loop). Returns
 /// the world and the slider.
 fn boom_on_a_cylinder(limits: Option<[Meters; 2]>) -> (World, JointId, BodyId) {
-    boom_on_a_cylinder_off(limits, 0.0)
+    boom_on_a_cylinder_off(limits, 0.0, false)
 }
 
-/// The boom of [`boom_on_a_cylinder`], its rod's slider placed `off` metres along the cylinder's axis from the pin.
-fn boom_on_a_cylinder_off(limits: Option<[Meters; 2]>, off: f64) -> (World, JointId, BodyId) {
+/// The boom of [`boom_on_a_cylinder`], its rod's slider placed `off` metres along the cylinder's axis from the pin;
+/// with `carried`, on a 2.8 t steel bed resting on the ground (a free body, as a machine's carrier is) rather than
+/// on the ground itself.
+fn boom_on_a_cylinder_off(limits: Option<[Meters; 2]>, off: f64, carried: bool) -> (World, JointId, BodyId) {
     use kn_math::DQuat;
     let mut w = World::default();
-    let g = ground(&mut w);
+    let mut g = ground(&mut w);
+    if carried {
+        let bed =
+            BodyDesc::dynamic(Shape::cuboid(DVec3::new(3.0, 0.1, 1.2)), Material::STEEL, Pose::at(DVec3::Y * 0.05));
+        g = w.add_body(&bed).unwrap();
+    }
     let (pivot, base, rest) = (DVec3::new(0.6, 1.0, 0.0), DVec3::new(1.2, 0.25, 0.0), -0.15_f64);
     let ahead = DVec3::new(rest.cos(), rest.sin(), 0.0);
     let pin = pivot + ahead * 0.9;
@@ -454,6 +461,36 @@ fn a_boom_lifted_by_its_cylinder_stays_within_its_stops_and_on_its_pin() {
     let along = w.pose(boom).unwrap().rotation * DVec3::X;
     let swung = along.y.atan2(along.x).to_degrees() + 0.15_f64.to_degrees();
     assert!((swung - 28.1675).abs() < 0.01, "the boom swung {swung} degrees");
+}
+
+/// A planar linkage under planar loads carries no load out of its plane: the boom on its cylinder has every hinge
+/// about z and gravity in its plane, so by statics (Meriam & Kraige, *Statics*, chapter 6) the pin that closes the
+/// loop carries no force along its axis. On a free bed, as a machine's linkages are on its carrier, the pin's row
+/// along its axis is held by the linkage's own hinges: its diagonal is only rounding, and measured against that
+/// diagonal itself it looked independent of the other rows. Kept, it turned rounding-sized velocity errors into
+/// impulses of 1e5 to 1e6 N·s on scene A's knuckle cylinders, held through the free motion as forces of
+/// meganewtons, and the arms blew up at one substep (#58). Rod pulled hard into its lower stop, as those cylinders
+/// were. Tolerance a thousandth of the pin's load in its plane: the milliradian within which a row counts as
+/// dependent (`kn-constraint`, `dense.rs`).
+#[test]
+fn a_planar_linkage_carries_no_load_out_of_its_plane() {
+    use kn_units::{NewtonSecondsPerMeter, Newtons};
+    let (mut w, slider, _) = boom_on_a_cylinder_off(Some([Meters::new(0.0), Meters::new(0.4)]), 0.0, true);
+    let pin = JointId(3);
+    assert!(w.is_loop(pin));
+    let (mut out, mut inside) = (0.0_f64, 0.0_f64);
+    for _ in 0..240 {
+        let damping = NewtonSecondsPerMeter::new(19_000.0);
+        w.set_joint_drive(slider, Drive::Force { force: Newtons::new(-40_000.0), damping });
+        w.step();
+        // The pin's frame has its x along the hinge's axis, world z.
+        let f = w.joint_load(pin).unwrap().force;
+        out = out.max(f.x.abs());
+        inside = inside.max(DVec3::new(0.0, f.y, f.z).length());
+    }
+    assert!(inside > 1e3, "the pin carried only {inside} N in its plane");
+    assert!(out < 1e-3 * inside, "the pin carried {out} N out of its plane (in it {inside} N)");
+    assert_eq!(w.faults(), 0);
 }
 
 /// The result does not depend on the number of threads: 1,200 boxes tipped onto the ground (enough constraints
