@@ -88,7 +88,7 @@ by earlier subsystems:
 | **`damage-wear`** (`damage-wear*.md`) | `ImpactEvent` (`HIC_15`, peak $g$, crush N); broken rails/jammed doors; `kn-fire` HRR & CO₂ | Jammed crash doors block exit; broken corroded handrails release grip; `wrench_set` torque drives VDI 2230 preload; `grease_gun` services worn pins; `extinguisher` suppresses real fires |
 | **Renderer (`PLAN.md` §21)** | Double-buffered `PersonRenderSnapshot` (15 solved link poses + 10-DOF `HandPose`s + gaze + breath mist + LOD2 GPU crowd instance buffer) | Dual-quaternion/linear-blend skinning driven strictly by solved physics transforms; 1st-person hides head mesh while keeping shadow & mirror reflections; zero animation-physics divergence |
 | **Sound (`PLAN.md` §22.1)** | Double-buffered `PersonAudioSnapshot` (foot impact impulses + material/wet/mud/snow tags, gear/cloth rustle, breathing rate/intensity, grip/tool clicks, water splash, impact thuds) | Synthesised/layered footsteps matched 1:1 to real `foot_contact_n` strikes and surface material; heavy breathing driven by `metabolic_w` and `fatigue_frac` |
-| **Full-state save (`PLAN.md` §17.6a)** | Plain-data binary snapshot of `PersonBody` (poses, velocities, posture), `BalanceState`, `PersonInteraction` (active seat/belt/carried body/tool), `PersonPhysio` ($W'$, $T_{\text{core}}, T_{\text{skin}}$, wetness) and crowd schedules | Exact save → load → continue bit-identical hash parity |
+| **Full-state save (`PLAN.md` §17.6a)** | Plain-data binary snapshot (versioned from the Pickup slice on, `PLAN.md` §13.1) of `PersonBody` (poses, velocities, posture), `BalanceState`, `PersonInteraction` (active seat/belt/carried body/tool), `PersonPhysio` ($W'$, $T_{\text{core}}, T_{\text{skin}}$, wetness) and crowd schedules | Exact save → load → continue bit-identical hash parity |
 
 ---
 
@@ -317,7 +317,11 @@ These engineering architecture decisions have clear physical and performance win
 **Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 
 The physics and solver architecture do not depend on these four choices (they are clean gameplay configuration layers),
-but they materially shape how playing on foot feels — **awaiting owner decision**:
+but they materially shape how playing on foot feels. The owner's answers (`PLAN.md` §25): **Q1 option B** (light falls: tumble
+and get up; severe accidents: wake at the clinic with a small fee and lost time; off in sandbox); **Q2 option B** (a
+forgiving grip assist on by default, switchable off; real step heights and ladders still required); **Q3 option A**
+(first person); a near lightning strike knocks the player out like a severe accident (`weather.md` §9.3 Q3). The
+questions as first asked:
 
 1. **Falls, crashes and hazards — injuries/knockout or pure dust-off recovery?**
    `kn-person-body` already computes real impact energy, peak $g$, `HIC_15`, crush force (e.g. a vehicle slipping off an

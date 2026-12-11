@@ -92,7 +92,7 @@ The rebuild (`bevy = "=0.20.1"`, `wgpu 30.0.2`, Metal on macOS) has a minimal Ph
 | `WeatherRenderSnapshot` | [`weather.md`](weather.md) §3.1 | `SolarState`, `CloudFieldTex`, `SurfaceWeatherTex`, `ShelterBox` list, fog parameters, `LightningStrikeEvent` polylines |
 | Dirty terrain fine patches (proposed name `TerrainRenderDelta`) | [`terrain.md`](terrain.md) §10.1 (risk 1 mitigation) | Dirty `32 × 32` height, material, puddle and snow patches; macro LOD updates |
 | Ocean, wake and spray buffers (proposed name `HydroRenderSnapshot`) | [`air-water.md`](air-water.md) §3.3, [`air-water-hydro.md`](air-water-hydro.md) §1.2 | Spectral parameters and `t_sim`, `KelvinWakeNode` rings, spray, slam and cavitation emitters, river reaches |
-| Damage deltas (proposed name `DamageRenderDelta`) | [`damage-wear.md`](damage-wear.md) §3.4 | Dirty `DeformCage` buffers, per-part `(paint_chip, rust_frac, dust, mud, soot, heat_tint_K)`, crack and glass decals, leaks, `kn-fire` HRR |
+| Damage deltas (proposed name `DamageRenderDelta`) | [`damage-wear.md`](damage-wear.md) §3.4 | Dirty `DeformCage` buffers, per-part `(paint_chip, rust_frac, dust, mud, soot, temp_k)` fields of `PartSurfaceState`, crack and glass decals, leaks, `kn-fire` HRR |
 | `PersonRenderSnapshot` | [`person.md`](person.md) §3 | 15 solved link poses, `HandPose`s, gaze, breath mist, LOD2 crowd instances |
 | `ExhaustAfterState` (via the LOD snapshot) | [`machines-engines.md`](machines-engines.md) §4, §6.1 | `ṁ_exh`, `T_exit`, `v_exit`, `Δp_pulse`, `ṁ_soot`, `ṁ_white`, `ṁ_oil` |
 | World tiles (`RoadGraph`, `TreeInstance`, buildings) | `world*.md` (being written) | Road and junction meshes, building kits, cliffs, vegetation instances, street-lamp circuit bindings |
@@ -245,7 +245,7 @@ perf gate. **Confidence** says how much to trust the estimate before step 2.0 me
 | Thread | Work | Average | Worst |
 | --- | --- | --- | --- |
 | Main | Simulation (`PLAN.md` §17.3, everything at once) | `≤ 8.0 ms` | `≤ 12.0 ms` |
-| Main | Game systems, snapshot publish and render extraction | `≤ 1.5 ms` (extraction `≤ 0.8`) | `≤ 2.5 ms` |
+| Main | Game systems, snapshot publish and render extraction | `≤ 2.0 ms` (extraction `≤ 0.8`; split in [`consistency.md`](consistency.md) §3.2) | `≤ 3.0 ms` |
 | Render | Bevy prepare/queue, our passes' CPU work, command encoding | `≤ 6.0 ms` | `≤ 9.0 ms` |
 | Workers | Streaming, mesh and LOD generation, decoding, BLAS build requests | Off the frame | Never blocks a frame |
 
@@ -268,7 +268,9 @@ entities (`rendering-materials-geometry.md` §3.2).
 | Streamed textures (KTX2 ASTC/BC, terrain splats, decals, light textures, fonts) | `1.20 GB` | `1.60 GB` | Mip streaming evicts unused top mips under the cap |
 | Geometry (part meshes, chunk buffers, instances, meshlets, `DeformCage`, terrain atlas, ocean, ray-tracing BLAS/TLAS) | `0.55 GB` | `0.75 GB` | Meshlet heap `256 MB`, terrain atlas `32 MB`, ocean `16 MB`, GI proxy BLAS `≈ 70 MB` |
 | Staging ring and command buffers | `0.08 GB` | `0.15 GB` | |
-| **Whole process** | **`3.76 GB`** | **`5.70 GB`** | Under `6 GB`; about `10 GB` left for macOS and tools |
+| CPU world data (`world.md` §9) | `0.32 GB` | `0.40 GB` | Roads, parcels, building descriptions, vegetation masks, deltas |
+| **Whole process** | **`4.08 GB`** | **`5.70 GB`** | Under `6 GB`; about `10 GB` left for macOS and tools. Pool caps never all coincide; the process cap governs |
+| Builder, while building (`builder.md` §10) | `1.00 GB` | `1.20 GB` | Editor state, undo, meshgen caches; the process is then `5.08 GB`, still under the `5.70 GB` cap |
 
 ### 3.7 Automated still and motion glitch checks
 

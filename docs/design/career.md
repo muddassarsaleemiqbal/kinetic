@@ -290,10 +290,7 @@ rebuilds no solver, and a solver change rebuilds only the coupler.
 ```text
 # Additions to crates/kn-guard/layers.txt (building on the world and build groups)
 group career uses foundation
-group couple uses foundation physics networks terrain traction machines fluid damage weather person lod world build career
-group stress uses foundation physics networks terrain traction machines fluid damage weather person lod world build career couple
-group game uses foundation physics networks terrain traction machines fluid damage weather person lod world build career couple stress bevy
-group app uses foundation physics networks terrain traction machines fluid damage weather person lod world build career couple stress game bevy
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 # crate                GROUP       RANK
 kn-career-core         career      10
@@ -303,10 +300,10 @@ kn-licence             career      11
 kn-company             career      12
 kn-career              career      13
 kn-career-sim          career      14
-kn-couple-career       couple      23
+kn-couple-career       couple      26
 kn-career-ui           game        34
-kn-lab-career          game        34
-kn-career-cli          app         40
+kn-lab-career          game        35
+kn-career-cli          tool        40
 ```
 
 | Crate | Purpose |
@@ -340,9 +337,9 @@ uses (mass, volume, voltage, wind speed) is a `kn-units` type (CLAUDE.md rule 6)
   parcel id, contracts in hand with their measure state, licences, logbook, reputation, the ledger.
 - **The ledger folds:** entries older than one game year fold into monthly summaries per account, as a real company
   closes its periods; the last year stays itemised. A ten-year career's section stays under 2 MB.
-- **No backward compatibility until the owner says so:** a save whose schema hash differs from the build's is refused
-  with a plain message naming both builds, exactly as assembly files are (`builder.md` §5.1). When compatibility
-  starts, a version number and migrations replace the hash.
+- **Versionless until the Pickup slice** (`PLAN.md` §13.1): before it, a save whose schema hash differs from the build's
+  is refused with a plain message naming both builds, exactly as assembly files are (`builder.md` §5.1). From the
+  Phase 3 Pickup slice on, a version number and automatic upgrades replace the hash.
 - **Round trip is exact:** load then save gives the same bytes; save, load and continue gives the same simulation and
   ledger hashes as an uninterrupted run (`CAR-43`).
 - **Sandbox and career saves are separate kinds.** A vehicle file from the sandbox or from another player can be built
@@ -542,7 +539,8 @@ building in an owned workshop with hand tools on foot.
    and the drill completes the farming year with the tractor already planned; all are built from catalogue families with
    no special parts.
 
-Career also depends on two open weather questions and gives its input there rather than asking again:
+Career gave its input to two weather questions, now answered by the owner as recommended (`PLAN.md` §25: realistic storms,
+a short adjustable year):
 `weather.md` §9.3 Q1 (storm frequency: career works with either; storm contracts are the best-paid work, so option A
 keeps them special) and Q4 (season length: with real-time days, a 365-day year puts planting and harvest months of
 real life apart, so the career's farming line works best with option B).
@@ -556,7 +554,7 @@ Domain references are in each sub-file. Cross-cutting:
   `coverage.md`, `coverage-heavy.md`, `coverage-machines.md`.
 - Design documents: `world.md`, `world-places-validator.md`, `world-buildings-vegetation.md`, `damage-wear.md`,
   `damage-wear-wear-faults.md`, `weather.md`, `lod.md`, `lod-systems.md`, `builder.md`, `builder-editor.md`,
-  `builder-kits.md`, `machines.md`, `person.md`, `computers.md` (being written), `flow-view.md`.
+  `builder-kits.md`, `machines.md`, `person.md`, `computers.md`, `flow-view.md`.
 - Adams, E., Dormans, J. *Game Mechanics: Advanced Game Design.* New Riders, 2012 (internal economies, sources and
   sinks, feedback loops).
 - Lehdonvirta, V., Castronova, E. *Virtual Economies: Design and Analysis.* MIT Press, 2014.

@@ -79,7 +79,7 @@ outside the constraint solver.
 
 Kinetic eliminates standstill creep and zero-crossing chatter across **all three domains and all brakes** by routing
 zero-speed friction directly through `kn-physics`'s active-set block solver and Cline–Pai post-stabilisation
-(`docs/decisions.md` entries 2, 10 and 17):
+(`docs/decisions.md` entries 2, 4 and 7):
 
 ### 3.1 Brakes passing through zero speed cleanly
 
@@ -112,7 +112,7 @@ Dahl–Janosi–Wong, or Polach models with implicit velocity tangents (§4). Be
 2. **Smooth continuity across `v_stick`:** Between `0.5 v_stick` and `v_stick`, the dynamic slip state `(u_x, u_y)` (or
    Dahl `z_i`) is updated directly from the solved static impulse `λ_t / h` so that `F_dyn(u) = λ_t / h` at release —
    zero force jump when starting on a hill or rolling to a stop!
-3. **Zero-creep position projection (`decisions.md` #17):** While a contact row is sticking (`|λ_t| < μ_0 N h`),
+3. **Zero-creep position projection (`decisions.md` #7):** While a contact row is sticking (`|λ_t| < μ_0 N h`),
    `kn-physics`'s existing Cline–Pai sticking-anchor post-stabilisation projects tangential anchor drift back to zero,
    eliminating the `½ g sin θ h²` curvature creep that makes velocity-only friction solvers crawl down hills!
 4. **Clean island sleeping:** Once velocities drop below `kn-physics`'s sleep threshold, a parked car, excavator, or
@@ -285,17 +285,14 @@ that never depends on `physics` or `networks`, meeting them strictly in `group c
 ```text
 # Additions to crates/kn-guard/layers.txt (building on terrain.md's `group terrain`)
 group traction uses foundation terrain
-group couple uses foundation physics networks terrain traction
-group stress uses foundation physics networks terrain traction couple
-group game uses foundation physics networks terrain traction couple stress bevy
-group app uses foundation physics networks terrain traction couple stress game bevy
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 # crate                GROUP      RANK
 kn-rail-network        traction   10
 kn-tyre                traction   12
 kn-track               traction   12
 kn-rail                traction   12
-kn-couple-traction     couple     20
+kn-couple-traction     couple     21
 kn-lab-traction        game       32
 ```
 
@@ -310,9 +307,9 @@ kn-lab-traction        game       32
 | --- | --- | --- |
 | `kn-tyre` | Anisotropic brush model, carcass/Rhyne vertical spring, ideal gas + leaks/unseating/ballast, 3-node thermal, wear + hydroplaning, tandem-cam enveloping, Wong soft-ground seam, ETRTO/ISO/TRA sizing. | `brush/`, `carcass/`, `gas/`, `thermal/`, `wear/`, `envelop/`, `soft/`, `sizing/` |
 | `kn-track` | Running gear (ISO 606 sprocket, catenary sag, grease/recoil adjuster, pin wear), belt kinematics, NTVPM stations, Dahl–Janosi–Wong grouser shear, de-tracking, rubber tracks. | `gear/`, `belt/`, `station/`, `shear/`, `detrack/`, `rubber/` |
-| `kn-rail-network` | Directed track graph (`TrackNode`, `TrackEdge`), exact arc-length straight/arc/clothoid/cant splines, turnouts/switches, check rails, track irregularities, rail-head contamination state. | `graph/`, `spline/`, `switch/`, `surface/` |
+| `kn-rail-network` | Directed track graph (`TrackNode`, `TrackEdge`), exact arc-length straight/arc/clothoid/cant splines on the shared `kn-align` primitives (foundation 3, `world.md` §8), turnouts/switches, check rails, track irregularities, rail-head contamination state. | `graph/`, `spline/`, `switch/`, `surface/` |
 | `kn-rail` | Precomputed 1D S1002/conical contact LUT, Hertzian ellipse, Polach (1999/2005) creep forces, adhesion/leaves/sanding & wheel flats, Nadal derailment, UIC/AAR couplers & buffers. | `profile/`, `hertz/`, `polach/`, `adhesion/`, `nadal/`, `coupler/` |
-| `kn-couple-traction` | Joins `kn-physics`, `kn-net-core`, `kn-terrain-contact` and `kn-tyre`/`kn-track`/`kn-rail`: compliant/unilateral/bounded rows, implicit `BodyDamping`, brake/stiction handoff, sorted commit dispatch. | `tyre_rows/`, `track_rows/`, `rail_rows/`, `coupler_rows/`, `stiction/`, `step/` |
+| `kn-couple-traction` | Joins `kn-physics`, `kn-net-core`, `kn-net-heat` (brake heat into the rim node), `kn-net-fluid` (rail brake pipe and rigging), `kn-terrain-contact` and `kn-tyre`/`kn-track`/`kn-rail`: compliant/unilateral/bounded rows, implicit `BodyDamping`, brake/stiction handoff, sorted commit dispatch. | `tyre_rows/`, `track_rows/`, `rail_rows/`, `coupler_rows/`, `stiction/`, `step/` |
 | `kn-lab-traction` | Bevy `--lab traction` interactive benches, contact/force/temperature visual overlays, ISO/OECD live telemetry plots, F3 budget panel. | `benches/`, `overlay/`, `hud/`, `sim/` |
 
 ### 8.2 `--lab traction` for the agent player
@@ -372,7 +369,7 @@ track road-wheel pressure & catenary tension → stiction/active-set state indic
    our hybrid discretised-shoe & running-gear model costs **~0.12 ms/frame** while preserving real sprocket/idler/roller
    bodies, polygonal chord ripple, catenary sag and de-tracking. Confirm updating `docs/catalogue/tracks.md` to match
    Option B.
-2. **`PatchSample.surface_temp` addition to `terrain.md`:** Confirm adding `surface_temp: Kelvin` (+8 B) to
+2. **`PatchSample.surface_temp` addition to `terrain.md` (resolved in [`consistency.md`](consistency.md) §2: added, filled from weather):** Confirm adding `surface_temp: Kelvin` (+8 B) to
    `PatchSample` in `kn-terrain-contact` so tyres read road/soil surface temperature directly through the existing seam
    (or pass ambient/solar road temperature from `kn-weather`).
 3. **Stiction friction-cone approximation in `kn-constraint`:** `kn-physics`'s active-set LDLᵀ block currently handles
@@ -386,7 +383,7 @@ track road-wheel pressure & catenary tension → stiction/active-set state indic
    rigid trailer deck or ship ramp query `kn-physics` rigid-body colliders through a tiny `DeckSurface` adapter feeding
    the exact same `PatchSample` struct (with non-zero `deck_velocity`), so vehicles drive onto low-loaders and ferries
    with full brush/track physics instead of falling back to rigid-box friction? *(Recommended: Yes — a ~40-line adapter
-   in `kn-couple-traction`!)*
+   in `kn-couple-traction`!)* *(Resolved in [`consistency.md`](consistency.md) §2: `deck_velocity` added to `PatchSample`; the person's boots use it too.)*
 
 ---
 

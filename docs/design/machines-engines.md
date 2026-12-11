@@ -134,8 +134,8 @@ optional cooled EGR) → cylinder intake valves.
      ```
 
 2. **Charge-air cooler (intercooler):**
-   Air-to-air or air-to-liquid `heat_exchanger_finned` using the cross-flow `ε`-NTU law (`validation.md` `THM-01`,
-   Incropera & DeWitt eq. 11.32) with airflow from vehicle ram speed + cooling fan:
+   Air-to-air or air-to-liquid `heat_exchanger_finned`, a `kn-net-heat` element using the cross-flow `ε`-NTU law (`validation.md` `THM-01`,
+   Incropera & DeWitt eq. 11.32), with its air-side flow from vehicle ram speed + cooling fan computed by `kn-aero-duct` (`air-water-aero.md` §5):
    ```text
    T_ic = T_2c − ε_ic · (T_2c − T_sink),      Δp_ic = k_ic · ṁ_c² / (2 ρ_2c)
    ```
@@ -343,7 +343,7 @@ Both circuits live natively inside `kn-net-fluid` and `kn-net-heat` (`docs/decis
   - Belt- or gear-driven `pump_liquid` couples mechanically to the engine crank/belt pulley.
   - Wax `thermostat` opens smoothly over `[T_open, T_open + 12 K]` (e.g., `82–94 °C`) with wax thermal lag `τ_wax ≈ 15 s`,
     routing coolant through bypass when cold and through the `heat_exchanger_finned` radiator (`ε`-NTU, `THM-01`) when warm.
-  - Viscous `fan` clutch couples engine pulley speed via bimetal-temperature-controlled slip `ω_fan = s(T_air,rad) · i_fan ω`.
+  - Viscous `fan` clutch couples engine pulley speed via bimetal-temperature-controlled slip; its model (fan curve, clutch torque, bimetal) is `kn-aero-duct`'s (`air-water-aero.md` §5.1), and the engine sees its torque on the pulley joint.
   - Boil-over occurs when coolant exceeds saturation temperature at cap pressure (`~122 °C` at `1.1 bar g` cap for 50/50
     glycol); sustained overheat warps the head / blows the head gasket (mixing coolant into cylinder/oil) and seizes pistons.
 - **Lubrication circuit (`Domain::Hydraulic` oil + `Domain::Thermal`):**
@@ -378,7 +378,7 @@ active engines in dense parallel Structure-of-Arrays buffers indexed by determin
 Each engine connects to `kn-physics` and `kn-net` via `kn-couple-machines` (no direct dependency between `kn-engine`,
 `kn-physics` and `kn-net`):
 1. **Read** crankshaft joint `(θ_crank, ω)` from `World::joint_motion`, fuel rail supply & oil/coolant temperatures from
-   `kn-net-fluid` / `kn-net-heat`, ambient `(p_amb, T_amb, RH)` from weather, and control inputs `(u_thr, u_fuel, θ_ign,
+   `kn-net-fluid` / `kn-net-heat`, ambient `(p_amb, T_amb, RH)` from `kn-atmo`'s `sample_atmo` at the intake mouth (which carries weather's offsets), and control inputs `(u_thr, u_fuel, θ_ign,
    u_vgt, u_egr)` from placed pedals/controllers.
 2. **Step** `kn-engine` (`Δt = 1/240 s`) in parallel across `EngineBank` slots (pure per-slot computation, strictly
    deterministic).

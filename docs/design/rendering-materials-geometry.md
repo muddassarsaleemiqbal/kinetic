@@ -103,7 +103,8 @@ crevices and bolt recesses first, never fading like soft airbrush):
   - Fatigue cracks (`D ∈ [0.75, 1.0]` at exact `kn-structure` hotspot coordinates) and laminated windscreen spiderweb
     cracks anchored at exact impact UV (`damage-wear-impacts.md` §5);
   - Tyre skid/rubber marks, oil/fuel drip stains beneath leaking `Orifice` seals, scorch marks from `kn-fire`;
-  - Road lane markings, crosswalks, manhole covers, asphalt crack patches, and vehicle livery/warning stencils.
+  - Manhole covers, asphalt crack patches, and vehicle livery/warning stencils. (Road lane markings and crosswalks are a
+    channel of the road shader, `world-roads.md` and `world.md` T6, not decals.)
 - **Pooling & budget:** Ring-buffered decal pool (`2,048` active world/vehicle decals max, `≤ 0.20 ms` estimated
   marginal cost inside the opaque pass).
 
@@ -228,7 +229,7 @@ hoses, fasteners, trees, grass):
    - Terrain vertices under roads conform cleanly via road-corridor height masks, with separate cutting/embankment ditch
      skirts, kerbs, barriers, and drainage culverts.
    - Road shader layers fresh asphalt micro-aggregate normal maps, wheel-path rut wear & polished tyre tracks, longitudinal
-     oil-drip centre stripes, clustered marking decals, and `SurfaceWeatherTex` Gallaway water film + puddles + black ice!
+     oil-drip centre stripes, the road shader's marking channel (`world.md` T6), and `SurfaceWeatherTex` Gallaway water film + puddles + black ice!
 
 ### 3.6 Vegetation with wind (`PLAN.md` §20.5; `docs/design/world*.md`)
 

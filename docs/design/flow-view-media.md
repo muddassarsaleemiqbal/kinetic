@@ -465,7 +465,7 @@ two-thirds of the speed of light), stated in the legend: "signals shown at 2 m/s
 
 | Element | Source | Visual |
 | --- | --- | --- |
-| Utilisation | `Stress::utilisation = σ_vm / f_y` per member joint; `Frame` welds | Members coloured by **cividis** (Nuñez et al. 2018) from 0 to 1, a CVD-optimised sequential map |
+| Utilisation | `kn-structure`'s member utilisation (`σ_vm / f_y`, `damage-wear-structure.md`) per member joint; `Frame` welds | Members coloured by **cividis** (Nuñez et al. 2018) from 0 to 1, a CVD-optimised sequential map |
 | Past yield | `Stress::yielded` | A categorical break, not the map's end: crimson with a hatch, and a marker |
 | Load path | Axial force `N` and moments in members (`JointLoad`) | Lines along members, width `∝ |N|` with a legend scale, tension and compression on a cool–warm diverging map (Moreland 2009), the classic member-force picture of structural analysis; principal load paths emphasised (Kelly & Elsley 1995) |
 | Bolts and welds | Bolt preload utilisation (VDI 2230), weld utilisation (EC3 / AWS), from `damage-wear-structure.md` | Small rings at each joint by the same map |

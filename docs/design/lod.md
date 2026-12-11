@@ -1,6 +1,6 @@
 # Simulation level of detail (LOD) design
 
-Master architecture and cross-cutting specification for Kinetic's simulation level of detail (Phase 1i — step 9 of
+Master architecture and cross-cutting specification for Kinetic's simulation level of detail (Phase 1j — step 9 of
 [`docs/PLAN.md`](../PLAN.md) §17.7, the final core step before the full-core stress gate; plan sections 3.1, 5.1, 5.3a,
 14.1, 17.1a, 17.3–17.7, 19.2, 20, 21, 22.4 and 24).
 
@@ -11,7 +11,7 @@ master hub:
 | --- | --- | --- |
 | **[`lod-mechanical.md`](lod-mechanical.md)** | Mechanical LOD (`kn-lod-mech` + `kn-physics` / `kn-structure` hooks) | Welded rigid groups with full $3 \times 3$ composite inertia & dormant `Frame` space-frame stress; exact zero-DOF joint locking (Redon, Galoppo & Lin 2005); auto-compiled `ReducedTree` + Guyan/virtual-work equivalent wheel struts (Gillespie 1992); cached-manifold warm island sleeping/waking; multi-rate island stepping (`240 / 60 / 30 Hz`) with exact catch-up, impulse rescaling & cross-rate guard AABBs (Gear & Wells 1984; Constantinescu & Sandu 2007) |
 | **[`lod-networks.md`](lod-networks.md)** | Network LOD (`kn-lod-net` + `kn-sparse` / `kn-net-core` hooks) | Degree-bounded sparse Kron reduction / Schur complement of idle linear subnetworks (Kron 1939; Dörfler & Bullo 2013); exact multi-port Ward / Thevenin–Norton equivalents for DC, three-phase AC, hydraulic, pneumatic and thermal circuits (Ward 1949; Ho, Ruehli & Brennan 1975); staggered multi-rate network stepping (`240 / 60 / 30 / 10 Hz`) with stiffness guards; exact back-substitution restoration of eliminated node potentials and element states |
-| **[`lod-systems.md`](lod-systems.md)** | Other systems' LOD, statistical world & visual/audio hand-off (`kn-lod-systems`) | Per-tier degradation across terrain (`Macro LOD`), tyres/tracks/rail, engines (hybrid → pure MVEM → compiled map), electric machines, pack-level 2-RC storage, auto-compiled 6-DOF aero polars & hydrostatic tables, frozen ASTM E1049 rainflow stacks & dormant `DeformCage`, coarse synoptic weather, people/crowds (referencing `docs/design/person*.md`), coalesced Luau VMs, `10,000`-agent IDM/rail/water/air statistical world (LOD3), and unified `60 Hz` Hermite-interpolated renderer/audio/flow-view snapshots |
+| **[`lod-systems.md`](lod-systems.md)** | Other systems' LOD, statistical world & visual/audio hand-off (`kn-lod-systems`) | Per-tier degradation across terrain (`Macro LOD`), tyres/tracks/rail, engines (hybrid → pure MVEM → compiled map), electric machines, pack-level 2-RC storage, auto-compiled 6-DOF aero polars & hydrostatic tables, frozen ASTM E1049 rainflow stacks & dormant `DeformCage`, coarse synoptic weather, people/crowds (referencing `docs/design/person*.md`), per-computer Luau VMs at slower tick rates (`computers.md` §6), `10,000`-agent IDM/rail/water/air statistical world (LOD3), and unified `60 Hz` Hermite-interpolated renderer/audio/flow-view snapshots |
 
 **Hardware target:** Apple M4 Mac mini (10 CPU cores: 4P + 6E; 16 GB unified memory), 60 fps (`16.7 ms` frame) with
 simulation budget **`≤ 8.0 ms/frame`** (`240 Hz` master clock = 4 ticks/frame), **zero frame hitches `> 16.7 ms`** on
@@ -232,7 +232,7 @@ frame, 240 Hz master clock, strictly well under **6 GB** total process RAM).
 | **L2** | **100,000-Part Vehicle Approached, Boarded & Edited** (`PLAN.md` §17.1a) | Scene I road train (**100,080** welded parts, `360` rigid groups, `1,644` bodies, **`12,800` cables**, **`8,500` hoses**, `31,299` nodes) starts `4 km` away at LOD3, player approaches at `40 m/s` (`LOD3 → LOD2 → LOD1 → LOD0`), boards the cab, deletes a part (edit re-split), breaks a weld, then flies back to `4 km` | Off-thread `Frame` + `Lu` pre-fetch & deterministic `480`-tick uptake, zero-hitch promotion (`≤ 16.7 ms`), exact weld-stress & fluid/charge restoration, memory eviction on departure |
 | **L3** | **50-Machine Active Construction Site** | **50** heavy working machines in a `500 × 500 m` quarry/site: `10` all-terrain cranes lifting slung loads, `10` hydraulic excavators digging terrain, `10` bulldozers/loaders, `15` articulated dump trucks hauling, `5` paralleled `250 kVA` gensets; player patrols site & attaches oscilloscope/pressure gauge to random machines | Mixed LOD0/LOD1/LOD2 on coupled stiff hydraulic/rope machines, joint locking on idle booms/outriggers, `INSTRUMENT_ATTACHED` hard pin, active-digging vs cruising terrain LOD |
 | **L4** | **5,000-Bus AC Town Grid + 100 Vehicles Fault Wake** | Stress Scene D (`5,000`-bus 3-phase AC grid, `20,628` nodes, `85%` Kron-reduced across `50` feeders) + `100` EVs/gensets connected to the grid; a moving lightning storm (`weather-precip.md`) injects bolted 3-phase and line-to-earth faults every `2 s` | Sparse Kron reduction (`Complex` phasors), validity-band invalidation, instantaneous fault wake-up & breaker discrimination (`≤ 16.7 ms` worst frame), exact interior potential recovery |
-| **L5** | **LOD Everything-at-Once** | `1×` 100k-part vehicle + `1,000` town vehicles (`20` LOD0) + `10,000` LOD3 world routes + `20` active construction machines + `5,000`-bus Kron-reduced AC grid + continuous off-thread spawn/despawn stream (`2` vehicles/s) | Full end-to-end Phase 1i core integration under simultaneous transitions, spawns, faults, and multi-rate coupling |
+| **L5** | **LOD Everything-at-Once** | `1×` 100k-part vehicle + `1,000` town vehicles (`20` LOD0) + `10,000` LOD3 world routes + `20` active construction machines + `5,000`-bus Kron-reduced AC grid + continuous off-thread spawn/despawn stream (`2` vehicles/s) | Full end-to-end Phase 1j core integration under simultaneous transitions, spawns, faults, and multi-rate coupling |
 
 ### 5.2 Per-frame CPU budgets (at 1×), 1×–8× scaling and peak memory
 
@@ -246,7 +246,7 @@ damage + weather + LOD):
 | **L2 — 100k-Part Approach/Board** | **≤ 0.35 ms** | **≤ 7.2 ms** | **≤ 14.5 ms** (`< 16.7 ms` on board/edit) | **≤ 310 MB** / `≤ 0.9 GB` / `≤ 1.7 GB` | ≤ 14.0 ms | ≤ 28.0 ms | ≤ 55.0 ms | ≤ 8.2× |
 | **L3 — 50-Machine Construction Site** | **≤ 0.40 ms** | **≤ 6.5 ms** | **≤ 11.5 ms** (`< 16.7 ms`) | **≤ 380 MB** / `≤ 1.2 GB` / `≤ 2.3 GB` | ≤ 12.8 ms | ≤ 25.5 ms | ≤ 50.0 ms | ≤ 8.1× |
 | **L4 — 5,000-Bus Grid Fault Wake** | **≤ 0.25 ms** | **≤ 2.8 ms** | **≤ 8.5 ms** (`< 16.7 ms` on fault) | **≤ 180 MB** / `≤ 0.5 GB` / `≤ 0.9 GB` | ≤ 5.6 ms | ≤ 11.2 ms | ≤ 22.5 ms | ≤ 8.2× |
-| **L5 — Everything-at-Once** | **≤ 0.65 ms** | **≤ 8.0 ms** | **≤ 13.5 ms** (**zero frame `> 16.7 ms`**) | **≤ 780 MB** / `≤ 2.3 GB` / **`≤ 4.4 GB`** | ≤ 15.8 ms | ≤ 31.5 ms | ≤ 62.0 ms | ≤ 8.0× |
+| **L5 — Everything-at-Once** | **≤ 0.65 ms** | **≤ 8.0 ms** | **≤ 12.0 ms** (`PLAN.md` §17.3's everything-at-once worst; **zero frame `> 16.7 ms`**) | **≤ 780 MB** / `≤ 2.3 GB` / **`≤ 4.4 GB`** | ≤ 15.8 ms | ≤ 31.5 ms | ≤ 62.0 ms | ≤ 8.0× |
 
 *\*Note on `L1` scaling:* In `just stress lod` scaling sweeps (`1×–8×`), `SIM_BUDGET_WU` is scaled by `k` to measure
 true algorithmic scaling of `k×` simultaneous vehicles; in live play, `SIM_BUDGET_WU` stays fixed at `65,000 WU` so a
@@ -303,31 +303,30 @@ Following `PLAN.md` §19.2 and `decisions.md` §9 (deep crates, feature folders,
 and meet all solvers strictly inside `group couple`:
 
 ```text
-# Additions to crates/kn-guard/layers.txt (building on Phase 1c–1h groups)
-group lod uses foundation
-group couple uses foundation physics networks terrain traction machines fluid damage weather person lod
-group stress uses foundation physics networks terrain traction machines fluid damage weather person lod couple
-group game uses foundation physics networks terrain traction machines fluid damage weather person lod couple stress bevy
-group app uses foundation physics networks terrain traction machines fluid damage weather person lod couple stress game bevy
+# Additions to crates/kn-guard/layers.txt (building on Phase 1c–1i groups)
+group lod uses foundation physics networks
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 # crate                GROUP      RANK
-kn-lod-core            lod        10
-kn-lod-mech            lod        11
-kn-lod-net             lod        11
-kn-lod-systems         lod        11
-kn-lod-manager         lod        12
-kn-couple-lod          couple     20
+kn-lod-core            lod        15
+kn-lod-mech            lod        16
+kn-lod-net             lod        16
+kn-lod-systems         lod        16
+kn-lod-manager         lod        17
+kn-couple-lod          couple     22
 kn-lab-lod             game       32
 ```
 
 *Build-speed & layering advantages:*
-- `kn-lod-core` (rank 10) holds `SimLod`, `SimEntityId`, `WorkUnits`, pin bitflags, and snapshot traits — zero
+- The `lod` group uses `physics` and `networks` (its ranks start at 15, above both), because `kn-lod-mech` plans
+  `kn-physics` island rates and `kn-lod-net` builds `KronBlock<S: kn_net_core::Scalar>` (consistency.md §1). `kn-lod-core`
+  (rank 15) holds `SimLod`, `SimEntityId`, `WorkUnits`, pin bitflags, and snapshot traits — zero
   dependency on any physics or network crate!
-- `kn-lod-mech`, `kn-lod-net`, and `kn-lod-systems` share **rank 11** and cannot depend on one another — editing Kron
+- `kn-lod-mech`, `kn-lod-net`, and `kn-lod-systems` share **rank 16** and cannot depend on one another — editing Kron
   reduction never rebuilds `ReducedTree`, statistical IDM traffic, `kn-physics`, or `kn-net-*`!
-- `kn-lod-manager` (rank 12) owns priority scoring, hysteresis, the deterministic work-unit budget, `TransitionQueue`,
+- `kn-lod-manager` (rank 17) owns priority scoring, hysteresis, the deterministic work-unit budget, `TransitionQueue`,
   and the deterministic off-thread `PrepPool` uptake scheduler.
-- `kn-couple-lod` (rank 20) is the sole crate orchestrating LOD transitions across `kn-physics`, `kn-structure`,
+- `kn-couple-lod` (rank 22, above every domain couple crate at 21) is the sole crate orchestrating LOD transitions across `kn-physics`, `kn-structure`,
   `kn-net-*`, `kn-terrain`, `kn-tyre`/`kn-track`/`kn-rail`, `kn-engine`/`kn-storage`, `kn-aero-*`/`kn-hydro`,
   `kn-fatigue`/`kn-impact`/`kn-wear`, `kn-weather`, and `kn-person*`.
 
@@ -338,7 +337,7 @@ kn-lab-lod             game       32
 | `kn-lod-net` | Degree-bounded sparse Kron builder & validity-band checker, Ward / Norton extractor, multi-rate cadence & exact internal state restorer | `kron/`, `ward/`, `multirate/`, `restore/` |
 | `kn-lod-systems` | Compiled MVEM/aero/hydro tables, frozen rainflow & dormant `DeformCage` adapters, LOD3 `StatAgentState` IDM/rail/water/air integrator, unified render/audio snapshot packer | `tables/`, `damage_hold/`, `stat_world/`, `handoff/` |
 | `kn-lod-manager` | Priority scorer, spatial/temporal hysteresis, deterministic `WorkUnits` allocator, `TransitionQueue`, deterministic off-thread `PrepPool` & drop thread | `score/`, `hysteresis/`, `alloc/`, `queue/`, `prep/` |
-| `kn-couple-lod` | Master multi-rate simulation step driver joining `kn-lod-manager` to all Phase 1a–1h solvers and emitting double-buffered visual/audio snapshots | `step/`, `mech_link/`, `net_link/`, `sys_link/`, `spawn/` |
+| `kn-couple-lod` | Master multi-rate simulation step driver joining `kn-lod-manager` to all Phase 1a–1i solvers and emitting double-buffered visual/audio snapshots | `step/`, `mech_link/`, `net_link/`, `sys_link/`, `spawn/` |
 | `kn-lab-lod` | Bevy `--lab lod` interactive benches, live LOD-tier colour overlay, far-and-back conservation diff HUD, transition/off-thread profiler & F3 budget panel | `benches/`, `overlay/`, `hud/`, `sim/` |
 
 ### 7.2 `--lab lod` for the agent player
@@ -360,16 +359,16 @@ tint [LOD0 green, LOD1 cyan, LOD2 amber, LOD3 blue, LOD4 grey] / Kron-boundary n
 
 ### 7.3 Phased implementation plan (Step 9 of `PLAN.md` §17.7, after the stress gate rounds)
 
-LOD lands as **Phase 1i** (Step 9 of `PLAN.md` §17.7), immediately after the stress gate rounds (`decisions.md` §§12–18)
+LOD lands as **Phase 1j** (Step 9 of `PLAN.md` §17.7), immediately after the stress gate rounds (`decisions.md` §§12–18)
 and domain cores (Steps 2–8), and directly before the **whole-core Phase 1 exit gate** (before Phase 2 starts):
 
 | Sub-phase | Scope & hooks | Exit criteria |
 | --- | --- | --- |
-| **1i.1 — Core, Manager & Off-Thread Prep** | `kn-lod-core`, `kn-lod-manager` (priority, hysteresis, `WorkUnits` allocator, `TransitionQueue`, deterministic `PrepPool`) | Unit tests for deterministic priority/hysteresis/budget; speed-independent `take_up_tick` test passes under artificial worker sleep |
-| **1i.2 — Mechanical LOD & Multi-Rate Physics** | `kn-lod-mech` + 4 hooks in `kn-articulation`/`kn-physics` (island rates, joint lock/unlock, atomic swap, warm sleep cache) | `LOD-01`–`LOD-06` green; zero contact-rate spikes; 1-vs-10-thread hash identical |
-| **1i.3 — Network LOD (Kron, Ward & Multi-Rate)** | `kn-lod-net` + `kn-sparse::Lu::schur_complement` + `kn-net-core` component cadence & Kron attach/detach | `LOD-07`–`LOD-12` green; 5,000-bus grid fault wake `< 16.7 ms`; exact oil/charge conservation |
-| **1i.4 — Subsystem LOD, Statistical World & Handoff** | `kn-lod-systems`, `kn-couple-lod` (MVEM/aero/hydro tables, frozen rainflow, 10k LOD3 world, Hermite visual/audio snapshots) | `LOD-13`–`LOD-18` green; zero visual pop across `LOD0 ↔ LOD2`; 10k LOD3 `< 0.15 ms/frame` |
-| **1i.5 — `--lab lod`, Stress Gate `L1`–`L5` & Full-Core Re-Gate** | `kn-lab-lod`, `kn-stress` scenes `L1`–`L5` (`1×..8×`), 4-hour `L5` soak, then **full Phase 1 core stress gate re-run** across all scenes (`A`–`I`, `T`, `C`, `M`, `AW`, `DW`, `W`, `P`, `L`) | All `L1`–`L5` budgets (`≤ 8 ms` sim, zero frame `> 16.7 ms`, RAM `< 6 GB`) met; 1-vs-10-thread & save/restore hashes bit-identical; agent player plays `--lab lod` clean; **Phase 1 exit gate signed off** |
+| **1j.1 — Core, Manager & Off-Thread Prep** | `kn-lod-core`, `kn-lod-manager` (priority, hysteresis, `WorkUnits` allocator, `TransitionQueue`, deterministic `PrepPool`) | Unit tests for deterministic priority/hysteresis/budget; speed-independent `take_up_tick` test passes under artificial worker sleep |
+| **1j.2 — Mechanical LOD & Multi-Rate Physics** | `kn-lod-mech` + 4 hooks in `kn-articulation`/`kn-physics` (island rates, joint lock/unlock, atomic swap, warm sleep cache) | `LOD-01`–`LOD-06` green; zero contact-rate spikes; 1-vs-10-thread hash identical |
+| **1j.3 — Network LOD (Kron, Ward & Multi-Rate)** | `kn-lod-net` + `kn-sparse::Lu::schur_complement` + `kn-net-core` component cadence & Kron attach/detach | `LOD-07`–`LOD-12` green; 5,000-bus grid fault wake `< 16.7 ms`; exact oil/charge conservation |
+| **1j.4 — Subsystem LOD, Statistical World & Handoff** | `kn-lod-systems`, `kn-couple-lod` (MVEM/aero/hydro tables, frozen rainflow, 10k LOD3 world, Hermite visual/audio snapshots) | `LOD-13`–`LOD-18` green; zero visual pop across `LOD0 ↔ LOD2`; 10k LOD3 `< 0.15 ms/frame` |
+| **1j.5 — `--lab lod`, Stress Gate `L1`–`L5` & Full-Core Re-Gate** | `kn-lab-lod`, `kn-stress` scenes `L1`–`L5` (`1×..8×`), 4-hour `L5` soak, then **full Phase 1 core stress gate re-run** across all scenes (`A`–`I`, `T`, `C`, `M`, `AW`, `DW`, `W`, `P`, `L`) | All `L1`–`L5` budgets (`≤ 8 ms` sim, zero frame `> 16.7 ms`, RAM `< 6 GB`) met; 1-vs-10-thread & save/restore hashes bit-identical; agent player plays `--lab lod` clean; **Phase 1 exit gate signed off** |
 
 ---
 
@@ -425,7 +424,7 @@ schedules (about 1.3 MB in a save); (4) at most 4 remote camera feeds are live a
 
 These four questions do not block the technical architecture (they are clean configuration knobs in `kn-lod-manager`),
 but they directly shape how the alive world feels and how much of the M4's `8 ms` budget goes to near vs wide detail
-— **awaiting owner decision**:
+(the original wording, kept for the record; all four were taken as recommended above):
 
 1. **Guaranteed full-detail (LOD0) count near the player:**
    `PLAN.md` §3.1 lists a target of **100** detailed vehicles near the player at full fidelity, whereas a dense town or

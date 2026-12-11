@@ -53,7 +53,7 @@ sans.
 ### 2.2 The type scale
 
 A ratio of about 1.2 (a minor third), rounded to whole points, after Bringhurst's advice to choose a scale and keep to it
-(Bringhurst 2012, §8.1):
+(Bringhurst 2012, §3.1.1):
 
 | Token | Size / line height (pt) | Weight | Use |
 | --- | --- | --- | --- |

@@ -247,13 +247,13 @@ an example program in the library and a bench test (§9.1) that checks the playe
 The forge runs computers without graphics, with the game's own code, so a result in the forge is the result in the
 game (CMP-17):
 
-- `kinetic-forge computer test <file.test.luau>` runs a bench script: a sandboxed Luau file with a `bench` interface
+- `kn-forge computer test <file.test.luau>` runs a bench script: a sandboxed Luau file with a `bench` interface
   that places computers, sets pin voltages or wires them to a sub-assembly simulated headless, injects bus frames,
   advances time, and asserts (`bench.expect(hw.valve, "between", 0.3, 0.5)`). Deterministic, so a maker's own
   version control and CI can run it.
-- `kinetic-forge computer run --program <file> --inputs <csv> --out <csv> --vcd <file>` drives a program from a
+- `kn-forge computer run --program <file> --inputs <csv> --out <csv> --vcd <file>` drives a program from a
   time series.
-- `kinetic-forge computer screen --program <file> --at <seconds> --png <file>` renders a screen headless, the
+- `kn-forge computer screen --program <file> --at <seconds> --png <file>` renders a screen headless, the
   screens preview of plan §6.4.
 - Outputs: pass or fail with the failing tick and line, CSV, value change dump, a coverage report, and cycle use per
   tick (to choose the smallest class that fits).

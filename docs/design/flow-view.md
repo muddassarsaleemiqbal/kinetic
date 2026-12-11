@@ -102,7 +102,7 @@ derived from the physics or from the perceptual targets stated. Dependencies are
    ([`flow-view-runtime.md`](flow-view-runtime.md) §1.2).
 2. **Every fourth step** (the 60 Hz snapshot point the LOD and render snapshots already use), the observer
    `kn-couple-flow` reads, for each pinned vehicle, every conductor's counters and present state, every shaft joint's
-   angle, speed, torque and cumulative work, each machine's power balance, the structure's utilisations and the event
+   angle, speed, torque and cumulative work, each machine's power balance (`machines.md`'s `FlowViewState`), `kn-structure`'s member utilisations and the event
    ring, and writes one `FlowFrame` into a pre-allocated triple buffer. Means over the frame come from counter
    differences, so 240 Hz content is box-filtered exactly, with no aliasing and no extra solver work.
 3. **The render world** copies the frame (flat buffers, one `memcpy` each), maps values to visual parameters on a
@@ -242,7 +242,7 @@ kn-flowview      game    31    (exists) Bevy: ghost layer, conductor impostors, 
 ```
 
 - **Why a `view` group.** The mapping, tracing and schematic logic is pure Rust with no Bevy and no solver types, so it
-  builds and tests in seconds, can be fuzzed and property-tested like a physics crate (`CLAUDE.md` rule 5), and is
+  builds and tests in seconds, can be fuzzed and property-tested like a physics crate (`PLAN.md` §17, the definition of done), and is
   reused by the forge for headless exports (`kn-forge schematic`, `kn-forge sankey`). It depends only on
   `kn-units`, `kn-math` and `kn-sparse` (tracing solves a sparse system, §1.3 of
   [`flow-view-energy-engineering.md`](flow-view-energy-engineering.md)).
@@ -338,7 +338,8 @@ only work before it, and only because it is a few lines inside code already bein
 
 Questions 2 to 4 are taken as recommended until the owner says otherwise (2026-12-11): the flash limiter is on by default
 (ITU-R BT.1702); the flow view is always available in career; colour-blind modes switch fluids to the colour-blind
-palette. Question 1 (the default glass look) is asked of the owner together with `rendering.md`'s same question.
+palette. Question 1 (the default glass look): **(a) clear frosted glass, with the dark smoked look as a setting** (owner,
+`PLAN.md` §25), drawn by the composited layer of §10.1.1.
 
 
 1. **The ghost's default look** (already open as `rendering.md` §9.2 question 4). (a) Clear frosted glass with crisp

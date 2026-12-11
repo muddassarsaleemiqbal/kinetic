@@ -19,7 +19,7 @@ other game.
 
 - **Technique (Schneider & Vos 2015; Hillaire 2016, 2020; Wrenninge et al. 2013), implemented from the publications
   with our own noise textures and constants:**
-  - Driven directly by `WeatherRenderSnapshot`'s `256 × 256` RGBA8 **`CloudFieldTex`** (`64 KB`, uploaded at `1 Hz` —
+  - Driven directly by `WeatherRenderSnapshot`'s `256 × 256` RGBA8 **`CloudFieldTex`** (`256 KiB`, uploaded at `1 Hz` —
     R = low stratus/cumulus cover, G = mid altostratus, B = high cirrus, A = convective cumulonimbus tower / LWP) plus
     wind advection vector $\mathbf{u}_{\text{cloud}}(t)$ ([`weather.md`](weather.md) §3.1). Thus an approaching synoptic
     front visibly builds on the horizon hours before rain arrives!
@@ -206,6 +206,10 @@ cables + `8,500` hoses).
 
 ### 5.1 Ghosted vehicle shell (clean glass + crisp edges)
 
+> **Superseded by [`flow-view-glass.md`](flow-view-glass.md):** the ghost is the composited layer drawn there (the owner chose
+> clear frosted glass, with a dark smoked look as a setting, `PLAN.md` §25). The two-pass translucent glass below is the
+> first draft, kept for its numbers; where the two differ, `flow-view-glass.md` governs ([`consistency.md`](consistency.md) §4).
+
 - When Flow View is toggled (`V` key, cycling `Off → All → Electrical → Fluids → Gases → Heat → Mechanical → Stress &
   Faults`), non-active structural and bodywork meshes smoothly transition (`0.25 s` fade) into the **Ghost Glass
   Material** (`kn-flowview::ghost`):
@@ -233,7 +237,7 @@ cables + `8,500` hoses).
   battery — dimming unrelated circuits to `15%` and lighting the active chain with crisp minimal kW flow and thermal-loss
   callouts in the shared MSDF typeface (scaled smoothly by camera distance so labels never clutter).
 - **100,000-part scaling (`PLAN.md` §17.1a):** All `13,000` cables and `8,500` hoses share **one** GPU storage buffer
-  (`FlowConductorGpu`, `48 B/conductor` = `1.0 MB` total!) uploaded per frame (`< 0.08 ms`) and drawn in **2 instanced
+  (`flow-view-runtime.md`'s `GpuConductorStatic` + `GpuConductorDyn`, `32 B/conductor` dynamic, as that file sizes them) uploaded per frame (`< 0.08 ms`) and drawn in **2 instanced
   calls** (solid cores + transparent fluid/gas tubes), with `fwidth` distance-LOD fading smoothly to mean luminance below
   4 pixels/cycle (retaining the proven mathematical core of `crates/kn-flowview/src/flow.wesl` while eliminating
   per-entity draw overhead!).

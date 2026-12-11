@@ -245,4 +245,4 @@ Player-owned vehicles and machines persist everywhere, always (`lod.md` §8.3, i
 - IALA. *Maritime Buoyage System.*
 - Kinetic designs: `weather.md` §4 and §9.3, `weather-precip.md`, `world-places-validator.md` §2,
   `world-buildings-vegetation.md` (crop grids), `lod.md` §8.3, `machines-engines.md`, `machines-storage.md`,
-  `damage-wear-wear-faults.md` §5.3, `computers.md` (being written).
+  `damage-wear-wear-faults.md` §5.3, `computers.md`.

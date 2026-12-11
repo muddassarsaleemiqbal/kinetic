@@ -205,9 +205,9 @@ KineticAssembly(
   changed family is detected on load and its parts rebuilt (and flagged if now out of range).
 - **Stored derived data** that must reload exactly: resolved routes, panel split lines in surface coordinates, generated
   manual overrides. Meshes, collision and compiled simulations are never stored in the file.
-- **Versionless for now** (the owner's rule: no backward compatibility until the owner says so): a file whose `schema`
-  differs from the build's is refused with a plain message naming both builds. When compatibility starts, a version
-  number and migrations replace the hash.
+- **Versionless until the Pickup slice** (`PLAN.md` §13.1): before it, a file whose `schema` differs from the build's is
+  refused with a plain message naming both builds. From the Phase 3 Pickup slice on, a version number and automatic
+  upgrades replace the hash.
 - **Design, not state:** wear, damage and fill levels are world-save data keyed by part id (`damage-wear.md` §3.6).
 - **Round trip is exact:** load then save gives the same bytes (`BLD-08`).
 
@@ -315,13 +315,10 @@ The builder's core is a headless group, `build`, that uses only the foundation. 
 through `kn-couple-build`; the world's bake uses `kn-family` to make buildings' openings from the catalogue.
 
 ```text
-# Additions to crates/kn-guard/layers.txt (building on the Phase 1c–1i groups and the world group)
-group build uses foundation
+# Additions to crates/kn-guard/layers.txt (building on the Phase 1c–1j groups and the world group)
+group build uses foundation view      # `view` for `Readout` (kn-ui-core) in headless diagnostics
 group world uses foundation terrain traction build
-group couple uses foundation physics networks terrain traction machines fluid damage weather person lod world build
-group stress uses foundation physics networks terrain traction machines fluid damage weather person lod world build couple
-group game uses foundation physics networks terrain traction machines fluid damage weather person lod world build couple stress bevy
-group app uses foundation physics networks terrain traction machines fluid damage weather person lod world build couple stress game bevy
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 # crate                GROUP       RANK
 kn-limits              foundation  1
@@ -338,12 +335,12 @@ kn-assembly            build       15
 kn-kit                 build       16
 kn-assembly-file       build       17
 kn-build               build       18
-kn-couple-build        couple      21
-kn-family-validate     couple      22
+kn-couple-build        couple      24
+kn-family-validate     couple      25
 kn-builder             game        32
 kn-lab-parts           game        33
 kn-lab-body            game        33
-kn-build-cli           app         40
+kn-build-cli           tool        40
 ```
 
 | Crate | Purpose |

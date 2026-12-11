@@ -254,7 +254,7 @@ differential locks.
 
 - **Multi-pass compaction** (Holm, "Multi-pass behaviour of pneumatic tires", *J. Terramechanics* 6(3):47–71, 1969,
   DOI `10.1016/0022-4898(69)90128-1`; Senatore & Sandu, "Off-road tire modeling and the multi-pass effect for vehicle
-  dynamics simulation", *J. Terramechanics* 48(4):265–276, 2011, DOI `10.1016/j.jterram.2011.06.002`):
+  dynamics simulation", *J. Terramechanics* 48(4):265–276, 2011, DOI `10.1016/j.jterra.2011.06.002`):
   - Pass 1 compacts the cell from `bank_mm` to `bank_mm − z_p1` and records pre-consolidation stress `p_u1` in
     `compaction`.
   - Pass 2 (rear axle, trailer axle, or trailing track road wheels) reloads along the stiff slope `k_u(z_u1)`. Under the
@@ -533,7 +533,7 @@ storage or heightfield tiles. They communicate exclusively through three unit-ty
 ```rust
 /// Input from a wheel, track shoe, outrigger pad or foot (stack-allocated, <= 16 sample points).
 pub struct PatchQuery {
-    pub body: BodyId,
+    pub owner: ContactOwner,              // opaque u64 the coupler maps to BodyId (terrain uses foundation only)
     pub sub_id: u16,                      // wheel/shoe index for deterministic commit sorting
     pub centre: DVec3,                    // 64-bit world metres
     pub forward: DVec3,                   // unit horizontal/patch heading
@@ -557,6 +557,8 @@ pub struct PatchSample {
     pub bedrock_clearance: Meters,        // remaining deformable depth H_soil above bedrock
     pub water_depth: Meters,              // standing surface water depth (hydroplaning / drag)
     pub snow_depth: Meters,               // snowpack depth above soil
+    pub surface_temp: Kelvin,             // road/soil surface temperature (weather-radiation's T_road/T_ground; asked by tyres-tracks-rail.md §10)
+    pub deck_velocity: DVec3,             // velocity of a moving deck under the patch (zero on ground; tyres-tracks-rail.md §10 Q5)
     pub surface_class: SurfaceClass,      // Rigid | Deformable | SnowOverSoil | Submerged
     pub rigid_mu_dry: f64,                // asphalt/concrete/rock dry friction
     pub rigid_mu_wet: f64,                // wet/icy rigid friction
@@ -580,7 +582,7 @@ Bekker–Reece sinkage, Janosi–Hanamoto/Wong shear, and Hegedus bulldozing), i
 
 ```rust
 pub struct PatchCommit {
-    pub body: BodyId,
+    pub owner: ContactOwner,
     pub sub_id: u16,
     pub centre: DVec3,
     pub forward: DVec3,
@@ -781,10 +783,7 @@ completely decoupled from `physics` and `networks`, meeting `physics` only in `g
 ```text
 # Additions to crates/kn-guard/layers.txt
 group terrain uses foundation
-group couple uses foundation physics networks terrain
-group stress uses foundation physics networks terrain couple
-group game uses foundation physics networks terrain couple stress bevy
-group app uses foundation physics networks terrain couple stress game bevy
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 # crate                GROUP    RANK
 kn-terrain-soil        terrain  10
@@ -792,7 +791,7 @@ kn-terrain-tool        terrain  11
 kn-terrain-contact     terrain  11
 kn-terrain-world       terrain  12
 kn-terrain             terrain  13
-kn-couple-terrain      couple   20
+kn-couple-terrain      couple   21
 kn-lab-terrain         game     32
 ```
 
@@ -869,12 +868,10 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
 1. **Cell size confirmation (`0.125 m` vs `0.10 m` vs `0.0625 m`):** We recommend `0.125 m` (power-of-two macro alignment,
    exact binary float, exact 625 µg integer ledger, 16 KiB/patch). `0.0625 m` quadruples memory (~360 MiB in T2) and
    relaxation cost; `0.10 m` breaks power-of-two tile nesting. Confirm `0.125 m` before implementation.
-2. **`kn-physics` external row & payload hooks:** Confirm with the physics solver owner that `kn-physics` will expose
+2. **`kn-physics` external row & payload hooks (decided 2026-12-11, `machines.md` §9.2 Q1 and [`consistency.md`](consistency.md) §2: they land in the physics core at the start of Phase 1c):** `kn-physics` exposes
    terrain-agnostic `ExternalRow` (bounded/compliant), `BodyDamping` (implicit 6×6 PSD wrench), and
-   `set_body_payload` so `physics` and `terrain` remain strictly decoupled at Layer 2.
-3. **Surface water / water-table ownership: decided (2026-12-11, `air-water.md` §9.2):** terrain keeps soil moisture and thin puddles; `kn-water-surface` owns open water and merges puddles on query. Confirm whether `kn-terrain` owns lightweight per-cell `water_depth_mm`
-   (for mud saturation, puddle infiltration and hydroplaning in Phase 1c) until the Water solver (Phase 1e) arrives and
-   takes over free-surface flow.
+   `set_body_payload` so `physics` and `terrain` remain strictly decoupled.
+3. **Surface water / water-table ownership: decided (2026-12-11, `air-water.md` §9.2):** terrain keeps soil moisture and thin puddles (`puddle_depth_mm`, 0–255 mm) for good; `kn-water-surface` (Phase 1f) owns open water and merges puddles on query; the road water film is weather's (`weather-precip.md` §1.1). `PatchSample.water_depth` is composed by `kn-couple-terrain` from the three ([`consistency.md`](consistency.md) §2).
 4. **Destructibility of paved roads: decided (owner, 2026-12-11): only at work sites.** Rippers, breakers and
    excavators can tear up asphalt and concrete only inside work sites (quarries, building sites, farms, and land the
    player owns or has a contract to work, PLAN §20 and §23). Elsewhere a paved road is not diggable, so the world's road
@@ -913,7 +910,7 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
 - Potyondy, J. G. (1961). Skin friction between various soils and construction materials. *Géotechnique*, 11(4), 339–353. DOI `10.1680/geot.1961.11.4.339`.
 - Reece, A. R. (1964). The fundamental equation of earth-moving mechanics. *Proc. Institution of Mechanical Engineers: Conference Proceedings*, 179(3F), 16–23. DOI `10.1243/PIME_CONF_1964_179_134_02`.
 - Reece, A. R. (1965). Principles of soil–vehicle mechanics. *Proc. Institution of Mechanical Engineers: Automobile Division*, 180(9), 45–66. DOI `10.1243/PIME_AUTO_1965_180_009_02`.
-- Senatore, C., & Sandu, C. (2011). Off-road tire modeling and the multi-pass effect for vehicle dynamics simulation. *Journal of Terramechanics*, 48(4), 265–276. DOI `10.1016/j.jterram.2011.06.002`.
+- Senatore, C., & Sandu, C. (2011). Off-road tire modeling and the multi-pass effect for vehicle dynamics simulation. *Journal of Terramechanics*, 48(4), 265–276. DOI `10.1016/j.jterra.2011.06.002`.
 - Sumner, R. W., O'Brien, J. F., & Hodgins, J. K. (1999). Animating sand, mud, and snow. *Computer Graphics Forum*, 18(1), 17–26. DOI `10.1111/1467-8659.00299`.
 - Swick, W. C., & Perumpral, J. V. (1988). A model for predicting soil-tool interaction. *Journal of Terramechanics*, 25(1), 43–56. DOI `10.1016/0022-4898(88)90061-4`.
 - Terzaghi, K. (1943). *Theoretical Soil Mechanics*. John Wiley & Sons.

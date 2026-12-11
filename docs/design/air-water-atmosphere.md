@@ -1,6 +1,6 @@
 # Atmosphere, wind, turbulence and downwash design
 
-Domain specification for Kinetic's atmospheric physics core (`kn-atmo`; Phase 1e; master hub in
+Domain specification for Kinetic's atmospheric physics core (`kn-atmo`; Phase 1f; master hub in
 [`air-water.md`](air-water.md), plan sections 17.6, 17.6a, 17.7, 20 and 24).
 
 **Clean-room rule:** Every equation, constant and spectral model below comes from international standards (ISO 2533,
@@ -49,7 +49,7 @@ If L_b == 0 (isothermal layer):
 
 ### 1.2 Weather offsets, density altitude and transport properties
 
-The regional weather system (`kn-weather`, Phase 1g/4) supplies spatially varying sea-level offsets
+The regional weather system (`kn-weather`, Phase 1h/4) supplies spatially varying sea-level offsets
 $(\Delta p_{\text{sl}}(x, z, t),\; \Delta T_{\text{sl}}(x, z, t),\; L_{\text{local}}(x, z, t))$ — representing
 cyclonic lows ($960\text{ hPa}$ storms), highs ($1040\text{ hPa}$), warm/cold fronts and winter inversions:
 
@@ -309,7 +309,7 @@ through a heavy aircraft's wake encounters genuine rolling moments from the coun
 pub struct AtmoQuery {
     pub pos: DVec3,                   // 64-bit world metres (y up, MSL = 0)
     pub body_vel: DVec3,              // body world velocity (for turbulence advection speed)
-    pub terrain_y: Meters,            // local ground elevation (or NaN to look up Macro LOD)
+    pub terrain_y: Meters,            // local ground elevation, always filled by the caller's coupler from kn-terrain Macro LOD (kn-atmo never reads terrain)
     pub char_span: Meters,            // characteristic span for angular gust filtering
     pub turb_slot: Option<u32>,       // index into deterministic per-body DrydenState array
     pub exclude_emitter: Option<u32>, // prevents a rotor from querying its own far-field wake

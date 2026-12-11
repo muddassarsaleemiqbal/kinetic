@@ -2,7 +2,7 @@
 
 Domain physics specification for Kinetic's articulated human body, anthropometric inertia, bipedal balance on rough and
 moving surfaces, soft-ground foot contact, wading/swimming, physical falls and recovery, and crowd levels of detail
-(Phase 1h — step 8 of [`docs/PLAN.md`](../PLAN.md) §17.7).
+(Phase 1i — step 8 of [`docs/PLAN.md`](../PLAN.md) §17.7).
 
 Parent master architecture: **[`person.md`](person.md)**. Sibling specifications:
 - **[`person-motion-interaction.md`](person-motion-interaction.md)** (motion layering, foot/hand IK, controls, cab entry, climbing, carrying, tools)
@@ -67,6 +67,10 @@ analytic swivel-angle arm IK (`person-motion-interaction.md` §2.2) using **only
 `Hinge` joints — zero synthetic zero-mass bodies!
 
 ### 1.3 Compliance with `kn_physics::limits` (`decisions.md` §19)
+
+The person crates use only the foundation, so they read these constants from `kn-limits` (foundation, `builder.md`
+T11), which `kn-physics` re-exports as `kn_physics::limits`. Body and joint handles (`BodyId`, `JointId`) below live in
+`kn-couple-person`'s binding; the person crates index links by number ([`consistency.md`](consistency.md) §1).
 
 Every segment satisfies `crates/kn-physics/src/limits.rs` with large safety margins:
 1. **Smallest dimension (`SMALLEST_PART = 0.005 m`):** Smallest physical collider is `Hand` thickness (`0.032 m = 6.4×`
@@ -400,7 +404,7 @@ pub struct BalanceState {
 
 | ID | Test case | Inputs | Expected physical result | Published reference | Tolerance | Tier |
 | --- | --- | --- | --- | --- | --- | --- |
-| **PER-01** | **Anthropometric mass, CoM & `limits` check** | 5th, 50th, 95th-pct builds ($1.53, 1.755, 1.88\text{ m}$; $52, 80, 102\text{ kg}$) | $\sum f_{m,i} = 1.0000$; standing $z_{\text{CoM}} / H = 0.560 \pm 0.015$; every link passes `kn_physics::limits::check_body` & `ratio_allowed` | ISO 7250-1; de Leva (1996) Table 4; Winter (2009) | `≤ 1e-6` mass sum; `±1.5%` $z_{\text{CoM}}$ | **CI** |
+| **PER-01** | **Anthropometric mass, CoM & `limits` check** | 5th, 50th, 95th-pct builds ($1.53, 1.755, 1.88\text{ m}$; $52, 80, 102\text{ kg}$) | $\sum f_{m,i} = 1.0000$; standing $z_{\text{CoM}} / H = 0.560 \pm 0.015$; every link passes `kn_limits::check_body` & `ratio_allowed` | ISO 7250-1; de Leva (1996) Table 4; Winter (2009) | `≤ 1e-6` mass sum; `±1.5%` $z_{\text{CoM}}$ | **CI** |
 | **PER-02** | **LIPM capture-point push recovery & fall threshold** | 80 kg person standing ($z_c = 0.983\text{ m}, \omega_0 = 3.1585\text{ rad/s}$): (a) $J = 40\text{ N}\cdot\text{s}$ push ($\Delta\xi = 0.158\text{ m}$); (b) $J = 240\text{ N}\cdot\text{s}$ push ($\Delta\xi = 0.950\text{ m}$) | (a) Takes 1 capture step within `±0.05 m` of $\xi_{\text{land}}$ and arrests without falling; (b) transitions to protective `Falling`, settles, and executes full physical `GettingUp` to standing within `3.5 s` | Pratt et al. (2006); Koolen et al. (2012) | `±0.05 m` step; exact state transitions | **CI** |
 | **PER-03** | **Accelerating truck bed & swaying crane deck** | (a) Truck bed accelerating at $a_x = 2.0\text{ m/s}^2$ ($\mu = 0.75$ vs ice $\mu = 0.10$); (b) crane walkway swaying $\pm 0.4\text{ m}$ at $0.4\text{ Hz}$ | (a) Dry deck: leans forward $\theta = \arctan(2/g) = 11.53^\circ \pm 1.5^\circ$ with `< 2 cm` drift; ice ($\mu = 0.10 < 0.204$): boots slip! (b) Swaying crane: stays balanced continuously for `20 s` | Non-inertial LIPM / ZMP (Vukobratović & Borovac 2004) | `±1.5°` lean; exact dry-hold / ice-slip | **CI** |
 | **PER-04** | **Soft-ground boot sinkage & slope static friction** | 80 kg person standing on (a) $20^\circ$ dry concrete ($\mu = 0.70$); (b) fresh snow (`terrain.md` §3.5, $b = 0.105\text{ m}$); (c) 40% MC clay mud | (a) Creep `< 1 mm` over `10 s` (zero jitter); (b) single-leg sinkage $z_0 = 0.218\text{ m} \pm 5\%$ with conserved footprint `PatchCommit`; (c) increased walking drag vs asphalt | Bekker (1969); Reece (1965); Wong (2008) Table 2.3 | `≤ 1 mm` slope; `±5%` snow sinkage | **CI** |

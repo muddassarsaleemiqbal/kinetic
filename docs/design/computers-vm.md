@@ -238,8 +238,8 @@ replace host objects by names, rebuild references in order).
   parts in their current layout so `pairs` order continues unchanged; closures keep shared upvalues shared;
   coroutines keep their stack, call frames and saved instruction offsets.
 - **Format:** a header (format version, Luau version, patch level, program hash), then the graph; compressed with
-  the save. No compatibility across versions (CLAUDE.md, direction 3): if the program or the VM version changed, the
-  computer warm-restarts from its retained memory, as a real controller does after a reflash.
+  the save. The heap image is not upgraded across versions (the save itself is, `PLAN.md` §13.1): if the program or the VM version
+  changed, the computer warm-restarts from its retained memory, as a real controller does after a reflash.
 - **Cost:** a typical 50 KiB heap persists in ~50 µs **(C0)**; saving runs off the simulation thread on a copy-free
   snapshot taken between ticks.
 - **Proof:** a round-trip fuzz test (random programs, random save points, including mid-scan) requires the restored
@@ -281,8 +281,8 @@ can neither escape its VM nor slow or freeze the game beyond its part's publishe
 
 **Mod hooks.** Mods may add part presets with their programs, library modules under `@mod/<id>/`, screen images and
 icons within size limits, and bus protocol libraries written in Luau. They may not add host functions or native
-code: the host API is the same for everyone. The API carries a version (`api = 1`); until the owner declares the mod
-interface stable (plan §12.2), it changes freely.
+code: the host API is the same for everyone. The API carries a version (`api = 1`); until the mod interface becomes
+stable at release (plan §12.2, §13.1), it changes freely.
 
 ## 11. Validation cases
 

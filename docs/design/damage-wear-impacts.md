@@ -1,7 +1,7 @@
 # Impacts, crashes, panel deformation, glazing and fire design
 
 Detailed physical specification for Kinetic's crash mechanics, energy-based crush, soft-body panel denting and tearing,
-collision co-deformation, glazing fracture, secondary crash damage and fire core (`kn-impact` + `kn-fire`, Phase 1f;
+collision co-deformation, glazing fracture, secondary crash damage and fire core (`kn-impact` + `kn-fire`, Phase 1g;
 plan sections 5.3a, 12.1, 16.2, 17.1a, 17.6, 17.6a, 21 and 24; catalogues [`docs/catalogue/body.md`](../catalogue/body.md),
 [`docs/catalogue/structure.md`](../catalogue/structure.md), [`docs/catalogue/safety.md`](../catalogue/safety.md) and
 [`docs/catalogue/wheels-brakes.md`](../catalogue/wheels-brakes.md)).
@@ -168,7 +168,7 @@ panel of thickness $t$, yield stress $f_y$, ultimate stress $f_u$, and fracture 
 ### 4.3 Collision shape co-deformation (`PLAN.md` §17.6a)
 
 "Collision shapes dent with the mesh" is enforced without expensive per-frame convex decomposition:
-- **LOD0 vehicles (near the player, radius `≤ 80 m`, up to `16` full-detail vehicles at once):**
+- **LOD0 vehicles nearest the player (radius `≤ 80 m`, up to `16` at once — a deformation cap inside `lod.md` §8.3's 24 LOD0 vehicles within 120 m; the rest keep their crush rows and deform when they come closer):**
   Each deformable panel's collision shape in `kn-geom` is a compact **coarse convex-patch / triangle-soup sub-shape**
   generated directly from its `32–192`-vertex `DeformCage`! When any cage vertex moves by `> 2 mm`, only that panel's
   `DeformCage` positions and local AABB update in-place (`< 8 µs/panel`) — so the collision geometry matches the dented
@@ -248,7 +248,8 @@ fire triangle hold simultaneously:
    - Surface temperature $T_{\text{surf}} \ge T_{\text{AIT}}$ (auto-ignition temperature: petrol `~280 °C`, diesel `~210 °C`
      on a glowing exhaust manifold/turbocharger!, hydraulic oil `~340 °C`, paper/wood `~250 °C`); **or**
    - Electrical arc / short-circuit spark energy $E_{\text{arc}} \ge E_{\text{ign}}$ near vapour above its flash point
-     (petrol `−43 °C`, diesel `+55 °C`, hydrogen from an overcharging lead-acid battery near jump-lead sparks!).
+     (petrol `−43 °C`, diesel `+55 °C`, hydrogen from an overcharging lead-acid battery near jump-lead sparks!); **or**
+   - A lightning attachment's Joule energy $W/R$ from `LightningStrikeEvent` (`weather-precip.md` §4).
 
 ### 7.2 Heat-release rate (HRR) and thermal-network coupling
 
@@ -312,8 +313,8 @@ Heat-release rate:     Q̇   = χ · ṁ_f · ΔH_c          (W)
 - **Self-intersection of deeply crushed panels:** `DeformCage` inward vertex displacement is clamped against the rigid
   backing structural envelope (or opposing inner skin minus `2 t`), preventing inside-out inverted triangles in the
   renderer and collision mesh!
-- **LOD0 ↔ LOD1 transition:** When a dented LOD0 vehicle moves beyond `80 m`, its `DeformCage` stays compressed in RAM
-  (it is only ~3.5 KB/panel, ~200 KB per crashed car — zero memory loss!) and only stops receiving per-frame vertex-buffer
+- **LOD0 ↔ LOD1 transition:** When a dented LOD0 vehicle moves beyond `80 m`, its `DeformCage` goes dormant on disk as
+  decided (`damage-wear.md` §9.2, decision 5; ~1.2 KB per crashed panel, nothing lost) and only stops receiving per-frame vertex-buffer
   uploads; when returning within `80 m`, the exact dent geometry reappears identically.
 - **Unphysical micro-bounce jitter:** Contacts with $E_{\text{kin}} < 0.5\,E_{\text{el,max}}$ remain purely elastic in
   `kn-physics` and never touch `DeformCage`, guaranteeing `0.00 ms` impact cost during normal driving!

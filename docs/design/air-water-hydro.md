@@ -1,6 +1,6 @@
 # Ocean, inland water, buoyancy, hydrodynamics, flooding and wading design
 
-Domain specification for Kinetic's marine and surface-water core (`kn-water-surface`, `kn-hydro`, `kn-flood`; Phase 1e;
+Domain specification for Kinetic's marine and surface-water core (`kn-water-surface`, `kn-hydro`, `kn-flood`; Phase 1f;
 master hub in [`air-water.md`](air-water.md), plan sections 16.3, 17.6, 17.6a, 17.7, 20.6, 21.2 and
 `docs/catalogue/marine.md`).
 
@@ -332,7 +332,7 @@ T_eff = (1 - t) · T_0 · η_cav · η_vent · k_duct
 ### 5.2 Rudders in propeller slipstream
 
 A `rudder` (`NACA 0012`–`0021` hydrofoil, area $A_R$, aspect ratio $AR_R$) sits inside `kn-aero-surface`'s exact
-lifting-surface model with $\rho = \rho_w$, **fed by the accelerated propeller slipstream** (Brix 1993; Molland &
+lifting-surface model with $\rho = \rho_w$, **fed by the accelerated propeller slipstream**, which `kn-couple-air-water` passes from `kn-hydro` as an input (the two rank-11 crates never depend on each other) (Brix 1993; Molland &
 Turnock, *Marine Rudders and Control Surfaces*, 2007, ch. 3):
 
 ```text
@@ -417,7 +417,7 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
    battery terminals leak conductance to chassis earth through `kn-net-dc` (proportional to water conductivity —
    seawater $\approx 5\text{ S/m}$ shorts far harder than freshwater $\approx 0.05\text{ S/m}$!).
 4. **Air-intake submersion → engine hydrolock (`docs/catalogue/fluids.md` `duct`):**
-   - Every combustion engine reads `WaterSample` at the world position of its real placed air-intake mouth (grille
+   - `kn-couple-air-water` samples `WaterSample` for every combustion engine at the world position of its real placed air-intake mouth (grille
      snorkel, airbox horn, or raised roof snorkel `duct`).
    - Whenever `intake_pos.y < water.surface_y` (or heavy bow-wave splash enters an unbaffled low intake), liquid water
      enters the intake duct at rate $Q_{\text{ingest}} = C_d A_{\text{mouth}} \sqrt{2 g \max(0, h_{\text{sub}} + \Delta p_{\text{vac}}/(\rho_w g))}$ (driven by both submergence head and engine intake manifold vacuum!).
@@ -437,7 +437,7 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
 - **`HydroBodyState`:** `320 B` per floating body (`M_A(∞)` symmetric 21 floats, 8 Cummins radiation states, 32-slot
   Kelvin wake ring buffer index, wetted-area/Fn cache).
 - **`Compartment`:** `160 B` per watertight compartment + opening indices.
-- **Implicit coupling at 240 Hz (`kn-couple-fluid`):**
+- **Implicit coupling at 240 Hz (`kn-couple-air-water`):**
   - $\mathbf{M}_A(\infty)$ enters `kn-physics` implicitly via `AddedInertia` (zero explicit added-mass instability!).
   - Hydrostatic restoring stiffness ($K_{\text{heave}} = \rho_w g A_{wp}$, $K_{\text{roll}} = \rho_w g \nabla GM_T$)
     and viscous/radiation/planing velocity tangents enter via `BodyDamping` (`F(v) = F_0 - C (v - v_0)`), ensuring tiny
@@ -446,7 +446,7 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
 - **Estimated CPU cost (Apple M4, 10 threads, 240 Hz = 4 steps/frame):**
   - Ocean 2-band IFFT (60 Hz): **`0.07 ms/frame`**.
   - **100 boats in a storm** (100 × 128-tri hulls + Cummins + ITTC/Savitsky + 150 props/rudders + 100 Kelvin wakes):
-    `~0.65 ms/step` → **`2.60 ms/frame`** (well inside the `4.0 ms` water budget in `air-water.md` §5!).
+    `~0.65 ms/step` → **`2.60 ms/frame`** (inside AW1's `3.5 ms` air-and-water budget in `air-water.md` §5).
   - **100,000-part ship** (1 merged 512-tri outer `HydroMesh` + 24 watertight compartments + 4 props + 2 rudders):
     `~0.08 ms/step` → **`0.32 ms/frame`**!
 
@@ -508,7 +508,7 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
 - Molland, A. F., & Turnock, S. R. (2007). *Marine Rudders and Control Surfaces*. Butterworth-Heinemann. ISBN `978-0-7506-6944-3`.
 - Molland, A. F., Turnock, S. R., & Hudson, D. A. (2017). *Ship Resistance and Propulsion* (2nd ed.). Cambridge University Press. ISBN `978-1-107-14206-0`.
 - Newman, J. N. (1977). *Marine Hydrodynamics*. MIT Press. ISBN `978-0-262-14026-3`.
-- Perez, T., & Fossen, T. I. (2008). Time- vs. frequency-domain identification of parametric radiation force models for marine structures at zero speed. *Modeling, Identification and Control*, 29(4), 125–142.
+- Perez, T., & Fossen, T. I. (2008). Time- vs. frequency-domain identification of parametric radiation force models for marine structures at zero speed. *Modeling, Identification and Control*, 29(1), 1–19.
 - Pierson, W. J., & Moskowitz, L. (1964). A proposed spectral form for fully developed wind seas based on the similarity theory of S. A. Kitaigorodskii. *Journal of Geophysical Research*, 69(24), 5181–5190.
 - Rawson, K. J., & Tupper, E. C. (2001). *Basic Ship Theory* (5th ed., Vol. 1). Butterworth-Heinemann.
 - Ruponen, P. (2007). *Progressive Flooding of a Damaged Passenger Ship*. Doctoral Dissertation, Helsinki University of Technology.

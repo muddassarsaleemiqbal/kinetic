@@ -1,7 +1,7 @@
 # Structural failure, joints, welds and fatigue design
 
 Detailed physical specification for Kinetic's structural stress, plasticity, buckling, fracture, fasteners, welds and
-fatigue core (`kn-structure` extensions + `kn-fatigue`, Phase 1f; plan sections 5.1, 5.3a, 15.2, 17.1a, 17.6, 17.6a,
+fatigue core (`kn-structure` extensions + `kn-fatigue`, Phase 1g; plan sections 5.1, 5.3a, 15.2, 17.1a, 17.6, 17.6a,
 18.1a and 24; catalogues [`docs/catalogue/structure.md`](../catalogue/structure.md),
 [`docs/catalogue/connections.md`](../catalogue/connections.md) and [`docs/catalogue/joints.md`](../catalogue/joints.md)).
 
@@ -16,7 +16,7 @@ Nothing is derived from any other game.
 
 ---
 
-## 1. Existing foundation (`kn-structure` and `kn-physics`) and Phase 1f scope
+## 1. Existing foundation (`kn-structure` and `kn-physics`) and Phase 1g scope
 
 `crates/kn-structure` and `crates/kn-physics/src/world/{readout,edit}.rs` already establish three core building blocks:
 - **Exact solver-sourced loads:** Tree joint loads come from Featherstone's transmitted spatial force
@@ -29,9 +29,9 @@ Nothing is derived from any other game.
 - **Runtime body mutation:** `World::set_mass`, `World::remove_body`, and `World::break_joint` already mutate a
   running world without panics; Scene I (`decisions.md` §17) groups 100,080 parts in 3.8 ms and re-splits in 0.08 ms.
 
-Phase 1f completes structural failure across every requirement in `PLAN.md` §17.6a and `docs/catalogue/structure.md`:
+Phase 1g completes structural failure across every requirement in `PLAN.md` §17.6a and `docs/catalogue/structure.md`:
 
-| Existing in `kn-structure` | Added in Phase 1f |
+| Existing in `kn-structure` | Added in Phase 1g |
 | --- | --- |
 | 3 basic sections (`Rectangle`, `Round`, `Tube`) | Full catalogue section library: rolled `I`/`H`, `Channel`, `Angle`, `RHS`/`SHS`, `FabricatedBox`, `PlateStrip`, open-section warping torsion ($I_w$), and corrosion wall-thinning updates |
 | Elastic von Mises + instant brittle break at `σ_vm ≥ σ_u` | Plastic section modulus $Z_p$, $M$–$N$–$V$–$T$ yield interaction, **plastic hinges** (permanent bending/twist with kinematic hardening), and ductile vs brittle fracture |
@@ -103,7 +103,7 @@ A real steel boom, bumper or ladder rail does not stay perfectly straight up to 
 chalk — it **yields first** ($M_y = W_{el} f_y$), forms a **plastic hinge** at $M_p = W_{pl} f_y$, bends permanently,
 strain-hardens, and tears only when plastic rotation exceeds its ductility capacity $\theta_u$.
 
-- **Dimensionless interaction function $\Phi$ (EN 1993-1-1 §6.2.9; Orbison, McGuire & Abel 1982, *J. Struct. Div.* 108(ST12)):**
+- **Dimensionless interaction function $\Phi$ (EN 1993-1-1 §6.2.9; Orbison, McGuire & Abel 1982, *Comput. Methods Appl. Mech. Eng.* 33(1–3)):**
   Let $n = N / N_{pl}$ ($N_{pl} = A f_y$), $m_y = M_y / M_{pl,y}$, $m_z = M_z / M_{pl,z}$, $v = \sqrt{(V_y/V_{pl,y})^2 + (V_z/V_{pl,z})^2}$,
   and $t = T / T_{pl}$ ($V_{pl} = A_v f_y / \sqrt{3}$). Shear and torsion reduce the effective yield stress for bending/axial
   when $\rho_v = \max(0, 2\sqrt{v^2 + t^2} - 1)^2$ via $f_{y,\text{eff}} = (1 - \rho_v) f_y$ (EN 1993-1-1 §6.2.8). The smooth
@@ -215,7 +215,7 @@ the builder's torque spec or the player's `wrench_set` torque wrench in the work
      by surface finish: painted `0.20`, bare mill scale `0.30`, grit-blasted `0.50`).
    - Once transverse shear $F_V > F_{s,R}$, the joint **slips into hole clearance** (emitting a sharp metallic *crack/pop*
      sound and tiny permanent alignment shift) and loads the bolt shank in **shear** ($F_{v,u} = \alpha_v R_m A_s$ per
-     shear plane, $\alpha_v = 0.60$ for 8.8/10.9 or threaded plane, $0.50$ for 10.9 through threads per EN 1993-1-8) and
+     shear plane, per EN 1993-1-8 Table 3.4: $\alpha_v = 0.60$ through the unthreaded shank (any class) or through the threads for 4.6/5.6/8.8, $0.50$ through the threads for 10.9) and
      the plate in **bearing/tear-out** ($F_{b,u} = k_1 \alpha_b f_{u,\text{plate}} d t$, accounting for edge distance $e_1$
      and pitch $p_1$).
    - **Combined tension + shear interaction (EN 1993-1-8 Table 3.4):**
@@ -252,7 +252,7 @@ the builder's torque spec or the player's `wrench_set` torque wrench in the work
    $\sim 125\text{ MPa}$ at the weld toe). Non-heat-treated marine `5083` retains $\rho_{o,\text{haz}} \approx 0.95$.
 3. **Resistance spot welds (`body_member`, `panel_skin`):**
    Nugget diameter $d_n$ (4–7 mm) checked against coupled shear ($F_s$) and cross-tension/peel ($F_n$) elliptical
-   criterion (Lin et al. 2002, *Int. J. Mech. Sci.* 44): $(F_s / F_{s,u})^2 + (F_n / F_{n,u})^2 \ge 1$ with peel strength
+   criterion (Lin et al. 2002, *Int. J. Solids Struct.* 39(1)): $(F_s / F_{s,u})^2 + (F_n / F_{n,u})^2 \ge 1$ with peel strength
    $F_{n,u} \approx 0.25\text{–}0.40 F_{s,u}$ (so sheet-metal flanges unzip realistically in crashes!).
 
 ### 4.3 Pin lugs (`M-PIN`), rivets (`M-RIVET`) and structural bonds (`M-BOND`)
@@ -371,7 +371,8 @@ When one or more edges fracture (`intact = false`) at step $k$:
    I_P' = I_P + m_P (|d_P|² I − d_P d_Pᵀ) − [ I_S + m_S (|d_S|² I − d_S d_Sᵀ) ]
    ```
    (with $d_P = c_P - c_P'$ and $d_S = c_S - c_P'$; if $m_S / m_P > 0.35$, recompute `P` directly to avoid catastrophic
-   cancellation!). Call `World::set_mass(parent_body, mass_P')` and update its compound collider.
+   cancellation!). `kn-structure` computes this split as plain data; `kn-physics::World` applies it (`set_mass`, the
+   compound collider and the spawn below), because `kn-structure` (physics 11) sits below `kn-physics` (14) and never calls it.
 3. **Exact momentum-conserving spawn of `S`:**
    Spawn `S` as a new dynamic rigid body in `kn-physics` at world pose `T_S = T_P ∘ Pose(c_S, R_S)` with exact inherited
    rigid velocity:
@@ -432,7 +433,7 @@ and CPU. We use a **two-tier structural hot-spot layout**:
 | **STR-01** | Combined axial + bending on rolled `IPE 200` S355 | $A = 28.5\text{ cm}^2$, $I_y = 1943\text{ cm}^4$, $h = 200\text{ mm}$, $N = 100\text{ kN}$, $M_y = 50\text{ kN}\cdot\text{m}$ | Gere & Goodno §§1, 5, 7: $\sigma_N = 35.09\text{ MPa}$, $\sigma_b = 257.33\text{ MPa}$, $\sigma_{\max} = 292.42\text{ MPa}$ ($82.37\%$ yield) | `0.1%` | **CI** |
 | **STR-02** | Plastic hinge & permanent bend on `SHS 100×100×5` S355 cantilever | $W_{el} = 57.32\text{ cm}^3$, $W_{pl} = 67.75\text{ cm}^3$, $f_y = 355\text{ MPa}$; loaded to $1.10\,M_p$ then unloaded | EN 1993-1-1 §6.2.5: elastic limit $M_y = 20.35\text{ kN}\cdot\text{m}$, plastic hinge $M_p = 24.05\text{ kN}\cdot\text{m}$ (shape factor $1.182$); permanent residual angle $\theta_p > 0$ retained after unload | `0.5%` on $M_y, M_p$; exact residual sign | **CI** |
 | **STR-03** | Euler, Johnson & EN 1993-1-1 buckling of `CHS 60.3×3.2` S355 | $A = 5.740\text{ cm}^2$, $I = 23.468\text{ cm}^4$, $r = 20.22\text{ mm}$, $E = 210\text{ GPa}$, $K = 1.0$: (a) $L = 3.0\text{ m}$ ($\lambda = 148.4 > \lambda_c = 108.1$); (b) $L = 1.0\text{ m}$ ($\lambda = 49.5$, $\bar{\lambda} = 0.647$, curve $a$, $\alpha = 0.21$) | (a) $P_{\text{Euler}} = 54.05\text{ kN}$; (b) $P_{\text{Johnson}} = 182.44\text{ kN}$, EN 1993-1-1 $\chi = 0.8712 \Rightarrow N_b = 177.52\text{ kN}$; post-buckling kink drops load carrying capacity | `0.2%` | **CI** |
-| **STR-04** | VDI 2230 bolted joint preload, friction slip & shear-off | M12 Class 10.9 ($P = 1.75\text{ mm}$, $d_2 = 10.863\text{ mm}$, $A_s = 84.3\text{ mm}^2$, $r_{km} = 7.525\text{ mm}$, $\mu_G = \mu_K = 0.14$, $F_M = 61.4\text{ kN}$, faying $\mu_f = 0.30$) | VDI 2230-1 §5.4.2 & EN 1993-1-8 Table 3.4: tightening torque $M_A = 135.70\text{ N}\cdot\text{m}$; friction slip at $F_s = 18.42\text{ kN}$; ultimate shear-off at $F_{v,u} = 52.60\text{ kN}$ | `0.5%` | **CI** |
+| **STR-04** | VDI 2230 bolted joint preload, friction slip & shear-off | M12 Class 10.9 ($P = 1.75\text{ mm}$, $d_2 = 10.863\text{ mm}$, $A_s = 84.3\text{ mm}^2$, $r_{km} = 7.525\text{ mm}$, $\mu_G = \mu_K = 0.14$, $F_M = 61.4\text{ kN}$, faying $\mu_f = 0.30$) | VDI 2230-1 §5.4.2 & EN 1993-1-8 Table 3.4: tightening torque $M_A = 135.70\text{ N}\cdot\text{m}$; friction slip at $F_s = 18.42\text{ kN}$; ultimate shear-off through the threads at $F_{v,u} = 0.50 \cdot 1040 \cdot 84.3 = 43.84\text{ kN}$ | `0.5%` | **CI** |
 | **STR-05** | EN 1993-1-8 fillet weld directional throat stress | S355 ($\beta_w = 0.90$, $f_u = 470\text{ MPa}$), throat $a = 6\text{ mm}$, $L = 100\text{ mm}$, transverse shear $F = 120\text{ kN}$ & failure ramp | EN 1993-1-8 §4.5.3.2: $\sigma_\perp = \tau_\perp = 141.42\text{ MPa}$, $\sigma_{w,\text{eq}} = 282.84\text{ MPa}$; physical fracture at $F_u = 221.56\text{ kN}$ ($\sigma_{w,\text{eq}} = 522.22\text{ MPa}$) | `0.2%` | **CI** |
 | **STR-06** | Two-block fatigue S–N & Palmgren–Miner life (EN 1993-1-9 Cat 80) | Detail Cat $\Delta\sigma_C = 80\text{ MPa}$ ($\Delta\sigma_D = 58.94$, $\Delta\sigma_L = 32.38\text{ MPa}$): $5\times 10^5$ cycles at $120\text{ MPa}$ + $2\times 10^6$ cycles at $50\text{ MPa}$ | EN 1993-1-9 §7.1: $N_1 = 592\,593$, $N_2 = 11\,385\,093 \Rightarrow D = 0.84375 + 0.17567 = 1.0194$ (fractures during block 2 at $1\,778\,900$ cycles!) | `0.1%` on $D$ & failure cycle | **CI** |
 | **STR-07** | Streaming 4-point rainflow counting vs ASTM E1049-85 §5.4.4 | Standard ASTM E1049-85 Fig. 4 sequence `[-2, 1, -3, 5, -1, 3, -4, 4, -2]` | Exact cycle count spectrum: `(range 3: 0.5, 4: 1.5, 6: 0.5, 8: 1.0, 9: 0.5)` | Exact (`0` diff) | **CI** |
@@ -446,7 +447,7 @@ and CPU. We use a **two-tier structural hot-spot layout**:
   ($L < 1\text{ mm}$) merge onto one shared structural node rather than generating $1/L^3$ ill-conditioned stiffnesses.
 - **Singular sub-group after cascade fracture (mechanism / pin-jointed triangle lost):** If removing broken beams leaves
   a disconnected or kinematically unstable mechanism inside a rigid group, `kn_sparse::Lu::factor` detects a near-zero
-  pivot (`< 1e-12` of diagonal) and immediately converts the floating/hinging sub-piece into an articulated `kn-physics`
+  pivot (`< 1e-12` of diagonal) and immediately reports the floating/hinging sub-piece, which `kn-physics` turns into an articulated
   body/hinge rather than returning `SolveError::Singular` or NaN.
 - **High-frequency contact chatter causing fake fatigue:** Contact-impulse spikes lasting 1 substep on resting wheels
   are low-pass filtered at 30 Hz before entering the fatigue rainflow counter (real structural inertia filters sub-30 Hz

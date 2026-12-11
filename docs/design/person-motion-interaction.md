@@ -2,7 +2,7 @@
 
 Domain specification for Kinetic's physics-layered procedural and motion-matched locomotion, terrain foot IK, real-control
 hand IK and force feedback, gaze/aim, physical cab entry/exit, three-point climbing, weight-accurate carrying/pushing,
-and hand-tool/instrument interaction (Phase 1h — step 8 of [`docs/PLAN.md`](../PLAN.md) §17.7).
+and hand-tool/instrument interaction (Phase 1i — step 8 of [`docs/PLAN.md`](../PLAN.md) §17.7).
 
 Parent master architecture: **[`person.md`](person.md)**. Sibling specifications:
 - **[`person-body-balance.md`](person-body-balance.md)** (15-segment Featherstone body, LIPM/ICP balance, falls, water, crowds)

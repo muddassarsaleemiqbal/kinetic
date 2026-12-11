@@ -44,7 +44,7 @@ without duplicating any of their equations:
          │                      │                       │
          └──────────────────────┴───────────────────────┘
                                 │
-                 kn-couple-weather (Layer 3)
+                 kn-couple-weather (couple 21)
         ┌───────────┬───────────┼───────────┬───────────┐
         ▼           ▼           ▼           ▼           ▼
    kn-atmo /    kn-terrain /  kn-tyre /   kn-net-* /  Renderer &
@@ -83,8 +83,9 @@ Every physical weather effect in `PLAN.md` §17.6a and §23 flows through one do
    - `1 Hz` boundary flux `(R_eff, S_eff, E_evap, ṁ_melt, T_ground, weather_heal_flux)` into `kn-terrain` active fine
      patches (mud saturation, Culmann caving, frozen haul roads, spring thaw, shallow-rut healing `< 5 cm` per
      `terrain.md` §10.2 Q5).
-   - `PatchSample` carries `water_depth` (from Gallaway $h_w$ + fine-patch puddles), `snow_depth`, `T_road`, and
-     black-ice/glaze `rigid_mu_wet` into `kn-tyre` (Horne hydroplaning, ADAC wet grip, Grosch rubber window) and into
+   - `kn-couple-terrain` composes `PatchSample`'s `water_depth` (Gallaway $h_w$ on paved cells, terrain's own puddles on
+     soil, `Submerged` where `WaterSample` shows open water), `snow_depth` (terrain's own layer, fed by the flux above),
+     `surface_temp` ($T_{\text{road}}$/$T_{\text{ground}}$) and black-ice/glaze `rigid_mu_wet` ([`consistency.md`](consistency.md) §2) into `kn-tyre` (Horne hydroplaning, ADAC wet grip, Grosch rubber window) and into
      `kn-rail` (wet/dew/autumn-leaf Polach adhesion).
 3. **Machines, Networks & Solar PV (`kn-engine`, `kn-storage`, `kn-net-*`):**
    - Ambient `(T_air, p, RH)` drives cold-start oil viscosity, glow plugs (`starting_aid`), diesel waxing, DEF freeze,
@@ -119,15 +120,17 @@ acoustic cue derives strictly from solver state (`PLAN.md` R21):
 
 | Visual feature (`PLAN.md` §21.2) | Data handed from simulation | GPU consumption & M4 1080p High budget |
 | --- | --- | --- |
-| **Physical sky & sun/moon** | `SolarState` (`sun_dir`, `moon_dir`, `moon_phase`), `DNI`/`DHI` colour irradiance, Linke turbidity $T_L$, Rayleigh/Mie extinction $\beta_{\text{haze}}$ | LUT-based Bruneton/Hillaire physical atmosphere + sun/moon disc & stars (**`≤ 0.4 ms`** GPU) |
-| **Volumetric clouds** | `256 × 256` RGBA8 `CloudFieldTex` (`64 KB` uploaded at `1 Hz`: R = low cover, G = mid cover, B = high cirrus, A = convective tower/LWP) + base/top altitudes + wind advection offset $\mathbf{u}_{\text{cloud}}(t)$ | Half-res temporally reprojected raymarched volumetric clouds (Schneider/Hillaire style) driven directly by `CloudFieldTex` so storm fronts visibly approach from the horizon hours before arrival (**`≤ 1.8 ms`** GPU) |
-| **Wetness, puddles, snow & ice materials** | `256 × 256` RGBA8 `SurfaceWeatherTex` (`64 KB`, `1 Hz`: R = `road_water_mm`, G = `road_ice_mm`, B = `snow_depth`, A = `snow_density`) + fine-patch GPU displacement/puddle atlas (`terrain.md` §10.1) + per-vehicle `wetness`/`frost`/`snow` uniform floats + raindrop ripple intensity $R$ | Layered PBR shader darkens porous albedo, lowers roughness toward mirror specular on wet/black-ice surfaces, blends height-masked puddles with animated rain ripples, layers snow on upward-facing normals (`dot(N, up)` × `s_open`), and draws windscreen droplets + exact `wiper_system` swept arc (**`≤ 0.5 ms`** marginal material cost) |
+| **Physical sky & sun/moon** | `SolarState` (`sun_dir`, `moon_dir`, `moon_phase`), `DNI`/`DHI` colour irradiance, Linke turbidity $T_L$, Rayleigh/Mie extinction $\beta_{\text{haze}}$ | Bevy's Hillaire LUT atmosphere (`rendering-lighting.md` §1) + sun/moon disc & stars (rendering's target `0.30 ms`) |
+| **Volumetric clouds** | `256 × 256` RGBA8 `CloudFieldTex` (`256 KiB` uploaded at `1 Hz`: R = low cover, G = mid cover, B = high cirrus, A = convective tower/LWP) + base/top altitudes + wind advection offset $\mathbf{u}_{\text{cloud}}(t)$ | Half-res temporally reprojected raymarched volumetric clouds (Schneider/Hillaire style) driven directly by `CloudFieldTex` so storm fronts visibly approach from the horizon hours before arrival (**`≤ 1.8 ms`** GPU) |
+| **Wetness, puddles, snow & ice materials** | `256 × 256` RGBA8 `SurfaceWeatherTex` (`256 KiB`, `1 Hz`: R = `road_water_mm`, G = `road_ice_mm`, B = `snow_depth`, A = `snow_density`) + fine-patch GPU displacement/puddle atlas (`terrain.md` §10.1) + per-vehicle `wetness`/`frost`/`snow` uniform floats + raindrop ripple intensity $R$ | Layered PBR shader darkens porous albedo, lowers roughness toward mirror specular on wet/black-ice surfaces, blends height-masked puddles with animated rain ripples, layers snow on upward-facing normals (`dot(N, up)` × `s_open`), and draws windscreen droplets + exact `wiper_system` swept arc (**`≤ 0.5 ms`** marginal material cost) |
 | **Rain, snow & hail particles** | Local `precip_rate`, `PrecipKind`, `drop_diameter`, `v_rain_3d` (wind slant vector), plus nearby `ShelterBox` AABBs (so rain never clips inside hangars, cabs, or under bridges!) | GPU compute-driven camera-anchored particle volume (`8,192–16,384` streaks/flakes) occluded against a lightweight top-down depth map of roofs/bridges (**`≤ 0.6 ms`** GPU) |
 | **Height fog & local fog banks** | Local `visibility_m` ($\beta_{\text{ext}}$), `fog_lwc`, valley inversion top $h_{\text{inv}}$, coastal fog mask, sun scattering phase $g$, lamp cluster volumetric scattering factor | Froxel volumetric fog (`160 × 90 × 64` temporal reprojection) rendering valley radiation fog, harbour advection banks, sun shafts, and real headlamp glare in fog/rain (**`≤ 0.9 ms`** GPU) |
 | **Lightning bolts & sky flash** | Active `LightningStrikeEvent` polyline segments (deterministic fractal midpoint-displaced branch geometry from `origin_cloud` to `attachment_pos`), peak intensity decay ($\tau \approx 180\text{ ms}$, multi-stroke flicker), transient sky directional flash irradiance | Additive emissive bolt ribbons + temporary directional/cloud-scatter flash light (**`≤ 0.1 ms`** GPU when active) |
 
-**Total weather GPU budget (1080p High on M4):** **`≤ 4.3 ms`** out of the renderer's ~8–10 ms GPU frame share
-(leaving ample headroom for geometry, shadows, GI, ocean and post-processing inside `16.7 ms`!).
+**Total weather GPU budget (1080p High on M4):** the per-feature figures above are this design's first bids (`≤ 4.3 ms`
+summed). The renderer's frame table governs: weather's share there is **`≈ 3.05 ms`** target (sky `0.30`, clouds `1.20`,
+cloud shadows `0.10`, fog `0.70`, precipitation `0.40`, wet materials `≈ 0.35`), capped by rows 2, 6, 8, 9 and 11 of
+`rendering.md` §3.4, inside its `14.0 ms` frame cap ([`consistency.md`](consistency.md) §3.3).
 
 ### 3.2 Sound hand-off (`WeatherAudioSnapshot`, aligned with §22.1)
 
@@ -199,8 +202,8 @@ Budgets below measure **worst single frame** (including a 1 Hz grid tick + light
 
 **Memory safety against the 16 GB machine / 6 GB cap (`PLAN.md` §3.1, `decisions.md` §17):**
 - Combined resident memory of all four weather crates (`kn-weather-synoptic` `2.6 MB` + `kn-weather-radiation` `1.7 MB` +
-  `kn-weather-surface` `1.3 MB` + `kn-weather-lightning` `2.0 MB` + double-buffered GPU/audio snapshots `0.5 MB`) is
-  **`≤ 12 MB`** at 1× — leaving `> 5.5 GB` free in the 6 GB game budget (and `< 3.0 GB` even at 8× W5 stress!).
+  `kn-weather-surface` `1.3 MB` + `kn-weather-lightning` `2.0 MB` + double-buffered GPU/audio snapshots `≈ 1.5 MB`, two `256 KiB` textures twice plus the rest) is
+  **`≤ 13 MB`** at 1× — leaving `> 5.5 GB` free in the 6 GB game budget (and `< 3.0 GB` even at 8× W5 stress!).
 
 ---
 
@@ -319,7 +322,7 @@ irradiance/surface temp → water film/black ice → lightning rolling-sphere pr
 | **Phase 1h.1 — Synoptic & Radiation core** | `kn-weather-synoptic`, `kn-weather-radiation`, `kn-weather` facade | `WTH-01`–`WTH-11` green; 256×256 tick `< 0.12 ms`; 24 h time-skip parity verified; 1-vs-10-thread hash identical |
 | **Phase 1h.2 — Surface precip, snow/ice & lightning** | `kn-weather-surface`, `kn-weather-lightning` | `WTH-12`–`WTH-16` green; IEC 62305 rolling sphere & MOV arrester clamping verified |
 | **Phase 1h.3 — Full coupling, lab & stress gate** | `kn-couple-weather`, `kn-lab-weather`, `kn-stress` scenes W1–W5 | `WTH-17`–`WTH-18` green; W1–W5 budgets & `< 6 GB` RAM met at `1×..8×`; 4 h W5 soak clean; agent player passes all 6 lab benches |
-| **Phase 3 — Vertical slice look & sound** | Bevy volumetric clouds, PBR wetness/snow/puddles, froxel fog, GPU rain/snow, lightning flash & spatial rain/thunder audio on 16 km test region | Beauty shots (`PLAN.md` §21.4: dawn, noon, dusk, night rain, snow pass, harbour fog) signed off by owner at 60 fps (`≤ 4.3 ms` weather GPU) |
+| **Phase 3 — Vertical slice look & sound** | Bevy volumetric clouds, PBR wetness/snow/puddles, froxel fog, GPU rain/snow, lightning flash & spatial rain/thunder audio on 16 km test region | Beauty shots (`PLAN.md` §21.4: dawn, noon, dusk, night rain, snow pass, harbour fog) signed off by owner at 60 fps (weather's `≈ 3.05 ms` share of `rendering.md` §3.4) |
 | **Phase 4 — 128 km world & living grid** | Full 128 km climate/orography bake, river Nash catchments, career forecast UI, storm-triggered grid-outage & snow-clearing contracts | Edge-to-edge drive through moving storm front without frame hitch; storm outages & repairs play clean |
 
 ---
@@ -330,7 +333,7 @@ irradiance/surface temp → water film/black ice → lightning rolling-sphere pr
 
 1. **Grid resolution vs sharp coastal/mountain transitions (`500 m` cell):** A steep coastal cliff or narrow mountain
    pass can span less than one 500 m synoptic cell. *Mitigation:* `kn-atmo` and `kn-weather-surface` evaluate exact local
-   terrain elevation $y_g$ (from `kn-terrain` Macro LOD 0, `2 m` resolution) using hydrostatic lapse adjustment on top of
+   terrain elevation $y_g$ (from `kn-terrain` Macro LOD 0, `2 m` resolution, passed in by their coupler; neither crate depends on terrain) using hydrostatic lapse adjustment on top of
    the bilinearly interpolated 500 m synoptic cell — so snowline elevation and valley inversion tops hug exact 2 m
    topography with zero blocky 500 m stair-steps!
 2. **Lightning flashover frame spike on 5,000-bus AC grid (`W3`):** Inserting an arc fault into `kn-net-ac` modifies
@@ -357,7 +360,7 @@ These are engineering architecture choices with clear physical/performance winne
    *Decision: Adopted.*
 3. **Three-layer cloud representation (`L0` low, `L1` mid, `L2` high + convective channel) packed into `256 × 256` RGBA8:**
    Provides physically accurate optical depth for both radiation (`pv_module`, sky cooling) and Bevy's raymarched
-   volumetric clouds at `64 KB` GPU upload per second. *Decision: Adopted.*
+   volumetric clouds at `256 KiB` GPU upload per second. *Decision: Adopted.*
 4. **Linearly implicit Deardorff 2-layer force-restore for road/bridge/ground temperature:** Captures bridge-deck
    pre-freezing, $+60\,^\circ\text{C}$ summer asphalt and clear-night frost at `0.04 ms` / `1.5 MB` with unconditional
    stability across 10-minute time skips. *Decision: Adopted.*
@@ -369,7 +372,11 @@ These are engineering architecture choices with clear physical/performance winne
 **Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 
 The physics and solver architecture do not depend on these choices (they are clean configuration knobs), but they
-materially shape how the game feels to play — **awaiting owner decision**:
+materially shape how the game feels to play. The owner's answers (`PLAN.md` §25): **Q1 option A** (one or two gales a month,
+mostly in winter); **Q2** full controls in sandbox, career weather from the world's seed with an optional "mild weather"
+cap; **Q3** real strikes (tall metal, cranes and trees first; a near strike knocks an on-foot player out and they recover
+at base; steel cabs are safe); **Q4 option B**, a short adjustable year (for example 28 game days a season) with days at
+real length. The questions as first asked:
 
 1. **Storm frequency and seasonal harshness in Career mode:** In the default temperate-coastal career climate, how
    frequently should disruptive severe weather occur (gales exceeding crane wind limits, heavy snowstorms, thunderstorms

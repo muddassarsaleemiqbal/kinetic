@@ -3,7 +3,7 @@
 Detailed mathematical models, data layouts, solver interfaces and validation cases for Kinetic's multi-domain network
 level of detail (exact Kron reduction of idle subnetworks, Ward / Thevenin–Norton equivalents for DC, three-phase AC,
 hydraulics, pneumatics and thermal circuits, multi-rate network stepping, and exact restoration of internal node
-potentials and element states). Companion to the master hub [`lod.md`](lod.md) (Phase 1i — step 9 of
+potentials and element states). Companion to the master hub [`lod.md`](lod.md) (Phase 1j — step 9 of
 [`docs/PLAN.md`](../PLAN.md) §17.7).
 
 **Core crates touched or added:** `kn-lod-net` (new, Layer 2), minimal Schur-complement / component-cadence hooks in
@@ -123,7 +123,8 @@ filament) that are operating in a **steady regime** ($|\Delta x_k| < 10^{-3} x_k
 ## 4. Ward and Thevenin–Norton equivalents for far circuits (LOD2)
 
 At **LOD2**, an entire vehicle's electrical, hydraulic, pneumatic or thermal network (hundreds to thousands of nodes)
-is replaced by a compact **multi-port Ward / Norton equivalent** (Ward 1949, *AIEE Trans.* 68; Tinney & Powell 1973;
+is replaced by a compact **multi-port Ward / Norton equivalent**, stamped through the same `NortonEquivalent` struct in
+`kn-net-core` that `kn-couple-machines` uses (`consistency.md` §2) (Ward 1949, *AIEE Trans.* 68; Tinney & Powell 1973;
 Kundur 1994) interacting with:
 1. Its own lumped energy reservoirs (battery pack charge $Q$, hydraulic tank/accumulator oil volume $V$, air receiver
    mass $m_{\text{air}}$, fuel tank mass $m_{\text{fuel}}$, lumped thermal mass $C_{\text{th}} T$);

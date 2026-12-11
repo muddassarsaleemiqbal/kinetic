@@ -2,7 +2,7 @@
 
 Domain specification for Kinetic's light physiology (exertion, fatigue, cold and heat comfort — strictly no hunger or
 thirst meters), whole-body vibration telemetry, first- and third-person camera with vestibular stabilisation and
-motion-sickness safeguards, keyboard/mouse feel, and the unified agent-player input path (Phase 1h — step 8 of
+motion-sickness safeguards, keyboard/mouse feel, and the unified agent-player input path (Phase 1i — step 8 of
 [`docs/PLAN.md`](../PLAN.md) §17.7).
 
 Parent master architecture: **[`person.md`](person.md)**. Sibling specifications:
@@ -134,7 +134,7 @@ C_core · dT_core/dt = (M_total − P_mech + Q_shiver) − Q_core_to_skin     [T
 
 ---
 
-## 2. Camera and Feel (`kn-person-camera`)
+## 2. Camera and Feel (`kn-camera`)
 
 `PLAN.md` §12.3 establishes the camera hierarchy: **first-person cab view with your hands on the real controls as the
 main view**, a **chase and orbit camera outside**, a **free camera for building and photos**, and **vehicle-mounted
@@ -250,7 +250,7 @@ pub struct PersonPhysio {
     pub breathing_phase: f64,         // drives audio breathing cadence & cold mist puffs
 }
 
-/// Vestibular-filtered camera state (player-only, 128 bytes; lives in kn-person-camera, zero sim feedback!).
+/// Vestibular-filtered camera state (player-only, 128 bytes; lives in kn-camera, zero sim feedback!).
 pub struct PersonCameraState {
     pub mode: CameraMode,             // FirstPerson | ThirdPersonFoot | VehicleChase | VehicleOrbit | Free
     pub yaw_rad: f64,

@@ -61,7 +61,7 @@ is not an interface.
 | I3 | Readable at a glance at 1080p and on Retina | Minimum sizes and contrast as tokens; text on the 3D scene always on a scrim; native-resolution text | `UI-02`, `UI-03` |
 | I4 | Never a dead end | Screens are nodes of one graph with Back on every node; the graph is checked | `UI-05` |
 | I5 | Never a hitch | Screens pre-built or spawned within 2 ms; the world frozen to a still behind full menus; glyphs pre-warmed | `UI-09`, `UI-10` |
-| I6 | No unasked numbers in the first hour | Every number goes through the typed `Readout` (`builder.md` §4.1) | `UI-12` (with `BLD-40`, `CAR-30`) |
+| I6 | No unasked numbers in the first hour | Every number goes through the typed `Readout` (`kn-ui-core`, §9) | `UI-12` (with `BLD-40`, `CAR-30`) |
 | I7 | Everything rebindable, conflicts handled | One action map; conflicts computed over contexts that can be active together | `UI-06` |
 | I8 | The agent player can do anything a player can | Every control reachable by visible pointer targets and by keyboard focus; no hidden hotkey bypasses a screen; no side door | `UI-11` |
 | I9 | Deterministic | UI logic is a function of input events, frame count and the simulation's published snapshot; no wall clock | `UI-08` |
@@ -77,7 +77,7 @@ The concrete rules are in [`interface-visual.md`](interface-visual.md); these ar
    hand, the booklet on the bench and the phone are where information lives. The HUD carries only what the world
    cannot: what the game itself needs to tell (a goal, a hint, a caption, a prompt), never a second copy of an
    instrument by default (§3).
-2. **Quiet by default, deep on request.** Progressive disclosure (Nielsen 1994): the game layer shows plain words; the
+2. **Quiet by default, deep on request.** Progressive disclosure (Nielsen 1993): the game layer shows plain words; the
    engineering layer opens per card or by a setting (plan §24). Nothing is hidden that matters for safety.
 3. **One system.** One typeface, one icon set, one palette, one motion language, one component library, shared by
    menus, HUD, builder, part cards, the manual, the code editor and the screens' widgets (plan §22.2, §18.4a).
@@ -128,7 +128,7 @@ warning comes from the phone itself.
 
 | Design | The interface gives | The interface takes |
 | --- | --- | --- |
-| **Builder** (`builder*.md`) | `kn-ui` components (panels, part card shell, browser lists, handles' readout tags, command palette, booklet page layout), tokens, keycaps, tooltips, the action map | The builder's tools, gizmos and content; the `Readout` type and its counter (`builder.md` §4.1), which moves into `kn-ui-core` so menus and HUD use the same one (§9) |
+| **Builder** (`builder*.md`) | `kn-ui` components (panels, part card shell, browser lists, handles' readout tags, command palette, booklet page layout), tokens, keycaps, tooltips, the action map | The builder's tools, gizmos and content; the `Readout` type and its counter (`builder.md` §4.1, `builder-editor.md` §9), which moves into `kn-ui-core` so menus and HUD use the same one (§9) |
 | **Computers** (`computers*.md`) | The design tokens and the "equipment" style for `kn-screen-cmd`'s widgets (`dial`, `bar`, `trend`, `alarm_list`); the text primitives the code editor, debugger and logic analyser are built from | `kn-screen-raster` (the CPU vector canvas) to rasterise our icons to bitmaps and the MSDF atlas |
 | **Flow view** (`flow-view*.md`) | Lens chooser, legend, point-and-read tag, probe panel, schematic and explain panes as `kn-ui` panels; `kn-flow-map`'s CVD-safe palette is the interface's semantic palette | `kn-flow-map` palettes, `kn-schematic` vector output, the explain typesetting |
 | **Career** (`career*.md`) | The phone and office computer shells, list/card/plot components, goal line, notifications | Contract, ledger and fleet content (`kn-career-ui` owns it) |
@@ -329,7 +329,7 @@ whichever design is built first adds the group, the other adds rows. The Bevy cr
 ```text
 # Additions to crates/kn-guard/layers.txt
 group view uses foundation                          # as in flow-view.md §7
-group game uses ... view bevy                       # game and app also use view
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 # crate          GROUP   RANK
 kn-ui-core       view    10
@@ -338,8 +338,8 @@ kn-ui            game    29
 kn-hud           game    31
 kn-menu          game    33
 kn-probe-ui      game    33
-kn-map-ui        game    34
-kn-photo         game    34
+kn-map-ui        game    33
+kn-photo         game    33
 ```
 
 | Crate | Purpose |
@@ -350,7 +350,7 @@ kn-photo         game    34
 | `kn-hud` | The HUD's closed set of elements and their show and hide rules; aim dot and control highlight label; hints; captions; notifications; the instrument repeater |
 | `kn-menu` | Main menu, first run, new game, load and save, settings, pause, manual reader, credits and licences, loading screen |
 | `kn-probe-ui` | The engineering layer's probe panel, plots, scope and logic-analyser views, data logger, export screens; uses `kn-flow-map` and `kn-schematic` from the `view` group |
-| `kn-map-ui` | The map canvas, its layers, waypoints, the fleet list (career content comes from `kn-career-ui`) |
+| `kn-map-ui` | The map canvas, its layer and pin interface, waypoints, the fleet list; it knows nothing of the career: `kn-career-ui` (rank 34, above it) adds the job pins as a layer |
 | `kn-photo` | Photo mode on the rendering facade (`kn-render`, rank 32) |
 
 Changes to existing designs this implies, to be recorded in `docs/decisions.md` when built:
@@ -509,7 +509,7 @@ Cross-cutting (each sub-document lists its own):
 - Card, S. K., Robertson, G. G., & Mackinlay, J. D. (1991). The information visualizer, an information workspace.
   *Proc. CHI '91*, 181–186.
 - Endsley, M. R. (1995). Toward a theory of situation awareness in dynamic systems. *Human Factors*, 37(1), 32–64.
-- Nielsen, J. (1994). *Usability Engineering*. Morgan Kaufmann.
+- Nielsen, J. (1993). *Usability Engineering*. Academic Press.
 - Shneiderman, B. (1983). Direct manipulation: a step beyond programming languages. *Computer*, 16(8), 57–69.
 - Wickens, C. D., & Carswell, C. M. (1995). The proximity compatibility principle. *Human Factors*, 37(3), 473–494.
 - ISO 2575:2021 *Road vehicles — Symbols for controls, indicators and tell-tales*.

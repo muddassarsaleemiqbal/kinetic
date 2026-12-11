@@ -1,7 +1,7 @@
 # Air and water simulation design
 
 Master architecture and cross-cutting specification for Kinetic's atmosphere, aerodynamics, ocean, inland water,
-hydrodynamics and flooding core (Phase 1e; plan sections 16.2–16.3, 17.1a, 17.6, 17.6a, 17.7, 20.6, 21.2, 22.1, 24).
+hydrodynamics and flooding core (Phase 1f; plan sections 16.2–16.3, 17.1a, 17.6, 17.6a, 17.7, 20.6, 21.2, 22.1, 24).
 
 To keep every design document focused and well under 900 lines, the three domain physics specifications live alongside
 this master hub:
@@ -43,7 +43,7 @@ than patched on later:
 
 Applying aerodynamic and hydrodynamic forces purely via `World::apply_force` diverges at $\Delta t = 1/240\text{ s}$:
 
-| Stiff mechanism | Typical stiffness / inertia ratio | Why explicit fails | Required hook in `kn-couple-fluid` |
+| Stiff mechanism | Typical stiffness / inertia ratio | Why explicit fails | Required hook in `kn-couple-air-water` |
 | --- | --- | --- | --- |
 | **Hull heave/pitch added mass** | $m_A(\infty) = 1.0\text{–}2.5 \times m_{\text{hull}}$ | Explicit $-m_A \dot{v}$ has spectral radius $> 1$ (explodes in 1 step!) | **`AddedInertia`** (symmetric $6 \times 6$ PSD inertia added to $\mathbf{I}^A$ inside Featherstone ABA) |
 | **Light floating debris / buoys** | $K_z = \rho_w g A_{wp}$ on $1\text{ kg}$ crate ($\omega_n \Delta t \approx 1.8$) | Explicit buoyancy overshoots and launches crate | **`AddedInertia` + `BodyDamping`** (implicit hydrostatic + viscous tangent) |
@@ -55,7 +55,7 @@ Applying aerodynamic and hydrodynamic forces purely via `World::apply_force` div
 ### 2.2 Physics-agnostic hooks (`kn-physics` stays decoupled)
 
 `kn-physics` never depends on any air or water crate. It exposes only generic rigid-body/articulated hooks, reusing the
-exact three hooks already established by [`terrain.md` §6.2](terrain.md#62-implicit-and-constraint-based-coupling-kn-couple-terrain)
+hooks already established ([`consistency.md`](consistency.md) §2 lists them all) by [`terrain.md` §6.2](terrain.md#62-implicit-and-constraint-based-coupling-kn-couple-terrain)
 and [`tyres-tracks-rail.md` §4.2](tyres-tracks-rail.md#42-unified-coupling-interface-kn-couple-traction), plus **one**
 new hook for fluid added mass:
 
@@ -66,7 +66,7 @@ new hook for fluid added mass:
    the articulated-body pass (aero panel/wing velocity derivatives, hull viscous/planing/hydrostatic tangents, wading
    drag).
 3. **`World::set_body_payload`** *(shared with `terrain`)*: updates a hull body's dynamic mass, shifted CoM and
-   free-surface inertia from `kn-flood` compartment water and `kn-aero` ice accretion once per 240 Hz step.
+   free-surface inertia from `kn-flood` compartment water and `kn-aero-surface` / `kn-aero-rotor` ice accretion once per 240 Hz step.
 4. **`World::set_added_inertia(body, SpatialInertia6x6)`** *(new, 20-line addition to `kn-articulation`)*: adds
    $\mathbf{M}_A(\infty)$ directly into link $i$'s articulated inertia $\mathbf{I}_i^A$ during Featherstone's inward
    pass (cleared each step when dry, never contaminating `kn-structure` static dry gravity weight!). Because
@@ -111,7 +111,7 @@ strictly at their fixed step cadence (`60 Hz` / `240 Hz`) so substep splitting n
     `kn-net-heat`'s cross-flow $\varepsilon$-NTU radiators, condensers, intercoolers and oil coolers (`THM-01`).
   - `kn-flood` connects compartment bilge sumps directly to placed `pump_liquid` and `through_hull` elements in
     `kn-net-fluid`, so bilge pumping uses real battery current, hose losses and lift head!
-  - `kn-hydro` checks engine air-intake mouths against `WaterSample` and feeds water ingestion into the combustion
+  - `kn-couple-air-water` checks engine air-intake mouths against `WaterSample` and feeds water ingestion into the combustion
     engine cylinder model (hydrolock) and marine raw-water cooling pickups (`through_hull` seacock → `pump_liquid`).
 
 ### 3.3 Renderer seam (visual waves, spray, wakes and flow view)
@@ -266,26 +266,23 @@ Every air and water computation obeys `PLAN.md` §17.4 (`decisions.md` §17):
 ### 8.1 Crate architecture (`crates/kn-guard/layers.txt`)
 
 Following `PLAN.md` §19.2 and `decisions.md` §9 (deep crates, feature folders, ≤ 800 lines/file, no Bevy outside
-`game`/`app`), air and water form a clean Layer-2 group `fluid` completely decoupled from `physics` and `networks`,
+`game`/`app`), air and water form a clean Layer-2 group `airwater` (named so that it is not confused with `kn-net-fluid`) completely decoupled from `physics` and `networks`,
 meeting them only in `group couple`:
 
 ```text
 # Additions to crates/kn-guard/layers.txt
-group fluid uses foundation
-group couple uses foundation physics networks terrain traction fluid
-group stress uses foundation physics networks terrain traction fluid couple
-group game uses foundation physics networks terrain traction fluid couple stress bevy
-group app uses foundation physics networks terrain traction fluid couple stress game bevy
+group airwater uses foundation
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 # crate                GROUP      RANK
-kn-atmo                fluid      10
-kn-water-surface       fluid      10
-kn-aero-surface        fluid      11
-kn-aero-rotor          fluid      11
-kn-aero-duct           fluid      11
-kn-hydro               fluid      11
-kn-flood               fluid      11
-kn-couple-fluid        couple     20
+kn-atmo                airwater   10
+kn-water-surface       airwater   10
+kn-aero-surface        airwater   11
+kn-aero-rotor          airwater   11
+kn-aero-duct           airwater   11
+kn-hydro               airwater   11
+kn-flood               airwater   11
+kn-couple-air-water    couple     21
 kn-lab-air-water       game       32
 ```
 
@@ -294,7 +291,7 @@ kn-lab-air-water       game       32
   dependency on `kn-physics`, `kn-net`, or `kn-terrain`!
 - All five domain solvers (`kn-aero-surface`, `kn-aero-rotor`, `kn-aero-duct`, `kn-hydro`, `kn-flood`) share rank 11
   and cannot depend on one another — editing rotor BEMT never rebuilds buoyancy, flooding, or ocean FFT!
-- `kn-couple-fluid` (rank 20) is the sole crate joining `fluid` to `kn-physics`, `kn-net-heat`, `kn-net-fluid`, and
+- `kn-couple-air-water` (rank 21, above `kn-couple`) is the sole crate joining `airwater` to `kn-physics`, `kn-net-heat`, `kn-net-fluid`, and
   `kn-terrain-contact`.
 
 | Crate | Responsibility | Feature folders (≤ 800 lines/file) |
@@ -306,7 +303,7 @@ kn-lab-air-water       game       32
 | `kn-aero-duct` | Axial/centrifugal fan affinity curves, viscous fan clutch, grille/shutter/core system resistance, ram air, radiator thermal handoff. | `fan/`, `clutch/`, `circuit/`, `radiator/` |
 | `kn-hydro` | `HydroMesh` compiler, waterline triangle clipping & Froude–Krylov, Lewis-form added mass + Cummins memory, ITTC 1957 / Holtrop–Mennen / squat, Savitsky planing, Wagner slamming, marine props, slipstream rudders, waterjets, thrusters. | `mesh/`, `buoyancy/`, `added_mass/`, `drag/`, `planing/`, `slam/`, `prop/`, `rudder/`, `waterjet/` |
 | `kn-flood` | Watertight compartment extraction, real opening & breach areas, Torricelli submerged/weir flow, trapped air, free-surface slosh & payload builder, bilge interface, wading hydrolock check. | `compartment/`, `orifice/`, `freesurface/`, `wading/` |
-| `kn-couple-fluid` | 6-phase deterministic step, `AddedInertia` + `BodyDamping` + `Drive` + `set_body_payload` assembly, `kn-net-heat`/`kn-net-fluid` sync, terrain puddle/saturation seam. | `step/`, `physics_hooks/`, `net_hooks/`, `terrain_seam/` |
+| `kn-couple-air-water` | 6-phase deterministic step, `AddedInertia` + `BodyDamping` + `Drive` + `set_body_payload` assembly, `kn-net-heat`/`kn-net-fluid` sync, terrain puddle/saturation seam. | `step/`, `physics_hooks/`, `net_hooks/`, `terrain_seam/` |
 | `kn-lab-air-water` | Bevy `--lab air-water` interactive benches, GPU-matched FFT ocean preview, airflow/inflow/hydrostatic flow-view overlays, live F3 budget panel. | `benches/`, `ocean_gpu/`, `overlay/`, `hud/`, `sim/` |
 
 ### 8.2 `--lab air-water` for the agent player
@@ -328,17 +325,17 @@ overlays, `W` cycles calm / Force 5 / Force 8 storm, `F3` budget panel, hover po
    100 wind/wading vehicles, 20 aircraft, and Storm Coast All-at-Once at `1×..8×` with F3 budgets and 1-vs-10-thread
    determinism indicator.
 
-### 8.3 Phased implementation plan (inside Phase 1e)
+### 8.3 Phased implementation plan (inside Phase 1f)
 
 Each sub-step lands with its CI validation cases green and zero open bugs before the next begins (`PLAN.md` R19):
 
 | Step | Crates & hooks | Exit criteria |
 | --- | --- | --- |
-| **1e.1 — Core foundations & physics hook** | `kn-atmo`, `kn-water-surface`, `World::set_added_inertia` in `kn-articulation`/`kn-physics` | `ATMO-01..06` and `HYDW-02` green; 2-band radix-2 IFFT deterministic 1 vs 10 threads `< 0.08 ms`; `AddedInertia` passes heavy-added-mass stability test |
-| **1e.2 — Built-shape aero, wings & ducts** | `kn-aero-surface`, `kn-aero-duct`, `kn-couple-fluid` (aero + heat) | `AERO-01..03`, `AERO-09..10` green; 26-dir occlusion `< 1%` leak; `THM-01` coupled fan+radiator exact |
-| **1e.3 — Rotors & propellers** | `kn-aero-rotor` + swashplate/freewheel hooks | `AERO-04..08` green; piston helicopter hovers IGE/OGE, enters/recovers VRS, and completes engine-out autorotation |
-| **1e.4 — Hydrodynamics, propulsion & flooding** | `kn-hydro`, `kn-flood`, `kn-couple-fluid` (hydro + fluid net + wading) | `HYDW-01`, `HYDW-03..10` green; barge $GM$, Savitsky trim, Wagner slam, Wageningen cavitation, compartment capsize & river hydrolock verified |
-| **1e.5 — Lab, monster scenes & stress gate** | `kn-lab-air-water`, `kn-stress` scenes AW1–AW6 | AW1–AW6 meet 1× budgets and linear 8× scaling under 6 GB RAM; 1-vs-10-thread hashes identical; 4-hour AW6 soak clean; agent player passes all 6 lab benches |
+| **1f.1 — Core foundations & physics hook** | `kn-atmo`, `kn-water-surface`, `World::set_added_inertia` in `kn-articulation`/`kn-physics` | `ATMO-01..06` and `HYDW-02` green; 2-band radix-2 IFFT deterministic 1 vs 10 threads `< 0.08 ms`; `AddedInertia` passes heavy-added-mass stability test |
+| **1f.2 — Built-shape aero, wings & ducts** | `kn-aero-surface`, `kn-aero-duct`, `kn-couple-air-water` (aero + heat) | `AERO-01..03`, `AERO-09..10` green; 26-dir occlusion `< 1%` leak; `THM-01` coupled fan+radiator exact |
+| **1f.3 — Rotors & propellers** | `kn-aero-rotor` + swashplate/freewheel hooks | `AERO-04..08` green; piston helicopter hovers IGE/OGE, enters/recovers VRS, and completes engine-out autorotation |
+| **1f.4 — Hydrodynamics, propulsion & flooding** | `kn-hydro`, `kn-flood`, `kn-couple-air-water` (hydro + fluid net + wading) | `HYDW-01`, `HYDW-03..10` green; barge $GM$, Savitsky trim, Wagner slam, Wageningen cavitation, compartment capsize & river hydrolock verified |
+| **1f.5 — Lab, monster scenes & stress gate** | `kn-lab-air-water`, `kn-stress` scenes AW1–AW6 | AW1–AW6 meet 1× budgets and linear 8× scaling under 6 GB RAM; 1-vs-10-thread hashes identical; 4-hour AW6 soak clean; agent player passes all 6 lab benches |
 
 ---
 
@@ -383,7 +380,7 @@ original questions follow for the record.
 2. **Surface-water ownership split (`terrain.md` §10.2 Q3):** Confirm our proposed split: `kn-terrain` keeps soil
    moisture + thin rain puddles (`0–255 mm` in fine patches) for tyres/mud, while `kn-water-surface` owns all open water
    bodies (ocean, rivers, lakes, flood surges) and merges terrain puddles on query into one `WaterSample`.
-   *(Recommended: Yes — zero circular dependency between `terrain` and `fluid`.)*
+   *(Recommended: Yes — zero circular dependency between `terrain` and `airwater`.)*
 3. **Helicopter blade bodies vs internal flapping ODE:** For a 2–4 blade helicopter rotor, should each blade's flap/
    lead-lag hinge be integrated inside `kn-aero-rotor`'s implicit flapping ODE (and drawn visually at its exact solved
    $(\psi_b, \beta_b, \theta_b)$ — costing `~1.4 ms` for 50 helicopters), or modelled as full rigid links in

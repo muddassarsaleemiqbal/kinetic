@@ -147,7 +147,7 @@ and the whole scene.
 | --- | --- | --- | --- |
 | **S1** | **≤ 1.2 ms / ≤ 2.0 ms** | ≤ 4 ms / ≤ 6 ms | ≤ 100 MB |
 | **S2** | **≤ 1.5 ms / ≤ 3.5 ms** (wake storm) | ≤ 6 ms / no frame over 16.7 ms when the breaker trips | ≤ 800 MB |
-| **S3** | **≤ 8 ms** (caps are the load by design) / no frame over 16.7 ms | no frame over 16.7 ms | ≤ the caps' sum + base (≤ 200 MB) |
+| **S3** | **≤ 8 ms** for this scene alone (caps are the load by design; in the shared frame computers get 0.40 ms average, 0.80 worst, [`consistency.md`](consistency.md) §3.1) / no frame over 16.7 ms | no frame over 16.7 ms | ≤ the caps' sum + base (≤ 200 MB) |
 | **S4** | **≤ 0.3 ms / ≤ 0.6 ms** | — | — |
 | **S5** | Encoding inside the cycles; rasterising **≤ 1.5 ms core-time**, main thread ≤ 0.2 ms; upload ≤ 4 MB | — | — |
 | **S6** | Persisting 10,000 VMs ≤ 1.5 s in the background; spawn: compile and VM creation off-thread | no frame over 16.7 ms | — |
@@ -192,7 +192,7 @@ shows it.
 | `kn-computer` | computers, 11 | Runtime: API registry and host functions, hardware images, scheduler, sleep and wake, retained memory, event logs, the cost table | `api/`, `image/`, `schedule/`, `sleep/`, `retain/`, `log/` |
 | `kn-bus` | networks, 10 | CAN and CAN FD, LIN, RS-485, Ethernet segment timing; arbitration; error confinement; gateways | `can/`, `lin/`, `serial/`, `eth/`, `gateway/` |
 | `kn-net-dc` (additions) | networks, 12 | Elements: `computer_supply`, `input_pin`, `smart_switch`, `analogue_out` | one file each |
-| `kn-couple-computers` | couple, 20 | Latch, output application, bus health from the DC network, the Phase 3L/C hooks, telemetry, level-of-detail hooks | `latch/`, `apply/`, `bus_health/`, `telemetry/` |
+| `kn-couple-computers` | couple, 21 | Latch, output application, bus health from the DC network, the Phase 3L/C hooks, telemetry, level-of-detail hooks | `latch/`, `apply/`, `bus_health/`, `telemetry/` |
 | `kn-code-editor` | game, 31 | Editor, `luau-lsp` host, debugger UI, logic analyser and oscilloscope panels | `edit/`, `lsp/`, `debug/`, `instruments/` |
 | `kn-node-editor` | game, 31 | Node graph UI over `kn-nodegen` | `canvas/`, `blocks/`, `live/` |
 | `kn-screen-render` | game, 31 | Screen textures for the renderer's screen material | `upload/`, `material/` |
@@ -207,10 +207,7 @@ machine library's Luau sources live in `kn-computer/std/`, embedded at build tim
 ```text
 group script uses foundation
 group computers uses foundation script
-group couple uses foundation physics networks script computers            # amended
-group stress uses foundation physics networks couple script computers     # amended
-group game uses foundation physics networks couple stress script computers bevy
-group app uses foundation physics networks couple stress game script computers bevy
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 kn-screen-cmd        foundation 2
 kn-screen-raster     foundation 3
@@ -219,7 +216,7 @@ kn-luau              script     10
 kn-computer-hw       computers  10
 kn-computer          computers  11
 kn-bus               networks   10
-kn-couple-computers  couple     20
+kn-couple-computers  couple     21
 kn-code-editor       game       31
 kn-node-editor       game       31
 kn-screen-render     game       31
@@ -227,7 +224,7 @@ kn-lab-computers     game       32
 ```
 
 Other designs add their own groups (`machines` in [`machines.md` §6.1](machines.md#61-additions-to-crateskn-guardlayerstxt));
-the `couple`, `stress`, `game` and `app` lines take the union.
+the `couple`, `stress`, `game`, `app` and `tool` lines are the one set in [`consistency.md`](consistency.md) §1.2.
 
 ### 8.3 The unsafe boundary and licences
 

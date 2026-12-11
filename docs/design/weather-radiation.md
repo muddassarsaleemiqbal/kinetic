@@ -1,7 +1,7 @@
 # Sun, sky, radiation and surface energy balance
 
 Domain specification for Kinetic's solar geometry, shortwave/longwave atmospheric radiation, and ground/water/vehicle
-surface energy balance (`kn-weather-radiation`, Phase 1g; master hub in [`weather.md`](weather.md); plan sections 12.4,
+surface energy balance (`kn-weather-radiation`, Phase 1h; master hub in [`weather.md`](weather.md); plan sections 12.4,
 17.6, 21.2, 24; catalogue [`docs/catalogue/power-electronics.md`](../catalogue/power-electronics.md) `pv_module` and
 [`docs/catalogue/thermal.md`](../catalogue/thermal.md); validation case `MKR-01` in [`validation.md`](validation.md)).
 
@@ -60,7 +60,7 @@ Andreas 2004, to within $\le 0.01^\circ$ over 1950–2050):
    α_0      = 90° - θ_z0
    ```
    Near sunrise/sunset ($\alpha_0 > -1^\circ$), standard atmospheric refraction (Bennett 1982; Meeus ch. 16, scaled by
-   local $p / T$ from `kn-atmo`) bends the apparent solar disc upward by $\Delta\alpha_{\text{ref}} \approx 0.56^\circ$
+   local $p / T$ from `kn-atmo`, passed in by `kn-couple-weather`) bends the apparent solar disc upward by $\Delta\alpha_{\text{ref}} \approx 0.56^\circ$
    at the horizon:
    ```text
    Δα_ref = (p / 101000) · (283 / T) · (1.02 / tan(α_0 + 10.3 / (α_0 + 5.11))) / 60°     [degrees]

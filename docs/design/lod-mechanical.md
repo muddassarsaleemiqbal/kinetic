@@ -2,7 +2,7 @@
 
 Detailed mathematical models, data layouts, solver interfaces and validation cases for Kinetic's mechanical level of
 detail (rigid-group merging, exact joint locking, reduced articulated trees, hitch-free island sleeping/waking, and
-multi-rate island stepping). Companion to the master hub [`lod.md`](lod.md) (Phase 1i — step 9 of
+multi-rate island stepping). Companion to the master hub [`lod.md`](lod.md) (Phase 1j — step 9 of
 [`docs/PLAN.md`](../PLAN.md) §17.7).
 
 **Core crates touched or added:** `kn-lod-mech` (new, Layer 2), minimal physics-agnostic hooks in `kn-articulation`,

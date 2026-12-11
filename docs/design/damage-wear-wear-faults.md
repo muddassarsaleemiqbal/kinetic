@@ -1,7 +1,7 @@
 # Wear, corrosion, weathering, faults and workshop repair design
 
 Detailed physical specification for Kinetic's wear mechanisms, corrosion and weathering, physical fault states,
-instrument-driven diagnostics and workshop repair loop (`kn-wear`, `kn-corrosion`, `kn-fault`, Phase 1f; plan sections
+instrument-driven diagnostics and workshop repair loop (`kn-wear`, `kn-corrosion`, `kn-fault`, Phase 1g; plan sections
 5.3b, 12.1, 12.3, 17.6, 17.6a, 18.1a, 23 and 24; catalogues [`docs/catalogue/README.md`](../catalogue/README.md),
 [`docs/catalogue/wheels-brakes.md`](../catalogue/wheels-brakes.md), [`docs/catalogue/joints.md`](../catalogue/joints.md),
 [`docs/catalogue/fluids.md`](../catalogue/fluids.md), [`docs/catalogue/electrical-protection.md`](../catalogue/electrical-protection.md),
@@ -289,7 +289,7 @@ fraction `PatchSample.abrasiveness` from [`terrain.md` §4](terrain.md#4-tools-i
 ## 3. Corrosion and weathering (`kn-corrosion`)
 
 Corrosion and weathering are slow physical processes driven by `kn-weather` (humidity, temperature, rain, winter road
-salt) and `kn-water-surface` (coastal salt spray, seawater immersion), kept ultra-cheap (`< 0.05 ms` for 100k parts).
+salt) and `kn-water-surface` (seawater immersion); wind-borne coastal salt spray comes from weather (`weather.md` §1), kept ultra-cheap (`< 0.05 ms` for 100k parts).
 
 ### 3.1 Atmospheric & marine corrosivity (ISO 9223:2012 & ISO 9224:2012)
 

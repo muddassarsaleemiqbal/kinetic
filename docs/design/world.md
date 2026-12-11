@@ -194,7 +194,7 @@ the camera and each active vehicle:
 | --- | --- | --- |
 | 0–256 m | Full meshes, all props, interiors of enterable buildings within `64 m`, crop grids, grass bend buffer | Colliders: road and junction decks, kerbs, buildings, tree trunks, fences, poles |
 | 256 m–2 km | Mesh LODs (dither cross-faded), vegetation LODs | Road graph only (LOD3/LOD2 agents) |
-| 2–8 km | Building HLOD clusters per tile, octahedral tree impostors, road ribbons at coarse spacing | — |
+| 2–8 km | Building HLOD clusters per tile, forest canopy as terrain colour and height (tree impostors end at `≈ 140 m`, `rendering-materials-geometry.md`), road ribbons at coarse spacing | — |
 | 8 km–horizon | Macro terrain with forest canopy and settlement colour baked into its material, lit windows as point sprites at night | — |
 
 The whole `RoadGraph` and route layer stay resident (≈ 50 MB, §7.3), because LOD3 agents run everywhere.
@@ -202,7 +202,7 @@ The whole `RoadGraph` and route layer stay resident (≈ 50 MB, §7.3), because 
 ### 4.3 The hitch rules
 
 - **Nothing generates on the frame.** Workers decode and generate; the main thread only takes up finished tiles, capped
-  at `≤ 1.0 ms` of uptake and `≤ 8 MB` of GPU upload per frame. Excess waits for the next frame.
+  at `≤ 1.0 ms` of uptake and `≤ 4 MB` of GPU upload per frame (its share of the `8 MB` ring, [`consistency.md`](consistency.md) §3.4). Excess waits for the next frame.
 - **Prefetch by motion:** the request horizon is `512 m + 10 s × speed` ahead along the velocity, so a car at
   `130 km/h` asks for tiles `~870 m` ahead and an aircraft at `250 km/h` `~1.2 km` ahead (it also sees coarser rings
   sooner by altitude).
@@ -324,10 +324,10 @@ index `~120 ns`; tree-trunk broadphase through the static BVH, part of `kn-conta
 | Resident `RoadGraph` + route layer (whole region) | `≤ 60 MB` | ~30,000 km of road at rural-European densities (`~2 km/km²`): primitives, vertical curves, cross-sections, lane graph |
 | Junction patches, parcels, `BuildingDesc`s, netlists (whole region) | `≤ 60 MB` | ~150,000 buildings × 64 B ≈ 10 MB; junctions and parcels compact |
 | Streamed world data in rings (CPU) | `≤ 200 MB` | Tile manifests, vegetation instances (`≤ 1.5 M` in the 2–8 km ring), crop grids, colliders |
-| GPU world geometry | `≤ 200 MB` of `rendering.md` §3.5's `0.48 GB` geometry pool | Road and junction meshes, building meshes and HLODs, tree archetypes and impostors (`~45 MB`), cliff meshlets |
+| GPU world geometry | `≤ 200 MB` of `rendering.md` §3.6's `0.55 GB` geometry pool | Road and junction meshes, building meshes and HLODs, tree archetypes and impostors (`~45 MB`), cliff meshlets |
 | GPU world materials | inside `rendering.md` §3.5's `1.2 GB` texture pool | Shared material library; per-building masks are small atlases |
 
-World CPU data stays `≤ 320 MB`, inside `rendering.md`'s `3.9 GB` budget for the whole process and far under the `6 GB`
+World CPU data stays `≤ 320 MB` (its own row in `rendering.md` §3.6), inside the `4.08 GB` budget for the whole process and far under the `6 GB`
 ceiling; the scenes in §7.2 peak at `≤ 4.3 GB` at 1×.
 
 ---
@@ -348,7 +348,8 @@ ceiling; the scenes in §7.2 peak at `≤ 4.3 GB` at 1×.
 7. **Canonical output:** the world pack and every stage output serialise in sorted order with fixed float formatting,
    so a bake diffs cleanly and hashes stably. The pipeline version is stamped into the pack.
 8. **Proof:** the same `WorldDef` baked on 1 and 10 threads gives the same hash (`WLD-08`, `WLD-23`); incremental equals
-   full (`WLD-27`); save, load and continue are bit-identical for tile deltas (felled trees, dug roads, crop state).
+   full (`WLD-27`); save, load and continue are bit-identical for tile deltas (felled trees, crop state, objects) and for
+   terrain's region deltas, which hold every dig including dug roads (`terrain.md`).
 
 ---
 
@@ -505,7 +506,8 @@ carries materials, moisture and deformation for the look.
 
 **Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 
-Already decided in the plan, not reopened: a fictional temperate coastal region of 128 × 128 km with a coast and islands,
+Already decided in the plan, not reopened: a fictional temperate coastal region of 128 × 128 km (`PLAN.md` §25 refines "a coast
+with islands" to one large island, Q5 (a)),
 a snowy mountain range, rivers, forests, farmland, a city, towns, industry, ports, two airports, rail and highways, four
 seasons (`PLAN.md` §3.2, §11.2, §12.4); paved roads break only at work sites and shallow ruts heal with weather
 (`terrain.md` §10.2 Q4, Q5).

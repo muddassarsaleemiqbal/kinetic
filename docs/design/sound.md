@@ -1,7 +1,7 @@
 # Sound design
 
 Master architecture for Kinetic's sound: where every sound comes from, how it reaches the listener, how it is mixed,
-run, tested and judged (Phases 2–5 of [`docs/PLAN.md`](../PLAN.md); plan sections 1.15, 8.2, 8.3, 14.1, 17.3, 19.2,
+run, tested and judged (Phases 2–7 of [`docs/PLAN.md`](../PLAN.md); plan sections 1.15, 8.2, 8.3, 14.1, 17.3, 19.2,
 21.2a, 22.1–22.6, 23 and 24; rule R17).
 
 The owner's verdict on the first game (`PLAN.md` §22): **every part of the sound was weak.** Engines sounded fake, the
@@ -25,7 +25,7 @@ headphones; surround layouts supported by the same decoder.
 
 **Clean-room rule:** every model, coefficient and test value comes from published acoustics, DSP and engineering
 sources (textbooks, papers and standards cited in each part). No sound, sample, formula, constant or asset from
-Stormworks, Anymaker or any other game. CC0 reference recordings are used only for comparison and never shipped (R17).
+any other game. CC0 reference recordings are used only for comparison and never shipped (R17).
 Permissive dependencies only (no GPL, LGPL, AGPL or MPL).
 
 ---
@@ -310,6 +310,9 @@ asks; captions offered in the first-run setup). Questions 1 to 3 are asked of th
 3. **Music: none, menu only, or an in-world radio?** *Recommendation:* no music in the world by default (the machines
    and the world are the soundtrack), a short original menu piece commissioned under a buy-out licence, and later a
    radio part that plays only licensed or original music.
+   **Owner (`PLAN.md` §25): changed.** An original commissioned dramatic score for menus, big jobs and storms, **plus a quiet
+   ambient adaptive score in the world**; the radio part stays a later idea. Clean room: no themes, samples or tracks from
+   any other game.
 4. **Birds:** generic procedural birds, or species matched to the island's real-world region (once the world design
    fixes one)? *Recommendation:* generic first, region-matched later if the owner wants it.
 5. **Hearing realism:** should a very loud place (unenclosed engine room, open cab at full load) sound fatiguing, as

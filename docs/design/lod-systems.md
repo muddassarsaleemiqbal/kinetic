@@ -2,7 +2,7 @@
 
 Detailed per-subsystem degradation models, exact state conservation rules, statistical route simulation (LOD3 for
 10,000 world agents), renderer/audio/flow-view parity hand-off, data layouts and validation cases. Companion to the
-master hub [`lod.md`](lod.md) (Phase 1i — step 9 of [`docs/PLAN.md`](../PLAN.md) §17.7).
+master hub [`lod.md`](lod.md) (Phase 1j — step 9 of [`docs/PLAN.md`](../PLAN.md) §17.7).
 
 **Cross-references:** Synthesises the LOD requirements of [`terrain.md`](terrain.md), [`tyres-tracks-rail.md`](tyres-tracks-rail.md),
 [`machines.md`](machines.md), [`air-water.md`](air-water.md), [`damage-wear.md`](damage-wear.md), [`weather.md`](weather.md),
@@ -32,7 +32,7 @@ fluid volume, wear and damage history:
 | **Hydrodynamics** (`air-water-hydro.md`) | 2-band FFT ocean + 128–512-tri clipped `HydroMesh` + Lewis added mass + Cummins memory + Savitsky/Wagner + Kelvin wakes + `kn-flood` | **1-band Band-0 ocean** + 32-tri decimated `HydroMesh` + Lewis added mass (Cummins memory frozen to steady radiation damping) + real `kn-flood` | **Hydrostatic metacentric plane** ($z_{\text{draft}}, GM_T, GM_L$ compiled from real `HydroMesh`) + ITTC 1957 / Savitsky resistance curve + exact compartment flood volume `kn-flood` | Route displacement speed + ITTC/propeller fuel burn + exact flood countdown if breached! |
 | **Damage & wear** (`damage-wear.md`) | Full `DeformCage` co-deforming panels & colliders + 60 Hz `Frame` stress + streaming ASTM E1049 rainflow + 1 Hz wear + `kn-fire` | **Rigid breakage + `ExternalRow::Crush`** (dormant `DeformCage` preserved in RAM, `~200 KB`); **frozen rainflow stacks** (peak-envelope wake if $\sigma > 0.5\sigma_y$); 1 Hz wear & `kn-fire` active | Rigid breakage on collision; **frozen rainflow stacks**; wear accumulated analytically per `10 s` / distance; active `kn-fire` continues burning & consuming real fuel! | Distance/hours/calendar wear & ISO 9223/9224 corrosion (exact closed-form parity with time-skip) |
 | **Weather** (`weather.md`, `air-water-atmosphere.md`) | 256×256 synoptic + exact `2 m` elevation lapse + `ShelterBox` windbreaks + 240 Hz Dryden turbulence + Gallaway film | 256×256 synoptic bilinear + `2 m` lapse + `ShelterBox` (Dryden turbulence off for land vehicles; kept for aircraft/cranes) | **256×256 synoptic bilinear only** (single 8-byte cell lookup, `~15 ns`) + coarse road wetness/snow flag | Per-region synoptic cell sampled at `0.1 Hz` (headwind, wet/snow speed reduction, cold-soak temp) |
-| **People / crowds** (`docs/design/person*.md`) | Full articulated physical body (walking, climbing, IK hand tools, seat/step/ladder contacts) | Articulated torso + simplified capsule gait / seated kinematic rig inside cab | **Seated proxy / walking capsule** with exact gait phase & route velocity (no finger/limb IK) | Statistical pedestrian / worker agent on sidewalk/site graph |
+| **People / crowds** (`docs/design/person*.md`) | Full articulated physical body (walking, climbing, IK hand tools, seat/step/ladder contacts) | One rigid upright body + LIPM wrench, kinematic gait / seated kinematic rig inside cab | **Seated proxy / walking capsule** with exact gait phase & route velocity (no finger/limb IK) | Statistical pedestrian / worker agent on sidewalk/site graph |
 | **Luau computers** (`PLAN.md` §6.4; corrected 2026-12-11 per `computers.md`) | Each computer at its own scan rate, full sensor noise and screen rasterising | Same scan rate (a control loop tuned at 100 Hz must not run slower or it can oscillate); off-screen screens skip rasterising only, `draw` still runs | Same scan rate; savings come from sleep/wake of idle computers only | Dormant computers frozen with exact state (statistical tier); a running control loop keeps its machine out of this tier |
 
 ---
@@ -89,16 +89,16 @@ Obeying `PLAN.md` §16.2 ("no aerodynamic coefficient is typed in; drag, lift an
 
 ### 2.4 People and crowds (`docs/design/person*.md`)
 
-Kinetic's person simulation (`docs/design/person*.md`, authored in parallel by the person design sub-agent) models the
+Kinetic's person simulation (`docs/design/person*.md`; its levels, distances and costs are `person-body-balance.md` §6's, which govern) models the
 on-foot player and NPC workers/pedestrians as **cheaper levels of the same physical body** rather than a separate
 non-physical system. `kn-lod-manager` drives the person system through the exact same `SimLod` tier enum:
-- **LOD0 (Player & nearby workers/pedestrians, `≤ 40 m`):** Full articulated physical body with foot-terrain contacts,
+- **LOD0 (Player & nearby workers/pedestrians, `0–25 m` or interacting):** Full articulated physical body with foot-terrain contacts,
   balance/gait, step/ladder climbing, IK hand-tool interactions, cab entry/exit, and seat reaction forces.
-- **LOD1 (`40–150 m`):** Simplified articulated upper/lower body or capsule with kinematic gait cycle driven by real
+- **LOD1 (`25–80 m`):** One rigid upright body with a LIPM balance wrench and kinematic gait cycle driven by real
   ground slope/friction (`Macro LOD 0`), seated workers constrained directly to cab seats without full limb contacts.
-- **LOD2 (`150–600 m`):** Lightweight kinematic capsule moving along navigation/sidewalk splines (zero Featherstone
+- **LOD2 (`80–300 m`):** Lightweight kinematic capsule moving along navigation/sidewalk splines (zero Featherstone
   joints; real velocity & mass if struck, promoting instantly to LOD0 on proximity to a moving vehicle!).
-- **LOD3 (`> 600 m`):** Statistical crowd density / commuter schedule agents (`16 B/person`) materialising cleanly
+- **LOD3 (`> 300 m`):** Statistical crowd density / commuter schedule agents (`64 B/person`, advanced at 1 Hz) materialising cleanly
   into LOD2 capsules outside camera pop distance.
 
 ---
@@ -164,7 +164,7 @@ populated cleanly across **all** simulation tiers so the renderer and audio engi
 | --- | --- | --- | --- | --- |
 | **Body & chassis pose** | Exact `kn-physics` `Pose` (240 Hz) | Exact `kn-physics` `Pose` (60 Hz) | **Cubic Hermite interpolated** `Pose` from 30 Hz `ReducedTree` (zero 30 Hz judder!) | Exact spline `Pose` (only visible via binoculars/map/radar; typically beyond render cull) |
 | **Wheels, shafts & rotors** | Exact Featherstone hinge angle $\theta_j$ | Exact hinge angle (unlocked) / locked $\theta^{\text{lock}}$ | Exact `ReducedWheelStrut.spin_angle`, `steer_angle`, `z_stroke` + scalar rotor $\theta_r$ | Analytic $\theta_w = s / r_e$ |
-| **Flow view (`PLAN.md` §14.3–14.4a)** | Exact per-cable $I, V$, per-hose $Q, p$ | Reconstructed interior branch flows (note: **activating Flow View on a vehicle immediately pins it to LOD0!**) | Pin-to-LOD0 triggered on inspection; uninspected distant vehicles render aggregate power/heat glow | Not visible at LOD3 distance |
+| **Flow view (`PLAN.md` §14.3–14.4a)** | Exact per-cable $I, V$, per-hose $Q, p$ | Reconstructed interior branch flows (note: **activating Flow View on a vehicle immediately pins it to LOD0!**) | Pin-to-LOD0 triggered on inspection; uninspected distant vehicles render aggregate power/heat glow from per-system aggregate power (electrical, fluids, gases, heat, mechanical) in this snapshot, as `flow-view.md` §5 asks | Not visible at LOD3 distance |
 | **Exhaust smoke (`PLAN.md` §21.2a)** | Exact per-cylinder/MVEM $(\dot{m}_{\text{exh}}, \dot{m}_{\text{soot}}, T)$ | Exact pure-MVEM $(\dot{m}_{\text{exh}}, \dot{m}_{\text{soot}}, T)$ | Compiled MVEM-map + 1st-order turbo lag $\dot{m}_{\text{soot}}$ (distant trucks climbing hills still puff real black smoke!) | Off beyond `1,500 m` |
 | **Lamps & night lighting** | Exact `kn-net` lamp filament current & $T$ | Exact boundary/Kron lamp current | Ward equivalent active-lighting bus power (real headlamp beam from real battery/alternator!) | Road headlight billboard proxy from battery/switch state |
 | **Audio synthesis (`PLAN.md` §22.1)** | Per-cylinder firing table, turbo, hydraulic hiss, tyre scrub, suspension knock | Pure-MVEM fundamental/harmonic engine synth + tyres + hydraulics | Distance-attenuated (`ISO 9613-1` air absorption) engine RPM/load bed + tyre roll + Doppler | Silent (`> 1,500 m`, below audible noise floor; jet aircraft/train horns promote audio proxy) |

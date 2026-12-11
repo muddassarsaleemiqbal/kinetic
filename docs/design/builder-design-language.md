@@ -38,7 +38,7 @@ for `Process::Generic`.
 | Process | Edges | Surfaces and marks | Sources |
 | --- | --- | --- | --- |
 | **Machined** | Chamfers 0.3 to 1.0 mm × 45° on outer edges by size; small radii on inner corners (tool radius) | Faces with fine directional or radial lay; bores with a chamfered lead-in; spot faces at ports | ISO 13715 (edges of undefined shape) |
-| **Cast** (sand, die) | Fillets 3 to 8 mm (sand) or 1 to 3 mm (die), never sharp | Draft 1° to 3° on walls; a parting line with a slight flash; ribs at pitch; cast lettering raised; machined pads where parts mate, bright against the cast | Campbell, *Castings*, ch. 9 |
+| **Cast** (sand, die) | Fillets 3 to 8 mm (sand) or 1 to 3 mm (die), never sharp | Draft 1° to 3° on walls; a parting line with a slight flash; ribs at pitch; cast lettering raised; machined pads where parts mate, bright against the cast | Campbell, *Complete Casting Handbook*, ch. 9 |
 | **Sheet, bent** | Bend inner radius `≥ 1 t` (steel), `≥ 1.5 to 2 t` (aluminium); sheared edges with a small burr-side round | Flat patterns exact (K-factor); hems on exposed edges; stamped beads and lightening holes with flanged lips | DIN 6935 |
 | **Moulded plastic** | Radii `≥ 0.5 t` inside, `t + 0.5 t` outside | Draft `≥ 1°`; wall thickness uniform; texture grain (fine, medium, coarse) by use; bosses with ribs | Malloy, *Plastic Part Design*, ch. 3 |
 | **Extruded** | The profile's own small radii; saw-cut ends deburred | Die lines along the length; anodised or mill finish | EN 755-9 |
@@ -96,13 +96,14 @@ Colour carries meaning where real standards give it meaning, and nowhere else:
   anything any colour; the palette is the default and the preset set.
 - **System colours belong to the flow view.** In the world, a hydraulic line is black hose with silver ferrules, as it
   is in reality. In the flow view (plan 14.4a) and the diagnostics view, the same line glows amber oil or blue
-  coolant. Whether a subtle accent should also appear in the world (a coloured ring on fittings) is an owner question
-  ([`builder.md` §12.2](builder.md#122-open-questions-for-the-owner), Q2).
+  coolant. No accent appears in the world: real colours only (decided as recommended,
+  [`builder.md` §12.2](builder.md#122-open-questions-for-the-owner), Q2).
 
 ## 5. Labels, markings, typeface and icons
 
 - **One typeface and one icon set** for every legend, label, screen and UI (plan 18.4a, 22.2), rendered from one MSDF
-  atlas (`rendering-materials-geometry.md` §2.1). The typeface is an owner choice (Q1).
+  atlas (`rendering-materials-geometry.md` §2.1). The typeface: one SIL-OFL neo-grotesque family with tabular figures (`builder.md` §12.2 Q1), IBM Plex Sans,
+  Sans Condensed and Mono as the default pick (`interface-visual.md` §2).
 - **Diegetic markings are real markings:** a hose's layline (class, size, working pressure, a batch code), a cable's
   print (size, insulation class), a beam's stencil (grade and heat number), a rating plate on every machine (its real
   ratings), a part number on castings, terminal numbers on relays (DIN 72552 numbering), port marks on valves (P, T, A,
@@ -226,7 +227,7 @@ workshop light, beside its references.
 
 - **References:** each family's design sheet carries reference photographs of real components of its kind: our own
   photographs, or public images under CC0 or CC-BY, kept in a reference store that is never shipped and never traced;
-  attribution recorded on the sheet (the licence policy is owner question Q4). A real dimensioned drawing or datasheet
+  attribution recorded on the sheet (the licence policy as decided, `builder.md` §12.2 Q4). A real dimensioned drawing or datasheet
   for proportions.
 - **The rig:** a turntable turning at 10°/s, cameras at 0.5 m, 2 m and 10 m, the three lights, the reference photograph
   shown beside the live part at the same framing, and a measuring overlay that compares the silhouette's key

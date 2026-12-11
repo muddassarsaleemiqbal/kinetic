@@ -332,7 +332,7 @@ A value outside its range fails CI (`CAR-28`). So the economy can be tuned, but 
 Prices define a graph: nodes are goods (money, each preset new, used and scrap, fuel, land by zone), edges are every
 buy, sell, scrap, hire and conversion the game allows, weighted by the exchange rate. A cycle whose rates multiply to
 more than one is an arbitrage. Taking `−log(rate)` as the weight, such a cycle is a negative cycle, found by
-Bellman–Ford (Cormen et al., ch. 24). `kn-career-cli price-check` runs it over the price data in CI; any negative cycle
+Bellman–Ford (Cormen et al., 4th ed., ch. 22). `kn-career-cli price-check` runs it over the price data in CI; any negative cycle
 fails (`CAR-25`).
 
 ---

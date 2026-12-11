@@ -1,6 +1,6 @@
 # Aerodynamics of built shapes, wings, rotors and fans design
 
-Domain specification for Kinetic's aerodynamics core (`kn-aero-surface`, `kn-aero-rotor`, `kn-aero-duct`; Phase 1e;
+Domain specification for Kinetic's aerodynamics core (`kn-aero-surface`, `kn-aero-rotor`, `kn-aero-duct`; Phase 1f;
 master hub in [`air-water.md`](air-water.md), plan sections 16.2, 17.6, 17.6a, 17.7, 24 and `docs/catalogue/aero.md`,
 `docs/catalogue/thermal.md`).
 
@@ -415,7 +415,7 @@ High-speed wings, tailplanes and spinning rotor blades create stiff aerodynamic 
 - A helicopter main rotor's collective/flap damping has Lock number $\gamma \approx 5\text{–}8$, giving dimensionless
   flap damping $\gamma / 8 \approx 0.8$ per radian of azimuth ($\approx 0.23\text{ rad}$ per 240 Hz step).
 
-**Coupling mechanism (`kn-couple-fluid`):**
+**Coupling mechanism (`kn-couple-air-water`):**
 - Every `AeroBody` sums its panels and lifting strips into a net wrench $\mathbf{F}_0$ and analytical symmetric positive
   semi-definite $6 \times 6$ linearised velocity damping matrix $\mathbf{C}_{\text{aero}} = -\frac{\partial \mathbf{F}}{\partial (\mathbf{v}, \boldsymbol{\omega})}$ (from $\partial (q C_L)/\partial v_n = \frac{1}{2}\rho V S a$ and
   $\partial (q C_D)/\partial v_t = \rho V S C_D$), passed directly to `kn-physics` via `BodyDamping` (the exact same hook

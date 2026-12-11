@@ -1,6 +1,6 @@
 # Regional weather state, fronts, clouds, visibility and time skip
 
-Domain specification for Kinetic's synoptic and mesoscale weather generator (`kn-weather-synoptic`, Phase 1g; master hub
+Domain specification for Kinetic's synoptic and mesoscale weather generator (`kn-weather-synoptic`, Phase 1h; master hub
 in [`weather.md`](weather.md); plan sections 7, 12.4, 17.6, 17.6a, 20, 21.2 and 24).
 
 `kn-weather-synoptic` generates the time- and space-varying regional meteorological fields over the 128 × 128 km world
@@ -55,7 +55,8 @@ static terrain/climate attributes baked once from the world generator (`PLAN.md`
 - `coast_dist_km: f32` — signed distance inland from open ocean ($0$ at coast/sea, increasing inland),
 - `slope_grad: [f32; 2]` — smoothed $2\text{ km}$ terrain gradient $\nabla z_g$ (for linear orographic uplift).
 
-For day-of-year $d \in [0, 365.25)$ (with $d = 0$ on Jan 1, seasonal thermal lag $d_{\text{lag}} = 28\text{ days}$ behind
+For day-of-year $d \in [0, 365.25)$ (the career's short year, `PLAN.md` §25, maps its season phase onto this range, so a
+28-day season spans a quarter of it while each day stays 24 h long; with $d = 0$ on Jan 1, seasonal thermal lag $d_{\text{lag}} = 28\text{ days}$ behind
 solstice per Wallace & Hobbs 2006 ch. 10), sea-level climatological mean temperature and diurnal amplitude are:
 
 ```text
@@ -125,7 +126,7 @@ Surface 10 m wind:   v_10 = c_drag · Rot(α_cross) · v_gr + v_sea_breeze(x, t)
 ### 3.1 Lifting condensation level (LCL) and atmospheric humidity
 
 Surface air parcel temperature $T_s$ and dew point $T_d$ (via Alduchov & Eskridge 1996, matching `air-water-atmosphere.md`
-§2.1 and `validation.md` `PNE-05`) determine the **lifting condensation level** (Bolton 1980, eq. 15; Espy's rule
+§2.1 and `validation.md` `PNE-05`) determine the **lifting condensation level** (Bolton 1980, eq. 22, the relative-humidity form used below; Espy's rule
 $z_{\text{LCL}} \approx 125\,(T - T_d)$ within $2\,\%$):
 
 ```text
@@ -321,7 +322,7 @@ All six cases run in **CI** (`< 30 ms` total):
 | ID | Test case | Inputs | Expected values | Source | Tolerance |
 | --- | --- | --- | --- | --- | --- |
 | **WTH-01** | **Geostrophic & surface wind balance** | Latitude $50^\circ\text{ N}$, $\rho = 1.225\text{ kg/m}^3$, straight isobar gradient $2.0\text{ hPa}/100\text{ km}$ ($0.002\text{ Pa/m}$) | $f = 1.1172 \times 10^{-4}\text{ s}^{-1}$, $v_g = 14.614\text{ m/s}$ parallel to isobars (low to left); over-sea $v_{10} = 11.40\text{ m/s}$ backed $12^\circ$ toward low | Holton & Hakim (2013) §2.4; Stull (2017) ch. 10 | `≤ 0.1%` speed; `±0.05°` dir |
-| **WTH-02** | **LCL height (Bolton / Espy)** | $T = 20.0\,^\circ\text{C}$, $\text{RH} = 60\,\%$ ($p = 101\,325\text{ Pa}$) | $e_s = 2\,333.4\text{ Pa}$, $T_d = 12.00\,^\circ\text{C}$, $z_{\text{LCL}} = 1\,002.3\text{ m}$ (Bolton) vs $1\,000.0\text{ m}$ (Espy) | Bolton (1980) eq. 15; Alduchov & Eskridge (1996) | `≤ 0.5%` vs Bolton |
+| **WTH-02** | **LCL height (Bolton / Espy)** | $T = 20.0\,^\circ\text{C}$, $\text{RH} = 60\,\%$ ($p = 101\,325\text{ Pa}$) | $e_s = 2\,333.4\text{ Pa}$, $T_d = 12.00\,^\circ\text{C}$, $z_{\text{LCL}} = 1\,002.3\text{ m}$ (Bolton) vs $1\,000.0\text{ m}$ (Espy) | Bolton (1980) eq. 22; Alduchov & Eskridge (1996) | `≤ 0.5%` vs Bolton |
 | **WTH-03** | **Koschmieder visibility in rain & fog** | (a) Rain $R = 2.5, 10, 50\text{ mm/h}$; (b) Fog $W_{\text{fog}} = 0.15\text{ g/m}^3$ | (a) $V = 4\,612\text{ m},\; 1\,926\text{ m},\; 699\text{ m}$ (Marshall–Palmer); (b) $\beta_{\text{fog}} = 0.0272\text{ m}^{-1} \Rightarrow V = 110.1\text{ m}$ | WMO No. 8; Marshall & Palmer (1948); Kunkel (1984) | `≤ 0.5%` |
 | **WTH-04** | **Precipitation phase discrimination** | Sweep surface $T_s \in [-8, +6]\,^\circ\text{C}$ with (a) standard $-6.5\text{ K/km}$ lapse, (b) warm nose $+3\,^\circ\text{C}$ at $800\text{ m}$ over $-2\,^\circ\text{C}$ surface | (a) Clean transition `DrySnow` → `WetSnow` → `Rain`; (b) Warm nose over sub-zero surface classifies `FreezingRain` (shallow cold layer) and `Sleet` (deep cold layer) | Bourgouin (2000) | Exact phase regimes |
 | **WTH-05** | **Orographic uplift & rain shadow** | Moist onshore wind $12\text{ m/s}$ ($\text{RH} = 85\,\%$) crossing a symmetric $1\,200\text{ m}$ ridge | Windward precipitation exceeds flat-coast baseline by $\ge 2.0\times$; leeward valley precipitation drops $< 0.5\times$ with föhn warming $\Delta T > 1.5\text{ K}$ | Smith & Barstad (2004); Roe (2005) | Physical ratios & sign |

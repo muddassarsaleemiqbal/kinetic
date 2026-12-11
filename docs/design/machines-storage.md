@@ -152,7 +152,7 @@ activates:
 ```text
 Q̇_runaway,i = m_cell · ΔH_rxn · A_rxn · exp(−E_rxn / (R_u T_i)) · c_react,i,      dc_react,i/dt = −A_rxn · exp(−E_rxn / (R_u T_i)) · c_react,i
 ```
-- Vents flammable gas & smoke (feeding the damage/fire model in Phase 1f) and conducts heat through inter-cell thermal
+- Vents flammable gas & smoke (feeding the damage/fire model in Phase 1g) and conducts heat through inter-cell thermal
   conductance `G_adj` to neighbouring cells `i ± 1` in `kn-net-heat`, propagating cell-to-cell unless a placed fire
   barrier (`battery_lithium` option) and active liquid cooling keep adjacent cells below `T_onset`.
 
@@ -221,8 +221,8 @@ ch. 6; Dodge 2000 ch. 3; Ibrahim 2005):
    ```
 3. **Hand-off to `kn-physics`:**
    - **Static mass & inertia update:** As fuel burns, fills or leaks (thresholded at `Δm / m_body > 0.2%` or every
-     10 steps when filling/draining), `kn-couple-machines` updates the parent rigid body's total mass & composite
-     inertia via `World::set_mass` (already implemented in `crates/kn-physics/src/world/edit.rs`!).
+     10 steps when filling/draining), `kn-couple-machines` updates the fuel's mass, CoM and inertia carried by the parent rigid body
+     via `World::set_body_payload` (the one hook for carried contents, [`consistency.md`](consistency.md) §2; `World::set_mass` stays for the body's own mass).
    - **Dynamic slosh reaction force & moment:** Each 240 Hz step, the oscillator reaction force
      `F_slosh,α = m_1,α (ω_s,α² q_α + 2 ζ_α ω_s,α q̇_α)` applies at the modal height `h_1` on the tank's rigid body
      via `World::apply_force` (with implicit velocity damping `2 ζ m_1 ω_s` when `m_1 / m_body > 0.15`, e.g., a
@@ -259,7 +259,7 @@ calendar ageing, thermal cool-down to ambient and tank water condensation) witho
 | **`DC-06`** | 12 V 100 Ah lead-acid at `50 A`: initial sag (`12.220 V`), Peukert runtime `75.71 min` (`63.10 Ah` effective) | `validation.md` §2.1; Linden & Reddy §23.3; Doerffel & Sharkh (2006) | `0.5%` terminal voltage; `2%` runtime | **Gate** |
 | **`DC-07`** | Lead-acid temperature derating at `25 °C`, `0 °C` (`K_T = 1.30`, `76.9 Ah`), `−18 °C` (`50–55%` cap, `≥ 0.4 V` deeper sag) | `validation.md` §2.1; IEEE Std 485-2020 Table 1 | `±5%` capacity factor; monotonic `R_0` rise | **Gate** |
 | **`MKR-01`** | 24-hour off-grid solar + 24 V 200 Ah LFP pack (`50% → 61.5%` SoC, `0.97 V` peak sag) | `validation.md` §4; IEC 61724-1 | `2%` Wh balance; `±1.5%` SoC; `1%` sag | **Gate** |
-| **`MKR-05`** | Utility trailer 7 Ah AGM breakaway hold (`12.03 A` → `20.5 min ≥ 15 min`) | `validation.md` §4; FMVSS 121; SAE J2632 | `1%` current; `5%` hold time | **Gate** |
+| **`MKR-05`** | Utility trailer 7 Ah AGM breakaway hold (`12.03 A` → `20.5 min ≥ 15 min`) | `validation.md` §4; 49 CFR §393.43(d); SAE J2632 | `1%` current; `5%` hold time | **Gate** |
 | **`ST-01`** | 2-RC Thevenin pulse-discharge step & rest recovery (ZOH exactness at 240 Hz vs analytical exponential) | Plett (2015) vol. 1 ch. 2 | `0.05%` voltage trace across pulse & recovery | **CI** |
 | **`ST-02`** | Lead-acid cold cranking (`EN 50342-1` / `SAE J537`, 760 CCA at `−18 °C`) & electrolyte freezing at `z = 0.05` (`−10 °C`) | EN 50342-1; SAE J537; Linden & Reddy §23.3 | Holds `≥ 7.2 V` at 30 s healthy; freezes & opens below `T_freeze(SG)` | **CI** |
 | **`ST-03`** | Li-ion pack single bad cell (`−15%` capacity), BMS UV cut-off, passive balancing convergence & cold-charge lockout (`< 0 °C`) | Plett vol. 2; UN ECE R100 | Cuts off when weak cell hits `V_uv`; balancing narrows `ΔV` to `< 10 mV`; blocks `< 0 °C` charge | **CI** |

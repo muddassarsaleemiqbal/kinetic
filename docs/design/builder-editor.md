@@ -311,7 +311,7 @@ Plan 22.2: clean and premium, direct manipulation, clear handles, undo for every
   support, never replace, the scene.
 - **Targets sized for the hand:** handle hit areas at least 24 pixels at 1080p (Fitts 1954), hover states on every
   handle, the active handle's axis drawn.
-- **Progressive disclosure:** the engineering layer's depth opens on request (Nielsen 1994), never by default.
+- **Progressive disclosure:** the engineering layer's depth opens on request (Nielsen 1993), never by default.
 - **Calm motion:** transitions of 150 to 250 ms, counted in frames; no modal dialog for a common action.
 - **One typeface, one icon set** shared with the parts' labels and screens
   ([`builder-design-language.md` §5](builder-design-language.md#5-labels-markings-typeface-and-icons)).
@@ -346,7 +346,7 @@ Plan 22.2: clean and premium, direct manipulation, clear handles, undo for every
 - Shneiderman, B. "Direct manipulation: a step beyond programming languages." *IEEE Computer* 16(8), 1983.
 - Fitts, P. M. "The information capacity of the human motor system in controlling the amplitude of movement." *Journal
   of Experimental Psychology* 47(6), 1954.
-- Nielsen, J. *Usability Engineering.* Morgan Kaufmann, 1994 (progressive disclosure).
+- Nielsen, J. *Usability Engineering.* Academic Press, 1993 (progressive disclosure).
 - Gamma, E., Helm, R., Johnson, R., Vlissides, J. *Design Patterns.* Addison-Wesley, 1994 (command pattern).
 - Sugiyama, K., Tagawa, S., Toda, M. "Methods for visual understanding of hierarchical system structures." *IEEE
   Transactions on Systems, Man, and Cybernetics* 11(2), 1981.

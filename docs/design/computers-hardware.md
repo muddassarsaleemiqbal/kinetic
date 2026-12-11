@@ -145,8 +145,8 @@ player does the same through the same input path. A screen's touches and its bez
 ## 5. The clock and the scan cycle
 
 - **Time base.** All computer time is an integer count of units of `1 / (240 × 10⁶) s` (about 4.17 ns): a network
-  step is exactly 10⁶ units, a second 2.4 × 10⁸, and any whole tick rate from 10 to 1,000 Hz is a whole number of
-  units. No floating-point time accumulates.
+  step is exactly 10⁶ units, a second 2.4 × 10⁸, and every tick rate that divides 2.4 × 10⁸ (10, 12, 15, 16, 20, 24, 25, 30 … 1,000 Hz, but not
+  11, 13 or 14 Hz) is a whole number of units; any other rate rounds to the nearest unit. No floating-point time accumulates.
 - **Own clock.** Each computer's period is `round(2.4 × 10⁸ / rate × (1 + ε))`, with `ε` its oscillator's error drawn
   once from the part's seed within its tolerance (±50 ppm for a crystal; ±0.5 % for the cheap resonator of a small
   module). Two controllers at "100 Hz" therefore beat against each other slowly, as real ones do, and a cheap module's
@@ -306,7 +306,7 @@ ambient approaches the screen's luminance).
 | --- | --- |
 | Encoding commands (in the computer's tick, charged as cycles) | ~30 ns a command on the host |
 | Rasterising changed, visible screens (render world, on workers) | ≤ 1.0 ms core-time a frame in normal play |
-| Texture upload | ≤ 4 MB a frame |
+| Texture upload | ≤ 1 MB a frame normally (screens' share of the `8 MB` ring, [`consistency.md`](consistency.md) §3.4); ≤ 4 MB in scene CS5 alone |
 
 ### 8.4 Touch, buttons and cameras
 

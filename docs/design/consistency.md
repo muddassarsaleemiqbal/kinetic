@@ -1,0 +1,565 @@
+# Consistency: one cross-check of every design
+
+This file is the result of reading all 72 design documents against each other, against `docs/PLAN.md` (including the
+owner's answers in §25) and `docs/decisions.md`, and against `crates/kn-guard/layers.txt`. Where two designs disagreed,
+the conflict was fixed in place in the design files. This file records the result: one crate table, one seam table, the
+shared budgets and their split, the phase scheme, every conflict and how it was resolved, what still needs measuring
+when the code is written, and the decisions that belong to the owner.
+
+**Rule of precedence.** The plan and the owner's decisions come first. After them comes this file, then each master
+design, then its sub-files. When a design says something this file contradicts, this file governs until the design is
+corrected.
+
+---
+
+## 1. Crates and layers
+
+### 1.1 Names (one name per thing)
+
+| Thing | The one name | Names it replaced |
+| --- | --- | --- |
+| Air and water group | `airwater` (group), `kn-couple-air-water` | `fluid` (clashed with `kn-net-fluid`), `kn-couple-fluid` |
+| Pneumatics | `kn-net-fluid`, its gas domain | `kn-net-pneumatic` (never existed) |
+| Machines | `kn-engine`, `kn-electric-machine`, `kn-drivetrain`, `kn-storage` | "`kn-machines`" (an umbrella that does not exist) |
+| The person's camera | `kn-camera` (game 31, PLAN §19.2) | `kn-person-camera` |
+| Real-world limits | `kn-limits` (foundation 1); `kn_physics::limits` re-exports it | person crates importing `kn_physics::limits` (they may not depend on physics) |
+| The forge | `kn-forge` (tool 40), "the game's command line" | `kinetic-forge` |
+| Rotor and surface icing | `kn-aero-surface`, `kn-aero-rotor` | `kn-aero` |
+| Water | `kn-water-surface` (open water), terrain's `puddle_depth_mm`, weather's road film | `kn-water` (kept only as a diagram shorthand in `weather.md` §2) |
+| Alignment primitives | `kn-align` (foundation 3), shared by `kn-world-road` and `kn-rail-network` | two copies |
+
+### 1.2 Groups: the one set of `layers.txt` lines
+
+Every master design now points here instead of carrying its own `couple`/`stress`/`game`/`app`/`tool` lines (15 masters
+had 15 different versions of them).
+
+```text
+group foundation uses
+group physics    uses foundation
+group networks   uses foundation
+group terrain    uses foundation
+group traction   uses foundation terrain
+group machines   uses foundation
+group airwater   uses foundation
+group damage     uses foundation physics            # kn-fatigue/kn-fault read kn-structure members
+group weather    uses foundation
+group person     uses foundation
+group lod        uses foundation physics networks   # reduces the solvers' own state
+group view       uses foundation                    # Bevy-free presentation logic (kn-ui-core, kn-flow-*)
+group build      uses foundation view               # Readout from kn-ui-core in headless diagnostics
+group world      uses foundation terrain traction build   # kn-family for building parts
+group script     uses foundation
+group computers  uses foundation script
+group career     uses foundation
+group sound      uses foundation
+group couple     uses foundation physics networks terrain traction machines airwater damage weather person lod view build world script computers career
+group stress     uses foundation physics networks terrain traction machines airwater damage weather person lod view build world script computers career couple
+group game       uses foundation physics networks terrain traction machines airwater damage weather person lod view build world script computers career sound couple stress bevy
+group app        uses foundation physics networks terrain traction machines airwater damage weather person lod view build world script computers career sound couple stress game bevy
+group tool       uses foundation physics networks terrain traction machines airwater damage weather person lod view build world script computers career sound couple stress
+```
+
+Only `game` and `app` use Bevy. `tool` uses every Bevy-free group, so the forge, the CLIs and `kn-listen` run headless.
+
+### 1.3 Ranks inside `couple`, `stress` and `tool`
+
+| Rank | Crates | Why |
+| --- | --- | --- |
+| couple 20 | `kn-couple` | built; the generic port coupler |
+| couple 21 | `kn-couple-terrain`, `-traction`, `-machines`, `-air-water`, `-damage`, `-weather`, `-person`, `-world`, `-computers` | one domain each; they never depend on each other (cross-domain values pass through `kn-couple-lod`'s schedule) |
+| couple 22 | `kn-couple-lod` | the **one 240 Hz step driver**: it owns the schedule that each design had drawn for itself (machines §4, air-water §4, terrain §6, traction §5, person §4, computers §5) and runs the domain couples in that order |
+| couple 24 | `kn-couple-flow`, `kn-couple-build`, `kn-world-validate` | observe or compile across domains |
+| couple 25 | `kn-family-validate` | uses `kn-couple-build` |
+| couple 26 | `kn-couple-career` | reads everything the world simulates |
+| stress 27 | `kn-stress` | **moves from 21 to 27** when the first rank-21 couple lands, so it stays above every couple crate |
+| tool 39 | `kn-listen` | used by `kn-play` (40) |
+| tool 40 | `kn-play`, `kn-guard`, `kn-forge`, `kn-build-cli`, `kn-world-cli`, `kn-career-cli`, `kn-visual-check` | CLIs moved here from `app` (an `app` crate may not be used by a tool, and they need no Bevy) |
+
+Labs sit above what they test: `kn-lab-body`, `kn-lab-parts` and `kn-lab-render` at game 33, `kn-lab-career` at 35, the
+rest at 32. `kn-map-ui` (33) knows nothing of the career; `kn-career-ui` (34) adds job pins as a layer.
+
+### 1.4 Dependencies that pointed upward (fixed)
+
+| Was | Now |
+| --- | --- |
+| `PatchQuery`/`PatchCommit` carried `BodyId` (terrain may not name physics) | an opaque `ContactOwner` the coupler maps (`terrain.md` §6) |
+| `PersonBody.links: [BodyId; 15]` | links indexed by number; handles live in `kn-couple-person`'s binding (`person-body-balance.md` §1.3) |
+| `kn-structure` (physics 11) called `World::set_mass` and spawned bodies | it computes the split as data; `kn-physics::World` (14) applies it (`damage-wear-structure.md`) |
+| `AtmoQuery.terrain_y` could be NaN, "look up Macro LOD" | always filled by the caller's coupler (`air-water-atmosphere.md`) |
+| The rudder read `kn-hydro`'s slipstream (two rank-11 crates) | `kn-couple-air-water` passes it in (`air-water-hydro.md`) |
+| Weather read `kn-atmo`, `ShelterBox` and terrain elevation | `kn-couple-weather` passes them in (`weather.md`, `weather-precip.md`, `weather-radiation.md`) |
+| `kn-couple-traction` listed only `kn-net-core` | adds `kn-net-heat` (brake heat) and `kn-net-fluid` (brake pipe) |
+| The person crates used `kn_physics::limits` | they use `kn-limits` |
+
+### 1.5 The crate table
+
+Every crate named by a design or already built, with its group and rank as corrected. "Lower ranks of *g*" means the
+crates below it in its own group; the groups it may use are in §1.2.
+
+| Crate | Group | Rank | Owner design | Depends on |
+| --- | --- | --- | --- | --- |
+| `kn-agent` | foundation | 0 | (built) | — |
+| `kn-units` | foundation | 0 | (built) | — |
+| `kn-limits` | foundation | 1 | [`builder.md`](builder.md) | kn-units |
+| `kn-math` | foundation | 1 | (built) | kn-units |
+| `kn-geom` | foundation | 2 | (built) | kn-math |
+| `kn-screen-cmd` | foundation | 2 | [`computers.md`](computers.md) | kn-units |
+| `kn-sparse` | foundation | 2 | (built) | kn-math |
+| `kn-align` | foundation | 3 | [`world.md`](world.md) | kn-geom |
+| `kn-mesh` | foundation | 3 | [`builder.md`](builder.md) | kn-geom |
+| `kn-nodegen` | foundation | 3 | [`computers.md`](computers.md) | kn-math |
+| `kn-screen-raster` | foundation | 3 | [`computers.md`](computers.md) | kn-screen-cmd, kn-geom |
+| `kn-body` | physics | 10 | (built) | foundation |
+| `kn-contact` | physics | 11 | (built) | kn-body |
+| `kn-structure` | physics | 11 | (built); damage-wear-structure.md | kn-body |
+| `kn-articulation` | physics | 12 | (built) | kn-body, kn-contact |
+| `kn-constraint` | physics | 13 | (built); `ExternalRow` | kn-articulation |
+| `kn-physics` | physics | 14 | (built); applies re-splits | all physics |
+| `kn-bus` | networks | 10 | [`computers.md`](computers.md) | kn-net-core |
+| `kn-net-core` | networks | 10 | (built); `NortonEquivalent` | foundation |
+| `kn-net-protection` | networks | 10 | (built) | foundation |
+| `kn-net-heat` | networks | 11 | (built) | kn-net-core |
+| `kn-net-ac` | networks | 12 | (built) | kn-net-core, kn-net-heat |
+| `kn-net-dc` | networks | 12 | (built) | kn-net-core, kn-net-heat |
+| `kn-net-fluid` | networks | 12 | (built); hydraulic and gas domains | kn-net-core, kn-net-heat |
+| `kn-net` | networks | 13 | (built) | all networks |
+| `kn-terrain-soil` | terrain | 10 | [`terrain.md`](terrain.md) | lower ranks of terrain; foundation |
+| `kn-terrain-contact` | terrain | 11 | [`terrain.md`](terrain.md) | lower ranks of terrain; foundation |
+| `kn-terrain-tool` | terrain | 11 | [`terrain.md`](terrain.md) | lower ranks of terrain; foundation |
+| `kn-terrain-world` | terrain | 12 | [`terrain.md`](terrain.md) | lower ranks of terrain; foundation |
+| `kn-terrain` | terrain | 13 | [`terrain.md`](terrain.md) | lower ranks of terrain; foundation |
+| `kn-rail-network` | traction | 10 | [`tyres-tracks-rail.md`](tyres-tracks-rail.md) | kn-align |
+| `kn-rail` | traction | 12 | [`tyres-tracks-rail.md`](tyres-tracks-rail.md) | kn-rail-network |
+| `kn-track` | traction | 12 | [`tyres-tracks-rail.md`](tyres-tracks-rail.md) | kn-terrain-contact |
+| `kn-tyre` | traction | 12 | [`tyres-tracks-rail.md`](tyres-tracks-rail.md) | kn-terrain-contact |
+| `kn-drivetrain` | machines | 12 | [`machines.md`](machines.md) | lower ranks of machines; foundation |
+| `kn-electric-machine` | machines | 12 | [`machines.md`](machines.md) | lower ranks of machines; foundation |
+| `kn-engine` | machines | 12 | [`machines.md`](machines.md) | lower ranks of machines; foundation |
+| `kn-storage` | machines | 12 | [`machines.md`](machines.md) | lower ranks of machines; foundation |
+| `kn-atmo` | airwater | 10 | [`air-water.md`](air-water.md) | lower ranks of airwater; foundation |
+| `kn-water-surface` | airwater | 10 | [`air-water.md`](air-water.md) | lower ranks of airwater; foundation |
+| `kn-aero-duct` | airwater | 11 | [`air-water.md`](air-water.md) | lower ranks of airwater; foundation |
+| `kn-aero-rotor` | airwater | 11 | [`air-water.md`](air-water.md) | lower ranks of airwater; foundation |
+| `kn-aero-surface` | airwater | 11 | [`air-water.md`](air-water.md) | lower ranks of airwater; foundation |
+| `kn-flood` | airwater | 11 | [`air-water.md`](air-water.md) | lower ranks of airwater; foundation |
+| `kn-hydro` | airwater | 11 | [`air-water.md`](air-water.md) | lower ranks of airwater; foundation |
+| `kn-corrosion` | damage | 12 | [`damage-wear.md`](damage-wear.md) | lower ranks of damage; foundation, physics |
+| `kn-fatigue` | damage | 12 | [`damage-wear.md`](damage-wear.md) | lower ranks of damage; foundation, physics |
+| `kn-fire` | damage | 12 | [`damage-wear.md`](damage-wear.md) | lower ranks of damage; foundation, physics |
+| `kn-impact` | damage | 12 | [`damage-wear.md`](damage-wear.md) | lower ranks of damage; foundation, physics |
+| `kn-wear` | damage | 12 | [`damage-wear.md`](damage-wear.md) | lower ranks of damage; foundation, physics |
+| `kn-fault` | damage | 13 | [`damage-wear.md`](damage-wear.md) | lower ranks of damage; foundation, physics |
+| `kn-weather-synoptic` | weather | 10 | [`weather.md`](weather.md) | lower ranks of weather; foundation |
+| `kn-weather-lightning` | weather | 11 | [`weather.md`](weather.md) | lower ranks of weather; foundation |
+| `kn-weather-radiation` | weather | 11 | [`weather.md`](weather.md) | lower ranks of weather; foundation |
+| `kn-weather-surface` | weather | 11 | [`weather.md`](weather.md) | kn-weather-synoptic (atmo values passed in) |
+| `kn-weather` | weather | 12 | [`weather.md`](weather.md) | lower ranks of weather; foundation |
+| `kn-person-body` | person | 10 | [`person.md`](person.md) | kn-limits |
+| `kn-person-balance` | person | 11 | [`person.md`](person.md) | lower ranks of person; foundation |
+| `kn-person-crowd` | person | 11 | [`person.md`](person.md) | lower ranks of person; foundation |
+| `kn-person-interact` | person | 11 | [`person.md`](person.md) | lower ranks of person; foundation |
+| `kn-person-motion` | person | 11 | [`person.md`](person.md) | lower ranks of person; foundation |
+| `kn-person-physio` | person | 11 | [`person.md`](person.md) | lower ranks of person; foundation |
+| `kn-person` | person | 12 | [`person.md`](person.md) | lower ranks of person; foundation |
+| `kn-lod-core` | lod | 15 | [`lod.md`](lod.md) | lower ranks of lod; foundation, physics, networks |
+| `kn-lod-mech` | lod | 16 | [`lod.md`](lod.md) | kn-physics |
+| `kn-lod-net` | lod | 16 | [`lod.md`](lod.md) | kn-net-core (`NortonEquivalent`) |
+| `kn-lod-systems` | lod | 16 | [`lod.md`](lod.md) | lower ranks of lod; foundation, physics, networks |
+| `kn-lod-manager` | lod | 17 | [`lod.md`](lod.md) | lower lod ranks |
+| `kn-flow-map` | view | 10 | [`flow-view.md`](flow-view.md) | lower ranks of view; foundation |
+| `kn-input-map` | view | 10 | [`interface.md`](interface.md) | lower ranks of view; foundation |
+| `kn-ui-core` | view | 10 | [`interface.md`](interface.md) | lower ranks of view; foundation |
+| `kn-flow-trace` | view | 11 | [`flow-view.md`](flow-view.md) | lower ranks of view; foundation |
+| `kn-schematic` | view | 11 | [`flow-view.md`](flow-view.md) | lower ranks of view; foundation |
+| `kn-material` | build | 10 | [`builder.md`](builder.md) | lower ranks of build; foundation, view |
+| `kn-standards` | build | 10 | [`builder.md`](builder.md) | lower ranks of build; foundation, view |
+| `kn-family-core` | build | 11 | [`builder.md`](builder.md) | lower ranks of build; foundation, view |
+| `kn-style` | build | 11 | [`builder.md`](builder.md) | lower ranks of build; foundation, view |
+| `kn-meshgen` | build | 12 | [`builder.md`](builder.md) | lower ranks of build; foundation, view |
+| `kn-surface` | build | 12 | [`builder.md`](builder.md) | lower ranks of build; foundation, view |
+| `kn-family` | build | 13 | [`builder.md`](builder.md) | kn-family-core, kn-meshgen, kn-limits |
+| `kn-route` | build | 14 | [`builder.md`](builder.md) | lower ranks of build; foundation, view |
+| `kn-assembly` | build | 15 | [`builder.md`](builder.md) | lower ranks of build; foundation, view |
+| `kn-kit` | build | 16 | [`builder.md`](builder.md) | lower ranks of build; foundation, view |
+| `kn-assembly-file` | build | 17 | [`builder.md`](builder.md) | lower ranks of build; foundation, view |
+| `kn-build` | build | 18 | [`builder.md`](builder.md) | lower ranks of build; foundation, view |
+| `kn-world-core` | world | 10 | [`world.md`](world.md) | lower ranks of world; foundation, terrain, traction, build |
+| `kn-world-geomorph` | world | 11 | [`world.md`](world.md) | lower ranks of world; foundation, terrain, traction, build |
+| `kn-world-road` | world | 11 | [`world.md`](world.md) | kn-align, kn-world-core |
+| `kn-world-junction` | world | 12 | [`world.md`](world.md) | lower ranks of world; foundation, terrain, traction, build |
+| `kn-world-earthwork` | world | 13 | [`world.md`](world.md) | lower ranks of world; foundation, terrain, traction, build |
+| `kn-world-building` | world | 14 | [`world.md`](world.md) | lower ranks of world; foundation, terrain, traction, build |
+| `kn-world-veg` | world | 14 | [`world.md`](world.md) | lower ranks of world; foundation, terrain, traction, build |
+| `kn-world-places` | world | 15 | [`world.md`](world.md) | lower ranks of world; foundation, terrain, traction, build |
+| `kn-world-route` | world | 15 | [`world.md`](world.md) | lower ranks of world; foundation, terrain, traction, build |
+| `kn-world-utility` | world | 15 | [`world.md`](world.md) | lower ranks of world; foundation, terrain, traction, build |
+| `kn-world-bake` | world | 16 | [`world.md`](world.md) | lower ranks of world; foundation, terrain, traction, build |
+| `kn-world` | world | 17 | [`world.md`](world.md) | lower world ranks |
+| `kn-luau` | script | 10 | [`computers.md`](computers.md) | foundation (+ mlua; the one unsafe exception, §6) |
+| `kn-computer-hw` | computers | 10 | [`computers.md`](computers.md) | foundation |
+| `kn-computer` | computers | 11 | [`computers.md`](computers.md) | kn-computer-hw, kn-luau |
+| `kn-career-core` | career | 10 | [`career.md`](career.md) | lower ranks of career; foundation |
+| `kn-contract` | career | 11 | [`career.md`](career.md) | lower ranks of career; foundation |
+| `kn-econ` | career | 11 | [`career.md`](career.md) | lower ranks of career; foundation |
+| `kn-licence` | career | 11 | [`career.md`](career.md) | lower ranks of career; foundation |
+| `kn-company` | career | 12 | [`career.md`](career.md) | lower ranks of career; foundation |
+| `kn-career` | career | 13 | [`career.md`](career.md) | lower ranks of career; foundation |
+| `kn-career-sim` | career | 14 | [`career.md`](career.md) | lower ranks of career; foundation |
+| `kn-dsp` | sound | 10 | [`sound.md`](sound.md) | lower ranks of sound; foundation |
+| `kn-sound-analysis` | sound | 11 | [`sound.md`](sound.md) | lower ranks of sound; foundation |
+| `kn-sound-contact` | sound | 12 | [`sound.md`](sound.md) | lower ranks of sound; foundation |
+| `kn-sound-engine` | sound | 12 | [`sound.md`](sound.md) | lower ranks of sound; foundation |
+| `kn-sound-machine` | sound | 12 | [`sound.md`](sound.md) | lower ranks of sound; foundation |
+| `kn-sound-space` | sound | 12 | [`sound.md`](sound.md) | lower ranks of sound; foundation |
+| `kn-sound-world` | sound | 12 | [`sound.md`](sound.md) | lower ranks of sound; foundation |
+| `kn-sound-mix` | sound | 13 | [`sound.md`](sound.md) | lower ranks of sound; foundation |
+| `kn-sound` | sound | 14 | [`sound.md`](sound.md) | lower ranks of sound; foundation |
+| `kn-couple` | couple | 20 | (built) | kn-physics, kn-net |
+| `kn-couple-air-water` | couple | 21 | [`air-water.md`](air-water.md) | kn-couple, airwater, terrain, weather |
+| `kn-couple-computers` | couple | 21 | [`computers.md`](computers.md) | kn-couple, computers, kn-net-dc, kn-bus |
+| `kn-couple-damage` | couple | 21 | [`damage-wear.md`](damage-wear.md) | kn-couple, damage, kn-structure |
+| `kn-couple-machines` | couple | 21 | [`machines.md`](machines.md) | kn-couple, machines, kn-net-* |
+| `kn-couple-person` | couple | 21 | [`person.md`](person.md) | kn-couple, person, terrain, airwater |
+| `kn-couple-terrain` | couple | 21 | [`terrain.md`](terrain.md) | kn-couple, terrain, weather, airwater (water depth) |
+| `kn-couple-traction` | couple | 21 | [`tyres-tracks-rail.md`](tyres-tracks-rail.md) | kn-couple, traction, terrain, kn-net-core, kn-net-heat, kn-net-fluid |
+| `kn-couple-weather` | couple | 21 | [`weather.md`](weather.md) | kn-couple, weather, kn-atmo, terrain |
+| `kn-couple-world` | couple | 21 | [`world.md`](world.md) | kn-couple, world |
+| `kn-couple-lod` | couple | 22 | [`lod.md`](lod.md) | every rank-21 couple, lod |
+| `kn-couple-build` | couple | 24 | [`builder.md`](builder.md) | kn-couple-lod, build |
+| `kn-couple-flow` | couple | 24 | [`flow-view.md`](flow-view.md) | kn-couple-lod, view |
+| `kn-world-validate` | couple | 24 | [`world.md`](world.md) | kn-couple-world, world |
+| `kn-family-validate` | couple | 25 | [`builder.md`](builder.md) | kn-couple-build, build |
+| `kn-couple-career` | couple | 26 | [`career.md`](career.md) | kn-couple-lod, career, world |
+| `kn-stress` | stress | 27 | (built; moves from 21 to 27, §1.3) | every couple crate |
+| `kn-ui` | game | 29 | [`interface.md`](interface.md) | kn-ui-core, bevy |
+| `kn-agent-host` | game | 30 | (built) | kn-agent, bevy |
+| `kn-audio-host` | game | 30 | [`sound.md`](sound.md) | lower ranks of game; anything below, bevy |
+| `kn-render-core` | game | 30 | [`rendering.md`](rendering.md) | lower ranks of game; anything below, bevy |
+| `kn-shell` | game | 30 | (built) | bevy |
+| `kn-camera` | game | 31 | [`person.md`](person.md) | kn-couple-person, bevy |
+| `kn-code-editor` | game | 31 | [`computers.md`](computers.md) | lower ranks of game; anything below, bevy |
+| `kn-flowview` | game | 31 | [`flow-view.md`](flow-view.md) | kn-couple-flow, view, bevy |
+| `kn-hud` | game | 31 | [`interface.md`](interface.md) | lower ranks of game; anything below, bevy |
+| `kn-node-editor` | game | 31 | [`computers.md`](computers.md) | lower ranks of game; anything below, bevy |
+| `kn-render-atmosphere` | game | 31 | [`rendering.md`](rendering.md) | lower ranks of game; anything below, bevy |
+| `kn-render-geometry` | game | 31 | [`rendering.md`](rendering.md) | lower ranks of game; anything below, bevy |
+| `kn-render-lighting` | game | 31 | [`rendering.md`](rendering.md) | lower ranks of game; anything below, bevy |
+| `kn-render-material` | game | 31 | [`rendering.md`](rendering.md) | lower ranks of game; anything below, bevy |
+| `kn-render-post` | game | 31 | [`rendering.md`](rendering.md) | lower ranks of game; anything below, bevy |
+| `kn-render-water` | game | 31 | [`rendering.md`](rendering.md) | lower ranks of game; anything below, bevy |
+| `kn-screen-render` | game | 31 | [`computers.md`](computers.md) | lower ranks of game; anything below, bevy |
+| `kn-builder` | game | 32 | [`builder.md`](builder.md) | kn-build, kn-couple-build, kn-ui |
+| `kn-lab-*` | game | 32 | (built) | their solver crates, kn-shell |
+| `kn-lab-air-water` | game | 32 | [`air-water.md`](air-water.md) | lower ranks of game; anything below, bevy |
+| `kn-lab-computers` | game | 32 | [`computers.md`](computers.md) | lower ranks of game; anything below, bevy |
+| `kn-lab-damage` | game | 32 | [`damage-wear.md`](damage-wear.md) | lower ranks of game; anything below, bevy |
+| `kn-lab-lod` | game | 32 | [`lod.md`](lod.md) | lower ranks of game; anything below, bevy |
+| `kn-lab-machines` | game | 32 | [`machines.md`](machines.md) | lower ranks of game; anything below, bevy |
+| `kn-lab-person` | game | 32 | [`person.md`](person.md) | lower ranks of game; anything below, bevy |
+| `kn-lab-sound` | game | 32 | [`sound.md`](sound.md) | lower ranks of game; anything below, bevy |
+| `kn-lab-terrain` | game | 32 | [`terrain.md`](terrain.md) | lower ranks of game; anything below, bevy |
+| `kn-lab-traction` | game | 32 | [`tyres-tracks-rail.md`](tyres-tracks-rail.md) | lower ranks of game; anything below, bevy |
+| `kn-lab-weather` | game | 32 | [`weather.md`](weather.md) | lower ranks of game; anything below, bevy |
+| `kn-lab-world` | game | 32 | [`world.md`](world.md) | lower ranks of game; anything below, bevy |
+| `kn-render` | game | 32 | [`rendering.md`](rendering.md) | kn-render-* |
+| `kn-lab-body` | game | 33 | [`builder.md`](builder.md) | kn-builder |
+| `kn-lab-parts` | game | 33 | [`builder.md`](builder.md) | kn-builder |
+| `kn-lab-render` | game | 33 | [`rendering.md`](rendering.md) | kn-render |
+| `kn-map-ui` | game | 33 | [`interface.md`](interface.md) | kn-world, kn-ui (no career) |
+| `kn-menu` | game | 33 | [`interface.md`](interface.md) | lower ranks of game; anything below, bevy |
+| `kn-photo` | game | 33 | [`interface.md`](interface.md) | lower ranks of game; anything below, bevy |
+| `kn-probe-ui` | game | 33 | [`interface.md`](interface.md) | lower ranks of game; anything below, bevy |
+| `kn-world-editor` | game | 33 | [`world.md`](world.md) | lower ranks of game; anything below, bevy |
+| `kn-career-ui` | game | 34 | [`career.md`](career.md) | kn-career, kn-map-ui, kn-ui |
+| `kn-lab-career` | game | 35 | [`career.md`](career.md) | kn-career-ui |
+| `kinetic` | app | 40 | (built) | everything |
+| `kn-listen` | tool | 39 | [`sound.md`](sound.md) | sound |
+| `kn-build-cli` | tool | 40 | [`builder.md`](builder.md) | lower ranks of tool; no-Bevy groups |
+| `kn-career-cli` | tool | 40 | [`career.md`](career.md) | lower ranks of tool; no-Bevy groups |
+| `kn-forge` | tool | 40 | PLAN (the forge); flow-view.md, computers-programming.md | every no-Bevy group |
+| `kn-guard` | tool | 40 | (built) | — |
+| `kn-play` | tool | 40 | (built) | kn-agent, kn-listen |
+| `kn-visual-check` | tool | 40 | [`rendering.md`](rendering.md) | lower ranks of tool; no-Bevy groups |
+| `kn-world-cli` | tool | 40 | [`world.md`](world.md) | lower ranks of tool; no-Bevy groups |
+
+---
+
+## 2. Seams and hooks (one definition each)
+
+| Hook | Defined in (crate, design) | Used by | Notes |
+| --- | --- | --- | --- |
+| `ExternalRow { Bounded, Unilateral, Compliant, Crush }` | `kn-constraint`; `machines.md` §3, `terrain.md` §9.2 | drivetrain clutches and freewheels, brakes (traction), soil and track contact, `kn-impact` crush rows | **All physics hooks land in the physics core at the start of Phase 1c**, because terrain needs them first; `machines.md` 1e.3 now builds on them |
+| `BodyDamping` | `kn-physics`; `air-water.md` §3 | aero and hydro linear damping, person's water drag | physics core, start of 1c |
+| `set_body_payload(body, mass, com, inertia)` | `kn-physics`; `terrain.md` §9.2 | bucket soil (terrain), floodwater (`kn-flood`), **fuel and tank contents** (`machines.md`, `machines-storage.md`), carried loads | the one hook for carried contents; `set_mass` stays for a body's own mass (and re-splits) |
+| `set_added_inertia` / `AddedInertia` | `kn-physics`; `air-water-hydro.md` (Cummins) | hulls, submerged bodies | physics core, start of 1c |
+| `PatchQuery` / `PatchSample` / `PatchCommit` | `kn-terrain-contact`; `terrain.md` §6 | tyres, tracks, rail ballast, boots (`kn-person-balance`), tools | `PatchSample` gains `surface_temp: Kelvin` and `deck_velocity` (requested by `tyres-tracks-rail.md` §10 Q2, Q5); its `water_depth` is **composed by `kn-couple-terrain`**: weather's Gallaway film on paved cells, terrain's puddles on soil, `Submerged` where `WaterSample` shows open water |
+| `WaterSample` | `kn-water-surface`; `air-water-hydro.md` §2 | hydro, flood, engine intakes, person wading, terrain (open water) | **`kn-couple-air-water` samples it at engine intake mouths** and feeds `kn-engine` ingestion (was claimed by both `kn-hydro` and machines) |
+| `AtmoQuery` → `AtmoSample` (`sample_atmo`) | `kn-atmo`; `air-water-atmosphere.md` §2 | aero, engines (ambient at the intake mouth), weather, sound, person comfort | `terrain_y` always filled by the caller; weather adds its offsets inside `kn-atmo`'s inputs |
+| `NortonEquivalent` (the Norton handoff) | `kn-net-core`; `machines.md` §3, `lod-networks.md` §4 | `kn-couple-machines` (machine ↔ grid), `kn-lod-net` `extract_norton_at` | one struct for DC, AC phasor, hydraulic and thermal ports |
+| Flow-view running totals (`commit()` counters) | each solver; `flow-view-runtime.md` §2 | `kn-couple-flow` → `kn-flowview` | machines' `FlowViewState` carries the per-machine `PowerBalance` flow view asks for; `kn-lod-systems` snapshots carry per-system aggregate power; flow-view's "utilisation" is `kn-structure`'s member utilisation; `FlowFrame` keys are view-local, mapped by couple |
+| `Readout` | `kn-ui-core` (view 10); `interface.md` §9, first defined in `builder-editor.md` §9 | builder, HUD, menus, career, part cards, headless diagnostics | one formatter (ISO 80000-1) |
+| `kn-limits` | foundation 1; `builder.md` T11, `decisions.md` 19 | `kn-physics` (re-export), families, person, every validator | real-world ranges only |
+| `LightningStrikeEvent` | `kn-weather-lightning`; `weather-precip.md` §4 | AC flashover, `kn-fire` ignition (added), renderer, sound thunder, person knockout (`PLAN.md` §25) | gains `channel_seed: u64` so renderer and sound draw the same channel |
+| `PartSurfaceState` | `rendering-materials-geometry.md` §1.1 | damage (`paint_chip`, `rust_frac`, `dust`, `mud`, `soot`, `temp_k`), weather (wetness, snow) | one struct; damage's `heat_tint_K` is its `temp_k` |
+| `advance_calendar(dt_secs, env_summary)` | `kn-wear`, `kn-corrosion`; `damage-wear-wear-faults.md` §7 | time skips (weather, LOD3, career) | the two-argument form everywhere |
+| `CloudFieldTex`, `SurfaceWeatherTex` | weather render snapshot; `weather.md` §6 | renderer clouds, wet roads | `256 × 256` RGBA8 = **256 KiB** each, 1 Hz (was written as 64 KB) |
+| Flow-view GPU records | `flow-view-runtime.md` §5 (`GpuConductorStatic`/`Dyn`, 32 B dynamic) | `rendering-atmosphere-effects-flow.md` §6 | replaces the draft's 48 B `FlowConductorGpu` |
+| `WorkUnits` | `kn-lod-core`; `lod.md` §5 | every simulation cost | the one budget currency: damage's nnz cap and the computers' cycle cost convert into it |
+| Viscous fan clutch, fan curve, radiator air side | `kn-aero-duct`; `air-water-aero.md` §5.1 | `kn-engine` sees torque on the pulley joint | the intercooler/radiator ε-NTU element is `kn-net-heat`'s (`THM-01`) |
+| Snow | weather owns the regional snowpack and flux; terrain owns the local deformable snow layer | `PatchSample.snow_depth` | terrain's layer is fed by weather's flux |
+| Salt | weather owns wind-borne sea spray; `kn-water-surface` owns immersion | `kn-corrosion` | |
+
+**Fields one design asked for that the other did not provide (now added):** `PatchSample.surface_temp`,
+`PatchSample.deck_velocity`, `LightningStrikeEvent.channel_seed`, per-machine `PowerBalance` in `FlowViewState`,
+per-system aggregate power in LOD snapshots, `advance_calendar`'s `env_summary`, the lightning ignition source in
+`kn-fire`, and `kn-couple-traction`'s heat and fluid network links.
+
+---
+
+## 3. Budgets
+
+### 3.1 Simulation thread (PLAN §3.1, §17.3: ≤ 8 ms average, ≤ 12 ms worst, no frame over 16.7 ms)
+
+**Finding.** Each design's own "everything at once" scene (terrain T6, air-water AW6, damage DW6, weather WX5, person
+P5, LOD L5) claimed the whole 8.0 / 12.0 ms for itself. Their stated shares, laid over one frame, sum to about **15.1 ms
+average** beyond physics and networks: roughly twice the plan's budget. The scenes stay as they are (each tests its
+own system at full load); the shared normal frame below is what the game must hold.
+
+| System (in the shared normal frame, G1) | Average | Worst |
+| --- | ---: | ---: |
+| Physics core (multibody, contacts, structure) | 2.30 | 3.50 |
+| Networks (DC, AC, fluid, heat) | 0.80 | 1.30 |
+| Terrain (soil, contact patches, tools) | 0.80 | 1.40 |
+| Tyres, tracks, rail | 0.40 | 0.70 |
+| Machines (engines, motors, drivetrain, storage) | 0.60 | 1.00 |
+| Air and water | 0.80 | 1.40 |
+| Damage and wear | 0.50 | 1.20 |
+| Weather | 0.15 | 0.40 |
+| People | 0.45 | 0.80 |
+| LOD manager and transitions | 0.30 | 0.60 |
+| Computers | 0.40 | 0.80 |
+| Flow-view observer | 0.10 | 0.15 |
+| Career | 0.05 | 0.10 |
+| Reserve | 0.35 | — |
+| **Total** | **8.00** | **12.00** (the rows' worsts never coincide; the frame's worst is capped at 12) |
+
+The G1 frame is the one scene shared by `lod.md` L1, `world.md` WD2, `person.md` P3, `flow-view-runtime.md` FV-M4 and
+`interface.md` UI-M5. `kn-lod-manager`'s `SIM_BUDGET_WU = 65,000` (≈ 6.5 ms) enforces the solver part of it. A design's
+standalone scene may use the whole 8 ms; in the game its system gets the row above. `lod.md` L5's worst was 13.5 ms and
+is now 12.0.
+
+### 3.2 Main thread (game systems and extraction)
+
+`rendering.md` §3.5 gave game systems ≤ 1.5 ms; the designs' asks summed to 2.0. Now **≤ 2.0 ms average, ≤ 3.0 ms
+worst** (main thread total ≤ 10 / 15 ms):
+
+| Render extraction | UI | World uptake | Sound adapters | Screens | Flow | Career | Other | Total |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.80 | 0.30 | 0.30 (1.0 worst, when streaming) | 0.15 | 0.20 | 0.05 | 0.05 | 0.15 | **2.00** |
+
+### 3.3 GPU (PLAN §3.1, §17.7: 60 fps at 1080p High on the M4, 14.0 ms cap)
+
+`rendering.md` §3.4's per-pass table governs: **13.10 ms target, 14.0 ms cap**. Other designs' GPU figures are shares
+of its rows, not additions:
+
+| Design's own figure | Its place in `rendering.md` §3.4 |
+| --- | --- |
+| Weather `≤ 4.3 ms` (sum of first bids) | **≈ 3.05 ms**: sky 0.30, clouds 1.20, cloud shadows 0.10, fog 0.70, precipitation 0.40, wet materials ≈ 0.35 |
+| Flow view `≤ 0.80 ms` | row 11 (its sub-caps sum to 0.90; the 0.80 is its internal target) |
+| Builder lines, kit illustrations | inside the geometry and overlay rows (builder mode replaces the world's weather and traffic load) |
+| Interface HUD `0.15 ms` | inside the UI/post row |
+| Ocean and water (`air-water-hydro.md`) | the water row |
+
+### 3.4 Upload ring (8 MB a frame)
+
+| World streaming | Terrain | Screens (computers) | Flow view, `DeformCage`, snapshots | Reserve | Total |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4.0 MB | 1.6 MB | 1.0 MB (4 MB in scene CS5 alone) | 1.0 MB | 0.4 MB | **8.0 MB** |
+
+`world.md` claimed the whole 8 MB and `computers-hardware.md` 4 MB; both are now their shares.
+
+### 3.5 Memory (PLAN §3.1: under 6 GB at High)
+
+`rendering.md` §3.6 now carries a CPU world-data row (`world.md` asked for 320 MB; no pool held it) and a builder row:
+
+| | Budget | Cap |
+| --- | ---: | ---: |
+| `rendering.md` §3.6 pools as before | 3.76 GB | — |
+| + CPU world data | 0.32 GB | 0.40 GB |
+| **Whole process, playing** | **4.08 GB** | **5.70 GB** |
+| + builder, while building with the world loaded | 1.00 GB | 1.20 GB |
+| **Whole process, building** | **5.08 GB** | **5.70 GB** |
+
+The CPU game pool (0.60 GB) holds audio 0.16, UI ≈ 0.10, Luau 0.15 and ECS/assets ≈ 0.19. Pool caps never all
+coincide; the process cap governs. `world.md`'s "0.48 GB geometry pool" and "3.9 GB process" were stale (0.55 and 4.08).
+
+### 3.6 Rates
+
+The ladder is 240 / 60 / 30 / 10 / 1 Hz, plus slower closed-form rates. Every rate divides 240 Hz (sound's 120 Hz
+director, motion matching's 20 Hz, 8 Hz and 4 Hz are fine). LOD tier rates are maxima: a tier may run a slower
+closed-form rate (network LOD3 at 1 Hz, crowds at 1 Hz). Computer tick rates must divide 2.4 × 10⁸ (11, 13 and 14 Hz
+do not; `computers-hardware.md` §5 corrected).
+
+---
+
+## 4. Conflicts found and how they were resolved
+
+**Totals by kind: 25 crate names and layering, 20 seams and hooks, 13 budgets, 25 decisions, 12 phasing, 21 sources,
+1 clean room: 117 in all.** Each was fixed in the named file(s); the few that are conventions with no single site to
+edit (flow keys, `WorkUnits` conversion) are settled by §2 and §3.
+
+### 4.1 Crate names and layering (25)
+
+- `fluid` group clashed with `kn-net-fluid`: now `airwater`; `kn-couple-fluid` → `kn-couple-air-water` (air-water ×3,
+  damage-wear).
+- Nine domain couples all at couple 20, kn-couple's own rank: now 21; `kn-couple-lod` 22, observers 24–26 (§1.3).
+- `kn-stress` at 21 would collide with the domain couples: moves to 27.
+- `lod` group placed in couple by some designs and as its own group by others: its own group using physics and networks,
+  ranks 15–17.
+- Four CLIs (`kn-world-cli`, `kn-build-cli`, `kn-career-cli`, `kn-listen`) in `app`: moved to `tool`.
+- `kn-lab-career`, `kn-map-ui`, `kn-photo` at or below the ranks of crates they use: raised.
+- `kn-map-ui` depended on the career: no longer.
+- 15 masters with 15 different `couple`/`stress`/`game`/`app`/`tool` lines: one set, §1.2.
+- `build` needed `view` for `Readout`; `world` needed `build` for `kn-family`: added.
+- Names: `kn-machines`, `kn-person-camera`, `kinetic-forge`, `kn-net-pneumatic` (×2), `kn-aero`, `kn-water` "(Layer 3)",
+  `kn_physics::limits` in person crates (§1.1).
+- Upward dependencies, eight of them (§1.4).
+
+### 4.2 Seams and hooks (20)
+
+- Physics hooks scheduled in machines 1e.3, but terrain (1c) needs them: start of 1c.
+- Fuel mass by `set_mass` (machines, machines-storage): `set_body_payload`.
+- Engine ambient "from weather": `sample_atmo` at the intake.
+- Intake water owned by both `kn-hydro` and machines: `kn-couple-air-water`.
+- Fan clutch and intercooler modelled in both machines-engines and air-water-aero: ownership split (§2).
+- `surface_temp`, `deck_velocity` missing from `PatchSample`: added.
+- `water_depth` built three ways (terrain, weather, air-water): composed once by `kn-couple-terrain`; terrain's stale
+  "confirm whether" question removed.
+- Snow and salt each claimed twice: split (§2).
+- `NortonEquivalent` defined in two places: `kn-net-core`.
+- Flow view asked for per-machine power balance and per-system aggregate power, which nobody provided: added.
+- `Readout` cited to `builder.md` §4.1 while `interface.md` moves it to `kn-ui-core`: `kn-ui-core`.
+- `LightningStrikeEvent` lacked a channel seed: added.
+- `advance_calendar` had one argument in the master, two in the sub-file: two.
+- `heat_tint_K` vs `PartSurfaceState.temp_k`: `temp_k`.
+- `CloudFieldTex`/`SurfaceWeatherTex` stated as 64 KB (they are 256 KiB) in weather and rendering: corrected, and
+  weather's snapshot memory with them (12 → 13 MB).
+- `FlowConductorGpu` 48 B vs the runtime's 32 B records: the runtime's.
+- Two budget currencies (damage nnz, computer cycles) beside `WorkUnits`: converted into `WorkUnits`.
+- Flow view's `Stress::utilisation` (does not exist): `kn-structure` member utilisation.
+- `kn-couple-traction` missing heat and fluid network links: added.
+- Flow keys mapped by whom: by couple; keys are view-local.
+
+### 4.3 Budgets (13)
+
+- Six standalone scenes each claiming the full simulation budget (15.1 ms when laid together): the shared G1 split (§3.1).
+- `lod.md` L5 worst 13.5 ms: 12.0.
+- `computers.md` S3 "≤ 8 ms" read as a frame share: that scene alone; 0.40 / 0.80 ms in the shared frame.
+- Main-thread game systems 1.5 ms against 2.0 asked: 2.0 / 3.0 (§3.2).
+- Weather GPU 4.3 ms against rendering's 3.05 ms: rendering's (§3.3); "Bruneton/Hillaire" → Bevy's Hillaire LUTs.
+- World upload 8 MB (the whole ring), computers 4 MB: shares (§3.4).
+- World CPU data with no memory pool; world citing a 0.48 GB pool and a 3.9 GB process: row added, numbers corrected.
+- Builder memory with the world loaded had no row: added (5.08 GB building).
+- `air-water-hydro.md` cited a 4.0 ms water budget: AW1's 3.5 ms.
+- Computer tick rates 11, 13, 14 Hz claimed to be whole units: corrected.
+- The damage design's 16 deforming vehicles within 80 m vs LOD's 24 LOD0 vehicles within 120 m: a sub-cap inside LOD's.
+- Person LOD bands differed between `person-body-balance.md` (25/80/300 m, 64 B) and `lod-systems.md` (40/150/600 m,
+  16 B): the person design's.
+- Weather snapshot memory: 13 MB (with the 256 KiB textures).
+
+### 4.4 Decisions (25)
+
+- **Saves and backward compatibility** (builder, career, interface-screens, computers-vm ×2, person): PLAN §13.1 governs:
+  formats change freely until the Phase 3 Pickup slice; from then, saves and vehicle files are versioned and upgraded
+  automatically; a Luau heap image from another VM version warm-restarts while the save itself loads; the mod interface
+  is stable at release. The stale "CLAUDE.md direction 3" (the old game's rule) is gone.
+- **Glass rendering:** `flow-view-glass.md`'s composited ghost layer, clear frosted glass by default and dark smoked as a
+  setting (owner, PLAN §25); `rendering-atmosphere-effects-flow.md` §5.1 now points to it.
+- **Typefaces:** one SIL-OFL neo-grotesque family (`builder.md` Q1), IBM Plex as the default pick
+  (`interface-visual.md`); `builder-design-language.md`'s stale "owner choice" lines for Q1, Q2 and Q4 updated.
+- **The `view` group:** one group, `view uses foundation`, Bevy-free; `build` uses it for `Readout`.
+- **Surface water:** decided in `air-water.md` §9.2; composition in §2 above.
+- **Stress-check ownership:** `kn-structure` computes member utilisation and splits; `kn-physics` applies them;
+  `kn-fatigue`/`kn-fault` (damage) read it; flow view shows it; `kn-stress` remains the core stress gate's harness.
+- **LOD rates for computers:** computers keep their own VMs at slower tick rates (no coalesced VMs; `lod.md`'s index
+  line corrected); their cost converts to `WorkUnits`.
+- Road markings: a road-shader channel (`world.md` T6), not decals (`rendering-materials-geometry.md` ×2).
+- Tree impostors: rendering's ≈ 90–140 m range, not world's 2–8 km ring.
+- Terrain deformation saving: terrain's region deltas hold every dig including dug roads; world's tile deltas hold
+  objects.
+- Lightning added as an ignition source; hail damage left open (§5).
+- `DeformCage` beyond 80 m: dormant on disk, as decided (damage decision 5), not "kept in RAM".
+- `lod.md`'s "awaiting owner decision" text and `lod-systems.md`'s "sub-agent" artefact removed.
+- Stale "computers.md (being written)" (career, career-progression).
+- PLAN §25 applied to: sound Q3 (music: an original dramatic score plus a quiet ambient adaptive score **in the world**,
+  replacing "no music in the world"), world (one large island refines "a coast with islands"), weather Q1–Q4 (realistic
+  storms, seed-driven career weather with a mild cap, real lightning, a short adjustable year), person Q1–Q3 (clinic on
+  severe accidents, grip assist on, first person), flow view Q1. `weather-synoptic.md`'s day-of-year now maps the short
+  year's season phase.
+
+### 4.5 Phasing (12)
+
+PLAN §10 phase 1 is sub-lettered once, in the order the core is built (§17.7's gates sit at the ends of phases 1, 2, 3):
+
+| 1a, 1b | 1c | 1d | 1e | 1f | 1g | 1h | 1i | 1j |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| core (step 1, built) | terrain | tyres, tracks, rail | machines | air and water | damage and wear | weather | person | LOD |
+
+Five designs had claimed the same letters (machines and air-water both 1e, air-water and damage 1f, damage and weather
+1g, weather and person 1h, person and LOD 1i); every reference was renumbered (69 sites). Also fixed: the physics hooks'
+phase; validation's three phase labels; `sound.md` "Phases 2–5" → 2–7; the README's statuses, including the flow view's
+F-core in phase 1 (PLAN §14.5, §17.6); catalogue notation "Phase 2 A" (phase 2, priority A) confirmed valid; machines'
+gas turbine "Phase 7B" written as catalogue priority B in phase 7.
+
+### 4.6 Sources (21)
+
+`tyres-tracks-rail.md` decisions entries (17 → 7; "2, 10 and 17" → "2, 4 and 7"); Senatore & Sandu DOI (`j.jterram` →
+`j.jterra`, ×2); IEEE 485 K_T at 0 °C (1.30 → ≈ 1.40, 71.4 Ah); the 15-minute breakaway rule (FMVSS 121 → 49 CFR
+§393.43(d), ×3 sites); Perez & Fossen (MIC 29(1), 1–19); Catto's Solver2D (a 2024 blog post); Orbison et al. (CMAME
+33(1–3)); Lin et al. (IJSS 39(1)); EN 1993-1-8 α_v and the bolt's shear-off (52.60 → 43.84 kN); Bolton (eq. 15 → 22,
+×2); Cormen (ch. 24 → ch. 22, 4th ed.); Bringhurst (§8.1 → §3.1.1); Nielsen (1993, Academic Press, ×2 files); Campbell's
+*Complete Casting Handbook*; CLAUDE.md rule numbers (×3, to the rebuild's numbering); "Bruneton/Hillaire" → Hillaire.
+
+### 4.7 Clean room (1)
+
+`sound.md` named two other games in its clean-room line: now "any other game". No personal names, emails or local user
+paths were found (the `~/Documents/Kinetic/` paths are the game's own folders).
+
+### 4.8 Noted, not changed
+
+Scene ids collide across designs (weather W1–W5 and world W1–W6; computers S1–S6 and the stress scenes; career CA vs
+CA0 steps; traction C1–C4). Cite them with their file (`weather.md` W4). If a renaming is wanted: WX, WD, CS, CM, TC.
+Several designs call their internal stages "Phase N" as well; read those as stages inside their sub-phase.
+
+---
+
+## 5. Open items that need measurement when the code exists
+
+1. The G1 split (§3.1): measure each row on the M4 in the shared frame; move the reserve where it is needed.
+2. Island-parallel constraint solving (`person.md` P1, `decisions.md` §18): the person and LOD budgets assume it.
+3. `kn-couple-lod`'s schedule cost and order: the domain couples' ordering has to be proved deterministic and fast.
+4. Weather's GPU share (3.05 ms) against its first bids (4.3 ms): measure clouds and fog at 1080p High.
+5. The flow view's 32 B records and impostor vs generated tubes (`flow-view-runtime.md` F0 decides).
+6. Builder memory with the world loaded (5.08 GB): measure on a 100,000-part vehicle.
+7. World streaming at 4 MB a frame of upload: confirm hitch-free at highway speed.
+8. Hail damage: whether `kn-impact` takes hail, and at what rate.
+9. `PatchSample.water_depth` composition cost in `kn-couple-terrain`.
+10. Computers' static cost estimate (the builder warns above 2 ms a vehicle).
+
+---
+
+## 6. Decisions for the owner
+
+1. **Unlimited computers vs a shared frame.** Computers get 0.40 ms average in the shared frame; a player can place
+   thousands. Options: (a) a per-vehicle warning above 2 ms and slower ticks when over the share (deterministic);
+   (b) a hard cap on computers per vehicle; (c) no limit, the frame drops. *Recommendation: (a).*
+2. **Memory while building with the world loaded** (5.08 GB of the 6 GB ceiling). Options: (a) accept it; (b) unload
+   distant world rings while the builder is open; (c) the builder runs in its own scene. *Recommendation: (b)* if the
+   measurement (item 5.6) comes within 10 % of the cap, else (a).
+3. **The `kn-luau` `unsafe` exception.** PLAN §6.4 allows `mlua` in one audited boundary crate; the rebuild's CLAUDE.md
+   forbids `unsafe` workspace-wide. Options: (a) allow the one boundary crate (and MetalFX's, `rendering.md` Q3, on the
+   same terms); (b) a pure-Rust Luau interpreter. *Recommendation: (a)*, recorded in CLAUDE.md when it lands.
+4. **The 10,000 mass ratio** (`decisions.md` §19): still open there.
+5. **Scene id renaming** (§4.8): only if the owner wants unique ids across designs.
+
+Everything else the designs asked was answered by the owner in PLAN §25 or taken as each design recommended.

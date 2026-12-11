@@ -154,7 +154,7 @@ pub struct LiquidFrame {
 ```
 
 Every vector is indexed by the conductor's stable build index, so the render side's static buffers line up without a
-map; there is no `HashMap` anywhere in the path (`CLAUDE.md` rule 3).
+map; there is no `HashMap` anywhere in the path (`CLAUDE.md` rule 7, determinism).
 
 ### 3.2 From frame to GPU (`kn-flowview`, on a worker)
 
@@ -318,7 +318,7 @@ with the same capture, review packet and owner sign-off (`rendering.md` §4.2):
 
 Tests run in `just ci` where they are data tests (the `view` crates and `kn-couple-flow`), and in the agent player's
 flow lab and beauty runs where they need pictures (by hand on renderer changes and at each gate, as `rendering.md` §3.7
-sets out). Each has a stated tolerance; a failure is a bug with a failing test first (`CLAUDE.md` rule 5).
+sets out). Each has a stated tolerance; a failure is a bug with a failing test first (`CLAUDE.md`, "Core first, bug-free").
 
 | ID | Case | Method | Pass | Where |
 | --- | --- | --- | --- | --- |

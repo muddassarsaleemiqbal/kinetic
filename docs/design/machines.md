@@ -58,7 +58,7 @@ Machines attach to `kn-physics` strictly through `kn-couple-machines` using exis
 | Dry/wet clutches, synchro cones, LSDs, PTO/shaft brakes, engine stall hold | `ExternalRow::Bounded` (`ω_a − ω_b = 0`, `|λ| ≤ τ_cap h`) | Exact stick-slip lock-up to `0.0 rad/s` in one step; zero chatter |
 | Overrunning freewheels, parking pawls, shaft backlash stops | `ExternalRow::Unilateral` (`ω_a − ω_b ≤ 0` or gap stop) | Drives cleanly one way / cushions lash deadband without artificial springs |
 | Compliant shafts, dual-mass flywheels, 6-DOF engine mounts (`M-MOUNT`) | `Compliance` / `ExternalRow::Compliant` | Real torsional shuffle, engine roll kick and cold-start shudder |
-| Fuel burn & liquid tank slosh (`tank_liquid`) | `World::set_mass` + `World::apply_force` (modal slosh) | Live CoM shift & braking surge without rigid-body liquid particles |
+| Fuel burn & liquid tank slosh (`tank_liquid`) | `World::set_body_payload` (carried contents, as terrain's bucket soil and air-water's floodwater) + `World::apply_force` (modal slosh) | Live CoM shift & braking surge without rigid-body liquid particles |
 
 ### 2.2 Coupling to the networks (`kn-net-*`) and 240 Hz step schedule
 
@@ -237,7 +237,7 @@ PBR / cutaway / flow-view / thermal overlays, `P` triggers faults, `F3` performa
 
 ## 7. Master validation suite summary
 
-All 35 machines validation cases compare directly against closed-form equations, international standards or permissive
+All 38 machines validation cases compare directly against closed-form equations, international standards or permissive
 offline tools (`ngspice`, MSL 4.x + Rumoca/SciPy — zero golden traces, `CLAUDE.md` R7):
 
 - **Tied directly to `docs/design/validation.md` (14 cases):** `MECH-03`, `MECH-05`, `MECH-06`, `MECH-07`, `DC-06`,
@@ -257,7 +257,7 @@ offline tools (`ngspice`, MSL 4.x + Rumoca/SciPy — zero golden traces, `CLAUDE
 | --- | --- | --- |
 | **1e.1: Storage & DC upgrades** | `kn-storage` (2-RC Thevenin, KiBaM lead-acid, Li-ion BMS/runaway, supercaps, NASA SP-106 tank slosh) + `kn-net-dc` ZOH RL / series-shunt DC / alternator | `DC-06..08`, `ST-01..06`, `EM-01` passing; M5 within budget; 1-vs-10-thread hash identical |
 | **1e.2: AC machines & drives** | `kn-electric-machine` + `kn-net-ac` (Steinmetz + sequence induction, DOL/star–delta/soft-start/VFD, multi-reactance sync gen + COI `ω_ref` + AVR + synchroscope, PMSM + FOC inverter, IEC 60034 thermal) | `AC-04..09`, `THM-04`, `EM-02..05` passing; M2 (10,000 motors) & M3 (20 gensets) within budget |
-| **1e.3: Drivetrain core** | `kn-drivetrain` (active-set clutches, Kotwicki converters, 4 gearbox families incl. 18F/6R tractor powershift, CVT/power-split, torsional shafts/U-joints, diffs, PTOs) + `ExternalRow::Bounded`/`Unilateral` hooks in `kn-constraint` | `MECH-03`, `MECH-07`, `DT-01..07` passing; zero clutch chatter at 240 Hz |
+| **1e.3: Drivetrain core** | `kn-drivetrain` (active-set clutches, Kotwicki converters, 4 gearbox families incl. 18F/6R tractor powershift, CVT/power-split, torsional shafts/U-joints, diffs, PTOs) on the `ExternalRow::Bounded`/`Unilateral` hooks already in `kn-constraint` (landed at the start of Phase 1c, [`consistency.md`](consistency.md) §2) | `MECH-03`, `MECH-07`, `DT-01..07` passing; zero clutch chatter at 240 Hz |
 | **1e.4: Combustion engines** | `kn-engine` (MVEM air/turbo/EGR/intercooler, fuel/governor, combustion/knock/Woschni, Chen–Flynn, crank-angle pulse kernel, smoke & DPF/SCR, cooling/oil coupling, mounts) | `MECH-05`, `MECH-06`, `ENG-01..06` passing; M1 (1,000 engines) within budget |
 | **1e.5: Integration, Lab & Stress Gate** | `kn-couple-machines`, `kn-lab-machines` (`--lab machines` Benches 1–6), `kn-stress` M1–M5 (1×–8×), fuzzer + 4-hour soak | All 38 CI/Gate cases green; M1–M5 budgets & `< 6 GB` RAM met; agent player plays `--lab machines` clean with zero open issues |
 
@@ -288,8 +288,8 @@ offline tools (`ngspice`, MSL 4.x + Rumoca/SciPy — zero golden traces, `CLAUDE
 Questions 1, 2, 3 and 5 are engineering choices and are taken as recommended: (1) `ExternalRow` lands once in the
 physics core as the shared seam for brakes, stiction, clutches, synchros, limited-slip differentials and freewheels,
 before tyres and machines are built; (2) nonlinear devices (inverter-fed motors, cell-by-cell packs) hand the networks
-a per-step Norton equivalent through `kn-couple-machines`, while linear machines stay as elements inside `kn-net-*`;
-(3) the gas turbine waits for Phase 7B with its extension slot kept in `kn-engine`; (5) the single-phase
+a per-step Norton equivalent (the one `NortonEquivalent` struct in `kn-net-core`, shared with `kn-lod-net`, `consistency.md` §2) through `kn-couple-machines`, while linear machines stay as elements inside `kn-net-*`;
+(3) the gas turbine waits for Phase 7 B (catalogue priority B) with its extension slot kept in `kn-engine`; (5) the single-phase
 capacitor-start and capacitor-run motor joins `kn-electric-machine` in Phase 1e. Question 4 (how catastrophic failures
 behave in the plain game layer) is the owner's to decide and is asked. The original questions follow for the record.
 
@@ -308,10 +308,10 @@ behave in the plain game layer) is the owner's to decide and is asked. The origi
    *(Recommended: Push Norton equivalents from `kn-couple-machines` for complex nonlinear machines like PMSM inverters
    and cell-by-cell BMS packs — zero layer coupling, fastest builds — while keeping simple linear/Steinmetz/generator
    elements directly in `kn-net-dc`/`kn-net-ac`.)*
-3. **Gas turbines (`gas_turbine`, `docs/catalogue/engines.md`) timing:** `engines.md` places `gas_turbine` in Phase 7B
+3. **Gas turbines (`gas_turbine`, `docs/catalogue/engines.md`) timing:** `engines.md` places `gas_turbine` in Phase 7 B (catalogue priority B)
    (players' aircraft/helicopters; none of the planned Phase 3–5 ready-builts use one). Confirm deferring the Brayton-
    cycle spool/surge model out of Phase 1e (`kn-engine` keeps a clean trait/slot extension point so `gas_turbine` drops
-   in cleanly later without touching `kn-couple-machines`). *(Recommended: Yes — defer to Phase 7B.)*
+   in cleanly later without touching `kn-couple-machines`). *(Recommended: Yes — defer to Phase 7 B (catalogue priority B).)*
 4. **Diesel runaway & thermal runaway damage destructiveness defaults:** In the default plain-language game layer
    (§24), should catastrophic failures (diesel runaway on failed turbo oil seal, Li-ion thermal runaway fire spreading
    through a vehicle, hydro-lock bending rods) remain fully active by default with clear warning cues, or have a
@@ -333,7 +333,7 @@ Domain-specific references are listed in [`machines-engines.md` §8](machines-en
 [`machines-drivetrain.md` §7](machines-drivetrain.md#7-references) and
 [`machines-storage.md` §7](machines-storage.md#7-references). Cross-cutting solver and standards references:
 
-- Catto, E. (2024). *Solver2D — Soft Step Constraints*. Box2D v3 Technical Note.
+- Catto, E. (2024). *Solver2D* (the soft step solver). Blog post, box2d.org, February 2024.
 - Featherstone, R. (2008). *Rigid Body Dynamics Algorithms*. Springer. ISBN `978-0-387-74314-1`.
 - Ho, C.-W., Ruehli, A. E., & Brennan, P. A. (1975). The modified nodal approach to network analysis. *IEEE Trans. Circuits Syst.* 22(6), 504–509.
 - IEC 60617 / ISO 1219-1. *Graphical symbols for diagrams (electrical) / Fluid power systems and components*.

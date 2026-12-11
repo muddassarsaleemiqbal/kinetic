@@ -134,8 +134,7 @@ primary button. No difficulty setting: the game is real by default, and assists 
   confirms. A failure (disk full) says so plainly with what to do.
 - **Deleting** moves a save to Recently deleted, restorable for 30 days of real time (the one wall-clock use here; it
   never touches the simulation).
-- **Old saves:** until the owner says otherwise there is no backward compatibility (`CLAUDE.md` direction 3; plan §13.1
-  versions saves from the Pickup slice on). A save the build cannot open shows "Made by an older build" with both build
+- **Old saves:** saves are versioned from the Pickup slice on (`PLAN.md` §13.1: formats change freely until the Phase 3 Pickup slice; after it, saves and vehicle files carry a version and are upgraded automatically). Before that slice, a save the build cannot open shows "Made by an older build" with both build
   stamps, never a crash.
 
 ### 3.4 Settings

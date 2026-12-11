@@ -243,7 +243,7 @@ show their real states, and selecting a symbol selects the part in 3D and the re
 | Sankey | SVG and CSV of the flows and losses with the window | |
 | Bill of materials | CSV with ratings | Shared with the builder |
 | Stills | PNG through the offscreen harness | Deterministic (`flow-view-runtime.md` §6) |
-| Headless | `kinetic-forge schematic <vehicle> --circuit <name> --out <file>`; `kinetic-forge sankey <vehicle> <scenario> --window 10s` | The same crates, no Bevy |
+| Headless | `kn-forge schematic <vehicle> --circuit <name> --out <file>`; `kn-forge sankey <vehicle> <scenario> --window 10s` | The same crates, no Bevy |
 
 ---
 
