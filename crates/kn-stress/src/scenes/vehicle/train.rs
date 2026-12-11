@@ -1,5 +1,6 @@
 //! The road train: wagons of a chassis plate of 70 × 19 welded steel parts on four wheels of 15 welded parts each,
-//! drawn by its first wagon. Each rigid group is one body with its parts' mass and composite inertia; every step
+//! in rows of 72 wagons side by side (one row a unit of scale, so every row stands on the ground), each row drawn by
+//! its first wagon. Each rigid group is one body with its parts' mass and composite inertia; every step
 //! each awake group's welds' loads are solved as a frame from the loads on its body (`groups`), and counted past
 //! steel's ultimate strength (they break nothing yet; see `Train::control`). At 2 s a part is deleted from the first
 //! wagon (an edit); at 3 s the welds across the eleventh wagon's rear end break, so its last four columns come away
@@ -25,8 +26,10 @@ const RIM: usize = 15;
 /// A part: a 0.1 m steel cube, 7.85 kg; its welds 60 mm square.
 const PART_MASS: f64 = 7.85;
 const WELD_SIDE: f64 = 0.06;
-/// The gap between wagons (m), the wheel's radius and width (m), and the pull on the first wagon (N).
+/// The gap between wagons (m), the spacing of the rows (m; a wagon is 2.5 m across its wheels), the wheel's radius
+/// and width (m), and the pull on each row's first wagon (N).
 const GAP: f64 = 0.5;
+const ROW_SPACING: f64 = 4.0;
 const WHEEL: (f64, f64) = (0.5, 0.3);
 const PULL: f64 = 40_000.0;
 /// The collision group of the train's bodies.
@@ -34,6 +37,9 @@ const GROUP: u32 = 0x7EA1;
 /// Bodies solved together on one frame: eight sides make a 64-byte line of each unknown's values, and the 72
 /// chassis at scale 1 make nine batches, about one a core.
 const BATCH: usize = 8;
+
+/// Bodies a wagon is made of: its chassis and four wheels.
+const PER_WAGON: usize = 5;
 
 /// A body's welds to solve: its frame, the loads at the frame's nodes, its turning rate and gravity, body frame.
 type Case = (usize, Vec<Load>, DVec3, DVec3);
@@ -65,6 +71,8 @@ pub(crate) struct Train {
     over: usize,
     worst: f64,
     pieces: usize,
+    /// Rows, each drawn by its first wagon: bodies `0`, `WAGONS × PER_WAGON`, and so on.
+    leads: usize,
     events: [bool; 2],
     /// The first wagon's chassis part deleted by the edit, and the eleventh wagon's chassis's first part.
     marks: (usize, usize),
@@ -73,6 +81,11 @@ pub(crate) struct Train {
 /// `n` as a float.
 fn real(n: usize) -> f64 {
     f64::from(u32::try_from(n).unwrap_or(u32::MAX))
+}
+
+/// Whether body `b` is the lead wagon of one of the train's `leads` rows (pieces that came away come after them).
+fn is_lead(b: usize, leads: usize) -> bool {
+    b.is_multiple_of(WAGONS * PER_WAGON) && b < leads * WAGONS * PER_WAGON
 }
 
 /// Adds a weld between parts `a` and `b`.
@@ -127,7 +140,9 @@ impl Train {
         (specs, welds, adjacent)
     }
 
-    /// Builds a train of `k` × 72 wagons at `origin` into `stage`.
+    /// Builds a train of `k` rows of 72 wagons into `stage`, the first row's lead wagon at `origin` and the rest
+    /// behind it along −x, each further row `ROW_SPACING` along −z. (One row of `k` × 72 wagons ran 1,080 m at
+    /// `k` = 2, past the 2 km ground's edge, and its last wagons hung off it.)
     pub(crate) fn add(stage: &mut Stage, k: u32, origin: DVec3) -> Option<Self> {
         let wagons = WAGONS * usize::try_from(k.max(1)).unwrap_or(1);
         let (specs, welds, adjacent) = Self::lay(wagons);
@@ -140,12 +155,17 @@ impl Train {
         let mut previous: Option<(BodyId, f64)> = None;
         let length = real(COLUMNS) * PITCH;
         for w in 0..wagons {
-            let x0 = origin.x - real(w) * (length + GAP);
-            let at = DVec3::new(x0, origin.y + WHEEL.0 * 2.0, origin.z);
+            let (row, place) = (w / WAGONS, w % WAGONS);
+            if place == 0 {
+                previous = None;
+            }
+            let x0 = origin.x - real(place) * (length + GAP);
+            let z = origin.z - real(row) * ROW_SPACING;
+            let at = DVec3::new(x0, origin.y + WHEEL.0 * 2.0, z);
             let chassis = rig.part(cuboid(length, PITCH, real(ROWS) * PITCH), Material::STEEL, at, along(DVec3::X));
             ids.push(chassis);
             for (dx, dz) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
-                let centre = DVec3::new(x0 + dx * (length / 2.0 - 0.7), origin.y + WHEEL.0, origin.z + dz * 1.1);
+                let centre = DVec3::new(x0 + dx * (length / 2.0 - 0.7), origin.y + WHEEL.0, z + dz * 1.1);
                 let id = rig.part(cylinder(WHEEL.0, WHEEL.1), Material::STEEL, centre, along(DVec3::Z));
                 rig.joint(JointKind::Hinge { limits: None }, chassis, id, centre, DVec3::Z)?;
                 ids.push(id);
@@ -164,6 +184,7 @@ impl Train {
             welds,
             adjacent,
             bodies: Vec::with_capacity(groups.len()),
+            leads: wagons / WAGONS,
             frames: Frames::default(),
             joints,
             times: [grouped, 0.0, 0.0],
@@ -236,11 +257,11 @@ impl Train {
     }
 
     /// Every awake body's welds' loads, solved as frames from the loads on the bodies, and steel's ultimate
-    /// strength's share each takes: the count past it and the largest. `pull` is the force on the lead wagon.
+    /// strength's share each takes: the count past it and the largest. `pull` is the force on each row's lead wagon.
     fn weld_loads(&mut self, stage: &Stage, pull: DVec3) {
         let world = &stage.world;
         let g = world.settings().gravity;
-        let frames = &self.frames;
+        let (frames, leads) = (&self.frames, self.leads);
         let mut work: Vec<Case> = self
             .bodies
             .par_iter()
@@ -253,7 +274,7 @@ impl Train {
                     return None;
                 }
                 world.body_loads(b.id, read);
-                if k == 0 {
+                if is_lead(k, leads) {
                     read.push(BodyLoad { at: pose.position, force: pull, moment: DVec3::ZERO });
                 }
                 let turn = pose.rotation.inverse();
@@ -335,10 +356,12 @@ impl Part for Train {
             let ms = self.resplit(stage, b, step);
             self.times[2] = kn_math::det::max(self.times[2], ms);
         }
-        if let Some(lead) = self.bodies.first().map(|b| b.id)
-            && let Some(p) = stage.world.pose(lead)
-        {
-            stage.world.apply_force(lead, pull, p.position);
+        for row in 0..self.leads {
+            if let Some(lead) = self.bodies.get(row * WAGONS * PER_WAGON).map(|b| b.id)
+                && let Some(p) = stage.world.pose(lead)
+            {
+                stage.world.apply_force(lead, pull, p.position);
+            }
         }
         false
     }

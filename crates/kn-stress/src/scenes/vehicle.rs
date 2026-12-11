@@ -14,7 +14,7 @@ use crate::composite::{Composite, Part};
 use crate::scenes::{harness, hydraulics};
 use crate::{DT_COUPLED, Stage};
 
-/// Scene I at scale `k`: `k` times the wagons, hydraulics and harness.
+/// Scene I at scale `k`: `k` rows of wagons, `k` times the hydraulics and harness.
 #[must_use]
 pub fn scene(k: u32, seed: u64) -> Composite {
     let mut stage = Stage::new(crate::scenes::machine::coupled_world(), DT_COUPLED);
