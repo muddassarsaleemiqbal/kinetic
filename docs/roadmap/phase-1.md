@@ -33,9 +33,10 @@ Phase 1 total: **about 105–215 agent-days** (3.5 to 7 months at the current pa
 - **Done when:** A, B (fleet and pickups), F, G and I meet `PLAN.md` §17.3 at ×1 (or the scope the owner sets at
   checkpoint CP-1), grow at most linearly to ×8, and #33, #34, #35, #39, #40 and #57 are closed.
 - **Size:** XL, **10–30 agent-days**. Research, not construction: the fleet is about 800 times its budget, and island
-  parallelism alone gives at most about 8 times on ten cores. A scene A of 1,000 bodies in 0.25 ms a step needs about
-  a quarter of a microsecond per body per step, all included. That may sit at the edge of what any CPU solver does at
-  240 Hz, which is why SP-1 comes first.
+  parallelism alone gives at most about 8 times on ten cores. Scene A is two tiers since 2026-12-12 (`PLAN.md` §17.3):
+  A, about 250 dynamic bodies at ≤ 2 ms a frame, and A-monster, about 1,000 at ≤ 5 ms, about 1.25 µs per body per
+  step, all included. The spikes measured 0.359 ms a step for 250 bodies and 1.22 ms for 994, physics alone
+  (`docs/research/spikes/a250-RESULTS.md`, `a1000-RESULTS.md`); the earlier 0.25 ms a step for 1,000 bodies is retired.
 - **Owner can try:** `--lab stress`, scenes 1–9, the panel's lines going green.
 
 ### 1.02 Solver correctness

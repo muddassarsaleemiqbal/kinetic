@@ -235,6 +235,11 @@ Kept from the first game, because they worked:
 | Boot to driving | not measured | under 10 s |
 | Memory | not budgeted | under 6 GB at High, leaving the rest of the Mac's 16 GB free |
 
+**Vehicles near the player** (decisions §27): the 100 are vehicles simulated around the player across the level-of-detail
+tiers, not all at full detail. `design/lod.md` is the single source for the full-detail count: at most 4 pinned, then
+by priority within the budget, about 8–12 pickup-class or 5–10 machine-class vehicles in a dense scene, more when it
+is sparse.
+
 The speed comes from architecture, not tuning:
 - **Instancing:** parametric catalogue parts share meshes, so the renderer instances them.
 - **Simulation detail:** each vehicle is simulated at a level of detail matched to its distance.
@@ -275,6 +280,10 @@ Every subsystem is validated against published data within a stated tolerance:
 
 The visual target is photographic plausibility at dawn, noon, dusk, night, rain, snow and fog. Side-by-side
 comparison with reference photographs of the same kind of scene is part of review.
+
+**By chip** (decisions §27, the parent agent under the owner's delegation, 2026-12-12): on the base M4, 60 fps at High
+with MetalFX from 77–85 % gives about the look of the last console generation; on an M4 Pro or Max, Ultra is
+photographic; photo mode is photographic on every chip (`design/rendering.md`).
 
 ---
 
@@ -1106,8 +1115,11 @@ extra target, measured in `just stress` as its own tier.
 
 They are built in code as benches and as an in-game **stress lab**, where the performance overlay shows each budget
 live. They are deliberately bigger than anything we plan to ship:
-1. **One monster machine:** a crane-scale articulated machine with about 1,000 bodies and 1,200 joints of real
-   machine, including loops, every body and joint with a physical reason, plus its ropes as ropes (decisions §23):
+1. **One machine, in two tiers** (decisions §26–§27): scene **A** is a realistic big machine of about **250 dynamic
+   bodies** (a welded group counts as one), at most 30 working cylinders and 10 winches, with real ropes and real
+   hydraulic networks; **A-monster** is the same machine family grown to about **1,000 dynamic bodies** and 1,200
+   joints. Both are crane-scale articulated machines of real machine, including loops, every body and joint with a
+   physical reason, plus their ropes as ropes (decisions §23):
    - a carrier on hydropneumatic axle lines and outriggers, a six-section telescopic boom and a slewing ring;
    - a hoist rope over the boom-tip sheave with hook block and a slung load: since round 7 a rope of straight spans
      between its drum, sheave and hook (`kn-rope`, decisions §22), whose spans do not count toward the bodies;
@@ -1132,9 +1144,22 @@ live. They are deliberately bigger than anything we plan to ship:
 They are measured on the owner's Mac (M4, 16 GB), in the installed build, with the machine's load stated. Simulation
 time is per rendered frame at 60 fps, all substeps included. It leaves the renderer the rest of the 16.7 ms frame.
 
+**What a budget means** (decisions §27, the parent agent under the owner's delegation, 2026-12-12):
+- **In-game wall time.** A budget is wall time on the simulation thread and its pools, measured under the
+  **background-load harness**, which stands in for the render thread, audio and streaming as the game runs them.
+  With the frame's thread plan the simulation has about **4.0 P-units**, so a budget of *t* ms is **work ≤ 4.0 *t*
+  P-core-ms**: the 8 ms frame is work ≤ 32 P-core-ms plus a **serial chain ≤ 6 ms** (12 ms worst: work ≤ 48, chain
+  ≤ 8). The gate also reports each scene's idle-bench number beside it, for comparison only.
+- **One substep at 240 Hz** is the basis of every budget: four steps a frame. Moving the core's default from four
+  substeps to one, wherever the accuracy tests hold, is a core-round item (the spikes ran one substep with every
+  accuracy test passing).
+- **Work units:** 1 WU = 1 P-core µs of work. The level-of-detail manager's cap is about 32,000 WU on the base M4, a
+  constant per chip and quality setting, never measured time (`design/lod.md` §3.3).
+
 | Scene | Average | Worst |
 |---|---|---|
-| One monster machine | ≤ 1.0 ms | ≤ 2 ms |
+| A: one machine, about 250 dynamic bodies, ≤ 30 cylinders, ≤ 10 winches, real ropes and hydraulics | ≤ 2 ms | ≤ 4 ms |
+| A-monster: the same family, about 1,000 dynamic bodies (a stress tier) | ≤ 5 ms | ≤ 10 ms |
 | 20 monster machines, or 100 pickup-scale vehicles | ≤ 6 ms | ≤ 9 ms |
 | 10,000-node DC harness, switching | ≤ 0.5 ms a step | no frame over 16.7 ms on a switch or a blown fuse |
 | 5,000-bus AC grid, with a fault | ≤ 1 ms a step | no frame over 16.7 ms when a breaker trips |
@@ -1145,6 +1170,13 @@ time is per rendered frame at 60 fps, all substeps included. It leaves the rende
 
 **Scaling:** each scene is also measured at 1×, 2×, 4× and 8× its size. The cost must grow close to linearly, so a
 creation twice as big costs about twice as much, never four times.
+
+**Evidence for scene A's tiers** (decisions §26–§27): a realistic 250-dynamic-body crane ran 0.359 ms a step of physics
+alone on Spike R's core, about 1.43 ms a frame before ropes and networks, on one thread or ten
+(`docs/research/spikes/a250-RESULTS.md`); a 994-dynamic-body, 30-loop machine ran 1.22 ms a step, 4.9 ms a frame, with
+no gain from ten threads (`spikes/a1000-RESULTS.md`); a crane's hydraulics are about 0.12–0.15 ms a step
+(`spikes/net-RESULTS.md`, `spikes/net2-RESULTS.md`). The worst columns keep the old two-to-one ratio. The owner's 100×
+bar (17.1a) and every other budget above are unchanged.
 
 ### 17.4 No bugs remain
 
@@ -1878,6 +1910,8 @@ How it feels in the hands is part of the physics bar, not an afterthought:
   vehicle exactly (17.6a).
 - **No stutters:** worst-frame budgets, not averages, in every scene. Streaming, spawning, saving and shader
   compilation happen off the frame; shaders are compiled ahead of time.
+- **Measured as the game runs:** every budget is in-game wall time under the background-load harness (17.3), with the
+  simulation on its own thread and one QoS thread plan; an idle-bench figure is reported beside it, never instead.
 - **The bar:** the soak test (17.4), plus the agent player's long sessions, with zero crashes and no frame over
   budget.
 
