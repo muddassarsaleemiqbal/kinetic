@@ -3,9 +3,12 @@
 //! A mast of 20 steel boxes (0.4 m square, 1 m tall) carries, at each of its 20 levels, four cantilever arms of 24
 //! members (0.25 m long, 80 mm square), every joint a weld that holds a member: the mast's welds 0.4 m square, the
 //! arms' 50 mm square, steel (ultimate 400 MPa), breaking where the solver's own joint load passes it by von Mises'
-//! criterion (`kn-structure`). Each arm's tip is pulled down by a force growing from 1 s at its own seeded rate
-//! (50 to 250 N/s), so welds start to fail near the arms' roots within seconds and the falling arms strike those
-//! below. The world steps at 60 Hz with four substeps. Scale `k` sets `k` masts side by side.
+//! criterion (`kn-structure`). From each arm's tip hangs a bucket on a rope, [`ROPE`] long, filling with water from
+//! 1 s at its own seeded rate (50 to 250 N/s), so welds start to fail near the arms' roots within seconds and the
+//! falling arms strike those below. A bucket that reaches the ground rests on it and no longer pulls its tip. (The
+//! pull once grew without end, pressing each fallen tip into the ground with up to 5.8 kN, fifty times its arm
+//! piece's weight: the pile under it never came to rest, `docs/decisions.md`, §25.) The world steps at 60 Hz with four
+//! substeps. Scale `k` sets `k` masts side by side.
 
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, JointDesc, JointKind, Material, Member, Pose, Section, Shape, World};
@@ -24,6 +27,8 @@ const MEMBERS: u32 = 24;
 const PITCH: f64 = 0.25;
 const DEPTH: f64 = 0.08;
 const WELD: f64 = 0.05;
+/// The rope and bucket below each tip, m: the bucket rests on the ground once its tip is lower than this.
+const ROPE: f64 = 1.0;
 
 /// The structure as a part: each arm's tip and how fast its load grows (N/s).
 struct Collapse {
@@ -90,8 +95,11 @@ fn mast(world: &mut World, rng: &mut Rng, x: f64, out: &mut Collapse) -> Option<
 impl Part for Collapse {
     fn control(&mut self, stage: &mut Stage, t: f64, _: u64) -> bool {
         let grow = kn_math::det::max(t - 1.0, 0.0);
+        if grow <= 0.0 {
+            return false;
+        }
         for &(tip, rate) in &self.tips {
-            if let Some(p) = stage.world.pose(tip) {
+            if let Some(p) = stage.world.pose(tip).filter(|p| p.position.y > ROPE) {
                 stage.world.apply_force(tip, DVec3::new(0.0, -rate * grow, 0.0), p.position);
             }
         }
