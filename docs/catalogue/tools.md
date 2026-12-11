@@ -195,3 +195,51 @@ parent's card (README, "Service inserts"), and the one a person fits on foot may
 - **Use:** plugged in by the person; read on screen.
 - **Vehicles:** W workshops; carried in PU, SUV, CR, EX, HE.
 - **Phase:** 6 A.
+
+### `shovel`: shovel and spade
+
+- **Covers:** round-point digging shovels, square-mouth shovels for loose material, garden and drainage spades,
+  trenching shovels, and snow shovels; the hand tool for tight spots a machine cannot reach (around services, under
+  a stuck vehicle, the last trim of a trench).
+- **Parameters:** blade (shape; width 0.15 to 0.30 m; length; tread on the top edge for the boot); shaft (0.7 to
+  1.5 m) and grip (D-grip or long shaft); material (steel blade on an ash or fibreglass shaft; aluminium or polymer
+  for snow).
+- **Stretch and snap:** none; real sizes.
+- **Presets (5):** round-point shovel, square-mouth shovel, drainage spade, trenching shovel, snow shovel.
+- **Options:** none.
+- **Interfaces:** held in two hands on the shaft and grip; the boot pushes on the blade's tread through ordinary
+  contact.
+- **Simulation:** a real body of about 2 to 2.5 kg whose blade cuts through the terrain's own cutting law (the
+  swept-volume cut and the fundamental earth-moving equation at the blade's width, in the terrain's bank units;
+  `terrain.md` §4.2 E), one swept cut at 60 Hz, pushed by the person's arms and up to their body weight on the
+  tread. The scoop carries the soil the cut actually took as a parcel in the terrain's ledger, so a shovelful's mass is
+  the cut's, never a constant, and it shifts the person's centre of mass; a throw releases it ballistically, mass
+  conserved exactly. Snow shovels work the terrain's deformable snow layer the same way. Effort comes from the
+  joints' power and the person's fatigue (`person-motion-interaction.md` §3.4, `person-physiology-camera.md`).
+  Compacted, frozen or stony ground resists as the cutting law says, so the spade stops where a pick is needed;
+  bedrock and paving are rigid and the blade rings off them.
+- **Look:** in the design language; the blade scuffs bright where it cuts.
+- **Use:** in the person's hands: push, lever, lift and throw.
+- **Vehicles:** carried in PU, CR, EX; W (site stores, workshops).
+- **Phase:** 3 A.
+
+### `pick`: pick and mattock
+
+- **Covers:** pickaxes (a point and a chisel end), mattocks (an adze and a cutter or pick end) for breaking hard,
+  compacted, stony or frozen ground and grubbing roots, and digging bars for levering out stones.
+- **Parameters:** head (2.3 to 4.5 kg; point, chisel, adze or cutter ends); handle (0.9 m, ash or fibreglass);
+  bar length (1.5 to 1.8 m).
+- **Stretch and snap:** none; real sizes.
+- **Presets (4):** pickaxe, mattock, cutter mattock, digging bar.
+- **Options:** none.
+- **Interfaces:** held in two hands on the handle; swung, or levered against a stone.
+- **Simulation:** a real body swung by the person's joints; the head's kinetic energy at impact drives a narrow-tine
+  cut through the terrain's cutting law (`terrain.md` §4.1–4.2: McKyes–Ali side crescents and Godwin & Spoor's narrow-tine critical depth), which loosens
+  bank soil into loose material in the ledger for the `shovel` to lift, cracks frozen ground by its frozen strength,
+  and frees latent boulders and roots as their own bodies (`terrain.md` §3.9). A miss into bedrock or paving rebounds into the hands and costs
+  effort, as it does in life. Effort and fatigue come from the person's joints and physiology
+  (`person-motion-interaction.md` §3.4).
+- **Look:** in the design language; forged heads with real wear on the points.
+- **Use:** in the person's hands: swing, then lever.
+- **Vehicles:** carried in PU, EX; W (site stores).
+- **Phase:** 3 B.
