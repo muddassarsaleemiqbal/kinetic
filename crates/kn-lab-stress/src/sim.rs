@@ -58,7 +58,14 @@ pub(crate) fn spawn_light(mut commands: Commands) {
     ));
 }
 
-/// The keys: a scene by its number, the scale halved or doubled, the scene built again.
+/// The largest scale a scene is built at here. Scene I, the 100,000-part train, steps a frame in about 0.4 s at ×2
+/// and 1.7 s at ×8 (decisions §18) and peaks at 236 MB at ×1 and 301 MB at ×2 headless: ×2 keeps it watchable and
+/// its memory small.
+fn largest(kind: Kind) -> u32 {
+    if matches!(kind, Kind::Vehicle) { 2 } else { 8 }
+}
+
+/// The keys: a scene by its number (`0` the tenth, scene I), the scale halved or doubled, the scene built again.
 pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     let digits = [
         KeyCode::Digit1,
@@ -70,10 +77,12 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         KeyCode::Digit7,
         KeyCode::Digit8,
         KeyCode::Digit9,
+        KeyCode::Digit0,
     ];
     for (key, kind) in digits.iter().zip(Kind::ALL) {
         if keys.just_pressed(*key) {
             lab.kind = kind;
+            lab.scale = lab.scale.min(largest(kind));
             lab.rebuild = true;
         }
     }
@@ -81,7 +90,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
         lab.scale /= 2;
         lab.rebuild = true;
     }
-    if keys.just_pressed(KeyCode::BracketRight) && lab.scale < 8 {
+    if keys.just_pressed(KeyCode::BracketRight) && lab.scale < largest(lab.kind) {
         lab.scale *= 2;
         lab.rebuild = true;
     }
