@@ -9,3 +9,4 @@ pub(crate) mod machine;
 pub(crate) mod parts;
 pub(crate) mod pickups;
 pub(crate) mod pile;
+pub(crate) mod vehicle;

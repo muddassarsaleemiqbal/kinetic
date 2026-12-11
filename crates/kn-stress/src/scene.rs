@@ -53,11 +53,13 @@ pub enum Kind {
     Collapse,
     /// H: 10,000 loose boxes settling.
     Pile,
+    /// I: a 100,000-part vehicle (plan, section 17.1a).
+    Vehicle,
 }
 
 impl Kind {
     /// Every scene, in the plan's order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Machine,
         Self::Fleet,
         Self::Pickups,
@@ -67,6 +69,7 @@ impl Kind {
         Self::Everything,
         Self::Collapse,
         Self::Pile,
+        Self::Vehicle,
     ];
 
     /// Its short name.
@@ -82,6 +85,7 @@ impl Kind {
             Self::Everything => "F-everything",
             Self::Collapse => "G-collapse",
             Self::Pile => "H-pile",
+            Self::Vehicle => "I-vehicle",
         }
     }
 
@@ -110,6 +114,8 @@ impl Kind {
             Self::Everything => Budget { hitch: Some(16.7), every_frame: true, ..frame(8.0, 12.0) },
             Self::Collapse => Budget { worst: None, hitch: Some(33.0), every_frame: true, ..frame(6.0, 0.0) },
             Self::Pile => Budget { per: Per::WorldStep, ..frame(4.0, 8.0) },
+            // Section 17.1a: 8 ms a frame for the 100x size, no frame over 16.7 ms on an edit or a part breaking off.
+            Self::Vehicle => Budget { hitch: Some(16.7), every_frame: true, ..frame(8.0, 16.7) },
         }
     }
 }
@@ -169,5 +175,6 @@ pub fn build(kind: Kind, scale: u32, seed: u64) -> Box<dyn Scene> {
         Kind::Everything => Box::new(crate::scenes::fleet::everything(k, seed)),
         Kind::Collapse => Box::new(crate::scenes::collapse::scene(k, seed)),
         Kind::Pile => Box::new(crate::scenes::pile::scene(k)),
+        Kind::Vehicle => Box::new(crate::scenes::vehicle::scene(k, seed)),
     }
 }

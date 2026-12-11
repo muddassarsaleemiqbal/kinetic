@@ -3,14 +3,14 @@
 //! machine's load and each scene's memory; and the results as JSON in `target/stress.json`.
 //!
 //! `just stress` runs every scene at 1, 2, 4 and 8 times; `just stress c 1,2 240 60` runs scene C at 1 and 2 times
-//! for 240 frames, at most 60 s each. A scale whose estimated memory passes 12 GB is not built; its estimate is
+//! for 240 frames, at most 60 s each. A scale whose estimated memory passes 6 GB is not built; its estimate is
 //! reported instead.
 
 use kn_stress::Kind;
 use kn_stress::bench::{Measure, determinism, measure, resident_mb, verdict};
 
 /// Memory a scale may be estimated to need before it is skipped, MB.
-const MEMORY_LIMIT_MB: f64 = 12_000.0;
+const MEMORY_LIMIT_MB: f64 = 6_000.0;
 
 fn load() -> String {
     std::process::Command::new("sysctl")
