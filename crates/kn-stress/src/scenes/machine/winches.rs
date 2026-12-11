@@ -140,7 +140,8 @@ pub(super) fn hoists(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, shea
 }
 
 /// The hook block under the rope's end and a concrete load on a four-leg chain sling, each leg its links of 22 mm
-/// grade 8 chain, 66 mm a link (EN 818-2; 9.7 kg/m, which a steel capsule of 20 mm radius matches, 9.9 kg/m); the
+/// grade 8 chain, 66 mm a link (EN 818-2; 9.7 kg/m; a steel capsule of 20 mm radius at that pitch is 13.9 kg/m, its
+/// hemispherical caps adding 41 % to its cylinder, so the sling is 43 % heavier than the chain: noted, decisions §25); the
 /// first leg carries the load into the tree, the other three close loops on it. Returns the hook and the mass hung from the
 /// rope, kg.
 fn hook_and_load(rig: &mut Rig<'_>, end: DVec3) -> Option<(BodyId, f64)> {
@@ -155,7 +156,7 @@ fn hook_and_load(rig: &mut Rig<'_>, end: DVec3) -> Option<(BodyId, f64)> {
     for (x, z) in corners {
         let bottom = load_top + DVec3::new(x, 0.0, z);
         let top = under + DVec3::new(x * 0.1, 0.0, z * 0.1);
-        // Whole links: a leg of 1.2 m is 18.
+        // Whole links: a leg of 1.224 m is 19.
         let count = libm::round((bottom - top).length() / CHAIN_PITCH).clamp(1.0, 100.0);
         let pitch = (bottom - top).length() / count;
         link = crate::rig::capsule(0.02, pitch);

@@ -737,12 +737,16 @@ fn a_spinning_member_striking_the_ground_gains_no_energy() {
         0.5 * m * v.length_squared() + 0.5 * (inertia * w_body * w_body).element_sum() + m * 9.806_65 * y
     };
     let before = energy(desc.velocity, rot.inverse() * desc.angular_velocity, desc.pose.position.y);
-    let mut most = before;
+    let (mut most, mut change, mut lowest) = (before, 0.0_f64, f64::INFINITY);
     for _ in 0..15 {
         w.step();
         let p = w.pose(body).unwrap();
         let (v, om) = w.velocity(body).unwrap();
         most = most.max(energy(v, p.rotation.inverse() * om, p.position.y));
+        change = change.max((v - desc.velocity).length());
+        lowest = lowest.min(p.position.y);
     }
+    // It did strike (the review of round 8: the test passed whether or not it hit the ground) and did not pass through.
+    assert!(change > 1.0 && lowest >= 0.0, "no strike: its velocity changed {change} m/s, lowest at {lowest} m");
     assert!(most <= before + 1.0, "{before:.1} J before the strike, {most:.1} J after");
 }

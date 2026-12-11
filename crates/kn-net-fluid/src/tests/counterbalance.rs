@@ -309,8 +309,8 @@ impl Element<f64> for Push {
 
 /// A chamber's oil (0.1 to 0.15 L) behind a counterbalance valve (210 bar, 4.5:1) piloted wide open at 78 to 99 bar
 /// starts 4 to 29 kPa below its line, in the poppet's shut band, then discharges 54 to 65 mL/s into the line (held
-/// at zero through 1.3e-9 to 2.7e-8 m³/(s·Pa)). The poppet must meter it with a drop of a few
-/// kilopascals across its knee, and every step must converge. These five are from a seeded sweep of 5,000 such
+/// at zero through 1.3e-9 to 2.7e-8 m³/(s·Pa)). The poppet must meter it with a drop within its knee (about 10 kPa),
+/// and every step must converge. These five are from a seeded sweep of 5,000 such
 /// starts in which 7 ran Newton's method out of its 100 iterations: a step out of the shut band was limited to two
 /// knee widths, and the tangent there threw it back into the band. Stress scene A (round 8) did the same on a
 /// cylinder retracting at 0.58 mm/s.
@@ -337,7 +337,7 @@ fn a_counterbalance_valve_piloted_open_from_its_shut_band_converges() {
         let push = net.add(Push { node: [chamber], flow: 0.0 });
         let rated = CubicMetersPerSecond::from_liters_per_minute(150.0);
         let (set, poppet) = (Pascals::from_bar(210.0), SquareMeters::new(1.2e-4));
-        net.add(Counterbalance::new([line, chamber, other], set, 4.5, poppet, rated, oil));
+        let valve = net.add(Counterbalance::new([line, chamber, other], set, 4.5, poppet, rated, oil));
         for k in 0..30_u32 {
             if k == 20 {
                 net.get_mut(start).unwrap().conductance = 0.0;
@@ -349,6 +349,12 @@ fn a_counterbalance_valve_piloted_open_from_its_shut_band_converges() {
             }
             net.commit();
         }
+        // It meters the discharge (the round 8 review: only convergence was checked): a drop across the poppet
+        // within its 0.2 bar knee (10.0 to 10.7 kPa in these five), and the discharge through it to 1 %.
+        let drop = net.potential(chamber) - net.potential(line);
+        let out = -net.get(valve).unwrap().flow().value();
+        assert!(drop > 0.0 && drop < 2e4, "case {n}: the poppet drops {drop} Pa");
+        assert!((out - discharge).abs() < 0.01 * discharge, "case {n}: it passes {out} of {discharge} m³/s");
     }
     assert!(unconverged.is_empty(), "unconverged (case, step, iterations): {unconverged:?}");
 }

@@ -47,8 +47,12 @@ fn a_section_moved_to_a_drives_its_actuator_from_the_gallery() {
     let mut valve = SectionalValve::new([n; 6], SquareMeters::new(AREA), SquareMeters::new(CENTRE), HYDRAULIC_OIL);
     valve.command = 1.0;
     let v = [100e5, 0.0, 100e5, 0.0, 50e5, 5e5];
-    for _ in 0..15 {
+    for k in 1..=15 {
         valve.commit(&CTX, &v);
+        // Its stroke time pinned: 60 ms is 14.4 steps (the round 8 review: any stroke from 56 to 62.5 ms passed).
+        if k == 7 {
+            assert!(close(valve.spool(), 7.0 / 14.4, 1e-6), "spool at {} after 7 steps", valve.spool());
+        }
     }
     assert!(close(valve.spool(), 1.0, 1e-12), "spool at {}", valve.spool());
     let f = flows(&valve, v);

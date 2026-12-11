@@ -207,34 +207,41 @@ impl kn_net_core::Element<f64> for Feed {
     }
 }
 
-/// A 0.1 L hose volume drawn into cavitation (a 2 mL cavity at the floor, about −96 kPa), then fed from 100 bar: in
-/// one step the cavity collapses and the oil is pressed to the feed's pressure (Wylie & Streeter, section 8.6). Each
-/// step's solve converges in a few Newton iterations: 6 to 8 for feeds from 1e-13 to 1e-9 m³/(s·Pa) and pressures
-/// from −93 kPa to 100 bar (core stress gate, round 8, where a trapped line's slow climb out of its cavity was
-/// suspected and ruled out).
+/// A 0.1 L hose volume drawn into cavitation (about 2 mL drawn out at the floor, −96 kPa), then fed: in one step the
+/// cavity collapses and the oil is pressed toward the feed's pressure (Wylie & Streeter, section 8.6). Each step's
+/// solve converges in a few Newton iterations, at most 8, for feeds from 1e-13 to 1e-9 m³/(s·Pa) and pressures from
+/// −93 kPa to 100 bar (core stress gate, round 8, where a trapped line's slow climb out of its cavity was suspected
+/// and ruled out; the round 8 review: the test once ran one feed and one pressure).
 #[test]
 fn a_collapsing_cavity_converges_in_a_few_iterations() {
-    let mut net = Network::<f64>::default();
-    let node = net.node(Domain::Hydraulic);
-    net.add(Volume::new(node, CubicMeters::new(1e-4), HYDRAULIC_OIL));
-    let feed = net.add(Feed { node: [node], pressure: -120e3, conductance: 1e-9 });
-    let mut worst = 0;
-    for k in 0..40 {
-        if k == 20 {
-            net.get_mut(feed).unwrap().pressure = 100e5;
-        }
-        let r = net.solve(DT).unwrap();
-        assert!(r.converged, "step {k} did not converge: {r:?}");
-        worst = worst.max(r.iterations);
-        net.commit();
-        if k == 19 {
-            let p = net.potential(node);
-            assert!(p < -90e3 && p > -101_325.0, "drawn to {p} Pa, not into a cavity above vacuum");
+    for conductance in [1e-13, 1e-11, 1e-9] {
+        for fed in [-93e3, 0.0, 100e5] {
+            let mut net = Network::<f64>::default();
+            let node = net.node(Domain::Hydraulic);
+            net.add(Volume::new(node, CubicMeters::new(1e-4), HYDRAULIC_OIL));
+            let feed = net.add(Feed { node: [node], pressure: -120e3, conductance: 1e-9 });
+            let mut worst = 0;
+            for k in 0..40 {
+                if k == 20 {
+                    let f = net.get_mut(feed).unwrap();
+                    (f.pressure, f.conductance) = (fed, conductance);
+                }
+                let r = net.solve(DT).unwrap();
+                assert!(r.converged, "{conductance} to {fed} Pa: step {k} did not converge: {r:?}");
+                worst = worst.max(r.iterations);
+                net.commit();
+                if k == 19 {
+                    let p = net.potential(node);
+                    assert!(p < -90e3 && p > -101_325.0, "drawn to {p} Pa, not into a cavity above vacuum");
+                }
+            }
+            if conductance == 1e-9 && fed == 100e5 {
+                let p = net.potential(node);
+                assert!(close(p, 100e5, 1e-3), "fed to {p} Pa");
+            }
+            assert!(worst <= 8, "{conductance} to {fed} Pa: a step took {worst} Newton iterations");
         }
     }
-    let p = net.potential(node);
-    assert!(close(p, 100e5, 1e-3), "fed to {p} Pa");
-    assert!(worst <= 8, "a step took {worst} Newton iterations");
 }
 
 /// A step of no length, or of a length that is not finite, is refused, and the commit after it advances nothing: the
