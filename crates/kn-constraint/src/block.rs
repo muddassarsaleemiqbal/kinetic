@@ -50,17 +50,8 @@ impl Part<'_> {
     /// Groups the joint rows (the first `count`) into blocks joined by the trees' branches they share
     /// (`branch.rs`) and builds each block's `A`.
     pub(crate) fn joint_blocks(&mut self, rows: &[Row], count: usize) -> Vec<Block> {
-        // Union-find over rows through the keys they stand on.
-        let mut owner: Vec<usize> = (0..count).collect();
-        let find = |owner: &mut Vec<usize>, mut i: usize| {
-            while let Some(&p) = owner.get(i) {
-                if p == i {
-                    break;
-                }
-                i = p;
-            }
-            i
-        };
+        // Sets of rows through the keys they stand on.
+        let mut owner = kn_math::UnionFind::new(count);
         let mut cache = std::collections::BTreeMap::new();
         let mut first_row_of_key = std::collections::BTreeMap::new();
         for (i, row) in rows.iter().take(count).enumerate() {
@@ -70,19 +61,14 @@ impl Part<'_> {
                         first_row_of_key.insert(key, i);
                     }
                     Some(other) => {
-                        let (ra, rb) = (find(&mut owner, i), find(&mut owner, other));
-                        let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
-                        if let Some(slot) = owner.get_mut(hi) {
-                            *slot = lo;
-                        }
+                        owner.join(i, other);
                     }
                 }
             }
         }
         let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
         for i in 0..count {
-            let root = find(&mut owner, i);
-            groups.entry(root).or_default().push(i);
+            groups.entry(owner.find(i)).or_default().push(i);
         }
         groups.into_values().map(|members| self.block_matrix(rows, members)).collect()
     }

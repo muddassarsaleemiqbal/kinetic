@@ -7,39 +7,10 @@ use rayon::prelude::*;
 use super::World;
 use kn_articulation::JointPlace;
 
-/// Union-find over tree indices.
-struct Sets(Vec<usize>);
-
-impl Sets {
-    fn find(&mut self, mut i: usize) -> usize {
-        while let Some(&p) = self.0.get(i) {
-            if p == i {
-                break;
-            }
-            // Path halving.
-            let grand = self.0.get(p).copied().unwrap_or(p);
-            if let Some(slot) = self.0.get_mut(i) {
-                *slot = grand;
-            }
-            i = grand;
-        }
-        i
-    }
-
-    fn join(&mut self, a: usize, b: usize) {
-        let (ra, rb) = (self.find(a), self.find(b));
-        // The lower index is the root, so the result does not depend on the order of joins.
-        let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
-        if let Some(slot) = self.0.get_mut(hi) {
-            *slot = lo;
-        }
-    }
-}
-
 impl World {
     /// Each tree's island, named by its lowest tree index.
     pub(crate) fn islands(&self) -> Vec<usize> {
-        let mut sets = Sets((0..self.trees.len()).collect());
+        let mut sets = kn_math::UnionFind::new(self.trees.len());
         for c in &self.couplings {
             let trees: Vec<usize> = c
                 .terms

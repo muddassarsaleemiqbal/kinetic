@@ -40,32 +40,8 @@ pub(crate) struct Islands {
     pub(crate) rows: Vec<Vec<Row>>,
     /// Each part's joint blocks for the substep.
     pub(crate) blocks: Vec<Vec<Block>>,
-    /// Union-find parents, by tree (kept for its storage).
-    root: Vec<u32>,
-}
-
-/// The root of `i` in the union-find `root`, halving the path as it goes.
-fn find(root: &mut [u32], mut i: u32) -> u32 {
-    loop {
-        let Some(p) = usize::try_from(i).ok().and_then(|k| root.get(k)).copied() else { return i };
-        if p == i {
-            return i;
-        }
-        let gp = usize::try_from(p).ok().and_then(|k| root.get(k)).copied().unwrap_or(p);
-        if let Some(slot) = usize::try_from(i).ok().and_then(|k| root.get_mut(k)) {
-            *slot = gp;
-        }
-        i = gp;
-    }
-}
-
-/// Joins `a` and `b` in the union-find `root`, under the lower root.
-fn union(root: &mut [u32], a: u32, b: u32) {
-    let (ra, rb) = (find(root, a), find(root, b));
-    let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
-    if let Some(slot) = usize::try_from(hi).ok().and_then(|k| root.get_mut(k)) {
-        *slot = lo;
-    }
+    /// The trees' sets (kept for its storage).
+    root: kn_math::UnionFind,
 }
 
 impl Scene<'_> {
@@ -143,9 +119,10 @@ impl Scene<'_> {
     pub(crate) fn find_islands(&mut self) {
         let mut islands = core::mem::take(&mut self.lone.islands);
         let n = self.trees.len();
-        let Ok(n32) = u32::try_from(n) else { return };
-        islands.root.clear();
-        islands.root.extend(0..n32);
+        if u32::try_from(n).is_err() {
+            return;
+        }
+        islands.root.reset(n);
         let members = self.members();
         let mut touched = vec![false; n];
         let mut buf = Vec::new();
@@ -157,8 +134,9 @@ impl Scene<'_> {
                 }
             }
             if let Some((&first, rest)) = buf.split_first() {
+                let index = |t: u32| usize::try_from(t).unwrap_or(usize::MAX);
                 for &t in rest {
-                    union(&mut islands.root, first, t);
+                    islands.root.join(index(first), index(t));
                 }
             }
         }
@@ -171,9 +149,7 @@ impl Scene<'_> {
             if !on {
                 continue;
             }
-            let Ok(t32) = u32::try_from(t) else { continue };
-            let r = find(&mut islands.root, t32);
-            let Some(p) = usize::try_from(r).ok().and_then(|k| part_of_root.get_mut(k)) else { continue };
+            let Some(p) = part_of_root.get_mut(islands.root.find(t)) else { continue };
             if *p == NO_PART {
                 *p = u32::try_from(counts.len()).unwrap_or(NO_PART);
                 counts.push(0);

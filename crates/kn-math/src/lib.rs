@@ -4,6 +4,7 @@
 //!   so every trigonometric call inside glam goes through pure-Rust `libm` and gives the same bits on every platform.
 //! - [`rotation_vector`], [`angle_about`]: quaternion logarithms that stay finite near the identity.
 //! - [`Complex`]: complex numbers for AC phasors.
+//! - [`UnionFind`]: disjoint sets named by their lowest member, for islands, groups and components.
 //! - [`profile`]: the phase timer and work counts, compiled in only with the `profile` feature.
 //! - [`det`]: deterministic scalar functions for simulation code. Use these, never the `f64` inherent methods, which
 //!   call each platform's own maths library.
@@ -14,8 +15,10 @@ mod complex;
 pub mod det;
 pub mod profile;
 mod rotation;
+mod sets;
 
 pub use complex::Complex;
 pub use rotation::{angle_about, rotation_vector};
+pub use sets::UnionFind;
 
 pub use glam::{DMat3, DQuat, DVec3};

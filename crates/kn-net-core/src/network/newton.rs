@@ -7,22 +7,6 @@ use super::{Network, Report};
 use crate::Scalar;
 use kn_sparse::SolveError;
 
-/// The root of `i`'s set, halving the path as it goes (Tarjan & van Leeuwen, *Worst-case analysis of set union
-/// algorithms*, J. ACM 31(2), 1984).
-fn root(parent: &mut [usize], mut i: usize) -> usize {
-    while let Some(&p) = parent.get(i) {
-        if p == i {
-            break;
-        }
-        let grand = parent.get(p).copied().unwrap_or(p);
-        if let Some(slot) = parent.get_mut(i) {
-            *slot = grand;
-        }
-        i = grand;
-    }
-    i
-}
-
 impl<S: Scalar> Network<S> {
     /// The components and their symbolic factorisations for the present topology, built if missing. Returns
     /// whether they were rebuilt.
@@ -31,19 +15,12 @@ impl<S: Scalar> Network<S> {
             return false;
         }
         let count = self.domains.len();
-        let mut parent: Vec<usize> = (0..count).collect();
+        let mut sets = kn_math::UnionFind::new(count);
         for e in &self.elements {
-            let mut first = None;
-            for t in e.terminals().iter().filter(|t| t.0 != 0) {
-                let r = root(&mut parent, t.0);
-                match first {
-                    None => first = Some(r),
-                    Some(f) if f != r => {
-                        if let Some(slot) = parent.get_mut(r) {
-                            *slot = f;
-                        }
-                    }
-                    Some(_) => {}
+            let mut terminals = e.terminals().iter().filter(|t| t.0 != 0);
+            if let Some(first) = terminals.next() {
+                for t in terminals {
+                    sets.join(first.0, t.0);
                 }
             }
         }
@@ -52,7 +29,7 @@ impl<S: Scalar> Network<S> {
         let mut nodes: Vec<Vec<usize>> = Vec::new();
         let mut local = vec![0; count];
         for n in 1..count {
-            let r = root(&mut parent, n);
+            let r = sets.find(n);
             let Some(&known) = index.get(r) else { continue };
             let c = if known == usize::MAX {
                 nodes.push(Vec::new());
@@ -78,7 +55,7 @@ impl<S: Scalar> Network<S> {
             .enumerate()
             .map(|(g, e)| {
                 let first = e.terminals().iter().find(|t| t.0 != 0);
-                let c = first.and_then(|t| index.get(root(&mut parent, t.0)).copied()).unwrap_or(usize::MAX);
+                let c = first.and_then(|t| index.get(sets.find(t.0)).copied()).unwrap_or(usize::MAX);
                 if let Some(list) = elements.get_mut(c) {
                     list.push(g);
                 }

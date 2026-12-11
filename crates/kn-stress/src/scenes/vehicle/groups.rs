@@ -38,26 +38,11 @@ pub(super) struct Group {
     pub(super) centre: DVec3,
 }
 
-/// The root of `i`'s set, halving the path (Tarjan & van Leeuwen, J. ACM 31(2), 1984).
-fn root(parent: &mut [usize], mut i: usize) -> usize {
-    while let Some(&p) = parent.get(i) {
-        if p == i {
-            break;
-        }
-        let grand = parent.get(p).copied().unwrap_or(p);
-        if let Some(slot) = parent.get_mut(i) {
-            *slot = grand;
-        }
-        i = grand;
-    }
-    i
-}
-
 /// The groups of `parts` (indices into `specs`) joined by the unbroken welds among `welds`, each group's parts in
 /// breadth-first order over the welds from its lowest part. `adjacent` lists each part's welds.
 pub(super) fn split(parts: &[usize], specs: &[PartSpec], welds: &[Weld], adjacent: &[Vec<usize>]) -> Vec<Group> {
     let n = specs.len();
-    let mut parent: Vec<usize> = (0..n).collect();
+    let mut sets = kn_math::UnionFind::new(n);
     let mut member = vec![false; n];
     for &p in parts {
         if let Some(m) = member.get_mut(p) {
@@ -68,13 +53,7 @@ pub(super) fn split(parts: &[usize], specs: &[PartSpec], welds: &[Weld], adjacen
     for &p in parts {
         for w in adjacent.get(p).into_iter().flatten().filter_map(|&w| welds.get(w)) {
             if !w.broken && inside(w.a) && inside(w.b) {
-                let (ra, rb) = (root(&mut parent, w.a), root(&mut parent, w.b));
-                if ra != rb {
-                    let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
-                    if let Some(slot) = parent.get_mut(hi) {
-                        *slot = lo;
-                    }
-                }
+                sets.join(w.a, w.b);
             }
         }
     }
