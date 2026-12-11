@@ -2077,4 +2077,8 @@ not listed was taken as each design recommended, and the owner may override it.
 | Machine loudness | Real relative levels, with an "ear comfort" setting on by default |
 | Catastrophic failures and wear | Real by default with clear warnings, at real rates (12.1, 12.3) |
 | Camera on foot | First person, as 12.3 already decides |
+| Core gate scope (roadmap CP-1) | Scenes A, C, D, E, G, H and I must meet their budgets at full detail before terrain; the fleet scenes B and F are proven at the whole-core gate at the end of Phase 1 with the core's level of detail on, as the game runs them |
+| Agents at once | A second building agent is allowed **from Phase 2**, in areas that do not touch the core (sound, computers, the world's foundations); the core stays one agent at a time. This amends 13.1's "one at a time through phases 0-3" |
+| Rail families | Phase 5, with the other vehicles and machines (this amends 12.5's "Phase 2 ... the rail families") |
+| Fidelity contract | `docs/fidelity.md` signed |
 

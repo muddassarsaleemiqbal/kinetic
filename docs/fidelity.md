@@ -1,6 +1,6 @@
 # The fidelity contract
 
-Status: draft for the owner's sign-off, 2026-12-10 (plan, R4).
+Status: **signed by the owner, 2026-12-11** (plan, R4). Drafted 2026-12-10.
 
 For each system this page states three things:
 - what is simulated;
