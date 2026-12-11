@@ -13,8 +13,6 @@ pub(super) const BOOM_ANGLE: f64 = 0.610_865_238_198_015_2;
 /// Each boom section's length, m, and how far each sticks out of the one below it when retracted.
 const SECTION: f64 = 8.0;
 const STEP_OUT: f64 = 1.0;
-/// The rope's clearance over a drum or sheave, m (its radius and a gap).
-pub(super) const ROPE_CLEAR: f64 = 0.025;
 
 /// The frame's bodies that the other builders hang things on.
 pub(super) struct Frame {
