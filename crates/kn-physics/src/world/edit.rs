@@ -21,11 +21,15 @@ pub struct BodyLoad {
 }
 
 impl World {
-    /// Gives a dynamic body a new mass and principal inertia along its local axes, keeping its pose and motion:
-    /// a rigid group that lost a part. Returns `false` for a static or removed body.
+    /// Gives a dynamic body a new mass and principal inertia along its local axes, keeping its pose and motion,
+    /// and wakes it (its equilibrium has changed): a rigid group that lost a part, a bucket being filled. Returns
+    /// `false` for a static or removed body.
     pub fn set_mass(&mut self, body: BodyId, mass: MassProperties) -> bool {
         let Some(Place::Link { tree, link }) = self.bodies.get(body.0).map(|b| b.place) else { return false };
-        let Some(l) = self.trees.get_mut(tree).and_then(|t| t.links.get_mut(link)) else { return false };
+        let Some(t) = self.trees.get_mut(tree) else { return false };
+        t.asleep = false;
+        t.still_time = 0.0;
+        let Some(l) = t.links.get_mut(link) else { return false };
         let [x, y, z] = mass.inertia.map(kn_units::KilogramMetersSquared::value);
         l.mass = mass.mass.value();
         l.inertia = DVec3::new(x, y, z);

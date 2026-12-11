@@ -202,3 +202,20 @@ fn a_drive_that_is_not_a_number_lets_its_joint_go() {
     assert_eq!(w.refused(), 60);
     assert_eq!(w.faults(), 0);
 }
+
+/// A body asleep on the ground given a new mass wakes: its weight on its contacts has changed (a bucket being
+/// filled). It stayed asleep, holding its old equilibrium under its new weight.
+#[test]
+fn a_sleeping_body_given_a_new_mass_wakes() {
+    let mut w = World::default();
+    ground(&mut w);
+    let cube = Shape::cuboid(DVec3::splat(0.4));
+    let b = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(0.0, 0.201, 0.0)))).unwrap();
+    for _ in 0..120 {
+        w.step();
+    }
+    assert!(w.is_asleep(b), "the box did not fall asleep");
+    let i = KilogramMetersSquared::new(100.0);
+    w.set_mass(b, MassProperties { mass: Kilograms::new(2000.0), inertia: [i; 3], volume: CubicMeters::new(0.064) });
+    assert!(!w.is_asleep(b), "the box slept on under four times its weight");
+}
