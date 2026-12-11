@@ -105,9 +105,16 @@ impl World {
         JointLoad { force: inv * force, moment: inv * moment }
     }
 
-    /// Stresses for joints holding members; members past their ultimate strength break.
+    /// Stresses for joints holding members; of the members past their ultimate strength, the worst of each load path
+    /// breaks, and the rest of that path wait for the next step's solve, which carries the loads by the paths left
+    /// (event to event:
+    /// `docs/research/prevalidate-damage-wear.md` §3.2). Breaking every member past ultimate at once broke those whose
+    /// load path the first break had already cut: a 10-bar welded chain pushed at its tip to 1.5 times its root's
+    /// ultimate lost three welds in one step, where it loses its root's alone; a crack front still runs, a weld a step.
+    /// The worst is the highest utilisation, ties to the lower joint: the same at any thread count.
     pub(crate) fn break_members(&mut self) {
-        let mut broken = Vec::new();
+        // (tree, utilisation, joint) of every member past ultimate.
+        let mut over: Vec<(usize, f64, usize)> = Vec::new();
         for (ji, j) in self.joints.iter_mut().enumerate() {
             if j.place == JointPlace::Broken {
                 continue;
@@ -116,11 +123,41 @@ impl World {
                 let stress = m.section.stress(&j.load, &m.material);
                 j.stress = Some(stress);
                 if stress.utilisation >= 1.0 {
-                    broken.push(ji);
+                    let tree = match j.place {
+                        JointPlace::Tree { tree, .. } => Some(tree),
+                        _ => match self.bodies.get(j.parent).map(|b| b.place) {
+                            Some(kn_body::Place::Link { tree, .. }) => Some(tree),
+                            _ => None,
+                        },
+                    };
+                    over.push((tree.unwrap_or(usize::MAX), stress.utilisation, ji));
                 }
             }
         }
-        for ji in broken {
+        over.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)));
+        let mut cut: Vec<(usize, usize)> = Vec::new();
+        let mut breaking = Vec::new();
+        for &(tree, _, ji) in &over {
+            // In a tree a weld carries what its subtree puts on it: a cut changes the loads on the welds of its path
+            // to the root and inside the part it frees, and no others (tree statics; Featherstone 2008, section 7.3).
+            // A weld on another branch breaks in the same step; one on a cut's path or below it waits for the loads
+            // solved without it. A loop's member waits for any other cut in its tree.
+            let link = match self.joints.get(ji).map(|j| j.place) {
+                Some(JointPlace::Tree { link, .. }) => Some(link),
+                _ => None,
+            };
+            let t = self.trees.get(tree);
+            let related = |a: usize, b: usize| t.is_some_and(|t| t.above(a, b) || t.above(b, a));
+            let free = match link {
+                Some(l) => cut.iter().all(|&(ct, cl)| ct != tree || (cl != usize::MAX && !related(cl, l))),
+                None => cut.iter().all(|&(ct, _)| ct != tree),
+            };
+            if free {
+                cut.push((tree, link.unwrap_or(usize::MAX)));
+                breaking.push(ji);
+            }
+        }
+        for ji in breaking {
             self.break_joint(ji);
         }
     }

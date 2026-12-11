@@ -7,6 +7,7 @@ use crate::*;
 
 mod blocked;
 mod branches;
+mod breaks;
 mod edit;
 mod found;
 mod limits;

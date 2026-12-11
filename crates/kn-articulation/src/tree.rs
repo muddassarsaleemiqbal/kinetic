@@ -366,6 +366,22 @@ impl Tree {
         leaf
     }
 
+    /// Whether link `a` is link `b` or on its path to the root.
+    #[must_use]
+    pub fn above(&self, a: usize, b: usize) -> bool {
+        let mut at = b;
+        for _ in 0..=self.links.len() {
+            if at == a {
+                return true;
+            }
+            match self.links.get(at).map(|l| l.parent) {
+                Some(Parent::Link(p)) => at = p,
+                _ => return false,
+            }
+        }
+        false
+    }
+
     /// A one-link tree for a lone body.
     pub fn single(body: usize, pose: Pose, mass: f64, inertia: DVec3, w: DVec3, v: DVec3) -> Self {
         let link = Link {
