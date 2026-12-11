@@ -33,6 +33,9 @@ impl Scene<'_> {
             return;
         }
         let g = self.settings.gravity;
+        // The geometric stiffness's armature is set for the world's set substep, so it stays the same whatever the
+        // step is split into (`kn-articulation`, `stiff.rs`).
+        let base = self.settings.substep_length(self.settings.substeps).value();
         let statics = self.statics;
         self.hold_forces(h);
         let drives = drives(self.joints);
@@ -49,6 +52,9 @@ impl Scene<'_> {
                 let (drive, damping) = drives.get(&(ti, li)).copied().unwrap_or((0.0, 0.0));
                 l.dyn_.drive = drive;
                 l.dyn_.drive_damping = damping;
+            }
+            if !t.is_lone() {
+                t.set_stiffness_armature(g, base);
             }
             if !t.integrate_free(statics, g, h) {
                 // A singular inertia or a state no longer finite: the tree stops where it started, counted.

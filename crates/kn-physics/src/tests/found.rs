@@ -187,12 +187,13 @@ fn a_chain_sliding_off_a_bar_keeps_its_energy() {
 }
 
 /// A pendulum of two 1 g steel capsules carrying 100 t on their end, laid level and let go at 240 Hz: every body's
-/// motion must stay finite and no tree may fault, and it may gain no energy beyond 1 % of its fall's. The load's
-/// pull on the light links is a transverse stiffness `T r` far past what the explicit Runge-Kutta steps resolve
-/// (they swing at 6e4 rad/s and more). Still failing: it gains megajoules when the light links whip (core stress
-/// gate, the fuzzer); it needs the geometric stiffness integrated implicitly (see its issue).
+/// motion must stay finite and no tree may fault, and over 10 s it may gain no energy beyond 1 % of its fall's. The
+/// load's pull on the light links is a transverse stiffness `T r` far past what the explicit Runge-Kutta steps
+/// resolve (they swing at 6e4 rad/s and more): it gained 1.1e7 J by its 16th step (round 2), and later faulted in its
+/// second.
+/// The geometric stiffness's armature (`kn-articulation`, `stiff.rs`) slows that swing to what a step resolves; at
+/// most 461 J is gained in 10 s, 0.06 % of the fall (issue #42).
 #[test]
-#[ignore = "open: a chain 1e8 lighter than its load gains energy (geometric stiffness needs implicit integration)"]
 fn a_light_chain_holds_a_heavy_load() {
     let settings =
         crate::Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps: 1, ..crate::Settings::default() };
@@ -224,7 +225,7 @@ fn a_light_chain_holds_a_heavy_load() {
     };
     let e0 = energy(&world);
     let fall = 1e5 * 9.80665 * 0.78;
-    for n in 0..120 {
+    for n in 0..2400 {
         world.step();
         let finite = links.iter().all(|&b| world.velocity(b).is_some_and(|(v, w)| v.is_finite() && w.is_finite()));
         assert!(finite && world.faults() == 0, "step {n}: finite {finite}, faults {}", world.faults());

@@ -1,0 +1,79 @@
+//! The armature that keeps a light link under a heavy pull within what the free motion's steps resolve.
+//!
+//! A link pulled at a lever `r` from its own joint by a force `F` swings about that joint as if on a spring of
+//! stiffness `K ≈ |F| r`: the pull's geometric stiffness (Andrews, Teichmann and Kry, "Geometric stiffness for
+//! real-time constrained multibody dynamics", *Computer Graphics Forum* 36(2), 2017). On the link's own inertia
+//! `I` about its joint it swings at `ω = √(K / I)`. A 1 g link under 100 t, or a rope's 1 kg link under 5 t, swings
+//! at `h ω` of 4 to 250 at 240 Hz, where the Runge-Kutta steps are stable only below 2.8 and resolve nothing above 1.
+//!
+//! Andrews et al. make such constraints stable by adding a diagonal, positive approximation of the geometric
+//! stiffness to the mass matrix, scaled by `h²`: the implicit-Euler treatment of that stiffness. Here it is a joint
+//! armature (Featherstone, *Rigid Body Dynamics Algorithms*, 2008, section 9.6) of `max(0, h² K − I)`: a joint
+//! that swings at `h ω ≤ 1` is untouched, and a stiffer one is slowed to `h ω ≈ 1`. That is selective mass scaling
+//! (Olovsson, Simonsson and Unosson, "Selective mass scaling for explicit finite element analyses", *International
+//! Journal for Numerical Methods in Engineering* 63, 2005): inertia added to the modes no step resolves. A light
+//! link's own swing is what it changes; a load swinging on its rope has the load's inertia, beside which the
+//! armature is 1e-4 or less.
+//!
+//! **Constant, so it cannot pump.** `K` is taken from the weight each joint carries, `F = m g` for the mass of the
+//! subtree beyond each child's joint, at that joint's fixed lever in the link, and `h` is the world's set substep,
+//! not the substep or Runge-Kutta step of the moment. So a tree's armature never changes, and its free motion is
+//! the exact flow of one system with a little more inertia, which conserves that system's energy (the Runge-Kutta
+//! steps lose a little of it at `h ω ≈ 1`). Two earlier forms gained energy:
+//! - an armature changed within a substep's stages made the stages integrate different systems (issue #42);
+//! - one taken from each substep's transmitted force rose and fell twice a swing, a pendulum's tension peaking as its
+//!   swing is fastest: each rise lent the armature `½ ΔA q̇²` of energy the bodies then took back, a parametric pump
+//!   that gained 1 % of a 100 t pendulum's fall in 2.3 s.
+//!
+//! A pull above the weight (a pendulum's three times at the bottom of its swing, a snatch) gives `h ω` of √3 and
+//! more, which the Runge-Kutta steps still hold to 2.8 and shorten their steps for.
+
+use kn_math::DVec3;
+
+use crate::joint::JointKind;
+use crate::{Parent, Tree};
+
+impl Tree {
+    /// Sets each link's armature for its joint's geometric stiffness (see the module), for gravity `g` and a free
+    /// motion of the world's set substep `h`. Depends only on the tree's masses and joints, so it is the same for a
+    /// tree from step to step.
+    pub fn set_stiffness_armature(&mut self, g: DVec3, h: f64) {
+        let n = self.links.len();
+        let weight = g.length();
+        let mut subtree: Vec<f64> = self.links.iter().map(|l| l.mass).collect();
+        let mut stiffness = vec![0.0; n];
+        for j in (0..n).rev() {
+            let Some(link) = self.links.get(j) else { continue };
+            let (Parent::Link(p), Some((_, desc))) = (link.parent, link.joint) else { continue };
+            let m = subtree.get(j).copied().unwrap_or(0.0);
+            // The child's joint in its parent's body frame, against the parent's own joint there.
+            let own = self.links.get(p).and_then(|l| l.joint).map_or(DVec3::ZERO, |(_, d)| d.anchor_child);
+            let lever = (desc.anchor_parent - own).length();
+            if let Some(s) = subtree.get_mut(p) {
+                *s += m;
+            }
+            if let Some(s) = stiffness.get_mut(p) {
+                *s += m * weight * lever;
+            }
+        }
+        for (l, k) in self.links.iter_mut().zip(stiffness) {
+            l.dyn_.geometric = match l.joint {
+                Some((_, desc)) if matches!(desc.kind, JointKind::Hinge { .. } | JointKind::Ball) => {
+                    let wanted = h * h * k;
+                    let own = own_inertia(l.mass, l.inertia, desc.anchor_child);
+                    if wanted.is_finite() && wanted > own { wanted - own } else { 0.0 }
+                }
+                _ => 0.0,
+            };
+        }
+    }
+}
+
+/// A link's mean moment of inertia about its joint's anchor `at` (body frame, centre of mass at the origin):
+/// `(tr I_c + 2 m |at|²) / 3`.
+fn own_inertia(mass: f64, principal: DVec3, at: DVec3) -> f64 {
+    (principal.x + principal.y + principal.z + 2.0 * mass * at.length_squared()) / 3.0
+}
+
+#[cfg(test)]
+mod tests;

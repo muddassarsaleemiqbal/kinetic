@@ -110,6 +110,9 @@ pub struct LinkDynamics {
     pub drive: f64,
     /// The drive's fall in force per unit of joint rate, solved implicitly (`docs/decisions.md`, entry 4).
     pub drive_damping: f64,
+    /// The armature for the joint's geometric stiffness (`stiff.rs`): constant for the tree, added whenever a step
+    /// is taken.
+    pub geometric: f64,
     /// `u = τ − Sᵀ pᴬ`.
     pub uu: DVec3,
     /// The link's spatial acceleration.
@@ -155,6 +158,7 @@ impl Default for LinkDynamics {
             armature: 0.0,
             drive: 0.0,
             drive_damping: 0.0,
+            geometric: 0.0,
             uu: DVec3::ZERO,
             a: Sv::ZERO,
             qdd: DVec3::ZERO,
