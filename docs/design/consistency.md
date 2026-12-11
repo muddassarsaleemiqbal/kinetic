@@ -550,6 +550,14 @@ Several designs call their internal stages "Phase N" as well; read those as stag
 
 ## 6. Decisions for the owner
 
+**Settled by the parent agent on 2026-12-11** (the owner said "do whatever you think is best"; the owner may override):
+(1) above 2 ms per vehicle the computers show a warning and their machine's computers tick slower, never silently;
+(2) distant world rings unload if a measurement comes within 10 % of the 5.70 GB cap; (3) `kn-luau` is allowed as one
+audited `unsafe` boundary crate, as PLAN 6.4 (accepted by the owner) intends, on the same terms as the other boundary
+crates; the rebuild's `CLAUDE.md`/`AGENTS.md` is updated in the same commit that adds the crate; (4) the 10,000 mass
+ratio stands (a technical choice, recorded in decisions §19); (5) scene ids stay as they are, always written with
+their design's prefix when cited across designs.
+
 1. **Unlimited computers vs a shared frame.** Computers get 0.40 ms average in the shared frame; a player can place
    thousands. Options: (a) a per-vehicle warning above 2 ms and slower ticks when over the share (deterministic);
    (b) a hard cap on computers per vehicle; (c) no limit, the frame drops. *Recommendation: (a).*
