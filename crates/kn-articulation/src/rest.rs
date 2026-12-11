@@ -7,15 +7,25 @@ use crate::Tree;
 /// A tree whose every point moves slower than this (m/s) for the world's sleep time falls asleep.
 pub const SLEEP_SPEED: f64 = 0.05;
 
+/// How far a link's farthest point may lie from its centre of mass: the half-diagonal of the solid cuboid with its
+/// principal moments. A cuboid of sides `a`, `b`, `c` has `I₁ = m (b² + c²)/12` and its turns (Meriam & Kraige,
+/// *Dynamics*, table D/4), so `a² + b² + c² = 6 (I₁ + I₂ + I₃)/m` and its half-diagonal is `√(1.5 (I₁ + I₂ + I₃)/m)`:
+/// exact for a cuboid and a thin rod, 1.34 times a solid sphere's radius.
+fn reach(mass: f64, inertia: kn_math::DVec3) -> f64 {
+    if mass > 0.0 { kn_math::det::sqrt(1.5 * (inertia.x + inertia.y + inertia.z) / mass) } else { 0.0 }
+}
+
 /// Whether a tree is awake and its fastest point moves at [`SLEEP_SPEED`] or more (`None` if it is asleep or has no
 /// links), and whether the sleep update's island-less pass would change it (a still time to reset, or no links and
-/// awake).
+/// awake). A link's fastest point moves at most its centre's speed and its turn rate times its reach ([`reach`]): the
+/// turn rate alone, read as a speed, held two 80 mm members lying crossed on the ground awake for good at 0.05 rad/s,
+/// their corners moving 6 mm/s.
 pub fn speed(t: &Tree) -> (Option<bool>, bool) {
     let fast = (!t.asleep && !t.links.is_empty()).then(|| {
         t.links
             .iter()
             .enumerate()
-            .map(|(i, l)| t.point_velocity(i, l.pose.position).length() + l.v.ang.length())
+            .map(|(i, l)| t.point_velocity(i, l.pose.position).length() + l.v.ang.length() * reach(l.mass, l.inertia))
             .fold(0.0, kn_math::det::max)
             >= SLEEP_SPEED
     });

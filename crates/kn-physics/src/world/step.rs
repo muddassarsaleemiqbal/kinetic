@@ -26,10 +26,19 @@ impl World {
         phase("narrow", || self.narrow_phase(&pairs));
         // Nothing asleep, nothing to wake: a settling pile is all awake until its islands fall asleep together.
         if self.trees.par_iter().with_min_len(TREE_CHUNK * 4).any(|t| t.asleep) {
-            phase("wake", || {
-                phase("wake.touched", || self.wake_touched());
-                phase("wake.islands", || self.wake_islands());
+            let woke = phase("wake", || {
+                let touched = phase("wake.touched", || self.wake_touched());
+                let islands = phase("wake.islands", || self.wake_islands());
+                touched || islands
             });
+            // A tree just woken had no contacts found: a sleeping body is paired only with an awake one, so its
+            // contacts with the ground and with other sleeping bodies were not looked for. Unfound, it fell freely
+            // for its first step, `g h` into the ground, and the jolt woke its neighbours to do the same: scene G's
+            // fallen pile woke and slept for good.
+            if woke {
+                let pairs = phase("broad", || self.broad_phase());
+                phase("narrow", || self.narrow_phase(&pairs));
+            }
         }
         phase("plan", || {
             phase("plan.lone", || self.scene().plan_lone());
@@ -37,6 +46,9 @@ impl World {
         });
         phase("loops", || self.raise_loop_design());
         self.substeps_now = self.substeps_needed();
+        if kn_math::profile::ENABLED {
+            self.profile_split();
+        }
         phase("substeps", || {
             if self.scene().lone_alone() {
                 let n = self.substeps_now;
@@ -147,6 +159,24 @@ impl World {
         self.substeps_for(fastest)
     }
 
+    /// Hands the step's substeps to the profile, and when the step was split, the tree that split it.
+    fn profile_split(&self) {
+        kn_math::profile::count("world: steps", 1);
+        kn_math::profile::count("world: substeps", u64::try_from(self.substeps_now).unwrap_or(0));
+        if self.substeps_now <= self.settings.substeps.max(1) {
+            return;
+        }
+        let read = self.read_bodies();
+        let fastest = self
+            .trees
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| !t.asleep)
+            .map(|(i, t)| (turning(t, &read), i, t.links.len()))
+            .fold((0.0, 0, 0), |a, b| if b.0 > a.0 { b } else { a });
+        kn_math::profile::count(&format!("world: split by tree {} ({} links)", fastest.1, fastest.2), 1);
+    }
+
     /// Each body, whether a contact, a loop joint or a rope reads its pose within the step.
     fn read_bodies(&self) -> Vec<bool> {
         let mut read = vec![false; self.bodies.len()];
@@ -183,8 +213,9 @@ impl World {
         n
     }
 
-    /// Wakes sleeping trees that an awake, moving body touches, and the neighbours of trees woken last step.
-    fn wake_touched(&mut self) {
+    /// Wakes sleeping trees that an awake, moving body touches, and the neighbours of trees woken last step; whether
+    /// it woke any.
+    fn wake_touched(&mut self) -> bool {
         let world: &Self = self;
         let wake: Vec<usize> = world
             .contacts
@@ -201,12 +232,14 @@ impl World {
                 })
             })
             .collect();
+        let woke = !wake.is_empty();
         for t in wake {
             if let Some(t) = self.trees.get_mut(t) {
                 t.asleep = false;
                 t.still_time = 0.0;
             }
         }
+        woke
     }
 
     pub(crate) fn tree_of(&self, body: usize) -> Option<usize> {
@@ -313,8 +346,8 @@ impl World {
         self.trees_counted = self.trees.len();
     }
 
-    /// Wakes every tree whose island has an awake tree.
-    fn wake_islands(&mut self) {
+    /// Wakes every tree whose island has an awake tree; whether it woke any.
+    fn wake_islands(&mut self) -> bool {
         let islands = self.islands();
         let asleep: Vec<bool> = self.trees.par_iter().with_min_len(TREE_CHUNK * 4).map(|t| t.asleep).collect();
         let mut awake = vec![false; self.trees.len()];
@@ -323,12 +356,20 @@ impl World {
                 *a = true;
             }
         }
-        self.trees.par_iter_mut().zip(&islands).with_min_len(TREE_CHUNK * 4).for_each(|(t, &island)| {
-            if t.asleep && awake.get(island).copied().unwrap_or(false) {
-                t.asleep = false;
-                t.still_time = 0.0;
-            }
-        });
+        // Every tree is visited (a reduction, not `any`, which would stop at the first woken).
+        self.trees
+            .par_iter_mut()
+            .zip(&islands)
+            .with_min_len(TREE_CHUNK * 4)
+            .map(|(t, &island)| {
+                let woken = t.asleep && awake.get(island).copied().unwrap_or(false);
+                if woken {
+                    t.asleep = false;
+                    t.still_time = 0.0;
+                }
+                woken
+            })
+            .reduce(|| false, |a, b| a || b)
     }
 }
 
