@@ -92,6 +92,11 @@ fn a_welded_lattice_swings_as_one_rigid_body() {
         let turn = kn_math::rotation_vector(a.rotation.inverse() * b.rotation).length();
         assert!((a.position - b.position).length() < 1e-9 && turn < 1e-9, "member {k} moved in the lattice");
     }
+    // Rows of their own would carry a share of the members' weight, however rigid the tree holds them.
+    for &(_, _, second, _) in &battens {
+        let load = w.joint_load(second).unwrap();
+        assert!(load.force.length() + load.moment.length() == 0.0, "a loop weld carries {load:?}");
+    }
     assert_eq!(w.faults(), 0);
 }
 
@@ -110,4 +115,43 @@ fn a_loop_weld_holds_once_the_weld_beside_it_breaks() {
     }
     assert!((rel(&w).position - before.position).length() < 1e-3, "the batten fell away");
     assert_eq!(w.faults(), 0);
+}
+
+/// A loop weld that a new weld makes rigid carries nothing from then on (the round 9 review, finding 3). A beam
+/// hinged to a post carries a block through a loop weld to a second block welded to it, a free body; then the beam is
+/// welded to that free body, which grafts it onto the beam's tree, and the loop weld joins two links of one rigid
+/// part, so it has no rows. Its kept impulse was never cleared: its load read the last step's 1 kN for good, and the
+/// trees held it as a force through every free motion.
+#[test]
+fn a_loop_weld_made_rigid_by_a_new_weld_carries_nothing() {
+    let mut w = World::default();
+    let post =
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(DVec3::Y * 2.0)));
+    let post = post.unwrap();
+    let beam = Shape::cuboid(DVec3::new(1.0, 0.1, 0.1));
+    let a = w.add_body(&BodyDesc::dynamic(beam, Material::STEEL, Pose::at(DVec3::new(0.6, 2.0, 0.0)))).unwrap();
+    let block = Shape::cuboid(DVec3::splat(0.2));
+    let b = w.add_body(&BodyDesc::dynamic(block, Material::STEEL, Pose::at(DVec3::new(1.3, 2.0, 0.0)))).unwrap();
+    let c = w.add_body(&BodyDesc::dynamic(block, Material::STEEL, Pose::at(DVec3::new(1.3, 1.8, 0.0)))).unwrap();
+    for body in [a, b, c] {
+        w.set_group(body, 1);
+    }
+    let hinge = joint_here(&w, JointKind::Hinge { limits: None }, post, a, DVec3::new(0.1, 2.0, 0.0), DVec3::Z);
+    w.add_joint(post, a, &hinge).unwrap();
+    let bc = joint_here(&w, JointKind::Fixed, b, c, DVec3::new(1.3, 1.9, 0.0), DVec3::X);
+    w.add_joint(b, c, &bc).unwrap();
+    let ac = joint_here(&w, JointKind::Fixed, a, c, DVec3::new(1.2, 1.9, 0.0), DVec3::X);
+    let looped = w.add_joint(a, c, &ac).unwrap();
+    for _ in 0..60 {
+        w.step();
+    }
+    let carried = w.joint_load(looped).unwrap().force.length();
+    assert!(carried > 100.0, "the loop weld carried only {carried} N before");
+    let ab = joint_here(&w, JointKind::Fixed, a, b, w.pose(b).unwrap().position, DVec3::X);
+    w.add_joint(a, b, &ab).unwrap();
+    for _ in 0..60 {
+        w.step();
+    }
+    let load = w.joint_load(looped).unwrap();
+    assert!(load.force.length() + load.moment.length() < 1e-9, "the rigid loop weld still reads {load:?}");
 }

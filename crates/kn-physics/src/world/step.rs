@@ -37,7 +37,10 @@ impl World {
             phase("plan.lone", || self.scene().plan_lone());
             phase("plan.gather", || self.scene().lone_gather());
         });
-        phase("loops", || self.raise_loop_design());
+        phase("loops", || {
+            self.scene().clear_rigid_loops();
+            self.raise_loop_design();
+        });
         self.substeps_now = self.substeps_needed();
         if kn_math::profile::ENABLED {
             self.profile_split();

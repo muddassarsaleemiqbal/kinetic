@@ -155,6 +155,26 @@ impl Scene<'_> {
         t.rigidly_joined((ta, la), u, (tb, lb))
     }
 
+    /// Clears the kept impulse of every loop joint whose two bodies are now one rigid part ([`Self::rigidly_joined`]):
+    /// it has no rows, so nothing else would, and its load read the last impulse it carried for good, held as a
+    /// force through every free motion (`held.rs`). A loop becomes rigid at run time when a new weld grafts a free
+    /// body onto the tree the loop's other body is on (the round 9 review, finding 3).
+    pub fn clear_rigid_loops(&mut self) {
+        let rigid: Vec<usize> = (0..self.joints.len())
+            .filter(|&ji| {
+                self.joints.get(ji).is_some_and(|j| {
+                    j.place == JointPlace::Loop && j.lambda_step != 0.0 && self.rigidly_joined(j.parent, j.child)
+                })
+            })
+            .collect();
+        for ji in rigid {
+            if let Some(j) = self.joints.get_mut(ji) {
+                j.lambda = [0.0; 6];
+                j.lambda_step = 0.0;
+            }
+        }
+    }
+
     /// Every row for this substep, warm-started from the kept impulses, each island's into its own buffer
     /// (`part.rs`) on the thread pool: the joints' limit and friction rows, the loop joints', the couplings' and the
     /// contacts', each in the order of their joints, couplings and pairs. The buffers are kept from substep to
