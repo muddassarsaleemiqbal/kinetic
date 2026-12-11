@@ -121,9 +121,9 @@ $\sigma_0 = \sqrt{f_y f_u / (1 + n_h)}$; Jones, *Structural Impact*, 2nd ed., ch
   ```
   with constants **chosen per sheet grade from published high-rate tensile data**. Symonds's classic hot-rolled mild
   steel is $D_{cs} = 40.4\text{ s}^{-1}, q_{cs} = 5$. The pair $D_{cs} = 6844\text{ s}^{-1}, q_{cs} = 3.91$, earlier
-  attributed here to high-strength steel (`S700`/`22MnB5`), is as recalled the fit Abramowicz and Jones made to their
-  own mild-steel square tubes (to be verified against Abramowicz & Jones 1984 before use); it is not a high-strength
-  steel value. Aluminium `6061-T6` $D_{cs} = 6500\text{ s}^{-1}, q_{cs} = 4$ (to be verified the same way). The choice
+  attributed here to high-strength steel (`S700`/`22MnB5`), is the fit Abramowicz and Jones (1984, *Int. J. Impact
+  Eng.* 2(2) 179–208) made to their own **mild-steel** square tubes (verified, `docs/research/verified-reference-data-B.md`
+  row 3); it is not a high-strength steel value. Aluminium `6061-T6` $D_{cs} = 6500\text{ s}^{-1}, q_{cs} = 4$ (to be verified the same way). The choice
   matters: at 10 m/s IMP-01's dynamic mean force is **117.85 kN with 40.4/5 and 71.54 kN with 6844/3.91**, a factor
   of 1.65 (1.97 against 1.26 at 10 km/h). IMP-01 uses 40.4/5.
 - **Oblique impact transition to global bending:**
@@ -378,9 +378,11 @@ Heat-release rate:     Q̇   = χ · ṁ_f · ΔH_c          (W)
 Corrections from `docs/research/prevalidate-damage-wear.md` (§5.4, items 12–15), applied here: crush work counted as
 $\lambda \cdot \frac{1}{2}(v^- + v^+)$, $E_{\text{el,max}}$ subtracted once a contact event and $k_{\text{loc}}$ defined
 (§2.1); the crush cap on the zone's manifold sum, the weaker zone crushing (§2.1); Cowper–Symonds constants chosen per
-grade, the 6844/3.91 attribution corrected (to verify) and IMP-01's choice stated (§3.1); the dent formula's missing
+grade, the 6844/3.91 attribution corrected (since verified as mild steel) and IMP-01's choice stated (§3.1); the dent formula's missing
 span, curvature and threshold named and its depths left to calibration (§4.2, IMP-03 corrected to 0.68); the
 restitution pass made a prerequisite of IMP-02, with the solver's dissipation counted; new case IMP-08. Values marked
 "from memory" in the research are written as values to verify, with their sources. Restitution is a prerequisite of
 step 1g.3 (`damage-wear.md` §8.3).
 
+Consistency pass (2026-12-12; `docs/research/verified-reference-data-B.md` rows 3–4): Cowper–Symonds 6844/3.91 is
+Abramowicz & Jones's mild-steel fit, verified; 40.4/5 is the classic mild-steel pair.

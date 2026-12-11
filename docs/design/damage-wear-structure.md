@@ -297,7 +297,9 @@ chassis rails, slewing-ring bolts, and aircraft/boat structures.
 1. **Steel structural details & welds (EN 1993-1-9:2005 §7.1):**
    Each structural hot-spot carries a **detail category** $\Delta \sigma_C$ (nominal stress range at $N_C = 2 \times 10^6$
    cycles, e.g. `160 MPa` rolled base metal, `112 MPa` full-penetration ground butt weld, `90 MPa` drilled bolt hole,
-   `80 MPa` longitudinal fillet weld / boom box seam, `56 MPa` transverse cover-plate end, `50 MPa` bolt threads in
+   `100 MPa` continuous longitudinal fillet weld or boom box seam welded by hand (`125 MPa` automatic, `112 MPa`
+   automatic with stop/start positions; EN 1993-1-9 Table 8.2), `80 MPa` intermittent longitudinal fillet weld,
+   `56 MPa` transverse cover-plate end, `50 MPa` bolt threads in
    tension, `36 MPa` partial-penetration fillet weld in tension):
    ```text
    Constant-amplitude fatigue limit (CAFL) at N_D = 5 × 10⁶:   Δσ_D = Δσ_C · (2 / 5)^(1/3) = 0.737 · Δσ_C
@@ -310,9 +312,11 @@ chassis rails, slewing-ring bolts, and aircraft/boat structures.
    ```
    (For shear stress ranges on welds/bolts, EN 1993-1-9 uses $m = 5$ up to $N_L = 10^8$.)
 2. **Aluminium alloys (EN 1999-1-3):**
-   Aluminium has **no true endurance limit** (`docs/catalogue/structure.md`): slopes $m_1 = 3\text{–}4$ up to $5\times 10^6$
-   and $m_2 = 5\text{–}7$ continuing past $10^8$ without a horizontal cut-off (still applying a small numerical noise
-   deadband of $2\text{ MPa}$ so standing vibration does not waste cycles).
+   EN 1999-1-3 gives aluminium details a constant-amplitude fatigue limit $\Delta\sigma_D$ at $5\times 10^6$ cycles and a
+   **cut-off limit $\Delta\sigma_L$ at $N_L = 10^8$**, with slopes $m_1 = 3\text{–}4$ and $m_2 = m_1 + 2$ (for example
+   $\Delta\sigma_C = 18$ MPa, $m_1 = 3.37$ gives $\Delta\sigma_L = 7.9$ MPa; TALAT 2402). Below $\Delta\sigma_L$ an
+   aluminium detail takes no damage, exactly as a steel one does; the first design's "no cut-off" and its 2 MPa noise
+   deadband are dropped (`docs/research/verified-reference-data-B.md` correction 2).
 3. **Mean-stress correction:**
    - **As-welded joints:** High tensile residual stress from welding means stress ratio $R = \sigma_{\min}/\sigma_{\max}$
      is effectively high regardless of mean load; EN 1993-1-9 uses full range $\Delta\sigma$ directly (with a `0.6×`
@@ -347,8 +351,9 @@ fatigue hot-spot runs an **online, bounded-memory 4-point streaming rainflow cou
    per-step contact peaks: a single 872 × ultimate one-step reading gives Miner $D = 6.7 \times 10^4$, and even a
    10 × spike gives 0.10. Fatigue reads the same physically filtered loads as fracture.
 5. **Skip what cannot damage, defer the rest.** Each weld tracks a long-horizon bound on its stress range; below its
-   cut-off $\Delta\sigma_L$ a steel detail takes no damage, exactly (EN 1993-1-9 §7.1), so it is skipped. Aluminium's
-   2 MPa deadband is an approximation, stated. Everything else is evaluated off the critical path (§7.2).
+   cut-off $\Delta\sigma_L$ a steel detail takes no damage, exactly (EN 1993-1-9 §7.1), and an aluminium one likewise
+   below its own $\Delta\sigma_L$ (EN 1999-1-3), so it is skipped. Everything else is evaluated off the critical path
+   (§7.2).
 6. **Accelerated-time & time-skip fatigue:** For repetitive duty cycles (e.g. a crane or pump running through a time skip
    or accelerated-year stress scene), each hot-spot records its rolling duty-cycle damage rate $\dot{D}_{\text{duty}}$
    over the last complete operating cycle so multi-day skips integrate $\Delta D = \dot{D}_{\text{duty}} \Delta t$
@@ -591,3 +596,7 @@ skipped below the steel cut-off; an `f64` Miner sum; the bounded rainflow stack 
 plate-like node (§7.1). New cases STR-11 to STR-16. Every cost figure from the research is an estimate priced from
 the core's measured numbers, not a measurement; the stress bench confirms or replaces it.
 
+Consistency pass (2026-12-12; `docs/research/verified-reference-data-B.md` corrections 1 and 2): a continuous
+longitudinal fillet weld or box seam is EN 1993-1-9 category 100 by hand, 125 automatic and 112 with stop/starts; 80 is
+the intermittent weld; aluminium has a cut-off at 10⁸ cycles (EN 1999-1-3) and is skipped below it exactly, with no
+2 MPa deadband. Scene I's weld checks are scene I's own share, outside the shared G1 frame (`consistency.md` §3.1).

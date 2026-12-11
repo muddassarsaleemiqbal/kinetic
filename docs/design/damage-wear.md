@@ -179,7 +179,7 @@ The physics is 100% identical for every player; only presentation and workflow g
 ## 5. Monster scenes, budgets and memory (100× bar, `PLAN.md` §17.1a)
 
 All six monster scenes (**DW1–DW6**) are built as headless benches in `kn-stress` and interactive views in `--lab damage`,
-measured in release mode on the Apple M4 Mac mini (10 cores, 16 GB RAM, 60 fps = 16.7 ms frame, 240 Hz physics/net +
+measured in release mode on the Apple M4 Mac mini (4 P + 6 E cores; the simulation has about 4.0 P-units in the game frame, under the background-load harness, `consistency.md` §3.1; 16 GB RAM, 60 fps = 16.7 ms frame, 240 Hz physics/net +
 60 Hz structure/impact + 1 Hz wear).
 
 ### 5.1 Scene definitions
@@ -198,12 +198,13 @@ measured in release mode on the Apple M4 Mac mini (10 cores, 16 GB RAM, 60 fps =
 Times are **per rendered 60 fps frame** (4 × 240 Hz steps + 1 × 60 Hz damage/structure step + amortized 1 Hz wear).
 The bold figures are the design's targets. Where the pre-validation priced them from the core's measured numbers,
 its **estimates** are given beside them (`docs/research/prevalidate-damage-wear.md` §1.8); none is measured yet.
-Scene I's weld checks alone are estimated at 0.6–1.8 ms with influence tables (8.4 ms measured today), most of the
-physics core's share in `consistency.md` §3.1, so fatigue must be deferred off the frame for scene I to fit.
+Scene I's weld checks alone are estimated at 0.6–1.8 ms with influence tables (8.4 ms measured today). Scene I is a
+stress scene, not the shared G1 frame (`docs/decisions.md` §27), so these checks are its own share, not inside G1's
+physics row; fatigue must still be deferred off the frame for scene I to fit its 8 ms.
 
 | Scene | Damage+Wear Avg (1×) | Damage+Wear Worst (1×) | Total Sim Avg / Worst (1×) | Peak D+W RAM (1×) | Peak Total Process RAM (1×) | Scaling 2× (D+W) | Scaling 4× (D+W) | Scaling 8× (D+W) | Linear ratio `8×/1×` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **DW1 — 100k-Part Collapse** | **≤ 3.5 ms** | **≤ 8 ms (estimate)**, only with a work-unit cap of ~2–3 chassis-size or ~30–60 100-node breaks a frame; one chassis-size break costs 1.2–2.5 ms wall (estimate) | ≤ 7.5 / 14.5 ms | **0.15–1.0 GB (estimate)** unless groups are capped or substructured over ~300 nodes; target ≤ 72 MB needs both | ≤ 380 MB | ≤ 7.2 ms | ≤ 14.8 ms | ≤ 30.5 ms | ≤ 8.7× |
+| **DW1 — 100k-Part Collapse** | **≤ 3.5 ms** | **≤ 8 ms (estimate)**, only with a work-unit cap of ~2–3 chassis-size or ~30–60 100-node breaks a frame; one chassis-size break costs 1.2–2.5 ms wall (estimate) | ≤ 7.5 / 14.5 ms | **≤ 72 MB**, which **requires** welded groups capped or substructured over ~300 nodes and full influence tables only for shared shapes (without them 0.15–1.0 GB, estimate) | ≤ 380 MB | ≤ 7.2 ms | ≤ 14.8 ms | ≤ 30.5 ms | ≤ 8.7× |
 | **DW2 — 100-Vehicle Pile-Up** | **≤ 2.8 ms** (estimate ~1–3 all at LOD0; ~0.5–1.5 with LOD) | **≤ 6.0 ms** (estimate 4–8 all at LOD0; 3–5 with LOD) | ≤ 7.8 / 12.5 ms | ≤ 24 MB | ≤ 310 MB | ≤ 5.8 ms | ≤ 11.8 ms | ≤ 24.5 ms | ≤ 8.8× |
 | **DW3 — Crane Year Fatigue (Accel.)** | **≤ 1.2 ms** (1 yr batch `< 12 s` headless **by duty-rate extrapolation**, $\Delta D = \dot{D}_{\text{duty}} \Delta t$, not by simulation: a year at 240 Hz is 7.6e9 steps; tolerance for non-repeating duty to be stated with the bench) | **≤ 2.2 ms** (1-yr time skip `< 1.0 ms`) | ≤ 4.5 / 7.5 ms | ≤ 18 MB | ≤ 160 MB | ≤ 2.5 ms | ≤ 5.1 ms | ≤ 10.4 ms | ≤ 8.7× |
 | **DW4 — 100-Vehicle Wear & Leaks** | **≤ 0.8 ms** | **≤ 1.8 ms** | ≤ 7.2 / 11.2 ms | ≤ 14 MB | ≤ 290 MB | ≤ 1.7 ms | ≤ 3.5 ms | ≤ 7.2 ms | ≤ 9.0× |
@@ -212,10 +213,11 @@ physics core's share in `consistency.md` §3.1, so fatigue must be deferred off 
 
 **Memory safety against the 16 GB machine / 6 GB cap (`PLAN.md` §3.1, `decisions.md` §17):**
 - Peak RAM of all damage-and-wear crates combined (`kn-structure` LU + `kn-fatigue` + `kn-impact` cages + `kn-wear` +
-  `kn-corrosion` + `kn-fire`) targets **≤ 72 MB** during a 100,000-part collapse (DW1 at 1×) and **≤ 580 MB** at 8×.
+  `kn-corrosion` + `kn-fire`) is **≤ 72 MB** during a 100,000-part collapse (DW1 at 1×) and **≤ 580 MB** at 8×.
   Factors cost **9.4 KB a plate-like node** (scene I measured), not 1.2 KB, so unique welded groups would need
-  0.1–0.9 GB for 100,000 nodes (estimate); the target holds only with groups capped or substructured over ~300 nodes
-  and full influence tables kept only for shared shapes (`damage-wear-structure.md` §7.1). With that,
+  0.1–0.9 GB for 100,000 nodes (estimate); **capping or substructuring groups over ~300 nodes and keeping full
+  influence tables only for shared shapes are therefore requirements** (`damage-wear-structure.md` §7.1), tested by DW1's
+  memory figure (decided 2026-12-12, consistency pass C14). With that,
   keeping total process memory (including full physics, networks, terrain and Bevy renderer) **well under 2.5 GB**
   (> 3.5 GB headroom below the 6 GB ceiling).
 - As in `decisions.md` §17, `kn-stress` enforces the strict 6 GB process memory guard across all `×1..×8` sweeps and
@@ -351,7 +353,7 @@ Each sub-step lands with its CI validation cases green and zero open bugs before
 | Step | Crates & hooks | Exit criteria |
 | --- | --- | --- |
 | **1g.0 — Valid loads first (#59)** | spawn at rest (static pre-solve), energy-equivalent impact load, group modal response | `STR-13` (step and substep independence) and `STR-16` green. Nothing may break until this passes |
-| **1g.1 — Structure, joints, buckling & hitch-free re-split** | `kn-structure` extensions (weld seam model; event-to-event breaking and Woodbury; influence tables and triangle screen; plastic hinges by Woodbury), `World::set_joint_rest_offset` / `set_joint_clearance` | `STR-01..05`, `STR-08..09`, `STR-11..12`, `STR-14..15` green; Scene I 100k-part break: the topological and mass split `< 0.5 ms` with exact momentum/mass conservation; stresses valid at the next check by Woodbury (≤ 2.5 ms, estimate); no group left unchecked while its refactor runs; checks ≤ 1.8 ms a frame |
+| **1g.1 — Structure, joints, buckling & hitch-free re-split** | `kn-structure` extensions (weld seam model; event-to-event breaking and Woodbury; influence tables and triangle screen; plastic hinges by Woodbury), `World::set_joint_rest_offset` / `set_joint_clearance` | `STR-01..05`, `STR-08..09`, `STR-11..12`, `STR-14..15` green; Scene I 100k-part break: the topological and mass split `< 0.5 ms` with exact momentum/mass conservation; stresses valid at the next check by Woodbury (≤ 2.5 ms, estimate); no group left unchecked while its refactor runs; scene I's checks ≤ 1.8 ms a frame (scene I's own share as a stress scene, outside the shared G1 frame) |
 | **1g.2 — Fatigue & accelerated time** | `kn-fatigue` (S–N, Goodman, ASTM E1049 streaming rainflow with `f64` Miner sum, deferred modal evaluation, crack growth) | `STR-06..07`, `STR-10` green; 1-year crane fatigue bench deterministic 1 vs 10 threads `< 12 s` headless (duty-rate extrapolation) |
 | **1g.3 — Impacts, crush, `DeformCage`, glazing & fire** | restitution pass first (`docs/research/contact-model.md` §1), then `kn-impact`, `kn-fire`, `ExternalRow::Crush`, `update_sub_collider` | `IMP-01..08` green; 56 km/h rigid barrier crash conserves energy `< 1%`, co-deforms collider, punctures radiator & blows fuse |
 | **1g.4 — Wear, corrosion, faults & workshop repair** | `kn-wear`, `kn-corrosion`, `kn-fault`, `kn-couple-damage` | `WR-01..15` green; time-skip parity `< 0.1%` (segment form); zero hidden health bars; Quick Service leaves unrelated crash dents intact |
@@ -359,7 +361,7 @@ Each sub-step lands with its CI validation cases green and zero open bugs before
 
 ---
 
-## 9. Technical risks, technical decisions and open questions for the owner
+## 9. Technical risks, technical decisions and gameplay questions (decided)
 
 ### 9.1 Technical risks
 
@@ -410,11 +412,14 @@ These six engineering decisions are settled here without troubling the owner:
    values reproduced from memory: verify before they become test values). Matches `PLAN.md` §17.6a ("parts break at
    their real strengths") and owner question 5 (§9.3), left by `PLAN.md` §25 to this recommendation.
 
-### 9.3 Open questions for the owner (genuine gameplay & tuning decisions)
+### 9.3 Gameplay and tuning questions (decided)
 
-**Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
+**Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25** (catastrophic failures and wear real by default with
+clear warnings, at real rates). Where §25 is silent, the recommendation below is the decision, confirmed by the parent
+agent under the owner's delegation (2026-12-12, `docs/decisions.md` §27).
 
-These five questions materially affect gameplay feel and harshness and are for the owner to decide:
+These five questions materially affect gameplay feel and harshness; they were asked of the owner and are now decided
+as above. The original questions follow:
 
 1. **Real-rate wear vs optional wear-rate multiplier in career/sandbox:**
    At true real-world rates, a new pickup's brake pads last ~40,000 km (~500 real driving hours), a crane's boom fatigue
@@ -472,3 +477,7 @@ loads first and restitution precedes 1g.3. The budget table keeps the design's t
 estimates beside them; none is measured. The structural, impact and wear corrections are recorded in each sub-file's
 own note.
 
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` C14, C16, S10, `docs/decisions.md` §27): DW1
+keeps ≤ 72 MB and its 380 MB process total because capping or substructuring welded groups over ~300 nodes is now a
+requirement; scene I's weld checks are scene I's own share as a stress scene, outside the shared G1 frame; the scene
+header names the 4.0 P-units; §9.3 recorded as decided.
