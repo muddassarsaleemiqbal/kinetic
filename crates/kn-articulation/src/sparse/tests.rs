@@ -108,3 +108,29 @@ fn a_response_over_a_span_matches_the_whole_trees_at_its_links() {
         assert!(close(part.links[k].dyn_.dv, whole.links[k].dyn_.dv), "link {k}");
     }
 }
+
+/// Each link's `Ω` (`omega.rs`) answers an impulse at that link as the path response does: for every link of a
+/// branched tree (hinges, a slider, balls, a weld, a free root) and impulses in every direction, the link's velocity
+/// change from `Ω f` matches the response along its path to 1e-12 of its size.
+#[test]
+fn omega_answers_an_impulse_at_its_link_as_the_response_does() {
+    let mut t = branched();
+    t.compute_omega();
+    let impulses = [
+        Sv::new(DVec3::new(0.3, -0.1, 0.2), DVec3::new(1.0, 2.0, -0.5)),
+        Sv::new(DVec3::ZERO, DVec3::new(0.0, -3.0, 0.0)),
+        Sv::new(DVec3::new(0.0, 0.0, 1.0), DVec3::ZERO),
+    ];
+    for k in 0..t.links.len() {
+        for &f in &impulses {
+            let mut span = Vec::new();
+            t.span([k], &mut span);
+            t.respond(&span, &[Source::Link(k, f)]);
+            let want = t.links[k].dyn_.dv;
+            let got = t.omega_mul(k, f);
+            let size = want.ang.length() + want.lin.length();
+            let err = (got.ang - want.ang).length() + (got.lin - want.lin).length();
+            assert!(err <= 1e-12 * size.max(1.0), "link {k}: {got:?} against {want:?}");
+        }
+    }
+}

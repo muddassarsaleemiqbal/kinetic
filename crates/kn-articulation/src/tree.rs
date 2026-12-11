@@ -143,6 +143,9 @@ pub struct LinkDynamics {
     pub pending_u: DVec3,
     /// Scratch: marks a link already on a span being gathered (`sparse.rs`); clear between uses.
     pub mark: bool,
+    /// Its operational-space inverse inertia `Ω`, as six columns: its velocity change per unit spatial impulse at
+    /// its reference point, each column the answer to one unit of torque (x, y, z) then of force (`omega.rs`).
+    pub omega: [Sv; 6],
 }
 
 impl Default for LinkDynamics {
@@ -176,6 +179,7 @@ impl Default for LinkDynamics {
             dqd: DVec3::ZERO,
             pending_u: DVec3::ZERO,
             mark: false,
+            omega: [Sv::ZERO; 6],
         }
     }
 }

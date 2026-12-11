@@ -1,0 +1,78 @@
+//! Each link's operational-space inverse inertia `Ω`: its velocity change per unit spatial impulse at its reference
+//! point, the other links free to respond (Featherstone, *Rigid Body Dynamics Algorithms*, 2008, section 10.2; its
+//! recursion over a tree in one outward pass, Kreutz-Delgado, Jain and Rodriguez, "Recursive formulation of
+//! operational space control", *IJRR* 11(4), 1992).
+//!
+//! From the impulse response the solver uses (`sparse.rs`): an impulse `f` at a child `c` reaches its parent `p` as
+//! `X P_c f`, `P_c = 1 − U_c D_c⁻¹ S_cᵀ` and `X` the shift of a force to the parent's reference point; the parent's
+//! velocity changes by `Ω_p X P_c f`; the child's changes by that velocity brought out to it, less its joint's share,
+//! `Q_c = 1 − S_c D_c⁻¹ U_cᵀ = P_cᵀ`, plus its own joint's answer to the impulse:
+//!
+//! `Ω_c = Q_c Xᵀ Ω_p X Q_cᵀ + S_c D_c⁻¹ S_cᵀ`,
+//!
+//! from a free root's inverse articulated inertia, or nothing behind a joint to the world. It reuses the substep's
+//! articulated quantities, as the impulse response does, so `Ω_c f` is the response's own answer at `c` to an impulse
+//! there, to rounding, at a fixed cost a link instead of a pass along its path to the root. A row whose only moving
+//! side is one link (a wheel's contact with the ground) then has its effective mass `1 / (jᵀ Ω j)` in a product, and
+//! a run of such rows can be solved against the link alone with one push up the tree for the run (`kn-constraint`).
+
+use kn_body::Sv;
+use kn_math::DVec3;
+
+use super::dynamics::{u_mul, ut};
+use super::{Parent, Tree};
+
+/// The unit spatial impulses: a unit torque about x, y and z, then a unit force along x, y and z.
+fn units() -> [Sv; 6] {
+    [
+        Sv::new(DVec3::X, DVec3::ZERO),
+        Sv::new(DVec3::Y, DVec3::ZERO),
+        Sv::new(DVec3::Z, DVec3::ZERO),
+        Sv::new(DVec3::ZERO, DVec3::X),
+        Sv::new(DVec3::ZERO, DVec3::Y),
+        Sv::new(DVec3::ZERO, DVec3::Z),
+    ]
+}
+
+/// `Ω f` for `Ω` given as its six columns.
+fn product(omega: &[Sv; 6], f: Sv) -> Sv {
+    let [a, b, c, d, e, g] = *omega;
+    a * f.ang.x + b * f.ang.y + c * f.ang.z + d * f.lin.x + e * f.lin.y + g * f.lin.z
+}
+
+impl Tree {
+    /// Every link's `Ω` from the substep's articulated quantities, in one outward pass (see the module). A lone
+    /// body's is its inverse inertia, its whole response.
+    pub fn compute_omega(&mut self) {
+        let root = self.root_ia_inv;
+        for i in 0..self.links.len() {
+            let Some(link) = self.links.get(i) else { continue };
+            let dy = link.dyn_;
+            // The link's own joint's answer, `S D⁻¹ Sᵀ f`.
+            let own = |f: Sv| u_mul(&dy.s, dy.dinv * ut(&dy.s, f));
+            let columns = match link.parent {
+                Parent::Free => units().map(|f| root.mul_motion(f)),
+                Parent::World(_) => units().map(own),
+                Parent::Link(p) => {
+                    let Some(parent) = self.links.get(p) else { continue };
+                    let (omega, d) = (parent.dyn_.omega, dy.at - parent.dyn_.at);
+                    units().map(|f| {
+                        let up = f - u_mul(&dy.u, dy.dinv * ut(&dy.s, f));
+                        let back = product(&omega, up.shift_force(d)).shift_motion(d);
+                        back - u_mul(&dy.s, dy.dinv * ut(&dy.u, back)) + own(f)
+                    })
+                }
+            };
+            if let Some(l) = self.links.get_mut(i) {
+                l.dyn_.omega = columns;
+            }
+        }
+    }
+
+    /// Link `k`'s velocity change for a spatial impulse `f` at its reference point, the tree's other links free to
+    /// respond: `Ω_k f`, from the last [`Tree::compute_omega`].
+    #[must_use]
+    pub fn omega_mul(&self, k: usize, f: Sv) -> Sv {
+        self.links.get(k).map_or(Sv::ZERO, |l| product(&l.dyn_.omega, f))
+    }
+}

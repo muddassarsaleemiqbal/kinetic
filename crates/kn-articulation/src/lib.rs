@@ -16,6 +16,7 @@ mod entry;
 mod joint;
 mod kinematics;
 mod momentum;
+mod omega;
 mod response;
 mod rest;
 mod rigid;
