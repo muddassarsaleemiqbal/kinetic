@@ -101,7 +101,7 @@ fn hoist_rope(rig: &mut Rig<'_>, h: &Hoist, drum: BodyId, (hook, end): (BodyId, 
 }
 
 /// The main and auxiliary hoists, the hook block and its slung load.
-pub(super) fn hoists(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, sheaves: [BodyId; 2]) -> Option<()> {
+pub(super) fn hoists(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, sheaves: [BodyId; 2]) -> Option<BodyId> {
     let o = |x: f64, y: f64, z: f64| frame.origin + DVec3::new(x, y, z);
     let main = Hoist {
         drum_at: o(0.6, 3.0, 0.0),
@@ -136,7 +136,7 @@ pub(super) fn hoists(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, shea
     let ball = rig.loose(cuboid(0.5, 0.6, 0.5), Material::STEEL, end - DVec3::Y * 0.3, DQuat::IDENTITY)?;
     let ball_kg = 0.5 * 0.6 * 0.5 * Material::STEEL.density.value();
     hoist_rope(rig, &aux, drum, (ball, DVec3::Y * 0.3), ball_kg)?;
-    Some(())
+    Some(hook)
 }
 
 /// The hook block under the rope's end and a concrete load on a four-leg chain sling, each leg its links of 22 mm

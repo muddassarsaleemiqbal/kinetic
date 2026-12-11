@@ -8,7 +8,7 @@ use kn_net::fluid::SectionalValve;
 use kn_physics::{BodyDesc, JointKind, Material, Pose, Settings, World};
 use kn_units::Seconds;
 
-use super::{arms, frame, oil, winches};
+use super::{arms, frame, jib, oil, winches};
 use crate::composite::{Composite, Part};
 use crate::rig::{Rig, along, cuboid, cylinder};
 use crate::rng::Rng;
@@ -23,6 +23,8 @@ pub struct Machine {
     schedule: Vec<(f64, f64, bool)>,
     /// Bodies, joints, loops and couplings.
     pub counts: (usize, usize, usize, usize),
+    /// The main hook and the boom's base section, whose heights and angle say the hoist and the luffing hold.
+    watch: (kn_physics::BodyId, kn_physics::BodyId),
 }
 
 /// The tag winches and knuckle arms a machine of scale `k` carries.
@@ -42,9 +44,11 @@ impl Machine {
         let mut acts = Vec::new();
         let chassis = frame::carrier(&mut rig, &mut acts, origin, length)?;
         let upper = frame::upper(&mut rig, &mut acts, chassis, origin)?;
-        let (_, _, sheaves) = frame::boom(&mut rig, &mut acts, upper, origin)?;
+        let (head, tip, sheaves, base) = frame::boom(&mut rig, &mut acts, upper, origin)?;
+        let up = DVec3::new(-libm::sin(frame::BOOM_ANGLE), libm::cos(frame::BOOM_ANGLE), 0.0);
+        jib::jib(&mut rig, head, tip, up)?;
         let f = frame::Frame { chassis, upper, length, origin };
-        winches::hoists(&mut rig, &mut acts, &f, sheaves)?;
+        let hook = winches::hoists(&mut rig, &mut acts, &f, sheaves)?;
         winches::tags(&mut rig, &mut acts, &f, tag_count)?;
         arms::arms(&mut rig, &mut acts, &f, arm_count)?;
         let mut rotors = Vec::new();
@@ -65,8 +69,13 @@ impl Machine {
             })
             .collect();
         let bodies = rig.world.bodies().count() - bodies_before;
-        let machine =
-            Self { valves: built.valves, chopper: built.chopper, schedule, counts: (bodies, joints, loops, 1) };
+        let machine = Self {
+            valves: built.valves,
+            chopper: built.chopper,
+            schedule,
+            counts: (bodies, joints, loops, 1),
+            watch: (hook, base),
+        };
         Some((machine, built.coupled))
     }
 
@@ -133,6 +142,17 @@ impl Part for Worked {
 
     fn counts(&self) -> (usize, usize, usize, usize) {
         self.machine.counts
+    }
+
+    fn status(&self, stage: &Stage) -> String {
+        let (hook, base) = self.machine.watch;
+        let w = &stage.world;
+        let height = w.pose(hook).map_or(f64::NAN, |p| p.position.y);
+        let boom = w.pose(base).map_or(f64::NAN, |p| {
+            let along = p.rotation * DVec3::X;
+            libm::atan2(along.y, kn_math::det::sqrt(along.x * along.x + along.z * along.z)).to_degrees()
+        });
+        format!("hook at {height:.3} m, boom at {boom:.2}°")
     }
 }
 

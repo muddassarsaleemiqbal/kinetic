@@ -8,6 +8,7 @@
 //!   (three close loops), an auxiliary winch over its own sheave, and tag winches: each rope is straight spans between its drum,
 //!   sheave and hook (`kn-rope`), a row a span in the machine's solve;
 //! - knuckle arms, each four pinned cylinders (loops) and a telescopic tip;
+//! - a 45 m fly jib at the boom's head: a lattice of 360 steel tubes welded at their nodes (`jib.rs`);
 //! - the network: a battery, a soft-starting chopper and two DC motors on shafts driving four pumps, each feeding a
 //!   stack of tandem-centre valves in series, hoses in segments with their oil's compressibility, and every
 //!   cylinder and motor.
@@ -16,6 +17,7 @@
 
 mod arms;
 mod frame;
+mod jib;
 mod oil;
 mod run;
 mod spec;

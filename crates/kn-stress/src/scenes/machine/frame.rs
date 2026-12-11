@@ -82,13 +82,13 @@ pub(super) fn upper(rig: &mut Rig<'_>, acts: &mut Vec<Act>, chassis: BodyId, ori
 }
 
 /// The six-section boom on its luffing hinge, five telescoping cylinders, two pinned luffing cylinders, and the
-/// tip's sheaves. Returns the last section, the tip and the sheaves (main, auxiliary).
+/// tip's sheaves. Returns the last section, the tip, the sheaves (main, auxiliary) and the base section.
 pub(super) fn boom(
     rig: &mut Rig<'_>,
     acts: &mut Vec<Act>,
     upper: BodyId,
     origin: DVec3,
-) -> Option<(BodyId, DVec3, [BodyId; 2])> {
+) -> Option<(BodyId, DVec3, [BodyId; 2], BodyId)> {
     let o = |x: f64, y: f64, z: f64| origin + DVec3::new(x, y, z);
     let dir = DVec3::new(libm::cos(BOOM_ANGLE), libm::sin(BOOM_ANGLE), 0.0);
     let up = DVec3::new(-dir.y, dir.x, 0.0);
@@ -121,7 +121,7 @@ pub(super) fn boom(
         let at = tip + up * lift + DVec3::Z * z;
         *slot = sheave(rig, prev, at, radius)?;
     }
-    Some((prev, tip, sheaves))
+    Some((prev, tip, sheaves, base))
 }
 
 /// A sheave's groove: its width, m, for the 20 mm hoist rope (40 mm across) with 5 mm each side, and its flanges'
