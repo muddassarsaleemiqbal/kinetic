@@ -1,0 +1,57 @@
+//! The open-centre sectional valve against the orifice law on each of its paths.
+
+use kn_units::{RadiansPerSecond, Seconds, SquareMeters};
+
+use super::close;
+use crate::{HYDRAULIC_OIL, SectionalValve};
+use kn_net_core::{Ctx, Element, Node};
+
+const CTX: Ctx = Ctx { dt: Seconds::new(1.0 / 240.0), omega: RadiansPerSecond::ZERO };
+const AREA: f64 = 1e-4;
+
+/// `Cd a √(2 Δp / ρ)`, the turbulent orifice (Merritt, section 3.4), `Cd` = 0.61.
+fn orifice(area: f64, dp: f64) -> f64 {
+    0.61 * area * libm::sqrt(2.0 * dp / HYDRAULIC_OIL.density.value())
+}
+
+fn flows(valve: &SectionalValve, v: [f64; 6]) -> [f64; 6] {
+    let (mut f, mut j) = ([0.0; 6], [0.0; 36]);
+    valve.eval(&CTX, &v, &mut f, &mut j);
+    f
+}
+
+/// Centred, the pump's oil threads the open-centre passage, `Cd a √(2Δp/ρ)` at 10 bar from C to N, and its motor
+/// spool vents A (20 bar) and B (5 bar) to the tank gallery through full area; P's lands are shut but for their
+/// 0.1 % leak. Tolerance 0.1 % (the orifice's laminar smoothing is 1e-4 at these drops).
+#[test]
+fn a_centred_section_passes_the_pump_on_and_vents_its_lines() {
+    let n = Node::REFERENCE;
+    let valve = SectionalValve::new([n; 6], SquareMeters::new(AREA), HYDRAULIC_OIL);
+    let f = flows(&valve, [10e5, 0.0, 10e5, 0.0, 20e5, 5e5]);
+    let open = AREA * 1.001;
+    assert!(close(f[0], orifice(open, 10e5), 1e-3), "C→N {}", f[0]);
+    let a_out = orifice(open, 20e5) + orifice(AREA * 1e-3, 10e5);
+    assert!(close(f[4], a_out, 1e-3), "out of A {} against {a_out}", f[4]);
+    let b_out = orifice(open, 5e5) - orifice(AREA * 1e-3, 5e5);
+    assert!(close(f[5], b_out, 1e-3), "out of B {} against {b_out}", f[5]);
+}
+
+/// Moved fully to A (in 60 ms, so 15 steps at 240 Hz), its open-centre passage is shut but for its leak, P drives A
+/// through full area and B returns to the tank: at P 100 bar, A 50 and B 5, `Cd a √(2Δp/ρ)` at 50 bar into A and at
+/// 5 bar out of B. Tolerance 0.1 %.
+#[test]
+fn a_section_moved_to_a_drives_its_actuator_from_the_gallery() {
+    let n = Node::REFERENCE;
+    let mut valve = SectionalValve::new([n; 6], SquareMeters::new(AREA), HYDRAULIC_OIL);
+    valve.command = 1.0;
+    let v = [100e5, 0.0, 100e5, 0.0, 50e5, 5e5];
+    for _ in 0..15 {
+        valve.commit(&CTX, &v);
+    }
+    assert!(close(valve.spool(), 1.0, 1e-12), "spool at {}", valve.spool());
+    let f = flows(&valve, v);
+    assert!(close(f[1], -orifice(AREA * 1e-3, 100e5), 1e-3), "C→N leak {}", -f[1]);
+    let into_a = orifice(AREA * 1.001, 50e5) - orifice(AREA * 1e-3, 50e5);
+    assert!(close(-f[4], into_a, 1e-3), "into A {} against {into_a}", -f[4]);
+    assert!(close(f[5], orifice(AREA * 1.001, 5e5) - orifice(AREA * 1e-3, 95e5), 1e-3), "out of B {}", f[5]);
+}

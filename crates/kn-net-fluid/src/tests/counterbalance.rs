@@ -132,6 +132,82 @@ fn a_counterbalance_valve_at_its_knees_converges_every_step() {
     assert_eq!(unconverged, 0, "unconverged steps");
 }
 
+/// A luffing cylinder (200 mm bore, 140 mm rod, 1 m stroke) resting on its bottom stop behind two cross-piloted
+/// counterbalance valves (210 bar, 4.5:1) at the ends of 8 m hoses from a centred directional valve; the cap end
+/// holds the boom at about 176 bar, the rod end about 35, and the lines start at 39 and 7 bar. The boom's bounce on
+/// the stop works the rod at up to 0.18 m/s.
+///
+/// On a tandem centre the lines are shut: each one's pressure pilots the other side's valve, whose relief raises
+/// the first line again, a loop gain per step of about (4.5 k g′)² ≈ 8,700 (k the line's stiffness over a step,
+/// `β dt / V` = 3.9e9 Pa per m³/s; g′ a valve's flow per pascal of excess). The step's equations then fold, and
+/// in stress scene A (round 7) Newton's method ran out its 100 iterations swapping between the two load ports;
+/// here 232 of these 4,320 steps did. A counterbalance valve is worked from a motor spool, its lines open to the
+/// tank in neutral ([`crate::SectionalValve`]), as its makers require: every step converges and the lines vent to
+/// within 5 bar of the tank (held at 1 bar here).
+#[test]
+fn counterbalance_valves_on_a_motor_spool_converge_every_step() {
+    use kn_net_core::{Domain, Network, PortMotion};
+    use kn_units::{Meters, MetersPerSecond};
+    let oil = HYDRAULIC_OIL;
+    let (mut unconverged, mut vented) = (Vec::new(), Vec::new());
+    for (pa, pb) in [(176.0, 35.0), (170.0, 38.0), (180.0, 30.0)] {
+        for (la, lb) in [(39.0, 7.0), (40.0, 7.8), (38.0, 6.5)] {
+            let mut net = Network::<f64>::default();
+            let mut node = || net.node(Domain::Hydraulic);
+            let (p, t, a, b, va, vb, ca, cb) = (node(), node(), node(), node(), node(), node(), node(), node());
+            net.add(Held { node: [p], pressure: 20e5, conductance: 1e-8 });
+            net.add(Held { node: [t], pressure: 1e5, conductance: 1e-8 });
+            net.add(crate::SectionalValve::new([p, t, p, t, a, b], SquareMeters::new(1.2e-4), oil));
+            for (from, to) in [(a, va), (b, vb)] {
+                let mid = net.node(Domain::Hydraulic);
+                let half = core::f64::consts::FRAC_PI_4 * 0.016 * 0.016 * 4.0 / 2.0;
+                for (x, y) in [(from, mid), (mid, to)] {
+                    net.add(crate::Hose::new(x, y, Meters::new(0.016), Meters::new(4.0), oil));
+                    net.add(crate::Volume::new(x, kn_units::CubicMeters::new(half), oil));
+                    net.add(crate::Volume::new(y, kn_units::CubicMeters::new(half), oil));
+                }
+            }
+            let rated = CubicMetersPerSecond::from_liters_per_minute(150.0);
+            let (set, poppet) = (Pascals::from_bar(210.0), SquareMeters::new(1.2e-4));
+            net.add(Counterbalance::new([va, ca, vb], set, 4.5, poppet, rated, oil));
+            net.add(Counterbalance::new([vb, cb, va], set, 4.5, poppet, rated, oil));
+            let cyl = net.add(crate::Cylinder::new(ca, cb, Meters::new(0.2), Meters::new(0.14), Meters::new(1.0), oil));
+            let preloads: Vec<_> = [(ca, pa), (cb, pb), (va, la), (vb, lb), (a, la), (b, lb)]
+                .into_iter()
+                .map(|(n, bar)| net.add(Held { node: [n], pressure: bar * 1e5, conductance: 1e-6 }))
+                .collect();
+            let dt = Seconds::new(1.0 / 240.0);
+            let slide = |x: f64, v: f64| PortMotion::Sliding { travel: Meters::new(x), rate: MetersPerSecond::new(v) };
+            let mut travel = 5e-4;
+            for k in 0..480_u32 {
+                if k == 40 {
+                    for &h in &preloads {
+                        net.get_mut(h).unwrap().conductance = 0.0;
+                    }
+                }
+                // The boom bounces on the stop: the rod is driven in at up to 0.18 m/s and thrown back.
+                let rate = if k < 40 { 0.0 } else { 0.18 * libm::sin(f64::from(k) * 0.7) - 0.05 };
+                net.set_motion(cyl, slide(travel, rate));
+                let r = net.solve(dt).unwrap();
+                if !r.converged {
+                    unconverged.push((pa, la, k, r.iterations, r.residual));
+                }
+                travel = (travel + rate * dt.value()).clamp(0.0, 1.0);
+                net.set_motion(cyl, slide(travel, rate));
+                net.commit();
+            }
+            vented.push(kn_math::det::max(net.potential(va), net.potential(vb)));
+        }
+    }
+    assert!(
+        unconverged.is_empty(),
+        "{} unconverged steps: {:?}",
+        unconverged.len(),
+        &unconverged[..unconverged.len().min(8)]
+    );
+    assert!(vented.iter().all(|&lines| lines < 5e5), "the lines at the end: {vented:?} Pa");
+}
+
 /// A flow pushed into a node: an actuator's chamber discharging.
 struct Push {
     node: [Node; 1],
