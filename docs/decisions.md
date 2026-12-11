@@ -1711,3 +1711,131 @@ by 10 times (was 86), G by 4.0, I by 19.
 4. **A's physics:** 0.8 ms a step: free motion 0.19, prepare 0.10, biased 0.11, relaxing 0.06 a substep, at 1.4
    substeps a step.
 5. #59, #43, E's margin.
+
+## 23. Core stress gate, round 8: the unconverged solves, a strike that gained energy, and scene A's size (2026-12-11)
+
+**The parent agent's decision on §22's open question** (the owner left it to them): scene A keeps the size the plan
+meant, about 1,000 bodies and 1,200 joints of real machine, every body and joint with a physical reason, plus its
+ropes as ropes; a rope's spans do not count toward the bodies. PLAN 17.2's scene A line now says so.
+
+**The unconverged solves were two faults, both now fixed (A: 6 in its first 2 s → none in 12 s; the fleet 59 → 0;
+F 69 → 0).** A temporary diagnostic printed the worst nodes and their elements at a solve's last iterations.
+- **Trapped lines latched the counterbalance valves.** Every failure in round 7's scene A was a line held between a
+  centred tandem-centre valve and an actuator's two cross-piloted counterbalance valves: each line's pressure pilots
+  the other side's valve, whose relief raises the first line again. Over a step the loop gain is about
+  (4.5 k g′)² ≈ 8,700 (`k = β dt / V` = 3.9e9 Pa per m³/s for the 1.6 L line; `g′` the valve's flow per pascal of
+  excess), the step's equations fold, and Newton's method swapped between the two load ports for 100 iterations. A
+  luffing cylinder bouncing on its stop with its lines shut reproduced it: 232 of 4,320 steps. Makers require a
+  motor spool with counterbalance valves, the lines open to the tank in neutral (Sun Hydraulics, *Counterbalance
+  Valves*; Eaton, *Industrial Hydraulics Manual*, chapter 9). The new `SectionalValve` (5149abc) is a mobile bank
+  section: an open-centre passage threaded through the sections, a parallel pressure gallery, a tank gallery, and a
+  motor spool; hand tests against the orifice law on every path. Scene A's valves are now such a bank (48e7561); the
+  stack had passed each valve's return into the next one's pressure port, so a motor spool there vented into oil
+  driving the sections downstream, and failed more.
+  - Rejected: a 4/3 valve with a motor-spool centre on the old series stack (vented into the series passage).
+  - A collapsing cavity's slow climb was suspected and ruled out: in isolation it converges in 6 to 8 iterations
+    over feeds from 1e-13 to 1e-9 m³/(s·Pa) (ad36fbb, kept as a guard).
+  - **Not fixed: a circuit built with shut lines still latches** (a player can build one). The fold is the
+    physics of that circuit, two stable roots and an unstable one; the solver has no way yet to pick a stable root
+    when Newton cycles near a fold (#62).
+- **The valve's knee cycled (bffcfef).** With the bank, a cylinder retracting at 0.58 mm/s against its counterbalance
+  valve piloted wide open needs a few kilopascals across the poppet's knee. Newton's method started inside the
+  shut band, where the valve's slope is its seat's leak, was limited out to two knee widths, and the orifice's
+  concave tangent there threw it back into the band. A step from open back to shut now lands at half its start, or
+  half a knee width, where the flow grows as the square of the opening and Newton's method from above cannot
+  overshoot the root. Test: five starts from a seeded sweep of 5,000, of which 7 cycled before (every step after the
+  discharge began ran out its iterations); all converge.
+  - Cost: scene A's Newton iterations a solve rose from a median of about 17 to about 20 (histograms over 480 steps:
+    3 to 37 before, 3 to 33 after). That median is the next lever for A's networks (below).
+
+**#60: a strike gained energy (6f9053a, a1637c8; issue closed).** Scene G's member 389 (240 × 80 × 80 mm, 12.06 kg),
+taken from its state at step 173 into a world of its own on plain ground, reproduced the gain: 2,107.6 J before the
+strike, 6,394.4 J after, at 8 substeps a step; none at 12 or more. The whole gain was in the strike's step. Each
+packed contact row predicts its anchor's motion over the substep as `h J v` plus the free motion's drift, and the
+drift was first order in the rotation, `(Δθ − h ω) × r`. It left out the anchor's swing round the centre,
+`½ Δθ × (Δθ × r)`; the strike spun the member past 0.9 rad a substep, the rows pushed against motion its corners
+would not make, and each push spun it further. The drift is now `(Δx − h v) + (R(Δθ) r − r) − h ω × r`, the rotation
+taken whole (Goldstein, section 4.7), one matrix a body a lane from the quaternion of its turn. Test
+`a_spinning_member_striking_the_ground_gains_no_energy` (tolerance 1 J): failed before, passes. The member now
+leaves at 137 rad/s, near the 100 rad/s of a thin bar's inelastic end strike.
+- Scene G: 24.0 → 17.3-18.2 ms a frame; its worst frame 75 → 52-54 ms, at the collapse's peak, 12 to 16 substeps a
+  step with many members genuinely spinning. "No frame over 33 ms" is still missed.
+- Interleaved cost on scene H (load 5.7 to 6.2): before #60 2.21-2.53 ms, the drift a point at a time 2.26-3.09, a
+  body at a time 2.21-2.33: no cost measurable.
+- The general solver's rows of trees that hold forces are built at the free motion's end, so they have no such
+  error; its other rows, and a lone body's side in a row shared with a tree, still take the drift to first order.
+  Not changed blind: no failing case yet.
+- **Substeps per island were not built.** The world still splits every substep for its fastest body. With #60 fixed
+  G's extra substeps come from the collapse itself; whether its islands would separate the fast members from the
+  bulk was not measured. It is G's next lever.
+
+**Scene A's size: 112 → 172 bodies, 118 → 178 joints (aa0bcbd), far short of the decision's thousand.**
+- **Done:** the load hangs on a four-leg chain sling of real links, 22 mm grade 8 chain at a 66 mm pitch
+  (EN 818-2), 18 to a leg, where there were four 160 mm links. The hook still holds: 3.350 → 3.322 m in 4 s.
+- **A lattice jib built from members does not fit the solver.** A jib's lacing members close a loop each: 30 bays
+  of four faces' battens and diagonals are about 240 welded loops, 1,440 rows, in one branch. The joint rows' blocks
+  are dense `L D Lᵀ` solves with an active set (`block.rs`), so that one block is about 10⁹ multiply-adds a
+  factorisation, several a substep. A jib needs the joint blocks factored sparsely (`kn-sparse` already does it for
+  the networks), or its members welded into a rigid group that keeps their stresses, as scene I's parts are (but
+  then they are not moving bodies).
+- **Hydropneumatic axles diverged (local branch `exp/scene-a-axles`, 7775471, not pushed).** Six axle lines of
+  double-wishbone stations (wishbones, knuckle on two ball joints, wheel, tie rod, a strut whose cap end feeds an
+  accumulator through a damping orifice): 256 bodies, 298 joints. At 0.71 s one wheel station reached thousands of
+  m/s in one step; with the struts unlinked from the network the machine ran steady. At full bump a strut's cap end
+  is its dead volume, an oil column of about 1e9 N/m on a 500 kg wheel and arm (about 1,400 rad/s, six radians a
+  240 Hz step): the coupling's per-step linearisation does not hold a port that stiff on a body that light (#61):
+  a core fault, not a scene's.
+- **What would honestly reach a thousand:** crawler tracks (two of about 90 pinned shoes with their rollers, a real
+  machine's largest articulated assembly, and the core's own item 17.6.2), the axles once the coupling holds a stiff
+  port, a multi-sheave reeving (a 16-part hoist is 15 sheaves), and a lattice jib once blocks are sparse. More knuckle
+  arms would add 13 bodies each but also 5 valve-driven cylinders each, past the plan's 30 cylinders and 10 winches.
+
+**Scene A's networks (not cut this round).** 8.1 of A's 12.9 ms a frame. The hydraulics are one component of 390
+unknowns (the tank joins the four banks), solved in a median of about 20 Newton iterations; scene E converges in 4.
+Next (#63): find which elements' limits hold the iterations (the counterbalance valves' knee limits are the suspects:
+about 70 of them, each allowed two knee widths an iteration).
+
+**Results.**
+- **Command.** `stress <scene> <k> 120 60` at aa0bcbd, one scene and scale a process under `/usr/bin/time -l`, ten
+  threads, 19:04 to 19:13 (1-minute load 4.4 to 6.2; the Mac had reset by its watchdog at 18:48). G runs 360 frames,
+  I 240. Capped at 60 s: G ×8 (332 frames), I ×2 (200), ×4 (126), ×8 (76). G and H were measured again after
+  a1637c8 (G 18.2 ms, worst 52; H 2.31 ms); a1637c8 changes no cost measurably (above).
+
+| Scene | Budget | Round 7, ×1 | Round 8, ×1 | ×2 | ×4 | ×8 | ×8 / ×1 | Peak RSS ×1 / ×2 / ×4 / ×8 | CPU ×1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 1 ms | 10.3 ms (worst 33.5), 112 bodies | 12.9 ms (worst 25.2), 172 bodies | 24.5 | 48.0 | 104.0 | 8.03 | 8 / 9 / 10 / 14 MB | 1.54 |
+| B fleet (frame) | 6 ms | 56.0 ms (worst 109) | 65.9 ms (worst 100) | | | | | 48 MB | 5.60 |
+| B pickups (frame) | 6 ms | 98.0 ms | 101.2 ms (worst 172) | | | | | 279 MB | 7.00 |
+| C harness (network step / hitch) | 0.5 / 16.7 ms | 0.435 / 2.6 | **0.411 / 2.5** | 0.713 / 4.2 | 1.33 / 7.8 | 2.54 / 15.4 | 6.18 | 15 / 24 / 41 / 75 MB | 8.9 |
+| D grid (network step / hitch) | 1 / 16.7 ms | 0.976 / 4.8 | **0.875 / 4.1** | 1.61 / 6.7 | 3.01 / 13.8 | 5.82 / 24.5 | 6.65 | 55 / 74 / 128 / 232 MB | 4.5 |
+| E hydraulics (network step) | 0.3 ms | 0.296 | **0.299** | 0.593 | 1.09 | 2.20 | 7.36 | 7 / 8 / 12 / 18 MB | 2.4 |
+| F everything (frame) | 8 ms | 75.2 ms (worst 144) | 87.6 ms (worst 125) | | | | | 94 MB | 5.18 |
+| G collapse (frame) | 6 ms | 24.0 ms (worst 75) | 17.3 ms (worst 54) | 37.3 | 89.5 | 181.7 | 10.5 | 133 / 268 / 568 / 1,392 MB | 2.61 |
+| H pile (world step) | 4 ms | 1.84 (worst 6.5) | **2.11** (worst 9.1) | 4.12 | 8.86 | 18.1 | 8.58 | 108 / 183 / 366 / 717 MB | 8.0 |
+| I vehicle (frame) | 8 ms | 154.0 ms (worst 227) | 168.7 ms (worst 626) | 300 | 479 | 790 | 4.68 | 224 / 308 / 400 / 610 MB | 1.65 |
+
+- A is bigger (the chain sling) and its networks are slower (the bank's longer solves); the fleet and F carry twenty
+  of its machines. H, I and the pickups were not changed by this round but for the drift, which costs nothing
+  measurable; their differences are within this round's higher load. I's worst frame (626 ms) was not looked into.
+- Faults, failed solves and unconverged solves: none in any run (round 7: unconverged 6 in A, 59, 69).
+- The highest peak was G ×8 at 1.39 GB; the 6 GB guard never fired.
+- Fuzz, 3 min from seed 300000 (as round 7): chains 311 of 358 failed (round 7: 325 of 374), piles 0, circuits 0,
+  coupled 41 of 357 (42): unchanged.
+
+**Determinism.** Every scene's 1-thread and 10-thread hashes agree at every scale measured. At 10 steps
+(`examples/hash`, a1637c8): A 4d32f9da5b412d12, B fleet 2855a05119b74801, B pickups 6d6cf60c28fa3585, C
+3c94d7641118c56d, D 8d00501d894e0249, E 4095bcfbc9fa8366, F aaeec3a587bfb436, G 4c2fa0927c981256, H
+4c01e91e422d76b2, I 82d9be6981014512.
+
+**Against the gate's scope.** Met at ×1: C (0.411), D (0.875), E (0.299, a 0.3 % margin) and H's average (2.11), its
+worst step at 9.1 against 8 at load 5.7. Missed: A by 13 times (and it is a sixth of its intended size), G by 2.9 and
+its worst frame by 1.6, I by 21.
+
+**Next levers, by size, within the gate's scope:**
+1. **A's networks:** 8.1 of 12.9 ms; a median of 20 Newton iterations a solve. Find the limit that holds them.
+2. **A's size:** crawler tracks and the stiff-port coupling, then sparse joint blocks for a lattice jib.
+3. **G:** substeps per island; the collapse's worst frame.
+4. **I:** a wheel's contact rows on its wagon's branch, or wagons joined by loop joints.
+5. **The rope model's limits** (#64, with its design): rope mass as nodes on the spans, a rope leaving a rim it
+   no longer wraps, two-blocking as a stop.
+6. #59, #43, E's margin (#38).
