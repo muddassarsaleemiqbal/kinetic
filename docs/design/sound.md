@@ -342,6 +342,6 @@ Each part lists its full references. The core texts across the whole design:
 - ISO 9613-1:1993; ISO 9613-2:2024; ITU-R BS.1770-5 (2023); EBU R 128 (2020); EBU Tech 3341, 3342; ITU-R BS.1534-3;
   ITU-R BT.1359; IEC 61260-1; IEC 61672-1; ISO 3382-1; ISO 3744; AES69 (SOFA).
 
-Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` S5, owner-pending item 17): the latency row
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` S5, the check's §5 item 17): the latency row
 points to `sound-runtime.md` §1.4 (sound held back to the measured 80–90 ms video latency, no catch-up); the small
 questions recorded as decided as recommended, under the owner's delegation.

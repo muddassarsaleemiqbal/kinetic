@@ -332,4 +332,4 @@ engineering. The manual and the export dialog say so plainly (plan §24.4).
   machinery), ISO 26262 (road vehicles functional safety).
 - BIPM (2019). *The International System of Units (SI)*, 9th edition.
 
-Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`): the machine library's licence recorded as decided, MIT OR Apache-2.0 (owner-pending item 17).
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`): the machine library's licence recorded as decided, MIT OR Apache-2.0 (the check's §5 item 17).

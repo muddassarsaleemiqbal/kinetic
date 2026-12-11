@@ -536,6 +536,6 @@ fullscreen, direct-to-display mode (about −16 ms of latency, no compositor GPU
 (§2, §7.1), and the `F3` overlay's engineering layer gains a latency readout beside the simulation's busy work, chain
 and missed vblanks (§5). The UI budgets themselves were not changed by the pre-validation.
 
-Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` S2, owner-pending item 17): the HUD's main-thread
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` S2, the check's §5 item 17): the HUD's main-thread
 cost sits inside the 2.0 / 3.0 ms game systems with the UI's 0.30 ms share (`consistency.md` §3.2); §13.3's questions
 recorded as decided as recommended, under the owner's delegation.

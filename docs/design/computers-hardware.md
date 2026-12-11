@@ -419,7 +419,7 @@ storage, LandXML 1.2 imports, cut and fill computed from the program's own sense
 added. Three families are not in `docs/catalogue/computers.md` yet (laser transmitter, laser receiver, guidance mast)
 and are marked "to add" for the catalogue's owner.
 
-Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` C8, N5, owner-pending item 15): the three
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` C8, N5, the check's §5 item 15): the three
 guidance families are now in the catalogue (`laser_transmitter`, `laser_receiver`, `guidance_mast`, in
 `docs/catalogue/computers.md`); `cut_fill` serves only the engineering view, and a surveyor measures with a placed
 instrument, never the true surface.

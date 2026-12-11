@@ -392,4 +392,4 @@ the load took (`interface.md` §7.3).
 - `docs/PLAN.md` §§12.3, 13.1, 22.2, 22.4, 22.5; `career.md` §§2.1, 5, 7; `sound-space-mix.md` §5.2;
   `rendering.md` §§2.1, 3.2, 3.3.
 
-Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`): the first-run path and the playtest recorded as decided under the owner's delegation (owner-pending item 17).
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`): the first-run path and the playtest recorded as decided under the owner's delegation (the check's §5 item 17).

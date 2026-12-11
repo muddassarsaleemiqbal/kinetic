@@ -565,6 +565,6 @@ Domain references are in each sub-file. Cross-cutting:
 - Csikszentmihalyi, M. *Flow: The Psychology of Optimal Experience.* Harper & Row, 1990.
 - Steele, G. L., Lea, D., Flood, C. H. "Fast splittable pseudorandom number generators." OOPSLA 2014.
 
-Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` S10, owner-pending item 17): the hardware line
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` S10, the check's §5 item 17): the hardware line
 names the 4.0 P-units and one substep; §14.2's questions recorded as decided as recommended, under the owner's
 delegation.
