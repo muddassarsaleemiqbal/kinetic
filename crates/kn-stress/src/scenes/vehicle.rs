@@ -1,12 +1,16 @@
 //! Scene I: a 100,000-part vehicle (plan, section 17.1a). A road train of 72 wagons, 100,080 welded steel parts in
 //! 360 rigid groups (`groups`, `train`), carrying scene E's hydraulics at 16 times (1,284 bodies, about 8,000 hose
-//! segments) and scene C's harness at 2 times: 1,644 bodies, 31,299 nodes and 56,832 elements at scale 1. Every
-//! step every awake group's welds' loads are solved as a frame from the loads on its body (their cost measured;
-//! they break nothing yet); at 2 s a part is deleted (an edit), at 3 s a weld line breaks and a piece comes away,
-//! and each re-splits its group, the body that lost parts taking the rest's mass.
+//! segments) and scene C's harness at 2 times: 1,644 bodies, 31,299 nodes and 56,832 elements at scale 1. Each
+//! awake group's welds' loads are solved as a frame from the loads on its body every fourth step and at once on a
+//! sharp load (`kn_structure::SIXTY_HERTZ`; their cost measured; they break nothing yet); at 2 s a part is deleted
+//! (an edit), at 3 s a weld line breaks and a piece comes away, and each re-splits its group, the body that lost
+//! parts taking the rest's mass.
 
 mod groups;
 mod train;
+
+#[cfg(test)]
+mod tests;
 
 use kn_math::DVec3;
 
