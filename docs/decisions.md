@@ -2309,3 +2309,272 @@ worst frame, I by 17 (contended).
 3. **#69 and #70:** the two faults this round's fixes exposed.
 4. **I's topology events (#66)** and its physics (its wheels' rows).
 5. **A drive keeping a parked machine awake** (the fleet's level of detail).
+
+## 26. Core stress gate, round 11: G's pile stops gaining energy, the reviews' bugs, #69 and #70 found, and Omega's first piece (2026-12-12)
+
+**The parent agent's decisions for this round.**
+1. **The core method:** keep the reduced-coordinate core and adopt Spike R's Omega per-link row batching. In a standalone
+   spike on the same 360-body train, Spike R ran 1.00 ms a step against 17.67 ms row by row, every accuracy test
+   passing and identical hashes on 1 and 10 threads; the maximal-coordinate Spike M was about 3 times faster on smooth
+   scenes but did not converge through impacts or in piles and gave no single-island speed-up.
+2. **#69:** keep the sleep test's fix; a woken body's one-step fall is a bug: find the blow-up's cause and fix both.
+3. **#70:** keep the rolling fix; find the coupled fuzz's cause, without loosening its tolerance.
+4. **Scene A's carrier frame** becomes a real box-section frame, its loads and balance changing as they will.
+5. **Scene A's size** (mid-round): the gate counts **dynamic bodies and real joints**, a welded group counting as one
+   body; report raw parts beside them, and grow scene A with real articulated content only.
+6. **Scene A's tiers** (mid-round; the owner delegated it to the parent): a standalone spike
+   (`kinetic-research/spikes/a1000`) ran a 994-dynamic-body, 30-loop machine on Spike R's core at 1.22 ms a step on one
+   thread, 4.9 ms a frame, no gain from ten threads; maximal coordinates measured 0.64 ms a step on ten. Neither had ropes
+   or networks. So scene A is two tiers:
+   - **A**: a realistic big machine of **about 250 dynamic bodies**, at most 30 working cylinders and 10 winches, real
+     ropes and real hydraulic networks;
+   - **A-monster**, a stress scene: the same machine family grown to about 1,000 dynamic bodies.
+7. **Scene A's budgets** (later in the round; the owner delegated budgets to the parent): a second spike
+   (`kinetic-research/spikes/a250`) measured a realistic 250-dynamic-body crane at 0.359 ms a step of physics alone, on
+   1 or 10 threads, about 1.43 ms a frame before ropes and networks (scene A's networks were 0.38 ms a step in round
+   10), so 1 ms a frame is not honest for it. **Scene A: ≤ 2 ms a frame. A-monster: ≤ 5 ms a frame.** The level-of-detail
+   study already assumed a full-detail working machine at 1.4 to 2.6 ms. The bench's coded budget for A is the
+   parent's to change with PLAN §17; this round's table reports A against 2 ms.
+   Today's scene A at scale 1 is 736 raw bodies but **247 moving parts** and 289 real joints (of 1,258): it is the
+   250-body A as it stands. Its larger scales are the A-monster tier's measure until a 1,000-dynamic-body machine is built
+   (below). PLAN §17 is the parent's to update.
+
+### G's fallen pile gained energy and never slept: four faults, each with its failing test
+
+Measured first (`probe g`, 30 s): G's collapse cost 20 to 50 ms a step from step 150 to 555, and its fallen pile then held
+about 1,300 bodies awake at 1 to 7 J for good, with sporadic kicks (a body at rest thrown to 0.24 m/s and 2.6 rad/s).
+Several of the pile's members read exactly `v = (0, −0.163, 0)` at y = 0.0384 against a half-depth of 0.04: `g dt` at 60
+Hz, one step of free fall.
+
+1. **A sleeping body kept no contacts, so a woken one fell (#69; 97043db).** A sleeping body was paired only with an
+   awake one, and the wake comes after detection: a woken tree had no contact with the ground or its sleeping neighbours
+   in the step it woke, fell 1.36 mm, and its jolt woke its neighbours to do the same.
+   - **The cause of round 10's blow-up.** Finding the contacts again after a wake (e78920b, reverted in b1d8d91) blew up
+     14 of 686 fuzzed piles. Replayed (seed 300025): islands join only through contacts that pushed, and a pair found by
+     the second detection has no impulse yet, so the woken body's sleeping neighbour stayed asleep and was solved against
+     as an immovable wall (`Side::Still`); a heavy box woken under a light sleeper, pushed up into it by the ground,
+     built 179 N·s a substep against it, and the light box, woken the next step with that as its warm start, left at
+     1,921 m/s. This is why waking the islands again "changed nothing" in round 10.
+   - **Fix:** as Box2D v3 keeps a sleeping island's contacts, the broad phase keeps any pair with a link on one side,
+     asleep or awake. The narrow phase keeps an unmoved pair's manifold and impulses for a pose comparison; no solver
+     reads a pair with no awake side; a woken tree has its contacts at once, and the touching stack it rests in wakes
+     with it through its pushed contacts. No second detection.
+   - **Tests:** the ignored #69 test (fell 1.36 mm) and a sleeping stack woken from above (both members fell 1.36 mm),
+     now under 0.1 mm. The #69 seeds pass; the fuzz from seed 300000 for 3 minutes fails no pile.
+2. **A kept friction impulse turned with the tangent basis's seam (7fd2803).** A contact's friction impulses were
+   kept as two numbers along `n.any_orthonormal_vector()` (Duff et al., *JCGT* 2017, as glam), which jumps where the
+   normal's z changes sign; a normal tilted 30° in the x-y plane, as on G's arms bent down about z, turned the
+   warm-started impulse 60°. It is now carried as a vector onto the new normal's tangent plane, and every reader takes
+   one basis, `kn_contact::tangents`. Test: a block on a slab tilted 30°, the rig turned ±1e-9 rad about x: its friction
+   came back with x and y negated; it keeps its direction.
+3. **A contact's impulse held through the next free motion pumped energy (79f89b0, then 43b3e7e).** The general
+   solver held each contact's last impulse as a force through the next free motion (held.rs, added for a chain pulled
+   into a bar by its tension). Found through the 50-link chain test, which a change of rounding in the held force's sum
+   failed by 2.8 %: the chain gained 9 to 160 J in single steps while striking itself, and passed its 1 % bound only by
+   where its path ended. The first fix (79f89b0) held the **minmod** of the last two substeps' impulses, so an impact
+   held nothing, and bounded each step's rise at 0.1 % of the chain's scale (it rose 9.3 J at step 346 against 8.1).
+   The round 11 review doubted it as a contact model, and its test was right to: a chain over a bar carrying a 200 N
+   pull stepped on and then held gained 8.4 kJ in 2 s at 60 Hz and four substeps under minmod, and 718 kJ under the
+   last impulse, where unheld it loses energy. So **contacts are no longer held** (43b3e7e), and the one test the hold
+   still carried, a welded box sticking on a 20° slope (it crept 3.4 mm in 10 s), is held by its friction taking its
+   anchors back in its biased pass, `c + h J v = 0`: a general row is built at its tree's free-motion end, so its `c`
+   already holds the anchors' motion since they were found, the free motion's drift included, as the packed solver's
+   friction cancels its drift.
+4. **A tree woken under a body solved against it kept that impulse (8fc71bc).** The same wall as in 1, without the
+   second detection: a pair met slower than any wake joins no island, so a heavy body that came to rest on a sleeping
+   light one built its weight and friction against an immovable side; the next step the pushed contact woke the light
+   body with that impulse as its warm start. Fuzzed pile seed 301389 (exposed when 2 moved its path): a 1.6 g foam box
+   with 5.6 kN of friction kept on one point left at 1,838 m/s. Each wake now drops the kept and held impulses of every
+   contact between a tree just woken and one that was awake; a sleeper's contacts with the ground and other sleepers keep
+   theirs. Test: the seed (it fired at step 208, where the box blew up).
+
+**Measured and not merged: finding the contacts again in a split step (#74, `exp/regroup-r11`).** A step split k ways
+keeps the contacts found at its start, normals fixed in world axes, while links turn up to a radian between findings.
+Finding them again before each group of the set substeps cut the chain's single-step rises from up to 160 J to one of
+36 J (before the minmod hold), and G's worst frame from 135 to 140 ms to 94 to 131 ms. Under the minmod hold no failing
+test reproduces a fault (a spinning plank striking a box gains nothing either way; a pile seed it fixed was luck: the
+step that blew up was not split), so it waits on the local branch, its cost (the whole world's detection a group) for
+per-island substeps (#40) to make local.
+
+**Leads from the contact-model research, verified:** the tangent-basis flip was real (2 above). The relaxing pass's
+speculative rows "braking on open gaps" are Box2D v3's own (a gap closes at most to zero in the substep); with no
+restitution in the model every impact is inelastic, so it is no energy fault today: it matters when restitution comes.
+The sleep speed's reach was round 10's fix; `wake_touched` still adds m/s to rad/s, which under-reads a long body's turn
+(a 10 m boom turning at 0.05 rad/s on a centre pivot moves its tip at 0.5 m/s and reads 0.05): not tested, listed in #75.
+
+**What G's pile is now.** No kicks: the late pile's fastest body holds 0.1 J. About 1,250 bodies stay awake at 1 to 2
+J: stacked welded fragments and members creep at 0.02 to 0.05 m/s and rock at 0.1 to 0.5 rad/s, the Gauss-Seidel residual
+on stacked faces that Spike R measured and fixed with exact per-face normal blocks (#73), and that composite welded links
+(#65) would move into the packed solver. One touching island of 1,250 bodies sleeps only when all of it is still.
+
+### The round 9 and round 10a reviews: each finding confirmed in the code, then a failing test, then the fix
+
+**Round 9 (`kinetic-research/review-round9.md`):**
+1. **A drum run out of rope spun under load (5b12350).** Real: a free drum with 0.2 m left gained 294 J in a third of a
+   second while its 500 kg hook hung. A drum's dead end is clamped (ISO 4308-1, EN 13001-3-2): once its spool is empty
+   the rope's end is a point of the drum where it left the rim (`kn_rope::Clamp`), carried round as the drum turns, which
+   is exact for the first half turn and conservative after; turned back behind the rope's leaving point it lets go and
+   the rope winds on. The review's fix (drop the drum's rotation from the row) would also have dropped the torque that
+   stops it. Found on the way: the clamping substep read the span from the rim, counting the turn past the end as
+   stretch, and gained 49 J; the span is read again when the end takes hold or lets go. Test: the review's drum never
+   gains more than 1 J in 4 s.
+2. **A span tight to both its rims: the second rim still slid (55cd577).** Real: the middle span gained twice the slide.
+   The second rim now holds in the bookkeeping as in the solve. Test: a rope over two bars at 1, 3 and 1 kN.
+3. **A loop made rigid by a new weld kept its impulse (3bacdd8).** Real: 954 N for good. Cleared once a step. Test: the
+   review's rig; and the welded lattice's test now asserts its loop welds carry nothing (nit 10).
+4. **The spin exemption on hinges with stops or springs: did not reproduce.** A disc slammed into its stop at 156 rad/s
+   while exempt (4 substeps) stops at 6.000 rad, no rebound: stops are held at position level whatever the split. A sprung
+   rotor loses energy, not gains it, and that loss found a fidelity fault of its own: a joint spring is integrated by
+   backward Euler, a numerical damping ratio of `h ω / 2` (an undamped 50 N·m/rad spring lost 99.96 % of its energy in 2
+   s, as predicted): **#71**.
+7. **A rope grazing a rim latched a turn (9fb9960).** Real: up to 2π in some of 400 orientations. An arc within 1e-6 rad
+   of zero is a graze and wraps nothing.
+8. **Rope made at a rim from a span at its shortest (cf094e8).** Real: 4.9 mm made. The arc now changes by what the span
+   gave.
+- Not reached: 5 (gyroscopic nutation, uncertain), 6 (the cliff at `DEPENDENT`), nits 12 to 15: **#75**. Risk 9 (lattice
+  load paths) is answered by the size decision above and belongs to composite welds (#65).
+
+**Round 10a (`kinetic-research/review-round10a.md`):**
+1. The second detection on wake: reverted in round 10; its cause found and the wake fixed (above).
+3. **A NaN drive kept the last drive (296ce40).** Real: a block went from 50 to 150 m/s on a NaN force. Such a drive now
+   lets the joint go, and refused inputs are counted (`World::refused`), apart from faults and in the full state.
+5. **One singular part aborted the whole network (025c659).** Real: a battery's load drew nothing beside a broken part.
+   The part is left unconverged and stepped short like any other (`Report::singular`); the others solve.
+6. **Short steps had no budget (025c659).** Real: a part converging only below a 2,048th of the step was carried through
+   some 4,000 solves. 64 attempts a part (the halvings to the shortest and back, twelve each, more than twice), then it
+   gives up, unconverged (`Report::gave_up`).
+7. **Reporting (025c659).** Real: 252 steps of the counterbalance rig read "converged" beside residuals of 6e6. The
+   report's residual is each part's last; the harness now counts the commit's outcome too and prints short-stepped
+   solves, singular parts and refused inputs; a report's iterations are the sum over its parts.
+9. **The hash (025c659):** now covers each part's linearisation points, the ports' motion flags and a refused step.
+10. **G's "bucket on a rope" was a force cut off by height (740ac68, 6cb8cf4).** Each tip now carries a real steel
+    bucket on a real 12 mm wire rope, filled with concrete at the arm's rate until full (2.3 kN); 0.25 m of rope, as a
+    bucket 1 m below a tip lay on the arm a metre below. `World::set_mass` now wakes the body it changes (test: a box
+    asleep given four times its mass slept on).
+- Not reached: 2 (cambered wheels, high), 4 (the loop design's rate term), 8 (cost only), 11 (uncertain): **#75**.
+
+### #70 was the fuzzer's coupling, not the rolling fix (411c8b6)
+
+Replayed: every failing seed's rotor (1e-6 to 1e-5 kg·m²) was unstable from the first step, its spin flipping sign and
+doubling each step to 1e8 rad/s, the networks' misses its symptom, unseen by the speed check (a rotor on its own axis has
+no speed). The world alone relaxes such a rotor on a fixed drive line monotonically. The coupled trials were built on
+the fuzzer's random worlds, half at 60 Hz, and coupled at 1/240 s: the ports read each step's mean rate over a quarter of
+the world's step. `Stage::new` now takes its world's step, and coupled trials run at 1/240 s. Coupled fuzz: 1 of 683
+failed (round 10: 63 of 694); the one left, a hydraulic commit folding past its shortest step, is **#72**.
+
+### Scenes
+
+- **G:** real buckets and ropes (above).
+- **A:** its carrier frame is a box girder of 20 mm plate (704aa6c, 8281294): 521 kg a metre, 5.2 t at scale 1 against
+  the slab's 47 t, its mass and inertia exact. Over 12 s at scale 1: no fault, no unconverged solve.
+- **Size as the solvers see it (aae5889):** `World::moving_parts` counts dynamic bodies, those welded together once,
+  and real joints; the bench prints them beside the raw counts.
+- **A-monster is not yet built.** A 1,000-dynamic-body machine needs about 750 more articulated bodies: a pin-jointed
+  luffing jib's sections and their stays, hook blocks with their sheaves, the carrier's steering and suspension links, a
+  second working attachment. Not built this round.
+
+### Omega's first piece in the real core (574ee94, d71c167)
+
+**Profiled first** (`probe i 1 120` and `probe a 1 120`, `profile` feature): in scene I, row preparation (405 ms),
+the biased sweeps (483) and the relaxing sweep (474) were 1,362 of 1,502 ms of substeps over 120 steps, 91 % of its
+physics, each row's effective mass, read and push a walk along its link's path to the root: Spike R's "plain mode".
+- `Tree::compute_omega` gives each link its operational-space inverse inertia Ω in one outward pass from the substep's
+  articulated quantities, `Ω_c = Q_c Xᵀ Ω_p X Q_cᵀ + S_c D_c⁻¹ S_cᵀ` (Featherstone 2008, §10.2; Kreutz-Delgado, Jain and
+  Rodriguez 1992). Test: it matches the path response at every link of a branched tree to 1e-12.
+- A row whose moving sides are on one link has its mass `1 / (Jᵀ Ω J)`; a run of consecutive rows on one link (a wheel's
+  contact rows) is solved against the link, read once, updated through Ω, pushed once. The rows' order is unchanged:
+  the same answer to rounding (scene I's energy after 60 steps 1,343 J either way; A's 2,798 against 2,799 J).
+- **Measured gain, against the spike's prediction:** scene I's substeps 1,502 → 254 ms over 120 steps, 5.9 times (row
+  preparation 405 → 23, biased sweeps 483 → 68, relaxing sweep 474 → 62, Ω's own pass 10). Spike R measured 13 times on
+  its train from the batching alone, with subtree clusters, the batched warm start and joint blocks besides; this piece
+  is the single-link runs only. Scene A did not move (300 against 297 ms): its rows are loop and joint blocks across
+  links, the next pieces (#73).
+
+### The round 11 review (`kinetic-research/review-round11a.md`), mid-round, each confirmed and tested
+
+1. **A tree woken from outside kept its wall impulses (3e93aa4).** Real: the wake's drop compared against a snapshot
+   taken at the step's start, after `apply_force` or a drive had woken the tree. A 1.3 g foam box under a 785 kg plank,
+   woken by a 1 mN force, left at 26.6 m/s. The world now keeps each tree's sleep at every step's end.
+2. **A clamped rope wound by a teleport (cb97fbf).** Real half: `forget` kept the clamp's last reading, and a hook
+   teleported down the drum's side wound 0.25 m on; the clamp now rebases. The other half (a still drum winding rope as
+   its hook swings) is the rope's own model, as on any rim, and is kept; `clamp.rs` says so.
+3. **Rope made unwinding through zero arc (ec57009).** Real: 0.5 mm a step. A rim keeps the angle its rope has lifted
+   off (`Node::lift`): shrinking past no arc moves no rope, growth takes the lift back first. Left: a rope lifted off a
+   rim is still routed through its tangent points, a kink at a rim it does not touch.
+4. **The minmod hold:** the review's test found the energy gain, and contacts are no longer held (fault 3 above).
+5. **The #70 oracle (937a682).** Real: the fuzz read speeds at body centres only. It now reads each body's fastest
+   point, and bounds the coupled rotor by energy (no more than its battery's most power, `E² / (4 R)`, over the time
+   run; a bound in m/s read three honest rotors as faults, one back-driven by its lifted load). With #70's mismatch
+   recreated for a check, it flags the seeds at steps 10 to 13. Test: a light rotor on a stiff motor peaks within the
+   motor's own second-order overshoot (36 %) and settles at its no-load speed.
+6. **Indexing in `ContactPoint::friction` (3e93aa4):** destructured.
+
+### Results
+
+- **Command.** `stress <scene> <k> 120 60` at b07ea70, one scene and scale a process under `/usr/bin/time -l`, ten
+  threads, each run started once the 1-minute load fell under 6, from 02:44 to 02:53 (load 4.8 to 6.0: other agents'
+  work held cores throughout). G runs 360 frames, I 240; capped at 60 s: G ×8 (353), I ×8 (139).
+- **Conditions.** Round 10's figures were taken under different contention, and this round could not rebuild round
+  10's code beside this one (no second checkout). For G, the same binary with this round's four contact changes
+  switched off measured 27.5 to 28.2 ms against 28.4 to 32 with them, interleaved: so G's rise from round 10's 17.3 to
+  17.9 is the conditions' and the buckets', not the fixes'.
+
+| Scene | Budget | Round 10, ×1 | Round 11, ×1 | ×2 | ×4 | ×8 | ×8 / ×1 | Peak RSS ×1 / ×2 / ×4 / ×8 | CPU ×1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | **2 ms** (§26) | 12.9-13.5 ms (worst 18.8-51.8), 736 bodies | **13.1 ms** (worst 27.3); 736 bodies, **247 moving parts**, 1,258 joints (289 real); physics 10.8, networks 2.2 | 17.7 | 21.5 | 38.6 (1,121 bodies, 632 moving) | 3.0 | 33 / 34 / 38 / 41 MB | 2.2 |
+| B fleet (frame) | 6 ms | 95.5-103.3 ms (worst 137-168) | 99.0 ms (worst 123); 1 short-stepped solve | | | | | 485 MB | 6.0 |
+| B pickups (frame) | 6 ms | 100.5-112.1 ms (worst 175-183) | 94.4 ms (worst 141) | | | | | 522 MB | 7.3 |
+| C harness (network step / hitch) | 0.5 / 16.7 ms | 0.407-0.437 / 2.5-2.8 | **0.395 / 2.5** | 0.741 / 4.3 | 1.44 / 8.1 | 2.90 / 22.7 | 7.4 | 21 / 36 / 57 / 105 MB | 8.1 |
+| D grid (network step / hitch) | 1 / 16.7 ms | 0.949 / 4.1 | 1.044 / 4.7 (load 5.95) | 1.79 / 7.8 | 3.43 / 14.9 | 6.38 / 25.6 | 6.1 | 74 / 104 / 179 / 339 MB | 4.1 |
+| E hydraulics (network step) | 0.3 ms | 0.258 | **0.277** | 0.385 | 0.504 | 0.792 | 2.9 | 7 / 10 / 14 / 23 MB | 4.6 |
+| F everything (frame) | 8 ms | 163.8-167.8 ms (worst 259-290) | 160.4 ms (worst 264); 3 short-stepped | | | | | 459 MB | 6.1 |
+| G collapse (frame) | 6 ms, no frame over 33 | 17.3-17.9 ms (worst 57-220) | 24.8 ms (worst 139); real buckets on ropes | 40.9 | 74.8 | 170.2 | 6.9 | 560 / 946 / 1,858 / 3,471 MB | 2.6 |
+| H pile (world step) | 4 ms | 2.23-2.26 (worst 8.7) | **2.71** (worst 8.6) | 5.69 | 11.5 | 24.3 | 9.0 | 251 / 332 / 688 / 1,373 MB | 5.2 |
+| I vehicle (frame) | 8 ms | 135.5 ms (worst 192) | **59.8 ms** (worst 150); physics 42.9, networks 8.0, weld solves 8.2 | 113 | 230 | 432 | 7.2 | 240 / 371 / 502 / 790 MB | 3.1 |
+
+- CPU is (user + system) / real for the whole process, the determinism runs included.
+- Faults, failed solves, unconverged solves, singular parts and refused inputs: none in any run. Short-stepped solves
+  (now reported): the fleet 1, F 3, every other scene 0.
+- The highest peak was G ×8 at 3.47 GB (round 10: 1.75 GB; its buckets, ropes and kept sleeping pairs); the 6 GB guard
+  never fired.
+- **I**, 135.5 → 59.8 ms a frame (2.3 times), is Omega's first piece; its weld solves and networks are now a third of it.
+- **H**, 2.24 → 2.71 ms a step: most likely the sleeping pairs now kept (a settled pile's ~40,000 pairs each take the
+  narrow phase's kept-manifold check); not measured apart this round. Carrying an unmoved sleeping pair's points without
+  even the pose comparison is the next lever there.
+- **A** at 2 ms (the parent's budget): 6.5 times over. Its physics is loop and joint blocks across links, the next
+  pieces of Omega (#73).
+- Fuzz, 3 min from seed 300000 (as rounds 7 to 10), at 43b3e7e: chains 641 of 736 failed (round 10: 618 of 695, the
+  same rate, #43), piles 0, circuits 0, **coupled 1 of 735** (round 10: 63 of 694; the one left is #72). Since 937a682
+  the fuzz bounds each body's fastest point and the coupled rotor's energy.
+
+**Determinism.** Every scene's 1-thread and 10-thread full-state hashes agree at every scale measured. At 10 steps
+(`examples/hash`, b07ea70): A fb2d14346abe3cd3, B fleet e78ef293a9e72701, B pickups 255736b573c088c9, C
+aec157c0a9151bd4, D 30fa3aa7acc94650, E c8dcd5ef802407e8, F 1ca91c6ad934228f, G ace71fc70893868d, H 6ade4460536e6156, I
+a66a3488356964dc. Every hash changed: the network state now writes its linearisation points, the world its sleep
+snapshot, and Omega changes rounding.
+
+**Against the gate's scope.** Met at ×1: C (0.395), E (0.277) and H's average (2.71). D at 1.044 against 1 (0.95 in
+round 10 under less load). Missed: A by 6.5 times against its new 2 ms, G by 4 and its worst frame, I by 7.5 (was 17).
+
+**Not done this round, and why.** The round went to G's energy faults, three reviews (round 9's 9 findings and 6 nits,
+round 10a's 11, round 11's 6: 18 fixed with failing tests, 2 not reproduced, round 10a's first already reverted, round 9's
+risk 9 answered by the size decision, the rest filed in #75), #69 and #70, and Omega's first piece:
+- the rest of the Omega port (#73): cross-link rows, subtree clusters, batched warm start and joint blocks, the centre
+  root, the per-face normal blocks for stacks (G's pile), and the frequency-bounded microstep;
+- composite welded links (#65); per-island substeps (#40, with #74's regrouping waiting for it);
+- parked machines sleeping despite their drives; #68 (a cylinder placed touching the ground falls a step);
+- A-monster: a 1,000-dynamic-body machine is not built; scene A's own larger scales are the measure until it is.
+
+**Open questions (for the parent agent).**
+1. **The bench's budget line for A** still reads 1 ms. Change it to 2 ms with PLAN §17, or keep the code's line until the
+   plan says so?
+2. **A rope lifted off a rim** is still routed through the rim's tangent points (a kink at a rim it does not touch, its
+   rows pulling on it): a rope leaving and rejoining a rim needs the node to drop out and come back. Its own round?
+
+**Next levers, by size, within the gate's scope:**
+1. **Omega's next pieces (#73):** loop and joint blocks across links (A), subtree clusters (I), per-face normal blocks
+   (G's pile: the residual that keeps it awake).
+2. **Composite welded links (#65):** G's mast and fragments; A's jib.
+3. **H:** carry unmoved sleeping pairs without the narrow phase.
+4. **I:** its weld solves (8.2 ms a frame) and topology events (#66).
+5. **Per-island substeps (#40)**, then #74's regrouping on top.
