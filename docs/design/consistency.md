@@ -289,10 +289,18 @@ crates below it in its own group; the groups it may use are in §1.2.
 
 | Hook | Defined in (crate, design) | Used by | Notes |
 | --- | --- | --- | --- |
-| `ExternalRow { Bounded, Unilateral, Compliant, Crush }` | `kn-constraint`; `machines.md` §3, `terrain.md` §9.2 | drivetrain clutches and freewheels, brakes (traction), soil and track contact, `kn-impact` crush rows | **All physics hooks land in the physics core at the start of Phase 1c**, because terrain needs them first; `machines.md` 1e.3 now builds on them |
-| `BodyDamping` | `kn-physics`; `air-water.md` §3 | aero and hydro linear damping, person's water drag | physics core, start of 1c |
-| `set_body_payload(body, mass, com, inertia)` | `kn-physics`; `terrain.md` §9.2 | bucket soil (terrain), floodwater (`kn-flood`), **fuel and tank contents** (`machines.md`, `machines-storage.md`), carried loads | the one hook for carried contents; `set_mass` stays for a body's own mass (and re-splits) |
-| `set_added_inertia` / `AddedInertia` | `kn-physics`; `air-water-hydro.md` (Cummins) | hulls, submerged bodies | physics core, start of 1c |
+| `ExternalRow { Bounded, Unilateral, Compliant, Crush }` | `kn-constraint`; `machines.md` §2.1, `terrain.md` §9.2 | drivetrain clutches and freewheels, brakes (traction), soil and track contact, the person's grasps and belts, `kn-impact` crush rows | **All physics hooks land in the physics core at the start of Phase 1c**, because terrain needs them first; `machines.md` 1e.3 now builds on them. **None of the kinds exists in the core yet** (pre-validation 2026-12-12). The API the machines need (`machines.md` §2.1): a **bound settable from the current iterate** (a slipping clutch's cap from the end-of-step slip), a **lash deadband with a side bit** (backlash, saved and hashed), and a **zero-stiffness damper row** (`Compliant` with `k = 0`: torque converters, viscous couplings, wet-clutch drag). Terrain needs a **one-sided** bounded kind (`Bounded` is two-sided; `terrain.md` §6.2 items 1–2); traction uses a **series friction row** on `Rope`'s `(β, γ)` form with a coupled ellipse bound (`tyres-tracks-rail.md` §4.1–4.2) |
+| 6-DOF compliant (bushing) joint | `kn-articulation`; `machines.md` §2.1 | engine and gearbox mounts (`M-MOUNT`), suspension bushes, cab mounts | **new** (pre-validation 2026-12-12): `kn_articulation::Compliance` covers only hinge, slider and ball; without the joint a block on mounts is a loop of 9–12 soft rows. Physics core, start of 1c, with the other hooks |
+| `BodyDamping` | `kn-physics`; `air-water.md` §2.2 | aero and hydro damping, person's water drag | physics core, start of 1c. Folded into the link's articulated inertia as `h C_sym`, as drive damping is, **never solver rows** (six rows a body would cost about 1.9 µs a body-step); only the symmetric positive part is implicit, the rest goes into `F₀` (`air-water-aero.md` §6.1). Traction does not use it (series rows instead) |
+| `set_body_payload(body, mass, com, inertia)` | `kn-physics`; `terrain.md` §6.3 | bucket soil (terrain), floodwater (`kn-flood`), **fuel and tank contents** (`machines.md`, `machines-storage.md`), carried loads, ice accretion | the one hook for carried contents; `set_mass` stays for a body's own mass (and re-splits). It carries a **CoM offset and a full inertia tensor** and **leaves the packed solver resident** (today's `set_mass` takes a diagonal inertia and marks the packed state non-resident, so calling it every step would rebuild the packed solver every step; `terrain.md` §6.3). It applies the **momentum exchange `ṁ (v_in − v)`** as an impulse when the payload changes, since soil, floodwater and fuel enter at their own velocity; otherwise momentum and energy are created (`air-water.md` §2.2). Not in the core yet |
+| `set_added_inertia` / `AddedInertia` | `kn-physics`, `kn-articulation`; `air-water.md` §2.2, `air-water-hydro.md` (Cummins) | hulls, submerged bodies, the person wading | physics core, start of 1c. A **general symmetric 6 × 6** added into the link's spatial inertia before the articulated pass and into Ω (today's `Si::rigid(mass, 0, I)` cannot hold a direction-dependent mass). It **never changes `link.mass`**, so gravity (`g · link.mass`) does not weigh the added mass. Not in the core yet |
+| `BallDrive` (a ball joint driven toward a moving target, 3 × 3 armature `h K_d + h² K_p`, torque-clamped) | `kn-articulation`, `kn-physics`; `person.md` §2.2 | the person's 10 ball joints; any multi-axis actuator | **new core primitive**, before the body is built (`person.md` §8.3, 1i.0); today `Drive` is one-axis only and a ball's drive damping is not implicit |
+| Ball-joint limits (swing cone and twist range) | `kn-articulation`; `person.md` §2.2 | the person's anatomical limits; ball-jointed linkages | **new**: limit rows in the tree's active-set block; `JointKind::Ball` has none today |
+| Kinematic support (a link whose motion is prescribed for one island's solve) | `kn-physics`; `person.md` §2.2, §5 | workers on machines coupled one way (they do not join the machine's island) | **new** |
+| Round-box and compound shapes | `kn-geom`; `person.md` §2.2 | the person's torso and soles (heel), and any part that needs them | **new**: `kn-geom` has box, sphere, capsule and cylinder; a round box, or compounds of capsules |
+| Self-collision filtering inside one tree | `kn-contact`, `kn-physics`; `person.md` §2.2 | the person (forearm–thigh, hand–torso); articulated machines | **new**: a short pair list, or limits only |
+| Per-body push-out cap and per-pair materials | `kn-contact`; `person.md` §2.2 | boot rubber on wet steel or ice; every contact pair | **new**: today there is one global push-out and friction per material |
+| Sleep with drives at rest | `kn-physics`; `person.md` §2.2 | a person standing still, idle machines with held drives | **new**: today a joint drive keeps its island awake forever; a drive whose target has not changed and whose island is still may sleep |
 | `PatchQuery` / `PatchSample` / `PatchCommit` | `kn-terrain-contact`; `terrain.md` §6 | tyres, tracks, rail ballast, boots (`kn-person-balance`), tools | `PatchSample` gains `surface_temp: Kelvin` and `deck_velocity` (requested by `tyres-tracks-rail.md` §10 Q2, Q5); its `water_depth` is **composed by `kn-couple-terrain`**: weather's Gallaway film on paved cells, terrain's puddles on soil, `Submerged` where `WaterSample` shows open water |
 | `WaterSample` | `kn-water-surface`; `air-water-hydro.md` §2 | hydro, flood, engine intakes, person wading, terrain (open water) | **`kn-couple-air-water` samples it at engine intake mouths** and feeds `kn-engine` ingestion (was claimed by both `kn-hydro` and machines) |
 | `AtmoQuery` → `AtmoSample` (`sample_atmo`) | `kn-atmo`; `air-water-atmosphere.md` §2 | aero, engines (ambient at the intake mouth), weather, sound, person comfort | `terrain_y` always filled by the caller; weather adds its offsets inside `kn-atmo`'s inputs |
@@ -331,9 +339,10 @@ own system at full load); the shared normal frame below is what the game must ho
 | Physics core (multibody, contacts, structure) | 2.30 | 3.50 |
 | Networks (DC, AC, fluid, heat) | 0.80 | 1.30 |
 | Terrain (soil, contact patches, tools) | 0.80 | 1.40 |
-| Tyres, tracks, rail | 0.40 | 0.70 |
+| Tyres, tracks, rail (holds only with LOD and a one-substep core: about ten vehicles at full detail) | 0.40 | 0.70 |
 | Machines (engines, motors, drivetrain, storage) | 0.60 | 1.00 |
 | Air and water | 0.80 | 1.40 |
+| Surface water and erosion (`kn-water-surface` `runoff/`, driven by `kn-couple-terrain`) | 0.15 | 0.30 |
 | Damage and wear | 0.50 | 1.20 |
 | Weather | 0.15 | 0.40 |
 | People (the player + 6 workers at full detail, the rest at LOD1/LOD2) | 0.60 | 0.90 |
@@ -341,7 +350,7 @@ own system at full load); the shared normal frame below is what the game must ho
 | Computers | 0.40 | 0.80 |
 | Flow-view observer | 0.10 | 0.15 |
 | Career | 0.05 | 0.10 |
-| Reserve | 0.20 | — |
+| Reserve | 0.05 | — |
 | **Total** | **8.00** | **12.00** (the rows' worsts never coincide; the frame's worst is capped at 12) |
 
 The G1 frame is the one scene shared by `lod.md` L1, `world.md` WD2, `person.md` P3, `flow-view-runtime.md` FV-M4 and
@@ -364,6 +373,13 @@ the whole 8 ms; in the game its system gets the row above. `lod.md` L5's worst w
 - **People.** The row holds the player plus 6 workers at full detail (the parent agent's choice) with the rest at LOD1
   and LOD2: about 0.55–0.6 ms (estimate, `person.md` §5.2). Workers on machines couple one way, so they do not join the
   machine's serial island. The extra 0.15 came from the reserve.
+- **Surface water and erosion.** Run-time run-off on active patches (about 50 × 50 m around active digs and the
+  player, 30 Hz, flowing cells only) is estimated at 0.06–0.16 ms of wall time (`air-water-hydro.md` §2.4, RO-8). Its
+  row, 0.15 / 0.30 ms, came from the reserve, which is now **0.05 ms**: the next new load must displace an existing
+  row, not the reserve. Elsewhere only macro routing runs, dormant when dry.
+- **Tyres, tracks and rail.** C1's 400 tyres are about 0.5–1.1 ms of wall time at full detail and one substep
+  (1.8–2.3 ms at four substeps, the core's default), so the 0.40 / 0.70 ms row holds **only with LOD on and a
+  one-substep core**, about ten vehicles at full detail (`tyres-tracks-rail.md` §6.2).
 - **Damage and wear.** Scene I's weld checks alone are estimated at 0.6–1.8 ms with influence tables, inside the
   physics core's 2.30; fatigue is evaluated off the critical path (`damage-wear-structure.md` §7.2).
 - **Fleets.** Scenes B and F are standalone; the G1 rows cannot hold 100 vehicles at full detail. Their end-of-Phase-1
@@ -622,3 +638,14 @@ and 18); `advance_calendar` takes `(duration, rate)` segments (§2; `prevalidate
 `kn-platform-mac` boundary crate (§1.5); the thread plan named in open item 2 (§5; item 10). The owner-decision list in
 §6 is left as it was; the boundary-crate decision of 2026-12-12 is the parent agent's to record there and in
 `docs/decisions.md`.
+
+Cross-cutting follow-up (2026-12-12), the items the per-design passes left to this file: the `ExternalRow` API the
+machines need (an iterate-dependent bound, a lash deadband with a side bit, a zero-stiffness damper row), terrain's
+one-sided kind and traction's series friction row, and the new 6-DOF bushing joint (§2; `prevalidate-machines.md`
+corrections 15–16); `BodyDamping` folded into the articulated inertia, `AddedInertia` as a general 6 × 6 link inertia
+that leaves `link.mass` alone, and `set_body_payload` with the momentum exchange `ṁ (v_in − v)`, a CoM offset, a full
+inertia and the packed solver left resident (§2; `prevalidate-air-water-weather.md` corrections 2 and 20,
+`prevalidate-terrain-digging.md` correction 9); the person's core primitives from `person.md` §2.2 as seam rows (§2);
+the surface water and erosion row, 0.15 / 0.30 ms, from the reserve, now 0.05 ms (§3.1;
+`prevalidate-air-water-weather.md` correction 23); the condition on the tyres, tracks and rail row, LOD on and one
+substep (§3.1; `prevalidate-tyres-tracks.md` correction 26). All figures are the reports' estimates.
