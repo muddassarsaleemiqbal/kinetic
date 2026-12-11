@@ -27,13 +27,16 @@ pub struct Measure {
     pub capped: bool,
     /// Building it, ms.
     pub build_ms: f64,
-    /// The simulation's time in a frame, average and worst, ms.
+    /// The simulation's time in a frame, average over every frame and worst after the first, ms.
     pub frame_ms: [f64; 2],
+    /// The first frame, ms: the networks' first factorisations and their first solves from rest, the scene's load
+    /// rather than a frame of play, so it is kept out of the worst frame and the hitches and shown on its own.
+    pub first_ms: f64,
     /// One step's network time (solves, commits, ports), average and worst, ms.
     pub network_step_ms: [f64; 2],
     /// One step of the world, average and worst, ms.
     pub world_step_ms: [f64; 2],
-    /// The worst frame with a topology change (a switch, fuse, relay, breaker or fault), ms.
+    /// The worst frame after the first with a topology change (a switch, fuse, relay, breaker or fault), ms.
     pub hitch_ms: Option<f64>,
     /// A frame's time by solver, average: physics, networks, coupling, the scene's controls, ms.
     pub split_ms: [f64; 4],
@@ -113,7 +116,7 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, frames: u32, cap_s: f64) -> Me
         }
         // A frame the cap cut short counts at its steps' mean.
         frame.push(total * f64::from(per) / f64::from(ran.max(1)));
-        if event {
+        if event && frame.len() > 1 {
             hitches.push(total);
         }
         if capped {
@@ -135,7 +138,8 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, frames: u32, cap_s: f64) -> Me
         steps_per_frame: per,
         capped,
         build_ms,
-        frame_ms: avg_worst(&frame),
+        frame_ms: [avg_worst(&frame)[0], avg_worst(frame.get(1..).unwrap_or(&[]))[1]],
+        first_ms: frame.first().copied().unwrap_or(0.0),
         network_step_ms: avg_worst(&net),
         world_step_ms: avg_worst(&world),
         hitch_ms: (!hitches.is_empty()).then(|| avg_worst(&hitches)[1]),

@@ -88,10 +88,11 @@ fn main() {
 fn print_measure(m: &Measure, lines: &[kn_stress::bench::Line], first: Option<&Measure>) {
     let [b, j, l, n, e, nets] = m.size;
     println!(
-        "{:<13} x{}: {b} bodies, {j} joints ({l} loops), {n} nodes, {e} elements in {nets} networks; built {:.0} ms; {} frames{}; {:.0}/{:.0} MB",
+        "{:<13} x{}: {b} bodies, {j} joints ({l} loops), {n} nodes, {e} elements in {nets} networks; built {:.0} ms, first frame {:.1} ms; {} frames{}; {:.0}/{:.0} MB",
         m.scene,
         m.scale,
         m.build_ms,
+        m.first_ms,
         m.frames,
         if m.capped { " (capped)" } else { "" },
         m.memory_mb[0],
