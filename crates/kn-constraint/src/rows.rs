@@ -3,7 +3,10 @@
 
 use kn_math::{DQuat, DVec3};
 
+use rayon::prelude::*;
+
 use crate::Scene;
+use crate::part::Islands;
 use crate::view::View;
 use kn_articulation::JointKind;
 use kn_articulation::JointPlace;
@@ -117,15 +120,17 @@ impl Scene<'_> {
         Side::Body { tree, link, j: Sv::force_at(f, x - at) + Sv::new(m, DVec3::ZERO) }
     }
 
-    /// Every row for this substep, warm-started from the kept impulses, island by island (`part.rs`): within each
-    /// island the joints' limit and friction rows, the loop joints', the couplings' and the contacts', each in the
-    /// order of their joints, couplings and pairs. Each island's range is kept with its islands.
-    pub(crate) fn build_rows(&mut self, rows: &mut Vec<Row>) {
-        rows.clear();
-        let mut ranges = core::mem::take(&mut self.lone.islands.ranges);
-        ranges.clear();
-        for m in &self.lone.islands.parts {
-            let start = rows.len();
+    /// Every row for this substep, warm-started from the kept impulses, each island's into its own buffer
+    /// (`part.rs`) on the thread pool: the joints' limit and friction rows, the loop joints', the couplings' and the
+    /// contacts', each in the order of their joints, couplings and pairs. The buffers are kept from substep to
+    /// substep: growing new ones each time left the allocator holding every discarded block (macOS keeps freed large
+    /// blocks resident), 1.4 GB for 1,000 boxes.
+    pub(crate) fn build_rows(&self, islands: &mut Islands) {
+        let Islands { parts, rows, .. } = islands;
+        rows.truncate(parts.len());
+        rows.resize_with(parts.len(), Vec::new);
+        rows.par_iter_mut().zip(parts.par_iter()).for_each(|(rows, m)| {
+            rows.clear();
             for &ji in &m.joints {
                 self.joint_rows(ji, rows);
             }
@@ -136,24 +141,22 @@ impl Scene<'_> {
                 self.coupling_rows(ci, rows);
             }
             for &pi in &m.pairs {
-                self.contact_rows(pi, rows, start);
+                self.contact_rows(pi, rows);
             }
-            ranges.push(start..rows.len());
-        }
-        self.lone.islands.ranges = ranges;
-        self.add_drift(rows);
+            self.add_drift(rows);
+        });
     }
 
-    /// The contact rows of pair `pi`, one the packed solver leaves to this one (see `lone.rs`), in an island whose
-    /// rows start at `base` (a friction row names its normal row by its place in the island).
-    fn contact_rows(&self, pi: usize, rows: &mut Vec<Row>, base: usize) {
+    /// The contact rows of pair `pi`, one the packed solver leaves to this one (see `lone.rs`); a friction row names
+    /// its normal row by its place in the island's rows.
+    fn contact_rows(&self, pi: usize, rows: &mut Vec<Row>) {
         if let Some(pair) = self.contacts.pairs().get(pi) {
             let (a, b) = (pair.a, pair.b);
             for (k, p) in self.contacts.points_of(pair).iter().enumerate() {
                 let point = pair.start() + k;
                 let kind = Kind::Normal { a, b, local_a: p.local_a, local_b: p.local_b, n: p.normal };
                 let (s, n, xa, xb) = self.separation(&kind);
-                let normal = rows.len() - base;
+                let normal = rows.len();
                 let sides =
                     [self.body_side(a, -n, xa, DVec3::ZERO), self.body_side(b, n, xb, DVec3::ZERO), Side::Still];
                 let owner = Owner::Contact { point, axis: 0 };

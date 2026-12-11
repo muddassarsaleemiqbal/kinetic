@@ -7,7 +7,6 @@ use kn_contact::ContactSet;
 
 use crate::Settings;
 use crate::lone::Lone;
-use crate::rows::Row;
 
 /// A world as the constraint solvers see it: the world (`kn-physics`) lends its parts for each pass.
 pub struct Scene<'a> {
@@ -29,8 +28,6 @@ pub struct Scene<'a> {
     pub contacts: &'a mut ContactSet,
     /// The packed solver for lone bodies.
     pub lone: &'a mut Lone,
-    /// The constraint rows' buffer, reused every substep.
-    pub row_buffer: &'a mut Vec<Row>,
     /// Trees whose motion could not be integrated, counted.
     pub faults: &'a mut u64,
 }

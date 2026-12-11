@@ -77,12 +77,10 @@ impl Scene<'_> {
         if first {
             phase("sub.islands", || self.find_islands());
         }
-        // The rows' buffer is kept from substep to substep: growing a new one each time left the allocator
-        // holding every discarded block (macOS keeps freed large blocks resident), 1.4 GB for 1,000 boxes.
-        let mut rows = core::mem::take(self.row_buffer);
-        phase("sub.rows", || self.build_rows(&mut rows));
+        let mut islands = core::mem::take(&mut self.lone.islands);
+        phase("sub.rows", || self.build_rows(&mut islands));
         phase("sub.prepare", || {
-            self.run_parts(&mut rows, |p, rows, blocks| {
+            self.run_parts(&mut islands, |p, rows, blocks| {
                 for row in rows.iter_mut() {
                     p.prepare_row(row);
                 }
@@ -97,7 +95,7 @@ impl Scene<'_> {
         self.lone_begin(first);
         self.lone_hand_out(true);
         phase("sub.biased", || {
-            self.run_parts(&mut rows, |p, rows, blocks| {
+            self.run_parts(&mut islands, |p, rows, blocks| {
                 p.warm_start(rows);
                 p.sweep(rows, blocks, true);
             });
@@ -106,19 +104,19 @@ impl Scene<'_> {
         self.lone_push();
         phase("sub.positions", || self.integrate_positions(h));
         self.lone_hand_out(false);
-        phase("sub.project", || self.run_parts(&mut rows, |p, rows, blocks| p.project(rows, blocks, h)));
+        phase("sub.project", || self.run_parts(&mut islands, |p, rows, blocks| p.project(rows, blocks, h)));
         self.lone_take_back(false);
         self.lone_settle();
         self.lone_hand_out(true);
-        phase("sub.relax", || self.run_parts(&mut rows, |p, rows, blocks| p.sweep(rows, blocks, false)));
+        phase("sub.relax", || self.run_parts(&mut islands, |p, rows, blocks| p.sweep(rows, blocks, false)));
         self.lone_take_back(true);
         phase("sub.momenta", || self.keep_momenta());
         // Before the impulses are stored: the loop joints still hold what this substep's free motion applied.
         if last {
-            self.record_impulses(&rows);
+            self.record_impulses(&islands.rows);
         }
-        self.store_impulses(&rows);
-        *self.row_buffer = rows;
+        self.store_impulses(&islands.rows);
+        self.lone.islands = islands;
     }
 
     /// Moves every awake tree the general solver takes on from its free motion's end by its solved velocities, on
@@ -166,8 +164,8 @@ impl Scene<'_> {
     /// Adds the last substep's row impulses to the links and joints they acted on. A force held through the
     /// free motion (a loop joint's, a contact's) is already in its links' bias forces (`held.rs`), so only the rest
     /// is added there.
-    fn record_impulses(&mut self, rows: &[Row]) {
-        for row in rows {
+    fn record_impulses(&mut self, rows: &[Vec<Row>]) {
+        for row in rows.iter().flatten() {
             for s in &row.sides {
                 match *s {
                     Side::Body { tree, link, j } => {

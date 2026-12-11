@@ -2,7 +2,7 @@
 
 use kn_articulation::{CouplingEntry, JointEntry, Tree};
 use kn_body::{BodyEntry, Pose};
-use kn_constraint::{Lone, Row, Scene, Settings};
+use kn_constraint::{Lone, Scene, Settings};
 use kn_contact::{Broad, ContactSet, Now};
 
 /// A body in a [`World`].
@@ -74,8 +74,6 @@ pub struct World {
     pub(crate) steps: u64,
     /// Substeps in the current step: the settings' count, or more while something turns fast.
     pub(crate) substeps_now: usize,
-    /// The constraint rows' buffer, reused every substep.
-    pub(crate) row_buffer: Vec<Row>,
     /// Trees whose motion could not be integrated, counted (see [`World::faults`]).
     pub(crate) faults: u64,
     /// The substep length the kept contact, limit and coupling impulses were solved at, 0 before the first (see
@@ -96,7 +94,6 @@ impl World {
             couplings: &mut self.couplings,
             contacts: &mut self.contacts,
             lone: &mut self.lone,
-            row_buffer: &mut self.row_buffer,
             faults: &mut self.faults,
         }
     }

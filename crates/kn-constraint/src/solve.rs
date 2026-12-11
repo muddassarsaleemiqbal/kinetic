@@ -261,9 +261,9 @@ impl Part<'_> {
 
 impl Scene<'_> {
     /// Keeps each row's impulse for the next substep and step.
-    pub(crate) fn store_impulses(&mut self, rows: &[Row]) {
+    pub(crate) fn store_impulses(&mut self, rows: &[Vec<Row>]) {
         let h = View::substep(self);
-        for row in rows {
+        for row in rows.iter().flatten() {
             match row.owner {
                 Owner::Contact { point, axis } => {
                     if let Some(p) = self.contacts.points_mut().get_mut(point) {

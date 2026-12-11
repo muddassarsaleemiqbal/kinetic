@@ -113,7 +113,6 @@ impl World {
             jointed: Vec::new(),
             ignored: Vec::new(),
             groups: Vec::new(),
-            row_buffer: Vec::new(),
             steps: 0,
             substeps_now,
             faults: 0,

@@ -42,7 +42,6 @@ impl World {
                 let n = self.substeps_now;
                 self.rescale_impulses(self.settings.substep_length(n).value());
                 self.scene().lone_steps(n);
-                self.row_buffer.clear();
             } else {
                 self.general_substeps();
             }

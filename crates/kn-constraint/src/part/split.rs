@@ -1,7 +1,5 @@
 //! A step's islands, and a pass run over them on the thread pool.
 
-use core::ops::Range;
-
 use rayon::prelude::*;
 
 use kn_articulation::{JointPlace, Tree};
@@ -36,8 +34,8 @@ pub(crate) struct Islands {
     pub(crate) place: Vec<(u32, u32)>,
     /// Each part's members.
     pub(crate) parts: Vec<Members>,
-    /// Each part's rows in the substep's row buffer, as last built.
-    pub(crate) ranges: Vec<Range<usize>>,
+    /// Each part's rows for the substep, as last built.
+    pub(crate) rows: Vec<Vec<Row>>,
     /// Each part's joint blocks for the substep.
     pub(crate) blocks: Vec<Vec<Block>>,
     /// Union-find parents, by tree (kept for its storage).
@@ -207,22 +205,23 @@ impl Scene<'_> {
                 Member::Pair(pi) => list.pairs.push(pi),
             }
         }
+        islands.rows.truncate(still + 1);
+        islands.rows.resize_with(still + 1, Vec::new);
         islands.blocks.truncate(still + 1);
         islands.blocks.resize_with(still + 1, Vec::new);
         self.lone.islands = islands;
     }
 
-    /// Runs `f` on every island's part, its rows (`rows`, built island by island) and its blocks, on the thread
-    /// pool. Each part gets its own trees mutably and every tree of no island shared; what any part reads of
-    /// another's trees is nothing, so the result does not depend on the number of threads.
-    pub(crate) fn run_parts<F>(&mut self, rows: &mut [Row], f: F)
+    /// Runs `f` on every island's part, its rows and its blocks, on the thread pool. Each part gets its own trees
+    /// mutably and every tree of no island shared; what any part reads of another's trees is nothing, so the result
+    /// does not depend on the number of threads.
+    pub(crate) fn run_parts<F>(&mut self, islands: &mut Islands, f: F)
     where
         F: Fn(&mut Part<'_>, &mut [Row], &mut Vec<Block>) + Sync + Send,
     {
         let h = crate::view::View::substep(self);
         let lone = &mut *self.lone;
         let shared_trees: Vec<usize> = lone.shared.iter().filter_map(|&i| lone.trees.get(i).copied()).collect();
-        let islands = &mut lone.islands;
         let general_trees = &lone.general_trees;
         let mut mine: Vec<Vec<(usize, &mut Tree)>> =
             islands.parts.iter().map(|m| Vec::with_capacity(m.trees)).collect();
@@ -241,16 +240,6 @@ impl Scene<'_> {
                 others.push(Some(t));
             }
         }
-        let mut slices: Vec<&mut [Row]> = Vec::with_capacity(islands.ranges.len());
-        let mut rest = rows;
-        let mut at = 0;
-        for r in &islands.ranges {
-            let (_, tail) = rest.split_at_mut(r.start.saturating_sub(at).min(rest.len()));
-            let (mid, tail) = tail.split_at_mut(r.len().min(tail.len()));
-            slices.push(mid);
-            rest = tail;
-            at = r.end;
-        }
         let (bodies, statics, joints, couplings) = (self.bodies, self.statics, &*self.joints, &*self.couplings);
         let (place, others, shared_trees) = (&islands.place, &others, &shared_trees);
         let parts: Vec<Part<'_>> = mine
@@ -267,9 +256,11 @@ impl Scene<'_> {
                 trees: Trees { place, me: u32::try_from(p).unwrap_or(NO_PART), mine, others },
             })
             .collect();
-        parts.into_par_iter().zip(slices).zip(islands.blocks.par_iter_mut()).for_each(|((mut part, rows), blocks)| {
-            f(&mut part, rows, blocks);
-        });
+        parts.into_par_iter().zip(islands.rows.par_iter_mut()).zip(islands.blocks.par_iter_mut()).for_each(
+            |((mut part, rows), blocks)| {
+                f(&mut part, rows, blocks);
+            },
+        );
     }
 }
 
