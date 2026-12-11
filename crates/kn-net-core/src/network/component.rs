@@ -28,6 +28,14 @@ const WHOLE_LIMITED_STEPS: u32 = 10;
 /// Step fractions tried by the line search.
 const FRACTIONS: [f64; 6] = [1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125];
 
+/// The damped iterations' first damping and the factor it moves by: Marquardt's own (λ₀ = 0.01, ν = 10; "An
+/// algorithm for least-squares estimation of nonlinear parameters", *J. SIAM* 11(2), 1963).
+const DAMPING_START: f64 = 1e-2;
+const DAMPING_FACTOR: f64 = 10.0;
+
+/// The most damping tried: past it a step is too short to tell from none.
+const DAMPING_MOST: f64 = 1e12;
+
 /// What a component's solve reads from the network around it.
 #[derive(Clone, Copy)]
 pub(crate) struct Around<'a, S: Scalar> {
@@ -105,6 +113,8 @@ struct Work<S: Scalar> {
     step: Vec<S>,
     from: Vec<S>,
     last_step: Vec<S>,
+    /// The potentials a nonlinear solve started from.
+    start: Vec<S>,
 }
 
 /// The linear elements' part of one solve's stamps. A linear element's Jacobian is fixed through a solve and its
@@ -273,6 +283,7 @@ impl<S: Scalar> Component<S> {
         // The residual at the last point stepped from (`work.from`, by `work.last_step`), once there is one.
         let mut last: Option<f64> = None;
         let checking = core::mem::take(&mut self.checking);
+        self.work.start.clone_from(&self.x);
         for it in 1..=around.max_iterations {
             report.iterations = it;
             let mut step = core::mem::take(&mut self.work.step);
@@ -319,7 +330,90 @@ impl<S: Scalar> Component<S> {
             self.work.step = core::mem::replace(&mut self.work.last_step, step);
             last = Some(r);
         }
-        report.residual = self.scaled_residual(around);
+        // Newton's method did not settle: from the step's start again, damped.
+        self.x.clone_from(&self.work.start);
+        self.damped(lu, around, report)?;
+        if !report.converged {
+            report.residual = self.scaled_residual(around);
+        }
+        Ok(())
+    }
+
+    /// Newton's method damped on the diagonal, from where Newton's own method started: each iteration solves
+    /// `(J + λ D) Δx = −F(x)`, `D` the Jacobian's own diagonal's magnitude. A step that lowers the residual is taken
+    /// and `λ` falls tenfold; one that raises it is undone and `λ` rises tenfold, so the steps shorten and turn
+    /// towards each node's own law until the residual falls (Marquardt's damping, 1963; with `λ` small the step is
+    /// Newton's). Its answer satisfies `F(x) = 0` as Newton's does, so the step conserves just the same.
+    ///
+    /// A step whose equations fold (issue #62: two counterbalance valves on shut lines, each piloting the other's
+    /// relief) has two stable roots and an unstable one between; Newton's method, its line search halving only along
+    /// the same direction, was thrown from one side of the fold to the other and back for all its iterations. The
+    /// damped steps never raise the residual, so they cannot cycle, and they bend towards the march of `D ẋ = −F(x)`
+    /// (pseudo-transient continuation; Kelley & Keyes, *SIAM J. Numer. Anal.* 35(2), 1998), which settles on a
+    /// stable root, never the one between. Only a solve that Newton's method did not settle pays for it.
+    fn damped(&mut self, lu: &mut Lu<S>, around: Around<'_, S>, report: &mut Report) -> Result<(), SolveError> {
+        for l in &mut self.linearised {
+            l.clear();
+        }
+        let mut lambda = DAMPING_START;
+        // The point taken last and its residual; the trial's own residual is stamped where it stands.
+        let mut taken: Option<f64> = None;
+        let mut step = core::mem::take(&mut self.work.step);
+        for _ in 1..=around.max_iterations {
+            report.iterations += 1;
+            let r = self.stamp(lu, around, true, &mut step);
+            report.residual = r;
+            let rejected = taken.is_some_and(|r0| !r.is_finite() || r >= r0);
+            match taken {
+                Some(_) if rejected => {
+                    // Undone: back to the point taken, and its own stamp, with more damping.
+                    self.x.clone_from(&self.work.from);
+                    lambda *= DAMPING_FACTOR;
+                    if lambda > DAMPING_MOST {
+                        break;
+                    }
+                    let r0 = self.stamp(lu, around, true, &mut step);
+                    report.residual = r0;
+                    taken = Some(r0);
+                }
+                _ => {
+                    core::mem::swap(&mut self.linearised, &mut self.trial);
+                    if taken.is_some() {
+                        lambda /= DAMPING_FACTOR;
+                    }
+                    taken = Some(r);
+                }
+            }
+            let r = taken.unwrap_or(r);
+            // Within tolerance, the step is Newton's own, and so is the test that it has converged.
+            let damping = if r > 1.0 { lambda } else { 0.0 };
+            if damping > 0.0 {
+                for (&slot, d) in self.diagonal.iter().zip(&self.work.diag) {
+                    lu.add_at(slot, S::real(damping * d.magnitude()));
+                }
+            }
+            if let Err(e) = lu.factor() {
+                self.work.step = step;
+                return Err(e);
+            }
+            lu.solve(&mut step);
+            let small = step
+                .iter()
+                .zip(self.x.iter().skip(1))
+                .zip(self.domains.iter().skip(1))
+                .all(|((&s, &x), d)| s.magnitude() <= d.potential_tolerance() + 1e-9 * (x + s).magnitude());
+            if small && r <= 1.0 {
+                report.converged = true;
+                self.residual_here = Some(r);
+                self.work.step = step;
+                return Ok(());
+            }
+            self.work.from.clone_from(&self.x);
+            for (xi, &s) in self.x.iter_mut().skip(1).zip(&step) {
+                *xi += s;
+            }
+        }
+        self.work.step = step;
         Ok(())
     }
 
