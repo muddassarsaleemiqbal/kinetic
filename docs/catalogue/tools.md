@@ -233,12 +233,12 @@ parent's card (README, "Service inserts"), and the one a person fits on foot may
 - **Presets (4):** pickaxe, mattock, cutter mattock, digging bar.
 - **Options:** none.
 - **Interfaces:** held in two hands on the handle; swung, or levered against a stone.
-- **Simulation:** a real body swung by the person's joints; the head's kinetic energy at impact drives a narrow-tine
-  cut through the terrain's cutting law (`terrain.md` §4.1–4.2: McKyes–Ali side crescents and Godwin & Spoor's narrow-tine critical depth), which loosens
-  bank soil into loose material in the ledger for the `shovel` to lift, cracks frozen ground by its frozen strength,
-  and frees latent boulders and roots as their own bodies (`terrain.md` §3.9). A miss into bedrock or paving rebounds into the hands and costs
-  effort, as it does in life. Effort and fatigue come from the person's joints and physiology
-  (`person-motion-interaction.md` §3.4).
+- **Simulation:** a real body swung by the person's joints; the head's kinetic energy at impact drives a narrow-tine cut
+  through the terrain's cutting law (`terrain.md` §4.1–4.2: McKyes–Ali side crescents and Godwin & Spoor's narrow-tine
+  critical depth), which loosens bank soil into loose material in the ledger for the `shovel` to lift, cracks frozen
+  ground by its frozen strength, and frees latent boulders and roots as their own bodies (`terrain.md` §3.9). A miss
+  into bedrock or paving rebounds into the hands and costs effort, as it does in life. Effort and fatigue come from the
+  person's joints and physiology (`person-motion-interaction.md` §3.4).
 - **Look:** in the design language; forged heads with real wear on the points.
 - **Use:** in the person's hands: swing, then lever.
 - **Vehicles:** carried in PU, EX; W (site stores).
