@@ -1,0 +1,504 @@
+# Aerodynamics of built shapes, wings, rotors and fans design
+
+Domain specification for Kinetic's aerodynamics core (`kn-aero-surface`, `kn-aero-rotor`, `kn-aero-duct`; Phase 1e;
+master hub in [`air-water.md`](air-water.md), plan sections 16.2, 17.6, 17.6a, 17.7, 24 and `docs/catalogue/aero.md`,
+`docs/catalogue/thermal.md`).
+
+**Clean-room rule:** Every aerodynamic law, airfoil polar, blade-element inflow model and fan/radiator correlation below
+comes from published aerospace, fluid-mechanics and heat-transfer textbooks and standards. Nothing is derived from any
+other game, and no GPL code or tool (such as XFOIL) is used or required.
+
+---
+
+## 1. Aerodynamics of arbitrary built shapes (no typed-in $C_D$)
+
+Plan §16.2 and §17.6a require that a sports car's downforce, a pickup's drag, a crane load's crosswind sway and a
+fuselage's weathercock stability emerge **directly from the actual generated surfaces** in every flow direction, with no
+per-vehicle drag coefficient typed in.
+
+### 1.1 Automatic surface extraction and grouping
+
+When a vehicle or rigid welded group is assembled (or re-split after an edit or break, `decisions.md` §17), an offline/
+load-time compiler (`AeroCompiler`) extracts a compact array of `AeroPanel`s directly from the parts' parametric meshes
+and body-designer lofted shells (`PLAN.md` §16):
+
+- **Body-designer lofted shells & sheet plates:** Decimated deterministically into `16–128` oriented flat quads/triangles
+  per vehicle hull/body (`area`, `centroid`, outward `normal`, `roughness`, `part_id`, `occlusion_mask`).
+- **Structural beams, cylinders, wheels & slung loads:** Replaced by analytic bluff-body primitives (`AeroBluff`:
+  cuboid, cylinder, capsule, sphere, truss lattice with solidity ratio $\phi_s$) carrying exact projected dimensions.
+- **Wings, tails, spoilers & hydrofoils:** Excluded from bluff-panel drag and compiled into dedicated `LiftingSurface`
+  strip assemblies (§2) so they are never double-counted.
+
+### 1.2 Per-panel pressure drag, skin friction and bluff-body separation
+
+For each exposed `AeroPanel` of area $A_i$, outward unit normal $\hat{\mathbf{n}}_i$ and local relative air velocity
+$\mathbf{v}_{\text{rel}} = \mathbf{v}_{\text{air}}(\mathbf{x}_i) - (\mathbf{v}_{\text{body}} + \boldsymbol{\omega}_{\text{body}} \times \mathbf{r}_i)$
+($V = |\mathbf{v}_{\text{rel}}|$, unit flow direction $\hat{\mathbf{u}} = \mathbf{v}_{\text{rel}} / V$, dynamic pressure
+$q = \frac{1}{2} \rho V^2$, incidence cosine $c_n = -\hat{\mathbf{u}} \cdot \hat{\mathbf{n}}_i$):
+
+1. **Windward pressure & oblique deflection ($c_n > 0$):**
+   A flat surface at oblique incidence experiences normal pressure proportional to $\sin^2\theta = c_n^2$ blended with
+   linear small-angle deflection (Hoerner, *Fluid-Dynamic Drag*, 1965, ch. 3, §15):
+   ```text
+   F_p,wind = q · A_eff · (C_p,stag · c_n^2 + C_p,lin · c_n (1 - c_n)) · (-n_hat)
+   ```
+   where $C_{p,\text{stag}} = 1.00$ for sharp-edged bluff faces and scales down with local leading-edge curvature/bevel
+   radius $r_e / D$ per Hoerner ch. 3 Fig. 21 (a sharp cube has $C_D \approx 1.05$; rounding edges to $r_e/D = 0.10$
+   drops $C_D$ to $\approx 0.55$ — rewarding streamlined body-designer curves!).
+2. **Leeward base suction ($c_n < 0$, separated wake):**
+   Rear-facing surfaces sit in the separated wake at base pressure coefficient $C_{p,\text{base}} < 0$:
+   ```text
+   F_p,lee  = q · A_eff · C_p,base(AR_body, taper) · |c_n|^1.5 · (-n_hat)
+   ```
+   where $C_{p,\text{base}} \approx -0.25\text{ to }-0.42$ for square bluff backs (trucks, vans, cube loads: Hoerner ch. 3,
+   §19, giving total cube $C_D \approx 1.05$ and bluff box-truck $C_D \approx 0.70\text{–}0.85$), shrinking toward
+   $-0.08$ on gently tapered fastbacks and tear-drop fuselages (local surface taper angle $< 14^\circ$ stays attached;
+   $> 18^\circ$ separates smoothly, capturing the real Kammback / fastback drag difference of Ahmed bodies, Ahmed et al.
+   1984!).
+3. **Tangential skin friction (Schlichting 2017, ch. 21):**
+   Tangential velocity $\mathbf{v}_t = \mathbf{v}_{\text{rel}} - (\mathbf{v}_{\text{rel}} \cdot \hat{\mathbf{n}}_i)\hat{\mathbf{n}}_i$
+   with body Reynolds number $Re_L = \rho V L_{\text{char}} / \mu$:
+   ```text
+   C_f,lam  = 1.328 / sqrt(Re_L)                       (Re_L < 5e5)
+   C_f,turb = 0.455 / (log10(Re_L))^2.58               (Prandtl–Schlichting turbulent flat plate)
+   F_skin   = q · A_eff · C_f(Re_L, roughness) · (v_t / |v_t|)
+   ```
+4. **Bluff-body crossflow (`AeroBluff` for cylinders, cables, crane booms, slung loads):**
+   Cylinders (poles, crane truss chords, struts, suspension rods) evaluate normal/axial decomposition (Hoerner ch. 3,
+   §11): $C_{Dn}(Re_D)$ captures the **drag crisis** ($C_{Dn} \approx 1.17$ subcritical $Re_D < 2 \times 10^5$, dropping
+   smoothly to $0.35$ supercritical past $Re_D = 4 \times 10^5$, plus rough-cylinder shift), so slung pipes and lattice
+   booms experience realistic crosswind loads (plan §17.6a).
+5. **Automotive underbody ground effect:**
+   Flat underbody panels within $z_{\text{agl}} < 0.40\text{ m}$ of a road evaluate a 1D Venturi diffuser pressure drop
+   from local ride-height expansion ratio $A_{\text{exit}} / A_{\text{throat}}$ (Katz, *Race Car Aerodynamics*, 1995,
+   ch. 5), yielding real front-splitter/rear-diffuser downforce that changes with pitch and suspension travel.
+
+---
+
+## 2. Wings, tails, hydrofoils and control surfaces
+
+### 2.1 Lifting-line strip theory (`LiftingSurface`)
+
+Every `wing` panel (aircraft wings, horizontal/vertical stabilisers, canards, car spoilers, and hydrofoils in water via
+the same component with $\rho = \rho_w$) is discretised spanwise into $N_s \in [6, 16]$ strips (cosine-clustered near
+tips for accurate loading and tip-stall capture). Each strip $j$ stores chord $c_j$, width $\Delta b_j$, twist
+$\theta_j$, quarter-chord point $\mathbf{x}_{c/4,j}$, airfoil ID, and optional hinged `control_surface` flap/aileron
+fraction $c_f / c_j$ and deflection $\delta_j$ (read directly from its real `M-HINGE` joint angle in `kn-physics`!).
+
+At each 240 Hz step, we compute effective strip angle of attack $\alpha_{\text{eff},j}$ via a fast **Prandtl /
+Weissinger finite-span induced-angle correction** (Katz & Plotkin, *Low-Speed Aerodynamics*, 2nd ed., 2001, ch. 8;
+Phillips & Snyder 2000):
+
+- Precompute the dimensionless $N_s \times N_s$ geometric downwash influence matrix $\mathbf{W}$ once per wing
+  configuration (tiny: $12 \times 12 = 144$ floats = $1.15\text{ KB}$!).
+- Each step: two iterations of the nonlinear lifting-line equation (warm-started from last step's circulation $\Gamma_j$,
+  guaranteed deterministic) solve:
+  ```text
+  α_eff,j = α_geom,j - α_i,j(Γ)
+  Γ_j     = ½ · V_j · c_j · C_l(α_eff,j, Re_j, M_j, δ_j, ice_j)
+  ```
+  Two warm-started Gauss–Seidel/Jacobi iterations converge to $< 0.2\,\%$ in attached flight and remain smooth and
+  unconditionally bounded right through asymmetric stall and autorotational spin (where linear lifting-line diverges).
+- **Strip forces & moments (at quarter-chord $\mathbf{x}_{c/4,j}$):**
+  - Lift perpendicular to local effective flow: $L_j = q_j c_j \Delta b_j C_l$.
+  - Induced drag from local downwash rotation $\alpha_{i,j}$ (automatically yielding $C_{Di} = C_L^2 / (\pi e AR)$ and
+    adverse yaw during aileron rolls!).
+  - Profile drag: $D_{0,j} = q_j c_j \Delta b_j C_d(\alpha_{\text{eff},j}, Re_j, M_j, \delta_j, \text{ice}_j)$.
+  - Pitching moment: $M_{c/4,j} = q_j c_j^2 \Delta b_j C_m(\alpha_{\text{eff},j}, \delta_j)$.
+
+### 2.2 Airfoil polars: pre-stall published data + $360^\circ$ post-stall
+
+- **Published linear & stall region ($|\alpha| \le 22^\circ$):** Tabulated from published NASA / NACA wind-tunnel data
+  (Abbott & von Doenhoff, *Theory of Wing Sections*, 1959; Jacobs & Sherman 1937 NACA TR-586; Ladson 1988 NASA TM-4074)
+  across three Reynolds brackets ($Re = 3\times 10^5, 1\times 10^6, 6\times 10^6$) for standard catalogue sections
+  (`NACA 0009`, `0012`, `0015`, `2412`, `2415`, `4412`, `4415`, `23012`, `64-212`, flat plate).
+  - **No GPL tools:** Offline table checks use published NASA/NACA tabulated data and permissive Python/Rust panel
+    code — never GPL XFOIL.
+- **Post-stall ($22^\circ < |\alpha| \le 180^\circ$):** Smooth $C^1$ blend into the **Viterna–Corrigan (1982)** /
+  **Montgomerie (2004)** deep-stall flat-plate model (validated for propellers, rotor blades and spinning aircraft):
+  ```text
+  C_D,max = 1.11 + 0.018 · AR_eff      (capped at 2.0 for 2D infinite span)
+  C_l(α)  = A_1 sin(2α) + A_2 cos²(α) / sin(α)
+  C_d(α)  = B_1 sin²(α) + B_2 cos(α)
+  ```
+  with $(A_1, A_2, B_1, B_2)$ solved analytically to match $(C_{l,\text{stall}}, C_{d,\text{stall}})$ continuously at
+  $\alpha_s$. Pitching moment $C_m$ shifts the centre of pressure smoothly from $0.25 c$ (attached) to $0.50 c$ at
+  $\alpha = 90^\circ$ and $0.75 c$ in reversed flow ($180^\circ$).
+- **Compressibility (Prandtl–Glauert + drag divergence):** For local Mach $M = V / a < 0.85$, lift slope scales by
+  $1 / \sqrt{1 - \min(M, 0.82)^2}$, and wave drag rises steeply above drag-divergence Mach $M_{dd}$ (Korn equation,
+  Mason 1990): $\Delta C_{d,w} = 20 \max(0, M - M_{dd})^4$.
+
+### 2.3 Control surfaces and hinge moments
+
+A hinged `control_surface` of chord ratio $E = c_f / c$ deflected by $\delta$ adds thin-airfoil / Glauert (1927)
+increments (Etkin & Reid 1996, ch. 2; Raymer 2018, ch. 16):
+
+```text
+ΔC_l = a_0 · τ(E) · η_f(δ) · δ            (τ(E) = 1 - (θ_f - sin θ_f)/π,  cos θ_f = 2E - 1)
+ΔC_m = -(1/4) · sin θ_f · (1 - cos θ_f) · η_f(δ) · δ
+C_h  = b_1 · α_eff + b_2 · δ + b_3 · δ_tab    (hinge moment coefficient)
+M_h  = q · S_f · c_f · C_h
+```
+
+The aerodynamic hinge moment $M_h$ applies directly to the `control_surface`'s `M-HINGE` joint in `kn-physics`! Thus
+stick forces grow quadratically with airspeed ($q$), trim tabs genuinely offload the pilot's controls, a snapped control
+cable lets the aileron float freely to its zero-hinge-moment angle, and an unbalanced control surface can flutter if
+its mass balance is omitted (`docs/catalogue/aero.md`).
+
+### 2.4 Wing downwash on tailplanes
+
+Every main `LiftingSurface` computes its far-field trailing-vortex downwash angle $\varepsilon_{\text{tail}} = \frac{2 C_L}{\pi e AR} \cdot f_{\text{geom}}(\Delta x, \Delta y)$ (Phillips 2010, §4.2) and applies it to any downstream
+surface (`tailplane`, rear spoiler) located within its wake corridor, giving authentic longitudinal static stability
+and pitch-down stall behaviour.
+
+### 2.5 Wing ground effect
+
+When a wing operates within height $h < b$ above ground or water, image vortices reduce induced drag and increase
+effective lift slope per **Wieselsberger (1921)** / **McCormick (1995)** (Raymer 2018 §12.6):
+
+```text
+σ_GE = exp(-2.48 · (2 h / b)^0.768)        (or McCormick (16 h/b)² / (1 + (16 h/b)²))
+C_Di,GE = (1 - σ_GE) · C_Di,OGE
+```
+
+producing realistic float during aircraft landing flares without any scripted ground cushion.
+
+### 2.6 Airframe and rotor icing
+
+Whenever `AtmoSample.lwc > 0` and surface recovery temperature $T_{\text{rec}} = T (1 + 0.175 M^2) < 273.15\text{ K}$,
+leading-edge ice thickness $t_{\text{ice}}$ integrates at `1 Hz` (Bragg 1982; FAA AC 20-73A):
+
+```text
+dt_ice/dt = (β_0 · LWC · V_rel) / ρ_ice - r_deice
+```
+
+where collection efficiency $\beta_0(K_0)$ depends on droplet inertia (`mvd_um`, leading-edge radius), $\rho_{\text{ice}} \approx 917\text{ kg/m}^3$ (glaze) or $600\text{ kg/m}^3$ (rime), and $r_{\text{deice}}$ is supplied by placed pneumatic boots or thermal
+anti-ice elements. Ice mass adds to the body payload, while horn-ice roughness degrades polars progressively:
+$\Delta C_{d0} \propto (t_{\text{ice}} / c)^{0.8}$ (up to $+250\,\%$) and $C_{l,\max}$ drops by up to $-35\,\%$ while
+stall angle drops $3^\circ\text{–}6^\circ$.
+
+---
+
+## 3. Fast inter-part occlusion without full CFD
+
+A realistic vehicle built from 1,000+ modular parts has an engine block, radiator, battery, transmission, frame rails
+and seats packed **inside** closed bodywork. Without occlusion, every internal part would see full freestream air —
+inflating drag by $5\text{–}10\times$ and cooling the engine as if it had no bonnet! Running 3D CFD is impossible at 240 Hz.
+
+### 3.1 26-direction view-factor occlusion cache (`OcclusionTable`)
+
+On every rigid-group assembly or re-split (and lazily when an articulated closure like a bonnet, door or cargo ramp
+rotates by $> 8^\circ$), `kn-aero-surface` builds a deterministic **26-direction directional shadow table** (the 6 axial
+$\pm x, \pm y, \pm z$, 12 face-diagonal, and 8 corner-diagonal unit directions $\hat{\mathbf{d}}_k$ in body-local
+axes):
+
+1. **Software rasterisation onto a tiny $32 \times 32$ depth/coverage buffer per direction** (only 26 tiny orthographically
+   projected grids, strictly deterministic integer rasterisation of each panel/bluff primitive's bounding triangles,
+   taking **~0.18 ms** for a 200-panel vehicle and **~1.2 ms** on a background rebuild for a 2,000-panel ship hull —
+   never run per step!).
+2. For each panel $i$ and direction $k$, store **1 byte** `exposed_u8[i][k]` $\in [0, 255]$ representing the fraction of
+   panel $i$'s projected area visible from direction $\hat{\mathbf{d}}_k$ (not shadowed by upstream opaque panels of the
+   same vehicle; grilles/vents carry their real open porosity $\phi_{\text{grille}} \in [0.25, 0.65]$!).
+3. **Runtime lookup (at 240 Hz):** Given body-local flow direction $\hat{\mathbf{u}}_{\text{local}}$, trilinearly blend
+   the 3 nearest directions on the unit cube/octahedron ($O(1)$, 4 table reads, `< 8 ns` per panel!) to obtain
+   `exposure` $\in [0, 1]$, scaling `A_eff = A_i · exposure` (with leeward base panels shielded when enclosed in a cavity
+   whose surrounding 26-direction sky openness `< 0.15`).
+
+**Physical consequences (100% emergent):**
+- Engine, battery and seats inside a closed pickup cab/bonnet have `exposure ≈ 0.0` (only radiator grille porosity lets
+  cooling air through to the radiator!).
+- Opening the bonnet, rolling down a window, removing a tailgate, or tearing off a fender in a crash immediately
+  re-evaluates the affected local occlusion bits (`< 0.15 ms` incremental) — raising drag and increasing engine-bay
+  airflow automatically!
+- Open pickup bed: windward cab shields the front of the bed, while crosswind pushes the full side profile.
+
+---
+
+## 4. Rotors and propellers (BEMT + Pitt–Peters + VRS + autorotation)
+
+Every helicopter main/tail rotor and aircraft propeller (`rotor_hub`, `rotor_blade`, `swashplate`, `propeller`) shares
+one blade-element momentum kernel (`kn-aero-rotor`), grounded in **Leishman (2006)**, **Johnson (2013)**, and
+**Pitt & Peters (1981)**.
+
+### 4.1 Geometry, swashplate and hub kinematics
+
+No rotor thrust is ever faked from stick inputs (`docs/catalogue/aero.md`, plan §17.6a):
+- The player's collective and cyclic controls move real `linkage_rod`s attached to the `swashplate` (a rigid/articulated
+  ring translating vertically for collective $\theta_0$ and tilting by $(\theta_{1c}, \theta_{1s})$ for cyclic).
+- Pitch links connect the rotating swashplate ring to each blade's pitch horn at phase advance $\Delta\psi_{\text{horn}}$
+  (typically $90^\circ$ mechanical advance to match gyroscopic precession!). At azimuth $\psi_b$, blade $b$'s geometric
+  root pitch is read directly from the swashplate geometry:
+  ```text
+  θ_b(r, ψ_b) = θ_0 + θ_1c cos(ψ_b + Δψ) + θ_1s sin(ψ_b + Δψ) + θ_tw · (r / R - 0.75) - K_p · β_b
+  ```
+  where $K_p = \tan\delta_3$ is pitch–flap coupling ($\delta_3$ hinge angle, e.g., $45^\circ$ on tail rotors).
+- **Hub shaft & freewheel:** The rotor mast is a real `M-SPLINE` revolute joint in `kn-physics` driven through a
+  gearbox and **one-way freewheel sprag clutch** (`ExternalRow::Unilateral` torque-only-positive coupling) from the
+  piston engine — if the engine quits, the rotor disconnects automatically and spins freely into autorotation!
+
+### 4.2 Blade Element Momentum Theory (BEMT)
+
+Each blade $b = 1 \dots N_b$ is discretised into $N_r = 8$ radial stations (root cutout $r_0 \approx 0.15 R$ to tip $R$,
+weighted by Gauss–Legendre or equal-annulus quadrature; $N_r = 10$ for engineering mode). At each station $(r, \psi_b)$:
+
+1. **Local air velocities in blade section axes:**
+   - Tangential (in-plane) speed: $U_T = \Omega r + \mathbf{v}_{\text{hub,xy}} \cdot \hat{\mathbf{e}}_T + \dot{\zeta}_b r$.
+   - Perpendicular (out-of-plane) speed: $U_P = v_{\text{inflow}}(r, \psi_b) - \mathbf{v}_{\text{hub}} \cdot \hat{\mathbf{n}}_h + r \dot{\beta}_b + \beta_b (\mathbf{v}_{\text{hub,xy}} \cdot \hat{\mathbf{e}}_R)$.
+   - Resultant speed $U = \sqrt{U_T^2 + U_P^2}$, inflow angle $\phi = \text{atan2}(U_P, U_T)$, angle of attack
+     $\alpha = \theta_b(r, \psi_b) - \phi$.
+2. **Airfoil lookup + Prandtl tip/root loss + compressibility:**
+   Look up $(C_l, C_d, C_m)$ from §2.2's $360^\circ$ polar (naturally handling **retreating blade stall** and the
+   **reversed-flow region** $U_T < 0$ on the inboard retreating side!). Multiply section lift by Prandtl's combined
+   tip-and-root loss factor (Leishman 2006 §3.3.3):
+   ```text
+   F = F_tip · F_root,    F_tip = (2/π) arccos(exp(-f_tip)),   f_tip = (N_b / 2) · (1 - r/R) / ((r/R) · sin|φ|)
+   ```
+3. **Section forces & hub integration:**
+   - Out-of-plane elemental thrust: $dF_z = \frac{1}{2} \rho U^2 c \, dr \, (C_l \cos\phi - C_d \sin\phi) F$.
+   - In-plane elemental drag/torque force: $dF_x = \frac{1}{2} \rho U^2 c \, dr \, (C_l \sin\phi + C_d \cos\phi)$.
+   - Summing across all blades and stations yields exact hub thrust $T$, shaft torque $Q$ (coupled implicitly to the
+     mast joint via `Drive`), in-plane **H-force** (aft drag) and **Y-force** (side force), aerodynamic flap moment
+     $M_{\beta,b}$ per blade, and rolling/pitching hub moments $(M_x, M_y)$.
+
+### 4.3 Pitt–Peters 3-state dynamic inflow
+
+Uniform static momentum inflow misses pitch/roll cross-coupling and transient collective response. Each rotor integrates
+the **Pitt & Peters (1981)** 3-state linear/nonlinear dynamic inflow model (Leishman 2006 §10.4; Peters & HaQuang 1988)
+in normalised inflow $\boldsymbol{\lambda} = [\lambda_0, \lambda_{1s}, \lambda_{1c}]^T$, where local disk inflow is:
+
+```text
+λ(r, ψ) = λ_0 + λ_1s · (r/R) sin ψ + λ_1c · (r/R) cos ψ
+```
+
+Governed by the $3 \times 3$ ODE integrated in rotor dimensionless time $\tau = \Omega t$ (at 240 Hz using exact
+$3 \times 3$ implicit backward Euler — unconditionally stable even at low $\Omega$):
+
+```text
+M · (dλ / dτ) + L_nl⁻¹ · λ = [ C_T,  -C_L_aero,  -C_M_aero ]ᵀ
+```
+
+where the apparent-mass matrix (for an untwisted actuator disk, Pitt & Peters 1981 Table 1) is
+$\mathbf{M} = \text{diag}\bigl(\frac{128}{75\pi},\; \frac{16}{45\pi},\; \frac{16}{45\pi}\bigr)$, and the static gain
+matrix $\mathbf{L}_{nl} = \mathbf{L}(\chi) \cdot \mathbf{V}^{-1}$ depends on wake skew angle
+$\chi = \arctan(\mu / (\lambda_0 - \lambda_c))$ and mass-flow parameters $V_T = \sqrt{\mu^2 + (\lambda_0 - \lambda_c)^2}$,
+$V_m = \frac{\mu^2 + (2\lambda_0 - \lambda_c)(\lambda_0 - \lambda_c)}{V_T}$:
+
+```text
+        ┌  1/2                  0                (15π/64) tan(χ/2) ┐
+L(χ) =  │  0         4/(1 + cos χ)              0                  │
+        └ (15π/64)tan(χ/2)     0          4 cos χ / (1 + cos χ)    ┘
+```
+
+### 4.4 Blade flapping, gyroscopic precession and mast bumping
+
+- **Individual blade flapping ($\beta_b$):** Each blade integrates its 2nd-order flapping ODE at 240 Hz (using implicit
+  midpoint/Newmark so centrifugal stiffness $\Omega^2 \nu_\beta^2$ never destabilises at high RPM!):
+  ```text
+  I_β · (β̈_b + Ω² ν_β² β_b) + c_β β̇_b = M_aero,b - I_β (q̇_hub cos ψ_b + ṗ_hub sin ψ_b + 2 Ω (q_hub sin ψ_b - p_hub cos ψ_b))
+  ```
+  where $\nu_\beta^2 = 1 + \frac{3}{2}\frac{e_{\text{hinge}}}{1 - e_{\text{hinge}}} + \frac{K_\beta}{I_\beta \Omega^2}$
+  covers teetering ($\nu_\beta = 1.0$, coupled pair $\beta_2 = -\beta_1$ plus pre-cone $\beta_0$), articulated
+  ($\nu_\beta \approx 1.03$), and hingeless/composite hubs ($\nu_\beta \approx 1.10\text{–}1.15$).
+- **Gyroscopic precession:** Emerges naturally from the $2 \Omega$ Coriolis term — cyclic pitch applied $90^\circ$
+  earlier tilts the tip-path plane cleanly in the commanded direction, tilting the thrust vector and generating real
+  control moments.
+- **Mast bumping (2-blade teetering hubs, plan §17.6a & `docs/catalogue/aero.md`):** In a low-g pushover ($T \to 0$),
+  fuselage roll from tail-rotor thrust rolls the mast relative to the unloaded teetering disc; when $|\beta_{\text{teeter}}|$
+  exceeds the hub's teeter stop ($\approx 10^\circ\text{–}12^\circ$), impact torque feeds straight into the mast
+  `kn-structure` bending stress, severing the mast if abused!
+- **Visual truth (PLAN §14.1):** Each rendered blade mesh reads its exact simulated $(\psi_b, \beta_b, \theta_b)$ directly
+  from the solver every frame.
+
+### 4.5 Vortex Ring State (VRS) and Autorotation
+
+Standard momentum theory fails in vertical descent ($-2 v_h < V_c < 0$) where the rotor descends into its own wake.
+Kinetic blends Pitt–Peters's $\lambda_0$ mass-flow parameter $V_T$ with the **Leishman / Wolkovitch / Johnson empirical
+VRS inflow curve** (Leishman 2006 §2.10, eq. 2.137; Johnson 2013 §3.1.2):
+
+```text
+For -2 <= V_c / v_h <= 0  and low forward speed μ_bar = V_horiz / v_h < 0.7:
+    v_i / v_h = κ_0 + k_1 (V_c/v_h) + k_2 (V_c/v_h)² + k_3 (V_c/v_h)³ + k_4 (V_c/v_h)⁴
+    with κ_0 = 1.0, k_1 = -1.125, k_2 = -1.372, k_3 = -1.718, k_4 = -0.655   (for V_c/v_h in [-2, 0])
+```
+
+Inside the VRS core ($-1.5 < V_c/v_h < -0.5$ and $\mu_{\text{bar}} < 0.5$):
+- Recirculating vortices drive high effective inflow $\lambda_0$, steepening descent and slashing available thrust
+  (raising collective *worsens* sink rate!).
+- A deterministic narrowband unsteady perturbation ($1\text{–}3\text{ Hz}$ thrust/roll/pitch roughness scaled by VRS
+  penetration depth $\eta_{\text{VRS}} \in [0, 1]$) shakes the airframe and cues the pilot to fly out laterally/forward
+  (Vuichard or classic nose-down recovery), immediately restoring clean inflow!
+- **Autorotation (piston helicopter):** When the engine stops and the pilot lowers collective ($\theta_0 \approx 1^\circ\text{–}3^\circ$) in descent ($V_c < -v_h$), upward inflow $\phi < 0$ tilts the lift vector forward on the mid-span
+  **driving region** ($r/R \approx 0.25\text{–}0.70$), making net aerodynamic torque $Q < 0$ (accelerating the rotor!).
+  The freewheel decouples the dead engine, rotor inertia stores kinetic energy, and flaring near the ground uses that
+  rotational kinetic energy to cushion touchdown — 100% emergent from BEMT + $360^\circ$ polars + freewheel!
+
+### 4.6 Rotor ground effect (Cheeseman–Bennett)
+
+Near ground or water ($z / R < 4$), induced velocity is scaled by **Cheeseman & Bennett (1955)** (Leishman 2006 §5.11):
+
+```text
+v_i,IGE / v_i,OGE = 1 - (R / (4 z))² / (1 + (V_horiz / v_i,OGE)²)
+```
+
+giving $\approx 15\text{–}25\,\%$ hover power reduction at skid height ($z/R \approx 0.5\text{–}0.7$), tapering smoothly as
+the helicopter climbs or accelerates into translational lift.
+
+### 4.7 Aircraft propellers (fixed-pitch & constant-speed)
+
+Propellers use the exact same `kn-aero-rotor` BEMT solver with rigid blade flapping ($\beta_b = 0$) and axial inflow
+(1-state Pitt–Peters $\lambda_0$ + Glauert swirl factor $a'$). Constant-speed hubs couple blade root pitch $\theta_0$
+to a real oil-pressure governor cylinder fed from the engine oil circuit (`kn-net-fluid`). Windmilling drag on a dead
+engine and feathering emerge automatically from the blade polars.
+
+---
+
+## 5. Fans, blowers, grilles and radiator thermal coupling
+
+Cooling fans (`fan`), HVAC blowers (`blower`), radiator shutters (`air_damper`), grilles (`grille_vent`), and finned
+heat exchangers (`heat_exchanger_finned`) live in `kn-aero-duct` and couple mechanical shafts (`kn-physics`), external
+airflow (`kn-atmo` + `kn-aero-surface`), and thermal networks (`kn-net-heat`).
+
+### 5.1 Fan operating point and affinity laws
+
+Each cooling path (grille → shutters → condenser → charge-air cooler → radiator → shroud → fan) forms a 1D serial/
+parallel low-Mach airflow circuit solved at **60 Hz** (every 4th physics step; fast closed-form quadratic/Newton root in
+2–3 iterations, `< 0.5 µs` per vehicle):
+
+1. **Fan pressure rise (dimensionless curve + affinity laws; Eck 1973; ASHRAE *HVAC Systems* ch. 21):**
+   ```text
+   Δp_fan(Q, ω) = ρ · (ω D)² · ψ(φ),     where flow coefficient φ = Q / (ω D³)
+   ```
+   The dimensionless head curve $\psi(\phi)$ is a smooth cubic/piecewise curve from static shutoff $\psi_0$ through
+   peak efficiency to free delivery $\phi_{\max}$, plus windmilling drag when ram flow exceeds $\phi_{\max}$.
+2. **Ram-air dynamic pressure & system resistance:**
+   ```text
+   Δp_ram    = ½ · ρ · C_p,ram · max(0, v_rel · n_grille)²
+   Δp_loss(Q) = ½ · ρ · (Q / A_core)² · (K_grille + K_shutter(θ_s) + K_core(fouling) + K_bay)
+   ```
+   Equilibrium solves $\Delta p_{\text{fan}}(Q, \omega) + \Delta p_{\text{ram}} = \Delta p_{\text{loss}}(Q)$ for
+   volumetric flow $Q$ and air mass flow $\dot{m}_{\text{air}} = \rho Q$.
+3. **Shaft load & viscous fan clutch (plan §17.6a):**
+   - Aerodynamic fan torque $T_{\text{fan}} = \frac{Q \, \Delta p_{\text{fan}}}{\eta_{\text{fan}}(\phi) \, \omega}$
+     (plus windage at zero flow) applies implicitly as a `Drive::Torque` on the fan's shaft joint (electric motor or
+     engine pulley).
+   - A **viscous clutch** sits as a slip coupling between engine pulley $\omega_{\text{in}}$ and fan $\omega_{\text{fan}}$,
+     with torque capacity $T_{\text{visc}} = c_{\text{visc}}(T_{\text{bimetal}}) \cdot (\omega_{\text{in}} - \omega_{\text{fan}})$,
+     where $c_{\text{visc}}$ ramps $10\times$ as air exiting the radiator core warms the bimetal spiral past its engagement
+     band ($75\text{–}90\,^\circ\text{C}$): cold engines barely roar; climbing a hill in summer locks the fan in with a
+     real roar and $5\text{–}15\text{ kW}$ parasitic load!
+
+### 5.2 Feeding `kn-net-heat` ($\varepsilon$-NTU cross-flow radiator)
+
+Each step, `kn-aero-duct` passes $(\dot{m}_{\text{air}},\; T_{\text{air,in}})$ directly into `kn-net-heat`'s cross-flow
+heat exchanger element (`THM-01`, Incropera & DeWitt 2011 §11.4, eq. 11.32; Kays & London 1984):
+
+```text
+C_air = ṁ_air · c_p,air,     C_liq = ṁ_coolant · c_p,coolant
+C_min = min(C_air, C_liq),   C_r = C_min / max(C_air, C_liq),   NTU = UA(ṁ_air, ṁ_coolant, fouling) / C_min
+ε     = 1 - exp((1 / C_r) · NTU^0.22 · (exp(-C_r · NTU^0.78) - 1))
+Q_dot = ε · C_min · (T_liq,in - T_air,in)
+```
+
+Stacked cores (A/C condenser → intercooler → main radiator) pass downstream air temperature
+$T_{\text{air,out}} = T_{\text{air,in}} + \dot{Q} / C_{\text{air}}$ to the next core in series — so running A/C hard in
+slow traffic genuinely warms the air entering the engine radiator!
+
+---
+
+## 6. Data layout, implicit coupling and performance budget
+
+### 6.1 Why implicit aerodynamic damping is required at 240 Hz
+
+High-speed wings, tailplanes and spinning rotor blades create stiff aerodynamic velocity damping:
+- A light $3\text{ kg}$ elevator/aileron at $60\text{ m/s}$ has hinge damping $c_h \approx 18\text{ N}\cdot\text{m}\cdot\text{s/rad}$
+  on $I_h = 0.02\text{ kg}\cdot\text{m}^2 \Rightarrow c_h \Delta t / I_h = 3.75$ (explicit Euler diverges!).
+- A helicopter main rotor's collective/flap damping has Lock number $\gamma \approx 5\text{–}8$, giving dimensionless
+  flap damping $\gamma / 8 \approx 0.8$ per radian of azimuth ($\approx 0.23\text{ rad}$ per 240 Hz step).
+
+**Coupling mechanism (`kn-couple-fluid`):**
+- Every `AeroBody` sums its panels and lifting strips into a net wrench $\mathbf{F}_0$ and analytical symmetric positive
+  semi-definite $6 \times 6$ linearised velocity damping matrix $\mathbf{C}_{\text{aero}} = -\frac{\partial \mathbf{F}}{\partial (\mathbf{v}, \boldsymbol{\omega})}$ (from $\partial (q C_L)/\partial v_n = \frac{1}{2}\rho V S a$ and
+  $\partial (q C_D)/\partial v_t = \rho V S C_D$), passed directly to `kn-physics` via `BodyDamping` (the exact same hook
+  defined in [`terrain.md` §6.2](terrain.md#62-implicit-and-constraint-based-coupling-kn-couple-terrain) and
+  [`tyres-tracks-rail.md` §4.2](tyres-tracks-rail.md#42-unified-coupling-interface-kn-couple-traction)!).
+- Rotor mast torque, propeller torque and fan shaft torque couple via `kn_physics::Drive::Torque { torque, damping }`
+  using analytical $-\partial Q / \partial \Omega$.
+
+### 6.2 Cache-friendly SoA layout
+
+- `AeroPanelSoA`: packed `f64` arrays (`centroid`, `normal`, `area`, `c_p_stag`, `c_p_base`, `roughness`,
+  `occlusion_row: u32`, `body_idx: u32`) — 80 bytes/panel, streamed sequentially per body in parallel.
+- `AirfoilTable`: immutable read-only 1D/2D `f64` lookup tables (`181` $\alpha$ samples × `3` Re brackets × `3` coeffs =
+  `13 KB` per airfoil; 12 standard airfoils = `< 160 KB` total, stays hot in L2 cache!).
+- `RotorState`: `480 B` per rotor (Pitt–Peters $\boldsymbol{\lambda}$, up to 6 blades $(\psi, \beta, \dot{\beta}, \theta)$,
+  8–10 station caches, downwash emitter).
+- **Estimated per-step CPU cost (Apple M4, 10 threads, 240 Hz = 4 steps/frame):**
+  - 100 road vehicles (64 panels each = 6,400 panels + 100 radiator fans): `~0.14 ms/step` → **`0.56 ms/frame`**.
+  - 50 helicopters (50 main + 50 tail rotors = 100 rotors × 2–4 blades × 8 stations + 50 fuselage bodies + downwash):
+    `~0.35 ms/step` → **`1.40 ms/frame`** (well inside the `2.5 ms` aero budget in `air-water.md` §5!).
+
+---
+
+## 7. Validation cases and edge cases
+
+### 7.1 Validation cases (`AERO-01` to `AERO-10`)
+
+| ID | Test case | Inputs | Expected values | Source | Tolerance | Tier |
+| --- | --- | --- | --- | --- | --- | --- |
+| **AERO-01** | **Finite-wing lift & induced drag** | Rectangular wing $AR = 7.5$, $S = 16.2\text{ m}^2$, NACA 0012 ($a_0 = 2\pi$ inviscid check, $C_{D0} = 0.008$), $\alpha = 5^\circ$, $V = 55\text{ m/s}$, $\rho = 1.225$ | $C_L \approx 0.414$, $C_{Di} = C_L^2 / (\pi e AR)$ ($e \approx 0.94$ rectangular $AR=7.5$), $L = 12.4\text{ kN}$ within lifting-line solution | Katz & Plotkin (2001) §8.1; Abbott & von Doenhoff (1959) | `≤ 2%` lift & induced drag | **CI** |
+| **AERO-02** | **Bluff-body & flat-plate drag + crosswind** | $1\text{ m}$ cube, $0.2\text{ m} \times 4\text{ m}$ smooth cylinder ($Re = 10^5$ and $5\times 10^5$), bluff box truck ($2.5\times 3.2\times 8\text{ m}$) in $0^\circ$ & $90^\circ$ crosswind | Cube $C_D = 1.05 \pm 0.08$; cylinder drag crisis $1.17 \to 0.35$; truck head-on $C_D \in [0.65, 0.85]$, side force matches $q A_{\text{side}} C_{Dy}$ | Hoerner (1965) ch. 3; Ahmed et al. (1984) | `≤ 8%` vs Hoerner | **CI** |
+| **AERO-03** | **26-direction internal occlusion** | Closed cube shell containing 10 internal sub-boxes vs open face | Closed shell: internal sub-boxes contribute `< 1%` of total drag; opening front face raises internal drag immediately | Geometric view-factor invariant | `< 1%` closed; monotonic open | **CI** |
+| **AERO-04** | **Light helicopter hover (BEMT + Pitt–Peters)** | $m = 620\text{ kg}$ ($W = 6\,080\text{ N}$), 2-blade $R = 3.85\text{ m}, c = 0.18\text{ m}$, NACA 0012, $\Omega = 55.5\text{ rad/s}$ | Ideal $v_h = 7.30\text{ m/s}$, $P_i = 44.38\text{ kW}$; BEMT hover power $P \in [66, 78]\text{ kW}$, Figure of Merit $\text{FM} \in [0.58, 0.68]$ | Leishman (2006) chs. 2–3 | `≤ 3%` vs BEMT analytical; FM in band | **CI** |
+| **AERO-05** | **Rotor & wing ground effect** | Rotor at $z/R = 0.5, 1.0, 2.0$; wing at $h/b = 0.15, 0.50$ | Rotor $T_{\text{IGE}}/T_{\text{OGE}}$ at $z/R = 1.0$: $1.067$, at $0.5$: $1.333$; wing $C_{Di}$ drops per Wieselsberger | Cheeseman & Bennett (1955); Wieselsberger (1921) | `≤ 1%` vs closed form | **CI** |
+| **AERO-06** | **Pitt–Peters dynamic inflow step & gyroscopic precession** | Step collective $\Delta \theta_0 = +2^\circ$; step cyclic $\Delta \theta_{1s} = +2^\circ$ | Inflow time constant $\tau_\lambda = \frac{128}{75\pi} / (4 \lambda_0 \Omega)$ matches Pitt–Peters; tip-path plane tilts $90^\circ$ lagging pitch input | Pitt & Peters (1981); Leishman §10.4 | `≤ 3%` time constant; `±3°` phase | **CI** |
+| **AERO-07** | **Vortex Ring State descent** | Helicopter rotor descending at $V_c / v_h \in [-2.0, 0.0]$, $V_{\text{horiz}} = 0$ vs $V_{\text{horiz}} = 1.0\,v_h$ | Vertical descent enters VRS thrust-loss trough near $V_c/v_h \approx -1.0$ with roughness $> 0$; forward speed $V_{\text{horiz}} = v_h$ exits VRS cleanly | Leishman (2006) §2.10; Johnson (2013) §3.1 | `≤ 5%` vs empirical curve | **CI** |
+| **AERO-08** | **Piston helicopter autorotation** | $620\text{ kg}$ helicopter at $150\text{ m}$ AGL, engine cut at $t = 0$, collective lowered to $2^\circ$, flared at $15\text{ m}$ | Freewheel disconnects; steady descent $V_c \in [-7.5, -10.5]\text{ m/s}$ with rotor RPM holding $90\text{–}110\,\%$ nominal; flare arrests sink rate to $< 2.0\text{ m/s}$ | Leishman (2006) ch. 5; Prouty (1995) | Steady RPM & sink in band | **Gate** |
+| **AERO-09** | **Fan + radiator $\varepsilon$-NTU thermal loop** | $550\text{ mm}$ fan at $2\,200\text{ rpm}$ + core ($UA = 2\,500\text{ W/K}$) + `kn-net-heat` (`THM-01`) | Affinity-law $\dot{m}_{\text{air}} = 1.80\text{ kg/s}$ yields $\dot{Q} = 77.04\text{ kW}$, $T_{\text{cool,out}} = 71.92\,^\circ\text{C}$; halving fan speed halves flow & cuts torque $4\times$ | Incropera & DeWitt (2011) eq. 11.32; ASHRAE ch. 21 | `≤ 1%` heat & affinity ratios | **CI** |
+| **AERO-10** | **Control surface hinge moment & icing** | Plain flap $E = 0.25$, $\delta = 15^\circ$, $V = 50\text{ m/s}$; glaze icing $10\text{ min}$ at $\text{LWC} = 0.5\text{ g/m}^3, -5\,^\circ\text{C}$ | Hinge moment $M_h$ matches thin-airfoil formula; icing raises $C_{d0}$ by $\ge 50\,\%$ and lowers $C_{l,\max}$ by $15\text{–}30\,\%$ | Etkin & Reid (1996); Bragg (1982) | `≤ 3%` $M_h$; icing in band | **CI** |
+
+### 7.2 Edge cases
+
+- **Zero airspeed & zero rotor RPM ($V = 0, \Omega = 0$):** All denominators guard with smooth quadratic floors
+  ($\sqrt{V^2 + \epsilon^2}$, $\Omega_{\min} = 0.05\text{ rad/s}$ in Pitt–Peters dimensionless time) so stopped rotors
+  and stationary vehicles produce exact zero force and zero NaN.
+- **Backward / tumbling flight ($|\alpha| \to 180^\circ$):** $360^\circ$ Viterna–Corrigan polars and $0.25 c \to 0.75 c$
+  centre-of-pressure shift keep tumbling aircraft, tail-slides and spinning debris physically stable.
+- **Broken blade / asymmetric rotor:** If one blade strikes an obstacle and breaks off (`kn-structure`), the remaining
+  blade(s) keep computing real BEMT forces and centrifugal imbalance $m_b r_{\text{cg}} \Omega^2$ — violently shaking
+  the mast and tearing the hub off if not shut down!
+- **Supersonic tip speeds ($M_{\text{tip}} \to 1.0$):** Prandtl–Glauert clamps at $M = 0.82$ while Korn wave-drag rises
+  sharply, naturally absorbing engine power and limiting runaway tip speed; the builder warns players if rated tip speed
+  exceeds $M = 0.85$ (`docs/catalogue/aero.md`).
+- **Fan stall / reversed ram flow:** At highway speed with a stopped electric fan, ram air windmills the fan in the
+  forward direction (low negative torque) rather than stalling the quadratic equilibrium solver.
+
+---
+
+## 8. References
+
+- Abbott, I. H., & von Doenhoff, A. E. (1959). *Theory of Wing Sections*. Dover Publications. ISBN `978-0-486-60586-9`.
+- Ahmed, S. R., Ramm, G., & Faltin, G. (1984). Some salient features of the time-averaged ground vehicle wake. *SAE Technical Paper* 840300.
+- ASHRAE (2020). *ASHRAE Handbook — HVAC Systems and Equipment*, Chapter 21 (Fans).
+- Bragg, M. B. (1982). Rime ice accretion and its effect on airfoil performance. *NASA CR-165599*.
+- Cheeseman, I. C., & Bennett, W. E. (1955). The effect of the ground on a helicopter rotor in forward flight. *ARC R&M 3021*.
+- Eck, B. (1973). *Fans: Design and Operation of Centrifugal, Axial-Flow and Cross-Flow Fans*. Pergamon Press.
+- Etkin, B., & Reid, L. D. (1996). *Dynamics of Flight: Stability and Control* (3rd ed.). Wiley. ISBN `978-0-471-03418-6`.
+- Glauert, H. (1927). Theoretical relationships for an aerofoil with hinged flap. *ARC R&M 1095*.
+- Hoerner, S. F. (1965). *Fluid-Dynamic Drag*. Hoerner Fluid Dynamics.
+- Incropera, F. P., DeWitt, D. P., Bergman, T. L., & Lavine, A. S. (2011). *Fundamentals of Heat and Mass Transfer* (7th ed.). Wiley.
+- Johnson, W. (2013). *Rotorcraft Aeromechanics*. Cambridge University Press. ISBN `978-1-107-02807-4`.
+- Katz, J. (1995). *Race Car Aerodynamics*. Bentley Publishers. ISBN `978-0-8376-0142-7`.
+- Katz, J., & Plotkin, A. (2001). *Low-Speed Aerodynamics* (2nd ed.). Cambridge University Press. ISBN `978-0-521-66552-0`.
+- Kays, W. M., & London, A. L. (1984). *Compact Heat Exchangers* (3rd ed.). McGraw-Hill.
+- Ladson, C. L. (1988). Effects of independent variation of Mach and Reynolds numbers on the low-speed aerodynamic characteristics of the NACA 0012 airfoil section. *NASA TM-4074*.
+- Leishman, J. G. (2006). *Principles of Helicopter Aerodynamics* (2nd ed.). Cambridge University Press. ISBN `978-0-521-85860-1`.
+- Mason, W. H. (1990). Analytic models for technology integration in aircraft design. *AIAA Paper 90-3262*.
+- Montgomerie, B. (2004). *Methods for Root Effects, Tip Effects and Extending the Angle of Attack Range to ±180°, with Application to Aerodynamics for Blades on Wind Turbines and Propellers*. FOI-R-1305-SE.
+- Peters, D. A., & HaQuang, N. (1988). Dynamic inflow for practical applications. *Journal of the American Helicopter Society*, 33(4), 64–68.
+- Phillips, W. F. (2010). *Mechanics of Flight* (2nd ed.). Wiley. ISBN `978-0-470-53975-0`.
+- Pitt, D. M., & Peters, D. A. (1981). Theoretical prediction of dynamic-inflow derivatives. *Vertica*, 5(1), 21–34.
+- Prouty, R. W. (1995). *Helicopter Performance, Stability, and Control*. Krieger. ISBN `978-1-57524-209-5`.
+- Raymer, D. P. (2018). *Aircraft Design: A Conceptual Approach* (6th ed.). AIAA. ISBN `978-1-62410-490-9`.
+- Schlichting, H., & Gersten, K. (2017). *Boundary-Layer Theory* (9th ed.). Springer. ISBN `978-3-662-52917-1`.
+- Viterna, L. A., & Corrigan, R. D. (1982). Fixed pitch rotor performance of large horizontal axis wind turbines. *NASA CP-2230*.
+- Wieselsberger, C. (1921). Wing resistance near the ground. *NACA TM-77*.
