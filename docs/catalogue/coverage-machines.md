@@ -19,7 +19,7 @@ machine. Numbers are those of real machines of the class. Where a figure depends
 A four-wheel-drive row-crop tractor of about 110 kW. It weighs about 7.0 t unballasted, with a gross mass of
 12.5 t, and runs at 40 km/h (50 km/h where registered).
 
-**Transmission choice.** A full powershift, 18 forward and 6 reverse, with a power shuttle and no torque converter.
+**Transmission choice (confirmed by the owner, 2026-12-11).** A full powershift, 18 forward and 6 reverse, with a power shuttle and no torque converter.
 Every step shifts under load through wet clutches. There is no slip loss in steady PTO and draft work, which is
 what a tractor does for most of its hours. It also reuses `gearbox_powershift`, which the backhoe loader, the wheel
 loader and the articulated dump truck share. The power-split CVT (`gearbox_power_split`) is the realistic upgrade,

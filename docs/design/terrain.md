@@ -875,10 +875,13 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
 3. **Surface water / water-table ownership:** Confirm whether `kn-terrain` owns lightweight per-cell `water_depth_mm`
    (for mud saturation, puddle infiltration and hydroplaning in Phase 1c) until the Water solver (Phase 1e) arrives and
    takes over free-surface flow.
-4. **Destructibility of paved roads: decided (owner, 2026-12-11): anywhere.** Rippers, breakers and excavators can
-   tear up asphalt and concrete anywhere on the map, not only at work sites. The strata palette gets a road-surface
-   layer with its own strength (asphalt and concrete slabs over a compacted base), broken material becomes loose soil
-   or rubble parcels, and the world validator (PLAN §20) reports a broken road as a damaged link, not an error.
+4. **Destructibility of paved roads: decided (owner, 2026-12-11): only at work sites.** Rippers, breakers and
+   excavators can tear up asphalt and concrete only inside work sites (quarries, building sites, farms, and land the
+   player owns or has a contract to work, PLAN §20 and §23). Elsewhere a paved road is not diggable, so the world's road
+   network stays drivable. The strata palette still gets a road-surface layer with its own strength (asphalt and
+   concrete slabs over a compacted base) for the work sites, where broken material becomes rubble or loose soil
+   parcels. (The owner's first answer said anywhere; their later answer, given with the other three, says work sites,
+   and that is the one recorded.)
 5. **Rut healing: decided (owner, 2026-12-11): shallow ruts heal slowly with weather.** Unpaved ruts under 5 cm
    smooth over simulated weeks of rain and freeze-thaw. Healing moves soil within the cell's neighbourhood (a slow
    diffusion driven by rain and frost cycles), so the mass ledger stays exact; deeper ruts and dug ground stay until
