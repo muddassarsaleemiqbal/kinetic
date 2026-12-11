@@ -56,10 +56,10 @@ fn a_long_rope_laid_at_an_angle_keeps_unit_rotations() {
     }
 }
 
-/// A 576 kg concrete block hung by four slings of four 1 kg chain links from a 59 kg hook (fixed, or itself
-/// hung on a ball joint), stepped for four seconds at `hz` with `substeps`. Returns the most kinetic energy seen
-/// and the world's faults.
-fn slung_load(hook_fixed: bool, (hz, substeps): (u32, usize)) -> (f64, u64) {
+/// A concrete block of `size` (m; 576 kg at 1.0 × 0.4 × 0.6) hung by four slings of four 1 kg chain links from a
+/// 59 kg hook (fixed, or itself hung on a ball joint), stepped for four seconds at `hz` with `substeps`. Returns the
+/// most kinetic energy seen, the world's faults and the most substeps any step took.
+fn slung_block(hook_fixed: bool, (hz, substeps): (u32, usize), size: DVec3) -> (f64, u64, usize) {
     let settings =
         crate::Settings { step: kn_units::Seconds::new(1.0 / f64::from(hz)), substeps, ..crate::Settings::default() };
     let mut world = World::new(settings);
@@ -78,9 +78,8 @@ fn slung_load(hook_fixed: bool, (hz, substeps): (u32, usize)) -> (f64, u64) {
         world.add_joint(anchor, hook, &desc_at(&world, JointKind::Ball, anchor, hook, at, DVec3::Y)).unwrap();
         hook
     };
-    let load_pose = Pose::at(load_top - DVec3::Y * 0.2);
-    let load =
-        world.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::new(1.0, 0.4, 0.6)), Material::CONCRETE, load_pose));
+    let load_pose = Pose::at(load_top - DVec3::Y * (size.y / 2.0));
+    let load = world.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::CONCRETE, load_pose));
     for (x, z) in [(-0.9, -0.5), (0.9, -0.5), (0.9, 0.5), (-0.9, 0.5)] {
         let bottom = load_top + DVec3::new(x, 0.0, z);
         let top = under + DVec3::new(x * 0.1, 0.0, z * 0.1);
@@ -96,30 +95,40 @@ fn slung_load(hook_fixed: bool, (hz, substeps): (u32, usize)) -> (f64, u64) {
         // The first sling brings the block into the tree; the other three close loops on it.
         world.add_joint(prev, load, &desc_at(&world, JointKind::Ball, prev, load, bottom, DVec3::Y)).unwrap();
     }
-    let mut most: f64 = 0.0;
+    let (mut most, mut split): (f64, usize) = (0.0, 0);
     for _ in 0..4 * hz {
         world.step();
         let e = world.kinetic_energy().value();
         most = if e.is_finite() { most.max(e) } else { f64::INFINITY };
+        split = split.max(world.substeps_last());
     }
-    (most, world.faults())
+    (most, world.faults(), split)
 }
 
-/// A block hung at rest on four slings must stay at rest: under 5.6 J, its energy falling 1 mm.
+/// A block hung at rest on four slings must stay at rest, at the set substeps: under 5.6 J for the 576 kg block, its
+/// energy falling 1 mm, and under 45 J for the 4.6 t load of the stress gate's scene A.
 ///
 /// It blew up three ways. The four slings' loop rows are dependent (their tensions can balance with no net load),
 /// and the solver kept the last row, its pivot 1.6e-9 of its diagonal, so the impulses ran to 5e7 N·s along the
 /// self-stress. The rows' blocks were kept through a step's substeps, wrong by a substep's motion. And the light
 /// links swung for a whole substep as if slack under 1.4 kN, yanked back after it (the tension's geometric
 /// stiffness left out), unstable below 720 Hz. The dependent rows are dropped by their own diagonals and the least
-/// answer taken, blocks are formed every substep, the loops' forces are held through the free motion, and the
-/// substeps follow the tension's frequency.
+/// answer taken, blocks are formed every substep, and the loops' forces are held through the free motion.
+///
+/// The steps were then split while the loops' tension swung a link past a quarter radian a substep: 13 to 16
+/// substeps a step (190 rad/s for the 576 kg block's slings, 690 rad/s for the 4.6 t load), where the joints' rates
+/// need the set count, and scene A ran 10 to 13 substeps a step for it. The loops' armature (`kn-articulation`,
+/// `stiff.rs`), set from their weight shares before the first step, slows the light links to what the set substeps
+/// resolve: both loads hold within 12 mJ, unsplit.
 #[test]
-fn a_slung_load_holds_at_any_step() {
-    for (fixed, timing) in [(false, (240, 1)), (true, (60, 4))] {
-        let (most, faults) = slung_load(fixed, timing);
-        assert!(most < 5.6, "hook fixed {fixed}, {timing:?}: {most:.3e} J");
-        assert_eq!(faults, 0, "hook fixed {fixed}, {timing:?}");
+fn a_slung_load_holds_at_the_set_substeps() {
+    for (size, limit) in [(DVec3::new(1.0, 0.4, 0.6), 5.6), (DVec3::new(2.0, 0.8, 1.2), 45.0)] {
+        for (fixed, timing) in [(false, (240, 1)), (true, (240, 1)), (false, (60, 4)), (true, (60, 4))] {
+            let (most, faults, split) = slung_block(fixed, timing, size);
+            assert!(most < limit, "{size}, hook fixed {fixed}, {timing:?}: {most:.3e} J");
+            assert_eq!(faults, 0, "{size}, hook fixed {fixed}, {timing:?}");
+            assert_eq!(split, timing.1, "{size}, hook fixed {fixed}, {timing:?}: split into {split}");
+        }
     }
 }
 

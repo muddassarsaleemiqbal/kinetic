@@ -113,6 +113,9 @@ pub struct LinkDynamics {
     /// The armature for the joint's geometric stiffness (`stiff.rs`): constant for the tree, added whenever a step
     /// is taken.
     pub geometric: f64,
+    /// The geometric stiffness the loop joints' design forces may give the joint before its armature is raised, in
+    /// N·m/rad: raised to twice their stiffness when they pass it, never lowered (`stiff.rs`).
+    pub loop_design: f64,
     /// `u = τ − Sᵀ pᴬ`.
     pub uu: DVec3,
     /// The link's spatial acceleration.
@@ -159,6 +162,7 @@ impl Default for LinkDynamics {
             drive: 0.0,
             drive_damping: 0.0,
             geometric: 0.0,
+            loop_design: 0.0,
             uu: DVec3::ZERO,
             a: Sv::ZERO,
             qdd: DVec3::ZERO,

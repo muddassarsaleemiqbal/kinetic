@@ -74,7 +74,6 @@ impl World {
             stress: None,
             lambda: [0.0; 6],
             lambda_step: 0.0,
-            loop_mass: 0.0,
             drive: 0.0,
             drive_damping: 0.0,
         });

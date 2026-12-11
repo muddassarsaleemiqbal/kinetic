@@ -11,6 +11,7 @@
 mod api;
 mod detect;
 mod islands;
+mod loops;
 mod now;
 mod pool;
 mod readout;

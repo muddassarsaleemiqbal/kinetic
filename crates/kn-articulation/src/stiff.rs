@@ -27,11 +27,29 @@
 //!
 //! A pull above the weight (a pendulum's three times at the bottom of its swing, a snatch) gives `h ω` of √3 and
 //! more, which the Runge-Kutta steps still hold to 2.8 and shorten their steps for.
+//!
+//! **Loop joints.** A loop joint's pull is not carried by the tree's joints but by its rows, which act after each
+//! substep's free motion along directions and levers fixed at its start. A light link swung by it must turn through
+//! at most [`MAX_TURN`] a substep, `h ω ≤ MAX_TURN`, or its swing grows: four slings of 1 kg links under a 4.6 t
+//! block were spun to 500 rad/s at the set substeps, and the steps were split up to sixteenfold until they held. The
+//! loop's force `F` at its anchor gives each joint between the anchor and the loop's other side a geometric
+//! stiffness `K = |F| d`, `d` the joint's lever across its axis: to the anchor for the anchor's own link, and to the
+//! next joint down for each link above it, as the tree's own joints take their levers (a diagonal of the geometric
+//! stiffness, as Andrews et al. take one). `F` is the loop's share of the weight it carries (`kn-physics`, `World::loop_weight_shares`), from the
+//! masses alone as the tree's own joints' is. A joint's [`LinkDynamics::loop_design`] is raised to twice the `K`
+//! those shares give it whenever they give it more, and never lowered. Its armature makes `h ω = MAX_TURN` at that
+//! design:
+//! `A = h² K_design / MAX_TURN²`. A design from the rows' measured tension fed back on itself (see
+//! `World::loop_weight_shares`).
 
 use kn_math::DVec3;
 
 use crate::joint::JointKind;
 use crate::{Parent, Tree};
+
+/// The most a joint may turn in one substep, in radians, and so the most a loop's tension may swing a link in one,
+/// as `h ω`.
+pub const MAX_TURN: f64 = 0.25;
 
 impl Tree {
     /// Sets each link's armature for its joint's geometric stiffness (see the module), for gravity `g` and a free
@@ -57,9 +75,10 @@ impl Tree {
             }
         }
         for (l, k) in self.links.iter_mut().zip(stiffness) {
+            let loops = l.dyn_.loop_design / (MAX_TURN * MAX_TURN);
             l.dyn_.geometric = match l.joint {
                 Some((_, desc)) if matches!(desc.kind, JointKind::Hinge { .. } | JointKind::Ball) => {
-                    let wanted = h * h * k;
+                    let wanted = h * h * (k + loops);
                     let own = own_inertia(l.mass, l.inertia, desc.anchor_child);
                     if wanted.is_finite() && wanted > own { wanted - own } else { 0.0 }
                 }
@@ -71,7 +90,8 @@ impl Tree {
 
 /// A link's mean moment of inertia about its joint's anchor `at` (body frame, centre of mass at the origin):
 /// `(tr I_c + 2 m |at|²) / 3`.
-fn own_inertia(mass: f64, principal: DVec3, at: DVec3) -> f64 {
+#[must_use]
+pub fn own_inertia(mass: f64, principal: DVec3, at: DVec3) -> f64 {
     (principal.x + principal.y + principal.z + 2.0 * mass * at.length_squared()) / 3.0
 }
 

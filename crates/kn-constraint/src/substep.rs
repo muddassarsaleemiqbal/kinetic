@@ -138,7 +138,7 @@ impl Scene<'_> {
     /// joint rows stood, the impulses applied through the trees' true responses; but a block aged by a substep's
     /// motion is wrong by that motion times its impulses, and near a dependent set of rows (four taut slings) it
     /// carried a 576 kg block's slings off at 30 rad/s within two substeps (`kn-physics` test
-    /// `a_slung_load_holds_at_any_step`). Forming them costs a 50-link chain with dry friction 13 % more.
+    /// `a_slung_load_holds_at_the_set_substeps`). Forming them costs a 50-link chain with dry friction 13 % more.
     fn blocks_for(&mut self, rows: &[Row]) -> Vec<Block> {
         self.joint_blocks(rows, first_contact(rows))
     }

@@ -14,7 +14,7 @@ const SLEEP_TIME: f64 = 0.5;
 const WAKE_SPEED: f64 = 0.1;
 
 /// The most a joint may turn in one substep, in radians.
-const MAX_TURN: f64 = 0.25;
+const MAX_TURN: f64 = kn_articulation::MAX_TURN;
 /// The most a step's substeps are multiplied by.
 const MAX_SPLIT: usize = 16;
 /// Trees per task on the thread pool.
@@ -35,6 +35,7 @@ impl World {
             phase("plan.lone", || self.scene().plan_lone());
             phase("plan.gather", || self.scene().lone_gather());
         });
+        phase("loops", || self.raise_loop_design());
         self.substeps_now = self.substeps_needed();
         phase("substeps", || {
             if self.scene().lone_alone() {
@@ -52,36 +53,25 @@ impl World {
         self.steps += 1;
     }
 
-    /// The step's substeps through the general solver. After each, the substeps still to come are split finer
-    /// (halved, so the step still ends on a whole substep) while the loops' tension asks for more
-    /// ([`World::loop_frequency`]): a load taken up in the step's first substep pulls its slings' links hard from
-    /// then on, and the four substeps of a 60 Hz step at the count chosen before it carried them off before the
-    /// next step could choose more. Joint rates are left to the next step, as before: splitting for them too took
-    /// a 50-link chain with dry friction from 5.1 to 7.0 substeps a step.
+    /// The step's substeps through the general solver. The loops' armature, set before the step from their weight
+    /// shares ([`World::raise_loop_design`]), slows the links a loop's tension swings to what the set substeps
+    /// resolve. The steps were once split finer within the step while the loops' measured tension swung a link
+    /// faster than `MAX_TURN` a substep, and scene A ran 10 to 13 substeps a step for its slings and pinned rods; that
+    /// tension also counted the slings' self-stress, which split a 4.6 t load's steps fourfold where the armature
+    /// alone held it within 1 mJ.
     fn general_substeps(&mut self) {
-        let cap = self.settings.substeps.max(1) * MAX_SPLIT;
-        let mut n = self.substeps_now;
-        let mut done = 0;
-        while done < n {
-            let h = self.settings.substep_length(n).value();
+        let n = self.substeps_now;
+        let h = self.settings.substep_length(n).value();
+        for done in 0..n {
             self.rescale_impulses(h);
             self.scene().substep_once(h, done == 0, done + 1 == n);
-            done += 1;
-            if done < n {
-                let needed = self.substeps_for(self.loop_frequency());
-                while n < needed && n * 2 <= cap {
-                    n *= 2;
-                    done *= 2;
-                }
-                self.substeps_now = n;
-            }
         }
     }
 
     /// Scales the kept contact, limit and coupling impulses, which warm-start the next substep, from the substep
     /// length they were solved at to `h`'s: an impulse is a force times its substep, so a contact's impulse from a
     /// substep of 1/240 s carried into one of 1/480 s pushed with twice its force. The substep count changes from
-    /// step to step with the joints' rates, and within a step with the loops' tension. A loop joint's linear
+    /// step to step with the joints' rates. A loop joint's linear
     /// impulses keep their own length (`lambda_step`) and are left alone.
     fn rescale_impulses(&mut self, h: f64) {
         let old = self.impulse_step;
@@ -127,9 +117,8 @@ impl World {
 
     /// The settings' substeps, or more so that no joint or free body turns more than [`MAX_TURN`] in a
     /// substep: the contacts and joint rows are solved at the substep's start configuration, which is only valid
-    /// while it changes little (a whipping chain's tip turns at thousands of rad/s). Nor may a light link pulled
-    /// through a loop swing through more than that in a substep at its tension's frequency (see
-    /// [`World::loop_frequency`]). At most [`MAX_SPLIT`] times the settings' count.
+    /// while it changes little (a whipping chain's tip turns at thousands of rad/s). At most [`MAX_SPLIT`] times the
+    /// settings' count.
     fn substeps_needed(&self) -> usize {
         let fastest = self
             .trees
@@ -138,7 +127,7 @@ impl World {
             .filter(|t| !t.asleep)
             .map(|t| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max))
             .reduce(|| 0.0, kn_math::det::max);
-        self.substeps_for(fastest).max(self.substeps_for(self.loop_frequency()))
+        self.substeps_for(fastest)
     }
 
     /// The settings' substeps, or more so that something turning at `rate` (rad/s) turns at most [`MAX_TURN`] a
@@ -151,52 +140,6 @@ impl World {
             n += base;
         }
         n
-    }
-
-    /// The highest frequency, in rad/s, at which a link swings under a loop joint's tension: `ω² = T / (m L)`, `T`
-    /// the joint's force over the last substep, `m` its least effective mass along its rows (the light link's
-    /// transverse mass at the anchor) and `L` the shortest lever from a link's own joint to the anchor. That is the
-    /// tension's transverse stiffness `T / L` (its geometric stiffness) on that mass. Its forces are held through
-    /// the free motion (`kn-constraint`, `held.rs`), but the rows still correct each substep's error explicitly, so
-    /// the swing grows once it turns through much more than [`MAX_TURN`] a substep (Andrews, Teichmann and Kry,
-    /// "Geometric stiffness for real-time constrained multibody dynamics", 2017): four slings of 1 kg links under a
-    /// 576 kg block held from 480 Hz up, and two at 2.8 kN each blew up at 240 Hz.
-    fn loop_frequency(&self) -> f64 {
-        self.joints
-            .iter()
-            .filter(|j| j.place == kn_articulation::JointPlace::Loop && j.lambda_step > 0.0 && j.loop_mass > 0.0)
-            .filter_map(|j| {
-                let [x, y, z, ..] = j.lambda;
-                let tension = kn_math::det::sqrt(x * x + y * y + z * z) / j.lambda_step;
-                let lever = [(j.child, j.desc.anchor_child), (j.parent, j.desc.anchor_parent)]
-                    .into_iter()
-                    .filter_map(|(body, anchor)| self.lever(body, anchor))
-                    .fold(f64::INFINITY, kn_math::det::min);
-                (lever.is_finite() && lever > 0.0).then(|| kn_math::det::sqrt(tension / (j.loop_mass * lever)))
-            })
-            .fold(0.0, kn_math::det::max)
-    }
-
-    /// The lever about which a loop joint's tension swings a link: the distance from the link's own joint to the
-    /// point `anchor` on it (body frame), across a hinge's axis. `None` for a root, and for a link whose joint does not
-    /// let it swing (a slider or a weld), which the tension only pulls along: a pinned cylinder's rod meets its loop pin
-    /// on its own slider's axis, and that distance, rounding at 1e-17 m, read as a swing of 1e9 rad/s and split scene
-    /// A's every step sixteen times.
-    fn lever(&self, body: usize, anchor: kn_math::DVec3) -> Option<f64> {
-        let Some(Place::Link { tree, link }) = self.bodies.get(body).map(|b| b.place) else { return None };
-        let l = self.trees.get(tree)?.links.get(link)?;
-        let (_, desc) = l.joint?;
-        let d = anchor - desc.anchor_child;
-        let lever = match desc.kind {
-            kn_articulation::JointKind::Hinge { .. } => {
-                let axis = desc.frame_child * kn_math::DVec3::X;
-                (d - axis * d.dot(axis)).length()
-            }
-            kn_articulation::JointKind::Ball => d.length(),
-            kn_articulation::JointKind::Slider { .. } | kn_articulation::JointKind::Fixed => return None,
-        };
-        // A lever of rounding's size is none: the tension passes through the joint.
-        (lever > 1e-9).then_some(lever)
     }
 
     /// Wakes sleeping trees that an awake, moving body touches, and the neighbours of trees woken last step.
