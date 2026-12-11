@@ -3,7 +3,6 @@
 use kn_math::{DQuat, DVec3};
 use kn_net::ac::{Breaker, Fault, Generator, Line, Load, Transformer};
 use kn_net::dc::{Battery, Chopper, DcMotor, Switch};
-use kn_net::protection::Curve;
 use kn_net::{Domain, Network, Node};
 use kn_physics::{JointFriction, JointId, JointKind, Material, Pose};
 use kn_units::{Amps, Coulombs, Henries, NewtonMeters, Ohms, RadiansPerSecond, VoltAmperes, VoltSecondsPerRadian};
@@ -66,7 +65,8 @@ pub(super) fn build(kit: &mut Kit) -> Option<Ac> {
     let (r, ind) = run(3.0, 16.0);
     let gen_line = net.add(Line::new(&[at(&g, 0), at(&g, 1), at(&g, 2)], &b1, r, ind));
     let terminals = [at(&b1, 0), at(&b1, 1), at(&b1, 2), at(&b2, 0), at(&b2, 1), at(&b2, 2)];
-    let breaker = net.add(Breaker::moulded_case(terminals, Amps::new(25.0), Curve::C));
+    // Its instantaneous release at 7.5 In, inside a thermal-magnetic MCCB's 5 to 10 In.
+    let breaker = net.add(Breaker::moulded_case(terminals, Amps::new(25.0), Amps::new(187.5)));
     let hv_line = net.add(Line::new(&b2, &t, r, ind));
     let tx = [at(&t, 0), at(&t, 1), at(&t, 2), at(&l, 0), at(&l, 1), at(&l, 2), Node::REFERENCE];
     net.add(Transformer::dyn11(tx, VoltAmperes::new(30e3), Volts::new(400.0), Volts::new(400.0), 0.04, 0.015, OMEGA));

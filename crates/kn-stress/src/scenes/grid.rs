@@ -10,7 +10,6 @@
 
 use kn_math::Complex;
 use kn_net::ac::{Breaker, Fault, FaultKind, Generator, Line, Load, Transformer};
-use kn_net::protection::Curve;
 use kn_net::{Domain, Handle, Network, Node, PortMotion};
 use kn_units::{Amps, Henries, Ohms, Radians, RadiansPerSecond, VoltAmperes, Volts, Watts};
 
@@ -63,14 +62,15 @@ fn feeder(
     let head: [Node; 3] = nodes(net);
     let [a, b, c] = lv;
     let [ha, hb, hc] = head;
-    breakers.push(net.add(Breaker::moulded_case([a, b, c, ha, hb, hc], Amps::new(250.0), Curve::C)));
+    // Instantaneous releases at 7.5 In, inside a thermal-magnetic MCCB's 5 to 10 In.
+    breakers.push(net.add(Breaker::moulded_case([a, b, c, ha, hb, hc], Amps::new(250.0), Amps::new(1875.0))));
     let mut at = [ha, hb, hc, Node::REFERENCE];
     let mut fault = None;
     for k in 0..BUSES {
         if k == BUSES / 2 {
             let [pa, pb, pc, pn] = at;
             let [qa, qb, qc] = nodes(net);
-            breakers.push(net.add(Breaker::moulded_case([pa, pb, pc, qa, qb, qc], Amps::new(125.0), Curve::C)));
+            breakers.push(net.add(Breaker::moulded_case([pa, pb, pc, qa, qb, qc], Amps::new(125.0), Amps::new(937.5))));
             at = [qa, qb, qc, pn];
         }
         let next: [Node; 4] = nodes(net);

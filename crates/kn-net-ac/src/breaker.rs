@@ -1,12 +1,19 @@
-//! A three-pole circuit breaker with thermal and magnetic releases (`kn-net-protection`): any pole's release
-//! opens all three.
+//! A three-pole moulded-case circuit breaker (IEC 60947-2) with a thermal (long-time) and an instantaneous
+//! (magnetic) release: any pole's release opens all three.
+//!
+//! IEC 60947-2 sets no fixed trip curve, only bounds: the long-time release must not trip at 1.05 times its setting
+//! and must trip at 1.30 times within the conventional time (2 h above 63 A), and the instantaneous release must
+//! trip at 120 % of its setting and not at 80 % (section 8.3.3). This model's thermal law is
+//! [`MCCB_THERMAL`] (`k` = 1.17 between the two, `τ` = 200 s) and its instantaneous release trips at its setting,
+//! which a thermal-magnetic MCCB makes adjustable over about 5 to 10 times its rating. (IEC 60898-1's B, C and D
+//! curves are for miniature breakers up to 125 A, not these.)
 
 use kn_math::Complex;
 use kn_units::{Amps, Ohms, Seconds};
 
 use kn_net_core::stamp::{at, between};
 use kn_net_core::{Ctx, Element, Node};
-use kn_net_protection::{Curve, InverseTime, MCCB_THERMAL};
+use kn_net_protection::{InverseTime, MCCB_THERMAL};
 
 /// What opened a breaker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +29,7 @@ pub enum Trip {
 pub struct Breaker {
     terminals: [Node; 6],
     rating: Amps,
-    curve: Curve,
+    instantaneous: Amps,
     law: InverseTime,
     contact: Ohms,
     closed: bool,
@@ -33,13 +40,14 @@ pub struct Breaker {
 }
 
 impl Breaker {
-    /// A moulded-case breaker (IEC 60947-2) of `rating` with a magnetic release in `curve`'s band, closed.
+    /// A moulded-case breaker (IEC 60947-2) of `rating` whose instantaneous release is set to `instantaneous`,
+    /// closed.
     #[must_use]
-    pub fn moulded_case(terminals: [Node; 6], rating: Amps, curve: Curve) -> Self {
+    pub fn moulded_case(terminals: [Node; 6], rating: Amps, instantaneous: Amps) -> Self {
         Self {
             terminals,
             rating,
-            curve,
+            instantaneous,
             law: MCCB_THERMAL,
             contact: Ohms::new(5e-5),
             closed: true,
@@ -80,10 +88,10 @@ impl Breaker {
         self.law
     }
 
-    /// Where its magnetic release trips, in amperes.
+    /// Where its instantaneous (magnetic) release trips.
     #[must_use]
     pub fn magnetic(&self) -> Amps {
-        self.rating * self.curve.magnetic()
+        self.instantaneous
     }
 
     /// What tripped it, and how long the current had been past its thermal pickup when it did.
@@ -124,11 +132,13 @@ impl Element<Complex> for Breaker {
     fn commit(&mut self, ctx: &Ctx, v: &[Complex]) {
         let y = self.admittance();
         let mut worst = 0.0_f64;
+        let mut peak = 0.0_f64;
         let mut thermal = false;
         for k in 0..3 {
             let i = (at(v, k) - at(v, k + 3)) * y;
             let m = i.abs() / self.rating.value();
             worst = kn_math::det::max(worst, m);
+            peak = kn_math::det::max(peak, i.abs());
             if let Some(theta) = self.theta.get_mut(k) {
                 thermal |= self.law.step(theta, m, ctx.dt);
             }
@@ -140,7 +150,7 @@ impl Element<Complex> for Breaker {
             return;
         }
         self.over = if worst > self.law.k { self.over + ctx.dt } else { Seconds::ZERO };
-        let trip = if worst >= self.curve.magnetic() {
+        let trip = if peak >= self.instantaneous.value() {
             Some(Trip::Magnetic)
         } else if thermal {
             Some(Trip::Thermal)
