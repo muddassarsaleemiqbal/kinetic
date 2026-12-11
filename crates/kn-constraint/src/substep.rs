@@ -33,6 +33,9 @@ impl Scene<'_> {
             return;
         }
         let g = self.settings.gravity;
+        // The geometric stiffness's armature is set for the world's set substep, so it stays the same whatever the
+        // step is split into (`kn-articulation`, `stiff.rs`).
+        let base = self.settings.substep_length(self.settings.substeps).value();
         let statics = self.statics;
         self.hold_forces(h);
         let drives = drives(self.joints);
@@ -49,6 +52,9 @@ impl Scene<'_> {
                 let (drive, damping) = drives.get(&(ti, li)).copied().unwrap_or((0.0, 0.0));
                 l.dyn_.drive = drive;
                 l.dyn_.drive_damping = damping;
+            }
+            if !t.is_lone() {
+                t.set_stiffness_armature(g, base);
             }
             if !t.integrate_free(statics, g, h) {
                 // A singular inertia or a state no longer finite: the tree stops where it started, counted.
@@ -75,10 +81,11 @@ impl Scene<'_> {
             }
         });
         let blocks = phase("sub.blocks", || self.blocks_for(&rows));
+        let clusters = phase("sub.clusters", || self.contact_clusters(&rows));
         self.lone_begin(first);
         self.lone_hand_out(true);
         phase("sub.warm", || self.warm_start(&rows));
-        phase("sub.biased", || self.sweep(&mut rows, &blocks, true));
+        phase("sub.biased", || self.sweep(&mut rows, (&blocks, &clusters), true));
         self.lone_take_back(true);
         self.lone_push();
         let statics = self.statics;
@@ -90,11 +97,14 @@ impl Scene<'_> {
             }
         }
         self.lone_hand_out(false);
-        phase("sub.project", || self.project(&rows, &blocks, h));
+        phase("sub.project", || {
+            self.project(&rows, &blocks, h);
+            self.project_clusters(&rows, &clusters, h, crate::solve::contact_soft(h).bias_rate);
+        });
         self.lone_take_back(false);
         self.lone_settle();
         self.lone_hand_out(true);
-        phase("sub.relax", || self.sweep(&mut rows, &blocks, false));
+        phase("sub.relax", || self.sweep(&mut rows, (&blocks, &clusters), false));
         self.lone_take_back(true);
         for &ti in &self.lone.general_trees {
             if let Some(t) = self.trees.get_mut(ti)

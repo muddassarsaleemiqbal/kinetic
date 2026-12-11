@@ -8,11 +8,13 @@
 //! It depends only on `kn-units`, `kn-math`, `kn-body`, `kn-articulation` and `kn-contact`. No Bevy.
 
 mod block;
+mod cluster;
 mod dense;
 mod drift;
 mod held;
 mod lone;
 mod project;
+mod qp;
 mod rows;
 mod scene;
 mod settings;

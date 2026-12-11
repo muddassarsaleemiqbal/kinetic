@@ -224,8 +224,11 @@ fn a_light_chain_holds_a_heavy_load() {
     };
     let e0 = energy(&world);
     let fall = 1e5 * 9.80665 * 0.78;
-    for n in 0..120 {
+    let mut most = f64::NEG_INFINITY;
+    for n in 0..std::env::var("KN_STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(120) {
         world.step();
+        most = most.max(energy(&world) - e0);
+        if n % 60 == 59 { eprintln!("step {n} most {most} e {} y {}", energy(&world) - e0, world.pose(links[2]).unwrap().position.y); }
         let finite = links.iter().all(|&b| world.velocity(b).is_some_and(|(v, w)| v.is_finite() && w.is_finite()));
         assert!(finite && world.faults() == 0, "step {n}: finite {finite}, faults {}", world.faults());
         let gained = energy(&world) - e0;
@@ -252,8 +255,9 @@ fn over_bar(start: DVec3, centre: DVec3, r: f64, s: f64) -> DVec3 {
 /// and hanging 2 m down with a `load` kg block on its end, as a hoist rope runs over a boom's sheave. Stepped for
 /// `seconds` at 240 Hz with one substep; returns how far the block sank.
 fn rope_over_bar(load: f64, seconds: u32) -> f64 {
+    let sub = std::env::var("KN_SUB").ok().and_then(|v| v.parse().ok()).unwrap_or(1);
     let settings =
-        crate::Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps: 1, ..crate::Settings::default() };
+        crate::Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps: sub, ..crate::Settings::default() };
     let mut world = World::new(settings);
     let along_z = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
     let centre = DVec3::new(0.0, 5.0, 0.0);
@@ -280,8 +284,21 @@ fn rope_over_bar(load: f64, seconds: u32) -> f64 {
     let hung = world.add_body(&BodyDesc::dynamic(block, Material { density, ..Material::STEEL }, pose));
     world.add_joint(prev, hung, &desc_at(&world, JointKind::Ball, prev, hung, at, DVec3::Y)).unwrap();
     let y0 = world.pose(hung).unwrap().position.y;
-    for _ in 0..seconds * 240 {
+    let links: Vec<_> = world.bodies().filter(|&b| b != hung && world.velocity(b).is_some() && world.pose(b).unwrap().position.distance(centre) > 0.1).collect();
+    for n in 0..seconds * 240 {
         world.step();
+        if std::env::var("KN_DIAG").is_ok() && (n % 24 == 0 || n < 12) {
+            let mut deepest = f64::INFINITY;
+            for &b in &links {
+                let p = world.pose(b).unwrap().position;
+                let d = ((p.x - centre.x).powi(2) + (p.y - centre.y).powi(2)).sqrt() - 0.47;
+                if p.y > centre.y - 0.3 && d < deepest { deepest = d; }
+            }
+            let pts = world.contacts.points();
+            let sum: f64 = pts.iter().map(|p| p.lambda_n).sum();
+            let act = pts.iter().filter(|p| p.lambda_n > 0.0).count();
+            eprintln!("step {n} drop {:.4} deepest {:.4} sum_n {:.3} N·s ({:.0} N) active {act}/{} sub {}", y0 - world.pose(hung).unwrap().position.y, deepest, sum, sum * 240.0 * world.substeps_last() as f64, pts.len(), world.substeps_last());
+        }
     }
     y0 - world.pose(hung).unwrap().position.y
 }
@@ -296,8 +313,10 @@ fn rope_over_bar(load: f64, seconds: u32) -> f64 {
 #[test]
 #[ignore = "open: a rope's contacts on a sheave under load do not converge (issue #48)"]
 fn a_rope_over_a_bar_holds_its_load() {
-    for load in [50.0, 500.0, 5000.0] {
+    for load in std::env::var("KN_LOAD").ok().and_then(|v| v.parse().ok()).map_or(vec![50.0, 500.0, 5000.0], |l| vec![l]) {
         let sank = rope_over_bar(load, 2);
+        eprintln!("{load} kg sank {sank}");
+        if std::env::var("KN_ALL").is_ok() { continue; }
         assert!(sank.abs() < 0.02, "{load} kg: sank {sank} m");
     }
 }

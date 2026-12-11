@@ -31,7 +31,7 @@ const CONTACT_PASSES: usize = 3;
 
 impl Scene<'_> {
     /// A row's position now: a contact's separation, a limit's distance from its stop, a coupling's error.
-    fn row_position(&self, row: &Row) -> Option<f64> {
+    pub(crate) fn row_position(&self, row: &Row) -> Option<f64> {
         match (row.kind, row.owner) {
             (Kind::Normal { .. }, _) => Some(self.separation(&row.kind).0),
             (_, Owner::Coupling(ci)) => self.coupling_error(ci),
@@ -161,7 +161,6 @@ impl Scene<'_> {
 
     /// Projects a block's active rows exactly: `A y = −(position − target)`.
     fn project_block(&mut self, rows: &[Row], block: &Block, h: f64) {
-        let n = block.rows.len();
         let active: Vec<(usize, Row, f64)> = block
             .rows
             .iter()
@@ -172,6 +171,12 @@ impl Scene<'_> {
                 Some((k, row, target))
             })
             .collect();
+        self.project_rows(block, &active);
+    }
+
+    /// Projects the given rows of a block (each with its index in the block and its target) exactly, together.
+    pub(crate) fn project_rows(&mut self, block: &Block, active: &[(usize, Row, f64)]) {
+        let n = block.rows.len();
         let f = active.len();
         if f == 0 {
             return;

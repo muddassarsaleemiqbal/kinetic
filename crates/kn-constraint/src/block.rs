@@ -33,10 +33,10 @@ enum State {
 
 /// A row's terms for one solve: `w = r + Σ A x`, and the bounds on its impulse `x`.
 #[derive(Clone, Copy, Debug)]
-struct Terms {
-    r: f64,
-    lo: f64,
-    hi: f64,
+pub(super) struct Terms {
+    pub(super) r: f64,
+    pub(super) lo: f64,
+    pub(super) hi: f64,
 }
 
 impl Scene<'_> {
@@ -89,7 +89,7 @@ impl Scene<'_> {
 
     /// A block's `A`: column `j` is every row's velocity change from a unit impulse on row `j`, each response taken
     /// over the links on the block's rows' paths to the root alone (`kn-articulation`, `sparse.rs`).
-    fn block_matrix(&mut self, rows: &[Row], members: Vec<usize>) -> Block {
+    pub(super) fn block_matrix(&mut self, rows: &[Row], members: Vec<usize>) -> Block {
         let n = members.len();
         let mut a = vec![0.0; n * n];
         let mut trees: Vec<usize> = members
@@ -206,7 +206,7 @@ impl Scene<'_> {
 }
 
 /// Finds impulses `x` within their bounds with `w = base + M x` zero on free rows and pushing outward at bounds.
-fn active_set(m: &[f64], base: &[f64], terms: &[Terms], start: &[f64], n: usize) -> Vec<f64> {
+pub(super) fn active_set(m: &[f64], base: &[f64], terms: &[Terms], start: &[f64], n: usize) -> Vec<f64> {
     let mut state: Vec<State> = terms
         .iter()
         .zip(start)

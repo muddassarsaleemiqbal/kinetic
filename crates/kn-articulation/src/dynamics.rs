@@ -92,7 +92,9 @@ impl Tree {
                     let (tau, armature) = compliance(&desc, link.q, link.qd, h, pf);
                     // A drive's damping, like a damper's, is moved onto the left-hand side: one-axis joints only.
                     let c = if desc.dofs() == 1 { link.dyn_.drive_damping } else { 0.0 };
-                    (tau - DVec3::new(c * link.qd.x, 0.0, 0.0), armature + h * c)
+                    // The geometric stiffness's armature, constant (`stiff.rs`), in any stepped pass.
+                    let geometric = if h > 0.0 { link.dyn_.geometric } else { 0.0 };
+                    (tau - DVec3::new(c * link.qd.x, 0.0, 0.0), armature + h * c + geometric)
                 }
                 None => (DVec3::ZERO, 0.0),
             };
