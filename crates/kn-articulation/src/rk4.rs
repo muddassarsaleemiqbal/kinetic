@@ -20,6 +20,8 @@ const STAGES: [(f64, f64); 4] = [(0.0, 1.0 / 6.0), (0.5, 2.0 / 6.0), (0.5, 2.0 /
 pub(super) const MAX_TURN: f64 = 0.05;
 /// The most Runge-Kutta steps in one substep.
 pub(super) const MAX_STEPS: u32 = 256;
+/// The most a spinning leaf's gyroscopic wobble may turn in one Runge-Kutta step, `ν dt` (see `Tree::step_length`).
+const WOBBLE: f64 = 1.2;
 
 /// A joint position moved by `d` (a ball's `d` is a rotation vector in the parent joint frame's axes).
 fn moved(q: JointPos, d: DVec3) -> JointPos {
@@ -82,14 +84,29 @@ impl Tree {
     /// `dt = 2θ / (|q̇| + √(|q̇|² + 2 |q̈| θ))`), and never shorter than `h / MAX_STEPS`. A leaf spinning on its own
     /// axis ([`crate::Link::spins_on_its_axis`]) is left out: its angle enters no link's dynamics, and two pump
     /// rotors at 150 rad/s split a 532-body machine's free motion three ways (scene A).
-    fn step_length(&self, h: f64, left: f64, leaves: &[bool]) -> f64 {
+    ///
+    /// Such a leaf's rate still couples to its carrier through the gyroscopic moment, a wobble of rate `ν`
+    /// ([`crate::Link::wobble`]) that the step must resolve: each step is at most `WOBBLE / ν`, its rate taken at the
+    /// end of the step from its acceleration. Classical Runge-Kutta's amplification on `iν` is
+    /// `|R(iν dt)|² = 1 − x⁶/72 + x⁸/576` (`x = ν dt`), stable to `x = √8`; 1.2 keeps a margin, and the merge of a short
+    /// last step below allows 1.8 (spike W, `wheelspin-RESULTS.md`; its free gyroscope precessed within 0.00075 %).
+    fn step_length(&self, h: f64, left: f64, (leaves, children): (&[bool], &[usize])) -> f64 {
         let longest = |w: f64, a: f64| 2.0 * MAX_TURN / (w + kn_math::det::sqrt(w * w + 2.0 * a * MAX_TURN));
         let dt = self
             .links
             .iter()
             .zip(leaves.iter().copied().chain(core::iter::repeat(false)))
-            .filter(|(l, leaf)| !(*leaf && l.spins_on_its_axis()))
-            .map(|(l, _)| longest(l.qd.length(), l.dyn_.qdd.length()))
+            .map(|(l, leaf)| {
+                if !(leaf && l.spins_on_its_axis()) {
+                    return longest(l.qd.length(), l.dyn_.qdd.length());
+                }
+                let carrier = match l.parent {
+                    super::Parent::Link(p) => self.links.get(p).map(|c| (c, children.get(p).copied().unwrap_or(1))),
+                    super::Parent::Free | super::Parent::World(_) => None,
+                };
+                let nu = l.wobble(l.qd.length() + left * l.dyn_.qdd.length(), carrier);
+                if nu > 0.0 { WOBBLE / nu } else { f64::INFINITY }
+            })
             .fold(longest(self.root_w.length(), 0.0), kn_math::det::min);
         let dt = kn_math::det::max(kn_math::det::min(dt, h), h / f64::from(MAX_STEPS));
         // Finish exactly, without leaving a sliver.
@@ -168,9 +185,17 @@ impl Tree {
         }
         self.root_rk.start = self.links.first().map_or(Pose::IDENTITY, |l| l.pose);
         let leaves = self.leaves();
+        let mut children = vec![0_usize; self.links.len()];
+        for l in &self.links {
+            if let super::Parent::Link(p) = l.parent
+                && let Some(c) = children.get_mut(p)
+            {
+                *c += 1;
+            }
+        }
         let mut left = h;
         while left > 0.0 {
-            let dt = self.step_length(h, left, &leaves);
+            let dt = self.step_length(h, left, (&leaves, &children));
             if !self.rk4_step(statics, g, dt) || !self.links.iter().all(|l| l.qd.is_finite()) {
                 return false;
             }

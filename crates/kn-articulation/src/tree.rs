@@ -262,13 +262,18 @@ pub struct RootStage {
 
 impl Link {
     /// Whether it turns on a hinge whose axis runs through its centre of mass along one of its principal axes, its
-    /// inertia the same about the other two: a shaft, a rotor, a flywheel. If nothing hangs from it, its turning then
-    /// enters neither its own dynamics nor any other link's (no centripetal or gyroscopic term turns with it;
-    /// Goldstein, *Classical Mechanics*, 3rd ed., section 5.6), so no step need be short for its rate.
+    /// inertia the same about the other two, with nothing that reads its angle: no stops, no spring about a rest angle
+    /// (a drive's effort and its damping by rate are allowed). A shaft, a rotor, a flywheel, a wheel. If nothing hangs
+    /// from it, its angle is cyclic: it enters neither its own dynamics nor any other link's (its inertia is the same at
+    /// every angle, its centre does not orbit the axis; Goldstein, *Classical Mechanics*, 3rd ed., section 5.6), so no
+    /// step need be short for its angle. Its rate still couples to its carrier through the gyroscopic moment (see
+    /// [`Link::wobble`]).
     #[must_use]
     pub fn spins_on_its_axis(&self) -> bool {
         let Some((_, d)) = self.joint else { return false };
-        if !matches!(d.kind, crate::JointKind::Hinge { .. }) {
+        // A stop reads the angle; so does a spring about a rest angle (spike W, `wheelspin-RESULTS.md`).
+        if !matches!(d.kind, crate::JointKind::Hinge { limits: None }) || d.compliance.angular_stiffness.value() != 0.0
+        {
             return false;
         }
         let axis = d.frame_child * DVec3::X;
@@ -280,6 +285,33 @@ impl Link {
         let on = |c: f64| c.abs() >= 1.0 - 1e-9;
         off_axis <= 1e-9 * size
             && ((on(axis.x) && same(i.y, i.z)) || (on(axis.y) && same(i.x, i.z)) || (on(axis.z) && same(i.x, i.y)))
+    }
+}
+
+impl Link {
+    /// A spinning leaf's fastest wobble on its carrier, rad/s: the nutation rate `ν = I_s ω / (I_t + I_c / n)` of a
+    /// rotor of spin inertia `I_s` and transverse `I_t` spinning at `ω` on a carrier whose least principal moment `I_c` is
+    /// shared by its `n` children (the gyroscopic moment per unit of transverse rate is the spin's momentum `I_s ω`;
+    /// Goldstein, *Classical Mechanics*, 3rd ed., section 5.7, the fast top). A carrier fixed to the world has no such
+    /// mode. Its spin's angle is cyclic ([`Link::spins_on_its_axis`]) but this mode is not, and a step must resolve it.
+    #[must_use]
+    pub fn wobble(&self, spin: f64, carrier: Option<(&Self, usize)>) -> f64 {
+        let Some((c, children)) = carrier else { return 0.0 };
+        let Some((_, d)) = self.joint else { return 0.0 };
+        let axis = d.frame_child * DVec3::X;
+        let i = self.inertia;
+        let along = axis.abs();
+        // The spin moment is the principal moment along the axis, the transverse one either other (they are equal).
+        let (spin_i, across) = if along.x >= along.y && along.x >= along.z {
+            (i.x, i.y)
+        } else if along.y >= along.z {
+            (i.y, i.x)
+        } else {
+            (i.z, i.x)
+        };
+        let least = kn_math::det::min(c.inertia.x, kn_math::det::min(c.inertia.y, c.inertia.z));
+        let resisting = across + least / f64::from(u32::try_from(children.max(1)).unwrap_or(u32::MAX));
+        if resisting > 0.0 { spin_i * spin / resisting } else { f64::INFINITY }
     }
 }
 

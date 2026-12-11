@@ -157,8 +157,8 @@ impl Narrow<'_> {
                     lambda_n: warm.map_or(0.0, |c| c.lambda_n),
                     lambda_t: warm.map_or([0.0; 2], |c| c.lambda_t),
                     round: [round_a, round_b],
-                    centre_a: if round_a > 0.0 { local_a - local_n * round_a } else { local_a },
-                    centre_b: if round_b > 0.0 { local_b + n_b * round_b } else { local_b },
+                    centre_a: centre(&ea.shape, local_a, -local_n, round_a),
+                    centre_b: centre(&eb.shape, local_b, n_b, round_b),
                 });
             }
         }
@@ -179,6 +179,25 @@ fn curvature(shape: &Shape, n: DVec3) -> f64 {
         Shape::Sphere { radius } | Shape::Capsule { radius, .. } => radius.value(),
         Shape::Cylinder { radius, .. } if n.x.abs() < SIDE => radius.value(),
         Shape::Box { .. } | Shape::Cylinder { .. } => 0.0,
+    }
+}
+
+/// A contact point's centre of curvature on `shape` (its own axes), the point being `local` and `inward` the normal
+/// into the shape there: a sphere's centre, the point of a capsule's segment or a cylinder's axis level with the
+/// point, exactly, so a round side's contact is built from its centre (spike W, `wheelspin-RESULTS.md`). Taken as
+/// the point less its radius along the normal, it carried the narrow phase's own error (parry's EPA, some 6 µm on a
+/// 50 mm rotor): off its axis, it orbited the axis as the body turned. The point itself where the radius is zero.
+fn centre(shape: &Shape, local: DVec3, inward: DVec3, round: f64) -> DVec3 {
+    if round <= 0.0 {
+        return local;
+    }
+    match *shape {
+        Shape::Sphere { .. } => DVec3::ZERO,
+        Shape::Capsule { half_length, .. } => {
+            DVec3::new(local.x.clamp(-half_length.value(), half_length.value()), 0.0, 0.0)
+        }
+        Shape::Cylinder { .. } => DVec3::new(local.x, 0.0, 0.0),
+        Shape::Box { .. } => local + inward * round,
     }
 }
 

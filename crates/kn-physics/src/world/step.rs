@@ -7,6 +7,7 @@ use super::World;
 use kn_articulation::{sleep, speed};
 use kn_body::Place;
 use kn_body::profile::phase;
+use kn_math::DVec3;
 
 /// A tree slower than [`kn_articulation::SLEEP_SPEED`] for this long (s) falls asleep.
 const SLEEP_TIME: f64 = 0.5;
@@ -179,7 +180,11 @@ impl World {
         kn_math::profile::count(&format!("world: split by tree {} ({} links)", fastest.1, fastest.2), 1);
     }
 
-    /// Each body, whether a contact, a loop joint or a rope reads its pose within the step.
+    /// Each body, whether a contact, a loop joint or a rope reads its angle within the step. A contact on a round side
+    /// whose centre of curvature is on the body's own hinge axis does not: a wheel's tyre on the ground meets it where
+    /// the normal through its axle meets its rim, whatever its angle (`kn-constraint`, `View::separation`), so a
+    /// spinning wheel need not split the step (spike W, `wheelspin-RESULTS.md`). Any other contact point (a flat face,
+    /// an edge, a lug) does.
     fn read_bodies(&self) -> Vec<bool> {
         let mut read = vec![false; self.bodies.len()];
         let mut mark = |b: usize| {
@@ -187,9 +192,15 @@ impl World {
                 *slot = true;
             }
         };
-        for p in self.contacts.pairs() {
-            mark(p.a);
-            mark(p.b);
+        for pair in self.contacts.pairs() {
+            for p in self.contacts.points_of(pair) {
+                if !self.round_on_axis(pair.a, p.round[0], p.centre_a) {
+                    mark(pair.a);
+                }
+                if !self.round_on_axis(pair.b, p.round[1], p.centre_b) {
+                    mark(pair.b);
+                }
+            }
         }
         for j in self.joints.iter().filter(|j| j.place == kn_articulation::JointPlace::Loop) {
             mark(j.parent);
@@ -201,6 +212,21 @@ impl World {
             }
         }
         read
+    }
+
+    /// Whether a contact point on `body`, of radius of curvature `round` about `centre` (the body's coordinates), is
+    /// round about the axis of the hinge the body turns on: its centre on that axis, to rounding.
+    fn round_on_axis(&self, body: usize, round: f64, centre: DVec3) -> bool {
+        let Some(Place::Link { tree, link }) = self.bodies.get(body).map(|b| b.place) else { return false };
+        let Some((_, d)) = self.trees.get(tree).and_then(|t| t.links.get(link)).and_then(|l| l.joint) else {
+            return false;
+        };
+        if round <= 0.0 || !matches!(d.kind, kn_articulation::JointKind::Hinge { .. }) {
+            return false;
+        }
+        let axis = d.frame_child * DVec3::X;
+        let r = centre - d.anchor_child;
+        (r - axis * r.dot(axis)).length() <= 1e-9 * kn_math::det::max(r.length(), 1.0)
     }
 
     /// The settings' substeps, or more so that something turning at `rate` (rad/s) turns at most [`MAX_TURN`] a
