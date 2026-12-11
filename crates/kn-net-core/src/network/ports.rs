@@ -162,12 +162,19 @@ impl<S: Scalar> Network<S> {
         let mut rhs: Vec<Option<Vec<S>>> = vec![None; self.components.len()];
         for line in &self.lines {
             let Some(e) = self.elements.get(line.element) else { continue };
+            // A port whose mean rate is the rate it was solved at moves nothing: a generator turning steadily. A
+            // component whose every port is such keeps its potentials, and the residual known there, with no
+            // solve: a 5,000-bus grid's quarter spent a full solve and a full residual on a correction of zero.
+            let moved = e.motion().0 - line.rate;
+            if moved == 0.0 {
+                continue;
+            }
             let (Some(c), Some(b)) = (self.components.get_mut(line.component), rhs.get_mut(line.component)) else {
                 continue;
             };
             c.residual_here = None;
             let b = b.get_or_insert_with(|| vec![S::ZERO; c.nodes.len()]);
-            let shift = S::real(e.motion().0 - line.rate);
+            let shift = S::real(moved);
             for &(k, r) in &line.rhs {
                 if let Some(bk) = b.get_mut(k) {
                     *bk += r * shift;
