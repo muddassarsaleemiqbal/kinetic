@@ -875,11 +875,14 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
 3. **Surface water / water-table ownership:** Confirm whether `kn-terrain` owns lightweight per-cell `water_depth_mm`
    (for mud saturation, puddle infiltration and hydroplaning in Phase 1c) until the Water solver (Phase 1e) arrives and
    takes over free-surface flow.
-4. **Destructibility of paved roads:** Should players be able to rip up asphalt/concrete roads with heavy rippers and
-   hydraulic breakers (requiring a road-surface strength layer in the strata palette), or should roadbeds be
-   non-diggable outside designated construction sites?
-5. **Long-term rut healing / seasonal weathering:** Should shallow unpaved ruts (< 5 cm) remain permanent until graded
-   (strictly mass-conserving and simplest), or slowly smooth over simulated weeks of rain and freeze-thaw?
+4. **Destructibility of paved roads: decided (owner, 2026-12-11): anywhere.** Rippers, breakers and excavators can
+   tear up asphalt and concrete anywhere on the map, not only at work sites. The strata palette gets a road-surface
+   layer with its own strength (asphalt and concrete slabs over a compacted base), broken material becomes loose soil
+   or rubble parcels, and the world validator (PLAN §20) reports a broken road as a damaged link, not an error.
+5. **Rut healing: decided (owner, 2026-12-11): shallow ruts heal slowly with weather.** Unpaved ruts under 5 cm
+   smooth over simulated weeks of rain and freeze-thaw. Healing moves soil within the cell's neighbourhood (a slow
+   diffusion driven by rain and frost cycles), so the mass ledger stays exact; deeper ruts and dug ground stay until
+   graded.
 6. **Tyre contact sample budget (`docs/design/tyres-tracks-rail.md`):** Confirm whether the fixed 16-sample stack array
    in `PatchQuery` covers all planned tyre brush models (including wide agricultural/flotation tyres and duals) and
    multi-link crawler shoes without needing dynamic allocation.
