@@ -33,7 +33,11 @@ phase2 = len(re.findall(r'^- \*\*Phase:\*\* 2\b', alltext, flags=re.M))
 presets = sum(int(n) for n in re.findall(r'Presets \((\d+)\)', alltext))
 subs = re.search(r'That is (\d+) standard sub-assemblies', readme)
 subs = subs.group(1) if subs else '?'
-head = ('<title>Kinetic parts catalogue</title>\n<meta name="claude:viewport-fit-sides" content="cover">\n'
+head = ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Kinetic parts catalogue</title>\n'
+        '<meta name="claude:search" content="A long reference page listing every part family planned for a vehicle-building '
+        'simulation game: electrical, hydraulic, pneumatic, engines, gearboxes, structure and more. Each family has its '
+        'parameters, presets and the vehicles that use it, with section links along the top. A parts catalogue or '
+        'specification document.">\n<meta name="claude:viewport-fit-sides" content="cover">\n'
         '<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?'
         'family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">\n' + style)
 hero = ('<header class="band hero"><div class="wrap"><h1>The parts catalogue</h1>'
@@ -44,6 +48,6 @@ hero = ('<header class="band hero"><div class="wrap"><h1>The parts catalogue</h1
         f'<div><strong>{presets:,}</strong>presets</div><div><strong>{subs}</strong>ready sub-assemblies</div>'
         f'<div><strong>21</strong>vehicles, no special parts</div><div><strong>1,250 → {fam}</strong>old parts to families</div></div>'
         f'<nav>{"".join(nav)}</nav></div></header>')
-out = head + '\n' + hero + '\n<main class="band"><div class="doc">' + '\n'.join(sections) + '</div></main>\n'
+out = head + '\n</head><body>\n' + hero + '\n<main class="band"><div class="doc">' + '\n'.join(sections) + '</div></main>\n</body></html>\n'
 open(os.path.join(root, 'catalogue.html'), 'w').write(out)
 print(len(order), 'files,', fam, 'families,', len(out) // 1024, 'KB')
