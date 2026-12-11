@@ -4,8 +4,8 @@
 //! - a carrier resting on four outriggers, each a beam on a cylinder and a jack on a cylinder;
 //! - a superstructure on a slewing ring, turned by a hydraulic motor's pinion through a gear coupling;
 //! - a six-section telescopic boom (five sliders, each its cylinder) luffed by two pinned cylinders (loops);
-//! - a main winch whose rope runs over the boom-tip sheave to a hook block with a slung load (its slings close
-//!   loops), an auxiliary winch over its own sheave, and tag winches: each rope is straight spans between its drum,
+//! - a main winch whose rope runs over the boom-tip sheave to a hook block with a slung load on four chain slings
+//!   (three close loops), an auxiliary winch over its own sheave, and tag winches: each rope is straight spans between its drum,
 //!   sheave and hook (`kn-rope`), a row a span in the machine's solve;
 //! - knuckle arms, each four pinned cylinders (loops) and a telescopic tip;
 //! - the network: a battery, a soft-starting chopper and two DC motors on shafts driving four pumps, each feeding a

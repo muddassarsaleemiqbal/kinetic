@@ -138,8 +138,9 @@ pub(super) fn hoists(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, shea
     Some(())
 }
 
-/// The hook block under the rope's end and a concrete load on four slings of four links each; the first sling
-/// carries the load into the tree, the other three close loops on it. Returns the hook and the mass hung from the
+/// The hook block under the rope's end and a concrete load on a four-leg chain sling, each leg its links of 22 mm
+/// grade 8 chain, 66 mm a link (EN 818-2; 9.7 kg/m, which a steel capsule of 20 mm radius matches, 9.9 kg/m); the
+/// first leg carries the load into the tree, the other three close loops on it. Returns the hook and the mass hung from the
 /// rope, kg.
 fn hook_and_load(rig: &mut Rig<'_>, end: DVec3) -> Option<(BodyId, f64)> {
     let id = DQuat::IDENTITY;
@@ -148,14 +149,20 @@ fn hook_and_load(rig: &mut Rig<'_>, end: DVec3) -> Option<(BodyId, f64)> {
     let load_top = under - DVec3::Y * 0.8;
     let load = rig.loose(cuboid(2.0, 0.8, 1.2), Material::CONCRETE, load_top - DVec3::Y * 0.4, id)?;
     let corners = [(-0.9, -0.5), (0.9, -0.5), (0.9, 0.5), (-0.9, 0.5)];
-    let link = crate::rig::capsule(0.015, 0.16);
+    let mut links = 0_u32;
+    let mut link = crate::rig::capsule(0.02, CHAIN_PITCH);
     for (x, z) in corners {
         let bottom = load_top + DVec3::new(x, 0.0, z);
         let top = under + DVec3::new(x * 0.1, 0.0, z * 0.1);
+        // Whole links: a leg of 1.2 m is 18.
+        let count = libm::round((bottom - top).length() / CHAIN_PITCH).clamp(1.0, 100.0);
+        let pitch = (bottom - top).length() / count;
+        link = crate::rig::capsule(0.02, pitch);
         let mut prev = hook;
         let mut at = top;
-        for k in 1..=4_u32 {
-            let next = top + (bottom - top) * (f64::from(k) / 4.0);
+        for k in 1..=whole_links(count) {
+            links += 1;
+            let next = top + (bottom - top) * (f64::from(k) / count);
             let body = rig.loose(link, Material::STEEL, (at + next) * 0.5, along(next - at))?;
             rig.joint(JointKind::Ball, prev, body, at, next - at)?;
             prev = body;
@@ -167,9 +174,17 @@ fn hook_and_load(rig: &mut Rig<'_>, end: DVec3) -> Option<(BodyId, f64)> {
     let kg = |s: kn_physics::Shape, m: Material| s.volume().value() * m.density.value();
     let hung = kg(cuboid(0.4, 0.5, 0.3), Material::STEEL)
         + kg(cuboid(2.0, 0.8, 1.2), Material::CONCRETE)
-        + 16.0 * kg(link, Material::STEEL);
+        + f64::from(links) * kg(link, Material::STEEL);
     Some((hook, hung))
 }
+
+/// A leg's whole links, its length over the pitch rounded up (1 to 100).
+fn whole_links(count: f64) -> u32 {
+    (1..=100_u32).find(|&n| f64::from(n) >= count).unwrap_or(100)
+}
+
+/// A chain sling's link pitch, m (22 mm chain: 3 diameters).
+const CHAIN_PITCH: f64 = 0.066;
 
 /// `count` tag winches along the carrier's left side, each a small drum hanging a weight on its rope.
 pub(super) fn tags(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, count: usize) -> Option<()> {
