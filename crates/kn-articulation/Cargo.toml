@@ -12,6 +12,7 @@ kn-body.workspace = true
 kn-math.workspace = true
 kn-structure.workspace = true
 kn-units.workspace = true
+rayon.workspace = true
 
 [lints]
 workspace = true

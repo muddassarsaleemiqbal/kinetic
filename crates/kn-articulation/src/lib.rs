@@ -11,6 +11,7 @@
 //!
 //! It depends only on `kn-units`, `kn-math`, `kn-body` and `kn-structure`. No Bevy.
 
+mod branches;
 mod dynamics;
 mod entry;
 mod joint;
@@ -25,6 +26,7 @@ mod stiff;
 mod transmitted;
 mod tree;
 
+pub use branches::Branches;
 pub use dynamics::{u_mul, ut};
 pub use entry::{CouplingEntry, JointEntry, JointPlace, drives};
 pub use joint::{Compliance, Drive, Effort, JointDesc, JointFriction, JointKind, JointMotion};

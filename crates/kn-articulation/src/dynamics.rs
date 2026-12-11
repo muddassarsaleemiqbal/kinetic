@@ -61,127 +61,240 @@ fn compliance(desc: &JointDesc, q: JointPos, qd: DVec3, h: f64, parent_frame_rot
     (-x * k - qd * (d + h * k), h * d + h * h * k)
 }
 
+/// A link's results from pass 1.
+#[derive(Clone, Copy)]
+struct Pass1 {
+    v: Sv,
+    at: DVec3,
+    n: usize,
+    s: [Sv; 3],
+    c: Sv,
+    ia: Si,
+    pa: Sv,
+    tau: DVec3,
+    armature: f64,
+}
+
+/// A link's results from pass 2: its accumulated quantities, its joint's terms, and what it passes to its parent.
+#[derive(Clone, Copy)]
+struct Pass2 {
+    ia: Si,
+    pa: Sv,
+    u: [Sv; 3],
+    dinv: DMat3,
+    uu: DVec3,
+    out_ia: Si,
+    out_pa: Sv,
+}
+
+/// A link's results from pass 3.
+#[derive(Clone, Copy)]
+struct Pass3 {
+    a: Sv,
+    qdd: DVec3,
+}
+
 impl Tree {
     /// Runs the three passes for one substep with gravity `g` and step `h`, storing every link's articulated
     /// quantities and accelerations. Returns `false` if the tree's inertia was singular (it is then left still).
+    /// A large tree runs them branch by branch on the thread pool (`branches.rs`), with the same results.
     pub fn articulated_body(&mut self, statics: &[Pose], g: DVec3, h: f64) -> bool {
         self.root_sv = Sv::new(self.root_w, self.root_v);
+        self.branches.update(&self.links);
         self.outward_velocities(statics, g, h);
         self.inward_inertias();
         self.outward_accelerations()
     }
 
+    /// Where each link's held forces are in `held`: the run its cursor passes at that link (the forces are sorted
+    /// by link), as `(start, end)`.
+    fn held_runs(&self) -> Vec<(usize, usize)> {
+        let mut runs = Vec::with_capacity(self.links.len());
+        let mut k = 0;
+        for i in 0..self.links.len() {
+            let start = k;
+            while self.held.get(k).is_some_and(|h| h.link <= i) {
+                k += 1;
+            }
+            runs.push((start, k));
+        }
+        runs
+    }
+
+    /// Pass 1 for link `i`, given its parent's velocity and reference point (a link parent's, from this pass).
+    fn velocity_one(
+        &self,
+        i: usize,
+        statics: &[Pose],
+        (g, h): (DVec3, f64),
+        parent: Option<(Sv, DVec3)>,
+        held: (usize, usize),
+    ) -> Option<Pass1> {
+        let (s, n) = self.motion_subspace(i, statics);
+        let link = self.links.get(i)?;
+        let v_parent = match link.parent {
+            Parent::Free => self.root_sv,
+            Parent::World(_) => Sv::ZERO,
+            Parent::Link(_) => parent.map_or(Sv::ZERO, |(v, at)| v.shift_motion(link.pose.position - at)),
+        };
+        let (tau, armature) = match link.joint {
+            Some((_, desc)) => {
+                let pf = parent_pose(&self.links, statics, link.parent)
+                    .map_or(kn_math::DQuat::IDENTITY, |b| b.compose(&parent_frame(&desc)).rotation);
+                let (tau, armature) = compliance(&desc, link.q, link.qd, h, pf);
+                // A drive's damping, like a damper's, is moved onto the left-hand side: one-axis joints only.
+                let c = if desc.dofs() == 1 { link.dyn_.drive_damping } else { 0.0 };
+                // The geometric stiffness's armature, constant (`stiff.rs`), in any stepped pass.
+                let geometric = if h > 0.0 { link.dyn_.geometric } else { 0.0 };
+                (tau - DVec3::new(c * link.qd.x, 0.0, 0.0), armature + h * c + geometric)
+            }
+            None => (DVec3::ZERO, 0.0),
+        };
+        let joint_v = u_mul(&s, link.qd);
+        let v = if link.parent == Parent::Free { v_parent } else { v_parent + joint_v };
+        let c = match link.joint.map(|(_, d)| d.kind) {
+            // A ball's subspace has world-fixed axes and moves only with its anchor: Ṡ q̇ = (0, ṗ × q̇), with ṗ
+            // the anchor's velocity as a point of the parent. Axes fixed in the bodies give Ṡ q̇ = v × S q̇
+            // (RBDA eq. 3.39).
+            Some(JointKind::Ball) => {
+                let anchor = ball_anchor(&s);
+                Sv::new(DVec3::ZERO, v_parent.point_velocity(anchor).cross(link.qd))
+            }
+            _ => v.cross_motion(joint_v),
+        };
+        let at = link.pose.position;
+        let inertia = Si::rigid(link.mass, DVec3::ZERO, world_inertia(link.pose.rotation, link.inertia));
+        let mut f_ext = Sv::new(link.torque, g * link.mass + link.force);
+        let mut held_tau = DVec3::ZERO;
+        for k in self.held.get(held.0..held.1).unwrap_or(&[]).iter().filter(|k| k.link == i) {
+            f_ext += Sv::new((link.pose.rotation * k.local).cross(k.force) + k.moment, k.force);
+            held_tau += k.tau;
+        }
+        let pa = v.cross_force(inertia.mul_motion(v)) - f_ext;
+        let tau = tau + held_tau + DVec3::new(link.dyn_.drive, 0.0, 0.0);
+        Some(Pass1 { v, at, n, s, c, ia: inertia, pa, tau, armature })
+    }
+
+    /// Stores pass 1's results at link `i`.
+    fn put_velocity(&mut self, i: usize, r: Pass1) {
+        let Some(l) = self.links.get_mut(i) else { return };
+        l.v = r.v;
+        let dy = &mut l.dyn_;
+        dy.at = r.at;
+        dy.n = r.n;
+        dy.s = r.s;
+        dy.c = r.c;
+        dy.ia = r.ia;
+        dy.pa = r.pa;
+        dy.pa1 = r.pa;
+        dy.tau = r.tau;
+        dy.armature = r.armature;
+    }
+
     /// Pass 1: velocities, velocity-product accelerations, rigid inertias and bias forces.
     fn outward_velocities(&mut self, statics: &[Pose], g: DVec3, h: f64) {
-        // The held forces are sorted by link: a cursor walks them with the links.
-        let mut held = 0;
-        for i in 0..self.links.len() {
-            let (s, n) = self.motion_subspace(i, statics);
-            let Some(link) = self.links.get(i) else { continue };
-            let v_parent = match link.parent {
-                Parent::Free => self.root_sv,
-                Parent::World(_) => Sv::ZERO,
-                Parent::Link(p) => {
-                    self.links.get(p).map_or(Sv::ZERO, |l| l.v.shift_motion(link.pose.position - l.dyn_.at))
+        let runs = self.held_runs();
+        let run = |i: usize| runs.get(i).copied().unwrap_or((0, 0));
+        if self.branches.parallel() {
+            let out = self.branches.outward(&self.links, |i, parent: Option<Pass1>| {
+                self.velocity_one(i, statics, (g, h), parent.map(|p| (p.v, p.at)), run(i))
+            });
+            for (i, r) in out.into_iter().enumerate() {
+                if let Some(r) = r {
+                    self.put_velocity(i, r);
                 }
-            };
-            let (tau, armature) = match link.joint {
-                Some((_, desc)) => {
-                    let pf = parent_pose(&self.links, statics, link.parent)
-                        .map_or(kn_math::DQuat::IDENTITY, |b| b.compose(&parent_frame(&desc)).rotation);
-                    let (tau, armature) = compliance(&desc, link.q, link.qd, h, pf);
-                    // A drive's damping, like a damper's, is moved onto the left-hand side: one-axis joints only.
-                    let c = if desc.dofs() == 1 { link.dyn_.drive_damping } else { 0.0 };
-                    // The geometric stiffness's armature, constant (`stiff.rs`), in any stepped pass.
-                    let geometric = if h > 0.0 { link.dyn_.geometric } else { 0.0 };
-                    (tau - DVec3::new(c * link.qd.x, 0.0, 0.0), armature + h * c + geometric)
-                }
-                None => (DVec3::ZERO, 0.0),
-            };
-            let joint_v = u_mul(&s, link.qd);
-            let v = if link.parent == Parent::Free { v_parent } else { v_parent + joint_v };
-            let c = match link.joint.map(|(_, d)| d.kind) {
-                // A ball's subspace has world-fixed axes and moves only with its anchor: Ṡ q̇ = (0, ṗ × q̇), with ṗ
-                // the anchor's velocity as a point of the parent. Axes fixed in the bodies give Ṡ q̇ = v × S q̇
-                // (RBDA eq. 3.39).
-                Some(JointKind::Ball) => {
-                    let anchor = ball_anchor(&s);
-                    Sv::new(DVec3::ZERO, v_parent.point_velocity(anchor).cross(link.qd))
-                }
-                _ => v.cross_motion(joint_v),
-            };
-            let at = link.pose.position;
-            let inertia = Si::rigid(link.mass, DVec3::ZERO, world_inertia(link.pose.rotation, link.inertia));
-            let mut f_ext = Sv::new(link.torque, g * link.mass + link.force);
-            let mut held_tau = DVec3::ZERO;
-            while let Some(k) = self.held.get(held).filter(|k| k.link <= i) {
-                if k.link == i {
-                    f_ext += Sv::new((link.pose.rotation * k.local).cross(k.force) + k.moment, k.force);
-                    held_tau += k.tau;
-                }
-                held += 1;
             }
-            let pa = v.cross_force(inertia.mul_motion(v)) - f_ext;
-            let Some(l) = self.links.get_mut(i) else { continue };
-            l.v = v;
-            let dy = &mut l.dyn_;
-            dy.at = at;
-            dy.n = n;
-            dy.s = s;
-            dy.c = c;
-            dy.ia = inertia;
-            dy.pa = pa;
-            dy.pa1 = pa;
-            dy.tau = tau + held_tau + DVec3::new(dy.drive, 0.0, 0.0);
-            dy.armature = armature;
+            return;
         }
+        for i in 0..self.links.len() {
+            let parent = match self.links.get(i).map(|l| l.parent) {
+                Some(Parent::Link(p)) => self.links.get(p).map(|l| (l.v, l.dyn_.at)),
+                _ => None,
+            };
+            if let Some(r) = self.velocity_one(i, statics, (g, h), parent, run(i)) {
+                self.put_velocity(i, r);
+            }
+        }
+    }
+
+    /// Pass 2 for a link whose articulated inertia and bias force `(ia, pa)` hold its children's: its joint's terms,
+    /// and the inertia and bias force it passes on, about its own reference point.
+    fn project_one(dy: &crate::LinkDynamics, ia_now: Si, pa_now: Sv) -> ([Sv; 3], DMat3, DVec3, Si, Sv) {
+        let mut u = dy.u;
+        for (u, s) in u.iter_mut().zip(&dy.s) {
+            *u = ia_now.mul_motion(*s);
+        }
+        let mut d = DMat3::IDENTITY;
+        for (row, s) in dy.s.iter().enumerate().take(dy.n) {
+            for (col, uc) in u.iter().enumerate().take(dy.n) {
+                let arm = if row == col { dy.armature } else { 0.0 };
+                d = set_el(d, row, col, s.dot(*uc) + arm);
+            }
+        }
+        let ball = dy.n == 3;
+        let anchor = ball_anchor(&dy.s);
+        let about_anchor = ia_now.shift(-anchor);
+        // A ball's armature: its own, plus the floor that bounds its inertia's conditioning (`BALL_CONDITION`).
+        let aa = about_anchor.aa;
+        let armature = if ball {
+            dy.armature + BALL_CONDITION * (aa.x_axis.x + aa.y_axis.y + aa.z_axis.z) / 3.0
+        } else {
+            dy.armature
+        };
+        if ball {
+            // The same D, from the inertia about the anchor (where S = (I, 0)): better conditioned.
+            d = aa + DMat3::IDENTITY * armature;
+        }
+        let dinv = kn_body::spatial::inverse(d).unwrap_or(DMat3::ZERO);
+        let uu = dy.tau - ut(&dy.s, pa_now);
+        let ia = if ball {
+            ball_projected(&about_anchor, &dinv, armature).shift(anchor)
+        } else {
+            let mut ia = ia_now;
+            for (row, ur) in u.iter().enumerate().take(dy.n) {
+                for (col, uc) in u.iter().enumerate().take(dy.n) {
+                    ia = ia.sub_outer(*ur, *uc, el(&dinv, row, col));
+                }
+            }
+            ia
+        };
+        let pa = pa_now + ia.mul_motion(dy.c) + u_mul(&u, dinv * uu);
+        (u, dinv, uu, ia, pa)
     }
 
     /// Pass 2: articulated inertias and bias forces, leaves to root.
     fn inward_inertias(&mut self) {
+        if self.branches.parallel() {
+            let links = &self.links;
+            let out = self.branches.inward(links, |i, children: &mut dyn Iterator<Item = Pass2>| {
+                let link = links.get(i)?;
+                let (mut ia, mut pa) = (link.dyn_.ia, link.dyn_.pa);
+                for c in children {
+                    ia += c.out_ia;
+                    pa += c.out_pa;
+                }
+                let (u, dinv, uu, ia_out, pa_out) = Self::project_one(&link.dyn_, ia, pa);
+                let d = match link.parent {
+                    Parent::Link(p) => links.get(p).map(|pl| link.dyn_.at - pl.dyn_.at),
+                    _ => None,
+                };
+                let (out_ia, out_pa) = d.map_or((ia_out, pa_out), |d| (ia_out.shift(d), pa_out.shift_force(d)));
+                Some(Pass2 { ia, pa, u, dinv, uu, out_ia, out_pa })
+            });
+            for (l, r) in self.links.iter_mut().zip(out) {
+                if let Some(r) = r {
+                    let dy = &mut l.dyn_;
+                    (dy.ia, dy.pa, dy.u, dy.dinv, dy.uu) = (r.ia, r.pa, r.u, r.dinv, r.uu);
+                }
+            }
+            return;
+        }
         for i in (0..self.links.len()).rev() {
             let Some(link) = self.links.get_mut(i) else { continue };
             let (parent, at) = (link.parent, link.dyn_.at);
             let dy = &mut link.dyn_;
-            let ia_now = dy.ia;
-            for (u, s) in dy.u.iter_mut().zip(&dy.s) {
-                *u = ia_now.mul_motion(*s);
-            }
-            let mut d = DMat3::IDENTITY;
-            for (row, s) in dy.s.iter().enumerate().take(dy.n) {
-                for (col, u) in dy.u.iter().enumerate().take(dy.n) {
-                    let arm = if row == col { dy.armature } else { 0.0 };
-                    d = set_el(d, row, col, s.dot(*u) + arm);
-                }
-            }
-            let ball = dy.n == 3;
-            let anchor = ball_anchor(&dy.s);
-            let about_anchor = ia_now.shift(-anchor);
-            // A ball's armature: its own, plus the floor that bounds its inertia's conditioning (`BALL_CONDITION`).
-            let aa = about_anchor.aa;
-            let armature = if ball {
-                dy.armature + BALL_CONDITION * (aa.x_axis.x + aa.y_axis.y + aa.z_axis.z) / 3.0
-            } else {
-                dy.armature
-            };
-            if ball {
-                // The same D, from the inertia about the anchor (where S = (I, 0)): better conditioned.
-                d = aa + DMat3::IDENTITY * armature;
-            }
-            dy.dinv = kn_body::spatial::inverse(d).unwrap_or(DMat3::ZERO);
-            dy.uu = dy.tau - ut(&dy.s, dy.pa);
-            let ia = if ball {
-                ball_projected(&about_anchor, &dy.dinv, armature).shift(anchor)
-            } else {
-                let mut ia = dy.ia;
-                for (row, ur) in dy.u.iter().enumerate().take(dy.n) {
-                    for (col, uc) in dy.u.iter().enumerate().take(dy.n) {
-                        ia = ia.sub_outer(*ur, *uc, el(&dy.dinv, row, col));
-                    }
-                }
-                ia
-            };
-            let pa = dy.pa + ia.mul_motion(dy.c) + u_mul(&dy.u, dy.dinv * dy.uu);
+            let (u, dinv, uu, ia, pa) = Self::project_one(dy, dy.ia, dy.pa);
+            (dy.u, dy.dinv, dy.uu) = (u, dinv, uu);
             if let Parent::Link(p) = parent
                 && let Some(pl) = self.links.get_mut(p)
             {
@@ -190,6 +303,23 @@ impl Tree {
                 pl.dyn_.pa += pa.shift_force(d);
             }
         }
+    }
+
+    /// Pass 3 for link `i`, given its parent's acceleration (a link parent's, from this pass).
+    fn acceleration_one(&self, i: usize, a_root: Sv, parent: Option<Sv>) -> Option<Pass3> {
+        let link = self.links.get(i)?;
+        let dy = &link.dyn_;
+        let a_parent = match link.parent {
+            Parent::Free => return Some(Pass3 { a: a_root, qdd: DVec3::ZERO }),
+            Parent::World(_) => Sv::ZERO,
+            Parent::Link(p) => match (parent, self.links.get(p)) {
+                (Some(a), Some(pl)) => a.shift_motion(dy.at - pl.dyn_.at),
+                _ => Sv::ZERO,
+            },
+        };
+        let a1 = a_parent + dy.c;
+        let qdd = dy.dinv * (dy.uu - ut(&dy.u, a1));
+        Some(Pass3 { a: a1 + u_mul(&dy.s, qdd), qdd })
     }
 
     /// Pass 3: accelerations, root to leaves. `false` if a free root's inertia is singular.
@@ -207,25 +337,30 @@ impl Tree {
                 None => ok = false,
             }
         }
-        for i in 0..self.links.len() {
-            let Some(link) = self.links.get(i) else { continue };
-            let a_parent = match link.parent {
-                Parent::Free => a_root,
-                Parent::World(_) => Sv::ZERO,
-                Parent::Link(p) => {
-                    self.links.get(p).map_or(Sv::ZERO, |l| l.dyn_.a.shift_motion(link.dyn_.at - l.dyn_.at))
+        let put = |l: &mut crate::Link, r: Pass3| {
+            l.dyn_.a = r.a;
+            l.dyn_.qdd = r.qdd;
+        };
+        if self.branches.parallel() {
+            let out = self
+                .branches
+                .outward(&self.links, |i, parent: Option<Pass3>| self.acceleration_one(i, a_root, parent.map(|p| p.a)));
+            for (l, r) in self.links.iter_mut().zip(out) {
+                if let Some(r) = r {
+                    put(l, r);
                 }
-            };
-            let Some(l) = self.links.get_mut(i) else { continue };
-            let dy = &mut l.dyn_;
-            if l.parent == Parent::Free {
-                dy.a = a_root;
-                dy.qdd = DVec3::ZERO;
-                continue;
             }
-            let a1 = a_parent + dy.c;
-            dy.qdd = dy.dinv * (dy.uu - ut(&dy.u, a1));
-            dy.a = a1 + u_mul(&dy.s, dy.qdd);
+            return ok;
+        }
+        for i in 0..self.links.len() {
+            let parent = match self.links.get(i).map(|l| l.parent) {
+                Some(Parent::Link(p)) => self.links.get(p).map(|l| l.dyn_.a),
+                _ => None,
+            };
+            let r = self.acceleration_one(i, a_root, parent);
+            if let (Some(r), Some(l)) = (r, self.links.get_mut(i)) {
+                put(l, r);
+            }
         }
         ok
     }

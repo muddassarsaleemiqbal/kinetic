@@ -207,6 +207,8 @@ pub struct Tree {
     pub pending: bool,
     /// Scratch for a path through the tree.
     pub path: Vec<usize>,
+    /// Its split into a trunk and branches for the articulated-body passes (`branches.rs`).
+    pub branches: crate::branches::Branches,
 }
 
 /// A force on a link held through a substep's free motion (see `held.rs` in `kn-constraint`): a loop joint's at a
