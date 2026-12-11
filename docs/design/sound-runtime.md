@@ -17,13 +17,13 @@ from any other game.
 ```text
  Bevy main thread ── kn-audio-host adapters (≤ 0.15 ms/frame) ──▶ SoundFrame ring (triple buffer)
                                                                         │
- Director thread (efficiency core, 120 Hz) ◀────────────────────────────┘
+ Director thread (utility QoS → efficiency core, 120 Hz) ◀──────────────┘
    · retarded-time solve, audibility ranking, tiers, path parameters
    · posts ParamBlock and VoiceCommand records ──▶ rtrb rings (one per render worker)
    · ray-query jobs ──▶ job system (Bevy task pool, off main thread) ──▶ results ring
    · reverb-zone tracer (4–10 Hz), acoustic graph compiles, thunder segment lists
                                                                         │
- Render workers (1–2, raised priority, 48 kHz, 128-sample blocks) ◀─────┘
+ Render workers (1–2, user-interactive QoS on P cores, 48 kHz, 128-sample blocks) ◀┘
    · worker k renders its fixed partition of voices into its own 3OA and direct-HRTF accumulators
    · worker 0 sums partitions in fixed order, runs reverb, decode, master
    · pushes finished blocks ──▶ output FIFO (4 blocks, 10.7 ms)
@@ -36,6 +36,13 @@ from any other game.
   inside the operating system's audio thread.
 - **Fixed partitions.** Voices are assigned to workers by `VoiceId` parity, not stolen, so the summing order and
   therefore the output bits never depend on timing (§1.6).
+- **Thread classes (the frame's thread plan, `rendering.md` §3.5).** macOS does not pin threads; it places them by
+  QoS class. "The director runs on an efficiency core" is true only because its thread is set to **utility** QoS; the
+  render workers are **user-interactive** (non-real-time) P-core threads, and only Core Audio's own IO thread is
+  time-constraint scheduled. QoS is set through the frame's audited boundary crate (`rendering.md` §6.1), so no
+  `unsafe` audio-workgroup join is needed.
+- **Render ahead.** The workers keep the output FIFO at least **two blocks ahead** of the device (+5.3 ms of latency,
+  inside the 4-block FIFO), so scheduling jitter on a busy machine never reaches the callback.
 
 ### 1.2 Real-time rules for the render workers
 
@@ -69,13 +76,16 @@ from any other game.
   where `δ` absorbs the device clock's drift relative to the frame clock, estimated by a low-pass on samples consumed
   against frames presented and applied to the control timeline only (audio is never resampled for drift).
 - **Latency.** Interpolating between snapshots needs the next one, so sound lags the simulation by one frame plus a
-  jitter margin plus the output FIFO and device buffer: about 20 ms in total. Pictures also lag the simulation
-  (pipelined rendering, display), so `L` is set from the measured video latency so that sound lands with the picture:
+  jitter margin plus the output FIFO and device buffer: about 20 ms in total. Pictures lag the simulation far more:
+  the whole-frame pre-validation estimates **≈ 80–90 ms input to photon** with the simulation thread, three drawables
+  and fullscreen (`rendering.md` §3.3), not one frame. So `L` is set from the **measured** video latency (`rendering.md`
+  `FB-05`, a key-to-lamp test) so that sound lands with the picture:
   within ±20 ms, and never more than 15 ms ahead of it (detectability thresholds, ITU-R BT.1359). A manual "audio
   offset" setting covers Bluetooth headphones, whose latency the system does not report.
 - **A late simulation frame.** The director extrapolates each source's state for up to 100 ms (holding derivatives,
-  then values), so voices continue smoothly; when the simulation catches up with several steps at once, the timeline
-  catches up over 200 ms. Never a gap, never a click.
+  then values), so voices continue smoothly. The simulation never catches up with extra steps (`rendering.md` §3.3:
+  each frame advances exactly four steps, and real time slips by a frame after a miss), so the director re-anchors
+  its timeline to the slipped clock over 200 ms. Never a gap, never a click.
 - **Pause:** the world fades out over 150 ms with its state frozen; interface sounds continue.
 - **Replays and slow motion:** sound is re-synthesised from the replayed state, so slow motion keeps natural pitch
   with events spread in time; fast-forward and time skips crossfade to beds only.
@@ -111,8 +121,8 @@ from any other game.
 
 | Item | Average | Worst | Where |
 | --- | --- | --- | --- |
-| Render, per worker | ≤ 35 % of one P-core (≈ 0.93 ms per 2.67 ms block) | ≤ 60 %, never a missed block | Up to 2 workers |
-| Director | ≤ 0.6 ms per frame | ≤ 1.2 ms | Efficiency core |
+| Render, all workers together | **≤ 1.0 ms per 2.67 ms block** in S-M1 (voice tiers capped to hold it), ≈ 0.2 of a P core typical | ≤ 60 % of one P core per worker, never a missed block | Up to 2 workers, P cores |
+| Director | ≤ 0.6 ms per frame | ≤ 1.2 ms | Utility QoS, efficiency core |
 | Ray queries and reverb tracer | ≤ 0.4 ms per frame | ≤ 0.8 ms | Job system |
 | Bevy adapters | ≤ 0.15 ms per frame | ≤ 0.3 ms | Main thread |
 | Acoustic graph compile (engine, cab, part banks) | ≤ 0.2 ms each | — | Director, never in a frame-critical path |
@@ -148,7 +158,15 @@ a thunderstorm 6 km away, and a listener walking from a closed cab across open g
 | 3 reverb spaces, binaural decode, master | 75 + 20 + 6 µs |
 | **Total** | **≈ 1.93 ms, split over 2 workers ≈ 0.97 ms each (36 %)** |
 
-The scene passes when it holds the worst-case budgets with zero underruns over 30 minutes, the clarity measures of
+**What that costs the frame (pre-validation, 2026-12-12).** Audio renders all the time, so 1.93 ms a block is **72 % of
+one P core continuously**, about a fifth of the M4's P cluster and about **12 P-ms a frame** taken from the
+simulation's share (`docs/research/prevalidate-frame-budget.md` §1.4, item 4). So the voice tiers are **capped so S-M1
+stays ≤ 1.0 ms a block in total** (the earlier per-worker 35 % allowed 1.86 ms): engines shift down a tier earlier
+(E-A → E-B → E-C), paths and modal events are capped lower, and the sound tiers are the second CPU item to drop on the
+base M4 after streaming (`rendering.md` §2.1). The estimate above is the uncapped load the caps must bring down.
+
+The scene passes when it holds **≤ 1.0 ms a block** and the worst-case budgets with zero underruns over 30 minutes,
+under the frame's background-load harness and with the renderer on (`rendering.md` `FB-01`), the clarity measures of
 `sound-space-mix.md` §6.6, and memory flat. It is also run at 2× and 4× the machine count: the cost must grow close
 to linearly in rendered voices, with the extra machines going virtual or to lower tiers rather than overrunning.
 
@@ -396,3 +414,14 @@ budgets, the sound panel, captions):
   (fractional-octave filters); ISO 3382-1:2009; ISO 2631-1:1997; ISO 3744:2010; ISO 362-1:2015; ISO 5128:1980;
   ISO 6396:2008; ISO 8528-5:2022.
 - Zwicker, E., & Fastl, H. (2007). *Psychoacoustics: Facts and Models* (3rd ed.). Springer.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Corrections from `docs/research/prevalidate-frame-budget.md` (§8.3, items 15 and 16), applied here: S-M1's 1.93 ms a
+block is 72 % of a P core all the time, about 12 P-ms a frame taken from the simulation, so voice tiers are capped to
+hold S-M1 at ≤ 1.0 ms a block and the workers render two blocks ahead on non-real-time P-core threads (§1.1, §2.1,
+§2.3); the director lands on an efficiency core only through a utility QoS class, set through the frame's boundary
+crate (§1.1); the video latency the audio offset must match is about 80–90 ms, set from `FB-05`'s measurement, and the
+no-catch-up rule replaces "the simulation catches up" (§1.4). Costs are estimates until measured on the owner's Mac.

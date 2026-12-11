@@ -131,6 +131,7 @@ tick.
 | Program size | Source at most 32 KiB (S), 128 KiB (M), 256 KiB (L), 512 KiB (XL) per package, checked by the loader before compiling |
 | Garbage collection | Automatic collection is stopped; after each tick the host runs an incremental step sized to that tick's allocation (`LUA_GCSTEP`). A full collection happens only when the heap passes 90 % of the cap, and only in that VM. The collector's work is not charged as cycles (it is the host's cost), but it is bounded because allocation is |
 | Base cost | An empty sandboxed VM with the libraries above: estimated 30-40 KiB, outside the cap (it is the part's firmware) **(C0: measure)** |
+| Live VMs in the world | A sleeping VM still holds its heap (about 75 KiB for a typical controller), so 10,000 live VMs would be about 750–800 MB, against a 0.15 GB Luau pool in the frame's memory budget. **Live VMs are capped to computers within LOD1 of the player** (plus the player's own machines); everything farther is a dormant blob (§9) |
 
 ## 6. Faults
 
@@ -164,6 +165,14 @@ Unpowered ──power good──▶ Booting (setup, boot budget) ──▶ Runni
   results do not depend on which worker runs which computer or in what order; work stealing is allowed. Everything
   that crosses computers (bus frames, wires) is merged afterwards in computer-id order
   ([`computers-hardware.md` §6](computers-hardware.md#6-scheduling-thousands-of-computers)).
+- **Where ticks run, and what they cost the frame.** Ticks run in the simulation's **cold pool** (utility QoS, efficiency
+  cores) of the frame's thread plan (`rendering.md` §3.5). The interpreter on an E core runs at about **0.4×** a P
+  core's speed. Cycle budgets and results are unaffected (they are counts, not time), but the wall cost is counted
+  with that slowdown. There are no "eight free workers" in the game frame: the simulation as a whole has about 3.2–4.0
+  P-units, so scene S1's 1,000 computers (8.6 core-ms a frame) cost about **2.2–2.7 ms of wall time in the game**, not
+  1.1 ms (`docs/research/prevalidate-frame-budget.md` §1.4, item 6; `computers.md` §7.3 is restated by its own
+  pre-validation pass). Computer tick rates are the fourth CPU item to drop on the base M4, with warnings
+  (`consistency.md` §6).
 - **Interface** (`kn-luau`, all safe Rust to its callers):
 
 ```rust
@@ -252,7 +261,13 @@ everything else, as it should.
 
 **Dormancy.** A computer on a vehicle that drops to the statistical tier ([`lod.md`](lod.md)) is persisted to bytes
 and its VM freed; on promotion it is restored and continues with a `wake` event carrying the elapsed time, exactly as
-it would after a long sleep. A dormant computer costs its byte blob (~10-20 KiB) and no CPU.
+it would after a long sleep. A dormant computer costs its byte blob (~10-20 KiB) and no CPU. The **world's grid
+controllers** (about 8,000) are dormant blobs at LOD3, not sleeping VMs, and wake to VMs only within LOD1; the frame's
+memory budget gives live VMs their own line (`consistency.md` §3.5). Restores join at a fixed tick offset after the
+request, as every deferred job does (`rendering.md` §3.3), so a slow machine changes the frame rate, never the results.
+- **Saving without a hitch.** Persisting runs off the simulation thread from the double-buffered save snapshot the
+  frame uses for every save (`rendering.md` §3.3), so the 0.5–1.2 GB full copy the pre-validation priced never
+  happens.
 
 **Fallback.** If P5 cannot be made exact (risk R2), a load warm-restarts every computer from its retained memory and
 its state saved through `sys.retain`, and the manual says so. The game stays deterministic from the load onward.
@@ -311,3 +326,14 @@ stable at release (plan §12.2, §13.1), it changes freely.
   *OOPSLA 2014*, 453–472.
 - Pluto persistence library for Lua 5.1 and Eris persistence library for Lua 5.2/5.3 (both MIT): method only.
 - IEC 61131-3:2013. *Programmable controllers — Part 3: Programming languages* (retentive variables, tasks).
+
+---
+
+## Pre-validation (2026-12-12)
+
+Corrections from `docs/research/prevalidate-frame-budget.md` (§8.3, items 17 and 18, as they touch the VM), applied
+here: ticks run in the simulation's cold pool on efficiency cores, where the interpreter is about 0.4× as fast, and S1
+costs about 2.2–2.7 ms of wall time in the game frame rather than 1.1 ms across eight workers (§7); live VMs are capped
+to computers within LOD1, and the world's grid controllers are dormant blobs, since 10,000 live VMs would take
+750–800 MB against a 0.15 GB pool (§5, §9); persisting uses the frame's double-buffered save snapshot (§9). The figures
+in `computers.md` §7.2–§7.3 themselves sit outside this pass's scope and are restated there.

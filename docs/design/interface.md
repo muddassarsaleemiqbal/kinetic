@@ -89,7 +89,11 @@ The concrete rules are in [`interface-visual.md`](interface-visual.md); these ar
    a control that does nothing is a bug.
 7. **Mac-native where it helps.** `⌘Q`, `⌘,` for settings, `⌘Z`/`⇧⌘Z`, native full screen, the system's text size
    and reduce-motion preferences as first-run defaults (Apple HIG, *macOS*); no native modal dialogs, because the agent
-   player cannot see or drive them (§7.5).
+   player cannot see or drive them (§7.5). **Play defaults to fullscreen, direct-to-display** (an unscaled, opaque
+   `CAMetalLayer` the compositor can hand straight to the display): about 16 ms less input-to-photon latency than
+   windowed and no compositor GPU cost (≈ 0.5 ms), per the whole-frame pre-validation (`rendering.md` §3.3). Windowed
+   remains a setting; agent runs keep their unfocused window on a second display and assert the playing activity so
+   App Nap never slows them (`rendering.md` §3.3).
 
 ---
 
@@ -152,7 +156,7 @@ Plan §24: one simulation, two ways to show it. The interface makes the layer a 
 | Hints | A short line with a fix | The calculation behind it |
 | Graphs, probes, schematics, exports | Not offered | Offered (`interface-input-engineering.md` §7–§11) |
 | Settings | Every setting in plain words, with a preview | Adds technical detail lines (render passes, frame cost estimates, buffer sizes) |
-| Performance overlay | `F3` shows frame rate and frame time (it was asked for) | Adds per-system budget lines |
+| Performance overlay | `F3` shows frame rate and frame time (it was asked for) | Adds per-system budget lines, the simulation's busy work (P-ms) and serial chain, missed vblanks, and a **latency readout** (the frame pipeline's estimated input-to-photon delay, checked against `rendering.md` `FB-05`'s measurement) |
 
 Every string the interface draws is either fixed copy from the string table, a name, or a `Readout` (§9 and
 `interface-input-engineering.md` §7). The first-hour counter counts unasked engineering readouts across menus, HUD,
@@ -249,6 +253,7 @@ pieces built by us:
 | Builder panels open (part card, browser, diagnostics) | `≤ 1.0 ms` | `≤ 0.5 ms` | `≤ 0.4 ms` | Inside `builder.md` §6.2 |
 | A full menu over the paused world | `≤ 2.0 ms` | `≤ 1.0 ms` | `≤ 1.5 ms` | The world is not rendered: a blurred still of its last frame is the background (§7.2) |
 | Opening any screen | First visible change on the next frame | — | — | No frame over `16.7 ms` |
+| Fullscreen direct-to-display (play default) | — | — | saves ≈ `0.5 ms` of compositor work | About −16 ms of latency against windowed (`rendering.md` §3.3) |
 | Memory | — | — | — | `≤ 96 MB`: glyph atlases for both scale factors, icon atlas, menu backgrounds, cached layouts |
 
 ### 7.2 No stutter when opening screens
@@ -520,3 +525,12 @@ Cross-cutting (each sub-document lists its own):
 - Project Fluent (Mozilla), `fluent-rs` (Apache-2.0 OR MIT); Unicode CLDR.
 - Bevy 0.20.1 source: `bevy_ui`, `bevy_text`, `bevy_ui_widgets`, `bevy_input_focus`, `bevy_a11y`, `bevy_feathers`;
   `taffy` 0.14, `parley` 0.11, `swash` 0.2, AccessKit 0.24.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Correction from `docs/research/prevalidate-frame-budget.md` (§8.3, item 20), applied here: play defaults to a
+fullscreen, direct-to-display mode (about −16 ms of latency, no compositor GPU cost), with windowed as a setting
+(§2, §7.1), and the `F3` overlay's engineering layer gains a latency readout beside the simulation's busy work, chain
+and missed vblanks (§5). The UI budgets themselves were not changed by the pre-validation.
