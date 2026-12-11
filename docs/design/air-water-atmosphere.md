@@ -197,9 +197,22 @@ query over a 128 km map:
 ## 4. Continuous atmospheric turbulence (Dryden & von Kármán)
 
 Continuous stochastic-looking (but strictly **deterministic**) turbulence follows **MIL-HDBK-1797** (1997, §4.7.3) and
-**MIL-F-8785C** (1980, §3.7.2.2). Kinetic supports the **Dryden** form as the default real-time 240 Hz filter (exact
-rational transfer functions, zero irrational approximation error) and an optional **von Kármán** high-order rational
-approximation (2nd/3rd order Padé fit per MIL-HDBK-1797 §4.7.3.2.2) selectable in the engineering view.
+**MIL-F-8785C** (1980, §3.7.2.2).
+
+**Default: a frozen, advected turbulence field** (pre-validation 2026-12-12). One Dryden state per body makes two
+mistakes: it applies one gust coherently over a 60 m boom (EN 1991-1-4 Annex B's background factor for a 60 m × 2 m
+boom is `B² = 0.64`, so the coherent gust over-states the peak load by **12 %**, 9 % at 30 m), and it gives two
+vehicles side by side unrelated gusts. Plan §17.6a asks for "gusts that vary in space"; per-body filters cannot vary
+inside a body and vary the wrong way between bodies. So:
+- a periodic 3-D field with the **von Kármán spectrum** is synthesised once per region, deterministically, by the
+  design's own fixed-order FFT (Veers 1988; Mann 1998), from the region seed (for example a 64 × 64 × 32 box of three
+  components, about 3 MB in f64);
+- it is **advected with the mean wind** (Taylor's frozen-turbulence hypothesis) and sampled by trilinear lookup at each
+  body or boom station, scaled by §4.1's intensities for the local height and stability;
+- it costs about one lookup a station, cheaper than a filter a body, and gives the correct spatial coherence for free.
+
+The **Dryden** forming filters below stay as an engineering-view option (exact rational transfer functions), with the
+von Kármán Padé approximation (MIL-HDBK-1797 §4.7.3.2.2).
 
 ### 4.1 Turbulence scale lengths and intensities
 
@@ -339,9 +352,18 @@ pub struct AtmoSample {
 | Weather synoptic grid (256 × 256 over 128 km, 500 m cells) | `1 Hz` (step `% 240 == 0`) | `< 0.05 ms` | `2.0 MB` (32 B/cell) |
 | Active discrete gust packets (`≤ 64`) | `60 Hz` (step `% 4 == 0`) | `< 0.01 ms` | `8 KB` |
 | Static `ShelterBox` spatial hash (buildings/hangars) | Static / on building edit | `< 0.02 ms` query | `≤ 2 MB` (32k boxes) |
-| Per-body `DrydenState` (`≤ 2,048` active bodies) | `240 Hz` (fixed step) | `~0.03 ms` (parallel) | `192 KB` (96 B/body) |
+| Frozen turbulence field (per active region) | Synthesised once per region; advected and sampled at `240 Hz` | one trilinear lookup a station | a few MB a region |
+| Per-body `DrydenState` (engineering option, `≤ 2,048` active bodies) | `240 Hz` (fixed step) | `~0.03 ms` (parallel) | `192 KB` (96 B/body) |
 | Active `DownwashEmitter` (`≤ 128` rotors) + wake vortex segments (`≤ 2,048`) | `240 Hz` (rotors) / `4 Hz` (segment spawn) | `~0.04 ms` (BVH/grid) | `256 KB` |
-| Point `sample_atmo(&AtmoQuery)` | `240 Hz` (called by `kn-aero-*`, engines, terrain, renderer) | `~0.09 µs` scalar | `0 B` heap |
+| Point `sample_atmo(&AtmoQuery)` | `240 Hz` (called by `kn-aero-*`, engines, terrain, renderer) | **0.3–2 µs** scalar (estimate) | `0 B` heap |
+
+**`sample_atmo` costs 0.3–2 µs, not 0.09 µs** (pre-validation 2026-12-12; estimate from operation counts). Each call
+iterates up to 64 gust packets (a `cos` each), 2,048 wake segments and 128 downwash emitters, plus an ISA `pow`, an
+`exp` for vapour pressure and a log-profile `ln`. Therefore:
+- the gust packets, wake segments and emitters are held in a **spatial index**, and only those near the query point are
+  visited, summed in ID order after the query (§6.3 determinism);
+- it is queried **once per body or wind station per step**, never per panel or per lattice member
+  (`air-water-aero.md` §1.1); a 60 m lattice boom querying per member would cost 110–260 µs a step.
 
 Total `kn-atmo` resident RAM: **< 5 MB**.
 
@@ -361,6 +383,8 @@ All six cases run in **CI** (`< 50 ms` total) against exact analytical or standa
 | **ATMO-04** | **Dryden turbulence variance & PSD** | $V = 50\text{ m/s}$, $z_{\text{agl}} = 100\text{ m}$, $W_{20} = 15\text{ m/s}$ ($120\text{ s}$ at 240 Hz) | Sample variances $(\hat{\sigma}_u^2, \hat{\sigma}_v^2, \hat{\sigma}_w^2)$ match MIL-HDBK-1797 $(\sigma_u^2, \sigma_v^2, \sigma_w^2)$ and band-averaged Welch PSD matches $\Phi_{u,v,w}(\omega)$ | MIL-HDBK-1797 §4.7.3.1 | `≤ 8%` variance (finite-record); `≤ 1.5 dB` PSD |
 | **ATMO-05** | **Log boundary layer & ridge speedup** | $v_{10} = 10\text{ m/s}$, $z_0 = 0.03\text{ m}$; query $z = 2, 10, 50\text{ m}$ + Gaussian hill $\Phi = 0.25$ | Flat $z = 2\text{ m}$: $7.23\text{ m/s}$; $z = 50\text{ m}$: $12.77\text{ m/s}$; hill crest speedup matches Jackson–Hunt formula and lee shelter reduces wind below $0.5\,v_{10}$ | Stull (1988) §9.7; Jackson & Hunt (1975); EN 1991-1-4 | `≤ 0.1%` vs closed form |
 | **ATMO-06** | **Burnham–Hallock wake vortex & rotor downwash** | $\Gamma_0 = 200\text{ m}^2/\text{s}$, $r_c = 1.0\text{ m}$; rotor $v_i = 7.3\text{ m/s}, R = 3.85\text{ m}$ | Peak vortex swirl $v_\theta(r_c) = \Gamma_0 / (4 \pi r_c) = 15.915\text{ m/s}$; far-wake rotor downwash approaches $2 v_i$ before entrainment decay | Burnham & Hallock (1982); Leishman (2006) §2.14 | `≤ 0.5%` |
+
+| **ATMO-07** | **Spatial coherence of the turbulence field** | Two points 10, 30 and 60 m apart, across and along the wind | Coherence against the von Kármán coherence function; background factor on a 60 m × 2 m boom against EN 1991-1-4 Annex B (`B² ≈ 0.64`) | Veers (1988); Mann (1998); EN 1991-1-4 | `±10 %` |
 
 ### 7.2 Edge cases
 
@@ -391,3 +415,18 @@ All six cases run in **CI** (`< 50 ms` total) against exact analytical or standa
 - Raine, J. K., & Stevenson, D. C. (1977). Wind protection by model fences in a simulated atmospheric boundary layer. *Journal of Industrial Aerodynamics*, 2(2), 159–180.
 - Stull, R. B. (1988). *An Introduction to Boundary Layer Meteorology*. Kluwer Academic. ISBN `978-90-277-2769-5`.
 - White, F. M. (2011). *Fluid Mechanics* (7th ed.). McGraw-Hill. ISBN `978-0-07-352934-9`.
+- Mann, J. (1998). Wind field simulation. *Probabilistic Engineering Mechanics*, 13(4), 269–282.
+- Veers, P. S. (1988). *Three-Dimensional Wind Simulation*. Sandia Report SAND88-0152.
+- EN 1991-1-4:2005. *Eurocode 1: Actions on structures — Wind actions*, Annex B.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, correction 11). Costs are that report's
+estimates from operation counts; none is measured in the real core.
+- §4: a frozen, advected von Kármán turbulence field replaces per-body Dryden as the default (a coherent gust is +12 %
+  on a 60 m boom, and neighbours got unrelated gusts); Dryden stays an engineering option.
+- §6.2: `sample_atmo` costs 0.3–2 µs; gust packets, wake segments and emitters in a spatial index; one query per body
+  or station.
+- §7.1: ATMO-07 added.
