@@ -1,8 +1,16 @@
-//! A hose or pipe: laminar friction (Hagen-Poiseuille) plus turbulent friction (Darcy-Weisbach), solved for the
-//! flow: `Δp = R Q + K Q |Q|` with `R = 128 μ L / (π d⁴)` and `K = f (L/d) ρ / (2 A²)` (White, *Fluid Mechanics*,
-//! 7th ed., sections 6.4 and 6.6), here with `f = 0.03`, the Moody chart's value for smooth hose at the
-//! Reynolds numbers of working flows. Inverted: `Q = sign(Δp) (√(R² + 4 K |Δp|) − R) / (2 K)`, smooth through
-//! zero. Its fluid's speed `Q / A` is what the flow view draws.
+//! A hose or pipe: Darcy-Weisbach friction, `Δp = f (L/d) ρ v² / 2`, with the friction factor by Reynolds number
+//! `Re = ρ v d / μ` (White, *Fluid Mechanics*, 7th ed., sections 6.4 to 6.8):
+//! - laminar below 2,300, `f = 64 / Re`, which is Hagen-Poiseuille's `Δp = 128 μ L Q / (π d⁴)` exactly;
+//! - turbulent above 4,000, Haaland's explicit form of Colebrook-White, `1/√f = −1.8 log₁₀((ε/d / 3.7)^1.11 +
+//!   6.9 / Re)` (Haaland, "Simple and explicit formulas for the friction factor in turbulent pipe flow", *ASME
+//!   Journal of Fluids Engineering* 105, 1983), within 2 % of Colebrook-White, for a hose's drawn-tube roughness
+//!   `ε` = 1.5 µm (White, table 6.1);
+//! - between them a smooth blend, `f = (1 − w) 64/Re + w f_Haaland` with `w = 3t² − 2t³` over the transition.
+//!
+//! `Δp` rises steadily with the flow through all three (checked from 1 mm to 100 mm bores), so the flow for a
+//! pressure is found by Newton's method on the Reynolds number, safeguarded by bisection. A fixed `f = 0.03` once
+//! stood in for all of it: the 10 mm × 2 m hose at 15 L/min (Re 1,065) then lost 0.794 bar where Hagen-Poiseuille
+//! gives 0.530 bar (issue #52). Its fluid's speed `Q / A` is what the flow view draws.
 
 use kn_units::{CubicMetersPerSecond, Meters, MetersPerSecond, Pascals};
 
@@ -10,8 +18,12 @@ use super::Fluid;
 use kn_net_core::stamp::{at, between};
 use kn_net_core::{Ctx, Element, Node};
 
-/// The turbulent friction factor used (Moody chart, smooth hose).
-const FRICTION: f64 = 0.03;
+/// A hose's absolute roughness: drawn tubing (White, table 6.1), m.
+const ROUGHNESS: f64 = 1.5e-6;
+/// The Reynolds numbers between which the flow goes from laminar to turbulent (White, section 6.5).
+const TRANSITION: [f64; 2] = [2_300.0, 4_000.0];
+/// Newton's iterations on the Reynolds number, at most.
+const ITERATIONS: usize = 60;
 
 /// A hose or pipe.
 #[derive(Clone, Debug)]
@@ -19,10 +31,43 @@ pub struct Hose {
     terminals: [Node; 2],
     bore: Meters,
     length: Meters,
-    laminar: f64,
-    turbulent: f64,
+    /// `Δp = scale · φ(Re)`, `φ = f Re²`: `(L/d) ρ / (2 A²) · s²`.
+    scale: f64,
+    /// `Q = flow_per_re · Re`: `π d μ / (4 ρ)`.
+    flow_per_re: f64,
+    /// `(ε/d / 3.7)^1.11`, Haaland's roughness term.
+    rough: f64,
     flow: CubicMetersPerSecond,
     pressure: Pascals,
+}
+
+/// The friction factor and its derivative in the Reynolds number, for Haaland's roughness term `rough`.
+fn friction(re: f64, rough: f64) -> (f64, f64) {
+    let laminar = (64.0 / re, -64.0 / (re * re));
+    if re <= TRANSITION[0] {
+        return laminar;
+    }
+    let u = rough + 6.9 / re;
+    let lg = libm::log10(u);
+    let f = 1.0 / (3.24 * lg * lg);
+    let dlg = -6.9 / (re * re * u * core::f64::consts::LN_10);
+    let turbulent = (f, -2.0 / (3.24 * lg * lg * lg) * dlg);
+    if re >= TRANSITION[1] {
+        return turbulent;
+    }
+    let span = TRANSITION[1] - TRANSITION[0];
+    let t = (re - TRANSITION[0]) / span;
+    let (w, dw) = (t * t * (3.0 - 2.0 * t), 6.0 * t * (1.0 - t) / span);
+    ((1.0 - w) * laminar.0 + w * turbulent.0, (1.0 - w) * laminar.1 + w * turbulent.1 + dw * (turbulent.0 - laminar.0))
+}
+
+/// `φ = f Re²` and its derivative.
+fn phi(re: f64, rough: f64) -> (f64, f64) {
+    if re <= TRANSITION[0] {
+        return (64.0 * re, 64.0);
+    }
+    let (f, df) = friction(re, rough);
+    (f * re * re, df * re * re + 2.0 * f * re)
 }
 
 impl Hose {
@@ -30,25 +75,60 @@ impl Hose {
     #[must_use]
     pub fn new(a: Node, b: Node, bore: Meters, length: Meters, fluid: Fluid) -> Self {
         let (d, l) = (bore.value(), length.value());
+        let (rho, mu) = (fluid.density.value(), fluid.viscosity.value());
         let area = core::f64::consts::PI * d * d / 4.0;
-        let laminar = 128.0 * fluid.viscosity.value() * l / (core::f64::consts::PI * d * d * d * d);
-        let turbulent = FRICTION * l / d * fluid.density.value() / (2.0 * area * area);
+        let flow_per_re = core::f64::consts::PI * d * mu / (4.0 * rho);
+        let scale = l / d * rho / (2.0 * area * area) * flow_per_re * flow_per_re;
+        let rough = libm::pow(ROUGHNESS / d / 3.7, 1.11);
         Self {
             terminals: [a, b],
             bore,
             length,
-            laminar,
-            turbulent,
+            scale,
+            flow_per_re,
+            rough,
             flow: CubicMetersPerSecond::ZERO,
             pressure: Pascals::ZERO,
         }
     }
 
+    /// The flow for a pressure drop `dp` and its derivative in `dp`.
     fn law(&self, dp: f64) -> (f64, f64) {
-        let (r, k) = (self.laminar, self.turbulent);
-        let root = libm::sqrt(r * r + 4.0 * k * dp.abs());
-        let q = dp.signum() * (root - r) / (2.0 * k);
-        (q, 1.0 / root)
+        if !(self.scale > 0.0 && self.flow_per_re > 0.0) {
+            return (0.0, 0.0);
+        }
+        let target = dp.abs() / self.scale;
+        // Laminar: φ = 64 Re, solved at once.
+        let mut re = target / 64.0;
+        if re > TRANSITION[0] {
+            // φ rises steadily: bracket it, then Newton's method kept inside the bracket.
+            let (mut lo, mut hi) = (TRANSITION[0], kn_math::det::max(re, TRANSITION[1]));
+            for _ in 0..ITERATIONS {
+                if phi(hi, self.rough).0 >= target {
+                    break;
+                }
+                lo = hi;
+                hi *= 2.0;
+            }
+            re = 0.5 * (lo + hi);
+            for _ in 0..ITERATIONS {
+                let (p, dp_re) = phi(re, self.rough);
+                if p < target {
+                    lo = re
+                } else {
+                    hi = re
+                }
+                let next = re - (p - target) / dp_re;
+                let next = if next > lo && next < hi { next } else { 0.5 * (lo + hi) };
+                let done = (next - re).abs() <= 1e-14 * re;
+                re = next;
+                if done {
+                    break;
+                }
+            }
+        }
+        let slope = phi(re, self.rough).1;
+        (dp.signum() * self.flow_per_re * re, self.flow_per_re / (self.scale * slope))
     }
 
     /// The flow from its first end to its second.

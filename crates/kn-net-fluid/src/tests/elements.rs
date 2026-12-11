@@ -1,9 +1,9 @@
-//! The hydraulic motor and the accumulator against their hand laws.
+//! The hydraulic motor, the accumulator and the hose against their hand laws.
 
 use kn_units::{CubicMeters, CubicMetersPerRadian, Pascals, RadiansPerSecond, Seconds};
 
 use super::close;
-use crate::{Accumulator, HydraulicMotor};
+use crate::{Accumulator, Fluid, Hose, HydraulicMotor};
 use kn_net_core::{Ctx, Element, Node};
 
 const CTX: Ctx = Ctx { dt: Seconds::new(1.0), omega: RadiansPerSecond::ZERO };
@@ -26,7 +26,8 @@ fn a_hydraulic_motor_gives_its_torque_and_swallows_its_displacement() {
 }
 
 /// A 10 L accumulator precharged to 50 bar absolute, filled to 100 bar absolute, holds
-/// `V₀ (1 − (p₀/p)^(1/1.4))` = 10 × (1 − 0.5^0.7143) = 3.9049 L (adiabatic nitrogen). Tolerance 0.1 % (the
+/// `V₀ (1 − (p₀/p)^(1/n))`: 10 × (1 − 0.5^0.7143) = 3.9049 L for adiabatic nitrogen (`n = 1.4`), and 10 × (1 − 0.5)
+/// = 5.000 L charged slowly (isothermal, `n = 1`) (ISO 5596; validation case HYD-06). Tolerance 0.1 % (the
 /// precharge knee's smoothing moves it by about 1e-7).
 #[test]
 fn an_accumulator_holds_its_polytropic_volume() {
@@ -35,8 +36,41 @@ fn an_accumulator_holds_its_polytropic_volume() {
     let (mut flows, mut jac) = ([0.0; 1], [0.0; 1]);
     acc.eval(&CTX, &[100e5 - atm], &mut flows, &mut jac);
     assert!(close(flows[0], 3.904_931_7e-3, 1e-3), "held {} m³", flows[0]);
+    let slow = Accumulator::new(Node::REFERENCE, CubicMeters::new(0.01), Pascals::new(50e5 - atm)).isothermal();
+    let (mut iso, mut ji) = ([0.0; 1], [0.0; 1]);
+    slow.eval(&CTX, &[100e5 - atm], &mut iso, &mut ji);
+    assert!(close(iso[0], 5.0e-3, 1e-3), "held isothermally {} m³", iso[0]);
     // Below its precharge it takes in nothing.
     let (mut low, mut jl) = ([0.0; 1], [0.0; 1]);
     acc.eval(&CTX, &[30e5 - atm], &mut low, &mut jl);
     assert!(low[0].abs() < 1e-9, "below precharge {} m³", low[0]);
+}
+
+/// Darcy-Weisbach line losses (validation case HYD-02; White, *Fluid Mechanics*, 7th ed., sections 6.4 and 6.6):
+/// - laminar: ISO VG 46 oil (870 kg/m³, 0.026 Pa·s) at 15 L/min through 10 mm × 2 m, `Re` = 1,065, loses
+///   Hagen-Poiseuille's `128 μ L Q / (π d⁴)` = 0.5297 bar;
+/// - turbulent: diesel (835 kg/m³, 0.0029 Pa·s) at 30 L/min through 12 mm × 5 m, `Re` = 15,275, `ε` = 1.5 µm:
+///   Haaland gives `f` = 0.02775 and `Δp = f (L/d) ρ v² / 2` = 0.9436 bar.
+///
+/// The hose is given each pressure drop and must pass the flow: 15 and 30 L/min. Tolerances 0.1 % laminar (exact in
+/// its law) and 0.5 % turbulent (the same formula; Haaland is itself within 2 % of Colebrook-White).
+#[test]
+fn a_hose_loses_hagen_poiseuille_laminar_and_haaland_turbulent() {
+    use kn_units::{KilogramsPerCubicMeter, Meters, PascalSeconds};
+    let fluid = |rho, mu| Fluid {
+        density: KilogramsPerCubicMeter::new(rho),
+        viscosity: PascalSeconds::new(mu),
+        ..crate::HYDRAULIC_OIL
+    };
+    let pass = |hose: &Hose, dp: f64| {
+        let (mut flows, mut jac) = ([0.0; 2], [0.0; 4]);
+        hose.eval(&CTX, &[dp, 0.0], &mut flows, &mut jac);
+        -flows[1] * 60_000.0
+    };
+    let oil = Hose::new(Node::REFERENCE, Node::REFERENCE, Meters::new(0.01), Meters::new(2.0), fluid(870.0, 0.026));
+    let laminar = pass(&oil, 0.529_668e5);
+    assert!(close(laminar, 15.0, 1e-3), "laminar {laminar} L/min");
+    let fuel = Hose::new(Node::REFERENCE, Node::REFERENCE, Meters::new(0.012), Meters::new(5.0), fluid(835.0, 0.0029));
+    let turbulent = pass(&fuel, 0.943_619e5);
+    assert!(close(turbulent, 30.0, 5e-3), "turbulent {turbulent} L/min");
 }

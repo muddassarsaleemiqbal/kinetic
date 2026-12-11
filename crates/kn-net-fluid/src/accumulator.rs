@@ -1,7 +1,8 @@
 //! A gas-charged (bladder or piston) accumulator: a gas volume `V₀` precharged to absolute pressure `p₀` is
 //! squeezed by the oil let in, polytropically, `p Vₙ = const`, so above its precharge it holds
 //! `V_oil = V₀ (1 − (p₀/p)^(1/n))` (absolute pressures; Esposito, *Fluid Power with Applications*, 7th ed.,
-//! section 7.10; ISO 6806). Nitrogen squeezed in a working cycle is near adiabatic, `n = 1.4`. Below its precharge
+//! section 7.10; ISO 5596, hydraulic fluid power: gas-loaded accumulators). Nitrogen squeezed in a working cycle is
+//! near adiabatic, `n = 1.4`; charged slowly, at the gas's own temperature, it is isothermal, `n = 1`. Below its precharge
 //! it is empty, exactly; the change is smoothed by a quadratic over ±0.5 bar so Newton's method sees a continuous
 //! slope. Like a chamber, it
 //! keeps the oil it holds as its state, so its backward-Euler step neither makes nor loses oil.
@@ -13,8 +14,8 @@ use kn_net_core::{Ctx, Element, Node};
 
 /// A standard atmosphere, Pa (ISO 2533): gauge zero.
 const ATMOSPHERE: f64 = 101_325.0;
-/// Nitrogen's polytropic exponent in a working cycle (adiabatic).
-const EXPONENT: f64 = 1.4;
+/// Nitrogen's polytropic exponent in a working cycle (adiabatic, its ratio of specific heats).
+const ADIABATIC: f64 = 1.4;
 /// The width over which it starts to fill at its precharge, Pa.
 const KNEE: f64 = 5e4;
 
@@ -24,15 +25,31 @@ pub struct Accumulator {
     terminals: [Node; 1],
     gas: f64,
     precharge: f64,
+    /// The gas's polytropic exponent.
+    exponent: f64,
     /// The oil held at the last commit, m³.
     held: f64,
 }
 
 impl Accumulator {
-    /// An accumulator of gas volume `gas` precharged to `precharge` (gauge), empty.
+    /// An accumulator of gas volume `gas` precharged to `precharge` (gauge), empty, its gas squeezed adiabatically.
     #[must_use]
     pub fn new(node: Node, gas: CubicMeters, precharge: Pascals) -> Self {
-        Self { terminals: [node], gas: gas.value(), precharge: precharge.value() + ATMOSPHERE, held: 0.0 }
+        Self {
+            terminals: [node],
+            gas: gas.value(),
+            precharge: precharge.value() + ATMOSPHERE,
+            exponent: ADIABATIC,
+            held: 0.0,
+        }
+    }
+
+    /// The same accumulator with its gas squeezed at its own temperature (`n = 1`): charged slowly enough for the
+    /// gas to give up its heat.
+    #[must_use]
+    pub fn isothermal(mut self) -> Self {
+        self.exponent = 1.0;
+        self
     }
 
     /// The oil it holds at gauge pressure `p`, and its derivative in `p`.
@@ -40,10 +57,10 @@ impl Accumulator {
         // The gas's pressure is the oil's once it is above the precharge: a smooth max(p_abs, p₀).
         let (over, slope) = ramp(p + ATMOSPHERE - self.precharge);
         let gas_p = self.precharge + over;
-        let ratio = libm::pow(self.precharge / gas_p, 1.0 / EXPONENT);
+        let ratio = libm::pow(self.precharge / gas_p, 1.0 / self.exponent);
         let held = self.gas * (1.0 - ratio);
         // d/dp of V₀ (1 − (p₀/g)^(1/n)) = V₀ (p₀/g)^(1/n) / (n g) · dg/dp.
-        (held, self.gas * ratio / (EXPONENT * gas_p) * slope)
+        (held, self.gas * ratio / (self.exponent * gas_p) * slope)
     }
 
     /// The oil it holds at the last commit.
