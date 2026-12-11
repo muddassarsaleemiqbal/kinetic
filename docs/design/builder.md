@@ -469,6 +469,15 @@ by the agent player.
 
 ### 12.2 Open questions for the owner
 
+All seven are taken as recommended until the owner says otherwise (2026-12-11, the owner: "do whatever you think is
+best"): one SIL-OFL neo-grotesque family with tabular figures; real colours in the world, with system colours only in
+the flow and diagnostics views; every mesh generated, with no outside modelling tool (this supersedes plan 6.3's "few
+hand-made hero meshes", in line with the owner's modularity order); our own photos plus CC0 or CC-BY references kept out
+of the shipped game; sharing by files until release; real consequences for dangerous mistakes in lessons, after a hint;
+building in career in a workshop the player owns, with hand tools on foot for repair and service. The original
+questions follow.
+
+
 1. **Q1, the typeface** shared by the interface, the parts' labels and the screens (plan 18.4a, 22.2).
    - (a) a neo-grotesque sans with tabular figures, under the SIL Open Font Licence: modern and premium, very legible at
      small sizes;
