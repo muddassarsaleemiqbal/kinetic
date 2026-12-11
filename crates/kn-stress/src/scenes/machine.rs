@@ -23,3 +23,6 @@ mod winches;
 
 pub(crate) use oil::supply;
 pub(crate) use run::{Worked, coupled_world, single};
+
+#[cfg(test)]
+mod tests;

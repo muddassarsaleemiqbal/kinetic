@@ -151,13 +151,13 @@ fn sheave(rig: &mut Rig<'_>, parent: BodyId, at: DVec3, radius: f64) -> Option<B
 }
 
 /// A pinned cylinder from point `p` on `parent` to point `q` on `child`: a barrel hinged at `p`, a rod sliding in
-/// it, hinged to the child at `q` (closing a loop). Retracted at its present length; strokes 40 % more.
+/// it, hinged to the child at `q` (closing a loop). Retracted at its present length; strokes `stroke` more.
 pub(super) fn pinned(
     rig: &mut Rig<'_>,
     acts: &mut Vec<Act>,
     (parent, child): (BodyId, BodyId),
     (p, q): (DVec3, DVec3),
-    (bore, rod, hose): (f64, f64, f64),
+    (bore, rod, stroke, hose): (f64, f64, f64, f64),
 ) -> Option<()> {
     let length = (q - p).length();
     let u = (q - p).normalize_or(DVec3::X);
@@ -165,11 +165,11 @@ pub(super) fn pinned(
     let barrel = rig.part(cylinder(bore / 2.0 + 0.01, 0.55 * length), Material::STEEL, p + u * 0.275 * length, turn)?;
     let rod_body = rig.part(cylinder(rod / 2.0, 0.55 * length), Material::STEEL, q - u * 0.275 * length, turn)?;
     rig.joint(JointKind::Hinge { limits: None }, parent, barrel, p, DVec3::Z)?;
-    ram(rig, acts, (barrel, rod_body), (q, u), (bore, rod, 0.4 * length, hose))?;
+    ram(rig, acts, (barrel, rod_body), (q, u), (bore, rod, stroke, hose))?;
     rig.joint(JointKind::Hinge { limits: None }, rod_body, child, q, DVec3::Z)?;
     Some(())
 }
 
 fn luff_cylinder(rig: &mut Rig<'_>, acts: &mut Vec<Act>, bodies: (BodyId, BodyId), pins: (DVec3, DVec3)) -> Option<()> {
-    pinned(rig, acts, bodies, pins, (0.2, 0.14, 8.0))
+    pinned(rig, acts, bodies, pins, (0.2, 0.14, 0.4 * (pins.1 - pins.0).length(), 8.0))
 }
