@@ -43,6 +43,13 @@ fn knee(x: f64) -> (f64, f64) {
     }
 }
 
+/// A knee's argument `x` after a Newton step from `x0`: a step from open (`x0` above an eighth of a knee width) to
+/// shut (`x` at or below zero) lands at half of `x0`, or of a knee width if `x0` is beyond it; any other step is
+/// kept. From within an eighth of a knee width it may shut, so a root in the shut band is still reached.
+fn into_shut(x0: f64, x: f64) -> f64 {
+    if x0 > KNEE / 8.0 && x <= 0.0 { kn_math::det::min(x0, KNEE) / 2.0 } else { x }
+}
+
 /// A counterbalance valve. Terminals: V (valve side), L (load side), X (pilot).
 #[derive(Clone, Debug)]
 pub struct Counterbalance {
@@ -135,6 +142,12 @@ impl Element<f64> for Counterbalance {
     /// only its seat's leak, so a Newton step from one side jumped tens of bar to the other (issue #49). This is
     /// SPICE's junction limiting (Nagel, *SPICE2*, 1975, section 4.4) for a valve's knees; the network's line search
     /// still reads the true residual.
+    ///
+    /// A step from an open path back into its shut side (`into_shut`) lands inside the knee instead: at half its
+    /// start, or half a knee width from it if it started further out. Within a knee width the flow grows as the
+    /// square of the opening, so Newton's method from above the root does not overshoot it; from further out, where
+    /// the orifice law turns concave, its tangent threw it back into the shut band, which the limit above sent out
+    /// to two knee widths again: a two-point cycle that ran out its 100 iterations in stress scene A (round 8).
     fn limit(&self, prev: &[f64], v: &mut [f64]) {
         let (pv0, pl0, px0) = (at(prev, 0), at(prev, 1), at(prev, 2));
         let (pv, pl, px) = (at(v, 0), at(v, 1), at(v, 2));
@@ -145,6 +158,9 @@ impl Element<f64> for Counterbalance {
         } else if d0 > lo && d < lo {
             d = lo;
         }
+        // The poppet's drop (`d`) and the check's opening (`−d − cracking`) each returning to shut.
+        d = into_shut(d0, d);
+        d = -CHECK_CRACKING - into_shut(-d0 - CHECK_CRACKING, -d - CHECK_CRACKING);
         let set = self.setting.value();
         let pl_new = pv + d;
         let (e0, mut e) = (pl0 + self.ratio * px0 - set, pl_new + self.ratio * px - set);
@@ -153,6 +169,7 @@ impl Element<f64> for Counterbalance {
         } else if e0 > -2.0 * KNEE && e < -2.0 * KNEE {
             e = -2.0 * KNEE;
         }
+        e = into_shut(e0, e);
         if let Some(slot) = v.get_mut(1) {
             *slot = pl_new;
         }
