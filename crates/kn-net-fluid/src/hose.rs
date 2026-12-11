@@ -37,6 +37,8 @@ pub struct Hose {
     flow_per_re: f64,
     /// `(ε/d / 3.7)^1.11`, Haaland's roughness term.
     rough: f64,
+    /// `ε/d / 3.7`, Colebrook-White's, for the first guess at a turbulent flow.
+    relative: f64,
     flow: CubicMetersPerSecond,
     pressure: Pascals,
 }
@@ -79,7 +81,8 @@ impl Hose {
         let area = core::f64::consts::PI * d * d / 4.0;
         let flow_per_re = core::f64::consts::PI * d * mu / (4.0 * rho);
         let scale = l / d * rho / (2.0 * area * area) * flow_per_re * flow_per_re;
-        let rough = libm::pow(ROUGHNESS / d / 3.7, 1.11);
+        let relative = ROUGHNESS / d / 3.7;
+        let rough = libm::pow(relative, 1.11);
         Self {
             terminals: [a, b],
             bore,
@@ -87,6 +90,7 @@ impl Hose {
             scale,
             flow_per_re,
             rough,
+            relative,
             flow: CubicMetersPerSecond::ZERO,
             pressure: Pascals::ZERO,
         }
@@ -110,7 +114,13 @@ impl Hose {
                 lo = hi;
                 hi *= 2.0;
             }
-            re = 0.5 * (lo + hi);
+            // The first guess from Colebrook-White, explicit in the Kármán number `Re √f = √φ`:
+            // `Re = √φ / √f` with `1/√f = −2 log₁₀(ε/d / 3.7 + 2.51 / √φ)` (White, section 6.7). Haaland's law is
+            // within 2 % of it, so Newton's method starts beside its answer: 4 iterations, a `log10` each, from
+            // Re 4,000 to 500,000 in 8 to 25 mm bores, where it took 6 to 11 from the bracket's middle.
+            let karman = libm::sqrt(target);
+            let guess = -2.0 * karman * libm::log10(self.relative + 2.51 / karman);
+            re = if guess > lo && guess < hi { guess } else { 0.5 * (lo + hi) };
             for _ in 0..ITERATIONS {
                 let (p, dp_re) = phi(re, self.rough);
                 if p < target {
@@ -118,13 +128,16 @@ impl Hose {
                 } else {
                     hi = re
                 }
-                let next = re - (p - target) / dp_re;
-                let next = if next > lo && next < hi { next } else { 0.5 * (lo + hi) };
-                let done = (next - re).abs() <= 1e-14 * re;
-                re = next;
-                if done {
+                let step = (p - target) / dp_re;
+                // Converged on Newton's own step, before the bracket is consulted: a step landing exactly on the
+                // answer made it the bracket's end, the next Newton point was then not inside it, and the search
+                // bisected away from the answer and back, 35 to 53 iterations where 4 sufficed.
+                if step.abs() <= 1e-14 * re {
+                    re -= step;
                     break;
                 }
+                let next = re - step;
+                re = if next > lo && next < hi { next } else { 0.5 * (lo + hi) };
             }
         }
         let slope = phi(re, self.rough).1;
