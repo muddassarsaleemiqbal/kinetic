@@ -272,6 +272,7 @@ crates below it in its own group; the groups it may use are in §1.2.
 | `kn-world-editor` | game | 33 | [`world.md`](world.md) | lower ranks of game; anything below, bevy |
 | `kn-career-ui` | game | 34 | [`career.md`](career.md) | kn-career, kn-map-ui, kn-ui |
 | `kn-lab-career` | game | 35 | [`career.md`](career.md) | kn-career-ui |
+| `kn-platform-mac` | app | 39 | [`rendering.md`](rendering.md) §6.1 | foundation (+ `objc2-metal-fx`, wgpu HAL interop; the audited `unsafe` boundary for thread QoS, the activity assertion and MetalFX, decided 2026-12-12 by the parent agent) |
 | `kinetic` | app | 40 | (built) | everything |
 | `kn-listen` | tool | 39 | [`sound.md`](sound.md) | sound |
 | `kn-build-cli` | tool | 40 | [`builder.md`](builder.md) | lower ranks of tool; no-Bevy groups |
@@ -301,17 +302,17 @@ crates below it in its own group; the groups it may use are in §1.2.
 | `kn-limits` | foundation 1; `builder.md` T11, `decisions.md` 19 | `kn-physics` (re-export), families, person, every validator | real-world ranges only |
 | `LightningStrikeEvent` | `kn-weather-lightning`; `weather-precip.md` §4 | AC flashover, `kn-fire` ignition (added), renderer, sound thunder, person knockout (`PLAN.md` §25) | gains `channel_seed: u64` so renderer and sound draw the same channel |
 | `PartSurfaceState` | `rendering-materials-geometry.md` §1.1 | damage (`paint_chip`, `rust_frac`, `dust`, `mud`, `soot`, `temp_k`), weather (wetness, snow) | one struct; damage's `heat_tint_K` is its `temp_k` |
-| `advance_calendar(dt_secs, env_summary)` | `kn-wear`, `kn-corrosion`; `damage-wear-wear-faults.md` §7 | time skips (weather, LOD3, career) | the two-argument form everywhere |
+| `advance_calendar(dt_secs, env_segments)` | `kn-wear`, `kn-corrosion`; `damage-wear-wear-faults.md` §5.3 | time skips (weather, LOD3, career) | the two-argument form everywhere; `env_segments` is a list of `(duration, rate)` segments integrated by equivalent age, not a mean-rate summary (a mean-rate skip is 2.5 % off over 10 seasonal years; pre-validation 2026-12-12) |
 | `CloudFieldTex`, `SurfaceWeatherTex` | weather render snapshot; `weather.md` §6 | renderer clouds, wet roads | `256 × 256` RGBA8 = **256 KiB** each, 1 Hz (was written as 64 KB) |
 | Flow-view GPU records | `flow-view-runtime.md` §5 (`GpuConductorStatic`/`Dyn`, 32 B dynamic) | `rendering-atmosphere-effects-flow.md` §6 | replaces the draft's 48 B `FlowConductorGpu` |
-| `WorkUnits` | `kn-lod-core`; `lod.md` §5 | every simulation cost | the one budget currency: damage's nnz cap and the computers' cycle cost convert into it |
+| `WorkUnits` | `kn-lod-core`; `lod.md` §3.3 | every simulation cost | the one budget currency: damage's nnz cap and the computers' cycle cost convert into it. A work unit is a P-core µs calibrated from bench busy time; the cap is a saved constant per chip class and quality setting (pre-validation 2026-12-12) |
 | Viscous fan clutch, fan curve, radiator air side | `kn-aero-duct`; `air-water-aero.md` §5.1 | `kn-engine` sees torque on the pulley joint | the intercooler/radiator ε-NTU element is `kn-net-heat`'s (`THM-01`) |
 | Snow | weather owns the regional snowpack and flux; terrain owns the local deformable snow layer | `PatchSample.snow_depth` | terrain's layer is fed by weather's flux |
 | Salt | weather owns wind-borne sea spray; `kn-water-surface` owns immersion | `kn-corrosion` | |
 
 **Fields one design asked for that the other did not provide (now added):** `PatchSample.surface_temp`,
 `PatchSample.deck_velocity`, `LightningStrikeEvent.channel_seed`, per-machine `PowerBalance` in `FlowViewState`,
-per-system aggregate power in LOD snapshots, `advance_calendar`'s `env_summary`, the lightning ignition source in
+per-system aggregate power in LOD snapshots, `advance_calendar`'s `env_segments`, the lightning ignition source in
 `kn-fire`, and `kn-couple-traction`'s heat and fluid network links.
 
 ---
@@ -335,23 +336,46 @@ own system at full load); the shared normal frame below is what the game must ho
 | Air and water | 0.80 | 1.40 |
 | Damage and wear | 0.50 | 1.20 |
 | Weather | 0.15 | 0.40 |
-| People | 0.45 | 0.80 |
+| People (the player + 6 workers at full detail, the rest at LOD1/LOD2) | 0.60 | 0.90 |
 | LOD manager and transitions | 0.30 | 0.60 |
 | Computers | 0.40 | 0.80 |
 | Flow-view observer | 0.10 | 0.15 |
 | Career | 0.05 | 0.10 |
-| Reserve | 0.35 | — |
+| Reserve | 0.20 | — |
 | **Total** | **8.00** | **12.00** (the rows' worsts never coincide; the frame's worst is capped at 12) |
 
 The G1 frame is the one scene shared by `lod.md` L1, `world.md` WD2, `person.md` P3, `flow-view-runtime.md` FV-M4 and
-`interface.md` UI-M5. `kn-lod-manager`'s `SIM_BUDGET_WU = 65,000` (≈ 6.5 ms) enforces the solver part of it. A design's
-standalone scene may use the whole 8 ms; in the game its system gets the row above. `lod.md` L5's worst was 13.5 ms and
-is now 12.0.
+`interface.md` UI-M5. `kn-lod-manager`'s `SIM_BUDGET_WU` (a saved constant, about 50,000 on the base M4 until calibrated
+under load; it was 65,000 calibrated "on 10 cores") enforces the solver part of it. A design's standalone scene may use
+the whole 8 ms; in the game its system gets the row above. `lod.md` L5's worst was 13.5 ms and is now 12.0.
+
+**Pre-validation (2026-12-12): what the 8 ms means, and how it is measured.**
+- **Work and chain, under load.** The 8 / 12 ms rows are wall time on the simulation thread with about **4.0
+  P-units** (the frame's thread plan, `rendering.md` §3.5); the stress gate measured them with the other cores idle,
+  where the simulation had about 5.1. So the gate's budget is stated as **busy work ≤ 40 P-ms average / 50 worst** (P-ms
+  summed over threads, E-core time ×0.4) and **a serial chain ≤ 6 ms average / 8 worst** at the all-core clock (a chain
+  timed alone runs about ×1.19 longer in the game). Every gate scene is also run under a **background-load harness**
+  (one P-core thread busy 36 % of each 16.7 ms for the render thread; one real-time-like thread at 0.3–0.7 of a P core
+  in 2.67 ms bursts for audio; two utility threads saturating E cores for streaming), with **the budgets unchanged**:
+  the gate passes only with that load running (parent agent's decision). Without the thread plan, work must stay
+  ≤ about 30 P-ms.
+- **Audio's real-time load sits outside these rows** but on the same P cluster: up to 1.0 ms a 2.67 ms block in S-M1
+  after the voice caps (`sound-runtime.md` §2.3), 0.2 of a P core typical. The background-load harness models it.
+- **People.** The row holds the player plus 6 workers at full detail (the parent agent's choice) with the rest at LOD1
+  and LOD2: about 0.55–0.6 ms (estimate, `person.md` §5.2). Workers on machines couple one way, so they do not join the
+  machine's serial island. The extra 0.15 came from the reserve.
+- **Damage and wear.** Scene I's weld checks alone are estimated at 0.6–1.8 ms with influence tables, inside the
+  physics core's 2.30; fatigue is evaluated off the critical path (`damage-wear-structure.md` §7.2).
+- **Fleets.** Scenes B and F are standalone; the G1 rows cannot hold 100 vehicles at full detail. Their end-of-Phase-1
+  gate is LOD on, a scripted anchor path, the background-load harness, and work, chain and the tier-history hash at 1
+  and 10 threads (`lod.md` §5.4).
 
 ### 3.2 Main thread (game systems and extraction)
 
 `rendering.md` §3.5 gave game systems ≤ 1.5 ms; the designs' asks summed to 2.0. Now **≤ 2.0 ms average, ≤ 3.0 ms
-worst** (main thread total ≤ 10 / 15 ms):
+worst**. The simulation no longer runs on the main thread (pre-validation 2026-12-12; `rendering.md` §3.5): it runs on
+its own thread beside the game systems, so the frame's critical path is max(game systems, simulation) + extraction,
+not their sum. **Extraction ≤ 0.8 ms is a gate**, held with the 100,000-part vehicle and 1,000 vehicles in view:
 
 | Render extraction | UI | World uptake | Sound adapters | Screens | Flow | Career | Other | Total |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -360,7 +384,9 @@ worst** (main thread total ≤ 10 / 15 ms):
 ### 3.3 GPU (PLAN §3.1, §17.7: 60 fps at 1080p High on the M4, 14.0 ms cap)
 
 `rendering.md` §3.4's per-pass table governs: **13.10 ms target, 14.0 ms cap**. Other designs' GPU figures are shares
-of its rows, not additions:
+of its rows, not additions. Pre-validation (2026-12-12): the native-resolution sum is taken as about 1.45× optimistic
+(≈ 20 ms hot), so High on the base M4 renders from **77–85 % with MetalFX** plus the first four drops (≈ 13.8 ms); the
+rows below are read at that internal resolution (`rendering.md` §3.1, §3.4):
 
 | Design's own figure | Its place in `rendering.md` §3.4 |
 | --- | --- |
@@ -386,11 +412,18 @@ of its rows, not additions:
 | --- | ---: | ---: |
 | `rendering.md` §3.6 pools as before | 3.76 GB | — |
 | + CPU world data | 0.32 GB | 0.40 GB |
-| **Whole process, playing** | **4.08 GB** | **5.70 GB** |
+| + Metal pipeline states (pre-validation) | 0.10 GB | 0.30 GB |
+| + allocator fragmentation and page rounding (pre-validation) | 0.25 GB | 0.50 GB |
+| + save-snapshot transient (double-buffered, not a full copy) | ≤ 0.064 GB | ≤ 0.064 GB |
+| + mesh-slab growth transient (zero with pre-sized slabs) | 0 | 0 |
+| **Whole process, playing** | **4.08 GB** as first budgeted; **≈ 4.4 GB typical, ≈ 5.5 GB likely worst** with the rows above (estimate) | **5.70 GB** |
 | + builder, while building with the world loaded | 1.00 GB | 1.20 GB |
 | **Whole process, building** | **5.08 GB** | **5.70 GB** |
 
-The CPU game pool (0.60 GB) holds audio 0.16, UI ≈ 0.10, Luau 0.15 and ECS/assets ≈ 0.19. Pool caps never all
+The CPU game pool (0.60 GB) holds audio 0.16, UI ≈ 0.10, Luau 0.15 and ECS/assets ≈ 0.19. **Live Luau VMs get their
+own line in the measurement**: 10,000 live VMs would be 750–800 MB against the 0.15 GB, so live VMs are capped to
+computers within LOD1 and the world's grid controllers are dormant blobs (10–20 KiB) at LOD3 (`computers-vm.md` §5,
+§9). Pool caps never all
 coincide; the process cap governs. `world.md`'s "0.48 GB geometry pool" and "3.9 GB process" were stale (0.55 and 4.08).
 
 ### 3.6 Rates
@@ -536,7 +569,8 @@ Several designs call their internal stages "Phase N" as well; read those as stag
 ## 5. Open items that need measurement when the code exists
 
 1. The G1 split (§3.1): measure each row on the M4 in the shared frame; move the reserve where it is needed.
-2. Island-parallel constraint solving (`person.md` P1, `decisions.md` §18): the person and LOD budgets assume it.
+2. Island-parallel constraint solving (`person.md` P1, `decisions.md` §18): the person and LOD budgets assume it,
+   **with the thread plan of `docs/research/prevalidate-frame-budget.md` §1.3** (`rendering.md` §3.5).
 3. `kn-couple-lod`'s schedule cost and order: the domain couples' ordering has to be proved deterministic and fast.
 4. Weather's GPU share (3.05 ms) against its first bids (4.3 ms): measure clouds and fog at 1080p High.
 5. The flow view's 32 B records and impostor vs generated tubes (`flow-view-runtime.md` F0 decides).
@@ -571,3 +605,20 @@ their design's prefix when cited across designs.
 5. **Scene id renaming** (§4.8): only if the owner wants unique ids across designs.
 
 Everything else the designs asked was answered by the owner in PLAN §25 or taken as each design recommended.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Corrections from the pre-validation reports, applied to this file only where they change a budget, crate or seam row:
+the simulation budget restated as busy work ≤ 40 / 50 P-ms and a serial chain ≤ 6 / 8 ms, measured under the
+background-load harness with the budgets unchanged, the 8 ms wall figure assuming 4.0 P-units, audio's real-time load
+named (§3.1; `prevalidate-frame-budget.md` item 8); the people row at about 0.6 ms for the player plus 6 workers at full
+detail, taken from the reserve (§3.1; `prevalidate-person.md` item 7); B and F defined as standalone fleet gates with LOD
+on (§3.1; `prevalidate-lod.md` item 24); `SIM_BUDGET_WU` a saved constant of about 50,000 (§3.1, §2); extraction ≤ 0.8 ms
+as a gate and the simulation off the main thread (§3.2; items 9 and 1); the GPU rows read at MetalFX's internal
+resolution (§3.3); memory rows for pipelines, fragmentation, the save snapshot, slab growth and live VMs (§3.5; items 7
+and 18); `advance_calendar` takes `(duration, rate)` segments (§2; `prevalidate-damage-wear.md` item 16); the
+`kn-platform-mac` boundary crate (§1.5); the thread plan named in open item 2 (§5; item 10). The owner-decision list in
+§6 is left as it was; the boundary-crate decision of 2026-12-12 is the parent agent's to record there and in
+`docs/decisions.md`.
