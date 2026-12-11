@@ -4,6 +4,7 @@ use crate::Scalar;
 
 mod many;
 mod pattern;
+mod program;
 
 /// Why a solve failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +40,8 @@ pub struct Lu<S: Scalar> {
     /// Each row's pivot inverted, so the solves multiply.
     inverse: Vec<S>,
     scratch: Vec<S>,
+    /// The pattern's elimination, recorded at its first factorisation (`program`).
+    recorded: program::Recorded,
 }
 
 impl<S: Scalar> Lu<S> {
@@ -76,6 +79,7 @@ impl<S: Scalar> Lu<S> {
             factors: Vec::new(),
             inverse: vec![S::ZERO; n],
             scratch: vec![S::ZERO; n],
+            recorded: program::Recorded::Unknown,
         }
     }
 
@@ -185,10 +189,14 @@ impl<S: Scalar> Lu<S> {
         }
         self.of.clone_from(&self.vals);
         self.factors.clone_from(&self.vals);
-        let mut w = core::mem::take(&mut self.scratch);
-        w.resize(self.len(), S::ZERO);
-        let result = self.factor_with(&mut w);
-        self.scratch = w;
+        if matches!(self.recorded, program::Recorded::Unknown) {
+            self.recorded = self.record().map_or(program::Recorded::No, program::Recorded::Yes);
+        }
+        let result = if let program::Recorded::Yes(p) = &self.recorded {
+            p.run(&mut self.factors, &mut self.inverse)
+        } else {
+            self.gather_factor()
+        };
         if result.is_err() {
             // No factors are left to solve with: every solve gives zero until a factorisation succeeds, never the
             // last good one's pivots against this one's factors (the determinism and safety audit, R2).
@@ -202,6 +210,15 @@ impl<S: Scalar> Lu<S> {
     #[must_use]
     pub fn is_factored(&self) -> bool {
         self.is_empty() || !self.factors.is_empty()
+    }
+
+    /// [`Lu::factor`]'s numeric work without a recorded elimination: each row gathered into a work vector.
+    fn gather_factor(&mut self) -> Result<(), SolveError> {
+        let mut w = core::mem::take(&mut self.scratch);
+        w.resize(self.len(), S::ZERO);
+        let result = self.factor_with(&mut w);
+        self.scratch = w;
+        result
     }
 
     /// [`Lu::factor`]'s numeric work, with `w` a work vector of the matrix's size.

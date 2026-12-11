@@ -184,3 +184,53 @@ fn a_solve_after_a_failed_factorisation_gives_zero() {
     stamp(&mut lu, 4.0);
     close(&solved(&mut lu), &[2.0 / 9.0, 1.0 / 9.0, 13.0 / 9.0]);
 }
+
+/// The recorded elimination (`program`) gives the same factors and pivots bit for bit as the gathering one, on random
+/// patterns (a ring, chords and a dense corner, as networks have) and random values, unsymmetric as a valve's are.
+#[test]
+fn the_recorded_elimination_gives_the_same_factors_bit_for_bit() {
+    let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for n in [3_usize, 17, 60, 211] {
+        let mut pairs = Vec::new();
+        for i in 0..n {
+            pairs.push((i, (i + 1) % n));
+            pairs.push(((i + 1) % n, i));
+            let j = usize::try_from(next() % u64::try_from(n).unwrap()).unwrap();
+            pairs.push((i, j));
+            pairs.push((j, i));
+        }
+        for i in 0..n.min(6) {
+            for j in 0..n.min(6) {
+                pairs.push((i, j));
+            }
+        }
+        let mut a: Lu<f64> = Lu::symbolic(n, &pairs);
+        let mut b = a.clone();
+        b.recorded = program::Recorded::No;
+        for _ in 0..3 {
+            for lu in [&mut a, &mut b] {
+                lu.clear();
+            }
+            for &(r, c) in &pairs {
+                let v = f64::from(u32::try_from(next() % 1000).unwrap()) / 100.0 - 5.0;
+                a.add(r, c, v);
+                b.add(r, c, v);
+            }
+            for i in 0..n {
+                a.add(i, i, 40.0);
+                b.add(i, i, 40.0);
+            }
+            assert_eq!(a.factor(), b.factor());
+            assert!(matches!(a.recorded, program::Recorded::Yes(_)), "not recorded at {n}");
+            let bits = |x: &[f64]| x.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&a.factors), bits(&b.factors), "factors at {n}");
+            assert_eq!(bits(&a.inverse), bits(&b.inverse), "pivots at {n}");
+        }
+    }
+}
