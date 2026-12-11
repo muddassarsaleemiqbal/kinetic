@@ -45,8 +45,12 @@ steps, screenshots, expected and actual.
    decompiling one. Physics models cite public sources (textbooks, papers, standards) in their doc comments.
 3. **Licences.** Our code: MIT OR Apache-2.0. Assets, world data, content and the name: reserved
    (`ASSETS-LICENSE.md`). Dependencies must pass `deny.toml`: permissive only, never GPL, LGPL, AGPL or MPL.
-4. **Safe Rust.** `unsafe_code` is forbidden workspace-wide. Lints are denied; suppress only with
-   `#[expect(lint, reason = "...")]`.
+4. **Safe Rust.** `unsafe_code` is forbidden workspace-wide, except in the audited boundary crates below. Lints are
+   denied; suppress only with `#[expect(lint, reason = "...")]`. **Audited boundary crates** (each small, its `unsafe`
+   reviewed, safe to its callers; `docs/design/consistency.md` §6, `docs/decisions.md` §27):
+   - `kn-luau`: the Luau virtual machine through `mlua` (plan 6.4);
+   - `kn-platform-mac`: thread QoS, the activity assertion and MetalFX (`docs/design/rendering.md` §6.1).
+   A crate joins this list only by a recorded decision, in the same commit that adds it.
 5. **No panics in library code:** no `unwrap`, `expect`, `panic!`, indexing or `as` casts outside tests.
 6. **Units everywhere** once `kn-units` exists: physical values are unit types, never bare `f64`, in public APIs.
 7. **Determinism in the simulation:** `libm` for transcendental functions, no hash-map iteration order, no wall-clock
