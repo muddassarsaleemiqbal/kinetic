@@ -164,7 +164,7 @@ fn luffing_on_its_stop(spool: Spool, dt: f64) -> (Vec<Unconverged>, Vec<f64>) {
             let area = SquareMeters::new(1.2e-4);
             match spool {
                 Spool::Motor => {
-                    net.add(crate::SectionalValve::new([p, t, p, t, a, b], area, oil));
+                    net.add(crate::SectionalValve::new([p, t, p, t, a, b], area, area, oil));
                 }
                 Spool::Tandem => {
                     net.add(crate::DirectionalValve::new([p, t, a, b], area, oil));

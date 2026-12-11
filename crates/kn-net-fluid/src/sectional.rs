@@ -12,6 +12,11 @@
 //! neutral"). A closed land leaks through its radial clearance, 0.1 % of full area. The spool moves toward its
 //! command at a finite rate (full stroke in 60 ms).
 //!
+//! The open-centre passage is its own bore, cored larger than the work ports: with every spool centred the pump's
+//! whole flow threads it through each section in turn, so a bank's neutral drop is a few bar, not a work port's
+//! metering drop a section (core stress gate, round 9: scene A's sections, their passage sized as their work ports,
+//! idled the pumps at about 117 bar centred).
+//!
 //! The tank gallery is not the open-centre passage. A stack whose sections passed their return into the next one's
 //! pressure port vented each motor spool into the oil driving the sections downstream (core stress gate, round 8).
 
@@ -35,6 +40,8 @@ const PATHS: [(usize, usize); 5] = [(0, 1), (2, 4), (5, 3), (2, 5), (4, 3)];
 pub struct SectionalValve {
     terminals: [Node; 6],
     area: SquareMeters,
+    /// The open-centre passage's area fully open.
+    centre: SquareMeters,
     fluid: Fluid,
     spool: f64,
     /// The solenoids' command: −1, 0 or 1 (B, centre, A).
@@ -43,10 +50,17 @@ pub struct SectionalValve {
 }
 
 impl SectionalValve {
-    /// A section whose every path opens to `area`, centred.
+    /// A section whose work paths open to `area` and whose open-centre passage to `centre`, centred.
     #[must_use]
-    pub fn new(terminals: [Node; 6], area: SquareMeters, fluid: Fluid) -> Self {
-        Self { terminals, area, fluid, spool: 0.0, command: 0.0, flows: [0.0; 5] }
+    pub fn new(terminals: [Node; 6], area: SquareMeters, centre: SquareMeters, fluid: Fluid) -> Self {
+        Self { terminals, area, centre, fluid, spool: 0.0, command: 0.0, flows: [0.0; 5] }
+    }
+
+    /// The open-centre passage's area that passes `flow` centred at a drop of `drop`, by the orifice law.
+    #[must_use]
+    pub fn centre_for(flow: CubicMetersPerSecond, drop: kn_units::Pascals, fluid: Fluid) -> SquareMeters {
+        let speed = libm::sqrt(2.0 * drop.value() / fluid.density.value());
+        SquareMeters::new(flow.value() / (super::orifice::CD * kn_math::det::max(speed, f64::MIN_POSITIVE)))
     }
 
     /// Each path's opening: C→N, P→A, B→T, P→B, A→T. The motor spool's A→T and B→T open toward the centre as its
@@ -56,7 +70,14 @@ impl SectionalValve {
         let a = kn_math::det::max(s, 0.0);
         let b = kn_math::det::max(-s, 0.0);
         let centre = 1.0 - s.abs();
-        [centre, a, a + centre, b, b + centre].map(|o| self.area.value() * (o + LEAK))
+        let work = self.area.value();
+        [
+            self.centre.value() * (centre + LEAK),
+            work * (a + LEAK),
+            work * (a + centre + LEAK),
+            work * (b + LEAK),
+            work * (b + centre + LEAK),
+        ]
     }
 
     /// The spool's position, −1 to 1.

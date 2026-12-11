@@ -100,7 +100,11 @@ fn actuator(c: &mut Coupled<f64>, [centre, n, p, t]: [Node; 4], act: &Act) -> Ha
     // A motor spool: its lines open to the tank in neutral, so no pressure trapped in one pilots the other side's
     // counterbalance valve. On a tandem centre (lines held) the luffing cylinders' trapped lines piloted both valves
     // to their settings and Newton's method ran out its iterations on the latch (core stress gate, round 8).
-    let valve = c.net.add(SectionalValve::new([centre, n, p, t, a, b], SquareMeters::new(area), oil));
+    // The open-centre passage, cored to pass the big sections' rated 150 L/min at 1 bar: a bank's neutral drop is
+    // a few bar.
+    let core =
+        SectionalValve::centre_for(CubicMetersPerSecond::from_liters_per_minute(150.0), Pascals::from_bar(1.0), oil);
+    let valve = c.net.add(SectionalValve::new([centre, n, p, t, a, b], SquareMeters::new(area), core, oil));
     hose(&mut c.net, (a, va), (bore, act.hose, 2), oil);
     hose(&mut c.net, (b, vb), (bore, act.hose, 2), oil);
     // Set at 1.3 times the highest working pressure, the relief's 160 bar, with a 4.5:1 pilot ratio on a cylinder and
