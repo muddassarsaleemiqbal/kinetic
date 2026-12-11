@@ -397,9 +397,9 @@ fn a_chain_with_a_bar_across_its_own_rod_stays_finite() {
 /// impulses) and 718 kJ (the last one); contacts are not held now (`kn-constraint`, `held.rs`).
 #[test]
 fn a_chain_over_a_bar_holds_a_stepped_load_without_gaining_energy() {
-    for (hz, substeps) in [(240.0, 1), (60.0, 4)] {
-        let settings =
-            crate::Settings { step: kn_units::Seconds::new(1.0 / hz), substeps, ..crate::Settings::default() };
+    for (hz, substeps) in [(240_u32, 1), (60, 4)] {
+        let step = kn_units::Seconds::new(1.0 / f64::from(hz));
+        let settings = crate::Settings { step, substeps, ..crate::Settings::default() };
         let mut world = World::new(settings);
         let along_z = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
         let bar = Shape::Capsule { half_length: Meters::new(0.5), radius: Meters::new(0.45) };
@@ -432,13 +432,12 @@ fn a_chain_over_a_bar_holds_a_stepped_load_without_gaining_energy() {
                 .sum();
             world.kinetic_energy().value() + pe + pull * world.pose(end).unwrap().position.y
         };
-        let steps = |s: f64| (s * hz) as u32;
-        for _ in 0..steps(1.0) {
+        for _ in 0..hz {
             world.step();
         }
         let mut e0 = None;
         let mut most: f64 = f64::NEG_INFINITY;
-        for _ in 0..steps(2.0) {
+        for _ in 0..2 * hz {
             let at = world.pose(end).unwrap().position;
             world.apply_force(end, DVec3::new(0.0, -pull, 0.0), at);
             let e = *e0.get_or_insert_with(|| energy(&world));
