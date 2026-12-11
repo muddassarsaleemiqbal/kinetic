@@ -62,7 +62,13 @@ desync floating boats from the drawn surface. Kinetic solves this with a **two-b
 - **CPU cost (M4):** Two $64 \times 64$ real-output 2D radix-2 Cooley–Tukey IFFTs (plus horizontal Gerstner
   displacement $(D_x, D_z)$, surface velocity $(\dot{\eta}, u_w, w_w)$ and vertical orbital acceleration $\ddot{\eta}$)
   run at **60 Hz** (every 4th physics step, with Hermite temporal interpolation at 240 Hz using exact $(\eta, \dot{\eta}, \ddot{\eta})$!).
-  - Cost: 8 × ($64 \times 64$ radix-2 2D IFFT in `f64`, ~9 µs each) = **`~0.07 ms` per 60 Hz frame** (~0.4% of frame!).
+  - Cost (pre-validation 2026-12-12, estimate): **14 transforms** a 60 Hz tick, not 8 (η, the two horizontal
+    displacements, the surface velocity components and the vertical acceleration, for two bands), at about 246k flops
+    each: **40–160 µs each** in a deterministic scalar f64 radix-2 transform (NumPy's SIMD transform took 24 µs, but a
+    library or SIMD transform reassociates by width and is not deterministic across machines). That is 0.3–2.3 P-core
+    ms a frame, **0.06–0.45 ms of wall time** spread across cores, against the first figure of 0.07 ms. Measure it
+    first (it is the first item of 1f's `kn-water-surface` work), and spread the 14 transforms across cores in a fixed
+    order.
   - Memory: 2 cascades × $64^2 \times 64\text{ B}$ = **`512 KB`** total!
 - **Shallow-water shoaling & depth-limited breaking (plan §17.6a):** Near coastlines where water depth
   $h = y_{\text{mean}} - y_{\text{seabed}} < L_{\text{wave}} / 2$, wave amplitude attenuates smoothly past the
@@ -92,6 +98,11 @@ desync floating boats from the drawn surface. Kinetic solves this with a **two-b
   ```
   with lateral bank-drag velocity profile $v(y_{\text{lat}}) = v_{\text{max}} (1 - (2 y_{\text{lat}} / W)^4)$ (faster
   in the centre, slower near banks and eddies) and rapids roughness $n_M \in [0.025, 0.060]$.
+- **Rivers that reroute** (pre-validation 2026-12-12). A river reach crossing an active run-off region (§2.4) is handed
+  to the run-off grid locally: discharge `Q(t)` in at the upstream edge, out at the lowest outlet. When the outflow
+  leaves by a different edge than the reach's downstream path (a player's dam or cut), the reach is **re-traced on the
+  macro DEM** from that outlet and re-baked locally. The re-trace is a Phase-4 world feature; the solver supports it
+  from the start.
 
 ### 2.2 Surface water and puddles (resolving `terrain.md` §10.2 Open Question 3)
 
@@ -109,6 +120,57 @@ saturation, puddles, and hydroplaning. **Clean ownership split:**
 - **Feedback to terrain:** Every `1 Hz` moisture tick, `kn-terrain` queries `WaterSample.surface_y` for active shoreline
   and riverbed fine patches; any cell below `surface_y` saturates ($S_r \to 1.0$) and switches its unit weight to
   buoyant $\gamma' = \gamma_{\text{sat}} - \gamma_w$ (wet beach sand, soft riverbeds, flooded trenches!).
+- **On active fine patches the water depth is `kn-water-surface`'s** (§2.4): the run-off solver owns it there, and the
+  terrain's `u8` puddle becomes a cache for tyres. Water deeper than the puddle's 255 mm in dug ground is a **level
+  pool** (§2.4), which lifts the cap for trenches and pits (`terrain.md` §10.2 Q3).
+
+### 2.4 Run-time surface water and erosion (`runoff/`)
+
+Players expect rain to carve creeks through dug ground and rivers to reroute when dammed or cut (player expectations
+from public reviews). The first design had only weather's 1 Hz one-step downhill redistribution of puddles, river
+splines that cannot move, and erosion in the world bake. The pre-validation prototyped run-time run-off with erosion
+(`prevalidate-air-water-weather.md` §6, p3): on a 64 × 64 patch at 0.125 m it conserved water and soil exactly and was
+bit-identical between repeats.
+1. **Ownership.** A `runoff/` feature in `kn-water-surface`: pure arrays, foundation-only. It is driven by
+   `kn-couple-terrain`, which passes bed heights and soil kinds in and commits erosion and deposition as ledger
+   transfers through the existing `PatchCommit` path (`terrain.md` §3.8). Weather passes rain and evaporation.
+2. **The grid is the terrain's 0.125 m.** Erosion is resolution-sensitive: in the prototype the incision in a dug
+   trench under 5 minutes of 20 L/s run-on was 11.6 cm at 0.125 m, 8.2 cm at 0.25 m and **2.1 cm at 0.5 m** (5× too
+   shallow). Flow is solved only on **flowing cells** (depth over about 1 mm, plus a one-cell halo); other wet cells
+   keep a film for tyres and evaporation.
+3. **The water:** local-inertial shallow water with semi-implicit Manning friction (Bates, Horritt & Fewtrell 2010; de
+   Almeida et al. 2012) with a **Froude limiter, `Fr ≤ 1`**: the local-inertial form is invalid for supercritical flow
+   (de Almeida & Bates 2013), which steep cut faces produce, and without the limiter the prototype's 99th-percentile
+   Froude number was 42. If supercritical fidelity matters later (spillways, overtopped berms), a positivity-preserving,
+   well-balanced central-upwind scheme (Kurganov & Petrova 2007) costs about 2–4× more.
+4. **The rate:** 30 Hz, with deterministic CFL substeps chosen from the largest flowing depth (a max is
+   order-independent). The Courant number at 0.125 m was 0.24 at 60 Hz and 0.48 at 30 Hz; at 10 Hz it was 2.67 and the
+   outflow came out 40 % wrong although mass was exact: conserving is not the same as stable. **Ponds deeper than about
+   0.3 m become level pools**: one surface level per basin from its volume (the heightfield's hypsometry), a volume
+   ledger, spill points and seepage (Darcy/Dupuit through the walls at the soil's `K_sat`), like `LakeDef`, so a
+   flooded pit does not drive the CFL limit up. A pool returns to the solver when its spill point overtops. A pool
+   exposes a fluid port that a placed pump's suction hose draws from (`kn-net-fluid`).
+5. **The soil:** WEPP rill detachment `K_r (τ − τ_c)(1 − G/T_c)`, transport capacity `k_t τ^1.5` and settling
+   deposition (Nearing et al. 1989; Flanagan & Nearing 1995), with bed shear from Manning; `K_r` and `τ_c` per soil kind
+   from the WEPP database, scaled by moisture, frost and compaction from the terrain state. The suspended load carries
+   its soil kinds in the terrain's ledger units (40 µm, remainders carried); undercut banks slump through the terrain's
+   relaxation and Culmann caving with the wet repose angle, which turns an incision into a creek with walls.
+6. **The boundaries:** macro-tile routing (D8 flow accumulation and the catchment's Nash hydrograph,
+   `weather-precip.md`) delivers run-on at the active region's edges, and outflow returns to it.
+7. **The budget** (estimate): about 40–100 ns a flowing cell a step (NumPy measured 115–150 ns vectorised). The active
+   region is about 50 × 50 m around active digs and the player: with 10 % of cells flowing at 30 Hz, **0.06–0.16 ms of
+   wall time**. Every cell of a 100 × 100 m area at 60 Hz would be 5–12.6 ms, so sparsity and the active region are
+   requirements. A new row in `consistency.md` §3.1, **surface water and erosion, 0.15 ms average, 0.30 ms worst**,
+   taken from the reserve (outside this file's scope). Elsewhere only macro routing runs, dormant when dry (an hour
+   after rain stops, unless pools spill).
+8. **Time skips:** real-time replay of hours of rain is too costly. A skip runs the macro routing, sets pool levels by
+   volume balance and heals ruts (`terrain.md` §2.5), and **carves no new creeks**: no new incision during skips. *This
+   is the parent agent's default and the owner's to confirm* (`terrain.md` §10.2 Q7). If the owner wants carving,
+   erosion on active sites at a morphological acceleration factor (Roelvink 2006) with a stated tolerance is the
+   method.
+9. **Determinism:** the state is integer (water and soil in fixed units with carried remainders), each face's flux
+   depends only on its two cells, and each cell sums its four faces in a fixed order, so row bands are
+   thread-invariant. The Rust test still runs 1 against 10 threads (RO-6).
 
 ### 2.3 `WaterQuery` and `WaterSample` API
 
@@ -154,7 +216,13 @@ points), while §17.1a requires simulating **100 boats in a storm** and a **100,
 For each triangle $(\mathbf{v}_0, \mathbf{v}_1, \mathbf{v}_2)$ of a closed outward-oriented `HydroMesh`:
 1. Evaluate signed submergence $d_k = y_w(\mathbf{v}_{k,xz}) - v_{k,y}$ at each vertex (evaluating `WaterSample` once
    per vertex; for hulls $< 20\text{ m}$ in swell, a local quadratic surface fit over 9 hull probes evaluates $y_w$ at
-   each vertex in 3 ns!).
+   each vertex in 3 ns!). **Kelvin wakes and wave sampling are always at the 9 probes, never per vertex** (pre-validation
+   2026-12-12): wake sampling at 9 probes × 20–150 nearby wake nodes is 0.9–16 µs a hull a step, 7× more if all 66
+   vertices sample, in crowded storms.
+   Estimated hull cost (pre-validation): 2.8–9.6 µs a step for 128 triangles at 60 % wetted (about 50–140 operations a
+   wetted triangle plus 3 water samples; `A n̂ = ½ (e₁ × e₂)` needs no square root), 11–39 µs for 512. The clipping
+   was exact in the prototype (draft 0.975610 m on 12 and 192 triangles, righting moment equal to the wall-sided closed
+   form to 4e-7 at 1–20° of heel).
 2. **Clip against $d = 0$:**
    - All $d_k \le 0$: skip (above water).
    - Mixed signs: clip triangle linearly along edges where $d = 0$ into 1 or 2 submerged sub-triangles (and record the
@@ -290,8 +358,8 @@ To let boats genuinely rock and surf each other's wakes without a 128 km 2D shal
   and spreading decay $r^{-1/2}$ (cusp $r^{-1/3}$).
 - `sample_water` queries a deterministic spatial grid of active wake segments within $80\text{ m}$ of the query point
   and sums $(\Delta\eta_{\text{wake}}, \Delta\mathbf{v}_{\text{wake}})$ into `WaterSample` (excluding the boat's own
-  wake) — and passes the exact same buffer to the GPU water shader so the drawn Kelvin V-wake matches the physical
-  wake!
+  wake), in ID order after the spatial query — and passes the exact same buffer to the GPU water shader so the drawn
+  Kelvin V-wake matches the physical wake! A hull samples wakes at its **9 probes only**, never per vertex (§3.2).
 
 ---
 
@@ -371,9 +439,11 @@ Boats sink by real physics, never a "health bar" (`PLAN.md` §17.6a, `docs/catal
 
 At build/re-split time, `kn-flood` partitions the interior of any closed hull/superstructure into watertight
 `Compartment`s bounded by bulkheads and decks (via flood-fill on a coarse internal dual graph of panel faces):
-- Every `Compartment` stores its internal volume mesh (for exact free-surface level $y_{\text{int}}(V_w)$, internal
-  water CoM $\mathbf{x}_w(V_w, \text{tilt})$, and free-surface inertia $I_{FS}$), current water volume $V_w$, trapped
-  air mass $m_{\text{air}}$, and list of real **openings**:
+- Every `Compartment` stores its internal volume mesh and, compiled from it at build time, **sounding tables**
+  (pre-validation 2026-12-12) giving free-surface level $y_{\text{int}}$, internal water CoM $\mathbf{x}_w$ and
+  free-surface inertia $I_{FS}$ against volume, heel and trim, as real ships carry. Looking them up costs about 1–3 µs
+  for 24 compartments; bisection with clipping each step would cost 360–1,440 µs, and warm-started Newton 24–144 µs. It
+  also stores the current water volume $V_w$, trapped air mass $m_{\text{air}}$, and list of real **openings**:
   - placed doors, hatches and opening windows (effective open area $A_{\text{eff}}$ read live from hinge angle / seal state!);
   - `through_hull` fittings / seacocks (open area when seacock open or hose disconnected / fitting corroded!);
   - **structural breach holes** created dynamically by `kn-structure` impact / slamming / grounding damage (sized by
@@ -381,7 +451,17 @@ At build/re-split time, `kn-flood` partitions the interior of any closed hull/su
 
 ### 6.2 Orifice flow, trapped air and free-surface capsize
 
-At **60 Hz** (every 4th physics step, coupled to `kn-net-fluid` bilge pumps):
+**Flooding is a `kn-net-fluid` network** (pre-validation 2026-12-12): compartments are tanks with capacitance from
+their sounding tables, openings and breaches are orifices with the laminar–turbulent regularisation the network
+solver already has, and bilge pumps and through-hulls are already in that network. That gives an implicit, conserving
+and chatter-free solve on the existing solver, removes a second orifice-flow implementation from `kn-flood`, and keeps
+each ship's flooding its own network component (`decisions.md` §16). `kn-flood` keeps geometry, openings, sounding
+tables, the free-surface centre of mass and slosh. The first design's explicit Torricelli step at 60 Hz conserved mass
+but **reversed the flow every step** once two compartments equalised (21 µm through a door), which flow view and sound
+read; if the network is not used, the minimum is the **exact pairwise square-root step**, which equalised the door case
+in 2.575 s with no reversal.
+
+At **60 Hz** (every 4th physics step), the laws the network carries:
 1. **Torricelli / Bernoulli inflow & outflow** across each opening of area $A_o$ at elevation $z_o$ (discharge
    coefficient $C_d \approx 0.62$ for sharp breaches/hatches, Ruponen 2007):
    - Total head difference: $\Delta H = (y_{\text{out}} + \frac{p_{\text{out}} - p_{\text{atm}}}{\rho_w g}) - (y_{\text{in}} + \frac{p_{\text{in}} - p_{\text{atm}}}{\rho_w g})$.
@@ -389,13 +469,25 @@ At **60 Hz** (every 4th physics step, coupled to `kn-net-fluid` bilge pumps):
    - Partially submerged (weir flow over a hatch coaming or sill): Kindsvater–Carter / rectangular weir
      $Q = \frac{2}{3} C_d b_o \sqrt{2 g} \, h_{\text{crest}}^{3/2}$.
 2. **Trapped air pocket:** If a compartment has no vent above $y_{\text{int}}$, rising water compresses the trapped air
-   polytropically ($p_{\text{air}} V_{\text{air}}^{1.2} = \text{const}$), slowing flooding until air escapes through an
-   upper vent or bulkhead failure (Ruponen et al. 2013).
+   polytropically ($p_{\text{air}} V_{\text{air}}^{n} = \text{const}$), slowing flooding until air escapes through an
+   upper vent or bulkhead failure (Ruponen et al. 2013). Slow flooding is **isothermal, `n = 1`**, rising toward 1.4 for
+   fast compression; the first design's fixed `n = 1.2` overstated the air's resistance (an unvented hold settled at
+   0.148 m against 0.177 m isothermal; both stop flooding at 9.8 kPa of overpressure, as they should).
 3. **Free-surface effect & payload coupling:**
    Internal water volume $V_w$ updates the hull rigid body's dynamic payload via `World::set_body_payload` (exact mass
-   $\rho_w V_w$, shifted CoM $\mathbf{x}_w$ as water pools to the low side on a list/heel, and reduced roll stability
-   by free-surface moment $\rho_w g I_{FS} \sin\phi$!). Water sloshing lags body roll with first-order slosh time
-   constant $\tau_{\text{slosh}} \approx 0.4 \sqrt{B_c / g}$ (damped harmonic tilt angle of the internal free surface).
+   $\rho_w V_w$, with the momentum exchange $\dot m (v_{in} - v)$ applied as water enters, and the CoM
+   $\mathbf{x}_w$ shifted as water pools to the low side on a list/heel). **The shifted centre of mass is the
+   free-surface moment** — $\rho g V_w \cdot (I_{FS} \tan\phi / V_w)$ — and works at large angles too; the first
+   design's extra term $\rho_w g I_{FS} \sin\phi$ on top counted it twice and made GM **23 % too low** in the test case
+   (0.484 m against the true 0.628 m), so it is removed (pre-validation 2026-12-12).
+   - **Slosh is a resonance, not a lag.** The first design's lag $\tau = 0.4\sqrt{B/g}$ (0.18–0.26 s) misses that real
+     first sloshing modes of 2–4 m tanks have periods of 2.4–4.7 s, $\omega_1^2 = (\pi g / B) \tanh(\pi h / B)$
+     (Abramson 1966). In the prototype a barge rolling at 4.05 s tilted a 4 m tank's free surface **2.7×** the roll
+     angle; the lag gave 0.93×. That resonance is how real flooded ships capsize and how anti-roll tanks work. Each
+     compartment's first mode is a **damped oscillator**: a pendulum-equivalent mass with its height and length from
+     the tank's geometry and fill (Graham & Rodriguez 1952; Ibrahim 2005), whose position moves the payload CoM.
+   - A breach in a wall-sided hull has a constant head: inside and outside levels rise together, so inflow stays
+     constant (21.4 L/s in the test) until the deck edge submerges; the 60 Hz step timed the sinking to 0.002 %.
    - **Result:** An undivided wide cargo hold floods and capsizes rapidly from free-surface loss of $GM$, whereas a
      properly bulkhead-subdivided hull survives a single-compartment breach while its electric `pump_liquid` bilge pump
      (wired to a battery and `through_hull` discharge!) fights the leak!
@@ -439,14 +531,18 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
 - **`Compartment`:** `160 B` per watertight compartment + opening indices.
 - **Implicit coupling at 240 Hz (`kn-couple-air-water`):**
   - $\mathbf{M}_A(\infty)$ enters `kn-physics` implicitly via `AddedInertia` (zero explicit added-mass instability!).
-  - Hydrostatic restoring stiffness ($K_{\text{heave}} = \rho_w g A_{wp}$, $K_{\text{roll}} = \rho_w g \nabla GM_T$)
-    and viscous/radiation/planing velocity tangents enter via `BodyDamping` (`F(v) = F_0 - C (v - v_0)`), ensuring tiny
-    light buoys/debris ($1\text{ kg}$ crate on dense $1\,025\text{ kg/m}^3$ water) never bounce or explode at 240 Hz!
+  - **Hydrostatic restoring is explicit**: it is not stiff at 240 Hz ($\omega h \le \sqrt{g/T}\,h$: 0.013 at 1 m of
+    draft, 0.13 at 1 cm; pre-validation 2026-12-12). The viscous, radiation and planing velocity tangents' **symmetric
+    positive part** enters via `BodyDamping` folded into the articulated inertia (`air-water.md` §2.2); quadratic drag
+    on a light, wide body is the stiff term ($c h / m$ = 21 for a 1 kg, 0.5 m² plate at 5 m/s, which diverged in 2
+    explicit steps and was stable implicitly).
   - Marine propeller and waterjet impeller shaft torques couple implicitly via `Drive::Torque`.
 - **Estimated CPU cost (Apple M4, 10 threads, 240 Hz = 4 steps/frame):**
-  - Ocean 2-band IFFT (60 Hz): **`0.07 ms/frame`**.
+  - Ocean 2-band IFFT (60 Hz): **0.06–0.45 ms/frame** of wall time (estimate, §1.2; the first figure was 0.07 ms).
   - **100 boats in a storm** (100 × 128-tri hulls + Cummins + ITTC/Savitsky + 150 props/rudders + 100 Kelvin wakes):
-    `~0.65 ms/step` → **`2.60 ms/frame`** (inside AW1's `3.5 ms` air-and-water budget in `air-water.md` §5).
+    estimated **5–31 µs a boat a step**, so 0.42–2.4 ms a frame of wall time at full detail and **0.07–0.33 ms with LOD**
+    (10 at full detail, 90 at LOD1, 60 Hz, 32 triangles). The boats' engines and drivetrains (24–142 ms) are not in
+    this figure (`air-water.md` §5.2).
   - **100,000-part ship** (1 merged 512-tri outer `HydroMesh` + 24 watertight compartments + 4 props + 2 rudders):
     `~0.08 ms/step` → **`0.32 ms/frame`**!
 
@@ -458,7 +554,7 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
 
 | ID | Test case | Inputs | Expected values | Source | Tolerance | Tier |
 | --- | --- | --- | --- | --- | --- | --- |
-| **HYDW-01** | **Archimedes draft & metacentric righting moment** | $10 \times 4 \times 2\text{ m}$ box barge, $m = 40\,000\text{ kg}$, $KG = 1.10\text{ m}$, $\rho_w = 1\,025\text{ kg/m}^3$ | Draft $T = 0.97561\text{ m}$; $KB = 0.4878\text{ m}$, $BM = 1.3667\text{ m}$, $GM = 0.7545\text{ m}$; at $\phi = 5^\circ$, $M_R = 25\,795\text{ N}\cdot\text{m}$ | Rawson & Tupper (2001) ch. 4 | `≤ 0.1%` draft & $M_R$ | **CI** |
+| **HYDW-01** | **Archimedes draft & metacentric righting moment** | $10 \times 4 \times 2\text{ m}$ box barge, $m = 40\,000\text{ kg}$, $KG = 1.10\text{ m}$, $\rho_w = 1\,025\text{ kg/m}^3$ | Draft $T = 0.97561\text{ m}$; $KB = 0.4878\text{ m}$, $BM = 1.3667\text{ m}$, $GM = 0.7545\text{ m}$; at $\phi = 5^\circ$, $M_R = 25\,973\text{ N}\cdot\text{m}$ (wall-sided $\Delta g \sin\phi (GM + \frac{1}{2} BM \tan^2\phi)$, $g = 9.80665$; the first value, 25,795 N·m, was the small-angle $\Delta g\, GM \sin\phi$, 0.69 % low) | Rawson & Tupper (2001) ch. 4 | `≤ 0.1%` draft & $M_R$ | **CI** |
 | **HYDW-02** | **JONSWAP / PM spectrum Parseval variance & dispersion** | $U_{10} = 15\text{ m/s}$, $F = 100\text{ km}$, $\gamma = 3.3$, deep & $h = 8\text{ m}$ | Discrete 2D IFFT $\text{Var}(\eta) = m_0 = (H_s/4)^2$; phase speed $c = \omega/k$ matches $\sqrt{(g/k)\tanh(k h)}$; shallow wave clipped at $0.78 h$ | Hasselmann et al. (1973); DNV-RP-C205 | `≤ 1e-6` Parseval; `≤ 0.1%` dispersion | **CI** |
 | **HYDW-03** | **Added mass & heave natural period** | Floating cylinder/box ($m = 10\text{ t}$, $m_{A,33} = 12\text{ t} > m$) dropped $0.5\text{ m}$ into calm water | Stable with zero oscillation blow-up; damped heave period $T_3 = 2\pi\sqrt{(m + m_{A,33}) / (\rho_w g A_{wp})}$ matches Cummins decay | Newman (1977) ch. 6; Fossen (2011) §5.1 | `≤ 3%` period; strictly stable | **CI** |
 | **HYDW-04** | **ITTC 1957 hull friction & displacement hump** | $L_{WL} = 12\text{ m}$, $S_w = 35\text{ m}^2$, $V = 6\text{ m/s}$, $\nu_w = 1.188\times 10^{-6}\text{ m}^2/\text{s}$; sweep $Fn \in [0.1, 0.55]$ | $Re = 6.061\times 10^7$, $C_F = 0.002243$, $R_F = 1\,448.4\text{ N}$; $R_W$ rises sharply past $Fn = 0.40$ | ITTC (1957); Holtrop & Mennen (1982) | `≤ 0.1%` $R_F$; hump shape | **CI** |
@@ -466,6 +562,11 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
 | **HYDW-06** | **Wagner slamming pressure vs deadrise** | Wedge hull dropping at $v_n = 4.0\text{ m/s}$ with $\beta = 10^\circ$ vs $\beta = 25^\circ$ | Peak slamming pressure matches Wagner $\frac{1}{2}\rho_w (\pi^2 / (4\tan^2\beta)) v_n^2$; $10^\circ$ exceeds $25^\circ$ by $\approx 7\times$ | Wagner (1932); Faltinsen (2005) §9.3 | `≤ 2%` vs Wagner | **CI** |
 | **HYDW-07** | **Wageningen B4-70 propeller, cavitation & waterjet** | B4-70 ($P/D = 1.0, D = 0.6\text{ m}$) at $J = 0.0, 0.4, 0.8$; waterjet $D = 0.25\text{ m}$ at $V = 12\text{ m/s}$ | $K_T, K_Q, \eta_0$ match Bernitsas (1981) polynomials; thrust drops past Burrill cavitation line; waterjet thrust matches $\dot{m}(v_j - V)$ | Bernitsas et al. (1981); Burrill (1943); Carlton (2018) | `≤ 0.5%` B-series; `≤ 2%` waterjet | **CI** |
 | **HYDW-08** | **Compartment flooding & free-surface capsize** | $10 \times 4\text{ m}$ barge with $0.10\text{ m}$ circular breach at $h = 1.0\text{ m}$ (undivided vs 3 bulkheads) | Initial inflow $Q = 21.56\text{ L/s}$; undivided hold loses $GM$ and heels/capsizes; 3-bulkhead twin survives with positive $GM$ | Ruponen (2007); Rawson & Tupper ch. 5 | `≤ 1%` initial $Q$; survival split | **CI** |
+| **HYDW-08b** | **Slosh resonance and single-counted free surface** | A wide 4 m tank, half full, rolled at its slosh period | Free-surface tilt amplification; GM reduction | Modal reference or Abramson (1966) experiments | Amplification 2–3×; GM reduced by $I_{FS}/\nabla$ once, `±1%` | **CI** |
+| **HYDW-08c** | **Equalisation through a door** | Two compartments joined by a door | Flow sign after equalising; equalisation time | Exact square-root law | No sign reversal; time within 2 % | **CI** |
+| **HYDW-11** | **Light plate entering water** | 1 kg, 0.5 m² plate dropped flat at 5 m/s | Stability, energy | — | Stable; no energy gain | **CI** |
+| **HYDW-12** | **Ocean FFT determinism and cost** | Two-band 64 × 64 ocean at 60 Hz | Hash at 1 and 10 threads; wall time | — | Bit-identical; measured before the budget is set | **CI** |
+| **RO-1 … RO-8** | **Run-off and erosion** (§2.4) | RO-1 ledgers exact over a 1 h storm (water and every soil kind, 0 units); RO-2 dam break on a dry bed against Ritter's solution (front speed `2√(g h₀)`); RO-3 Manning normal depth on a 2 % plane; RO-4 a 30 % chute with no negative depth and `Fr ≤ 1`; RO-5 incision rate against a published rill-flume measurement for one soil (e.g. Elliot et al. 1989 WEPP data); RO-6 1 against 10 threads; RO-7 a pit filling to a level pool and spilling; RO-8 a 50 × 50 m site in a cloudburst | Ritter (1892); Manning; WEPP | RO-1 exact; RO-2 5 %; RO-3 1 %; RO-4 held; RO-5 ±30 %; RO-6 bit-identical; RO-7 no oscillation, volume exact; RO-8 ≤ 0.16 ms wall | **CI** |
 | **HYDW-09** | **Kelvin wake interaction between two boats** | Fast boat ($10\text{ m/s}$) passing $15\text{ m}$ abeam of stationary $5\text{ m}$ skiff | Wake arrives at exact cusp angle $19.47^\circ$ and excites measurable roll/heave on skiff with zero self-wake force | Newman (1977) §6.19 | `±2°` cusp; non-zero roll | **CI** |
 | **HYDW-10** | **Wading river & engine hydrolock** | 4×4 pickup fording $1.2\text{ m}$ deep river ($2\text{ m/s}$ current): stock intake ($0.9\text{ m}$) vs snorkel ($2.1\text{ m}$) | Stock intake ingests water and hydrolocks engine within $1\text{ s}$; snorkel pickup crosses cleanly with buoyancy-reduced tyre grip | Torricelli + engine clearance-volume buckling | Exact pass/fail + load drop | **Gate** |
 
@@ -518,3 +619,35 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
 - Tessendorf, J. (2001). Simulating ocean water. *SIGGRAPH Course Notes*.
 - von Kármán, T. (1929). The impact on seaplane floats during landing. *NACA TN-321*.
 - Wagner, H. (1932). Über Stoß- und Gleitvorgänge an der Oberfläche von Flüssigkeiten. *ZAMM*, 12(4), 193–215.
+- Abramson, H. N. (ed.) (1966). *The Dynamic Behavior of Liquids in Moving Containers*. NASA SP-106.
+- Bates, P. D., Horritt, M. S., & Fewtrell, T. J. (2010). A simple inertial formulation of the shallow water equations for efficient two-dimensional flood inundation modelling. *Journal of Hydrology*, 387, 33–45.
+- de Almeida, G. A. M., Bates, P., Freer, J. E., & Souvignet, M. (2012). Improving the stability of a simple formulation of the shallow water equations for 2-D flood modeling. *Water Resources Research*, 48, W05528.
+- de Almeida, G. A. M., & Bates, P. (2013). Applicability of the local inertial approximation of the shallow water equations to flood modeling. *Water Resources Research*, 49, 4833–4844.
+- Elliot, W. J., et al. (1989). *A Compendium of Soil Erodibility Data from WEPP Cropland Soil Field Erodibility Experiments 1987 & 88*. NSERL Report 3.
+- Flanagan, D. C., & Nearing, M. A. (eds.) (1995). *USDA Water Erosion Prediction Project: Hillslope Profile and Watershed Model Documentation*. NSERL Report 10.
+- Graham, E. W., & Rodriguez, A. M. (1952). The characteristics of fuel motion which affect airplane dynamics. *Journal of Applied Mechanics*, 19, 381–388.
+- Ibrahim, R. A. (2005). *Liquid Sloshing Dynamics*. Cambridge University Press.
+- Kurganov, A., & Petrova, G. (2007). A second-order well-balanced positivity preserving central-upwind scheme for the Saint-Venant system. *Communications in Mathematical Sciences*, 5(1), 133–160.
+- Nearing, M. A., Foster, G. R., Lane, L. J., & Finkner, S. C. (1989). A process-based soil erosion model for USDA-Water Erosion Prediction Project technology. *Transactions of the ASAE*, 32(5), 1587–1593.
+- Roelvink, J. A. (2006). Coastal morphodynamic evolution techniques. *Coastal Engineering*, 53, 277–287.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, corrections 13–19 and 23–25). Costs are that
+report's estimates priced against the core's measured costs; prototype results are against closed forms or fine-step
+references; none is measured in the real core.
+- §1.2: the ocean needs 14 transforms at 40–160 µs each in deterministic scalar f64, 0.06–0.45 ms wall, not 0.07 ms;
+  measure first (correction 13); HYDW-12.
+- §9.1 HYDW-01: the expected 5° moment is 25,973 N·m (correction 14).
+- §6.2: the double-counted free-surface moment removed (correction 15); slosh as a damped first-mode oscillator
+  (correction 16); flooding on `kn-net-fluid`, or at least the exact pairwise square-root step (correction 17); trapped
+  air isothermal for slow flooding (correction 18); HYDW-08b, -08c, -11.
+- §6.1: sounding tables per compartment (correction 19).
+- §2.2, §2.4 (new): run-time surface water and erosion in `kn-water-surface` `runoff/`, driven by `kn-couple-terrain`;
+  level pools lift the 255 mm cap; RO-1 to RO-8; time skips carve no new creeks, the parent's default for the owner to
+  confirm (correction 23; the budget row belongs in `consistency.md` §3.1, outside this scope).
+- §2.1: river reaches hand over to the run-off grid and are re-traced when their outlet moves (correction 24).
+- §3.2, §4.4: wake and wave sampling at 9 probes per hull, never per vertex (correction 25).
+- §8: hydrostatic restoring explicit; the boat-fleet cost re-estimated.
