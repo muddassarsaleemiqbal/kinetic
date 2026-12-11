@@ -28,9 +28,11 @@ impl World {
         if self.trees.par_iter().with_min_len(TREE_CHUNK * 4).any(|t| t.asleep) {
             // A tree woken here has its contacts already: a sleeping body keeps its pairs with the ground and with
             // other sleepers (`kn-contact`, `Broad::pairs`), and the island it wakes with is joined through them.
+            let asleep: Vec<bool> = self.trees.par_iter().with_min_len(TREE_CHUNK * 4).map(|t| t.asleep).collect();
             phase("wake", || {
                 phase("wake.touched", || self.wake_touched());
                 phase("wake.islands", || self.wake_islands());
+                phase("wake.forget", || self.forget_walls(&asleep));
             });
         }
         phase("plan", || {
@@ -340,6 +342,38 @@ impl World {
             self.lone.resident = false;
         }
         self.trees_counted = self.trees.len();
+    }
+
+    /// Drops the kept impulses of every contact between a tree just woken and one that was awake (`asleep`: each
+    /// tree's sleep before the wake). The awake side was solved against the sleeping one as against a wall
+    /// (`Side::Still`): a pair met slower than any wake has no impulse yet and joins no island, so a heavy body that
+    /// came to rest on a sleeping light one built its weight and friction against an immovable side. That is no warm
+    /// start once both move: a fuzzed pile's 1.6 g foam box, woken under a body with 5.6 kN of friction kept against
+    /// it, left at 1,838 m/s. A sleeper's contacts with the ground and with other sleepers were solved with both sides
+    /// as they were, and keep theirs.
+    fn forget_walls(&mut self, asleep: &[bool]) {
+        let was = |t: Option<usize>| t.and_then(|t| asleep.get(t).copied());
+        let now = |t: Option<usize>| t.and_then(|t| self.trees.get(t)).is_some_and(|t| !t.asleep);
+        let walls: Vec<(usize, usize)> = self
+            .contacts
+            .pairs()
+            .iter()
+            .filter(|pair| {
+                let (ta, tb) = (self.now(pair.a).tree, self.now(pair.b).tree);
+                let woken = |t: Option<usize>| was(t) == Some(true) && now(t);
+                let awake = |t: Option<usize>| was(t) == Some(false);
+                (woken(ta) && awake(tb)) || (woken(tb) && awake(ta))
+            })
+            .map(|pair| (pair.start(), self.contacts.points_of(pair).len()))
+            .collect();
+        for (start, n) in walls {
+            for p in self.contacts.points_mut().iter_mut().skip(start).take(n) {
+                p.lambda_n = 0.0;
+                p.lambda_t = [0.0; 2];
+                p.held_n = 0.0;
+                p.held_t = [0.0; 2];
+            }
+        }
     }
 
     /// Wakes every tree whose island has an awake tree; whether it woke any.

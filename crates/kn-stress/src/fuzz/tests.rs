@@ -12,3 +12,12 @@ fn the_coupled_seeds_of_issue_70_hold() {
         assert!(outcome.is_ok(), "seed {seed}: {:?}", outcome.err());
     }
 }
+
+/// A pile's 1.6 g foam box asleep under a heavy body that met it slower than any wake: with no impulse yet, the pair
+/// joined no island, and the heavy body was solved against the sleeping box as against a wall, 5.6 kN of friction
+/// kept on one point. Woken the next step with that as its warm start, the box left at 1,838 m/s.
+#[test]
+fn a_box_woken_under_a_body_solved_against_it_is_not_flung() {
+    let outcome = super::run(301_389, false);
+    assert!(outcome.is_ok(), "{:?}", outcome.err());
+}
