@@ -22,9 +22,9 @@ fluid volume, wear and damage history:
 | --- | --- | --- | --- | --- |
 | **Terrain** (`terrain.md`) | `0.125 m` fine patches (allocated on deformation), lazy loose blocks, McKyes/Culmann digging | `0.125 m` fine patches for active earthmovers; **Macro LOD 0 (`2 m`)** read-only for cruising traffic (zero fine-patch allocation!) | **Macro LOD 0/1 (`2 m / 8 m`)** bilinear elevation + baked fine deltas (`≥ 5 cm` cuts/trenches visible!) + **one lumped Bekker sample per wheel on the macro soil state**, so a far truck in a muddy field still sinks and slips (rigid macro terrain would be *different*, not simpler) | Route-spline elevation & grade profile $s \mapsto (y(s), \theta_{\text{grade}}(s))$ (zero terrain queries) |
 | **Tyres** (`tyres.md`) | 9–16 sample `PatchQuery` enveloping + full anisotropic brush + 3-node thermal + gas law + Bekker rutting | **Single-centre `PatchQuery`** + brush model + 1-node lumped tread/carcass temp + exact gas law & wear | **1D longitudinal/lateral lumped cornering/traction** (exact $C_\kappa, C_\alpha$ & rolling resistance $C_{rr}(p, T)$ from tyre's real parameters) on `ReducedWheelStrut` | Steady rolling resistance $F_{rr} = C_{rr} M g \cos\theta$ + wear $\Delta h_{\text{tread}} = k_w F_x \Delta s$ |
-| **Tracks** (`tracks.md`) | Real sprocket/idler/rollers + 16–20 NTVPM road-wheel stations + Dahl–Janosi–Wong shear + de-tracking | **6 lumped stations/side** + Dahl–Janosi–Wong shear + exact track tension & recoil | **Single rigid band/side** (Wong net drawbar pull & skid-steer moment) on 1 undercarriage body | Steady track rolling resistance + pin-bush pitch elongation $\propto \Delta s$ |
+| **Tracks** (`tracks.md`) | **Real links on real rollers** (each link a body on its pins, sprocket, idler and rollers in contact; Janosi–Hanamoto grouser shear; de-tracking), 1.6–4 P-ms a frame a machine, counted in the traction row (`consistency.md` §3.1) | **The analytic belt:** real sprocket/idler/rollers + 16–20 NTVPM road-wheel stations + Dahl–Janosi–Wong shear + exact track tension & recoil (validated against LOD0 by TR-07) | **Single rigid band/side** (Wong net drawbar pull & skid-steer moment) on 1 undercarriage body | Steady track rolling resistance + pin-bush pitch elongation $\propto \Delta s$ |
 | **Rail** (`rail.md`) | 1D S1002 two-point flange LUT + Hertz ellipse + Polach creep + Nadal derailment + coupler slack | **Single-point Polach creep** + Nadal `Y/Q` guard + bogie-lumped couplers | **1D constrained track-spline dynamics** per consist (real Davis resistance $A + Bv + Cv^2$, grade $Mg\sin\theta$, curve resistance, real tractive/braking effort, signal blocks) | Route-graph block schedule + real Davis energy/fuel/kWh integration |
-| **Engines** (`machines-engines.md`) | Hybrid **MVEM + crank-angle firing-pulse** & piston inertia kernel + VGT turbo + Woschni + knock + smoke | **Pure MVEM** (crank-angle pulse kernel disabled; exact cycle-averaged IMEP, air/fuel/turbo/EGR/smoke conserved!) | **Quasi-steady MVEM map** (derived at compile time from the engine's exact bore/stroke/turbo/Chen–Flynn parameters — never hand-tuned!) + exact BSFC fuel burn $\dot{m}_f$ | Exact operating-point $(\omega, \tau) \to \dot{m}_f$ from vehicle's compiled MVEM map + oil/filter hours |
+| **Engines** (`machines-engines.md`) | **MVEM air path + event-resolved per-cylinder cycle** driving the crank-angle torque and exhaust-pulse kernel + VGT turbo + Woschni + knock + smoke | **Pure MVEM** (the event-resolved per-cylinder cycle and its crank-angle kernel dropped; exact cycle-averaged IMEP, air/fuel/turbo/EGR/smoke conserved!) | **Quasi-steady MVEM map** (derived at compile time from the engine's exact bore/stroke/turbo/Chen–Flynn parameters — never hand-tuned!) + exact BSFC fuel burn $\dot{m}_f$ | Exact operating-point $(\omega, \tau) \to \dot{m}_f$ from vehicle's compiled MVEM map + oil/filter hours |
 | **Electric machines** (`machines-electric.md`) | Multi-reactance sync gen + AVR + sequence induction + `d–q` PMSM FOC + 3-node thermal | **Steady Steinmetz / average-value inverter** + exact droop/COI frequency on grid-tied gensets | **Efficiency-surface Norton equivalent** (`lod-networks.md` §4) conserving exact electrical/mechanical power & Joule loss | Net power balance $P_{\text{elec}} = P_{\text{mech}} / \eta(\omega, \tau)$ |
 | **Drivetrain** (`machines-drivetrain.md`) | Active-set LDLᵀ clutches, Kotwicki converters, full shaft compliance/backlash & gear trees | Idle PTO/auxiliary shafts locked; active clutch & converter exact | **Lumped gear-ratio scalar transmission** (real placed ratios $r_g$, real mechanical efficiency $\eta_g$, automatic shift schedule from controller/driver) | Effective gear ratio $r_g(v, \text{grade})$ feeding MVEM engine speed $\omega_e = r_g v / r_e$ |
 | **Energy storage** (`machines-storage.md`) | Cell-by-cell 2-RC Thevenin + KiBaM + BMS balancing + NASA SP-106 modal fuel slosh | **Pack-lumped 2-RC Thevenin** (exact ZOH) + cell-delta snapshot retained; slosh damped to static CoM shift | **Exact Coulomb/energy integrator** (ZOH 2-RC + KiBaM + fuel mass $m_f$); tank slosh off (`CoM` still shifts with fuel burn!) | Closed-form Coulomb/fuel balance + Arrhenius calendar ageing |
@@ -39,11 +39,12 @@ fluid volume, wear and damage history:
 
 ## 2. Detailed reduced models for key subsystems
 
-### 2.1 Engines: Hybrid MVEM → Pure MVEM → Compiled Quasi-Steady Map (`machines-engines.md`)
+### 2.1 Engines: MVEM + event-resolved cycle → Pure MVEM → Compiled Quasi-Steady Map (`machines-engines.md`)
 
 `kn-engine` already separates its physics cleanly into a **Mean-Value Engine Model (MVEM)** (Hendricks & Sorenson 1990,
-*SAE 900616*; Guzzella & Onder 2010) and an additive **crank-angle firing-pulse & reciprocating-inertia kernel**:
-- **LOD0 → LOD1:** Simply switches off the crank-angle pulse kernel (`crank_pulses = false`). Mean torque $\bar{\tau}$,
+*SAE 900616*; Guzzella & Onder 2010) for the air path and an **event-resolved per-cylinder cycle** that drives the
+crank-angle torque, exhaust-pulse and reciprocating-inertia kernel (`machines-engines.md` §1):
+- **LOD0 → LOD1:** Drops the per-cylinder cycle and its crank-angle kernel (`crank_pulses = false`). Mean torque $\bar{\tau}$,
   air mass flow $\dot{m}_a$, turbocharger shaft speed $\omega_{\text{tc}}$, boost pressure $p_2$, equivalence ratio
   $\lambda$, Hiroyasu soot $\dot{m}_{\text{soot}}$, Woschni heat rejection $\dot{Q}_{\text{wall}}$, fuel burn
   $\dot{m}_f$, and ISO 8528-5 governor state remain **100% identical**! The engine model's own arithmetic drops from
@@ -67,7 +68,7 @@ item's cost is its engine, shaft links, driveline rows, network ports and engine
 oil, heat: about 70 elements), not its engine model. In µs of P-core work averaged per 240 Hz step, one substep,
 estimates priced against the core's measured link, row, port and element costs, none measured in the real core:
 
-| Item | LOD0, networks at 240 Hz | LOD0, slow networks at 60 Hz | LOD1 (about 40 % of the slow-network LOD0) | LOD2 |
+| Item | LOD0, networks at 240 Hz | LOD0, slow networks at 60 Hz | LOD1 (about 40 % of the slow-network LOD0, machine items alone; `lod.md` §2's 0.30–0.38 × is the whole vehicle) | LOD2 |
 | --- | ---: | ---: | ---: | --- |
 | Pickup (14 DOFs, 18 rows) | 41–115 | 35–101 | about 14–40 | from the bench |
 | 5-axle crane (30 DOFs, 36 rows) | 117–339 | 109–321 | about 44–128 | from the bench |
@@ -203,7 +204,7 @@ populated cleanly across **all** simulation tiers so the renderer and audio engi
 | **Flow view (`PLAN.md` §14.3–14.4a)** | Exact per-cable $I, V$, per-hose $Q, p$ | Reconstructed interior branch flows (note: **activating Flow View on a vehicle immediately pins it to LOD0!**) | Pin-to-LOD0 triggered on inspection; uninspected distant vehicles render aggregate power/heat glow from per-system aggregate power (electrical, fluids, gases, heat, mechanical) in this snapshot, as `flow-view.md` §5 asks | Not visible at LOD3 distance |
 | **Exhaust smoke (`PLAN.md` §21.2a)** | Exact per-cylinder/MVEM $(\dot{m}_{\text{exh}}, \dot{m}_{\text{soot}}, T)$ | Exact pure-MVEM $(\dot{m}_{\text{exh}}, \dot{m}_{\text{soot}}, T)$ | Compiled MVEM-map + 1st-order turbo lag $\dot{m}_{\text{soot}}$ (distant trucks climbing hills still puff real black smoke!) | Off beyond `1,500 m` |
 | **Lamps & night lighting** | Exact `kn-net` lamp filament current & $T$ | Exact boundary/Kron lamp current | Ward equivalent active-lighting bus power (real headlamp beam from real battery/alternator!) | Road headlight billboard proxy from battery/switch state |
-| **Audio synthesis (`PLAN.md` §22.1)** | Per-cylinder firing table, turbo, hydraulic hiss, tyre scrub, suspension knock | Pure-MVEM fundamental/harmonic engine synth + tyres + hydraulics | Distance-attenuated (`ISO 9613-1` air absorption) engine RPM/load bed + tyre roll + Doppler | Silent (`> 1,500 m`, below audible noise floor; jet aircraft/train horns promote audio proxy) |
+| **Audio synthesis (`PLAN.md` §22.1)** | Per-cylinder firing table, turbo, hydraulic hiss, tyre scrub, suspension knock | Pure-MVEM engine synth + tyres + hydraulics; an audible LOD1 engine is still rendered at E-A with its firing from the audio clock at its own layout's angles (`sound-engines.md` §6); an engine with an active misfire or knock fault is held at LOD0 (`ACTIVE_TRANSIENT_FAULT`), so its events are the simulation's | Distance-attenuated (`ISO 9613-1` air absorption) engine RPM/load bed + tyre roll + Doppler | Silent (`> 1,500 m`, below audible noise floor; jet aircraft/train horns promote audio proxy) |
 
 **Cross-fade & continuity guarantee:** Because `ReducedWheelStrut.z_stroke`, `spin_angle`, `steer_angle` and Hermite
 chassis pose match the LOD1/LOD0 poses within `< 1 mm` and `< 0.5°`, switching simulation LOD behind a visual mesh
@@ -295,3 +296,8 @@ Cross-cutting follow-up (2026-12-12): the engine's LOD1 saving restated (the MVE
 machine's cost; LOD1 is about 40 % of full detail) and a whole-machine cost table per tier added, with links, rows,
 ports and networks included (§2.1; `prevalidate-machines.md` correction 19). Terrain correction 15 (far vehicles on
 the macro soil state) was already applied above.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`, `docs/decisions.md` §27): tracks at LOD0 are
+real links on rollers, the analytic belt is LOD1 and one band a side LOD2, with the link chain's cost in the traction
+row (C3); the engine's LOD0 named as the event-resolved per-cylinder cycle, which LOD1 drops (S4); the 40 % base
+stated against `lod.md`'s (N4); sound's firing at LOD1 and the fault pin stated (N7).

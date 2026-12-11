@@ -301,8 +301,9 @@ crates below it in its own group; the groups it may use are in §1.2.
 | Self-collision filtering inside one tree | `kn-contact`, `kn-physics`; `person.md` §2.2 | the person (forearm–thigh, hand–torso); articulated machines | **new**: a short pair list, or limits only |
 | Per-body push-out cap and per-pair materials | `kn-contact`; `person.md` §2.2 | boot rubber on wet steel or ice; every contact pair | **new**: today there is one global push-out and friction per material |
 | Sleep with drives at rest | `kn-physics`; `person.md` §2.2 | a person standing still, idle machines with held drives | **new**: today a joint drive keeps its island awake forever; a drive whose target has not changed and whose island is still may sleep |
-| `PatchQuery` / `PatchSample` / `PatchCommit` | `kn-terrain-contact`; `terrain.md` §6 | tyres, tracks, rail ballast, boots (`kn-person-balance`), tools | `PatchSample` gains `surface_temp: Kelvin` and `deck_velocity` (requested by `tyres-tracks-rail.md` §10 Q2, Q5); its `water_depth` is **composed by `kn-couple-terrain`**: weather's Gallaway film on paved cells, terrain's puddles on soil, `Submerged` where `WaterSample` shows open water |
+| `PatchQuery` / `PatchSample` / `PatchCommit` | `kn-terrain-contact`; `terrain.md` §6 | tyres, tracks, rail ballast, boots (`kn-person-balance`), tools | `PatchSample` gains `surface_temp: Kelvin` and `deck_velocity` (requested by `tyres-tracks-rail.md` §10 Q2, Q5); its `water_depth` is **composed by `kn-couple-terrain`**, in this order: open water (`Submerged` where `WaterSample` shows it), then `runoff/`'s depth on active patches, then terrain's puddle on soil elsewhere, then weather's Gallaway film on paved cells |
 | `WaterSample` | `kn-water-surface`; `air-water-hydro.md` §2 | hydro, flood, engine intakes, person wading, terrain (open water) | **`kn-couple-air-water` samples it at engine intake mouths** and feeds `kn-engine` ingestion (was claimed by both `kn-hydro` and machines) |
+| Surface water on active patches (`runoff/`) | `kn-water-surface`; `air-water-hydro.md` §2.2, §2.4 | driven by `kn-couple-terrain`; `PatchSample.water_depth`, tyres (through terrain's cached byte), boots, erosion | **owns the water depth on active fine patches** (about 50 × 50 m around active digs and the player, 30 Hz) and level pools in dug basins; terrain's `puddle_depth_mm` there is only a cache for tyres. Elsewhere terrain owns soil moisture and puddles (decisions §27) |
 | `AtmoQuery` → `AtmoSample` (`sample_atmo`) | `kn-atmo`; `air-water-atmosphere.md` §2 | aero, engines (ambient at the intake mouth), weather, sound, person comfort | `terrain_y` always filled by the caller; weather adds its offsets inside `kn-atmo`'s inputs |
 | `NortonEquivalent` (the Norton handoff) | `kn-net-core`; `machines.md` §3, `lod-networks.md` §4 | `kn-couple-machines` (machine ↔ grid), `kn-lod-net` `extract_norton_at` | one struct for DC, AC phasor, hydraulic and thermal ports |
 | Flow-view running totals (`commit()` counters) | each solver; `flow-view-runtime.md` §2 | `kn-couple-flow` → `kn-flowview` | machines' `FlowViewState` carries the per-machine `PowerBalance` flow view asks for; `kn-lod-systems` snapshots carry per-system aggregate power; flow-view's "utilisation" is `kn-structure`'s member utilisation; `FlowFrame` keys are view-local, mapped by couple |
@@ -313,7 +314,7 @@ crates below it in its own group; the groups it may use are in §1.2.
 | `advance_calendar(dt_secs, env_segments)` | `kn-wear`, `kn-corrosion`; `damage-wear-wear-faults.md` §5.3 | time skips (weather, LOD3, career) | the two-argument form everywhere; `env_segments` is a list of `(duration, rate)` segments integrated by equivalent age, not a mean-rate summary (a mean-rate skip is 2.5 % off over 10 seasonal years; pre-validation 2026-12-12) |
 | `CloudFieldTex`, `SurfaceWeatherTex` | weather render snapshot; `weather.md` §6 | renderer clouds, wet roads | `256 × 256` RGBA8 = **256 KiB** each, 1 Hz (was written as 64 KB) |
 | Flow-view GPU records | `flow-view-runtime.md` §5 (`GpuConductorStatic`/`Dyn`, 32 B dynamic) | `rendering-atmosphere-effects-flow.md` §6 | replaces the draft's 48 B `FlowConductorGpu` |
-| `WorkUnits` | `kn-lod-core`; `lod.md` §3.3 | every simulation cost | the one budget currency: damage's nnz cap and the computers' cycle cost convert into it. A work unit is a P-core µs calibrated from bench busy time; the cap is a saved constant per chip class and quality setting (pre-validation 2026-12-12) |
+| `WorkUnits` | `kn-lod-core`; `lod.md` §3.3 | every simulation cost | the one budget currency: damage's nnz cap and the computers' cycle cost convert into it. **1 WU = 1 P-core µs of work** (decisions §27), priced by a deterministic cost model (counts of links, rows, nodes, instructions) calibrated once from bench busy time, never from measured time in play. The cap, `SIM_BUDGET_WU`, is a saved constant per chip class and quality setting: about **32,000 WU average on the base M4** (8 ms × 4.0 P-units), 48,000 as the worst-frame cap (§3.1). 10,000 WU is 2.5 ms of wall at 4.0 P-units |
 | Viscous fan clutch, fan curve, radiator air side | `kn-aero-duct`; `air-water-aero.md` §5.1 | `kn-engine` sees torque on the pulley joint | the intercooler/radiator ε-NTU element is `kn-net-heat`'s (`THM-01`) |
 | Snow | weather owns the regional snowpack and flux; terrain owns the local deformable snow layer | `PatchSample.snow_depth` | terrain's layer is fed by weather's flux |
 | Salt | weather owns wind-borne sea spray; `kn-water-surface` owns immersion | `kn-corrosion` | |
@@ -329,59 +330,93 @@ per-system aggregate power in LOD snapshots, `advance_calendar`'s `env_segments`
 
 ### 3.1 Simulation thread (PLAN §3.1, §17.3: ≤ 8 ms average, ≤ 12 ms worst, no frame over 16.7 ms)
 
+**The basis, stated once** (decisions §27, the parent agent under the owner's delegation, 2026-12-12). Every row is
+**in-game wall time** on the simulation thread and its pools, at **one substep at 240 Hz** (four steps a frame),
+measured under the **background-load harness**, with about **4.0 P-units** for the simulation (the thread plan,
+`rendering.md` §3.5). One divisor converts work to wall everywhere: **a row of *t* ms is *4.0 t* P-core-ms of work**,
+so the 8 ms frame is **work ≤ 32 P-ms** and **a serial chain ≤ 6 ms** (worst: 12 ms, work ≤ 48 P-ms, chain ≤ 8 ms).
+Every design's wall estimate is restated on that divisor; a design that priced work over 5.1 effective cores (the idle
+bench) or 3.2–4.0 P-units now uses 4.0. The gate reports the idle-bench number beside each figure, never instead. The
+earlier "work ≤ 40 / 50 P-ms" is dropped.
+
 **Finding.** Each design's own "everything at once" scene (terrain T6, air-water AW6, damage DW6, weather WX5, person
 P5, LOD L5) claimed the whole 8.0 / 12.0 ms for itself. Their stated shares, laid over one frame, sum to about **15.1 ms
 average** beyond physics and networks: roughly twice the plan's budget. The scenes stay as they are (each tests its
 own system at full load); the shared normal frame below is what the game must hold.
 
-| System (in the shared normal frame, G1) | Average | Worst |
-| --- | ---: | ---: |
-| Physics core (multibody, contacts, structure) | 2.30 | 3.50 |
-| Networks (DC, AC, fluid, heat) | 0.80 | 1.30 |
-| Terrain (soil, contact patches, tools) | 0.80 | 1.40 |
-| Tyres, tracks, rail (holds only with LOD and a one-substep core: about ten vehicles at full detail) | 0.40 | 0.70 |
-| Machines (engines, motors, drivetrain, storage) | 0.60 | 1.00 |
-| Air and water | 0.80 | 1.40 |
-| Surface water and erosion (`kn-water-surface` `runoff/`, driven by `kn-couple-terrain`) | 0.15 | 0.30 |
-| Damage and wear | 0.50 | 1.20 |
-| Weather | 0.15 | 0.40 |
-| People (the player + 6 workers at full detail, the rest at LOD1/LOD2) | 0.60 | 0.90 |
-| LOD manager and transitions | 0.30 | 0.60 |
-| Computers | 0.40 | 0.80 |
-| Flow-view observer | 0.10 | 0.15 |
-| Career | 0.05 | 0.10 |
-| Reserve | 0.05 | — |
-| **Total** | **8.00** | **12.00** (the rows' worsts never coincide; the frame's worst is capped at 12) |
+| System (in the shared normal frame, G1) | Average (ms) | Work (P-ms) | Worst (ms) |
+| --- | ---: | ---: | ---: |
+| Physics core (multibody, contacts, structure) | 2.10 | 8.4 | 3.30 |
+| Networks (DC, AC, fluid, heat) | 0.80 | 3.2 | 1.30 |
+| Terrain (soil, contact patches, tools) | 0.80 | 3.2 | 1.40 |
+| Tyres, tracks, rail: the LOD0 wheeled vehicles' tyres plus **one tracked machine's link chain** at full detail | 0.60 | 2.4 | 1.10 |
+| Machines (engines, motors, drivetrain, storage) | 0.60 | 2.4 | 1.00 |
+| Air and water | 0.60 | 2.4 | 1.10 |
+| Surface water and erosion (`kn-water-surface` `runoff/`, active patches only, 30 Hz) | 0.20 | 0.8 | 0.35 |
+| Damage and wear | 0.50 | 2.0 | 1.20 |
+| Weather (the grid tick spread over the 240 steps of a second) | 0.30 | 1.2 | 0.40 |
+| People (the player + 6 workers at full detail, the rest at LOD1/LOD2) | 0.60 | 2.4 | 0.90 |
+| LOD manager and transitions | 0.30 | 1.2 | 0.60 |
+| Computers | 0.40 | 1.6 | 0.80 |
+| Flow-view observer | 0.10 | 0.4 | 0.15 |
+| Career | 0.05 | 0.2 | 0.10 |
+| Reserve | 0.05 | 0.2 | — |
+| **Total** | **8.00** | **32.0** | **12.00** (the rows' worsts sum to 13.70 and never coincide; the frame's worst is capped at 12) |
 
-The G1 frame is the one scene shared by `lod.md` L1, `world.md` WD2, `person.md` P3, `flow-view-runtime.md` FV-M4 and
-`interface.md` UI-M5. `kn-lod-manager`'s `SIM_BUDGET_WU` (a saved constant, about 50,000 on the base M4 until calibrated
-under load; it was 65,000 calibrated "on 10 cores") enforces the solver part of it. A design's standalone scene may use
-the whole 8 ms; in the game its system gets the row above. `lod.md` L5's worst was 13.5 ms and is now 12.0.
+**The rebalance of 2026-12-12** (decisions §27; `docs/research/design-consistency-check.md` C3, C6, C16) kept the total
+at 8.00 ms: weather +0.15 (its grid tick, 26–78 P-ms a second, is 0.11–0.33 ms a frame at 4.0 P-units, spread evenly
+over the 240 steps so no frame carries a whole tick; updating only the cells that changed is required to hold 0.30,
+`weather.md` §5.2); run-off +0.05 (0.08–0.20 ms at 4.0 P-units before its CFL substeps, which the worst column counts;
+it runs only at active patches at 30 Hz, and the patch area is the lever if it grows); traction +0.20 (one tracked
+machine's links on rollers, 1.6–4 P-ms, beside the tyres; `tracks.md` §2); physics −0.20 (scene I's weld checks were
+placed inside it, and scene I is now a stress scene outside G1); air and water −0.20 (G1 is an inland town or work
+site: aero on the LOD0 vehicles and the ocean only where the coast is in view; the 100-boat harbour is AW1, a
+standalone scene).
+
+**What G1 holds.** G1 is the one scene shared by `lod.md` L1, `world.md` WD2, `flow-view-runtime.md` FV-M4 and
+`interface.md` UI-M5. **`person.md` P3 and scene I (the 100,000-part vehicle) are stress scenes, not G1** (decisions
+§27): G1's people are the player plus 6 workers at full detail, the rest at LOD1 and LOD2. **Its vehicles at full
+detail are `lod.md` §2's count**, the single source: at most 4 pinned, then by priority within the budget, about 8–12
+pickup-class or 5–10 machine-class in a dense scene, more when it is sparse; at most one of them a tracked machine on
+its links (the player's when there is one), the others on the analytic belt (LOD1) unless the budget manager has room.
+`kn-lod-manager`'s `SIM_BUDGET_WU` (a saved constant per chip class and quality setting, **about 32,000 WU on the base
+M4**, 48,000 the worst-frame cap; it was 65,000 calibrated "on 10 cores") enforces the frame's work: fixed loads are
+subtracted first, then entities are admitted by priority. A design's standalone scene may use the whole 8 ms; in the
+game its system gets the row above. `lod.md` L5's worst was 13.5 ms and is now 12.0.
 
 **Pre-validation (2026-12-12): what the 8 ms means, and how it is measured.**
-- **Work and chain, under load.** The 8 / 12 ms rows are wall time on the simulation thread with about **4.0
-  P-units** (the frame's thread plan, `rendering.md` §3.5); the stress gate measured them with the other cores idle,
-  where the simulation had about 5.1. So the gate's budget is stated as **busy work ≤ 40 P-ms average / 50 worst** (P-ms
-  summed over threads, E-core time ×0.4) and **a serial chain ≤ 6 ms average / 8 worst** at the all-core clock (a chain
-  timed alone runs about ×1.19 longer in the game). Every gate scene is also run under a **background-load harness**
-  (one P-core thread busy 36 % of each 16.7 ms for the render thread; one real-time-like thread at 0.3–0.7 of a P core
-  in 2.67 ms bursts for audio; two utility threads saturating E cores for streaming), with **the budgets unchanged**:
-  the gate passes only with that load running (parent agent's decision). Without the thread plan, work must stay
-  ≤ about 30 P-ms.
+- **Work and chain, under load.** The 8 / 12 ms rows are in-game wall time on the simulation thread with about
+  **4.0 P-units** (the frame's thread plan, `rendering.md` §3.5): **work ≤ 32 P-ms average / 48 worst** (P-ms summed
+  over threads, E-core time ×0.4) and **a serial chain ≤ 6 ms average / 8 worst** at the all-core clock (a chain timed
+  alone runs about ×1.19 longer in the game). The stress gate measured with the other cores idle, where the simulation
+  had about 5.1 P-units; that idle-bench number is still reported, beside the in-game one. Every gate scene runs under
+  the **background-load harness** (one P-core thread busy 36 % of each 16.7 ms for the render thread; one
+  real-time-like thread at 0.3–0.7 of a P core in 2.67 ms bursts for audio; two background-QoS threads saturating E
+  cores for streaming), and the gate passes only with that load running (decisions §27). Without the thread plan the
+  simulation has about 3.2 P-units, so its work would have to stay ≤ about 26 P-ms.
 - **Audio's real-time load sits outside these rows** but on the same P cluster: up to 1.0 ms a 2.67 ms block in S-M1
   after the voice caps (`sound-runtime.md` §2.3), 0.2 of a P core typical. The background-load harness models it.
 - **People.** The row holds the player plus 6 workers at full detail (the parent agent's choice) with the rest at LOD1
   and LOD2: about 0.55–0.6 ms (estimate, `person.md` §5.2). Workers on machines couple one way, so they do not join the
   machine's serial island. The extra 0.15 came from the reserve.
-- **Surface water and erosion.** Run-time run-off on active patches (about 50 × 50 m around active digs and the
-  player, 30 Hz, flowing cells only) is estimated at 0.06–0.16 ms of wall time (`air-water-hydro.md` §2.4, RO-8). Its
-  row, 0.15 / 0.30 ms, came from the reserve, which is now **0.05 ms**: the next new load must displace an existing
-  row, not the reserve. Elsewhere only macro routing runs, dormant when dry.
+- **Surface water and erosion.** Run-time run-off on active patches only (about 50 × 50 m around active digs and the
+  player, 30 Hz, flowing cells only) is 0.32–0.8 P-ms a frame, **0.08–0.20 ms at 4.0 P-units** before its CFL substeps
+  (`air-water-hydro.md` §2.4, RO-8). Its row is 0.20 / 0.35 ms after the rebalance; the reserve stays **0.05 ms**, so the
+  next new load must displace an existing row, not the reserve. Elsewhere only macro routing runs, dormant when dry.
+- **Weather.** The grid tick (26–78 P-ms of work a second) is spread evenly over the 240 steps of each second, 0.11–0.33
+  ms a frame at 4.0 P-units; with the changed-cells cache required (`weather.md` §5.2, WTH-20) it holds the 0.30 row.
 - **Tyres, tracks and rail.** C1's 400 tyres are about 0.5–1.1 ms of wall time at full detail and one substep
-  (1.8–2.3 ms at four substeps, the core's default), so the 0.40 / 0.70 ms row holds **only with LOD on and a
-  one-substep core**, about ten vehicles at full detail (`tyres-tracks-rail.md` §6.2).
-- **Damage and wear.** Scene I's weld checks alone are estimated at 0.6–1.8 ms with influence tables, inside the
-  physics core's 2.30; fatigue is evaluated off the critical path (`damage-wear-structure.md` §7.2).
+  (1.8–2.3 ms at four substeps), so tyres hold their share only with LOD on and one substep, which is now the basis of
+  the whole frame (above); moving the core's default from four substeps to one is a core-round item (decisions §27).
+  **One tracked machine's link chain at full detail** (links on rollers, about 0.4–1.0 ms a step of one serial island,
+  1.6–4 P-ms a frame; `tracks.md` §2) counts against this row; the vehicles' count at full detail is `lod.md` §2's.
+- **Damage and wear.** Scene I's weld checks (0.6–1.8 ms with influence tables) belong to scene I, a stress scene
+  outside G1 (decisions §27); in G1, weld checks of the LOD0 vehicles run in the cold pool inside the damage row, and
+  fatigue is evaluated off the critical path (`damage-wear-structure.md` §7.2).
+- **Computers.** A vehicle's computers are priced in work units from their static cycle caps (instruction counts × the
+  cost model), never measured time; above **2,000 WU a frame per vehicle** (2 P-core ms) they tick slower, with a
+  warning (§6 (1)). The 0.40 ms row is enforced through `SIM_BUDGET_WU` like every entity's cost: the budget manager's
+  walk slows the lowest-priority vehicles' computers first (`computers.md` §7.2).
 - **Fleets.** Scenes B and F are standalone; the G1 rows cannot hold 100 vehicles at full detail. Their end-of-Phase-1
   gate is LOD on, a scripted anchor path, the background-load harness, and work, chain and the tier-history hash at 1
   and 10 threads (`lod.md` §5.4).
@@ -434,7 +469,14 @@ rows below are read at that internal resolution (`rendering.md` §3.1, §3.4):
 | + mesh-slab growth transient (zero with pre-sized slabs) | 0 | 0 |
 | **Whole process, playing** | **4.08 GB** as first budgeted; **≈ 4.4 GB typical, ≈ 5.5 GB likely worst** with the rows above (estimate) | **5.70 GB** |
 | + builder, while building with the world loaded | 1.00 GB | 1.20 GB |
-| **Whole process, building** | **5.08 GB** | **5.70 GB** |
+| − distant world rings unloaded while the builder is open (the default; streamed textures, geometry and world data beyond the near rings) | − 0.6 GB (estimate) | — |
+| − live VMs other than the edited vehicle's dormant while building | − 0.1 GB (estimate) | — |
+| **Whole process, building** | **≈ 5.4 GB typical without the unloading, ≈ 4.7 GB with it; ≈ 5.6 GB likely worst** with the mitigations (estimates; it was written as 5.08 GB, before the playing rows grew) | **5.70 GB** |
+
+**Building fits the cap only with the mitigations on** (decisions §27): incremental autosave (the 0.064 GB
+double-buffered snapshot, never a full copy), pre-sized mesh slabs (no growth transient), dormant VMs, and distant
+world rings unloaded whenever the builder is open, which is now the default, not a contingency. The likely worst
+without them (5.5 + 1.0 = 6.5 GB) would exceed both the 5.70 GB cap and the plan's 6 GB; open item 5.6 measures it.
 
 The CPU game pool (0.60 GB) holds audio 0.16, UI ≈ 0.10, Luau 0.15 and ECS/assets ≈ 0.19. **Live Luau VMs get their
 own line in the measurement**: 10,000 live VMs would be 750–800 MB against the 0.15 GB, so live VMs are capped to
@@ -511,9 +553,12 @@ edit (flow keys, `WorkUnits` conversion) are settled by §2 and §3.
 - Builder memory with the world loaded had no row: added (5.08 GB building).
 - `air-water-hydro.md` cited a 4.0 ms water budget: AW1's 3.5 ms.
 - Computer tick rates 11, 13, 14 Hz claimed to be whole units: corrected.
-- The damage design's 16 deforming vehicles within 80 m vs LOD's 24 LOD0 vehicles within 120 m: a sub-cap inside LOD's.
+- The damage design's 16 deforming vehicles within 80 m vs LOD's LOD0 count (now `lod.md` §2's: at most 4 pinned,
+  then about 8–12 pickup-class or 5–10 machine-class in a dense scene; it was 24 within 120 m): a sub-cap inside LOD's,
+  which in G1 never binds, since LOD0 is the smaller set.
 - Person LOD bands differed between `person-body-balance.md` (25/80/300 m, 64 B) and `lod-systems.md` (40/150/600 m,
-  16 B): the person design's.
+  16 B): the person design's. `lod.md` §3.3's LOD2 band from about 70 m is the vehicles' (by pixel error); people keep
+  their own 80 m.
 - Weather snapshot memory: 13 MB (with the 256 KiB textures).
 
 ### 4.4 Decisions (25)
@@ -590,37 +635,45 @@ Several designs call their internal stages "Phase N" as well; read those as stag
 3. `kn-couple-lod`'s schedule cost and order: the domain couples' ordering has to be proved deterministic and fast.
 4. Weather's GPU share (3.05 ms) against its first bids (4.3 ms): measure clouds and fog at 1080p High.
 5. The flow view's 32 B records and impostor vs generated tubes (`flow-view-runtime.md` F0 decides).
-6. Builder memory with the world loaded (5.08 GB): measure on a 100,000-part vehicle.
+6. Builder memory with the world loaded (≈ 5.4 GB typical, ≈ 5.6 GB worst with the mitigations, §3.5): measure on a
+   100,000-part vehicle, with and without the distant rings unloaded.
 7. World streaming at 4 MB a frame of upload: confirm hitch-free at highway speed.
 8. Hail damage: whether `kn-impact` takes hail, and at what rate.
 9. `PatchSample.water_depth` composition cost in `kn-couple-terrain`.
-10. Computers' static cost estimate (the builder warns above 2 ms a vehicle).
+10. Computers' static cost model: instruction counts to work units, calibrated once from C0's bench (the builder warns
+    above 2,000 WU a frame a vehicle).
+11. The core's default substeps: one at 240 Hz wherever the accuracy tests hold (decisions §27), and each row
+    re-measured at it.
 
 ---
 
-## 6. Decisions for the owner
+## 6. Decisions (settled)
 
-**Settled by the parent agent on 2026-12-11** (the owner said "do whatever you think is best"; the owner may override):
-(1) above 2 ms per vehicle the computers show a warning and their machine's computers tick slower, never silently;
-(2) distant world rings unload if a measurement comes within 10 % of the 5.70 GB cap; (3) `kn-luau` is allowed as one
-audited `unsafe` boundary crate, as PLAN 6.4 (accepted by the owner) intends, on the same terms as the other boundary
-crates; the rebuild's `CLAUDE.md`/`AGENTS.md` is updated in the same commit that adds the crate; (4) the 10,000 mass
-ratio stands (a technical choice, recorded in decisions §19); (5) scene ids stay as they are, always written with
-their design's prefix when cited across designs.
+**Settled by the parent agent on 2026-12-11** (the owner said "do whatever you think is best"):
+(1) a vehicle whose computers' static cost is above **2,000 WU a frame** (2 P-core ms of work, from the cost model's
+instruction counts, never measured time; restated 2026-12-12) shows a warning and its computers tick slower,
+deterministically, never silently; the stress lab's S1 runs with the threshold raised to its own static cost, so the
+scene measures the core at full rate (`computers.md` §7.2); (2) distant world rings unload while the builder is open,
+**now the default** (§3.5; restated 2026-12-12); (3) `kn-luau` is one audited `unsafe` boundary crate, as PLAN 6.4
+intends, listed in the rebuild's `CLAUDE.md`; (4) the 10,000 mass ratio stands (a technical choice, recorded in
+decisions §19; Spikes R, A-250 and A-1000 passed it); (5) scene ids stay as they are, always written with their
+design's prefix when cited across designs.
 
-1. **Unlimited computers vs a shared frame.** Computers get 0.40 ms average in the shared frame; a player can place
-   thousands. Options: (a) a per-vehicle warning above 2 ms and slower ticks when over the share (deterministic);
-   (b) a hard cap on computers per vehicle; (c) no limit, the frame drops. *Recommendation: (a).*
-2. **Memory while building with the world loaded** (5.08 GB of the 6 GB ceiling). Options: (a) accept it; (b) unload
-   distant world rings while the builder is open; (c) the builder runs in its own scene. *Recommendation: (b)* if the
-   measurement (item 5.6) comes within 10 % of the cap, else (a).
-3. **The `kn-luau` `unsafe` exception.** PLAN §6.4 allows `mlua` in one audited boundary crate; the rebuild's CLAUDE.md
-   forbids `unsafe` workspace-wide. Options: (a) allow the one boundary crate (and MetalFX's, `rendering.md` Q3, on the
-   same terms); (b) a pure-Rust Luau interpreter. *Recommendation: (a)*, recorded in CLAUDE.md when it lands.
-4. **The 10,000 mass ratio** (`decisions.md` §19): still open there.
-5. **Scene id renaming** (§4.8): only if the owner wants unique ids across designs.
+**Settled by the parent agent on 2026-12-12, under the owner's delegation of every game decision** (decisions §27):
+- the simulation budget is in-game wall time under the background-load harness, work ≤ 32 P-ms plus a serial chain
+  ≤ 6 ms, one substep at 240 Hz the basis, 1 WU = 1 P-core µs (§3.1);
+- scene A is two tiers, A ≤ 2 ms and A-monster ≤ 5 ms a frame (PLAN §17.3);
+- **`kn-platform-mac`** is an audited `unsafe` boundary crate for thread QoS, the activity assertion and MetalFX
+  (§1.5; `rendering.md` §6.1), listed in the rebuild's `CLAUDE.md` with `kn-luau`; streaming and the sound director run
+  at background QoS, the only class macOS keeps on efficiency cores;
+- the G1 rebalance, the run-off seam, P3 and scene I as stress scenes, the LOD0 count from `lod.md`, tracks' links in
+  the traction row, and memory while building (§2, §3.1, §3.5);
+- the visual target by chip (`rendering.md`), the four fidelity additions (`docs/fidelity.md`), real track links at
+  full detail, Blender for hand-made part assets only.
 
-Everything else the designs asked was answered by the owner in PLAN §25 or taken as each design recommended.
+The questions this section used to ask (unlimited computers, memory while building, the `kn-luau` exception, the mass
+ratio, scene ids) are all answered by the lists above. Everything else the designs asked was answered by the owner in
+PLAN §25, taken as each design recommended, or decided by the parent agent under the owner's delegation.
 
 ---
 
@@ -636,8 +689,7 @@ as a gate and the simulation off the main thread (§3.2; items 9 and 1); the GPU
 resolution (§3.3); memory rows for pipelines, fragmentation, the save snapshot, slab growth and live VMs (§3.5; items 7
 and 18); `advance_calendar` takes `(duration, rate)` segments (§2; `prevalidate-damage-wear.md` item 16); the
 `kn-platform-mac` boundary crate (§1.5); the thread plan named in open item 2 (§5; item 10). The owner-decision list in
-§6 is left as it was; the boundary-crate decision of 2026-12-12 is the parent agent's to record there and in
-`docs/decisions.md`.
+§6 was settled later the same day (below).
 
 Cross-cutting follow-up (2026-12-12), the items the per-design passes left to this file: the `ExternalRow` API the
 machines need (an iterate-dependent bound, a lash deadband with a side bit, a zero-stiffness damper row), terrain's
@@ -649,3 +701,11 @@ inertia and the packed solver left resident (§2; `prevalidate-air-water-weather
 the surface water and erosion row, 0.15 / 0.30 ms, from the reserve, now 0.05 ms (§3.1;
 `prevalidate-air-water-weather.md` correction 23); the condition on the tyres, tracks and rail row, LOD on and one
 substep (§3.1; `prevalidate-tyres-tracks.md` correction 26). All figures are the reports' estimates.
+
+Consistency pass (2026-12-12), from `docs/research/design-consistency-check.md` and the parent agent's decisions
+(`docs/decisions.md` §27): one basis for every budget row (in-game wall time under the background-load harness, one
+substep at 240 Hz, 4.0 P-units, work ≤ 32 P-ms and chain ≤ 6 ms; C2, C12), work units as P-core µs with
+`SIM_BUDGET_WU` ≈ 32,000 (C1), the G1 rows rebalanced within 8.00 ms with a work column (C3, C6, C16), P3 and scene I
+outside G1 (C5, C16), the LOD0 count cited from `lod.md` (C4, S1), the run-off seam row and `water_depth`'s order (C13),
+the computers' threshold in work units (C10), memory while building with the mitigations as defaults (C7), person and
+vehicle LOD bands told apart (N3), and §6 settled with `kn-platform-mac` recorded (S7).

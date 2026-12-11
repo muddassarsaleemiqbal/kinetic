@@ -78,8 +78,8 @@ beyond their stated conditions, so they apply at **every** tier, even next to th
 
 | Tier | Target world population (`PLAN.md` §3.1) | Master cadence | Mechanical (`lod-mechanical.md`) | Networks (`lod-networks.md`) | Subsystems (`lod-systems.md`) | Work / entity (P-core ms a frame; estimates, `docs/research/prevalidate-lod.md` §1) |
 | --- | --- | --- | --- | --- | --- | --- |
-| **LOD0 — Full** | At most 4 hard pins, then by priority within the budget: ~8–12 pickup-class or 5–10 machine-class in a dense scene (§8.3) | **240 Hz** (4 ticks/frame) | Full Featherstone tree (held joints and stuck cargo folded unless occupied) + `60 Hz` `Frame` stress + full contacts | Full components + Newton + port lines, with exact Kron of linear interiors and dormancy | 9–16 sample tyres, hybrid MVEM+crank, 512-panel aero/hydro, full `DeformCage`, active rainflow | **Rig 0.95–1.7, working machine 1.4–2.6** at the CP-1 core with Phase 1's domains (measured today: 5.2–5.7 and 24–26). The earlier `~250–600 µs` was 9–106× low |
-| **LOD1 — Reduced** | Mid-range active vehicles/machines, as the budget allows | **60 Hz**, staggered by `SimEntityId mod 4` (moving stiff hydraulics stay at 240 Hz unless the quasi-static-chamber crux passes) | The same model; contact statics independent of `h` (material-stiffness rows); wheel-spin exclusion (K5) required | The real network at the cluster's step (Kron and dormancy as at every tier) | One-sample tyres, MVEM engine, pack-lumped batteries, damage-wear's conservative weld screen, rainflow from reduced loads | **0.30–0.38 × LOD0** (machines 0.75–0.90 × if the crux fails; nearer 0.45 for islands with slung loads or whipping chains) |
+| **LOD0 — Full** | At most 4 hard pins, then by priority within the budget: ~8–12 pickup-class or 5–10 machine-class in a dense scene (§8.3) | **240 Hz** (4 ticks/frame) | Full Featherstone tree (held joints and stuck cargo folded unless occupied) + `60 Hz` `Frame` stress + full contacts | Full components + Newton + port lines, with exact Kron of linear interiors and dormancy | 9–16 sample tyres, tracks as links on rollers, MVEM air path + event-resolved per-cylinder cycle, 512-panel aero/hydro, full `DeformCage`, active rainflow | **Rig 0.95–1.7, working machine 1.4–2.6, plus 1.6–4 for a tracked machine's link chains** (`tracks.md` §2) at the CP-1 core with Phase 1's domains (measured today: 5.2–5.7 and 24–26). The earlier `~250–600 µs` was 9–106× low |
+| **LOD1 — Reduced** | Mid-range active vehicles/machines, as the budget allows | **60 Hz**, staggered by `SimEntityId mod 4` (moving stiff hydraulics stay at 240 Hz unless the quasi-static-chamber crux passes) | The same model; contact statics independent of `h` (material-stiffness rows); wheel-spin exclusion (K5) required | The real network at the cluster's step (Kron and dormancy as at every tier) | One-sample tyres, tracks as the analytic belt, MVEM engine (the per-cylinder cycle dropped), pack-lumped batteries, damage-wear's conservative weld screen, rainflow from reduced loads | **0.30–0.38 × LOD0** for a whole vehicle (`lod-systems.md` §2.1's 40 % is the machine items alone, on a different base; machines 0.75–0.90 × if the crux fails; nearer 0.45 for islands with slung loads or whipping chains) |
 | **LOD2 — Lumped** | ~100–150 in a dense town; the rest of a 1,000-vehicle town at LOD3 | **30 Hz**, staggered mod 8 (Hermite visual pose) | **Generic reduced tree**: all held joints folded; every *moving* function kept as 1 DOF on its circuit's Norton line; each wheel's travel and spin kept as states; ropes and chains coarse-grained | The real network at 30 Hz below ~2,000 nodes; a validity-banded Ward equivalent only for big, steady far networks | Compiled MVEM map, compiled aero polar, one lumped Bekker sample per wheel on the macro soil state, fatigue from reduced loads (`lod-systems.md` §2.3) | **0.025–0.10 × LOD0** |
 | **LOD3 — Statistical** | Up to **10,000** vehicles in the `128–512 km` world; only vehicles with an active driver on that route | **10 Hz** (staggered) / analytic time skip | Zero `kn-physics` bodies; force-based 1D route dynamics + IDM (the driver) / rail blocks | Zero `kn-net` matrices; steady-state fuel, Coulomb & thermal balance | Analytic rolling/aero/grade resistance, conserved fuel/SoC/wear/flooding | `~0.08 µs/frame` (`~5,000×` cheaper) |
 | **LOD4 — Asleep** | Unlimited parked / static machines | **0 Hz** (event wake) | `Tree::asleep == true` with cached warm-start contact manifolds | Frozen operating point + analytic parasitic drain / thermal decay on wake | Frozen wear/rainflow; wakes instantaneously on disturbance or player approach | `~0.005 µs/frame` |
@@ -87,10 +87,10 @@ beyond their stated conditions, so they apply at **every** tier, even next to th
 *Headroom check for `1,000` town vehicles + `10,000` statistical routes (`L1`), restated:* the earlier "26.8 ms
 single-thread → 3.6 ms on 10 cores" was wrong twice: its costs were 10–40× low, and the simulation does not have 10
 cores in the game (it has about 4.0 P-units with the thread plan, `rendering.md` §3.5). Recomputed with the estimates
-above, `20` LOD0 + `180` LOD1 + `800` LOD2 come to about **140 P-ms**, against about **40 P-ms** of simulation work in
+above, `20` LOD0 + `180` LOD1 + `800` LOD2 come to about **140 P-ms**, against **32 P-ms** of simulation work in
 the game frame (`consistency.md` §3.1). A 1,000-vehicle town therefore needs LOD3 for nearly all on-road vehicles,
-LOD2 for only ~100–150, and 8–12 at LOD0. **B and F meet their 6 and 8 ms only on the CP-1 core** (scene A at its own
-1 ms; a rig at ~1.2–1.4 P-ms after Ω, the wheel-spin fix and cargo folding), not on today's or round 11's: LOD cannot
+LOD2 for only ~100–150, and 8–12 at LOD0. **B and F meet their 6 and 8 ms only on the CP-1 core** (a scene-A-class
+machine at about 1.4–2.6 P-ms; a rig at ~1.2–1.4 P-ms after Ω, the wheel-spin fix and cargo folding), not on today's or round 11's: LOD cannot
 rescue a slow core (`docs/research/prevalidate-lod.md` §5).
 
 ---
@@ -149,10 +149,11 @@ A classic game-engine mistake is dynamically adjusting LOD from measured frame t
 determinism (1-thread vs 10-thread and busy vs quiet machines diverge immediately, violating `PLAN.md` §17.4).
 
 Instead, `kn-lod-manager` uses a **deterministic static work-unit budget** (`WorkUnits`, `u64`). A work unit is a
-**P-core µs of work, calibrated from the bench's busy time** (not wall time "on 10 cores": in the game frame
-10,000 WU is about 1.25–1.6 ms of wall at 4.0–3.2 P-units). `SIM_BUDGET_WU` is **one constant per chip class and
-quality setting, saved with the world and the replay**: about **50,000 WU on the base M4** until it is calibrated under
-the background-load harness (`consistency.md` §3.1), larger on an M4 Pro or Max. It is never measured time and is
+**P-core µs of work** (1 WU = 1 P-core µs; `docs/decisions.md` §27), priced by a deterministic cost model calibrated
+once from the bench's busy time. It is not wall time: in the game frame the simulation has about 4.0 P-units, so
+10,000 WU is **2.5 ms of wall**. `SIM_BUDGET_WU` is **one constant per chip class and quality setting, saved with the
+world and the replay**: about **32,000 WU on the base M4** (the 8 ms frame × 4.0 P-units; `consistency.md` §3.1), with
+**48,000 WU as the worst-frame cap**, larger on an M4 Pro or Max. It is never measured time and is
 not detected at load: a save moved to another Mac keeps its cap unless the player changes it. **Fixed loads** (scenes
 C, D and E's networks, the people, terrain) are subtracted first.
 
@@ -167,7 +168,8 @@ C, D and E's networks, the people, terrain) are subtracted first.
 3. **Nominal distance/angular bands** propose each entity's ideal tier $L_{\text{ideal}}(e)$:
    - bands are set by **pixel error**, not round distances: LOD1 has no visible error once statics are
      rate-independent, so it may start at **25–30 m**; LOD2's dynamic deviations are a few cm, about 1 px at 45–90 m at
-     1080p, so it may start at about **70 m** (40–90 m where a bench is dense);
+     1080p, so it may start at about **70 m** (40–90 m where a bench is dense). These are vehicles' bands; people keep
+     their own (25 / 80 / 300 m, `person-body-balance.md`);
    - `LOD3`: beyond the LOD2 band, only for vehicles with an active driver on that route; a driverless, rolling or
      player-abandoned vehicle stays at `LOD2` or sleeps.
 4. **Deterministic budget enforcement:** Sum $\sum_e \text{WU}(e, L_{\text{ideal}})$. If the sum exceeds
@@ -207,10 +209,11 @@ Non-emergency transitions enter a priority queue `TransitionQueue` sorted by `(u
 - **Urgency 0 (Synchronous):** Contact-proximity promotion, player boarding, sudden fault/crash wake (always executes
   immediately on the current tick). Urgent promotions are only ever LOD1 → LOD0, because the guard ring lies inside
   the LOD1 band. Instrument attachment is a prepared pin (§3.1).
-- **Urgency 1 (Normal promotion, LOD3 → LOD2 → LOD1 → LOD0):** Amortised up to **`MAX_TRANSITION_WU = 12_000 WU/frame`**
-  (calibrated to `≤ 1.2 ms/frame` on M4). Typical cost: `~300 WU` for a pickup LOD2→LOD1 switch (up to `40` pickups
-  transitioning smoothly per frame!), `~8,000 WU` for swapping a 100k-part vehicle's pre-built physics bodies.
-- **Urgency 2 (Demotion, LOD0 → LOD1 → LOD2 → LOD3):** Amortised within the remaining transition budget (`≤ 4,000 WU/
+- **Urgency 1 (Normal promotion, LOD3 → LOD2 → LOD1 → LOD0):** Amortised up to **`MAX_TRANSITION_WU = 4_800 WU/frame`**
+  (1.2 ms of wall at 4.0 P-units; it was written as 12,000, the old unit). Typical cost: `~300 WU` for a pickup
+  LOD2→LOD1 switch (up to `16` pickups a frame), `~8,000 WU` for swapping a 100k-part vehicle's pre-built physics
+  bodies (an oversized take-up, below).
+- **Urgency 2 (Demotion, LOD0 → LOD1 → LOD2 → LOD3):** Amortised within the remaining transition budget (`≤ 1,600 WU/
   frame`), never starving promotions; budget demotions (§3.3) are immediate.
 - **Take-ups run inside each cluster's own task, in parallel**, with a ≤ 20 µs serial registration. Run serially, the
   research scheduler's worst frame was 10.2 ms (a 4.0 ms serial burst at a mass wake); in parallel, 7.6 ms. A single
@@ -261,8 +264,10 @@ Generalising the exact pattern already proven in `crates/kn-stress/src/scenes/ve
 ## 5. Proof: monster scenes (`L1`–`L5`), budgets, memory and determinism
 
 All five LOD monster scenes (**L1–L5**) run as headless benches in `kn-stress` (`just stress lod`) and interactive
-benches in `--lab lod`, measured in release mode on the Apple M4 Mac mini (10 cores, 16 GB RAM, 60 fps = `16.7 ms`
-frame, 240 Hz master clock, strictly well under **6 GB** total process RAM).
+benches in `--lab lod`, measured in release mode on the Apple M4 Mac mini (16 GB RAM, 60 fps = `16.7 ms` frame,
+240 Hz master clock with one substep, strictly well under **6 GB** total process RAM). The M4 has 4 P and 6 E cores,
+but the simulation has about **4.0 P-units** in the game frame, measured under the background-load harness (the
+thread plan, `rendering.md` §3.5; `consistency.md` §3.1).
 
 ### 5.1 Monster scene definitions
 
@@ -295,7 +300,7 @@ measured**. The end-of-Phase-1 gate for fleets is defined instead by scenes B an
 
 *\*Note on `L1` scaling:* In `just stress lod` scaling sweeps (`1×–8×`), `SIM_BUDGET_WU` is scaled by `k` to measure
 true algorithmic scaling of `k×` simultaneous vehicles; in live play, `SIM_BUDGET_WU` stays at its saved constant
-(about 50,000 WU on the base M4) so a denser city demotes peripheral vehicles earlier.
+(about 32,000 WU on the base M4) so a denser city demotes peripheral vehicles earlier.
 
 ### 5.4 The fleet gate: scenes B and F with LOD on (estimates)
 
@@ -306,7 +311,7 @@ hash at 1 and 10 threads**. The research's tier scheduler held the budgets on th
 pickups 2.5 / 5.0 / 5.8 against 6; machines 4.4 / 5.0 / 5.6 against 6; both 6.0 / 6.6 / 7.6 against 8, with a
 bit-identical tier history under shuffled order and 1, 4 or 10 chunks. Its worst frames came from mass wakes, serial
 take-ups and unstaggered reduced rates, not from the switches; a cap calibrated on the idle bench overran in the game
-frame (mean 7.5 ms against 6.0). **Preconditions on the core:** scene A at ≤ 1.0 ms; a rig at ≤ ~1.4 P-ms at full
+frame (mean 7.5 ms against 6.0). **Preconditions on the core:** scene A at ≤ 2 ms (PLAN §17.3); a rig at ≤ ~1.4 P-ms at full
 detail; per-island step length (#40) and one task per cluster; material-stiffness contact rows (#67); the wheel-spin
 exclusion (K5); drive-aware sleep, dormancy and folds; a cap on network short-steps; the quasi-static-chamber crux
 test; busy time and chain in the bench; C, D and E's busy work measured; the thread plan with QoS.
@@ -357,7 +362,7 @@ All 29 cases test conserved quantities or uninterrupted-LOD0 reference twins (ze
 | **LV-4** | Far-and-back while driving (`LOD-03`) | Energy step per switch ≤ 0.1 % of kinetic energy; RMS body motion within −15 % at LOD1 and −30 % at LOD2 (stated); path ≤ 0.5 % | **CI** |
 | **LV-5** | Mass wake: 100 rigs asleep, all woken on one step | That frame ≤ 9 ms in the game-load harness; no frame > 16.7 ms | **CI** |
 | **LV-6** | Promotion take-up: the largest machine LOD2 → LOD0 in an otherwise budget-full frame | Serial part ≤ 20 µs a transition; frame ≤ the scene's worst | **CI** |
-| **LV-7** | B pickups and B fleet with LOD on, LV-1's path, game-load harness | Mean ≤ 6 ms, worst ≤ 9 ms, work ≤ 24 P-ms; ≥ 6 rigs or ≥ 4 machines at LOD0 near the player throughout | **Gate** |
+| **LV-7** | B pickups and B fleet with LOD on, LV-1's path, game-load harness | Mean ≤ 6 ms, worst ≤ 9 ms, work ≤ 24 P-ms; at least the bottom of §2's LOD0 count, ≥ 8 rigs or ≥ 5 machines, at LOD0 near the player throughout | **Gate** |
 | **LV-8** | F with LOD on, same harness | Mean ≤ 8, worst ≤ 12, no frame > 16.7 ms | **Gate** |
 | **LV-9** | Fatigue continuity across LOD0 → LOD2 → LOD0 under a road-excited load (`LOD-15` extended) | Cycle count exact at LOD0; at LOD2, accrued damage within the stated under-count band of the LOD0 twin; no Miner increment from the transition step | **CI** |
 | **LV-10** | No magic: unwire a far rig's fuel or battery at LOD2 and at LOD3 | It stops at every tier within 1 s of its LOD0 twin | **CI** |
@@ -494,13 +499,15 @@ These six engineering decisions have clear architectural winners and are **decid
    `DeformCage`s:** *Decided.* Saves `~140 MB` per distant 100,000-part vehicle (keeping peak RAM well under `6 GB`)
    while losing zero state or dents on return.
 
-### 8.3 Questions on world feel (decided as recommended 2026-12-11; the owner may override)
+### 8.3 Questions on world feel (decided as recommended 2026-12-11; confirmed by the parent agent under the owner's delegation, 2026-12-12)
 
 These four are mostly performance policy, so they are taken as recommended rather than added to the owner's queue:
 (1) **at most 4 hard pins, then LOD0 by priority within the budget: about 8–12 pickup-class or 5–10 machine-class
 vehicles in a dense scene, more when the scene is sparse** (restated 2026-12-12 by the pre-validation: 24 pickups at
-full detail would cost 23–41 P-ms, the whole in-game simulation budget of about 40 P-ms; the earlier "up to 24 within
-120 m" cannot be guaranteed);
+full detail would cost 23–41 P-ms, more than the whole in-game simulation budget of 32 P-ms; the earlier "up to 24
+within 120 m" cannot be guaranteed). **This is the single source for the full-detail count** (`docs/decisions.md`
+§27): `consistency.md`, `machines.md`, `tracks.md` and the LV-7 gate cite it, and `PLAN.md` §3.1's 100 means vehicles
+simulated near the player across the tiers, not all at full detail;
 (2) the player's unattended machines far away drop to LOD2, still conserving fuel and power and waking on a fault,
 with an opt-in "keep full detail" pin for at most 4 machines; (3) all ambient traffic keeps fully persistent seeded
 schedules (about 1.3 MB in a save); (4) at most 4 remote camera feeds are live at once. The original questions follow.
@@ -516,7 +523,7 @@ but they directly shape how the alive world feels and how much of the M4's `8 ms
    indistinguishable from LOD0 outside close inspection!) leaves far more CPU headroom for `100,000`-part player
    creations and complex hydraulics.
    - *Option A (Recommended):* Guarantee **up to 24 LOD0 vehicles** within `120 m` (scaling dynamically up to `100`
-     lightweight vehicles when total `WorkUnits` fit inside the `65,000 WU` cap) plus **1,000** simulated vehicles in
+     lightweight vehicles when total `WorkUnits` fit inside the then `65,000 WU` cap, in the old unit; now 32,000) plus **1,000** simulated vehicles in
      view (`LOD1 + LOD2`) and **10,000** statistical world agents (`LOD3`).
    - *Option B:* Guarantee a hard floor of **100 LOD0 vehicles** simultaneously regardless of distance (higher CPU
      share dedicated to ambient near traffic, leaving less budget for player-built monster machines).
@@ -576,3 +583,11 @@ B and F meet their budgets only on the CP-1 core.
 Cross-cutting follow-up (2026-12-12): a tyre's starting work-unit weight is about one link, 12 not 8
 (`prevalidate-tyres-tracks.md` correction 25), and a machine's price counts its links, rows, ports and networks
 (§3.3; `prevalidate-machines.md` correction 19).
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`, `docs/decisions.md` §27): work units restated
+as P-core µs, `SIM_BUDGET_WU` ≈ 32,000 (48,000 worst), 10,000 WU = 2.5 ms of wall, `MAX_TRANSITION_WU` 4,800 and
+demotions 1,600 (C1); the headroom check against 32 P-ms; LOD0 prices tracked machines' link chains and names the
+event-resolved cycle, LOD1 the belt (C3, S4); the LOD0 count declared the single source, cited by the others, and LV-7's
+floor at its bottom (C4); scene A's precondition at its 2 ms (PLAN §17.3); one substep and 4.0 P-units in the scene
+header (C12, S10); vehicle and person bands told apart (N3); LOD1's base stated against `lod-systems.md`'s (N4); the
+65,000 WU of Option A labelled (N6).
