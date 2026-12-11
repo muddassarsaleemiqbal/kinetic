@@ -1,0 +1,358 @@
+# Drivetrain, gearboxes, clutches, converters and PTOs design
+
+Detailed physical specification for Kinetic's mechanical power-transmission core (`kn-drivetrain`, Phase 1e; plan
+sections 5.1, 14.1, 14.2, 17.6, 17.6a, 23.1 and 24; catalogues [`docs/catalogue/gearboxes.md`](../catalogue/gearboxes.md),
+[`docs/catalogue/drivetrain.md`](../catalogue/drivetrain.md), [`docs/catalogue/pto.md`](../catalogue/pto.md) and
+[`docs/catalogue/coverage-machines.md`](../catalogue/coverage-machines.md)).
+
+See [`machines.md`](machines.md) for the master machines architecture, Featherstone shaft and `kn-net` coupling
+pipeline, monster scenes and budgets, determinism rules, crate layers and lab benches.
+
+**Clean-room rule:** Every kinematic relation, efficiency model and standard reference below comes from published
+automotive/machinery transmission textbooks and standards (Naunheimer et al., Renius, Shigley, Gillespie, Wilson &
+Sadler, Kotwicki, ISO 54, ISO 500, ISO 5673, ISO 6336, ISO 14179, SAE J617/J620/J704). Nothing is derived from any
+other game.
+
+---
+
+## 1. Zero-magic power-flow principle and shaft DOF architecture
+
+Plan §14.1 and §14.2 forbid implied drivelines: torque reaches a wheel, track sprocket, propeller, rotor, hydraulic
+pump, generator or PTO implement **only** through placed parts connected by valid mechanical ports (`M-FLANGE`,
+`M-SPLINE`, `M-KEY`, `M-GEAR`, `M-BELT`, `M-CHAIN`). Every shaft, gear, belt, chain and differential visibly turns at
+its real solver angle and speed.
+
+### 1.1 How a driveline maps into `kn-physics` Featherstone trees
+
+Every rotating shaft segment in a vehicle is a **1-DOF revolute child link** (`JointKind::Hinge`) mounted to its
+housing body (engine block, gearbox case, axle housing, implement frame) inside the vehicle's Featherstone articulated
+tree, carrying its real axial moment of inertia `J_shaft` (from geometry and steel/aluminium/carbon material):
+- **Reaction torques are automatic:** Because each shaft's hinge is parented to its casing body, Featherstone's
+  articulated-body algorithm automatically transmits equal-and-opposite reaction torque to the gearbox mounts, axle
+  tubes (authentic live-axle torque twist and anti-squat!) and chassis frame with zero extra code.
+- **Zero-drift gear, belt, chain and planetary constraints:** `kn-physics` already solves exact multi-joint ratio
+  couplings `CouplingDesc` (`Σ r_k q̇_k = 0`) in its symmetric LDLᵀ active-set block and projects tooth phase to zero
+  error (`docs/decisions.md` #2; `MECH-03` holds `-1/27` and `270.000 N·m` against a stop).
+- **Minimal DOF count per gearbox:** Inside a gearbox housing, gears that are currently **unengaged** (idling on needle
+  bearings) are updated analytically by `kn-drivetrain` for cutaway rendering and churning drag rather than adding
+  unused rigid bodies. Only the **active torque-carrying shaft DOFs** (input shaft, layshaft/countershafts, output
+  shaft, planetary carriers/rings/suns when dynamically independent, and PTO shafts) exist as Featherstone hinges —
+  keeping a complete 18F/6R tractor or 16-speed truck driveline to `~6–10` shaft DOFs (`< 40 µs/step`).
+
+---
+
+## 2. Clutches, freewheels and torque limiters (chatter-free stick-slip at 240 Hz)
+
+### 2.1 Why explicit clutch friction chatters, and the active-set solution
+
+A dry or wet clutch joins an input shaft (`ω_in`) and an output shaft (`ω_out`). With typical flywheel/gearbox
+inertias (`J_eq ≈ 0.05–0.3 kg·m²`) and clutch torque capacities of `500–3,500 N·m`, an explicit torque
+`τ = −τ_cap · sign(ω_in − ω_out)` reverses `Δω` in `< 0.2 ms` — **20× shorter** than `Δt = 4.167 ms` at 240 Hz —
+causing violent sawtooth chatter and engine idle instability.
+
+Kinetic solves **every** friction clutch, wet clutch pack, synchroniser cone, brake band and slip limiter inside
+`kn-constraint`'s existing exact LDLᵀ active-set block solver (the same `ExternalRow::Bounded` mechanism used for
+wheel brakes and tyre stiction in [`tyres-tracks-rail.md` §3](tyres-tracks-rail.md#3-low-speed-and-stiction)):
+
+```text
+Constraint velocity:   J_clutch · q̇ = ω_in − ω_out = 0
+Impulse bounds:        λ_clutch ∈ [−τ_cap · h, +τ_cap · h]
+```
+
+- **Exact lock-up:** Whenever the torque needed to maintain `ω_in = ω_out` satisfies `|τ_req| ≤ τ_cap,static`, the
+  active-set solver clamps `ω_in − ω_out = 0.0 rad/s` in a single step with zero chatter, zero artificial compliance,
+  and exact torque transfer.
+- **Clean breakaway & slip:** When `|τ_req| > τ_cap`, `λ_clutch` saturates cleanly at `±τ_cap,kin · h`, dissipating
+  exact slip power `P_slip = |λ_clutch / h| · |ω_in − ω_out|` directly into the clutch thermal node (`kn-net-heat`).
+- **Static-to-kinetic transition without oscillation:** Each clutch stores a 1-bit `sticking` state from the previous
+  step. While `sticking` (`|ω_rel| < ω_eps` and `|λ| < τ_cap,static h`), the cap uses `μ_static` (`≈ 1.08–1.15 × μ_kin`);
+  once slipping, it transitions smoothly via Stribeck curve `μ(ω_rel) = μ_kin + (μ_static − μ_kin) exp(−|ω_rel| / ω_s)`
+  (with `ω_s ≈ 2 rad/s` for smooth organic facings, sharper `0.4 rad/s` for ceramic-metallic buttons, naturally
+  reproducing grabby racing-clutch feel and judder when oil-contaminated!).
+
+### 2.2 Dry friction clutch (`clutch_friction`) and actuator (`clutch_actuator`)
+
+- **Torque capacity (Shigley §16.5, uniform-wear assumption):**
+  ```text
+  τ_cap = N_faces · μ(T_face, ω_rel, oil_contam) · F_clamp(x_rel, wear) · r_eff,      r_eff = (r_o + r_i) / 2
+  ```
+- **Diaphragm spring force curve:** Nonlinear Belleville-washer force `F_clamp(x_rel)` rises to a peak then dips past
+  over-centre as the `clutch_actuator` (hydraulic CSC, slave cylinder, truck air-assisted servo, electric screw
+  actuator) strokes the release bearing by `x_rel`. As linings wear (`Δh_wear = k_w · E_slip`), the diaphragm shifts
+  along its curve (moving the bite point on standard covers; held constant on heavy truck self-adjusting covers until
+  adjuster travel runs out).
+- **Thermal fade & burning:** Slip energy `P_slip` heats the pressure plate and friction disc (`kn-net-heat` 2-node
+  plate/ambient model). Organic facings fade sharply above `250 °C` (smoking and smelling burnt); ceramic-metallic
+  buttons hold to `450 °C` but accelerate flywheel wear.
+- **Torsional hub damper:** Two-stage compliant spring-damper (`Compliance` + idle pre-damper stage) between driven
+  plate and spline hub isolates engine firing pulses from gearbox rattle.
+
+### 2.3 Wet multi-plate clutch (`clutch_wet`), freewheel (`clutch_overrunning`) and limiters (`torque_limiter`)
+
+- **Wet multi-plate clutch (`clutch_wet`):** Used standalone (4×4 coupling, hybrid disconnect, PTO clutch) and inside
+  `gearbox_planetary_auto`, `gearbox_powershift` and `differential` LSDs:
+  ```text
+  F_clamp = max(0, p_apply · A_piston − F_return − F_centrifugal(ω))
+  τ_cap   = N_faces · μ_wet(T_oil, ω_rel) · F_clamp · r_eff
+  ```
+  where `p_apply` comes directly from the hydraulic valve body (`kn-net-fluid`), so low/hot oil or a jammed solenoid
+  reduces `τ_cap` and burns clutch packs! When open (`F_clamp = 0`), Petroff hydrodynamic oil shear imposes cold drag
+  torque `τ_drag = N_faces · μ_oil(T_oil) · (π (r_o⁴ − r_i⁴) / (2 h_gap)) · (ω_in − ω_out)` (handled as implicit
+  damping on the two shafts).
+- **Overrunning freewheel (`clutch_overrunning`):** Emits a **unilateral velocity constraint row**
+  (`ExternalRow::Unilateral`): `ω_in − ω_out ≤ 0` (`λ ≥ 0`) for forward drive (or reversed for opposite handedness).
+  Drives rigidly in one direction, freewheels freely in the other (helicopter autorotation, mower rotor run-down,
+  starter pinion overrun, torque-converter stator lock).
+- **Torque limiters (`torque_limiter`):**
+  - *Shear bolt:* Rigid coupling until `|τ| > τ_shear = n_bolts · τ_u(grade) · A_s · r_bolt`, then permanently
+    releases (`τ_cap = 0`) until a replacement bolt insert is fitted.
+  - *Friction slip clutch:* Spring-preloaded `clutch_friction` (seizes solid if rusted over winter until freed!).
+  - *Cam / ratchet automatic clutch:* Releases cleanly when `|τ| > τ_set` and re-engages only after `ω_in` drops below
+    re-engagement threshold (or pulses ratcheting torque every cam lobe).
+
+---
+
+## 3. Hydrodynamic torque converters and retarders
+
+### 3.1 Three-element torque converter (`torque_converter`)
+
+Following Kotwicki (1982, SAE 820393) and Naunheimer et al. (2011, ch. 4), a converter of torus diameter `D` has speed
+ratio `SR = ω_t / max(|ω_p|, ω_floor)` (`ω_p` pump/impeller speed, `ω_t` turbine speed):
+
+```text
+Capacity factor:   K(SR)  = ω_p / √(τ_p / ρ_rel)          (or inverse λ_p(SR) = τ_p / (ρ_oil · ω_p² · D⁵))
+Pump torque:       τ_p    = −ρ_oil · λ_p(SR) · ω_p · |ω_p| · D⁵    (applied to impeller shaft; brakes engine)
+Turbine torque:    τ_t    = +TR(SR) · (−τ_p)                       (applied to turbine shaft; drives gearbox)
+Stator reaction:   τ_st   = −(τ_p + τ_t)                           (absorbed by gearbox housing via stator freewheel)
+```
+
+- **Geometric similarity (`D⁵`):** Stretching `D` in 1 mm steps (`drivetrain.md`) scales torque capacity naturally with
+  `D⁵` using dimensionless curves `(λ_p(SR), TR(SR))` parameterised by stall torque ratio `TR_0 ∈ [1.6, 3.0]` and
+  coupling point `SR_c ∈ [0.80, 0.90]` (where `TR(SR_c) = 1.0`, the stator one-way clutch unlocks, and the unit
+  transitions smoothly to a `1:1` fluid coupling; for `SR > 1.0` coasting/engine braking, `λ_p` reverses sign smoothly).
+- **Implicit 240 Hz stability:** Because `∂τ_p/∂ω_p` and `∂τ_t/∂ω_t` are large at high speed and low turbine inertia,
+  `kn-drivetrain` computes the exact 2×2 velocity Jacobian `C_tc = −∂(τ_p, τ_t)/∂(ω_p, ω_t)` and submits its symmetric
+  positive-semidefinite damping terms via `Drive::Torque` / coupled damper row, preventing overshoot at any `ω`.
+- **Lock-up clutch:** Parallel `clutch_wet` bounded row across `(ω_p, ω_t)` driven by transmission oil pressure,
+  eliminating slip loss in highway cruise and wheel-loader load-and-carry (`coverage-machines.md`).
+- **Heat into oil:** `P_heat = (−τ_p) ω_p − τ_t ω_t ≥ 0` injects directly into the transmission oil `HeatSource` in
+  `kn-net-heat`; prolonged converter stall cooks transmission fluid quickly without an oil cooler.
+
+### 3.2 Hydrodynamic & electromagnetic retarders (`retarder`)
+
+- **Hydrodynamic retarder:** Braking torque `τ_ret = −u_fill · ρ_oil · c_ret · D_ret⁵ · ω |ω|` (capped at rated
+  `1–4 kN·m`), pumping `|τ_ret ω|` into the engine coolant circuit via `heat_exchanger_liquid`; fades when coolant
+  overheats (`coverage-machines.md` ADT swap 2).
+- **Eddy-current retarder:** Torque `τ_ret = −u_exc² · τ_max · (2 (ω/ω_k) / (1 + (ω/ω_k)²))` (Schieber/Wouterse
+  induction-brake peak curve), drawing real excitation current from the 24 V `kn-net-dc` bus and rejecting heat to air
+  (rotor glows red on sustained descents).
+
+---
+
+## 4. The four stepped gearbox families, CVT and hydrostatic drives
+
+Every gearbox generates whole gear tooth counts `(z_1, z_2)` at real ISO 54 modules to match requested ratios, computes
+real gear mesh losses `η_mesh` (ISO 14179 / Ohlendorf: `~98.5–99.2%` per spur/helical stage, `~97%` bevel/hypoid) plus
+temperature-dependent oil churning torque `τ_churn(ω, μ_oil(T_oil))`, and checks instantaneous tooth load against
+ISO 6336 bending/shock limits so abuse snaps teeth.
+
+### 4.1 `gearbox_layshaft` (Manual synchromesh, dog box, DCT, transaxle)
+
+- **Topology:** Input shaft (`ω_in`), countershaft (`ω_cs = −(z_1/z_2) ω_in`), output shaft (`ω_out`). Each gear `g`
+  has ratio `i_g = ω_in / ω_out`.
+- **Borg–Warner cone synchroniser (manual):** Shifting into gear `g` applies shift-fork force `F_fork` onto the brass
+  synchroniser cone, emitting a `ExternalRow::Bounded` row between `ω_in` and `i_g ω_out` with torque capacity
+  `τ_sync = F_fork · μ_cone · r_cone / sin(α_cone)`. While `|ω_in − i_g ω_out| > ω_index`, the blocker ring balks
+  engagement (preventing dog engagement while syncing the input shaft + clutch disc inertia). Once speed matches
+  (`|Δω| ≤ ω_index`), the dog sleeve slides home and replaces the friction row with an exact rigid `CouplingDesc`
+  `[(in, 1), (out, −i_g)]`. Rushing a shift or worn cones bypasses balking → audible dog clash, impulsive torque spike
+  and tooth wear!
+- **Dual-Clutch Transmission (DCT):** Two concentric input shafts (`odd` and `even`), each with its own `clutch_wet`
+  or `clutch_friction` bounded row to the flywheel. Preselecting the next gear engages the unloaded shaft's rigid
+  `CouplingDesc` ahead of time; shifting ramps `τ_cap,off → 0` while ramping `τ_cap,on → τ_full` over `100–250 ms` for
+  seamless torque hand-off with zero power interruption.
+
+### 4.2 `gearbox_planetary_auto` (Road automatic transmissions)
+
+Built from 2 to 4 coupled Ravigneaux / Simpson / Lepelletier planetary gearsets (Naunheimer et al. ch. 5):
+- Each planetary gearset obeys the **Willis equation** implemented natively as a single 3-term `CouplingDesc` in
+  `kn-physics`:
+  ```text
+  ω_sun + k · ω_ring − (1 + k) · ω_carrier = 0,       k = z_ring / z_sun > 1
+  ```
+- Shifting clutches (`C_1..C_m`) and grounded reaction brakes (`B_1..B_n`) are `clutch_wet` bounded rows driven by
+  transmission valve-body solenoid pressures (`kn-net-fluid`). Each gear closes the exact real subset of 2 or 3
+  elements (e.g., 10-speed light-truck preset: 4 planetary sets, 6 elements, 4 engaged per gear); clutch-to-clutch
+  pressure overlap set by the TCU program controls shift smoothness, flare (under-overlap) or tie-up (over-overlap)!
+- **Parking pawl:** Unilateral/rigid lock row on the output shaft engaged only below `|v| < 0.5 m/s` (ratchets above).
+
+### 4.3 `gearbox_compound` (Heavy truck splitter + main + range, 9–18 speeds)
+
+Three cascaded mechanical stages in one case (`gearboxes.md`; Naunheimer et al. ch. 5):
+1. **Front splitter (2 speeds, `~1.20:1`):** Pneumatic cylinder preselected on gear knob; shifts only when driveline
+   torque drops near zero (clutch dip or AMT engine torque cut, `~0.15–0.30 s`).
+2. **Main section (3–6 speeds, single or twin countershaft):** Synchromesh or non-synchronised dog clutches. On
+   non-synchronised boxes, dogs engage only within `|ω_in − i_g ω_out| < ω_dog` — requiring double-declutching / rev
+   matching by the driver or AMT engine-speed control + countershaft **clutch brake** (small `ExternalRow::Bounded`
+   inertia brake on input shaft applied at bottom of clutch pedal travel).
+3. **Rear range section (planetary 2-speed, `~3.8–4.5:1`):** Pneumatic cylinder with a **mechanical neutral interlock**
+   — the range valve cannot pressurise while any main-section dog is engaged. Low air pressure (`< 5.5 bar` from
+   `kn-net-fluid` pneumatic circuit) leaves splitter and range stuck in their current section.
+
+### 4.4 `gearbox_powershift` (Machine & farm tractor powershift transmissions)
+
+Includes **both** converter-fed construction powershifts (4F/3R wheel loader, 6F/3R backhoe, 8F/4R ADT, 3F/3R
+planetary dozer) and the owner-confirmed **18F/6R farm tractor full powershift** (`coverage-machines.md`, no torque
+converter):
+- **Tractor 18F/6R full powershift:** Direct flywheel + torsional damper (`flexible_coupling`) into wet multi-plate
+  power-shuttle packs (`Forward` / `Reverse`) + 3×6 (or 4-range × group) wet multi-plate powershift clutch packs.
+  - **No torque converter:** Zero steady-state hydrodynamic slip during ploughing and PTO field work (`η ≈ 89–92%`
+    mechanical, matching Renius 2020 ch. 6).
+  - **Launch & inching:** Modulated master/shuttle wet clutch launches from rest smoothly and responds to the cab
+    inching pedal so the operator can hold high engine rpm for front-loader hydraulics while creeping at `0.2 km/h`,
+    rejecting real slip heat into the shared 60 L transmission hydraulic sump.
+  - **Under-load shifting & shuttle reversals:** Overlapping wet clutch pressure profiles shift all 18 forward and 6
+    reverse ratios without breaking drawbar pull; high-load forward-to-reverse shuttles dump real kinetic energy into
+    the shuttle packs as oil heat.
+
+### 4.5 `gearbox_cvt`, `hydrostatic_transmission` and `gearbox_power_split`
+
+- **Belt/chain CVT (`gearbox_cvt`):** Variable ratio `i(t) ∈ [i_min, i_max]` modelled as a continuously updated
+  `CouplingDesc` `[(in, 1), (out, −i(t))]` capped in torque by clamping friction `τ_max = 2 μ_belt F_clamp r_p / cos(α_sheave)`
+  (slipping and scoring pulleys if overloaded or if clamping pressure falls).
+- **Integrated hydrostatic (`hydrostatic_transmission`):** Compact internal closed-loop `kn-net-fluid` circuit
+  (variable swash-plate axial-piston pump + fixed/variable motor + charge pump + cross-port reliefs + towing bypass
+  valve), reusing the exact validated `kn-net-fluid` pump/motor equations (`HYD-05`, Merritt §3.10).
+- **Tractor power-split CVT (`gearbox_power_split`, Renius 2020 ch. 6):** Hydro-mechanical parallel power split:
+  - Engine drives a planetary summation gearset's carrier (or ring) mechanically while also driving a variable
+    hydrostatic pump–motor pair connected to the sun gear; wet range clutches switch across 2–4 mechanical ranges.
+  - **Efficiency signature:** Peaks (`~90–93%`) at full-mechanical range-transition points where hydrostatic flow passes
+    through zero, dipping (`~82–86%`) mid-range where hydrostatic power circulates; provides **active standstill** on a
+    hill by holding zero output speed with opposing hydrostatic torque (`Q_leak` heats oil if held long on steep slopes).
+
+---
+
+## 5. Shafts, universal/CV joints, differentials, transfer cases and PTOs
+
+### 5.1 Torsional compliance, backlash and Hooke's universal joints
+
+- **Torsional compliance (`shaft`, `flexible_coupling`, dual-mass `flywheel`):**
+  Long prop shafts, axle half-shafts, elastomeric discs and dual-mass flywheels carry finite torsional stiffness
+  `K_t = G J_p / L` (`J_p = (π/32)(d_o⁴ − d_i⁴)`) and structural damping `c_t = 2 ζ √(K_t J_eq)` (`ζ ≈ 0.03–0.08`), plus
+  angular **backlash** `±δ_bl / 2` (spline/gear clearance, `0.002–0.02 rad`, plan §17.6a).
+  - *Stability at 240 Hz:* Where natural frequency `ω_n = √(K_t / J_eq)` satisfies `ω_n Δt ≤ 0.6` (`f_n ≤ 23 Hz`, e.g.,
+    dual-mass flywheel, rubber flex disc, long tractor half-shafts), the shaft connects two independent Featherstone
+    hinges via an implicit compliant spring-damper + deadband backlash row (`ExternalRow::Compliant` / `Unilateral`
+    gap stops at `±δ_bl/2`) — capturing authentic driveline shuffle, lash clunk on tip-in/tip-out, and torsional
+    resonance!
+  - Where a short rigid shaft has `ω_n Δt > 0.6`, its compliance is either folded into the nearest compliant stage or
+    solved as a rigid `CouplingDesc` with static twist readout `Δθ = τ / K_t` for stress/yield checks (`kn-structure`),
+    so short stub shafts never trigger substep splitting!
+  - **Whirl critical speed:** Builder & runtime check `ω_crit = (π/L)² √(E I / (ρ A))` and warn/vibrate/fail above
+    `0.8 ω_crit` if a long shaft lacks a centre bearing.
+- **Universal joint (`universal_joint`, Hooke's kinematics):**
+  At joint articulation angle `β` (read live from the suspension/axle pose), instantaneous shaft speed ratio varies at
+  twice shaft frequency:
+  ```text
+  ω_2 / ω_1 = cos β / (1 − sin² β · sin² θ_1)
+  ```
+  Two properly phased U-joints at equal angles `β_1 = β_2` cancel exactly; out-of-phase or unequal angles (e.g., lifted
+  suspension without pinion-angle correction, or tight tractor turn on a standard PTO shaft) transmit real `2×` torque
+  pulsation and accelerate needle-bearing wear! `cv_joint` maintains exact `ω_2 / ω_1 = 1` up to `47°` articulation.
+
+### 5.2 Differentials, transfer cases and final drives
+
+- **Open differential (`differential`):** Exact 3-term `CouplingDesc` `[(left, 1), (right, 1), (carrier, −2)]` with
+  bevel/hypoid ring-and-pinion final drive `[(pinion, 1), (carrier, −i_fd)]`. Splits torque 50:50 regardless of wheel
+  speed difference.
+- **Locking differential:** Parallel `ExternalRow::Bounded` / rigid dog row `ω_left − ω_right = 0` engaged by air
+  (`F-AIR`), electric (`E-CONN`) or cable actuator.
+- **Limited-slip differentials (LSD):**
+  - *Clutch-pack (Salisbury / electronically controlled):* Parallel `ExternalRow::Bounded` friction row across
+    `(ω_left, ω_right)` with torque cap `τ_lsd = τ_preload + k_ramp · |τ_carrier|` (plus e-LSD actuator pressure).
+  - *Helical / Torsen:* Torque-proportional bounded row `τ_lsd = ((TBR − 1) / (TBR + 1)) · |τ_carrier|` (`TBR ≈ 2.5–4.0`)
+    — transmits zero bias if one wheel has zero traction (`τ_carrier = 0`), unless light brake is applied!
+  - *Viscous LSD:* Implicit damping `τ = c_visc(T_oil) · (ω_left − ω_right)`.
+- **Transfer cases (`transfer_case`):**
+  - *Part-time 4×4 (Pickup):* Dog-locked front/rear outputs (`ω_front = ω_rear`) plus planetary low range (`2.64:1`).
+    On high-grip tarmac in turns, differing front/rear path lengths wind up the shafts through real shaft torsional
+    compliance and tyre brush slip (`drivetrain.md`), producing authentic binding and driveline hop!
+  - *Full-time AWD:* Centre differential (3-term `CouplingDesc`, symmetric 50:50 or planetary 40:60) + lock or wet
+    coupling.
+- **Final drives (`gearbox_fixed`, `gearbox_planetary`):** Single- to three-stage planetary hub reductions (`3:1` to
+  `200:1`) with integrated wet brakes (`brake_multidisc`) and real oil-temperature/seal-leak failure modes.
+
+### 5.3 Power take-offs (PTOs)
+
+Every PTO branches off its exact physical shaft in the tree — zero implied power:
+
+| PTO type | Physical take-off shaft | Speed law & engagement | Protection & failure modes |
+| --- | --- | --- | --- |
+| **Engine-live PTO** (`pto` front/rear) | Engine crankshaft nose or timing gear train | `ω_pto = i_pto ω_eng` whenever engine turns (optional dry/wet clutch) | Independent of vehicle clutch/gearbox; overspeed if engine revs unchecked |
+| **Independent tractor PTO** (`pto_tractor` rear ISO 500-1 / front ISO 8759-1) | Direct inner shaft from flywheel bypassing main transmission | Selectable `540 / 540E / 1000 / 1000E rpm` gearsets + modulated `clutch_wet` soft-start + `brake_multidisc` PTO brake | Soft-start ramps heavy baler/mower inertia without stalling engine; implement needs `clutch_overrunning` so rotor doesn't back-drive PTO brake |
+| **Transmission / gearbox PTO** (`pto` SAE J704) | Gearbox countershaft | Turns only when main clutch engaged & countershaft turning; constant-mesh (clashes if shifted moving) or hot-shift (`clutch_wet`) | Overspeeding hydraulic pump on high engine rpm cavitates pump |
+| **Ground-speed PTO** (`pto_tractor` option) | Downstream of gearbox output / differential pinion | `ω_pto = k_gs · ω_wheel` (fixed revs per metre travelled, reverses in reverse gear) | Synchronises driven-axle trailers and mechanical planters to ground speed |
+
+- **PTO driveline (`pto_driveline`, ISO 5673-1):** Telescoping spline joint (`Slider` + `Hinge` or analytic length check
+  between tractor stub and implement input) with two phased Hooke U-joints (or 50°/80° wide-angle CV at tractor end).
+  Bottoming out the tube in a sharp hitch lift injects massive axial thrust into both gearbox bearings; over-extending
+  separates the shaft; exceeding continuous working angle (`> 25°` cardan) accelerates joint seizure; a missing/unpinned
+  ISO 5674 guard leaves the bare turning shaft hazardous to the on-foot player.
+
+---
+
+## 6. Data layout, solver interface and validation
+
+### 6.1 SoA data layout (`DrivetrainBank`)
+
+| Buffer | Contents | Bytes / unit |
+| --- | --- | --- |
+| `ClutchBank` | `(τ_cap, μ_s, μ_k, F_clamp, x_rel, wear, T_face, sticking, oil_contam, P_slip, joints[2])` | 112 B |
+| `ConverterBank` | `(D, TR_0, SR_c, λ_p_coeffs, ω_p, ω_t, τ_p, τ_t, lockup_clutch_id, P_heat)` | 128 B |
+| `GearboxBank` | `(kind, gear_now, gear_target, shift_timer, sync_state, ratios[24], η_mesh, T_oil, air_bar, clutch_ids)` | 352 B |
+| `TorsionShaftBank` | `(K_t, c_t, δ_bl, θ_twist, τ_limit, ω_crit, joints[2], β_ujoint[2])` | 96 B |
+
+*Memory footprint at 1,000 vehicles (~6,000 clutches, 1,000 gearboxes, 4,000 shafts):* **~1.5 MB**.
+
+### 6.2 Validation cases (tied into `docs/design/validation.md`)
+
+| ID | Description | Reference / Standard | Stated tolerance | Tier |
+| --- | --- | --- | --- | --- |
+| **`MECH-03`** | 3-stage `27:1` gear train free ratio (`−1/27`) & held stop torque (`270.00 N·m` at `10 N·m` in) | `validation.md` §2.6; Shigley eq. 13-29 | `0.1%` | **CI** |
+| **`MECH-07`** | Coupled hydraulic winch (`2,000 kg` on `0.15 m` drum, `20:1` planetary `η = 0.92`, `50 cc` motor, `280 bar` CBV) | `validation.md` §2.6; Merritt §§3.10, 6.6 | `2%` pressure & speed; `< 1 mm/s` hold creep | **Gate** |
+| **`DT-01`** | Dry & wet clutch stick-slip launch at 240 Hz: `1000 rpm` flywheel (`J = 0.25`) engaging stationary load (`J = 0.50`, `τ_cap = 300 N·m`) | Shigley §16.5; analytical momentum conservation `ω_f = J_1 ω_0 / (J_1 + J_2)` | `0.1%` final speed & slip energy `½ J_eq ω_0²`; **zero** post-lockup chatter (`|Δω| < 10⁻¹²`) | **CI** |
+| **`DT-02`** | Torque converter stall (`SR = 0`, `TR = 2.2`), coupling point (`SR = 0.85`, `TR = 1.0`), `D⁵` scaling & energy balance `P_p = P_t + P_heat` | Kotwicki (1982); Naunheimer ch. 4 | `0.5%` torques & `D⁵` ratio; exact `10⁻¹²` heat conservation | **CI** |
+| **`DT-03`** | Planetary Ravigneaux / Willis kinematics (`ω_s + k ω_r = (1+k) ω_c`) & clutch-to-clutch upshift without tie-up or flare | Naunheimer ch. 5; Wilson & Sadler ch. 10 | `0.1%` steady ratios; monotonic output torque during overlap shift | **CI** |
+| **`DT-04`** | Heavy compound 16-speed neutral interlock & low-air lockout (`< 5.5 bar`), plus tractor 18F/6R powershift under-load shift | `gearboxes.md`; Renius (2020) ch. 6 | Range blocked while main gear engaged; 18F/6R shift retains `≥ 70%` drawbar pull without stall | **CI** |
+| **`DT-05`** | Open, locked, helical (`TBR = 3.0`) and clutch-pack LSD split on split-`μ` (`0.8 / 0.1`) road | Gillespie ch. 2; Naunheimer ch. 7 | Open `50:50` limited by `0.1`; helical `3:1` bias; locker `100%` equal wheel speed | **CI** |
+| **`DT-06`** | Shaft torsional compliance (`ω_n = √(K_t / J_eq)`), backlash clunk & Hooke's U-joint `2×` speed ripple at `β = 20°` | Shigley ch. 3; Wilson & Sadler ch. 9 | `0.5%` natural frequency & U-joint peak-to-peak speed ratio `1/cos β − cos β` | **CI** |
+| **`DT-07`** | Independent 540 rpm PTO soft-start of high-inertia baler (`J = 40 kg·m²`), shear-bolt trip at `1,500 N·m` & overrunning run-down | ISO 500-1; ISO 5673-1; Renius ch. 5 | Engages without engine stall; bolt shears within `1%` of `1,500 N·m`; rotor coasts freely when PTO brakes | **CI** |
+
+### 6.3 Edge cases
+
+- **Zero-inertia or disconnected output shaft:** Neutral gear leaves the output shaft free (tiny bearing drag only)
+  while the input/countershaft remains coupled to the clutch; `kn-physics` handles zero external load cleanly.
+- **Simultaneous engagement of two gears in one layshaft box** (buggy controller/shift fork): Mechanical interlock gate
+  forbids two shift rails moving simultaneously; if forced in a fuzzer, the over-constrained coupling block detects
+  rank deficiency (`decisions.md` #10) and spikes gear tooth stress past ISO 6336 breakage.
+- **Shifting from high speed straight into reverse (money shift / shuttle abuse):** Synchro balks (manual) or wet
+  shuttle pack slips massively (powershift), dumping kinetic energy into oil heat and protecting against instant NaN
+  velocity spikes; mechanical dog force-in shears gear teeth.
+- **Part-time 4×4 on dry tarmac:** Torsional wind-up rises smoothly with steering angle until tyre brush slip relieves
+  torque — never exploding the constraint solver.
+
+---
+
+## 7. References
+
+- Gillespie, T. D. (1992). *Fundamentals of Vehicle Dynamics*. SAE International. ISBN `978-1-56091-199-9`.
+- ISO 54:1996. *Cylindrical gears for general engineering and for heavy engineering — Modules*.
+- ISO 500-1:2014 & ISO 8759-1:2018. *Agricultural tractors — Rear-mounted and front-mounted power take-off*.
+- ISO 5673-1:2005 & ISO 5674:2004. *Agricultural tractors and machinery — Power take-off drive shafts and guards*.
+- ISO 6336-1..3:2019. *Calculation of load capacity of spur and helical gears*.
+- ISO/TR 14179-2:2001. *Gears — Thermal capacity — Thermal load-carrying capacity (gear mesh and churning losses)*.
+- Kotwicki, A. J. (1982). Dynamic models for torque converter equipped vehicles. *SAE Technical Paper* 820393.
+- Naunheimer, H., Bertsche, B., Ryborz, J., & Novak, W. (2011). *Automotive Transmissions: Fundamentals, Selection, Design and Application*, 2nd ed. Springer. ISBN `978-3-642-16213-8`.
+- Renius, K. T. (2020). *Fundamentals of Tractor Design*. Springer. ISBN `978-3-030-32803-0`.
+- Budynas, R. G., & Nisbett, J. K. (2015). *Shigley's Mechanical Engineering Design*, 10th ed. McGraw-Hill.
+- Wilson, C. E., & Sadler, J. P. (2003). *Kinematics and Dynamics of Machinery*, 3rd ed. Prentice Hall.
