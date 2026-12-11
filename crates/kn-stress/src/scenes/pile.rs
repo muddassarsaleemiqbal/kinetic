@@ -32,7 +32,8 @@ impl Part for Pile {
 #[must_use]
 pub fn scene(k: u32) -> Composite {
     let mut world = World::default();
-    world.add_body(&BodyDesc::fixed(
+    // The ground is within every real-world range: nothing to refuse.
+    let _ = world.add_body(&BodyDesc::fixed(
         cuboid(800.0, 1.0, 800.0),
         Material::CONCRETE,
         Pose::at(DVec3::new(0.0, -0.5, 0.0)),
@@ -52,8 +53,8 @@ pub fn scene(k: u32) -> Composite {
                     break 'fill;
                 }
                 let at = DVec3::new(f64::from(i) * 1.1 - half, 0.5 + f64::from(y) * 1.05, f64::from(j) * 1.1 - half);
-                world.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at)));
-                boxes += 1;
+                let desc = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at));
+                boxes += usize::from(world.add_body(&desc).is_ok());
             }
         }
     }

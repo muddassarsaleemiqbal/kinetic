@@ -69,17 +69,27 @@ pub(super) fn gear_train(lab: &mut Lab, at: DVec3) {
     let a = centre_distance(&pinion, &wheel);
     let plate_at = at + DVec3::new(0.0, (HEIGHT + 0.4) / 2.0, -0.08);
     let plate_shape = Shape::cuboid(DVec3::new(3.0 * a + 0.8, HEIGHT + 0.4, 0.03));
-    let plate = lab.add(BodyDesc::fixed(plate_shape, Material::STEEL, Pose::at(plate_at)), Look::Painted(HOUSING));
+    let Some(plate) =
+        lab.add(BodyDesc::fixed(plate_shape, Material::STEEL, Pose::at(plate_at)), Look::Painted(HOUSING))
+    else {
+        return;
+    };
     let motor_at = at + DVec3::new(-1.5 * a, HEIGHT, -0.22);
     let motor_shape = Shape::Cylinder { half_length: Meters::new(0.11), radius: Meters::new(0.09) };
     let motor_pose = Pose::new(motor_at, along_z());
-    let motor = lab.add(BodyDesc::fixed(motor_shape, Material::STEEL, motor_pose), Look::Painted(MOTOR));
+    let Some(motor) = lab.add(BodyDesc::fixed(motor_shape, Material::STEEL, motor_pose), Look::Painted(MOTOR)) else {
+        return;
+    };
     let mut shafts = Vec::new();
     let mut gears: Vec<[Option<BodyId>; 2]> = Vec::new();
     for i in 0..4_u32 {
         let centre = at + DVec3::new((f64::from(i) - 1.5) * a, HEIGHT, 0.06);
         let shaft_shape = Shape::Cylinder { half_length: Meters::new(0.2), radius: Meters::new(0.02) };
-        let shaft = lab.add(BodyDesc::dynamic(shaft_shape, Material::STEEL, Pose::new(centre, along_z())), Look::Plain);
+        let Some(shaft) =
+            lab.add(BodyDesc::dynamic(shaft_shape, Material::STEEL, Pose::new(centre, along_z())), Look::Plain)
+        else {
+            return;
+        };
         let (base, base_pose) = if i == 0 { (motor, motor_pose) } else { (plate, Pose::at(plate_at)) };
         let mut joint = bearing(&base_pose, centre);
         if i == 3 {
@@ -99,7 +109,11 @@ pub(super) fn gear_train(lab: &mut Lab, at: DVec3) {
         if i == 3 {
             let drum = Shape::Cylinder { half_length: Meters::new(0.025), radius: Meters::new(0.18) };
             let at_drum = at + DVec3::new(1.5 * a, HEIGHT, 0.03 + 3.0 * PLANE);
-            let body = lab.add(BodyDesc::dynamic(drum, Material::STEEL, Pose::new(at_drum, along_z())), Look::Striped);
+            let Some(body) =
+                lab.add(BodyDesc::dynamic(drum, Material::STEEL, Pose::new(at_drum, along_z())), Look::Striped)
+            else {
+                return;
+            };
             let weld =
                 JointDesc::new(JointKind::Fixed, DVec3::new(at_drum.z - centre.z, 0.0, 0.0), DVec3::ZERO, DVec3::X);
             let _ = lab.world.add_joint(shaft, body, &weld);
@@ -113,7 +127,7 @@ pub(super) fn gear_train(lab: &mut Lab, at: DVec3) {
 fn fix(lab: &mut Lab, shaft: BodyId, centre: DVec3, spec: GearSpec, plane: u32) -> Option<BodyId> {
     let z = 0.03 + PLANE * f64::from(plane) - 0.06;
     let pose = Pose::new(centre + DVec3::new(0.0, 0.0, z), along_z());
-    let body = lab.add(BodyDesc::dynamic(spec.shape(), Material::STEEL, pose), Look::Gear(spec));
+    let body = lab.add(BodyDesc::dynamic(spec.shape(), Material::STEEL, pose), Look::Gear(spec))?;
     let weld = JointDesc::new(JointKind::Fixed, DVec3::new(z, 0.0, 0.0), DVec3::ZERO, DVec3::X);
     lab.world.add_joint(shaft, body, &weld).ok().map(|_| body)
 }

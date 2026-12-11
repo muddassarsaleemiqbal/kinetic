@@ -32,6 +32,12 @@ fn joint_position(kind: JointKind, fp: &Pose, fc: &Pose) -> JointPos {
 }
 
 impl World {
+    /// A moving body's mass, kg (none for a static or removed body).
+    fn link_mass(&self, body: usize) -> Option<f64> {
+        let Some(Place::Link { tree, link }) = self.bodies.get(body).map(|b| b.place) else { return None };
+        self.trees.get(tree)?.links.get(link).map(|l| l.mass)
+    }
+
     pub(crate) fn join(&mut self, parent: usize, child: usize, desc: &JointDesc) -> Result<usize, JointError> {
         let (Some(pp), Some(cp)) = (self.bodies.get(parent).map(|b| b.place), self.bodies.get(child).map(|b| b.place))
         else {
@@ -50,6 +56,11 @@ impl World {
         };
         if !self.frames_meet(parent, child, &desc) {
             return Err(JointError::FramesApart);
+        }
+        if let (Some(a), Some(b)) = (self.link_mass(parent), self.link_mass(child))
+            && !crate::limits::ratio_allowed(a, b)
+        {
+            return Err(JointError::MassRatio);
         }
         let id = self.joints.len();
         let graft = match self.bodies.get(child).map(|b| b.place) {

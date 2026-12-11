@@ -50,7 +50,7 @@ impl Machine {
         let mut rotors = Vec::new();
         for n in 0..2_u32 {
             let at = origin + DVec3::new(-length / 2.0 + 1.0 + f64::from(n), 1.6, 0.0);
-            let rotor = rig.part(cylinder(0.18, 0.5), Material::STEEL, at, along(DVec3::X));
+            let rotor = rig.part(cylinder(0.18, 0.5), Material::STEEL, at, along(DVec3::X))?;
             rotors.push(rig.joint(JointKind::Hinge { limits: None }, chassis, rotor, at, DVec3::X)?);
         }
         let (joints, loops) = (rig.joints, rig.loops);
@@ -103,7 +103,8 @@ pub(crate) fn coupled_world() -> World {
     let settings = Settings { step: Seconds::new(DT_COUPLED), substeps: 1, ..Settings::default() };
     let mut world = World::new(settings);
     let ground = cuboid(2000.0, 1.0, 2000.0);
-    world.add_body(&BodyDesc::fixed(ground, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))));
+    // The ground is within every real-world range: nothing to refuse.
+    let _ = world.add_body(&BodyDesc::fixed(ground, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))));
     world
 }
 

@@ -13,7 +13,7 @@ use crate::kit::Kit;
 fn bench() -> (World, Ac) {
     let mut world = World::new(Settings { step: Seconds::new(DT), substeps: 1, ..Settings::default() });
     let ground = Shape::cuboid(DVec3::new(20.0, 1.0, 20.0));
-    world.add_body(&BodyDesc::fixed(ground, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))));
+    world.add_body(&BodyDesc::fixed(ground, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0)))).unwrap();
     let ac = build::build(&mut Kit::new(&mut world, DVec3::ZERO)).unwrap();
     (world, ac)
 }

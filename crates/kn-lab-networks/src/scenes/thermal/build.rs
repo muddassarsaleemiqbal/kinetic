@@ -20,7 +20,7 @@ fn pump_set(kit: &mut Kit, at: DVec3, rotor_radius: f64, probe: u16) -> Option<k
     let ground = kit.world.bodies().next()?;
     let id = DQuat::IDENTITY;
     let steel = |rgb| Paint::Rgb(rgb, true);
-    let rotor = kit.body(cylinder(rotor_radius, 0.1), Material::STEEL, at, id, steel([120, 90, 60]), Some(probe));
+    let rotor = kit.body(cylinder(rotor_radius, 0.1), Material::STEEL, at, id, steel([120, 90, 60]), Some(probe))?;
     let shaft = kit.body(
         cylinder(0.006, 0.1),
         Material::STEEL,
@@ -28,7 +28,7 @@ fn pump_set(kit: &mut Kit, at: DVec3, rotor_radius: f64, probe: u16) -> Option<k
         id,
         steel([200, 200, 205]),
         Some(probe),
-    );
+    )?;
     let hub = kit.body(
         cylinder(0.025, 0.015),
         Material::STEEL,
@@ -36,7 +36,7 @@ fn pump_set(kit: &mut Kit, at: DVec3, rotor_radius: f64, probe: u16) -> Option<k
         id,
         steel([200, 120, 30]),
         Some(probe),
-    );
+    )?;
     kit.rider(hub, cuboid(0.003, 0.018, 0.006), Pose::at(v(0.008, 0.012, 0.0)), Paint::Rgb([250, 250, 250], false));
     let mut hinge = kit.desc(JointKind::Hinge { limits: None }, ground, rotor, kit.at(at.x, at.y, at.z), DVec3::X)?;
     hinge.friction = JointFriction { torque: NewtonMeters::new(0.01), ..JointFriction::default() };

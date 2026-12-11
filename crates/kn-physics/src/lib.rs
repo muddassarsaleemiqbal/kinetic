@@ -25,6 +25,7 @@
 //! Units: scalars are `kn-units` types; vectors are `kn-math`'s `DVec3` in SI units (metres, m/s, rad/s,
 //! newtons, newton metres), world y up.
 
+pub mod limits;
 mod world;
 
 pub use kn_articulation::{Compliance, Drive, Effort, JointDesc, JointFriction, JointKind, JointMotion};
@@ -32,6 +33,7 @@ pub use kn_body::{MassProperties, Material, Pose, profile};
 pub use kn_constraint::Settings;
 pub use kn_geom::Shape;
 pub use kn_structure::{JointLoad, Member, Section, Stress};
+pub use limits::BodyError;
 pub use world::{
     BodyDesc, BodyId, BodyKind, BodyLoad, CouplingDesc, CouplingId, JointError, JointId, TeleportError, World, wide,
 };

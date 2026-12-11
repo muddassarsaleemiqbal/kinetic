@@ -48,8 +48,8 @@ struct Pickups {
 /// The rig's bodies and joints at `o`; returns the wheels' hinges.
 fn body(rig: &mut Rig<'_>, o: DVec3) -> Option<Vec<kn_physics::JointId>> {
     let id = DQuat::IDENTITY;
-    let chassis = rig.part(cuboid(4.2, 0.12, 1.6), Material::WOOD, o + DVec3::new(0.0, 0.75, 0.0), id);
-    let cab = rig.part(cuboid(1.4, 1.0, 1.6), Material::WOOD, o + DVec3::new(-1.3, 1.31, 0.0), id);
+    let chassis = rig.part(cuboid(4.2, 0.12, 1.6), Material::WOOD, o + DVec3::new(0.0, 0.75, 0.0), id)?;
+    let cab = rig.part(cuboid(1.4, 1.0, 1.6), Material::WOOD, o + DVec3::new(-1.3, 1.31, 0.0), id)?;
     rig.joint(JointKind::Fixed, chassis, cab, o + DVec3::new(-1.3, 0.81, 0.0), DVec3::X)?;
     let spring = Compliance {
         angular_stiffness: NewtonMetersPerRadian::new(30_000.0),
@@ -59,19 +59,19 @@ fn body(rig: &mut Rig<'_>, o: DVec3) -> Option<Vec<kn_physics::JointId>> {
     let mut wheels = Vec::new();
     for (x, z) in [(-1.4, -0.95), (-1.4, 0.95), (1.4, -0.95), (1.4, 0.95)] {
         let pivot = o + DVec3::new(x, 0.75, z);
-        let arm = rig.part(cuboid(0.5, 0.1, 0.1), Material::STEEL, pivot + DVec3::new(0.25, -0.1, 0.0), id);
+        let arm = rig.part(cuboid(0.5, 0.1, 0.1), Material::STEEL, pivot + DVec3::new(0.25, -0.1, 0.0), id)?;
         let desc = rig.desc(JointKind::Hinge { limits: None }, chassis, arm, pivot, DVec3::Z)?.with_compliance(spring);
         rig.add(chassis, arm, &desc)?;
         let hub = pivot + DVec3::new(0.5, -0.2, 0.0);
         let wheel =
-            rig.part(cylinder(0.35, 0.25), Material::RUBBER, hub + DVec3::Z * z.signum() * 0.15, along(DVec3::Z));
+            rig.part(cylinder(0.35, 0.25), Material::RUBBER, hub + DVec3::Z * z.signum() * 0.15, along(DVec3::Z))?;
         wheels.push(rig.joint(JointKind::Hinge { limits: None }, arm, wheel, hub, DVec3::Z)?);
     }
     let mut prev = chassis;
     let mut at = o + DVec3::new(2.1, 0.75, 0.0);
     for _ in 0..LINKS {
         let next = at + DVec3::X * 0.1;
-        let link = rig.loose(capsule(0.025, 0.05), Material::STEEL, (at + next) * 0.5, id);
+        let link = rig.loose(capsule(0.025, 0.05), Material::STEEL, (at + next) * 0.5, id)?;
         rig.joint(JointKind::Ball, prev, link, at, DVec3::X)?;
         (prev, at) = (link, next);
     }
@@ -80,7 +80,7 @@ fn body(rig: &mut Rig<'_>, o: DVec3) -> Option<Vec<kn_physics::JointId>> {
         for j in 0..nz {
             for k in 0..ny {
                 let p = DVec3::new(0.3 + 0.33 * f64::from(i), 0.98 + 0.31 * f64::from(k), -0.5 + 0.33 * f64::from(j));
-                rig.loose(cuboid(0.3, 0.3, 0.3), Material::WOOD, o + p, id);
+                rig.loose(cuboid(0.3, 0.3, 0.3), Material::WOOD, o + p, id)?;
             }
         }
     }

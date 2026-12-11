@@ -7,8 +7,8 @@ use kn_units::{Meters, NewtonMeters, Radians};
 use crate::look::Look;
 use crate::sim::Lab;
 
-/// A fixed body (a post, a wall).
-fn post(lab: &mut Lab, size: DVec3, material: Material, at: DVec3) -> BodyId {
+/// A fixed body (a post, a wall); none if the core refuses it.
+fn post(lab: &mut Lab, size: DVec3, material: Material, at: DVec3) -> Option<BodyId> {
     lab.add(BodyDesc::fixed(Shape::cuboid(size), material, Pose::at(at)), Look::Plain)
 }
 
@@ -18,8 +18,12 @@ pub(super) fn bridge(lab: &mut Lab, at: DVec3) {
     const PLANKS: u32 = 14;
     const PITCH: f64 = 0.5;
     let span = 6.5;
-    let left = post(lab, DVec3::new(0.5, 2.0, 1.6), Material::CONCRETE, at + DVec3::new(-3.5, 1.0, 0.0));
-    let right = post(lab, DVec3::new(0.5, 2.0, 1.6), Material::CONCRETE, at + DVec3::new(3.5, 1.0, 0.0));
+    let Some(left) = post(lab, DVec3::new(0.5, 2.0, 1.6), Material::CONCRETE, at + DVec3::new(-3.5, 1.0, 0.0)) else {
+        return;
+    };
+    let Some(right) = post(lab, DVec3::new(0.5, 2.0, 1.6), Material::CONCRETE, at + DVec3::new(3.5, 1.0, 0.0)) else {
+        return;
+    };
     // Each plank leans by φ_i = −a + 2a (i + ½)/N; find the a that makes the planks span the gap.
     let angle = |a: f64, i: u32| -a + 2.0 * a * (f64::from(i) + 0.5) / f64::from(PLANKS);
     let reach = |a: f64| (0..PLANKS).map(|i| PITCH * angle(a, i).cos()).sum::<f64>();
@@ -37,7 +41,7 @@ pub(super) fn bridge(lab: &mut Lab, at: DVec3) {
         let phi = angle(a, i);
         let next = point + DVec3::new(phi.cos(), phi.sin(), 0.0) * PITCH;
         let pose = Pose::new((point + next) * 0.5, DQuat::from_rotation_z(phi));
-        let body = lab.add(BodyDesc::dynamic(plank, Material::WOOD, pose), Look::Plain);
+        let Some(body) = lab.add(BodyDesc::dynamic(plank, Material::WOOD, pose), Look::Plain) else { return };
         let joint =
             JointDesc::new(JointKind::Hinge { limits: None }, prev.1, DVec3::new(-PITCH / 2.0, 0.0, 0.0), DVec3::Z);
         if lab.world.add_joint(prev.0, body, &joint).is_err() {
@@ -53,9 +57,15 @@ pub(super) fn bridge(lab: &mut Lab, at: DVec3) {
 
 /// A 0.9 × 2 m wooden door on a hinge at its edge, opening ±100°, with a little friction in the hinge.
 pub(super) fn door(lab: &mut Lab, at: DVec3) {
-    let frame = post(lab, DVec3::new(0.1, 2.2, 0.1), Material::STEEL, at + DVec3::new(-0.5, 1.1, 0.0));
+    let Some(frame) = post(lab, DVec3::new(0.1, 2.2, 0.1), Material::STEEL, at + DVec3::new(-0.5, 1.1, 0.0)) else {
+        return;
+    };
     let pose = Pose::at(at + DVec3::new(0.01, 1.06, 0.0));
-    let leaf = lab.add(BodyDesc::dynamic(Shape::cuboid(DVec3::new(0.9, 2.0, 0.04)), Material::WOOD, pose), Look::Plain);
+    let Some(leaf) =
+        lab.add(BodyDesc::dynamic(Shape::cuboid(DVec3::new(0.9, 2.0, 0.04)), Material::WOOD, pose), Look::Plain)
+    else {
+        return;
+    };
     let open = Radians::new(100_f64.to_radians());
     let hinge = JointDesc::new(
         JointKind::Hinge { limits: Some([-open, open]) },
@@ -70,16 +80,20 @@ pub(super) fn door(lab: &mut Lab, at: DVec3) {
 /// A 1.5 m aluminium rod with a 0.12 m steel bob, hinged to a pivot and let go from 45°.
 pub(super) fn pendulum(lab: &mut Lab, at: DVec3) {
     let pivot_at = at + DVec3::new(0.0, 3.4, 0.0);
-    let pivot = post(lab, DVec3::splat(0.2), Material::STEEL, pivot_at);
+    let Some(pivot) = post(lab, DVec3::splat(0.2), Material::STEEL, pivot_at) else { return };
     let tilt = DQuat::from_rotation_z(45_f64.to_radians());
     let rod_at = pivot_at + tilt * DVec3::new(0.0, -0.85, 0.0);
-    let rod = lab.add(
+    let Some(rod) = lab.add(
         BodyDesc::dynamic(Shape::cuboid(DVec3::new(0.04, 1.5, 0.04)), Material::ALUMINIUM, Pose::new(rod_at, tilt)),
         Look::Plain,
-    );
+    ) else {
+        return;
+    };
     let bob_at = pivot_at + tilt * DVec3::new(0.0, -1.72, 0.0);
     let ball = Shape::Sphere { radius: Meters::new(0.12) };
-    let bob = lab.add(BodyDesc::dynamic(ball, Material::STEEL, Pose::new(bob_at, tilt)), Look::Plain);
+    let Some(bob) = lab.add(BodyDesc::dynamic(ball, Material::STEEL, Pose::new(bob_at, tilt)), Look::Plain) else {
+        return;
+    };
     let hinge = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::new(0.0, 0.85, 0.0), DVec3::Z);
     let _ = lab.world.add_joint(pivot, rod, &hinge);
     let weld = JointDesc::new(JointKind::Fixed, DVec3::new(0.0, -0.75, 0.0), DVec3::new(0.0, 0.12, 0.0), DVec3::Z);
@@ -99,11 +113,11 @@ impl Cantilever {
     /// Builds it at `at`; returns the root joint and the beam's tip in the world.
     fn build(&self, lab: &mut Lab, at: DVec3) -> Option<(kn_physics::JointId, DVec3)> {
         let height = 2.6;
-        let wall = post(lab, DVec3::new(0.6, height + 0.4, 0.6), Material::CONCRETE, at + DVec3::new(0.0, 1.5, 0.0));
+        let wall = post(lab, DVec3::new(0.6, height + 0.4, 0.6), Material::CONCRETE, at + DVec3::new(0.0, 1.5, 0.0))?;
         let [w, h] = self.section;
         let centre = at + DVec3::new(0.3 + self.length / 2.0, height, 0.0);
         let shape = Shape::cuboid(DVec3::new(self.length, h, w));
-        let beam = lab.add(BodyDesc::dynamic(shape, self.material, Pose::at(centre)), Look::Plain);
+        let beam = lab.add(BodyDesc::dynamic(shape, self.material, Pose::at(centre)), Look::Plain)?;
         let section = Section::Rectangle { y: Meters::new(h), z: Meters::new(w) };
         let root = JointDesc::new(
             JointKind::Fixed,
@@ -117,7 +131,7 @@ impl Cantilever {
         let block = lab.add(
             BodyDesc::dynamic(Shape::cuboid(DVec3::splat(self.tip)), Material::STEEL, Pose::at(tip_at)),
             Look::Plain,
-        );
+        )?;
         let weld = JointDesc::new(JointKind::Fixed, DVec3::new(self.length / 2.0, 0.0, 0.0), DVec3::ZERO, DVec3::X);
         lab.world.add_joint(beam, block, &weld).ok()?;
         Some((root, tip_at))

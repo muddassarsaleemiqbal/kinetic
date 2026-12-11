@@ -47,16 +47,16 @@ impl<'a> Rig<'a> {
         Self { world, group, joints: 0, loops: 0 }
     }
 
-    /// A dynamic body in the rig's group.
-    pub fn part(&mut self, shape: Shape, material: Material, at: DVec3, turn: DQuat) -> BodyId {
-        let id = self.world.add_body(&BodyDesc::dynamic(shape, material, Pose::new(at, turn)));
+    /// A dynamic body in the rig's group; none if the core refuses it (outside `kn_physics::limits`).
+    pub fn part(&mut self, shape: Shape, material: Material, at: DVec3, turn: DQuat) -> Option<BodyId> {
+        let id = self.world.add_body(&BodyDesc::dynamic(shape, material, Pose::new(at, turn))).ok()?;
         self.world.set_group(id, self.group);
-        id
+        Some(id)
     }
 
-    /// A dynamic body in no group: it touches the rig's parts (a rope link, a load).
-    pub fn loose(&mut self, shape: Shape, material: Material, at: DVec3, turn: DQuat) -> BodyId {
-        self.world.add_body(&BodyDesc::dynamic(shape, material, Pose::new(at, turn)))
+    /// A dynamic body in no group: it touches the rig's parts (a rope link, a load). None if refused.
+    pub fn loose(&mut self, shape: Shape, material: Material, at: DVec3, turn: DQuat) -> Option<BodyId> {
+        self.world.add_body(&BodyDesc::dynamic(shape, material, Pose::new(at, turn))).ok()
     }
 
     /// A joint's description at world point `at` with its x axis along world `axis`, from the bodies' poses now.

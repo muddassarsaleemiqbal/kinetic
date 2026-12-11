@@ -44,13 +44,18 @@ pub(super) fn stack(lab: &mut Lab, at: DVec3) {
 /// fall and swing. Each joint has a little dry friction, as steel links rubbing do.
 pub(super) fn chain(lab: &mut Lab, at: DVec3) {
     let top = at + DVec3::new(-5.0, 11.0, 0.0);
-    let anchor =
-        lab.add(BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(top)), Look::Plain);
+    let Some(anchor) =
+        lab.add(BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(top)), Look::Plain)
+    else {
+        return;
+    };
     let link = Shape::Capsule { half_length: Meters::new(0.07), radius: Meters::new(0.025) };
     let mut prev = (anchor, DVec3::new(0.1, 0.0, 0.0));
     for i in 0..50 {
         let centre = top + DVec3::new(0.2 + 0.2 * f(i), 0.0, 0.0);
-        let body = lab.add(BodyDesc::dynamic(link, Material::STEEL, Pose::at(centre)), Look::Plain);
+        let Some(body) = lab.add(BodyDesc::dynamic(link, Material::STEEL, Pose::at(centre)), Look::Plain) else {
+            return;
+        };
         let joint = JointDesc::new(JointKind::Ball, prev.1, DVec3::new(-0.1, 0.0, 0.0), DVec3::X)
             .with_friction(JointFriction { torque: NewtonMeters::new(0.05), ..JointFriction::default() });
         if lab.world.add_joint(prev.0, body, &joint).is_err() {

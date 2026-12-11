@@ -120,7 +120,7 @@ fn drive(kit: &mut Kit) -> Option<(JointId, JointId)> {
         id,
         steel([120, 90, 60]),
         Some(probe::MOTOR),
-    );
+    )?;
     let shaft = kit.body(
         cylinder(0.01, 0.12),
         Material::STEEL,
@@ -128,7 +128,7 @@ fn drive(kit: &mut Kit) -> Option<(JointId, JointId)> {
         id,
         steel([200, 200, 205]),
         Some(probe::COUPLING),
-    );
+    )?;
     let half = kit.body(
         cylinder(0.03, 0.03),
         Material::STEEL,
@@ -136,7 +136,7 @@ fn drive(kit: &mut Kit) -> Option<(JointId, JointId)> {
         id,
         steel([200, 120, 30]),
         Some(probe::COUPLING),
-    );
+    )?;
     kit.rider(half, cuboid(0.004, 0.02, 0.008), Pose::at(v(0.0, 0.02, 0.0)), Paint::Rgb([250, 250, 250], false));
     let pump = kit.body(
         cylinder(0.025, 0.1),
@@ -145,7 +145,7 @@ fn drive(kit: &mut Kit) -> Option<(JointId, JointId)> {
         id,
         steel([150, 150, 160]),
         Some(probe::PUMP),
-    );
+    )?;
     kit.rider(pump, cylinder(0.03, 0.025), Pose::at(v(-0.0775, 0.0, 0.0)), steel([200, 120, 30]));
     kit.rider(pump, cuboid(0.004, 0.02, 0.008), Pose::at(v(-0.0775, 0.02, 0.0)), Paint::Rgb([250, 250, 250], false));
     let mut hinge = kit.desc(JointKind::Hinge { limits: None }, ground, rotor, kit.at(-2.55, 0.52, 0.0), x)?;
@@ -173,7 +173,7 @@ fn boom(kit: &mut Kit, g: &Geometry) -> Option<(JointId, JointId, BodyId)> {
         turn,
         Paint::Rgb([40, 70, 140], true),
         Some(probe::CYLINDER),
-    );
+    )?;
     let rod = kit.body(
         cylinder(0.011, 0.6),
         Material::STEEL,
@@ -181,7 +181,7 @@ fn boom(kit: &mut Kit, g: &Geometry) -> Option<(JointId, JointId, BodyId)> {
         turn,
         Paint::Rgb([225, 228, 232], true),
         Some(probe::CYLINDER),
-    );
+    )?;
     let boom_turn = DQuat::from_rotation_z(g.rest);
     let ahead = DVec3::new(libm::cos(g.rest), libm::sin(g.rest), 0.0);
     let boom = kit.body(
@@ -191,7 +191,7 @@ fn boom(kit: &mut Kit, g: &Geometry) -> Option<(JointId, JointId, BodyId)> {
         boom_turn,
         Paint::Rgb([230, 170, 30], true),
         Some(probe::BOOM),
-    );
+    )?;
     let load_at = g.pivot + ahead * 2.35 - DVec3::Y * 0.2;
     let load = kit.body(
         cuboid(0.3, 0.3, 0.3),
@@ -200,7 +200,7 @@ fn boom(kit: &mut Kit, g: &Geometry) -> Option<(JointId, JointId, BodyId)> {
         boom_turn,
         Paint::Rgb([90, 92, 100], true),
         Some(probe::BOOM),
-    );
+    )?;
     let o = kit.at(0.0, 0.0, 0.0);
     kit.joint(JointKind::Hinge { limits: None }, ground, barrel, o + g.base, z)?;
     // The rod slides in its barrel against its seals' friction, about 300 N for a 40 mm bore (Parker O-Ring

@@ -76,7 +76,7 @@ pub(super) fn build(kit: &mut Kit) -> Option<Box<dyn Bench>> {
         kn_math::DQuat::IDENTITY,
         Paint::Rgb([120, 90, 60], true),
         Some(MOTOR),
-    );
+    )?;
     let shaft = kit.body(
         cylinder(0.006, 0.2),
         Material::STEEL,
@@ -84,7 +84,7 @@ pub(super) fn build(kit: &mut Kit) -> Option<Box<dyn Bench>> {
         kn_math::DQuat::IDENTITY,
         Paint::Rgb([200, 200, 205], true),
         Some(FLYWHEEL),
-    );
+    )?;
     let wheel = kit.body(
         cylinder(0.08, 0.02),
         Material::STEEL,
@@ -92,7 +92,7 @@ pub(super) fn build(kit: &mut Kit) -> Option<Box<dyn Bench>> {
         kn_math::DQuat::IDENTITY,
         Paint::Rgb([150, 158, 170], true),
         Some(FLYWHEEL),
-    );
+    )?;
     kit.rider(
         wheel,
         cuboid(0.003, 0.06, 0.012),

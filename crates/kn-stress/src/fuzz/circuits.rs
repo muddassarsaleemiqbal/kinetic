@@ -15,7 +15,7 @@ use kn_units::{
 mod reduce;
 
 use super::Trial;
-use super::physics::bounded;
+use super::physics::{bounded, built, real_density, real_size};
 use crate::hash::Hasher;
 use crate::rig::{Rig, cuboid, cylinder};
 use crate::rng::Rng;
@@ -170,23 +170,25 @@ pub(crate) struct CoupledTrial {
     valve: Option<Handle<DirectionalValve>>,
 }
 
-/// A DC motor from 12 to 600 V on a rotor of 1 g to 1 t, switched every half second; half the time the rotor also
-/// turns a pump feeding a cylinder that lifts 1 kg to 100 t on a slider, its valve thrown both ways.
-pub(crate) fn coupled(rng: &mut Rng, world: World) -> CoupledTrial {
+/// A DC motor from 12 to 600 V on a rotor of a real material (5 mm to 0.8 m across, 5 mm to 1 m long), switched
+/// every half second; half the time the rotor also turns a pump feeding a cylinder that lifts a load of a real
+/// material, 0.2 to 2 m across, on a slider, its valve thrown both ways.
+///
+/// # Errors
+///
+/// A body the core refuses (the fuzzer's fault).
+pub(crate) fn coupled(rng: &mut Rng, world: World) -> Result<CoupledTrial, String> {
     let mut stage = Stage::new(world, DT_COUPLED);
     let mut rig = Rig::new(&mut stage.world, 1);
-    let frame = rig.world.add_body(&BodyDesc::fixed(
-        cuboid(0.3, 0.3, 0.3),
-        Material::STEEL,
-        Pose::at(DVec3::new(-0.6, 1.0, 0.0)),
-    ));
-    let shape = cylinder(rng.log_range(0.005, 0.4), rng.log_range(0.01, 1.0));
-    let kg = rng.log_range(1e-3, 1e3);
-    let material = Material {
-        density: kn_units::KilogramsPerCubicMeter::new(kg / shape.volume().value().max(1e-12)),
-        ..Material::STEEL
-    };
-    let rotor = rig.part(shape, material, DVec3::new(0.0, 1.0, 0.0), kn_math::DQuat::IDENTITY);
+    let frame = built(
+        rig.world,
+        &BodyDesc::fixed(cuboid(0.3, 0.3, 0.3), Material::STEEL, Pose::at(DVec3::new(-0.6, 1.0, 0.0))),
+    )?;
+    let shape = cylinder(real_size(rng, 0.8) / 2.0, real_size(rng, 1.0));
+    let material = Material { density: kn_units::KilogramsPerCubicMeter::new(real_density(rng)), ..Material::STEEL };
+    let at = Pose::new(DVec3::new(0.0, 1.0, 0.0), kn_math::DQuat::IDENTITY);
+    let rotor = built(rig.world, &BodyDesc::dynamic(shape, material, at))?;
+    rig.world.set_group(rotor, rig.group);
     let mut bodies = vec![rotor];
     let hinge = rig.joint(JointKind::Hinge { limits: None }, frame, rotor, DVec3::new(0.0, 1.0, 0.0), DVec3::X);
     let mut c = Coupled::new(Network::<f64>::default());
@@ -211,7 +213,7 @@ pub(crate) fn coupled(rng: &mut Rng, world: World) -> CoupledTrial {
         }
     }
     stage.nets.push(c);
-    CoupledTrial { stage, bodies, supply, valve }
+    Ok(CoupledTrial { stage, bodies, supply, valve })
 }
 
 /// A pump on `shaft` feeding, through a valve, a cylinder that lifts a random load on a slider.
@@ -252,15 +254,14 @@ fn lift(
         oil,
     ));
     c.link(shaft, pump);
-    let base = rig.world.add_body(&BodyDesc::fixed(
-        cuboid(0.4, 0.2, 0.4),
-        Material::STEEL,
-        Pose::at(DVec3::new(3.0, 0.1, 0.0)),
-    ));
-    let shape = cuboid(0.5, 0.5, 0.5);
-    let kg = rng.log_range(1.0, 1e5);
-    let material = Material { density: kn_units::KilogramsPerCubicMeter::new(kg / 0.125), ..Material::STEEL };
-    let load = rig.part(shape, material, DVec3::new(3.0, 0.5, 0.0), kn_math::DQuat::IDENTITY);
+    let base = rig
+        .world
+        .add_body(&BodyDesc::fixed(cuboid(0.4, 0.2, 0.4), Material::STEEL, Pose::at(DVec3::new(3.0, 0.1, 0.0))))
+        .ok()?;
+    let side = rng.log_range(0.2, 2.0);
+    let shape = cuboid(side, side, side);
+    let material = Material { density: kn_units::KilogramsPerCubicMeter::new(real_density(rng)), ..Material::STEEL };
+    let load = rig.part(shape, material, DVec3::new(3.0, 0.5 * side + 0.25, 0.0), kn_math::DQuat::IDENTITY)?;
     bodies.push(load);
     let slider = rig.joint(
         JointKind::Slider { limits: Some([Meters::new(0.0), Meters::new(2.0)]) },

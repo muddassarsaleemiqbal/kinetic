@@ -42,9 +42,11 @@ fn ram(
     relief: bool,
 ) -> Option<Handle<DirectionalValve>> {
     let oil = HYDRAULIC_OIL;
-    let base =
-        rig.world.add_body(&BodyDesc::fixed(cylinder(0.12, 0.3), Material::STEEL, Pose::new(at, along(DVec3::Y))));
-    let block = rig.loose(cuboid(0.8, 0.8, 0.8), Material::STEEL, at + DVec3::Y * 0.6, kn_math::DQuat::IDENTITY);
+    let base = rig
+        .world
+        .add_body(&BodyDesc::fixed(cylinder(0.12, 0.3), Material::STEEL, Pose::new(at, along(DVec3::Y))))
+        .ok()?;
+    let block = rig.loose(cuboid(0.8, 0.8, 0.8), Material::STEEL, at + DVec3::Y * 0.6, kn_math::DQuat::IDENTITY)?;
     let limits = Some([Meters::new(0.0), Meters::new(1.0)]);
     let joint: JointId = rig.joint(JointKind::Slider { limits }, base, block, at + DVec3::Y * 0.2, DVec3::Y)?;
     let net = &mut c.net;
@@ -77,9 +79,11 @@ pub(crate) fn build(stage: &mut Stage, origin: DVec3, k: u32, seed: u64) -> Opti
     let mut rotors = Vec::new();
     for n in 0..2_u32 {
         let at = origin + DVec3::new(-4.0, 0.6, f64::from(n) * 2.0);
-        let frame =
-            rig.world.add_body(&BodyDesc::fixed(cuboid(0.4, 0.4, 0.4), Material::STEEL, Pose::at(at - DVec3::X * 0.6)));
-        let rotor = rig.part(cylinder(0.15, 0.6), Material::STEEL, at, kn_math::DQuat::IDENTITY);
+        let frame = rig
+            .world
+            .add_body(&BodyDesc::fixed(cuboid(0.4, 0.4, 0.4), Material::STEEL, Pose::at(at - DVec3::X * 0.6)))
+            .ok()?;
+        let rotor = rig.part(cylinder(0.15, 0.6), Material::STEEL, at, kn_math::DQuat::IDENTITY)?;
         rotors.push(rig.joint(JointKind::Hinge { limits: None }, frame, rotor, at, DVec3::X)?);
     }
     let rotors = [*rotors.first()?, *rotors.get(1)?];

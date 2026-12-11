@@ -52,14 +52,14 @@ pub(super) fn ram(
 pub(super) fn carrier(rig: &mut Rig<'_>, acts: &mut Vec<Act>, origin: DVec3, length: f64) -> Option<BodyId> {
     let o = |x: f64, y: f64, z: f64| origin + DVec3::new(x, y, z);
     let id = DQuat::IDENTITY;
-    let chassis = rig.part(cuboid(length, 0.5, 1.2), Material::STEEL, o(0.0, 1.6, 0.0), id);
+    let chassis = rig.part(cuboid(length, 0.5, 1.2), Material::STEEL, o(0.0, 1.6, 0.0), id)?;
     let reach = length / 2.0 - 0.6;
     for (x, side) in [(-reach, -1.0), (-reach, 1.0), (reach, -1.0), (reach, 1.0)] {
-        let beam = rig.part(cuboid(0.3, 0.3, 1.6), Material::STEEL, o(x, 1.6, side * 1.3), id);
+        let beam = rig.part(cuboid(0.3, 0.3, 1.6), Material::STEEL, o(x, 1.6, side * 1.3), id)?;
         ram(rig, acts, (chassis, beam), (o(x, 1.6, side * 1.3), DVec3::Z * side), (0.1, 0.06, 1.0, 6.0))?;
-        let jack = rig.part(cuboid(0.25, 1.5, 0.25), Material::STEEL, o(x, 0.85, side * 2.0), id);
+        let jack = rig.part(cuboid(0.25, 1.5, 0.25), Material::STEEL, o(x, 0.85, side * 2.0), id)?;
         ram(rig, acts, (beam, jack), (o(x, 1.0, side * 2.0), -DVec3::Y), (0.2, 0.14, 0.5, 7.0))?;
-        let pad = rig.part(cylinder(0.4, 0.1), Material::STEEL, o(x, 0.051, side * 2.0), along(DVec3::Y));
+        let pad = rig.part(cylinder(0.4, 0.1), Material::STEEL, o(x, 0.051, side * 2.0), along(DVec3::Y))?;
         rig.joint(JointKind::Fixed, jack, pad, o(x, 0.1, side * 2.0), DVec3::Y)?;
     }
     Some(chassis)
@@ -69,13 +69,13 @@ pub(super) fn carrier(rig: &mut Rig<'_>, acts: &mut Vec<Act>, origin: DVec3, len
 pub(super) fn upper(rig: &mut Rig<'_>, acts: &mut Vec<Act>, chassis: BodyId, origin: DVec3) -> Option<BodyId> {
     let o = |x: f64, y: f64, z: f64| origin + DVec3::new(x, y, z);
     let id = DQuat::IDENTITY;
-    let upper = rig.part(cuboid(4.0, 0.6, 2.2), Material::ALUMINIUM, o(1.0, 2.15, 0.0), id);
+    let upper = rig.part(cuboid(4.0, 0.6, 2.2), Material::ALUMINIUM, o(1.0, 2.15, 0.0), id)?;
     let slew_kind = JointKind::Hinge { limits: None };
     let slew_desc = rig.desc(slew_kind, chassis, upper, o(1.0, 1.85, 0.0), DVec3::Y)?;
     let slew = rig.add(chassis, upper, &slew_desc)?;
-    let weight = rig.part(cuboid(1.0, 1.2, 2.2), Material::STEEL, o(-0.5, 3.05, 0.0), id);
+    let weight = rig.part(cuboid(1.0, 1.2, 2.2), Material::STEEL, o(-0.5, 3.05, 0.0), id)?;
     rig.joint(JointKind::Fixed, upper, weight, o(-0.5, 2.45, 0.0), DVec3::X)?;
-    let pinion = rig.part(cylinder(0.15, 0.3), Material::STEEL, o(2.0, 2.15, 0.9), along(DVec3::Y));
+    let pinion = rig.part(cylinder(0.15, 0.3), Material::STEEL, o(2.0, 2.15, 0.9), along(DVec3::Y))?;
     let drive = rig.joint(slew_kind, upper, pinion, o(2.0, 2.15, 0.9), DVec3::Y)?;
     // A 100-tooth ring and a 10-tooth pinion: 100 θ_slew + 10 θ_pinion stays constant.
     rig.world.add_coupling(&CouplingDesc { terms: vec![(slew, 100.0), (drive, 10.0)] }).ok()?;
@@ -101,7 +101,7 @@ pub(super) fn boom(
     let mut scale = 1.0;
     for i in 0..6_u32 {
         let centre = pivot + dir * (SECTION / 2.0 + STEP_OUT * f64::from(i));
-        let section = rig.part(cuboid(SECTION, 0.6 * scale, 0.45 * scale), Material::ALUMINIUM, centre, turn);
+        let section = rig.part(cuboid(SECTION, 0.6 * scale, 0.45 * scale), Material::ALUMINIUM, centre, turn)?;
         if i == 0 {
             let limits = Some([Radians::new(-0.5), Radians::new(0.9)]);
             rig.joint(JointKind::Hinge { limits }, upper, section, pivot, DVec3::Z)?;
@@ -138,13 +138,13 @@ const FLANGE_THICKNESS: f64 = 0.02;
 /// A grooved sheave of root `radius` hinged to `parent` at `at` about z: the groove's root, and a flange welded to each
 /// side of it.
 fn sheave(rig: &mut Rig<'_>, parent: BodyId, at: DVec3, radius: f64) -> Option<BodyId> {
-    let root = rig.part(cylinder(radius, GROOVE), Material::STEEL, at, along(DVec3::Z));
+    let root = rig.part(cylinder(radius, GROOVE), Material::STEEL, at, along(DVec3::Z))?;
     rig.joint(JointKind::Hinge { limits: None }, parent, root, at, DVec3::Z)?;
     for side in [-1.0, 1.0] {
         let face = at + DVec3::Z * (side * GROOVE / 2.0);
         let centre = face + DVec3::Z * (side * FLANGE_THICKNESS / 2.0);
         let flange =
-            rig.part(cylinder(radius + FLANGE_DEPTH, FLANGE_THICKNESS), Material::STEEL, centre, along(DVec3::Z));
+            rig.part(cylinder(radius + FLANGE_DEPTH, FLANGE_THICKNESS), Material::STEEL, centre, along(DVec3::Z))?;
         rig.joint(JointKind::Fixed, root, flange, face, DVec3::Z)?;
     }
     Some(root)
@@ -162,8 +162,8 @@ pub(super) fn pinned(
     let length = (q - p).length();
     let u = (q - p).normalize_or(DVec3::X);
     let turn = along(u);
-    let barrel = rig.part(cylinder(bore / 2.0 + 0.01, 0.55 * length), Material::STEEL, p + u * 0.275 * length, turn);
-    let rod_body = rig.part(cylinder(rod / 2.0, 0.55 * length), Material::STEEL, q - u * 0.275 * length, turn);
+    let barrel = rig.part(cylinder(bore / 2.0 + 0.01, 0.55 * length), Material::STEEL, p + u * 0.275 * length, turn)?;
+    let rod_body = rig.part(cylinder(rod / 2.0, 0.55 * length), Material::STEEL, q - u * 0.275 * length, turn)?;
     rig.joint(JointKind::Hinge { limits: None }, parent, barrel, p, DVec3::Z)?;
     ram(rig, acts, (barrel, rod_body), (q, u), (bore, rod, 0.4 * length, hose))?;
     rig.joint(JointKind::Hinge { limits: None }, rod_body, child, q, DVec3::Z)?;

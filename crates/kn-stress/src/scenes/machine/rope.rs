@@ -90,7 +90,7 @@ pub(super) fn lay(
     let mut prev = drum;
     for pair in points.windows(2) {
         let (&[a, b], true) = (pair, links.len() < count) else { break };
-        let link = rig.loose(capsule(radius, pitch - 2.0 * radius), Material::STEEL, (a + b) * 0.5, along(b - a));
+        let link = rig.loose(capsule(radius, pitch - 2.0 * radius), Material::STEEL, (a + b) * 0.5, along(b - a))?;
         let desc = rig.desc(JointKind::Ball, prev, link, a, b - a)?.with_compliance(strand_damping(radius));
         rig.add(prev, link, &desc)?;
         links.push(link);

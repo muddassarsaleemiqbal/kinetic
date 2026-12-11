@@ -1,6 +1,7 @@
 //! The fuzzer's mechanical cases: random chains, piles and a coupled actuator, and their checks.
 
 use kn_math::{DQuat, DVec3};
+use kn_physics::limits::{DENSEST_DENSITY, LARGEST_MASS_RATIO, LIGHTEST_DENSITY, SMALLEST_PART};
 use kn_physics::{
     BodyDesc, BodyId, Compliance, JointDesc, JointKind, MassProperties, Material, Member, Pose, Section, Settings,
     Shape, World,
@@ -41,10 +42,27 @@ fn mass(world: &World, b: BodyId) -> f64 {
     }
 }
 
-/// A material of density chosen so `shape` weighs `kg`.
-fn weighing(shape: &Shape, kg: f64) -> Material {
-    let v = shape.volume().value().max(1e-12);
-    Material { density: KilogramsPerCubicMeter::new(kg / v), ..Material::STEEL }
+/// A material of density `density`, kg/m³.
+fn of_density(density: f64) -> Material {
+    Material { density: KilogramsPerCubicMeter::new(density), ..Material::STEEL }
+}
+
+/// A real material's density, kg/m³: foam to osmium (`kn_physics::limits`), evenly on a log scale.
+pub(crate) fn real_density(rng: &mut Rng) -> f64 {
+    let (lo, hi) = (LIGHTEST_DENSITY.value(), DENSEST_DENSITY.value());
+    rng.log_range(lo, hi).clamp(lo, hi)
+}
+
+/// A real dimension from the smallest part to `hi`, m, evenly on a log scale.
+pub(crate) fn real_size(rng: &mut Rng, hi: f64) -> f64 {
+    let lo = SMALLEST_PART.value();
+    rng.log_range(lo, hi).clamp(lo, hi)
+}
+
+/// A body built or the core's reason for refusing it, as a case's failure: the fuzzer draws only real values, so
+/// a refusal is the fuzzer's own fault.
+pub(crate) fn built(world: &mut World, desc: &BodyDesc) -> Result<BodyId, String> {
+    world.add_body(desc).map_err(|e| format!("built a body the core refuses: {e}"))
 }
 
 impl WorldTrial {
@@ -97,11 +115,10 @@ impl Trial for WorldTrial {
             let before = self.energy();
             if let Some(p) = self.world.pose(onto) {
                 let shape = cuboid(0.2, 0.2, 0.2);
-                let b = self.world.add_body(&BodyDesc::dynamic(
-                    shape,
-                    Material::STEEL,
-                    Pose::at(p.position + DVec3::Y * 0.3),
-                ));
+                let b = built(
+                    &mut self.world,
+                    &BodyDesc::dynamic(shape, Material::STEEL, Pose::at(p.position + DVec3::Y * 0.3)),
+                )?;
                 let desc = JointDesc::new(JointKind::Ball, DVec3::Y * 0.1, DVec3::NEG_Y * 0.2, DVec3::X);
                 // A refused joint leaves the body loose: still a topology change.
                 let _ = self.world.add_joint(onto, b, &desc);
@@ -153,30 +170,49 @@ fn settings(rng: &mut Rng) -> Settings {
 }
 
 /// A world with its ground.
-pub(crate) fn grounded(rng: &mut Rng) -> World {
+pub(crate) fn grounded(rng: &mut Rng) -> Result<World, String> {
     let mut w = World::new(settings(rng));
-    w.add_body(&BodyDesc::fixed(cuboid(200.0, 1.0, 200.0), Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))));
-    w
+    built(
+        &mut w,
+        &BodyDesc::fixed(cuboid(200.0, 1.0, 200.0), Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))),
+    )?;
+    Ok(w)
 }
 
-/// A random link shape and its length along its x axis: capsules (some of zero length), boxes down to 0.1 mm,
-/// cylinders.
+/// A random link shape and its length along its x axis, every dimension from the smallest real part (5 mm) up:
+/// capsules (some of zero length), boxes, cylinders.
 fn link_shape(rng: &mut Rng) -> (Shape, f64) {
     match rng.below(3) {
         0 => {
-            let r = rng.log_range(1e-3, 0.2);
+            let r = real_size(rng, 0.4) / 2.0;
             let half = if rng.chance(0.15) { 0.0 } else { rng.log_range(1e-3, 0.8) };
             (capsule(r, 2.0 * half), 2.0 * (half + r))
         }
         1 => {
-            let x = rng.log_range(1e-4, 1.5);
-            (cuboid(x, rng.log_range(1e-4, 0.5), rng.log_range(1e-4, 0.5)), x)
+            let x = real_size(rng, 1.5);
+            (cuboid(x, real_size(rng, 0.5), real_size(rng, 0.5)), x)
         }
         _ => {
-            let l = rng.log_range(1e-3, 1.5);
-            (cylinder(rng.log_range(1e-3, 0.3), l), l)
+            let l = real_size(rng, 1.5);
+            (cylinder(real_size(rng, 0.6) / 2.0, l), l)
         }
     }
+}
+
+/// A random link: its shape, length and mass (kg), of a real material and at most `LARGEST_MASS_RATIO` times
+/// heavier or lighter than `previous` (the link it joins), redrawn until it is; after 16 draws, `previous`'s own.
+fn link(rng: &mut Rng, previous: Option<(Shape, f64, f64)>) -> (Shape, f64, f64) {
+    for _ in 0..16 {
+        let (shape, len) = link_shape(rng);
+        let kg = shape.volume().value() * real_density(rng);
+        let fits = previous.is_none_or(|(_, _, m)| {
+            kn_math::det::max(kg, m) <= LARGEST_MASS_RATIO * kn_math::det::min(kg, m) * (1.0 - 1e-9)
+        });
+        if fits {
+            return (shape, len, kg);
+        }
+    }
+    previous.unwrap_or_else(|| (capsule(0.03, 0.2), 0.26, 4.4))
 }
 
 /// A random joint kind between links: balls (some sprung, from 1 to 1e9 N·m/rad), hinges and sliders (some with
@@ -215,28 +251,35 @@ fn link_joint(
         });
     }
     if matches!(kind, JointKind::Fixed) && rng.chance(0.3) && !off("MEMBER") {
-        let side = Meters::new(rng.log_range(1e-4, 0.05));
+        let side = Meters::new(real_size(rng, 0.05));
         d = d.with_member(Member { section: Section::Rectangle { y: side, z: side }, material: Material::STEEL });
     }
     Some(d)
 }
 
-/// A chain of 2 to 61 random links, held at one end or free, sometimes closed by a loop (some mismatched), some
-/// links flung at up to 1 km/s, and a body grafted on mid-run. It starts clear of the ground: a link begun inside
-/// it is pushed out, and that work is the contact's, not an energy the solver made.
-pub(crate) fn chain(rng: &mut Rng) -> WorldTrial {
-    let mut world = grounded(rng);
+/// A chain of 2 to 61 random links of real sizes, materials and mass ratios (`kn_physics::limits`), held at one end
+/// or free, sometimes closed by a loop (some mismatched), some links flung at up to 100 m/s, and a body grafted on
+/// mid-run. It starts clear of the ground: a link begun inside it is pushed out, and that work is the contact's, not
+/// an energy the solver made.
+///
+/// # Errors
+///
+/// A body the core refuses (the fuzzer's fault).
+pub(crate) fn chain(rng: &mut Rng) -> Result<WorldTrial, String> {
+    let mut world = grounded(rng)?;
     let n = 2 + rng.below(60);
     let anchored = rng.chance(0.6);
     let mut at = DVec3::new(0.0, rng.range(0.5, 20.0), 0.0);
+    let mut previous = None;
     let drawn: Vec<(DVec3, Shape, f64, f64)> = (0..n)
         .map(|_| {
             let dir =
                 DVec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 0.3), rng.range(-1.0, 1.0)).normalize_or(DVec3::X);
-            let (shape, len) = link_shape(rng);
-            let kg = rng.log_range(1e-3, 1e5);
-            let kg = if off("MASS") { 1.0 } else { kg };
-            let (shape, len) = if off("SHAPE") { (capsule(0.03, 0.2), 0.26) } else { (shape, len) };
+            let drawn = link(rng, previous);
+            previous = Some(drawn);
+            let (shape, len, kg) = drawn;
+            let (shape, len, kg) = if off("SHAPE") { (capsule(0.03, 0.2), 0.26, kg) } else { (shape, len, kg) };
+            let kg = if off("MASS") { shape.volume().value() * 1_000.0 } else { kg };
             (dir, shape, len, kg)
         })
         .collect();
@@ -247,12 +290,15 @@ pub(crate) fn chain(rng: &mut Rng) -> WorldTrial {
         y += dir.y * len;
     }
     at.y = kn_math::det::max(at.y, CLEARANCE - lowest);
-    let mut prev =
-        anchored.then(|| world.add_body(&BodyDesc::fixed(cuboid(0.1, 0.1, 0.1), Material::STEEL, Pose::at(at))));
+    let mut prev = if anchored {
+        Some(built(&mut world, &BodyDesc::fixed(cuboid(0.1, 0.1, 0.1), Material::STEEL, Pose::at(at)))?)
+    } else {
+        None
+    };
     let mut links = Vec::new();
     for (dir, shape, len, kg) in drawn {
-        let material = weighing(&shape, kg);
-        let b = world.add_body(&BodyDesc::dynamic(shape, material, Pose::new(at + dir * (len / 2.0), along(dir))));
+        let material = of_density(kg / shape.volume().value());
+        let b = built(&mut world, &BodyDesc::dynamic(shape, material, Pose::new(at + dir * (len / 2.0), along(dir))))?;
         if let Some(p) = prev
             && let Some(d) = link_joint(rng, &world, p, b, at, dir)
         {
@@ -280,7 +326,7 @@ pub(crate) fn chain(rng: &mut Rng) -> WorldTrial {
         && let Some(p) = world.pose(first)
     {
         let v =
-            DVec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0)) * rng.log_range(10.0, 1000.0);
+            DVec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0)) * rng.log_range(10.0, 100.0);
         let _ = world.teleport(first, p, v, DVec3::ZERO);
     }
     let graft = (!off("GRAFT") && rng.chance(0.3))
@@ -289,12 +335,17 @@ pub(crate) fn chain(rng: &mut Rng) -> WorldTrial {
         .map(|b| (super::STEPS / 2, b));
     let mut t = WorldTrial::new(world, links);
     t.graft = graft;
-    t
+    Ok(t)
 }
 
-/// A pile of 5 to 125 boxes from 1 g to 100 t, in columns with small offsets, some flung sideways.
-pub(crate) fn pile(rng: &mut Rng) -> WorldTrial {
-    let mut world = grounded(rng);
+/// A pile of 5 to 125 boxes from 5 cm to 2 m of real materials (foam to osmium: 0.04 g to 180 t), in columns with
+/// small offsets, some flung sideways at up to 100 m/s.
+///
+/// # Errors
+///
+/// A body the core refuses (the fuzzer's fault).
+pub(crate) fn pile(rng: &mut Rng) -> Result<WorldTrial, String> {
+    let mut world = grounded(rng)?;
     let n = 5 + rng.below(121);
     let mut boxes = Vec::new();
     let mut heights = [0.0_f64; 9];
@@ -302,30 +353,33 @@ pub(crate) fn pile(rng: &mut Rng) -> WorldTrial {
         let col = rng.below(9);
         let s = rng.log_range(0.05, 2.0);
         let shape = cuboid(s, s * rng.range(0.3, 1.0), s);
-        let material = weighing(&shape, rng.log_range(1e-3, 1e5));
+        let material = of_density(real_density(rng));
         let base = heights.get(col).copied().unwrap_or(0.0);
         let x = f64::from(u32::try_from(col % 3).unwrap_or(0)) * 2.5 + rng.range(-0.2, 0.2);
         let z = f64::from(u32::try_from(col / 3).unwrap_or(0)) * 2.5 + rng.range(-0.2, 0.2);
-        let b = world.add_body(&BodyDesc::dynamic(
-            shape,
-            material,
-            Pose::new(DVec3::new(x, base + s / 2.0 + 0.01, z), DQuat::IDENTITY),
-        ));
+        let b = built(
+            &mut world,
+            &BodyDesc::dynamic(shape, material, Pose::new(DVec3::new(x, base + s / 2.0 + 0.01, z), DQuat::IDENTITY)),
+        )?;
         if let Some(h) = heights.get_mut(col) {
             *h = base + s + 0.02;
         }
         if rng.chance(0.05)
             && let Some(p) = world.pose(b)
         {
-            let _ = world.teleport(b, p, DVec3::new(rng.log_range(10.0, 1000.0), 0.0, 0.0), DVec3::ZERO);
+            let _ = world.teleport(b, p, DVec3::new(rng.log_range(10.0, 100.0), 0.0, 0.0), DVec3::ZERO);
         }
         boxes.push(b);
     }
-    WorldTrial::new(world, boxes)
+    Ok(WorldTrial::new(world, boxes))
 }
 
 /// A coupled actuator: see `circuits.rs` (it builds the network and the joint together).
-pub(crate) fn coupled(rng: &mut Rng) -> super::circuits::CoupledTrial {
-    let world = grounded(rng);
+///
+/// # Errors
+///
+/// A body the core refuses (the fuzzer's fault).
+pub(crate) fn coupled(rng: &mut Rng) -> Result<super::circuits::CoupledTrial, String> {
+    let world = grounded(rng)?;
     super::circuits::coupled(rng, world)
 }

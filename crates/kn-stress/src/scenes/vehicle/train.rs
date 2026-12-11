@@ -162,11 +162,11 @@ impl Train {
             let x0 = origin.x - real(place) * (length + GAP);
             let z = origin.z - real(row) * ROW_SPACING;
             let at = DVec3::new(x0, origin.y + WHEEL.0 * 2.0, z);
-            let chassis = rig.part(cuboid(length, PITCH, real(ROWS) * PITCH), Material::STEEL, at, along(DVec3::X));
+            let chassis = rig.part(cuboid(length, PITCH, real(ROWS) * PITCH), Material::STEEL, at, along(DVec3::X))?;
             ids.push(chassis);
             for (dx, dz) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
                 let centre = DVec3::new(x0 + dx * (length / 2.0 - 0.7), origin.y + WHEEL.0, z + dz * 1.1);
-                let id = rig.part(cylinder(WHEEL.0, WHEEL.1), Material::STEEL, centre, along(DVec3::Z));
+                let id = rig.part(cylinder(WHEEL.0, WHEEL.1), Material::STEEL, centre, along(DVec3::Z))?;
                 rig.joint(JointKind::Hinge { limits: None }, chassis, id, centre, DVec3::Z)?;
                 ids.push(id);
             }
@@ -247,7 +247,8 @@ impl Train {
                     .with_mass(mass_of(&piece, &self.specs, PITCH));
             desc.velocity = v + w.cross(r);
             desc.angular_velocity = w;
-            let id = stage.world.add_body(&desc);
+            // A piece the core refuses (outside `kn_physics::limits`) is left out.
+            let Ok(id) = stage.world.add_body(&desc) else { continue };
             let at = piece.centre;
             let body = self.body(id, piece, at, Some(now));
             self.bodies.push(body);

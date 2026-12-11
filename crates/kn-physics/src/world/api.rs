@@ -128,7 +128,13 @@ impl World {
     }
 
     /// Adds a body.
-    pub fn add_body(&mut self, desc: &BodyDesc) -> BodyId {
+    ///
+    /// # Errors
+    ///
+    /// A body outside the real-world ranges ([`crate::limits`]): a part under 5 mm, or a density outside real
+    /// materials'. It is not added.
+    pub fn add_body(&mut self, desc: &BodyDesc) -> Result<BodyId, crate::limits::BodyError> {
+        crate::limits::check_body(desc)?;
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         let id = self.bodies.len();
@@ -152,7 +158,7 @@ impl World {
             collider: kn_geom::collider(&desc.shape),
             place,
         });
-        BodyId(id)
+        Ok(BodyId(id))
     }
 
     /// Joins `parent` and `child` with a joint. A child that is a free body becomes a link of the parent's tree;
@@ -160,7 +166,8 @@ impl World {
     ///
     /// # Errors
     ///
-    /// A missing body, two static bodies, or a loop joint of a kind loops do not support (sliders).
+    /// A missing body, two static bodies, a loop joint of a kind loops do not support (sliders), or two moving bodies
+    /// whose masses differ by more than [`crate::limits::LARGEST_MASS_RATIO`] times.
     pub fn add_joint(&mut self, parent: BodyId, child: BodyId, desc: &JointDesc) -> Result<JointId, JointError> {
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;

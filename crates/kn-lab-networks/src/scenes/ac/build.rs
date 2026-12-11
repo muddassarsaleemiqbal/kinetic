@@ -127,7 +127,7 @@ fn train(kit: &mut Kit) -> Option<JointId> {
         id,
         steel([120, 90, 60]),
         Some(probe::MOTOR),
-    );
+    )?;
     let shaft = kit.body(
         cylinder(0.025, 0.8),
         Material::STEEL,
@@ -135,9 +135,15 @@ fn train(kit: &mut Kit) -> Option<JointId> {
         id,
         steel([200, 200, 205]),
         Some(probe::SHAFT),
-    );
-    let hub =
-        kit.body(cylinder(0.08, 0.04), Material::STEEL, v(-1.2, 0.6, 0.0), id, steel([60, 62, 70]), Some(probe::SHAFT));
+    )?;
+    let hub = kit.body(
+        cylinder(0.08, 0.04),
+        Material::STEEL,
+        v(-1.2, 0.6, 0.0),
+        id,
+        steel([60, 62, 70]),
+        Some(probe::SHAFT),
+    )?;
     kit.rider(hub, cuboid(0.004, 0.06, 0.014), Pose::at(v(0.021, 0.045, 0.0)), Paint::Rgb([250, 250, 250], false));
     let field = kit.body(
         cylinder(0.15, 0.4),
@@ -146,7 +152,7 @@ fn train(kit: &mut Kit) -> Option<JointId> {
         id,
         steel([150, 80, 60]),
         Some(probe::GENERATOR),
-    );
+    )?;
     let mut hinge = kit.desc(JointKind::Hinge { limits: None }, ground, rotor, kit.at(-1.8, 0.6, 0.0), axis)?;
     hinge.friction = JointFriction { torque: NewtonMeters::new(0.5), ..JointFriction::default() };
     let joint = kit.joint_desc(ground, rotor, &hinge)?;

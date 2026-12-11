@@ -9,8 +9,10 @@
 //! - determinism: the same seed gives the same hash, and on one thread.
 //!
 //! The cases ([`Case`]) cover floating nodes, zero-length parts, stiffness ratios of 1e9 and more, singular
-//! circuits, broken loops, joints at their limits, extreme masses (1 g against 100 t), huge velocities and topology
-//! changes mid-run. A case's seed reproduces it exactly: `just fuzz-seed <seed>`.
+//! circuits, broken loops, joints at their limits, the extremes of what a player can build (the core's real-world
+//! ranges, `kn_physics::limits`: parts from 5 mm, foam to osmium, mass ratios across a joint up to 10,000), fast
+//! bodies (100 m/s) and topology changes mid-run. A body outside those ranges is the fuzzer's fault (owner,
+//! 2026-12-11; `docs/decisions.md` §19). A case's seed reproduces it exactly: `just fuzz-seed <seed>`.
 
 mod circuits;
 mod physics;
@@ -26,11 +28,11 @@ pub const STEPS: u32 = 240;
 pub enum Case {
     /// A chain of random joints, shapes and masses, sometimes closing loops, at limits, with huge velocities.
     Chain,
-    /// A pile of boxes from 1 g to 100 t.
+    /// A pile of boxes of real sizes and materials.
     Pile,
     /// A random DC network: floating nodes, 1e-6 to 1e9 Ω, sources in parallel, switching mid-run.
     Circuit,
-    /// A hydraulic cylinder or a DC motor on a joint, its load from 1 kg to 100 t.
+    /// A hydraulic cylinder or a DC motor on a joint, its load of a real material from 0.2 to 2 m across.
     Coupled,
 }
 
@@ -78,20 +80,20 @@ pub(crate) trait Trial {
     fn hash(&self, h: &mut Hasher);
 }
 
-/// Builds the case for `seed`.
-fn trial(seed: u64) -> Box<dyn Trial> {
+/// Builds the case for `seed`; what the core refused, if it refused a body (the fuzzer draws only real values).
+fn trial(seed: u64) -> Result<Box<dyn Trial>, String> {
     let mut rng = Rng::new(seed);
-    match Case::of(seed) {
-        Case::Chain => Box::new(physics::chain(&mut rng)),
-        Case::Pile => Box::new(physics::pile(&mut rng)),
+    Ok(match Case::of(seed) {
+        Case::Chain => Box::new(physics::chain(&mut rng)?),
+        Case::Pile => Box::new(physics::pile(&mut rng)?),
         Case::Circuit => Box::new(circuits::circuit(&mut rng)),
-        Case::Coupled => Box::new(physics::coupled(&mut rng)),
-    }
+        Case::Coupled => Box::new(physics::coupled(&mut rng)?),
+    })
 }
 
 /// Runs the case for `seed` for `steps` steps; its hash, or the first invariant it broke.
 fn run_for(seed: u64, steps: u32) -> Result<u64, Failure> {
-    let mut t = trial(seed);
+    let mut t = trial(seed).map_err(|what| Failure { seed, case: Case::of(seed), step: 0, what })?;
     for step in 0..steps {
         t.step(step).map_err(|what| Failure { seed, case: Case::of(seed), step, what })?;
     }

@@ -80,11 +80,11 @@ impl Lab {
         self.since = Since { fresh: true, ..Since::default() };
     }
 
-    /// Adds a body and queues it to be drawn.
-    pub(super) fn add(&mut self, desc: BodyDesc, look: Look) -> BodyId {
-        let body = self.world.add_body(&desc);
+    /// Adds a body and queues it to be drawn; none if the core refuses it (outside `kn_physics::limits`).
+    pub(super) fn add(&mut self, desc: BodyDesc, look: Look) -> Option<BodyId> {
+        let body = self.world.add_body(&desc).ok()?;
         self.pending.push(Visual { body, shape: desc.shape, material: desc.material, look });
-        body
+        Some(body)
     }
 }
 

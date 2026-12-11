@@ -55,16 +55,15 @@ fn weld(
 
 /// One mast at `x` with its arms.
 fn mast(world: &mut World, rng: &mut Rng, x: f64, out: &mut Collapse) -> Option<()> {
-    let base =
-        world.add_body(&BodyDesc::fixed(cuboid(1.0, 0.5, 1.0), Material::CONCRETE, Pose::at(DVec3::new(x, 0.25, 0.0))));
+    let base = world
+        .add_body(&BodyDesc::fixed(cuboid(1.0, 0.5, 1.0), Material::CONCRETE, Pose::at(DVec3::new(x, 0.25, 0.0))))
+        .ok()?;
     let mut below = base;
     for level in 0..LEVELS {
         let y = 0.5 + f64::from(level);
-        let seg = world.add_body(&BodyDesc::dynamic(
-            cuboid(0.4, 1.0, 0.4),
-            Material::STEEL,
-            Pose::at(DVec3::new(x, y + 0.5, 0.0)),
-        ));
+        let seg = world
+            .add_body(&BodyDesc::dynamic(cuboid(0.4, 1.0, 0.4), Material::STEEL, Pose::at(DVec3::new(x, y + 0.5, 0.0))))
+            .ok()?;
         out.welds.push(weld(world, below, seg, DVec3::new(x, y, 0.0), DVec3::Y, 0.4)?);
         out.members += 1;
         below = seg;
@@ -75,11 +74,9 @@ fn mast(world: &mut World, rng: &mut Rng, x: f64, out: &mut Collapse) -> Option<
                 let start = root + dir * (PITCH * f64::from(m));
                 let shape = Shape::cuboid(DVec3::new(PITCH - 0.01, DEPTH, DEPTH));
                 let turn = kn_math::DQuat::from_rotation_arc(DVec3::X, dir);
-                let member = world.add_body(&BodyDesc::dynamic(
-                    shape,
-                    Material::STEEL,
-                    Pose::new(start + dir * (PITCH / 2.0), turn),
-                ));
+                let member = world
+                    .add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::new(start + dir * (PITCH / 2.0), turn)))
+                    .ok()?;
                 out.welds.push(weld(world, prev, member, start, dir, WELD)?);
                 out.members += 1;
                 prev = member;
@@ -115,7 +112,8 @@ impl Part for Collapse {
 #[must_use]
 pub fn scene(k: u32, seed: u64) -> Composite {
     let mut world = World::default();
-    world.add_body(&BodyDesc::fixed(
+    // The ground is within every real-world range: nothing to refuse.
+    let _ = world.add_body(&BodyDesc::fixed(
         cuboid(400.0, 1.0, 400.0),
         Material::CONCRETE,
         Pose::at(DVec3::new(0.0, -0.5, 0.0)),

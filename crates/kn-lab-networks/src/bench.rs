@@ -96,7 +96,8 @@ impl Lab {
         let settings = Settings { step: Seconds::new(DT), substeps: 1, ..Settings::default() };
         let mut world = World::new(settings);
         let ground = Shape::cuboid(DVec3::new(200.0, 1.0, 200.0));
-        world.add_body(&BodyDesc::fixed(ground, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))));
+        // The ground is within every real-world range: nothing to refuse.
+        let _ = world.add_body(&BodyDesc::fixed(ground, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))));
         let mut benches = Vec::new();
         for (n, build) in scenes::ALL.iter().enumerate() {
             let centre = DVec3::new(scenes::SPACING * (f64::from(u8::try_from(n).unwrap_or(0)) - 1.5), 0.0, 0.0);

@@ -55,7 +55,7 @@ fn report(name: &str, (avg, worst): (f64, f64)) {
 }
 
 fn ground(world: &mut World) {
-    world.add_body(&BodyDesc::fixed(
+    let _ = world.add_body(&BodyDesc::fixed(
         Shape::cuboid(DVec3::new(400.0, 1.0, 400.0)),
         Material::CONCRETE,
         Pose::at(DVec3::new(0.0, -0.5, 0.0)),
@@ -69,7 +69,7 @@ fn boxes(n_side: u32, layers: u32) -> World {
         for x in 0..n_side {
             for z in 0..n_side {
                 let at = DVec3::new(f64::from(x) * 1.2, 0.5 + f64::from(y) * 1.2, f64::from(z) * 1.2);
-                w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at)));
+                let _ = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at)));
             }
         }
     }
@@ -94,7 +94,7 @@ fn pile(n: u32) -> World {
                     break 'fill;
                 }
                 let at = DVec3::new(f64::from(i) * 1.1 - half, 0.5 + f64::from(y) * 1.05, f64::from(j) * 1.1 - half);
-                w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at)));
+                let _ = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at)));
                 k += 1;
             }
         }
@@ -109,7 +109,7 @@ fn lab() -> World {
     for n in 0..10_000_u32 {
         let (i, j, k) = (f64::from(n % 50), f64::from(n / 50 % 50), f64::from(n / 2_500));
         let at = DVec3::new(0.44 * i - 11.0, 0.21 + 0.42 * k, 0.44 * j - 11.0);
-        w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::WOOD, Pose::at(at)));
+        let _ = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::WOOD, Pose::at(at)));
     }
     w
 }
@@ -122,7 +122,7 @@ fn tilted() -> World {
         let (i, j) = (f64::from(k % 40), f64::from(k / 40));
         let tilt = kn_math::DQuat::from_rotation_z(0.02 * (i - j));
         let pose = Pose { position: DVec3::new(1.1 * i, 0.52, 1.1 * j), rotation: tilt };
-        w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::ONE), Material::WOOD, pose));
+        let _ = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::ONE), Material::WOOD, pose));
     }
     w
 }
@@ -130,12 +130,15 @@ fn tilted() -> World {
 fn chain(friction: f64) -> World {
     let mut w = World::default();
     let at = DVec3::new(0.0, 12.0, 0.0);
-    let anchor = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(at)));
+    let Ok(anchor) = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(at)))
+    else {
+        return w;
+    };
     let link = Shape::Capsule { half_length: Meters::new(0.07), radius: Meters::new(0.02) };
     let mut prev = (anchor, DVec3::ZERO);
     for i in 0..50 {
         let centre = at + DVec3::new(0.1 + 0.2 * f64::from(i), 0.0, 0.0);
-        let body = w.add_body(&BodyDesc::dynamic(link, Material::STEEL, Pose::at(centre)));
+        let Ok(body) = w.add_body(&BodyDesc::dynamic(link, Material::STEEL, Pose::at(centre))) else { break };
         let joint = JointDesc::new(JointKind::Ball, prev.1, DVec3::new(-0.1, 0.0, 0.0), DVec3::X)
             .with_friction(JointFriction { torque: NewtonMeters::new(friction), ..JointFriction::default() });
         if w.add_joint(prev.0, body, &joint).is_err() {
@@ -148,12 +151,17 @@ fn chain(friction: f64) -> World {
 
 fn gears() -> World {
     let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
-    let housing = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::IDENTITY));
+    let Ok(housing) = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::IDENTITY))
+    else {
+        return w;
+    };
     let mut shafts = Vec::new();
     for i in 0..4 {
         let x = 0.2 * f64::from(i);
         let disc = Shape::Capsule { half_length: Meters::new(0.02), radius: Meters::new(0.03 + 0.02 * f64::from(i)) };
-        let body = w.add_body(&BodyDesc::dynamic(disc, Material::STEEL, Pose::at(DVec3::new(x, 0.0, 0.0))));
+        let Ok(body) = w.add_body(&BodyDesc::dynamic(disc, Material::STEEL, Pose::at(DVec3::new(x, 0.0, 0.0)))) else {
+            continue;
+        };
         let mut joint =
             JointDesc::new(JointKind::Hinge { limits: None }, DVec3::new(x, 0.0, 0.0), DVec3::ZERO, DVec3::X);
         if i == 3 {
@@ -202,7 +210,7 @@ fn column() {
         ground(&mut w);
         for y in 0..k {
             let at = DVec3::new(0.0, 0.5 + f64::from(y), 0.0);
-            w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at)));
+            let _ = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at)));
         }
         let asleep = (1..=600).find(|_| {
             w.step();

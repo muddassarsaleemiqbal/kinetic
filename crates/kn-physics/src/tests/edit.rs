@@ -8,15 +8,15 @@ use super::ground;
 use crate::{BodyDesc, BodyLoad, JointDesc, JointKind, MassProperties, Material, Pose, Settings, Shape, World};
 
 /// A body given its mass and inertia moves by them, not by its shape: pushed off-centre by `F` for one second in no
-/// gravity, a 0.1 m steel cube given 500 kg and `I_z` 20 kg·m² reaches `v = F t / m` and `ω = r F t / I`
+/// gravity, a 0.4 m cube given 500 kg and `I_z` 20 kg·m² reaches `v = F t / m` and `ω = r F t / I`
 /// (Newton's second law, and Euler's for a principal axis).
 #[test]
 fn a_body_given_its_mass_moves_by_it() {
     let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
     let i = KilogramMetersSquared::new(20.0);
-    let mass = MassProperties { mass: Kilograms::new(500.0), inertia: [i; 3], volume: CubicMeters::new(0.001) };
-    let cube = Shape::cuboid(DVec3::splat(0.05));
-    let b = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::IDENTITY).with_mass(mass));
+    let mass = MassProperties { mass: Kilograms::new(500.0), inertia: [i; 3], volume: CubicMeters::new(0.064) };
+    let cube = Shape::cuboid(DVec3::splat(0.4));
+    let b = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::IDENTITY).with_mass(mass)).unwrap();
     let (f, r) = (100.0, 0.4);
     let steps = 60;
     for _ in 0..steps {
@@ -35,12 +35,14 @@ fn a_body_given_its_mass_moves_by_it() {
 #[test]
 fn a_removed_link_lets_what_hung_from_it_fall() {
     let mut w = World::new(Settings::default());
-    let post =
-        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::Y * 10.0)));
+    let post = w
+        .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::Y * 10.0)))
+        .unwrap();
     let rod = Shape::cuboid(DVec3::new(0.02, 0.25, 0.02));
-    let link = w.add_body(&BodyDesc::dynamic(rod, Material::STEEL, Pose::at(DVec3::Y * 9.65)));
-    let bob =
-        w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::Y * 9.3)));
+    let link = w.add_body(&BodyDesc::dynamic(rod, Material::STEEL, Pose::at(DVec3::Y * 9.65))).unwrap();
+    let bob = w
+        .add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::Y * 9.3)))
+        .unwrap();
     let ball = |at: f64| JointDesc::new(JointKind::Ball, DVec3::Y * at, DVec3::Y * 0.25, DVec3::X);
     w.add_joint(post, link, &ball(-0.1)).unwrap();
     let mut hang = ball(-0.25);
@@ -69,13 +71,15 @@ fn the_loads_on_a_resting_body_add_up_to_its_weight() {
     let mut w = World::new(Settings::default());
     ground(&mut w);
     let cube = Shape::cuboid(DVec3::splat(0.25));
-    let resting = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::Y * 0.25)));
-    let post = w.add_body(&BodyDesc::fixed(
-        Shape::cuboid(DVec3::splat(0.1)),
-        Material::STEEL,
-        Pose::at(DVec3::new(5.0, 3.0, 0.0)),
-    ));
-    let bob = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(5.0, 2.5, 0.0))));
+    let resting = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::Y * 0.25))).unwrap();
+    let post = w
+        .add_body(&BodyDesc::fixed(
+            Shape::cuboid(DVec3::splat(0.1)),
+            Material::STEEL,
+            Pose::at(DVec3::new(5.0, 3.0, 0.0)),
+        ))
+        .unwrap();
+    let bob = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(5.0, 2.5, 0.0)))).unwrap();
     w.add_joint(post, bob, &JointDesc::new(JointKind::Ball, DVec3::Y * -0.25, DVec3::Y * 0.25, DVec3::X)).unwrap();
     for _ in 0..30 {
         w.step();
@@ -96,8 +100,8 @@ fn the_loads_on_a_resting_body_add_up_to_its_weight() {
 fn a_joint_between_two_falling_blocks_carries_nothing() {
     let mut w = World::new(Settings::default());
     let cube = Shape::cuboid(DVec3::splat(0.25));
-    let a = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(0.0, 50.0, 0.0))));
-    let b = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(0.6, 50.0, 0.0))));
+    let a = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(0.0, 50.0, 0.0)))).unwrap();
+    let b = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(0.6, 50.0, 0.0)))).unwrap();
     let mut hinge = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::X * 0.3, DVec3::X * -0.3, DVec3::Z);
     hinge.frame_parent = kn_math::DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
     hinge.frame_child = hinge.frame_parent;
@@ -118,13 +122,13 @@ fn a_carts_wheel_hinges_hold_up_its_chassis() {
     let mut w = World::new(Settings::default());
     ground(&mut w);
     let chassis_shape = Shape::cuboid(DVec3::new(1.5, 0.1, 0.7));
-    let chassis = w.add_body(&BodyDesc::dynamic(chassis_shape, Material::STEEL, Pose::at(DVec3::Y * 0.5)));
+    let chassis = w.add_body(&BodyDesc::dynamic(chassis_shape, Material::STEEL, Pose::at(DVec3::Y * 0.5))).unwrap();
     let along_z = kn_math::DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
     let wheel = Shape::Cylinder { half_length: kn_units::Meters::new(0.1), radius: kn_units::Meters::new(0.4) };
     let mut hinges = Vec::new();
     for (x, z) in [(1.2, 0.85), (1.2, -0.85), (-1.2, 0.85), (-1.2, -0.85)] {
         let at = DVec3::new(x, 0.4, z);
-        let id = w.add_body(&BodyDesc::dynamic(wheel, Material::STEEL, Pose::new(at, along_z)));
+        let id = w.add_body(&BodyDesc::dynamic(wheel, Material::STEEL, Pose::new(at, along_z))).unwrap();
         let mut hinge = JointDesc::new(JointKind::Hinge { limits: None }, at - DVec3::Y * 0.5, DVec3::ZERO, DVec3::X);
         hinge.frame_parent = along_z;
         hinges.push(w.add_joint(chassis, id, &hinge).unwrap());

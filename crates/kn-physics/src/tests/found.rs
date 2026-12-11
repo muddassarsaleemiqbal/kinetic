@@ -35,8 +35,8 @@ fn a_long_rope_laid_at_an_angle_keeps_unit_rotations() {
     let drum_at = DVec3::new(0.0, 3.0, 0.0);
     let turn = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
     let drum_shape = Shape::Cylinder { half_length: Meters::new(0.4), radius: Meters::new(0.35) };
-    let ground = world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::ONE), Material::STEEL, Pose::IDENTITY));
-    let drum = world.add_body(&BodyDesc::dynamic(drum_shape, Material::STEEL, Pose::new(drum_at, turn)));
+    let ground = world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::ONE), Material::STEEL, Pose::IDENTITY)).unwrap();
+    let drum = world.add_body(&BodyDesc::dynamic(drum_shape, Material::STEEL, Pose::new(drum_at, turn))).unwrap();
     let hinge = desc_at(&world, JointKind::Hinge { limits: None }, ground, drum, drum_at, DVec3::Z);
     world.add_joint(ground, drum, &hinge).unwrap();
     let dir = DVec3::new(0.825_335_614_909_678_3, 0.564_642_473_395_035_4, 0.0);
@@ -46,7 +46,7 @@ fn a_long_rope_laid_at_an_angle_keeps_unit_rotations() {
     for k in 0..200 {
         let next = at + dir * 0.12;
         let pose = Pose::new((at + next) * 0.5, DQuat::from_rotation_arc(DVec3::X, dir));
-        let link = world.add_body(&BodyDesc::dynamic(link_shape, Material::STEEL, pose));
+        let link = world.add_body(&BodyDesc::dynamic(link_shape, Material::STEEL, pose)).unwrap();
         let ball = desc_at(&world, JointKind::Ball, prev, link, at, dir);
         assert!(world.add_joint(prev, link, &ball).is_ok(), "link {k}: the frames no longer meet");
         let norm = world.pose(link).unwrap().rotation.length();
@@ -64,22 +64,23 @@ fn slung_block(hook_fixed: bool, (hz, substeps): (u32, usize), size: DVec3) -> (
         crate::Settings { step: kn_units::Seconds::new(1.0 / f64::from(hz)), substeps, ..crate::Settings::default() };
     let mut world = World::new(settings);
     let ground = Shape::cuboid(DVec3::new(20.0, 0.5, 20.0));
-    world.add_body(&BodyDesc::fixed(ground, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))));
+    world.add_body(&BodyDesc::fixed(ground, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0)))).unwrap();
     let (load_top, under) = (DVec3::new(0.0, 1.8, 0.0), DVec3::new(0.0, 2.6, 0.0));
     let hook_pose = Pose::at(under + DVec3::Y * 0.25);
     let hook_shape = Shape::cuboid(DVec3::new(0.4, 0.5, 0.3));
     let hook = if hook_fixed {
-        world.add_body(&BodyDesc::fixed(hook_shape, Material::STEEL, hook_pose))
+        world.add_body(&BodyDesc::fixed(hook_shape, Material::STEEL, hook_pose)).unwrap()
     } else {
         let anchor_pose = Pose::at(under + DVec3::Y * 3.0);
-        let anchor = world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, anchor_pose));
-        let hook = world.add_body(&BodyDesc::dynamic(hook_shape, Material::STEEL, hook_pose));
+        let anchor =
+            world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, anchor_pose)).unwrap();
+        let hook = world.add_body(&BodyDesc::dynamic(hook_shape, Material::STEEL, hook_pose)).unwrap();
         let at = under + DVec3::Y * 0.5;
         world.add_joint(anchor, hook, &desc_at(&world, JointKind::Ball, anchor, hook, at, DVec3::Y)).unwrap();
         hook
     };
     let load_pose = Pose::at(load_top - DVec3::Y * (size.y / 2.0));
-    let load = world.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::CONCRETE, load_pose));
+    let load = world.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::CONCRETE, load_pose)).unwrap();
     for (x, z) in [(-0.9, -0.5), (0.9, -0.5), (0.9, 0.5), (-0.9, 0.5)] {
         let bottom = load_top + DVec3::new(x, 0.0, z);
         let top = under + DVec3::new(x * 0.1, 0.0, z * 0.1);
@@ -88,7 +89,7 @@ fn slung_block(hook_fixed: bool, (hz, substeps): (u32, usize), size: DVec3) -> (
             let next = top + (bottom - top) * (f64::from(k) / 4.0);
             let shape = Shape::Capsule { half_length: Meters::new(0.08), radius: Meters::new(0.015) };
             let pose = Pose::new((at + next) * 0.5, DQuat::from_rotation_arc(DVec3::X, (next - at).normalize()));
-            let link = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, pose));
+            let link = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, pose)).unwrap();
             world.add_joint(prev, link, &desc_at(&world, JointKind::Ball, prev, link, at, next - at)).unwrap();
             (prev, at) = (link, next);
         }
@@ -141,21 +142,23 @@ fn chain_on_bar(links: u32, seconds: u32, anchored: bool) -> f64 {
     let mut world = World::new(settings);
     let along_z = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
     let bar = Shape::Capsule { half_length: Meters::new(0.5), radius: Meters::new(0.45) };
-    world.add_body(&BodyDesc::fixed(bar, Material::STEEL, Pose::new(DVec3::new(0.0, 5.0, 0.0), along_z)));
+    world.add_body(&BodyDesc::fixed(bar, Material::STEEL, Pose::new(DVec3::new(0.0, 5.0, 0.0), along_z))).unwrap();
     let pitch = 0.12;
     let y = 5.0 + 0.45 + 0.021;
     let x0 = -pitch * f64::from(links) / 2.0;
     let mut prev: Option<(crate::BodyId, DVec3)> = None;
     if anchored {
         let post = Shape::cuboid(DVec3::splat(0.05));
-        let a = world.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(DVec3::new(x0 - 0.05, y, 0.0))));
+        let a =
+            world.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(DVec3::new(x0 - 0.05, y, 0.0)))).unwrap();
         prev = Some((a, DVec3::new(x0, y, 0.0)));
     }
     let mut chain = Vec::new();
     for i in 0..links {
         let a = DVec3::new(x0 + pitch * f64::from(i), y, 0.0);
         let shape = Shape::Capsule { half_length: Meters::new((pitch - 0.04) / 2.0), radius: Meters::new(0.02) };
-        let link = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(a + DVec3::X * pitch / 2.0)));
+        let link =
+            world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(a + DVec3::X * pitch / 2.0))).unwrap();
         if let Some((p, at)) = prev {
             world.add_joint(p, link, &desc_at(&world, JointKind::Ball, p, link, at, DVec3::X)).unwrap();
         }
@@ -195,31 +198,41 @@ fn a_chain_sliding_off_a_bar_keeps_its_energy() {
     }
 }
 
-/// A pendulum of two 1 g steel capsules carrying 100 t on their end, laid level and let go at 240 Hz: every body's
-/// motion must stay finite and no tree may fault, and over 10 s it may gain no energy beyond 1 % of its fall's. The
-/// load's pull on the light links is a transverse stiffness `T r` far past what the explicit Runge-Kutta steps
-/// resolve (they swing at 6e4 rad/s and more): it gained 1.1e7 J by its 16th step (round 2), and later faulted in its
-/// second.
-/// The geometric stiffness's armature (`kn-articulation`, `stiff.rs`) slows that swing to what a step resolves; at
-/// most 461 J is gained in 10 s, 0.06 % of the fall (issue #42).
+/// A pendulum of two 5.3 kg steel capsule links carrying a 50 t steel block on their end, laid level and let go at
+/// 240 Hz: every body's motion must stay finite and no tree may fault, and over 10 s it may gain no energy beyond 1 %
+/// of its fall's. The load's pull on the light links is a transverse stiffness `T r` far past what the explicit
+/// Runge-Kutta steps resolve. The geometric stiffness's armature (`kn-articulation`, `stiff.rs`) slows that swing to
+/// what a step resolves (issue #42). The links and load are the real-world extreme: a mass ratio of 9,400 across the
+/// joint, under the core's 10,000 (`crate::limits`). The case this replaced (1 g links under 100 t, a ratio of 1e8 and
+/// a density of 1.5e8 kg/m³) is refused by the core since the owner limited it to real values (2026-12-11).
 #[test]
 fn a_light_chain_holds_a_heavy_load() {
+    const LOAD: f64 = 50_000.0;
     let settings =
         crate::Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps: 1, ..crate::Settings::default() };
     let mut world = World::new(settings);
     let top = DVec3::new(0.0, 5.0, 0.0);
-    let anchor = world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(top)));
+    let anchor =
+        world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(top))).unwrap();
     let (mut prev, mut at, mut links) = (anchor, top, Vec::new());
-    for m in [1e-3, 1e-3, 1e5] {
-        let shape = Shape::Capsule { half_length: Meters::new(0.1), radius: Meters::new(0.03) };
-        let density = kn_units::KilogramsPerCubicMeter::new(m / shape.volume().value());
-        let link = world.add_body(&BodyDesc::dynamic(
-            shape,
-            Material { density, ..Material::STEEL },
-            Pose::at(at + DVec3::X * 0.13),
-        ));
+    let capsule = Shape::Capsule { half_length: Meters::new(0.1), radius: Meters::new(0.03) };
+    // The block: 50 t of steel, a cube of (50,000 / 7,850)^(1/3) m.
+    let side = (LOAD / Material::STEEL.density.value()).cbrt();
+    for (shape, half) in [(capsule, 0.13), (capsule, 0.13), (Shape::cuboid(DVec3::splat(side)), side / 2.0)] {
+        let density = kn_units::KilogramsPerCubicMeter::new(if half > 0.13 {
+            LOAD / shape.volume().value()
+        } else {
+            Material::STEEL.density.value()
+        });
+        let link = world
+            .add_body(&BodyDesc::dynamic(
+                shape,
+                Material { density, ..Material::STEEL },
+                Pose::at(at + DVec3::X * half),
+            ))
+            .unwrap();
         world.add_joint(prev, link, &desc_at(&world, JointKind::Ball, prev, link, at, DVec3::X)).unwrap();
-        (prev, at) = (link, at + DVec3::X * 0.26);
+        (prev, at) = (link, at + DVec3::X * 2.0 * half);
         links.push(link);
     }
     let energy = |w: &World| {
@@ -233,7 +246,7 @@ fn a_light_chain_holds_a_heavy_load() {
         w.kinetic_energy().value() + pe
     };
     let e0 = energy(&world);
-    let fall = 1e5 * 9.80665 * 0.78;
+    let fall = LOAD * 9.80665 * (0.52 + side / 2.0);
     for n in 0..2400 {
         world.step();
         let finite = links.iter().all(|&b| world.velocity(b).is_some_and(|(v, w)| v.is_finite() && w.is_finite()));
@@ -268,11 +281,11 @@ fn rope_over_bar(load: f64, seconds: u32, substeps: usize) -> f64 {
     let along_z = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
     let centre = DVec3::new(0.0, 5.0, 0.0);
     let bar = Shape::Capsule { half_length: Meters::new(0.5), radius: Meters::new(0.45) };
-    world.add_body(&BodyDesc::fixed(bar, Material::STEEL, Pose::new(centre, along_z)));
+    world.add_body(&BodyDesc::fixed(bar, Material::STEEL, Pose::new(centre, along_z))).unwrap();
     let r = 0.45 + 0.021;
     let start = DVec3::new(-0.3, centre.y + r, 0.0);
     let post = Shape::cuboid(DVec3::splat(0.05));
-    let mut prev = world.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(start - DVec3::X * 0.05)));
+    let mut prev = world.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(start - DVec3::X * 0.05))).unwrap();
     let (pitch, length) = (0.12, 0.3 + core::f64::consts::FRAC_PI_2 * r + 2.0);
     let mut at = start;
     let mut s = pitch;
@@ -280,14 +293,14 @@ fn rope_over_bar(load: f64, seconds: u32, substeps: usize) -> f64 {
         let next = over_bar(start, centre, r, s);
         let shape = Shape::Capsule { half_length: Meters::new((pitch - 0.04) / 2.0), radius: Meters::new(0.02) };
         let pose = Pose::new((at + next) * 0.5, DQuat::from_rotation_arc(DVec3::X, (next - at).normalize()));
-        let link = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, pose));
+        let link = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, pose)).unwrap();
         world.add_joint(prev, link, &desc_at(&world, JointKind::Ball, prev, link, at, next - at)).unwrap();
         (prev, at, s) = (link, next, s + pitch);
     }
     let block = Shape::cuboid(DVec3::splat(0.5));
     let density = kn_units::KilogramsPerCubicMeter::new(load / block.volume().value());
     let pose = Pose::at(at - DVec3::Y * 0.25);
-    let hung = world.add_body(&BodyDesc::dynamic(block, Material { density, ..Material::STEEL }, pose));
+    let hung = world.add_body(&BodyDesc::dynamic(block, Material { density, ..Material::STEEL }, pose)).unwrap();
     world.add_joint(prev, hung, &desc_at(&world, JointKind::Ball, prev, hung, at, DVec3::Y)).unwrap();
     let y0 = world.pose(hung).unwrap().position.y;
     for _ in 0..seconds * 240 {
@@ -337,7 +350,8 @@ fn a_cylinder_pinned_on_its_own_axis_does_not_split_the_step() {
 fn links_welded_across_each_other_do_not_collide() {
     let mut world = World::new(crate::Settings::default());
     let start = DVec3::new(0.0, 9.178853260478697, 0.0);
-    let anchor = world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.05)), Material::STEEL, Pose::at(start)));
+    let anchor =
+        world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.05)), Material::STEEL, Pose::at(start))).unwrap();
     let hinge = |hi: f64| JointKind::Hinge { limits: Some([kn_units::Radians::new(0.0), kn_units::Radians::new(hi)]) };
     let chain = [
         (DVec3::new(-0.500631444121878, -0.7210120843385451, 0.4790717392982283), JointKind::Ball),
@@ -352,7 +366,7 @@ fn links_welded_across_each_other_do_not_collide() {
     let (mut prev, mut at, mut links) = (anchor, start, Vec::new());
     for (dir, kind) in chain {
         let pose = Pose::new(at + dir * 0.13, DQuat::from_rotation_arc(DVec3::X, dir));
-        let link = world.add_body(&BodyDesc::dynamic(shape, Material { density, ..Material::STEEL }, pose));
+        let link = world.add_body(&BodyDesc::dynamic(shape, Material { density, ..Material::STEEL }, pose)).unwrap();
         world.add_joint(prev, link, &desc_at(&world, kind, prev, link, at, dir)).unwrap();
         (prev, at) = (link, at + dir * 0.26);
         links.push(link);

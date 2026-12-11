@@ -7,10 +7,11 @@ use crate::*;
 
 mod edit;
 mod found;
+mod limits;
 
 fn ground(w: &mut World) -> BodyId {
     let shape = Shape::cuboid(DVec3::new(100.0, 1.0, 100.0));
-    w.add_body(&BodyDesc::fixed(shape, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))))
+    w.add_body(&BodyDesc::fixed(shape, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0)))).unwrap()
 }
 
 /// A simple pendulum's small-amplitude period is 2π√(L/g), and `1 + θ₀²/16` longer at amplitude `θ₀` (Thornton
@@ -20,11 +21,12 @@ fn ground(w: &mut World) -> BodyId {
 fn pendulum_period_matches_two_pi_root_l_over_g() {
     let mut w = World::default();
     let pivot = DVec3::new(0.0, 3.0, 0.0);
-    let anchor = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(pivot)));
+    let anchor =
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(pivot))).unwrap();
     let (l, r, theta) = (1.0, 0.02, 0.05_f64);
     let bob_at = pivot + DVec3::new(l * theta.sin(), -l * theta.cos(), 0.0);
     let ball = Shape::Sphere { radius: Meters::new(r) };
-    let bob = w.add_body(&BodyDesc::dynamic(ball, Material::STEEL, Pose::at(bob_at)));
+    let bob = w.add_body(&BodyDesc::dynamic(ball, Material::STEEL, Pose::at(bob_at))).unwrap();
     let joint = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, pivot - bob_at, DVec3::Z);
     w.add_joint(anchor, bob, &joint).unwrap();
     let dt = w.settings().step.value();
@@ -54,16 +56,19 @@ fn pendulum_period_matches_two_pi_root_l_over_g() {
 #[test]
 fn cantilever_root_stress_matches_mc_over_i() {
     let mut w = World::default();
-    let wall = w.add_body(&BodyDesc::fixed(
-        Shape::cuboid(DVec3::splat(0.4)),
-        Material::CONCRETE,
-        Pose::at(DVec3::new(-0.2, 2.0, 0.0)),
-    ));
+    let wall = w
+        .add_body(&BodyDesc::fixed(
+            Shape::cuboid(DVec3::splat(0.4)),
+            Material::CONCRETE,
+            Pose::at(DVec3::new(-0.2, 2.0, 0.0)),
+        ))
+        .unwrap();
     let (l, b) = (2.0, 0.1);
     let beam_shape = Shape::cuboid(DVec3::new(l, b, b));
-    let beam = w.add_body(&BodyDesc::dynamic(beam_shape, Material::STEEL, Pose::at(DVec3::new(l / 2.0, 2.0, 0.0))));
+    let beam =
+        w.add_body(&BodyDesc::dynamic(beam_shape, Material::STEEL, Pose::at(DVec3::new(l / 2.0, 2.0, 0.0)))).unwrap();
     let tip_shape = Shape::cuboid(DVec3::splat(0.3));
-    let tip = w.add_body(&BodyDesc::dynamic(tip_shape, Material::STEEL, Pose::at(DVec3::new(l, 2.0, 0.0))));
+    let tip = w.add_body(&BodyDesc::dynamic(tip_shape, Material::STEEL, Pose::at(DVec3::new(l, 2.0, 0.0)))).unwrap();
     let section = Section::Rectangle { y: Meters::new(b), z: Meters::new(b) };
     let member = Member { section, material: Material::STEEL };
     let root = JointDesc::new(JointKind::Fixed, DVec3::new(0.2, 0.0, 0.0), DVec3::new(-l / 2.0, 0.0, 0.0), DVec3::X)
@@ -94,7 +99,7 @@ fn two_runs_are_bit_identical() {
         let mut bodies = Vec::new();
         for i in 0..6 {
             let pose = Pose::at(DVec3::new(0.01 * f64::from(i), 0.5 + f64::from(i), 0.0));
-            bodies.push(w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::ONE), Material::WOOD, pose)));
+            bodies.push(w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::ONE), Material::WOOD, pose)).unwrap());
         }
         let mut ball = BodyDesc::dynamic(
             Shape::Sphere { radius: Meters::new(0.3) },
@@ -102,7 +107,7 @@ fn two_runs_are_bit_identical() {
             Pose::at(DVec3::new(-4.0, 0.3, 0.0)),
         );
         ball.velocity = DVec3::new(3.0, 0.0, 0.1);
-        bodies.push(w.add_body(&ball));
+        bodies.push(w.add_body(&ball).unwrap());
         bodies.extend(chain(&mut w, 12, DVec3::new(3.0, 4.0, 0.0)));
         for _ in 0..240 {
             w.step();
@@ -129,7 +134,7 @@ fn kept_bodies_match_a_fresh_gather() {
         let mut bodies = Vec::new();
         for i in 0..6 {
             let pose = Pose::at(DVec3::new(0.02 * f64::from(i), 0.5 + 1.01 * f64::from(i), 2.0 * f64::from(i % 2)));
-            bodies.push(w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::ONE), Material::WOOD, pose)));
+            bodies.push(w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::ONE), Material::WOOD, pose)).unwrap());
         }
         let mut bits = Vec::new();
         for k in 0..400 {
@@ -155,13 +160,13 @@ fn kept_bodies_match_a_fresh_gather() {
 
 /// A chain of `n` 0.2 m steel capsule links hanging from a static anchor, laid out horizontally along +x.
 fn chain(w: &mut World, n: usize, at: DVec3) -> Vec<BodyId> {
-    let anchor = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(at)));
+    let anchor = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(at))).unwrap();
     let link = Shape::Capsule { half_length: Meters::new(0.07), radius: Meters::new(0.02) };
     let mut prev = (anchor, DVec3::ZERO);
     let mut out = Vec::new();
     for i in 0..n {
         let centre = at + DVec3::new(0.1 + 0.2 * f64::from(u32::try_from(i).unwrap()), 0.0, 0.0);
-        let body = w.add_body(&BodyDesc::dynamic(link, Material::STEEL, Pose::at(centre)));
+        let body = w.add_body(&BodyDesc::dynamic(link, Material::STEEL, Pose::at(centre))).unwrap();
         let joint = JointDesc::new(JointKind::Ball, prev.1, DVec3::new(-0.1, 0.0, 0.0), DVec3::X);
         w.add_joint(prev.0, body, &joint).unwrap();
         prev = (body, DVec3::new(0.1, 0.0, 0.0));
@@ -202,12 +207,13 @@ fn fifty_link_chain_keeps_its_energy_bounded_and_its_links_together() {
 #[test]
 fn gear_train_holds_its_ratio_and_multiplies_torque() {
     let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
-    let housing = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::IDENTITY));
+    let housing =
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::IDENTITY)).unwrap();
     let mut shafts = Vec::new();
     for i in 0..4 {
         let x = 0.2 * f64::from(i);
         let disc = Shape::Capsule { half_length: Meters::new(0.02), radius: Meters::new(0.03 + 0.02 * f64::from(i)) };
-        let body = w.add_body(&BodyDesc::dynamic(disc, Material::STEEL, Pose::at(DVec3::new(x, 0.0, 0.0))));
+        let body = w.add_body(&BodyDesc::dynamic(disc, Material::STEEL, Pose::at(DVec3::new(x, 0.0, 0.0)))).unwrap();
         let limits = (i == 3).then_some([kn_units::Radians::new(-0.5), kn_units::Radians::new(0.5)]);
         let joint = JointDesc::new(JointKind::Hinge { limits }, DVec3::new(x, 0.0, 0.0), DVec3::ZERO, DVec3::X);
         shafts.push(w.add_joint(housing, body, &joint).unwrap());
@@ -242,7 +248,7 @@ fn cylinder_lying_on_its_side_rests_at_its_radius() {
     let mut w = World::default();
     ground(&mut w);
     let shape = Shape::Cylinder { half_length: Meters::new(0.5), radius: Meters::new(0.3) };
-    let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, 0.32, 0.0))));
+    let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, 0.32, 0.0)))).unwrap();
     for _ in 0..120 {
         w.step();
     }
@@ -261,8 +267,8 @@ fn spinning_shaft_beside_another_keeps_its_spin() {
     let shape = Shape::Cylinder { half_length: Meters::new(0.2), radius: Meters::new(0.02) };
     let mut spinning = BodyDesc::dynamic(shape, Material::STEEL, Pose::IDENTITY);
     spinning.angular_velocity = DVec3::new(500.0, 0.0, 0.0);
-    let shaft = w.add_body(&spinning);
-    w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, 0.0, 0.34))));
+    let shaft = w.add_body(&spinning).unwrap();
+    w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, 0.0, 0.34)))).unwrap();
     for _ in 0..60 {
         w.step();
     }
@@ -284,6 +290,7 @@ fn rope_bridge_hangs_from_both_posts() {
             Material::CONCRETE,
             Pose::at(DVec3::new(x, 1.0, 0.0)),
         ))
+        .unwrap()
     });
     let (planks, pitch) = (14_u32, 0.5);
     let angle = |a: f64, i: u32| -a + 2.0 * a * (f64::from(i) + 0.5) / f64::from(planks);
@@ -303,7 +310,7 @@ fn rope_bridge_hangs_from_both_posts() {
         let phi = angle(a, i);
         let next = point + DVec3::new(phi.cos(), phi.sin(), 0.0) * pitch;
         let pose = Pose::new((point + next) * 0.5, kn_math::DQuat::from_rotation_z(phi));
-        let body = w.add_body(&BodyDesc::dynamic(plank, Material::WOOD, pose));
+        let body = w.add_body(&BodyDesc::dynamic(plank, Material::WOOD, pose)).unwrap();
         let joint = w.add_joint(prev.0, body, &hinge(prev.1, DVec3::new(-pitch / 2.0, 0.0, 0.0))).unwrap();
         first.get_or_insert(joint);
         prev = (body, DVec3::new(pitch / 2.0, 0.0, 0.0));
@@ -333,9 +340,10 @@ fn rope_bridge_hangs_from_both_posts() {
 #[test]
 fn a_stiff_damped_drive_settles_at_its_torque_over_damping() {
     let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
-    let housing = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::IDENTITY));
+    let housing =
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::IDENTITY)).unwrap();
     let disc = Shape::Cylinder { half_length: Meters::new(0.005), radius: Meters::new(0.02) };
-    let body = w.add_body(&BodyDesc::dynamic(disc, Material::STEEL, Pose::IDENTITY));
+    let body = w.add_body(&BodyDesc::dynamic(disc, Material::STEEL, Pose::IDENTITY)).unwrap();
     let hinge = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::X);
     let joint = w.add_joint(housing, body, &hinge).unwrap();
     let damping = kn_units::NewtonMeterSecondsPerRadian::new(0.5);
@@ -383,18 +391,23 @@ fn boom_on_a_cylinder_off(limits: Option<[Meters; 2]>, off: f64) -> (World, Join
     let dir = (pin - base).normalize();
     let turn = DQuat::from_rotation_arc(DVec3::X, dir);
     let cyl = |r: f64, l: f64| Shape::Cylinder { half_length: Meters::new(l / 2.0), radius: Meters::new(r) };
-    let barrel = w.add_body(&BodyDesc::dynamic(cyl(0.025, 0.5), Material::STEEL, Pose::new(base + dir * 0.25, turn)));
-    let rod = w.add_body(&BodyDesc::dynamic(cyl(0.011, 0.6), Material::STEEL, Pose::new(pin - dir * 0.3, turn)));
+    let barrel =
+        w.add_body(&BodyDesc::dynamic(cyl(0.025, 0.5), Material::STEEL, Pose::new(base + dir * 0.25, turn))).unwrap();
+    let rod =
+        w.add_body(&BodyDesc::dynamic(cyl(0.011, 0.6), Material::STEEL, Pose::new(pin - dir * 0.3, turn))).unwrap();
     let boom_turn = DQuat::from_rotation_z(rest);
     let boom_shape = Shape::cuboid(DVec3::new(2.5, 0.1, 0.08));
-    let boom =
-        w.add_body(&BodyDesc::dynamic(boom_shape, Material::ALUMINIUM, Pose::new(pivot + ahead * 1.25, boom_turn)));
+    let boom = w
+        .add_body(&BodyDesc::dynamic(boom_shape, Material::ALUMINIUM, Pose::new(pivot + ahead * 1.25, boom_turn)))
+        .unwrap();
     let block = Shape::cuboid(DVec3::splat(0.3));
-    let load = w.add_body(&BodyDesc::dynamic(
-        block,
-        Material::STEEL,
-        Pose::new(pivot + ahead * 2.35 - DVec3::Y * 0.2, boom_turn),
-    ));
+    let load = w
+        .add_body(&BodyDesc::dynamic(
+            block,
+            Material::STEEL,
+            Pose::new(pivot + ahead * 2.35 - DVec3::Y * 0.2, boom_turn),
+        ))
+        .unwrap();
     let hinge = JointKind::Hinge { limits: None };
     let d = joint_here(&w, hinge, g, barrel, base, DVec3::Z);
     w.add_joint(g, barrel, &d).unwrap();
@@ -458,7 +471,7 @@ fn one_thread_and_many_give_the_same_bits() {
                     let (i, j) = (f64::from(k % 40), f64::from(k / 40));
                     let tilt = kn_math::DQuat::from_rotation_z(0.02 * (i - j));
                     let pose = Pose { position: DVec3::new(1.1 * i, 0.52, 1.1 * j), rotation: tilt };
-                    w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::ONE), Material::WOOD, pose))
+                    w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::ONE), Material::WOOD, pose)).unwrap()
                 })
                 .collect();
             for _ in 0..30 {
@@ -482,7 +495,7 @@ fn a_column_of_three_boxes_comes_to_rest_and_sleeps() {
     ground(&mut w);
     for k in 0..3 {
         let at = DVec3::new(0.0, 0.5 + f64::from(k), 0.0);
-        w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at)));
+        w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at))).unwrap();
     }
     for _ in 0..90 {
         w.step();
@@ -503,7 +516,7 @@ fn a_grid_of_crates_a_few_centimetres_apart_comes_to_rest_and_sleeps() {
         for i in 0..4 {
             for j in 0..4 {
                 let at = DVec3::new(0.44 * f64::from(i), 0.21 + 0.42 * f64::from(k), 0.44 * f64::from(j));
-                w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::WOOD, Pose::at(at)));
+                w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::WOOD, Pose::at(at))).unwrap();
             }
         }
     }
@@ -523,7 +536,7 @@ fn a_sliding_box_stops_at_v_squared_over_two_mu_g() {
     let mut desc =
         BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(DVec3::new(0.0, 0.5, 0.0)));
     desc.velocity = DVec3::new(3.0, 0.0, 0.0);
-    let body = w.add_body(&desc);
+    let body = w.add_body(&desc).unwrap();
     for _ in 0..90 {
         w.step();
     }
@@ -545,16 +558,14 @@ fn creep_on_a_slope(welded: bool) -> f64 {
     let tilt = kn_math::DQuat::from_rotation_z(20_f64.to_radians());
     let grip = Material { friction: 0.6, ..Material::WOOD };
     let slab = Pose { position: DVec3::ZERO, rotation: tilt };
-    w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(10.0, 1.0, 10.0)), grip, slab));
+    w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(10.0, 1.0, 10.0)), grip, slab)).unwrap();
     let start = tilt * DVec3::Y;
-    let body = w.add_body(&BodyDesc::dynamic(
-        Shape::cuboid(DVec3::splat(1.0)),
-        grip,
-        Pose { position: start, rotation: tilt },
-    ));
+    let body = w
+        .add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), grip, Pose { position: start, rotation: tilt }))
+        .unwrap();
     if welded {
         let at = Pose { position: start + tilt * DVec3::new(0.0, 0.6, 0.0), rotation: tilt };
-        let block = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.2)), grip, at));
+        let block = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.2)), grip, at)).unwrap();
         let weld = JointDesc::new(JointKind::Fixed, DVec3::new(0.0, 0.6, 0.0), DVec3::ZERO, DVec3::X);
         w.add_joint(body, block, &weld).unwrap();
     }
@@ -577,13 +588,15 @@ fn a_box_on_a_gentle_incline_holds_still() {
     let mut w = World::default();
     let tilt = kn_math::DQuat::from_rotation_z(20_f64.to_radians());
     let slab = Pose { position: DVec3::ZERO, rotation: tilt };
-    w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(10.0, 1.0, 10.0)), Material::CONCRETE, slab));
+    w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(10.0, 1.0, 10.0)), Material::CONCRETE, slab)).unwrap();
     let start = tilt * DVec3::Y;
-    let body = w.add_body(&BodyDesc::dynamic(
-        Shape::cuboid(DVec3::splat(1.0)),
-        Material::WOOD,
-        Pose { position: start, rotation: tilt },
-    ));
+    let body = w
+        .add_body(&BodyDesc::dynamic(
+            Shape::cuboid(DVec3::splat(1.0)),
+            Material::WOOD,
+            Pose { position: start, rotation: tilt },
+        ))
+        .unwrap();
     for _ in 0..150 {
         w.step();
     }

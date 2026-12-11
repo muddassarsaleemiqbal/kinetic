@@ -37,11 +37,11 @@ const GEARBOX: f64 = 30.0;
 
 /// Lays a hoist: its drum and motor, its rope over its sheave; returns the rope's free end and last link.
 fn hoist(rig: &mut Rig<'_>, acts: &mut Vec<Act>, upper: BodyId, h: &Hoist) -> Option<(BodyId, DVec3)> {
-    let drum = rig.part(cylinder(h.drum_radius, 0.8), Material::STEEL, h.drum_at, along(DVec3::Z));
+    let drum = rig.part(cylinder(h.drum_radius, 0.8), Material::STEEL, h.drum_at, along(DVec3::Z))?;
     let joint = rig.joint(JointKind::Hinge { limits: None }, upper, drum, h.drum_at, DVec3::Z)?;
     // The motor's rotor beside the drum, turning it through a planetary gearbox of `GEARBOX`:1 (a coupling).
     let rotor_at = h.drum_at + DVec3::Z * h.motor_side;
-    let rotor = rig.part(cylinder(0.05, 0.2), Material::STEEL, rotor_at, along(DVec3::Z));
+    let rotor = rig.part(cylinder(0.05, 0.2), Material::STEEL, rotor_at, along(DVec3::Z))?;
     let shaft = rig.joint(JointKind::Hinge { limits: None }, upper, rotor, rotor_at, DVec3::Z)?;
     rig.world.add_coupling(&CouplingDesc { terms: vec![(joint, GEARBOX), (shaft, 1.0)] }).ok()?;
     acts.push(Act::motor(shaft, h.cc / GEARBOX, 6.0));
@@ -96,7 +96,7 @@ pub(super) fn hoists(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, shea
     // An overhaul weight, 1.2 t of steel: the rope's own drum-side span (40 mm, 9.9 kg/m over 15 m) pulls rope over
     // the sheave until its sag balances the hook's side, and a 118 kg hook was hauled 1.6 m up by it. A crane's
     // auxiliary line carries a ball heavy enough to overhaul its rope for that reason; it holds at about 90 bar.
-    let hook = rig.loose(cuboid(0.5, 0.6, 0.5), Material::STEEL, end - DVec3::Y * 0.3, DQuat::IDENTITY);
+    let hook = rig.loose(cuboid(0.5, 0.6, 0.5), Material::STEEL, end - DVec3::Y * 0.3, DQuat::IDENTITY)?;
     rig.joint(JointKind::Ball, last, hook, end, DVec3::Y)?;
     Some(())
 }
@@ -105,11 +105,11 @@ pub(super) fn hoists(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, shea
 /// carries the load into the tree, the other three close loops on it.
 fn hook_and_load(rig: &mut Rig<'_>, last: BodyId, end: DVec3) -> Option<()> {
     let id = DQuat::IDENTITY;
-    let hook = rig.loose(cuboid(0.4, 0.5, 0.3), Material::STEEL, end - DVec3::Y * 0.25, id);
+    let hook = rig.loose(cuboid(0.4, 0.5, 0.3), Material::STEEL, end - DVec3::Y * 0.25, id)?;
     rig.joint(JointKind::Ball, last, hook, end, DVec3::Y)?;
     let under = end - DVec3::Y * 0.5;
     let load_top = under - DVec3::Y * 0.8;
-    let load = rig.loose(cuboid(2.0, 0.8, 1.2), Material::CONCRETE, load_top - DVec3::Y * 0.4, id);
+    let load = rig.loose(cuboid(2.0, 0.8, 1.2), Material::CONCRETE, load_top - DVec3::Y * 0.4, id)?;
     let corners = [(-0.9, -0.5), (0.9, -0.5), (0.9, 0.5), (-0.9, 0.5)];
     for (x, z) in corners {
         let bottom = load_top + DVec3::new(x, 0.0, z);
@@ -119,7 +119,7 @@ fn hook_and_load(rig: &mut Rig<'_>, last: BodyId, end: DVec3) -> Option<()> {
         for k in 1..=4_u32 {
             let next = top + (bottom - top) * (f64::from(k) / 4.0);
             let link =
-                rig.loose(crate::rig::capsule(0.015, 0.16), Material::STEEL, (at + next) * 0.5, along(next - at));
+                rig.loose(crate::rig::capsule(0.015, 0.16), Material::STEEL, (at + next) * 0.5, along(next - at))?;
             rig.joint(JointKind::Ball, prev, link, at, next - at)?;
             prev = link;
             at = next;
@@ -137,14 +137,14 @@ pub(super) fn tags(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, count:
     for n in 0..count {
         let x = -frame.length / 2.0 + 1.2 + spacing * (f64::from(u32::try_from(n).ok()?) + 0.5);
         let at = frame.origin + DVec3::new(x, 2.1, -1.25);
-        let drum = rig.part(cylinder(0.12, 0.25), Material::STEEL, at, DQuat::IDENTITY);
+        let drum = rig.part(cylinder(0.12, 0.25), Material::STEEL, at, DQuat::IDENTITY)?;
         let joint = rig.joint(JointKind::Hinge { limits: None }, frame.chassis, drum, at, DVec3::X)?;
         acts.push(Act::motor(joint, 20.0, 4.0));
         let start = at - DVec3::Z * (0.12 + TAG_RADIUS + 0.005);
         let path = [start, start - DVec3::Y * 3.0];
         let rope = lay(rig, drum, &path, (70, TAG_PITCH, TAG_RADIUS))?;
         let weight_at = rope.end - DVec3::Y * 0.075;
-        let weight = rig.loose(cuboid(0.15, 0.15, 0.15), Material::STEEL, weight_at, DQuat::IDENTITY);
+        let weight = rig.loose(cuboid(0.15, 0.15, 0.15), Material::STEEL, weight_at, DQuat::IDENTITY)?;
         rig.joint(JointKind::Ball, *rope.links.last()?, weight, rope.end, DVec3::Y)?;
     }
     Some(())

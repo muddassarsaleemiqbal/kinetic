@@ -33,6 +33,8 @@ pub enum JointError {
     /// The two joint frames do not meet where the bodies stand now: the anchors are more than a millimetre
     /// apart, or the axes (all three, for a fixed joint or a slider) differ by more than a milliradian.
     FramesApart,
+    /// The two moving bodies' masses differ by more than [`crate::limits::LARGEST_MASS_RATIO`] times.
+    MassRatio,
 }
 
 /// The world.

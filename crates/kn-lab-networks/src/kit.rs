@@ -153,7 +153,8 @@ impl<'a> Kit<'a> {
         self.props.push(Prop { shape, pose, body: None, paint, motion: Motion::Lever(n), probe });
     }
 
-    /// A moving body of a shape and material, at `at` in the bench's frame turned by `rotation`, drawn in `paint`.
+    /// A moving body of a shape and material, at `at` in the bench's frame turned by `rotation`, drawn in `paint`;
+    /// none if the core refuses it (outside `kn_physics::limits`).
     pub(super) fn body(
         &mut self,
         shape: Shape,
@@ -162,11 +163,11 @@ impl<'a> Kit<'a> {
         rotation: DQuat,
         paint: Paint,
         probe: Option<u16>,
-    ) -> BodyId {
+    ) -> Option<BodyId> {
         let pose = Pose::new(self.origin + at, rotation);
-        let body = self.world.add_body(&BodyDesc::dynamic(shape, material, pose));
+        let body = self.world.add_body(&BodyDesc::dynamic(shape, material, pose)).ok()?;
         self.props.push(Prop { shape, pose: Pose::IDENTITY, body: Some(body), paint, motion: Motion::Still, probe });
-        body
+        Some(body)
     }
 
     /// A prop riding a body, at `pose` in the body's frame.

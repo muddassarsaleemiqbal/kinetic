@@ -40,7 +40,7 @@ fn arm(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, base: DVec3) -> Op
         let dir = DVec3::new(libm::sin(angle), libm::cos(angle), 0.0);
         let side = DVec3::new(-dir.y, dir.x, 0.0);
         let segment =
-            rig.part(cuboid(length, 0.18, 0.14), Material::STEEL, joint_at + dir * (length / 2.0), along(dir));
+            rig.part(cuboid(length, 0.18, 0.14), Material::STEEL, joint_at + dir * (length / 2.0), along(dir))?;
         let limits = Some([Radians::new(-1.7), Radians::new(1.7)]);
         rig.joint(JointKind::Hinge { limits }, parent, segment, joint_at, DVec3::Z)?;
         let p = joint_at - parent_dir * 0.5 + side * 0.18;
@@ -56,6 +56,6 @@ fn arm(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, base: DVec3) -> Op
 
 /// The telescopic tip: an extension sliding out of the last segment on an inline cylinder.
 fn tip(rig: &mut Rig<'_>, acts: &mut Vec<Act>, last: BodyId, end: DVec3, dir: DVec3) -> Option<()> {
-    let ext = rig.part(cuboid(0.9, 0.12, 0.1), Material::STEEL, end - dir * 0.25, along(dir));
+    let ext = rig.part(cuboid(0.9, 0.12, 0.1), Material::STEEL, end - dir * 0.25, along(dir))?;
     ram(rig, acts, (last, ext), (end, dir), (0.06, 0.04, 0.8, 5.0))
 }
