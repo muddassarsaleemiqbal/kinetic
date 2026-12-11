@@ -1100,11 +1100,12 @@ The new ×1 hashes (120 frames; G 360, I 240):
 - H 3402100b7da9d7e3 (unchanged)
 - I a54710da1a71a862
 
-**Open questions for the owner:**
+**Open questions, decided by the parent agent (technical, 2026-12-11; see §20):**
 1. Should a weld past its ultimate break of itself in play? Today scene I counts it and breaks only what the scene
-   breaks.
+   breaks. *Yes, once the scene's stresses are valid (#59).*
 2. May welds be checked once a frame (60 Hz) rather than every step (240 Hz)? That would cut scene I's weld solves
-   about fourfold; a load peak shorter than a frame would go unseen.
+   about fourfold; a load peak shorter than a frame would go unseen. *Yes, with an immediate check on any step with
+   a sharp load.*
 
 **Next levers, by size:**
 1. Islands' rows solved in parallel, then trees coloured within an island (physics in A, B, F, G and I).
@@ -1185,6 +1186,216 @@ run of the same command on the old ranges reached 3,107 seeds, on older code (is
 
   The failures are the same two network faults as #46's.
 
-**Open question for the owner.** The 10,000 mass ratio is this agent's choice. Should it be higher, so that a 10 g
+**Open question, decided (§20).** The 10,000 mass ratio is this agent's choice. Should it be higher, so that a 10 g
 switch lever can hinge on a 30 t crane? Then the solver must hold that ratio, which #43 shows it does not today
-past about 1e6.
+past about 1e6. *Decided by the parent agent (technical, 2026-12-11): the limits stay.*
+
+## 20. Core stress gate, round 5: parallel islands, #58, cheaper networks and weld checks at 60 Hz (2026-12-11)
+
+**Open questions decided by the parent agent (technical, 2026-12-11; the owner: "do whatever you think is best").**
+- §19's: `kn_physics::limits` stay as round 4 set them, a 10,000 mass ratio across a joint and a 100 m/s cap.
+- §18's first: **a weld past its ultimate breaks by itself in play.** The damage design and the fidelity contract
+  require it: no break without a force, and no force past ultimate without a break. Scene I is to break what its
+  loads break once its stresses are valid; they are not yet (#59, below).
+- §18's second: **welds may be checked at 60 Hz, but only with an immediate check on any step with a sharp load**
+  (below).
+- **The gate's scope (owner, PLAN §25, fe75ca2).** Scenes A, C, D, E, G, H and I must meet their budgets at full
+  detail before terrain. The fleet scenes B and F are proven at the end of Phase 1 with LOD on: they are still
+  measured here, but they no longer block terrain.
+
+**The general solver's islands are solved in parallel, bit for bit (55bf053, 67c3a46).**
+- Each step, the awake trees joined by joints, couplings and general contacts are grouped into islands. Every pass
+  (prepare and blocks, warm start and biased sweep, projection, relaxing sweep) runs one island a task on the thread
+  pool, over a `Part` that borrows its own trees mutably and shares the trees of no island.
+- Rows of different islands never touch the same tree, so each tree sees the same impulses in the same order as on
+  one thread. Every stress scene's hash and the box hashes are unchanged at 1 and 10 threads.
+- Each island builds its own rows, in the serial order, into a buffer it keeps between substeps. Scene B fleet's row
+  build went from 5.3 to 1.4 ms a substep, B pickups' from 1.38 to 0.47 ms.
+- Trees are no longer chunked 64 to a task: scene B fleet's 20 cranes ran on one thread.
+- Not done: colouring or partitioning the trees inside one island. Scenes A, G and I are one large island each, so
+  they gain nothing; it is the next lever below.
+
+**#58, closed: scene A's knuckle arms at one substep (0abcc14, 048ef02).** Two causes, each with its own test.
+- **The solver.** A joint block dropped a dependent row by testing each pivot against the row's own diagonal. The
+  out-of-plane row of a pin that closes a planar linkage is held by the linkage's own hinges, so its diagonal is only
+  rounding, and against itself it looked independent. Kept, it carried 1e5 to 1e6 N·s. Pivots are now tested against
+  the row's diagonal with its bodies free. By Rayleigh's principle constraints only raise the stiffness, so the free
+  diagonal bounds it. Test `a_planar_linkage_carries_no_load_out_of_its_plane`: the pin carried 1.06e9 N out of its
+  plane against 1.08e10 N in it; now 4.5 N against 31.6 kN.
+- **The scene.** The knuckle cylinders sat near dead centre, with levers of 3.1, 3.1 and 5.7 cm when retracted, so
+  their rod-stop and pin rows were nearly dependent (3e-6). Each cylinder now takes the side with the longer lever and
+  strokes at most 0.4 of its length, clear of the straight line. Test
+  `a_knuckle_cylinder_keeps_its_lever_over_its_stroke`: the lever stays over 0.15 m along the whole stroke.
+- `probe a 1 600` runs with no fault. Scene A's hash changed (07e212ed94e8d097 at 8 steps after these two).
+
+**The networks' cost: fewer evaluations, the same answers within tolerance.**
+- **A lamp's filament (d4830e1).** The heat balance took 16 linearly implicit Euler sub-steps a step, a `pow` each:
+  a third of scene C's network step. It was also 3 % off after the first 1/60 s of a cold switch-on. Now a
+  second-order linearly implicit trapezoid (Rosenbrock; Hairer and Wanner II, IV.7) takes as many sub-steps as the
+  change (1 % of T) and the stiffness (`h · slope / C ≤ 0.5`) need: one near the working point, up to 64 at a cold
+  switch-on. Test `a_lamp_warms_up_as_its_heat_balance_says` compares it with RK4 in 0.1 ms steps: within 0.5 %
+  through the switch-on and 0.1 % settled. The old integration failed it: 1,228.8 K against 1,268.4 K after one step.
+- **A fuse's law (2977c23).** The inverse-time law's powers 2 and 2.5 are products and a square root, and a fuse keeps
+  its step's decay `e^(−dt/τ)`. Two `pow` and an `exp` a fuse a step are gone.
+- **Linear elements stamped once a solve (ab2fc44, 61e2b1b).** A linear element's Jacobian is fixed through a solve
+  and its flows are affine. So its stamp at the solve's first point serves every later Newton iteration and
+  line-search trial, through one sparse product, and only the nonlinear elements are evaluated again.
+  - Scene C (15,067 elements, about 3.6 iterations a component a step) went from 0.915 to 0.645 ms a network step,
+    with the cache off and on in one binary (load about 10). D, all linear, is unchanged (1.101 and 1.105 ms) and
+    bit-identical.
+  - **It broke the circuits' fuzz, and was fixed.** `fuzz 4 200000` failed 100 of 414 circuits (unconverged after 100
+    iterations). The carried flows keep the rounding of those at the first point. Where those were far larger than
+    at the answer, what was left after they cancelled was as large as the residual. Through the floating nodes'
+    gigohm paths that moved the Newton steps 80 to 400 times past their tolerance. Now a solve whose residual is
+    within tolerance, but whose step is not, stamps its linear elements afresh (61e2b1b).
+    - The test `a_floating_circuit_with_a_lamp_across_its_cells_converges_every_step` is seed 200014 reduced to
+      four elements. The fuzz is back to 1 of 399 circuits failing (§19: 1 of 964).
+    - No stress scene takes the new path; every hash is unchanged by it.
+    - Rejected: re-stamping when the first point's rounding passes a fixed share of the tolerance (1e-9). Scene C's
+      components carry 1e-8 to past 1e-6 of it and converge, so it re-stamped there for nothing (0.644 to 0.701 ms).
+- **A hose's friction (edee081).** The safeguarded Newton search on the Reynolds number started from its bracket's
+  middle (6 to 11 iterations, a `log10` each). When a step landed exactly on the answer, it bisected away and back:
+  35 to 53 iterations of 60. It now starts from Colebrook–White's form explicit in the Kármán number, about 4
+  iterations, and stops on Newton's own step before it consults the bracket.
+- Hash changes at 8 steps from these four: A cf30e9f4532219ef, B fleet 9b6388e5a4137a55, B pickups
+  88058c1cf2429e0d, C 2b6cc48378f8f81e, E 3880065f15b06e89, F 54d419ef3e7c96c1, I b08f4b41c78c5959. D, G, H and the
+  box hashes are unchanged; the pool and one thread agree.
+- **C and D at ×2 to ×8, after ab2fc44 (load 8.9 to 9.3).** C's network step is 1.06, 1.86 and 3.45 ms, with its
+  topology hitch 5.5, 10.2 and 18.9 ms. D's is 1.92, 3.49 and 7.10 ms, with its hitch 8.1, 14.5 and 29.6 ms. The ×8
+  hitches are ordinary frames of four network steps, not rebuilds: a switching does not rebuild a factorisation.
+
+**Welds are checked at 60 Hz, and at once on a sharp load (e4ebf86, 5fe3969; decided by the parent agent).**
+- A group's frame is solved every fourth 240 Hz step. It is also solved at once on any step whose sharpest contact
+  or joint force on its body passes 1.25 times the sharpest at its last check (`kn_structure::SIXTY_HERTZ`). The
+  frame is linear, so between checks a weld's load rises by at most that factor, unless the loads change their
+  pattern within a few steps. A body's loads do that only at an impact, a new contact or a break, and each of those
+  is a sharp load of its own.
+- Test `a_sharp_impact_is_checked_on_the_step_it_comes`: 400 kg dropped 2 m onto a beam welded to two posts. The
+  schedule checks every step on which the welds are past their ultimate (the impact at step 153, worst 2.42).
+  Checking by cadence alone misses at least three in four.
+- Scene I ×1, 240 frames: checking every step, the controls took 17.90 ms a frame (frame 179.7 ms, load 9.55); on
+  the schedule, 8.16 ms (161.7 ms, load 12.46). The worst weld at the bodies' last checks is 0.342 and 0.343 of
+  ultimate. The hashes are unchanged, since the scene breaks no weld by its load.
+- The immediate check is on a rise relative to the group's own last check, rather than on a fixed load threshold: a
+  group's loads range from grams to tonnes, and only a relative rise means the same for every group.
+- **Scene I's stresses are not yet valid (#59, e6b934e).** Its status gave the worst weld over each body's *last*
+  check, so round 4's "0 past ultimate, worst 0.343" missed every transient. Counted over every check (×1, 240
+  frames, load 6.9 to 5.4):
+  - 1,226 welds pass steel's ultimate, all in the wheels' 15-part rims, and 11,793 of 11,794 such checks fall in the
+    first second. The worst is 872 times ultimate. No chassis weld passes it.
+  - The axle hinge carries the chassis's share down (22 to 26 kN), but also 10 to 13 kN sideways along the axle. The
+    ground pushes mostly on the tread's inner edge, which bends the ring of 60 mm welds out of its plane. The
+    sideways load is not explained.
+  - Breaking them, as decided, broke 1,005 welds into 857 pieces and nearly doubled the frame (162 to 300 ms). So
+    the scene counts them and breaks nothing until #59 is understood: a reduced wagon, and a rim with a disc.
+
+**A frame's stiffness is ordered node by node, and its fill found from the elimination tree (b461069, fdc60dd).**
+- The symbolic factorisation merged rows through `BTreeSet`s. It now builds each column of `L` from its children
+  in the elimination tree (Liu, 1990), work in proportion to the fill, the same pattern entry for entry; every hash
+  is unchanged. `Lu::ordered` takes a caller's order.
+- A frame was ordered by minimum degree over its unknowns, six a node and 36 entries a weld. It is now ordered over
+  its nodes, each node's six unknowns together, with the same fill on the four plates measured both ways.
+- A 1,600-node, two-layer plate (9,594 unknowns, 2.08 M stored): symbolic 4.40 s, then 1.75 s with the tree, then
+  22 ms by node; its numeric factor (240 ms) is now the cost. Scene I's 8 steps went from 2.9 to 0.7 s (its frames
+  are built at load), and its peak RSS from 254 to 225 MB, with the same hash and worst weld (load 4.8 to 5.0).
+- **Rejected: nested dissection** (bisection by coordinate, minimum degree in leaves of 16 to 1,000 nodes). It
+  gave 0 to 58 % more fill than minimum degree on every plate up to 3,600 nodes, and a slower factor (fdc60dd's
+  message says 0 to 40 %; 58 % is the 40 × 20 × 2 plate with leaves of 16):
+
+  | Plate (nodes) | Minimum degree, stored / factor | Nested dissection (leaves of 1,000), stored / factor |
+  | --- | --- | --- |
+  | 30 × 30 × 1 (900) | 0.71 M / 48 ms | 0.71 M / 48 ms |
+  | 40 × 20 × 2 (1,600) | 2.08 M / 240 ms | 2.33 M / 323 ms |
+  | 60 × 30 × 2 (3,600) | 6.42 M / 1,228 ms | 7.15 M / 1,533 ms |
+
+**#43: triaged on the real ranges and reduced; not fixed.** The chain failure rate is unchanged: 355 of 399 (89 %).
+Turning off both the link shapes and the masses leaves 17 of 78 failing, and turning off every extreme leaves none,
+so the spread of link sizes and densities drives it. Seed 200012 is reduced to an ignored test: four links whose
+self-contact rows weigh 4e6 to 1e11 kg and hold up to 2.2e12 N. #58's dependent-row test, extended to contacts
+inside a tree, does not fire there (each row's response is 0.07 to 1 of its sides' alone), so that extension was
+reverted.
+
+**#48 deferred.** Feature-ID manifolds, warm-started impulses and clusters already exist (§18); the gap is the
+contact's stiffness and the energy its held force adds. Today's baseline is in #48.
+
+**The stress lab shows scene I (30055b4).** Key 0 picks it, at most at ×2. Headless it peaks at 236 MB at ×1 and
+301 MB at ×2.
+
+**Results.**
+- **Command.** `stress <scene> <k> 120 60` at a92236d, one scene and scale a process under `/usr/bin/time -l`, ten
+  threads, from 13:49 to 14:12 (load 2.6 before, 11.0 at its highest, 4.3 after; the bench's own threads drive it).
+  G runs 360 frames, I 240. Settled rows: `stress <scene> 1 10 0 10` at 10 threads and at 1, with the process's CPU
+  sampled each second.
+- **Re-timed at load 2.2 to 2.5 (14:23).** C 0.644 ms, D 1.078 ms, E 0.419 ms, H 1.793 ms. They ran at load 10.5 to
+  11.0 in the main runs (C 0.637, D 1.118, E 0.420, H 2.198), and D and H match round 4 when quiet.
+- **Capped at 60 s:** A ×4 (83 frames) and ×8 (29); B fleet ×1 to ×8 (50, 26, 19, 14); B pickups ×8 (78); F ×1 to ×8
+  (40, 21, 17, 12); I ×2 (192), ×4 (120) and ×8 (70).
+
+| Scene | Budget | Round 4, ×1 | Round 5, ×1 | ×2 | ×4 | ×8 | ×8 / ×1 | Peak RSS ×1 / ×2 / ×4 / ×8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 1 ms | 20.1 ms (#58: asleep) | 94.1 ms (worst 333), no fault | 190 | 724 | 2,085 | 22.2 | 18 / 26 / 47 / 100 MB |
+| B fleet (frame, capped) | 6 ms | 2.87 s | 1.21 s | 2.43 s | 3.44 s | 5.18 s | 4.28 | 215 / 647 / 1,131 / 2,300 MB |
+| B fleet (frame, settled) | 6 ms | 4.71 s | 0.911 s (worst 1.32) | | | | | 211 MB |
+| B pickups (frame) | 6 ms | 330 ms | 100.6 ms | 192 | 414 | 778 | 7.73 | 294 / 813 / 1,025 / 2,231 MB |
+| C harness (network step / hitch) | 0.5 / 16.7 ms | 1.21 / 5.9 ms | 0.637 / 3.7 ms | 1.07 / 5.6 | 2.30 / 21.7 | 3.48 / 19.6 | 5.46 | 22 / 24 / 39 / 74 MB |
+| D grid (network step / hitch) | 1 / 16.7 ms | 1.05 / 5.6 ms | 1.118 / 5.0 ms | 2.18 / 9.7 | 3.87 / 18.5 | 7.68 / 34.8 | 6.87 | 54 / 87 / 153 / 276 MB |
+| E hydraulics (network step) | 0.3 ms | 0.423 ms | 0.420 ms | 0.853 | 1.92 | 3.36 | 8.00 | 7 / 8 / 13 / 19 MB |
+| F everything (frame, capped) | 8 ms | 3.13 s | 1.50 s | 2.92 s | 4.31 s | 5.51 s | 3.67 | 263 / 752 / 894 / 1,787 MB |
+| F everything (frame, settled) | 8 ms | 4.97 s | 1.24 s (worst 1.69) | | | | | 263 MB |
+| G collapse (frame) | 6 ms | 30.4 ms | 23.3 ms (worst 60) | 37.2 | 121 | 164 | 7.05 | 147 / 262 / 568 / 1,485 MB |
+| H pile (world step) | 4 ms | 1.78 ms | 2.20 ms (1.79 quiet) | 4.70 | 8.76 | 18.9 | 8.58 | 103 / 176 / 371 / 720 MB |
+| I vehicle (frame) | 8 ms | 186 ms (worst 281) | 166.6 ms (worst 255) | 312 | 502 | 868 | 5.21 | 225 / 301 / 334 / 587 MB |
+
+- Round 4's peak RSS was measured over 8 steps; these are whole runs, so G's and H's are higher for their events, not
+  for a change.
+- The highest peak was B fleet ×8, at 2.30 GB. `memory_pressure` stayed at 74 % free or more, and the bench's 6 GB
+  guard never fired.
+- Faults, failed solves and unconverged solves: none at any scale, except scene A ×2's 4 unconverged network solves.
+- **CPU, before and after the parallel islands.** Before (round 4, §18), settled B fleet used 70 s of CPU in 57 s of
+  wall clock (1.2 cores) and F 75 s in 60 s (1.25 cores). Now settled B fleet uses 68.8 s in 16.7 s (4.1 cores; 4.2
+  sampled), 0.911 s a frame against 3.05 s on one thread. F uses 67.6 s in 21.0 s (3.2 cores; 3.2 sampled), 1.24 s a
+  frame against 3.23 s on one thread.
+- **Against the gate's scope (PLAN §25).** Of the scenes that must meet their budgets before terrain, H meets its own
+  at ×1 (1.79 ms quiet, worst 6.2). A, C, D, E, G and I do not:
+  - A misses by 94 times;
+  - C misses by 1.3 times;
+  - D misses by 1.08 times;
+  - E misses by 1.4 times;
+  - G misses by 3.9 times;
+  - I misses by 21 times.
+
+**Determinism.**
+- Every scene's 1-thread and 10-thread hashes agree at every scale measured.
+- The box hashes are unchanged on one thread and on ten: pile 3ea861ffa1911d9c, lab 2713797fe955b7ba and tilted
+  2bfa5aad34e3ba96.
+- The stress hashes changed on purpose: A, B fleet and F for #58; A, B, C, E, F and I for the network changes.
+- The new hashes at ×1, 8 steps (`examples/hash`):
+
+  | Scene | Hash |
+  | --- | --- |
+  | A | cf30e9f4532219ef |
+  | B fleet | 9b6388e5a4137a55 |
+  | B pickups | 88058c1cf2429e0d |
+  | C | 2b6cc48378f8f81e |
+  | D | ade9d396b40b8326 (unchanged) |
+  | E | 3880065f15b06e89 |
+  | F | 54d419ef3e7c96c1 |
+  | G | 4c2fa0927c981256 (unchanged) |
+  | H | 7cbd88d2715f4b2e (unchanged) |
+  | I | b08f4b41c78c5959 |
+
+- The islands, the weld schedule, the frames' ordering, the linear re-stamp and scene I's honest count changed no
+  hash.
+
+**Next levers, by size, within the gate's scope:**
+1. **One island's trees in parallel** (colouring or partitioning the trees inside an island, bit for bit) for A, G
+   and I. They are one island each, so the parallel islands give them nothing. This is the roadmap's step 1.01.
+   Its spike SP-2 (island-parallel rows on the fleet) is answered above: the settled fleet runs 3.35 times faster on
+   ten threads than on one (3.05 to 0.911 s), on 4.1 cores. With round 4's serial code it took 4.71 s.
+2. **#59: scene I's rims.** Its stresses must be valid before it can break welds as decided.
+3. **#48: a rope over a sheave.** It is scene A's main correctness gap. The roadmap's SP-3, a rope-on-sheave model
+   (Servin et al., 2011), is the most promising of #48's three next steps. Persistent manifolds and clusters are
+   already in place and do not close it.
+4. **C, D and E's network steps** (1.3, 1.08 and 1.4 times their budgets). E's Newton is about three quarters of
+   its step. C's components still take about 3.6 iterations a step.
+5. **#43's chains.** Bound what a contact inside a tree may hold through the free motion.
