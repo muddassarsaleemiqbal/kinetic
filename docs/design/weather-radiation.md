@@ -350,3 +350,5 @@ the radiation grid with the synoptic and surface grids). The coarse surface ener
 26–78 ms of work a second the three grids cost (an estimate from operation counts, not measured), spread over 240
 steps in a fixed row schedule; time skips integrate it in closed form and evaluate it once at the end
 (`weather-synoptic.md` §5.1). The physics is unchanged.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`): the pre-validation report cited at `docs/research/` (N1); its share of the spread 1 Hz tick sits in the weather row, 0.30 / 0.40 ms since the rebalance, held by the changed-cells cache (WTH-20, `weather-synoptic.md` §6.2).

@@ -366,3 +366,5 @@ against Spike R's measured row and body costs; none is measured in the real core
 - §2.3: Polach as series creep rows, a pure damper going static at rest; the 0.20 m/s hand-off dropped (correction 23).
 - §7: rows per wheelset in a wheel block; a coupled train is one island, likely 5–6 ms a frame serial: measure C3 on
   the Ω core before building the crate (correction 24). §8: RL-L1 and RL-C3 added.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`): the pre-validation report cited at `docs/research/` (N1); budgets in this file are in-game wall time at one substep and 4.0 P-units, as `consistency.md` §3.1 states for every design.

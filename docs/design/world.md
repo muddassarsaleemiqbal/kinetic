@@ -554,3 +554,5 @@ Domain references are in the three sub-files. Added here:
 - Shewchuk, J. R. (1997). Adaptive precision floating-point arithmetic and fast robust geometric predicates. *Discrete & Computational Geometry*, 18(3), 305–363. DOI `10.1007/PL00009321`.
 - Steele, G. L., Lea, D., & Flood, C. H. (2014). Fast splittable pseudorandom number generators. *Proc. ACM OOPSLA 2014*, 453–472. DOI `10.1145/2660193.2660195`.
 - UNECE (1968). *Convention on Road Signs and Signals* (Vienna).
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`): §13.2's questions recorded as decided (`PLAN.md` §25, and the rest as recommended under the owner's delegation, owner-pending item 17).

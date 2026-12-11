@@ -374,3 +374,5 @@ Each sub-document lists its references in full. The core of the method:
   Graphics*, 5(2), 110–141.
 - Tufte, E. R. (1983). *The Visual Display of Quantitative Information*. Graphics Press.
 - Ware, C. (2020). *Information Visualization: Perception for Design* (4th ed.). Morgan Kaufmann.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`): §10.1 and §10.2 recorded as decided under the owner's delegation (owner-pending item 17).

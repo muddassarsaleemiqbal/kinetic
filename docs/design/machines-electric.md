@@ -430,3 +430,5 @@ against fine-step references of the same models; none is measured in the real co
   stable for realistic sets (`ω_n h` ≤ 0.45) (correction 12).
 - §3.1: the third-order rotor-flux induction model for motors above about 5 kW (correction 13); EM-06 added.
 - §2.2: the starter solenoid's plunger as a state with hysteresis (correction 14); EM-07 added.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`): the pre-validation report cited at `docs/research/` (N1); no other finding touches this file.

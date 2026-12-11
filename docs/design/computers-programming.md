@@ -331,3 +331,5 @@ engineering. The manual and the export dialog say so plainly (plan §24.4).
 - IEC 61508 (functional safety), IEC 61131-6 (functional safety of PLCs), IEC 62061 and ISO 13849-1 (safety of
   machinery), ISO 26262 (road vehicles functional safety).
 - BIPM (2019). *The International System of Units (SI)*, 9th edition.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`): the machine library's licence recorded as decided, MIT OR Apache-2.0 (owner-pending item 17).

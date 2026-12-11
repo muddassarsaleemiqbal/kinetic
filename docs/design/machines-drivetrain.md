@@ -413,3 +413,5 @@ against fine references; figures are estimates, none measured in the real core.
 - §5.1: U-joints as Hooke variable-ratio rows and CV joints as unit-ratio rows (correction 11); lash as a deadband
   with a side bit; the stub-shaft result recorded.
 - §6.2: DT-08 to DT-11 added.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`): the pre-validation report cited at `docs/research/` (N1); no other finding touches this file.

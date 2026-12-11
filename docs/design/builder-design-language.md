@@ -283,3 +283,5 @@ workshop light, beside its references.
 - Malloy, R. A. *Plastic Part Design for Injection Molding*, 2nd ed. Hanser, 2010.
 - IEC 60445; ISO 1728; ISO 14726; BS 1710; ISO 3864-1; ISO 13850; ISO 2575; DIN 72552; ISO 1219-1.
 - UN ECE Regulations 6, 7, 43, 48, 112, 149.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`): the link to `builder.md` §12.2 follows its new heading; Q3 now keeps hand-made part assets as Blender Python scripts in text (`docs/decisions.md` §27), and the parts design language applies to them as to generated meshes.

@@ -376,7 +376,7 @@ entities (`rendering-materials-geometry.md` §3.2).
 | Mesh-slab growth transient | `0` | `0` | Zero only because the slabs are pre-sized (§3.3); unmitigated up to +0.5 GB |
 | CPU world data (`world.md` §9) | `0.32 GB` | `0.40 GB` | Roads, parcels, building descriptions, vegetation masks, deltas |
 | **Whole process** | **`4.08 GB`** (pools as first budgeted) | **`5.70 GB`** | Under `6 GB`. With the rows above, the research estimates **typical play ≈ 4.4 GB and the likely worst ≈ 5.5 GB** (live Luau VMs and the simulation's largest excursions); every pool at its peak with every transient unmitigated would be 9.25 GB, which the mitigations above prevent. macOS and its services take about 3–4 GB of the 16 (from memory). Pool caps never all coincide; the process cap governs |
-| Builder, while building (`builder.md` §10) | `1.00 GB` | `1.20 GB` | Editor state, undo, meshgen caches; the process is then `5.08 GB`, still under the `5.70 GB` cap |
+| Builder, while building (`builder.md` §10) | `1.00 GB` | `1.20 GB` | Editor state, undo, meshgen caches; the process is then about 5.4 GB typical and about 5.6 GB likely worst, under the `5.70 GB` cap **only with distant world rings unloaded while the builder is open (the default)**, incremental autosave, pre-sized slabs and dormant VMs (`consistency.md` §3.5, C7) |
 
 ### 3.7 Automated still and motion glitch checks
 
