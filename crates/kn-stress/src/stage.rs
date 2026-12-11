@@ -20,6 +20,8 @@ pub struct Split {
     pub networks: f64,
     /// The ports: sensing, drive lines, settling.
     pub coupling: f64,
+    /// The scene's own work before the step: its controls, and scene I's weld solves.
+    pub control: f64,
     /// Whether a switch, fuse, relay, breaker or fault changed the networks' topology this step.
     pub event: bool,
 }
@@ -28,7 +30,7 @@ impl Split {
     /// The step's whole time.
     #[must_use]
     pub fn total(&self) -> f64 {
-        self.physics + self.networks + self.coupling
+        self.physics + self.networks + self.coupling + self.control
     }
 
     /// Adds another step's.
@@ -36,6 +38,7 @@ impl Split {
         self.physics += other.physics;
         self.networks += other.networks;
         self.coupling += other.coupling;
+        self.control += other.control;
         self.event |= other.event;
     }
 }

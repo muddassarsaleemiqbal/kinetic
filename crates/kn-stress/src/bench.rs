@@ -35,8 +35,8 @@ pub struct Measure {
     pub world_step_ms: [f64; 2],
     /// The worst frame with a topology change (a switch, fuse, relay, breaker or fault), ms.
     pub hitch_ms: Option<f64>,
-    /// A frame's time by solver, average: physics, networks, coupling, ms.
-    pub split_ms: [f64; 3],
+    /// A frame's time by solver, average: physics, networks, coupling, the scene's controls, ms.
+    pub split_ms: [f64; 4],
     /// Resident memory after building and at the end, MB.
     pub memory_mb: [f64; 2],
     /// What happened in it.
@@ -88,7 +88,7 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, frames: u32, cap_s: f64) -> Me
     let info = scene.info();
     let per = info.steps_per_frame.max(1);
     let (mut frame, mut net, mut world, mut hitches) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let mut split = [0.0; 3];
+    let mut split = [0.0; 4];
     let started = Instant::now();
     let mut capped = false;
     for _ in 0..frames {
@@ -104,6 +104,7 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, frames: u32, cap_s: f64) -> Me
             split[0] += s.physics;
             split[1] += s.networks;
             split[2] += s.coupling;
+            split[3] += s.control;
             event |= s.event;
             if started.elapsed().as_secs_f64() > cap_s {
                 capped = true;

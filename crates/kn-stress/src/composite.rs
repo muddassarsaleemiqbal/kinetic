@@ -40,12 +40,15 @@ impl Scene for Composite {
     fn step(&mut self) -> Split {
         let t = crate::time_of(self.steps, self.stage.dt);
         let mut event = false;
+        let started = std::time::Instant::now();
         for p in &mut self.parts {
             event |= p.control(&mut self.stage, t, self.steps);
         }
+        let control = started.elapsed().as_secs_f64() * 1e3;
         self.steps += 1;
         let mut split = self.stage.step();
         split.event |= event;
+        split.control = control;
         split
     }
 

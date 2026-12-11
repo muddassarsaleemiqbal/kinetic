@@ -15,7 +15,7 @@ const SEED: u64 = 1;
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Frame {
     pub(crate) total: f64,
-    pub(crate) split: [f64; 3],
+    pub(crate) split: [f64; 4],
     pub(crate) network_step: f64,
     pub(crate) world_step: f64,
     pub(crate) event: bool,
@@ -118,6 +118,7 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
         frame.split[0] += s.physics;
         frame.split[1] += s.networks;
         frame.split[2] += s.coupling;
+        frame.split[3] += s.control;
         frame.network_step = kn_math::det::max(frame.network_step, s.networks + s.coupling);
         frame.world_step = kn_math::det::max(frame.world_step, s.physics);
         frame.event |= s.event;

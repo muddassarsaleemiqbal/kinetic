@@ -43,11 +43,12 @@ fn main() {
                 }
             }
             println!(
-                "step {n:5}: {:7.3} ms (phys {:7.3} net {:7.3} cpl {:7.3}) KE {:.3e} J awake {awake}/{bodies} contacts {contacts} sub {} faults {} fails {fails} unconv {unconv} imb {:.2e} {}",
+                "step {n:5}: {:7.3} ms (phys {:7.3} net {:7.3} cpl {:7.3} ctl {:7.3}) KE {:.3e} J awake {awake}/{bodies} contacts {contacts} sub {} faults {} fails {fails} unconv {unconv} imb {:.2e} {}",
                 s.total(),
                 s.physics,
                 s.networks,
                 s.coupling,
+                s.control,
                 w.kinetic_energy().value(),
                 w.substeps_last(),
                 w.faults(),
@@ -62,11 +63,12 @@ fn main() {
     }
     let n = f64::from(steps);
     println!(
-        "average {:.3} ms a step (phys {:.3} net {:.3} cpl {:.3}), worst {worst:.3} ms; hash {:016x}",
+        "average {:.3} ms a step (phys {:.3} net {:.3} cpl {:.3} ctl {:.3}), worst {worst:.3} ms; hash {:016x}",
         sum.total() / n,
         sum.physics / n,
         sum.networks / n,
         sum.coupling / n,
+        sum.control / n,
         scene.hash()
     );
 }

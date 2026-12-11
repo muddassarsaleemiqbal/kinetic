@@ -81,7 +81,7 @@ pub(crate) fn refresh(
         hitch_ms: (!hitches.is_empty()).then(|| hitches.iter().copied().fold(0.0, kn_math::det::max)),
         ..Measure::default()
     };
-    let split = [0, 1, 2].map(|k| avg_worst(frames.iter().map(|f| f.split.get(k).copied().unwrap_or(0.0)))[0]);
+    let split = [0, 1, 2, 3].map(|k| avg_worst(frames.iter().map(|f| f.split.get(k).copied().unwrap_or(0.0)))[0]);
     let mut out: Vec<(String, Color)> = vec![(
         format!(
             "{} x{}: {} bodies, {} joints, {nodes} nodes, {elements} elements ({} frames)\n",
@@ -98,7 +98,10 @@ pub(crate) fn refresh(
         out.push((format!("{:<20} {:>9.3} ms  (budget {} ms)\n", line.what, line.value, line.limit), colour));
     }
     out.push((
-        format!("by solver: physics {:.3}, networks {:.3}, coupling {:.3} ms\n", split[0], split[1], split[2]),
+        format!(
+            "by solver: physics {:.3}, networks {:.3}, coupling {:.3}, controls {:.3} ms\n",
+            split[0], split[1], split[2], split[3]
+        ),
         PLAIN,
     ));
     let (fails, unconverged) = stage.solve_faults();

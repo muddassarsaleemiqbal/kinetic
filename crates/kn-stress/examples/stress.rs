@@ -101,9 +101,9 @@ fn print_measure(m: &Measure, lines: &[kn_stress::bench::Line], first: Option<&M
         let mark = if line.pass { "ok  " } else { "MISS" };
         println!("    {mark} {:<22} {:>10.3} ms  (budget {} ms)", line.what, line.value, line.limit);
     }
-    let [p, nw, c] = m.split_ms;
+    let [p, nw, c, ctl] = m.split_ms;
     println!(
-        "    frame by solver: physics {p:.3}, networks {nw:.3}, coupling {c:.3} ms; worst frame {:.3} ms",
+        "    frame by solver: physics {p:.3}, networks {nw:.3}, coupling {c:.3}, controls {ctl:.3} ms; worst frame {:.3} ms",
         m.frame_ms[1]
     );
     if let Some(f) = first.filter(|f| f.scale != m.scale) {
