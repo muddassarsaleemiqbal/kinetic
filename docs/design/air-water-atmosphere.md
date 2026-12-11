@@ -225,8 +225,9 @@ von Kármán Padé approximation (MIL-HDBK-1797 §4.7.3.2.2).
   ```
 - **Medium / high altitude ($z_{\text{agl}} \ge 610\text{ m} \approx 2\,000\text{ ft}$):**
   $L_u = L_v = L_w = 533.4\text{ m}$ ($1\,750\text{ ft}$); $\sigma_u = \sigma_v = \sigma_w$ interpolated from the
-  MIL-HDBK-1797 probability-of-exceedance tables (Light $\approx 1.5\text{ m/s}$, Moderate $\approx 3.0\text{ m/s}$,
-  Severe $\approx 6.0\text{ m/s}$) driven by weather convective/storm state.
+  probability-of-exceedance chart (MIL-HDBK-1797 Fig. 262, tabulated in MIL-F-8785C Fig. 7: Light $\approx 1.5\text{ m/s}$,
+  Moderate $\approx 3.0\text{ m/s}$, Severe $\approx 6.0\text{ m/s}$, **verify: read from the chart**, the values could
+  not be traced numerically) driven by weather convective/storm state.
 - **Transition band ($305\text{–}610\text{ m}$):** Smooth $C^1$ Hermite blend between low- and medium-altitude laws.
 
 ### 4.2 Exact deterministic Dryden forming filters at 240 Hz
@@ -234,7 +235,8 @@ von Kármán Padé approximation (MIL-HDBK-1797 §4.7.3.2.2).
 Given effective airspeed $V = \max(|\mathbf{v}_{\text{body}} - \mathbf{v}_{\text{mean}}|,\; 2.0\text{ m/s})$ (so
 hovering helicopters and parked cranes still experience wind-advected turbulence using the mean wind speed instead of
 singular $V \to 0$!), the continuous Dryden transfer functions driven by band-limited white noise $w(t)$ of unit PSD
-are (MIL-HDBK-1797 §4.7.3.1):
+are (MIL-F-8785C §3.7.2.2, with its own scale lengths above; MIL-HDBK-1797 writes the same transfer function with
+halved $L_v$, $L_w$, and the two conventions are never mixed):
 
 ```text
 H_u(s) = σ_u · √(2 L_u / (π V)) · 1 / (1 + τ_u s)                             τ_u = L_u / V
@@ -243,7 +245,7 @@ H_w(s) = σ_w · √(L_w / (π V))   · (1 + √3 · τ_w s) / (1 + τ_w s)²   
 ```
 
 Angular gust velocity components $(p_g, q_g, r_g)$ for aircraft/rotorcraft of characteristic span $b$ follow
-MIL-HDBK-1797's roll/pitch/yaw gust filters:
+MIL-F-8785C's roll/pitch/yaw gust filters:
 
 ```text
 H_p(s) = σ_w · √(0.8 / V) · (π / (4 b))^(1/6) / (L_w^(1/3) · (1 + (4 b / (π V)) s))
@@ -371,9 +373,9 @@ Total `kn-atmo` resident RAM: **< 5 MB**.
 
 ## 7. Validation cases and edge cases
 
-### 7.1 Validation cases (`ATMO-01` to `ATMO-06`)
+### 7.1 Validation cases (`ATMO-01` to `ATMO-07`)
 
-All six cases run in **CI** (`< 50 ms` total) against exact analytical or standard tables (no golden traces):
+All seven cases run in **CI** (`< 50 ms` total) against exact analytical or standard tables (no golden traces):
 
 | ID | Test case | Inputs | Expected values | Source | Tolerance |
 | --- | --- | --- | --- | --- | --- |
@@ -430,3 +432,8 @@ estimates from operation counts; none is measured in the real core.
 - §6.2: `sample_atmo` costs 0.3–2 µs; gust packets, wake segments and emitters in a spatial index; one query per body
   or station.
 - §7.1: ATMO-07 added.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`, `docs/research/verified-reference-data-B.md`
+rows 28–30): the Dryden forming filters cited to MIL-F-8785C, whose scale lengths this design uses, never mixed with
+MIL-HDBK-1797's halved lengths; the high-altitude intensities marked "verify" (read from the chart); §7.1's heading and
+count include ATMO-07 (S3).

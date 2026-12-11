@@ -27,7 +27,7 @@ cannot execute multi-day player time skips (`PLAN.md` §12.3) instantaneously wi
 | Moving fronts & spatial variation across 128 km | None (whole map identical) | Native | **Native:** storms, squall lines, rain shadows and coastal fog banks cross the island over hours |
 | Multi-day / seasonal time skip (`PLAN.md` §12.3) | Trivial | Impossible in < 100 ms (CFL-bound) | **Fast, if the grids are not stepped:** the driver advances in 10-minute sub-steps and the grids are integrated in closed form (§5.1); stepping full grids at every sub-step would take 4–11 s a day |
 | Deterministic 72 h forecasts (`§6`) | Only random schedule | Heavy twin run | **Exact:** run the lightweight synoptic propagator ahead from the current state |
-| Real-time CPU cost (M4, 10 threads) | < 1 µs | 30–200 ms/frame | **13–39 ms of work a second for the 256² grid** (estimate, §6.2), spread over 240 steps: 0.09–0.25 ms wall a frame with the radiation and surface grids |
+| Real-time CPU cost (M4, about 4.0 P-units in the game frame) | < 1 µs | 30–200 ms/frame | **13–39 ms of work a second for the 256² grid** (estimate, §6.2), spread over 240 steps: 0.11–0.33 ms wall a frame at 4.0 P-units with the radiation and surface grids, held to the 0.30 ms weather row by the changed-cells cache (WTH-20) |
 | RAM footprint (128 × 128 km) | < 1 KB | 200–800 MB | **`2.5 MB`** ($256 \times 256$ coarse grid + synoptic state) |
 
 **Decision:** A two-level regional model driven purely from `(world_seed, sim_clock_s)`:
@@ -241,8 +241,8 @@ When the player sleeps 8 hours, waits for a storm to pass, or fast-forwards days
   1-hour sub-steps; the full grids are evaluated once at the end; fine-grained state is evaluated only where something
   the player owns or uses lies (sites, roads in use, catchments). The totals are handed in one batch to
   `kn-weather-surface`, `kn-terrain` (for moisture, frost depth, snowpack and slow shallow-rut healing per `terrain.md`
-  §10.2 Q5), `kn-water-surface` (river stage & tides; no new creeks are carved during a skip, the parent's default for
-  the owner to confirm, `air-water-hydro.md` §2.4), and `kn-storage` (`machines-storage.md` §5.3).
+  §10.2 Q5), `kn-water-surface` (river stage & tides; no new creeks are carved during a skip, accepted 2026-12-12 in
+  `docs/fidelity.md`, `air-water-hydro.md` §2.4), and `kn-storage` (`machines-storage.md` §5.3).
 - **Performance:** with full grids at every sub-step a 24-hour skip would be 144 × 26–78 ms = **4–11 s** (the first
   claim, under 0.8 ms, was off by about 10⁴), and a year 30–90 minutes. With the method above the target is a 24 h
   skip in under 50 ms (WTH-19); measure it.
@@ -308,7 +308,7 @@ pub struct WeatherSample {
 
 ### 6.2 Cadence, CPU cost and memory
 
-| Component | Update cadence | Cost (M4, 10 threads) | RAM |
+| Component | Update cadence | Cost (P-core work) | RAM |
 | --- | --- | --- | --- |
 | `SynopticDriver` (12 systems + fronts + season) | `1/60 Hz` (every 14,400 steps) | `< 0.005 ms` | `4 KB` |
 | $256 \times 256$ `SynopticCell` grid + orographic pass | `1 Hz` of simulated time, **spread over the 240 steps** in a fixed row schedule (1/240 of the rows a step) | **13–39 ms of work a second** (estimate: 200–600 ns a cell for 12 Gaussian systems, 2–24 front `tanh`, Magnus, Bolton and Koschmieder); the first `~0.06 ms` was about 1 ns a cell, not possible with these transcendentals | `2.0 MB` |
@@ -318,16 +318,18 @@ pub struct WeatherSample {
 
 Total `kn-weather-synoptic` RAM: **`≤ 2.6 MB`** (for 128 km or 512 km).
 
-The `sample_weather` figure (~35 ns) is a bilinear read and stands. Caching each system's contribution and updating only
-cells where it changed by more than a tolerance would cut the tick further (pre-validation 2026-12-12).
+The `sample_weather` figure (~35 ns) is a bilinear read and stands. **Caching each system's contribution and updating
+only cells where it changed by more than a tolerance is required** (decided 2026-12-12, `docs/decisions.md` §27): the
+uncached tick is 0.11–0.33 ms of wall a frame at 4.0 P-units with the radiation and surface grids, and the weather row
+is 0.30 ms (`consistency.md` §3.1). WTH-20 tests it.
 
 ---
 
 ## 7. Validation cases and edge cases
 
-### 7.1 Validation cases (`WTH-01` to `WTH-06`)
+### 7.1 Validation cases (`WTH-01` to `WTH-06`, `WTH-19` and `WTH-20`)
 
-All six cases run in **CI** (`< 30 ms` total):
+All eight cases run in **CI** (`< 30 ms` total, plus WTH-19's 24 h skip):
 
 | ID | Test case | Inputs | Expected values | Source | Tolerance |
 | --- | --- | --- | --- | --- | --- |
@@ -337,7 +339,8 @@ All six cases run in **CI** (`< 30 ms` total):
 | **WTH-04** | **Precipitation phase discrimination** | Sweep surface $T_s \in [-8, +6]\,^\circ\text{C}$ with (a) standard $-6.5\text{ K/km}$ lapse, (b) warm nose $+3\,^\circ\text{C}$ at $800\text{ m}$ over $-2\,^\circ\text{C}$ surface | (a) Clean transition `DrySnow` → `WetSnow` → `Rain`; (b) Warm nose over sub-zero surface classifies `FreezingRain` (shallow cold layer) and `Sleet` (deep cold layer) | Bourgouin (2000) | Exact phase regimes |
 | **WTH-05** | **Orographic uplift & rain shadow** | Moist onshore wind $12\text{ m/s}$ ($\text{RH} = 85\,\%$) crossing a symmetric $1\,200\text{ m}$ ridge | Windward precipitation exceeds flat-coast baseline by $\ge 2.0\times$; leeward valley precipitation drops $< 0.5\times$ with föhn warming $\Delta T > 1.5\text{ K}$ | Smith & Barstad (2004); Roe (2005) | Physical ratios & sign |
 | **WTH-06** | **Time-skip & seed determinism** | Advance 24 h in (a) real-time 1 Hz ticks vs (b) single 24 h time skip; run at 1 thread and 10 threads | Synoptic grid state hash matches **bit-identically** between 1 and 10 threads, and within `< 1e-6` between continuous ticks and 10-minute time-skip sub-steps | `PLAN.md` §17.4 | `0` bit diff threads; driver bit-identical between ticks and skip; integrated totals within the stated closed-form tolerance |
-| **WTH-19** | **Spread tick and skip cost** | The 1 Hz tick spread over 240 steps; a 24 h skip | No step over 0.1 ms of weather work; a 24 h skip under 50 ms | Budget | measured |
+| **WTH-19** | **Spread tick and skip cost** | The 1 Hz tick spread over 240 steps; a 24 h skip | Every step's share within 1/240 of the tick ± one row; a 24 h skip under 50 ms | Budget | measured |
+| **WTH-20** | **Changed-cells cache** | W1's front crossing the 256² grid for 600 s, cached against uncached | Every cell within the cache tolerance of the uncached grid (pressure 0.1 hPa, temperature 0.05 K, rain 0.01 mm/h); cached work ≤ 1.2 P-ms a frame (0.30 ms at 4.0 P-units) | Budget (`consistency.md` §3.1) | measured |
 
 ### 7.2 Edge cases
 
@@ -385,5 +388,10 @@ estimates from operation counts; none is measured in the real core.
 - §1, §6.2: the 256² grid tick is 13–39 ms of work a second (with radiation and surface grids 26–78 ms), spread over
   240 steps in a fixed row schedule; the first 0.06 ms was about 200× low.
 - §5.1: time skips advance only the driver, with closed-form per-cell integrals and full grids at the end; the first
-  skip figures were off by about 10⁴; skips carve no new creeks (parent's default, owner to confirm).
+  skip figures were off by about 10⁴; skips carve no new creeks (accepted 2026-12-12, `docs/fidelity.md`).
 - §7.1: WTH-06 restated for integrated totals; WTH-19 added.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`, `docs/decisions.md` §27): the tick's wall
+cost restated on the one divisor, 4.0 P-units (C2); the changed-cells cache made a requirement with test WTH-20, for the
+0.30 ms weather row (C6); WTH-19's per-step bound made consistent with the spread tick; §7.1's heading and count
+include WTH-19 and WTH-20 (S3); the time-skip rule recorded as accepted.

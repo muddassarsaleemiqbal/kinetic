@@ -502,7 +502,7 @@ High-speed wings, tailplanes and spinning rotor blades create stiff aerodynamic 
 
 ## 7. Validation cases and edge cases
 
-### 7.1 Validation cases (`AERO-01` to `AERO-10`)
+### 7.1 Validation cases (`AERO-01` to `AERO-14`)
 
 | ID | Test case | Inputs | Expected values | Source | Tolerance | Tier |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -593,3 +593,6 @@ core.
 - AERO-06's time constant with the blades' feedback (correction 8); AERO-05 and §4.6, Hayden instead of the singular
   formula (correction 9); AERO-08's forward speed stated (correction 10); §4.5 the VRS curve's `κ` stated.
 - §1.1: lattice booms by ISO 4302 section solidity at ≤ 12 wind stations (correction 12).
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` S3): §7.1's heading covers AERO-01 to AERO-14,
+with AERO-04b and AERO-04c: 16 cases, 15 CI and 1 Gate (AERO-08).

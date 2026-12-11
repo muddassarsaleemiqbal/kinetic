@@ -66,7 +66,8 @@ desync floating boats from the drawn surface. Kinetic solves this with a **two-b
     displacements, the surface velocity components and the vertical acceleration, for two bands), at about 246k flops
     each: **40–160 µs each** in a deterministic scalar f64 radix-2 transform (NumPy's SIMD transform took 24 µs, but a
     library or SIMD transform reassociates by width and is not deterministic across machines). That is 0.3–2.3 P-core
-    ms a frame, **0.06–0.45 ms of wall time** spread across cores, against the first figure of 0.07 ms. Measure it
+    ms a frame, **0.08–0.58 ms of wall time** at 4.0 P-units (`consistency.md` §3.1), against the first figure of
+    0.07 ms; it runs only where the sea is in view. Measure it
     first (it is the first item of 1f's `kn-water-surface` work), and spread the 14 transforms across cores in a fixed
     order.
   - Memory: 2 cascades × $64^2 \times 64\text{ B}$ = **`512 KB`** total!
@@ -173,16 +174,18 @@ bit-identical between repeats.
 6. **The boundaries:** macro-tile routing (D8 flow accumulation and the catchment's Nash hydrograph,
    `weather-precip.md`) delivers run-on at the active region's edges, and outflow returns to it.
 7. **The budget** (estimate): about 40–100 ns a flowing cell a step (NumPy measured 115–150 ns vectorised). The active
-   region is about 50 × 50 m around active digs and the player: with 10 % of cells flowing at 30 Hz, **0.06–0.16 ms of
-   wall time**. Every cell of a 100 × 100 m area at 60 Hz would be 5–12.6 ms, so sparsity and the active region are
-   requirements. A new row in `consistency.md` §3.1, **surface water and erosion, 0.15 ms average, 0.30 ms worst**,
-   taken from the reserve (outside this file's scope). Elsewhere only macro routing runs, dormant when dry (an hour
+   region is about 50 × 50 m around active digs and the player: with 10 % of cells flowing at 30 Hz, 0.32–0.8 P-ms a
+   frame, **0.08–0.20 ms of wall time at 4.0 P-units** before the CFL substeps of item 4, which the worst column
+   counts. Every cell of a 100 × 100 m area at 60 Hz would be 6–16 ms, so sparsity and the active region are
+   requirements. Its row in `consistency.md` §3.1 is **surface water and erosion, 0.20 ms average, 0.35 ms worst**
+   (rebalanced 2026-12-12); run-off runs only at active patches, at 30 Hz, and the active area is the lever if it
+   grows. Elsewhere only macro routing runs, dormant when dry (an hour
    after rain stops, unless pools spill).
 8. **Time skips:** real-time replay of hours of rain is too costly. A skip runs the macro routing, sets pool levels by
-   volume balance and heals ruts (`terrain.md` §2.5), and **carves no new creeks**: no new incision during skips. *This
-   is the parent agent's default and the owner's to confirm* (`terrain.md` §10.2 Q7). If the owner wants carving,
-   erosion on active sites at a morphological acceleration factor (Roelvink 2006) with a stated tolerance is the
-   method.
+   volume balance and heals ruts (`terrain.md` §2.5), and **carves no new creeks**: no new incision during skips.
+   Accepted by the parent agent under the owner's delegation, 2026-12-12 (`docs/fidelity.md`, accepted additions;
+   `terrain.md` §10.2 Q7). Erosion on active sites at a morphological acceleration factor (Roelvink 2006), with a stated
+   tolerance, stays the method if carving during skips is ever wanted.
 9. **Determinism:** the state is integer (water and soil in fixed units with carried remainders), each face's flux
    depends only on its two cells, and each cell sums its four faces in a fixed order, so row bands are
    thread-invariant. The Rust test still runs 1 against 10 threads (RO-6).
@@ -479,7 +482,9 @@ At **60 Hz** (every 4th physics step), the laws the network carries:
    $\mathbf{x}_w$ shifted as water pools to the low side on a list/heel). **The shifted centre of mass is the
    free-surface moment** — $\rho g V_w \cdot (I_{FS} \tan\phi / V_w)$ — and works at large angles too; the first
    design's extra term $\rho_w g I_{FS} \sin\phi$ on top counted it twice and made GM **23 % too low** in the test case
-   (0.484 m against the true 0.628 m), so it is removed (pre-validation 2026-12-12).
+   (0.484 m against the true 0.628 m), so it is removed (pre-validation 2026-12-12). Ship practice does the same: the
+   IMO 2008 Intact Stability Code, Part B §3.1 (Res. MSC.267(85)), corrects GM and the GZ curve for free surfaces
+   once, by the actual moment of fluid transfer or by the tanks' inertia, never both.
    - **Slosh is a resonance, not a lag.** The first design's lag $\tau = 0.4\sqrt{B/g}$ (0.18–0.26 s) misses that real
      first sloshing modes of 2–4 m tanks have periods of 2.4–4.7 s, $\omega_1^2 = (\pi g / B) \tanh(\pi h / B)$
      (Abramson 1966). In the prototype a barge rolling at 4.05 s tilted a 4 m tank's free surface **2.7×** the roll
@@ -537,10 +542,10 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
     on a light, wide body is the stiff term ($c h / m$ = 21 for a 1 kg, 0.5 m² plate at 5 m/s, which diverged in 2
     explicit steps and was stable implicitly).
   - Marine propeller and waterjet impeller shaft torques couple implicitly via `Drive::Torque`.
-- **Estimated CPU cost (Apple M4, 10 threads, 240 Hz = 4 steps/frame):**
-  - Ocean 2-band IFFT (60 Hz): **0.06–0.45 ms/frame** of wall time (estimate, §1.2; the first figure was 0.07 ms).
+- **Estimated CPU cost (Apple M4, wall time at 4.0 P-units, `consistency.md` §3.1; 240 Hz = 4 steps/frame):**
+  - Ocean 2-band IFFT (60 Hz): **0.08–0.58 ms/frame** of wall time (estimate, §1.2; the first figure was 0.07 ms).
   - **100 boats in a storm** (100 × 128-tri hulls + Cummins + ITTC/Savitsky + 150 props/rudders + 100 Kelvin wakes):
-    estimated **5–31 µs a boat a step**, so 0.42–2.4 ms a frame of wall time at full detail and **0.07–0.33 ms with LOD**
+    estimated **5–31 µs a boat a step**, so 0.54–3.1 ms a frame of wall time at full detail and **0.09–0.42 ms with LOD**
     (10 at full detail, 90 at LOD1, 60 Hz, 32 triangles). The boats' engines and drivetrains (24–142 ms) are not in
     this figure (`air-water.md` §5.2).
   - **100,000-part ship** (1 merged 512-tri outer `HydroMesh` + 24 watertight compartments + 4 props + 2 rudders):
@@ -550,7 +555,7 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
 
 ## 9. Validation cases and edge cases
 
-### 9.1 Validation cases (`HYDW-01` to `HYDW-10`)
+### 9.1 Validation cases (`HYDW-01` to `HYDW-12` and `RO-1` to `RO-8`)
 
 | ID | Test case | Inputs | Expected values | Source | Tolerance | Tier |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -562,7 +567,7 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
 | **HYDW-06** | **Wagner slamming pressure vs deadrise** | Wedge hull dropping at $v_n = 4.0\text{ m/s}$ with $\beta = 10^\circ$ vs $\beta = 25^\circ$ | Peak slamming pressure matches Wagner $\frac{1}{2}\rho_w (\pi^2 / (4\tan^2\beta)) v_n^2$; $10^\circ$ exceeds $25^\circ$ by $\approx 7\times$ | Wagner (1932); Faltinsen (2005) §9.3 | `≤ 2%` vs Wagner | **CI** |
 | **HYDW-07** | **Wageningen B4-70 propeller, cavitation & waterjet** | B4-70 ($P/D = 1.0, D = 0.6\text{ m}$) at $J = 0.0, 0.4, 0.8$; waterjet $D = 0.25\text{ m}$ at $V = 12\text{ m/s}$ | $K_T, K_Q, \eta_0$ match Bernitsas (1981) polynomials; thrust drops past Burrill cavitation line; waterjet thrust matches $\dot{m}(v_j - V)$ | Bernitsas et al. (1981); Burrill (1943); Carlton (2018) | `≤ 0.5%` B-series; `≤ 2%` waterjet | **CI** |
 | **HYDW-08** | **Compartment flooding & free-surface capsize** | $10 \times 4\text{ m}$ barge with $0.10\text{ m}$ circular breach at $h = 1.0\text{ m}$ (undivided vs 3 bulkheads) | Initial inflow $Q = 21.56\text{ L/s}$; undivided hold loses $GM$ and heels/capsizes; 3-bulkhead twin survives with positive $GM$ | Ruponen (2007); Rawson & Tupper ch. 5 | `≤ 1%` initial $Q$; survival split | **CI** |
-| **HYDW-08b** | **Slosh resonance and single-counted free surface** | A wide 4 m tank, half full, rolled at its slosh period | Free-surface tilt amplification; GM reduction | Modal reference or Abramson (1966) experiments | Amplification 2–3×; GM reduced by $I_{FS}/\nabla$ once, `±1%` | **CI** |
+| **HYDW-08b** | **Slosh resonance and single-counted free surface** | A wide 4 m tank, half full, rolled at its slosh period | Free-surface tilt amplification; GM reduction | Modal reference or Abramson (1966) experiments; IMO 2008 IS Code Part B §3.1 (one free-surface correction) | Amplification 2–3×; GM reduced by $I_{FS}/\nabla$ once, `±1%` | **CI** |
 | **HYDW-08c** | **Equalisation through a door** | Two compartments joined by a door | Flow sign after equalising; equalisation time | Exact square-root law | No sign reversal; time within 2 % | **CI** |
 | **HYDW-11** | **Light plate entering water** | 1 kg, 0.5 m² plate dropped flat at 5 m/s | Stability, energy | — | Stable; no energy gain | **CI** |
 | **HYDW-12** | **Ocean FFT determinism and cost** | Two-band 64 × 64 ocean at 60 Hz | Hash at 1 and 10 threads; wall time | — | Bit-identical; measured before the budget is set | **CI** |
@@ -646,8 +651,15 @@ references; none is measured in the real core.
   air isothermal for slow flooding (correction 18); HYDW-08b, -08c, -11.
 - §6.1: sounding tables per compartment (correction 19).
 - §2.2, §2.4 (new): run-time surface water and erosion in `kn-water-surface` `runoff/`, driven by `kn-couple-terrain`;
-  level pools lift the 255 mm cap; RO-1 to RO-8; time skips carve no new creeks, the parent's default for the owner to
-  confirm (correction 23; the budget row belongs in `consistency.md` §3.1, outside this scope).
+  level pools lift the 255 mm cap; RO-1 to RO-8; time skips carve no new creeks, the parent's default, accepted 2026-12-12
+  (correction 23; the budget row belongs in `consistency.md` §3.1, outside this scope).
 - §2.1: river reaches hand over to the run-off grid and are re-traced when their outlet moves (correction 24).
 - §3.2, §4.4: wake and wave sampling at 9 probes per hull, never per vertex (correction 25).
 - §8: hydrostatic restoring explicit; the boat-fleet cost re-estimated.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`, `docs/decisions.md` §27): wall figures restated
+on the one divisor, 4.0 P-units (C2); run-off's estimate counted before its CFL substeps, its row 0.20 / 0.35 ms after
+the rebalance, active patches only at 30 Hz (C6); its ownership of the depth on active patches recorded in
+`consistency.md` §2 (C13); the free-surface rule cited to the IMO 2008 IS Code Part B §3.1 (`verified-reference-data-B.md`
+row 34); §9.1's heading covers HYDW-01 to HYDW-12 and RO-1 to RO-8: 22 cases, 21 CI and 1 Gate (S3); the time-skip rule
+recorded as accepted.

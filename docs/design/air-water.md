@@ -118,7 +118,9 @@ AW3). Test: AERO-12.
 
 - **Surface water ownership:**
   - `kn-terrain` owns subsurface **soil moisture** ($S_r$, frost $z_f$, snowpack) and thin rainfall **puddles**
-    (`puddle_depth_mm: u8`, $0\text{–}255\text{ mm}$) on fine patches so terrain/tyres stay self-contained.
+    (`puddle_depth_mm: u8`, $0\text{–}255\text{ mm}$) on fine patches so terrain/tyres stay self-contained, **except on
+    active patches** (about 50 × 50 m around active digs and the player), where `kn-water-surface`'s `runoff/` owns the
+    water depth and terrain's byte is only a cache for tyres (`air-water-hydro.md` §2.4; `consistency.md` §2).
   - `kn-water-surface` owns all **open water bodies** (ocean, estuaries, lakes, rivers, storm flood surges) and merges
     terrain puddles on read-only query into one unified `WaterSample`.
 - **Two-way physical interaction:**
@@ -189,7 +191,7 @@ The underlying physics is identical for every player; only the presentation chan
 ## 5. Monster scenes, budgets and memory (100× bar, `PLAN.md` §17.1a)
 
 All six monster scenes (**AW1–AW6**) are built as headless benches in `kn-stress` and interactive views in
-`--lab air-water`, measured in release mode on the Apple M4 Mac mini (10 cores, 16 GB RAM, 60 fps = 16.7 ms frame,
+`--lab air-water`, measured in release mode on the Apple M4 Mac mini (4 P + 6 E cores; the simulation has about 4.0 P-units in the game frame, under the background-load harness, `consistency.md` §3.1; 16 GB RAM, 60 fps = 16.7 ms frame,
 240 Hz = 4 physics steps/frame + 60 Hz ocean/flood/duct step).
 
 ### 5.1 Scene definitions
@@ -208,17 +210,19 @@ All six monster scenes (**AW1–AW6**) are built as headless benches in `kn-stre
 Times are **per rendered 60 fps frame** (4 fixed 240 Hz steps + 1 fixed 60 Hz ocean/flood/duct step).
 
 **The "Total Sim" columns below leave out the machines** (pre-validation 2026-12-12; estimates priced against the
-core's measured 2.8 µs a body and 318 ns a row a step, 5.1 effective P-cores, and a pickup-class machine at 7.25 P-core
-ms a frame today against a target of 1.2, `kernels-and-fleets.md`; none measured in the real core):
-- **AW1:** the 100 boats' engines and drivetrains cost **24–142 ms of wall time** a frame (target to today), against
-  the column's 7.5 ms. The water models themselves are 0.42–2.4 ms at full detail, and **0.07–0.33 ms with LOD** (10
-  boats at full detail, 90 at LOD1 with 60 Hz and 32 triangles), which fits the shared air-and-water row (0.80 ms,
-  `consistency.md` §3.1).
+core's measured 2.8 µs a body and 318 ns a row a step, and a pickup-class machine at 7.25 P-core ms a frame today
+against a target of 1.2, `kernels-and-fleets.md`; wall times on `consistency.md` §3.1's one divisor, 4.0 P-units;
+none measured in the real core):
+- **AW1:** the 100 boats' engines and drivetrains cost **31–181 ms of wall time** a frame (target to today), against
+  the column's 7.5 ms. The water models themselves are 0.54–3.1 ms at full detail, and **0.09–0.42 ms with LOD** (10
+  boats at full detail, 90 at LOD1 with 60 Hz and 32 triangles). AW1 is a standalone harbour scene; in the shared G1
+  frame (an inland town or work site) the air-and-water row is 0.60 ms (`consistency.md` §3.1, rebalanced
+  2026-12-12).
 - **AW2:** 512 triangles and 24 compartments with sounding tables: 0.03–0.14 ms; fits.
-- **AW3:** aerodynamics 0.18–0.71 ms (the design's 1.4 ms is fine); the 50 helicopters' machines **12–71 ms**; and a
+- **AW3:** aerodynamics 0.23–0.91 ms (the design's 1.4 ms is fine); the 50 helicopters' machines **15–91 ms**; and a
   rotor drawn as a non-axisymmetric body would multiply everything by 5–16 (§2.2).
-- **The ocean FFT** takes 0.06–0.45 ms of the row, not 0.07 ms (`air-water-hydro.md` §1.2).
-- **A crane fleet** of 20 lattice cranes with per-member wind is 1.7–4.2 ms; by section solidity under 0.2 ms
+- **The ocean FFT** takes 0.08–0.58 ms, not 0.07 ms, and runs only where the sea is in view (`air-water-hydro.md` §1.2).
+- **A crane fleet** of 20 lattice cranes with per-member wind is 2.2–5.4 ms; by section solidity under 0.26 ms
   (`air-water-aero.md` §1.2).
 
 The fleets need the machine LOD of `kernels-and-fleets.md`; the totals are recomputed from the machines' and physics
@@ -280,14 +284,14 @@ Every air and water computation obeys `PLAN.md` §17.4 (`decisions.md` §17):
 
 ## 7. Master validation summary and stated-accuracy table
 
-### 7.1 Validation suite (`26` cases: `24` CI + `2` Gate)
+### 7.1 Validation suite (`45` cases: `43` CI + `2` Gate)
 
-- **Atmosphere (`ATMO-01`–`ATMO-06`, 6 CI):** Defined in [`air-water-atmosphere.md` §7.1](air-water-atmosphere.md#71-validation-cases-atmo-01-to-atmo-06).
-- **Aerodynamics (`AERO-01`–`AERO-10`, 9 CI + 1 Gate):** Defined in [`air-water-aero.md` §7.1](air-water-aero.md#71-validation-cases-aero-01-to-aero-10).
-- **Water & Hydrodynamics (`HYDW-01`–`HYDW-10`, 9 CI + 1 Gate):** Defined in [`air-water-hydro.md` §9.1](air-water-hydro.md#91-validation-cases-hydw-01-to-hydw-10).
+- **Atmosphere (`ATMO-01`–`ATMO-07`, 7 CI):** Defined in [`air-water-atmosphere.md` §7.1](air-water-atmosphere.md#71-validation-cases-atmo-01-to-atmo-07).
+- **Aerodynamics (`AERO-01`–`AERO-14` with `AERO-04b` and `AERO-04c`, 15 CI + 1 Gate):** Defined in [`air-water-aero.md` §7.1](air-water-aero.md#71-validation-cases-aero-01-to-aero-14).
+- **Water & Hydrodynamics (`HYDW-01`–`HYDW-12` with `HYDW-08b` and `HYDW-08c`, and run-off `RO-1`–`RO-8`, 21 CI + 1 Gate):** Defined in [`air-water-hydro.md` §9.1](air-water-hydro.md#91-validation-cases-hydw-01-to-hydw-12-and-ro-1-to-ro-8).
 
 **Permissive offline reference tools (never shipped, zero GPL):**
-- **SciPy / NumPy** (BSD-3-Clause) for analytical verification of ISO 2533, MIL-HDBK-1797 Dryden PSDs, BEMT, Savitsky,
+- **SciPy / NumPy** (BSD-3-Clause) for analytical verification of ISO 2533, MIL-F-8785C Dryden PSDs, BEMT, Savitsky,
   Wageningen B-series and Cummins state-space fits.
 - **Published NASA/NACA wind-tunnel tables** (public domain: Abbott & von Doenhoff 1959, Ladson 1988) and optional
   permissive Python/Rust vortex-lattice scripts (MIT/BSD) — **GPL tools such as XFOIL or OpenFOAM are strictly
@@ -410,7 +414,8 @@ Each sub-step lands with its CI validation cases green and zero open bugs before
 
 All six are engineering choices rather than owner decisions, and all six are taken as recommended: (1) the generic
 added-inertia hook goes into the physics core; (2) terrain keeps soil moisture and thin puddles, the water-surface crate
-owns open water and merges puddles on query (this also settles `terrain.md` §10.2 Q3); (3) rotor blades flap and lag in
+owns open water and merges puddles on query (this also settles `terrain.md` §10.2 Q3), and since 2026-12-12 its
+`runoff/` owns the water depth on active patches, where terrain's puddle is a cache (`consistency.md` §2); (3) rotor blades flap and lag in
 the rotor crate's implicit solve and are drawn at their solved angles, with the mast, swashplate and skids as physics
 bodies (still no implied motion: every drawn angle is a solver value); (4) the ocean's sim FFT runs at 60 Hz with
 Hermite interpolation to 240 Hz; (5) a ready-built boat's bilge assist is a placed float switch wired to a placed pump,
@@ -486,3 +491,9 @@ the real core.
 - §5.2: the "Total Sim" columns leave out the boats' and helicopters' machines (24–142 ms and 12–71 ms); the water and
   air models fit with LOD (correction 21).
 - §9.2: Q3, Q4 and Q6 revised (rotor leaf, FFT cost, turbulence field).
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`, `docs/decisions.md` §27): §5.2's wall
+figures restated on the one divisor, 4.0 P-units (C2), and AW1 placed outside the G1 frame, whose air-and-water row is
+now 0.60 ms; the run-off owner on active patches stated in §3.1 and §9.2 (C13); §7.1's counts and links include ATMO-07,
+AERO-04b/c and 11–14, HYDW-08b/c, 11, 12 and RO-1–8 (S3); the scene header names the 4.0 P-units (S10); Dryden PSDs
+cited to MIL-F-8785C (`verified-reference-data-B.md` row 29).

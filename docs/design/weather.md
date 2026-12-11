@@ -173,7 +173,7 @@ Both layers run the **exact same weather physics** — zero simplified arcade we
 ## 5. Monster scenes, budgets and peak memory (`PLAN.md` §17.1a, §17.3)
 
 All five monster scenes (**W1–W5**) run as headless benches in `kn-stress` and interactive views in `--lab weather`,
-measured in release mode on the Apple M4 Mac mini (10 cores, 16 GB RAM, 60 fps = `16.7 ms` frame, 240 Hz = 4 steps/frame,
+measured in release mode on the Apple M4 Mac mini (4 P + 6 E cores; the simulation has about 4.0 P-units in the game frame, under the background-load harness, `consistency.md` §3.1; 16 GB RAM, 60 fps = `16.7 ms` frame, 240 Hz = 4 steps/frame,
 strictly well under the **6 GB** total RAM ceiling).
 
 ### 5.1 Scene definitions
@@ -194,9 +194,11 @@ evaluates 12 Gaussian pressure systems (an `exp` each), 2–24 front `tanh`, a M
 Koschmieder: about 200–600 ns a cell, 13–39 ms for 256², with radiation and surface grids adding as much again. The
 first figure, about 1 ns a cell, is not possible with these transcendentals. Done in one step it would be an **8–24 ms
 spike** of wall time. So the tick is **spread over the second**: 1/240 of the rows each 240 Hz step, in a **fixed row
-schedule** (never a "work until time runs out" loop), which is deterministic and costs 0.09–0.25 ms of wall time a
-frame, at the weather row's limit (0.15 / 0.40 ms, `consistency.md` §3.1). Caching each system's contribution and
-updating only cells where it changed by more than a tolerance is the next lever. WTH-19 tests it.
+schedule** (never a "work until time runs out" loop), which is deterministic: 0.43–1.3 P-ms a frame, **0.11–0.33 ms of
+wall time at 4.0 P-units** (`consistency.md` §3.1's one divisor). The weather row was raised to **0.30 / 0.40 ms** in
+the rebalance of 2026-12-12 (`docs/decisions.md` §27), and **caching each system's contribution and updating only cells
+where it changed by more than a tolerance is a requirement**, so the tick holds 0.30 at the top of the estimate.
+WTH-19 tests the spread and the skip; WTH-20 tests the cache.
 
 **The "Total Sim" columns leave out the machines** (pre-validation 2026-12-12): W1's 100 vehicles and W5's mixed fleet
 carry engines and drivetrains that cost far more than the weather (a pickup-class machine is about 7.25 P-core ms a
@@ -208,11 +210,11 @@ frame**:
 
 | Scene | Weather Avg (1×) | Weather Worst (1×) | Total Sim Avg / Worst (1×) | Peak Weather RAM (1×) | Peak Total Process RAM (1× / 8×) | 2× (Weather) | 4× (Weather) | 8× (Weather) | Ratio `8×/1×` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **W1 — 128 km Front + 100 Vehicles** | **≤ 0.15 ms** | **≤ 0.45 ms** | ≤ 6.5 / 10.5 ms | ≤ 8 MB | ≤ 280 MB / ≤ 1.6 GB | ≤ 0.30 ms | ≤ 0.62 ms | ≤ 1.25 ms | ≤ 8.5× |
-| **W2 — Construction Site Blizzard** | **≤ 0.18 ms** | **≤ 0.50 ms** | ≤ 6.0 / 10.0 ms | ≤ 8 MB | ≤ 240 MB / ≤ 1.4 GB | ≤ 0.36 ms | ≤ 0.74 ms | ≤ 1.50 ms | ≤ 8.5× |
-| **W3 — Lightning on 5,000-Bus Grid** | **≤ 0.12 ms** | **≤ 0.60 ms** (strike hitch `≤ 16.7 ms` total) | ≤ 4.5 / 11.0 ms | ≤ 10 MB | ≤ 190 MB / ≤ 1.1 GB | ≤ 0.25 ms | ≤ 0.52 ms | ≤ 1.05 ms | ≤ 8.8× |
-| **W4 — 365-Day Time Skip + 100 PV/Veh** | **re-set from the skip method below** (the first `≤ 0.8 ms / simulated day`, `≤ 300 ms` a year, is off by about 10⁴ with full grids at every sub-step) | a 24 h skip `≤ 50 ms` (WTH-19) | — | ≤ 9 MB | ≤ 150 MB / ≤ 0.8 GB | ≤ 1.6 ms/d | ≤ 3.3 ms/d | ≤ 6.8 ms/d | ≤ 8.5× |
-| **W5 — Storm Coast All-at-Once** | **≤ 0.25 ms** | **≤ 0.75 ms** | **≤ 8.0 / 12.0 ms** (no frame `> 16.7 ms`) | **≤ 12 MB** | **≤ 480 MB / ≤ 2.9 GB** | ≤ 0.52 ms | ≤ 1.08 ms | ≤ 2.20 ms | ≤ 8.8× |
+| **W1 — 128 km Front + 100 Vehicles** | **≤ 0.30 ms** | **≤ 0.45 ms** | ≤ 6.5 / 10.5 ms | ≤ 8 MB | ≤ 280 MB / ≤ 1.6 GB | ≤ 0.60 ms | ≤ 1.25 ms | ≤ 2.50 ms | ≤ 8.5× |
+| **W2 — Construction Site Blizzard** | **≤ 0.33 ms** | **≤ 0.50 ms** | ≤ 6.0 / 10.0 ms | ≤ 8 MB | ≤ 240 MB / ≤ 1.4 GB | ≤ 0.66 ms | ≤ 1.35 ms | ≤ 2.70 ms | ≤ 8.5× |
+| **W3 — Lightning on 5,000-Bus Grid** | **≤ 0.27 ms** | **≤ 0.60 ms** (strike hitch `≤ 16.7 ms` total) | ≤ 4.5 / 11.0 ms | ≤ 10 MB | ≤ 190 MB / ≤ 1.1 GB | ≤ 0.54 ms | ≤ 1.10 ms | ≤ 2.20 ms | ≤ 8.8× |
+| **W4 — 365-Day Time Skip + 100 PV/Veh** | **re-set from the skip method below** (the first `≤ 0.8 ms / simulated day`, `≤ 300 ms` a year, is off by about 10⁴ with full grids at every sub-step) | a 24 h skip `≤ 50 ms` (WTH-19) | — | ≤ 9 MB | ≤ 150 MB / ≤ 0.8 GB | re-set with 1× | re-set with 1× | re-set with 1× | ≤ 8.5× |
+| **W5 — Storm Coast All-at-Once** | **≤ 0.40 ms** | **≤ 0.75 ms** | **≤ 8.0 / 12.0 ms** (no frame `> 16.7 ms`) | **≤ 12 MB** | **≤ 480 MB / ≤ 2.9 GB** | ≤ 0.80 ms | ≤ 1.65 ms | ≤ 3.30 ms | ≤ 8.3× |
 
 **Time skips advance the driver and integrals, not full grids** (pre-validation 2026-12-12). Evaluating the grids at
 every 10-minute sub-step makes a 24 h skip 144 × 26–78 ms = **4–11 s** (against the first claim of under 0.8 ms) and
@@ -224,7 +226,8 @@ W4's year 30–90 minutes (against 300 ms). Instead:
 - fine-grained state is evaluated only where something the player owns or uses lies: sites, roads in use, catchments.
 
 A skip heals ruts (`terrain.md` §2.5) but carves no new creeks: run-time erosion runs only in simulated real time
-(`air-water-hydro.md` §2.4). *This is the parent agent's default and the owner's to confirm* (`terrain.md` §10.2 Q7).
+(`air-water-hydro.md` §2.4). Accepted by the parent agent under the owner's delegation, 2026-12-12 (`docs/fidelity.md`,
+accepted additions; `terrain.md` §10.2 Q7).
 
 **Memory safety against the 16 GB machine / 6 GB cap (`PLAN.md` §3.1, `decisions.md` §17):**
 - Combined resident memory of all four weather crates (`kn-weather-synoptic` `2.6 MB` + `kn-weather-radiation` `1.7 MB` +
@@ -265,9 +268,9 @@ A skip heals ruts (`terrain.md` §2.5) but carves no new creeks: run-time erosio
 
 ## 7. Master validation summary and stated-accuracy table
 
-### 7.1 Validation suite (`18` cases: `16` CI + `2` Gate)
+### 7.1 Validation suite (`20` cases: `18` CI + `2` Gate)
 
-- **Synoptic & Visibility (`WTH-01`–`WTH-06`, 6 CI):** [`weather-synoptic.md` §7.1](weather-synoptic.md#71-validation-cases-wth-01-to-wth-06).
+- **Synoptic, Visibility, Tick & Skip (`WTH-01`–`WTH-06`, `WTH-19`, `WTH-20`, 8 CI):** [`weather-synoptic.md` §7.1](weather-synoptic.md#71-validation-cases-wth-01-to-wth-06-wth-19-and-wth-20).
 - **Sun, Sky & Surface Energy (`WTH-07`–`WTH-11`, 5 CI):** [`weather-radiation.md` §5.1](weather-radiation.md#51-validation-cases-wth-07-to-wth-11).
 - **Precipitation, Snow/Ice, Lightning & Coupled (`WTH-12`–`WTH-18`, 5 CI + 2 Gate):** [`weather-precip.md` §6.1](weather-precip.md#61-validation-cases-wth-12-to-wth-18).
 
@@ -460,4 +463,10 @@ Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, correct
 - §5.2, §9.2: time skips advance the driver and closed-form integrals, not full grids; W4 re-set (the first figures
   were off by about 10⁴) (correction 22).
 - §5.2: the "Total Sim" columns leave out the machines (correction 21).
-- §5.2: time skips heal ruts but carve no new creeks, the parent's default for the owner to confirm.
+- §5.2: time skips heal ruts but carve no new creeks (accepted 2026-12-12, `docs/fidelity.md`).
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`, `docs/decisions.md` §27): the grid tick
+restated on the one divisor (0.11–0.33 ms at 4.0 P-units), the weather row raised to 0.30 / 0.40 ms in the G1
+rebalance, the changed-cells cache made a requirement with its test WTH-20, and W1–W3 and W5's weather averages raised
+by the spread tick (C2, C6); W4's 2×–8× columns re-set with 1× (S9); the scene header names the 4.0 P-units (S10); the
+test count 20 with WTH-19 and WTH-20 (S3); the time-skip rule recorded as accepted.
