@@ -1,7 +1,7 @@
 # Weather and its effects design
 
 Master architecture and cross-cutting specification for Kinetic's regional weather, radiation, surface hydrology, snow/ice,
-lightning, renderer/audio hand-offs and gameplay integration (Phase 1g — step 7 of [`docs/PLAN.md`](../PLAN.md) §17.7;
+lightning, renderer/audio hand-offs and gameplay integration (Phase 1h — step 7 of [`docs/PLAN.md`](../PLAN.md) §17.7;
 plan sections 7, 12.3–12.4, 17.1a, 17.6, 17.6a, 17.7, 20, 21, 22, 23 and 24).
 
 To keep every design document focused and well under 800 lines, the three domain physics specifications live alongside
@@ -105,7 +105,7 @@ Every physical weather effect in `PLAN.md` §17.6a and §23 flows through one do
      visibility masks; **`washer_system`** freezes with plain water; **`lamp`** fog backscatter & unheated LED snow
      build-up follow `lighting.md`.
    - Wind chill (Osczevski & Bluestein 2005) and WBGT (ISO 7243) expose a clean `ComfortEnvironment` struct for future
-     on-foot/cab worker comfort (Phase 1h / Phase 6).
+     on-foot/cab worker comfort (Phase 1i / Phase 6).
 
 ---
 
@@ -267,10 +267,7 @@ strictly inside `group couple`:
 ```text
 # Additions to crates/kn-guard/layers.txt
 group weather uses foundation
-group couple uses foundation physics networks terrain traction machines fluid damage weather
-group stress uses foundation physics networks terrain traction machines fluid damage weather couple
-group game uses foundation physics networks terrain traction machines fluid damage weather couple stress bevy
-group app uses foundation physics networks terrain traction machines fluid damage weather couple stress game bevy
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 # crate                  GROUP      RANK
 kn-weather-synoptic      weather    10
@@ -278,7 +275,7 @@ kn-weather-radiation     weather    11
 kn-weather-surface       weather    11
 kn-weather-lightning     weather    11
 kn-weather               weather    12
-kn-couple-weather        couple     20
+kn-couple-weather        couple     21
 kn-lab-weather           game       32
 ```
 
@@ -319,9 +316,9 @@ irradiance/surface temp → water film/black ice → lightning rolling-sphere pr
 
 | Phase / Step | Scope | Exit criteria |
 | --- | --- | --- |
-| **Phase 1g.1 — Synoptic & Radiation core** | `kn-weather-synoptic`, `kn-weather-radiation`, `kn-weather` facade | `WTH-01`–`WTH-11` green; 256×256 tick `< 0.12 ms`; 24 h time-skip parity verified; 1-vs-10-thread hash identical |
-| **Phase 1g.2 — Surface precip, snow/ice & lightning** | `kn-weather-surface`, `kn-weather-lightning` | `WTH-12`–`WTH-16` green; IEC 62305 rolling sphere & MOV arrester clamping verified |
-| **Phase 1g.3 — Full coupling, lab & stress gate** | `kn-couple-weather`, `kn-lab-weather`, `kn-stress` scenes W1–W5 | `WTH-17`–`WTH-18` green; W1–W5 budgets & `< 6 GB` RAM met at `1×..8×`; 4 h W5 soak clean; agent player passes all 6 lab benches |
+| **Phase 1h.1 — Synoptic & Radiation core** | `kn-weather-synoptic`, `kn-weather-radiation`, `kn-weather` facade | `WTH-01`–`WTH-11` green; 256×256 tick `< 0.12 ms`; 24 h time-skip parity verified; 1-vs-10-thread hash identical |
+| **Phase 1h.2 — Surface precip, snow/ice & lightning** | `kn-weather-surface`, `kn-weather-lightning` | `WTH-12`–`WTH-16` green; IEC 62305 rolling sphere & MOV arrester clamping verified |
+| **Phase 1h.3 — Full coupling, lab & stress gate** | `kn-couple-weather`, `kn-lab-weather`, `kn-stress` scenes W1–W5 | `WTH-17`–`WTH-18` green; W1–W5 budgets & `< 6 GB` RAM met at `1×..8×`; 4 h W5 soak clean; agent player passes all 6 lab benches |
 | **Phase 3 — Vertical slice look & sound** | Bevy volumetric clouds, PBR wetness/snow/puddles, froxel fog, GPU rain/snow, lightning flash & spatial rain/thunder audio on 16 km test region | Beauty shots (`PLAN.md` §21.4: dawn, noon, dusk, night rain, snow pass, harbour fog) signed off by owner at 60 fps (`≤ 4.3 ms` weather GPU) |
 | **Phase 4 — 128 km world & living grid** | Full 128 km climate/orography bake, river Nash catchments, career forecast UI, storm-triggered grid-outage & snow-clearing contracts | Edge-to-edge drive through moving storm front without frame hitch; storm outages & repairs play clean |
 
@@ -368,6 +365,8 @@ These are engineering architecture choices with clear physical/performance winne
    real-time play, sleeping/waiting skips and forecast propagation (`< 0.8 ms` per simulated day). *Decision: Adopted.*
 
 ### 9.3 Open questions for the owner (genuine gameplay decisions)
+
+**Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 
 The physics and solver architecture do not depend on these choices (they are clean configuration knobs), but they
 materially shape how the game feels to play — **awaiting owner decision**:

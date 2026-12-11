@@ -360,12 +360,9 @@ stamps, water bodies, shelter boxes and netlists, so no solver depends on a worl
 solver beyond terrain and the track graph.
 
 ```text
-# Additions to crates/kn-guard/layers.txt (building on the Phase 1c–1i groups)
-group world uses foundation terrain traction
-group couple uses foundation physics networks terrain traction machines fluid damage weather person lod world
-group stress uses foundation physics networks terrain traction machines fluid damage weather person lod world couple
-group game uses foundation physics networks terrain traction machines fluid damage weather person lod world couple stress bevy
-group app uses foundation physics networks terrain traction machines fluid damage weather person lod world couple stress game bevy
+# Additions to crates/kn-guard/layers.txt (building on the Phase 1c–1j groups)
+group world uses foundation terrain traction build      # `build` for kn-family (builder.md §8)
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 # crate                GROUP       RANK
 kn-align               foundation  3
@@ -381,11 +378,11 @@ kn-world-utility       world       15
 kn-world-route         world       15
 kn-world-bake          world       16
 kn-world               world       17
-kn-couple-world        couple      20
-kn-world-validate      couple      21
+kn-couple-world        couple      21
+kn-world-validate      couple      24
 kn-lab-world           game        32
 kn-world-editor        game        33
-kn-world-cli           app         40
+kn-world-cli           tool        40
 ```
 
 | Crate | Purpose |
@@ -505,6 +502,8 @@ carries materials, moisture and deformation for the look.
 | T12 | CI scope | Fixture region in `just ci`; slice per bake; region per gate (§10.1) |
 
 ### 13.2 Open questions for the owner
+
+**Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 
 Already decided in the plan, not reopened: a fictional temperate coastal region of 128 × 128 km with a coast and islands,
 a snowy mountain range, rivers, forests, farmland, a city, towns, industry, ports, two airports, rail and highways, four

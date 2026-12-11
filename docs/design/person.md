@@ -1,7 +1,7 @@
 # The Person's Body Design
 
 Master architecture and cross-cutting specification for Kinetic's physical human body, bipedal balance, motion quality,
-hands-on interaction with real controls and tools, light physiology, camera feel, and crowds (Phase 1h — step 8 of
+hands-on interaction with real controls and tools, light physiology, camera feel, and crowds (Phase 1i — step 8 of
 [`docs/PLAN.md`](../PLAN.md) §17.7; plan sections 12.3, 13.3, 17.1a, 17.6–17.7, 20, 21, 22, 23 and 24).
 
 To keep every design document focused and well under 900 lines, the three domain specifications live alongside this
@@ -11,7 +11,7 @@ master hub:
 | --- | --- | --- |
 | **[`person-body-balance.md`](person-body-balance.md)** | Articulated body, balance, terrain/water, falls & crowds (`kn-person-body`, `kn-person-balance`, `kn-person-crowd`) | 15-segment / 14-joint (40-DOF) Featherstone tree from ISO 7250-1 / SAE J833 / ANSUR II / de Leva (1996) compliant with `kn_physics::limits`; non-inertial 3D LIPM + ZMP + Instantaneous Capture Point (Pratt 2006 / Koolen 2012) for slopes, stairs, ice, accelerating truck beds and swaying crane decks; $O(1)$ Virtual Model Control + implicit `Drive` torques (zero jitter at 240 Hz); 4-point boot `PatchQuery` on soft mud/snow; Archimedes wading/swimming + EN ISO 12402-3 life jacket; active protective ragdoll + physical get-up + `HIC_15`; 4-tier LOD0–LOD3 crowds with Helbing–Molnár avoidance |
 | **[`person-motion-interaction.md`](person-motion-interaction.md)** | Motion layering, IK, controls, cabs, climbing, carrying & tools (`kn-person-motion`, `kn-person-interact`) | Clean-room motion-matched reference trajectories + polynomial inertialisation tracked by physics (never overriding the solver); contact-locked 2-bone terrain foot IK; typed `GripAffordance` metadata + closed-form 7-DOF Tolani arm IK + DLS torso lean + procedural 10-DOF hand poses; bounded `ExternalRow` actuation of every real lever, wheel, pedal, valve, switch, handle and rung; door/step/clearance cab entry + ECE R16 `seat_belt`; ISO 2867 3-point-of-contact climbing; NIOSH / ISO 11228 real-weight carrying (single-person; 2-person deferred) & traction-limited pushing; real-port `multimeter`, `test_gauge_kit`, `wrench_set`, `fuel_nozzle`, `jack` & `extinguisher` |
-| **[`person-physiology-camera.md`](person-physiology-camera.md)** | Physiology light, camera feel, controls & agent player (`kn-person-physio`, `kn-person-camera`) | Zero hunger/thirst meters; Pandolf et al. (1977) load-carriage metabolic rate + Skiba et al. (2012) Critical Power / $W'$ fatigue; Gagge 2-node cold/heat comfort fed by `kn-weather` (`T_wc`, WBGT) & cab `kn-net-heat`; ISO 2631-1 cab vibration $W_k/W_d$; IEC 60479-1 electrical touch recoil; VOR-stabilised 1st-person camera with motion-sickness safeguards & Horizon Lock; responsive 3rd-person/chase cameras; raw 1:1 mouse + zero-lag WASD; exact `PersonInput` parity for the agent player (`docs/agent-player.md`) |
+| **[`person-physiology-camera.md`](person-physiology-camera.md)** | Physiology light, camera feel, controls & agent player (`kn-person-physio`, `kn-camera`) | Zero hunger/thirst meters; Pandolf et al. (1977) load-carriage metabolic rate + Skiba et al. (2012) Critical Power / $W'$ fatigue; Gagge 2-node cold/heat comfort fed by `kn-weather` (`T_wc`, WBGT) & cab `kn-net-heat`; ISO 2631-1 cab vibration $W_k/W_d$; IEC 60479-1 electrical touch recoil; VOR-stabilised 1st-person camera with motion-sickness safeguards & Horizon Lock; responsive 3rd-person/chase cameras; raw 1:1 mouse + zero-lag WASD; exact `PersonInput` parity for the agent player (`docs/agent-player.md`) |
 
 **Hardware target:** Apple M4 Mac mini (10 CPU cores: 4P + 6E; 16 GB unified memory), 60 fps (`16.7 ms` frame) with
 physics and balance stepped at **240 Hz** (`4` steps/frame), total game memory strictly well under **6 GB**.
@@ -84,7 +84,7 @@ by earlier subsystems:
 | **`kn-terrain`** (`terrain.md` §5) | 4-pt boot `PatchQuery` → `PatchSample` → `PatchCommit` | Bekker–Reece sinkage in snow/mud, sticky clay adhesion on lift-off, conserved physical boot footprints, terrain factor $\eta$ into Pandolf metabolic cost |
 | **`kn-atmo` & `kn-water-surface` / `kn-hydro`** (`air-water*.md`) | Wind velocity at body centroid; `WaterSample` per segment | Gust push & counter-lean on exposed cranes; wading buoyancy load drop & river sweep (Abt et al. 1989); swimming thrust; `150 N` life jacket self-righting |
 | **`kn-weather`** (`weather.md`, `weather-precip.md`) | `ComfortEnvironment` (`T_air, RH, u_2, G_POA, T_wc, WBGT`) + wet/ice surface state | Cold/heat skin–core comfort, rain soaking clothing `I_cl`, wet/icy boot & ladder-rung grip loss, visibility fog |
-| **`kn-machines` & `kn-net-*`** (`machines*.md`) | `GripAffordance` actuation of controls; `multimeter`/`test_gauge_kit` port taps; `kn-net-heat` `T_cab` | Real control feedback (stiff unassisted steering, hydraulic pilot levers), true electrical/fluid instrument readings, real cab HVAC heating/cooling, IEC 60479-1 shock recoil |
+| **Machines crates (`kn-engine`, `kn-electric-machine`, `kn-drivetrain`, `kn-storage`) & `kn-net-*`** (`machines*.md`) | `GripAffordance` actuation of controls; `multimeter`/`test_gauge_kit` port taps; `kn-net-heat` `T_cab` | Real control feedback (stiff unassisted steering, hydraulic pilot levers), true electrical/fluid instrument readings, real cab HVAC heating/cooling, IEC 60479-1 shock recoil |
 | **`damage-wear`** (`damage-wear*.md`) | `ImpactEvent` (`HIC_15`, peak $g$, crush N); broken rails/jammed doors; `kn-fire` HRR & CO₂ | Jammed crash doors block exit; broken corroded handrails release grip; `wrench_set` torque drives VDI 2230 preload; `grease_gun` services worn pins; `extinguisher` suppresses real fires |
 | **Renderer (`PLAN.md` §21)** | Double-buffered `PersonRenderSnapshot` (15 solved link poses + 10-DOF `HandPose`s + gaze + breath mist + LOD2 GPU crowd instance buffer) | Dual-quaternion/linear-blend skinning driven strictly by solved physics transforms; 1st-person hides head mesh while keeping shadow & mirror reflections; zero animation-physics divergence |
 | **Sound (`PLAN.md` §22.1)** | Double-buffered `PersonAudioSnapshot` (foot impact impulses + material/wet/mud/snow tags, gear/cloth rustle, breathing rate/intensity, grip/tool clicks, water splash, impact thuds) | Synthesised/layered footsteps matched 1:1 to real `foot_contact_n` strikes and surface material; heavy breathing driven by `metabolic_w` and `fatigue_frac` |
@@ -123,7 +123,7 @@ all 10 M4 cores.
 | **P2** | **Workers on a Swaying Crane, Moving Truck Beds & Storm Boats** | **20** LOD0 workers walking/climbing 3-point ladders on swaying 45 m crane walkways in $20\text{ m/s}$ wind gusts, standing in accelerating/braking pickup beds (`±3 m/s²`), and working on pitching trawler decks in Force 6 JONSWAP waves | Non-inertial platform $\mathbf{g}_{\text{eff}}$ balance, capture-point stepping on moving/tilting bodies, dry-vs-ice deck slip, 3-point ladder grasps under dynamic acceleration & wind |
 | **P3** | **1,000 Background Townspeople + 100 Active Workers (LOD Crowd)** | **100** LOD0/LOD1 active workers (`25` LOD0 + `75` LOD1) + **1,000** LOD2 townspeople walking city pavements & crossings + **10,000** LOD3 statistical world citizens, with a moving camera forcing continuous LOD0 ↔ LOD1 ↔ LOD2 ↔ LOD3 promotions | Crowd Helbing–Molnár social-force throughput, deterministic spatial hashing, zero-hitch LOD promotion/demotion conserving momentum & gait phase, tiny per-agent RAM |
 | **P4** | **50 Operators in Cabs, Controls & Workshop Instruments** | **50** LOD0 operators opening real hinged doors, climbing boarding steps, sitting on suspension seats with ECE R16 belts, turning steering wheels, pulling hydraulic valve levers, stepping on pedals, and probing live `kn-net-dc`/`ac`/`fluid` circuits | High-rate `ExternalRow` hand grasps (verifying zero `LARGEST_MASS_RATIO` errors on heavy vehicles), 7-DOF Tolani arm IK + DLS torso lean, door clearance & live port taps |
-| **P5** | **Everything-at-Once Person Stress** | 50 LOD0 site workers + 20 crane/truck/boat riders + 20 cab operators + 10 wading/swimming people + 1,000 LOD2 crowd + 10,000 LOD3 citizens coupled live to `kn-physics`, `kn-terrain`, `kn-atmo`, `kn-water-surface`, `kn-weather` & `kn-net` | Full multi-domain Phase 1h integration under simultaneous rough ground, moving platforms, water, wind, controls and crowds |
+| **P5** | **Everything-at-Once Person Stress** | 50 LOD0 site workers + 20 crane/truck/boat riders + 20 cab operators + 10 wading/swimming people + 1,000 LOD2 crowd + 10,000 LOD3 citizens coupled live to `kn-physics`, `kn-terrain`, `kn-atmo`, `kn-water-surface`, `kn-weather` & `kn-net` | Full multi-domain Phase 1i integration under simultaneous rough ground, moving platforms, water, wind, controls and crowds |
 
 ### 5.2 Per-frame CPU budgets (at 1×), 1×–8× scaling and peak memory
 
@@ -155,7 +155,7 @@ Times are **per rendered 60 fps frame** (4 × 240 Hz steps + 1 × 60 Hz IK/motio
    reach affordances) emit candidate lists sorted by ascending ID before summing forces or choosing best holds.
 3. **No wall-clock time:** Gait phase, inertialisation clocks, fall hysteresis, `HIC_15` sliding windows, fatigue $W'$
    recovery, thermal comfort and crowd schedules advance strictly from integer `step_index: u64` (`t = step_index / 240.0`).
-4. **Camera isolation:** `kn-person-camera` is a strictly **read-only consumer** of simulation state; camera smoothing,
+4. **Camera isolation:** `kn-camera` is a strictly **read-only consumer** of simulation state; camera smoothing,
    head-bob sliders or Horizon Lock can **never** alter physics trajectories or `PersonInput` determinism!
 5. **Fixed 5-phase step order (at 240 Hz):**
    ```text
@@ -210,10 +210,7 @@ Following `PLAN.md` §19.2 and `decisions.md` §9 (deep crates, feature folders,
 ```text
 # Additions to crates/kn-guard/layers.txt
 group person uses foundation
-group couple uses foundation physics networks terrain traction machines fluid damage weather person
-group stress uses foundation physics networks terrain traction machines fluid damage weather person couple
-group game uses foundation physics networks terrain traction machines fluid damage weather person couple stress bevy
-group app uses foundation physics networks terrain traction machines fluid damage weather person couple stress game bevy
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 # crate                  GROUP      RANK
 kn-person-body           person     10
@@ -223,14 +220,14 @@ kn-person-interact       person     11
 kn-person-physio         person     11
 kn-person-crowd          person     11
 kn-person                person     12
-kn-couple-person         couple     20
-kn-person-camera         game       31
+kn-couple-person         couple     21
+kn-camera                game       31
 kn-lab-person            game       32
 ```
 
 *Build-speed payoff:* All five domain crates (`kn-person-balance`, `kn-person-motion`, `kn-person-interact`,
 `kn-person-physio`, `kn-person-crowd`) share rank 11 and cannot depend on one another — editing arm IK or Pandolf
-physiology never rebuilds balance, crowds, `kn-physics`, `kn-terrain`, or `kn-net`! `kn-person-camera` lives cleanly in
+physiology never rebuilds balance, crowds, `kn-physics`, `kn-terrain`, or `kn-net`! The camera is `kn-camera`, the game crate `PLAN.md` §19.2 names, which lives cleanly in
 `group game` (rank 31) so Bevy camera code never pollutes the headless simulation core.
 
 | Crate | Responsibility | Feature folders (≤ 800 lines/file) |
@@ -243,7 +240,7 @@ physiology never rebuilds balance, crowds, `kn-physics`, `kn-terrain`, or `kn-ne
 | `kn-person-crowd` | 4-tier LOD0–LOD3 manager, hysteresis promotion/demotion, Helbing–Molnár social-force avoidance, deterministic spatial grid, daily route schedules | `lod/`, `social_force/`, `routes/`, `grid/` |
 | `kn-person` | Thin headless facade: `PersonWorld`, `PersonInput`, 5-phase deterministic step, save/restore serialisation, read-only render/audio snapshots | `world/`, `input/`, `snapshot/`, `save/` |
 | `kn-couple-person` | Joins `kn-person` to `kn-physics` (`Drive`, `ExternalRow`, `BodyDamping`, `AddedInertia`), `kn-terrain` (`PatchQuery`/`Commit`), `kn-atmo`/`kn-water-surface`, `kn-weather`, `kn-net-*` & `damage-wear` | `physics_link/`, `terrain_link/`, `fluid_link/`, `net_link/`, `step/` |
-| `kn-person-camera` | Bevy VOR-stabilised 1st-person camera, comfort clamps, Horizon Lock, 3rd-person collision-swept chase/orbit, direct click-and-drag control raycasting | `vor/`, `first_person/`, `third_person/`, `manip/` |
+| `kn-camera` | Bevy VOR-stabilised 1st-person camera, comfort clamps, Horizon Lock, 3rd-person collision-swept chase/orbit, direct click-and-drag control raycasting | `vor/`, `first_person/`, `third_person/`, `manip/` |
 | `kn-lab-person` | Bevy `--lab person` interactive 6-bench harness, live ICP/ZMP/reach/ergonomics overlays, F3 budget panel, agent-player scripted walkthroughs | `benches/`, `overlay/`, `hud/`, `sim/` |
 
 ### 8.2 `--lab person` for the agent player
@@ -264,14 +261,14 @@ physiology never rebuilds balance, crowds, `kn-physics`, `kn-terrain`, or `kn-ne
 6. **Bench 6 — Monster Stress & Crowd Preview (P1–P5):** Live selector across 100 site workers, swaying cranes, 1,000
    LOD2 + 10k LOD3 crowd, 50 cab operators, and Everything-at-Once at `1×–8×` with F3 budgets and 1-vs-10-thread hash.
 
-### 8.3 Phased implementation plan (inside Phase 1h)
+### 8.3 Phased implementation plan (inside Phase 1i)
 
 | Step | Crates & scope | Exit criteria |
 | --- | --- | --- |
-| **1h.1 — Articulated body & balance core** | `kn-person-body`, `kn-person-balance`, `kn-couple-person` (physics/terrain/water links) | `PER-01`–`PER-07` green; 15-link body passes `kn_physics::limits`, handles pushes, stairs, mud/snow, moving truck bed, crane sway, water, falls & get-up with zero jitter |
-| **1h.2 — Motion, IK & interaction** | `kn-person-motion`, `kn-person-interact`, `kn-couple-person` (grasps/ports) | `PER-09`–`PER-14` green; hands track real wheels/levers/buttons/probes `< 3 mm`, cab entry & 3-point climbing solid, NIOSH carry & traction-limited push exact |
-| **1h.3 — Physiology, crowds & camera** | `kn-person-physio`, `kn-person-crowd`, `kn-person`, `kn-person-camera` | `PER-08`, `PER-15`–`PER-18` green; VOR camera clamps & Horizon Lock verified; 1,000 LOD2 + 10k LOD3 seamless & deterministic |
-| **1h.4 — Lab, stress gate & agent player** | `kn-lab-person`, `kn-stress` scenes P1–P5 | P1–P5 meet 1× budgets & linear 8× scaling well under 6 GB RAM; 1-vs-10-thread & save/restore hashes bit-identical; 4 h P5 soak clean; agent player passes all 6 benches clean |
+| **1i.1 — Articulated body & balance core** | `kn-person-body`, `kn-person-balance`, `kn-couple-person` (physics/terrain/water links) | `PER-01`–`PER-07` green; 15-link body passes `kn_physics::limits`, handles pushes, stairs, mud/snow, moving truck bed, crane sway, water, falls & get-up with zero jitter |
+| **1i.2 — Motion, IK & interaction** | `kn-person-motion`, `kn-person-interact`, `kn-couple-person` (grasps/ports) | `PER-09`–`PER-14` green; hands track real wheels/levers/buttons/probes `< 3 mm`, cab entry & 3-point climbing solid, NIOSH carry & traction-limited push exact |
+| **1i.3 — Physiology, crowds & camera** | `kn-person-physio`, `kn-person-crowd`, `kn-person`, `kn-camera` | `PER-08`, `PER-15`–`PER-18` green; VOR camera clamps & Horizon Lock verified; 1,000 LOD2 + 10k LOD3 seamless & deterministic |
+| **1i.4 — Lab, stress gate & agent player** | `kn-lab-person`, `kn-stress` scenes P1–P5 | P1–P5 meet 1× budgets & linear 8× scaling well under 6 GB RAM; 1-vs-10-thread & save/restore hashes bit-identical; 4 h P5 soak clean; agent player passes all 6 benches clean |
 
 ---
 
@@ -311,11 +308,13 @@ These engineering architecture decisions have clear physical and performance win
 5. **Two-person lifting deferred:** Single-person NIOSH limits (`≤ 50 kg` max, heavier loads via `jack`/winch/crane)
    align cleanly with single-player scope (`PLAN.md` §11.4, §12.3); co-op/NPC two-person carries stay out of scope.
    *Decision: Adopted.*
-6. **VOR dual-band camera filter strictly read-only in `kn-person-camera`:** Preserves bit-identical physics determinism
+6. **VOR dual-band camera filter strictly read-only in `kn-camera`:** Preserves bit-identical physics determinism
    regardless of user comfort settings (`bob_scale`, `horizon_lock`, `fov_deg`) or 1st/3rd-person toggle.
    *Decision: Adopted.*
 
 ### 9.3 Open questions for the owner (genuine gameplay decisions)
+
+**Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 
 The physics and solver architecture do not depend on these four choices (they are clean gameplay configuration layers),
 but they materially shape how playing on foot feels — **awaiting owner decision**:

@@ -227,8 +227,7 @@ Detail and derivations in [`flow-view-runtime.md`](flow-view-runtime.md) §§4�
 ```text
 # Additions to crates/kn-guard/layers.txt
 group view uses foundation                            # new: Bevy-free presentation logic
-group couple uses foundation physics networks view    # (plus machines etc. as their designs add)
-group game uses ... view bevy                         # game and app also use view
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 # crate          GROUP   RANK  Purpose
 kn-flow-map      view    10    The mapping contract: FlowFrame types, value → visual functions, palettes and colour maps
@@ -236,7 +235,7 @@ kn-flow-map      view    10    The mapping contract: FlowFrame types, value → 
 kn-flow-trace    view    11    Energy graph, proportional-sharing tracing, power balances, Sankey layout
 kn-schematic     view    11    IEC 60617 / ISO 1219 / ISA-5.1 symbols as vector paths, IEC 81346 designations,
                                orthogonal layout, SVG and PDF export
-kn-couple-flow   couple  21    The observer: reads networks, physics, machines and structure into FlowFrame;
+kn-couple-flow   couple  24    The observer: reads networks, physics, machines and structure into FlowFrame;
                                the triple buffer and the event ring
 kn-flowview      game    31    (exists) Bevy: ghost layer, conductor impostors, wisps, cutaways, events,
                                overlays, lens UI, labels, probes' tags
@@ -244,12 +243,12 @@ kn-flowview      game    31    (exists) Bevy: ghost layer, conductor impostors, 
 
 - **Why a `view` group.** The mapping, tracing and schematic logic is pure Rust with no Bevy and no solver types, so it
   builds and tests in seconds, can be fuzzed and property-tested like a physics crate (`CLAUDE.md` rule 5), and is
-  reused by the forge for headless exports (`kinetic-forge schematic`, `kinetic-forge sankey`). It depends only on
+  reused by the forge for headless exports (`kn-forge schematic`, `kn-forge sankey`). It depends only on
   `kn-units`, `kn-math` and `kn-sparse` (tracing solves a sparse system, §1.3 of
   [`flow-view-energy-engineering.md`](flow-view-energy-engineering.md)).
 - **`kn-couple-flow` is the only crate that knows both the solvers and the flow view's types.** It sits in `couple`
-  (rank 21, above `kn-couple` and `kn-couple-machines` at 20, beside `builder.md`'s `kn-couple-build` with no edge
-  between them), so `couple` uses `view`: a new group edge, recorded in `docs/decisions.md` when adopted. It reads
+  (rank 24, above `kn-couple` at 20, `kn-couple-machines` at 21 and `kn-couple-lod` at 22, beside `builder.md`'s
+  `kn-couple-build` with no edge between them; consistency.md §1), so `couple` uses `view`: a new group edge, recorded in `docs/decisions.md` when adopted. It reads
   conductor ids and segment pieces from the `build` group's crates (`kn-route`, `kn-assembly`), which `couple` already
   uses under `builder.md` §8.
 - **One schematic generator.** The builder's schematic editing (`builder-editor.md` §14) and the flow view's live
@@ -334,6 +333,8 @@ only work before it, and only because it is a few lines inside code already bein
     setting.
 
 ### 10.2 Owner decisions (options and recommendation)
+
+**Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 
 Questions 2 to 4 are taken as recommended until the owner says otherwise (2026-12-11): the flash limiter is on by default
 (ITU-R BT.1702); the flow view is always available in career; colour-blind modes switch fluids to the colour-blind

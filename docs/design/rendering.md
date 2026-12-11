@@ -502,6 +502,8 @@ Starts only after the core's stress gate (`PLAN.md` §17.1).
 
 ### 9.2 Owner decisions (options and recommendation)
 
+**Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
+
 1. **The engine.** (a) Bevy with the checkpoints of §5.3; (b) a time-boxed Unreal spike now, before Phase 2;
    (c) switch to Unreal. *Recommendation: (a).* The core work is not lost under any option.
 2. **Art direction and comparison games.** (a) Grounded photographic realism: natural palettes, overcast, wet and winter

@@ -185,17 +185,14 @@ in `group couple`:
 ```text
 # Additions to crates/kn-guard/layers.txt (alongside group terrain and group traction)
 group machines uses foundation
-group couple uses foundation physics networks terrain traction machines
-group stress uses foundation physics networks terrain traction machines couple
-group game uses foundation physics networks terrain traction machines couple stress bevy
-group app uses foundation physics networks terrain traction machines couple stress game bevy
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 # crate                GROUP      RANK
 kn-engine              machines   12
 kn-electric-machine    machines   12
 kn-drivetrain          machines   12
 kn-storage             machines   12
-kn-couple-machines     couple     20
+kn-couple-machines     couple     21
 kn-lab-machines        game       32
 ```
 
@@ -258,11 +255,11 @@ offline tools (`ngspice`, MSL 4.x + Rumoca/SciPy — zero golden traces, `CLAUDE
 
 | Sub-phase | Crates & scope | Exit criteria |
 | --- | --- | --- |
-| **1e-1: Storage & DC upgrades** | `kn-storage` (2-RC Thevenin, KiBaM lead-acid, Li-ion BMS/runaway, supercaps, NASA SP-106 tank slosh) + `kn-net-dc` ZOH RL / series-shunt DC / alternator | `DC-06..08`, `ST-01..06`, `EM-01` passing; M5 within budget; 1-vs-10-thread hash identical |
-| **1e-2: AC machines & drives** | `kn-electric-machine` + `kn-net-ac` (Steinmetz + sequence induction, DOL/star–delta/soft-start/VFD, multi-reactance sync gen + COI `ω_ref` + AVR + synchroscope, PMSM + FOC inverter, IEC 60034 thermal) | `AC-04..09`, `THM-04`, `EM-02..05` passing; M2 (10,000 motors) & M3 (20 gensets) within budget |
-| **1e-3: Drivetrain core** | `kn-drivetrain` (active-set clutches, Kotwicki converters, 4 gearbox families incl. 18F/6R tractor powershift, CVT/power-split, torsional shafts/U-joints, diffs, PTOs) + `ExternalRow::Bounded`/`Unilateral` hooks in `kn-constraint` | `MECH-03`, `MECH-07`, `DT-01..07` passing; zero clutch chatter at 240 Hz |
-| **1e-4: Combustion engines** | `kn-engine` (MVEM air/turbo/EGR/intercooler, fuel/governor, combustion/knock/Woschni, Chen–Flynn, crank-angle pulse kernel, smoke & DPF/SCR, cooling/oil coupling, mounts) | `MECH-05`, `MECH-06`, `ENG-01..06` passing; M1 (1,000 engines) within budget |
-| **1e-5: Integration, Lab & Stress Gate** | `kn-couple-machines`, `kn-lab-machines` (`--lab machines` Benches 1–6), `kn-stress` M1–M5 (1×–8×), fuzzer + 4-hour soak | All 38 CI/Gate cases green; M1–M5 budgets & `< 6 GB` RAM met; agent player plays `--lab machines` clean with zero open issues |
+| **1e.1: Storage & DC upgrades** | `kn-storage` (2-RC Thevenin, KiBaM lead-acid, Li-ion BMS/runaway, supercaps, NASA SP-106 tank slosh) + `kn-net-dc` ZOH RL / series-shunt DC / alternator | `DC-06..08`, `ST-01..06`, `EM-01` passing; M5 within budget; 1-vs-10-thread hash identical |
+| **1e.2: AC machines & drives** | `kn-electric-machine` + `kn-net-ac` (Steinmetz + sequence induction, DOL/star–delta/soft-start/VFD, multi-reactance sync gen + COI `ω_ref` + AVR + synchroscope, PMSM + FOC inverter, IEC 60034 thermal) | `AC-04..09`, `THM-04`, `EM-02..05` passing; M2 (10,000 motors) & M3 (20 gensets) within budget |
+| **1e.3: Drivetrain core** | `kn-drivetrain` (active-set clutches, Kotwicki converters, 4 gearbox families incl. 18F/6R tractor powershift, CVT/power-split, torsional shafts/U-joints, diffs, PTOs) + `ExternalRow::Bounded`/`Unilateral` hooks in `kn-constraint` | `MECH-03`, `MECH-07`, `DT-01..07` passing; zero clutch chatter at 240 Hz |
+| **1e.4: Combustion engines** | `kn-engine` (MVEM air/turbo/EGR/intercooler, fuel/governor, combustion/knock/Woschni, Chen–Flynn, crank-angle pulse kernel, smoke & DPF/SCR, cooling/oil coupling, mounts) | `MECH-05`, `MECH-06`, `ENG-01..06` passing; M1 (1,000 engines) within budget |
+| **1e.5: Integration, Lab & Stress Gate** | `kn-couple-machines`, `kn-lab-machines` (`--lab machines` Benches 1–6), `kn-stress` M1–M5 (1×–8×), fuzzer + 4-hour soak | All 38 CI/Gate cases green; M1–M5 budgets & `< 6 GB` RAM met; agent player plays `--lab machines` clean with zero open issues |
 
 ---
 
@@ -285,6 +282,8 @@ offline tools (`ngspice`, MSL 4.x + Rumoca/SciPy — zero golden traces, `CLAUDE
    `V` at fixed slip `s` so each AC step converges in **1 linear solve** (zero Newton iterations!).
 
 ### 9.2 Open questions (technical ones decided 2026-12-11; one for the owner)
+
+**Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 
 Questions 1, 2, 3 and 5 are engineering choices and are taken as recommended: (1) `ExternalRow` lands once in the
 physics core as the shared seam for brakes, stiction, clutches, synchros, limited-slip differentials and freewheels,

@@ -183,9 +183,7 @@ alone (`docs/decisions.md` #9). Only the game crates see both the simulation sna
 ```text
 # Additions to crates/kn-guard/layers.txt
 group sound uses foundation
-group game uses foundation physics networks couple stress sound bevy        (adds `sound`)
-group app uses foundation physics networks couple stress sound game bevy    (adds `sound`)
-group tool uses foundation sound                                            (adds `sound`)
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 # crate                GROUP   RANK
 kn-dsp                 sound   10
@@ -199,7 +197,7 @@ kn-sound-mix           sound   13
 kn-sound               sound   14
 kn-audio-host          game    30
 kn-lab-sound           game    32
-kn-listen              tool    40
+kn-listen              tool    39      # below kn-play (40), which uses it (sound-runtime.md §5)
 ```
 
 | Crate | Purpose | Feature folders |
@@ -293,6 +291,8 @@ Sound is not part of the simulation core (`PLAN.md` §17.6) and starts after the
 10. **No golden audio files in tests** (R7): tests check hand-calculated properties and determinism by rendering twice.
 
 ### 9.2 Owner decisions
+
+**Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 
 Questions 4 to 8 are small and are taken as recommended until the owner says otherwise (generic birds first; real
 loudness fatigue tamed by ear comfort, no tinnitus; no `unsafe` macOS audio crate now; no human voices until gameplay

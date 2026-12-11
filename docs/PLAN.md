@@ -2047,3 +2047,32 @@ about this. No normal player wants to read datasheets; they want to have fun pla
 - **Phase 2:** datasheet-driven parameters in the parts standard; schematic views and instruments with the builder.
 - **Phase 3:** the workshop bench and data export with the vertical slice.
 - **Phase 6:** lessons and explain mode with the career.
+
+---
+
+## 25. The owner's answers to the design questions (owner, 2026-12-11)
+
+The designs in `docs/design/` raised gameplay and direction questions. The owner answered them on 2026-12-11; anything
+not listed was taken as each design recommended, and the owner may override it.
+
+| Topic | Decision |
+|---|---|
+| Engine | Stay on Bevy, with checkpoints: the first measurement, the Phase 2 gate, a lighting test, the Phase 3 gate. A time-boxed Unreal test only if the owner rejects the Phase 3 look after one round of fixes |
+| Look | Photographic realism: natural light, real materials, restrained grading |
+| Reference games for beauty shots | Red Dead Redemption 2, Death Stranding 2, Microsoft Flight Simulator 2024, Forza Horizon 5 (compared for quality only; nothing is copied) |
+| Flow view | The vehicle turns to clear frosted glass; a dark smoked look is a setting |
+| Region | Feels like Atlantic Europe (a Brittany, Normandy or Galicia coast) with an Alpine-like range inland |
+| Map shape | **One large island**: the sea is the natural edge (this refines 12.4's "a coast with islands") |
+| Traffic | Right-hand; metric units and European pictogram signs; present day |
+| Settlements | One city, six towns, about twenty villages |
+| Storms | A realistic coastal climate: about one or two gales a month, mostly in winter |
+| Year | A short year, adjustable (for example 28 game days a season), with days at real length |
+| Career weather | From the world's seed, with an optional "mild weather" cap for new players |
+| Lightning | Real: tall metal, cranes and trees are struck first; a strike near a player on foot knocks them out and they recover at base; steel cabs are safe |
+| Accidents on foot | Light falls: tumble and get up. Severe accidents (a big fall, crushed under an unchocked jack, drowning): wake at the clinic with a small fee and lost time; can be switched off in sandbox |
+| Climbing | A forgiving grip assist on by default, which can be switched off; real step heights and ladders still required |
+| Music | **Dramatic music in the mood of the first game's genre, plus an ambient adaptive score in the world**: an original commissioned score for menus, big jobs and storms, and a quiet adaptive layer in the world. Clean room: no themes, samples or tracks from any other game |
+| Machine loudness | Real relative levels, with an "ear comfort" setting on by default |
+| Catastrophic failures and wear | Real by default with clear warnings, at real rates (12.1, 12.3) |
+| Camera on foot | First person, as 12.3 already decides |
+

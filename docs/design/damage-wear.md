@@ -1,7 +1,7 @@
 # Damage and wear simulation design
 
 Master architecture and cross-cutting specification for Kinetic's structural failure, impacts and crashes, wear,
-corrosion, weathering, physical faults and workshop repair core (Phase 1f, step 6 of `PLAN.md` §17.7; plan sections
+corrosion, weathering, physical faults and workshop repair core (Phase 1g, step 6 of `PLAN.md` §17.7; plan sections
 5.3a, 5.3b, 12.1, 12.3, 15.2, 16.2, 17.1a, 17.6, 17.6a, 18.1a, 21, 22, 23 and 24).
 
 To keep every design document focused and well under 900 lines, the three domain physics specifications live alongside
@@ -183,7 +183,7 @@ measured in release mode on the Apple M4 Mac mini (10 cores, 16 GB RAM, 60 fps =
 | **DW3** | **Crane Fatiguing Over 1 Simulated Year (Accelerated Time)** | 20 all-terrain cranes & 20 excavators (16,000 active structural/weld/bolt hot-spots + 2,400 ISO 281 bearings + 800 hydraulic hoses/filters) run through **1 full simulated year** of lift/dig duty cycles (accelerated duty replay + periodic 24 h / 30-day calendar time skips with coastal C4/C5 corrosion) | Streaming 4-point ASTM E1049 rainflow counting throughput, Miner $D$ crack growth ($0.75 \to 1.0$) & boom fracture, ISO 281 bearing spalling/seizure, filter clogging/bypass cascade, exact calendar corrosion time-skip parity |
 | **DW4** | **100-Vehicle Fleet Wear, Leaks & Faults** | 100 working vehicles (400 brakes fading on downhill descent, 100 clutches slipping, 600 bearings, 400 filters clogging, 8,500 hoses ageing/weeping, 12,800 cables thermally ageing) coupled live to `kn-physics` & `kn-net-*` | 1 Hz wear commit throughput, dynamic `kn-net-fluid` leak orifices & bypasses, `kn-net-dc/ac` insulation/contact degradation without topology refactor hitches |
 | **DW5** | **Industrial Fire & Structural Softening Cascade** | 10 burning fuel/oil pools + 2 Li-ion thermal-runaway battery racks beneath loaded steel frames, pressurised hydraulic lines and CO₂/foam suppression systems in gusty wind | `kn-fire` Babrauskas HRR, `kn-net-heat` coupling, EN 1993-1-2 high-temperature steel yield collapse, hose thermal burst, extinguisher suppression |
-| **DW6** | **Everything-at-Once Damage & Wear** | 25 collapsing/crashing vehicles (16 LOD0) + 1× 25,000-part collapsing structure + 20 fatiguing cranes/excavators + 50 wearing fleet machines + 4 active fires, coupled to `kn-physics`, `kn-net`, `kn-terrain` & `kn-hydro` | Full multi-domain Phase 1f core integration at 240 Hz under simultaneous fracture, crush, wear and fire |
+| **DW6** | **Everything-at-Once Damage & Wear** | 25 collapsing/crashing vehicles (16 LOD0) + 1× 25,000-part collapsing structure + 20 fatiguing cranes/excavators + 50 wearing fleet machines + 4 active fires, coupled to `kn-physics`, `kn-net`, `kn-terrain` & `kn-hydro` | Full multi-domain Phase 1g core integration at 240 Hz under simultaneous fracture, crush, wear and fire |
 
 ### 5.2 Per-frame CPU budgets (at 1×), 1×–8× scaling and peak memory
 
@@ -264,15 +264,12 @@ curves. GPL tools (CalculiX, Code_Aster, etc.) are strictly excluded.
 
 Following `PLAN.md` §19.2 and `decisions.md` §9 (deep crates, feature folders, ≤ 800 lines/file, zero Bevy outside
 `game`/`app`), damage and wear form a clean Layer-2 group `damage` alongside `terrain`, `traction`, `machines` and
-`fluid`, meeting `physics` and `networks` strictly in `group couple`:
+`airwater`, meeting `physics` and `networks` strictly in `group couple`:
 
 ```text
 # Additions to crates/kn-guard/layers.txt
 group damage uses foundation physics
-group couple uses foundation physics networks terrain traction machines fluid damage
-group stress uses foundation physics networks terrain traction machines fluid damage couple
-group game uses foundation physics networks terrain traction machines fluid damage couple stress bevy
-group app uses foundation physics networks terrain traction machines fluid damage couple stress game bevy
+# couple, stress, game, app and tool: one set of group lines for every design, in consistency.md §1.2
 
 # crate                GROUP      RANK
 # (existing: kn-structure physics 11)
@@ -282,7 +279,7 @@ kn-wear                damage     12
 kn-corrosion           damage     12
 kn-fire                damage     12
 kn-fault               damage     13
-kn-couple-damage       couple     20
+kn-couple-damage       couple     21
 kn-lab-damage          game       32
 ```
 
@@ -294,8 +291,8 @@ kn-lab-damage          game       32
   fatigue, or fire!
 - `kn-fault` (rank 13) aggregates the unified zero-health-bar physical fault/inspection/Quick-Service ledger across the
   rank-12 crates.
-- `kn-couple-damage` (rank 20) is the sole crate joining `damage` to `kn-physics`, `kn-net-*`, `kn-terrain-contact`,
-  `kn-tyre`/`kn-track`, `kn-machines` and `kn-flood`.
+- `kn-couple-damage` (rank 21, above `kn-couple`) is the sole crate joining `damage` to `kn-physics`, `kn-net-*`, `kn-terrain-contact`,
+  `kn-tyre`/`kn-track`, the machines crates (`kn-engine`, `kn-electric-machine`, `kn-drivetrain`, `kn-storage`) and `kn-flood`.
 
 | Crate | Responsibility | Feature folders (≤ 800 lines/file) |
 | --- | --- | --- |
@@ -332,17 +329,17 @@ kn-lab-damage          game       32
    year fatigue, 100-vehicle fleet wear, fire cascade, and Everything-at-Once at `1×..8×` with F3 budgets and 1-vs-10-thread
    determinism check.
 
-### 8.3 Phased implementation plan (inside Phase 1f)
+### 8.3 Phased implementation plan (inside Phase 1g)
 
 Each sub-step lands with its CI validation cases green and zero open bugs before the next begins (`PLAN.md` R19):
 
 | Step | Crates & hooks | Exit criteria |
 | --- | --- | --- |
-| **1f.1 — Structure, joints, buckling & hitch-free re-split** | `kn-structure` extensions, `World::set_joint_rest_offset` / `set_joint_clearance` | `STR-01..05`, `STR-08..09` green; Scene I 100k-part break re-splits `< 0.5 ms` with exact momentum/mass conservation |
-| **1f.2 — Fatigue & accelerated time** | `kn-fatigue` (S–N, Goodman, ASTM E1049 streaming rainflow, crack growth) | `STR-06..07`, `STR-10` green; 1-year crane fatigue bench deterministic 1 vs 10 threads `< 12 s` headless |
-| **1f.3 — Impacts, crush, `DeformCage`, glazing & fire** | `kn-impact`, `kn-fire`, `ExternalRow::Crush`, `update_sub_collider` | `IMP-01..07` green; 56 km/h rigid barrier crash conserves energy `< 1%`, co-deforms collider, punctures radiator & blows fuse |
-| **1f.4 — Wear, corrosion, faults & workshop repair** | `kn-wear`, `kn-corrosion`, `kn-fault`, `kn-couple-damage` | `WR-01..13` green; time-skip parity `< 0.1%`; zero hidden health bars; Quick Service leaves unrelated crash dents intact |
-| **1f.5 — Lab, monster scenes & stress gate** | `kn-lab-damage`, `kn-stress` scenes DW1–DW6 | DW1–DW6 meet 1× budgets & linear 8× scaling under 6 GB RAM; 1-vs-10-thread & save/restore hashes bit-identical; 4-hour DW6 soak clean; agent player passes all 6 lab benches |
+| **1g.1 — Structure, joints, buckling & hitch-free re-split** | `kn-structure` extensions, `World::set_joint_rest_offset` / `set_joint_clearance` | `STR-01..05`, `STR-08..09` green; Scene I 100k-part break re-splits `< 0.5 ms` with exact momentum/mass conservation |
+| **1g.2 — Fatigue & accelerated time** | `kn-fatigue` (S–N, Goodman, ASTM E1049 streaming rainflow, crack growth) | `STR-06..07`, `STR-10` green; 1-year crane fatigue bench deterministic 1 vs 10 threads `< 12 s` headless |
+| **1g.3 — Impacts, crush, `DeformCage`, glazing & fire** | `kn-impact`, `kn-fire`, `ExternalRow::Crush`, `update_sub_collider` | `IMP-01..07` green; 56 km/h rigid barrier crash conserves energy `< 1%`, co-deforms collider, punctures radiator & blows fuse |
+| **1g.4 — Wear, corrosion, faults & workshop repair** | `kn-wear`, `kn-corrosion`, `kn-fault`, `kn-couple-damage` | `WR-01..13` green; time-skip parity `< 0.1%`; zero hidden health bars; Quick Service leaves unrelated crash dents intact |
+| **1g.5 — Lab, monster scenes & stress gate** | `kn-lab-damage`, `kn-stress` scenes DW1–DW6 | DW1–DW6 meet 1× budgets & linear 8× scaling under 6 GB RAM; 1-vs-10-thread & save/restore hashes bit-identical; 4-hour DW6 soak clean; agent player passes all 6 lab benches |
 
 ---
 
@@ -387,6 +384,8 @@ These six engineering decisions are settled here without troubling the owner:
    warnings in the engineering layer!
 
 ### 9.3 Open questions for the owner (genuine gameplay & tuning decisions)
+
+**Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 
 These five questions materially affect gameplay feel and harshness and are for the owner to decide:
 
