@@ -111,6 +111,21 @@ fn a_diode_drops_its_shockley_voltage_and_blocks_reversed() {
     assert!(i.abs() < 1e-9 + 13e-12, "reverse current {i} A");
 }
 
+/// A nonlinear network solved again from its own answer (no commit between, so no element's state moved) converges
+/// at the first stamp: Newton's step from there is within tolerance, which the factorisation already made shows, so
+/// no second stamp is spent confirming it.
+#[test]
+fn a_network_solved_from_its_own_answer_converges_at_once() {
+    let mut net = Network::<f64>::default();
+    let (pos, mid) = (net.node(Domain::Electric), net.node(Domain::Electric));
+    net.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(0.01), Coulombs::from_amp_hours(600.0)));
+    net.add(Resistor::new(pos, mid, Ohms::new(10.0)));
+    net.add(Diode::rectifier(mid, Node::REFERENCE));
+    assert!(net.solve(DT).unwrap().converged);
+    let again = net.solve(DT).unwrap();
+    assert!(again.converged && again.iterations == 1, "{again:?}");
+}
+
 /// An automotive relay (85 Ω, 0.2 H coil, `τ = L/R` = 2.353 ms; pull-in 75 % of 141.2 mA = 105.9 mA, 5 ms to
 /// operate) switched on across a 12.72 V battery (10 mΩ) at 240 steps a second (validation case DC-05). By hand, the
 /// coil settles towards `12.72 / (85 + 0.01)` = 149.63 mA and after one step carries `E (1 − e) / R / (1 + r (1 − e)

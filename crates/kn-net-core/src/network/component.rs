@@ -200,29 +200,26 @@ impl<S: Scalar> Component<S> {
         }
         // The last point stepped from, the step, and the residual there.
         let mut last: Option<(Vec<S>, Vec<S>, f64)> = None;
-        let mut small = false;
         for it in 1..=around.max_iterations {
             report.iterations = it;
             let (mut step, r) = self.evaluate(lu, last.as_ref(), around);
             report.residual = r;
-            // The point the last step reached is within tolerance and the step was small: converged there.
-            if small && r <= 1.0 {
-                report.converged = true;
-                self.residual_here = Some(r);
-                // The ports' lines are solved with the factorised Jacobian (`linearise_ports`): this one, at the
-                // answer itself.
-                if self.ports {
-                    lu.factor()?;
-                }
-                return Ok(());
-            }
             lu.factor()?;
             lu.solve(&mut step);
-            small = step
+            let small = step
                 .iter()
                 .zip(self.x.iter().skip(1))
                 .zip(self.domains.iter().skip(1))
                 .all(|((&s, &x), d)| s.magnitude() <= d.potential_tolerance() + 1e-9 * (x + s).magnitude());
+            // Converged here: every node's law holds within tolerance, and Newton's step from here, found with the
+            // factorisation just made, moves no node beyond it. Confirming it by a stamp after taking that step
+            // cost one more evaluation of every element each solve, a quarter of a hydraulic step's. The ports'
+            // lines are solved with this Jacobian, at the answer itself (`linearise_ports`).
+            if small && r <= 1.0 {
+                report.converged = true;
+                self.residual_here = Some(r);
+                return Ok(());
+            }
             let from = self.x.clone();
             for (xi, &s) in self.x.iter_mut().skip(1).zip(&step) {
                 *xi += s;
