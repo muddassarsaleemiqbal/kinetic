@@ -323,6 +323,13 @@ standard's definition, or a bit-identical reference; none records a golden trace
 
 ### 11.2 Owner decisions
 
+Taken as recommended until the owner says otherwise (2026-12-11): (1) a ladder diagram editor after the node editor;
+(2) programs in imported vehicles run automatically, sandboxed and capped, with a notice and a per-vehicle off switch;
+(3) the machine library and example programs are MIT OR Apache-2.0 like the rest of the code, so makers can reuse them;
+(4) a read-only, opt-in data export for makers after Phase 3, with no hardware-in-the-loop yet. The original questions
+follow.
+
+
 1. **A ladder diagram editor?** Control panels built from contactors and relays are part of the game's heart (plan
    §23.1), and electricians think in ladder diagrams (IEC 61131-3 LD).
    - (a) No; the node editor is enough.
