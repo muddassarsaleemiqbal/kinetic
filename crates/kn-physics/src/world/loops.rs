@@ -50,6 +50,11 @@ impl World {
             .zip(shares)
             .filter(|(j, _)| j.place == JointPlace::Loop)
             .map(|(j, share)| {
+                // A loop between links already one rigid body holds identically: it carries nothing and swings
+                // nothing (a welded lattice's 240 loop welds walked their paths to the root every step, 0.23 ms).
+                if self.rigidly_joined(j.parent, j.child) {
+                    return (0.0, [None, None]);
+                }
                 let paths = self.loop_paths(j);
                 let actuator = paths
                     .iter()
@@ -103,6 +108,17 @@ impl World {
                 weight * mass / f64::from(u32::try_from(count.max(1)).unwrap_or(u32::MAX))
             })
             .collect()
+    }
+
+    /// Whether bodies `a` and `b` are already one rigid body (`kn-articulation`, `Tree::rigidly_joined`).
+    pub(crate) fn rigidly_joined(&self, a: usize, b: usize) -> bool {
+        let place = |body: usize| match self.bodies.get(body).map(|x| x.place) {
+            Some(Place::Link { tree, link }) => Some((tree, link)),
+            _ => None,
+        };
+        let (Some((ta, la)), Some((tb, lb))) = (place(a), place(b)) else { return false };
+        let (Some(t), Some(u)) = (self.trees.get(ta), self.trees.get(tb)) else { return false };
+        t.rigidly_joined((ta, la), u, (tb, lb))
     }
 
     /// The links from `body`'s up to its tree's root, each with its lever across its joint's axis (zero for a

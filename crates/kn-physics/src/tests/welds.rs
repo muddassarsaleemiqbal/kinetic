@@ -6,11 +6,14 @@ use kn_math::{DQuat, DVec3};
 use super::joint_here;
 use crate::{BodyDesc, BodyId, JointId, JointKind, Material, Pose, Shape, World};
 
+/// A batten, its grafting weld, its loop weld, and the chord member that loop weld joins it to.
+type Batten = (BodyId, JointId, JointId, BodyId);
+
 /// A two-bay box lattice (four chords of two members, a batten across each face at each bay's far end, and a
 /// diagonal across each face), welded at its nodes to a 0.5 t steel head hinged about z to a fixed post. Returns the
 /// world, the head, every member, and each batten with its two welds (the first grafts it to its tree, the second
 /// closes a loop) and the chord the second joins it to.
-fn lattice() -> (World, BodyId, Vec<BodyId>, Vec<(BodyId, JointId, JointId, BodyId)>) {
+fn lattice() -> (World, BodyId, Vec<BodyId>, Vec<Batten>) {
     let mut w = World::default();
     let post =
         w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.4)), Material::STEEL, Pose::at(DVec3::Y * 5.0)));
@@ -49,17 +52,17 @@ fn lattice() -> (World, BodyId, Vec<BodyId>, Vec<(BodyId, JointId, JointId, Body
         }
     }
     let mut battens = Vec::new();
-    for i in 0..2_usize {
-        let far = u32::try_from(i + 1).unwrap();
+    for (i, far) in (0..2_usize).zip(1_u32..) {
         for c in 0..4 {
             let c2 = (c + 1) % 4;
+            let (here, there) = (chords[c][i], chords[c2][i]);
             let batten = member(&mut w, node(far, c), node(far, c2), 0.03);
-            let first = weld(&mut w, chords[c][i], batten, node(far, c));
-            let second = weld(&mut w, chords[c2][i], batten, node(far, c2));
-            battens.push((batten, first, second, chords[c2][i]));
+            let first = weld(&mut w, here, batten, node(far, c));
+            let second = weld(&mut w, there, batten, node(far, c2));
+            battens.push((batten, first, second, there));
             let diagonal = member(&mut w, node(far - 1, c), node(far, c2), 0.03);
-            weld(&mut w, chords[c][i], diagonal, node(far - 1, c));
-            weld(&mut w, chords[c2][i], diagonal, node(far, c2));
+            weld(&mut w, here, diagonal, node(far - 1, c));
+            weld(&mut w, there, diagonal, node(far, c2));
         }
     }
     (w, head, members, battens)

@@ -33,4 +33,4 @@ pub use response::Source;
 pub use rest::{SLEEP_SPEED, sleep, speed};
 pub use rigid::{FreeMotion, Rigid, free_motion};
 pub use stiff::{MAX_TURN, own_inertia};
-pub use tree::{Held, JointPos, Link, LinkDynamics, Parent, RootStage, Stage, Tree, world_inertia};
+pub use tree::{Held, JointPos, Link, LinkDynamics, Parent, RigidPart, RootStage, Stage, Tree, world_inertia};

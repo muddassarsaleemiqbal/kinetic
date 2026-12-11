@@ -151,11 +151,7 @@ impl Scene<'_> {
         };
         let (Some((ta, la)), Some((tb, lb))) = (place(a), place(b)) else { return false };
         let (Some(t), Some(u)) = (self.trees.get(ta), self.trees.get(tb)) else { return false };
-        match (rigid_root(t, la), rigid_root(u, lb)) {
-            (Rigid::World, Rigid::World) => true,
-            (Rigid::Link(x), Rigid::Link(y)) => ta == tb && x == y,
-            _ => false,
-        }
+        t.rigidly_joined((ta, la), u, (tb, lb))
     }
 
     /// Every row for this substep, warm-started from the kept impulses, each island's into its own buffer
@@ -415,27 +411,4 @@ pub(crate) fn row_trees(row: &Row) -> [Option<usize>; 3] {
 /// The rotation vector taking frame a to frame b (world axes), small-angle exact.
 pub(super) fn rotation_error(a: DQuat, b: DQuat) -> DVec3 {
     kn_math::rotation_vector(b * a.inverse())
-}
-
-/// What a link is rigidly part of.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Rigid {
-    /// The world: a fixed joint from it to the tree's root, and only fixed joints up from the link.
-    World,
-    /// The tree's link at the top of its rigid part: the first up its path joined to its parent by anything but a
-    /// fixed joint, or a free root.
-    Link(usize),
-}
-
-/// What `link` is rigidly part of (see [`Rigid`]).
-fn rigid_root(tree: &kn_articulation::Tree, mut link: usize) -> Rigid {
-    for _ in 0..tree.links.len() {
-        let Some(l) = tree.links.get(link) else { break };
-        match (l.parent, l.joint) {
-            (kn_articulation::Parent::Link(p), Some((_, d))) if d.kind == JointKind::Fixed => link = p,
-            (kn_articulation::Parent::World(_), Some((_, d))) if d.kind == JointKind::Fixed => return Rigid::World,
-            _ => break,
-        }
-    }
-    Rigid::Link(link)
 }

@@ -256,7 +256,43 @@ pub struct RootStage {
     pub w_free: DVec3,
 }
 
+/// What a link is rigidly part of: only fixed joints between them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RigidPart {
+    /// The world: a fixed joint from it to the tree's root, and only fixed joints up from the link.
+    World,
+    /// The tree's link at the top of the link's rigid part: the first up its path joined to its parent by anything
+    /// but a fixed joint, or a free root.
+    Link(usize),
+}
+
 impl Tree {
+    /// What `link` is rigidly part of (see [`RigidPart`]): a welded lattice's members are all one rigid part with the
+    /// link they are welded to.
+    #[must_use]
+    pub fn rigid_part(&self, mut link: usize) -> RigidPart {
+        for _ in 0..self.links.len() {
+            let Some(l) = self.links.get(link) else { break };
+            match (l.parent, l.joint) {
+                (Parent::Link(p), Some((_, d))) if d.kind == crate::JointKind::Fixed => link = p,
+                (Parent::World(_), Some((_, d))) if d.kind == crate::JointKind::Fixed => return RigidPart::World,
+                _ => break,
+            }
+        }
+        RigidPart::Link(link)
+    }
+
+    /// Whether `a` of this tree and `b` of `other` (tree `ta` and `tb`) are one rigid body: one rigid part of one
+    /// tree, or each fixed rigidly to the world. A loop joint between them holds identically.
+    #[must_use]
+    pub fn rigidly_joined(&self, (ta, a): (usize, usize), other: &Self, (tb, b): (usize, usize)) -> bool {
+        match (self.rigid_part(a), other.rigid_part(b)) {
+            (RigidPart::World, RigidPart::World) => true,
+            (RigidPart::Link(x), RigidPart::Link(y)) => ta == tb && x == y,
+            _ => false,
+        }
+    }
+
     /// A one-link tree for a lone body.
     pub fn single(body: usize, pose: Pose, mass: f64, inertia: DVec3, w: DVec3, v: DVec3) -> Self {
         let link = Link {
