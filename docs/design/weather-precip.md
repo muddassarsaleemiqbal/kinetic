@@ -60,7 +60,14 @@ Consistent with the confirmed ownership split ([`air-water.md` §3.1](air-water.
 - **Weather → Terrain (`1 Hz`):** `kn-weather-surface` feeds `(R_eff, S_eff, T_ground, E_evap, melt_rate, freeze_thaw_flag)`
   into `kn-terrain`'s 1 Hz moisture & frost tick (`terrain.md` §3.6). Excess rain above soil saturated hydraulic
   conductivity $K_{\text{sat}}$ accumulates in fine-patch `puddle_depth_mm: u8` (`0–255 mm`), concentrating preferentially
-  in depressed ruts and dug trenches via a 1-step downhill redistribution pass!
+  in depressed ruts and dug trenches via a 1-step downhill redistribution pass on **dormant** patches.
+- **Run-time run-off and erosion on active patches** (pre-validation 2026-12-12): around active digs and the player
+  (about 50 × 50 m), the water is moved instead by `kn-water-surface`'s `runoff/` solver at 30 Hz on the terrain's
+  0.125 m grid (local-inertial shallow water with a Froude limiter, WEPP rill erosion, exact ledgers;
+  `air-water-hydro.md` §2.4), so rain carves creeks through dug ground and undercuts banks. Weather passes it rain and
+  evaporation; the `u8` puddle becomes a cache for tyres there, and water deeper than 255 mm in a pit is a level pool,
+  which lifts the cap. The catchment Nash hydrographs below deliver run-on at the active region's edges. Time skips
+  carve no new creeks (the parent agent's default, the owner's to confirm; `terrain.md` §10.2 Q7).
 - **Shallow rut healing by weather (owner decision, `terrain.md` §10.2 Q5):** Whenever rainfall exceeds $2\text{ mm/h}$ or
   a surface cell crosses a freeze–thaw transition ($T_s$ crossing $0\,^\circ\text{C}$), `kn-weather-surface` emits a
   scalar `weather_heal_flux` to `kn-terrain`, driving slow mass-conserving neighbourhood diffusion on unpaved ruts
@@ -212,7 +219,7 @@ Weather **drives** existing domain solvers through clean typed inputs — never 
 | **Hydraulics & pneumatics (`kn-net-fluid`, its hydraulic and pneumatic domains)** | `T_air`, `RH`, `G_POA` | Cold $-15\,^\circ\text{C}$ ISO VG 46 hydraulic oil spikes Walther viscosity (sluggish actuators, suction cavitation until warmed); hot $+38\,^\circ\text{C}$ summer work pushes oil past $85\,^\circ\text{C}$ (viscosity drop → internal pump slip & seal wear if cooler fouled); humid air multiplies compressed-air receiver condensate (`PNE-05`) which freezes in undrained air-brake lines below $0\,^\circ\text{C}$ (`PLAN.md` §23.1)! |
 | **Electrical insulation (`kn-net-dc`, `kn-net-ac`)** (`PLAN.md` §17.6a) | `h_w` on exposed parts, IP rating (`electrical_enclosure`), lightning surges | Rain hitting open `distribution_box` (missing lid) or `< IP54` connectors adds moisture leakage conductance $G_{\text{leak}}(h_w, \text{salt})$ to chassis/earth (triggering 30 mA RCD trips on wet sites, misfiring wet spark leads); lightning injects real surge/flashover faults into `kn-net-ac`. |
 | **Aircraft & rotors (`kn-atmo`, `kn-aero-*`)** (`air-water-aero.md` §2.6) | `v_10`, gusts, `LWC`, `MVD`, `T`, `p`, `RH`, `visibility` | Density altitude degrades climb & hover ceiling; supercooled `LWC`/`MVD` accretes ice on wings, rotors, carburettors and unheated `sensor_air_data` pitot tubes (degrading $C_{l,\max}$, raising drag, jamming airspeed until pitot heat / de-ice boots engage); low ceiling & fog enforce IMC / `airfield_lighting` approach! |
-| **Cranes & tall builds (`kn-aero-surface`, `sensor_air_data`)** | Height-scaled log ABL wind (`kn-atmo`), spatially varying `1 − cos` gusts, glaze ice | Real wind pressure $q = \frac{1}{2}\rho v(z)^2$ acts on boom lattice & slung load sail area (tilting load, loading slew drive & outriggers). Boom-tip **`sensor_air_data` (cup anemometer + wind vane)** reads true local gust speed to the cab LMI display against **ISO 4302 / EN 13000** wind limits (in-service warning at $9.8\text{ m/s}$ / $20\text{ m/s}$ max stow; large sail-area lifts derated proportionally to projected area $A_w$ per EN 13000 §4.2.2!). |
+| **Cranes & tall builds (`kn-aero-surface`, `sensor_air_data`)** | Height-scaled log ABL wind (`kn-atmo`), spatially varying `1 − cos` gusts, glaze ice | Real wind pressure $q = \frac{1}{2}\rho v(z)^2$ acts on boom lattice (by ISO 4302 section solidity and shielding at ≤ 12 wind stations, `air-water-aero.md` §1.1, never a wind query per member: that costs 0.09–0.21 ms of wall time per crane) & slung load sail area (tilting load, loading slew drive & outriggers). Boom-tip **`sensor_air_data` (cup anemometer + wind vane)** reads true local gust speed to the cab LMI display against **ISO 4302 / EN 13000** wind limits (in-service warning at $9.8\text{ m/s}$ / $20\text{ m/s}$ max stow; large sail-area lifts derated proportionally to projected area $A_w$ per EN 13000 §4.2.2!). |
 | **Visibility, glazing, wipers & lamps** (`body.md`, `lighting.md`) | `R_eff`, `PrecipKind`, `visibility_m`, `fog_lwc`, `ṁ_frost` | Each `glazing` panel tracks droplet/snow/frost accumulation $d_{\text{glass}}$ from $\mathbf{v}_{\text{rel}} \cdot \hat{\mathbf{n}}$; `wiper_system` motor torque fights wet vs dry glass friction and stalls if frozen in glaze ice; `washer_system` freezes if filled with plain water below $0\,^\circ\text{C}$; `lamp` high beams scatter back in dense fog (Koschmieder glare), favouring low/fog beams (UN ECE R19); cold LED `lamp` lenses accumulate snow unless the `heated lens` option is fitted (`lighting.md`). |
 | **Corrosion & weathering** ([`damage-wear.md`](damage-wear.md) / `damage-wear*.md`) | Wetness duration, coastal sea-spray salinity flux ($\propto u_{10}^3 \exp(-d_{\text{coast}}/5\text{ km})$), UV irradiance, freeze-thaw count | Drives steel rusting, paint chalking, rubber ozone cracking and seized fasteners in the damage-and-wear subsystem (referenced cleanly by interface; not duplicated here). |
 | **Workers' comfort (future Phase 1i / 6)** | `T_air`, `RH`, `u_2`, `G_POA`, cab HVAC `T_cab` | Exposes **Wind Chill** (Osczevski & Bluestein 2005, WMO/NWS: $T_{\text{wc}} = 13.12 + 0.6215 T_c - 11.37 V_{\text{km/h}}^{0.16} + 0.3965 T_c V_{\text{km/h}}^{0.16}$) and **WBGT** (ISO 7243 heat stress) for future on-foot/cab comfort cues and HVAC effectiveness — remembering `PLAN.md` §12.3 ("No hunger or thirst"). |
@@ -253,7 +260,7 @@ pub struct LightningStrikeEvent {
 
 | Component | Update cadence | Cost (M4, 10 threads) | RAM |
 | --- | --- | --- | --- |
-| $256 \times 256$ `SurfaceWeatherCell` (wet/evap/snow/ice) | `1 Hz` (parallel chunks) | **`~0.05 ms`** | `1.0 MB` |
+| $256 \times 256$ `SurfaceWeatherCell` (wet/evap/snow/ice) | `1 Hz` of simulated time, spread over the 240 steps in a fixed row schedule (`weather.md` §5.2) | part of the 26–78 ms of work a second the three grids cost (estimate, pre-validation 2026-12-12; the first `~0.05 ms` was about 1 ns a cell) | `1.0 MB` |
 | Catchment Nash unit hydrographs (`≤ 64` basins) | `1/60 Hz` | `< 0.002 ms` | `16 KB` |
 | `LightningTarget` spatial hash (`≤ 65,536` poles/lines/masts/cranes) | Lazy on edit/move; query on flash | `< 0.03 ms` per flash | `2.0 MB` |
 | Vehicle/part `SurfaceWetness` & `glazing` film (`≤ 2,048` vehicles) | `10 Hz` (every 24 steps) | `~0.04 ms` | `256 KB` |
@@ -280,7 +287,8 @@ Total `kn-weather-surface` + `kn-weather-lightning` RAM: **`≤ 3.3 MB`**.
 
 - **Zero-drainage depressions (potholes, trenches, underpasses):** Road slope $S$ clamps at $S_{\min} = 0.001$ in Gallaway;
   actual topographic pooling beyond $2\text{ mm}$ transfers directly into `kn-terrain` `puddle_depth_mm` (`0–255 mm`) or
-  `kn-water-surface` flood basins so underpasses can genuinely flood in cloudbursts!
+  `kn-water-surface` flood basins and level pools (`air-water-hydro.md` §2.4) so underpasses can genuinely flood in
+  cloudbursts!
 - **Lightning striking an open water body or aircraft in flight:** Over ocean/lakes, strike attaches to the tallest boat
   mast inside $r_s$ (or water surface, dissipating harmlessly with radius decay); an aircraft inside a high-CAPE storm
   core can take an in-flight triggered strike (Faraday skin conducts entry-to-exit, tripping sensitive avionics breakers
@@ -314,3 +322,14 @@ Total `kn-weather-surface` + `kn-weather-lightning` RAM: **`≤ 3.3 MB`**.
 - Pomeroy, J. W., & Gray, D. M. (1995). *Snowcover Accumulation, Relocation and Management*. NHRI Science Report No. 7.
 - Price, C., & Rind, D. (1992). A simple lightning parameterization for calculating global lightning distributions. *Journal of Geophysical Research*, 97(D9), 9919–9933.
 - Shuttleworth, W. J. (1993). Evaporation. In D. R. Maidment (Ed.), *Handbook of Hydrology* (ch. 4). McGraw-Hill.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, corrections 12, 22 and 23). Costs are that
+report's estimates; none is measured in the real core.
+- §1.2, §6.2: run-time run-off and erosion on active patches handed to `kn-water-surface` `runoff/`; level pools lift
+  the 255 mm cap in pits; skips carve no new creeks, the parent's default for the owner to confirm (correction 23).
+- §4: crane booms take wind by ISO 4302 section solidity at ≤ 12 stations (correction 12).
+- §5: the surface grid's cost is part of the spread 1 Hz tick, not 0.05 ms (correction 22).
