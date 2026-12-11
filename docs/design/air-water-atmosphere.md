@@ -425,7 +425,7 @@ All seven cases run in **CI** (`< 50 ms` total) against exact analytical or stan
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, correction 11). Costs are that report's
+Applied from `docs/research/prevalidate-air-water-weather.md` (§7.4, correction 11). Costs are that report's
 estimates from operation counts; none is measured in the real core.
 - §4: a frozen, advected von Kármán turbulence field replaces per-body Dryden as the default (a coherent gust is +12 %
   on a 60 m boom, and neighbours got unrelated gusts); Dryden stays an engineering option.

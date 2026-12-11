@@ -578,7 +578,7 @@ High-speed wings, tailplanes and spinning rotor blades create stiff aerodynamic 
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, corrections 3–10 and 12). Costs are that
+Applied from `docs/research/prevalidate-air-water-weather.md` (§7.4, corrections 3–10 and 12). Costs are that
 report's estimates; prototype results are against fine-step references of the same models; none is measured in the real
 core.
 - §6.1: the aerodynamic Jacobian split, symmetric positive part implicit, the rest explicit, so galloping, stall

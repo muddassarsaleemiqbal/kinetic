@@ -424,7 +424,7 @@ far below the 6 GB ceiling).
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-machines.md` (§6.4, corrections 12–14). Prototype figures are estimates
+Applied from `docs/research/prevalidate-machines.md` (§6.4, corrections 12–14). Prototype figures are estimates
 against fine-step references of the same models; none is measured in the real core.
 - §4.1: the "optional angular spring stiffness" deleted (`Drive` has none); synchronising torque explicit in `δ`,
   stable for realistic sets (`ω_n h` ≤ 0.45) (correction 12).

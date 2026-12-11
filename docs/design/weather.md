@@ -457,7 +457,7 @@ Domain-specific meteorological, solar, hydrological and electrical references ar
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, corrections 21 and 22, and the time-skip part of
+Applied from `docs/research/prevalidate-air-water-weather.md` (§7.4, corrections 21 and 22, and the time-skip part of
 23). Costs are that report's estimates from operation counts; none is measured in the real core.
 - §5.2, §6: the 1 Hz grid tick is 26–78 ms of work, spread over 240 steps in a fixed row schedule (correction 22).
 - §5.2, §9.2: time skips advance the driver and closed-form integrals, not full grids; W4 re-set (the first figures

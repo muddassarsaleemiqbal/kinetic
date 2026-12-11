@@ -640,7 +640,7 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, corrections 13–19 and 23–25). Costs are that
+Applied from `docs/research/prevalidate-air-water-weather.md` (§7.4, corrections 13–19 and 23–25). Costs are that
 report's estimates priced against the core's measured costs; prototype results are against closed forms or fine-step
 references; none is measured in the real core.
 - §1.2: the ocean needs 14 transforms at 40–160 µs each in deterministic scalar f64, 0.06–0.45 ms wall, not 0.07 ms;

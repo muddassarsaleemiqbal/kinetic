@@ -360,7 +360,7 @@ Carbody (root rigid body, 6 DOF)
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-tyres-tracks.md` (§6.4, corrections 22–24). Costs are the report's estimates
+Applied from `docs/research/prevalidate-tyres-tracks.md` (§6.4, corrections 22–24). Costs are the report's estimates
 against Spike R's measured row and body costs; none is measured in the real core.
 - §2.2: a wheelset costs 2.4–2.8 µs a step with its rows, not 0.08 µs a patch (correction 22).
 - §2.3: Polach as series creep rows, a pure damper going static at rest; the 0.20 m/s hand-off dropped (correction 23).

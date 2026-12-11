@@ -478,7 +478,7 @@ Cross-cutting solver and architecture references:
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, corrections 1, 2, 5, 20 and 21). Costs are
+Applied from `docs/research/prevalidate-air-water-weather.md` (§7.4, corrections 1, 2, 5, 20 and 21). Costs are
 that report's estimates priced against Spike R's and `kernels-and-fleets.md`'s measured core costs; none is measured in
 the real core.
 - §2.1: buoyancy is not stiff; the stiff terms are added mass above the body's own mass and the quadratic drag of

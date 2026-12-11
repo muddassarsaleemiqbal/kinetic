@@ -402,7 +402,7 @@ Every PTO branches off its exact physical shaft in the tree — zero implied pow
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-machines.md` (§6.4, corrections 9–11). The prototypes stepped the core's way
+Applied from `docs/research/prevalidate-machines.md` (§6.4, corrections 9–11). The prototypes stepped the core's way
 against fine references; figures are estimates, none measured in the real core.
 - §1.1: every rotating shaft a leaf axisymmetric hinge coupled only by rows, or the world's step splits up to 16×; shaft
   DOF cost restated from the measured per-link cost (correction 11).

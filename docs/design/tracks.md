@@ -45,7 +45,7 @@ pre-validation (`prevalidate-tyres-tracks.md` §2.7) found that this breaks the 
 | --- | --- | --- |
 | Bodies & rows per 20 t excavator (49 links × 2 sides) | 98 link bodies on pin joints closing 2 loops, track frames, 2 sprockets, 2 idlers (prismatic recoil), bottom and carrier rollers on revolute joints; link–roller, link–tooth, link–idler and link–ground contacts | Track frames, sprockets and idlers as bodies; rollers as `kn-track` spin states (a seized roller becomes a bounded drag row on the frame); 20–24 shoe slots on the ground run + analytical catenary top run |
 | Cost at 240 Hz | **Estimate ~0.4–1.0 ms a step, ~1.6–4 ms a frame a machine** (this file's estimate, not the report's): ~120 bodies at Spike R's measured ~2.8 µs a body a step, plus ~300 contact rows at its measured 318 ns a row a step, plus microsteps on light links under heavy tension (Spike R's geometric-stiffness bound, ~6 microsteps on such chains). The legacy measurement (5.6 ms a step for one 50-link chain, `decisions.md` #10; 48–72 ms a frame for two closed chains) was the row-by-row core; Spike R's Ω batching ran its 50-link whipping chain at 0.11 ms a step. **Measure in the stress bench (C2) before building.** | Estimate **35–64 µs a step** a machine lean (sprocket and idler as bodies, rollers as spin states, 26 rows: one normal row a station and three lumped tangential rows a track, §4.3), against the first figure of 29–32 µs, which left out the rows and running gear (`prevalidate-tyres-tracks.md` §1.2) |
-| Where used | The player's machine and up to about two others near the camera (fleet budget, §7) | Every other tracked machine |
+| Where used | The player's tracked machine, counted in the traction row of the shared frame (`consistency.md` §3.1); a second or third near the camera only when the budget manager has room (`lod.md` §2's LOD0 count, §7) | Every other tracked machine (LOD1) |
 | Physical fidelity | Ground pressure, catenary sag, polygonal action, tooth mesh, roller loads and de-tracking **emerge** from links on rollers; per-link Dahl–Janosi–Wong shear at each link's ground contact | NTVPM road-wheel pressure, per-shoe Dahl–Janosi–Wong shear, analytical catenary and grease-adjuster tension, flange-climb de-tracking criterion (§3–§6) |
 | Visual fidelity (plan 14.2) | Rigid mesh per link body | Instanced link meshes at exact chain phase along rollers, sprocket teeth, idler recoil pose and catenary sag; a 10–14 link loose drape chain on de-tracking |
 
@@ -305,12 +305,13 @@ model's arithmetic and left out the solver rows and the running-gear bodies.
 | **40 t Bulldozer** (`42` links, `0.66 m` shoes, `3.5 m` run, equalizer bar) | similar, scaled by link count | similar | similar |
 | **Compact Rubber-Track Loader** (`450 mm` rubber track, `1.5 m` run) | not estimated | not estimated | not estimated |
 
-**Fleets** (a 60 fps frame, wall time at `kernels-and-fleets.md`'s measured ~5.1 effective P-cores):
-- 20 crawler machines, all at full detail in the lean LOD tier: ~5.1 P-core ms of work, **~1.0 ms wall**, 2.5× over
-  the shared 0.40 ms budget for tyres, tracks and rail (`consistency.md` §3.1);
-- 20 machines, 2 full + 18 at LOD1 (six stations a side, 60 Hz): ~1.0 P-core ms, **~0.20 ms wall**, which fits;
-- at full detail with links, about two machines near the camera is the most the frame affords, and only once C2
-  measures the link chain on the Ω core.
+**Fleets** (a 60 fps frame, wall time on `consistency.md` §3.1's one divisor, 4.0 P-units; it was written at `kernels-and-fleets.md`'s idle-bench ~5.1 effective P-cores):
+- 20 crawler machines, all in the lean LOD tier: ~5.1 P-core ms of work, **~1.3 ms wall**, about twice the shared
+  0.60 ms row for tyres, tracks and rail (`consistency.md` §3.1, rebalanced 2026-12-12);
+- 20 machines, 2 full + 18 at LOD1 (six stations a side, 60 Hz): ~1.0 P-core ms, **~0.25 ms wall**, which fits;
+- at full detail with links (1.6–4 P-ms a frame a machine, 0.4–1.0 ms of wall), the shared frame's traction row
+  holds **one** machine, the player's, beside the LOD0 vehicles' tyres; a second or third near the camera only when
+  the budget manager has room, and only once C2 measures the link chain on the Ω core.
 
 The budget is met only with LOD (`tyres-tracks-rail.md` §6.2).
 
@@ -350,7 +351,7 @@ The budget is met only with LOD (`tyres-tracks-rail.md` §6.2).
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-tyres-tracks.md` (§6.4, corrections 17–21) and the parent agent's ruling on
+Applied from `docs/research/prevalidate-tyres-tracks.md` (§6.4, corrections 17–21) and the parent agent's ruling on
 correction 19.
 - §2: **tracks keep the signed fidelity contract** (parent's ruling): real links on rollers at full detail; the
   analytic shoe belt only as a LOD tier, with a tier-agreement test (TR-07). The full-detail cost is this file's own
@@ -362,3 +363,8 @@ correction 19.
   pressure-peak results recorded.
 - §4.2: series rows, no low-speed hand-off; three lumped tangential rows in the LOD tier; the discrete-shoe bias
   recorded. §8: TR-01's tolerance 5 % or the shoe-sum form (correction 20); TR-06 rocked; TR-07, TR-08 added.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` C2, C3, C4, `docs/decisions.md` §27): real
+links on rollers at full detail and the analytic belt only as a LOD tier are confirmed; one machine's link chain
+(the player's) is counted in the traction row of the shared frame, now 0.60 ms, and `lod-systems.md` §1 and `lod.md` §2
+price it; the full-detail count is `lod.md`'s; the fleet figures restated on the one divisor, 4.0 P-units.

@@ -343,10 +343,12 @@ ECU running a governor law.
 - **ISO 8528-5 Class G2/G3 pole placement:** Following `docs/decisions.md` #6 and Kundur §9.1.1, default generator
   governor gains are computed from total shaft inertia `J_tot = J_eng + J_fw + J_gen`, torque-to-fuel gain `K_eng`,
   and combustion+turbo transport lag `τ_eng`:
-  - Class G2: `0 → 60%` step frequency dip `≤ 10%`, recovery inside `±0.75%` (`β_f ≤ 1.5%` total band) within `≤ 5 s`;
-    `100% → 0%` rejection overshoot `≤ +12%`.
-  - Class G3: `0 → 60%` dip `≤ 7%`, recovery inside `±0.25%` (`β_f ≤ 0.5%` total band) within `≤ 3 s`; rejection `≤ +10%`.
-  - (Class limits as recalled in the pre-validation; verify against ISO 8528-5:2013 Table 4.)
+  - Class G2: `0 → 60%` step frequency dip `≤ 10%`, recovery into the related band `α_f = 2 %` within `≤ 5 s`, then
+    the steady-state band `β_f` (`±1.5 %`); `100% → 0%` rejection overshoot `≤ +12%`.
+  - Class G3: `0 → 60%` dip `≤ 7%`, recovery into `α_f = 2 %` within `≤ 3 s`, then `β_f` (`±0.5 %`); rejection
+    `≤ +10%`.
+  - (Class limits verified, `docs/research/verified-reference-data-A.md` rows 12–13; the bands are stated once in
+    `validation.md` MECH-06.)
 - **Load acceptance is limited by BMEP** (ISO 8528-5's guide values, Fig. 6, reproduced from memory; verify): roughly
   100 % in one step below 8 bar BMEP, about 35–45 % at 19 bar. In the prototype a 250 kVA, 19 bar set (`H` = 0.30 s)
   taking 100 % in one step dipped **25 %** (black smoke, a deep dip, every class failed), and in two steps it passed
@@ -515,7 +517,7 @@ Each engine connects to `kn-physics` and `kn-net` via `kn-couple-machines` (no d
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-machines.md` (§6.4, corrections 1–8, 15 and 18). Costs are that report's
+Applied from `docs/research/prevalidate-machines.md` (§6.4, corrections 1–8, 15 and 18). Costs are that report's
 estimates from operation counts priced against the core's measured link, row, port and element costs; none is measured
 in the real core. Reference values it reproduced from memory are marked "verify" where used.
 - §1: the event-resolved per-cylinder cycle replaces the pre-normalised waveform (the contract requires it); the cost
@@ -529,3 +531,7 @@ in the real core. Reference values it reproduced from memory are marked "verify"
 - §3.3: oil viscosities from ASTM D341 fits per grade (correction 6); a stall may rock back.
 - §7.1: ENG-05's rock-back (correction 7); MECH-06 on a realistic `H` with a failing one-step case (correction 8, here
   only; `validation.md` is outside this scope); ENG-07 to ENG-09 added.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` C11, `docs/research/verified-reference-data-A.md`
+correction 2): G2/G3 recovery is into the related band α_f = 2 %, with β_f the steady-state band, as `validation.md`
+MECH-06 states once.

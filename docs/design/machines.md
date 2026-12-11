@@ -154,7 +154,7 @@ Every machines crate enforces strict cross-run and 1-vs-`N`-thread bit-identical
 
 ## 5. Monster scenes and budgets (`PLAN.md` §17.1a, §17.3)
 
-Measured in release mode on the Apple M4 Mac mini (10 cores, 16 GB RAM, 60 fps = `16.7 ms` frame, 240 Hz = 4 steps/
+Measured in release mode on the Apple M4 Mac mini (4 P + 6 E cores; the simulation has about 4.0 P-units in the game frame, under the background-load harness, `consistency.md` §3.1; 16 GB RAM, 60 fps = `16.7 ms` frame, 240 Hz = 4 steps/
 frame). Aligned with §17.1a's **100× bar** (sim `≤ 8 ms/frame` at 1×, worst frame `≤ 16.7 ms` on fault/shift/start,
 linear `8×/1×` scaling, and **peak process memory well under 6 GB** — target `≤ 1.5 GB` even at 8×!).
 
@@ -186,8 +186,9 @@ model's arithmetic ("`1,000` engines × `~1.2 µs` + `1,000` clutches/boxes × `
 the cost: each item's shaft links, driveline rows and the block they merge into, its ports, and its fuel, coolant, oil,
 heat and gas networks. The estimates below price operation counts against the core's **measured** costs: free motion
 0.78 µs (Spike R) to 1.7 µs (today's core) a link a substep; a port line 0.33 µs (decisions §20); a network element
-0.18–0.40 µs a step with its Newton passes (scenes C and E); joint blocks scaling as `n³` from decisions §22; and about
-5.1 effective P-cores (`kernels-and-fleets.md` §2.1), so wall figures are optimistic lower bounds. None is measured in
+0.18–0.40 µs a step with its Newton passes (scenes C and E); joint blocks scaling as `n³` from decisions §22; and wall
+time as the work over `consistency.md` §3.1's one divisor, 4.0 P-units (it was written over 5.1 effective P-cores, the
+idle bench of `kernels-and-fleets.md` §2.1). None is measured in
 the real core.
 
 | Item, CPU a 240 Hz step, one substep | Engine model | Shaft DOFs | Driveline rows and block | Ports | Engine networks | **Total** | **Slow networks at 60 Hz** |
@@ -201,19 +202,21 @@ An engine and its driveline is therefore **25–200× the first figure of 1.6 µ
 it. Where it lands in the shared frame (`consistency.md` §3.1): shaft DOFs and rows in the physics row, engine networks
 in the networks row, the models in the machines row (0.60 ms average).
 
-**Scenes:** 20 machines at full detail (7 cranes, 7 excavators, 6 gensets) 0.8–2.3 ms wall; 100 pickups at full detail
-2.8–7.9 ms; both 3.6–10.2 ms. With LOD (2 machines and 10 pickups at full detail; 6 machines and 30 pickups at LOD1,
-60 Hz, pure MVEM, idle shafts locked; the rest at LOD2, a compiled map and a lumped driveline) **0.6–1.6 ms**, which is
-the whole machines row or more. In the G1 frame, about 4 full-detail machines or 12 full-detail pickups can be near the
-player, with LOD1/2 for the rest. The table's budgets above are re-set from these estimates and then from the bench:
-- **M1** (1,000 engines on stands, budget 1.2 ms): at 30–60 µs a full-detail engine and stand, **24–47 ms wall,
-  20–40× over**. Redefine it as 1,000 engines at LOD1 (pure MVEM, networks on the slow clock, about 3–6 µs: 2.4–4.7 ms
+**Scenes:** 20 machines at full detail (7 cranes, 7 excavators, 6 gensets) 1.0–2.9 ms wall; 100 pickups at full detail
+3.6–10.1 ms; both 4.6–13.0 ms. With LOD (2 machines and 10 pickups at full detail; 6 machines and 30 pickups at LOD1,
+60 Hz, pure MVEM, idle shafts locked; the rest at LOD2, a compiled map and a lumped driveline) **0.8–2.0 ms**, which is
+the whole machines row or more. **The G1 frame's count of vehicles at full detail is `lod.md` §2's**, the single source
+(`docs/decisions.md` §27): at most 4 pinned, then by priority, about 8–12 pickup-class or 5–10 machine-class in a dense
+scene; this design's estimate (about 4 machines or 12 pickups from the machines row alone) sits at its low end, so the
+machines' work-unit prices are a calibration item of the bench (`lod.md` §3.3). The table's budgets above are re-set from these estimates and then from the bench:
+- **M1** (1,000 engines on stands, budget 1.2 ms): at 30–60 µs a full-detail engine and stand, **30–60 ms wall,
+  25–50× over**. Redefine it as 1,000 engines at LOD1 (pure MVEM, networks on the slow clock, about 3–6 µs: 3.0–6.0 ms
   wall), or about 50 at full detail.
 - **M2** (10,000 motors, budget 1.8 ms): a shaft hinge (0.8–1.7 µs), a port (0.33 µs), an AC element (0.2–0.4 µs) and
-  its equations (~0.3 µs) are about 2–3 µs a motor a step: **16–24 ms wall, about 10× over**, unless stand-mounted
+  its equations (~0.3 µs) are about 2–3 µs a motor a step: **20–30 ms wall, about 11–17× over**, unless stand-mounted
   motors that nothing touches run as lone single-hinge bodies in the packed solver. Test that before keeping M2's size.
-- **M3** (20 paralleled 1,250 kVA sets, budget 0.4 ms): 20–46 µs a set, **0.3–0.7 ms wall**: borderline, feasible.
-- **M4** (10 tractors and 10 heavy machines, budget 0.8 ms): **about 1.5–3 ms wall, 2–4× over** at full detail.
+- **M3** (20 paralleled 1,250 kVA sets, budget 0.4 ms): 20–46 µs a set, **0.4–0.9 ms wall**: borderline, feasible.
+- **M4** (10 tractors and 10 heavy machines, budget 0.8 ms): **about 1.9–3.8 ms wall, 2–5× over** at full detail.
 - **M5** (100 EV packs, cold-crank rigs, slosh): cell arithmetic is cheap (9,600 cells at about 30 ns); the packs' DC
   networks and BMS ports dominate. Probably within 2× of its budget; not prototyped.
 
@@ -254,7 +257,7 @@ editing diesel smoke or battery ageing never rebuilds `kn-physics`, `kn-net-*`, 
 
 | Crate | Purpose | Feature folders (all files ≤ 800 lines) |
 | --- | --- | --- |
-| `kn-engine` | MVEM air/turbo/EGR/intercooler, fuel/governor, combustion/knock/Woschni, Chen–Flynn friction, crank-angle pulse kernel, smoke & DPF/SCR | `air/`, `turbo/`, `fuel/`, `combustion/`, `friction/`, `crank/`, `exhaust/`, `governor/` |
+| `kn-engine` | MVEM air/turbo/EGR/intercooler, fuel/governor, event-resolved per-cylinder cycle and its crank-angle kernel, combustion/knock/Woschni, Chen–Flynn friction, smoke & DPF/SCR | `air/`, `turbo/`, `fuel/`, `combustion/`, `friction/`, `crank/`, `exhaust/`, `governor/` |
 | `kn-electric-machine` | Series/shunt/PM DC, claw-pole alternator, Steinmetz + sequence induction, multi-reactance sync gen + AVR + synchroscope, `d–q` PMSM + MTPA/FW inverter, IEC 60034 thermal | `dc/`, `induction/`, `synchronous/`, `avr/`, `pmsm/`, `thermal/` |
 | `kn-drivetrain` | Active-set clutches, Kotwicki torque converters, 4 stepped gearbox families + CVT/power-split, torsional shafts & U-joints, diffs/transfer cases, PTOs | `clutch/`, `converter/`, `gearbox/`, `shaft/`, `diff/`, `pto/` |
 | `kn-storage` | 2-RC Thevenin cells, KiBaM lead-acid, Li-ion ageing/BMS/runaway, EDLC supercaps, NASA SP-106 baffled tank slosh & time-skip chemistry | `cell/`, `lead_acid/`, `lithium/`, `bms/`, `supercap/`, `tank/` |
@@ -308,12 +311,12 @@ offline tools (`ngspice`, MSL 4.x + Rumoca/SciPy — zero golden traces, `CLAUDE
 | **1e.1: Storage & DC upgrades** | `kn-storage` (2-RC Thevenin, KiBaM lead-acid, Li-ion BMS/runaway, supercaps, NASA SP-106 tank slosh) + `kn-net-dc` ZOH RL / series-shunt DC / alternator | `DC-06..08`, `ST-01..06`, `EM-01` passing; M5 within budget; 1-vs-10-thread hash identical |
 | **1e.2: AC machines & drives** | `kn-electric-machine` + `kn-net-ac` (Steinmetz + sequence induction, DOL/star–delta/soft-start/VFD, multi-reactance sync gen + COI `ω_ref` + AVR + synchroscope, PMSM + FOC inverter, IEC 60034 thermal) | `AC-04..09`, `THM-04`, `EM-02..05` passing; M2 (10,000 motors) & M3 (20 gensets) within budget |
 | **1e.3: Drivetrain core** | `kn-drivetrain` (active-set clutches, Kotwicki converters, 4 gearbox families incl. 18F/6R tractor powershift, CVT/power-split, torsional shafts/U-joints, diffs, PTOs) on the `ExternalRow::Bounded`/`Unilateral` hooks already in `kn-constraint` (landed at the start of Phase 1c, [`consistency.md`](consistency.md) §2) | `MECH-03`, `MECH-07`, `DT-01..07` passing; zero clutch chatter at 240 Hz |
-| **1e.4: Combustion engines** | `kn-engine` (MVEM air/turbo/EGR/intercooler, fuel/governor, combustion/knock/Woschni, Chen–Flynn, crank-angle pulse kernel, smoke & DPF/SCR, cooling/oil coupling, mounts) | `MECH-05`, `MECH-06`, `ENG-01..06` passing; M1 (1,000 engines) within budget |
+| **1e.4: Combustion engines** | `kn-engine` (MVEM air/turbo/EGR/intercooler, fuel/governor, event-resolved per-cylinder cycle and its crank-angle kernel, combustion/knock/Woschni, Chen–Flynn, smoke & DPF/SCR, cooling/oil coupling, mounts) | `MECH-05`, `MECH-06`, `ENG-01..06` passing; M1 (1,000 engines) within budget |
 | **1e.5: Integration, Lab & Stress Gate** | `kn-couple-machines`, `kn-lab-machines` (`--lab machines` Benches 1–6), `kn-stress` M1–M5 (1×–8×), fuzzer + 4-hour soak | All 38 CI/Gate cases green; M1–M5 budgets & `< 6 GB` RAM met; agent player plays `--lab machines` clean with zero open issues |
 
 ---
 
-## 9. Technical risks and open questions for the owner
+## 9. Technical risks and questions (decided)
 
 ### 9.1 Technical risks
 
@@ -331,7 +334,7 @@ offline tools (`ngspice`, MSL 4.x + Rumoca/SciPy — zero golden traces, `CLAUDE
    solve (`decisions.md` #16) across realistic feeders/transformers, plus keeping induction motor admittances linear in
    `V` at fixed slip `s` so each AC step converges in **1 linear solve** (zero Newton iterations!).
 
-### 9.2 Open questions (technical ones decided 2026-12-11; one for the owner)
+### 9.2 Open questions (all decided)
 
 **Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
 
@@ -341,7 +344,8 @@ before tyres and machines are built; (2) nonlinear devices (inverter-fed motors,
 a per-step Norton equivalent (the one `NortonEquivalent` struct in `kn-net-core`, shared with `kn-lod-net`, `consistency.md` §2) through `kn-couple-machines`, while linear machines stay as elements inside `kn-net-*`;
 (3) the gas turbine waits for Phase 7 B (catalogue priority B) with its extension slot kept in `kn-engine`; (5) the single-phase
 capacitor-start and capacitor-run motor joins `kn-electric-machine` in Phase 1e. Question 4 (how catastrophic failures
-behave in the plain game layer) is the owner's to decide and is asked. The original questions follow for the record.
+behave in the plain game layer) is answered by the owner in `PLAN.md` §25: real by default with clear warnings, at real
+rates. The original questions follow for the record.
 
 
 1. **Shared `ExternalRow` extension to `kn-physics` / `kn-constraint`:** Both [`tyres-tracks-rail.md`](tyres-tracks-rail.md)
@@ -393,7 +397,7 @@ Domain-specific references are listed in [`machines-engines.md` §8](machines-en
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-machines.md` (§6.4, corrections 15–18 and 20). Costs are that report's
+Applied from `docs/research/prevalidate-machines.md` (§6.4, corrections 15–18 and 20). Costs are that report's
 estimates priced against the core's measured link, row, port and element costs; none is measured in the real core.
 - §2.1: the hooks the machines need (iterate-dependent bound, lash deadband with side bit, zero-stiffness damper row,
   a 6-DOF bushing joint) and the driveline block-merge risk; the converter as a damper row; U-joints as ratio rows
@@ -405,3 +409,8 @@ estimates priced against the core's measured link, row, port and element costs; 
   (correction 18).
 - Correction 19 (`lod-systems.md` §2.1, LOD1's real saving) and correction 8's `validation.md` side are outside this
   scope.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`, `docs/decisions.md` §27): wall figures
+restated on the one divisor, 4.0 P-units (C2); the full-detail count cited from `lod.md` (C4); the crate tables name
+the event-resolved per-cylinder cycle (S4); Q4 answered by `PLAN.md` §25; the scene header names the 4.0 P-units (S10);
+the report cited at `docs/research/` (N1).

@@ -345,7 +345,7 @@ All five cases run in **CI** (`< 20 ms` total):
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, correction 22, by extension: the report costs
+Applied from `docs/research/prevalidate-air-water-weather.md` (§7.4, correction 22, by extension: the report costs
 the radiation grid with the synoptic and surface grids). The coarse surface energy grid's 1 Hz update is part of the
 26–78 ms of work a second the three grids cost (an estimate from operation counts, not measured), spread over 240
 steps in a fixed row schedule; time skips integrate it in closed form and evaluate it once at the end

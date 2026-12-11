@@ -383,7 +383,7 @@ All eight cases run in **CI** (`< 30 ms` total, plus WTH-19's 24 h skip):
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, correction 22). Costs are that report's
+Applied from `docs/research/prevalidate-air-water-weather.md` (§7.4, correction 22). Costs are that report's
 estimates from operation counts; none is measured in the real core.
 - §1, §6.2: the 256² grid tick is 13–39 ms of work a second (with radiation and surface grids 26–78 ms), spread over
   240 steps in a fixed row schedule; the first 0.06 ms was about 200× low.

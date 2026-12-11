@@ -328,7 +328,7 @@ Total `kn-weather-surface` + `kn-weather-lightning` RAM: **`≤ 3.3 MB`**.
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, corrections 12, 22 and 23). Costs are that
+Applied from `docs/research/prevalidate-air-water-weather.md` (§7.4, corrections 12, 22 and 23). Costs are that
 report's estimates; none is measured in the real core.
 - §1.2, §6.2: run-time run-off and erosion on active patches handed to `kn-water-surface` `runoff/`; level pools lift
   the 255 mm cap in pits; skips carve no new creeks, accepted 2026-12-12 (correction 23).

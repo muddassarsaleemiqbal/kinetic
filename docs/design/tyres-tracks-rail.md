@@ -283,8 +283,9 @@ yaw!):
 ## 6. Monster scenes and budgets
 
 In the style of plan 17.2–17.3 and aligned with [`terrain.md` §7](terrain.md#7-monster-scenes-and-budgets) (T1–T6),
-traction is built against four monster scenes (**C1–C4**) measured in release mode on the Apple M4 Mac mini (10 cores,
-60 fps = 16.7 ms frame, 240 Hz = 4 steps/frame):
+traction is built against four monster scenes (**C1–C4**) measured in release mode on the Apple M4 Mac mini (4 P + 6 E
+cores; the simulation has about 4.0 P-units in the game frame, under the background-load harness, `consistency.md`
+§3.1; 60 fps = 16.7 ms frame, 240 Hz with one substep = 4 steps/frame):
 
 ### 6.1 Scene definitions
 
@@ -309,15 +310,19 @@ Times are **per rendered 60 fps frame** (4 fixed 240 Hz steps), reporting both *
 | **C4 — Tractors Ploughing** | **≤ 0.3 ms** | **≤ 0.7 ms** | ≤ 3.5 / 6.0 ms | ≤ 1 MB | ≤ 0.65 ms | ≤ 1.3 ms | ≤ 2.7 ms | ≤ 9.0× |
 
 **Budget breakdown checks** (pre-validation 2026-12-12; estimates from operation counts priced against Spike R's
-measured 318 ns a row a step and ~2.8 µs a body a step at one substep, and `kernels-and-fleets.md`'s measured ~5.1
-effective P-cores; none measured in the real core). The first checks counted the models' arithmetic and left out the
+measured 318 ns a row a step and ~2.8 µs a body a step at one substep; wall time is the work over `consistency.md`
+§3.1's one divisor, 4.0 P-units, where it was first written over `kernels-and-fleets.md`'s idle-bench ~5.1 effective
+P-cores; none measured in the real core). The first checks counted the models' arithmetic and left out the
 solver rows each contact adds, so they were 2–9× optimistic:
 - **C1 (400 tyres):** a tyre is **1.7–3.3 µs a step** on road with its rows (`tyres.md` §2.1), not ~0.8 µs; the row
   assembly alone is ~1.3 µs a tyre a step, not the first figure's ~0.1 µs. All 100 vehicles at full detail and one
-  substep: 2.7–5.3 P-core ms of work, **0.52–1.04 ms wall** (up to 1.11 ms with 20 % of tyres on mud), 1.3–2.8× over
-  `consistency.md` §3.1's shared 0.40 ms. At the core's default four substeps: 9.1–11.7 P-core ms, **1.8–2.3 ms wall**.
-  **With LOD** (10 vehicles at full detail at 240 Hz with 9 samples, 90 at LOD1: 60 Hz, one sample, lumped thermal):
-  ~1.2 P-core ms, **~0.23 ms wall**, which fits. C1's traction budget is met **only with LOD and a one-substep core**.
+  substep: 2.7–5.3 P-core ms of work, **0.68–1.33 ms wall** (up to 1.4 ms with 20 % of tyres on mud), over
+  `consistency.md` §3.1's shared traction row (0.60 ms since the rebalance, with one tracked machine's links in it). At
+  four substeps: 9.1–11.7 P-core ms, **2.3–2.9 ms wall**. **With LOD** (10 vehicles at full detail at 240 Hz with 9
+  samples, 90 at LOD1: 60 Hz, one sample, lumped thermal): ~1.2 P-core ms, **~0.30 ms wall**, which fits. C1's
+  traction budget is met **only with LOD and one substep**, and **one substep at 240 Hz is now the basis of every
+  budget** (`docs/decisions.md` §27, `PLAN.md` §17.3); moving the core's default from four substeps to one, wherever
+  the accuracy tests hold, is a core-round item.
 - **C2:** see `tracks.md` §7. Lean LOD-tier crawlers are 35–64 µs a step; at full detail a link-chain machine is
   estimated at ~0.4–1.0 ms a step and must be measured in C2 first.
 - **C3 (172 wheelsets, 82 couplers):** a wheelset is **2.4–2.8 µs a step** with its rows (Polach itself 0.07–0.29 µs a
@@ -492,7 +497,7 @@ standards cited here:
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-tyres-tracks.md` (§6.4, corrections 11–16 and 26) and the parent agent's
+Applied from `docs/research/prevalidate-tyres-tracks.md` (§6.4, corrections 11–16 and 26) and the parent agent's
 ruling on tracks. Costs are the report's estimates, priced against Spike R's measured row and body costs and
 `kernels-and-fleets.md`'s measured core capacity; none is measured in the real core.
 - §3.2: the `v_stick` hand-off and the Cline–Pai sticking anchors replaced by the series rows; what the hold needs
@@ -508,3 +513,8 @@ ruling on tracks. Costs are the report's estimates, priced against Spike R's mea
   `DeckSurface` adapter costs 3–15 µs a tyre (correction 16).
 - Correction 26's note belongs beside `consistency.md` §3.1's budget row, outside this scope; it is stated in §6.2
   here.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` C2, C12, S10, `docs/decisions.md` §27): one
+substep at 240 Hz is the basis of every budget, and the core's default moves from four to one as a core-round item;
+C1's figures restated on the one divisor, 4.0 P-units; the traction row is 0.60 ms with one tracked machine's links;
+the scene header names the 4.0 P-units.

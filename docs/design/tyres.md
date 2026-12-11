@@ -160,7 +160,9 @@ first version's direction `(σ_x, r_lat σ_y) / √(σ_x² + (σ_y/r_lat)²)` sa
 0.93 at `r_lat = 0.93`, 7 % low; pre-validation 2026-12-12.)
 
 **Locked-wheel drop.** When `μ_s(v_s) < μ_0`, the curve peaks at `κ ≈ 8–11 %` (or `α ≈ 6–9°`) and falls under
-locked-wheel braking. With the first Savkoor values (`μ_∞/μ_0 = 0.78–0.84`) the prototype's locked-to-peak ratio was
+locked-wheel braking. With the first design's values (`μ_∞/μ_0 = 0.78–0.84`, attributed to Savkoor but traced to no
+Savkoor table: Savkoor's published model is the velocity law above, `docs/research/verified-reference-data-A.md`
+row 5) the prototype's locked-to-peak ratio was
 0.89, against 0.68–0.70 for the Magic Formula reference (Bakker, Nyborg & Pacejka 1987, coefficients reproduced from
 memory; verify), and published dry-asphalt ratios of about 0.7–0.85 (to be verified from locked-wheel test data before
 use). At 0.89, VH-03's "ABS 12–18 % shorter than locked" is at risk. So `μ_∞/μ_0` is **calibrated from published
@@ -545,7 +547,7 @@ the pre-validation; verify them against the paper before TY-01 uses them as an o
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-tyres-tracks.md` (§6.4, corrections 1–10). Costs are the report's
+Applied from `docs/research/prevalidate-tyres-tracks.md` (§6.4, corrections 1–10). Costs are the report's
 estimates from operation counts and Spike R's measured row and body costs; none is measured in the real core.
 - §2.3: sliding force along `ψ̂` with per-axis `μ`, so lateral saturation is `μ_y F_z` (correction 1); the `v_low` and
   `1 + κ` guards kept for telemetry only (correction 4); Savkoor `μ_∞/μ_0` to be calibrated from locked-wheel data,
@@ -558,3 +560,7 @@ estimates from operation counts and Spike R's measured row and body costs; none 
   row, any tangent capped; a cited slip-sinkage law; `z(p)` tables (correction 9).
 - §3.2: rim slip as a spin state; a flat's rim path. §4.1: thermal at 60 Hz.
 - §7: TY-01a, TY-R1, TY-C1, L1–L6 and P1 added; TY-02 against measured data.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` S11): the `μ_∞/μ_0 = 0.78–0.84` values
+are attributed to the first design, not to Savkoor, whose model is the velocity-dependent law; the ratio is calibrated
+from locked-wheel data.
