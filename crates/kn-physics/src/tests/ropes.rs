@@ -282,3 +282,48 @@ fn a_rope_slipping_over_two_bars_holds_by_both_their_frictions() {
     let expected = g * (30.0 - kappa * 10.0) / (30.0 + kappa * 10.0);
     assert!((a / expected - 1.0).abs() < 0.03, "slips at {a} m/s², expected {expected} m/s²");
 }
+
+/// A drum with 0.2 m of rope left, free on its hinge, lets its 500 kg hook fall: once the rope runs out, its end,
+/// made fast to the drum, holds the hook, and the drum and hook together never gain energy (kinetic and the hook's
+/// potential; the rope's stretch holds under 1 J of the 1 J allowed). The rope's end was not modelled: the span's
+/// row read the drum's surface turning as rope paid out when none was left, the drum spun on under the rope's whole
+/// tension, and the hook hung where it was (the round 9 review, finding 1).
+#[test]
+fn a_drum_run_out_of_rope_holds_its_hook_by_the_ropes_end() {
+    let mut w = World::default();
+    let drum_at = DVec3::new(0.0, 3.0, 0.0);
+    let base = fixed(&mut w, drum_at + DVec3::new(0.0, 0.0, 0.6));
+    let shape = Shape::Cylinder { half_length: Meters::new(0.4), radius: Meters::new(0.35) };
+    let turn = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+    let drum = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::new(drum_at, turn))).unwrap();
+    let pose = w.pose(base).unwrap();
+    let frame_rot = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+    let mut desc = crate::JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::X);
+    desc.anchor_parent = pose.inverse().transform_point(drum_at);
+    desc.frame_parent = pose.rotation.inverse() * frame_rot;
+    desc.frame_child = turn.inverse() * frame_rot;
+    w.add_joint(base, drum, &desc).unwrap();
+    let r = 0.35 + D / 2.0;
+    let hook = block(&mut w, drum_at + DVec3::new(r, -2.5, 0.0), 500.0);
+    let drum_rim = Drum {
+        centre: DVec3::ZERO,
+        axis: turn.inverse() * DVec3::Z,
+        radius: Meters::new(r),
+        width: Meters::new(0.8),
+        spooled: Meters::new(0.2),
+        sense: Sense::Negative,
+    };
+    let g = w.settings().g().value();
+    let rope_id = w.add_rope(&rope((drum, Anchor::Drum(drum_rim)), Vec::new(), hook, 500.0 * g, 0.0)).unwrap();
+    let energy = |w: &World| w.kinetic_energy().value() + 500.0 * g * w.pose(hook).unwrap().position.y;
+    let start = energy(&w);
+    let y0 = w.pose(hook).unwrap().position.y;
+    for step in 0..240 {
+        w.step();
+        let e = energy(&w);
+        assert!(e <= start + 1.0, "step {step}: gained {} J", e - start);
+    }
+    assert!(w.rope_spooled(rope_id).unwrap().value() <= 1e-9, "the drum kept rope");
+    let fell = y0 - w.pose(hook).unwrap().position.y;
+    assert!(fell > 0.15 && fell < 0.2 + 2.0 * r, "the hook fell {fell} m on 0.2 m of rope");
+}

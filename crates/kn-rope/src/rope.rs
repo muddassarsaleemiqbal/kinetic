@@ -21,6 +21,10 @@ use crate::desc::{Anchor, Grip, RopeDesc};
 use crate::spool::Spool;
 use crate::tangent::{Circle, common, signed_angle};
 
+mod clamp;
+
+pub use clamp::Clamp;
+
 /// Where a node holds the rope, in its body's frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Place {
@@ -121,6 +125,8 @@ pub struct Rope<B> {
     pub segments: Vec<Segment>,
     /// The drum's rope, when it starts on a drum.
     pub spool: Option<Spool>,
+    /// The rope's end made fast to its drum, once the drum has paid out all it held (`clamp.rs`).
+    pub clamp: Option<Clamp>,
     /// `E A`, N.
     pub stiffness: f64,
     /// The Kelvin-Voigt retardation time, s.
@@ -167,6 +173,7 @@ impl<B: Copy> Rope<B> {
             segments: vec![Segment::default(); nodes.len().saturating_sub(1)],
             nodes,
             spool,
+            clamp: None,
             stiffness,
             retardation: desc.retardation.value(),
         };
@@ -189,8 +196,17 @@ impl<B: Copy> Rope<B> {
         rope
     }
 
-    /// Node `i`'s rim in world coordinates (a drum's at its spool's present radius), if it is a rim.
+    /// Node `i`'s rim in world coordinates (a drum's at its spool's present radius), if the rope lies on it: not a
+    /// drum whose rope is held by its end (`clamp.rs`).
     fn circle(&self, i: usize, pose: &impl Fn(B) -> Pose) -> Option<Circle> {
+        if i == 0 && self.clamp.is_some() {
+            return None;
+        }
+        self.rim(i, pose)
+    }
+
+    /// Node `i`'s rim in world coordinates (a drum's at its spool's present radius), if it is a rim.
+    fn rim(&self, i: usize, pose: &impl Fn(B) -> Pose) -> Option<Circle> {
         let node = self.nodes.get(i)?;
         let Place::Rim { centre, axis, radius, sense } = node.place else { return None };
         let p = pose(node.body);
@@ -201,9 +217,12 @@ impl<B: Copy> Rope<B> {
         Some(Circle { centre: p.transform_point(centre), axis: p.rotation * axis, radius, sense })
     }
 
-    /// Node `i`'s point in world coordinates, if it is a point.
+    /// Node `i`'s point in world coordinates, if it is a point (or a drum's clamped end).
     fn point(&self, i: usize, pose: &impl Fn(B) -> Pose) -> Option<DVec3> {
         let node = self.nodes.get(i)?;
+        if let (0, Some(c)) = (i, self.clamp) {
+            return Some(pose(node.body).transform_point(c.at));
+        }
         let Place::Point(p) = node.place else { return None };
         Some(pose(node.body).transform_point(p))
     }
@@ -243,6 +262,7 @@ impl<B: Copy> Rope<B> {
 
     /// The spans' reading and the rope moved with the rims (see [`Rope::advance`]).
     fn read(&mut self, pose: &impl Fn(B) -> Pose) {
+        let clamped = self.clamp.is_some();
         for k in 0..self.segments.len() {
             let span = self.span(k, pose);
             if let Some(s) = self.segments.get_mut(k) {
@@ -285,6 +305,10 @@ impl<B: Copy> Rope<B> {
                     if let Some(spool) = self.spool.as_mut() {
                         spool.length -= paid;
                     }
+                    // Turned on past its last rope, the drum holds the rope by its end (`clamp.rs`).
+                    if -rope > paid && spooled - paid <= 0.0 {
+                        self.clamp_end(radial, circle.radius, -rope - paid);
+                    }
                 } else {
                     self.give(i, -rope);
                 }
@@ -292,6 +316,15 @@ impl<B: Copy> Rope<B> {
             // The departure point moving on along the rope's travel lengthens the arc; the arrival point, shortens it.
             if let Some(n) = self.nodes.get_mut(i) {
                 n.wrap += turned[1] - turned[0];
+            }
+        }
+        self.follow_clamp(pose);
+        // The span from a drum whose rope has just come to its end, or just wound on again, is read from where the
+        // rope now leaves it: read from the rim, it counted as stretch the turn past the end that it paid nothing for.
+        if self.clamp.is_some() != clamped {
+            let span = self.span(0, pose);
+            if let Some(s) = self.segments.first_mut() {
+                s.span = span;
             }
         }
     }
