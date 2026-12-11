@@ -61,8 +61,30 @@ pub struct Node<B> {
     /// On a rim it slides over: its capstan ratio `e^{μθ}` when last read.
     pub ratio: f64,
     /// The angle the rope wraps the rim (rad), kept through each reading's move of its two tangent points, so a
-    /// rope wound once round wraps `2π` and more than a turn is counted whole.
+    /// rope wound once round wraps `2π` and more than a turn is counted whole. Never below zero.
     wrap: f64,
+    /// How far (rad) the tangent points have crossed past each other since the rope left the rim with no arc: rope
+    /// that has lifted off the rim. A move that would grow the arc takes this back first, moving no rope.
+    lift: f64,
+}
+
+impl<B> Node<B> {
+    /// The share of a tangent point's move, growing the rim's arc by `grows` (rad, negative to shrink it), that moves
+    /// rope between the rim and the span beside it, the arc being `wrap` now. Growth first takes back rope that had
+    /// lifted off; shrinking past no arc lifts the rope off the rim, moving none. A rim with no arc left gave up rope it
+    /// did not have, and a rope raised off a sheave's top was made from nothing (the round 11 review, finding 3).
+    fn rope_arc(&mut self, grows: f64, wrap: f64) -> f64 {
+        if grows >= 0.0 {
+            let back = kn_math::det::min(grows, self.lift);
+            self.lift -= back;
+            grows - back
+        } else {
+            let left = kn_math::det::max(wrap, 0.0);
+            let off = kn_math::det::max(-grows - left, 0.0);
+            self.lift += off;
+            grows + off
+        }
+    }
 }
 
 /// A straight span's ends, world.
@@ -152,12 +174,21 @@ impl<B: Copy> Rope<B> {
                 Place::Rim { centre: d.centre, axis: d.axis, radius: d.radius.value(), sense: d.sense.sign() }
             }
         };
-        nodes.push(Node { body: start, place, grip: Grip::Turns, last: [None; 2], slip: 0, ratio: 1.0, wrap: 0.0 });
+        nodes.push(Node {
+            body: start,
+            place,
+            grip: Grip::Turns,
+            last: [None; 2],
+            slip: 0,
+            ratio: 1.0,
+            wrap: 0.0,
+            lift: 0.0,
+        });
         for &(body, s) in &desc.sheaves {
             let place = Place::Rim { centre: s.centre, axis: s.axis, radius: s.radius.value(), sense: s.sense.sign() };
             // The whole turns are added once the spans are read (below).
             let wrap = core::f64::consts::TAU * f64::from(s.turns);
-            nodes.push(Node { body, place, grip: s.grip, last: [None; 2], slip: 0, ratio: 1.0, wrap });
+            nodes.push(Node { body, place, grip: s.grip, last: [None; 2], slip: 0, ratio: 1.0, wrap, lift: 0.0 });
         }
         nodes.push(Node {
             body: desc.end.0,
@@ -167,6 +198,7 @@ impl<B: Copy> Rope<B> {
             slip: 0,
             ratio: 1.0,
             wrap: 0.0,
+            lift: 0.0,
         });
         let stiffness = desc.stiffness.value();
         let mut rope = Self {
@@ -279,7 +311,7 @@ impl<B: Copy> Rope<B> {
                 i.checked_sub(1).and_then(|k| self.segments.get(k)).map(|s| s.span.b),
                 self.segments.get(i).map(|s| s.span.a),
             ];
-            let mut turned = [0.0; 2];
+            let mut grew = 0.0;
             for (side, end) in ends.into_iter().enumerate() {
                 let Some(end) = end else { continue };
                 let radial = inverse * circle.radial(end);
@@ -295,11 +327,17 @@ impl<B: Copy> Rope<B> {
                 // 9 review, finding 8).
                 let rope = circle.radius * moved;
                 let arc = |taken: f64| if circle.radius > 0.0 { taken / circle.radius } else { 0.0 };
+                // A rim's arc: the arrival point moving on shortens it, the departure point lengthens it; only what
+                // the rope has on the rim, or takes back from lifting off it, moves rope (`Node::rope_arc`).
+                let rim_arc = |rope: &mut Self| {
+                    let grows = if side == 0 { -moved } else { moved };
+                    let wrap = node.wrap + grew;
+                    rope.nodes.get_mut(i).map_or(0.0, |n| n.rope_arc(grows, wrap))
+                };
                 if side == 0 {
-                    let taken = self.give(i.wrapping_sub(1), rope);
-                    if let Some(slot) = turned.get_mut(side) {
-                        *slot = arc(taken);
-                    }
+                    let change = rim_arc(self);
+                    let taken = self.give(i.wrapping_sub(1), -circle.radius * change);
+                    grew -= arc(taken);
                 } else if i == 0
                     && let Some(spooled) = self.spool.map(|s| s.length)
                 {
@@ -313,15 +351,13 @@ impl<B: Copy> Rope<B> {
                         self.clamp_end(radial, circle.radius, -rope - paid);
                     }
                 } else {
-                    let taken = self.give(i, -rope);
-                    if let Some(slot) = turned.get_mut(side) {
-                        *slot = -arc(taken);
-                    }
+                    let change = rim_arc(self);
+                    let taken = self.give(i, -circle.radius * change);
+                    grew -= arc(taken);
                 }
             }
-            // The departure point moving on along the rope's travel lengthens the arc; the arrival point, shortens it.
             if let Some(n) = self.nodes.get_mut(i) {
-                n.wrap += turned[1] - turned[0];
+                n.wrap += grew;
             }
         }
         self.follow_clamp(pose);
