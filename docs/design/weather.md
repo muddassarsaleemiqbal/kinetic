@@ -1,0 +1,416 @@
+# Weather and its effects design
+
+Master architecture and cross-cutting specification for Kinetic's regional weather, radiation, surface hydrology, snow/ice,
+lightning, renderer/audio hand-offs and gameplay integration (Phase 1g — step 7 of [`docs/PLAN.md`](../PLAN.md) §17.7;
+plan sections 7, 12.3–12.4, 17.1a, 17.6, 17.6a, 17.7, 20, 21, 22, 23 and 24).
+
+To keep every design document focused and well under 800 lines, the three domain physics specifications live alongside
+this master hub:
+
+| Document | Scope | Key models chosen |
+| --- | --- | --- |
+| **[`weather-synoptic.md`](weather-synoptic.md)** | Regional weather state, fronts, clouds, visibility & time skip (`kn-weather-synoptic`) | Seed-deterministic baroclinic pressure centres & warm/cold/occluded fronts on a 256 × 256 coarse grid (500 m cells over 128 km; scales to 512 km), geostrophic + friction surface wind feeding `kn-atmo`, 4-season temperate-coastal climatology, Bolton LCL, 3-layer clouds + supercooled LWC, Smith–Barstad orographic rain/shadow, Bourgouin precip phases, Koschmieder/Kunkel visibility & fog, 10-minute deterministic time skip & 72 h forecast generator |
+| **[`weather-radiation.md`](weather-radiation.md)** | Sun, sky, irradiance & surface energy balance (`kn-weather-radiation`) | NOAA/Meeus solar & lunar ephemeris ($\le 0.01^\circ$), Kasten–Young air mass, Ineichen–Perez clear-sky + Stephens/Kasten–Czeplak 3-layer cloud transmittance, HDKR tilted POA irradiance (driving `pv_module` / `MKR-01`), Brutsaert + Crawford–Duchon sky longwave, Deardorff force-restore ground/road/bridge surface temperature, parked vehicle solar heating & clear-night radiative cooling, dew & hoarfrost deposition |
+| **[`weather-precip.md`](weather-precip.md)** | Rain film, runoff, snow/ice, lightning & cross-domain hand-offs (`kn-weather-surface`, `kn-weather-lightning`) | Gallaway pavement water film depth + Penman drying evaporation, Green–Ampt terrain moisture/puddles + shallow-rut weather healing (`terrain.md` §10.2 Q5) + Nash unit-hydrograph river flood stage, Hedstrom–Pomeroy snow density & Hock energy-balance snowmelt, black ice & Jones/Makkonen freezing-rain glaze, IEC 62305 rolling-sphere lightning attachment + IEC 60099-4 surge arrester & AC flashover coupling, complete subsystem effects matrix |
+
+**Hardware target:** Apple M4 Mac mini (10 CPU cores: 4P + 6E; 16 GB unified memory), 60 fps (`16.7 ms` frame) with
+simulation stepped at **240 Hz** (`4` steps/frame), total game memory strictly well under **6 GB**.
+
+**Clean-room rule:** Every dynamical balance, radiative law, pavement/snow equation, lightning standard and validation
+tolerance comes from public meteorology/engineering literature and international standards (WMO, ICAO, IEC, IEEE, ISO,
+EN, FAA/EASA). Nothing is derived from any other game, and no GPL code or tool is used.
+
+---
+
+## 1. Architecture: one weather driver, zero duplication
+
+Weather sits cleanly **upstream** of Kinetic's existing physical solvers, driving them through narrow typed snapshots
+without duplicating any of their equations:
+
+```text
+  (world_seed, sim_clock_s)
+             │
+             ▼
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  kn-weather-synoptic (1/60 Hz systems, 1 Hz 256×256 grid)          │
+  │  p_sl, T_sl, RH, v_10, clouds[3], LWC, precip, visibility, CAPE    │
+  └──────┬──────────────────────┬───────────────────────┬───────────────┘
+         │                      │                       │
+         ▼                      ▼                       ▼
+  kn-weather-radiation   kn-weather-surface      kn-weather-lightning
+  (1 Hz sun, POA, L_↓,   (1 Hz road film,        (event-driven EGM
+   T_road/bridge/veh,     Penman evap, snow,      rolling sphere,
+   dew & hoarfrost)       glaze, river runoff)    surge & flashover)
+         │                      │                       │
+         └──────────────────────┴───────────────────────┘
+                                │
+                 kn-couple-weather (Layer 3)
+        ┌───────────┬───────────┼───────────┬───────────┐
+        ▼           ▼           ▼           ▼           ▼
+   kn-atmo /    kn-terrain /  kn-tyre /   kn-net-* /  Renderer &
+   kn-water     kn-hydro      kn-rail     kn-engine / Audio snapshots
+   (ABL, gusts, (moisture,    (wet/ice/   kn-storage  (clouds, fog,
+    waves, LWC)  frost, snow,  snow grip,  (AC faults, wetness, rain,
+                 ruts, flood)  leaves)     PV, cold)   thunder delay)
+```
+
+- **No duplicate wind/turbulence:** `kn-weather-synoptic` provides only the coarse sea-level/10 m synoptic reference
+  $(\Delta p_{\text{sl}}, \Delta T_{\text{sl}}, \text{RH}, \mathbf{v}_{10}, \text{gust\_intensity}, \text{LWC}, \text{MVD})$.
+  `kn-atmo` ([`air-water-atmosphere.md`](air-water-atmosphere.md)) owns ISO 2533 altitude lapse, moist density, log ABL
+  height shear, Jackson–Hunt ridge speedup, `ShelterBox` windbreaks, discrete `1 − cos` gusts, and 240 Hz Dryden
+  turbulence.
+- **No duplicate hydrology/soil:** `kn-terrain` ([`terrain.md`](terrain.md)) owns 0.125 m fine-patch moisture $S_r$,
+  Stefan frost depth $z_f$, snowpack Bekker compaction, puddles (`0–255 mm`), and mass-conserving rut healing.
+  `kn-water-surface` ([`air-water-hydro.md`](air-water-hydro.md)) owns the deterministic CPU–GPU FFT ocean, tides, and
+  Manning river channels. Weather supplies their boundary fluxes.
+- **No duplicate corrosion/fatigue:** Weather supplies wetness duration, wind-borne coastal sea-spray salinity, UV
+  irradiance, freeze–thaw cycle counts and lightning Joule energy to `docs/design/damage-wear*.md` (referenced by name
+  only; separate subsystem).
+
+---
+
+## 2. Cross-system seams (`PLAN.md` §17.6, §17.6a, §20)
+
+Every physical weather effect in `PLAN.md` §17.6a and §23 flows through one documented seam in `kn-couple-weather`:
+
+1. **Atmosphere & Ocean (`kn-atmo`, `kn-water-surface`):**
+   - `1 Hz` write of the $256 \times 256$ synoptic grid slice into `kn-atmo` (zero allocation, pointer/buffer swap).
+   - `1/60 Hz` update of offshore wind $(U_{10}, \theta_{\text{wind}}, \text{fetch}, H_{s,\text{swell}})$ into
+     `kn-water-surface` JONSWAP/PM cascades and catchment river discharge $Q(t)$ into Manning reaches.
+   - Supercooled $(\text{LWC}, \text{MVD})$ drives wing, rotor, pitot and carburettor icing in `kn-aero-*`
+     ([`air-water-aero.md`](air-water-aero.md) §2.6).
+2. **Terrain, Tyres, Tracks & Rail (`kn-terrain`, `kn-tyre`, `kn-rail`):**
+   - `1 Hz` boundary flux `(R_eff, S_eff, E_evap, ṁ_melt, T_ground, weather_heal_flux)` into `kn-terrain` active fine
+     patches (mud saturation, Culmann caving, frozen haul roads, spring thaw, shallow-rut healing `< 5 cm` per
+     `terrain.md` §10.2 Q5).
+   - `PatchSample` carries `water_depth` (from Gallaway $h_w$ + fine-patch puddles), `snow_depth`, `T_road`, and
+     black-ice/glaze `rigid_mu_wet` into `kn-tyre` (Horne hydroplaning, ADAC wet grip, Grosch rubber window) and into
+     `kn-rail` (wet/dew/autumn-leaf Polach adhesion).
+3. **Machines, Networks & Solar PV (`kn-engine`, `kn-storage`, `kn-net-*`):**
+   - Ambient `(T_air, p, RH)` drives cold-start oil viscosity, glow plugs (`starting_aid`), diesel waxing, DEF freeze,
+     battery Arrhenius sag & cold-charge cutoff, wet/snow-packed `air_filter` restriction, pneumatic receiver condensate
+     (`PNE-05`) & line freezing, hot-day hydraulic oil thinning, and radiator/intercooler $\varepsilon$-NTU margins.
+   - `kn-weather-radiation` feeds HDKR `G_POA` + snow cover into `pv_module` (`MKR-01`) and `WeatherRadiationBoundary`
+     solar/longwave fluxes into `kn-net-heat` outer vehicle/building/tank nodes.
+   - `kn-weather-surface` feeds IP-rating water ingress conductance into unsealed `distribution_box` /
+     `electrical_enclosure` / exposed ignition leads (`PLAN.md` §17.6a).
+   - `kn-weather-lightning` feeds IEC 60099-4 arrester clamping energy and insulator flashover arc faults directly into
+     `kn-net-ac` (causing real `mv_switchgear` recloser/fuse storm outages!), ground-potential rise into `earthing`, and
+     induced surges into unshielded `kn-net-dc` harnesses.
+4. **Cranes, Glazing, Wipers, Lamps & Comfort:**
+   - Boom-tip **`sensor_air_data`** (cup anemometer + wind vane) samples `kn-atmo` at true boom-tip elevation $z$,
+     feeding the cab LMI screen and **ISO 4302 / EN 13000** wind limits while `kn-aero-surface` pushes real boom/load
+     sail area.
+   - Per-panel **`glazing`** impingement drives **`wiper_system`** wet/dry friction, frozen-blade stall and cleared
+     visibility masks; **`washer_system`** freezes with plain water; **`lamp`** fog backscatter & unheated LED snow
+     build-up follow `lighting.md`.
+   - Wind chill (Osczevski & Bluestein 2005) and WBGT (ISO 7243) expose a clean `ComfortEnvironment` struct for future
+     on-foot/cab worker comfort (Phase 1h / Phase 6).
+
+---
+
+## 3. Look and sound hand-off (`PLAN.md` §21 & §22)
+
+The simulation never calls Bevy or audio directly. At the end of each update step, `kn-couple-weather` publishes two
+compact, double-buffered, read-only snapshots (`WeatherRenderSnapshot` and `WeatherAudioSnapshot`). Every visual and
+acoustic cue derives strictly from solver state (`PLAN.md` R21):
+
+### 3.1 Renderer hand-off (`WeatherRenderSnapshot`, aligned with §21.2 & 60 fps M4 budget)
+
+| Visual feature (`PLAN.md` §21.2) | Data handed from simulation | GPU consumption & M4 1080p High budget |
+| --- | --- | --- |
+| **Physical sky & sun/moon** | `SolarState` (`sun_dir`, `moon_dir`, `moon_phase`), `DNI`/`DHI` colour irradiance, Linke turbidity $T_L$, Rayleigh/Mie extinction $\beta_{\text{haze}}$ | LUT-based Bruneton/Hillaire physical atmosphere + sun/moon disc & stars (**`≤ 0.4 ms`** GPU) |
+| **Volumetric clouds** | `256 × 256` RGBA8 `CloudFieldTex` (`64 KB` uploaded at `1 Hz`: R = low cover, G = mid cover, B = high cirrus, A = convective tower/LWP) + base/top altitudes + wind advection offset $\mathbf{u}_{\text{cloud}}(t)$ | Half-res temporally reprojected raymarched volumetric clouds (Schneider/Hillaire style) driven directly by `CloudFieldTex` so storm fronts visibly approach from the horizon hours before arrival (**`≤ 1.8 ms`** GPU) |
+| **Wetness, puddles, snow & ice materials** | `256 × 256` RGBA8 `SurfaceWeatherTex` (`64 KB`, `1 Hz`: R = `road_water_mm`, G = `road_ice_mm`, B = `snow_depth`, A = `snow_density`) + fine-patch GPU displacement/puddle atlas (`terrain.md` §10.1) + per-vehicle `wetness`/`frost`/`snow` uniform floats + raindrop ripple intensity $R$ | Layered PBR shader darkens porous albedo, lowers roughness toward mirror specular on wet/black-ice surfaces, blends height-masked puddles with animated rain ripples, layers snow on upward-facing normals (`dot(N, up)` × `s_open`), and draws windscreen droplets + exact `wiper_system` swept arc (**`≤ 0.5 ms`** marginal material cost) |
+| **Rain, snow & hail particles** | Local `precip_rate`, `PrecipKind`, `drop_diameter`, `v_rain_3d` (wind slant vector), plus nearby `ShelterBox` AABBs (so rain never clips inside hangars, cabs, or under bridges!) | GPU compute-driven camera-anchored particle volume (`8,192–16,384` streaks/flakes) occluded against a lightweight top-down depth map of roofs/bridges (**`≤ 0.6 ms`** GPU) |
+| **Height fog & local fog banks** | Local `visibility_m` ($\beta_{\text{ext}}$), `fog_lwc`, valley inversion top $h_{\text{inv}}$, coastal fog mask, sun scattering phase $g$, lamp cluster volumetric scattering factor | Froxel volumetric fog (`160 × 90 × 64` temporal reprojection) rendering valley radiation fog, harbour advection banks, sun shafts, and real headlamp glare in fog/rain (**`≤ 0.9 ms`** GPU) |
+| **Lightning bolts & sky flash** | Active `LightningStrikeEvent` polyline segments (deterministic fractal midpoint-displaced branch geometry from `origin_cloud` to `attachment_pos`), peak intensity decay ($\tau \approx 180\text{ ms}$, multi-stroke flicker), transient sky directional flash irradiance | Additive emissive bolt ribbons + temporary directional/cloud-scatter flash light (**`≤ 0.1 ms`** GPU when active) |
+
+**Total weather GPU budget (1080p High on M4):** **`≤ 4.3 ms`** out of the renderer's ~8–10 ms GPU frame share
+(leaving ample headroom for geometry, shadows, GI, ocean and post-processing inside `16.7 ms`!).
+
+### 3.2 Sound hand-off (`WeatherAudioSnapshot`, aligned with §22.1)
+
+| Acoustic cue | Exact simulation inputs | Synthesis / spatial behaviour |
+| --- | --- | --- |
+| **Rain on distinct surfaces** | Local `R_eff`, Marshall–Palmer mean drop diameter $D_0(R)$, `PrecipKind` (drizzle/rain/sleet/hail), plus surface material tags around listener (`asphalt`, `steel_cab_roof`, `glazing`, `foliage`, `water`, `gravel`, `corrugated_workshop_roof`) + `cab` acoustic transmission loss (`trim_panel`, open window fraction!) | Material-specific rain layers (metallic drumming on cab/shed roof, glass patter, wet tyre hiss proportional to `h_w` and speed $V$, sharp hail ping) — closing a cab door or driving under a bridge attenuates exterior rain immediately by real shelter occlusion! |
+| **Wind & shelter** | Local `kn-atmo` speed $|\mathbf{v}_{\text{air}}|$, gust derivative $d|\mathbf{v}|/dt$, Strouhal wire/lattice whistle frequency ($f = 0.2 u / D$ on cranes, `overhead_line` and masts), foliage rustle | Continuous spatialised wind bed that drops smoothly behind hills/hangars and howls at crane boom height. |
+| **Thunder with true acoustic delay** | `LightningStrikeEvent` `(attachment_pos, origin_cloud, peak_current_ka)` + local speed of sound $a(T)$ from `kn-atmo` (`340.3 m/s` at $15\,^\circ\text{C}$, `325.4 m/s` at $-10\,^\circ\text{C}$) | Audio engine schedules the thunder wave arrival at exact propagation delay $t_{\text{delay}} = |\mathbf{p}_{\text{listener}} - \mathbf{p}_{\text{bolt}}| / a(T)$! Near strikes ($< 300\text{ m}$) deliver a sharp high-frequency crack followed by boom; distant strikes ($3\text{–}12\text{ km}$) arrive $9\text{–}35\text{ s}$ later as low-pass-filtered rolling rumble (air absorption $\propto f^2 d$, ISO 9613-1; Ribner & Roy 1982). |
+
+---
+
+## 4. Gameplay, forecasts and two layers over one simulation (`PLAN.md` §24)
+
+### 4.1 Forecasts as real operational information
+
+Because weather is driven by deterministic moving fronts and not random dice rolls, players can **plan like real
+operators** (`PLAN.md` §12.3, §23.3):
+- **Dispatch & contract planning:** A 72-hour rolling forecast (updated hourly from `kn-weather-synoptic` §5.2) warns of
+  approaching storms, freezing rain, blizzards or heatwaves. Players decide whether to complete a concrete pour or
+  heavy crane lift before a gale front hits at 15:00, wait out a blizzard via time skip, fit winter tyres/chains, or
+  pre-stage a 250 kVA genset before a lightning storm threatens the coastal 11 kV feeder.
+- **Crane wind limits & site safety:** Heavy lift contracts honour real site wind limits (read by the crane's own
+  `sensor_air_data` anemometer against EN 13000 / ISO 4302). Operating above rated wind speed triggers LMI alarms and
+  genuine physics risk (swinging load, boom sideload stress, outrigger lift-off).
+- **Storm-response contracts:** Real lightning flashovers, ice-loaded conductors, landslides/cut-wall caves and flooded
+  roads generate the career blackout, recovery, snow-clearing and grid-repair contracts organically from the simulation!
+
+### 4.2 Two layers over one simulation (`PLAN.md` §24)
+
+Both layers run the **exact same weather physics** — zero simplified arcade weather:
+
+| Aspect | Default Layer (Plain Game — fun first) | Opt-In Engineering Layer (`Details` / `Instruments`) |
+| --- | --- | --- |
+| **Weather briefing** | Clean icon + plain summary ("Heavy rain & gusts 50 km/h from 14:00 — slippery roads, unsafe for tall cranes") | Full ICAO METAR/TAF, synoptic isobar map (hPa), pressure tendency ($dp/dt$), sounding ($T/T_d/z_{\text{LCL}}$), 72 h meteogram & forecast uncertainty bands |
+| **Driving & operating cues** | Natural visual/audio feedback (wet sheen, wiper spray, fog glare, wind howl, cab amber warning light) + optional plain hint ("Roads icy near bridge — winter tyres help") | Live point-and-read & CSV logger: $G_{\text{GHI}}/G_{\text{DNI}}/G_{\text{POA}}$ ($\text{W/m}^2$), $L_\downarrow$, $T_{\text{road}}$ vs $T_{\text{air}}$, water film $h_w$ (mm), hydroplaning margin $V/V_H$, supercooled $\text{LWC}$ ($\text{g/m}^3$), lightning $I_{\text{pk}}$ & arrester $W$ ($\text{kJ}$) |
+| **Solar & building tools** | "Roof solar gets good sun here (~3.4 kWh/day)" | Full solar horizon chart, seasonal tilt optimisation, cold-$V_{\text{oc}}$ safety check, `MKR-01` 24 h energy audit, EN 1991-1-4 / ISO 4302 wind-load calculation sheet |
+
+---
+
+## 5. Monster scenes, budgets and peak memory (`PLAN.md` §17.1a, §17.3)
+
+All five monster scenes (**W1–W5**) run as headless benches in `kn-stress` and interactive views in `--lab weather`,
+measured in release mode on the Apple M4 Mac mini (10 cores, 16 GB RAM, 60 fps = `16.7 ms` frame, 240 Hz = 4 steps/frame,
+strictly well under the **6 GB** total RAM ceiling).
+
+### 5.1 Scene definitions
+
+| ID | Scene | Size at 1× (aligned with §17.1a 100× bar) | What it stress-tests |
+| --- | --- | --- | --- |
+| **W1** | **128 km Island Moving Storm Front + 100 Vehicles** | Full $128 \times 128\text{ km}$ ($256 \times 256$ grid) crossed by a deep $972\text{ hPa}$ cyclone + warm/cold fronts + orographic mountain rain + **100** pickup/truck vehicles driving wet/puddled/rutted roads with active wipers, lamps, aero crosswind gusts & `kn-terrain` mud | Synoptic grid advection, Gallaway film & Penman drying, 100× vehicle wetness/glazing/wiper/tyre hydroplaning & mud rutting across moving rain bands |
+| **W2** | **Blizzard on a Construction Site** | Heavy snow ($15\text{ mm/h}$ LWE, $-14\,^\circ\text{C}$, $22\text{ m/s}$ gusts, blowing snow visibility $< 150\text{ m}$) over an active site with **20** heavy machines (cranes with boom anemometers & icing, snowploughs clearing 0.125 m fine patches, excavators, cold-soaked diesels/batteries) | Snow accumulation/compaction/drifting, snowplough clearing mass conservation, cold-start engine/battery drag, boom-tip anemometer & crane wind load |
+| **W3** | **Lightning Storm on the 5,000-Bus Town Power Grid** | High-CAPE thunderstorm (`20` CG strikes/min, `10`× accelerated storm rate) over Stress Scene D (**5,000-bus** 3-phase AC grid, `10,000` overhead line spans & poles, surge arresters, earthing rods, reclosers, substations) + 10 tall cranes | Rolling-sphere spatial target query over 65k targets, surge/arrester clamping, real insulator flashover insertion into `kn-net-ac`, breaker/recloser cascades with **no frame > 16.7 ms** |
+| **W4** | **Four-Season Time-Skip & Solar/Thermal Soak** | Full **365-day** accelerated time skip (52,560 × 10-min sub-steps) + **100** parked vehicles (mixed indoor/outdoor) + **100** off-grid `pv_module` + battery systems (`MKR-01` × 100) + 1,000 rutted terrain patches | Time-skip speed & accuracy, solar ephemeris across all seasons, diurnal heating/night frost, bridge-deck freeze, freeze-thaw shallow rut healing, battery calendar ageing |
+| **W5** | **Storm Coast Weather Everything-at-Once** | 128 km moving storm + lightning on town grid + mountain blizzard + 100 vehicles + 25 storm boats (JONSWAP coupled) + 10 helicopters (icing + turbulence) + coupled `kn-physics`, `kn-net`, `kn-terrain`, `kn-atmo` | Full multi-domain core integration under simultaneous extreme weather |
+
+### 5.2 Per-frame CPU budgets (at 1×), 1×–8× scaling and peak memory
+
+Weather grid updates run at `1 Hz` (every 240th step); to eliminate `1 Hz` frame spikes, grid updates can either run in
+`< 0.15 ms` whole-grid on 10 cores (already `< 1%` of a frame!) or amortise across 4 chunks of 64 rows per 60 Hz frame.
+Budgets below measure **worst single frame** (including a 1 Hz grid tick + lightning flashover step) and **average frame**:
+
+| Scene | Weather Avg (1×) | Weather Worst (1×) | Total Sim Avg / Worst (1×) | Peak Weather RAM (1×) | Peak Total Process RAM (1× / 8×) | 2× (Weather) | 4× (Weather) | 8× (Weather) | Ratio `8×/1×` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **W1 — 128 km Front + 100 Vehicles** | **≤ 0.15 ms** | **≤ 0.45 ms** | ≤ 6.5 / 10.5 ms | ≤ 8 MB | ≤ 280 MB / ≤ 1.6 GB | ≤ 0.30 ms | ≤ 0.62 ms | ≤ 1.25 ms | ≤ 8.5× |
+| **W2 — Construction Site Blizzard** | **≤ 0.18 ms** | **≤ 0.50 ms** | ≤ 6.0 / 10.0 ms | ≤ 8 MB | ≤ 240 MB / ≤ 1.4 GB | ≤ 0.36 ms | ≤ 0.74 ms | ≤ 1.50 ms | ≤ 8.5× |
+| **W3 — Lightning on 5,000-Bus Grid** | **≤ 0.12 ms** | **≤ 0.60 ms** (strike hitch `≤ 16.7 ms` total) | ≤ 4.5 / 11.0 ms | ≤ 10 MB | ≤ 190 MB / ≤ 1.1 GB | ≤ 0.25 ms | ≤ 0.52 ms | ≤ 1.05 ms | ≤ 8.8× |
+| **W4 — 365-Day Time Skip + 100 PV/Veh** | **≤ 0.8 ms / simulated day** (`≤ 300 ms` full year) | `≤ 2.5 ms` per 24 h skip | — | ≤ 9 MB | ≤ 150 MB / ≤ 0.8 GB | ≤ 1.6 ms/d | ≤ 3.3 ms/d | ≤ 6.8 ms/d | ≤ 8.5× |
+| **W5 — Storm Coast All-at-Once** | **≤ 0.25 ms** | **≤ 0.75 ms** | **≤ 8.0 / 12.0 ms** (no frame `> 16.7 ms`) | **≤ 12 MB** | **≤ 480 MB / ≤ 2.9 GB** | ≤ 0.52 ms | ≤ 1.08 ms | ≤ 2.20 ms | ≤ 8.8× |
+
+**Memory safety against the 16 GB machine / 6 GB cap (`PLAN.md` §3.1, `decisions.md` §17):**
+- Combined resident memory of all four weather crates (`kn-weather-synoptic` `2.6 MB` + `kn-weather-radiation` `1.7 MB` +
+  `kn-weather-surface` `1.3 MB` + `kn-weather-lightning` `2.0 MB` + double-buffered GPU/audio snapshots `0.5 MB`) is
+  **`≤ 12 MB`** at 1× — leaving `> 5.5 GB` free in the 6 GB game budget (and `< 3.0 GB` even at 8× W5 stress!).
+
+---
+
+## 6. Strict determinism rules (`PLAN.md` §17.4)
+
+1. **Seed and game clock only:** Weather is a pure deterministic function of `(world_seed: u64, sim_step: u64,
+   epoch_offset_s: f64)` plus explicit saved state (`SynopticDriver`, coarse grids, surface states). Zero `SystemTime`,
+   zero wall-clock jitter, zero unseeded entropy.
+2. **Transcendentals via `libm`:** Every `sin`, `cos`, `tan`, `asin`, `acos`, `atan2`, `exp`, `ln`, `pow`, `sqrt`, `tanh`
+   calls `kn_math::det` (`libm`). Never platform `f64::sin` or `f64::powf`.
+3. **Zero `HashMap` / `HashSet` iteration:** All grids are dense row-major `Vec`s; pressure systems, fronts, catchments,
+   vehicles, lightning targets and flashover events live in flat `Vec`s sorted by monotonic IDs (`SystemId`, `TargetId`,
+   `VehicleId`). Spatial queries sort candidates by `TargetId` before rolling-sphere evaluation.
+4. **Thread-count invariance:** Parallel `1 Hz` grid updates write disjoint row bands (`chunks_exact_mut(256)`). Any
+   global reduction (catchment total rainfall, storm flash counts) accumulates in ascending cell index order.
+5. **Fixed 5-phase cadence (inside the 240 Hz world step):**
+   ```text
+   Phase A [1/60 Hz, step%14400==0]  Advance SynopticDriver (pressure centres, fronts, seasons) & Nash catchments.
+   Phase B [1 Hz,    step%240==0]    Parallel update: SolarState + 256×256 SynopticCell + Radiation + SurfaceWeatherCell;
+                                     push synoptic grid to kn-atmo, fluxes to kn-terrain, sea-state to kn-water-surface.
+   Phase C [10 Hz,   step%24==0]     Update vehicle/part surface wetness, glazing film, wiper/washer freeze, PV POA &
+                                     WeatherRadiationBoundary heat-network nodes; evaluate lightning flash spawns.
+   Phase D [Event]                   On CG lightning strike: deterministic EGM rolling sphere -> arrester/flashover solve
+                                     -> commit arc fault to kn-net-ac / surge to kn-net-dc / Joule heat to damage-wear.
+   Phase E [60 Hz,   step%4==0]      Publish double-buffered WeatherRenderSnapshot & WeatherAudioSnapshot (read-only).
+   ```
+6. **Gate proof:** `just stress weather` hashes `(synoptic_grid, radiation_grid, surface_grid, lightning_events,
+   coupled_vehicle_poses)` at 1 thread and 10 threads across W1–W5 and asserts **exact 0-bit difference**, plus exact
+   save/restore round-trip bit equality and a 4-hour W5 soak test with flat RAM and zero NaNs.
+
+---
+
+## 7. Master validation summary and stated-accuracy table
+
+### 7.1 Validation suite (`18` cases: `16` CI + `2` Gate)
+
+- **Synoptic & Visibility (`WTH-01`–`WTH-06`, 6 CI):** [`weather-synoptic.md` §7.1](weather-synoptic.md#71-validation-cases-wth-01-to-wth-06).
+- **Sun, Sky & Surface Energy (`WTH-07`–`WTH-11`, 5 CI):** [`weather-radiation.md` §5.1](weather-radiation.md#51-validation-cases-wth-07-to-wth-11).
+- **Precipitation, Snow/Ice, Lightning & Coupled (`WTH-12`–`WTH-18`, 5 CI + 2 Gate):** [`weather-precip.md` §6.1](weather-precip.md#61-validation-cases-wth-12-to-wth-18).
+
+*Offline reference tools (never shipped, strictly permissive):* SciPy / NumPy (BSD-3-Clause) and `pvlib-python`
+(BSD-3-Clause) for verifying NOAA/Meeus solar geometry, Ineichen–Perez clear-sky GHI, HDKR POA transposition, Penman
+evaporation, and Brutsaert longwave — zero GPL software.
+
+### 7.2 Stated-accuracy table (extension to `validation.md` §5 for the in-game manual)
+
+| Model | What it captures | What it does **not** capture | Stated accuracy (within regime) | Validated by |
+| --- | --- | --- | --- | --- |
+| **Regional synoptic weather & visibility** (`kn-weather-synoptic`) | Baroclinic fronts & lows/highs, geostrophic/friction surface wind, 4 seasons, Bolton LCL, 3-layer clouds, Smith–Barstad orographic rain/shadow, Bourgouin precip phases, Koschmieder/Marshall–Palmer/Kunkel visibility & fog | 3D primitive-equation NWP dynamics, tornadic supercell mesocyclones, micro-scale urban street-canyon rainfall eddies | Geostrophic & LCL: **±0.5 %**; Koschmieder visibility: **±1 %** vs WMO/Marshall–Palmer; qualitative mesoscale front realism | `WTH-01`–`WTH-06` |
+| **Solar ephemeris, sky irradiance & surface energy** (`kn-weather-radiation`) | NOAA/Meeus sun/moon, Kasten–Young air mass, Ineichen–Perez clear-sky, 3-layer cloud attenuation, HDKR tilted POA (`pv_module`), Brutsaert sky longwave, Deardorff ground/road/bridge & parked-vehicle energy balance, dew & hoarfrost | Spectral-resolved radiative transfer, 3D multi-bounce building ray-traced inter-reflections | Solar zenith/azimuth: **±0.02°**; clear-sky GHI & HDKR POA: **±2 %** vs Ineichen–Perez/pvlib; surface steady temp: **±1 K** | `WTH-07`–`WTH-11`, `MKR-01` |
+| **Surface wetness, runoff, snow & ice** (`kn-weather-surface`) | Gallaway road water film, Penman evaporation, Nash basin river runoff, Hedstrom–Pomeroy snow density, Hock snowmelt, black ice, Jones/Makkonen freezing-rain glaze, NaCl freezing-point depression | 2D shallow-water street gutter CFD, blowing-snow turbulent snow-crystal sublimation microphysics | Gallaway film, Penman $E$, Hedstrom–Pomeroy $\rho_0$, snowmelt & Jones glaze: **±2 %** vs cited laws | `WTH-12`–`WTH-14`, `WTH-17` |
+| **Lightning & electrical surge coupling** (`kn-weather-lightning`) | Price–Rind flash rate, CIGRE peak current, IEC 62305 rolling-sphere attachment, line surge voltage vs BIL, IEC 60099-4 MOV clamping energy, insulator flashover into `kn-net-ac`, earthing GPR | Sub-microsecond EM travelling-wave reflections, stepped-leader plasma channel chemistry, induced EMI inside shielded PCB traces | Striking distance $r_s$, surge $V_{\text{pk}}$, arrester energy $W$: **±1 %** vs IEC 62305 / IEEE 1243 quasi-static equations | `WTH-15`, `WTH-16` |
+
+---
+
+## 8. Crate boundaries, `--lab weather` and phased implementation plan
+
+### 8.1 Crate architecture (`crates/kn-guard/layers.txt`)
+
+Following `PLAN.md` §19.2 and `decisions.md` §9 (strict acyclic ranks, deep crates, files ≤ 800 lines, zero Bevy outside
+`game`/`app`), weather forms Layer-2 group `weather` depending **only** on `foundation`, meeting all other solvers
+strictly inside `group couple`:
+
+```text
+# Additions to crates/kn-guard/layers.txt
+group weather uses foundation
+group couple uses foundation physics networks terrain traction machines fluid damage weather
+group stress uses foundation physics networks terrain traction machines fluid damage weather couple
+group game uses foundation physics networks terrain traction machines fluid damage weather couple stress bevy
+group app uses foundation physics networks terrain traction machines fluid damage weather couple stress game bevy
+
+# crate                  GROUP      RANK
+kn-weather-synoptic      weather    10
+kn-weather-radiation     weather    11
+kn-weather-surface       weather    11
+kn-weather-lightning     weather    11
+kn-weather               weather    12
+kn-couple-weather        couple     20
+kn-lab-weather           game       32
+```
+
+*Build-speed payoff:* `kn-weather-radiation`, `kn-weather-surface` and `kn-weather-lightning` share rank 11 and cannot
+depend on one another — editing lightning surge clamping never rebuilds solar radiation, snowmelt, `kn-physics`,
+`kn-terrain`, or `kn-atmo`!
+
+| Crate | Responsibility | Feature folders (≤ 800 lines/file) |
+| --- | --- | --- |
+| `kn-weather-synoptic` | `SynopticDriver` (lows/highs/fronts/seasons), 256×256 grid, geostrophic wind, Bolton LCL, 3-layer clouds, orographic precip, Bourgouin phases, Koschmieder visibility/fog, time skip, 72 h forecast generator. | `driver/`, `grid/`, `orography/`, `clouds/`, `visibility/`, `forecast/`, `skip/` |
+| `kn-weather-radiation` | NOAA/Meeus sun & moon ephemeris, Kasten–Young air mass, Ineichen–Perez clear-sky, cloud attenuation, HDKR tilted POA, Brutsaert longwave, Deardorff surface energy, dew/hoarfrost. | `ephemeris/`, `solar/`, `longwave/`, `surface_eb/`, `dew_frost/` |
+| `kn-weather-surface` | Gallaway pavement water film, Penman evaporation, Nash basin runoff hydrographs, Hedstrom–Pomeroy snow & Hock snowmelt, black ice, Jones/Makkonen glaze, road salt, glazing/vehicle wetness, wind-chill/WBGT. | `film/`, `evap/`, `runoff/`, `snow/`, `ice/`, `vehicle_wet/`, `comfort/` |
+| `kn-weather-lightning` | Price–Rind flash rate, CIGRE current generator, deterministic spatial target hash, IEC 62305 rolling-sphere attachment, IEEE 1243 line surge & IEC 60099-4 MOV arrester / flashover solver. | `storm/`, `targets/`, `egm/`, `surge/`, `arrester/` |
+| `kn-weather` | Thin facade: `WeatherWorld`, 5-phase scheduler, save/restore serialisation, `WeatherSample`/`RadiationSample` queries, render/audio snapshot structs. | `world/`, `snapshot/`, `save/` |
+| `kn-couple-weather` | Connects `kn-weather` to `kn-atmo`, `kn-water-surface`, `kn-terrain`, `kn-tyre`/`kn-rail`, `kn-net-*` (AC faults, heat, DC ingress, PV), `kn-engine`/`kn-storage`, `damage-wear` and `sensor_air_data`. | `atmo_link/`, `terrain_link/`, `net_link/`, `vehicle_link/`, `lightning_link/` |
+| `kn-lab-weather` | Bevy `--lab weather` interactive benches, live synoptic map, sky/cloud/rain/lightning preview, point-and-read inspector & F3 budget panel. | `benches/`, `overlay/`, `hud/`, `sim/` |
+
+### 8.2 `--lab weather` for the agent player
+
+`kinetic --lab weather` opens six interactive benches (`1`–`6`, `[`/`]` scale, `R` reset, `T` scrubs time of day/season,
+`W` cycles Clear / Storm Front / Blizzard / Freezing Rain / Thunderstorm, `V` cycles visual overlays: synoptic isobars →
+irradiance/surface temp → water film/black ice → lightning rolling-sphere protection zones, `F3` budget panel):
+1. **Bench 1 — 128 km Synoptic Map & Time Skip:** Live animated island relief with moving lows/highs, fronts, rain shadow,
+   72 h forecast readout, and instant `+24 h` / `+30 d` time-skip parity check.
+2. **Bench 2 — Solar Yard & Thermal Soak:** Tilted `pv_module` off-grid rig (`MKR-01`), black vs white parked pickups
+   (outdoor vs inside open/shut hangar), and road-vs-bridge night radiative cooling showing bridge black-ice & hoarfrost.
+3. **Bench 3 — Wet, Snow & Ice Proving Ground:** Side-by-side asphalt braking lane (dry / 2 mm rain hydroplaning / black
+   ice / salted), clay mud pit saturating under rain, and snowplough clearing drifting snowpack.
+4. **Bench 4 — Cold Start & Crane Wind Rig:** $-18\,^\circ\text{C}$ diesel + battery cold-start stand (unassisted vs glow
+   plugs + jacket heater) beside a 45 m mobile crane with live boom-tip `sensor_air_data` anemometer & EN 13000 alarm.
+5. **Bench 5 — Lightning & Power-Grid Arresters:** High-voltage 11 kV overhead line + substation feeding a town load,
+   with toggleable surge arresters, dry vs wet earth rods, and an earthed lightning mast next to an unshielded crane —
+   triggering live strikes with visible rolling-sphere zones, breaker trips, and distance-delayed thunder!
+6. **Bench 6 — Monster Stress Preview (W1–W5):** Live selector across W1–W5 at `1×–8×` with F3 budgets, RAM readout and
+   1-vs-10-thread determinism hash check.
+
+### 8.3 Phased implementation plan
+
+| Phase / Step | Scope | Exit criteria |
+| --- | --- | --- |
+| **Phase 1g.1 — Synoptic & Radiation core** | `kn-weather-synoptic`, `kn-weather-radiation`, `kn-weather` facade | `WTH-01`–`WTH-11` green; 256×256 tick `< 0.12 ms`; 24 h time-skip parity verified; 1-vs-10-thread hash identical |
+| **Phase 1g.2 — Surface precip, snow/ice & lightning** | `kn-weather-surface`, `kn-weather-lightning` | `WTH-12`–`WTH-16` green; IEC 62305 rolling sphere & MOV arrester clamping verified |
+| **Phase 1g.3 — Full coupling, lab & stress gate** | `kn-couple-weather`, `kn-lab-weather`, `kn-stress` scenes W1–W5 | `WTH-17`–`WTH-18` green; W1–W5 budgets & `< 6 GB` RAM met at `1×..8×`; 4 h W5 soak clean; agent player passes all 6 lab benches |
+| **Phase 3 — Vertical slice look & sound** | Bevy volumetric clouds, PBR wetness/snow/puddles, froxel fog, GPU rain/snow, lightning flash & spatial rain/thunder audio on 16 km test region | Beauty shots (`PLAN.md` §21.4: dawn, noon, dusk, night rain, snow pass, harbour fog) signed off by owner at 60 fps (`≤ 4.3 ms` weather GPU) |
+| **Phase 4 — 128 km world & living grid** | Full 128 km climate/orography bake, river Nash catchments, career forecast UI, storm-triggered grid-outage & snow-clearing contracts | Edge-to-edge drive through moving storm front without frame hitch; storm outages & repairs play clean |
+
+---
+
+## 9. Technical risks and open questions
+
+### 9.1 Technical risks
+
+1. **Grid resolution vs sharp coastal/mountain transitions (`500 m` cell):** A steep coastal cliff or narrow mountain
+   pass can span less than one 500 m synoptic cell. *Mitigation:* `kn-atmo` and `kn-weather-surface` evaluate exact local
+   terrain elevation $y_g$ (from `kn-terrain` Macro LOD 0, `2 m` resolution) using hydrostatic lapse adjustment on top of
+   the bilinearly interpolated 500 m synoptic cell — so snowline elevation and valley inversion tops hug exact 2 m
+   topography with zero blocky 500 m stair-steps!
+2. **Lightning flashover frame spike on 5,000-bus AC grid (`W3`):** Inserting an arc fault into `kn-net-ac` modifies
+   conductance on a live bus, potentially triggering a sparse refactorisation if topology changes. *Mitigation:* Represent
+   insulator flashover as a pre-allocated parallel conductance slot per protected bus (`0 S` normally, `0.2–2.0 S` on
+   flashover) so **zero symbolic topology refactorisation** occurs on strike (`< 0.5 ms` numeric update inside the
+   affected AC component only!).
+3. **Time-skip divergence on coupled moisture/snow:** Skipping 7 days in 10-minute steps must not accumulate snow or
+   moisture drift relative to real-time 1 Hz play. *Mitigation:* Both `kn-weather-radiation` (Deardorff implicit 2×2)
+   and `kn-weather-surface` (analytic exponential drainage/evaporation) use unconditionally stable step laws tested
+   explicitly by `WTH-06` and `W4`.
+
+### 9.2 Technical choices (recommended & decided here)
+
+These are engineering architecture choices with clear physical/performance winners and are **decided as recommended**:
+
+1. **Coarse synoptic grid size (`256 × 256` at `500 m` over 128 km):** Fits in `2.0 MB` (L2/SLC cache friendly on M4),
+   updates in `~0.06 ms` across 10 cores, and matches `air-water-atmosphere.md` §6.2 verbatim. For future 512 km maps,
+   the same `256 × 256` array seamlessly runs at `2 km` synoptic spacing with exact local `2 m` elevation lapse.
+   *Decision: Adopted.*
+2. **Quasi-static IEC 62305 / IEEE 1243 lightning surge model feeding `kn-net-ac` phasor faults:** Full microsecond
+   travelling-wave EMTP simulation is incompatible with a 240 Hz phasor solver and unnecessary for grid protection,
+   arrester failure and outage realism. Pre-allocated flashover conductance slots prevent topology refactor hitches.
+   *Decision: Adopted.*
+3. **Three-layer cloud representation (`L0` low, `L1` mid, `L2` high + convective channel) packed into `256 × 256` RGBA8:**
+   Provides physically accurate optical depth for both radiation (`pv_module`, sky cooling) and Bevy's raymarched
+   volumetric clouds at `64 KB` GPU upload per second. *Decision: Adopted.*
+4. **Linearly implicit Deardorff 2-layer force-restore for road/bridge/ground temperature:** Captures bridge-deck
+   pre-freezing, $+60\,^\circ\text{C}$ summer asphalt and clear-night frost at `0.04 ms` / `1.5 MB` with unconditional
+   stability across 10-minute time skips. *Decision: Adopted.*
+5. **10-minute (`600 s`) synoptic sub-step for time skips and 72 h forecasts:** Guarantees identical physics across
+   real-time play, sleeping/waiting skips and forecast propagation (`< 0.8 ms` per simulated day). *Decision: Adopted.*
+
+### 9.3 Open questions for the owner (genuine gameplay decisions)
+
+The physics and solver architecture do not depend on these choices (they are clean configuration knobs), but they
+materially shape how the game feels to play — **awaiting owner decision**:
+
+1. **Storm frequency and seasonal harshness in Career mode:** In the default temperate-coastal career climate, how
+   frequently should disruptive severe weather occur (gales exceeding crane wind limits, heavy snowstorms, thunderstorms
+   causing power outages)?
+   - *Option A — Realistic temperate coastal (~1–2 gales/month, snow mostly Dec–Feb in lowlands & Nov–Apr in mountains,
+     lightning storms mainly late spring–autumn):* authentic pacing, plenty of clear workdays punctuated by memorable
+     storm contracts.
+   - *Option B — Compressed dramatic weather (~1 significant storm every 3–5 simulated days):* keeps weather and storm-
+     repair contracts frequent during shorter play sessions without requiring long time skips.
+2. **Player control over weather (Sandbox vs Career):**
+   - In **Sandbox / Builder / Photo mode**, should players have full weather presets and sliders (Clear, Overcast, Rain,
+     Blizzard, Thunderstorm, Freezing Rain, Fog, season & time of day) plus a "Pause weather evolution" toggle?
+     *(Presumably yes — essential for testing vehicles and taking beauty shots.)*
+   - In **Career mode**, should weather be strictly locked to the seeded deterministic simulation (players adapt or use
+     sleep/time-skip and forecasts), or also offer an optional difficulty/accessibility setting ("Mild weather" capping
+     storm severity)?
+3. **Lightning strikes on the player's own vehicles & on-foot player:**
+   - A steel cab acts as a real Faraday cage (safe inside, electronics/antennas/tyres at risk). When **on foot** outdoors
+     near tall metal objects during a thunderstorm, should lightning be able to strike near/at the player (knocking them
+     back / blacking out to base hospital like a crash), or bias rolling-sphere attachment away from the on-foot player
+     while keeping full real strikes on cranes, power lines, trees and buildings?
+4. **Season length in Career:** Real-time play (`PLAN.md` §12.3) with a 365-day calendar means a player who rarely skips
+   days could stay in one season for months of real life. Should a simulated career year be:
+   - *Option A:* Full 365 days (authentic astronomy/seasons; players use multi-day time skips or pick a starting season),
+   - *Option B:* Compressed seasonal cycle (e.g. 28 or 90 days per year, configurable at new-career creation) while
+     keeping diurnal 24-hour days at real 1:1 time?
+
+---
+
+## 10. References
+
+Domain-specific meteorological, solar, hydrological and electrical references are listed in
+[`weather-synoptic.md` §8](weather-synoptic.md#8-references),
+[`weather-radiation.md` §6](weather-radiation.md#6-references), and
+[`weather-precip.md` §7](weather-precip.md#7-references). Cross-cutting references:
+
+- Holton, J. R., & Hakim, G. J. (2013). *An Introduction to Dynamic Meteorology* (5th ed.). Academic Press. ISBN `978-0-12-384866-6`.
+- IEC 62305-1:2010 / IEC 62305-3:2010. *Protection against lightning*.
+- ISO 9613-1:1993. *Acoustics — Attenuation of sound during propagation outdoors — Part 1: Atmospheric absorption*.
+- Ribner, H. S., & Roy, D. (1982). Acoustics of thunder: A quasilinear model for tortuous lightning. *Journal of the Acoustical Society of America*, 72(6), 1911–1925.
+- Stull, R. B. (2017). *Practical Meteorology: An Algebra-based Survey of Atmospheric Science*. Univ. of British Columbia.
+- Wallace, J. M., & Hobbs, P. V. (2006). *Atmospheric Science: An Introductory Survey* (2nd ed.). Academic Press.
+- WMO (2021). *Guide to Instruments and Methods of Observation (WMO-No. 8)*. World Meteorological Organization.
