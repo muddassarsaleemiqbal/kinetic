@@ -73,6 +73,7 @@ impl Scene<'_> {
     /// passes run island by island on the thread pool (`part.rs`), and its per-tree work tree by tree.
     pub fn substep_once(&mut self, h: f64, first: bool, last: bool) {
         phase("sub.free", || self.integrate_trees(h));
+        phase("sub.omega", || self.compute_omega());
         self.lone_free(h);
         if first {
             phase("sub.islands", || self.find_islands());
@@ -120,6 +121,17 @@ impl Scene<'_> {
         }
         self.store_impulses(&islands.rows);
         self.lone.islands = islands;
+    }
+
+    /// Every link's operational-space inverse inertia for the substep (`kn-articulation`, `omega.rs`), from its free
+    /// motion's articulated quantities, which hold until the next free motion; on the thread pool, tree by tree.
+    fn compute_omega(&mut self) {
+        let general = &self.lone.general_trees;
+        self.trees.par_iter_mut().enumerate().with_min_len(TREE_CHUNK).for_each(|(ti, t)| {
+            if !t.asleep && !t.is_lone() && general.binary_search(&ti).is_ok() {
+                t.compute_omega();
+            }
+        });
     }
 
     /// Moves every awake tree the general solver takes on from its free motion's end by its solved velocities, on

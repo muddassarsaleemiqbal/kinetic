@@ -137,7 +137,32 @@ impl Part<'_> {
         mass
     }
 
+    /// The one link a row moves, if every side of it that moves is a body side on that link of a tree the general
+    /// solver steps (not a lone body, whose response is its inverse inertia already), and the row's summed direction
+    /// there.
+    fn single_link(&self, row: &Row) -> Option<(usize, usize, Sv)> {
+        let mut found: Option<(usize, usize, Sv)> = None;
+        for s in &row.sides {
+            match *s {
+                Side::Still => {}
+                Side::Body { tree, link, j } => match found {
+                    None => found = Some((tree, link, j)),
+                    Some((t, l, sum)) if t == tree && l == link => found = Some((t, l, sum + j)),
+                    Some(_) => return None,
+                },
+                Side::Dof { .. } => return None,
+            }
+        }
+        found.filter(|&(tree, ..)| self.trees.get(tree).is_some_and(|t| !t.is_lone()))
+    }
+
     pub(crate) fn row_mass(&mut self, row: &Row) -> f64 {
+        // A row on one link alone: `1 / (Jᵀ Ω J)` from the link's operational-space inverse inertia (`kn-articulation`,
+        // `omega.rs`), the same as the response along its path to the root, to rounding.
+        if let Some((tree, link, j)) = self.single_link(row) {
+            let k = self.trees.get(tree).map_or(0.0, |t| j.dot(t.omega_mul(link, j)));
+            return if k > 1e-12 { 1.0 / k } else { 0.0 };
+        }
         let mut k = 0.0;
         for tree in row_trees(row).into_iter().flatten() {
             let (sources, n) = sources(&row.sides, tree, 1.0);
@@ -210,15 +235,33 @@ impl Part<'_> {
                 *slot = true;
             }
         }
+        // A run of consecutive rows on one link alone (a wheel's contact with the ground: a normal and two friction
+        // rows a point) is solved against the link: its velocity read once, each row's impulse added to it through
+        // its `Ω`, and the run's impulses pushed up the tree once when it ends. The rows' order is unchanged and the
+        // velocities are the same, to rounding: a push and a read along the path to the root each row cost the
+        // solve nine tenths of a 100,000-part vehicle's physics (decisions §26).
+        let mut run: Option<Run> = None;
         for i in first_contact..rows.len() {
             let Some(row) = rows.get(i).copied() else { continue };
             if row.mass == 0.0 {
                 continue;
             }
+            let single = if row.fast[0].is_none() { self.single_link(&row) } else { None };
+            if run.is_some_and(|r| single.is_none_or(|(t, l, _)| (t, l) != (r.tree, r.link))) {
+                self.end_run(&mut run);
+            }
+            if let (Some((tree, link, _)), None) = (single, run) {
+                let v = self.trees.get_mut(tree).map_or(Sv::ZERO, |t| t.velocity_at(link).0);
+                run = Some(Run { tree, link, v, pushed: Sv::ZERO });
+            }
+            let read = |part: &mut Self, row: &Row| match (single, run) {
+                (Some((_, _, j)), Some(r)) => j.dot(r.v),
+                _ => part.row_velocity(row),
+            };
             let idle = row.lambda == 0.0 && row.mass.is_nan();
             let new = match row.kind {
                 Kind::Normal { .. } => {
-                    let v = self.row_velocity(&row);
+                    let v = read(self, &row);
                     // The biased pass reads where the row was built, with its drift; the relaxing one reads the
                     // positions already moved.
                     let s = if bias { row.c } else { self.separation(&row.kind).0 };
@@ -237,7 +280,7 @@ impl Part<'_> {
                     if idle && limit == 0.0 {
                         continue;
                     }
-                    let v = self.row_velocity(&row);
+                    let v = read(self, &row);
                     let mass = self.mass_of(rows, i);
                     clamp(row.lambda - mass * v, -limit, limit)
                 }
@@ -245,7 +288,14 @@ impl Part<'_> {
             };
             let delta = new - row.lambda;
             if delta != 0.0 {
-                self.apply_row(&row, delta);
+                match (single, run.as_mut()) {
+                    (Some((tree, link, j)), Some(r)) => {
+                        let dv = self.trees.get(tree).map_or(Sv::ZERO, |t| t.omega_mul(link, j * delta));
+                        r.v += dv;
+                        r.pushed += j * delta;
+                    }
+                    _ => self.apply_row(&row, delta),
+                }
                 for t in row_trees(&row).into_iter().flatten() {
                     if let Some(slot) = self.trees.slot(t).and_then(|s| touched.get_mut(s)) {
                         *slot = true;
@@ -256,9 +306,32 @@ impl Part<'_> {
                 r.lambda = new;
             }
         }
+        self.end_run(&mut run);
         phase("sweep.blocks", || self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_mut_slice())));
         self.flush_trees();
     }
+}
+
+impl Part<'_> {
+    /// Pushes a run's impulses up its tree, once, and ends it.
+    fn end_run(&mut self, run: &mut Option<Run>) {
+        if let Some(r) = run.take()
+            && r.pushed != Sv::ZERO
+            && let Some(t) = self.trees.get_mut(r.tree)
+        {
+            t.push_impulse(&[Source::Link(r.link, r.pushed)]);
+        }
+    }
+}
+
+/// A run of rows on one link alone (see [`Part::sweep`]): the link, its velocity with the run's impulses, and the
+/// impulses not yet pushed up its tree.
+#[derive(Clone, Copy)]
+struct Run {
+    tree: usize,
+    link: usize,
+    v: Sv,
+    pushed: Sv,
 }
 
 impl Scene<'_> {
