@@ -603,6 +603,8 @@ The first game's ready-builts are the catalogue's checklist: each must be builda
 
 ## 10. Roadmap
 
+The build roadmap, every step from now to release drawn from the designs, is [`docs/roadmap.md`](roadmap.md).
+
 Each phase ends on measured exit criteria, not dates. Nothing in a later phase starts before the earlier phase's exit
 criteria are met.
 

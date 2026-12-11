@@ -7,6 +7,7 @@ with budgets, and validation tolerances.
 | Document | Subsystem | Status |
 | --- | --- | --- |
 | [`consistency.md`](consistency.md) | Cross-check of every design: one crate and layer table, one seam table, shared CPU, GPU, memory and upload budgets with their split, the phase scheme, every conflict found and how it was resolved, open measurements and owner decisions | Governs where designs disagree (2026-12-11) |
+| [`../roadmap.md`](../roadmap.md) | The build roadmap: every design turned into one ordered list of build steps from the stress gate to release (Phases 1–7), with sizes, definitions of done, what the owner can try, the critical path, risks and spikes, parallel lanes, owner checkpoints, milestones and deletions | First edition (2026-12-11) |
 | [`terrain.md`](terrain.md) | Terrain, soil mechanics, earthmoving tools, soft-ground interface and streaming | Ready for implementation (Phase 1c) |
 | [`tyres-tracks-rail.md`](tyres-tracks-rail.md) | Master architecture for tyres, tracks and rail: terrain seam, stiction, 240 Hz coupling, feel, monster scenes and crates | Ready for implementation (Phase 1d) |
 | [`tyres.md`](tyres.md) | Anisotropic brush tyre model, gas spring, 3-node thermal network, wear, enveloping, soft ground and ETRTO/TRA sizing | Ready for implementation (Phase 1d) |
