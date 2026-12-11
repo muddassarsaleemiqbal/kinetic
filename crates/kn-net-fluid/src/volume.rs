@@ -14,13 +14,16 @@ pub struct Volume {
     terminals: [Node; 1],
     capacitance: f64,
     previous: f64,
+    /// The volume stored at `previous`: fixed through a step, so found once at its commit, not at every stamp.
+    stored_before: f64,
 }
 
 impl Volume {
     /// `volume` of `fluid` at `node`, starting at zero gauge pressure.
     #[must_use]
     pub fn new(node: Node, volume: CubicMeters, fluid: Fluid) -> Self {
-        Self { terminals: [node], capacitance: volume.value() / fluid.bulk_modulus.value(), previous: 0.0 }
+        let capacitance = volume.value() / fluid.bulk_modulus.value();
+        Self { terminals: [node], capacitance, previous: 0.0, stored_before: stored(0.0, capacitance).0 }
     }
 
     /// Its pressure at the last commit.
@@ -41,12 +44,12 @@ impl Element<f64> for Volume {
 
     fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let (now, slope) = stored(at(v, 0), self.capacitance);
-        let (before, _) = stored(self.previous, self.capacitance);
         let dt = ctx.dt.value();
-        shunt(flows, jac, 1, 0, (now - before) / dt, slope / dt);
+        shunt(flows, jac, 1, 0, (now - self.stored_before) / dt, slope / dt);
     }
 
     fn commit(&mut self, _: &Ctx, v: &[f64]) {
         self.previous = at(v, 0);
+        self.stored_before = stored(self.previous, self.capacitance).0;
     }
 }
