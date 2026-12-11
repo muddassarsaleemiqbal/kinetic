@@ -1,0 +1,110 @@
+//! A welded lattice: its members are links of one tree, welded by fixed joints, and the welds that close its loops
+//! hold identically (`kn-constraint`, `rows.rs`, `rigidly_joined`).
+
+use kn_math::{DQuat, DVec3};
+
+use super::joint_here;
+use crate::{BodyDesc, BodyId, JointId, JointKind, Material, Pose, Shape, World};
+
+/// A two-bay box lattice (four chords of two members, a batten across each face at each bay's far end, and a
+/// diagonal across each face), welded at its nodes to a 0.5 t steel head hinged about z to a fixed post. Returns the
+/// world, the head, every member, and each batten with its two welds (the first grafts it to its tree, the second
+/// closes a loop) and the chord the second joins it to.
+fn lattice() -> (World, BodyId, Vec<BodyId>, Vec<(BodyId, JointId, JointId, BodyId)>) {
+    let mut w = World::default();
+    let post =
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.4)), Material::STEEL, Pose::at(DVec3::Y * 5.0)));
+    let post = post.unwrap();
+    let head_at = DVec3::new(0.6, 5.0, 0.0);
+    let head =
+        w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::new(0.4, 0.8, 0.8)), Material::STEEL, Pose::at(head_at)));
+    let head = head.unwrap();
+    let d = joint_here(&w, JointKind::Hinge { limits: None }, post, head, DVec3::new(0.3, 5.0, 0.0), DVec3::Z);
+    w.add_joint(post, head, &d).unwrap();
+    let corner = [(-0.3, -0.3), (0.3, -0.3), (0.3, 0.3), (-0.3, 0.3)];
+    let node = |i: u32, c: usize| DVec3::new(0.8 + 1.2 * f64::from(i), 5.0 + corner[c].0, corner[c].1);
+    let mut members = Vec::new();
+    let mut member = |w: &mut World, a: DVec3, b: DVec3, side: f64| {
+        let d = b - a;
+        let turn = DQuat::from_rotation_arc(DVec3::X, d.normalize());
+        let shape = Shape::cuboid(DVec3::new(d.length(), side, side));
+        let m = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::new((a + b) * 0.5, turn))).unwrap();
+        w.set_group(m, 1);
+        members.push(m);
+        m
+    };
+    w.set_group(head, 1);
+    let weld = |w: &mut World, a: BodyId, b: BodyId, at: DVec3| {
+        let d = joint_here(w, JointKind::Fixed, a, b, at, DVec3::X);
+        w.add_joint(a, b, &d).unwrap()
+    };
+    let mut chords = vec![Vec::new(); 4];
+    for (c, chord) in chords.iter_mut().enumerate() {
+        let mut parent = head;
+        for i in 0..2 {
+            let m = member(&mut w, node(i, c), node(i + 1, c), 0.06);
+            weld(&mut w, parent, m, node(i, c));
+            chord.push(m);
+            parent = m;
+        }
+    }
+    let mut battens = Vec::new();
+    for i in 0..2_usize {
+        let far = u32::try_from(i + 1).unwrap();
+        for c in 0..4 {
+            let c2 = (c + 1) % 4;
+            let batten = member(&mut w, node(far, c), node(far, c2), 0.03);
+            let first = weld(&mut w, chords[c][i], batten, node(far, c));
+            let second = weld(&mut w, chords[c2][i], batten, node(far, c2));
+            battens.push((batten, first, second, chords[c2][i]));
+            let diagonal = member(&mut w, node(far - 1, c), node(far, c2), 0.03);
+            weld(&mut w, chords[c][i], diagonal, node(far - 1, c));
+            weld(&mut w, chords[c2][i], diagonal, node(far, c2));
+        }
+    }
+    (w, head, members, battens)
+}
+
+/// Each member's pose in the head's frame.
+fn in_head(w: &World, head: BodyId, members: &[BodyId]) -> Vec<Pose> {
+    let h = w.pose(head).unwrap();
+    members.iter().map(|&m| h.inverse().compose(&w.pose(m).unwrap())).collect()
+}
+
+/// Released level on its free hinge, the lattice swings down as one rigid body: after 1 s, in which its tip falls
+/// metres, every member stands where it stood in the head's frame to 1e-9 m and 1e-9 rad, and its loop welds hold
+/// with no rows of their own.
+#[test]
+fn a_welded_lattice_swings_as_one_rigid_body() {
+    let (mut w, head, members, battens) = lattice();
+    assert!(battens.iter().all(|&(_, first, second, _)| !w.is_loop(first) && w.is_loop(second)));
+    let before = in_head(&w, head, &members);
+    let tip = |w: &World| w.pose(*members.last().unwrap()).unwrap().position;
+    let start = tip(&w);
+    for _ in 0..60 {
+        w.step();
+    }
+    assert!((tip(&w) - start).length() > 1.0, "the lattice barely swung");
+    for (k, (a, b)) in in_head(&w, head, &members).iter().zip(&before).enumerate() {
+        let turn = kn_math::rotation_vector(a.rotation.inverse() * b.rotation).length();
+        assert!((a.position - b.position).length() < 1e-9 && turn < 1e-9, "member {k} moved in the lattice");
+    }
+    assert_eq!(w.faults(), 0);
+}
+
+/// A batten whose grafting weld breaks hangs on its other weld, which then has rows of its own: after 1 s it stands
+/// within a millimetre of where it stood against the chord that weld joins it to.
+#[test]
+fn a_loop_weld_holds_once_the_weld_beside_it_breaks() {
+    let (mut w, _, _, battens) = lattice();
+    let (batten, first, second, held_by) = battens[0];
+    assert!(w.is_loop(second));
+    let rel = |w: &World| w.pose(held_by).unwrap().inverse().compose(&w.pose(batten).unwrap());
+    let before = rel(&w);
+    w.break_joint(first.0);
+    for _ in 0..60 {
+        w.step();
+    }
+    assert!((rel(&w).position - before.position).length() < 1e-3, "the batten fell away");
+    assert_eq!(w.faults(), 0);
+}

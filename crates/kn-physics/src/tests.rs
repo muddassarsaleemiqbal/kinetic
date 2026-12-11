@@ -10,6 +10,7 @@ mod edit;
 mod found;
 mod limits;
 mod ropes;
+mod welds;
 
 fn ground(w: &mut World) -> BodyId {
     let shape = Shape::cuboid(DVec3::new(100.0, 1.0, 100.0));

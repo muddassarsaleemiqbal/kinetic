@@ -138,6 +138,26 @@ impl Scene<'_> {
         Side::Body { tree, link, j: Sv::force_at(f, x - at) + Sv::new(m, DVec3::ZERO) }
     }
 
+    /// Whether bodies `a` and `b` are links of one tree with only fixed joints of the tree between them, or are each
+    /// fixed rigidly to the world: one rigid body already, so a loop joint between them holds identically and its
+    /// rows, all zero in the block's matrix, carry nothing. A welded lattice's members are such links: its tree's welds hold it rigid, and each weld that
+    /// closes a loop of members cost its six rows' share of the block's matrix (an 8-bay jib's 384 rows, 1.5 ms of
+    /// a 2.3 ms step) only to be dropped as dependent. Read from the tree as it stands, so a weld that breaks and
+    /// splits the tree gives the loop its rows back.
+    fn rigidly_joined(&self, a: usize, b: usize) -> bool {
+        let place = |body: usize| match self.bodies.get(body).map(|x| x.place) {
+            Some(Place::Link { tree, link }) => Some((tree, link)),
+            _ => None,
+        };
+        let (Some((ta, la)), Some((tb, lb))) = (place(a), place(b)) else { return false };
+        let (Some(t), Some(u)) = (self.trees.get(ta), self.trees.get(tb)) else { return false };
+        match (rigid_root(t, la), rigid_root(u, lb)) {
+            (Rigid::World, Rigid::World) => true,
+            (Rigid::Link(x), Rigid::Link(y)) => ta == tb && x == y,
+            _ => false,
+        }
+    }
+
     /// Every row for this substep, warm-started from the kept impulses, each island's into its own buffer
     /// (`part.rs`) on the thread pool: the joints' limit and friction rows, the loop joints', the couplings' and the
     /// contacts', each in the order of their joints, couplings and pairs. The buffers are kept from substep to
@@ -277,7 +297,7 @@ impl Scene<'_> {
     fn loop_rows(&self, ji: usize, rows: &mut Vec<Row>) {
         let h = self.substep();
         if let Some(j) = self.joints.get(ji) {
-            if j.place != JointPlace::Loop {
+            if j.place != JointPlace::Loop || self.rigidly_joined(j.parent, j.child) {
                 return;
             }
             let (pa, pb) = (self.pose_of(j.parent), self.pose_of(j.child));
@@ -395,4 +415,27 @@ pub(crate) fn row_trees(row: &Row) -> [Option<usize>; 3] {
 /// The rotation vector taking frame a to frame b (world axes), small-angle exact.
 pub(super) fn rotation_error(a: DQuat, b: DQuat) -> DVec3 {
     kn_math::rotation_vector(b * a.inverse())
+}
+
+/// What a link is rigidly part of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rigid {
+    /// The world: a fixed joint from it to the tree's root, and only fixed joints up from the link.
+    World,
+    /// The tree's link at the top of its rigid part: the first up its path joined to its parent by anything but a
+    /// fixed joint, or a free root.
+    Link(usize),
+}
+
+/// What `link` is rigidly part of (see [`Rigid`]).
+fn rigid_root(tree: &kn_articulation::Tree, mut link: usize) -> Rigid {
+    for _ in 0..tree.links.len() {
+        let Some(l) = tree.links.get(link) else { break };
+        match (l.parent, l.joint) {
+            (kn_articulation::Parent::Link(p), Some((_, d))) if d.kind == JointKind::Fixed => link = p,
+            (kn_articulation::Parent::World(_), Some((_, d))) if d.kind == JointKind::Fixed => return Rigid::World,
+            _ => break,
+        }
+    }
+    Rigid::Link(link)
 }
