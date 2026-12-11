@@ -45,6 +45,9 @@ pub(super) enum Recorded {
 }
 
 impl<S: Scalar> Lu<S> {
+    /// DIAG
+    pub fn diag_updates(&self) -> usize { self.updates() }
+
     /// The elimination's multiply-subtracts.
     fn updates(&self) -> usize {
         (0..self.len())

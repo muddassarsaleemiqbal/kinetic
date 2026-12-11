@@ -18,5 +18,5 @@ mod order;
 mod scalar;
 
 pub use lu::{Lu, SolveError};
-pub use order::minimum_degree;
+pub use order::{AMD_FROM, approximate_minimum_degree, fill_reducing, minimum_degree};
 pub use scalar::Scalar;

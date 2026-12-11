@@ -46,9 +46,11 @@ pub struct Lu<S: Scalar> {
 
 impl<S: Scalar> Lu<S> {
     /// The symbolic factorisation for `n` unknowns whose matrix has entries at `pairs` (original indices), in a
-    /// minimum-degree order.
+    /// fill-reducing order (`order::fill_reducing`: exact minimum degree, or AMD for a large pattern).
     pub fn symbolic(n: usize, pairs: &[(usize, usize)]) -> Self {
-        Self::ordered(super::order::minimum_degree(n, pairs), pairs)
+        let lu = Self::ordered(super::order::fill_reducing(n, pairs), pairs);
+        if n >= 2000 && std::env::var_os("FILLDIAG").is_some() { eprintln!("FILL n {n} stored {} updates {}", lu.stored(), lu.diag_updates()); }
+        lu
     }
 
     /// The symbolic factorisation in the caller's elimination `order` (`order[k]` the unknown eliminated `k`-th, a
@@ -63,7 +65,8 @@ impl<S: Scalar> Lu<S> {
             }
         }
         if pos.contains(&usize::MAX) {
-            return Self::symbolic(n, pairs);
+            // The exact minimum degree always orders every unknown, so this cannot come back here.
+            return Self::ordered(super::order::minimum_degree(n, pairs), pairs);
         }
         let perm = order;
         let (row_start, cols, diag) = pattern::fill(n, pairs, &pos);
