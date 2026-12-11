@@ -2,13 +2,15 @@
 //! each pump feeds a bank of open-centre sectional valves (`SectionalValve`): its oil threads every section's
 //! open-centre passage back to the tank, each section's pressure port is on the pump's gallery, and its returns and
 //! its motor spool's vents go to a tank gallery. Every section's A and B lines run in hose segments to its cylinder
-//! or motor through a counterbalance valve on each port.
+//! or motor through a counterbalance valve on each port. Every line to the tank (each pump's suction, each relief's
+//! drain, each bank's two returns) has its own fitting on the one tank (`Tank::port`), so each bank is its own part of
+//! the network, solved on its own.
 
 use kn_net::dc::{Battery, Chopper, DcMotor};
 use kn_net::fluid::{
     Counterbalance, Cylinder, HYDRAULIC_OIL, HydraulicMotor, Pump, Relief, SectionalValve, Tank, Volume,
 };
-use kn_net::{Domain, Handle, Network, Node};
+use kn_net::{Domain, Handle, Network, Node, Store};
 use kn_physics::JointId;
 use kn_units::{
     Coulombs, CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Henries, Meters, Ohms, Pascals, SquareMeters,
@@ -52,21 +54,22 @@ pub(super) fn build(acts: &[Act], rotors: [JointId; 2]) -> Oil {
     let mut c = Coupled::new(Network::<f64>::default());
     let chopper = supply(&mut c, rotors);
     let oil = HYDRAULIC_OIL;
-    let tank = c.net.node(Domain::Hydraulic);
-    c.net.add(Tank::new(tank, SquareMeters::new(1.0), CubicMeters::new(1.0), CubicMeters::new(0.7), oil));
+    let tank = c.net.add_store(0.7, 1.0);
     let mut valves = Vec::new();
     let per = acts.len().div_ceil(PUMPS).max(1);
     for (n, chain) in acts.chunks(per).enumerate() {
         let inlet = c.net.node(Domain::Hydraulic);
         let mut p = c.net.node(Domain::Hydraulic);
-        hose(&mut c.net, (tank, inlet), (0.05, 1.0, 1), oil);
+        let suction = fitting(&mut c.net, tank);
+        hose(&mut c.net, (suction, inlet), (0.05, 1.0, 1), oil);
         let d = CubicMetersPerRadian::from_cc_per_rev(60.0);
         let pump = c.net.add(Pump::new(inlet, p, d, 0.9, 0.02, Pascals::from_bar(250.0), 160.0));
         let [first, second] = rotors;
         let rotor = if n % 2 == 0 { first } else { second };
         c.link(rotor, pump);
         let rated = CubicMetersPerSecond::from_liters_per_minute(150.0);
-        c.net.add(Relief::new(p, tank, Pascals::from_bar(280.0), rated));
+        let drain = fitting(&mut c.net, tank);
+        c.net.add(Relief::new(p, drain, Pascals::from_bar(280.0), rated));
         // The bank's tank gallery returns through its own hose, and its open-centre passage through another.
         let (gallery, returns) = (p, c.net.node(Domain::Hydraulic));
         for act in chain {
@@ -74,10 +77,19 @@ pub(super) fn build(acts: &[Act], rotors: [JointId; 2]) -> Oil {
             valves.push(actuator(&mut c, [p, n, gallery, returns], act));
             p = n;
         }
-        hose(&mut c.net, (p, tank), (0.032, 3.0, 1), oil);
-        hose(&mut c.net, (returns, tank), (0.032, 3.0, 1), oil);
+        let (open, back) = (fitting(&mut c.net, tank), fitting(&mut c.net, tank));
+        hose(&mut c.net, (p, open), (0.032, 3.0, 1), oil);
+        hose(&mut c.net, (returns, back), (0.032, 3.0, 1), oil);
     }
     Oil { coupled: c, valves, chopper }
+}
+
+/// A new fitting on the machine's tank (1 m² floor, 1 m³), its node.
+fn fitting(net: &mut Network<f64>, tank: Store) -> Node {
+    let node = net.node(Domain::Hydraulic);
+    let port = Tank::port(node, tank, net, SquareMeters::new(1.0), CubicMeters::new(1.0), HYDRAULIC_OIL);
+    net.add(port);
+    node
 }
 
 /// A winch motor's port passages and its counterbalance valve's cavity on each side, m³ (20 cc).

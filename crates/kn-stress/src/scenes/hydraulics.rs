@@ -89,8 +89,14 @@ pub(crate) fn build(stage: &mut Stage, origin: DVec3, k: u32, seed: u64) -> Opti
     let rotors = [*rotors.first()?, *rotors.get(1)?];
     let mut c = Coupled::new(Network::<f64>::default());
     let chopper = supply(&mut c, rotors);
-    let tank = c.net.node(Domain::Hydraulic);
-    c.net.add(Tank::new(tank, SquareMeters::new(2.0), CubicMeters::new(2.0), CubicMeters::new(1.4), oil));
+    // One tank, a fitting for each line to it, so each pump's group is its own part of the network.
+    let tank = c.net.add_store(1.4, 2.0);
+    let fitting = |net: &mut Network<f64>| {
+        let node = net.node(Domain::Hydraulic);
+        let port = Tank::port(node, tank, net, SquareMeters::new(2.0), CubicMeters::new(2.0), oil);
+        net.add(port);
+        node
+    };
     let mut rng = Rng::new(seed ^ 0xE0E0);
     let mut valves = Vec::new();
     for g in 0..groups {
@@ -100,15 +106,18 @@ pub(crate) fn build(stage: &mut Stage, origin: DVec3, k: u32, seed: u64) -> Opti
             c.net.node(Domain::Hydraulic),
             c.net.node(Domain::Hydraulic),
         );
-        hose(&mut c.net, (tank, inlet), (0.05, 1.0, 1), oil);
+        let suction = fitting(&mut c.net);
+        hose(&mut c.net, (suction, inlet), (0.05, 1.0, 1), oil);
         let d = CubicMetersPerRadian::from_cc_per_rev(80.0);
         let pump = c.net.add(Pump::new(inlet, out, d, 0.9, 0.02, Pascals::from_bar(250.0), 160.0));
         let [first, second] = rotors;
         c.link(if g % 2 == 0 { first } else { second }, pump);
         let rated = CubicMetersPerSecond::from_liters_per_minute(200.0);
-        c.net.add(Relief::new(out, tank, Pascals::from_bar(280.0), rated));
+        let drain = fitting(&mut c.net);
+        c.net.add(Relief::new(out, drain, Pascals::from_bar(280.0), rated));
         hose(&mut c.net, (out, manifold), (0.025, 4.0, SUPPLY_SEGMENTS), oil);
-        hose(&mut c.net, (back, tank), (0.032, 4.0, RETURN_SEGMENTS), oil);
+        let returns = fitting(&mut c.net);
+        hose(&mut c.net, (back, returns), (0.032, 4.0, RETURN_SEGMENTS), oil);
         for node in [out, manifold] {
             c.net.add(Accumulator::new(node, CubicMeters::new(0.01), Pascals::from_bar(100.0)));
         }

@@ -9,7 +9,7 @@ use kn_units::{RadiansPerSecond, Seconds};
 use rayon::prelude::*;
 
 use crate::Scalar;
-use crate::element::{Ctx, Domain, Element, Handle, Node};
+use crate::element::{Ctx, Domain, Element, Handle, Node, Store};
 use component::{Around, Component};
 use kn_sparse::SolveError;
 
@@ -94,6 +94,8 @@ pub struct Network<S: Scalar> {
     /// Whether the last solve was refused (a step that is not a positive, finite length): the commit after it
     /// advances nothing.
     pub(crate) refused: bool,
+    /// Each store's contents and capacity ([`Network::add_store`]).
+    pub(crate) stores: Vec<(f64, f64)>,
 }
 
 impl<S: Scalar> Default for Network<S> {
@@ -120,6 +122,7 @@ impl<S: Scalar> Network<S> {
             report: Report::default(),
             imbalance: 0.0,
             refused: false,
+            stores: Vec::new(),
         }
     }
 
@@ -153,6 +156,19 @@ impl<S: Scalar> Network<S> {
         }
         let e: &mut dyn core::any::Any = self.elements.get_mut(handle.index)?.as_mut();
         e.downcast_mut::<T>()
+    }
+
+    /// A store holding `contents` of at most `capacity` (SI units of its domain: m³ for a tank), for elements to share
+    /// ([`Element::store`]).
+    pub fn add_store(&mut self, contents: f64, capacity: f64) -> Store {
+        self.stores.push((contents.clamp(0.0, capacity.max(0.0)), capacity.max(0.0)));
+        Store(self.stores.len() - 1)
+    }
+
+    /// A store's contents at the last commit.
+    #[must_use]
+    pub fn store(&self, store: Store) -> f64 {
+        self.stores.get(store.0).map_or(0.0, |s| s.0)
     }
 
     /// A node's potential at the last commit, in its domain's SI unit.
@@ -192,7 +208,13 @@ impl<S: Scalar> Network<S> {
             let [re, im] = x.parts();
             write!(out, " {re:?} {im:?}")?;
         }
-        write!(out, " {:?}", self.ctx.omega.value())
+        write!(out, " {:?} {:?}", self.ctx.omega.value(), self.stores)
+    }
+
+    /// The connected parts the network is solved in, each on its own (as found at its last solve).
+    #[must_use]
+    pub fn parts(&self) -> usize {
+        self.components.len()
     }
 
     /// A node's domain.
@@ -293,8 +315,34 @@ impl<S: Scalar> Network<S> {
             }
         });
         self.lines.clear();
+        self.move_stores();
         if kn_math::profile::ENABLED {
             self.profile_counts();
+        }
+    }
+
+    /// Each store's contents moved on by its elements' moves, summed in their order, kept within its capacity, and
+    /// handed back to them.
+    fn move_stores(&mut self) {
+        if self.stores.is_empty() {
+            return;
+        }
+        for e in &mut self.elements {
+            if let Some(Store(s)) = e.store()
+                && let Some(store) = self.stores.get_mut(s)
+            {
+                store.0 += e.take_stored();
+            }
+        }
+        for store in &mut self.stores {
+            store.0 = store.0.clamp(0.0, store.1);
+        }
+        for e in &mut self.elements {
+            if let Some(Store(s)) = e.store()
+                && let Some(&(contents, _)) = self.stores.get(s)
+            {
+                e.set_store(contents);
+            }
         }
     }
 

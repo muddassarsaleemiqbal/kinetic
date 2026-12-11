@@ -199,6 +199,22 @@ pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + core::fmt::D
         let _ = (ctx, v);
     }
 
+    /// The store it draws on and fills, if it shares one with other elements ([`crate::Network::add_store`]): a tank
+    /// whose every line has its own fitting.
+    fn store(&self) -> Option<Store> {
+        None
+    }
+
+    /// What it has moved into its store since it was last asked, at its commits, and starts again from zero.
+    fn take_stored(&mut self) -> f64 {
+        0.0
+    }
+
+    /// Its store's contents once the step's moves are summed.
+    fn set_store(&mut self, contents: f64) {
+        let _ = contents;
+    }
+
     /// Its mechanical port, if it has one.
     fn port(&self) -> Option<PortKind> {
         None
@@ -221,6 +237,13 @@ pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + core::fmt::D
         0.0
     }
 }
+
+/// A store several elements of a network share, its contents moved on at each commit by the sum of their moves (a
+/// tank's oil, each of its lines through a fitting of its own). Within a step each element reads the contents the
+/// last commit left, so elements on one store do not join their parts of the network into one: each part is solved
+/// on its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Store(pub(crate) usize);
 
 /// A typed handle to an element in a network.
 #[derive(Debug)]

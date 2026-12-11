@@ -273,3 +273,43 @@ fn a_step_of_no_length_is_refused_and_changes_nothing() {
     c.net.write_state(&mut sc).unwrap();
     assert_eq!(sa, sc);
 }
+
+/// A flow pushed into a node: a line returning to the tank.
+#[derive(Clone, Debug)]
+struct Return {
+    node: [kn_net_core::Node; 1],
+    flow: f64,
+}
+
+impl kn_net_core::Element<f64> for Return {
+    fn terminals(&self) -> &[kn_net_core::Node] {
+        &self.node
+    }
+
+    fn eval(&self, _: &kn_net_core::Ctx, _: &[f64], flows: &mut [f64], _: &mut [f64]) {
+        flows[0] = -self.flow;
+    }
+}
+
+/// Two lines returning 2 and 3 L/s into two fittings of one tank are solved as two parts, each on its own (a shared
+/// outlet joined them), and the tank's oil rises by exactly what the two fittings pass, 5 L/s: 5 L in 240 steps
+/// (continuity; to the network's flow tolerance a step).
+#[test]
+fn a_tank_with_a_fitting_for_each_line_keeps_the_lines_apart_and_sums_their_flows() {
+    let oil = HYDRAULIC_OIL;
+    let mut net = Network::<f64>::default();
+    let tank = net.add_store(0.5, 1.0);
+    let (floor, capacity) = (SquareMeters::new(1.0), CubicMeters::new(1.0));
+    for flow in [2e-3, 3e-3] {
+        let node = net.node(Domain::Hydraulic);
+        let port = Tank::port(node, tank, &net, floor, capacity, oil);
+        net.add(port);
+        net.add(Return { node: [node], flow });
+    }
+    for _ in 0..240 {
+        assert!(net.step(DT).unwrap().converged);
+    }
+    assert_eq!(net.parts(), 2);
+    let risen = net.store(tank) - 0.5;
+    assert!((risen - 5e-3).abs() < 240.0 * DT.value() * 1e-9, "the tank rose {risen} m³");
+}
