@@ -33,7 +33,7 @@ pub use kn_constraint::Settings;
 pub use kn_geom::Shape;
 pub use kn_structure::{JointLoad, Member, Section, Stress};
 pub use world::{
-    BodyDesc, BodyId, BodyKind, CouplingDesc, CouplingId, JointError, JointId, TeleportError, World, wide,
+    BodyDesc, BodyId, BodyKind, BodyLoad, CouplingDesc, CouplingId, JointError, JointId, TeleportError, World, wide,
 };
 
 #[cfg(test)]

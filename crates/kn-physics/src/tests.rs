@@ -5,6 +5,7 @@ use kn_units::{Meters, NewtonMeters};
 
 use crate::*;
 
+mod edit;
 mod found;
 
 fn ground(w: &mut World) -> BodyId {

@@ -25,8 +25,13 @@ pub enum BodyKind {
 pub struct BodyDesc {
     /// Its shape, centred on its centre of mass.
     pub shape: Shape,
-    /// What it is made of: its mass and inertia follow from the shape and the material's density.
+    /// What it is made of: its mass and inertia follow from the shape and the material's density, unless `mass`
+    /// gives them.
     pub material: Material,
+    /// Its mass and principal inertia along its local axes, when they are not its shape's volume times its
+    /// material's density: a rigid group of welded parts has the parts' summed mass and their composite inertia
+    /// about its centre of mass, where its shape is centred.
+    pub mass: Option<crate::MassProperties>,
     /// Where it starts.
     pub pose: Pose,
     /// Dynamic or static.
@@ -41,7 +46,21 @@ impl BodyDesc {
     /// A dynamic body at rest.
     #[must_use]
     pub fn dynamic(shape: Shape, material: Material, pose: Pose) -> Self {
-        Self { shape, material, pose, kind: BodyKind::Dynamic, velocity: DVec3::ZERO, angular_velocity: DVec3::ZERO }
+        Self {
+            shape,
+            material,
+            mass: None,
+            pose,
+            kind: BodyKind::Dynamic,
+            velocity: DVec3::ZERO,
+            angular_velocity: DVec3::ZERO,
+        }
+    }
+
+    /// The same body with its mass and inertia given (see [`BodyDesc::mass`]).
+    #[must_use]
+    pub fn with_mass(self, mass: crate::MassProperties) -> Self {
+        Self { mass: Some(mass), ..self }
     }
 
     /// A static body.
@@ -120,7 +139,7 @@ impl World {
                 Place::Static(self.statics.len() - 1)
             }
             BodyKind::Dynamic => {
-                let mp = crate::MassProperties::of(&desc.shape, &desc.material);
+                let mp = desc.mass.unwrap_or_else(|| crate::MassProperties::of(&desc.shape, &desc.material));
                 let inertia = DVec3::new(mp.inertia[0].value(), mp.inertia[1].value(), mp.inertia[2].value());
                 let tree = Tree::single(id, desc.pose, mp.mass.value(), inertia, desc.angular_velocity, desc.velocity);
                 self.trees.push(tree);

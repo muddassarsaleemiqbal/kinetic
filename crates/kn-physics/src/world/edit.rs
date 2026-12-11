@@ -1,0 +1,104 @@
+//! Changing a body while the world runs, and reading every load on it: what a rigid group of welded parts needs
+//! when a part is deleted or breaks off (its body's mass changes, a body goes), and to find its welds' loads from
+//! its supports' reactions (`kn-structure`'s frame).
+
+use kn_body::Place;
+use kn_math::DVec3;
+
+use super::{BodyId, JointId, World};
+use crate::MassProperties;
+use kn_articulation::JointPlace;
+
+/// A load on a body, world frame: a force through a point and a moment (N, N·m).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BodyLoad {
+    /// The point the force acts through.
+    pub at: DVec3,
+    /// The force.
+    pub force: DVec3,
+    /// The moment besides the force's.
+    pub moment: DVec3,
+}
+
+impl World {
+    /// Gives a dynamic body a new mass and principal inertia along its local axes, keeping its pose and motion:
+    /// a rigid group that lost a part. Returns `false` for a static or removed body.
+    pub fn set_mass(&mut self, body: BodyId, mass: MassProperties) -> bool {
+        let Some(Place::Link { tree, link }) = self.bodies.get(body.0).map(|b| b.place) else { return false };
+        let Some(l) = self.trees.get_mut(tree).and_then(|t| t.links.get_mut(link)) else { return false };
+        let [x, y, z] = mass.inertia.map(kn_units::KilogramMetersSquared::value);
+        l.mass = mass.mass.value();
+        l.inertia = DVec3::new(x, y, z);
+        // The packed bodies' state no longer matches the trees.
+        self.lone.resident = false;
+        true
+    }
+
+    /// Takes a body out of the world: its joints break (whatever hung from it falls free, keeping its motion), its
+    /// contacts go, and it is simulated and touched no more. Its id stays unused. Returns `false` if it was
+    /// already removed or never existed.
+    pub fn remove_body(&mut self, body: BodyId) -> bool {
+        let Some(place) = self.bodies.get(body.0).map(|b| b.place) else { return false };
+        if place == Place::Removed {
+            return false;
+        }
+        for j in 0..self.joints.len() {
+            let touches = self
+                .joints
+                .get(j)
+                .is_some_and(|e| e.place != JointPlace::Broken && (e.parent == body.0 || e.child == body.0));
+            if touches {
+                self.break_joint(j);
+            }
+        }
+        // With its joints broken, a link is a free tree of its own: leave the tree empty, so its index stands.
+        if let Some(Place::Link { tree, .. }) = self.bodies.get(body.0).map(|b| b.place)
+            && let Some(t) = self.trees.get_mut(tree)
+        {
+            t.links.clear();
+            t.asleep = true;
+        }
+        if let Some(b) = self.bodies.get_mut(body.0) {
+            b.place = Place::Removed;
+        }
+        self.contacts.retain(|a, b| a != body.0 && b != body.0);
+        // The packed bodies' state no longer matches the trees.
+        self.lone.resident = false;
+        true
+    }
+
+    /// Every load on `body` from the last step, world frame, into `out`: each unbroken joint's (the load it
+    /// transmits into its child, and its opposite on its parent) at its anchor, and each contact's push and
+    /// friction where it touches. A sleeping body keeps no contacts, so its contacts' loads are not read: its loads
+    /// are those it had when it fell asleep, and it has not moved since.
+    pub fn body_loads(&self, body: BodyId, out: &mut Vec<BodyLoad>) {
+        out.clear();
+        for (j, e) in self.joints.iter().enumerate() {
+            if e.place == JointPlace::Broken || (e.parent != body.0 && e.child != body.0) {
+                continue;
+            }
+            let Some(frame) = self.joint_frame(JointId(j)) else { continue };
+            let sign = if e.child == body.0 { 1.0 } else { -1.0 };
+            out.push(BodyLoad {
+                at: frame.position,
+                force: frame.rotation * e.load.force * sign,
+                moment: frame.rotation * e.load.moment * sign,
+            });
+        }
+        let h = self.impulse_step;
+        if h <= 0.0 {
+            return;
+        }
+        for pair in self.contacts.pairs().iter().filter(|p| p.a == body.0 || p.b == body.0) {
+            let (sign, pose) =
+                if pair.b == body.0 { (1.0, self.pose_of(pair.b)) } else { (-1.0, self.pose_of(pair.a)) };
+            for p in self.contacts.points_of(pair) {
+                let t1 = p.normal.any_orthonormal_vector();
+                let [f1, f2] = p.lambda_t;
+                let force = (p.normal * p.lambda_n + t1 * f1 + p.normal.cross(t1) * f2) / h;
+                let local = if sign > 0.0 { p.local_b } else { p.local_a };
+                out.push(BodyLoad { at: pose.transform_point(local), force: force * sign, moment: DVec3::ZERO });
+            }
+        }
+    }
+}
