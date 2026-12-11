@@ -18,7 +18,7 @@ excavation kernel. Before designing the rebuild's terrain core, each part is cla
 
 | Legacy module | Verdict | What to keep or extend | What to drop or replace |
 | --- | --- | --- | --- |
-| `mass.rs` (`SoilMass`) | **Keep & compact** | Exact integer mass conservation ledger across bank, loose soil, buckets and relaxation; proportional deterministic `take()`. | Fixed `[u64; 4]` for 4 kinds (32 B/cell). Compact to `[u32; 8]` in 625 µg ticks (still 32 B/cell) to cover 8 soil kinds with exact integer conservation on 0.125 m cells. |
+| `mass.rs` (`SoilMass`) | **Keep & compact** | Exact integer mass conservation ledger across bank, loose soil, buckets and relaxation; proportional deterministic `take()`. | Fixed `[u64; 4]` for 4 kinds (32 B/cell). Replace with `u32` counts in 625 µg ticks under a **≤ 4-kind palette per loose block** (most blocks hold 1–2 kinds), covering 8 soil kinds with exact integer conservation on 0.125 m cells (§2.4). |
 | `soil.rs`, `soil/table.rs` | **Extend** | Validated bank/loose densities, swell, cohesion, friction, soil–steel `δ`/`c_a`, angle of repose, grain size. | Only 4 dry static kinds (`Sand`, `Clay`, `Gravel`, `Loam`), no moisture, frost, snow, peat, compaction, or Bekker/Janosi parameters. |
 | `cutting.rs` | **Keep & extend** | Reece's Fundamental Earthmoving Equation with McKyes's planar wedge and McKyes–Ali side crescents (verified to 1e-9 against Rankine/Coulomb). | Static-only force (missing Swick–Perumpral speed/inertia term `ρ v² d N_a`, Godwin–Spoor critical depth for narrow rippers, bucket heel/side bearing, and fast warm-started β search: 129 trig evaluations per call is 5× slower than needed). |
 | `bearing.rs` | **Keep & wire** | Terzaghi–Prandtl–Reissner–Vesić bearing capacity `q_u`. | Never connected to bucket backs, outrigger pads, or soft-ground deep-shear caps; add rectangular shape factors (`s_c, s_q, s_γ`). |
@@ -56,7 +56,7 @@ All figures are for an Apple M4 (10 cores, 16 GB RAM, 6 GB game budget, 240 Hz s
 | **A. Dense layered heightfield** | 0.125 m everywhere | 64M cells × 48 B = **3.07 GB/km²** (50 TB map) | 4 km² alone = **12.3 GB** (breaks 6 GB budget) | 15–25 µs | 80–150 µs | Static mesh portals | ~100 KB if tiled |
 | **B. Sparse 3D voxels / SVO (VDB-style)** | 0.125 m³ voxels, 4 m soil depth | 8.2 GB/km² dense; **0.4–1.2 GB/km²** sparse surface shell | 250–650 MB near active sites; 3–6× slower random height queries & dual-contouring remesh | 80–250 µs (3D CSG + topology update) | 400–900 µs (3D traversal per wheel) | Native overhangs & caves | 5–20 MB |
 | **C. Heightfield + local DEM / MPM particles** | 0.125 m field + 50k–200k particles (2–5 cm) per excavator | Base + 64 B/particle → 3–12 MB/excavator | Manageable RAM, **CPU-bound**: 100k DEM particles = **8–25 ms/step** on M4 CPU (blows 16.7 ms frame, breaks 2×–8× scaling) | **2–10 ms** (10× over budget) | Heightfield + particle coupling adds 1–4 ms | Local piles/clods | Hard to persist stably |
-| **D. Recommended: Hierarchical layered heightfield + sparse on-demand 0.125 m fine patches + lazy loose overlay** | Macro LOD tiles (2 m → 128 m) + on-demand 4×4 m fine patches (0.125 m) + lazy 2×2 m loose blocks | Macro 2 m: **2.0 MB/km²**; Fine 0.125 m: 1.02 GB/km² if dense, **0 B where untouched** | Macro horizon: **~105 MB**; 2,500 touched fine patches (40,000 m²): **~72 MB**; **Total < 180 MB** | **12–25 µs** | **40–70 µs** parallel (200 µs 1-thread) | Static mesh portals (tunnels, cliffs); soil overhangs cave via Culmann anyway | **45–120 KB** |
+| **D. Recommended: Hierarchical layered heightfield + sparse on-demand 0.125 m fine patches + lazy loose overlay** | Macro LOD tiles (2 m → 128 m) + on-demand 4×4 m fine patches (0.125 m) + lazy 2×2 m loose blocks | Macro 2 m: **2.0 MB/km²**; Fine 0.125 m: 1.02 GB/km² if dense, **0 B where untouched** | Macro horizon: **~105 MB**; 2,500 touched fine patches (40,000 m²): **~72 MB**; **Total < 180 MB** | **12–25 µs** (prototype: ~4 µs) | **~80–200 µs** parallel (0.4–1.0 ms 1-thread; estimate at 1.0–2.5 µs a query, §7.2) | Static mesh portals (tunnels, cliffs); soil overhangs cave via Culmann anyway | **45–120 KB** |
 
 ### 2.3 Recommendation: Option D
 
@@ -87,9 +87,14 @@ Option D meets every performance, memory, persistence and realism constraint:
 2. Exact power-of-two subdivision of 1 m / 2 m macro tiles (`16 × 16` fine cells per 2 m macro cell; `32 × 32` per 4 m
    patch; `64 × 64` fine patches per 256 m macro tile) — indexing uses shifts and masks.
 3. Exact integer mass conservation: one 125 mm × 125 mm cell has area `15,625 mm² = 25 × 625 mm²`. Measuring loose
-   mass in **625 µg ticks** (`u32`), 1 mm of bank of any integer density `ρ` kg/m³ weighs **exactly `25 × ρ` ticks**.
-   One `u32` holds up to `4,294,967,295 × 625 µg = 2,684.35 kg` per kind per cell — **89.5 m** of loose gravel on a
-   single 12.5 cm column, at **28.6 nm** height resolution!
+   mass in **625 µg ticks** (`u32`), one **40 µm bank unit** of any integer density `ρ` kg/m³ is exactly 625 mm³ and
+   weighs **exactly `ρ` ticks** (so 1 mm of bank weighs `25 × ρ` ticks). One `u32` holds up to
+   `4,294,967,295 × 625 µg = 2,684.35 kg` per kind per cell — **89.5 m** of loose gravel on a single 12.5 cm column, at
+   **28.6 nm** height resolution.
+4. **Bank is stored in 40 µm units, not whole millimetres** (pre-validation 2026-12-12). In whole millimetres a slow or
+   fine cut removes nothing: the prototype removed **0 %** of the swept soil at 0.02 m/s and at 0.005 m/s. A tool
+   carries its sub-unit remainder per `(tool, cell)` in a sorted container and commits whole units; the prototype
+   then removed 92–98 % at those speeds, the rest being the lip still inside its last cell.
 
 #### Memory footprint per cell and per streamed ring
 
@@ -100,9 +105,13 @@ Option D meets every performance, memory, persistence and realism constraint:
   - LOD 2 (32 m, 64 × 64 km ring): 32.0 MB.
   - LOD 3 (128 m, full 128 × 128 km map): 8.0 MB (LOD 4 at 512 m adds 8 MB for a 512 km map).
   - **Total resident macro terrain: ~105.6 MB.**
-- **Fine patch (32 × 32 = 1,024 cells, 16 B/cell = 16 KiB/patch):**
+- **Fine patch (32 × 32 = 1,024 cells, ~19–27 B/cell ≈ 19–27 KiB/patch with the fill layer and puddle byte):**
   - `original_mm: [i32; 1024]` — 4 KiB (cached from macro bicubic/procedural detail on allocation; **not saved on disk**).
-  - `bank_mm: [i32; 1024]` — 4 KiB (current in-situ bank elevation, mm, ±2,147 km range).
+  - `bank: [i32; 1024]` — 4 KiB (current in-situ bank elevation in **40 µm units**, ±86 km range; see note 4 above).
+  - `fill: [FillCell; 1024]` — 3–11 KiB, allocated only where material has been placed (kind, plus top and base in
+    40 µm units). Placed and compacted material keeps its kind: a compacted gravel road over clay stays gravel, rather
+    than taking the strata palette's kind by depth.
+  - `puddle_depth_mm: [u8; 1024]` — 1 KiB (thin standing water, 0–255 mm; `consistency.md` §2, §10.2 Q3).
   - `compaction: [u16; 1024]` — 2 KiB (pre-consolidation rut/compaction state; encodes prior max stress `p_u` on a
     log scale from 0 to 10 MPa plus fractional void-ratio compression).
   - `moisture_frost: [u16; 1024]` — 2 KiB (high byte: volumetric moisture fraction `0..255` → `0.0..1.0`; low byte:
@@ -111,13 +120,19 @@ Option D meets every performance, memory, persistence and realism constraint:
   - `snow_density: [u8; 1024]` — 1 KiB (linear map `0..255` → `50..900 kg/m³`, fresh powder to compacted ice crust).
   - `strata_id: [u8; 1024]` — 1 KiB (index into the parent macro tile's palette of up to 256 `Strata` profiles, each up
     to 8 soil layers over bedrock).
-- **Loose sub-block (16 × 16 = 256 cells, 32 B/cell = 8 KiB/block):**
-  - `mass_ticks: [[u32; 8]; 256]` — exact 625 µg ledger across all 8 excavatable soil kinds (`Sand`, `Loam`, `Clay`,
-    `Gravel`, `Peat`, `Silt`, `Snow`, `CrushedRock`).
+- **Loose sub-block (16 × 16 = 256 cells, ~16 B/cell = ~4 KiB/block with a 4-kind palette):**
+  - `palette: [SoilKind; 4]` plus `mass_ticks: [[u32; 4]; 256]` — exact 625 µg ledger over up to 4 of the 8
+    excavatable soil kinds (`Sand`, `Loam`, `Clay`, `Gravel`, `Peat`, `Silt`, `Snow`, `CrushedRock`) present in the
+    block; a block that needs a fifth kind splits to a full 8-kind form (rare). The design's first `[[u32; 8]; 256]`
+    was 32 B/cell, 1.95 GiB/km² where touched, the most expensive layer.
+  - `height_cache: [u16; 256]` — the summed loose height per cell, so a query does not sum every kind at every corner.
+  - A "kinds present" fast path: a block holding one kind relaxes and answers queries without the per-kind split.
   - Allocated only on the first deposit/cave/berm write; freed automatically when all 256 cells return to zero.
-- **Working-set totals:**
-  - 100 m trench + spoil heap (~50 fine patches, ~100 loose blocks): **~1.6 MiB RAM**.
+- **Working-set totals** (estimates, `prevalidate-terrain-digging.md` §1.3):
+  - 100 m trench + spoil heap (~50 fine patches, ~100 loose blocks): **~2–6 MiB RAM**.
   - 100 vehicles in 200 m × 200 m mud (~2,500 fine patches, ~4,000 loose blocks): **~72 MiB RAM**.
+  - Worst case, a 256 m resident ring fully deformed (a quarry or a farm): ~441 MiB with the palette, against 603 MiB
+    with the 8-kind ledger; typical < 20 MiB.
 
 ### 2.5 Streaming, persistence and distant LOD delta baking
 
@@ -125,7 +140,8 @@ Option D meets every performance, memory, persistence and realism constraint:
   macro tile's deterministic surface interpolation + micro-detail function directly. A fine patch is allocated only on
   the first plastic deformation (sinkage > 1 mm, cut, rip, plough, deposit, or snow compression).
 - **Per-region sparse delta files:** Each 1,024 × 1,024 m region stores only dirty fine patches (patches where
-  `max |bank_mm - original_mm| >= 3 mm`, `compaction` changed, `snow_mm` changed, or loose mass > 0.5 kg), encoded as:
+  `max |bank - original| >= 3 mm`, `compaction` changed, `snow_mm` changed, a fill layer exists, or loose mass >
+  0.5 kg), encoded as:
   - `(patch_local_morton: u16, bank_delta_rle, compaction_delta_rle, sparse_loose_cells)` compressed with `zstd`
     (level 3, permissive BSD-3-Clause licence).
   - Untouched regions write **0 bytes**. A 100 m trench compresses to **45–120 KB**.
@@ -138,6 +154,18 @@ Option D meets every performance, memory, persistence and realism constraint:
     dug trench, quarry cut, or spoil mound), its 16 × 16 cell mean surface delta bakes into the corresponding 2 m cell
     of Macro LOD 0 and propagates up to LOD 1–2. Thus a dug hillside or highway cutting remains visible at 4–16 km with
     zero fine patches loaded in RAM.
+- **Streaming must never change results** (pre-validation 2026-12-12). If a vehicle reaches a patch before its async
+  load completes, the answer would depend on I/O timing, so runs and thread counts could differ. Therefore:
+  - an always-resident per-region **deformed-patch index** says which patches have saved deltas;
+  - a step that needs a deformed patch that is not yet loaded **blocks** until it is (the prefetch radius is at least
+    `v_max ×` lead time, so in practice it never waits);
+  - a determinism test runs with **randomised I/O delays** and compares hashes at 1 and 10 threads.
+  Estimated decode cost at 40 m/s with a 256 m ring (1,280 new patches a second): 0.06–1.9 ms of one core a second at a
+  realistic 0.5–5 % deformed, 13–38 ms a second if all are deformed (a quarry or a farm), which fits on an efficiency
+  core.
+- **Healing catch-up on load.** A patch that loads applies the rut healing it missed (§3.6, §10.2 Q5) from its
+  region's last-update step and the weather history integral since then, so ruts heal everywhere, not only near the
+  player. This is a pure function of saved state and step index, so it is deterministic.
 - **Seam-free stitching:** Whenever deformation approaches within 0.5 m (4 cells) of an unallocated fine patch, the
   neighbouring fine patch is allocated immediately; outer perimeter cells of allocated islands clamp to the macro tile's
   exact bilinear boundary elevation so meshes never crack.
@@ -185,12 +213,11 @@ k_φ_eff = k_φ · s_φ(θ_w, T, κ) · (b_clamp / b_ref)^(1 − n)     [Reece w
 p_virgin(z) = (k_c_eff / b + k_φ_eff) · z^n
 ```
 
-- **Finite-depth bedrock floor (plan 17.6a):** In shallow soil of thickness `H_soil` over bedrock, pressure stiffens
-  asymptotically as `z → H_soil` so thin parts (outrigger legs, wheels, buckets) never sink through bedrock:
-
-```text
-p_layer(z) = p_virgin(z) / (1 − min(z / H_soil, 0.98)²)       capped at rock elastic response
-```
+- **Finite-depth bedrock floor (plan 17.6a):** Bedrock, and paved slabs outside work sites (§10.2 Q4), are a **rigid
+  heightfield contact** for every body, tools included (§6.2.3), not a stiffening of the soil curve. The first design
+  stiffened pressure as `p_virgin(z) / (1 − min(z / H_soil, 0.98)²)`, at most 25×, so a heavy outrigger pad on 5 cm of
+  soil could still sink into rock (pre-validation 2026-12-12). Soil above the rock keeps its own law; where `z` would
+  pass `H_soil`, the rigid contact takes the load.
 
 - **Terzaghi ultimate bearing capacity cap:** For deep sinkage in soft clay, mud or peat where general/local shear
   failure governs before `p_virgin` diverges, normal stress is capped by Terzaghi's bearing capacity with Vesić's
@@ -220,6 +247,16 @@ where `z_u` is the historical maximum sinkage at that cell, `p_u = p_virgin(z_u)
 and `k_0` (N/m³), `A_u` (N/m⁴) are the unloading–reloading stiffness parameters (typically `k_0 ≈ 5–30 MN/m³`,
 `A_u ≈ 50–300 MN/m⁴` for mineral soils; `k_0 ≈ 0.5–3 MN/m³` for snow/peat). Reloading follows the stiff line `k_u`
 until `p > p_u`, where the soil yields again onto `p_virgin(z)`.
+
+**Per-soil cited `k_0` and `A_u` are required before 1c's tests** (pre-validation 2026-12-12). The ranges above are
+not enough: on stiff soils the elastic deflection `p / k_u` dominates (10.9 mm on firm clay at 218 kPa in the
+prototype), so each soil kind needs values from Wong's repetitive-loading data (Wong 2008, §2.4), cited per row of
+§3.5.
+
+**This law is the ground contact row itself** (§6.2.2): an elastic part `k_u A` in series with a one-sided yield cap
+`λ ≤ A · min(p_virgin(z), q_u) · h`. It needs no tangent of the Bekker curve, commits plastic sinkage only when
+`p > p_u` (so a parked vehicle does not creep), and the same row type serves the cutting row (§6.2.1), so "digging
+and driving use the same model" (plan 5.3) holds literally.
 
 ### 3.2 Shear stress–displacement: Janosi–Hanamoto and Wong brittle shear
 
@@ -313,7 +350,7 @@ Potyondy (1961) and ISO 14688-1.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Sand** | Dry/damp sand (Wong T2.3; Das) | 1900 / 1690 | 1.10 | 0.99 | 1528.4 | 1.04 | 28–34 (31) | 0.020 | 1.00 | 20 / 0 | 33 | 0.4 |
 | **Loam** | Sandy loam, 15% MC (Wong T2.3; McKyes) | 1750 / 1400 | 0.70 | 5.27 | 1515.0 | 1.7–8.0 (5.0) | 28–29 (28) | 0.025 | 0.85 | 15 / 3.0 | 35 | 25 |
-| **Clay** | Heavy clay WES, 25% MC firm (Wong T2.3) | 2000 / 1600 | 0.13 | 12.70 | 1556.0 | 12–69 (28) | 20–34 (24) | 0.015 | 0.75 | 12 / 6.0 | 40 | 60 |
+| **Clay** | Firm clay; sinkage moduli from heavy clay WES 25% MC (Wong T2.3), strength a softer default (note below) | 2000 / 1480 | 0.13 | 12.70 | 1556.0 | 12–69 (28) | 20–34 (24) | 0.015 | 0.75 | 12 / 6.0 | 40 | 60 |
 | **Gravel** | Dense sandy gravel (Das; Peurifoy) | 2150 / 1920 | 1.00 | 0.50 | 4500–6500 (5500) | 0.0 | 38 | 0.015 | 0.95 | 23 / 0 | 37 | 10 |
 | **Peat** | Muskeg / peat, unfrozen (Wong T2.3) | 1050 / 820 | 0.35–0.50 (0.40) | 4.0–15.0 (8.0) | 80–250 (140) | 3.0–6.0 (4.5) | 14–20 (16) | 0.100 | 0.60 | 10 / 2.0 | 28 | 40 |
 | **Silt** | Alluvial silt, 20% MC (Das; Wong) | 1800 / 1450 | 0.55 | 10.5 | 820.0 | 4.0 | 22 | 0.030 | 0.90 | 12 / 2.0 | 30 | 15 |
@@ -326,6 +363,13 @@ specific validation tests instantiate the exact Wong Table 2.3 row (e.g., LETE s
 Heavy clay WES 25% MC `n = 0.13, k_c = 12.70, k_φ = 1555.95, c = 68.95 kPa, φ = 34°`; Heavy clay WES 40% MC
 `n = 0.11, k_c = 1.84, k_φ = 103.27, c = 20.69 kPa, φ = 6°`; Clayey soil Thailand 38% MC `n = 0.50, k_c = 13.19,
 k_φ = 692.15, c = 4.14 kPa, φ = 13°`).
+
+*Clay's default state* (pre-validation 2026-12-12): the default `c = 28 kPa, φ = 24°` is **not** Wong's 25% MC row
+(`c = 68.95 kPa, φ = 34°`); it is a softer firm clay within the published 12–69 kPa range, chosen so an ordinary clay
+dig does not stall a 20 t excavator (Wong's 25% MC clay does, by `d ≈ 0.5 m`, §8 test 14). Tests that cite Wong use
+the exact row. Clay's loose density is 1480 kg/m³, a swell of 1.35, raised from 1.25 to sit inside the published
+1.30–1.40 (Peurifoy et al. 2006; check the edition's table before use). Loam 1.25, sand 1.12 and gravel 1.12 already
+match it.
 
 #### Mud by moisture content (anchor points from Wong 2008 Table 2.3)
 
@@ -375,6 +419,10 @@ air temperature `T_air` (K), solar/evaporation flux `E` (m/s), and local water-t
      moisture fraction `θ_ice` and sub-freezing temperature `ΔT = 273.15 − T_air` (Andersland & Ladanyi 2004, ch. 3):
      - `c_frozen = c_unfrozen + k_ice · θ_ice · ΔT^0.6` (`k_ice ≈ 150–400 kPa/K^0.6`, reaching 0.3–1.5 MPa in solidly
        frozen wet clay — requiring a **ripper** before a dozer or small excavator can cut it!).
+     - **Unverified form** (pre-validation 2026-12-12): this expression has no equation number in the cited chapter.
+       Before 1c's frozen-soil test, cite the exact strength–temperature relation used (for example the power law in
+       temperature depression that Andersland & Ladanyi present), or derive `k_ice` and the exponent from their data,
+       and state which.
      - `k_c, k_φ` scale up 20–100× when `z_f ≥ 0.15 m`, turning an impassable autumn peat bog or mud pit into a solid
        winter haul road!
      - **Spring thaw ("mud season"):** A thawed top layer (`0.05–0.25 m`) trapped over an impermeable frozen base
@@ -395,11 +443,59 @@ air temperature `T_air` (K), solar/evaporation flux `E` (m/s), and local water-t
   - `κ = 1.0`: roller-compacted subgrade / heavy haul-road hardpan (`ρ` up to 1.05–1.12× bank, `k_c, k_φ` 2–4× bank,
     cohesion 1.3–1.8× bank).
 - **Consolidating loose soil back into bank:** When a vibratory roller, compactor plate, or repeated heavy wheel passes
-  compress a loose layer past threshold `p_u > p_consolidate` (e.g., 200 kPa), the compressed loose mass commits back
-  into `bank_mm` at bank density (conserving exact integer mass!) so players can **build real compacted embankments and
-  dirt roads** that hold heavy trucks without rutting!
-- **Loosening by rippers & ploughs:** A ripper shank or plough share resets `κ → 0.0` along its swept furrow, converting
-  the cut bank depth to swelled loose soil in place.
+  compress a loose layer past threshold `p_u > p_consolidate(w)`, the compressed loose mass commits back into the
+  cell's **fill layer** (§2.4) at its compacted density, keeping its kind and conserving exact integer mass, so players
+  can **build real compacted embankments and dirt roads** that hold heavy trucks without rutting.
+- **Moisture decides compaction (Proctor 1933; ASTM D698).** A soil reaches its greatest dry density at an optimum
+  moisture content. The threshold and the density reached depend on the cell's moisture against the soil's optimum:
+  dry of optimum it takes more effort and reaches less density; well wet of optimum, clay "pumps" under the roller and
+  does not compact at all, so it must dry (or be mixed with drier fill) first. Each soil kind gets an optimum moisture
+  and a maximum dry density per compaction effort, from the cited Proctor data (pre-validation 2026-12-12; the fixed
+  200 kPa threshold ignored moisture).
+- **Loosening by rippers & ploughs:** A ripper shank or plough share resets `κ → 0.0` along its swept furrow. The
+  fractured soil **stays bank** at `κ = 0` with its swelled height, rather than moving into the loose ledger: storing
+  every furrow slice as loose soil costs 2.9 GiB/km² (a 50 ha farm ≈ 1.5 GB resident), against ~1.16 GiB/km² or less
+  this way (estimate, `prevalidate-terrain-digging.md` §1.3). Furrows are drawn parametrically per field from
+  (direction, spacing, depth), not stored per cell.
+
+### 3.8 Run-time erosion and deposition on worked ground
+
+Erosion in the world bake (`world.md`) shapes the island once. Players also expect rain to follow the ground they dug:
+run-off gathering in a cut, a creek scouring a fresh spoil heap, a dam rerouting a stream (player expectations from
+public reviews). So worked ground erodes at run time, from real laws:
+- **Water** on a deformed patch moves by a shallow-water run-off scheme owned by `kn-water-surface`
+  (`air-water-hydro.md` §2): the virtual-pipe method (Mei, Decaudin & Hu, "Fast hydraulic erosion simulation and
+  visualization on GPU", *Pacific Graphics* 2007), run on the CPU in fixed cell order. Its depth feeds the cells'
+  puddles and dug basins (§10.2 Q3).
+- **Sediment** is terrain's: entrainment where the flow's bed shear stress exceeds the soil's critical shear stress
+  (Shields; cohesive soils by their own erodibility), transport capacity from the flow speed and depth, and deposition
+  where the flow slows. The bed changes by the **Exner equation** (Exner 1925; Parker, *1D Sediment Transport
+  Morphodynamics*, 2004), in the exact ledger: eroded bank leaves as loose ticks carried by the water and lands as loose
+  soil, so mass is conserved to the tick.
+- **Where and when:** only on wet, deformed, active patches, at 4 Hz, step-indexed. Far patches catch up only the
+  healing of §3.6 on load.
+- **Time skips** (sleeping, fast-forward) heal ruts by the catch-up rule but **carve no new creeks**: the erosion
+  above runs only in simulated real time. *This is the parent agent's default and the owner's to confirm* (§10.2 Q7).
+- **Cost (estimate, not measured):** about 40 ns a cell-update, from the prototype relaxation's 30–46 ns a cell-pass.
+  A wet 100 m trench site (~50 patches, ~51,000 cells) at 4 Hz is ~8 ms a second, about **0.13 ms a frame**; every one
+  of T2's 2,500 patches wet at once would be ~6.5 ms a frame, so the active set must hold only cells with flowing
+  water. Prototype it before 1c's erosion work is budgeted.
+
+### 3.9 Boulders and roots in soil
+
+Real ground holds rocks and roots, and a bucket meets them as hard contacts (player expectations from public reviews).
+- **Boulders.** Each stratum (§2.4) carries a boulder density and size distribution. Boulders are **latent**: their
+  positions and sizes are a deterministic function of the cell's world coordinates and the stratum seed, so they cost
+  nothing until a tool's swept volume or a cut face reaches one. Then the boulder becomes a rigid body in the packed
+  loose-body solver, and its rasterised volume leaves the bank as rock (counted in the ledger's rock column, not as
+  soil). The bucket meets it as a hard contact; a chain can lift it; a drill and charge can break it (`damage-wear-structure.md`).
+  Estimated cost: ~0.8 µs a body a frame at scene H's packed rate (the report's 5,000 clods ≈ 4 ms), so tens of
+  boulders on a site are cheap.
+- **Root plates.** A tree's stem, wood strength and breaking are `world-buildings-vegetation.md`'s. Terrain supplies its
+  anchorage: the root plate's soil mass and the soil's resistance to overturning, from published tree-pulling tests
+  (for example Coutts, "Components of tree stability in Sitka spruce on peaty gley soil", *Forestry* 59(2), 1986;
+  values to be verified from the paper). A pushed tree uproots when the overturning moment passes that resistance; its
+  plate lifts out with its soil (ledger-exact) and leaves a hole.
 
 ---
 
@@ -436,25 +532,46 @@ V = P cos(α + δ) − c_a d w             (vertical force: +downward suction, �
 
 **Fast deterministic `β*` solver:** Instead of `kn-soil`'s 89-degree scan + 40 golden-section steps (129 trig
 evaluations, ~6–10 µs), we use a **16-point uniform coarse bracket** over the valid `β` interval followed by **16
-golden-section steps** (32 evaluations, `< 1e-4 rad` in `β`, `< 1e-8` relative error in `P`, **~1.2 µs/call** on M4).
-The search is stateless (no warm-start history drift), guaranteeing exact determinism.
+golden-section steps** (32 evaluations, `< 1e-4 rad` in `β`; the prototype agreed with a 20,000-point scan to 5e-5).
+Estimated cost **~1.5–2.5 µs/call** with the trigonometry of `α`, `δ` and `φ` hoisted out of the loop (3.6–6.2 µs
+without hoisting; the first figure of 1.2 µs was low). The search is stateless (no warm-start history drift),
+guaranteeing exact determinism. In 41 of 336 prototype cases the minimum sat on the edge of the `β` interval (low
+rakes), so the tests cover edge minima.
+
+**Validity and the real lip** (pre-validation 2026-12-12):
+- **The planar wedge holds for rake `α ≤ 100°`.** Beyond that the fast search is wrong by up to 35 % on narrow tools in
+  low-φ mud, and the physics is different anyway: a bucket dragged on its back is a bearing and sliding problem
+  (heel bearing, §4.2 A), not a cut. No FEE is evaluated for `α > 100°`.
+- **Depth varies across the lip** on an uneven face. `P` is summed over the lip's cell strips, each with its own depth:
+  the `γ d²` term is nonlinear, so the mean depth underestimates the force.
+- **Sloped ground ahead.** Where the bank ahead is not level, as on a trench face, use the sloped-surface form of the
+  FEE (Wagner 2025, arXiv 2505.19330, derives it for a blade in sloped terrain; verify the derivation before use).
 
 ### 4.2 Tool-specific mechanics
 
 #### A. Excavator and loader buckets (`ToolKind::Bucket`)
-- **Continuous swept cut (eliminating `kn-soil`'s cell-centre lumpiness):** Over each 240 Hz step, the cutting lip
-  sweeps a quad of width `w` by travel `v Δt`. Every overlapping 0.125 m cell computes its exact **fractional swept
-  area** `f_area ∈ (0, 1]` via 2D polygon/segment-square overlap; the cell's bank/loose depth is cut incrementally
-  proportional to `f_area`, eliminating sawtooth volume/force spikes when moving slowly.
+- **Continuous swept-volume cut (eliminating `kn-soil`'s cell-centre lumpiness):** Over each 240 Hz step, the cutting
+  lip sweeps a quad of width `w` by travel `v Δt`. Every overlapping 0.125 m cell computes its exact **swept fraction**
+  `F ∈ [0, 1]` via 2D polygon/segment-square overlap. Per cell and stroke, the tool records the cut depth at first
+  contact `D₀`; each step it removes `(F_new − F_old) · D₀`, the exact swept volume, carrying the sub-unit remainder
+  (§2.4 note 4). The first rule, "cut `f_area ×` the remaining depth each step", leaves `∏(1 − f) → e⁻¹` behind: the
+  prototype removed only 63 % of the swept soil, and the result depended on the step size (pre-validation
+  2026-12-12).
 - **Additional physical resistances:**
   - *Tip / tooth plunging:* When cutting nearly vertically or into dense soil, Terzaghi bearing capacity on tooth/lip
     area `A_lip` resists plunging.
   - *Heel / side-plate bearing & friction:* Back and side plates contacting the trench floor/walls produce normal
     support (Bekker–Reece / Terzaghi) and soil–steel sliding friction (`tan δ` + `c_a`).
-  - *Fill surcharge:* As bucket fill ratio `f = V_loose / V_struck` passes `0.60`, internal soil compression adds
-    surcharge `q_fill = γ_loose · h_bucket · (f − 0.60)²` into `N_q`, making the last 20% of a heaped bucket harder to
-    force in, just as on a real excavator (Blouin, Hemami & Lipsett, *J. Aerospace Eng.* 14(3):102–111, 2001, DOI
-    `10.1061/(ASCE)0893-1321(2001)14:3(102)`).
+  - *Accumulated-soil surcharge:* The soil actually accumulated ahead of the lip and in the bucket, read from the
+    ledger, loads the failure wedge as surcharge `q` in `N_q`: the "accumulated soil" term of the excavation resistance
+    models of Hemami (1994) and Luengo, Singh & Cannon (IROS 1998), and the surcharge-accumulation form of the FEE for
+    wide blades. This is what makes the last of a heaped bucket hard to force in. (The first design's
+    `q_fill = γ h (f − 0.6)²` was attributed to Blouin, Hemami & Lipsett 2001, a review, which does not appear to
+    contain it: the feel of a hard dig must not rest on an uncited formula.)
+  - **Why this matters:** in ordinary soil the edge-cutting force alone never stalls a 20 t excavator (prototype, 1.2 m
+    bucket at 45° rake: 5–36 kN in sand and loam at 0.3–0.7 m, against ~95–115 kN arm force for the class). A real
+    machine stalls from the filling bucket, the heaped payload, tooth penetration in hard ground, and firm or frozen
+    clay (116 kN at 0.5 m in Wong's 25% MC clay). The surcharge and tooth terms carry that.
 - **Carried soil & ISO 7451 capacity:**
   - Struck volume `V_struck` + 1:1 hip-roof heap `V_heap = s² (3 l − s) / 12` (ISO 7451:2007).
   - Exact integer mass `SoilMass` held in the bucket shifts the bucket rigid body's mass, CoM and inertia tensor once
@@ -468,22 +585,28 @@ The search is stateless (no warm-start history drift), guaranteeing exact determ
     integer mass) that fall under gravity and deposit onto the cell they hit.
   - Wet sticky clay increases `Δθ_stick` up to +25°; rapid bucket acceleration ("shaking the bucket" `|a_bucket| >
     c_a A_inner / m_soil`) breaks the adhesion bond and drops the clod.
+- **Tipping bodies are not buckets.** A dump truck's or trailer's body does not discharge as orifice flow (Beverloo is
+  for a bucket mouth). Its load slides out **as a mass** once the body angle passes the load–steel friction angle (`δ`
+  and `c_a` of §3.5), and the moving CoM of the sliding load drives the real rollover hazard of tipping on a slope. The
+  sliding load is a body payload (`set_body_payload`, §6.3) moving along the body floor, breaking into parcels at the
+  tailgate.
 
 #### B. Dozer and grader blades (`ToolKind::Blade`)
-- **Live rolling blade carry (`blade_carry: SoilMass`):** A blade pushes a rolling prism of soil directly in front of
-  its mouldboard, bounded by blade capacity `V_blade_max = k_blade · w · h_blade² / (2 tan θ_repose)` (`k_blade ≈ 0.8`
-  straight blade, `1.0` semi-U, `1.25` full U-blade).
+- **The carried pile is real terrain** (pre-validation 2026-12-12): the soil ahead of the mouldboard stays loose cells
+  in the heightfield, not a lumped prism held outside it, so other machines can drive on it, see it and hit it, and
+  it spills past the blade's ends as it does in life. Blade capacity `V_blade_max = k_blade · w · h_blade² /
+  (2 tan θ_repose)` (`k_blade ≈ 0.8` straight blade, `1.0` semi-U, `1.25` full U-blade) is now an outcome to check,
+  not a stored bound.
 - **Forces:**
-  1. Reece–McKyes cutting force at the cutting edge (with surcharge `q = m_carry g / (w · L_prism)` from the rolling
-     pile);
-  2. Sliding friction of the rolling prism over the ground ahead: `F_push = m_carry g · tan φ_loose + c_loose · A_prism`;
+  1. Reece–McKyes cutting force at the cutting edge, with surcharge from the loose cells in its failure wedge;
+  2. Sliding friction of the pile over the ground ahead: `F_push = m_wedge g · tan φ_loose + c_loose · A_base`, from the
+     loose cells pushed this step;
   3. Mouldboard soil–steel upward lift & friction along the curved face.
 - **Spill & side-casting:**
-  - Excess soil beyond `V_blade_max` spills off the left and right ends into **windrows** on the ground.
-  - If the blade is angled by yaw `ψ` (motor grader or angle-dozer), soil shifts laterally across the blade and
-    discharges off the trailing wing in proportion to `sin ψ`, forming a clean continuous roadside windrow.
-  - When the blade lifts clear of the ground (`height > surface + 0.05 m`) or reverses, `blade_carry` drops immediately
-    onto the cells ahead of the blade, conserving exact mass.
+  - Soil that the relaxation (§4.3) carries past the blade's ends forms **windrows** on the ground.
+  - If the blade is angled by yaw `ψ` (motor grader or angle-dozer), the mouldboard pushes cells laterally across the
+    blade and off the trailing wing in proportion to `sin ψ`, forming a clean continuous roadside windrow.
+  - When the blade lifts clear or reverses, the pile is simply left where it stands, conserving exact mass.
 
 #### C. Rippers (`ToolKind::Ripper`)
 - Narrow deep shanks (`d / w > 2`, e.g., `w = 0.08–0.14 m`, `d = 0.4–1.0 m`).
@@ -502,23 +625,66 @@ The search is stateless (no warm-start history drift), guaranteeing exact determ
 - **Draft & side force:** Reece–McKyes + Swick–Perumpral speed term (`ρ v² d N_a`, contributing 15–30% of draft at
   2.0–3.0 m/s) + mouldboard turning momentum `ρ v² w_s d (1 − cos ψ)` and lateral reaction `ρ v² w_s d sin ψ` (which
   a real plough's landside balances against the furrow wall!).
-- **Terrain effect:** Cuts bank strip at the share, resets compaction `κ → 0`, and deposits the swelled loose furrow
-  slice shifted laterally by `w_s` into the adjacent open furrow. Draft forces transmit straight through the tractor's
-  three-point hitch links for real draft-control hydraulics (plan 23.2).
+- **Mouldboard friction and landside** (pre-validation 2026-12-12): the share alone gives 0.45–0.58 of ASABE D497's
+  draft in the prototype. The soil–steel friction along the mouldboard and the landside's friction against the furrow
+  wall must be added before the ±15 % plough test (§8 test 10) can pass.
+- **Terrain effect:** Cuts bank strip at the share, resets compaction `κ → 0`, and leaves the inverted furrow slice as
+  swelled bank at `κ = 0` shifted laterally by `w_s` (§3.7), with the furrow pattern drawn parametrically per field.
+  Draft forces transmit straight through the tractor's three-point hitch links for real draft-control hydraulics
+  (plan 23.2).
+
+#### E. Hand shovel (`ToolKind::Shovel`)
+- A person on foot digs tight spots with a hand shovel (player expectations from public reviews): the same swept-volume
+  cut and FEE at the blade's width (~0.2–0.3 m) and the person's push, with the same ledger, so a shovelful is a real
+  2–4 kg of soil. The forces go into the person's body and balance (`person*.md` owns the action and its animation;
+  terrain owns the cut).
 
 ### 4.3 Spoil heaps and cut-wall caving
 
 - **Repose relaxation (Jacobi, order-independent):** Carried over from `kn-soil` (Musgrave et al. 1989; Sumner, O'Brien
   & Hodgins, *Computer Graphics Forum* 18(1):17–26, 1999, DOI `10.1111/1467-8659.00299`), extended across streaming
-  fine-patch boundaries with a 1-cell halo read and deterministic gather pass (`LINK_SHARE = 1/16`, `SETTLE_TOLERANCE =
-  1 mm`).
-- **Cadence:** Runs at **60 Hz** (every 4th fixed 240 Hz step, strictly step-indexed — never frame-rate dependent). On
-  0.125 m cells, 1–2 passes per 60 Hz tick yields physical avalanche front speeds of 1.5–4.0 m/s while cutting CPU cost
-  4× vs 240 Hz.
-- **Cut-wall caving (Culmann planar wedge):** Runs at 60 Hz on patches whose `bank_mm` changed or whose moisture rose
-  above a softening threshold. Looks up to `MARCH = 8` cells (1.0 m horizontal run; extended to `16` for tall >2 m
-  faces via two-stage coarse check) across patch halos, lowers unstable bank to `H*(L)`, and converts the collapsed
-  bank into swelled loose soil at exact integer mass.
+  fine-patch boundaries with a 1-cell halo read and deterministic gather pass (`SETTLE_TOLERANCE = 1 mm`).
+  - **Transfer rule: half the largest excess, split between the downhill links by their excess** (pre-validation
+    2026-12-12). The first rule (`LINK_SHARE = 1/16`) reached the right angle and conserved mass, but a heap visibly
+    "melted" for seconds: 7.4 s of game time to settle a 1.2 m³ bucket dump and 46 s for an 18 m³ truck load, at one
+    pass a tick. The half-excess rule settled them in 1.2 s and 7.4 s (0.6 s and 3.7 s at two passes) with exact
+    integer mass and 4-fold mirror symmetry.
+  - **Diagonal links use the true `√2` run.** One threshold for axial and diagonal links leaves diagonal flanks at 27°
+    instead of 35°.
+  - **An active-cell set:** only cells whose neighbourhood changed are relaxed, and a settled heap leaves the set, so
+    it costs nothing.
+  - **Static and dynamic repose:** real heaps slump in pulses between a starting angle `θ_start` and a stopping angle
+    `θ_stop`, 2–5° apart. Relaxation starts a cell only above `θ_start` and moves it down to `θ_stop`.
+  - **Clods:** excavated firm clay stands at 45–60°+ as interlocking clods. Loose cohesive soil keeps a clod-cohesion
+    term, decaying with handling and moisture, instead of zero cohesion.
+- **Cadence:** Runs at **60 Hz** (every 4th fixed 240 Hz step, strictly step-indexed — never frame-rate dependent),
+  **2 passes per tick**.
+- **Cut-wall caving (Culmann planar wedge):** Runs at 60 Hz on patches whose `bank` changed, whose moisture rose
+  above a softening threshold, or which carry a new surcharge (below). Looks up to `MARCH = 8` cells (1.0 m horizontal
+  run; extended to `16` for tall >2 m faces via two-stage coarse check) across patch halos, lowers unstable bank to
+  `H*(L)`, and converts the collapsed bank into swelled loose soil at exact integer mass.
+  - **Supports stop it.** A trench box, sheet piles or shoring placed against a face is a rigid support: caving does
+    not cross it, and the support carries the face's Rankine active pressure as a load on its structure. This is
+    central to construction (plan §23); without it every deep trench in loose soil caves.
+- **Edge failure under load.** A loaded truck near a fresh cut face must be able to tip over the edge (player
+  expectations from public reviews). The caving check includes surcharge: each `PatchCommit`'s pressure (§5.2) and
+  outrigger or pad loads within the face's wedge reach are a surcharge `q` on the crest, in Culmann's wedge with
+  surcharge, and in Bishop's simplified method of slices (Bishop, "The use of the slip circle in the stability
+  analysis of slopes", *Géotechnique* 5(1), 1955) for faces taller than 2 m, where curved slips govern. When the face
+  fails, the failed soil becomes loose and the ground row under the wheel loses its support, so the truck tips.
+
+### 4.4 Design surfaces and machine guidance
+
+Real sites are worked to a design: survey pegs, design levels, grade-following and automatic blade control. In Kinetic
+the guidance is **player-built** from sensors, computers and hydraulics. Terrain supplies the data:
+- **`DesignSurface`:** a site-frame triangulated surface (or a grid) in world millimetres, saved with the region,
+  drawn on screens and read by computers. It is the shape the player wants, never a force.
+- **`cut_fill(x, z)`:** a read-only query giving design level minus current surface, for screens, computers and
+  production tracking.
+- **Production tracking** comes from the ledger exactly: bank cubic metres cut (bank units), loose cubic metres moved,
+  compacted cubic metres placed (fill layer), and tonnes, so swell and compaction show honestly.
+- The guidance **parts** (GNSS and laser receivers, tilt and angle sensors) belong to the computer hardware design
+  (`computers-hardware.md`), which must list them; this design only fixes the data they read.
 
 ---
 
@@ -560,8 +726,8 @@ pub struct PatchSample {
     pub surface_temp: Kelvin,             // road/soil surface temperature (weather-radiation's T_road/T_ground; asked by tyres-tracks-rail.md §10)
     pub deck_velocity: DVec3,             // velocity of a moving deck under the patch (zero on ground; tyres-tracks-rail.md §10 Q5)
     pub surface_class: SurfaceClass,      // Rigid | Deformable | SnowOverSoil | Submerged
-    pub rigid_mu_dry: f64,                // asphalt/concrete/rock dry friction
-    pub rigid_mu_wet: f64,                // wet/icy rigid friction
+    pub texture: SurfaceTexture,          // macrotexture depth (m) and microtexture class of a rigid surface
+    pub ice_film: Meters,                 // ice or glaze thickness over the surface (weather-precip.md)
     pub bekker: BekkerLocal,              // effective (k_c, k_phi, n, k_0, A_u, z_u, p_u)
     pub shear: ShearLocal,                // effective (c, phi, K, K_r, K_w, c_adhesion)
     pub bearing: BearingLocal,            // Terzaghi q_u cap, unit weight gamma, local-shear blend
@@ -570,6 +736,10 @@ pub struct PatchSample {
     pub abrasiveness: f64,                // dimensionless wear rate factor for tyre/track wear (plan 5.3b)
 }
 ```
+
+**The tyre owns μ** (pre-validation 2026-12-12; fidelity: "grip from a constant"). Terrain hands the surface's
+texture and its water and ice films, never a friction coefficient. The first design's `rigid_mu_dry` and
+`rigid_mu_wet` constants are removed.
 
 **Why multi-sample `point_heights[16]` matters:** A tyre or track never casts a single ray (plan 17.6a). Sampling a
 `3 × 3` (or `5 × 3`) grid across the real footprint width and length captures kerbs, steps, road crowns, rocks, and
@@ -639,25 +809,37 @@ entries 2, 4, 10, 14). Applying terrain forces explicitly via `World::apply_forc
 Following the exact implicit-port architecture proven in `kn-couple` (`docs/decisions.md` entry 4), `kn-physics` gains
 three minimal, terrain-agnostic hooks (zero dependency on `kn-terrain`):
 
-1. **Bounded plastic resistance rows (`ExternalRow::Bounded` / `Unilateral`):**
+1. **One-sided bounded plastic resistance rows (`ExternalRow::Bounded` / `Unilateral`):**
    - Tool cutting resistance (`H_cut` along cut direction, `R_b` bulldozing, and tyre/track peak static traction) enters
-     `kn-constraint` as a **bounded velocity constraint row** (`λ ∈ [0, P_max h]` opposing penetration/advance, identical
-     to existing `Kind::Bounded` joint friction rows).
+     `kn-constraint` as a **one-sided bounded velocity constraint row**, `λ ∈ [0, P_max h]`, opposing advance only.
+     This is **not** the existing `Kind::Bounded`: that joint-friction row is two-sided (`|λ| ≤ max`), and as a cutting
+     row it would resist pulling the bucket *out* of the cut with the full cutting force (pre-validation 2026-12-12).
+     `ExternalRow` needs a compliant + one-sided bounded kind, which serves both this row and the ground row below.
    - When hydraulic cylinder force `< P_max`, the row holds the bucket **motionless against the bank with zero creep
      and zero chatter** while cylinder pressure climbs to relief. When cylinder force `> P_max`, the row saturates at
      `P_max h`, the bucket cuts smoothly at hydraulic flow speed `Q/A`, and the full reaction appears in boom/stick
      joint loads and structural stress (`kn-structure`).
-   - Vertical cutting suction/lift `V` scales with the realized cutting fraction `λ_cut / (P_max h)`, so a stalled
-     bucket is never pulled downward by phantom cutting forces.
-2. **Soil-compliant normal contact rows & implicit spatial damping (`ExternalRow::Compliant` + `BodyDamping`):**
-   - Soft-ground normal support (tyres, tracks, feet, bucket heels) builds a unilateral contact row whose Catto (2024)
-     softness parameters `(hertz, damping_ratio)` are derived directly from the local tangent stiffness `K_t = ∂F_z/∂z`
-     (`k_u A` on unloading, virgin Bekker tangent on loading) and hysteretic/viscous damping `C_z`, keeping the contact
-     unconditionally stable at 240 Hz across all soil stiffnesses from soft mud (`10 kN/m`) to frozen rock (`100 MN/m`).
+   - Vertical cutting suction/lift `V` is a **dependent row** tied to `λ_cut` by the FEE ratio `V/H`, as friction is
+     tied to the normal in a Gauss-Seidel sweep, so it never acts explicitly and a stalled bucket is never pulled
+     downward by phantom cutting forces.
+   - The prototype (a 120 mm cylinder, 180 L/min, 343 bar relief, against a cut hardening from 60 to 450 kN) stalled
+     within 0.34 mm of a 10 µs reference, held relief + override (358 bar) with no velocity reversals, and sent the
+     pump's whole flow over the relief: ~103 kW of heat that the oil-temperature model must receive.
+2. **Elastoplastic soil normal rows & implicit spatial damping (`ExternalRow::Compliant` + one-sided bound,
+   `BodyDamping`):**
+   - Soft-ground normal support (tyres, tracks, feet, pads, bucket heels and *any* rigid body on soil) is one
+     **elastoplastic row**: an elastic part `k_u A` (Wong's unloading–reloading law, §3.1) in series with a one-sided
+     yield cap `λ ≤ A · min(p_virgin(z), q_u) · h`, committing plastic sinkage only when `p > p_u`.
+   - It replaces the first design's row, which took its softness from the Bekker tangent `A dp/dz` clamped at a 60 Hz
+     ceiling (pre-validation 2026-12-12). That tangent is singular at `z → 0` for `n < 1` and zero for `n > 1`; with the
+     clamp the prototype **floated a load above firm clay** (Wong's clays and muds have `n = 0.10–0.25`), and under a
+     sudden load it committed a permanent rut **2.7×** the energy bound. The elastoplastic row matched static Bekker to
+     2 % plus the elastic part, stayed within the energy bound `z_s (n + 1)^(1/n)` under a step load, never rose above
+     the surface, and settled to < 0.3 µm peak-to-peak with light material damping.
    - Dynamic velocity terms (Swick–Perumpral `ρ v² d N_a`, mud viscous drag, mouldboard turning force) are linearised
      about current velocity `v_0` as an implicit symmetric positive semi-definite spatial damping wrench
      `F(v) = F_0 − C (v − v_0)` applied inside the articulated-body pass (mirroring `Drive { effort, damping }`).
-3. **Rigid-body heightfield contacts (belly pans, rocks, mats, bedrock):**
+3. **Rigid-body heightfield contacts (belly pans, rocks, mats, bedrock, and paving outside work sites):**
    - `kn-couple-terrain` queries the AABB of every awake dynamic body overlapping terrain surface + 0.05 m margin and
      feeds analytic local height-column contacts into `kn-physics`'s PGS manifold cache. Because each cell is tested as
      a solid vertical prism down to `−∞` (never a thin triangle sheet), thin parts (keels, outrigger legs, forks) cannot
@@ -667,6 +849,10 @@ three minimal, terrain-agnostic hooks (zero dependency on `kn-terrain`):
 
 At the start of each 240 Hz step (outside RKMK4 substeps), `kn-couple-terrain` updates each bucket's `MassProperties`
 via `World::set_body_payload(body, payload_mp)` from its `Bucket::mass()` and fill-dependent local CoM/inertia tensor.
+It must be this hook, not `World::set_mass`: today `set_mass` (`kn-physics/src/world/edit.rs`) takes only a diagonal
+principal inertia about the link's existing frame and marks the packed loose-body state non-resident, so calling it
+every step would invalidate the packed solver every step (pre-validation 2026-12-12). `set_body_payload` carries a CoM
+offset and a full inertia tensor and leaves the packed solver alone.
 When mass `Δm` enters from the stationary bank (`v_soil = 0`), an impulse `−Δm · v_bucket` accounts for accelerating
 the picked-up soil to bucket speed; when mass pours out, it leaves at the bucket's current velocity (no recoil kick).
 
@@ -685,7 +871,8 @@ Every 240 Hz step executes five strictly ordered phases:
 Phase 1 [Parallel, Read-Only]   Query terrain for all tools, tyres, tracks, feet and awake rigid bodies.
                                 Output stored in pre-indexed slots by (BodyId, SubId).
 Phase 2 [Parallel, Locked Order] Step kn-net, kn-couple, kn-couple-terrain rows, and kn-physics (240 Hz).
-Phase 3 [Parallel by Patch]     Gather all ToolCuts & PatchCommits, sort by (patch_morton, BodyId, SubId).
+Phase 3 [Parallel by Patch]     Split every ToolCut & PatchCommit that spans patch borders into per-patch
+                                pieces, then sort by (patch_morton, BodyId, SubId).
                                 Each fine patch applies its own commits in sorted order (disjoint writes).
                                 Deposit any landed SoilParcels from Phase 5 into the same sorted stream.
 Phase 4 [Parallel, 60 Hz only]  If step % 4 == 0: Jacobi repose relaxation + Culmann caving.
@@ -700,8 +887,8 @@ Phase 5 [Serial/Parallel, Det.] Advance ballistic SoilParcels in sorted ParcelId
 - **No `HashMap`/`HashSet` iteration:** Fine patches are stored in a flat vector indexed via a deterministic sorted
   Morton directory (`Vec<(u64, u32)>` / B-tree lookup) and iterated strictly in ascending Morton key order.
 - **Math:** Every `pow`, `exp`, `sin`, `cos`, `tan`, `atan`, `sqrt` calls `kn_math::det` (`libm`).
-- **Proof:** `just stress terrain` hashes `(bank_mm, compaction, loose_ticks, bucket_masses, body_poses)` at 1 thread
-  and at 10 threads and asserts bit equality.
+- **Proof:** `just stress terrain` hashes `(bank, fill, compaction, loose_ticks, bucket_masses, body_poses)` at 1
+  thread and at 10 threads, including a run with randomised streaming I/O delays (§2.5), and asserts bit equality.
 
 ---
 
@@ -726,21 +913,37 @@ included: queries, cutting, commits, relaxation, caving, streaming and coupling)
 
 Times are **per rendered 60 fps frame** (4 fixed 240 Hz steps + 1 fixed 60 Hz relaxation/caving tick).
 
-| Scene | Terrain Avg (1×) | Terrain Worst (1×) | Total Sim Avg / Worst (1×, incl. physics & net) | Peak Terrain RAM (1×) | Scaling 2× (target) | Scaling 4× (target) | Scaling 8× (target) | Linear ratio `8× / 1×` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **T1 — 100 m Trench** | ≤ 0.6 ms | ≤ 1.5 ms | ≤ 2.0 / 4.0 ms | ≤ 6 MB | ≤ 1.2 ms | ≤ 2.5 ms | ≤ 5.5 ms | ≤ 9.2× |
-| **T2 — 100 Vehicles in Mud** | ≤ 2.0 ms | ≤ 3.5 ms | ≤ 8.0 / 12.0 ms | ≤ 90 MB | ≤ 4.2 ms | ≤ 8.5 ms | ≤ 17.5 ms | ≤ 8.8× |
-| **T3 — Dozer 50 m³ Pile** | ≤ 0.8 ms | ≤ 1.8 ms | ≤ 2.2 / 4.5 ms | ≤ 15 MB | ≤ 1.6 ms | ≤ 3.3 ms | ≤ 7.0 ms | ≤ 8.8× |
-| **T4 — Tractors Plough & Rip** | ≤ 1.0 ms | ≤ 2.2 ms | ≤ 3.5 / 6.0 ms | ≤ 45 MB | ≤ 2.1 ms | ≤ 4.3 ms | ≤ 9.0 ms | ≤ 9.0× |
-| **T5 — 128 km Streaming + Weather** | ≤ 0.5 ms | ≤ 2.0 ms (no frame > 16.7 ms) | ≤ 1.5 / 4.0 ms | ≤ 220 MB (incl. macro) | ≤ 1.0 ms | ≤ 2.1 ms | ≤ 4.5 ms | ≤ 9.0× |
-| **T6 — Everything-at-Once** | ≤ 3.0 ms | ≤ 5.0 ms | ≤ 8.0 / 12.0 ms (no frame > 16.7 ms) | ≤ 250 MB | ≤ 6.2 ms | ≤ 12.8 ms | ≤ 26.0 ms | ≤ 8.7× |
+**Two gates per scene** (pre-validation 2026-12-12). The **terrain-only** budget is Phase 1c's gate. The **total**
+(physics, networks and terrain together) is gated at the end of Phase 1 with LOD on (PLAN §25), and is stated here
+only as an estimate from the measured core. The first version of this table claimed totals of ≤ 2 ms for T1 and
+≤ 8 ms for T2 and T6, which the measured core cannot reach: an excavator-scale machine is 2–3 ms before any soil, and
+100 pickup-scale vehicles on rigid ground measure 100–112 ms a frame at ×1 on ten threads (decisions §25, round 10;
+~1 ms per 150-body vehicle).
 
-**Budget breakdown check (Scene T2 at 1×, 400 tyres, 4 steps/frame on M4 10 cores):**
-- 400 `PatchQuery` (3×3 samples each, ~0.5 µs 1-thread → ~50 µs parallel) × 4 steps = **0.20 ms**.
-- 400 `PatchCommit` + berm writes (~3,600 cells/step, ~80 µs parallel) × 4 steps = **0.32 ms**.
+| Scene | Terrain Avg (1×), 1c gate | Terrain Worst (1×) | Terrain estimate, patch-parallel (pre-validation) | Total sim estimate (1×, measured core + terrain; gated end of Phase 1 with LOD) | Peak Terrain RAM (1×) | Scaling 2× (target) | Scaling 4× (target) | Scaling 8× (target) | Linear ratio `8× / 1×` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **T1 — 100 m Trench** | ≤ 0.6 ms | ≤ 1.5 ms | 0.20–0.40 ms (0.44–0.81 1-thread) | **2.3–3.6 ms**: physics 1–2 + hydraulic network ~1 (scene E: 0.26 ms a network step) + terrain 0.2–0.6 | ≤ 6 MB | ≤ 1.2 ms | ≤ 2.5 ms | ≤ 5.5 ms | ≤ 9.2× |
+| **T2 — 100 Vehicles in Mud** | ≤ 2.0 ms | ≤ 3.5 ms | 1.16–2.24 ms (5.8–11.2 1-thread); the low half passes | **~100 ms at full detail**; reachable only with vehicle LOD | ≤ 90 MB | ≤ 4.2 ms | ≤ 8.5 ms | ≤ 17.5 ms | ≤ 8.8× |
+| **T3 — Dozer 50 m³ Pile** | ≤ 0.8 ms | ≤ 1.8 ms | 0.41–0.80 ms (1.13–2.01 1-thread); at budget | not estimated; re-derive from the measured core before 1c | ≤ 15 MB | ≤ 1.6 ms | ≤ 3.3 ms | ≤ 7.0 ms | ≤ 8.8× |
+| **T4 — Tractors Plough & Rip** | ≤ 1.0 ms | ≤ 2.2 ms | not estimated | not estimated; re-derive from the measured core before 1c | ≤ 45 MB | ≤ 2.1 ms | ≤ 4.3 ms | ≤ 9.0 ms | ≤ 9.0× |
+| **T5 — 128 km Streaming + Weather** | ≤ 0.5 ms | ≤ 2.0 ms (no frame > 16.7 ms) | decode 0.06–1.9 ms of one core a second (§2.5) | not estimated | ≤ 220 MB (incl. macro) | ≤ 1.0 ms | ≤ 2.1 ms | ≤ 4.5 ms | ≤ 9.0× |
+| **T6 — Everything-at-Once** | ≤ 3.0 ms | ≤ 5.0 ms | not estimated | **40–60 ms at full detail today**; needs LOD and the stage-1 core work | ≤ 250 MB | ≤ 6.2 ms | ≤ 12.8 ms | ≤ 26.0 ms | ≤ 8.7× |
+
+**Budget breakdown check (Scene T2 at 1×, 400 tyres, 4 steps/frame on M4 10 cores; estimates from
+`prevalidate-terrain-digging.md` §1.1, patch-parallel over an effective 5× of the 4 P + 6 E cores):**
+- 400 `PatchQuery` at **1.0–2.5 µs** each, not the first estimate's 0.5 µs. Each of 9 samples pays a Morton-directory
+  binary search and a cache miss on a patch's first touch, a bilinear read, the loose height (from the height cache,
+  not summed over kinds) and an `exp`/`pow` moisture and frost blend.
+- 400 `PatchCommit` at 1.5–3 µs each, plus 8–20k fresh berm cells.
 - Rigid belly-pan heightfield narrow phase + compliant row assembly (~60 µs) × 4 steps = **0.24 ms**.
-- 60 Hz Jacobi berm relaxation (1–2 passes over ~200 active loose blocks, ~0.40 ms parallel) × 1 = **0.40 ms**.
-- **Estimated total: ~1.16 ms/frame** — leaving ~0.84 ms headroom inside the **2.0 ms** average budget.
+- 60 Hz berm relaxation over 8–20k active cells: **1–3 ms single-thread, ~0.6 ms patch-parallel**, not 0.40 ms. It is
+  several times that if every cell pays the 8-kind split, so the **active-cell set and the kinds-present fast path are
+  requirements**, not optimisations.
+- **Estimated total: 1.16–2.24 ms/frame patch-parallel** (5.8–11.2 ms single-thread), against the 2.0 ms average
+  budget: the low half of the range passes, the high half does not. Plus 0.13–0.19 ms of tyre models (traction's cost,
+  `tyres.md`).
+- Micro-benchmarks gate the scenes: query ≤ 2.5 µs, commit ≤ 3 µs, `β*` ≤ 2.5 µs, relaxation ≤ 0.25 µs per cell-pass
+  with all 8 kinds (§8 test 23).
 
 **Gate invariants (plan 17.4):**
 - **Mass conservation:** exact `0` ledger-tick error across all runs.
@@ -765,10 +968,24 @@ experimental rig data, with stated tolerances (`CLAUDE.md` rule: no golden trace
 | 7 | **Narrow blade 3D cutting** | McKyes & Ali (1977), *J. Terramechanics* 14(2) | Draft `H` and vertical `V` for `w = 0.05–0.15 m`, `α = 30°–90°` in sandy loam | `≤ 1e-6` analytical; `≤ 15%` measured |
 | 8 | **Narrow tine critical depth** | Godwin & Spoor (1977), *J. Agric. Eng. Res.* 22(3) | Critical depth `d_c` and draft curve across `d / w = 1..8` | `≤ 15%` vs measured |
 | 9 | **Excavator bucket breakout & cut** | Blouin, Hemami & Lipsett (2001), *J. Aerospace Eng.* 14(3) | 1.1 m bucket, 0.3 m cut in firm loam/clay: draft force trajectory & peak | `≤ 20%` vs published instrumented cuts |
-| 10 | **Mouldboard plough speed draft** | ASABE Standard D497.7 (Agricultural Machinery Management Data); Swick & Perumpral (1988) | Plough draft per unit width in medium loam at `0.20 m` depth, `5–10 km/h` | `≤ 15%` vs ASABE D497.7 |
+| 10 | **Chisel and mouldboard plough draft** | ASABE Standard D497 (Agricultural Machinery Management Data; check the current edition's coefficients, the report recalled D497.4's); Swick & Perumpral (1988) | Draft per unit width in medium loam at `0.15–0.25 m`, `5–10 km/h`, at stated soil strength (cohesion dominates: 2–20 kPa moves the ratio from 0.28 to 1.56) | Inside the standard's own range (±50 % chisel, ±40 % plough); the plough only with mouldboard friction and landside (§4.2 D) |
 | 11 | **Slope stability, bearing & discharge** | Culmann (1866); Terzaghi (1943); Vesić (1973); Beverloo et al. (1961); ISO 7451 | `H_c`, `H*(L)`, `q_u`, Beverloo `W`, ISO heap volume; relaxed cone repose angle | `≤ 1e-6` closed form; `±1.0°` relaxed cone |
 | 12 | **Frozen soil & mud transition** | Andersland & Ladanyi (2004); Wong (2008) Table 2.3 (clay 25% vs 40% MC) | Sinkage jump at 40% MC mud; cohesion/stiffness jump at −5 °C frozen clay | Matches Wong 40% MC within `≤ 10%`; frozen `c` within published range |
 | 13 | **Conservation, determinism & save** | Internal invariants | Exact `0` integer tick mass error; 1 vs 10 thread bit-identical hash; save/restore bit-identical | Exact (`0` diff) |
+| 14 | **Fast `β*` search** | Dense scan | `α` 15–100°, `w` 0.03 m–∞, `d` 0.02–0.7 m, all soils; edge minima covered | `≤ 1e-4` relative |
+| 15 | **Swept-volume cut** | Exact swept volume | One pass at 0.002–2 m/s | Within 1 %, independent of step size |
+| 16 | **Ledger round trip** | Internal invariant | Cut → bucket → parcel → ground → relax → consolidate → erode → deposit | Exactly 0 ticks |
+| 17 | **Dump settling** | Repose angle | 1.2 m³ and 25 t dumps settle; axial and diagonal flanks | ≤ 1.5 s and ≤ 8 s; flanks within ±1.5° of `θ` |
+| 18 | **Elastoplastic pad** | Wong (2008) Table 2.3, every soil | Ramped and step loads on a 0.3 × 0.3 m pad | Ramped: Bekker within 2 % plus `p/k_u`; step: ≤ energy bound plus `p/k_u`; never above the surface; < 1 µm peak-to-peak after 1 s |
+| 19 | **Hydraulic stall against a hardening cut** | 10 µs reference run | Stall position, pressure, reversals, relief heat | Within 1 mm; `p` = relief + override ± 1 bar; no reversals; relief heat = `p Q` |
+| 20 | **Outrigger on thin soil** | Rigid bedrock | 30 t outrigger on 5 cm of loam over bedrock | Penetrates bedrock by ≤ 1 mm |
+| 21 | **Caving, supports and edge failure** | Culmann; Bishop (1955) | `H_c` closed form; caving with rain; no caving behind a trench box; a loaded truck beside a fresh cut face tips when the surcharged face fails | Closed form `1e-6`; the rest event-based |
+| 22 | **Excavator stall feel** | Wong T2.3; ISO 6015-class ratings (spec sheets ~95–115 kN arm force, ~130–160 kN bucket force for a 20 t class, as published) | 20 t excavator in Wong 25% MC clay; in loose sand with an empty bucket | Stalls the arm by `d ≈ 0.5 m` in clay; never in sand at `d ≤ 0.5 m` |
+| 23 | **Micro-benchmarks before the scenes** | Budget | Query, commit, `β*`, relaxation per cell-pass (8 kinds) | ≤ 2.5 µs, ≤ 3 µs, ≤ 2.5 µs, ≤ 0.25 µs |
+| 24 | **Erosion** | Shields threshold; Exner balance | No entrainment below critical shear; mass to the tick; a channel cut down a spoil slope by steady run-off | Threshold exact; 0 ticks; event-based |
+
+Tests 7 and 8 need the original soil-bin tables of McKyes & Ali (1977) and Godwin & Spoor (1977), which exist only as
+scanned papers: the implementing agent must obtain them before claiming the ±15 % bounds.
 
 ---
 
@@ -872,6 +1089,12 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
    terrain-agnostic `ExternalRow` (bounded/compliant), `BodyDamping` (implicit 6×6 PSD wrench), and
    `set_body_payload` so `physics` and `terrain` remain strictly decoupled.
 3. **Surface water / water-table ownership: decided (2026-12-11, `air-water.md` §9.2):** terrain keeps soil moisture and thin puddles (`puddle_depth_mm`, 0–255 mm) for good; `kn-water-surface` (Phase 1f) owns open water and merges puddles on query; the road water film is weather's (`weather-precip.md` §1.1). `PatchSample.water_depth` is composed by `kn-couple-terrain` from the three ([`consistency.md`](consistency.md) §2).
+   **Dug basins** (pre-validation 2026-12-12): water deeper than 255 mm in ground dug during play is a **dug-basin
+   water body owned by `kn-water-surface`** (`air-water-hydro.md` §2). Its level comes from its volume through the
+   heightfield's hypsometry. It fills by seepage through the walls and floor (Darcy, with Dupuit's approximation, at
+   the soil's `K_sat`), by rain and by run-off; it softens and caves its walls (buoyant unit weight, loss of suction,
+   §4.3); and it exposes a fluid port that a **placed pump's suction hose** in the water draws from (`kn-net-fluid`).
+   A trench below the water table therefore floods and must be pumped out, a construction task (plan §23).
 4. **Destructibility of paved roads: decided (owner, 2026-12-11): only at work sites.** Rippers, breakers and
    excavators can tear up asphalt and concrete only inside work sites (quarries, building sites, farms, and land the
    player owns or has a contract to work, PLAN §20 and §23). Elsewhere a paved road is not diggable, so the world's road
@@ -882,10 +1105,18 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
 5. **Rut healing: decided (owner, 2026-12-11): shallow ruts heal slowly with weather.** Unpaved ruts under 5 cm
    smooth over simulated weeks of rain and freeze-thaw. Healing moves soil within the cell's neighbourhood (a slow
    diffusion driven by rain and frost cycles), so the mass ledger stays exact; deeper ruts and dug ground stay until
-   graded.
+   graded. **Healing applies everywhere** (pre-validation 2026-12-12): a patch that was not resident catches up on load
+   from its region's last-update step and the weather history integral (§2.5), so ruts do not heal only near the
+   player.
 6. **Tyre contact sample budget (`docs/design/tyres-tracks-rail.md`):** Confirm whether the fixed 16-sample stack array
    in `PatchQuery` covers all planned tyre brush models (including wide agricultural/flotation tyres and duals) and
    multi-link crawler shoes without needing dynamic allocation.
+7. **Time skips and erosion (parent agent's default, 2026-12-12; the owner's to confirm):** a time skip heals ruts by
+   the catch-up rule but carves no new creeks; run-time erosion (§3.8) runs only in simulated real time.
+8. **Far vehicles on soft ground** (pre-validation 2026-12-12, for `lod-systems.md`): LOD vehicles read Macro LOD 0
+   only, so a far truck in a soaked field never bogs, against the fidelity rule "far away is simpler, never
+   different". The reduced model needs lumped terramechanics from the macro cell's soil and moisture (Bekker rolling
+   resistance and a bogging threshold); ruts may be skipped. `lod-systems.md` must take this up (outside this file).
 
 ---
 
@@ -919,3 +1150,44 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
 - Wong, J. Y. (2010). *Terramechanics and Off-Road Vehicle Engineering* (2nd ed.). Butterworth-Heinemann. ISBN `978-0-7506-8561-0`.
 - Wong, J. Y., & Preston-Thomas, J. (1983). On the characterization of the shear stress–displacement relationship of terrain. *Journal of Terramechanics*, 19(4), 225–234. DOI `10.1016/0022-4898(83)90028-9`.
 - Wong, J. Y., & Reece, A. R. (1967). Prediction of rigid wheel performance based on the analysis of soil–wheel stresses. Part I: Performance of driven rigid wheels; Part II: Performance of towed rigid wheels. *Journal of Terramechanics*, 4(1), 81–98 & 4(2), 7–25. DOI `10.1016/0022-4898(67)90105-X`.
+- Bishop, A. W. (1955). The use of the slip circle in the stability analysis of slopes. *Géotechnique*, 5(1), 7–17.
+- Coutts, M. P. (1986). Components of tree stability in Sitka spruce on peaty gley soil. *Forestry*, 59(2), 173–197.
+- Exner, F. M. (1925). Über die Wechselwirkung zwischen Wasser und Geschiebe in Flüssen. *Sitzungsber. Akad. Wiss. Wien*, 134(2a).
+- Hemami, A. (1994). Modelling, analysis and preliminary studies for automatic scooping/loading in a mining machine. Ph.D. thesis, McGill University (accumulated-soil resistance).
+- Luengo, O., Singh, S., & Cannon, H. (1998). Modeling and identification of soil–tool interaction in automated excavation. *Proc. IEEE/RSJ IROS*.
+- Mei, X., Decaudin, P., & Hu, B.-G. (2007). Fast hydraulic erosion simulation and visualization on GPU. *Proc. Pacific Graphics*.
+- Parker, G. (2004). *1D Sediment Transport Morphodynamics with Applications to Rivers and Turbidity Currents* (e-book, Univ. of Illinois).
+- Proctor, R. R. (1933). Fundamental principles of soil compaction. *Engineering News-Record*, 111; ASTM D698, Standard test methods for laboratory compaction characteristics of soil using standard effort.
+- Wagner (2025). Derivation of the fundamental earthmoving equation for sloped terrain. arXiv `2505.19330` (verify before use).
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-terrain-digging.md` (§6.4, corrections 1–16) and the digging-bar note
+(player expectations from public reviews). Every cost figure added is the report's estimate from operation counts and
+Python prototypes, priced against the measured core (decisions §25, round 10: ~1 ms per 150-body vehicle, scene E's
+0.26 ms network step); none was measured in the real code.
+- §2.4: bank in 40 µm units with a carried remainder; a fill layer; the puddle byte; a ≤ 4-kind loose palette with a
+  height cache; memory re-estimated (corrections 5, 6).
+- §2.5: streaming blocks on missing deformed patches, with a resident index and a randomised-I/O test; healing
+  catches up on load (corrections 11, 12).
+- §3.1, §6.2.2: the elastoplastic ground row replaces the tangent-stiffness row; bedrock and protected paving are rigid
+  contacts; per-soil cited `k_0`, `A_u` (corrections 7, 11).
+- §3.5: clay's default state stated; clay swell 1.35 (correction 16). §3.6: the frozen-strength form flagged
+  unverified (correction 11). §3.7: Proctor moisture; tilled soil stays bank (correction 6).
+- §3.8, §3.9, §4.2 E, §4.3, §4.4 (new): run-time erosion, boulders and root plates, the hand shovel, trench supports,
+  edge failure under load, repose hysteresis and clods, design surfaces and production tracking (digging bar;
+  corrections 10). The guidance parts themselves belong to `computers-hardware.md`, trees' stems to
+  `world-buildings-vegetation.md`, the shovel action to `person*.md`.
+- §4.1: `β*` cost 1.5–2.5 µs; validity `α ≤ 100°`; strip-summed depth; sloped-surface FEE (correction 3).
+- §4.2: swept-volume cut; ledger surcharge replacing the uncited `q_fill`; tipping bodies as sliding loads; blade pile as
+  terrain cells; plough mouldboard friction and landside (correction 4).
+- §6.2.1: a one-sided bounded row and a dependent `V` row, not `Kind::Bounded` (correction 8). §6.3: why
+  `set_body_payload` and not `set_mass` (correction 9).
+- §5.1: `rigid_mu_*` removed; texture and films instead, the tyre owns μ (correction 13).
+- §7.2: terrain-only (1c) and total (end of Phase 1, LOD on) budgets split; totals re-estimated from the measured core;
+  query and relaxation costs corrected (corrections 1, 2).
+- §8: tests 14–24 added; test 10 bounded by the standard's own range.
+- §10.2: dug-basin water owned by `kn-water-surface` (correction 14); healing everywhere; Q7 time skips (owner to
+  confirm); Q8 far-vehicle terramechanics for `lod-systems.md` (correction 15, outside this file).
