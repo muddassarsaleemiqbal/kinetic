@@ -35,10 +35,18 @@ modern character-control robotics):
 
 - **Authored / motion-matched kinematics never override physics:** The motion matcher (Clavet 2016, *Motion Matching
   and the Road to Next-Gen Animation*; Holden et al. 2020) searches a small, clean-room motion bank (`~4–6 min` of
-  clean walk, jog, sprint, turn, crouch, strafe, step-up and idle cycles — either CC0 human mocap such as CMU/SFU
-  permissive datasets or procedurally generated biomechanical cycles, stored as quantized `i16` quaternions at 30 Hz,
+  clean walk, jog, sprint, turn, crouch, strafe, step-up and idle cycles — either human mocap whose licence permits a
+  sold product, or procedurally generated biomechanical cycles, stored as quantized `i16` quaternions at 30 Hz,
   `~8 MB` total) using a 12-float feature vector (future root trajectory from LIPM + current foot positions/velocities in
   pelvis frame).
+- **Clip licences.** Each clip's licence is recorded in `ASSETS-LICENSE.md`. The CMU motion-capture database is, as
+  recalled, free for commercial products with a no-resale clause, which is **not** CC0, and SFU's terms must be checked
+  (both from memory: verify before use). Where a licence is unclear, the clip is synthesised procedurally instead.
+- **The search is a tree, never brute force.** A 5-minute bank of about 9,000 poses with 12 features costs 100–190 µs a
+  brute-force search in scalar Rust, which at 20 Hz is about 12 µs a step amortised (four times the whole balance
+  controller) and a 40 µs burst every 12th step. A bounding-volume tree over the features (Holden et al. 2020 report
+  about 10×) brings it to about **0.3 µs a step** (research estimate). NPC searches are spread round-robin across steps;
+  ties go to the lowest pose index (determinism).
 - **Why it stays natural under all conditions:** The matched clip supplies natural hip sway, arm swing, pelvic obliquity
   and knee-bend style as the **reference trajectory** $(\mathbf{q}_{\text{ref}}, \dot{\mathbf{q}}_{\text{ref}})$ for
   `kn-physics`'s implicit joint `Drive`s. Because the actual skeleton is integrated by Featherstone dynamics:
@@ -172,6 +180,18 @@ There is **no teleporting through closed doors or walls into seats**:
    elongation (`~8–12%` at load-limiter force `2–6 kN`) and pretensioner firing if wired to `airbag_module`.
 5. **Exiting:** Unbuckle → open door → pivot out onto step/ladder → step down to ground (never jumping blind if a ladder
    is present, though the player can jump off a low pickup sill!).
+6. **The seated operator is a reduced seated body.** A seat cushion's suspended mass (about 15–30 kg) is lighter than
+   the person, so the coupling must stay two-way, inside the vehicle's island; a full 15-link body there would add
+   about 0.12 ms a frame to the vehicle's serial chain. Once seated, the person becomes **one rigid body** with the
+   occupant's real mass and inertia (limbs lumped by the parallel-axis theorem, no ballast), resting on the seat cushion
+   and backrest by contact rows and held by the belt's unilateral rows; the feet rest on the floor or pedals.
+   - **Controls are bounded drives on the controls' own joints:** the hand's force limit times the lever arm sets the
+     drive's torque limit, and the hand and foot reactions go into the cab through the seat and floor, in the same
+     island, so the machine-plus-occupant system conserves momentum exactly.
+   - **The visible arms and legs** are drawn by IK onto the controls' solved poses.
+   - **Promotion to the full body** on getting up, on a belt-lock event above 0.45 g, or on cab deceleration above 4 g
+     (the unbelted criterion), conserving the CoM state.
+   - **Cost** about 4.5 µs a step instead of 31 (research estimate).
 
 ### 3.2 Climbing onto machines with three points of contact (`structure.md`)
 
@@ -180,7 +200,12 @@ Climbing Controller** grounded in **ISO 2867** (earth-moving machinery access sy
 ladders):
 
 - **Climbable graph:** Any placed `ladder` (rung pitch `250–300 mm`), `step` (rise `≤ 400 mm`), `handrail` / grab handle,
-  or structural edge within reach exposes discrete or continuous `ClimbHold`s attached to their parent `BodyId`.
+  or structural edge within reach exposes discrete or continuous `ClimbHold`s attached to their parent `BodyId`. A
+  crawler's track frame and grousers serve as steps through ordinary contact. The builder checks that every operator
+  station has an ISO 2867 access path.
+- **One-way coupling.** A climber on a heavy machine (effective mass at the hold at least 20 times the person's) is
+  coupled one way (`person.md` §5): the rungs are kinematic supports in the person's island, so no impulse from the
+  person reaches the crane in the same step and the crane's serial chain does not grow.
 - **Three-point invariant:** At every instant during climbing, **at least 3 of the 4 extremities** (both feet + one hand,
   or both hands + one foot) remain locked to their `ClimbHold`s via bounded 3D `ExternalRow` grasps while the 4th limb
   advances to the next rung/handle in the player's commanded direction (`W/S/A/D`).
@@ -191,7 +216,31 @@ ladders):
     climb a vertical ladder while holding a 20 kg jerrycan in both hands!) loads the ladder rungs and handrails into
     `kn-structure`! A corroded or unbolted handrail that snaps releases its hold, forcing immediate re-grip or a fall!
   - Climbing a ladder on a swaying mobile crane or pitching vessel naturally rides the parent body's motion while inertial
-    forces test grip strength!
+    forces test grip strength. A crane's sway at a ladder is well under 1 m/s², about 80 N per m/s² on the grips against
+    a 450–650 N pull-off strength, so the danger is jolts, handled by the persistence-gated feed-forward
+    (`person-body-balance.md` §2.2) and the bounded grip rows, which let go instead of flinging the body.
+- **The grip assist** (owner, `PLAN.md` §25: forgiving, on by default, switchable off) is three physical things:
+  1. automatic three-point sequencing: the player holds `W`, and the controller moves one limb at a time;
+  2. an immediate re-grasp of the nearest hold within reach when a hold releases, as people do;
+  3. a raised grip-force cap (for example 1.5×) with half the wet and icy derating.
+
+  It never holds the person without a hold, and never allows a rise over 0.40 m or a reach past arm length. It is a
+  setting, as the sandbox clinic switch is, and is to be recorded as such in `fidelity.md`'s "People on foot" row (a
+  file outside this design's scope; flagged for the plan's owner).
+- **Climbing speed** (test): a 4 m ladder in about 8–14 s, a rung every 0.5–0.7 s (from memory: verify).
+
+### 3.2a Climbing terrain: spoil heaps, banks and trenches
+
+Scrambling above $\arctan\mu$ (`person-body-balance.md` §2.4) is modelled from the terrain model, not added on:
+1. **Soil gives way under the boot.** A boot on loose fill at or near its angle of repose sets off the terrain's local
+   relaxation (`terrain.md`), so the person slides down with the soil.
+2. **Ledge holds from the heightfield.** Where the slope is over about 60° and the top edge is within reach, the edge
+   is a `ClimbHold`. Its strength comes from the soil's bearing capacity (`terrain.md`), so a crumbling trench lip
+   breaks away.
+3. **Mantle** up to 1.15 m, as already designed.
+4. **Real site rules follow.** A 2 m trench cannot be climbed out of without a ladder, a step-cut or a ramp, which is
+   real (OSHA 29 CFR 1926.651(c)(2) requires a means of egress in trenches 1.22 m deep and more) and rewards placing
+   a ladder.
 
 ### 3.3 Carrying, placing, pushing and pulling with real weight
 
@@ -238,6 +287,7 @@ Every hand tool is a real physical item carried in the hands and mated to typed 
 | **`wrench_set` & torque wrenches** | Hands grip wrench handle at real lever length $L_w$, jaw snaps onto `M-BOLT` hex; arm pulls tangentially. | Applies real torque $\tau = F_{\text{hand}} L_w$ into `kn-structure` VDI 2230 bolt preload (`damage-wear-structure.md` §3.1) until click-wrench trip torque or nut removal! |
 | **`fuel_nozzle` / `portable_container`** | Right hand inserts spout into compatible `F-FILL` neck (ISO 9158/9159/22241 physical fit check!); index squeezes trigger or tilts jerrycan. | Feeds real fuel flow into `kn-net-fluid` / `tank_liquid` (`machines-storage.md`), auto-shuts off when sensing port wets, or spills if overfilled/tipped! |
 | **`jump_leads` / `diagnostic_tool` / `grease_gun`** | Two-hand clamp placement onto `E-POST`, SAE J1962 `D-CAN` plug-in, or lever pumping on DIN 71412 grease nipples. | Creates real jumper cable element in `kn-net-dc` (real voltage drop & spark on last clamp), queries live controller bus frames, or injects grease into `kn-wear` bearing/pin records! |
+| **`shovel` / `pick`** (to be added to `docs/catalogue/tools.md`, outside this design's scope) | Two-hand grasp rows on a real body of about 2–2.5 kg with a blade of about 0.22 × 0.28 m; the boot on the blade's tread pushes it in with up to body weight through ordinary contact; the `pick` for hard ground. | The blade cuts through the terrain's own cutting law (McKyes with the swept-volume cut and bank units, `terrain.md`), one swept cut at 60 Hz, about 1–3 µs; the scoop carries a real soil parcel of about 5–10 kg, shifting the CoM; a throw releases it ballistically with mass conserved exactly. Effort comes from the joints' power: shovelling is about 6–7 METs, 500–600 W (Ainsworth compendium, from memory: verify), sustainable at the critical power (`person-physiology-camera.md` §1.1). |
 | **`jack` / `tyre_tools` / `extinguisher`** | Positions `jack` saddle under `lifting_point` and pumps handle; braces wheel brace on `M-HUB` lugs; pulls pin, aims nozzle and squeezes `extinguisher` lever (feeling real CO₂/powder discharge recoil thrust!). | Real multibody jack load path (sinks in soft mud via `kn-terrain`!), real lug-nut torque/air mass into `kn-tyre`, real suppressant jet into `kn-fire`! |
 
 ---
@@ -268,7 +318,7 @@ pub struct PersonInteraction {
 
 ---
 
-## 5. Validation Cases (`PER-09` to `PER-14`) and Edge Cases
+## 5. Validation Cases (`PER-09` to `PER-14`, `PER-20`, `PER-21`) and Edge Cases
 
 ### 5.1 Validation table
 
@@ -276,10 +326,12 @@ pub struct PersonInteraction {
 | --- | --- | --- | --- | --- | --- | --- |
 | **PER-09** | **7-DOF arm IK & 2-bone leg IK exactness** | 1,000 random reachable targets inside workspace (including near full extension and seated cab reach) | End-effector reaches target within `< 1 mm`, zero `NaN`, zero joint-limit violations, `< 2 µs`/solve | Tolani, Goswami & Badler (2000); Buss (2004) | `< 1 mm` pose; `0` limit violations | **CI** |
 | **PER-10** | **Hand-on-control force & stalled valve feedback** | Seated person pulls (a) free `lever` (`20 N` spring); (b) seized `lever` locked against hard stop; turns `steering_wheel` `±360°` | (a) Lever reaches full stroke smoothly with hand locked to knob (`< 3 mm` slip); (b) hand force saturates at `F_hand_max` without breaking lever or exploding; (c) steering performs clean hand-over-hand re-grip past `±140°` | ISO 11228; NASA-STD-3001 | `< 3 mm` grip; exact `F_hand_max` cap | **CI** |
-| **PER-11** | **Cab entry, door clearance & seat load transfer** | Approach pickup with (a) unlocked `0.85 m` door; (b) locked/blocked door; (c) narrow `0.35 m` player-built hatch | (a) Hand pulls handle, door swings open, person steps in and loads `seat` suspension by exact `784.5 N` (`80 kg`); (b) & (c) physically refuse entry with clear reason | ISO 7250-1; `cab.md`; `body.md` | `±1%` seat load; exact pass/refuse | **CI** |
+| **PER-11** | **Cab entry, door clearance & seat load transfer** | Approach pickup with (a) unlocked `0.85 m` door; (b) locked/blocked door; (c) narrow `0.35 m` player-built hatch | (a) Hand pulls handle, door swings open, person steps in and sits; with feet on the floor the seat carries only part of the weight (seat-pressure studies: about 75–85 %, from memory: verify), and seat + backrest + floor loads sum to the weight `784.5 N` (`80 kg`); (b) & (c) physically refuse entry with clear reason | ISO 7250-1; `cab.md`; `body.md` | `±1%` on the sum; exact pass/refuse | **CI** |
 | **PER-12** | **3-point ladder climb & wet/snapped-rail response** | Person climbs `4 m` vertical `ladder` (`280 mm` rungs) in (a) dry conditions; (b) icy rungs with $15\text{ m/s}$ gust; (c) top handrail broken mid-climb | (a) Maintains $\ge 3$ active holds at every 240 Hz step; (b) slows and tests reduced grip bound; (c) broken rail releases hold cleanly without NaN | ISO 2867; EN ISO 14122-4 | `≥ 3` holds invariant on normal climb | **CI** |
 | **PER-13** | **Real-weight carry, CoM shift & ice-vs-concrete push** | (a) Carry `25 kg` crate: verify total `com_world` and foot load; attempt `60 kg` engine block; (b) push `1,500 kg` rolling pickup on concrete ($\mu = 0.80$) vs ice ($\mu = 0.10$) | (a) Total foot load rises by exact `245.2 N`, `60 kg` lift refused; (b) concrete push delivers `≥ 250 N` rolling the truck; ice push slips boots at `~78 N` | Waters et al. (1993) NIOSH; Snook & Ciriello (1991) | `±1%` load & traction slip bound | **CI** |
 | **PER-14** | **Multimeter & pressure gauge on live ports** | On-foot person probes live `12.72 V` lamp circuit (`DC-01`) with `multimeter` and `150 bar` hydraulic test point (`HYD-03`) with `test_gauge_kit` | Hand IK places probe tip onto exact port; meter reads `12.72 V ± 0.1%`, gauge reads `150.0 bar ± 0.5%`; moving `1.5 m` away breaks reach cleanly | `tools.md`; IEC 61010; ISO 15171 | `0.1%` V; `0.5%` bar; exact reach check | **CI** |
+| **PER-20** | **Shovel in loam** | 60 strokes in loam | Mass conserved to one bank unit; the parcel's mass in the CoM; output about 0.5–1.5 m³/h (manual-excavation rates in estimating guides, from memory: verify) | `terrain.md` cutting law | One bank unit; rate in band | **CI** |
+| **PER-21** | **Trench egress and the grip assist** | (a) Out of a 1.0 m trench and a 2.0 m trench; (b) 4 m ladder on a crane swaying 0.5 m/s² at 0.5 Hz, assist on and off | (a) 1.0 m: mantle; 2.0 m: refused without a ladder or step-cut; a crumbling lip releases cleanly; (b) no fall in 10 climbs; with the assist off the grip never exceeds its cap | OSHA 29 CFR 1926.651(c)(2); ISO 2867 | Exact pass or refuse | **CI** |
 
 ### 5.2 Edge cases
 
@@ -309,3 +361,16 @@ pub struct PersonInteraction {
 - Snook, S. H., & Ciriello, V. M. (1991). The design of manual handling tasks: revised tables of maximum acceptable weights and forces. *Ergonomics*, 34(9), 1197–1213. DOI `10.1080/00140139108964855`.
 - Tolani, D., Goswami, A., & Badler, N. I. (2000). Real-time inverse kinematics techniques for anthropomorphic limbs. *Graphical Models*, 62(5), 353–388. DOI `10.1006/gmod.2000.0528`.
 - Waters, T. R., Putz-Anderson, V., Garg, A., & Fine, L. J. (1993). Revised NIOSH equation for the design and evaluation of manual lifting tasks. *Ergonomics*, 36(7), 749–776. DOI `10.1080/00140139308967940`.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Corrections from `docs/research/prevalidate-person.md` (§6.4, items 6, 16–19 and 25), applied here: motion matching
+by a search tree, about 0.3 µs a step, ties to the lowest index (§1); the seated operator as a reduced seated body with
+controls as bounded drives on their own joints (§3.1, item 6); the grip assist defined as three physical things, terrain
+ledge holds, soil giving way and trench egress, crawler grousers as steps and the builder's ISO 2867 access check
+(§3.2, §3.2a); the `shovel` and `pick` (§3.4); PER-11 tests that seat + backrest + floor sum to the weight; clip
+licences recorded and the CMU/SFU claim corrected (§1). New cases PER-20 and PER-21. Two follow-ups sit outside this
+design's scope: recording the grip assist (and the play-scaled recovery) in `fidelity.md`, and adding `shovel` and
+`pick` to `docs/catalogue/tools.md`.

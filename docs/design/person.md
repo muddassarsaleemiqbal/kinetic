@@ -55,14 +55,27 @@ is built into the core by construction:
 | **30 Hz / 10 Hz** (`step % 8` / `% 24`) | `30 Hz`: LOD2 crowd Helbing–Molnár social-force update (1,000+ townspeople); `10 Hz`: Spatial `GripAffordance` / `ClimbHold` reach query (`1.5 m` sphere) & door-clearance checks | Keeps 1,000-person crowds under `0.15 ms/frame` and interaction queries invisible |
 | **1 Hz** (`step % 240 == 0`) | `PersonPhysio` Pandolf metabolic rate, Skiba $W'$ fatigue recovery, Gagge 2-node cold/heat skin–core balance; LOD3 statistical world citizen route ticks (amortised 167/frame) | Physiological timescales are seconds to minutes (`< 0.5 µs`/person) |
 
-### 2.2 Reuse of physics-agnostic hooks (zero new core solver primitives!)
+### 2.2 Physics-agnostic hooks, and the core primitives the person needs
 
-A major architectural payoff of Kinetic's core design is that the person's body needs **zero** person-specific code in
-`kn-physics`, `kn-net-*`, `kn-terrain`, `kn-atmo` or `kn-weather` — it reuses the exact generic hooks already specified
-by earlier subsystems:
+The person needs no person-specific code in `kn-physics`, `kn-net-*`, `kn-terrain`, `kn-atmo` or `kn-weather`: every
+hook below is generic. But the core lacks several of them today (checked against the crates, read only;
+`docs/research/prevalidate-person.md` §4.1). They are **new core primitives**, each landing with hand-value tests
+before the body is built (§8.3, step 1i.0):
 
-1. **`Drive` (`kn-physics`, existing):** Implicit speed-damped joint torque drives (`effort = τ_ff + k_p Δq`, `damping = k_d`)
-   on all 14 joints (`10` `Ball` + `4` `Hinge`), clamped to anatomical torque limits.
+| Needed | In the core today | Work |
+| --- | --- | --- |
+| A ball joint driven toward a moving target, implicit in stiffness and damping, clamped to a torque limit | `Drive` is one-axis only (effort minus damping × rate, no target); a ball's drive damping is not implicit | New `BallDrive` with a 3×3 armature $h K_d + h^2 K_p$ |
+| Anatomical limits on a ball joint (swing cone and twist range) | `JointKind::Ball` has no limits | New limit rows in the tree's active-set block |
+| Bounded rows: grasp (bilateral, $\lvert\lambda\rvert \le F h$), belt (unilateral), compliant hold | Only contact friction rows are bounded; `ExternalRow` does not exist | New row kind in `kn-constraint` |
+| A kinematic support, for one-way coupling (§5) | None | A link whose motion is prescribed for one island's solve |
+| `BodyDamping` and `set_added_inertia` | Absent (`consistency.md`: physics core, start of 1c) | As planned |
+| Round-box and compound shapes (torso, sole with heel) | `kn-geom` has box, sphere, capsule, cylinder | A round box, or compounds of capsules |
+| Self-collision filtering inside one tree | None | A short pair list (forearm–thigh, hand–torso), or limits only |
+| A push-out cap per body and per-pair materials (boot rubber on wet steel or ice) | One global push-out; friction per material | Per pair |
+| Sleep with drives at rest | A joint drive keeps its island awake forever | A drive whose target has not changed and whose island is still may sleep |
+
+1. **Joint drives (`Drive` and the new `BallDrive`):** Implicit speed-damped joint torque drives (`effort = τ_ff + k_p Δq`,
+   `damping = k_d`) on all 14 joints (`10` `Ball` + `4` `Hinge`), clamped to anatomical torque limits.
 2. **`ExternalRow::{Bounded, Unilateral, Compliant}` (shared with `terrain.md`, `tyres-tracks-rail.md`, `machines.md`):**
    - Hand grasps on controls (`lever`, `steering_wheel`, `handle_lock`), `ladder` rungs, `handrail`s, carried objects, and
      push/pull bracing — capped at real human grip/arm force and **never** calling `World::add_joint` onto heavy
@@ -110,10 +123,32 @@ All five monster scenes (**P1–P5**) run as headless benches in `kn-stress` and
 measured in release mode on the Apple M4 Mac mini (10 cores, 16 GB RAM, 60 fps = `16.7 ms` frame, 240 Hz = 4 steps/
 frame, strictly well under the **6 GB** total RAM ceiling).
 
-*Solver prerequisite note (`decisions.md` §18):* `kn-physics` currently solves tree constraint rows serially across
-islands (`decisions.md` §18, lever #1). The `Total Sim` budgets below assume **island-parallel constraint solving** lands
-in `kn-constraint` (already scheduled as the #1 physics lever), so 100 independent 15-link people scale cleanly across
-all 10 M4 cores.
+*Solver note:* islands already run in parallel (`decisions.md` §20), and an island runs on one core. The cost trap is
+**where a person's cost lands**: in the core, any contact that pushes and any coupling joins two trees into one island
+(`kn-physics` `world/islands.rs`). A worker standing on, climbing or gripping a crane would join the crane's island and
+add about **0.12–0.14 ms a frame to its serial chain** (estimate), against scene A's 1 ms budget for that chain; twenty
+workers would add 2.8 ms. Hence the island rule:
+
+- **One-way, staggered coupling** whenever the support's effective mass at the touched point is at least **20 times**
+  the person's (read in $O(1)$ from Ω's row mass): the machine's island steps first with the person's last impulse
+  applied as an external force (`apply_force`); the person's island then steps against the touched links as
+  **kinematic supports** at their new velocities. The research prototype is stable and within 1 % of the exact bounce
+  frequency down to a ratio of 20, adds at most 0.4 % damping at 8 Hz (under real steel's 1–5 %), and is dissipative,
+  never energy-adding, below a mass ratio of 0.5; at a ratio near 1 it chatters (87–105 Hz). It covers truck beds,
+  crane decks and boats. Below 20:1 (a light trailer, a dinghy, a pushed pickup at about 19:1) the person **joins the
+  island**. The cost is one barrier: a person on a machine steps after the machine's island in the same step, putting
+  one person's step (about 0.12 ms a frame) on the critical path. People on fixed ground run alongside with no barrier.
+- **The seated operator** rides on a seat cushion lighter than they are, so that coupling stays two-way: the operator
+  is a **reduced seated body** in the vehicle's island (`person-motion-interaction.md` §3.1), about 4.5 µs a step
+  instead of 31 (estimate).
+- **Idle NPCs sleep** (the drive-sleep primitive above), or a standing NPC costs 28 µs a step indefinitely.
+- **Small worlds get half the pool** today (worlds under 4,000 trees, `docs/research/SYNTHESIS.md` stage 1, item 6);
+  with dozens of 30 µs person islands that halves the parallel capacity, so it is fixed or budgeted.
+
+**Per-person cost (estimates,** priced from Spike R's measured S1, ±40 % on free motion and ±30 % on rows;
+`docs/research/prevalidate-person.md` §1.2): about **27–31 µs a step** walking, standing, climbing, carrying or
+seated (about 0.11–0.12 ms a frame); **42 µs** running (2 microsteps) and **70 µs** falling (3 microsteps). A player
+plus 8 workers on fixed ground is about 0.2 ms of wall time a frame.
 
 ### 5.1 Scene definitions
 
@@ -128,13 +163,17 @@ all 10 M4 cores.
 ### 5.2 Per-frame CPU budgets (at 1×), 1×–8× scaling and peak memory
 
 Times are **per rendered 60 fps frame** (4 × 240 Hz steps + 1 × 60 Hz IK/motion pass + amortised 30/10/1 Hz passes).
+The research's estimates (`docs/research/prevalidate-person.md` §1.3) find P1 as designed (100 at LOD0: ~2.2 ms wall)
+and P5 (~2.4 ms) plausible, and P3 about right (~0.93 ms); unlike other areas, the per-person figures are not
+optimistic. **In the shared gate frame** the people row holds **the player plus 6 workers at full detail** (owner's
+parent agent, 2026-12-12), the rest at LOD1 and LOD2: about 0.55–0.6 ms (estimate; `consistency.md` §3.1).
 
 | Scene | Person Crates Avg (1×) | Person Crates Worst (1×) | Total Sim Avg / Worst (1×, incl. physics/net/terrain) | Peak Person RAM (1×) | Peak Total Process RAM (1× / 8×) | 2× (Person) | 4× (Person) | 8× (Person) | Ratio `8×/1×` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | **P1 — 100 People Construction Site** | **≤ 1.4 ms** | **≤ 2.4 ms** | ≤ 5.2 / 8.5 ms | ≤ 12 MB | ≤ 180 MB / ≤ 1.1 GB | ≤ 2.9 ms | ≤ 5.9 ms | ≤ 12.0 ms | ≤ 8.6× |
-| **P2 — Swaying Crane / Truck / Boat** | **≤ 0.5 ms** | **≤ 1.0 ms** | ≤ 3.5 / 6.5 ms | ≤ 10 MB | ≤ 140 MB / ≤ 820 MB | ≤ 1.0 ms | ≤ 2.1 ms | ≤ 4.3 ms | ≤ 8.6× |
+| **P2 — Swaying Crane / Truck / Boat** | **≤ 0.5 ms** (estimate ~0.5 ms wall for 20 riders plus the barrier, **only with one-way coupling**; joined islands would add ~2.8 ms to the crane's chain) | **≤ 1.0 ms** | ≤ 3.5 / 6.5 ms | ≤ 10 MB | ≤ 140 MB / ≤ 820 MB | ≤ 1.0 ms | ≤ 2.1 ms | ≤ 4.3 ms | ≤ 8.6× |
 | **P3 — 1,000 Crowd + 100 Active + 10k World** | **≤ 0.9 ms** | **≤ 1.8 ms** (LOD burst `≤ 3.0 ms`) | ≤ 3.0 / 5.5 ms | ≤ 14 MB | ≤ 160 MB / ≤ 950 MB | ≤ 1.9 ms | ≤ 3.9 ms | ≤ 7.9 ms | ≤ 8.8× |
-| **P4 — 50 Cab Operators & Tools** | **≤ 1.0 ms** | **≤ 1.8 ms** | ≤ 4.8 / 8.0 ms | ≤ 11 MB | ≤ 210 MB / ≤ 1.3 GB | ≤ 2.1 ms | ≤ 4.3 ms | ≤ 8.7 ms | ≤ 8.7× |
+| **P4 — 50 Cab Operators & Tools** | **≤ 1.0 ms** (with the reduced seated body, ~0.02 ms a frame on each vehicle's chain; a full seated body would add ~0.12 ms, 12 % of scene A's chain) | **≤ 1.8 ms** | ≤ 4.8 / 8.0 ms | ≤ 11 MB | ≤ 210 MB / ≤ 1.3 GB | ≤ 2.1 ms | ≤ 4.3 ms | ≤ 8.7 ms | ≤ 8.7× |
 | **P5 — Everything-at-Once** | **≤ 2.0 ms** | **≤ 3.5 ms** | **≤ 8.0 / 12.0 ms** (no frame `> 16.7 ms`) | **≤ 18 MB** | **≤ 290 MB / ≤ 1.8 GB** | ≤ 4.1 ms | ≤ 8.4 ms | ≤ 17.2 ms | ≤ 8.6× |
 
 **Memory safety against the 16 GB machine / 6 GB cap (`PLAN.md` §3.1, `decisions.md` §17):**
@@ -157,7 +196,12 @@ Times are **per rendered 60 fps frame** (4 × 240 Hz steps + 1 × 60 Hz IK/motio
    recovery, thermal comfort and crowd schedules advance strictly from integer `step_index: u64` (`t = step_index / 240.0`).
 4. **Camera isolation:** `kn-camera` is a strictly **read-only consumer** of simulation state; camera smoothing,
    head-bob sliders or Horizon Lock can **never** alter physics trajectories or `PersonInput` determinism!
-5. **Fixed 5-phase step order (at 240 Hz):**
+5. **Further rules (pre-validation):** motion-matching ties go to the lowest index; the support-polygon hull uses a
+   monotone chain with index tie-breaks; the platform persistence gate's ring buffer is indexed by step; one-way
+   coupling runs in a fixed order (machine islands, then person islands), with impulses carried to the next step and
+   applied in `PersonId` order; the clinic decision is an integer step count, never wall clock; `cosh` and `exp` in
+   `b_walk` go through `libm`.
+6. **Fixed 5-phase step order (at 240 Hz):**
    ```text
    Phase 1 [240 Hz, Parallel]      Latch PersonInput; read link poses & support velocities; evaluate foot PatchQuery,
                                    segment WaterSample, wind drag, and 3D LIPM/ICP/ZMP targets into per-PersonId slots.
@@ -170,7 +214,7 @@ Times are **per rendered 60 fps frame** (4 × 240 Hz steps + 1 × 60 Hz IK/motio
    Phase 5 [30/10/1 Hz]            30 Hz LOD2 social-force step; 10 Hz reach affordances; 1 Hz PersonPhysio & LOD3;
                                    publish read-only PersonRenderSnapshot & PersonAudioSnapshot (60 Hz).
    ```
-6. **Gate proof:** `just stress person` hashes `(link_poses, balance_icp, grasp_forces, physio_state, crowd_positions)`
+7. **Gate proof:** `just stress person` hashes `(link_poses, balance_icp, grasp_forces, physio_state, crowd_positions)`
    at 1 thread vs 10 threads across P1–P5 and asserts **exact 0-bit difference**, plus exact save/restore round-trip bit
    equality and a 4-hour P5 soak test with flat RAM and zero NaNs.
 
@@ -178,11 +222,11 @@ Times are **per rendered 60 fps frame** (4 × 240 Hz steps + 1 × 60 Hz IK/motio
 
 ## 7. Master validation summary and stated-accuracy table
 
-### 7.1 Validation suite (`18` cases: `16` CI + `2` Gate)
+### 7.1 Validation suite (`22` cases: `20` CI + `2` Gate)
 
 - **Body, Balance, Falls, Water & Crowds (`PER-01`–`PER-08`, 7 CI + 1 Gate):** [`person-body-balance.md` §7.1](person-body-balance.md#71-validation-table).
-- **Motion, IK, Cabs, Climbing, Carrying & Tools (`PER-09`–`PER-14`, 6 CI):** [`person-motion-interaction.md` §5.1](person-motion-interaction.md#51-validation-table).
-- **Physiology Light, Camera & Agent Player (`PER-15`–`PER-18`, 3 CI + 1 Gate):** [`person-physiology-camera.md` §4.1](person-physiology-camera.md#41-validation-table).
+- **Motion, IK, Cabs, Climbing, Carrying & Tools (`PER-09`–`PER-14`, `PER-20`, `PER-21`, 8 CI):** [`person-motion-interaction.md` §5.1](person-motion-interaction.md#51-validation-table).
+- **Physiology Light, Camera & Agent Player (`PER-15`–`PER-19`, `PER-22`, 5 CI + 1 Gate):** [`person-physiology-camera.md` §4.1](person-physiology-camera.md#41-validation-table).
 
 *Permissive offline reference tools (never shipped, zero GPL):* SciPy / NumPy (BSD-3-Clause) for analytical verification
 of de Leva inertia, LIPM/ICP trajectories, `HIC_15`, Tolani arm IK, Pandolf metabolic rate, and ISO 2631-1 `W_k` filter
@@ -193,9 +237,9 @@ frequency response. Zero GPL software or assets.
 | Model | What it captures | What it does **not** capture | Stated accuracy (within regime) | Validated by |
 | --- | --- | --- | --- | --- |
 | **Anthropometry & rigid articulation** (`kn-person-body`) | ISO 7250-1 / SAE J833 / ANSUR II / de Leva (1996) 15-segment mass, CoM, inertia, joint ROM & peak isometric torque limits | Individual muscle-tendon Hill dynamics, soft-tissue wobble, spinal disc FEM | Segment mass sum: **exact**; standing $z_{\text{CoM}}$: **±1.5 %** vs de Leva/Winter | `PER-01`, `PER-05` |
-| **Bipedal balance & moving platforms** (`kn-person-balance`) | Non-inertial 3D LIPM, ZMP, Capture Point stepping, VMC leg distribution, boot Bekker–Reece sinkage, wet/ice slip, Archimedes wading/swimming & `HIC_15` | Full neuromuscular reflex latency modelling, medical fracture biomechanics | Capture step: **±5 cm**; platform lean: **±1.5°**; snow sinkage: **±5 %**; `HIC_15` integral: **±1 %** | `PER-02`–`PER-04`, `PER-06`, `PER-07` |
+| **Bipedal balance & moving platforms** (`kn-person-balance`) | Non-inertial 3D LIPM, ZMP, Capture Point stepping, VMC leg distribution, boot Bekker–Reece sinkage, wet/ice slip, Archimedes wading/swimming & `HIC_15` | Full neuromuscular reflex latency modelling, medical fracture biomechanics | Capture step: **±5 cm**; platform lean: **±1.5°**; snow sinkage: **±5 %**; `HIC_15` formula: **±1 %** (a check of the formula only); impact severity from impact speed and a calibrated material-pair table: **±10 %** of calibration, step-rate independent | `PER-02`–`PER-04`, `PER-06`, `PER-07` |
 | **IK, controls, climbing & manual handling** (`kn-person-motion`, `kn-person-interact`) | 2-bone leg IK, 7-DOF Tolani arm IK, DLS torso lean, real-port force feedback, door clearance, ISO 2867 3-point climbing, NIOSH carry & ISO 11228 traction-limited push | Individual finger tactile force-closure mechanics, 2-person cooperative lifting (deferred) | End-effector IK: **< 1 mm**; control grip slip: **< 3 mm**; load/traction limits: **±1 %** | `PER-09`–`PER-14` |
-| **Physiology light & vibration** (`kn-person-physio`) | Pandolf load-carriage metabolic rate, Skiba $W'$ fatigue, Gagge 2-node cold/heat comfort, ISO 2631-1 `W_k/W_d` ride vibration, IEC 60479-1 touch current | Cardiovascular hemodynamics, dehydration/nutrition/hunger, medical hypothermia trauma | Pandolf $M$: **±0.5 %**; Wind Chill $T_{\text{wc}}$: **±0.1 °C**; ISO 2631-1 `W_k`: **±5 %** | `PER-15`–`PER-17` |
+| **Physiology light & vibration** (`kn-person-physio`) | Pandolf load-carriage metabolic rate, Skiba $W'$ fatigue, Gagge 2-node cold/heat comfort, ISO 2631-1 `W_k/W_d` ride vibration, IEC 60479-1 touch current | Cardiovascular hemodynamics, dehydration/nutrition/hunger, medical hypothermia trauma | Pandolf $M$: **±0.5 %**; Wind Chill $T_{\text{wc}}$: **±0.1 °C**; ISO 2631-1 `W_k`/`W_d`: **±0.5 dB** against the standard's table | `PER-15`–`PER-17` |
 
 ---
 
@@ -236,7 +280,7 @@ physiology never rebuilds balance, crowds, `kn-physics`, `kn-terrain`, or `kn-ne
 | `kn-person-balance` | Non-inertial 3D LIPM/ICP/ZMP solver, VMC leg torque distribution, terrain/slope/stair adaptation, wading/swimming propulsion, fall reflex & 3-stage physical get-up | `lipm/`, `platform/`, `vmc/`, `water/`, `fall_getup/` |
 | `kn-person-motion` | Clean-room motion-matching database & search, polynomial inertialisation, 2-bone foot IK, 7-DOF Tolani arm IK, DLS torso lean, gaze hierarchy, 10-DOF `HandPose` | `clips/`, `matching/`, `foot_ik/`, `arm_ik/`, `gaze/`, `hand_pose/` |
 | `kn-person-interact` | `GripAffordance` & `ClimbHold` registry, door-clearance sweep, cab entry/seating/`seat_belt` state machine, 3-point climbing, NIOSH carry & push/pull, tool-to-port bindings | `affordance/`, `cab/`, `climb/`, `carry/`, `tools/` |
-| `kn-person-physio` | Pandolf metabolic rate, Skiba $W'$ fatigue, Gagge 2-node cold/heat comfort, ISO 2631-1 `W_k/W_d` biquads, IEC 60479-1 touch current, time-skip advance | `metabolic/`, `fatigue/`, `thermal/`, `vibration/`, `hazards/` |
+| `kn-person-physio` | Pandolf (walking) and ACSM (running) metabolic rate, Skiba $W'$ fatigue, Gagge 2-node cold/heat comfort, ISO 2631-1 `W_k/W_d` biquads, IEC 60479-1 body impedance (the body as a network element, wired by `kn-couple-person`), time-skip advance | `metabolic/`, `fatigue/`, `thermal/`, `vibration/`, `hazards/` |
 | `kn-person-crowd` | 4-tier LOD0–LOD3 manager, hysteresis promotion/demotion, Helbing–Molnár social-force avoidance, deterministic spatial grid, daily route schedules | `lod/`, `social_force/`, `routes/`, `grid/` |
 | `kn-person` | Thin headless facade: `PersonWorld`, `PersonInput`, 5-phase deterministic step, save/restore serialisation, read-only render/audio snapshots | `world/`, `input/`, `snapshot/`, `save/` |
 | `kn-couple-person` | Joins `kn-person` to `kn-physics` (`Drive`, `ExternalRow`, `BodyDamping`, `AddedInertia`), `kn-terrain` (`PatchQuery`/`Commit`), `kn-atmo`/`kn-water-surface`, `kn-weather`, `kn-net-*` & `damage-wear` | `physics_link/`, `terrain_link/`, `fluid_link/`, `net_link/`, `step/` |
@@ -265,9 +309,10 @@ physiology never rebuilds balance, crowds, `kn-physics`, `kn-terrain`, or `kn-ne
 
 | Step | Crates & scope | Exit criteria |
 | --- | --- | --- |
-| **1i.1 — Articulated body & balance core** | `kn-person-body`, `kn-person-balance`, `kn-couple-person` (physics/terrain/water links) | `PER-01`–`PER-07` green; 15-link body passes `kn_physics::limits`, handles pushes, stairs, mud/snow, moving truck bed, crane sway, water, falls & get-up with zero jitter |
-| **1i.2 — Motion, IK & interaction** | `kn-person-motion`, `kn-person-interact`, `kn-couple-person` (grasps/ports) | `PER-09`–`PER-14` green; hands track real wheels/levers/buttons/probes `< 3 mm`, cab entry & 3-point climbing solid, NIOSH carry & traction-limited push exact |
-| **1i.3 — Physiology, crowds & camera** | `kn-person-physio`, `kn-person-crowd`, `kn-person`, `kn-camera` | `PER-08`, `PER-15`–`PER-18` green; VOR camera clamps & Horizon Lock verified; 1,000 LOD2 + 10k LOD3 seamless & deterministic |
+| **1i.0 — Core primitives** | `kn-physics`, `kn-constraint`, `kn-geom` (§2.2 table) | Ball drives toward a target, ball limits, bounded rows, kinematic supports, round and compound shapes, per-pair push-out cap, sleep with drives at rest: each with hand-value tests |
+| **1i.1 — Articulated body & balance core** | `kn-person-body`, `kn-person-balance`, `kn-couple-person` (physics/terrain/water links) | `PER-01`–`PER-07` green; 15-link body passes `kn_physics::limits`, handles pushes, stairs, mud/snow, moving truck bed (one-way coupled), crane sway, water, falls & get-up with zero jitter; start and stop feel (`PER-19`) settled with the owner (§9.3) |
+| **1i.2 — Motion, IK & interaction** | `kn-person-motion`, `kn-person-interact`, `kn-couple-person` (grasps/ports) | `PER-09`–`PER-14`, `PER-20`, `PER-21` green; hands track real wheels/levers/buttons/probes `< 3 mm`, cab entry & 3-point climbing solid, NIOSH carry & traction-limited push exact |
+| **1i.3 — Physiology, crowds & camera** | `kn-person-physio`, `kn-person-crowd`, `kn-person`, `kn-camera` | `PER-08`, `PER-15`–`PER-19`, `PER-22` green; VOR camera clamps & Horizon Lock verified; 1,000 LOD2 + 10k LOD3 seamless & deterministic |
 | **1i.4 — Lab, stress gate & agent player** | `kn-lab-person`, `kn-stress` scenes P1–P5 | P1–P5 meet 1× budgets & linear 8× scaling well under 6 GB RAM; 1-vs-10-thread & save/restore hashes bit-identical; 4 h P5 soak clean; agent player passes all 6 benches clean |
 
 ---
@@ -276,18 +321,21 @@ physiology never rebuilds balance, crowds, `kn-physics`, `kn-terrain`, or `kn-ne
 
 ### 9.1 Technical risks
 
-1. **Serial island constraint solving on 100 LOD0 people (`P1`):** Until `kn-constraint` solves independent islands in
-   parallel (`decisions.md` §18 lever #1), 100 articulated 15-link trees would run serially (~8–10 ms/frame).
-   *Mitigation:* Land island-parallel constraint solving before the P1 gate (already the #1 physics lever for B/F/G/I).
+1. **Joined islands and a halved pool:** Islands already run in parallel (`decisions.md` §20). The real risks are a
+   person joining a machine's island (a serial ~0.12–0.14 ms a frame on that machine's chain for each person) and the
+   pool giving small worlds half its threads. *Mitigation:* the one-way coupling rule and the reduced seated body
+   (§5), sleeping idle NPCs, and the small-world pool rule fixed or budgeted.
 2. **Stiff control grasp oscillation on very light switches (`10 g` toggle lever on a `30 t` crane):** Directly coupling
    a `0.47 kg` hand to a `0.01 kg` toggle switch with a rigid constraint can ring if stiffness is unchecked.
    *Mitigation:* Small panel controls (`push_button`, `toggle_switch`, `rotary_control`) actuate via damped `Drive`
    targeting the switch's own kinematic detent while the hand tracks the fingertip affordance; only substantial moving
    bodies (`lever`, `steering_wheel`, `closure_panel`, `ladder`, carried loads) use bilateral `ExternalRow` grasps.
 3. **Motion-matching clip bank licensing & clean-room hygiene:** Shipping third-party game animations or GPL/non-commercial
-   mocap would violate our clean-room and licence rules. *Mitigation:* Build the `~4–6 min` base clip bank strictly from
-   permissive CC0/public-domain human locomotion captures or clean-room procedural biomechanical synthesis, audited in
-   `ASSETS-LICENSE.md`.
+   mocap would violate our clean-room and licence rules. *Mitigation:* Build the `~4–6 min` base clip bank only from
+   captures whose licence permits a sold product, or by clean-room procedural biomechanical synthesis, with **each
+   clip's licence recorded** in `ASSETS-LICENSE.md`. The CMU motion-capture database is, as recalled, free for
+   commercial products with a no-resale clause, which is **not** CC0, and SFU's terms must be checked (both from
+   memory: verify before any clip is used).
 
 ### 9.2 Technical choices (recommended & decided here)
 
@@ -300,21 +348,37 @@ These engineering architecture decisions have clear physical and performance win
    when gripping a 50-tonne crane (`106,000:1` vs `10,000:1` limit), prevents tree topology rebuilds on grab/release, and
    gives real finite grip strength naturally. *Decision: Adopted.*
 3. **LIPM / ICP + $O(1)$ Jacobian-transpose Virtual Model Control + implicit `Drive` (instead of whole-body QP):** Gives
-   exact moving-platform balance, capture stepping and zero 240 Hz jitter at `~15 µs`/person (`50×` cheaper than QP),
-   scaling linearly to 100+ LOD0 people. *Decision: Adopted.*
+   exact moving-platform balance, capture stepping and zero 240 Hz jitter. The controller's arithmetic is about 3 µs a
+   step; the full-detail person, body physics included, is about 27–31 µs (42–70 µs running or falling; estimates).
+   Scales linearly to 100+ LOD0 people when each is its own island or one-way coupled. *Decision: Adopted.*
 4. **4-tier LOD0–LOD3 crowd hierarchy (`15-link` → `1-body LIPM` → `30 Hz social-force` → `1 Hz route`):** Meets the
    1,000-visible / 10,000-world alive-city bar inside `≤ 0.9 ms/frame` and `≤ 14 MB` RAM with conserved state.
    *Decision: Adopted.*
 5. **Two-person lifting deferred:** Single-person NIOSH limits (`≤ 50 kg` max, heavier loads via `jack`/winch/crane)
    align cleanly with single-player scope (`PLAN.md` §11.4, §12.3); co-op/NPC two-person carries stay out of scope.
    *Decision: Adopted.*
-6. **VOR dual-band camera filter strictly read-only in `kn-camera`:** Preserves bit-identical physics determinism
+6. **Plan-based VOR camera filter (low band = the balance plan's CoM path) strictly read-only in `kn-camera`:** Preserves bit-identical physics determinism
    regardless of user comfort settings (`bob_scale`, `horizon_lock`, `fov_deg`) or 1st/3rd-person toggle.
    *Decision: Adopted.*
 
 ### 9.3 Open questions for the owner (genuine gameplay decisions)
 
 **Answered by the owner on 2026-12-11: see `docs/PLAN.md` §25.** Where §25 is silent, the recommendation below stands.
+
+**Clinic triggers, defined exactly (Q1 option B):** a severe impact by the impact-severity table (impact speed and
+the surface pair's stiffness → HIC and peak g, calibrated against ASTM F1292 / EN 1177 drop data;
+`person-body-balance.md` §4.3), a sustained crush force on the torso (the unchocked jack), and the airway under water
+(drowning), each with a cited threshold; counted in integer steps. Not the solver's head acceleration, which is
+surface-blind and changes 4.6× between 240 and 960 Hz.
+
+**Q5 — How snappy on foot? (pending with the owner; written with the recommended default).** A real body reaches
+walking speed in about 0.85–1.1 s (human gait-initiation data: Brenière & Do 1986; Jian et al. 1993, from memory:
+verify); first-person games usually take 0.1–0.2 s, which would need the centre of pressure 0.93 m behind the centre
+of mass, a force no foot makes. **Default: "real but responsive"**: real acceleration, with an instant visible start
+(the first CoP shift and torso lean on the very next step, the swing foot off within 0.10 s, a quick first step), a
+camera that adds no lag, and a stop within one step; footstep sound on each real contact (`PER-19`). The alternative,
+a small assisting force at the pelvis switchable off in a realistic mode, is a fake force and would go into
+`fidelity.md`. *The owner confirms or chooses.*
 
 The physics and solver architecture do not depend on these four choices (they are clean gameplay configuration layers),
 but they materially shape how playing on foot feels. The owner's answers (`PLAN.md` §25): **Q1 option B** (light falls: tumble
@@ -367,3 +431,17 @@ Domain-specific biomechanics, robotics, ergonomics, physiology and vestibular re
 - [`docs/fidelity.md`](../fidelity.md), [`docs/agent-player.md`](../agent-player.md), [`docs/decisions.md`](../decisions.md) §§4, 9, 18–19.
 - [`docs/design/terrain.md`](terrain.md), [`air-water.md`](air-water.md), [`machines.md`](machines.md), [`damage-wear.md`](damage-wear.md), [`weather.md`](weather.md), [`validation.md`](validation.md).
 - [`docs/catalogue/cab.md`](../catalogue/cab.md), [`controls.md`](../catalogue/controls.md), [`tools.md`](../catalogue/tools.md), [`safety.md`](../catalogue/safety.md), [`structure.md`](../catalogue/structure.md), [`body.md`](../catalogue/body.md), [`towing.md`](../catalogue/towing.md), [`lifting.md`](../catalogue/lifting.md).
+
+---
+
+## Pre-validation (2026-12-12)
+
+Corrections from `docs/research/prevalidate-person.md` (§6.4, items 1–4, 13 and 25), applied here: the "zero new core
+solver primitives" claim replaced by the list of primitives the core lacks, with a new step 1i.0 (§2.2, §8.3); the
+island rule, one-way staggered coupling to supports at least 20 times the person's mass and the reduced seated body,
+with P2 and P4 restated (§5); risk 1 restated as joined islands and the halved pool (§9.1); per-person cost about
+27–31 µs a step, not 15 µs (§5, §9.2); clinic triggers defined exactly (§9.3); the motion-capture licence risk (§9.1).
+The parent agent's choice of the player plus 6 full-detail workers in the shared frame is written in §5.2. How snappy
+on-foot movement is (Q5) is pending with the owner; the design is written with the "real but responsive" default.
+All cost figures are estimates priced from Spike R's measured costs.
+
