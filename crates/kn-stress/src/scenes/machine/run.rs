@@ -19,6 +19,7 @@ use crate::{Coupled, DT_COUPLED};
 pub struct Machine {
     valves: Vec<Handle<SectionalValve>>,
     chopper: Handle<Chopper>,
+    struts: Vec<Handle<kn_net::fluid::Cylinder>>,
     /// Each valve's schedule: period (s), phase (0..1), and whether it only extends once (the outriggers' jacks).
     schedule: Vec<(f64, f64, bool)>,
     /// Bodies, joints, loops and couplings.
@@ -67,13 +68,29 @@ impl Machine {
             .collect();
         let bodies = rig.world.bodies().count() - bodies_before;
         let machine =
-            Self { valves: built.valves, chopper: built.chopper, schedule, counts: (bodies, joints, loops, 1) };
+            Self { valves: built.valves, chopper: built.chopper, struts: built.struts, schedule, counts: (bodies, joints, loops, 1) };
         Some((machine, built.coupled))
     }
 
     /// Moves the controls for time `t` (s since the start): the soft starter ramps the motors up over 3 s; after
     /// 4 s each valve follows its schedule (the jacks extend once, from 4 s to 6 s, then hold).
     pub fn control(&self, net: &mut kn_net::Network<f64>, t: f64) {
+        if let Some(from) = std::env::var("STRUTTRACE").ok().and_then(|s| s.parse::<f64>().ok())
+            && t >= from
+        {
+            for (i, &h) in self.struts.iter().enumerate() {
+                let Some(c) = net.get(h) else { continue };
+                let p = c.pressures().map(|p| p.value() / 1e5);
+                let d = match net.drive(h) {
+                    Some(kn_net::PortDrive::Force { force, damping }) => (force.value(), damping.value()),
+                    _ => (0.0, 0.0),
+                };
+                println!(
+                    "t {t:.4} strut {i:2} x {:.5} cap {:9.2} rod {:9.2} bar F {:+.3e} line ({:+.3e}, {:.3e})",
+                    c.travel().value(), p[0], p[1], c.force().value(), d.0, d.1
+                );
+            }
+        }
         if let Some(c) = net.get_mut(self.chopper) {
             c.set_duty(kn_math::det::min(t / 3.0, 1.0));
         }

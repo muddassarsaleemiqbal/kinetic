@@ -28,6 +28,7 @@ pub(super) struct Oil {
     pub(super) coupled: Coupled<f64>,
     pub(super) valves: Vec<Handle<SectionalValve>>,
     pub(super) chopper: Handle<Chopper>,
+    pub(super) struts: Vec<Handle<Cylinder>>,
 }
 
 /// The supply: battery, cable, chopper and two motors on the rotors' hinges.
@@ -52,8 +53,9 @@ pub(crate) fn supply(c: &mut Coupled<f64>, rotors: [JointId; 2]) -> Handle<Chopp
 pub(super) fn build(acts: &[Act], rotors: [JointId; 2], struts: &[JointId]) -> Oil {
     let mut c = Coupled::new(Network::<f64>::default());
     let chopper = supply(&mut c, rotors);
+    let mut strut_handles = Vec::new();
     for &joint in struts {
-        strut(&mut c, joint);
+        strut_handles.push(strut(&mut c, joint));
     }
     let oil = HYDRAULIC_OIL;
     let tank = c.net.node(Domain::Hydraulic);
@@ -81,7 +83,7 @@ pub(super) fn build(acts: &[Act], rotors: [JointId; 2], struts: &[JointId]) -> O
         hose(&mut c.net, (p, tank), (0.032, 3.0, 1), oil);
         hose(&mut c.net, (returns, tank), (0.032, 3.0, 1), oil);
     }
-    Oil { coupled: c, valves, chopper }
+    Oil { coupled: c, valves, chopper, struts: strut_handles }
 }
 
 /// A winch motor's port passages and its counterbalance valve's cavity on each side, m³ (20 cc).
@@ -147,7 +149,7 @@ const STRUT_CHARGE: (f64, f64) = (40.0, 3.0);
 
 /// A hydropneumatic strut's circuit, sealed and its own: the cylinder's cap end through the damping orifice to its
 /// accumulator, its rod end to a second one.
-fn strut(c: &mut Coupled<f64>, joint: JointId) {
+fn strut(c: &mut Coupled<f64>, joint: JointId) -> Handle<Cylinder> {
     let oil = HYDRAULIC_OIL;
     let (bore, rod, stroke) = super::axles::STRUT;
     let (cap, gas, annulus) =
@@ -158,4 +160,5 @@ fn strut(c: &mut Coupled<f64>, joint: JointId) {
     let charge = |bar: f64| Pascals::from_bar(bar);
     c.net.add(Accumulator::new(gas, CubicMeters::new(STRUT_GAS.0), charge(STRUT_CHARGE.0)));
     c.net.add(Accumulator::new(annulus, CubicMeters::new(STRUT_GAS.1), charge(STRUT_CHARGE.1)));
+    h
 }

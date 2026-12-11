@@ -16,6 +16,16 @@ fn main() {
     let mut worst: f64 = 0.0;
     for n in 0..steps {
         let s = scene.step();
+        if let Some(f) = std::env::var("DUMP").ok().and_then(|s| s.parse::<u32>().ok())
+            && n >= f
+        {
+            let w = &scene.stage().world;
+            for (i, b) in w.bodies().enumerate().filter(|(i, _)| (14..=34).contains(i)) {
+                let (v, om) = w.velocity(b).unwrap_or_default();
+                let p = w.pose(b).map(|p| p.position).unwrap_or_default();
+                println!("  n {n} body {i:3} p [{:.4} {:.4} {:.4}] |v| {:.3} |w| {:.2}", p.x, p.y, p.z, v.length(), om.length());
+            }
+        }
         sum.add(&s);
         worst = worst.max(s.total());
         if n % 60 == 0
@@ -23,6 +33,7 @@ fn main() {
             || s.total() > 20.0
             || (n < 30 && std::env::var_os("TOP").is_some())
             || (std::env::var_os("TOP").is_some() && n % 10 == 0 && n < 61)
+            || std::env::var("FROM").ok().and_then(|s| s.parse::<u32>().ok()).is_some_and(|f| n >= f)
         {
             let w = &scene.stage().world;
             let (bodies, awake, contacts) = w.counts();
