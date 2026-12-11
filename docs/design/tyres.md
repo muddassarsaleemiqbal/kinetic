@@ -324,6 +324,9 @@ p_gauge = max(0, p_abs − p_atm)                           (p_atm = 101,325 Pa)
   ```
   (`p_fit ≈ 15 kPa` interference fit on 5° passenger hump / 15° truck drop-centre, `k_bead ≈ 0.35`). Unseating opens an
   instant `A_hole = 400 mm²` gap, dropping pressure to zero within ~0.3 s and locking the tyre into loose-bead rim slip.
+- **Rim slip and a flat on the ground** (pre-validation 2026-12-12): a loose bead is a scalar spin state between tyre
+  and rim with friction, not a new body. A flat tyre's rim meets the ground through the rim-bottoming row (§3.1) on
+  terrain and decks, and through the torus collider (§2.2) on other bodies.
 
 ---
 
