@@ -14,6 +14,45 @@ use kn_body::Pose;
 use kn_structure::JointLoad;
 
 impl World {
+    /// The world's size as its solvers see it: its moving rigid parts, every dynamic body with those welded together
+    /// counted once (a part welded to a static body does not move), and its real joints, every unbroken joint that is
+    /// not a weld. Welded members add no degree of freedom and, rigid in one tree, no rows: scene A's welded lattice
+    /// jib was 360 of its 532 bodies and one rigid lump (decisions §26).
+    #[must_use]
+    pub fn moving_parts(&self) -> (usize, usize) {
+        let mut sets = kn_math::UnionFind::new(self.bodies.len());
+        let mut real = 0;
+        for j in self.joints.iter().filter(|j| j.place != kn_articulation::JointPlace::Broken) {
+            if matches!(j.desc.kind, kn_articulation::JointKind::Fixed) {
+                sets.join(j.parent, j.child);
+            } else {
+                real += 1;
+            }
+        }
+        let mut held = vec![false; self.bodies.len()];
+        for (i, b) in self.bodies.iter().enumerate() {
+            if let kn_body::Place::Static(_) = b.place
+                && let Some(h) = held.get_mut(sets.find(i))
+            {
+                *h = true;
+            }
+        }
+        let mut counted = vec![false; self.bodies.len()];
+        let mut parts = 0;
+        for (i, b) in self.bodies.iter().enumerate() {
+            let root = sets.find(i);
+            if matches!(b.place, kn_body::Place::Link { .. })
+                && !held.get(root).copied().unwrap_or(true)
+                && let Some(c) = counted.get_mut(root)
+                && !*c
+            {
+                *c = true;
+                parts += 1;
+            }
+        }
+        (parts, real)
+    }
+
     /// Every joint's and coupling's load from the last substep.
     pub(crate) fn read_loads(&mut self, h: f64) {
         // Every awake tree that is not a lone body (which has no joint to load), each on its own: side by side.

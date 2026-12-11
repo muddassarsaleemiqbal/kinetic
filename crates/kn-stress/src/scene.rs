@@ -141,6 +141,9 @@ pub struct Info {
     pub joints: usize,
     /// Joints that close a loop.
     pub loops: usize,
+    /// Moving rigid parts (dynamic bodies, welded ones counted once) and real joints (every joint not a weld), as
+    /// the solvers see the scene's size (`kn_physics::World::moving_parts`).
+    pub moving: [usize; 2],
     /// Ratio couplings (gears).
     pub couplings: usize,
     /// Network nodes, over every network.

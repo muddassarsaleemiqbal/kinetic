@@ -64,7 +64,18 @@ impl Scene for Composite {
             .fold((0, 0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2, a.3 + b.3));
         let (nodes, elements) = self.stage.network_size();
         let networks = self.stage.nets.len() + self.stage.ac.len();
-        Info { bodies, joints, loops, couplings, nodes, elements, networks, steps_per_frame: self.steps_per_frame }
+        let (parts, real) = self.stage.world.moving_parts();
+        Info {
+            bodies,
+            joints,
+            loops,
+            moving: [parts, real],
+            couplings,
+            nodes,
+            elements,
+            networks,
+            steps_per_frame: self.steps_per_frame,
+        }
     }
 
     fn status(&self) -> String {

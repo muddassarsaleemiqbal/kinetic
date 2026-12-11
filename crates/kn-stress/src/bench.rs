@@ -17,6 +17,8 @@ pub struct Measure {
     pub scale: u32,
     /// Bodies, joints, loop joints, network nodes and elements, networks.
     pub size: [usize; 6],
+    /// Moving rigid parts and real joints (`Info::moving`).
+    pub moving: [usize; 2],
     /// Frames run (the last perhaps cut short by the cap, and then counted at its steps' mean).
     pub frames: u32,
     /// World steps run.
@@ -157,6 +159,7 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
         scene: kind.name().to_owned(),
         scale,
         size: [info.bodies, info.joints, info.loops, nodes, elements, info.networks],
+        moving: info.moving,
         frames: done,
         steps,
         steps_per_frame: per,

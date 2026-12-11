@@ -155,3 +155,25 @@ fn a_loop_weld_made_rigid_by_a_new_weld_carries_nothing() {
     let load = w.joint_load(looped).unwrap();
     assert!(load.force.length() + load.moment.length() < 1e-9, "the rigid loop weld still reads {load:?}");
 }
+
+/// The world's size as its solvers see it: a box with a block welded to it is one moving part, a third body hinged
+/// to the box another, and a fourth welded to a static post none; the hinge is the one real joint.
+#[test]
+fn moving_parts_count_welded_bodies_once() {
+    let mut w = World::default();
+    let post =
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(DVec3::Y * 5.0)));
+    let post = post.unwrap();
+    let cube = Shape::cuboid(DVec3::splat(0.2));
+    let at = |x: f64| Pose::at(DVec3::new(x, 5.0, 0.0));
+    let [a, b, c, d] =
+        [1.0, 1.2, 1.4, 0.2].map(|x| w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, at(x))).unwrap());
+    let weld = |w: &World, p, q, x: f64| joint_here(w, JointKind::Fixed, p, q, DVec3::new(x, 5.0, 0.0), DVec3::X);
+    let ab = weld(&w, a, b, 1.1);
+    w.add_joint(a, b, &ab).unwrap();
+    let bc = joint_here(&w, JointKind::Hinge { limits: None }, b, c, DVec3::new(1.3, 5.0, 0.0), DVec3::Z);
+    w.add_joint(b, c, &bc).unwrap();
+    let pd = weld(&w, post, d, 0.1);
+    w.add_joint(post, d, &pd).unwrap();
+    assert_eq!(w.moving_parts(), (2, 1));
+}
