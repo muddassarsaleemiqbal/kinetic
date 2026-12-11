@@ -335,6 +335,11 @@ only work before it, and only because it is a few lines inside code already bein
 
 ### 10.2 Owner decisions (options and recommendation)
 
+Questions 2 to 4 are taken as recommended until the owner says otherwise (2026-12-11): the flash limiter is on by default
+(ITU-R BT.1702); the flow view is always available in career; colour-blind modes switch fluids to the colour-blind
+palette. Question 1 (the default glass look) is asked of the owner together with `rendering.md`'s same question.
+
+
 1. **The ghost's default look** (already open as `rendering.md` §9.2 question 4). (a) Clear frosted glass with crisp
    outlines; (b) dark smoked-glass X-ray. *Recommendation: (a)*, with (b) a setting. The composited layer of §10.1.1
    makes both cheap and keeps the systems unblurred in either.
