@@ -4,6 +4,8 @@ use std::collections::BTreeSet;
 
 use crate::Scalar;
 
+mod many;
+
 /// Why a solve failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SolveError {

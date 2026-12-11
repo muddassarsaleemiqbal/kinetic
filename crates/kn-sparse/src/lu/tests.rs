@@ -102,3 +102,35 @@ fn a_solve_at_a_few_unknowns_matches_the_whole_solve_there() {
         assert!(y.iter().all(|&v| v == 0.0), "the scratch is left zero");
     }
 }
+
+#[test]
+fn several_sides_solved_at_once_match_one_solve_each_bit_for_bit() {
+    let n = 30;
+    let mut pairs = Vec::new();
+    for i in 0..n {
+        for j in [i + 1, i + 7] {
+            if j < n {
+                pairs.push((i, j));
+                pairs.push((j, i));
+            }
+        }
+    }
+    let mut lu = Lu::symbolic(n, &pairs);
+    for i in 0..n {
+        assert!(lu.add(i, i, 4.0 + f64::from(u32::try_from(i % 5).unwrap())));
+    }
+    for &(i, j) in &pairs {
+        assert!(lu.add(i, j, -0.5 - 0.03 * f64::from(u32::try_from(i * j % 11).unwrap())));
+    }
+    lu.factor().unwrap();
+    let side = |j: usize, i: usize| f64::from(u32::try_from(i * (j + 2) % 13).unwrap()) - 6.0;
+    let mut many: Vec<[f64; 3]> = (0..n).map(|i| [0, 1, 2].map(|j| side(j, i))).collect();
+    lu.solve_block(&mut many, &mut Vec::new());
+    for j in 0..3 {
+        let mut one: Vec<f64> = (0..n).map(|i| side(j, i)).collect();
+        lu.solve(&mut one);
+        for (i, (&x, sides)) in one.iter().zip(&many).enumerate() {
+            assert_eq!(x.to_bits(), sides[j].to_bits(), "side {j}, unknown {i}");
+        }
+    }
+}
