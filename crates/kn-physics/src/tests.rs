@@ -16,6 +16,17 @@ mod ropes;
 mod spin;
 mod welds;
 
+/// Steps `w` through a sixtieth of a second. The tests' step counts are sixtieths: they were written when the core
+/// stepped at 60 Hz with four substeps, and its default is now 240 Hz with one, the same substep (decisions §28).
+fn sixtieth(w: &mut World) {
+    let step = w.settings().step.value();
+    let mut t = 0.0;
+    while t < 1.0 / 60.0 - 1e-9 {
+        w.step();
+        t += step;
+    }
+}
+
 fn ground(w: &mut World) -> BodyId {
     let shape = Shape::cuboid(DVec3::new(100.0, 1.0, 100.0));
     w.add_body(&BodyDesc::fixed(shape, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0)))).unwrap()
@@ -36,10 +47,10 @@ fn pendulum_period_matches_two_pi_root_l_over_g() {
     let bob = w.add_body(&BodyDesc::dynamic(ball, Material::STEEL, Pose::at(bob_at))).unwrap();
     let joint = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, pivot - bob_at, DVec3::Z);
     w.add_joint(anchor, bob, &joint).unwrap();
-    let dt = w.settings().step.value();
+    let dt = 1.0 / 60.0;
     let (mut last_x, mut crossings) = (bob_at.x, Vec::new());
     for k in 1..=1200 {
-        w.step();
+        sixtieth(&mut w);
         let x = w.pose(bob).unwrap().position.x;
         if last_x < 0.0 && x >= 0.0 {
             crossings.push(dt * (f64::from(k - 1) + last_x / (last_x - x)));
@@ -86,7 +97,7 @@ fn cantilever_root_stress_matches_mc_over_i() {
     let root = w.add_joint(wall, beam, &root).unwrap();
     w.add_joint(beam, tip, &JointDesc::new(JointKind::Fixed, DVec3::new(l / 2.0, 0.0, 0.0), DVec3::ZERO, DVec3::X))
         .unwrap();
-    w.step();
+    sixtieth(&mut w);
     let g = w.settings().g().value();
     let (mb, mt) = (7850.0 * l * b * b, 7850.0 * 0.027);
     let moment = mb * g * l / 2.0 + mt * g * l;
@@ -117,7 +128,7 @@ fn two_runs_are_bit_identical() {
         bodies.push(w.add_body(&ball).unwrap());
         bodies.extend(chain(&mut w, 12, DVec3::new(3.0, 4.0, 0.0)));
         for _ in 0..240 {
-            w.step();
+            sixtieth(&mut w);
         }
         bodies
             .iter()
@@ -154,7 +165,7 @@ fn kept_bodies_match_a_fresh_gather() {
             if fresh {
                 w = w.clone();
             }
-            w.step();
+            sixtieth(&mut w);
             bits.extend(bodies.iter().flat_map(|b| {
                 let p = w.pose(*b).unwrap();
                 [p.position.x, p.position.y, p.position.z, p.rotation.x, p.rotation.w].map(f64::to_bits)
@@ -202,7 +213,7 @@ fn fifty_link_chain_keeps_its_energy_bounded_and_its_links_together() {
     let scale = 50.0 * mass * g * 10.0;
     let mut last = start;
     for step in 0..600 {
-        w.step();
+        sixtieth(&mut w);
         let now = energy(&w);
         assert!(now <= start + 0.01 * scale, "energy {now} grew from {start}");
         assert!(now - last <= 1e-3 * scale, "step {step}: energy rose {} J of a scale of {scale} J", now - last);
@@ -240,7 +251,7 @@ fn gear_train_holds_its_ratio_and_multiplies_torque() {
         Drive::Torque { torque: NewtonMeters::new(10.0), damping: kn_units::NewtonMeterSecondsPerRadian::new(0.0) },
     );
     // One step: the output has turned about 0.07 rad, short of its stop.
-    w.step();
+    sixtieth(&mut w);
     let rate = |j: JointId| match w.joint_motion(j).unwrap() {
         JointMotion::Turning { rate, .. } => rate.value(),
         JointMotion::Sliding { .. } => unreachable!(),
@@ -248,7 +259,7 @@ fn gear_train_holds_its_ratio_and_multiplies_torque() {
     let (w_in, w_out) = (rate(shafts[0]), rate(shafts[3]));
     assert!((w_out / w_in + 1.0 / 27.0).abs() < 1e-3 / 27.0, "ratio {} vs {}", w_out / w_in, -1.0 / 27.0);
     for _ in 0..600 {
-        w.step();
+        sixtieth(&mut w);
     }
     let held = w.joint_load(shafts[3]).unwrap().moment.x;
     assert!((held.abs() / 270.0 - 1.0).abs() < 1e-3, "output holds {held} N·m, expected 270");
@@ -264,7 +275,7 @@ fn cylinder_lying_on_its_side_rests_at_its_radius() {
     let shape = Shape::Cylinder { half_length: Meters::new(0.5), radius: Meters::new(0.3) };
     let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, 0.32, 0.0)))).unwrap();
     for _ in 0..120 {
-        w.step();
+        sixtieth(&mut w);
     }
     let pose = w.pose(body).unwrap();
     assert!((pose.position.y - 0.3).abs() < 1e-3, "centre at {} m, expected 0.3 m", pose.position.y);
@@ -284,7 +295,7 @@ fn spinning_shaft_beside_another_keeps_its_spin() {
     let shaft = w.add_body(&spinning).unwrap();
     w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, 0.0, 0.34)))).unwrap();
     for _ in 0..60 {
-        w.step();
+        sixtieth(&mut w);
     }
     let (v, omega) = w.velocity(shaft).unwrap();
     assert!((omega - DVec3::new(500.0, 0.0, 0.0)).length() < 500.0 * 1e-9, "spin {omega:?}");
@@ -334,7 +345,7 @@ fn rope_bridge_hangs_from_both_posts() {
     let joints = [first.unwrap(), last];
     let mut lift = [0.0; 2];
     for _ in 0..600 {
-        w.step();
+        sixtieth(&mut w);
         for (sum, &joint) in lift.iter_mut().zip(&joints) {
             *sum += (w.joint_frame(joint).unwrap().rotation * w.joint_load(joint).unwrap().force).y.abs() / 600.0;
         }
@@ -364,7 +375,7 @@ fn a_stiff_damped_drive_settles_at_its_torque_over_damping() {
     w.set_joint_drive(joint, Drive::Torque { torque: NewtonMeters::new(20.0), damping });
     let mut fastest = 0.0_f64;
     for _ in 0..120 {
-        w.step();
+        sixtieth(&mut w);
         if let Some(JointMotion::Turning { rate, .. }) = w.joint_motion(joint) {
             fastest = fastest.max(rate.value());
         }
@@ -481,7 +492,7 @@ fn a_boom_lifted_by_its_cylinder_stays_within_its_stops_and_on_its_pin() {
         force = (force + 500.0).min(30_000.0);
         let damping = NewtonSecondsPerMeter::new(19_000.0);
         w.set_joint_drive(slider, Drive::Force { force: Newtons::new(force), damping });
-        w.step();
+        sixtieth(&mut w);
         lowest = lowest.min(sliding(&w, slider).0);
     }
     assert!(lowest > -1e-3, "the rod passed its stop, to {lowest} m");
@@ -511,7 +522,7 @@ fn a_planar_linkage_carries_no_load_out_of_its_plane() {
     for _ in 0..240 {
         let damping = NewtonSecondsPerMeter::new(19_000.0);
         w.set_joint_drive(slider, Drive::Force { force: Newtons::new(-40_000.0), damping });
-        w.step();
+        sixtieth(&mut w);
         // The pin's frame has its x along the hinge's axis, world z.
         let f = w.joint_load(pin).unwrap().force;
         out = out.max(f.x.abs());
@@ -543,7 +554,7 @@ fn a_planar_linkage_along_x_carries_no_load_out_of_its_plane() {
         for _ in 0..240 {
             let damping = NewtonSecondsPerMeter::new(19_000.0);
             w.set_joint_drive(slider, Drive::Force { force: Newtons::new(-40_000.0), damping });
-            w.step();
+            sixtieth(&mut w);
             let f = w.joint_load(pin).unwrap().force;
             out = out.max(f.x.abs());
             inside = inside.max(DVec3::new(0.0, f.y, f.z).length());
@@ -573,7 +584,7 @@ fn one_thread_and_many_give_the_same_bits() {
                 })
                 .collect();
             for _ in 0..30 {
-                w.step();
+                sixtieth(&mut w);
             }
             let mut state = String::new();
             w.write_state(&mut state).unwrap();
@@ -600,7 +611,7 @@ fn a_column_of_three_boxes_comes_to_rest_and_sleeps() {
         w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(1.0)), Material::WOOD, Pose::at(at))).unwrap();
     }
     for _ in 0..90 {
-        w.step();
+        sixtieth(&mut w);
     }
     assert_eq!(w.counts().1, 0, "the column is still moving after 1.5 s");
 }
@@ -623,7 +634,7 @@ fn a_grid_of_crates_a_few_centimetres_apart_comes_to_rest_and_sleeps() {
         }
     }
     for _ in 0..120 {
-        w.step();
+        sixtieth(&mut w);
     }
     assert_eq!(w.counts().1, 0, "the crates are still moving after 2 s");
 }
@@ -640,7 +651,7 @@ fn a_sliding_box_stops_at_v_squared_over_two_mu_g() {
     desc.velocity = DVec3::new(3.0, 0.0, 0.0);
     let body = w.add_body(&desc).unwrap();
     for _ in 0..90 {
-        w.step();
+        sixtieth(&mut w);
     }
     let mu = (Material::WOOD.friction * Material::CONCRETE.friction).sqrt();
     let expected = 9.0 / (2.0 * mu * 9.806_65);
@@ -672,7 +683,7 @@ fn creep_on_a_slope(welded: bool) -> f64 {
         w.add_joint(body, block, &weld).unwrap();
     }
     for _ in 0..600 {
-        w.step();
+        sixtieth(&mut w);
     }
     (w.pose(body).unwrap().position - start).length()
 }
@@ -700,7 +711,7 @@ fn a_box_on_a_gentle_incline_holds_still() {
         ))
         .unwrap();
     for _ in 0..150 {
-        w.step();
+        sixtieth(&mut w);
     }
     let crept = (w.pose(body).unwrap().position - start).length();
     assert!(crept < 1e-3, "moved {crept} m in 2.5 s");
@@ -747,7 +758,7 @@ fn a_spinning_member_striking_the_ground_gains_no_energy() {
     let before = energy(desc.velocity, rot.inverse() * desc.angular_velocity, desc.pose.position.y);
     let (mut most, mut change, mut lowest) = (before, 0.0_f64, f64::INFINITY);
     for _ in 0..15 {
-        w.step();
+        sixtieth(&mut w);
         let p = w.pose(body).unwrap();
         let (v, om) = w.velocity(body).unwrap();
         most = most.max(energy(v, p.rotation.inverse() * om, p.position.y));

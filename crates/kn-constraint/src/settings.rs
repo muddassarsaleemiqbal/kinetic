@@ -19,13 +19,14 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    /// Standard gravity (9.806 65 m/s², ISO 80000-3), 60 steps a second, 4 substeps, light branches in blocks of
-    /// their own.
+    /// Standard gravity (9.806 65 m/s², ISO 80000-3), 240 steps a second of one substep each, light branches in blocks
+    /// of their own. The gate's budgets are on this basis (plan 17.3, decisions §27): the substep is as long as 60 Hz's
+    /// four, and contacts are found at every one of them.
     fn default() -> Self {
         Self {
             gravity: DVec3::new(0.0, -9.806_65, 0.0),
-            step: Seconds::new(1.0 / 60.0),
-            substeps: 4,
+            step: Seconds::new(1.0 / 240.0),
+            substeps: 1,
             branch_blocks: true,
         }
     }

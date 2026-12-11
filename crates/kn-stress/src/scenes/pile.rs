@@ -1,6 +1,7 @@
 //! Scene H: 10,000 loose wooden boxes (1 m) settling into a pile, at scale 1, in four loose layers; `k` times as
-//! many at scale `k`. The world steps at 60 Hz with four substeps (`Settings::default`): the physics bench's
-//! ten-thousand-box pile (`kn-physics` example `bench`, `docs/decisions.md` entries 6-8).
+//! many at scale `k`. The world steps at the core's default, 240 Hz with one substep, four steps a frame (it stepped at
+//! 60 Hz with four substeps, one step a frame, until round 12): the physics bench's ten-thousand-box pile (`kn-physics`
+//! example `bench`, `docs/decisions.md` entries 6-8).
 
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, Material, Pose, Shape, World};
@@ -58,5 +59,5 @@ pub fn scene(k: u32) -> Composite {
             }
         }
     }
-    Composite::new(Stage::new(world), vec![Box::new(Pile { boxes })], 1)
+    Composite::new(Stage::new(world), vec![Box::new(Pile { boxes })], 4)
 }

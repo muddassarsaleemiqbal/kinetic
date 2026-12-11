@@ -1,5 +1,6 @@
 //! Bodies at rest: they fall asleep, and stay where they lie when woken.
 
+use super::sixtieth;
 use kn_math::DVec3;
 
 use super::ground;
@@ -22,7 +23,7 @@ fn two_small_members_lying_crossed_come_to_rest_and_sleep() {
             w.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, pose)).unwrap();
         }
         for _ in 0..150 {
-            w.step();
+            sixtieth(&mut w);
         }
         assert_eq!(w.counts().1, 0, "crossed at {angle} rad: still awake after 2.5 s");
     }
@@ -42,7 +43,7 @@ fn a_sleeping_member_woken_by_a_falling_block_keeps_its_place() {
         .add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, Pose::at(DVec3::new(0.0, 0.041, 0.0))))
         .unwrap();
     for _ in 0..120 {
-        w.step();
+        sixtieth(&mut w);
     }
     assert_eq!(w.counts().1, 0, "the member did not fall asleep");
     let rest = w.pose(member).unwrap().position.y;
@@ -51,7 +52,7 @@ fn a_sleeping_member_woken_by_a_falling_block_keeps_its_place() {
     w.add_body(&block).unwrap();
     let mut woken = false;
     for _ in 0..20 {
-        w.step();
+        sixtieth(&mut w);
         woken |= w.counts().1 == 2;
         let (y, vy) = (w.pose(member).unwrap().position.y, w.velocity(member).unwrap().0.y);
         assert!((y - rest).abs() < 1e-4 && vy.abs() < 0.02, "the member moved {} m at {vy} m/s", y - rest);
@@ -77,7 +78,7 @@ fn a_sleeping_stack_woken_from_above_keeps_its_places() {
     let turned = Pose::new(DVec3::new(0.0, 0.123, 0.0), kn_math::DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2));
     let upper = w.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, turned)).unwrap();
     for _ in 0..180 {
-        w.step();
+        sixtieth(&mut w);
     }
     assert_eq!(w.counts().1, 0, "the stack did not fall asleep");
     let rest = [lower, upper].map(|b| w.pose(b).unwrap().position.y);
@@ -86,7 +87,7 @@ fn a_sleeping_stack_woken_from_above_keeps_its_places() {
     w.add_body(&block).unwrap();
     let mut woken = false;
     for _ in 0..20 {
-        w.step();
+        sixtieth(&mut w);
         woken |= w.counts().1 == 3;
         for (b, y0) in [lower, upper].into_iter().zip(rest) {
             let (y, vy) = (w.pose(b).unwrap().position.y, w.velocity(b).unwrap().0.y);
@@ -109,7 +110,7 @@ fn a_light_box_woken_from_outside_under_a_plank_is_not_flung() {
     let small = Shape::cuboid(DVec3::new(0.1, 0.065, 0.1));
     let light = w.add_body(&BodyDesc::dynamic(small, foam, Pose::at(DVec3::new(0.0, 0.0325, 0.0)))).unwrap();
     for _ in 0..120 {
-        w.step();
+        sixtieth(&mut w);
     }
     assert!(w.is_asleep(light), "the light box did not fall asleep");
     let y = w.pose(light).unwrap().position.y + 0.0325;
@@ -119,11 +120,11 @@ fn a_light_box_woken_from_outside_under_a_plank_is_not_flung() {
     let centre = DVec3::new(0.45, y / 2.0, 0.0) + kn_math::DQuat::from_rotation_z(-tilt) * DVec3::new(0.0, 0.05, 0.0);
     w.add_body(&BodyDesc::dynamic(plank, Material::STEEL, Pose::new(centre, kn_math::DQuat::from_rotation_z(-tilt))))
         .unwrap();
-    w.step();
+    sixtieth(&mut w);
     w.apply_force(light, DVec3::new(1e-3, 0.0, 0.0), w.pose(light).unwrap().position);
     let mut fastest: f64 = 0.0;
     for _ in 0..30 {
-        w.step();
+        sixtieth(&mut w);
         fastest = fastest.max(w.velocity(light).unwrap().0.length());
     }
     assert!(fastest < 5.0, "the light box was flung at {fastest} m/s");
@@ -146,7 +147,7 @@ fn a_light_box_split_from_a_sleeping_tree_under_a_plank_is_not_flung() {
     let joint = super::joint_here(&w, hinge, parent, light, DVec3::new(-0.1, 0.0325, 0.0), DVec3::Z);
     w.add_joint(parent, light, &joint).unwrap();
     for _ in 0..120 {
-        w.step();
+        sixtieth(&mut w);
     }
     assert!(w.is_asleep(light), "the light box did not fall asleep");
     let y = w.pose(light).unwrap().position.y + 0.0325;
@@ -155,12 +156,12 @@ fn a_light_box_split_from_a_sleeping_tree_under_a_plank_is_not_flung() {
     let centre = DVec3::new(0.45, y / 2.0, 0.0) + kn_math::DQuat::from_rotation_z(-tilt) * DVec3::new(0.0, 0.05, 0.0);
     w.add_body(&BodyDesc::dynamic(plank, Material::STEEL, Pose::new(centre, kn_math::DQuat::from_rotation_z(-tilt))))
         .unwrap();
-    w.step();
+    sixtieth(&mut w);
     assert!(w.remove_body(parent));
     let start = w.pose(light).unwrap().position;
     let (mut fastest, mut farthest): (f64, f64) = (0.0, 0.0);
     for _ in 0..30 {
-        w.step();
+        sixtieth(&mut w);
         fastest = fastest.max(w.velocity(light).unwrap().0.length());
         farthest = farthest.max((w.pose(light).unwrap().position - start).length());
     }

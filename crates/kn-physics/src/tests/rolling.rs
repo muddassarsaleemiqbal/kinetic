@@ -1,5 +1,6 @@
 //! A round body rolling on the ground stays on it (the round 8 review's risk 1).
 
+use super::sixtieth;
 use kn_math::DVec3;
 use kn_units::Meters;
 
@@ -7,7 +8,7 @@ use super::ground;
 use crate::{BodyDesc, Material, Pose, Shape, World};
 
 /// A solid steel sphere of radius `r`, or a disc of radius `r` and 0.2 m thick standing on its rim (`wheel`), rolling
-/// without slipping at `speed` along x on level concrete, stepped `steps` at 60 Hz with four substeps: its centre's
+/// without slipping at `speed` along x on level concrete, stepped `steps` sixtieths of a second at the default 240 Hz: its centre's
 /// lowest and highest height, its mean vertical speed over the run, and how much its kinetic plus potential energy
 /// rose from its mean over steps 20 to 29 to its mean over the last ten, as a fraction of the first.
 fn roll(r: f64, speed: f64, steps: u32, wheel: bool) -> (f64, f64, f64, f64) {
@@ -38,7 +39,7 @@ fn roll(r: f64, speed: f64, steps: u32, wheel: bool) -> (f64, f64, f64, f64) {
     let (mut low, mut high, mut energies) = (f64::INFINITY, f64::NEG_INFINITY, Vec::new());
     let start = w.pose(ball).unwrap().position.y;
     for _ in 0..steps {
-        w.step();
+        sixtieth(&mut w);
         let y = w.pose(ball).unwrap().position.y;
         (low, high) = (low.min(y), high.max(y));
         energies.push(energy(&w));
@@ -73,7 +74,7 @@ fn a_rolling_sphere_stays_on_the_ground() {
 
 /// A 1.2 m steel axle bar on two 0.35 m steel wheels hinged to it about z (a three-link general tree), on level
 /// concrete (`slope` 0) or a slope of `slope` rad falling along +x, rolling at `speed` m/s with the matching spin,
-/// stepped `steps` at 60 Hz with four substeps: how far the axle went along the ground, the trapezoid sum of its
+/// stepped `steps` sixtieths of a second at the default 240 Hz: how far the axle went along the ground, the trapezoid sum of its
 /// step-end speeds along it times the step, and the most its kinetic plus potential energy rose from the tenth step on
 /// above its energy there.
 fn axle(speed: f64, slope: f64, steps: u32) -> (f64, f64, f64) {
@@ -119,12 +120,12 @@ fn axle(speed: f64, slope: f64, steps: u32) -> (f64, f64, f64) {
         }
         e
     };
-    let dt = w.settings().step.value();
+    let dt = 1.0 / 60.0;
     let (start, mut settled) = (w.pose(axle).unwrap().position, energy(&w));
     let (mut integral, mut last, mut rise) = (0.0, speed, 0.0_f64);
     // From the tenth step: a start 0.05 mm into the ground is pushed out first.
     for k in 0..steps {
-        w.step();
+        sixtieth(&mut w);
         let v = w.velocity(axle).unwrap().0.dot(along);
         integral += 0.5 * (last + v) * dt;
         last = v;
@@ -166,7 +167,8 @@ fn a_rolling_axle_gains_downhill_only_its_steps_known_error() {
     let spin = 2.0 * 0.5 * wheel * r * r / (r * r);
     let along = 9.806_65 * slope.sin();
     let a_f = along * spin / (mass + spin);
-    let h = World::default().settings().substep_length(4).value();
+    let settings = *World::default().settings();
+    let h = settings.substep_length(settings.substeps).value();
     let expected = mass * along * 0.5 * a_f * h * (50.0 / 60.0);
     assert!(rise < 1.02 * expected, "rolling downhill its energy rose {rise} J, the scheme's own {expected} J");
 }

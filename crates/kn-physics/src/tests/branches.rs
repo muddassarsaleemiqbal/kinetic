@@ -1,6 +1,7 @@
 //! A tree's light branches solved in blocks of their own (`kn-constraint`, `block/branch.rs`) against the exact
 //! solve of the whole tree in one block.
 
+use super::sixtieth;
 use kn_math::{DQuat, DVec3};
 use kn_units::{Meters, Newtons};
 
@@ -57,7 +58,7 @@ fn see_saw(branches: bool) -> Vec<DVec3> {
     bodies.extend(boom(&mut w, beam, -1.9, 0.3));
     bodies.extend(boom(&mut w, beam, 0.3, 0.15));
     for _ in 0..20 {
-        w.step();
+        sixtieth(&mut w);
     }
     bodies.iter().map(|&b| w.pose(b).unwrap().position).collect()
 }
@@ -138,7 +139,7 @@ fn arms_on_a_beam(branches: bool) -> (Vec<DVec3>, f64, f64) {
     let bodies = [beam, hanging, level, column];
     let (mut fastest, mut angle) = (0.0_f64, 0.0);
     for _ in 0..60 {
-        w.step();
+        sixtieth(&mut w);
         if let Some(crate::JointMotion::Turning { angle: a, rate }) = w.joint_motion(on_stop) {
             fastest = fastest.max(rate.value().abs());
             angle = a.value();

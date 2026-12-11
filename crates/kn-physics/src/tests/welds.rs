@@ -1,6 +1,7 @@
 //! A welded lattice: its members are links of one tree, welded by fixed joints, and the welds that close its loops
 //! hold identically (`kn-constraint`, `rows.rs`, `rigidly_joined`).
 
+use super::sixtieth;
 use kn_math::{DQuat, DVec3};
 
 use super::joint_here;
@@ -85,7 +86,7 @@ fn a_welded_lattice_swings_as_one_rigid_body() {
     let tip = |w: &World| w.pose(*members.last().unwrap()).unwrap().position;
     let start = tip(&w);
     for _ in 0..60 {
-        w.step();
+        sixtieth(&mut w);
     }
     assert!((tip(&w) - start).length() > 1.0, "the lattice barely swung");
     for (k, (a, b)) in in_head(&w, head, &members).iter().zip(&before).enumerate() {
@@ -111,7 +112,7 @@ fn a_loop_weld_holds_once_the_weld_beside_it_breaks() {
     let before = rel(&w);
     w.break_joint(first.0);
     for _ in 0..60 {
-        w.step();
+        sixtieth(&mut w);
     }
     assert!((rel(&w).position - before.position).length() < 1e-3, "the batten fell away");
     assert_eq!(w.faults(), 0);
@@ -143,14 +144,14 @@ fn a_loop_weld_made_rigid_by_a_new_weld_carries_nothing() {
     let ac = joint_here(&w, JointKind::Fixed, a, c, DVec3::new(1.2, 1.9, 0.0), DVec3::X);
     let looped = w.add_joint(a, c, &ac).unwrap();
     for _ in 0..60 {
-        w.step();
+        sixtieth(&mut w);
     }
     let carried = w.joint_load(looped).unwrap().force.length();
     assert!(carried > 100.0, "the loop weld carried only {carried} N before");
     let ab = joint_here(&w, JointKind::Fixed, a, b, w.pose(b).unwrap().position, DVec3::X);
     w.add_joint(a, b, &ab).unwrap();
     for _ in 0..60 {
-        w.step();
+        sixtieth(&mut w);
     }
     let load = w.joint_load(looped).unwrap();
     assert!(load.force.length() + load.moment.length() < 1e-9, "the rigid loop weld still reads {load:?}");

@@ -29,7 +29,10 @@ fn a_sharp_impact_is_checked_on_the_step_it_comes() {
         frame_parts(&group, (&specs, &welds, &adjacent), (group.centre, pitch), &mut [usize::MAX; 5]);
     let frame = Frame::new(nodes, &beams).unwrap();
 
-    let mut world = World::new(Settings { step: Seconds::new(1.0 / 240.0), ..Settings::default() });
+    // Four substeps a step, as the test was written: at the core's default one, the impact's load rises over steps
+    // without a 1.25 jump between any two and passes ultimate between the cadence's checks, up to three steps late
+    // (decisions §28; the energy-equivalent impact load, `prevalidate-damage-wear.md` (a), is that case's answer).
+    let mut world = World::new(Settings { step: Seconds::new(1.0 / 240.0), substeps: 4, ..Settings::default() });
     for x in [-0.2, 0.2] {
         let post = BodyDesc::fixed(
             Shape::cuboid(DVec3::new(0.1, 0.9, 0.3)),

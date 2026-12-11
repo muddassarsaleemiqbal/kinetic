@@ -1,6 +1,7 @@
 //! A body's mass given, a body removed, and the loads on a body read: what rigid groups of welded parts need
 //! (issue #56).
 
+use super::sixtieth;
 use kn_math::DVec3;
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms};
 
@@ -18,8 +19,8 @@ fn a_body_given_its_mass_moves_by_it() {
     let cube = Shape::cuboid(DVec3::splat(0.4));
     let b = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::IDENTITY).with_mass(mass)).unwrap();
     let (f, r) = (100.0, 0.4);
-    let steps = 60;
-    for _ in 0..steps {
+    // A force is applied for one step: every step of the second, at the default 240 Hz.
+    for _ in 0..240 {
         let at = w.pose(b).unwrap().position;
         w.apply_force(b, DVec3::X * f, at + DVec3::Y * r);
         w.step();
@@ -49,14 +50,14 @@ fn a_removed_link_lets_what_hung_from_it_fall() {
     hang.anchor_child = DVec3::Y * 0.1;
     w.add_joint(link, bob, &hang).unwrap();
     for _ in 0..30 {
-        w.step();
+        sixtieth(&mut w);
     }
     let y0 = w.pose(bob).unwrap().position.y;
     assert!(w.remove_body(link));
     assert!(w.pose(link).is_none() && w.bodies().all(|b| b != link) && !w.remove_body(link));
     let steps = 30;
     for _ in 0..steps {
-        w.step();
+        sixtieth(&mut w);
     }
     let t = f64::from(steps) / 60.0;
     let fall = y0 - w.pose(bob).unwrap().position.y;
@@ -82,7 +83,7 @@ fn the_loads_on_a_resting_body_add_up_to_its_weight() {
     let bob = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(5.0, 2.5, 0.0)))).unwrap();
     w.add_joint(post, bob, &JointDesc::new(JointKind::Ball, DVec3::Y * -0.25, DVec3::Y * 0.25, DVec3::X)).unwrap();
     for _ in 0..30 {
-        w.step();
+        sixtieth(&mut w);
     }
     assert!(!w.is_asleep(resting) && !w.is_asleep(bob));
     let g = Settings::default().gravity.length();
@@ -108,7 +109,7 @@ fn a_joint_between_two_falling_blocks_carries_nothing() {
     let joint = w.add_joint(a, b, &hinge).unwrap();
     let weight = MassProperties::of(&cube, &Material::STEEL).mass.value() * Settings::default().gravity.length();
     for n in 0..30 {
-        w.step();
+        sixtieth(&mut w);
         let load = w.joint_load(joint).unwrap();
         assert!(load.force.length() < 1e-6 * weight && load.moment.length() < 1e-6 * weight, "step {n}: {load:?}");
     }
@@ -134,7 +135,7 @@ fn a_carts_wheel_hinges_hold_up_its_chassis() {
         hinges.push(w.add_joint(chassis, id, &hinge).unwrap());
     }
     for _ in 0..60 {
-        w.step();
+        sixtieth(&mut w);
     }
     let weight =
         MassProperties::of(&chassis_shape, &Material::STEEL).mass.value() * Settings::default().gravity.length();
@@ -155,7 +156,7 @@ fn a_carts_wheel_hinges_hold_up_its_chassis() {
 #[test]
 fn inputs_that_are_not_finite_are_refused() {
     let mut w = World::new(Settings { step: kn_units::Seconds::new(0.0), substeps: 0, ..Settings::default() });
-    assert_eq!(w.settings().step.value(), 1.0 / 60.0);
+    assert_eq!(w.settings().step.value(), 1.0 / 240.0);
     assert_eq!(w.settings().substeps, 1);
     let shape = Shape::cuboid(DVec3::splat(0.5));
     let mut bad = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, 1.0, 0.0)));
@@ -165,7 +166,7 @@ fn inputs_that_are_not_finite_are_refused() {
     let nan = Pose::at(DVec3::new(f64::NAN, 0.0, 0.0));
     assert_eq!(w.teleport(body, nan, DVec3::ZERO, DVec3::ZERO), Err(crate::TeleportError::NotFinite));
     w.apply_force(body, DVec3::new(f64::INFINITY, 0.0, 0.0), DVec3::ZERO);
-    w.step();
+    sixtieth(&mut w);
     let (v, om) = w.velocity(body).unwrap();
     assert!(v.is_finite() && om.is_finite() && v.x == 0.0, "the force was applied: {v} {om}");
     assert_eq!(w.faults(), 0);
@@ -190,12 +191,12 @@ fn a_drive_that_is_not_a_number_lets_its_joint_go() {
     };
     for _ in 0..30 {
         w.set_joint_drive(joint, push(100.0));
-        w.step();
+        sixtieth(&mut w);
     }
     let speed = w.velocity(b).unwrap().0.x;
     for _ in 0..60 {
         w.set_joint_drive(joint, push(f64::NAN));
-        w.step();
+        sixtieth(&mut w);
     }
     let after = w.velocity(b).unwrap().0.x;
     assert!((after - speed).abs() < 1e-9, "the block went from {speed} to {after} m/s on a NaN drive");
@@ -212,7 +213,7 @@ fn a_sleeping_body_given_a_new_mass_wakes() {
     let cube = Shape::cuboid(DVec3::splat(0.4));
     let b = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(0.0, 0.201, 0.0)))).unwrap();
     for _ in 0..120 {
-        w.step();
+        sixtieth(&mut w);
     }
     assert!(w.is_asleep(b), "the box did not fall asleep");
     let i = KilogramMetersSquared::new(100.0);

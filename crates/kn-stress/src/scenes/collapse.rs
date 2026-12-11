@@ -8,8 +8,9 @@
 //! it is full: welds start to fail near the arms' roots within seconds, and the falling arms, buckets and all, strike
 //! those below. A bucket that reaches the ground rests on it and its rope goes slack. (The load was once a force on
 //! each tip growing for good, and then one cut off below a height: neither a real load, and the first pressed a
-//! fallen tip into the ground with up to 5.8 kN; `docs/decisions.md`, §25 and §26.) The world steps at 60 Hz with
-//! four substeps. Scale `k` sets `k` masts side by side.
+//! fallen tip into the ground with up to 5.8 kN; `docs/decisions.md`, §25 and §26.) The world steps at the core's
+//! default, 240 Hz with one substep, four steps a frame (60 Hz with four substeps until round 12). Scale `k` sets `k`
+//! masts side by side.
 
 use kn_math::DVec3;
 use kn_physics::{
@@ -190,5 +191,5 @@ pub fn scene(k: u32, seed: u64) -> Composite {
         // A missing mast leaves the scene smaller; the bench reports its size.
         let _ = mast(&mut world, &mut rng, f64::from(n) * 16.0, &mut part);
     }
-    Composite::new(Stage::new(world), vec![Box::new(part)], 1)
+    Composite::new(Stage::new(world), vec![Box::new(part)], 4)
 }

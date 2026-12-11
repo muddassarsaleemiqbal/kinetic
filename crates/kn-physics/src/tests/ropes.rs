@@ -2,6 +2,7 @@
 //! stretch, an Atwood machine over a sheave with inertia, a winch hoisting, and a rope slipping over a bar at its
 //! capstan ratio.
 
+use super::sixtieth;
 use kn_math::{DQuat, DVec3};
 use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMeters, Newtons, Seconds};
 
@@ -129,7 +130,7 @@ fn a_rope_stretches_by_its_load_over_its_stiffness() {
     w.add_rope(&desc).unwrap();
     let start = w.pose(load).unwrap().position.y;
     for _ in 0..120 {
-        w.step();
+        sixtieth(&mut w);
     }
     let g = w.settings().g().value();
     let expected = kg * g * 4.0 / EA;
@@ -159,9 +160,9 @@ fn an_atwood_machine_over_a_heavy_sheave_accelerates_as_its_inertia_says() {
     let start = w.pose(heavy).unwrap().position.y;
     let steps = 30;
     for _ in 0..steps {
-        w.step();
+        sixtieth(&mut w);
     }
-    let t = w.settings().step.value() * f64::from(steps);
+    let t = f64::from(steps) / 60.0;
     let g = w.settings().g().value();
     let mass = Material::STEEL.density.value() * core::f64::consts::PI * 0.3 * 0.3 * 0.1;
     let inertia = 0.5 * mass * 0.3 * 0.3;
@@ -207,11 +208,11 @@ fn a_winch_hoists_at_its_drums_radius_times_its_speed() {
         Drive::Torque { torque: NewtonMeters::new(damping), damping: NewtonMeterSecondsPerRadian::new(damping) },
     );
     for _ in 0..60 {
-        w.step();
+        sixtieth(&mut w);
     }
     let (y0, spool0) = (w.pose(hook).unwrap().position.y, w.rope_spooled(rope_id).unwrap().value());
     for _ in 0..60 {
-        w.step();
+        sixtieth(&mut w);
     }
     let rose = w.pose(hook).unwrap().position.y - y0;
     assert!((rose / r - 1.0).abs() < 5e-3, "rose {rose} m in 1 s, expected {r} m");
@@ -237,7 +238,7 @@ fn a_rope_over_a_bar_holds_and_slips_at_its_capstan_ratio() {
         w.add_rope(&desc).unwrap();
         let start = w.pose(heavy).unwrap().position.y;
         for _ in 0..30 {
-            w.step();
+            sixtieth(&mut w);
         }
         (start - w.pose(heavy).unwrap().position.y, w.settings().g().value())
     };
@@ -270,7 +271,7 @@ fn a_rope_slipping_over_two_bars_holds_by_both_their_frictions() {
     w.add_rope(&desc).unwrap();
     let mut heights = Vec::new();
     for k in 1..=30 {
-        w.step();
+        sixtieth(&mut w);
         if k == 12 || k == 21 || k == 30 {
             heights.push(w.pose(heavy).unwrap().position.y);
         }
@@ -319,7 +320,7 @@ fn a_drum_run_out_of_rope_holds_its_hook_by_the_ropes_end() {
     let start = energy(&w);
     let y0 = w.pose(hook).unwrap().position.y;
     for step in 0..240 {
-        w.step();
+        sixtieth(&mut w);
         let e = energy(&w);
         assert!(e <= start + 1.0, "step {step}: gained {} J", e - start);
     }

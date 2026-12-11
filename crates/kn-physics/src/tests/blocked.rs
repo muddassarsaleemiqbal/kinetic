@@ -1,5 +1,6 @@
 //! A contact along a direction a joint blocks moves nothing (the round 11b review, finding 3).
 
+use super::sixtieth;
 use kn_math::{DMat3, DQuat, DVec3};
 
 use super::joint_here;
@@ -50,7 +51,7 @@ fn lever(a: DVec3) -> f64 {
     w.add_body(&BodyDesc::fixed(plate, Material::STEEL, Pose::new(plate_at, turn))).unwrap();
     let mut fastest = 0.0_f64;
     for _ in 0..10 {
-        w.step();
+        sixtieth(&mut w);
         let Some(JointMotion::Turning { rate, .. }) = w.joint_motion(hinge) else { return f64::INFINITY };
         fastest = fastest.max(rate.value().abs());
     }

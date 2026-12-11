@@ -1,6 +1,7 @@
 //! A shaft spinning on its own axis does not split the world's steps (`world/step.rs`, `turning`; `kn-articulation`,
 //! `Link::spins_on_its_axis`).
 
+use super::sixtieth;
 use kn_math::{DQuat, DVec3};
 use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMeters};
 
@@ -9,7 +10,7 @@ use crate::{BodyDesc, Drive, JointKind, Material, Pose, Settings, Shape, World};
 
 /// A 1 t steel frame hung as a pendulum from a fixed post, and on it, on a hinge about world z, a steel `shape`
 /// placed `offset` from its hinge (in its own axes, its x along the hinge), driven by 5 N·m, at `height`. Stepped 1 s
-/// at 60 Hz with 4 substeps; the most substeps a step took and the shaft's own spin about z, rad/s.
+/// at the default 240 Hz with one substep; the most substeps a step took and the shaft's own spin about z, rad/s.
 fn spun(shape: Shape, offset: DVec3, height: f64) -> (usize, f64) {
     let mut w = World::new(Settings::default());
     ground(&mut w);
@@ -28,7 +29,7 @@ fn spun(shape: Shape, offset: DVec3, height: f64) -> (usize, f64) {
     let shaft = w.add_joint(frame, rotor, &d).unwrap();
     let torque = Drive::Torque { torque: NewtonMeters::new(5.0), damping: NewtonMeterSecondsPerRadian::new(0.0) };
     let mut most = 0;
-    for _ in 0..60 {
+    for _ in 0..240 {
         w.set_joint_drive(shaft, torque);
         w.step();
         most = most.max(w.substeps_last());
@@ -37,30 +38,30 @@ fn spun(shape: Shape, offset: DVec3, height: f64) -> (usize, f64) {
 }
 
 /// A rotor 0.1 m across and 0.2 m long on its own axis, driven by 5 N·m for 1 s, spins up to `τ t / I` (`I = m r² /
-/// 2`, 12.3 kg: 0.0154 kg·m², 324 rad/s) within 1e-6 while its frame swings, and the world keeps its 4 substeps a
-/// step, though a joint turning that fast once split them 6 ways. The same rotor touching the ground on its rim keeps
+/// 2`, 12.3 kg: 0.0154 kg·m², 324 rad/s) within 1e-6 while its frame swings, and the world keeps its one substep a
+/// step, though a joint turning that fast once split them. The same rotor touching the ground on its rim keeps
 /// them too: its rim meets the ground where the normal through its axle does, whatever its angle (spike W). A bar
 /// turning about one end at the same speed still splits them: its turn enters its frame's dynamics.
 #[test]
 fn a_rotor_spinning_on_its_axis_does_not_split_the_steps() {
     let rotor = Shape::Cylinder { half_length: Meters::new(0.1), radius: Meters::new(0.05) };
     let (most, spin) = spun(rotor, DVec3::ZERO, 1.0);
-    assert_eq!(most, 4, "split to {most} substeps");
+    assert_eq!(most, 1, "split to {most} substeps");
     let m = core::f64::consts::PI * 0.05 * 0.05 * 0.2 * Material::STEEL.density.value();
     let expected = 5.0 / (0.5 * m * 0.05 * 0.05);
     assert!((spin / expected - 1.0).abs() < 1e-6, "{spin} rad/s, expected {expected}");
     let (touching, _) = spun(rotor, DVec3::ZERO, 0.049);
-    assert_eq!(touching, 4, "touching the ground on its rim: {touching} substeps");
+    assert_eq!(touching, 1, "touching the ground on its rim: {touching} substeps");
     let bar = Shape::cuboid(DVec3::new(0.04, 0.04, 0.2));
     let (bar, _) = spun(bar, DVec3::new(0.0, 0.0, 0.1), 1.0);
-    assert!(bar > 4, "a bar turning about its end: {bar} substeps");
+    assert!(bar > 1, "a bar turning about its end: {bar} substeps");
 }
 
 /// A free gyroscope precesses at `m g ℓ / (I_s ω)` (the fast top; Young and Freedman, *University Physics*, section
 /// 10.7; Goldstein, *Classical Mechanics*, 3rd ed., section 5.7): a 10 kg steel-density disc 0.15 m in radius,
 /// spinning at 400 rad/s on its axle in a gimbal (yaw about the vertical, then pitch about the horizontal, each gimbal
 /// 0.5 kg with its centre on its pivot), its centre 25 mm out from the pitch pivot along its axle and raised 0.1 rad,
-/// released from rest in yaw. Over 2 s at 60 Hz with four substeps its yaw advances at the rate 0.0545 rad/s within
+/// released from rest in yaw. Over 2 s at the default 240 Hz its yaw advances at the rate 0.0545 rad/s within
 /// 0.5 % (the nutation it starts with lags it by about `Ω / ν`, under 0.01 %), and its energy never rises above its
 /// start's by more than 1e-6 of it. The rotor is a spinning leaf: its angle splits no step, and its wobble on the
 /// pitch gimbal bounds the free motion's step (spike W measured 0.00075 % and no gain at all).
@@ -114,7 +115,7 @@ fn a_free_gyroscope_precesses_at_m_g_l_over_i_omega() {
     let e0 = energy(&w);
     let mut rise: f64 = 0.0;
     for _ in 0..120 {
-        w.step();
+        sixtieth(&mut w);
         rise = rise.max(energy(&w) - e0);
     }
     let Some(crate::JointMotion::Turning { angle, .. }) = w.joint_motion(yaw_joint) else { panic!("no yaw") };
@@ -144,7 +145,7 @@ fn a_spinning_hinge_does_not_pass_its_stop() {
     let joint = w.add_joint(post, disc, &d).unwrap();
     let mut most: f64 = 0.0;
     for _ in 0..60 {
-        w.step();
+        sixtieth(&mut w);
         let Some(crate::JointMotion::Turning { angle, .. }) = w.joint_motion(joint) else { panic!("no hinge") };
         most = most.max(angle.value().abs());
     }

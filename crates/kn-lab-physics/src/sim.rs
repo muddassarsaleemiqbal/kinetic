@@ -11,9 +11,9 @@ use super::demos::Readouts;
 use super::look::{Look, Looks, Visual};
 use kn_shell::OverlayLines;
 
-/// The most steps one frame may run to catch up; past that the lab runs slower than real time rather than
-/// falling ever further behind.
-const MAX_CATCH_UP: u32 = 4;
+/// The most steps one frame may run to catch up, a fifteenth of a second at the core's 240 Hz (four steps at its old 60
+/// Hz); past that the lab runs slower than real time rather than falling ever further behind.
+const MAX_CATCH_UP: u32 = 16;
 /// The wall time (ms) a frame's steps may take before it stops stepping and the lab runs slower than real time: a
 /// frame at 30 fps has 33 ms, and drawing takes the rest. Catching up four steps of a settling 10,000-crate pile
 /// after its spawn frame made one frame of 70 ms, which left the next ones behind in turn.
