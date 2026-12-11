@@ -19,6 +19,8 @@ pub struct Fuse {
     /// Time since the current last rose past its law's operating multiple.
     over: Seconds,
     blew_after: Option<Seconds>,
+    /// The step its law's decay was found for, and the decay ([`InverseTime::decay`]): an `exp` a step otherwise.
+    decay: (Seconds, f64),
 }
 
 impl Fuse {
@@ -35,6 +37,7 @@ impl Fuse {
             current: Amps::ZERO,
             over: Seconds::ZERO,
             blew_after: None,
+            decay: (Seconds::ZERO, 1.0),
         }
     }
 
@@ -104,7 +107,10 @@ impl Element<f64> for Fuse {
         }
         let multiple = self.current / self.rating;
         self.over = if multiple.abs() > self.law.k { self.over + ctx.dt } else { Seconds::ZERO };
-        if self.law.step(&mut self.theta, multiple, ctx.dt) {
+        if self.decay.0 != ctx.dt {
+            self.decay = (ctx.dt, self.law.decay(ctx.dt));
+        }
+        if self.law.advance(&mut self.theta, multiple, self.decay.1) {
             self.blown = true;
             self.blew_after = Some(self.over);
         }
