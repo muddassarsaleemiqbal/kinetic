@@ -198,31 +198,10 @@ impl<S: Scalar> Lu<S> {
         for i in 0..self.len() {
             let (s, e) = self.range(i);
             let d = self.diag.get(i).copied().unwrap_or(s);
-            let (Some(cols), Some(row)) = (self.cols.get(s..e), self.factors.get(s..e)) else { continue };
-            for (&c, &v) in cols.iter().zip(row) {
-                if let Some(x) = w.get_mut(c) {
-                    *x = v;
-                }
-            }
-            for &k in self.cols.get(s..d).unwrap_or(&[]) {
-                let l = w.get(k).copied().unwrap_or(S::ZERO) * self.inverse.get(k).copied().unwrap_or(S::ZERO);
-                if let Some(x) = w.get_mut(k) {
-                    *x = l;
-                }
-                let (_, e_k) = self.range(k);
-                let upper = self.diag.get(k).map_or(e_k, |&d_k| d_k + 1)..e_k;
-                let (Some(cols_k), Some(u_k)) = (self.cols.get(upper.clone()), self.factors.get(upper)) else {
-                    continue;
-                };
-                for (&j, &u) in cols_k.iter().zip(u_k) {
-                    if let Some(x) = w.get_mut(j) {
-                        *x -= l * u;
-                    }
-                }
-            }
-            let (Some(cols), Some(row)) = (self.cols.get(s..e), self.factors.get_mut(s..e)) else { continue };
-            for (&c, x) in cols.iter().zip(row) {
-                *x = w.get(c).copied().unwrap_or(S::ZERO);
+            // A row with nothing left of its diagonal eliminates nothing: it is its own factor already, and only its
+            // pivot is needed. A hydraulic rig's chains of hoses are mostly such rows.
+            if s < d {
+                self.eliminate_row(w, (s, d, e));
             }
             let pivot = self.factors.get(d).copied().unwrap_or(S::ZERO);
             if pivot.magnitude() == 0.0 || !pivot.finite() {
@@ -233,6 +212,35 @@ impl<S: Scalar> Lu<S> {
             }
         }
         Ok(())
+    }
+
+    /// Row `(start, diagonal, end)`'s elimination by the rows before it, through the work vector `w`.
+    fn eliminate_row(&mut self, w: &mut [S], (s, d, e): (usize, usize, usize)) {
+        let (Some(cols), Some(row)) = (self.cols.get(s..e), self.factors.get(s..e)) else { return };
+        for (&c, &v) in cols.iter().zip(row) {
+            if let Some(x) = w.get_mut(c) {
+                *x = v;
+            }
+        }
+        for &k in self.cols.get(s..d).unwrap_or(&[]) {
+            let l = w.get(k).copied().unwrap_or(S::ZERO) * self.inverse.get(k).copied().unwrap_or(S::ZERO);
+            if let Some(x) = w.get_mut(k) {
+                *x = l;
+            }
+            let (_, e_k) = self.range(k);
+            let upper = self.diag.get(k).map_or(e_k, |&d_k| d_k + 1)..e_k;
+            let (Some(cols_k), Some(u_k)) = (self.cols.get(upper.clone()), self.factors.get(upper)) else { continue };
+            for (&j, &u) in cols_k.iter().zip(u_k) {
+                if let Some(x) = w.get_mut(j) {
+                    *x -= l * u;
+                }
+            }
+        }
+        if let (Some(cols), Some(row)) = (self.cols.get(s..e), self.factors.get_mut(s..e)) {
+            for (&c, x) in cols.iter().zip(row) {
+                *x = w.get(c).copied().unwrap_or(S::ZERO);
+            }
+        }
     }
 
     /// Solves `A x = b` with the last factorisation; `b` (original order) is replaced by `x`.
