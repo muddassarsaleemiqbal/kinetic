@@ -31,6 +31,14 @@ core by construction:
   and engine fault comes from real forces, real material strengths, real wear physics and real placed parts.
 - **Sustained load, flexibility and fatigue everywhere:** Joints and welded frames yield and fail under sustained load,
   twist/deflect visibly, buckle under compression, and accumulate fatigue on **every** member and weld (not only welds).
+  *Not yet designed:* rigid groups do not deflect and the reduced core has no flexible bodies. The design adds (a) a
+  quasi-static **rendered deflection** of each welded group from its frame displacements $\mathbf{u}$ (an influence
+  table for displacements at the render nodes), and (b) the group's **modal response** (1–3 modes,
+  `damage-wear-structure.md` §7.2) for dynamics and fatigue. Long articulated members (crane booms, jibs, excavator
+  arms) need a floating-frame flexible body with a few modes (Shabana, *Dynamics of Multibody Systems*, 4th ed., 2013):
+  either it is designed in Phase 1g, or `fidelity.md`'s "twist and deflect visibly" is narrowed to the rendered
+  quasi-static bend. Boom fatigue under hoisting (EN 13001's dynamic factor $\varphi_2 \approx 1.1\text{–}1.4$, value
+  reproduced from memory: verify against EN 13001-2) depends on it.
 - **Soft-body deformation & real holes:** Body panels and frames dent, crease and tear by their real material and
   thickness; collision shapes dent with the drawn mesh; holes are sized by the real impact force and material; full
   vertex deformation runs near the player (LOD0) while farther vehicles keep exact rigid breakage and energy absorption.
@@ -52,9 +60,9 @@ therefore runs four deterministic cadences driven strictly by integer `step_inde
 | Cadence | What executes | Why this rate |
 | --- | --- | --- |
 | **240 Hz** (every physics step) | (a) Articulated tree & loop joint fracture + plastic hinge check; (b) `ExternalRow::Crush` plastic force cap & energy accumulation on active contacts; (c) High-impact `Frame` wake promotion; (d) Lightweight `f64` wear/cycle/peak-envelope accumulators (`< 5 ns/part`) | Captures exact crash impulses, shock fracture, and contact energy conservation with zero missed spikes |
-| **60 Hz** (`step % 4 == 0`) | (a) Awake rigid-group `kn-structure::Frame` solves (8-wide SIMD) using the 4-step peak/mean `BodyLoad` envelope; (b) Streaming 4-point ASTM E1049 rainflow ingestion (30 Hz low-passed); (c) Hitch-free incremental group re-splitting (capped at `4 ms` refactor budget/frame); (d) LOD0 `DeformCage` plastic projection, collision update & dirty-vertex publish; (e) Glazing fracture & secondary geometry overlap (pinched hoses/cables, radiator punctures); (f) Active `kn-fire` HRR & `kn-net-heat` injection | Aligns 1:1 with rendered frames; eliminates 75% of redundant static frame solves while remaining visually instant |
-| **1 Hz** (`step % 240 == 0`) | `kn-wear` state commits: brake pad/disc thickness & DTV, DOT moisture/boil check, clutch bite shift, ISO 281 bearing life & clearance knock, hose/seal Arrhenius ageing → `kn-net-fluid` orifice updates, ISO 16889/5011 filter clogging & bypass, oil oxidation/soot/ISO 4406, bucket-tooth blunting (`terrain.md`), IEC 60085 insulation $R_{\text{ins}}$, Holm contact resistance; `kn-fault` symptom registry update | Wear rates change negligibly over 1 second; keeps `100,000`-part wear cost under `0.2 ms` amortized |
-| **0.01 Hz** (`step % 24000 == 0`) & **Time Skip** | `kn-corrosion` ISO 9223/9224 wall thinning, finish chipping/zinc depletion, seized fastener torque, dirt/soot/UV surface weathering, plus closed-form `advance_calendar(dt_secs, env_summary)` (`damage-wear-wear-faults.md` §7) for multi-day/year player sleep & accelerated-time stress runs | Exact closed-form analytical power-law/Arrhenius integration; `< 0.05 ms` live, `< 1 ms` for a 1-year skip |
+| **60 Hz** (`step % 4 == 0`) | (a) Awake rigid-group fracture checks through influence tables + triangle screen, on physical loads (energy-equivalent impact loads and the group's modal response; never one step's λ/h; `damage-wear-structure.md` §7.2); (b) recording each group's mode coefficients for fatigue, evaluated off the critical path and committed every 240 steps; (c) event-to-event breaking by Woodbury under a deterministic work-unit cap, background refactors taken up at a fixed step; (d) LOD0 `DeformCage` plastic projection, collision update & dirty-vertex publish; (e) Glazing fracture & secondary geometry overlap (pinched hoses/cables, radiator punctures); (f) Active `kn-fire` HRR & `kn-net-heat` injection | Aligns 1:1 with rendered frames; eliminates 75% of redundant static frame solves while remaining visually instant |
+| **1 Hz** (`step % 240 == 0`) | `kn-wear` state commits: brake pad/disc thickness & DTV, DOT moisture/boil check, clutch bite shift, ISO 281 bearing life & clearance knock, hose/seal Arrhenius ageing → `kn-net-fluid` orifice updates, ISO 16889/5011 filter clogging & bypass, oil oxidation/soot/ISO 4406, bucket-tooth blunting (`terrain.md`), IEC 60085 insulation $R_{\text{ins}}$, Holm contact resistance; `kn-fault` symptom registry update | Wear rates change negligibly over 1 second. The commit is spread over 60 frames by `item_id mod 60` (about 0.01 ms a frame), and idle parts (parked, unloaded, asleep) skip the 240 Hz accumulators; 15,000 active items still cost about 0.3 ms a frame (estimate), so the `0.2 ms` figure holds only with idle parts skipped |
+| **0.01 Hz** (`step % 24000 == 0`) & **Time Skip** | `kn-corrosion` ISO 9223/9224 wall thinning, finish chipping/zinc depletion, seized fastener torque, dirt/soot/UV surface weathering, plus closed-form `advance_calendar(dt_secs, env_segments)` over `(duration, rate)` segments (`damage-wear-wear-faults.md` §5.3) for multi-day/year player sleep & accelerated-time stress runs | Exact closed-form analytical power-law/Arrhenius integration; `< 0.05 ms` live, `< 1 ms` for a 1-year skip |
 
 ### 2.2 Physics-agnostic solver hooks (`kn-physics` and `kn-net-*` stay clean)
 
@@ -188,19 +196,26 @@ measured in release mode on the Apple M4 Mac mini (10 cores, 16 GB RAM, 60 fps =
 ### 5.2 Per-frame CPU budgets (at 1×), 1×–8× scaling and peak memory
 
 Times are **per rendered 60 fps frame** (4 × 240 Hz steps + 1 × 60 Hz damage/structure step + amortized 1 Hz wear).
+The bold figures are the design's targets. Where the pre-validation priced them from the core's measured numbers,
+its **estimates** are given beside them (`docs/research/prevalidate-damage-wear.md` §1.8); none is measured yet.
+Scene I's weld checks alone are estimated at 0.6–1.8 ms with influence tables (8.4 ms measured today), most of the
+physics core's share in `consistency.md` §3.1, so fatigue must be deferred off the frame for scene I to fit.
 
 | Scene | Damage+Wear Avg (1×) | Damage+Wear Worst (1×) | Total Sim Avg / Worst (1×) | Peak D+W RAM (1×) | Peak Total Process RAM (1×) | Scaling 2× (D+W) | Scaling 4× (D+W) | Scaling 8× (D+W) | Linear ratio `8×/1×` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **DW1 — 100k-Part Collapse** | **≤ 3.5 ms** | **≤ 7.5 ms** (refactor cap ≤ 4 ms; frame ≤ 33 ms peak cascade, ≤ 16.7 ms single break) | ≤ 7.5 / 14.5 ms | ≤ 72 MB | ≤ 380 MB | ≤ 7.2 ms | ≤ 14.8 ms | ≤ 30.5 ms | ≤ 8.7× |
-| **DW2 — 100-Vehicle Pile-Up** | **≤ 2.8 ms** | **≤ 6.0 ms** | ≤ 7.8 / 12.5 ms | ≤ 24 MB | ≤ 310 MB | ≤ 5.8 ms | ≤ 11.8 ms | ≤ 24.5 ms | ≤ 8.8× |
-| **DW3 — Crane Year Fatigue (Accel.)** | **≤ 1.2 ms** (1 yr batch `< 12 s` headless) | **≤ 2.2 ms** (1-yr time skip `< 1.0 ms`) | ≤ 4.5 / 7.5 ms | ≤ 18 MB | ≤ 160 MB | ≤ 2.5 ms | ≤ 5.1 ms | ≤ 10.4 ms | ≤ 8.7× |
+| **DW1 — 100k-Part Collapse** | **≤ 3.5 ms** | **≤ 8 ms (estimate)**, only with a work-unit cap of ~2–3 chassis-size or ~30–60 100-node breaks a frame; one chassis-size break costs 1.2–2.5 ms wall (estimate) | ≤ 7.5 / 14.5 ms | **0.15–1.0 GB (estimate)** unless groups are capped or substructured over ~300 nodes; target ≤ 72 MB needs both | ≤ 380 MB | ≤ 7.2 ms | ≤ 14.8 ms | ≤ 30.5 ms | ≤ 8.7× |
+| **DW2 — 100-Vehicle Pile-Up** | **≤ 2.8 ms** (estimate ~1–3 all at LOD0; ~0.5–1.5 with LOD) | **≤ 6.0 ms** (estimate 4–8 all at LOD0; 3–5 with LOD) | ≤ 7.8 / 12.5 ms | ≤ 24 MB | ≤ 310 MB | ≤ 5.8 ms | ≤ 11.8 ms | ≤ 24.5 ms | ≤ 8.8× |
+| **DW3 — Crane Year Fatigue (Accel.)** | **≤ 1.2 ms** (1 yr batch `< 12 s` headless **by duty-rate extrapolation**, $\Delta D = \dot{D}_{\text{duty}} \Delta t$, not by simulation: a year at 240 Hz is 7.6e9 steps; tolerance for non-repeating duty to be stated with the bench) | **≤ 2.2 ms** (1-yr time skip `< 1.0 ms`) | ≤ 4.5 / 7.5 ms | ≤ 18 MB | ≤ 160 MB | ≤ 2.5 ms | ≤ 5.1 ms | ≤ 10.4 ms | ≤ 8.7× |
 | **DW4 — 100-Vehicle Wear & Leaks** | **≤ 0.8 ms** | **≤ 1.8 ms** | ≤ 7.2 / 11.2 ms | ≤ 14 MB | ≤ 290 MB | ≤ 1.7 ms | ≤ 3.5 ms | ≤ 7.2 ms | ≤ 9.0× |
 | **DW5 — Fire & Softening** | **≤ 0.6 ms** | **≤ 1.5 ms** | ≤ 3.5 / 6.5 ms | ≤ 8 MB | ≤ 110 MB | ≤ 1.3 ms | ≤ 2.7 ms | ≤ 5.5 ms | ≤ 9.2× |
 | **DW6 — Everything-at-Once** | **≤ 3.8 ms** | **≤ 7.0 ms** | **≤ 8.0 / 12.0 ms** (no frame > 16.7 ms steady) | **≤ 64 MB** | **≤ 480 MB** | ≤ 7.8 ms | ≤ 16.0 ms | ≤ 33.0 ms | ≤ 8.7× |
 
 **Memory safety against the 16 GB machine / 6 GB cap (`PLAN.md` §3.1, `decisions.md` §17):**
 - Peak RAM of all damage-and-wear crates combined (`kn-structure` LU + `kn-fatigue` + `kn-impact` cages + `kn-wear` +
-  `kn-corrosion` + `kn-fire`) stays **≤ 72 MB** even during a 100,000-part collapse (DW1 at 1×) and **≤ 580 MB** at 8×,
+  `kn-corrosion` + `kn-fire`) targets **≤ 72 MB** during a 100,000-part collapse (DW1 at 1×) and **≤ 580 MB** at 8×.
+  Factors cost **9.4 KB a plate-like node** (scene I measured), not 1.2 KB, so unique welded groups would need
+  0.1–0.9 GB for 100,000 nodes (estimate); the target holds only with groups capped or substructured over ~300 nodes
+  and full influence tables kept only for shared shapes (`damage-wear-structure.md` §7.1). With that,
   keeping total process memory (including full physics, networks, terrain and Bevy renderer) **well under 2.5 GB**
   (> 3.5 GB headroom below the 6 GB ceiling).
 - As in `decisions.md` §17, `kn-stress` enforces the strict 6 GB process memory guard across all `×1..×8` sweeps and
@@ -232,14 +247,14 @@ Every damage and wear crate obeys `PLAN.md` §17.4 (`decisions.md` §17):
 
 ## 7. Master validation summary and stated-accuracy table
 
-### 7.1 Validation suite (`30` cases: `27` CI + `3` Gate)
+### 7.1 Validation suite (`39` cases: `35` CI + `4` Gate)
 
-- **Structural failure, joints, welds & fatigue (`STR-01`–`STR-10`, 9 CI + 1 Gate):** Defined in
+- **Structural failure, joints, welds & fatigue (`STR-01`–`STR-16`, 14 CI + 2 Gate):** Defined in
   [`damage-wear-structure.md` §8.1](damage-wear-structure.md#81-validation-table).
-- **Impacts, crashes, glazing & fire (`IMP-01`–`IMP-07`, 6 CI + 1 Gate):** Defined in
-  [`damage-wear-impacts.md` §8.2](damage-wear-impacts.md#82-validation-table-imp-01-to-imp-07).
-- **Wear, corrosion, faults & workshop repair (`WR-01`–`WR-13`, 12 CI + 1 Gate):** Defined in
-  [`damage-wear-wear-faults.md` §5.2](damage-wear-wear-faults.md#52-validation-table-wr-01-to-wr-13).
+- **Impacts, crashes, glazing & fire (`IMP-01`–`IMP-08`, 7 CI + 1 Gate):** Defined in
+  [`damage-wear-impacts.md` §8.2](damage-wear-impacts.md#82-validation-table-imp-01-to-imp-08).
+- **Wear, corrosion, faults & workshop repair (`WR-01`–`WR-15`, 14 CI + 1 Gate):** Defined in
+  [`damage-wear-wear-faults.md` §5.2](damage-wear-wear-faults.md#52-validation-table-wr-01-to-wr-15).
 
 **Permissive offline reference tools (never shipped, zero GPL):** SciPy/NumPy (BSD-3-Clause) for analytical verification
 of EN 1993-1-1/1-8/1-9 equations, ASTM E1049 rainflow, Abramowicz–Jones crush, ISO 281 $a_{\text{ISO}}$, and ISO 9224
@@ -251,10 +266,10 @@ curves. GPL tools (CalculiX, Code_Aster, etc.) are strictly excluded.
 | --- | --- | --- | --- | --- |
 | **Member stress, plasticity & buckling** (`kn-structure`) | Axial, biaxial bending, shear, warping torsion, Orbison/EC3 plastic hinges, Euler/Johnson & EN 1993-1-1 column/LTB/local buckling, cylinder rod buckling | 3D solid stress-concentration FEM around arbitrary fillets, cyclic Bauschinger softening beyond bilinear kinematic hardening | Linear beam stress & Euler/EC3 buckling: **±0.5 %**; plastic hinge collapse load: **±2–5 %** | `STR-01`–`STR-03`, `STR-08`–`STR-10` |
 | **Bolts, welds & pins** (`kn-structure`) | VDI 2230 preload & load factor, friction slip, Junker loosening, EN 1993-1-8 shear/bearing/weld throat, Al HAZ softening, spot-weld peel/shear, ASME BTH-1 lugs | 3D thread-root elastoplastic contact, hydrogen embrittlement delayed fracture | Torque–preload, slip & weld throat strength: **±1 %** vs VDI 2230 / EN 1993-1-8 | `STR-04`, `STR-05` |
-| **Fatigue** (`kn-fatigue`) | EN 1993-1-9 / 1999-1-3 S–N curves, Goodman mean stress, Palmgren–Miner sum, exact streaming ASTM E1049 4-point rainflow, macro-crack softening | Non-proportional multiaxial critical-plane rainflow, 3D Paris crack-front LEFM stress intensity factors | Rainflow cycle count: **exact** vs ASTM E1049; Miner life vs S–N spec: **±0.5 %** (real scatter ±3× noted in manual) | `STR-06`, `STR-07`, `STR-10` |
+| **Fatigue** (`kn-fatigue`) | EN 1993-1-9 / 1999-1-3 S–N curves, Goodman mean stress, Palmgren–Miner sum, exact streaming ASTM E1049 4-point rainflow, macro-crack softening | Non-proportional multiaxial critical-plane rainflow, 3D Paris crack-front LEFM stress intensity factors | Rainflow cycle count: **exact** vs ASTM E1049 until the 32-slot stack flushes (~1e-5 damage error measured in research); Miner life vs S–N spec: **±0.5 %** (real scatter ±3× noted in manual) | `STR-06`, `STR-07`, `STR-10` |
 | **Impacts, crush & glazing** (`kn-impact`) | Abramowicz–Jones axial tube folding, Cowper–Symonds rate effect, yield-line + membrane panel denting, shear-plug holes, co-deforming LOD0 colliders, ECE R43 toughened/laminated glass | Explicit microsecond 3D shell-buckling wave propagation, exact airbag/occupant biomechanics | Axial tube crush force: **±10–15 %** vs drop tests (exact `1 %` vs Abramowicz–Jones); crash energy conservation: **±1 %** | `IMP-01`–`IMP-06` |
 | **Fire** (`kn-fire`) | Fuel/oxygen/ignition triangle, Babrauskas pool HRR, convective/radiative spread, EN 1993-1-2 steel softening, powder/CO₂/foam suppression | 3D CFD buoyant flame turbulence & flashover enclosure radiation view-factors | Pool HRR & EN 1993-1-2 strength retention: **±5 %** (spread rate qualitative/engineering-order) | `IMP-07` |
-| **Wear & corrosion** (`kn-wear`, `kn-corrosion`) | Temperature-dependent Archard brakes/clutches, FMVSS 116 fluid boiling, ISO 281 $L_{10m}$ bearings, ISO 16889/5011 filters, oil oxidation/ISO 4406, Rabinowicz teeth, IEC 60085 insulation, Holm arc erosion, ISO 9223/9224 corrosion | Microscopic tribofilm chemistry, stochastic outlier manufacturing defects | Analytical ISO 281 / IEC 60085 / ISO 9224 / Archard laws: **±1 %** (real-world field scatter noted honestly) | `WR-01`–`WR-13` |
+| **Wear & corrosion** (`kn-wear`, `kn-corrosion`) | Temperature-dependent Archard brakes/clutches, FMVSS 116 fluid boiling, ISO 281 $L_{10m}$ bearings, ISO 16889/5011 filters, oil oxidation/ISO 4406, Rabinowicz teeth, IEC 60085 insulation, Holm arc erosion, ISO 9223/9224 corrosion | Microscopic tribofilm chemistry, stochastic outlier manufacturing defects | Analytical ISO 281 / IEC 60085 / ISO 9224 / Archard laws: **±1 %** (real-world field scatter noted honestly) | `WR-01`–`WR-15` |
 
 ---
 
@@ -335,10 +350,11 @@ Each sub-step lands with its CI validation cases green and zero open bugs before
 
 | Step | Crates & hooks | Exit criteria |
 | --- | --- | --- |
-| **1g.1 — Structure, joints, buckling & hitch-free re-split** | `kn-structure` extensions, `World::set_joint_rest_offset` / `set_joint_clearance` | `STR-01..05`, `STR-08..09` green; Scene I 100k-part break re-splits `< 0.5 ms` with exact momentum/mass conservation |
-| **1g.2 — Fatigue & accelerated time** | `kn-fatigue` (S–N, Goodman, ASTM E1049 streaming rainflow, crack growth) | `STR-06..07`, `STR-10` green; 1-year crane fatigue bench deterministic 1 vs 10 threads `< 12 s` headless |
-| **1g.3 — Impacts, crush, `DeformCage`, glazing & fire** | `kn-impact`, `kn-fire`, `ExternalRow::Crush`, `update_sub_collider` | `IMP-01..07` green; 56 km/h rigid barrier crash conserves energy `< 1%`, co-deforms collider, punctures radiator & blows fuse |
-| **1g.4 — Wear, corrosion, faults & workshop repair** | `kn-wear`, `kn-corrosion`, `kn-fault`, `kn-couple-damage` | `WR-01..13` green; time-skip parity `< 0.1%`; zero hidden health bars; Quick Service leaves unrelated crash dents intact |
+| **1g.0 — Valid loads first (#59)** | spawn at rest (static pre-solve), energy-equivalent impact load, group modal response | `STR-13` (step and substep independence) and `STR-16` green. Nothing may break until this passes |
+| **1g.1 — Structure, joints, buckling & hitch-free re-split** | `kn-structure` extensions (weld seam model; event-to-event breaking and Woodbury; influence tables and triangle screen; plastic hinges by Woodbury), `World::set_joint_rest_offset` / `set_joint_clearance` | `STR-01..05`, `STR-08..09`, `STR-11..12`, `STR-14..15` green; Scene I 100k-part break: the topological and mass split `< 0.5 ms` with exact momentum/mass conservation; stresses valid at the next check by Woodbury (≤ 2.5 ms, estimate); no group left unchecked while its refactor runs; checks ≤ 1.8 ms a frame |
+| **1g.2 — Fatigue & accelerated time** | `kn-fatigue` (S–N, Goodman, ASTM E1049 streaming rainflow with `f64` Miner sum, deferred modal evaluation, crack growth) | `STR-06..07`, `STR-10` green; 1-year crane fatigue bench deterministic 1 vs 10 threads `< 12 s` headless (duty-rate extrapolation) |
+| **1g.3 — Impacts, crush, `DeformCage`, glazing & fire** | restitution pass first (`docs/research/contact-model.md` §1), then `kn-impact`, `kn-fire`, `ExternalRow::Crush`, `update_sub_collider` | `IMP-01..08` green; 56 km/h rigid barrier crash conserves energy `< 1%`, co-deforms collider, punctures radiator & blows fuse |
+| **1g.4 — Wear, corrosion, faults & workshop repair** | `kn-wear`, `kn-corrosion`, `kn-fault`, `kn-couple-damage` | `WR-01..15` green; time-skip parity `< 0.1%` (segment form); zero hidden health bars; Quick Service leaves unrelated crash dents intact |
 | **1g.5 — Lab, monster scenes & stress gate** | `kn-lab-damage`, `kn-stress` scenes DW1–DW6 | DW1–DW6 meet 1× budgets & linear 8× scaling under 6 GB RAM; 1-vs-10-thread & save/restore hashes bit-identical; 4-hour DW6 soak clean; agent player passes all 6 lab benches |
 
 ---
@@ -355,8 +371,12 @@ Each sub-step lands with its CI validation cases green and zero open bugs before
    triangle and break narrow-phase normals. *Mitigation:* Clamp inward vertex motion against the backing frame envelope
    minus `2 t`, validate positive triangle area before updating `kn-geom`, and tear triangles cleanly past $\varepsilon_f$.
 3. **High-frequency contact jitter contaminating fatigue:** Micro-chatter on sleeping/resting tires or tracks could
-   inject millions of tiny fake fatigue cycles. *Mitigation:* 30 Hz low-pass filter on frame/joint stress before rainflow
-   ingestion plus hysteresis deadband at `0.25 · Δσ_L`.
+   inject millions of tiny fake fatigue cycles. *Mitigation:* the group's modal response on frame/joint loads before
+   rainflow ingestion (filters chatter physically and keeps first-mode resonance) plus hysteresis deadband at
+   `0.25 · Δσ_L`.
+5. **Step-dependent loads (#59):** one step's λ/h read as a static load breaks welds on the step size, not the steel
+   (5.6 × ultimate at 240 Hz, 22 × at 960 Hz, against a physical 4.4). *Mitigation:* energy-equivalent impact loads and
+   modal response (`damage-wear-structure.md` §7.2), `STR-13`, build step 1g.0.
 4. **Network topology refactor hitches from dynamic leaks/shorts (DW4):** Adding/removing `Orifice` or shunt `Resistor`
    elements in `kn-net-*` on the fly would trigger symbolic LU refactorisation. *Mitigation:* Pre-allocate dormant
    high-resistance / zero-area leak & fault slots (`G = 0`, `A_leak = 0`) on hoses, seals, radiators and cable zones
@@ -368,20 +388,27 @@ These six engineering decisions are settled here without troubling the owner:
 
 1. **Energy-based crush + coarse `DeformCage` (`32–192` verts/panel) over explicit shell FEM:** Recommended & decided.
    Explicit FEM needs $2\,\mu\text{s}$ steps and exceeds the M4 budget by $200\times$; `DeformCage` works automatically
-   on any player-drawn body-designer surface and runs 100 crashing vehicles within `≤ 2.8 ms/frame`.
-2. **Deterministic work-unit cap (`250k` nnz/frame) instead of wall-clock timer for collapse `Frame` rebuilds:**
-   Recommended & decided. Guarantees exact 1-vs-10-thread bit determinism while bounding cascade frames.
+   on any player-drawn body-designer surface; 100 crashing vehicles are estimated at ~0.5–1.5 ms average and 3–5 ms
+   worst a frame with LOD (not prototyped beyond crush).
+2. **Deterministic work-unit cap instead of wall-clock timer for breaks and collapse `Frame` rebuilds:**
+   Recommended & decided. Breaks are event to event (the worst weld first, re-solved by Woodbury) within the cap;
+   refactors run in the background and are taken up at a fixed step. Guarantees exact 1-vs-10-thread bit determinism
+   while bounding cascade frames.
 3. **Pre-allocated zero-area/zero-conductance leak & fault slots in `kn-net-*`:** Recommended & decided. Eliminates
    symbolic LU refactors during crashes and wear leaks.
-4. **30 Hz low-pass filter + `0.25 · Δσ_L` deadband + 32-slot bounded 4-point ASTM E1049 rainflow stack:** Recommended &
-   decided. Exact ASTM E1049 cycle equivalence at constant `160 B` per active hot-spot with zero chatter noise.
+4. **Group modal response + `0.25 · Δσ_L` deadband + 32-slot bounded 4-point ASTM E1049 rainflow stack + `f64` Miner
+   sum:** Recommended & decided. ASTM E1049 cycle equivalence until the stack flushes (rare) at constant `160 B` per
+   active hot-spot, chatter filtered physically. (Replaces the 30 Hz low-pass, which left fatigue 6–11 times too low
+   on rough roads.)
 5. **Dormant-on-disk `DeformCage` retention across LOD0 ↔ LOD1 transitions:** Recommended & decided. Keeping a crashed
    vehicle's compressed cage (`~200 KB`) when it leaves `80 m` prevents popping or forgetting dents while costing
    negligible RAM.
-6. **Unfactored characteristic material strengths ($\gamma_M = 1.0$) for real physical failure, Eurocode/AWS partial
-   factors ($\gamma_{M2} = 1.25$) shown only as optional design-check margins in the engineering view:** Recommended &
-   decided. Matches `PLAN.md` §17.6a ("parts break at their real strengths") while giving makers real code-compliance
-   warnings in the engineering layer!
+6. **Mean material strengths ($\gamma_M = 1.0$) for real physical failure, with per-part seeded scatter in career;
+   characteristic (minimum specified) strengths and Eurocode/AWS partial factors ($\gamma_{M2} = 1.25$) only in the
+   engineering view's design check:** Recommended & decided. Real structural steel's mean yield is about 1.1–1.25 times
+   its grade's minimum with a coefficient of variation near 7 % (JCSS *Probabilistic Model Code*, 2001, part 3.2;
+   values reproduced from memory: verify before they become test values). Matches `PLAN.md` §17.6a ("parts break at
+   their real strengths") and owner question 5 (§9.3), left by `PLAN.md` §25 to this recommendation.
 
 ### 9.3 Open questions for the owner (genuine gameplay & tuning decisions)
 
@@ -429,3 +456,19 @@ Domain-specific references are listed in [`damage-wear-structure.md` §9](damage
 - [`docs/decisions.md`](../decisions.md) §§4, 9, 12–17.
 - [`docs/design/terrain.md`](terrain.md), [`tyres.md`](tyres.md), [`tracks.md`](tracks.md), [`machines.md`](machines.md),
   [`air-water.md`](air-water.md), and [`validation.md`](validation.md).
+
+---
+
+## Pre-validation (2026-12-12)
+
+Corrections from `docs/research/prevalidate-damage-wear.md` (§5.4, items 2, 3, 6, 17–20), applied here: the 1g.1 exit
+split into "topological and mass split < 0.5 ms" and "stresses valid at the next check by Woodbury, no group left
+unchecked" (§8.3); DW1 memory and the factor cost of 9.4 KB a plate-like node (§5.2); event-to-event breaking under the
+work-unit cap instead of all overstressed edges at once (§2.1, §9.2); the 1 Hz commit spread over 60 frames and idle
+parts skipped (§2.1); DW3's one-year figure stated as duty-rate extrapolation (§5.2); "real" strength is the mean,
+with seeded scatter in career (§9.2, decision 6); "twist and deflect visibly" named as not yet designed, with the
+rendered deflection and modal response added and the flexible-boom choice left open (§1). A new step 1g.0 puts valid
+loads first and restitution precedes 1g.3. The budget table keeps the design's targets and adds the research's
+estimates beside them; none is measured. The structural, impact and wear corrections are recorded in each sub-file's
+own note.
+

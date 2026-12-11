@@ -38,7 +38,7 @@ Phase 1g completes structural failure across every requirement in `PLAN.md` §17
 | No buckling | Euler/Johnson & EN 1993-1-1 column buckling curves, lateral-torsional buckling (LTB), local plate/wall class-4 effective-width buckling, and hydraulic cylinder rod buckling |
 | Welds treated as member sections only | Explicit **bolted joints** (VDI 2230 preload, friction slip, bearing/shear-off, vibration loosening), **welds** (EN 1993-1-8 / AWS D1.1 directional throat stress, spot welds, Al HAZ softening), **pin lugs** (ASME BTH-1), and **rivets/bonds** |
 | No fatigue | EN 1993-1-9 / EN 1999-1-3 S–N curves, Goodman mean-stress correction, Palmgren–Miner accumulation, **streaming 4-point ASTM E1049 rainflow counting**, and visible fatigue crack softening |
-| Scene I stress computed for cost only (#56) | Hitch-free incremental group re-splitting, exact parallel-axis mass split, exact velocity inheritance, and bounded per-frame fracture budget |
+| Scene I stress computed for cost only (#56); welds checked as declared beam sections against $f_u$, no throat | Weld seams with throats (§4.2), physical loads (energy-equivalent impacts, modal response; §7.2), event-to-event breaking by Woodbury under a work-unit cap, exact parallel-axis mass split, exact velocity inheritance |
 
 ---
 
@@ -118,12 +118,15 @@ strain-hardens, and tears only when plastic rotation exceeds its ductility capac
   $\boldsymbol{\alpha}$ with hardening modulus $H_p = E_t / (1 - E_t / E)$ ($E_t / E \approx 0.015\text{–}0.03$ for structural
   steel S235–S460, $0.008$ for high-strength S960QL, $0.02$ for Al 6061-T6):
   1. **Inside `kn-structure::Frame` (welded rigid groups):** Rather than refactorising $\mathbf{K}$ on every plastic
-     increment, plastic hinges use the **initial-stress / pseudo-force method** (Zienkiewicz & Taylor, *FEM*, vol. 2,
-     ch. 3): a member end with plastic rotation $\boldsymbol{\theta}_p$ applies an equivalent self-equilibrating
-     nodal pseudo-load $\mathbf{f}_p = \mathbf{K}_e \mathbf{u}_p$ to the existing factorised $\mathbf{K}$! That costs
-     **zero refactorisations** during plastic bending and caps the real moment carried by the yielded member at
-     $M_p + H_p \theta_p$, redistributing excess load naturally to parallel redundant members (e.g. a crane outrigger
-     box or vehicle subframe)!
+     increment, a forming hinge is a **rank-1 Sherman–Morrison–Woodbury release** of the held factor (Hager 1989): one
+     rotational release with the hinge-zone spring $k_h = H_p$-based hardening stiffness. It costs **one extra
+     back-solve when the hinge forms**, after which every solve stays exact; unloading reverts the rank. The yielded
+     member then carries $M_p + H_p \theta_p$ and excess load redistributes to parallel redundant members (e.g. a crane
+     outrigger box or vehicle subframe). Hinges count toward the same rank budget as breaks (§6.1). The
+     initial-stress / pseudo-force method (Zienkiewicz & Taylor, vol. 2, ch. 3) was rejected: on a statically
+     indeterminate group it converges at $1 - k_{\text{structure}}/k_{\text{local}}$ an iteration, each a full
+     back-solve, and a propped cantilever at 1.4× first hinge needed **128–7,100 solves** against Woodbury's 3
+     (estimate, `docs/research/prevalidate-damage-wear.md` §2.2).
   2. **Permanent visible bend:** The accumulated plastic hinge angles $(\theta_{p,y}, \theta_{p,z})$ update the child
      sub-branch's rest offset in the group's visual/collision transform (and on articulated `JointKind::Fixed` joints,
      shift `frame_child` smoothly up to the fracture limit), so **a bent boom or twisted chassis rail visibly stays
@@ -245,7 +248,22 @@ the builder's torque spec or the player's `wrench_set` torque wrench in the work
    with correlation factor $\beta_w = 0.80$ (S235), $0.85$ (S275), $0.90$ (S355), $1.00$ (S420–S460+); engineering-view
    design check displays the factored utilisation with $\gamma_{M2} = 1.25$ (EN 1993-1-8) or AWS D1.1 throat allowable
    $0.30 F_{EXX}$ (`E70XX`: $F_{EXX} = 480\text{ MPa}$), while real in-world physical fracture occurs at the unfactored
-   characteristic strength (multiplied by ISO 5817 quality factor: Level B `1.00`, Level C `0.90`, Level D `0.78`).
+   **mean** strength, with per-part seeded scatter in career (`damage-wear.md` §9.2, decision 6; the characteristic
+   minimum is only for the engineering view's design check) (multiplied by ISO 5817 quality factor: Level B `1.00`, Level C `0.90`, Level D `0.78`).
+   - **From beam-end wrench to throat stresses.** A welded joint in a `Frame` is a beam from one part's centre to the
+     other's, so **its stiffness comes from the parts** (each half-length uses its own part's section), and **its
+     strength comes from the seam**. The beam-end wrench at the seam is resolved into $\sigma_\perp$, $\tau_\perp$ and
+     $\tau_\parallel$ through the seam's line properties per unit throat (Blodgett 1966; Shigley table 9-2: $A_w$,
+     $S_w = b d + d^2/3$ for a box all round, $J_w$), divided by its throat $a$, and checked at the seam's corners.
+     Throat, ISO 5817 level and, for heat-treated aluminium, the HAZ check (item 2) all enter.
+   - **What this changes.** An undersized weld then fails brittle before the member yields; a right-sized one lets the
+     member hinge first. On an SHS 100×100×5 S355 cantilever 1 m long, welded all round, the weld breaks at about
+     14.7 kN ($a = 3$ mm) and 19.6 kN ($a = 4$ mm), both before first yield at 20.35 kN; at $a = 5$ mm a hinge forms at
+     24.05 kN and the weld goes after about 2.0 mrad of hinge rotation (the research's `cantilever.py`; validation case
+     STR-11).
+   - **Today's core is not this.** `kn-structure/src/member.rs` checks a weld as a beam of a declared section, at
+     $\sigma_{vm}$ of the outer fibre against the material's ultimate strength: no throat, elastic until it snaps at
+     $W_{el} f_u$, yield reported but changing nothing. Phase 1g replaces it.
 2. **Aluminium weld HAZ softening (EN 1999-1-1 §6.1.6):**
    Heat-treated 6000/7000-series alloys (`6061-T6`, `6082-T6`) lose strength inside the 20–30 mm heat-affected zone
    adjacent to TIG/MIG welds ($\rho_{o,\text{haz}} = 0.50\text{–}0.65$, so `6082-T6` drops from $f_o = 260\text{ MPa}$ to
@@ -309,7 +327,9 @@ chassis rails, slewing-ring bolts, and aircraft/boat structures.
 
 Storing a full time-history of stresses per member would explode memory on 100,000-part machines. Instead, every tracked
 fatigue hot-spot runs an **online, bounded-memory 4-point streaming rainflow counter** (Downing & Socie 1982,
-*Int. J. Fatigue* 4(1); Amzallag et al. 1994; provably identical cycle counts to ASTM E1049-85 §5.4.4):
+*Int. J. Fatigue* 4(1); Amzallag et al. 1994). Its cycle counts are identical to ASTM E1049-85 §5.4.4 until the
+32-slot stack flushes; that is rare, and a 400,000-sample narrow-band run that flushed 35 times was off by about
+1e-5 of damage (research estimate, `docs/research/prevalidate-damage-wear.md` §2.3):
 
 1. **Peak/valley filter with hysteresis deadband:** Only turning points separated by $|\sigma_{\text{new}} - \sigma_{\text{last}}| > \Delta\sigma_{\text{gate}}$
    (`0.25 · Δσ_L`, i.e., far below any damaging range) enter the fixed-size `stack: [f32; 32]` (`len: u8`).
@@ -318,10 +338,18 @@ fatigue hot-spot runs an **online, bounded-memory 4-point streaming rainflow cou
    - Extract **1 full cycle** with range `Δσ = r2` and mean `σ_m = 0.5 * (s1 + s2)`;
    - Accumulate **Palmgren–Miner damage** $D \mathrel{+}= 1 / N(\Delta\sigma_{\text{eff}})$ (Miner 1945, *ASME J. Appl. Mech.* 12);
    - Pop `s1` and `s2` from the stack and repeat.
-3. **Bounded stack invariant:** Because extracted interior reversals collapse monotonically, a stack of alternating
-   diverging-then-converging peaks/valleys rarely exceeds 12–16 entries even over years of random loading; if `len == 32`,
-   the oldest pair is flushed as a half-cycle (`0.5 / N`) so memory is strictly $O(1)$ (`144 B` per active hot-spot).
-4. **Accelerated-time & time-skip fatigue:** For repetitive duty cycles (e.g. a crane or pump running through a time skip
+3. **Bounded stack:** Extracted interior reversals collapse, so the stack usually stays short, but narrow-band
+   histories do fill it (35 flushes in 400,000 samples in the research run). If `len == 32`, the oldest pair is
+   flushed as a half-cycle (`0.5 / N`) so memory is strictly $O(1)$ (`144 B` per active hot-spot). The Miner sum
+   $D$ is **`f64`**: in `f32`, an increment of 1e-8 added to $D \ge 0.25$ adds nothing, and at $N = 3 \times 10^7$
+   rounding counts 89–179 % of the damage, exactly in the high-cycle range that decides a crane's life.
+4. **Which loads it reads.** The stress history comes from the group's **modal response** (§7.2), never from raw
+   per-step contact peaks: a single 872 × ultimate one-step reading gives Miner $D = 6.7 \times 10^4$, and even a
+   10 × spike gives 0.10. Fatigue reads the same physically filtered loads as fracture.
+5. **Skip what cannot damage, defer the rest.** Each weld tracks a long-horizon bound on its stress range; below its
+   cut-off $\Delta\sigma_L$ a steel detail takes no damage, exactly (EN 1993-1-9 §7.1), so it is skipped. Aluminium's
+   2 MPa deadband is an approximation, stated. Everything else is evaluated off the critical path (§7.2).
+6. **Accelerated-time & time-skip fatigue:** For repetitive duty cycles (e.g. a crane or pump running through a time skip
    or accelerated-year stress scene), each hot-spot records its rolling duty-cycle damage rate $\dot{D}_{\text{duty}}$
    over the last complete operating cycle so multi-day skips integrate $\Delta D = \dot{D}_{\text{duty}} \Delta t$
    analytically in $O(1)$!
@@ -358,8 +386,26 @@ When one or more edges fracture (`intact = false`) at step $k$:
 1. **Local BFS / Union-Find split check ($O(\text{smaller component})$):**
    Start two alternating BFS waves from broken edge endpoints `a` and `b` simultaneously!
    - If the waves meet (redundant loop weld broke, structure still connected): **zero body split!** Mark edge broken,
-     update the `Frame` stiffness via **Sherman–Morrison–Woodbury low-rank update** (or queue a background symbolic/numeric
-     refactor if $> 8$ edges broke in one group) — cost `< 0.05 ms`!
+     update the `Frame` stiffness via **Sherman–Morrison–Woodbury low-rank update** (Hager 1989). Its cost is the extra
+     back-solves, one a rank column: a weld whose loop survives is rank 6 (a beam's 12 × 12 stiffness has rank 6); a
+     part that detaches (two welds) is rank 18, and the detached piece must be grounded with 6 more columns or split
+     into its own group. **Estimates** (research, priced from scene I's measured 1.17 thread-ms a chassis back-solve;
+     `docs/research/prevalidate-damage-wear.md` §1.3):
+
+     | Break in a group of | Woodbury (extra back-solves) | Refactor (numeric) |
+     | --- | --- | --- |
+     | 1,330 nodes (scene I chassis) | 6–18 solves = 7–21 thread-ms; **1.2–2.5 ms wall** on 6–10 threads | 86 ms: background only |
+     | 300 nodes, plate-like | ~1.5–4 thread-ms | 9 ms |
+     | 100 nodes, plate-like | ~0.3–1 thread-ms | 1.8 ms: in frame is fine |
+     | lattice member group (tree or chain, ≤ 50 nodes) | — | µs; or tree statics, no factor |
+
+     **Rank budget.** After $k$ breaks and hinges in one group, every later solve pays $2n(6k)$ extra flops; at about
+     5–10 breaks (rank 30–60) that doubles the solve. Past that rank a **background refactor** starts and is taken up
+     at a fixed step count (the existing 480-step rule), never by wall clock. Woodbury keeps **every weld checked** in
+     between: no group is left unchecked while its refactor runs, which is exactly when a cascade would happen.
+     **Keep groups small:** a welded group over about 300 plate-like nodes is split into substructures joined at
+     interface nodes (Guyan 1965; Craig & Bampton 1968), so a break refactors one substructure and the small interface
+     system.
    - If one wave exhausts first, it has identified the **smaller detached piece `S`** in time proportional strictly to
      $|S|$ (never scanning the 99,990 parts that remained attached!).
 2. **Exact mass & inertia split ($O(|S|)$ via Steiner's parallel-axis theorem):**
@@ -386,13 +432,22 @@ When one or more edges fracture (`intact = false`) at step $k$:
    - **Floating/sinking/burning debris (`PLAN.md` §17.6a):** Because `S` is a full `kn-physics` body carrying its real
      part materials, shapes and `HydroMesh` triangles, broken wooden/foam/sealed pieces float and steel chunks sink
      automatically in `kn-hydro`!
-4. **Cascade frame-time guard (bounded per-frame refactor budget):**
-   During a massive collapse (Scene DW1: 100,000-part collapse), **all** overstressed edges fracture immediately on the
-   exact step they fail (preserving physics accuracy and determinism), while **rebuilding `Frame` LU factorisations** for
-   newly split sub-groups is prioritized by total group kinetic energy + external load and capped at **4 ms per frame**
-   (deterministic sorted order by `(priority_quantised, group_id)`): any sub-group waiting 1 frame for its new `Frame` LU
-   uses its exact parent-topology loads or falls back to spanning-tree equilibrium for that single 16 ms frame, guaranteeing
-   **no frame over 16.7 ms** (or 33 ms in worst collapse) and exact 1-vs-10-thread determinism!
+4. **Event-to-event breaking under a work-unit cap:**
+   Overstressed welds do **not** all break at once. Breaking every overloaded weld on the same step keeps load on
+   welds whose load path the first break already cut: a chain of 10 welded parts spiked to 3 × ultimate at the root
+   loses 7 welds into 8 bodies all at once, but exactly 1 weld event to event (research, `impulse_spike.py`). That is
+   the 1,005 welds into 857 pieces of `decisions.md` §20. For each group on each check:
+   1. break the weld with the highest utilisation past 1;
+   2. re-solve by Woodbury (step 1);
+   3. repeat while any weld is past 1, within the group's **deterministic work units** (never wall clock).
+
+   What remains waits for the next step, in `(utilisation_quantised, group_id, weld_id)` order. A crack front then runs
+   at most a few welds a step, which is physical for ductile tearing and harmless for brittle failure; a real cascade
+   still happens, over a few steps. During a massive collapse (Scene DW1), a frame's budget after the rest of the scene
+   buys about **2–3 chassis-size breaks or 30–60 breaks in 100-node groups** (estimate); background refactors of newly
+   split sub-groups are prioritised by group kinetic energy + external load in `(priority_quantised, group_id)` order
+   and taken up at fixed steps. Results are bit-identical at 1 and 10 threads: Woodbury columns are solved in sorted
+   rank order and the small capacitance system in fixed order, as `solve_block` already is.
 
 ---
 
@@ -406,25 +461,53 @@ and CPU. We use a **two-tier structural hot-spot layout**:
 | Table | Record size | Who gets an entry | Memory for 100,000 parts |
 | --- | --- | --- | --- |
 | `MemberSpec` (shared immutable archetype) | `128 B` | Deduplicated by `(Section, Material, DetailCat)` | `< 256 KB` |
-| `EdgeState` (flat `Vec`, indexed by `EdgeId`) | `48 B` | Every structural weld, bolt group, pin, member end: `member_spec: u32`, `conn_kind: u8`, `flags: u8`, `preload_kn: f32`, `plastic_rot: [f32; 3]`, `fatigue_damage: f32`, `corr_loss_mm: f32`, `hotspot_idx: u32` (`u32::MAX` if inactive) | `4.8 MB` for 100k edges |
+| `EdgeState` (flat `Vec`, indexed by `EdgeId`) | `48 B` | Every structural weld, bolt group, pin, member end: `member_spec: u32`, `conn_kind: u8`, `flags: u8`, `preload_kn: f32`, `plastic_rot: [f32; 3]`, `fatigue_damage: f64` (Miner sum; `f32` loses increments of 1e-8 at $D \ge 0.25$), `corr_loss_mm: f32`, `hotspot_idx: u32` (`u32::MAX` if inactive) | `~5.2 MB` for 100k edges |
 | `FatigueHotspot` (lazy-allocated `Vec`) | `160 B` | Allocated **on demand** only when an edge's stress first exceeds `0.35 · Δσ_L` (`~10–20%` of edges in a working machine!) | `1.6–3.2 MB` for 10k–20k active hot-spots |
-| `Frame` LU factors (`kn-sparse`) | `~1.2 KB / node` (sparse AMD-ordered) | Cached & shared by `Arc<Frame>` across identical groups; only active/awake loaded groups solve | `~25–60 MB` for 100k unique nodes |
+| `Frame` LU factors (`kn-sparse`) | **`~9.4 KB / node`** plate-like (scene I measured: 1.04 M entries × 12 B / 1,330 nodes); `~1–2 KB / node` lattice or chain | Cached & shared by `Arc<Frame>` across identical groups; only active/awake loaded groups solve; groups over ~300 plate-like nodes substructured (§6.1) | **`0.1–0.9 GB`** for 100k unique nodes (lattice to plate; estimate) unless groups are capped or substructured |
+| Influence tables (fracture screen, §7.2) | welds × 8 components × modes, `f64` | Full tables only for shared shapes and groups with few ports; elsewhere the per-weld bound row (welds × modes) | `6.9 MB` a shared scene I chassis; `~270 MB` for 100k welds in unique groups (estimate) |
 
 ### 7.2 Solver cadence
 
-- **Articulated tree & loop joints (`kn-physics`):** Evaluated at **240 Hz** (already inside `World::read_loads` for
-  fracture safety on sudden shock loads; rainflow peak/valley ingestion runs on the 240 Hz peak envelope so no 4 ms
-  impact spike is missed!).
+- **Articulated tree & loop joints (`kn-physics`):** Read at **240 Hz** (inside `World::read_loads`). Their 240 Hz
+  loads carry contact chatter, so fracture and rainflow read them through the same energy-equivalent impact rule and
+  modal (or physically filtered) response as welds below, never raw per-step peaks. Their members' stresses need a
+  section: `Member` exists for this.
+- **Loads are physical, never one step's λ/h.** A contact's force read as its impulse over the step grows as $1/h$
+  for a stiff impact, so the break decision would depend on the step, the substep count and the contact's tuning, not
+  on the steel: 400 kg dropped 2 m on SHS 100×5 fixed–fixed over 2 m reads 5.6 × ultimate at 240 Hz and 22 × at
+  960 Hz, against a physical 4.4 (research, `impulse_spike.py`). This is the signature of #59. So every check,
+  fracture and fatigue alike, reads:
+  1. **On impact,** the **energy-equivalent static load** $F = k_s \delta$ with
+     $\delta = m_{\text{eff}} v_n / \sqrt{(m_{\text{eff}} + m_s) k_s}$, where $v_n$ and $m_{\text{eff}}$ come from the
+     contact row and $k_s$, $m_s$ are the group's local stiffness and modal mass at the contact node, read once from
+     the held factor (Gere & Goodno §2.8, with the shared-momentum correction). It does not depend on $h$.
+  2. **Sustained loads** through the group's **modal response**: its 1–3 lowest modes, from a Lanczos or subspace solve
+     on the held factor at build time, each a 2nd-order filter on its modal force integrated exactly (zero-order
+     hold), damping 1–3 % for welded steel. Stress = static influence × loads + Σ $(q_k - q_{k,\text{static}})$ × the
+     mode's stress shape; about one more influence column a mode. This also removes contact chatter physically.
+     Without it, fatigue on road input is **6.5–11.4 times too low** for first modes at 25–6 Hz (research estimate),
+     the band where chassis, booms and jibs have theirs.
+  3. **Spawn at rest** on the ground (a static pre-solve), so loading a scene is not a drop, and wheels carry the real
+     tyre's compliance.
 - **Rigid-group `Frame` solves (`kn-structure`):**
   - **Asleep groups:** `0` solves (cost `0.00 ms`).
-  - **Awake groups under steady load:** Solved at **60 Hz** (every 4th physics step, reading the peak-envelope + mean
-    `BodyLoad` accumulated over the 4 substeps) — cutting frame solve CPU by 4× while never missing a 240 Hz shock peak!
-  - **Awake groups experiencing an impact impulse (`|J| > J_wake_frame`):** Promoted immediately to that 240 Hz step so
-    crash fracture happens on the exact impact step.
+  - **Awake groups:** fracture checked at **60 Hz** (every 4th physics step) through **influence tables** over the
+    group's load modes (scene I: 6 × 6 port wrenches + 6 centrifugal = 42 modes), screened by the triangle bound
+    $\sum_j w_j |G_{bj}| \cdot |c|$ at **0.5 of ultimate** (sends about 11 % of welds to full evaluation). The
+    Cauchy–Schwarz bound $\lVert G_b \rVert \lVert c \rVert$ is not used: the modes mix N, N·m and rad²/s², and it
+    flags every weld. **Estimate: scene I's checks 8.4 ms (measured) → 0.6–1.8 ms** a frame. A contact at a node that
+    is not a port (a crash, a rock under the frame) falls back to an LU back-solve for that group on that check.
+  - **Impacts** promote the group to that 240 Hz step with the energy-equivalent load above, so crash fracture
+    happens on the impact step.
+  - **Fatigue is off the critical path.** Each awake group records its mode coefficients a check (336 B; about
+    20 KB/s a group); a background job evaluates hot-spot stresses and rainflow and commits the damage at fixed step
+    boundaries (every 240 steps). Deterministic, the same CPU off the frame, and a crack still appears within a second
+    of its cause. **Estimate:** about 0.1 ms on the frame plus 0.2–3 ms of background CPU for scene I, to be measured;
+    evaluated on the frame it would be 2.1–6.2 ms.
 
 ---
 
-## 8. Validation cases (`STR-01` to `STR-10`) and edge cases
+## 8. Validation cases (`STR-01` to `STR-16`) and edge cases
 
 ### 8.1 Validation table
 
@@ -436,10 +519,16 @@ and CPU. We use a **two-tier structural hot-spot layout**:
 | **STR-04** | VDI 2230 bolted joint preload, friction slip & shear-off | M12 Class 10.9 ($P = 1.75\text{ mm}$, $d_2 = 10.863\text{ mm}$, $A_s = 84.3\text{ mm}^2$, $r_{km} = 7.525\text{ mm}$, $\mu_G = \mu_K = 0.14$, $F_M = 61.4\text{ kN}$, faying $\mu_f = 0.30$) | VDI 2230-1 §5.4.2 & EN 1993-1-8 Table 3.4: tightening torque $M_A = 135.70\text{ N}\cdot\text{m}$; friction slip at $F_s = 18.42\text{ kN}$; ultimate shear-off through the threads at $F_{v,u} = 0.50 \cdot 1040 \cdot 84.3 = 43.84\text{ kN}$ | `0.5%` | **CI** |
 | **STR-05** | EN 1993-1-8 fillet weld directional throat stress | S355 ($\beta_w = 0.90$, $f_u = 470\text{ MPa}$), throat $a = 6\text{ mm}$, $L = 100\text{ mm}$, transverse shear $F = 120\text{ kN}$ & failure ramp | EN 1993-1-8 §4.5.3.2: $\sigma_\perp = \tau_\perp = 141.42\text{ MPa}$, $\sigma_{w,\text{eq}} = 282.84\text{ MPa}$; physical fracture at $F_u = 221.56\text{ kN}$ ($\sigma_{w,\text{eq}} = 522.22\text{ MPa}$) | `0.2%` | **CI** |
 | **STR-06** | Two-block fatigue S–N & Palmgren–Miner life (EN 1993-1-9 Cat 80) | Detail Cat $\Delta\sigma_C = 80\text{ MPa}$ ($\Delta\sigma_D = 58.94$, $\Delta\sigma_L = 32.38\text{ MPa}$): $5\times 10^5$ cycles at $120\text{ MPa}$ + $2\times 10^6$ cycles at $50\text{ MPa}$ | EN 1993-1-9 §7.1: $N_1 = 592\,593$, $N_2 = 11\,385\,093 \Rightarrow D = 0.84375 + 0.17567 = 1.0194$ (fractures during block 2 at $1\,778\,900$ cycles!) | `0.1%` on $D$ & failure cycle | **CI** |
-| **STR-07** | Streaming 4-point rainflow counting vs ASTM E1049-85 §5.4.4 | Standard ASTM E1049-85 Fig. 4 sequence `[-2, 1, -3, 5, -1, 3, -4, 4, -2]` | Exact cycle count spectrum: `(range 3: 0.5, 4: 1.5, 6: 0.5, 8: 1.0, 9: 0.5)` | Exact (`0` diff) | **CI** |
+| **STR-07** | Streaming 4-point rainflow counting vs ASTM E1049-85 §5.4.4 | Standard ASTM E1049-85 Fig. 4 sequence `[-2, 1, -3, 5, -1, 3, -4, 4, -2]` (reproduced from memory: verify against the standard); plus 1,000 cycles at 120 MPa (Cat 80) giving $D = 1000/592\,593$ in `f64`, and streaming against offline rainflow on a 400,000-sample random history | Exact cycle count spectrum: `(range 3: 0.5, 4: 1.5, 6: 0.5, 8: 1.0, 9: 0.5)` | Exact (`0` diff); `1e-6` on $D$; `1e-4` streaming against offline | **CI** |
 | **STR-08** | Open-section warping torsion (`IPE 200` vs `SHS 100×5`) | Cantilever $L = 2.0\text{ m}$ under tip torque $T = 1.0\text{ kN}\cdot\text{m}$ | Timoshenko & Gere ch. 5: `IPE 200` develops flange warping normal stress $\sigma_\omega$ & $> 20\times$ larger twist than closed `SHS 100×5` of smaller mass | `2%` vs analytical $\tanh(\kappa L/2)$ | **CI** |
 | **STR-09** | Rigid-group fracture momentum & mass conservation | Spinning 10-part welded steel assembly ($v_0 = 10\text{ m/s}$, $\omega_0 = 5\text{ rad/s}$) split mid-flight by fracturing central weld | Parallel-axis mass sum $m_P' + m_S = m_0$, total linear & angular momentum and kinetic energy before vs after split | `1e-12` relative | **CI** |
 | **STR-10** | Lattice jib progressive collapse & crane boom fatigue year | 12-bay Warren lattice jib compressed to 1st chord buckle + 60 t crane lifting 25,000 duty cycles over 1 simulated year | First diagonal buckles within `1%` of EN 1993-1-1 curve $c$, redistributes load via `Frame`, collapses stably with zero NaN; crane boss weld crack appears at $D = 0.75$ and fails at $D = 1.0$ | `1%` buckle; `0.5%` fatigue life | **Gate** |
+| **STR-11** | Weld seam against member yield | `SHS 100×100×5` S355 cantilever, 1 m, all-round fillet $a = 3/4/5/6$ mm, EN 1993-1-8 ($\beta_w = 0.9$, $f_u = 470$ MPa) | Weld breaks at 14.72 / 19.63 / 24.54 / 29.45 kN (research's `cantilever.py`); at 3 and 4 mm before first yield (20.35 kN); at 5 mm after the hinge (24.05 kN) and ~2.0 mrad | `0.5%` on loads; exact event order | **CI** |
+| **STR-12** | Plastic hinge by Woodbury | Propped cantilever, mid-span load 1.4 × first hinge, $E_t/E = 0.02$, rigid root | $\theta_p = (3PL/16 - M_p)/(3EI/L + k_h) = 4.69$ mrad; at most 3 back-solves | `1%` | **CI** |
+| **STR-13** | Step and substep independence of the load | 400 kg dropped 2 m on `SHS 100×5`, fixed–fixed, 2 m span | Same utilisation at $h$ = 1/240, 1/480, 1/960 and at 1 or 4 substeps; within 10 % of a 1 µs two-mass reference (4.45 × ultimate, elastic) | `5%` between runs | **CI** |
+| **STR-14** | Event-to-event breaking | Ten welded parts in a chain, spiked at the tip to 3 × ultimate at the root | Exactly 1 weld breaks | exact | **CI** |
+| **STR-15** | Influence screen and Woodbury break | Scene I, influence against direct back-solve on 1,000 random and crash-like states; Woodbury break against refactor (interior weld, detaching corner part) | Agreement; the screen never passes over a weld above its threshold; checks ≤ 1.8 ms a frame; 1 and 10 threads bit-identical; deferred refactor taken up at the fixed step | `1e-10` (influence), `1e-9` (Woodbury) relative; zero misses | **Gate** |
+| **STR-16** | Modal response | Harmonic load on a group's first mode | Dynamic load factor $1/\sqrt{(1-r^2)^2 + (2\zeta r)^2}$ (Clough & Penzien) | `1%` | **CI** |
 
 ### 8.2 Edge cases
 
@@ -450,8 +539,11 @@ and CPU. We use a **two-tier structural hot-spot layout**:
   pivot (`< 1e-12` of diagonal) and immediately reports the floating/hinging sub-piece, which `kn-physics` turns into an articulated
   body/hinge rather than returning `SolveError::Singular` or NaN.
 - **High-frequency contact chatter causing fake fatigue:** Contact-impulse spikes lasting 1 substep on resting wheels
-  are low-pass filtered at 30 Hz before entering the fatigue rainflow counter (real structural inertia filters sub-30 Hz
-  micro-chatter; genuine crash/pothole impulses still enter via the structural stress peak envelope).
+  pass through the group's modal response (§7.2) before entering the rainflow counter: structure above its first modes
+  does not respond, so chatter is filtered physically, while resonance near the first modes is kept (a fixed 30 Hz
+  low-pass filters chatter but cannot add resonance, and leaves fatigue 6–11 times too low on rough roads).
+- **Thermal stiffness events:** steel softening (EN 1993-1-2) changes $f_y$ and $E$; a temperature step over about
+  50 K in a group is treated as a stiffness event (Woodbury update or refactor).
 - **Parallel-axis mass subtraction cancellation:** Whenever a detached piece exceeds 35% of the parent group's mass,
   `P`'s new `MassProperties` is summed freshly from `P`'s remaining nodes instead of subtracting from `P`'s old tensor,
   guaranteeing strictly positive-definite principal inertias.
@@ -464,6 +556,11 @@ and CPU. We use a **two-tier structural hot-spot layout**:
 - ASME BTH-1:2020. *Design of Below-the-Hook Lifting Devices* (§3-3.3 Pin-Connected Plates). ASME.
 - ASTM E1049-85 (Reapproved 2023). *Standard Practices for Cycle Counting in Fatigue Analysis*. ASTM International.
 - AWS D1.1/D1.1M:2020. *Structural Welding Code — Steel*. American Welding Society.
+- Blodgett, O. W. (1966). *Design of Welded Structures*. James F. Lincoln Arc Welding Foundation.
+- Clough, R. W., & Penzien, J. (1993). *Dynamics of Structures* (2nd ed.). McGraw-Hill.
+- Craig, R. R., & Bampton, M. C. C. (1968). Coupling of substructures for dynamic analyses. *AIAA Journal*, 6(7), 1313–1319.
+- Guyan, R. J. (1965). Reduction of stiffness and mass matrices. *AIAA Journal*, 3(2), 380.
+- Hager, W. W. (1989). Updating the inverse of a matrix. *SIAM Review*, 31(2), 221–239.
 - Budynas, R. G., & Nisbett, J. K. (2020). *Shigley's Mechanical Engineering Design* (11th ed.). McGraw-Hill. ISBN `978-0-07-339821-1`.
 - Downing, S. D., & Socie, D. F. (1982). Simple rainflow counting algorithms. *International Journal of Fatigue*, 4(1), 31–40. DOI `10.1016/0142-1123(82)90018-4`.
 - EN 1993-1-1:2005 (*Design of steel structures — General rules*), EN 1993-1-3 (*Cold-formed members*), EN 1993-1-5 (*Plated structural elements*), EN 1993-1-8 (*Design of joints*), EN 1993-1-9 (*Fatigue*). CEN.
@@ -479,3 +576,18 @@ and CPU. We use a **two-tier structural hot-spot layout**:
 - VDI 2230 Part 1:2015. *Systematic Calculation of Highly Stressed Bolted Joints — Joints with One Cylindrical Bolt*. Verein Deutscher Ingenieure.
 - Young, W. C., & Budynas, R. G. (2002). *Roark's Formulas for Stress and Strain* (7th ed.). McGraw-Hill.
 - Zienkiewicz, O. C., & Taylor, R. L. (2000). *The Finite Element Method, Vol. 2: Solid Mechanics* (5th ed.). Butterworth-Heinemann.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Corrections from `docs/research/prevalidate-damage-wear.md` (§5.4, items 1 and 3–11), applied here: Woodbury break
+costs and the rank budget, substructuring over ~300 nodes, and no group left unchecked during a refactor (§6.1);
+plastic hinges by rank-1 Woodbury instead of pseudo-force iteration (§3.1); the weld seam model, stiffness from the
+parts and strength from the seam (§4.2); event-to-event breaking under a deterministic work-unit cap (§6.1, step 4);
+physical loads, never one step's λ/h, with the energy-equivalent impact load and the modal response replacing the
+30 Hz low-pass (§7.2, §8.2); influence tables with the triangle screen; fatigue deferred off the critical path and
+skipped below the steel cut-off; an `f64` Miner sum; the bounded rainflow stack restated; factor memory 9.4 KB a
+plate-like node (§7.1). New cases STR-11 to STR-16. Every cost figure from the research is an estimate priced from
+the core's measured numbers, not a measurement; the stress bench confirms or replaces it.
+

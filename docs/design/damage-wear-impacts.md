@@ -55,9 +55,17 @@ outer skin, leaving a small elastic rebound $e_{\text{eff}} \approx 0.08\text{�
    ```text
    Kinetic energy available along n:      E_kin = ½ · m_eff · (v_n⁻)²
    Contact mean force over substep h:     F_c   = λ_n / h
-   Plastic dissipation impulse share:     ΔE_p  = max(0,  λ_n · v_n⁻ − ½ · λ_n² / m_eff − E_el,max)
+   Row work over the step:                W_n   = λ_n · ½ · (v_n⁻ + v_n⁺)
+   Plastic dissipation share:             ΔE_p  = max(0,  Σ_event W_n − E_el,max)
    ```
    where $E_{\text{el,max}} = \frac{1}{2} F_y^2 / k_{\text{loc}}$ is the local elastic strain energy stored before yield.
+   - **Work is $\lambda_n \cdot \frac{1}{2}(v_n^- + v_n^+)$,** exact for one row. The earlier
+     $\lambda_n v_n^- - \frac{1}{2}\lambda_n^2 / m_{\text{eff}}$ assumes the row acts alone, which a manifold's rows do not.
+   - **$E_{\text{el,max}}$ is subtracted once a contact event,** not every step: the elastic store fills once, then every
+     further joule of work in that event is plastic.
+   - **$k_{\text{loc}}$ is defined** (§4.2): Reissner's point load on a shallow shell for a curved panel,
+     $k = 4 E t^2 / (R \sqrt{3(1 - \nu^2)})$ (constant reproduced from memory: verify against Reissner 1946), or plate
+     theory for a flat one.
 2. **Crush compliance row in `kn-physics` (`ExternalRow::Crush`):**
    Rather than letting a rigid contact stop a vehicle in one $4.17\text{ ms}$ step (which produces an unrealistically
    short $400\,g$ spike), any body surface backed by a crushable member or panel supplies a **plastic crush-force cap**
@@ -68,6 +76,17 @@ outer skin, leaving a small elastic rebound $e_{\text{eff}} \approx 0.08\text{�
      folding; Abramowicz & Jones 1984), $F_{\text{crush}}$ ramps stiffly into the backing chassis rail or engine block
      behind it — producing a **realistic 60–110 ms crash pulse (`15–35 g`)** instead of a 1-step rigid bounce, with
      exact kinetic-energy-to-crush-work conservation $\int F_{\text{crush}} \, d\delta_c = \Delta E_p$!
+   - **The cap applies to the zone, not to each point.** A crush zone met by a 2–4-point manifold caps the manifold's
+     sum: solve the block, then scale its $\lambda$ uniformly when the sum exceeds $F_{\text{crush}} h$ (otherwise four
+     points carry four times the force). This keeps the Gauss–Seidel order and determinism. With two crushable bodies
+     the cap is the weaker zone's and the stroke goes to it. The energy-equivalent impact load the structure reads
+     (`damage-wear-structure.md` §7.2) uses the same $F_{\text{crush}}$, so the two never disagree at high speed.
+   - **Restitution skips the plastic part:** with the restitution pass (`docs/research/contact-model.md` §1), $e$ is set
+     by the elastic energy $\frac{1}{2}F^2/k$ only.
+   - **Rate.** A crush row costs about 50 ns more than a plain contact row (estimate). In the research prototype, a
+     1,400 kg car at 10 km/h on two crash boxes gave 41.9 mm of residual crush at 240 Hz and 45.9 mm at 2,400 Hz, with
+     a 12 g peak at both: 240 Hz is adequate within 9 % in a simple integrator, and the real solver must do better for
+     IMP-02.
 
 ---
 
@@ -100,9 +119,13 @@ $\sigma_0 = \sqrt{f_y f_u / (1 + n_h)}$; Jones, *Structural Impact*, 2nd ed., ch
   ```text
   P_m,dyn / P_m = 1 + (ε̇ / D_cs)^(1 / q_cs)
   ```
-  with published constants: mild steel (`S235`/`DC04`) $D_{cs} = 40.4\text{ s}^{-1}, q_{cs} = 5$; high-strength steel
-  (`S700`/`22MnB5`) $D_{cs} = 6844\text{ s}^{-1}, q_{cs} = 3.91$ (weak rate sensitivity, higher brittleness);
-  aluminium `6061-T6` $D_{cs} = 6500\text{ s}^{-1}, q_{cs} = 4$.
+  with constants **chosen per sheet grade from published high-rate tensile data**. Symonds's classic hot-rolled mild
+  steel is $D_{cs} = 40.4\text{ s}^{-1}, q_{cs} = 5$. The pair $D_{cs} = 6844\text{ s}^{-1}, q_{cs} = 3.91$, earlier
+  attributed here to high-strength steel (`S700`/`22MnB5`), is as recalled the fit Abramowicz and Jones made to their
+  own mild-steel square tubes (to be verified against Abramowicz & Jones 1984 before use); it is not a high-strength
+  steel value. Aluminium `6061-T6` $D_{cs} = 6500\text{ s}^{-1}, q_{cs} = 4$ (to be verified the same way). The choice
+  matters: at 10 m/s IMP-01's dynamic mean force is **117.85 kN with 40.4/5 and 71.54 kN with 6844/3.91**, a factor
+  of 1.65 (1.97 against 1.26 at 10 km/h). IMP-01 uses 40.4/5.
 - **Oblique impact transition to global bending:**
   When impact angle $\theta$ off the rail axis exceeds the critical transition angle $\theta_{\text{crit}} \approx
   \arctan(1.5 \, \bar{b} / L_{\text{zone}})$ (typically $15^\circ\text{–}25^\circ$), axial folding yields to a
@@ -141,6 +164,15 @@ panel of thickness $t$, yield stress $f_y$, ultimate stress $f_u$, and fracture 
    ```
    - Solving the exact quadratic $U_{\text{dent}}(w + \Delta w) - U_{\text{dent}}(w) = \Delta E_p$ gives the new dent
      depth $\Delta w$ in **closed form** (`1` `sqrt`, zero iteration!).
+   - **What the formula lacks, and its calibration.** It has no panel span, curvature or indenter radius of its own:
+     those enter through $R_{\text{dent}}$ (bounded by stiffeners), $c_{\text{crease}}$ and the elastic threshold
+     $E_{\text{el,max}} = \frac{1}{2}F_y^2/k_{\text{loc}}$ with $k_{\text{loc}}$ from Reissner (curved) or plate theory
+     (flat) (§2.1). The threshold then scales as $\sigma_y^2 t^2 R$, DiCello and George's dent-resistance form
+     $W \propto \sigma_y^2 t^4 / S$ with $S \propto t^2/R$ (form reproduced from memory: verify against SAE 740081);
+     for a 0.7 mm outer panel that gives $k = 83\text{–}249$ N/mm and a 0.08–0.24 J threshold (research estimate). The
+     rigid-plastic point-load assumption likely overstates small blunt dents (3.9 mm for a 1 kg stone, 9.0 mm for a
+     4.5 kg headform at 10 km/h), so depths are **calibrated against published quasi-static and dynamic dent tests
+     (SAE J2575-type data) before any tolerance is stated**.
    - Because $M_p \propto t^2$ and $N_p \propto t$, a `0.7 mm` steel car wing dents easily from a low-speed bump, a
      `1.0 mm` aluminium bonnet resists light dents slightly less at equal yield but creases sharply, and a `6 mm` steel
      skid plate or excavator counterweight shrugs off rocks that would fold sheet metal!
@@ -283,7 +315,7 @@ Heat-release rate:     Q̇   = χ · ṁ_f · ΔH_c          (W)
 
 ---
 
-## 8. Data layout, validation cases (`IMP-01` to `IMP-07`) and edge cases
+## 8. Data layout, validation cases (`IMP-01` to `IMP-08`) and edge cases
 
 ### 8.1 Data layout and memory
 
@@ -294,17 +326,18 @@ Heat-release rate:     Q̇   = χ · ṁ_f · ΔH_c          (W)
 | `GlazingState` | `kind: u8`, `shattered: bool`, `impacts: SmallVec<[GlassImpact; 4]>`, `pvb_tear: f32` | `64 B / pane` | `~64 KB` |
 | `FireNode` (sparse active list) | `pos`, `fuel_kg`, `pool_area`, `hrr_w`, `o2_frac`, `suppress_frac` | `64 B / active fire` | `< 64 KB` |
 
-### 8.2 Validation table (`IMP-01` to `IMP-07`)
+### 8.2 Validation table (`IMP-01` to `IMP-08`)
 
 | ID | Test case | Inputs | Hand / published reference | Tolerance | Tier |
 | --- | --- | --- | --- | --- | --- |
-| **IMP-01** | Square crash-box axial folding (quasi-static & dynamic) | $80 \times 80 \times 2.0\text{ mm}$ mild steel tube ($\sigma_0 = 297.5\text{ MPa}$, $L = 0.40\text{ m}$), crushed quasi-statically and at $v_0 = 10\text{ m/s}$ ($D_{cs}=40.4, q_{cs}=5$) | Abramowicz & Jones (1984): $H = 23.2\text{ mm}$, $P_{m,\text{stat}} = 53.15\text{ kN}$ ($10.63\text{ kJ}$ per $200\text{ mm}$); Cowper–Symonds at $\dot{\varepsilon} = 108\text{ s}^{-1}$ gives $P_{m,\text{dyn}} = 117.85\text{ kN}$ | `1%` vs closed-form Abramowicz–Jones + Cowper–Symonds | **CI** |
-| **IMP-02** | Vehicle rigid-barrier crash energy conservation | $1\,500\text{ kg}$ car with two front rails hitting rigid wall at $10\text{ m/s}$ ($E_k = 75.0\text{ kJ}$) and $15.6\text{ m/s}$ ($56\text{ km/h}$, $182.5\text{ kJ}$) | Total crush work $\int F_{\text{crush}}\,d\delta + E_{\text{rebound}} = E_k$; crash duration `55–110 ms`, peak deceleration `18–40 g` (Campbell 1974 / NHTSA barrier band) | `1%` energy balance; inside Campbell pulse band | **CI** |
-| **IMP-03** | Panel dent depth vs thickness & material | $100\text{ J}$ blunt punch ($R = 60\text{ mm}$) onto clamped $0.7\text{ mm}$ vs $1.4\text{ mm}$ steel `panel_skin` and $2.5\text{ mm}$ CFRP panel | Yield-line + membrane quadratic $U_{\text{dent}}(w) = 100\text{ J}$: $1.4\text{ mm}$ steel dents `< 0.55×` depth of $0.7\text{ mm}$; CFRP splinters instead of ductile denting | `1%` vs analytical $U_{\text{dent}}(w)$ | **CI** |
+| **IMP-01** | Square crash-box axial folding (quasi-static & dynamic) | $80 \times 80 \times 2.0\text{ mm}$ mild steel tube ($\sigma_0 = 297.5\text{ MPa}$, $L = 0.40\text{ m}$), crushed quasi-statically and at $v_0 = 10\text{ m/s}$ ($D_{cs}=40.4, q_{cs}=5$) | Abramowicz & Jones (1984): $H = 23.2\text{ mm}$, $P_{m,\text{stat}} = 53.15\text{ kN}$ ($10.63\text{ kJ}$ per $200\text{ mm}$); Cowper–Symonds at $\dot{\varepsilon} = 108\text{ s}^{-1}$ gives $P_{m,\text{dyn}} = 117.85\text{ kN}$ (71.54 kN with 6844/3.91; §3.1) | `1%` vs closed-form Abramowicz–Jones + Cowper–Symonds | **CI** |
+| **IMP-02** | Vehicle rigid-barrier crash energy conservation | $1\,500\text{ kg}$ car with two front rails hitting rigid wall at $10\text{ m/s}$ ($E_k = 75.0\text{ kJ}$) and $15.6\text{ m/s}$ ($56\text{ km/h}$, $182.5\text{ kJ}$) | Total crush work $\int F_{\text{crush}}\,d\delta + E_{\text{rebound}} + E_{\text{solver}} = E_k$, where $E_{\text{solver}}$ is the contact solver's own counted dissipation; crash duration `55–110 ms`, peak deceleration `18–40 g` (Campbell 1974 / NHTSA barrier band). **Prerequisite:** the restitution pass (`docs/research/contact-model.md` §1); without it a rebound's energy goes into contact damping and cannot be audited | `1%` energy balance; inside Campbell pulse band | **CI** |
+| **IMP-03** | Panel dent depth vs thickness & material | $100\text{ J}$ blunt punch ($R = 60\text{ mm}$) onto clamped $0.7\text{ mm}$ vs $1.4\text{ mm}$ steel `panel_skin` and $2.5\text{ mm}$ CFRP panel | Yield-line + membrane quadratic $U_{\text{dent}}(w) = 100\text{ J}$: $0.7\text{ mm}$ steel 25.0 mm, $1.4\text{ mm}$ steel 17.0 mm (ratio **0.68**; tends to $1/\sqrt{2}$ in the membrane regime; the earlier "< 0.55×" contradicted the formula); CFRP splinters instead of ductile denting. Absolute depths calibrated against published dent tests (§4.2) before a tolerance on them is stated | `1%` vs analytical $U_{\text{dent}}(w)$ (formula only); calibration tolerance to be set | **CI** |
 | **IMP-04** | Sharp-punch hole sizing & hull breach hand-off | $20\text{ kN}$ / $80\text{ kN}$ spike onto $4\text{ mm}$ `5083` Al hull plate ($f_u = 310\text{ MPa}$) | Shear-plugging $F_{\text{tear}} = \pi d t f_u / \sqrt{3}$: $20\text{ kN}$ dents without hole; $80\text{ kN}$ opens physical hole $A_{\text{hole}} > 0$ matching torn triangles | Exact pass/fail threshold; `5%` hole area | **CI** |
 | **IMP-05** | Toughened vs laminated glazing fracture (UN ECE R43) | Identical $20\text{ J}$ impact on $4\text{ mm}$ toughened side pane vs $5.5\text{ mm}$ laminated windscreen | Toughened dices completely and opens aperture to `100%`; laminated produces spiderweb crack map, retains `0%` aperture until $E > E_{\text{PVB}}$ | Exact state transitions | **CI** |
 | **IMP-06** | Secondary crash short-circuit & fluid puncture | Front rail crushes `120 mm` through a `12 V` positive starter cable and radiator core | Cable pinches to earth → `kn-net-dc` fault current blows real fuse; radiator opens `A_leak` → `kn-net-fluid` pressure drops & coolant drains | Exact causal chain, zero RNG | **CI** |
 | **IMP-07** | Pool fire HRR, steel softening & CO₂ suppression | $0.5\text{ m}^2$ diesel pool beneath loaded S355 steel beam in closed genset room; CO₂ discharge triggered at $t = 60\text{ s}$ | Babrauskas HRR $\dot{Q} \approx 680\text{ kW}$; steel beam heats past $550\,^\circ\text{C}$ and sags per EN 1993-1-2; CO₂ drops $Y_{O_2} < 0.14$ and extinguishes fire | `2%` HRR & EN 1993-1-2 $k_{y,\theta}$ | **Gate** |
+| **IMP-08** | Low-speed front crush | $1\,400\text{ kg}$ car at $10\text{ km/h}$ into a rigid barrier on two $70 \times 70 \times 1.8\text{ mm}$ crash boxes ($\sigma_0 = 280\text{ MPa}$) | Residual crush 15–45 mm (Campbell 1974 band, $b_0 \approx 8$ km/h, $b_1 \approx 0.72$ km/h per cm: values reproduced from memory, verify against SAE 740565); 240 Hz and 2,400 Hz within 5 %; crush work + rebound + solver dissipation = KE | `1%` energy; in band | **CI** |
 
 ### 8.3 Edge cases
 
@@ -328,10 +361,26 @@ Heat-release rate:     Q̇   = χ · ṁ_f · ΔH_c          (W)
 - Babrauskas, V. (1983). Estimating large pool fire burning rates. *Fire Technology*, 19(4), 251–261. DOI `10.1007/BF02380810`.
 - Campbell, K. L. (1974). Energy basis for collision severity. *SAE Technical Paper* 740565. DOI `10.4271/740565`.
 - Cowper, G. R., & Symonds, P. S. (1957). *Strain-Hardening and Strain-Rate Effects in the Impact Loading of Cantilever Beams*. Technical Report 28, Division of Applied Mathematics, Brown University.
+- DiCello, J. A., & George, R. A. (1974). Design criteria for the dent resistance of auto body panels. *SAE Technical Paper* 740081.
 - EN 1993-1-2:2005. *Eurocode 3: Design of steel structures — Part 1-2: General rules — Structural fire design* (Table 3.1). CEN.
 - Griffith, A. A. (1921). The phenomena of rupture and flow in solids. *Philosophical Transactions of the Royal Society A*, 221, 163–198.
 - Hurley, M. J. et al. (Eds.) (2016). *SFPE Handbook of Fire Protection Engineering* (5th ed.). Springer. ISBN `978-1-4939-2564-3`.
 - Jones, N. (2012). *Structural Impact* (2nd ed.). Cambridge University Press. ISBN `978-0-521-88547-8`.
+- Reissner, E. (1946). Stresses and small displacements of shallow spherical shells. *Journal of Mathematics and Physics*, 25, 80–85.
 - UN ECE Regulation No. 11 (*Door latches and door retention components*) & Regulation No. 43 (*Safety glazing materials*).
 - Wierzbicki, T., & Abramowicz, W. (1983). On the crushing mechanics of thin-walled structures. *ASME Journal of Applied Mechanics*, 50(4a), 727–734.
 - Wierzbicki, T., & Bhat, S. U. (1986). A moving hinge solution for axisymmetric crushing of tubes. *International Journal of Mechanical Sciences*, 28(3), 135–151.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Corrections from `docs/research/prevalidate-damage-wear.md` (§5.4, items 12–15), applied here: crush work counted as
+$\lambda \cdot \frac{1}{2}(v^- + v^+)$, $E_{\text{el,max}}$ subtracted once a contact event and $k_{\text{loc}}$ defined
+(§2.1); the crush cap on the zone's manifold sum, the weaker zone crushing (§2.1); Cowper–Symonds constants chosen per
+grade, the 6844/3.91 attribution corrected (to verify) and IMP-01's choice stated (§3.1); the dent formula's missing
+span, curvature and threshold named and its depths left to calibration (§4.2, IMP-03 corrected to 0.68); the
+restitution pass made a prerequisite of IMP-02, with the solver's dissipation counted; new case IMP-08. Values marked
+"from memory" in the research are written as values to verify, with their sources. Restitution is a prerequisite of
+step 1g.3 (`damage-wear.md` §8.3).
+

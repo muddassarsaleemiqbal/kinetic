@@ -25,9 +25,12 @@ work, load cycles, sliding distance, contaminant mass, thermal-chemical Arrheniu
 - **Multi-rate integration:**
   - *Work/cycle accumulators* (brake friction work, clutch slip energy, bearing revolutions × $P^p$, cutting-edge
     sliding distance, switch arc energy) integrate into lightweight `f64` accumulators at **240 Hz** (or 60 Hz from
-    substep sums) at `< 5 ns` per active part.
+    substep sums) at `< 5 ns` per active part. Only **active** parts accumulate: parked, unloaded or sleeping parts
+    are skipped. At 15,000 active items × 5 ns × 4 steps that is about **0.3 ms a frame** (research estimate), so the
+    `< 0.2 ms` figure for 100,000 parts holds only with idle parts skipped.
   - *State updates* (thickness loss, clearance growth, oil oxidation, filter Δp, seal leak area, insulation $R_{\text{ins}}$)
-    commit at **1 Hz** (every 240 steps), updating the owning solver's live physical parameters (`kn-physics`, `kn-net-*`,
+    commit at **1 Hz** (every 240 steps), **spread over 60 frames by `item_id mod 60`** (about 0.01 ms a frame instead
+    of 0.3–0.6 ms in one frame; deterministic), updating the owning solver's live physical parameters (`kn-physics`, `kn-net-*`,
     `kn-terrain`, `kn-drivetrain`) without touching topology unless a part seizes or ruptures.
   - *Corrosion & weathering* step at **0.01 Hz** (every 100 s sim time) and via exact closed-form analytical increments
     across player sleep / wait time skips (`PLAN.md` §12.3, §17.6a).
@@ -373,7 +376,7 @@ Every single fault is a **real physical state variable** on a placed module, con
 
 ---
 
-## 5. Data layout, validation cases (`WR-01` to `WR-13`) and edge cases
+## 5. Data layout, validation cases (`WR-01` to `WR-15`) and edge cases
 
 ### 5.1 Compact SoA memory footprint
 
@@ -388,7 +391,7 @@ All wear, corrosion and fault records live in flat dense `Vec`s indexed by `Part
 - **Total RAM for 100,000 parts:** `~3.2 MB` (corrosion on 100k parts = `2.0 MB`; active wear items ~15k = `0.6 MB`; fault
   event index = `0.6 MB`).
 
-### 5.2 Validation table (`WR-01` to `WR-13`)
+### 5.2 Validation table (`WR-01` to `WR-15`)
 
 | ID | Test case | Inputs | Hand / published reference | Tolerance | Tier |
 | --- | --- | --- | --- | --- | --- |
@@ -398,20 +401,27 @@ All wear, corrosion and fault records live in flat dense `Vec`s indexed by `Part
 | **WR-04** | Plain pin-bush Archard wear & clearance knock | `90×90 mm` bronze excavator boom bush under $80\text{ kN}$ radial oscillation, greased vs ungreased dusty | Archard $PV$: ungreased dusty wear rate `≥ 10×` greased; clearance `c_pin` grows linearly with sliding work and injects real backlash in `kn-physics` | `1%` vs analytical $PV$ integral | **CI** |
 | **WR-05** | Hose ageing, weep leak & burst in `kn-net-fluid` | `2SN DN12` hydraulic hose ($p_{\text{work}} = 275\text{ bar}$, $p_{\text{burst}} = 1100\text{ bar}$): (a) aged crimp weep `A_leak = 0.05 mm²` at $150\text{ bar}$; (b) impulse-fatigued hose pressured to $p_{\text{burst,res}}$ | (a) Orifice leak matches $C_d A \sqrt{2\Delta p/\rho}$ and drains reservoir exactly; (b) bursts within `1%` of $p_{\text{burst,res}}$ and drops line pressure immediately | `0.5%` flow & burst pressure | **CI** |
 | **WR-06** | Liquid & air filter clogging & bypass cascade (ISO 16889 / 5011) | Oil filter ($\beta_{10} = 200$, $M_{\text{cap}} = 20\text{ g}$, $\Delta p_{\text{bypass}} = 2.5\text{ bar}$) fed dirt; air filter loaded with dust on running diesel | Oil Δp follows cake curve, opens bypass at `2.5 bar`, ISO 4406 particle count jumps and cuts downstream bearing $L_{10m}$; clogged air filter raises diesel black smoke | `1%` on Δp & bypass threshold | **CI** |
-| **WR-07** | Insulation Arrhenius ageing & RCD / short fault (IEC 60085) | Class B ($130\,^\circ\text{C}$, $L_0 = 20\,000\text{ h}$, $\Delta T_{1/2} = 10\text{ K}$) winding held at $150\,^\circ\text{C}$ | IEC 60085: $B = 11\,545.2\text{ K}$, $L(150\,^\circ\text{C}) = 5\,167\text{ h}$ (`0.2583×` rated); $R_{\text{ins}}$ drops monotonically until detectable by 1 kV tester and RCD trips | `0.2%` on $L(T)$ | **CI** |
+| **WR-07** | Insulation Arrhenius ageing & RCD / short fault (IEC 60085) | Class B ($130\,^\circ\text{C}$, $L_0 = 20\,000\text{ h}$, $\Delta T_{1/2} = 10\text{ K}$) winding held at $150\,^\circ\text{C}$ | IEC 60085, **Arrhenius form** (named because the halving rule gives `0.25×` at +20 K where Arrhenius gives `0.2583×`; both are "the standard"): $B = 11\,545.2\text{ K}$, $L(150\,^\circ\text{C}) = 5\,167\text{ h}$ (`0.2583×` rated); $R_{\text{ins}}$ drops monotonically until detectable by 1 kV tester and RCD trips | `0.2%` on $L(T)$ | **CI** |
 | **WR-08** | Electrical contact arc erosion & high-inrush weld (Holm) | `12 V` `40 A` relay switching `30 A` inductive load vs `250 A` dead short | Contact resistance $R_c$ rises with Holm $\int I^{1.6} dt$ cycles; `250 A` closing inrush welds contact shut (`stuck_closed`) in `kn-net-dc` | `1%` erosion; exact weld state | **CI** |
 | **WR-09** | Bucket tooth Rabinowicz wear & terrain cutting resistance | `20 t` excavator bucket teeth (`500 HBW`) digging sharp quarry gravel vs soft loam (`terrain.md` §4) | Quarry gravel wears tooth tip `≥ 5×` faster than loam; blunted tooth raises McKyes/Terzaghi plunging force by `35–60%`; swapping tooth insert restores baseline force | `2%` vs analytical Rabinowicz | **CI** |
 | **WR-10** | ISO 9224 atmospheric & coastal steel corrosion + time skip | Bare carbon steel plate in ISO 9223 C4 (`65 µm/yr`) and C5 marine (`150 µm/yr`) over 10 simulated years (live ticks vs single 10-yr time skip) | ISO 9224 ($B = 0.523$): `216.7 µm/face` (C4) and `500.1 µm/face` (C5); time skip matches incremental ticks bit-for-bit within `0.1%`; `Section` thickness & burst strength drop accordingly | `0.1%` vs ISO 9224 & time-skip parity | **CI** |
 | **WR-11** | Clutch facing Archard wear, bite-point shift & oil contamination | `280 mm` organic manual clutch absorbing `200` hill-start slips + oil seal leak (`oil_contam = 0.5`) | Facing thins per slip energy, shifting manual pedal bite point (while SAC cover holds); oil leak cuts $\tau_{\text{cap}}$ by `40–60%` | `1%` wear & torque drop | **CI** |
 | **WR-12** | Oil oxidation, viscosity shear & soot degradation | Diesel sump run at $115\,^\circ\text{C}$ with `4%` soot vs normal $90\,^\circ\text{C}$ | Oxidation doubles per `10 °C`; hot viscosity shifts per ASTM D341; dipstick colour & Chen–Flynn friction increase visibly | `1%` oxidation; `3%` viscosity | **CI** |
 | **WR-13** | End-to-end workshop fault-finding & Quick Service invariant | Pickup with 4 injected real faults (blown fuse, weeping brake hose, clogged fuel filter, worn pads) | Every fault diagnosed solely with placed tools (`multimeter`, `test_gauge_kit`, visual); Quick Service swaps wear inserts & fluids without resetting an unrelated bent wing | Exact physical state parity (zero respawn) | **Gate** |
+| **WR-14** | Seasonal corrosion time skip by segments | Bare carbon steel, 10 years alternating half-years of ISO 9223 C3 and C4 | Skip by `(duration, rate)` segments at equivalent age equals live 100 s ticks (179.52 µm); a mean-rate skip (175.05 µm) is rejected | `1e-6` relative | **CI** |
+| **WR-15** | Pad life on a mixed drive | Organic front pads at the WR-01 coefficients, 40 % urban / 35 % rural / 25 % motorway (research: 188 kJ/km at the brakes, 33 kJ/km a front pad) | 30,000–70,000 km to the 9 mm limit (research prototype: 36,400 km at $k = 1.5\times10^{-14}$, 60,700 km at $0.9\times10^{-14}$; the real-pad band is service data reproduced from memory: verify) | in band | **CI** |
 
 ### 5.3 Edge cases
 
 - **Multi-year time skips (`PLAN.md` §12.3, §17.6a):** Sleeping 24 hours or skipping a winter season must never run
   millions of 1 Hz wear ticks. Every calendar process (ISO 9224 corrosion, elastomer/insulation Arrhenius ageing at
   ambient $T$, brake-fluid moisture absorption, tyre NHTSA permeation, battery self-discharge in `machines-storage.md`)
-  exposes an exact closed-form `advance_calendar(dt_secs, env_summary)` method, costing `< 1 ms` for a 1-year skip!
+  exposes an exact closed-form `advance_calendar(dt_secs, env_segments)` method, costing `< 1 ms` for a 1-year skip.
+  `env_segments` is a list of `(duration, rate)` segments (for corrosion: one a season or weather regime), integrated
+  segment by segment by **equivalent age**, not a mean-rate summary: ISO 9224's power law with a changing rate is
+  path-dependent. Over 10 years of alternating half-years in C3 and C4, live 100 s ticks give 179.52 µm, one skip at
+  the mean rate 175.05 µm (−2.5 %), and a skip a season at a time by equivalent age 179.52 µm, exact (research,
+  `docs/research/prevalidate-damage-wear.md` §2.5). WR-10's parity holds only in the segment form.
 - **Zero-load / parked division guards:** Bearing $L_{10}$ with $P = 0$, filter Δp with $Q = 0$, and Arrhenius at
   $T < 150\text{ K}$ clamp denominators safely with zero NaN or infinity.
 - **Wrong service insert fitted on foot (`docs/catalogue/README.md`):** Fitting a `30 A` fuse into a `10 A` cable
@@ -438,3 +448,14 @@ All wear, corrosion and fault records live in flat dense `Vec`s indexed by `Part
 - Rabinowicz, E. (1995). *Friction and Wear of Materials* (2nd ed.). Wiley. ISBN `978-0-471-83084-9`.
 - SAE J517 (*Hydraulic Hose*) & SAE J866 (*Friction Coefficient Identification System for Brake Linings*).
 - UIC 541-4:2010. *Brakes — Brakes with Composite Brake Blocks — General Conditions for Certification*. International Union of Railways.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Corrections from `docs/research/prevalidate-damage-wear.md` (§5.4, items 16–17), applied here: `advance_calendar`
+takes `(duration, rate)` segments integrated by equivalent age, not a mean-rate summary (§5.3; WR-14); the 1 Hz commit
+is spread over 60 frames by id, and idle parts skip the 240 Hz accumulators (§1). The research also confirmed WR-01,
+WR-03, WR-07 and WR-10's hand values and that Archard pads at these coefficients last 36,000–61,000 km on a mixed
+drive (WR-15). WR-07 now names the Arrhenius form. Cost figures from the research are estimates.
+
