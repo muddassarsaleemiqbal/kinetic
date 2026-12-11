@@ -108,3 +108,6 @@ impl<S: Scalar> Coupled<S> {
         self.net.commit();
     }
 }
+
+#[cfg(test)]
+mod tests;
