@@ -486,6 +486,14 @@ slice's job is not throwaway.
 
 ### 14.2 Open questions for the owner
 
+All five are taken as recommended until the owner says otherwise (2026-12-11): the player chooses a start, with the
+small start as the default; other firms fix routine faults out of sight after real repair times, with a switch so the
+region depends on you; rescue covers vehicles, property, stranded but unhurt people and supplies, with no injuries; three
+special contracts after the airport blackout; a road truck (tipper, and a tractor unit with a low-loader), a roller and a
+seed drill join the catalogue in Phase 5. Saves follow PLAN §13.1: formats change freely until the Pickup slice, then
+saves and vehicle files are versioned and upgraded automatically. The original questions follow.
+
+
 Already decided and not reopened: the eight lines of work, doing the work yourself, buying land, workshops and parts,
 bay size limiting builds, real time with sleep and paid fast travel between owned places, storms breaking the grid,
 real by default with assists as devices, keyboard and mouse, the first-person view, sandbox with everything open,
