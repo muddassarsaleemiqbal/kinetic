@@ -81,9 +81,24 @@ fn avg_worst(xs: &[f64]) -> [f64; 2] {
     [xs.iter().sum::<f64>() / n, xs.iter().copied().fold(0.0, kn_math::det::max)]
 }
 
-/// Measures `kind` at `scale` from `seed` for `frames` frames, or until `cap_s` seconds of wall clock have passed.
+/// How long a run is: `warm` frames run first and kept out of every figure but the first frame, then `frames`
+/// measured (at least the scene's [`Kind::event_frames`]), stopping early once `cap_s` seconds of wall clock have
+/// passed (no cap if it is not positive).
+#[derive(Clone, Copy, Debug)]
+pub struct Run {
+    /// Frames measured.
+    pub frames: u32,
+    /// The wall clock's limit, s; none if not positive.
+    pub cap_s: f64,
+    /// Frames run before measuring, to measure a settled scene.
+    pub warm: u32,
+}
+
+/// Measures `kind` at `scale` from `seed` over `run`.
 #[must_use]
-pub fn measure(kind: Kind, scale: u32, seed: u64, frames: u32, cap_s: f64) -> Measure {
+pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
+    let Run { frames, cap_s, warm } = run;
+    let frames = frames.max(kind.event_frames());
     let t = Instant::now();
     let mut scene = build(kind, scale, seed);
     let build_ms = ms(t);
@@ -92,6 +107,11 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, frames: u32, cap_s: f64) -> Me
     let per = info.steps_per_frame.max(1);
     let (mut frame, mut net, mut world, mut hitches) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut split = [0.0; 4];
+    let mut first_ms = None;
+    for _ in 0..warm {
+        let total: f64 = (0..per).map(|_| scene.step().total()).sum();
+        first_ms.get_or_insert(total);
+    }
     let started = Instant::now();
     let mut capped = false;
     for _ in 0..frames {
@@ -109,14 +129,14 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, frames: u32, cap_s: f64) -> Me
             split[2] += s.coupling;
             split[3] += s.control;
             event |= s.event;
-            if started.elapsed().as_secs_f64() > cap_s {
+            if cap_s > 0.0 && started.elapsed().as_secs_f64() > cap_s {
                 capped = true;
                 break;
             }
         }
         // A frame the cap cut short counts at its steps' mean.
         frame.push(total * f64::from(per) / f64::from(ran.max(1)));
-        if event && frame.len() > 1 {
+        if event && (frame.len() > 1 || warm > 0) {
             hitches.push(total);
         }
         if capped {
@@ -138,8 +158,8 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, frames: u32, cap_s: f64) -> Me
         steps_per_frame: per,
         capped,
         build_ms,
-        frame_ms: [avg_worst(&frame)[0], avg_worst(frame.get(1..).unwrap_or(&[]))[1]],
-        first_ms: frame.first().copied().unwrap_or(0.0),
+        frame_ms: [avg_worst(&frame)[0], avg_worst(frame.get(usize::from(warm == 0)..).unwrap_or(&[]))[1]],
+        first_ms: first_ms.or_else(|| frame.first().copied()).unwrap_or(0.0),
         network_step_ms: avg_worst(&net),
         world_step_ms: avg_worst(&world),
         hitch_ms: (!hitches.is_empty()).then(|| avg_worst(&hitches)[1]),

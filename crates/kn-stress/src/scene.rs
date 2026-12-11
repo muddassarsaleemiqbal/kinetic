@@ -89,6 +89,18 @@ impl Kind {
         }
     }
 
+    /// Frames a run needs at least to reach its events: scene G's cascade starts about 3.5 s in, its arms pulled
+    /// from 1 s, and has settled by 6 s; scene I's edit is at 2 s and its break at 3 s. At 120 frames (2 s) the bench
+    /// measured neither: G's frames then cost 7.6 ms, its cascade's 23 to 80 ms.
+    #[must_use]
+    pub const fn event_frames(self) -> u32 {
+        match self {
+            Self::Collapse => 360,
+            Self::Vehicle => 240,
+            _ => 0,
+        }
+    }
+
     /// A scene by its short name or its letter (`a`, `b-fleet`, `B-pickups`, ...).
     #[must_use]
     pub fn by_name(name: &str) -> Option<Self> {

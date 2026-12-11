@@ -1,13 +1,14 @@
-//! The stress bench (`just stress [scene] [scales] [frames] [cap seconds]`): every scene, or one by name, at each
+//! The stress bench (`just stress [scene] [scales] [frames] [cap seconds] [warm-up frames]`): every scene, or one by name, at each
 //! scale, against its budget; the scaling ratios; the determinism hashes at the pool's width and at one thread; the
 //! machine's load and each scene's memory; and the results as JSON in `target/stress.json`.
 //!
 //! `just stress` runs every scene at 1, 2, 4 and 8 times; `just stress c 1,2 240 60` runs scene C at 1 and 2 times
-//! for 240 frames, at most 60 s each. A scale whose estimated memory passes 6 GB is not built; its estimate is
+//! for 240 frames, at most 60 s each; `just stress b-fleet 1 10 0 10` runs ten frames of scene B's fleet after ten
+//! to settle, with no cap. Scenes G and I run at least the frames their events need (`Kind::event_frames`). A scale whose estimated memory passes 6 GB is not built; its estimate is
 //! reported instead.
 
 use kn_stress::Kind;
-use kn_stress::bench::{Measure, determinism, measure, resident_mb, verdict};
+use kn_stress::bench::{Measure, Run, determinism, measure, resident_mb, verdict};
 
 /// Memory a scale may be estimated to need before it is skipped, MB.
 const MEMORY_LIMIT_MB: f64 = 6_000.0;
@@ -29,8 +30,9 @@ fn main() {
         args.get(1).map_or_else(|| vec![1, 2, 4, 8], |s| s.split(',').filter_map(|x| x.parse().ok()).collect());
     let frames: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(120);
     let cap: f64 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(60.0);
+    let warm: u32 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(0);
     let threads = rayon::current_num_threads();
-    println!("load before: {} | threads {threads} | {frames} frames a run, at most {cap} s", load());
+    println!("load before: {} | threads {threads} | {frames} frames a run after {warm}, at most {cap} s", load());
     let mut all: Vec<(Measure, Vec<kn_stress::bench::Line>)> = Vec::new();
     for kind in kinds {
         let mut first: Option<Measure> = None;
@@ -46,7 +48,7 @@ fn main() {
                 println!("{:<13} x{k}: skipped, about {e:.0} MB estimated from x1", kind.name());
                 continue;
             }
-            let m = measure(kind, k, 1, frames, cap);
+            let m = measure(kind, k, 1, Run { frames, cap_s: cap, warm });
             let lines = verdict(kind, &m);
             stuck = m.capped && m.frames < 2;
             print_measure(&m, &lines, first.as_ref());
@@ -58,7 +60,7 @@ fn main() {
         // As many steps as one thread can run in about the cap (taken as ten times slower than the pool).
         let steps = first.as_ref().map_or(0, |m| {
             let per_step = m.frame_ms[0] / f64::from(m.steps_per_frame.max(1)) * 10.0;
-            let fit = cap * 1e3 / per_step.max(1e-6);
+            let fit = if cap > 0.0 { cap } else { 60.0 } * 1e3 / per_step.max(1e-6);
             let mut n = 2;
             while f64::from(n + 1) <= fit && n < 240 {
                 n += 1;
