@@ -308,3 +308,29 @@ fn a_span_tight_to_both_its_rims_takes_rope_over_the_first_only() {
     assert!(moved(2).abs() < 1e-12, "the held rim's slack span moved {}", moved(2));
     assert_eq!(rope.nodes.get(2).map(|n| n.slip), Some(0), "the second rim still slips");
 }
+
+/// The round 9 review, finding 7: a rope laid straight over a bar, level over its top, wraps nothing however the
+/// rig is turned, and with one whole turn besides wraps exactly one: its arrival and departure points coincide, and
+/// the rounding of their angle, a hair below zero, read as a turn less a hair, `2π − ε`, latched for good.
+#[test]
+fn a_rope_grazing_a_bar_wraps_nothing_however_the_rig_is_turned() {
+    for turns in [0, 1] {
+        let bar = Sheave { turns, ..sheave(0.5, Grip::Slides { friction: 0.3 }) };
+        let d = desc(Anchor::Point(DVec3::ZERO), vec![(1, bar)], DVec3::ZERO);
+        let mut worst: f64 = 0.0;
+        for k in 0..400_u32 {
+            let a = f64::from(k);
+            let turn = DQuat::from_rotation_x(a * 0.7311)
+                * DQuat::from_rotation_y(a * 1.3197)
+                * DQuat::from_rotation_z(a * 0.4517);
+            let pose = move |b: usize| match b {
+                0 => Pose::new(turn * DVec3::new(-10.0, 0.5, 0.0), turn),
+                1 => Pose::new(DVec3::ZERO, turn),
+                _ => Pose::new(turn * DVec3::new(10.0, 0.5, 0.0), turn),
+            };
+            let rope = Rope::new(&d, pose);
+            worst = worst.max((rope.wrap(1) - core::f64::consts::TAU * f64::from(turns)).abs());
+        }
+        assert!(worst < 1e-9, "with {turns} turns a grazing rope wraps up to {worst} rad off");
+    }
+}
