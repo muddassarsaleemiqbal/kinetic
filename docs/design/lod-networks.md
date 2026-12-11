@@ -47,14 +47,19 @@ energy conservation — they are algebraically reduced, never replaced by magic 
 | Tier | Topology & reduction | Elements evaluated per step | Network step cadence | Protection & faults |
 | --- | --- | --- | --- | --- |
 | **LOD0 — Full** | Unreduced connected components (`kn-net-core`) | Every placed node & element; full Newton + `pnjlim` + port linearisation | **240 Hz** ($\Delta t = 4.167\text{ ms}$) | Exact `240 Hz` fuse $I^2 t$, MCCB thermal/magnetic, hose burst, cavitation |
-| **LOD1 — Reduced** | **Exact Kron reduction (§3)** of passive linear interior nodes (splices, cable segments, steady pipe runs, idle branches) | Boundary nodes + active nonlinear/port/protection elements only (`~60–85%` fewer unknowns!) | **60 Hz** ($\Delta t = 16.667\text{ ms}$) for non-stiff components; **240 Hz** pinned for active stiff hydraulic/AC-sync components | Full exact protection on active feeders; any switch/fault/overload instantly wakes its Kron block |
-| **LOD2 — Lumped** | **Exact Ward / Thevenin–Norton equivalents (§4)** per vehicle electrical/hydraulic/fuel/coolant subsystem (1–4 boundary buses per vehicle) | Equivalent source $(E_{\text{th}}, G_{\text{th}})$ or $(I_N, Y_N)$ + lumped tank/battery/thermal storage integrator | **30 Hz** (electrical/hydraulic) / **10 Hz** (fuel/coolant/thermal) | Aggregate thermal/overcurrent/overpressure trip envelope; exact trip promotes to LOD1/LOD0 |
+| **LOD1 — Reduced** | **The real network at the cluster's step.** (Kron reduction of linear interiors, §3, is core behaviour at every tier, LOD0 included) | Boundary nodes + active nonlinear/port/protection elements (Kron removes `~60–85%` of unknowns at every tier) | **60 Hz** ($\Delta t = 16.667\text{ ms}$) for non-stiff components; **240 Hz** for moving stiff hydraulics unless the quasi-static-chamber crux test passes (§5), and AC-sync components | Full exact protection on active feeders; any switch/fault/overload instantly wakes its Kron block |
+| **LOD2 — Lumped** | **The real network at 30 Hz below ~2,000 nodes** (a rig's harness is about 37 µs a solve); **validity-banded Ward / Norton equivalents (§4)** only for large, steady far networks | Real elements, or for big steady networks the equivalent source $(E_{\text{th}}, G_{\text{th}})$ or $(I_N, Y_N)$ + lumped tank/battery/thermal storage integrator | **30 Hz** (electrical/hydraulic) / **10 Hz** (fuel/coolant/thermal) | Aggregate thermal/overcurrent/overpressure trip envelope; exact trip promotes to LOD1/LOD0 |
 | **LOD3 — Statistical** | **Zero `kn-net` matrices allocated;** algebraic steady-state energy & mass balance per route segment (`lod-systems.md` §7) | Fuel burn $\dot{m}_f$, net battery current $I_{\text{net}}$ (load − alternator), thermal equilibrium $T_{\text{eq}}$ | **1 Hz** / event-driven / closed-form time skip | Low-fuel / dead-battery / overheat triggers real breakdown event on route |
 | **LOD4 — Asleep** | Frozen steady-state operating point (e.g., parked vehicle with key off & zero parasitic load, or steady parasitic battery drain) | Zero solves while steady; exact analytical parasitic discharge $Q(t) = Q_0 - I_{\text{par}} \Delta t$ and thermal decay $T(t) = T_\infty + (T_0 - T_\infty)e^{-\Delta t/\tau}$ | **0 Hz** (evaluated analytically on wake or `1/60 Hz` check) | Wakes immediately on switch throw, grid fault, charger plug-in, or approaching player |
 
 ---
 
-## 3. Exact Kron reduction of idle linear subnetworks (LOD1)
+## 3. Exact Kron reduction of idle linear subnetworks (core behaviour at every tier)
+
+Kron reduction of linear interiors and series-chain collapse are exact, so they change no answer and apply at
+**every** tier, next to the player too. They are core behaviour (network-solvers' stage-1 item 5;
+`docs/research/network-solvers.md`), not an LOD1 feature, and land with the core's exact reductions before any LOD
+tier (`lod.md` §7.3, step 1j.0).
 
 ### 3.1 Mathematical formulation (Schur complement)
 
@@ -122,8 +127,13 @@ filament) that are operating in a **steady regime** ($|\Delta x_k| < 10^{-3} x_k
 
 ## 4. Ward and Thevenin–Norton equivalents for far circuits (LOD2)
 
-At **LOD2**, an entire vehicle's electrical, hydraulic, pneumatic or thermal network (hundreds to thousands of nodes)
-is replaced by a compact **multi-port Ward / Norton equivalent**, stamped through the same `NortonEquivalent` struct in
+**Ward equivalents are linearisations, invalidated by every switch.** In scene B's pickups every rig toggles a circuit
+every step, so a Ward equivalent would be re-extracted every step at the cost of a full solve. So **below ~2,000
+nodes the real network runs at the cluster's rate** (a rig's harness is about 37 µs a solve), and a Ward equivalent is
+used only for **large, steady far networks**, with a validity band that wakes the full network when its operating
+point leaves the band (`docs/research/prevalidate-lod.md` §4, item 7). For such a network at **LOD2**, the whole
+electrical, hydraulic, pneumatic or thermal network (thousands of nodes) is replaced by a compact **multi-port Ward /
+Norton equivalent**, stamped through the same `NortonEquivalent` struct in
 `kn-net-core` that `kn-couple-machines` uses (`consistency.md` §2) (Ward 1949, *AIEE Trans.* 68; Tinney & Powell 1973;
 Kundur 1994) interacting with:
 1. Its own lumped energy reservoirs (battery pack charge $Q$, hydraulic tank/accumulator oil volume $V$, air receiver
@@ -197,8 +207,15 @@ identically across every LOD switch.
 | **Heat (`kn-net-heat`)** | Cable $\tau \sim 1\text{–}30\text{ s}$; engine $\tau \sim 100\text{ s}$ | `240 Hz` (or `60 Hz`) | `60 Hz` | `10 Hz` | Backward Euler strictly dissipative & energy-conserving for all $\Delta t$ |
 
 Just like mechanical islands (`lod-mechanical.md` §7.1), reduced network components stagger deterministically across
-the master `240 Hz` ticks via `comp_phase = component_id % tick_divisor` so frame time stays flat with zero periodic
-`60 Hz` / `30 Hz` / `10 Hz` spikes!
+the master `240 Hz` ticks by their cluster's persistent `SimEntityId` (`comp_phase = sim_entity_id % tick_divisor`) so
+frame time stays flat with zero periodic `60 Hz` / `30 Hz` / `10 Hz` spikes.
+
+**Preconditions of slower network rates:**
+- **A cap on network short-steps** per step and per frame (review round 10a, item 6): a chattering valve at LOD1 must
+  not cost an unbounded number of Newton iterations (one case reached about 245,000). Past the cap the step is reported
+  unconverged, not slow (`lod.md` `LV-11`).
+- **The quasi-static-chamber crux test** (`docs/research/kernels-and-fleets.md` F3) decides whether moving hydraulics
+  may leave 240 Hz at all. If it fails, machines' LOD1 costs 0.75–0.90 of LOD0 rather than 0.30–0.38.
 
 ---
 
@@ -340,3 +357,13 @@ pub struct WardEquivalentHeader {
 - Tinney, W. F., & Powell, W. L. (1973). Notes on network reduction for power system equivalents. *IEEE PICA Conference Proceedings*.
 - Tinney, W. F., & Walker, J. W. (1967). Direct solutions of sparse network equations by optimally ordered triangular factorization. *Proceedings of the IEEE*, 55(11), 1801–1809.
 - Ward, J. B. (1949). Equivalent circuits for power-flow studies. *Transactions of the American Institute of Electrical Engineers*, 68(1), 373–382.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Corrections from `docs/research/prevalidate-lod.md` (§8.3, items 17–19), applied here: Kron reduction of linear
+interiors and series collapse are core behaviour at every tier, not an LOD1 feature (§2, §3); Ward equivalents are
+linearisations invalidated by every switch, so below ~2,000 nodes the real network runs at the cluster's rate and Ward
+is kept, with a validity band, only for large steady far networks (§2, §4); the short-step cap and the
+quasi-static-chamber crux test are preconditions of slower rates, and components are phased by `SimEntityId` (§5).

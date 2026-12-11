@@ -39,8 +39,8 @@ numerical integration literature. Nothing is derived from any other game, and no
 | Tier | Rigid groups (`kn-structure`) | Articulated tree (`kn-articulation`) | Contacts & loops (`kn-constraint`) | Integration rate |
 | --- | --- | --- | --- | --- |
 | **LOD0 — Full** | Welded groups merged; `Frame` space-frame stress solved at `60 Hz` (8-wide SIMD, `decisions.md` §18) | Full Featherstone tree; all shafts, suspensions, booms, ropes, doors, levers active | Full parry narrow phase + `ExternalRow` (tyres/tracks/rail/crush) + exact LDLᵀ loop blocks | **240 Hz** ($\Delta t = 4.167\text{ ms}$, adaptive substeps) |
-| **LOD1 — Reduced** | Same merged rigid groups; `Frame` space-frame stress solved only on high-impulse wake (`a > 2g` or contact impulse threshold) | **Idle joints locked** (folded into parent link inertia, §4); active moving joints (wheels, steering, swinging booms) stay live | Full ground/vehicle contacts; self-contacts between locked subtrees disabled; rigid loop rows active only for unlocked loops | **60 Hz** ($\Delta t = 16.667\text{ ms}$, 1 step/frame; auto-promotes to 240 Hz on stiff contact or fast joint rate) |
-| **LOD2 — Lumped** | Whole chassis/hull/superstructure collapsed to **1–4 composite rigid bodies** (§5) | **Reduced tree:** 1 chassis body + lumped axle/bogie or 4 equivalent vertical suspension DOFs (no individual control arms, tie-rods, doors, cab mounts or internal gear shafts) | Simplified convex hull collider (≤ 16 vertices per body) + 1-sample wheel/track/hull support rows; inter-vehicle AABB/hull contacts still real | **30 Hz** ($\Delta t = 33.333\text{ ms}$, 1 step every 2 rendered frames, Hermite pose interpolation for visuals) |
+| **LOD1 — Reduced** | Same merged rigid groups; `Frame` stress screened by damage-wear's conservative triangle-bound screen (§3.2) | **Idle joints locked** (folded into parent link inertia, §4); active moving joints (wheels, steering, swinging booms) stay live | Full ground/vehicle contacts; self-contacts between locked subtrees disabled; rigid loop rows active only for unlocked loops | **60 Hz** ($\Delta t = 16.667\text{ ms}$, 1 step/frame; auto-promotes to 240 Hz on stiff contact or fast joint rate). **Requires material-stiffness contact rows** (the tyre's own carcass stiffness as an implicit row): with the mass-scaled soft step a wheel's resting sag changes **12 mm at 240 → 60 Hz** and 3.3 mm at 60 → 30 Hz (research half-car; `docs/research/prevalidate-lod.md` §3.1), so the body settles over half a second after a switch; with material rows every pop is 0 mm |
+| **LOD2 — Lumped** | Whole chassis/hull/superstructure collapsed to **1–4 composite rigid bodies** (§5) | **Generic reduced tree** (§5.1): held joints folded; every moving function 1 DOF on its circuit's Norton line; each wheel's travel (with its unsprung mass) and spin kept as states; no individual control arms, tie-rods, doors, cab mounts or internal gear shafts | Simplified convex hull collider (≤ 16 vertices per body) + 1-sample wheel/track/hull support rows; inter-vehicle AABB/hull contacts still real | **30 Hz** ($\Delta t = 33.333\text{ ms}$, 1 step every 2 rendered frames, Hermite pose interpolation for visuals) |
 | **LOD3 — Statistical** | Frozen archetype mass/inertia descriptor (zero `kn-physics` bodies allocated) | **Zero physics bodies;** 1D kinematic/longitudinal dynamics along road/rail/air/water route graph (`lod-systems.md` §7) | None (analytic safe headway / signal-block spacing; instantaneous promotion to LOD2 before any collision with LOD0–LOD2 bodies) | **10 Hz** (or event-driven / time-skip analytic) |
 | **LOD4 — Asleep** | Frozen in place; `Frame` dormant | `Tree::asleep == true` (island sleep, §6); exact poses & warm-start contact impulses retained | Broad-phase static cell entry only; zero narrow-phase or solver work | **0 Hz** (wakes instantaneously on disturbance, drive, or contact) |
 
@@ -67,10 +67,11 @@ exact products of inertia and zero rotational-momentum jump on merge or split.
 
 - At **LOD0**, awake groups solve `kn_structure::Frame::member_loads_many` at `60 Hz` using the 4-step peak/mean
   `BodyLoad` envelope (`damage-wear.md` §2.1).
-- At **LOD1**, `Frame` solves are skipped while a body's peak linear acceleration $\|\mathbf{a}\| < 2g$ and peak joint
-  torque stays below $50\,\%$ of the minimum member yield load (precomputed once per `Frame` as `safe_load_envelope`).
-  If an external impact or overload exceeds the envelope, the group wakes `Frame` on that step — so a far truck
-  crashing into a bridge still breaks real welds without burning `4.3 ms/frame` on intact cruising vehicles!
+- At **LOD1**, `Frame` checks use **damage-wear's conservative triangle-bound screen** (`damage-wear-structure.md`
+  §7.2): only welds the screen cannot clear at 0.5 of ultimate are evaluated (about 11 %). The earlier skip ("a < 2 g
+  and torque < 50 % of yield") used round numbers nobody set, and it skipped fatigue, which accrues well below yield
+  (EN 1993-1-9's cut-off for category 80 is 32 MPa). **Fatigue continues from the reduced loads** (`lod-systems.md`
+  §2.3). A far truck crashing into a bridge still breaks real welds through the energy-equivalent impact load.
 - At **LOD2–LOD3**, the sparse `Lu<f64>` factorisation inside `Frame` is **evicted from RAM** (retaining only the
   compact `FrameSpec` topology key and broken-edge bitset, `~4 B/part` vs `~800 B/part` for `Lu`). On approaching LOD1,
   `Frame::new` runs on a worker thread and is taken up at an exact deterministic future step `step + FRAME_DELAY`
@@ -126,9 +127,10 @@ When $J_j$ locks at pose $q_j = q_j^{\text{lock}}$:
 Our folding matches the **adaptive dynamics** framework of Redon, Galoppo & Lin (*ACM Trans. Graph.* 24(3), 2005),
 which proves that hybrid forward dynamics on partially rigidified Featherstone trees runs in $O(n_{\text{active}})$
 (independent of the total link count $n$) while preserving exact spatial inertia of all rigidified subtrees. On a
-1,000-body crane in travel mode (`Scene A` / `L3`), locking stowed outriggers, boom sections, cab doors, and idle
-winch drums cuts active Featherstone links from `996` down to **`~40`**, reducing per-step articulation time by
-**`~20×`**.
+1,000-body crane in travel mode, locking stowed outriggers, boom sections, cab doors, and idle winch drums can cut
+active Featherstone links from `996` toward `~40`. **That does not apply to working machines:** the B bench's valves
+are active 74 % of the time, and folding saves only about **10–25 %** there (the carrier's suspension on outriggers,
+the jacks; research estimate).
 
 ---
 
@@ -143,14 +145,24 @@ following, tractive effort, drag and collisions.
 ### 5.1 Topological reduction: the Equivalent Vehicle Tree (`ReducedTree`)
 
 A deterministic load-time compiler (`kn_lod_mech::compile_reduced`) analyses any player-built or ready-built vehicle's
-articulated graph and compiles its **reduced representation** directly from the vehicle's actual parts (zero hard-coded
-vehicle classes, obeying `PLAN.md` R1 & R2!):
+articulated graph and compiles its **reduced representation** directly from the vehicle's actual parts by one
+**generic rule**, with no archetypes and no hard-coded vehicle classes (`PLAN.md` R1 & R2):
+1. **fold what is held** (the holding test from solver forces; Redon, Galoppo & Lin 2005);
+2. **keep every moving function as one DOF**, driven through its real circuit's Norton line (pump displacement,
+   valve, relief), never a PD drive;
+3. **keep each wheel's travel and spin as states**, the travel carrying its unsprung mass (`ReducedWheelStrut`'s
+   `z_stroke`, `z_dot`);
+4. **coarse-grain ropes and chains** (mass, length, drag and ground friction conserved; the whip is lost).
 
-| Vehicle archetype (detected automatically from part graph) | Full tree (LOD0) | Reduced tree (LOD2) | Degrees of freedom |
+The archetype table this replaces would have been wrong for working machines: a crane's "1–3 primary work links"
+while 30 cylinders move gives the wrong boom length and hook path. What the rule typically yields, for illustration:
+
+| Vehicle (illustration, not a classifier) | Full tree (LOD0) | Reduced tree (LOD2) | Degrees of freedom |
 | --- | --- | --- | --- |
-| **Wheeled vehicle / truck / tractor** | 40–180 bodies (frame, cab mounts, control arms, knuckles, hubs, driveline shafts, doors) | **1 chassis body** (exact composite $M, \mathbf{c}, \mathbf{I}$) + **$N_w$ wheel-spin scalars** (integrated analytically with reduced driveline inertia, no separate hub bodies) + **$N_w$ equivalent quarter-car suspension struts** | `6` rigid-body DOF + $N_w$ scalar spin/stroke states |
+
+| **Wheeled vehicle / truck / tractor** | 40–180 bodies (frame, cab mounts, control arms, knuckles, hubs, driveline shafts, doors) | **1 chassis body** + **$N_w$ wheel-travel links carrying the unsprung masses** + **$N_w$ wheel-spin states** (reduced driveline inertia) | `6` rigid-body DOF + $2 N_w$ travel and spin states |
 | **Articulated truck / trailer / train** | 120–600 bodies | **1 body per articulated chassis/wagon/bogie unit** joined by the real hitch/kingpin/coupler joints (hinge/ball) | `6 + 1..3` DOF per coupled unit |
-| **Crane / excavator / loader (working at distance)** | 200–1,000 bodies | **1 undercarriage** + **1 slewing upper** + **1–3 primary work links** (boom, stick, bucket/hook mass) — all hydraulic cylinder loops folded to direct equivalent joint `Drive` actuators on the boom/stick hinges! | `6 + 2..5` DOF |
+| **Crane / excavator / loader (working at distance)** | 200–1,000 bodies | **1 undercarriage** + **1 slewing upper** + **one DOF for every function that is moving** (boom, telescopes, stick, bucket, hoist, slew), each driven through its real circuit's Norton line; held functions folded | `6 +` the number of moving functions |
 | **Boat / ship** | 30–1,644 bodies | **1 hull body** (exact composite $M, \mathbf{c}, \mathbf{I}$, including live compartment floodwater payload) | `6` DOF |
 | **Helicopter / fixed-wing aircraft** | 40–120 bodies | **1 airframe body** + scalar rotor/prop RPM state (landing skids/gear folded into hull collider) | `6` DOF + `1..2` scalar RPM |
 
@@ -168,10 +180,12 @@ wheel's equivalent strut directly from the full suspension's geometry:
    Combined in series with the tyre vertical carcass stiffness $k_{t,i}$ (`tyres.md`), the effective contact strut
    stiffness is $k_{\text{eff},i} = (k_{w,i}^{-1} + k_{t,i}^{-1})^{-1}$, preserving the exact static sag
    $z_{0,i} = F_{z,i}^{\text{stat}} / k_{\text{eff},i}$ and exact body bounce/pitch/roll frequencies!
-2. **Unsprung mass accounting:** The wheel/hub/arm unsprung masses $m_{u,i}$ are **included** in the chassis body's
-   total mass $M_{\text{tot}}$ and inertia $\mathbf{I}_{\text{tot}}$ at their current suspension extension $z_i$ so total
-   mass and gravitational potential energy $M_{\text{tot}} g y_{\text{CoM}}$ are **identically conserved** across
-   LOD1 ↔ LOD2!
+2. **Unsprung mass accounting:** Each wheel's unsprung mass $m_{u,i}$ rides on its own **1-DOF travel state**, not
+   folded into the chassis. Folding it in lowers bounce by **3.5 %** and pitch by **5.8 %** (1.29 → 1.25 Hz,
+   1.69 → 1.59 Hz in the research half-car), past `LOD-02`'s 1.5 %: one rigid body cannot carry its total mass
+   horizontally and Guyan's condensed mass (sprung + $r^2$·unsprung) vertically. With travel states both frequencies
+   are reproduced exactly, at the cost of 4 cheap tree links, and the series spring is kept as two rows
+   ($k_{w,i}$ and $k_{t,i}$). Total mass and gravitational potential energy are conserved across LOD1 ↔ LOD2.
 3. **Exact state mapping on LOD1 ↔ LOD2 transition:**
    - **Demote (LOD1 → LOD2):** Sum exact composite momentum $(\mathbf{P}, \mathbf{L})$ of all merged links onto the
      reduced body:
@@ -245,10 +259,12 @@ $$\Delta t_{\text{LOD0}} = h_0 = \frac{1}{240}\text{ s}, \qquad \Delta t_{\text{
 Every step size is an **exact power-of-two integer multiple** of the master 240 Hz tick `step_index: u64`:
 - **LOD0 islands** step on every tick (`step_index % 1 == 0`).
 - **LOD1 islands** step once per 60 Hz frame, staggered deterministically across the 4 ticks of each frame by
-  `island_bucket = island_root_id % 4` (`step_index % 4 == island_bucket`) so CPU load is perfectly flat across all
-  4 sub-ticks!
+  `island_bucket = sim_entity_id % 4` (`step_index % 4 == island_bucket`) so CPU load is flat across all 4 sub-ticks.
+  The phase key is the cluster's **persistent `SimEntityId`**, never `island_root_id`: body indices change when
+  promotion rebuilds bodies, which would re-phase the cluster and change its step schedule.
 - **LOD2 islands** step once every 2 rendered frames, staggered deterministically across 8 ticks by
-  `island_bucket = island_root_id % 8` (`step_index % 8 == island_bucket`) so LOD2 work never clusters on even frames!
+  `island_bucket = sim_entity_id % 8` (`step_index % 8 == island_bucket`) so LOD2 work never clusters on even frames
+  (unstaggered, the research scheduler's worst frame was 9.1 ms).
 
 ### 7.2 Exact catch-up rules and cross-rate contact coupling
 
@@ -282,7 +298,9 @@ Multi-rate stepping is only valid when the slower step size satisfies the physic
 | **Joint turn rate** (`MAX_TURN = 0.25 rad`) | $|\dot{q}| \cdot h \le 0.25\text{ rad}$ | Holds for $|\dot{q}| \le 15\text{ rad/s}$ (wheels use scalar spin integration, not explicit geometry turn!) | Holds for chassis yaw/pitch $|\boldsymbol{\omega}| \le 7.5\text{ rad/s}$ | Fast spinning shafts/wheels integrate via exact ZOH/scalar angular update; tumbling bodies auto-split or promote to 240 Hz |
 | **Suspension / tyre stiffness** | Compliant soft-step Catto `(hertz, ζ)` unconditional for `f_n ≤ 1/(4h)` | Unconditionally stable (`f_n ≤ 15 Hz`; car/truck bounce `1–2.5 Hz`, wheel hop `10–14 Hz`) | Unconditionally stable (`f_n ≤ 7.5 Hz`; wheel-hop DOF is eliminated in LOD2, leaving chassis `1–2.5 Hz`!) | Implicit `BodyDamping` + Catto soft-step compliance; if `f_n > 1/(4h)`, island pins at LOD1 or LOD0 |
 | **Geometric stiffness armature** (`decisions.md` §17–18) | $A_j = \max(0, h^2 K_{\text{design}} / \text{MAX\_TURN}^2 - I_j)$ | Computed with island's own $h_{\text{island}}$ when entering LOD1 (constant while at LOD1, so conservative!) | Ropes/slings folded into lumped pendulum/point-mass payload at LOD2 | Any active high-tension un-folded rope over sheaves pins its island to 240 Hz |
-| **Coupled stiff hydraulics / AC** (`decisions.md` §4) | Hydraulic $\omega_h h \le 1.0$ | LOD1 hydraulics only step at 60 Hz when stiff short-hose actuators are locked/idle (valve shut) or Norton-reduced (`lod-networks.md` §4)! | LOD2 hydraulics use quasi-steady Norton/volume balance | An actively moving stiff hydraulic actuator keeps its coupled island at 240 Hz (or uses implicit port-damping sub-iterations) |
+| **Geometric-stiffness microstep bound and joint-turn limit** (Spike R: $dt\cdot\omega \le 2$; 0.05 rad a microstep) | Both scale with $h$ | A longer step buys less than 4×: islands with slung loads or whipping chains keep their free-motion share at full cost (S1's free motion is 0.28 of its step, putting LOD1 nearer 0.45 than 0.34 of LOD0) | Same, worse | Count microsteps in the LOD1/LOD2 cost; such islands save little |
+| **Axisymmetric wheel spin** (KF K5) | Spin excluded from microstep limits | **Precondition** of any reduced rate for wheeled vehicles | Without it a wheel at 57 rad/s takes 38 microsteps per 30 Hz step | Required before LOD1 lands |
+| **Coupled stiff hydraulics / AC** (`decisions.md` §4) | Hydraulic $\omega_h h \le 1.0$ | LOD1 hydraulics only step at 60 Hz when stiff short-hose actuators are locked/idle (valve shut) or Norton-reduced (`lod-networks.md` §4)! | LOD2 hydraulics use quasi-steady Norton/volume balance | An actively moving stiff hydraulic actuator keeps its coupled island at 240 Hz unless the **quasi-static-chamber crux test** (KF F3) passes; that test decides machines' LOD1 factor (0.30–0.38 if it passes, 0.75–0.90 if not) |
 
 ---
 
@@ -377,8 +395,8 @@ traces, `PLAN.md` R7):
 | ID | Test case | Setup & transition | Assertion & stated tolerance | Source / Invariant | Tier |
 | --- | --- | --- | --- | --- | --- |
 | **LOD-01** | **Joint locking momentum & reaction parity** | 6-DOF crane boom + 2 stowed outriggers + cab door at rest, then chassis hit by `50 kN` side pulse; compare locked (LOD1) vs unlocked (LOD0) | Composite linear/angular momentum change across lock/unlock `≤ 1e-12`; transmitted root moment matches unlocked twin within **`0.5 %`**; auto-unlocks within 1 step when external moment exceeds `hold_effort` | Featherstone *RBDA* §4.2; Redon et al. (2005) | **CI** |
-| **LOD-02** | **Reduced suspension ride height & bounce frequency** | Full double-wishbone 4×4 vehicle (18 bodies) vs compiled `ReducedTree` (1 body + 4 equivalent struts) dropped onto flat ground & driven over `5 cm` bump | Static ride height error **`≤ 1.0 mm`**; bounce & pitch natural frequency error **`≤ 1.5 %`**; LOD0 → LOD2 → LOD0 round-trip energy error **`≤ 0.2 %`** | Gillespie (1992) ch. 5; virtual work | **CI** |
-| **LOD-03** | **Vehicle far-and-back mechanical round trip** | Two identical pickups cruising at `20 m/s` on undulating road for `60 s`: Twin A stays at LOD0; Twin B cycles `LOD0 → LOD1 (t=10s) → LOD2 (t=20s) → LOD1 (t=40s) → LOD0 (t=50s)` | Final position error **`≤ 0.5 %`** of distance travelled (`≤ 6 m` over `1.2 km`); speed error **`≤ 0.5 %`**; mechanical + potential energy conservation error across each switch **`≤ 0.2 %`**; zero vertical pop (`≤ 2 mm`) | Conservation of momentum & energy | **CI** |
+| **LOD-02** | **Reduced suspension ride height & bounce frequency** | Full double-wishbone 4×4 vehicle (18 bodies) vs compiled reduced tree (1 body + 4 wheel-travel states with unsprung masses + 4 spin states) dropped onto flat ground & driven over `5 cm` bump | Static ride height error **`≤ 1.0 mm`**; bounce & pitch natural frequency error **`≤ 1.5 %`**; LOD0 → LOD2 → LOD0 round-trip energy error **`≤ 0.2 %`** | Gillespie (1992) ch. 5; virtual work | **CI** |
+| **LOD-03** | **Vehicle far-and-back mechanical round trip** | Two identical pickups cruising at `20 m/s` on undulating road for `60 s`: Twin A stays at LOD0; Twin B cycles `LOD0 → LOD1 (t=10s) → LOD2 (t=20s) → LOD1 (t=40s) → LOD0 (t=50s)` | Final position error **`≤ 0.5 %`** of distance travelled (`≤ 6 m` over `1.2 km`); speed error **`≤ 0.5 %`**; energy step per switch **`≤ 0.1 %`** of kinetic energy; zero vertical pop (`≤ 2 mm`; 0 mm with material contact rows); stated RMS body-motion loss **−9 % at LOD1, −20 % at LOD2** (backward Euler damps a mode by about $\omega h/2$ a step; mean pose exact; wheel hop lost at LOD2), tested within −15 % / −30 % (`LV-4`) | Conservation of momentum & energy | **CI** |
 | **LOD-04** | **Multi-rate stepping & cross-rate collision** | LOD0 truck (`240 Hz`, `25 m/s`) rear-ends LOD2 car (`30 Hz`, `15 m/s`); compare against both at `240 Hz` | Guard AABB promotes car synchronously prior to contact; post-impact velocities match `240 Hz` reference within **`1.0 %`**; total momentum conserved to **`1e-10`**; zero impulse-scale spike | Gear & Wells (1984); Constantinescu & Sandu (2007) | **CI** |
 | **LOD-05** | **Sleeping island zero-drift & warm wake** | 40 t crane on `15°` slope + 100-crate stack sleeps `60 s`, then woken by `10 kN` tug | Drift during sleep **`≤ 0.5 mm`**; first awake step peak joint-stress spike **`≤ 1 %`** above steady static weight; zero waking solver hitch | Cline & Pai (2003); `PLAN.md` §17.6a | **CI** |
 | **LOD-06** | **100,000-part road train LOD0 ↔ LOD2 ↔ LOD0** | Scene I (`100,080` parts, `360` rigid groups) demotes to LOD2 (72 wagon hulls), rolls `200 m`, promotes back to LOD0 with off-thread `Frame` rebuild | Peak transition frame **`≤ 12 ms`** (strictly `< 16.7 ms`); restored weld stresses match uninterrupted LOD0 within **`1.0 %`**; 1-vs-10-thread hash **bit-identical** | `PLAN.md` §17.1a, §22.4 | **Gate** |
@@ -399,3 +417,16 @@ traces, `PLAN.md` R7):
 - Hairer, E., Lubich, C., & Wanner, G. (2006). *Geometric Numerical Integration* (2nd ed.). Springer.
 - McGuire, W., Gallagher, R. H., & Ziemian, R. D. (2000). *Matrix Structural Analysis* (2nd ed.). Wiley.
 - Redon, S., Galoppo, N., & Lin, M. C. (2005). Adaptive dynamics of articulated bodies. *ACM Transactions on Graphics (SIGGRAPH)*, 24(3), 936–945.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Corrections from `docs/research/prevalidate-lod.md` (§8.3, items 9–16), applied here: LOD1 requires
+material-stiffness contact rows (§2, §7.3); the "2 g / 50 % of yield" stress skip replaced by damage-wear's
+conservative screen, with fatigue continuing from reduced loads (§3.2); the "996 → ~40 links, ~20×" claim limited to
+idle machines (folding saves 10–25 % on working ones, §4.2); the archetype table dropped for the generic reduced tree
+(§5.1); each wheel's travel kept as a 1-DOF state with its unsprung mass, since folding it misses bounce by −3.5 % and
+pitch by −5.8 % (§5.2); the phase key is the persistent `SimEntityId` (§7.1); two stability rows added, the microstep
+bounds that scale with `h` and the K5 wheel-spin precondition, and the crux test named (§7.3); LOD-03 states the
+ride-amplitude loss and the energy-step bound. All figures are research estimates from prototypes, not measurements.

@@ -71,18 +71,27 @@ different."** Simulation LOD obeys six hard principles:
 All physical subsystems share one ordered tier enum (`SimLod`, defined in `kn-lod-core`) that maps directly onto the
 scale targets of `PLAN.md` §3.1 and §17.1a:
 
-| Tier | Target world population (`PLAN.md` §3.1) | Master cadence | Mechanical (`lod-mechanical.md`) | Networks (`lod-networks.md`) | Subsystems (`lod-systems.md`) | Approx. CPU / vehicle (M4, 1-thread) |
+**Exact reductions are core behaviour, not tiers.** Sleep with drives, network dormancy at a verified fixed point,
+folding held joints and stuck cargo, Kron reduction of linear interiors and series-chain collapse change no answer
+beyond their stated conditions, so they apply at **every** tier, even next to the player, and land first
+(`docs/research/kernels-and-fleets.md` F1–F2). The tiers then differ only in step rate and model.
+
+| Tier | Target world population (`PLAN.md` §3.1) | Master cadence | Mechanical (`lod-mechanical.md`) | Networks (`lod-networks.md`) | Subsystems (`lod-systems.md`) | Work / entity (P-core ms a frame; estimates, `docs/research/prevalidate-lod.md` §1) |
 | --- | --- | --- | --- | --- | --- | --- |
-| **LOD0 — Full** | Up to **100** pickup-scale (or **20** monster cranes/excavators) near player | **240 Hz** (4 ticks/frame) | Full Featherstone tree + `60 Hz` `Frame` stress + full contacts | Full unreduced components + Newton + port lines | 9–16 sample tyres, hybrid MVEM+crank, 512-panel aero/hydro, full `DeformCage`, active rainflow | `~250–600 µs/frame` |
-| **LOD1 — Reduced** | **100 – 250** mid-range active vehicles/machines | **60 Hz** (1 tick/frame; stiff loops/hyd pinned 240 Hz) | Idle joints locked (inertia folded); `Frame` wake-on-overload | Exact **Kron reduction** of passive linear interior nodes (`d ≤ 4`) | 1-sample brush tyres, pure MVEM, 32-panel aero/hydro, rigid breakage, frozen rainflow | `~35–75 µs/frame` (`~8×` cheaper) |
-| **LOD2 — Lumped** | Up to **1,000** vehicles in view | **30 Hz** (1 tick / 2 frames, Hermite visual pose) | **ReducedTree** (1–4 bodies + equivalent wheel struts / lumped boom) | **Ward / Thevenin–Norton** equivalents (`1–4` boundary buses) + exact reservoir balance | Lumped traction, compiled MVEM/aero/hydro tables, 10 Hz thermal/weather | `~8–18 µs/frame` (`~35×` cheaper) |
-| **LOD3 — Statistical** | Up to **10,000** vehicles in the `128–512 km` world | **10 Hz** (staggered) / analytic time skip | Zero `kn-physics` bodies; 1D route-spline dynamics + IDM / rail blocks | Zero `kn-net` matrices; steady-state fuel, Coulomb & thermal balance | Analytic rolling/aero/grade resistance, conserved fuel/SoC/wear/flooding | `~0.08 µs/frame` (`~5,000×` cheaper) |
+| **LOD0 — Full** | At most 4 hard pins, then by priority within the budget: ~8–12 pickup-class or 5–10 machine-class in a dense scene (§8.3) | **240 Hz** (4 ticks/frame) | Full Featherstone tree (held joints and stuck cargo folded unless occupied) + `60 Hz` `Frame` stress + full contacts | Full components + Newton + port lines, with exact Kron of linear interiors and dormancy | 9–16 sample tyres, hybrid MVEM+crank, 512-panel aero/hydro, full `DeformCage`, active rainflow | **Rig 0.95–1.7, working machine 1.4–2.6** at the CP-1 core with Phase 1's domains (measured today: 5.2–5.7 and 24–26). The earlier `~250–600 µs` was 9–106× low |
+| **LOD1 — Reduced** | Mid-range active vehicles/machines, as the budget allows | **60 Hz**, staggered by `SimEntityId mod 4` (moving stiff hydraulics stay at 240 Hz unless the quasi-static-chamber crux passes) | The same model; contact statics independent of `h` (material-stiffness rows); wheel-spin exclusion (K5) required | The real network at the cluster's step (Kron and dormancy as at every tier) | One-sample tyres, MVEM engine, pack-lumped batteries, damage-wear's conservative weld screen, rainflow from reduced loads | **0.30–0.38 × LOD0** (machines 0.75–0.90 × if the crux fails; nearer 0.45 for islands with slung loads or whipping chains) |
+| **LOD2 — Lumped** | ~100–150 in a dense town; the rest of a 1,000-vehicle town at LOD3 | **30 Hz**, staggered mod 8 (Hermite visual pose) | **Generic reduced tree**: all held joints folded; every *moving* function kept as 1 DOF on its circuit's Norton line; each wheel's travel and spin kept as states; ropes and chains coarse-grained | The real network at 30 Hz below ~2,000 nodes; a validity-banded Ward equivalent only for big, steady far networks | Compiled MVEM map, compiled aero polar, one lumped Bekker sample per wheel on the macro soil state, fatigue from reduced loads (`lod-systems.md` §2.3) | **0.025–0.10 × LOD0** |
+| **LOD3 — Statistical** | Up to **10,000** vehicles in the `128–512 km` world; only vehicles with an active driver on that route | **10 Hz** (staggered) / analytic time skip | Zero `kn-physics` bodies; force-based 1D route dynamics + IDM (the driver) / rail blocks | Zero `kn-net` matrices; steady-state fuel, Coulomb & thermal balance | Analytic rolling/aero/grade resistance, conserved fuel/SoC/wear/flooding | `~0.08 µs/frame` (`~5,000×` cheaper) |
 | **LOD4 — Asleep** | Unlimited parked / static machines | **0 Hz** (event wake) | `Tree::asleep == true` with cached warm-start contact manifolds | Frozen operating point + analytic parasitic drain / thermal decay on wake | Frozen wear/rainflow; wakes instantaneously on disturbance or player approach | `~0.005 µs/frame` |
 
-*Headroom check for `1,000` town vehicles + `10,000` statistical routes (`L1`):*
-`20` LOD0 (`~7.0 ms` 1-thread) + `180` LOD1 (`~9.0 ms` 1-thread) + `800` LOD2 (`~10.0 ms` 1-thread) + `10,000` LOD3
-(`~0.8 ms` 1-thread) = `~26.8 ms` single-thread → **`~3.6 ms/frame` across 10 M4 cores** (well under the `8.0 ms`
-simulation budget, leaving `> 12 ms` for rendering and headroom!).
+*Headroom check for `1,000` town vehicles + `10,000` statistical routes (`L1`), restated:* the earlier "26.8 ms
+single-thread → 3.6 ms on 10 cores" was wrong twice: its costs were 10–40× low, and the simulation does not have 10
+cores in the game (it has about 4.0 P-units with the thread plan, `rendering.md` §3.5). Recomputed with the estimates
+above, `20` LOD0 + `180` LOD1 + `800` LOD2 come to about **140 P-ms**, against about **40 P-ms** of simulation work in
+the game frame (`consistency.md` §3.1). A 1,000-vehicle town therefore needs LOD3 for nearly all on-road vehicles,
+LOD2 for only ~100–150, and 8–12 at LOD0. **B and F meet their 6 and 8 ms only on the CP-1 core** (scene A at its own
+1 ms; a rig at ~1.2–1.4 P-ms after Ω, the wheel-spin fix and cargo folding), not on today's or round 11's: LOD cannot
+rescue a slow core (`docs/research/prevalidate-lod.md` §5).
 
 ---
 
@@ -91,7 +100,14 @@ simulation budget, leaving `> 12 ms` for rendering and headroom!).
 ### 3.1 Hard LOD0 pin predicates (never downgraded)
 
 Before budget sorting runs, `kn-lod-manager` evaluates deterministic boolean pins for every registered `SimEntityId`.
-Any entity with `pin_mask != 0` is locked to **LOD0** (and counted against the work budget first):
+Any entity with `pin_mask != 0` is locked to **LOD0** (and counted against the work budget first). **At most 4
+entities are hard-pinned at once** (the occupied vehicle, an instrument, a flow-view target, a camera feed). Pins come
+in two kinds:
+- **Synchronous** (contact proximity, boarding, a crash or fault): promote on the step they are detected. Contact
+  proximity uses the guard box `v·8h₀ + 2 m`, which lies inside the LOD1 band, so a synchronous promotion is always
+  LOD1 → LOD0, which is cheap (about 0.14–0.43 ms).
+- **Prepared** (an instrument, a camera feed, the flow view): attaching takes the player at least 0.25 s, which covers
+  the 12–24-tick off-thread build, so they promote from a prepared LOD2 without a hitch.
 
 | Bit | Pin predicate | Reason |
 | --- | --- | --- |
@@ -106,14 +122,18 @@ Any entity with `pin_mask != 0` is locked to **LOD0** (and counted against the w
 
 ### 3.2 Deterministic priority score
 
-Every unpinned entity $e$ receives a deterministic, quantised integer priority score `priority_q: u32` (lower = higher
-priority, evaluated once every `4` ticks = `60 Hz` using `kn_math::det` math and fixed-point rounding to `1e-3` before
-quantising so floating-point noise never swaps two entities):
+Every unpinned entity $e$ receives a deterministic **integer** priority score `priority_q: u32` (lower = higher
+priority, evaluated once every `4` ticks = `60 Hz`): positions quantised to mm from the bit-identical `f64` state, an
+exact integer square root, Q10 weights and integer division, with no float sums whose order could vary. Entities are
+ordered by `(priority_q, SimEntityId)`, a total order; a stable sort over equal keys from a parallel gather is never
+relied on (the research scheduler's history changed under shuffled order without the id tie-break):
 
 $$S(e) = \frac{d_{\text{cam}}(e)}{w_{\text{vis}}(e)\,w_{\text{size}}(e)\,w_{\text{work}}(e)\,w_{\text{approaching}}(e)}$$
 
 where:
-- $d_{\text{cam}}(e)$ is 64-bit Euclidean distance from the active player/camera anchor (metres);
+- $d_{\text{cam}}(e)$ is the distance from the **player's body or occupied vehicle** (simulation state), in mm. The
+  camera's look direction, zoom and photo focus are **inputs**, quantised to Q10 at 60 Hz and recorded, because they
+  set the frustum weight and the zoom pins; a free-look camera that is not recorded must not affect tiers;
 - $w_{\text{vis}} = 1.0$ inside camera frustum, $0.55$ outside frustum (behind player — still simulated, just demotes
   sooner while never disappearing!);
 - $w_{\text{size}} = \text{clamp}(R_{\text{bound}} / 3.0,\; 0.5,\; 4.0)$ gives large cranes, ships and 100,000-part road
@@ -128,24 +148,33 @@ where:
 A classic game-engine mistake is dynamically adjusting LOD from measured frame time (`Instant::now()`). That destroys
 determinism (1-thread vs 10-thread and busy vs quiet machines diverge immediately, violating `PLAN.md` §17.4).
 
-Instead, `kn-lod-manager` uses a **deterministic static work-unit budget** (`WorkUnits`, `u64`, calibrated once on the
-target M4 Mac mini so `10,000 WU ≈ 1.0 ms` on 10 cores; default frame cap `SIM_BUDGET_WU = 65_000 WU ≈ 6.5 ms`, leaving
-`1.5 ms` headroom inside the `8.0 ms` sim cap for transition work and terrain/weather):
+Instead, `kn-lod-manager` uses a **deterministic static work-unit budget** (`WorkUnits`, `u64`). A work unit is a
+**P-core µs of work, calibrated from the bench's busy time** (not wall time "on 10 cores": in the game frame
+10,000 WU is about 1.25–1.6 ms of wall at 4.0–3.2 P-units). `SIM_BUDGET_WU` is **one constant per chip class and
+quality setting, saved with the world and the replay**: about **50,000 WU on the base M4** until it is calibrated under
+the background-load harness (`consistency.md` §3.1), larger on an M4 Pro or Max. It is never measured time and is
+not detected at load: a save moved to another Mac keeps its cap unless the player changes it. **Fixed loads** (scenes
+C, D and E's networks, the people, terrain) are subtracted first.
 
-1. Every entity computes its exact static cost estimate for each tier from its own part counts (pure integer formula):
-   $$\text{WU}_0(e) = 12\,N_{\text{links}} + 3\,N_{\text{loops}} + 0.4\,N_{\text{net\_nodes}} + 0.08\,N_{\text{frame\_nodes}} + 8\,N_{\text{tyres}} + 25\,N_{\text{engines}}$$
-   $$\text{WU}_1(e) = 12\,N_{\text{unlocked}} + 0.35\,N_{\text{kron\_boundary}} + 2\,N_{\text{tyres}} + 8\,N_{\text{engines}}, \qquad \text{WU}_2(e) = 60 + 4\,N_{\text{wheels}}, \qquad \text{WU}_3(e) = 1$$
+1. Every entity carries a static cost estimate for each tier, from its own parts, priced in calibrated work units per
+   part kind (links, loops, network nodes, frame nodes, tyres, engines); the earlier hand constants are dropped (the
+   tyres pre-validation found a tyre costs about a link). The bench calibrates the prices from busy time.
 2. Each `60 Hz` evaluation sorts unpinned entities deterministically by `(priority_q, entity_id)` (tie-breaking strictly
    on monotonic `SimEntityId`).
 3. **Nominal distance/angular bands** propose each entity's ideal tier $L_{\text{ideal}}(e)$:
-   - `LOD0`: $S(e) \le 120\text{ m}$ (or hard-pinned);
-   - `LOD1`: $120\text{ m} < S(e) \le 320\text{ m}$;
-   - `LOD2`: $320\text{ m} < S(e) \le 1{,}500\text{ m}$;
-   - `LOD3`: $S(e) > 1{,}500\text{ m}$ (if route-eligible; otherwise `LOD2` or `LOD4 Asleep`).
+   - bands are set by **pixel error**, not round distances: LOD1 has no visible error once statics are
+     rate-independent, so it may start at **25–30 m**; LOD2's dynamic deviations are a few cm, about 1 px at 45–90 m at
+     1080p, so it may start at about **70 m** (40–90 m where a bench is dense);
+   - `LOD3`: beyond the LOD2 band, only for vehicles with an active driver on that route; a driverless, rolling or
+     player-abandoned vehicle stays at `LOD2` or sleeps.
 4. **Deterministic budget enforcement:** Sum $\sum_e \text{WU}(e, L_{\text{ideal}})$. If the sum exceeds
    `SIM_BUDGET_WU`, walk unpinned entities from **lowest priority (highest `priority_q`) upward** and step down
    `LOD0 → LOD1`, then `LOD1 → LOD2`, then `LOD2 → LOD3` until $\sum \text{WU} \le \text{SIM\_BUDGET\_WU}$ (never
-   demoting any hard-pinned LOD0 entity or any entity within the guaranteed inner LOD0 radius $d < 50\text{ m}$!).
+   demoting a hard-pinned entity). **Budget demotions are immediate** (no dwell), one tier at a time, so a mass wake is
+   absorbed in the same frame; promotion fills only to 90 % of the cap and waits for the off-thread build.
+5. **The cap holds for the wake-able cost.** Counting a sleeping rig as nearly free let the research scheduler hand its
+   share to others; when all 100 rigs restarted on one step, that frame reached 7.6 ms against 6.6 ms. Either budget
+   sleeping entities at their awake cost, or rely on the immediate demotion above (the design's choice).
 
 ### 3.4 Spatial and temporal hysteresis (zero tier oscillation)
 
@@ -155,9 +184,9 @@ master `240 Hz` ticks:
 
 | Boundary | Promote threshold ($S(e) \le$) | Demote threshold ($S(e) \ge$) | Min dwell before demote | Pre-fetch off-thread trigger ($S(e) \le$) |
 | --- | --- | --- | --- | --- |
-| **LOD0 ↔ LOD1** | `120 m` | `155 m` (`+29%`) | `480` ticks (`2.0 s`) | `200 m` (warms `Frame` / unreduced `Lu`) |
-| **LOD1 ↔ LOD2** | `320 m` | `400 m` (`+25%`) | `720` ticks (`3.0 s`) | `520 m` (rebuilds full `Lu` / `Frame` off-thread) |
-| **LOD2 ↔ LOD3** | `1,500 m` | `1,850 m` (`+23%`) | `1,200` ticks (`5.0 s`) | `2,100 m` (pre-allocates `ReducedTree` + `Ward`) |
+| **LOD0 ↔ LOD1** | `25–30 m` (pixel-error band; budget may demote nearer) | `+25%` | `480` ticks (`2.0 s`) | before the band (warms `Frame` / `Lu`) |
+| **LOD1 ↔ LOD2** | `~70 m` (`40–90 m` dense) | `+25%` | `720` ticks (`3.0 s`) | before the band (rebuilds full `Lu` / `Frame` off-thread) |
+| **LOD2 ↔ LOD3** | route-eligible beyond the LOD2 band | `+25%` | `1,200` ticks (`5.0 s`) | before the band (pre-allocates the reduced tree) |
 
 *Emergency bypass:* Hard pins (`CONTACT_PROXIMITY`, `INSTRUMENT_ATTACHED`, `PLAYER_OCCUPIED`, `ACTIVE_TRANSIENT_FAULT`)
 bypass dwell timers and promote immediately!
@@ -172,13 +201,21 @@ boarding, editing or spawning a `100,000`-part vehicle (`L2`).
 ### 4.1 Deterministic transition work-unit queue
 
 Non-emergency transitions enter a priority queue `TransitionQueue` sorted by `(urgency_class, priority_q, entity_id)`:
-- **Urgency 0 (Synchronous):** Contact-proximity promotion, player boarding, instrument attachment, sudden fault/crash
-  wake (always executes immediately on the current tick).
+- **Urgency 0 (Synchronous):** Contact-proximity promotion, player boarding, sudden fault/crash wake (always executes
+  immediately on the current tick). Urgent promotions are only ever LOD1 → LOD0, because the guard ring lies inside
+  the LOD1 band. Instrument attachment is a prepared pin (§3.1).
 - **Urgency 1 (Normal promotion, LOD3 → LOD2 → LOD1 → LOD0):** Amortised up to **`MAX_TRANSITION_WU = 12_000 WU/frame`**
   (calibrated to `≤ 1.2 ms/frame` on M4). Typical cost: `~300 WU` for a pickup LOD2→LOD1 switch (up to `40` pickups
   transitioning smoothly per frame!), `~8,000 WU` for swapping a 100k-part vehicle's pre-built physics bodies.
 - **Urgency 2 (Demotion, LOD0 → LOD1 → LOD2 → LOD3):** Amortised within the remaining transition budget (`≤ 4,000 WU/
-  frame`), never starving promotions.
+  frame`), never starving promotions; budget demotions (§3.3) are immediate.
+- **Take-ups run inside each cluster's own task, in parallel**, with a ≤ 20 µs serial registration. Run serially, the
+  research scheduler's worst frame was 10.2 ms (a 4.0 ms serial burst at a mass wake); in parallel, 7.6 ms. A single
+  take-up larger than `MAX_TRANSITION_WU` may start in an otherwise empty frame (otherwise a machine's 1.8 ms
+  promotion never fits; the research's first draft deadlocked there).
+- **Desync rules.** A transition happens only at a step boundary of the cluster; a promoted cluster first takes one
+  catch-up step of exactly `(k_now − k_last)·h₀`; a cluster's phase key is its persistent `SimEntityId`, never a body
+  index (body indices change when promotion rebuilds bodies); rainflow ignores the transition step's loads.
 
 ### 4.2 Deterministic off-thread preparation pipeline (speed-independent!)
 
@@ -238,7 +275,12 @@ frame, 240 Hz master clock, strictly well under **6 GB** total process RAM).
 
 Times are **per rendered 60 fps frame** (4 master 240 Hz ticks), reporting both **LOD Overhead** (budget manager,
 transitions, Kron/Ward/stat updates) and **Total Sim** (entire world: physics + networks + terrain + machines + fluid +
-damage + weather + LOD):
+damage + weather + LOD).
+
+**The "Total Sim" figures below have no basis** (pre-validation, `docs/research/prevalidate-lod.md` §8.3 item 7): they
+were set before any per-entity cost was measured and assume the whole machine. They are kept only as placeholders and
+are **replaced by work (P-ms) and serial-chain targets in the game frame, under the background-load harness, once
+measured**. The end-of-Phase-1 gate for fleets is defined instead by scenes B and F with LOD on (§5.4).
 
 | Scene | LOD Overhead Avg (1×) | Total Sim Avg (1×) | Total Sim Worst / Transition Hitch (1×) | Peak Total Process RAM (1× / 4× / 8×) | 2× Total Sim | 4× Total Sim | 8× Total Sim | Scaling `8×/1×` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -249,8 +291,22 @@ damage + weather + LOD):
 | **L5 — Everything-at-Once** | **≤ 0.65 ms** | **≤ 8.0 ms** | **≤ 12.0 ms** (`PLAN.md` §17.3's everything-at-once worst; **zero frame `> 16.7 ms`**) | **≤ 780 MB** / `≤ 2.3 GB` / **`≤ 4.4 GB`** | ≤ 15.8 ms | ≤ 31.5 ms | ≤ 62.0 ms | ≤ 8.0× |
 
 *\*Note on `L1` scaling:* In `just stress lod` scaling sweeps (`1×–8×`), `SIM_BUDGET_WU` is scaled by `k` to measure
-true algorithmic scaling of `k×` simultaneous vehicles; in live play, `SIM_BUDGET_WU` stays fixed at `65,000 WU` so a
-`4×` denser city smoothly caps frame time at **`≤ 8.0 ms`** by demoting peripheral vehicles earlier!
+true algorithmic scaling of `k×` simultaneous vehicles; in live play, `SIM_BUDGET_WU` stays at its saved constant
+(about 50,000 WU on the base M4) so a denser city demotes peripheral vehicles earlier.
+
+### 5.4 The fleet gate: scenes B and F with LOD on (estimates)
+
+B and F are standalone scenes; the shared G1 frame cannot hold 100 vehicles at full detail. Their end-of-Phase-1 gate
+is: **LOD on**, a scripted anchor path (the player drives through 100 pickups, walks among 20 machines and attaches a
+gauge to a machine 100 m off), **the background-load harness**, and reporting **work, serial chain and the tier-history
+hash at 1 and 10 threads**. The research's tier scheduler held the budgets on that path (mean / p99 / worst ms):
+pickups 2.5 / 5.0 / 5.8 against 6; machines 4.4 / 5.0 / 5.6 against 6; both 6.0 / 6.6 / 7.6 against 8, with a
+bit-identical tier history under shuffled order and 1, 4 or 10 chunks. Its worst frames came from mass wakes, serial
+take-ups and unstaggered reduced rates, not from the switches; a cap calibrated on the idle bench overran in the game
+frame (mean 7.5 ms against 6.0). **Preconditions on the core:** scene A at ≤ 1.0 ms; a rig at ≤ ~1.4 P-ms at full
+detail; per-island step length (#40) and one task per cluster; material-stiffness contact rows (#67); the wheel-spin
+exclusion (K5); drive-aware sleep, dormancy and folds; a cap on network short-steps; the quasi-static-chamber crux
+test; busy time and chain in the bench; C, D and E's busy work measured; the thread plan with QoS.
 
 **Peak memory proof against the 16 GB Mac / 6 GB cap (`PLAN.md` §3.1, `decisions.md` §17):**
 - Evicting `kn-sparse::Lu` (`~95 MB` on a 100k-part vehicle) and `kn-structure::Frame` (`~45 MB`) below LOD1 keeps
@@ -269,7 +325,11 @@ true algorithmic scaling of `k×` simultaneous vehicles; in live play, `SIM_BUDG
    `JointId`, `ComponentId` and `JobId`.
 4. **Deterministic off-thread uptake:** Worker threads return pure-data `PrepResult`s that are inserted strictly at
    `take_up_tick` in ascending `JobId` order, so thread scheduling speed never alters a single bit.
-5. **Gate proof:** `just stress lod` hashes `(sim_lods, body_poses, wheel_angles, network_potentials, conserved_fuel_charge_oil,
+5. **Tier history is a pure function** of simulation state, recorded inputs and model constants: integer scoring and
+   the `(priority, SimEntityId)` total order (§3.2), the player's body as anchor with the camera as a recorded input,
+   the cap as a saved constant, integer dwell, pre-fetch and take-up ticks, and in-flight preparation requests recorded
+   in saves and re-run on load. LOD on and LOD off differ, as any model change does; the gate hashes runs with LOD on.
+6. **Gate proof:** `just stress lod` hashes `(sim_lods, body_poses, wheel_angles, network_potentials, conserved_fuel_charge_oil,
    stat_agents)` at **1 thread vs 10 threads** across L1–L5 and asserts **exact 0-bit difference**, plus exact
    save/restore round-trip bit equality and a 4-hour L5 soak test with flat RAM and zero NaNs.
 
@@ -277,20 +337,36 @@ true algorithmic scaling of `k×` simultaneous vehicles; in live play, `SIM_BUDG
 
 ## 6. Master validation summary and stated-accuracy table
 
-### 6.1 Validation suite (`18` cases: `15` CI + `3` Gate)
+### 6.1 Validation suite (`29` cases: `23` CI + `6` Gate)
 
-All 18 cases test conserved quantities or uninterrupted-LOD0 reference twins (zero golden traces, `PLAN.md` R7):
+All 29 cases test conserved quantities or uninterrupted-LOD0 reference twins (zero golden traces, `PLAN.md` R7):
 - **Mechanical LOD (`LOD-01`–`LOD-06`, 5 CI + 1 Gate):** [`lod-mechanical.md` §9](lod-mechanical.md#9-mechanical-lod-validation-cases-lod-01-to-lod-06).
 - **Network LOD (`LOD-07`–`LOD-12`, 5 CI + 1 Gate):** [`lod-networks.md` §8](lod-networks.md#8-network-lod-validation-cases-lod-07-to-lod-12).
 - **Subsystem LOD & Statistical World (`LOD-13`–`LOD-18`, 5 CI + 1 Gate):** [`lod-systems.md` §6](lod-systems.md#6-subsystem-lod-validation-cases-lod-13-to-lod-18).
+- **Manager, transitions and fleet gate (`LV-1`–`LV-11`, 8 CI + 3 Gate; pre-validation 2026-12-12, tolerances are
+  proposals):**
+
+| ID | Test | Pass | Tier |
+| --- | --- | --- | --- |
+| **LV-1** | Tier history at 1 and 10 threads, shuffled scoring order, over a 75 s scripted anchor path through B pickups + B fleet | Identical hash; identical after a save and restore at 30 s | **Gate** |
+| **LV-2** | Rate-switch pop: a pickup at rest switched 240 → 60 → 30 → 240 Hz | Body height step ≤ 0.1 mm; energy ledger step ≤ 1e-3 of kinetic energy + 1 J | **CI** |
+| **LV-3** | Reduced-tree equivalence (replaces `LOD-02`'s mechanism) | Bounce and pitch frequencies ≤ 1.5 %; static height ≤ 1 mm; wheel-travel states present | **CI** |
+| **LV-4** | Far-and-back while driving (`LOD-03`) | Energy step per switch ≤ 0.1 % of kinetic energy; RMS body motion within −15 % at LOD1 and −30 % at LOD2 (stated); path ≤ 0.5 % | **CI** |
+| **LV-5** | Mass wake: 100 rigs asleep, all woken on one step | That frame ≤ 9 ms in the game-load harness; no frame > 16.7 ms | **CI** |
+| **LV-6** | Promotion take-up: the largest machine LOD2 → LOD0 in an otherwise budget-full frame | Serial part ≤ 20 µs a transition; frame ≤ the scene's worst | **CI** |
+| **LV-7** | B pickups and B fleet with LOD on, LV-1's path, game-load harness | Mean ≤ 6 ms, worst ≤ 9 ms, work ≤ 24 P-ms; ≥ 6 rigs or ≥ 4 machines at LOD0 near the player throughout | **Gate** |
+| **LV-8** | F with LOD on, same harness | Mean ≤ 8, worst ≤ 12, no frame > 16.7 ms | **Gate** |
+| **LV-9** | Fatigue continuity across LOD0 → LOD2 → LOD0 under a road-excited load (`LOD-15` extended) | Cycle count exact at LOD0; at LOD2, accrued damage within the stated under-count band of the LOD0 twin; no Miner increment from the transition step | **CI** |
+| **LV-10** | No magic: unwire a far rig's fuel or battery at LOD2 and at LOD3 | It stops at every tier within 1 s of its LOD0 twin | **CI** |
+| **LV-11** | Network short-step cap: a chattering valve at LOD1 | Iterations a frame ≤ the cap; reported unconverged, not slow | **CI** |
 
 ### 6.2 Stated-accuracy table (extension to `validation.md` §5 for the in-game manual)
 
 | Model | What it captures | What it does **not** capture | Stated accuracy (vs uninterrupted LOD0 twin) | Validated by |
 | --- | --- | --- | --- | --- |
-| **Simulation LOD — Mechanical** (`kn-lod-mech`) | Welded rigid groups, exact zero-DOF joint locking, auto-compiled equivalent suspension (`ReducedTree`), warm island sleeping, `240/60/30 Hz` multi-rate stepping with cross-rate promotion | Unmodelled high-frequency bushing/door rattle at LOD2; full 3D off-road rock crawling at LOD3 | Momentum/energy conservation across switches: **≤ 0.2 %**; static ride height: **≤ 1 mm**; far-and-back position/speed over 60 s: **≤ 0.5 %**; zero pop on restore | `LOD-01`–`LOD-06` |
+| **Simulation LOD — Mechanical** (`kn-lod-mech`) | Welded rigid groups, exact zero-DOF joint locking, auto-compiled equivalent suspension (`ReducedTree`), warm island sleeping, `240/60/30 Hz` multi-rate stepping with cross-rate promotion | Unmodelled high-frequency bushing/door rattle at LOD2; full 3D off-road rock crawling at LOD3 | Momentum/energy conservation across switches: **≤ 0.2 %** (energy step per switch ≤ 0.1 % of kinetic energy); static ride height: **≤ 1 mm** with material-stiffness contact rows; RMS body motion against LOD0: **−9 % at LOD1, −20 % at LOD2** (stated loss from the longer step's damping; mean pose exact); far-and-back position/speed over 60 s: **≤ 0.5 %**; zero pop on restore | `LOD-01`–`LOD-06` |
 | **Simulation LOD — Networks** (`kn-lod-net`) | Exact sparse Kron reduction (DC & 3-phase AC phasor), multi-port Ward/Norton equivalents, exact Coulomb/oil-volume/air-mass/thermal conservation, fault wake-up & exact interior node recovery | Sub-16 ms high-frequency switching ripples on unpinned far vehicles at LOD2 | Kron reduction & interior recovery: **≤ 1e-10**; far-and-back battery SoC & voltage: **≤ 0.5 %**; hydraulic oil volume: **≤ 1e-10 m³**; fault trip timing: **±1 step** | `LOD-07`–`LOD-12` |
-| **Simulation LOD — Subsystems & Statistical World** (`kn-lod-systems`) | Pure MVEM & compiled engine/aero/hydro tables, frozen ASTM E1049 rainflow stacks, dormant `DeformCage`, 10,000-agent IDM/rail/water/air route physics & time skips | Fine-patch `0.125 m` rut carving by distant cruising traffic (`> 320 m`); full 3D wave slamming beyond LOD1 | Far-and-back fuel burn: **≤ 1.5 %**; aero drag & boat $GM$: **≤ 3 %** / **≤ 1 %**; rainflow fatigue cycles: **exact**; zero measurement error on pinned LOD0 instruments | `LOD-13`–`LOD-18` |
+| **Simulation LOD — Subsystems & Statistical World** (`kn-lod-systems`) | Pure MVEM & compiled engine/aero/hydro tables, frozen ASTM E1049 rainflow stacks, dormant `DeformCage`, 10,000-agent IDM/rail/water/air route physics & time skips | Fine-patch `0.125 m` rut carving by distant cruising traffic (`> 320 m`); full 3D wave slamming beyond LOD1 | Far-and-back fuel burn: **≤ 1.5 %**; aero drag & boat $GM$: **≤ 3 %** / **≤ 1 %**; rainflow fatigue cycles: **exact while at LOD0**; below LOD0, damage from reduced loads under-counts (quasi-static stress gives 6–11× less damage than dynamic on a road-excited frame, unless the modal amplification is applied); zero measurement error on pinned LOD0 instruments | `LOD-13`–`LOD-18` |
 
 ---
 
@@ -364,11 +440,12 @@ and domain cores (Steps 2–8), and directly before the **whole-core Phase 1 exi
 
 | Sub-phase | Scope & hooks | Exit criteria |
 | --- | --- | --- |
-| **1j.1 — Core, Manager & Off-Thread Prep** | `kn-lod-core`, `kn-lod-manager` (priority, hysteresis, `WorkUnits` allocator, `TransitionQueue`, deterministic `PrepPool`) | Unit tests for deterministic priority/hysteresis/budget; speed-independent `take_up_tick` test passes under artificial worker sleep |
-| **1j.2 — Mechanical LOD & Multi-Rate Physics** | `kn-lod-mech` + 4 hooks in `kn-articulation`/`kn-physics` (island rates, joint lock/unlock, atomic swap, warm sleep cache) | `LOD-01`–`LOD-06` green; zero contact-rate spikes; 1-vs-10-thread hash identical |
+| **1j.0 — Exact core reductions and measurement** | Drive-aware sleep, network dormancy, held-joint and cargo folds, Kron of linear interiors (core, every tier); busy work and chain per cluster in `kn-stress`; the background-load harness; C, D and E's busy work | Each with its test; no LOD tier yet |
+| **1j.1 — Core, Manager & Off-Thread Prep** | `kn-lod-core`, `kn-lod-manager` (priority, hysteresis, `WorkUnits` allocator, `TransitionQueue`, deterministic `PrepPool`) | Unit tests for integer priority, the total order, pins in two kinds, bands/dwell/hysteresis, the saved WU cap, immediate budget demotion and parallel take-up, against the research scheduler's rules; speed-independent `take_up_tick` test passes under artificial worker sleep |
+| **1j.2 — Mechanical LOD & Multi-Rate Physics** | `kn-lod-mech` + 4 hooks in `kn-articulation`/`kn-physics` (island rates, joint lock/unlock, atomic swap, warm sleep cache) | After #40, material contact rows and K5; LOD1 before LOD2; the hydraulic crux test before machines' LOD1; `LOD-01`–`LOD-06`, `LV-1`–`LV-6` green; zero contact-rate spikes; 1-vs-10-thread hash identical |
 | **1j.3 — Network LOD (Kron, Ward & Multi-Rate)** | `kn-lod-net` + `kn-sparse::Lu::schur_complement` + `kn-net-core` component cadence & Kron attach/detach | `LOD-07`–`LOD-12` green; 5,000-bus grid fault wake `< 16.7 ms`; exact oil/charge conservation |
 | **1j.4 — Subsystem LOD, Statistical World & Handoff** | `kn-lod-systems`, `kn-couple-lod` (MVEM/aero/hydro tables, frozen rainflow, 10k LOD3 world, Hermite visual/audio snapshots) | `LOD-13`–`LOD-18` green; zero visual pop across `LOD0 ↔ LOD2`; 10k LOD3 `< 0.15 ms/frame` |
-| **1j.5 — `--lab lod`, Stress Gate `L1`–`L5` & Full-Core Re-Gate** | `kn-lab-lod`, `kn-stress` scenes `L1`–`L5` (`1×..8×`), 4-hour `L5` soak, then **full Phase 1 core stress gate re-run** across all scenes (`A`–`I`, `T`, `C`, `M`, `AW`, `DW`, `W`, `P`, `L`) | All `L1`–`L5` budgets (`≤ 8 ms` sim, zero frame `> 16.7 ms`, RAM `< 6 GB`) met; 1-vs-10-thread & save/restore hashes bit-identical; agent player plays `--lab lod` clean; **Phase 1 exit gate signed off** |
+| **1j.5 — `--lab lod`, Stress Gate `L1`–`L5` & Full-Core Re-Gate** | `kn-lab-lod`, `kn-stress` scenes `L1`–`L5` (`1×..8×`), 4-hour `L5` soak, then **full Phase 1 core stress gate re-run** across all scenes (`A`–`I`, `T`, `C`, `M`, `AW`, `DW`, `W`, `P`, `L`) | The B and F gates with LOD on in the game-load harness (`LV-7`, `LV-8`); `L1`–`L5` work and chain targets (once set) met, zero frame `> 16.7 ms`, RAM `< 6 GB`; 1-vs-10-thread & save/restore hashes bit-identical; agent player plays `--lab lod` clean; **Phase 1 exit gate signed off** |
 
 ---
 
@@ -395,8 +472,9 @@ and domain cores (Steps 2–8), and directly before the **whole-core Phase 1 exi
 These six engineering decisions have clear architectural winners and are **decided as recommended**:
 
 1. **Deterministic static `WorkUnits` budget instead of wall-clock adaptive LOD:** *Decided.* Wall-clock adaptation
-   breaks bit-identical 1-vs-10-thread and cross-machine determinism (`PLAN.md` §17.4); static `WorkUnits` calibrated
-   to M4 gives bounded frame time *and* 100% deterministic LOD transitions.
+   breaks bit-identical 1-vs-10-thread and cross-machine determinism (`PLAN.md` §17.4; two machines with different OS
+   noise gave different tier histories in the research scheduler); a saved constant per chip class and quality setting
+   gives bounded frame time *and* deterministic LOD transitions.
 2. **Power-of-two staggered multi-rate divisors (`1, 4, 8` → `240, 60, 30 Hz`) with synchronous guard-AABB promotion:**
    *Decided.* Exact integer multiples of the master `240 Hz` clock eliminate fractional-step drift, flatten CPU load
    across all 4 ticks per frame, and guarantee zero cross-rate contact seams.
@@ -406,8 +484,8 @@ These six engineering decisions have clear architectural winners and are **decid
 4. **Deterministic fixed-step off-thread uptake (`take_up_tick = req + delay`) patterned on `groups.rs`:** *Decided.*
    Eliminates all spawn/approach/factorisation hitches above `16.7 ms` while keeping simulation bits 100% invariant to
    worker-thread timing.
-5. **Auto-compiled LOD2/LOD3 reduced models (equivalent struts, Ward equivalents, MVEM maps, aero polars, hydrostatic
-   tables) from each vehicle's real placed parts:** *Decided.* Enforces `PLAN.md` R1/R2/R21 — zero hand-tuned per-vehicle
+5. **Auto-compiled LOD2/LOD3 reduced models (the generic reduced tree, MVEM maps, aero polars, hydrostatic tables,
+   and Ward equivalents only for big steady far networks) from each vehicle's real placed parts:** *Decided.* Enforces `PLAN.md` R1/R2/R21 — zero hand-tuned per-vehicle
    LOD proxies and zero implied systems.
 6. **Evicting `kn-sparse::Lu` and `kn-structure::Frame` below LOD1 while keeping `LodRestoreSnapshot` and dormant
    `DeformCage`s:** *Decided.* Saves `~140 MB` per distant 100,000-part vehicle (keeping peak RAM well under `6 GB`)
@@ -416,7 +494,10 @@ These six engineering decisions have clear architectural winners and are **decid
 ### 8.3 Questions on world feel (decided as recommended 2026-12-11; the owner may override)
 
 These four are mostly performance policy, so they are taken as recommended rather than added to the owner's queue:
-(1) up to 24 full-detail vehicles are guaranteed within 120 m, scaling up to 100 light ones inside the work budget;
+(1) **at most 4 hard pins, then LOD0 by priority within the budget: about 8–12 pickup-class or 5–10 machine-class
+vehicles in a dense scene, more when the scene is sparse** (restated 2026-12-12 by the pre-validation: 24 pickups at
+full detail would cost 23–41 P-ms, the whole in-game simulation budget of about 40 P-ms; the earlier "up to 24 within
+120 m" cannot be guaranteed);
 (2) the player's unattended machines far away drop to LOD2, still conserving fuel and power and waking on a fault,
 with an opt-in "keep full detail" pin for at most 4 machines; (3) all ambient traffic keeps fully persistent seeded
 schedules (about 1.3 MB in a save); (4) at most 4 remote camera feeds are live at once. The original questions follow.
@@ -471,3 +552,20 @@ Cross-cutting Kinetic design references:
 - [`docs/design/terrain.md`](terrain.md), [`tyres-tracks-rail.md`](tyres-tracks-rail.md), [`machines.md`](machines.md),
   [`air-water.md`](air-water.md), [`damage-wear.md`](damage-wear.md), [`weather.md`](weather.md),
   [`validation.md`](validation.md), and `docs/design/person*.md`.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Corrections from `docs/research/prevalidate-lod.md` (§8.3, items 1–8) and `docs/research/prevalidate-frame-budget.md`
+(§8.3, items 13–14), applied here: the per-entity cost column replaced with the research's estimates (LOD0 rig
+0.95–1.7 and machine 1.4–2.6 P-ms at CP-1; 5.2–5.7 and 24–26 measured today; LOD1 0.30–0.38 ×; LOD2 0.025–0.10 ×)
+and exact reductions made core behaviour at every tier (§2); the headroom check recomputed (~140 P-ms against
+~40); work units as calibrated P-core µs, `SIM_BUDGET_WU` a saved constant per chip class and quality setting
+(~50,000 on the base M4), fixed loads first, immediate budget demotions and the wake-able cost, the hand-constant
+`WU₀` formula dropped (§3.3); pins split into synchronous and prepared, at most 4 (§3.1); integer scoring with the
+`(score, SimEntityId)` order, the player's body as anchor and the camera as a recorded input (§3.2); bands by pixel
+error (§3.3, §3.4); parallel take-ups, oversized take-ups in empty frames, urgent promotions only LOD1 → LOD0, desync
+rules (§4.1); the L1–L5 "Total Sim" figures marked as without basis and the B/F fleet gate defined (§5.2, §5.4); the
+LOD0 guarantee restated (§8.3). LOD-03's stated ride-amplitude loss is in the accuracy table. All figures are estimates;
+B and F meet their budgets only on the CP-1 core.

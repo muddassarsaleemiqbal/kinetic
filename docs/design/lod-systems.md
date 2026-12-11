@@ -20,7 +20,7 @@ fluid volume, wear and damage history:
 
 | Subsystem | **LOD0 (Full, 240 Hz)** | **LOD1 (Reduced, 60 Hz)** | **LOD2 (Lumped, 30 Hz)** | **LOD3 (Statistical, 10 Hz / 1 Hz)** |
 | --- | --- | --- | --- | --- |
-| **Terrain** (`terrain.md`) | `0.125 m` fine patches (allocated on deformation), lazy loose blocks, McKyes/Culmann digging | `0.125 m` fine patches for active earthmovers; **Macro LOD 0 (`2 m`)** read-only for cruising traffic (zero fine-patch allocation!) | **Macro LOD 0/1 (`2 m / 8 m`)** bilinear elevation + baked fine deltas (`≥ 5 cm` cuts/trenches visible!) | Route-spline elevation & grade profile $s \mapsto (y(s), \theta_{\text{grade}}(s))$ (zero terrain queries) |
+| **Terrain** (`terrain.md`) | `0.125 m` fine patches (allocated on deformation), lazy loose blocks, McKyes/Culmann digging | `0.125 m` fine patches for active earthmovers; **Macro LOD 0 (`2 m`)** read-only for cruising traffic (zero fine-patch allocation!) | **Macro LOD 0/1 (`2 m / 8 m`)** bilinear elevation + baked fine deltas (`≥ 5 cm` cuts/trenches visible!) + **one lumped Bekker sample per wheel on the macro soil state**, so a far truck in a muddy field still sinks and slips (rigid macro terrain would be *different*, not simpler) | Route-spline elevation & grade profile $s \mapsto (y(s), \theta_{\text{grade}}(s))$ (zero terrain queries) |
 | **Tyres** (`tyres.md`) | 9–16 sample `PatchQuery` enveloping + full anisotropic brush + 3-node thermal + gas law + Bekker rutting | **Single-centre `PatchQuery`** + brush model + 1-node lumped tread/carcass temp + exact gas law & wear | **1D longitudinal/lateral lumped cornering/traction** (exact $C_\kappa, C_\alpha$ & rolling resistance $C_{rr}(p, T)$ from tyre's real parameters) on `ReducedWheelStrut` | Steady rolling resistance $F_{rr} = C_{rr} M g \cos\theta$ + wear $\Delta h_{\text{tread}} = k_w F_x \Delta s$ |
 | **Tracks** (`tracks.md`) | Real sprocket/idler/rollers + 16–20 NTVPM road-wheel stations + Dahl–Janosi–Wong shear + de-tracking | **6 lumped stations/side** + Dahl–Janosi–Wong shear + exact track tension & recoil | **Single rigid band/side** (Wong net drawbar pull & skid-steer moment) on 1 undercarriage body | Steady track rolling resistance + pin-bush pitch elongation $\propto \Delta s$ |
 | **Rail** (`rail.md`) | 1D S1002 two-point flange LUT + Hertz ellipse + Polach creep + Nadal derailment + coupler slack | **Single-point Polach creep** + Nadal `Y/Q` guard + bogie-lumped couplers | **1D constrained track-spline dynamics** per consist (real Davis resistance $A + Bv + Cv^2$, grade $Mg\sin\theta$, curve resistance, real tractive/braking effort, signal blocks) | Route-graph block schedule + real Davis energy/fuel/kWh integration |
@@ -30,9 +30,9 @@ fluid volume, wear and damage history:
 | **Energy storage** (`machines-storage.md`) | Cell-by-cell 2-RC Thevenin + KiBaM + BMS balancing + NASA SP-106 modal fuel slosh | **Pack-lumped 2-RC Thevenin** (exact ZOH) + cell-delta snapshot retained; slosh damped to static CoM shift | **Exact Coulomb/energy integrator** (ZOH 2-RC + KiBaM + fuel mass $m_f$); tank slosh off (`CoM` still shifts with fuel burn!) | Closed-form Coulomb/fuel balance + Arrhenius calendar ageing |
 | **Aerodynamics** (`air-water-aero.md`) | Up to 512 `AeroPanel`s + 26-dir occlusion + Weissinger lifting strips + BEMT + Pitt–Peters inflow & flapping | **Decimated 32-panel hull** (area/drag-preserving merge) + lifting strips + **steady BEMT** (no 3-state Pitt–Peters dynamics) | **6-DOF lumped aerodynamic polar** $(C_D(\beta), C_L(\alpha), C_Y(\beta), C_m)$ pre-integrated from the vehicle's actual panels/wings (`PLAN.md` §16.2!); **actuator-disc mean rotor** | Steady drag $F_d = \frac{1}{2}\rho C_D A v_{\text{rel}}^2$ (cars/trains/ships) or Breguet/momentum fuel flow (aircraft) |
 | **Hydrodynamics** (`air-water-hydro.md`) | 2-band FFT ocean + 128–512-tri clipped `HydroMesh` + Lewis added mass + Cummins memory + Savitsky/Wagner + Kelvin wakes + `kn-flood` | **1-band Band-0 ocean** + 32-tri decimated `HydroMesh` + Lewis added mass (Cummins memory frozen to steady radiation damping) + real `kn-flood` | **Hydrostatic metacentric plane** ($z_{\text{draft}}, GM_T, GM_L$ compiled from real `HydroMesh`) + ITTC 1957 / Savitsky resistance curve + exact compartment flood volume `kn-flood` | Route displacement speed + ITTC/propeller fuel burn + exact flood countdown if breached! |
-| **Damage & wear** (`damage-wear.md`) | Full `DeformCage` co-deforming panels & colliders + 60 Hz `Frame` stress + streaming ASTM E1049 rainflow + 1 Hz wear + `kn-fire` | **Rigid breakage + `ExternalRow::Crush`** (dormant `DeformCage` preserved in RAM, `~200 KB`); **frozen rainflow stacks** (peak-envelope wake if $\sigma > 0.5\sigma_y$); 1 Hz wear & `kn-fire` active | Rigid breakage on collision; **frozen rainflow stacks**; wear accumulated analytically per `10 s` / distance; active `kn-fire` continues burning & consuming real fuel! | Distance/hours/calendar wear & ISO 9223/9224 corrosion (exact closed-form parity with time-skip) |
+| **Damage & wear** (`damage-wear.md`) | Full `DeformCage` co-deforming panels & colliders + 60 Hz `Frame` stress + streaming ASTM E1049 rainflow + 1 Hz wear + `kn-fire` | **Rigid breakage + `ExternalRow::Crush`** (dormant `DeformCage` preserved in RAM, `~200 KB`); rainflow fed from the reduced model's member loads (§2.3); weld checks by the conservative screen; 1 Hz wear & `kn-fire` active | Rigid breakage on collision; rainflow from reduced loads, or frozen and stated (§2.3); wear from the conserved state's own work, distance and load; active `kn-fire` continues burning & consuming real fuel! | Distance/hours/calendar wear & ISO 9223/9224 corrosion (exact closed-form parity with time-skip) |
 | **Weather** (`weather.md`, `air-water-atmosphere.md`) | 256×256 synoptic + exact `2 m` elevation lapse + `ShelterBox` windbreaks + 240 Hz Dryden turbulence + Gallaway film | 256×256 synoptic bilinear + `2 m` lapse + `ShelterBox` (Dryden turbulence off for land vehicles; kept for aircraft/cranes) | **256×256 synoptic bilinear only** (single 8-byte cell lookup, `~15 ns`) + coarse road wetness/snow flag | Per-region synoptic cell sampled at `0.1 Hz` (headwind, wet/snow speed reduction, cold-soak temp) |
-| **People / crowds** (`docs/design/person*.md`) | Full articulated physical body (walking, climbing, IK hand tools, seat/step/ladder contacts) | One rigid upright body + LIPM wrench, kinematic gait / seated kinematic rig inside cab | **Seated proxy / walking capsule** with exact gait phase & route velocity (no finger/limb IK) | Statistical pedestrian / worker agent on sidewalk/site graph |
+| **People / crowds** (`docs/design/person*.md`) | Full articulated physical body (walking, climbing, IK hand tools, seat/step/ladder contacts) | One rigid upright body + LIPM wrench, kinematic gait / seated kinematic rig inside cab | **Seated proxy / dynamic walking capsule driven by its own gait force**, with exact gait phase (no finger/limb IK) | Statistical pedestrian / worker agent on sidewalk/site graph |
 | **Luau computers** (`PLAN.md` §6.4; corrected 2026-12-11 per `computers.md`) | Each computer at its own scan rate, full sensor noise and screen rasterising | Same scan rate (a control loop tuned at 100 Hz must not run slower or it can oscillate); off-screen screens skip rasterising only, `draw` still runs | Same scan rate; savings come from sleep/wake of idle computers only | Dormant computers frozen with exact state (statistical tier); a running control loop keeps its machine out of this tier |
 
 ---
@@ -76,13 +76,17 @@ Obeying `PLAN.md` §16.2 ("no aerodynamic coefficient is typed in; drag, lift an
 
 ### 2.3 Damage & wear: frozen rainflow histories and dormant `DeformCage` (`damage-wear.md`)
 
-- **Frozen ASTM E1049 rainflow stacks (LOD1–LOD2):** `kn-fatigue` maintains a bounded 32-entry reversal stack per
-  structural hot-spot (`160 B`, `damage-wear-structure.md`). When a vehicle demotes to LOD1/LOD2, its stacks are
-  **frozen in place** (not cleared!), and a lightweight per-vehicle scalar accumulates distance/duty-cycle Miner
-  increment $\Delta D_{\text{bg}} = \dot{D}_{\text{nom}}(\text{load\_class}) \cdot \Delta t$ only when the vehicle is
-  actively working (or zero when parked). Any sudden impact (`a > 2g`) immediately wakes the hot-spots and pushes the
-  peak onto the preserved stack. On promotion to LOD0, rainflow counting resumes seamlessly from the exact frozen
-  valley/peak without losing a single prior cycle or double-counting!
+- **Rainflow below LOD0 comes from the reduced model's own loads (LOD1–LOD2):** `kn-fatigue` maintains a bounded
+  32-entry reversal stack per structural hot-spot (`160 B`, `damage-wear-structure.md`). Below LOD0, damage accrues
+  from the **reduced model's own member loads**: the composite's inverse dynamics at 10–60 Hz, amplified by the frame's
+  own first-mode response computed from its structure (`damage-wear-structure.md` §7.2), **never from a load class**.
+  A per-class rate $\dot{D}_{\text{nom}}(\text{load\_class}) \cdot \Delta t$ would be wear on a timer, which the
+  fidelity contract forbids, so it is removed. Where that is not available, the stacks are **frozen** and the design
+  says so. Either choice **under-counts**: quasi-static stress gives **6–11× less damage** than dynamic stress on a
+  road-excited frame (research estimate), which the stated-accuracy table records; fatigue-critical vehicles stay pinned
+  at LOD0 while the player inspects them. Impacts reach the stack through the energy-equivalent load. The transition
+  step's loads are ignored by rainflow (a single $J/h$ spike can add Miner damage of 0.1 at 10 × $f_u$). On promotion,
+  counting resumes from the preserved stack without losing or double-counting a cycle.
 - **Dormant `DeformCage` retention:** Per `damage-wear.md` §9.2 decision #5, undamaged panels allocate `0 B` of
   `DeformCage`; damaged panels keep their compact `i16` quantised cage deltas (`~1.2 KB/panel`) while at LOD1–LOD3 so
   crashed dents never vanish or pop when you drive away and return.
@@ -96,14 +100,20 @@ non-physical system. `kn-lod-manager` drives the person system through the exact
   balance/gait, step/ladder climbing, IK hand-tool interactions, cab entry/exit, and seat reaction forces.
 - **LOD1 (`25–80 m`):** One rigid upright body with a LIPM balance wrench and kinematic gait cycle driven by real
   ground slope/friction (`Macro LOD 0`), seated workers constrained directly to cab seats without full limb contacts.
-- **LOD2 (`80–300 m`):** Lightweight kinematic capsule moving along navigation/sidewalk splines (zero Featherstone
-  joints; real velocity & mass if struck, promoting instantly to LOD0 on proximity to a moving vehicle!).
+- **LOD2 (`80–300 m`):** A lightweight **dynamic capsule driven by its own gait force** along navigation/sidewalk
+  routes (zero Featherstone joints; real velocity and mass, promoting instantly to LOD0 on proximity to a moving
+  vehicle). A kinematic capsule moved along a spline would be "a body moved from outside"; the dynamic one costs about
+  2 µs an agent a tick (person pre-validation), so it is cheap either way.
 - **LOD3 (`> 300 m`):** Statistical crowd density / commuter schedule agents (`64 B/person`, advanced at 1 Hz) materialising cleanly
   into LOD2 capsules outside camera pop distance.
 
 ---
 
 ## 3. Statistical world simulation (LOD3: 10,000 world agents)
+
+**Only driven vehicles use LOD3.** Its path-holding is the one place a vehicle is held to a path by code, which is
+honest only for a vehicle whose driver (AI or autopilot) is following that route; IDM is the driver, a controller, not
+physics. A driverless, rolling or player-abandoned vehicle stays at LOD2 or sleeps.
 
 `PLAN.md` §3.1 and §20 target **10,000 vehicles in the world** (road traffic, freight trains, coastal ships, aircraft,
 and player-owned working machines across the `128 × 128 km` map, scaling to `512 × 512 km`) that are **truly
@@ -227,7 +237,7 @@ pub struct StatAgentState {
 | --- | --- | --- | --- | --- | --- |
 | **LOD-13** | **Engine MVEM & fuel burn LOD0 → LOD3 → LOD0** | 6.7 L turbodiesel pickup hauling `1,500 kg` up `4%` grade for `300 s`: Twin A at LOD0; Twin B cycles `LOD0 → LOD1 → LOD2 → LOD3 → LOD2 → LOD1 → LOD0` | Total fuel consumed matches LOD0 twin within **`1.5 %`**; coolant temperature within **`2.0 K`**; zero torque spike or stall on LOD0 return | Hendricks & Sorenson (1990); Guzzella & Onder (2010) | **CI** |
 | **LOD-14** | **Built-shape aero & boat hydrostatics LOD0 ↔ LOD2** | Player-shaped pickup in `20 m/s` crosswind + 15 m trawler in calm & `2 m` swell; compare LOD0 panels/512-tri mesh vs compiled `LumpedAeroPolar` / hydrostatic table | Steady drag/crosswind force within **`3.0 %`**; boat draft within **`2 mm`**, $GM_T$ within **`1.0 %`**; floodwater mass conserved to **`1e-10 kg`** across transition | Hoerner (1965); Fossen (2011); `air-water.md` | **CI** |
-| **LOD-15** | **Frozen rainflow fatigue & wear continuity** | Crane boom cycled 500× at LOD0, demoted to LOD2 for `10 min` idle, then promoted to LOD0 for 500× more cycles; compare vs uninterrupted 1,000× LOD0 | Final ASTM E1049 cycle count **exact**; Palmgren–Miner $D$ within **`0.5 %`**; dormant `DeformCage` dent vertices bit-identical before/after round trip | ASTM E1049; `damage-wear.md` §9.2 | **CI** |
+| **LOD-15** | **Frozen rainflow fatigue & wear continuity** | Crane boom cycled 500× at LOD0, demoted to LOD2 for `10 min` idle, then promoted to LOD0 for 500× more cycles; compare vs uninterrupted 1,000× LOD0 | Final ASTM E1049 cycle count **exact** for the LOD0 phases (the idle LOD2 phase adds none); Palmgren–Miner $D$ within **`0.5 %`**; dormant `DeformCage` dent vertices bit-identical before/after round trip; under a road-excited load across LOD0 → LOD2 → LOD0, see `lod.md` `LV-9` (damage within the stated under-count band, no increment from the transition step) | ASTM E1049; `damage-wear.md` §9.2 | **CI** |
 | **LOD-16** | **LOD3 statistical traffic materialisation & conservation** | `1,000` road vehicles + `10` freight trains run `600 s` at LOD3, then 20 materialise to LOD2 → LOD1 → LOD0 | Zero vertical drop (`≤ 2 mm`), zero velocity jump (`≤ 0.05 m/s`), zero vehicle overlap (IDM spacing held); fuel & charge conserved within **`1.5 %`** vs LOD0 twin | Treiber et al. (2000); `PLAN.md` §17.6a | **CI** |
 | **LOD-17** | **Visual & audio telemetry continuity across LOD0–LOD2** | Vehicle drives straight past camera from `50 m` to `500 m` and back (`LOD0 → LOD1 → LOD2 → LOD1 → LOD0`) while logging rendered pose, wheel angle & exhaust soot | Frame-to-frame pose discontinuity **`≤ 1.0 mm`**; wheel angle discontinuity **`≤ 0.01 rad`**; smoke soot rate continuous within **`3 %`** | `PLAN.md` R21, §21.2a | **CI** |
 | **LOD-18** | **10,000-agent statistical world soak & time-skip parity** | `10,000` mixed road/rail/water/air LOD3 agents run `1 h` live vs `1 h` time-skipped (`10 s` sub-steps) on 1 and 10 threads | Total fuel/charge/distance parity **`≤ 0.5 %`**; CPU **`≤ 0.15 ms/frame`**; RAM **`≤ 4 MB`**; 1-vs-10-thread hash **bit-identical** | `PLAN.md` §3.1, §17.4 | **Gate** |
@@ -244,3 +254,13 @@ pub struct StatAgentState {
 - ISO 9613-1:1993. *Acoustics — Attenuation of sound during propagation outdoors — Part 1: Atmospheric absorption*.
 - Treiber, M., Hennecke, A., & Helbing, D. (2000). Congested traffic states in empirical observations and microscopic simulations. *Physical Review E*, 62(2), 1805–1824.
 - Wong, J. Y. (2008). *Theory of Ground Vehicles* (4th ed.). Wiley.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Corrections from `docs/research/prevalidate-lod.md` (§8.3, items 20–23), applied here: the per-load-class background
+damage rate removed as wear on a timer, with damage accrued from the reduced model's own loads and the structure's
+modal amplification, and the 6–11× quasi-static under-count stated (§1, §2.3); far vehicles get one lumped Bekker
+sample per wheel on the macro soil state (§1); LOD3 path-holding only for vehicles with an active driver on that route
+(§3); the person's LOD2 is a dynamic capsule driven by its own gait force (§1, §2.4).
