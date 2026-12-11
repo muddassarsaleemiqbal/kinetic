@@ -4,7 +4,7 @@ Detailed physical specification for Kinetic's rail contact, coupler/buffer and t
 `kn-rail`, Phase 1d; plan sections 12.1, 17.6, 17.6a; catalogues [`docs/catalogue/rail.md`](../catalogue/rail.md) and
 [`docs/catalogue/world.md`](../catalogue/world.md)). Rail is new to the rebuild (no legacy crate to audit).
 
-See [`tyres-tracks-rail.md`](tyres-tracks-rail.md) for zero-creep stiction, 240 Hz multibody coupling, determinism,
+See [`tyres-tracks-rail.md`](tyres-tracks-rail.md) for zero-creep standstill (series rows), 240 Hz multibody coupling, determinism,
 monster scene C3 (40-wagon train through switches), crate layers and lab benches.
 
 **Clean-room rule:** Every equation and table below comes from published railway vehicle dynamics literature and
@@ -83,10 +83,16 @@ spin creepage `φ ≈ 2.0 m⁻¹`!
 | Small-creepage accuracy (hunting & curving) | Exact | Exact (within ~2%) | **Exact** (uses exact Kalker `C₁₁, C₂₂, C₂₃` table) |
 | Saturation & combined creep/spin | Unbounded (wrong past ~0.5% creep) | Numerical strip integration (`10×10` grid) | **Closed-form analytical** saturation + spin coupling |
 | High-slip traction / falling adhesion (`μ(v_s)`) | None | Constant `μ` only (misses negative slip slope of locomotives!) | **Native Polach (2005) `μ(w)` + `(k_A, k_S)`** — reproduces real locomotive adhesion-limit curves! |
-| Cost per contact patch (Apple M4) | ~0.03 µs | ~2.5–4.0 µs (~6 ms/frame for 40-wagon train!) | **~0.08 µs** (~0.11 ms/frame for 40-wagon train — **35× faster**!) |
+| Cost per contact patch (Apple M4), creep arithmetic only | ~0.03 µs | ~2.5–4.0 µs | **~0.07–0.29 µs** a wheel (estimate) |
 
 **Decision:** **Polach (1999, 2005)** as the runtime creep-force solver, validated in unit tests against both Kalker's
 exact linear coefficients (`C₁₁, C₂₂, C₂₃`) and a reference FASTSIM implementation!
+
+**What a wheelset really costs** (pre-validation 2026-12-12; estimate from operation counts and Spike R's measured
+318 ns a row a step at one substep; not measured in the real core). The first figure, ~0.08 µs a patch, was the
+Polach arithmetic only. A wheelset carries a rigid tread normal on each wheel, two creep rows on each, and a flange
+row on one in two-point contact: its rows are ~2.2 µs, so **a wheelset is about 2.4–2.8 µs a step**. For C3's 172
+wheelsets that is ~1.9 ms a frame of contact work, before the train's bodies (§7).
 
 ### 2.3 Polach (1999 / 2005) equations
 
@@ -117,7 +123,15 @@ Resolved components + pure spin contribution F_y,S (Polach 1999 eqs. 21–24):
 ```
 
 *(Note: At small creepage `ε → 0` with `k_A = k_S = 1`, `F → −(4 μ N / π) ε = −G a b C · ξ` — recovering Kalker's exact
-linear theory! And `∂F/∂v_rel` is computed analytically alongside `F` to feed implicit `BodyDamping` into `kn-physics`.)*
+linear theory!)*
+
+**Creep as series rows, with no stiction hand-off** (pre-validation 2026-12-12). Polach enters the solver as two
+**series creep rows** a wheel (`tyres-tracks-rail.md` §4.2), never an applied force (its explicit stability number is
+55 at 0.5 m/s). In series form the creep row is a pure damper, `c = G a b C₁₁ / V`, with no carcass spring; Polach's
+force is its bound and its secant `F/ξ` its coefficient, frozen from the last solved state. Its compliance
+`γ = V / (h G a b C₁₁)` goes to zero at rest, so the row becomes static friction by itself. The first design's
+hand-off to static rows below 0.20 m/s is dropped, with its force step. A spin-creep moment row is added only where
+the spin matters, at the flange (`φ ≈ 2 m⁻¹`).
 
 ---
 
@@ -285,6 +299,15 @@ Carbody (root rigid body, 6 DOF)
  └── Rear Bogie Frame (same; or 3 wheelsets on Co-Co heavy locomotives)
 ```
 
+- **Rows per wheelset, in one wheel block** (as tyres, `tyres-tracks-rail.md` §4.2): a rigid one-sided tread normal on
+  each wheel, two series creep rows on each, a rigid one-sided flange row when the contact table says two-point
+  contact, a spin-creep row at the flange, and the brake blocks' `Bounded` row on the spin joint. Couplers are joints
+  with slack limits (rigid limit rows, §5).
+- **A coupled train is one island** (pre-validation 2026-12-12). Couplers are joints, so the 42-vehicle C3 train of
+  about 300 bodies runs serially on one core: Spike R's S1, a 360-body train, measures 1.0 ms a step, so C3's bodies
+  are likely **5–6 ms a frame serial** before any rows, against `tyres-tracks-rail.md` §6.2's 4.0 ms total. **Measure
+  C3 on the Ω core before building `kn-rail`**, then either re-budget it or split the train (for example at couplers
+  in slack, where the joint carries no load).
 - **Contact tracking:** Each `RailBound` wheelset caches its current `(EdgeId, s)` (~16 bytes) and advances `s`
   incrementally each 240 Hz step via one Newton projection onto the spline (`< 20 ns`), crossing `TrackNode`s cleanly.
 - **Brake rigging (`catalogue/rail.md` & UIC 541-4):** Air-brake cylinder pressure from `kn-net-fluid` multiplies
@@ -310,6 +333,8 @@ Carbody (root rigid body, 6 DOF)
 | **RL-04** | **Nadal flange-climb derailment** | Nadal (1908); Iwnicki (2006) ch. 10; EN 14363 | Wheelset pushed laterally (`δ = 70°`, `μ_f = 0.35`): holds below `Y/Q = 1.10`, climbs and derails above `Y/Q = 1.30` | Derails within `±5%` of analytical Nadal ratio `1.22` |
 | **RL-05** | **Autumn leaf braking & sanding recovery** | Arias-Cuevas et al. (2010); Lewis et al. (2011) | 80–0 km/h stop on dry (`μ = 0.35`), wet (`0.20`), leaves (`0.05` → `3–5×` longer stop), and leaves + sand (`0.25`) | Within `±10%` of analytical deceleration |
 | **RL-06** | **40-wagon freight train through 1:9 switches & grade hold** | AAR M-901E; EN 15551 | 40-wagon consist traverses S-curve 1:9 turnout ladder at 40 km/h with zero phantom derailment; stops and holds on `2.0%` grade for 60 s | Zero creep (`< 0.5 mm`); coupler peak forces within `±5%` of longitudinal wave theory |
+| **RL-L1** | **Braked to a stop on a grade, held** | Static equilibrium | A wheelset braked to a stop on a 2 % grade, then held awake and disturbed | No stiction hand-off; creep as `tyres.md` L3 (`≤ 0.05 mm/min` after 10 s) |
+| **RL-C3** | **C3 on the Ω core** | Stress bench | The 42-vehicle train's step time and its wheelset contact cost | Measured before `kn-rail` is built; a wheelset `≤ 3 µs` a step |
 
 ---
 
@@ -330,3 +355,14 @@ Carbody (root rigid body, 6 DOF)
 - Polach, O. (2005). Creep forces in simulations of traction vehicles running on adhesion limit. *Wear*, 258(7–8), 992–1000. DOI `10.1016/j.wear.2004.03.046`.
 - UIC 541-4 (2010). *Brakes — Brakes with composite brake blocks — General conditions for certification*. International Union of Railways.
 - Wickens, A. H. (2003). *Fundamentals of Rail Vehicle Dynamics: Guidance and Stability*. Swets & Zeitlinger / CRC Press. ISBN `978-90-265-1946-8`.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-tyres-tracks.md` (§6.4, corrections 22–24). Costs are the report's estimates
+against Spike R's measured row and body costs; none is measured in the real core.
+- §2.2: a wheelset costs 2.4–2.8 µs a step with its rows, not 0.08 µs a patch (correction 22).
+- §2.3: Polach as series creep rows, a pure damper going static at rest; the 0.20 m/s hand-off dropped (correction 23).
+- §7: rows per wheelset in a wheel block; a coupled train is one island, likely 5–6 ms a frame serial: measure C3 on
+  the Ω core before building the crate (correction 24). §8: RL-L1 and RL-C3 added.
