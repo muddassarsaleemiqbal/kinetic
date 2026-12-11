@@ -27,6 +27,8 @@ const WHOLE_LIMITED_STEPS: u32 = 10;
 
 /// Step fractions tried by the line search.
 const FRACTIONS: [f64; 6] = [1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125];
+static DIAG_LIMITS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+static DIAG_HALVES: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 /// What a component's solve reads from the network around it.
 #[derive(Clone, Copy)]
@@ -305,7 +307,13 @@ impl<S: Scalar> Component<S> {
                 report.converged = true;
                 self.residual_here = Some(r);
                 self.work.step = step;
+                if std::env::var_os("NEWTON").is_some() && self.nodes.len() > 50 {
+                    eprintln!("newton n {} it {it} limits {} halves {} checking {checking}", self.nodes.len(), DIAG_LIMITS.swap(0, core::sync::atomic::Ordering::Relaxed), DIAG_HALVES.swap(0, core::sync::atomic::Ordering::Relaxed));
+                }
                 return Ok(());
+            }
+            if std::env::var_os("NEWTON2").is_some() && self.nodes.len() > 50 {
+                eprintln!("   it {it} r {r:.3e} limits {}", DIAG_LIMITS.load(core::sync::atomic::Ordering::Relaxed));
             }
             // Within tolerance but still stepping, on linear flows carried from the solve's first point: their
             // rounding there may be what moves it ([`Linear`]), so the next stamp evaluates them again.
@@ -349,6 +357,7 @@ impl<S: Scalar> Component<S> {
                 *xi = x0 + S::real(a) * s;
             }
             r = self.stamp(lu, around, true, b);
+            DIAG_HALVES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         }
         (self.work.from, self.work.last_step) = (from, step);
         core::mem::swap(&mut self.linearised, &mut self.trial);
@@ -437,6 +446,9 @@ impl<S: Scalar> Component<S> {
                 w.before.extend_from_slice(&w.v);
                 e.limit(last, &mut w.v);
                 at_x = w.v != w.before;
+                if w.v.iter().zip(&w.before).any(|(a, b)| (*a - *b).magnitude() > 1.0) {
+                    DIAG_LIMITS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                }
                 self.limited |= at_x && limiting == Limit::Junction;
             }
             if limiting != Limit::None {
