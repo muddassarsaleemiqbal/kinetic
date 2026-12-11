@@ -41,6 +41,17 @@ pub(crate) enum Kind {
     /// An equality (loop joint row, coupling): `C = 0`, rigid, with no spring: its position is projected exactly
     /// after each substep, so a gear holds its phase and a pin stays closed under any load.
     Equality,
+    /// A rope's span (`ropes.rs`): one-sided, `λ ≥ 0`, an implicit spring-damper of the rope's stretch,
+    /// `J v + β C / h + γ λ ≥ 0`, with `C` its free length minus its length.
+    Rope {
+        /// The position's share.
+        beta: f64,
+        /// The compliance, per N·s.
+        gamma: f64,
+        /// While the rope slips over a rim at this span's slack end: the rate (m/s) it slides out of this span,
+        /// from the last tied solve (`block/tie.rs`); else 0.
+        slide: f64,
+    },
 }
 
 /// Where the row's impulse is kept between substeps and steps.
@@ -76,6 +87,13 @@ pub enum Owner {
     },
     /// A ratio coupling, by index.
     Coupling(usize),
+    /// A rope's span.
+    Rope {
+        /// The rope.
+        rope: usize,
+        /// Its span.
+        segment: usize,
+    },
 }
 
 /// One constraint row: its sides, what it is, where its impulse is kept, and its impulse.
@@ -139,6 +157,9 @@ impl Scene<'_> {
             }
             for &ci in &m.couplings {
                 self.coupling_rows(ci, rows);
+            }
+            for &ri in &m.ropes {
+                self.rope_rows(ri, rows);
             }
             for &pi in &m.pairs {
                 self.contact_rows(pi, rows);

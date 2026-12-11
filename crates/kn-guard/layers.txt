@@ -25,6 +25,7 @@ kn-geom foundation 2
 kn-body physics 10
 kn-structure physics 11
 kn-contact physics 11
+kn-rope physics 11
 kn-articulation physics 12
 kn-constraint physics 13
 kn-physics physics 14

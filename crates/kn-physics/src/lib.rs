@@ -32,10 +32,12 @@ pub use kn_articulation::{Compliance, Drive, Effort, JointDesc, JointFriction, J
 pub use kn_body::{MassProperties, Material, Pose, profile};
 pub use kn_constraint::Settings;
 pub use kn_geom::Shape;
+pub use kn_rope::{Anchor, Drum, Grip, Sense, Sheave};
 pub use kn_structure::{JointLoad, Member, Section, Stress};
 pub use limits::BodyError;
 pub use world::{
-    BodyDesc, BodyId, BodyKind, BodyLoad, CouplingDesc, CouplingId, JointError, JointId, TeleportError, World, wide,
+    BodyDesc, BodyId, BodyKind, BodyLoad, CouplingDesc, CouplingId, JointError, JointId, RopeDesc, RopeId,
+    TeleportError, World, wide,
 };
 
 #[cfg(test)]

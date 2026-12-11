@@ -11,6 +11,8 @@ use super::dense::{at, solve_symmetric};
 use super::rows::{Kind, Row, Side, row_trees, sources};
 use crate::part::Part;
 
+mod tie;
+
 /// The most active-set changes per solve; a solve that has not settled by then keeps its last bounded answer.
 const MAX_CHANGES: usize = 32;
 /// Added to each diagonal, relative to it, so redundant rows (a closed loop of gears) stay solvable.
@@ -33,12 +35,14 @@ enum State {
     Bound(f64),
 }
 
-/// A row's terms for one solve: `w = r + Σ A x`, and the bounds on its impulse `x`.
+/// A row's terms for one solve: `w = r + Σ A x + soft x`, and the bounds on its impulse `x`.
 #[derive(Clone, Copy, Debug)]
 struct Terms {
     r: f64,
     lo: f64,
     hi: f64,
+    /// A rope span's compliance `γ`, added to its diagonal (0 for a rigid row).
+    soft: f64,
 }
 
 impl Part<'_> {
@@ -66,7 +70,12 @@ impl Part<'_> {
         };
         let mut first_row_of_tree = std::collections::BTreeMap::new();
         for (i, row) in rows.iter().take(count).enumerate() {
-            for t in trees_of(row) {
+            // A rope's spans share a block, keyed past every tree, so a rim it slips over can tie them (`tie.rs`).
+            let rope = match row.owner {
+                crate::rows::Owner::Rope { rope, .. } => Some(usize::MAX - rope),
+                _ => None,
+            };
+            for t in trees_of(row).into_iter().chain(rope) {
                 match first_row_of_tree.get(&t).copied() {
                     None => {
                         first_row_of_tree.insert(t, i);
@@ -171,13 +180,18 @@ impl Part<'_> {
     /// A row's terms for this solve, from its kind, its velocity now and its impulse so far.
     fn terms(&mut self, row: &Row, h: f64) -> Terms {
         let v = self.row_velocity(row);
+        let rigid = |r: f64, lo: f64, hi: f64| Terms { r, lo, hi, soft: 0.0 };
         match row.kind {
             // Rigid: its position is projected exactly after each substep instead (see `Scene::project`).
-            Kind::Equality => Terms { r: v, lo: f64::NEG_INFINITY, hi: f64::INFINITY },
+            Kind::Equality => rigid(v, f64::NEG_INFINITY, f64::INFINITY),
             // A hard stop: rigid, closing a gap at most to zero; an overlap is projected out (`Scene::project`).
-            Kind::Limit => Terms { r: v + kn_math::det::max(row.c, 0.0) / h, lo: 0.0, hi: f64::INFINITY },
-            Kind::Bounded { max } => Terms { r: v, lo: -max, hi: max },
-            Kind::Normal { .. } | Kind::Friction { .. } => Terms { r: v, lo: 0.0, hi: 0.0 },
+            Kind::Limit => rigid(v + kn_math::det::max(row.c, 0.0) / h, 0.0, f64::INFINITY),
+            Kind::Bounded { max } => rigid(v, -max, max),
+            Kind::Normal { .. } | Kind::Friction { .. } => rigid(v, 0.0, 0.0),
+            // A spring-damper, the same in both passes (`ropes.rs`, `Part::rope_target`).
+            Kind::Rope { beta, gamma, .. } => {
+                Terms { r: v + self.rope_target(row, beta) / h, lo: 0.0, hi: f64::INFINITY, soft: gamma }
+            }
         }
     }
 
@@ -200,7 +214,7 @@ impl Part<'_> {
             let terms: Vec<Terms> = block
                 .rows
                 .iter()
-                .map(|&i| rows.get(i).map_or(Terms { r: 0.0, lo: 0.0, hi: 0.0 }, |row| self.terms(row, h)))
+                .map(|&i| rows.get(i).map_or(Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 }, |row| self.terms(row, h)))
                 .collect();
             let previous: Vec<f64> = block.rows.iter().map(|&i| rows.get(i).map_or(0.0, |r| r.lambda)).collect();
             // With x the new impulses: w = r + A (x − previous) = (r − A previous) + M x, M = A regularised.
@@ -210,14 +224,21 @@ impl Part<'_> {
                 let t = terms.get(i).copied();
                 let diag = at(&block.a, n, i, i);
                 if let Some(slot) = m.get_mut(i * n + i) {
-                    *slot += diag.abs() * REGULARISE;
+                    *slot += diag.abs() * REGULARISE + t.map_or(0.0, |t| t.soft);
                 }
                 let ap: f64 = (0..n).map(|k| at(&block.a, n, i, k) * previous.get(k).copied().unwrap_or(0.0)).sum();
                 if let Some(slot) = base.get_mut(i) {
                     *slot = t.map_or(0.0, |t| t.r) - ap;
                 }
             }
-            let x = active_set(&m, &base, (&terms, &block.free), &previous, n);
+            let ties = self.ties(rows, block, &previous);
+            let x = if ties.is_empty() {
+                active_set(&m, &base, (&terms, &block.free), &previous, n)
+            } else {
+                let x = tie::tied(&m, &base, (&terms, &block.free), &previous, n, &ties);
+                tie::record_slides(rows, block, (&m, &base, &x), &ties);
+                x
+            };
             for (k, &ri) in block.rows.iter().enumerate() {
                 let new = x.get(k).copied().unwrap_or(0.0);
                 let Some(row) = rows.get_mut(ri) else { continue };

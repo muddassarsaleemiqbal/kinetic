@@ -55,6 +55,14 @@ impl World {
                 }
             }
         }
+        for r in &self.ropes {
+            let trees: Vec<usize> = r.nodes.iter().filter_map(|n| self.tree_of(n.body)).collect();
+            for pair in trees.windows(2) {
+                if let [a, b] = *pair {
+                    sets.join(a, b);
+                }
+            }
+        }
         for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop) {
             if let (Some(a), Some(b)) = (self.tree_of(j.parent), self.tree_of(j.child)) {
                 sets.join(a, b);

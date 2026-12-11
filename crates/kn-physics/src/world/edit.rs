@@ -62,6 +62,11 @@ impl World {
             b.place = Place::Removed;
         }
         self.contacts.retain(|a, b| a != body.0 && b != body.0);
+        for r in &mut self.ropes {
+            if r.touches(body.0) {
+                r.cut();
+            }
+        }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         true

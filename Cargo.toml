@@ -25,6 +25,7 @@ kn-body = { path = "crates/kn-body" }
 kn-structure = { path = "crates/kn-structure" }
 kn-articulation = { path = "crates/kn-articulation" }
 kn-contact = { path = "crates/kn-contact" }
+kn-rope = { path = "crates/kn-rope" }
 kn-constraint = { path = "crates/kn-constraint" }
 kn-net-core = { path = "crates/kn-net-core" }
 kn-net-protection = { path = "crates/kn-net-protection" }

@@ -377,5 +377,10 @@ impl World {
                 c.load = 0.0;
             }
         }
+        for r in &mut self.ropes {
+            if bodies.iter().any(|&b| r.touches(b)) {
+                r.forget();
+            }
+        }
     }
 }

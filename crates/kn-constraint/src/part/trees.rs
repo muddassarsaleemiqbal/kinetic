@@ -20,6 +20,8 @@ pub(crate) struct Part<'p> {
     pub(crate) joints: &'p [JointEntry],
     /// The ratio couplings.
     pub(crate) couplings: &'p [CouplingEntry],
+    /// The ropes.
+    pub(crate) ropes: &'p [kn_rope::Rope<usize>],
     /// The awake trees the general solver integrates, sorted.
     pub(crate) general_trees: &'p [usize],
     /// The trees of the packed bodies the general solver's rows also touch (`lone.rs`).

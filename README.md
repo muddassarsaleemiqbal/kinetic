@@ -30,6 +30,7 @@ place, and `just ci` fails on any edge that breaks it.
 | physics | `kn-body` | Poses, spatial algebra, materials, mass properties, the body record, the step profiler. |
 | | `kn-structure` | Members, sections, joint loads and stress. |
 | | `kn-contact` | Broad and narrow phase, the contact set. |
+| | `kn-rope` | Ropes over sheaves and drums: tangents, free lengths, spooling, stretch, wrap friction. |
 | | `kn-articulation` | Featherstone trees, joints, rest and transmitted forces. |
 | | `kn-constraint` | Rows, blocks, the solvers, projection and the substep. |
 | | `kn-physics` | The world: ids, topology, the step, islands, readout. Re-exports the layer. |

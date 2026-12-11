@@ -19,6 +19,8 @@ pub(crate) struct Members {
     pub(crate) loops: Vec<usize>,
     /// Ratio couplings.
     pub(crate) couplings: Vec<usize>,
+    /// Ropes.
+    pub(crate) ropes: Vec<usize>,
     /// Touching pairs left to the general solver, by index in the contact set.
     pub(crate) pairs: Vec<usize>,
     /// The number of trees in the island.
@@ -103,6 +105,11 @@ impl Scene<'_> {
                     }
                 }
             }
+            Member::Rope(ri) => {
+                for n in self.ropes.get(ri).map_or(&[][..], |r| r.nodes.as_slice()) {
+                    out.extend(self.awake_tree(n.body));
+                }
+            }
             Member::Pair(pi) => {
                 if let Some(p) = self.contacts.pairs().get(pi) {
                     out.extend(self.awake_tree(p.a));
@@ -126,6 +133,7 @@ impl Scene<'_> {
             }
         }
         out.extend((0..self.couplings.len()).map(Member::Coupling));
+        out.extend((0..self.ropes.len()).map(Member::Rope));
         out.extend(self.lone.general.iter().map(|&pi| Member::Pair(pi)));
         out
     }
@@ -186,6 +194,7 @@ impl Scene<'_> {
             m.joints.clear();
             m.loops.clear();
             m.couplings.clear();
+            m.ropes.clear();
             m.pairs.clear();
             m.trees = usize::try_from(c).unwrap_or(0);
         }
@@ -202,6 +211,7 @@ impl Scene<'_> {
                 Member::Joint(_) => {}
                 Member::Loop(ji) => list.loops.push(ji),
                 Member::Coupling(ci) => list.couplings.push(ci),
+                Member::Rope(ri) => list.ropes.push(ri),
                 Member::Pair(pi) => list.pairs.push(pi),
             }
         }
@@ -241,6 +251,7 @@ impl Scene<'_> {
             }
         }
         let (bodies, statics, joints, couplings) = (self.bodies, self.statics, &*self.joints, &*self.couplings);
+        let ropes = &*self.ropes;
         let (place, others, shared_trees) = (&islands.place, &others, &shared_trees);
         let parts: Vec<Part<'_>> = mine
             .into_iter()
@@ -251,6 +262,7 @@ impl Scene<'_> {
                 statics,
                 joints,
                 couplings,
+                ropes,
                 general_trees,
                 shared_trees,
                 trees: Trees { place, me: u32::try_from(p).unwrap_or(NO_PART), mine, others },
@@ -270,5 +282,6 @@ enum Member {
     Joint(usize),
     Loop(usize),
     Coupling(usize),
+    Rope(usize),
     Pair(usize),
 }

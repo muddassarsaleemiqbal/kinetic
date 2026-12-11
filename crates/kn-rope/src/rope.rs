@@ -1,0 +1,357 @@
+//! A rope's state: its nodes (start, rims, end), and for each straight span between two nodes its free length and
+//! tension.
+//!
+//! A span's free length is the rope between its two tangent points, unstretched. It changes only as rope moves onto
+//! or off a rim: a rim that turns carries the rope on it with its material (a drum turning pays out `r Δφ`), and a
+//! tangent point that moves round its rim relative to the rim's material (a load swinging under a sheave) wraps rope
+//! on or unwraps it. Both are read the same way, from where each tangent point lies in its rim's own frame, so a
+//! span's free length plus the arcs on its two rims stays the rope it always was. The span's stretch is its length
+//! minus its free length; its tension is `E A` times the stretch over the free length (`segment.rs`), solved as a
+//! one-sided row: a rope pulls and never pushes.
+//!
+//! Only the spans' ends touch the bodies, so the rope adds a row a span to its machine's solve, wherever the rims
+//! are, instead of a chain of links whose every impulse runs up the machine's tree (Servin, Lacoursière, Teichmann
+//! and Nordfelth, "Hybrid, multiresolution wires with massless frictionless contacts", *IEEE TVCG* 17(7), 2011, take
+//! the same view of a wire's contacts: nodes without mass where it touches, the wire between them straight).
+
+use kn_body::Pose;
+use kn_math::DVec3;
+
+use crate::desc::{Anchor, Grip, RopeDesc};
+use crate::spool::Spool;
+use crate::tangent::{Circle, common, signed_angle};
+
+/// Where a node holds the rope, in its body's frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    /// A point the rope is made fast to.
+    Point(DVec3),
+    /// A rim.
+    Rim {
+        /// Its centre.
+        centre: DVec3,
+        /// Its unit axis.
+        axis: DVec3,
+        /// The rope's centreline radius on it, m.
+        radius: f64,
+        /// `1.0` or `-1.0`: which way the rope turns about the axis.
+        sense: f64,
+    },
+}
+
+/// A node: a body, where on it the rope is held, how it grips, and where the rope's tangent points lay on it in its
+/// frame when last read (`None` before the first reading).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Node<B> {
+    /// The body.
+    pub body: B,
+    /// Where on it.
+    pub place: Place,
+    /// How the rope holds to it.
+    pub grip: Grip,
+    /// The radial direction (its frame) of the rope's arrival and departure tangent points when last read.
+    last: [Option<DVec3>; 2],
+    /// On a rim it slides over: `0` while it holds, `1` while it slips towards the span after, `-1` towards the
+    /// span before (`capstan.rs`).
+    pub slip: i8,
+    /// On a rim it slides over: its capstan ratio `e^{μθ}` when last read.
+    pub ratio: f64,
+}
+
+/// A straight span's ends, world.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Span {
+    /// Its end on the node before it.
+    pub a: DVec3,
+    /// Its end on the node after it.
+    pub b: DVec3,
+}
+
+impl Span {
+    /// Its length.
+    #[must_use]
+    pub fn length(&self) -> f64 {
+        (self.b - self.a).length()
+    }
+
+    /// Its unit direction from `a` to `b`.
+    #[must_use]
+    pub fn direction(&self) -> DVec3 {
+        (self.b - self.a).normalize_or(DVec3::NEG_Y)
+    }
+}
+
+/// A straight span: its free length, its tension's kept impulse and the substep it was solved over, and its ends
+/// when last read.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Segment {
+    /// Its free (unstretched) length, m.
+    pub free: f64,
+    /// Its tension's impulse over the last substep, N·s.
+    pub lambda: f64,
+    /// That substep's length, s (0 before the first).
+    pub lambda_step: f64,
+    /// While the rope slips over the rim at this span's slack end: the rate it slid out of this span over that
+    /// substep, m/s, from the solve (`capstan.rs`).
+    pub slide: f64,
+    /// Its ends when last read.
+    pub span: Span,
+}
+
+impl Segment {
+    /// Its tension, N.
+    #[must_use]
+    pub fn tension(&self) -> f64 {
+        if self.lambda_step > 0.0 { self.lambda / self.lambda_step } else { 0.0 }
+    }
+}
+
+/// The shortest a span's free length may become, m: a hook hauled into its sheave stops winding there.
+const SHORTEST: f64 = 1e-3;
+
+/// A rope over its nodes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rope<B> {
+    /// Start, rims, end.
+    pub nodes: Vec<Node<B>>,
+    /// One fewer than the nodes.
+    pub segments: Vec<Segment>,
+    /// The drum's rope, when it starts on a drum.
+    pub spool: Option<Spool>,
+    /// `E A`, N.
+    pub stiffness: f64,
+    /// The Kelvin-Voigt retardation time, s.
+    pub retardation: f64,
+}
+
+impl<B: Copy> Rope<B> {
+    /// A rope from its description, laid along its path where its bodies stand (`pose`), at its laid tension.
+    #[must_use]
+    pub fn new(desc: &RopeDesc<B>, pose: impl Fn(B) -> Pose) -> Self {
+        let (start, anchor) = desc.start;
+        let mut nodes = Vec::with_capacity(desc.sheaves.len() + 2);
+        let mut spool = None;
+        let place = match anchor {
+            Anchor::Point(p) => Place::Point(p),
+            Anchor::Drum(d) => {
+                spool = Some(Spool {
+                    root: d.radius.value(),
+                    width: d.width.value(),
+                    diameter: desc.diameter.value(),
+                    length: d.spooled.value(),
+                });
+                Place::Rim { centre: d.centre, axis: d.axis, radius: d.radius.value(), sense: d.sense.sign() }
+            }
+        };
+        nodes.push(Node { body: start, place, grip: Grip::Turns, last: [None; 2], slip: 0, ratio: 1.0 });
+        for &(body, s) in &desc.sheaves {
+            let place = Place::Rim { centre: s.centre, axis: s.axis, radius: s.radius.value(), sense: s.sense.sign() };
+            nodes.push(Node { body, place, grip: s.grip, last: [None; 2], slip: 0, ratio: 1.0 });
+        }
+        nodes.push(Node {
+            body: desc.end.0,
+            place: Place::Point(desc.end.1),
+            grip: Grip::Turns,
+            last: [None; 2],
+            slip: 0,
+            ratio: 1.0,
+        });
+        let stiffness = desc.stiffness.value();
+        let mut rope = Self {
+            segments: vec![Segment::default(); nodes.len().saturating_sub(1)],
+            nodes,
+            spool,
+            stiffness,
+            retardation: desc.retardation.value(),
+        };
+        let strain = if stiffness > 0.0 { desc.tension.value() / stiffness } else { 0.0 };
+        rope.read(&pose);
+        // Each span starts at its laid length and tension, its impulse kept as a second's of that tension so that the
+        // first substep's warm start is it (`kn-constraint` rescales a kept impulse to its substep).
+        for s in &mut rope.segments {
+            s.free = kn_math::det::max(s.span.length() / (1.0 + strain), SHORTEST);
+            s.lambda = desc.tension.value();
+            s.lambda_step = 1.0;
+        }
+        rope
+    }
+
+    /// Node `i`'s rim in world coordinates (a drum's at its spool's present radius), if it is a rim.
+    fn circle(&self, i: usize, pose: &impl Fn(B) -> Pose) -> Option<Circle> {
+        let node = self.nodes.get(i)?;
+        let Place::Rim { centre, axis, radius, sense } = node.place else { return None };
+        let p = pose(node.body);
+        let radius = match (i, self.spool) {
+            (0, Some(s)) => s.radius(),
+            _ => radius,
+        };
+        Some(Circle { centre: p.transform_point(centre), axis: p.rotation * axis, radius, sense })
+    }
+
+    /// Node `i`'s point in world coordinates, if it is a point.
+    fn point(&self, i: usize, pose: &impl Fn(B) -> Pose) -> Option<DVec3> {
+        let node = self.nodes.get(i)?;
+        let Place::Point(p) = node.place else { return None };
+        Some(pose(node.body).transform_point(p))
+    }
+
+    /// Segment `k`'s span where the bodies stand now.
+    #[must_use]
+    pub fn span(&self, k: usize, pose: &impl Fn(B) -> Pose) -> Span {
+        let (ca, cb) = (self.circle(k, pose), self.circle(k + 1, pose));
+        let (pa, pb) = (self.point(k, pose), self.point(k + 1, pose));
+        match (ca, cb, pa, pb) {
+            (Some(a), Some(b), ..) => {
+                let (a, b) = common(&a, &b);
+                Span { a, b }
+            }
+            (Some(a), None, _, Some(b)) => Span { a: a.tangent(b, true), b },
+            (None, Some(b), Some(a), _) => Span { a, b: b.tangent(a, false) },
+            (None, None, Some(a), Some(b)) => Span { a, b },
+            _ => Span::default(),
+        }
+    }
+
+    /// Segment `k`'s position: its free length minus its length now, where the bodies stand (positive while
+    /// slack).
+    #[must_use]
+    pub fn position(&self, k: usize, pose: &impl Fn(B) -> Pose) -> f64 {
+        self.segments.get(k).map_or(0.0, |s| s.free - self.span(k, pose).length())
+    }
+
+    /// Reads the spans where the bodies stand now and moves rope between them and the rims: each tangent point's
+    /// move round its rim relative to the rim's material since the last reading takes rope from the span on one
+    /// side and gives it to the rim, or the drum's spool. Then the rims the rope slides on let it slip where its
+    /// tensions pass their friction (`capstan.rs`).
+    pub fn advance(&mut self, pose: impl Fn(B) -> Pose) {
+        self.read(&pose);
+        self.slip(&pose);
+    }
+
+    /// The spans' reading and the rope moved with the rims (see [`Rope::advance`]).
+    fn read(&mut self, pose: &impl Fn(B) -> Pose) {
+        for k in 0..self.segments.len() {
+            let span = self.span(k, pose);
+            if let Some(s) = self.segments.get_mut(k) {
+                s.span = span;
+            }
+        }
+        for i in 0..self.nodes.len() {
+            let Some(circle) = self.circle(i, pose) else { continue };
+            let Some(node) = self.nodes.get(i).copied() else { continue };
+            let Place::Rim { axis, sense, .. } = node.place else { continue };
+            let inverse = pose(node.body).rotation.inverse();
+            // Arrival (the span before) and departure (the span after).
+            let ends = [
+                i.checked_sub(1).and_then(|k| self.segments.get(k)).map(|s| s.span.b),
+                self.segments.get(i).map(|s| s.span.a),
+            ];
+            for (side, end) in ends.into_iter().enumerate() {
+                let Some(end) = end else { continue };
+                let radial = inverse * circle.radial(end);
+                let moved = node.last.get(side).copied().flatten().map(|last| signed_angle(last, radial, axis * sense));
+                if let Some(slot) = self.nodes.get_mut(i).and_then(|n| n.last.get_mut(side)) {
+                    *slot = Some(radial);
+                }
+                let Some(moved) = moved else { continue };
+                // The tangent point moved `moved` along the rope's travel, relative to the rim's material: rope
+                // arriving onto the rim takes `r · moved` back into the span before it; rope departing leaves
+                // `r · moved` more on the rim, out of the span after it.
+                let rope = circle.radius * moved;
+                if side == 0 {
+                    self.give(i.wrapping_sub(1), rope);
+                } else if i == 0
+                    && let Some(spool) = self.spool.as_mut()
+                {
+                    let paid = kn_math::det::min(-rope, spool.length);
+                    spool.length -= paid;
+                    self.give(0, paid);
+                } else {
+                    self.give(i, -rope);
+                }
+            }
+        }
+    }
+
+    /// Adds `length` to segment `k`'s free length, never below the shortest.
+    pub(crate) fn give(&mut self, k: usize, length: f64) {
+        if let Some(s) = self.segments.get_mut(k) {
+            s.free = kn_math::det::max(s.free + length, SHORTEST);
+        }
+    }
+
+    /// Segment `k`'s stiffness `E A / L₀`, N/m.
+    #[must_use]
+    pub fn spring(&self, k: usize) -> f64 {
+        self.segments.get(k).map_or(0.0, |s| self.stiffness / s.free)
+    }
+
+    /// Segment `k`'s soft-constraint coefficients over a substep `h`: the position's share `β` and the compliance
+    /// `γ` (per N·s of impulse) of an implicit spring-damper, `J v + β C / h + γ λ = 0` (Catto, "Soft constraints",
+    /// GDC 2011: `β = h k / (c + h k)`, `γ = 1 / (h (c + h k))`, with the Kelvin-Voigt damping `c = τ k`).
+    #[must_use]
+    pub fn soft(&self, k: usize, h: f64) -> (f64, f64) {
+        let spring = self.spring(k);
+        let damping = self.retardation * spring;
+        let total = h * spring + damping;
+        if total <= 0.0 || h <= 0.0 {
+            return (1.0, 0.0);
+        }
+        (h * spring / total, 1.0 / (h * total))
+    }
+
+    /// Forgets where the tangent points lay and the spans' impulses: a body of the rope was moved from outside, so
+    /// its move is not rope moving on its rims. The free lengths stay.
+    pub fn forget(&mut self) {
+        for n in &mut self.nodes {
+            n.last = [None; 2];
+        }
+        for s in &mut self.segments {
+            s.lambda = 0.0;
+            s.lambda_step = 0.0;
+        }
+        for n in &mut self.nodes {
+            n.slip = 0;
+        }
+    }
+
+    /// Cuts the rope: it has no spans and acts on nothing (a body it ran over is gone).
+    pub fn cut(&mut self) {
+        self.nodes.clear();
+        self.segments.clear();
+    }
+
+    /// Whether it touches body `b`.
+    pub fn touches(&self, b: B) -> bool
+    where
+        B: PartialEq,
+    {
+        self.nodes.iter().any(|n| n.body == b)
+    }
+
+    /// The bodies at segment `k`'s two ends.
+    #[must_use]
+    pub fn ends(&self, k: usize) -> Option<(B, B)> {
+        Some((self.nodes.get(k)?.body, self.nodes.get(k + 1)?.body))
+    }
+
+    /// The rope on the drum, m (0 for a rope made fast at its start).
+    #[must_use]
+    pub fn spooled(&self) -> f64 {
+        self.spool.map_or(0.0, |s| s.length)
+    }
+
+    /// The angle (rad) the rope wraps node `i`'s rim, from its last reading.
+    #[must_use]
+    pub fn wrap(&self, i: usize, pose: &impl Fn(B) -> Pose) -> f64 {
+        let (Some(circle), Some(before), Some(after)) =
+            (self.circle(i, pose), i.checked_sub(1).and_then(|k| self.segments.get(k)), self.segments.get(i))
+        else {
+            return 0.0;
+        };
+        circle.wrap(circle.radial(before.span.b), circle.radial(after.span.a))
+    }
+}
+
+#[cfg(test)]
+mod tests;

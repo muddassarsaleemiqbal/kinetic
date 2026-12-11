@@ -26,6 +26,8 @@ pub struct Scene<'a> {
     pub couplings: &'a mut Vec<CouplingEntry>,
     /// The step's contact points.
     pub contacts: &'a mut ContactSet,
+    /// The ropes, their bodies by index.
+    pub ropes: &'a mut Vec<kn_rope::Rope<usize>>,
     /// The packed solver for lone bodies.
     pub lone: &'a mut Lone,
     /// Trees whose motion could not be integrated, counted.

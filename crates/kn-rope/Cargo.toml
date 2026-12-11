@@ -1,0 +1,16 @@
+[package]
+name = "kn-rope"
+version = "0.1.0"
+description = "Ropes over sheaves and drums: tangent geometry, free lengths kept through the rims' turning, drum spooling, stretch and wrap friction."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-body.workspace = true
+kn-math.workspace = true
+kn-units.workspace = true
+
+[lints]
+workspace = true

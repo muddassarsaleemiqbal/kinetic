@@ -78,7 +78,10 @@ impl Scene<'_> {
             phase("sub.islands", || self.find_islands());
         }
         let mut islands = core::mem::take(&mut self.lone.islands);
-        phase("sub.rows", || self.build_rows(&mut islands));
+        phase("sub.rows", || {
+            self.advance_ropes();
+            self.build_rows(&mut islands);
+        });
         phase("sub.prepare", || {
             self.run_parts(&mut islands, |p, rows, blocks| {
                 for row in rows.iter_mut() {

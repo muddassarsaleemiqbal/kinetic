@@ -14,6 +14,7 @@ mod held;
 mod lone;
 mod part;
 mod project;
+mod ropes;
 mod rows;
 mod scene;
 mod settings;

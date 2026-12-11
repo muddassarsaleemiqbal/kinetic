@@ -13,6 +13,10 @@ pub struct BodyId(pub(crate) usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct JointId(pub(crate) usize);
 
+/// A rope in a [`World`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RopeId(pub(crate) usize);
+
 /// A ratio coupling (gears, belt, chain, rack, differential) in a [`World`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CouplingId(pub(crate) usize);
@@ -35,6 +39,8 @@ pub enum JointError {
     FramesApart,
     /// The two moving bodies' masses differ by more than [`crate::limits::LARGEST_MASS_RATIO`] times.
     MassRatio,
+    /// A rope or one of its rims has a size, stiffness, axis or tension that is not finite and positive.
+    BadRope,
 }
 
 /// The world.
@@ -48,6 +54,8 @@ pub struct World {
     pub(crate) trees: Vec<Tree>,
     pub(crate) joints: Vec<JointEntry>,
     pub(crate) couplings: Vec<CouplingEntry>,
+    /// The ropes, their bodies by index (`world/ropes.rs`).
+    pub(crate) ropes: Vec<kn_rope::Rope<usize>>,
     /// Contact points by body pair (lower index first), from the last step.
     pub(crate) contacts: ContactSet,
     /// The contact set being built, kept for its storage.
@@ -93,6 +101,7 @@ impl World {
             joints: &mut self.joints,
             couplings: &mut self.couplings,
             contacts: &mut self.contacts,
+            ropes: &mut self.ropes,
             lone: &mut self.lone,
             faults: &mut self.faults,
         }

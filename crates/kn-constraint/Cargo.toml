@@ -12,6 +12,7 @@ kn-articulation.workspace = true
 kn-body.workspace = true
 kn-contact.workspace = true
 kn-math.workspace = true
+kn-rope.workspace = true
 kn-units.workspace = true
 rayon.workspace = true
 wide.workspace = true

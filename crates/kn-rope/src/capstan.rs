@@ -1,0 +1,57 @@
+//! Wrap friction: a rope sliding over a rim it does not turn.
+//!
+//! A rope wrapped through an angle `θ` on a rim with friction `μ` holds while its tensions stay within the capstan
+//! ratio, `T_tight ≤ T_slack e^{μθ}` (the Euler-Eytelwein belt-friction law; Beer and Johnston, *Vector Mechanics
+//! for Engineers: Statics*, section 8.10). Past it the rope slips towards the tight side, and while it slips the
+//! ratio holds at that bound.
+//!
+//! - **Holding,** the two spans are rows of their own: each holds to the rim as to a sheave that does not turn.
+//! - **Slipping,** the solve ties them (`kn-constraint`, `block/tie.rs`): their impulses differ by the friction,
+//!   `(e^{μθ} − 1)` times the slack side's impulse of the last substep, and only the rope's whole length between
+//!   them is held. Each span's own condition is then left short by the rate the rope slides out of the slack span
+//!   into the tight one; here, that much rope is moved between their free lengths.
+//! - It holds again when that rate turns back: the rope has stopped sliding.
+
+use kn_body::Pose;
+
+use crate::desc::Grip;
+use crate::rope::Rope;
+
+impl<B: Copy> Rope<B> {
+    /// Each rim the rope slides on: its capstan ratio, whether it starts or stops slipping, and the rope that slid.
+    pub(crate) fn slip(&mut self, pose: &impl Fn(B) -> Pose) {
+        for i in 1..self.nodes.len().saturating_sub(1) {
+            let Some(Grip::Slides { friction }) = self.nodes.get(i).map(|n| n.grip) else { continue };
+            let (Some(before), Some(after)) = (self.segments.get(i - 1).copied(), self.segments.get(i).copied()) else {
+                continue;
+            };
+            let ratio = kn_math::det::exp(friction * self.wrap(i, pose));
+            let slip = self.nodes.get(i).map_or(0, |n| n.slip);
+            let slip = if slip == 0 {
+                let (t_in, t_out) = (before.tension(), after.tension());
+                if t_out > ratio * t_in {
+                    1
+                } else if t_in > ratio * t_out {
+                    -1
+                } else {
+                    0
+                }
+            } else {
+                // The rope slid out of the slack span at the rate its tied solve left; it slipped that far.
+                let (slack, tight) = if slip > 0 { (i - 1, i) } else { (i, i - 1) };
+                let slid = self.segments.get(slack).map_or(0.0, |s| s.slide * s.lambda_step);
+                if slid > 0.0 && slid.is_finite() {
+                    self.give(slack, -slid);
+                    self.give(tight, slid);
+                    slip
+                } else {
+                    0
+                }
+            };
+            if let Some(n) = self.nodes.get_mut(i) {
+                n.slip = slip;
+                n.ratio = ratio;
+            }
+        }
+    }
+}

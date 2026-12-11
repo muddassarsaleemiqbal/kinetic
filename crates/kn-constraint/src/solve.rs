@@ -239,7 +239,7 @@ impl Part<'_> {
                     let mass = self.mass_of(rows, i);
                     clamp(row.lambda - mass * v, -limit, limit)
                 }
-                Kind::Limit | Kind::Bounded { .. } | Kind::Equality => continue,
+                Kind::Limit | Kind::Bounded { .. } | Kind::Equality | Kind::Rope { .. } => continue,
             };
             let delta = new - row.lambda;
             if delta != 0.0 {
@@ -293,6 +293,16 @@ impl Scene<'_> {
                     }
                 }
                 Owner::JointFriction { .. } => {}
+                Owner::Rope { rope, segment } => {
+                    if let Some(s) = self.ropes.get_mut(rope).and_then(|r| r.segments.get_mut(segment)) {
+                        s.lambda = row.lambda;
+                        s.lambda_step = h;
+                        s.slide = match row.kind {
+                            Kind::Rope { slide, .. } => slide,
+                            _ => 0.0,
+                        };
+                    }
+                }
                 Owner::Coupling(c) => {
                     if let Some(c) = self.couplings.get_mut(c) {
                         c.lambda = row.lambda;

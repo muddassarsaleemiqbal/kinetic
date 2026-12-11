@@ -179,6 +179,14 @@ impl Scene<'_> {
                 }
             }
         }
+        // A rope's rows too.
+        for body in self.ropes.iter().flat_map(|r| r.nodes.iter().map(|n| n.body)) {
+            if let Role::Lone(i) = self.role(body, &lone)
+                && let Ok(i) = usize::try_from(i)
+            {
+                lone.shared.push(i);
+            }
+        }
         lone.shared.sort_unstable();
         lone.shared.dedup();
         kn_body::profile::phase("plan.colour", || lone.colour(&heads, self.contacts.point_count()));

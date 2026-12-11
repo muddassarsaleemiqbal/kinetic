@@ -3526,6 +3526,7 @@ dependencies = [
  "kn-body",
  "kn-contact",
  "kn-math",
+ "kn-rope",
  "kn-units",
  "rayon",
  "wide",
@@ -3705,6 +3706,7 @@ dependencies = [
  "kn-contact",
  "kn-geom",
  "kn-math",
+ "kn-rope",
  "kn-structure",
  "kn-units",
  "rayon",
@@ -3716,6 +3718,15 @@ version = "0.1.0"
 dependencies = [
  "kn-agent",
  "serde_json",
+]
+
+[[package]]
+name = "kn-rope"
+version = "0.1.0"
+dependencies = [
+ "kn-body",
+ "kn-math",
+ "kn-units",
 ]
 
 [[package]]
