@@ -74,3 +74,60 @@ fn a_counterbalance_valves_jacobian_matches_its_flows() {
         }
     }
 }
+
+/// A pressure held at a node through a conductance: a stiff line to the rest of a circuit.
+struct Held {
+    node: [Node; 1],
+    pressure: f64,
+    conductance: f64,
+}
+
+impl Element<f64> for Held {
+    fn terminals(&self) -> &[Node] {
+        &self.node
+    }
+
+    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        flows[0] = self.conductance * (v[0] - self.pressure);
+        jac[0] = self.conductance;
+    }
+}
+
+/// Issue #49: a 20 cc/rev winch motor's port (30 cc of oil) behind its counterbalance valve (210 bar, 3:1), the valve
+/// port held near 30 bar and the pilot near 60 bar: the poppet sits at its knee, the check just shut, and the motor
+/// turns slowly both ways. Every step must converge. In stress scene A this corner left Newton's method in a
+/// two-point cycle (the poppet metering oil in let the node's balance fold) or jumping across the shut band; here
+/// 6 of these 3,840 steps did not converge before.
+#[test]
+fn a_counterbalance_valve_at_its_knees_converges_every_step() {
+    use kn_net_core::{Domain, Network, PortMotion};
+    use kn_units::{CubicMeters, CubicMetersPerRadian, Radians};
+    let mut unconverged = 0;
+    for pv in [30.0, 31.0, 31.84, 32.5] {
+        for px in [59.0, 59.72, 60.3, 61.0] {
+            let oil = HYDRAULIC_OIL;
+            let mut net = Network::<f64>::default();
+            let mut node = || net.node(Domain::Hydraulic);
+            let (v, l, x, a) = (node(), node(), node(), node());
+            let held = |node, bar: f64| Held { node: [node], pressure: bar * 1e5, conductance: 2e-9 };
+            net.add(held(v, pv));
+            let pilot = net.add(held(x, px));
+            net.add(held(a, 114.57));
+            let rated = CubicMetersPerSecond::from_liters_per_minute(40.0);
+            let area = SquareMeters::new(2.5e-5);
+            net.add(Counterbalance::new([v, l, x], Pascals::from_bar(210.0), 3.0, area, rated, oil));
+            let d = CubicMetersPerRadian::from_cc_per_rev(20.0);
+            let motor = net.add(crate::HydraulicMotor::new(a, l, d, 0.92, 0.02, Pascals::from_bar(250.0), 20.0));
+            net.add(crate::Volume::new(l, CubicMeters::new(3e-5), oil));
+            for k in 0..240_u32 {
+                let t = f64::from(k);
+                let rate = RadiansPerSecond::new(0.5 * libm::sin(t * 0.05));
+                net.set_motion(motor, PortMotion::Turning { angle: Radians::ZERO, rate });
+                net.get_mut(pilot).unwrap().pressure = (px + 0.5 * libm::sin(t * 0.13)) * 1e5;
+                unconverged += u32::from(!net.solve(Seconds::new(1.0 / 240.0)).unwrap().converged);
+                net.commit();
+            }
+        }
+    }
+    assert_eq!(unconverged, 0, "unconverged steps");
+}

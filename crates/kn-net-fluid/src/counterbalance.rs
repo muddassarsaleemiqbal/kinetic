@@ -87,13 +87,20 @@ impl Counterbalance {
 
     /// The flow out of the actuator through the poppet, L to V (with the seat's leak), and its derivatives by the
     /// potentials of V, L and X.
+    ///
+    /// The poppet meters one way, out of the actuator: a valve port above the load port presses it onto its seat,
+    /// and oil going into the actuator takes the check. Metering both ways made the load port's balance fold: with
+    /// the poppet barely pilot-open and V a little above L (the check still shut), a higher load pressure opened the
+    /// poppet further and let more oil in, so the node's conductance went negative between two of its pressures and
+    /// Newton's method settled in a valley with no root (issue #49).
     fn metered(&self, v: &[f64]) -> (f64, [f64; 3]) {
         let (pv, pl, px) = (at(v, 0), at(v, 1), at(v, 2));
         let (a, da) = self.opening(pl, px);
+        let (drop, d_drop) = knee(pl - pv);
         // The orifice law is linear in its area.
-        let (unit, g_unit) = orifice_flow(1.0, pl - pv, self.fluid.density.value());
+        let (unit, g_unit) = orifice_flow(1.0, drop, self.fluid.density.value());
         let q = a * unit + SEAT_LEAKAGE * (pl - pv);
-        let g = a * g_unit + SEAT_LEAKAGE;
+        let g = a * g_unit * d_drop + SEAT_LEAKAGE;
         (q, [-g, g + da * unit, self.ratio * da * unit])
     }
 
@@ -117,6 +124,39 @@ impl Element<f64> for Counterbalance {
 
     fn nonlinear(&self) -> bool {
         true
+    }
+
+    /// Each linearisation may cross the band where both paths are shut (the check below its cracking, the poppet's
+    /// drop at or below zero) or the poppet's knee by at most two knee widths: inside that band the valve's slope is
+    /// only its seat's leak, so a Newton step from one side jumped tens of bar to the other (issue #49). This is
+    /// SPICE's junction limiting (Nagel, *SPICE2*, 1975, section 4.4) for a valve's knees; the network's line search
+    /// still reads the true residual.
+    fn limit(&self, prev: &[f64], v: &mut [f64]) {
+        let (pv0, pl0, px0) = (at(prev, 0), at(prev, 1), at(prev, 2));
+        let (pv, pl, px) = (at(v, 0), at(v, 1), at(v, 2));
+        let (lo, hi) = (-CHECK_CRACKING - 2.0 * KNEE, 2.0 * KNEE);
+        let (d0, mut d) = (pl0 - pv0, pl - pv);
+        if d0 < hi && d > hi {
+            d = hi;
+        } else if d0 > lo && d < lo {
+            d = lo;
+        }
+        let set = self.setting.value();
+        let pl_new = pv + d;
+        let (e0, mut e) = (pl0 + self.ratio * px0 - set, pl_new + self.ratio * px - set);
+        if e0 < 2.0 * KNEE && e > 2.0 * KNEE {
+            e = 2.0 * KNEE;
+        } else if e0 > -2.0 * KNEE && e < -2.0 * KNEE {
+            e = -2.0 * KNEE;
+        }
+        if let Some(slot) = v.get_mut(1) {
+            *slot = pl_new;
+        }
+        if self.ratio > 0.0
+            && let Some(slot) = v.get_mut(2)
+        {
+            *slot = (e + set - pl_new) / self.ratio;
+        }
     }
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
