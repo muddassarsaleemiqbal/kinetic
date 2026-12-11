@@ -40,6 +40,9 @@ pub struct Lattice {
     pub chord: Tube,
     /// The battens' and diagonals' tube.
     pub brace: Tube,
+    /// Whether each face of each bay is crossed: a second diagonal across the first, welded to it where they cross
+    /// (the crossed lacing of a laced member, EN 1993-1-1, section 6.4.2, beside the single lacing of a Warren face).
+    pub crossed: bool,
 }
 
 /// What a lattice was built of.
@@ -124,6 +127,17 @@ impl Lattice {
                 weld(rig, at_from, diagonal, from)?;
                 weld(rig, at_to, diagonal, to)?;
                 welds += 4;
+                if self.crossed {
+                    // The other diagonal of the face, and the weld where the two cross, at the face's middle.
+                    let (from, to) =
+                        if i % 2 == 0 { (node(i, c2), node(i + 1, c)) } else { (node(i, c), node(i + 1, c2)) };
+                    let (at_from, at_to) = if i % 2 == 0 { (there, here) } else { (here, there) };
+                    let cross = member(rig, from, to, self.brace)?;
+                    weld(rig, at_from, cross, from)?;
+                    weld(rig, at_to, cross, to)?;
+                    weld(rig, diagonal, cross, (from + to) * 0.5)?;
+                    welds += 3;
+                }
             }
         }
         built.welds = welds;

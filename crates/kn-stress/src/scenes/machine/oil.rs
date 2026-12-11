@@ -8,7 +8,8 @@
 
 use kn_net::dc::{Battery, Chopper, DcMotor};
 use kn_net::fluid::{
-    Counterbalance, Cylinder, HYDRAULIC_OIL, HydraulicMotor, Pump, Relief, SectionalValve, Tank, Volume,
+    Accumulator, Counterbalance, Cylinder, HYDRAULIC_OIL, HydraulicMotor, Orifice, Pump, Relief, SectionalValve, Tank,
+    Volume,
 };
 use kn_net::{Domain, Handle, Network, Node, Store};
 use kn_physics::JointId;
@@ -49,10 +50,13 @@ pub(crate) fn supply(c: &mut Coupled<f64>, rotors: [JointId; 2]) -> Handle<Chopp
     chopper
 }
 
-/// Builds the network for `acts`; the pumps' shafts are the two rotors' hinges.
-pub(super) fn build(acts: &[Act], rotors: [JointId; 2]) -> Oil {
+/// Builds the network for `acts` and the suspension's `struts`; the pumps' shafts are the two rotors' hinges.
+pub(super) fn build(acts: &[Act], rotors: [JointId; 2], struts: &[JointId]) -> Oil {
     let mut c = Coupled::new(Network::<f64>::default());
     let chopper = supply(&mut c, rotors);
+    for &joint in struts {
+        strut(&mut c, joint);
+    }
     let oil = HYDRAULIC_OIL;
     let tank = c.net.add_store(0.7, 1.0);
     let mut valves = Vec::new();
@@ -149,4 +153,25 @@ fn actuator(c: &mut Coupled<f64>, [centre, n, p, t]: [Node; 4], act: &Act) -> Ha
         }
     }
     valve
+}
+
+/// A strut's damping orifice, m² (about 13 mm across: 20 bar at 0.5 m/s of a 120 mm bore), and its accumulators: the
+/// cap end's 5 L charged to 40 bar, the rod end's 1 L to 3 bar.
+const STRUT_ORIFICE: f64 = 1.4e-4;
+const STRUT_GAS: (f64, f64) = (5e-3, 1e-3);
+const STRUT_CHARGE: (f64, f64) = (40.0, 3.0);
+
+/// A hydropneumatic strut's circuit, sealed and its own (so a part of the network solved on its own): the cylinder's
+/// cap end through the damping orifice to its accumulator, its rod end to a second one.
+fn strut(c: &mut Coupled<f64>, joint: JointId) {
+    let oil = HYDRAULIC_OIL;
+    let (bore, rod, stroke) = super::axles::STRUT;
+    let (cap, gas, annulus) =
+        (c.net.node(Domain::Hydraulic), c.net.node(Domain::Hydraulic), c.net.node(Domain::Hydraulic));
+    let h = c.net.add(Cylinder::new(cap, annulus, Meters::new(bore), Meters::new(rod), Meters::new(stroke), oil));
+    c.link(joint, h);
+    c.net.add(Orifice::new(cap, gas, SquareMeters::new(STRUT_ORIFICE), oil));
+    let charge = |bar: f64| Pascals::from_bar(bar);
+    c.net.add(Accumulator::new(gas, CubicMeters::new(STRUT_GAS.0), charge(STRUT_CHARGE.0)));
+    c.net.add(Accumulator::new(annulus, CubicMeters::new(STRUT_GAS.1), charge(STRUT_CHARGE.1)));
 }

@@ -8,7 +8,7 @@ use kn_net::fluid::SectionalValve;
 use kn_physics::{BodyDesc, JointKind, Material, Pose, Settings, World};
 use kn_units::Seconds;
 
-use super::{arms, frame, jib, oil, winches};
+use super::{arms, axles, frame, jib, oil, winches};
 use crate::composite::{Composite, Part};
 use crate::rig::{Rig, along, cuboid, cylinder};
 use crate::rng::Rng;
@@ -43,6 +43,7 @@ impl Machine {
         let mut rig = Rig::new(world, group);
         let mut acts = Vec::new();
         let chassis = frame::carrier(&mut rig, &mut acts, origin, length)?;
+        let struts = axles::axles(&mut rig, chassis, origin, length)?;
         let upper = frame::upper(&mut rig, &mut acts, chassis, origin)?;
         let (head, tip, sheaves, base) = frame::boom(&mut rig, &mut acts, upper, origin)?;
         let up = DVec3::new(-libm::sin(frame::BOOM_ANGLE), libm::cos(frame::BOOM_ANGLE), 0.0);
@@ -59,7 +60,7 @@ impl Machine {
         }
         let (joints, loops) = (rig.joints, rig.loops);
         let rotors = [*rotors.first()?, *rotors.get(1)?];
-        let built = oil::build(&acts, rotors);
+        let built = oil::build(&acts, rotors, &struts.joints);
         let mut rng = Rng::new(seed);
         let schedule = acts
             .iter()

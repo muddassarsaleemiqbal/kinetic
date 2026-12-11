@@ -1,10 +1,12 @@
-//! The fly jib on the boom's head: a lattice of welded steel tubes (`crate::lattice`), 30 bays of 1.5 m (45 m), set
+//! The fly jib on the boom's head: a lattice of welded steel tubes (`crate::lattice`), its faces crossed-laced, 30 bays
+//! of 1.5 m (45 m), set
 //! steep, 40° above the boom's line (75° above the horizontal), as a tele crane's lattice extension is pinned at its
 //! offset for work at height. Welded to the head at its four chords' feet, it is one rigid part of the machine's tree
 //! with the head (`kn-constraint`'s `rigidly_joined`): its 600 welds cost no rows of their own.
 //!
-//! Its tubes weigh 2.7 t. Set steep, its weight's lever about the boom's foot adds about 0.5 MN·m to the boom's own
-//! 1 MN·m, which its luffing cylinders hold at about 160 bar, under their counterbalance valves' 210 bar.
+//! Its tubes weigh about 3.4 t (2.7 t of chords, battens and Warren diagonals, and the crossing diagonals' 0.67 t).
+//! Set steep, its weight's lever about the boom's foot adds about 0.6 MN·m to the boom's own 1 MN·m, which its
+//! luffing cylinders hold at about 175 bar, under their counterbalance valves' 210 bar.
 
 use kn_math::DVec3;
 use kn_physics::BodyId;
@@ -20,7 +22,7 @@ const ANGLE: f64 = 75.0 * core::f64::consts::PI / 180.0;
 
 /// The jib on `head`, its feet's centre `lift` m above the boom's tip `tip` along the boom's `up`.
 pub(super) fn jib(rig: &mut Rig<'_>, head: BodyId, tip: DVec3, up: DVec3) -> Option<Built> {
-    let lattice = Lattice { bays: BAYS, bay: BAY, width: WIDTH, chord: CHORD, brace: BRACE };
+    let lattice = Lattice { bays: BAYS, bay: BAY, width: WIDTH, chord: CHORD, brace: BRACE, crossed: true };
     let dir = DVec3::new(libm::cos(ANGLE), libm::sin(ANGLE), 0.0);
     let across = DVec3::new(-dir.y, dir.x, 0.0);
     // Clear of the tip's sheaves (up to 0.95 m above the tip along the boom's `up`).

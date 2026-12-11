@@ -41,7 +41,7 @@ fn main() {
     if w.add_joint(post, head, &d).is_err() {
         return;
     }
-    let jib = Lattice { bays, bay: 1.5, width: 1.0, chord: CHORD, brace: BRACE };
+    let jib = Lattice { bays, bay: 1.5, width: 1.0, chord: CHORD, brace: BRACE, crossed: false };
     let mut rig = Rig::new(&mut w, 1);
     let Some(built) = jib.build(&mut rig, head, DVec3::new(0.0, 5.0, 0.0), (DVec3::X, DVec3::Y)) else { return };
     let loops = rig.loops;
