@@ -80,6 +80,13 @@ pub(crate) struct Component<S: Scalar> {
     pub(crate) checking: bool,
     /// Whether any of its elements is nonlinear, once found.
     nonlinear: Option<bool>,
+    /// Its potentials where the step's solve began, and whether its last Newton solve converged
+    /// (`network::substep`).
+    pub(crate) start: Vec<S>,
+    pub(crate) converged: bool,
+    /// The length of the last of the shorter steps its elements were stepped in, when the step's own length had no
+    /// root its Newton's method reached: they commit over it (`network::substep`).
+    pub(crate) commit_dt: Option<f64>,
     /// Buffers reused by every stamp and iteration, so a solve allocates nothing after its first.
     work: Work<S>,
 }
@@ -191,6 +198,9 @@ impl<S: Scalar> Component<S> {
             limited: false,
             checking: false,
             nonlinear: None,
+            start: Vec::new(),
+            converged: true,
+            commit_dt: None,
             work: Work::default(),
         }
     }
@@ -231,6 +241,20 @@ impl<S: Scalar> Component<S> {
         residual
     }
 
+    /// Stamps its elements at the present potentials and factorises the matrix, for its ports' lines where its
+    /// potentials came from elsewhere than its own last Newton iteration (`network::substep`).
+    pub(crate) fn refactor(&mut self, around: Around<'_, S>) {
+        self.linear_kept = false;
+        let mut lu = core::mem::replace(&mut self.lu, Lu::symbolic(0, &[]));
+        let mut b = core::mem::take(&mut self.work.step);
+        self.residual_here = Some(self.stamp(&mut lu, around, false, &mut b));
+        if lu.factor().is_err() {
+            self.residual_here = None;
+        }
+        self.work.step = b;
+        self.lu = lu;
+    }
+
     /// Whether any of its elements is nonlinear.
     pub(crate) fn is_nonlinear(&mut self, around: Around<'_, S>) -> bool {
         let all = around.all;
@@ -246,6 +270,7 @@ impl<S: Scalar> Component<S> {
         let mut report = Report { unknowns: lu.len(), stored: lu.stored(), ..Report::default() };
         let result = self.iterate(&mut lu, nonlinear, around, &mut report);
         self.lu = lu;
+        self.converged = result.as_ref().is_ok_and(|()| report.converged);
         result.map(|()| report)
     }
 

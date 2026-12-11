@@ -3,6 +3,7 @@
 mod component;
 mod newton;
 mod ports;
+mod substep;
 
 use kn_units::{RadiansPerSecond, Seconds};
 use rayon::prelude::*;
@@ -48,6 +49,9 @@ pub struct Report {
     pub unknowns: usize,
     /// Matrix entries stored, fill-in included.
     pub stored: usize,
+    /// Short steps taken by components whose step's equations had no root Newton's method reached from the step's
+    /// start (`network::substep`); 0 on an ordinary step.
+    pub substeps: u32,
 }
 
 /// A port's linearisation, found by [`Network::solve`] and used by [`Network::commit`].
@@ -201,7 +205,10 @@ impl<S: Scalar> Network<S> {
     /// [`SolveError::Singular`] if the matrix could not be factorised.
     pub fn solve(&mut self, dt: Seconds) -> Result<Report, SolveError> {
         self.ctx.dt = dt;
-        let report = self.newton()?;
+        let mut report = self.newton()?;
+        if !report.converged {
+            self.substep_unconverged(false, &mut report);
+        }
         self.linearise_ports();
         self.report = report;
         Ok(report)
@@ -228,8 +235,12 @@ impl<S: Scalar> Network<S> {
             c.residual_here = Some(r);
             r > 1.0
         });
-        if let Ok(r) = finished {
+        if let Ok(mut r) = finished {
+            if !r.converged {
+                self.substep_unconverged(true, &mut r);
+            }
             self.report.iterations += r.iterations;
+            self.report.substeps += r.substeps;
             self.report.converged &= r.converged;
         }
         let around = Around { all: &self.elements, ctx: &self.ctx, max_iterations: self.settings.max_iterations };
@@ -238,12 +249,17 @@ impl<S: Scalar> Network<S> {
             .iter_mut()
             .map(|c| c.residual_here.take().unwrap_or_else(|| c.scaled_residual(around)))
             .fold(0.0, kn_math::det::max);
-        // Each element's state advances from its own terminals alone, so they advance side by side.
-        let (ctx, x) = (self.ctx, &self.x);
-        self.elements.par_iter_mut().with_min_len(COMMITS_PER_TASK).for_each_init(Vec::new, |v, e| {
+        // Each element's state advances from its own terminals alone, so they advance side by side; a component
+        // that took short steps commits over its last one.
+        let (ctx, x, owner, components) = (self.ctx, &self.x, &self.owner, &self.components);
+        self.elements.par_iter_mut().enumerate().with_min_len(COMMITS_PER_TASK).for_each_init(Vec::new, |v, (g, e)| {
             v.clear();
             v.extend(e.terminals().iter().map(|n| x.get(n.0).copied().unwrap_or(S::ZERO)));
-            e.commit(&ctx, v);
+            let short = owner.get(g).and_then(|&c| components.get(c)).and_then(|c| c.commit_dt);
+            match short {
+                Some(h) => e.commit(&Ctx { dt: Seconds::new(h), ..ctx }, v),
+                None => e.commit(&ctx, v),
+            }
         });
         self.lines.clear();
     }

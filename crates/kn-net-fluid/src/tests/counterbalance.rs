@@ -76,6 +76,7 @@ fn a_counterbalance_valves_jacobian_matches_its_flows() {
 }
 
 /// A pressure held at a node through a conductance: a stiff line to the rest of a circuit.
+#[derive(Clone)]
 struct Held {
     node: [Node; 1],
     pressure: f64,
@@ -144,17 +145,30 @@ enum Spool {
 /// An unconverged step: its start's cap end and line pressures (bar), its tick, iterations and residual.
 type Unconverged = (f64, f64, f64, u32, f64);
 
+/// How a run of [`luffing`] went: its unconverged steps, each start's higher line at the end (Pa), and the short steps
+/// its folded steps were taken in (`kn_net_core`'s `network::substep`).
+struct Luffed {
+    unconverged: Vec<Unconverged>,
+    vented: Vec<f64>,
+    substeps: u32,
+}
+
 /// A luffing cylinder (200 mm bore, 140 mm rod, 1 m stroke) resting on its bottom stop behind two cross-piloted
 /// counterbalance valves (210 bar, 4.5:1) at the ends of 8 m hoses from a centred valve worked as `spool`; the cap end
 /// holds the boom at about 176 bar, the rod end about 35, and the lines start at 39 and 7 bar. The boom's bounce on
-/// the stop works the rod at up to 0.18 m/s. Nine starts of 480 steps at `dt`: the unconverged steps (start, step,
-/// iterations, residual) and each start's higher line at the end, Pa.
-fn luffing_on_its_stop(spool: Spool, dt: f64) -> (Vec<Unconverged>, Vec<f64>) {
+/// the stop works the rod at up to 0.18 m/s. Nine starts of 480 steps at `dt`.
+fn luffing_on_its_stop(spool: Spool, dt: f64) -> Luffed {
+    luffing(spool, dt, &[(176.0, 35.0), (170.0, 38.0), (180.0, 30.0)], |tick| 0.18 * libm::sin(tick * 0.7) - 0.05)
+}
+
+/// The luffing cylinder of [`luffing_on_its_stop`] from each of `starts` (cap and rod end, bar) and each of three line
+/// pressures, its rod driven at `rate(tick)` m/s after 40 ticks at rest.
+fn luffing(spool: Spool, dt: f64, starts: &[(f64, f64)], rate: impl Fn(f64) -> f64) -> Luffed {
     use kn_net_core::{Domain, Network, PortMotion};
     use kn_units::{Meters, MetersPerSecond};
     let oil = HYDRAULIC_OIL;
-    let (mut unconverged, mut vented) = (Vec::new(), Vec::new());
-    for (pa, pb) in [(176.0, 35.0), (170.0, 38.0), (180.0, 30.0)] {
+    let (mut unconverged, mut vented, mut substeps) = (Vec::new(), Vec::new(), 0);
+    for &(pa, pb) in starts {
         for (la, lb) in [(39.0, 7.0), (40.0, 7.8), (38.0, 6.5)] {
             let mut net = Network::<f64>::default();
             let mut node = || net.node(Domain::Hydraulic);
@@ -201,7 +215,7 @@ fn luffing_on_its_stop(spool: Spool, dt: f64) -> (Vec<Unconverged>, Vec<f64>) {
                     }
                 }
                 // The boom bounces on the stop: the rod is driven in at up to 0.18 m/s and thrown back.
-                let rate = if tick < 40.0 { 0.0 } else { 0.18 * libm::sin(tick * 0.7) - 0.05 };
+                let rate = if tick < 40.0 { 0.0 } else { rate(tick) };
                 net.set_motion(cyl, slide(travel, rate));
                 let r = net.solve(Seconds::new(dt)).unwrap();
                 if !r.converged {
@@ -210,12 +224,17 @@ fn luffing_on_its_stop(spool: Spool, dt: f64) -> (Vec<Unconverged>, Vec<f64>) {
                 travel = (travel + rate * dt).clamp(0.0, 1.0);
                 net.set_motion(cyl, slide(travel, rate));
                 net.commit();
+                let committed = net.report();
+                substeps += committed.substeps;
+                if !committed.converged {
+                    unconverged.push((pa, la, tick, committed.iterations, net.imbalance()));
+                }
                 k += 1.0;
             }
             vented.push(kn_math::det::max(net.potential(va), net.potential(vb)));
         }
     }
-    (unconverged, vented)
+    Luffed { unconverged, vented, substeps }
 }
 
 /// A counterbalance valve is worked from a motor spool, its lines open to the tank in neutral
@@ -223,7 +242,7 @@ fn luffing_on_its_stop(spool: Spool, dt: f64) -> (Vec<Unconverged>, Vec<f64>) {
 /// and the lines vent to within 5 bar of the tank (held at 1 bar here).
 #[test]
 fn counterbalance_valves_on_a_motor_spool_converge_every_step() {
-    let (unconverged, vented) = luffing_on_its_stop(Spool::Motor, 1.0 / 240.0);
+    let Luffed { unconverged, vented, .. } = luffing_on_its_stop(Spool::Motor, 1.0 / 240.0);
     assert!(
         unconverged.is_empty(),
         "{} unconverged steps: {:?}",
@@ -233,24 +252,46 @@ fn counterbalance_valves_on_a_motor_spool_converge_every_step() {
     assert!(vented.iter().all(|&lines| lines < 5e5), "the lines at the end: {vented:?} Pa");
 }
 
+/// Issue #63: stress scene A's luffing cylinders, on a bank's motor spools, ran Newton's method out of its 100
+/// iterations three times in 12 s (round 9), each at a cylinder whose two cross-piloted counterbalance valves had one
+/// poppet at its knee: Newton's method converged to a point where the Jacobian is singular, with a residual of about
+/// 1e7 tolerances, and a step from it raised that 5,000-fold. The same luffing cylinder on a motor spool, its cap end
+/// above the valves' setting and its rod driven in, or its rod bouncing hard, did the same in 11 of 80 such runs: the
+/// step's equations fold (`docs/decisions.md`, §25). These three are among them; each must converge at every step, and
+/// the folded steps are taken in short steps of their own.
+#[test]
+fn counterbalance_valves_on_a_motor_spool_converge_overloaded_or_bouncing() {
+    let cases = [((222.0, 20.0), 0.0, -0.3), ((215.0, 20.0), 0.2, -0.01), ((205.0, 20.0), 0.05, -0.1)];
+    for (start, amplitude, bias) in cases {
+        let run = luffing(Spool::Motor, 1.0 / 240.0, &[start], |t| amplitude * libm::sin(t * 0.7) + bias);
+        assert!(run.unconverged.is_empty(), "{start:?}: unconverged steps {:?}", run.unconverged);
+        assert!(run.substeps > 0, "{start:?}: no step was folded");
+    }
+}
+
 /// Issue #62: on a tandem centre the lines are shut: each one's pressure pilots the other side's valve, whose relief
 /// raises the first line again, a loop gain per step of about (4.5 k g′)² ≈ 8,700 (k the line's stiffness over a
 /// step, `β dt / V` = 3.9e9 Pa per m³/s; g′ a valve's flow per pascal of excess). The step's equations then fold:
-/// two stable roots and an unstable one between. A player can build this; every step must converge. Open: 154 of
-/// these 4,320 steps run Newton's method out of its 100 iterations (`docs/decisions.md`, §24, for what was tried).
+/// two stable roots and an unstable one between. A player can build this; every step must converge. 154 of these 4,320
+/// steps ran Newton's method out of its 100 iterations, and shorter steps alone did not cure it (still 3 at a 1/32
+/// step: the snap is faster than that). The folded steps are now taken in short steps of their own, halved where they
+/// fail (`docs/decisions.md`, §25).
 #[test]
-#[ignore = "issue #62: a folded step does not converge"]
 fn counterbalance_valves_on_shut_lines_converge_every_step() {
-    let (unconverged, _) = luffing_on_its_stop(Spool::Tandem, 1.0 / 240.0);
-    assert!(
-        unconverged.is_empty(),
-        "{} unconverged steps: {:?}",
-        unconverged.len(),
-        &unconverged[..unconverged.len().min(8)]
-    );
+    for div in [1.0, 4.0] {
+        let Luffed { unconverged, substeps, .. } = luffing_on_its_stop(Spool::Tandem, 1.0 / 240.0 / div);
+        assert!(
+            unconverged.is_empty(),
+            "a 1/{div} step: {} unconverged steps: {:?}",
+            unconverged.len(),
+            &unconverged[..unconverged.len().min(8)]
+        );
+        assert!(substeps > 0, "a 1/{div} step: no step was folded");
+    }
 }
 
 /// A flow pushed into a node: an actuator's chamber discharging.
+#[derive(Clone)]
 struct Push {
     node: [Node; 1],
     flow: f64,

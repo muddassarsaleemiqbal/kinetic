@@ -151,8 +151,21 @@ pub enum Limit {
     Junction,
 }
 
+/// A copy of an element in a box, for any element that is [`Clone`]: a network keeps a part's elements as they were
+/// at a step's start while it steps that part in shorter steps of its own (`network::substep`).
+pub trait ElementClone<S: Scalar> {
+    /// A boxed copy of it.
+    fn clone_box(&self) -> Box<dyn Element<S>>;
+}
+
+impl<S: Scalar, T: Element<S> + Clone> ElementClone<S> for T {
+    fn clone_box(&self) -> Box<dyn Element<S>> {
+        Box::new(self.clone())
+    }
+}
+
 /// A network element.
-pub trait Element<S: Scalar>: Any + Send + Sync {
+pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> {
     /// The nodes it connects, in its own terminal order.
     fn terminals(&self) -> &[Node];
 

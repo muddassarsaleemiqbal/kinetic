@@ -189,6 +189,7 @@ fn a_sealed_cylinder_worked_back_and_forth_makes_no_oil() {
 }
 
 /// A node fed from a held pressure through a conductance: a line from a pump, or a starving draw.
+#[derive(Clone)]
 struct Feed {
     node: [kn_net_core::Node; 1],
     pressure: f64,

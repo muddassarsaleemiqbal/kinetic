@@ -110,7 +110,12 @@ impl<S: Scalar> Network<S> {
         let x = &self.x;
         let solve = |c: &mut Component<S>| {
             c.gather(x);
-            if pick(c, around) { Some(c.newton(around)) } else { None }
+            if pick(c, around) {
+                Some(c.newton(around))
+            } else {
+                c.converged = true;
+                None
+            }
         };
         let results: Vec<Option<Result<Report, SolveError>>> = if self.components.len() > 1 {
             self.components.par_iter_mut().map(solve).collect()
@@ -133,8 +138,13 @@ impl<S: Scalar> Network<S> {
         Ok(report)
     }
 
-    /// Newton's method on every component from the last potentials.
+    /// Newton's method on every component from the last potentials, the step's start (each component's
+    /// [`Component::start`]).
     pub(super) fn newton(&mut self) -> Result<Report, SolveError> {
-        self.newton_where(|_, _| true)
+        self.newton_where(|c, _| {
+            c.start.clone_from(&c.x);
+            c.commit_dt = None;
+            true
+        })
     }
 }
