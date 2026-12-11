@@ -14,6 +14,7 @@ mod edit;
 mod islands;
 mod loops;
 mod now;
+mod overlap;
 mod pool;
 mod readout;
 mod ropes;
