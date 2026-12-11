@@ -3,7 +3,7 @@
 use kn_math::DVec3;
 
 use super::ground;
-use crate::{BodyDesc, Material, Pose, Shape, World};
+use crate::{BodyDesc, JointKind, Material, Pose, Shape, World};
 
 /// Two of scene G's members (240 × 80 × 80 mm steel) lying on the ground, the upper across the lower or along it, are
 /// in static equilibrium: they must come to rest and sleep within 2.5 s. They never slept, nor did scene G's pile of
@@ -127,4 +127,42 @@ fn a_light_box_woken_from_outside_under_a_plank_is_not_flung() {
         fastest = fastest.max(w.velocity(light).unwrap().0.length());
     }
     assert!(fastest < 5.0, "the light box was flung at {fastest} m/s");
+}
+
+/// The same light box, hinged to a second one beside it (a sleeping two-link tree), the plank laid on it, and then
+/// its parent removed (`World::remove_body`): the box, cut off as a new tree, does not start from the impulse the
+/// plank built against it while it slept (the round 11b review, finding 4). The new tree's index was past the step's
+/// record of who slept, so it read as neither woken nor awake, and kept its wall impulses: the box was thrown 5.2 m in
+/// one step, by its positions' correction, and lay asleep there, its speed read as nothing. It moves no more than 5 cm.
+#[test]
+fn a_light_box_split_from_a_sleeping_tree_under_a_plank_is_not_flung() {
+    let mut w = World::default();
+    ground(&mut w);
+    let foam = Material { density: kn_units::KilogramsPerCubicMeter::new(2.0), ..Material::WOOD };
+    let small = Shape::cuboid(DVec3::new(0.1, 0.065, 0.1));
+    let parent = w.add_body(&BodyDesc::dynamic(small, foam, Pose::at(DVec3::new(-0.2, 0.0325, 0.0)))).unwrap();
+    let light = w.add_body(&BodyDesc::dynamic(small, foam, Pose::at(DVec3::new(0.0, 0.0325, 0.0)))).unwrap();
+    let hinge = JointKind::Hinge { limits: None };
+    let joint = super::joint_here(&w, hinge, parent, light, DVec3::new(-0.1, 0.0325, 0.0), DVec3::Z);
+    w.add_joint(parent, light, &joint).unwrap();
+    for _ in 0..120 {
+        w.step();
+    }
+    assert!(w.is_asleep(light), "the light box did not fall asleep");
+    let y = w.pose(light).unwrap().position.y + 0.0325;
+    let plank = Shape::cuboid(DVec3::new(1.0, 0.1, 1.0));
+    let tilt = (y / 0.95).asin();
+    let centre = DVec3::new(0.45, y / 2.0, 0.0) + kn_math::DQuat::from_rotation_z(-tilt) * DVec3::new(0.0, 0.05, 0.0);
+    w.add_body(&BodyDesc::dynamic(plank, Material::STEEL, Pose::new(centre, kn_math::DQuat::from_rotation_z(-tilt))))
+        .unwrap();
+    w.step();
+    assert!(w.remove_body(parent));
+    let start = w.pose(light).unwrap().position;
+    let (mut fastest, mut farthest): (f64, f64) = (0.0, 0.0);
+    for _ in 0..30 {
+        w.step();
+        fastest = fastest.max(w.velocity(light).unwrap().0.length());
+        farthest = farthest.max((w.pose(light).unwrap().position - start).length());
+    }
+    assert!(fastest < 5.0 && farthest < 0.05, "the light box was flung at {fastest} m/s, {farthest} m");
 }

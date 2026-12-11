@@ -299,6 +299,14 @@ impl World {
         fresh.root_sv = Sv::new(w, v);
         self.trees.push(fresh);
         let new = self.trees.len() - 1;
+        // The cut part slept, or not, as its tree did when the last step was solved: a part cut from a sleeping tree
+        // and read as never having slept kept the impulses solved against it as a wall (`step.rs`, `forget_walls`;
+        // the round 11b review, finding 4). Trees added since that step read as awake then, which forgets nothing of
+        // theirs: they have kept no impulse.
+        if let Some(&slept) = self.slept.get(tree) {
+            self.slept.resize(new, false);
+            self.slept.push(slept);
+        }
         self.reindex(tree);
         self.reindex(new);
     }
