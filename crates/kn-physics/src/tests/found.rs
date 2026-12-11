@@ -315,3 +315,40 @@ fn a_cylinder_pinned_on_its_own_axis_does_not_split_the_step() {
     }
     assert_eq!(w.substeps_last(), substeps);
 }
+
+/// Six 1 g capsules in a chain folded back on itself, as the stress gate's fuzzer drew it (seed 300132): two balls
+/// from a fixed anchor, two hinges at their lower stops, then two welds, the welded links lying across each other.
+/// Links welded to each other through a third cannot part, so a contact between them moves nothing; its mass came
+/// from rounding in the cancelling response, and the impulse it gave sent the chain to NaN, a tree fault in its
+/// first step. Every link must stay finite and below 50 m/s through a second, with no fault.
+#[test]
+fn links_welded_across_each_other_do_not_collide() {
+    let mut world = World::new(crate::Settings::default());
+    let start = DVec3::new(0.0, 9.178853260478697, 0.0);
+    let anchor = world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.05)), Material::STEEL, Pose::at(start)));
+    let hinge = |hi: f64| JointKind::Hinge { limits: Some([kn_units::Radians::new(0.0), kn_units::Radians::new(hi)]) };
+    let chain = [
+        (DVec3::new(-0.500631444121878, -0.7210120843385451, 0.4790717392982283), JointKind::Ball),
+        (DVec3::new(-0.6353628718448411, -0.04335753820643217, -0.7709955544370887), JointKind::Ball),
+        (DVec3::new(0.39923658592653066, 0.18145898472661887, 0.898711736498257), hinge(0.4740789083688214)),
+        (DVec3::new(0.7170831939637176, -0.6025907903053662, -0.35025138454251314), hinge(1.4126464042127693)),
+        (DVec3::new(-0.41717877390829883, 0.5924482358400714, -0.6891784663281025), JointKind::Fixed),
+        (DVec3::new(0.46291313855491295, -0.3432965423355289, 0.8172263518595753), JointKind::Fixed),
+    ];
+    let shape = Shape::Capsule { half_length: Meters::new(0.1), radius: Meters::new(0.03) };
+    let density = kn_units::KilogramsPerCubicMeter::new(1e-3 / shape.volume().value());
+    let (mut prev, mut at, mut links) = (anchor, start, Vec::new());
+    for (dir, kind) in chain {
+        let pose = Pose::new(at + dir * 0.13, DQuat::from_rotation_arc(DVec3::X, dir));
+        let link = world.add_body(&BodyDesc::dynamic(shape, Material { density, ..Material::STEEL }, pose));
+        world.add_joint(prev, link, &desc_at(&world, kind, prev, link, at, dir)).unwrap();
+        (prev, at) = (link, at + dir * 0.26);
+        links.push(link);
+    }
+    for n in 0..60 {
+        world.step();
+        let fastest =
+            links.iter().map(|&b| world.velocity(b).map_or(f64::NAN, |(v, _)| v.length())).fold(0.0, f64::max);
+        assert!(fastest < 50.0 && world.faults() == 0, "step {n}: fastest {fastest} m/s, faults {}", world.faults());
+    }
+}

@@ -1,13 +1,15 @@
 //! Contact detection for a step: the broad phase's candidate pairs and the narrow phase's points (`kn-contact`),
 //! over each body as it was at the step's start (`now.rs`).
 
+use kn_articulation::{JointKind, Parent};
+use kn_body::Place;
 use kn_body::profile::phase;
 
 use super::World;
 
 impl World {
-    /// Candidate pairs (lower body first), sorted: their bounds overlap, at least one side is awake, and no joint
-    /// joins them and they are not told to ignore each other.
+    /// Candidate pairs (lower body first), sorted: their bounds overlap, at least one side is awake, no joint joins
+    /// them, they are not welded to each other through other links, and they are not told to ignore each other.
     pub(crate) fn broad_phase(&mut self) -> Vec<(usize, usize)> {
         let mut broad = core::mem::take(&mut self.broad);
         let mut now = core::mem::take(&mut self.now);
@@ -15,9 +17,27 @@ impl World {
         let dt = world.settings.step.value();
         phase("broad.bounds", || broad.refresh(&mut now, &world.bodies, world.moves, dt, |b| world.now_of(b)));
         self.now = now;
-        let pairs = broad.pairs(&self.now, &self.jointed, &self.ignored, &self.groups);
+        let mut pairs = broad.pairs(&self.now, &self.jointed, &self.ignored, &self.groups);
         self.broad = broad;
+        pairs.retain(|&(a, b)| self.welded_to(a).is_none_or(|w| self.welded_to(b) != Some(w)));
         pairs
+    }
+
+    /// The tree and link a body is welded to: up from its link through fixed joints to the first link that moves on
+    /// its joint (or the root). Two links welded to the same one cannot move apart, so a contact between them moves
+    /// nothing: its response was rounding in a cancelling sum, and the impulse it gave sent a folded chain of 1 g
+    /// links to NaN in its first step (core stress gate, the fuzzer; `kn-physics` test
+    /// `links_welded_across_each_other_do_not_collide`). `None` for a body that is not a tree's link.
+    fn welded_to(&self, body: usize) -> Option<(usize, usize)> {
+        let Some(Place::Link { tree, mut link }) = self.bodies.get(body).map(|b| b.place) else { return None };
+        let t = self.trees.get(tree)?;
+        while let Some(l) = t.links.get(link) {
+            match (l.parent, l.joint) {
+                (Parent::Link(p), Some((_, desc))) if matches!(desc.kind, JointKind::Fixed) => link = p,
+                _ => break,
+            }
+        }
+        Some((tree, link))
     }
 
     /// Contact points for every candidate pair, warm-started from last step's points with the same features.
