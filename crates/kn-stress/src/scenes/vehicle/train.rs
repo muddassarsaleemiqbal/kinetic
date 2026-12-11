@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, BodyLoad, JointKind, Material, Pose};
+use kn_structure::Load;
 use rayon::prelude::*;
 
 use super::groups::{Frames, Group, PartSpec, Weld, frame_parts, mass_of, node_loads, split};
@@ -30,6 +31,12 @@ const WHEEL: (f64, f64) = (0.5, 0.3);
 const PULL: f64 = 40_000.0;
 /// The collision group of the train's bodies.
 const GROUP: u32 = 0x7EA1;
+/// Bodies solved together on one frame: eight sides make a 64-byte line of each unknown's values, and the 72
+/// chassis at scale 1 make nine batches, about one a core.
+const BATCH: usize = 8;
+
+/// A body's welds to solve: its frame, the loads at the frame's nodes, its turning rate and gravity, body frame.
+type Case = (usize, Vec<Load>, DVec3, DVec3);
 
 /// A body of the train: its world body, its group, where the body's origin is in its parts' frame, and its frame
 /// (an index into `Train::frames`).
@@ -233,39 +240,49 @@ impl Train {
     fn weld_loads(&mut self, stage: &Stage, pull: DVec3) {
         let world = &stage.world;
         let g = world.settings().gravity;
-        let mut read: Vec<BodyLoad> = Vec::new();
-        let mut work = Vec::with_capacity(self.bodies.len());
-        for (k, b) in self.bodies.iter().enumerate() {
-            let (Some(f), Some(pose), Some((_, w))) = (b.frame, world.pose(b.id), world.velocity(b.id)) else {
-                continue;
-            };
-            if world.is_asleep(b.id) {
-                continue;
-            }
-            world.body_loads(b.id, &mut read);
-            if k == 0 {
-                read.push(BodyLoad { at: pose.position, force: pull, moment: DVec3::ZERO });
-            }
-            let Some(frame) = self.frames.frames.get(f) else { continue };
-            let turn = pose.rotation.inverse();
-            work.push((f, node_loads(frame, pose, &read), turn * w, turn * g));
-        }
         let frames = &self.frames.frames;
-        let utilisation: Vec<(usize, f64)> = work
+        let mut work: Vec<Case> = self
+            .bodies
             .par_iter()
-            .map_init(
-                || (Vec::new(), Vec::new()),
-                |(rhs, y), (f, loads, omega, g)| {
-                    let Some(frame) = frames.get(*f) else { return (0, 0.0) };
-                    let (members, _) = frame.member_loads(loads, (*omega, *g), (rhs, y));
-                    members.iter().fold((0, 0.0_f64), |(over, worst), m| {
-                        let side = kn_units::Meters::new(WELD_SIDE);
-                        let section = kn_physics::Section::Rectangle { y: side, z: side };
+            .enumerate()
+            .map_init(Vec::new, |read, (k, b)| {
+                let (Some(f), Some(pose), Some((_, w))) = (b.frame, world.pose(b.id), world.velocity(b.id)) else {
+                    return None;
+                };
+                if world.is_asleep(b.id) {
+                    return None;
+                }
+                world.body_loads(b.id, read);
+                if k == 0 {
+                    read.push(BodyLoad { at: pose.position, force: pull, moment: DVec3::ZERO });
+                }
+                let turn = pose.rotation.inverse();
+                frames.get(f).map(|frame| (f, node_loads(frame, pose, read), turn * w, turn * g))
+            })
+            .flatten()
+            .collect();
+        // Bodies that share a frame are solved together, a batch at a time, so its factors are read once a batch.
+        work.sort_by_key(|w| w.0);
+        let mut batches: Vec<&[Case]> = Vec::new();
+        for same in work.chunk_by(|x, y| x.0 == y.0) {
+            batches.extend(same.chunks(BATCH));
+        }
+        let utilisation: Vec<(usize, f64)> = batches
+            .par_iter()
+            .map_init(kn_structure::Scratch::default, |scratch, batch| {
+                let Some(frame) = batch.first().and_then(|w| frames.get(w.0)) else { return (0, 0.0) };
+                let cases: Vec<(&[Load], DVec3, DVec3)> =
+                    batch.iter().map(|(_, loads, omega, g)| (loads.as_slice(), *omega, *g)).collect();
+                let side = kn_units::Meters::new(WELD_SIDE);
+                let section = kn_physics::Section::Rectangle { y: side, z: side };
+                frame.member_loads_many(&cases, scratch).iter().flat_map(|(members, _)| members).fold(
+                    (0, 0.0_f64),
+                    |(over, worst), m| {
                         let u = section.stress(m, &Material::STEEL).utilisation;
                         (over + usize::from(u >= 1.0), kn_math::det::max(worst, u))
-                    })
-                },
-            )
+                    },
+                )
+            })
             .collect();
         self.over = utilisation.iter().map(|u| u.0).sum();
         self.worst = utilisation.iter().fold(0.0, |w, u| kn_math::det::max(w, u.1));

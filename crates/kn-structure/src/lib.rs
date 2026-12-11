@@ -8,5 +8,5 @@
 mod frame;
 mod member;
 
-pub use frame::{Beam, Frame, Load, Node, Relief};
+pub use frame::{Beam, Frame, Load, Node, Relief, Scratch};
 pub use member::{JointLoad, Member, Section, Stress};

@@ -2,7 +2,7 @@ use kn_body::Material;
 use kn_math::DVec3;
 use kn_units::{KilogramMetersSquared, Kilograms, Meters};
 
-use super::{Beam, Frame, Load, Node};
+use super::{Beam, Frame, Load, Node, Scratch};
 use crate::{Member, Section};
 
 const G: f64 = 9.806_65;
@@ -26,8 +26,8 @@ fn weld(a: usize, b: usize) -> Beam {
 }
 
 fn solve(frame: &Frame, loads: &[Load], g: DVec3) -> Vec<crate::JointLoad> {
-    let (mut rhs, mut y) = (Vec::new(), Vec::new());
-    let (out, relief) = frame.member_loads(loads, (DVec3::ZERO, g), (&mut rhs, &mut y));
+    let mut scratch = Scratch::default();
+    let (out, relief) = frame.member_loads(loads, (DVec3::ZERO, g), &mut scratch);
     assert!(relief.accel.length() < 1e-9 && relief.alpha.length() < 1e-9 || loads.len() == 1, "{relief:?}");
     out
 }
@@ -63,9 +63,9 @@ fn a_pulled_free_row_shares_its_pull_by_the_mass_behind_each_weld() {
     let beams: Vec<Beam> = (1..n).map(|i| weld(i - 1, i)).collect();
     let frame = Frame::new(nodes, &beams).unwrap();
     let pull = 1000.0;
-    let (mut rhs, mut y) = (Vec::new(), Vec::new());
+    let mut scratch = Scratch::default();
     let loads = [Load { node: n - 1, force: DVec3::X * pull, moment: DVec3::ZERO }];
-    let (out, relief) = frame.member_loads(&loads, (DVec3::ZERO, DVec3::ZERO), (&mut rhs, &mut y));
+    let (out, relief) = frame.member_loads(&loads, (DVec3::ZERO, DVec3::ZERO), &mut scratch);
     assert!((relief.accel.x - pull / (real(n) * MASS)).abs() < 1e-9, "{relief:?}");
     for (k, load) in out.iter().enumerate() {
         let behind = real(k + 1);
@@ -144,4 +144,30 @@ fn a_load_off_the_parts_spreads_over_them_with_its_resultant_kept() {
     assert!((total - force).length() < 1e-9 * force.length(), "{total} against {force}");
     assert!((about - moment).length() < 1e-6 * force.length(), "{about} against {moment}");
     assert_eq!(out.iter().filter(|l| l.force != DVec3::ZERO).count(), n);
+}
+
+/// Cases solved together, eight at a time and the ninth alone, give each case's own answer bit for bit.
+#[test]
+fn cases_solved_together_match_each_solved_alone() {
+    let n: usize = 10;
+    let nodes: Vec<Node> = (0..n).map(|i| part(DVec3::new(PITCH * real(i), 0.0, PITCH * real(i % 3)))).collect();
+    let beams: Vec<Beam> = (1..n).map(|i| weld(i - 1, i)).collect();
+    let frame = Frame::new(nodes, &beams).unwrap();
+    let loads: Vec<[Load; 1]> = (0..9)
+        .map(|k| [Load { node: k + 1, force: DVec3::new(real(k), 100.0, -real(k * k)), moment: DVec3::Z * real(k) }])
+        .collect();
+    let spin = |k: usize| DVec3::new(0.1, real(k) * 0.2, 0.0);
+    let cases: Vec<(&[Load], DVec3, DVec3)> =
+        loads.iter().enumerate().map(|(k, l)| (l.as_slice(), spin(k), DVec3::NEG_Y * G)).collect();
+    let mut scratch = Scratch::default();
+    let together = frame.member_loads_many(&cases, &mut scratch);
+    assert_eq!(together.len(), 9);
+    for (k, (members, relief)) in together.iter().enumerate() {
+        let (alone, relief_alone) = frame.member_loads(&loads[k], (spin(k), DVec3::NEG_Y * G), &mut scratch);
+        assert_eq!(*relief, relief_alone, "case {k}");
+        for (a, b) in members.iter().zip(&alone) {
+            let bits = |v: DVec3| v.to_array().map(f64::to_bits);
+            assert_eq!((bits(a.force), bits(a.moment)), (bits(b.force), bits(b.moment)), "case {k}");
+        }
+    }
 }

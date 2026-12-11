@@ -23,7 +23,7 @@ use kn_math::{DMat3, DQuat, DVec3};
 use kn_sparse::{Lu, SolveError};
 use kn_units::{KilogramMetersSquared, Kilograms};
 
-use crate::{JointLoad, Member};
+use crate::Member;
 
 /// A part of a frame: where its centre is in the group's frame (m), its mass and its own principal inertia along
 /// the group's axes.
@@ -69,10 +69,11 @@ struct Element {
     /// The beam's frame in the group's.
     rotation: DMat3,
     half: f64,
-    /// The blocks `aa`, `ab` and `bb`, each `[[ff, fm], [mf, mm]]` (rows the first end's force or moment, columns
-    /// the second end's displacement or rotation); `ba` is `abᵀ`.
+    /// The blocks `aa`, `ab`, `ba` and `bb`, each `[[ff, fm], [mf, mm]]` (rows the first end's force or moment,
+    /// columns the second end's displacement or rotation); `ba` is `abᵀ`.
     aa: Blocks,
     ab: Blocks,
+    ba: Blocks,
     bb: Blocks,
 }
 
@@ -143,7 +144,10 @@ impl Element {
             [rows([[0.0; 3], [0.0, 0.0, d2], [0.0, -c2, 0.0]]), diag(tor, d3, c3)],
         ];
         let rotation = DMat3::from_quat(DQuat::from_rotation_arc(DVec3::X, span / l));
-        Some(Self { a: beam.a, b: beam.b, rotation, half: l / 2.0, aa, ab, bb })
+        // `ba` is `abᵀ`: its (i, j) block is the transpose of ab's (j, i).
+        let [[ff, fm], [mf, mm]] = ab;
+        let ba = [[ff.transpose(), mf.transpose()], [fm.transpose(), mm.transpose()]];
+        Some(Self { a: beam.a, b: beam.b, rotation, half: l / 2.0, aa, ab, ba, bb })
     }
 
     /// Block `(p, q)` of the beam's stiffness in the group's frame, `p, q` 0 for end a and 1 for end b, as
@@ -154,11 +158,7 @@ impl Element {
             (0, 0) => self.aa,
             (0, _) => self.ab,
             (1, 1) => self.bb,
-            // `ba` is `abᵀ`: its (i, j) block is the transpose of ab's (j, i).
-            _ => {
-                let [[ff, fm], [mf, mm]] = self.ab;
-                [[ff.transpose(), mf.transpose()], [fm.transpose(), mm.transpose()]]
-            }
+            _ => self.ba,
         };
         let turn = |m: DMat3| r * m * r.transpose();
         [[turn(ff), turn(fm)], [turn(mf), turn(mm)]]
@@ -320,62 +320,6 @@ impl Frame {
         };
         Relief { accel, alpha }
     }
-
-    /// Each beam's load at its middle, in its own frame (x along it), from `loads` applied at the nodes while the
-    /// frame turns at `omega` under gravity `g`, every vector in the group's frame; and the rigid acceleration they
-    /// give (see the module documentation). `rhs` and `y` are scratch.
-    pub fn member_loads(
-        &self,
-        loads: &[Load],
-        (omega, g): (DVec3, DVec3),
-        (rhs, y): (&mut Vec<f64>, &mut Vec<f64>),
-    ) -> (Vec<JointLoad>, Relief) {
-        let relief = self.relief(loads, omega, g);
-        rhs.clear();
-        rhs.resize(6 * self.nodes.len().saturating_sub(1), 0.0);
-        let mut put = |node: usize, f: DVec3, m: DVec3| {
-            let Some(k) = first(node) else { return };
-            for (i, v) in [f.x, f.y, f.z, m.x, m.y, m.z].into_iter().enumerate() {
-                if let Some(slot) = rhs.get_mut(k + i) {
-                    *slot += v;
-                }
-            }
-        };
-        for l in loads {
-            put(l.node, l.force, l.moment);
-        }
-        for (i, n) in self.nodes.iter().enumerate() {
-            let r = n.at - self.centre;
-            let a = relief.accel + relief.alpha.cross(r) + omega.cross(omega.cross(r));
-            let own = own_inertia(n);
-            put(i, (g - a) * n.mass.value(), -(own * relief.alpha + omega.cross(own * omega)));
-        }
-        if let Some(lu) = &self.lu {
-            lu.solve_using(rhs, y);
-        }
-        let motion = |node: usize| -> (DVec3, DVec3) {
-            let Some(k) = first(node) else { return (DVec3::ZERO, DVec3::ZERO) };
-            let v = |i: usize| rhs.get(k + i).copied().unwrap_or(0.0);
-            (DVec3::new(v(0), v(1), v(2)), DVec3::new(v(3), v(4), v(5)))
-        };
-        let out = self
-            .elements
-            .iter()
-            .map(|e| {
-                let (ua, ta) = motion(e.a);
-                let (ub, tb) = motion(e.b);
-                let [[aff, afm], [amf, amm]] = e.global(1, 0);
-                let [[bff, bfm], [bmf, bmm]] = e.global(1, 1);
-                // End b's force and moment on the beam, group frame, then in the beam's.
-                let fb = aff * ua + afm * ta + bff * ub + bfm * tb;
-                let mb = amf * ua + amm * ta + bmf * ub + bmm * tb;
-                let (fb, mb) = (e.rotation.transpose() * fb, e.rotation.transpose() * mb);
-                // The b half's balance about the middle: the a half holds it with −f_b and −(m_b + (L/2) x × f_b).
-                JointLoad { force: -fb, moment: -(mb + DVec3::X.cross(fb) * e.half) }
-            })
-            .collect();
-        (out, relief)
-    }
 }
 
 /// A node's own inertia about its centre, group frame.
@@ -389,5 +333,7 @@ fn outer(a: DVec3, b: DVec3) -> DMat3 {
     DMat3::from_cols(a * b.x, a * b.y, a * b.z)
 }
 
+mod solve;
+pub use solve::Scratch;
 #[cfg(test)]
 mod tests;
