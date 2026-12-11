@@ -95,3 +95,66 @@ fn see_saw_start() -> Vec<DVec3> {
     bodies.extend(boom(&mut w, beam, 0.3, 0.15));
     bodies.iter().map(|&b| w.pose(b).unwrap().position).collect()
 }
+
+/// Review of round 7, finding 2: a block that reaches across trees changes a tree no contact touched. A 4 t beam
+/// on a hinge 3 m up, clear of everything (its tree has no contact), carries two 78 kg steel arms on hinges with 5 N·m
+/// of friction: the left hangs down and is pinned by a ball joint to a 51 kg aluminium column standing on the ground
+/// (its contact moves the column); the right sticks out level and rests on its stop. The left arm's rows and the
+/// column's pin form the first block; the right arm's stop and friction a later one. In the relaxing pass the first
+/// block's impulse moves the beam, so the second must be solved again from the velocities it left. Stepped 1 s: every
+/// body's position, and the fastest the right arm turned on its stop at a step's end, with its angle then.
+fn arms_on_a_beam(branches: bool) -> (Vec<DVec3>, f64, f64) {
+    let mut w = World::new(Settings { branch_blocks: branches, ..Settings::default() });
+    let steel = |w: &mut World, size: DVec3, at: DVec3| {
+        w.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, Pose::at(at))).unwrap()
+    };
+    let ground = Shape::cuboid(DVec3::new(20.0, 0.2, 20.0));
+    w.add_body(&BodyDesc::fixed(ground, Material::STEEL, Pose::at(DVec3::Y * -0.1))).unwrap();
+    let hub = DVec3::Y * 3.0;
+    let post = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(hub))).unwrap();
+    let beam = steel(&mut w, DVec3::new(4.0, 0.25, 0.5), hub);
+    let d = joint_here(&w, JointKind::Hinge { limits: None }, post, beam, hub, DVec3::Z);
+    w.add_joint(post, beam, &d).unwrap();
+    let friction = JointFriction { torque: kn_units::NewtonMeters::new(5.0), ..JointFriction::default() };
+    let hanging = steel(&mut w, DVec3::new(0.1, 1.0, 0.1), DVec3::new(-2.05, 2.5, 0.0));
+    let mut d =
+        joint_here(&w, JointKind::Hinge { limits: None }, beam, hanging, DVec3::new(-2.05, 2.95, 0.0), DVec3::Z);
+    d.friction = friction;
+    w.add_joint(beam, hanging, &d).unwrap();
+    let level = steel(&mut w, DVec3::new(1.0, 0.1, 0.1), DVec3::new(2.55, 3.0, 0.0));
+    let stop = [kn_units::Radians::new(0.0), kn_units::Radians::new(0.5)];
+    let mut d =
+        joint_here(&w, JointKind::Hinge { limits: Some(stop) }, beam, level, DVec3::new(2.05, 3.0, 0.0), DVec3::Z);
+    d.friction = friction;
+    let on_stop = w.add_joint(beam, level, &d).unwrap();
+    let column_shape = Shape::cuboid(DVec3::new(0.1, 1.95, 0.1));
+    let column_at = DVec3::new(-2.05, 0.975, 0.0);
+    let column = w.add_body(&BodyDesc::dynamic(column_shape, Material::ALUMINIUM, Pose::at(column_at))).unwrap();
+    let d = joint_here(&w, JointKind::Ball, column, hanging, DVec3::new(-2.05, 2.0, 0.0), DVec3::Z);
+    w.add_joint(column, hanging, &d).unwrap();
+    let bodies = [beam, hanging, level, column];
+    let (mut fastest, mut angle) = (0.0_f64, 0.0);
+    for _ in 0..60 {
+        w.step();
+        if let Some(crate::JointMotion::Turning { angle: a, rate }) = w.joint_motion(on_stop) {
+            fastest = fastest.max(rate.value().abs());
+            angle = a.value();
+        }
+    }
+    (bodies.iter().map(|&b| w.pose(b).unwrap().position).collect(), fastest, angle)
+}
+
+/// The stop is solved again after the pin's block moves the beam: the fastest the arm turns on its stop matches the
+/// exact solve's within 0.1 % (measured 2e-7; before the fix, which kept the stop's biased answer, 37 % faster). The
+/// bodies stand within 50 µm of the exact solve's places after 1 s (measured 19.6 µm: the arms couple through the
+/// beam, 2 % of its mass each, and the split takes that coupling a block at a time).
+#[test]
+fn a_block_across_trees_leaves_the_later_branch_blocks_solved_again() {
+    let ((split, split_rate, _), (exact, exact_rate, angle)) = (arms_on_a_beam(true), arms_on_a_beam(false));
+    assert!(angle.abs() < 1e-9, "the arm left its stop: {angle} rad");
+    assert!(exact_rate > 1e-5, "the arm never moved on its stop: nothing to compare");
+    assert!((split_rate / exact_rate - 1.0).abs() < 1e-3, "on its stop: {split_rate} rad/s, exact {exact_rate} rad/s");
+    for (i, (a, b)) in split.iter().zip(&exact).enumerate() {
+        assert!((*a - *b).length() < 5e-5, "body {i}: {} m apart", (*a - *b).length());
+    }
+}

@@ -254,7 +254,7 @@ impl Part<'_> {
                 r.lambda = new;
             }
         }
-        phase("sweep.blocks", || self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_slice())));
+        phase("sweep.blocks", || self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_mut_slice())));
         self.flush_trees();
     }
 }

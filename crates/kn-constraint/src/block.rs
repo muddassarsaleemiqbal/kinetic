@@ -185,10 +185,18 @@ impl Part<'_> {
     }
 
     /// Solves each block exactly and applies the change in its rows' impulses. With `touched` (each tree, whether
-    /// a velocity on it changed since the last solve), a block on untouched trees keeps its answer.
-    pub(crate) fn solve_blocks(&mut self, rows: &mut [Row], blocks: &[Block], h: f64, touched: Option<&[bool]>) {
+    /// a velocity on it changed since the last solve), a block on untouched trees keeps its answer; a block that
+    /// changes its impulses touches its trees, so a later block on one of them (another branch of a tree it reaches
+    /// across) is solved again from the velocities it left.
+    pub(crate) fn solve_blocks(
+        &mut self,
+        rows: &mut [Row],
+        blocks: &[Block],
+        h: f64,
+        mut touched: Option<&mut [bool]>,
+    ) {
         for block in blocks {
-            if let Some(touched) = touched {
+            if let Some(touched) = touched.as_deref() {
                 let stale = block.rows.iter().filter_map(|&i| rows.get(i)).any(|row| {
                     row_trees(row)
                         .into_iter()
@@ -236,6 +244,13 @@ impl Part<'_> {
                 let copy = *row;
                 if delta != 0.0 {
                     self.apply_row(&copy, delta);
+                    if let Some(touched) = touched.as_deref_mut() {
+                        for t in row_trees(&copy).into_iter().flatten() {
+                            if let Some(slot) = self.trees.slot(t).and_then(|s| touched.get_mut(s)) {
+                                *slot = true;
+                            }
+                        }
+                    }
                 }
             }
         }
