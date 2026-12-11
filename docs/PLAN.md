@@ -1128,8 +1128,8 @@ live. They are deliberately bigger than anything we plan to ship:
    - 30 working hydraulic cylinders and 10 winches; the carrier's suspension struts (hydropneumatic, as an
      all-terrain crane's) are a system of their own and do not count among them (decisions §25);
    - a lattice fly jib of welded tubes, its faces crossed-laced where a lattice jib is.
-2. **A fleet:** 20 monster machines working at once, and 100 pickup-scale vehicles (150 bodies, a 300-node harness
-   each) at once.
+2. **A fleet:** 20 scene-A machines working at once (the realistic tier, about 250 dynamic bodies each), and 100
+   pickup-scale vehicles (150 bodies, a 300-node harness each) at once.
 3. **A huge DC harness:** 10,000 nodes and 20,000 elements: lamps, diodes, motors, relays and fuses. Switches toggle
    every frame.
 4. **A town grid:** a 5,000-bus three-phase AC network, unbalanced, with transformers, protection and faults.
@@ -1162,7 +1162,7 @@ time is per rendered frame at 60 fps, all substeps included. It leaves the rende
 |---|---|---|
 | A: one machine, about 250 dynamic bodies, ≤ 30 cylinders, ≤ 10 winches, real ropes and hydraulics | ≤ 2 ms | ≤ 4 ms |
 | A-monster: the same family, about 1,000 dynamic bodies (a stress tier) | ≤ 5 ms | ≤ 10 ms |
-| 20 monster machines, or 100 pickup-scale vehicles | ≤ 6 ms | ≤ 9 ms |
+| 20 scene-A machines, or 100 pickup-scale vehicles | ≤ 6 ms | ≤ 9 ms |
 | 10,000-node DC harness, switching | ≤ 0.5 ms a step | no frame over 16.7 ms on a switch or a blown fuse |
 | 5,000-bus AC grid, with a fault | ≤ 1 ms a step | no frame over 16.7 ms when a breaker trips |
 | Big hydraulics at 240 Hz | ≤ 0.3 ms a step | stable, conserving to 1e-12 |
