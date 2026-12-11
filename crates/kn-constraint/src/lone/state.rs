@@ -155,22 +155,17 @@ impl BodyMass {
         self.frozen.load(Ordering::Relaxed)
     }
 
-    /// How far the free motion over `h` takes a point at offset `r` from the centre (world axes, at the substep's
-    /// start) beyond `h` times its end velocity `v + ω × r`: `(Δx − h v) + (R(Δθ) r − r) − h ω × r`, the rotation
-    /// taken whole by Rodrigues' formula (Goldstein, *Classical Mechanics*, 3rd ed., section 4.7). Its first-order
-    /// part is `(Δθ − h ω) × r`; the rest, `½ Δθ × (Δθ × r)` to second order, is the point's swing round the
-    /// centre, which a row on `h J v` alone takes as straight-line motion.
-    pub(crate) fn anchor_drift(&self, r: DVec3, h: f64) -> DVec3 {
+    /// The free motion's drift over `h` for the points on this body ([`Swing`]).
+    pub(crate) fn swing(&self, h: f64) -> Swing {
         let (dx, dth) = (self.dx.get(), self.dth.get());
         let angle = dth.length();
-        let turned = if angle > 0.0 {
-            let k = dth / angle;
-            let (sin, cos) = kn_math::det::sin_cos(angle);
-            r * cos + k.cross(r) * sin + k * (k.dot(r) * (1.0 - cos))
+        let turn = if angle > 0.0 {
+            let (sin, cos) = kn_math::det::sin_cos(angle / 2.0);
+            DMat3::from_quat(DQuat::from_xyzw(dth.x / angle * sin, dth.y / angle * sin, dth.z / angle * sin, cos))
         } else {
-            r
+            DMat3::IDENTITY
         };
-        (dx - self.v_free.get() * h) + (turned - r) - self.w_free.get().cross(r) * h
+        Swing { slide: dx - self.v_free.get() * h, turn: turn - DMat3::IDENTITY, spin: self.w_free.get() * h }
     }
 
     /// The displacement and turn over the substep with the velocities `v` and `w` at its end: the free motion's,
@@ -310,5 +305,30 @@ impl BodyState {
             self.dp.set(l.pose.position - start.position);
             self.dth.set(kn_math::rotation_vector(l.pose.rotation * start.rotation.inverse()));
         }
+    }
+}
+
+/// How far a body's free motion over a substep takes a point at offset `r` from its centre (world axes, at the
+/// substep's start) beyond `h` times its end velocity `v + ω × r`: `(Δx − h v) + (R(Δθ) r − r) − h ω × r`, the
+/// rotation taken whole (its matrix from the unit quaternion of `Δθ`; Goldstein, *Classical Mechanics*, 3rd ed.,
+/// section 4.7). Its first-order part is `(Δθ − h ω) × r`; the rest, `½ Δθ × (Δθ × r)` to second order, is the
+/// point's swing round the centre, which a row on `h J v` alone takes as straight-line motion. Found once a body
+/// and applied to each of its points.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Swing {
+    slide: DVec3,
+    /// `R(Δθ) − I`.
+    turn: DMat3,
+    /// `h ω`.
+    spin: DVec3,
+}
+
+impl Swing {
+    /// A still body's: none.
+    pub(crate) const NONE: Self = Self { slide: DVec3::ZERO, turn: DMat3::ZERO, spin: DVec3::ZERO };
+
+    /// The drift of the point at offset `r`.
+    pub(crate) fn at(&self, r: DVec3) -> DVec3 {
+        self.slide + self.turn * r - self.spin.cross(r)
     }
 }

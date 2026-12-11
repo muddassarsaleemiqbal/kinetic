@@ -16,7 +16,7 @@
 use kn_math::DVec3;
 
 use super::STILL;
-use super::state::BodyMass;
+use super::state::{BodyMass, Swing};
 use super::wide::{Frame, LANES, Mask, WSym, WVec, Wide, part};
 use kn_body::Pose;
 use kn_contact::ContactPoint;
@@ -39,7 +39,7 @@ pub(crate) struct Point {
     /// nothing moves), ...
     pub(crate) mass: [Wide; 3],
     /// ... how far the bodies' free motion over the substep moves the point along the row beyond what their end
-    /// velocities give, its rotation taken whole ([`BodyMass::anchor_drift`]), ...
+    /// velocities give, its rotation taken whole ([`Swing`]), ...
     pub(crate) drift: [Wide; 3],
     /// ... and accumulated impulse.
     pub(crate) lambda: [Wide; 3],
@@ -233,15 +233,16 @@ impl Bundle {
             let (a, b, still, found) = self.lane(lanes, lane, points);
             let (pa, ma) = side(a, still, mass);
             let (pb, mb) = side(b, still, mass);
+            let swing = |m: Option<&BodyMass>| m.map_or(Swing::NONE, |m| m.swing(h));
+            let (sa, sb) = (swing(ma), swing(mb));
             for (((r, s), d), p) in anchors.iter_mut().zip(&mut s0).zip(&mut drifts).zip(found) {
                 let (ra, rb) = (pa.rotation * p.local_a, pb.rotation * p.local_b);
-                let drift = |m: Option<&BodyMass>, r: DVec3| m.map_or(DVec3::ZERO, |m| m.anchor_drift(r, h));
                 let [ras, rbs] = r;
                 if let (Some(x), Some(y), Some(z), Some(e)) =
                     (ras.get_mut(lane), rbs.get_mut(lane), s.get_mut(lane), d.get_mut(lane))
                 {
                     (*x, *y, *z) = (ra, rb, (pb.position + rb - pa.position - ra).dot(n));
-                    *e = drift(mb, rb) - drift(ma, ra);
+                    *e = sb.at(rb) - sa.at(ra);
                 }
             }
         }
