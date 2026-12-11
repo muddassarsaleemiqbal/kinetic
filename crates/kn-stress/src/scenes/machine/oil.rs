@@ -1,11 +1,12 @@
 //! The machine's network: a battery, a soft-starting chopper and two DC motors, each on a shaft with two pumps;
-//! each pump feeds a stack of tandem-centre valves in series (each valve's tank port is the next one's pressure
-//! port, so a centred valve passes the oil on), every valve's A and B lines run in hose segments to its cylinder or
-//! motor through a counterbalance valve on each port, and the last valve returns to the tank.
+//! each pump feeds a bank of open-centre sectional valves (`SectionalValve`): its oil threads every section's
+//! open-centre passage back to the tank, each section's pressure port is on the pump's gallery, and its returns and
+//! its motor spool's vents go to a tank gallery. Every section's A and B lines run in hose segments to its cylinder
+//! or motor through a counterbalance valve on each port.
 
 use kn_net::dc::{Battery, Chopper, DcMotor};
 use kn_net::fluid::{
-    Counterbalance, Cylinder, DirectionalValve, HYDRAULIC_OIL, HydraulicMotor, Pump, Relief, Tank, Volume,
+    Counterbalance, Cylinder, HYDRAULIC_OIL, HydraulicMotor, Pump, Relief, SectionalValve, Tank, Volume,
 };
 use kn_net::{Domain, Handle, Network, Node};
 use kn_physics::JointId;
@@ -24,7 +25,7 @@ const PUMPS: usize = 4;
 /// The network and what the machine's controls move.
 pub(super) struct Oil {
     pub(super) coupled: Coupled<f64>,
-    pub(super) valves: Vec<Handle<DirectionalValve>>,
+    pub(super) valves: Vec<Handle<SectionalValve>>,
     pub(super) chopper: Handle<Chopper>,
 }
 
@@ -66,12 +67,15 @@ pub(super) fn build(acts: &[Act], rotors: [JointId; 2]) -> Oil {
         c.link(rotor, pump);
         let rated = CubicMetersPerSecond::from_liters_per_minute(150.0);
         c.net.add(Relief::new(p, tank, Pascals::from_bar(280.0), rated));
+        // The bank's tank gallery returns through its own hose, and its open-centre passage through another.
+        let (gallery, returns) = (p, c.net.node(Domain::Hydraulic));
         for act in chain {
-            let t = c.net.node(Domain::Hydraulic);
-            valves.push(actuator(&mut c, [p, t], act));
-            p = t;
+            let n = c.net.node(Domain::Hydraulic);
+            valves.push(actuator(&mut c, [p, n, gallery, returns], act));
+            p = n;
         }
         hose(&mut c.net, (p, tank), (0.032, 3.0, 1), oil);
+        hose(&mut c.net, (returns, tank), (0.032, 3.0, 1), oil);
     }
     Oil { coupled: c, valves, chopper }
 }
@@ -79,11 +83,12 @@ pub(super) fn build(acts: &[Act], rotors: [JointId; 2]) -> Oil {
 /// A winch motor's port passages and its counterbalance valve's cavity on each side, m³ (20 cc).
 const MOTOR_PORT: f64 = 2e-5;
 
-/// One actuator: its valve between `p` and `t`, its two lines in hose segments to a counterbalance valve on each of
-/// the actuator's ports (each piloted from the other line), and the cylinder or motor. The counterbalance valves sit
+/// One actuator: its bank section (open-centre passage `centre` to `n`, pressure gallery `p`, tank gallery `t`), its
+/// two lines in hose segments to a counterbalance valve on each of the actuator's ports (each piloted from the other
+/// line), and the cylinder or motor. The counterbalance valves sit
 /// on the ports, as real ones are screwed into the cylinder or the motor, so the oil they hold is the actuator's own,
 /// not the hoses': a held load sinks only by that oil's compression, never by a spool's leak.
-fn actuator(c: &mut Coupled<f64>, [p, t]: [Node; 2], act: &Act) -> Handle<DirectionalValve> {
+fn actuator(c: &mut Coupled<f64>, [centre, n, p, t]: [Node; 4], act: &Act) -> Handle<SectionalValve> {
     let oil = HYDRAULIC_OIL;
     let mut node = || c.net.node(Domain::Hydraulic);
     let (a, b, va, vb, ca, cb) = (node(), node(), node(), node(), node(), node());
@@ -92,7 +97,10 @@ fn actuator(c: &mut Coupled<f64>, [p, t]: [Node; 2], act: &Act) -> Handle<Direct
         Drive::Motor { cc } => cc >= 100.0,
     };
     let (area, bore, rated) = if big { (1.2e-4, 0.016, 150.0) } else { (2.5e-5, 0.01, 40.0) };
-    let valve = c.net.add(DirectionalValve::new([p, t, a, b], SquareMeters::new(area), oil));
+    // A motor spool: its lines open to the tank in neutral, so no pressure trapped in one pilots the other side's
+    // counterbalance valve. On a tandem centre (lines held) the luffing cylinders' trapped lines piloted both valves
+    // to their settings and Newton's method ran out its iterations on the latch (core stress gate, round 8).
+    let valve = c.net.add(SectionalValve::new([centre, n, p, t, a, b], SquareMeters::new(area), oil));
     hose(&mut c.net, (a, va), (bore, act.hose, 2), oil);
     hose(&mut c.net, (b, vb), (bore, act.hose, 2), oil);
     // Set at 1.3 times the highest working pressure, the relief's 160 bar, with a 4.5:1 pilot ratio on a cylinder and

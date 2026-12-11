@@ -4,7 +4,7 @@
 use kn_math::DVec3;
 use kn_net::Handle;
 use kn_net::dc::Chopper;
-use kn_net::fluid::DirectionalValve;
+use kn_net::fluid::SectionalValve;
 use kn_physics::{BodyDesc, JointKind, Material, Pose, Settings, World};
 use kn_units::Seconds;
 
@@ -17,7 +17,7 @@ use crate::{Coupled, DT_COUPLED};
 
 /// A machine's controls and size.
 pub struct Machine {
-    valves: Vec<Handle<DirectionalValve>>,
+    valves: Vec<Handle<SectionalValve>>,
     chopper: Handle<Chopper>,
     /// Each valve's schedule: period (s), phase (0..1), and whether it only extends once (the outriggers' jacks).
     schedule: Vec<(f64, f64, bool)>,
