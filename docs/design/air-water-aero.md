@@ -26,6 +26,11 @@ and body-designer lofted shells (`PLAN.md` §16):
   per vehicle hull/body (`area`, `centroid`, outward `normal`, `roughness`, `part_id`, `occlusion_mask`).
 - **Structural beams, cylinders, wheels & slung loads:** Replaced by analytic bluff-body primitives (`AeroBluff`:
   cuboid, cylinder, capsule, sphere, truss lattice with solidity ratio $\phi_s$) carrying exact projected dimensions.
+- **Lattice booms and masts by the code method** (pre-validation 2026-12-12): a lattice boom is compiled into **sections
+  with solidity and shielding factors** (ISO 4302:2016; EN 13001-2:2014), about 10 sections × 3 faces with at most 12
+  wind stations, not one bluff primitive per member. Each section still applies its load as a distributed load on its
+  members for the structure's stresses. Estimated cost: per-member wind queries on a 60 m boom of 440 members are
+  110–260 µs a step (0.09–0.21 ms of wall time **per crane**); the section form is 4–10 µs, about 20× cheaper.
 - **Wings, tails, spoilers & hydrofoils:** Excluded from bluff-panel drag and compiled into dedicated `LiftingSurface`
   strip assemblies (§2) so they are never double-counted.
 
@@ -97,8 +102,13 @@ Phillips & Snyder 2000):
   α_eff,j = α_geom,j - α_i,j(Γ)
   Γ_j     = ½ · V_j · c_j · C_l(α_eff,j, Re_j, M_j, δ_j, ice_j)
   ```
-  Two warm-started Gauss–Seidel/Jacobi iterations converge to $< 0.2\,\%$ in attached flight and remain smooth and
-  unconditionally bounded right through asymmetric stall and autorotational spin (where linear lifting-line diverges).
+  **Solved directly, not iterated** (pre-validation 2026-12-12). The first version's two warm-started Gauss–Seidel/Jacobi
+  iterations do not work: for AR 7.5 with cosine panels, Jacobi's iteration matrix has spectral radius 2.1, 8.2 and
+  14.5 at N = 6, 12 and 16 (it diverges; a small tip panel's self-induced downwash dominates), and Gauss–Seidel, though
+  convergent (0.09–0.34), leaves 4–16 % of a 2° gust's change unsolved after two sweeps. Instead, factorise
+  `I + (c a / 2) W` once per wing configuration (a 12 × 12 LU, about 1 µs) and solve it each step; in stall, take Newton
+  steps on the same matrix with the local lift slopes. This stays bounded through asymmetric stall and autorotational
+  spin (AERO-13).
 - **Strip forces & moments (at quarter-chord $\mathbf{x}_{c/4,j}$):**
   - Lift perpendicular to local effective flow: $L_j = q_j c_j \Delta b_j C_l$.
   - Induced drag from local downwash rotation $\alpha_{i,j}$ (automatically yielding $C_{Di} = C_L^2 / (\pi e AR)$ and
@@ -235,6 +245,20 @@ No rotor thrust is ever faked from stick inputs (`docs/catalogue/aero.md`, plan 
 - **Hub shaft & freewheel:** The rotor mast is a real `M-SPLINE` revolute joint in `kn-physics` driven through a
   gearbox and **one-way freewheel sprag clutch** (`ExternalRow::Unilateral` torque-only-positive coupling) from the
   piston engine — if the engine quits, the rotor disconnects automatically and spins freely into autorotation!
+- **The spinning assembly is one axisymmetric, unread leaf** (pre-validation 2026-12-12). The core splits the whole
+  world's step whenever a joint turns more than 0.05 rad a substep, unless that joint is a leaf spinning on its own
+  axis that no contact, loop joint or rope reads (`air-water.md` §2.2): a main rotor would force 5 substeps, a tail
+  rotor or propeller 16, on every island in the world. So:
+  - the mast, hub and blades are one leaf body with exact polar inertia and the hub's transverse inertia (a 2-blade
+    rotor's own inertia is not axisymmetric; the teeter and flap hinges carry no moment, so this is physically right);
+  - blade flap, lag and teeter are `kn-aero-rotor` states (§4.4), drawn at their solved angles;
+  - the **rotating** swashplate ring and pitch links are rotor-crate kinematics, not bodies (bodies would make the mast
+    a non-leaf); the **non-rotating** ring is the physics body the linkage rods move, and pitch-link loads return to
+    it as forces;
+  - blade strike is a swept-disc query in `kn-aero-rotor` that raises a break event, not a physics contact;
+  - a rigid 2-blade propeller's 2/rev gyroscopic moment is applied explicitly by `kn-aero-rotor`;
+  - marine propellers, tail-rotor shafts and fans follow the same rule. Gear and belt coupling rows are not readers, so
+    coupled drive shafts keep the exemption. AERO-12 tests it.
 
 ### 4.2 Blade Element Momentum Theory (BEMT)
 
@@ -248,11 +272,29 @@ weighted by Gauss–Legendre or equal-annulus quadrature; $N_r = 10$ for enginee
      $\alpha = \theta_b(r, \psi_b) - \phi$.
 2. **Airfoil lookup + Prandtl tip/root loss + compressibility:**
    Look up $(C_l, C_d, C_m)$ from §2.2's $360^\circ$ polar (naturally handling **retreating blade stall** and the
-   **reversed-flow region** $U_T < 0$ on the inboard retreating side!). Multiply section lift by Prandtl's combined
-   tip-and-root loss factor (Leishman 2006 §3.3.3):
+   **reversed-flow region** $U_T < 0$ on the inboard retreating side!). Apply Prandtl's combined tip-and-root loss
+   factor (Leishman 2006 §3.3.3) **in the annular momentum balance** (or use a tip-loss factor B), rather than
+   multiplying section lift by it:
    ```text
    F = F_tip · F_root,    F_tip = (2/π) arccos(exp(-f_tip)),   f_tip = (N_b / 2) · (1 - r/R) / ((r/R) · sin|φ|)
    ```
+   **Plain BEMT over-predicts measured thrust** (pre-validation 2026-12-12). Against Caradonna & Tung's model rotor
+   (6th European Rotorcraft Forum 1980, paper 25; NASA TM-81232; values checked against the scanned original: `C_T`
+   0.0021–0.00218 at 5°, 0.00459 at 8°, 0.00796 at 12°, 1,250 rpm), annular momentum with Prandtl F is +39 %, +26 % and
+   +26 %; uniform inflow with lift × F (this section's first form) +38 %, +24 % and +22 %; a tip-loss factor B +33 %,
+   +18 % and +13 %. A high-solidity two-bladed rotor's close tip vortex, which BEMT leaves out, is the known cause; a
+   collective offset of 1–1.5° nearly removes it. In flight collective is trimmed to thrust, so the visible effects are
+   a stick-to-thrust gain about 20 % high and a hover collective about 1° low, not wrong power. A **3-D correction to
+   the lift slope**, fitted once to the measured cases and cited, is applied (AERO-04b).
+   **Evaluation per blade and per step** depends on `hΩ` (the azimuth swept in a step):
+   - **Main rotors** (`hΩ` ≈ 0.23) are evaluated per blade at the **mid-step azimuth**; in the prototype at 240 Hz
+     against a 24 kHz reference, a collective step's thrust was within 0.22 % and a cyclic step's 1/rev flap amplitude
+     +0.7 % with phase 2.4° at mid-step (4.2° at step start).
+   - **Rotors with `hΩ` > 0.5** (tail rotors and propellers, `hΩ` ≈ 1.1–1.2: 64° of azimuth a step) **cannot** be
+     evaluated blade by blade: the prototype's thrust came out 11.5 % high and its flapping 66° out of phase. They use
+     **multiblade coordinates**: 4–8 virtual azimuths, disc-averaged, with quasi-steady tip-path-plane flapping
+     harmonics. Estimated 1.4–5.5 µs a rotor a step (8 azimuths × 6 stations); a main rotor of 2 blades × 8 stations is
+     0.45–1.8 µs.
 3. **Section forces & hub integration:**
    - Out-of-plane elemental thrust: $dF_z = \frac{1}{2} \rho U^2 c \, dr \, (C_l \cos\phi - C_d \sin\phi) F$.
    - In-plane elemental drag/torque force: $dF_x = \frac{1}{2} \rho U^2 c \, dr \, (C_l \sin\phi + C_d \cos\phi)$.
@@ -291,8 +333,9 @@ L(χ) =  │  0         4/(1 + cos χ)              0                  │
 
 ### 4.4 Blade flapping, gyroscopic precession and mast bumping
 
-- **Individual blade flapping ($\beta_b$):** Each blade integrates its 2nd-order flapping ODE at 240 Hz (using implicit
-  midpoint/Newmark so centrifugal stiffness $\Omega^2 \nu_\beta^2$ never destabilises at high RPM!):
+- **Individual blade flapping ($\beta_b$), main rotors:** Each blade integrates its 2nd-order flapping ODE at 240 Hz
+  (trapezoidal/implicit midpoint with the aerodynamic damping implicit, so centrifugal stiffness $\Omega^2 \nu_\beta^2$
+  never destabilises at high RPM; tail rotors and propellers use the multiblade form of §4.2):
   ```text
   I_β · (β̈_b + Ω² ν_β² β_b) + c_β β̇_b = M_aero,b - I_β (q̇_hub cos ψ_b + ṗ_hub sin ψ_b + 2 Ω (q_hub sin ψ_b - p_hub cos ψ_b))
   ```
@@ -321,6 +364,12 @@ For -2 <= V_c / v_h <= 0  and low forward speed μ_bar = V_horiz / v_h < 0.7:
     with κ_0 = 1.0, k_1 = -1.125, k_2 = -1.372, k_3 = -1.718, k_4 = -0.655   (for V_c/v_h in [-2, 0])
 ```
 
+**Which curve this is** (pre-validation 2026-12-12): with `κ_0 = 1` the polynomial is the ideal one: it equals the
+momentum value 1.0 at `V_c/v_h = −2` and gives 1.82 at −1, with ideal autorotation at `V_c/v_h ≈ −1.77`. Leishman's
+form uses `κ = 1.15` for non-ideal induced power. This design takes `κ_0 = 1` for the inflow curve, because BEMT with
+tip loss and profile drag supplies the non-ideal losses itself; verify the coefficients against Leishman (2006)
+eq. 2.137 before AERO-07 uses them.
+
 Inside the VRS core ($-1.5 < V_c/v_h < -0.5$ and $\mu_{\text{bar}} < 0.5$):
 - Recirculating vortices drive high effective inflow $\lambda_0$, steepening descent and slashing available thrust
   (raising collective *worsens* sink rate!).
@@ -342,6 +391,11 @@ v_i,IGE / v_i,OGE = 1 - (R / (4 z))² / (1 + (V_horiz / v_i,OGE)²)
 
 giving $\approx 15\text{–}25\,\%$ hover power reduction at skid height ($z/R \approx 0.5\text{–}0.7$), tapering smoothly as
 the helicopter climbs or accelerates into translational lift.
+
+**The formula is singular at `z/R = 0.25`** (pre-validation 2026-12-12), which a player's low rotor can reach (on a
+slope, a deck or in a hover taxi). Use Hayden's (1976) fit, which also matches measured ground effect better at low
+heights, with the Cheeseman–Bennett form kept as the AERO-05 reference above `z/R = 0.5`; below its range the factor is
+clamped at its value at the lowest fitted height.
 
 ### 4.7 Aircraft propellers (fixed-pitch & constant-speed)
 
@@ -416,11 +470,16 @@ High-speed wings, tailplanes and spinning rotor blades create stiff aerodynamic 
   flap damping $\gamma / 8 \approx 0.8$ per radian of azimuth ($\approx 0.23\text{ rad}$ per 240 Hz step).
 
 **Coupling mechanism (`kn-couple-air-water`):**
-- Every `AeroBody` sums its panels and lifting strips into a net wrench $\mathbf{F}_0$ and analytical symmetric positive
-  semi-definite $6 \times 6$ linearised velocity damping matrix $\mathbf{C}_{\text{aero}} = -\frac{\partial \mathbf{F}}{\partial (\mathbf{v}, \boldsymbol{\omega})}$ (from $\partial (q C_L)/\partial v_n = \frac{1}{2}\rho V S a$ and
-  $\partial (q C_D)/\partial v_t = \rho V S C_D$), passed directly to `kn-physics` via `BodyDamping` (the exact same hook
-  defined in [`terrain.md` §6.2](terrain.md#62-implicit-and-constraint-based-coupling-kn-couple-terrain) and
-  [`tyres-tracks-rail.md` §4.2](tyres-tracks-rail.md#42-unified-coupling-interface-kn-couple-traction)!).
+- Every `AeroBody` sums its panels and lifting strips into a net wrench $\mathbf{F}_0$ and the analytical $6 \times 6$
+  linearised velocity Jacobian $\mathbf{C}_{\text{aero}} = -\frac{\partial \mathbf{F}}{\partial (\mathbf{v}, \boldsymbol{\omega})}$ (from $\partial (q C_L)/\partial v_n = \frac{1}{2}\rho V S a$ and
+  $\partial (q C_D)/\partial v_t = \rho V S C_D$).
+- **The Jacobian is split, never forced symmetric and positive** (pre-validation 2026-12-12). Real aerodynamic
+  Jacobians are neither: lift's dependence on the normal velocity couples into drag, and a post-stall section has a
+  negative lift slope. Forcing them symmetric and positive erases **galloping** of an iced cable or a square boom (Den
+  Hartog: `dC_L/dα + C_D < 0`), stall flutter, the autorotation of a stalled wing (a spin) and VRS roughness. Only the
+  **symmetric positive part** goes implicitly to `kn-physics` via `BodyDamping` (folded into the articulated inertia,
+  `air-water.md` §2.2), which is what stability needs; the remainder is applied explicitly as part of $\mathbf{F}_0$.
+  These instabilities grow at 0.1–3 Hz, far below the step rate, so explicit treatment is accurate.
 - Rotor mast torque, propeller torque and fan shaft torque couple via `kn_physics::Drive::Torque { torque, damping }`
   using analytical $-\partial Q / \partial \Omega$.
 
@@ -435,7 +494,9 @@ High-speed wings, tailplanes and spinning rotor blades create stiff aerodynamic 
 - **Estimated per-step CPU cost (Apple M4, 10 threads, 240 Hz = 4 steps/frame):**
   - 100 road vehicles (64 panels each = 6,400 panels + 100 radiator fans): `~0.14 ms/step` → **`0.56 ms/frame`**.
   - 50 helicopters (50 main + 50 tail rotors = 100 rotors × 2–4 blades × 8 stations + 50 fuselage bodies + downwash):
-    `~0.35 ms/step` → **`1.40 ms/frame`** (well inside the `2.5 ms` aero budget in `air-water.md` §5!).
+    `~0.35 ms/step` → **`1.40 ms/frame`** (well inside the `2.5 ms` aero budget in `air-water.md` §5!). The
+    pre-validation's estimate is 0.18–0.71 ms of wall time, so this stands; the helicopters' **machines** (12–71 ms)
+    and the atmosphere queries are counted elsewhere (`air-water.md` §5.2, `air-water-atmosphere.md`).
 
 ---
 
@@ -448,12 +509,18 @@ High-speed wings, tailplanes and spinning rotor blades create stiff aerodynamic 
 | **AERO-01** | **Finite-wing lift & induced drag** | Rectangular wing $AR = 7.5$, $S = 16.2\text{ m}^2$, NACA 0012 ($a_0 = 2\pi$ inviscid check, $C_{D0} = 0.008$), $\alpha = 5^\circ$, $V = 55\text{ m/s}$, $\rho = 1.225$ | $C_L \approx 0.414$, $C_{Di} = C_L^2 / (\pi e AR)$ ($e \approx 0.94$ rectangular $AR=7.5$), $L = 12.4\text{ kN}$ within lifting-line solution | Katz & Plotkin (2001) §8.1; Abbott & von Doenhoff (1959) | `≤ 2%` lift & induced drag | **CI** |
 | **AERO-02** | **Bluff-body & flat-plate drag + crosswind** | $1\text{ m}$ cube, $0.2\text{ m} \times 4\text{ m}$ smooth cylinder ($Re = 10^5$ and $5\times 10^5$), bluff box truck ($2.5\times 3.2\times 8\text{ m}$) in $0^\circ$ & $90^\circ$ crosswind | Cube $C_D = 1.05 \pm 0.08$; cylinder drag crisis $1.17 \to 0.35$; truck head-on $C_D \in [0.65, 0.85]$, side force matches $q A_{\text{side}} C_{Dy}$ | Hoerner (1965) ch. 3; Ahmed et al. (1984) | `≤ 8%` vs Hoerner | **CI** |
 | **AERO-03** | **26-direction internal occlusion** | Closed cube shell containing 10 internal sub-boxes vs open face | Closed shell: internal sub-boxes contribute `< 1%` of total drag; opening front face raises internal drag immediately | Geometric view-factor invariant | `< 1%` closed; monotonic open | **CI** |
-| **AERO-04** | **Light helicopter hover (BEMT + Pitt–Peters)** | $m = 620\text{ kg}$ ($W = 6\,080\text{ N}$), 2-blade $R = 3.85\text{ m}, c = 0.18\text{ m}$, NACA 0012, $\Omega = 55.5\text{ rad/s}$ | Ideal $v_h = 7.30\text{ m/s}$, $P_i = 44.38\text{ kW}$; BEMT hover power $P \in [66, 78]\text{ kW}$, Figure of Merit $\text{FM} \in [0.58, 0.68]$ | Leishman (2006) chs. 2–3 | `≤ 3%` vs BEMT analytical; FM in band | **CI** |
-| **AERO-05** | **Rotor & wing ground effect** | Rotor at $z/R = 0.5, 1.0, 2.0$; wing at $h/b = 0.15, 0.50$ | Rotor $T_{\text{IGE}}/T_{\text{OGE}}$ at $z/R = 1.0$: $1.067$, at $0.5$: $1.333$; wing $C_{Di}$ drops per Wieselsberger | Cheeseman & Bennett (1955); Wieselsberger (1921) | `≤ 1%` vs closed form | **CI** |
-| **AERO-06** | **Pitt–Peters dynamic inflow step & gyroscopic precession** | Step collective $\Delta \theta_0 = +2^\circ$; step cyclic $\Delta \theta_{1s} = +2^\circ$ | Inflow time constant $\tau_\lambda = \frac{128}{75\pi} / (4 \lambda_0 \Omega)$ matches Pitt–Peters; tip-path plane tilts $90^\circ$ lagging pitch input | Pitt & Peters (1981); Leishman §10.4 | `≤ 3%` time constant; `±3°` phase | **CI** |
+| **AERO-04** | **Light helicopter hover (BEMT + Pitt–Peters)** | $m = 620\text{ kg}$ ($W = 6\,080\text{ N}$), 2-blade $R = 3.85\text{ m}, c = 0.18\text{ m}$, NACA 0012, $\Omega = 55.5\text{ rad/s}$ | Ideal $v_h = 7.30\text{ m/s}$, $P_i = 44.38\text{ kW}$; BEMT hover power $P \in [66, 78]\text{ kW}$, Figure of Merit $\text{FM} \in [0.58, 0.68]$ (prototype with −8° twist, assumed: 66.9 kW, FM 0.664) | Leishman (2006) chs. 2–3 | `≤ 3%` vs BEMT analytical; FM in band. This only checks the code against itself: the hover-power accuracy is proven by AERO-04b and AERO-04c | **CI** |
+| **AERO-04b** | **Measured model-rotor thrust** | Caradonna & Tung model rotor, 1,250 rpm, collective 5°, 8°, 12° | `C_T` = 0.0021, 0.00459, 0.00796 (checked against the scanned original) | Caradonna & Tung (1980/1981) | `±10 %` after the cited 3-D correction | **CI** |
+| **AERO-04c** | **Measured hover power** | A published `C_P`–`C_T` hover set (Knight & Hefner 1937, NACA TN-626, or Harrington 1951, NACA TN-2318; to be verified) | FM against `C_T` | as named | FM `±5 %` | **CI** |
+| **AERO-05** | **Rotor & wing ground effect** | Rotor at $z/R = 0.5, 1.0, 2.0$; wing at $h/b = 0.15, 0.50$ | Rotor $T_{\text{IGE}}/T_{\text{OGE}}$ at $z/R = 1.0$: $1.067$, at $0.5$: $1.333$; wing $C_{Di}$ drops per Wieselsberger; at $z/R = 0.25$ and below, finite and continuous (Hayden fit) | Cheeseman & Bennett (1955); Hayden (1976); Wieselsberger (1921) | `≤ 1%` vs closed form; no singularity | **CI** |
+| **AERO-06** | **Pitt–Peters dynamic inflow step & gyroscopic precession** | Step collective $\Delta \theta_0 = +2^\circ$; step cyclic $\Delta \theta_{1s} = +2^\circ$ | Inflow time constant **including the blades' own feedback**, $\tau_\lambda = \frac{128}{75\pi} / ((4 \lambda_0 + \sigma a / 4) \Omega)$ = 47.8 ms for AERO-04's rotor (the first form, without $\sigma a/4$, gave 60.4 ms; the prototype reproduces 47.8 ms exactly, with an 8 % thrust overshoot decaying at it); tip-path plane tilts $90^\circ$ lagging pitch input | Pitt & Peters (1981); Leishman §10.4 | `≤ 3%` time constant; `±3°` phase at 240 Hz (mid-step azimuth) | **CI** |
 | **AERO-07** | **Vortex Ring State descent** | Helicopter rotor descending at $V_c / v_h \in [-2.0, 0.0]$, $V_{\text{horiz}} = 0$ vs $V_{\text{horiz}} = 1.0\,v_h$ | Vertical descent enters VRS thrust-loss trough near $V_c/v_h \approx -1.0$ with roughness $> 0$; forward speed $V_{\text{horiz}} = v_h$ exits VRS cleanly | Leishman (2006) §2.10; Johnson (2013) §3.1 | `≤ 5%` vs empirical curve | **CI** |
-| **AERO-08** | **Piston helicopter autorotation** | $620\text{ kg}$ helicopter at $150\text{ m}$ AGL, engine cut at $t = 0$, collective lowered to $2^\circ$, flared at $15\text{ m}$ | Freewheel disconnects; steady descent $V_c \in [-7.5, -10.5]\text{ m/s}$ with rotor RPM holding $90\text{–}110\,\%$ nominal; flare arrests sink rate to $< 2.0\text{ m/s}$ | Leishman (2006) ch. 5; Prouty (1995) | Steady RPM & sink in band | **Gate** |
+| **AERO-08** | **Piston helicopter autorotation** | $620\text{ kg}$ helicopter at $150\text{ m}$ AGL, engine cut at $t = 0$, collective lowered to $2^\circ$, flared at $15\text{ m}$ | Freewheel disconnects; **in forward-flight autorotation at about 60–65 kt**, steady descent $V_c \in [-7.5, -10.5]\text{ m/s}$ with rotor RPM holding $90\text{–}110\,\%$ nominal; flare arrests sink rate to $< 2.0\text{ m/s}$. (A vertical autorotation descends at about 1.75–1.9 $v_h$, roughly 13–14 m/s for this rotor, outside the band; the case states its speed.) | Leishman (2006) ch. 5; Prouty (1995) | Steady RPM & sink in band | **Gate** |
 | **AERO-09** | **Fan + radiator $\varepsilon$-NTU thermal loop** | $550\text{ mm}$ fan at $2\,200\text{ rpm}$ + core ($UA = 2\,500\text{ W/K}$) + `kn-net-heat` (`THM-01`) | Affinity-law $\dot{m}_{\text{air}} = 1.80\text{ kg/s}$ yields $\dot{Q} = 77.04\text{ kW}$, $T_{\text{cool,out}} = 71.92\,^\circ\text{C}$; halving fan speed halves flow & cuts torque $4\times$ | Incropera & DeWitt (2011) eq. 11.32; ASHRAE ch. 21 | `≤ 1%` heat & affinity ratios | **CI** |
+| **AERO-11** | **Tail rotor in edgewise flow** | 2-blade tail rotor at 267 rad/s, μ = 0.25 | Mean thrust from multiblade coordinates | 48 kHz reference of the same model | `≤ 2 %` | **CI** |
+| **AERO-12** | **No step split from rotors** | Helicopter in hover, propeller aircraft and boat at full throttle in the same world as stress scene A | Profile `world: substeps` | Base substep count | Exact | **CI** |
+| **AERO-13** | **Lifting line after a gust** | AR 7.5 wing, 2° gust | Strip circulation after one step | Direct solution | `≤ 0.2 %` | **CI** |
+| **AERO-14** | **Galloping** | Iced square section on a spring, `dC_L/dα + C_D < 0` | Onset wind speed of the limit cycle | Den Hartog criterion | `≤ 10 %` | **CI** |
 | **AERO-10** | **Control surface hinge moment & icing** | Plain flap $E = 0.25$, $\delta = 15^\circ$, $V = 50\text{ m/s}$; glaze icing $10\text{ min}$ at $\text{LWC} = 0.5\text{ g/m}^3, -5\,^\circ\text{C}$ | Hinge moment $M_h$ matches thin-airfoil formula; icing raises $C_{d0}$ by $\ge 50\,\%$ and lowers $C_{l,\max}$ by $15\text{–}30\,\%$ | Etkin & Reid (1996); Bragg (1982) | `≤ 3%` $M_h$; icing in band | **CI** |
 
 ### 7.2 Edge cases
@@ -502,3 +569,27 @@ High-speed wings, tailplanes and spinning rotor blades create stiff aerodynamic 
 - Schlichting, H., & Gersten, K. (2017). *Boundary-Layer Theory* (9th ed.). Springer. ISBN `978-3-662-52917-1`.
 - Viterna, L. A., & Corrigan, R. D. (1982). Fixed pitch rotor performance of large horizontal axis wind turbines. *NASA CP-2230*.
 - Wieselsberger, C. (1921). Wing resistance near the ground. *NACA TM-77*.
+- Caradonna, F. X., & Tung, C. (1981). Experimental and analytical studies of a model helicopter rotor in hover. NASA TM-81232; also 6th European Rotorcraft Forum (1980), paper 25.
+- Den Hartog, J. P. (1956). *Mechanical Vibrations* (4th ed.). McGraw-Hill.
+- Hayden, J. S. (1976). The effect of the ground on helicopter hovering power required. *AHS 32nd Annual Forum*.
+- ISO 4302:2016. *Cranes — Wind load assessment*. EN 13001-2:2014. *Crane safety — General design — Part 2: Load actions*.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, corrections 3–10 and 12). Costs are that
+report's estimates; prototype results are against fine-step references of the same models; none is measured in the real
+core.
+- §6.1: the aerodynamic Jacobian split, symmetric positive part implicit, the rest explicit, so galloping, stall
+  flutter, spin autorotation and VRS roughness survive (correction 3); AERO-14 added.
+- §2.1: the lifting line by a direct factored solve (correction 4); AERO-13.
+- §4.1: the spinning assembly as one axisymmetric, unread leaf; no rotating swashplate, pitch-link or blade bodies;
+  blade strike by a swept-disc query; the 2/rev moment explicit (correction 5); AERO-12.
+- §4.2, §4.4: main rotors at the mid-step azimuth; tail rotors and propellers in multiblade coordinates (correction 6);
+  AERO-11.
+- §4.2, §7.1: tip loss in the momentum balance; measured thrust and power cases; plain BEMT +26 % on measured thrust
+  (correction 7); AERO-04b, AERO-04c.
+- AERO-06's time constant with the blades' feedback (correction 8); AERO-05 and §4.6, Hayden instead of the singular
+  formula (correction 9); AERO-08's forward speed stated (correction 10); §4.5 the VRS curve's `κ` stated.
+- §1.1: lattice booms by ISO 4302 section solidity at ≤ 12 wind stations (correction 12).
