@@ -334,3 +334,29 @@ fn a_rope_grazing_a_bar_wraps_nothing_however_the_rig_is_turned() {
         assert!(worst < 1e-9, "with {turns} turns a grazing rope wraps up to {worst} rad off");
     }
 }
+
+/// The round 9 review, finding 8: rope arriving onto a rim from a span at its shortest takes only what that span
+/// has, and the rim gains only that: the rope between the made-fast ends, the spans' free lengths and the arc on the
+/// rim, stays what it was. The arc grew by the tangent point's whole move while the span gave a tenth of it.
+#[test]
+fn rope_arriving_onto_a_rim_from_a_short_span_is_not_made() {
+    let bar = sheave(0.5, Grip::Turns);
+    let d = desc(Anchor::Point(DVec3::ZERO), vec![(1, bar)], DVec3::ZERO);
+    let anchor = |turn: f64| DQuat::from_rotation_z(turn) * DVec3::new(-0.5, -4.0, 0.0);
+    let pose = |turn: f64| {
+        move |b: usize| match b {
+            0 => Pose::at(anchor(turn)),
+            1 => Pose::IDENTITY,
+            _ => Pose::at(DVec3::new(0.5, -4.0, 0.0)),
+        }
+    };
+    let mut rope = Rope::new(&d, pose(0.0));
+    if let Some(s) = rope.segments.first_mut() {
+        s.free = super::SHORTEST + 1e-4;
+    }
+    let total = |r: &Rope<usize>| r.segments.iter().map(|s| s.free).sum::<f64>() + 0.5 * r.wrap(1);
+    let (before, wrapped) = (total(&rope), rope.wrap(1));
+    rope.advance(pose(0.01));
+    assert!(rope.wrap(1) > wrapped, "the arrival point moved off the rim, not onto it");
+    assert!((total(&rope) - before).abs() < 1e-12, "made {} m of rope", total(&rope) - before);
+}

@@ -288,15 +288,18 @@ impl<B: Copy> Rope<B> {
                     *slot = Some(radial);
                 }
                 let Some(moved) = moved else { continue };
-                if let Some(slot) = turned.get_mut(side) {
-                    *slot = moved;
-                }
                 // The tangent point moved `moved` along the rope's travel, relative to the rim's material: rope
                 // arriving onto the rim takes `r · moved` back into the span before it; rope departing leaves
-                // `r · moved` more on the rim, out of the span after it.
+                // `r · moved` more on the rim, out of the span after it. The arc changes by what the span gave: one
+                // at its shortest gives no more, and the arc grew by the whole move, rope made from nothing (the round
+                // 9 review, finding 8).
                 let rope = circle.radius * moved;
+                let arc = |taken: f64| if circle.radius > 0.0 { taken / circle.radius } else { 0.0 };
                 if side == 0 {
-                    self.give(i.wrapping_sub(1), rope);
+                    let taken = self.give(i.wrapping_sub(1), rope);
+                    if let Some(slot) = turned.get_mut(side) {
+                        *slot = arc(taken);
+                    }
                 } else if i == 0
                     && let Some(spooled) = self.spool.map(|s| s.length)
                 {
@@ -310,7 +313,10 @@ impl<B: Copy> Rope<B> {
                         self.clamp_end(radial, circle.radius, -rope - paid);
                     }
                 } else {
-                    self.give(i, -rope);
+                    let taken = self.give(i, -rope);
+                    if let Some(slot) = turned.get_mut(side) {
+                        *slot = -arc(taken);
+                    }
                 }
             }
             // The departure point moving on along the rope's travel lengthens the arc; the arrival point, shortens it.
