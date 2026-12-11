@@ -63,6 +63,24 @@ pub(crate) struct Component<S: Scalar> {
     /// The scaled residual at the present potentials, when the last Newton step left it known (its last stamp was at
     /// them) and nothing has moved them since.
     pub(crate) residual_here: Option<f64>,
+    /// The linear elements' part of this solve's stamps, from its first (see [`Linear`]).
+    linear: Option<Linear<S>>,
+}
+
+/// The linear elements' part of one solve's stamps. A linear element's Jacobian is fixed through a solve and its
+/// flows are affine in the potentials, `f(x) = f(x₀) + J (x − x₀)`, so its stamp at the solve's first potentials
+/// `x₀` serves every later Newton iteration and line-search trial: their matrix starts from the linear elements'
+/// summed entries and their flows from one sparse product, and only the nonlinear elements are evaluated again. A
+/// harness of 15,000 elements, a fifth of them nonlinear, took three iterations a step and spent most of its
+/// network time stamping the same lamps and cables.
+struct Linear<S: Scalar> {
+    /// Their summed matrix entries, as [`Lu::values`] stores them.
+    values: Vec<S>,
+    /// Their summed diagonal, each unknown's.
+    diagonal: Vec<S>,
+    /// Their flows into each local node at `x`, and `x`.
+    sums: Vec<S>,
+    x: Vec<S>,
 }
 
 impl<S: Scalar> Component<S> {
@@ -118,6 +136,7 @@ impl<S: Scalar> Component<S> {
             shunts: Vec::new(),
             ports: false,
             residual_here: None,
+            linear: None,
         }
     }
 
@@ -171,6 +190,7 @@ impl<S: Scalar> Component<S> {
     /// Newton's method from the present potentials.
     pub(crate) fn newton(&mut self, around: Around<'_, S>) -> Result<Report, SolveError> {
         self.residual_here = None;
+        self.linear = None;
         let nonlinear = self.elements.iter().any(|&g| around.all.get(g).is_some_and(|e| e.nonlinear()));
         let mut lu = core::mem::replace(&mut self.lu, Lu::symbolic(0, &[]));
         let mut report = Report { unknowns: lu.len(), stored: lu.stored(), ..Report::default() };
@@ -266,36 +286,78 @@ impl<S: Scalar> Component<S> {
         (stamped.0, r)
     }
 
+    /// The linear elements' stamps at the present potentials ([`Linear`]), `lu` left holding them.
+    fn stamp_linear(&self, lu: &mut Lu<S>, around: Around<'_, S>) -> Linear<S> {
+        lu.clear();
+        let mut diagonal = vec![S::ZERO; lu.len()];
+        let mut sums = vec![S::ZERO; self.x.len()];
+        let (mut v, mut f, mut j) = (Vec::new(), Vec::new(), Vec::new());
+        for ((&g, t), slots) in self.elements.iter().zip(&self.terms).zip(&self.slots) {
+            let Some(e) = around.all.get(g).filter(|e| !e.nonlinear()) else { continue };
+            self.evaluate_at(e.as_ref(), around.ctx, t, &mut v, &mut f, &mut j);
+            add_flows(&mut sums, t, &f);
+            let n = t.len();
+            for (r, &row) in t.iter().enumerate().filter(|&(_, &row)| row != 0) {
+                for (c, &col) in t.iter().enumerate() {
+                    let jrc = j.get(r * n + c).copied().unwrap_or(S::ZERO);
+                    if col != 0 {
+                        lu.add_at(slots.get(r * n + c).copied().unwrap_or(usize::MAX), jrc);
+                    }
+                    if col == row
+                        && let Some(d) = diagonal.get_mut(row - 1)
+                    {
+                        *d += jrc;
+                    }
+                }
+            }
+        }
+        Linear { values: lu.values().to_vec(), diagonal, sums, x: self.x.clone() }
+    }
+
     /// Stamps every element's Jacobian at the present potentials into the matrix and returns the right-hand side of
     /// Newton's step, `J Δx = −F(x)`, with the scaled residual there from the same evaluations. In this form a
     /// linear element's stamp is its Jacobian and its flows alone (no `J v` product a matrix entry), and a linear
     /// network's step is an iterative refinement of the last answer. A junction that limited its step adds
-    /// `J (x − v)` for the potentials `v` it was stamped at.
+    /// `J (x − v)` for the potentials `v` it was stamped at. The linear elements are stamped once a solve
+    /// ([`Linear`]).
     fn stamp(&mut self, lu: &mut Lu<S>, around: Around<'_, S>) -> (Vec<S>, f64) {
-        lu.clear();
-        let mut b = vec![S::ZERO; lu.len()];
-        let mut diag = vec![S::ZERO; lu.len()];
-        let mut sums = vec![S::ZERO; self.x.len()];
+        let (linear, kept) = match self.linear.take() {
+            Some(l) => {
+                lu.set_values(&l.values);
+                (l, true)
+            }
+            None => (self.stamp_linear(lu, around), false),
+        };
+        let mut diag = linear.diagonal.clone();
+        let mut sums = linear.sums.clone();
+        if kept {
+            // The linear flows here: those at the first potentials and the change since, `J (x − x₀)`.
+            let moved: Vec<S> = self.x.iter().zip(&linear.x).skip(1).map(|(&x, &x0)| x - x0).collect();
+            let mut change = vec![S::ZERO; lu.len()];
+            lu.multiply(&linear.values, &moved, &mut change);
+            for (s, &d) in sums.iter_mut().skip(1).zip(&change) {
+                *s += d;
+            }
+        }
+        let mut b: Vec<S> = sums.iter().skip(1).map(|&s| S::ZERO - s).collect();
         let (mut v, mut f, mut j, mut before) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let parts =
             self.elements.iter().zip(&self.terms).zip(self.linearised.iter().zip(&mut self.trial)).zip(&self.slots);
         for (((&g, t), (last, trial)), slots) in parts {
-            let Some(e) = around.all.get(g) else { continue };
+            let Some(e) = around.all.get(g).filter(|e| e.nonlinear()) else { continue };
             let n = t.len();
             v.clear();
             v.extend(t.iter().map(|&k| self.x.get(k).copied().unwrap_or(S::ZERO)));
             // A junction that limits its step is stamped where it limited to, and its flows at `x` itself are
             // evaluated again for the residual.
             let mut at_x = false;
-            if e.nonlinear() {
-                if last.len() == n {
-                    before.clear();
-                    before.extend_from_slice(&v);
-                    e.limit(last, &mut v);
-                    at_x = v != before;
-                }
-                trial.clone_from(&v);
+            if last.len() == n {
+                before.clear();
+                before.extend_from_slice(&v);
+                e.limit(last, &mut v);
+                at_x = v != before;
             }
+            trial.clone_from(&v);
             f.clear();
             f.resize(n, S::ZERO);
             j.clear();
@@ -333,6 +395,7 @@ impl<S: Scalar> Component<S> {
                 }
             }
         }
+        self.linear = Some(linear);
         self.shunts.clear();
         let mut residual = 0.0;
         for (i, (d, y)) in self.domains.iter().skip(1).zip(&diag).enumerate() {

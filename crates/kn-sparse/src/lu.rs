@@ -140,6 +140,34 @@ impl<S: Scalar> Lu<S> {
         self.cols.get(s..e)?.binary_search(&c).ok().map(|i| s + i)
     }
 
+    /// The matrix as stamped, in its stored order (for [`Lu::set_values`] and [`Lu::multiply`]).
+    #[must_use]
+    pub fn values(&self) -> &[S] {
+        &self.vals
+    }
+
+    /// Sets the matrix to `values`, as [`Lu::values`] gave them; ignored if their count differs.
+    pub fn set_values(&mut self, values: &[S]) {
+        if values.len() == self.vals.len() {
+            self.vals.copy_from_slice(values);
+        }
+    }
+
+    /// `y = A x` for the matrix whose stored values are `values` (as [`Lu::values`] gives them), `x` and `y` in the
+    /// original order; fill-in entries are zero in a stamped matrix and add nothing.
+    pub fn multiply(&self, values: &[S], x: &[S], y: &mut [S]) {
+        for (k, &i) in self.perm.iter().enumerate() {
+            let (s, e) = self.range(k);
+            let mut acc = S::ZERO;
+            for (&c, &a) in self.cols.get(s..e).unwrap_or(&[]).iter().zip(values.get(s..e).unwrap_or(&[])) {
+                acc += a * self.perm.get(c).and_then(|&j| x.get(j)).copied().unwrap_or(S::ZERO);
+            }
+            if let Some(slot) = y.get_mut(i) {
+                *slot = acc;
+            }
+        }
+    }
+
     /// Adds `v` to the entry stored at `slot` (from [`Lu::slot`]).
     pub fn add_at(&mut self, slot: usize, v: S) {
         if let Some(x) = self.vals.get_mut(slot) {

@@ -134,3 +134,18 @@ fn several_sides_solved_at_once_match_one_solve_each_bit_for_bit() {
         }
     }
 }
+
+#[test]
+fn a_stamped_matrix_multiplies_to_its_hand_values() {
+    // [[4, 1, 0], [1, 3, 1], [0, 1, 2]] (1, 2, 3) = (6, 10, 8); the values survive a factorisation.
+    let mut lu = pattern();
+    stamp(&mut lu, 4.0);
+    lu.factor().unwrap();
+    let values = lu.values().to_vec();
+    let mut y = vec![0.0; 3];
+    lu.multiply(&values, &[1.0, 2.0, 3.0], &mut y);
+    close(&y, &[6.0, 10.0, 8.0]);
+    lu.clear();
+    lu.set_values(&values);
+    assert_eq!(lu.values(), values.as_slice());
+}
