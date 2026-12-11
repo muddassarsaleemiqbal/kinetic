@@ -1,13 +1,13 @@
 //! The carrier's axle lines, as an all-terrain crane's: each wheel on independent double-wishbone suspension (a lower
-//! and an upper arm hinged to the chassis, a knuckle on a ball joint at each arm's outer end), held in line by a tie
-//! rod, and sprung by a hydropneumatic strut from the chassis to its lower arm. The strut is a cylinder whose cap end
-//! feeds a gas accumulator through a damping orifice, its rod end a second, low-charged one (`oil::struts`), as an
+//! and an upper arm hinged to the chassis, a knuckle on a ball joint at each arm's outer end), held in line by a
+//! steering cylinder held at its length, and sprung by a hydropneumatic strut from the chassis to its lower arm. The
+//! strut is a cylinder whose cap end feeds a gas accumulator through a damping orifice, its rod end a second, low-charged one (`oil::struts`), as an
 //! all-terrain crane's suspension is (Liebherr's hydropneumatic axle suspension; the gas spring is the
 //! accumulator's polytropic law, ISO 5596). Set up on its outriggers, the crane lifts its wheels clear and they hang
 //! at their struts' full extension.
 //!
 //! Each wheel station is seven bodies and ten joints, three of them closing loops (the upper ball joint, the strut's
-//! rod and the tie rod's outer ball), all within the station: a light branch of the chassis with blocks of its own.
+//! rod and the steering cylinder's outer ball), all within the station: a light branch of the chassis with blocks of its own.
 
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, JointId, JointKind, Material};
@@ -63,9 +63,11 @@ fn station(rig: &mut Rig<'_>, chassis: BodyId, base: DVec3, side: f64) -> Option
     let centre = p(WHEEL_RADIUS, 1.25);
     let wheel = rig.part(cylinder(WHEEL_RADIUS, WHEEL_WIDTH), Material::RUBBER, centre, along(DVec3::Z))?;
     rig.joint(hinge, knuckle, wheel, centre, DVec3::Z)?;
-    // The tie rod from the chassis to the steering arm: ball joints at both ends.
+    // The steering cylinder from the chassis to the steering arm, held at its length (its valve centred): ball joints
+    // at both ends. An all-terrain crane steers each axle hydraulically; 100 mm across, 31 kg. (A 40 mm tie rod, 4.9
+    // kg, pinned to the carrier's frame passed the core's mass ratio once the frame grew past 49 t, from scale 2.)
     let (inner, outer) = (p(0.6, 0.35) + DVec3::X * 0.3, p(0.6, 0.9) + DVec3::X * 0.3);
-    let rod = rig.part(cylinder(0.02, 0.5), Material::STEEL, (inner + outer) * 0.5, along(out))?;
+    let rod = rig.part(cylinder(0.05, 0.5), Material::STEEL, (inner + outer) * 0.5, along(out))?;
     rig.joint(JointKind::Ball, chassis, rod, inner, out)?;
     rig.joint(JointKind::Ball, rod, knuckle, outer, out)?;
     strut(rig, (chassis, lower), (p(1.25, 0.45), p(0.45, 0.75)))
