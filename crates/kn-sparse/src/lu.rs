@@ -1,10 +1,9 @@
 //! The symbolic and numeric LU factorisation, and the triangular solves.
 
-use std::collections::BTreeSet;
-
 use crate::Scalar;
 
 mod many;
+mod pattern;
 
 /// Why a solve failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,54 +40,28 @@ pub struct Lu<S: Scalar> {
 }
 
 impl<S: Scalar> Lu<S> {
-    /// The symbolic factorisation for `n` unknowns whose matrix has entries at `pairs` (original indices).
+    /// The symbolic factorisation for `n` unknowns whose matrix has entries at `pairs` (original indices), in a
+    /// minimum-degree order.
     pub fn symbolic(n: usize, pairs: &[(usize, usize)]) -> Self {
-        let perm = super::order::minimum_degree(n, pairs);
-        let mut pos = vec![0; n];
-        for (k, &i) in perm.iter().enumerate() {
+        Self::ordered(super::order::minimum_degree(n, pairs), pairs)
+    }
+
+    /// The symbolic factorisation in the caller's elimination `order` (`order[k]` the unknown eliminated `k`-th, a
+    /// permutation of `0..n`), for a matrix with entries at `pairs`. An `order` that is not a permutation is
+    /// replaced by the minimum-degree one.
+    pub fn ordered(order: Vec<usize>, pairs: &[(usize, usize)]) -> Self {
+        let n = order.len();
+        let mut pos = vec![usize::MAX; n];
+        for (k, &i) in order.iter().enumerate() {
             if let Some(p) = pos.get_mut(i) {
                 *p = k;
             }
         }
-        let at = |i: usize| pos.get(i).copied().unwrap_or(0);
-        let mut rows: Vec<BTreeSet<usize>> = (0..n).map(|k| BTreeSet::from([k])).collect();
-        for &(a, b) in pairs {
-            if a < n && b < n {
-                let (ra, rb) = (at(a), at(b));
-                // The pattern is kept symmetric, so the lower part of a row is the upper part of its column.
-                if let Some(r) = rows.get_mut(ra) {
-                    r.insert(rb);
-                }
-                if let Some(r) = rows.get_mut(rb) {
-                    r.insert(ra);
-                }
-            }
+        if pos.contains(&usize::MAX) {
+            return Self::symbolic(n, pairs);
         }
-        for i in 0..n {
-            let mut k = 0;
-            loop {
-                let next = rows.get(i).and_then(|r| r.range(k..i).next().copied());
-                let Some(kk) = next else { break };
-                let upper: Vec<usize> = rows.get(kk).map(|r| r.range(kk + 1..).copied().collect()).unwrap_or_default();
-                if let Some(r) = rows.get_mut(i) {
-                    r.extend(upper);
-                }
-                k = kk + 1;
-            }
-        }
-        let mut row_start = Vec::with_capacity(n + 1);
-        let mut cols = Vec::new();
-        let mut diag = Vec::with_capacity(n);
-        for (k, r) in rows.iter().enumerate() {
-            row_start.push(cols.len());
-            for &c in r {
-                if c == k {
-                    diag.push(cols.len());
-                }
-                cols.push(c);
-            }
-        }
-        row_start.push(cols.len());
+        let perm = order;
+        let (row_start, cols, diag) = pattern::fill(n, pairs, &pos);
         let vals = vec![S::ZERO; cols.len()];
         Self {
             perm,

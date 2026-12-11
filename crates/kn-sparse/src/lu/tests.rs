@@ -149,3 +149,17 @@ fn a_stamped_matrix_multiplies_to_its_hand_values() {
     lu.set_values(&values);
     assert_eq!(lu.values(), values.as_slice());
 }
+
+/// A ring 0–1–2–3–0 eliminated in order: taking out 0 joins its neighbours 1 and 3, the one fill-in (Gaussian
+/// elimination by hand), so the factors hold the 4 diagonals, the 8 entries off it and the fill both ways: 14.
+#[test]
+fn a_rings_factors_hold_its_one_fill_in() {
+    let ring = [(0, 1), (1, 2), (2, 3), (3, 0)];
+    let pairs: Vec<(usize, usize)> = ring.iter().flat_map(|&(a, b)| [(a, a), (a, b), (b, a)]).collect();
+    let lu = Lu::<f64>::ordered(vec![0, 1, 2, 3], &pairs);
+    assert_eq!(lu.stored(), 14);
+    assert!(lu.slot(1, 3).is_some() && lu.slot(3, 1).is_some());
+    // Eliminated 1 first instead, its neighbours 0 and 2 join instead.
+    let other = Lu::<f64>::ordered(vec![1, 0, 2, 3], &pairs);
+    assert!(other.slot(0, 2).is_some() && other.slot(1, 3).is_none());
+}

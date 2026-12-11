@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 /// A fill-reducing elimination order for `n` unknowns whose pattern holds `pairs` (both directions are taken).
 /// Returns `order[k]` = the unknown eliminated `k`-th.
-pub(crate) fn minimum_degree(n: usize, pairs: &[(usize, usize)]) -> Vec<usize> {
+pub fn minimum_degree(n: usize, pairs: &[(usize, usize)]) -> Vec<usize> {
     let mut adj: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); n];
     for &(a, b) in pairs {
         if a != b && a < n && b < n {
