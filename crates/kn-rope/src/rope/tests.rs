@@ -274,3 +274,37 @@ fn a_drum_winding_a_short_span_takes_only_the_rope_it_has() {
     rope.advance(pose(0.01 / 0.37));
     assert!((total(&rope) - before).abs() < 1e-12, "made {} m of rope", total(&rope) - before);
 }
+
+/// The round 9 review, finding 2: a span both its rims slip towards (tight to both) is tied in the solve to the
+/// first rim only, and the second holds for that substep (`kn-constraint`, `block/tie.rs`). So only the first rim
+/// moves rope: the slide the solve left on the shared span is the first rim's. The second read it too, and moved as
+/// much again out of its own slack span, which the solve had held.
+#[test]
+fn a_span_tight_to_both_its_rims_takes_rope_over_the_first_only() {
+    let bar = sheave(0.5, Grip::Slides { friction: 0.2 });
+    let d = desc(Anchor::Point(DVec3::ZERO), vec![(1, bar), (3, bar)], DVec3::ZERO);
+    let pose = |b: usize| match b {
+        0 => Pose::at(DVec3::new(-1.5, -4.0, 0.0)),
+        1 => Pose::at(DVec3::new(-1.0, 0.0, 0.0)),
+        3 => Pose::at(DVec3::new(1.0, 0.0, 0.0)),
+        _ => Pose::at(DVec3::new(1.5, -4.0, 0.0)),
+    };
+    let mut rope = Rope::new(&d, pose);
+    let h = 1.0 / 240.0;
+    for (s, t) in rope.segments.iter_mut().zip([1000.0, 3000.0, 1000.0]) {
+        s.lambda = t * h;
+        s.lambda_step = h;
+    }
+    rope.advance(pose);
+    assert_eq!(rope.nodes.iter().map(|n| n.slip).collect::<Vec<_>>(), vec![0, 1, -1, 0]);
+    let frees: Vec<f64> = rope.segments.iter().map(|s| s.free).collect();
+    if let Some(s) = rope.segments.get_mut(1) {
+        s.slide = 0.002 / h;
+    }
+    rope.advance(pose);
+    let moved = |i: usize| rope.segments.get(i).map_or(0.0, |s| s.free) - frees.get(i).copied().unwrap_or(0.0);
+    assert!((moved(0) + 0.002).abs() < 1e-12, "the first rim's slack span moved {}", moved(0));
+    assert!((moved(1) - 0.002).abs() < 1e-12, "the shared span gained {}", moved(1));
+    assert!(moved(2).abs() < 1e-12, "the held rim's slack span moved {}", moved(2));
+    assert_eq!(rope.nodes.get(2).map(|n| n.slip), Some(0), "the second rim still slips");
+}

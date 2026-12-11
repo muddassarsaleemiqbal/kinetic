@@ -11,6 +11,7 @@
 //!   them is held. Each span's own condition is then left short by the rate the rope slides out of the slack span
 //!   into the tight one, kept on the tight span; here, that much rope is moved between their free lengths.
 //! - It holds again when that rate turns back: the rope has stopped sliding.
+//! - A span both its rims slip towards is tied to the first rim only, and the second holds for that substep.
 
 use crate::desc::Grip;
 use crate::rope::Rope;
@@ -18,6 +19,8 @@ use crate::rope::Rope;
 impl<B: Copy> Rope<B> {
     /// Each rim the rope slides on: its capstan ratio, whether it starts or stops slipping, and the rope that slid.
     pub(crate) fn slip(&mut self) {
+        // The rims' slipping as the solve saw it: a span both its rims slipped towards was tied to the first only.
+        let solved: Vec<i8> = self.nodes.iter().map(|n| n.slip).collect();
         for i in 1..self.nodes.len().saturating_sub(1) {
             let Some(Grip::Slides { friction }) = self.nodes.get(i).map(|n| n.grip) else { continue };
             let (Some(before), Some(after)) = (self.segments.get(i - 1).copied(), self.segments.get(i).copied()) else {
@@ -34,6 +37,10 @@ impl<B: Copy> Rope<B> {
                 } else {
                     0
                 }
+            } else if slip < 0 && solved.get(i - 1).copied() == Some(1) {
+                // Its tight span is the rim before's too, which the solve tied it to instead (`kn-constraint`,
+                // `block/tie.rs`): this rim held for the substep, and the slide on that span is the other's.
+                0
             } else {
                 // The rope slid into the tight span at the rate its tied solve left; it slipped that far. Only a
                 // rope in tension slides against friction: gone slack, it holds where it lies.
