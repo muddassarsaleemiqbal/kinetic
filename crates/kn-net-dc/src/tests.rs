@@ -227,3 +227,43 @@ fn a_string_floating_behind_a_diode_converges_when_a_relay_joins_it() {
         assert!(report.converged, "step {step}: {report:?}");
     }
 }
+
+/// A 55 W, 12 V lamp switched onto a steady 12 V warms as its heat balance says: `C dT/dt = V²/R(T) − K (T⁴ − T₀⁴)`
+/// with `R(T) = R_hot (T / 2700 K)^1.2`, `K = P / (2700⁴ − T₀⁴)` and `C = 4 K 2700³ τ` (module notes), integrated
+/// here independently by classical Runge-Kutta in 0.1 ms steps. Its temperature must follow within 0.5 % through
+/// the switch-on (5, 20 and 50 ms) and settle at the balance, 2,700 K, within 0.1 % after a second.
+#[test]
+fn a_lamp_warms_up_as_its_heat_balance_says() {
+    use kn_net_core::{Ctx, Element};
+    let (volts, power, hot, room, tau, exponent) = (12.0, 55.0, 2700.0, 293.15, 0.05, 1.2);
+    let r_hot = volts * volts / power;
+    let k = power / (hot * hot * hot * hot - room * room * room * room);
+    let c = 4.0 * k * hot * hot * hot * tau;
+    let rate = |t: f64| {
+        let r = r_hot * libm::pow(t / hot, exponent);
+        (volts * volts / r - k * (t * t * t * t - room * room * room * room)) / c
+    };
+    let node = Network::<f64>::default().node(Domain::Electric);
+    let mut lamp = Lamp::new(node, Node::REFERENCE, Volts::new(volts), Watts::new(power));
+    let ctx = Ctx { dt: DT, omega: RadiansPerSecond::new(0.0) };
+    let mut reference = room;
+    let h = 1e-4;
+    let mut time = 0.0;
+    for step in 1..=60 {
+        lamp.commit(&ctx, &[volts, 0.0]);
+        let end = f64::from(step) * DT.value();
+        while time < end - 1e-12 {
+            let dt = (end - time).min(h);
+            let k1 = rate(reference);
+            let k2 = rate(reference + 0.5 * dt * k1);
+            let k3 = rate(reference + 0.5 * dt * k2);
+            let k4 = rate(reference + dt * k3);
+            reference += dt / 6.0 * (k1 + 2.0 * k2 + 2.0 * k3 + k4);
+            time += dt;
+        }
+        let got = lamp.filament().value();
+        let tolerance = if step == 60 { 0.001 } else { 0.005 };
+        assert!(close(got, reference, tolerance), "after {end:.4} s: filament {got} K, its balance {reference} K");
+    }
+    assert!(close(lamp.filament().value(), hot, 0.001));
+}
