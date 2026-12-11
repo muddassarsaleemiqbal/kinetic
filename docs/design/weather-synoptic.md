@@ -25,9 +25,9 @@ cannot execute multi-day player time skips (`PLAN.md` §12.3) instantaneously wi
 | Criterion | Global scalar weather state | Full 3D NWP (primitive-equation CFD) | **Deterministic synoptic features + coarse 2D/3-layer grid** *(chosen)* |
 | --- | --- | --- | --- |
 | Moving fronts & spatial variation across 128 km | None (whole map identical) | Native | **Native:** storms, squall lines, rain shadows and coastal fog banks cross the island over hours |
-| Multi-day / seasonal time skip (`PLAN.md` §12.3) | Trivial | Impossible in < 100 ms (CFL-bound) | **Fast:** 10-minute synoptic sub-steps advance 7 days in `< 4 ms` |
+| Multi-day / seasonal time skip (`PLAN.md` §12.3) | Trivial | Impossible in < 100 ms (CFL-bound) | **Fast, if the grids are not stepped:** the driver advances in 10-minute sub-steps and the grids are integrated in closed form (§5.1); stepping full grids at every sub-step would take 4–11 s a day |
 | Deterministic 72 h forecasts (`§6`) | Only random schedule | Heavy twin run | **Exact:** run the lightweight synoptic propagator ahead from the current state |
-| Real-time CPU cost (M4, 10 threads) | < 1 µs | 30–200 ms/frame | **`< 0.08 ms` at 1 Hz** (`< 0.002 ms/frame` amortised) |
+| Real-time CPU cost (M4, 10 threads) | < 1 µs | 30–200 ms/frame | **13–39 ms of work a second for the 256² grid** (estimate, §6.2), spread over 240 steps: 0.09–0.25 ms wall a frame with the radiation and surface grids |
 | RAM footprint (128 × 128 km) | < 1 KB | 200–800 MB | **`2.5 MB`** ($256 \times 256$ coarse grid + synoptic state) |
 
 **Decision:** A two-level regional model driven purely from `(world_seed, sim_clock_s)`:
@@ -235,12 +235,19 @@ When the player sleeps 8 hours, waits for a storm to pass, or fast-forwards days
 - `kn-weather-synoptic` **never** steps at 240 Hz; it advances the synoptic driver in exact deterministic
   `Δt_skip_sub = 600 s` (10-minute) sub-steps (the same sub-step used in normal play, accumulating exact fractional
   remainder so a 24-hour skip produces the **exact same synoptic state** as 24 hours of real-time simulation!).
-- At each 10-minute sub-step, coarse totals (accumulated rainfall, snowfall, freeze-thaw crossings, mean solar energy,
-  evaporation) are integrated and handed in one batch to `kn-weather-surface`, `kn-terrain` (for moisture, frost depth,
-  snowpack and slow shallow-rut healing per `terrain.md` §10.2 Q5), `kn-water-surface` (river stage & tides), and
-  `kn-storage` (`machines-storage.md` §5.3).
-- **Performance:** A 24-hour skip (`144` sub-steps) updates the synoptic driver + 2D grid summaries in **`< 0.8 ms`**; a
-  full 30-day seasonal skip takes **`< 15 ms`** (zero visible stutter).
+- **The full grids are not evaluated at each sub-step** (pre-validation 2026-12-12). Only the synoptic driver (about
+  4 KB) advances at 10-minute sub-steps. The per-cell totals (accumulated rainfall, snowfall, freeze–thaw crossings,
+  mean solar energy, evaporation) accumulate in **closed form along each system's track**, or on a 64 × 64 skip grid at
+  1-hour sub-steps; the full grids are evaluated once at the end; fine-grained state is evaluated only where something
+  the player owns or uses lies (sites, roads in use, catchments). The totals are handed in one batch to
+  `kn-weather-surface`, `kn-terrain` (for moisture, frost depth, snowpack and slow shallow-rut healing per `terrain.md`
+  §10.2 Q5), `kn-water-surface` (river stage & tides; no new creeks are carved during a skip, the parent's default for
+  the owner to confirm, `air-water-hydro.md` §2.4), and `kn-storage` (`machines-storage.md` §5.3).
+- **Performance:** with full grids at every sub-step a 24-hour skip would be 144 × 26–78 ms = **4–11 s** (the first
+  claim, under 0.8 ms, was off by about 10⁴), and a year 30–90 minutes. With the method above the target is a 24 h
+  skip in under 50 ms (WTH-19); measure it.
+- **Equivalence with real-time play** (WTH-06) then holds for the driver exactly and for the integrated totals within
+  the closed-form integration's stated tolerance, not to the grid's last bit.
 
 ### 5.2 Deterministic forecast generator (72-hour rolling outlook)
 
@@ -304,12 +311,15 @@ pub struct WeatherSample {
 | Component | Update cadence | Cost (M4, 10 threads) | RAM |
 | --- | --- | --- | --- |
 | `SynopticDriver` (12 systems + fronts + season) | `1/60 Hz` (every 14,400 steps) | `< 0.005 ms` | `4 KB` |
-| $256 \times 256$ `SynopticCell` grid + orographic pass | `1 Hz` (every 240 steps, parallel chunks) | **`~0.06 ms`** (0.001 ms/frame amortised) | `2.0 MB` |
+| $256 \times 256$ `SynopticCell` grid + orographic pass | `1 Hz` of simulated time, **spread over the 240 steps** in a fixed row schedule (1/240 of the rows a step) | **13–39 ms of work a second** (estimate: 200–600 ns a cell for 12 Gaussian systems, 2–24 front `tanh`, Magnus, Bolton and Koschmieder); the first `~0.06 ms` was about 1 ns a cell, not possible with these transcendentals | `2.0 MB` |
 | Static climate/terrain elevation-slope cache ($256 \times 256$) | Baked once at map load | `0 ms` runtime | `0.5 MB` |
 | Bilinear `sample_weather(x, y, z)` | `240 Hz` / `60 Hz` / `1 Hz` (read-only) | `~35 ns` scalar | `0 B` heap |
 | 72-hour forecast station evaluator (16 stations) | `1/3600 Hz` or UI demand | `< 0.25 ms` | `16 KB` |
 
 Total `kn-weather-synoptic` RAM: **`≤ 2.6 MB`** (for 128 km or 512 km).
+
+The `sample_weather` figure (~35 ns) is a bilinear read and stands. Caching each system's contribution and updating only
+cells where it changed by more than a tolerance would cut the tick further (pre-validation 2026-12-12).
 
 ---
 
@@ -326,7 +336,8 @@ All six cases run in **CI** (`< 30 ms` total):
 | **WTH-03** | **Koschmieder visibility in rain & fog** | (a) Rain $R = 2.5, 10, 50\text{ mm/h}$; (b) Fog $W_{\text{fog}} = 0.15\text{ g/m}^3$ | (a) $V = 4\,612\text{ m},\; 1\,926\text{ m},\; 699\text{ m}$ (Marshall–Palmer); (b) $\beta_{\text{fog}} = 0.0272\text{ m}^{-1} \Rightarrow V = 110.1\text{ m}$ | WMO No. 8; Marshall & Palmer (1948); Kunkel (1984) | `≤ 0.5%` |
 | **WTH-04** | **Precipitation phase discrimination** | Sweep surface $T_s \in [-8, +6]\,^\circ\text{C}$ with (a) standard $-6.5\text{ K/km}$ lapse, (b) warm nose $+3\,^\circ\text{C}$ at $800\text{ m}$ over $-2\,^\circ\text{C}$ surface | (a) Clean transition `DrySnow` → `WetSnow` → `Rain`; (b) Warm nose over sub-zero surface classifies `FreezingRain` (shallow cold layer) and `Sleet` (deep cold layer) | Bourgouin (2000) | Exact phase regimes |
 | **WTH-05** | **Orographic uplift & rain shadow** | Moist onshore wind $12\text{ m/s}$ ($\text{RH} = 85\,\%$) crossing a symmetric $1\,200\text{ m}$ ridge | Windward precipitation exceeds flat-coast baseline by $\ge 2.0\times$; leeward valley precipitation drops $< 0.5\times$ with föhn warming $\Delta T > 1.5\text{ K}$ | Smith & Barstad (2004); Roe (2005) | Physical ratios & sign |
-| **WTH-06** | **Time-skip & seed determinism** | Advance 24 h in (a) real-time 1 Hz ticks vs (b) single 24 h time skip; run at 1 thread and 10 threads | Synoptic grid state hash matches **bit-identically** between 1 and 10 threads, and within `< 1e-6` between continuous ticks and 10-minute time-skip sub-steps | `PLAN.md` §17.4 | `0` bit diff threads; `≤ 1e-6` skip |
+| **WTH-06** | **Time-skip & seed determinism** | Advance 24 h in (a) real-time 1 Hz ticks vs (b) single 24 h time skip; run at 1 thread and 10 threads | Synoptic grid state hash matches **bit-identically** between 1 and 10 threads, and within `< 1e-6` between continuous ticks and 10-minute time-skip sub-steps | `PLAN.md` §17.4 | `0` bit diff threads; driver bit-identical between ticks and skip; integrated totals within the stated closed-form tolerance |
+| **WTH-19** | **Spread tick and skip cost** | The 1 Hz tick spread over 240 steps; a 24 h skip | No step over 0.1 ms of weather work; a 24 h skip under 50 ms | Budget | measured |
 
 ### 7.2 Edge cases
 
@@ -364,3 +375,15 @@ All six cases run in **CI** (`< 30 ms` total):
 - Stull, R. B. (2017). *Practical Meteorology: An Algebra-based Survey of Atmospheric Science*. Univ. of British Columbia. ISBN `978-0-88865-283-6`.
 - Wallace, J. M., & Hobbs, P. V. (2006). *Atmospheric Science: An Introductory Survey* (2nd ed.). Academic Press. ISBN `978-0-12-732951-2`.
 - WMO (2021). *Guide to Instruments and Methods of Observation (WMO-No. 8)*, Vol. I — Measurement of Meteorological Variables. World Meteorological Organization.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, correction 22). Costs are that report's
+estimates from operation counts; none is measured in the real core.
+- §1, §6.2: the 256² grid tick is 13–39 ms of work a second (with radiation and surface grids 26–78 ms), spread over
+  240 steps in a fixed row schedule; the first 0.06 ms was about 200× low.
+- §5.1: time skips advance only the driver, with closed-form per-cell integrals and full grids at the end; the first
+  skip figures were off by about 10⁴; skips carve no new creeks (parent's default, owner to confirm).
+- §7.1: WTH-06 restated for integrated totals; WTH-19 added.
