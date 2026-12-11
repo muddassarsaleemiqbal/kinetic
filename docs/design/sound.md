@@ -294,6 +294,11 @@ Sound is not part of the simulation core (`PLAN.md` §17.6) and starts after the
 
 ### 9.2 Owner decisions
 
+Questions 4 to 8 are small and are taken as recommended until the owner says otherwise (generic birds first; real
+loudness fatigue tamed by ear comfort, no tinnitus; no `unsafe` macOS audio crate now; no human voices until gameplay
+asks; captions offered in the first-run setup). Questions 1 to 3 are asked of the owner. The original list follows.
+
+
 1. **How loud and harsh are machines by default?** Real relative levels (a large diesel at 1 m is above 100 dB(A); an
    open tractor cab is near 90 dB(A)) mapped through an adaptive loudness window, with an "ear comfort" setting that
    narrows the range. *Recommendation:* real relative levels with ear comfort **on** by default, so the genset feels
