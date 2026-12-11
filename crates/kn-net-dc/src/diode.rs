@@ -81,12 +81,18 @@ impl Diode {
         if new <= critical || (new - old).abs() <= 2.0 * vt {
             return new;
         }
-        if old > 0.0 {
+        let limited = if old > 0.0 {
             let arg = 1.0 + (new - old) / vt;
             if arg > 0.0 { old + vt * libm::log(arg) } else { critical }
         } else {
             vt * libm::log(new / vt)
-        }
+        };
+        // A junction coming on from below the critical voltage goes at least to it, as SPICE starts every junction
+        // there (`vcrit`, its MODEINITJCT state; Nagel 1975, section 4.4): its current there is only `n V_T / √2`,
+        // where the exponential first turns steep, so the step cannot overshoot. From off, the logarithm alone
+        // climbs about 0.2 V an iteration, and a lamp behind a rectifier took four iterations to reach 0.8 V each
+        // time its switch closed.
+        if old < critical { kn_math::det::max(limited, critical) } else { limited }
     }
 
     /// The current, anode to cathode, at the last commit.
@@ -108,6 +114,10 @@ impl Element<f64> for Diode {
     }
 
     fn nonlinear(&self) -> bool {
+        true
+    }
+
+    fn limit_damps(&self) -> bool {
         true
     }
 

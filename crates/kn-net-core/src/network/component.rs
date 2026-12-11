@@ -21,6 +21,10 @@ use kn_sparse::{Lu, SolveError};
 /// own conductance stays six orders above it, and lets through at most a ten-billionth of the node's current.
 const SHUNT_PER_DIAGONAL: f64 = 1e-10;
 
+/// Iterations in which a step a junction limited is taken whole ([`Element::limit_damps`]); after them the line
+/// search guards it as any other, so two junctions that would hand a step back and forth cannot cycle for good.
+const WHOLE_LIMITED_STEPS: u32 = 10;
+
 /// Step fractions tried by the line search.
 const FRACTIONS: [f64; 6] = [1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125];
 
@@ -69,6 +73,8 @@ pub(crate) struct Component<S: Scalar> {
     /// Whether `linear` holds this solve's linear stamps.
     linear_kept: bool,
     cached: bool,
+    /// Whether a junction whose limit is its damping limited its step at the last stamp ([`Element::limit_damps`]).
+    limited: bool,
     /// Buffers reused by every stamp and iteration, so a solve allocates nothing after its first.
     work: Work<S>,
 }
@@ -177,6 +183,7 @@ impl<S: Scalar> Component<S> {
             linear: Linear::default(),
             linear_kept: false,
             cached: false,
+            limited: false,
             work: Work::default(),
         }
     }
@@ -255,7 +262,7 @@ impl<S: Scalar> Component<S> {
         for it in 1..=around.max_iterations {
             report.iterations = it;
             let mut step = core::mem::take(&mut self.work.step);
-            let r = self.evaluate(lu, last, around, &mut step);
+            let r = self.evaluate(lu, last, it, around, &mut step);
             report.residual = r;
             let factored = lu.factor();
             if let Err(e) = factored {
@@ -302,17 +309,18 @@ impl<S: Scalar> Component<S> {
     /// Each trial limits its junctions from the last point taken (see `trial`): when each trial limited from the one
     /// before, a junction floating behind a relay just closed, limited at its first stamp to near its answer, was
     /// walked up by the trials to 1.4 V, and two points followed each other for all 40 iterations (issue #45).
-    fn evaluate(&mut self, lu: &mut Lu<S>, last: Option<f64>, around: Around<'_, S>, b: &mut Vec<S>) -> f64 {
+    fn evaluate(&mut self, lu: &mut Lu<S>, last: Option<f64>, it: u32, around: Around<'_, S>, b: &mut Vec<S>) -> f64 {
         let mut r = self.stamp(lu, around, true, b);
         let Some(r0) = last else {
             core::mem::swap(&mut self.linearised, &mut self.trial);
             return r;
         };
         // A step that leaves every node within tolerance is taken whole: at a residual of rounding size the search
-        // would otherwise halve the step on a floating node (behind a switch just opened) until it ran out.
+        // would otherwise halve the step on a floating node (behind a switch just opened) until it ran out. So is a
+        // step a junction limited ([`Element::limit_damps`]).
         let (from, step) = (core::mem::take(&mut self.work.from), core::mem::take(&mut self.work.last_step));
         for &a in FRACTIONS.iter().skip(1) {
-            if r < r0 || r <= 1.0 || !r0.is_finite() {
+            if r < r0 || r <= 1.0 || !r0.is_finite() || (self.limited && it <= WHOLE_LIMITED_STEPS) {
                 break;
             }
             for ((xi, &x0), &s) in self.x.iter_mut().skip(1).zip(from.iter().skip(1)).zip(&step) {
@@ -390,6 +398,7 @@ impl<S: Scalar> Component<S> {
         }
         b.clear();
         b.extend(w.sums.iter().skip(1).map(|&s| S::ZERO - s));
+        self.limited = false;
         let parts =
             self.elements.iter().zip(&self.terms).zip(self.linearised.iter().zip(&mut self.trial)).zip(&self.slots);
         for (((&g, t), (last, trial)), slots) in parts {
@@ -405,6 +414,7 @@ impl<S: Scalar> Component<S> {
                 w.before.extend_from_slice(&w.v);
                 e.limit(last, &mut w.v);
                 at_x = w.v != w.before;
+                self.limited |= at_x && e.limit_damps();
             }
             trial.clone_from(&w.v);
             zeroed(&mut w.f, n);

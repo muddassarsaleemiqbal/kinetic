@@ -159,6 +159,15 @@ pub trait Element<S: Scalar>: Any + Send + Sync {
         let _ = (prev, v);
     }
 
+    /// Whether its [`Element::limit`] is a junction's own damping, as SPICE's is: a Newton step it limited is then
+    /// taken whole, with no line search. The residual at the unlimited potentials reads the exponential where the
+    /// junction was not let go, so a line search on it backed a lamp's rectifier off to a thirty-second of each
+    /// step and took ten iterations a switching. A limit made to work with the line search (a valve's knee) says
+    /// no, the default.
+    fn limit_damps(&self) -> bool {
+        false
+    }
+
     /// Advances its stored state to the end of the step, at the step's final potentials.
     fn commit(&mut self, ctx: &Ctx, v: &[S]) {
         let _ = (ctx, v);

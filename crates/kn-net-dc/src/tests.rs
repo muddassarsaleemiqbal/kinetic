@@ -196,6 +196,39 @@ fn a_switched_diode_and_lamp_converge_every_step() {
     }
 }
 
+/// A lamp behind a rectifier, its switch closed: the diode comes on from off. Climbing by `pnjlim`'s logarithm alone
+/// it rose about 0.2 V an iteration, and a line search on the residual at the unlimited potentials (where the
+/// junction sits volts up its tangent) backed each step off to a thirty-second: 10 or 11 iterations each time such a
+/// switch closed in scene C's harness (core stress gate, round 6). A junction coming on now goes to its critical
+/// voltage, and a step it limited is taken whole, as SPICE does (Nagel 1975, section 4.4): each closing converges
+/// within 6 iterations, with the diode at its 0.8 V to 1.0 V forward drop.
+#[test]
+fn a_rectifier_switched_on_converges_in_a_few_iterations() {
+    let dt = Seconds::new(1.0 / 240.0);
+    let mut net = Network::<f64>::default();
+    let [pos, f, s, m, d] = [(); 5].map(|()| net.node(Domain::Electric));
+    net.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(0.004), Coulombs::from_amp_hours(200.0)));
+    net.add(Fuse::blade(pos, f, Amps::new(10.0)));
+    let switch = net.add(Switch::new(f, s));
+    net.add(Resistor::new(s, m, Ohms::new(0.05)));
+    let diode = net.add(Diode::rectifier(m, d));
+    net.add(Lamp::new(d, Node::REFERENCE, Volts::new(12.0), Watts::new(21.0)));
+    let mut closings = Vec::new();
+    for n in 0..24 {
+        if n % 4 == 0 {
+            let sw = net.get_mut(switch).unwrap();
+            sw.closed = !sw.closed;
+        }
+        let r = net.step(dt).unwrap();
+        if n % 8 == 0 {
+            closings.push(r.iterations);
+            let drop = net.get(diode).unwrap().voltage().value();
+            assert!(r.converged && (0.8..1.0).contains(&drop), "step {n}: {r:?}, the diode drops {drop} V");
+        }
+    }
+    assert!(closings.iter().all(|&i| i <= 6), "iterations at each closing: {closings:?}");
+}
+
 /// Issue #45, reduced from fuzz seed 100666 to its 13 elements. A loop of 26 cells through a lamp and the coil of
 /// a relay pulls the relay in on the third step; its contact joins a floating node to a string of 47 cells that hangs,
 /// floating, from a string of 23 cells through a rectifier. When the contact closes the string's diode must come
