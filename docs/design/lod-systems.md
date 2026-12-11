@@ -46,8 +46,10 @@ fluid volume, wear and damage history:
 - **LOD0 → LOD1:** Simply switches off the crank-angle pulse kernel (`crank_pulses = false`). Mean torque $\bar{\tau}$,
   air mass flow $\dot{m}_a$, turbocharger shaft speed $\omega_{\text{tc}}$, boost pressure $p_2$, equivalence ratio
   $\lambda$, Hiroyasu soot $\dot{m}_{\text{soot}}$, Woschni heat rejection $\dot{Q}_{\text{wall}}$, fuel burn
-  $\dot{m}_f$, and ISO 8528-5 governor state remain **100% identical**! CPU cost drops from `1.2 µs` to `0.45 µs`
-  per step (and runs at `60 Hz` instead of `240 Hz` = **`~10×` cheaper**).
+  $\dot{m}_f$, and ISO 8528-5 governor state remain **100% identical**! The engine model's own arithmetic drops from
+  about `1.2 µs` to `0.45 µs` a step, but the engine model is under 10 % of a machine's cost (pre-validation
+  2026-12-12): LOD1's real saving is the networks' slow clock, the locked idle shafts and the `60 Hz` tick, about
+  **40 % of full detail** (the per-tier table below), not "`~10×` cheaper".
 - **LOD1 → LOD2:** Evaluates the engine's **auto-compiled 2D quasi-steady table** $\mathcal{M}(\omega_e, u_{\text{fuel}},
   T_{\text{cool}}, p_{\text{amb}}) \to (\bar{\tau}, \dot{m}_f, \dot{Q}_{\text{cool}}, \dot{m}_{\text{soot}})$
   generated deterministically at vehicle load time by sweeping the engine's *own* MVEM kernel across an $8 \times 8$
@@ -59,6 +61,30 @@ fluid volume, wear and damage history:
   $\omega_{\text{tc}}$ directly from the steady equilibrium at $(\omega_e, u_{\text{fuel}})$, and seeds crank angle
   $\theta_c = (\theta_{c,0} + \int \omega_e dt) \bmod 4\pi$ continuously — zero torque bump, zero stall, zero fake
   cold-start!
+
+**Whole-machine cost per tier** (pre-validation 2026-12-12; `prevalidate-machines.md` §1.3–1.5, correction 19). An
+item's cost is its engine, shaft links, driveline rows, network ports and engine networks (fuel, gas path, coolant,
+oil, heat: about 70 elements), not its engine model. In µs of P-core work averaged per 240 Hz step, one substep,
+estimates priced against the core's measured link, row, port and element costs, none measured in the real core:
+
+| Item | LOD0, networks at 240 Hz | LOD0, slow networks at 60 Hz | LOD1 (about 40 % of the slow-network LOD0) | LOD2 |
+| --- | ---: | ---: | ---: | --- |
+| Pickup (14 DOFs, 18 rows) | 41–115 | 35–101 | about 14–40 | from the bench |
+| 5-axle crane (30 DOFs, 36 rows) | 117–339 | 109–321 | about 44–128 | from the bench |
+| Crawler excavator (10 DOFs) | 36–91 | 28–74 | about 11–30 | from the bench |
+| 250 kVA genset (3 DOFs) | 20–46 | 14–32 | about 6–13 | from the bench |
+| An engine on a stand | 30–60 | — | 3–6 (pure MVEM, networks on the slow clock) | from the bench |
+
+- The engine model is under 10 % of each figure; shaft links (0.78–1.7 µs a link) and driveline rows dominate, and a
+  driveline's rows join every suspension corner they reach into one exact block, which is why the crane's row cost is
+  wide.
+- LOD2 (compiled map, lumped driveline) has no per-item estimate in the research; `lod.md` §2's `0.025–0.10 × LOD0`
+  stands until the bench prices it.
+- These are machine figures only; shaft DOFs and rows land in the physics row of `consistency.md` §3.1 and engine
+  networks in the networks row. The work units are calibrated from the bench's busy time (`lod.md` §3.3), never from
+  this table.
+- At LOD1 a genset's load-step dip is about 0.3 percentage points deeper than at 240 Hz, so an instrumented set stays
+  at LOD0 (`INSTRUMENT_ATTACHED`), and acceptance tests never sit on an ISO 8528-5 class boundary.
 
 ### 2.2 Aerodynamics & hydrodynamics: auto-compiled 6-DOF polars (`air-water*.md`)
 
@@ -264,3 +290,8 @@ damage rate removed as wear on a timer, with damage accrued from the reduced mod
 modal amplification, and the 6–11× quasi-static under-count stated (§1, §2.3); far vehicles get one lumped Bekker
 sample per wheel on the macro soil state (§1); LOD3 path-holding only for vehicles with an active driver on that route
 (§3); the person's LOD2 is a dynamic capsule driven by its own gait force (§1, §2.4).
+
+Cross-cutting follow-up (2026-12-12): the engine's LOD1 saving restated (the MVEM's 1.2 → 0.45 µs is under 10 % of a
+machine's cost; LOD1 is about 40 % of full detail) and a whole-machine cost table per tier added, with links, rows,
+ports and networks included (§2.1; `prevalidate-machines.md` correction 19). Terrain correction 15 (far vehicles on
+the macro soil state) was already applied above.

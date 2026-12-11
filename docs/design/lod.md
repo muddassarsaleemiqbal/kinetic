@@ -157,8 +157,11 @@ not detected at load: a save moved to another Mac keeps its cap unless the playe
 C, D and E's networks, the people, terrain) are subtracted first.
 
 1. Every entity carries a static cost estimate for each tier, from its own parts, priced in calibrated work units per
-   part kind (links, loops, network nodes, frame nodes, tyres, engines); the earlier hand constants are dropped (the
-   tyres pre-validation found a tyre costs about a link). The bench calibrates the prices from busy time.
+   part kind (links, loops, network nodes, frame nodes, tyres, engines); the earlier hand constants are dropped. They
+   weighted a tyre at 8 against a link's 12, but a tyre with its rows costs about as much as a link (about 2–3 µs a
+   step against a body's 2.8 µs; `prevalidate-tyres-tracks.md` correction 25), so a tyre's starting weight is about
+   **one link (12, not 8)** until the bench calibrates every price from busy time. A machine's price counts its links,
+   rows, ports and engine networks, not its engine model alone (`lod-systems.md` §2.1).
 2. Each `60 Hz` evaluation sorts unpinned entities deterministically by `(priority_q, entity_id)` (tie-breaking strictly
    on monotonic `SimEntityId`).
 3. **Nominal distance/angular bands** propose each entity's ideal tier $L_{\text{ideal}}(e)$:
@@ -569,3 +572,7 @@ error (§3.3, §3.4); parallel take-ups, oversized take-ups in empty frames, urg
 rules (§4.1); the L1–L5 "Total Sim" figures marked as without basis and the B/F fleet gate defined (§5.2, §5.4); the
 LOD0 guarantee restated (§8.3). LOD-03's stated ride-amplitude loss is in the accuracy table. All figures are estimates;
 B and F meet their budgets only on the CP-1 core.
+
+Cross-cutting follow-up (2026-12-12): a tyre's starting work-unit weight is about one link, 12 not 8
+(`prevalidate-tyres-tracks.md` correction 25), and a machine's price counts its links, rows, ports and networks
+(§3.3; `prevalidate-machines.md` correction 19).
