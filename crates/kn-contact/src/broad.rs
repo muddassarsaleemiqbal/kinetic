@@ -319,9 +319,15 @@ impl Broad {
         }
     }
 
-    /// Candidate pairs (lower body first), sorted: their bounds overlap, at least one side is awake (as `now`
-    /// says), and no joint joins them (`jointed`) and they are not told to ignore each other (`ignored`), both
-    /// sorted, and they are not in the same collision group (`groups`, by body; 0 is no group).
+    /// Candidate pairs (lower body first), sorted: their bounds overlap, at least one side is a tree's link, awake
+    /// or asleep (as `now` says), and no joint joins them (`jointed`) and they are not told to ignore each other
+    /// (`ignored`), both sorted, and they are not in the same collision group (`groups`, by body; 0 is no group).
+    ///
+    /// A sleeping body keeps its pairs with the ground and with other sleepers, as Box2D keeps a sleeping island's
+    /// contacts (Catto, Box2D v3, solver sets): unmoved, the narrow phase keeps their points and impulses, and no
+    /// solver reads a pair with no awake side. Paired only with awake bodies, a body woken had no contacts in the
+    /// step it woke and fell freely for it, `g h` into the ground; found again only once woken, a sleeping
+    /// neighbour was solved against as a wall (issue #69).
     #[must_use]
     pub fn pairs(
         &self,
@@ -331,14 +337,14 @@ impl Broad {
         groups: &[u32],
     ) -> Vec<(usize, usize)> {
         let tight = |x: usize| self.tight.get(x).copied().flatten();
-        let awake_body = |x: usize| now.get(x).copied().unwrap_or_default().awake;
+        let tree_body = |x: usize| now.get(x).copied().unwrap_or_default().tree.is_some();
         let group = |x: usize| groups.get(x).copied().unwrap_or(0);
         self.pairs
             .par_iter()
             .with_min_len(CHUNK)
             .filter(|&&(a, b)| {
                 tight(a).zip(tight(b)).is_some_and(|(ta, tb)| ta.overlaps(&tb))
-                    && (awake_body(a) || awake_body(b))
+                    && (tree_body(a) || tree_body(b))
                     && jointed.binary_search(&(a, b)).is_err()
                     && ignored.binary_search(&(a, b)).is_err()
                     && (group(a) == 0 || group(a) != group(b))

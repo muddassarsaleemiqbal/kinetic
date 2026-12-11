@@ -8,7 +8,7 @@ use kn_body::profile::phase;
 use super::World;
 
 impl World {
-    /// Candidate pairs (lower body first), sorted: their bounds overlap, at least one side is awake, no joint joins
+    /// Candidate pairs (lower body first), sorted: their bounds overlap, at least one side is a link, no joint joins
     /// them, they are not welded to each other through other links, and they are not told to ignore each other.
     pub(crate) fn broad_phase(&mut self) -> Vec<(usize, usize)> {
         let mut broad = core::mem::take(&mut self.broad);
