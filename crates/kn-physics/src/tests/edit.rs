@@ -90,3 +90,56 @@ fn the_loads_on_a_resting_body_add_up_to_its_weight() {
         assert!((up - weight).abs() < 0.005 * weight, "{} loads hold {up} N against {weight} N", loads.len());
     }
 }
+
+/// Two blocks joined by a ball joint fall freely: the joint carries nothing.
+#[test]
+fn a_joint_between_two_falling_blocks_carries_nothing() {
+    let mut w = World::new(Settings::default());
+    let cube = Shape::cuboid(DVec3::splat(0.25));
+    let a = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(0.0, 50.0, 0.0))));
+    let b = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(0.6, 50.0, 0.0))));
+    let mut hinge = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::X * 0.3, DVec3::X * -0.3, DVec3::Z);
+    hinge.frame_parent = kn_math::DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+    hinge.frame_child = hinge.frame_parent;
+    let joint = w.add_joint(a, b, &hinge).unwrap();
+    let weight = MassProperties::of(&cube, &Material::STEEL).mass.value() * Settings::default().gravity.length();
+    for n in 0..30 {
+        w.step();
+        let load = w.joint_load(joint).unwrap();
+        assert!(load.force.length() < 1e-6 * weight && load.moment.length() < 1e-6 * weight, "step {n}: {load:?}");
+    }
+}
+
+/// A cart, a chassis on four wheels hinged at its corners, resting on the ground: its hinges together hold up the
+/// chassis's weight, as the loads read on the chassis do (statics; how four supports under a rigid chassis share it
+/// is indeterminate, and friction under the wheels leaves the axles a preload).
+#[test]
+fn a_carts_wheel_hinges_hold_up_its_chassis() {
+    let mut w = World::new(Settings::default());
+    ground(&mut w);
+    let chassis_shape = Shape::cuboid(DVec3::new(1.5, 0.1, 0.7));
+    let chassis = w.add_body(&BodyDesc::dynamic(chassis_shape, Material::STEEL, Pose::at(DVec3::Y * 0.5)));
+    let along_z = kn_math::DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+    let wheel = Shape::Cylinder { half_length: kn_units::Meters::new(0.1), radius: kn_units::Meters::new(0.4) };
+    let mut hinges = Vec::new();
+    for (x, z) in [(1.2, 0.85), (1.2, -0.85), (-1.2, 0.85), (-1.2, -0.85)] {
+        let at = DVec3::new(x, 0.4, z);
+        let id = w.add_body(&BodyDesc::dynamic(wheel, Material::STEEL, Pose::new(at, along_z)));
+        let mut hinge = JointDesc::new(JointKind::Hinge { limits: None }, at - DVec3::Y * 0.5, DVec3::ZERO, DVec3::X);
+        hinge.frame_parent = along_z;
+        hinges.push(w.add_joint(chassis, id, &hinge).unwrap());
+    }
+    for _ in 0..60 {
+        w.step();
+    }
+    let weight =
+        MassProperties::of(&chassis_shape, &Material::STEEL).mass.value() * Settings::default().gravity.length();
+    // Each hinge's load is the one it puts into its wheel: the chassis pushing it down.
+    let held: f64 =
+        hinges.iter().map(|&h| -(w.joint_frame(h).unwrap().rotation * w.joint_load(h).unwrap().force).y).sum();
+    assert!((held - weight).abs() < 0.001 * weight, "the hinges hold {held} N against {weight} N");
+    let mut loads: Vec<BodyLoad> = Vec::new();
+    w.body_loads(chassis, &mut loads);
+    let up: f64 = loads.iter().map(|l| l.force.y).sum();
+    assert!((up - weight).abs() < 0.001 * weight, "{} loads hold {up} N against {weight} N", loads.len());
+}
