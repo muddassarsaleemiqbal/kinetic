@@ -15,28 +15,32 @@ The steps, in full:
 
 ## 1. Milestones, in a minute
 
-**Assumption for the calendar:** one implementation agent through Phase 3, as `PLAN.md` §13.1 requires, working about
-one **agent-day** per calendar day (sessions around the clock, sharing the owner's Mac under the job cap with one heavy
-build at a time). From Phase 4, two agents in separate areas, giving about 1.6 times that pace. The first two days of
-the rebuild delivered Phase 0, 1a, 1b and four gate rounds: writing code is fast; proving it (budgets, zero bugs, labs
-played clean) is what takes the time, and the estimates weight that. The owner's review time is not counted.
+**The calendar, corrected (owner, 2026-12-11: "agents work really fast").** The first edition assumed one agent-day of
+work per calendar day, a human pace. Measured pace is far higher: the first game (19 days, 21 November to 10 December
+2026) reached 1,541 commits and about 558,000 lines of Rust; the rebuild's first 36 hours delivered Phase 0, 1a, 1b,
+five stress rounds and seventeen designs (192 commits, 33,000 lines of Rust, 27,500 lines of design). A stress round
+takes three to six hours. So the **agent-days in the phase files are relative sizes**, not calendar days: one agent-day
+there is roughly one to two hours of real agent time.
 
-**Read the ranges honestly.** The early end assumes the physics gate closes quickly and every design's estimate holds.
-Most designs' own estimates are optimistic (each step's notes say where), so **plan by the late end**.
+What does not speed up with typing: the hard problems (physics throughput, the rope over a sheave, GI on Metal, the Luau
+heap serialiser), the quality bar (budgets met, zero open issues, labs played clean), the owner's sign-offs, and the
+Mac's capacity (16 GB, one heavy build at a time). The calendar below weights those. It assumes agents working around the
+clock, one building agent in the core, a second from Phase 2 (PLAN §25), and design or content agents alongside.
 
-| Milestone | What the owner can play | Agent-days | Calendar (from 2026-12-11) | Gate criteria |
+| Milestone | What the owner can play | Relative size (agent-days) | Calendar (from 2026-12-11) | Gate criteria |
 | --- | --- | ---: | --- | --- |
-| **Phase 1: the core** | the stress lab, then a lab per system: terrain, traction, machines, air and water, damage, weather, the person, LOD | 105–215 | done between **April and July 2027** | every monster scene of every design within budget at ×1 and linear to ×8; G1 shared frame ≤ 8 / 12 ms; save and restore and 1-versus-10-thread hashes identical; 4-hour soaks; zero open issues; every lab played clean; fidelity contract signed |
-| **Phase 2: catalogue and builder** | the builder, parts lab, body lab, render lab; build the pickup by hand | 100–180 | **July 2027 to January 2028** | 178 families through the validator; B1–B7 within budget (the 100,000-part vehicle loads in ≤ 8 s); BS-02, BS-07, BS-10, BS-11 signed off (engine checkpoint 2) |
-| **Phase 3: the Pickup slice** | a new game: the Pickup on a 16 km region with one town; drive, wire, break, repair, refuel, one job | 95–160 | **October 2027 to June 2028** | the owner plays and signs off feel, sound, interface, loading, first hour and look; all twelve beauty shots at ≤ 14 ms GPU; 100 vehicles with every budget held; files versioned from here |
-| **Phase 4: the world** | the whole 128 km island with traffic, trains, a real grid and storms | 53–91 | **December 2027 to September 2028** | edge to edge without a hitch; 1,000 vehicles in view, 10,000 in the world; the beauty bar everywhere |
-| **Phase 5: breadth** | the crane, excavator, tractor, construction machines, gensets, SUV, sports car, helicopter, aircraft, boat and train | 91–154 | **January 2028 to January 2029** | each drives like its real counterpart for the owner; its listening gate; no new solver code per vehicle |
-| **Phase 6: gameplay** | the career: a contract company, workshops, licences, the airport blackout | 52–89 | **March 2028 to April 2029** | every mission playable start to end as the owner plays it; a career evening signed off |
-| **Phase 7: release** | the release build | 21–39 | **April 2028 to June 2029** | the release criteria agreed with the owner |
+| **Phase 1: the core** | the stress lab, then a lab per system: terrain, traction, machines, air and water, damage, weather, the person, LOD | 105–215 | **2 to 5 weeks**: late December 2026 to mid-January 2027 | every monster scene of every design within budget at ×1 and linear to ×8 (fleets B and F with LOD on, PLAN §25); G1 shared frame ≤ 8 / 12 ms; save and restore and 1-versus-10-thread hashes identical; 4-hour soaks; zero open issues; every lab played clean |
+| **Phase 2: catalogue and builder** | the builder, parts lab, body lab, render lab; build the pickup by hand | 100–180 | **2 to 4 weeks** after Phase 1 | 178 families through the validator; B1–B7 within budget (the 100,000-part vehicle loads in ≤ 8 s); BS-02, BS-07, BS-10, BS-11 signed off (engine checkpoint 2) |
+| **Phase 3: the Pickup slice** | a new game: the Pickup on a 16 km region with one town; drive, wire, break, repair, refuel, one job | 95–160 | **1 to 3 weeks** after Phase 2: **mid-January to early March 2027** | the owner plays and signs off feel, sound, interface, loading, first hour and look; all twelve beauty shots at ≤ 14 ms GPU; 100 vehicles with every budget held; files versioned from here |
+| **Phase 4: the world** | the whole island with traffic, trains, a real grid and storms | 53–91 | **1 to 2 weeks** | edge to edge without a hitch; 1,000 vehicles in view, 10,000 in the world; the beauty bar everywhere |
+| **Phase 5: breadth** | the crane, excavator, tractor, construction machines, gensets, SUV, sports car, helicopter, aircraft, boat and train | 91–154 | **2 to 3 weeks** | each drives like its real counterpart for the owner; its listening gate; no new solver code per vehicle |
+| **Phase 6: gameplay** | the career: a contract company, workshops, licences, the airport blackout | 52–89 | **1 to 2 weeks** | every mission playable start to end as the owner plays it; a career evening signed off |
+| **Phase 7: release** | the release build | 21–39 | **about 1 week** | the release criteria agreed with the owner |
 
-In short: **the Pickup slice in about ten to eighteen months, release in about one and a half to two and a half years,
-at today's rules.** The two levers that move it most are both the owner's: a second agent from Phase 2 for groups that
-share no crate (saves about two to four months; checkpoint CP-2), and the scope of the physics gate (CP-1).
+In short: **the Pickup slice in about five to twelve weeks (mid-January to early March 2027), release in about ten to
+twenty weeks (late February to late April 2027).** That is three to six times the first game's three weeks, which is the
+deliberate price of the quality bar the first game skipped. What moves it most: how fast the physics gate closes (step
+1.01), how much runs in parallel, the Mac staying up, and how quickly the owner can review each sign-off.
 
 ---
 
