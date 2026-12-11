@@ -2,8 +2,8 @@
 //! six-section boom and its luffing cylinders, and the sheaves and drums its ropes run over.
 
 use kn_math::{DQuat, DVec3};
-use kn_physics::{BodyId, CouplingDesc, JointFriction, JointKind, Material};
-use kn_units::{Meters, Newtons, Radians};
+use kn_physics::{BodyDesc, BodyId, CouplingDesc, JointFriction, JointKind, MassProperties, Material, Pose};
+use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, Newtons, Radians};
 
 use super::spec::Act;
 use crate::rig::{Rig, along, cuboid, cylinder};
@@ -46,11 +46,44 @@ pub(super) fn ram(
     Some(())
 }
 
-/// The carrier and its four outriggers (a beam on a cylinder, a jack on a cylinder, a pad on the ground).
+/// The carrier frame's walls, m: a welded box girder of 20 mm plate.
+const FRAME_WALL: f64 = 0.02;
+
+/// The mass properties of a steel box girder of outer size `size` (its length along x) and walls `wall` thick: the
+/// solid of its outline less the solid of its hollow (each axis's moment `m (a² + b²) / 12`; Meriam & Kraige,
+/// *Dynamics*, table D/4).
+fn box_girder(size: DVec3, wall: f64) -> MassProperties {
+    let rho = Material::STEEL.density.value();
+    let hollow = DVec3::new(size.x, size.y - 2.0 * wall, size.z - 2.0 * wall);
+    let solid = |s: DVec3| {
+        let m = rho * s.x * s.y * s.z;
+        (
+            m,
+            [
+                m * (s.y * s.y + s.z * s.z) / 12.0,
+                m * (s.x * s.x + s.z * s.z) / 12.0,
+                m * (s.x * s.x + s.y * s.y) / 12.0,
+            ],
+        )
+    };
+    let ((mo, io), (mi, ii)) = (solid(size), solid(hollow));
+    MassProperties {
+        mass: Kilograms::new(mo - mi),
+        inertia: [0, 1, 2].map(|k| KilogramMetersSquared::new(io[k] - ii[k])),
+        volume: CubicMeters::new(size.x * size.y * size.z - hollow.x * hollow.y * hollow.z),
+    }
+}
+
+/// The carrier and its four outriggers (a beam on a cylinder, a jack on a cylinder, a pad on the ground). The
+/// carrier's frame is a box girder of 20 mm plate, 0.5 m deep and 1.2 m wide (521 kg a metre), as an all-terrain
+/// crane's welded box-section frame; it was a solid slab of that outline, 47 t at scale 1 against its girder's 5.2 t.
 pub(super) fn carrier(rig: &mut Rig<'_>, acts: &mut Vec<Act>, origin: DVec3, length: f64) -> Option<BodyId> {
     let o = |x: f64, y: f64, z: f64| origin + DVec3::new(x, y, z);
     let id = DQuat::IDENTITY;
-    let chassis = rig.part(cuboid(length, 0.5, 1.2), Material::STEEL, o(0.0, 1.6, 0.0), id)?;
+    let size = DVec3::new(length, 0.5, 1.2);
+    let frame = BodyDesc::dynamic(cuboid(size.x, size.y, size.z), Material::STEEL, Pose::new(o(0.0, 1.6, 0.0), id));
+    let chassis = rig.world.add_body(&frame.with_mass(box_girder(size, FRAME_WALL))).ok()?;
+    rig.world.set_group(chassis, rig.group);
     let reach = length / 2.0 - 0.6;
     for (x, side) in [(-reach, -1.0), (-reach, 1.0), (reach, -1.0), (reach, 1.0)] {
         let beam = rig.part(cuboid(0.3, 0.3, 1.6), Material::STEEL, o(x, 1.6, side * 1.3), id)?;
