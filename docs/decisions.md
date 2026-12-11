@@ -1399,3 +1399,173 @@ contact's stiffness and the energy its held force adds. Today's baseline is in #
 4. **C, D and E's network steps** (1.3, 1.08 and 1.4 times their budgets). E's Newton is about three quarters of
    its step. C's components still take about 3.6 iterations a step.
 5. **#43's chains.** Bound what a contact inside a tree may hold through the free motion.
+
+## 21. Core stress gate, round 6: the networks inside their budgets, and why one island stays serial (2026-12-11)
+
+**C and D now meet their budgets at ×1, and E is at its edge.** Each change below was measured against the one
+before it in one binary or interleaved runs, and every one but two keeps every hash bit for bit.
+
+- **A sparse accumulator for the factorisation (8646b82, b74f39e).** Each row is scattered into a dense work vector,
+  so eliminating by an earlier row costs that row's upper part alone (Gustavson, 1978; Gilbert, Moler and
+  Schreiber, 1992), and a row with nothing left of its diagonal skips it. Every entry takes the same subtractions in
+  the same order: bit for bit. Scene E's hydraulic matrix (629 unknowns, 2,820 multiply-subtracts) still took
+  15.5 µs a factorisation, about four a step: the work is the bookkeeping, not the arithmetic.
+- **Stamps allocate nothing (76ce00d).** A component keeps its sums, right-hand side and element buffers; a linear
+  component's one stamp no longer copies its matrix into a cache no later stamp reads. A volume's oil at the step's
+  start is found once at its commit. Bit for bit. C 0.618 → 0.541 ms (load 10 → 4.5).
+- **Junctions (03c86b3; hashes change).** When a switch closed on a lamp behind a rectifier, its zone took 10 or 11
+  Newton iterations, and since zones run side by side that zone set C's network step. The line search read the
+  residual at the unlimited potentials, where the diode sits volts up its 10 kA tangent, and backed each step off to
+  a thirty-second; and from off, `pnjlim`'s logarithm climbs about 0.2 V an iteration. Now a junction coming on goes
+  at least to its critical voltage, as SPICE starts every junction (`vcrit`), and a step a junction limited is taken
+  whole for the first 10 iterations, as SPICE takes it (Nagel, 1975, section 4.4); after them the line search guards
+  it again. Switching zones take 6 iterations, C's stamps fall from 229 to 138 a step, C 0.539 → 0.435 ms. Test
+  `a_rectifier_switched_on_converges_in_a_few_iterations` (failed before).
+  - Either change alone passes the circuit fuzz; together and unbounded they cycled two circuits (seeds 200706 and
+    201034) for 100 iterations. The 10-iteration bound is what fixed them.
+  - The whole step is for elements that say so (`Limit::Junction`, the diode): the counterbalance valve's knee
+    limit (#49) was made with the line search, and its test failed when its steps were taken whole
+    (`Limit::Knee`).
+  - Fuzz 4 min from seed 200000 (load 8.5 → 2.9): circuits 0 of 493 failed (round 5: 1 of 399), coupled 40 of 492,
+    the same seeds as before.
+- **A port whose rate did not move corrects nothing (c8e7d93).** D's four 5,157-node grids are turned by generators
+  at a steady speed, so every motion correction was exactly zero, yet each grid paid a full solve of zeros and then
+  a full evaluation of every element to find the same residual again. Bit for bit. D 1.07-1.17 → 0.87-0.88 ms
+  (load 7).
+- **Only limiting elements pay for the limit (1f3c8f9).** `Element::limiting` says how an element limits (`None` by
+  default); the rest skip the copy, the call, the compare and the trial they paid at every stamp. Bit for bit. E
+  0.475 → 0.423 ms, interleaved.
+- **A commit's check is its Newton solve's first stamp (9915b95).** On 93 % of E's steps the commit's residual check
+  was followed by a Newton solve whose first stamp evaluated every element again at the same point. Bit for bit at
+  8 and 240 steps. E 0.412 → 0.400-0.406 ms.
+- **No cavity 40 widths above the vapour floor (7430a54; hashes change).** A volume's cavitation softplus took an
+  `exp` and a `log1p` at every stamp, though at working pressures the cavity it finds is under e^-40 of its scale:
+  2e-21 m³, nine orders below a node's flow tolerance over a step. E 0.394-0.402 → 0.340-0.346 ms (load 9). The
+  same 40 coupled fuzz seeds fail as before.
+
+**Rejected (networks):**
+- **Evaluating a large component's elements side by side** into per-element buffers, then summing them in order
+  (bit for bit). Slower on both scenes it was for, at the same load: E 0.66 against 0.52 ms serial, D 1.28 against
+  1.22. An element costs tens of nanoseconds, less than handing it to another thread and copying its results back.
+- **Hydraulic tolerances loosened** (an experiment only, never meant to land): ten times, E 0.384 ms; a hundred
+  times, 0.341. The tolerances are not what E's step costs; E's Newton is quadratic from a start about 6.5 kPa away
+  (backward Euler's change over a step), four iterations to solve and two at the commit, about 1,700 elements a
+  stamp.
+
+**Parallelism inside one island (step 1.01, SP-2): tried, measured, kept off `main`.**
+- **Where A, G and I spend a substep** (`probe --features profile`):
+  - A: free motion 3.7 ms, prepare 2.5, biased sweep 3.5, relaxing sweep 2.9, at 1.26 substeps a step;
+  - G: biased 0.39, relaxing 0.38, free 0.35, prepare 0.22, rows 0.20 ms, at **7.2 substeps a step**;
+  - I: biased 3.7, relaxing 3.6, prepare 3.3, free 0.38 ms.
+- A sample of A: pushing each row's impulse along its path to the root (`sparse::inward`, `respond`) and the
+  articulated-body passes with the kinematics take about the same share, each about a third.
+- **The trees split well.** With branches of at most 128 links, A is a 97-link trunk and 29 branches holding 905
+  links (ropes of 72 to 128); G is a 20-link trunk and 80 branches of about 24. I's tree is a chain of 72 wagons:
+  its trunk is most of it.
+- **Tried: the articulated-body passes branch by branch** (local branch `exp/branch-parallel-aba`, ce73971). The
+  trunk runs first outward and last inward. Each link pulls its children's contributions in descending index, as
+  the serial pass pushed them, so every hash was unchanged. The approach is Featherstone's divide-and-conquer over
+  independent subtrees ("A divide-and-conquer articulated-body algorithm for parallel O(log n) calculation of
+  rigid-body dynamics", *IJRR* 18(9), 1999), with the trunk kept serial.
+  - It was slower: A's free motion took 4.5-4.7 ms a substep against 3.7-3.9 serial (interleaved, load 5.4 to 5.8).
+  - The results were copied through per-link buffers, up to 768 bytes a link a pass, against a fraction of a
+    microsecond of arithmetic.
+  - Done in place it would need each branch's links stored together, which means reordering the links at
+    `kn-physics`'s topology.
+  - Even then its ceiling is the passes' third of A: about 20 % of A's frame, nothing of I's.
+- **The sweeps cannot be split exactly.** Every row's impulse reaches the root of its tree, so two rows on different
+  branches interact through the trunk, and Gauss-Seidel on one tree is one sequence. Splitting it means a different
+  method (block Jacobi between branches with relaxation, or the trunk's Schur complement, as in Mukherjee and
+  Anderson's divide-and-conquer for closed loops, "An orthogonal complement based divide-and-conquer algorithm for
+  constrained multibody systems", *Nonlinear Dynamics* 48, 2007).
+  That is not the same answer bit for bit, but deterministic for a fixed split. It is a design of its own (open
+  question 1 below), not this round's.
+- CPU at ×1 (user + system over real, `/usr/bin/time`): A 1.14 cores, G 2.85, I 1.72, B fleet settled 4.13, F settled
+  3.11, B pickups 7.66.
+
+**#59, narrowed, not explained.**
+- Chassis and wheels share a collision group, so the plate's side face (z = 0.95 m) and the wheels' inner faces,
+  which meet there with 5 cm of height in common, do not touch.
+- `World::body_loads` rebuilds a contact's friction directions from its stored normal, while the solver builds them
+  from the normal at the row's configuration. For ground contacts both are near the vertical, so this can rotate
+  friction only to second order. This is reasoned from the code, not measured.
+- The worst checks (872 times ultimate at ×1, 2,739 at ×8) are about a thousand times the steady hinge loads #59
+  logged. So they look like impulse spikes in the first second, not the steady sideways preload. The reduction to
+  one wagon is still the next step.
+
+**#48 and #43: not worked on this round.**
+
+**Results.**
+- **Command.** `stress <scene> <k> 120 60` at 7430a54, one scene and scale a process under `/usr/bin/time -l`, ten
+  threads, 15:33 to 16:00 (load 2.7 to 7.0; the owner's browser kept one core busy throughout). G runs 360 frames,
+  I 240. Settled rows: `stress <scene> 1 10 0 10`.
+- **Capped at 60 s:** A ×8 (31 frames), B fleet ×1 (78), F ×1 (54), I ×2 (206), ×4 (128) and ×8 (79).
+
+| Scene | Budget | Round 5, ×1 | Round 6, ×1 | ×2 | ×4 | ×8 | ×8 / ×1 | Peak RSS ×1 / ×2 / ×4 / ×8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 1 ms | 94.1 ms | 86.3 ms (worst 116) | 168 | 468 | 1,967 | 22.8 | 18 / 25 / 44 / 99 MB |
+| B fleet (frame, capped) | 6 ms | 1.21 s | 0.777 s | | | | | 215 MB |
+| B fleet (frame, settled) | 6 ms | 0.911 s | 0.624 s (worst 0.905) | | | | | 207 MB |
+| B pickups (frame) | 6 ms | 100.6 ms | 90.8 ms | | | | | 280 MB |
+| C harness (network step / hitch) | 0.5 / 16.7 ms | 0.637 / 3.7 ms | **0.421 / 2.8 ms** | 0.740 / 4.4 | 1.49 / 17.6 | 2.70 / 15.8 | 6.40 | 15 / 24 / 41 / 75 MB |
+| D grid (network step / hitch) | 1 / 16.7 ms | 1.118 / 5.0 ms | **0.897 / 4.2 ms** | 1.72 / 6.9 | 3.13 / 13.7 | 6.21 / 25.9 | 6.93 | 45 / 69 / 124 / 233 MB |
+| E hydraulics (network step) | 0.3 ms | 0.420 ms | 0.296 ms (load 3.7); 0.342-0.373 (load 5.0) | 0.595 | 1.11 | 2.24 | 7.57 | 7 / 8 / 13 / 18 MB |
+| F everything (frame, capped) | 8 ms | 1.50 s | 1.12 s | | | | | 257 MB |
+| F everything (frame, settled) | 8 ms | 1.24 s | 0.894 s (worst 1.32) | | | | | 259 MB |
+| G collapse (frame) | 6 ms | 23.3 ms | 23.0 ms (worst 58) | 37.4 | 128 | 160 | 6.94 | 142 / 263 / 564 / 1,642 MB |
+| H pile (world step) | 4 ms | 2.20 ms (1.79 quiet) | 1.95 ms (worst 7.3) | 4.25 | 8.56 | 17.6 | 9.00 | 103 / 180 / 369 / 721 MB |
+| I vehicle (frame) | 8 ms | 166.6 ms | 152.3 ms (worst 218) | 292 | 473 | 769 | 5.05 | 232 / 311 / 395 / 614 MB |
+
+- B and F gained from the networks inside them and the cavity, not from the physics, which is unchanged; their
+  rounds' loads differ too.
+- I's ×1 frame is physics 112.6, networks 30.5, coupling 0.7 and controls (welds) 8.4 ms.
+- The highest peak was G ×8 at 1.64 GB. `memory_pressure` stayed at 82 % free or more, and the 6 GB guard never
+  fired.
+- Faults and failed solves: none. Unconverged solves: one, in A ×4 (round 5: four in A ×2).
+- The Mac reset once by its watchdog during this round (14:44, `ResetCounter` "wdog"), while one 3-job build, one
+  nextest run and these network scenes (6 to 48 MB) ran, at load about 10 with the owner's browser busy. Memory was
+  not short. Builds ran at 2 jobs from then on.
+- **Against the gate's scope (PLAN §25).**
+  - Meet their budgets at ×1: C (0.421 ms against 0.5), D (0.897 against 1) and H (1.95 against 4). C and D scale
+    below linear (6.40 and 6.93 at ×8), so #36 and #37 are closed.
+  - E is at its budget only on a quiet machine: 0.296 ms at load 3.7, 0.342 to 0.373 at load 5.0. #38 stays open.
+  - Miss: A by 86 times, G by 3.8 and I by 19.
+
+**Determinism.**
+- Every scene's 1-thread and 10-thread hashes agree at every scale measured.
+- The box hashes are unchanged on one thread and on ten: pile 3ea861ffa1911d9c, lab 2713797fe955b7ba and tilted
+  2bfa5aad34e3ba96.
+- Two changes move hashes on purpose: the junctions (B pickups, C, F and I) and the cavity (A, B fleet, F, and E's
+  after 8 steps). The new ×1 hashes at 8 steps (`examples/hash`):
+
+  | Scene | Hash |
+  | --- | --- |
+  | A | be2df25c671e219b |
+  | B fleet | f7995d23b12c19ca |
+  | B pickups | b2ec147976b9dece |
+  | C | f8e840068b0d9125 |
+  | D | ade9d396b40b8326 (unchanged) |
+  | E | 3880065f15b06e89 (unchanged at 8 steps; 376269b64bb19803 at 240) |
+  | F | a3bff282f3413f21 |
+  | G | 4c2fa0927c981256 (unchanged) |
+  | H | 7cbd88d2715f4b2e (unchanged) |
+  | I | 3227191c8480a027 |
+
+**Open questions (for the owner or the parent agent).**
+1. **One island's sweeps.** A, G and I cannot meet their budgets by spreading exact Gauss-Seidel over cores: one
+   tree's rows are one sequence. The choices are:
+   - a block-parallel solve between branches, deterministic for a fixed split but not the same bits as today, and
+     with its own convergence to prove;
+   - fewer rows and substeps (G's 7.2 substeps a step, I's prepare and sweeps over its wheels' contacts);
+   - a different budget for single-machine scenes.
+   Which way?
+
+**Next levers, by size, within the gate's scope:**
+1. **G's substeps.** It takes 7.2 a step through its collapse; each costs about 1.5 ms. Find what splits them.
+2. **I's rows.** Its prepare and sweeps are 10.6 of its 11.3 ms a substep, on one 360-link tree.
+3. **A's rows' depth.** Pushing an impulse along a path up to 208 links deep is a third of A. Ropes as trees of their
+   own was rejected in round 2 for their loops; a rope's own solve (#48's SP-3) would take its links' rows off the
+   machine's paths.
+4. **E's stamp.** About 1,700 elements a stamp and six stamps a step; a quiet machine meets the budget, a loaded one
+   does not.
+5. **#59's reduction** to one wagon, then #48 and #43.
