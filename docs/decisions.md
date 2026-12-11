@@ -2046,3 +2046,266 @@ I 82d9be6981014512: all but A, the fleet and F are round 8's, bit for bit.
 3. **G:** substeps per island (#40).
 4. **I:** topology events re-solve the whole 31k-node component (#66); Ω row batching for its wheel rows (stage 1).
 5. **#62:** a folded step in shorter steps of its own.
+
+## 25. Core stress gate, round 10: folded steps in short steps, profile counts, a tank's fittings, the sleep and rolling faults (2026-12-11)
+
+**The parent agent's decisions on §24's questions.**
+1. **Scene A's size.** The plan's "30 hydraulic cylinders" are the machine's working cylinders; a carrier's suspension
+   struts are a system of their own (a real all-terrain crane has hydropneumatic suspension besides its working
+   cylinders). So scene A takes the carrier's real axles and struts, stable since #61, and real crossed lacing on the
+   jib where a lattice jib has it, toward about 1,000 real bodies. PLAN 17.2's scene A line now says so.
+2. **Sparse joint blocks:** accepted that they gain nothing in reduced coordinates; a pin-jointed truss's loops are the
+   maximal-coordinate spike's business.
+3. **A core-method duel runs in parallel** (`kinetic-research/spikes/`, other agents). This round stayed with changes
+   useful whichever method wins, and started no Ω row batching and no change of core method.
+
+**#63, the unconverged solves: the step's equations fold; a folded step is taken in short steps of its own (8973f81;
+#63 and #62 closed).**
+- **Measured first.** A temporary trace of scene A's three failures in 12 s (and the fleet's and F's) found each at a
+  cylinder's two cross-piloted counterbalance valves, one poppet at its knee: Newton's method converged linearly to a
+  point where the Jacobian is singular (its step there about 1e8 Pa; a finite-difference check of every element's
+  Jacobian along it agreed to its curvature), the residual stalled near 1e7 tolerances, and the line search took a
+  point 5,000 times worse because no fraction down to 1/32 lowered it. Descent along that step exists only below about
+  1e-8 of it: a fold, a positive feedback faster than the step (the cross pilots' loop gain over a step is about
+  (4.5 k g′)², §23).
+- **Tried and rejected, with numbers (local, not kept):**
+  - a line search that never takes a worse point, as suggested: 121 of scene A's solves in 12 s failed (3 before): the
+    old search's uphill steps are what converge most of them;
+  - a continuation in the step's length (the step's equations over θ·dt from the step's start, θ raised to one), with a
+    monotone search of 20 halvings and the knee limiter off in its stages (a limited stamp's step is no descent
+    direction): two of the four failures folded at θ ≈ 0.083, one ran out of iterations at 0.95, one converged;
+  - shorter fixed steps alone on #62's shut-line test: 5, 11, 10, 8, 8, 3 unconverged steps at 1, 1/2, 1/4, 1/8, 1/16
+    and 1/32 of the step: the snap is faster than that;
+  - the knee limiter off, now that short steps catch a failure: scene A's Newton iterations 41.7 → 58.6 a step and 353
+    short steps in 4 s; kept on.
+- **The fix.** A component whose whole step does not converge is stepped from the step's start in short steps, halved
+  where Newton's method fails and doubled where it succeeds, each committed (SPICE's time-step cutting, per component;
+  Nagel, *SPICE2*, section 5.2), then its whole step is tried again from where they end: if that converges the step is
+  an ordinary backward-Euler step, its root the one the snap leads to; if not, the component commits over its last
+  short step. The solve's short steps are undone (its elements are snapshotted, `ElementClone`), and the commit steps
+  again with the ports' actual motion. A port's travel at each short step is `s₀ + rate·t`.
+- **Tests.** A luffing cylinder on a motor spool, overloaded past its valves' setting or bouncing hard, failed in 11 of
+  80 runs and converges in all (three kept, each asserting that short steps were taken); #62's shut-line test (154 of
+  4,320 steps unconverged) passes at 1/240 and 1/960 s and is no longer ignored. Scene A over 12 s, the fleet and F over
+  2 s: no unconverged solve.
+- **The pilot-orifice lag** (`model-reduction.md`, proposal 4) was weighed and not built. A real counterbalance valve's
+  pilot does have a damping orifice; but taken implicitly (backward Euler) it divides the loop gain only by
+  `(1 + τ/dt)²`, about 3 for τ of a few milliseconds, which still folds; taken explicitly, from the last step, it puts a
+  step's delay in a loop whose gain is about 90 a valve, which would ring. With the folds now stepped through, it is a
+  fidelity question, not a convergence one.
+
+**Measured: a profile for every core crate (10d5e1f).** `kn_math::profile` (moved from `kn-body`, re-exported there)
+keeps the phase timer and gains named counts, compiled in only with the `profile` feature. Each network component
+counts its solves, Newton iterations, element passes, factorisations, line-search trials and short steps; the world
+counts steps, substeps and the tree that split a step; the stress stage times each network's solve and commit as a
+task, whose sum is the threads' busy time (not the pool's spinning). The probe prints them, traces one body
+(`BODY=i FROM=n`) and lists the fastest bodies every 240 steps (`TOPAT=1`). Tracy through Bevy's `trace_tracy` was not
+turned on: the bench is not a Bevy app, and Tracy's viewer is a GUI an agent cannot read; the counts answered this
+round's questions.
+
+What they showed, against the research's breakdowns:
+- **Scene A's networks** (round 9: 8.5 of 15.7 ms a frame). Its one 382-unknown hydraulic component ran two solves a
+  step (the solve and the commit's finish), 41.7 Newton iterations and 89 element passes a step, of which 47 were
+  line-search trials. The research's "one tank port per line" was the lever (below), not "Newton only on the nonlinear
+  part".
+- **Scene G** after the collapse (three quarters of its run): about 1,730 bodies awake at 14 ms a step with 3 to 12 J
+  of kinetic energy, rising. Not the collapse's peak: the pile never fell asleep (below). Its substeps averaged 4.8 a
+  step; the splits came from single fast members (`world: split by tree …`, one link each), so substeps per island
+  would help the peak only.
+- Busy time of the networks' tasks against their wall time showed nothing to gain from scheduling in A or E.
+
+**G's pile never slept: three faults (e78920b, 7ed5597, b1d8d91).**
+1. **The sleep test added rad/s to m/s (kept).** A tree slept when `|v| + |ω|` fell below 0.05; its documentation
+   says every point. A resting stack keeps about `g h / 3` of downward speed and a slow rock from the solver; two
+   80 mm members lying crossed rocked at 0.05 rad/s, their corners moving 6 mm/s, and never slept. A link's fastest
+   point now moves at most `|v| + |ω| · reach`, the reach the half-diagonal of the cuboid with its principal moments,
+   `√(1.5 (I₁ + I₂ + I₃)/m)` (exact for a cuboid and a rod; Meriam & Kraige, table D/4). Test: two members lying
+   crossed or along each other sleep within 2.5 s.
+2. **A tree woken in a step has no contacts found (found; its fix reverted, #69).** A sleeping body is paired only
+   with an awake one, and the wake comes after the narrow phase, so a woken tree falls freely for its first step
+   (`g h`, 1.4 mm into the ground) and its jolt wakes its neighbours. Finding the contacts again after a wake fixed that
+   (its test passes) but the round's fuzz then failed 14 of 686 piles with it alone and 34 of 628 with fix 1 too
+   (round 9: 0; fix 1 alone: 0 of 686): bodies at 600 to 5,000 m/s a few steps after a wake. Ruled out: detecting
+   twice in a step (forced every step it is harmless), the packed state's residency, waking the islands again after
+   the redetection. Taken out, its test ignored, the failing seeds in #69.
+3. **The scene's load grew without end.** Each arm's tip was pulled down by a force growing at 50 to 250 N/s for good,
+   pressing a fallen tip into the ground with up to 5.8 kN, fifty times its arm piece's weight. Now a bucket on a 1 m
+   rope fills at that rate, and rests on the ground once its tip is lower than the rope. The welds break as before
+   (1,538 of 1,940 in 24 s).
+- **Filed, not fixed (#67):** under a force far above its weight a body on the ground sinks into the mass-scaled soft
+  contact and jitters: a member pressed by 5 kN sank 7.4 mm and moved at up to 1 m/s; a crossed neighbour crept 7 cm in
+  10 s. The contact model's material stiffness (`contact-model.md`, section 3) is the fix.
+- **What still holds G's pile awake:** about 1,200 of its bodies in welded fragments rock at up to 0.03 m/s and
+  0.3 rad/s in stacks three deep, one island; the general solver's one relaxing pass leaves that. Composite welded
+  links (#65) would put the fragments in the packed solver, where lone members sleep.
+
+**The determinism hash covers the full state (e23489c, 79f1994; the determinism audit's R1).** `World::write_state`
+and `Network::write_state` write everything carried between steps (trees with their sleep flags and still times, the
+loop armature, joints' and couplings' and contacts' kept impulses, ropes, every element's state, every potential, the
+stores), each float as the shortest text that reads back to its bits; the hash takes them. The 1,200-box thread test
+compares the full state on 1, 4 and all threads, and a new test runs scene A coupled (ropes, loop joints, hydraulics)
+on one thread and many. Every scene agrees at 1 and 10 threads under it, at every scale measured.
+
+**The audit's robustness items (79f1994, e23489c).**
+- R2: a failed factorisation left the last good pivots' inverses, and the commit's correction solved with them: they
+  are zeroed, every solve gives zero until a factorisation succeeds (`Lu::is_factored`); N5: an overflowing pivot
+  inverse is singular. Test: after a zero pivot, `solve` and `solve_at` give zeros.
+- R3: `Network::solve` refuses a step that is not a positive, finite length and the commit after it advances nothing;
+  a world made with a step of no length or no substeps takes the defaults' (`Settings::checked`). Test: a circuit given
+  steps of 0, −h, NaN and infinity goes on bit for bit as its twin.
+- R6, N2: a body whose pose or velocity is not finite is refused, as is a teleport to one; a force or drive that is not
+  finite is not applied (a NaN damping no longer becomes none); a coupling ratio that is not finite or is zero is
+  refused. Test: each.
+- R7: the loop armature's design force read the actuator's force at the live joint rate, `effort − damping · v`, which
+  the armature itself slows; it reads the drive's force at rest. A teleport alone reset the armature and the loops'
+  design; they are kept. The full-state hash carries them, so a save must.
+
+**The round 8 review's risk 1 was real: a rolling round body sank (7324691).** A contact's anchors are material
+points found at the step's start; as a round body turns `φ` the point that was lowest rises `R (1 − cos φ)`, the rows
+read the contact opening, and the body fell in later substeps. Failing test first: a 0.25 m steel sphere rolling at
+3 m/s sank to 0.2237 m, 26 mm into the ground; a 0.35 m wheel on its rim to 0.327 m. Each contact point now carries
+each side's radius of curvature along the normal (a sphere's or capsule's radius, a cylinder's on its curved side to a
+milliradian of camber; zero on faces, edges and corners) and its centre of curvature in its body's axes; the packed
+solver's anchors, start separation, normal drift and relaxing separations, and the general solver's separation, take
+a round side's contact where the normal through that centre meets its surface. Friction keeps the material anchors;
+flat sides take the old path bit for bit. Test: the sphere and the wheel at 3 and 10 m/s stay within 0.2 mm of their
+radius and gain under 1e-5 of their energy in 1 s. Wheels on vehicles' trees take the same path.
+- Found on the way: a body made with a velocity read as still until its first step (its link's spatial velocity was
+  left zero); fixed. And a cylinder placed exactly touching the ground finds no contact in its first step and falls
+  `½ g h²` (a box or sphere does not): filed (#68).
+- **A regression it brought, filed (#70):** the coupled fuzz fails 55 to 62 of about 640 trials against round 9's 6
+  of 753, bisected to this commit (with the round radii zeroed the seeds pass). The misses are small (an imbalance of
+  1.2 to 4.8 tolerances, single unconverged solves at residual 2 to 4); the likely cause, not verified, is the coupled
+  trial's motor-driven rotor now keeping its ground contact and friction. Kept: the fix corrects a real fault, which
+  vehicles' wheels share.
+- Review risks 2 to 4 were not changed: no failing case was found for 2 (the general solver's rows are built at the
+  free motion's end), and 4 (the relaxing pass's second-order rotation) now turns round sides about their centres.
+- The review's nits are fixed: each test asserts what it claims (06aafb0). The counterbalance case meters with a drop
+  of 10.0 to 10.7 kPa, within its knee, not the "few kilopascals" its comment said; and scene A's chain sling weighs
+  13.9 kg/m by its pitch, 43 % more than EN 818-2's 9.7 kg/m chain (recorded, not changed).
+
+**A tank has a fitting for each line (b6f3788).** The research said the shared tank node serialised every pump's
+circuit. Verified: scene A's tank was one outlet fitting (1e-7 m³/(s·Pa)) every line went through, so its node rose
+`Σq / G` above the head (0.5 bar at 5 L/s) and joined all four banks into one 382-unknown part. A real tank has a
+fitting for each line in one body of oil. `Network::add_store` keeps a quantity several elements share; at each commit
+the network sums what each moved into it, in element order, and hands back the contents. `Tank::port` is one fitting
+on such a store, passing its line's flow against the head the last commit left (as the single tank's head always
+was), so fittings do not couple within a step and each circuit is a part solved on its own. Scenes A and E give every
+line to the tank its own fitting. Scene A: four parts (79, 106, 106, 106 unknowns), each converging in 4 to 5 Newton
+iterations a solve where the joined part took about 20; its networks about 1.1 → 0.38 ms a step. Scene E: four parts of
+160 unknowns, 0.30 → 0.26-0.29 ms a step, and its scaling much better (×8 2.25 → 1.09 ms). Test: two lines returning 2
+and 3 L/s into two fittings of one tank are two parts, and the tank rises by their sum.
+
+**The elimination is recorded once per pattern and replayed (f9bd2c2; the crate audit's item 1).** Same multiplies and
+subtractions in the same order, so the factors are identical bit for bit (test on random patterns; every scene's hash
+unchanged). Interleaved at load 6.6, network time a step: E 0.33-0.36 → 0.30-0.31 ms, A 1.17-1.22 → 1.09-1.11, C
+0.455 → 0.41-0.42, D unchanged. A pattern of more than 2,000,000 multiply-subtracts (16 MB) keeps the gathering
+factorisation.
+
+**AMD was measured and not adopted (local branch `exp/amd-r10`).** From 2,000 unknowns, the `amd` crate's order
+(BSD-3) on scene D's four 5,157-unknown parts filled 62,579 entries against minimum degree's 61,343 and took 168,331
+multiply-subtracts a factorisation against 159,739 (5 % more, every step); on scene I's 10,049-unknown part the two
+were identical. It saved 1 to 1.6 ms once, in D's first step. The crate audit's 22 % was on a square mesh; these
+networks are not.
+
+**Cheap fixes (201b5ac, 1f2b01a).**
+- **The pool by awake links.** A world under 4,000 awake *trees* ran on half the threads: right for a box pile (a tree
+  a body), wrong for a fleet of 532-link machines, whose physics ran 8 % faster on all ten threads (12.98 → 11.95 ms a
+  step), while one machine and the collapse ran 14 % and 15 % faster on five. The rule counts awake links.
+- **The step's end passes run side by side:** each general tree's transmitted forces and velocity sync, and every
+  joint's load, collected in order.
+- **One union-find** (`kn_math::UnionFind`) for the five copies, every hash unchanged.
+- **Not done: a drive keeping its island awake.** Every port-coupled joint has drive damping, so a parked machine never
+  sleeps; letting it sleep exactly needs a rule for when a drive's changing effort wakes it (a drive balanced at rest
+  that drifts must wake). No gate scene has an idle machine, so it was left for the fleet's level of detail.
+
+**Not built this round, and why.**
+- **Composite welded links (#65).** Measured as G's lever (its fragments in the general solver, its intact mast's 1,940
+  fixed links 7.4 ms a step before it breaks, A's jib most of `sub.free`). It means a body mapped to a link with an
+  offset everywhere a body's pose, velocity, contact or joint frame is read, weld loads by tree statics, and splitting
+  on a break: a core change of its own size. Scene I's rigid groups measure their weld solves but break nothing yet.
+- **Substeps per island (#40).** G's splits come from single fast members; its peak (steps 180 to 300 at 17 to 33 ms)
+  is about 1.7 ms of its 13 ms average, and its worst frame (58 ms) is the target. Restructuring the general and packed
+  solvers' substep loops per island is the next round's.
+- **#66** (I's topology events): not reached.
+
+**Research tried (each verified in the code first; untrusted until measured):**
+- synthesis "measure before building": the profile counts; they redirected A's lever to the tank (below the research's
+  first guess, Newton only on the nonlinear part) and G's to its sleeping pile;
+- network-solvers item 2, one tank port per line: verified and built, A's networks about 3 times faster;
+- crate audit items 1 and 3: the op-list built (bit-identical, 7 to 13 % on A, C and E's networks); AMD measured and
+  rejected on these networks (5 % more work on D);
+- model-reduction proposal 4, the pilot-orifice lag: weighed and not built (above);
+- kernels-and-fleets: the pool by work (built, by links), the serial step-end passes (built), the union-find copies
+  (merged); the drive that keeps an island awake (not built);
+- determinism audit: R1, R2, R3, R6, R7, N2, N5 (built);
+- round 8 review: risk 1 (built, with its failing test), the nits (fixed); risks 2 and 4 left;
+- the parent's own suggestion, a line search that never takes a worse point: measured and rejected (121 failures).
+
+**Scene A's size: 532 → 736 bodies (2015a60, 4554eec).** Per the parent's decision, the carrier stands on six axle
+lines of double-wishbone suspension (round 9's stations: wishbones, a knuckle on two ball joints, the wheel, a steering
+cylinder held at its length, and a strut whose cap end feeds an accumulator through a damping orifice, each strut a
+sealed circuit and so a network part of its own), set up on its outriggers; and the jib's faces are crossed-laced
+(EN 1993-1-1, section 6.4.2: a second diagonal across each face of each bay, welded at its ends and where it crosses
+the first; 480 tubes, about 3.4 t). 736, 791, 901 and 1,121 bodies at scales 1 to 8 (1,258 joints at scale 1, 533 of
+them loops). The station's first 40 mm tie rod (4.9 kg) pinned to the carrier's solid 47 to 197 t frame passed the
+core's 10,000:1 mass ratio from scale 2, so nothing built; an all-terrain crane steers each axle hydraulically, and the
+link is now that cylinder (31 kg). Over 12 s at scale 1: no fault, no unconverged solve, the hook and boom as before.
+Still short of the decided ~1,000 at scale 1; scale 8 passes it. (The carrier's frame as a solid steel slab is heavier
+than a real box-section frame; not changed this round.)
+
+**Results.**
+- **Command.** `stress <scene> <k> 120 60`, one scene and scale a process under `/usr/bin/time -l`, ten threads, in
+  three passes between 22:26 and 23:18 (1-minute load 4.4 to 6.2; a spike agent's benchmarks held a core throughout).
+  The first pass ran scene A at 532 bodies; the last ran A, G, the fleets, F, H and C again after the axles, the
+  steering cylinder and the redetection's revert. G runs 360 frames, I 240; capped at 60 s: G ×4 (313), ×8 (325-330),
+  I ×2 (234), ×4 (137), ×8 (80).
+- **Contention.** Every scene that spreads over all threads swung with the spike agent: C read 0.741 ms in one run and
+  0.407 to 0.437 in four; G's worst frame was 57 to 220 ms across runs of the same code. So H, G and I were also run
+  interleaved against round 9's code (5166a21) under the same load: H 2.81 ms a step (round 9's code) against 3.01 (this
+  round's), within the runs' spread; G 21.0 and 21.3 against 18.0 and 20.0 ms a frame; I 172 against 152 ms a frame.
+  The absolute figures below are this round's conditions, busier than round 9's.
+
+| Scene | Budget | Round 9, ×1 | Round 10, ×1 | ×2 | ×4 | ×8 | ×8 / ×1 | Peak RSS ×1 / ×2 / ×4 / ×8 | CPU ×1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 1 ms | 15.7 ms (worst 25.2), 532 bodies | **12.9-13.5 ms** (worst 18.8-51.8), **736 bodies**; 8.3 ms (worst 17.2) at 532 | 15.5 | 22.2 | 38.2 (1,121 bodies) | 2.8 | 31 / 33 / 35 / 41 MB | 2.1 |
+| B fleet (frame) | 6 ms | 96.7 ms (worst 124) | 95.5-103.3 ms (worst 137-168), 736-body machines; 71.6 (worst 183) with 532 | | | | | 473 MB | 5.8 |
+| B pickups (frame) | 6 ms | 103.8 ms (worst 274) | 100.5-112.1 ms (worst 175-183) | | | | | 412 MB | 7.3 |
+| C harness (network step / hitch) | 0.5 / 16.7 ms | 0.415-0.474 / 2.6-12.1 | **0.407-0.437 / 2.5-2.8** (0.741 / 12.0 once, contended) | 1.36 / 13.1 | 2.71 / 34.8 | 5.69 / 49.8 | 14 (contended) | 21 / 37 / 58 / 108 MB | 7.9 |
+| D grid (network step / hitch) | 1 / 16.7 ms | 0.898 / 4.2 | **0.949 / 4.1** | 1.65 / 7.0 | 3.31 / 13.6 | 6.42 / 26.7 | 6.8 | 80 / 106 / 189 / 351 MB | 4.3 |
+| E hydraulics (network step) | 0.3 ms | 0.290-0.300 | **0.258** | 0.356 | 0.558 | 1.093 | **4.2** | 8 / 10 / 15 / 23 MB | 4.4 |
+| F everything (frame) | 8 ms | 125.6 ms (worst 193) | 163.8-167.8 ms (worst 259-290), 736-body machines; 116.4 (worst 191) with 532 | | | | | 457 MB | 5.8 |
+| G collapse (frame) | 6 ms, no frame over 33 | 17.2 ms (worst 49) | 17.3-17.9 ms (worst 57-220, contended) | 34.9-35.3 | 76-192 | 182-185 | 10.6 | 230-250 / 408-444 / 714-718 / 1,520-1,750 MB | 2.9 |
+| H pile (world step) | 4 ms | 2.24 (worst 11.7) | **2.23-2.26** (worst 8.7; 3.23 once, contended) | 5.0 | 10.3 | 21.3 | 9.5 | 196 / 276 / 702 / 1,104 MB | 6.1 |
+| I vehicle (frame) | 8 ms | 87.2 ms (worst 136) | 135.5 ms (worst 192; 152 against round 9's code's 172 interleaved) | 256 | 440 | 751 | 5.5 | 255 / 351 / 408 / 614 MB | 2.0 |
+
+- CPU is (user + system) / real for the whole process, the determinism runs included.
+- Faults, failed solves and unconverged solves: none in any run (round 9: A 3 in 12 s, the fleet 5, F 6).
+- The highest peak was G ×8 at 1.75 GB; the 6 GB guard never fired.
+- A's frame at 736 bodies is physics 11.6 and networks 1.9 ms (round 9 at 532: 7.1 and 8.5).
+- Fuzz, 3 min from seed 300000 (as rounds 7 to 9): chains 618 of 695 failed (round 9: 666 of 754, the same rate),
+  piles 0, circuits 0, coupled 63 of 694 (round 9: 6 of 753; #70).
+
+**Determinism.** Every scene's 1-thread and 10-thread full-state hashes agree at every scale measured. At 10 steps
+(`examples/hash`, 4554eec): A 6445c46e130aea55, B fleet af3f4ff5cb5d8e0e, B pickups 2bba7de5c95a06a1, C
+d977ceedf1f6f384, D d846f79d6905bb3d, E 42b188d40e078eb4, F 94669f74c4e42404, G d20bb9014c31a315, H 75da21b419efda28,
+I 5817d819b0dec14c. The hash now covers the full state, so none compares with round 9's.
+
+**Against the gate's scope.** Met at ×1: C (0.407-0.437), D (0.949, at load 5.8), E (0.258, now with a 14 % margin and
+×8 / ×1 of 4.2) and H's average (2.23-2.26). Missed: A by 13 times at 736 bodies (8.3 times at 532), G by 2.9 and its
+worst frame, I by 17 (contended).
+
+**Open questions (for the parent agent).**
+1. **#69:** keep the sleep test's fix and leave a woken body's one-step fall (as now), or the reverse, until the
+   blow-up is found? Each alone is fuzz-clean on piles only in this order.
+2. **#70:** the rolling fix made the coupled fuzz miss its network tolerance in ~9 % of trials. It is kept because it
+   corrects a real fault (wheels too); is that the right trade until #70 is found?
+3. **Scene A's carrier frame** is a solid steel slab (47 t at scale 1, 197 t at scale 8). A real box-section frame is
+   lighter, which would change the machine's balance and loads. Change it?
+
+**Next levers, by size, within the gate's scope:**
+1. **Composite welded links (#65):** G's fragments and intact mast, A's jib (A is now physics-bound: 11.6 of 13.5 ms).
+2. **Substeps per island (#40):** G's peak and worst frame.
+3. **#69 and #70:** the two faults this round's fixes exposed.
+4. **I's topology events (#66)** and its physics (its wheels' rows).
+5. **A drive keeping a parked machine awake** (the fleet's level of detail).
