@@ -77,6 +77,14 @@ Electromagnetic:   τ_e = k_e · Φ(i_f) · i_a
   (`kn-net-dc` relay element) that engages its pinion (`M-GEAR`) onto the flywheel ring gear through an internal
   overrunning sprag (`clutch_overrunning`) so the firing engine cannot overspeed the starter armature. Below solenoid
   hold voltage (weak/cold battery), the solenoid chatters/clicks without closing the main contacts.
+  - **The solenoid's plunger is a state** (pre-validation 2026-12-12), with a 10–30 ms mechanical time constant and
+    pull-in/drop-out hysteresis. Its hold-in sags with the battery; a per-step voltage threshold instead flipped the
+    solenoid at up to 120 Hz in the prototype, which is numerical, not the real click. The plunger position is saved
+    state.
+  - The battery–starter loop itself is benign at 240 Hz: the starter's `c h / J` is about 0.04 on its armature and the
+    loop's `L/R` (about 2 ms) is under a step, so the exact ZOH stamp is required and sufficient. In the cold-start
+    prototype (2.8 L diesel, 760 CCA battery, 45:1 series starter) cranking speed matched a 24 kHz reference within
+    1.5 % and the battery minimum within 0.1 V.
 - **Vehicle alternator (`alternator_vehicle`):** Claw-pole synchronous generator feeding a 6-diode rectifier into the
   DC bus (`V_B+`), represented as a single nonlinear DC `Element<f64>` with an internal excitation state `i_f` driven
   by the voltage regulator (`V_reg = 14.4 V` at `25 °C` with `−4 mV/°C/cell` temperature compensation, or LIN-commanded):
@@ -124,6 +132,12 @@ the magnetising branch `1 / (R_1 + j X_1 + (j X_m ∥ R_c))` at exact synchronou
     braking for `s_+ > 1`.
   - Under single-phasing (`V_− = V_+` at standstill `s_+ = s_− = 1`), `τ_e = 0` — the motor hums, draws locked-rotor
     current and trips its thermal overload (`motor_protection`), exactly as a real three-phase motor does!
+- **Rotor-flux transient above about 5 kW** (pre-validation 2026-12-12): the quasi-static Steinmetz circuit misses the
+  "electromechanical transients and inrush" §17.6a asks for. Motors above about 5 kW add the **third-order (rotor-flux)
+  model** (Kundur 1994 §7.2): one complex rotor-flux state a motor, stepped by exact ZOH. It governs re-acceleration
+  after a voltage dip and a genset taking a motor block load. Smaller motors keep the steady circuit. In the prototype
+  a 15 kW DOL run-up matched its reference within 1 % (0.508 s against 0.502 s), and a 0.37 kW motor (`c h / J` =
+  0.95) ran up with one step of timing error.
 - **Implicit shaft damping (`PortDrive::Torque`):**
   The network port linearisation computes `c_em = −∂τ_e/∂ω_m` analytically from `∂Y_+/∂s_+`, which is strictly positive
   on the normal operating slope (`s_+ < s_max`) and clamped to `max(0, c_em)` on the unstable pull-out side (`s_+ > s_max`)
@@ -198,9 +212,13 @@ Each synchronous generator tracks:
   ```text
   τ_e = −(3 p / ω_e) · Re(Σ_k E″_k I_k*) − D_amort · (p ω_m − ω_ref)
   ```
-  The linearised synchronising torque derivative `∂τ_e/∂δ_e` and damper-winding damping `D_amort` enter `kn-physics`
-  via `Drive::Torque` (plus optional angular spring stiffness across one step), eliminating rotor-angle oscillation
-  artefacts at 240 Hz even for stiff low-impedance grids.
+  The damper-winding damping `D_amort` enters `kn-physics` implicitly via `Drive::Torque`. The **synchronising torque is
+  explicit in `δ`**: a joint drive carries torque and damping only, so the first version's "optional angular spring
+  stiffness across one step" does not exist and is deleted (pre-validation 2026-12-12). Explicit angle stiffness is
+  stable for every realistic set: at `H` = 0.30 s the swing frequency matched the closed form within 1.3 % for
+  `X` = 0.15–0.60 (`ω_n h` 0.12–0.25), and even a 10 kVA set with `H` = 0.1 s on a stiff bus has `ω_n h` ≈ 0.45. A
+  120° out-of-phase closure gave its first torque peak at `E V / X″` exactly. Cross-machine synchronising torque
+  (paralleled sets) is likewise explicit through the network solve. The `X″/X′/X` flux states step by exact ZOH.
 
 ### 4.2 Dynamic AC island frequency (`ω_ref`)
 
@@ -365,6 +383,8 @@ far below the 6 GB ceiling).
 | **`EM-02`** | Induction motor single-phasing (one phase open): zero locked-rotor torque, positive/negative sequence current balance & thermal trip | Chapman §7.8 | `< 10⁻³ N·m` locked-rotor torque; exact sequence power | **CI** |
 | **`EM-03`** | Synchronous generator bolted 3-phase fault: `X″_d` initial current (`AC-10`), PMG sustains `~3× I_n` while shunt exciter collapses | IEC 60909-0; Kundur §5.1 | `0.5%` initial `I″_k`; sustained current ratio within `5%` | **CI** |
 | **`EM-04`** | Out-of-phase synchronising (`Δθ = 120°`) vs in-sync (`Δθ = 5°`): sync-check 25 blocks `120°`; forced close spikes torque `> 4× T_rated` & trips breaker | IEEE 1547; Kundur §12 | Exact relay block/pass; transient torque within `10%` of analytical `2 E / X″` | **CI** |
+| **`EM-06`** | Induction motor re-acceleration after a 30 % voltage dip, and a genset taking a motor block load, with the third-order model | Kundur (1994) §7.2; a fine-step reference of the same model | Speed and current traces within 2 % of the reference; DOL run-up time within 1 % | **CI** |
+| **`EM-07`** | Starter solenoid on a sagging battery | Plunger dynamics with hysteresis | One click per pull-in/drop-out; no sub-plunger-time-constant flipping | **CI** |
 | **`EM-05`** | Interior PMSM (`L_d = 0.25 mH, L_q = 0.60 mH`) MTPA base torque, constant-power field weakening to `3× ω_base`, and regen trip on battery disconnect | Morimoto et al. (1994); Krause ch. 6 | `1%` vs exact MTPA/FW analytical envelope; zero NaN on DC-link OV trip | **CI** |
 
 ### 8.2 Edge cases
@@ -399,3 +419,14 @@ far below the 6 GB ceiling).
 - Kundur, P. (1994). *Power System Stability and Control*. McGraw-Hill. ISBN `978-0-07-035958-1`.
 - Mellor, P. H., Roberts, D., & Turner, D. R. (1991). Lumped parameter thermal model for electrical machines of TEFC design. *IEE Proc. B — Electric Power Applications* 138(5), 205–218.
 - Morimoto, S., Sanada, M., & Takeda, Y. (1994). Wide-speed operation of interior permanent magnet synchronous motors with high-performance current regulator. *IEEE Trans. Ind. Appl.* 30(4), 920–926.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-machines.md` (§6.4, corrections 12–14). Prototype figures are estimates
+against fine-step references of the same models; none is measured in the real core.
+- §4.1: the "optional angular spring stiffness" deleted (`Drive` has none); synchronising torque explicit in `δ`,
+  stable for realistic sets (`ω_n h` ≤ 0.45) (correction 12).
+- §3.1: the third-order rotor-flux induction model for motors above about 5 kW (correction 13); EM-06 added.
+- §2.2: the starter solenoid's plunger as a state with hysteresis (correction 14); EM-07 added.
