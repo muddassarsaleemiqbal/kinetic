@@ -450,6 +450,12 @@ audit tool and the agent player at gates. Cases:
 
 ### 13.3 Open questions for the owner
 
+All four are taken as recommended until the owner says otherwise (2026-12-11): graphite night with a blue accent and a
+light theme available; first launch is one welcome card then straight into the first contract; the instrument repeater
+is on by default in outside cameras; English only at release, built ready for translation, decided again at Phase 7.
+The original questions follow.
+
+
 Not reopened: keyboard and mouse only, fully rebindable; the cab view as the main view; vehicle cameras on screens;
 real by default with assists and hints; one OFL neo-grotesque typeface; real colours in the world; the phone as the
 contract board.
