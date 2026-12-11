@@ -15,7 +15,7 @@ for f in re.findall(r'`([a-z0-9-]+\.md)`', readme):
     if f in files and f not in order and not f.startswith(('coverage', 'old-game')):
         order.append(f)
 order += [f for f in files if f not in order and not f.startswith(('coverage', 'old-game'))]
-order += [f for f in ('coverage.md', 'coverage-heavy.md', 'old-game-audit.md') if f in files]
+order += sorted(f for f in files if f.startswith('coverage')) + [f for f in ('old-game-audit.md',) if f in files]
 sections, nav = [], []
 for f in order:
     md = open(os.path.join(cat, f)).read()
@@ -42,7 +42,7 @@ hero = ('<header class="band hero"><div class="wrap"><h1>The parts catalogue</h1
         f'<p class="status">Specification from <code>docs/catalogue/</code>. {fam} family blocks across {len(order)} files.</p>'
         f'<div class="figs"><div><strong>{fam}</strong>families</div><div><strong>{phase2}</strong>in Phase 2</div>'
         f'<div><strong>{presets:,}</strong>presets</div><div><strong>{subs}</strong>ready sub-assemblies</div>'
-        f'<div><strong>13</strong>vehicles, no special parts</div><div><strong>1,250 → {fam}</strong>old parts to families</div></div>'
+        f'<div><strong>21</strong>vehicles, no special parts</div><div><strong>1,250 → {fam}</strong>old parts to families</div></div>'
         f'<nav>{"".join(nav)}</nav></div></header>')
 out = head + '\n' + hero + '\n<main class="band"><div class="doc">' + '\n'.join(sections) + '</div></main>\n'
 open(os.path.join(root, 'catalogue.html'), 'w').write(out)

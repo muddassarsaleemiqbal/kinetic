@@ -1342,9 +1342,9 @@ you should be able to design custom windows that can be stretched, instead of Bl
 
 This builds on the parts standard (section 15) and the body designer (section 16).
 
-**The full specification is `docs/catalogue/`** (2026-12-11): 326 families in 30 category files, 153 in Phase 2,
-3,683 presets and 78 ready sub-assemblies, with the connection standard, every planned vehicle as a tree of modules
-with no special part, and an audit of the first game's 1,250 parts. It is published as a page with
+**The full specification is `docs/catalogue/`** (2026-12-11): 366 families in 33 category files, 178 in Phase 2,
+4,082 presets and 114 ready sub-assemblies, with the connection standard, all twenty-one planned vehicles as trees of
+modules with no special part, and an audit of the first game's 1,250 parts. It is published as a page with
 `tools/plan/catalogue.py`.
 
 ### 18.1 No part is ever made for one vehicle
