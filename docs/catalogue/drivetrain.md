@@ -263,13 +263,15 @@ chains. Power take-offs, PTO shafts and torque limiters have their own page, `pt
 
 - **Covers:** spur, helical, bevel, worm and rack-and-pinion gears as separate parts for builders; modules 0.5 to 25
   (ISO 54).
-- **Parameters:** type; module; tooth counts; face width; helix angle; pressure angle; material (steel, case-hardened,
+- **Parameters:** type; module; tooth counts; face width; helix angle; pressure angle; shaft angle (bevel and crossed
+  helical pairs, any angle, not only 90°); material (steel, case-hardened,
   cast iron, nylon); hub and bore.
 - **Stretch and snap:** module snaps to ISO 54; teeth are whole numbers; face width stretches freely.
 - **Presets (12):** module 2 to 10 spur pairs, worm 30:1, rack module 4.
 - **Options:** guard (`grille_vent` or `plate_bent`).
 - **Interfaces:** `M-GEAR` to its mate; `M-KEY` or `M-SPLINE` bore.
-- **Simulation:** ratio coupling at true tooth phase (14.2); tooth bending and pitting per ISO 6336; backlash.
+- **Simulation:** ratio coupling at true tooth phase (14.2), so a gear train never slips and holds its exact ratio at
+  any speed; tooth bending and pitting per ISO 6336; backlash.
 - **Look:** involute teeth drawn true, meshing visibly.
 - **Use:** builders compose their own gear trains.
 - **Vehicles:** none of the planned ready-builts directly (their gears are inside housings); players' builds and the

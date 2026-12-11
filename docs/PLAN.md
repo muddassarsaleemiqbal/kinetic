@@ -1883,6 +1883,13 @@ How it feels in the hands is part of the physics bar, not an afterthought:
   building a sub-assembly and a whole vehicle. Each is taught by doing, in the world, with real devices.
 - **Help at any time:** a diagnostics view that shows why something does not work (12.2), hints for start
   procedures, and a manual for every part.
+- **Build kits with step-by-step manuals** (owner, 2026-12-11, an idea seen in another building game and taken only as
+  an idea): a kit is a ready sub-assembly delivered as its loose parts with a manual the player flips through while
+  building it: a starter-motor circuit, a lamp and relay, a hydraulic cylinder rig, an air-brake circuit, a genset with
+  its load bank. Each step shows the next part, where it goes and why, checks it is placed and connected right, and
+  ends with the kit working on the bench. Manuals are generated from the sub-assembly's own data, so every kit stays
+  true to the catalogue. Kits carry the guided lessons (24.3) and career rewards, and players can author and share
+  their own.
 - **The full depth is always there** for those who want it from the start.
 
 ### 22.6 In the roadmap
@@ -2026,6 +2033,7 @@ about this. No normal player wants to read datasheets; they want to have fun pla
 - **Guided lessons** built on real tasks: Ohm's law with a lamp, a relay latch, star-delta starting, synchronising two
   sets, a load-sensing circuit, bleeding air brakes. Each uses the same parts and solvers as the rest of the game.
 - **Explain mode:** point at any part and it shows the equation it follows and its live values in that equation.
+- **Kits:** each lesson can be a build kit with a step-by-step manual (22.5), so learning is building.
 
 ### 24.4 Honesty about its use
 
