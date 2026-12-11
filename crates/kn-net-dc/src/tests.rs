@@ -322,3 +322,73 @@ fn a_floating_circuit_with_a_lamp_across_its_cells_converges_every_step() {
         assert!(report.converged, "step {step}: {report:?}");
     }
 }
+
+/// An element whose conductance is not a number (a fault upstream of it): its part's matrix has a pivot that is not
+/// finite and cannot be factorised.
+#[derive(Clone, Debug)]
+struct Broken([Node; 1]);
+
+impl kn_net_core::Element<f64> for Broken {
+    fn terminals(&self) -> &[Node] {
+        &self.0
+    }
+
+    fn eval(&self, _: &kn_net_core::Ctx, _: &[f64], _: &mut [f64], jac: &mut [f64]) {
+        if let Some(g) = jac.first_mut() {
+            *g = f64::NAN;
+        }
+    }
+}
+
+/// A part of a network that cannot be factorised does not stop the others (the round 10a review, finding 5): a
+/// 12 V battery through 1 Ω beside a broken part solves to its current, and the network reports the step
+/// unconverged rather than failing it whole. The singular part's error was returned for the whole network before
+/// any part's lines or potentials were kept.
+#[test]
+fn a_part_that_cannot_be_factorised_does_not_stop_the_others() {
+    let mut net = Network::<f64>::default();
+    let pos = net.node(Domain::Electric);
+    net.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(0.01), Coulombs::from_amp_hours(60.0)));
+    let load = net.add(Resistor::new(pos, Node::REFERENCE, Ohms::new(1.0)));
+    let lone = net.node(Domain::Electric);
+    net.add(Broken([lone]));
+    let report = net.step(DT).expect("one singular part failed the whole network");
+    assert!(!report.converged, "a singular part was reported converged");
+    let i = net.get(load).unwrap().current().value();
+    assert!(close(i, 12.72 / 1.01, 0.01), "the healthy part's load drew {i} A");
+}
+
+/// A conductance that is not a number unless the step is shorter than a 2,048th of `DT`: Newton's method fails at
+/// every short step longer than that and succeeds at the shortest.
+#[derive(Clone, Debug)]
+struct Fussy([Node; 2]);
+
+impl kn_net_core::Element<f64> for Fussy {
+    fn terminals(&self) -> &[Node] {
+        &self.0
+    }
+
+    fn eval(&self, ctx: &kn_net_core::Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        let g = if ctx.dt.value() <= DT.value() / 2048.0 { 1.0 } else { f64::NAN };
+        kn_net_core::stamp::between(flows, jac, 2, (0, 1), g * (v[0] - v[1]), g);
+    }
+
+    fn nonlinear(&self) -> bool {
+        true
+    }
+}
+
+/// Short steps have a budget (the round 10a review, finding 6): a part that fails at every step longer than a
+/// 2,048th of the whole would take some 4,000 Newton solves alternating between failing and succeeding at the
+/// shortest, a stalled frame; it gives up within its budget and the step is reported unconverged.
+#[test]
+fn a_part_that_folds_at_every_step_gives_up_within_its_budget() {
+    let mut net = Network::<f64>::default();
+    let pos = net.node(Domain::Electric);
+    net.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(0.01), Coulombs::from_amp_hours(60.0)));
+    net.add(Fussy([pos, Node::REFERENCE]));
+    let report = net.step(DT).unwrap();
+    assert!(!report.converged, "a part that converged only at the shortest step was reported converged");
+    assert!(report.gave_up > 0, "its short steps did not give up");
+    assert!(report.substeps <= 64, "{} short steps", report.substeps);
+}

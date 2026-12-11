@@ -52,6 +52,12 @@ pub struct Report {
     /// Short steps taken by components whose step's equations had no root Newton's method reached from the step's
     /// start (`network::substep`); 0 on an ordinary step.
     pub substeps: u32,
+    /// Parts whose matrix could not be factorised in the step's first Newton solve (a pivot of zero, or not
+    /// finite): each is stepped short like a part that did not converge, and stays unconverged if that fails.
+    pub singular: u32,
+    /// Parts whose short steps gave up (a step shorter than the shortest would have been needed): they end the step
+    /// unconverged.
+    pub gave_up: u32,
 }
 
 /// A port's linearisation, found by [`Network::solve`] and used by [`Network::commit`].
@@ -195,7 +201,8 @@ impl<S: Scalar> Network<S> {
     }
 
     /// Writes everything the network carries from one step to the next, every number exactly (see
-    /// `kn_physics::World::write_state`): each element's state, as its `Debug` shows it, and each node's potential.
+    /// `kn_physics::World::write_state`): each element's state, as its `Debug` shows it, each node's potential, the
+    /// stores, the ports' motion flags and each part's kept linearisation points.
     ///
     /// # Errors
     ///
@@ -208,7 +215,19 @@ impl<S: Scalar> Network<S> {
             let [re, im] = x.parts();
             write!(out, " {re:?} {im:?}")?;
         }
-        write!(out, " {:?} {:?}", self.ctx.omega.value(), self.stores)
+        write!(out, " {:?} {:?} {:?} {:?}", self.ctx.omega.value(), self.stores, self.moved, self.refused)?;
+        // Each part's kept linearisation points, which the next step's first stamp limits from: not a function of the
+        // potentials when a commit's Newton finish was skipped (the round 10a review, finding 9).
+        for c in &self.components {
+            for point in &c.linearised {
+                for v in point {
+                    let [re, im] = v.parts();
+                    write!(out, " {re:?} {im:?}")?;
+                }
+                write!(out, ";")?;
+            }
+        }
+        Ok(())
     }
 
     /// The connected parts the network is solved in, each on its own (as found at its last solve).
@@ -241,11 +260,12 @@ impl<S: Scalar> Network<S> {
     }
 
     /// Solves the step ahead of `dt` at the ports' present motion: the potentials are found by Newton's method,
-    /// and each port's effort and its linearisation in the port's rate (see [`Network::drive`]).
+    /// and each port's effort and its linearisation in the port's rate (see [`Network::drive`]). A part whose matrix
+    /// cannot be factorised is reported in [`Report::singular`] and leaves the step unconverged; the others solve.
     ///
     /// # Errors
     ///
-    /// [`SolveError::Singular`] if the matrix could not be factorised; [`SolveError::InvalidInput`] for a step that is
+    /// [`SolveError::InvalidInput`] for a step that is
     /// not a positive, finite length, which changes nothing (and the commit after it advances nothing: every
     /// element's state divides by the step, and one of zero made a cylinder's oil NaN for good).
     pub fn solve(&mut self, dt: Seconds) -> Result<Report, SolveError> {
@@ -294,7 +314,9 @@ impl<S: Scalar> Network<S> {
             }
             self.report.iterations += r.iterations;
             self.report.substeps += r.substeps;
+            self.report.gave_up += r.gave_up;
             self.report.converged &= r.converged;
+            self.report.residual = kn_math::det::max(self.report.residual, r.residual);
         }
         let around = Around { all: &self.elements, ctx: &self.ctx, max_iterations: self.settings.max_iterations };
         self.imbalance = self

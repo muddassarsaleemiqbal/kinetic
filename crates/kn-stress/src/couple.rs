@@ -41,8 +41,13 @@ pub struct Coupled<S: Scalar> {
     links: Vec<Box<dyn Link<S>>>,
     /// Solves that failed (a singular matrix).
     pub failures: u32,
-    /// Solves that did not converge.
+    /// Solves or commits that did not converge.
     pub unconverged: u32,
+    /// Solves or commits that converged only in short steps (`kn-net-core`, `network::substep`): counted apart, so a
+    /// gate's "no unconverged solve" says how many steps folded.
+    pub short_stepped: u32,
+    /// Parts whose matrix could not be factorised, over every solve.
+    pub singular: u32,
     /// The last solve's report.
     pub last: Report,
 }
@@ -51,7 +56,15 @@ impl<S: Scalar> Coupled<S> {
     /// A network with no ports yet.
     #[must_use]
     pub fn new(net: Network<S>) -> Self {
-        Self { net, links: Vec::new(), failures: 0, unconverged: 0, last: Report::default() }
+        Self {
+            net,
+            links: Vec::new(),
+            failures: 0,
+            unconverged: 0,
+            short_stepped: 0,
+            singular: 0,
+            last: Report::default(),
+        }
     }
 
     /// Links an element's port to a joint.
@@ -80,6 +93,8 @@ impl<S: Scalar> Coupled<S> {
                 if !r.converged {
                     self.unconverged += 1;
                 }
+                self.short_stepped += u32::from(r.substeps > 0);
+                self.singular += r.singular;
                 true
             }
             Err(_) => {
@@ -103,9 +118,16 @@ impl<S: Scalar> Coupled<S> {
         }
     }
 
-    /// The commit.
+    /// The commit, its outcome counted as the solve's is: its Newton finish can fold, or fail to converge, where the
+    /// solve did not.
     pub fn commit(&mut self) {
+        let before = self.net.report();
         self.net.commit();
+        let after = self.net.report();
+        if before.converged && !after.converged {
+            self.unconverged += 1;
+        }
+        self.short_stepped += u32::from(after.substeps > before.substeps);
     }
 }
 

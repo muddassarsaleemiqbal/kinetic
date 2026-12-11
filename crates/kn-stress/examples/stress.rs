@@ -119,5 +119,10 @@ fn print_measure(m: &Measure, lines: &[kn_stress::bench::Line], first: Option<&M
         );
     }
     let [faults, fails, unconv] = m.faults;
-    println!("    faults {faults}, failed solves {fails}, unconverged {unconv}; hash {}; {}", m.hash, m.status);
+    let [short, singular, refused] = m.folds;
+    println!(
+        "    faults {faults}, failed solves {fails}, unconverged {unconv}, short-stepped {short}, singular {singular}, \
+         refused {refused}; hash {}; {}",
+        m.hash, m.status
+    );
 }

@@ -218,7 +218,9 @@ fn luffing(spool: Spool, dt: f64, starts: &[(f64, f64)], rate: impl Fn(f64) -> f
                 let rate = if tick < 40.0 { 0.0 } else { rate(tick) };
                 net.set_motion(cyl, slide(travel, rate));
                 let r = net.solve(Seconds::new(dt)).unwrap();
-                if !r.converged {
+                // A step its short steps carried is converged only within its tolerance (the round 10a review,
+                // finding 7: one read "converged" beside the failed whole step's residual).
+                if !r.converged || r.residual > 1.0 {
                     unconverged.push((pa, la, tick, r.iterations, r.residual));
                 }
                 travel = (travel + rate * dt).clamp(0.0, 1.0);
@@ -226,7 +228,7 @@ fn luffing(spool: Spool, dt: f64, starts: &[(f64, f64)], rate: impl Fn(f64) -> f
                 net.commit();
                 let committed = net.report();
                 substeps += committed.substeps;
-                if !committed.converged {
+                if !committed.converged || committed.residual > 1.0 {
                     unconverged.push((pa, la, tick, committed.iterations, net.imbalance()));
                 }
                 k += 1.0;

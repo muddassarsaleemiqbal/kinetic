@@ -98,6 +98,9 @@ pub(crate) struct Component<S: Scalar> {
     /// (`network::substep`).
     pub(crate) start: Vec<S>,
     pub(crate) converged: bool,
+    /// Its last Newton solve's residual, as a multiple of the tolerance (infinite if its matrix could not be
+    /// factorised).
+    pub(crate) residual: f64,
     /// The length of the last of the shorter steps its elements were stepped in, when the step's own length had no
     /// root its Newton's method reached: they commit over it (`network::substep`).
     pub(crate) commit_dt: Option<f64>,
@@ -216,6 +219,7 @@ impl<S: Scalar> Component<S> {
             nonlinear: None,
             start: Vec::new(),
             converged: true,
+            residual: 0.0,
             commit_dt: None,
             counts: Counts::default(),
             work: Work::default(),
@@ -289,6 +293,7 @@ impl<S: Scalar> Component<S> {
         let result = self.iterate(&mut lu, nonlinear, around, &mut report);
         self.lu = lu;
         self.converged = result.as_ref().is_ok_and(|()| report.converged);
+        self.residual = if result.is_ok() { report.residual } else { f64::INFINITY };
         self.counts.solves += 1;
         self.counts.iterations += u64::from(report.iterations);
         result.map(|()| report)

@@ -143,6 +143,15 @@ impl Stage {
         dc.chain(ac).fold((0, 0), |(f, u), (a, b)| (f + a, u + b))
     }
 
+    /// Solves and commits that converged only in short steps, and parts that could not be factorised, over every
+    /// network.
+    #[must_use]
+    pub fn short_steps(&self) -> (u32, u32) {
+        let dc = self.nets.iter().map(|c| (c.short_stepped, c.singular));
+        let ac = self.ac.iter().map(|c| (c.short_stepped, c.singular));
+        dc.chain(ac).fold((0, 0), |(s, g), (a, b)| (s + a, g + b))
+    }
+
     /// The largest conservation error at any network's last commit, as a multiple of its tolerance.
     #[must_use]
     pub fn imbalance(&self) -> f64 {

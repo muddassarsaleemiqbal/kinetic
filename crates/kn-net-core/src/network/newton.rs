@@ -77,7 +77,7 @@ impl<S: Scalar> Network<S> {
     }
 
     /// Newton's method from the last potentials on every component that `pick` selects, side by side; the
-    /// potentials go back into the network's.
+    /// potentials go back into the network's. The report's iterations are their sum, the work done.
     pub(super) fn newton_where(
         &mut self,
         pick: impl Fn(&mut Component<S>, Around<'_, S>) -> bool + Sync,
@@ -106,11 +106,23 @@ impl<S: Scalar> Network<S> {
         for (c, r) in self.components.iter().zip(results) {
             report.unknowns += c.lu.len();
             report.stored += c.lu.stored();
-            let Some(r) = r else { continue };
-            let r = r?;
-            report.iterations = report.iterations.max(r.iterations);
-            report.converged &= r.converged;
-            report.residual = kn_math::det::max(report.residual, r.residual);
+            match r {
+                None => {}
+                Some(Ok(r)) => {
+                    report.iterations += r.iterations;
+                    report.converged &= r.converged;
+                    report.residual = kn_math::det::max(report.residual, r.residual);
+                }
+                // A part whose matrix could not be factorised is left unconverged (`Component::newton`), to be
+                // stepped short like any other that did not converge; the others keep their answers. Its error
+                // was the whole network's, before any part's potentials or lines were kept (the round 10a review,
+                // finding 5).
+                Some(Err(_)) => {
+                    report.converged = false;
+                    report.singular += 1;
+                    report.residual = f64::INFINITY;
+                }
+            }
         }
         Ok(report)
     }

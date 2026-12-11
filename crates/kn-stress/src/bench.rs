@@ -46,6 +46,9 @@ pub struct Measure {
     pub status: String,
     /// Trees whose motion could not be integrated, and failed and unconverged network solves.
     pub faults: [u64; 3],
+    /// Network solves and commits that converged only in short steps, network parts that could not be factorised,
+    /// and inputs the world refused for not being finite: none is a fault, and each is reported.
+    pub folds: [u64; 3],
     /// The state's hash at the end.
     pub hash: String,
 }
@@ -148,6 +151,7 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
     let n = f64::from(done.max(1));
     let stage = scene.stage();
     let (fails, unconverged) = stage.solve_faults();
+    let (short, singular) = stage.short_steps();
     let (nodes, elements) = stage.network_size();
     Measure {
         scene: kind.name().to_owned(),
@@ -167,6 +171,7 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
         memory_mb: [after_build, resident_mb()],
         status: scene.status(),
         faults: [stage.world.faults(), u64::from(fails), u64::from(unconverged)],
+        folds: [u64::from(short), u64::from(singular), stage.world.refused()],
         hash: format!("{:016x}", scene.hash()),
     }
 }

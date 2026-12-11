@@ -24,6 +24,11 @@ use kn_units::Seconds;
 const SHORTEST: f64 = 1.0 / 4096.0;
 /// Newton's iterations allowed for each short step.
 const ITERATIONS: u32 = 30;
+/// Short steps tried, failed or not, before a part gives up for the step: a fold is passed by halving down to the snap
+/// and doubling back, at most twelve of each to [`SHORTEST`], and this allows that more than twice. Without a budget a
+/// part that failed at every step longer than the shortest alternated failing and succeeding there, some 4,000
+/// Newton solves in one step (the round 10a review, finding 6). A part that gives up ends the step unconverged.
+const ATTEMPTS: u32 = 64;
 
 /// How a component's short steps went.
 struct Stepped<S: Scalar> {
@@ -47,7 +52,7 @@ impl<S: Scalar> Network<S> {
                 continue;
             }
             let saved = self.snapshot(index);
-            let stopped = c.x.clone();
+            let (stopped, failed) = (c.x.clone(), c.residual);
             match self.short_steps(index, commit) {
                 Some(stepped) => {
                     report.iterations += stepped.iterations;
@@ -74,27 +79,35 @@ impl<S: Scalar> Network<S> {
                                 c.commit_dt = Some(stepped.last);
                                 c.converged = true;
                                 c.residual_here = Some(stepped.residual);
+                                c.residual = stepped.residual;
                             }
                         }
                         None => {
                             if let Some(c) = self.components.get_mut(index) {
                                 c.x = stepped.x;
                                 c.converged = true;
+                                c.residual = stepped.residual;
                             }
                             self.refactor(index);
                         }
                     }
                 }
                 None => {
+                    report.gave_up += 1;
                     self.restore(index, saved);
                     if let Some(c) = self.components.get_mut(index) {
                         c.x = stopped;
+                        c.converged = false;
+                        c.residual = failed;
                     }
                     self.refactor(index);
                 }
             }
         }
         report.converged = self.components.iter().all(|c| c.converged);
+        // The residual the step ends with, not the failed whole step's: a step its short steps carried read
+        // "converged" beside a residual of ten million tolerances (the round 10a review, finding 7).
+        report.residual = self.components.iter().map(|c| c.residual).fold(0.0, kn_math::det::max);
         for c in &self.components {
             c.scatter(&mut self.x);
         }
@@ -136,7 +149,7 @@ impl<S: Scalar> Network<S> {
     }
 
     /// Steps a component from the step's start to its end in short steps, committing each but the last; `None` if a
-    /// step shorter than [`SHORTEST`] would be needed. In the commit, the ports' travel at the step's start is their
+    /// step shorter than [`SHORTEST`] would be needed, or more than [`ATTEMPTS`] tried. In the commit, the ports' travel at the step's start is their
     /// travel at its end less their mean rate's; in the solve it is their present travel.
     fn short_steps(&mut self, index: usize, commit: bool) -> Option<Stepped<S>> {
         let dt = self.ctx.dt.value();
@@ -157,7 +170,7 @@ impl<S: Scalar> Network<S> {
         c.x.clone_from(&c.start);
         let (mut t, mut h, mut iterations, mut steps) = (0.0, dt / 2.0, 0, 0);
         let mut v = Vec::new();
-        loop {
+        for _ in 0..ATTEMPTS {
             // The last short step ends exactly at the step's end.
             let last = t + h >= dt * (1.0 - 1e-12);
             if last {
@@ -201,5 +214,6 @@ impl<S: Scalar> Network<S> {
             }
             h = kn_math::det::min(2.0 * h, dt - t);
         }
+        None
     }
 }
