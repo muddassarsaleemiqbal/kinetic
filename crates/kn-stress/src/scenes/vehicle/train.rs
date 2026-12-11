@@ -2,10 +2,12 @@
 //! in rows of 72 wagons side by side (one row a unit of scale, so every row stands on the ground), each row drawn by
 //! its first wagon. Each rigid group is one body with its parts' mass and composite inertia; each awake group's
 //! welds' loads are solved as a frame from the loads on its body (`groups`) on the steps
-//! [`kn_structure::SIXTY_HERTZ`] calls for (every fourth, and at once on a sharp load), and counted past steel's
-//! ultimate strength (they break nothing yet; see `Train::control`). At 2 s a part is deleted from the first
-//! wagon (an edit); at 3 s the welds across the eleventh wagon's rear end break, so its last four columns come away
-//! as a body of their own. Each re-splits its group, and the body that lost them its mass.
+//! [`kn_structure::SIXTY_HERTZ`] calls for (every fourth, and at once on a sharp load), and every weld that passes
+//! steel's ultimate strength at any check is counted. They break nothing yet: a weld past its ultimate is to break
+//! (decisions §20), but the wheels' rims pass it in the first steps under a sideways load not yet explained (issue
+//! #59), so the scene's stresses are not yet valid. At 2 s a part is deleted from the first wagon (an edit); at 3 s
+//! the welds across the eleventh wagon's rear end break, so its last four columns come away as a body of their own.
+//! Each re-splits its group, and the body that lost them its mass.
 
 use std::time::Instant;
 
@@ -53,9 +55,11 @@ struct Body {
     group: Group,
     origin: DVec3,
     frame: Option<usize>,
-    /// Its welds' last check, and what it found: the welds past steel's ultimate strength and the largest share.
+    /// Its frame's beams' welds, in the frame's order (indices into `Train::welds`).
+    welds: Vec<usize>,
+    /// Its welds' last check, and the largest share of steel's ultimate strength a weld took there.
     watch: Watch,
-    found: (usize, f64),
+    worst: f64,
 }
 
 /// The train as a scene part.
@@ -71,9 +75,10 @@ pub(crate) struct Train {
     /// Milliseconds: grouping the whole train, the edit's re-split, and the slowest break's re-split.
     times: [f64; 3],
     broken: usize,
-    /// Welds whose load passed steel's ultimate strength at each body's last check (not broken; see `control`), and
-    /// the largest weld's share of it.
-    over: usize,
+    /// Every weld past steel's ultimate strength at any check (indices into `welds`, not broken; see `control`); the
+    /// largest share of it a weld took at any check, and at its body's last check.
+    past: std::collections::BTreeSet<usize>,
+    most: f64,
     worst: f64,
     pieces: usize,
     /// Rows, each drawn by its first wagon: bodies `0`, `WAGONS × PER_WAGON`, and so on.
@@ -194,7 +199,8 @@ impl Train {
             joints,
             times: [grouped, 0.0, 0.0],
             broken: 0,
-            over: 0,
+            past: std::collections::BTreeSet::new(),
+            most: 0.0,
             worst: 0.0,
             pieces: 0,
             events: [false; 2],
@@ -213,9 +219,9 @@ impl Train {
     /// frame built or shared.
     fn body(&mut self, id: BodyId, group: Group, origin: DVec3, now: Option<u64>) -> Body {
         let tables = (self.specs.as_slice(), self.welds.as_slice(), self.adjacent.as_slice());
-        let (nodes, beams, key) = frame_parts(&group, tables, (origin, PITCH), &mut self.local);
+        let (nodes, beams, key, welds) = frame_parts(&group, tables, (origin, PITCH), &mut self.local);
         let frame = self.frames.get(key, nodes, beams, now);
-        Body { id, group, origin, frame, watch: Watch::default(), found: (0, 0.0) }
+        Body { id, group, origin, frame, welds, watch: Watch::default(), worst: 0.0 }
     }
 
     /// Re-splits body `b`'s group after welds broke or a part went; any piece that comes away becomes a body with
@@ -263,9 +269,10 @@ impl Train {
     }
 
     /// Every awake body's welds' loads, solved as frames from the loads on the bodies on the steps its watch calls
-    /// for ([`SIXTY_HERTZ`]), and steel's ultimate strength's share each takes: the count past it and the largest,
-    /// over every body's last check. `pull` is the force on each row's lead wagon.
-    fn weld_loads(&mut self, stage: &Stage, pull: DVec3, step: u64) {
+    /// for ([`SIXTY_HERTZ`]), and steel's ultimate strength's share each takes: the largest over every body's last
+    /// check. Returns the welds past it (indices into `welds`), body by body. `pull` is the force on each row's lead
+    /// wagon.
+    fn weld_loads(&mut self, stage: &Stage, pull: DVec3, step: u64) -> Vec<(usize, Vec<usize>)> {
         let world = &stage.world;
         let g = world.settings().gravity;
         let (frames, leads) = (&self.frames, self.leads);
@@ -300,7 +307,7 @@ impl Train {
         for same in work.chunk_by(|x, y| x.1.0 == y.1.0) {
             batches.extend(same.chunks(BATCH));
         }
-        let found: Vec<(usize, (usize, f64))> = batches
+        let found: Vec<(usize, Vec<usize>, f64)> = batches
             .par_iter()
             .map_init(kn_structure::Scratch::default, |scratch, batch| {
                 let Some(frame) = batch.first().and_then(|w| frames.frame(w.1.0)) else { return Vec::new() };
@@ -313,11 +320,10 @@ impl Train {
                     .iter()
                     .zip(solved)
                     .map(|((k, _), (members, _))| {
-                        let found = members.iter().fold((0, 0.0_f64), |(over, worst), m| {
-                            let u = section.stress(m, &Material::STEEL).utilisation;
-                            (over + usize::from(u >= 1.0), kn_math::det::max(worst, u))
-                        });
-                        (*k, found)
+                        let shares: Vec<f64> =
+                            members.iter().map(|m| section.stress(m, &Material::STEEL).utilisation).collect();
+                        let past = shares.iter().enumerate().filter(|&(_, &u)| u >= 1.0).map(|(i, _)| i).collect();
+                        (*k, past, shares.iter().copied().fold(0.0, kn_math::det::max))
                     })
                     .collect()
             })
@@ -328,23 +334,28 @@ impl Train {
                 b.watch.checked(step, *peak);
             }
         }
-        for (k, f) in found {
-            if let Some(b) = self.bodies.get_mut(k) {
-                b.found = f;
+        let mut past = Vec::new();
+        for (k, beams, worst) in found {
+            let Some(b) = self.bodies.get_mut(k) else { continue };
+            b.worst = worst;
+            self.most = kn_math::det::max(self.most, worst);
+            if !beams.is_empty() {
+                past.push((k, beams.iter().filter_map(|&i| b.welds.get(i).copied()).collect()));
             }
         }
-        self.over = self.bodies.iter().map(|b| b.found.0).sum();
-        self.worst = self.bodies.iter().fold(0.0, |w, b| kn_math::det::max(w, b.found.1));
+        self.worst = self.bodies.iter().fold(0.0, |w, b| kn_math::det::max(w, b.worst));
+        past
     }
 }
 
 impl Part for Train {
     fn control(&mut self, stage: &mut Stage, t: f64, step: u64) -> bool {
         self.frames.take_up(step);
-        // The welds' loads are solved on the steps their watches call for, but they break nothing yet: the scene
-        // measures their cost and how many pass steel's ultimate strength.
+        // The welds' loads are solved on the steps their watches call for, and those past steel's ultimate strength
+        // counted. They break nothing yet: the wheels' rims pass it under a sideways load not yet explained (#59).
         let pull = DVec3::new(PULL * kn_math::det::min(t / 2.0, 1.0), 0.0, 0.0);
-        self.weld_loads(stage, pull, step);
+        let past = self.weld_loads(stage, pull, step);
+        self.past.extend(past.into_iter().flat_map(|(_, welds)| welds));
         let mut hit = std::collections::BTreeSet::new();
         if !self.events[0] && t >= 2.0 {
             self.events[0] = true;
@@ -402,14 +413,15 @@ impl Part for Train {
         let [grouped, edit, split] = self.times;
         format!(
             "train: {} parts in {} groups (grouped in {grouped:.1} ms, {} frames), edit re-split {edit:.2} ms, worst \
-             break re-split {split:.2} ms, {} welds broken, {} pieces off, {} welds past ultimate (not broken), \
-             worst weld {:.3} of ultimate",
+             break re-split {split:.2} ms, {} welds broken, {} pieces off, {} welds past ultimate at some check \
+             (not broken), worst weld {:.3} of ultimate at any check and {:.3} at the last",
             self.specs.len(),
             self.bodies.len(),
             self.frames.frames.len(),
             self.broken,
             self.pieces,
-            self.over,
+            self.past.len(),
+            self.most,
             self.worst
         )
     }

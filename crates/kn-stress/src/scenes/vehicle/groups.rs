@@ -143,14 +143,14 @@ pub(super) fn mass_of(group: &Group, specs: &[PartSpec], pitch: f64) -> MassProp
 }
 
 /// A group's welds as a frame, in the body frame whose origin is `origin` in the parts' frame: its nodes, its
-/// beams, and the frame's key (identical keys, identical frames). `local` is scratch, one slot a
-/// part, left all `usize::MAX`.
+/// beams, the frame's key (identical keys, identical frames), and each beam's weld (an index into `welds`). `local`
+/// is scratch, one slot a part, left all `usize::MAX`.
 pub(super) fn frame_parts(
     group: &Group,
     (specs, welds, adjacent): (&[PartSpec], &[Weld], &[Vec<usize>]),
     (origin, pitch): (DVec3, f64),
     local: &mut [usize],
-) -> (Vec<Node>, Vec<Beam>, Vec<u64>) {
+) -> (Vec<Node>, Vec<Beam>, Vec<u64>, Vec<usize>) {
     for (k, &p) in group.parts.iter().enumerate() {
         if let Some(slot) = local.get_mut(p) {
             *slot = k;
@@ -168,7 +168,7 @@ pub(super) fn frame_parts(
             Node { at, mass: Kilograms::new(s.mass), inertia: [i; 3] }
         })
         .collect();
-    let mut beams = Vec::new();
+    let (mut beams, mut of) = (Vec::new(), Vec::new());
     for &p in &group.parts {
         for &wi in adjacent.get(p).into_iter().flatten() {
             let Some(w) = welds.get(wi) else { continue };
@@ -185,6 +185,7 @@ pub(super) fn frame_parts(
             key.extend([a, b].map(|i| u64::try_from(i).unwrap_or(u64::MAX)));
             key.push(w.side.to_bits());
             beams.push(Beam { a, b, member });
+            of.push(wi);
         }
     }
     for &p in &group.parts {
@@ -192,7 +193,7 @@ pub(super) fn frame_parts(
             *slot = usize::MAX;
         }
     }
-    (nodes, beams, key)
+    (nodes, beams, key, of)
 }
 
 /// Steps after a group's re-split before its new frame is used: its factorisation runs on a thread of its own

@@ -25,7 +25,7 @@ fn a_sharp_impact_is_checked_on_the_step_it_comes() {
         adjacent[w.b].push(k);
     }
     let group = split(&[0, 1, 2, 3, 4], &specs, &welds, &adjacent).remove(0);
-    let (nodes, beams, _) =
+    let (nodes, beams, _, _) =
         frame_parts(&group, (&specs, &welds, &adjacent), (group.centre, pitch), &mut [usize::MAX; 5]);
     let frame = Frame::new(nodes, &beams).unwrap();
 
