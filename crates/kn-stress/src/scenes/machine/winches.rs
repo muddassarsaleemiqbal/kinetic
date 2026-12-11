@@ -1,7 +1,7 @@
 //! The winches: each a drum on a hinge turned by its hydraulic motor (the hoists' through a planetary gearbox), its
 //! rope wound on the drum and, for the main and auxiliary hoists, run over the boom-tip sheaves (`kn-rope`: a rope is
-//! straight spans between the rims it touches, each a row of the machine's solve). The main hook carries a load on
-//! four slings (three of them close loops); the tag winches each hang a small weight.
+//! straight spans between the rims it touches, each a row of the machine's solve). The main rope is reeved in two falls
+//! through the hook block (`hook.rs`); the auxiliary rope hangs an overhaul ball.
 
 use kn_math::{DQuat, DVec3};
 use kn_physics::{Anchor, BodyId, CouplingDesc, Drum, Grip, JointKind, Material, RopeDesc, Sense, Sheave};
@@ -13,8 +13,6 @@ use crate::rig::{Rig, along, cuboid, cylinder};
 
 /// A hoist rope's diameter, m.
 const HOIST_ROPE: f64 = 0.04;
-/// A tag rope's diameter, m.
-const TAG_ROPE: f64 = 0.014;
 
 /// A wire rope's axial stiffness `E A` for its diameter `d`: about 58 % of its circle is steel (fill factors of 0.5
 /// to 0.6), at a rope modulus of about 100 GPa (80 to 120 GPa as its strands straighten; Feyrer, *Wire Ropes*, 2nd
@@ -67,10 +65,30 @@ fn hoist(rig: &mut Rig<'_>, acts: &mut Vec<Act>, upper: BodyId, h: &Hoist) -> Op
     Some((drum, DVec3::new(front.x, h.end_height, front.z)))
 }
 
-/// A hoist's rope from its drum over the tops of the drum and its sheave and down to `end` on `hook` (its frame),
-/// laid at `hung` kg's weight. Both rims are cylinders along world z, their own axis x; the rope turns clockwise
-/// about z over them.
-fn hoist_rope(rig: &mut Rig<'_>, h: &Hoist, drum: BodyId, (hook, end): (BodyId, DVec3), hung: f64) -> Option<()> {
+/// A rim the rope runs over on a sheave body built along z (its own axis x), turning clockwise about z, in a groove of
+/// root `radius`.
+fn rim(radius: f64) -> Sheave {
+    Sheave {
+        centre: DVec3::ZERO,
+        axis: DVec3::X,
+        radius: Meters::new(radius + HOIST_ROPE / 2.0),
+        sense: Sense::Negative,
+        grip: Grip::Turns,
+        turns: 0,
+    }
+}
+
+/// A hoist's rope from its drum over the tops of the drum and its sheave, then over `more` rims, to `end` on a body
+/// (its frame), laid at `pull` newtons. The drum is a cylinder along world z, its own axis x; the rope turns clockwise
+/// about z over it.
+fn hoist_rope(
+    rig: &mut Rig<'_>,
+    h: &Hoist,
+    drum: BodyId,
+    more: &[(BodyId, f64)],
+    end: (BodyId, DVec3),
+    pull: f64,
+) -> Option<()> {
     let drum_rim = Drum {
         centre: DVec3::ZERO,
         axis: DVec3::X,
@@ -79,29 +97,30 @@ fn hoist_rope(rig: &mut Rig<'_>, h: &Hoist, drum: BodyId, (hook, end): (BodyId, 
         spooled: Meters::new(h.spooled),
         sense: Sense::Negative,
     };
-    let sheave = Sheave {
-        centre: DVec3::ZERO,
-        axis: DVec3::X,
-        radius: Meters::new(h.sheave_radius + HOIST_ROPE / 2.0),
-        sense: Sense::Negative,
-        grip: Grip::Turns,
-        turns: 0,
-    };
+    let mut sheaves = vec![(h.sheave, rim(h.sheave_radius))];
+    sheaves.extend(more.iter().map(|&(body, radius)| (body, rim(radius))));
     let desc = RopeDesc {
         start: (drum, Anchor::Drum(drum_rim)),
-        sheaves: vec![(h.sheave, sheave)],
-        end: (hook, end),
+        sheaves,
+        end,
         diameter: Meters::new(HOIST_ROPE),
         stiffness: stiffness(HOIST_ROPE),
         retardation: Seconds::new(RETARDATION),
-        tension: Newtons::new(hung * G),
+        tension: Newtons::new(pull),
     };
     rig.world.add_rope(&desc).ok()?;
     Some(())
 }
 
-/// The main and auxiliary hoists, the hook block and its slung load.
-pub(super) fn hoists(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, sheaves: [BodyId; 2]) -> Option<BodyId> {
+/// The main and auxiliary hoists, the hook block and its slung load; `head` is the boom's last section, whose tip is
+/// `tip` and whose half depth is `half`.
+pub(super) fn hoists(
+    rig: &mut Rig<'_>,
+    acts: &mut Vec<Act>,
+    frame: &Frame,
+    sheaves: [BodyId; 2],
+    (head, tip, half): (BodyId, DVec3, f64),
+) -> Option<BodyId> {
     let o = |x: f64, y: f64, z: f64| frame.origin + DVec3::new(x, y, z);
     let main = Hoist {
         drum_at: o(0.6, 3.0, 0.0),
@@ -110,16 +129,24 @@ pub(super) fn hoists(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, shea
         sheave_radius: 0.45,
         // Two layers' worth on a 0.8 m drum: 20 turns a layer of 40 mm rope.
         spooled: 80.0,
-        // 12 L a drum revolution: the 4.6 t load and its hook on a 0.37 m lay hold at about 95 bar, well under the
-        // relief's 160 bar and the counterbalance valves' 210 bar.
+        // 12 L a drum revolution: the 4.6 t load and its hook on two falls, a 0.37 m lay, hold at about 50 bar, well
+        // under the relief's 160 bar and the counterbalance valves' 210 bar.
         cc: 12000.0,
-        // The load's underside 1.5 m off the ground.
-        end_height: frame.origin.y + 3.6,
+        // The block's sheave 4.9 m up: the load's underside 2 m off the ground.
+        end_height: frame.origin.y + 4.9,
         motor_side: -0.6,
     };
-    let (drum, end) = hoist(rig, acts, frame.upper, &main)?;
-    let (hook, hung) = hook_and_load(rig, end)?;
-    hoist_rope(rig, &main, drum, (hook, DVec3::Y * 0.25), hung)?;
+    let (drum, _) = hoist(rig, acts, frame.upper, &main)?;
+    // The block's sheave hangs plumb under the tip's, the rope's second fall rising behind it to its dead end on a lug
+    // under the head, where the head's underside is above that fall.
+    let over = rig.world.pose(main.sheave)?.position;
+    let (wheel, hook, hung) = super::hook::block(rig, DVec3::new(over.x, main.end_height, over.z))?;
+    let fall = over.x - (super::hook::BLOCK_SHEAVE + HOIST_ROPE / 2.0);
+    let dir = DVec3::new(libm::cos(super::frame::BOOM_ANGLE), libm::sin(super::frame::BOOM_ANGLE), 0.0);
+    let under = tip.y + (fall - tip.x) * dir.y / dir.x - half / dir.x;
+    let dead = DVec3::new(fall, under, over.z);
+    let local = rig.world.pose(head)?.inverse().transform_point(dead);
+    hoist_rope(rig, &main, drum, &[(wheel, super::hook::BLOCK_SHEAVE)], (head, local), hung * G / 2.0)?;
     let aux = Hoist {
         drum_at: o(1.3, 3.0, 0.45),
         drum_radius: 0.3,
@@ -135,95 +162,6 @@ pub(super) fn hoists(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, shea
     // the drum against the rope's own drum-side span; it holds at about 90 bar.
     let ball = rig.loose(cuboid(0.5, 0.6, 0.5), Material::STEEL, end - DVec3::Y * 0.3, DQuat::IDENTITY)?;
     let ball_kg = 0.5 * 0.6 * 0.5 * Material::STEEL.density.value();
-    hoist_rope(rig, &aux, drum, (ball, DVec3::Y * 0.3), ball_kg)?;
+    hoist_rope(rig, &aux, drum, &[], (ball, DVec3::Y * 0.3), ball_kg * G)?;
     Some(hook)
-}
-
-/// The hook block under the rope's end and a concrete load on a four-leg chain sling, each leg its links of 22 mm
-/// grade 8 chain, 66 mm a link (EN 818-2; 9.7 kg/m; a steel capsule of 20 mm radius at that pitch is 13.9 kg/m, its
-/// hemispherical caps adding 41 % to its cylinder, so the sling is 43 % heavier than the chain: noted, decisions §25); the
-/// first leg carries the load into the tree, the other three close loops on it. Returns the hook and the mass hung from the
-/// rope, kg.
-fn hook_and_load(rig: &mut Rig<'_>, end: DVec3) -> Option<(BodyId, f64)> {
-    let id = DQuat::IDENTITY;
-    let hook = rig.loose(cuboid(0.4, 0.5, 0.3), Material::STEEL, end - DVec3::Y * 0.25, id)?;
-    let under = end - DVec3::Y * 0.5;
-    let load_top = under - DVec3::Y * 0.8;
-    let load = rig.loose(cuboid(2.0, 0.8, 1.2), Material::CONCRETE, load_top - DVec3::Y * 0.4, id)?;
-    let corners = [(-0.9, -0.5), (0.9, -0.5), (0.9, 0.5), (-0.9, 0.5)];
-    let mut links = 0_u32;
-    let mut link = crate::rig::capsule(0.02, CHAIN_PITCH);
-    for (x, z) in corners {
-        let bottom = load_top + DVec3::new(x, 0.0, z);
-        let top = under + DVec3::new(x * 0.1, 0.0, z * 0.1);
-        // Whole links: a leg of 1.224 m is 19.
-        let count = libm::round((bottom - top).length() / CHAIN_PITCH).clamp(1.0, 100.0);
-        let pitch = (bottom - top).length() / count;
-        link = crate::rig::capsule(0.02, pitch);
-        let mut prev = hook;
-        let mut at = top;
-        for k in 1..=whole_links(count) {
-            links += 1;
-            let next = top + (bottom - top) * (f64::from(k) / count);
-            let body = rig.loose(link, Material::STEEL, (at + next) * 0.5, along(next - at))?;
-            rig.joint(JointKind::Ball, prev, body, at, next - at)?;
-            prev = body;
-            at = next;
-        }
-        // The first sling brings the load into the tree; the others close loops on it.
-        rig.joint(JointKind::Ball, prev, load, bottom, DVec3::Y)?;
-    }
-    let kg = |s: kn_physics::Shape, m: Material| s.volume().value() * m.density.value();
-    let hung = kg(cuboid(0.4, 0.5, 0.3), Material::STEEL)
-        + kg(cuboid(2.0, 0.8, 1.2), Material::CONCRETE)
-        + f64::from(links) * kg(link, Material::STEEL);
-    Some((hook, hung))
-}
-
-/// A leg's whole links, its length over the pitch rounded up (1 to 100).
-fn whole_links(count: f64) -> u32 {
-    (1..=100_u32).find(|&n| f64::from(n) >= count).unwrap_or(100)
-}
-
-/// A chain sling's link pitch, m (22 mm chain: 3 diameters).
-const CHAIN_PITCH: f64 = 0.066;
-
-/// `count` tag winches along the carrier's left side, each a small drum hanging a weight on its rope.
-pub(super) fn tags(rig: &mut Rig<'_>, acts: &mut Vec<Act>, frame: &Frame, count: usize) -> Option<()> {
-    // Clear of the outriggers' beams at each end.
-    let spacing = (frame.length - 2.4) / f64::from(u32::try_from(count.max(1)).ok()?);
-    let side = 0.15;
-    let weight_kg = side * side * side * Material::STEEL.density.value();
-    for n in 0..count {
-        let x = -frame.length / 2.0 + 1.2 + spacing * (f64::from(u32::try_from(n).ok()?) + 0.5);
-        let at = frame.origin + DVec3::new(x, 2.1, -1.25);
-        let drum = rig.part(cylinder(0.12, 0.25), Material::STEEL, at, DQuat::IDENTITY)?;
-        let joint = rig.joint(JointKind::Hinge { limits: None }, frame.chassis, drum, at, DVec3::X)?;
-        acts.push(Act::motor(joint, 20.0, 4.0));
-        // The rope leaves the drum's outer side (−z) straight down, 1.4 m to the weight's top.
-        let start = at - DVec3::Z * (0.12 + TAG_ROPE / 2.0);
-        let end = start - DVec3::Y * 1.4;
-        let weight =
-            rig.loose(cuboid(side, side, side), Material::STEEL, end - DVec3::Y * side / 2.0, DQuat::IDENTITY)?;
-        let rim = Drum {
-            centre: DVec3::ZERO,
-            axis: DVec3::X,
-            radius: Meters::new(0.12 + TAG_ROPE / 2.0),
-            width: Meters::new(0.25),
-            spooled: Meters::new(10.0),
-            // Down the drum's −z side, about +x: clockwise.
-            sense: Sense::Negative,
-        };
-        let desc = RopeDesc {
-            start: (drum, Anchor::Drum(rim)),
-            sheaves: Vec::new(),
-            end: (weight, DVec3::Y * side / 2.0),
-            diameter: Meters::new(TAG_ROPE),
-            stiffness: stiffness(TAG_ROPE),
-            retardation: Seconds::new(RETARDATION),
-            tension: Newtons::new(weight_kg * G),
-        };
-        rig.world.add_rope(&desc).ok()?;
-    }
-    Some(())
 }

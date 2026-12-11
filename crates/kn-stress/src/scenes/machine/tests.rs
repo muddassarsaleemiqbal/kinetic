@@ -1,26 +1,5 @@
 use kn_math::DVec3;
 
-use super::arms::{knuckles, lever};
-
-/// Every knuckle's cylinder turns its hinge on a real lever over its whole stroke, never near its dead centre,
-/// where the cylinder lies through the hinge: there the force to hold the arm grows without bound (25 kN·m on a
-/// 31 mm lever is 0.8 MN) and the arm's joint rows become nearly dependent. The arms were built with three of
-/// their four cylinders 31–57 mm off their hinges and reaching dead centre within 2 mm of their 0.36 m stroke,
-/// and the machine blew up at one substep (issue #58). A pin 0.45 m along a segment is meant to work on a lever of
-/// a good part of that: at least 0.15 m, retracted and fully out.
-#[test]
-fn a_knuckle_cylinder_keeps_its_lever_over_its_stroke() {
-    for k in knuckles(DVec3::ZERO) {
-        let retracted = (k.pins.1 - k.pins.0).length();
-        let reach = (k.pins.0 - k.hinge).length() + (k.pins.1 - k.hinge).length();
-        assert!(retracted + k.stroke < reach, "the cylinder passes its dead centre within its stroke");
-        for length in [retracted, retracted + k.stroke] {
-            let arm = lever(&k, length);
-            assert!(arm > 0.15, "a knuckle's cylinder works on a {arm:.3} m lever at {length:.3} m long");
-        }
-    }
-}
-
 /// The monster machine, coupled (its hoist rope and chain slings, its jib's and arms' loop joints, its hydraulics
 /// on their ports), stepped on one thread and on every core, is bit for bit the same in everything it carries:
 /// the world's kept impulses, rope lengths, sleep flags and loop armature, and every network element's state (the
@@ -29,4 +8,67 @@ fn a_knuckle_cylinder_keeps_its_lever_over_its_stroke() {
 fn the_coupled_machine_is_the_same_on_one_thread_and_many() {
     let (wide, one) = crate::bench::determinism(crate::Kind::Machine, 1, 1, 6);
     assert_eq!(Some(wide), one);
+}
+
+/// Scene A starts with no body inside another it collides with, deeper than 1 mm, at scales 1 and 2: its tag weights
+/// started 0.12 m inside its left tyres, were thrown out at the solver's push speed and then hung against the rubber
+/// (the round 11b review, finding 2).
+#[test]
+fn the_machine_starts_with_nothing_inside_anything() {
+    for k in [1, 2] {
+        let mut world = super::coupled_world();
+        let built = super::run::Machine::build(&mut world, DVec3::ZERO, k, 1, 1);
+        assert!(built.is_some(), "scale {k} did not build");
+        if let Some((a, b, depth)) = world.deepest_overlap() {
+            let (sa, sb) = (world.shape(a), world.shape(b));
+            let (pa, pb) = (world.pose(a).map(|p| p.position), world.pose(b).map(|p| p.position));
+            assert!(depth.value() < 1e-3, "scale {k}: {sa:?} at {pa:?} is {depth:?} inside {sb:?} at {pb:?}");
+        }
+    }
+}
+
+/// Nothing on the carrier lies where the superstructure, or anything it carries, sweeps as it slews: both are in the
+/// machine's collision group, so they would pass through each other unseen (the round 11b review, finding 5: its tag
+/// drums and knuckle arms' bases stood inside the deck's 2.28 m sweep). Each body is taken as its bounding box; a
+/// superstructure body sweeps the ring between its box's nearest and farthest reach from the slew's axis, over its
+/// box's heights. Boxes may touch, never overlap by more than 1 mm. Carrier bodies on the ground side of the slewing
+/// ring's plane are the carrier's; the loose hook, load and ball hang on ropes and collide with everything.
+#[test]
+fn nothing_on_the_carrier_lies_in_the_slew_sweep() {
+    let mut world = super::coupled_world();
+    let built = super::run::Machine::build(&mut world, DVec3::ZERO, 1, 1, 1);
+    let Some((machine, _)) = built else { panic!("the machine did not build") };
+    let ids: Vec<_> = world.bodies().collect();
+    let bounds = |b| -> Option<(DVec3, DVec3)> {
+        let (shape, pose) = (world.shape(b)?, world.pose(b)?);
+        let m = kn_math::DMat3::from_quat(pose.rotation);
+        let h = shape.local_half_extents();
+        let half = DVec3::new(m.row(0).abs().dot(h), m.row(1).abs().dot(h), m.row(2).abs().dot(h));
+        Some((pose.position - half, pose.position + half))
+    };
+    // The slew's axis: vertical through x 1, z 0 (`frame::upper`).
+    let reach = |(lo, hi): (DVec3, DVec3)| {
+        let (dx, dz) = ((1.0 - hi.x).max(lo.x - 1.0).max(0.0), (0.0 - hi.z).max(lo.z).max(0.0));
+        let far = ((lo.x - 1.0).abs().max((hi.x - 1.0).abs()), lo.z.abs().max(hi.z.abs()));
+        ((dx * dx + dz * dz).sqrt(), (far.0 * far.0 + far.1 * far.1).sqrt())
+    };
+    let (carrier, slewing) = machine.parts.clone();
+    for &c in &ids[carrier] {
+        let Some(cb) = bounds(c) else { continue };
+        let (c_near, c_far) = reach(cb);
+        for &s in &ids[slewing.clone()] {
+            let Some(sb) = bounds(s) else { continue };
+            let (s_near, s_far) = reach(sb);
+            let heights = sb.1.y.min(cb.1.y) - sb.0.y.max(cb.0.y);
+            let radii = s_far.min(c_far) - s_near.max(c_near);
+            assert!(
+                heights <= 1e-3 || radii <= 1e-3,
+                "{:?} at {:?} lies in the sweep of {:?} at {:?}: {heights:.3} m of height, {radii:.3} m of reach",
+                world.shape(c),
+                world.pose(c).map(|p| p.position),
+                world.shape(s),
+                world.pose(s).map(|p| p.position),
+            );
+        }
+    }
 }

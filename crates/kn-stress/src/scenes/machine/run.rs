@@ -8,7 +8,7 @@ use kn_net::fluid::SectionalValve;
 use kn_physics::{BodyDesc, JointKind, Material, Pose, Settings, World};
 use kn_units::Seconds;
 
-use super::{arms, axles, frame, jib, oil, winches};
+use super::{axles, frame, jib, oil, winches};
 use crate::composite::{Composite, Part};
 use crate::rig::{Rig, along, cuboid, cylinder};
 use crate::rng::Rng;
@@ -25,12 +25,10 @@ pub struct Machine {
     pub counts: (usize, usize, usize, usize),
     /// The main hook and the boom's base section, whose heights and angle say the hoist and the luffing hold.
     watch: (kn_physics::BodyId, kn_physics::BodyId),
-}
-
-/// The tag winches and knuckle arms a machine of scale `k` carries.
-fn sizes(k: u32) -> (usize, usize) {
-    let k = usize::try_from(k).unwrap_or(1);
-    (8 * k, 3 * k)
+    /// The carrier's bodies and the superstructure's (with everything on it), as ranges of the world's bodies in the
+    /// order they were added (for the slew's sweep check).
+    #[cfg_attr(not(test), expect(dead_code, reason = "read only by the slew sweep's test"))]
+    pub(super) parts: (core::ops::Range<usize>, core::ops::Range<usize>),
 }
 
 impl Machine {
@@ -38,20 +36,20 @@ impl Machine {
     /// its network.
     pub fn build(world: &mut World, origin: DVec3, k: u32, group: u32, seed: u64) -> Option<(Self, Coupled<f64>)> {
         let bodies_before = world.bodies().count();
-        let (tag_count, arm_count) = sizes(k);
-        let length = kn_math::det::max(10.0, 4.8 * f64::from(k) + 3.4);
+        let lines = axles::lines(k);
+        let length = axles::carrier_length(lines);
         let mut rig = Rig::new(world, group);
         let mut acts = Vec::new();
         let chassis = frame::carrier(&mut rig, &mut acts, origin, length)?;
-        let struts = axles::axles(&mut rig, chassis, origin, length)?;
+        let struts = axles::axles(&mut rig, &mut acts, chassis, (origin, length, lines))?;
+        let slewing = rig.world.bodies().count();
         let upper = frame::upper(&mut rig, &mut acts, chassis, origin)?;
-        let (head, tip, sheaves, base) = frame::boom(&mut rig, &mut acts, upper, origin)?;
+        let (head, tip, sheaves, base, half) = frame::boom(&mut rig, &mut acts, upper, origin)?;
         let up = DVec3::new(-libm::sin(frame::BOOM_ANGLE), libm::cos(frame::BOOM_ANGLE), 0.0);
         jib::jib(&mut rig, head, tip, up)?;
-        let f = frame::Frame { chassis, upper, length, origin };
-        let hook = winches::hoists(&mut rig, &mut acts, &f, sheaves)?;
-        winches::tags(&mut rig, &mut acts, &f, tag_count)?;
-        arms::arms(&mut rig, &mut acts, &f, arm_count)?;
+        let f = frame::Frame { upper, origin };
+        let hook = winches::hoists(&mut rig, &mut acts, &f, sheaves, (head, tip, half))?;
+        let carrier_end = rig.world.bodies().count();
         let mut rotors = Vec::new();
         for n in 0..2_u32 {
             let at = origin + DVec3::new(-length / 2.0 + 1.0 + f64::from(n), 1.6, 0.0);
@@ -76,6 +74,7 @@ impl Machine {
             schedule,
             counts: (bodies, joints, loops, 1),
             watch: (hook, base),
+            parts: (bodies_before..slewing, slewing..carrier_end),
         };
         Some((machine, built.coupled))
     }

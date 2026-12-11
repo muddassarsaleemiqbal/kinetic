@@ -1,13 +1,14 @@
 //! The carrier's axle lines, as an all-terrain crane's: each wheel on independent double-wishbone suspension (a lower
-//! and an upper arm hinged to the chassis, a knuckle on a ball joint at each arm's outer end), held in line by a
-//! steering cylinder held at its length, and sprung by a hydropneumatic strut from the chassis to its lower arm. The
+//! and an upper arm hinged to the chassis, a knuckle on a ball joint at each arm's outer end), steered through a tie
+//! rod from the line's relay lever (`steering.rs`), and sprung by a hydropneumatic strut from the chassis to its lower arm. The
 //! strut is a cylinder whose cap end feeds a gas accumulator through a damping orifice, its rod end a second, low-charged one (`oil::struts`), as an
 //! all-terrain crane's suspension is (Liebherr's hydropneumatic axle suspension; the gas spring is the
 //! accumulator's polytropic law, ISO 5596). Set up on its outriggers, the crane lifts its wheels clear and they hang
 //! at their struts' full extension.
 //!
-//! Each wheel station is seven bodies and ten joints, three of them closing loops (the upper ball joint, the strut's
-//! rod and the steering cylinder's outer ball), all within the station: a light branch of the chassis with blocks of its own.
+//! Each axle line hangs from a bracket welded under the chassis (`bracket`), which carries its wishbones' pivots and
+//! its steering (`steering.rs`). Each wheel station is six bodies and nine joints, two of them closing loops (the
+//! upper ball joint and the strut's rod), all within the station; the line's steering closes three more.
 
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, JointId, JointKind, Material};
@@ -28,33 +29,70 @@ pub(super) struct Struts {
     pub(super) joints: Vec<JointId>,
 }
 
-/// The axle lines under a carrier of `length` at `origin`, spaced between its outriggers.
-pub(super) fn axles(rig: &mut Rig<'_>, chassis: BodyId, origin: DVec3, length: f64) -> Option<Struts> {
-    let lines = LINES.max(1);
+/// The spacing of the axle lines, m: an all-terrain crane's axles are about 1.65 m apart (a six-axle 300 t class
+/// carrier's are 1.65 m; Liebherr LTM 1300-6.2 data sheet), so its 1.2 m wheels clear each other by 0.45 m.
+pub(super) const SPACING: f64 = 1.65;
+
+/// The carrier's length for `lines` axle lines: the lines, plus each end's outrigger box and its clearance, m.
+pub(super) fn carrier_length(lines: u32) -> f64 {
+    SPACING * f64::from(lines) + 2.0 * (0.6 + WHEEL_RADIUS + 0.4)
+}
+
+/// The axle lines a machine of scale `k` stands on: six, and six more with each step of scale, as a modular carrier
+/// grows by axle lines.
+pub(super) fn lines(k: u32) -> u32 {
+    LINES * k.max(1)
+}
+
+/// `lines` axle lines under a carrier of `length` at `origin`, each its two wheel stations and its steering;
+/// records each line's steering cylinder in `acts`.
+pub(super) fn axles(
+    rig: &mut Rig<'_>,
+    acts: &mut Vec<super::spec::Act>,
+    chassis: BodyId,
+    (origin, length, lines): (DVec3, f64, u32),
+) -> Option<Struts> {
+    let lines = lines.max(1);
     let span = length - 2.0 * (0.6 + WHEEL_RADIUS + 0.4);
     let spacing = span / f64::from(lines);
     let mut struts = Struts { joints: Vec::new() };
     for n in 0..lines {
-        let x = -span / 2.0 + spacing * (f64::from(n) + 0.5);
-        for side in [-1.0, 1.0] {
-            struts.joints.push(station(rig, chassis, origin + DVec3::new(x, 0.0, 0.0), side)?);
+        let base = origin + DVec3::new(-span / 2.0 + spacing * (f64::from(n) + 0.5), 0.0, 0.0);
+        let bracket = bracket(rig, chassis, base)?;
+        let mut arms = [(bracket, base); 2];
+        for (slot, side) in arms.iter_mut().zip([-1.0, 1.0]) {
+            let (strut, arm, reach) = station(rig, bracket, base, side)?;
+            struts.joints.push(strut);
+            *slot = (arm, reach);
         }
+        super::steering::line(rig, acts, bracket, base, arms)?;
     }
     Some(struts)
 }
 
+/// An axle line's bracket: a steel box welded under the chassis from its underside (1.35 m) down to 0.3 m, 0.3 m
+/// along the carrier and 0.8 m across, so every pivot of the line (the wishbones' at z ±0.3 and ±0.4, the steering's)
+/// is on metal. A welded part of the chassis: no moving part of its own.
+fn bracket(rig: &mut Rig<'_>, chassis: BodyId, base: DVec3) -> Option<BodyId> {
+    let at = base + DVec3::new(0.0, 0.825, 0.0);
+    let bracket = rig.part(cuboid(0.3, 1.05, 1.0), Material::STEEL, at, DQuat::IDENTITY)?;
+    rig.joint(JointKind::Fixed, chassis, bracket, base + DVec3::new(0.0, 1.35, 0.0), DVec3::X)?;
+    Some(bracket)
+}
+
 /// One wheel station at `base` (the axle line's point on the ground under the chassis's centre line), on `side` (±1
-/// along z). Returns its strut's slider.
-fn station(rig: &mut Rig<'_>, chassis: BodyId, base: DVec3, side: f64) -> Option<JointId> {
+/// along z), hung from its line's `bracket`. Returns its strut's slider, its steering arm and where the arm's ball
+/// joint is.
+fn station(rig: &mut Rig<'_>, bracket: BodyId, base: DVec3, side: f64) -> Option<(JointId, BodyId, DVec3)> {
     let p = |y: f64, z: f64| base + DVec3::new(0.0, y, side * z);
     let id = DQuat::IDENTITY;
     let out = DVec3::Z * side;
     let hinge = JointKind::Hinge { limits: None };
     // The wishbones, hinged to the chassis's brackets about x, each reaching out to its ball joint at z 0.9 m.
     let lower = rig.part(cuboid(0.12, 0.1, 0.6), Material::STEEL, p(0.4, 0.6), id)?;
-    rig.joint(hinge, chassis, lower, p(0.4, 0.3), DVec3::X)?;
+    rig.joint(hinge, bracket, lower, p(0.4, 0.3), DVec3::X)?;
     let upper = rig.part(cuboid(0.1, 0.08, 0.5), Material::STEEL, p(0.85, 0.65), id)?;
-    rig.joint(hinge, chassis, upper, p(0.85, 0.4), DVec3::X)?;
+    rig.joint(hinge, bracket, upper, p(0.85, 0.4), DVec3::X)?;
     // The knuckle between the ball joints, its steering arm reaching 0.3 m forward at mid-height.
     let knuckle = rig.part(cuboid(0.14, 0.55, 0.1), Material::STEEL, p(0.625, 0.95), id)?;
     rig.joint(JointKind::Ball, lower, knuckle, p(0.4, 0.9), out)?;
@@ -63,17 +101,16 @@ fn station(rig: &mut Rig<'_>, chassis: BodyId, base: DVec3, side: f64) -> Option
     let centre = p(WHEEL_RADIUS, 1.25);
     let wheel = rig.part(cylinder(WHEEL_RADIUS, WHEEL_WIDTH), Material::RUBBER, centre, along(DVec3::Z))?;
     rig.joint(hinge, knuckle, wheel, centre, DVec3::Z)?;
-    // The steering cylinder from the chassis to the steering arm, held at its length (its valve centred): ball joints
-    // at both ends. An all-terrain crane steers each axle hydraulically; 100 mm across, 31 kg. (A 40 mm tie rod, 4.9
-    // kg, pinned to the carrier's frame passed the core's mass ratio once the frame grew past 49 t, from scale 2.)
-    let (inner, outer) = (p(0.6, 0.35) + DVec3::X * 0.3, p(0.6, 0.9) + DVec3::X * 0.3);
-    let rod = rig.part(cylinder(0.05, 0.5), Material::STEEL, (inner + outer) * 0.5, along(out))?;
-    rig.joint(JointKind::Ball, chassis, rod, inner, out)?;
-    rig.joint(JointKind::Ball, rod, knuckle, outer, out)?;
-    strut(rig, (chassis, lower), (p(1.25, 0.45), p(0.45, 0.75)))
+    // The steering arm, welded to the knuckle at mid-height and reaching 0.3 m forward to its ball joint, which the
+    // line's tie rod pulls along z to turn the knuckle about its kingpin (the line through its ball joints).
+    let reach = p(0.6, 0.9) + DVec3::X * 0.3;
+    let arm = rig.part(cuboid(0.3, 0.06, 0.06), Material::STEEL, p(0.6, 0.9) + DVec3::X * 0.15, id)?;
+    rig.joint(JointKind::Fixed, knuckle, arm, p(0.6, 0.9), DVec3::X)?;
+    let strut = strut(rig, (bracket, lower), (p(1.25, 0.45), p(0.45, 0.75)))?;
+    Some((strut, arm, reach))
 }
 
-/// A strut from `top` on the chassis to `bottom` on the lower arm, both pins about x: a barrel and a rod sliding in
+/// A strut from `top` on the bracket to `bottom` on the lower arm, both pins about x: a barrel and a rod sliding in
 /// it, built at its shortest (the slider's travel 0, full bump), so it extends `STRUT.2` to full droop.
 fn strut(rig: &mut Rig<'_>, (chassis, arm): (BodyId, BodyId), (top, bottom): (DVec3, DVec3)) -> Option<JointId> {
     let (bore, rod, stroke) = STRUT;
