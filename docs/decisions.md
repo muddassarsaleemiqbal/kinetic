@@ -2692,3 +2692,201 @@ Cowper–Symonds 6844/3.91 is mild steel (`damage-wear-impacts.md`); Dryden filt
 (`air-water-atmosphere.md`); the IMO free-surface rule is the 2008 IS Code §3.1 (`air-water-hydro.md`); Savkoor's
 0.78–0.84 attributed to the first design (`tyres.md`).
 
+
+## 28. Core stress gate, round 12: the round 11b review's bugs, scene A rebuilt as a real crane, spinning wheels, the 240 Hz default, welds that break one at a time, and shunts that kept their oil (2026-12-12)
+
+**Order of work.** Bugs first, each with a failing test, then the spikes' wins measured in the real core, then the
+remeasure. Not reached this round, and why, is at the end.
+
+### The round 11b review (`kinetic-research/review-round11b.md`), each confirmed, tested and fixed
+
+1. **Anchored friction braked every rolling wheel (f2d1463).** Real. An axle on two wheels rolling at 10 m/s went
+   12.2 mm short of its own speed's integral in a second; down a 10 % slope it gained 19.5 J. The review's suggested
+   fix, reading the anchors materially, is no fix: a wheel turning 0.48 rad a step turns its material point
+   `R (φ − sin φ)` = 6.6 mm off the contact and braked as much (measured). The anchor term now applies between flat
+   sides only; a rolling contact sticks by its velocity alone. The welded box on a 20° slope still holds. Test: the
+   axle goes as far as its speed says, within 1 mm.
+2. **Scene A's tag weights started 0.12 m inside its tyres (5ea835e, ab93126).** Real: `World::deepest_overlap`, the
+   step's own detection at the poses now, read exactly 0.123 m. The tag winches are gone (finding 5). Test: no
+   colliding pair of scene A starts deeper than 1 mm, at scales 1 and 2.
+3. **Ω's rounding along a blocked direction (d2828e9).** Real, and narrow as the review said: about 200 hinge axes
+   over the sphere a 10 g steel lever's thrust face never passed the absolute 1e-12 (its rounding peaked at 1e-14);
+   a 1.25 mg foam lever (the smallest part and lightest density the core takes) read 8e-11 about one axis and spun
+   at 7.1 rad/s. A row now moves something only above 1e-12 of its body sides' free responses `fᵀ M⁻¹ f`
+   (`Tree::free_response`); rows on a joint's own degree of freedom keep the absolute cutoff. Test: the foam lever
+   about 200 axes stays under 1e-6 rad/s.
+4. **A part cut from a sleeping tree kept its wall impulses (f5182d9).** Real, and worse than estimated: the foam box
+   cut from its sleeping neighbour under the 785 kg plank was thrown 5.2 m in one step by its positions' correction
+   and lay asleep there, its speed read as nothing (so the review's 5 m/s test passed while the box flew). The split
+   now carries its source tree's sleep record. Test: the box moves under 5 cm and 5 m/s.
+5. **Scene A's content (ab93126).** The 16 tag-winch and 39 knuckle-arm bodies are replaced with an all-terrain
+   crane's own parts (below), and a test checks that nothing on the carrier lies in the superstructure's sweep (the
+   old luffing pins, 0.06 m into the carrier's sweep, fail it).
+
+### Scene A: a six-axle all-terrain crane, every body a part such a crane has (ab93126, 9bba001)
+
+- Each axle line hangs from a bracket welded under the frame (its wishbones' pivots had been in the air), and is
+  steered by a cylinder on a relay lever with a tie rod to each knuckle's welded steering arm (they had been rigid
+  rods held at length). The lines are 1.65 m apart, as a six-axle crane's are: at 1.13 m neighbouring wheels
+  overlapped.
+- Each outrigger is a two-stage telescopic beam, each stage on its cylinder, a jack, and a pad on a ball joint.
+- The main rope is reeved in two falls through the hook block's sheave to a dead end under the boom head; the hook
+  turns on its swivel under the block.
+- The counterweight rides a lifting cylinder; the cab, on a welded bracket clear of the carrier, tilts on its own.
+- **Size at scale 1:** 224 moving parts (was 247), 732 raw bodies, 269 real joints, 29 working cylinders, 2 winches.
+  The jib stays welded (a hydraulically luffed jib needs brackets and a lever that were not designed this round).
+- **Scaling** grows the carrier by axle lines (6 k), so **A-monster** is the same crane on 48 lines: 938 moving
+  parts. The bench's budgets are now A 2 ms (worst 4) and A-monster 5 ms (worst 10), as PLAN 17.3 says.
+- **Recorded limit:** a slider's travel starts at zero where it is built, so the steering cylinders are built
+  retracted, wheels straight, and steer one way only; a centred cylinder needs the core's joints to take a travel
+  origin.
+
+### Spinning wheels, as spike W found them (a7d2b89, cb907e9)
+
+- A hinge through its centre of mass with equal transverse moments is a spinning shaft only when nothing reads its
+  angle (no stops, no spring about a rest angle). A drive's rate damping is kept, unlike the spike: here it is the
+  network's implicit, angle-free line (the pump rotors carry one).
+- **The wobble bound:** each Runge-Kutta step of such a leaf is at most `1.2 / ν`, `ν = I_s ω / (I_t + I_carrier /
+  children)`. Test (the spike's): a 10 kg disc at 400 rad/s in a gimbal precesses at `m g ℓ / (I_s ω)` within
+  0.00076 % (spike: 0.00075 %) and gains 1.5e-9 of its energy in 2 s; without the bound it precessed 4 % fast and
+  gained 119 J. A disc at 400 rad/s against stops at ±2 rad stops on them (the spike's second test).
+- **Round contacts from their centres:** a contact's centre of curvature is built exactly from its shape (a sphere's
+  centre, a cylinder's axis or a capsule's segment level with the point). Taken as the point less its radius, it
+  carried parry's EPA error, 6 µm on a 50 mm rotor, and orbited the axis. With it, a contact on a round side centred
+  on the body's own hinge axis no longer splits the world's step: a rotor touching the ground on its rim kept its
+  substeps (it split them to 20).
+- **The Coulomb disk:** a point's two friction rows are solved together with one mass and projected onto the disk
+  of radius μ N in the general solver. With it, a freely rolling axle holds its speed to 1e-9 on level ground (it had
+  crept up 0.26 mm/s a second), and down a 10 % slope it gains only the step's own first-order error, `M g sin θ ·
+  ½ a_f h t` (an impulse moves the positions `h Δv` where the force moves them `½ h Δv`): 0.676 J predicted, 0.677 J
+  measured; 2.7 J at one substep a 60 Hz step, 0.17 at sixteen. Test: within 2 % of the hand calculation. The packed
+  solver's lone bodies keep their two clamps (a wide-lane square root not written yet).
+
+### The core's default: 240 Hz, one substep (3ff666c)
+
+`Settings::default()` is 240 Hz with one substep, the budgets' basis. The substep is as long as before; contacts are
+now found at every one of them. **Every accuracy test holds there.** The kn-physics tests count their steps in
+sixtieths of a second (`sixtieth`), so each runs the time it states (after the switch 21 of them failed only on
+time: a 60-step loop had become a quarter second). **One case keeps four substeps, recorded:** the weld-check cadence
+test (scene I's `a_sharp_impact_is_checked_on_the_step_it_comes`): at one substep an impact's load rises over steps
+without the 1.25 jump that triggers a check, and passes ultimate up to three steps before the cadence checks it. The
+energy-equivalent impact load (not done, below) is that case's answer. Scenes G and H step at the default, four steps a
+frame; the physics fuzz keeps a 60 Hz four-substep half; the physics lab catches up 16 steps a frame.
+
+**The 1+1 sweeps** (spikes A-1000 and A-250) were already the core's: one biased and one relaxing sweep a substep.
+
+### Welds break event to event (4194d0c), the second weld-check stability bug
+
+Every member past ultimate broke in the same step, so welds whose load path the first break had cut broke too: a
+10-bar welded chain pushed at its tip to 1.5 times its root's ultimate lost three welds at once. In each tree the worst
+member past ultimate now breaks; one on its path to the root or inside the part it frees waits for the next step's
+solve (tree statics: a cut changes those welds' loads and no others); one on another branch breaks in the same step.
+Ties go to the lower joint index. Test: the chain loses its root weld alone, and nothing more in 60 steps.
+
+**Its cost, measured:** scene G breaks 601 of 1,940 welds in 6 s, against 1,637 when overloaded welds broke at once,
+and its frame rises from 14.7 to 37.4 ms: its fragments now stay whole, each a tree of welded links. That is what
+composite welded links (#65) make cheap.
+
+**The first weld-check bug, impacts loaded by one step's impulse, is not fixed.** The energy-equivalent static load
+`F = k_s δ`, `δ = m_eff v_n / √((m_eff + m_s) k_s)` needs each welded group's local stiffness and modal mass at the
+contact node, read from the group's frame factor (`kn-structure`); it is a design piece of its own. Its test (a 400 kg
+drop from 2 m reads about 4.4 times ultimate at 240 and 960 Hz) waits with it, filed under #59.
+
+### Numerical shunts drained real oil (d9cc274)
+
+Spike N's finding holds in the core: each node's shunt to the reference (GMIN plus 1e-10 of its diagonal) was in the
+residual and its right-hand side as well as the matrix, so Newton balanced each node against its shunt and a sealed
+system lost `g x` a step. Two heat capacities joined only to each other lost 1e-10 of their heat in the first step.
+In the conserved domains (hydraulic, fuel, coolant, thermal) the shunts are now in the matrix alone; electric nodes
+keep GMIN in their equations (a nanoamp leak that a floating diode behind an open switch needs to converge: 15
+iterations without it). Without the drain a cable's heat node, started at 0 K, did not converge in its first step
+(scenes A and E each had one unconverged solve): a node now starts at its first element's own potential if it sets
+one (`Element::start`, a heat capacity's temperature). Test: Σ C T held to 1e-12 over 1,000 steps.
+
+### Scene A's cost, profiled (240 Hz, per step)
+
+Physics 2.47 ms a step in the profile build: free motion 0.49, Ω 0.15, row preparation 0.24, the biased sweep 0.40 and
+the relaxing 0.22 (of which the loop and joint blocks 0.54), projection 0.34, momenta 0.13, loops 0.08. **The welded
+jib's 480 tubes cost 3.8 of the 9.8 ms of physics a frame** (measured by building A without it: 6.0 ms): every one is a
+link of the tree's free motion, Ω, momenta and projection. Networks: 1.6 ms a frame, 0.38 a step, most of it the
+twelve hydropneumatic struts' 3-unknown solves (70 Newton iterations a step between them) and the four valve banks'.
+
+### Results
+
+- **Command.** `stress <scene> <k> 120 60` at d9cc274, one scene and scale a process under `/usr/bin/time -l`, ten
+  threads, each started once the 1-minute load was under 6, from 04:25 to 04:36 (load 4.1 to 6.0). G runs 360
+  frames, I 240; capped at 60 s: G ×8 (212), I ×8 (150). Every number is idle-bench wall time; the background-load
+  harness (§27) is not built yet.
+- **The basis changed.** Every scene's world now steps at 240 Hz with one substep, four steps a frame; G and H stepped
+  at 60 Hz with four substeps, one a frame, in round 11. H's "world step" is now a 240 Hz step: round 11's 2.71 ms was a
+  60 Hz step, so the like-for-like figure is a frame, 7.35 ms against 2.71.
+
+| Scene | Budget | Round 11, ×1 | Round 12, ×1 | ×2 | ×4 | ×8 | ×8 / ×1 | Peak RSS ×1 / ×2 / ×4 / ×8 | CPU ×1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 2 ms (worst 4) | 13.1 ms (worst 27.3), 247 moving parts | **10.8 ms** (worst 12.0), 224 moving parts; physics 9.5, networks 1.3 | 14.7 | 24.4 | 45.8 (938) | 4.2 | 34 / 36 / 41 / 46 MB | 2.3 |
+| A-monster (frame) | 5 ms (worst 10) | not built | **48.1 ms** (worst 51.8), 938 moving parts | | | | | 64 MB | 1.4 |
+| B fleet (frame) | 6 ms | 99.0 ms (worst 123) | 88.3 ms (worst 114) | | | | | 340 MB | 5.9 |
+| B pickups (frame) | 6 ms | 94.4 ms (worst 141) | 95.8 ms (worst 171) | | | | | 554 MB | 7.2 |
+| C harness (network step / hitch) | 0.5 / 16.7 ms | 0.395 / 2.5 | **0.395 / 2.8** | 0.681 / 4.2 | 1.29 / 8.1 | 2.44 / 14.7 | 6.2 | 22 / 37 / 59 / 110 MB | 8.3 |
+| D grid (network step / hitch) | 1 / 16.7 ms | 1.044 / 4.7 | **0.881 / 4.0** | 1.68 / 7.0 | 3.12 / 12.6 | 6.32 / 25.4 | 7.2 | 78 / 111 / 188 / 353 MB | 4.3 |
+| E hydraulics (network step) | 0.3 ms | 0.277 | **0.257** | 0.343 | 0.493 | 0.795 | 3.1 | 8 / 10 / 15 / 23 MB | 4.5 |
+| F everything (frame) | 8 ms | 160.4 ms (worst 264) | 148.9 ms (worst 214) | | | | | 462 MB | 6.0 |
+| G collapse (frame) | 6 ms, no frame over 33 | 24.8 ms (worst 139); 1,637 welds broken | 37.5 ms (worst 81); 601 broken | 56.2 | 145.9 | 284.0 | 7.6 | 312 / 845 / 2,093 / 3,945 MB | 2.0 |
+| H pile (240 Hz step; frame) | 4 ms (worst 8) | 2.71 a 60 Hz step (worst 8.6) | **1.84** (worst 7.9); 7.35 a frame | 3.96 | 8.25 | 16.5 | 9.0 | 249 / 361 / 750 / 1,445 MB | 6.3 |
+| I vehicle (frame) | 8 ms | 59.8 ms (worst 150) | 53.5 ms (worst 71); physics 35.9, networks 7.5, weld checks 9.3 | 102.3 | 206.6 | 402.1 | 7.5 | 248 / 370 / 523 / 831 MB | 3.2 |
+
+- CPU is (user + system) / real for the whole process, determinism runs included.
+- Faults, failed, unconverged and short-stepped solves, singular parts and refused inputs: **none in any run** (round
+  11: the fleet 1 and F 3 short-stepped).
+- The highest peak was G ×8 at 3.95 GB (round 11: 3.47); the 6 GB guard never fired.
+- **Met at ×1:** C 0.395, D 0.881 (round 11's 1.044 was measured at load 5.95, this at 4.5; the shunt change alters D's residual too, and the
+  two were not separated), E 0.257, H's 240 Hz step 1.84
+  (worst 7.9). **Missed:** A by 5.4 times (was 6.5), A-monster by 9.6, G by 6.3 and its worst frame, I by 6.7, B and F.
+- **G got slower for a correct reason**: event-to-event breaking keeps its fragments welded, and welded trees are
+  what #65 makes cheap; with every overloaded weld breaking at once on the new default it measured 14.7 ms.
+- Fuzz, 3 min from seed 300000: chains 628 of 723 failed (round 11: 641 of 736, #43), piles 0, circuits 0, coupled 1
+  of 722 (round 11: 1, #72).
+
+**Determinism.** Every scene's 1-thread and 10-thread full-state hashes agree, in the bench at every scale measured
+and at 10 steps (`examples/hash`, d9cc274): A e311a0520212a5d9, A-monster 4fa647da1c228f9a, B fleet dda65586fc2602e8,
+B pickups c0c3c3955a407c51, C 19617924f00dcb25, D 30fa3aa7acc94650, E a4b7c3fc2c9d0230, F d1b553727c8003b4, G
+4717c55a3460d48e, H 421acdfd5d67b995, I 6f83e7e94e23b610. All but D's changed: new content, the 240 Hz default, disk
+friction, exact round centres and the shunts.
+
+### The spikes' wins in the real core, against their predictions
+
+| Spike lever | Spike measured | Real core, this round |
+| --- | --- | --- |
+| W: cyclic shafts, wobble bound | S1-slip 10.4× (RK4 microsteps 50 → 1) | the gyroscope matches the spike's accuracy (0.00076 % against 0.00075 %); a rim-touching rotor no longer splits steps (20 → 1). Scene A's wheels were not splitting at 240 Hz before: no frame-time change there |
+| W: disk friction, exact centres | traction error 11.6 % → 9e-8 | rolling axle holds speed to 1e-9; downhill gain equals the scheme's own `½ a_f h²` to 0.1 % |
+| A-1000: 1+1 sweeps | 11 % | already the core's |
+| A-1000: hinge and slider kernels | 10 % | not ported |
+| N: typed fixed-size stamps | 1.19× crane, 1.04× E | not ported (the spike's code indexes; it needs rewriting under the no-indexing rule) |
+| 1 substep at 240 Hz | basis of the spikes | adopted; G 24.8 → 14.7 ms before event breaking; H 2.9× costlier a frame |
+
+### Not reached this round, and why
+
+The round went to the five review findings (each a real bug, two worse than estimated), scene A's rebuild, the
+wheelspin port, the default step, the event-to-event breaking, the shunt leak and the full remeasure:
+- **Ω's remaining pieces (#73):** cross-link loop and joint blocks (scene A's blocks are 0.54 ms of its 2.5 ms
+  step), subtree clusters (I), per-face normal blocks (G's pile);
+- **composite welded links (#65):** now the largest measured lever for A (3.8 of its 9.8 ms of physics) and for G;
+  **per-island substeps (#40)**;
+- **the energy-equivalent impact load** (the first weld-check bug), under #59;
+- **typed stamps and specialised kernels** (above); the packed solver's disk friction;
+- **H's per-step overhead** at 240 Hz (detection 0.93, packing and write-back 0.69, sleep 0.21 ms a step) and the
+  unmoved sleeping pairs carried without the narrow phase;
+- the QoS classes (`rendering.md` §3.5) belong to `kn-platform-mac` and the app's thread plan, not the core;
+- the background-load harness.
+
+**A note on history:** 5ea835e also carries `arms.rs`'s deletion, staged earlier in the round, so that commit alone
+does not build; the tree builds from ab93126 on.
+
+### Next levers, by size
+
+1. **Composite welded links (#65):** A's jib (−3.8 ms a frame measured), G's fragments, I's groups.
+2. **Ω's cross-link blocks (#73)** for A's loops, then subtree clusters for I.
+3. **H's per-step overhead** at 240 Hz: carry unmoved pairs, pack and write back only what moved.
+4. **A's networks** (1.3 ms a frame): the struts' 3-unknown solves (70 Newton iterations a step between twelve), typed
+   stamps.
+5. **The energy-equivalent impact load**, then per-island substeps (#40).
