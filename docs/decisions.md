@@ -795,3 +795,124 @@ Either is a multi-day change. #42's test stays ignored.
 - The topology hitches now meet the 16.7 ms budget at ×1 and ×2; they do not at ×4 and ×8.
 - The step budgets (C 0.5 ms, D 1 ms, E 0.3 ms) are still missed.
 - Each scene is deterministic at one thread and ten, with no failed or unconverged solve.
+
+## 17. Core stress gate, round 3: a rope's armature, the counterbalance valve, validation and scene I (2026-12-11)
+
+**A joint carrying a heavy pull gets an armature from its geometric stiffness (#42, daf1de0).**
+- A light link under a heavy load is a stiff transverse spring, `K = |F| r` (Andrews, Teichmann and Kry, "Geometric
+  stiffness for real-time constrained multibody dynamics", 2017). The explicit row correction rings unless the link's
+  effective inertia is at least `h² K`. Each hinge or ball joint now gets an armature `A = max(0, h² K − I_own)`
+  (Featherstone, *RBDA*, section 9.6; selective mass scaling as in Olovsson, Simonsson and Unosson, 2005).
+- `K` comes from the subtree's **weight** and the joint's body-frame levers, and `h` from the world's **set** substep
+  count. So `A` is constant for a given tree: the modified system is conservative and adds no energy. It is used in
+  the free motion only, never in `keep_momenta`.
+- Rejected:
+  - An isotropic armature from each substep's transmitted force. #42 passed 120 steps, but
+    `links_welded_across_each_other_do_not_collide` reached 1,714 m/s: `A` changed while a thin link twisted fast,
+    and `h` changed fivefold when the substeps went from 20 to 4.
+  - A transverse armature from the dynamic tension. The welded test passed, but #42 gained 7.6 kJ by step 563: the
+    tension peaks with the swing, so `½ ΔA q̇²` pumps energy in parametrically.
+  - §15's finite-difference-Jacobian ROS2 was not reopened.
+- Result: `a_light_chain_holds_a_heavy_load` passes over 10 s (2,400 steps); its largest energy gain is 461 J, 0.06 %
+  of the fall. Scene A ×1 went from 529 to 413 ms a frame (loads 4.7→4.4 and 4.4→3.6). Box hashes are unchanged at
+  one and ten threads.
+
+**A rope over a bar (#48) stays open.** What was tried, on the local branch `exp/contact-clusters-2` (5075efd):
+- The armature alone: a 500 kg load sank 0.21 m at 1 substep, 0.12 m at 4 and 0.097 m at 16.
+- Contact clusters (a box QP over the bar's contacts) with the armature: 500 kg holds within 1.0 cm at 1 substep,
+  but 5 t is flung (−0.39 m).
+- The root cause at 16 substeps: the biased push-out of a 3 mm overlap lifts the whole 5 t load every substep
+  (about 1 MN biased against the 77 kN needed). The relaxed λ then swings between 5 and 300 kN.
+- Split impulses: 5 t still rises (−5.8 cm at 1 substep, −0.56 m at 16).
+- Post-stabilisation of clusters (no velocity push): 5 t −2 cm at 1 substep, but 50 kg is flung −0.79 m.
+- The same without cluster friction: all three loads hold within 3.5 mm at 1 substep, but fail at 4 and 16. The
+  first substep of each step sees a large inward velocity, likely because the narrow phase refreshes the contact
+  points and normals every step.
+- Friction in a cluster is statically indeterminate: the box QP picks a different distribution each time.
+- Next: persistent contact points and normals across steps (a manifold kept by feature), then the clusters again.
+
+**The counterbalance valve meters one way and limits its Newton steps (#49, d6fe533).** Scene A's unconverged
+solves were a winch motor's port behind its counterbalance valve, with the poppet at its knee and the check just
+shut:
+- With the poppet pilot-open and V above L, a higher load pressure opened it further and let more oil in. The node's
+  balance folded (conductance negative from 29.5 to 29.7 bar, a local minimum of −2.4e-6 m³/s with no root), and
+  Newton cycled there. Oil into the actuator now takes the check alone, since reverse pressure seats the poppet.
+- Inside the band where both paths are shut, the node's slope is only the seat's leak, so a step jumped tens of bar.
+  Each linearisation now crosses that band by at most two knee widths (SPICE junction limiting; Nagel, 1975,
+  section 4.4).
+- Both are needed. The reduced test failed 6 of 3,840 steps before, and 8 with the limit alone; scene A failed 31 of
+  1,000 with the one-way poppet alone. With both, scene A runs 1,000 steps with none unconverged (3 in 240 before).
+
+**Validation fixes** (each against a hand calculation from its source):
+- #50 (ab457c5): a relay coil's RL current is integrated exactly by zero-order hold (Franklin, Powell and Workman,
+  section 4.3). DC-05: 124.17 mA after one step; the coil current crosses pick-up at 2.89 ms; the contact closes on
+  step 2.
+- #51 (bf63bad): the suction hose's bore (written 0.5 m; it is 25 mm). Its Hagen–Poiseuille loss of 339 Pa is now
+  asserted.
+- #52 (46e9b31): hose friction is 64/Re, Haaland, and a smoothstep blend over Re 2,300 to 4,000. HYD-02 gives
+  0.5297 bar laminar and 0.9436 bar turbulent.
+- #53 (46e9b31, 112a7d6): the accumulator cites ISO 5596 and gains an isothermal law; the pendulum cites Thornton
+  and Marion, section 4.4.
+- #54 (06440a2):
+  - IEC 60909 with c_max 1.10, K_G 1.02612 and K_T 1.02161 gives 2,353.0 A and 3,022.9 A.
+  - A moulded-case breaker takes an IEC 60947-2 instantaneous setting. The rig uses 5 In, because generator-fed faults
+    fall below 10 In. The lab and the grid keep 7.5 In and behave as before.
+  - The cable's UA is 11.19 W/K, from IEC 60287 T1, T3 and T4.
+- #55 (d6ef9d0): ISO 8528-5 G2's band is ±0.75 %. The set dips 2.54 % and is back in band after 0.81 s.
+
+**Scene I, the 100,000-part vehicle (0737951; PLAN 17.1a):**
+- A road train of 72 wagons: 100,080 welded parts, grouped by union-find into 360 rigid bodies. It carries scene E
+  at 16× and scene C at 2×: 1,644 bodies, 31,299 nodes and 56,832 elements.
+- Grouping takes 3.8 ms. An edit's re-split takes 0.08 ms, and so does a break's; the break's frame shows no hitch.
+- The core lacks explicit mass properties, body removal and member stress with support loads (#56). The tree
+  statics without support reactions broke the train into 5,933 pieces in two steps and passed 3 GB. That was likely
+  behind the 08:12 reboot. Scene I now computes those loads for their cost only.
+- The stress bench skips any scale whose memory is estimated past 6 GB (it was 12 GB).
+
+**Scene A's substeps.** Its 10 to 13 substeps a step come from the loop-tension check (`loop_frequency`, about
+650 rad/s from the slings and pinned rods), not from joint rates, which need 1 to 2. An armature from each loop
+joint's static share of the load could retire that splitting, as the tree armature retired #42's. That is the
+biggest lever left on scenes A, B and F.
+
+**Results** (`stress all 1,2,4,8 120 60` at 0737951, ten threads, load 2.48 before and 3.22 after, 120 frames, at
+most 60 s a run; round 2's numbers are from §16 and the round-2 report at load 3.5 to 3.9):
+
+| Scene | Budget | Round 2, ×1 | Round 3, ×1 | ×2 | ×4 | ×8 | ×8 / ×1 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 1 ms | 546 ms | 389 ms | 803 ms | 2,678 ms | 4,123 ms | 10.60 |
+| B fleet (frame) | 6 ms | 7.70 s | 8.04 s | 13.7 s | 23.4 s | 34.2 s | 4.25 |
+| B pickups (frame) | 6 ms | 348 ms | 320 ms | 637 ms | 1,080 ms | 1,643 ms | 5.14 |
+| C harness (network step / hitch) | 0.5 / 16.7 ms | 1.24 ms | 1.23 / 7.6 ms | 1.93 / 13.4 | 3.54 / 25.1 | 6.65 / 51.3 | 5.42 |
+| D grid (network step / hitch) | 1 / 16.7 ms | 1.08 ms | 1.05 / 4.7 ms | 1.87 / 8.0 | 3.30 / 14.4 | 6.48 / 25.9 | 6.17 |
+| E hydraulics (network step) | 0.3 ms | 0.578 ms | 0.605 ms | 1.11 | 2.12 | 4.24 | 6.67 |
+| F everything (frame) | 8 ms | 7.55 s | 8.44 s | 14.2 s | 23.7 s | 34.6 s | 4.10 |
+| G collapse (frame) | 6 ms | 7.80 ms | 7.61 ms | 9.72 | 16.0 | 38.1 | 5.01 |
+| H pile (world step) | 4 ms | 2.33 ms | 1.73 ms | 3.63 | 7.67 | 16.3 | 9.42 |
+| I vehicle (frame, new) | 8 ms | – | 126 ms | 352 | 455 | 655 | 5.18 |
+
+- Runs capped at 60 s average only their first frames (B and F ran 3 to 8 frames), so their ratios understate the
+  cost of a settled scene.
+- Every scene at every scale: no tree fault, failed solve or unconverged solve, and the same hash at one thread and
+  ten. Scene I's 120 frames (2 s) end before its edit and break; the 1,000-step probe run above covers them.
+- E is 5 % slower than in round 2: a hose's flow is now found by a safeguarded Newton inverse of the blended friction
+  law at every stamp. Warm-starting it from the hose's last Reynolds number is the next step there.
+- B fleet and F are 4 % and 12 % slower over their few capped frames; A, which they are made of, is 29 % faster.
+  That still needs a settled measurement.
+
+**Peak memory** (`/usr/bin/time -l`, one scene a process, 60 steps): E ×1 6.0 MB, ×2 7.4 MB, ×4 9.6 MB (about 1.1 MB
+a unit); C ×1 13.3 MB, ×2 21.4 MB; I ×1 79 MB over 1,000 steps. The bench's own resident figures (before/after each
+run, in one process that keeps what it allocated): A ×1 9/15 MB, ×8 51/82 MB; B fleet ×8 647/1,167 MB; B pickups ×8
+942/1,890 MB. The whole bench peaked at 2.73 GB. The reboots were not the stress scenes' steady memory; scene I's
+first run did reach 3 GB as it fell apart.
+
+**Determinism.** Box hashes (pile 3ea861ffa1911d9c, lab 2713797fe955b7ba, tilted 2bfa5aad34e3ba96) are unchanged by
+the armature at one and ten threads (checked at daf1de0; no physics change since). The stress scenes' hashes changed
+on purpose: the armature changes every tree's free motion (A went from 92dcae0325cbee60 to 7dd9eca74302d50f), and the
+hose, relay and counterbalance laws change every network that has them. The new ×1 hashes are A 7ac2e552ffaa28be,
+B fleet e9092e7321c10f64, B pickups 199f9f25cb2d2114, C 74a48c6413a57e91, D 00b71e46cbdd9e78, E 344e3c5f1e141fc5,
+F ad67508a76eb5b41, G ee9daa552f4326ad, H 3402100b7da9d7e3 and I 08f8f119635ca632. The MCCB change keeps the lab's and
+the grid's 7.5 In, so D's behaviour is the same. The networks-lab flow hash of §12 came from a temporary test and was
+not re-run.
+
+**Not done this round:** fewer network stamps per step, scene G's welded collapse cost, the self-contacts behind
+#43, and the ×100 tier beyond scene I (which carries E at 16× and C at 2×).
