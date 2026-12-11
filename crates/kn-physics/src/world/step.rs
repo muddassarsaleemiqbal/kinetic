@@ -123,6 +123,19 @@ impl World {
     /// A shaft spinning on its own axis that nothing touches is left out (see [`turning`]): scene A's two pump
     /// rotors, 150 rad/s on their hinges, split every step of the whole machine three ways.
     fn substeps_needed(&self) -> usize {
+        let base = self.settings.substeps.max(1);
+        let plain = self
+            .trees
+            .par_iter()
+            .with_min_len(TREE_CHUNK * 4)
+            .filter(|t| !t.asleep)
+            .map(|t| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max))
+            .reduce(|| 0.0, kn_math::det::max);
+        if self.substeps_for(plain) == base {
+            return base;
+        }
+        // Something turns fast enough to split the step: unless it is a shaft spinning on its own axis that nothing
+        // touches. Found only then, so a pile of 80,000 boxes pays nothing for it.
         let read = self.read_bodies();
         let fastest = self
             .trees
@@ -323,6 +336,10 @@ impl World {
 /// (`kn-articulation`, `Link::spins_on_its_axis`) and that nothing touches: no contact, loop joint or rope reads
 /// where it has turned to, so no row is linearised about a turn it makes (a pump's rotor, a drive shaft).
 fn turning(t: &kn_articulation::Tree, read: &[bool]) -> f64 {
+    if t.links.len() < 2 {
+        // A lone body has no hinge of its own.
+        return t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max);
+    }
     t.links
         .iter()
         .zip(t.leaves())
