@@ -16,5 +16,5 @@ mod set;
 pub use broad::Broad;
 pub use narrow::narrow_phase;
 pub use now::Now;
-pub use point::{ContactPoint, minmod, tangents};
+pub use point::{ContactPoint, tangents};
 pub use set::{ContactSet, Found, PairEntry};

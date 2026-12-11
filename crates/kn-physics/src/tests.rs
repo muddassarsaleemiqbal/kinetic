@@ -184,7 +184,8 @@ fn chain(w: &mut World, n: usize, at: DVec3) -> Vec<BodyId> {
 /// A 50-link chain released horizontally: its energy never grows (kinetic plus potential stays within 1 % of
 /// the start, the solver only dissipates; no step adds more than 0.1 %) and its links never come apart (reduced
 /// coordinates: < 1 µm). Its links strike each other as it whips: an impact's impulse held as a force through the
-/// next substep's free motion added 9 to 160 J a step of its 8 kJ scale (`kn_contact::minmod`).
+/// next substep's free motion added 9 to 160 J a step of its 8 kJ scale (contacts are not held now; `kn-constraint`,
+/// `held.rs`).
 #[test]
 fn fifty_link_chain_keeps_its_energy_bounded_and_its_links_together() {
     let mut w = World::default();

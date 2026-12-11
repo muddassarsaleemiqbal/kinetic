@@ -280,7 +280,15 @@ impl Part<'_> {
                     if idle && limit == 0.0 {
                         continue;
                     }
-                    let v = read(self, &row);
+                    // Sticking, the biased pass also takes the anchors back to where they were: a row on a tree
+                    // integrated to its free motion's end is built there, so its `c` is how far the anchors have
+                    // moved apart along it since they were found, the free motion's drift beyond `h J v` included
+                    // (`drift.rs`), and `c + h J v = 0` holds them, as the packed solver's friction cancels its drift
+                    // (`lone/solve.rs`). Read from the velocity alone, with contacts no longer held through the free
+                    // motion (`held.rs`), a welded box on a 20° slope crept by its drift, 3.4 mm in 10 s. A row on
+                    // the other trees is put back by the projection (`project.rs`).
+                    let anchored = bias && row_trees(&row).into_iter().flatten().any(|t| self.holds(t));
+                    let v = read(self, &row) + if anchored { row.c / h } else { 0.0 };
                     let mass = self.mass_of(rows, i);
                     clamp(row.lambda - mass * v, -limit, limit)
                 }
@@ -343,8 +351,12 @@ impl Scene<'_> {
                 Owner::Contact { point, axis } => {
                     if let Some(p) = self.contacts.points_mut().get_mut(point) {
                         match axis {
-                            0 => p.keep_normal(row.lambda),
-                            k => p.keep_friction(k - 1, row.lambda),
+                            0 => p.lambda_n = row.lambda,
+                            k => {
+                                if let Some(t) = p.lambda_t.get_mut(k - 1) {
+                                    *t = row.lambda;
+                                }
+                            }
                         }
                     }
                 }

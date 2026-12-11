@@ -156,8 +156,6 @@ impl Narrow<'_> {
                     features,
                     lambda_n: warm.map_or(0.0, |c| c.lambda_n),
                     lambda_t: warm.map_or([0.0; 2], |c| c.lambda_t),
-                    held_n: warm.map_or(0.0, |c| c.held_n),
-                    held_t: warm.map_or([0.0; 2], |c| c.held_t),
                     round: [round_a, round_b],
                     centre_a: if round_a > 0.0 { local_a - local_n * round_a } else { local_a },
                     centre_b: if round_b > 0.0 { local_b + n_b * round_b } else { local_b },

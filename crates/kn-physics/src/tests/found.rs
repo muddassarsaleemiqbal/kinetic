@@ -389,3 +389,62 @@ fn a_chain_with_a_bar_across_its_own_rod_stays_finite() {
         assert!(fastest < 50.0 && world.faults() == 0, "step {n}: fastest {fastest} m/s, faults {}", world.faults());
     }
 }
+
+/// A chain over a bar, made fast at one end, carries a load stepped on once and then held (the round 11 review,
+/// finding 4): from the moment the 200 N pull on its free end starts, its energy with the pull's own potential
+/// (`F y`) may not rise, at 240 Hz and one substep or 60 Hz and four. Tolerance 0.01 J, as the sliding chain's. With
+/// its contacts' forces held through the free motion it gained 8.4 kJ at 60 Hz (the lesser of their last two
+/// impulses) and 718 kJ (the last one); contacts are not held now (`kn-constraint`, `held.rs`).
+#[test]
+fn a_chain_over_a_bar_holds_a_stepped_load_without_gaining_energy() {
+    for (hz, substeps) in [(240.0, 1), (60.0, 4)] {
+        let settings =
+            crate::Settings { step: kn_units::Seconds::new(1.0 / hz), substeps, ..crate::Settings::default() };
+        let mut world = World::new(settings);
+        let along_z = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+        let bar = Shape::Capsule { half_length: Meters::new(0.5), radius: Meters::new(0.45) };
+        world.add_body(&BodyDesc::fixed(bar, Material::STEEL, Pose::new(DVec3::new(0.0, 5.0, 0.0), along_z))).unwrap();
+        let (pitch, y) = (0.12, 5.0 + 0.45 + 0.021);
+        let x0 = -1.0;
+        let post = Shape::cuboid(DVec3::splat(0.05));
+        let anchor = world.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(DVec3::new(x0 - 0.05, y, 0.0))));
+        let mut prev = (anchor.unwrap(), DVec3::new(x0, y, 0.0));
+        let mut chain = Vec::new();
+        for i in 0..30 {
+            let a = DVec3::new(x0 + pitch * f64::from(i), y, 0.0);
+            let shape = Shape::Capsule { half_length: Meters::new((pitch - 0.04) / 2.0), radius: Meters::new(0.02) };
+            let link = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(a + DVec3::X * pitch / 2.0)));
+            let link = link.unwrap();
+            world.add_joint(prev.0, link, &desc_at(&world, JointKind::Ball, prev.0, link, prev.1, DVec3::X)).unwrap();
+            prev = (link, a + DVec3::X * pitch);
+            chain.push(link);
+        }
+        let end = *chain.last().unwrap();
+        let pull = 200.0;
+        let energy = |world: &World| -> f64 {
+            let pe: f64 = chain
+                .iter()
+                .map(|&b| {
+                    let m =
+                        crate::MassProperties::of(&world.shape(b).unwrap(), &world.material(b).unwrap()).mass.value();
+                    m * 9.80665 * world.pose(b).unwrap().position.y
+                })
+                .sum();
+            world.kinetic_energy().value() + pe + pull * world.pose(end).unwrap().position.y
+        };
+        let steps = |s: f64| (s * hz) as u32;
+        for _ in 0..steps(1.0) {
+            world.step();
+        }
+        let mut e0 = None;
+        let mut most: f64 = f64::NEG_INFINITY;
+        for _ in 0..steps(2.0) {
+            let at = world.pose(end).unwrap().position;
+            world.apply_force(end, DVec3::new(0.0, -pull, 0.0), at);
+            let e = *e0.get_or_insert_with(|| energy(&world));
+            world.step();
+            most = most.max(energy(&world) - e);
+        }
+        assert!(most < 0.01, "at {hz} Hz and {substeps} substeps it gained {most} J under its held load");
+    }
+}

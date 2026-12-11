@@ -1,4 +1,4 @@
-//! Loop joints' and contacts' forces held through the free motion.
+//! Loop joints', joint stops' and gear meshes' forces held through the free motion.
 //!
 //! A loop joint's rows act only as impulses after each substep's free motion, along directions and through lever
 //! arms fixed at the substep's start. A light link pulled hard through a loop, such as a sling's link under a heavy
@@ -8,19 +8,19 @@
 //! held at 720 Hz (Andrews, Teichmann and Kry, "Geometric stiffness for real-time constrained multibody dynamics",
 //! *Computer Graphics Forum* 36(2), 2017, describe the instability).
 //!
-//! A contact on a tree's link is the same: a chain draped over a bar is held up by its contacts while its tension
-//! pulls each link into the bar, and with the contacts' impulses only after the free motion each link was pulled
-//! into the bar and rocked about its contact for a whole substep. A 60-link chain sliding off a bar gained 1.9 kJ
-//! in three seconds, and more the more rows were solved (`kn-physics` test `a_chain_sliding_off_a_bar_keeps_its_energy`).
+//! So each loop joint's linear impulse from the last substep is held as a force through the next substep's free
+//! motion, acting at the anchor fixed in each link, so its moment turns with the link through the Runge-Kutta stages
+//! as a tree joint's tension does. The rows then solve only the change in the impulse, and the warm start leaves out
+//! what the free motion has already applied. Lone bodies are the packed solver's and hold nothing. A joint stop's and
+//! a gear mesh's impulses are held the same way, as generalized forces on the joints' coordinates.
 //!
-//! So each loop joint's linear impulse from the last substep, and each contact's impulse (normal and friction) as
-//! the lesser of its last two substeps' (`kn_contact::minmod`: an impact's is not held), is held as a force through
-//! the next substep's free motion. A loop joint's acts at the anchor fixed in each link, so
-//! its moment turns with the link through the Runge-Kutta stages as a tree joint's tension does; a contact's acts
-//! where the bodies touched, its moment fixed at the substep's start. The rows then solve only the
-//! change in the impulse, and the warm start leaves out what the free motion has already applied. Lone bodies are
-//! the packed solver's and hold nothing. A joint stop's and a gear mesh's impulses are held the same way, as
-//! generalized forces on the joints' coordinates.
+//! **Contacts are not held.** They once were (a chain draped over a bar, pulled into it by its tension, rocked about
+//! its contacts for a whole substep and gained 1.9 kJ in 3 s), with the last substep's impulse and then the lesser of
+//! the last two. Measured since (decisions §26): the draped chain holds its energy without, its fault since fixed
+//! elsewhere; and held, a chain over a bar carrying a load stepped on and then held gained 8.4 kJ in 2 s at 60 Hz and
+//! four substeps with the lesser of the last two, and 718 kJ with the last, where it loses energy unheld. The one test
+//! a contact's hold still carried, a welded box sticking on a 20° slope, is held by its friction cancelling the free
+//! motion's drift in its biased pass instead, as the packed solver's does (`solve.rs`, `drift.rs`).
 
 use kn_articulation::{Held, JointPlace};
 use kn_body::Place;
@@ -30,8 +30,8 @@ use crate::Scene;
 use crate::view::View;
 
 impl Scene<'_> {
-    /// Gives each tree that holds forces ([`Scene::holds`]) the loop joints' last linear impulses and its contacts'
-    /// last impulses on its links, as forces held through this substep's free motion of `h`.
+    /// Gives each tree that holds forces ([`Scene::holds`]) the loop joints' last linear impulses on its links, as
+    /// forces held through this substep's free motion of `h`.
     pub(crate) fn hold_forces(&mut self, h: f64) {
         for t in self.trees.iter_mut() {
             t.held.clear();
@@ -46,17 +46,6 @@ impl Scene<'_> {
             let force = DVec3::new(x, y, z) / j.lambda_step;
             held.push((j.child, j.desc.anchor_child, force, true));
             held.push((j.parent, j.desc.anchor_parent, -force, true));
-        }
-        if h > 0.0 {
-            for pair in self.lone.general.iter().filter_map(|&i| self.contacts.pairs().get(i)) {
-                for p in self.contacts.points_of(pair) {
-                    let [t1, t2] = kn_contact::tangents(p.normal);
-                    let [f1, f2] = p.held_t;
-                    let force = (p.normal * p.held_n + t1 * f1 + t2 * f2) / h;
-                    held.push((pair.b, p.local_b, force, false));
-                    held.push((pair.a, p.local_a, -force, false));
-                }
-            }
         }
         self.hold_joint_forces(h);
         for (body, local, force, turns) in held {

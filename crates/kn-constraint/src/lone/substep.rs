@@ -280,10 +280,8 @@ impl Scene<'_> {
                 let Some(slot) = (slot != STILL).then(|| usize::try_from(slot).ok()).flatten() else { return };
                 let (bundle, lane, k) = (slot / (LANES * MAX_POINTS), slot / MAX_POINTS % LANES, slot % MAX_POINTS);
                 let found = lone.bundles.get(bundle).and_then(|c| c.impulses(lane, k));
-                if let Some((n, [t1, t2])) = found {
-                    p.keep_normal(n);
-                    p.keep_friction(0, t1);
-                    p.keep_friction(1, t2);
+                if let Some((n, t)) = found {
+                    (p.lambda_n, p.lambda_t) = (n, t);
                 }
             },
         );

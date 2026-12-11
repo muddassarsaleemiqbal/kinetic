@@ -43,7 +43,7 @@ fn boom(w: &mut World, base: BodyId, x: f64, side: f64) -> Vec<BodyId> {
 
 /// A 4 t steel beam on a hinge at its middle (a see-saw), a boom on a pinned cylinder at each end, one with a
 /// 212 kg block and one with 27 kg: the booms swing down as their cylinders extend, and the beam tips. Stepped for
-/// 1 s with or without the split; every body's position.
+/// a third of a second with or without the split; every body's position.
 fn see_saw(branches: bool) -> Vec<DVec3> {
     let mut w = World::new(Settings { branch_blocks: branches, ..Settings::default() });
     let post = w
@@ -56,22 +56,25 @@ fn see_saw(branches: bool) -> Vec<DVec3> {
     let mut bodies = vec![beam];
     bodies.extend(boom(&mut w, beam, -1.9, 0.3));
     bodies.extend(boom(&mut w, beam, 0.3, 0.15));
-    for _ in 0..60 {
+    for _ in 0..20 {
         w.step();
     }
     bodies.iter().map(|&b| w.pose(b).unwrap().position).collect()
 }
 
 /// Each boom weighs under a fifteenth of the rest, so it has blocks of its own, and its loop and seal friction are
-/// solved apart from the other's, which it reaches only through the beam. After 1 s, in which a body moves 0.5 m and
-/// the beam tips, every body stands within 10 µm of where the exact solve puts it (measured: 0.9 µm).
+/// solved apart from the other's, which it reaches only through the beam. After a third of a second, in which the
+/// booms move 8 cm and brush the beam, every body stands within 1 µm of where the exact solve puts it (measured: 0.27
+/// µm). The see-saw is a chaotic pendulum: past that the two solves' orders of rounding grow about sevenfold every
+/// sixth of a second (1.8 µm at 0.5 s, 35 µm at 1 s), so the comparison was once made at 1 s within 10 µm and passed or
+/// failed by where the swing had carried a change of rounding (decisions §26, #76).
 #[test]
 fn light_branches_solved_apart_move_as_the_whole_tree_solved_at_once() {
     let (split, exact) = (see_saw(true), see_saw(false));
     let moved = exact.iter().zip(see_saw_start()).map(|(a, b)| (*a - b).length()).fold(0.0, f64::max);
-    assert!(moved > 0.3, "the booms barely moved ({moved} m): nothing to compare");
+    assert!(moved > 0.05, "the booms barely moved ({moved} m): nothing to compare");
     for (i, (a, b)) in split.iter().zip(&exact).enumerate() {
-        assert!((*a - *b).length() < 1e-5, "body {i}: {} m apart", (*a - *b).length());
+        assert!((*a - *b).length() < 1e-6, "body {i}: {} m apart", (*a - *b).length());
     }
 }
 
