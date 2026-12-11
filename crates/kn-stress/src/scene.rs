@@ -35,8 +35,11 @@ pub struct Budget {
 /// The scenes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
-    /// A: one monster machine.
+    /// A: one big machine, about 250 moving parts (plan, section 17.3).
     Machine,
+    /// A-monster: the same machine family at about 1,000 moving parts, a stress tier: scene A's crane on a carrier of
+    /// eight times its axle lines (48), 938 moving parts.
+    Monster,
     /// B: twenty monster machines working at once.
     Fleet,
     /// B: a hundred pickup-scale rigs, each with its harness.
@@ -59,8 +62,9 @@ pub enum Kind {
 
 impl Kind {
     /// Every scene, in the plan's order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Machine,
+        Self::Monster,
         Self::Fleet,
         Self::Pickups,
         Self::Harness,
@@ -77,6 +81,7 @@ impl Kind {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Machine => "A-machine",
+            Self::Monster => "A-monster",
             Self::Fleet => "B-fleet",
             Self::Pickups => "B-pickups",
             Self::Harness => "C-harness",
@@ -118,7 +123,9 @@ impl Kind {
             Budget { per: Per::Frame, average, worst: Some(worst), hitch: None, every_frame: false, conserve: false }
         }
         match self {
-            Self::Machine => frame(1.0, 2.0),
+            // Decisions §26–§27 and plan 17.3: A at 2 ms (worst 4), A-monster at 5 ms (worst 10).
+            Self::Machine => frame(2.0, 4.0),
+            Self::Monster => frame(5.0, 10.0),
             Self::Fleet | Self::Pickups => frame(6.0, 9.0),
             Self::Harness => Budget { per: Per::NetworkStep, worst: None, hitch: Some(16.7), ..frame(0.5, 0.0) },
             Self::Grid => Budget { per: Per::NetworkStep, worst: None, hitch: Some(16.7), ..frame(1.0, 0.0) },
@@ -182,6 +189,7 @@ pub fn build(kind: Kind, scale: u32, seed: u64) -> Box<dyn Scene> {
     let k = scale.max(1);
     match kind {
         Kind::Machine => Box::new(crate::scenes::machine::single(k, seed)),
+        Kind::Monster => Box::new(crate::scenes::machine::single(8 * k, seed)),
         Kind::Fleet => Box::new(crate::scenes::fleet::fleet(k, seed)),
         Kind::Pickups => Box::new(crate::scenes::pickups::scene(k, seed)),
         Kind::Harness => Box::new(crate::scenes::harness::scene(k, seed)),
