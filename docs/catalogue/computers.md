@@ -284,6 +284,68 @@ one programmable controller family: the first game's 47 controller parts (`engin
 - **Vehicles:** SUV, LA, HE, BT, EX (option), FT, FI.
 - **Phase:** 5 B.
 
+### `laser_transmitter`: rotating laser transmitter
+
+- **Covers:** self-levelling rotating construction lasers on a tripod that sweep a reference plane for machine
+  guidance and site levelling: single-grade and dual-grade heads, and the interior levelling laser.
+- **Parameters:** grade axes (level, one or two set grades); self-levelling range (about ±5°); accuracy class (about
+  ±10 arc-seconds, about 1.5 mm at 30 m); working radius (a few hundred metres with a receiver); rotation speed;
+  battery capacity (manufacturer-class figures; verify).
+- **Stretch and snap:** snaps to the class.
+- **Presets (3):** single-grade laser, dual-grade laser, interior levelling laser.
+- **Options:** remote control; height-alert sensitivity; tripod (`structure.md`).
+- **Interfaces:** sits on a tripod's 5/8-inch thread; charged on a placed charger through its charging socket.
+- **Simulation:** the swept plane comes from the head's own true pose on its tripod, levelled by its own servo within
+  its range, so a tripod on soft ground or a knocked leg tilts the plane until the height alert stops the beam. The beam
+  is a ray against the world's geometry: anything solid between it and a receiver blocks it, and dust, rain and fog
+  shorten its range. Its battery drains while it turns. It reads nothing and drives nothing; it only emits
+  (`design/computers-hardware.md` §4.1).
+- **Look:** a squat yellow or orange head with a rotating prism under a glass hood, a handle and a keypad.
+- **Use:** none.
+- **Vehicles:** EX, DZ (site equipment for their guidance).
+- **Phase:** 5 B.
+
+### `laser_receiver`: laser receiver
+
+- **Covers:** machine-mounted laser receivers for grade guidance, and the hand-held staff receiver a surveyor clamps to
+  a levelling staff.
+- **Parameters:** detection window (about 100 to 300 mm of photodiodes); dead band (on-grade width); accuracy (about
+  1–3 mm); output (discrete high, on-grade and low channels, or a deviation in mm on the bus); 360° or one-sided
+  window (manufacturer-class figures; verify).
+- **Stretch and snap:** snaps to the class.
+- **Presets (2):** machine receiver, staff receiver.
+- **Options:** magnetic or clamp mount; display and buzzer (staff receiver).
+- **Interfaces:** machine receiver: supply 9–32 V, discrete outputs or bus, on a `guidance_mast` or a bracket; staff
+  receiver: its own battery, clamped to a levelling staff.
+- **Simulation:** reports where the transmitter's swept plane crosses its window, from its own pose on the body it is
+  bolted to, only with a line of sight to the transmitter; outside the window or without a line of sight it reads
+  nothing. A strobe or a reflection off glass gives a false hit, which it filters as real receivers do. The staff
+  receiver is the surveyor's measuring instrument: a reading comes from where its staff stands, never from the
+  terrain's true surface (`design/terrain.md` §4.4).
+- **Look:** a ruggedised vertical bar with a strip of photodiode windows and three indicator lamps.
+- **Use:** none.
+- **Vehicles:** EX, DZ (option); site survey kit.
+- **Phase:** 5 B.
+
+### `guidance_mast`: guidance mast
+
+- **Covers:** masts that carry a GNSS antenna or a laser receiver at a known offset above a blade's cutting edge or a
+  bucket's linkage: fixed, telescopic and electric masts.
+- **Parameters:** length (0.5 to 3 m); type (fixed, manually telescopic with detents, electric telescopic); section
+  (round or square tube); mounting (blade bracket, isolated mount); the antenna or receiver mount at its top.
+- **Stretch and snap:** stretches in length in 50 mm steps; telescopic masts snap to their detents.
+- **Presets (3):** fixed mast, telescopic mast, electric mast.
+- **Options:** vibration-isolated mount; quick-release top.
+- **Interfaces:** bolts to a blade or boom bracket (`structure.md`); carries `gnss_receiver`'s antenna or a
+  `laser_receiver` at its top; the electric mast takes a supply and a motor driver output and reports its extension.
+- **Simulation:** a real structural member: its offset from the cutting edge is its geometry, so a bent mast, a wrong
+  detent or a loose bracket moves the antenna and the computed edge is wrong by exactly that offset. Branches and
+  doorways strike it; a strike bends or snaps it at its section's strength.
+- **Look:** a yellow tube on a blade bracket, with the antenna or receiver on top and its cable coiled down the mast.
+- **Use:** none.
+- **Vehicles:** EX, DZ (option).
+- **Phase:** 5 B.
+
 ## Cameras and radios
 
 ### `camera`: camera

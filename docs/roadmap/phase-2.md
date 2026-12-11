@@ -223,7 +223,7 @@ draws on their segments; the body designer (2e) before the machine families (2f)
 ### 2.24 [builder 2h] Scale, sharing and the Phase 2 gate
 
 - **Builds:** monster scenes B1–B7 (load, route and edit the 100,000-part vehicle; sculpt a sports car; the lineup of
-  about 4,082 presets; the validator over the whole catalogue; the genset kit), sharing archives, mod hooks; the
+  about 4,090 presets; the validator over the whole catalogue; the genset kit), sharing archives, mod hooks; the
   memory of building with the world loaded measured (`consistency.md` §5 item 6).
 - **Done when:** BLD-11, 24, 41–43 green; B1–B7 within `builder.md` §6.2 (B1 cold load ≤ 8 s, ≤ 4.8 GB); BS-02, BS-07,
   BS-10, BS-11 at budget; the agent player builds the pickup's chassis, engine, driveline and body by hand; zero open

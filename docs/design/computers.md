@@ -145,9 +145,9 @@ and the whole scene.
 
 | Scene | Computers: average / worst | Whole scene: average / worst | Luau memory (1×) |
 | --- | --- | --- | --- |
-| **S1** | **≤ 2.7 ms / ≤ 4.0 ms** of wall time in the game frame (restated 2026-12-12; was 1.2 / 2.0 ms "across eight workers") | ≤ 5.5 ms / ≤ 8 ms | ≤ 100 MB |
+| **S1** | **≤ 2.7 ms / ≤ 4.0 ms** of wall time in the game frame (estimate about 2.2 ms at 4.0 P-units, 8.6 P-ms; restated 2026-12-12, was 1.2 / 2.0 ms "across eight workers"); run with the per-vehicle threshold raised to its own static cost, so it measures the core at full rate | ≤ 5.5 ms / ≤ 8 ms | ≤ 100 MB |
 | **S2** | **≤ 3.0 ms / ≤ 8.0 ms** (the wake storm's frame; restated 2026-12-12, was 1.5 / 3.5 ms) | ≤ 7 ms / no frame over 16.7 ms when the breaker trips | ≤ 800 MB **as a standalone stress scene with every VM live**; in the game, live VMs are capped to computers within LOD1 and the rest are dormant blobs (§7.3) |
-| **S3** | **≤ 8 ms** for this scene alone, held by the per-vehicle rule (above 2 ms a vehicle its computers tick slower, with a warning; [`consistency.md`](consistency.md) §6), since the caps' raw load is 15–19 ms of wall time (§7.3); in the shared frame computers get 0.40 ms average, 0.80 worst ([`consistency.md`](consistency.md) §3.1) / no frame over 16.7 ms | no frame over 16.7 ms | ≤ the caps' sum + base (≤ 200 MB) |
+| **S3** | **≤ 8 ms** for this scene alone, held by the per-vehicle rule (above 2,000 WU a frame a vehicle, its computers tick slower, with a warning; [`consistency.md`](consistency.md) §6), since the caps' raw load is about 15.5 ms of wall time (§7.3); in the shared frame computers get 0.40 ms average, 0.80 worst ([`consistency.md`](consistency.md) §3.1) / no frame over 16.7 ms | no frame over 16.7 ms | ≤ the caps' sum + base (≤ 200 MB) |
 | **S4** | **≤ 0.3 ms / ≤ 0.6 ms** | — | — |
 | **S5** | Encoding inside the cycles; rasterising **≤ 1.5 ms core-time**, main thread ≤ 0.2 ms; upload ≤ 4 MB | — | — |
 | **S6** | Persisting 10,000 VMs ≤ 1.5 s in the background; spawn: compile and VM creation off-thread | no frame over 16.7 ms | — |
@@ -169,21 +169,22 @@ Live VMs have their own line in the memory measurement ([`consistency.md`](consi
 
 **Where the ticks run** (pre-validation 2026-12-12; `docs/research/prevalidate-frame-budget.md` §1.4 item 6, §8.3
 items 17–18). The game frame has no "eight free workers". Ticks run in the simulation's **cold pool** (utility QoS,
-efficiency cores) of the frame's thread plan ([`rendering.md`](rendering.md) §3.5), where the interpreter runs at about
-**0.4×** a P core's speed, and the simulation as a whole has about **3.2–4.0 P-units** (E-core time counted ×0.4).
+mostly on efficiency cores) of the frame's thread plan ([`rendering.md`](rendering.md) §3.5), where the interpreter runs
+at about **0.4×** a P core's speed (counted so even when a tick lands on a free P core), and the simulation as a whole
+has about **4.0 P-units** (E-core time counted ×0.4; `consistency.md` §3.1's one divisor).
 The figures above are P-core times; a wall figure is the P-core work divided by the P-units, which is an optimistic
 bound, since the rest of the simulation shares those units. Cycle budgets and results are counts, not time, so the
 slowdown changes the wall cost, never what a program computes.
 
 *Headroom, S1:* a light computer (1,500 cycles a tick at 50 Hz) costs ~2.5 µs a frame, a medium one (4,000 cycles at
 100 Hz) ~12.5 µs, a heavy one (20,000 cycles at 100 Hz plus its screen) ~55 µs; the mix averages 8.6 µs, so 1,000
-computers need **8.6 P-core-ms** a frame (about 21 ms of E-core time), or **2.2–2.7 ms of wall time in the game**
-over 3.2–4.0 P-units, overlapped with the physics. (The earlier "~1.1 ms across eight workers" divided by cores the
+computers need **8.6 P-core-ms** a frame (about 21 ms of E-core time), or **about 2.2 ms of wall time in the game**
+at 4.0 P-units, overlapped with the physics. (The earlier "~1.1 ms across eight workers" divided by cores the
 simulation does not have.) Memory: 1,000 × ~80 KiB = 80 MB.
 
 *Headroom, S2, as a standalone stress scene with every VM live:* 1,000 awake computers as in S1 (8.6 P-core-ms) plus
-9,000 sleepers × 4 steps × 30 ns (~1.1 P-core-ms) = about 9.7 P-core-ms, **2.4–3.0 ms of wall time**; the wake storm
-adds 2,000 medium ticks (~15 P-core-ms, **3.8–4.7 ms of wall time**) in its frame. Memory: 10,000 × ~75 KiB =
+9,000 sleepers × 4 steps × 30 ns (~1.1 P-core-ms) = about 9.7 P-core-ms, **about 2.4 ms of wall time**; the wake
+storm adds 2,000 medium ticks (~15 P-core-ms, **about 3.8 ms of wall time**) in its frame. Memory: 10,000 × ~75 KiB =
 ~750 MB, against a 0.15 GB Luau pool, so the game never holds it. **In the game**, the world's grid controllers
 (about 8,000) are **dormant blobs** (10–20 KiB each, no CPU) and only computers within LOD1 of the player are live
 VMs. A feeder fault far away is caught by the network's own LOD protection, which promotes the feeder
@@ -192,10 +193,20 @@ their blobs at a fixed tick offset ([`computers-vm.md`](computers-vm.md) §9), s
 rate, never the results.
 
 *Headroom, S3:* 500 × 1 M + 500 × 4 M cycles a second = 2.5 G cycles/s ≈ 3.75 s of P-core time a second = 62 P-core-ms
-a frame, **15–19 ms of wall time** over 3.2–4.0 P-units: more than the scene's 8 ms and the 16.7 ms frame. The
-scene therefore holds only through the per-vehicle rule ([`consistency.md`](consistency.md) §6, item 1): above 2 ms a
-vehicle, its computers tick slower, deterministically and with a warning, never silently. A vehicle's worst case is
-always the sum of its computers' caps, and the importer shows it.
+a frame, **about 15.5 ms of wall time** at 4.0 P-units: more than the scene's 8 ms and the 16.7 ms frame. The scene
+therefore holds only through the per-vehicle rule ([`consistency.md`](consistency.md) §6, item 1).
+
+**The per-vehicle rule, stated exactly** (decided 2026-12-12, `docs/decisions.md` §27). A vehicle's computer cost is
+the **static sum of its computers' cycle caps**, converted to work units by the deterministic cost model above
+(instruction counts × the per-cycle and per-tick costs, calibrated once in C0; 1 WU = 1 P-core µs), **never measured
+time**, so it is the same on every Mac and in every replay. Above **2,000 WU a frame** (2 P-core ms) the vehicle's
+computers tick slower, by a fixed divisor chosen from that static sum, deterministically and with a warning, never
+silently; the importer and the builder show the sum. The threshold is a saved constant per chip class and quality
+setting, like `SIM_BUDGET_WU`; the stress lab's S1 runs with it raised to S1's own static cost (8,600 WU), so S1
+measures the core at full rate. **The frame row** (0.40 ms, about 1,600 WU, `consistency.md` §3.1) is not a second
+per-vehicle limit: every vehicle's computer WU are part of its entity cost under `SIM_BUDGET_WU`, and when the frame
+is over budget the budget manager's deterministic walk demotes the lowest-priority entities first, their computers
+ticking at the lower tier's rate (`lod.md` §3.3).
 
 ## 8. Crates, layers and the unsafe boundary
 
@@ -392,6 +403,7 @@ game distant controllers stay dormant blobs, with live VMs capped to computers w
 method (not in the report's text): S2's wall figures (2.4–3.0 ms, the wake storm 3.8–4.7 ms) and S3's raw 15–19 ms,
 which the per-vehicle slower-tick rule of `consistency.md` §6 holds to the scene's 8 ms. The budget figures in §7.2
 follow from those estimates; none is measured.
-Open for the parent agent: S1's 2.2–2.7 ms of wall time is above the 2 ms per-vehicle threshold of `consistency.md`
-§6, so as written S1 would run with the warning and slowed ticks; the threshold's unit (wall time or P-core work)
-needs stating.
+Settled by the parent agent (2026-12-12, `docs/decisions.md` §27; consistency pass, C10): the threshold is 2,000 WU a
+frame a vehicle, the static sum of its computers' cycle caps through the cost model, never measured time; S1 runs in
+the stress lab with the threshold raised to its own cost; the frame row is enforced through `SIM_BUDGET_WU` (§7.3).
+Wall figures restated on the one divisor, 4.0 P-units (C2).

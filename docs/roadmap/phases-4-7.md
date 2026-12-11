@@ -45,7 +45,7 @@ view and 10,000 in the world. Plus the same beauty bar across the whole 128 km r
 **Exit** (`PLAN.md` §10): each plays like its real counterpart when the owner drives it; no new solver code per
 vehicle. Every vehicle is a save file built from the catalogue, with no part made for it (`PLAN.md` §18.1), wired and
 plumbed for real with hidden harnesses and run from screens. **The machines come first** (`PLAN.md` §23.2, §23.4), so
-each lane starts with them. Each step includes the new families it needs (143 Phase 5 families in all, `docs/catalogue/`)
+each lane starts with them. Each step includes the new families it needs (146 Phase 5 families in all, `docs/catalogue/`)
 and the career measures that use it (`career.md` CA2). No vehicle has tests of its own (`PLAN.md` §9).
 
 | Step | Lane | What it builds | Coverage | Size | Owner can try |

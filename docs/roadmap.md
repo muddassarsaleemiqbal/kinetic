@@ -172,7 +172,7 @@ within days.
 | **R12** | **The machine**: one 16 GB Mac, builds and benches sharing it, past reboots | every phase | Lost runs and lost time; two agents from Phase 4 double the load | The job cap, one heavy build at a time, the 6 GB bench guard, no bake beside a cargo build |
 | **R13** | **Bevy upgrades** and experimental wgpu features | Phases 2–7 | Breaking changes every few months | Pinned at 0.20.1, upgraded on our schedule, custom passes behind our own crates |
 | **R14** | **The owner's time** for the sign-offs only they can give (look, sound, feel, the slice) | CP-4 to CP-16 | A wait at a gate stops the serial queue | Packets prepared ahead (beauty contact sheets, listening scenes); work continues on anything not blocked (`PLAN.md` §13.4) |
-| **R15** | **366 families to one design language** | 2.13, Phase 5 | Content throughput, and quality held family by family | Shared generators and style rules; design sheets and reference boards written ahead (section 6) |
+| **R15** | **369 families to one design language** | 2.13, Phase 5 | Content throughput, and quality held family by family | Shared generators and style rules; design sheets and reference boards written ahead (section 6) |
 | **R16** | **The commissioned score** has a lead time and costs money | 6.13 | An outward-facing spend, the owner's decision | Checkpoint CP-14 by mid Phase 5 |
 
 ### The spikes

@@ -218,7 +218,7 @@ Plan 18.4a: every family shown side by side in one scene, so any part that looks
   identical camera framings per row.
 - It regenerates whenever a generator, a style rule or a material changes, and the agent player reviews the change
   against the previous lineup for regressions (the review is by eye and by the detectors; R7 forbids golden images).
-- The lineup is also a performance scene: about 4,082 presets generated in under 60 s and drawn at 60 fps instanced.
+- The lineup is also a performance scene: about 4,090 presets generated in under 60 s and drawn at 60 fps instanced.
 
 ## 13. The turntable review against reference photographs
 

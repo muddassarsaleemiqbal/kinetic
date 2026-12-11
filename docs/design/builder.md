@@ -253,7 +253,7 @@ through a versioned, documented interface once released (catalogue "How mods add
 | **B2** | **Route everything:** a full auto-route of B1's 21,300 lines | Free space, trunks, search, smoothing, rods, supports, determinism |
 | **B3** | **Edit the giant:** in B1, select, drag and stretch a part, delete a rigid group's weld, paste 10,000 parts, undo all, swap a sub-assembly | Incremental generation, re-split, re-route, compile; frame pacing |
 | **B4** | **Sculpt a sports car:** a 5,000-face cage with 40 panels, 6 closures and 12 glazing pieces; continuous cage drags with zebra on | Surface evaluation, panel re-cut, aero mesh hand-off |
-| **B5** | **The lineup:** every family at every preset (about 4,082) in one scene | Generation throughput, instancing, draw cost |
+| **B5** | **The lineup:** every family at every preset (about 4,090) in one scene | Generation throughput, instancing, draw cost |
 | **B6** | **The catalogue gate:** the family validator over every family at 2,000 points | Validator throughput and determinism |
 | **B7** | **The genset kit:** a 2,000-part generating set with its load bank and cables as a kit: manual generation, a full build by the headless follower, bench goals | Manual generation, step checks, bench compile |
 
@@ -431,7 +431,7 @@ by the agent player.
    entry, and the 1-versus-10-thread checks.
 6. **Family masses miss their datasheets.** *Mitigation:* better geometric models (internals, cavities), never
    correction factors; the `±5 %` gate.
-7. **Scope:** 366 families held to the design language. *Mitigation:* shared generators and style rules do most of the
+7. **Scope:** 369 families held to the design language. *Mitigation:* shared generators and style rules do most of the
    work; quality before quantity (plan 15.2 point 10).
 8. **Subdivision limits** near extraordinary vertices. *Mitigation:* curvature warnings; quadrangulation that places
    them away from highlights.

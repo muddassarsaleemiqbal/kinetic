@@ -165,14 +165,15 @@ Unpowered ──power good──▶ Booting (setup, boot budget) ──▶ Runni
   results do not depend on which worker runs which computer or in what order; work stealing is allowed. Everything
   that crosses computers (bus frames, wires) is merged afterwards in computer-id order
   ([`computers-hardware.md` §6](computers-hardware.md#6-scheduling-thousands-of-computers)).
-- **Where ticks run, and what they cost the frame.** Ticks run in the simulation's **cold pool** (utility QoS, efficiency
-  cores) of the frame's thread plan (`rendering.md` §3.5). The interpreter on an E core runs at about **0.4×** a P
+- **Where ticks run, and what they cost the frame.** Ticks run in the simulation's **cold pool** (utility QoS, mostly
+  on efficiency cores) of the frame's thread plan (`rendering.md` §3.5). The interpreter on an E core runs at about **0.4×** a P
   core's speed. Cycle budgets and results are unaffected (they are counts, not time), but the wall cost is counted
-  with that slowdown. There are no "eight free workers" in the game frame: the simulation as a whole has about 3.2–4.0
-  P-units, so scene S1's 1,000 computers (8.6 core-ms a frame) cost about **2.2–2.7 ms of wall time in the game**, not
+  with that slowdown. There are no "eight free workers" in the game frame: the simulation as a whole has about 4.0
+  P-units (`consistency.md` §3.1), so scene S1's 1,000 computers (8.6 core-ms a frame) cost about **2.2 ms of wall time
+  in the game**, not
   1.1 ms (`docs/research/prevalidate-frame-budget.md` §1.4, item 6; `computers.md` §7.3 is restated by its own
-  pre-validation pass). Computer tick rates are the fourth CPU item to drop on the base M4, with warnings
-  (`consistency.md` §6).
+  pre-validation pass). Computer tick rates are the fourth CPU item to drop on the base M4, with warnings, by the
+  per-vehicle rule in work units (`computers.md` §7.3; `consistency.md` §6).
 - **Interface** (`kn-luau`, all safe Rust to its callers):
 
 ```rust
@@ -337,3 +338,6 @@ costs about 2.2–2.7 ms of wall time in the game frame rather than 1.1 ms acros
 to computers within LOD1, and the world's grid controllers are dormant blobs, since 10,000 live VMs would take
 750–800 MB against a 0.15 GB pool (§5, §9); persisting uses the frame's double-buffered save snapshot (§9). The figures
 in `computers.md` §7.2–§7.3 themselves sit outside this pass's scope and are restated there.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md` C2, C10): the wall cost on the one divisor,
+4.0 P-units; the per-vehicle threshold in work units from the static cost model (`computers.md` §7.3).

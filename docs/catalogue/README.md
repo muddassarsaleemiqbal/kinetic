@@ -5,8 +5,8 @@ how it is simulated and how it looks. It carries out the plan's sections 6.1 (th
 parts and flows), 15 (the parts standard), 16 (the body designer), 17.6a (what the first game missed) and 18 (a huge
 catalogue, shaped in the game, modular first).
 
-The catalogue is **366 families** in 33 category files, **178** of them in Phase 2 and all of them by release, with
-**4,082 presets**. Every planned vehicle and machine is built from them with no special part (`coverage.md`,
+The catalogue is **369 families** in 33 category files, **178** of them in Phase 2 and all of them by release, with
+**4,090 presets**. Every planned vehicle and machine is built from them with no special part (`coverage.md`,
 `coverage-heavy.md`, `coverage-machines.md`), and the first game's 1,250 parts are mapped onto them
 (`old-game-audit.md`).
 
@@ -392,7 +392,7 @@ Counted by script from the family blocks (`**Phase:**` and `**Presets (n):**` li
 | `ac-power.md` | Generators, synchronisers, power controllers, switchboards, protection, capacitors, mains | 14 | 0 | 97 |
 | `lighting.md` | Lamps and emitters | 3 | 2 | 70 |
 | `controls.md` | Buttons, switches, levers, pedals, gauges, screens | 11 | 10 | 148 |
-| `computers.md` | Controllers, sensors, navigation, cameras, radios | 19 | 14 | 151 |
+| `computers.md` | Controllers, sensors, navigation, machine guidance, cameras, radios | 22 | 14 | 159 |
 | `hydraulics.md` | Pumps, motors, cylinders, valves, reservoirs, couplers, power units, brake valves, hand tools | 17 | 9 | 151 |
 | `pneumatics.md` | Compressors, air treatment, couplings, air tools and motors, air brakes, cylinders and valves | 13 | 5 | 108 |
 | `fluids.md` | Hoses, tubes, fittings, filters, pumps, valves, ducts | 9 | 8 | 268 |
@@ -406,7 +406,7 @@ Counted by script from the family blocks (`**Phase:**` and `**Presets (n):**` li
 | `towing.md` | Hitches, couplings, three-point linkage, trailer brake controllers | 9 | 0 | 44 |
 | `tools.md` | Hand tools, test kits and carried items | 11 | 0 | 74 |
 | `world.md` | World and infrastructure families | 11 | 0 | 69 |
-| **Total** | | **366** | **178** | **4,082** |
+| **Total** | | **369** | **178** | **4,090** |
 
 ### By phase
 
@@ -414,9 +414,9 @@ Counted by script from the family blocks (`**Phase:**` and `**Presets (n):**` li
 | --- | ---: | --- | ---: |
 | 2: catalogue v1 and builder | 178 | 126 / 52 / 0 | 178 |
 | 3: vertical slice (on-foot tools) | 10 | 7 / 3 / 0 | 188 |
-| 5: breadth (the other vehicles and machines) | 143 | 103 / 37 / 3 | 331 |
-| 6: gameplay | 21 | 14 / 5 / 2 | 352 |
-| 7: release | 14 | 2 / 8 / 4 | 366 |
+| 5: breadth (the other vehicles and machines) | 146 | 103 / 40 / 3 | 334 |
+| 6: gameplay | 21 | 14 / 5 / 2 | 355 |
+| 7: release | 14 | 2 / 8 / 4 | 369 |
 
 ### Why these numbers
 
@@ -437,16 +437,16 @@ Counted by script from the family blocks (`**Phase:**` and `**Presets (n):**` li
     `valve_pneumatic`.
 
   The PTO and farm families stay in Phase 5, because they need a machine to drive and pull them.
-- **Release, 366 families** (plan target 300 or more): the Phase 2 set plus hydraulics, pneumatics, AC power, power
+- **Release, 369 families** (plan target 300 or more): the Phase 2 set plus hydraulics, pneumatics, AC power, power
   electronics, PTOs, farm tools, lifting, tracks, rail, aero, marine, towing, tools and the world. Each is needed by a
   planned vehicle, machine, maker project or place. 343 families are used by the twenty-one planned vehicles and
   machines (the train counted with its wagons and coach, and the six implements as one), and 52 by the maker
   projects. The other 23 are world, tool, adapter and general families (a gear pair, a fifth wheel, a fuel dispenser,
   a soft starter, a hydrostatic transaxle) that missions, places and players' own builds need.
-- **Presets, 4,082:** "huge" comes from families that each cover a real range, not from meshes (plan, 18.3). The
+- **Presets, 4,090:** "huge" comes from families that each cover a real range, not from meshes (plan, 18.3). The
   largest preset lists are structural sections (650, the EN profile series) and joints and bearings (312, the ISO
   bearing and bushing series).
-- **Against the first game:** 1,250 fixed parts became 366 families. 62% of the old parts were made for or used by one
+- **Against the first game:** 1,250 fixed parts became 369 families. 62% of the old parts were made for or used by one
   vehicle; here none are (`old-game-audit.md`).
 
 ## Sub-assemblies
