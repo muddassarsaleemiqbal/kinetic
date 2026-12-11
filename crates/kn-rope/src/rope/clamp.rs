@@ -6,9 +6,12 @@
 //! the end that is exact (the end swings down past where the rope left the rim, letting the load down by up to the
 //! drum's radius, then back up); further on, a real rope would wrap the drum the other way and its load rise, which
 //! this does not follow, but the end stays a point the rope pulls, so the drum and its load still only exchange
-//! energy. Turned back, the end returns to where the rope leaves the rim, and the rope winds on again. Without its end
-//! the drum's surface turning read as rope paid out when none was left: the drum spun on under the rope's whole
-//! tension, gaining energy from nothing, while its load hung where it was (the round 9 review, finding 1).
+//! energy. Turned back, the end returns to where the rope leaves the rim, and the rope winds on again. The end's angle
+//! past that point is read from both: the drum turning and the far end swinging move it alike, and a swing that carries
+//! the leaving point past the end wraps rope onto the drum, as rope wraps any rim (`rope.rs`); a body moved from
+//! outside winds nothing ([`Rope::forget`]). Without its end the drum's surface turning read as rope paid out when
+//! none was left: the drum spun on under the rope's whole tension, gaining energy from nothing, while its load hung
+//! where it was (the round 9 review, finding 1).
 
 use kn_body::Pose;
 use kn_math::{DQuat, DVec3};
@@ -25,6 +28,9 @@ pub struct Clamp {
     past: f64,
     /// That angle as last read, in `(−π, π]`.
     raw: f64,
+    /// Whether the next reading is taken afresh, its angle kept: a body of the rope was moved from outside
+    /// ([`Rope::forget`]), and its move is not the end swinging round the drum.
+    rebase: bool,
 }
 
 impl<B: Copy> Rope<B> {
@@ -35,7 +41,7 @@ impl<B: Copy> Rope<B> {
         let Place::Rim { centre, axis, sense, .. } = node.place else { return };
         let past = if radius > 0.0 { beyond / radius } else { 0.0 };
         let ahead = DQuat::from_axis_angle((axis * sense).normalize_or(DVec3::Z), past) * radial;
-        self.clamp = Some(Clamp { at: centre + ahead * radius, past, raw: past });
+        self.clamp = Some(Clamp { at: centre + ahead * radius, past, raw: past, rebase: false });
         node.last = [None; 2];
     }
 
@@ -51,6 +57,12 @@ impl<B: Copy> Rope<B> {
         let d = c.at - centre;
         let end = (d - axis * d.dot(axis)).normalize_or(leaving);
         let raw = signed_angle(leaving, end, axis * sense);
+        if c.rebase {
+            // Moved from outside: the move winds nothing (the round 11 review, finding 2: a hook teleported down the
+            // drum's side read as the end swinging past the rope's leaving point, and wound 0.25 m onto the drum).
+            self.clamp = Some(Clamp { raw, rebase: false, ..c });
+            return;
+        }
         let mut turned = raw - c.raw;
         if turned > core::f64::consts::PI {
             turned -= core::f64::consts::TAU;
@@ -59,7 +71,7 @@ impl<B: Copy> Rope<B> {
         }
         let past = c.past + turned;
         if past > 0.0 {
-            self.clamp = Some(Clamp { past, raw, ..c });
+            self.clamp = Some(Clamp { past, raw, rebase: false, ..c });
             return;
         }
         self.clamp = None;
@@ -70,5 +82,12 @@ impl<B: Copy> Rope<B> {
         if let Some(n) = self.nodes.first_mut() {
             n.last = [None; 2];
         }
+    }
+}
+
+impl Clamp {
+    /// Takes the next reading afresh, keeping how far past the end lies (a body of the rope was moved from outside).
+    pub(super) fn rebase(&mut self) {
+        self.rebase = true;
     }
 }

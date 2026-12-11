@@ -400,8 +400,8 @@ impl<B: Copy> Rope<B> {
         (h * spring / total, 1.0 / (h * total))
     }
 
-    /// Forgets where the tangent points lay and the spans' impulses: a body of the rope was moved from outside, so
-    /// its move is not rope moving on its rims. The free lengths stay.
+    /// Forgets where the tangent points lay, the spans' impulses and a clamped end's last reading: a body of the rope
+    /// was moved from outside, so its move is not rope moving on its rims. The free lengths stay.
     pub fn forget(&mut self) {
         for n in &mut self.nodes {
             n.last = [None; 2];
@@ -412,6 +412,9 @@ impl<B: Copy> Rope<B> {
         }
         for n in &mut self.nodes {
             n.slip = 0;
+        }
+        if let Some(c) = self.clamp.as_mut() {
+            c.rebase();
         }
     }
 

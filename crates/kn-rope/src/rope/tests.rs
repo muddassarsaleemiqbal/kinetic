@@ -388,3 +388,38 @@ fn a_rim_with_no_arc_left_gives_no_rope() {
         assert!((s.free - f).abs() < 1e-12, "a span went from {f} to {} m", s.free);
     }
 }
+
+/// The round 11 review, finding 2 (its second half): a rope held by its end on a drum, its hook moved from outside
+/// (`Rope::forget`, as a teleport does), moves no rope: the move is not the drum turning. The clamp's last reading
+/// was kept through `forget`, and the hook's jump read as the end swinging past where the rope leaves the rim, which
+/// wound rope off the span onto the spool.
+#[test]
+fn a_clamped_rope_moved_from_outside_moves_no_rope() {
+    let drum = Drum {
+        centre: DVec3::ZERO,
+        axis: DVec3::Z,
+        radius: Meters::new(0.37),
+        width: Meters::new(0.8),
+        spooled: Meters::new(0.1),
+        sense: Sense::Negative,
+    };
+    let d = desc(Anchor::Drum(drum), Vec::new(), DVec3::ZERO);
+    let pose = |turn: f64, end: DVec3| {
+        move |b: usize| match b {
+            0 => Pose::new(DVec3::ZERO, DQuat::from_rotation_z(turn)),
+            _ => Pose::at(end),
+        }
+    };
+    let far = DVec3::new(20.0, 0.37, 0.0);
+    let mut rope = Rope::new(&d, pose(0.0, far));
+    // Paid out past its last rope: 0.1 m, then 0.01 rad more.
+    rope.advance(pose(-0.1 / 0.37 - 0.01, far));
+    assert!(rope.clamp.is_some() && rope.spooled() == 0.0, "the drum did not run out");
+    let frees: Vec<f64> = rope.segments.iter().map(|s| s.free).collect();
+    rope.forget();
+    rope.advance(pose(-0.1 / 0.37 - 0.01, DVec3::new(15.0, -12.0, 0.0)));
+    assert_eq!(rope.spooled(), 0.0, "rope was wound onto the drum by a move from outside");
+    for (s, f) in rope.segments.iter().zip(&frees) {
+        assert!((s.free - f).abs() < 1e-12, "a span went from {f} to {} m", s.free);
+    }
+}
