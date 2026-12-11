@@ -12,7 +12,7 @@ Douaud & Eyzat, Konstandopoulos, SAE J1349, ISO 1585, ISO 5011, ISO 8528-5). Not
 
 ---
 
-## 1. Architecture choice: hybrid mean-value + crank-angle synthesis
+## 1. Architecture choice: mean-value air path + event-resolved per-cylinder cycle
 
 Plan §5.5, §17.6, §17.6a, §21.2a and §22.1 require a piston engine family spanning `0.05 L` single-cylinder utility
 engines up to `65 L` V16 locomotive and `38.8 L` V12 generator diesels, running at 240 Hz (`Δt = 4.167 ms`) with
@@ -21,17 +21,34 @@ mount rocking, cutaway piston/valve motion, exhaust stack pulses) and per-cylind
 
 Comparing the three established engine-modelling approaches:
 
-| Criterion | Lookup torque curve | Full crank-angle 0D/1D CFD (`dθ = 1°`) | **Hybrid MVEM + crank-angle pulse kernel** (chosen) |
-| --- | --- | --- | --- |
-| Physical fidelity across 0.05–65 L parametric engines | Poor: cannot scale bore heat loss, turbo lag, knock or smoke | High, but needs `Δt ≈ 20 µs` at 9,000 rpm (`200` substeps per 240 Hz step) | **High:** thermodynamic cycle, air path, turbo, EGR, knock, friction, smoke and exact 1st-law energy balance |
-| Crank-angle firing pulses, misfires, mount rock & cutaway | None (must be faked) | Native | **Native:** per-cylinder pressure-pulse + reciprocating-inertia kernel integrated over `[θ₀, θ₁]` per step |
-| Real-time cost per engine at 240 Hz (M4) | ~0.1 µs | ~80–250 µs (exceeds 1,000-engine budget by 50×) | **~1.2 µs** (1,000 engines ≈ 0.15 ms/step across 10 cores) |
-| Stability at 240 Hz across stalls & idle | Trivial | Stiff gas-exchange acoustics | **Unconditionally stable** via semi-implicit manifold, turbo & thermal updates |
+| Criterion | Lookup torque curve | Single-zone cycle at every `1°` of crank angle | MVEM + pre-normalised pulse kernel (first version) | **MVEM + event-resolved per-cylinder cycle** (chosen) |
+| --- | --- | --- | --- | --- |
+| Physical fidelity across 0.05–65 L parametric engines | Poor: cannot scale bore heat loss, turbo lag, knock or smoke | High | High for the mean engine, but cylinders differ only by a health factor; cold start and knock from one mean state | **High:** each cylinder's own trapped mass, compression temperature, ignition delay, IMEP and knock; the MVEM air path, turbo, EGR, friction, smoke and exact 1st-law balance |
+| Meets the fidelity contract ("per-cylinder cycle model at crank angle") | No | Yes | **No** | **Yes** |
+| Crank-angle firing pulses, misfires, mount rock & cutaway | None (must be faked) | Native | Waveform scaled by mean IMEP | **Native:** each cylinder's computed cycle drives the crank-angle torque kernel for the next 720° |
+| Engine-model cost a 240 Hz step, M4 (estimate, `prevalidate-machines.md` §1.2) | ~0.1 µs | 8–19 µs (pickup I4) to 48–113 µs (petrol V8 at 6,000 rpm): **~8× an MVEM** | 0.5–3.7 µs (MVEM 0.6–1.5 µs plus kernel) | **1.1–2.7 µs** (pickup I4) to 6.9–16 µs (V8 at 6,000 rpm): **~2× an MVEM** |
+| Stability at 240 Hz across stalls & idle | Trivial | Stiff gas-exchange acoustics | Unconditionally stable | **Unconditionally stable** via semi-implicit manifold, turbo & thermal updates; the cycle is integrated once per event |
 
-**Decision:** A **parametric Mean-Value Engine Model (MVEM)** (Hendricks & Sorenson 1990; Guzzella & Onder 2010)
-paired with an **exact crank-angle-resolved per-cylinder torque and exhaust-pulse synthesiser**:
-- The **MVEM core** computes air path, boost, EGR, fuel metering, combustion efficiency, knock integral, bore-scaled
-  Woschni heat rejection, Chen–Flynn friction, exhaust enthalpy, smoke composition and DPF loading once per 240 Hz step.
+**The engine model is under 10 % of what an engine costs** (pre-validation 2026-12-12). The first table's ~1.2 µs was the
+MVEM's arithmetic only, and its "80–250 µs" for a crank-angle model was high. What an engine brings in total — its
+shaft links, driveline rows, ports and its fuel, coolant, oil and heat networks — is in `machines.md` §5.
+
+**Decision (revised by the pre-validation, 2026-12-12):** A **parametric Mean-Value Engine Model (MVEM)** (Hendricks &
+Sorenson 1990; Guzzella & Onder 2010) for the air path, paired with an **event-resolved per-cylinder cycle model** that
+drives an exact crank-angle torque and exhaust-pulse kernel. The first version's pre-normalised single-cylinder waveform
+does not meet the signed fidelity contract, which asks for a "per-cylinder cycle model at crank angle":
+- The **MVEM core** computes air path, boost (with a compressor plenum volume as a state, for surge), EGR, fuel
+  metering, Chen–Flynn friction, smoke composition and DPF loading once per 240 Hz step. These are properly
+  mean-value.
+- The **event-resolved cycle** runs at each cylinder's intake-valve close and integrates that cylinder's closed cycle
+  in one go, from its own trapped mass, temperature and residuals: compression with blow-by and Woschni wall heat, an
+  ignition-delay integral, Wiebe heat release, and expansion to exhaust-valve open. It uses tabulated angles (no
+  trigonometry): **at least 24 points on compression, graded toward TDC**, because 16 points read the compression
+  temperature 13 K low at −20 °C and the cold start turns on it. Its results are that cylinder's IMEP, peak pressure,
+  knock integral and exhaust enthalpy, which feed the MVEM's exhaust path and the kernel. Misfire, glow-plug and
+  cold-cylinder behaviour come from physics, cylinder by cylinder. At LOD1 it falls back to the MVEM's mean cycle.
+- Cylinder events are detected on the **committed** crank angle, never the predicted one, so they are a function of
+  state.
 - The **crank-angle kernel** distributes each cylinder's firing pulse and slider-crank reciprocating inertia at its true
   crank phase `θ_k`, supplying: (1) zero-mean torque ripple and 3D reaction moment onto the engine's resilient mounts
   (§21.2a), (2) per-cylinder misfire/deactivation cadence, (3) exact piston/rod/cam/valve angles for the cutaway view
@@ -42,6 +59,11 @@ paired with an **exact crank-angle-resolved per-cylinder torque and exhaust-puls
   radiator, water pump, thermostat and fan are **separate modular elements** coupled through explicit gas, liquid, heat,
   electrical and mechanical ports. An engine missing its radiator overheats; one missing its air filter ingests dust
   and wears its rings.
+- **The gas path stays inside `kn-engine`** (pre-validation 2026-12-12): the placed air filter, turbo, intercooler,
+  throttle, EGR valve, manifolds and exhaust parts are **compiled** into a fixed-topology semi-implicit MVEM whose
+  parameters come from those parts. It is not lowered into a general `kn-net` compressible-gas network, which would be
+  the largest hidden cost of an engine. Removing or changing a part recompiles the path, so nothing is implied.
+  Coolant, oil and heat stay in `kn-net` (§5) on a 60 Hz or slower clock.
 
 ---
 
@@ -187,13 +209,21 @@ separator → high-pressure `injection_pump` → rail → `fuel_injectors`, or f
 ### 3.2 Combustion efficiency, indicated work and bore-scaled heat loss
 
 1. **Ignition & burn phasing (Wiebe function; Heywood §10.2–10.4):**
-   - *Diesel (CI):* Ignition delay follows Hardenberg & Hase (1979) (Arrhenius in end-of-compression `T_comp`, `p_comp`,
-     cetane number `CN`, and glow-plug/grid-heater surface assist `ΔT_aid`):
+   - *Diesel (CI):* Ignition delay is an Arrhenius law in each cylinder's end-of-compression `T_comp`, `p_comp`,
+     cetane number `CN`, and glow-plug/grid-heater surface assist `ΔT_aid`, integrated along the cylinder's own cycle:
      ```text
      τ_id = A_ci · (p_comp / p_0)^(-n_ci) · exp(E_a / (R_u T_comp,eff)) · f_CN(CN)
      ```
      Cold cylinder walls or low compression ratio lengthen `τ_id` until combustion shifts past TDC (white smoke, harsh
      diesel knock) or fails to auto-ignite (no-start).
+     **The cold law must be fitted to cold-start data** (pre-validation 2026-12-12). Hardenberg & Hase (1979) was
+     fitted on warm engines; its apparent activation energy, `618,840/(CN + 25)` (Heywood eq. 10.37, reproduced from
+     memory; verify), is about 8 kJ/mol, almost temperature-blind at 600–650 K: with it the prototype engine started at
+     −20 °C without glow plugs, every cylinder firing. A Wolfer-type law (Wolfer 1938, `τ = 0.44 p^-1.19 exp(4650/T)`
+     ms, from memory; verify) has about 39 kJ/mol; with the spray's evaporative cooling (about 40 K for 30 mg) the
+     prototype did not start at −20 °C without glow plugs (43 of 47 events fired), started in 1.8 s with them, and did
+     not start at −30 °C without them. The correlation decides the start/no-start boundary, which players notice, so
+     `E_a` and `A_ci` are fitted to published cold-start data before 1e.4.
    - *Petrol (SI):* Spark timing `θ_ign` (from ECU or mechanical magneto/distributor advance) plus flame development
      angle `Δθ_d(λ, x_egr, ω)` sets 50% burn angle `θ_50`. Missing spark energy (fouled/wide-gap plug, dead coil, wet
      leads) sets that cylinder's combustion efficiency to zero (misfire).
@@ -245,34 +275,45 @@ FMEP      = FMEP_base · (μ_oil(T_oil) / μ_ref)^0.30 · f_stribeck(S̄_p) + FM
 ```
 Representative defaults (SI units converted from bar; `1 bar = 10⁵ Pa`):
 - `C_0 = 0.45 bar` (petrol) / `0.65 bar` (diesel); `C_p = 0.005`; `C_v1 = 0.09 bar·s/m`; `C_v2 = 0.0009 bar·s²/m²`.
-- At `−20 °C` cold soak (15W-40 oil `μ_oil ≈ 1.8 Pa·s` vs `0.012 Pa·s` hot), `(μ/μ_ref)^0.30 ≈ 4.5×` plus Stribeck
-  boundary boost (`~1.3×`), raising cranking resistance `~5–6×` and forcing glow plugs, block heaters and high-CCA
-  batteries to matter genuinely!
+- At `−20 °C` cold soak, oil viscosities come from **ASTM D341 (Walther) fits to each real grade**, not one number.
+  The first version's `μ_oil ≈ 1.8 Pa·s` for 15W-40 is closer to a 5W oil: SAE J300's cranking limit for a 15W oil is
+  about 7 Pa·s at −20 °C (reproduced from memory in the pre-validation; verify against J300). The cold-friction factor
+  `(μ/μ_ref)^0.30` is then about **6–7×**, not 4.5×, plus the Stribeck boundary boost (`~1.3×`), so glow plugs, block
+  heaters, oil grade and high-CCA batteries matter genuinely.
 - **Stalls & over-rev:** Below minimum self-sustaining speed (`ω_stall ≈ 30–50 rad/s`, ~300–480 rpm depending on
   flywheel inertia `J_fw` and `N_cyl`), combustion pulse work fails to overcome compression + FMEP and the engine
-  stalls smoothly to `ω = 0` via the solver's bounded static-friction row (`τ_static ≈ 1.4 · τ_fric,0`). Above valvetrain
+  stalls to `ω = 0` via the solver's bounded static-friction row (`τ_static ≈ 1.4 · τ_fric,0`). As in a real diesel,
+  the crank may rock back on compression as it stops (the cold-start reference shows it), by less than one
+  compression interval, with no sustained reverse rotation. Above valvetrain
   float speed `ω_float` (derived from valve mass & spring stiffness), intake/exhaust valves fail to close cleanly,
   killing volumetric efficiency and risking piston-to-valve impact damage.
 
 ### 3.4 Crank-angle-resolved torque pulses & engine mounts
 
 At each 240 Hz step (`Δt = 1/240 s`), the crankshaft advances from `θ₀` to `θ₁ = θ₀ + ω Δt`:
-1. **Per-cylinder torque ripple:** Each cylinder `k` evaluates a smooth analytical single-cylinder gas-pressure waveform
-   `g_gas(θ_k)` (compression/expansion lobe + combustion Wiebe pulse, pre-normalised so its mean over `2π n_R` is zero)
-   plus exact slider-crank reciprocating inertia torque (Heywood §2.2):
+1. **Per-cylinder torque ripple:** Each cylinder `k` contributes its **own computed cycle's** gas-pressure torque
+   `τ_gas,k(θ_k)` from the event-resolved model (§1), plus exact slider-crank reciprocating inertia torque (Heywood
+   §2.2):
    ```text
    τ_recip,k(θ_k) = −m_recip · r² · ω² · (sin θ_k + (r / (2 L_rod)) sin 2θ_k) · (cos θ_k + (r / L_rod) cos 2θ_k)
-   τ_crank(θ)     = τ̄_b + Σ_k [ w_k · (IMEP_k · V_d / (2π n_R)) · g_gas(θ_k) + τ_recip,k(θ_k) ]
+   τ_crank(θ)     = Σ_k [ τ_gas,k(θ_k) + τ_recip,k(θ_k) ] − τ_fric(ω)
    ```
-   where `w_k ∈ [0, 1]` is cylinder `k`'s health/firing factor (zero on misfire or deactivation). For low-to-medium
-   speeds (`ω Δt < 0.8 rad`, i.e., up to ~1,800 rpm — idle, cranking, gensets, tractors, excavators), `τ_crank` resolves
-   every individual firing stroke directly at 240 Hz; at higher speeds where firing frequency approaches Nyquist
-   (`120 Hz`), the step-averaged analytic integral `(1/Δt) ∫_{θ₀}^{θ₁} τ_crank(θ) dθ` aliases cleanly without energy
-   drift while the **audio thread** reads the continuous `(ω, IMEP_k, p_max, θ_crank, λ)` state at 48 kHz to synthesise
-   exact firing harmonics up to 9,000+ rpm (§22.1)!
+   A misfiring or deactivated cylinder simply has no combustion in its cycle. The torque the shaft receives over a step
+   is the **angle average** over the step's predicted interval `[θ₀, θ₁]`:
+   ```text
+   τ_step = (1 / Δθ) ∫_{θ₀}^{θ₁} τ_crank(θ) dθ,      Δθ = θ₁ − θ₀
+   ```
+   (The first version wrote `(1/Δt) ∫ … dθ`, which is a torque times a speed.) The angle average is exact in work at
+   every speed, so there is no speed threshold: the first version's "up to ~1,800 rpm resolves every firing stroke" is
+   dropped. The cylinders are committed along the actual interval after the solve. The **audio thread** reads the
+   continuous `(ω, IMEP_k, p_max, θ_crank, λ)` state at 48 kHz to synthesise exact firing harmonics up to 9,000+ rpm
+   (§22.1).
 2. **Engine mounts (`M-MOUNT`):** The engine block body hangs from the vehicle frame on placed resilient mounts
-   (typically 3–4 rubber/hydraulic isolators), modelled as compliant 6-DOF spring-damper joints (`kn_articulation::Compliance`
-   with snubber limits). Equal-and-opposite crankshaft reaction torque `−τ_crank` + primary/secondary unbalanced inertial
+   (typically 3–4 rubber/hydraulic isolators), modelled as compliant 6-DOF spring-damper joints with snubber limits.
+   **That joint does not exist yet** (pre-validation 2026-12-12): `kn-articulation` has only Fixed, Hinge, Slider and
+   Ball joints, and `Compliance` covers those. A **6-DOF compliant (bushing) joint** must join the physics hooks
+   (`consistency.md` §2; suspension bushes need it too); without it a block on mounts is a loop of 3–4 soft mount rows
+   (9–12 rows). Equal-and-opposite crankshaft reaction torque `−τ_crank` + primary/secondary unbalanced inertial
    forces/couples (computed from the true crank-throw phasing, e.g., inline-4 second-order vertical shaking force
    `4 m_recip r (r/L) ω² cos 2θ` unless balance shafts are fitted) apply directly to the engine block body, producing
    authentic cold-start shudder, throttle-blip roll rock and genset block-load kick (§21.2a).
@@ -281,7 +322,15 @@ At each 240 Hz step (`Δt = 1/240 s`), the crankshaft advances from `θ₀` to `
 
 Fuel rack / injection quantity `u_fuel ∈ [0, 1]` comes strictly from either a mechanical flyweight governor (inside
 `injection_pump`), a driver pedal / hand throttle (via min-max governor), or a placed `controller` / `power_controller`
-ECU running a governor law:
+ECU running a governor law.
+
+**The governor's speed and the fuel's delay are real** (pre-validation 2026-12-12):
+- The governor reads a **tooth-period speed sensor averaged per firing event** (a tone ring, as §17.6a requires), not
+  the joint's raw rate. With crank-angle ripple at 240 Hz, a raw rate would modulate fuel at the aliased firing
+  frequency.
+- Fuel injected before this step makes this step's torque. The fuel path carries its **delay as state**: half a firing
+  interval plus combustion plus actuator, in a FIFO with fractional interpolation (rounding to whole steps cost under
+  0.1 percentage points of dip in the prototype). The injection decision reads the joint state at the step start.
 - **Droop / Isochronous PID governor:**
   ```text
   ω_ref,eff = ω_set · (1 − R_droop · (P_est / P_rated))        (R_droop = 0 for isochronous; 0.03–0.05 for parallel droop)
@@ -297,6 +346,13 @@ ECU running a governor law:
   - Class G2: `0 → 60%` step frequency dip `≤ 10%`, recovery inside `±0.75%` (`β_f ≤ 1.5%` total band) within `≤ 5 s`;
     `100% → 0%` rejection overshoot `≤ +12%`.
   - Class G3: `0 → 60%` dip `≤ 7%`, recovery inside `±0.25%` (`β_f ≤ 0.5%` total band) within `≤ 3 s`; rejection `≤ +10%`.
+  - (Class limits as recalled in the pre-validation; verify against ISO 8528-5:2013 Table 4.)
+- **Load acceptance is limited by BMEP** (ISO 8528-5's guide values, Fig. 6, reproduced from memory; verify): roughly
+  100 % in one step below 8 bar BMEP, about 35–45 % at 19 bar. In the prototype a 250 kVA, 19 bar set (`H` = 0.30 s)
+  taking 100 % in one step dipped **25 %** (black smoke, a deep dip, every class failed), and in two steps it passed
+  G2. That is real behaviour, and the game shows it rather than hiding it. Its 240 Hz dips matched a 24 kHz reference
+  within 0.13 percentage points; at 60 Hz (LOD1) they were about 0.3 points deeper, so an instrumented set stays at
+  240 Hz, and acceptance tests do not sit within 0.5 points of a class boundary.
 
 ---
 
@@ -384,10 +440,12 @@ Each engine connects to `kn-physics` and `kn-net` via `kn-couple-machines` (no d
    deterministic).
 3. **Apply to `kn-physics`:**
    - Emit implicit rotary drive `Drive::Torque { torque: τ_0, damping: c_eng }` on the crankshaft hinge joint, where
-     `c_eng = max(0, −∂τ_net/∂ω)` (naturally includes viscous Chen–Flynn friction + speed-density / governor slope so
-     light single-cylinder cranks stay rock-solid at 240 Hz).
+     `c_eng = max(0, −∂τ_net/∂ω)` holds **only friction, pumping and speed-density slopes**. The governor acts through
+     the injection delay (§3.5), never as implicit damping: putting its slope in `c` lets the engine answer within the
+     step, a delay-free engine, which is wrong physically (small for a heavy genset, larger for light engines with fast
+     governors).
    - When stalled (`|ω| < 0.5 rad/s` and no starter torque exceeds static friction), emit a bounded static-friction row
-     `ExternalRow::Bounded` holding `ω = 0` cleanly without rocking.
+     `ExternalRow::Bounded` holding `ω = 0`.
    - Apply crankshaft reaction torque `−τ_inst` + unbalanced reciprocating inertia wrench onto the engine block body so
      the resilient `M-MOUNT` joints rock naturally.
 4. **Commit to `kn-net`:** Update coolant `HeatSource` (`Q̇_coolant`), oil `HeatSource` (`Q̇_oil`), fuel consumption
@@ -402,12 +460,15 @@ Each engine connects to `kn-physics` and `kn-net` via `kn-couple-machines` (no d
 | ID | Description | Reference / Standard | Stated tolerance | Tier |
 | --- | --- | --- | --- | --- |
 | **`MECH-05`** | 4.5 L I4 turbocharged diesel on dyno (`2200 rpm`, `450 N·m`, `103.7 kW`, BSFC `215 g/kWh`, EN 590 `42.6 MJ/kg`) + idle & peak torque (`1400 rpm`) | `validation.md` §2.6; SAE J1349; ISO 1585; Heywood §§2.7, 15.1 | `±3%` torque & BSFC vs map; `±1%` 1st-law energy balance; monotonic boost inside surge line | **Gate** |
-| **`MECH-06`** | 100 kVA 400 V 50 Hz turbocharged diesel genset (`1500 rpm`, `H = 0.8 s`, PI governor + AVR): `0 → 60%` block load acceptance & `100 → 0%` rejection | `validation.md` §2.6; ISO 8528-5:2013 Table 4 Class G2/G3; Kundur §9.1.1 | Inside G2 (`≤10%` dip, `≤5 s` into `±0.75%`) & G3 (`≤7%`, `≤3 s` into `±0.25%`); transient soot puff clears on boost | **Gate** |
+| **`MECH-06`** | 100 kVA 400 V 50 Hz turbocharged diesel genset (`1500 rpm`, **`H = 0.25–0.35 s`**, PI governor + AVR): block load steps **inside ISO 8528-5's BMEP guide** & `100 → 0%` rejection; plus a `0 → 100%` one-step case. (The first `H = 0.8 s` needs 6.5 kg·m²; a real 100 kVA set's engine, flywheel and rotor total 2–3 kg·m², so the test would pass a governor a real set could not.) | `validation.md` §2.6; ISO 8528-5:2013 Table 4 Class G2/G3 and Fig. 6 (verify); Kundur §9.1.1 | Inside G2 (`≤10%` dip, `≤5 s` into `±0.75%`) & G3 (`≤7%`, `≤3 s` into `±0.25%`) for steps inside the guide; the one-step 100 % case **fails G2 on its dip**; 240 Hz within 0.3 points and 0.1 s of a 24 kHz run of the same model; transient soot puff clears on boost, λ never below the limiter | **Gate** |
 | **`ENG-01`** | Bore-scaling Woschni heat loss & efficiency (`50 mm` single vs `84 mm` I6 vs `170 mm` V12 at equal `S̄_p` & `r_c`) | Woschni (1967); Heywood §12.4 | `η_b` increases monotonically (`24±3%` → `40±3%` → `44±3%`); 1st-law sum within `0.5%` | **CI** |
-| **`ENG-02`** | Chen–Flynn friction & cold-soak cranking torque (`+90 °C` vs `−20 °C`, 15W-40 Walther viscosity) | Chen & Flynn (1965); Shayler et al. (2005); ASTM D341 | Hot FMEP within `±5%` of Chen–Flynn curve; `−20 °C` cranking torque `4.5–6.5×` hot; starts only with glow plugs/sufficient CCA | **CI** |
+| **`ENG-02`** | Chen–Flynn friction & cold-soak cranking torque (`+90 °C` vs `−20 °C`, 15W-40 Walther viscosity fitted to the grade) | Chen & Flynn (1965); Shayler et al. (2005); ASTM D341; SAE J300 | Hot FMEP within `±5%` of Chen–Flynn curve; `−20 °C` cranking torque ratio from the fitted viscosity (expected ~6–9× hot); starts only with glow plugs/sufficient CCA | **CI** |
+| **`ENG-07`** | Cold start, 240 Hz against a 24 kHz run of the same model (2.8 L I4 DI diesel, 760 CCA battery, series starter) | Prototype `cold_start.py` cases | Cranking speed within 3 %, battery minimum within 0.15 V, time to start within 10 %, start/no-start identical in every case (prototype: 1.5 %, 0.1 V, 4 %) | **CI** |
+| **`ENG-08`** | Cold start against published data (to be found) | Published cold-start tests | Cranking speed at −20 °C and +20 °C; the no-glow start limit | **Gate** |
+| **`ENG-09`** | Event-cycle cost and accuracy | The 1° crank-angle model as reference | Under 6 µs a step at 2,000 rpm on a P core, measured; IMEP within 2 % of the 1° reference | **CI** |
 | **`ENG-03`** | SI knock onset with octane & spark advance (`87` vs `98` RON on boosted petrol at full load) | Douaud & Eyzat (1978, SAE 780080); Livengood & Wu (1955) | `87 RON` crosses `I_knock > 1` at advanced timing (`Δθ ≥ 6°` earlier than `98 RON`); ECU retard suppresses knock | **CI** |
 | **`ENG-04`** | Turbocharger surge, lag & black-smoke transient (`0 → 100%` load step on 6.7 L diesel with & without DPF) | Watson & Janota (1982); Hiroyasu & Kadota (1976); Konstandopoulos et al. (2000) | Spool `10→90%` boost in `1.2–2.5 s`; `ṁ_soot` peaks while `λ < 1.35` then drops `>85%`; DPF catches `≥95%` soot & raises `Δp_dpf` | **CI** |
-| **`ENG-05`** | Engine stall, zero-speed hold & oil-starvation seizure | Heywood §13; `kn-physics` active-set row | Load above peak torque stalls cleanly to `ω = 0.0` (zero reverse kick); cutting oil line seizes within `15–45 s` under load | **CI** |
+| **`ENG-05`** | Engine stall, zero-speed hold & oil-starvation seizure | Heywood §13; `kn-physics` active-set row | Load above peak torque stalls to `ω = 0.0` with a rock-back under one compression interval and no sustained reverse rotation; cutting oil line seizes within `15–45 s` under load | **CI** |
 | **`ENG-06`** | Mount rocking & firing-order spectrum (I4 without/with balance shafts vs I6 vs 90° V8) | Heywood §2.2; Wilson & Sadler ch. 12 | FFT of mount reaction shows dominant `2×` rev (I4), `3×` rev (I6), `4×` rev (V8) firing orders; balance shafts cancel I4 `2×` vertical force `>98%` | **CI** |
 
 ### 7.2 Edge cases
@@ -447,3 +508,24 @@ Each engine connects to `kn-physics` and `kn-net` via `kn-couple-machines` (no d
 - Shayler, P. J., Leong, D. K. W., & Murphy, M. (2005). Factors influencing the friction of a diesel engine during warm-up. *SAE Technical Paper* 2005-01-1653.
 - Watson, N., & Janota, M. S. (1982). *Turbocharging the Internal Combustion Engine*. Macmillan. ISBN `978-0-333-24290-2`.
 - Woschni, G. (1967). A universally applicable equation for the instantaneous heat transfer coefficient in the internal combustion engine. *SAE Technical Paper* 670931.
+- Wolfer, H. H. (1938). Der Zündverzug im Dieselmotor. *VDI-Forschungsheft* 392.
+- SAE J300 (2021). *Engine Oil Viscosity Classification*.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-machines.md` (§6.4, corrections 1–8, 15 and 18). Costs are that report's
+estimates from operation counts priced against the core's measured link, row, port and element costs; none is measured
+in the real core. Reference values it reproduced from memory are marked "verify" where used.
+- §1: the event-resolved per-cylinder cycle replaces the pre-normalised waveform (the contract requires it); the cost
+  column corrected (MVEM 1.2 µs is arithmetic only; a 1° model is ~8× an MVEM, the event cycle ~2×); the gas path
+  compiled inside `kn-engine`; coolant, oil and heat on a 60 Hz clock (corrections 1, 18).
+- §3.4: the angle-average formula corrected and the speed threshold dropped (correction 2); the bushing joint flagged
+  as a missing physics hook (correction 15).
+- §3.5, §6.2: a tooth-period governor sensor and the fuel delay as state; `c_eng` holds friction, pumping and
+  speed-density slopes only; the BMEP load-acceptance guide (corrections 3, 4).
+- §3.2: the cold ignition-delay law fitted to cold-start data, not Hardenberg & Hase (correction 5).
+- §3.3: oil viscosities from ASTM D341 fits per grade (correction 6); a stall may rock back.
+- §7.1: ENG-05's rock-back (correction 7); MECH-06 on a realistic `H` with a failing one-step case (correction 8, here
+  only; `validation.md` is outside this scope); ENG-07 to ENG-09 added.
