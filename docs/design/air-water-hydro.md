@@ -124,6 +124,21 @@ saturation, puddles, and hydroplaning. **Clean ownership split:**
   terrain's `u8` puddle becomes a cache for tyres. Water deeper than the puddle's 255 mm in dug ground is a **level
   pool** (§2.4), which lifts the cap for trenches and pits (`terrain.md` §10.2 Q3).
 
+### 2.3 `WaterQuery` and `WaterSample` API
+
+```rust
+#[derive(Clone, Copy, Debug)]
+pub struct WaterSample {
+    pub surface_y: Meters,                // exact water free-surface elevation at (x, z)
+    pub depth: Meters,                    // water column depth (surface_y - seabed_y); <= 0 if dry
+    pub normal: DVec3,                    // unit upward surface normal
+    pub velocity: DVec3,                  // total fluid velocity (wave orbital + current + river + wake)
+    pub acceleration: DVec3,              // fluid parcel acceleration a_f (for Froude–Krylov)
+    pub density: KilogramsPerCubicMeter,  // 1025.0 seawater, 999.0 freshwater (temperature/salinity)
+    pub kind: WaterKind,                  // Dry | Puddle | River | Lake | Ocean
+}
+```
+
 ### 2.4 Run-time surface water and erosion (`runoff/`)
 
 Players expect rain to carve creeks through dug ground and rivers to reroute when dammed or cut (player expectations
@@ -171,21 +186,6 @@ bit-identical between repeats.
 9. **Determinism:** the state is integer (water and soil in fixed units with carried remainders), each face's flux
    depends only on its two cells, and each cell sums its four faces in a fixed order, so row bands are
    thread-invariant. The Rust test still runs 1 against 10 threads (RO-6).
-
-### 2.3 `WaterQuery` and `WaterSample` API
-
-```rust
-#[derive(Clone, Copy, Debug)]
-pub struct WaterSample {
-    pub surface_y: Meters,                // exact water free-surface elevation at (x, z)
-    pub depth: Meters,                    // water column depth (surface_y - seabed_y); <= 0 if dry
-    pub normal: DVec3,                    // unit upward surface normal
-    pub velocity: DVec3,                  // total fluid velocity (wave orbital + current + river + wake)
-    pub acceleration: DVec3,              // fluid parcel acceleration a_f (for Froude–Krylov)
-    pub density: KilogramsPerCubicMeter,  // 1025.0 seawater, 999.0 freshwater (temperature/salinity)
-    pub kind: WaterKind,                  // Dry | Puddle | River | Lake | Ocean
-}
-```
 
 ---
 
