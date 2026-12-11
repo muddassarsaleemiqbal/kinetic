@@ -145,15 +145,17 @@ and the whole scene.
 
 | Scene | Computers: average / worst | Whole scene: average / worst | Luau memory (1×) |
 | --- | --- | --- | --- |
-| **S1** | **≤ 1.2 ms / ≤ 2.0 ms** | ≤ 4 ms / ≤ 6 ms | ≤ 100 MB |
-| **S2** | **≤ 1.5 ms / ≤ 3.5 ms** (wake storm) | ≤ 6 ms / no frame over 16.7 ms when the breaker trips | ≤ 800 MB |
-| **S3** | **≤ 8 ms** for this scene alone (caps are the load by design; in the shared frame computers get 0.40 ms average, 0.80 worst, [`consistency.md`](consistency.md) §3.1) / no frame over 16.7 ms | no frame over 16.7 ms | ≤ the caps' sum + base (≤ 200 MB) |
+| **S1** | **≤ 2.7 ms / ≤ 4.0 ms** of wall time in the game frame (restated 2026-12-12; was 1.2 / 2.0 ms "across eight workers") | ≤ 5.5 ms / ≤ 8 ms | ≤ 100 MB |
+| **S2** | **≤ 3.0 ms / ≤ 8.0 ms** (the wake storm's frame; restated 2026-12-12, was 1.5 / 3.5 ms) | ≤ 7 ms / no frame over 16.7 ms when the breaker trips | ≤ 800 MB **as a standalone stress scene with every VM live**; in the game, live VMs are capped to computers within LOD1 and the rest are dormant blobs (§7.3) |
+| **S3** | **≤ 8 ms** for this scene alone, held by the per-vehicle rule (above 2 ms a vehicle its computers tick slower, with a warning; [`consistency.md`](consistency.md) §6), since the caps' raw load is 15–19 ms of wall time (§7.3); in the shared frame computers get 0.40 ms average, 0.80 worst ([`consistency.md`](consistency.md) §3.1) / no frame over 16.7 ms | no frame over 16.7 ms | ≤ the caps' sum + base (≤ 200 MB) |
 | **S4** | **≤ 0.3 ms / ≤ 0.6 ms** | — | — |
 | **S5** | Encoding inside the cycles; rasterising **≤ 1.5 ms core-time**, main thread ≤ 0.2 ms; upload ≤ 4 MB | — | — |
 | **S6** | Persisting 10,000 VMs ≤ 1.5 s in the background; spawn: compile and VM creation off-thread | no frame over 16.7 ms | — |
 
 Normal play (a few hundred computers) keeps Luau memory under 150 MB, inside the CPU memory line of
-[`rendering.md`](rendering.md) §3.6.
+[`rendering.md`](rendering.md) §3.6, because live VMs are capped to computers within LOD1 of the player (plus the
+player's own machines); every computer farther away is a dormant blob ([`computers-vm.md`](computers-vm.md) §5, §9).
+Live VMs have their own line in the memory measurement ([`consistency.md`](consistency.md) §3.5).
 
 ### 7.3 The cost model behind them
 
@@ -165,18 +167,35 @@ Normal play (a few hundred computers) keeps Luau memory under 150 MB, inside the
 | A canvas command / a bus frame sent | ~30 ns / ~100 ns |
 | An empty sandboxed VM / typical program prototypes / typical heap | 30-40 KiB / 10-40 KiB / 10-50 KiB |
 
+**Where the ticks run** (pre-validation 2026-12-12; `docs/research/prevalidate-frame-budget.md` §1.4 item 6, §8.3
+items 17–18). The game frame has no "eight free workers". Ticks run in the simulation's **cold pool** (utility QoS,
+efficiency cores) of the frame's thread plan ([`rendering.md`](rendering.md) §3.5), where the interpreter runs at about
+**0.4×** a P core's speed, and the simulation as a whole has about **3.2–4.0 P-units** (E-core time counted ×0.4).
+The figures above are P-core times; a wall figure is the P-core work divided by the P-units, which is an optimistic
+bound, since the rest of the simulation shares those units. Cycle budgets and results are counts, not time, so the
+slowdown changes the wall cost, never what a program computes.
+
 *Headroom, S1:* a light computer (1,500 cycles a tick at 50 Hz) costs ~2.5 µs a frame, a medium one (4,000 cycles at
 100 Hz) ~12.5 µs, a heavy one (20,000 cycles at 100 Hz plus its screen) ~55 µs; the mix averages 8.6 µs, so 1,000
-computers need 8.6 ms of core time a frame, **~1.1 ms** across eight workers, overlapped with the physics. Memory:
-1,000 × ~80 KiB = 80 MB.
+computers need **8.6 P-core-ms** a frame (about 21 ms of E-core time), or **2.2–2.7 ms of wall time in the game**
+over 3.2–4.0 P-units, overlapped with the physics. (The earlier "~1.1 ms across eight workers" divided by cores the
+simulation does not have.) Memory: 1,000 × ~80 KiB = 80 MB.
 
-*Headroom, S2:* 1,000 awake computers as in S1 (~1.1 ms) plus 9,000 sleepers × 4 steps × 30 ns (~0.14 ms) =
-**~1.25 ms**; the wake storm adds 2,000 medium ticks (~15 ms of core time, ~1.9 ms across eight workers) in its frame.
-Memory: 10,000 × ~75 KiB = ~750 MB.
+*Headroom, S2, as a standalone stress scene with every VM live:* 1,000 awake computers as in S1 (8.6 P-core-ms) plus
+9,000 sleepers × 4 steps × 30 ns (~1.1 P-core-ms) = about 9.7 P-core-ms, **2.4–3.0 ms of wall time**; the wake storm
+adds 2,000 medium ticks (~15 P-core-ms, **3.8–4.7 ms of wall time**) in its frame. Memory: 10,000 × ~75 KiB =
+~750 MB, against a 0.15 GB Luau pool, so the game never holds it. **In the game**, the world's grid controllers
+(about 8,000) are **dormant blobs** (10–20 KiB each, no CPU) and only computers within LOD1 of the player are live
+VMs. A feeder fault far away is caught by the network's own LOD protection, which promotes the feeder
+([`lod-networks.md`](lod-networks.md) §2: an exact trip promotes to LOD1/LOD0), and its controllers are restored from
+their blobs at a fixed tick offset ([`computers-vm.md`](computers-vm.md) §9), so a slow machine changes the frame
+rate, never the results.
 
-*Headroom, S3:* 500 × 1 M + 500 × 4 M cycles a second = 2.5 G cycles/s ≈ 3.75 s of core time a second = 62 ms a frame,
-**~7.8 ms** across eight workers. A vehicle's worst case is always the sum of its computers' caps, and the importer
-shows it.
+*Headroom, S3:* 500 × 1 M + 500 × 4 M cycles a second = 2.5 G cycles/s ≈ 3.75 s of P-core time a second = 62 P-core-ms
+a frame, **15–19 ms of wall time** over 3.2–4.0 P-units: more than the scene's 8 ms and the 16.7 ms frame. The
+scene therefore holds only through the per-vehicle rule ([`consistency.md`](consistency.md) §6, item 1): above 2 ms a
+vehicle, its computers tick slower, deterministically and with a warning, never silently. A vehicle's worst case is
+always the sum of its computers' caps, and the importer shows it.
 
 ## 8. Crates, layers and the unsafe boundary
 
@@ -362,3 +381,17 @@ Domain references are in each sub-document: [`computers-vm.md` §12](computers-v
 - ISO 16750-2:2023. *Road vehicles — Environmental conditions and testing — Electrical loads*.
 - IEEE 754-2019. *Standard for Floating-Point Arithmetic*.
 - IEC 61508 and ISO 13849-1: functional safety, cited only to say Kinetic is not qualified under them.
+
+## Pre-validation (2026-12-12)
+
+Corrections from `docs/research/prevalidate-frame-budget.md` (§8.3, items 17 and 18), applied to §7.2–7.3 to match
+what `computers-vm.md` §5, §7 and §9 already say: computer ticks run in the simulation's cold pool on efficiency cores
+at about 0.4× a P core's speed; S1's 1,000 computers are 8.6 P-core-ms, about 2.2–2.7 ms of wall time in the game
+frame, not 1.1 ms across eight workers; S2's 10,000 live VMs (750–800 MB) are a standalone stress scene, and in the
+game distant controllers stay dormant blobs, with live VMs capped to computers within LOD1. Restated by the same
+method (not in the report's text): S2's wall figures (2.4–3.0 ms, the wake storm 3.8–4.7 ms) and S3's raw 15–19 ms,
+which the per-vehicle slower-tick rule of `consistency.md` §6 holds to the scene's 8 ms. The budget figures in §7.2
+follow from those estimates; none is measured.
+Open for the parent agent: S1's 2.2–2.7 ms of wall time is above the 2 ms per-vehicle threshold of `consistency.md`
+§6, so as written S1 would run with the warning and slowed ticks; the threshold's unit (wall time or P-core work)
+needs stating.
