@@ -2578,3 +2578,117 @@ risk 9 answered by the size decision, the rest filed in #75), #69 and #70, and O
 3. **H:** carry unmoved sleeping pairs without the narrow phase.
 4. **I:** its weld solves (8.2 ms a frame) and topology events (#66).
 5. **Per-island substeps (#40)**, then #74's regrouping on top.
+
+## 27. The parent agent's decisions under the owner's delegation: budgets, fidelity, visuals, architecture and the design consistency pass (2026-12-12)
+
+**The delegation.** The owner delegated every game decision to the parent agent ("make the best decision according to
+yourself… you don't need me"), gate budgets (PLAN §17.1's "a budget changes only when the owner says so") and
+fidelity-contract additions included. Each decision below is recorded as made, with its reasoning and evidence; every
+"owner to confirm" and "pending the owner" marker in the designs is removed. The decisions file is
+`docs/research/PARENT-DECISIONS-2026-12-12.md`; the 36 findings it resolves are
+`docs/research/design-consistency-check.md`, and the reference corrections `docs/research/verified-reference-data-A.md`
+and `-B.md`.
+
+### Budgets and the gate
+
+1. **Scene A is two tiers** (PLAN §17.2–17.3). **A:** a realistic big machine, about 250 dynamic bodies (a welded group
+   counts as one), at most 30 working cylinders and 10 winches, real ropes and real hydraulics, **≤ 2 ms a frame**
+   (≤ 4 ms worst). **A-monster:** the same machine family at about 1,000 dynamic bodies, **≤ 5 ms a frame** (≤ 10 ms
+   worst). *Why:* 1 ms a frame for 1,000 bodies is not honest for any core we can measure. *Evidence:* Spike A-1000
+   (`spikes/a1000-RESULTS.md`): 994 bodies, 30 loops, 1.22 ms a step of physics alone, no gain from ten threads;
+   Spike A-250 (`spikes/a250-RESULTS.md`): 250 bodies on 128 wheels, 0.359 ms a step, about 1.43 ms a frame before
+   ropes and networks; a crane's hydraulics 0.12–0.15 ms a step (`spikes/net-RESULTS.md`, `net2-RESULTS.md`); the LOD
+   study already priced a working machine at 1.4–2.6 P-ms. The worst columns keep the old two-to-one ratio (the parent's
+   decisions named only the averages). The owner's 100× bar (scene I, the cables, the hoses) and every other §17.3
+   budget are unchanged. This answers §26's open question 1: the bench's budget line for A follows PLAN §17.3, 2 ms (a
+   core-code change, for the next core round).
+2. **What the simulation budget means.** The 8 ms is **in-game wall time**, measured under the background-load harness
+   standing in for the render thread, audio and streaming: work ≤ 32 P-core-ms (4.0 P-units × 8 ms) plus a serial
+   chain ≤ 6 ms (worst: 48 P-ms, 8 ms). "40 P-ms" is dropped. The gate still reports the idle-bench number beside it.
+   *Why:* the pre-validation's "8 ms of wall at 4.0 P-units" and "work ≤ 40 P-ms" could not both hold
+   (`design-consistency-check.md` C2), and designs divided work by 3.2 to 5.1 cores. *Evidence:*
+   `prevalidate-frame-budget.md` §1.3–1.4 (about 4.0 P-units with the thread plan, 5.1 on the idle bench).
+3. **Work units:** 1 WU = 1 P-core µs of work. `SIM_BUDGET_WU` is about 32,000 on the base M4 (48,000 the worst-frame
+   cap), a constant per chip and quality setting, never measured time; `MAX_TRANSITION_WU` is 4,800 (1.2 ms of wall).
+   *Why:* `lod.md` defined the unit as a P-core µs but kept conversions and caps in the old unit (C1).
+4. **Budgets assume one substep at 240 Hz.** Moving the core's default from four substeps to one, wherever the accuracy
+   tests hold, is a core-round item. *Why:* only the traction row stated the condition, and at four substeps traction
+   alone is 2.3–2.9 ms (C12). *Evidence:* Spikes R, W, A-250 and A-1000 ran one substep with every S3 accuracy test
+   passing (`spikes/reduced-RESULTS.md`, `wheelspin-RESULTS.md`, `a250-RESULTS.md`, `a1000-RESULTS.md`).
+5. **The per-vehicle computer threshold** is 2,000 WU a frame (2 P-core ms), the static sum of the vehicle's computers'
+   cycle caps through a deterministic cost model (instruction counts), never measured time. The stress lab's S1 runs
+   with the threshold raised to its own cost; the frame's computers row is enforced through `SIM_BUDGET_WU`.
+   *Why:* as wall time it would break determinism, and S1 already exceeded it (C10). (`computers.md` §7.3.)
+
+### Product decisions
+
+6. **Four fidelity additions, accepted** (`docs/fidelity.md`, below the signed text, which is unchanged): the climb
+   assist (three-point sequencing, re-grabbing a nearby hold, a higher grip cap; never holding on without a hold, never
+   a step over 0.40 m); faster stamina recovery **only while resting** (seated or idle), never during play; time skips
+   heal ruts with the weather but carve no new creeks; on-foot feel real but responsive (real acceleration, an instant
+   visible start, an instant camera, a stop within one step). *Why:* each keeps the game playable without a force or a
+   state that is not real during play; the stamina rule is limited to rest so the published model governs effort
+   (C17). *Evidence:* `prevalidate-person.md`, `prevalidate-terrain-digging.md`, `prevalidate-air-water-weather.md`.
+7. **The visual target:** on the base M4, 60 fps at High with MetalFX from 77–85 %, about the look of the last console
+   generation; on an M4 Pro or Max, Ultra is photographic; photo mode is photographic on every chip (PLAN §3.5;
+   `rendering.md`). *Why:* the base M4 has about twice a last-generation console's compute but about 0.7× its
+   bandwidth, and the native frame is about 20 ms hot; PLAN §25's photographic realism holds for the look's direction,
+   Ultra and photo mode (C15). *Evidence:* `prevalidate-frame-budget.md` §6; `verified-reference-data-B.md` rows 35–40.
+8. **Tracks:** real links on rollers at full detail; the analytic belt only as a LOD tier; one tracked machine's links
+   (the player's) counted in the traction row. *Why:* the signed contract says "links on rollers"; the cost (1.6–4 P-ms
+   a machine) had to be priced (C3).
+9. **Full-detail vehicle count:** `lod.md` is the single source: at most 4 pinned, then by priority, about 8–12
+   pickups or 5–10 machines in a dense scene. PLAN §3.1's 100 means vehicles simulated near the player across the
+   tiers, not all at full detail. *Why:* five designs gave five counts (C4); 24 pickups at full detail would cost
+   23–41 P-ms, more than the whole 32.
+10. **Blender** is for hand-made part assets only (engines, pumps, valves, gauges, seats…), kept as Blender Python
+    scripts in text; vehicle bodies stay in the in-game designer; parametric families keep generated meshes (PLAN 6.3,
+    `builder.md` §12.2 Q3, replacing its 2026-12-11 "generate everything"). *Why:* a few detailed parts made once look
+    better than generated approximations, and scripts in text keep them diffable for agents.
+
+### Architecture
+
+11. **The dedicated simulation thread** and one QoS thread plan (`rendering.md` §3.5). Streaming, file IO and the sound
+    director run at **background** QoS, the only class macOS keeps on efficiency cores (corrected from "utility"); the
+    simulation's cold pool stays at utility. *Evidence:* `verified-reference-data-B.md` correction 6.
+12. **`kn-platform-mac`:** a small audited `unsafe` boundary crate for thread QoS, the activity assertion and MetalFX,
+    listed with `kn-luau` in the rebuild's `CLAUDE.md` (rule 4) and `consistency.md` §6. *Why:* each call is an
+    `unsafe` FFI call with no safe crate; one audited place keeps the rest of the workspace safe.
+13. **The core method:** keep the reduced-coordinate core plus Ω batching (§26). Maximal coordinates are a future path
+    only if a bounded-cost pile path and a vehicle-in-pile under 2 ms appear; a hybrid with maximal sub-machines only
+    makes sense above 50–100 loops in one tree. *Evidence:* `spikes/reduced-RESULTS.md`, `maximal-RESULTS.md`,
+    `maximal2-RESULTS.md`, `a1000-RESULTS.md` (maximal 0.64 ms a step on ten threads, without ropes or networks, and no
+    convergence in piles).
+
+### Design consistency resolutions
+
+14. **`cut_fill`** serves the engineering view only (production tracking, the career's measures); programs read their
+    own sensors, and surveyors use placed instruments (C8, N5). The catalogue gains `laser_transmitter`,
+    `laser_receiver` and `guidance_mast` (369 families).
+15. **A shovelful's mass** is the cut's; the fixed figures are dropped, and PER-20 states a stroke rate, 10 a minute
+    (C9).
+16. **Surface water:** `kn-water-surface`'s `runoff/` owns the depth on active patches; terrain owns moisture and
+    puddles elsewhere; a seam row and one composition order for `water_depth` (C13).
+17. **Weather and run-off rebalanced within 8.00 ms** (`consistency.md` §3.1): weather 0.30 ms (its grid tick spread
+    over the 240 steps of a second, the changed-cells cache required, WTH-20), run-off 0.20 ms (active patches only,
+    30 Hz), traction 0.60 ms, physics 2.10 ms (scene I out of G1), air and water 0.60 ms; the reserve stays 0.05 ms (C6).
+18. **P3 and scene I** are stress scenes, not the shared frame G1 (C5, C16).
+19. **Tracks' link-chain cost** is in `lod-systems.md` and the traction row (C3).
+20. **Memory while building** fits the 5.70 GB cap only with the mitigations as defaults: incremental autosave,
+    pre-sized slabs, dormant VMs and distant world rings unloaded while the builder is open (C7). DW1's group cap is a
+    requirement, keeping its 72 MB (C14).
+21. **Stale items** fixed: test counts, the "MVEM" name, sound's latency (80–90 ms), the interface's 2.0 ms line, scene
+    headers, the old report paths and the rest (S1–S12, N1–N7).
+
+### Reference corrections applied where the values are used
+
+Wong's heavy clay (WES) at 25 % MC has c = 69.95 kPa (68.95 is lean clay at 22 %; `terrain.md`); ISO 8528-5 recovery is
+measured into αf = 2 %, with βf the steady band (`validation.md` MECH-06, `machines-engines.md`); frozen-soil strength
+by Andersland & Ladanyi's power law, fitted to data (`terrain.md`); lean-and-release 32.5° and 30.7° ± 3° (PER-02);
+ISO 2631-1 W_k at 40 Hz −10.05 dB (PER-17); EN 1993-1-9 continuous longitudinal fillet welds 100 / 125 / 112, 80 only
+for intermittent welds, and aluminium's cut-off at 10⁸ cycles (`damage-wear-structure.md`); crane wind limits from each
+crane's chart, ISO 4302's 20 m/s the in-service design gust, 24–36 m/s out of service (`weather-precip.md`);
+Cowper–Symonds 6844/3.91 is mild steel (`damage-wear-impacts.md`); Dryden filters cited to MIL-F-8785C
+(`air-water-atmosphere.md`); the IMO free-surface rule is the 2008 IS Code §3.1 (`air-water-hydro.md`); Savkoor's
+0.78–0.84 attributed to the first design (`tyres.md`).
+

@@ -195,7 +195,7 @@ crates below it in its own group; the groups it may use are in §1.2.
 | `kn-world-utility` | world | 15 | [`world.md`](world.md) | lower ranks of world; foundation, terrain, traction, build |
 | `kn-world-bake` | world | 16 | [`world.md`](world.md) | lower ranks of world; foundation, terrain, traction, build |
 | `kn-world` | world | 17 | [`world.md`](world.md) | lower world ranks |
-| `kn-luau` | script | 10 | [`computers.md`](computers.md) | foundation (+ mlua; the one unsafe exception, §6) |
+| `kn-luau` | script | 10 | [`computers.md`](computers.md) | foundation (+ mlua; an audited `unsafe` boundary crate, §6 and the rebuild's `CLAUDE.md` rule 4) |
 | `kn-computer-hw` | computers | 10 | [`computers.md`](computers.md) | foundation |
 | `kn-computer` | computers | 11 | [`computers.md`](computers.md) | kn-computer-hw, kn-luau |
 | `kn-career-core` | career | 10 | [`career.md`](career.md) | lower ranks of career; foundation |
