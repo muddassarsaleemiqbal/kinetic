@@ -13,8 +13,9 @@
 //! into the bar and rocked about its contact for a whole substep. A 60-link chain sliding off a bar gained 1.9 kJ
 //! in three seconds, and more the more rows were solved (`kn-physics` test `a_chain_sliding_off_a_bar_keeps_its_energy`).
 //!
-//! So each loop joint's linear impulse and each contact's impulse (normal and friction) from the last substep is
-//! held as a force through the next substep's free motion. A loop joint's acts at the anchor fixed in each link, so
+//! So each loop joint's linear impulse from the last substep, and each contact's impulse (normal and friction) as
+//! the lesser of its last two substeps' (`kn_contact::minmod`: an impact's is not held), is held as a force through
+//! the next substep's free motion. A loop joint's acts at the anchor fixed in each link, so
 //! its moment turns with the link through the Runge-Kutta stages as a tree joint's tension does; a contact's acts
 //! where the bodies touched, its moment fixed at the substep's start. The rows then solve only the
 //! change in the impulse, and the warm start leaves out what the free motion has already applied. Lone bodies are
@@ -50,8 +51,8 @@ impl Scene<'_> {
             for pair in self.lone.general.iter().filter_map(|&i| self.contacts.pairs().get(i)) {
                 for p in self.contacts.points_of(pair) {
                     let [t1, t2] = kn_contact::tangents(p.normal);
-                    let [f1, f2] = p.lambda_t;
-                    let force = (p.normal * p.lambda_n + t1 * f1 + t2 * f2) / h;
+                    let [f1, f2] = p.held_t;
+                    let force = (p.normal * p.held_n + t1 * f1 + t2 * f2) / h;
                     held.push((pair.b, p.local_b, force, false));
                     held.push((pair.a, p.local_a, -force, false));
                 }

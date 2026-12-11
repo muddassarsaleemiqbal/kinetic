@@ -206,14 +206,14 @@ impl Scene<'_> {
                     c: s,
                     mass: 0.0,
                     fast: NO_FAST,
-                    lambda: p.lambda_n,
-                    held: p.lambda_n,
+                    lambda: p.held_n,
+                    held: p.held_n,
                 });
                 for (axis, t) in kn_contact::tangents(n).into_iter().enumerate() {
                     let sides =
                         [self.body_side(a, -t, xa, DVec3::ZERO), self.body_side(b, t, xb, DVec3::ZERO), Side::Still];
                     let owner = Owner::Contact { point, axis: axis + 1 };
-                    let lambda = p.lambda_t.get(axis).copied().unwrap_or(0.0);
+                    let lambda = p.held_t.get(axis).copied().unwrap_or(0.0);
                     rows.push(Row {
                         sides,
                         kind: Kind::Friction { normal, mu: p.friction, t },

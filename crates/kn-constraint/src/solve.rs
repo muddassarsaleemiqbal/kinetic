@@ -180,10 +180,12 @@ impl Part<'_> {
                 continue;
             }
             for tree in row_trees(row).into_iter().flatten() {
-                if self.applied_in_free_motion(row, tree) {
+                // A tree that held the row's force through its free motion takes only what it did not hold.
+                let lambda = if self.applied_in_free_motion(row, tree) { row.lambda - row.held } else { row.lambda };
+                if lambda == 0.0 {
                     continue;
                 }
-                let (sources, n) = sources(&row.sides, tree, row.lambda);
+                let (sources, n) = sources(&row.sides, tree, lambda);
                 if let (Some(t), Some(src)) = (self.trees.get_mut(tree), sources.get(..n)) {
                     t.push_impulse(src);
                 }
@@ -268,12 +270,8 @@ impl Scene<'_> {
                 Owner::Contact { point, axis } => {
                     if let Some(p) = self.contacts.points_mut().get_mut(point) {
                         match axis {
-                            0 => p.lambda_n = row.lambda,
-                            k => {
-                                if let Some(t) = p.lambda_t.get_mut(k - 1) {
-                                    *t = row.lambda;
-                                }
-                            }
+                            0 => p.keep_normal(row.lambda),
+                            k => p.keep_friction(k - 1, row.lambda),
                         }
                     }
                 }

@@ -119,10 +119,7 @@ impl Narrow<'_> {
             let moved =
                 (relative.position - found.relative.position).length() + core::f64::consts::PI * turn * nb.reach;
             if moved <= found.reach - prediction {
-                points.extend(kept.iter().map(|p| {
-                    let normal = pa.rotation * p.local_n;
-                    ContactPoint { normal, lambda_t: p.carried_to(normal), ..*p }
-                }));
+                points.extend(kept.iter().map(|p| p.turned_to(pa.rotation * p.local_n)));
                 return Some(found);
             }
         }
@@ -149,7 +146,7 @@ impl Narrow<'_> {
                 let features = (sub_feature(p.fid1.0, m.subshape1), sub_feature(p.fid2.0, m.subshape2));
                 let local_a = sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1));
                 let local_b = sub_b.map_or(p.local_p2, |s| s.transform_point(p.local_p2));
-                let warm = old.and_then(|o| kept(o, features, local_a, &mut taken));
+                let warm = old.and_then(|o| kept(o, features, local_a, &mut taken)).map(|c| c.turned_to(normal));
                 points.push(ContactPoint {
                     local_a,
                     local_b,
@@ -158,7 +155,9 @@ impl Narrow<'_> {
                     friction,
                     features,
                     lambda_n: warm.map_or(0.0, |c| c.lambda_n),
-                    lambda_t: warm.map_or([0.0; 2], |c| c.carried_to(normal)),
+                    lambda_t: warm.map_or([0.0; 2], |c| c.lambda_t),
+                    held_n: warm.map_or(0.0, |c| c.held_n),
+                    held_t: warm.map_or([0.0; 2], |c| c.held_t),
                     round: [round_a, round_b],
                     centre_a: if round_a > 0.0 { local_a - local_n * round_a } else { local_a },
                     centre_b: if round_b > 0.0 { local_b + n_b * round_b } else { local_b },

@@ -25,6 +25,12 @@ pub struct ContactPoint {
     pub lambda_n: f64,
     /// The two friction impulses, kept for warm starting.
     pub lambda_t: [f64; 2],
+    /// The normal and friction impulses held as forces through the next substep's free motion by the general
+    /// solver (`kn-constraint`, `held.rs`): of its last two substeps' impulses, the smaller if they agree in sign,
+    /// else none ([`minmod`]).
+    pub held_n: f64,
+    /// The friction impulses held so, along the normal's tangents.
+    pub held_t: [f64; 2],
     /// Each side's radius of curvature at the point, along the normal (a sphere's or capsule's radius, a cylinder's
     /// on its curved side; zero on a flat face, an edge or a corner), and its centre of curvature in its body's
     /// coordinates (the anchor itself where the radius is zero). A round side's contact is where its surface meets
@@ -63,12 +69,38 @@ impl ContactPoint {
     /// changed sign turned the impulse 60° (the basis's seam, [`tangents`]), and a body at rest was kicked.
     #[must_use]
     pub fn carried_to(&self, n: DVec3) -> [f64; 2] {
+        self.carry(self.lambda_t, n)
+    }
+
+    /// The point with its normal `n`, its kept and held friction impulses carried onto it ([`Self::carried_to`]).
+    #[must_use]
+    pub fn turned_to(&self, n: DVec3) -> Self {
+        Self { normal: n, lambda_t: self.carry(self.lambda_t, n), held_t: self.carry(self.held_t, n), ..*self }
+    }
+
+    /// Friction impulses `[f1, f2]` along this point's tangents, as the same vector along `n`'s.
+    fn carry(&self, [f1, f2]: [f64; 2], n: DVec3) -> [f64; 2] {
         if n == self.normal {
-            return self.lambda_t;
+            return [f1, f2];
         }
-        let f = self.friction();
+        let [s1, s2] = tangents(self.normal);
+        let f = s1 * f1 + s2 * f2;
         let [t1, t2] = tangents(n);
         [f.dot(t1), f.dot(t2)]
+    }
+
+    /// Keeps a substep's normal impulse, and holds through the next free motion the [`minmod`] of it and the last.
+    pub fn keep_normal(&mut self, lambda: f64) {
+        self.held_n = minmod(self.lambda_n, lambda);
+        self.lambda_n = lambda;
+    }
+
+    /// Keeps a substep's friction impulse along tangent `k`, as [`Self::keep_normal`].
+    pub fn keep_friction(&mut self, k: usize, lambda: f64) {
+        if let (Some(l), Some(h)) = (self.lambda_t.get_mut(k), self.held_t.get_mut(k)) {
+            *h = minmod(*l, lambda);
+            *l = lambda;
+        }
     }
 
     /// The points on each side where the contact is now, and their offsets from each body's centre, for bodies at
@@ -79,5 +111,23 @@ impl ContactPoint {
         let a = if self.round[0] > 0.0 { ra * self.centre_a + self.normal * self.round[0] } else { ra * self.local_a };
         let b = if self.round[1] > 0.0 { rb * self.centre_b - self.normal * self.round[1] } else { rb * self.local_b };
         (a, b)
+    }
+}
+
+/// Of two impulses, the smaller in magnitude if they agree in sign, else zero: the minmod limiter (Roe, "Characteristic-based
+/// schemes for the Euler equations", *Annual Review of Fluid Mechanics* 18, 1986). A contact's impulse held as a force
+/// through the next substep's free motion predicts the force it will carry from the last it carried. For a lasting
+/// contact the two last impulses agree and the hold is the last's to first order; an impact's impulse is one substep's,
+/// and held through the next free motion it moved the bodies as if the impact went on, which the solve after the free
+/// motion takes back from the velocities only: a whipping chain's links gained 52 to 543 J a step striking each other.
+/// A contact just made or just broken holds nothing, and its warm start acts as an impulse.
+#[must_use]
+pub fn minmod(a: f64, b: f64) -> f64 {
+    if a > 0.0 && b > 0.0 {
+        kn_math::det::min(a, b)
+    } else if a < 0.0 && b < 0.0 {
+        kn_math::det::max(a, b)
+    } else {
+        0.0
     }
 }
