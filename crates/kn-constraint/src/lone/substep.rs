@@ -11,6 +11,7 @@ use super::wide::LANES;
 use crate::Scene;
 use crate::rows::{CONTACT_DAMPING, CONTACT_HERTZ};
 use crate::solve::Soft;
+use crate::view::View;
 
 /// Bodies per task when reading and writing them.
 const BODY_CHUNK: usize = 256;
@@ -70,6 +71,8 @@ pub struct Lone {
     /// Whether `mass` and `state` still hold the packed trees exactly as a gather would read them; the world clears
     /// it whenever it changes a tree.
     pub resident: bool,
+    /// The general solver's islands for the step, found at its first substep (`part.rs`).
+    pub(crate) islands: crate::part::Islands,
 }
 
 impl Clone for Lone {

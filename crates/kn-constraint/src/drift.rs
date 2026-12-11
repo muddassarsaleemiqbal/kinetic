@@ -17,13 +17,14 @@ use kn_body::Sv;
 use crate::Scene;
 use crate::lone::STILL;
 use crate::rows::{Row, Side};
+use crate::view::View;
 
 impl Scene<'_> {
     /// Adds the drift to the position of each row touching a tree that holds forces.
     pub(crate) fn add_drift(&self, rows: &mut [Row]) {
         let h = self.substep();
         for row in rows {
-            if Self::row_trees(row).into_iter().flatten().any(|t| self.holds(t)) {
+            if crate::rows::row_trees(row).into_iter().flatten().any(|t| self.holds(t)) {
                 row.c += self.row_drift(row, h);
             }
         }

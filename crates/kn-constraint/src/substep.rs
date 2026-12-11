@@ -9,12 +9,14 @@ use kn_body::Sv;
 use kn_body::profile::phase;
 
 use crate::Scene;
-use crate::block::Block;
 use crate::rows::{Owner, Row, Side};
 use crate::solve::first_contact;
+use crate::view::View;
 
-/// Trees per task on the thread pool.
-const TREE_CHUNK: usize = 64;
+/// Trees per task on the thread pool, at least: one, because a tree's cost runs with its links, from one (a wheel)
+/// to a thousand (a crane), and twenty cranes' trees in chunks of 64 ran on one thread. Rayon splits the work only
+/// as threads ask for it, so a world of small trees is not cut into a task each.
+const TREE_CHUNK: usize = 1;
 
 /// Whether a tree's rates, velocities and poses are all finite.
 fn finite(t: &kn_articulation::Tree) -> bool {
@@ -37,8 +39,8 @@ impl Scene<'_> {
         // step is split into (`kn-articulation`, `stiff.rs`).
         let base = self.settings.substep_length(self.settings.substeps).value();
         let statics = self.statics;
-        self.hold_forces(h);
-        let drives = drives(self.joints);
+        phase("free.hold", || self.hold_forces(h));
+        let drives = phase("free.drives", || drives(self.joints));
         let general = &self.lone.general_trees;
         let faults = core::sync::atomic::AtomicU64::new(0);
         self.trees.par_iter_mut().enumerate().with_min_len(TREE_CHUNK).for_each(|(ti, t)| {
@@ -67,65 +69,50 @@ impl Scene<'_> {
     }
 
     /// One substep. The packed solver (lone bodies' contacts) and the general one (every other row) take turns in
-    /// each pass; the bodies they share are handed across between them (see `lone.rs`).
+    /// each pass; the bodies they share are handed across between them (see `lone.rs`). The general solver's
+    /// passes run island by island on the thread pool (`part.rs`), and its per-tree work tree by tree.
     pub fn substep_once(&mut self, h: f64, first: bool, last: bool) {
         phase("sub.free", || self.integrate_trees(h));
         self.lone_free(h);
+        if first {
+            phase("sub.islands", || self.find_islands());
+        }
         // The rows' buffer is kept from substep to substep: growing a new one each time left the allocator
         // holding every discarded block (macOS keeps freed large blocks resident), 1.4 GB for 1,000 boxes.
         let mut rows = core::mem::take(self.row_buffer);
         phase("sub.rows", || self.build_rows(&mut rows));
         phase("sub.prepare", || {
-            for row in &mut rows {
-                self.prepare_row(row);
-            }
+            self.run_parts(&mut rows, |p, rows, blocks| {
+                for row in rows.iter_mut() {
+                    p.prepare_row(row);
+                }
+                // The joint rows' blocks are formed every substep. They were once kept through a step's substeps
+                // while the same joint rows stood, the impulses applied through the trees' true responses; but a
+                // block aged by a substep's motion is wrong by that motion times its impulses, and near a dependent
+                // set of rows (four taut slings) it carried a 576 kg block's slings off at 30 rad/s within two
+                // substeps (`kn-physics` test `a_slung_load_holds_at_the_set_substeps`).
+                *blocks = p.joint_blocks(rows, first_contact(rows));
+            });
         });
-        let blocks = phase("sub.blocks", || self.blocks_for(&rows));
         self.lone_begin(first);
         self.lone_hand_out(true);
-        phase("sub.warm", || self.warm_start(&rows));
-        phase("sub.biased", || self.sweep(&mut rows, &blocks, true));
+        phase("sub.biased", || {
+            self.run_parts(&mut rows, |p, rows, blocks| {
+                p.warm_start(rows);
+                p.sweep(rows, blocks, true);
+            });
+        });
         self.lone_take_back(true);
         self.lone_push();
-        let statics = self.statics;
-        for &ti in &self.lone.general_trees {
-            if let Some(t) = self.trees.get_mut(ti)
-                && !t.asleep
-            {
-                t.integrate_positions(statics, h);
-            }
-        }
+        phase("sub.positions", || self.integrate_positions(h));
         self.lone_hand_out(false);
-        phase("sub.project", || self.project(&rows, &blocks, h));
+        phase("sub.project", || self.run_parts(&mut rows, |p, rows, blocks| p.project(rows, blocks, h)));
         self.lone_take_back(false);
         self.lone_settle();
         self.lone_hand_out(true);
-        phase("sub.relax", || self.sweep(&mut rows, &blocks, false));
+        phase("sub.relax", || self.run_parts(&mut rows, |p, rows, blocks| p.sweep(rows, blocks, false)));
         self.lone_take_back(true);
-        for &ti in &self.lone.general_trees {
-            if let Some(t) = self.trees.get_mut(ti)
-                && !t.asleep
-                && t.is_free()
-            {
-                t.root_w = t.root_sv.ang;
-                t.root_v = t.root_sv.lin;
-            }
-        }
-        let (statics, g) = (self.statics, self.settings.gravity);
-        for &ti in &self.lone.general_trees {
-            if let Some(t) = self.trees.get_mut(ti)
-                && !t.asleep
-            {
-                phase("sub.momenta", || t.keep_momenta(statics, g));
-                // A state the solve left not finite goes no further: the tree stops where the substep started,
-                // counted, as a failed free motion does (the fuzzer found non-finite velocities read out).
-                if !finite(t) {
-                    t.restore_start(statics);
-                    sleep(t);
-                    *self.faults += 1;
-                }
-            }
-        }
+        phase("sub.momenta", || self.keep_momenta());
         // Before the impulses are stored: the loop joints still hold what this substep's free motion applied.
         if last {
             self.record_impulses(&rows);
@@ -134,13 +121,46 @@ impl Scene<'_> {
         *self.row_buffer = rows;
     }
 
-    /// The joint rows' blocks, formed every substep. They were once kept through a step's substeps while the same
-    /// joint rows stood, the impulses applied through the trees' true responses; but a block aged by a substep's
-    /// motion is wrong by that motion times its impulses, and near a dependent set of rows (four taut slings) it
-    /// carried a 576 kg block's slings off at 30 rad/s within two substeps (`kn-physics` test
-    /// `a_slung_load_holds_at_the_set_substeps`). Forming them costs a 50-link chain with dry friction 13 % more.
-    fn blocks_for(&mut self, rows: &[Row]) -> Vec<Block> {
-        self.joint_blocks(rows, first_contact(rows))
+    /// Moves every awake tree the general solver takes on from its free motion's end by its solved velocities, on
+    /// the thread pool (each tree on its own).
+    fn integrate_positions(&mut self, h: f64) {
+        let (statics, general) = (self.statics, &self.lone.general_trees);
+        self.trees.par_iter_mut().enumerate().with_min_len(TREE_CHUNK).for_each(|(ti, t)| {
+            if !t.asleep && general.binary_search(&ti).is_ok() {
+                t.integrate_positions(statics, h);
+            }
+        });
+    }
+
+    /// Keeps each awake general tree's solved momenta (and a free root's velocities), on the thread pool. A state
+    /// the solve left not finite goes no further: the tree stops where the substep started, counted, as a failed
+    /// free motion does (the fuzzer found non-finite velocities read out).
+    fn keep_momenta(&mut self) {
+        let (statics, g, general) = (self.statics, self.settings.gravity, &self.lone.general_trees);
+        let faults: u64 = self
+            .trees
+            .par_iter_mut()
+            .enumerate()
+            .with_min_len(TREE_CHUNK)
+            .map(|(ti, t)| {
+                if t.asleep || general.binary_search(&ti).is_err() {
+                    return 0;
+                }
+                if t.is_free() {
+                    t.root_w = t.root_sv.ang;
+                    t.root_v = t.root_sv.lin;
+                }
+                t.keep_momenta(statics, g);
+                if finite(t) {
+                    0
+                } else {
+                    t.restore_start(statics);
+                    sleep(t);
+                    1
+                }
+            })
+            .sum();
+        *self.faults += faults;
     }
 
     /// Adds the last substep's row impulses to the links and joints they acted on. A force held through the

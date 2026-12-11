@@ -12,12 +12,14 @@ mod dense;
 mod drift;
 mod held;
 mod lone;
+mod part;
 mod project;
 mod rows;
 mod scene;
 mod settings;
 mod solve;
 mod substep;
+mod view;
 
 pub use block::Block;
 pub use lone::{Lone, STILL};

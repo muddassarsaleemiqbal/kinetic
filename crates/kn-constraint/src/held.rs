@@ -26,7 +26,7 @@ use kn_body::Place;
 use kn_math::DVec3;
 
 use crate::Scene;
-use crate::rows::Row;
+use crate::view::View;
 
 impl Scene<'_> {
     /// Gives each tree that holds forces ([`Scene::holds`]) the loop joints' last linear impulses and its contacts'
@@ -115,19 +115,8 @@ impl Scene<'_> {
         }
     }
 
-    /// Whether tree `tree` holds forces through its free motion: an awake tree the general solver integrates.
-    pub(crate) fn holds(&self, tree: usize) -> bool {
-        self.lone.general_trees.binary_search(&tree).is_ok()
-            && self.trees.get(tree).is_some_and(|t| !t.asleep && !t.links.is_empty())
-    }
-
     /// A loop joint's linear row's kept impulse for this substep of `h`: what its held force applies over it.
     pub(crate) fn held_impulse(lambda: f64, lambda_step: f64, h: f64) -> f64 {
         if lambda_step > 0.0 { lambda * h / lambda_step } else { 0.0 }
-    }
-
-    /// Whether the free motion already applied this row's kept impulse on tree `tree`.
-    pub(crate) fn applied_in_free_motion(&self, row: &Row, tree: usize) -> bool {
-        row.held != 0.0 && self.holds(tree)
     }
 }

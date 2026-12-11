@@ -8,8 +8,8 @@
 //! Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2).
 
 use super::dense::{at, solve_symmetric};
-use super::rows::{Kind, Row, Side};
-use crate::Scene;
+use super::rows::{Kind, Row, Side, row_trees, sources};
+use crate::part::Part;
 
 /// The most active-set changes per solve; a solve that has not settled by then keeps its last bounded answer.
 const MAX_CHANGES: usize = 32;
@@ -39,7 +39,7 @@ struct Terms {
     hi: f64,
 }
 
-impl Scene<'_> {
+impl Part<'_> {
     /// Groups the joint rows (the first `count`) into blocks joined by shared trees and builds each block's `A`.
     pub(crate) fn joint_blocks(&mut self, rows: &[Row], count: usize) -> Vec<Block> {
         let trees_of = |row: &Row| -> Vec<usize> {
@@ -92,11 +92,8 @@ impl Scene<'_> {
     fn block_matrix(&mut self, rows: &[Row], members: Vec<usize>) -> Block {
         let n = members.len();
         let mut a = vec![0.0; n * n];
-        let mut trees: Vec<usize> = members
-            .iter()
-            .filter_map(|&r| rows.get(r))
-            .flat_map(|r| Self::row_trees(r).into_iter().flatten())
-            .collect();
+        let mut trees: Vec<usize> =
+            members.iter().filter_map(|&r| rows.get(r)).flat_map(|r| row_trees(r).into_iter().flatten()).collect();
         trees.sort_unstable();
         trees.dedup();
         let mut spans: Vec<Vec<usize>> = Vec::with_capacity(trees.len());
@@ -115,8 +112,8 @@ impl Scene<'_> {
         }
         for (col, &rj) in members.iter().enumerate() {
             let Some(row_j) = rows.get(rj).copied() else { continue };
-            for tree in Self::row_trees(&row_j).into_iter().flatten() {
-                let (sources, k) = Self::sources(&row_j.sides, tree, 1.0);
+            for tree in row_trees(&row_j).into_iter().flatten() {
+                let (sources, k) = sources(&row_j.sides, tree, 1.0);
                 let span = trees.binary_search(&tree).ok().and_then(|i| spans.get(i)).map_or(&[][..], Vec::as_slice);
                 let Some(t) = self.trees.get_mut(tree) else { continue };
                 t.respond(span, sources.get(..k).unwrap_or(&[]));
@@ -163,7 +160,10 @@ impl Scene<'_> {
         for block in blocks {
             if let Some(touched) = touched {
                 let stale = block.rows.iter().filter_map(|&i| rows.get(i)).any(|row| {
-                    Self::row_trees(row).into_iter().flatten().any(|t| touched.get(t).copied().unwrap_or(true))
+                    row_trees(row)
+                        .into_iter()
+                        .flatten()
+                        .any(|t| self.trees.slot(t).and_then(|s| touched.get(s)).copied().unwrap_or(true))
                 });
                 if !stale {
                     continue;

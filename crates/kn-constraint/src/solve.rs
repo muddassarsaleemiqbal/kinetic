@@ -6,8 +6,10 @@ use kn_body::profile::phase;
 use kn_math::det::{clamp, max};
 
 use super::block::Block;
-use super::rows::{CONTACT_DAMPING, CONTACT_HERTZ, Kind, NO_FAST, Owner, Row, Side};
+use super::rows::{CONTACT_DAMPING, CONTACT_HERTZ, Kind, NO_FAST, Owner, Row, Side, row_trees, sources};
 use crate::Scene;
+use crate::part::Part;
+use crate::view::View;
 use kn_articulation::{Source, Tree};
 use kn_body::Sv;
 
@@ -34,7 +36,7 @@ impl Soft {
     pub(super) const RIGID: Self = Self { bias_rate: 0.0, mass_scale: 1.0, impulse_scale: 0.0 };
 }
 
-impl Scene<'_> {
+impl Part<'_> {
     /// `J v` for a row, the trees' pending impulses included (`kn-articulation`, `sparse.rs`).
     pub(super) fn row_velocity(&mut self, row: &Row) -> f64 {
         let mut v = 0.0;
@@ -46,24 +48,6 @@ impl Scene<'_> {
             };
         }
         v
-    }
-
-    /// The distinct trees a row touches.
-    pub(super) fn row_trees(row: &Row) -> [Option<usize>; 3] {
-        let mut out = [None; 3];
-        for (slot, s) in out.iter_mut().zip(&row.sides) {
-            *slot = match *s {
-                Side::Body { tree, .. } | Side::Dof { tree, .. } => Some(tree),
-                Side::Still => None,
-            };
-        }
-        if out[1] == out[0] {
-            out[1] = None;
-        }
-        if out[2] == out[0] || out[2] == out[1] {
-            out[2] = None;
-        }
-        out
     }
 
     /// Applies an impulse `lambda` along a row.
@@ -80,8 +64,8 @@ impl Scene<'_> {
             }
             return;
         }
-        for tree in Self::row_trees(row).into_iter().flatten() {
-            let (sources, n) = Self::sources(&row.sides, tree, lambda);
+        for tree in row_trees(row).into_iter().flatten() {
+            let (sources, n) = sources(&row.sides, tree, lambda);
             if let (Some(t), Some(src)) = (self.trees.get_mut(tree), sources.get(..n)) {
                 t.push_impulse(src);
             }
@@ -90,8 +74,9 @@ impl Scene<'_> {
 
     /// Adds the impulses pushed on the general solver's trees to their velocities (`kn-articulation`, `sparse.rs`).
     pub(crate) fn flush_trees(&mut self) {
-        for k in 0..self.lone.general_trees.len() {
-            if let Some(t) = self.lone.general_trees.get(k).copied().and_then(|ti| self.trees.get_mut(ti)) {
+        let general = self.general_trees;
+        for (ti, t) in self.trees.mine_mut() {
+            if general.binary_search(&ti).is_ok() {
                 t.flush();
             }
         }
@@ -154,8 +139,8 @@ impl Scene<'_> {
 
     pub(crate) fn row_mass(&mut self, row: &Row) -> f64 {
         let mut k = 0.0;
-        for tree in Self::row_trees(row).into_iter().flatten() {
-            let (sources, n) = Self::sources(&row.sides, tree, 1.0);
+        for tree in row_trees(row).into_iter().flatten() {
+            let (sources, n) = sources(&row.sides, tree, 1.0);
             let Some(t) = self.trees.get_mut(tree) else { continue };
             let src = sources.get(..n).unwrap_or(&[]);
             // The response along the row's own paths to the root: its links are all it reads.
@@ -190,15 +175,15 @@ impl Scene<'_> {
             if row.lambda == 0.0 {
                 continue;
             }
-            if row.held == 0.0 || !Self::row_trees(row).into_iter().flatten().any(|t| self.holds(t)) {
+            if row.held == 0.0 || !row_trees(row).into_iter().flatten().any(|t| self.holds(t)) {
                 self.apply_row(row, row.lambda);
                 continue;
             }
-            for tree in Self::row_trees(row).into_iter().flatten() {
+            for tree in row_trees(row).into_iter().flatten() {
                 if self.applied_in_free_motion(row, tree) {
                     continue;
                 }
-                let (sources, n) = Self::sources(&row.sides, tree, row.lambda);
+                let (sources, n) = sources(&row.sides, tree, row.lambda);
                 if let (Some(t), Some(src)) = (self.trees.get_mut(tree), sources.get(..n)) {
                     t.push_impulse(src);
                 }
@@ -216,9 +201,10 @@ impl Scene<'_> {
         let first_contact = first_contact(rows);
         // In the relaxing sweep a block's answer from the biased one still holds unless a velocity it reads has
         // changed since: a contact row here, or the packed solver's relaxing pass on a body it shares.
+        // Each of the part's trees, by its slot.
         let mut touched = if bias { Vec::new() } else { vec![false; self.trees.len()] };
-        for &i in &self.lone.shared {
-            if let Some(slot) = self.lone.trees.get(i).and_then(|&t| touched.get_mut(t)) {
+        for &t in self.shared_trees {
+            if let Some(slot) = self.trees.slot(t).and_then(|s| touched.get_mut(s)) {
                 *slot = true;
             }
         }
@@ -258,8 +244,8 @@ impl Scene<'_> {
             let delta = new - row.lambda;
             if delta != 0.0 {
                 self.apply_row(&row, delta);
-                for t in Self::row_trees(&row).into_iter().flatten() {
-                    if let Some(slot) = touched.get_mut(t) {
+                for t in row_trees(&row).into_iter().flatten() {
+                    if let Some(slot) = self.trees.slot(t).and_then(|s| touched.get_mut(s)) {
                         *slot = true;
                     }
                 }
@@ -271,10 +257,12 @@ impl Scene<'_> {
         phase("sweep.blocks", || self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_slice())));
         self.flush_trees();
     }
+}
 
+impl Scene<'_> {
     /// Keeps each row's impulse for the next substep and step.
     pub(crate) fn store_impulses(&mut self, rows: &[Row]) {
-        let h = self.substep();
+        let h = View::substep(self);
         for row in rows {
             match row.owner {
                 Owner::Contact { point, axis } => {

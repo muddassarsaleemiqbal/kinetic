@@ -3,7 +3,8 @@
 
 use kn_math::{DQuat, DVec3};
 
-use crate::{Scene, pose_of};
+use crate::Scene;
+use crate::view::View;
 use kn_articulation::JointKind;
 use kn_articulation::JointPlace;
 use kn_articulation::{JointPos, Source};
@@ -116,46 +117,43 @@ impl Scene<'_> {
         Side::Body { tree, link, j: Sv::force_at(f, x - at) + Sv::new(m, DVec3::ZERO) }
     }
 
-    /// A body's current pose (static or link).
-    pub fn pose_of(&self, body: usize) -> Pose {
-        pose_of(self.bodies, self.statics, self.trees, body)
-    }
-
-    /// A contact's separation, world normal and anchors now, from the bodies' current poses.
-    pub(crate) fn separation(&self, kind: &Kind) -> (f64, DVec3, DVec3, DVec3) {
-        let Kind::Normal { a, b, local_a, local_b, n } = *kind else {
-            return (0.0, DVec3::Y, DVec3::ZERO, DVec3::ZERO);
-        };
-        let (xa, xb) = (self.pose_of(a).transform_point(local_a), self.pose_of(b).transform_point(local_b));
-        ((xb - xa).dot(n), n, xa, xb)
-    }
-
-    /// How far a contact's anchors are apart now along the world direction `t` (`normal` is the contact's
-    /// normal row).
-    pub(crate) fn slip(&self, normal: &Kind, t: DVec3) -> f64 {
-        let Kind::Normal { a, b, local_a, local_b, .. } = *normal else { return 0.0 };
-        (self.pose_of(b).transform_point(local_b) - self.pose_of(a).transform_point(local_a)).dot(t)
-    }
-
-    /// Every row for this substep, warm-started from the kept impulses.
-    pub(crate) fn build_rows(&self, rows: &mut Vec<Row>) {
+    /// Every row for this substep, warm-started from the kept impulses, island by island (`part.rs`): within each
+    /// island the joints' limit and friction rows, the loop joints', the couplings' and the contacts', each in the
+    /// order of their joints, couplings and pairs. Each island's range is kept with its islands.
+    pub(crate) fn build_rows(&mut self, rows: &mut Vec<Row>) {
         rows.clear();
-        self.joint_rows(rows);
-        self.loop_rows(rows);
-        self.coupling_rows(rows);
-        self.contact_rows(rows);
+        let mut ranges = core::mem::take(&mut self.lone.islands.ranges);
+        ranges.clear();
+        for m in &self.lone.islands.parts {
+            let start = rows.len();
+            for &ji in &m.joints {
+                self.joint_rows(ji, rows);
+            }
+            for &ji in &m.loops {
+                self.loop_rows(ji, rows);
+            }
+            for &ci in &m.couplings {
+                self.coupling_rows(ci, rows);
+            }
+            for &pi in &m.pairs {
+                self.contact_rows(pi, rows, start);
+            }
+            ranges.push(start..rows.len());
+        }
+        self.lone.islands.ranges = ranges;
         self.add_drift(rows);
     }
 
-    /// The contact rows of the pairs the packed solver leaves to this one (see `lone.rs`).
-    fn contact_rows(&self, rows: &mut Vec<Row>) {
-        for pair in self.lone.general.iter().filter_map(|&i| self.contacts.pairs().get(i)) {
+    /// The contact rows of pair `pi`, one the packed solver leaves to this one (see `lone.rs`), in an island whose
+    /// rows start at `base` (a friction row names its normal row by its place in the island).
+    fn contact_rows(&self, pi: usize, rows: &mut Vec<Row>, base: usize) {
+        if let Some(pair) = self.contacts.pairs().get(pi) {
             let (a, b) = (pair.a, pair.b);
             for (k, p) in self.contacts.points_of(pair).iter().enumerate() {
                 let point = pair.start() + k;
                 let kind = Kind::Normal { a, b, local_a: p.local_a, local_b: p.local_b, n: p.normal };
                 let (s, n, xa, xb) = self.separation(&kind);
-                let normal = rows.len();
+                let normal = rows.len() - base;
                 let sides =
                     [self.body_side(a, -n, xa, DVec3::ZERO), self.body_side(b, n, xb, DVec3::ZERO), Side::Still];
                 let owner = Owner::Contact { point, axis: 0 };
@@ -190,13 +188,13 @@ impl Scene<'_> {
         }
     }
 
-    /// Limit and dry-friction rows on tree joints.
-    fn joint_rows(&self, rows: &mut Vec<Row>) {
+    /// Joint `ji`'s limit and dry-friction rows, if it is a tree joint.
+    fn joint_rows(&self, ji: usize, rows: &mut Vec<Row>) {
         let h = self.substep();
-        for (ji, j) in self.joints.iter().enumerate() {
-            let JointPlace::Tree { tree, link } = j.place else { continue };
-            let Some(t) = self.trees.get(tree).filter(|t| !t.asleep) else { continue };
-            let Some(l) = t.links.get(link) else { continue };
+        if let Some(j) = self.joints.get(ji) {
+            let JointPlace::Tree { tree, link } = j.place else { return };
+            let Some(t) = self.trees.get(tree).filter(|t| !t.asleep) else { return };
+            let Some(l) = t.links.get(link) else { return };
             let q = match l.q {
                 JointPos::Angle(a) | JointPos::Travel(a) => Some(a),
                 _ => None,
@@ -250,13 +248,13 @@ impl Scene<'_> {
         }
     }
 
-    /// Rows holding loop-closing joints: three for the anchors to meet, plus two (hinge) or three (fixed) to hold
-    /// the frames' orientations.
-    fn loop_rows(&self, rows: &mut Vec<Row>) {
+    /// The rows holding loop-closing joint `ji`: three for the anchors to meet, plus two (hinge) or three (fixed) to
+    /// hold the frames' orientations.
+    fn loop_rows(&self, ji: usize, rows: &mut Vec<Row>) {
         let h = self.substep();
-        for (ji, j) in self.joints.iter().enumerate() {
+        if let Some(j) = self.joints.get(ji) {
             if j.place != JointPlace::Loop {
-                continue;
+                return;
             }
             let (pa, pb) = (self.pose_of(j.parent), self.pose_of(j.child));
             let fa = pa.compose(&Pose::new(j.desc.anchor_parent, j.desc.frame_parent));
@@ -307,23 +305,9 @@ impl Scene<'_> {
         }
     }
 
-    /// A coupling's position error `Σ rₖ qₖ − rest`, or `None` if a joint is gone.
-    pub(crate) fn coupling_error(&self, ci: usize) -> Option<f64> {
-        let c = self.couplings.get(ci)?;
-        let mut value = 0.0;
-        for &(joint, ratio) in &c.terms {
-            let Some(JointPlace::Tree { tree, link }) = self.joints.get(joint).map(|j| j.place) else { return None };
-            if let Some(JointPos::Angle(q) | JointPos::Travel(q)) =
-                self.trees.get(tree).and_then(|t| t.links.get(link)).map(|l| l.q)
-            {
-                value += ratio * q;
-            }
-        }
-        Some(value - c.rest)
-    }
-
-    fn coupling_rows(&self, rows: &mut Vec<Row>) {
-        for (ci, c) in self.couplings.iter().enumerate() {
+    /// Coupling `ci`'s row.
+    fn coupling_rows(&self, ci: usize, rows: &mut Vec<Row>) {
+        if let Some(c) = self.couplings.get(ci) {
             let mut sides = [Side::Still; 3];
             for (side, &(joint, ratio)) in sides.iter_mut().zip(&c.terms) {
                 let Some(JointPlace::Tree { tree, link }) = self.joints.get(joint).map(|j| j.place) else { continue };
@@ -346,29 +330,42 @@ impl Scene<'_> {
             }
         }
     }
+}
 
-    /// The substep length, in seconds.
-    pub(crate) fn substep(&self) -> f64 {
-        self.settings.substep_length(self.substeps_now).value()
-    }
-
-    /// The impulse sources of a row's sides on tree `tree`, scaled by `lambda`.
-    pub(crate) fn sources(sides: &[Side; 3], tree: usize, lambda: f64) -> ([Source; 3], usize) {
-        let mut out = [Source::Joint(0, DVec3::ZERO); 3];
-        let mut n = 0;
-        for s in sides {
-            let src = match *s {
-                Side::Body { tree: t, link, j } if t == tree => Source::Link(link, j * lambda),
-                Side::Dof { tree: t, link, j } if t == tree => Source::Joint(link, j * lambda),
-                _ => continue,
-            };
-            if let Some(slot) = out.get_mut(n) {
-                *slot = src;
-                n += 1;
-            }
+/// The impulse sources of a row's sides on tree `tree`, scaled by `lambda`.
+pub(crate) fn sources(sides: &[Side; 3], tree: usize, lambda: f64) -> ([Source; 3], usize) {
+    let mut out = [Source::Joint(0, DVec3::ZERO); 3];
+    let mut n = 0;
+    for s in sides {
+        let src = match *s {
+            Side::Body { tree: t, link, j } if t == tree => Source::Link(link, j * lambda),
+            Side::Dof { tree: t, link, j } if t == tree => Source::Joint(link, j * lambda),
+            _ => continue,
+        };
+        if let Some(slot) = out.get_mut(n) {
+            *slot = src;
+            n += 1;
         }
-        (out, n)
     }
+    (out, n)
+}
+
+/// The distinct trees a row touches.
+pub(crate) fn row_trees(row: &Row) -> [Option<usize>; 3] {
+    let mut out = [None; 3];
+    for (slot, s) in out.iter_mut().zip(&row.sides) {
+        *slot = match *s {
+            Side::Body { tree, .. } | Side::Dof { tree, .. } => Some(tree),
+            Side::Still => None,
+        };
+    }
+    if out[1] == out[0] {
+        out[1] = None;
+    }
+    if out[2] == out[0] || out[2] == out[1] {
+        out[2] = None;
+    }
+    out
 }
 
 /// The rotation vector taking frame a to frame b (world axes), small-angle exact.

@@ -1,0 +1,113 @@
+//! What a row's passes read of a world: its bodies, statics, joints and couplings, and its trees through whatever
+//! holds them. A [`Scene`] holds every tree; a [`Part`](crate::part::Part) holds one island's trees for a pass on
+//! the thread pool. The reads that both need (a body's pose, a contact's separation, a coupling's error, whether a
+//! tree holds forces) are written once here.
+
+use kn_articulation::{CouplingEntry, JointEntry, JointPlace, JointPos, Tree};
+use kn_body::{BodyEntry, Place, Pose};
+use kn_math::DVec3;
+
+use crate::Scene;
+use crate::rows::{Kind, Row};
+
+/// A world's parts as a row's passes read them.
+pub(crate) trait View {
+    /// Tree `i`, if it can be read here.
+    fn tree(&self, i: usize) -> Option<&Tree>;
+    /// The bodies.
+    fn bodies(&self) -> &[BodyEntry];
+    /// Static bodies' poses, by static index.
+    fn statics(&self) -> &[Pose];
+    /// The joints.
+    fn joints(&self) -> &[JointEntry];
+    /// The ratio couplings.
+    fn couplings(&self) -> &[CouplingEntry];
+    /// The awake trees the general solver integrates, sorted.
+    fn general_trees(&self) -> &[usize];
+    /// The substep length, in seconds.
+    fn substep(&self) -> f64;
+
+    /// A body's current pose (static or link).
+    fn pose_of(&self, body: usize) -> Pose {
+        match self.bodies().get(body).map(|b| b.place) {
+            Some(Place::Static(s)) => self.statics().get(s).copied().unwrap_or_default(),
+            Some(Place::Link { tree, link }) => {
+                self.tree(tree).and_then(|t| t.links.get(link)).map_or(Pose::IDENTITY, |l| l.pose)
+            }
+            _ => Pose::IDENTITY,
+        }
+    }
+
+    /// A contact's separation, world normal and anchors now, from the bodies' current poses.
+    fn separation(&self, kind: &Kind) -> (f64, DVec3, DVec3, DVec3) {
+        let Kind::Normal { a, b, local_a, local_b, n } = *kind else {
+            return (0.0, DVec3::Y, DVec3::ZERO, DVec3::ZERO);
+        };
+        let (xa, xb) = (self.pose_of(a).transform_point(local_a), self.pose_of(b).transform_point(local_b));
+        ((xb - xa).dot(n), n, xa, xb)
+    }
+
+    /// How far a contact's anchors are apart now along the world direction `t` (`normal` is the contact's
+    /// normal row).
+    fn slip(&self, normal: &Kind, t: DVec3) -> f64 {
+        let Kind::Normal { a, b, local_a, local_b, .. } = *normal else { return 0.0 };
+        (self.pose_of(b).transform_point(local_b) - self.pose_of(a).transform_point(local_a)).dot(t)
+    }
+
+    /// A coupling's position error `Σ rₖ qₖ − rest`, or `None` if a joint is gone.
+    fn coupling_error(&self, ci: usize) -> Option<f64> {
+        let c = self.couplings().get(ci)?;
+        let mut value = 0.0;
+        for &(joint, ratio) in &c.terms {
+            let Some(JointPlace::Tree { tree, link }) = self.joints().get(joint).map(|j| j.place) else { return None };
+            if let Some(JointPos::Angle(q) | JointPos::Travel(q)) =
+                self.tree(tree).and_then(|t| t.links.get(link)).map(|l| l.q)
+            {
+                value += ratio * q;
+            }
+        }
+        Some(value - c.rest)
+    }
+
+    /// Whether tree `tree` holds forces through its free motion: an awake tree the general solver integrates
+    /// (`held.rs`).
+    fn holds(&self, tree: usize) -> bool {
+        self.general_trees().binary_search(&tree).is_ok()
+            && self.tree(tree).is_some_and(|t| !t.asleep && !t.links.is_empty())
+    }
+
+    /// Whether the free motion already applied this row's kept impulse on tree `tree`.
+    fn applied_in_free_motion(&self, row: &Row, tree: usize) -> bool {
+        row.held != 0.0 && self.holds(tree)
+    }
+}
+
+impl View for Scene<'_> {
+    fn tree(&self, i: usize) -> Option<&Tree> {
+        self.trees.get(i)
+    }
+
+    fn bodies(&self) -> &[BodyEntry] {
+        self.bodies
+    }
+
+    fn statics(&self) -> &[Pose] {
+        self.statics
+    }
+
+    fn joints(&self) -> &[JointEntry] {
+        self.joints
+    }
+
+    fn couplings(&self) -> &[CouplingEntry] {
+        self.couplings
+    }
+
+    fn general_trees(&self) -> &[usize] {
+        &self.lone.general_trees
+    }
+
+    fn substep(&self) -> f64 {
+        self.settings.substep_length(self.substeps_now).value()
+    }
+}

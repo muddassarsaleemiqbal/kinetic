@@ -16,8 +16,9 @@
 
 use super::block::{Block, REGULARISE};
 use super::dense::{at, solve_symmetric};
-use super::rows::{Kind, Owner, Row, Side, rotation_error};
-use crate::Scene;
+use super::rows::{Kind, Owner, Row, Side, rotation_error, row_trees, sources};
+use crate::part::Part;
+use crate::view::View;
 use kn_articulation::JointKind;
 use kn_articulation::JointPlace;
 use kn_articulation::JointPos;
@@ -29,7 +30,7 @@ use kn_math::DVec3;
 /// Position-level passes over the active contacts.
 const CONTACT_PASSES: usize = 3;
 
-impl Scene<'_> {
+impl Part<'_> {
     /// A row's position now: a contact's separation, a limit's distance from its stop, a coupling's error.
     fn row_position(&self, row: &Row) -> Option<f64> {
         match (row.kind, row.owner) {
@@ -106,8 +107,8 @@ impl Scene<'_> {
             return;
         }
         let statics = self.statics;
-        for tree in Self::row_trees(row).into_iter().flatten() {
-            let (sources, m) = Self::sources(&row.sides, tree, y);
+        for tree in row_trees(row).into_iter().flatten() {
+            let (sources, m) = sources(&row.sides, tree, y);
             if let Some(t) = self.trees.get_mut(tree) {
                 let d_root = t.propagate(sources.get(..m).unwrap_or(&[]));
                 t.displace(statics, d_root);
@@ -127,7 +128,7 @@ impl Scene<'_> {
             // projected through a long chain's response, one row's correction swung the rest of the chain, and the
             // passes diverged.
             // (A row whose mass was never needed, `NaN`, touches a tree that holds forces.)
-            if r.mass.is_nan() || r.mass <= 0.0 || Self::row_trees(r).into_iter().flatten().any(|t| self.holds(t)) {
+            if r.mass.is_nan() || r.mass <= 0.0 || row_trees(r).into_iter().flatten().any(|t| self.holds(t)) {
                 continue;
             }
             let target = match r.kind {
@@ -198,8 +199,8 @@ impl Scene<'_> {
                 self.displace_row(row, yk);
                 continue;
             }
-            for tree in Self::row_trees(row).into_iter().flatten() {
-                let (sources, m) = Self::sources(&row.sides, tree, yk);
+            for tree in row_trees(row).into_iter().flatten() {
+                let (sources, m) = sources(&row.sides, tree, yk);
                 let k = match per_tree.iter().position(|(t, _)| *t == tree) {
                     Some(k) => k,
                     None => {
