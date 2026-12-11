@@ -142,6 +142,41 @@ resistance follows the sloshing surface. Smart sensors that speak SENT (SAE J271
 as Rust part models, not Luau. The person works controls with their hands ([`person.md`](person.md)); the agent
 player does the same through the same input path. A screen's touches and its bezel buttons arrive as inputs (§8.4).
 
+### 4.1 Machine-guidance parts
+
+Real sites are worked to a design: survey pegs, design levels, grade-following and automatic blade control. In Kinetic
+the guidance is **player-built** from the parts below, a controller and the machine's own hydraulics; the terrain
+design fixes only the data they read (`terrain.md` §4.4). Every part is real hardware, wired and powered like the
+rest (§2, §3): a cut supply or harness stops it, nothing is implied, and no part reads the ground or the game's state
+directly. Each measures from its own pose on the body it is bolted to, so a bent mast or a loose bracket gives a real
+error.
+
+| Part | Catalogue family | What it measures, and how | Wiring and power | Errors and failures (17.6a) |
+| --- | --- | --- | --- | --- |
+| **GNSS receiver** with its antenna (autonomous or RTK) | `gnss_receiver`, machine-guidance preset; dual antenna for heading | The antenna's phase centre in the world's map grid, from the body's true pose plus a seeded error model: about 1–3 m autonomous, 0.5–1 m with satellite augmentation, **about 10–20 mm horizontal and 20–30 mm vertical with an RTK fix** (plus about 1 ppm of the baseline), at 1–20 Hz. Float before fix; a fix takes tens of seconds after a loss (figures from Misra & Enge; verify) | Supply 9–32 V; coaxial antenna lead; output NMEA 0183 or CAN | Sky view from the world's geometry: lost under cover, in tunnels and deep trenches; multipath beside buildings and walls; no RTK without corrections |
+| **RTK base station** | `gnss_receiver` (base preset) with a `radio` | Sits on a tripod over a known survey point and broadcasts corrections (RTCM 10403, version 3 messages) by its UHF radio; the machine's receiver needs that radio link to hold a fix | Its own battery or a supply; antenna and radio leads | Knocked off its point: every machine using it is wrong by the same offset, as on a real site; radio range shadowed by terrain |
+| **Rotating laser transmitter** | **to add** (catalogue `computers.md`) | A self-levelling head on a tripod sweeps a reference plane, level or at a set grade on one or two axes; the plane comes from its own true pose. Self-levelling range about ±5°; accuracy about ±10 arc-seconds (about 1.5 mm at 30 m); working radius a few hundred metres (manufacturer-class figures; verify) | Its own rechargeable battery (charged on a placed charger) | A height alert stops the beam when the tripod is knocked; dust, rain and fog shorten the range; blocked by anything solid between it and a receiver |
+| **Laser receiver** (machine-mounted) | **to add** | A photodiode array (a window of about 100–300 mm) reports where the swept plane crosses it, as on-grade, high and low channels or a deviation in mm, when it has a line of sight to the transmitter | Supply 9–32 V; discrete outputs or CAN | Reads nothing outside its window or without a line of sight; a strobe or a reflection gives a false hit, filtered as real receivers do |
+| **Guidance mast** | **to add** | A structural mast (fixed, telescopic or electric) carrying a GNSS antenna or a laser receiver at a known offset from the blade's cutting edge or the bucket's linkage | An electric mast takes a supply and a motor driver output | A bent or wrongly set mast moves the antenna, so the computed edge is wrong by that offset; struck by branches and doorways |
+| **Tilt and angle sensors** | `sensor_inertial` (dual-axis inclinometer, 6-axis IMU) and `sensor_position` (rotary angle sensor, slewing encoder, cylinder stroke sensor) | Body pitch and roll; boom, stick and bucket (or dog-bone) angles; blade slope and rotation; slew angle. An IMU-based angle sensor fuses its gyroscope and accelerometer in its own firmware (Rust part model, §4), so it stays right while the machine moves; a plain inclinometer reads gravity plus acceleration | Supply 9–32 V (or the sensor supply); analogue, SENT or CAN | Noise, bias and lag at its mounting point; a soft mount's vibration corrupts it; calibration lost when it is re-bolted |
+
+**The design surface, as computers and screens read it.** The terrain's `DesignSurface` is player data saved with the
+region: a triangulated surface (or a grid) in the world's map grid, in millimetres, with optional alignments and
+named survey points. It reaches a machine as a **file loaded into the guidance controller's design storage** (a
+read-only store beside its program, filled over the diagnostic connector or a bus in the world, as reflashing is
+(§7.4), and instantly in the builder), never as a live link to the world. Imports from LandXML 1.2 surfaces and
+alignments are the interchange format (the open schema real survey software exports). A program reads it through the
+controller's hardware interface: the design level at a point, the nearest alignment station and offset, each query
+charged in cycles (set in C0). The program computes cut and fill itself, from **its own sensed tool position**
+against the design level; it never calls the terrain's `cut_fill`, which reads the true surface (fidelity: no program
+reads the game's state directly), and which is for production tracking and surveying tools. A screen draws the design
+and the cut/fill the program sends it (§8). A 100 × 100 m site at 0.5 m spacing is about 40,000 vertices and
+80,000 triangles, about 1.4 MB of design storage, which the controller's class must hold.
+
+**A laser system needs a benchmark.** The swept plane has no absolute height: the operator sets it from a survey peg
+of known level (a placed part, with its level written on it), as on a real site, while GNSS gives heights in the
+map grid directly.
+
 ## 5. The clock and the scan cycle
 
 - **Time base.** All computer time is an integer count of units of `1 / (240 × 10⁶) s` (about 4.17 ns): a network
@@ -344,6 +379,7 @@ Screens are slow to warm in deep cold and draw their rated power.
 | `CMP-06` | CAN at 500 kbit/s: 8-byte standard frames, saturated by three nodes | 270 µs per worst-case frame, ≤ 3,704 frames/s, lowest identifier first | Exact frame bit counts; arbitration order; throughput within the stuffing actually present |
 | `CMP-07` | CAN error confinement: transmitter with a faulty line | Bus-off after 32 failed transmissions (8 × 32 = 256 > 255) | Error passive and bus-off at the exact counts; recovery after 128 × 11 recessive bits |
 | `CMP-08` | Modbus RTU at 19,200 baud, 8E1: read 10 holding registers | Request 8 bytes, response 25 bytes, 11 bits a character; silent interval 2.005 ms; CRC per the specification's test vector | Frame timing and CRC exact |
+| `CMP-09` | Guidance chain end to end: a blade under a program's automatic control, a laser receiver on a mast at 2.000 m above the cutting edge, a transmitter sweeping a 1.00 % plane; then the same with an RTK GNSS antenna | The cutting edge follows the plane within the receiver's resolution plus the hydraulics' deadband; with GNSS, within the receiver's stated vertical error | Finished grade against the design: laser within ±15 mm, RTK within ±30 mm (manufacturer-class figures; verify); with the mast bent 2° the error equals its geometric offset; with the supply cut the blade stops following |
 
 ## 11. References
 
@@ -367,3 +403,16 @@ Screens are slow to warm in deep cold and draw their rated power.
 - Vorpérian, V. (1990). Simplified analysis of PWM converters using model of PWM switch. *IEEE Trans. Aerospace and
   Electronic Systems* 26(3), 490–505.
 - IEC 60381-1 (analogue current signals), IEC 60751 (platinum RTDs), IEC 60584-1 (thermocouples).
+- Misra, P., & Enge, P. (2006). *Global Positioning System: Signals, Measurements, and Performance*, 2nd ed.
+  Ganga-Jamuna Press (GNSS error budgets, RTK).
+- RTCM 10403 (RTCM Standard for Differential GNSS Services, version 3); NMEA 0183.
+- LandXML 1.2 schema (landxml.org), surfaces and alignments.
+
+## Pre-validation follow-up (2026-12-12)
+
+The machine-guidance parts that `terrain.md` §4.4 and `docs/research/digging-bar-2026-12.md` asked this design to
+list (§4.1): GNSS receivers with RTK and a base station, the rotating laser transmitter and its receiver, the guidance
+mast, tilt and angle sensors, and the design surface as computers and screens read it (a loaded file in design
+storage, LandXML 1.2 imports, cut and fill computed from the program's own sensed tool position). Case `CMP-09`
+added. Three families are not in `docs/catalogue/computers.md` yet (laser transmitter, laser receiver, guidance mast)
+and are marked "to add" for the catalogue's owner.
