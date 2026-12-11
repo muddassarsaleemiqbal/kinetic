@@ -6,6 +6,7 @@
 //! Both are the solver's own forces: nothing is differentiated, so a teleport cannot show up as a load.
 
 use kn_math::DVec3;
+use rayon::prelude::*;
 
 use super::World;
 use kn_articulation::{JointKind, JointPlace, Tree};
@@ -15,27 +16,28 @@ use kn_structure::JointLoad;
 impl World {
     /// Every joint's and coupling's load from the last substep.
     pub(crate) fn read_loads(&mut self, h: f64) {
-        // Every awake tree that is not a lone body (which has no joint to load).
-        for &ti in &self.lone.general_trees {
-            if let Some(t) = self.trees.get_mut(ti)
-                && !t.asleep
-            {
+        // Every awake tree that is not a lone body (which has no joint to load), each on its own: side by side.
+        let general = self.general_mask();
+        self.trees.par_iter_mut().zip(&general).with_min_len(TREES_A_TASK).for_each(|(t, &g)| {
+            if g && !t.asleep {
                 t.transmitted_forces(h);
             }
-        }
-        for ji in 0..self.joints.len() {
-            let load = match self.joints.get(ji).map(|j| j.place) {
+        });
+        // Each joint's load reads the trees alone, so they are found side by side and kept in order.
+        let world: &Self = self;
+        let loads: Vec<Option<JointLoad>> = (0..world.joints.len())
+            .into_par_iter()
+            .with_min_len(JOINTS_A_TASK)
+            .map(|ji| match world.joints.get(ji).map(|j| j.place) {
                 Some(JointPlace::Tree { tree, link }) => {
-                    let Some(t) = self.trees.get(tree) else { continue };
-                    if t.asleep {
-                        continue;
-                    }
-                    tree_joint_load(t, link, h)
+                    world.trees.get(tree).filter(|t| !t.asleep).map(|t| tree_joint_load(t, link, h))
                 }
-                Some(JointPlace::Loop) => self.loop_load(ji, h),
-                _ => continue,
-            };
-            if let Some(j) = self.joints.get_mut(ji) {
+                Some(JointPlace::Loop) => Some(world.loop_load(ji, h)),
+                _ => None,
+            })
+            .collect();
+        for (j, load) in self.joints.iter_mut().zip(loads) {
+            if let Some(load) = load {
                 j.load = load;
             }
         }
@@ -82,6 +84,23 @@ impl World {
         for ji in broken {
             self.break_joint(ji);
         }
+    }
+}
+
+/// Trees and joints a task takes at least, in the step's end passes.
+pub(super) const TREES_A_TASK: usize = 16;
+const JOINTS_A_TASK: usize = 256;
+
+impl World {
+    /// Each tree, whether the general solver steps it (not a lone body, which the packed solver keeps).
+    pub(super) fn general_mask(&self) -> Vec<bool> {
+        let mut general = vec![false; self.trees.len()];
+        for &ti in &self.lone.general_trees {
+            if let Some(g) = general.get_mut(ti) {
+                *g = true;
+            }
+        }
+        general
     }
 }
 

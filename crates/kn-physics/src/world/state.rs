@@ -62,8 +62,8 @@ pub struct World {
     pub(crate) spare_contacts: ContactSet,
     /// Each body at the step's start (`world/now.rs`).
     pub(crate) now: Vec<Now>,
-    /// The awake trees at the last step's end, and how many trees there were then (`world/pool.rs`).
-    pub(crate) awake_trees: usize,
+    /// The awake trees' links at the last step's end, and how many trees there were then (`world/pool.rs`).
+    pub(crate) awake_links: usize,
     pub(crate) trees_counted: usize,
     /// The broad phase's grid of still bodies, kept from step to step.
     pub(crate) broad: Broad,
@@ -105,7 +105,7 @@ impl World {
             "{:?}{:?}{:?}{:?}{:?}{:?}",
             self.trees, self.joints, self.couplings, self.ropes, self.contacts, self.statics
         )?;
-        write!(out, "{} {} {} {:?} {}", self.steps, self.substeps_now, self.faults, self.impulse_step, self.awake_trees)
+        write!(out, "{} {} {} {:?} {}", self.steps, self.substeps_now, self.faults, self.impulse_step, self.awake_links)
     }
 
     /// The world as the constraint solvers see it, lent for one pass.

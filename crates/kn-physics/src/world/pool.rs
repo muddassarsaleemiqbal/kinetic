@@ -11,7 +11,9 @@
 use std::cell::OnceCell;
 use std::sync::OnceLock;
 
-/// Below this many awake trees a step runs on the smaller pool.
+/// Below this many awake links a step runs on the smaller pool. Links, not trees: a fleet of twenty 532-link
+/// machines, 10,640 links in a few hundred trees, ran its physics 8 % faster on all ten threads (12.98 → 11.95 ms a
+/// step), while one machine (532) and the collapse (1,940) ran 14 % and 15 % faster on five.
 const SMALL: usize = 4_000;
 
 /// Below this many trees in all a step runs on the calling thread.
@@ -35,7 +37,7 @@ fn pool(threads: usize) -> Option<rayon::ThreadPool> {
     (threads > 1).then(|| rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()).flatten()
 }
 
-/// Runs a step of a world with `trees` trees, about `awake` of them awake, on the threads that suit it.
+/// Runs a step of a world with `trees` trees, about `awake` links of them awake, on the threads that suit it.
 pub(super) fn run(awake: usize, trees: usize, step: impl FnOnce() + Send) {
     let on_pool = rayon::current_thread_index().is_some();
     if on_pool && rayon::current_num_threads() > 1 {

@@ -107,7 +107,7 @@ impl World {
             contacts: kn_contact::ContactSet::default(),
             spare_contacts: kn_contact::ContactSet::default(),
             now: Vec::new(),
-            awake_trees: 0,
+            awake_links: 0,
             trees_counted: 0,
             lone: kn_constraint::Lone::default(),
             broad: kn_contact::Broad::default(),
@@ -259,8 +259,8 @@ impl World {
 
     /// Advances the world by one step.
     pub fn step(&mut self) {
-        let awake = self.awake_trees + self.trees.len().saturating_sub(self.trees_counted);
-        super::pool::run(awake, self.trees.len(), || self.step_once());
+        let added = self.trees.iter().skip(self.trees_counted).map(|t| t.links.len()).sum::<usize>();
+        super::pool::run(self.awake_links + added, self.trees.len(), || self.step_once());
     }
 
     /// A body's pose, or `None` if it does not exist.

@@ -112,17 +112,14 @@ impl World {
         phase("finish.store", || self.scene().lone_store());
         phase("finish.lone", || self.scene().lone_finish());
         phase("finish.loads", || self.read_loads(h));
-        let statics = core::mem::take(&mut self.statics);
-        let general = core::mem::take(&mut self.lone.general_trees);
-        for &ti in &general {
-            if let Some(t) = self.trees.get_mut(ti)
-                && !t.asleep
-            {
-                t.sync_velocities(&statics);
+        // Each general tree's velocities from its own state alone: side by side.
+        let general = self.general_mask();
+        let statics = &self.statics;
+        self.trees.par_iter_mut().zip(&general).with_min_len(super::readout::TREES_A_TASK).for_each(|(t, &g)| {
+            if g && !t.asleep {
+                t.sync_velocities(statics);
             }
-        }
-        self.lone.general_trees = general;
-        self.statics = statics;
+        });
         self.break_members();
     }
 
@@ -284,7 +281,8 @@ impl World {
                     }
                 });
             }
-            self.awake_trees = fast.iter().flatten().count();
+            self.awake_links =
+                self.trees.iter().zip(&fast).filter(|(_, f)| f.is_some()).map(|(t, _)| t.links.len()).sum();
             self.trees_counted = self.trees.len();
             return;
         }
@@ -335,10 +333,10 @@ impl World {
                 if falls {
                     sleep(t);
                 }
-                (usize::from(!t.asleep), falls)
+                (if t.asleep { 0 } else { t.links.len() }, falls)
             })
             .reduce(|| (0, false), |a, b| (a.0 + b.0, a.1 || b.1));
-        self.awake_trees = awake;
+        self.awake_links = awake;
         // A tree fallen asleep has its velocities zeroed: the packed state no longer matches it.
         if fell {
             self.lone.resident = false;
