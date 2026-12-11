@@ -284,7 +284,16 @@ offline tools (`ngspice`, MSL 4.x + Rumoca/SciPy — zero golden traces, `CLAUDE
    solve (`decisions.md` #16) across realistic feeders/transformers, plus keeping induction motor admittances linear in
    `V` at fixed slip `s` so each AC step converges in **1 linear solve** (zero Newton iterations!).
 
-### 9.2 Open questions for the owner
+### 9.2 Open questions (technical ones decided 2026-12-11; one for the owner)
+
+Questions 1, 2, 3 and 5 are engineering choices and are taken as recommended: (1) `ExternalRow` lands once in the
+physics core as the shared seam for brakes, stiction, clutches, synchros, limited-slip differentials and freewheels,
+before tyres and machines are built; (2) nonlinear devices (inverter-fed motors, cell-by-cell packs) hand the networks
+a per-step Norton equivalent through `kn-couple-machines`, while linear machines stay as elements inside `kn-net-*`;
+(3) the gas turbine waits for Phase 7B with its extension slot kept in `kn-engine`; (5) the single-phase
+capacitor-start and capacitor-run motor joins `kn-electric-machine` in Phase 1e. Question 4 (how catastrophic failures
+behave in the plain game layer) is the owner's to decide and is asked. The original questions follow for the record.
+
 
 1. **Shared `ExternalRow` extension to `kn-physics` / `kn-constraint`:** Both [`tyres-tracks-rail.md`](tyres-tracks-rail.md)
    (brakes, tyre/track/rail stiction) and `machines-drivetrain.md` (dry/wet clutches, synchros, LSDs, freewheels, engine
