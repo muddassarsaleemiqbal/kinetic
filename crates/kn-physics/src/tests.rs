@@ -386,25 +386,40 @@ fn boom_on_a_cylinder(limits: Option<[Meters; 2]>) -> (World, JointId, BodyId) {
 /// with `carried`, on a 2.8 t steel bed resting on the ground (a free body, as a machine's carrier is) rather than
 /// on the ground itself.
 fn boom_on_a_cylinder_off(limits: Option<[Meters; 2]>, off: f64, carried: bool) -> (World, JointId, BodyId) {
+    boom_on_a_cylinder_turned(limits, off, carried, kn_math::DQuat::IDENTITY)
+}
+
+/// [`boom_on_a_cylinder_off`] with the whole rig turned by `about` (a turn about the vertical keeps gravity in the
+/// linkage's plane).
+fn boom_on_a_cylinder_turned(
+    limits: Option<[Meters; 2]>,
+    off: f64,
+    carried: bool,
+    about: kn_math::DQuat,
+) -> (World, JointId, BodyId) {
     use kn_math::DQuat;
     let mut w = World::default();
     let mut g = ground(&mut w);
     if carried {
-        let bed =
-            BodyDesc::dynamic(Shape::cuboid(DVec3::new(3.0, 0.1, 1.2)), Material::STEEL, Pose::at(DVec3::Y * 0.05));
+        let bed = BodyDesc::dynamic(
+            Shape::cuboid(DVec3::new(3.0, 0.1, 1.2)),
+            Material::STEEL,
+            Pose::new(DVec3::Y * 0.05, about),
+        );
         g = w.add_body(&bed).unwrap();
     }
-    let (pivot, base, rest) = (DVec3::new(0.6, 1.0, 0.0), DVec3::new(1.2, 0.25, 0.0), -0.15_f64);
-    let ahead = DVec3::new(rest.cos(), rest.sin(), 0.0);
+    let (pivot, base, rest) = (about * DVec3::new(0.6, 1.0, 0.0), about * DVec3::new(1.2, 0.25, 0.0), -0.15_f64);
+    let ahead = about * DVec3::new(rest.cos(), rest.sin(), 0.0);
     let pin = pivot + ahead * 0.9;
     let dir = (pin - base).normalize();
     let turn = DQuat::from_rotation_arc(DVec3::X, dir);
+    let z = about * DVec3::Z;
     let cyl = |r: f64, l: f64| Shape::Cylinder { half_length: Meters::new(l / 2.0), radius: Meters::new(r) };
     let barrel =
         w.add_body(&BodyDesc::dynamic(cyl(0.025, 0.5), Material::STEEL, Pose::new(base + dir * 0.25, turn))).unwrap();
     let rod =
         w.add_body(&BodyDesc::dynamic(cyl(0.011, 0.6), Material::STEEL, Pose::new(pin - dir * 0.3, turn))).unwrap();
-    let boom_turn = DQuat::from_rotation_z(rest);
+    let boom_turn = about * DQuat::from_rotation_z(rest);
     let boom_shape = Shape::cuboid(DVec3::new(2.5, 0.1, 0.08));
     let boom = w
         .add_body(&BodyDesc::dynamic(boom_shape, Material::ALUMINIUM, Pose::new(pivot + ahead * 1.25, boom_turn)))
@@ -418,16 +433,16 @@ fn boom_on_a_cylinder_off(limits: Option<[Meters; 2]>, off: f64, carried: bool) 
         ))
         .unwrap();
     let hinge = JointKind::Hinge { limits: None };
-    let d = joint_here(&w, hinge, g, barrel, base, DVec3::Z);
+    let d = joint_here(&w, hinge, g, barrel, base, z);
     w.add_joint(g, barrel, &d).unwrap();
     let mut d = joint_here(&w, JointKind::Slider { limits }, barrel, rod, pin + dir * off, dir);
     d.friction = JointFriction { force: kn_units::Newtons::new(300.0), ..JointFriction::default() };
     let slider = w.add_joint(barrel, rod, &d).unwrap();
-    let d = joint_here(&w, hinge, g, boom, pivot, DVec3::Z);
+    let d = joint_here(&w, hinge, g, boom, pivot, z);
     w.add_joint(g, boom, &d).unwrap();
-    let d = joint_here(&w, hinge, rod, boom, pin, DVec3::Z);
+    let d = joint_here(&w, hinge, rod, boom, pin, z);
     w.add_joint(rod, boom, &d).unwrap();
-    let d = joint_here(&w, JointKind::Fixed, boom, load, pivot + ahead * 2.35 - DVec3::Y * 0.05, DVec3::Z);
+    let d = joint_here(&w, JointKind::Fixed, boom, load, pivot + ahead * 2.35 - DVec3::Y * 0.05, z);
     w.add_joint(boom, load, &d).unwrap();
     (w, slider, boom)
 }
@@ -493,6 +508,38 @@ fn a_planar_linkage_carries_no_load_out_of_its_plane() {
     assert!(inside > 1e3, "the pin carried only {inside} N in its plane");
     assert!(out < 1e-3 * inside, "the pin carried {out} N out of its plane (in it {inside} N)");
     assert_eq!(w.faults(), 0);
+}
+
+/// The same linkage turned to face along x, `off` radians past a quarter turn about the vertical: its hinges' axes
+/// now lie nearly along world x, the first of the pin's three world-axis linear rows, so that row comes nearly
+/// dependent before the rows in the plane. Factorised in the rows' order, it was kept with a pivot of the squared
+/// sine of `off` and its rounding-sized error became a displacement or an impulse a hundred thousand times larger:
+/// the round 8 crane's wheel stations, their struts' pins about x, flew hundreds of metres in one step (#61). With
+/// the most independent rows factorised first, the dependent combination is what is left and is dropped whatever
+/// the rows' basis. Each turn from 1 to 20 mrad: the pin carries under a thousandth of its in-plane load out of its
+/// plane, and nothing faults.
+#[test]
+fn a_planar_linkage_along_x_carries_no_load_out_of_its_plane() {
+    use kn_units::{NewtonSecondsPerMeter, Newtons};
+    for off in [1e-3, 3e-3, 2e-2] {
+        let about = kn_math::DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2 + off);
+        let (mut w, slider, _) =
+            boom_on_a_cylinder_turned(Some([Meters::new(0.0), Meters::new(0.4)]), 0.0, true, about);
+        let pin = JointId(3);
+        assert!(w.is_loop(pin));
+        let (mut out, mut inside) = (0.0_f64, 0.0_f64);
+        for _ in 0..240 {
+            let damping = NewtonSecondsPerMeter::new(19_000.0);
+            w.set_joint_drive(slider, Drive::Force { force: Newtons::new(-40_000.0), damping });
+            w.step();
+            let f = w.joint_load(pin).unwrap().force;
+            out = out.max(f.x.abs());
+            inside = inside.max(DVec3::new(0.0, f.y, f.z).length());
+        }
+        assert!(inside > 1e3 && inside < 1e6, "{off}: the pin carried {inside} N in its plane");
+        assert!(out < 1e-3 * inside, "{off}: the pin carried {out} N out of its plane (in it {inside} N)");
+        assert_eq!(w.faults(), 0, "{off}");
+    }
 }
 
 /// The result does not depend on the number of threads: 1,200 boxes tipped onto the ground (enough constraints

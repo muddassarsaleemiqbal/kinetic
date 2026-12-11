@@ -11,8 +11,9 @@ pub(super) fn at(m: &[f64], n: usize, i: usize, j: usize) -> f64 {
 }
 
 /// Solves `m x = rhs` in place for a symmetric positive semidefinite `m` (row-major; only its lower triangle is
-/// read) by the `L D Lᵀ` factorisation (Golub & Van Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2): half
-/// the work of Gaussian elimination, and stable without pivoting for such a matrix.
+/// read) by the `L D Lᵀ` factorisation with symmetric pivoting (Golub & Van Loan, *Matrix Computations*, 4th ed.,
+/// algorithm 4.1.2 and section 4.2.8): half the work of Gaussian elimination, and stable without row exchanges for
+/// such a matrix. `m` is left as scratch.
 ///
 /// A row that depends on those before it has its unknown set to zero and its equation dropped. Its pivot is what
 /// is left of its diagonal once the earlier rows are taken out. Measured against `reference`, the row's diagonal
@@ -30,6 +31,17 @@ pub(super) fn at(m: &[f64], n: usize, i: usize, j: usize) -> f64 {
 ///   carried 1e5 to 1e6 N·s on scene A's knuckle cylinders, and the arms blew up (#58; `kn-physics` test
 ///   `a_planar_linkage_carries_no_load_out_of_its_plane`).
 ///
+/// **Pivoting.** Which row is dependent is a property of the set, not of one row: a pin's linear rows lie along the
+/// world's axes, and where its linkage's plane is a few milliradians off them, the dependent direction is a mix of
+/// them. Factorised in the rows' order, the first of them nearly along it was kept, its pivot the squared sine of
+/// the misalignment (1e-6 at a milliradian), and a later row in the plane was dropped in its stead; that kept row's
+/// rounding-sized error then became an impulse, or a projection's displacement, a million times larger (a crane's
+/// wheel station flew hundreds of metres in one step, #61). So each step factorises the remaining row whose pivot is
+/// the largest share of its `reference` (rank-revealing pivoting; Higham, *Accuracy and Stability of Numerical
+/// Algorithms*, 2nd ed., section 10.3): the most independent rows come first, and what is left once the
+/// largest share falls below [`DEPENDENT`] is the dependent combination, every row of it dropped. Ties keep the rows'
+/// order, so the factorisation is the same on any thread.
+///
 /// Where rows were dropped the answer is not unique: any multiple of a self-stress may be added. The one returned
 /// is the least (minimum-norm) answer, which shares a self-stress evenly as equally stiff slings do: setting the
 /// dropped row's unknown to zero instead loaded one sling of four twice as hard as the others, and the choice
@@ -37,65 +49,122 @@ pub(super) fn at(m: &[f64], n: usize, i: usize, j: usize) -> f64 {
 pub(super) fn solve_symmetric(m: &mut [f64], rhs: &mut [f64], reference: &[f64], n: usize) -> bool {
     let scale = (0..n).map(|i| at(m, n, i, i).abs()).fold(0.0, kn_math::det::max);
     let tiny = kn_math::det::max(scale * 1e-12, f64::MIN_POSITIVE * 1e10);
-    let mut d = vec![0.0; n];
-    let mut column = vec![0.0; n];
-    for j in 0..n {
-        let dj = at(m, n, j, j);
-        if !dj.is_finite() {
-            return false;
+    // The matrix in full (it is symmetric), permuted as the pivots are chosen: `order[k]` is the row in place `k`.
+    let mut s = vec![0.0; n * n];
+    for i in 0..n {
+        for j in 0..n {
+            let v = if i >= j { at(m, n, i, j) } else { at(m, n, j, i) };
+            if !v.is_finite() {
+                return false;
+            }
+            if let Some(slot) = s.get_mut(i * n + j) {
+                *slot = v;
+            }
         }
-        if dj < tiny || dj < DEPENDENT * reference.get(j).copied().unwrap_or(0.0) {
-            continue;
+    }
+    let mut order: Vec<usize> = (0..n).collect();
+    let share = |s: &[f64], order: &[usize], k: usize| {
+        let r = order.get(k).and_then(|&o| reference.get(o)).copied().unwrap_or(0.0);
+        let p = at(s, n, k, k);
+        if p < tiny { 0.0 } else { p / kn_math::det::max(r, p) }
+    };
+    let mut d = vec![0.0; n];
+    for j in 0..n {
+        // The remaining row whose pivot is the largest share of its reference (the first of equals).
+        let mut best = j;
+        for k in j + 1..n {
+            if share(&s, &order, k) > share(&s, &order, best) {
+                best = k;
+            }
+        }
+        if best != j {
+            swap_symmetric(&mut s, n, j, best);
+            order.swap(j, best);
+        }
+        let dj = at(&s, n, j, j);
+        let r = order.get(j).and_then(|&o| reference.get(o)).copied().unwrap_or(0.0);
+        if dj < tiny || dj < DEPENDENT * r {
+            // Every row left is dependent: none has a larger share, and eliminating more only lowers them.
+            break;
         }
         if let Some(slot) = d.get_mut(j) {
             *slot = dj;
         }
-        // Column j below the diagonal, before it is scaled into L, updates the trailing lower triangle.
+        // Column j below the diagonal becomes L's; the trailing block loses its outer product.
         for i in j + 1..n {
-            if let Some(slot) = column.get_mut(i) {
-                *slot = at(m, n, i, j);
+            let l = at(&s, n, i, j) / dj;
+            for k in j + 1..=i {
+                let v = at(&s, n, i, k) - l * at(&s, n, k, j);
+                if let Some(slot) = s.get_mut(i * n + k) {
+                    *slot = v;
+                }
+                if let Some(slot) = s.get_mut(k * n + i) {
+                    *slot = v;
+                }
             }
         }
         for i in j + 1..n {
-            let ci = column.get(i).copied().unwrap_or(0.0);
-            if ci == 0.0 {
-                continue;
-            }
-            let l = ci / dj;
-            if let (Some(row), Some(col)) = (m.get_mut(i * n + j + 1..=i * n + i), column.get(j + 1..=i)) {
-                for (v, &c) in row.iter_mut().zip(col) {
-                    *v -= l * c;
-                }
-            }
-            if let Some(slot) = m.get_mut(i * n + j) {
+            let l = at(&s, n, i, j) / dj;
+            if let Some(slot) = s.get_mut(i * n + j) {
                 *slot = l;
             }
         }
     }
-    // L z = rhs, then x = D⁻¹ z, then Lᵀ x; a dropped row's unknown is zero and takes no part.
+    // The right-hand side in the pivots' order; L z = b, then x = D⁻¹ z, then Lᵀ x; a dropped row's unknown is zero.
+    let mut x: Vec<f64> = order.iter().map(|&o| rhs.get(o).copied().unwrap_or(0.0)).collect();
+    let kept = |k: usize| d.get(k).is_some_and(|&dk| dk != 0.0);
     for i in 0..n {
-        let z: f64 = (0..i)
-            .filter(|&k| d.get(k).is_some_and(|&dk| dk != 0.0))
-            .map(|k| at(m, n, i, k) * rhs.get(k).copied().unwrap_or(0.0))
-            .sum();
-        if let Some(slot) = rhs.get_mut(i) {
+        let z: f64 = (0..i).filter(|&k| kept(k)).map(|k| at(&s, n, i, k) * x.get(k).copied().unwrap_or(0.0)).sum();
+        if let Some(slot) = x.get_mut(i) {
             *slot -= z;
         }
     }
-    for (x, &dk) in rhs.iter_mut().zip(&d) {
-        *x = if dk != 0.0 { *x / dk } else { 0.0 };
+    for (xi, &dk) in x.iter_mut().zip(&d) {
+        *xi = if dk != 0.0 { *xi / dk } else { 0.0 };
     }
     for i in (0..n).rev() {
-        if d.get(i).is_none_or(|&di| di == 0.0) {
+        if !kept(i) {
             continue;
         }
-        let known: f64 = (i + 1..n).map(|k| at(m, n, k, i) * rhs.get(k).copied().unwrap_or(0.0)).sum();
-        if let Some(slot) = rhs.get_mut(i) {
+        let known: f64 = (i + 1..n).map(|k| at(&s, n, k, i) * x.get(k).copied().unwrap_or(0.0)).sum();
+        if let Some(slot) = x.get_mut(i) {
             *slot -= known;
         }
     }
-    least_norm(m, rhs, &d, n);
+    least_norm(&s, &mut x, &d, n);
+    for (&o, &xi) in order.iter().zip(&x) {
+        if let Some(slot) = rhs.get_mut(o) {
+            *slot = xi;
+        }
+    }
     true
+}
+
+/// Swaps rows and columns `a` and `b` of a full symmetric `n × n` matrix (row-major); in the columns already
+/// factorised it swaps the two rows of `L`, as the permutation does.
+fn swap_symmetric(s: &mut [f64], n: usize, a: usize, b: usize) {
+    for k in 0..n {
+        let (ia, ib) = (a * n + k, b * n + k);
+        if let (Some(&va), Some(&vb)) = (s.get(ia), s.get(ib)) {
+            if let Some(slot) = s.get_mut(ia) {
+                *slot = vb;
+            }
+            if let Some(slot) = s.get_mut(ib) {
+                *slot = va;
+            }
+        }
+    }
+    for k in 0..n {
+        let (ia, ib) = (k * n + a, k * n + b);
+        if let (Some(&va), Some(&vb)) = (s.get(ia), s.get(ib)) {
+            if let Some(slot) = s.get_mut(ia) {
+                *slot = vb;
+            }
+            if let Some(slot) = s.get_mut(ib) {
+                *slot = va;
+            }
+        }
+    }
 }
 
 /// Takes from `x` (a solution of the factorised system, its dropped rows' unknowns zero) its part along the null
