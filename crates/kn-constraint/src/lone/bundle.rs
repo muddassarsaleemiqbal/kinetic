@@ -39,7 +39,7 @@ pub(crate) struct Point {
     /// nothing moves), ...
     pub(crate) mass: [Wide; 3],
     /// ... how far the bodies' free motion over the substep moves the point along the row beyond what their end
-    /// velocities give, `J ε` ([`BodyMass::drift`]), ...
+    /// velocities give, its rotation taken whole ([`BodyMass::anchor_drift`]), ...
     pub(crate) drift: [Wide; 3],
     /// ... and accumulated impulse.
     pub(crate) lambda: [Wide; 3],
@@ -225,7 +225,7 @@ impl Bundle {
     /// Sets each point's anchors, start separation and drifts from the bodies' poses and free motion at the
     /// substep's start, keeping the masses and the impulses.
     pub(crate) fn refresh(&mut self, lanes: &Lanes, mass: &[BodyMass], points: &[ContactPoint], h: f64) {
-        let mut drifts = [[DVec3::ZERO; LANES]; 4];
+        let mut drifts = [[DVec3::ZERO; LANES]; MAX_POINTS];
         let mut anchors = [[[DVec3::ZERO; LANES]; 2]; MAX_POINTS];
         let mut s0 = [[0.0; LANES]; MAX_POINTS];
         let normals = self.n.lanes();
@@ -233,32 +233,24 @@ impl Bundle {
             let (a, b, still, found) = self.lane(lanes, lane, points);
             let (pa, ma) = side(a, still, mass);
             let (pb, mb) = side(b, still, mass);
-            let zero = (DVec3::ZERO, DVec3::ZERO);
-            let (da, dta) = ma.map_or(zero, |m| m.drift(h));
-            let (db, dtb) = mb.map_or(zero, |m| m.drift(h));
-            for (slot, v) in drifts.iter_mut().zip([da, dta, db, dtb]) {
-                if let Some(x) = slot.get_mut(lane) {
-                    *x = v;
-                }
-            }
-            for ((r, s), p) in anchors.iter_mut().zip(&mut s0).zip(found) {
+            for (((r, s), d), p) in anchors.iter_mut().zip(&mut s0).zip(&mut drifts).zip(found) {
                 let (ra, rb) = (pa.rotation * p.local_a, pb.rotation * p.local_b);
+                let drift = |m: Option<&BodyMass>, r: DVec3| m.map_or(DVec3::ZERO, |m| m.anchor_drift(r, h));
                 let [ras, rbs] = r;
-                if let (Some(x), Some(y), Some(z)) = (ras.get_mut(lane), rbs.get_mut(lane), s.get_mut(lane)) {
+                if let (Some(x), Some(y), Some(z), Some(e)) =
+                    (ras.get_mut(lane), rbs.get_mut(lane), s.get_mut(lane), d.get_mut(lane))
+                {
                     (*x, *y, *z) = (ra, rb, (pb.position + rb - pa.position - ra).dot(n));
+                    *e = drift(mb, rb) - drift(ma, ra);
                 }
             }
         }
         let frame = self.frame();
-        let [ea, eta, eb, etb] = drifts.map(|d| frame.to(WVec::new(d)));
         let used = self.used();
-        for ((q, [ra, rb]), s) in self.points.iter_mut().zip(anchors).zip(s0).take(used) {
+        for (((q, [ra, rb]), s), d) in self.points.iter_mut().zip(anchors).zip(s0).zip(drifts).take(used) {
             (q.ra, q.rb, q.s0) = (frame.to(WVec::new(ra)), frame.to(WVec::new(rb)), Wide::new(s));
-            let drift = |axes: (usize, usize, usize)| {
-                let (a, b, j) = (Arm::new(&q.ra, axes), Arm::new(&q.rb, axes), axes.0);
-                (part(&eb, j) - part(&ea, j)) + b.dot(&etb) - a.dot(&eta)
-            };
-            q.drift = [drift(AXES[0]), drift(AXES[1]), drift(AXES[2])];
+            let d = frame.to(WVec::new(d));
+            q.drift = [d.x, d.y, d.z];
         }
     }
 

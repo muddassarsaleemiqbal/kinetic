@@ -155,6 +155,24 @@ impl BodyMass {
         self.frozen.load(Ordering::Relaxed)
     }
 
+    /// How far the free motion over `h` takes a point at offset `r` from the centre (world axes, at the substep's
+    /// start) beyond `h` times its end velocity `v + ω × r`: `(Δx − h v) + (R(Δθ) r − r) − h ω × r`, the rotation
+    /// taken whole by Rodrigues' formula (Goldstein, *Classical Mechanics*, 3rd ed., section 4.7). Its first-order
+    /// part is `(Δθ − h ω) × r`; the rest, `½ Δθ × (Δθ × r)` to second order, is the point's swing round the
+    /// centre, which a row on `h J v` alone takes as straight-line motion.
+    pub(crate) fn anchor_drift(&self, r: DVec3, h: f64) -> DVec3 {
+        let (dx, dth) = (self.dx.get(), self.dth.get());
+        let angle = dth.length();
+        let turned = if angle > 0.0 {
+            let k = dth / angle;
+            let (sin, cos) = kn_math::det::sin_cos(angle);
+            r * cos + k.cross(r) * sin + k * (k.dot(r) * (1.0 - cos))
+        } else {
+            r
+        };
+        (dx - self.v_free.get() * h) + (turned - r) - self.w_free.get().cross(r) * h
+    }
+
     /// The displacement and turn over the substep with the velocities `v` and `w` at its end: the free motion's,
     /// plus `h` times what the contacts changed.
     pub(crate) fn displacement(&self, v: DVec3, w: DVec3, h: f64) -> (DVec3, DVec3) {

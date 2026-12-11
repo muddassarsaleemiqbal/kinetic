@@ -642,3 +642,52 @@ fn a_box_on_a_gentle_incline_holds_still() {
     let crept = (w.pose(body).unwrap().position - start).length();
     assert!(crept < 1e-3, "moved {crept} m in 2.5 s");
 }
+
+/// Issue #60: a steel member (240 × 80 × 80 mm, 12.06 kg) knocked off scene G's collapse falls at 17 m/s spinning
+/// at 103 rad/s and strikes the ground. A strike cannot add energy: its kinetic plus potential energy, 2,108 J
+/// before, may only fall. Each contact row predicted its anchor's motion over the substep as `h J v` plus the free
+/// motion's drift to first order in the rotation, which leaves out the anchor's swing round the centre,
+/// `½ Δθ × (Δθ × r)`; spun up by the strike to 0.9 rad a substep, the rows pushed against motion the corners would
+/// not make, spun the member up further and left it at 441 rad/s with 6.4 kJ. Taken whole, the strike leaves it at
+/// most at its start energy (tolerance 1 J). At 12 or more substeps a step the old rows held too.
+#[test]
+fn a_spinning_member_striking_the_ground_gains_no_energy() {
+    let mut w = World::default();
+    ground(&mut w);
+    let rot = kn_math::DQuat::from_xyzw(
+        -0.555_049_402_814_801_3,
+        -0.318_805_810_224_496_9,
+        0.513_210_283_856_135_1,
+        -0.571_750_138_037_884_4,
+    );
+    let size = DVec3::new(0.24, 0.08, 0.08);
+    let mut desc = BodyDesc::dynamic(
+        Shape::cuboid(size),
+        Material::STEEL,
+        Pose {
+            position: DVec3::new(0.643_740_133_823_503, 0.611_681_423_761_308_9, -6.301_593_324_902_13),
+            rotation: rot,
+        },
+    );
+    desc.velocity = DVec3::new(2.440_549_956_538_762_3, -16.763_002_270_787_734, -0.896_648_059_973_528_3);
+    desc.angular_velocity = DVec3::new(-49.656_992_006_072_54, 55.202_238_500_984_855, -71.890_844_599_109_95);
+    let body = w.add_body(&desc).unwrap();
+    let m = Material::STEEL.density.value() * size.x * size.y * size.z;
+    let inertia = DVec3::new(
+        m * (size.y * size.y + size.z * size.z) / 12.0,
+        m * (size.x * size.x + size.z * size.z) / 12.0,
+        m * (size.x * size.x + size.y * size.y) / 12.0,
+    );
+    let energy = |v: DVec3, w_body: DVec3, y: f64| {
+        0.5 * m * v.length_squared() + 0.5 * (inertia * w_body * w_body).element_sum() + m * 9.806_65 * y
+    };
+    let before = energy(desc.velocity, rot.inverse() * desc.angular_velocity, desc.pose.position.y);
+    let mut most = before;
+    for _ in 0..15 {
+        w.step();
+        let p = w.pose(body).unwrap();
+        let (v, om) = w.velocity(body).unwrap();
+        most = most.max(energy(v, p.rotation.inverse() * om, p.position.y));
+    }
+    assert!(most <= before + 1.0, "{before:.1} J before the strike, {most:.1} J after");
+}
