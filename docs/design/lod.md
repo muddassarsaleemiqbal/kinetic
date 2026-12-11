@@ -414,7 +414,14 @@ These six engineering decisions have clear architectural winners and are **decid
    `DeformCage`s:** *Decided.* Saves `~140 MB` per distant 100,000-part vehicle (keeping peak RAM well under `6 GB`)
    while losing zero state or dents on return.
 
-### 8.3 Open questions for the owner (genuine gameplay & world-feel decisions)
+### 8.3 Questions on world feel (decided as recommended 2026-12-11; the owner may override)
+
+These four are mostly performance policy, so they are taken as recommended rather than added to the owner's queue:
+(1) up to 24 full-detail vehicles are guaranteed within 120 m, scaling up to 100 light ones inside the work budget;
+(2) the player's unattended machines far away drop to LOD2, still conserving fuel and power and waking on a fault,
+with an opt-in "keep full detail" pin for at most 4 machines; (3) all ambient traffic keeps fully persistent seeded
+schedules (about 1.3 MB in a save); (4) at most 4 remote camera feeds are live at once. The original questions follow.
+
 
 These four questions do not block the technical architecture (they are clean configuration knobs in `kn-lod-manager`),
 but they directly shape how the alive world feels and how much of the M4's `8 ms` budget goes to near vs wide detail
