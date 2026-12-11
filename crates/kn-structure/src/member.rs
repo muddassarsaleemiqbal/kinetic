@@ -140,6 +140,25 @@ impl Section {
         [MetersToFourth::new(iy), MetersToFourth::new(iz)]
     }
 
+    /// The torsion constant `J`, with which a length `L` twists by `T L / (G J)`: the polar moment for round
+    /// sections; for a rectangle of long side `a` and short side `b`, `a b³ (1/3 − 0.21 (b/a)(1 − b⁴ / (12 a⁴)))`
+    /// (Roark's *Formulas for Stress and Strain*, 7th ed., table 10.7 case 4, with its half-sides doubled).
+    #[must_use]
+    pub fn torsion_constant(&self) -> MetersToFourth {
+        let [iy, iz] = self.second_moments().map(MetersToFourth::value);
+        MetersToFourth::new(match *self {
+            Self::Rectangle { y, z } => {
+                let (long, short) = (y.value().max(z.value()), y.value().min(z.value()));
+                if long <= 0.0 {
+                    return MetersToFourth::new(0.0);
+                }
+                let ratio = short / long;
+                long * short * short * short * (1.0 / 3.0 - 0.21 * ratio * (1.0 - ratio * ratio * ratio * ratio / 12.0))
+            }
+            Self::Round { .. } | Self::Tube { .. } => iy + iz,
+        })
+    }
+
     /// The stresses from a joint load, judged against `material`.
     #[must_use]
     pub fn stress(&self, load: &JointLoad, material: &Material) -> Stress {

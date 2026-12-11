@@ -1,9 +1,12 @@
 //! Structural members (plan, section 19.2: solvers, physics): a member's [`Section`] and material ([`Member`]),
 //! the load a joint transmits ([`JointLoad`]) and the [`Stress`]es it causes, from which a member yields and
-//! breaks at its material's real strengths. The world decides when a stressed joint breaks (`kn-physics`).
+//! breaks at its material's real strengths, and a rigid group's welds as a [`Frame`] whose members' loads are
+//! solved together. The world decides when a stressed joint breaks (`kn-physics`).
 //!
-//! It depends only on `kn-units`, `kn-math` and `kn-body` (for materials). No Bevy.
+//! It depends only on `kn-units`, `kn-math`, `kn-body` (for materials) and `kn-sparse` (the frame's solve). No Bevy.
 
+mod frame;
 mod member;
 
+pub use frame::{Beam, Frame, Load, Node, Relief};
 pub use member::{JointLoad, Member, Section, Stress};

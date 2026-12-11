@@ -1,0 +1,122 @@
+use kn_body::Material;
+use kn_math::DVec3;
+use kn_units::{KilogramMetersSquared, Kilograms, Meters};
+
+use super::{Beam, Frame, Load, Node};
+use crate::{Member, Section};
+
+const G: f64 = 9.806_65;
+/// A 0.1 m steel cube: 7.85 kg, its own inertia `m s² / 6`.
+const MASS: f64 = 7.85;
+const PITCH: f64 = 0.1;
+
+/// `n` as a float.
+fn real(n: usize) -> f64 {
+    f64::from(u32::try_from(n).unwrap())
+}
+
+fn part(at: DVec3) -> Node {
+    let i = KilogramMetersSquared::new(MASS * PITCH * PITCH / 6.0);
+    Node { at, mass: Kilograms::new(MASS), inertia: [i; 3] }
+}
+
+fn weld(a: usize, b: usize) -> Beam {
+    let side = Meters::new(0.06);
+    Beam { a, b, member: Member { section: Section::Rectangle { y: side, z: side }, material: Material::STEEL } }
+}
+
+fn solve(frame: &Frame, loads: &[Load], g: DVec3) -> Vec<crate::JointLoad> {
+    let (mut rhs, mut y) = (Vec::new(), Vec::new());
+    let (out, relief) = frame.member_loads(loads, (DVec3::ZERO, g), (&mut rhs, &mut y));
+    assert!(relief.accel.length() < 1e-9 && relief.alpha.length() < 1e-9 || loads.len() == 1, "{relief:?}");
+    out
+}
+
+/// A cantilever of `n` welded cubes held at its first: the root weld carries the weight of the parts beyond it and
+/// their moment about it, `M = w L² / 2` with `w = m g / p` and `L = (n − 1) p` (Gere & Goodno, *Mechanics of
+/// Materials*, 8th ed., example 4-3, its load lumped at the parts).
+#[test]
+fn a_cantilevers_root_weld_carries_w_l_squared_over_two() {
+    let n: usize = 12;
+    let nodes: Vec<Node> = (0..n).map(|i| part(DVec3::X * PITCH * real(i))).collect();
+    let beams: Vec<Beam> = (1..n).map(|i| weld(i - 1, i)).collect();
+    let frame = Frame::new(nodes, &beams).unwrap();
+    let weight = real(n) * MASS * G;
+    let moment: f64 = (0..n).map(|i| MASS * G * PITCH * real(i)).sum();
+    let support = Load { node: 0, force: DVec3::Y * weight, moment: DVec3::Z * moment };
+    let loads = solve(&frame, &[support], DVec3::NEG_Y * G);
+    let (w, l) = (MASS * G / PITCH, PITCH * real(n - 1));
+    let root = loads[0];
+    assert!((root.moment.z.abs() - w * l * l / 2.0).abs() < 1e-6 * w * l * l, "{root:?} against {}", w * l * l / 2.0);
+    assert!((root.force.y.abs() - MASS * G * real(n - 1)).abs() < 1e-6 * weight, "{root:?}");
+    // And the last weld carries the last part alone, half a pitch out.
+    let last = loads[n - 2];
+    assert!((last.moment.z.abs() - MASS * G * PITCH / 2.0).abs() < 1e-6, "{last:?}");
+}
+
+/// A free row of `n` cubes pulled along its length by `F` at its last: it accelerates at `F / (n m)` and the weld
+/// after part `k − 1` pulls the `k` parts before it, `F k / n` (Newton's second law for the parts on one side).
+#[test]
+fn a_pulled_free_row_shares_its_pull_by_the_mass_behind_each_weld() {
+    let n: usize = 10;
+    let nodes: Vec<Node> = (0..n).map(|i| part(DVec3::X * PITCH * real(i))).collect();
+    let beams: Vec<Beam> = (1..n).map(|i| weld(i - 1, i)).collect();
+    let frame = Frame::new(nodes, &beams).unwrap();
+    let pull = 1000.0;
+    let (mut rhs, mut y) = (Vec::new(), Vec::new());
+    let loads = [Load { node: n - 1, force: DVec3::X * pull, moment: DVec3::ZERO }];
+    let (out, relief) = frame.member_loads(&loads, (DVec3::ZERO, DVec3::ZERO), (&mut rhs, &mut y));
+    assert!((relief.accel.x - pull / (real(n) * MASS)).abs() < 1e-9, "{relief:?}");
+    for (k, load) in out.iter().enumerate() {
+        let behind = real(k + 1);
+        assert!((load.force.x.abs() - pull * behind / real(n)).abs() < 1e-6 * pull, "weld {k}: {load:?}");
+    }
+}
+
+/// A ladder of two equal rails, its rungs' middles held and loaded: the welds close a loop, so how the load splits is
+/// statically indeterminate, and by the frame's symmetry each rail carries half the shear. A spanning tree of the
+/// welds put it all through one rail.
+#[test]
+fn two_equal_rails_share_a_load_through_their_loop() {
+    let (k, rung): (usize, usize) = (10, 4);
+    let mut nodes = Vec::new();
+    let mut beams = Vec::new();
+    let rail = |nodes: &mut Vec<Node>, beams: &mut Vec<Beam>, z: f64| -> Vec<usize> {
+        let start = nodes.len();
+        for i in 0..=k {
+            nodes.push(part(DVec3::new(PITCH * real(i), 0.0, z)));
+            if i > 0 {
+                beams.push(weld(nodes.len() - 2, nodes.len() - 1));
+            }
+        }
+        (start..nodes.len()).collect()
+    };
+    let a = rail(&mut nodes, &mut beams, 0.0);
+    let b = rail(&mut nodes, &mut beams, PITCH * real(rung));
+    // A rung at each end: parts between the rails, the middle one at index `middle`.
+    let mut middles = Vec::new();
+    for (&ea, &eb, x) in [(&a[0], &b[0], 0.0), (&a[k], &b[k], PITCH * real(k))] {
+        let mut prev = ea;
+        for j in 1..rung {
+            nodes.push(part(DVec3::new(x, 0.0, PITCH * real(j))));
+            beams.push(weld(prev, nodes.len() - 1));
+            prev = nodes.len() - 1;
+            if j == rung / 2 {
+                middles.push(prev);
+            }
+        }
+        beams.push(weld(prev, eb));
+    }
+    let frame = Frame::new(nodes, &beams).unwrap();
+    let p = 5000.0;
+    let l = PITCH * real(k);
+    let loads = [
+        Load { node: middles[0], force: DVec3::Y * p, moment: DVec3::Z * p * l },
+        Load { node: middles[1], force: DVec3::NEG_Y * p, moment: DVec3::ZERO },
+    ];
+    let out = solve(&frame, &loads, DVec3::ZERO);
+    for (rail, first) in [("a", 0), ("b", k)] {
+        let shear = out[first + 3].shear().value();
+        assert!((shear - p / 2.0).abs() < 1e-6 * p, "rail {rail}: shear {shear} N against {}", p / 2.0);
+    }
+}

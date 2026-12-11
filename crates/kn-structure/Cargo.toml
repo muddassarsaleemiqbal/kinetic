@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 kn-body.workspace = true
+kn-sparse.workspace = true
 kn-math.workspace = true
 kn-units.workspace = true
 
