@@ -3,16 +3,20 @@
 //! A mast of 20 steel boxes (0.4 m square, 1 m tall) carries, at each of its 20 levels, four cantilever arms of 24
 //! members (0.25 m long, 80 mm square), every joint a weld that holds a member: the mast's welds 0.4 m square, the
 //! arms' 50 mm square, steel (ultimate 400 MPa), breaking where the solver's own joint load passes it by von Mises'
-//! criterion (`kn-structure`). From each arm's tip hangs a bucket on a rope, [`ROPE`] long, filling with water from
-//! 1 s at its own seeded rate (50 to 250 N/s), so welds start to fail near the arms' roots within seconds and the
-//! falling arms strike those below. A bucket that reaches the ground rests on it and no longer pulls its tip. (The
-//! pull once grew without end, pressing each fallen tip into the ground with up to 5.8 kN, fifty times its arm
-//! piece's weight: the pile under it never came to rest, `docs/decisions.md`, §25.) The world steps at 60 Hz with four
-//! substeps. Scale `k` sets `k` masts side by side.
+//! criterion (`kn-structure`). From each arm's tip hangs a steel bucket on a 12 mm wire rope ([`ROPE`] long, clear of
+//! the arm a level below), into which concrete is poured from 1 s at the arm's own seeded rate (50 to 250 N/s) until
+//! it is full: welds start to fail near the arms' roots within seconds, and the falling arms, buckets and all, strike
+//! those below. A bucket that reaches the ground rests on it and its rope goes slack. (The load was once a force on
+//! each tip growing for good, and then one cut off below a height: neither a real load, and the first pressed a
+//! fallen tip into the ground with up to 5.8 kN; `docs/decisions.md`, §25 and §26.) The world steps at 60 Hz with
+//! four substeps. Scale `k` sets `k` masts side by side.
 
 use kn_math::DVec3;
-use kn_physics::{BodyDesc, BodyId, JointDesc, JointKind, Material, Member, Pose, Section, Shape, World};
-use kn_units::Meters;
+use kn_physics::{
+    Anchor, BodyDesc, BodyId, JointDesc, JointKind, MassProperties, Material, Member, Pose, RopeDesc, Section, Shape,
+    World,
+};
+use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters, Newtons, Seconds};
 
 use crate::Stage;
 use crate::composite::{Composite, Part};
@@ -27,14 +31,62 @@ const MEMBERS: u32 = 24;
 const PITCH: f64 = 0.25;
 const DEPTH: f64 = 0.08;
 const WELD: f64 = 0.05;
-/// The rope and bucket below each tip, m: the bucket rests on the ground once its tip is lower than this.
-const ROPE: f64 = 1.0;
+/// The rope from each tip to its bucket's top, m, and the bucket's width and height: its bottom hangs 0.1 m clear of
+/// the arm a level (1 m) below.
+const ROPE: f64 = 0.25;
+const BUCKET: [f64; 2] = [0.4, 0.6];
+/// The empty bucket: its sides and bottom of 4 mm steel sheet, kg.
+const EMPTY: f64 = (BUCKET[0] * BUCKET[0] + 4.0 * BUCKET[0] * BUCKET[1]) * 0.004 * 7850.0;
+/// Fresh concrete, kg/m³ (normal-weight concrete, EN 206: about 2,400).
+const CONCRETE: f64 = 2400.0;
+/// A 12 mm wire rope's `E A`: about 58 % of its circle steel at a rope modulus of about 100 GPa (Feyrer, *Wire
+/// Ropes*, 2nd ed., 2015), N.
+const ROPE_EA: f64 = 0.58 * core::f64::consts::PI * 0.006 * 0.006 * 1.0e11;
 
-/// The structure as a part: each arm's tip and how fast its load grows (N/s).
+/// The structure as a part: each bucket and how fast concrete is poured into it (N/s of its weight).
 struct Collapse {
-    tips: Vec<(BodyId, f64)>,
+    buckets: Vec<(BodyId, f64)>,
     welds: Vec<kn_physics::JointId>,
     members: usize,
+}
+
+/// A bucket's mass properties holding `fill` kg of concrete: the inertia of a solid of its outline and mass (its
+/// centre of mass's rise as it fills, under a third of its height, is not followed).
+fn bucket_mass(fill: f64) -> MassProperties {
+    let m = EMPTY + fill;
+    let [w, h] = BUCKET;
+    let side = m * (w * w + h * h) / 12.0;
+    MassProperties {
+        mass: Kilograms::new(m),
+        inertia: [
+            KilogramMetersSquared::new(side),
+            KilogramMetersSquared::new(m * 2.0 * w * w / 12.0),
+            KilogramMetersSquared::new(side),
+        ],
+        volume: CubicMeters::new(w * w * h),
+    }
+}
+
+/// A bucket hung from arm tip `tip` (its free end at world `end`) on its rope, poured at `rate` N/s.
+fn hang(world: &mut World, tip: BodyId, end: DVec3, rate: f64, out: &mut Collapse) -> Option<()> {
+    let [w, h] = BUCKET;
+    let centre = end - DVec3::Y * (ROPE + h / 2.0);
+    let desc = BodyDesc::dynamic(cuboid(w, h, w), Material::STEEL, Pose::at(centre)).with_mass(bucket_mass(0.0));
+    let bucket = world.add_body(&desc).ok()?;
+    let local = world.pose(tip)?.inverse().transform_point(end);
+    let g = world.settings().g().value();
+    let rope = RopeDesc {
+        start: (tip, Anchor::Point(local)),
+        sheaves: Vec::new(),
+        end: (bucket, DVec3::Y * (h / 2.0)),
+        diameter: Meters::new(0.012),
+        stiffness: Newtons::new(ROPE_EA),
+        retardation: Seconds::new(0.0),
+        tension: Newtons::new(EMPTY * g),
+    };
+    world.add_rope(&rope).ok()?;
+    out.buckets.push((bucket, rate));
+    Some(())
 }
 
 /// A weld at world point `at` between two bodies, holding a square member of side `side`, its long axis `axis`.
@@ -86,7 +138,8 @@ fn mast(world: &mut World, rng: &mut Rng, x: f64, out: &mut Collapse) -> Option<
                 out.members += 1;
                 prev = member;
             }
-            out.tips.push((prev, rng.range(50.0, 250.0)));
+            let end = root + dir * (PITCH * f64::from(MEMBERS) - 0.01);
+            hang(world, prev, end, rng.range(50.0, 250.0), out)?;
         }
     }
     Some(())
@@ -94,13 +147,18 @@ fn mast(world: &mut World, rng: &mut Rng, x: f64, out: &mut Collapse) -> Option<
 
 impl Part for Collapse {
     fn control(&mut self, stage: &mut Stage, t: f64, _: u64) -> bool {
-        let grow = kn_math::det::max(t - 1.0, 0.0);
-        if grow <= 0.0 {
+        let pouring = kn_math::det::max(t - 1.0, 0.0);
+        if pouring <= 0.0 {
             return false;
         }
-        for &(tip, rate) in &self.tips {
-            if let Some(p) = stage.world.pose(tip).filter(|p| p.position.y > ROPE) {
-                stage.world.apply_force(tip, DVec3::new(0.0, -rate * grow, 0.0), p.position);
+        let g = stage.world.settings().g().value();
+        let [w, h] = BUCKET;
+        let full = CONCRETE * w * w * h;
+        for &(bucket, rate) in &self.buckets {
+            // Poured until full: a full bucket's mass is left alone.
+            let before = rate / g * (pouring - stage.dt);
+            if before < full {
+                stage.world.set_mass(bucket, bucket_mass(kn_math::det::min(rate / g * pouring, full)));
             }
         }
         false
@@ -127,7 +185,7 @@ pub fn scene(k: u32, seed: u64) -> Composite {
         Pose::at(DVec3::new(0.0, -0.5, 0.0)),
     ));
     let mut rng = Rng::new(seed ^ 0x6060);
-    let mut part = Collapse { tips: Vec::new(), welds: Vec::new(), members: 0 };
+    let mut part = Collapse { buckets: Vec::new(), welds: Vec::new(), members: 0 };
     for n in 0..k.max(1) {
         // A missing mast leaves the scene smaller; the bench reports its size.
         let _ = mast(&mut world, &mut rng, f64::from(n) * 16.0, &mut part);
