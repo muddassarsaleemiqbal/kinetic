@@ -17,6 +17,11 @@ use super::{Network, PortLine};
 use crate::Scalar;
 use crate::element::{Ctx, Element, Handle, PortDrive, PortKind, PortMotion};
 
+/// Ports whose lines one task solves at least: a line's solve walks its terminals' paths to the root of the
+/// elimination tree, a third of a microsecond each (scene E's 46 in 16 µs), so a few dozen cost less than handing
+/// them to other threads: split finer, scene E's network step took 0.54 ms rather than 0.49.
+const NUDGES_PER_TASK: usize = 64;
+
 /// A port's state between its nudge and its line.
 struct Nudged<S: Scalar> {
     element: usize,
@@ -90,7 +95,7 @@ impl<S: Scalar> Network<S> {
             }
         }
         let components = &self.components;
-        nudged.par_iter_mut().for_each_init(
+        nudged.par_iter_mut().with_min_len(NUDGES_PER_TASK).for_each_init(
             || (Vec::new(), Vec::new()),
             |(y, rows), n| {
                 n.at.clone_from(&n.rhs);
