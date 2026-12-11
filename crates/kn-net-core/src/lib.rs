@@ -21,6 +21,6 @@ mod element;
 mod network;
 pub mod stamp;
 
-pub use element::{Ctx, Domain, Element, Handle, Node, PortDrive, PortKind, PortMotion};
+pub use element::{Ctx, Domain, Element, Handle, Limit, Node, PortDrive, PortKind, PortMotion};
 pub use kn_sparse::{Scalar, SolveError};
 pub use network::{Network, Report, Settings};

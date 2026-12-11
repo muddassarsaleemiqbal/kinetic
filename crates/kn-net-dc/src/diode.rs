@@ -6,7 +6,7 @@
 use kn_units::{Amps, Volts};
 
 use kn_net_core::stamp::{at, between};
-use kn_net_core::{Ctx, Element, Node};
+use kn_net_core::{Ctx, Element, Limit, Node};
 
 /// The thermal voltage at 300 K, `k T / q`, V (CODATA 2018 constants).
 const THERMAL: f64 = 1.380_649e-23 * 300.0 / 1.602_176_634e-19;
@@ -117,8 +117,8 @@ impl Element<f64> for Diode {
         true
     }
 
-    fn limit_damps(&self) -> bool {
-        true
+    fn limiting(&self) -> Limit {
+        Limit::Junction
     }
 
     fn limit(&self, prev: &[f64], v: &mut [f64]) {

@@ -137,6 +137,20 @@ pub enum PortDrive {
     },
 }
 
+/// How an element limits its Newton steps ([`Element::limit`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limit {
+    /// It does not: the default.
+    None,
+    /// It limits, and the network's line search still guards the step: a valve's knee.
+    Knee,
+    /// Its limit is a junction's own damping, as SPICE's is: a Newton step it limited is taken whole, with no line
+    /// search (for the first iterations). The residual at the unlimited potentials reads the exponential where the
+    /// junction was not let go, so a line search on it backed a lamp's rectifier off to a thirty-second of each step
+    /// and took ten iterations a switching.
+    Junction,
+}
+
 /// A network element.
 pub trait Element<S: Scalar>: Any + Send + Sync {
     /// The nodes it connects, in its own terminal order.
@@ -154,18 +168,17 @@ pub trait Element<S: Scalar>: Any + Send + Sync {
     /// Moves the terminal potentials `v` a nonlinear element is linearised at, given those it was last linearised
     /// at, `prev`: a junction's exponential limits its own step, as SPICE does (Nagel, *SPICE2*, UCB/ERL M520,
     /// 1975, section 4.4), since the network's line search can only shorten the whole step at once. The residual
-    /// the line search reads is the true one. The default leaves them.
+    /// the line search reads is the true one. The default leaves them. An element that limits says how in
+    /// [`Element::limiting`]; one that says [`Limit::None`] is never asked.
     fn limit(&self, prev: &[S], v: &mut [S]) {
         let _ = (prev, v);
     }
 
-    /// Whether its [`Element::limit`] is a junction's own damping, as SPICE's is: a Newton step it limited is then
-    /// taken whole, with no line search. The residual at the unlimited potentials reads the exponential where the
-    /// junction was not let go, so a line search on it backed a lamp's rectifier off to a thirty-second of each
-    /// step and took ten iterations a switching. A limit made to work with the line search (a valve's knee) says
-    /// no, the default.
-    fn limit_damps(&self) -> bool {
-        false
+    /// How its [`Element::limit`] limits a Newton step, if it does. The network asks only elements that limit, so
+    /// the rest (a hydraulic rig's hoses and oil volumes) skip the limit's bookkeeping at every stamp: a ninth of
+    /// scene E's network step.
+    fn limiting(&self) -> Limit {
+        Limit::None
     }
 
     /// Advances its stored state to the end of the step, at the step's final potentials.

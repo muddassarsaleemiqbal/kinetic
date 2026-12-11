@@ -18,7 +18,7 @@ use kn_units::{CubicMetersPerSecond, Pascals, SquareMeters};
 use super::Fluid;
 use super::orifice::orifice_flow;
 use kn_net_core::stamp::{add, at, between};
-use kn_net_core::{Ctx, Element, Node};
+use kn_net_core::{Ctx, Element, Limit, Node};
 
 /// The opening knee's width, Pa.
 const KNEE: f64 = 2e4;
@@ -124,6 +124,10 @@ impl Element<f64> for Counterbalance {
 
     fn nonlinear(&self) -> bool {
         true
+    }
+
+    fn limiting(&self) -> Limit {
+        Limit::Knee
     }
 
     /// Each linearisation may cross the band where both paths are shut (the check below its cracking, the poppet's

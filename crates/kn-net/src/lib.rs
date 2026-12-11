@@ -12,7 +12,8 @@
 
 pub use kn_net_ac as ac;
 pub use kn_net_core::{
-    Ctx, Domain, Element, Handle, Network, Node, PortDrive, PortKind, PortMotion, Report, Scalar, Settings, SolveError,
+    Ctx, Domain, Element, Handle, Limit, Network, Node, PortDrive, PortKind, PortMotion, Report, Scalar, Settings,
+    SolveError,
 };
 pub use kn_net_dc as dc;
 pub use kn_net_fluid as fluid;
