@@ -9,7 +9,7 @@ this hub:
 | Document | Scope | Key model chosen |
 | --- | --- | --- |
 | **[`tyres.md`](tyres.md)** | Pneumatic tyres across all 8 catalogue classes (`kn-tyre`) | Anisotropic parabolic brush model (Pacejka; Svendenius; Gim), 3-node thermal network, ideal-gas spring + Rhyne stiffness + puncture/unseating/ballast, tandem-cam multi-sample enveloping, ETRTO/ISO/TRA sizing, Wong rigid/elastic soft-ground seam |
-| **[`tracks.md`](tracks.md)** | Steel & rubber crawler tracks (`kn-track`) | Hybrid discretised-shoe & running-gear model (real sprocket/idler/roller/frame bodies, NTVPM non-uniform road-wheel pressure, Dahl–Janosi–Wong grouser shear, Steiling/Wong skid steering, catenary grease-adjuster recoil & flange-climb de-tracking) |
+| **[`tracks.md`](tracks.md)** | Steel & rubber crawler tracks (`kn-track`) | Real links on rollers at full detail (the signed fidelity contract), with a hybrid discretised-shoe belt as the LOD tier (real sprocket/idler/frame bodies, NTVPM non-uniform road-wheel pressure, Dahl–Janosi–Wong grouser shear, Steiling/Wong skid steering, catenary grease-adjuster recoil & flange-climb de-tracking) |
 | **[`rail.md`](rail.md)** | Wheel–rail contact, couplers & track network (`kn-rail`, `kn-rail-network`) | Precomputed 1D S1002/conical contact LUT with two-point flange contact, Hertzian ellipse, Polach (1999/2005) creep forces, dry/wet/leaves/sanding adhesion & wheel flats, Nadal flange-climb derailment, UIC/AAR couplers & draft gear, clothoid/switch graph |
 | **[`terrain.md`](terrain.md)** | Shared terrain & soil core (`kn-terrain-*`, Phase 1c) | `PatchQuery` / `PatchSample` / `PatchCommit` seam consumed by `kn-tyre` and `kn-track` |
 
@@ -36,7 +36,7 @@ module-by-module tables live in [`tyres.md` §1](tyres.md#1-audit-of-the-legacy-
     validation references (`theory.rs`).
 - **Drop & replace:**
   - `kn-tyre`: Empirical Magic Formula (`formula.rs`, `forces.rs`) → physical anisotropic brush model; explicit standstill
-    spring + giant `standstill_damping` hack (`transient.rs`) → active-set block-solve stiction; static `Ground` enum &
+    spring + giant `standstill_damping` hack (`transient.rs`) → the series row at every speed (§3.2); static `Ground` enum &
     one-size-fits-all class stiffness (`class.rs`) → `PatchSample` + ETRTO/TRA generator; add missing 3-node thermal ODE.
   - `kn-tracks`: Duplicated soil tables (`soil.rs`, `terrain.rs`) → `kn-terrain-contact` seam; standalone single-body 6×6
     solver (`solve.rs`) → direct `kn-physics` multibody rows; fake upwind station rut advection → persistent fine-patch
@@ -101,22 +101,34 @@ Impulse bounds:        λ_brake ∈ [−τ_max · h, +τ_max · h],     τ_max =
 
 ### 3.2 Tyre, track and rail standstill without creep
 
-Above `v_stick` (`0.15 m/s` for tyres/tracks; `0.20 m/s` for rail), contact forces come from the dynamic brush,
-Dahl–Janosi–Wong, or Polach models with implicit velocity tangents (§4). Below `v_stick`:
+**One series row at every speed, with no hand-off** (pre-validation 2026-12-12). The first version switched from the
+dynamic models to static bounded rows below a `v_stick` (0.15 m/s for tyres and tracks, 0.20 m/s for rail), with
+Cline–Pai sticking anchors on each contact. The prototypes found both wrong:
+- the hand-off adds a force step on stopping (40 % of the holding force with hard static rows, against 20 % with the
+  series row, the rest being the brakes locking, which is physical);
+- rigid sticking anchors on every tyre of one vehicle are **redundant constraints on one rigid body and fight**: the
+  prototype car crept 100 mm/min on 20° (the indeterminacy of `SYNTHESIS.md` #59).
 
-1. **Static friction row handoff:** When the contact patch's tangential slip velocity `|v_t| < v_stick` and wheel hub
-   speed `|v_x| < v_stick`, `kn-couple-traction` emits a pair of orthogonal tangential **bounded velocity rows**
-   (`ExternalRow::Bounded`, `‖λ_t‖ ≤ μ_0 N h`, approximated as a 2-row coupled friction cone or octagonal/box cone
-   rescaled to the exact circle in the active-set pass) directly at the contact patch anchor on the hub/track-frame/
-   wheelset body!
-2. **Smooth continuity across `v_stick`:** Between `0.5 v_stick` and `v_stick`, the dynamic slip state `(u_x, u_y)` (or
-   Dahl `z_i`) is updated directly from the solved static impulse `λ_t / h` so that `F_dyn(u) = λ_t / h` at release —
-   zero force jump when starting on a hill or rolling to a stop!
-3. **Zero-creep position projection (`decisions.md` #7):** While a contact row is sticking (`|λ_t| < μ_0 N h`),
-   `kn-physics`'s existing Cline–Pai sticking-anchor post-stabilisation projects tangential anchor drift back to zero,
-   eliminating the `½ g sin θ h²` curvature creep that makes velocity-only friction solvers crawl down hills!
-4. **Clean island sleeping:** Once velocities drop below `kn-physics`'s sleep threshold, a parked car, excavator, or
-   40-wagon train on a 20°/2% grade sleeps cleanly with **zero CPU cost and `< 0.5 mm` lifetime drift**.
+Instead, every tangential contact is the **series row** of §4.1, at every speed:
+1. **Tyres:** the carcass spring and damper in series with the tread damper `C_sec / V_r`, in the longitudinal,
+   lateral and spin directions (`tyres.md` §2.4). At rest the tread damper is infinite and the row is the carcass
+   spring: compliant, so the load split between axles is unique and nothing fights. The prototype car on 20°, all
+   brakes on, held with **zero creep undisturbed**, and rocked by its occupants for 60 s settled once by 0.6 mm and
+   then drifted about 0.02 mm/min, the same residual as hard static rows.
+2. **Tracks:** the soil's elastic shear spring in series with the shear damper (`tracks.md` §4.2).
+3. **Rail:** Polach creep in series form is a pure damper, `c = G a b C₁₁ / V`, needing no carcass spring; its
+   compliance `γ = V / (h G a b C₁₁)` goes to zero at rest, so the row becomes static friction by itself (`rail.md`).
+
+**What the hold needs, all together:**
+- **coefficients frozen from the last solved state** (a W-method, as `decisions.md` §15 uses): taking `|v|` after the
+  free motion folds `h g sin θ` into the tread damper, and the prototype wheel crept at 0.24 mm/s;
+- **warm start, or an exact wheel block**: the tread and brake rows are coupled through the wheel's small inertia
+  (car mass against wheel inertia at the rim 33 : 1), so cold Gauss-Seidel contracts only 17 % a sweep and the wheel
+  crept 3.8 m in 60 s at 4 + 1 sweeps; warm-started it held; the exact block also converges in transients;
+- **relaxation gated by net tread transport** (`tyres.md` §2.4), not the hub's speed (1.8 mm/min rocked);
+- **sleeping**, once the drive-awake fix exists (`decisions.md` §25: "a drive keeping its island awake", not built),
+  with a sleep test that counts the contact rows' velocities. Sleep removes the forced-awake residual of about 1 mm an
+  hour.
 
 ---
 
@@ -128,25 +140,79 @@ At `Δt = 1/240 s` (`4.167 ms`), explicit force application diverges across all 
 
 | Stiff mechanism | Typical stiffness / damping | Effective inertia | Explicit stability number (`ω_n Δt` or `c Δt / m`) | Required treatment in `kn-couple-traction` |
 | --- | --- | --- | --- | --- |
-| Tyre vertical carcass (truck/OTR) | `K_z = 1.4–1.9 MN/m` (rim `12 MN/m`) | Unsprung wheel `80–250 kg` | `ω_n Δt = 0.5–1.5` (rim `> 3.0`) | **Compliant unilateral row** (`ExternalRow::Compliant`, Catto 2024 `(hertz, ζ)`) |
-| Wheel spin vs longitudinal brush slip | `c_ω = C_κ r_e² / |v_x|` (`~1,200 N·m·s/rad` at `3 m/s`) | Wheel spin `I_w = 1.2 kg·m²` | `c_ω Δt / I_w ≈ 4.2` (diverges immediately!) | **Implicit damping** (`BodyDamping` / `Drive` tangent `-∂(F_x r_e)/∂ω`) |
-| Crawler station unloading on firm soil | `K_z = k_u A ≈ 10–30 MN/m` | Track frame `2,500 kg` | `ω_n Δt = 0.4–1.0` | **Compliant unilateral row** (`ExternalRow::Compliant` from Bekker/rebound tangent) |
+| Tyre vertical carcass (truck/OTR) | `K_z = 1.4–1.9 MN/m` (rim `12 MN/m`) | Unsprung wheel `80–250 kg` | `ω_n Δt = 0.5–1.5` (rim `> 3.0`) | **Compliant unilateral row** (`Rope`-style `(β, γ)` from Rhyne `K_z(p)`; natural frequencies ~11 Hz car, ~12 Hz truck, ~35 Hz rim bottoming, all below the core's 60 Hz soft-contact ceiling) |
+| Wheel spin vs longitudinal brush slip | `c_ω = C_κ r_e² / |v_x|` (`~1,200 N·m·s/rad` at `3 m/s`) | Wheel spin `I_w = 1.2 kg·m²` | `c_ω Δt / I_w ≈ 4.2` here; prototype 9 at 3 m/s, 55 at 0.5 m/s, 277 at 0.1 m/s | **Series friction row** (§4.1), never an applied force |
+| Crawler station unloading on firm soil | `K_z = k_u A ≈ 10–30 MN/m` | Track frame `2,500 kg` | `ω_n Δt = 0.4–1.0` | **Elastoplastic ground row** (`terrain.md` §6.2.2) |
 | Rail Hertzian steel-on-steel normal | `K_n ≈ 1.6 × 10⁹ N/m` | Wheelset `1,500 kg` | `ω_n Δt = 4.3` | **Rigid/stiff unilateral row** (tread + flange contact normals in `kn-constraint`) |
-| Rail Polach creep at low speed (`0.5 m/s`) | `c_creep = G a b C₁₁ / V ≈ 2 × 10⁷ N·s/m` | Wheelset `1,500 kg` | `c Δt / m ≈ 55` (instant explosion!) | **Implicit 6×6 `BodyDamping`** (`−∂F_Polach/∂v_rel`) + static row `< 0.2 m/s` |
+| Rail Polach creep at low speed (`0.5 m/s`) | `c_creep = G a b C₁₁ / V ≈ 2 × 10⁷ N·s/m` | Wheelset `1,500 kg` | `c Δt / m ≈ 55` (instant explosion!) | **Series creep row** (a pure damper, `γ → 0` at rest), no static hand-off |
 | Rail coupler solid bottom-out stop | Rigid steel buffer/draft stop | `80 t` wagon | `∞` | **Unilateral rigid limit row** (`ExternalRow::Unilateral`) at stroke end |
 
 ### 4.2 Unified coupling interface (`kn-couple-traction`)
 
-Reusing the **exact same three physics-agnostic hooks** introduced in [`terrain.md` §6.2](terrain.md#62-implicit-and-constraint-based-coupling-kn-couple-terrain)
-(no `kn-physics` dependency on `kn-tyre`, `kn-track` or `kn-rail`):
+**What the core has today** (`kn-constraint/src/rows.rs`): contact `Normal` and `Friction` rows (two box-clamped
+tangents); `Limit`, `Bounded { max }` (dry joint friction) and `Equality`; and `Rope`, which is one-sided with an
+implicit spring and damper, `J v + β C/h + γ λ ≥ 0`. **`ExternalRow` and `BodyDamping` do not exist** in the core; they
+were only in the designs (pre-validation 2026-12-12). `Rope` already has the form a compliant tyre row needs.
 
-1. **`ExternalRow::Compliant` / `Unilateral`:** Vertical tyre carcass + rim bump stop, crawler station normal support,
-   rail tread/flange normal contacts, check-rail back-of-flange guide, and rail coupler/buffer solid stops.
-2. **`ExternalRow::Bounded`:** Disc/drum/block brakes on spin joints, low-speed stiction rows (tyres, tracks, rail),
-   and crawler/tyre bulldozing yield caps.
-3. **`BodyDamping` (implicit 6×6 symmetric PSD wrench `F(v) = F_0 − C (v − v_0)`):** Analytical velocity Jacobian of
-   tyre brush forces (especially wheel spin `∂F_x/∂ω` and lateral slip `∂F_y/∂v_y`), crawler Dahl shoe shear tangents
-   (`τ_max A / K · ∂z/∂u`), and rail Polach creepage tangents (`−∂F_Polach/∂(v, ω)`).
+**The series row.** One direction, in the patch frame, with Jacobian `J v = v_sr` (the rim point's slip velocity, the
+hub's velocity plus spin). The carcass spring and damper `(k_c, c_c)` are in series with the tread damper
+`c_s = C_sec / V_r`; the relaxation length follows as `σ = C/k_c` (Pacejka 2012 §7.2). Over a substep `h`, with
+coefficients frozen from the last solved state:
+
+```text
+J v + γ λ + b = 0,      γ = 1/(h (h k_c + c_c)) + V_r / (h C_sec),      b = k_c u₀ / (h k_c + c_c)
+|λ| bounded by the exact friction ellipse (μ_x, μ_y) · μ_s(v_s)/μ_0 · λ_n        (coupled x–y)
+after the solve:  G = −λ/h,  u₁ = (h G + c_c u₀)/(h k_c + c_c)
+```
+
+- `C_sec = F_ss(κ)/κ` is the brush's **secant**, never negative; past the peak the tangent is negative and would make
+  `γ` negative. With the secant `γ` is always positive, so the row is unconditionally stable.
+- Falling friction past the peak enters through the bound, lagged one step: its effective negative damping
+  `h · dμ/dv · F_z r² / I_w ≈ 0.07 ≪ 1` is stable.
+- The anchor may be kept at position level (an anchor on the ground that moves only by the tread's slip); in the
+  prototype it changed the result by under 0.1 mm. The position form is safer for long holds and is what the save and
+  hash keep.
+
+**Rows per wheel:**
+
+| Row | Kind | Where it comes from |
+| --- | --- | --- |
+| Normal | compliant, one-sided (`Rope`-style `β, γ`) | `K_z(p)` from Rhyne and the gas law; tyre damping; rim bottoming as a second, stiffer one-sided row |
+| Longitudinal | series, bounded by the ellipse | brush `C_κ` |
+| Lateral | series, bounded by the ellipse | brush `C_α`, ply-steer, conicity, camber as slip |
+| Spin (turn slip) | series, torsional, bounded by the bore torque | `tyres.md` §2.4 |
+| Hub brake | `Bounded` on the hub's joint coordinate | brake clamp × pad μ × radius |
+
+These are solved as **one small exact block per wheel** (enumerated active sets, box and ellipse bounds), as Spike R
+solves its per-face normal blocks; the tyre's rows are orthogonal in the patch frame, so the block is well posed. The
+hub's brake row moves from the tree's joint block into the wheel block; the drivetrain's shafts and differentials stay
+in the tree's joint blocks.
+
+**What the core must add first, in this order** (each measured in the stress bench):
+1. **A series friction row kind:** `Rope`'s `(β, γ)` form on friction rows, with a coupled x–y ellipse bound. It
+   replaces the planned `BodyDamping` hook, which is **removed from the plan**.
+2. **The wheel block,** with the hub's `Bounded` row moved into it.
+3. **Warm start** of these rows (the core already warm-starts contacts and joints), with coefficients frozen from the
+   last solved state.
+4. **Narrow-phase exclusion:** a tyre-bearing wheel's collider never pairs with terrain or decks (those go through the
+   patch query and the `DeckSurface` adapter), decided by the pair's kinds, never by timing; it still pairs with
+   everything else through the torus collider (`tyres.md` §2.2).
+5. **K5:** the axisymmetric wheel's spin must not split substeps or Runge-Kutta microsteps. Extend `step.rs`'s rule
+   from "a shaft spinning on its own axis that nothing touches" to "touched only by patch rows"; the rows are written
+   in the hub's frame, so they are valid at any spin. This is the biggest win for vehicles: 3–5× on a moving vehicle's
+   free motion (`kernels-and-fleets.md`).
+6. **The drive-awake fix** and a sleep test over the patch rows.
+
+The physics-agnostic hooks shared with [`terrain.md` §6.2](terrain.md#62-implicit-and-constraint-based-coupling-kn-couple-terrain)
+(no `kn-physics` dependency on `kn-tyre`, `kn-track` or `kn-rail`) are therefore:
+
+1. **Compliant / unilateral rows:** vertical tyre carcass + rim bump stop, crawler station and link normal support
+   (terrain's elastoplastic row), rail tread/flange normal contacts, check-rail back-of-flange guide, and rail
+   coupler/buffer solid stops.
+2. **`Bounded` rows:** disc/drum/block brakes on spin joints (in the wheel block), and crawler/tyre bulldozing yield
+   caps (one-sided, `terrain.md` §6.2.1).
+3. **Series friction rows:** tyre longitudinal, lateral and spin; track shear (per link at full detail, three lumped
+   rows a track in the LOD tier); rail creep.
 4. **Substep splitting safety:** When `kn-physics` splits a 240 Hz step into `N ∈ [1, 16]` substeps (`decisions.md` #10),
    `ExternalRow` impulse caps rescale automatically with `h = Δt / N`, while `PatchCommit`, tread wear, inflation leaks,
    wheel-flat abrasion and 3-node thermal updates execute **once per 240 Hz step** using the full step's realized
@@ -160,7 +226,7 @@ Every 240 Hz step follows five strictly ordered phases aligned with [`terrain.md
 Phase 1 [Parallel, Read-Only]    Emit PatchQuery per tyre/track-station into pre-indexed slots by (BodyId, SubId);
                                  project RailBound wheelsets onto TrackEdge splines (read-only LUT + edge graph).
 Phase 2 [Parallel, Slot-Indexed] Evaluate brush tyres, crawler stations/shoes, rail Polach/Hertz, and couplers;
-                                 write ExternalRow and BodyDamping structs into deterministic sorted slot arrays.
+                                 write row structs into deterministic sorted slot arrays.
 Phase 3 [Parallel, Locked Order] Step kn-net (brakes/hydraulics/heat) + kn-couple + kn-couple-traction + kn-physics.
 Phase 4 [Parallel, Slot-Indexed] Read solved contact impulses & hub/wheelset velocities; update tyre relaxation states,
                                  3-node thermal, gas leaks, wear, track Dahl shear/de-tracking, rail wheel flats.
@@ -174,6 +240,10 @@ Phase 5 [Parallel by Patch]      Emit PatchCommits sorted strictly by (patch_mor
   IDs (`BodyId`, `SubId`, `EdgeId`).
 - **Proof:** `just stress traction` hashes `(body_poses, wheel_omegas, tyre_temps_pressures_tread, track_shears_states,
   rail_edge_s_flats)` at 1 thread and 10 threads and asserts exact bit equality across all four monster scenes.
+- **Carried state in the hash and the save** (pre-validation 2026-12-12): each tyre's carcass deflections or ground
+  anchors, transport gate `s`, the frozen coefficients' source velocity, three temperatures, air mass, tread and cuts;
+  each track's per-shoe `z` and belt phase (or its links' states at full detail), grease volume, recoil and wear; each
+  rail wheel's flats and the rail-head contamination.
 
 ---
 
@@ -190,7 +260,7 @@ Phase 3 sign-off.
 | **VH-02** | **ISO 4138** (Steady-state circular driving, `R = 30–100 m`) | Sedan, Sports coupe (`245/35R20` + `305/30R21`), Pickup | Understeer gradient `K_u = +2.0 to +4.5 deg/g` (sedan/pickup), `+1.0 to +2.5 deg/g` (sports); peak lateral `a_y = 0.80–0.92 g` (sedan), `0.95–1.08 g` (sports), `0.70–0.80 g` (pickup AT) | Cornering stiffness `C_α(F_z)`, load transfer sensitivity, camber thrust `k_γ`, rear/front tyre stagger |
 | **VH-03** | **FMVSS 135 / ECE R13** (100–0 km/h dry & 80–0 km/h wet braking) | Sedan, Pickup, Loaded 40 t truck (`385/65R22.5`) | Dry 100–0 km/h: **36–41 m** (sedan), **42–48 m** (pickup), **58–68 m** (40 t truck); Wet 80–0 km/h sedan: **~32 m** (8 mm new) vs **~48 m** (1.6 mm legal wear); ABS stops 12–18% shorter than locked wheels | Savkoor sliding drop `μ_∞/μ_0`, brake fade/vapour lock, tread wet-grip degradation, tone-ring ABS loop |
 | **VH-04** | **OECD Standard Code 2** (Agricultural tractor drawbar pull) | 120 kW 4WD tractor (`540/65R28` front, `650/65R38` rear, 75% liquid ballast) | Concrete drawbar pull/weight **0.75–0.88** at `10–15%` slip; Firm tilled loam drawbar pull/weight **0.45–0.60** at `12–18%` slip; Airing rear tyres `1.6 → 0.8 bar` reduces sinkage `25–40%` and raises loam drawbar pull `+10–18%` | Elastic-wheel Bekker transition, 55 mm lug sidewall shear, 75% liquid ballast unsprung mass, diff lock |
-| **VH-05** | **Slope hold & launch** (plan 17.6a) | Sedan, 40 t truck, 20 t excavator, 40-wagon train | Park 60 s on `20°` asphalt / `30°` loam / `2.0%` rail grade → `< 0.5 mm` drift; hill-start launch with zero backward jerk or chatter | Active-set brake & contact stiction rows + Cline–Pai post-stabilisation |
+| **VH-05** | **Slope hold & launch** (plan 17.6a) | Sedan, 40 t truck, 20 t excavator, 40-wagon train | Park 60 s on `20°` asphalt / `30°` loam / `2.0%` rail grade → `< 0.5 mm` drift undisturbed; kept awake and rocked, creep `≤ 0.05 mm/min` after 10 s (`tyres.md` L3); hill-start launch with zero backward jerk or chatter | Series contact rows in the wheel block, brake rows, warm start, frozen coefficients |
 
 ### 5.2 Keyboard and mouse driving feel (plan 12.3, 22.3)
 
@@ -238,14 +308,28 @@ Times are **per rendered 60 fps frame** (4 fixed 240 Hz steps), reporting both *
 | **C3 — 40-Wagon Train + Switches** | **≤ 0.5 ms** | **≤ 1.2 ms** | ≤ 4.0 / 7.0 ms | ≤ 3 MB | ≤ 1.0 ms | ≤ 2.1 ms | ≤ 4.3 ms | ≤ 8.6× |
 | **C4 — Tractors Ploughing** | **≤ 0.3 ms** | **≤ 0.7 ms** | ≤ 3.5 / 6.0 ms | ≤ 1 MB | ≤ 0.65 ms | ≤ 1.3 ms | ≤ 2.7 ms | ≤ 9.0× |
 
-**Budget breakdown checks (Apple M4, 10 cores, 4 steps/frame):**
-- **C1 (400 tyres):** 400 × (~0.40 µs brush + ~0.25 µs enveloping/soft + ~0.15 µs thermal/gas/wear) = ~320 µs 1-thread →
-  **~55 µs parallel/step** × 4 = **0.22 ms/frame**; row & damping assembly **~0.16 ms/frame**; estimated total
-  **~0.38 ms/frame** (2× headroom inside 0.8 ms budget; terrain queries/commits sit in `terrain.md`'s 2.0 ms T2 budget).
-- **C3 (172 wheelsets, 344–450 patches, 82 couplers):** spline + 1D LUT + Hertz + Polach + Nadal = ~75 µs 1-thread →
-  **~18 µs parallel/step** × 4 = **0.07 ms/frame**; 82 couplers + row/damping assembly **~0.08 ms/frame**; estimated
-  total **~0.15 ms/frame** (3× headroom inside 0.5 ms budget; `kn-physics` solves the 42-vehicle articulated train in
-  ~1.8–2.6 ms/frame).
+**Budget breakdown checks** (pre-validation 2026-12-12; estimates from operation counts priced against Spike R's
+measured 318 ns a row a step and ~2.8 µs a body a step at one substep, and `kernels-and-fleets.md`'s measured ~5.1
+effective P-cores; none measured in the real core). The first checks counted the models' arithmetic and left out the
+solver rows each contact adds, so they were 2–9× optimistic:
+- **C1 (400 tyres):** a tyre is **1.7–3.3 µs a step** on road with its rows (`tyres.md` §2.1), not ~0.8 µs; the row
+  assembly alone is ~1.3 µs a tyre a step, not the first figure's ~0.1 µs. All 100 vehicles at full detail and one
+  substep: 2.7–5.3 P-core ms of work, **0.52–1.04 ms wall** (up to 1.11 ms with 20 % of tyres on mud), 1.3–2.8× over
+  `consistency.md` §3.1's shared 0.40 ms. At the core's default four substeps: 9.1–11.7 P-core ms, **1.8–2.3 ms wall**.
+  **With LOD** (10 vehicles at full detail at 240 Hz with 9 samples, 90 at LOD1: 60 Hz, one sample, lumped thermal):
+  ~1.2 P-core ms, **~0.23 ms wall**, which fits. C1's traction budget is met **only with LOD and a one-substep core**.
+- **C2:** see `tracks.md` §7. Lean LOD-tier crawlers are 35–64 µs a step; at full detail a link-chain machine is
+  estimated at ~0.4–1.0 ms a step and must be measured in C2 first.
+- **C3 (172 wheelsets, 82 couplers):** a wheelset is **2.4–2.8 µs a step** with its rows (Polach itself 0.07–0.29 µs a
+  wheel), so contacts alone are ~1.9 P-core ms a frame, not ~0.15 ms. And **a coupled train is one island**:
+  couplers are joints, so the 42-vehicle train of about 300 bodies runs on **one core**. Spike R's S1 (a 360-body train)
+  is 1.0 ms a step, so C3's bodies are likely **5–6 ms a frame serial** before any rows, against the 4.0 ms total
+  budget. **Measure C3 on the Ω core before building `kn-rail`**, then re-budget it or plan to split the train
+  (`rail.md` §7).
+
+The tyre, track and rail budget in `consistency.md` §3.1 (0.40 ms average, 0.70 ms worst) therefore holds **only with
+LOD** (about ten vehicles at full detail near the player, LOD1 single-sample contacts at 60 Hz for the rest) **and a
+one-substep core**. The table's totals above are the first version's targets; they are re-set from the stress bench.
 
 **Gate invariants (plan 17.4):**
 - Bit-identical 1-thread vs 10-thread state hashes across C1–C4.
@@ -259,12 +343,13 @@ Times are **per rendered 60 fps frame** (4 fixed 240 Hz steps), reporting both *
 All 24 unit and integration tests check directly against closed-form equations or published standards/rigs (no golden
 traces, `CLAUDE.md` rule):
 
-- **Tyres (`TY-01` to `TY-07`):** Defined in [`tyres.md` §7](tyres.md#7-tyre-validation-cases) — pure/combined brush vs
+- **Tyres (`TY-01` to `TY-07`, plus `TY-01a`, `TY-R1`, `TY-C1`, the low-speed gate `L1`–`L6` and the cost gate `P1`):** Defined in [`tyres.md` §7](tyres.md#7-tyre-validation-cases) — pure/combined brush vs
   flat-track, Rhyne stiffness + gas law + orifice puncture, SAE J2452 rolling resistance + Horne hydroplaning, ADAC wet
   worn braking + thermal grip window, Wong elastic soft-ground wheel, Pacejka tandem-cam kerb enveloping.
-- **Tracks (`TR-01` to `TR-06`):** Defined in [`tracks.md` §8](tracks.md#8-track-validation-cases) — Wong sinkage/drag/
+- **Tracks (`TR-01` to `TR-08`):** Defined in [`tracks.md` §8](tracks.md#8-track-validation-cases) — Wong sinkage/drag/
   thrust, NTVPM non-uniform road-wheel pressure peaks, Steiling/Wong skid-steering moments & thrusts, ISO 606 + catenary
-  grease adjuster + reverse idler load, de-tracking tension threshold, 30° slope standstill.
+  grease adjuster + reverse idler load, de-tracking tension threshold, 30° slope standstill (rocked), agreement
+  between the full-detail link chain and the LOD belt, and the link chain's measured cost.
 - **Rail (`RL-01` to `RL-06`):** Defined in [`rail.md` §8](rail.md#8-rail-validation-cases) — Hertz ellipse + EN 15302
   S1002 conicity, Polach vs Kalker linear & FASTSIM, Klingel hunting wavelength, Nadal flange-climb derailment, autumn
   leaf braking + sanding recovery, 40-wagon turnout ladder & 2.0% grade hold.
@@ -306,10 +391,10 @@ kn-lab-traction        game       32
 | Crate | Purpose | Feature folders (all files ≤ 800 lines) |
 | --- | --- | --- |
 | `kn-tyre` | Anisotropic brush model, carcass/Rhyne vertical spring, ideal gas + leaks/unseating/ballast, 3-node thermal, wear + hydroplaning, tandem-cam enveloping, Wong soft-ground seam, ETRTO/ISO/TRA sizing. | `brush/`, `carcass/`, `gas/`, `thermal/`, `wear/`, `envelop/`, `soft/`, `sizing/` |
-| `kn-track` | Running gear (ISO 606 sprocket, catenary sag, grease/recoil adjuster, pin wear), belt kinematics, NTVPM stations, Dahl–Janosi–Wong grouser shear, de-tracking, rubber tracks. | `gear/`, `belt/`, `station/`, `shear/`, `detrack/`, `rubber/` |
+| `kn-track` | Full-detail link chain on running gear and the LOD-tier belt; running gear (ISO 606 sprocket, catenary sag, grease/recoil adjuster, pin wear), belt kinematics, NTVPM stations, Dahl–Janosi–Wong grouser shear, de-tracking, rubber tracks. | `gear/`, `belt/`, `station/`, `shear/`, `detrack/`, `rubber/` |
 | `kn-rail-network` | Directed track graph (`TrackNode`, `TrackEdge`), exact arc-length straight/arc/clothoid/cant splines on the shared `kn-align` primitives (foundation 3, `world.md` §8), turnouts/switches, check rails, track irregularities, rail-head contamination state. | `graph/`, `spline/`, `switch/`, `surface/` |
 | `kn-rail` | Precomputed 1D S1002/conical contact LUT, Hertzian ellipse, Polach (1999/2005) creep forces, adhesion/leaves/sanding & wheel flats, Nadal derailment, UIC/AAR couplers & buffers. | `profile/`, `hertz/`, `polach/`, `adhesion/`, `nadal/`, `coupler/` |
-| `kn-couple-traction` | Joins `kn-physics`, `kn-net-core`, `kn-net-heat` (brake heat into the rim node), `kn-net-fluid` (rail brake pipe and rigging), `kn-terrain-contact` and `kn-tyre`/`kn-track`/`kn-rail`: compliant/unilateral/bounded rows, implicit `BodyDamping`, brake/stiction handoff, sorted commit dispatch. | `tyre_rows/`, `track_rows/`, `rail_rows/`, `coupler_rows/`, `stiction/`, `step/` |
+| `kn-couple-traction` | Joins `kn-physics`, `kn-net-core`, `kn-net-heat` (brake heat into the rim node), `kn-net-fluid` (rail brake pipe and rigging), `kn-terrain-contact` and `kn-tyre`/`kn-track`/`kn-rail`: compliant/unilateral/bounded rows, series friction rows in per-wheel blocks, sorted commit dispatch. | `tyre_rows/`, `track_rows/`, `rail_rows/`, `coupler_rows/`, `stiction/`, `step/` |
 | `kn-lab-traction` | Bevy `--lab traction` interactive benches, contact/force/temperature visual overlays, ISO/OECD live telemetry plots, F3 budget panel. | `benches/`, `overlay/`, `hud/`, `sim/` |
 
 ### 8.2 `--lab traction` for the agent player
@@ -346,44 +431,46 @@ track road-wheel pressure & catenary tension → stiction/active-set state indic
 
 ### 9.1 Technical risks
 
-1. **Brush-to-stiction handoff feel on low-friction ice/mud slopes:** Switching between dynamic brush slip and static
-   bounded rows at `v_stick = 0.15 m/s` could feel "notchy" during delicate mud rocking if the state transfer mismatches
-   force direction. *Mitigation:* Initialise `(u_x, u_y)` from `λ_t / h` continuously every sticking step and validate
-   hill-start smoothness in Bench 2 on 0.12 ice and 40% MC mud.
+1. **Low-speed feel on low-friction ice/mud slopes:** The first design's hand-off between dynamic brush slip and static
+   rows is gone (§3.2); the series row covers every speed. *Remaining risk:* Gauss-Seidel convergence of the wheel's
+   coupled rows. *Mitigation:* the exact wheel block, warm start and frozen coefficients; validate hill-start
+   smoothness (`tyres.md` L5) in Bench 2 on 0.12 ice and 40% MC mud.
 2. **40-wagon coupler slack waves + air-brake propagation (`C3`):** Longitudinal run-in impacts across 40 cars with
    30 mm free slack create sharp velocity discontinuities when draft gears hit solid stops. *Mitigation:* Solid stops
    enter `kn-constraint` as unilateral rigid limit rows (never stiff explicit springs) and AAR friction draft gear
    hysteresis dissipates ~70% of wave energy per cycle; stress-test emergency braking at 80 km/h in `kn-stress`.
 3. **High-conicity rail hunting stability at 240 Hz:** Worn S1002 profiles (`λ_e > 0.30`) at 160 km/h excite 6–10 Hz
-   hunting oscillations coupled to stiff Polach lateral creepage (`c ~ 10⁷ N·s/m`). *Mitigation:* Always feed the exact
-   analytical Polach velocity Jacobian into `kn-physics`'s implicit `BodyDamping`, never explicit forces.
+   hunting oscillations coupled to stiff Polach lateral creepage (`c ~ 10⁷ N·s/m`). *Mitigation:* Polach enters as series creep
+   rows with its secant and force bound (`rail.md`), never explicit forces.
 4. **Kerb/step enveloping vs rigid-body rim collision:** Mounting a 20 cm vertical kerb at 40 km/h deflects the tyre past
    `δ_rim`, engaging the stiff rim bump stop. *Mitigation:* Route the rim bump stop as a compliant unilateral row with
    high damping (`ζ ≈ 0.4`) so rim impact bends the rim realistically without launching the vehicle.
 
 ### 9.2 Open questions
 
-1. **Catalogue update for `track_chain` (`docs/catalogue/tracks.md` line 20):** `tracks.md` originally noted "each link
-   a body in the solver (reduced to a band model at distance)". Our benchmark analysis ([`tracks.md` §2](tracks.md#2-architecture-choice-real-link-chains-vs-hybrid-discretised-shoe-model))
-   shows two 49-link rigid chains in `kn-physics` would cost ~48–72 ms/frame per excavator (4× over frame budget), whereas
-   our hybrid discretised-shoe & running-gear model costs **~0.12 ms/frame** while preserving real sprocket/idler/roller
-   bodies, polygonal chord ripple, catenary sag and de-tracking. Confirm updating `docs/catalogue/tracks.md` to match
-   Option B.
+1. **Catalogue update for `track_chain` (`docs/catalogue/tracks.md` line 20): resolved (parent agent's ruling on the
+   pre-validation, 2026-12-12).** Tracks keep the signed fidelity contract, "links on rollers over the ground model":
+   at full detail each link is a solver body, and the hybrid discretised-shoe belt is only a LOD tier
+   ([`tracks.md` §2](tracks.md#2-architecture-choice-real-link-chains-at-full-detail-the-analytic-belt-as-a-lod-tier)).
+   The catalogue's line already matches this. The first version's cost argument (48–72 ms a frame for two 49-link
+   chains) was measured on the row-by-row core; Spike R's Ω batching is ~17× faster on a train, and C2 measures the
+   link chain before `kn-track`'s full tier is built.
 2. **`PatchSample.surface_temp` addition to `terrain.md` (resolved in [`consistency.md`](consistency.md) §2: added, filled from weather):** Confirm adding `surface_temp: Kelvin` (+8 B) to
    `PatchSample` in `kn-terrain-contact` so tyres read road/soil surface temperature directly through the existing seam
    (or pass ambient/solar road temperature from `kn-weather`).
-3. **Stiction friction-cone approximation in `kn-constraint`:** `kn-physics`'s active-set LDLᵀ block currently handles
-   box-bounded rows (`|λ| ≤ μ N h`). For isotropic tyre/rail stiction on slopes, should we implement a 2-row coupled
-   circular cone clamp (iterated 2–3 passes inside the block solve) or an inscribed octagonal bound (4% max error, zero
-   extra iterations)? We recommend the 2-row coupled circular rescale (exact isotropy at negligible cost).
+3. **Friction bound in `kn-constraint`: decided (pre-validation 2026-12-12): the exact friction ellipse, coupled in the
+   wheel block.** Combined slip needs it, and an octagonal bound distorts it. The series rows' ellipse is solved
+   exactly inside each wheel's small block (§4.2).
 4. **Rail gauge diversity at launch:** `kn-rail` and `kn-rail-network` parameterise track gauge `G` cleanly; confirm
    whether Phase 1d validation ships precomputed LUTs only for Standard Gauge (`1,435 mm`, S1002/AAR-1B on 60E1/49E1)
    and adds narrow/broad gauges later via the same load-time generator.
 5. **Tyre-on-moving-deck contact (ferries, low-loader trailers, turntables):** Should tyres/tracks rolling onto a dynamic
    rigid trailer deck or ship ramp query `kn-physics` rigid-body colliders through a tiny `DeckSurface` adapter feeding
    the exact same `PatchSample` struct (with non-zero `deck_velocity`), so vehicles drive onto low-loaders and ferries
-   with full brush/track physics instead of falling back to rigid-box friction? *(Recommended: Yes — a ~40-line adapter
-   in `kn-couple-traction`!)* *(Resolved in [`consistency.md`](consistency.md) §2: `deck_velocity` added to `PatchSample`; the person's boots use it too.)*
+   with full brush/track physics instead of falling back to rigid-box friction? *(Recommended: Yes.)* **Cost**
+   (pre-validation 2026-12-12): it is not "about 40 lines" of cost. Each sample needs a ray or shape query against the
+   deck body's collider: 9–16 parry queries at about 0.3–1 µs each, so **3–15 µs a tyre on a deck** (estimate). Budget
+   it as a separate path. *(Resolved in [`consistency.md`](consistency.md) §2: `deck_velocity` added to `PatchSample`; the person's boots use it too.)*
 
 ---
 
@@ -400,3 +487,24 @@ standards cited here:
 - ISO 3888-1:2018 & ISO 3888-2:2011. *Passenger cars — Test track for a severe lane-change manoeuvre*.
 - ISO 4138:2021. *Passenger cars — Steady-state circular driving behaviour — Open-loop test methods*.
 - OECD (2024). *OECD Standard Code 2 for the Official Testing of Agricultural and Forestry Tractor Performance*. Organisation for Economic Co-operation and Development, Paris.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-tyres-tracks.md` (§6.4, corrections 11–16 and 26) and the parent agent's
+ruling on tracks. Costs are the report's estimates, priced against Spike R's measured row and body costs and
+`kernels-and-fleets.md`'s measured core capacity; none is measured in the real core.
+- §3.2: the `v_stick` hand-off and the Cline–Pai sticking anchors replaced by the series rows; what the hold needs
+  (warm start, frozen coefficients, the wheel block, gated relaxation, sleep) stated (correction 11).
+- §4.1–4.2: `BodyDamping` and `ExternalRow::Compliant` do not exist in the core; a series friction row kind on
+  `Rope`'s `(β, γ)` form with a coupled ellipse bound; `BodyDamping` removed; the wheel block, narrow-phase
+  exclusion, K5 and the drive-awake fix listed as core preconditions (correction 12).
+- §4.3: the carried state each contact adds to the hash and save.
+- §6.2: C1 re-estimated at 0.5–1.1 ms wall at full detail and one substep (1.8–2.3 ms at four), meeting the 0.40 ms
+  shared budget only with LOD (corrections 13, 26); C3's contacts ~1.9 ms, and the train is one island, likely
+  5–6 ms a frame serial: measure on the Ω core first (correction 14).
+- §9.2: Q1 resolved by the ruling (real links at full detail); Q3 the exact ellipse (correction 15); Q5 the
+  `DeckSurface` adapter costs 3–15 µs a tyre (correction 16).
+- Correction 26's note belongs beside `consistency.md` §3.1's budget row, outside this scope; it is stated in §6.2
+  here.
