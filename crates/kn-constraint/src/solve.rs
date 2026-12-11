@@ -287,7 +287,15 @@ impl Part<'_> {
                     // (`lone/solve.rs`). Read from the velocity alone, with contacts no longer held through the free
                     // motion (`held.rs`), a welded box on a 20° slope crept by its drift, 3.4 mm in 10 s. A row on
                     // the other trees is put back by the projection (`project.rs`).
-                    let anchored = bias && row_trees(&row).into_iter().flatten().any(|t| self.holds(t));
+                    // Only between flat sides: a round side's anchor is its centre of curvature plus its radius,
+                    // which travels with a rolling hub, and its material point turns away from the contact, so on a
+                    // round side neither is where the contact's slip has carried it, and either braked a rolling
+                    // wheel at its friction limit (the round 11b review, finding 1). A rolling contact sticks by
+                    // its velocity alone.
+                    let flat = rows
+                        .get(normal)
+                        .is_some_and(|n| matches!(n.kind, Kind::Normal { round, .. } if round == [0.0; 2]));
+                    let anchored = bias && flat && row_trees(&row).into_iter().flatten().any(|t| self.holds(t));
                     let v = read(self, &row) + if anchored { row.c / h } else { 0.0 };
                     let mass = self.mass_of(rows, i);
                     clamp(row.lambda - mass * v, -limit, limit)

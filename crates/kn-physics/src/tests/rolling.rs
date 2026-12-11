@@ -70,3 +70,74 @@ fn a_rolling_sphere_stays_on_the_ground() {
         }
     }
 }
+
+/// A 1.2 m steel axle bar on two 0.35 m steel wheels hinged to it about z (a three-link general tree), on level
+/// concrete (`slope` 0) or a slope of `slope` rad falling along +x, rolling at `speed` m/s with the matching spin,
+/// stepped `steps` at 60 Hz with four substeps: how far the axle went along the ground, the trapezoid sum of its
+/// step-end speeds along it times the step, and the most its kinetic plus potential energy rose above the start's.
+fn axle(speed: f64, slope: f64, steps: u32) -> (f64, f64, f64) {
+    let mut w = World::default();
+    let turn = kn_math::DQuat::from_rotation_z(-slope);
+    let ground = Shape::cuboid(DVec3::new(200.0, 1.0, 20.0));
+    w.add_body(&BodyDesc::fixed(ground, Material::CONCRETE, Pose::new(turn * DVec3::new(0.0, -0.5, 0.0), turn)))
+        .unwrap();
+    let (r, pi) = (0.35, core::f64::consts::PI);
+    let along = turn * DVec3::X;
+    let up = turn * DVec3::Y;
+    let centre = up * (r - 5e-5);
+    let bar = Shape::cuboid(DVec3::new(0.08, 0.08, 1.2));
+    let mut desc = BodyDesc::dynamic(bar, Material::STEEL, Pose::new(centre, turn));
+    desc.velocity = along * speed;
+    let axle = w.add_body(&desc).unwrap();
+    w.set_group(axle, 1);
+    let m_bar = Material::STEEL.density.value() * 0.08 * 0.08 * 1.2;
+    let m_wheel = Material::STEEL.density.value() * pi * r * r * 0.2;
+    let i_wheel = 0.5 * m_wheel * r * r;
+    let spin = turn * DVec3::new(0.0, 0.0, -speed / r);
+    let mut wheels = Vec::new();
+    for z in [-0.75, 0.75] {
+        let hub = centre + DVec3::new(0.0, 0.0, z);
+        let wheel_turn = turn * kn_math::DQuat::from_rotation_y(-core::f64::consts::FRAC_PI_2);
+        let shape = Shape::Cylinder { half_length: Meters::new(0.1), radius: Meters::new(r) };
+        let mut d = BodyDesc::dynamic(shape, Material::STEEL, Pose::new(hub, wheel_turn));
+        d.velocity = along * speed;
+        d.angular_velocity = spin;
+        let wheel = w.add_body(&d).unwrap();
+        w.set_group(wheel, 1);
+        let j = super::joint_here(&w, crate::JointKind::Hinge { limits: None }, axle, wheel, hub, DVec3::Z);
+        w.add_joint(axle, wheel, &j).unwrap();
+        wheels.push(wheel);
+    }
+    let g = 9.806_65;
+    let energy = |w: &World| {
+        let (p, (v, _)) = (w.pose(axle).unwrap().position, w.velocity(axle).unwrap());
+        let mut e = 0.5 * m_bar * v.length_squared() + m_bar * g * p.y;
+        for &wh in &wheels {
+            let (p, (v, om)) = (w.pose(wh).unwrap().position, w.velocity(wh).unwrap());
+            e += 0.5 * m_wheel * v.length_squared() + 0.5 * i_wheel * om.length_squared() + m_wheel * g * p.y;
+        }
+        e
+    };
+    let dt = w.settings().step.value();
+    let (start, e0) = (w.pose(axle).unwrap().position, energy(&w));
+    let (mut integral, mut last, mut rise) = (0.0, speed, 0.0_f64);
+    for _ in 0..steps {
+        w.step();
+        let v = w.velocity(axle).unwrap().0.dot(along);
+        integral += 0.5 * (last + v) * dt;
+        last = v;
+        rise = rise.max(energy(&w) - e0);
+    }
+    ((w.pose(axle).unwrap().position - start).dot(along), integral, rise)
+}
+
+/// An axle on two wheels rolling freely at 10 m/s on level ground for 1 s goes as far as its own speed integrates
+/// to, within 1 mm. The round 11b review (finding 1) found the biased pass's friction anchors read a round side at its
+/// centre of curvature, which travels with the hub: `c` grew by the hub's travel and the friction braked the hub at
+/// its limit in every biased pass. Measured before the fix: 12.2 mm short over the second, and on a 10 % slope at 3
+/// m/s a gain of 19.5 J (3.1 J after it: the rest is the rolling tree's own creep, which the wheelspin port answers).
+#[test]
+fn a_rolling_axle_goes_as_far_as_its_speed_says() {
+    let (went, integral, _) = axle(10.0, 0.0, 60);
+    assert!((went - integral).abs() < 1e-3, "went {went} m, its speed integrates to {integral} m");
+}
