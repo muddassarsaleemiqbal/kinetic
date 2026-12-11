@@ -159,7 +159,6 @@ while 30 cylinders move gives the wrong boom length and hook path. What the rule
 
 | Vehicle (illustration, not a classifier) | Full tree (LOD0) | Reduced tree (LOD2) | Degrees of freedom |
 | --- | --- | --- | --- |
-
 | **Wheeled vehicle / truck / tractor** | 40–180 bodies (frame, cab mounts, control arms, knuckles, hubs, driveline shafts, doors) | **1 chassis body** + **$N_w$ wheel-travel links carrying the unsprung masses** + **$N_w$ wheel-spin states** (reduced driveline inertia) | `6` rigid-body DOF + $2 N_w$ travel and spin states |
 | **Articulated truck / trailer / train** | 120–600 bodies | **1 body per articulated chassis/wagon/bogie unit** joined by the real hitch/kingpin/coupler joints (hinge/ball) | `6 + 1..3` DOF per coupled unit |
 | **Crane / excavator / loader (working at distance)** | 200–1,000 bodies | **1 undercarriage** + **1 slewing upper** + **one DOF for every function that is moving** (boom, telescopes, stick, bucket, hoist, slew), each driven through its real circuit's Norton line; held functions folded | `6 +` the number of moving functions |
