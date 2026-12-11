@@ -361,7 +361,7 @@ pub struct AtmoSample {
 iterates up to 64 gust packets (a `cos` each), 2,048 wake segments and 128 downwash emitters, plus an ISA `pow`, an
 `exp` for vapour pressure and a log-profile `ln`. Therefore:
 - the gust packets, wake segments and emitters are held in a **spatial index**, and only those near the query point are
-  visited, summed in ID order after the query (§6.3 determinism);
+  visited, summed in ID order after the query so the result is thread-invariant;
 - it is queried **once per body or wind station per step**, never per panel or per lattice member
   (`air-water-aero.md` §1.1); a 60 m lattice boom querying per member would cost 110–260 µs a step.
 
