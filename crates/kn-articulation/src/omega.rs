@@ -69,6 +69,20 @@ impl Tree {
         }
     }
 
+    /// Link `k`'s response to a spatial impulse `f` at its reference point (its centre of mass) were it a free body,
+    /// `fᵀ M⁻¹ f = |f_lin|² / m + Σ (Rᵀ f_ang)ᵢ² / Iᵢ`: the scale of `fᵀ Ω_k f`, which the rest of the tree can only
+    /// lessen. A row's response far below it is rounding in a blocked direction (`kn-constraint`, `row_mass`).
+    #[must_use]
+    pub fn free_response(&self, k: usize, f: Sv) -> f64 {
+        let Some(l) = self.links.get(k) else { return 0.0 };
+        let inv = |m: f64| if m > 0.0 { 1.0 / m } else { 0.0 };
+        let a = l.pose.rotation.inverse() * f.ang;
+        a.x * a.x * inv(l.inertia.x)
+            + a.y * a.y * inv(l.inertia.y)
+            + a.z * a.z * inv(l.inertia.z)
+            + f.lin.length_squared() * inv(l.mass)
+    }
+
     /// Link `k`'s velocity change for a spatial impulse `f` at its reference point, the tree's other links free to
     /// respond: `Ω_k f`, from the last [`Tree::compute_omega`].
     #[must_use]

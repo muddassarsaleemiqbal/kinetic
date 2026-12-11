@@ -16,6 +16,13 @@ use kn_body::Sv;
 /// The largest speed at which overlap is pushed out, in m/s.
 pub(crate) const MAX_PUSH: f64 = 3.0;
 
+/// A row whose response `J M⁻¹ Jᵀ` is below this fraction of its sides' responses as free bodies moves nothing: what
+/// is left is rounding in a direction its joints block. Ω's product is rounding linear in `ε` there (the round 11b
+/// review, finding 3), of order `ε / m`: an absolute cutoff of 1e-12 let a 1.25 mg foam lever's thrust face push with a
+/// mass of up to 1e12 along its hinge's axis and spin it at 7 rad/s. A row a real tree carries is never below the
+/// core's mass ratio limits (`kn-physics`, `limits`) times its free response; rounding is some 1e-16 of it.
+const BLOCKED: f64 = 1e-12;
+
 /// A soft constraint's coefficients for a substep `h` (Catto 2024, "soft step").
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Soft {
@@ -160,9 +167,11 @@ impl Part<'_> {
         // A row on one link alone: `1 / (Jᵀ Ω J)` from the link's operational-space inverse inertia (`kn-articulation`,
         // `omega.rs`), the same as the response along its path to the root, to rounding.
         if let Some((tree, link, j)) = self.single_link(row) {
-            let k = self.trees.get(tree).map_or(0.0, |t| j.dot(t.omega_mul(link, j)));
-            return if k > 1e-12 { 1.0 / k } else { 0.0 };
+            let (k, free) =
+                self.trees.get(tree).map_or((0.0, 0.0), |t| (j.dot(t.omega_mul(link, j)), t.free_response(link, j)));
+            return if k > 0.0 && k > BLOCKED * free { 1.0 / k } else { 0.0 };
         }
+        let free = self.free_scale(row);
         let mut k = 0.0;
         for tree in row_trees(row).into_iter().flatten() {
             let (sources, n) = sources(&row.sides, tree, 1.0);
@@ -190,7 +199,22 @@ impl Part<'_> {
                 };
             }
         }
-        if k > 1e-12 { 1.0 / k } else { 0.0 }
+        let floor = free.map_or(1e-12, |f| BLOCKED * f);
+        if k > 0.0 && k > floor { 1.0 / k } else { 0.0 }
+    }
+
+    /// The sum of a row's body sides' responses as free bodies ([`Tree::free_response`]), or `None` if a side is a
+    /// joint's own degree of freedom, whose rows keep an absolute cutoff.
+    fn free_scale(&self, row: &Row) -> Option<f64> {
+        let mut free = 0.0;
+        for s in &row.sides {
+            match *s {
+                Side::Still => {}
+                Side::Body { tree, link, j } => free += self.trees.get(tree).map_or(0.0, |t| t.free_response(link, j)),
+                Side::Dof { .. } => return None,
+            }
+        }
+        Some(free)
     }
 
     /// Applies every row's kept impulse.
