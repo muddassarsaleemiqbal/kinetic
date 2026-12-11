@@ -49,7 +49,7 @@ into one terrain core (plan 5.3).
 
 ### 2.2 Options compared
 
-All figures are for an Apple M4 (10 cores, 16 GB RAM, 6 GB game budget, 240 Hz step = 4 steps per 60 fps frame).
+All figures are for an Apple M4 (4 P + 6 E cores; the simulation has about 4.0 P-units in the game frame, under the background-load harness, `consistency.md` §3.1; 16 GB RAM, 6 GB game budget, 240 Hz step with one substep = 4 steps per 60 fps frame).
 
 | Option | Resolution | Dense memory / km² | Active memory (128 km streamed world + 2,500 rutted/dug patches) | Bucket cut pass (1.2 m edge, 1 step) | 100 vehicles (400 tyres) queries / step | Overhangs & tunnels | 100 m trench save (zstd) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -358,14 +358,15 @@ Potyondy (1961) and ISO 14688-1.
 | **CrushedRock** | Quarry/road aggregate (Das; Peurifoy) | 2300 / 1700 | 1.05 | 0.0 | 7000–10000 (8500) | 0.0 | 42 | 0.012 | 0.95 | 26 / 0 | 39 | 30 |
 
 *Note on ranges:* Where Wong Table 2.3 and geotechnical texts report field ranges (e.g., firm clay cohesion 12–69 kPa
-between agricultural firm clay and desiccated WES heavy clay), the default reference value is shown in parentheses and
+between agricultural firm clay and desiccated WES heavy clay, 12–70 kPa), the default reference value is shown in parentheses and
 specific validation tests instantiate the exact Wong Table 2.3 row (e.g., LETE sand `n = 0.79, k_c = 102, k_φ = 5301`;
-Heavy clay WES 25% MC `n = 0.13, k_c = 12.70, k_φ = 1555.95, c = 68.95 kPa, φ = 34°`; Heavy clay WES 40% MC
+Heavy clay WES 25% MC `n = 0.13, k_c = 12.70, k_φ = 1555.95, c = 69.95 kPa, φ = 34°` (68.95 kPa is Wong's lean clay
+WES at 22% MC, not this row; `docs/research/verified-reference-data-A.md` correction 1); Heavy clay WES 40% MC
 `n = 0.11, k_c = 1.84, k_φ = 103.27, c = 20.69 kPa, φ = 6°`; Clayey soil Thailand 38% MC `n = 0.50, k_c = 13.19,
 k_φ = 692.15, c = 4.14 kPa, φ = 13°`).
 
 *Clay's default state* (pre-validation 2026-12-12): the default `c = 28 kPa, φ = 24°` is **not** Wong's 25% MC row
-(`c = 68.95 kPa, φ = 34°`); it is a softer firm clay within the published 12–69 kPa range, chosen so an ordinary clay
+(`c = 69.95 kPa, φ = 34°`); it is a softer firm clay within the published 12–70 kPa range, chosen so an ordinary clay
 dig does not stall a 20 t excavator (Wong's 25% MC clay does, by `d ≈ 0.5 m`, §8 test 14). Tests that cite Wong use
 the exact row. Clay's loose density is 1480 kg/m³, a swell of 1.35, raised from 1.25 to sit inside the published
 1.30–1.40 (Peurifoy et al. 2006; check the edition's table before use). Loam 1.25, sand 1.12 and gravel 1.12 already
@@ -379,7 +380,7 @@ mineral soils):
 
 | Soil & Moisture (`MC` gravimetric / `S_r` saturation) | `n` | `k_c` (kN/m^(n+1)) | `k_φ` (kN/m^(n+2)) | `c` (kPa) | `φ` (°) | `K` (m) | Physical behaviour |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **Heavy clay 25% MC** (`S_r ≈ 0.55`, firm; Wong T2.3) | 0.13 | 12.70 | 1556.0 | 68.95 | 34 | 0.015 | Firm; supports 30 t truck with < 2 cm rut |
+| **Heavy clay 25% MC** (`S_r ≈ 0.55`, firm; Wong T2.3) | 0.13 | 12.70 | 1556.0 | 69.95 | 34 | 0.015 | Firm; supports 30 t truck with < 2 cm rut |
 | **Clayey soil 38% MC** (`S_r ≈ 0.78`, soft mud; Wong T2.3) | 0.50 | 13.19 | 692.2 | 4.14 | 13 | 0.030 | Moderate mud; 5–12 cm ruts, spinning wheels bog |
 | **Heavy clay 40% MC** (`S_r ≈ 0.88`, deep mud; Wong T2.3) | 0.11 | 1.84 | 103.3 | 20.69 | 6 | 0.045 | Sticky mud; very low `φ`, high adhesion, rapid sinkage |
 | **Saturated silt/clay slurry** (`S_r → 1.0`, liquefied mud) | 0.10–0.25 | 0.5–1.5 | 25–80 | 1.5–4.0 | 2–5 | 0.060 | Vehicles sink to belly pan; loose repose slumps to 8–12° |
@@ -416,13 +417,16 @@ air temperature `T_air` (K), solar/evaporation flux `E` (m/s), and local water-t
 ```
 
    - **Frozen strength:** Ice cementation multiplies cohesion and sinkage moduli sharply as a function of frozen
-     moisture fraction `θ_ice` and sub-freezing temperature `ΔT = 273.15 − T_air` (Andersland & Ladanyi 2004, ch. 3):
-     - `c_frozen = c_unfrozen + k_ice · θ_ice · ΔT^0.6` (`k_ice ≈ 150–400 kPa/K^0.6`, reaching 0.3–1.5 MPa in solidly
-       frozen wet clay — requiring a **ripper** before a dozer or small excavator can cut it!).
-     - **Unverified form** (pre-validation 2026-12-12): this expression has no equation number in the cited chapter.
-       Before 1c's frozen-soil test, cite the exact strength–temperature relation used (for example the power law in
-       temperature depression that Andersland & Ladanyi present), or derive `k_ice` and the exponent from their data,
-       and state which.
+     moisture fraction `θ_ice` and the temperature depression `|θ| = 273.15 − T` (°C below freezing), by Andersland &
+     Ladanyi's power law (2004, ch. 3; Ladanyi 1988's data):
+     - `σ_c = σ_c0 · (1 + |θ| / θ_0)^k`, with `θ_0 = 1 °C` and a soil-dependent exponent `k ≈ 0.37–1.20`; the frozen
+       cohesion follows as `c_frozen = c_unfrozen + (σ_c − σ_c0) / 2`, weighted by the frozen fraction `θ_ice / θ_w`. It
+       reaches 0.3–1.5 MPa in solidly frozen wet clay, requiring a **ripper** before a dozer or small excavator can cut
+       it.
+     - **Fitted to data, not assumed** (`docs/research/verified-reference-data-A.md`, unverifiable item 2): `σ_c0` and
+       `k` per soil kind are fitted to Andersland & Ladanyi's and Ladanyi's (1988) published strength–temperature data
+       before 1c's frozen-soil test (§8 test 12); the first design's additive `k_ice · θ_ice · ΔT^0.6` term matches no
+       published form and is dropped.
      - `k_c, k_φ` scale up 20–100× when `z_f ≥ 0.15 m`, turning an impassable autumn peat bog or mud pit into a solid
        winter haul road!
      - **Spring thaw ("mud season"):** A thawed top layer (`0.05–0.25 m`) trapped over an impermeable frozen base
@@ -478,7 +482,8 @@ public reviews). So worked ground erodes at run time, from real laws:
   50 × 50 m around active digs and the player. Elsewhere only macro routing runs. Far patches catch up only the healing
   of §3.6 on load.
 - **Time skips** (sleeping, fast-forward) heal ruts by the catch-up rule but **carve no new creeks**: the erosion
-  above runs only in simulated real time. *This is the parent agent's default and the owner's to confirm* (§10.2 Q7).
+  above runs only in simulated real time. Accepted by the parent agent under the owner's delegation, 2026-12-12
+  (`docs/fidelity.md`, accepted additions; §10.2 Q7).
 - **Cost (estimate, not measured):** 40–100 ns a flowing cell a step; the 50 × 50 m site with 10 % of cells flowing at
   30 Hz is **0.06–0.16 ms of wall time**, under its own budget row (surface water and erosion, 0.15 / 0.30 ms;
   `air-water-hydro.md` §2.4). Every cell of a 100 × 100 m area at 60 Hz would be 5–12.6 ms, so the active set is a
@@ -638,8 +643,10 @@ rakes), so the tests cover edge minima.
 
 #### E. Hand shovel (`ToolKind::Shovel`)
 - A person on foot digs tight spots with a hand shovel (player expectations from public reviews): the same swept-volume
-  cut and FEE at the blade's width (~0.2–0.3 m) and the person's push, with the same ledger, so a shovelful is a real
-  2–4 kg of soil. The forces go into the person's body and balance (`person*.md` owns the action and its animation;
+  cut and FEE at the shovel's own blade width (0.15–0.30 m by its parameters, `docs/catalogue/tools.md` `shovel`) and
+  the person's push, with the same ledger. **The cut decides a shovelful's mass**: it is whatever soil the swept cut
+  took, never a fixed figure (decided 2026-12-12, `docs/decisions.md` §27); `person-motion-interaction.md` PER-20 checks
+  the output at a stated stroke rate. The forces go into the person's body and balance (`person*.md` owns the action and its animation;
   terrain owns the cut).
 
 ### 4.3 Spoil heaps and cut-wall caving
@@ -682,8 +689,13 @@ Real sites are worked to a design: survey pegs, design levels, grade-following a
 the guidance is **player-built** from sensors, computers and hydraulics. Terrain supplies the data:
 - **`DesignSurface`:** a site-frame triangulated surface (or a grid) in world millimetres, saved with the region,
   drawn on screens and read by computers. It is the shape the player wants, never a force.
-- **`cut_fill(x, z)`:** a read-only query giving design level minus current surface, for screens, computers and
-  production tracking.
+- **`cut_fill(x, z)`:** a read-only query giving design level minus the **true** current surface. It serves the
+  **engineering view only**: production tracking and the career's measures of finished work (decided 2026-12-12,
+  `docs/decisions.md` §27). **Programs never call it, and screens driven by programs never show it:** a machine's
+  computer computes cut and fill from its own sensors (its sensed tool position against the `DesignSurface` in its
+  design storage, `computers-hardware.md` §4.1), as the fidelity contract requires ("a program reading the game's state
+  directly" is never faked). A surveyor's reading comes from a placed instrument that measures (a laser receiver on a
+  staff, a GNSS rover), never from this query.
 - **Production tracking** comes from the ledger exactly: bank cubic metres cut (bank units), loose cubic metres moved,
   compacted cubic metres placed (fill layer), and tonnes, so swell and compaction show honestly.
 - The guidance **parts** (GNSS and laser receivers, tilt and angle sensors) belong to the computer hardware design
@@ -898,7 +910,7 @@ Phase 5 [Serial/Parallel, Det.] Advance ballistic SoilParcels in sorted ParcelId
 ## 7. Monster scenes and budgets
 
 In the style of plan 17.2 and 17.3, every terrain subsystem is built against six monster scenes from day one, measured
-in release mode on the Apple M4 Mac mini (10 cores, 60 fps = 16.7 ms frame, 240 Hz = 4 steps/frame, all terrain phases
+in release mode on the Apple M4 Mac mini (4 P + 6 E cores; the simulation has about 4.0 P-units in the game frame, under the background-load harness, `consistency.md` §3.1; 60 fps = 16.7 ms frame, 240 Hz = 4 steps/frame, all terrain phases
 included: queries, cutting, commits, relaxation, caving, streaming and coupling).
 
 ### 7.1 Scene definitions
@@ -932,18 +944,19 @@ only as an estimate from the measured core. The first version of this table clai
 | **T5 — 128 km Streaming + Weather** | ≤ 0.5 ms | ≤ 2.0 ms (no frame > 16.7 ms) | decode 0.06–1.9 ms of one core a second (§2.5) | not estimated | ≤ 220 MB (incl. macro) | ≤ 1.0 ms | ≤ 2.1 ms | ≤ 4.5 ms | ≤ 9.0× |
 | **T6 — Everything-at-Once** | ≤ 3.0 ms | ≤ 5.0 ms | not estimated | **40–60 ms at full detail today**; needs LOD and the stage-1 core work | ≤ 250 MB | ≤ 6.2 ms | ≤ 12.8 ms | ≤ 26.0 ms | ≤ 8.7× |
 
-**Budget breakdown check (Scene T2 at 1×, 400 tyres, 4 steps/frame on M4 10 cores; estimates from
-`prevalidate-terrain-digging.md` §1.1, patch-parallel over an effective 5× of the 4 P + 6 E cores):**
+**Budget breakdown check (Scene T2 at 1×, 400 tyres, 4 steps/frame on the M4; estimates from
+`docs/research/prevalidate-terrain-digging.md` §1.1; wall time is the work over `consistency.md` §3.1's one divisor,
+4.0 P-units; it was written over an effective 5× of the 4 P + 6 E cores, the idle bench):**
 - 400 `PatchQuery` at **1.0–2.5 µs** each, not the first estimate's 0.5 µs. Each of 9 samples pays a Morton-directory
   binary search and a cache miss on a patch's first touch, a bilinear read, the loose height (from the height cache,
   not summed over kinds) and an `exp`/`pow` moisture and frost blend.
 - 400 `PatchCommit` at 1.5–3 µs each, plus 8–20k fresh berm cells.
 - Rigid belly-pan heightfield narrow phase + compliant row assembly (~60 µs) × 4 steps = **0.24 ms**.
-- 60 Hz berm relaxation over 8–20k active cells: **1–3 ms single-thread, ~0.6 ms patch-parallel**, not 0.40 ms. It is
+- 60 Hz berm relaxation over 8–20k active cells: **1–3 P-ms, 0.25–0.75 ms of wall at 4.0 P-units**, not 0.40 ms. It is
   several times that if every cell pays the 8-kind split, so the **active-cell set and the kinds-present fast path are
   requirements**, not optimisations.
-- **Estimated total: 1.16–2.24 ms/frame patch-parallel** (5.8–11.2 ms single-thread), against the 2.0 ms average
-  budget: the low half of the range passes, the high half does not. Plus 0.13–0.19 ms of tyre models (traction's cost,
+- **Estimated total: 1.45–2.80 ms of wall a frame at 4.0 P-units** (5.8–11.2 P-ms), against the 2.0 ms average
+  budget: the low part of the range passes, the upper part does not. Plus 0.13–0.19 ms of tyre models (traction's cost,
   `tyres.md`).
 - Micro-benchmarks gate the scenes: query ≤ 2.5 µs, commit ≤ 3 µs, `β*` ≤ 2.5 µs, relaxation ≤ 0.25 µs per cell-pass
   with all 8 kinds (§8 test 23).
@@ -962,7 +975,7 @@ experimental rig data, with stated tolerances (`CLAUDE.md` rule: no golden trace
 
 | # | Test case | Published reference | Quantity checked | Tolerance |
 | --- | --- | --- | --- | --- |
-| 1 | **Bekker–Reece plate sinkage** | Wong (2008), Table 2.3 (LETE sand, Sandy loam 15%, Heavy clay 25% & 40%, Snow) | `p(z)` at 5 depths, plus unloading–reloading residual rut `z_p` | `≤ 1e-6` relative |
+| 1 | **Bekker–Reece plate sinkage** | Wong (2008), Table 2.3 (LETE sand, Sandy loam 15%, Heavy clay 25% (`c = 69.95 kPa`) & 40%, Snow) | `p(z)` at 5 depths, plus unloading–reloading residual rut `z_p` | `≤ 1e-6` relative |
 | 2 | **Janosi–Hanamoto & Wong hump shear** | Janosi & Hanamoto (1961); Wong & Preston-Thomas (1983) | `τ(j)` across `j ∈ [0, 0.3 m]`; peak at `K_w` and residual `K_r τ_max` | `≤ 1e-6` relative |
 | 3 | **Driven & towed rigid wheel on sand** | Wong & Reece (1967), Parts I & II (*J. Terramechanics* 4(1–2)), 1.24 m × 0.15 m rigid wheel | Analytical integration vs Wong–Reece: sinkage, motion resistance, drawbar pull, torque (`i ∈ [0, 60%]`); vs test-rig measurements | `≤ 1%` analytical; `≤ 15%` rig data |
 | 4 | **Tracked vehicle on loam & snow** | Wong (2008), ch. 3 worked examples (sandy loam & snow) | Compaction drag `R_c`, grouser thrust `F(i)`, net drawbar pull vs slip | `≤ 2%` vs analytical |
@@ -1089,9 +1102,10 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
    exact binary float, exact 625 µg integer ledger, 16 KiB/patch). `0.0625 m` quadruples memory (~360 MiB in T2) and
    relaxation cost; `0.10 m` breaks power-of-two tile nesting. Confirm `0.125 m` before implementation.
 2. **`kn-physics` external row & payload hooks (decided 2026-12-11, `machines.md` §9.2 Q1 and [`consistency.md`](consistency.md) §2: they land in the physics core at the start of Phase 1c):** `kn-physics` exposes
-   terrain-agnostic `ExternalRow` (bounded/compliant), `BodyDamping` (implicit 6×6 PSD wrench), and
-   `set_body_payload` so `physics` and `terrain` remain strictly decoupled.
-3. **Surface water / water-table ownership: decided (2026-12-11, `air-water.md` §9.2):** terrain keeps soil moisture and thin puddles (`puddle_depth_mm`, 0–255 mm) for good; `kn-water-surface` (Phase 1f) owns open water and merges puddles on query; the road water film is weather's (`weather-precip.md` §1.1). `PatchSample.water_depth` is composed by `kn-couple-terrain` from the three ([`consistency.md`](consistency.md) §2).
+   terrain-agnostic `ExternalRow` with a **one-sided** bounded kind for soil (`consistency.md` §2; `Bounded` itself is
+   two-sided), `BodyDamping` **folded into the link's articulated inertia** (its symmetric positive part, never solver
+   rows; `consistency.md` §2), and `set_body_payload` so `physics` and `terrain` remain strictly decoupled.
+3. **Surface water / water-table ownership: decided (2026-12-11, `air-water.md` §9.2; amended 2026-12-12, `docs/decisions.md` §27):** terrain keeps soil moisture and thin puddles (`puddle_depth_mm`, 0–255 mm) **everywhere except on active patches**, where `kn-water-surface`'s `runoff/` owns the water depth (about 50 × 50 m around active digs and the player, `air-water-hydro.md` §2.4) and terrain's byte is only a cache for tyres; `kn-water-surface` (Phase 1f) also owns open water and merges puddles on query; the road water film is weather's (`weather-precip.md` §1.1). `PatchSample.water_depth` is composed by `kn-couple-terrain` in one order: open water, then run-off on active patches, then terrain's puddle, then weather's film ([`consistency.md`](consistency.md) §2).
    **Dug basins** (pre-validation 2026-12-12): water deeper than 255 mm in ground dug during play is a **dug-basin
    water body owned by `kn-water-surface`** (`air-water-hydro.md` §2). Its level comes from its volume through the
    heightfield's hypsometry. It fills by seepage through the walls and floor (Darcy, with Dupuit's approximation, at
@@ -1114,12 +1128,14 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
 6. **Tyre contact sample budget (`docs/design/tyres-tracks-rail.md`):** Confirm whether the fixed 16-sample stack array
    in `PatchQuery` covers all planned tyre brush models (including wide agricultural/flotation tyres and duals) and
    multi-link crawler shoes without needing dynamic allocation.
-7. **Time skips and erosion (parent agent's default, 2026-12-12; the owner's to confirm):** a time skip heals ruts by
-   the catch-up rule but carves no new creeks; run-time erosion (§3.8) runs only in simulated real time.
+7. **Time skips and erosion: decided (accepted by the parent agent under the owner's delegation, 2026-12-12;
+   `docs/fidelity.md`, accepted additions):** a time skip heals ruts by the catch-up rule, with the weather, but carves
+   no new creeks; run-time erosion (§3.8) runs only in simulated real time.
 8. **Far vehicles on soft ground** (pre-validation 2026-12-12, for `lod-systems.md`): LOD vehicles read Macro LOD 0
    only, so a far truck in a soaked field never bogs, against the fidelity rule "far away is simpler, never
    different". The reduced model needs lumped terramechanics from the macro cell's soil and moisture (Bekker rolling
-   resistance and a bogging threshold); ruts may be skipped. `lod-systems.md` must take this up (outside this file).
+   resistance and a bogging threshold); ruts may be skipped. **Done:** `lod-systems.md` §1 gives far vehicles one
+   lumped Bekker sample per wheel on the macro soil state at LOD2.
 
 ---
 
@@ -1167,7 +1183,7 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
 
 ## Pre-validation (2026-12-12)
 
-Applied from `kinetic-research/prevalidate-terrain-digging.md` (§6.4, corrections 1–16) and the digging-bar note
+Applied from `docs/research/prevalidate-terrain-digging.md` (§6.4, corrections 1–16) and the digging-bar note
 (player expectations from public reviews). Every cost figure added is the report's estimate from operation counts and
 Python prototypes, priced against the measured core (decisions §25, round 10: ~1 ms per 150-body vehicle, scene E's
 0.26 ms network step); none was measured in the real code.
@@ -1194,4 +1210,12 @@ Python prototypes, priced against the measured core (decisions §25, round 10: ~
   query and relaxation costs corrected (corrections 1, 2).
 - §8: tests 14–24 added; test 10 bounded by the standard's own range.
 - §10.2: dug-basin water owned by `kn-water-surface` (correction 14); healing everywhere; Q7 time skips (owner to
-  confirm); Q8 far-vehicle terramechanics for `lod-systems.md` (correction 15, outside this file).
+  confirm, since accepted); Q8 far-vehicle terramechanics for `lod-systems.md` (correction 15, outside this file, since done).
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`, `docs/research/verified-reference-data-A.md`,
+`docs/decisions.md` §27): `cut_fill` limited to the engineering view (production tracking, the career's measures);
+programs and their screens read their own sensors (C8, N5's survey side); a shovelful's mass is the cut's, the blade
+width from the catalogue (C9, N2); heavy clay WES 25% MC at `c = 69.95 kPa` (C11); the frozen strength by Andersland &
+Ladanyi's power law, fitted to data (reference A, unverifiable item 2); T2's breakdown on the one divisor, 4.0 P-units,
+and the scene headers name them (C2, S10); Q2 matches the seam table and Q8 is marked done (S6); Q3 gives run-off the
+depth on active patches (C13); Q7 accepted; the report cited at `docs/research/` (N1).

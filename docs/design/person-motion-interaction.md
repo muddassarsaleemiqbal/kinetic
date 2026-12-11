@@ -225,8 +225,8 @@ ladders):
   3. a raised grip-force cap (for example 1.5×) with half the wet and icy derating.
 
   It never holds the person without a hold, and never allows a rise over 0.40 m or a reach past arm length. It is a
-  setting, as the sandbox clinic switch is, and is to be recorded as such in `fidelity.md`'s "People on foot" row (a
-  file outside this design's scope; flagged for the plan's owner).
+  setting, as the sandbox clinic switch is, recorded in `docs/fidelity.md`'s accepted additions ("the climb assist",
+  accepted by the parent agent under the owner's delegation, 2026-12-12).
 - **Climbing speed** (test): a 4 m ladder in about 8–14 s, a rung every 0.5–0.7 s (from memory: verify).
 
 ### 3.2a Climbing terrain: spoil heaps, banks and trenches
@@ -287,7 +287,7 @@ Every hand tool is a real physical item carried in the hands and mated to typed 
 | **`wrench_set` & torque wrenches** | Hands grip wrench handle at real lever length $L_w$, jaw snaps onto `M-BOLT` hex; arm pulls tangentially. | Applies real torque $\tau = F_{\text{hand}} L_w$ into `kn-structure` VDI 2230 bolt preload (`damage-wear-structure.md` §3.1) until click-wrench trip torque or nut removal! |
 | **`fuel_nozzle` / `portable_container`** | Right hand inserts spout into compatible `F-FILL` neck (ISO 9158/9159/22241 physical fit check!); index squeezes trigger or tilts jerrycan. | Feeds real fuel flow into `kn-net-fluid` / `tank_liquid` (`machines-storage.md`), auto-shuts off when sensing port wets, or spills if overfilled/tipped! |
 | **`jump_leads` / `diagnostic_tool` / `grease_gun`** | Two-hand clamp placement onto `E-POST`, SAE J1962 `D-CAN` plug-in, or lever pumping on DIN 71412 grease nipples. | Creates real jumper cable element in `kn-net-dc` (real voltage drop & spark on last clamp), queries live controller bus frames, or injects grease into `kn-wear` bearing/pin records! |
-| **`shovel` / `pick`** (to be added to `docs/catalogue/tools.md`, outside this design's scope) | Two-hand grasp rows on a real body of about 2–2.5 kg with a blade of about 0.22 × 0.28 m; the boot on the blade's tread pushes it in with up to body weight through ordinary contact; the `pick` for hard ground. | The blade cuts through the terrain's own cutting law (McKyes with the swept-volume cut and bank units, `terrain.md`), one swept cut at 60 Hz, about 1–3 µs; the scoop carries a real soil parcel of about 5–10 kg, shifting the CoM; a throw releases it ballistically with mass conserved exactly. Effort comes from the joints' power: shovelling is about 6–7 METs, 500–600 W (Ainsworth compendium, from memory: verify), sustainable at the critical power (`person-physiology-camera.md` §1.1). |
+| **`shovel` / `pick`** (to be added to `docs/catalogue/tools.md`, outside this design's scope) | Two-hand grasp rows on a real body of about 2–2.5 kg with the blade its parameters give (width 0.15–0.30 m, `docs/catalogue/tools.md` `shovel`); the boot on the blade's tread pushes it in with up to body weight through ordinary contact; the `pick` for hard ground. | The blade cuts through the terrain's own cutting law (McKyes with the swept-volume cut and bank units, `terrain.md`), one swept cut at 60 Hz, about 1–3 µs; the scoop carries the soil parcel the cut actually took, its mass the cut's, never a fixed figure (`terrain.md` §4.2 E), shifting the CoM; a throw releases it ballistically with mass conserved exactly. Effort comes from the joints' power: shovelling is about 6–7 METs, 500–600 W (Ainsworth compendium, from memory: verify), sustainable at the critical power (`person-physiology-camera.md` §1.1). |
 | **`jack` / `tyre_tools` / `extinguisher`** | Positions `jack` saddle under `lifting_point` and pumps handle; braces wheel brace on `M-HUB` lugs; pulls pin, aims nozzle and squeezes `extinguisher` lever (feeling real CO₂/powder discharge recoil thrust!). | Real multibody jack load path (sinks in soft mud via `kn-terrain`!), real lug-nut torque/air mass into `kn-tyre`, real suppressant jet into `kn-fire`! |
 
 ---
@@ -330,7 +330,7 @@ pub struct PersonInteraction {
 | **PER-12** | **3-point ladder climb & wet/snapped-rail response** | Person climbs `4 m` vertical `ladder` (`280 mm` rungs) in (a) dry conditions; (b) icy rungs with $15\text{ m/s}$ gust; (c) top handrail broken mid-climb | (a) Maintains $\ge 3$ active holds at every 240 Hz step; (b) slows and tests reduced grip bound; (c) broken rail releases hold cleanly without NaN | ISO 2867; EN ISO 14122-4 | `≥ 3` holds invariant on normal climb | **CI** |
 | **PER-13** | **Real-weight carry, CoM shift & ice-vs-concrete push** | (a) Carry `25 kg` crate: verify total `com_world` and foot load; attempt `60 kg` engine block; (b) push `1,500 kg` rolling pickup on concrete ($\mu = 0.80$) vs ice ($\mu = 0.10$) | (a) Total foot load rises by exact `245.2 N`, `60 kg` lift refused; (b) concrete push delivers `≥ 250 N` rolling the truck; ice push slips boots at `~78 N` | Waters et al. (1993) NIOSH; Snook & Ciriello (1991) | `±1%` load & traction slip bound | **CI** |
 | **PER-14** | **Multimeter & pressure gauge on live ports** | On-foot person probes live `12.72 V` lamp circuit (`DC-01`) with `multimeter` and `150 bar` hydraulic test point (`HYD-03`) with `test_gauge_kit` | Hand IK places probe tip onto exact port; meter reads `12.72 V ± 0.1%`, gauge reads `150.0 bar ± 0.5%`; moving `1.5 m` away breaks reach cleanly | `tools.md`; IEC 61010; ISO 15171 | `0.1%` V; `0.5%` bar; exact reach check | **CI** |
-| **PER-20** | **Shovel in loam** | 60 strokes in loam | Mass conserved to one bank unit; the parcel's mass in the CoM; output about 0.5–1.5 m³/h (manual-excavation rates in estimating guides, from memory: verify) | `terrain.md` cutting law | One bank unit; rate in band | **CI** |
+| **PER-20** | **Shovel in loam** | 60 strokes in loam at a stated working rate of **10 strokes a minute** (a stroke every 6 s: cut, lift, throw and recover) | Mass conserved to one bank unit; the parcel's mass, whatever the cut took, in the CoM; output about 0.5–1.5 m³/h of bank (manual-excavation rates in estimating guides, from memory: verify), which at this rate is about 1.4–4.2 kg a stroke at loam's bank density of about 1,700 kg/m³: a consistency check on the cut, not a target mass | `terrain.md` cutting law | One bank unit; rate in band | **CI** |
 | **PER-21** | **Trench egress and the grip assist** | (a) Out of a 1.0 m trench and a 2.0 m trench; (b) 4 m ladder on a crane swaying 0.5 m/s² at 0.5 Hz, assist on and off | (a) 1.0 m: mantle; 2.0 m: refused without a ladder or step-cut; a crumbling lip releases cleanly; (b) no fall in 10 climbs; with the assist off the grip never exceeds its cap | OSHA 29 CFR 1926.651(c)(2); ISO 2867 | Exact pass or refuse | **CI** |
 
 ### 5.2 Edge cases
@@ -368,9 +368,15 @@ pub struct PersonInteraction {
 
 Corrections from `docs/research/prevalidate-person.md` (§6.4, items 6, 16–19 and 25), applied here: motion matching
 by a search tree, about 0.3 µs a step, ties to the lowest index (§1); the seated operator as a reduced seated body with
-controls as bounded drives on their own joints (§3.1, item 6); the grip assist defined as three physical things, terrain
-ledge holds, soil giving way and trench egress, crawler grousers as steps and the builder's ISO 2867 access check
-(§3.2, §3.2a); the `shovel` and `pick` (§3.4); PER-11 tests that seat + backrest + floor sum to the weight; clip
+controls as bounded drives on their own joints (§3.1, item 6); the grip assist defined as three physical things
+(§3.2); terrain ledge holds, soil giving way and trench egress (§3.2a); crawler grousers as steps and the builder's
+ISO 2867 access check (§3.2, §3.2a); the `shovel` and `pick` (§3.4); PER-11 tests that seat + backrest + floor sum to the weight; clip
 licences recorded and the CMU/SFU claim corrected (§1). New cases PER-20 and PER-21. Two follow-ups sit outside this
 design's scope: recording the grip assist (and the play-scaled recovery) in `fidelity.md`, and adding `shovel` and
-`pick` to `docs/catalogue/tools.md`.
+`pick` to `docs/catalogue/tools.md`. Both are now done (`docs/fidelity.md`'s accepted additions, 2026-12-12; the
+catalogue's `shovel`).
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`, `docs/decisions.md` §27): the shovelful's
+mass is the cut's, the blade from the catalogue, and PER-20 states a stroke rate so its output band and the mass agree
+(C9, N2); the grip assist points to `docs/fidelity.md`'s accepted additions, and the closing note separates §3.2's
+three things from §3.2a's terrain holds (S8).

@@ -120,7 +120,7 @@ Both layers run the **exact same 15-segment physics, balance, IK, carrying and p
 ## 5. Monster scenes, budgets and peak memory (`PLAN.md` §17.1a, §17.3)
 
 All five monster scenes (**P1–P5**) run as headless benches in `kn-stress` and interactive views in `--lab person`,
-measured in release mode on the Apple M4 Mac mini (10 cores, 16 GB RAM, 60 fps = `16.7 ms` frame, 240 Hz = 4 steps/
+measured in release mode on the Apple M4 Mac mini (4 P + 6 E cores; the simulation has about 4.0 P-units in the game frame, under the background-load harness, `consistency.md` §3.1; 16 GB RAM, 60 fps = `16.7 ms` frame, 240 Hz = 4 steps/
 frame, strictly well under the **6 GB** total RAM ceiling).
 
 *Solver note:* islands already run in parallel (`decisions.md` §20), and an island runs on one core. The cost trap is
@@ -147,8 +147,10 @@ workers would add 2.8 ms. Hence the island rule:
 
 **Per-person cost (estimates,** priced from Spike R's measured S1, ±40 % on free motion and ±30 % on rows;
 `docs/research/prevalidate-person.md` §1.2): about **27–31 µs a step** walking, standing, climbing, carrying or
-seated (about 0.11–0.12 ms a frame); **42 µs** running (2 microsteps) and **70 µs** falling (3 microsteps). A player
-plus 8 workers on fixed ground is about 0.2 ms of wall time a frame.
+seated (about 0.11–0.12 ms a frame); **42 µs** running (2 microsteps) and **70 µs** falling (3 microsteps). The bodies
+alone of a player plus 8 workers on fixed ground are about 1.0 P-ms a frame, about 0.25 ms of wall at 4.0 P-units;
+the shared frame's 0.60 ms people row (§5.2) also carries the LOD1 and LOD2 crowd around them, their contacts and
+balance.
 
 ### 5.1 Scene definitions
 
@@ -165,8 +167,10 @@ plus 8 workers on fixed ground is about 0.2 ms of wall time a frame.
 Times are **per rendered 60 fps frame** (4 × 240 Hz steps + 1 × 60 Hz IK/motion pass + amortised 30/10/1 Hz passes).
 The research's estimates (`docs/research/prevalidate-person.md` §1.3) find P1 as designed (100 at LOD0: ~2.2 ms wall)
 and P5 (~2.4 ms) plausible, and P3 about right (~0.93 ms); unlike other areas, the per-person figures are not
-optimistic. **In the shared gate frame** the people row holds **the player plus 6 workers at full detail** (owner's
-parent agent, 2026-12-12), the rest at LOD1 and LOD2: about 0.55–0.6 ms (estimate; `consistency.md` §3.1).
+optimistic. **P1–P5 are stress scenes; P3 is not the shared G1 frame** (`docs/decisions.md` §27). **In the shared G1
+frame** the people row holds **the player plus 6 workers at full detail** (the parent agent, 2026-12-12), the rest at
+LOD1 and LOD2: about 0.55–0.6 ms in all, the full-detail bodies about 0.2 ms of it and the crowd, contacts and balance
+the rest (estimate; `consistency.md` §3.1).
 
 | Scene | Person Crates Avg (1×) | Person Crates Worst (1×) | Total Sim Avg / Worst (1×, incl. physics/net/terrain) | Peak Person RAM (1×) | Peak Total Process RAM (1× / 8×) | 2× (Person) | 4× (Person) | 8× (Person) | Ratio `8×/1×` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -371,14 +375,14 @@ the surface pair's stiffness → HIC and peak g, calibrated against ASTM F1292 /
 (drowning), each with a cited threshold; counted in integer steps. Not the solver's head acceleration, which is
 surface-blind and changes 4.6× between 240 and 960 Hz.
 
-**Q5 — How snappy on foot? (pending with the owner; written with the recommended default).** A real body reaches
+**Q5 — How snappy on foot? (decided: "real but responsive", accepted by the parent agent under the owner's
+delegation, 2026-12-12; `docs/fidelity.md`, accepted additions).** A real body reaches
 walking speed in about 0.85–1.1 s (human gait-initiation data: Brenière & Do 1986; Jian et al. 1993, from memory:
 verify); first-person games usually take 0.1–0.2 s, which would need the centre of pressure 0.93 m behind the centre
 of mass, a force no foot makes. **Default: "real but responsive"**: real acceleration, with an instant visible start
 (the first CoP shift and torso lean on the very next step, the swing foot off within 0.10 s, a quick first step), a
 camera that adds no lag, and a stop within one step; footstep sound on each real contact (`PER-19`). The alternative,
-a small assisting force at the pelvis switchable off in a realistic mode, is a fake force and would go into
-`fidelity.md`. *The owner confirms or chooses.*
+a small assisting force at the pelvis switchable off in a realistic mode, is a fake force and is not used.
 
 The physics and solver architecture do not depend on these four choices (they are clean gameplay configuration layers),
 but they materially shape how playing on foot feels. The owner's answers (`PLAN.md` §25): **Q1 option B** (light falls: tumble
@@ -442,6 +446,10 @@ island rule, one-way staggered coupling to supports at least 20 times the person
 with P2 and P4 restated (§5); risk 1 restated as joined islands and the halved pool (§9.1); per-person cost about
 27–31 µs a step, not 15 µs (§5, §9.2); clinic triggers defined exactly (§9.3); the motion-capture licence risk (§9.1).
 The parent agent's choice of the player plus 6 full-detail workers in the shared frame is written in §5.2. How snappy
-on-foot movement is (Q5) is pending with the owner; the design is written with the "real but responsive" default.
+on-foot movement is (Q5) was then pending; it is now decided as "real but responsive" (below).
 All cost figures are estimates priced from Spike R's measured costs.
 
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`, `docs/decisions.md` §27): P3 is a stress
+scene, not G1, whose people are the player plus 6 workers at full detail (C5); what the 0.6 ms row covers beside the
+bodies' 0.2 ms, and the attribution written as "the parent agent" (S12); Q5 decided as "real but responsive" with no
+assisting force; the scene header names the 4.0 P-units (S10).

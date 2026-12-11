@@ -73,11 +73,12 @@ Exerc.* 44(8):1526–1532):
   - *Example 3 (sprinting at 5.5 m/s unloaded):* by the ACSM running equation $M \approx 1.9\text{ kW}$ (not the
     earlier 1,450 W, which was inconsistent with its own formula) $\Rightarrow$ depletes in about 60 s.
 - **Recovery ($M_{\text{total}} < M_{\text{crit}}$):** Exponential reconstitution with time constant
-  $\tau_{W'} = 546 \exp(-0.01 (M_{\text{crit}} - M_{\text{total}})) + 316\text{ s}$ (Skiba et al. 2012; scaled gently
-  for seated rest/cab driving to `τ_rec ≈ 25–45 s` in play so waiting never feels tedious while heavy bursts still
-  matter). The play-scaled recovery (Skiba's 316–862 s scaled to 25–45 s) is a **deliberate departure** from the
-  published model; it belongs in `fidelity.md`'s "People on foot" row (a file outside this design's scope; flagged
-  for the plan's owner):
+  $\tau_{W'} = 546 \exp(-0.01 (M_{\text{crit}} - M_{\text{total}})) + 316\text{ s}$ (Skiba et al. 2012). **Only while
+  the person rests**, seated (in a cab, on a bench) or standing idle, the time constant is scaled to
+  `τ_rec ≈ 25–45 s`, so waiting never feels tedious; **never during play** (moving, working, climbing), where
+  recovery follows the published model, so heavy bursts still matter. This rest-only scaling (Skiba's 316–862 s to
+  25–45 s) is a **deliberate departure** from the published model, recorded in `docs/fidelity.md`'s accepted additions
+  (accepted by the parent agent under the owner's delegation, 2026-12-12):
   $$\frac{d W'_{\text{rem}}}{dt} = \frac{W'_{\max} - W'_{\text{rem}}}{\tau_{W'}}$$
 - **Effect on body physics:** Define exertion fraction $f_{\text{fat}} = 1 - W'_{\text{rem}} / W'_{\max} \in [0, 1]$.
   Past $f_{\text{fat}} > 0.5$:
@@ -217,7 +218,8 @@ Kinetic models the real **human Vestibulo-Ocular Reflex (VOR)** and head-stabili
   reaches walking speed in about **0.85–1.1 s** (gait initiation: Brenière & Do 1986; Jian et al. 1993, from memory:
   verify); reaching 1.4 m/s in the 0.1–0.2 s games conventionally use would need the CoP 0.93 m behind the CoM, which
   no foot can do.
-- **"Real but responsive" (the default; the owner's to confirm, `person.md` §9.3 Q5):** real acceleration, made to feel
+- **"Real but responsive" (decided: accepted by the parent agent under the owner's delegation, 2026-12-12;
+  `docs/fidelity.md`; `person.md` §9.3 Q5):** real acceleration, made to feel
   immediate by the first CoP shift and torso lean on the very next step, the swing foot off the ground within 0.10 s
   with no anticipatory adjustment, a quick first step (0.30 s, CoP driven to the heel), a camera with no added lag
   (§2.1), a stop within one step, and footstep sound on each real contact. That reads as weighty and immediate, not
@@ -306,7 +308,7 @@ pub struct PersonCameraState {
 | --- | --- | --- | --- | --- | --- | --- |
 | **PER-15** | **Pandolf load-carriage metabolic rate & $W'$ fatigue** | $W = 80\text{ kg}, L = 20\text{ kg}, v = 1.2\text{ m/s}$: (a) flat asphalt ($\eta = 1.0, G = 0\%$); (b) $10\%$ muddy slope ($\eta = 1.8, G = 10\%$) | (a) $M = 348.5\text{ W}$ ($W'$ stays at 100%); (b) $M = 1\,277.3\text{ W}$ ($W'$ drains at $M - M_{\text{crit}}$ and recovers smoothly at rest); (c) jogging at 2.4 m/s on flat ground: $W'$ lasts ≥ 10 min; sprinting at 5.2 m/s empties it in 45–90 s | Pandolf et al. (1977); Skiba et al. (2012) | `≤ 0.5%` $M$; `≤ 1%` $W'$ rate | **CI** |
 | **PER-16** | **Cold-wind & heated-cab thermal comfort** | 80 kg person ($A_D = 1.956\text{ m}^2$, `0.8 clo`) standing `10 min` in $-10\,^\circ\text{C}, 10\text{ m/s}$ wind ($T_{\text{wc}} = -20.30\,^\circ\text{C}$), then entering $+20\,^\circ\text{C}$ heated cab | $T_{\text{skin}}$ drops below $30\,^\circ\text{C}$ triggering cold cue outdoors, then recovers monotonically indoors; zero hunger/thirst state exists | Gagge et al. (1971); Osczevski & Bluestein (2005); ISO 7243 | `±0.1 °C` $T_{\text{wc}}$; `±0.5 °C` $T_{\text{skin}}$ | **CI** |
-| **PER-17** | **ISO 2631-1 cab seat vibration weighting** | Inject pure `6 Hz` sinusoidal vertical acceleration ($1.0\text{ m/s}^2$ RMS) and `40 Hz` vibration into seated pelvis | `W_k` and `W_d` on 3 axes match the standard's tabulated weighting at every one-third-octave centre, `6 Hz` at the `W_k` peak; `40 Hz` at the standard's value (about −12.8 dB, from memory: read from the table); air-suspension `seat` reduces $a_{w,\text{rms}}$ vs rigid mount; filters pre-warped for 240 Hz | ISO 2631-1:1997 Table 3 (`W_k`, `W_d`) | `±0.5 dB` against the table | **CI** |
+| **PER-17** | **ISO 2631-1 cab seat vibration weighting** | Inject pure `6 Hz` sinusoidal vertical acceleration ($1.0\text{ m/s}^2$ RMS) and `40 Hz` vibration into seated pelvis | `W_k` and `W_d` on 3 axes match the standard's tabulated weighting at every one-third-octave centre, `6 Hz` at the `W_k` peak; `40 Hz` at the standard's value, **−10.05 dB** (factor 0.314, ISO 2631-1:1997 Table 3 band 16; −12.2 dB is the 50 Hz band; `docs/research/verified-reference-data-B.md` correction 4); air-suspension `seat` reduces $a_{w,\text{rms}}$ vs rigid mount; filters pre-warped for 240 Hz | ISO 2631-1:1997 Table 3 (`W_k`, `W_d`) | `±0.5 dB` against the table | **CI** |
 | **PER-18** | **VOR camera comfort clamps & agent-player input parity** | (a) Sprint + fall + rough off-road cab bounce with default camera & Horizon Lock; (b) replay 30 s walk/climb/cab/probe `PersonInput` script via `kn-play` | (a) Default roll `≤ 0.8°`, pitch `≤ 1.0°`, zero tumble spin during `Falling`, Horizon Lock `= 0.00°`; (b) identical `PersonInput` script produces bit-identical trajectory & screenshot hashes | Grossman et al. (1988); `docs/agent-player.md` | Exact clamps; `0` bit replay diff | **CI + Gate** |
 | **PER-19** | **Start, stop and camera feel** | (a) Start from rest; (b) stop from 1.4 m/s; (c) camera while walking at a cadence of 1.75–2.0 Hz and on a 0.38 m step-up | (a) First CoP shift in step 1; swing foot off within 0.10 s; 1.3 m/s within 0.9 s; (b) at most one step, stopped within 0.5 s, overshoot ≤ 0.45 m; (c) bob on screen ≤ the clamp; 0 s extra lag on the step-up | Brenière & Do (1986); Jian et al. (1993) (from memory: verify) | As stated | **CI** |
 | **PER-22** | **A touch trips a real RCD** | A 230 V touch on a TN system with a 30 mA RCD | The body current flows in `kn-net-ac`; the RCD trips by its curve | IEC 60479-1; IEC 61008-1 | Exact trip by curve | **CI** |
@@ -350,4 +352,9 @@ as a departure for `fidelity.md` (§1.1); the touch current through the body as 
 their own curves (§1.3, PER-22); `W_k` and `W_d` as four biquads per axis on 3 axes, tested ±0.5 dB against the
 standard (§1.3, PER-17); the camera's low band is the controller's planned CoM path, default bob scale 0.18 (§2.1);
 latency separated from reaching speed, with the "real but responsive" default written in and marked as the owner's
-to confirm (§2.3, PER-19). Reference values marked "from memory" are to be verified before they become test values.
+to confirm, since accepted (§2.3, PER-19). Reference values marked "from memory" are to be verified before they become test values.
+
+Consistency pass (2026-12-12; `docs/research/design-consistency-check.md`, `docs/research/verified-reference-data-B.md`,
+`docs/decisions.md` §27): the faster W′ recovery limited to rest (seated or idle), never during play, the same scope as
+`docs/fidelity.md`'s accepted addition (C17), which it now points to (S8); "real but responsive" recorded as decided;
+PER-17's `W_k` at 40 Hz is −10.05 dB (reference B correction 4).
