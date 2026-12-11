@@ -463,23 +463,26 @@ air temperature `T_air` (K), solar/evaporation flux `E` (m/s), and local water-t
 Erosion in the world bake (`world.md`) shapes the island once. Players also expect rain to follow the ground they dug:
 run-off gathering in a cut, a creek scouring a fresh spoil heap, a dam rerouting a stream (player expectations from
 public reviews). So worked ground erodes at run time, from real laws:
-- **Water** on a deformed patch moves by a shallow-water run-off scheme owned by `kn-water-surface`
-  (`air-water-hydro.md` §2): the virtual-pipe method (Mei, Decaudin & Hu, "Fast hydraulic erosion simulation and
-  visualization on GPU", *Pacific Graphics* 2007), run on the CPU in fixed cell order. Its depth feeds the cells'
-  puddles and dug basins (§10.2 Q3).
-- **Sediment** is terrain's: entrainment where the flow's bed shear stress exceeds the soil's critical shear stress
-  (Shields; cohesive soils by their own erodibility), transport capacity from the flow speed and depth, and deposition
-  where the flow slows. The bed changes by the **Exner equation** (Exner 1925; Parker, *1D Sediment Transport
-  Morphodynamics*, 2004), in the exact ledger: eroded bank leaves as loose ticks carried by the water and lands as loose
-  soil, so mass is conserved to the tick.
-- **Where and when:** only on wet, deformed, active patches, at 4 Hz, step-indexed. Far patches catch up only the
-  healing of §3.6 on load.
+- **Water** on active patches is moved by `kn-water-surface`'s `runoff/` solver on this design's own 0.125 m grid
+  (`air-water-hydro.md` §2.4): local-inertial shallow water with semi-implicit Manning friction and a Froude limiter
+  (Bates, Horritt & Fewtrell 2010; de Almeida et al. 2012), at 30 Hz with deterministic CFL substeps, prototyped in
+  `prevalidate-air-water-weather.md` §6. Ponds deeper than about 0.3 m become level pools (the dug basins of §10.2 Q3).
+  The grid must be the fine one: at 0.5 m the prototype's incision came out 5× too shallow.
+- **Sediment** is terrain's material: WEPP rill detachment `K_r (τ − τ_c)(1 − G/T_c)`, transport capacity `k_t τ^1.5`
+  and settling deposition (Nearing et al. 1989; Flanagan & Nearing 1995), with `K_r` and `τ_c` per soil kind from the
+  WEPP database scaled by this design's moisture, frost and compaction. Erosion and deposition come back as ledger
+  transfers through `PatchCommit`, in 40 µm units with remainders carried, so mass is conserved to the tick (the
+  prototype's water and soil ledgers closed with zero error). Undercut banks fail through §4.3's relaxation and Culmann
+  caving with the wet repose angle, which turns an incision into a creek with walls.
+- **Where and when:** only on flowing cells (depth over about 1 mm, plus a one-cell halo) in the active region, about
+  50 × 50 m around active digs and the player. Elsewhere only macro routing runs. Far patches catch up only the healing
+  of §3.6 on load.
 - **Time skips** (sleeping, fast-forward) heal ruts by the catch-up rule but **carve no new creeks**: the erosion
   above runs only in simulated real time. *This is the parent agent's default and the owner's to confirm* (§10.2 Q7).
-- **Cost (estimate, not measured):** about 40 ns a cell-update, from the prototype relaxation's 30–46 ns a cell-pass.
-  A wet 100 m trench site (~50 patches, ~51,000 cells) at 4 Hz is ~8 ms a second, about **0.13 ms a frame**; every one
-  of T2's 2,500 patches wet at once would be ~6.5 ms a frame, so the active set must hold only cells with flowing
-  water. Prototype it before 1c's erosion work is budgeted.
+- **Cost (estimate, not measured):** 40–100 ns a flowing cell a step; the 50 × 50 m site with 10 % of cells flowing at
+  30 Hz is **0.06–0.16 ms of wall time**, under its own budget row (surface water and erosion, 0.15 / 0.30 ms;
+  `air-water-hydro.md` §2.4). Every cell of a 100 × 100 m area at 60 Hz would be 5–12.6 ms, so the active set is a
+  requirement.
 
 ### 3.9 Boulders and roots in soil
 
@@ -982,7 +985,7 @@ experimental rig data, with stated tolerances (`CLAUDE.md` rule: no golden trace
 | 21 | **Caving, supports and edge failure** | Culmann; Bishop (1955) | `H_c` closed form; caving with rain; no caving behind a trench box; a loaded truck beside a fresh cut face tips when the surcharged face fails | Closed form `1e-6`; the rest event-based |
 | 22 | **Excavator stall feel** | Wong T2.3; ISO 6015-class ratings (spec sheets ~95–115 kN arm force, ~130–160 kN bucket force for a 20 t class, as published) | 20 t excavator in Wong 25% MC clay; in loose sand with an empty bucket | Stalls the arm by `d ≈ 0.5 m` in clay; never in sand at `d ≤ 0.5 m` |
 | 23 | **Micro-benchmarks before the scenes** | Budget | Query, commit, `β*`, relaxation per cell-pass (8 kinds) | ≤ 2.5 µs, ≤ 3 µs, ≤ 2.5 µs, ≤ 0.25 µs |
-| 24 | **Erosion** | Shields threshold; Exner balance | No entrainment below critical shear; mass to the tick; a channel cut down a spoil slope by steady run-off | Threshold exact; 0 ticks; event-based |
+| 24 | **Erosion** | WEPP rill model; `air-water-hydro.md` RO-1 … RO-8 | No detachment below `τ_c`; water and every soil kind to the unit over a 1 h storm; incision rate against a published rill-flume measurement for one soil | Threshold exact; 0 units; ±30 % |
 
 Tests 7 and 8 need the original soil-bin tables of McKyes & Ali (1977) and Godwin & Spoor (1977), which exist only as
 scanned papers: the implementing agent must obtain them before claiming the ±15 % bounds.
@@ -1152,11 +1155,11 @@ sunken ruts and lateral berms; realistic repose-angle spoil heaps; no sinking th
 - Wong, J. Y., & Reece, A. R. (1967). Prediction of rigid wheel performance based on the analysis of soil–wheel stresses. Part I: Performance of driven rigid wheels; Part II: Performance of towed rigid wheels. *Journal of Terramechanics*, 4(1), 81–98 & 4(2), 7–25. DOI `10.1016/0022-4898(67)90105-X`.
 - Bishop, A. W. (1955). The use of the slip circle in the stability analysis of slopes. *Géotechnique*, 5(1), 7–17.
 - Coutts, M. P. (1986). Components of tree stability in Sitka spruce on peaty gley soil. *Forestry*, 59(2), 173–197.
-- Exner, F. M. (1925). Über die Wechselwirkung zwischen Wasser und Geschiebe in Flüssen. *Sitzungsber. Akad. Wiss. Wien*, 134(2a).
+- Bates, P. D., Horritt, M. S., & Fewtrell, T. J. (2010). A simple inertial formulation of the shallow water equations for efficient two-dimensional flood inundation modelling. *Journal of Hydrology*, 387, 33–45.
 - Hemami, A. (1994). Modelling, analysis and preliminary studies for automatic scooping/loading in a mining machine. Ph.D. thesis, McGill University (accumulated-soil resistance).
 - Luengo, O., Singh, S., & Cannon, H. (1998). Modeling and identification of soil–tool interaction in automated excavation. *Proc. IEEE/RSJ IROS*.
-- Mei, X., Decaudin, P., & Hu, B.-G. (2007). Fast hydraulic erosion simulation and visualization on GPU. *Proc. Pacific Graphics*.
-- Parker, G. (2004). *1D Sediment Transport Morphodynamics with Applications to Rivers and Turbidity Currents* (e-book, Univ. of Illinois).
+- Nearing, M. A., Foster, G. R., Lane, L. J., & Finkner, S. C. (1989). A process-based soil erosion model for USDA-Water Erosion Prediction Project technology. *Transactions of the ASAE*, 32(5), 1587–1593.
+- Flanagan, D. C., & Nearing, M. A. (eds.) (1995). *USDA Water Erosion Prediction Project: Hillslope Profile and Watershed Model Documentation*. NSERL Report 10.
 - Proctor, R. R. (1933). Fundamental principles of soil compaction. *Engineering News-Record*, 111; ASTM D698, Standard test methods for laboratory compaction characteristics of soil using standard effort.
 - Wagner (2025). Derivation of the fundamental earthmoving equation for sloped terrain. arXiv `2505.19330` (verify before use).
 
@@ -1176,7 +1179,8 @@ Python prototypes, priced against the measured core (decisions §25, round 10: ~
   contacts; per-soil cited `k_0`, `A_u` (corrections 7, 11).
 - §3.5: clay's default state stated; clay swell 1.35 (correction 16). §3.6: the frozen-strength form flagged
   unverified (correction 11). §3.7: Proctor moisture; tilled soil stays bank (correction 6).
-- §3.8, §3.9, §4.2 E, §4.3, §4.4 (new): run-time erosion, boulders and root plates, the hand shovel, trench supports,
+- §3.8, §3.9, §4.2 E, §4.3, §4.4 (new): run-time erosion (aligned with the prototyped run-off design of
+  `prevalidate-air-water-weather.md` §6: local-inertial water, WEPP soil, 30 Hz, 0.06–0.16 ms), boulders and root plates, the hand shovel, trench supports,
   edge failure under load, repose hysteresis and clods, design surfaces and production tracking (digging bar;
   corrections 10). The guidance parts themselves belong to `computers-hardware.md`, trees' stems to
   `world-buildings-vegetation.md`, the shovel action to `person*.md`.
