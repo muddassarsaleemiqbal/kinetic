@@ -35,6 +35,9 @@ pub(crate) struct Point {
     pub(crate) rb: WVec,
     /// The separation at the substep's start.
     pub(crate) s0: Wide,
+    /// Each side's radius of curvature at the point (`ContactPoint::round`): a round side's separation moves with its
+    /// centre of curvature, `r ∓ ρ n`, not with its anchor.
+    pub(crate) round: [Wide; 2],
     /// The normal row's, then the two friction rows': effective mass `1 / (Σ m⁻¹ + (r × d) · I⁻¹ (r × d))` (0 if
     /// nothing moves), ...
     pub(crate) mass: [Wide; 3],
@@ -133,6 +136,7 @@ impl Bundle {
             s0: Wide::ZERO,
             mass: [Wide::ZERO; 3],
             drift: [Wide::ZERO; 3],
+            round: [Wide::ZERO; 2],
             lambda: [Wide::ZERO; 3],
         }; MAX_POINTS],
     };
@@ -228,6 +232,7 @@ impl Bundle {
         let mut drifts = [[DVec3::ZERO; LANES]; MAX_POINTS];
         let mut anchors = [[[DVec3::ZERO; LANES]; 2]; MAX_POINTS];
         let mut s0 = [[0.0; LANES]; MAX_POINTS];
+        let mut rounds = [[[0.0; LANES]; 2]; MAX_POINTS];
         let normals = self.n.lanes();
         for (lane, n) in normals.into_iter().enumerate() {
             let (a, b, still, found) = self.lane(lanes, lane, points);
@@ -235,21 +240,34 @@ impl Bundle {
             let (pb, mb) = side(b, still, mass);
             let swing = |m: Option<&BodyMass>| m.map_or(Swing::NONE, |m| m.swing(h));
             let (sa, sb) = (swing(ma), swing(mb));
-            for (((r, s), d), p) in anchors.iter_mut().zip(&mut s0).zip(&mut drifts).zip(found) {
-                let (ra, rb) = (pa.rotation * p.local_a, pb.rotation * p.local_b);
+            for ((((r, s), d), p), o) in anchors.iter_mut().zip(&mut s0).zip(&mut drifts).zip(found).zip(&mut rounds) {
+                let (ra, rb) = p.arms(pa.rotation, pb.rotation);
                 let [ras, rbs] = r;
                 if let (Some(x), Some(y), Some(z), Some(e)) =
                     (ras.get_mut(lane), rbs.get_mut(lane), s.get_mut(lane), d.get_mut(lane))
                 {
                     (*x, *y, *z) = (ra, rb, (pb.position + rb - pa.position - ra).dot(n));
                     *e = sb.at(rb) - sa.at(ra);
+                    // A round side's contact moves along the normal with its centre of curvature, which no turn
+                    // swings: the normal part of its drift is the centre's.
+                    if p.round != [0.0; 2] {
+                        let (ca, cb) = (ra - n * p.round[0], rb + n * p.round[1]);
+                        *e += n * ((sb.at(cb) - sa.at(ca)).dot(n) - e.dot(n));
+                    }
+                }
+                for (side, &rho) in o.iter_mut().zip(&p.round) {
+                    if let Some(slot) = side.get_mut(lane) {
+                        *slot = rho;
+                    }
                 }
             }
         }
         let frame = self.frame();
         let used = self.used();
-        for (((q, [ra, rb]), s), d) in self.points.iter_mut().zip(anchors).zip(s0).zip(drifts).take(used) {
+        let points = self.points.iter_mut().zip(anchors).zip(s0).zip(drifts).zip(rounds).take(used);
+        for ((((q, [ra, rb]), s), d), [oa, ob]) in points {
             (q.ra, q.rb, q.s0) = (frame.to(WVec::new(ra)), frame.to(WVec::new(rb)), Wide::new(s));
+            q.round = [Wide::new(oa), Wide::new(ob)];
             let d = frame.to(WVec::new(d));
             q.drift = [d.x, d.y, d.z];
         }

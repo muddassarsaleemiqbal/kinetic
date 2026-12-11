@@ -233,8 +233,11 @@ impl Bundle {
         let turn = |t: WVec, r: WVec, arm: Arm| arm.dot(&t) + Wide::splat(0.5) * (t.x * t.dot(r) - t.dot(t) * r.x);
         let mut out = [Wide::ZERO; MAX_POINTS];
         for (s, q) in out.iter_mut().zip(&self.points).take(used) {
-            let (a, b) = (Arm::new(&q.ra, AXES[0]), Arm::new(&q.rb, AXES[0]));
-            *s = q.s0 + dp + turn(thb, q.rb, b) - turn(tha, q.ra, a);
+            // A round side turns about its centre of curvature, `r ∓ ρ n` (`Point::round`; `n` the frame's first axis).
+            let centre = |r: WVec, shift: Wide| WVec { x: Wide::select(shift.ne(Wide::ZERO), r.x + shift, r.x), ..r };
+            let (ca, cb) = (centre(q.ra, -q.round[0]), centre(q.rb, q.round[1]));
+            let (a, b) = (Arm::new(&ca, AXES[0]), Arm::new(&cb, AXES[0]));
+            *s = q.s0 + dp + turn(thb, cb, b) - turn(tha, ca, a);
         }
         out
     }

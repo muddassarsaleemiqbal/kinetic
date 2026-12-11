@@ -343,11 +343,13 @@ impl Tree {
             inertia,
             force: DVec3::ZERO,
             torque: DVec3::ZERO,
-            v: Sv::ZERO,
+            // Its velocities from the start, about its centre (`dyn_.at`), as a teleport sets them: zero here, a
+            // body made moving read as still until its first step.
+            v: Sv::new(w, v),
             dyn_: LinkDynamics { at: pose.position, ..LinkDynamics::default() },
             rk: Stage::default(),
         };
-        Self { links: vec![link], root_w: w, root_v: v, ..Self::default() }
+        Self { links: vec![link], root_w: w, root_v: v, root_sv: Sv::new(w, v), ..Self::default() }
     }
 
     /// Whether the root floats free (no joint to the world).

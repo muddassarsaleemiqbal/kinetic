@@ -30,8 +30,9 @@ pub(crate) enum Side {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Kind {
     /// A contact's normal: `λ ≥ 0`, its separation from the anchors' current places along the step's fixed
-    /// world normal (see `ContactPoint`).
-    Normal { a: usize, b: usize, local_a: DVec3, local_b: DVec3, n: DVec3 },
+    /// world normal (see `ContactPoint`): a round side's from its centre of curvature (`centre`, its body's
+    /// coordinates) less its radius (`round`), a flat side's from its anchor.
+    Normal { a: usize, b: usize, local_a: DVec3, local_b: DVec3, n: DVec3, round: [f64; 2], centre: [DVec3; 2] },
     /// A contact's friction along the world direction `t`, bounded by `μ` times the normal row's impulse.
     Friction { normal: usize, mu: f64, t: DVec3 },
     /// A one-sided joint limit, `C ≥ 0`.
@@ -191,7 +192,8 @@ impl Scene<'_> {
             let (a, b) = (pair.a, pair.b);
             for (k, p) in self.contacts.points_of(pair).iter().enumerate() {
                 let point = pair.start() + k;
-                let kind = Kind::Normal { a, b, local_a: p.local_a, local_b: p.local_b, n: p.normal };
+                let (local_a, local_b, n, round) = (p.local_a, p.local_b, p.normal, p.round);
+                let kind = Kind::Normal { a, b, local_a, local_b, n, round, centre: [p.centre_a, p.centre_b] };
                 let (s, n, xa, xb) = self.separation(&kind);
                 let normal = rows.len();
                 let sides =

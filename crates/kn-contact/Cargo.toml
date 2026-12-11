@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 kn-body.workspace = true
+kn-geom.workspace = true
 kn-math.workspace = true
 parry3d-f64.workspace = true
 rayon.workspace = true

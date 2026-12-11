@@ -3537,6 +3537,7 @@ name = "kn-contact"
 version = "0.1.0"
 dependencies = [
  "kn-body",
+ "kn-geom",
  "kn-math",
  "parry3d-f64",
  "rayon",

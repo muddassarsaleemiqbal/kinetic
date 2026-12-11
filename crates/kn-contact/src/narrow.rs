@@ -8,6 +8,7 @@ use parry3d_f64::query::{ContactManifold, DefaultQueryDispatcher, PersistentQuer
 use rayon::prelude::*;
 
 use kn_body::BodyEntry;
+use kn_geom::Shape;
 
 use crate::{ContactPoint, ContactSet, Found, Now};
 
@@ -136,23 +137,48 @@ impl Narrow<'_> {
             let (sub_a, sub_b) = (m.subshape_pos1().copied(), m.subshape_pos2().copied());
             let local_n = sub_a.map_or(m.local_n1, |s| s.transform_vector(m.local_n1));
             let normal = pa.rotation * local_n;
+            // Each side's outward normal in its own body's axes, and its radius of curvature there. The points and
+            // the normal are in the bodies' axes already (a cylinder's collider is its parry cylinder turned to lie
+            // along x, a compound of one part), and a body's collider is always made from its shape.
+            let n_b = relative.rotation.conjugate() * local_n;
+            let (round_a, round_b) = (curvature(&ea.shape, local_n), curvature(&eb.shape, -n_b));
             for p in &m.points {
                 let features = (sub_feature(p.fid1.0, m.subshape1), sub_feature(p.fid2.0, m.subshape2));
                 let local_a = sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1));
+                let local_b = sub_b.map_or(p.local_p2, |s| s.transform_point(p.local_p2));
                 let warm = old.and_then(|o| kept(o, features, local_a, &mut taken));
                 points.push(ContactPoint {
                     local_a,
-                    local_b: sub_b.map_or(p.local_p2, |s| s.transform_point(p.local_p2)),
+                    local_b,
                     normal,
                     local_n,
                     friction,
                     features,
                     lambda_n: warm.map_or(0.0, |c| c.lambda_n),
                     lambda_t: warm.map_or([0.0; 2], |c| c.lambda_t),
+                    round: [round_a, round_b],
+                    centre_a: if round_a > 0.0 { local_a - local_n * round_a } else { local_a },
+                    centre_b: if round_b > 0.0 { local_b + n_b * round_b } else { local_b },
                 });
             }
         }
         Some(Found { relative, reach })
+    }
+}
+
+/// A cylinder's contact is on its curved side when its outward normal there lies within this of square to its axis
+/// (its sine): a wheel standing on level ground, to a milliradian of camber.
+const SIDE: f64 = 1e-3;
+
+/// The radius of curvature of `shape`'s surface at a contact whose outward normal is `n` (the shape's own axes),
+/// along that normal: a sphere's or capsule's radius anywhere (a capsule is a swept sphere), a cylinder's radius on
+/// its curved side, and zero on a flat face, an edge or a corner. A cylinder's rim, where a cambered wheel touches,
+/// is taken as an edge.
+fn curvature(shape: &Shape, n: DVec3) -> f64 {
+    match *shape {
+        Shape::Sphere { radius } | Shape::Capsule { radius, .. } => radius.value(),
+        Shape::Cylinder { radius, .. } if n.x.abs() < SIDE => radius.value(),
+        Shape::Box { .. } | Shape::Cylinder { .. } => 0.0,
     }
 }
 
