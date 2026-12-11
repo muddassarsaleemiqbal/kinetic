@@ -166,6 +166,14 @@ impl<S: Scalar> Lu<S> {
 
     /// Factorises the matrix as stamped, unless it is the one already factorised.
     ///
+    /// Row by row (Doolittle's order), each row scattered into a dense work vector so that subtracting a multiple of
+    /// an earlier row's upper part costs that part's length alone, not a merge with this row's pattern as well: the
+    /// sparse accumulator of Gustavson ("Two fast algorithms for sparse matrices: multiplication and permuted
+    /// transposition", *ACM Trans. Math. Softw.* 4(3), 1978) and Gilbert, Moler and Schreiber ("Sparse matrices in
+    /// MATLAB: design and implementation", *SIAM J. Matrix Anal. Appl.* 13(1), 1992). Every entry takes the same
+    /// subtractions in the same order as a merge would give it, so the factors are the same bit for bit. The
+    /// symbolic fill guarantees an earlier row's upper part lies within this row's pattern.
+    ///
     /// # Errors
     ///
     /// [`SolveError::Singular`] on a zero or non-finite pivot.
@@ -175,21 +183,49 @@ impl<S: Scalar> Lu<S> {
         }
         self.of.clone_from(&self.vals);
         self.factors.clone_from(&self.vals);
+        let mut w = core::mem::take(&mut self.scratch);
+        w.resize(self.len(), S::ZERO);
+        let result = self.factor_with(&mut w);
+        self.scratch = w;
+        if result.is_err() {
+            self.factors.clear();
+        }
+        result
+    }
+
+    /// [`Lu::factor`]'s numeric work, with `w` a work vector of the matrix's size.
+    fn factor_with(&mut self, w: &mut [S]) -> Result<(), SolveError> {
         for i in 0..self.len() {
-            let (s, _) = self.range(i);
+            let (s, e) = self.range(i);
             let d = self.diag.get(i).copied().unwrap_or(s);
-            for p in s..d {
-                let k = self.cols.get(p).copied().unwrap_or(0);
-                let l =
-                    self.factors.get(p).copied().unwrap_or(S::ZERO) * self.inverse.get(k).copied().unwrap_or(S::ZERO);
-                if let Some(x) = self.factors.get_mut(p) {
+            let (Some(cols), Some(row)) = (self.cols.get(s..e), self.factors.get(s..e)) else { continue };
+            for (&c, &v) in cols.iter().zip(row) {
+                if let Some(x) = w.get_mut(c) {
+                    *x = v;
+                }
+            }
+            for &k in self.cols.get(s..d).unwrap_or(&[]) {
+                let l = w.get(k).copied().unwrap_or(S::ZERO) * self.inverse.get(k).copied().unwrap_or(S::ZERO);
+                if let Some(x) = w.get_mut(k) {
                     *x = l;
                 }
-                self.eliminate(i, p + 1, k, l);
+                let (_, e_k) = self.range(k);
+                let upper = self.diag.get(k).map_or(e_k, |&d_k| d_k + 1)..e_k;
+                let (Some(cols_k), Some(u_k)) = (self.cols.get(upper.clone()), self.factors.get(upper)) else {
+                    continue;
+                };
+                for (&j, &u) in cols_k.iter().zip(u_k) {
+                    if let Some(x) = w.get_mut(j) {
+                        *x -= l * u;
+                    }
+                }
+            }
+            let (Some(cols), Some(row)) = (self.cols.get(s..e), self.factors.get_mut(s..e)) else { continue };
+            for (&c, x) in cols.iter().zip(row) {
+                *x = w.get(c).copied().unwrap_or(S::ZERO);
             }
             let pivot = self.factors.get(d).copied().unwrap_or(S::ZERO);
             if pivot.magnitude() == 0.0 || !pivot.finite() {
-                self.factors.clear();
                 return Err(SolveError::Singular);
             }
             if let Some(v) = self.inverse.get_mut(i) {
@@ -197,29 +233,6 @@ impl<S: Scalar> Lu<S> {
             }
         }
         Ok(())
-    }
-
-    /// Row `i` (searched from index `from`) −= `l` × the upper part of row `k`. Row `k` comes before row `i`, so
-    /// the two are split apart and walked together.
-    fn eliminate(&mut self, i: usize, from: usize, k: usize, l: S) {
-        let (_, e_i) = self.range(i);
-        let (_, e_k) = self.range(k);
-        let d_k = self.diag.get(k).copied().unwrap_or(e_k);
-        if d_k + 1 > from || from > e_i {
-            return;
-        }
-        let (head, tail) = self.factors.split_at_mut(from);
-        let (Some(upper), Some(cols_k)) = (head.get(d_k + 1..e_k), self.cols.get(d_k + 1..e_k)) else { return };
-        let (Some(row), Some(cols_i)) = (tail.get_mut(..e_i - from), self.cols.get(from..e_i)) else { return };
-        let mut pi = 0;
-        for (&j, &u) in cols_k.iter().zip(upper) {
-            while cols_i.get(pi).is_some_and(|&c| c < j) {
-                pi += 1;
-            }
-            if let Some(x) = row.get_mut(pi) {
-                *x -= l * u;
-            }
-        }
     }
 
     /// Solves `A x = b` with the last factorisation; `b` (original order) is replaced by `x`.
