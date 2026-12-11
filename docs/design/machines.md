@@ -8,7 +8,7 @@ this hub:
 
 | Document | Scope | Key models chosen |
 | --- | --- | --- |
-| **[`machines-engines.md`](machines-engines.md)** | Piston combustion engines (`kn-engine`) | Hybrid Mean-Value Engine Model (MVEM) + crank-angle firing-pulse & inertia kernel, similarity-scaled compressor/turbine maps with surge & lag, `ε`-NTU intercooler, EGR, Chen–Flynn + Walther cold friction, Douaud–Eyzat SI knock, Woschni bore-scaled heat loss, ISO 8528-5 governing, Hiroyasu soot/white/blue smoke & DPF regeneration (§21.2a), resilient `M-MOUNT` rock |
+| **[`machines-engines.md`](machines-engines.md)** | Piston combustion engines (`kn-engine`) | Mean-Value Engine Model (MVEM) air path + event-resolved per-cylinder cycle driving a crank-angle torque & inertia kernel, similarity-scaled compressor/turbine maps with surge & lag, `ε`-NTU intercooler, EGR, Chen–Flynn + Walther cold friction, Douaud–Eyzat SI knock, Woschni bore-scaled heat loss, ISO 8528-5 governing, Hiroyasu soot/white/blue smoke & DPF regeneration (§21.2a), resilient `M-MOUNT` rock |
 | **[`machines-electric.md`](machines-electric.md)** | Electric machines & drives (`kn-electric-machine`, `kn-net-dc`, `kn-net-ac`) | Brushed DC (PM, series, shunt, compound + ZOH RL) & claw-pole alternator, Steinmetz + positive/negative-sequence induction motors (DOL, star–delta, soft-starter, VFD), multi-reactance (`X″_d/X′_d/X_d`) synchronous generators with rotor angle `δ`, brushless AVR, synchroscope/25 & `P–f`/`Q–V` droop/isochronous sharing, `d–q` PMSM + MTPA/field-weakening traction inverter, 2/3-node IEC 60034 thermal |
 | **[`machines-drivetrain.md`](machines-drivetrain.md)** | Clutches, converters, gearboxes, shafts, diffs & PTOs (`kn-drivetrain`) | Chatter-free active-set LDLᵀ stick-slip clutches (`ExternalRow::Bounded`), Kotwicki `D⁵` torque converters, all four stepped gearbox families (layshaft/synchro/DCT, planetary auto Willis, heavy compound splitter/main/range, countershaft/planetary powershift incl. confirmed **18F/6R farm tractor powershift**), CVT & Renius power-split CVT, compliant/backlash shafts, Hooke U-joints, open/locking/LSD diffs, engine/independent/gearbox/ground PTOs |
 | **[`machines-storage.md`](machines-storage.md)** | Batteries, supercapacitors & sloshing tanks (`kn-storage`) | Cell-by-cell 2-RC Thevenin ECM with exact ZOH step, KiBaM/Peukert lead-acid cranking & freezing, NMC/NCA/LFP/LTO hysteresis, plating, Arrhenius ageing & thermal runaway, BMS contactors/pre-charge/balancing, `C(V)` EDLC supercapacitors, NASA SP-106 baffled tank slosh & pick-up starvation |
@@ -46,6 +46,14 @@ ngspice, MSL 4.x, Rumoca, SciPy — never GPL). Nothing is derived from any othe
 
 ### 2.1 Coupling to the Featherstone tree (`kn-physics`)
 
+**Physics hooks the machines need** (pre-validation 2026-12-12; for `consistency.md` §2, outside this file): none of
+the three `ExternalRow` kinds exists yet. Their API needs a **bound settable from the current iterate** (the clutch cap
+from the end-of-step slip), a **lash deadband with a side bit**, and a **zero-stiffness damper row**; and the core needs
+a **6-DOF compliant (bushing) joint**. A driveline's rows also join every corner branch they reach into one exact block
+(a pickup's grows to about 45 rows, a crane's to about 90): measure the block size per tree first; if it costs what the
+`n³` scaling suggests, make the half-shafts the compliant rows they physically are and test block Gauss-Seidel against
+the exact merged block with a stated tolerance.
+
 Machines attach to `kn-physics` strictly through `kn-couple-machines` using existing or minimal physics-agnostic hooks
 (matching [`terrain.md` §6.2](terrain.md#62-implicit-and-constraint-based-coupling-kn-couple-terrain) and
 [`tyres-tracks-rail.md` §4.2](tyres-tracks-rail.md#42-unified-coupling-interface-kn-couple-traction)):
@@ -54,10 +62,13 @@ Machines attach to `kn-physics` strictly through `kn-couple-machines` using exis
 | --- | --- | --- |
 | Shaft segments (crank, input, output, prop, half-shaft, PTO, rotor) | `JointKind::Hinge` child link on casing body | Reduced-coordinate Featherstone DOF; reaction torque onto housing/mounts automatic; zero drift |
 | Engaged gears, chains, belts, planetary Willis sets, open diffs | `CouplingDesc` (2- or 3-term ratio row) | Exact LDLᵀ active-set solve + zero-error tooth phase projection (`decisions.md` #2, `MECH-03`) |
-| Engines, DC/AC/PM electric machines, torque converters, viscous drags | `Drive::Torque { torque, damping }` (`kn-couple::Port`) | Implicit speed damping `c = −∂τ/∂ω ≥ 0` solved every substep (`decisions.md` #4) |
-| Dry/wet clutches, synchro cones, LSDs, PTO/shaft brakes, engine stall hold | `ExternalRow::Bounded` (`ω_a − ω_b = 0`, `|λ| ≤ τ_cap h`) | Exact stick-slip lock-up to `0.0 rad/s` in one step; zero chatter |
-| Overrunning freewheels, parking pawls, shaft backlash stops | `ExternalRow::Unilateral` (`ω_a − ω_b ≤ 0` or gap stop) | Drives cleanly one way / cushions lash deadband without artificial springs |
-| Compliant shafts, dual-mass flywheels, 6-DOF engine mounts (`M-MOUNT`) | `Compliance` / `ExternalRow::Compliant` | Real torsional shuffle, engine roll kick and cold-start shudder |
+| Engines, DC/AC/PM electric machines | `Drive::Torque { torque, damping }` (`kn-couple::Port`) | Implicit speed damping `c = −∂τ/∂ω ≥ 0` solved every substep (`decisions.md` #4); diagonal only, so an engine's `c` holds friction, pumping and speed-density slopes, never the governor (`machines-engines.md` §6.2) |
+| Torque converters, viscous couplings, wet-clutch drag | Symmetric damper row between the two shafts (`ExternalRow::Compliant`, zero stiffness) + diagonal drive remainder + explicit stator torque | Torques balance exactly; per-joint drives left 22 N·m unbalanced in the prototype (`machines-drivetrain.md` §3.1) |
+| Dry/wet clutches, synchro cones, LSDs, PTO/shaft brakes, engine stall hold | `ExternalRow::Bounded` (`ω_a − ω_b = 0`, `|λ| ≤ τ_cap h`), its bound settable from the current iterate | Exact stick-slip lock-up to `0.0 rad/s` in one step; zero chatter |
+| U-joints, CV joints | `CouplingDesc` with a variable (Hooke) or unit ratio between leaf hinges, never loop joints | Keeps every driveline shaft exempt from step splitting (`machines-drivetrain.md` §1.1) |
+| Overrunning freewheels, parking pawls, shaft backlash stops | `ExternalRow::Unilateral` (`ω_a − ω_b ≤ 0`), and a lash deadband with a side bit | Drives cleanly one way / cushions lash deadband without artificial springs |
+| Compliant shafts, dual-mass flywheels | `Compliance` / `ExternalRow::Compliant` | Real torsional shuffle; stiff stub shafts rigid (an explicit 25,000 N·m/rad stub diverges) |
+| 6-DOF engine mounts (`M-MOUNT`), suspension bushes | **A 6-DOF compliant (bushing) joint, not yet in `kn-articulation`** (it has Fixed, Hinge, Slider and Ball; `Compliance` covers those) | Engine roll kick and cold-start shudder; without the joint a block on mounts is a loop of 9–12 soft rows |
 | Fuel burn & liquid tank slosh (`tank_liquid`) | `World::set_body_payload` (carried contents, as terrain's bucket soil and air-water's floodwater) + `World::apply_force` (modal slosh) | Live CoM shift & braking surge without rigid-body liquid particles |
 
 ### 2.2 Coupling to the networks (`kn-net-*`) and 240 Hz step schedule
@@ -131,8 +142,13 @@ Every machines crate enforces strict cross-run and 1-vs-`N`-thread bit-identical
    or shared bus current sums) accumulates in ascending ID order after the parallel pass.
 4. **No wall-clock or unseeded RNG:** Manufacturing cell variance and sensor noise come strictly from a seeded
    deterministic PRNG (`kn-math` SplitMix64 keyed by `(world_seed, part_id, step)`).
-5. **Teleport & save-restore:** `World::teleport` clears tank slosh velocity history and impulse warm starts cleanly;
-   every bank struct is plain-data serialisable so save/load restores exact bit-identical trajectories (§17.6a).
+5. **Teleport & save-restore:** `World::teleport` clears tank slosh velocity history and impulse warm starts cleanly,
+   but **never an engine's thermodynamic state**: a teleported running engine keeps running. Every bank struct is
+   plain-data serialisable so save/load restores exact bit-identical trajectories (§17.6a). Saved and restored state
+   includes (pre-validation 2026-12-12) the fuel-delay FIFO, the governor and AVR integrators, the clutch stick bits,
+   each lash's side and twist, each cylinder's open/closed phase and burn state, and the starter solenoid's plunger.
+6. **Event detection** on the committed crank angle, never the predicted one, so cylinder events are a function of
+   state.
 
 ---
 
@@ -165,12 +181,46 @@ Times are **per 60 fps frame** (4 fixed 240 Hz steps), reporting **Machines Core
 | **M4 — Heavy Machines & Tractors** | **≤ 0.8 ms** | **≤ 1.6 ms** | ≤ 5.0 / 8.5 ms | ≤ 110 MB / ≤ 750 MB | ≤ 1.6 ms | ≤ 3.3 ms | ≤ 6.7 ms | ≤ 8.5× |
 | **M5 — 100 EV Packs + Cold-Crank + Slosh** | **≤ 0.5 ms** | **≤ 1.0 ms** | ≤ 3.0 / 5.5 ms | ≤ 80 MB / ≤ 500 MB | ≤ 1.0 ms | ≤ 2.1 ms | ≤ 4.3 ms | ≤ 8.6× |
 
-*Headroom check (Apple M4, 10 cores, 4 steps/frame):*
-- **M1:** `1,000` engines × `~1.2 µs` + `1,000` clutches/boxes × `~0.4 µs` = `1.6 ms` 1-thread → **`~0.24 ms/step`**
-  across 10 cores × 4 = **`~0.96 ms/frame`** (inside `1.2 ms` budget; bank RAM `~2.5 MB`, physics/net `~120 MB`).
-- **M2:** `10,000` motors × `~0.25 µs` = `2.5 ms` 1-thread → **`~0.35 ms/step`** across 10 cores × 4 = **`~1.40 ms/frame`**
-  (inside `1.8 ms` budget; 100 independent AC/DC zones solve component-parallel in `~1.4 ms/step`; peak RAM `~260 MB`
-  at 1× and `≤ 1.8 GB` at 8× = 80,000 motors, safely below the 6 GB guard!).
+**Headroom check, corrected** (pre-validation 2026-12-12; `prevalidate-machines.md` §1). The first check counted each
+model's arithmetic ("`1,000` engines × `~1.2 µs` + `1,000` clutches/boxes × `~0.4 µs`") and left out about 95 % of
+the cost: each item's shaft links, driveline rows and the block they merge into, its ports, and its fuel, coolant, oil,
+heat and gas networks. The estimates below price operation counts against the core's **measured** costs: free motion
+0.78 µs (Spike R) to 1.7 µs (today's core) a link a substep; a port line 0.33 µs (decisions §20); a network element
+0.18–0.40 µs a step with its Newton passes (scenes C and E); joint blocks scaling as `n³` from decisions §22; and about
+5.1 effective P-cores (`kernels-and-fleets.md` §2.1), so wall figures are optimistic lower bounds. None is measured in
+the real core.
+
+| Item, CPU a 240 Hz step, one substep | Engine model | Shaft DOFs | Driveline rows and block | Ports | Engine networks | **Total** | **Slow networks at 60 Hz** |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Pickup (14 DOFs, 18 rows) | 2–5 µs | 11–24 µs | 13–53 µs | 2 µs | 12–28 µs (69 elements) | **41–115 µs** | **35–101 µs** |
+| 5-axle crane (30 DOFs, 36 rows) | 3–7 µs | 23–51 µs | 70–240 µs | 4 µs | 16–34 µs | **117–339 µs** | **109–321 µs** |
+| Crawler excavator (10 DOFs) | 3–7 µs | 8–17 µs | 7–29 µs | 3 µs | 15–32 µs | **36–91 µs** | **28–74 µs** |
+| 250 kVA genset (3 DOFs) | 3–6 µs | 2–5 µs | 1–3 µs | 1 µs | 12–27 µs | **20–46 µs** | **14–32 µs** |
+
+An engine and its driveline is therefore **25–200× the first figure of 1.6 µs**, and the engine model is under 10 % of
+it. Where it lands in the shared frame (`consistency.md` §3.1): shaft DOFs and rows in the physics row, engine networks
+in the networks row, the models in the machines row (0.60 ms average).
+
+**Scenes:** 20 machines at full detail (7 cranes, 7 excavators, 6 gensets) 0.8–2.3 ms wall; 100 pickups at full detail
+2.8–7.9 ms; both 3.6–10.2 ms. With LOD (2 machines and 10 pickups at full detail; 6 machines and 30 pickups at LOD1,
+60 Hz, pure MVEM, idle shafts locked; the rest at LOD2, a compiled map and a lumped driveline) **0.6–1.6 ms**, which is
+the whole machines row or more. In the G1 frame, about 4 full-detail machines or 12 full-detail pickups can be near the
+player, with LOD1/2 for the rest. The table's budgets above are re-set from these estimates and then from the bench:
+- **M1** (1,000 engines on stands, budget 1.2 ms): at 30–60 µs a full-detail engine and stand, **24–47 ms wall,
+  20–40× over**. Redefine it as 1,000 engines at LOD1 (pure MVEM, networks on the slow clock, about 3–6 µs: 2.4–4.7 ms
+  wall), or about 50 at full detail.
+- **M2** (10,000 motors, budget 1.8 ms): a shaft hinge (0.8–1.7 µs), a port (0.33 µs), an AC element (0.2–0.4 µs) and
+  its equations (~0.3 µs) are about 2–3 µs a motor a step: **16–24 ms wall, about 10× over**, unless stand-mounted
+  motors that nothing touches run as lone single-hinge bodies in the packed solver. Test that before keeping M2's size.
+- **M3** (20 paralleled 1,250 kVA sets, budget 0.4 ms): 20–46 µs a set, **0.3–0.7 ms wall**: borderline, feasible.
+- **M4** (10 tractors and 10 heavy machines, budget 0.8 ms): **about 1.5–3 ms wall, 2–4× over** at full detail.
+- **M5** (100 EV packs, cold-crank rigs, slosh): cell arithmetic is cheap (9,600 cells at about 30 ns); the packs' DC
+  networks and BMS ports dominate. Probably within 2× of its budget; not prototyped.
+
+**Three levers on the hidden network cost**, all exact or near-exact: keep the engine's gas path inside `kn-engine` as
+a compiled fixed-topology MVEM (`machines-engines.md` §1), not a general `kn-net` gas network; step coolant, oil and
+heat on a 60 Hz or slower clock (`kernels-and-fleets.md` F4; their time constants are seconds); and skip a fuel network
+at a verified fixed point (F1).
 
 ---
 
@@ -338,3 +388,20 @@ Domain-specific references are listed in [`machines-engines.md` §8](machines-en
 - Ho, C.-W., Ruehli, A. E., & Brennan, P. A. (1975). The modified nodal approach to network analysis. *IEEE Trans. Circuits Syst.* 22(6), 504–509.
 - IEC 60617 / ISO 1219-1. *Graphical symbols for diagrams (electrical) / Fluid power systems and components*.
 - Nagel, L. W. (1975). *SPICE2: A Computer Program to Simulate Semiconductor Circuits*. Memorandum ERL-M520, UC Berkeley.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-machines.md` (§6.4, corrections 15–18 and 20). Costs are that report's
+estimates priced against the core's measured link, row, port and element costs; none is measured in the real core.
+- §2.1: the hooks the machines need (iterate-dependent bound, lash deadband with side bit, zero-stiffness damper row,
+  a 6-DOF bushing joint) and the driveline block-merge risk; the converter as a damper row; U-joints as ratio rows
+  (corrections 15, 16; their entry in `consistency.md` §2 is outside this scope).
+- §4: saved state listed; `teleport` keeps an engine's thermodynamic state; event detection on the committed angle
+  (correction 20).
+- §5.2: the headroom check replaced with whole-item costs; M1 20–40×, M2 about 10× and M4 2–4× over at full detail; M3
+  borderline (correction 17); the three network levers, including the compiled gas path and slow clocks
+  (correction 18).
+- Correction 19 (`lod-systems.md` §2.1, LOD1's real saving) and correction 8's `validation.md` side are outside this
+  scope.
