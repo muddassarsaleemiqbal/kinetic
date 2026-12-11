@@ -11,3 +11,6 @@
 mod elements;
 
 pub use elements::{Conductance, Convection, HeatCapacity, HeatSource, Transport};
+
+#[cfg(test)]
+mod tests;

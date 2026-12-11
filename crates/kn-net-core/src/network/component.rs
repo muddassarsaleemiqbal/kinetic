@@ -18,7 +18,15 @@ use kn_sparse::{Lu, SolveError};
 /// sum of its shunts plus the elimination's rounding, of order ε times its largest conductance (Higham, *Accuracy
 /// and Stability of Numerical Algorithms*, 2nd ed., theorem 9.3). A fixed `gmin` of 1e-12 S is no larger than the
 /// rounding behind a closed breaker's 2e4 S, and the pivot came out exactly zero; a shunt of 1e-10 of the node's
-/// own conductance stays six orders above it, and lets through at most a ten-billionth of the node's current.
+/// own conductance stays six orders above it.
+///
+/// In a domain whose quantity is conserved (`Domain::conserves`: oil, fuel, coolant, heat) the shunts are in the matrix
+/// alone, never in the residual or its right-hand side: they shape Newton's step, not the equations it solves, so a
+/// converged node's own flows balance and nothing drains into the reference. Stamped
+/// into both, the solution balanced each node against its shunt, and an isolated system lost `g x` a step: an
+/// isolated pair of heat capacities 1e-10 of its heat a step, a crane's sealed oil 4.5e-9 of itself in 1,000 steps
+/// (spike N, `docs/research/spikes/net-RESULTS.md`). A node a shunt alone joins to the reference floats as it should:
+/// its residual reads no flow there.
 const SHUNT_PER_DIAGONAL: f64 = 1e-10;
 
 /// Iterations in which a step a junction limited is taken whole ([`Limit::Junction`]); after them the line
@@ -243,7 +251,7 @@ impl<S: Scalar> Component<S> {
     }
 
     /// The largest conservation error at the present potentials, scaled by each node's tolerance, from the
-    /// elements' own flows (and the shunts to the reference).
+    /// elements' own flows (the shunts are the matrix's alone).
     pub(crate) fn scaled_residual(&mut self, around: Around<'_, S>) -> f64 {
         let w = &mut self.work;
         w.sums.clear();
@@ -255,7 +263,7 @@ impl<S: Scalar> Component<S> {
         }
         let mut residual = 0.0;
         for (i, (d, s)) in self.domains.iter().zip(&w.sums).enumerate().skip(1) {
-            let shunt = self.shunts.get(i - 1).copied().unwrap_or_else(|| d.gmin());
+            let shunt = if d.conserves() { 0.0 } else { self.shunts.get(i - 1).copied().unwrap_or_else(|| d.gmin()) };
             let sum = *s + S::real(shunt) * self.x.get(i).copied().unwrap_or(S::ZERO);
             residual = kn_math::det::max(residual, sum.magnitude() / d.flow_tolerance());
         }
@@ -540,11 +548,12 @@ impl<S: Scalar> Component<S> {
             let shunt = d.gmin() + SHUNT_PER_DIAGONAL * y.magnitude();
             self.shunts.push(shunt);
             lu.add_at(self.diagonal.get(i).copied().unwrap_or(usize::MAX), S::real(shunt));
-            let x = self.x.get(i + 1).copied().unwrap_or(S::ZERO);
-            let sum = w.sums.get(i + 1).copied().unwrap_or(S::ZERO) + S::real(shunt) * x;
+            let leak =
+                if d.conserves() { S::ZERO } else { S::real(shunt) * self.x.get(i + 1).copied().unwrap_or(S::ZERO) };
+            let sum = w.sums.get(i + 1).copied().unwrap_or(S::ZERO) + leak;
             residual = kn_math::det::max(residual, sum.magnitude() / d.flow_tolerance());
             if let Some(bi) = b.get_mut(i) {
-                *bi -= S::real(shunt) * x;
+                *bi -= leak;
             }
         }
         residual

@@ -142,6 +142,13 @@ impl<S: Scalar> Network<S> {
 
     /// Adds an element; its terminals must be nodes of this network.
     pub fn add<T: Element<S>>(&mut self, element: T) -> Handle<T> {
+        // A node not yet given a potential starts at its first element's own, if it sets one (`Element::start`).
+        if let (Some(v), Some(&t)) = (element.start(), element.terminals().first())
+            && let Some(x) = self.x.get_mut(t.index())
+            && *x == S::ZERO
+        {
+            *x = S::real(v);
+        }
         self.elements.push(Box::new(element));
         self.built = false;
         Handle::new(self.elements.len() - 1)
@@ -401,8 +408,7 @@ impl<S: Scalar> Network<S> {
     }
 
     /// The largest conservation error at any node at the last commit, from the elements' own flows at the
-    /// committed potentials (and the shunts to the reference), as a multiple of the node's domain tolerance: at most 1 when
-    /// converged.
+    /// committed potentials, as a multiple of the node's domain tolerance: at most 1 when converged.
     #[must_use]
     pub fn imbalance(&self) -> f64 {
         self.imbalance

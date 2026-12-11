@@ -28,6 +28,10 @@ impl HeatCapacity {
 }
 
 impl Element<f64> for HeatCapacity {
+    fn start(&self) -> Option<f64> {
+        Some(self.previous)
+    }
+
     fn terminals(&self) -> &[Node] {
         &self.terminals
     }

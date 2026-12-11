@@ -70,6 +70,14 @@ impl Domain {
         }
     }
 
+    /// Whether its nodes' shunts to the reference are in the matrix alone (`network/component.rs`): a domain whose
+    /// quantity is conserved (oil, fuel, coolant, heat) keeps all of it; an electric node keeps SPICE's `GMIN` in its
+    /// equations too, a leak of nanoamps that a floating node behind an open switch needs to converge in a few
+    /// iterations (`kn-net-dc` test `a_switched_diode_and_lamp_converge_every_step`).
+    pub(crate) const fn conserves(self) -> bool {
+        !matches!(self, Self::Electric)
+    }
+
     /// The conservation error that counts as zero, in SI units.
     pub(crate) const fn flow_tolerance(self) -> f64 {
         match self {
@@ -192,6 +200,13 @@ pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + core::fmt::D
     /// scene E's network step.
     fn limiting(&self) -> Limit {
         Limit::None
+    }
+
+    /// The potential its first terminal starts at, if it sets one (a heat capacity's starting temperature): its node
+    /// is first solved from there rather than from zero ([`crate::Network::add`]). From 0 K a cable's heat node, its
+    /// resistance a function of its temperature, did not converge in its first step once no shunt drained it.
+    fn start(&self) -> Option<f64> {
+        None
     }
 
     /// Advances its stored state to the end of the step, at the step's final potentials.
