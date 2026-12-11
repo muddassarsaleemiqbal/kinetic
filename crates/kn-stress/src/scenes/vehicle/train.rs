@@ -177,7 +177,7 @@ impl Train {
         // Each group's body is centred on its parts' centre of mass, so its origin in their frame is the origin.
         for (group, id) in groups.into_iter().zip(ids) {
             stage.world.set_mass(id, mass_of(&group, &train.specs, PITCH));
-            let body = train.body(id, group, DVec3::ZERO);
+            let body = train.body(id, group, DVec3::ZERO, None);
             train.bodies.push(body);
         }
         Some(train)
@@ -185,17 +185,17 @@ impl Train {
 
     /// A body of the train for world body `id` holding `group`, its origin at `origin` in the parts' frame, with its
     /// frame built or shared.
-    fn body(&mut self, id: BodyId, group: Group, origin: DVec3) -> Body {
+    fn body(&mut self, id: BodyId, group: Group, origin: DVec3, now: Option<u64>) -> Body {
         let tables = (self.specs.as_slice(), self.welds.as_slice(), self.adjacent.as_slice());
         let (nodes, beams, key) = frame_parts(&group, tables, (origin, PITCH), &mut self.local);
-        let frame = self.frames.get(key, nodes, &beams);
+        let frame = self.frames.get(key, nodes, beams, now);
         Body { id, group, origin, frame }
     }
 
     /// Re-splits body `b`'s group after welds broke or a part went; any piece that comes away becomes a body with
     /// its parts' mass, and the body keeps the rest's mass (its origin stays where it was: the parts that left move
     /// its centre of mass by a fraction of a part here). Returns the milliseconds taken.
-    fn resplit(&mut self, stage: &mut Stage, b: usize) -> f64 {
+    fn resplit(&mut self, stage: &mut Stage, b: usize, now: u64) -> f64 {
         let started = Instant::now();
         let Some(body) = self.bodies.get(b) else { return 0.0 };
         let (id, origin) = (body.id, body.origin);
@@ -205,7 +205,7 @@ impl Train {
             return 0.0;
         };
         stage.world.set_mass(id, mass_of(&main, &self.specs, PITCH));
-        let rebuilt = self.body(id, main, origin);
+        let rebuilt = self.body(id, main, origin, Some(now));
         if let Some(body) = self.bodies.get_mut(b) {
             *body = rebuilt;
         }
@@ -228,7 +228,7 @@ impl Train {
             desc.angular_velocity = w;
             let id = stage.world.add_body(&desc);
             let at = piece.centre;
-            let body = self.body(id, piece, at);
+            let body = self.body(id, piece, at, Some(now));
             self.bodies.push(body);
             self.pieces += 1;
         }
@@ -240,7 +240,7 @@ impl Train {
     fn weld_loads(&mut self, stage: &Stage, pull: DVec3) {
         let world = &stage.world;
         let g = world.settings().gravity;
-        let frames = &self.frames.frames;
+        let frames = &self.frames;
         let mut work: Vec<Case> = self
             .bodies
             .par_iter()
@@ -257,7 +257,7 @@ impl Train {
                     read.push(BodyLoad { at: pose.position, force: pull, moment: DVec3::ZERO });
                 }
                 let turn = pose.rotation.inverse();
-                frames.get(f).map(|frame| (f, node_loads(frame, pose, read), turn * w, turn * g))
+                frames.frame(f).map(|frame| (f, node_loads(frame, pose, read), turn * w, turn * g))
             })
             .flatten()
             .collect();
@@ -270,7 +270,7 @@ impl Train {
         let utilisation: Vec<(usize, f64)> = batches
             .par_iter()
             .map_init(kn_structure::Scratch::default, |scratch, batch| {
-                let Some(frame) = batch.first().and_then(|w| frames.get(w.0)) else { return (0, 0.0) };
+                let Some(frame) = batch.first().and_then(|w| frames.frame(w.0)) else { return (0, 0.0) };
                 let cases: Vec<(&[Load], DVec3, DVec3)> =
                     batch.iter().map(|(_, loads, omega, g)| (loads.as_slice(), *omega, *g)).collect();
                 let side = kn_units::Meters::new(WELD_SIDE);
@@ -290,7 +290,8 @@ impl Train {
 }
 
 impl Part for Train {
-    fn control(&mut self, stage: &mut Stage, t: f64, _: u64) -> bool {
+    fn control(&mut self, stage: &mut Stage, t: f64, step: u64) -> bool {
+        self.frames.take_up(step);
         // The welds' loads are solved every step, but they break nothing yet: the scene measures their cost and how
         // many pass steel's ultimate strength.
         let pull = DVec3::new(PULL * kn_math::det::min(t / 2.0, 1.0), 0.0, 0.0);
@@ -307,7 +308,7 @@ impl Part for Train {
             if let Some(b) = self.bodies.first_mut() {
                 b.group.parts.retain(|&p| p != gone);
             }
-            self.times[1] = self.resplit(stage, 0);
+            self.times[1] = self.resplit(stage, 0, step);
         }
         if !self.events[1] && t >= 3.0 {
             self.events[1] = true;
@@ -331,7 +332,7 @@ impl Part for Train {
             .filter(|&b| self.bodies.get(b).is_some_and(|body| body.group.parts.iter().any(|p| hit.contains(p))))
             .collect();
         for b in touched {
-            let ms = self.resplit(stage, b);
+            let ms = self.resplit(stage, b, step);
             self.times[2] = kn_math::det::max(self.times[2], ms);
         }
         if let Some(lead) = self.bodies.first().map(|b| b.id)

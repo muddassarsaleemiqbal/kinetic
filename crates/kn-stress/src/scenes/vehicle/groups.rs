@@ -195,24 +195,56 @@ pub(super) fn frame_parts(
     (nodes, beams, key)
 }
 
-/// The frames built so far, by key: groups of the same parts and welds share one.
+/// Steps after a group's re-split before its new frame is used: its factorisation runs on a thread of its own
+/// meanwhile (a chassis's took 1.2 s, and in the step it stalled the frame by that much). The frame is taken up at
+/// that step exactly, waited for only if still unfinished, so the results do not depend on how fast it was built.
+const FRAME_DELAY: u64 = 480;
+
+/// The frames built so far, by key: groups of the same parts and welds share one. A slot is empty while its frame
+/// is being built.
 #[derive(Default)]
 pub(super) struct Frames {
-    pub(super) frames: Vec<Frame>,
+    pub(super) frames: Vec<Option<Frame>>,
     keys: BTreeMap<Vec<u64>, usize>,
+    /// Frames being built: their slot, the step they are taken up at, and their thread.
+    pending: Vec<(usize, u64, std::thread::JoinHandle<Option<Frame>>)>,
 }
 
 impl Frames {
-    /// The frame for `nodes` and `beams` with `key`, built and factorised unless one with that key exists.
-    pub(super) fn get(&mut self, key: Vec<u64>, nodes: Vec<Node>, beams: &[Beam]) -> Option<usize> {
+    /// The slot of the frame for `nodes` and `beams` with `key`, unless one with that key exists already. At load
+    /// (`now` is `None`) it is built at once; at step `now` it is built on a thread and taken up `FRAME_DELAY`
+    /// steps later ([`Frames::take_up`]).
+    pub(super) fn get(&mut self, key: Vec<u64>, nodes: Vec<Node>, beams: Vec<Beam>, now: Option<u64>) -> Option<usize> {
         if let Some(&i) = self.keys.get(&key) {
             return Some(i);
         }
-        let frame = Frame::new(nodes, beams).ok()?;
-        self.frames.push(frame);
-        let i = self.frames.len() - 1;
+        let i = self.frames.len();
+        match now {
+            None => self.frames.push(Some(Frame::new(nodes, &beams).ok()?)),
+            Some(step) => {
+                let build = std::thread::spawn(move || Frame::new(nodes, &beams).ok());
+                self.pending.push((i, step + FRAME_DELAY, build));
+                self.frames.push(None);
+            }
+        }
         self.keys.insert(key, i);
         Some(i)
+    }
+
+    /// Takes up every frame due by step `now`, waiting for any still being built.
+    pub(super) fn take_up(&mut self, now: u64) {
+        let (due, waiting): (Vec<_>, Vec<_>) = core::mem::take(&mut self.pending).into_iter().partition(|p| p.1 <= now);
+        self.pending = waiting;
+        for (slot, _, build) in due {
+            if let (Some(place), Ok(frame)) = (self.frames.get_mut(slot), build.join()) {
+                *place = frame;
+            }
+        }
+    }
+
+    /// The frame in slot `i`, if it is built and taken up.
+    pub(super) fn frame(&self, i: usize) -> Option<&Frame> {
+        self.frames.get(i).and_then(Option::as_ref)
     }
 }
 
