@@ -66,10 +66,10 @@ fn box_girder(size: DVec3, wall: f64) -> MassProperties {
             ],
         )
     };
-    let ((mo, io), (mi, ii)) = (solid(size), solid(hollow));
+    let ((mo, [ox, oy, oz]), (mi, [hx, hy, hz])) = (solid(size), solid(hollow));
     MassProperties {
         mass: Kilograms::new(mo - mi),
-        inertia: [0, 1, 2].map(|k| KilogramMetersSquared::new(io[k] - ii[k])),
+        inertia: [ox - hx, oy - hy, oz - hz].map(KilogramMetersSquared::new),
         volume: CubicMeters::new(size.x * size.y * size.z - hollow.x * hollow.y * hollow.z),
     }
 }
