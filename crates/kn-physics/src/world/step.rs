@@ -87,6 +87,8 @@ impl World {
         for p in self.contacts.points_mut() {
             p.lambda_n *= ratio;
             p.lambda_t = p.lambda_t.map(|t| t * ratio);
+            p.held_n *= ratio;
+            p.held_t = p.held_t.map(|t| t * ratio);
         }
         for j in &mut self.joints {
             for l in j.lambda.iter_mut().skip(3) {
