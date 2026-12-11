@@ -120,3 +120,28 @@ fn two_equal_rails_share_a_load_through_their_loop() {
         assert!((shear - p / 2.0).abs() < 1e-6 * p, "rail {rail}: shear {shear} N against {}", p / 2.0);
     }
 }
+
+/// A load at the centre of a ring of parts, as a wheel's axle load in its hub, spreads round the ring with its force
+/// and its moment kept (RBE3's balance), each part taking an equal share of the force.
+#[test]
+fn a_load_off_the_parts_spreads_over_them_with_its_resultant_kept() {
+    let n = 15;
+    let nodes: Vec<Node> = (0..n)
+        .map(|k| {
+            let a = core::f64::consts::TAU * real(k) / real(n);
+            part(DVec3::new(0.0, 0.45 * a.cos(), 0.45 * a.sin()))
+        })
+        .collect();
+    let mut beams: Vec<Beam> = (1..n).map(|k| weld(k - 1, k)).collect();
+    beams.push(weld(n - 1, 0));
+    let frame = Frame::new(nodes, &beams).unwrap();
+    let (at, force, moment) =
+        (DVec3::new(0.05, 0.0, 0.0), DVec3::new(300.0, -25_000.0, 800.0), DVec3::new(40.0, 900.0, -1200.0));
+    let mut out = Vec::new();
+    frame.spread(at, force, moment, &mut out);
+    let total: DVec3 = out.iter().map(|l| l.force).sum();
+    let about: DVec3 = out.iter().map(|l| l.moment + (frame.node_at(l.node) - at).cross(l.force)).sum();
+    assert!((total - force).length() < 1e-9 * force.length(), "{total} against {force}");
+    assert!((about - moment).length() < 1e-6 * force.length(), "{about} against {moment}");
+    assert_eq!(out.iter().filter(|l| l.force != DVec3::ZERO).count(), n);
+}

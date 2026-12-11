@@ -225,6 +225,74 @@ impl Frame {
         Ok(Self { nodes, elements, mass, centre, inertia, lu })
     }
 
+    /// The node nearest `at` (group frame), the first of any equally near.
+    #[must_use]
+    pub fn nearest(&self, at: DVec3) -> usize {
+        let mut best = (0, f64::INFINITY);
+        for (i, n) in self.nodes.iter().enumerate() {
+            let d = (n.at - at).length_squared();
+            if d < best.1 {
+                best = (i, d);
+            }
+        }
+        best.0
+    }
+
+    /// A force and moment acting at `at` (group frame), off the parts' centres (a hinge's axle in a wheel's hub, a
+    /// drawbar's eye beyond a chassis's edge), spread over the nodes around it as forces with the same resultant and
+    /// the same moment about `at`, into `out`. The nodes are those within twice the nearest node's distance; each
+    /// takes `F / n` and the moment about their centroid `c` as forces `(J⁻¹ M_c) × ρ_i`, `ρ_i` its offset from `c`
+    /// and `J = Σ (|ρ|² I − ρ ρᵀ)` (the interpolation element RBE3 of MSC Nastran, *Quick Reference Guide*, with equal
+    /// weights). What the nodes cannot carry as forces (all in a line, about that line) is left at the nearest node
+    /// as a moment. Moved to the nearest node alone, a wheel's axle load bent the one weld beside it at 800 times
+    /// steel's strength.
+    pub fn spread(&self, at: DVec3, force: DVec3, moment: DVec3, out: &mut Vec<Load>) {
+        let nearest = self.nearest(at);
+        let reach = 4.0 * (self.node_at(nearest) - at).length_squared();
+        let near: Vec<usize> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(i, n)| *i == nearest || (n.at - at).length_squared() <= reach)
+            .map(|(i, _)| i)
+            .collect();
+        let count = near.len().max(1);
+        let share = 1.0 / f64::from(u32::try_from(count).unwrap_or(u32::MAX));
+        let centroid = near.iter().map(|&i| self.node_at(i)).sum::<DVec3>() * share;
+        let about = moment + (at - centroid).cross(force);
+        let mut j = DMat3::ZERO;
+        for &i in &near {
+            let r = self.node_at(i) - centroid;
+            j += DMat3::IDENTITY * r.length_squared() - outer(r, r);
+        }
+        // The moment the nodes carry as forces: all of it if `J` is invertible, else its part across their line.
+        let (det, scale) = (j.determinant(), j.to_cols_array().iter().fold(0.0_f64, |m, v| m.max(v.abs())));
+        let (carried, rate) = if det.abs() > 1e-12 * scale * scale * scale {
+            (about, j.inverse() * about)
+        } else {
+            let axis = if near.len() > 1 {
+                (self.node_at(near.last().copied().unwrap_or(nearest)) - self.node_at(nearest)).normalize_or_zero()
+            } else {
+                DVec3::ZERO
+            };
+            let across = about - axis * about.dot(axis);
+            let k = j * across.normalize_or_zero();
+            let stiffness = k.dot(across.normalize_or_zero());
+            if stiffness > 0.0 { (across, across / stiffness) } else { (DVec3::ZERO, DVec3::ZERO) }
+        };
+        for &i in &near {
+            let r = self.node_at(i) - centroid;
+            out.push(Load { node: i, force: force * share + rate.cross(r), moment: DVec3::ZERO });
+        }
+        out.push(Load { node: nearest, force: DVec3::ZERO, moment: about - carried });
+    }
+
+    /// Node `i`'s centre (group frame), or the origin if there is no such node.
+    #[must_use]
+    pub fn node_at(&self, i: usize) -> DVec3 {
+        self.nodes.get(i).map_or(DVec3::ZERO, |n| n.at)
+    }
+
     /// The number of unknowns stored in the factorisation, for its memory.
     #[must_use]
     pub fn stored(&self) -> usize {
