@@ -111,12 +111,14 @@ fn a_diode_drops_its_shockley_voltage_and_blocks_reversed() {
     assert!(i.abs() < 1e-9 + 13e-12, "reverse current {i} A");
 }
 
-/// An automotive relay (85 Ω, 0.2 H coil; pull-in 75 % of 141 mA, 5 ms to operate) switched on across the battery
-/// at 240 steps a second. By hand, backward Euler on the coil (`L/Δt` = 48 Ω) gives 94.7 mA after the first step
-/// and 128.9 mA after the second (past the 105.9 mA pull-in), so the armature has been pulled for 4.17 ms at the
-/// second step's end and 8.33 ms at the third's: the contact closes there. Its 1 Ω load then shares the battery's
-/// 10 mΩ with the coil: `V = E / (1 + r (1/85 + 1/1.005))` = 12.5932 V, 12.5306 A through the contact and
-/// 148.2 mA in the coil. Opened, it releases. Tolerance 0.01 %.
+/// An automotive relay (85 Ω, 0.2 H coil, `τ = L/R` = 2.353 ms; pull-in 75 % of 141.2 mA = 105.9 mA, 5 ms to
+/// operate) switched on across a 12.72 V battery (10 mΩ) at 240 steps a second (validation case DC-05). By hand, the
+/// coil settles towards `12.72 / (85 + 0.01)` = 149.63 mA and after one step carries `E (1 − e) / R / (1 + r (1 − e)
+/// / R)` = 124.17 mA, `e = exp(−Δt/τ)` = 0.17019; it crosses the pull-in at `−τ ln(1 − 105.9/149.63)` = 2.89 ms,
+/// so the contact closes at 7.89 ms, at the end of the second step (8.33 ms), the first after it. Backward Euler
+/// gave 95.6 mA after one step and closed it at 12.5 ms (issue #50). Its 1 Ω load then shares the battery's 10 mΩ
+/// with the coil: `V = E / (1 + r (1/85 + 1/1.005))` = 12.5932 V, 12.5306 A through the contact and 148.2 mA in the
+/// coil. Opened, it releases. Tolerance 0.01 %.
 #[test]
 fn a_relay_pulls_in_after_its_operate_time_and_carries_its_load() {
     let dt = Seconds::new(1.0 / 240.0);
@@ -130,11 +132,15 @@ fn a_relay_pulls_in_after_its_operate_time_and_carries_its_load() {
     let mut closed_at = None;
     for k in 1..=240 {
         net.step(dt).unwrap();
+        if k == 1 {
+            let i = net.get(relay).unwrap().coil_current().value();
+            assert!(close(i, 0.124_166_3, 1e-4), "coil after one step {i} A");
+        }
         if closed_at.is_none() && net.get(relay).unwrap().closed() {
             closed_at = Some(k);
         }
     }
-    assert_eq!(closed_at, Some(3), "the contact closes at the third step's end");
+    assert_eq!(closed_at, Some(2), "the contact closes at the second step's end, the first after 7.89 ms");
     let r = net.get(relay).unwrap();
     assert!(close(r.contact_current().value(), 12.530_6, 1e-4), "load {} A", r.contact_current().value());
     assert!(close(r.coil_current().value(), 0.148_155, 1e-4), "coil {} A", r.coil_current().value());

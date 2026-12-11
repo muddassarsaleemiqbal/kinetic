@@ -1,8 +1,16 @@
-//! An electromechanical relay: a coil (its resistance and inductance, `V = R i + L di/dt`, integrated by backward
-//! Euler) whose current pulls in an armature that closes a contact. It pulls in once the coil has carried at least
-//! its pull-in current for its operate time, and drops out once it has carried less than its drop-out current for
-//! its release time (IEC 61810-1, clause 3: operate and release values and times). The contact's state moves at
-//! the step's end, so it acts from the next step, as the armature's travel takes time.
+//! An electromechanical relay: a coil (its resistance and inductance, `V = R i + L di/dt`) whose current pulls in an
+//! armature that closes a contact. It pulls in once the coil has carried at least its pull-in current for its
+//! operate time, and drops out once it has carried less than its drop-out current for its release time (IEC 61810-1,
+//! clause 3: operate and release values and times). The contact's state moves at the step's end, so it acts from the
+//! next step, as the armature's travel takes time.
+//!
+//! The coil's law is integrated exactly for the step's voltage held through it (the zero-order-hold discretisation
+//! of a linear system; Franklin, Powell and Workman, *Digital Control of Dynamic Systems*, 3rd ed., section 4.3):
+//! `i₁ = i₀ e + (V / R)(1 − e)`, `e = exp(−R Δt / L)`. Its time constant, 2.35 ms for an automotive coil, is shorter
+//! than a 4.17 ms step, and backward Euler, `i₁ = (V + (L/Δt) i₀) / (R + L/Δt)`, put the first step's current at
+//! 95.6 mA where the coil carries 124.2 mA, and closed the contact a whole step late (issue #50). The time the
+//! current crosses a threshold within a step is found from the same exponential, so the operate and release times
+//! count from the crossing, not from the step's end.
 
 use kn_units::{Amps, Henries, Ohms, Seconds, Volts};
 
@@ -49,10 +57,34 @@ impl Relay {
         }
     }
 
+    /// The coil's decay over a step, `e = exp(−R Δt / L)`.
+    fn decay(&self, ctx: &Ctx) -> f64 {
+        let l = self.inductance.value();
+        if l > 0.0 { libm::exp(-self.coil.value() * ctx.dt.value() / l) } else { 0.0 }
+    }
+
+    /// The coil's current at the step's end for `volts` across it, and its conductance (see the module).
     fn coil_branch(&self, ctx: &Ctx, volts: f64) -> (f64, f64) {
-        let l_dt = self.inductance.value() / ctx.dt.value();
-        let g = 1.0 / (self.coil.value() + l_dt);
-        (g * (volts + l_dt * self.coil_current.value()), g)
+        let e = self.decay(ctx);
+        let g = (1.0 - e) / self.coil.value();
+        (g * volts + e * self.coil_current.value(), g)
+    }
+
+    /// How long before the step's end the coil's current, going from `from` to `to` along its exponential towards
+    /// `to_end = V/R`, crossed `threshold`: the whole step if it was past it from the start.
+    fn time_past(&self, dt: f64, (from, to, settle): (f64, f64, f64), threshold: f64, rising: bool) -> f64 {
+        let past = |i: f64| if rising { i >= threshold } else { i < threshold };
+        if past(from) || !past(to) {
+            return dt;
+        }
+        // i(t) = settle + (from − settle) e^(−t/τ): solved for the threshold.
+        let ratio = (threshold - settle) / (from - settle);
+        let tau = self.inductance.value() / self.coil.value();
+        if !(ratio > 0.0 && ratio <= 1.0 && tau > 0.0) {
+            return dt;
+        }
+        let crossed = -tau * libm::log(ratio);
+        kn_math::det::clamp(dt - crossed, 0.0, dt)
     }
 
     fn contact_conductance(&self) -> f64 {
@@ -104,11 +136,16 @@ impl Element<f64> for Relay {
 
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {
         let dt = ctx.dt.value();
-        self.coil_current = Amps::new(self.coil_branch(ctx, at(v, 0) - at(v, 1)).0);
+        let volts = at(v, 0) - at(v, 1);
+        let before = self.coil_current.value().abs();
+        self.coil_current = Amps::new(self.coil_branch(ctx, volts).0);
         self.contact_current = Amps::new(self.contact_conductance() * (at(v, 2) - at(v, 3)));
         let i = self.coil_current.value().abs();
         let moving = if self.closed { i < self.drop_out } else { i >= self.pull_in };
-        self.timer = if moving { self.timer + dt } else { 0.0 };
+        let threshold = if self.closed { self.drop_out } else { self.pull_in };
+        let settle = (volts / self.coil.value()).abs();
+        let past = self.time_past(dt, (before, i, settle), threshold, !self.closed);
+        self.timer = if moving { self.timer + past } else { 0.0 };
         let needed = if self.closed { self.release } else { self.operate };
         // A step's end within a microsecond of the time counts as reaching it (rounding of the summed steps).
         if moving && self.timer >= needed - 1e-9 {
