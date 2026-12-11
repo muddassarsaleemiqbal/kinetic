@@ -119,6 +119,7 @@ impl World {
             substeps_now,
             faults: 0,
             impulse_step: 0.0,
+            refused: 0,
         }
     }
 
@@ -227,21 +228,25 @@ impl World {
             (Drive::Force { force, damping }, crate::JointKind::Slider { .. }) => (force.value(), damping.value()),
             _ => return,
         };
-        // A drive that is not finite is not applied: a NaN damping once became none (the safety audit, N2).
-        if !(effort.is_finite() && damping.is_finite()) {
-            return;
-        }
+        // A drive that is not finite is not applied (a NaN damping once became none; the safety audit, N2), and it
+        // lets the joint go, counted (`World::refused`): kept, the last finite drive went on acting while a network
+        // whose line had turned NaN set it again every step (the round 10a review, finding 3).
+        let finite = effort.is_finite() && damping.is_finite();
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
-        j.drive = effort;
-        j.drive_damping = kn_math::det::max(damping, 0.0);
+        j.drive = if finite { effort } else { 0.0 };
+        j.drive_damping = if finite { kn_math::det::max(damping, 0.0) } else { 0.0 };
+        if !finite {
+            self.refused += 1;
+        }
         self.wake_joint(joint.0);
     }
 
     /// Applies a force (world, in newtons) at a world point for the next step only, and wakes the body. A force or
-    /// point that is not finite is not applied.
+    /// point that is not finite is not applied, and is counted ([`World::refused`]).
     pub fn apply_force(&mut self, body: BodyId, force: DVec3, point: DVec3) {
         if !(force.is_finite() && point.is_finite()) {
+            self.refused += 1;
             return;
         }
         // The packed bodies' state no longer matches the trees.
@@ -398,6 +403,14 @@ impl World {
     #[must_use]
     pub fn faults(&self) -> u64 {
         self.faults
+    }
+
+    /// Inputs refused for not being finite since the world was made: a drive, which lets its joint go, or a force,
+    /// which is not applied. A refusal is the caller's fault, not the solver's, so it is not among
+    /// [`World::faults`]; but it is never silent.
+    #[must_use]
+    pub fn refused(&self) -> u64 {
+        self.refused
     }
 
     /// The substeps the last step took: the settings' count, or more while something turned fast.

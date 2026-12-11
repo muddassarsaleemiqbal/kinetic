@@ -170,3 +170,35 @@ fn inputs_that_are_not_finite_are_refused() {
     assert!(v.is_finite() && om.is_finite() && v.x == 0.0, "the force was applied: {v} {om}");
     assert_eq!(w.faults(), 0);
 }
+
+/// A drive set to a value that is not a number lets its joint go and is counted, rather than leaving the last drive
+/// in force (the round 10a review, finding 3): a network whose line turned NaN set its cylinder's force every step,
+/// each refused, and the cylinder went on pushing with its last finite force, unreported. A 1 kg block on a level
+/// slider pushed by 100 N, then given a NaN force, runs on at the speed it had.
+#[test]
+fn a_drive_that_is_not_a_number_lets_its_joint_go() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let base = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::IDENTITY)).unwrap();
+    let block = Shape::cuboid(DVec3::splat(0.05));
+    let kg = Material { density: kn_units::KilogramsPerCubicMeter::new(1.0 / 0.05_f64.powi(3)), ..Material::STEEL };
+    let b = w.add_body(&BodyDesc::dynamic(block, kg, Pose::at(DVec3::new(0.5, 0.0, 0.0)))).unwrap();
+    let slider = JointDesc::new(JointKind::Slider { limits: None }, DVec3::new(0.5, 0.0, 0.0), DVec3::ZERO, DVec3::X);
+    let joint = w.add_joint(base, b, &slider).unwrap();
+    let push = |f: f64| crate::Drive::Force {
+        force: kn_units::Newtons::new(f),
+        damping: kn_units::NewtonSecondsPerMeter::new(0.0),
+    };
+    for _ in 0..30 {
+        w.set_joint_drive(joint, push(100.0));
+        w.step();
+    }
+    let speed = w.velocity(b).unwrap().0.x;
+    for _ in 0..60 {
+        w.set_joint_drive(joint, push(f64::NAN));
+        w.step();
+    }
+    let after = w.velocity(b).unwrap().0.x;
+    assert!((after - speed).abs() < 1e-9, "the block went from {speed} to {after} m/s on a NaN drive");
+    assert_eq!(w.refused(), 60);
+    assert_eq!(w.faults(), 0);
+}

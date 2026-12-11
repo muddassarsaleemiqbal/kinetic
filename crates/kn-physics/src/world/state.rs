@@ -87,6 +87,8 @@ pub struct World {
     /// The substep length the kept contact, limit and coupling impulses were solved at, 0 before the first (see
     /// [`World::rescale_impulses`]).
     pub(crate) impulse_step: f64,
+    /// Inputs refused for not being finite: a drive or a force (see [`World::refused`]).
+    pub(crate) refused: u64,
 }
 
 impl World {
@@ -105,7 +107,11 @@ impl World {
             "{:?}{:?}{:?}{:?}{:?}{:?}",
             self.trees, self.joints, self.couplings, self.ropes, self.contacts, self.statics
         )?;
-        write!(out, "{} {} {} {:?} {}", self.steps, self.substeps_now, self.faults, self.impulse_step, self.awake_links)
+        write!(
+            out,
+            "{} {} {} {:?} {} {}",
+            self.steps, self.substeps_now, self.faults, self.impulse_step, self.awake_links, self.refused
+        )
     }
 
     /// The world as the constraint solvers see it, lent for one pass.
