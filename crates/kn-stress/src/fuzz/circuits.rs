@@ -165,10 +165,20 @@ impl Trial for NetTrial {
 /// A coupled actuator under test.
 pub(crate) struct CoupledTrial {
     stage: Stage,
+    /// The rotor first, then the lifted load if there is one.
     bodies: Vec<BodyId>,
     supply: Handle<Switch>,
     valve: Option<Handle<DirectionalValve>>,
+    /// The most power the battery can deliver, `E² / (4 R)` at its full open-circuit voltage and internal
+    /// resistance (the maximum power transfer theorem), W, and the rotor's moment about its axis, kg·m²: the rotor
+    /// can hold no more energy than that power over the time run (see [`CoupledTrial::step`]).
+    power: f64,
+    inertia: f64,
 }
+
+/// A lead-acid cell's open-circuit voltage when full, V (about 2.12 to 2.15 V; Linden and Reddy, *Handbook of
+/// Batteries*, 4th ed., chapter 16).
+const CELL_FULL: f64 = 2.15;
 
 /// A DC motor from 12 to 600 V on a rotor of a real material (5 mm to 0.8 m across, 5 mm to 1 m long), switched
 /// every half second; half the time the rotor also turns a pump feeding a cylinder that lifts a load of a real
@@ -194,13 +204,8 @@ pub(crate) fn coupled(rng: &mut Rng, world: World) -> Result<CoupledTrial, Strin
     let mut c = Coupled::new(Network::<f64>::default());
     let [pos, on] = [(); 2].map(|()| c.net.node(Domain::Electric));
     let cells = u8::try_from(6 + rng.below(250)).unwrap_or(6);
-    c.net.add(Battery::lead_acid(
-        pos,
-        Node::REFERENCE,
-        cells,
-        Ohms::new(rng.log_range(1e-3, 0.5)),
-        Coulombs::from_amp_hours(100.0),
-    ));
+    let internal = rng.log_range(1e-3, 0.5);
+    c.net.add(Battery::lead_acid(pos, Node::REFERENCE, cells, Ohms::new(internal), Coulombs::from_amp_hours(100.0)));
     let supply = c.net.add(Switch::new(pos, on));
     let k = VoltSecondsPerRadian::new(rng.log_range(0.01, 5.0));
     let motor =
@@ -213,7 +218,9 @@ pub(crate) fn coupled(rng: &mut Rng, world: World) -> Result<CoupledTrial, Strin
         }
     }
     stage.nets.push(c);
-    Ok(CoupledTrial { stage, bodies, supply, valve })
+    let emf = CELL_FULL * f64::from(cells);
+    let [inertia, ..] = kn_physics::MassProperties::of(&shape, &material).inertia.map(|i| i.value());
+    Ok(CoupledTrial { stage, bodies, supply, valve, power: emf * emf / (4.0 * internal), inertia })
 }
 
 /// A pump on `shaft` feeding, through a valve, a cylinder that lifts a random load on a slider.
@@ -292,7 +299,23 @@ impl Trial for CoupledTrial {
             }
         }
         self.stage.step();
-        bounded(&self.stage.world, &self.bodies, 1.0e3)?;
+        // The rotor is bounded by energy: it can hold no more than the battery could have delivered in the time run,
+        // its most power `E² / (4 R)` (the lifted load starts at the bottom of its slider, so what it gives back, driving
+        // the pump as a motor, came from the battery first). Its spin is read as a spin: on its own axis it has no
+        // speed, and a rotor that rang to 1e8 rad/s passed a check of speeds alone (the round 11 review, finding 5).
+        // The fuzzer's motors reach tens of thousands of rad/s honestly (600 V at k = 0.01 V·s/rad), so a bound in
+        // m/s would read them as faults.
+        let ran = (f64::from(step) + 1.0) * DT_COUPLED;
+        let most = (2.0 * self.power * ran / self.inertia).sqrt();
+        if let Some((_, w)) = self.bodies.first().and_then(|&r| self.stage.world.velocity(r))
+            && !(w.length() <= most)
+        {
+            return Err(format!(
+                "the rotor at {:.1} rad/s, past the {most:.1} its battery's energy allows",
+                w.length()
+            ));
+        }
+        bounded(&self.stage.world, self.bodies.get(1..).unwrap_or(&[]), 1.0e3)?;
         let (fails, unconverged) = self.stage.solve_faults();
         if fails + unconverged > 0 {
             let last = self.stage.nets.first().map(|c| c.last).unwrap_or_default();

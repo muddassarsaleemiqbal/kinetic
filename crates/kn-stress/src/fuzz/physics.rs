@@ -90,12 +90,7 @@ impl WorldTrial {
             .sum();
         self.e0 = self.energy();
         self.scale = self.world.kinetic_energy().value() + height + 1.0;
-        self.fastest = self
-            .bodies
-            .iter()
-            .filter_map(|&b| self.world.velocity(b))
-            .map(|(v, _)| v.length())
-            .fold(0.0, kn_math::det::max);
+        self.fastest = self.bodies.iter().map(|&b| point_speed(&self.world, b)).fold(0.0, kn_math::det::max);
     }
 
     /// The invariants after a step.
@@ -145,14 +140,22 @@ pub(crate) fn bounded(world: &World, bodies: &[BodyId], fastest: f64) -> Result<
         if !finite {
             return Err(format!("body {b:?} not finite: {p:?} {v} {w}"));
         }
-        if v.length() > limit {
-            return Err(format!("body {b:?} at {:.1} m/s, past {limit:.1}", v.length()));
+        if point_speed(world, b) > limit {
+            return Err(format!("body {b:?}'s fastest point at {:.1} m/s, past {limit:.1}", point_speed(world, b)));
         }
     }
     if world.faults() > 0 {
         return Err(format!("{} tree faults", world.faults()));
     }
     Ok(())
+}
+
+/// The speed of a body's fastest point, `|v| + |ω| r`, `r` its bounds' half-diagonal: a rotor spinning on its own
+/// axis has no speed of its centre, and one that rang to 1e8 rad/s passed a check of `|v|` alone (the round 11
+/// review, finding 5).
+pub(crate) fn point_speed(world: &World, b: BodyId) -> f64 {
+    let reach = world.shape(b).map_or(0.0, |s| s.local_half_extents().length());
+    world.velocity(b).map_or(0.0, |(v, w)| v.length() + w.length() * reach)
 }
 
 /// Whether a feature is switched off for diagnosis (`KN_FZ_<NAME>`).

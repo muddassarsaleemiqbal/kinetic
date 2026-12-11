@@ -152,3 +152,62 @@ fn a_wheel_station_on_a_stiff_strut_gains_no_energy() {
     assert!(most < 15.0, "gained {most} J above its start");
     assert_eq!(failed, 0);
 }
+
+/// A light rotor (2.2e-5 kg·m²) on a stiff DC motor (k = 0.05 V·s/rad, 0.21 Ω with its battery's, L = 1 mH, across
+/// a 12.72 V battery: a no-load speed `E / k` of 254 rad/s) at 240 Hz, in one substep and in four, runs up to that
+/// speed and settles at it, its overshoot within the motor's own (the round 11 review, finding 5). Its electrical
+/// time constant `L / R` (4.8 ms) is longer than its mechanical one `I R / k²` (1.8 ms): a second-order system of
+/// damping ratio `½ √(τ_m / τ_e)` = 0.31, which overshoots by `e^{−π ζ / √(1 − ζ²)}` = 36 % (Hughes and Drury,
+/// *Electric Motors and Drives*, section 4.2; Ogata, *Modern Control Engineering*, section 5.3). On a 60 Hz world
+/// coupled at 1/240 s such a rotor rang between the motor's drive lines, its spin doubling each step to 1e8 rad/s
+/// (#70), and nothing checked its spin.
+#[test]
+fn a_light_rotor_on_a_stiff_motor_runs_at_its_no_load_speed() {
+    use kn_net::Node;
+    use kn_net::dc::{Battery, DcMotor, Switch};
+    use kn_units::{Coulombs, Henries, Ohms, VoltSecondsPerRadian};
+    for substeps in [1, 4] {
+        let mut world = World::new(Settings { step: Seconds::new(DT_COUPLED), substeps, ..Settings::default() });
+        let mut rig = Rig::new(&mut world, 1);
+        let frame = rig.part(cuboid(0.3, 0.3, 0.3), Material::STEEL, DVec3::new(-0.6, 1.0, 0.0), DQuat::IDENTITY);
+        let light = Material { density: kn_units::KilogramsPerCubicMeter::new(2.8), ..Material::STEEL };
+        let rotor = rig.part(cylinder(0.078, 0.135), light, DVec3::new(0.0, 1.0, 0.0), DQuat::IDENTITY).unwrap();
+        let fixed =
+            rig.world.add_body(&BodyDesc::fixed(cuboid(0.1, 0.1, 0.1), Material::STEEL, Pose::at(DVec3::Y * 1.0)));
+        let _ = frame;
+        let hinge = rig.joint(JointKind::Hinge { limits: None }, fixed.unwrap(), rotor, DVec3::Y, DVec3::X).unwrap();
+        let mut c = Coupled::new(Network::<f64>::default());
+        let [pos, on] = [(); 2].map(|()| c.net.node(Domain::Electric));
+        c.net.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(0.01), Coulombs::from_amp_hours(60.0)));
+        let switch = c.net.add(Switch::new(pos, on));
+        c.net.get_mut(switch).unwrap().closed = true;
+        let k = 0.05;
+        let motor = c.net.add(DcMotor::new(
+            on,
+            Node::REFERENCE,
+            VoltSecondsPerRadian::new(k),
+            Ohms::new(0.2),
+            Henries::new(1e-3),
+        ));
+        c.link(hinge, motor);
+        let mut stage = Stage::new(world);
+        stage.nets.push(c);
+        let no_load = 12.72 / k;
+        let inertia = 0.5 * (core::f64::consts::PI * 0.078 * 0.078 * 0.135 * 2.8) * 0.078 * 0.078;
+        let (r, l) = (0.21, 1e-3);
+        let zeta = 0.5 * ((inertia * r / (k * k)) / (l / r)).sqrt();
+        let overshoot = (-core::f64::consts::PI * zeta / (1.0 - zeta * zeta).sqrt()).exp();
+        let mut fastest: f64 = 0.0;
+        for _ in 0..240 {
+            stage.step();
+            fastest = fastest.max(stage.world.velocity(rotor).unwrap().1.length());
+        }
+        let spin = stage.world.velocity(rotor).unwrap().1.length();
+        let most = (1.0 + overshoot) * no_load;
+        assert!(fastest <= most, "{substeps} substeps: the rotor reached {fastest} rad/s, past the motor's {most}");
+        assert!(
+            (spin / no_load - 1.0).abs() < 0.05,
+            "{substeps} substeps: it settled at {spin} rad/s against {no_load}"
+        );
+    }
+}
