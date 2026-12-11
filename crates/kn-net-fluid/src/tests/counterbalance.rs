@@ -132,20 +132,24 @@ fn a_counterbalance_valve_at_its_knees_converges_every_step() {
     assert_eq!(unconverged, 0, "unconverged steps");
 }
 
+/// The valve that works a luffing cylinder's counterbalance valves.
+#[derive(Clone, Copy)]
+enum Spool {
+    /// A mobile bank's section with a motor spool: its lines open to the tank in neutral.
+    Motor,
+    /// A 4/3 tandem-centre valve: its lines shut in neutral.
+    Tandem,
+}
+
+/// An unconverged step: its start's cap end and line pressures (bar), its tick, iterations and residual.
+type Unconverged = (f64, f64, f64, u32, f64);
+
 /// A luffing cylinder (200 mm bore, 140 mm rod, 1 m stroke) resting on its bottom stop behind two cross-piloted
-/// counterbalance valves (210 bar, 4.5:1) at the ends of 8 m hoses from a centred directional valve; the cap end
+/// counterbalance valves (210 bar, 4.5:1) at the ends of 8 m hoses from a centred valve worked as `spool`; the cap end
 /// holds the boom at about 176 bar, the rod end about 35, and the lines start at 39 and 7 bar. The boom's bounce on
-/// the stop works the rod at up to 0.18 m/s.
-///
-/// On a tandem centre the lines are shut: each one's pressure pilots the other side's valve, whose relief raises
-/// the first line again, a loop gain per step of about (4.5 k g′)² ≈ 8,700 (k the line's stiffness over a step,
-/// `β dt / V` = 3.9e9 Pa per m³/s; g′ a valve's flow per pascal of excess). The step's equations then fold, and
-/// in stress scene A (round 7) Newton's method ran out its 100 iterations swapping between the two load ports;
-/// here 232 of these 4,320 steps did. A counterbalance valve is worked from a motor spool, its lines open to the
-/// tank in neutral ([`crate::SectionalValve`]), as its makers require: every step converges and the lines vent to
-/// within 5 bar of the tank (held at 1 bar here).
-#[test]
-fn counterbalance_valves_on_a_motor_spool_converge_every_step() {
+/// the stop works the rod at up to 0.18 m/s. Nine starts of 480 steps at `dt`: the unconverged steps (start, step,
+/// iterations, residual) and each start's higher line at the end, Pa.
+fn luffing_on_its_stop(spool: Spool, dt: f64) -> (Vec<Unconverged>, Vec<f64>) {
     use kn_net_core::{Domain, Network, PortMotion};
     use kn_units::{Meters, MetersPerSecond};
     let oil = HYDRAULIC_OIL;
@@ -157,7 +161,15 @@ fn counterbalance_valves_on_a_motor_spool_converge_every_step() {
             let (p, t, a, b, va, vb, ca, cb) = (node(), node(), node(), node(), node(), node(), node(), node());
             net.add(Held { node: [p], pressure: 20e5, conductance: 1e-8 });
             net.add(Held { node: [t], pressure: 1e5, conductance: 1e-8 });
-            net.add(crate::SectionalValve::new([p, t, p, t, a, b], SquareMeters::new(1.2e-4), oil));
+            let area = SquareMeters::new(1.2e-4);
+            match spool {
+                Spool::Motor => {
+                    net.add(crate::SectionalValve::new([p, t, p, t, a, b], area, oil));
+                }
+                Spool::Tandem => {
+                    net.add(crate::DirectionalValve::new([p, t, a, b], area, oil));
+                }
+            }
             for (from, to) in [(a, va), (b, vb)] {
                 let mid = net.node(Domain::Hydraulic);
                 let half = core::f64::consts::FRAC_PI_4 * 0.016 * 0.016 * 4.0 / 2.0;
@@ -176,29 +188,42 @@ fn counterbalance_valves_on_a_motor_spool_converge_every_step() {
                 .into_iter()
                 .map(|(n, bar)| net.add(Held { node: [n], pressure: bar * 1e5, conductance: 1e-6 }))
                 .collect();
-            let dt = Seconds::new(1.0 / 240.0);
             let slide = |x: f64, v: f64| PortMotion::Sliding { travel: Meters::new(x), rate: MetersPerSecond::new(v) };
             let mut travel = 5e-4;
-            for k in 0..480_u32 {
-                if k == 40 {
+            // The motion's own clock is 240 Hz whatever the step: finer steps follow the same bounce.
+            let per = (1.0 / 240.0 / dt).round();
+            let (mut k, end) = (0.0_f64, 480.0 * per);
+            while k < end {
+                let tick = (k / per).floor();
+                if k == 40.0 * per {
                     for &h in &preloads {
                         net.get_mut(h).unwrap().conductance = 0.0;
                     }
                 }
                 // The boom bounces on the stop: the rod is driven in at up to 0.18 m/s and thrown back.
-                let rate = if k < 40 { 0.0 } else { 0.18 * libm::sin(f64::from(k) * 0.7) - 0.05 };
+                let rate = if tick < 40.0 { 0.0 } else { 0.18 * libm::sin(tick * 0.7) - 0.05 };
                 net.set_motion(cyl, slide(travel, rate));
-                let r = net.solve(dt).unwrap();
+                let r = net.solve(Seconds::new(dt)).unwrap();
                 if !r.converged {
-                    unconverged.push((pa, la, k, r.iterations, r.residual));
+                    unconverged.push((pa, la, tick, r.iterations, r.residual));
                 }
-                travel = (travel + rate * dt.value()).clamp(0.0, 1.0);
+                travel = (travel + rate * dt).clamp(0.0, 1.0);
                 net.set_motion(cyl, slide(travel, rate));
                 net.commit();
+                k += 1.0;
             }
             vented.push(kn_math::det::max(net.potential(va), net.potential(vb)));
         }
     }
+    (unconverged, vented)
+}
+
+/// A counterbalance valve is worked from a motor spool, its lines open to the tank in neutral
+/// ([`crate::SectionalValve`]), as its makers require (Sun Hydraulics, *Counterbalance Valves*): every step converges
+/// and the lines vent to within 5 bar of the tank (held at 1 bar here).
+#[test]
+fn counterbalance_valves_on_a_motor_spool_converge_every_step() {
+    let (unconverged, vented) = luffing_on_its_stop(Spool::Motor, 1.0 / 240.0);
     assert!(
         unconverged.is_empty(),
         "{} unconverged steps: {:?}",
@@ -206,6 +231,23 @@ fn counterbalance_valves_on_a_motor_spool_converge_every_step() {
         &unconverged[..unconverged.len().min(8)]
     );
     assert!(vented.iter().all(|&lines| lines < 5e5), "the lines at the end: {vented:?} Pa");
+}
+
+/// Issue #62: on a tandem centre the lines are shut: each one's pressure pilots the other side's valve, whose relief
+/// raises the first line again, a loop gain per step of about (4.5 k g′)² ≈ 8,700 (k the line's stiffness over a
+/// step, `β dt / V` = 3.9e9 Pa per m³/s; g′ a valve's flow per pascal of excess). The step's equations then fold:
+/// two stable roots and an unstable one between. A player can build this; every step must converge. Open: 154 of
+/// these 4,320 steps run Newton's method out of its 100 iterations (`docs/decisions.md`, §24, for what was tried).
+#[test]
+#[ignore = "issue #62: a folded step does not converge"]
+fn counterbalance_valves_on_shut_lines_converge_every_step() {
+    let (unconverged, _) = luffing_on_its_stop(Spool::Tandem, 1.0 / 240.0);
+    assert!(
+        unconverged.is_empty(),
+        "{} unconverged steps: {:?}",
+        unconverged.len(),
+        &unconverged[..unconverged.len().min(8)]
+    );
 }
 
 /// A flow pushed into a node: an actuator's chamber discharging.
