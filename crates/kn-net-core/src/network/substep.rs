@@ -52,6 +52,9 @@ impl<S: Scalar> Network<S> {
                 Some(stepped) => {
                     report.iterations += stepped.iterations;
                     report.substeps += stepped.steps;
+                    if let Some(c) = self.components.get_mut(index) {
+                        c.counts.substeps += u64::from(stepped.steps);
+                    }
                     let after = if commit { Some(self.snapshot(index)) } else { None };
                     self.restore(index, saved);
                     if let Some(c) = self.components.get_mut(index) {

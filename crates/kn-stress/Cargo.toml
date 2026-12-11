@@ -22,7 +22,7 @@ serde_json.workspace = true
 
 [features]
 # Times each phase of a step (`kn_physics::profile`), printed by the probe example.
-profile = ["kn-physics/profile"]
+profile = ["kn-physics/profile", "kn-math/profile"]
 
 [lints]
 workspace = true

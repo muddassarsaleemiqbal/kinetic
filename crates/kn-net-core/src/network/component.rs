@@ -28,6 +28,20 @@ const WHOLE_LIMITED_STEPS: u32 = 10;
 /// Step fractions tried by the line search.
 const FRACTIONS: [f64; 6] = [1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125];
 
+/// The work a component's solves did since the profile last took it (`kn_math::profile`).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Counts {
+    pub(crate) solves: u64,
+    pub(crate) iterations: u64,
+    /// Passes over its elements: each stamp, a line search's trials included.
+    pub(crate) stamps: u64,
+    pub(crate) factorisations: u64,
+    /// Line-search trials past the whole step.
+    pub(crate) trials: u64,
+    /// Short steps (`network::substep`).
+    pub(crate) substeps: u64,
+}
+
 /// What a component's solve reads from the network around it.
 #[derive(Clone, Copy)]
 pub(crate) struct Around<'a, S: Scalar> {
@@ -87,6 +101,8 @@ pub(crate) struct Component<S: Scalar> {
     /// The length of the last of the shorter steps its elements were stepped in, when the step's own length had no
     /// root its Newton's method reached: they commit over it (`network::substep`).
     pub(crate) commit_dt: Option<f64>,
+    /// Its work, for the profile.
+    pub(crate) counts: Counts,
     /// Buffers reused by every stamp and iteration, so a solve allocates nothing after its first.
     work: Work<S>,
 }
@@ -201,6 +217,7 @@ impl<S: Scalar> Component<S> {
             start: Vec::new(),
             converged: true,
             commit_dt: None,
+            counts: Counts::default(),
             work: Work::default(),
         }
     }
@@ -248,6 +265,7 @@ impl<S: Scalar> Component<S> {
         let mut lu = core::mem::replace(&mut self.lu, Lu::symbolic(0, &[]));
         let mut b = core::mem::take(&mut self.work.step);
         self.residual_here = Some(self.stamp(&mut lu, around, false, &mut b));
+        self.counts.factorisations += 1;
         if lu.factor().is_err() {
             self.residual_here = None;
         }
@@ -271,6 +289,8 @@ impl<S: Scalar> Component<S> {
         let result = self.iterate(&mut lu, nonlinear, around, &mut report);
         self.lu = lu;
         self.converged = result.as_ref().is_ok_and(|()| report.converged);
+        self.counts.solves += 1;
+        self.counts.iterations += u64::from(report.iterations);
         result.map(|()| report)
     }
 
@@ -285,6 +305,7 @@ impl<S: Scalar> Component<S> {
             report.iterations = 1;
             let mut step = core::mem::take(&mut self.work.step);
             self.stamp(lu, around, false, &mut step);
+            self.counts.factorisations += 1;
             lu.factor()?;
             lu.solve(&mut step);
             for (xi, &s) in self.x.iter_mut().skip(1).zip(&step) {
@@ -311,6 +332,7 @@ impl<S: Scalar> Component<S> {
                 self.work.step = step;
                 return Ok(());
             }
+            self.counts.factorisations += 1;
             let factored = lu.factor();
             if let Err(e) = factored {
                 self.work.step = step;
@@ -374,6 +396,7 @@ impl<S: Scalar> Component<S> {
                 *xi = x0 + S::real(a) * s;
             }
             r = self.stamp(lu, around, true, b);
+            self.counts.trials += 1;
         }
         (self.work.from, self.work.last_step) = (from, step);
         core::mem::swap(&mut self.linearised, &mut self.trial);
@@ -422,6 +445,7 @@ impl<S: Scalar> Component<S> {
     /// `J (x − v)` for the potentials `v` it was stamped at. The linear elements are stamped once a solve
     /// ([`Linear`]) when `keep`, as Newton's iterations do; a linear component's one stamp keeps nothing.
     fn stamp(&mut self, lu: &mut Lu<S>, around: Around<'_, S>, keep: bool, b: &mut Vec<S>) -> f64 {
+        self.counts.stamps += 1;
         let kept = self.linear_kept;
         if kept {
             lu.set_values(&self.linear.values);

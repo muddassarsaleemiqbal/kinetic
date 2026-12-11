@@ -17,17 +17,34 @@ fn main() {
     for n in 0..steps {
         let s = scene.step();
         sum.add(&s);
+        if let Some(b) = std::env::var("BODY").ok().and_then(|b| b.parse::<usize>().ok()) {
+            let from: u32 = std::env::var("FROM").ok().and_then(|f| f.parse().ok()).unwrap_or(0);
+            let w = &scene.stage().world;
+            // `BODY=i FROM=n`: body `i`'s pose and velocity for twelve steps from step `n`.
+            if n >= from
+                && n < from + 12
+                && let Some(id) = w.bodies().nth(b)
+            {
+                println!(
+                    "  body {b} step {n}: at {:.5} v {:?} w {:?}",
+                    w.pose(id).map(|p| p.position).unwrap_or_default(),
+                    w.velocity(id).map(|v| v.0),
+                    w.velocity(id).map(|v| v.1)
+                );
+            }
+        }
         worst = worst.max(s.total());
         if n % 60 == 0
             || n + 1 == steps
             || s.total() > 20.0
             || (n < 30 && std::env::var_os("TOP").is_some())
             || (std::env::var_os("TOP").is_some() && n % 10 == 0 && n < 61)
+            || (std::env::var_os("TOPAT").is_some() && n % 240 == 0)
         {
             let w = &scene.stage().world;
             let (bodies, awake, contacts) = w.counts();
             let (fails, unconv) = scene.stage().solve_faults();
-            if std::env::var_os("TOP").is_some() {
+            if std::env::var_os("TOP").is_some() || std::env::var_os("TOPAT").is_some() {
                 let mut ke: Vec<(f64, usize, kn_math::DVec3, kn_math::DVec3, kn_math::DVec3)> = w
                     .bodies()
                     .enumerate()
@@ -60,6 +77,13 @@ fn main() {
     #[cfg(feature = "profile")]
     for (name, ms, calls) in kn_physics::profile::take() {
         println!("  {name:<16} {:10.3} ms total, {calls} calls, {:.4} ms a call", ms, ms / f64::from(calls.max(1)));
+    }
+    #[cfg(feature = "profile")]
+    for (name, total, calls) in kn_physics::profile::take_counts() {
+        println!(
+            "  {name:<44} {total:>12} in {calls} calls, {:.2} a step",
+            f64::from(u32::try_from(total).unwrap_or(u32::MAX)) / f64::from(steps)
+        );
     }
     let n = f64::from(steps);
     println!(

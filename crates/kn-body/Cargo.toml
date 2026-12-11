@@ -13,8 +13,8 @@ kn-math.workspace = true
 kn-units.workspace = true
 
 [features]
-# Times each phase of a step (`kn_body::profile`), for the benchmark.
-profile = []
+# Times each phase of a step (`kn_math::profile`, re-exported), for the benchmark.
+profile = ["kn-math/profile"]
 
 [lints]
 workspace = true

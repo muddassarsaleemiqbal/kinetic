@@ -9,10 +9,10 @@ mod body;
 mod mass;
 mod material;
 mod pose;
-pub mod profile;
 pub mod spatial;
 
 pub use body::{BodyEntry, Place};
+pub use kn_math::profile;
 pub use mass::MassProperties;
 pub use material::Material;
 pub use pose::Pose;

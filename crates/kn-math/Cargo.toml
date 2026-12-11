@@ -12,5 +12,9 @@ glam.workspace = true
 libm.workspace = true
 kn-units.workspace = true
 
+[features]
+# The phase timer and work counts (`kn_math::profile`), for the benchmarks.
+profile = []
+
 [lints]
 workspace = true

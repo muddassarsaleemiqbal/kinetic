@@ -262,6 +262,30 @@ impl<S: Scalar> Network<S> {
             }
         });
         self.lines.clear();
+        if kn_math::profile::ENABLED {
+            self.profile_counts();
+        }
+    }
+
+    /// Hands each component's work since the last commit to the profile, by the component's size.
+    fn profile_counts(&mut self) {
+        for c in &mut self.components {
+            let k = core::mem::take(&mut c.counts);
+            if k.solves == 0 {
+                continue;
+            }
+            let n = c.nodes.len();
+            for (what, v) in [
+                ("solves", k.solves),
+                ("newton iterations", k.iterations),
+                ("element passes", k.stamps),
+                ("factorisations", k.factorisations),
+                ("line-search trials", k.trials),
+                ("short steps", k.substeps),
+            ] {
+                kn_math::profile::count(&format!("net {n:>6} unknowns: {what}"), v);
+            }
+        }
     }
 
     /// Solves and commits in one, for a network with no mechanical ports (or ports held still).

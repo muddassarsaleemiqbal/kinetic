@@ -82,10 +82,10 @@ impl Stage {
             split.coupling += ms(t);
             let t = Instant::now();
             nets.par_iter_mut().for_each(|c| {
-                c.solve(dt);
+                kn_physics::profile::phase("task: network solve", || c.solve(dt));
             });
             ac.par_iter_mut().for_each(|c| {
-                c.solve(dt);
+                kn_physics::profile::phase("task: network solve", || c.solve(dt));
             });
             split.networks += ms(t);
         });
@@ -109,8 +109,8 @@ impl Stage {
             ac.par_iter_mut().for_each(|c| c.settle(world, dt));
             split.coupling += ms(t);
             let t = Instant::now();
-            nets.par_iter_mut().for_each(Coupled::commit);
-            ac.par_iter_mut().for_each(Coupled::commit);
+            nets.par_iter_mut().for_each(|c| kn_physics::profile::phase("task: network commit", || c.commit()));
+            ac.par_iter_mut().for_each(|c| kn_physics::profile::phase("task: network commit", || c.commit()));
             split.networks += ms(t);
         });
         split
