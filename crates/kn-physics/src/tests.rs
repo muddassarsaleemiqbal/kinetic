@@ -10,6 +10,7 @@ mod edit;
 mod found;
 mod limits;
 mod ropes;
+mod spin;
 mod welds;
 
 fn ground(w: &mut World) -> BodyId {

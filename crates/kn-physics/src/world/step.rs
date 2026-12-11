@@ -116,17 +116,46 @@ impl World {
 
     /// The settings' substeps, or more so that no joint or free body turns more than [`MAX_TURN`] in a
     /// substep: the contacts and joint rows are solved at the substep's start configuration, which is only valid
-    /// while it changes little (a whipping chain's tip turns at thousands of rad/s). At most [`MAX_SPLIT`] times the
-    /// settings' count.
+    /// while it changes little (a whipping chain's tip turns at thousands of rad/s), and the free motion's
+    /// Runge-Kutta step turns a body with an error of about `(ω h)⁵ / 120`, under 1e-6 at that turn. At most
+    /// [`MAX_SPLIT`] times the settings' count.
+    ///
+    /// A shaft spinning on its own axis that nothing touches is left out (see [`turning`]): scene A's two pump
+    /// rotors, 150 rad/s on their hinges, split every step of the whole machine three ways.
     fn substeps_needed(&self) -> usize {
+        let read = self.read_bodies();
         let fastest = self
             .trees
             .par_iter()
             .with_min_len(TREE_CHUNK * 4)
             .filter(|t| !t.asleep)
-            .map(|t| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max))
+            .map(|t| turning(t, &read))
             .reduce(|| 0.0, kn_math::det::max);
         self.substeps_for(fastest)
+    }
+
+    /// Each body, whether a contact, a loop joint or a rope reads its pose within the step.
+    fn read_bodies(&self) -> Vec<bool> {
+        let mut read = vec![false; self.bodies.len()];
+        let mut mark = |b: usize| {
+            if let Some(slot) = read.get_mut(b) {
+                *slot = true;
+            }
+        };
+        for p in self.contacts.pairs() {
+            mark(p.a);
+            mark(p.b);
+        }
+        for j in self.joints.iter().filter(|j| j.place == kn_articulation::JointPlace::Loop) {
+            mark(j.parent);
+            mark(j.child);
+        }
+        for r in &self.ropes {
+            for n in &r.nodes {
+                mark(n.body);
+            }
+        }
+        read
     }
 
     /// The settings' substeps, or more so that something turning at `rate` (rad/s) turns at most [`MAX_TURN`] a
@@ -288,4 +317,19 @@ impl World {
             }
         });
     }
+}
+
+/// The fastest a tree's joints and root turn, leaving out each leaf that spins on its own axis
+/// (`kn-articulation`, `Link::spins_on_its_axis`) and that nothing touches: no contact, loop joint or rope reads
+/// where it has turned to, so no row is linearised about a turn it makes (a pump's rotor, a drive shaft).
+fn turning(t: &kn_articulation::Tree, read: &[bool]) -> f64 {
+    t.links
+        .iter()
+        .zip(t.leaves())
+        .map(|(l, leaf)| {
+            let unread = !read.get(l.body).copied().unwrap_or(true);
+            if leaf && unread && l.spins_on_its_axis() { 0.0 } else { l.qd.length() }
+        })
+        .chain([t.root_w.length()])
+        .fold(0.0, kn_math::det::max)
 }

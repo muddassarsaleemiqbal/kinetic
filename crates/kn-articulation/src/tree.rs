@@ -256,6 +256,29 @@ pub struct RootStage {
     pub w_free: DVec3,
 }
 
+impl Link {
+    /// Whether it turns on a hinge whose axis runs through its centre of mass along one of its principal axes, its
+    /// inertia the same about the other two: a shaft, a rotor, a flywheel. If nothing hangs from it, its turning then
+    /// enters neither its own dynamics nor any other link's (no centripetal or gyroscopic term turns with it;
+    /// Goldstein, *Classical Mechanics*, 3rd ed., section 5.6), so no step need be short for its rate.
+    #[must_use]
+    pub fn spins_on_its_axis(&self) -> bool {
+        let Some((_, d)) = self.joint else { return false };
+        if !matches!(d.kind, crate::JointKind::Hinge { .. }) {
+            return false;
+        }
+        let axis = d.frame_child * DVec3::X;
+        let off_axis = (d.anchor_child - axis * d.anchor_child.dot(axis)).length();
+        let size = kn_math::det::max(d.anchor_child.length(), 1.0);
+        let i = self.inertia;
+        let scale = kn_math::det::max(i.x, kn_math::det::max(i.y, i.z));
+        let same = |a: f64, b: f64| (a - b).abs() <= 1e-9 * scale;
+        let on = |c: f64| c.abs() >= 1.0 - 1e-9;
+        off_axis <= 1e-9 * size
+            && ((on(axis.x) && same(i.y, i.z)) || (on(axis.y) && same(i.x, i.z)) || (on(axis.z) && same(i.x, i.y)))
+    }
+}
+
 /// What a link is rigidly part of: only fixed joints between them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RigidPart {
@@ -291,6 +314,20 @@ impl Tree {
             (RigidPart::Link(x), RigidPart::Link(y)) => ta == tb && x == y,
             _ => false,
         }
+    }
+
+    /// Each link, whether nothing hangs from it (no link has it as its parent).
+    #[must_use]
+    pub fn leaves(&self) -> Vec<bool> {
+        let mut leaf = vec![true; self.links.len()];
+        for l in &self.links {
+            if let Parent::Link(p) = l.parent
+                && let Some(slot) = leaf.get_mut(p)
+            {
+                *slot = false;
+            }
+        }
+        leaf
     }
 
     /// A one-link tree for a lone body.

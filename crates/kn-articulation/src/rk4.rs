@@ -79,13 +79,17 @@ impl Tree {
 
     /// The length of the next Runge-Kutta step, at most `left`: short enough that no joint turns more than
     /// [`MAX_TURN`] at its rate and last acceleration (`|q̇| dt + ½ |q̈| dt² ≤ θ`, so
-    /// `dt = 2θ / (|q̇| + √(|q̇|² + 2 |q̈| θ))`), and never shorter than `h / MAX_STEPS`.
-    fn step_length(&self, h: f64, left: f64) -> f64 {
+    /// `dt = 2θ / (|q̇| + √(|q̇|² + 2 |q̈| θ))`), and never shorter than `h / MAX_STEPS`. A leaf spinning on its own
+    /// axis ([`crate::Link::spins_on_its_axis`]) is left out: its angle enters no link's dynamics, and two pump
+    /// rotors at 150 rad/s split a 532-body machine's free motion three ways (scene A).
+    fn step_length(&self, h: f64, left: f64, leaves: &[bool]) -> f64 {
         let longest = |w: f64, a: f64| 2.0 * MAX_TURN / (w + kn_math::det::sqrt(w * w + 2.0 * a * MAX_TURN));
         let dt = self
             .links
             .iter()
-            .map(|l| longest(l.qd.length(), l.dyn_.qdd.length()))
+            .zip(leaves.iter().copied().chain(core::iter::repeat(false)))
+            .filter(|(l, leaf)| !(*leaf && l.spins_on_its_axis()))
+            .map(|(l, _)| longest(l.qd.length(), l.dyn_.qdd.length()))
             .fold(longest(self.root_w.length(), 0.0), kn_math::det::min);
         let dt = kn_math::det::max(kn_math::det::min(dt, h), h / f64::from(MAX_STEPS));
         // Finish exactly, without leaving a sliver.
@@ -163,9 +167,10 @@ impl Tree {
             l.rk.start = Some(l.q);
         }
         self.root_rk.start = self.links.first().map_or(Pose::IDENTITY, |l| l.pose);
+        let leaves = self.leaves();
         let mut left = h;
         while left > 0.0 {
-            let dt = self.step_length(h, left);
+            let dt = self.step_length(h, left, &leaves);
             if !self.rk4_step(statics, g, dt) || !self.links.iter().all(|l| l.qd.is_finite()) {
                 return false;
             }
