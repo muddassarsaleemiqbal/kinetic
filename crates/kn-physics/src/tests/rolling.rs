@@ -74,7 +74,8 @@ fn a_rolling_sphere_stays_on_the_ground() {
 /// A 1.2 m steel axle bar on two 0.35 m steel wheels hinged to it about z (a three-link general tree), on level
 /// concrete (`slope` 0) or a slope of `slope` rad falling along +x, rolling at `speed` m/s with the matching spin,
 /// stepped `steps` at 60 Hz with four substeps: how far the axle went along the ground, the trapezoid sum of its
-/// step-end speeds along it times the step, and the most its kinetic plus potential energy rose above the start's.
+/// step-end speeds along it times the step, and the most its kinetic plus potential energy rose from the tenth step on
+/// above its energy there.
 fn axle(speed: f64, slope: f64, steps: u32) -> (f64, f64, f64) {
     let mut w = World::default();
     let turn = kn_math::DQuat::from_rotation_z(-slope);
@@ -119,14 +120,20 @@ fn axle(speed: f64, slope: f64, steps: u32) -> (f64, f64, f64) {
         e
     };
     let dt = w.settings().step.value();
-    let (start, e0) = (w.pose(axle).unwrap().position, energy(&w));
+    let (start, mut settled) = (w.pose(axle).unwrap().position, energy(&w));
     let (mut integral, mut last, mut rise) = (0.0, speed, 0.0_f64);
-    for _ in 0..steps {
+    // From the tenth step: a start 0.05 mm into the ground is pushed out first.
+    for k in 0..steps {
         w.step();
         let v = w.velocity(axle).unwrap().0.dot(along);
         integral += 0.5 * (last + v) * dt;
         last = v;
-        rise = rise.max(energy(&w) - e0);
+        if k == 9 {
+            settled = energy(&w);
+        }
+        if k >= 10 {
+            rise = rise.max(energy(&w) - settled);
+        }
     }
     ((w.pose(axle).unwrap().position - start).dot(along), integral, rise)
 }
@@ -135,9 +142,31 @@ fn axle(speed: f64, slope: f64, steps: u32) -> (f64, f64, f64) {
 /// to, within 1 mm. The round 11b review (finding 1) found the biased pass's friction anchors read a round side at its
 /// centre of curvature, which travels with the hub: `c` grew by the hub's travel and the friction braked the hub at
 /// its limit in every biased pass. Measured before the fix: 12.2 mm short over the second, and on a 10 % slope at 3
-/// m/s a gain of 19.5 J (3.1 J after it: the rest is the rolling tree's own creep, which the wheelspin port answers).
+/// m/s a gain of 19.5 J.
 #[test]
 fn a_rolling_axle_goes_as_far_as_its_speed_says() {
     let (went, integral, _) = axle(10.0, 0.0, 60);
     assert!((went - integral).abs() < 1e-3, "went {went} m, its speed integrates to {integral} m");
+}
+
+/// Rolling down a 10 % slope from 3 m/s, the same axle gains, from its tenth step to its sixtieth, no more energy than
+/// the step's own scheme gives it, to 2 %: a contact's force is an impulse added to the velocity after the free motion,
+/// so the positions move `h Δv` for it where the force moves them `½ h Δv`, and the wheels' friction, which takes
+/// `a_f = g sin θ I/(M r² + I)` off the free fall along the slope, leaves them `½ a_f h²` short each substep: a gain of
+/// `M g sin θ · ½ a_f h · t`, first order in the substep (0.68 J here; 2.7 J at one substep a step, 0.17 at sixteen,
+/// as measured). The braking anchored friction of the round 11b review (finding 1) gained 19.5 J.
+#[test]
+fn a_rolling_axle_gains_downhill_only_its_steps_known_error() {
+    let slope = 0.1_f64.atan();
+    let (_, _, rise) = axle(3.0, slope, 60);
+    let pi = core::f64::consts::PI;
+    let (r, rho) = (0.35, Material::STEEL.density.value());
+    let wheel = rho * pi * r * r * 0.2;
+    let mass = rho * 0.08 * 0.08 * 1.2 + 2.0 * wheel;
+    let spin = 2.0 * 0.5 * wheel * r * r / (r * r);
+    let along = 9.806_65 * slope.sin();
+    let a_f = along * spin / (mass + spin);
+    let h = World::default().settings().substep_length(4).value();
+    let expected = mass * along * 0.5 * a_f * h * (50.0 / 60.0);
+    assert!(rise < 1.02 * expected, "rolling downhill its energy rose {rise} J, the scheme's own {expected} J");
 }

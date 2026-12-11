@@ -265,8 +265,11 @@ impl Part<'_> {
         // velocities are the same, to rounding: a push and a read along the path to the root each row cost the
         // solve nine tenths of a 100,000-part vehicle's physics (decisions §26).
         let mut run: Option<Run> = None;
+        // A point's second friction row's impulse, decided with its first (`Part::disk`).
+        let mut second: Option<f64> = None;
         for i in first_contact..rows.len() {
             let Some(row) = rows.get(i).copied() else { continue };
+            let paired = second.take();
             if row.mass == 0.0 {
                 continue;
             }
@@ -320,28 +323,34 @@ impl Part<'_> {
                         .get(normal)
                         .is_some_and(|n| matches!(n.kind, Kind::Normal { round, .. } if round == [0.0; 2]));
                     let anchored = bias && flat && row_trees(&row).into_iter().flatten().any(|t| self.holds(t));
-                    let v = read(self, &row) + if anchored { row.c / h } else { 0.0 };
-                    let mass = self.mass_of(rows, i);
-                    clamp(row.lambda - mass * v, -limit, limit)
+                    let bias_of = |r: &Row| if anchored { r.c / h } else { 0.0 };
+                    if let Some(new) = paired {
+                        new
+                    } else {
+                        let v = read(self, &row) + bias_of(&row);
+                        let mass = self.mass_of(rows, i);
+                        // The point's other friction row, if it follows: both together, onto the disk.
+                        let next = rows.get(i + 1).copied().filter(|n| {
+                            matches!(n.kind, Kind::Friction { normal: m, .. } if m == normal) && n.mass != 0.0
+                        });
+                        match next {
+                            Some(n) => {
+                                let v2 = match (self.single_link(&n), run) {
+                                    (Some((_, _, j)), Some(r)) => j.dot(r.v),
+                                    _ => self.row_velocity(&n),
+                                } + bias_of(&n);
+                                let m2 = self.mass_of(rows, i + 1);
+                                let (a, b) = disk([row.lambda, n.lambda], [v, v2], kn_math::det::min(mass, m2), limit);
+                                second = Some(b);
+                                a
+                            }
+                            None => clamp(row.lambda - mass * v, -limit, limit),
+                        }
+                    }
                 }
                 Kind::Limit | Kind::Bounded { .. } | Kind::Equality | Kind::Rope { .. } => continue,
             };
-            let delta = new - row.lambda;
-            if delta != 0.0 {
-                match (single, run.as_mut()) {
-                    (Some((tree, link, j)), Some(r)) => {
-                        let dv = self.trees.get(tree).map_or(Sv::ZERO, |t| t.omega_mul(link, j * delta));
-                        r.v += dv;
-                        r.pushed += j * delta;
-                    }
-                    _ => self.apply_row(&row, delta),
-                }
-                for t in row_trees(&row).into_iter().flatten() {
-                    if let Some(slot) = self.trees.slot(t).and_then(|s| touched.get_mut(s)) {
-                        *slot = true;
-                    }
-                }
-            }
+            self.push(&row, new - row.lambda, (single, run.as_mut()), &mut touched);
             if let Some(r) = rows.get_mut(i) {
                 r.lambda = new;
             }
@@ -353,6 +362,33 @@ impl Part<'_> {
 }
 
 impl Part<'_> {
+    /// Applies an impulse `delta` along a row: to its run's link, through its `Ω`, if it is in one, else up its trees;
+    /// marks its trees touched.
+    fn push(
+        &mut self,
+        row: &Row,
+        delta: f64,
+        at: (Option<(usize, usize, Sv)>, Option<&mut Run>),
+        touched: &mut [bool],
+    ) {
+        if delta == 0.0 {
+            return;
+        }
+        match at {
+            (Some((tree, link, j)), Some(r)) => {
+                let dv = self.trees.get(tree).map_or(Sv::ZERO, |t| t.omega_mul(link, j * delta));
+                r.v += dv;
+                r.pushed += j * delta;
+            }
+            _ => self.apply_row(row, delta),
+        }
+        for t in row_trees(row).into_iter().flatten() {
+            if let Some(slot) = self.trees.slot(t).and_then(|s| touched.get_mut(s)) {
+                *slot = true;
+            }
+        }
+    }
+
     /// Pushes a run's impulses up its tree, once, and ends it.
     fn end_run(&mut self, run: &mut Option<Run>) {
         if let Some(r) = run.take()
@@ -425,6 +461,24 @@ impl Scene<'_> {
                 }
             }
         }
+    }
+}
+
+/// A contact point's two friction impulses `lambda` updated together for their rows' velocities `v`, with one mass
+/// `mass` (the smaller of the two rows'), and projected onto the Coulomb disk of radius `limit`: friction is a force in
+/// the tangent plane no longer than `μ` times the normal's, in any direction (Coulomb's law is isotropic). Two
+/// clamps, one a direction, let it reach `√2 μ N` on a diagonal and turned a sliding contact's force off the slip's
+/// direction; one mass for both keeps the update along the slip. Inside the disk the change is `−m v`, so a point that
+/// sticks has no slip (spike W: a 288-wheel train's traction to 9e-8 of the hand calculation, against 12 % with the
+/// two clamps).
+fn disk(lambda: [f64; 2], v: [f64; 2], mass: f64, limit: f64) -> (f64, f64) {
+    let (a, b) = (lambda[0] - mass * v[0], lambda[1] - mass * v[1]);
+    let length = kn_math::det::sqrt(a * a + b * b);
+    if length > limit && length > 0.0 {
+        let k = limit / length;
+        (a * k, b * k)
+    } else {
+        (a, b)
     }
 }
 
