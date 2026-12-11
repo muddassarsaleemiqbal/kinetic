@@ -147,3 +147,26 @@ fn a_carts_wheel_hinges_hold_up_its_chassis() {
     let up: f64 = loads.iter().map(|l| l.force.y).sum();
     assert!((up - weight).abs() < 0.001 * weight, "{} loads hold {up} N against {weight} N", loads.len());
 }
+
+/// Inputs that are not finite are refused at the world's doors, not counted later as a solver's fault: a body with
+/// a NaN velocity or pose, a teleport to one, a coupling ratio of infinity. A force or drive that is not finite is
+/// not applied, and a world made with a step of no length or no substeps takes the defaults' (the determinism and
+/// safety audit, R3, R6, N2).
+#[test]
+fn inputs_that_are_not_finite_are_refused() {
+    let mut w = World::new(Settings { step: kn_units::Seconds::new(0.0), substeps: 0, ..Settings::default() });
+    assert_eq!(w.settings().step.value(), 1.0 / 60.0);
+    assert_eq!(w.settings().substeps, 1);
+    let shape = Shape::cuboid(DVec3::splat(0.5));
+    let mut bad = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, 1.0, 0.0)));
+    bad.velocity = DVec3::new(f64::NAN, 0.0, 0.0);
+    assert_eq!(w.add_body(&bad), Err(crate::limits::BodyError::NotFinite));
+    let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, 1.0, 0.0)))).unwrap();
+    let nan = Pose::at(DVec3::new(f64::NAN, 0.0, 0.0));
+    assert_eq!(w.teleport(body, nan, DVec3::ZERO, DVec3::ZERO), Err(crate::TeleportError::NotFinite));
+    w.apply_force(body, DVec3::new(f64::INFINITY, 0.0, 0.0), DVec3::ZERO);
+    w.step();
+    let (v, om) = w.velocity(body).unwrap();
+    assert!(v.is_finite() && om.is_finite() && v.x == 0.0, "the force was applied: {v} {om}");
+    assert_eq!(w.faults(), 0);
+}

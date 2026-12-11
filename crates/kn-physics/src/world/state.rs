@@ -32,7 +32,7 @@ pub enum JointError {
     LoopKindUnsupported,
     /// A coupling term names a joint that is not a hinge or slider inside a tree, or is broken.
     NotCouplable,
-    /// A coupling needs two or three terms.
+    /// A coupling needs two or three terms, each with a finite ratio that is not zero.
     BadCouplingTerms,
     /// The two joint frames do not meet where the bodies stand now: the anchors are more than a millimetre
     /// apart, or the axes (all three, for a fixed joint or a slider) differ by more than a milliradian.
@@ -90,6 +90,24 @@ pub struct World {
 }
 
 impl World {
+    /// Writes everything the world carries from one step to the next, every number exactly (Rust's `Debug` prints a
+    /// float as the shortest text that reads back to the same bits): every tree (poses, joint positions and rates,
+    /// sleep flags, still times, the loop armature), joint and coupling (their kept impulses), rope, contact point
+    /// (its kept impulses), and the step and substep counts. For checking that two runs agree bit for bit; two
+    /// worlds that write the same go on the same.
+    ///
+    /// # Errors
+    ///
+    /// As `out`'s.
+    pub fn write_state(&self, out: &mut impl core::fmt::Write) -> core::fmt::Result {
+        write!(
+            out,
+            "{:?}{:?}{:?}{:?}{:?}{:?}",
+            self.trees, self.joints, self.couplings, self.ropes, self.contacts, self.statics
+        )?;
+        write!(out, "{} {} {} {:?} {}", self.steps, self.substeps_now, self.faults, self.impulse_step, self.awake_trees)
+    }
+
     /// The world as the constraint solvers see it, lent for one pass.
     pub(crate) fn scene(&mut self) -> Scene<'_> {
         Scene {

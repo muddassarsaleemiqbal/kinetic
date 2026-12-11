@@ -93,6 +93,7 @@ impl World {
     /// An empty world.
     #[must_use]
     pub fn new(settings: Settings) -> Self {
+        let settings = settings.checked();
         let substeps_now = settings.substeps.max(1);
         Self {
             settings,
@@ -220,21 +221,29 @@ impl World {
     /// implicitly in every substep, so a stiff drive (an electric motor's `k²/R`, a hydraulic cylinder's `A²/G`)
     /// stays stable at any value (`docs/decisions.md`, entry 4). A drive of the wrong kind for the joint is ignored.
     pub fn set_joint_drive(&mut self, joint: JointId, drive: Drive) {
-        // The packed bodies' state no longer matches the trees.
-        self.lone.resident = false;
         let Some(j) = self.joints.get_mut(joint.0) else { return };
         let (effort, damping) = match (drive, j.desc.kind) {
             (Drive::Torque { torque, damping }, crate::JointKind::Hinge { .. }) => (torque.value(), damping.value()),
             (Drive::Force { force, damping }, crate::JointKind::Slider { .. }) => (force.value(), damping.value()),
             _ => return,
         };
+        // A drive that is not finite is not applied: a NaN damping once became none (the safety audit, N2).
+        if !(effort.is_finite() && damping.is_finite()) {
+            return;
+        }
+        // The packed bodies' state no longer matches the trees.
+        self.lone.resident = false;
         j.drive = effort;
-        j.drive_damping = damping.max(0.0);
+        j.drive_damping = kn_math::det::max(damping, 0.0);
         self.wake_joint(joint.0);
     }
 
-    /// Applies a force (world, in newtons) at a world point for the next step only, and wakes the body.
+    /// Applies a force (world, in newtons) at a world point for the next step only, and wakes the body. A force or
+    /// point that is not finite is not applied.
     pub fn apply_force(&mut self, body: BodyId, force: DVec3, point: DVec3) {
+        if !(force.is_finite() && point.is_finite()) {
+            return;
+        }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         if let Some(Place::Link { tree, link }) = self.bodies.get(body.0).map(|b| b.place)

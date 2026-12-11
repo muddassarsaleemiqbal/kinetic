@@ -32,6 +32,20 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// These settings with each one that is out of its range replaced by the default's: a step that is not a
+    /// positive, finite length takes 1/60 s, zero substeps one, a gravity that is not finite standard gravity. Every
+    /// substep divides by its length, and a step of zero made every impulse infinite (the safety audit, R3).
+    #[must_use]
+    pub fn checked(self) -> Self {
+        let default = Self::default();
+        Self {
+            gravity: if self.gravity.is_finite() { self.gravity } else { default.gravity },
+            step: if self.step.value() > 0.0 && self.step.value().is_finite() { self.step } else { default.step },
+            substeps: self.substeps.max(1),
+            branch_blocks: self.branch_blocks,
+        }
+    }
+
     /// The magnitude of gravity.
     #[must_use]
     pub fn g(&self) -> MetersPerSecondSquared {

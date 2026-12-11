@@ -1,5 +1,8 @@
-//! The determinism hash: FNV-1a (Fowler, Noll & Vo) over the bits of every pose, velocity and potential, so two runs
-//! that differ in any bit anywhere give different hashes.
+//! The determinism hash: FNV-1a (Fowler, Noll & Vo) over everything the world and the networks carry from one step to
+//! the next, every number exactly (`World::write_state`, `Network::write_state`): poses and velocities, kept impulses,
+//! rope lengths, sleep flags, the loop armature, element states and potentials. Two runs that differ in any bit of
+//! their state give different hashes. (It once took poses, velocities and potentials alone, and the thread-count test
+//! a box pile's positions; the determinism audit of 2026-12-11, R1.)
 
 use kn_math::DVec3;
 use kn_net::{Network, Scalar};
@@ -36,7 +39,15 @@ impl Hasher {
         self.f64(v.z);
     }
 
-    /// Adds every body's pose and velocity.
+    /// Adds some text's bytes.
+    pub fn text(&mut self, text: &str) {
+        for byte in text.bytes() {
+            self.0 ^= u64::from(byte);
+            self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+
+    /// Adds every body's pose and velocity, and everything else the world carries between steps.
     pub fn world(&mut self, world: &World) {
         for b in world.bodies() {
             if let Some(p) = world.pose(b) {
@@ -51,15 +62,17 @@ impl Hasher {
                 self.vec(w);
             }
         }
+        let mut state = String::new();
+        // Writing to a `String` cannot fail.
+        let _ = world.write_state(&mut state);
+        self.text(&state);
     }
 
-    /// Adds every node's potential.
+    /// Adds every node's potential and every element's state.
     pub fn network<S: Scalar>(&mut self, net: &Network<S>) {
-        for node in net.nodes() {
-            let [re, im] = net.potential(node).parts();
-            self.f64(re);
-            self.f64(im);
-        }
+        let mut state = String::new();
+        let _ = net.write_state(&mut state);
+        self.text(&state);
     }
 
     /// The hash.

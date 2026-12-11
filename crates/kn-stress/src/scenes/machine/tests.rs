@@ -20,3 +20,13 @@ fn a_knuckle_cylinder_keeps_its_lever_over_its_stroke() {
         }
     }
 }
+
+/// The monster machine, coupled (its hoist rope and chain slings, its jib's and arms' loop joints, its hydraulics
+/// on their ports), stepped on one thread and on every core, is bit for bit the same in everything it carries:
+/// the world's kept impulses, rope lengths, sleep flags and loop armature, and every network element's state (the
+/// determinism audit of 2026-12-11, R1: the gate once compared a box pile's positions only).
+#[test]
+fn the_coupled_machine_is_the_same_on_one_thread_and_many() {
+    let (wide, one) = crate::bench::determinism(crate::Kind::Machine, 1, 1, 6);
+    assert_eq!(Some(wide), one);
+}

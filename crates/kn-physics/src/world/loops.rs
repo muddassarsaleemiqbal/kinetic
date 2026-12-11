@@ -39,9 +39,12 @@ impl World {
 
     /// The force each loop joint is designed for, in newtons: its share of the weight it carries
     /// ([`World::loop_weight_shares`]), or the force of an actuator between its anchors where that is more. A pinned
-    /// cylinder is a two-force member, so its pins carry its own force, `F = effort − damping · v` from its drive
-    /// (`World::set_joint_drive`), which the network sets: three times its arm's weight for a knuckle arm's cylinder
-    /// on its short lever, a pull no weight share sees. Both are set by the masses and the networks, not by the rows.
+    /// cylinder is a two-force member, so its pins carry its own force, its drive's force at rest (`effort`,
+    /// `World::set_joint_drive`), which the network sets: three times its arm's weight for a knuckle arm's cylinder
+    /// on its short lever, a pull no weight share sees. Both are set by the masses and the networks, not by the rows
+    /// nor by the joints' rates: the force once read `effort − damping · v` at the live rate, which the armature it
+    /// set itself slows, so two runs that came to the same state by different paths could differ in it (the safety
+    /// audit, R7).
     fn loop_design_forces(&self) -> Vec<(f64, [TreePath; 2])> {
         let shares = self.loop_weight_shares();
         let drives = kn_articulation::drives(&self.joints);
@@ -60,11 +63,7 @@ impl World {
                     .iter()
                     .flatten()
                     .flat_map(|(tree, path)| path.iter().map(move |&(link, _)| (*tree, link)))
-                    .filter_map(|(tree, link)| {
-                        let (effort, damping) = drives.get(&(tree, link))?;
-                        let rate = self.trees.get(tree)?.links.get(link)?.qd.x;
-                        Some((effort - damping * rate).abs())
-                    })
+                    .filter_map(|(tree, link)| drives.get(&(tree, link)).map(|&(effort, _)| effort.abs()))
                     .fold(0.0, kn_math::det::max);
                 (kn_math::det::max(share, actuator), paths)
             })

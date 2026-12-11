@@ -44,6 +44,8 @@ pub enum BodyError {
         /// The density it would have.
         density: KilogramsPerCubicMeter,
     },
+    /// Its pose, velocity or angular velocity is not finite.
+    NotFinite,
 }
 
 impl fmt::Display for BodyError {
@@ -62,6 +64,7 @@ impl fmt::Display for BodyError {
                 LIGHTEST_DENSITY.value(),
                 DENSEST_DENSITY.value()
             ),
+            Self::NotFinite => write!(f, "a part's pose or velocity is not a finite number"),
         }
     }
 }
@@ -75,6 +78,10 @@ impl core::error::Error for BodyError {}
 ///
 /// The first range it is outside.
 pub fn check_body(desc: &BodyDesc) -> Result<(), BodyError> {
+    let pose = desc.pose.position.is_finite() && desc.pose.rotation.is_finite();
+    if !(pose && desc.velocity.is_finite() && desc.angular_velocity.is_finite()) {
+        return Err(BodyError::NotFinite);
+    }
     let h = desc.shape.local_half_extents();
     let size = 2.0 * kn_math::det::min(h.x, kn_math::det::min(h.y, h.z));
     if !size.is_finite() || size < SMALLEST_PART.value() {

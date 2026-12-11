@@ -16,6 +16,8 @@ pub enum TeleportError {
     NoSuchBody,
     /// The body hangs from the world through its joints; move the static body it hangs from instead.
     Anchored,
+    /// The pose or a velocity is not finite.
+    NotFinite,
 }
 
 /// The joint position that places a child frame `fc` (world) relative to a parent frame `fp` (world).
@@ -202,7 +204,8 @@ impl World {
     }
 
     pub(crate) fn couple(&mut self, desc: &CouplingDesc) -> Result<usize, JointError> {
-        if !(2..=3).contains(&desc.terms.len()) {
+        // Two or three terms, each ratio finite and not zero: a ratio of infinity once kept a NaN rest for good.
+        if !(2..=3).contains(&desc.terms.len()) || desc.terms.iter().any(|t| !t.1.is_finite() || t.1 == 0.0) {
             return Err(JointError::BadCouplingTerms);
         }
         let mut rest = 0.0;
@@ -315,6 +318,11 @@ impl World {
         velocity: DVec3,
         angular_velocity: DVec3,
     ) -> Result<(), TeleportError> {
+        if !(pose.position.is_finite() && pose.rotation.is_finite() && velocity.is_finite())
+            || !angular_velocity.is_finite()
+        {
+            return Err(TeleportError::NotFinite);
+        }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         let place = self.bodies.get(body.0).map(|b| b.place).ok_or(TeleportError::NoSuchBody)?;
@@ -347,7 +355,10 @@ impl World {
                     l.qd = DVec3::ZERO;
                     l.force = DVec3::ZERO;
                     l.torque = DVec3::ZERO;
-                    l.dyn_ = kn_articulation::LinkDynamics::default();
+                    // The armature and the loops' design it came from belong to the machine, not to where it stands:
+                    // kept, as every other edit keeps them (the safety audit, R7: a teleport alone reset them).
+                    let (geometric, loop_design) = (l.dyn_.geometric, l.dyn_.loop_design);
+                    l.dyn_ = kn_articulation::LinkDynamics { geometric, loop_design, ..Default::default() };
                 }
                 t.forward_kinematics(&self.statics);
                 t.sync_velocities(&self.statics);

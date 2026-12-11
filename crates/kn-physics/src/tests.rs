@@ -546,7 +546,7 @@ fn a_planar_linkage_along_x_carries_no_load_out_of_its_plane() {
 
 /// The result does not depend on the number of threads: 1,200 boxes tipped onto the ground (enough constraints
 /// for the packed solver to share its passes out), stepped on one thread, on four and on every core, end bit for
-/// bit the same.
+/// bit the same in everything the world carries ([`World::write_state`]: kept impulses and sleep flags too).
 #[test]
 fn one_thread_and_many_give_the_same_bits() {
     let run = |threads: usize| {
@@ -565,7 +565,11 @@ fn one_thread_and_many_give_the_same_bits() {
             for _ in 0..30 {
                 w.step();
             }
-            bodies.iter().flat_map(|b| w.pose(*b).unwrap().position.to_array().map(f64::to_bits)).collect::<Vec<u64>>()
+            let mut state = String::new();
+            w.write_state(&mut state).unwrap();
+            let positions: Vec<u64> =
+                bodies.iter().flat_map(|b| w.pose(*b).unwrap().position.to_array().map(f64::to_bits)).collect();
+            (positions, state)
         })
     };
     let one = run(1);
