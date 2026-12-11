@@ -85,6 +85,7 @@ fn hoist_rope(rig: &mut Rig<'_>, h: &Hoist, drum: BodyId, (hook, end): (BodyId, 
         radius: Meters::new(h.sheave_radius + HOIST_ROPE / 2.0),
         sense: Sense::Negative,
         grip: Grip::Turns,
+        turns: 0,
     };
     let desc = RopeDesc {
         start: (drum, Anchor::Drum(drum_rim)),

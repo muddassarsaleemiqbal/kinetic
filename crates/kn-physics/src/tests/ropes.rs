@@ -45,7 +45,7 @@ fn block(w: &mut World, at: DVec3, kg: f64) -> BodyId {
 /// A rim on a sheave disc: its axis is the cylinder's own, local x (world z, as `sheave` turns it). On the fixed bar
 /// (unturned) the axis is z.
 fn rim(radius: f64, sense: Sense, grip: Grip) -> Sheave {
-    Sheave { centre: DVec3::ZERO, axis: DVec3::X, radius: Meters::new(radius + D / 2.0), sense, grip }
+    Sheave { centre: DVec3::ZERO, axis: DVec3::X, radius: Meters::new(radius + D / 2.0), sense, grip, turns: 0 }
 }
 
 fn rope(start: (BodyId, Anchor), sheaves: Vec<(BodyId, Sheave)>, end: BodyId, tension: f64, tau: f64) -> RopeDesc {
@@ -248,4 +248,37 @@ fn a_rope_over_a_bar_holds_and_slips_at_its_capstan_ratio() {
     let a = g * (30.0 - kappa * 10.0) / (30.0 + kappa * 10.0);
     let expected = 0.5 * a * 0.25;
     assert!((fell / expected - 1.0).abs() < 0.03, "slipped: fell {fell} m, expected {expected} m");
+}
+
+/// Review of round 7, finding 1: a rope over two fixed bars side by side, a quarter turn on each, both slipping the
+/// same way. Each bar multiplies the tension by `e^{μ π / 2}`, so together they hold as one half-turn bar, `κ =
+/// e^{μ π}`: 30 kg against 10 kg at `μ` = 0.1 slips at `g (m₂ − κ m₁) / (m₂ + κ m₁)`, as over one bar. The rope is
+/// laid slack between the bars, so the first bar slips the wrong way until that span takes up; the acceleration is
+/// measured once it has, from the heavy block's heights at 0.2, 0.35 and 0.5 s. Tolerance 3 %. Before the fix the
+/// third span followed the first by the second bar's friction alone.
+#[test]
+fn a_rope_slipping_over_two_bars_holds_by_both_their_frictions() {
+    let mut w = World::default();
+    let (left, right) = (DVec3::new(0.0, 6.0, 0.0), DVec3::new(1.5, 6.0, 0.0));
+    let r = 0.1 + D / 2.0;
+    let bar_a = fixed(&mut w, left);
+    let bar_b = fixed(&mut w, right);
+    let light = block(&mut w, left + DVec3::new(-r, -2.0, 0.0), 10.0);
+    let heavy = block(&mut w, right + DVec3::new(r, -2.0, 0.0), 30.0);
+    let on_bar = Sheave { axis: DVec3::Z, ..rim(0.1, Sense::Negative, Grip::Slides { friction: 0.1 }) };
+    let desc = rope((light, Anchor::Point(DVec3::ZERO)), vec![(bar_a, on_bar), (bar_b, on_bar)], heavy, 0.0, 0.0);
+    w.add_rope(&desc).unwrap();
+    let mut heights = Vec::new();
+    for k in 1..=30 {
+        w.step();
+        if k == 12 || k == 21 || k == 30 {
+            heights.push(w.pose(heavy).unwrap().position.y);
+        }
+    }
+    let dt = 9.0 / 60.0;
+    let a = -(heights[2] - 2.0 * heights[1] + heights[0]) / (dt * dt);
+    let g = w.settings().g().value();
+    let kappa = (0.1 * core::f64::consts::PI).exp();
+    let expected = g * (30.0 - kappa * 10.0) / (30.0 + kappa * 10.0);
+    assert!((a / expected - 1.0).abs() < 0.03, "slips at {a} m/s², expected {expected} m/s²");
 }

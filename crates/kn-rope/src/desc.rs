@@ -50,6 +50,9 @@ pub struct Sheave {
     pub sense: Sense,
     /// How the rope holds to it.
     pub grip: Grip,
+    /// The whole turns the rope makes round the rim besides the arc from where it arrives to where it leaves: a rope
+    /// taken once round a bollard and out where it came in wraps `2π`, not nothing.
+    pub turns: u32,
 }
 
 /// A winch's drum, in its body's frame: the rope's start, wound on it.

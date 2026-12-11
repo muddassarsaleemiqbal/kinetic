@@ -21,7 +21,7 @@ fn desc(start: Anchor, sheaves: Vec<(usize, Sheave)>, end: DVec3) -> RopeDesc<us
 }
 
 fn sheave(radius: f64, grip: Grip) -> Sheave {
-    Sheave { centre: DVec3::ZERO, axis: DVec3::Z, radius: Meters::new(radius), sense: Sense::Negative, grip }
+    Sheave { centre: DVec3::ZERO, axis: DVec3::Z, radius: Meters::new(radius), sense: Sense::Negative, grip, turns: 0 }
 }
 
 /// A drum of 0.37 m centreline radius turned 0.5 rad the way it pays out gives its span 0.185 m of rope and takes
@@ -68,8 +68,7 @@ fn a_span_swinging_round_a_fixed_rim_keeps_the_rope_between_its_ends() {
         }
     };
     let mut rope = Rope::new(&d, pose(0.0));
-    let total =
-        |r: &Rope<usize>, swing: f64| r.segments.iter().map(|s| s.free).sum::<f64>() + 0.5 * r.wrap(1, &pose(swing));
+    let total = |r: &Rope<usize>, _swing: f64| r.segments.iter().map(|s| s.free).sum::<f64>() + 0.5 * r.wrap(1);
     let before = total(&rope, 0.0);
     assert!((before - (10.0 + 0.5 * core::f64::consts::FRAC_PI_2 + 3.0)).abs() < 1e-9);
     for k in 1..=20 {
@@ -91,7 +90,7 @@ fn a_rope_slips_over_a_bar_past_its_capstan_ratio() {
         _ => Pose::at(DVec3::new(0.5, -4.0, 0.0)),
     };
     let mut rope = Rope::new(&d, pose);
-    assert!((rope.wrap(1, &pose) - core::f64::consts::PI).abs() < 1e-12);
+    assert!((rope.wrap(1) - core::f64::consts::PI).abs() < 1e-12);
     let h = 1.0 / 240.0;
     for (s, t) in rope.segments.iter_mut().zip([1000.0, 3000.0]) {
         s.lambda = t * h;
@@ -101,15 +100,177 @@ fn a_rope_slips_over_a_bar_past_its_capstan_ratio() {
     assert!((rope.nodes.get(1).map_or(0.0, |n| n.ratio) - (0.2 * core::f64::consts::PI).exp()).abs() < 1e-12);
     assert_eq!(rope.nodes.get(1).map(|n| n.slip), Some(1));
     let frees: Vec<f64> = rope.segments.iter().map(|s| s.free).collect();
-    if let Some(s) = rope.segments.first_mut() {
+    if let Some(s) = rope.segments.get_mut(1) {
         s.slide = 0.002 / h;
     }
     rope.advance(pose);
     let moved = |i: usize| rope.segments.get(i).map_or(0.0, |s| s.free) - frees.get(i).copied().unwrap_or(0.0);
     assert!((moved(0) + 0.002).abs() < 1e-12 && (moved(1) - 0.002).abs() < 1e-12);
-    if let Some(s) = rope.segments.first_mut() {
+    if let Some(s) = rope.segments.get_mut(1) {
         s.slide = -0.001 / h;
     }
     rope.advance(pose);
     assert_eq!(rope.nodes.get(1).map(|n| n.slip), Some(0));
+}
+
+/// A rope over a fixed bar of 0.5 m, arriving level over its top from the left and leaving to `end`, with `turns`
+/// whole turns besides, at solved tensions of 1 kN (before) and 2 kN (after), `μ = 0.3`.
+fn round_a_bar(turns: u32, end: DVec3) -> Rope<usize> {
+    let bar = Sheave { turns, ..sheave(0.5, Grip::Slides { friction: 0.3 }) };
+    let d = desc(Anchor::Point(DVec3::ZERO), vec![(1, bar)], DVec3::ZERO);
+    let pose = move |b: usize| match b {
+        0 => Pose::at(DVec3::new(-10.0, 0.5, 0.0)),
+        1 => Pose::IDENTITY,
+        _ => Pose::at(end),
+    };
+    let mut rope = Rope::new(&d, pose);
+    let h = 1.0 / 240.0;
+    for (s, t) in rope.segments.iter_mut().zip([1000.0, 2000.0]) {
+        s.lambda = t * h;
+        s.lambda_step = h;
+    }
+    rope.advance(pose);
+    rope
+}
+
+/// Review of round 7, finding 5: the wrap is counted in whole turns. Over the top and out level it wraps nothing; with
+/// one turn besides, `2π`, a capstan ratio of `e^{0.6π}` = 6.59 that holds 2 kN against 1 kN; leaving a little below
+/// level after a turn, just over `2π`; down the far side, a quarter turn, which a 2:1 pull slips past (`e^{0.15π}` =
+/// 1.60).
+#[test]
+fn a_rope_wound_whole_turns_round_a_bar_wraps_them_all() {
+    let tau = core::f64::consts::TAU;
+    let wrap = |r: &Rope<usize>| r.wrap(1);
+    let slip = |r: &Rope<usize>| r.nodes.get(1).map_or(9, |n| n.slip);
+    let level = round_a_bar(0, DVec3::new(10.0, 0.5, 0.0));
+    assert!(wrap(&level).abs() < 1e-12, "{}", wrap(&level));
+    assert_eq!(slip(&level), 1);
+    let once = round_a_bar(1, DVec3::new(10.0, 0.5, 0.0));
+    assert!((wrap(&once) - tau).abs() < 1e-12, "{}", wrap(&once));
+    assert!((once.nodes.get(1).map_or(0.0, |n| n.ratio) - (0.3 * tau).exp()).abs() < 1e-9);
+    assert_eq!(slip(&once), 0);
+    let past = round_a_bar(1, DVec3::new(10.0, 0.4, 0.0));
+    assert!(wrap(&past) > tau && wrap(&past) < tau + 0.02, "{}", wrap(&past));
+    let quarter = round_a_bar(0, DVec3::new(0.5, -10.0, 0.0));
+    assert!((wrap(&quarter) - core::f64::consts::FRAC_PI_2).abs() < 1e-12);
+    assert_eq!(slip(&quarter), 1);
+}
+
+/// The wrap is kept through the rope's moves, so an end swung round past a whole turn wraps more than `2π`, where the
+/// arc between the tangent points alone drops back to nearly nothing.
+#[test]
+fn a_wrap_kept_through_a_swing_past_a_whole_turn_keeps_counting() {
+    let bar = sheave(0.5, Grip::Slides { friction: 0.3 });
+    let d = desc(Anchor::Point(DVec3::ZERO), vec![(1, bar)], DVec3::ZERO);
+    let pose = |y: f64| {
+        move |b: usize| match b {
+            0 => Pose::at(DVec3::new(-10.0, 0.5, 0.0)),
+            1 => Pose::IDENTITY,
+            _ => Pose::at(DVec3::new(10.0, y, 0.0)),
+        }
+    };
+    // Leaving towards a point a little above the level line, the rope has gone round all but a sliver.
+    let mut rope = Rope::new(&d, pose(0.6));
+    let tau = core::f64::consts::TAU;
+    let start = rope.wrap(1);
+    assert!(start > tau - 0.02 && start < tau, "{start}");
+    for k in 1..=10 {
+        rope.advance(pose(0.6 - 0.02 * f64::from(k)));
+    }
+    let end = rope.wrap(1);
+    assert!(end > tau && end < tau + 0.02, "{end}");
+}
+
+/// A capstan slipping when the rope runs out of slack span: the slack span stands 0.5 mm above its shortest and its
+/// solve says 10 mm slid out. Review of round 7, finding 3: the tight span gains only the 0.5 mm the slack one gave up,
+/// so the rope between the ends is kept (before, it gained the whole 10 mm).
+#[test]
+fn a_capstan_slipping_off_a_short_span_moves_only_the_rope_it_has() {
+    let d = desc(Anchor::Point(DVec3::ZERO), vec![(1, sheave(0.5, Grip::Slides { friction: 0.2 }))], DVec3::ZERO);
+    let pose = |b: usize| match b {
+        0 => Pose::at(DVec3::new(-0.5, -4.0, 0.0)),
+        1 => Pose::IDENTITY,
+        _ => Pose::at(DVec3::new(0.5, -4.0, 0.0)),
+    };
+    let mut rope = Rope::new(&d, pose);
+    let h = 1.0 / 240.0;
+    for (s, t) in rope.segments.iter_mut().zip([1000.0, 3000.0]) {
+        s.lambda = t * h;
+        s.lambda_step = h;
+    }
+    rope.advance(pose);
+    assert_eq!(rope.nodes.get(1).map(|n| n.slip), Some(1));
+    if let Some(s) = rope.segments.first_mut() {
+        s.free = 1.5e-3;
+    }
+    if let Some(s) = rope.segments.get_mut(1) {
+        s.slide = 0.01 / h;
+    }
+    let total = |r: &Rope<usize>| r.segments.iter().map(|s| s.free).sum::<f64>();
+    let before = total(&rope);
+    rope.advance(pose);
+    assert!((total(&rope) - before).abs() < 1e-12, "made {} m of rope", total(&rope) - before);
+    assert!((rope.segments.first().map_or(0.0, |s| s.free) - 1e-3).abs() < 1e-12);
+}
+
+/// Review of round 7, finding 4: a capstan that was slipping, whose rope has since gone slack (both spans' impulses
+/// zero), moves no rope whatever residual its solve left, and holds again.
+#[test]
+fn a_slack_rope_does_not_slip_over_its_capstan() {
+    let d = desc(Anchor::Point(DVec3::ZERO), vec![(1, sheave(0.5, Grip::Slides { friction: 0.2 }))], DVec3::ZERO);
+    let pose = |b: usize| match b {
+        0 => Pose::at(DVec3::new(-0.5, -4.0, 0.0)),
+        1 => Pose::IDENTITY,
+        _ => Pose::at(DVec3::new(0.5, -4.0, 0.0)),
+    };
+    let mut rope = Rope::new(&d, pose);
+    let h = 1.0 / 240.0;
+    for (s, t) in rope.segments.iter_mut().zip([1000.0, 3000.0]) {
+        s.lambda = t * h;
+        s.lambda_step = h;
+    }
+    rope.advance(pose);
+    assert_eq!(rope.nodes.get(1).map(|n| n.slip), Some(1));
+    for s in &mut rope.segments {
+        s.lambda = 0.0;
+    }
+    if let Some(s) = rope.segments.get_mut(1) {
+        s.slide = 1.0;
+    }
+    let frees: Vec<f64> = rope.segments.iter().map(|s| s.free).collect();
+    rope.advance(pose);
+    let now: Vec<f64> = rope.segments.iter().map(|s| s.free).collect();
+    assert_eq!(now, frees);
+    assert_eq!(rope.nodes.get(1).map(|n| n.slip), Some(0));
+}
+
+/// A drum winding in a span already 1 mm above its shortest. Review of round 7, finding 3: the drum takes only the
+/// 1 mm the span gives up, so the rope on the drum plus the span's is kept (before, the drum gained the whole 10 mm
+/// wound).
+#[test]
+fn a_drum_winding_a_short_span_takes_only_the_rope_it_has() {
+    let drum = Drum {
+        centre: DVec3::ZERO,
+        axis: DVec3::Z,
+        radius: Meters::new(0.37),
+        width: Meters::new(0.8),
+        spooled: Meters::new(30.0),
+        sense: Sense::Negative,
+    };
+    let d = desc(Anchor::Drum(drum), Vec::new(), DVec3::ZERO);
+    let pose = |turn: f64| {
+        move |b: usize| match b {
+            0 => Pose::new(DVec3::ZERO, DQuat::from_rotation_z(turn)),
+            _ => Pose::at(DVec3::new(20.0, 0.37, 0.0)),
+        }
+    };
+    let mut rope = Rope::new(&d, pose(0.0));
+    if let Some(s) = rope.segments.first_mut() {
+        s.free = 2e-3;
+    }
+    let total = |r: &Rope<usize>| r.spooled() + r.segments.first().map_or(0.0, |s| s.free);
+    let before = total(&rope);
+    // A positive turn winds in: 10 mm at 0.37 m.
+    rope.advance(pose(0.01 / 0.37));
+    assert!((total(&rope) - before).abs() < 1e-12, "made {} m of rope", total(&rope) - before);
 }

@@ -224,9 +224,9 @@ impl Part<'_> {
             let x = if ties.is_empty() {
                 active_set(&m, &base, (&terms, &block.free), &previous, n)
             } else {
-                let x = tie::tied(&m, &base, (&terms, &block.free), &previous, n, &ties);
-                tie::record_slides(rows, block, (&m, &base, &x), &ties);
-                x
+                let tied = tie::tied(&m, &base, (&terms, &block.free), &previous, n, &ties);
+                tie::record_slides(rows, block, (&m, &base), &tied, &ties);
+                tied.x
             };
             for (k, &ri) in block.rows.iter().enumerate() {
                 let new = x.get(k).copied().unwrap_or(0.0);

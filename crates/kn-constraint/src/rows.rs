@@ -48,8 +48,8 @@ pub(crate) enum Kind {
         beta: f64,
         /// The compliance, per N·s.
         gamma: f64,
-        /// While the rope slips over a rim at this span's slack end: the rate (m/s) it slides out of this span,
-        /// from the last tied solve (`block/tie.rs`); else 0.
+        /// While the rope slips into this span over the rim at one of its ends (this span the tight side): the
+        /// rate (m/s) it slides in, from the last tied solve (`block/tie.rs`); else 0.
         slide: f64,
     },
 }

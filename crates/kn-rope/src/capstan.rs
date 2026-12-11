@@ -9,23 +9,21 @@
 //! - **Slipping,** the solve ties them (`kn-constraint`, `block/tie.rs`): their impulses differ by the friction,
 //!   `(e^{μθ} − 1)` times the slack side's impulse of the last substep, and only the rope's whole length between
 //!   them is held. Each span's own condition is then left short by the rate the rope slides out of the slack span
-//!   into the tight one; here, that much rope is moved between their free lengths.
+//!   into the tight one, kept on the tight span; here, that much rope is moved between their free lengths.
 //! - It holds again when that rate turns back: the rope has stopped sliding.
-
-use kn_body::Pose;
 
 use crate::desc::Grip;
 use crate::rope::Rope;
 
 impl<B: Copy> Rope<B> {
     /// Each rim the rope slides on: its capstan ratio, whether it starts or stops slipping, and the rope that slid.
-    pub(crate) fn slip(&mut self, pose: &impl Fn(B) -> Pose) {
+    pub(crate) fn slip(&mut self) {
         for i in 1..self.nodes.len().saturating_sub(1) {
             let Some(Grip::Slides { friction }) = self.nodes.get(i).map(|n| n.grip) else { continue };
             let (Some(before), Some(after)) = (self.segments.get(i - 1).copied(), self.segments.get(i).copied()) else {
                 continue;
             };
-            let ratio = kn_math::det::exp(friction * self.wrap(i, pose));
+            let ratio = kn_math::det::exp(friction * self.wrap(i));
             let slip = self.nodes.get(i).map_or(0, |n| n.slip);
             let slip = if slip == 0 {
                 let (t_in, t_out) = (before.tension(), after.tension());
@@ -37,12 +35,15 @@ impl<B: Copy> Rope<B> {
                     0
                 }
             } else {
-                // The rope slid out of the slack span at the rate its tied solve left; it slipped that far.
+                // The rope slid into the tight span at the rate its tied solve left; it slipped that far. Only a
+                // rope in tension slides against friction: gone slack, it holds where it lies.
                 let (slack, tight) = if slip > 0 { (i - 1, i) } else { (i, i - 1) };
-                let slid = self.segments.get(slack).map_or(0.0, |s| s.slide * s.lambda_step);
-                if slid > 0.0 && slid.is_finite() {
-                    self.give(slack, -slid);
-                    self.give(tight, slid);
+                let slid = self.segments.get(tight).map_or(0.0, |s| s.slide * s.lambda_step);
+                let pulled = self.segments.get(tight).is_some_and(|s| s.lambda > 0.0);
+                if slid > 0.0 && slid.is_finite() && pulled {
+                    // The tight span gains exactly what the slack one gave up (not below its shortest).
+                    let given = -self.give(slack, -slid);
+                    self.give(tight, given);
                     slip
                 } else {
                     0

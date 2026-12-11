@@ -56,6 +56,9 @@ pub struct Node<B> {
     pub slip: i8,
     /// On a rim it slides over: its capstan ratio `e^{μθ}` when last read.
     pub ratio: f64,
+    /// The angle the rope wraps the rim (rad), kept through each reading's move of its two tangent points, so a
+    /// rope wound once round wraps `2π` and more than a turn is counted whole.
+    wrap: f64,
 }
 
 /// A straight span's ends, world.
@@ -91,8 +94,8 @@ pub struct Segment {
     pub lambda: f64,
     /// That substep's length, s (0 before the first).
     pub lambda_step: f64,
-    /// While the rope slips over the rim at this span's slack end: the rate it slid out of this span over that
-    /// substep, m/s, from the solve (`capstan.rs`).
+    /// While the rope slips into this span over a rim at one of its ends (this span the tight side): the rate it
+    /// slid in over that substep, m/s, from the solve (`capstan.rs`).
     pub slide: f64,
     /// Its ends when last read.
     pub span: Span,
@@ -143,10 +146,12 @@ impl<B: Copy> Rope<B> {
                 Place::Rim { centre: d.centre, axis: d.axis, radius: d.radius.value(), sense: d.sense.sign() }
             }
         };
-        nodes.push(Node { body: start, place, grip: Grip::Turns, last: [None; 2], slip: 0, ratio: 1.0 });
+        nodes.push(Node { body: start, place, grip: Grip::Turns, last: [None; 2], slip: 0, ratio: 1.0, wrap: 0.0 });
         for &(body, s) in &desc.sheaves {
             let place = Place::Rim { centre: s.centre, axis: s.axis, radius: s.radius.value(), sense: s.sense.sign() };
-            nodes.push(Node { body, place, grip: s.grip, last: [None; 2], slip: 0, ratio: 1.0 });
+            // The whole turns are added once the spans are read (below).
+            let wrap = core::f64::consts::TAU * f64::from(s.turns);
+            nodes.push(Node { body, place, grip: s.grip, last: [None; 2], slip: 0, ratio: 1.0, wrap });
         }
         nodes.push(Node {
             body: desc.end.0,
@@ -155,6 +160,7 @@ impl<B: Copy> Rope<B> {
             last: [None; 2],
             slip: 0,
             ratio: 1.0,
+            wrap: 0.0,
         });
         let stiffness = desc.stiffness.value();
         let mut rope = Self {
@@ -166,6 +172,13 @@ impl<B: Copy> Rope<B> {
         };
         let strain = if stiffness > 0.0 { desc.tension.value() / stiffness } else { 0.0 };
         rope.read(&pose);
+        // Each rim's wrap: the arc from arrival to departure, plus its whole turns.
+        for i in 1..rope.nodes.len().saturating_sub(1) {
+            let arc = rope.arc(i, &pose);
+            if let Some(n) = rope.nodes.get_mut(i) {
+                n.wrap += arc;
+            }
+        }
         // Each span starts at its laid length and tension, its impulse kept as a second's of that tension so that the
         // first substep's warm start is it (`kn-constraint` rescales a kept impulse to its substep).
         for s in &mut rope.segments {
@@ -225,7 +238,7 @@ impl<B: Copy> Rope<B> {
     /// tensions pass their friction (`capstan.rs`).
     pub fn advance(&mut self, pose: impl Fn(B) -> Pose) {
         self.read(&pose);
-        self.slip(&pose);
+        self.slip();
     }
 
     /// The spans' reading and the rope moved with the rims (see [`Rope::advance`]).
@@ -246,6 +259,7 @@ impl<B: Copy> Rope<B> {
                 i.checked_sub(1).and_then(|k| self.segments.get(k)).map(|s| s.span.b),
                 self.segments.get(i).map(|s| s.span.a),
             ];
+            let mut turned = [0.0; 2];
             for (side, end) in ends.into_iter().enumerate() {
                 let Some(end) = end else { continue };
                 let radial = inverse * circle.radial(end);
@@ -254,6 +268,9 @@ impl<B: Copy> Rope<B> {
                     *slot = Some(radial);
                 }
                 let Some(moved) = moved else { continue };
+                if let Some(slot) = turned.get_mut(side) {
+                    *slot = moved;
+                }
                 // The tangent point moved `moved` along the rope's travel, relative to the rim's material: rope
                 // arriving onto the rim takes `r · moved` back into the span before it; rope departing leaves
                 // `r · moved` more on the rim, out of the span after it.
@@ -261,23 +278,31 @@ impl<B: Copy> Rope<B> {
                 if side == 0 {
                     self.give(i.wrapping_sub(1), rope);
                 } else if i == 0
-                    && let Some(spool) = self.spool.as_mut()
+                    && let Some(spooled) = self.spool.map(|s| s.length)
                 {
-                    let paid = kn_math::det::min(-rope, spool.length);
-                    spool.length -= paid;
-                    self.give(0, paid);
+                    // The drum takes only what its span gives up (a span hauled to its shortest gives no more).
+                    let paid = self.give(0, kn_math::det::min(-rope, spooled));
+                    if let Some(spool) = self.spool.as_mut() {
+                        spool.length -= paid;
+                    }
                 } else {
                     self.give(i, -rope);
                 }
             }
+            // The departure point moving on along the rope's travel lengthens the arc; the arrival point, shortens it.
+            if let Some(n) = self.nodes.get_mut(i) {
+                n.wrap += turned[1] - turned[0];
+            }
         }
     }
 
-    /// Adds `length` to segment `k`'s free length, never below the shortest.
-    pub(crate) fn give(&mut self, k: usize, length: f64) {
-        if let Some(s) = self.segments.get_mut(k) {
-            s.free = kn_math::det::max(s.free + length, SHORTEST);
-        }
+    /// Adds `length` to segment `k`'s free length, never below the shortest, and returns what it took: the rope
+    /// its donor or recipient on the other side must lose or gain, so no rope is made or lost at the limit.
+    pub(crate) fn give(&mut self, k: usize, length: f64) -> f64 {
+        let Some(s) = self.segments.get_mut(k) else { return 0.0 };
+        let taken = kn_math::det::max(length, SHORTEST - s.free);
+        s.free += taken;
+        taken
     }
 
     /// Segment `k`'s stiffness `E A / L₀`, N/m.
@@ -341,9 +366,16 @@ impl<B: Copy> Rope<B> {
         self.spool.map_or(0.0, |s| s.length)
     }
 
-    /// The angle (rad) the rope wraps node `i`'s rim, from its last reading.
+    /// The angle (rad) the rope wraps node `i`'s rim, whole turns included, as of its last reading (never below 0:
+    /// a rope that has come off its rim wraps nothing).
     #[must_use]
-    pub fn wrap(&self, i: usize, pose: &impl Fn(B) -> Pose) -> f64 {
+    pub fn wrap(&self, i: usize) -> f64 {
+        self.nodes.get(i).map_or(0.0, |n| kn_math::det::max(n.wrap, 0.0))
+    }
+
+    /// The arc (rad, in `[0, 2π)`) between where the rope arrives on node `i`'s rim and where it leaves, from its
+    /// last reading: its wrap less its whole turns.
+    fn arc(&self, i: usize, pose: &impl Fn(B) -> Pose) -> f64 {
         let (Some(circle), Some(before), Some(after)) =
             (self.circle(i, pose), i.checked_sub(1).and_then(|k| self.segments.get(k)), self.segments.get(i))
         else {
