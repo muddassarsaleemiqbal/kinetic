@@ -265,6 +265,13 @@ and marine navigation lights obey exact COLREG angular sectors (`112.5°` red/gr
 
 Estimates for the M4 at 1080p, unmeasured until step 2.0 (`rendering.md` §3.4 holds the frame budget):
 
+**Pre-validation (2026-12-12).** These per-pass targets add up to `rendering.md`'s 13.1 ms, which the whole-frame
+research takes as about 1.45× optimistic at native 1080p (≈ 20 ms hot; `docs/research/prevalidate-frame-budget.md`
+§1.5). High on the base M4 therefore renders from **77–85 % with MetalFX temporal upscaling** (`rendering.md` §3.1);
+about 61 % of the frame scales with resolution, shadows, the DDGI update and culling do not. The rows below stay the
+per-pass caps at the internal resolution. The drops that reach this domain, in `rendering.md` §3.4's order: DDGI at 128 k rays a frame
+(3rd), far cascades every 4th and 8th frame with a 32-tile local atlas (4th), SSR at quarter resolution (5th).
+
 | Pass | Low | Medium | **High (Target, 1080p M4)** | Ultra (Photo mode) |
 | --- | --- | --- | --- | --- |
 | Sky LUTs + moon/stars + sky probe | `0.20 ms` | `0.25 ms` | **`0.30 ms`** | `0.50 ms` |
@@ -306,3 +313,12 @@ Estimates for the M4 at 1080p, unmeasured until step 2.0 (`rendering.md` §3.4 h
   (headlamps) for power-driven vehicles*.
 - Zhang, F., Sun, H., Xu, L., & Lun, L. K. (2006). Parallel-split shadow maps for large-scale virtual environments.
   *Proc. ACM VRCIA*, 311–318.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Correction from `docs/research/prevalidate-frame-budget.md` (§1.5, §5.2; master items in `rendering.md` §3.1 and
+§3.4), applied here: the domain's High targets are read at the internal render resolution of MetalFX's 77–85 % on
+the base M4, and the quality drops that reach this domain are named in order. The numbers in the table are
+unchanged estimates; step 2.0 measures them on the owner's Mac.

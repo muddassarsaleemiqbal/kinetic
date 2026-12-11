@@ -248,6 +248,14 @@ cables + `8,500` hoses).
 
 Estimates for the M4 at 1080p, unmeasured until step 2.0 (`rendering.md` §3.4 holds the frame budget):
 
+**Pre-validation (2026-12-12).** These per-pass targets add up to `rendering.md`'s 13.1 ms, which the whole-frame
+research takes as about 1.45× optimistic at native 1080p (≈ 20 ms hot; `docs/research/prevalidate-frame-budget.md`
+§1.5). High on the base M4 therefore renders from **77–85 % with MetalFX temporal upscaling** (`rendering.md` §3.1);
+about 61 % of the frame scales with resolution, shadows, the DDGI update and culling do not. The rows below stay the
+per-pass caps at the internal resolution. The drops that reach this domain, in `rendering.md` §3.4's order: clouds at 1 in 8 pixels a
+frame and 32 steps (1st), froxels `128 × 72 × 48` with the sun and 32 nearest lamps (2nd), smoke at 2,048 puffs and
+6 k precipitation (6th).
+
 | Pass | Low | Medium | **High (Target, 1080p M4)** | Ultra (Photo mode) |
 | --- | --- | --- | --- | --- |
 | Volumetric clouds (cloud shadow map counted in lighting) | `0.15 ms` (2D dome) | `0.70 ms` (quarter-res) | **`1.20 ms`** (half-res, 1 in 4) | `2.80 ms` (full-res 96-step) |
@@ -285,3 +293,12 @@ Estimates for the M4 at 1080p, unmeasured until step 2.0 (`rendering.md` §3.4 h
   scattering approximation by octaves).
 - Wronski, B. (2014). Volumetric fog: Unified compute shader based solution to atmospheric scattering. *ACM SIGGRAPH
   Advances in Real-Time Rendering Course*.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Correction from `docs/research/prevalidate-frame-budget.md` (§1.5, §5.2; master items in `rendering.md` §3.1 and
+§3.4), applied here: the domain's High targets are read at the internal render resolution of MetalFX's 77–85 % on
+the base M4, and the quality drops that reach this domain are named in order. The numbers in the table are
+unchanged estimates; step 2.0 measures them on the owner's Mac.

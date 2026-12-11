@@ -272,6 +272,13 @@ mesh never reveals a physics step change.**
 
 Estimates for the M4 at 1080p, unmeasured until step 2.0 (`rendering.md` §3.4 holds the frame budget):
 
+**Pre-validation (2026-12-12).** These per-pass targets add up to `rendering.md`'s 13.1 ms, which the whole-frame
+research takes as about 1.45× optimistic at native 1080p (≈ 20 ms hot; `docs/research/prevalidate-frame-budget.md`
+§1.5). High on the base M4 therefore renders from **77–85 % with MetalFX temporal upscaling** (`rendering.md` §3.1);
+about 61 % of the frame scales with resolution, shadows, the DDGI update and culling do not. The rows below stay the
+per-pass caps at the internal resolution. The drop that reaches this domain, in `rendering.md` §3.4's order: vegetation density 70 %
+beyond 60 m (7th). Materials and their layering are never dropped.
+
 | Pass | Low | Medium | **High (Target, 1080p M4)** | Ultra (Photo mode) |
 | --- | --- | --- | --- | --- |
 | GPU culling + depth pyramid | `0.15 ms` (frustum only) | `0.25 ms` | **`0.30 ms`** | `0.40 ms` |
@@ -317,3 +324,12 @@ shading and decals are `1.40` of the opaque pass 6, glass is `0.10` of transpare
   Interactive 3D Graphics and Games (I3D)*.
 - Turquin, E. (2019). Practical multiple scattering compensation for microfacet models. *Industrial Light & Magic Tech Note*.
 - Wihlidal, G. (2016). Optimizing the graphics pipeline with compute. *GDC Presentation*.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Correction from `docs/research/prevalidate-frame-budget.md` (§1.5, §5.2; master items in `rendering.md` §3.1 and
+§3.4), applied here: the domain's High targets are read at the internal render resolution of MetalFX's 77–85 % on
+the base M4, and the quality drops that reach this domain are named in order. The numbers in the table are
+unchanged estimates; step 2.0 measures them on the owner's Mac.
