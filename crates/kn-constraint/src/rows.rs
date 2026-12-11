@@ -209,8 +209,7 @@ impl Scene<'_> {
                     lambda: p.lambda_n,
                     held: p.lambda_n,
                 });
-                let t1 = n.any_orthonormal_vector();
-                for (axis, t) in [t1, n.cross(t1)].into_iter().enumerate() {
+                for (axis, t) in kn_contact::tangents(n).into_iter().enumerate() {
                     let sides =
                         [self.body_side(a, -t, xa, DVec3::ZERO), self.body_side(b, t, xb, DVec3::ZERO), Side::Still];
                     let owner = Owner::Contact { point, axis: axis + 1 };

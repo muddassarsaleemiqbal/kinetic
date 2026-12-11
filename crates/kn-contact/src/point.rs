@@ -38,7 +38,39 @@ pub struct ContactPoint {
     pub centre_b: DVec3,
 }
 
+/// The friction directions of a contact normal: two unit vectors square to it and to each other, the same for the
+/// same normal (Duff et al., "Building an orthonormal basis, revisited", *JCGT* 6(1), 2017, as glam's
+/// `any_orthonormal_vector`). Every solver and readout takes a point's two friction impulses along these. The basis
+/// jumps where the normal's z changes sign, so a kept impulse is carried onto a new normal as a vector
+/// ([`ContactPoint::carried_to`]), never as its two numbers.
+#[must_use]
+#[inline]
+pub fn tangents(n: DVec3) -> [DVec3; 2] {
+    let t1 = n.any_orthonormal_vector();
+    [t1, n.cross(t1)]
+}
+
 impl ContactPoint {
+    /// Its friction impulse as a vector in world axes.
+    #[must_use]
+    pub fn friction(&self) -> DVec3 {
+        let [t1, t2] = tangents(self.normal);
+        t1 * self.lambda_t[0] + t2 * self.lambda_t[1]
+    }
+
+    /// Its friction impulses along the tangents of a new normal `n`: its impulse as a vector, projected onto `n`'s
+    /// tangent plane. Kept as two numbers along the old tangents, a normal tilted 30° in the x-y plane whose z
+    /// changed sign turned the impulse 60° (the basis's seam, [`tangents`]), and a body at rest was kicked.
+    #[must_use]
+    pub fn carried_to(&self, n: DVec3) -> [f64; 2] {
+        if n == self.normal {
+            return self.lambda_t;
+        }
+        let f = self.friction();
+        let [t1, t2] = tangents(n);
+        [f.dot(t1), f.dot(t2)]
+    }
+
     /// The points on each side where the contact is now, and their offsets from each body's centre, for bodies at
     /// rotations `ra` and `rb` (world axes): a round side's from its centre of curvature along the normal, a flat
     /// side's its anchor turned with its body.

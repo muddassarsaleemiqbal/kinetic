@@ -86,8 +86,8 @@ impl Narrow<'_> {
     /// out to `reach`, and since then no point of b has moved by more than `δ = |Δt| + θ r_b` relative to a (`Δt`
     /// the change of b's position in a's coordinates, `θ` of its turn, `r_b` b's farthest point from its origin),
     /// so while `δ ≤ reach − prediction` every point now within `prediction` was within `reach` then. The kept
-    /// points' anchors stay on their bodies and their normal turns with a; their separations are found afresh
-    /// from the poses each substep. A manifold is found `KEEP_SLACK` beyond its speculative distance so a pair at
+    /// points' anchors stay on their bodies and their normal turns with a, their friction impulses carried onto it
+    /// as vectors (`ContactPoint::carried_to`); their separations are found afresh from the poses each substep. A manifold is found `KEEP_SLACK` beyond its speculative distance so a pair at
     /// rest keeps it.
     fn collide(
         &self,
@@ -119,7 +119,10 @@ impl Narrow<'_> {
             let moved =
                 (relative.position - found.relative.position).length() + core::f64::consts::PI * turn * nb.reach;
             if moved <= found.reach - prediction {
-                points.extend(kept.iter().map(|p| ContactPoint { normal: pa.rotation * p.local_n, ..*p }));
+                points.extend(kept.iter().map(|p| {
+                    let normal = pa.rotation * p.local_n;
+                    ContactPoint { normal, lambda_t: p.carried_to(normal), ..*p }
+                }));
                 return Some(found);
             }
         }
@@ -155,7 +158,7 @@ impl Narrow<'_> {
                     friction,
                     features,
                     lambda_n: warm.map_or(0.0, |c| c.lambda_n),
-                    lambda_t: warm.map_or([0.0; 2], |c| c.lambda_t),
+                    lambda_t: warm.map_or([0.0; 2], |c| c.carried_to(normal)),
                     round: [round_a, round_b],
                     centre_a: if round_a > 0.0 { local_a - local_n * round_a } else { local_a },
                     centre_b: if round_b > 0.0 { local_b + n_b * round_b } else { local_b },
@@ -209,3 +212,6 @@ fn kept<'a>(
     *taken |= bit(i);
     Some(c)
 }
+
+#[cfg(test)]
+mod tests;

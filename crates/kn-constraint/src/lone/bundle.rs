@@ -293,9 +293,7 @@ fn side(i: u32, still: Pose, mass: &[BodyMass]) -> (Pose, Option<&BodyMass>) {
     }
 }
 
-/// The friction directions of a contact normal: any two unit vectors square to it and to each other, the same
-/// for the same normal.
+/// The friction directions of a contact normal (`kn_contact::tangents`).
 pub(crate) fn tangents(n: DVec3) -> [DVec3; 2] {
-    let t1 = n.any_orthonormal_vector();
-    [t1, n.cross(t1)]
+    kn_contact::tangents(n)
 }

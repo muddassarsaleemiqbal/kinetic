@@ -98,9 +98,7 @@ impl World {
             let (sign, pose) =
                 if pair.b == body.0 { (1.0, self.pose_of(pair.b)) } else { (-1.0, self.pose_of(pair.a)) };
             for p in self.contacts.points_of(pair) {
-                let t1 = p.normal.any_orthonormal_vector();
-                let [f1, f2] = p.lambda_t;
-                let force = (p.normal * p.lambda_n + t1 * f1 + p.normal.cross(t1) * f2) / h;
+                let force = (p.normal * p.lambda_n + p.friction()) / h;
                 let local = if sign > 0.0 { p.local_b } else { p.local_a };
                 out.push(BodyLoad { at: pose.transform_point(local), force: force * sign, moment: DVec3::ZERO });
             }

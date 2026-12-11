@@ -49,9 +49,9 @@ impl Scene<'_> {
         if h > 0.0 {
             for pair in self.lone.general.iter().filter_map(|&i| self.contacts.pairs().get(i)) {
                 for p in self.contacts.points_of(pair) {
-                    let t1 = p.normal.any_orthonormal_vector();
+                    let [t1, t2] = kn_contact::tangents(p.normal);
                     let [f1, f2] = p.lambda_t;
-                    let force = (p.normal * p.lambda_n + t1 * f1 + p.normal.cross(t1) * f2) / h;
+                    let force = (p.normal * p.lambda_n + t1 * f1 + t2 * f2) / h;
                     held.push((pair.b, p.local_b, force, false));
                     held.push((pair.a, p.local_a, -force, false));
                 }
