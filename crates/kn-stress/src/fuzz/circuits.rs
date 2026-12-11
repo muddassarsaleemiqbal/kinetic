@@ -308,7 +308,7 @@ impl Trial for CoupledTrial {
         let ran = (f64::from(step) + 1.0) * DT_COUPLED;
         let most = (2.0 * self.power * ran / self.inertia).sqrt();
         if let Some((_, w)) = self.bodies.first().and_then(|&r| self.stage.world.velocity(r))
-            && !(w.length() <= most)
+            && (!w.is_finite() || w.length() > most)
         {
             return Err(format!(
                 "the rotor at {:.1} rad/s, past the {most:.1} its battery's energy allows",
