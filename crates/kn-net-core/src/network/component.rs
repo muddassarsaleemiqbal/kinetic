@@ -63,8 +63,10 @@ pub(crate) struct Component<S: Scalar> {
     /// The scaled residual at the present potentials, when the last Newton step left it known (its last stamp was at
     /// them) and nothing has moved them since.
     pub(crate) residual_here: Option<f64>,
-    /// The linear elements' part of this solve's stamps, from its first (see [`Linear`]).
+    /// The linear elements' part of this solve's stamps, from its first (see [`Linear`]), and whether the last stamp
+    /// took its flows from it.
     linear: Option<Linear<S>>,
+    cached: bool,
 }
 
 /// The linear elements' part of one solve's stamps. A linear element's Jacobian is fixed through a solve and its
@@ -73,6 +75,14 @@ pub(crate) struct Component<S: Scalar> {
 /// summed entries and their flows from one sparse product, and only the nonlinear elements are evaluated again. A
 /// harness of 15,000 elements, a fifth of them nonlinear, took three iterations a step and spent most of its
 /// network time stamping the same lamps and cables.
+///
+/// The carried flows keep the rounding of those at `x₀`: where they were far larger than at the answer, what is left
+/// after they cancel can outweigh the answer's own residual. In a fuzzed circuit (seed 200014; reduced, a 12 V lamp
+/// across 48 cells, test `a_floating_circuit_with_a_lamp_across_its_cells_converges_every_step`) the carried flows
+/// differed from those evaluated afresh by up to 7e-4 of the tolerance, against a residual of 1e-4 to 6e-4; through
+/// the floating nodes' gigohm paths that moved its Newton steps 80 to 400 times their tolerance, and it ran out its
+/// iterations. So a solve whose residual is within tolerance while its step is not stamps its linear elements again,
+/// from where it is.
 struct Linear<S: Scalar> {
     /// Their summed matrix entries, as [`Lu::values`] stores them.
     values: Vec<S>,
@@ -137,6 +147,7 @@ impl<S: Scalar> Component<S> {
             ports: false,
             residual_here: None,
             linear: None,
+            cached: false,
         }
     }
 
@@ -240,6 +251,11 @@ impl<S: Scalar> Component<S> {
                 self.residual_here = Some(r);
                 return Ok(());
             }
+            // Within tolerance but still stepping, on linear flows carried from the solve's first point: their
+            // rounding there may be what moves it ([`Linear`]), so the next stamp evaluates them again.
+            if r <= 1.0 && self.cached {
+                self.linear = None;
+            }
             let from = self.x.clone();
             for (xi, &s) in self.x.iter_mut().skip(1).zip(&step) {
                 *xi += s;
@@ -328,6 +344,7 @@ impl<S: Scalar> Component<S> {
             }
             None => (self.stamp_linear(lu, around), false),
         };
+        self.cached = kept;
         let mut diag = linear.diagonal.clone();
         let mut sums = linear.sums.clone();
         if kept {

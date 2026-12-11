@@ -267,3 +267,25 @@ fn a_lamp_warms_up_as_its_heat_balance_says() {
     }
     assert!(close(lamp.filament().value(), hot, 0.001));
 }
+
+/// Reduced from fuzz seed 200014 to its 4 elements, none on the reference: 48 cells (3.7 mΩ) across a 12 V lamp,
+/// and a switch from the lamp to a rectifier floating beyond it, closed for a step and then opened. Every step must
+/// converge. Carrying the linear elements' flows from each solve's first point, the lamp's hundreds of amperes there
+/// left a rounding as large as the answer's residual, which the floating nodes' gigohm paths turned into steps far
+/// past their tolerance: the step the switch opened ran out its 100 iterations within its residual tolerance.
+#[test]
+fn a_floating_circuit_with_a_lamp_across_its_cells_converges_every_step() {
+    let mut net = Network::<f64>::default();
+    let [lamp, beyond, end, plus, minus] = [(); 5].map(|()| net.node(Domain::Electric));
+    let switch = net.add(Switch::new(lamp, beyond));
+    net.add(Diode::rectifier(beyond, end));
+    // The values as drawn: the failure hangs on their rounding, and rounder ones converge.
+    let (ohms, amp_hours, watts) = (0.003_728_896_530_743_875, 1.397_782_776_685_586_1, 43.649_977_967_354_13);
+    net.add(Battery::lead_acid(plus, minus, 48, Ohms::new(ohms), Coulombs::from_amp_hours(amp_hours)));
+    net.add(Lamp::new(lamp, plus, Volts::new(12.0), Watts::new(watts)));
+    for step in 0..10 {
+        net.get_mut(switch).unwrap().closed = step == 0;
+        let report = net.step(Seconds::new(1.0 / 240.0)).unwrap();
+        assert!(report.converged, "step {step}: {report:?}");
+    }
+}
