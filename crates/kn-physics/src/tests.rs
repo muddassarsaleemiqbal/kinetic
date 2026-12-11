@@ -12,8 +12,8 @@ fn ground(w: &mut World) -> BodyId {
     w.add_body(&BodyDesc::fixed(shape, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0))))
 }
 
-/// A simple pendulum's small-amplitude period is 2π√(L/g) (Meriam & Kraige, *Dynamics*, sample problem 8/?;
-/// any mechanics text). A 20 mm steel ball on a 1 m massless link released at 0.05 rad: the physical-pendulum and
+/// A simple pendulum's small-amplitude period is 2π√(L/g), and `1 + θ₀²/16` longer at amplitude `θ₀` (Thornton
+/// and Marion, *Classical Dynamics of Particles and Systems*, 5th ed., section 4.4, the plane pendulum). A 20 mm steel ball on a 1 m massless link released at 0.05 rad: the physical-pendulum and
 /// amplitude corrections, (L² + 2r²/5)/L² and 1 + θ₀²/16, add 0.03 %. Tolerance 0.1 %.
 #[test]
 fn pendulum_period_matches_two_pi_root_l_over_g() {
