@@ -1569,3 +1569,145 @@ before it in one binary or interleaved runs, and every one but two keeps every h
 4. **E's stamp.** About 1,700 elements a stamp and six stamps a step; a quiet machine meets the budget, a loaded one
    does not.
 5. **#59's reduction** to one wagon, then #48 and #43.
+
+## 22. Core stress gate, round 7: ropes as ropes, the machine's blocks by branch (2026-12-11)
+
+**The parent agent's decision on §21's open question 1** (the owner left it to them): budgets are not loosened; a
+block solve between branches is allowed if it is bit-identical on 1 and N threads (the partition and the order
+depend only on the model) and its accuracy against the exact solve is proved with a stated tolerance; fewer substeps
+or rows are allowed where the accuracy tests still pass.
+
+**Where scene A's 86 ms went** (`probe --features profile`, before this round's changes, at load 6 to 11): 14.3 ms a
+240 Hz step, about 1.1 substeps; a substep was free motion 3.2 ms, prepare 2.3, biased sweep 3.3 (exact blocks 0.4
+of it), relaxing sweep 2.8, projection 0.2. 835 contacts and 1,003 bodies, of which 890 were rope links: the 200-link
+hoist rope, the 130-link auxiliary and eight 70-link tag ropes. Every link's contact and joint impulse ran up its
+rope to the machine's root.
+
+**A rope is a rope (896ab4e; #48).** `kn-rope` (physics, rank 11) models a rope as straight spans between the rims it
+touches, as the hybrid wire model treats a wire's contacts as nodes without mass (Servin, Lacoursière, Teichmann and
+Nordfelth, *IEEE TVCG* 17(7), 2011):
+- **Geometry.** Each rim is a circle with an axis and the sense the rope turns about it; a span runs along the
+  tangent from one rim or point to the next (two circles' common tangent by alternating point tangents). Hand tests:
+  √(D² − r²), √(D² − (r₁ ∓ r₂)²), a quarter-turn wrap.
+- **Free lengths.** A span's free length changes only as rope moves onto or off a rim: each tangent point's move
+  round its rim relative to the rim's material, read in the rim's own frame, gives rope to the span on one side and
+  takes it from the other, so a turning drum pays out `r Δφ` and a swinging hook wraps and unwraps the sheave (test:
+  the rope between two made-fast ends stays the same as one swings round a fixed rim, to 1e-9 m).
+- **Drum spooling.** The drum winds in layers, each `d √3 / 2` above the last; it pays out at the radius of the
+  layer holding its last turn.
+- **The row.** Each span is one row on the bodies at its two tangent points: `C = L₀ − |b − a|`, `Ċ = −u·(v_B(b) −
+  v_A(a))` with the bodies' material velocities, one-sided (`λ ≥ 0`), an implicit spring-damper of `E A / L₀` with a
+  Kelvin-Voigt damper (Catto's soft constraint, GDC 2011), solved in the exact joint blocks. Its damper reads the
+  true rate of stretch, `J v + δ / h` with `δ` the free motion's drift (`drift.rs`): on `J v` alone a 5 t load at
+  rest put 35 kN of its 49 kN into the damper and its rope stretched a quarter of what it should.
+- **Wrap friction.** A rim the rope slides over (`Grip::Slides`) holds it within the capstan ratio `e^{μθ}`
+  (Euler-Eytelwein); past it the two spans are tied in the block solve, the tight span's impulse the slack one's
+  plus `(e^{μθ} − 1)` of the slack one's last impulse, so the matrix stays symmetric (`Tᵀ M T`); the rope that
+  slides out of the slack span, the tied solve's residual, moves between their free lengths each substep.
+- **Tests against hand calculations** (`kn-physics` `tests/ropes.rs`): a load over a sheave holds for 50 kg, 500 kg
+  and 5 t at 1, 4 and 16 substeps, sinking under 2 mm in 2 s with its weight carried within 1 % on average (the
+  capsule-link rope sank 0.1 to 0.5 m); a 5 t load laid slack settles at `m g L / (E A)`, 2.6868 mm, to 0.1 %; an
+  Atwood machine over a sheave with inertia accelerates at `g (m₂ − m₁) / (m₁ + m₂ + I / r²)` within 1 %; a winch
+  turning at 1 rad/s hoists at `r ω` within 0.5 % and winds what it hoists; over a bar, 15 kg against 10 kg holds
+  at `μ = 0.3` and 30 kg against 10 kg slips at `g (m₂ − κ m₁)/(m₂ + κ m₁)` within 3 % (measured 1.6 % short: the
+  friction lags a substep).
+- **What it does not model yet:** the rope's own mass (about 130 kg against the main hoist's 5 t), a rope leaving a rim it
+  no longer wraps, and two-blocking (a span's free length stops at 1 mm). A loose body hung from rest rings once
+  about its stretch: the relaxing pass reads the same equation as the biased one, so the biased impulse is the whole
+  load's and the stretch exact, at the price of the drift's rate `−g h / 2` kept as the body's velocity (60 µm, 4 %
+  of the tension for 5 t at 960 Hz).
+- **Tried and rejected:**
+  - the relaxing pass reading the positions as they stand (Box2D's way): the biased impulse was half the load's and
+    the rope stretched two thirds of what it should; with a guess of what the relaxing pass would add (each row's own
+    diagonal), 78 %;
+  - the rope's tension held through the free motion as a loop joint's is: a sheave between two spans was spun up
+    by the last substep's tensions and a 5 t load fell 2.7 m;
+  - roped loose bodies made the general solver's instead of shared with the packed solver: every test failed;
+  - the capstan's slip as a return mapping after the solve: the next solve held the full load and the rope crept
+    at 4 µm a substep instead of slipping.
+- The capsule-link rope's ignored test (`a_rope_over_a_bar_holds_its_load`) is deleted with it: a rope is now a rope,
+  and a chain of links in contact under tonnes is not what the gate asks for.
+
+**Scene A's ropes are ropes (144dc5c).** The hoist, auxiliary and tag ropes are drums, sheaves and hooks, laid at the
+weight they hang; the 4.6 t load on its four slings is unchanged. The main hook holds at 48 to 54 kN, its weight's
+tension, and sinks 3 cm in 3.5 s as its hoist motor creeps (round 4: 0.45 m in 2 s). **Scene A has 112 bodies, not
+1,003**: open question 1.
+
+**Light branches get blocks of their own (3a7c424; option 1).** With the ropes gone, A's 154 joint rows (79 loop rows,
+30 seal-friction rows, 30 stops, 12 rope spans, 3 couplings) were one exact block on one tree, 0.38 ms a call. A
+branch (a child of a tree's root and all under it) weighing at most a quarter of the rest of its tree now has blocks
+of its own; the blocks are solved one after another in the order of their first rows (block Gauss-Seidel between
+branches, exact within each). The split depends only on topology and masses: every scene's 1-thread and 10-thread
+hashes agree. `Settings::branch_blocks` turns it off.
+- **Accuracy** (`tests/branches.rs`): a 4 t see-saw carrying a boom on a pinned cylinder at each end (each a sixth
+  of the rest, coupled only through the beam): after 1 s, with bodies moved 0.5 m, every body is within 0.9 µm of
+  the exact solve (tolerance 10 µm).
+- **The hard cases:** a long chain hanging from its root is one heavy branch and stays whole; a branch of a ten
+  thousandth of the tree couples to it by a ten thousandth; a closed loop's rows join whatever branches it spans, so
+  every loop stays exact; the excavator's and A's cylinders are loops inside their branches. The fuzzer fails chains
+  at the same rate with the split as without (#43): 325 of 374 against 323 of 372 in 3 minutes from seed 300000;
+  piles and circuits 0, coupled 42, the same.
+- A: blocks 0.38 → 0.04 ms a call, physics 2.28 → 0.80 ms a step. Every other scene's hash is unchanged, so the split
+  changes nothing there.
+
+**Scene G's substeps.** Its steps split 8 to 32 times while single members spin at 100 to 440 rad/s: the world splits
+every substep for its fastest joint or body (`MAX_TURN`). One member (body 389) is knocked free at 11 m/s and
+103 rad/s, which the falling arms can give it; but striking the ground at 17 m/s it leaves at 441 rad/s and 6 m/s,
+from 2.3 kJ to 7.3 kJ: **a contact gains energy on a fast oblique strike** (#60), and that alone puts the
+world at 28 substeps. Not fixed this round. The lever is twofold: that fault, and substeps per island instead of
+per world.
+
+**Scene I** was not worked: unchanged, bit for bit. Its substep is still 14.3 ms, of which prepare 3.3, biased 3.7
+and relaxing 3.6 ms are contact rows on wheels at the far end of a 360-link tree; its joint blocks are 0.3 µs a call.
+**#59** and **#43** were not worked. **E** was not changed; it measured 0.294 to 0.296 ms at loads 5.0 and 6.6.
+
+**The Mac reset by its watchdog** at 16:31, during `just ci` at 2 jobs with no other heavy process. From then on CI's
+steps ran one at a time at one job and one test thread (clippy 18 s, tests 36 s), with no further reset.
+
+**Results.**
+- **Command.** `stress <scene> <k> 120 60` at 3a7c424, one scene and scale a process under `/usr/bin/time -l`, ten
+  threads, 17:05 to 17:12 (1-minute load 2.7 to 7.2). G runs 360 frames, I 240. Capped at 60 s: I ×2 (203 frames),
+  ×4 (127), ×8 (77).
+
+| Scene | Budget | Round 6, ×1 | Round 7, ×1 | ×2 | ×4 | ×8 | ×8 / ×1 | Peak RSS ×1 / ×2 / ×4 / ×8 | CPU ×1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 1 ms | 86.3 ms | **10.3 ms** (worst 33.5) | 19.2 | 41.0 | 81.1 | 7.84 | 5 / 6 / 7 / 10 MB | 1.15 |
+| B fleet (frame) | 6 ms | 777 ms | **56.0 ms** (worst 109) | | | | | 40 MB | 5.66 |
+| B pickups (frame) | 6 ms | 90.8 ms | 98.0 ms | | | | | 253 MB | 7.40 |
+| C harness (network step / hitch) | 0.5 / 16.7 ms | 0.421 / 2.8 | **0.435 / 2.6** | 0.746 / 4.2 | 1.39 / 8.0 | 2.83 / 18.4 | 6.50 | 13 / 22 / 39 / 73 MB | 8.3 |
+| D grid (network step / hitch) | 1 / 16.7 ms | 0.897 / 4.2 | **0.976 / 4.8** | 1.89 / 10.2 | 3.49 / 19.0 | 6.84 / 30.2 | 7.01 | 45 / 74 / 121 / 228 MB | 4.1 |
+| E hydraulics (network step) | 0.3 ms | 0.296 (load 3.7) | **0.296 (load 5.0), 0.294 (6.6)** | 0.590 | 1.10 | 2.31 | 7.81 | 4 / 6 / 10 / 16 MB | 2.3 |
+| F everything (frame) | 8 ms | 1.12 s | **75.2 ms** (worst 144) | | | | | 79 MB | 5.11 |
+| G collapse (frame) | 6 ms | 23.0 ms | 24.0 ms (worst 75) | 40.5 | 126 | 160 | 6.69 | 142 / 257 / 561 / 1,544 MB | 2.80 |
+| H pile (world step) | 4 ms | 1.95 | **1.84** (worst 6.5) | 3.86 | 8.23 | 17.5 | 9.50 | 90 / 171 / 367 / 715 MB | 8.3 |
+| I vehicle (frame) | 8 ms | 152.3 ms | 154.0 ms (worst 227) | 296 | 477 | 783 | 5.09 | 202 / 265 / 354 / 558 MB | 1.73 |
+
+- CPU is (user + system) / real for the whole process, the determinism runs included.
+- A's frame is physics 3.4 and networks 6.9 ms; the networks were 0.6 to 0.9 ms a step before and are 1.6 now that
+  the hoist carries its load (6 unconverged solves at ×1; the fleet 59, F 69). Not yet looked into.
+- The fleet and F gain from A's ropes: twenty machines' 17,800 rope links are gone.
+- Faults and failed solves: none. The highest peak was G ×8 at 1.54 GB; the 6 GB guard never fired.
+
+**Determinism.** Every scene's 1-thread and 10-thread hashes agree at every scale measured. At 8 steps
+(`examples/hash`) B pickups b2ec147976b9dece, C f8e840068b0d9125, D ade9d396b40b8326, E 3880065f15b06e89 (and
+376269b64bb19803 at 240 steps), G 4c2fa0927c981256, H 7cbd88d2715f4b2e and I 3227191c8480a027 are round 6's, bit for
+bit. New: A c392037665c1b61a, B fleet 5a9ad4a92c711753, F 20bacfe9d38153f4.
+
+**Against the gate's scope.** Met at ×1: C, D, H, and E at 0.294 to 0.296 against 0.3 (a 1 to 2 % margin). Missed: A
+by 10 times (was 86), G by 4.0, I by 19.
+
+**Open questions (for the owner).**
+1. **Scene A's size.** The plan's scene A is "1,000 bodies and 1,200 joints"; its ropes were 890 of the 1,003 bodies.
+   As ropes it is 112 bodies and 118 joints, and 10.3 ms. Keep it so and add 900 bodies of machine (more knuckle
+   arms, a lattice jib), or count a rope's spans as its size? The first keeps the gate as hard as it was meant to
+   be; at ×8 (497 bodies, 101 loops) it is 81 ms today.
+
+**Next levers, by size, within the gate's scope:**
+1. **A's networks:** 6.9 of its 10.3 ms, 1.6 ms a step since the hoist holds its load; find what the unconverged
+   solves are and what a step's stamps cost.
+2. **G:** #60, the contact that gains energy on a fast strike, then substeps per island rather than per world.
+3. **I:** contact rows 360 links deep; a wheel's rows could be solved on its wagon's branch (the split above, for
+   contacts), or the train's couplings made loop joints between wagon trees.
+4. **A's physics:** 0.8 ms a step: free motion 0.19, prepare 0.10, biased 0.11, relaxing 0.06 a substep, at 1.4
+   substeps a step.
+5. #59, #43, E's margin.

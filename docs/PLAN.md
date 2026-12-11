@@ -1108,7 +1108,9 @@ They are built in code as benches and as an in-game **stress lab**, where the pe
 live. They are deliberately bigger than anything we plan to ship:
 1. **One monster machine:** a crane-scale articulated machine with 1,000 bodies and 1,200 joints, including loops:
    - a six-section telescopic boom, outriggers and a slewing ring;
-   - a 200-link rope with hook block and a slung load;
+   - a hoist rope over the boom-tip sheave with hook block and a slung load (since round 7 a rope of straight spans
+     between its drum, sheave and hook, `kn-rope`, not 200 links; decisions §22, which leaves the 1,000-body count as
+     an open question for the owner);
    - 30 hydraulic cylinders and 10 winches.
 2. **A fleet:** 20 monster machines working at once, and 100 pickup-scale vehicles (150 bodies, a 300-node harness
    each) at once.
