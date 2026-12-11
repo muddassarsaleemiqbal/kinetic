@@ -45,8 +45,8 @@ Applying aerodynamic and hydrodynamic forces purely via `World::apply_force` div
 
 | Stiff mechanism | Typical stiffness / inertia ratio | Why explicit fails | Required hook in `kn-couple-air-water` |
 | --- | --- | --- | --- |
-| **Hull heave/pitch added mass** | $m_A(\infty) = 1.0\text{–}2.5 \times m_{\text{hull}}$ | Explicit $-m_A \dot{v}$ has spectral radius $> 1$ (explodes in 1 step!) | **`AddedInertia`** (symmetric $6 \times 6$ PSD inertia added to $\mathbf{I}^A$ inside Featherstone ABA) |
-| **Light floating debris / buoys** | $K_z = \rho_w g A_{wp}$ on $1\text{ kg}$ crate ($\omega_n \Delta t \approx 1.8$) | Explicit buoyancy overshoots and launches crate | **`AddedInertia` + `BodyDamping`** (implicit hydrostatic + viscous tangent) |
+| **Hull heave/pitch added mass** | $m_A(\infty) = 1.0\text{–}2.5 \times m_{\text{hull}}$ | Explicit $-m_A \dot{v}_{prev}$ grows as $(-m_A/m)^k$ and diverges for any $m_A > m$ at any step (HYDW-03 diverged in 137 steps in the pre-validation; implicit held its period to 0.000 %) | **`AddedInertia`** (symmetric $6 \times 6$ PSD inertia added to $\mathbf{I}^A$ inside Featherstone ABA) |
+| **Light floating debris / buoys** | Buoyancy is **not** stiff: heave $\omega \le \sqrt{g/T}$, so $\omega h$ = 0.013 at 1 m draft, 0.13 at 1 cm, 0.41 at 1 mm (the first figure, $\omega_n \Delta t \approx 1.8$ for a 1 kg crate, needs a 0.2 mm draft). The stiff term is **quadratic drag on a light, wide body**: $c h / m$ = 21 for a 1 kg, 0.5 m² plate at 5 m/s | Explicit drag diverges in 2 steps on that plate; held explicitly through the step, buoyancy is fine | Buoyancy explicit; **`AddedInertia` + `BodyDamping`** for the added mass and the drag tangent |
 | **Control surface hinge & fast wing** | $c_h \Delta t / I_h \approx 3.7$ on $3\text{ kg}$ aileron at $60\text{ m/s}$ | Explicit hinge moment chatters/diverges | **`BodyDamping`** + **`Drive`** on `M-HINGE` joint |
 | **Main rotor / marine propeller shaft** | High $\partial Q / \partial \Omega$ on light driveline shaft | Explicit torque rings engine/governor | **`Drive::Torque { torque, damping }`** (already exists in `kn-physics`!) |
 | **Wave slamming / hydrolock lock-up** | Near-instant impulse ($< 4\text{ ms}$) on hull or piston | Explicit spike over-penetrates or bounces | **`ExternalRow::Unilateral`** / bounded impulse row + stress readout |
@@ -59,10 +59,26 @@ hooks already established ([`consistency.md`](consistency.md) §2 lists them all
 and [`tyres-tracks-rail.md` §4.2](tyres-tracks-rail.md#42-unified-coupling-interface-kn-couple-traction), plus **one**
 new hook for fluid added mass:
 
+**None of these hooks except `Drive` exists in the core yet** (pre-validation 2026-12-12). `kn-physics` has
+`apply_force`, `set_joint_drive` and `Drive::Torque { torque, damping }` (implicit damping on one-axis joints, moved to
+the left-hand side in `dynamics.rs`); `BodyDamping`, `set_added_inertia` and `set_body_payload` are designs only, and
+must land as follows:
+- **`AddedInertia`:** the link's own inertia is built as `Si::rigid(mass, 0, I)`, which cannot hold a
+  direction-dependent mass. The hook adds a **general symmetric 6 × 6** into the link's spatial inertia before the
+  articulated pass, and into Ω. It never touches `link.mass`, so gravity (applied as `g · link.mass`) correctly does not
+  weigh the added mass; the velocity-product term `v × I v` then carries part of the Munk moment, which is right.
+- **`BodyDamping`:** folds `h C_sym` into the link's spatial inertia, as drive damping is moved onto `D`: a linearly
+  implicit term with no extra passes. It is **never six solver rows a body** (that would be ~1.9 µs a body-step, more
+  than the hydrostatics). Only the symmetric positive part is implicit; the rest of `C` goes into `F₀`
+  (`air-water-aero.md` §6.1).
+- **`set_body_payload`:** changing mass at a fixed velocity creates momentum and energy. Floodwater, bucket soil and
+  fuel enter at their own velocity, so the hook applies the momentum exchange `ṁ (v_in − v)` as an impulse when the
+  payload changes.
+
 1. **`Drive::Torque` / `Drive::Force`** *(existing in `kn-physics`)*: rotor mast torque, aircraft & marine propeller
    torque, waterjet impeller load, cooling fan shaft load, and control-surface aerodynamic hinge moments.
-2. **`BodyDamping`** *(shared with `terrain` & `traction`)*: implicit $6 \times 6$ symmetric positive semi-definite
-   spatial damping wrench $\mathbf{F}(\mathbf{v}) = \mathbf{F}_0 - \mathbf{C}(\mathbf{v} - \mathbf{v}_0)$ solved inside
+2. **`BodyDamping`** *(dropped by `tyres-tracks-rail.md`, which uses series rows instead; kept here for bodies in
+   fluid)*: implicit $6 \times 6$ symmetric positive semi-definite part of the spatial damping wrench $\mathbf{F}(\mathbf{v}) = \mathbf{F}_0 - \mathbf{C}(\mathbf{v} - \mathbf{v}_0)$ solved inside
    the articulated-body pass (aero panel/wing velocity derivatives, hull viscous/planing/hydrostatic tangents, wading
    drag).
 3. **`World::set_body_payload`** *(shared with `terrain`)*: updates a hull body's dynamic mass, shifted CoM and
@@ -80,6 +96,19 @@ new hook for fluid added mass:
 `kn-aero-*`, `kn-hydro` and `kn-flood` hold their linearised $(\mathbf{F}_0, \mathbf{C}, \mathbf{M}_A(\infty))$ across
 substeps (matching `kn-couple`), while compartment flooding integration, ocean IFFT, and fan/radiator equilibria run
 strictly at their fixed step cadence (`60 Hz` / `240 Hz`) so substep splitting never double-counts floodwater or drift.
+
+**Spinning rotors and propellers must not split the world's step** (pre-validation 2026-12-12; the most important
+finding for this design). `kn-physics` (`world/step.rs`, `MAX_TURN = 0.05`) splits the **whole world's** step so no
+joint turns more than 0.05 rad a substep: a main rotor at 55.5 rad/s forces 5 substeps; a tail rotor (267 rad/s), an
+aircraft propeller (283 rad/s) or a marine propeller (209 rad/s) forces 16, the cap. It exempts only a **leaf** that
+**spins on its own axis** (axis through the centre of mass, equal transverse inertias) and that **no contact, loop
+joint or rope reads**. So the mast, hub and blades are **one axisymmetric, unread leaf**: its polar inertia is exact,
+its transverse inertia the hub's alone (right for a teetering or articulated rotor, whose hinges carry no moment).
+Blade flap, lag and teeter live in `kn-aero-rotor`'s states; the rotating swashplate ring, pitch links and blade pitch
+are rotor-crate kinematics; blade strike is a swept-disc query raising a break event, not a contact; a rigid 2-blade
+propeller's 2/rev gyroscopic moment is applied explicitly. The same holds for marine propellers, tail-rotor shafts and
+fans (`air-water-aero.md` §4.1). Otherwise every island in the world takes 5–16 substeps (59–1,100 ms a frame for
+AW3). Test: AERO-12.
 
 ---
 
@@ -176,8 +205,24 @@ All six monster scenes (**AW1–AW6**) are built as headless benches in `kn-stre
 
 ### 5.2 Per-frame CPU budgets (at 1×), 1×–8× scaling and peak memory
 
-Times are **per rendered 60 fps frame** (4 fixed 240 Hz steps + 1 fixed 60 Hz ocean/flood/duct step). Air+Water budget
-leaves full headroom for `kn-physics`, `kn-net`, `kn-terrain` and the GPU renderer inside 16.7 ms.
+Times are **per rendered 60 fps frame** (4 fixed 240 Hz steps + 1 fixed 60 Hz ocean/flood/duct step).
+
+**The "Total Sim" columns below leave out the machines** (pre-validation 2026-12-12; estimates priced against the
+core's measured 2.8 µs a body and 318 ns a row a step, 5.1 effective P-cores, and a pickup-class machine at 7.25 P-core
+ms a frame today against a target of 1.2, `kernels-and-fleets.md`; none measured in the real core):
+- **AW1:** the 100 boats' engines and drivetrains cost **24–142 ms of wall time** a frame (target to today), against
+  the column's 7.5 ms. The water models themselves are 0.42–2.4 ms at full detail, and **0.07–0.33 ms with LOD** (10
+  boats at full detail, 90 at LOD1 with 60 Hz and 32 triangles), which fits the shared air-and-water row (0.80 ms,
+  `consistency.md` §3.1).
+- **AW2:** 512 triangles and 24 compartments with sounding tables: 0.03–0.14 ms; fits.
+- **AW3:** aerodynamics 0.18–0.71 ms (the design's 1.4 ms is fine); the 50 helicopters' machines **12–71 ms**; and a
+  rotor drawn as a non-axisymmetric body would multiply everything by 5–16 (§2.2).
+- **The ocean FFT** takes 0.06–0.45 ms of the row, not 0.07 ms (`air-water-hydro.md` §1.2).
+- **A crane fleet** of 20 lattice cranes with per-member wind is 1.7–4.2 ms; by section solidity under 0.2 ms
+  (`air-water-aero.md` §1.2).
+
+The fleets need the machine LOD of `kernels-and-fleets.md`; the totals are recomputed from the machines' and physics
+rows when those are measured. The table's air-and-water columns stand as targets.
 
 | Scene | Air+Water Avg (1×) | Air+Water Worst (1×) | Total Sim Avg / Worst (1×) | Peak Air+Water RAM (1×) | Peak Total Process RAM (1×) | Scaling 2× (A+W) | Scaling 4× (A+W) | Scaling 8× (A+W) | Linear ratio `8×/1×` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -372,6 +417,16 @@ Hermite interpolation to 240 Hz; (5) a ready-built boat's bilge assist is a plac
 never water removed by magic; (6) Dryden is the default turbulence, von Kármán the engineering-view option. The
 original questions follow for the record.
 
+**Revised by the pre-validation (2026-12-12):**
+- **(3):** the mast, hub and blades are one axisymmetric, unread leaf; the **rotating** swashplate ring and pitch links
+  are rotor-crate kinematics, not bodies (they would make the mast a non-leaf), and blade strike is a swept-disc query
+  (§2.2). The **non-rotating** swashplate ring stays the physics body the controls move, and pitch-link loads return to
+  it as forces. The skids stay bodies.
+- **(4):** 60 Hz stands, but the cost is 14 transforms at 40–160 µs each in deterministic scalar f64, 0.06–0.45 ms
+  wall spread across cores, not 0.07 ms (`air-water-hydro.md` §1.2).
+- **(6):** a **frozen, advected von Kármán turbulence field** replaces per-body Dryden as the default
+  (`air-water-atmosphere.md` §4); Dryden stays an engineering option.
+
 
 1. **`World::set_added_inertia` in `kn-articulation` / `kn-physics`:** Confirm adding a generic, water-agnostic
    per-link `SpatialInertia6x6` added-inertia hook inside Featherstone's articulated-body pass (alongside `BodyDamping`,
@@ -386,7 +441,8 @@ original questions follow for the record.
    $(\psi_b, \beta_b, \theta_b)$ — costing `~1.4 ms` for 50 helicopters), or modelled as full rigid links in
    `kn-physics` (which increases tree stiffness and costs ~4–6× more on 50 helicopters)? Note: the rotor **mast** and
    **swashplate** remain real `kn-physics` bodies either way, and a blade strike still breaks individual blades.
-   *(Recommended: Implicit ODE inside `kn-aero-rotor` for blades + real `kn-physics` mast/swashplate/skids.)*
+   *(Recommended: Implicit ODE inside `kn-aero-rotor` for blades + real `kn-physics` mast/swashplate/skids.)* *(Revised
+   2026-12-12, above: the rotating swashplate parts are kinematics, and the spinning assembly is one axisymmetric leaf.)*
 4. **Ocean FFT cadence (`60 Hz` + Hermite interpolation vs `240 Hz`):** Running the two $64 \times 64$ CPU IFFTs at
    `60 Hz` with exact $(\eta, \dot{\eta}, \ddot{\eta})$ Hermite interpolation at `240 Hz` costs `0.07 ms/frame` with
    $< 0.1\text{ mm}$ error on $\ge 1\text{ m}$ wavelengths (vs `0.28 ms/frame` at `240 Hz`). Confirm `60 Hz` FFT +
@@ -412,3 +468,21 @@ Cross-cutting solver and architecture references:
 - Fossen, T. I. (2011). *Handbook of Marine Craft Hydrodynamics and Motion Control*. Wiley. ISBN `978-1-119-99149-6`.
 - Leishman, J. G. (2006). *Principles of Helicopter Aerodynamics* (2nd ed.). Cambridge University Press. ISBN `978-0-521-85860-1`.
 - Newman, J. N. (1977). *Marine Hydrodynamics*. MIT Press. ISBN `978-0-262-14026-3`.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-air-water-weather.md` (§7.4, corrections 1, 2, 5, 20 and 21). Costs are
+that report's estimates priced against Spike R's and `kernels-and-fleets.md`'s measured core costs; none is measured in
+the real core.
+- §2.1: buoyancy is not stiff; the stiff terms are added mass above the body's own mass and the quadratic drag of
+  light, wide bodies (correction 1).
+- §2.2: the hooks are not in the core yet; `AddedInertia` as a general 6 × 6 link inertia that leaves `link.mass`
+  alone; `BodyDamping` folded into the articulated inertia, never solver rows; `set_body_payload` with the momentum
+  exchange (corrections 2, 20; their entries in `consistency.md` §2 are outside this scope).
+- §2.2, §9.2: the spinning rotor or propeller as one axisymmetric, unread leaf, or the world splits into 5–16 substeps
+  (correction 5).
+- §5.2: the "Total Sim" columns leave out the boats' and helicopters' machines (24–142 ms and 12–71 ms); the water and
+  air models fit with LOD (correction 21).
+- §9.2: Q3, Q4 and Q6 revised (rotor leaf, FFT cost, turbulence field).
