@@ -182,6 +182,7 @@ impl<S: Scalar> Network<S> {
             }
         }
         let components = &self.components;
+        // A component whose factorisation failed is not moved (its solve gives zero).
         rhs.par_iter_mut().zip(components.par_iter()).for_each_init(Vec::new, |y, (b, c)| {
             if let Some(b) = b {
                 c.lu.solve_using(b, y);

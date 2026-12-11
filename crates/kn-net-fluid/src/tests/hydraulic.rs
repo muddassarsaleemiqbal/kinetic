@@ -189,7 +189,7 @@ fn a_sealed_cylinder_worked_back_and_forth_makes_no_oil() {
 }
 
 /// A node fed from a held pressure through a conductance: a line from a pump, or a starving draw.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Feed {
     node: [kn_net_core::Node; 1],
     pressure: f64,
@@ -235,4 +235,34 @@ fn a_collapsing_cavity_converges_in_a_few_iterations() {
     let p = net.potential(node);
     assert!(close(p, 100e5, 1e-3), "fed to {p} Pa");
     assert!(worst <= 8, "a step took {worst} Newton iterations");
+}
+
+/// A step of no length, or of a length that is not finite, is refused, and the commit after it advances nothing: the
+/// circuit then goes on bit for bit as one that never had it. Every state divides by the step; one of zero made the
+/// cylinder's oil NaN for good (the determinism and safety audit, R3).
+#[test]
+fn a_step_of_no_length_is_refused_and_changes_nothing() {
+    let mut a = circuit();
+    let mut state = (0.0, 0.1);
+    for _ in 0..10 {
+        state = step(&mut a, 5.0, 100.0, state, 0.5);
+    }
+    let mut twin = (0.0, 0.1);
+    let mut c = circuit();
+    for _ in 0..10 {
+        twin = step(&mut c, 5.0, 100.0, twin, 0.5);
+    }
+    for bad in [0.0, -DT.value(), f64::NAN, f64::INFINITY] {
+        assert_eq!(c.net.solve(Seconds::new(bad)), Err(kn_net_core::SolveError::InvalidInput));
+        c.net.commit();
+    }
+    for _ in 0..5 {
+        state = step(&mut a, 5.0, 100.0, state, 0.5);
+        twin = step(&mut c, 5.0, 100.0, twin, 0.5);
+    }
+    assert_eq!(state.0.to_bits(), twin.0.to_bits());
+    let (mut sa, mut sc) = (String::new(), String::new());
+    a.net.write_state(&mut sa).unwrap();
+    c.net.write_state(&mut sc).unwrap();
+    assert_eq!(sa, sc);
 }

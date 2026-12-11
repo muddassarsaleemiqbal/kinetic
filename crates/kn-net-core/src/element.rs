@@ -165,7 +165,7 @@ impl<S: Scalar, T: Element<S> + Clone> ElementClone<S> for T {
 }
 
 /// A network element.
-pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> {
+pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + core::fmt::Debug {
     /// The nodes it connects, in its own terminal order.
     fn terminals(&self) -> &[Node];
 

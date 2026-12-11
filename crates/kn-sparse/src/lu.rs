@@ -12,6 +12,8 @@ pub enum SolveError {
     Singular,
     /// Newton's method did not converge within its iteration limit.
     NotConverged,
+    /// An input that is not finite or not within its range: a step of zero or negative length.
+    InvalidInput,
 }
 
 /// A sparse matrix with its fill-in, and its factorisation. A matrix stamped the same as the one last factorised
@@ -188,9 +190,18 @@ impl<S: Scalar> Lu<S> {
         let result = self.factor_with(&mut w);
         self.scratch = w;
         if result.is_err() {
+            // No factors are left to solve with: every solve gives zero until a factorisation succeeds, never the
+            // last good one's pivots against this one's factors (the determinism and safety audit, R2).
             self.factors.clear();
+            self.inverse.iter_mut().for_each(|v| *v = S::ZERO);
         }
         result
+    }
+
+    /// Whether the last factorisation succeeded (an empty matrix always has).
+    #[must_use]
+    pub fn is_factored(&self) -> bool {
+        self.is_empty() || !self.factors.is_empty()
     }
 
     /// [`Lu::factor`]'s numeric work, with `w` a work vector of the matrix's size.
@@ -204,11 +215,13 @@ impl<S: Scalar> Lu<S> {
                 self.eliminate_row(w, (s, d, e));
             }
             let pivot = self.factors.get(d).copied().unwrap_or(S::ZERO);
-            if pivot.magnitude() == 0.0 || !pivot.finite() {
+            // A pivot so small its inverse overflows is as singular as zero.
+            let inverse = S::ONE / pivot;
+            if pivot.magnitude() == 0.0 || !pivot.finite() || !inverse.finite() {
                 return Err(SolveError::Singular);
             }
             if let Some(v) = self.inverse.get_mut(i) {
-                *v = S::ONE / pivot;
+                *v = inverse;
             }
         }
         Ok(())
@@ -243,7 +256,8 @@ impl<S: Scalar> Lu<S> {
         }
     }
 
-    /// Solves `A x = b` with the last factorisation; `b` (original order) is replaced by `x`.
+    /// Solves `A x = b` with the last factorisation; `b` (original order) is replaced by `x`, all zero if the last
+    /// factorisation failed.
     pub fn solve(&mut self, b: &mut [S]) {
         let mut y = core::mem::take(&mut self.scratch);
         self.solve_using(b, &mut y);

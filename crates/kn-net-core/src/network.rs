@@ -91,6 +91,9 @@ pub struct Network<S: Scalar> {
     pub(crate) report: Report,
     /// The conservation error at the last commit, before the elements' states moved on.
     pub(crate) imbalance: f64,
+    /// Whether the last solve was refused (a step that is not a positive, finite length): the commit after it
+    /// advances nothing.
+    pub(crate) refused: bool,
 }
 
 impl<S: Scalar> Default for Network<S> {
@@ -116,6 +119,7 @@ impl<S: Scalar> Network<S> {
             lines: Vec::new(),
             report: Report::default(),
             imbalance: 0.0,
+            refused: false,
         }
     }
 
@@ -174,6 +178,23 @@ impl<S: Scalar> Network<S> {
         self.elements.len()
     }
 
+    /// Writes everything the network carries from one step to the next, every number exactly (see
+    /// `kn_physics::World::write_state`): each element's state, as its `Debug` shows it, and each node's potential.
+    ///
+    /// # Errors
+    ///
+    /// As `out`'s.
+    pub fn write_state(&self, out: &mut impl core::fmt::Write) -> core::fmt::Result {
+        for e in &self.elements {
+            write!(out, "{e:?}")?;
+        }
+        for x in &self.x {
+            let [re, im] = x.parts();
+            write!(out, " {re:?} {im:?}")?;
+        }
+        write!(out, " {:?}", self.ctx.omega.value())
+    }
+
     /// A node's domain.
     #[must_use]
     pub fn domain(&self, node: Node) -> Option<Domain> {
@@ -202,8 +223,15 @@ impl<S: Scalar> Network<S> {
     ///
     /// # Errors
     ///
-    /// [`SolveError::Singular`] if the matrix could not be factorised.
+    /// [`SolveError::Singular`] if the matrix could not be factorised; [`SolveError::InvalidInput`] for a step that is
+    /// not a positive, finite length, which changes nothing (and the commit after it advances nothing: every
+    /// element's state divides by the step, and one of zero made a cylinder's oil NaN for good).
     pub fn solve(&mut self, dt: Seconds) -> Result<Report, SolveError> {
+        self.refused = !(dt.value() > 0.0 && dt.value().is_finite());
+        if self.refused {
+            self.lines.clear();
+            return Err(SolveError::InvalidInput);
+        }
         self.ctx.dt = dt;
         let mut report = self.newton()?;
         if !report.converged {
@@ -220,6 +248,9 @@ impl<S: Scalar> Network<S> {
     /// circuit's finished commit drifted from the line the multibody solver used and rang
     /// (`docs/decisions.md`, entry 4).
     pub fn commit(&mut self) {
+        if core::mem::take(&mut self.refused) {
+            return;
+        }
         self.correct_for_motion();
         // A nonlinear component moved off its line: Newton finishes from there, so every node's law holds at the
         // commit. Its matrix was factorised a moment ago, so it cannot have become singular; a failure leaves the

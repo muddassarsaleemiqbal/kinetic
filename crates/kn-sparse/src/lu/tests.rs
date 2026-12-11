@@ -163,3 +163,24 @@ fn a_rings_factors_hold_its_one_fill_in() {
     let other = Lu::<f64>::ordered(vec![1, 0, 2, 3], &pairs);
     assert!(other.slot(0, 2).is_some() && other.slot(1, 3).is_none());
 }
+
+/// A solve after a factorisation that failed gives zero, never the last good factorisation's pivots against the
+/// failed one's matrix (the determinism and safety audit, R2: the inverse pivots were kept, the factors cleared).
+#[test]
+fn a_solve_after_a_failed_factorisation_gives_zero() {
+    let mut lu = pattern();
+    stamp(&mut lu, 4.0);
+    close(&solved(&mut lu), &[2.0 / 9.0, 1.0 / 9.0, 13.0 / 9.0]);
+    // A first pivot of zero.
+    stamp(&mut lu, 0.0);
+    assert_eq!(lu.factor(), Err(SolveError::Singular));
+    assert!(!lu.is_factored());
+    let mut b = vec![1.0, 2.0, 3.0];
+    lu.solve(&mut b);
+    assert_eq!(b, [0.0; 3]);
+    let (mut at, mut y, mut rows) = (vec![(2, 1.0)], Vec::new(), Vec::new());
+    lu.solve_at(&mut at, &mut y, &mut rows);
+    assert_eq!(at, [(2, 0.0)]);
+    stamp(&mut lu, 4.0);
+    close(&solved(&mut lu), &[2.0 / 9.0, 1.0 / 9.0, 13.0 / 9.0]);
+}
