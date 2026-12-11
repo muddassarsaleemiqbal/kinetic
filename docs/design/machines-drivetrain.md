@@ -37,7 +37,18 @@ tree, carrying its real axial moment of inertia `J_shaft` (from geometry and ste
   bearings) are updated analytically by `kn-drivetrain` for cutaway rendering and churning drag rather than adding
   unused rigid bodies. Only the **active torque-carrying shaft DOFs** (input shaft, layshaft/countershafts, output
   shaft, planetary carriers/rings/suns when dynamically independent, and PTO shafts) exist as Featherstone hinges —
-  keeping a complete 18F/6R tractor or 16-speed truck driveline to `~6–10` shaft DOFs (`< 40 µs/step`).
+  keeping a complete 18F/6R tractor or 16-speed truck driveline to `~6–10` shaft DOFs. Those cost **~8–24 µs a step**
+  at the measured 0.78–1.7 µs a link, before their rows (estimate; `machines.md` §5 has what a whole driveline costs).
+- **Every rotating shaft is a leaf axisymmetric hinge, coupled only by rows** (pre-validation 2026-12-12). Today's core
+  cuts a tree's free motion into Runge-Kutta microsteps, and splits the **whole world's** substeps up to 16×
+  (`step.rs` `MAX_TURN`, `MAX_SPLIT`), whenever any joint turns faster than 0.05 rad a step (12 rad/s). A hinge is
+  exempt (`Link::spins_on_its_axis`) only if it is a **leaf**, its child is **axisymmetric** about the hinge axis, and
+  its body is **touched by no contact, loop joint or rope**; coupling rows do not count. So every crank, flywheel,
+  gearbox shaft, prop shaft, PTO shaft, pump rotor and generator rotor is a leaf hinge on its housing, joined to the
+  next shaft only by ratio rows. A prop shaft on two U-joints built as bodies (loop joints) spins at up to 300 rad/s
+  and would split the world 16×; U-joints and CV joints are therefore **ratio rows** (§5.1). The reciprocating
+  unbalance goes onto the block as a force, never into the crank's inertia. A profile counter proves that no driveline
+  shaft splits a step (§6.2, DT-08).
 
 ---
 
@@ -64,11 +75,25 @@ Impulse bounds:        λ_clutch ∈ [−τ_cap · h, +τ_cap · h]
   and exact torque transfer.
 - **Clean breakaway & slip:** When `|τ_req| > τ_cap`, `λ_clutch` saturates cleanly at `±τ_cap,kin · h`, dissipating
   exact slip power `P_slip = |λ_clutch / h| · |ω_in − ω_out|` directly into the clutch thermal node (`kn-net-heat`).
-- **Static-to-kinetic transition without oscillation:** Each clutch stores a 1-bit `sticking` state from the previous
-  step. While `sticking` (`|ω_rel| < ω_eps` and `|λ| < τ_cap,static h`), the cap uses `μ_static` (`≈ 1.08–1.15 × μ_kin`);
-  once slipping, it transitions smoothly via Stribeck curve `μ(ω_rel) = μ_kin + (μ_static − μ_kin) exp(−|ω_rel| / ω_s)`
-  (with `ω_s ≈ 2 rad/s` for smooth organic facings, sharper `0.4 rad/s` for ceramic-metallic buttons, naturally
-  reproducing grabby racing-clutch feel and judder when oil-contaminated!).
+- **One friction curve for sticking and slipping** (pre-validation 2026-12-12): the cap follows the Stribeck law
+  `μ(ω_rel) = μ_kin + (μ_static − μ_kin) exp(−|ω_rel| / ω_s)` (with `ω_s ≈ 2 rad/s` for smooth organic facings,
+  sharper `0.4 rad/s` for ceramic-metallic buttons), and a stuck clutch holds `μ(0)` of the **same** curve. The first
+  version also had a separate 1-bit memory with its own static factor (`1.08–1.15 × μ_kin`), so the design had two
+  "static" frictions that disagreed; the separate factor is deleted. The 1-bit `sticking` state stays only to report
+  the state and choose the row's active set.
+- **The slipping cap is taken from the end-of-step slip inside the row solve** (the bound settable from the current
+  iterate, `consistency.md` §2), not from the slip at the step start.
+- **Judder does not emerge by itself at 240 Hz.** In the prototype (a clutch creeping at 1.5 rad/s of slip up a grade
+  into a 4 kN·m/rad half-shaft), the 24 kHz reference reached a physical **158 mrad stick-slip limit cycle at 5.0 Hz**;
+  at 240 Hz the first design's constants gave 0.8 mrad and no cycle, one friction curve gave 3.5 mrad, and the cap
+  from the end-of-step slip gave **30 mrad at the right 5.0 Hz** (2.4 kHz with that cap: 154 mrad). Breakaway on a
+  light disc is a fold faster than the step (runaway time `J/(F r |dμ/dω|)` ≈ 1.4 ms against a 4.2 ms step). So
+  judder appears at the right frequency but under-amplitude, which is the honest default; a **local subcycle of the
+  clutch row** (its two hinge rates against the block's effective inertia, about 10 substeps) is what full amplitude
+  would need, and is not specified yet.
+- In the prototype, DT-01 locked up exactly (final speed and slip energy to 5 digits, `|Δω| = 0` after lock-up), and a
+  pickup launch with the pedal released over 1 s locked up at 0.796 s (reference 0.798 s) with zero stick/slip flips;
+  explicit sign friction instead chattered at 7.2 rad/s (106 sign flips in 0.5 s).
 
 ### 2.2 Dry friction clutch (`clutch_friction`) and actuator (`clutch_actuator`)
 
@@ -97,8 +122,9 @@ Impulse bounds:        λ_clutch ∈ [−τ_cap · h, +τ_cap · h]
   ```
   where `p_apply` comes directly from the hydraulic valve body (`kn-net-fluid`), so low/hot oil or a jammed solenoid
   reduces `τ_cap` and burns clutch packs! When open (`F_clamp = 0`), Petroff hydrodynamic oil shear imposes cold drag
-  torque `τ_drag = N_faces · μ_oil(T_oil) · (π (r_o⁴ − r_i⁴) / (2 h_gap)) · (ω_in − ω_out)` (handled as implicit
-  damping on the two shafts).
+  torque `τ_drag = N_faces · μ_oil(T_oil) · (π (r_o⁴ − r_i⁴) / (2 h_gap)) · (ω_in − ω_out)`, carried by a **symmetric
+  damper row** between the two shafts (a compliant row with zero stiffness), because a port drive's damping is diagonal
+  only and cannot carry the cross term (§3.1).
 - **Overrunning freewheel (`clutch_overrunning`):** Emits a **unilateral velocity constraint row**
   (`ExternalRow::Unilateral`): `ω_in − ω_out ≤ 0` (`λ ≥ 0`) for forward drive (or reversed for opposite handedness).
   Drives rigidly in one direction, freewheels freely in the other (helicopter autorotation, mower rotor run-down,
@@ -131,8 +157,14 @@ Stator reaction:   τ_st   = −(τ_p + τ_t)                           (absorbe
   coupling point `SR_c ∈ [0.80, 0.90]` (where `TR(SR_c) = 1.0`, the stator one-way clutch unlocks, and the unit
   transitions smoothly to a `1:1` fluid coupling; for `SR > 1.0` coasting/engine braking, `λ_p` reverses sign smoothly).
 - **Implicit 240 Hz stability:** Because `∂τ_p/∂ω_p` and `∂τ_t/∂ω_t` are large at high speed and low turbine inertia,
-  `kn-drivetrain` computes the exact 2×2 velocity Jacobian `C_tc = −∂(τ_p, τ_t)/∂(ω_p, ω_t)` and submits its symmetric
-  positive-semidefinite damping terms via `Drive::Torque` / coupled damper row, preventing overshoot at any `ω`.
+  `kn-drivetrain` computes the exact 2×2 velocity Jacobian `C_tc = −∂(τ_p, τ_t)/∂(ω_p, ω_t)`. **It must be a coupled
+  damper row, not per-joint drives** (pre-validation 2026-12-12): a joint drive's damping is diagonal, so the cross
+  terms go explicit, and near coupling (about 4 N·m·s/rad between a 0.8 kg·m² pump and a 0.06 kg·m² turbine) the
+  torques failed to balance by 22 N·m at 240 Hz and 0.3 J left the books. The Jacobian is not symmetric, so it is
+  split: a **symmetric damper row** `c_pt (ω_p − ω_t)` (a compliant row with zero stiffness), diagonal drive damping
+  for the remainder, and the stator reaction as an explicit torque to the housing. With the row the torques balance
+  exactly and match a 24 kHz reference to 3 decimals. The same applies to viscous fan clutches, viscous LSDs (§5.2) and
+  wet-clutch drag (§2.3).
 - **Lock-up clutch:** Parallel `clutch_wet` bounded row across `(ω_p, ω_t)` driven by transmission oil pressure,
   eliminating slip loss in highway cruise and wheel-loader load-and-carry (`coverage-machines.md`).
 - **Heat into oil:** `P_heat = (−τ_p) ω_p − τ_t ω_t ≥ 0` injects directly into the transmission oil `HeatSource` in
@@ -247,18 +279,23 @@ converter):
     resonance!
   - Where a short rigid shaft has `ω_n Δt > 0.6`, its compliance is either folded into the nearest compliant stage or
     solved as a rigid `CouplingDesc` with static twist readout `Δθ = τ / K_t` for stress/yield checks (`kn-structure`),
-    so short stub shafts never trigger substep splitting!
+    so short stub shafts never trigger substep splitting. The pre-validation confirmed it: an input stub shaft at
+    25,000 N·m/rad (`ω_n h` = 4.7) diverges as an explicit spring and stays within 5 % of reference as a soft row; a
+    clutch torsion damper at 1,500 N·m/rad (`ω_n h` = 1.16) is stable either way.
+  - Backlash is a **deadband with a side bit** (which flank is in contact), part of the row API `consistency.md` §2
+    must provide; each lash's side and twist are saved state.
   - **Whirl critical speed:** Builder & runtime check `ω_crit = (π/L)² √(E I / (ρ A))` and warn/vibrate/fail above
     `0.8 ω_crit` if a long shaft lacks a centre bearing.
-- **Universal joint (`universal_joint`, Hooke's kinematics):**
-  At joint articulation angle `β` (read live from the suspension/axle pose), instantaneous shaft speed ratio varies at
-  twice shaft frequency:
+- **Universal joint (`universal_joint`, Hooke's kinematics):** a **variable-ratio coupling row** between the two
+  shafts' leaf hinges, never a loop joint between bodies (§1.1). At joint articulation angle `β` (read live from the
+  suspension/axle pose), instantaneous shaft speed ratio varies at twice shaft frequency:
   ```text
   ω_2 / ω_1 = cos β / (1 − sin² β · sin² θ_1)
   ```
   Two properly phased U-joints at equal angles `β_1 = β_2` cancel exactly; out-of-phase or unequal angles (e.g., lifted
   suspension without pinion-angle correction, or tight tractor turn on a standard PTO shaft) transmit real `2×` torque
-  pulsation and accelerate needle-bearing wear! `cv_joint` maintains exact `ω_2 / ω_1 = 1` up to `47°` articulation.
+  pulsation and accelerate needle-bearing wear! `cv_joint` is a unit-ratio row, maintaining exact `ω_2 / ω_1 = 1` up to
+  `47°` articulation.
 
 ### 5.2 Differentials, transfer cases and final drives
 
@@ -272,7 +309,7 @@ converter):
     `(ω_left, ω_right)` with torque cap `τ_lsd = τ_preload + k_ramp · |τ_carrier|` (plus e-LSD actuator pressure).
   - *Helical / Torsen:* Torque-proportional bounded row `τ_lsd = ((TBR − 1) / (TBR + 1)) · |τ_carrier|` (`TBR ≈ 2.5–4.0`)
     — transmits zero bias if one wheel has zero traction (`τ_carrier = 0`), unless light brake is applied!
-  - *Viscous LSD:* Implicit damping `τ = c_visc(T_oil) · (ω_left − ω_right)`.
+  - *Viscous LSD:* A symmetric damper row `τ = c_visc(T_oil) · (ω_left − ω_right)` between the two half-shafts (§3.1).
 - **Transfer cases (`transfer_case`):**
   - *Part-time 4×4 (Pickup):* Dog-locked front/rear outputs (`ω_front = ω_rear`) plus planetary low range (`2.64:1`).
     On high-grip tarmac in turns, differing front/rear path lengths wind up the shafts through real shaft torsional
@@ -326,6 +363,10 @@ Every PTO branches off its exact physical shaft in the tree — zero implied pow
 | **`DT-04`** | Heavy compound 16-speed neutral interlock & low-air lockout (`< 5.5 bar`), plus tractor 18F/6R powershift under-load shift | `gearboxes.md`; Renius (2020) ch. 6 | Range blocked while main gear engaged; 18F/6R shift retains `≥ 70%` drawbar pull without stall | **CI** |
 | **`DT-05`** | Open, locked, helical (`TBR = 3.0`) and clutch-pack LSD split on split-`μ` (`0.8 / 0.1`) road | Gillespie ch. 2; Naunheimer ch. 7 | Open `50:50` limited by `0.1`; helical `3:1` bias; locker `100%` equal wheel speed | **CI** |
 | **`DT-06`** | Shaft torsional compliance (`ω_n = √(K_t / J_eq)`), backlash clunk & Hooke's U-joint `2×` speed ripple at `β = 20°` | Shigley ch. 3; Wilson & Sadler ch. 9 | `0.5%` natural frequency & U-joint peak-to-peak speed ratio `1/cos β − cos β` | **CI** |
+| **`DT-08`** | Step split: a pickup at 130 km/h in top gear and a genset at 1,500 rpm | `step.rs` profile counter | World substeps per step equal the settings' count (no driveline shaft splits a step) | **CI** |
+| **`DT-09`** | Converter balance every step | Torque and energy balance | `τ_p + τ_t + τ_stator = 0` to `1e-9` relative; `P_heat ≥ 0` | **CI** |
+| **`DT-10`** | Clutch judder on a grade into a compliant half-shaft | 2.4 kHz or finer reference of the same model | Stick-slip frequency within 10 %; amplitude reported, not gated, unless a clutch subcycle is built | **CI** |
+| **`DT-11`** | 1 s pedal launch, first gear, compliant half-shafts and lash | 2.4 kHz reference (the undamped two-inertia closed form, 2.73 Hz, ignores the engine drive: a range, not a tolerance) | Zero stick/slip flips after lock-up; shuffle frequency within 5 % (prototype 1.88 against 1.85 Hz) | **CI** |
 | **`DT-07`** | Independent 540 rpm PTO soft-start of high-inertia baler (`J = 40 kg·m²`), shear-bolt trip at `1,500 N·m` & overrunning run-down | ISO 500-1; ISO 5673-1; Renius ch. 5 | Engages without engine stall; bolt shears within `1%` of `1,500 N·m`; rotor coasts freely when PTO brakes | **CI** |
 
 ### 6.3 Edge cases
@@ -356,3 +397,19 @@ Every PTO branches off its exact physical shaft in the tree — zero implied pow
 - Renius, K. T. (2020). *Fundamentals of Tractor Design*. Springer. ISBN `978-3-030-32803-0`.
 - Budynas, R. G., & Nisbett, J. K. (2015). *Shigley's Mechanical Engineering Design*, 10th ed. McGraw-Hill.
 - Wilson, C. E., & Sadler, J. P. (2003). *Kinematics and Dynamics of Machinery*, 3rd ed. Prentice Hall.
+
+---
+
+## Pre-validation (2026-12-12)
+
+Applied from `kinetic-research/prevalidate-machines.md` (§6.4, corrections 9–11). The prototypes stepped the core's way
+against fine references; figures are estimates, none measured in the real core.
+- §1.1: every rotating shaft a leaf axisymmetric hinge coupled only by rows, or the world's step splits up to 16×; shaft
+  DOF cost restated from the measured per-link cost (correction 11).
+- §2.1: one Stribeck curve (the separate static factor deleted); the slipping cap from the end-of-step slip; judder's
+  measured limit at 240 Hz stated instead of "naturally reproducing" it (correction 9).
+- §2.3, §3.1, §5.2: the converter, wet-clutch drag and viscous LSD as symmetric damper rows plus diagonal remainder and
+  an explicit stator torque (correction 10).
+- §5.1: U-joints as Hooke variable-ratio rows and CV joints as unit-ratio rows (correction 11); lash as a deadband
+  with a side bit; the stub-shaft result recorded.
+- §6.2: DT-08 to DT-11 added.
