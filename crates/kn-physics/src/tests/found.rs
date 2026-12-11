@@ -272,7 +272,7 @@ fn over_bar(start: DVec3, centre: DVec3, r: f64, s: f64) -> DVec3 {
 }
 
 /// A steel rope of 12 cm capsule links (2 cm radius) anchored to a post 0.3 m from a fixed 0.45 m bar, laid over it
-/// and hanging 2 m down with a `load` kg block on its end, as a hoist rope runs over a boom's sheave. Stepped for
+/// and hanging 2 m down with a `load` kg block (a 0.9 m cube) on its end, as a hoist rope runs over a boom's sheave. Stepped for
 /// `seconds` at 240 Hz with `substeps`; returns how far the block sank.
 fn rope_over_bar(load: f64, seconds: u32, substeps: usize) -> f64 {
     let settings =
@@ -297,9 +297,10 @@ fn rope_over_bar(load: f64, seconds: u32, substeps: usize) -> f64 {
         world.add_joint(prev, link, &desc_at(&world, JointKind::Ball, prev, link, at, next - at)).unwrap();
         (prev, at, s) = (link, next, s + pitch);
     }
-    let block = Shape::cuboid(DVec3::splat(0.5));
+    // A 0.9 m cube: 5 t in it is 6,900 kg/m³, under steel's density and the core's limit.
+    let block = Shape::cuboid(DVec3::splat(0.9));
     let density = kn_units::KilogramsPerCubicMeter::new(load / block.volume().value());
-    let pose = Pose::at(at - DVec3::Y * 0.25);
+    let pose = Pose::at(at - DVec3::Y * 0.45);
     let hung = world.add_body(&BodyDesc::dynamic(block, Material { density, ..Material::STEEL }, pose)).unwrap();
     world.add_joint(prev, hung, &desc_at(&world, JointKind::Ball, prev, hung, at, DVec3::Y)).unwrap();
     let y0 = world.pose(hung).unwrap().position.y;
