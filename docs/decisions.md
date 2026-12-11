@@ -1839,3 +1839,210 @@ its worst frame by 1.6, I by 21.
 5. **The rope model's limits** (#64, with its design): rope mass as nodes on the spans, a rope leaving a rim it
    no longer wraps, two-blocking as a stop.
 6. #59, #43, E's margin (#38).
+
+## 24. Core stress gate, round 9: the round 7 review's bugs, the dependent rows behind #61, welded lattices and scene A's jib (2026-12-11)
+
+**The parent agent's decision on §23's open question** (the owner left it to them): to reach the ~1,000-body scene A
+honestly, first factor joint blocks sparsely, then add a lattice jib of welded members. Players will build lattice
+cranes and trusses, so sparse joint blocks are a core capability anyway. Crawler tracks belong to Phase 1d. Scene A
+keeps within the plan's 30 cylinders and 10 winches.
+
+**The round 7 review's five findings (an independent reading of 896ab4e, 144dc5c, 3a7c424): all five real, all fixed
+with a failing test first (55edf3f, 31a0659).**
+1. **Chained capstan ties.** `tied()` found a tight row's kept unknown with `position(..).unwrap_or(0)`; a span slack
+   to one rim and tight to the next was not kept, so the next span followed unknown 0 by its own tie's friction
+   alone. Each row now follows its chain's first row by every tie's friction on the way, and its bounds keep every
+   follower within its own. Tests: the reduced transform on a chain after an unrelated row (`x₂ − x₁ = 100`, `x₃ − x₂
+   = 400`); a rope slipping over two quarter-turn bars at `μ` 0.1 accelerates as over one half-turn bar, `g (m₂ −
+   κ m₁)/(m₂ + κ m₁)`, `κ = e^{0.1π}`: 4.21 m/s² before, 3.66 after (hand 3.66; tolerance 3 %, measured from heights
+   at 0.2, 0.35 and 0.5 s, after the span between the bars takes up).
+   - **Found on the way:** a span slack to both its rims (both slipping outward) kept one `slide` for two rims, the
+     second overwriting the first. A rim's slide is now kept on its tight span, which is tight in one tie only: the
+     residual of the rows from it on along its ties, `−Σ w`.
+2. **A stale relaxing pass.** A block's impulse did not mark its trees touched, so with light branches split
+   (§22) a block reaching across trees left a later block on the other tree's other branch at its biased answer.
+   Test: a beam 3 m up carrying two arms, the left pinned to a grounded column, the right on its stop: the stop's
+   turn rate at a step's end, split against exact, was 37 % off before and is 2e-7 now. The bodies stand 19.6 µm from
+   the exact solve after 1 s (tolerance 50 µm): the arms' coupling through the beam, taken a block at a time.
+3. **`Rope::give` made rope at the 1 mm limit.** It returns what it took, and the capstan and the drum move only
+   that. Tests: a slide of 10 mm off a span 0.5 mm above its shortest moved 9.5 mm of new rope before, none now; a
+   drum winding a span 1 mm above its shortest.
+4. **Slack capstans kept slipping.** A tie whose unknown ends at its bound records no slide, and a capstan moves rope
+   only while its tight span pulls. Tests: the tied solve at its bound; a slipping rope gone slack holds.
+5. **A full turn wrapped nothing.** A sheave now has `turns`, the whole turns besides the arc between its tangent
+   points, and a rim's wrap is kept through each reading's move of its two tangent points, so it counts on past a
+   whole turn. Test: level over a bar 0, with one turn `2π` (capstan ratio `e^{0.6π}`), just past a turn, a quarter
+   turn; a swing past a whole turn keeps counting.
+
+**#61 was not the coupling: it was the joint blocks' dependent rows (d6170e5; issue closed).**
+- Replayed on today's main (local branch `exp/axles-r9`): at step 171 (0.71 s) a wheel station flew 250 m in one step
+  from 0.04 m/s, positions jumping where velocities did not. The struts' hydraulics were calm to the end: cap ends
+  cavitated at −0.94 bar, about 3 kN each, no 1e9 N/m oil column engaged.
+- The position projection of the station's block gave a row an impulse of 5e4 for an error of 4.7e-7 m: the
+  out-of-plane linear row of the strut's rod-to-arm pin, its diagonal 2.8e-7 against its free diagonal's 0.26, a
+  ratio of 1.06e-6 against the 1e-6 dependency threshold. A loop's linear rows lie along the world's axes. The
+  station's hinges lie along world x, the first row; once the chassis tilted a milliradian, factorised in the rows'
+  order the first row nearly along the dependent direction was kept, its pivot the squared sine of the misalignment,
+  and an in-plane row was dropped in its stead.
+- **Fix:** `solve_symmetric` factorises the remaining row with the largest share of its free diagonal first (rank
+  revealing symmetric pivoting; Higham, *Accuracy and Stability of Numerical Algorithms*, section 10.3); ties keep
+  the rows' order. What is left below the threshold is the dependent combination, whatever the rows' basis.
+- **Test:** the #58 planar linkage turned to face along x, 1, 3 and 20 mrad off: its pin carried 60 N out of its
+  plane against 32 kN in it before; under a thousandth now.
+- With the fix the crane on its hydropneumatic axles ran 4 s with no fault (the hook and boom as without). Cost: the
+  first step of each run took 69 ms with old and new code alike (a first-run effect); steady physics within noise
+  (1.26-1.27 against 1.28-1.40 ms a step at load 7.5).
+- Guards kept (ac9e9cb): the strut circuit alone on a 500 kg block and on a whole wheel station with its 17 kg rod
+  gains no energy in 4 s. Both held before the fix.
+- **The axles are not in scene A:** their 12 strut cylinders would make 39, past the plan's 30.
+
+**#62 is not fixed (failing test, ignored, bdeffb5; local branch `exp/net-fold-r9`).** The motor-spool test's circuit
+with a tandem-centre valve shutting its lines: 154 of 4,320 steps run Newton's method out of its 100 iterations.
+Tried as a fallback after Newton fails, from the step's start:
+- pseudo-transient continuation (Kelley & Keyes, *SIAM J. Numer. Anal.* 35(2), 1998), `(J + μ D) Δx = −F`, `D` the
+  diagonal's magnitude, switched evolution relaxation from `μ` 1e3: 53 unconverged (it converges, but at 0.1 % a
+  step: the march crawls along the fold's near-singular direction);
+- starting `μ` 100, 10, 1, 0.1: 85, 94, 2, 36 unconverged. Not monotone; choosing 1 from this sweep would be tuning,
+  so it was rejected;
+- Marquardt's damping (λ₀ 0.01, ×10 on failure, ÷10 on success): 42, each stalling as λ climbs to 1e12 without
+  lowering the max-norm residual (the valves' pilot couplings make the Jacobian far from diagonally dominant, so a
+  diagonal-scaled step is no descent direction).
+- Next: step a folded component in shorter steps of its own (the implicit function theorem gives a unique root near
+  the start as `dt → 0`); it needs the elements' commit taken at sub-steps.
+
+**Sparse joint blocks: measured first, and the lever for welded lattices is elsewhere (5017ad0, 417aace).**
+- In reduced coordinates a block's matrix is `J H⁻¹ Jᵀ`, and `H⁻¹` couples every link of a tree: every pair of rows
+  on one tree interacts, so the matrix is dense, and a sparse factorisation of it gains nothing. Sparsity lives in the
+  maximal-coordinate system `[M Jᵀ; J 0]` (Baraff, "Linear-time dynamics using Lagrange multipliers", SIGGRAPH 1996),
+  which is the synthesis's stage 2 spike, not a factorisation change.
+- A welded lattice (`kn_stress::lattice`, 38e1a62): 30 bays of 1.5 m, four chords, battens and Warren diagonals, 360
+  tube members and 600 welds, cantilevered from a hinged head. Its members are links joined by fixed tree joints, so
+  each of its 240 loop-closing welds joins two bodies the tree already holds rigid: 1,440 rows, zero in the block's
+  matrix, dropped as dependent after their share of it was built. Measured (240 Hz, one substep): 4 bays 0.55 ms a
+  step, 8 bays 2.3 ms (1.5 ms forming the block), 16 bays 10.7 ms, 30 bays 46.8 ms (31 ms forming it).
+- **Fix:** a loop joint whose two bodies are one rigid part of a tree (only fixed tree joints between them) or are
+  each fixed rigidly to the world has no rows (`Tree::rigid_part`, read from the tree as it stands, so a weld that
+  breaks gives the loop its rows back), and the loop armature skips it (it swung nothing: every link on its path is a
+  weld). 30 bays: 46.8 → 0.63 ms a step, its tree's free motion the rest. Tests: a welded two-bay lattice swinging on
+  a free hinge keeps every member in its head's frame to 1e-9 m and rad; a batten whose grafting weld breaks hangs on
+  its loop weld.
+- What it does not cover: a pin-jointed truss's loops are independent, so its block stays dense, O(n³). That and the
+  free motion's 360 fixed links (merge welded subtrees into one composite link, synthesis stage 1 item 1) are next.
+
+**A shaft spinning on its own axis splits no step (d1832b0).** Scene A's two pump rotors, at 150 rad/s on their
+hinges, split every step of the whole machine three ways (the world splits for its fastest joint, 0.25 rad a
+substep), and the free motion's Runge-Kutta steps the same way. A leaf on a hinge through its centre of mass along a
+principal axis, its inertia the same about the other two, turns without its angle entering any link's dynamics
+(Goldstein, *Classical Mechanics*, section 5.6): the free motion no longer shortens its steps for it, and the world
+does not split for it while no contact, loop joint or rope reads its pose. Test: a rotor driven to 324 rad/s on a
+swinging frame keeps the world's 4 substeps (it took 6), its spin within 1e-6 of `τ t / I`; touching the ground, or
+a bar turning about its end, still splits. Scene A with its jib: physics 4.75 → 1.94 ms a step.
+
+**Scene A: 172 → 532 bodies, 178 → 778 joints (928b4e6).** A 45 m fly jib of 360 welded tubes (76.1 × 5 and 42.4 ×
+3.2 mm, EN 10210-2; 2.7 t) at the boom's head, set 40° above its line. Members as solid bars would weigh four times
+as much; a body carries its tube's mass and inertia. Set steep, the jib adds about 0.5 MN·m to the boom's 1 MN·m on
+the luffing cylinders, under their counterbalance valves. Over 4 s the hook goes 3.350 → 3.308 m (round 8: 3.322)
+and the boom holds 35° (34.94°). **Short of the decided ~1,000** (open question 1).
+
+**#63 (A's 20 Newton iterations a solve): measured, not cut (local branch `exp/newton-a-r9`).** Scene A ×1 at
+928b4e6, 480 steps: a mean of 20.4 iterations a solve and as many a commit (median 21); 23 line-search halvings and
+130 counterbalance knee limits (moving a potential by more than 1 Pa) a solve; a solve starts at a scaled residual
+of about 4e12.
+- A predictor, `2 x_n − x_{n−1}` as Newton's first guess (as transient circuit simulators extrapolate; Nagel,
+  *SPICE2*, 1975): 21.2 → 20.2 a solve. Rejected.
+- The knee limit off: 13.1 a solve, networks 2.87 → 1.96 ms a step, but 25 of 960 solves unconverged. The limit
+  costs a third of the iterations. Next: a limit that acts only on a step that would cross the shut band from far off.
+- The commit's Newton finish takes as many iterations as the solve, though it starts on the ports' lines: the lines
+  land far from the root where the knees bend.
+
+**Scene G: substeps per island were not built.** The world's step, the packed solver's passes included, runs one
+substep count for every island; splitting it per island means running each island's substep loop on its own with
+its share of the packed bodies. Its design is the next lever with welded subtrees as composite links (G's mast of
+1,940 fixed links).
+
+**Scene I's worst frame.** I's slow steps are all topology events in its 31,299-node network (a switch, a relay or a
+fuse): Newton takes 6 to 17 iterations on one component instead of 3, up to 48 ms of networks in one step; the first
+step's factorisation 18.6 ms. Next: solve only the zone an event touches (the network-solvers report's items 1 and
+2).
+
+**Research tried (the round 9 research reports, each verified against the code first):**
+- architecture review, maximal coordinates: its point that sparsity lives in `[M Jᵀ; J 0]`, not `J H⁻¹ Jᵀ`, decided
+  against a sparse factorisation of today's blocks (measured: the welded lattice's cost was forming rows that hold
+  identically);
+- one-huge-island and model-reduction, welded subtrees as composite bodies: the rows half done (rigid loops have none);
+  the free motion's half is next;
+- determinism audit R1 (the hash sees positions only): not done; the bench's hashes are the gate's;
+- the parent's synthesis: "no GPU", "measure before building" followed; the knee limit's cost and the predictor are
+  the measurements for #63.
+
+**The open-centre passage was its work ports' size (08e60a4).** GLM's review of round 8 said scene A's bank
+sections passed the pumps' flow centred through an open-centre passage the size of their work ports: about 38 bar a
+small section, the pumps idling near 117 bar with every spool centred, where a bank's passage is cored larger and its
+neutral drop is a few bar. `SectionalValve::new` takes the passage's area, and `centre_for` sizes it by the orifice law;
+scene A's pass 150 L/min at 1 bar a section (2.73e-4 m², a 19 mm core). Test: sized so, it passes that within 1.5 %
+(the orifice's laminar transition takes 1 % at 1 bar). Scene A: 20.4 → 18.9 Newton iterations a solve over 480
+steps; networks within noise over 12 s.
+
+**Unconverged solves are back (#63).** Round 8 had none in A's 12 s. At 08e60a4 A has 3 in 12 s, the first at 3.5
+s with every valve centred, 3 either way with or without the passage fix; the fleet 5 and F 6 in 2 s (1 each before
+it). This round's changes to the bodies' motion (the jib, pivoting, the spin rule) reach a latent Newton weakness:
+an 8-iteration cycle where the residual stalls at 1.26e7, a step through 32 counterbalance knee limits raises it
+5,000-fold, the line search takes its last trial anyway, and Newton walks back down. The knee limit is needed (off,
+25 of 960 solves fail); a stalled Newton plus a line search that accepts a worse point lets it cycle.
+
+**The spin rule's own cost (01e799f).** d1832b0 found which bodies a row reads, and each tree's leaves, every step,
+and scene H's 80,000 one-link trees paid for it (×4 8.9 → 13.7 ms a step). The plain fastest rate is found first, and
+the shafts left out only if it would split the step; every scene's hash unchanged.
+
+**Results.**
+- **Command.** `stress <scene> <k> 120 60` at 08e60a4 (A, the fleet, F, C, D, E, G ×8: 20:42 to 20:48, 1-minute load
+  4.2 to 4.9) and at d1832b0-928b4e6 for the scenes those commits do not change (G ×1-×4, I, the pickups: 20:21 to
+  20:33, load 4.8 to 6.5; H again at 01e799f, load 4.5 to 4.6), one scene and scale a process under `/usr/bin/time
+  -l`, ten threads. G runs 360 frames, I 240. Capped at 60 s: G ×8 (319 frames), I ×4 (166), ×8 (93).
+
+| Scene | Budget | Round 8, ×1 | Round 9, ×1 | ×2 | ×4 | ×8 | ×8 / ×1 | Peak RSS ×1 / ×2 / ×4 / ×8 | CPU ×1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 1 ms | 12.9 ms (worst 25.2), 172 bodies | 15.7 ms (worst 25.2), **532 bodies** | 28.1 | 50.2 | 110.2 (917 bodies) | 7.03 | 11 / 12 / 14 / 17 MB | 1.44 |
+| B fleet (frame) | 6 ms | 65.9 ms (worst 100) | 96.7 ms (worst 124), 20 jibs | | | | | 100 MB | 4.77 |
+| B pickups (frame) | 6 ms | 101.2 ms (worst 172) | 103.8 ms (worst 274) | | | | | 273 MB | 6.85 |
+| C harness (network step / hitch) | 0.5 / 16.7 ms | 0.411 / 2.5 | **0.415-0.474 / 2.6-12.1** | 0.72-0.84 / 4.5-22.6 | 2.10-2.13 / 25-50 | 2.71-3.17 / 17-39 | 6.5 | 14 / 23 / 41 / 75 MB | 6.6 |
+| D grid (network step / hitch) | 1 / 16.7 ms | 0.875 / 4.1 | **0.898 / 4.2** (1.148 at load 5.6) | 1.64 / 7.4 | 3.42 / 14.4 | 7.27 / 29.1 | 8.1 | 44 / 77 / 125 / 231 MB | 4.5 |
+| E hydraulics (network step) | 0.3 ms | 0.299 | **0.290-0.300** | 0.585 | 1.10 | 2.25 | 7.7 | 7 / 8 / 12 / 18 MB | 2.5 |
+| F everything (frame) | 8 ms | 87.6 ms (worst 125) | 125.6 ms (worst 193), 20 jibs | | | | | 149 MB | 4.24 |
+| G collapse (frame) | 6 ms, no frame over 33 | 17.3 ms (worst 54) | 17.2 ms (worst 49) | 37.1 | 105.6 | 188.2 | 10.9 | 116 / 243 / 522 / 1,340 MB | 2.69 |
+| H pile (world step) | 4 ms | 2.11 (worst 9.1) | **2.24** (worst 11.7) | 4.60 | 9.09 | 22.4 | 10.0 | 99 / 173 / 363 / 696 MB | 7.0 |
+| I vehicle (frame) | 8 ms | 168.7 ms (worst 626) | **87.2 ms** (worst 136) | 189 | 362 | 647 | 7.4 | 242 / 306 / 398 / 604 MB | 1.95 |
+
+- CPU is (user + system) / real for the whole process, the determinism runs included.
+- Faults and failed solves: none. Unconverged: A 0 in its 2 s runs (3 in 12 s), the fleet 5, F 6 (above).
+- C's hitch and D's average swing between two runs at the same load: the hitch is one frame's switch.
+- A's frame is physics 7.1 and networks 8.5 ms. I halved: its E rigs' pump shafts no longer split its steps.
+- The highest peak was G ×8 at 1.34 GB; the 6 GB guard never fired.
+- Fuzz, 3 min from seed 300000 (as rounds 7 and 8): chains 666 of 754 failed (round 8: 311 of 358, the same rate),
+  piles 0, circuits 0, coupled 6 of 753 (round 8: 41 of 357).
+
+**Determinism.** Every scene's 1-thread and 10-thread hashes agree at every scale measured. At 10 steps
+(`examples/hash`, 08e60a4 and 01e799f): A fc97449c420fb3f4, B fleet ee10e90f3f57e9a6, B pickups 6d6cf60c28fa3585, C
+3c94d7641118c56d, D 8d00501d894e0249, E 4095bcfbc9fa8366, F d5f3b7960e7b6d97, G 4c2fa0927c981256, H 4c01e91e422d76b2,
+I 82d9be6981014512: all but A, the fleet and F are round 8's, bit for bit.
+
+**Against the gate's scope.** Met at ×1: C (0.415-0.474), D (0.898), E (0.290-0.300, at its budget) and H's average
+(2.24). Missed: A by 16 times at a third of its decided size, G by 2.9 and its worst frame by 1.5, I by 11 (was 21).
+
+**Open questions (for the parent agent).**
+1. **Scene A's size.** At ×1 it is 532 bodies and 778 joints. Its ×8 (917 bodies, 1,191 joints) is the decided size,
+   and costs 102 ms a frame. Within the plan's 30 cylinders and 10 winches, what is left is more lattice: X-bracing
+   on the jib (16 members a bay: 652 bodies) or a second lattice structure. The hydropneumatic axles (84 bodies, 120
+   joints, real and now stable) would need 12 more cylinders, 39 against 30. Does the plan's count of 30 include a
+   carrier's suspension struts?
+2. **Sparse joint blocks.** The measurement says a sparse factorisation of today's blocks would gain nothing (a
+   block is dense within a tree). The welded lattice's lever was rows that hold identically. A pin-jointed truss's
+   loops stay dense: that belongs to the maximal-coordinate spike (stage 2), not to the blocks.
+
+**Next levers, by size, within the gate's scope:**
+1. **The knee-limit cycle and A's networks (#63):** the unconverged solves first (a replayed failing step as a test),
+   then the iterations: 2.1 ms a step for 390 nodes, the knee limit a third of it.
+2. **Welded subtrees as composite links** (#65): A's jib (360 fixed links, most of `sub.free`) and G's mast (1,940).
+3. **G:** substeps per island (#40).
+4. **I:** topology events re-solve the whole 31k-node component (#66); Ω row batching for its wheel rows (stage 1).
+5. **#62:** a folded step in shorter steps of its own.
