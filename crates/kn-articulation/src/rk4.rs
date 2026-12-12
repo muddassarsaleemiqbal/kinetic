@@ -221,11 +221,6 @@ impl Tree {
             l.rk.start_at = l.dyn_.at;
         }
         self.root_rk.start = self.links.first().map_or(Pose::IDENTITY, |l| l.pose);
-        // A free tree nothing outside acts on but gravity keeps its momentum about its centre of mass through the
-        // free motion, as the Runge-Kutta stages and a loop's held forces at its anchors' gap do not exactly
-        // (`momentum.rs`).
-        let keep =
-            (self.is_free() && self.acted_on_only_by_gravity()).then(|| self.central_momentum(|l| l.pose.rotation).0);
         let leaves = self.leaves();
         let mut children = vec![0_usize; self.links.len()];
         for l in &self.links {
@@ -256,14 +251,6 @@ impl Tree {
             return false;
         }
         self.refresh_velocities();
-        if let Some(want) = keep {
-            self.turn_rigidly_to(want);
-            self.root_rk.w_free = self.root_w;
-            self.root_rk.v_free = self.root_v;
-        }
-        if self.is_free() {
-            self.free_momentum = self.central_momentum(|l| l.pose.rotation).0;
-        }
         for l in &mut self.links {
             l.rk.w_free = l.v.ang;
         }

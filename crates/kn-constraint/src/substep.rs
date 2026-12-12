@@ -120,10 +120,7 @@ impl Scene<'_> {
         self.lone_hand_out(true);
         phase("sub.relax", || self.run_parts(&mut islands, |p, rows, blocks| p.sweep(rows, blocks, false)));
         self.lone_take_back(true);
-        phase("sub.momenta", || {
-            self.mark_reached(&islands.rows);
-            self.keep_momenta(h);
-        });
+        phase("sub.momenta", || self.keep_momenta(h));
         // Before the impulses are stored: the loop joints still hold what this substep's free motion applied.
         if last {
             self.record_impulses(&islands.rows);
@@ -204,54 +201,6 @@ impl Scene<'_> {
             })
             .sum();
         *self.faults += faults;
-    }
-
-    /// Marks each free general tree a row of this substep reached from outside ([`Tree::rows_from_outside`]): a row
-    /// on one of its links whose other end is not one of its links. A static or sleeping body's side and an unused
-    /// side are both [`Side::Still`], so a row is read by what it holds: a contact's two bodies, a loop joint's two, a
-    /// rope's ends; a joint's stop, dry friction and a coupling act on joint coordinates, between a link and its
-    /// parent, and are always the tree's own.
-    ///
-    /// [`Tree::rows_from_outside`]: kn_articulation::Tree::rows_from_outside
-    fn mark_reached(&mut self, rows: &[Vec<Row>]) {
-        for t in self.trees.iter_mut() {
-            t.rows_from_outside = false;
-        }
-        for row in rows.iter().flatten() {
-            let mut trees = row.sides.iter().filter_map(|s| match *s {
-                Side::Body { tree, .. } => Some(tree),
-                _ => None,
-            });
-            let Some(first) = trees.next() else { continue };
-            let one = trees.all(|t| t == first);
-            let own = one
-                && match row.owner {
-                    Owner::Contact { .. } => row.sides.iter().filter(|s| matches!(s, Side::Body { .. })).count() == 2,
-                    Owner::Loop { joint, .. } | Owner::Limit { joint, .. } | Owner::JointFriction { joint, .. } => {
-                        self.joints.get(joint).is_some_and(|j| self.same_tree(j.parent, j.child))
-                    }
-                    Owner::Coupling(_) => true,
-                    Owner::Rope { .. } => false,
-                };
-            if !own {
-                for s in &row.sides {
-                    if let Side::Body { tree, .. } = *s
-                        && let Some(t) = self.trees.get_mut(tree)
-                    {
-                        t.rows_from_outside = true;
-                    }
-                }
-            }
-        }
-    }
-
-    /// Whether bodies `a` and `b` are both links of one tree.
-    fn same_tree(&self, a: usize, b: usize) -> bool {
-        let tree = |body: usize| match self.bodies.get(body).map(|x| x.place) {
-            Some(kn_body::Place::Link { tree, .. }) => Some(tree),
-            _ => None,
-        };
-        tree(a).is_some_and(|t| tree(b) == Some(t))
     }
 
     /// Adds the last substep's row impulses to the links and joints they acted on. A force held through the

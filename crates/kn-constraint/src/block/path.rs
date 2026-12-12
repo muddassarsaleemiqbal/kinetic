@@ -104,7 +104,7 @@ impl Part<'_> {
 
     /// Every row's terms of a block, its velocities read in one outward pass over the block's paths of the pending
     /// impulses, as [`Tree::pending_at`] reads them a link at a time.
-    pub(super) fn span_terms(&mut self, rows: &[Row], block: &Block, h: f64) -> Vec<Terms> {
+    pub(super) fn span_terms(&mut self, rows: &[Row], block: &Block, h: f64, relaxing: bool) -> Vec<Terms> {
         for (tree, span) in &block.spans {
             let Some(t) = self.trees.get_mut(*tree) else { continue };
             if !t.pending {
@@ -151,7 +151,7 @@ impl Part<'_> {
                     }
                     .unwrap_or(0.0);
                 }
-                self.terms_at(row, h, v)
+                self.terms_at(row, h, v, relaxing)
             })
             .collect()
     }

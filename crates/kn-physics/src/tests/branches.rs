@@ -148,16 +148,18 @@ fn arms_on_a_beam(branches: bool) -> (Vec<DVec3>, f64, f64) {
     (bodies.iter().map(|&b| w.pose(b).unwrap().position).collect(), fastest, angle)
 }
 
-/// The stop is solved again after the pin's block moves the beam: the fastest the arm turns on its stop matches the
-/// exact solve's within 0.1 % (measured 2e-7; before the fix, which kept the stop's biased answer, 37 % faster). The
-/// bodies stand within 50 µm of the exact solve's places after 1 s (measured 19.6 µm: the arms couple through the
-/// beam, 2 % of its mass each, and the split takes that coupling a block at a time).
+/// The stop is solved again after the pin's block moves the beam: the arm rests on its stop in the split solve as in
+/// the exact one, its rate under 1e-9 rad/s in both (measured 3.2e-10 and 3.5e-10). Before the fix, which kept the
+/// stop's biased answer, the split turned it 37 % faster than the exact solve; and until the relaxing pass read a
+/// stop's gap where the positions had moved (the round 19 review, finding 1), both turned it at its stop, at the rate
+/// the move needed to land on it, which this test compared. The bodies stand within 50 µm of the exact solve's places
+/// after 1 s (measured 19.6 µm: the arms couple through the beam, 2 % of its mass each, and the split takes that
+/// coupling a block at a time).
 #[test]
 fn a_block_across_trees_leaves_the_later_branch_blocks_solved_again() {
     let ((split, split_rate, _), (exact, exact_rate, angle)) = (arms_on_a_beam(true), arms_on_a_beam(false));
     assert!(angle.abs() < 1e-9, "the arm left its stop: {angle} rad");
-    assert!(exact_rate > 1e-5, "the arm never moved on its stop: nothing to compare");
-    assert!((split_rate / exact_rate - 1.0).abs() < 1e-3, "on its stop: {split_rate} rad/s, exact {exact_rate} rad/s");
+    assert!(split_rate < 1e-9 && exact_rate < 1e-9, "on its stop: {split_rate} rad/s, exact {exact_rate} rad/s");
     for (i, (a, b)) in split.iter().zip(&exact).enumerate() {
         assert!((*a - *b).length() < 5e-5, "body {i}: {} m apart", (*a - *b).length());
     }

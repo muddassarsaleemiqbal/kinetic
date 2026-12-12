@@ -32,7 +32,7 @@ const CONTACT_PASSES: usize = 3;
 
 impl Part<'_> {
     /// A row's position now: a contact's separation, a limit's distance from its stop, a coupling's error.
-    fn row_position(&self, row: &Row) -> Option<f64> {
+    pub(crate) fn row_position(&self, row: &Row) -> Option<f64> {
         match (row.kind, row.owner) {
             (Kind::Normal { .. }, _) => Some(self.separation(&row.kind).0),
             (_, Owner::Coupling(ci)) => self.coupling_error(ci),

@@ -141,8 +141,20 @@ impl World {
             self.forget_walls_of(&moved);
         }
         let pose = self.pose_of(parent);
-        let (pv, pw) = self.velocity_of(parent);
         let fp = pose.compose(&Pose::new(desc.anchor_parent, desc.frame_parent));
+        let target = match self.bodies.get(parent).map(|b| b.place) {
+            Some(Place::Link { tree, link }) => Some((tree, link)),
+            _ => None,
+        };
+        // Every link's momentum as it moves now, in the joined tree's order: the parent's tree's links, then the
+        // child's (the round 19 review, finding 3).
+        let momenta: Vec<kn_body::Sv> = target
+            .and_then(|(t, _)| self.trees.get(t))
+            .into_iter()
+            .chain(self.trees.get(child_tree))
+            .flat_map(|t| t.links.iter().map(kn_articulation::Link::momentum))
+            .collect();
+        let (pv, pw) = self.velocity_of(parent);
         let mut moved = self.trees.get_mut(child_tree).map(|t| core::mem::take(&mut t.links)).unwrap_or_default();
         let (cw, cv) = self.trees.get(child_tree).map_or((DVec3::ZERO, DVec3::ZERO), |t| (t.root_w, t.root_v));
         // The emptied tree keeps its index and nothing else: left awake with its free root's motion, it was read as a
@@ -150,14 +162,11 @@ impl World {
         if let Some(t) = self.trees.get_mut(child_tree) {
             kn_articulation::sleep(t);
         }
-        let target = match self.bodies.get(parent).map(|b| b.place) {
-            Some(Place::Link { tree, link }) => Some((tree, link)),
-            _ => None,
-        };
         let offset = target.and_then(|(t, _)| self.trees.get(t)).map_or(0, |t| t.links.len());
         if let Some(root) = moved.first_mut() {
             let fc = root.pose.compose(&Pose::new(desc.anchor_child, desc.frame_child));
             root.q = joint_position(desc.kind, &fp, &fc);
+            // The two bodies' relative motion along the joint: where the join starts its rates from.
             let axis = fp.rotation * DVec3::X;
             let rel_w = cw - pw;
             let rel_v = cv + cw.cross(fc.position - root.pose.position) - (pv + pw.cross(fc.position - pose.position));
@@ -196,22 +205,17 @@ impl World {
             }
         };
         self.reindex(tree);
+        // Joining is an impact through the new joint: the joined tree takes the motion its joints allow closest to
+        // the links' momenta, which keeps their linear and angular momentum where nothing outside holds it and
+        // cannot raise their energy. Its joint's rate from the two bodies' relative velocity alone kept the child's
+        // motion along the joint and dropped the rest, and the first step's momentum was read from velocities the
+        // join had discarded: two spheres hinged while one moved at 1 m/s went on with twice its momentum.
         if let Some(t) = self.trees.get_mut(tree) {
             t.forward_kinematics(&self.statics);
+            t.take_momenta(&self.statics, &momenta);
         }
         let link = if target.is_some() { offset } else { 0 };
         JointPlace::Tree { tree, link }
-    }
-
-    /// A body's centre-of-mass velocity and angular velocity.
-    fn velocity_of(&self, body: usize) -> (DVec3, DVec3) {
-        let centre = self.pose_of(body).position;
-        match self.bodies.get(body).map(|b| b.place) {
-            Some(Place::Link { tree, link }) => self.trees.get(tree).map_or((DVec3::ZERO, DVec3::ZERO), |t| {
-                t.links.get(link).map_or((DVec3::ZERO, DVec3::ZERO), |l| (t.point_velocity(link, centre), l.v.ang))
-            }),
-            _ => (DVec3::ZERO, DVec3::ZERO),
-        }
     }
 
     pub(crate) fn couple(&mut self, desc: &CouplingDesc) -> Result<usize, JointError> {
@@ -427,6 +431,17 @@ impl World {
             if bodies.iter().any(|&b| r.touches(b)) {
                 r.forget();
             }
+        }
+    }
+
+    /// A body's centre-of-mass velocity and angular velocity.
+    fn velocity_of(&self, body: usize) -> (DVec3, DVec3) {
+        let centre = self.pose_of(body).position;
+        match self.bodies.get(body).map(|b| b.place) {
+            Some(Place::Link { tree, link }) => self.trees.get(tree).map_or((DVec3::ZERO, DVec3::ZERO), |t| {
+                t.links.get(link).map_or((DVec3::ZERO, DVec3::ZERO), |l| (t.point_velocity(link, centre), l.v.ang))
+            }),
+            _ => (DVec3::ZERO, DVec3::ZERO),
         }
     }
 }

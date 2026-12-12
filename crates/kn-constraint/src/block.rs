@@ -118,19 +118,30 @@ impl Part<'_> {
     }
 
     /// A row's terms for this solve, from its kind, its velocity now and its impulse so far.
-    fn terms(&mut self, row: &Row, h: f64) -> Terms {
+    fn terms(&mut self, row: &Row, h: f64, relaxing: bool) -> Terms {
         let v = self.row_velocity(row);
-        self.terms_at(row, h, v)
+        self.terms_at(row, h, v, relaxing)
+    }
+
+    /// Where a stop's row stands for this solve: as built, with its drift, while biased (`c + h J v` is where the move
+    /// takes it); where the positions now are while relaxing, after the move and the projection, as a contact's row
+    /// reads its separation then (`solve.rs`). Read as built, a stop the free motion had carried past by `Δr` with
+    /// its rate grown to `u` kept the rate `u − Δr / h` that the move needed to land on it, `u / 2` outward under a
+    /// steady load: a slider on its stop under a centripetal load ended each substep on the stop still moving out,
+    /// and a free pair spinning on it gained 0.0217 J at once (the round 19 review, finding 1). The stop then allows
+    /// no rate past it, and a rate toward it of at most what closes its gap in the next substep.
+    pub(crate) fn stop_gap(&self, row: &Row, relaxing: bool) -> f64 {
+        if relaxing && let Some(p) = self.row_position(row) { p } else { row.c }
     }
 
     /// A row's terms for this solve at its velocity now, `v`.
-    fn terms_at(&self, row: &Row, h: f64, v: f64) -> Terms {
+    fn terms_at(&self, row: &Row, h: f64, v: f64, relaxing: bool) -> Terms {
         let rigid = |r: f64, lo: f64, hi: f64| Terms { r, lo, hi, soft: 0.0 };
         match row.kind {
             // Rigid: its position is projected exactly after each substep instead (see `Scene::project`).
             Kind::Equality => rigid(v, f64::NEG_INFINITY, f64::INFINITY),
             // A hard stop: rigid, closing a gap at most to zero; an overlap is projected out (`Scene::project`).
-            Kind::Limit => rigid(v + kn_math::det::max(row.c, 0.0) / h, 0.0, f64::INFINITY),
+            Kind::Limit => rigid(v + kn_math::det::max(self.stop_gap(row, relaxing), 0.0) / h, 0.0, f64::INFINITY),
             Kind::Bounded { max } => rigid(v, -max, max),
             Kind::Normal { .. } | Kind::Friction { .. } => rigid(v, 0.0, 0.0),
             // A spring-damper, the same in both passes (`ropes.rs`, `Part::rope_target`).
@@ -151,13 +162,20 @@ impl Part<'_> {
         h: f64,
         mut touched: Option<&mut [bool]>,
     ) {
+        let relaxing = touched.is_some();
         for block in blocks {
             if let Some(touched) = touched.as_deref() {
+                // A block with a stop that pushes, or whose gap the move and the projection closed, is solved again
+                // too: its biased answer read the gap as built (`Part::stop_gap`). A stop that does not push and whose
+                // gap is no smaller still holds that answer.
                 let stale = block.rows.iter().filter_map(|&i| rows.get(i)).any(|row| {
                     row_trees(row)
                         .into_iter()
                         .flatten()
                         .any(|t| self.trees.slot(t).and_then(|s| touched.get(s)).copied().unwrap_or(true))
+                        || row.kind == Kind::Limit
+                            && (row.lambda > 0.0
+                                || kn_math::det::max(self.stop_gap(row, true), 0.0) < kn_math::det::max(row.c, 0.0))
                 });
                 if !stale {
                     continue;
@@ -173,13 +191,14 @@ impl Part<'_> {
             }
             let terms: Vec<Terms> = kn_body::profile::phase("blk.terms", || {
                 if !block.spans.is_empty() {
-                    return self.span_terms(rows, block, h);
+                    return self.span_terms(rows, block, h, relaxing);
                 }
                 block
                     .rows
                     .iter()
                     .map(|&i| {
-                        rows.get(i).map_or(Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 }, |row| self.terms(row, h))
+                        rows.get(i)
+                            .map_or(Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 }, |row| self.terms(row, h, relaxing))
                     })
                     .collect()
             });

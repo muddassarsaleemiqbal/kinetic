@@ -222,17 +222,6 @@ pub struct Tree {
     pub root_rk: RootStage,
     /// Loop joints' and contacts' forces on its links held through the current substep's free motion, by link.
     pub held: Vec<Held>,
-    /// Whether a held force of the current substep's free motion came from outside the tree: a loop joint's to a body
-    /// that is not one of its links. Its joints' stops and meshes act between a link and its parent, so they are its
-    /// own; with this unset and no applied force, a free tree's free motion keeps its momentum about its centre of
-    /// mass (`momentum.rs`).
-    pub held_from_outside: bool,
-    /// Whether a row of the current substep reached it from outside: a contact's with another body, a loop joint's to
-    /// one, a rope's. With this unset, a free tree's rows are its own and keep its momentum about its centre of mass
-    /// (`momentum.rs`).
-    pub rows_from_outside: bool,
-    /// A free tree's angular momentum about its centre of mass at its free motion's end, before the rows act.
-    pub free_momentum: DVec3,
     /// The free root's articulated impulse of the impulses pushed and not yet flushed (`sparse.rs`).
     pub pending_root: Sv,
     /// Whether impulses are pushed and not yet flushed.
