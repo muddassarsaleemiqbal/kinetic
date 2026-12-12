@@ -3,7 +3,7 @@ use kn_physics::{BodyDesc, Material, Pose, Section, Settings, Shape, World};
 use kn_structure::{Frame, SIXTY_HERTZ, Schedule, Scratch, Watch};
 use kn_units::{Meters, Newtons, Seconds};
 
-use super::groups::{PartSpec, Weld, frame_parts, mass_of, node_loads, split};
+use super::groups::{PartSpec, Weld, frame_parts, local_loads, mass_of, node_loads, split};
 
 /// A beam of five 0.1 m steel parts welded in a row (40 mm square welds) bridges two posts 0.4 m apart, and a 400 kg
 /// steel ball falls 2 m onto its middle. (It was a 0.37 m cube: with its contact load spread over its face as the
@@ -79,7 +79,7 @@ fn impact_checked(settings: Settings) {
         let peak = Newtons::new(read.iter().map(|l| l.force.length()).fold(0.0, f64::max));
         let (pose, (_, w)) = (world.pose(beam).unwrap(), world.velocity(beam).unwrap());
         let turn = pose.rotation.inverse();
-        let loads = node_loads(&frame, pose, &read);
+        let loads = node_loads(&frame, &local_loads(pose, &read));
         let (members, _) = frame.member_loads(&loads, (turn * w, turn * world.settings().gravity), &mut scratch);
         let worst = members.iter().map(|m| weld.stress(m, &Material::STEEL).utilisation).fold(0.0, f64::max);
         for (phase, (watch, alone)) in (0_u64..).zip(watches.iter_mut().zip(&mut steady)) {

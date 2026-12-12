@@ -13,11 +13,11 @@ use std::time::Instant;
 
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, BodyLoad, JointKind, Material, Pose};
-use kn_structure::{Load, SIXTY_HERTZ, Watch};
+use kn_structure::{Common, PointLoad, SIXTY_HERTZ, Verdict, Watch};
 use kn_units::Newtons;
 use rayon::prelude::*;
 
-use super::groups::{Frames, Group, PartSpec, Weld, frame_parts, mass_of, node_loads, split};
+use super::groups::{Frames, Group, PartSpec, Ports, Weld, frame_parts, local_loads, mass_of, node_loads, split};
 use crate::rig::{Rig, along, cuboid, cylinder};
 use crate::{Part, Stage};
 
@@ -45,8 +45,14 @@ const BATCH: usize = 8;
 /// Bodies a wagon is made of: its chassis and four wheels.
 const PER_WAGON: usize = 5;
 
-/// A body's welds to solve: its frame, the loads at the frame's nodes, its turning rate and gravity, body frame.
-type Case = (usize, Vec<Load>, DVec3, DVec3);
+/// A body's welds to solve directly: its frame, the loads on it, its turning rate and gravity, body frame.
+type Case = (usize, Vec<PointLoad>, DVec3, DVec3);
+
+/// A due body's check: by its frame's table, or to be solved directly.
+enum Due {
+    Table(usize, Vec<usize>, f64),
+    Direct(usize, Case),
+}
 
 /// A body of the train: its world body, its group, where the body's origin is in its parts' frame, and its frame
 /// (an index into `Train::frames`).
@@ -60,6 +66,8 @@ struct Body {
     /// Its welds' last check, and the largest share of steel's ultimate strength a weld took there.
     watch: Watch,
     worst: f64,
+    /// Whether it is a chassis, whose loads act at its axles, its drawbar eyes and its centre (the lead's pull).
+    chassis: bool,
 }
 
 /// The train as a scene part.
@@ -83,6 +91,10 @@ pub(crate) struct Train {
     pieces: usize,
     /// Rows, each drawn by its first wagon: bodies `0`, `WAGONS × PER_WAGON`, and so on.
     leads: usize,
+    /// The weld checks' milliseconds and calls, and the checks by table, left to the direct solve as ambiguous, and
+    /// solved directly for want of a table.
+    checks: (f64, u64),
+    by: [u64; 3],
     events: [bool; 2],
     /// The first wagon's chassis part deleted by the edit, and the eleventh wagon's chassis's first part.
     marks: (usize, usize),
@@ -205,23 +217,26 @@ impl Train {
             pieces: 0,
             events: [false; 2],
             marks: (5 * ROWS + 9, 10 * per_wagon),
+            checks: (0.0, 0),
+            by: [0; 3],
         };
         // Each group's body is centred on its parts' centre of mass, so its origin in their frame is the origin.
-        for (group, id) in groups.into_iter().zip(ids) {
+        for (k, (group, id)) in groups.into_iter().zip(ids).enumerate() {
             stage.world.set_mass(id, mass_of(&group, &train.specs, PITCH));
-            let body = train.body(id, group, DVec3::ZERO, None);
+            let body = train.body(id, group, DVec3::ZERO, None, k % PER_WAGON == 0);
             train.bodies.push(body);
         }
         Some(train)
     }
 
     /// A body of the train for world body `id` holding `group`, its origin at `origin` in the parts' frame, with its
-    /// frame built or shared.
-    fn body(&mut self, id: BodyId, group: Group, origin: DVec3, now: Option<u64>) -> Body {
+    /// frame (and a chassis's table) built or shared.
+    fn body(&mut self, id: BodyId, group: Group, origin: DVec3, now: Option<u64>, chassis: bool) -> Body {
         let tables = (self.specs.as_slice(), self.welds.as_slice(), self.adjacent.as_slice());
         let (nodes, beams, key, welds) = frame_parts(&group, tables, (origin, PITCH), &mut self.local);
-        let frame = self.frames.get(key, nodes, beams, now);
-        Body { id, group, origin, frame, welds, watch: Watch::default(), worst: 0.0 }
+        let ports = chassis.then(|| chassis_ports(origin, group.mass));
+        let frame = self.frames.get(key, (nodes, beams), ports, now);
+        Body { id, group, origin, frame, welds, watch: Watch::default(), worst: 0.0, chassis }
     }
 
     /// Re-splits body `b`'s group after welds broke or a part went; any piece that comes away becomes a body with
@@ -230,14 +245,14 @@ impl Train {
     fn resplit(&mut self, stage: &mut Stage, b: usize, now: u64) -> f64 {
         let started = Instant::now();
         let Some(body) = self.bodies.get(b) else { return 0.0 };
-        let (id, origin) = (body.id, body.origin);
+        let (id, origin, chassis) = (body.id, body.origin, body.chassis);
         let mut groups = split(&body.group.parts, &self.specs, &self.welds, &self.adjacent).into_iter();
         let (Some(main), Some(pose), Some((v, w))) = (groups.next(), stage.world.pose(id), stage.world.velocity(id))
         else {
             return 0.0;
         };
         stage.world.set_mass(id, mass_of(&main, &self.specs, PITCH));
-        let rebuilt = self.body(id, main, origin, Some(now));
+        let rebuilt = self.body(id, main, origin, Some(now), chassis);
         if let Some(body) = self.bodies.get_mut(b) {
             *body = rebuilt;
         }
@@ -261,7 +276,7 @@ impl Train {
             // A piece the core refuses (outside `kn_physics::limits`) is left out.
             let Ok(id) = stage.world.add_body(&desc) else { continue };
             let at = piece.centre;
-            let body = self.body(id, piece, at, Some(now));
+            let body = self.body(id, piece, at, Some(now), false);
             self.bodies.push(body);
             self.pieces += 1;
         }
@@ -273,10 +288,15 @@ impl Train {
     /// check. Returns the welds past it (indices into `welds`), body by body. `pull` is the force on each row's lead
     /// wagon.
     fn weld_loads(&mut self, stage: &Stage, pull: DVec3, step: u64) -> Vec<(usize, Vec<usize>)> {
+        let started = Instant::now();
         let world = &stage.world;
         let g = world.settings().gravity;
         let (frames, leads) = (&self.frames, self.leads);
-        let due: Vec<(usize, Newtons, Case)> = self
+        let side = kn_units::Meters::new(WELD_SIDE);
+        let section = kn_physics::Section::Rectangle { y: side, z: side };
+        // Each due body checked by its frame's table where it has one and its loads act at its ports, else kept for
+        // the direct solve: its loads moved to their ports as the table takes them, so both answer the same loads.
+        let due: Vec<(usize, Newtons, Due)> = self
             .bodies
             .par_iter()
             .enumerate()
@@ -296,39 +316,37 @@ impl Train {
                     return None;
                 }
                 let turn = pose.rotation.inverse();
-                frames.frame(f).map(|frame| (k, peak, (f, node_loads(frame, pose, read), turn * w, turn * g)))
+                let (_, table) = frames.frame(f)?;
+                let loads = local_loads(pose, read);
+                let Some(table) = table else { return Some((k, peak, Due::Direct(1, (f, loads, turn * w, turn * g)))) };
+                let loads = table.at_ports(&loads);
+                match table.coefficients(&loads, turn * w).map(|c| table.check(&c)) {
+                    Some(Verdict::Screened(c)) => Some((k, peak, Due::Table(k, c.past, c.peak))),
+                    Some(Verdict::Ambiguous) => Some((k, peak, Due::Direct(0, (f, loads, turn * w, turn * g)))),
+                    None => Some((k, peak, Due::Direct(1, (f, loads, turn * w, turn * g)))),
+                }
             })
             .flatten()
             .collect();
         // Bodies that share a frame are solved together, a batch at a time, so its factors are read once a batch.
-        let mut work: Vec<(usize, &Case)> = due.iter().map(|(k, _, case)| (*k, case)).collect();
-        work.sort_by_key(|w| (w.1.0, w.0));
-        let mut batches: Vec<&[(usize, &Case)]> = Vec::new();
-        for same in work.chunk_by(|x, y| x.1.0 == y.1.0) {
-            batches.extend(same.chunks(BATCH));
+        let mut work: Vec<(usize, &Case)> = Vec::new();
+        let mut found: Vec<(usize, Vec<usize>, f64)> = Vec::new();
+        for (k, _, d) in &due {
+            match d {
+                Due::Table(k, past, peak) => found.push((*k, past.clone(), *peak)),
+                Due::Direct(why, case) => {
+                    work.push((*k, case));
+                    if let Some(n) = self.by.get_mut(1 + why) {
+                        *n += 1;
+                    }
+                }
+            }
         }
-        let found: Vec<(usize, Vec<usize>, f64)> = batches
-            .par_iter()
-            .map_init(kn_structure::Scratch::default, |scratch, batch| {
-                let Some(frame) = batch.first().and_then(|w| frames.frame(w.1.0)) else { return Vec::new() };
-                let cases: Vec<(&[Load], DVec3, DVec3)> =
-                    batch.iter().map(|(_, (_, loads, omega, g))| (loads.as_slice(), *omega, *g)).collect();
-                let side = kn_units::Meters::new(WELD_SIDE);
-                let section = kn_physics::Section::Rectangle { y: side, z: side };
-                let solved = frame.member_loads_many(&cases, scratch);
-                batch
-                    .iter()
-                    .zip(solved)
-                    .map(|((k, _), (members, _))| {
-                        let shares: Vec<f64> =
-                            members.iter().map(|m| section.stress(m, &Material::STEEL).utilisation).collect();
-                        let past = shares.iter().enumerate().filter(|&(_, &u)| u >= 1.0).map(|(i, _)| i).collect();
-                        (*k, past, shares.iter().copied().fold(0.0, kn_math::det::max))
-                    })
-                    .collect()
-            })
-            .flatten()
-            .collect();
+        if let Some(n) = self.by.first_mut() {
+            *n += u64::try_from(found.len()).unwrap_or(u64::MAX);
+        }
+        found.extend(solve_direct(frames, work, section));
+        found.sort_by_key(|f| f.0);
         for (k, peak, _) in &due {
             if let Some(b) = self.bodies.get_mut(*k) {
                 b.watch.checked(step, *peak);
@@ -344,9 +362,70 @@ impl Train {
             }
         }
         self.worst = self.bodies.iter().fold(0.0, |w, b| kn_math::det::max(w, b.worst));
+        self.checks.0 += started.elapsed().as_secs_f64() * 1e3;
+        self.checks.1 += 1;
         past
     }
 }
+
+/// The cases left to the direct solve, bodies that share a frame solved together, a batch at a time, so its factors
+/// are read once a batch: each body's welds past ultimate (indices into its frame's beams) and its largest
+/// utilisation.
+fn solve_direct(
+    frames: &Frames,
+    mut work: Vec<(usize, &Case)>,
+    section: kn_physics::Section,
+) -> Vec<(usize, Vec<usize>, f64)> {
+    work.sort_by_key(|w| (w.1.0, w.0));
+    let mut batches: Vec<&[(usize, &Case)]> = Vec::new();
+    for same in work.chunk_by(|x, y| x.1.0 == y.1.0) {
+        batches.extend(same.chunks(BATCH));
+    }
+    batches
+        .par_iter()
+        .map_init(kn_structure::Scratch::default, |scratch, batch| {
+            let Some((frame, _)) = batch.first().and_then(|w| frames.frame(w.1.0)) else { return Vec::new() };
+            let spread: Vec<_> = batch.iter().map(|(_, (_, loads, _, _))| node_loads(frame, loads)).collect();
+            let cases: Vec<(&[kn_structure::Load], DVec3, DVec3)> = batch
+                .iter()
+                .zip(&spread)
+                .map(|((_, (_, _, omega, g)), loads)| (loads.as_slice(), *omega, *g))
+                .collect();
+            let solved = frame.member_loads_many(&cases, scratch);
+            batch
+                .iter()
+                .zip(solved)
+                .map(|((k, _), (members, _))| {
+                    let shares: Vec<f64> =
+                        members.iter().map(|m| section.stress(m, &Material::STEEL).utilisation).collect();
+                    let past = shares.iter().enumerate().filter(|&(_, &u)| u >= 1.0).map(|(i, _)| i).collect();
+                    (*k, past, shares.iter().copied().fold(0.0, kn_math::det::max))
+                })
+                .collect()
+        })
+        .flatten()
+        .collect()
+}
+
+/// A chassis's ports in its frame (its origin at `origin` in the parts' frame): its four axles, below its corners
+/// (`Train::add` hinges its wheels there), its two drawbar eyes, half the gap beyond its ends, and its centre, where
+/// a lead wagon is pulled; its axles share its weight (`mass`, kg), which orders its table's beams.
+fn chassis_ports(origin: DVec3, mass: f64) -> Ports {
+    let half = real(COLUMNS) * PITCH / 2.0;
+    let mut at: Vec<DVec3> = [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)]
+        .iter()
+        .map(|&(dx, dz)| DVec3::new(dx * (half - 0.7), -WHEEL.0, dz * 1.1))
+        .collect();
+    at.extend([DVec3::X * (half + GAP / 2.0), DVec3::NEG_X * (half + GAP / 2.0), DVec3::ZERO]);
+    let at: Vec<DVec3> = at.into_iter().map(|p| p - origin).collect();
+    let share = mass * 9.806_65 / 4.0;
+    let reference =
+        at.iter().take(4).map(|&p| PointLoad { at: p, force: DVec3::Y * share, moment: DVec3::ZERO }).collect();
+    Ports { at, common: vec![Common { component: 1, ports: vec![0, 1, 2, 3] }], reference }
+}
+
+#[cfg(test)]
+mod tests;
 
 impl Part for Train {
     fn control(&mut self, stage: &mut Stage, t: f64, step: u64) -> bool {
@@ -411,10 +490,12 @@ impl Part for Train {
 
     fn status(&self, _: &Stage) -> String {
         let [grouped, edit, split] = self.times;
+        let [table, ambiguous, direct] = self.by;
         format!(
             "train: {} parts in {} groups (grouped in {grouped:.1} ms, {} frames), edit re-split {edit:.2} ms, worst \
              break re-split {split:.2} ms, {} welds broken, {} pieces off, {} welds past ultimate at some check \
-             (not broken), worst weld {:.3} of ultimate at any check and {:.3} at the last",
+             (not broken), worst weld {:.3} of ultimate at any check and {:.3} at the last; weld checks {:.3} ms a \
+             step, {} by table, {} ambiguous, {} without a table",
             self.specs.len(),
             self.bodies.len(),
             self.frames.frames.len(),
@@ -422,7 +503,11 @@ impl Part for Train {
             self.pieces,
             self.past.len(),
             self.most,
-            self.worst
+            self.worst,
+            self.checks.0 / f64::from(u32::try_from(self.checks.1.max(1)).unwrap_or(u32::MAX)),
+            table,
+            ambiguous,
+            direct,
         )
     }
 }

@@ -4,13 +4,14 @@
 //!
 //! A group's frame is solved with every unbroken weld inside it, so where the welds close loops the share each takes
 //! follows their stiffnesses (a spanning tree of the welds put a whole wagon's weight on its root weld, issue #56).
-//! Groups of the same parts and welds in the same places share one factorised frame.
+//! Groups of the same parts and welds in the same places share one factorised frame, and a body whose loads act at
+//! fixed places its influence table (`kn_structure::Influence`).
 
 use std::collections::BTreeMap;
 
 use kn_math::DVec3;
 use kn_physics::{BodyLoad, MassProperties, Material, Member, Pose, Section};
-use kn_structure::{Beam, Frame, Load, Node};
+use kn_structure::{Beam, Common, Frame, Influence, Load, Node, PointLoad};
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters};
 
 /// A part: its centre in its group's body frame (m) and its mass (kg).
@@ -180,30 +181,59 @@ pub(super) fn frame_parts(
 /// that step exactly, waited for only if still unfinished, so the results do not depend on how fast it was built.
 const FRAME_DELAY: u64 = 480;
 
-/// The frames built so far, by key: groups of the same parts and welds share one. A slot is empty while its frame
-/// is being built.
+/// A frame and, for a body whose loads act at fixed places (a chassis's axles and drawbar eyes), its influence
+/// table ([`Influence`]): its checks then need no solve.
+pub(super) type Built = (Frame, Option<Influence>);
+
+/// The places a body's loads act at, frame coordinates, and the modes they share ([`Influence::new`]), with the
+/// loads that order the table's beams.
+#[derive(Clone, Debug)]
+pub(super) struct Ports {
+    pub(super) at: Vec<DVec3>,
+    pub(super) common: Vec<Common>,
+    pub(super) reference: Vec<PointLoad>,
+}
+
+/// The frame of `nodes` and `beams`, and its table at `ports` if given (one the table refuses is left without).
+fn build(nodes: Vec<Node>, beams: &[Beam], ports: Option<Ports>) -> Option<Built> {
+    let frame = Frame::new(nodes, beams).ok()?;
+    let table = ports.and_then(|p| Influence::new(&frame, &p.at, p.common, &p.reference).ok());
+    Some((frame, table))
+}
+
+/// The frames built so far, by key: groups of the same parts and welds, with the same ports, share one. A slot is
+/// empty while its frame is being built.
 #[derive(Default)]
 pub(super) struct Frames {
-    pub(super) frames: Vec<Option<Frame>>,
+    pub(super) frames: Vec<Option<Built>>,
     keys: BTreeMap<Vec<u64>, usize>,
     /// Frames being built: their slot, the step they are taken up at, and their thread.
-    pending: Vec<(usize, u64, std::thread::JoinHandle<Option<Frame>>)>,
+    pending: Vec<(usize, u64, std::thread::JoinHandle<Option<Built>>)>,
 }
 
 impl Frames {
-    /// The slot of the frame for `nodes` and `beams` with `key`, unless one with that key exists already. At load
-    /// (`now` is `None`) it is built at once; at step `now` it is built on a thread and taken up `FRAME_DELAY`
-    /// steps later ([`Frames::take_up`]).
-    pub(super) fn get(&mut self, key: Vec<u64>, nodes: Vec<Node>, beams: Vec<Beam>, now: Option<u64>) -> Option<usize> {
+    /// The slot of the frame for `nodes` and `beams` with `key` and its table at `ports`, unless one with that key
+    /// exists already. At load (`now` is `None`) it is built at once; at step `now` it is built on a thread and taken
+    /// up `FRAME_DELAY` steps later ([`Frames::take_up`]).
+    pub(super) fn get(
+        &mut self,
+        mut key: Vec<u64>,
+        (nodes, beams): (Vec<Node>, Vec<Beam>),
+        ports: Option<Ports>,
+        now: Option<u64>,
+    ) -> Option<usize> {
+        for p in ports.iter().flat_map(|p| &p.at) {
+            key.extend(p.to_array().map(f64::to_bits));
+        }
         if let Some(&i) = self.keys.get(&key) {
             return Some(i);
         }
         let i = self.frames.len();
         match now {
-            None => self.frames.push(Some(Frame::new(nodes, &beams).ok()?)),
+            None => self.frames.push(Some(build(nodes, &beams, ports)?)),
             Some(step) => {
-                let build = std::thread::spawn(move || Frame::new(nodes, &beams).ok());
-                self.pending.push((i, step + FRAME_DELAY, build));
+                let job = std::thread::spawn(move || build(nodes, &beams, ports));
+                self.pending.push((i, step + FRAME_DELAY, job));
                 self.frames.push(None);
             }
         }
@@ -215,26 +245,33 @@ impl Frames {
     pub(super) fn take_up(&mut self, now: u64) {
         let (due, waiting): (Vec<_>, Vec<_>) = core::mem::take(&mut self.pending).into_iter().partition(|p| p.1 <= now);
         self.pending = waiting;
-        for (slot, _, build) in due {
-            if let (Some(place), Ok(frame)) = (self.frames.get_mut(slot), build.join()) {
-                *place = frame;
+        for (slot, _, job) in due {
+            if let (Some(place), Ok(built)) = (self.frames.get_mut(slot), job.join()) {
+                *place = built;
             }
         }
     }
 
-    /// The frame in slot `i`, if it is built and taken up.
-    pub(super) fn frame(&self, i: usize) -> Option<&Frame> {
-        self.frames.get(i).and_then(Option::as_ref)
+    /// The frame in slot `i` and its table, if it is built and taken up.
+    pub(super) fn frame(&self, i: usize) -> Option<(&Frame, Option<&Influence>)> {
+        self.frames.get(i).and_then(Option::as_ref).map(|(f, t)| (f, t.as_ref()))
     }
 }
 
-/// The loads on a body from the world, body frame, each spread over its frame's nodes around where it acts
-/// ([`Frame::spread`]).
-pub(super) fn node_loads(frame: &Frame, pose: Pose, loads: &[BodyLoad]) -> Vec<Load> {
+/// The loads on a body from the world, in its frame's coordinates.
+pub(super) fn local_loads(pose: Pose, loads: &[BodyLoad]) -> Vec<PointLoad> {
     let turn = pose.rotation.inverse();
+    loads
+        .iter()
+        .map(|l| PointLoad { at: turn * (l.at - pose.position), force: turn * l.force, moment: turn * l.moment })
+        .collect()
+}
+
+/// Loads in a body's frame coordinates, each spread over its frame's nodes around where it acts ([`Frame::spread`]).
+pub(super) fn node_loads(frame: &Frame, loads: &[PointLoad]) -> Vec<Load> {
     let mut out = Vec::with_capacity(8 * loads.len());
     for l in loads {
-        frame.spread(turn * (l.at - pose.position), turn * l.force, turn * l.moment, &mut out);
+        frame.spread(l.at, l.force, l.moment, &mut out);
     }
     out
 }
