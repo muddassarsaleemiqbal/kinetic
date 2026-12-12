@@ -22,9 +22,13 @@ pub struct BodyLoad {
 
 impl World {
     /// Gives a dynamic body a new mass and principal inertia along its local axes, keeping its pose and motion,
-    /// and wakes it (its equilibrium has changed): a rigid group that lost a part, a bucket being filled. Returns
-    /// `false` for a static or removed body.
+    /// and wakes it (its equilibrium has changed): a rigid group that lost a part, a bucket being filled. A sleeping
+    /// body's slow, small change (under 1 % of its mass a second, `reload.rs`) leaves it asleep, its group checked
+    /// statically with the new load at each sleep cadence instead. Returns `false` for a static or removed body.
     pub fn set_mass(&mut self, body: BodyId, mass: MassProperties) -> bool {
+        if self.set_mass_quietly(body.0, &mass) {
+            return true;
+        }
         self.explode_of(body.0);
         let Some(Place::Link { tree, link }) = self.bodies.get(body.0).map(|b| b.place) else { return false };
         let Some(t) = self.trees.get_mut(tree) else { return false };

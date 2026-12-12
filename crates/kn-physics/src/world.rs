@@ -20,6 +20,7 @@ mod now;
 mod overlap;
 mod pool;
 mod readout;
+mod reload;
 mod ropes;
 mod sleep;
 mod state;

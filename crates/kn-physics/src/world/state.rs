@@ -117,6 +117,9 @@ pub struct World {
     pub(crate) since_sleep: f64,
     /// Each tree's blocking state at the last sleep update (`sleep.rs`).
     pub(crate) blocking_last: Vec<bool>,
+    /// Sleeping links whose mass changed quietly, and the step the first waiting for its check came (`reload.rs`).
+    pub(crate) reloads: Vec<super::reload::Reload>,
+    pub(crate) reload_due: Option<u64>,
     /// Steps since the sleep update.
     pub(crate) sleep_steps: usize,
     /// Each tree's sleep when the lone bodies' constraints were last packed, and the edits count then; `None` before

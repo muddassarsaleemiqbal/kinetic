@@ -133,6 +133,8 @@ impl World {
             sleep_steps: 0,
             since_sleep: 0.0,
             blocking_last: Vec::new(),
+            reloads: Vec::new(),
+            reload_due: None,
             planned: None,
             edits: 0,
         }

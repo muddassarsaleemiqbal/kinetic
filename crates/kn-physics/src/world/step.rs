@@ -18,6 +18,7 @@ const TREE_CHUNK: usize = 64;
 impl World {
     pub(crate) fn step_once(&mut self) {
         phase("merge", || self.merge_marked());
+        phase("reload", || self.reload_step(self.settings.detect_steps.max(1)));
         // A world with nothing awake and nothing changed through its interface since its last step moves nothing in
         // this one: a sleeper wakes only when an awake body touches it, and every input from outside (a force, a
         // drive, a teleport) wakes its tree or counts as an edit. A settled pile of 10,000 boxes paid 0.65 ms a step
