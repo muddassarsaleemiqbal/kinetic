@@ -102,6 +102,22 @@ fn run_for(seed: u64, steps: u32) -> Result<u64, Failure> {
     Ok(h.finish())
 }
 
+/// Runs the case for `seed` in a pool of its own of `threads` workers (the world's steps run on that pool's workers,
+/// `kn-physics`, `world/pool.rs`), returning its state's hash, and the workers the pool had.
+///
+/// # Errors
+///
+/// The first invariant broken, or a pool that could not be made.
+pub fn run_on(seed: u64, threads: usize) -> Result<(u64, usize), Failure> {
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().map_err(|e| Failure {
+        seed,
+        case: Case::of(seed),
+        step: 0,
+        what: format!("no pool of {threads}: {e}"),
+    })?;
+    pool.install(|| run_for(seed, STEPS).map(|hash| (hash, rayon::current_num_threads())))
+}
+
 /// Runs the case for `seed`, and again (on one thread too when `one_thread`) to check its determinism.
 ///
 /// # Errors

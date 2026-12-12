@@ -30,9 +30,57 @@ fn a_box_woken_under_a_body_solved_against_it_is_not_flung() {
 /// block landing on a 0.14 kg box left it at 30 km/s). The step is now monotone: shortened to keep every impulse at or
 /// above zero, it never raises the energy. That alone made all six hold, with the guard and without it (measured
 /// before the sticking patch's twist was corrected). Each seed must hold every invariant, on its own.
+///
+/// Each runs in a pool of four workers and again in a pool of one (the round 16 review, finding 11): a pile of 5 to 125
+/// boxes is under the core's 128-tree threshold, and run from a test's own thread it took that thread alone both
+/// times, so a fault that only many workers show could pass.
 fn pile_holds(seed: u64) {
-    let outcome = super::run(seed, true);
-    assert!(outcome.is_ok(), "seed {seed}: {:?}", outcome.err());
+    let many = super::run_on(seed, 4);
+    let one = super::run_on(seed, 1);
+    match (many, one) {
+        (Ok((a, 4)), Ok((b, 1))) => assert_eq!(a, b, "seed {seed}: four workers {a:016x}, one {b:016x}"),
+        other => panic!("seed {seed}: {other:?}"),
+    }
+}
+
+/// The same on a pile past that threshold, so the step's parallel paths run: 400 steel boxes of 0.3 to 0.6 m in a
+/// 10 × 10 grid of columns four high, each set a little off its column, dropped and stepped 2 s. Four workers and one
+/// end bit for bit the same, every body's state finite, with no fault.
+#[test]
+fn a_large_pile_is_the_same_on_four_workers_and_one() {
+    use kn_math::{DQuat, DVec3};
+    use kn_physics::{BodyDesc, Material, Pose, Shape, World};
+    let run = |threads: usize| {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
+        pool.install(|| {
+            let mut w = World::default();
+            let floor = Shape::cuboid(DVec3::new(60.0, 1.0, 60.0));
+            w.add_body(&BodyDesc::fixed(floor, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0)))).ok()?;
+            let mut rng = crate::rng::Rng::new(17);
+            for i in 0..400_u32 {
+                let (col, level) = (i % 100, i / 100);
+                let s = rng.range(0.3, 0.6);
+                let x = f64::from(col % 10) * 1.0 + rng.range(-0.05, 0.05);
+                let z = f64::from(col / 10) * 1.0 + rng.range(-0.05, 0.05);
+                let at = DVec3::new(x, 0.35 + f64::from(level) * 0.7, z);
+                let turn = DQuat::from_rotation_y(rng.range(-0.3, 0.3));
+                let desc = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(s)), Material::STEEL, Pose::new(at, turn));
+                w.add_body(&desc).ok()?;
+            }
+            for _ in 0..480 {
+                w.step();
+            }
+            let mut state = String::new();
+            w.write_state(&mut state).ok()?;
+            let finite = w.bodies().all(|b| w.velocity(b).is_some_and(|(v, om)| v.is_finite() && om.is_finite()));
+            Some((state, finite, w.faults(), rayon::current_num_threads()))
+        })
+    };
+    let (many, one) = (run(4), run(1));
+    let (Some(many), Some(one)) = (many, one) else { panic!("a run could not be made") };
+    assert_eq!((many.1, many.2, many.3), (true, 0, 4), "four workers: finite, faults, workers");
+    assert_eq!((one.1, one.2, one.3), (true, 0, 1), "one worker: finite, faults, workers");
+    assert!(many.0 == one.0, "four workers and one differ");
 }
 
 #[test]
