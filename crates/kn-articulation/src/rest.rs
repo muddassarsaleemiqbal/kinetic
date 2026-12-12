@@ -32,10 +32,26 @@ fn link_reach(l: &crate::Link) -> f64 {
 /// awake). A link's fastest point moves at most its centre's speed and its turn rate times its reach ([`reach`]): the
 /// turn rate alone, read as a speed, held two 80 mm members lying crossed on the ground awake for good at 0.05 rad/s,
 /// their corners moving 6 mm/s.
+///
+/// A tree whose fastest point moves at [`WINDOW_SPEED`] or more is moving whatever its window says (round 21 review,
+/// finding 4).
 pub fn speed(t: &Tree) -> (Option<bool>, bool) {
-    let fast = (!t.asleep && !t.links.is_empty()).then(|| fastest_point(t) >= SLEEP_SPEED && !in_range(t));
+    let fast = (!t.asleep && !t.links.is_empty()).then(|| {
+        let fastest = fastest_point(t);
+        fastest >= SLEEP_SPEED && (fastest >= WINDOW_SPEED || !in_range(t))
+    });
     (fast, !t.asleep && (t.links.is_empty() || t.still_time != 0.0))
 }
+
+/// The fastest point's speed (m/s) above which the sleep window cannot overrule a tree's velocity: ten times
+/// [`SLEEP_SPEED`], well above the phantom velocities the window is there for (a deep pile's 41 mm/s, [`SLEEP_RANGE`]).
+/// It also keeps a spinning link from aliasing in the window: a link that turns about a whole turn between two sleep
+/// updates comes back to its window's orientation and reads still, which takes `ω ≥ π / Δt` (188 rad/s at a 60 Hz
+/// update); with the smallest link the builder allows (5 mm, its half-diagonal 4.3 mm) its point then moves at
+/// 0.81 m/s or more, past this. A coasting 3,600 rpm rotor, one turn an update, slept and stopped dead (round 21
+/// review, finding 4). [`renew`] also starts the window again whenever a link turns a quarter turn or more between
+/// updates, for slower updates.
+pub const WINDOW_SPEED: f64 = 0.5;
 
 /// How far any point of a still tree may go over its sleep window, m. Over the world's sleep time of 0.5 s it allows an
 /// average of 4 mm/s, a twelfth of [`SLEEP_SPEED`]: a tree whose points stay within this of where they were for that
@@ -68,18 +84,30 @@ pub fn excursion(t: &Tree) -> f64 {
 /// world's sleep time (`kn-physics`, `SLEEP_TIME`).
 pub const WINDOW: f64 = 0.5;
 
-/// Whether a tree's window says it is still: it has stayed within [`SLEEP_RANGE`] since the window started, or the
-/// window ran for [`WINDOW`] or more before it left that range (an average under `SLEEP_RANGE / WINDOW`, 4 mm/s: a
-/// settling creep, not motion; the window then starts again).
+/// Whether a tree's window says it is still: its points have gone no farther since the window started than
+/// [`SLEEP_RANGE`], or, once the window has run longer than [`WINDOW`], than an average of `SLEEP_RANGE / WINDOW`
+/// (4 mm/s) over its age: a settling creep, not motion (the window then starts again). The second clause once read
+/// any tree whose window had run [`WINDOW`] as still at the update it left its range, however far it had gone: a box
+/// still for 0.6 s and knocked 50 mm away at 3 m/s read still, and could fall asleep in the air (round 21 review,
+/// finding 4).
 fn in_range(t: &Tree) -> bool {
-    excursion(t) <= SLEEP_RANGE || (t.rest_age >= WINDOW && t.rest.len() == t.links.len())
+    excursion(t) <= SLEEP_RANGE * kn_math::det::max(1.0, t.rest_age / WINDOW)
 }
 
 /// Starts a tree's sleep window again where it now stands, if it has gone past [`SLEEP_RANGE`] since the last start,
 /// else counts `dt` on it. Returns whether it started again.
+///
+/// A tree with a link that turned a quarter turn or more since the last update (`|ω| dt ≥ π/2`) has its window
+/// emptied instead, so it does not count as still by it at the next update: a link turning about a whole turn between
+/// updates would come back to the window's orientation ([`WINDOW_SPEED`]).
 pub fn renew(t: &mut Tree, dt: f64) -> bool {
     if t.asleep {
         return false;
+    }
+    if t.links.iter().any(|l| l.v.ang.length() * dt >= core::f64::consts::FRAC_PI_2) {
+        t.rest.clear();
+        t.rest_age = 0.0;
+        return true;
     }
     if excursion(t) <= SLEEP_RANGE {
         t.rest_age += dt;
@@ -115,3 +143,6 @@ pub fn sleep(t: &mut Tree) {
         l.dyn_.at = l.pose.position;
     }
 }
+
+#[cfg(test)]
+mod tests;

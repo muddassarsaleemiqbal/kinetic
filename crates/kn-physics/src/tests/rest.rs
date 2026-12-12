@@ -338,3 +338,28 @@ fn a_many_sided_manifold_settles_every_point() {
     }
     assert!(most > 4, "the manifold kept {most} points");
 }
+
+/// A steel rotor (0.2 m across, 0.1 m long) on a frictionless hinge to a fixed post, in no gravity, coasting at
+/// 60 turns a second with contacts found and sleep updated every fourth step (60 Hz): one whole turn between updates,
+/// so its sleep window saw it where it started at each. It was put to sleep and stopped dead (round 21 review,
+/// finding 4). Over 2 s it stays awake and keeps its speed to 1e-9.
+#[test]
+fn a_rotor_coasting_a_turn_an_update_does_not_sleep() {
+    let mut w = World::new(crate::Settings { gravity: DVec3::ZERO, detect_steps: 4, ..crate::Settings::default() });
+    let post = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::Y))).unwrap();
+    let turn = kn_math::DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+    let shape = Shape::Cylinder { half_length: kn_units::Meters::new(0.05), radius: kn_units::Meters::new(0.1) };
+    let spin = core::f64::consts::TAU * 60.0;
+    let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::new(DVec3::new(0.0, 1.0, 0.2), turn));
+    desc.angular_velocity = DVec3::Z * spin;
+    let rotor = w.add_body(&desc).unwrap();
+    w.ignore_contacts(post, rotor);
+    let d = super::joint_here(&w, JointKind::Hinge { limits: None }, post, rotor, DVec3::new(0.0, 1.0, 0.2), DVec3::Z);
+    w.add_joint(post, rotor, &d).unwrap();
+    for _ in 0..480 {
+        w.step();
+        assert!(!w.is_asleep(rotor), "the coasting rotor fell asleep at step {}", w.steps());
+    }
+    let now = w.velocity(rotor).unwrap().1.z;
+    assert!((now / spin - 1.0).abs() < 1e-9, "{now} rad/s, {spin} at the start");
+}
