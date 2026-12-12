@@ -54,6 +54,18 @@ impl Part<'_> {
                 };
                 Some(if upper { hi - q } else { q - lo })
             }
+            // A one-axis joint's friction row: how far the joint has gone since the substep's start.
+            (Kind::Bounded { .. }, Owner::JointFriction { joint, dof: 0 }) => {
+                let j = self.joints.get(joint)?;
+                let JointPlace::Tree { tree, link } = j.place else { return None };
+                let l = self.trees.get(tree)?.links.get(link)?;
+                match (l.q, l.rk.start?) {
+                    (JointPos::Angle(q), JointPos::Angle(s)) | (JointPos::Travel(q), JointPos::Travel(s)) => {
+                        Some(q - s)
+                    }
+                    _ => None,
+                }
+            }
             _ => None,
         }
     }
@@ -68,6 +80,16 @@ impl Part<'_> {
             // then sank through the stop a little more every substep (issue #14).
             (Kind::Limit, _) if row.lambda > 0.0 || self.row_position(row).is_some_and(|p| p < 0.0) => {
                 Some(kn_math::det::max(row.c + h * self.row_velocity(row), 0.0))
+            }
+            // Dry friction that sticks (its impulse strictly inside its bound) holds the joint where its velocity
+            // takes it from the substep's start: the free motion's `½ α h²` under a steady drive, which the velocity
+            // row leaves, is taken back, as a sticking contact's is (`project`'s contact pass). On the velocity alone a
+            // hinge held by 10 N·m of friction against a 5 N·m drive crept 0.024 rad in 60 s (the tyre spike found it
+            // rolling a braked wheel back 854 mm). A stick held at the position level, its anchor the substep's
+            // start, as in fixed-step friction simulation (Kikuuwe et al., "Fixed-step friction simulation: from
+            // classical Coulomb model to modern continuous models", IEEE/RSJ IROS 2005).
+            (Kind::Bounded { max }, Owner::JointFriction { dof: 0, .. }) if row.lambda.abs() < max => {
+                Some(h * self.row_velocity(row))
             }
             _ => None,
         }

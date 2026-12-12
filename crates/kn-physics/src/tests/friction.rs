@@ -299,3 +299,58 @@ fn a_plate_sliding_and_spinning_takes_each_points_coulomb_friction() {
         );
     }
 }
+
+/// A joint held by dry friction against a steady drive does not creep. A 1 m steel arm (100 mm square, 78.5 kg,
+/// 26.2 kg·m² about its end) on a hinge to a fixed post, in no gravity, with 10 N·m of breakaway friction, driven by a
+/// constant 5 N·m for 60 s: the friction holds it (Coulomb: `|τ| < τ_breakaway`), so it stays where it started, to
+/// 1 µrad. Its rows were velocity-only: the free motion turned the held hinge `½ α h²` a substep (α = τ / I), which
+/// no row took back, so it crept on at a steady rate (the tyre spike's brake rolled 854 mm back so, and the core's
+/// joint friction rows were found to share it; `spikes/tyre/RESULTS.md`). With 12 N·m of drive, past the friction,
+/// it slips, its rate after 1 s `(12 − 10) / I · 1 s` within 0.1 % (its angle lags the hand figure by the friction
+/// impulse's first-order `½ (τ_f / I) h t`, 2 %, as a sliding row's always has).
+#[test]
+fn a_hinge_held_by_friction_against_a_drive_does_not_creep() {
+    for (drive, holds) in [(12.0, false), (5.0, true)] {
+        let mut w = World::new(crate::Settings { gravity: DVec3::ZERO, ..crate::Settings::default() });
+        let post = Shape::cuboid(DVec3::splat(0.2));
+        let post = w.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(DVec3::Y * 2.0))).unwrap();
+        let arm = Shape::cuboid(DVec3::new(1.0, 0.1, 0.1));
+        let arm = w.add_body(&BodyDesc::dynamic(arm, Material::STEEL, Pose::at(DVec3::new(0.6, 2.0, 0.0)))).unwrap();
+        w.ignore_contacts(post, arm);
+        let mut d = joint_here(&w, JointKind::Hinge { limits: None }, post, arm, DVec3::new(0.1, 2.0, 0.0), DVec3::Z);
+        d.friction =
+            crate::JointFriction { torque: kn_units::NewtonMeters::new(10.0), ..crate::JointFriction::default() };
+        let hinge = w.add_joint(post, arm, &d).unwrap();
+        let torque = crate::Drive::Torque {
+            torque: kn_units::NewtonMeters::new(drive),
+            damping: kn_units::NewtonMeterSecondsPerRadian::new(0.0),
+        };
+        let angle = |w: &World| match w.joint_motion(hinge) {
+            Some(JointMotion::Turning { angle, .. }) => angle.value(),
+            _ => f64::NAN,
+        };
+        let rate = |w: &World| match w.joint_motion(hinge) {
+            Some(JointMotion::Turning { rate, .. }) => rate.value(),
+            _ => f64::NAN,
+        };
+        let steps = if holds { 240 * 60 } else { 240 };
+        let mut most = 0.0_f64;
+        for _ in 0..steps {
+            w.set_joint_drive(hinge, torque);
+            w.step();
+            most = most.max(angle(&w).abs());
+        }
+        // About its end: `m (L² + b²) / 12 + m (L / 2)²` (Meriam & Kraige, *Dynamics*, table D/4).
+        let inertia = 78.5 * (1.0 + 0.01) / 12.0 + 78.5 * 0.25;
+        if holds {
+            assert!(most < 1e-6, "held by friction, the hinge crept {most} rad in 60 s");
+        } else {
+            let expected = (drive - 10.0) / inertia;
+            assert!(
+                (rate(&w) / expected - 1.0).abs() < 1e-3,
+                "turning at {} rad/s after 1 s, {expected} expected",
+                rate(&w)
+            );
+        }
+    }
+}

@@ -68,14 +68,17 @@ fn see_saw(branches: bool) -> Vec<DVec3> {
 /// booms move 8 cm and brush the beam, every body stands within 1 µm of where the exact solve puts it (measured: 0.27
 /// µm). The see-saw is a chaotic pendulum: past that the two solves' orders of rounding grow about sevenfold every
 /// sixth of a second (1.8 µm at 0.5 s, 35 µm at 1 s), so the comparison was once made at 1 s within 10 µm and passed or
-/// failed by where the swing had carried a change of rounding (decisions §26, #76).
+/// failed by where the swing had carried a change of rounding (decisions §26, #76). Since a sticking seal holds its
+/// rod where its velocity takes it (`kn-constraint`, `project.rs`, round 22), the two solves part once by a sticking
+/// substep's `½ α h²` where one reads the seal's impulse a rounding inside its bound and the other at it: 0.24 µm
+/// until the tenth sixtieth, 2.95 µm from the eleventh on, unchanged after. Within 5 µm.
 #[test]
 fn light_branches_solved_apart_move_as_the_whole_tree_solved_at_once() {
     let (split, exact) = (see_saw(true), see_saw(false));
     let moved = exact.iter().zip(see_saw_start()).map(|(a, b)| (*a - b).length()).fold(0.0, f64::max);
     assert!(moved > 0.05, "the booms barely moved ({moved} m): nothing to compare");
     for (i, (a, b)) in split.iter().zip(&exact).enumerate() {
-        assert!((*a - *b).length() < 1e-6, "body {i}: {} m apart", (*a - *b).length());
+        assert!((*a - *b).length() < 5e-6, "body {i}: {} m apart", (*a - *b).length());
     }
 }
 
