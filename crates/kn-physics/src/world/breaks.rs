@@ -129,7 +129,7 @@ impl World {
         }
     }
 
-    /// Each tree's load path, as the lowest tree index joined to it by loop joints, couplings and ropes (union-find,
+    /// Each tree's load path, as the lowest tree index joined to it by loop joints, acting couplings and ropes (union-find,
     /// by index, so the same at any thread count).
     fn load_paths(&self) -> Vec<usize> {
         let mut up: Vec<usize> = (0..self.trees.len()).collect();
@@ -144,7 +144,15 @@ impl World {
         for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop) {
             sets.push([self.tree_of(j.parent), self.tree_of(j.child)].into_iter().flatten().collect());
         }
-        for c in &self.couplings {
+        // A coupling joins its trees only while it acts: every term still a tree joint, as its row needs
+        // (`kn-constraint`, `coupling_error`). One whose joint broke drives nothing and carries nothing between
+        // them (round 14 review, finding 3).
+        let acting = |c: &&kn_articulation::CouplingEntry| {
+            c.terms
+                .iter()
+                .all(|&(ji, _)| self.joints.get(ji).is_some_and(|j| matches!(j.place, JointPlace::Tree { .. })))
+        };
+        for c in self.couplings.iter().filter(acting) {
             sets.push(
                 c.terms
                     .iter()

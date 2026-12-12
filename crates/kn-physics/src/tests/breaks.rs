@@ -346,3 +346,44 @@ fn a_broken_coupled_joint_drives_nothing() {
     assert!((now - released).abs() < 1e-9 * released.abs(), "released at {released} rad/s, now {now}");
     assert!(effort.abs() < 1e-12, "the coupling still puts {effort} N·m on it");
 }
+
+/// Two steel rotors geared 1:1 as in `a_broken_coupled_joint_drives_nothing`, each bearing a 5 mm square member, and
+/// a lug welded to the first by another: the first bearing broken, the coupling drives nothing and joins nothing.
+/// Then for exactly one step the lug is pulled off the first rotor (its weld about 15 kN) and the second rotor
+/// pushed sideways (its bearing 20 kN), both past ultimate, on what are now two separate load paths: both break.
+/// With the dead coupling still joining the trees' paths, the lug's weld read as on the second bearing's path, was
+/// neither broken nor deferred, read nothing the next step and held for ever (round 14 review, finding 3).
+#[test]
+fn a_broken_coupling_joins_no_load_paths() {
+    use crate::CouplingDesc;
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let rotor = |w: &mut World, z: f64| {
+        let at = DVec3::new(0.0, 2.0, z);
+        let post = Shape::cuboid(DVec3::splat(0.1));
+        let post = w.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(at - DVec3::X * 0.2))).unwrap();
+        let shape = Shape::Cylinder { half_length: Meters::new(0.1), radius: Meters::new(0.05) };
+        let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(at))).unwrap();
+        let d = super::joint_here(w, JointKind::Hinge { limits: None }, post, body, at - DVec3::X * 0.1, DVec3::X);
+        (body, w.add_joint(post, body, &d.with_member(thin_member())).unwrap())
+    };
+    let (first, a) = rotor(&mut w, 0.0);
+    let (second, b) = rotor(&mut w, 1.0);
+    let lug_at = DVec3::new(0.0, 2.0, -0.2);
+    let shape = Shape::cuboid(DVec3::splat(0.05));
+    let lug = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(lug_at))).unwrap();
+    let d = super::joint_here(&w, JointKind::Fixed, first, lug, lug_at + DVec3::Z * 0.025, DVec3::Z);
+    let weld = w.add_joint(first, lug, &d.with_member(thin_member())).unwrap();
+    w.add_coupling(&CouplingDesc { terms: vec![(a, 1.0), (b, -1.0)] }).unwrap();
+    w.step();
+    w.apply_force(first, DVec3::Y * 20_000.0, w.pose(first).unwrap().position);
+    w.step();
+    assert_eq!((w.is_broken(a), w.is_broken(b), w.is_broken(weld)), (true, false, false));
+    w.step();
+    w.apply_force(lug, DVec3::Z * -20_000.0, w.pose(lug).unwrap().position);
+    w.apply_force(second, DVec3::Y * 20_000.0, w.pose(second).unwrap().position);
+    w.step();
+    for _ in 0..10 {
+        w.step();
+    }
+    assert_eq!((w.is_broken(b), w.is_broken(weld)), (true, true));
+}
