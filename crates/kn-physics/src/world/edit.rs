@@ -141,12 +141,18 @@ impl World {
                 }
             }
         }
-        LoadIndex { joints, pairs }
+        LoadIndex { joints, pairs, at: (self.steps, self.edits) }
     }
 
-    /// [`World::body_loads`] through an index the world has not changed since ([`World::load_index`]): the same loads
-    /// in the same order.
+    /// [`World::body_loads`] through an index ([`World::load_index`]): the same loads in the same order. An index taken
+    /// before a step or an edit no longer names the world's joints and pairs, so the loads are then found by passing
+    /// over them all: through a stale index, a box lifted clear of the floor read the loads of another box set down
+    /// in its pair's place (the round 19 review, risk 13).
     pub fn indexed_loads(&self, index: &LoadIndex, body: BodyId, out: &mut Vec<BodyLoad>) {
+        if index.at != (self.steps, self.edits) {
+            self.body_loads(body, out);
+            return;
+        }
         out.clear();
         for &j in index.joints.get(body.0).into_iter().flatten() {
             self.joint_load_on(j, body, out);
@@ -192,4 +198,6 @@ impl World {
 pub struct LoadIndex {
     joints: Vec<Vec<usize>>,
     pairs: Vec<Vec<usize>>,
+    /// The world's steps and edits when it was taken.
+    at: (u64, u64),
 }

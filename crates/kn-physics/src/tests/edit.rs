@@ -255,3 +255,34 @@ fn indexed_loads_are_the_body_loads() {
     }
     assert!(read > 4, "only {read} loads read");
 }
+
+/// The round 19 review, risk 13: an index read after the world has stepped or been edited. A box rests on the floor
+/// (its pair the first), the index is taken, the box is lifted clear and a second box set on the floor, and a step
+/// makes the second's pair the first: read through the old index, the first box was given the second's loads. A
+/// stale index now agrees with a fresh scan, the lifted box's loads none.
+#[test]
+fn a_stale_load_index_reads_what_a_fresh_scan_reads() {
+    let mut w = World::new(Settings::default());
+    let floor = Shape::cuboid(DVec3::new(20.0, 1.0, 20.0));
+    w.add_body(&BodyDesc::fixed(floor, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0)))).unwrap();
+    let cube = |w: &mut World, x: f64, y: f64| {
+        let d = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::STEEL, Pose::at(DVec3::new(x, y, 0.0)));
+        w.add_body(&d).unwrap()
+    };
+    let (a, c) = (cube(&mut w, 0.0, 0.2), cube(&mut w, 5.0, 10.0));
+    for _ in 0..60 {
+        w.step();
+    }
+    let index = w.load_index();
+    w.teleport(a, Pose::at(DVec3::new(0.0, 10.0, 0.0)), DVec3::ZERO, DVec3::ZERO).unwrap();
+    w.teleport(c, Pose::at(DVec3::new(5.0, 0.2, 0.0)), DVec3::ZERO, DVec3::ZERO).unwrap();
+    w.step();
+    let (mut direct, mut indexed) = (Vec::new(), Vec::new());
+    for body in [a, c] {
+        w.body_loads(body, &mut direct);
+        w.indexed_loads(&index, body, &mut indexed);
+        assert_eq!(direct, indexed, "{body:?}");
+    }
+    w.indexed_loads(&index, a, &mut indexed);
+    assert!(indexed.is_empty(), "the lifted box read {indexed:?}");
+}
