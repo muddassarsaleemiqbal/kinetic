@@ -3731,3 +3731,212 @@ honest settling's cost on H) and #89 (the crate's older constant-index reads).
 4. **The harness on a quiet machine,** and the thread plan's hot and cold pools in `pool.rs` (the plan's `HALF`
    and `FULL`).
 5. **#83, #59, #66, #89.**
+
+## 34. Core stress gate, round 18: the round 17 review, three spikes ported (weld influence tables, the train's clusters and chain cursor, scene A's joint blocks), the train's start fixed (#59) (2026-12-12)
+
+**Order of work.** The fivex port was under way when the round 17 review (`kinetic-research/review-round17.md`: two
+bugs, one measurement bug, four risks, four nits) arrived; the port was finished and committed, then the review taken
+first, each finding tested before any fix; then the train spike, which had landed meanwhile with a bug of the scene's
+own (#59's start), the joint-block spike, #88 and #84, and the remeasure. Builds and tests ran at one job and one
+thread, each heavy step started under a one-minute load of 6; the load stayed between 3 and 6 most of the round.
+
+### The round 17 review, each tested first
+
+1. **A composite's weld moment against its speed of travel: not reproduced** (b3bc73e). The glider at rest and at
+   12 m/s, detection every step and every fourth, composites on and off: on a fixed frictionless floor force and
+   moment agree to 1e-9 of the 0.98 N m the review predicted; on a 10 t plate hinged to a post and lying on the floor
+   (its contacts general rows on a shared packed body) the moment about z agrees to 1e-5 N m. The test stays. Its
+   frictional variant failed for another reason, filed as **#90**: sliding friction leaves a sideways force that depends
+   on the speed (4e-6 N packed, 4e-3 N general), where it should leave none.
+2. **A free tree's angular momentum: real, but not #86's term** (ec8f560). A free ball-jointed triangle with a loop
+   row, and two rods striking a hinge's stop, no gravity: a step changes the total by up to 2.45e-8 of it with #86's
+   term and 2.19e-8 without; the stop's impact by 3.08e-4 either way. The loss is the substep's split: each link's
+   momentum is held about its own centre, which moves on by `h Δv`, so the total about a fixed point changes by
+   `h Σ Δvᵢ × mᵢ vᵢ`. Holding it about the point the impulses acted at keeps the total (5.9e-6 at the stop, 3e-10 on
+   the triangle without #86's terms) but moved momentum between links' travel and spin: ten tests broke (chain energy,
+   a rolling axle's distance, #86's spin). Not kept. Both tests are kept, ignored with **#91**, which carries the
+   numbers and the likely fix (a discrete variational step: Marsden & West 2001; Lee, Leok & McClamroch 2007).
+   `momentum.rs` no longer claims the kinetic energy never rises.
+3. **The harness's pools** (9b8a7e0). Worlds under 4,000 awake links stepped on the physics' half pool, a caller in
+   a pool of its own on the full one, neither classed: A, G, H and B pickups ran unclassed under the harness.
+   `kn_physics::set_thread_start` gives the step pools a start handler (set before the first step), and
+   `World::on_step_pool` runs work on the pool the next step would take; `plan_pool` sets the plan's classes on every
+   pool (the first three threads of a pool user-interactive, the rest utility), and `stress-load` prints each scene's
+   pool beside the plan. Tested in its own process: a 10-, 300- and 4,500-box world step on 1, 4 and 8 threads with
+   the plan's classes.
+4. **Two couplings' reaches: not reproduced** (8a9811a). Carriage A with two riders each geared 1:1 to a 4 kg carriage
+   of its own, the speed calibrated so one coupling alone carries A 0.6 of the way to a stop 0.15 m off (outside the
+   margin): with both, A stays at its stop. The variant where a held coupling passes a strike is not yet tested.
+5. **Friction rows' settle test:** not reached; it bears on #90.
+6. **The warp's curvature from `K`'s entries: not reproduced** (c3880ff). Four points in two pairs 21 nm apart, the
+   body's arms turned 1e-3 rad, one of each pair a micron off the plane: the warp moves each gap point's 10 N s to its
+   twin and stops, bounded by the first load to reach zero; its work on the body is −4.8e-3 J.
+7. **The stand-ins budgeted wall time** (9b8a7e0): `kn-platform-mac` reads a thread's CPU time
+   (`clock_gettime_nsec_np`, `CLOCK_THREAD_CPUTIME_ID`); a stand-in works until its CPU time reaches its budget or the
+   period ends, and reports the share of a core it worked (a tenth-of-a-core stand-in works a tenth to 5 %).
+8. **03f8cd9's eager path:** not reached.
+9. **The finding-6 test** now caps the pass at eight sweeps and requires the lane settled (7c0178b).
+10. **The drift figure** at `spin.rs` is 2.1e-6 rad/s (7c0178b).
+11. **`kn-platform-mac`'s lints:** `kn-guard` checks every crate inherits the workspace's lint table, or (an audited
+    boundary crate) copies it with `unsafe_code` denied (7c0178b); dropping one clippy lint from the crate fails it.
+
+### Scene I's train at rest (#59; 92a675a)
+
+Spike `train` found the train, laid at rest with its 288 wheels exactly on the ground, carrying 44.7 kJ after its
+first step: its last wagons' chassis rising at 0.95 m/s, every wagon carried at 0.11 m/s along −x. A wheel lying on
+the ground touches along a line; at zero distance parry's search direction is degenerate, and at wagon 70's rear
+wheel it was (−0.995, 0.098, 0) on flat ground, one point, no face feature id: a 14 MN push along the train. Where a
+box's contact points all lie inside one of its faces, off its edges (to 1e-9 of its size), that face's outward normal
+is now the contact's, before the feature ids and parry's normal; a point on an edge or a corner keeps parry's. Tested
+first: a wheel on the ground at six of the train's places, 1 µm in to 1 µm off, every normal `+y` (it was −0.995 x
+at wagon 70); the train laid at rest gains no more than a step's free fall, 655 J, in 24 steps (it was 44,733 J at
+its first). **It was #59's unexplained load:** welds past ultimate at some check 28,841 → 3, the worst 43.8 → 1.38 of
+ultimate.
+
+### The fivex port: weld checks by influence table (9c9cdee, 7919b0b)
+
+`kn_structure::Influence`: a frame whose loads act at fixed ports is solved once for a unit of each port's six wrench
+components and the six products of the turning rate (the mixed ones polarised); a case is those columns weighted by
+its coefficients. Utilisation is absolutely homogeneous and subadditive in the load (every term an absolute value or
+a Euclidean norm of linear functions of it), so a beam, and a tile of sixteen, is bounded by its modes' utilisations
+and skipped below the largest found and ultimate; decisions within 1e-8 of ultimate, or between the two largest
+overloads, go to the direct solve. A break that leaves the frame whole is a rank-six Woodbury update on the frame's own
+factors; one that parts it, or whose growth `‖(I − H_d)⁻¹‖ (1 + ‖H_d‖)` would pass the 5e-9 agreement, is refused for
+a rebuild (the condition number would not do: for a bridge `I − H_d` is rounding alone, small but well conditioned).
+
+**A decision the port made:** a load near a port is taken to act at it, with its force's moment about the port, in
+the table and in the direct solve alike. Scene I's drawbar eyes stand exactly at the spread's reach from a node (0.6 m
+= 2 × 0.3 m), so where a load was spread as reported a rounding took that node in or left it out; spread at the port
+the selection is fixed. The statics are unchanged.
+
+Tests: loads to 1e-9 of the direct solve; 60 cases from 0.2 to 3.15 of ultimate find the same peak and overloads;
+1 ± 2e-10 of ultimate goes to the direct solve; three breaks against fresh frames to 5e-9; a bridge refused;
+subadditivity on every section; and on the train's own loads (steps 0–3, 8, 20, 39) every chassis's loads to 1e-9, the
+same peak and the same 28,740 overloads.
+
+| Weld checks, scene I ×1 | Before | After |
+| --- | --- | --- |
+| Controls (weld checks and the rest), ms a frame | 9.72 | 2.81–3.64 |
+| Weld checks, ms a step | ≈ 1.98 (7.9 a frame) | 0.69–0.89 |
+| Checks by table / ambiguous / direct (wheels) | — | 17,173 / 0 / 69,472 |
+
+The spike measured 7.06× on the chassis kernel alone; in the scene the checks fell 2.3–2.9×: the wheels' 72 direct
+solves a step, and gathering each body's loads (`World::body_loads` scans every joint and contact pair for each body),
+are now most of what is left. Breaks: the Woodbury update is built and tested, but scene I's welds still break nothing
+(its scripted break parts the chassis, which needs a rebuild).
+
+### The train spike: clusters and the chain cursor (04057a5, 14aba19)
+
+Ported unconditionally, the old single-link run and the switches deleted, no re-rooting (it changes the
+discretisation): rows on a handle link and its children solved against their exact local response, one read at the
+handle and one push a cluster; a cluster's read and push carried along the chain of handles where the next is the
+last one's child or parent, deferred and committed before any general read, the blocks or the flush; the warm start
+pushed once a tree. Validated against 92a675a with `examples/trace` (scene I, ten threads): one step from the built
+state, 3.9e-15 of scale in velocity; over 240 steps the drift (velocity 3.9e-8, rotation 2.2e-10, position 5.9e-14)
+is within a 1e-16 m lift of the train (9.2e-8, 6.8e-10, 1.2e-13). Scene I's physics, alternated with the old binary:
+15.53 / 16.70 → 7.46 / 7.56 ms a frame, **2.1×** (spike: 1.95× on ten workers).
+
+### The joint-block spike (13a9f10, 1563327)
+
+Ported: the dense factor's pivot search finding each share once with one column buffer, and a full-rank solve
+without the dropped-row test; each block's matrix assembled over its own paths in a scratch of its own (the trees
+untouched, so a step's blocks are built in parallel, in order), a slider's stop and seal-friction columns sharing one
+response; a block's terms read in one outward pass over its paths. **Bit for bit:** scene A's hash unchanged
+(7e2d86e413f949f2, determinism 9af5639af0d85ec4). Scene A's physics 4.50 → 3.83 ms a frame (the spike: 1.166 → 0.999
+ms a step, the same 15 %). Not ported: the signed duplicate W columns (about 15 µs a step) and the projection's inward
+pass over a block's paths (about 35 µs).
+
+### #88 and #84
+
+- **#88** (4027979): the packed pass finds its normal rows' `K` once a pass and builds the coarse space again from it,
+  bit for bit; H's step 2.21 / 2.12 → 2.11 / 2.08 ms. The doubling is the sweeps' count, not `K`.
+- **#84, lost** (`exp/g-resweep`): residual-driven re-sweeps (a constraint whose bodies moved by more than 1e-4 m/s
+  at its points since its own sweeps swept again, up to eight rounds). G x1: frame 22.7 → 87.3 ms, lanes left
+  unsettled 11,098 → 3,159,330: in a collapse nearly every constraint's bodies move more than the settling speed
+  between rounds, so every step ran all eight, and eight rounds of Gauss-Seidel do not settle a deep pile.
+
+### Scene A against spike A-250
+
+Profiled at 8a9811a (`probe a 1 480 --features profile`, ms a 240 Hz step, one substep; load 5–6). The blocks are now
+assembled in parallel, so `blk.matrix` sums the workers' times (0.19); the wall time is `prep.blocks`'s.
+
+| Phase | Spike A-250 | A, round 17 | A, round 18 |
+| --- | --- | --- | --- |
+| Detection, wake, islands, plan | 0.024 | 0.11 | 0.114 (broad 0.074, narrow 0.017) |
+| Loop design (`loops`) | 0.009 | 0.028 | 0.031 |
+| Held forces, free motion, Ω | 0.150 | 0.200 | 0.224 (free 0.167, Ω 0.045) |
+| Rows | — | 0.018 | 0.018 |
+| Row preparation and blocks | 0.051 | 0.238 (block matrices 0.20) | **0.117** (blocks 0.049 wall, factor 0.071) |
+| Warm start and biased pass | 0.037 | 0.135 | **0.109** |
+| Positions and projection | 0.021 | 0.112 | 0.113 |
+| Relaxing pass | 0.036 | 0.094 | 0.093 |
+| Momentum, sync, store | 0.034 | 0.038 | 0.044 |
+| Write-back, loads (welds), sleep | 0.005 | 0.100 | 0.111 (loads 0.070) |
+| **Physics** | **0.359** | **1.10** | **1.004** |
+
+### Results
+
+`stress <scene> <scales> 120 60` at 8a9811a, one scene a process (every scale in it) under `/usr/bin/time -l`, ten
+threads, each started under a one-minute load of 6 (4.9–5.8). G runs 360 frames and I 240; runs are capped at 60 s.
+The ×1 memory is the bench's own reading after the run; the peak is the process's (its largest scale). Idle-bench
+wall time; under load in the next table.
+
+| Scene | Budget | Round 17, ×1 | Round 18, ×1 | ×2 | ×4 | ×8 | Memory ×1 / peak |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 2 ms (worst 4) | 5.61; physics 4.55 | **4.98**; physics 3.92, networks 1.05 | 7.05 | 12.0 | 22.7 | 13 / 58 MB |
+| A-monster (frame) | 5 ms (worst 10) | 27.0 | **22.9** (worst 24.4) | | | | 73 MB |
+| B fleet (frame) | 6 ms | 50.6 | **46.2** (worst 69.4) | | | | 407 MB |
+| B pickups (frame) | 6 ms | 122.1; 7,145 unsettled | **121.3** (worst 249); 6,946 unsettled | | | | 419 MB |
+| C harness (network step) | 0.5 ms | 0.397 | **0.399** | 0.682 | 1.29 | 2.47 | 15 / 111 MB |
+| D grid (network step) | 1 ms | 0.896 | **0.954** | 1.65 | 2.89 | 6.03 | 53 / 373 MB |
+| E hydraulics (network step) | 0.3 ms | 0.252 | **0.263** | 0.330 | 0.490 | 0.784 | 7 / 31 MB |
+| F everything (frame) | 8 ms | 58.1 | **56.0** (worst 63.2) | | | | 416 MB |
+| G collapse (frame) | 6 ms, none over 33 | 21.0; 10,632 unsettled | **19.6** (worst 51.5); 11,098 unsettled | 37.4 | 66.9 | 115.2 | 53 / 900 MB |
+| H pile (240 Hz step) | 4 ms (worst 8) | 2.118 | **2.124** (worst 9.6); 327 unsettled | 4.31 | 8.92 | 17.7 | 137 MB / 1.75 GB |
+| I vehicle (frame) | 8 ms | 33.6; physics 16.1, controls 9.3 | **18.6** (worst 40.1); physics 7.77, networks 7.42, controls 2.81 | 35.6 | 80.8 | 195.3 | 236 / 918 MB |
+
+**Under the background-load harness** (`stress-load all 1 120 60`, the plan's pool of eight; every scene's step pool
+now as the plan has it: A, A-monster, G and I on the half pool of four, three user-interactive and one utility, B, F
+and H on all eight, C, D and E on the calling thread; the stand-ins at their share of a core but the two background
+streaming threads at 0.64–0.97):
+
+| Scene | Budget | Under load (worst) | Idle, eight threads |
+| --- | --- | --- | --- |
+| A | 2 ms (4) | 5.00 (22.1) | 4.49 |
+| A-monster | 5 (10) | 23.1 (29.5) | 22.2 |
+| B fleet | 6 (9) | 49.5 (53.9) | 45.9 |
+| B pickups | 6 (9) | 127.6 (196.6) | 116.1 |
+| C (network step) | 0.5 | 0.431 | — |
+| D (network step) | 1 | 1.023 | — |
+| E (network step) | 0.3 | 0.250 | — |
+| F | 8 (12) | 60.2 (68.6) | 55.7 |
+| G | 6, none over 33 | 22.0 (53.5) | 18.7 |
+| H (step) | 4 (8) | 2.40 (10.6) | 2.23 |
+| I | 8 (16.7) | 26.8 (33.2) | 25.8 |
+
+- **Met at ×1:** C, D, E, H's average step (idle); under load C, E and H's average step, D 2.3 % over. **Better:** I
+  33.6 → 18.6 (the train's clusters and the weld tables), A-monster 27.0 → 22.9, A 5.61 → 4.98, B fleet, F, G.
+  Under the harness I reads 26.8: on eight threads its networks and controls take longer than on ten.
+- Faults, failed, unconverged and short-stepped solves, singular parts and refused inputs: none in any run.
+- **Determinism:** every scene's one-thread and ten-thread hashes agree. ×1: A 9af5639af0d85ec4, A-monster
+  d91e6e78d2baaa72, B fleet 1b148a98b2e300f5, B pickups 551fdc18d60ceaf4, C 52bd31ebeeea364c, D 52594808bb00d713, E
+  ce972ffbfe737e7f, F 9b9f63a0466b40ab, G 85ae83a8defc01ca, H ec8cf6c2af4a22da, I 41104c509e557a5a. C, D, E and H are
+  round 17's; the others changed with the box contacts' face normals (92a675a) and the clusters (14aba19).
+- **Fuzz,** 3 min from seed 300000: **piles 0 of 236**, circuits 0, coupled 1 (#72), chains 196 of 236 (#43, unchanged
+  in kind).
+
+### Issues
+
+Filed #90 (sliding friction's sideways force) and #91 (a free tree's angular momentum through its rows). Commented
+#59 (its start load found and fixed), #84 (the re-sweeps lost) and #88 (`K` reused; the sweeps' count is the rest).
+
+### Next levers, by size
+
+1. **Scene I:** a one-row fast path for the hydraulic rigs' 640 one-row joint blocks (1.03 ms a step on ten
+   workers, spike `train`); the wheels' weld checks and the loads' gathering (a body's loads in one pass over its own
+   joints and pairs, not every joint and pair for each body).
+2. **G's pile (#84):** a settling measure relative to the pile's own motion, or a direct method on its contact graph.
+3. **H's sweeps (#88):** the settle test's cost a sweep, and lanes that keep sweeping after they settle.
+4. **A:** the blocks spike's two remaining pieces (signed duplicate W columns, the projection over a block's paths),
+   the weld readout's cadence with an impulse trigger, and the free motion (0.167 ms a step).
+5. **#90, #91, the review's risk 5 and nit 8, #83, #66, #89.**
