@@ -4,6 +4,7 @@
 //!   so every trigonometric call inside glam goes through pure-Rust `libm` and gives the same bits on every platform.
 //! - [`rotation_vector`], [`angle_about`]: quaternion logarithms that stay finite near the identity.
 //! - [`Complex`]: complex numbers for AC phasors.
+//! - [`symmetric_eigen`]: a symmetric 3×3 matrix's eigenvalues and eigenvectors (a composite body's principal axes).
 //! - [`UnionFind`]: disjoint sets named by their lowest member, for islands, groups and components.
 //! - [`profile`]: the phase timer and work counts, compiled in only with the `profile` feature.
 //! - [`det`]: deterministic scalar functions for simulation code. Use these, never the `f64` inherent methods, which
@@ -13,11 +14,13 @@
 
 mod complex;
 pub mod det;
+mod eigen;
 pub mod profile;
 mod rotation;
 mod sets;
 
 pub use complex::Complex;
+pub use eigen::symmetric_eigen;
 pub use rotation::{angle_about, rotation_vector};
 pub use sets::UnionFind;
 
