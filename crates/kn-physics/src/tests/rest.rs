@@ -207,3 +207,37 @@ fn a_light_box_grafted_from_sleep_under_a_plank_is_not_flung() {
     }
     assert!(fastest < 5.0 && farthest < 0.05, "the light box was flung at {fastest} m/s, {farthest} m");
 }
+
+/// A 1 m steel rod 5 mm square welded end-on to the middle of a face of a 100 mm steel cube (40 to 1 in mass), in no
+/// gravity, spinning at 0.2 rad/s about z through their common centre, 13.4 mm from the cube's (round 13 review,
+/// finding 9). The rod's centre moves at 0.107 m/s, over the sleep speed, so the two stay awake and keep their spin
+/// (to 1e-9) for 0.6 s, merged into one composite link or not. The composite's reach, read from its inertia as a
+/// cuboid's (0.187 m), cannot bound a light rider far out: it read 0.037 m/s and fell asleep at 0.5 s.
+#[test]
+fn a_composite_with_a_light_rider_far_out_stays_awake() {
+    for composites in [true, false] {
+        let mut w = World::new(crate::Settings { gravity: DVec3::ZERO, ..crate::Settings::default() });
+        w.set_composites(composites);
+        let cube_at = DVec3::new(0.0, 2.0, 0.0);
+        let rod_at = cube_at + DVec3::X * 0.55;
+        let (m_cube, m_rod) = (7850.0 * 1e-3, 7850.0 * 0.005 * 0.005);
+        let centre = (cube_at * m_cube + rod_at * m_rod) / (m_cube + m_rod);
+        let spin = DVec3::Z * 0.2;
+        let mut desc = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(cube_at));
+        desc.angular_velocity = spin;
+        desc.velocity = spin.cross(cube_at - centre);
+        let cube = w.add_body(&desc).unwrap();
+        desc.shape = Shape::cuboid(DVec3::new(1.0, 0.005, 0.005));
+        desc.pose = Pose::at(rod_at);
+        desc.velocity = spin.cross(rod_at - centre);
+        let rod = w.add_body(&desc).unwrap();
+        let d = super::joint_here(&w, crate::JointKind::Fixed, cube, rod, cube_at + DVec3::X * 0.05, DVec3::X);
+        w.add_joint(cube, rod, &d).unwrap();
+        for _ in 0..144 {
+            w.step();
+        }
+        let turning = w.velocity(rod).unwrap().1.z;
+        assert!(!w.is_asleep(rod), "composites {composites}: asleep");
+        assert!((turning - 0.2).abs() < 1e-9, "composites {composites}: turns at {turning} rad/s");
+    }
+}

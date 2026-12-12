@@ -15,6 +15,17 @@ fn reach(mass: f64, inertia: kn_math::DVec3) -> f64 {
     if mass > 0.0 { kn_math::det::sqrt(1.5 * (inertia.x + inertia.y + inertia.z) / mass) } else { 0.0 }
 }
 
+/// How far a link's farthest point may lie from its centre of mass: [`reach`] for a link that is one body; for a
+/// composite, each rider's own reach out from where it rides, the farthest. Read from the composite's combined
+/// inertia, a light rider far out was not bounded: a 1 m rod welded to a 40 times heavier cube read 0.187 m, its
+/// own centre 0.537 m out, and the pair fell asleep turning at 0.2 rad/s (round 13 review, finding 9).
+fn link_reach(l: &crate::Link) -> f64 {
+    if l.riders.is_empty() {
+        return reach(l.mass, l.inertia);
+    }
+    l.riders.iter().map(|r| r.offset.position.length() + reach(r.mass, r.inertia)).fold(0.0, kn_math::det::max)
+}
+
 /// Whether a tree is awake and its fastest point moves at [`SLEEP_SPEED`] or more (`None` if it is asleep or has no
 /// links), and whether the sleep update's island-less pass would change it (a still time to reset, or no links and
 /// awake). A link's fastest point moves at most its centre's speed and its turn rate times its reach ([`reach`]): the
@@ -25,7 +36,7 @@ pub fn speed(t: &Tree) -> (Option<bool>, bool) {
         t.links
             .iter()
             .enumerate()
-            .map(|(i, l)| t.point_velocity(i, l.pose.position).length() + l.v.ang.length() * reach(l.mass, l.inertia))
+            .map(|(i, l)| t.point_velocity(i, l.pose.position).length() + l.v.ang.length() * link_reach(l))
             .fold(0.0, kn_math::det::max)
             >= SLEEP_SPEED
     });
