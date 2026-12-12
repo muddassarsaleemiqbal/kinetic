@@ -39,12 +39,15 @@ impl World {
         let span = self.settings.detect_steps.max(1);
         let edited = self.planned.as_ref().is_none_or(|(_, e)| *e != self.edits);
         // A packed body that left its bounds was seen as the last step wrote it back (`lone_finish`); the general
-        // trees' bodies are looked at here; and while anything sleeps, every body is read for the wake's checks.
+        // trees' bodies are looked at here; and while anything sleeps, every body is read for the wake's checks. A
+        // packed solver made afresh (a clone's) has no list of the general trees yet, so every body is read (round 13
+        // review, finding 4: a clone mid-span missed a body the original saw leave).
         let sleepers = self.trees.par_iter().with_min_len(TREE_CHUNK * 4).any(|t| t.asleep);
+        let every = sleepers || !self.lone.planned;
         let detect = self.since_detect + 1 >= span
             || edited
             || self.escape_pending
-            || phase("track", || if sleepers { self.escaped() } else { self.general_escaped() });
+            || phase("track", || if every { self.escaped() } else { self.general_escaped() });
         if detect {
             let pairs = phase("broad", || self.broad_phase());
             phase("narrow", || self.narrow_phase(&pairs));

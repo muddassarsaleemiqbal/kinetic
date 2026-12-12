@@ -61,3 +61,37 @@ fn a_body_braked_between_detections_is_not_passed_by_its_follower() {
         assert!(closest > -1e-3, "every {every}: the follower went {} mm into or past the leader", -closest * 1e3);
     }
 }
+
+/// A 5 mm steel ball on a slider along x from a fixed post (so the general solver steps it), at rest 60 mm short of a
+/// fixed 5 mm plate, in no gravity, contacts found every fourth step (round 13 review, finding 4). After the first
+/// step it is pushed to 20 m/s; after the second the world is cloned. The clone's packed solver is made afresh, its
+/// list of the general solver's trees empty until it plans, and the escape check that reads that list saw nothing:
+/// the clone went 83 mm on without a contact. Stepped on side by side, the clone and the original agree bit for
+/// bit, and the ball stops at the plate's face in both.
+#[test]
+fn a_clone_mid_span_finds_what_the_original_finds() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, detect_steps: 4, ..Settings::default() });
+    let r = 0.005;
+    let post = Shape::cuboid(DVec3::splat(0.05));
+    let post = w.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(DVec3::new(0.0, 0.5, 0.0)))).unwrap();
+    let plate = Shape::cuboid(DVec3::new(0.005, 0.2, 0.2));
+    w.add_body(&BodyDesc::fixed(plate, Material::STEEL, Pose::at(DVec3::X * (r + 0.06 + 0.0025)))).unwrap();
+    let ball = Shape::Sphere { radius: Meters::new(r) };
+    let ball = w.add_body(&BodyDesc::dynamic(ball, Material::STEEL, Pose::at(DVec3::ZERO))).unwrap();
+    let d = super::joint_here(&w, crate::JointKind::Slider { limits: None }, post, ball, DVec3::ZERO, DVec3::X);
+    w.add_joint(post, ball, &d).unwrap();
+    w.step();
+    let mass = Material::STEEL.density.value() * 4.0 / 3.0 * core::f64::consts::PI * r.powi(3);
+    let h = w.settings().step.value();
+    w.apply_force(ball, DVec3::X * (mass * 20.0 / h), w.pose(ball).unwrap().position);
+    w.step();
+    let mut copy = w.clone();
+    for _ in 0..20 {
+        w.step();
+        copy.step();
+        let (a, b) = (w.pose(ball).unwrap().position, copy.pose(ball).unwrap().position);
+        assert_eq!(a.to_array().map(f64::to_bits), b.to_array().map(f64::to_bits), "original {a}, clone {b}");
+    }
+    let x = copy.pose(ball).unwrap().position.x;
+    assert!(x < 0.06 + 1e-3, "the ball's surface is {} mm past the plate's face", (x - 0.06) * 1e3);
+}
