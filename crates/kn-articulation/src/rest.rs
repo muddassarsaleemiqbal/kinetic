@@ -1,6 +1,7 @@
 //! A tree at rest: whether it still moves, and putting it to sleep.
 
 use kn_body::Sv;
+use kn_units::{Meters, MetersPerSecond, Seconds};
 
 use crate::Tree;
 
@@ -37,8 +38,8 @@ fn link_reach(l: &crate::Link) -> f64 {
 /// finding 4).
 pub fn speed(t: &Tree) -> (Option<bool>, bool) {
     let fast = (!t.asleep && !t.links.is_empty()).then(|| {
-        let fastest = fastest_point(t);
-        fastest >= SLEEP_SPEED && (fastest >= WINDOW_SPEED || !in_range(t))
+        let fastest = fastest_point_m(t);
+        fastest >= SLEEP_SPEED && (fastest >= WINDOW_SPEED.value() || !in_range(t))
     });
     (fast, !t.asleep && (t.links.is_empty() || t.still_time != 0.0))
 }
@@ -51,7 +52,7 @@ pub fn speed(t: &Tree) -> (Option<bool>, bool) {
 /// 0.81 m/s or more, past this. A coasting 3,600 rpm rotor, one turn an update, slept and stopped dead (round 21
 /// review, finding 4). [`renew`] also starts the window again whenever a link turns a quarter turn or more between
 /// updates, for slower updates.
-pub const WINDOW_SPEED: f64 = 0.5;
+pub const WINDOW_SPEED: MetersPerSecond = MetersPerSecond::new(0.5);
 
 /// How far any point of a still tree may go over its sleep window, m. Over the world's sleep time of 0.5 s it allows an
 /// average of 4 mm/s, a twelfth of [`SLEEP_SPEED`]: a tree whose points stay within this of where they were for that
@@ -60,13 +61,18 @@ pub const WINDOW_SPEED: f64 = 0.5;
 /// (`docs/decisions.md` §31, "phantom velocities", and §37); its points' places do not move. Box2D and Bullet sleep on
 /// velocity alone, over a time (Catto, Box2D `b2_timeToSleep`; Coumans, Bullet `btRigidBody::updateDeactivation`);
 /// this tests the motion that velocity stands for, over the same time.
-pub const SLEEP_RANGE: f64 = 2e-3;
+pub const SLEEP_RANGE: Meters = Meters::new(2e-3);
 
 /// How far any point of a tree has gone since its sleep window started: for each link, its centre's displacement plus
 /// its turn times its reach (the turn bounded by `π sin(θ/2)`, the quaternion's vector part); infinite when the
 /// window must start again (no window, or the tree's links changed).
 #[must_use]
-pub fn excursion(t: &Tree) -> f64 {
+pub fn excursion(t: &Tree) -> Meters {
+    Meters::new(excursion_m(t))
+}
+
+/// [`excursion`], m.
+fn excursion_m(t: &Tree) -> f64 {
     if t.rest.len() != t.links.len() || t.links.is_empty() {
         return f64::INFINITY;
     }
@@ -82,7 +88,7 @@ pub fn excursion(t: &Tree) -> f64 {
 
 /// How long a window must run before a tree that has stayed within [`SLEEP_RANGE`] in it counts as still, s: the
 /// world's sleep time (`kn-physics`, `SLEEP_TIME`).
-pub const WINDOW: f64 = 0.5;
+pub const WINDOW: Seconds = Seconds::new(0.5);
 
 /// Whether a tree's window says it is still: its points have gone no farther since the window started than
 /// [`SLEEP_RANGE`], or, once the window has run longer than [`WINDOW`], than an average of `SLEEP_RANGE / WINDOW`
@@ -91,7 +97,7 @@ pub const WINDOW: f64 = 0.5;
 /// still for 0.6 s and knocked 50 mm away at 3 m/s read still, and could fall asleep in the air (round 21 review,
 /// finding 4).
 fn in_range(t: &Tree) -> bool {
-    excursion(t) <= SLEEP_RANGE * kn_math::det::max(1.0, t.rest_age / WINDOW)
+    excursion_m(t) <= SLEEP_RANGE.value() * kn_math::det::max(1.0, t.rest_age / WINDOW.value())
 }
 
 /// Starts a tree's sleep window again where it now stands, if it has gone past [`SLEEP_RANGE`] since the last start,
@@ -100,7 +106,8 @@ fn in_range(t: &Tree) -> bool {
 /// A tree with a link that turned a quarter turn or more since the last update (`|ω| dt ≥ π/2`) has its window
 /// emptied instead, so it does not count as still by it at the next update: a link turning about a whole turn between
 /// updates would come back to the window's orientation ([`WINDOW_SPEED`]).
-pub fn renew(t: &mut Tree, dt: f64) -> bool {
+pub fn renew(t: &mut Tree, dt: Seconds) -> bool {
+    let dt = dt.value();
     if t.asleep {
         return false;
     }
@@ -109,7 +116,7 @@ pub fn renew(t: &mut Tree, dt: f64) -> bool {
         t.rest_age = 0.0;
         return true;
     }
-    if excursion(t) <= SLEEP_RANGE {
+    if excursion_m(t) <= SLEEP_RANGE.value() {
         t.rest_age += dt;
         return false;
     }
@@ -121,7 +128,12 @@ pub fn renew(t: &mut Tree, dt: f64) -> bool {
 
 /// A bound on the speed of a tree's fastest point: each link's centre speed plus its turn rate times its reach.
 #[must_use]
-pub fn fastest_point(t: &Tree) -> f64 {
+pub fn fastest_point(t: &Tree) -> MetersPerSecond {
+    MetersPerSecond::new(fastest_point_m(t))
+}
+
+/// [`fastest_point`], m/s.
+fn fastest_point_m(t: &Tree) -> f64 {
     t.links
         .iter()
         .enumerate()

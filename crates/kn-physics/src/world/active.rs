@@ -130,7 +130,7 @@ impl World {
         let pairs: Vec<(usize, usize)> = phase("broad", || {
             let (mut broad, mut now) = (core::mem::take(&mut self.broad), core::mem::take(&mut self.now));
             let world: &Self = self;
-            let changed = broad.refresh_active(&mut now, &world.bodies, &world.active.bodies, dt, |b| world.now_of(b));
+            let changed = broad.refresh_active(&mut now, &world.bodies, &world.active.bodies, kn_units::Seconds::new(dt), |b| world.now_of(b));
             (self.broad, self.now) = (broad, now);
             if changed {
                 self.active.edges = self.active_edges();
@@ -150,7 +150,7 @@ impl World {
         let pairs = self.contacts.pairs().len();
         if bodies.len() > MOST
             || (bodies.len() > DENSE && pairs > DENSE_PAIRS)
-            || !kn_contact::sleepers_keep(&self.contacts, &self.now, &self.bodies, dt)
+            || !kn_contact::sleepers_keep(&self.contacts, &self.now, &self.bodies, kn_units::Seconds::new(dt))
         {
             return;
         }

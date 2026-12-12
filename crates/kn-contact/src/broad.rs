@@ -429,9 +429,10 @@ impl Broad {
         now: &mut [Now],
         bodies: &[BodyEntry],
         active: &[usize],
-        dt: f64,
+        dt: kn_units::Seconds,
         read: impl Fn(usize) -> Now,
     ) -> bool {
+        let dt = dt.value();
         let mut moved = Vec::new();
         for &b in active {
             let (Some(slot), Some(path), Some(tight)) = (now.get_mut(b), self.paths.get_mut(b), self.tight.get_mut(b))

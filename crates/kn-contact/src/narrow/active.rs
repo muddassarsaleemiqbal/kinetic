@@ -7,6 +7,7 @@
 //! normal returns itself. A pile asleep but for a few bodies then needs only its awake bodies' pairs found: the rest
 //! of the set stands as it is.
 
+use kn_units::Seconds;
 use rayon::prelude::*;
 
 use kn_body::BodyEntry;
@@ -17,8 +18,8 @@ use crate::{ContactSet, Now};
 /// Whether every pair in `contacts` with no awake side would keep its manifold if collided again now
 /// ([`Narrow::keeps`]): then a search over the awake bodies' pairs alone finds what a full one would.
 #[must_use]
-pub fn sleepers_keep(contacts: &ContactSet, now: &[Now], bodies: &[BodyEntry], dt: f64) -> bool {
-    let narrow = Narrow { dt, now, bodies };
+pub fn sleepers_keep(contacts: &ContactSet, now: &[Now], bodies: &[BodyEntry], dt: Seconds) -> bool {
+    let narrow = Narrow { dt: dt.value(), now, bodies };
     contacts.pairs().par_iter().with_min_len(NARROW_CHUNK).all(|p| {
         let awake = |b: usize| now.get(b).is_some_and(|n| n.awake);
         awake(p.a) || awake(p.b) || narrow.keeps(p.a, p.b, p.found)
@@ -69,9 +70,9 @@ pub fn refresh_kept(
     pairs: &[(usize, usize)],
     now: &[Now],
     bodies: &[BodyEntry],
-    dt: f64,
+    dt: Seconds,
 ) -> bool {
-    let narrow = Narrow { dt, now, bodies };
+    let narrow = Narrow { dt: dt.value(), now, bodies };
     let same = pairs.len() == contacts.pairs().len()
         && pairs
             .par_iter()

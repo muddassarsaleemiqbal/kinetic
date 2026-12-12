@@ -54,7 +54,7 @@ impl World {
                     // narrow phase would, without colliding them again (`kn-contact`, `refresh_kept`).
                     let dt = self.span();
                     let kept = !self.active.full
-                        && kn_contact::refresh_kept(&mut self.contacts, &pairs, &self.now, &self.bodies, dt);
+                        && kn_contact::refresh_kept(&mut self.contacts, &pairs, &self.now, &self.bodies, kn_units::Seconds::new(dt));
                     if kept {
                         self.active.scheduled += 1;
                     } else {

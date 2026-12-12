@@ -2,6 +2,7 @@
 
 use kn_body::Pose;
 use kn_math::{DQuat, DVec3};
+use kn_units::Seconds;
 
 use super::{WINDOW, renew, speed};
 use crate::Tree;
@@ -19,11 +20,11 @@ fn cube(pose: Pose, v: DVec3, w: DVec3) -> Tree {
 fn a_box_knocked_away_after_its_window_ran_reads_moving() {
     let start = Pose::at(DVec3::Y);
     let mut t = cube(start, DVec3::ZERO, DVec3::ZERO);
-    assert!(renew(&mut t, 0.0), "the window did not start");
+    assert!(renew(&mut t, Seconds::new(0.0)), "the window did not start");
     for _ in 0..36 {
-        renew(&mut t, 1.0 / 60.0);
+        renew(&mut t, Seconds::new(1.0 / 60.0));
     }
-    assert!(t.rest_age > WINDOW);
+    assert!(t.rest_age > WINDOW.value());
     let mut knocked = cube(Pose::at(DVec3::new(0.05, 1.0, 0.0)), DVec3::X * 3.0, DVec3::ZERO);
     knocked.rest = t.rest.clone();
     knocked.rest_age = t.rest_age;
@@ -45,6 +46,6 @@ fn a_rotor_turning_a_whole_turn_an_update_reads_moving() {
     t.rest = vec![t.links[0].pose];
     t.rest_age = 0.6;
     assert_eq!(speed(&t).0, Some(true), "a 3,600 rpm rotor back at its window's orientation read still");
-    assert!(renew(&mut t, 1.0 / 60.0));
+    assert!(renew(&mut t, Seconds::new(1.0 / 60.0)));
     assert!(t.rest.is_empty() && t.rest_age == 0.0, "a link turning a whole turn an update kept its window");
 }
