@@ -4889,3 +4889,69 @@ Its position is the ball's turn since the substep's start, `R R₀⁻¹`, in its
 `moved`), turned into world axes, where its rate and its rows are, and read along the row. It holds to under 1 µrad
 over 60 s.
 
+### Not done
+
+- **The general DC radial compiler** (priority 3). Not started; the parent's order put it third. After #98, the budgets
+  and the ball's friction, this session had too little left for it. It needs:
+  - an element interface for declaring two-terminal branches (the relay is two: its coil and its contact; a cable's
+    heat terminal carries last step's heat, so it is uncoupled within the step);
+  - its place in `Component`'s solve beside the ports, latency and commit checks;
+  - the spike's every-step audit as the gate (1 µA, 0.12 µV, identical fuse events).
+
+  Design for the next round:
+  - each branch-declaring element names its terminal pairs;
+  - a component whose electric nodes, with the reference removed, form a forest takes the tree path. Its shunts to the
+    reference become each node's demand `G U + B`. Linear subtrees are reduced once a step to affine maps. Each Newton
+    iteration re-evaluates only the nonlinear branches and the paths from them to their tree's root, solves the root's
+    scalar equation, and back-substitutes;
+  - the elements' own `limit` and the general solver's tolerances apply;
+  - anything not converged or not finite goes to the general solver before its commit.
+- **Priority 5** (#40, #91, #95–#97): not started.
+
+### Results
+
+Quiet: every run started under a one-minute load of 3 (2.43 to 2.99; the start of each is in the log), one scene a
+process, 600 frames, ten threads. The GPT spike ran on this Mac in `kinetic-research` throughout. Round 22's binary is
+aa5b1b1, built in its own target directory (a first attempt shared the main target and built one binary twice: thrown
+away). Round 23's is 12edfcf. Pairs alternated r22, r23, r23, r22, minutes apart.
+
+| Scene (frame) | Budget | Round 22, two runs (faults) | Round 23, two runs (faults) | Widest loop gap, r23 |
+| --- | --- | --- | --- | --- |
+| A | 3 ms (6) | 4.20, 4.20 (0) | **4.24, 4.23** (0); worst 6.5–6.8 | 0.44 mm |
+| A-monster | 12 ms (24) | 15.5, 15.6 (0) | **15.5, 15.6** (0); worst 20.4 (met) | 0.21 mm |
+| B fleet | 6 ms (9) | 528, 517 (**1,605, 1,643**; gap 3.4 km) | **53.5, 55.3** (0); worst 69–85 | 0.94 mm |
+| F | 8 ms (12) | 508, 559 (**1,249, 1,293**; gap 48 km) | **59.9, 59.5** (0); worst 78–104 | 0.94 mm |
+| G, 600 frames | 6, none over 33 | 15.0, 15.2 (0); worst 40–45 | **15.0, 15.1** (0); worst 39.4–39.7 | — |
+| I | 8 (16.7) | 20.8, 20.7 (0) | **20.5, 20.3** (0); worst 23–28 | — |
+
+- A, A-monster, G and I: unchanged within a percent. The hold changes their bits (new hashes), not their cost.
+- The fleet and F are first measured clean this round. Their 50–60 ms a frame is mostly physics (46–50 ms):
+  - the fleet is 20 of A's machines, about 13 times A's frame;
+  - its "short-stepped 17" are network short steps, not faults.
+
+**The other scenes** (round 23 only):
+
+| Scene | Budget | Round 23 | Faults |
+| --- | --- | --- | --- |
+| B pickups (frame) | 6 ms (9) | 194.2 (worst 268) | 0 |
+| C (network step) | 0.5 ms | **0.340** | 0 (538 of 2,783 fuses blown) |
+| D (network step) | 1 ms | **0.068** | 0 (19 breaker trips) |
+| E (network step) | 0.3 ms | **0.281** | 0 |
+| H (240 Hz step) | 4 ms (8) | **0.42** (worst 8.65) | 0 |
+
+- **Met at ×1:** C, D and E, and H's average. A-monster's worst frame (20.4 against 24) is met; its average is not
+  (15.5 against 12). Not met: A (4.24 against 3), G, I, the fleets, F, and H's worst step (8.65 against 8).
+- **Faults:** none in any round 23 run. There were no failed, unconverged or singular solves and no refused inputs.
+- **Determinism:** every run's hash was the same on one thread and on ten. The fleet's and F's checks reach 1,201–1,345
+  steps within the cap, against 128–141 before.
+- **Unsettled contacts** (the packed solver's settling counter, not a fault): G 10,582; H 228; pickups 41,382. The
+  pickups' count is over 600 frames, against round 22's 8,199 over 120.
+
+### Next levers, by size
+
+1. **The general DC radial compiler** (I, C), designed above: about 2.8 ms off I's frame, by C's spike.
+2. **The fleet's and F's physics** (46–50 ms): twenty of A's islands. Per-island work and the world-wide passes (#40)
+   are the next look, now that the fleet runs clean.
+3. **A's serial floor** (4.2 against 3 ms) and A-monster's physics (12.7–12.9 ms).
+4. **#91's variational substep;** then **#95, #96 and #97**, each a correctness fix first.
+
