@@ -91,6 +91,12 @@ impl Tree {
             self.apply(sources);
             return;
         }
+        if let [first] | [first, _] = sources
+            && sources.iter().all(|s| source_link(s) < self.links.len())
+        {
+            self.push_pair(first, sources.get(1));
+            return;
+        }
         let mut path = core::mem::take(&mut self.path);
         self.span(sources.iter().map(source_link), &mut path);
         self.inward(&path, sources);
@@ -103,6 +109,79 @@ impl Tree {
             }
         }
         self.path = path;
+        self.pending = true;
+    }
+
+    /// Merge two descending paths without sorting their union. Parents precede
+    /// children in storage. Seed both ends before visiting either, so an ancestor's
+    /// own source precedes both child contributions, as in inward (Featherstone
+    /// 2008, §7.3). Each link receives one pending addition per row as before.
+    fn push_pair(&mut self, first: &Source, second: Option<&Source>) {
+        // The state writer also sees scratch. Keep the ascending path and
+        // the final inward fields, even though pending reads only need the sums.
+        self.path.clear();
+        let mut a = source_link(first);
+        let mut b = second.map(source_link);
+        let mut sp = Sv::ZERO;
+        let mut su = DVec3::ZERO;
+        let mut other_sp = Sv::ZERO;
+        let mut other_su = DVec3::ZERO;
+        let seed = |s: &Source, p: &mut Sv, u: &mut DVec3| match *s {
+            Source::Link(_, imp) => *p -= imp,
+            Source::Joint(_, imp) => *u += imp,
+        };
+        seed(first, &mut sp, &mut su);
+        if let Some(s) = second {
+            if b == Some(a) {
+                seed(s, &mut sp, &mut su);
+                b = None;
+            } else {
+                seed(s, &mut other_sp, &mut other_su);
+            }
+        }
+        loop {
+            if let Some(k) = b.as_mut()
+                && *k > a
+            {
+                core::mem::swap(&mut a, k);
+                core::mem::swap(&mut sp, &mut other_sp);
+                core::mem::swap(&mut su, &mut other_su);
+            }
+            let Some(link) = self.links.get_mut(a) else { break };
+            let dy = &mut link.dyn_;
+            su -= ut(&dy.s, sp);
+            self.path.push(a);
+            dy.sp = sp;
+            dy.su = su;
+            dy.pending_u += su;
+            match link.parent {
+                Parent::Link(p) => {
+                    let up = sp + u_mul(&dy.u, dy.dinv * su);
+                    let at = dy.at;
+                    let Some(parent) = self.links.get(p) else { break };
+                    let impulse = up.shift_force(at - parent.dyn_.at);
+                    a = p;
+                    if b == Some(p) {
+                        sp = other_sp + impulse;
+                        su = other_su;
+                        b = None;
+                    } else {
+                        sp = Sv::ZERO + impulse;
+                        su = DVec3::ZERO;
+                    }
+                }
+                end => {
+                    if end == Parent::Free {
+                        self.pending_root += sp;
+                    }
+                    let Some(k) = b.take() else { break };
+                    a = k;
+                    sp = other_sp;
+                    su = other_su;
+                }
+            }
+        }
+        self.path.reverse();
         self.pending = true;
     }
 

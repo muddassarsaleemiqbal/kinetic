@@ -135,3 +135,35 @@ fn omega_answers_an_impulse_at_its_link_as_the_response_does() {
         }
     }
 }
+
+#[test]
+fn merged_paths_preserve_pending_bits() {
+    let mut actual = branched();
+    let mut reference = actual.clone();
+    let bits = |v: DVec3| v.to_array().map(f64::to_bits);
+    let mut inputs = sources();
+    inputs.push(Source::Link(0, Sv::new(DVec3::X, DVec3::Y)));
+    for a in &inputs {
+        for b in &inputs {
+            for src in [&[*a][..], &[*a, *b][..]] {
+                actual.push_impulse(src);
+                let mut path = Vec::new();
+                reference.span(src.iter().map(super::source_link), &mut path);
+                reference.inward(&path, src);
+                for i in path {
+                    if let Some(l) = reference.links.get_mut(i) {
+                        l.dyn_.pending_u += l.dyn_.su;
+                        if l.parent == Parent::Free {
+                            reference.pending_root += l.dyn_.sp;
+                        }
+                    }
+                }
+                assert_eq!(bits(actual.pending_root.lin), bits(reference.pending_root.lin));
+                assert_eq!(bits(actual.pending_root.ang), bits(reference.pending_root.ang));
+                for (x, y) in actual.links.iter().zip(&reference.links) {
+                    assert_eq!(bits(x.dyn_.pending_u), bits(y.dyn_.pending_u));
+                }
+            }
+        }
+    }
+}
