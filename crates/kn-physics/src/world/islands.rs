@@ -10,6 +10,12 @@ use kn_articulation::JointPlace;
 impl World {
     /// Each tree's island, named by its lowest tree index.
     pub(crate) fn islands(&self) -> Vec<usize> {
+        self.islands_joined(|_, _| true)
+    }
+
+    /// Each tree's island as [`World::islands`] finds it, but joined through a pushing contact only where `contact`
+    /// allows its two trees (`sleep.rs`: none, for link groups).
+    pub(crate) fn islands_joined(&self, contact: impl Fn(usize, usize) -> bool) -> Vec<usize> {
         let mut sets = kn_math::UnionFind::new(self.trees.len());
         for c in &self.couplings {
             let trees: Vec<usize> = c
@@ -53,7 +59,9 @@ impl World {
             .filter_map(|pair| self.now(pair.a).tree.zip(self.now(pair.b).tree))
             .collect();
         for (a, b) in pushed {
-            sets.join(a, b);
+            if contact(a, b) {
+                sets.join(a, b);
+            }
         }
         (0..self.trees.len()).map(|t| sets.find(t)).collect()
     }

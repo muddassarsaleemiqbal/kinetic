@@ -301,6 +301,9 @@ impl Bundle {
                 ) {
                     (*x, *y, *z) = (ra, rb, (pb.position + rb - pa.position - ra).dot(n));
                     *e = drift(sb, rb, rho_b, n) - drift(sa, ra, rho_a, -n);
+                    if p.anchored {
+                        *e += anchor_pull(p, qa, qb, n);
+                    }
                     (*u, *w) = (rho_a, rho_b);
                 }
             }
@@ -331,6 +334,32 @@ impl Bundle {
         let [n, t1, t2] = self.points.get(k)?.lambda;
         Some((n.lane(lane), [t1.lane(lane), t2.lane(lane)]))
     }
+}
+
+/// The share of a sticking point's anchor error its friction rows take back over a substep, in the biased pass only:
+/// Baumgarte's position feedback at `β = 0.25 / h` (Baumgarte, "Stabilization of constraints and integrals of motion
+/// in dynamical systems", *Computer Methods in Applied Mechanics and Engineering* 1(1), 1972), as the contact research
+/// proposes (`docs/research/contact-model.md`, "persistent sticking anchors"). Not sensitive: 0.1 and 0.5 left 84 and
+/// 73 of scene G's trees creeping past 2 mm a second at 10 s, 0.25 left 57 to 92 (`docs/decisions.md` §37).
+pub const ANCHOR_SHARE: f64 = 0.25;
+
+/// The most an anchor's pull may move a point in one substep, m: half a metre a second at 240 Hz. A pull never
+/// exceeds what the point's friction may give, as its rows stay clamped to their cone.
+const ANCHOR_STEP: f64 = 0.5 / 240.0;
+
+/// A sticking point's anchor error in the tangent plane, `(x_b − x_a) − n ((x_b − x_a) · n)` for its two anchors'
+/// places now, times [`ANCHOR_SHARE`]: folded into the friction rows' drift, the biased pass moves the point back by
+/// that much over the substep (the relaxing pass, which sets the velocities, never sees it). A round side rolls, its
+/// contact moving over it, and has none.
+fn anchor_pull(p: &ContactPoint, qa: &Pose, qb: &Pose, n: DVec3) -> DVec3 {
+    if !p.anchored || p.round != [0.0, 0.0] {
+        return DVec3::ZERO;
+    }
+    let [sa, sb] = p.stick;
+    let d = (qb.position + qb.rotation * sb) - (qa.position + qa.rotation * sa);
+    let c = (d - n * d.dot(n)) * ANCHOR_SHARE;
+    let len = c.length();
+    if len > ANCHOR_STEP { c * (ANCHOR_STEP / len) } else { c }
 }
 
 /// A packed body's mass, if the index names one.

@@ -174,6 +174,10 @@ impl Narrow<'_> {
                     round: [round_a, round_b],
                     centre_a: centre(&ea.shape, local_a, -local_n, round_a),
                     centre_b: centre(&eb.shape, local_b, n_b, round_b),
+                    // A point that continues one keeps its anchor: material points on each body, wherever the
+                    // contact is found now.
+                    stick: warm.map_or([local_a, local_b], |c| c.stick),
+                    anchored: warm.is_some_and(|c| c.anchored),
                 });
             }
         }

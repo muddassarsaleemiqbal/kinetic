@@ -132,6 +132,7 @@ impl World {
             deferred_breaks: Vec::new(),
             sleep_steps: 0,
             since_sleep: 0.0,
+            blocking_last: Vec::new(),
             planned: None,
             edits: 0,
         }
@@ -296,6 +297,7 @@ impl World {
             }
             t.asleep = false;
             t.still_time = 0.0;
+            t.poked = true;
         }
     }
 

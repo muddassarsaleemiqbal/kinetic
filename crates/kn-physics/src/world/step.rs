@@ -4,15 +4,9 @@
 use rayon::prelude::*;
 
 use super::World;
-use kn_articulation::{sleep, speed};
 use kn_body::Place;
 use kn_body::profile::phase;
 use kn_math::DVec3;
-
-/// A tree slower than [`kn_articulation::SLEEP_SPEED`] for this long (s) falls asleep.
-const SLEEP_TIME: f64 = 0.5;
-/// An awake body touching a sleeping one faster than this (m/s) wakes it.
-const WAKE_SPEED: f64 = 0.1;
 
 /// The most a joint may turn in one substep, in radians.
 const MAX_TURN: f64 = kn_articulation::MAX_TURN;
@@ -64,6 +58,8 @@ impl World {
             phase("wake", || {
                 phase("wake.touched", || self.wake_touched());
                 phase("wake.islands", || self.wake_islands());
+                // After the islands, so a tree woken quietly does not wake its own.
+                phase("wake.quiet", || self.wake_quiet());
             });
         }
         // Who slept as the last step was solved, against who is awake now: woken by the wake above or from outside
@@ -208,6 +204,7 @@ impl World {
             })
         });
         self.escape_pending |= left;
+        phase("finish.anchors", || self.update_anchors());
         phase("finish.loads", || self.read_loads(h));
         // The riders' applied forces, which the welds' loads have read (`welded.rs`), were the step's.
         if self.has_riders {
@@ -354,137 +351,11 @@ impl World {
         n
     }
 
-    /// Wakes sleeping trees that an awake, moving body touches, and the neighbours of trees woken last step; whether
-    /// it woke any.
-    fn wake_touched(&mut self) -> bool {
-        let world: &Self = self;
-        let wake: Vec<usize> = world
-            .contacts
-            .pairs()
-            .par_iter()
-            .with_min_len(512)
-            .flat_map_iter(|pair| {
-                let (a, b) = (pair.a, pair.b);
-                let (na, nb) = (world.now(a), world.now(b));
-                [(na, nb), (nb, na)].into_iter().filter_map(move |(me, other)| {
-                    let (me_tree, other_tree) = (me.tree?, other.tree?);
-                    let other_awake = other.awake && world.trees.get(other_tree).is_some_and(|t| t.still_time == 0.0);
-                    (!me.awake && other_awake && other.v.length() + other.w.length() > WAKE_SPEED).then_some(me_tree)
-                })
-            })
-            .collect();
-        let woke = !wake.is_empty();
-        for t in wake {
-            if let Some(t) = self.trees.get_mut(t) {
-                t.asleep = false;
-                t.still_time = 0.0;
-            }
-        }
-        woke
-    }
-
     pub(crate) fn tree_of(&self, body: usize) -> Option<usize> {
         match self.bodies.get(body)?.place {
             Place::Link { tree, .. } => Some(tree),
             _ => None,
         }
-    }
-
-    /// Islands still for long enough fall asleep together, unless a joint drive holds them awake. Each pass over
-    /// the trees runs on the thread pool, and only the islands' flags are gathered in order.
-    fn update_sleep(&mut self, dt: f64) {
-        // Each awake tree's fastest point: moving, or still enough to count towards sleep.
-        // And whether it would be changed by the pass below for an island-less step (a still time to reset, or no
-        // links and awake). A packed tree's were found as the step's end wrote it (`lone_finish`), and nothing has
-        // touched it since; the others' are found here.
-        let pre = core::mem::take(&mut self.lone.speeds);
-        let index = &self.lone.index;
-        let (fast, stale): (Vec<Option<bool>>, Vec<bool>) = self
-            .trees
-            .par_iter()
-            .enumerate()
-            .with_min_len(TREE_CHUNK * 4)
-            .map(|(ti, t)| match (index.get(ti), pre.get(ti)) {
-                (Some(&i), Some(&known)) if i != kn_constraint::STILL => known,
-                _ => speed(t),
-            })
-            .unzip();
-        self.lone.speeds = pre;
-        // Every awake tree moving: every island with one is moving, so none is still and none falls asleep, and its
-        // islands need not be found (a settling pile's first steps).
-        // (A tree of no links is an island of its own with nothing moving it, and sleeps, as below.)
-        // A settling pile's trees already have no still time, and the pass is skipped.
-        if fast.iter().flatten().all(|&f| f) {
-            if stale.iter().any(|&s| s) {
-                self.trees.par_iter_mut().with_min_len(TREE_CHUNK * 4).for_each(|t| {
-                    if t.links.is_empty() {
-                        sleep(t);
-                    } else if !t.asleep {
-                        t.still_time = 0.0;
-                    }
-                });
-            }
-            self.awake_links =
-                self.trees.iter().zip(&fast).filter(|(_, f)| f.is_some()).map(|(t, _)| t.links.len()).sum();
-            self.trees_counted = self.trees.len();
-            return;
-        }
-        let islands = phase("sleep.islands", || self.islands());
-        let driven: Vec<usize> =
-            kn_articulation::drives(&self.joints).keys().filter_map(|k| islands.get(k.0).copied()).collect();
-        // Each awake tree's island and whether its fastest point or a drive moves it.
-        let awake: Vec<Option<(usize, bool)>> = fast
-            .par_iter()
-            .zip(&islands)
-            .with_min_len(TREE_CHUNK * 4)
-            .map(|(f, &island)| f.map(|f| (island, f || driven.contains(&island))))
-            .collect();
-        let mut moving = vec![false; self.trees.len()];
-        for &(island, fast) in awake.iter().flatten() {
-            if fast && let Some(m) = moving.get_mut(island) {
-                *m = true;
-            }
-        }
-        // Each awake tree's time still, and then each island that has a tree not yet still for long enough.
-        let still: Vec<Option<(usize, f64)>> = self
-            .trees
-            .par_iter_mut()
-            .zip(&awake)
-            .with_min_len(TREE_CHUNK * 4)
-            .map(|(t, a)| {
-                let &(island, _) = a.as_ref()?;
-                t.still_time = if moving.get(island).copied().unwrap_or(true) { 0.0 } else { t.still_time + dt };
-                Some((island, t.still_time))
-            })
-            .collect();
-        let mut ready = vec![true; self.trees.len()];
-        for &(island, time) in still.iter().flatten() {
-            if time < SLEEP_TIME
-                && let Some(r) = ready.get_mut(island)
-            {
-                *r = false;
-            }
-        }
-        // The islands ready fall asleep, and the trees left awake are counted, in one pass.
-        let (awake, fell) = self
-            .trees
-            .par_iter_mut()
-            .zip(&islands)
-            .with_min_len(TREE_CHUNK * 4)
-            .map(|(t, &island)| {
-                let falls = !t.asleep && ready.get(island).copied().unwrap_or(false);
-                if falls {
-                    sleep(t);
-                }
-                (if t.asleep { 0 } else { t.links.len() }, falls)
-            })
-            .reduce(|| (0, false), |a, b| (a.0 + b.0, a.1 || b.1));
-        self.awake_links = awake;
-        // A tree fallen asleep has its velocities zeroed: the packed state no longer matches it.
-        if fell {
-            self.lone.resident = false;
-        }
-        self.trees_counted = self.trees.len();
     }
 
     /// Drops the kept impulses of every contact between a tree woken since the last step was solved and one that was
@@ -541,32 +412,6 @@ impl World {
                 p.lambda_t = [0.0; 2];
             }
         }
-    }
-
-    /// Wakes every tree whose island has an awake tree; whether it woke any.
-    fn wake_islands(&mut self) -> bool {
-        let islands = self.islands();
-        let asleep: Vec<bool> = self.trees.par_iter().with_min_len(TREE_CHUNK * 4).map(|t| t.asleep).collect();
-        let mut awake = vec![false; self.trees.len()];
-        for (&island, &asleep) in islands.iter().zip(&asleep) {
-            if !asleep && let Some(a) = awake.get_mut(island) {
-                *a = true;
-            }
-        }
-        // Every tree is visited (a reduction, not `any`, which would stop at the first woken).
-        self.trees
-            .par_iter_mut()
-            .zip(&islands)
-            .with_min_len(TREE_CHUNK * 4)
-            .map(|(t, &island)| {
-                let woken = t.asleep && awake.get(island).copied().unwrap_or(false);
-                if woken {
-                    t.asleep = false;
-                    t.still_time = 0.0;
-                }
-                woken
-            })
-            .reduce(|| false, |a, b| a || b)
     }
 }
 

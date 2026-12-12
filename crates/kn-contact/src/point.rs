@@ -36,6 +36,14 @@ pub struct ContactPoint {
     pub centre_a: DVec3,
     /// Body b's centre of curvature at the point, in b's coordinates (`local_b` where its radius is zero).
     pub centre_b: DVec3,
+    /// The sticking anchor, a material point on each body (a's coordinates, b's coordinates) that
+    /// coincided along the contact's tangent plane when the point began to stick (Cundall and Strack, "A discrete
+    /// numerical model for granular assemblies", *Géotechnique* 29(1), 1979: the tangential spring of a sticking
+    /// contact; persistent anchors as in `docs/research/contact-model.md`).
+    pub stick: [DVec3; 2],
+    /// Whether `stick` holds: the point stuck (strictly inside its friction cone) at the last step's
+    /// end, and has since its anchor was set.
+    pub anchored: bool,
 }
 
 /// The friction directions of a contact normal: two unit vectors square to it and to each other, the same for the

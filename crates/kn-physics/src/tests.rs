@@ -18,6 +18,7 @@ mod momentum;
 mod rest;
 mod rolling;
 mod ropes;
+mod settle;
 mod spin;
 mod split;
 mod stops;

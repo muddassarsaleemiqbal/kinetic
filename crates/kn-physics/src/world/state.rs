@@ -115,6 +115,8 @@ pub struct World {
     /// in a later step (`breaks.rs`).
     pub(crate) deferred_breaks: Vec<(f64, usize)>,
     pub(crate) since_sleep: f64,
+    /// Each tree's blocking state at the last sleep update (`sleep.rs`).
+    pub(crate) blocking_last: Vec<bool>,
     /// Steps since the sleep update.
     pub(crate) sleep_steps: usize,
     /// Each tree's sleep when the lone bodies' constraints were last packed, and the edits count then; `None` before

@@ -27,20 +27,78 @@ fn link_reach(l: &crate::Link) -> f64 {
 }
 
 /// Whether a tree is awake and its fastest point moves at [`SLEEP_SPEED`] or more (`None` if it is asleep or has no
-/// links), and whether the sleep update's island-less pass would change it (a still time to reset, or no links and
+/// links) and its sleep window ([`renew`]) has not held it within [`SLEEP_RANGE`], and whether the sleep update's
+/// island-less pass would change it (a still time to reset, or no links and
 /// awake). A link's fastest point moves at most its centre's speed and its turn rate times its reach ([`reach`]): the
 /// turn rate alone, read as a speed, held two 80 mm members lying crossed on the ground awake for good at 0.05 rad/s,
 /// their corners moving 6 mm/s.
 pub fn speed(t: &Tree) -> (Option<bool>, bool) {
-    let fast = (!t.asleep && !t.links.is_empty()).then(|| {
-        t.links
-            .iter()
-            .enumerate()
-            .map(|(i, l)| t.point_velocity(i, l.pose.position).length() + l.v.ang.length() * link_reach(l))
-            .fold(0.0, kn_math::det::max)
-            >= SLEEP_SPEED
-    });
+    let fast = (!t.asleep && !t.links.is_empty()).then(|| fastest_point(t) >= SLEEP_SPEED && !in_range(t));
     (fast, !t.asleep && (t.links.is_empty() || t.still_time != 0.0))
+}
+
+/// How far any point of a still tree may go over its sleep window, m. Over the world's sleep time of 0.5 s it allows an
+/// average of 4 mm/s, a twelfth of [`SLEEP_SPEED`]: a tree whose points stay within this of where they were for that
+/// long is still, whatever its velocity reads at a step's end. A deep pile's velocities there are the relaxing pass's
+/// unconverged part of each step's `g h` (41 mm/s at 240 Hz), which the next biased pass takes back as position
+/// (`docs/decisions.md` §31, "phantom velocities", and §37); its points' places do not move. Box2D and Bullet sleep on
+/// velocity alone, over a time (Catto, Box2D `b2_timeToSleep`; Coumans, Bullet `btRigidBody::updateDeactivation`);
+/// this tests the motion that velocity stands for, over the same time.
+pub const SLEEP_RANGE: f64 = 2e-3;
+
+/// How far any point of a tree has gone since its sleep window started: for each link, its centre's displacement plus
+/// its turn times its reach (the turn bounded by `π sin(θ/2)`, the quaternion's vector part); infinite when the
+/// window must start again (no window, or the tree's links changed).
+#[must_use]
+pub fn excursion(t: &Tree) -> f64 {
+    if t.rest.len() != t.links.len() || t.links.is_empty() {
+        return f64::INFINITY;
+    }
+    t.links
+        .iter()
+        .zip(&t.rest)
+        .map(|(l, r)| {
+            let turn = (r.rotation.conjugate() * l.pose.rotation).xyz().length();
+            (l.pose.position - r.position).length() + core::f64::consts::PI * turn * link_reach(l)
+        })
+        .fold(0.0, kn_math::det::max)
+}
+
+/// How long a window must run before a tree that has stayed within [`SLEEP_RANGE`] in it counts as still, s: the
+/// world's sleep time (`kn-physics`, `SLEEP_TIME`).
+pub const WINDOW: f64 = 0.5;
+
+/// Whether a tree's window says it is still: it has stayed within [`SLEEP_RANGE`] since the window started, or the
+/// window ran for [`WINDOW`] or more before it left that range (an average under `SLEEP_RANGE / WINDOW`, 4 mm/s: a
+/// settling creep, not motion; the window then starts again).
+fn in_range(t: &Tree) -> bool {
+    excursion(t) <= SLEEP_RANGE || (t.rest_age >= WINDOW && t.rest.len() == t.links.len())
+}
+
+/// Starts a tree's sleep window again where it now stands, if it has gone past [`SLEEP_RANGE`] since the last start,
+/// else counts `dt` on it. Returns whether it started again.
+pub fn renew(t: &mut Tree, dt: f64) -> bool {
+    if t.asleep {
+        return false;
+    }
+    if excursion(t) <= SLEEP_RANGE {
+        t.rest_age += dt;
+        return false;
+    }
+    t.rest.clear();
+    t.rest.extend(t.links.iter().map(|l| l.pose));
+    t.rest_age = 0.0;
+    true
+}
+
+/// A bound on the speed of a tree's fastest point: each link's centre speed plus its turn rate times its reach.
+#[must_use]
+pub fn fastest_point(t: &Tree) -> f64 {
+    t.links
+        .iter()
+        .enumerate()
+        .map(|(i, l)| t.point_velocity(i, l.pose.position).length() + l.v.ang.length() * link_reach(l))
+        .fold(0.0, kn_math::det::max)
 }
 
 /// Puts a tree to sleep: still, and skipped by the solver until something wakes it.

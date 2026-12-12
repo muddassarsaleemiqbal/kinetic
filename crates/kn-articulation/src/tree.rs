@@ -218,6 +218,16 @@ pub struct Tree {
     pub asleep: bool,
     /// How long it has been still, in seconds.
     pub still_time: f64,
+    /// Each link's pose at the start of its sleep window (`rest.rs`, [`crate::excursion`]); empty, or of another
+    /// length than `links`, when the window must start again.
+    pub rest: Vec<Pose>,
+    /// Woken this step by a touch, which wakes it alone (`kn-physics`, `world/sleep.rs`).
+    pub touched: bool,
+    /// How long its sleep window has run, s.
+    pub rest_age: f64,
+    /// Whether something outside the solver acted on it since the last sleep update (a force, a mass, a joint, a rope,
+    /// a teleport, a split): it is then held awake with its neighbours (`kn-physics`, `world/sleep.rs`).
+    pub poked: bool,
     /// The free root's Runge-Kutta bookkeeping for the current substep.
     pub root_rk: RootStage,
     /// Loop joints' and contacts' forces on its links held through the current substep's free motion, by link.

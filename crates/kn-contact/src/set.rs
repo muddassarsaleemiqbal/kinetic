@@ -106,6 +106,19 @@ impl ContactSet {
         &mut self.points
     }
 
+    /// Each pair with its own run of points, to change side by side: the runs lie one after another in pair order.
+    pub fn runs_mut(&mut self) -> Vec<(&PairEntry, &mut [ContactPoint])> {
+        let mut rest = self.points.as_mut_slice();
+        let mut out = Vec::with_capacity(self.pairs.len());
+        for p in &self.pairs {
+            let n = p.len.min(rest.len());
+            let (run, tail) = core::mem::take(&mut rest).split_at_mut(n);
+            rest = tail;
+            out.push((p, run));
+        }
+        out
+    }
+
     /// The place of the first pair not before `(a, b)`.
     #[inline]
     pub fn lower_bound(&self, a: usize, b: usize) -> usize {

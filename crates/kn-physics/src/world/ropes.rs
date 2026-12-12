@@ -44,6 +44,7 @@ impl World {
             if let Some(t) = self.tree_of(b.0).and_then(|t| self.trees.get_mut(t)) {
                 t.asleep = false;
                 t.still_time = 0.0;
+                t.poked = true;
             }
         }
         // The packed bodies' state no longer matches the trees.

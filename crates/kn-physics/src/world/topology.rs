@@ -248,6 +248,7 @@ impl World {
             if let Some(t) = self.tree_of(body).and_then(|t| self.trees.get_mut(t)) {
                 t.asleep = false;
                 t.still_time = 0.0;
+                t.poked = true;
             }
         }
     }
@@ -288,6 +289,7 @@ impl World {
         let Some(t) = self.trees.get_mut(tree) else { return };
         t.asleep = false;
         t.still_time = 0.0;
+        t.poked = true;
         let mut inside = vec![false; t.links.len()];
         for i in 0..t.links.len() {
             let parent_inside = match t.links.get(i).map(|l| l.parent) {
@@ -390,6 +392,7 @@ impl World {
                 t.root_sv = Sv::new(t.root_w, t.root_v);
                 t.asleep = false;
                 t.still_time = 0.0;
+                t.poked = true;
                 for l in &mut t.links {
                     l.qd = DVec3::ZERO;
                     l.force = DVec3::ZERO;

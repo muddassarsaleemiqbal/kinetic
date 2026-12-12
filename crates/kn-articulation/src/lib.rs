@@ -35,7 +35,7 @@ pub use entry::{CouplingEntry, JointEntry, JointPlace, drives};
 pub use joint::{Compliance, Drive, Effort, JointDesc, JointFriction, JointKind, JointMotion};
 pub use kn_structure::Member;
 pub use response::Source;
-pub use rest::{SLEEP_SPEED, sleep, speed};
+pub use rest::{SLEEP_RANGE, SLEEP_SPEED, WINDOW, excursion, fastest_point, renew, sleep, speed};
 pub use rigid::{FreeMotion, Rigid, free_motion};
 pub use stiff::{MAX_TURN, own_inertia};
 pub use tree::{Held, JointPos, Link, LinkDynamics, Parent, RigidPart, RootStage, Stage, Tree, world_inertia};
