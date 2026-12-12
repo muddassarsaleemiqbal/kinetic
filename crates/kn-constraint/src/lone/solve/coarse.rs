@@ -47,6 +47,20 @@ pub(super) struct Coarse<const N: usize> {
     on: Mask,
 }
 
+/// The normal rows' block `K = J M⁻¹ Jᵀ` (row-major, the first `used`), for the summed inverse masses `ims`: it does
+/// not depend on which rows are active, so a pass finds it once and the coarse space is built again from it as the
+/// active rows change (#88).
+#[inline(always)]
+pub(super) fn entries<const N: usize>(rows: &[Row; N], used: usize, ims: Wide) -> [[Wide; N]; N] {
+    let mut k = [[Wide::ZERO; N]; N];
+    for (ri, ki) in rows.iter().zip(k.iter_mut()).take(used) {
+        for (rj, kij) in rows.iter().zip(ki.iter_mut()).take(used) {
+            *kij = ims + ri.a.dot(&rj.ia) + ri.b.dot(&rj.ib);
+        }
+    }
+    k
+}
+
 /// The inverse of a symmetric 3 × 3 `m` (row-major) and whether it is positive definite, lane by lane.
 #[inline(always)]
 fn inverse(m: &[[Wide; 3]; 3]) -> ([[Wide; 3]; 3], Mask) {
@@ -66,7 +80,7 @@ impl<const N: usize> Coarse<N> {
     /// lane, see [`Coarse::step`]).
     #[inline(always)]
     pub(super) fn new(
-        (points, rows): (&[Point; N], &[Row; N]),
+        (points, k): (&[Point; N], &[[Wide; N]; N]),
         has: &[Mask; N],
         used: usize,
         (ims, ms, is): (Wide, Wide, Wide),
@@ -107,16 +121,12 @@ impl<const N: usize> Coarse<N> {
             *ci = [flag(m), Wide::select(m.and(keep1), d1, zero), Wide::select(m.and(keep2), d2, zero)];
         }
         // The normal rows' block.
-        // `(m_s K + i_s D) C` a row at a time, then `Cᵀ` of it: `K`'s entries are found once each.
+        // `(m_s K + i_s D) C` a row at a time, then `Cᵀ` of it, from `K`'s entries found once a pass ([`entries`]).
+        let k = *k;
         let mut kc = [[zero; 3]; N];
         let mut kd = [zero; N];
-        let mut k = [[zero; N]; N];
-        for (i, ((ri, ki), (kci, kdi))) in
-            rows.iter().zip(k.iter_mut()).zip(kc.iter_mut().zip(kd.iter_mut())).enumerate().take(used)
-        {
-            for (j, ((rj, cj), kij_slot)) in rows.iter().zip(&c).zip(ki.iter_mut()).enumerate().take(used) {
-                let kij = ims + ri.a.dot(&rj.ia) + ri.b.dot(&rj.ib);
-                *kij_slot = kij;
+        for (i, (ki, (kci, kdi))) in k.iter().zip(kc.iter_mut().zip(kd.iter_mut())).enumerate().take(used) {
+            for (j, (cj, &kij)) in c.iter().zip(ki).enumerate().take(used) {
                 let w = if i == j {
                     *kdi = kij;
                     (ms + is) * kij

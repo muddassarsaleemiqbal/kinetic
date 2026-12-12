@@ -271,7 +271,8 @@ impl Bundle {
         let mut active =
             if BIAS { has } else { settled(&e, (points, &normals), (&has, &separations), used, (h, soft)).1 };
         let mut next = active;
-        let mut coarse = Coarse::new((points, &normals), &active, used, (e.ims, ms, is));
+        let k = coarse::entries(&normals, used, e.ims);
+        let mut coarse = Coarse::new((points, &k), &active, used, (e.ims, ms, is));
         let tangents = patch::point_rows(&e, points, &inv_inertia, used);
         // Lanes whose constraint has settled (or has none): each keeps the sweep that settled it while its bundle's
         // other lanes go on, so no constraint's result depends on its lane or its neighbours.
@@ -285,7 +286,7 @@ impl Bundle {
             }
             if !BIAS && next.iter().zip(&active).take(used).any(|(&a, &b)| a.and(b.not()).or(b.and(a.not())).any()) {
                 active = next;
-                coarse = Coarse::new((points, &normals), &active, used, (e.ims, ms, is));
+                coarse = Coarse::new((points, &k), &active, used, (e.ims, ms, is));
             }
             coarse.apply(&mut e, (points, &normals), (&active, &separations), used, (h, BIAS, fold, soft, is));
             if !BIAS {
