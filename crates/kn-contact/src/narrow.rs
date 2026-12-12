@@ -107,7 +107,8 @@ impl Narrow<'_> {
         // spin times its reach, `|v_b − v_a| + |ω_a| r_a + |ω_b| r_b`, since a point at `r` moves at `v + ω × r`.
         // The sum of the two speeds, as it was, let two crates falling side by side 4 cm apart find points across
         // the gap that their fall never closes: 180,000 points as the lab's pile landed.
-        let speed = (nb.v - na.v).length() + na.w.length() * na.reach + nb.w.length() * nb.reach;
+        // A force applied for the coming step adds its velocity change, `push` (round 14 review, finding 1).
+        let speed = (nb.v - na.v).length() + na.w.length() * na.reach + nb.w.length() * nb.reach + na.push + nb.push;
         let prediction = MARGIN + speed * dt;
         // parry asserts on a non-finite margin; a body gone non-finite simply finds no contacts.
         if !prediction.is_finite() || !relative.position.is_finite() {

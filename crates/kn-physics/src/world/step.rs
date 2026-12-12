@@ -47,6 +47,7 @@ impl World {
         let detect = self.since_detect + 1 >= span
             || edited
             || self.escape_pending
+            || self.pushed_escaped()
             || phase("track", || if every { self.escaped() } else { self.general_escaped() });
         if detect {
             let pairs = phase("broad", || self.broad_phase());
@@ -121,6 +122,8 @@ impl World {
         }
         self.slept.clear();
         self.slept.extend(self.trees.iter().map(|t| t.asleep));
+        // The applied forces were this step's.
+        self.pushes.clear();
         self.steps += 1;
     }
 

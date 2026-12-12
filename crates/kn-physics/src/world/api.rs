@@ -127,6 +127,7 @@ impl World {
             has_riders: false,
             since_detect: 0,
             escape_pending: false,
+            pushes: Vec::new(),
             deferred_breaks: Vec::new(),
             sleep_steps: 0,
             since_sleep: 0.0,
@@ -274,6 +275,16 @@ impl World {
             && let Some(t) = self.trees.get_mut(tree)
             && let Some(l) = t.links.get_mut(link)
         {
+            // What the force can do over the coming step, counted by the contacts' path check and reach: the link's
+            // velocity changes by at most `|F| h / m` and its rate by `|r × F| h / I_min` (round 14 review, finding
+            // 1: a leader pushed back within a step was passed by its follower, the search taking it at the speed it
+            // had).
+            let h = self.settings.step.value();
+            let centre = l.pose.position;
+            let least = kn_math::det::min(l.inertia.x, kn_math::det::min(l.inertia.y, l.inertia.z));
+            let dv = if l.mass > 0.0 { force.length() * h / l.mass } else { 0.0 };
+            let dw = if least > 0.0 { (point - centre).cross(force).length() * h / least } else { 0.0 };
+            self.pushes.push((tree, centre, dv, dw));
             match b
                 .rider
                 .and_then(|rides| Some((l.pose.compose(&rides.offset).position, l.riders.get_mut(rides.index)?)))

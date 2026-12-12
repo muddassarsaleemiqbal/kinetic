@@ -62,6 +62,37 @@ fn a_body_braked_between_detections_is_not_passed_by_its_follower() {
     }
 }
 
+/// The same two balls, the leader instead given a force that changes its velocity by −26 m/s over the second step
+/// (the round 14 review, finding 1): over that step the follower moves 50 mm, the leader `12 h − 26 h / 2`, 4.2 mm
+/// back, so they would cross inside the step, each still within its bounds and the leader's path read from the step's
+/// start. A force applied for the coming step is counted by the path check and by the search's reach, as the
+/// velocity change it gives: the leader is found again with its follower before the step, and stops it, contacts
+/// found every step or every fourth: the follower never more than 1 mm into it, never past it.
+#[test]
+fn a_body_pushed_back_within_a_step_is_not_passed_by_its_follower() {
+    for every in [4, 1] {
+        let mut w = World::new(Settings { gravity: DVec3::ZERO, detect_steps: every, ..Settings::default() });
+        let r = 0.005;
+        let ball = Shape::Sphere { radius: Meters::new(r) };
+        let mut desc = BodyDesc::dynamic(ball, Material::STEEL, Pose::at(DVec3::ZERO));
+        desc.velocity = DVec3::X * 12.0;
+        let rear = w.add_body(&desc).unwrap();
+        desc.pose = Pose::at(DVec3::X * 0.04);
+        let front = w.add_body(&desc).unwrap();
+        w.step();
+        let mass = Material::STEEL.density.value() * 4.0 / 3.0 * core::f64::consts::PI * r.powi(3);
+        let h = w.settings().step.value();
+        w.apply_force(front, DVec3::X * (-26.0 * mass / h), w.pose(front).unwrap().position);
+        let mut closest = f64::INFINITY;
+        for _ in 0..20 {
+            w.step();
+            let gap = w.pose(front).unwrap().position.x - w.pose(rear).unwrap().position.x - 2.0 * r;
+            closest = closest.min(gap);
+        }
+        assert!(closest > -1e-3, "every {every}: the follower went {} mm into or past the leader", -closest * 1e3);
+    }
+}
+
 /// A 5 mm steel ball on a slider along x from a fixed post (so the general solver steps it), at rest 60 mm short of a
 /// fixed 5 mm plate, in no gravity, contacts found every fourth step (round 13 review, finding 4). After the first
 /// step it is pushed to 20 m/s; after the second the world is cloned. The clone's packed solver is made afresh, its

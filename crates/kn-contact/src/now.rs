@@ -21,13 +21,16 @@ pub struct Now {
     pub tree: Option<usize>,
     /// Whether that tree is awake.
     pub awake: bool,
+    /// The most a force applied for the coming step changes the speed of any of its points over the step, m/s: a
+    /// velocity it does not have yet, which the path check and the search's reach count (round 14 review, finding 1).
+    pub push: f64,
 }
 
 impl Now {
-    /// The fastest any of its points moves: `|v| + |ω| r`.
+    /// The fastest any of its points moves over the coming step: `|v| + |ω| r`, and what a force applied for it adds.
     #[must_use]
     #[inline]
     pub fn speed(&self) -> f64 {
-        self.v.length() + self.w.length() * self.reach
+        self.v.length() + self.w.length() * self.reach + self.push
     }
 }

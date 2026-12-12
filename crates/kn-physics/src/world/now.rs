@@ -19,10 +19,40 @@ impl World {
                 let Some(l) = t.links.get(link) else { return Now::default() };
                 let pose = b.pose_in(l.pose);
                 let v = t.point_velocity(link, pose.position);
-                Now { pose: Some(pose), v, w: l.v.ang, reach, tree: Some(tree), awake: !t.asleep }
+                let push = self.push_on(tree, pose.position, reach);
+                Now { pose: Some(pose), v, w: l.v.ang, reach, tree: Some(tree), awake: !t.asleep, push }
             }
             Place::Removed => Now::default(),
         }
+    }
+
+    /// The most the forces applied for the coming step change the speed of a point of tree `tree` within `reach` of
+    /// `at` over it (`World::apply_force`): each force's link's velocity change and its rate's change times the point's
+    /// distance from the link's centre. Exact for a lone body; for a body on another link of a pushed tree it is the
+    /// pushed link's motion carried to the body's place as if the tree were rigid, an estimate (#83).
+    fn push_on(&self, tree: usize, at: kn_math::DVec3, reach: f64) -> f64 {
+        self.pushes
+            .iter()
+            .filter(|p| p.0 == tree)
+            .map(|&(_, centre, dv, dw)| dv + dw * ((at - centre).length() + reach))
+            .sum()
+    }
+
+    /// Whether a body of a tree a force was applied to for the coming step will stray from the path its contacts were
+    /// found for, or leave its bounds, by that force: those bodies are looked at before the step, as every body is
+    /// after one (round 14 review, finding 1).
+    pub(super) fn pushed_escaped(&self) -> bool {
+        if self.pushes.is_empty() {
+            return false;
+        }
+        let (elapsed, step) = self.since_found();
+        self.pushes.iter().filter_map(|p| self.trees.get(p.0)).any(|t| {
+            t.links.iter().any(|l| {
+                core::iter::once(l.body).chain(l.riders.iter().map(|r| r.body)).any(|b| {
+                    self.bodies.get(b).is_none_or(|e| self.broad.escaped(b, e, &self.now_of(b), elapsed, step))
+                })
+            })
+        })
     }
 
     /// A body as it was at the step's start.

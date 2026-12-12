@@ -33,13 +33,22 @@ impl Path {
         Some(Self { pose: now.pose?, v: now.v, w: now.w })
     }
 
-    /// Whether a body now at `pose`, moving at `v` and turning at `w`, of reach `reach`, `elapsed` seconds after the
-    /// search, will have strayed more than [`DEVIATION`] from this path by the end of a step of `step` seconds: its
+    /// Whether a body now at `pose`, moving at `v` and turning at `w` (its points' speed changed by at most `push` over
+    /// the coming step by a force applied for it), of reach `reach`, `elapsed` seconds after the search, will have strayed more than [`DEVIATION`] from this path by the end of a step of `step` seconds: its
     /// origin from `x₀ + v₀ t`, or its farthest point by the turn beyond `|ω₀| t` (a turn of `θ` moves a point at
     /// `r` at most `θ r`; `θ ≤ π sin(θ/2)`, the vector part of the turn's quaternion).
-    pub(crate) fn strays(&self, pose: Pose, v: DVec3, w: DVec3, reach: f64, elapsed: f64, step: f64) -> bool {
+    pub(crate) fn strays(
+        &self,
+        pose: Pose,
+        (v, w, push): (DVec3, DVec3, f64),
+        reach: f64,
+        elapsed: f64,
+        step: f64,
+    ) -> bool {
         let t = elapsed + step;
-        let off = (pose.position + v * step - self.pose.position - self.v * t).length();
+        // A force applied for the coming step changes a point's speed by at most `push` over it: by at most
+        // `push · step` where it ends.
+        let off = (pose.position + v * step - self.pose.position - self.v * t).length() + push * step;
         let turned = core::f64::consts::PI * (pose.rotation * self.pose.rotation.conjugate()).xyz().length();
         let beyond = turned + w.length() * step - self.w.length() * t;
         let off = off + reach * kn_math::det::max(beyond, 0.0);

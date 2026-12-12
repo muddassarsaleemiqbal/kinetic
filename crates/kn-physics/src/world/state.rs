@@ -4,6 +4,7 @@ use kn_articulation::{CouplingEntry, JointEntry, Tree};
 use kn_body::{BodyEntry, Pose};
 use kn_constraint::{Lone, Scene, Settings};
 use kn_contact::{Broad, ContactSet, Now};
+use kn_math::DVec3;
 
 /// A body in a [`World`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -104,6 +105,9 @@ pub struct World {
     pub(crate) since_detect: usize,
     /// Whether a packed body left the bounds its contacts were found for, as the last step wrote it back.
     pub(crate) escape_pending: bool,
+    /// The forces applied for the coming step, as what they can do to their trees' motion over it: each tree, its
+    /// pushed link's centre, and the most the forces change that link's velocity and its rate (`World::apply_force`).
+    pub(crate) pushes: Vec<(usize, DVec3, f64, f64)>,
     /// Members past ultimate that were free to break but over the step's cap, with their utilisation: they break
     /// in a later step (`breaks.rs`).
     pub(crate) deferred_breaks: Vec<(f64, usize)>,
@@ -148,6 +152,7 @@ impl World {
             self.since_sleep,
             self.escape_pending
         )?;
+        write!(out, " {:?}", self.pushes)?;
         write!(out, " {:?} {}", self.deferred_breaks, self.sleep_steps)
     }
 

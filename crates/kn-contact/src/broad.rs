@@ -287,7 +287,7 @@ impl Broad {
         let abs = DMat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
         let half = abs * entry.shape.local_half_extents() + DVec3::splat(0.5 * MARGIN);
         !was.contains(&Bounds { min: pose.position - half, max: pose.position + half })
-            || path.strays(pose, now.v, now.w, now.reach, elapsed, step)
+            || path.strays(pose, (now.v, now.w, now.push), now.reach, elapsed, step)
     }
 
     /// Reads every body's pose and motion into `now` (each from `read`), as [`Broad::refresh`] does, for a step
