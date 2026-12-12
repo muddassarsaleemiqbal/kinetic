@@ -277,10 +277,11 @@ impl Frame {
             let r = self.node_at(i) - centroid;
             j += DMat3::IDENTITY * r.length_squared() - outer(r, r);
         }
-        // The moment the nodes carry as forces: all of it if `J` is invertible, else its part across their line.
+        // The rate the nodes' forces turn at: `J⁻¹ M` if `J` is invertible, else the moment's part across their line
+        // over the line's stiffness about it.
         let (det, scale) = (j.determinant(), j.to_cols_array().iter().fold(0.0_f64, |m, v| m.max(v.abs())));
-        let (carried, rate) = if det.abs() > 1e-12 * scale * scale * scale {
-            (about, j.inverse() * about)
+        let rate = if det.abs() > 1e-12 * scale * scale * scale {
+            j.inverse() * about
         } else {
             // The line's direction, from the nearest node to the picked node farthest from it (any two distinct
             // nodes span it): from the last picked it was zero when the nearest was the last, and the moment along
@@ -294,8 +295,12 @@ impl Frame {
             let across = about - axis * about.dot(axis);
             let k = j * across.normalize_or_zero();
             let stiffness = k.dot(across.normalize_or_zero());
-            if stiffness > 0.0 { (across, across / stiffness) } else { (DVec3::ZERO, DVec3::ZERO) }
+            if stiffness > 0.0 { across / stiffness } else { DVec3::ZERO }
         };
+        // What the forces carry is `Σ ρ × (ω × ρ) = J ω` exactly; the nearest node takes the rest. Taken as the
+        // moment across the line's axis, nodes nearly in a line (tilted 1e-7) left 1e-7 N·m of a unit moment
+        // unbalanced (the round 19 review, finding 10).
+        let carried = j * rate;
         for &i in &near {
             let r = self.node_at(i) - centroid;
             out.push(Load { node: i, force: force * share + rate.cross(r), moment: DVec3::ZERO });
@@ -321,8 +326,11 @@ impl Frame {
         self.elements.get(i).map(|e| Beam { a: e.a, b: e.b, member: e.member })
     }
 
-    /// A fingerprint of the frame's shape: its nodes' places and its beams' ends and sections, FNV-1a over their
-    /// bits. A table keeps its frame's, so a break is refused against another frame (`Influence::cut`).
+    /// A fingerprint of everything the frame's response reads: its nodes' places, masses and inertias (the inertia
+    /// relief) and its beams' ends and stiffness blocks (their sections, materials, orientations and lengths), FNV-1a
+    /// over their bits. A table keeps its frame's, so a break is refused against another frame (`Influence::cut`).
+    /// The sections' areas alone took a rectangle turned a quarter (20 × 40 mm to 40 × 20 mm, one bending stiffness
+    /// four times the other) or a stiffer material for the same frame (the round 19 review, finding 9).
     #[must_use]
     pub fn fingerprint(&self) -> u64 {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -333,11 +341,15 @@ impl Frame {
         };
         for n in &self.nodes {
             n.at.to_array().into_iter().for_each(|c| eat(c.to_bits()));
+            eat(n.mass.value().to_bits());
+            n.inertia.iter().for_each(|i| eat(i.value().to_bits()));
         }
         for e in &self.elements {
             eat(u64::try_from(e.a).unwrap_or(u64::MAX));
             eat(u64::try_from(e.b).unwrap_or(u64::MAX));
-            eat(e.member.section.area().value().to_bits());
+            for block in [&e.aa, &e.ab, &e.bb] {
+                block.iter().flatten().for_each(|m| m.to_cols_array().into_iter().for_each(|c| eat(c.to_bits())));
+            }
         }
         h
     }

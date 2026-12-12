@@ -320,6 +320,28 @@ fn a_break_against_another_frame_is_refused() {
     assert!(t.cut(&frame, 0).is_ok());
 }
 
+/// The round 19 review, finding 9: a frame whose beam's section turned (20 × 40 mm to 40 × 20 mm, the same area,
+/// one bending stiffness four times the other) or whose beam's material is stiffer, and nothing else, is another
+/// frame: a break against it is refused, and the table is left as it was.
+#[test]
+fn a_break_against_a_frame_with_another_section_or_material_is_refused() {
+    let (nodes, beams) = plate();
+    let with = |section: Section, stiffen: f64| {
+        let mut beams = beams.clone();
+        beams[5].member.section = section;
+        beams[5].member.material.youngs_modulus *= stiffen;
+        Frame::new(nodes.clone(), &beams).unwrap()
+    };
+    let (tall, wide) = (Meters::new(0.02), Meters::new(0.04));
+    let frame = with(Section::Rectangle { y: tall, z: wide }, 1.0);
+    let mut t = table(&frame);
+    let turned = with(Section::Rectangle { y: wide, z: tall }, 1.0);
+    assert_eq!(t.cut(&turned, 0), Err(CutError::Frame), "a turned section");
+    let stiffer = with(Section::Rectangle { y: tall, z: wide }, 1.5);
+    assert_eq!(t.cut(&stiffer, 0), Err(CutError::Frame), "a stiffer material");
+    assert!(t.cut(&frame, 0).is_ok());
+}
+
 /// A weld that alone joins two halves cannot be broken in the table: the frame must be rebuilt.
 #[test]
 fn a_break_that_parts_the_frame_is_refused() {

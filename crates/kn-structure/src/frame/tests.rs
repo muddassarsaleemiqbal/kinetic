@@ -172,6 +172,26 @@ fn cases_solved_together_match_each_solved_alone() {
     }
 }
 
+/// The round 19 review, finding 10: nodes nearly in a line, (−1, 0, 0), (1, 0, 0) and (0, 1e-7, 0) m, take the line's
+/// branch of the spread; a unit moment about y at (0, 1, 0) keeps its resultant to 1e-12, with the nodes numbered in
+/// either order. The rest was taken as the moment across the line's axis, which the nodes' slight tilt carries as
+/// `J` times the rate, not exactly: about 1e-7 N·m was lost.
+#[test]
+fn a_moment_spread_over_nodes_nearly_in_a_line_keeps_its_resultant() {
+    let points = [DVec3::NEG_X, DVec3::X, DVec3::new(0.0, 1e-7, 0.0)];
+    for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0]] {
+        let nodes: Vec<Node> = order.iter().map(|&k| part(points[k])).collect();
+        let frame = Frame::new(nodes, &[weld(0, 1), weld(1, 2)]).unwrap();
+        let (at, moment) = (DVec3::Y, DVec3::Y);
+        let mut out = Vec::new();
+        frame.spread(at, DVec3::ZERO, moment, &mut out);
+        let total: DVec3 = out.iter().map(|l| l.force).sum();
+        let about: DVec3 = out.iter().map(|l| l.moment + (frame.node_at(l.node) - at).cross(l.force)).sum();
+        assert!(total.length() < 1e-12, "{order:?}: a net force {total}");
+        assert!((about - moment).length() < 1e-12, "{order:?}: {about} against {moment}");
+    }
+}
+
 /// The round 18 review, finding 4: a moment spread over nodes in a line, numbered so the nearest is the last picked.
 /// The forces carry the moment across the line and the nearest node the rest, along it; their resultant about the
 /// load's point is the moment, to 1e-12. The line's axis was taken from the last node to the nearest, zero here, so the
