@@ -124,16 +124,17 @@ impl Tree {
     /// Gives a free tree the angular momentum `want` about its centre of mass by turning it rigidly about that
     /// centre: its root's velocity changed by `(δΩ, δΩ × (a − c))`, its rates kept (module documentation).
     pub(crate) fn turn_rigidly_to(&mut self, want: DVec3) {
-        let (now, centre) = self.central_momentum(|l| l.pose.rotation);
-        let locked: DMat3 = self
-            .links
-            .iter()
-            .map(|l| {
-                let d = l.dyn_.at - centre;
-                world_inertia(l.pose.rotation, l.inertia)
-                    + (DMat3::from_diagonal(DVec3::splat(d.length_squared())) - outer(d, d)) * l.mass
-            })
-            .fold(DMat3::ZERO, |a, b| a + b);
+        let mass: f64 = self.links.iter().map(|l| l.mass).sum();
+        if mass <= 0.0 {
+            return;
+        }
+        let centre = self.links.iter().map(|l| l.dyn_.at * l.mass).sum::<DVec3>() / mass;
+        // The momentum about the centre and the locked inertia there, in one pass.
+        let (now, locked) = self.links.iter().fold((DVec3::ZERO, DMat3::ZERO), |(h, k), l| {
+            let (d, own) = (l.dyn_.at - centre, world_inertia(l.pose.rotation, l.inertia));
+            let arm = (DMat3::from_diagonal(DVec3::splat(d.length_squared())) - outer(d, d)) * l.mass;
+            (h + own * l.v.ang + d.cross(l.v.lin * l.mass), k + own + arm)
+        });
         if locked.determinant() <= 0.0 {
             return;
         }
@@ -142,7 +143,11 @@ impl Tree {
         self.root_sv += Sv::new(turn, turn.cross(root_at - centre));
         self.root_w = self.root_sv.ang;
         self.root_v = self.root_sv.lin;
-        self.refresh_velocities();
+        // A rigid turn adds the same motion to every link, `(δΩ, δΩ × (a − c))` at its reference point `a`: added
+        // directly, without the outward pass of `refresh_velocities`.
+        for l in &mut self.links {
+            l.v += Sv::new(turn, turn.cross(l.dyn_.at - centre));
+        }
     }
 }
 
