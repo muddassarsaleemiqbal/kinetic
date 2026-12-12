@@ -402,3 +402,54 @@ fn a_weld_reads_its_load_on_every_step_however_often_contacts_are_found() {
         }
     }
 }
+
+/// The round 16 review, finding 8: a force on a rider of a spinning composite acts at a point of the rider, whose lever
+/// turns with it through the step. Two 1 m bars of 10 kg welded end to end at the origin, along x, spinning at 24
+/// rad/s about z in no gravity; 100 N along world x through the centre of the bar at +x, 0.5 m out. Its moment is
+/// `(R r) × F`, `−50 sin θ` N m as the bar turns by `θ = ω t`: over a 240 Hz step, `−(50/ω)(1 − cos ωh)` = −0.010408
+/// N m s of angular momentum about z. The packed path took the lever at the step's start, along the force, and added
+/// none. Composites on and off, one substep and four, each within 0.5 % of it (the spin slows 0.03 rad/s in the step),
+/// and the two paths within 1e-6 of each other.
+#[test]
+fn a_force_on_a_spinning_rider_turns_with_it() {
+    let (omega, m, h): (f64, f64, f64) = (24.0, 10.0, 1.0 / 240.0);
+    let expected = -(50.0 / omega) * (1.0 - (omega * h).cos());
+    let mut taken = Vec::new();
+    for substeps in [1, 4] {
+        for composites in [true, false] {
+            let mut w = World::new(Settings { gravity: DVec3::ZERO, substeps, ..Settings::default() });
+            w.set_composites(composites);
+            let kg = Material { density: kn_units::KilogramsPerCubicMeter::new(1000.0), ..Material::STEEL };
+            let spin = DVec3::Z * omega;
+            let bar = |w: &mut World, x: f64| {
+                let mut d = BodyDesc::dynamic(Shape::cuboid(DVec3::new(1.0, 0.1, 0.1)), kg, Pose::at(DVec3::X * x));
+                d.velocity = spin.cross(DVec3::X * x);
+                d.angular_velocity = spin;
+                w.add_body(&d).unwrap()
+            };
+            let (a, b) = (bar(&mut w, -0.5), bar(&mut w, 0.5));
+            weld(&mut w, a, b, DVec3::ZERO);
+            let spin_of = |w: &World| {
+                [a, b]
+                    .iter()
+                    .map(|&id| {
+                        let (p, (v, om)) = (w.pose(id).unwrap().position, w.velocity(id).unwrap());
+                        m * (1.0 + 0.01) / 12.0 * om.z + m * p.cross(v).z
+                    })
+                    .sum::<f64>()
+            };
+            let before = spin_of(&w);
+            w.apply_force(b, DVec3::X * 100.0, DVec3::X * 0.5);
+            w.step();
+            let gained = spin_of(&w) - before;
+            assert!(
+                (gained / expected - 1.0).abs() < 5e-3,
+                "{substeps} substeps, composites {composites}: {gained} N m s about z, expected {expected}"
+            );
+            taken.push(gained);
+        }
+    }
+    for pair in taken.chunks(2) {
+        assert!((pair[0] - pair[1]).abs() < 1e-6 * expected.abs(), "composites on and off: {pair:?}");
+    }
+}

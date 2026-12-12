@@ -310,7 +310,10 @@ impl Scene<'_> {
                         left.store(true, core::sync::atomic::Ordering::Relaxed);
                     }
                 }
-                let kept = !m.frozen() && m.force == kn_math::DVec3::ZERO && m.torque == kn_math::DVec3::ZERO;
+                let kept = !m.frozen()
+                    && m.force == kn_math::DVec3::ZERO
+                    && m.torque == kn_math::DVec3::ZERO
+                    && m.levers == kn_math::DMat3::ZERO;
                 (if speeds_wanted { kn_articulation::speed(t) } else { (None, false) }, kept)
             })
             .unzip_into_vecs(&mut speeds, &mut keep);

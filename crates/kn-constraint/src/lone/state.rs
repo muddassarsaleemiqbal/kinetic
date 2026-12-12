@@ -84,6 +84,8 @@ pub(crate) struct BodyMass {
     /// The step's force (through the centre of mass) and moment, world.
     pub(crate) force: DVec3,
     pub(crate) torque: DVec3,
+    /// Its riders' forces at their centres, `Σ r_i F_iᵀ` (`Rigid::levers`).
+    pub(crate) levers: DMat3,
     inv_mass: AtomicF64,
     /// The inverse central inertia in world axes, at the substep's start, by columns.
     inv_inertia: [AtomicVec3; 3],
@@ -106,6 +108,11 @@ pub(crate) struct BodyMass {
     w_start: AtomicVec3,
 }
 
+/// `a bᵀ`.
+fn outer(a: DVec3, b: DVec3) -> DMat3 {
+    DMat3::from_cols(a * b.x, a * b.y, a * b.z)
+}
+
 impl BodyMass {
     /// A packed tree's, at the step's start. A sleeping tree's body does not move. A composite's applied loads are its
     /// link's and its riders', each rider's force through its own centre of mass with its moment (`Rider::torque`),
@@ -113,11 +120,16 @@ impl BodyMass {
     pub(crate) fn of(t: &Tree) -> Self {
         let l = t.links.first();
         let (mut force, mut torque) = l.map_or((DVec3::ZERO, DVec3::ZERO), |l| (l.force, l.torque));
+        // Each rider's force acts through its own centre, a point of the link, so its lever turns with the link
+        // through the step (`Rigid::levers`), as it does held through the general solver's free motion (`held.rs`).
+        // Taken once at the step's start, a force along a spinning rider's lever added no moment however far it
+        // turned (the round 16 review, finding 8).
+        let mut levers = DMat3::ZERO;
         if let Some(l) = l {
             for r in &l.riders {
-                let lever = l.pose.compose(&r.offset).position - l.pose.position;
                 force += r.force;
-                torque += r.torque + lever.cross(r.force);
+                torque += r.torque;
+                levers += outer(r.offset.position, r.force);
             }
         }
         let m = Self {
@@ -125,6 +137,7 @@ impl BodyMass {
             inertia: l.map_or(DVec3::ZERO, |l| l.inertia),
             force,
             torque,
+            levers,
             composite: l.is_some_and(|l| !l.riders.is_empty()),
             ..Self::default()
         };
@@ -231,6 +244,7 @@ impl BodyMass {
             inertia: self.inertia,
             force: self.force,
             torque: self.torque,
+            levers: self.levers,
             v: state.v.get(),
             w: state.w.get(),
         };

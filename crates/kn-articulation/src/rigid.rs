@@ -7,10 +7,23 @@ use super::rk4::{MAX_STEPS, MAX_TURN, dexp_inv};
 use super::{JointPos, Tree, world_inertia};
 use kn_body::{Si, Sv};
 
+/// The moment at rotation `r` of forces fixed in world through points fixed in the body, given as `P = Σ r_i F_iᵀ` (each
+/// point `r_i` from the centre of mass in body axes, each force `F_i` in world): `Σ (R r_i) × F_i`, the axial vector
+/// of `R P`, `(A₂₃ − A₃₂, A₃₁ − A₁₃, A₁₂ − A₂₁)` for `A = R P`.
+#[must_use]
+pub fn lever_moment(r: DQuat, p: &DMat3) -> DVec3 {
+    let a = DMat3::from_quat(r) * *p;
+    let (x, y, z) = (a.x_axis, a.y_axis, a.z_axis);
+    // Column-major: column `j`'s part `i` is `A_ij`, so `A₂₃` is `z.y` and `A₃₂` is `y.z`.
+    DVec3::new(z.y - y.z, x.z - z.x, y.x - x.y)
+}
+
 /// The angular acceleration of a body with principal inertia `ib` (body axes) at rotation `r`, angular velocity
-/// `w` and torque `tau` (world): Euler's equations, `I ω̇ = τ − ω × I ω`, in body axes.
-fn angular_acceleration(r: DQuat, ib: DVec3, w: DVec3, tau: DVec3) -> DVec3 {
+/// `w`, torque `tau` (world) and forces at points of the body `levers` ([`lever_moment`]): Euler's equations,
+/// `I ω̇ = τ − ω × I ω`, in body axes.
+fn angular_acceleration(r: DQuat, ib: DVec3, w: DVec3, (tau, levers): (DVec3, &DMat3)) -> DVec3 {
     let inv = r.inverse();
+    let tau = if *levers == DMat3::ZERO { tau } else { tau + lever_moment(r, levers) };
     let (wb, tb) = (inv * w, inv * tau);
     let lb = wb * ib;
     r * ((tb - wb.cross(lb)) / ib)
@@ -29,6 +42,9 @@ pub struct Rigid {
     pub force: DVec3,
     /// Moment, world.
     pub torque: DVec3,
+    /// Forces fixed in world through points fixed in the body, as `Σ r_i F_iᵀ` ([`lever_moment`]): their moment turns
+    /// with the body through the step, as a composite's rider's force does (its sum is in `force`).
+    pub levers: DMat3,
     /// Centre-of-mass velocity and angular velocity, world.
     pub v: DVec3,
     /// Angular velocity, world.
@@ -54,7 +70,7 @@ pub struct FreeMotion {
 /// the rotation by Runge-Kutta-Munthe-Kaas on Euler's equations, in steps of at most [`MAX_TURN`]. `None` for a
 /// body without mass or inertia, or one turning too fast to integrate.
 pub fn free_motion(body: &Rigid, g: DVec3, h: f64) -> Option<FreeMotion> {
-    let (ib, tau) = (body.inertia, body.torque);
+    let (ib, tau, levers) = (body.inertia, body.torque, body.levers);
     if !(ib.min_element() > 0.0 && body.mass > 0.0) {
         return None;
     }
@@ -66,19 +82,19 @@ pub fn free_motion(body: &Rigid, g: DVec3, h: f64) -> Option<FreeMotion> {
     // A body whose inertia is the same about every axis (a cube, a sphere) with no torque on it keeps its angular
     // velocity exactly (Euler's equations: `ω × I ω` is zero when `I` is a multiple of the identity), so its turn
     // is `ω h` in closed form, as Runge-Kutta would find it, at a fraction of the cost.
-    let still_spin = tau == DVec3::ZERO && ib.x == ib.y && ib.y == ib.z;
+    let still_spin = tau == DVec3::ZERO && levers == DMat3::ZERO && ib.x == ib.y && ib.y == ib.z;
     let mut left = if still_spin { 0.0 } else { h };
     let min_dt = h / f64::from(MAX_STEPS);
     while left > 0.0 {
         let fast = w.length();
         let dt = if fast * left > MAX_TURN { kn_math::det::max(MAX_TURN / fast, min_dt) } else { left };
         let dt = if dt * 1.5 >= left { left } else { dt };
-        let k1 = (w, angular_acceleration(r, ib, w, tau));
+        let k1 = (w, angular_acceleration(r, ib, w, (tau, &levers)));
         let stage = |c: f64, prev: (DVec3, DVec3)| {
             let theta = prev.0 * (c * dt);
             let rs = (DQuat::from_scaled_axis(theta) * r).normalize();
             let ws = w + prev.1 * (c * dt);
-            (dexp_inv(theta, ws), angular_acceleration(rs, ib, ws, tau))
+            (dexp_inv(theta, ws), angular_acceleration(rs, ib, ws, (tau, &levers)))
         };
         let k2 = stage(0.5, k1);
         let k3 = stage(0.5, k2);
@@ -125,6 +141,7 @@ impl Tree {
             inertia: l.inertia,
             force: l.force,
             torque: l.torque,
+            levers: DMat3::ZERO,
             v: self.root_v,
             w: self.root_w,
         };
