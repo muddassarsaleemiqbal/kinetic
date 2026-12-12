@@ -46,7 +46,7 @@
 //! gyroscopic exchange.
 
 use kn_body::{Pose, Si, Sv};
-use kn_math::DVec3;
+use kn_math::{DVec3, det};
 
 use super::response::Source;
 use super::tree::world_inertia;
@@ -112,7 +112,9 @@ impl Tree {
     fn move_to(&mut self, p: &[Sv]) {
         let mut last = f64::INFINITY;
         let mut kept: (Vec<DVec3>, Sv) = (Vec::new(), Sv::ZERO);
-        for solve in 0..=REFINE {
+        // Each solve is checked by the next pass's residual, the last one too (the round 21 review, nit: the last
+        // solve was applied unchecked).
+        for solve in 0..=REFINE + 1 {
             let lack: Vec<Sv> = self.links.iter().zip(p).map(|(l, &m)| m - l.momentum()).collect();
             let left = self.generalized(&lack);
             if solve > 0 && left > last {
@@ -128,7 +130,7 @@ impl Tree {
                 self.refresh_velocities();
                 return;
             }
-            if left == 0.0 || left > 0.5 * last {
+            if left == 0.0 || left > 0.5 * last || solve > REFINE {
                 return;
             }
             last = left;
@@ -161,11 +163,11 @@ impl Tree {
             let (Some(l), Some(&fi)) = (self.links.get(i), sum.get(i)) else { continue };
             let dy = &l.dyn_;
             match l.parent {
-                Parent::Free => most = most.max(fi.ang.length()).max(fi.lin.length()),
+                Parent::Free => most = det::max(det::max(most, fi.ang.length()), fi.lin.length()),
                 Parent::World(_) | Parent::Link(_) => {
                     let u = super::dynamics::ut(&dy.s, fi);
                     for k in [u.x, u.y, u.z].iter().take(dy.n) {
-                        most = most.max(k.abs());
+                        most = det::max(most, k.abs());
                     }
                 }
             }

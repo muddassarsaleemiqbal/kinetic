@@ -58,7 +58,7 @@ fn flows<S: Scalar>(net: &Network<S>, out: &mut Vec<Vec<S>>) {
 
 /// The largest difference between two sets of flows.
 fn worst<S: Scalar>(a: &[Vec<S>], b: &[Vec<S>]) -> f64 {
-    a.iter().zip(b).flat_map(|(x, y)| x.iter().zip(y)).map(|(&p, &q)| (p - q).magnitude()).fold(0.0, f64::max)
+    a.iter().zip(b).flat_map(|(x, y)| x.iter().zip(y)).map(|(&p, &q)| (p - q).magnitude()).fold(0.0, kn_math::det::max)
 }
 
 /// Every element's committed state in `net` ([`Network::element_state`]), in order.
@@ -89,7 +89,7 @@ fn state_worst(a: &[String], b: &[String]) -> f64 {
         }
         for (u, v) in p.iter().zip(&q) {
             if u.to_bits() != v.to_bits() {
-                worst = worst.max((u - v).abs() / u.abs().max(v.abs()).max(1.0));
+                worst = kn_math::det::max(worst, (u - v).abs() / kn_math::det::max(kn_math::det::max(u.abs(), v.abs()), 1.0));
             }
         }
     }
@@ -155,7 +155,7 @@ pub fn grid(k: u32, steps: u64) -> GridGate {
             gate.worst = (differ, step);
         }
         if quiet && !was.is_empty() {
-            gate.correction = gate.correction.max(worst(&off_now, &was));
+            gate.correction = kn_math::det::max(gate.correction, worst(&off_now, &was));
         }
         states(off, &mut off_states);
         states(on, &mut on_states);
