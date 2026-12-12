@@ -88,15 +88,17 @@ impl Scene<'_> {
         });
         phase("sub.prepare", || {
             self.run_parts(&mut islands, |p, rows, blocks| {
-                for row in rows.iter_mut() {
-                    p.prepare_row(row);
-                }
+                phase("prep.rows", || {
+                    for row in rows.iter_mut() {
+                        p.prepare_row(row);
+                    }
+                });
                 // The joint rows' blocks are formed every substep. They were once kept through a step's substeps
                 // while the same joint rows stood, the impulses applied through the trees' true responses; but a
                 // block aged by a substep's motion is wrong by that motion times its impulses, and near a dependent
                 // set of rows (four taut slings) it carried a 576 kg block's slings off at 30 rad/s within two
                 // substeps (`kn-physics` test `a_slung_load_holds_at_the_set_substeps`).
-                *blocks = p.joint_blocks(rows, first_contact(rows));
+                *blocks = phase("prep.blocks", || p.joint_blocks(rows, first_contact(rows)));
             });
         });
         self.lone_begin(first);

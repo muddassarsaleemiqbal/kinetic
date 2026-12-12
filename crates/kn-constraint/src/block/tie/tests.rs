@@ -64,7 +64,7 @@ fn a_tie_at_its_bound_records_no_slide() {
     let out = tied(&m, &base, (&[ROPE, ROPE], &[1.0; 2]), &[0.0; 2], n, &ties);
     assert_eq!(out.x, vec![0.0, 0.0]);
     let mut rows = vec![rope_row(0), rope_row(1)];
-    let block = Block { rows: vec![0, 1], a: m.to_vec(), free: vec![1.0; 2] };
+    let block = Block { rows: vec![0, 1], a: m.to_vec(), free: vec![1.0; 2], reduced: None };
     record_slides(&mut rows, &block, (&m, &base), &out, &ties);
     assert_eq!(slides(&rows), vec![0.0, 0.0]);
 }
@@ -84,7 +84,7 @@ fn a_chain_of_ties_passes_each_rims_slide_on() {
     let out = tied(&m, &base, (&[ROPE; 3], &[1.0; 3]), &[0.0; 3], n, &ties);
     assert!(out.x.iter().all(|&x| (x - 1.0).abs() < 1e-9), "{:?}", out.x);
     let mut rows = vec![rope_row(0), rope_row(1), rope_row(2)];
-    let block = Block { rows: vec![0, 1, 2], a: m.clone(), free: vec![1.0; 3] };
+    let block = Block { rows: vec![0, 1, 2], a: m.clone(), free: vec![1.0; 3], reduced: None };
     record_slides(&mut rows, &block, (&m, &base), &out, &ties);
     let s = slides(&rows);
     assert!(s[0] == 0.0 && (s[1] - 4.0).abs() < 1e-9 && (s[2] - 4.0).abs() < 1e-9, "{s:?}");
@@ -105,7 +105,7 @@ fn a_span_slack_to_both_its_rims_keeps_each_rims_slide() {
     let out = tied(&m, &base, (&[ROPE; 3], &[1.0; 3]), &[0.0; 3], n, &ties);
     assert!(out.x.iter().all(|&x| (x - 1.0).abs() < 1e-9), "{:?}", out.x);
     let mut rows = vec![rope_row(0), rope_row(1), rope_row(2)];
-    let block = Block { rows: vec![0, 1, 2], a: m.clone(), free: vec![1.0; 3] };
+    let block = Block { rows: vec![0, 1, 2], a: m.clone(), free: vec![1.0; 3], reduced: None };
     record_slides(&mut rows, &block, (&m, &base), &out, &ties);
     let s = slides(&rows);
     assert!((s[0] - 1.0).abs() < 1e-9 && s[1] == 0.0 && (s[2] - 3.0).abs() < 1e-9, "{s:?}");

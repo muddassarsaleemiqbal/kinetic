@@ -118,9 +118,11 @@ impl Part<'_> {
 
     /// Projects every active row back to its target position (see the module documentation).
     pub(crate) fn project(&mut self, rows: &[Row], blocks: &[Block], h: f64) {
-        for block in blocks {
-            self.project_block(rows, block, h);
-        }
+        kn_body::profile::phase("proj.blocks", || {
+            for block in blocks {
+                self.project_block(rows, block, h);
+            }
+        });
         let first = super::solve::first_contact(rows);
         let mut targets: Vec<(usize, f64)> = Vec::new();
         for (i, r) in rows.iter().enumerate().skip(first) {
@@ -177,6 +179,10 @@ impl Part<'_> {
         if f == 0 {
             return;
         }
+        if let Some(y) = self.project_reduced(block, &active) {
+            self.displace_block(&active.iter().zip(&y).map(|((_, row, _), &yk)| (*row, yk)).collect::<Vec<_>>());
+            return;
+        }
         let mut sub = vec![0.0; f * f];
         let mut y: Vec<f64> =
             active.iter().map(|(_, row, target)| target - self.row_position(row).unwrap_or(*target)).collect();
@@ -192,10 +198,41 @@ impl Part<'_> {
         if !solve_symmetric(&mut sub, &mut y, &reference, f) {
             return;
         }
-        // The block's displacements were solved together, from the same responses, so they are applied together:
-        // one pass over each tree for the whole block rather than one for each row.
+        self.displace_block(&active.iter().zip(&y).map(|((_, row, _), &yk)| (*row, yk)).collect::<Vec<_>>());
+    }
+
+    /// The projection of a block's active rows through its reduction (`block/reduce.rs`), each active row's
+    /// displacement in `active`'s order; `None` if it has none or an equality row is not active (the whole block is
+    /// solved then).
+    fn project_reduced(&self, block: &Block, active: &[(usize, Row, f64)]) -> Option<Vec<f64>> {
+        let reduced = block.reduced.as_ref()?;
+        let n = block.rows.len();
+        let mut is_active = vec![false; n];
+        let mut r = vec![0.0; n];
+        for (k, row, target) in active {
+            if let Some(slot) = is_active.get_mut(*k) {
+                *slot = true;
+            }
+            if let Some(slot) = r.get_mut(*k) {
+                *slot = target - self.row_position(row).unwrap_or(*target);
+            }
+        }
+        if reduced.eq.iter().any(|&e| !is_active.get(e).copied().unwrap_or(false)) {
+            return None;
+        }
+        let picked: Vec<bool> = reduced.ineq.iter().map(|&i| is_active.get(i).copied().unwrap_or(false)).collect();
+        let mut y = vec![0.0; n];
+        if !reduced.project(&block.a, &r, &picked, &block.free, &mut y) {
+            return Some(Vec::new());
+        }
+        Some(active.iter().map(|(k, ..)| y.get(*k).copied().unwrap_or(0.0)).collect())
+    }
+
+    /// Applies a block's solved displacements (each row with its own): together, from the same responses, so one pass
+    /// over each tree for the whole block rather than one for each row.
+    fn displace_block(&mut self, solved: &[(Row, f64)]) {
         let mut per_tree: Vec<(usize, Vec<Source>)> = Vec::new();
-        for ((_, row, _), &yk) in active.iter().zip(&y) {
+        for &(ref row, yk) in solved {
             if row.fast[0].is_some() {
                 self.displace_row(row, yk);
                 continue;

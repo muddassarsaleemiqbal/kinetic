@@ -47,97 +47,137 @@ pub(super) fn at(m: &[f64], n: usize, i: usize, j: usize) -> f64 {
 /// dropped row's unknown to zero instead loaded one sling of four twice as hard as the others, and the choice
 /// jumped from step to step. `false` only if the matrix is not finite.
 pub(super) fn solve_symmetric(m: &mut [f64], rhs: &mut [f64], reference: &[f64], n: usize) -> bool {
-    let scale = (0..n).map(|i| at(m, n, i, i).abs()).fold(0.0, kn_math::det::max);
-    let tiny = kn_math::det::max(scale * 1e-12, f64::MIN_POSITIVE * 1e10);
-    // The matrix in full (it is symmetric), permuted as the pivots are chosen: `order[k]` is the row in place `k`.
-    let mut s = vec![0.0; n * n];
-    for i in 0..n {
+    match Factor::new(m, reference, n) {
+        Some(f) => {
+            f.solve(rhs);
+            true
+        }
+        None => false,
+    }
+}
+
+/// A symmetric semidefinite matrix factorised once, as [`solve_symmetric`] factorises it, to solve for many
+/// right-hand sides: its pivoted `L D Lᵀ` (`s`, below the diagonal, in the pivots' order), its kept pivots `d` (zero
+/// for a dropped row), the permutation `order` and an orthonormal basis of the null vectors its dropped rows leave
+/// (for the least-norm answer, [`null_basis`]). Each solve is then two triangular substitutions and the projection,
+/// `O(n²)`, against the factorisation's `O(n³)`.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Factor {
+    n: usize,
+    s: Vec<f64>,
+    d: Vec<f64>,
+    order: Vec<usize>,
+    nulls: Vec<Vec<f64>>,
+}
+
+impl Factor {
+    /// Factorises `m` (row-major; only its lower triangle is read), its rows measured against `reference` for
+    /// dependence (see [`solve_symmetric`]); `None` if `m` is not finite.
+    pub(super) fn new(m: &[f64], reference: &[f64], n: usize) -> Option<Self> {
+        let scale = (0..n).map(|i| at(m, n, i, i).abs()).fold(0.0, kn_math::det::max);
+        let tiny = kn_math::det::max(scale * 1e-12, f64::MIN_POSITIVE * 1e10);
+        // The matrix in full (it is symmetric), permuted as the pivots are chosen: `order[k]` is the row in place `k`.
+        let mut s = vec![0.0; n * n];
+        for i in 0..n {
+            for j in 0..n {
+                let v = if i >= j { at(m, n, i, j) } else { at(m, n, j, i) };
+                if !v.is_finite() {
+                    return None;
+                }
+                if let Some(slot) = s.get_mut(i * n + j) {
+                    *slot = v;
+                }
+            }
+        }
+        let mut order: Vec<usize> = (0..n).collect();
+        let share = |s: &[f64], order: &[usize], k: usize| {
+            let r = order.get(k).and_then(|&o| reference.get(o)).copied().unwrap_or(0.0);
+            let p = at(s, n, k, k);
+            if p < tiny { 0.0 } else { p / kn_math::det::max(r, p) }
+        };
+        let mut d = vec![0.0; n];
         for j in 0..n {
-            let v = if i >= j { at(m, n, i, j) } else { at(m, n, j, i) };
-            if !v.is_finite() {
-                return false;
-            }
-            if let Some(slot) = s.get_mut(i * n + j) {
-                *slot = v;
-            }
-        }
-    }
-    let mut order: Vec<usize> = (0..n).collect();
-    let share = |s: &[f64], order: &[usize], k: usize| {
-        let r = order.get(k).and_then(|&o| reference.get(o)).copied().unwrap_or(0.0);
-        let p = at(s, n, k, k);
-        if p < tiny { 0.0 } else { p / kn_math::det::max(r, p) }
-    };
-    let mut d = vec![0.0; n];
-    for j in 0..n {
-        // The remaining row whose pivot is the largest share of its reference (the first of equals).
-        let mut best = j;
-        for k in j + 1..n {
-            if share(&s, &order, k) > share(&s, &order, best) {
-                best = k;
-            }
-        }
-        if best != j {
-            swap_symmetric(&mut s, n, j, best);
-            order.swap(j, best);
-        }
-        let dj = at(&s, n, j, j);
-        let r = order.get(j).and_then(|&o| reference.get(o)).copied().unwrap_or(0.0);
-        if dj < tiny || dj < DEPENDENT * r {
-            // Every row left is dependent: none has a larger share, and eliminating more only lowers them.
-            break;
-        }
-        if let Some(slot) = d.get_mut(j) {
-            *slot = dj;
-        }
-        // Column j below the diagonal becomes L's; the trailing block loses its outer product.
-        for i in j + 1..n {
-            let l = at(&s, n, i, j) / dj;
-            for k in j + 1..=i {
-                let v = at(&s, n, i, k) - l * at(&s, n, k, j);
-                if let Some(slot) = s.get_mut(i * n + k) {
-                    *slot = v;
+            // The remaining row whose pivot is the largest share of its reference (the first of equals).
+            let mut best = j;
+            for k in j + 1..n {
+                if share(&s, &order, k) > share(&s, &order, best) {
+                    best = k;
                 }
-                if let Some(slot) = s.get_mut(k * n + i) {
-                    *slot = v;
+            }
+            if best != j {
+                swap_symmetric(&mut s, n, j, best);
+                order.swap(j, best);
+            }
+            let dj = at(&s, n, j, j);
+            let r = order.get(j).and_then(|&o| reference.get(o)).copied().unwrap_or(0.0);
+            if dj < tiny || dj < DEPENDENT * r {
+                // Every row left is dependent: none has a larger share, and eliminating more only lowers them.
+                break;
+            }
+            if let Some(slot) = d.get_mut(j) {
+                *slot = dj;
+            }
+            // Column j below the diagonal becomes L's; the trailing block loses its outer product.
+            for i in j + 1..n {
+                let l = at(&s, n, i, j) / dj;
+                for k in j + 1..=i {
+                    let v = at(&s, n, i, k) - l * at(&s, n, k, j);
+                    if let Some(slot) = s.get_mut(i * n + k) {
+                        *slot = v;
+                    }
+                    if let Some(slot) = s.get_mut(k * n + i) {
+                        *slot = v;
+                    }
+                }
+            }
+            for i in j + 1..n {
+                let l = at(&s, n, i, j) / dj;
+                if let Some(slot) = s.get_mut(i * n + j) {
+                    *slot = l;
                 }
             }
         }
-        for i in j + 1..n {
-            let l = at(&s, n, i, j) / dj;
-            if let Some(slot) = s.get_mut(i * n + j) {
-                *slot = l;
+        let nulls = null_basis(&s, &d, n);
+        Some(Self { n, s, d, order, nulls })
+    }
+
+    /// Solves for `rhs` in place: the least answer of the factorised system, a dropped row's equation left out.
+    pub(super) fn solve(&self, rhs: &mut [f64]) {
+        let (n, s, d) = (self.n, &self.s, &self.d);
+        // The right-hand side in the pivots' order; L z = b, then x = D⁻¹ z, then Lᵀ x; a dropped row's unknown is zero.
+        let mut x: Vec<f64> = self.order.iter().map(|&o| rhs.get(o).copied().unwrap_or(0.0)).collect();
+        let kept = |k: usize| d.get(k).is_some_and(|&dk| dk != 0.0);
+        for i in 0..n {
+            let z: f64 = (0..i).filter(|&k| kept(k)).map(|k| at(s, n, i, k) * x.get(k).copied().unwrap_or(0.0)).sum();
+            if let Some(slot) = x.get_mut(i) {
+                *slot -= z;
+            }
+        }
+        for (xi, &dk) in x.iter_mut().zip(d) {
+            *xi = if dk != 0.0 { *xi / dk } else { 0.0 };
+        }
+        for i in (0..n).rev() {
+            if !kept(i) {
+                continue;
+            }
+            let known: f64 = (i + 1..n).map(|k| at(s, n, k, i) * x.get(k).copied().unwrap_or(0.0)).sum();
+            if let Some(slot) = x.get_mut(i) {
+                *slot -= known;
+            }
+        }
+        // The least answer: x ← x − V Vᵀ x over the orthonormal null basis.
+        for b in &self.nulls {
+            let p: f64 = x.iter().zip(b).map(|(a, c)| a * c).sum();
+            for (a, c) in x.iter_mut().zip(b) {
+                *a -= p * c;
+            }
+        }
+        for (&o, &xi) in self.order.iter().zip(&x) {
+            if let Some(slot) = rhs.get_mut(o) {
+                *slot = xi;
             }
         }
     }
-    // The right-hand side in the pivots' order; L z = b, then x = D⁻¹ z, then Lᵀ x; a dropped row's unknown is zero.
-    let mut x: Vec<f64> = order.iter().map(|&o| rhs.get(o).copied().unwrap_or(0.0)).collect();
-    let kept = |k: usize| d.get(k).is_some_and(|&dk| dk != 0.0);
-    for i in 0..n {
-        let z: f64 = (0..i).filter(|&k| kept(k)).map(|k| at(&s, n, i, k) * x.get(k).copied().unwrap_or(0.0)).sum();
-        if let Some(slot) = x.get_mut(i) {
-            *slot -= z;
-        }
-    }
-    for (xi, &dk) in x.iter_mut().zip(&d) {
-        *xi = if dk != 0.0 { *xi / dk } else { 0.0 };
-    }
-    for i in (0..n).rev() {
-        if !kept(i) {
-            continue;
-        }
-        let known: f64 = (i + 1..n).map(|k| at(&s, n, k, i) * x.get(k).copied().unwrap_or(0.0)).sum();
-        if let Some(slot) = x.get_mut(i) {
-            *slot -= known;
-        }
-    }
-    least_norm(&s, &mut x, &d, n);
-    for (&o, &xi) in order.iter().zip(&x) {
-        if let Some(slot) = rhs.get_mut(o) {
-            *slot = xi;
-        }
-    }
-    true
 }
 
 /// Swaps rows and columns `a` and `b` of a full symmetric `n × n` matrix (row-major); in the columns already
@@ -167,16 +207,16 @@ fn swap_symmetric(s: &mut [f64], n: usize, a: usize, b: usize) {
     }
 }
 
-/// Takes from `x` (a solution of the factorised system, its dropped rows' unknowns zero) its part along the null
-/// vectors the dropped rows leave, giving the solution of least norm (Golub & Van Loan, section 5.5.1, by the
-/// normal equations of the small null space). A dropped row `j` depends on the kept rows `K` before it, `J_j =
-/// Σ cₖ Jₖ`, so `v = (−c, 1, 0)` is a null vector: `A v = 0` on every row. With `A_KK = L D Lᵀ` and row `j` of `L`
-/// holding `L_jK`, `c = L_KK⁻ᵀ L_jKᵀ`, one back substitution.
-fn least_norm(m: &[f64], x: &mut [f64], d: &[f64], n: usize) {
+/// The null vectors the dropped rows leave, orthonormal, for the solution of least norm (Golub & Van Loan, section
+/// 5.5.1, by the normal equations of the small null space): `x ← x − V Vᵀ x` takes them from a solution whose dropped
+/// rows' unknowns are zero. A dropped row `j` depends on the kept rows `K` before it, `J_j = Σ cₖ Jₖ`, so `v = (−c, 1,
+/// 0)` is a null vector: `A v = 0` on every row. With `A_KK = L D Lᵀ` and row `j` of `L` holding `L_jK`, `c = L_KK⁻ᵀ
+/// L_jKᵀ`, one back substitution.
+fn null_basis(m: &[f64], d: &[f64], n: usize) -> Vec<Vec<f64>> {
     let kept = |k: usize| d.get(k).is_some_and(|&dk| dk != 0.0);
     let dropped: Vec<usize> = (0..n).filter(|&j| !kept(j)).collect();
     if dropped.is_empty() || dropped.len() == n {
-        return;
+        return Vec::new();
     }
     let nulls: Vec<Vec<f64>> = dropped
         .iter()
@@ -195,8 +235,7 @@ fn least_norm(m: &[f64], x: &mut [f64], d: &[f64], n: usize) {
             v
         })
         .collect();
-    // x ← x − V (Vᵀ V)⁻¹ Vᵀ x, by Gram-Schmidt on V (its columns are independent: each is 1 on its own dropped row
-    // and 0 on the others).
+    // Gram-Schmidt on V (its columns are independent: each is 1 on its own dropped row and 0 on the others).
     let mut basis: Vec<Vec<f64>> = Vec::with_capacity(nulls.len());
     for mut v in nulls {
         for b in &basis {
@@ -213,10 +252,5 @@ fn least_norm(m: &[f64], x: &mut [f64], d: &[f64], n: usize) {
             basis.push(v);
         }
     }
-    for b in &basis {
-        let p: f64 = x.iter().zip(b).map(|(a, c)| a * c).sum();
-        for (a, c) in x.iter_mut().zip(b) {
-            *a -= p * c;
-        }
-    }
+    basis
 }

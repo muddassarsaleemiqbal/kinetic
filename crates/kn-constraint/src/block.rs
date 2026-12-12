@@ -12,7 +12,10 @@ use super::rows::{Kind, Row, Side, row_trees, sources};
 use crate::part::Part;
 
 mod branch;
+mod reduce;
 mod tie;
+
+pub use reduce::Reduced;
 
 /// The most active-set changes per solve; a solve that has not settled by then keeps its last bounded answer.
 const MAX_CHANGES: usize = 32;
@@ -26,6 +29,8 @@ pub struct Block {
     pub(super) rows: Vec<usize>,
     pub(super) a: Vec<f64>,
     pub(super) free: Vec<f64>,
+    /// Its equality rows factorised for the substep, if it has any (`reduce.rs`).
+    pub(super) reduced: Option<Reduced>,
 }
 
 /// Where a row stands in the active set.
@@ -70,7 +75,11 @@ impl Part<'_> {
         for i in 0..count {
             groups.entry(owner.find(i)).or_default().push(i);
         }
-        groups.into_values().map(|members| self.block_matrix(rows, members)).collect()
+        let blocks: Vec<Block> = groups.into_values().map(|members| self.block_matrix(rows, members)).collect();
+        if kn_body::profile::ENABLED {
+            count_blocks(&blocks, rows.len().saturating_sub(count));
+        }
+        blocks
     }
 
     /// A block's `A`: column `j` is every row's velocity change from a unit impulse on row `j`, each response taken
@@ -124,12 +133,13 @@ impl Part<'_> {
                 }
             }
         }
-        let free = members
+        let free: Vec<f64> = members
             .iter()
             .enumerate()
             .map(|(k, &r)| kn_math::det::max(rows.get(r).map_or(0.0, |row| self.free_diagonal(row)), at(&a, n, k, k)))
             .collect();
-        Block { rows: members, a, free }
+        let reduced = Reduced::new(rows, &members, &a, &free);
+        Block { rows: members, a, free, reduced }
     }
 
     /// A row's diagonal `J M⁻¹ Jᵀ` with each body it acts on taken as free, on its own rigid mass and inertia: what the
@@ -196,11 +206,22 @@ impl Part<'_> {
                 }
             }
             let n = block.rows.len();
-            let terms: Vec<Terms> = block
-                .rows
-                .iter()
-                .map(|&i| rows.get(i).map_or(Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 }, |row| self.terms(row, h)))
-                .collect();
+            if kn_body::profile::ENABLED {
+                kn_body::profile::count(
+                    if touched.is_some() { "blocks: solved relaxing" } else { "blocks: solved biased" },
+                    1,
+                );
+                kn_body::profile::count("blocks: solved rows", u64::try_from(n).unwrap_or(u64::MAX));
+            }
+            let terms: Vec<Terms> = kn_body::profile::phase("blk.terms", || {
+                block
+                    .rows
+                    .iter()
+                    .map(|&i| {
+                        rows.get(i).map_or(Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 }, |row| self.terms(row, h))
+                    })
+                    .collect()
+            });
             let previous: Vec<f64> = block.rows.iter().map(|&i| rows.get(i).map_or(0.0, |r| r.lambda)).collect();
             // With x the new impulses: w = r + A (x − previous) = (r − A previous) + M x, M = A regularised.
             let mut m = block.a.clone();
@@ -217,13 +238,17 @@ impl Part<'_> {
                 }
             }
             let ties = self.ties(rows, block, &previous);
-            let x = if ties.is_empty() {
-                active_set(&m, &base, (&terms, &block.free), &previous, n)
-            } else {
-                let tied = tie::tied(&m, &base, (&terms, &block.free), &previous, n, &ties);
-                tie::record_slides(rows, block, (&m, &base), &tied, &ties);
-                tied.x
-            };
+            let x = kn_body::profile::phase("blk.dense", || {
+                if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
+                    r.solve(&block.a, &base, (&terms, &block.free), &previous)
+                } else if ties.is_empty() {
+                    active_set(&m, &base, (&terms, &block.free), &previous, n)
+                } else {
+                    let tied = tie::tied(&m, &base, (&terms, &block.free), &previous, n, &ties);
+                    tie::record_slides(rows, block, (&m, &base), &tied, &ties);
+                    tied.x
+                }
+            });
             for (k, &ri) in block.rows.iter().enumerate() {
                 let new = x.get(k).copied().unwrap_or(0.0);
                 let Some(row) = rows.get_mut(ri) else { continue };
@@ -242,6 +267,20 @@ impl Part<'_> {
                 }
             }
         }
+    }
+}
+
+/// The profile's counts of a substep's blocks (`kn_body::profile`): how many, their rows, the largest, and the dense
+/// work their sizes cost (`n³`).
+fn count_blocks(blocks: &[Block], contacts: usize) {
+    use kn_body::profile::count;
+    count("blocks: built", u64::try_from(blocks.len()).unwrap_or(u64::MAX));
+    count("blocks: contact rows", u64::try_from(contacts).unwrap_or(u64::MAX));
+    for b in blocks {
+        let n = u64::try_from(b.rows.len()).unwrap_or(u64::MAX);
+        count("blocks: joint rows", n);
+        count("blocks: n^3", n * n * n);
+        count(&format!("blocks: size {:>3}..", if n < 8 { n } else { n / 8 * 8 }), 1);
     }
 }
 
@@ -266,6 +305,9 @@ fn active_set(m: &[f64], base: &[f64], (terms, alone): (&[Terms], &[f64]), start
         .collect();
     let mut x = start.to_vec();
     for _ in 0..MAX_CHANGES {
+        if kn_body::profile::ENABLED {
+            kn_body::profile::count("blocks: active-set solves", 1);
+        }
         let free: Vec<usize> = (0..n).filter(|&i| state.get(i) == Some(&State::Free)).collect();
         let is_free: Vec<bool> = state.iter().map(|s| *s == State::Free).collect();
         for (i, s) in state.iter().enumerate() {
