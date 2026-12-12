@@ -32,6 +32,8 @@ pub struct Scene<'a> {
     pub lone: &'a mut Lone,
     /// Trees whose motion could not be integrated, counted.
     pub faults: &'a mut u64,
+    /// Contact constraints the packed solver's passes left unsettled at their last sweep, counted.
+    pub unsettled: &'a mut u64,
 }
 
 /// A body's current pose (static or link), from a world's bodies, statics and trees.

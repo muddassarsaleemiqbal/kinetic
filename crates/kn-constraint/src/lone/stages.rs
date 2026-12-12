@@ -8,7 +8,7 @@
 //! block's constraints are locked by the thread that claimed it, so the claiming is safe, and the stages are the
 //! barriers, so the result never depends on the number of threads or on which thread took which block.
 
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use super::bundle::Bundle;
@@ -73,6 +73,10 @@ pub(crate) struct Context<'a> {
     pub(crate) h: f64,
     pub(crate) g: kn_math::DVec3,
     pub(crate) soft: crate::solve::Soft,
+    /// The most sweeps the relaxing pass gives a constraint (`Settings::contact_sweeps`).
+    pub(crate) sweeps: usize,
+    /// Constraints left unsettled at their last sweep, counted (a sum, the same in any order).
+    pub(crate) unsettled: &'a AtomicU64,
 }
 
 /// The bundles cut into blocks, each colour's blocks together. The overflow colour (one constraint a bundle, as
@@ -154,7 +158,7 @@ impl<'a> Blocks<'a> {
                     c.warm_start(cx.state);
                 }
                 Stage::Solve { bias, place, .. } => {
-                    c.solve(cx.state, cx.h, bias, cx.soft);
+                    cx.unsettled.fetch_add(c.solve(cx.state, (cx.h, cx.sweeps), bias, cx.soft), Ordering::Relaxed);
                     if place {
                         each_body(c, at, cx.last, cx, |s, m| place_body(s, m, cx.h));
                     }

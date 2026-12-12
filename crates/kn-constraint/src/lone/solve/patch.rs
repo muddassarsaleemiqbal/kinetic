@@ -1,134 +1,203 @@
-//! A constraint's friction as one patch (#79): a force at its points' centre on the Coulomb disk of `μ Σ λ_n`, and a
-//! twist about the normal within `μ Σ λ_n,i d_i` (the torsional friction of a flat patch as its points' own friction
-//! about its centre bounds it; Goyal, Ruina and Papadopoulos, "Planar sliding with dry friction", *Wear* 143, 1991,
-//! the limit surface; PhysX's patch friction is the same).
+//! A constraint's friction: each point on its own Coulomb disk, `|t_i| ≤ μ λ_n,i`, found by one exact solve of the
+//! whole patch where it sticks (#79; the round 14 review, finding 2).
 //!
-//! Point by point, each friction within its own `μ λ_n,i`, a box on a slope at 74 % of its friction crept 2 mm/s until
-//! it slept: the tipping moment loads the downhill corners, the uphill corner sat at its own limit, the last corner
-//! used a ninth of its own, and one sweep a pass cannot move the friction from one corner to another. The patch takes
-//! the whole manifold's friction at once.
+//! Point by point alone, one sweep cannot move the friction from one point to another: a box on a slope at 74 % of its
+//! friction crept 2 mm/s until it slept, its uphill corner at its own limit and its last corner using a ninth of its
+//! own. So the patch is solved first as one: the force at its centre of pressure and the twist about the normal that
+//! stop it, `K⁻¹ v` of the 3 × 3 block of those three rows (cross terms included), spread on the points in proportion
+//! to their normal loads, `t_i = λ_n,i (F / Σλ_n + τ (n × d_i) / Σ λ_n,j |d_j|²)`, `d_i` each point's offset from
+//! the centre of pressure; that spread reads back exactly as `F` and `τ` (the centre being the loads' mean), and is the
+//! least `Σ |t_i|² / λ_n,i` that does. It is taken when every point's share is within its own disk,
+//! `|F / Σλ_n + τ (n × d_i) / Σ λ_n,j |d_j|²| ≤ μ`: the patch then sticks, each point within Coulomb's law.
 //!
-//! The patch's impulses are kept on the points, so the warm start, the readout and the contact set see points as
-//! before: the force spread equally, `F / N`, and the twist as `τ (n × d_i) / Σ |d_i|²`; with the centre the points'
-//! plain mean (`Σ d_i = 0`) the two read back exactly as `F = Σ t_i` and `τ = Σ d_i × t_i · n`.
+//! Where it is not, the patch slides, and each point is solved on its own disk against the others' last impulses, its
+//! two rows' 2 × 2 block exact (`disk_block`). The relaxing and biased passes sweep a constraint until its velocity
+//! residual settles (`solve.rs`), so it ends at a point-wise Coulomb answer. An earlier patch clamped its force to `μ
+//! Σλ_n` and its twist to `μ Σ λ_n,i d_i` apart: on two points carrying `N / 2` each at `±d`, it allowed the force `μN`
+//! with the twist `μ N d`, which no friction within each point's `μ N / 2` gives (at full force the twist must be
+//! zero: the limit surface of two points is the diamond `|F| / μN + |τ| / μNd ≤ 1`; Goyal, Ruina and Papadopoulos,
+//! "Planar sliding with dry friction", *Wear* 143, 1991).
 
 use super::{Ends, Row};
 use crate::lone::bundle::{AXES, Arm, MAX_POINTS, Point};
 use crate::lone::wide::{LANES, Mask, WSym, WVec, Wide, part};
 use crate::solve::disk_block;
 
-/// Solves the friction of the points `points` (the first `used`; lane `k`'s present where `has[k]`) as one patch, after
-/// their normals, with friction coefficient `friction` and the drift folded in by `fold`.
+/// A point's share of a sticking patch may stand this far past its disk, relatively, and still be taken: rounding in
+/// the spread of a patch exactly at its limit.
+const AT_LIMIT: f64 = 1e-12;
+
+/// The rows along the friction directions at an anchor `(ra, rb)`, each with its responses.
+#[inline(always)]
+fn rows(ra: &WVec, rb: &WVec, inv_inertia: &[WSym; 2]) -> (Row, Row) {
+    let row = |axes| {
+        let (a, b) = (Arm::new(ra, axes), Arm::new(rb, axes));
+        Row { j: axes.0, a, b, ia: a.response(&inv_inertia[0]), ib: b.response(&inv_inertia[1]) }
+    };
+    (row(AXES[1]), row(AXES[2]))
+}
+
+/// The 2 × 2 block of a pair of friction rows: `(k11, k12, k22)`.
+#[inline(always)]
+fn block(e: &Ends, r1: &Row, r2: &Row) -> (Wide, Wide, Wide) {
+    (
+        e.ims + r1.a.dot(&r1.ia) + r1.b.dot(&r1.ib),
+        r1.a.dot(&r2.ia) + r1.b.dot(&r2.ib),
+        e.ims + r2.a.dot(&r2.ia) + r2.b.dot(&r2.ib),
+    )
+}
+
+/// The patch as a whole: its centre of pressure on each side, each point's offset from it in the friction plane, the
+/// total load and `Σ λ_n,i |d_i|²`.
+struct Patch {
+    ca: WVec,
+    cb: WVec,
+    offsets: [(Wide, Wide); MAX_POINTS],
+    load: Wide,
+    spread: Wide,
+}
+
+impl Patch {
+    #[inline(always)]
+    fn new(points: &[Point; MAX_POINTS], has: &[Mask; MAX_POINTS], used: usize) -> Self {
+        let (mut load, mut ca, mut cb) = (Wide::ZERO, WVec::ZERO, WVec::ZERO);
+        for (q, &on) in points.iter().zip(has).take(used) {
+            let n = Wide::select(on, q.lambda[0].max(Wide::ZERO), Wide::ZERO);
+            load = load + n;
+            ca = ca + q.ra.scale(n);
+            cb = cb + q.rb.scale(n);
+        }
+        let inv = Wide::select(load.gt(Wide::ZERO), Wide::splat(1.0).over(load), Wide::ZERO);
+        let (ca, cb) = (ca.scale(inv), cb.scale(inv));
+        let mut offsets = [(Wide::ZERO, Wide::ZERO); MAX_POINTS];
+        let mut spread = Wide::ZERO;
+        for ((q, &on), off) in points.iter().zip(has).zip(&mut offsets).take(used) {
+            let n = Wide::select(on, q.lambda[0].max(Wide::ZERO), Wide::ZERO);
+            let (d1, d2) = (part(&q.ra, 1) - part(&ca, 1), part(&q.ra, 2) - part(&ca, 2));
+            *off = (Wide::select(on, d1, Wide::ZERO), Wide::select(on, d2, Wide::ZERO));
+            spread = spread + n * (d1 * d1 + d2 * d2);
+        }
+        Self { ca, cb, offsets, load, spread }
+    }
+}
+
+/// Each point's two friction rows and their 2 × 2 block, for a pass (the anchors and inertias hold through it).
+pub(super) type Rows = [(Row, Row, (Wide, Wide, Wide)); MAX_POINTS];
+
+/// [`Rows`] for `points`.
+#[inline(always)]
+pub(super) fn point_rows(e: &Ends, points: &[Point; MAX_POINTS], inv_inertia: &[WSym; 2]) -> Rows {
+    core::array::from_fn(|i| {
+        let q = points.get(i).copied().unwrap_or_default();
+        let (r1, r2) = rows(&q.ra, &q.rb, inv_inertia);
+        let k = block(e, &r1, &r2);
+        (r1, r2, k)
+    })
+}
+
+/// Solves the friction of the points `points` (the first `used`; lane `k`'s present where `has[k]`, its rows
+/// `point_rows`), after their normals, with friction coefficient `friction` and the drift folded in by `fold`.
 #[inline(always)]
 pub(super) fn friction(
     e: &mut Ends,
-    points: &mut [Point; MAX_POINTS],
+    (points, point_rows): (&mut [Point; MAX_POINTS], &Rows),
     has: &[Mask; MAX_POINTS],
     used: usize,
     friction: Wide,
     fold: Wide,
     inv_inertia: &[WSym; 2],
 ) {
-    let one = Wide::splat(1.0);
-    let flag = |m: Mask| Wide::select(m, one, Wide::ZERO);
-    // The centre, the points' plain mean, on each side.
-    let (mut count, mut ca, mut cb) = (Wide::ZERO, WVec::ZERO, WVec::ZERO);
-    for (q, &on) in points.iter().zip(has).take(used) {
-        let f = flag(on);
-        count = count + f;
-        ca = ca + q.ra.scale(f);
-        cb = cb + q.rb.scale(f);
-    }
-    let live = count.gt(Wide::ZERO);
-    if !live.any() {
-        return;
-    }
-    let share = Wide::select(live, one.over(count), Wide::ZERO);
-    let (ca, cb) = (ca.scale(share), cb.scale(share));
-    // Each point's offset from the centre in the friction plane, the old force and twist, the limits and the drifts.
-    let (mut spread, mut f1, mut f2, mut twist, mut normal, mut reach) =
-        (Wide::ZERO, Wide::ZERO, Wide::ZERO, Wide::ZERO, Wide::ZERO, Wide::ZERO);
-    let (mut g1, mut g2) = (Wide::ZERO, Wide::ZERO);
-    let mut offsets = [(Wide::ZERO, Wide::ZERO); MAX_POINTS];
-    for ((q, &on), off) in points.iter().zip(has).zip(&mut offsets).take(used) {
-        let f = flag(on);
-        let (d1, d2) = ((part(&q.ra, 1) - part(&ca, 1)) * f, (part(&q.ra, 2) - part(&ca, 2)) * f);
-        *off = (d1, d2);
-        let [n, l1, l2] = q.lambda;
-        let (l1, l2) = (l1 * f, l2 * f);
-        spread = spread + d1 * d1 + d2 * d2;
+    let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
+    let p = Patch::new(points, has, used);
+    let loaded = p.load.gt(zero);
+    let twisting = p.spread.gt(zero);
+    let inv_load = Wide::select(loaded, one.over(p.load), zero);
+    let inv_spread = Wide::select(twisting, one.over(p.spread), zero);
+    // The old force and twist about the centre of pressure, and the drifts' best fit there (load-weighted).
+    let (mut f1, mut f2, mut tau, mut g1, mut g2) = (zero, zero, zero, zero, zero);
+    for ((q, &on), &(d1, d2)) in points.iter().zip(has).zip(&p.offsets).take(used) {
+        let (l1, l2) = (Wide::select(on, q.lambda[1], zero), Wide::select(on, q.lambda[2], zero));
+        let n = Wide::select(on, q.lambda[0].max(zero), zero);
         f1 = f1 + l1;
         f2 = f2 + l2;
-        twist = twist + d1 * l2 - d2 * l1;
-        normal = normal + n * f;
-        reach = reach + n * f * (d1 * d1 + d2 * d2).sqrt();
-        g1 = g1 + q.drift[1] * f;
-        g2 = g2 + q.drift[2] * f;
+        tau = tau + d1 * l2 - d2 * l1;
+        g1 = g1 + q.drift[1] * n;
+        g2 = g2 + q.drift[2] * n;
     }
-    let (g1, g2) = (g1 * share, g2 * share);
-    // The twist's drift: the turn about the normal that best fits the points' drifts about the centre's.
-    let spun = spread.gt(Wide::ZERO);
-    let mut turn = Wide::ZERO;
-    for ((q, &on), &(d1, d2)) in points.iter().zip(has).zip(&offsets).take(used) {
-        let f = flag(on);
-        turn = turn + (d1 * (q.drift[2] * f - g2 * f) - d2 * (q.drift[1] * f - g1 * f));
+    let (g1, g2) = (g1 * inv_load, g2 * inv_load);
+    let mut turn = zero;
+    for ((q, &on), &(d1, d2)) in points.iter().zip(has).zip(&p.offsets).take(used) {
+        let n = Wide::select(on, q.lambda[0].max(zero), zero);
+        turn = turn + n * (d1 * (q.drift[2] - g2) - d2 * (q.drift[1] - g1));
     }
-    let turn = Wide::select(spun, turn.over(spread), Wide::ZERO);
+    let turn = turn * inv_spread;
 
-    // The force at the centre, on the disk: its two rows' 2 × 2 effective inverse mass, cross term included.
-    let row = |axes| {
-        let (a, b) = (Arm::new(&ca, axes), Arm::new(&cb, axes));
-        Row { j: axes.0, a, b, ia: a.response(&inv_inertia[0]), ib: b.response(&inv_inertia[1]) }
-    };
-    let (r1, r2) = (row(AXES[1]), row(AXES[2]));
-    let (v1, v2) = (e.row_velocity(&r1) + g1 * fold, e.row_velocity(&r2) + g2 * fold);
-    let k11 = e.ims + r1.a.dot(&r1.ia) + r1.b.dot(&r1.ib);
-    let k22 = e.ims + r2.a.dot(&r2.ia) + r2.b.dot(&r2.ib);
-    let k12 = r1.a.dot(&r2.ia) + r1.b.dot(&r2.ib);
-    let det = k11 * k22 - k12 * k12;
-    let limit = friction * normal;
-    // Sticking, in every lane at once: `F − K⁻¹ v`; a lane whose answer leaves the disk is slid lane by lane.
-    let solvable = live.and(det.gt(Wide::ZERO));
-    let inv = Wide::select(solvable, one.over(det), Wide::ZERO);
-    let (s1, s2) = (f1 - (k22 * v1 - k12 * v2) * inv, f2 - (k11 * v2 - k12 * v1) * inv);
-    let outside = (s1 * s1 + s2 * s2).gt(limit * limit);
-    let (mut n1, mut n2) = (Wide::select(solvable, s1, f1), Wide::select(solvable, s2, f2));
-    let slide = flag(solvable.and(outside));
-    if slide.lanes().iter().any(|&x| x > 0.0) {
-        let (mut a, mut b) = (n1.lanes(), n2.lanes());
-        for i in 0..LANES {
-            if slide.lane(i) > 0.0
-                && let (Some(x), Some(y)) = (a.get_mut(i), b.get_mut(i))
-            {
-                (*x, *y) = disk_block(
-                    [f1.lane(i), f2.lane(i)],
-                    [v1.lane(i), v2.lane(i)],
-                    [k11.lane(i), k12.lane(i), k22.lane(i)],
-                    limit.lane(i),
-                );
-            }
-        }
-        (n1, n2) = (Wide::new(a), Wide::new(b));
-    }
-    e.push(&r1, n1 - f1);
-    e.push(&r2, n2 - f2);
-
-    // The twist about the normal, within `μ Σ λ_n,i d_i`.
+    // The sticking wrench: the 3 × 3 block of the force rows at the centre and the twist (without a spread the twist
+    // is no row: its block decouples, its answer zero).
+    let (r1, r2) = rows(&p.ca, &p.cb, inv_inertia);
+    let (k11, k12, k22) = block(e, &r1, &r2);
     let (ka, kb) = (inv_inertia[0].col(0), inv_inertia[1].col(0));
-    let k = part(&ka, 0) + part(&kb, 0);
-    let turning = spun.and(k.gt(Wide::ZERO));
-    let speed = part(&e.wb, 0) - part(&e.wa, 0) + turn * fold;
-    let bound = friction * reach;
-    let wanted = twist - speed * Wide::select(turning, one.over(k), Wide::ZERO);
-    let new_twist = Wide::select(turning, wanted.max(-bound).min(bound), twist);
-    let dt = new_twist - twist;
-    e.wa = e.wa - ka.scale(dt);
-    e.wb = e.wb + kb.scale(dt);
+    let k33 = Wide::select(twisting, part(&ka, 0) + part(&kb, 0), one);
+    let k13 = Wide::select(twisting, r1.a.dot(&ka) + r1.b.dot(&kb), zero);
+    let k23 = Wide::select(twisting, r2.a.dot(&ka) + r2.b.dot(&kb), zero);
+    let v1 = e.row_velocity(&r1) + g1 * fold;
+    let v2 = e.row_velocity(&r2) + g2 * fold;
+    let v3 = Wide::select(twisting, part(&e.wb, 0) - part(&e.wa, 0) + turn * fold, zero);
+    let (c11, c12, c13) = (k22 * k33 - k23 * k23, k13 * k23 - k12 * k33, k12 * k23 - k22 * k13);
+    let (c22, c23, c33) = (k11 * k33 - k13 * k13, k12 * k13 - k11 * k23, k11 * k22 - k12 * k12);
+    let det = k11 * c11 + k12 * c12 + k13 * c13;
+    let solvable = loaded.and(det.gt(zero));
+    let inv_det = Wide::select(solvable, one.over(det), zero);
+    let x1 = (c11 * v1 + c12 * v2 + c13 * v3) * inv_det;
+    let x2 = (c12 * v1 + c22 * v2 + c23 * v3) * inv_det;
+    let x3 = (c13 * v1 + c23 * v2 + c33 * v3) * inv_det;
+    let (s1, s2) = (f1 - x1, f2 - x2);
+    let st = Wide::select(twisting, tau - x3, zero);
+    // Each point's share per unit load, and whether every one is within its disk.
+    let share = |d1: Wide, d2: Wide| (s1 * inv_load - st * d2 * inv_spread, s2 * inv_load + st * d1 * inv_spread);
+    let mu2 = friction * friction * Wide::splat(1.0 + AT_LIMIT);
+    let mut within = solvable;
+    for (&on, &(d1, d2)) in has.iter().zip(&p.offsets).take(used) {
+        let (a1, a2) = share(d1, d2);
+        within = within.and(Wide::select(on, a1 * a1 + a2 * a2, zero).gt(mu2).not());
+    }
+    // Unloaded lanes hold no friction; sticking lanes take the spread; the rest slide point by point.
+    let slides = loaded.and(within.not());
 
-    // Back onto the points.
-    let per = Wide::select(spun, new_twist.over(spread), Wide::ZERO);
-    for ((q, &on), &(d1, d2)) in points.iter_mut().zip(has).zip(&offsets).take(used) {
-        q.lambda[1] = Wide::select(on, n1 * share - per * d2, q.lambda[1]);
-        q.lambda[2] = Wide::select(on, n2 * share + per * d1, q.lambda[2]);
+    for (((q, &on), &(d1, d2)), &(r1, r2, (k11, k12, k22))) in
+        points.iter_mut().zip(has).zip(&p.offsets).zip(point_rows).take(used)
+    {
+        let n = q.lambda[0].max(zero);
+        let (old1, old2) = (q.lambda[1], q.lambda[2]);
+        let (a1, a2) = share(d1, d2);
+        let (stick1, stick2) = (Wide::select(within, n * a1, zero), Wide::select(within, n * a2, zero));
+        // Sliding: this point alone on its disk, from the velocity the points before it left.
+        let (mut new1, mut new2) = (stick1, stick2);
+        if slides.and(on).any() {
+            let u1 = e.row_velocity(&r1) + q.drift[1] * fold;
+            let u2 = e.row_velocity(&r2) + q.drift[2] * fold;
+            let (lim, l1, l2) = ((friction * n).lanes(), old1.lanes(), old2.lanes());
+            let (u1, u2, kk) = (u1.lanes(), u2.lanes(), [k11.lanes(), k12.lanes(), k22.lanes()]);
+            let (mut a, mut b) = (new1.lanes(), new2.lanes());
+            let mask = slides.and(on);
+            for i in 0..LANES {
+                if !mask.lane(i) {
+                    continue;
+                }
+                let get = |v: &[f64; LANES]| v.get(i).copied().unwrap_or(0.0);
+                let k = [get(&kk[0]), get(&kk[1]), get(&kk[2])];
+                let (x, y) = disk_block([get(&l1), get(&l2)], [get(&u1), get(&u2)], k, get(&lim));
+                if let (Some(sa), Some(sb)) = (a.get_mut(i), b.get_mut(i)) {
+                    (*sa, *sb) = (x, y);
+                }
+            }
+            (new1, new2) = (Wide::new(a), Wide::new(b));
+        }
+        let (new1, new2) = (Wide::select(on, new1, old1), Wide::select(on, new2, old2));
+        let (d1, d2) = (new1 - old1, new2 - old2);
+        e.push(&r1, d1);
+        e.push(&r2, d2);
+        q.lambda[1] = new1;
+        q.lambda[2] = new2;
     }
 }

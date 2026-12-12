@@ -279,11 +279,15 @@ fn a_free_wheel_rolling_on_its_tread_does_not_split_the_steps() {
     assert!(slip < 1e-3 * 30.0, "slips at {slip} m/s");
 }
 
-/// A wheel rolling straight stays upright by symmetry (#82): today it leans 0.019 rad and drifts sideways at 0.57 m/s
-/// after 1 s, at one substep or two (as before #81), and half that at eight or at 1920 Hz: an error first order in the
-/// step. Ignored: fails today.
+/// A wheel rolling straight stays upright by symmetry, to 1e-3 rad of lean and 1 cm/s of drift in a second (#82; the
+/// round 14 review, finding 4). It leaned 0.019 rad and drifted sideways at 0.57 m/s, half that at eight substeps, from
+/// three faults in its two tread points: parry's normal on the ground's face tilted by its distance search's tolerance
+/// (`kn-contact`, `face_normal`), parry's extra closest point duplicated one rim edge (`narrow.rs`), and each pass's
+/// point-by-point sweep loaded the first point more, the same one each step, so the support was lopsided and the
+/// spinning wheel's gyroscopic coupling turned the roll it gave into steering. The biased pass now corrects the points
+/// together on the patch's rigid modes first (`kn-constraint`, `lone/solve/coarse.rs`), and the relaxing pass sweeps to
+/// its velocity residual (measured: lean under 1e-3 rad at one substep).
 #[test]
-#[ignore = "#82: a free wheel rolling straight leans, first order in the step"]
 fn a_free_wheel_rolling_straight_stays_upright() {
     let (_, tilt, across, _) = rolled(30.0, 1);
     assert!(tilt < 1e-3 && across.abs() < 1e-2, "leans {tilt} rad, drifts {across} m/s");
@@ -345,4 +349,37 @@ fn a_contact_on_any_rider_of_a_spinning_composite_splits_the_steps() {
         let spin = w.velocity(hub).unwrap().1.z;
         assert!((spin - 120.0).abs() < 1e-6, "composites {composites}: the hub turns at {spin} rad/s");
     }
+}
+
+/// A contact the packed solver leaves unsettled is counted, never kept silently (the round 14 review, finding 5). The
+/// free wheel of `rolled` at its first contact: with the relaxing pass capped at one sweep (`Settings::contact_sweeps`)
+/// its two tread points cannot settle (the sweep moves them by about the speed gravity gave the wheel in the step,
+/// 41 mm/s, against the 0.1 mm/s residual it must reach) and the world counts it each step; at the default cap the roll
+/// settles every step and counts none, and its two tread points carry the same load to 1 % at first contact. A test
+/// on the impulses' change against their size, as the pass once had, stopped there with the two loads 8 % apart.
+#[test]
+fn an_unsettled_contact_is_counted() {
+    let run = |sweeps: usize| {
+        let mut w = World::new(Settings { contact_sweeps: sweeps, ..Settings::default() });
+        ground(&mut w);
+        let (r, half) = (0.3, 0.1);
+        let shape = Shape::Cylinder { half_length: Meters::new(half), radius: Meters::new(r) };
+        let turn = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+        let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::new(DVec3::new(0.0, r - 1e-4, 0.0), turn));
+        desc.velocity = DVec3::X * 30.0;
+        desc.angular_velocity = DVec3::Z * (-30.0 / r);
+        w.add_body(&desc).unwrap();
+        w.step();
+        let loads: Vec<f64> = w.contacts.points().iter().map(|c| c.lambda_n).collect();
+        for _ in 0..239 {
+            w.step();
+        }
+        (w.unsettled(), loads)
+    };
+    let (capped, _) = run(1);
+    let (settled, loads) = run(Settings::default().contact_sweeps);
+    assert!(capped > 0, "one sweep a pass, and nothing was counted");
+    assert_eq!(settled, 0, "{settled} unsettled at the default cap");
+    let (lo, hi) = loads.iter().fold((f64::INFINITY, 0.0_f64), |(lo, hi), &l| (lo.min(l), hi.max(l)));
+    assert!(loads.len() == 2 && hi - lo < 1e-2 * hi, "tread loads {loads:?}");
 }

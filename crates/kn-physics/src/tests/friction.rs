@@ -242,3 +242,56 @@ fn a_blocked_friction_row_keeps_no_impulse_past_its_normal() {
     let sideways = load.force.y.hypot(load.force.z);
     assert!(sideways < 1e-6, "the slider carries {sideways} N sideways");
 }
+
+/// A steel plate (1 m square, 20 mm thick) sliding at `v` and spinning at `ω` about the vertical on concrete (μ 0.6)
+/// takes each contact point's own Coulomb friction: over a step, the change of its momentum and of its spin is the sum
+/// of `−μ λ_n,i ŝ_i` over its points and of its moments, `ŝ_i` the point's slip at the step's end velocities (the solve
+/// is implicit) about its anchor as the step began, and `λ_n,i` its normal impulse, to 0.2 % of `μ Σ λ_n` (and of that times the half-width for the spin).
+/// The spin-to-slide ratios run from pure sliding (whose friction has no twist at all: every point slides the same way)
+/// through mixed to pure spin. The patch once clamped its force to `μ Σ λ_n` and its twist to `μ Σ λ_n,i d_i` apart,
+/// a wrench no friction within each point's own disk gives: at a slight spin on a slide it took the whole twist
+/// bound and stopped the spin within a step (the round 14 review, finding 2).
+#[test]
+fn a_plate_sliding_and_spinning_takes_each_points_coulomb_friction() {
+    for (v, spin) in [(1.0, 0.0), (1.0, 0.05), (1.0, 0.5), (1.0, 2.0), (1.0, 8.0), (0.0, 4.0)] {
+        let mut w = World::default();
+        ground(&mut w);
+        let half = DVec3::new(0.5, 0.01, 0.5);
+        let shape = Shape::cuboid(half * 2.0);
+        let mut d = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, half.y - 5e-5, 0.0)));
+        d.velocity = DVec3::X * v;
+        d.angular_velocity = DVec3::Y * spin;
+        let plate = w.add_body(&d).unwrap();
+        w.step();
+        w.step();
+        let (v0, w0) = w.velocity(plate).unwrap();
+        // The rows act at each anchor as it stood when the substep began.
+        let pose = w.pose(plate).unwrap();
+        w.step();
+        let (v1, w1) = w.velocity(plate).unwrap();
+        let mass = Material::STEEL.density.value() * 8.0 * half.x * half.y * half.z;
+        let inertia = mass * (4.0 * half.x * half.x + 4.0 * half.z * half.z) / 12.0;
+        let mu = 0.6;
+        let (mut force, mut torque, mut load) = (DVec3::ZERO, 0.0, 0.0);
+        for c in w.contacts.points() {
+            let r = pose.transform_point(c.local_b) - pose.position;
+            let slip = v1 + w1.cross(r);
+            let f = -DVec3::new(slip.x, 0.0, slip.z).normalize_or_zero() * mu * c.lambda_n;
+            force += f;
+            torque += r.cross(f).y;
+            load += c.lambda_n;
+        }
+        let (dp, dl) = ((v1 - v0) * mass, (w1.y - w0.y) * inertia);
+        let scale = mu * load;
+        assert!(load > 0.0 && w.unsettled() == 0, "v {v} ω {spin}: load {load}, {} unsettled", w.unsettled());
+        assert!(
+            (dp.x - force.x).abs() < 2e-3 * scale && (dp.z - force.z).abs() < 2e-3 * scale,
+            "v {v} ω {spin}: momentum changed {dp:?}, Coulomb gives {force:?} (μ Σ λ_n {scale})"
+        );
+        assert!(
+            (dl - torque).abs() < 2e-3 * scale * half.x,
+            "v {v} ω {spin}: spin's momentum changed {dl}, Coulomb gives {torque} (μ Σ λ_n d {})",
+            scale * half.x
+        );
+    }
+}

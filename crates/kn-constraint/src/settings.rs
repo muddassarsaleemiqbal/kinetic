@@ -20,6 +20,9 @@ pub struct Settings {
     /// steps' motion, and found again sooner if any body leaves the bounds that margin gave it (`kn-physics`,
     /// `world/step.rs`). Packing the lone bodies' constraints and the sleep update follow the same cadence.
     pub detect_steps: usize,
+    /// The most sweeps the packed solver's relaxing pass gives one contact constraint before it counts it unsettled
+    /// (`World::unsettled`; `lone/solve.rs`). At least one.
+    pub contact_sweeps: usize,
 }
 
 impl Default for Settings {
@@ -33,6 +36,7 @@ impl Default for Settings {
             substeps: 1,
             branch_blocks: true,
             detect_steps: 1,
+            contact_sweeps: 32,
         }
     }
 }
@@ -50,6 +54,7 @@ impl Settings {
             substeps: self.substeps.max(1),
             branch_blocks: self.branch_blocks,
             detect_steps: self.detect_steps.max(1),
+            contact_sweeps: self.contact_sweeps.max(1),
         }
     }
 

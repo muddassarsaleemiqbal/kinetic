@@ -6,10 +6,12 @@ use kn_units::{Meters, Newtons, Seconds};
 use super::groups::{PartSpec, Weld, frame_parts, mass_of, node_loads, split};
 
 /// A beam of five 0.1 m steel parts welded in a row (40 mm square welds) bridges two posts 0.4 m apart, and a 400 kg
-/// block falls 2 m onto its middle. By hand a weld takes about 4.3 kN·m in bending (400 MPa × 0.04³ / 6), which
-/// three-point bending over 0.4 m reaches at about 43 kN; the block's 6.3 m/s is stopped over a step or two (128 kN
-/// at its sharpest contact, measured), and its weight at rest is 3.9 kN. The impact's load passes ultimate for a
-/// step or two only. Every step on
+/// steel ball falls 2 m onto its middle. (It was a 0.37 m cube: with its contact load spread over its face as the
+/// packed solver now solves it, its corners stood over the posts, 0.3 m apart within, and the welds saw a fraction of
+/// three-point bending; round 15.) By hand a weld takes about 4.3 kN·m in bending (400 MPa × 0.04³ / 6), which
+/// three-point bending over 0.4 m reaches at about 43 kN; the ball's 6.3 m/s is stopped within a step (609 kN measured,
+/// 400 kg × 6.3 m/s over 1/240 s), and its weight at rest is 3.9 kN. The impact's load passes ultimate for one step
+/// only. Every step on
 /// which a weld is past its ultimate strength, checking every step, must be a step [`SIXTY_HERTZ`] checks, from each
 /// phase of its cadence, where the 60 Hz cadence alone checks it in one phase of four: the impact is found the step
 /// it comes, where a break would act.
@@ -59,11 +61,10 @@ fn impact_checked(settings: Settings) {
     let desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, 1.0, 0.0)))
         .with_mass(mass_of(&group, &specs, pitch));
     let beam = world.add_body(&desc).unwrap();
-    let side = libm::cbrt(400.0 / 7850.0);
-    let block = Shape::cuboid(DVec3::splat(side));
-    world
-        .add_body(&BodyDesc::dynamic(block, Material::STEEL, Pose::at(DVec3::new(0.0, 3.05 + side / 2.0, 0.0))))
-        .unwrap();
+    // A 400 kg steel ball, touching the beam at its middle alone: three-point bending.
+    let radius = libm::cbrt(400.0 / 7850.0 * 3.0 / (4.0 * core::f64::consts::PI));
+    let ball = Shape::Sphere { radius: Meters::new(radius) };
+    world.add_body(&BodyDesc::dynamic(ball, Material::STEEL, Pose::at(DVec3::new(0.0, 3.05 + radius, 0.0)))).unwrap();
 
     let weld = Section::Rectangle { y: Meters::new(0.04), z: Meters::new(0.04) };
     let cadence = Schedule { jump: f64::INFINITY, ..SIXTY_HERTZ };

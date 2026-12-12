@@ -4,7 +4,7 @@
 //! The packed solver works four constraints of one colour at once, one a lane, as Box2D v3 solves its contacts in
 //! wide lanes (Catto, "Solver2D", 2024, and "SIMD Matters", 2024). Every operation is IEEE 754 arithmetic, a
 //! comparison or a bit select, never a fused multiply-add or an approximation, so a lane gives the same bits on
-//! every machine; [`Wide::max`] and [`Wide::min`] are exactly `kn_math::det`'s, signed zeros and NaN included.
+//! every machine; [`Wide::max`] is exactly `kn_math::det`'s, signed zeros and NaN included.
 
 use core::ops::{Add, Mul, Neg, Sub};
 
@@ -33,6 +33,32 @@ impl Mask {
     #[inline(always)]
     pub(crate) fn any(self) -> bool {
         (self.0 | self.1).any()
+    }
+
+    /// Lanes set in either.
+    #[inline(always)]
+    pub(crate) fn or(self, o: Self) -> Self {
+        Self(self.0 | o.0, self.1 | o.1)
+    }
+
+    /// The lanes not set.
+    #[inline(always)]
+    pub(crate) fn not(self) -> Self {
+        let on = f64x2::new([f64::from_bits(u64::MAX); 2]);
+        Self(self.0 ^ on, self.1 ^ on)
+    }
+
+    /// Whether lane `i` is set (none past the last lane).
+    #[inline(always)]
+    pub(crate) fn lane(&self, i: usize) -> bool {
+        let ([a, b], [c, d]) = (self.0.to_array(), self.1.to_array());
+        [a, b, c, d].get(i).is_some_and(|x| x.to_bits() != 0)
+    }
+
+    /// How many lanes are set.
+    #[inline(always)]
+    pub(crate) fn count(&self) -> u64 {
+        (0..LANES).map(|i| u64::from(self.lane(i))).sum()
     }
 
     /// A mask from each lane's flag.
@@ -81,18 +107,6 @@ impl Wide {
         Self(max2(self.0, o.0), max2(self.1, o.1))
     }
 
-    /// Each lane's [`kn_math::det::min`]: NaN if either is, the lesser, and `−0` over `+0`.
-    #[inline(always)]
-    pub(crate) fn min(self, o: Self) -> Self {
-        Self(min2(self.0, o.0), min2(self.1, o.1))
-    }
-
-    /// Each lane's square root (correctly rounded, IEEE 754 §5.4.1).
-    #[inline(always)]
-    pub(crate) fn sqrt(self) -> Self {
-        Self(self.0.sqrt(), self.1.sqrt())
-    }
-
     /// Lanes greater than `o`'s.
     #[inline(always)]
     pub(crate) fn gt(self, o: Self) -> Mask {
@@ -128,12 +142,6 @@ impl Wide {
 fn max2(a: f64x2, b: f64x2) -> f64x2 {
     let equal = a.simd_eq(b).bitselect(a & b, b);
     nan(a, b).bitselect(f64x2::new([f64::NAN, f64::NAN]), a.simd_gt(b).bitselect(a, equal))
-}
-
-#[inline(always)]
-fn min2(a: f64x2, b: f64x2) -> f64x2 {
-    let equal = a.simd_eq(b).bitselect(a | b, b);
-    nan(a, b).bitselect(f64x2::new([f64::NAN, f64::NAN]), a.simd_lt(b).bitselect(a, equal))
 }
 
 /// Lanes where either is NaN.

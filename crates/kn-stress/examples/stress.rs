@@ -119,11 +119,11 @@ fn print_measure(m: &Measure, lines: &[kn_stress::bench::Line], first: Option<&M
             m.scale / f.scale.max(1)
         );
     }
-    let [faults, fails, unconv] = m.faults;
+    let [faults, fails, unconv, unsettled] = m.faults;
     let [short, singular, refused] = m.folds;
     println!(
-        "    faults {faults}, failed solves {fails}, unconverged {unconv}, short-stepped {short}, singular {singular}, \
-         refused {refused}; hash {}; {}",
+        "    faults {faults}, failed solves {fails}, unconverged {unconv}, unsettled contacts {unsettled}, short-stepped \
+         {short}, singular {singular}, refused {refused}; hash {}; {}",
         m.hash, m.status
     );
 }

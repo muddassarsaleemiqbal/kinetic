@@ -46,8 +46,9 @@ pub struct Measure {
     pub memory_mb: [f64; 2],
     /// What happened in it.
     pub status: String,
-    /// Trees whose motion could not be integrated, and failed and unconverged network solves.
-    pub faults: [u64; 3],
+    /// Trees whose motion could not be integrated, failed and unconverged network solves, and contact constraints the
+    /// packed solver left unsettled (`kn_physics::World::unsettled`).
+    pub faults: [u64; 4],
     /// Network solves and commits that converged only in short steps, network parts that could not be factorised,
     /// and inputs the world refused for not being finite: none is a fault, and each is reported.
     pub folds: [u64; 3],
@@ -173,7 +174,7 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
         split_ms: split.map(|x| x / n),
         memory_mb: [after_build, resident_mb()],
         status: scene.status(),
-        faults: [stage.world.faults(), u64::from(fails), u64::from(unconverged)],
+        faults: [stage.world.faults(), u64::from(fails), u64::from(unconverged), stage.world.unsettled()],
         folds: [u64::from(short), u64::from(singular), stage.world.refused()],
         hash: format!("{:016x}", scene.hash()),
     }

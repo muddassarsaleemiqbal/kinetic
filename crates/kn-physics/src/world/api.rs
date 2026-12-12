@@ -118,6 +118,7 @@ impl World {
             steps: 0,
             substeps_now,
             faults: 0,
+            unsettled: 0,
             impulse_step: 0.0,
             refused: 0,
             slept: Vec::new(),
@@ -438,6 +439,14 @@ impl World {
     #[must_use]
     pub fn faults(&self) -> u64 {
         self.faults
+    }
+
+    /// How many times the packed solver left a contact constraint unsettled: its velocity residual still above
+    /// `kn-constraint`'s tolerance after a pass's last sweep. Each is a solve that did not converge, kept as it stood;
+    /// counted, never hidden (the round 14 review, finding 5). The stress gate reports it.
+    #[must_use]
+    pub fn unsettled(&self) -> u64 {
+        self.unsettled
     }
 
     /// Inputs refused for not being finite since the world was made: a drive, which lets its joint go, or a force,

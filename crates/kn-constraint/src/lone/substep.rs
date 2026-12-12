@@ -167,6 +167,7 @@ impl Scene<'_> {
         let h = self.substep();
         let soft = Soft::new(kn_math::det::min(CONTACT_HERTZ, 0.25 / h), CONTACT_DAMPING, h);
         let lone = &mut self.lone;
+        let unsettled = std::sync::atomic::AtomicU64::new(0);
         let cx = Context {
             g: self.settings.gravity,
             state: &lone.state,
@@ -178,8 +179,11 @@ impl Scene<'_> {
             loose: &lone.loose,
             h,
             soft,
+            sweeps: self.settings.contact_sweeps,
+            unsettled: &unsettled,
         };
         Blocks::new(&mut lone.bundles, &lone.colours, lone.overflow).run(stages, &cx);
+        *self.unsettled += unsettled.into_inner();
     }
 
     fn colours(&self) -> core::ops::Range<usize> {

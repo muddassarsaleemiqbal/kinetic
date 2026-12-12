@@ -84,6 +84,8 @@ pub struct World {
     pub(crate) substeps_now: usize,
     /// Trees whose motion could not be integrated, counted (see [`World::faults`]).
     pub(crate) faults: u64,
+    /// Contact constraints the packed solver left unsettled at their last sweep, since the world was made.
+    pub(crate) unsettled: u64,
     /// The substep length the kept contact, limit and coupling impulses were solved at, 0 before the first (see
     /// [`World::rescale_impulses`]).
     pub(crate) impulse_step: f64,
@@ -163,6 +165,7 @@ impl World {
             ropes: &mut self.ropes,
             lone: &mut self.lone,
             faults: &mut self.faults,
+            unsettled: &mut self.unsettled,
         }
     }
 

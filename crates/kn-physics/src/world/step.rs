@@ -185,6 +185,7 @@ impl World {
                 ropes: &mut self.ropes,
                 lone: &mut self.lone,
                 faults: &mut self.faults,
+                unsettled: &mut self.unsettled,
             };
             // Contacts found every step: nothing to look for.
             // Read at the step's end: the coming step's start.

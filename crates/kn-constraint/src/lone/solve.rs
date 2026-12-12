@@ -11,7 +11,10 @@
 //! before its rows. With both velocities, the displacements and the masks held, a third of the pass's
 //! instructions were loads and stores of spilled values.
 
+mod coarse;
 mod patch;
+
+use coarse::Coarse;
 
 use kn_math::DVec3;
 
@@ -103,6 +106,29 @@ impl Ends {
         part(&self.u, r.j) + r.b.dot(&self.wb) - r.a.dot(&self.wa)
     }
 
+    /// The constraint's velocity residual for a sweep that started from `was`: the most the sweep changed the
+    /// relative velocity of any of its points along any of its rows. A sweep that changes none is at the fixed point
+    /// of the constraint's projected Gauss-Seidel; the rows' own impulses may still move between points that share a
+    /// load, as a patch's friction is spread, and that changes nothing the bodies do.
+    #[inline(always)]
+    fn moved(
+        &self,
+        was: &Self,
+        (normals, tangents): (&[Row; MAX_POINTS], &patch::Rows),
+        has: &[Mask; MAX_POINTS],
+        used: usize,
+    ) -> Wide {
+        let (du, dwa, dwb) = (self.u - was.u, self.wa - was.wa, self.wb - was.wb);
+        let along = |r: &Row| part(&du, r.j) + r.b.dot(&dwb) - r.a.dot(&dwa);
+        let mut most = Wide::ZERO;
+        for ((n, (t1, t2, _)), &on) in normals.iter().zip(tangents).zip(has).take(used) {
+            for d in [along(n), along(t1), along(t2)] {
+                most = most.max(Wide::select(on, d.max(-d), Wide::ZERO));
+            }
+        }
+        most
+    }
+
     /// An impulse `x` along a row (zero in the lanes it does not touch): the closing velocity changes by
     /// `e_j x (m_a⁻¹ + m_b⁻¹)` and each side's angular velocity by `±K (r × e_j) x`.
     #[inline(always)]
@@ -114,25 +140,17 @@ impl Ends {
     }
 }
 
-/// How little a sweep may move a constraint's impulses, against their size, for the relaxing pass to stop sweeping it:
-/// a part in a thousand.
-const SETTLED: f64 = 1e-3;
-/// The most sweeps the relaxing pass gives one constraint.
-const MAX_SWEEPS: usize = 8;
-
-/// Whether no lane's impulses moved more than [`SETTLED`] of their size since `before`.
-#[inline(always)]
-fn settled(now: &[Point; MAX_POINTS], before: &[[Wide; 3]; MAX_POINTS], used: usize) -> bool {
-    let (mut moved, mut size) = (Wide::ZERO, Wide::ZERO);
-    for (q, b) in now.iter().zip(before).take(used) {
-        for (&l, &w) in q.lambda.iter().zip(b) {
-            let d = l - w;
-            moved = moved + d * d;
-            size = size + l * l;
-        }
-    }
-    !moved.gt(size * Wide::splat(SETTLED * SETTLED)).any()
-}
+/// A constraint has settled when a sweep changes no velocity along any of its rows by more than this, m/s (rad/s for
+/// a twist): an update is the row's velocity error before it, projected onto what the row may push, so this is the
+/// velocity residual of the constraint's own projected Gauss-Seidel (Erleben, "Velocity-based shock propagation for
+/// multibody dynamics animation", *ACM TOG* 26(2), 2007, on PGS residuals). A tenth of a millimetre a second: a quarter
+/// of the creep the slope test allows a resting box (1 mm in 2.5 s, `kn-physics` `a_box_on_a_gentle_incline_holds_still`)
+/// and under a hundredth of the speed gravity gives a part in one 240 Hz step (41 mm/s), which each pass's first sweep
+/// takes out. Ten microns a second held every test too, and cost scene H's pile 0.16 ms a step more in sweeps
+/// (decisions §31). A test on the impulses' change against their size, as it was, stopped a narrow wheel's two tread
+/// points 8 % apart at first contact, though they changed under a thousandth a sweep, and the wheel leaned and steered
+/// off (#82; the round 14 review, finding 5).
+const SETTLED: f64 = 1e-4;
 
 /// The linear impulse a bundle's impulses moved from `was` to `now` amount to, along the frame's axes: their
 /// change summed over the points.
@@ -174,12 +192,14 @@ impl Bundle {
     /// "Solver2D", 2024, with the general solver's position projection, `project.rs`, folded into the row),
     /// and a sticking point stays put, where friction on `J v` alone let a box on a slope creep `½ g h² sin θ` a
     /// substep. The relaxing pass reads the separation the bodies reached.
-    pub(crate) fn solve(&mut self, state: &[BodyState], h: f64, bias: bool, soft: Soft) {
-        if bias { self.pass::<true>(state, h, soft) } else { self.pass::<false>(state, h, soft) }
+    /// Returns how many of its constraints had not settled by the last sweep (see [`SETTLED`]).
+    /// The relaxing pass gives a constraint at most `sweeps` (`Settings::contact_sweeps`).
+    pub(crate) fn solve(&mut self, state: &[BodyState], (h, sweeps): (f64, usize), bias: bool, soft: Soft) -> u64 {
+        if bias { self.pass::<true>(state, h, 1, soft) } else { self.pass::<false>(state, h, sweeps, soft) }
     }
 
     /// [`Bundle::solve`], compiled once with and once without the bias.
-    fn pass<const BIAS: bool>(&mut self, state: &[BodyState], h: f64, soft: Soft) {
+    fn pass<const BIAS: bool>(&mut self, state: &[BodyState], h: f64, sweeps: usize, soft: Soft) -> u64 {
         let frame = self.frame();
         let used = self.used();
         let has: [Mask; MAX_POINTS] = core::array::from_fn(|k| self.has(k));
@@ -190,35 +210,56 @@ impl Bundle {
         let Self { friction, inv_inertia, points, .. } = self;
         let (friction, inv_inertia) = (*friction, *inv_inertia);
         let fold = Wide::splat(if BIAS { 1.0 / h } else { 0.0 });
-        // The relaxing pass leaves the velocity the step ends with, and one sweep of a face's corners leaves its rocking
-        // mode unconverged: a box held by friction on a slope at 74 % of it rocked at 9.4 mrad/s, which the next
-        // biased pass (on positions) does not remove, and crept 2 mm/s until it slept. So the relaxing pass sweeps a
-        // constraint's own rows again until its impulses move less than `SETTLED` of themselves (at most
-        // `MAX_SWEEPS`): a block Gauss-Seidel step, each constraint solved alone against its neighbours' last
-        // impulses (#79). The biased pass is a soft step on positions and is swept once.
-        let sweeps = if BIAS { 1 } else { MAX_SWEEPS };
-        for sweep in 0..sweeps {
-            let before = points.map(|q| q.lambda);
-            for ((q, &on), &s) in points.iter_mut().zip(&has).zip(&separations).take(used) {
+        // Each pass sweeps a constraint's own rows until its velocity residual settles (`SETTLED`, at most
+        // `Settings::contact_sweeps`): a block Gauss-Seidel step, each constraint solved alone against its neighbours' last
+        // impulses. One sweep of a face's corners left its rocking mode unconverged (a box held by friction on a slope
+        // at 74 % of it rocked at 9.4 mrad/s and crept 2 mm/s until it slept, #79), and of a narrow wheel's two tread
+        // points loaded the first of them more each step, which leaned it (#82).
+        // The coarse space is for the soft (pushing) rows in the biased pass, the rigid ones in the relaxing pass.
+        let (_, ms, is) = speculative(Wide::splat(-1.0), h, BIAS, soft);
+        let normals: [Row; MAX_POINTS] = core::array::from_fn(|i| {
+            let q = points.get(i).copied().unwrap_or_default();
+            Row::new(&q, AXES[0], &inv_inertia)
+        });
+        // The biased pass, one sweep a pass, starts it with the coarse step on the patch's rigid modes (`coarse.rs`);
+        // the relaxing pass sweeps to its residual, where the step only slowed it (it ignores the points'
+        // complementarity, which each sweep then restored).
+        let coarse = Some(Coarse::new((points, &normals), &has, used, (e.ims, ms, is)));
+        let tangents = patch::point_rows(&e, points, &inv_inertia);
+        let mut open = Mask::default();
+        for _ in 0..sweeps.max(1) {
+            let before = e;
+            if let Some(c) = &coarse {
+                c.apply(&mut e, (points, &normals), (&has, &separations), used, (h, BIAS, fold, soft, is));
+            }
+            for (((q, &on), &s), r) in points.iter_mut().zip(&has).zip(&separations).zip(&normals).take(used) {
                 let live = on.and(q.mass[0].ne(Wide::ZERO));
                 if !live.any() {
                     continue;
                 }
-                let r = Row::new(q, AXES[0], &inv_inertia);
                 let (bias_v, mass_scale, impulse_scale) = speculative(s, h, BIAS, soft);
                 let lambda = q.lambda[0];
-                let d = -q.mass[0] * mass_scale * (e.row_velocity(&r) + q.drift[0] * fold + bias_v)
-                    - impulse_scale * lambda;
+                let d =
+                    -q.mass[0] * mass_scale * (e.row_velocity(r) + q.drift[0] * fold + bias_v) - impulse_scale * lambda;
                 let new = Wide::select(live, (lambda + d).max(Wide::ZERO), lambda);
-                e.push(&r, new - lambda);
+                e.push(r, new - lambda);
                 q.lambda[0] = new;
             }
-            patch::friction(&mut e, points, &has, used, friction, fold, &inv_inertia);
-            if sweep + 1 < sweeps && settled(points, &before, used) {
+            patch::friction(&mut e, (points, &tangents), &has, used, friction, fold, &inv_inertia);
+            open = if BIAS {
+                Mask::default()
+            } else {
+                e.moved(&before, (&normals, &tangents), &has, used).gt(Wide::splat(SETTLED))
+            };
+            if kn_body::profile::ENABLED {
+                kn_body::profile::count(if BIAS { "packed: biased sweeps" } else { "packed: relaxing sweeps" }, 1);
+            }
+            if !open.any() {
                 break;
             }
         }
         e.store(&start, impulse(points, &was, used), self, &frame, state);
+        open.count()
     }
 
     /// Each point's separation now: its start value plus how far the anchors have moved along the normal. An

@@ -718,7 +718,7 @@ fn a_box_on_a_20_degree_slope_with_friction_0_6_stays_put_for_10_s() {
 /// slope (measured 0.18 mm) and settle along its normal no more than the contact's static deflection (0.17 mm against
 /// 0.259); friction on the velocity alone let it creep by the exact integration's `½ g h² sin θ` a substep. At 74 % of
 /// its friction it crept 1.09 mm with the patch's friction exact (#79): one sweep of the relaxing pass left its face's
-/// rocking mode at 9.4 mrad/s (`lone/solve.rs`, `MAX_SWEEPS`).
+/// rocking mode at 9.4 mrad/s (`lone/solve.rs`, `SETTLED`).
 #[test]
 fn a_box_on_a_gentle_incline_holds_still() {
     let mut w = World::default();
