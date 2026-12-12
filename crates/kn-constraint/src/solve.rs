@@ -136,6 +136,12 @@ impl Part<'_> {
             let contact = matches!(row.kind, Kind::Normal { .. } | Kind::Friction { .. });
             row.mass = if contact && row.lambda == 0.0 { f64::NAN } else { self.row_mass(row) };
         }
+        // A friction direction nothing can move along takes no impulse: the sweeps skip a row of no mass, and one
+        // kept from a step when it could move stayed at any normal force, even none, and was read as a load on the
+        // joints that block it (round 13 review, finding 8).
+        if row.mass == 0.0 && matches!(row.kind, Kind::Friction { .. }) {
+            row.lambda = 0.0;
+        }
     }
 
     /// Row `i`'s effective mass, found now if it was left for later (`prepare_row`).

@@ -180,3 +180,45 @@ fn a_round_contact_slips_the_same_in_a_moving_frame() {
         "moving, the ball slid {moving:?} m against {still:?} at rest"
     );
 }
+
+/// A 0.1 m steel ball slid across steel ground at 2 m/s until its friction holds a kept impulse, then grafted at its
+/// pose onto a vertical slider from a post and held up by exactly its weight (round 13 review, finding 8). Its
+/// contact with the ground stays, unloaded, and both its friction directions are now ones the slider forbids: rows of
+/// no mass, skipped by the sweeps, kept their impulses at zero normal force, and the readout put them on the slider.
+/// Every point keeps `|λ_t| ≤ μ λ_n` (to 1e-12 N·s), and the slider carries nothing sideways (under 1e-6 N).
+#[test]
+fn a_blocked_friction_row_keeps_no_impulse_past_its_normal() {
+    let mut w = World::default();
+    ground(&mut w);
+    let r = 0.1;
+    let mut desc =
+        BodyDesc::dynamic(Shape::Sphere { radius: Meters::new(r) }, Material::STEEL, Pose::at(DVec3::Y * (r - 1e-5)));
+    desc.velocity = DVec3::X * 2.0;
+    let ball = w.add_body(&desc).unwrap();
+    for _ in 0..24 {
+        w.step();
+    }
+    let kept = w.contacts.points().iter().map(|p| p.lambda_t[0].abs() + p.lambda_t[1].abs()).fold(0.0, f64::max);
+    assert!(kept > 0.0, "no friction impulse kept while sliding");
+    let at = w.pose(ball).unwrap().position;
+    let post = Shape::cuboid(DVec3::splat(0.05));
+    let post = w.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(at + DVec3::Y * 0.5))).unwrap();
+    w.ignore_contacts(post, ball);
+    let d = joint_here(&w, JointKind::Slider { limits: None }, post, ball, at, DVec3::Y);
+    let slider = w.add_joint(post, ball, &d).unwrap();
+    let weight = Material::STEEL.density.value() * 4.0 / 3.0 * core::f64::consts::PI * r.powi(3) * 9.806_65;
+    for _ in 0..12 {
+        w.apply_force(ball, DVec3::Y * weight, w.pose(ball).unwrap().position);
+        w.step();
+    }
+    let over = w
+        .contacts
+        .points()
+        .iter()
+        .map(|p| p.lambda_t[0].hypot(p.lambda_t[1]) - p.friction * p.lambda_n.max(0.0))
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!(over < 1e-12, "a point's friction impulse is {over} N·s past its normal's limit");
+    let load = w.joint_load(slider).unwrap();
+    let sideways = load.force.y.hypot(load.force.z);
+    assert!(sideways < 1e-6, "the slider carries {sideways} N sideways");
+}
