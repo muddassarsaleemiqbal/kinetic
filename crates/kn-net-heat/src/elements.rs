@@ -78,6 +78,10 @@ impl Element<f64> for Conductance {
         between(flows, jac, 2, (0, 1), g * (at(v, 0) - at(v, 1)), g);
     }
 
+    // Its commit is a function of its potentials alone (exact latency).
+    fn steady(&self) -> bool {
+        true
+    }
     fn commit(&mut self, _: &Ctx, v: &[f64]) {
         self.flow = Watts::new(self.g.value() * (at(v, 0) - at(v, 1)));
     }
@@ -117,6 +121,10 @@ impl Element<f64> for Convection {
         shunt(flows, jac, 1, 0, g * (at(v, 0) - self.air.value()), g);
     }
 
+    // Its commit is a function of its potentials alone (exact latency).
+    fn steady(&self) -> bool {
+        true
+    }
     fn commit(&mut self, _: &Ctx, v: &[f64]) {
         self.flow = Watts::new(self.ua.value() * (at(v, 0) - self.air.value()));
     }

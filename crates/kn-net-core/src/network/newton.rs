@@ -7,6 +7,55 @@ use super::{Network, Report};
 use crate::Scalar;
 use kn_sparse::SolveError;
 
+/// The parts solved in an order that starts the heaviest first: those handed out to change since the
+/// last solve, then by their last Newton solve's work (iterations times unknowns), one part a task, so the longest
+/// solves do not start last. Each part's solve is its own whatever thread runs it, so the answers are the same bit for
+/// bit; a commit's parts with nothing to do (see `newton_where`) take no task at all.
+fn schedule<S: Scalar, F>(
+    components: &mut [Component<S>],
+    in_solve: bool,
+    solve: &F,
+) -> Vec<Option<Result<Report, SolveError>>>
+where
+    F: Fn(&mut Component<S>) -> Option<Result<Report, SolveError>> + Sync,
+{
+    let n = components.len();
+    let mut out: Vec<Option<Result<Report, SolveError>>> = vec![None; n];
+    let mut work: Vec<(usize, &mut Component<S>)> = Vec::with_capacity(n);
+    for (i, c) in components.iter_mut().enumerate() {
+        let idle = !in_solve && c.residual_here.is_some_and(|r| r <= 1.0);
+        if idle {
+            c.idle = true;
+            c.picked = false;
+            c.converged = true;
+        } else {
+            work.push((i, c));
+        }
+    }
+    if in_solve {
+        work.sort_by_key(|(i, c)| {
+            let cost = u64::from(c.last_iterations.max(1)) * u64::try_from(c.nodes.len()).unwrap_or(u64::MAX);
+            (core::cmp::Reverse(c.hot), core::cmp::Reverse(cost), *i)
+        });
+    }
+    let done: Vec<(usize, Option<Result<Report, SolveError>>)> = if work.len() > 1 {
+        work.into_par_iter().with_max_len(1).map(|(i, c)| (i, solve(c))).collect()
+    } else {
+        work.into_iter().map(|(i, c)| (i, solve(c))).collect()
+    };
+    for (i, r) in done {
+        if let Some(slot) = out.get_mut(i) {
+            *slot = r;
+        }
+    }
+    if in_solve {
+        for c in components.iter_mut() {
+            c.hot = false;
+        }
+    }
+    out
+}
+
 impl<S: Scalar> Network<S> {
     /// The components and their symbolic factorisations for the present topology, built if missing. Returns
     /// whether they were rebuilt.
@@ -83,23 +132,28 @@ impl<S: Scalar> Network<S> {
         pick: impl Fn(&mut Component<S>, Around<'_, S>) -> bool + Sync,
     ) -> Result<Report, SolveError> {
         let refactored = self.ensure_components();
-        let around = Around { all: &self.elements, ctx: &self.ctx, max_iterations: self.settings.max_iterations };
+        let around = Around::new(&self.elements, &self.ctx, &self.settings);
         let x = &self.x;
+        let in_solve = self.in_solve;
         let solve = |c: &mut Component<S>| {
+            // A part skipped as latent whose residual is known is where it was: nothing to gather or check.
+            c.idle = c.skipped && c.residual_here.is_some();
+            if c.idle {
+                c.picked = false;
+                c.converged = true;
+                return None;
+            }
             c.gather(x);
-            if pick(c, around) {
+            c.picked = pick(c, around);
+            if c.picked {
                 Some(c.newton(around))
             } else {
                 c.converged = true;
                 None
             }
         };
-        let results: Vec<Option<Result<Report, SolveError>>> = if self.components.len() > 1 {
-            self.components.par_iter_mut().map(solve).collect()
-        } else {
-            self.components.iter_mut().map(solve).collect()
-        };
-        for c in &self.components {
+        let results = schedule(&mut self.components, in_solve, &solve);
+        for c in self.components.iter().filter(|c| !c.idle) {
             c.scatter(&mut self.x);
         }
         let mut report = Report { converged: true, refactored, ..Report::default() };
@@ -130,10 +184,23 @@ impl<S: Scalar> Network<S> {
     /// Newton's method on every component from the last potentials, the step's start (each component's
     /// [`Component::start`]).
     pub(super) fn newton(&mut self) -> Result<Report, SolveError> {
-        self.newton_where(|c, _| {
+        let rebuilt = self.ensure_components();
+        if rebuilt {
+            self.note_steady();
+        }
+        if self.settings.latency {
+            self.compare_touches();
+        }
+        self.choose_skipped();
+        self.in_solve = true;
+        let report = self.newton_where(|c, _| {
             c.start.clone_from(&c.x);
             c.commit_dt = None;
-            true
-        })
+            !c.skipped
+        });
+        self.in_solve = false;
+        let mut report = report?;
+        report.refactored |= rebuilt;
+        Ok(report)
     }
 }

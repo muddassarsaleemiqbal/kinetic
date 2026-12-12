@@ -64,6 +64,20 @@ impl Element<Complex> for Fault {
         }
     }
 
+    // Its commit is a function of its potentials and the step alone (exact latency).
+    fn steady(&self) -> bool {
+        true
+    }
+
+    // Exact latency: its stamp reads its kind; its resistance is fixed.
+    fn stamp_key(&self) -> Option<u64> {
+        Some(match self.kind {
+            FaultKind::None => 0,
+            FaultKind::ThreePhase => 1,
+            FaultKind::LineToEarth => 2,
+        })
+    }
+
     fn commit(&mut self, _: &Ctx, v: &[Complex]) {
         let y = 1.0 / self.resistance.value();
         self.currents = [Complex::ZERO; 3];

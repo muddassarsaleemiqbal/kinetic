@@ -100,6 +100,11 @@ impl Element<Complex> for Load {
         }
     }
 
+    // Its commit is a function of its potentials and the step alone (exact latency).
+    fn steady(&self) -> bool {
+        true
+    }
+
     fn commit(&mut self, ctx: &Ctx, v: &[Complex]) {
         for k in 0..3 {
             let u = at(v, k) - at(v, 3);

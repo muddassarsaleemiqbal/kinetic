@@ -43,9 +43,11 @@ impl<S: Scalar> Network<S> {
     /// Sets a port's motion from the multibody solver: before [`Network::solve`] its present motion, before
     /// [`Network::commit`] its mean over the step. Ignored for an element with no port.
     pub fn set_motion<T: Element<S>>(&mut self, handle: Handle<T>, motion: PortMotion) {
+        self.touch(handle.index);
         if let Some(c) = self.owner.get(handle.index).and_then(|&c| self.components.get_mut(c)) {
             c.residual_here = None;
             c.ports = true;
+            c.hot = true;
         }
         let Some(e) = self.elements.get_mut(handle.index) else { return };
         if let Some(m) = self.moved.get_mut(handle.index) {
@@ -82,9 +84,13 @@ impl<S: Scalar> Network<S> {
     /// along its terminals' paths in the elimination tree alone (`Lu::solve_at`).
     pub(super) fn linearise_ports(&mut self) {
         self.lines.clear();
+        let served = self.reuse_lines();
         let ctx = self.ctx;
         let mut nudged = Vec::new();
         for index in 0..self.elements.len() {
+            if served.get(index).copied().unwrap_or(false) {
+                continue;
+            }
             // A port nothing has moved is held still and needs no line: a harness's 550 motors on no shaft cost
             // a solve each, every step (core stress gate, scene C).
             if !self.moved.get(index).copied().unwrap_or(false) {
@@ -173,6 +179,7 @@ impl<S: Scalar> Network<S> {
                 continue;
             };
             c.residual_here = None;
+            c.unready();
             let b = b.get_or_insert_with(|| vec![S::ZERO; c.nodes.len()]);
             let shift = S::real(moved);
             for &(k, r) in &line.rhs {
@@ -180,6 +187,10 @@ impl<S: Scalar> Network<S> {
                     *bk += r * shift;
                 }
             }
+        }
+        // Nothing moved: no parallel pass (its fork and join cost about 20 µs on ten threads).
+        if rhs.iter().all(Option::is_none) {
+            return;
         }
         let components = &self.components;
         // A component whose factorisation failed is not moved (its solve gives zero).

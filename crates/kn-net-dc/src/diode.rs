@@ -136,6 +136,10 @@ impl Element<f64> for Diode {
         between(flows, jac, 2, (0, 1), i + 1e-12 * d, g + 1e-12);
     }
 
+    // Its commit is a function of its potentials alone (exact latency).
+    fn steady(&self) -> bool {
+        true
+    }
     fn commit(&mut self, _: &Ctx, v: &[f64]) {
         let d = at(v, 0) - at(v, 1);
         self.voltage = Volts::new(d);

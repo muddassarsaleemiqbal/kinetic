@@ -124,6 +124,16 @@ impl Element<Complex> for Generator {
         }
     }
 
+    // Its commit is a function of its potentials and the step alone (exact latency).
+    fn steady(&self) -> bool {
+        true
+    }
+
+    // Exact latency: its stamp reads its speed; its flux and impedance are fixed.
+    fn stamp_key(&self) -> Option<u64> {
+        Some(self.rate.to_bits())
+    }
+
     fn commit(&mut self, ctx: &Ctx, v: &[Complex]) {
         self.currents = self.currents_at(ctx, v);
         self.power = self.air_gap(&self.currents);

@@ -223,6 +223,22 @@ pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + core::fmt::D
         None
     }
 
+    /// Whether its commit is a function of its terminal potentials and the step alone, writing nothing its
+    /// [`Element::eval`] reads, so committing it again at the same potentials changes nothing: a line's or a load's
+    /// readouts. The network may then skip its commit in a part whose solve was skipped as latent
+    /// (`network/latency.rs`). The default, `false`, is always safe: the element commits every step, and a part it
+    /// belongs to is latent only once a commit is seen to leave its stamp unchanged.
+    fn steady(&self) -> bool {
+        false
+    }
+
+    /// A number that is the same exactly when everything its [`Element::eval`] reads of its own state is the same (a
+    /// breaker: whether it is closed), if it can give one; the network then compares it rather than evaluating the
+    /// element to tell whether its stamp changed (`network/latency.rs`). `None`, the default, is always safe.
+    fn stamp_key(&self) -> Option<u64> {
+        None
+    }
+
     /// Advances its stored state to the end of the step, at the step's final potentials.
     fn commit(&mut self, ctx: &Ctx, v: &[S]) {
         let _ = (ctx, v);

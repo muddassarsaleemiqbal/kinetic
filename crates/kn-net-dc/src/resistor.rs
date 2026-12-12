@@ -44,6 +44,10 @@ impl Element<f64> for Resistor {
         between(flows, jac, 2, (0, 1), g * (at(v, 0) - at(v, 1)), g);
     }
 
+    // Its commit is a function of its potentials alone (exact latency).
+    fn steady(&self) -> bool {
+        true
+    }
     fn commit(&mut self, _: &Ctx, v: &[f64]) {
         self.voltage = Volts::new(at(v, 0) - at(v, 1));
         self.current = self.voltage / self.resistance;
@@ -82,6 +86,15 @@ impl Element<f64> for Switch {
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let g = if self.closed { 1.0 / self.contact.value() } else { 0.0 };
         between(flows, jac, 2, (0, 1), g * (at(v, 0) - at(v, 1)), g);
+    }
+
+    // Its commit is a function of its potentials alone (exact latency).
+    fn steady(&self) -> bool {
+        true
+    }
+    // Exact latency: its stamp reads whether it is closed; its contact is fixed.
+    fn stamp_key(&self) -> Option<u64> {
+        Some(u64::from(self.closed))
     }
 
     fn commit(&mut self, _: &Ctx, v: &[f64]) {

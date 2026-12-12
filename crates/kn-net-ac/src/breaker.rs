@@ -129,6 +129,11 @@ impl Element<Complex> for Breaker {
         }
     }
 
+    // Exact latency: its stamp reads whether it is closed; its contact is fixed.
+    fn stamp_key(&self) -> Option<u64> {
+        Some(u64::from(self.closed))
+    }
+
     fn commit(&mut self, ctx: &Ctx, v: &[Complex]) {
         let y = self.admittance();
         let mut worst = 0.0_f64;

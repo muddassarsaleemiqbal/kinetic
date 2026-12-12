@@ -83,6 +83,11 @@ impl Element<Complex> for Line {
         }
     }
 
+    // Its commit is a function of its potentials and the step alone (exact latency).
+    fn steady(&self) -> bool {
+        true
+    }
+
     fn commit(&mut self, ctx: &Ctx, v: &[Complex]) {
         let n = self.conductors();
         for k in 0..n {

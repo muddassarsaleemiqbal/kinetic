@@ -96,6 +96,11 @@ impl Element<Complex> for Transformer {
         }
     }
 
+    // Its commit is a function of its potentials and the step alone (exact latency).
+    fn steady(&self) -> bool {
+        true
+    }
+
     fn commit(&mut self, ctx: &Ctx, v: &[Complex]) {
         let (y, inv_n) = (self.admittance(ctx), 1.0 / self.ratio);
         for k in 0..3 {

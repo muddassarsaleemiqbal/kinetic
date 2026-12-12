@@ -1,26 +1,30 @@
 //! A network: nodes, the elements between them, and the solve that ties them.
 
 mod component;
+mod latency;
 mod newton;
 mod ports;
 mod substep;
-
-use kn_units::{RadiansPerSecond, Seconds};
-use rayon::prelude::*;
 
 use crate::Scalar;
 use crate::element::{Ctx, Domain, Element, Handle, Node, Store};
 use component::{Around, Component};
 use kn_sparse::SolveError;
+use kn_units::{RadiansPerSecond, Seconds};
 
-/// Elements committed by one task at least: a lamp's commit is a few hundred nanoseconds.
-const COMMITS_PER_TASK: usize = 512;
+/// Elements committed by one task at least: a lamp's commit is a few hundred nanoseconds, so a task is tens of
+/// microseconds (512 left a harness's commit on a few threads; the AC-grid spike, `kinetic-research/spikes/elec`).
+const COMMITS_PER_TASK: usize = 128;
 
 /// How a network is solved.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     /// Newton iterations allowed per step.
     pub max_iterations: u32,
+    /// Exact latency: a part whose inputs did not change since a solve that left its potentials where they were is not
+    /// solved again, and its elements whose commit is a function of their potentials alone do not commit again
+    /// (`network/latency.rs`). On by default; off, every part is solved every step.
+    pub latency: bool,
 }
 
 impl Default for Settings {
@@ -30,7 +34,7 @@ impl Default for Settings {
     /// convergence turns quadratic, and in 27 of 500 random circuits that took 41 to 62 iterations (issue #45). A
     /// step that converges stops at once, so the limit costs only the steps that need it.
     fn default() -> Self {
-        Self { max_iterations: 100 }
+        Self { max_iterations: 100, latency: false }
     }
 }
 
@@ -102,6 +106,15 @@ pub struct Network<S: Scalar> {
     pub(crate) refused: bool,
     /// Each store's contents and capacity ([`Network::add_store`]).
     pub(crate) stores: Vec<(f64, f64)>,
+    /// Elements handed out to change since the last solve, each with its stamp before (`network/latency.rs`), and
+    /// each element's flags there.
+    pub(crate) touches: Vec<latency::Touch<S>>,
+    pub(crate) touched: Vec<u8>,
+    /// Each element's `Element::steady`, and the port lines of the last step (`network/latency.rs`).
+    pub(crate) steady: Vec<bool>,
+    pub(crate) kept_lines: latency::Kept<S>,
+    /// Whether `newton_where` is running for a solve rather than a commit's finish.
+    pub(crate) in_solve: bool,
 }
 
 impl<S: Scalar> Default for Network<S> {
@@ -129,6 +142,11 @@ impl<S: Scalar> Network<S> {
             imbalance: 0.0,
             refused: false,
             stores: Vec::new(),
+            touches: Vec::new(),
+            touched: Vec::new(),
+            steady: Vec::new(),
+            kept_lines: Vec::new(),
+            in_solve: false,
         }
     }
 
@@ -164,8 +182,10 @@ impl<S: Scalar> Network<S> {
     /// An element to change (a switch thrown, a valve moved), by its handle. A change takes effect at the next
     /// solve; the topology (and so the symbolic factorisation) is unaffected.
     pub fn get_mut<T: Element<S>>(&mut self, handle: Handle<T>) -> Option<&mut T> {
+        self.touch(handle.index);
         if let Some(c) = self.owner.get(handle.index).and_then(|&c| self.components.get_mut(c)) {
             c.residual_here = None;
+            c.hot = true;
         }
         let e: &mut dyn core::any::Any = self.elements.get_mut(handle.index)?.as_mut();
         e.downcast_mut::<T>()
@@ -233,6 +253,22 @@ impl<S: Scalar> Network<S> {
                 }
                 write!(out, ";")?;
             }
+            // Whether it may be skipped, and what decides that next (`network/latency.rs`).
+            if !self.settings.latency {
+                continue;
+            }
+            write!(
+                out,
+                " {:?} {:?} {} {} {} {} {:?} {}",
+                c.latent_ready,
+                c.latent_ctx,
+                c.calm,
+                c.cooldown,
+                c.backoff,
+                c.last_iterations,
+                c.residuals,
+                c.stable_points
+            )?;
         }
         Ok(())
     }
@@ -241,6 +277,12 @@ impl<S: Scalar> Network<S> {
     #[must_use]
     pub fn parts(&self) -> usize {
         self.components.len()
+    }
+
+    /// The parts whose last solve was skipped as latent (`network/latency.rs`).
+    #[must_use]
+    pub fn skipped_parts(&self) -> usize {
+        self.components.iter().filter(|c| c.skipped).count()
     }
 
     /// A node's domain.
@@ -283,6 +325,7 @@ impl<S: Scalar> Network<S> {
         }
         self.ctx.dt = dt;
         let mut report = self.newton()?;
+        self.mark_ready();
         if !report.converged {
             self.substep_unconverged(false, &mut report);
         }
@@ -325,25 +368,16 @@ impl<S: Scalar> Network<S> {
             self.report.converged &= r.converged;
             self.report.residual = kn_math::det::max(self.report.residual, r.residual);
         }
-        let around = Around { all: &self.elements, ctx: &self.ctx, max_iterations: self.settings.max_iterations };
+        let around = Around::new(&self.elements, &self.ctx, &self.settings);
         self.imbalance = self
             .components
             .iter_mut()
             .map(|c| c.residual_here.take().unwrap_or_else(|| c.scaled_residual(around)))
             .fold(0.0, kn_math::det::max);
         // Each element's state advances from its own terminals alone, so they advance side by side; a component
-        // that took short steps commits over its last one.
-        let (ctx, x, owner, components) = (self.ctx, &self.x, &self.owner, &self.components);
-        self.elements.par_iter_mut().enumerate().with_min_len(COMMITS_PER_TASK).for_each_init(Vec::new, |v, (g, e)| {
-            v.clear();
-            v.extend(e.terminals().iter().map(|n| x.get(n.0).copied().unwrap_or(S::ZERO)));
-            let short = owner.get(g).and_then(|&c| components.get(c)).and_then(|c| c.commit_dt);
-            match short {
-                Some(h) => e.commit(&Ctx { dt: Seconds::new(h), ..ctx }, v),
-                None => e.commit(&ctx, v),
-            }
-        });
-        self.lines.clear();
+        // that took short steps commits over its last one (`latency.rs`).
+        self.commit_elements(COMMITS_PER_TASK);
+        self.keep_lines();
         self.move_stores();
         if kn_math::profile::ENABLED {
             self.profile_counts();

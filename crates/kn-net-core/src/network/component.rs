@@ -59,6 +59,24 @@ pub(crate) struct Around<'a, S: Scalar> {
     pub(crate) all: &'a [Box<dyn Element<S>>],
     pub(crate) ctx: &'a Ctx,
     pub(crate) max_iterations: u32,
+    /// Whether its solve keeps what exact latency needs (`Settings::latency`, `network/latency.rs`).
+    pub(crate) latency: bool,
+    /// Whether a linear part's solve keeps the residual it found at its answer for the commit's check, which would
+    /// find the same number by evaluating every element again at the same potentials. Off for short steps, whose
+    /// residual is over a shorter step than the commit's.
+    pub(crate) lean: bool,
+}
+
+impl<'a, S: Scalar> Around<'a, S> {
+    /// A whole step's solve or commit.
+    pub(crate) fn new(all: &'a [Box<dyn Element<S>>], ctx: &'a Ctx, settings: &crate::Settings) -> Self {
+        Self { all, ctx, max_iterations: settings.max_iterations, latency: settings.latency, lean: true }
+    }
+
+    /// A short step's solve, or a refactorisation for the ports' lines: nothing kept for the commit or for latency.
+    pub(crate) fn plain(all: &'a [Box<dyn Element<S>>], ctx: &'a Ctx, max_iterations: u32) -> Self {
+        Self { all, ctx, max_iterations, latency: false, lean: false }
+    }
 }
 
 /// A connected part of a network.
@@ -116,6 +134,35 @@ pub(crate) struct Component<S: Scalar> {
     pub(crate) commit_dt: Option<f64>,
     /// Its work, for the profile.
     pub(crate) counts: Counts,
+    /// Whether its next solve may be skipped: its last solve left it where it was and nothing it reads has changed
+    /// since (exact latency, `network/latency.rs`).
+    pub(crate) latent_ready: bool,
+    /// The step and frequency its last solve had (latency).
+    pub(crate) latent_ctx: Option<Ctx>,
+    /// Whether this step's solve was skipped (latency).
+    pub(crate) skipped: bool,
+    /// Whether the last `newton_where` left it alone: skipped, or a commit's check with its residual known within
+    /// tolerance. Its potentials are the network's already, so it is not scattered.
+    pub(crate) idle: bool,
+    /// Whether an element of it was handed out to change since its last solve: it is solved first (`newton.rs`).
+    pub(crate) hot: bool,
+    /// Whether the last `newton_where` ran its Newton's method.
+    pub(crate) picked: bool,
+    /// Its last Newton solve's iterations: its cost for the order parts are solved in, and whether it rested.
+    pub(crate) last_iterations: u32,
+    /// Steps left before it is tracked again after a commit changed one of its stamps, and the next such wait,
+    /// doubling to a limit (latency).
+    pub(crate) cooldown: u32,
+    pub(crate) backoff: u32,
+    /// Whether its last Newton solve left its junctions' linearisation points as they were (latency).
+    pub(crate) stable_points: bool,
+    /// Solves in a row since anything it reads last changed (latency).
+    pub(crate) calm: u32,
+    /// Its last two Newton solves' residuals, as multiples of the tolerance (latency): a linear part's
+    /// refinement has stagnated when the newer is not below half the older.
+    pub(crate) residuals: [f64; 2],
+    /// Each element's `nonlinear`, found once.
+    nl_flags: Vec<bool>,
     /// Buffers reused by every stamp and iteration, so a solve allocates nothing after its first.
     work: Work<S>,
 }
@@ -178,6 +225,8 @@ impl<S: Scalar> Component<S> {
         domains: &[Domain],
         local: &[usize],
     ) -> Self {
+        // Which elements are nonlinear, found once, so a stamp does not reach every element to ask.
+        let nl_flags = elements.iter().map(|&g| all.get(g).is_some_and(|e| e.nonlinear())).collect();
         let terms: Vec<Vec<usize>> = elements
             .iter()
             .map(|&g| {
@@ -232,8 +281,27 @@ impl<S: Scalar> Component<S> {
             residual: 0.0,
             commit_dt: None,
             counts: Counts::default(),
+            latent_ready: false,
+            latent_ctx: None,
+            skipped: false,
+            idle: false,
+            hot: false,
+            picked: false,
+            last_iterations: 0,
+            cooldown: 0,
+            backoff: 1,
+            stable_points: true,
+            calm: 0,
+            residuals: [f64::INFINITY; 2],
+            nl_flags,
             work: Work::default(),
         }
+    }
+
+    /// Something it reads changed: it is solved, and counts its solves again (latency).
+    pub(crate) fn unready(&mut self) {
+        self.latent_ready = false;
+        self.calm = 0;
     }
 
     /// Takes its potentials from the network's.
@@ -287,6 +355,11 @@ impl<S: Scalar> Component<S> {
         self.lu = lu;
     }
 
+    /// Whether any of its elements is nonlinear, if known.
+    pub(crate) fn known_nonlinear(&self) -> Option<bool> {
+        self.nonlinear
+    }
+
     /// Whether any of its elements is nonlinear.
     pub(crate) fn is_nonlinear(&mut self, around: Around<'_, S>) -> bool {
         let all = around.all;
@@ -300,9 +373,13 @@ impl<S: Scalar> Component<S> {
         let nonlinear = self.is_nonlinear(around);
         let mut lu = core::mem::replace(&mut self.lu, Lu::symbolic(0, &[]));
         let mut report = Report { unknowns: lu.len(), stored: lu.stored(), ..Report::default() };
+        let before = (around.latency && nonlinear).then(|| self.linearised.clone());
         let result = self.iterate(&mut lu, nonlinear, around, &mut report);
+        self.stable_points = before.is_none_or(|b| b == self.linearised);
         self.lu = lu;
         self.converged = result.as_ref().is_ok_and(|()| report.converged);
+        self.last_iterations = report.iterations;
+        self.residuals = [self.residuals[1], if result.is_ok() { report.residual } else { f64::INFINITY }];
         self.residual = if result.is_ok() { report.residual } else { f64::INFINITY };
         self.counts.solves += 1;
         self.counts.iterations += u64::from(report.iterations);
@@ -329,6 +406,11 @@ impl<S: Scalar> Component<S> {
             self.work.step = step;
             report.residual = self.scaled_residual(around);
             report.converged = report.residual <= 1.0;
+            // The residual just found is the one at the answer, which the commit's check would find again by
+            // evaluating every element at the same potentials (bit for bit).
+            if around.lean {
+                self.residual_here = Some(report.residual);
+            }
             return Ok(());
         }
         // The residual at the last point stepped from (`work.from`, by `work.last_step`), once there is one.
@@ -485,10 +567,11 @@ impl<S: Scalar> Component<S> {
         b.clear();
         b.extend(w.sums.iter().skip(1).map(|&s| S::ZERO - s));
         self.limited = false;
+        let flags = &self.nl_flags;
         let parts =
             self.elements.iter().zip(&self.terms).zip(self.linearised.iter().zip(&mut self.trial)).zip(&self.slots);
-        for (((&g, t), (last, trial)), slots) in parts {
-            let Some(e) = around.all.get(g).filter(|e| e.nonlinear()) else { continue };
+        for (k, (((&g, t), (last, trial)), slots)) in parts.enumerate() {
+            let Some(e) = around.all.get(g).filter(|_| flags.get(k).copied().unwrap_or(false)) else { continue };
             let n = t.len();
             let from = fixed::From { ctx: around.ctx, x: &self.x, terms: t, slots, last };
             let into = &mut fixed::Into { lu, diag: &mut w.diag, sums: &mut w.sums, b, limited: &mut self.limited };

@@ -132,7 +132,7 @@ impl<S: Scalar> Network<S> {
     /// Newton's method on a component over the whole step from its present potentials: its iterations and whether it
     /// converged.
     fn polish(&mut self, index: usize) -> (u32, bool) {
-        let around = Around { all: &self.elements, ctx: &self.ctx, max_iterations: self.settings.max_iterations };
+        let around = Around::plain(&self.elements, &self.ctx, self.settings.max_iterations);
         let Some(c) = self.components.get_mut(index) else { return (0, false) };
         match c.newton(around) {
             Ok(r) => (r.iterations, r.converged),
@@ -142,7 +142,7 @@ impl<S: Scalar> Network<S> {
 
     /// A component's Jacobian factorised over the whole step at its present potentials, for its ports' lines.
     fn refactor(&mut self, index: usize) {
-        let around = Around { all: &self.elements, ctx: &self.ctx, max_iterations: self.settings.max_iterations };
+        let around = Around::plain(&self.elements, &self.ctx, self.settings.max_iterations);
         if let Some(c) = self.components.get_mut(index) {
             c.refactor(around);
         }
@@ -177,7 +177,7 @@ impl<S: Scalar> Network<S> {
                 h = dt - t;
             }
             let ctx = Ctx { dt: Seconds::new(h), omega };
-            let around = Around { all: &self.elements, ctx: &ctx, max_iterations };
+            let around = Around::plain(&self.elements, &ctx, max_iterations);
             let begin = c.x.clone();
             let r = c.newton(around);
             iterations += r.as_ref().map_or(0, |r| r.iterations);
