@@ -254,7 +254,13 @@ fn velocity(
             let c = if desc.dofs() == 1 { link.dyn_.drive_damping } else { 0.0 };
             // The geometric stiffness's armature, constant (`stiff.rs`), in any stepped pass.
             let geometric = if h > 0.0 { link.dyn_.geometric } else { 0.0 };
-            (tau - DVec3::new(c * link.qd.x, 0.0, 0.0), armature + h * c + geometric)
+            // The damper is backward Euler: `F − c (q̇₀ + h q̈)`, the step's start rate `q̇₀` read at every
+            // Runge-Kutta stage, `c h q̈` taken implicitly by the armature `h c`. Read at each stage's own rate, the
+            // stages' growth, `½ h q̈` on average, was taken a second time: a slider held on a wall by a 2 kN line at
+            // 200 kN·s/m was given 1.29 kN, and a held cylinder's oil read more than its arm was given (the soil
+            // spike: 3.6 kN on an excavator's arm). A pass that steps nothing (`h` zero) reads the rate as it stands.
+            let rate = if h > 0.0 { link.rk.qd0.x } else { link.qd.x };
+            (tau - DVec3::new(c * rate, 0.0, 0.0), armature + h * c + geometric)
         }
         None => (DVec3::ZERO, 0.0),
     };

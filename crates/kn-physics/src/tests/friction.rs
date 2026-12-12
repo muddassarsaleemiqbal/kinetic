@@ -354,3 +354,57 @@ fn a_hinge_held_by_friction_against_a_drive_does_not_creep() {
         }
     }
 }
+
+/// The soil spike's finding (`kn-couple`'s gauge): a drive line `F − c v` on a joint held still must give the joint
+/// `F`, as a network that commits from the joint's motion (`kn-couple`, `Port::settle`: its mean rate over the step,
+/// zero at rest) reckons it. A 0.2 m, 62.8 kg steel carriage on a slider, in no gravity, driven by 2 kN with damping
+/// 200 kN·s/m (a cylinder's `A² / G`) into a fixed wall 1 mm ahead: once it rests on the wall, the wall pushes back
+/// with the drive's 2 kN within 0.1 %, and the carriage stands still. The damper read each Runge-Kutta stage's own
+/// rate, which grows through the free motion by the acceleration the wall will take back: on average `½ a h`, beside
+/// the `c h a` the implicit armature already takes, and the wall was given 1.29 kN.
+#[test]
+fn a_held_slider_is_given_its_drive_lines_whole_effort() {
+    let mut w = World::new(crate::Settings { gravity: DVec3::ZERO, ..crate::Settings::default() });
+    let post =
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::Y))).unwrap();
+    let wall = w
+        .add_body(&BodyDesc::fixed(
+            Shape::cuboid(DVec3::new(0.2, 1.0, 1.0)),
+            Material::STEEL,
+            Pose::at(DVec3::new(0.201, 1.0, 0.0)),
+        ))
+        .unwrap();
+    let cart = Shape::cuboid(DVec3::splat(0.2));
+    let cart = w.add_body(&BodyDesc::dynamic(cart, Material::STEEL, Pose::at(DVec3::Y))).unwrap();
+    w.ignore_contacts(post, cart);
+    let d = joint_here(&w, JointKind::Slider { limits: None }, post, cart, DVec3::Y, DVec3::X);
+    let slider = w.add_joint(post, cart, &d).unwrap();
+    let drive = crate::Drive::Force {
+        force: kn_units::Newtons::new(2000.0),
+        damping: kn_units::NewtonSecondsPerMeter::new(200_000.0),
+    };
+    let travel = |w: &World| match w.joint_motion(slider) {
+        Some(JointMotion::Sliding { travel, .. }) => travel.value(),
+        _ => f64::NAN,
+    };
+    let mut loads = Vec::new();
+    let mut last = travel(&w);
+    for step in 0..480 {
+        w.set_joint_drive(slider, drive);
+        w.step();
+        let now = travel(&w);
+        if step >= 240 {
+            let index = w.load_index();
+            w.indexed_loads(&index, wall, &mut loads);
+            let pushed: f64 = loads.iter().map(|l| l.force.x).sum();
+            let moved = (now - last).abs();
+            assert!(moved < 1e-9, "step {step}: the held carriage moved {moved} m");
+            assert!(
+                (pushed / 2000.0 - 1.0).abs() < 1e-3,
+                "step {step}: the wall took {pushed} N of the drive's 2000 N"
+            );
+        }
+        last = now;
+    }
+}
+
