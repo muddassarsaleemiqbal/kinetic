@@ -362,20 +362,105 @@ fn a_welded_pair_keeps_its_momentum_and_loads_in_any_frame() {
 /// gliding at 0.1 m/s on a frictionless floor, the foot alone touching it, contacts found every `detect` steps. The
 /// world and the weld.
 fn glider(detect: usize) -> (World, JointId) {
+    glide(detect, 0.1, 0.0, true)
+}
+
+/// [`glider`] carried at `speed` along x, on a floor of friction `mu`, composites on or off.
+fn glide(detect: usize, speed: f64, mu: f64, composites: bool) -> (World, JointId) {
+    glide_on(detect, speed, mu, composites, false)
+}
+
+/// [`glide`], on a fixed floor or, `tree`, on a 10 t plate lying on it and hinged to it at its far end: a link of a
+/// tree, whose contacts with the pair are rows of the general solver on a shared packed body.
+fn glide_on(detect: usize, speed: f64, mu: f64, composites: bool, tree: bool) -> (World, JointId) {
     let mut w = World::new(Settings { detect_steps: detect, ..Settings::default() });
-    let ice = Material { friction: 0.0, ..Material::CONCRETE };
-    let floor = Shape::cuboid(DVec3::new(100.0, 1.0, 100.0));
+    w.set_composites(composites);
+    let ice = Material { friction: mu, ..Material::CONCRETE };
+    let floor = Shape::cuboid(DVec3::new(400.0, 1.0, 100.0));
     w.add_body(&BodyDesc::fixed(floor, ice, Pose::at(DVec3::new(0.0, -0.5, 0.0)))).unwrap();
-    let kg = Material { density: kn_units::KilogramsPerCubicMeter::new(1000.0), friction: 0.0, ..Material::STEEL };
+    let lift = if tree {
+        let deck = Material { density: kn_units::KilogramsPerCubicMeter::new(1250.0), ..ice };
+        let plate = BodyDesc::dynamic(Shape::cuboid(DVec3::new(40.0, 0.1, 2.0)), deck, Pose::at(DVec3::Y * 0.05));
+        let plate = w.add_body(&plate).unwrap();
+        // Hinged to a post of its own: bodies a joint joins do not touch, and the plate must rest on the floor.
+        let post = Shape::cuboid(DVec3::splat(0.1));
+        let post = w.add_body(&BodyDesc::fixed(post, ice, Pose::at(DVec3::new(-20.1, 0.05, 0.0)))).unwrap();
+        let pivot = DVec3::new(-20.0, 0.05, 0.0);
+        let hinge = joint_here(&w, JointKind::Hinge { limits: None }, post, plate, pivot, DVec3::Z);
+        w.add_joint(post, plate, &hinge).unwrap();
+        0.1
+    } else {
+        0.0
+    };
+    let kg = Material { density: kn_units::KilogramsPerCubicMeter::new(1000.0), friction: mu, ..Material::STEEL };
     let cube = |w: &mut World, y: f64| {
         let mut d = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.1)), kg, Pose::at(DVec3::Y * y));
-        d.velocity = DVec3::X * 0.1;
+        d.velocity = DVec3::X * speed;
         w.add_body(&d).unwrap()
     };
-    let (foot, top) = (cube(&mut w, 0.05), cube(&mut w, 0.15));
-    let d = joint_here(&w, JointKind::Fixed, top, foot, DVec3::Y * 0.1, DVec3::X).with_member(member());
+    let (foot, top) = (cube(&mut w, 0.05 + lift), cube(&mut w, 0.15 + lift));
+    let d = joint_here(&w, JointKind::Fixed, top, foot, DVec3::Y * (0.1 + lift), DVec3::X).with_member(member());
     let weld = w.add_joint(top, foot, &d).unwrap();
     (w, weld)
+}
+
+/// The round 17 review, finding 1: a weld's load does not depend on how fast its pair is carried. The review read
+/// the riders' impulses as taken about the substep's start centre and the readout about its end, which would give
+/// the weld a moment `(h v) × F` from the floor's load: 0.98 N m about z at 12 m/s. The glider's weld, at rest and
+/// carried at 12 m/s, contacts found every step and every fourth, composites on and off: on a frictionless fixed
+/// floor its force and moment are the same at every step from the tenth to 1e-9 of that 0.98 N m; on a frictionless
+/// 10 t plate hinged to the floor (a tree link, whose contacts with the pair are rows of the general solver on a
+/// shared packed body), once settled, its moment about z within 1e-3 of it: a thousandth of what the defect would
+/// read, where the pair, at another place on the plate at each speed, feels the plate's rocking on the floor
+/// otherwise by about 1e-4.
+#[test]
+fn a_welds_load_does_not_depend_on_its_speed_of_travel() {
+    travel_agrees(0.0, [0.0, 12.0], (false, 1e-9));
+    travel_agrees(0.0, [0.0, 12.0], (true, 1e-3));
+}
+
+/// [`a_welds_load_does_not_depend_on_its_speed_of_travel`] sliding with friction 0.2 at 3 and at 12 m/s (the same
+/// Coulomb load either way, and none across): fails today, the pair's friction leaving a sideways force that depends
+/// on its speed, 4e-6 N packed and 4e-3 N in the general solver, where it should leave none (issue #90).
+#[test]
+#[ignore = "#90: sliding friction leaves a sideways force that depends on the speed"]
+fn a_sliding_welds_load_does_not_depend_on_its_speed() {
+    travel_agrees(0.2, [3.0, 12.0], (false, 1e-9));
+}
+
+/// The glider's weld read at `speeds` on a floor of friction `mu` (or the hinged plate, `tree`) agrees once settled
+/// to `share` of `m g × 0.05`: its force and moment on the floor, its moment about z on the plate.
+fn travel_agrees(mu: f64, speeds: [f64; 2], (tree, share): (bool, f64)) {
+    let scale = 2.0 * Settings::default().g().value() * 0.05;
+    let settled = if tree { 60 } else { 10 };
+    for detect in [1, 4] {
+        for composites in [true, false] {
+            let (mut slow, weld) = glide_on(detect, speeds[0], mu, composites, tree);
+            let (mut fast, _) = glide_on(detect, speeds[1], mu, composites, tree);
+            for step in 0..settled + 60 {
+                slow.step();
+                fast.step();
+                if step < settled {
+                    continue;
+                }
+                let (a, b) = (slow.joint_load(weld).unwrap(), fast.joint_load(weld).unwrap());
+                // On the plate, the moment about z: the review's `(h v) × F`, the travel along x across the floor's
+                // vertical load; the plate rocks on the floor, and the pair, at another place on it, feels it otherwise.
+                let off = if tree {
+                    (a.moment.z - b.moment.z).abs()
+                } else {
+                    (a.force - b.force).length().max((a.moment - b.moment).length())
+                };
+                assert!(
+                    off <= share * scale,
+                    "mu {mu}, tree {tree}, every {detect} steps, composites {composites}, step {step}: {a:?} at {} \
+                     m/s, {b:?} at {} m/s",
+                    speeds[0],
+                    speeds[1]
+                );
+            }
+        }
+    }
 }
 
 /// Its weld carries the top cube's weight, `m g`, at every step from the tenth, whether contacts are found every
