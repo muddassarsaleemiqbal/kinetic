@@ -3258,3 +3258,139 @@ empty tree, the packed round drift, the block's eigenvector, and #82), #79 and i
    (#78).
 4. **I's controls (7.9 ms a frame, the weld checks)** and its networks (7.5): the energy-equivalent load (#59), and
    #66.
+
+## 31. Core stress gate, round 15: why scene A costs four spikes, the round 14 review's six findings, the packed solver settled and exact, and what keeps G's pile awake (2026-12-12)
+
+**Order of work.** The round 14 review (`kinetic-research/review-round14.md`, four bugs and two risks) arrived early and
+was taken first, each finding confirmed by a failing test before its fix; then scene A's gap against spike A-250, then
+G's pile (#73, #84), then the remeasure. The machine's load stayed under 6 throughout; builds and tests ran at one job
+and one thread.
+
+### Scene A against spike A-250: why 4×
+
+Both profiled on the same footing (`probe a 1 480 --features profile`, ms a 240 Hz step, one substep):
+
+| Phase | Spike A-250 | A, round 14 | A, round 15 |
+| --- | --- | --- | --- |
+| Detection, wake, islands, plan | 0.024 | 0.102 | 0.093 |
+| Loop design (`loops`) | 0.009 | 0.055 | 0.025 |
+| Held forces, free motion, Ω | 0.150 | 0.200 | 0.199 |
+| Islands and rows | — | 0.034 | 0.031 |
+| Row preparation and blocks (matrices, factorisation) | 0.051 | 0.207 | 0.254 |
+| Warm start and biased pass | 0.037 | 0.353 | 0.135 |
+| Positions and projection | 0.021 | 0.192 | 0.121 |
+| Relaxing pass | 0.036 | 0.201 | 0.101 |
+| Momentum, sync, store | 0.034 | 0.044 | 0.042 |
+| Write-back, loads (welds), sleep | 0.005 | 0.105 | 0.104 |
+| **Physics** | **0.359** | **1.51** | **1.12** |
+
+- **The joint rows.** The 529 "loops" are mostly the jib's 480 welds, which cost no rows (`rigidly_joined`). What the
+  solve sees is **280 joint rows a step in 12 blocks**, six of them 32 to 39 rows, one an axle line: each wheel station's
+  double wishbone closes a loop at its upper ball joint (3 rows) and its strut's rod pin (5), and the line's steering
+  closes three more (two tie rods, 3 each, and the cylinder's pin, 5), with the struts' and cylinder's limits and seal
+  friction. Nine rows a line are dependent (the strut's and the steering cylinder's planar four-bars, pinned by hinges
+  all on one axis: 3 rows each out of their plane). The spike's bogies were trees (struts as tree sliders) and its 6
+  loops were its boom's: about 30 rows. That, refactorised in every pass, is the gap: blocks were 0.80 ms of 1.51.
+- **Closed this round:** a block's equality rows are factorised once a substep and its limit, friction and rope rows
+  solved on their Schur complement (f19e9fe; dense solves 0.365 → 0.058 ms a step, a block of equalities alone bit for bit
+  the same); a joint row's own effective mass is no longer found (dc7ad6f, 0.06 → 0.005); the loops' weight shares are
+  kept while the edits count stands (893f9c7, loops 0.059 → 0.028, bit for bit); the factorisation keeps its lower
+  triangle alone (c988ebf, 0.114 → 0.091, bit for bit).
+- **What is left over the spike:** the blocks (prepare 0.25, sweeps 0.18, projection 0.10: the projection's
+  propagate-and-displace runs over the whole tree once a block, as the carrier root moves with each), the welds' readout
+  (0.07, the spike has none) and detection over 778 bodies every step (finding contacts every fourth step did not help:
+  the 45 m jib composite's reach turns any change of turn rate into more than the 5 mm path allowance, so 96 % of steps
+  searched anyway; reverted).
+
+### The round 14 review, each confirmed with a failing test and fixed
+
+1. **A force applied within a step** (c21d41a). Real: a leader given −26 m/s within a step crossed its follower,
+   contacts found every step or every fourth. A force now records what it can do over the step (`Now::push`: `|F| h / m`
+   and `|r × F| h / I_min`), which the path check, the narrow phase's reach and a pre-step look at the pushed tree count.
+   **Drives are not covered** (#83): a free body's bound overstates a driven joint's articulated response by orders of
+   magnitude (a 100 kN cylinder on a 50 kg rod would claim 8 m/s a step); a pushed tree's other links take an estimate.
+2. **Patch friction** (9dacd99). Real: the old patch, at a slight spin on a slide, took 0.5 % more force than the points'
+   own Coulomb friction allows. A patch's sticking wrench (force at the centre of pressure and twist, one exact 3 × 3) is
+   taken only if its load-weighted spread keeps every point in its own disk, else each point is solved on its own. Test:
+   a plate sliding and spinning takes each point's Coulomb friction to 0.2 %, pure slide to pure spin.
+3. **A broken coupling joined load paths** (569680e). Real; only an acting coupling joins now.
+4. **#82, the rolling wheel** (c299a1d, 06fc210, 9dacd99; closed). Three faults: parry's normal on the ground's face
+   tilted 1.3e-6 rad by its distance search; parry's extra closest point duplicated one rim edge; and each pass's
+   point-by-point sweep loaded the first tread point more, the same one each step. Fixed by exact face normals, dropping
+   that point where clipped points exist, a coarse step on the patch's rigid modes in the biased pass (`lone/solve/
+   coarse.rs`, a Galerkin solve of the rows' own soft condition on push and two tilts), and the relaxing pass settled by
+   velocity residual. The wheel now leans under 1e-3 rad; its test runs. Manifolds are also pruned to four points
+   (Jolt's and Bullet's rule): a box landing a milliradian askew had ten, three constraints for one pair.
+5. **The relaxing pass's unreported stop** (9dacd99, 268df15). It now sweeps each constraint until no sweep changes a
+   point's relative velocity by more than 0.1 mm/s, at most `Settings::contact_sweeps` (32), and counts what is open
+   then (`World::unsettled`, in the stress bench's fault line). 10 µm/s held every test too and cost H 0.16 ms a step
+   more; 0.1 mm/s is a quarter of the creep the slope test allows. A sweep that raises a lane's residual is undone and
+   counted (see the fuzz below).
+6. **The brake test's tolerance** (c299a1d). The growth came from parry's tilted face normal; with exact face normals the
+   rigs agree to 3e-14 rad/s, the test is back to 1e-9 absolute and checks each rig's deceleration against the brake's
+   statics (self-energising through the hub, `N = (m_w + m_a/2) g / (1 − 0.4 μ)`) to 0.5 % (0.05 % measured).
+
+The impact test (`a_sharp_impact_is_checked_on_the_step_it_comes`) now drops a 400 kg ball, not a cube: with the cube's
+contact load spread exactly over its face, its corners stood over the posts, and the welds saw a fraction of the
+three-point bending its hand calculation assumes.
+
+### G's pile (#73, #84)
+
+Unchanged in kind: about 620 of 2,022 bodies awake at 6 s with 5.6 J. Two causes found. **Phantom velocities:** a welded
+pair resting flat ends each step at 2.6 mm/s and 22 mrad/s while its position holds, with or without composites: the
+general solver's single relaxing sweep (eight sweeps cut it 14× and leave about a speculative closing speed). A resting
+fragment in the pile bobs 0.56 mm at about 23 Hz. **Slow topples:** a fragment at 6 s sinks 5 cm/s, its spin growing,
+and one moving body keeps its contact island awake. The fix is the packed solver's treatment for G's fragments: free
+composites in the packed solver, or its per-manifold convergence and coarse step in the general solver's runs (#84).
+
+### Results
+
+`stress <scene> <k> 120 60` at f42fa14 (A, H and G at ×1 again at 268df15), one scene and scale a process under
+`/usr/bin/time -l`, ten threads, each started once the 1-minute load was under 6 (09:14 to 09:38, load 3.1 to 4.7); G
+runs 360 frames, I 240; capped at 60 s. Idle-bench wall time.
+
+| Scene | Budget | Round 14, ×1 | Round 15, ×1 | ×2 | ×4 | ×8 | Peak RSS ×1 / ×8 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 2 ms (worst 4) | 7.27 ms; physics 6.18 | **5.75** (worst 16.4, the first frames); physics 4.60, networks 1.14 | 8.79 | 14.9 | 29.1 | 20 / 51 MB |
+| A-monster (frame) | 5 ms (worst 10) | 35.6 | **30.2** (worst 31.8) | | | | 70 MB |
+| B fleet (frame) | 6 ms | 58.4 | **45.8** (worst 56.4) | | | | 393 MB |
+| B pickups (frame) | 6 ms | 97.9 | **84.0** (worst 147); 71 unsettled contacts | | | | 378 MB |
+| C harness (network step / hitch) | 0.5 / 16.7 ms | 0.390 / 2.4 | **0.394 / 2.5** | 0.664 | 1.26 | 2.39 | 22 / 111 MB |
+| D grid (network step / hitch) | 1 / 16.7 ms | 0.870 / 4.1 | **0.870 / 4.5** | 1.66 | 2.83 | 5.95 | 78 / 353 MB |
+| E hydraulics (network step) | 0.3 ms | 0.254 | **0.254** | 0.343 | 0.488 | 0.797 | 8 / 28 MB |
+| F everything (frame) | 8 ms | 70.4 | **56.7** (worst 71) | | | | 398 MB |
+| G collapse (frame) | 6 ms, no frame over 33 | 26.1 (worst 54.2) | **26.1** (worst 62.1); 590 broken; 3,127 unsettled | 41.1 | 74.0 | 144.5 | 306 MB / 3.35 GB |
+| H pile (240 Hz step; frame) | 4 ms a frame (step worst 8) | 0.884; 3.54 a frame | **0.973; 3.89 a frame** (step worst 14.7 here, 7.2 in the full run); 2,500 unsettled | 1.95 | 3.86 | 7.77 | 252 MB / 1.53 GB |
+| I vehicle (frame) | 8 ms | 35.3 | **34.6** (worst 38.2); physics 16.2, networks 7.9, controls 9.8 | 60.0 | 126.9 | 284.6 | 256 / 882 MB |
+
+- Faults, failed, unconverged and short-stepped solves, singular parts and refused inputs: **none in any run.** Unsettled
+  contacts are now counted: B pickups 71, G 301 to 3,127 (×1 to ×8: 2,224 at ×8 before the guard), H 2,500.
+- **Met at ×1:** C, D, E, H (3.89 ms a frame against 4, up from 3.54: the packed solver now settles each constraint and
+  finds its friction point by point; at ×1 its first-frame worst step missed 8 ms once in two runs). **Missed:** A by 2.9
+  times (was 3.6), A-monster 6.0 (was 7.1), G 4.3, I 4.3, B and F (both 20-24 % faster).
+- **Determinism:** every scene's 1-thread and 10-thread hashes agree, every scale. ×1: A 3662bc78328d8da2, A-monster
+  58204e6374293157, B fleet 0853ac43b4344287, B pickups dcbf018bdba9bb92, C 52bd31ebeeea364c, D 52594808bb00d713, E
+  8c04c9a0888a1dd7, F 90c6dbf9d051048a, G f1a914aa01d1c377, H 3bc407d9b194ef73, I cd907fbaa788ab8a.
+- **Fuzz**, 3 min from seed 300000: chains 377 of 448 failed (#43, unchanged in kind), circuits 0, coupled 1 (#72),
+  **piles 3 of 448** (round 14: 0). Settling the relaxing pass first flung 19 (to 1e14 m/s on stacks of 5 cm foam under
+  2 m steel: projected Gauss-Seidel on Coulomb friction coupled to its normals is not sure to converge); undoing a sweep
+  that raises a lane's residual fixed 16; 300497, 300925 and 301553 still fail (#85, an ignored test): the sticking
+  patch's 3 × 3 omits the moments its spread applies, and one stack pumps energy under point-by-point sweeps.
+
+### Not reached this round, and why
+
+The review's six findings (four bugs, each real, and two risks, both real) and the faults they led to (parry's tilted
+face normals, its duplicate point, ten-point manifolds, the soft-step mismatch in the first coarse step, and the
+fuzzed piles) took most of the round with the A gap. Not reached: **free composites in the packed solver** (the fix for
+#84), **typed stamps and specialised kernels (#78), the energy-equivalent weld load (#59), #66, drives in the path check
+(#83), #85.**
+
+### Next levers, by size
+
+1. **#85 and the packed solver's sticking patch:** a consistent stick model (the Galerkin `Bᵀ K B` of the points' own
+   friction blocks on the spread's basis), then the fuzz back to zero piles.
+2. **Free composites in the packed solver (#84):** G's fragments would settle as H's boxes now do.
+3. **A's blocks (0.53 ms a step of 1.12):** the projection's whole-tree pass once a block; building the block matrices
+   from Ω's cross-link blocks (#73); the planar loops' dependent rows (cylinder eyes on spherical bearings, as real ones
+   often are, would drop two rows a pin).
+4. **I's controls and networks (#59, #66), and #78 for A's networks (1.1 ms a frame).**
