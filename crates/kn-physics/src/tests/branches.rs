@@ -108,6 +108,13 @@ fn see_saw_start() -> Vec<DVec3> {
 /// block's impulse moves the beam, so the second must be solved again from the velocities it left. Stepped 1 s: every
 /// body's position, and the fastest the right arm turned on its stop at a step's end, with its angle then.
 fn arms_on_a_beam(branches: bool) -> (Vec<DVec3>, f64, f64) {
+    arms_on_a_beam_with(branches, false)
+}
+
+/// [`arms_on_a_beam`], or with `hung` the right arm hung straight down from its hinge, held by its friction alone
+/// with no stop: its block then holds no stop row, which the relaxing pass re-solves whatever it touched, so only the
+/// cross-tree propagation of a stale block solves it again (the round 20 review, finding 5).
+fn arms_on_a_beam_with(branches: bool, hung: bool) -> (Vec<DVec3>, f64, f64) {
     let mut w = World::new(Settings { branch_blocks: branches, ..Settings::default() });
     let steel = |w: &mut World, size: DVec3, at: DVec3| {
         w.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, Pose::at(at))).unwrap()
@@ -125,10 +132,14 @@ fn arms_on_a_beam(branches: bool) -> (Vec<DVec3>, f64, f64) {
         joint_here(&w, JointKind::Hinge { limits: None }, beam, hanging, DVec3::new(-2.05, 2.95, 0.0), DVec3::Z);
     d.friction = friction;
     w.add_joint(beam, hanging, &d).unwrap();
-    let level = steel(&mut w, DVec3::new(1.0, 0.1, 0.1), DVec3::new(2.55, 3.0, 0.0));
-    let stop = [kn_units::Radians::new(0.0), kn_units::Radians::new(0.5)];
-    let mut d =
-        joint_here(&w, JointKind::Hinge { limits: Some(stop) }, beam, level, DVec3::new(2.05, 3.0, 0.0), DVec3::Z);
+    let (size, at, limits) = if hung {
+        (DVec3::new(0.1, 1.0, 0.1), DVec3::new(2.05, 2.5, 0.0), None)
+    } else {
+        let stop = [kn_units::Radians::new(0.0), kn_units::Radians::new(0.5)];
+        (DVec3::new(1.0, 0.1, 0.1), DVec3::new(2.55, 3.0, 0.0), Some(stop))
+    };
+    let level = steel(&mut w, size, at);
+    let mut d = joint_here(&w, JointKind::Hinge { limits }, beam, level, DVec3::new(2.05, 3.0, 0.0), DVec3::Z);
     d.friction = friction;
     let on_stop = w.add_joint(beam, level, &d).unwrap();
     let column_shape = Shape::cuboid(DVec3::new(0.1, 1.95, 0.1));
@@ -160,6 +171,21 @@ fn a_block_across_trees_leaves_the_later_branch_blocks_solved_again() {
     let ((split, split_rate, _), (exact, exact_rate, angle)) = (arms_on_a_beam(true), arms_on_a_beam(false));
     assert!(angle.abs() < 1e-9, "the arm left its stop: {angle} rad");
     assert!(split_rate < 1e-9 && exact_rate < 1e-9, "on its stop: {split_rate} rad/s, exact {exact_rate} rad/s");
+    for (i, (a, b)) in split.iter().zip(&exact).enumerate() {
+        assert!((*a - *b).length() < 5e-5, "body {i}: {} m apart", (*a - *b).length());
+    }
+}
+
+/// The same rig with the right arm hanging from its hinge on its 5 N·m of friction, no stop: the first block's impulse
+/// moves the beam, and the arm's friction block, a later one on the same tree, must be solved again from what it left.
+/// The split and exact solves agree: the bodies within 50 µm after 1 s (measured 0.14 µm) and the arm's fastest turn on
+/// its hinge within 1e-6 rad/s of the exact solve's (6.28e-9 and 6.29e-9 rad/s). With a solved block no longer marking
+/// its trees touched, the split turned it at 1.19e-4 rad/s.
+#[test]
+fn a_block_across_trees_solves_a_later_friction_block_again() {
+    let ((split, split_rate, _), (exact, exact_rate, _)) =
+        (arms_on_a_beam_with(true, true), arms_on_a_beam_with(false, true));
+    assert!((split_rate - exact_rate).abs() < 1e-6, "the arm turned at {split_rate} rad/s, exact {exact_rate}");
     for (i, (a, b)) in split.iter().zip(&exact).enumerate() {
         assert!((*a - *b).length() < 5e-5, "body {i}: {} m apart", (*a - *b).length());
     }
