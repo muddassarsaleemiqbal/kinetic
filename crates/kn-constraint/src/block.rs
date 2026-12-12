@@ -75,7 +75,7 @@ impl Part<'_> {
         for i in 0..count {
             groups.entry(owner.find(i)).or_default().push(i);
         }
-        let blocks: Vec<Block> = groups.into_values().map(|members| self.block_matrix(rows, members)).collect();
+        let blocks: Vec<Block> = groups.into_values().map(|members| kn_body::profile::phase("blk.matrix", || self.block_matrix(rows, members))).collect();
         if kn_body::profile::ENABLED {
             count_blocks(&blocks, rows.len().saturating_sub(count));
         }
@@ -138,7 +138,7 @@ impl Part<'_> {
             .enumerate()
             .map(|(k, &r)| kn_math::det::max(rows.get(r).map_or(0.0, |row| self.free_diagonal(row)), at(&a, n, k, k)))
             .collect();
-        let reduced = Reduced::new(rows, &members, &a, &free);
+        let reduced = kn_body::profile::phase("blk.factor", || Reduced::new(rows, &members, &a, &free));
         Block { rows: members, a, free, reduced }
     }
 

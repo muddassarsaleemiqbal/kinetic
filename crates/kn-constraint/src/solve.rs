@@ -134,8 +134,16 @@ impl Part<'_> {
             row.fast = NO_FAST;
             // A contact row on a tree with no kept impulse waits for its mass until a pass needs it (`mass_of`): most
             // are speculative points across gaps that never close, and the mass costs a pass along each side's path.
+            // A joint row has none: its block's matrix holds its response (`block.rs`), and nothing reads its own (scene
+            // A's 280 joint rows paid 0.03 ms a step for it).
             let contact = matches!(row.kind, Kind::Normal { .. } | Kind::Friction { .. });
-            row.mass = if contact && row.lambda == 0.0 { f64::NAN } else { self.row_mass(row) };
+            row.mass = if !contact {
+                0.0
+            } else if row.lambda == 0.0 {
+                f64::NAN
+            } else {
+                self.row_mass(row)
+            };
         }
         // A friction direction nothing can move along takes no impulse: the sweeps skip a row of no mass, and one
         // kept from a step when it could move stayed at any normal force, even none, and was read as a load on the
