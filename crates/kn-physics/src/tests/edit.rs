@@ -5,7 +5,7 @@ use super::sixtieth;
 use kn_math::DVec3;
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms};
 
-use super::ground;
+use super::{ground, joint_here};
 use crate::{BodyDesc, BodyLoad, JointDesc, JointKind, MassProperties, Material, Pose, Settings, Shape, World};
 
 /// A body given its mass and inertia moves by them, not by its shape: pushed off-centre by `F` for one second in no
@@ -219,4 +219,39 @@ fn a_sleeping_body_given_a_new_mass_wakes() {
     let i = KilogramMetersSquared::new(100.0);
     w.set_mass(b, MassProperties { mass: Kilograms::new(2000.0), inertia: [i; 3], volume: CubicMeters::new(0.064) });
     assert!(!w.is_asleep(b), "the box slept on under four times its weight");
+}
+
+/// A body's loads gathered through the world's index ([`World::load_index`]) are the same loads, in the same order,
+/// as [`World::body_loads`] finds by passing over every joint and contact pair: a hinged pair resting on the floor and
+/// a box on one of them, every body read after a second of steps.
+#[test]
+fn indexed_loads_are_the_body_loads() {
+    let mut w = World::new(Settings::default());
+    let floor = Shape::cuboid(DVec3::new(20.0, 1.0, 20.0));
+    w.add_body(&BodyDesc::fixed(floor, Material::CONCRETE, Pose::at(DVec3::new(0.0, -0.5, 0.0)))).unwrap();
+    let plank = |w: &mut World, x: f64, y: f64| {
+        let d = BodyDesc::dynamic(
+            Shape::cuboid(DVec3::new(1.0, 0.2, 0.4)),
+            Material::STEEL,
+            Pose::at(DVec3::new(x, y, 0.0)),
+        );
+        w.add_body(&d).unwrap()
+    };
+    let (a, b) = (plank(&mut w, -0.5, 0.1), plank(&mut w, 0.5, 0.1));
+    let hinge = joint_here(&w, JointKind::Hinge { limits: None }, a, b, DVec3::new(0.0, 0.1, 0.0), DVec3::Z);
+    w.add_joint(a, b, &hinge).unwrap();
+    plank(&mut w, 0.5, 0.31);
+    for _ in 0..240 {
+        w.step();
+    }
+    let index = w.load_index();
+    let (mut direct, mut indexed) = (Vec::new(), Vec::new());
+    let mut read = 0;
+    for body in w.bodies() {
+        w.body_loads(body, &mut direct);
+        w.indexed_loads(&index, body, &mut indexed);
+        assert_eq!(direct, indexed, "{body:?}");
+        read += direct.len();
+    }
+    assert!(read > 4, "only {read} loads read");
 }

@@ -294,6 +294,8 @@ impl Train {
         let (frames, leads) = (&self.frames, self.leads);
         let side = kn_units::Meters::new(WELD_SIDE);
         let section = kn_physics::Section::Rectangle { y: side, z: side };
+        // Each body's joints and contact pairs found once, not by a pass over the world's for each body.
+        let index = world.load_index();
         // Each due body checked by its frame's table where it has one and its loads act at its ports, else kept for
         // the direct solve: its loads moved to their ports as the table takes them, so both answer the same loads.
         let due: Vec<(usize, Newtons, Due)> = self
@@ -307,7 +309,7 @@ impl Train {
                 if world.is_asleep(b.id) {
                     return None;
                 }
-                world.body_loads(b.id, read);
+                world.indexed_loads(&index, b.id, read);
                 if is_lead(k, leads) {
                     read.push(BodyLoad { at: pose.position, force: pull, moment: DVec3::ZERO });
                 }

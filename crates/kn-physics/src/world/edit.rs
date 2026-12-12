@@ -105,29 +105,91 @@ impl World {
     pub fn body_loads(&self, body: BodyId, out: &mut Vec<BodyLoad>) {
         out.clear();
         for (j, e) in self.joints.iter().enumerate() {
-            if e.place == JointPlace::Broken || (e.parent != body.0 && e.child != body.0) {
-                continue;
+            if e.parent == body.0 || e.child == body.0 {
+                self.joint_load_on(j, body, out);
             }
-            let Some(frame) = self.joint_frame(JointId(j)) else { continue };
-            let sign = if e.child == body.0 { 1.0 } else { -1.0 };
-            out.push(BodyLoad {
-                at: frame.position,
-                force: frame.rotation * e.load.force * sign,
-                moment: frame.rotation * e.load.moment * sign,
-            });
         }
-        let h = self.impulse_step;
-        if h <= 0.0 {
-            return;
-        }
-        for pair in self.contacts.pairs().iter().filter(|p| p.a == body.0 || p.b == body.0) {
-            let (sign, pose) =
-                if pair.b == body.0 { (1.0, self.pose_of(pair.b)) } else { (-1.0, self.pose_of(pair.a)) };
-            for p in self.contacts.points_of(pair) {
-                let force = (p.normal * p.lambda_n + p.friction()) / h;
-                let local = if sign > 0.0 { p.local_b } else { p.local_a };
-                out.push(BodyLoad { at: pose.transform_point(local), force: force * sign, moment: DVec3::ZERO });
+        for (k, pair) in self.contacts.pairs().iter().enumerate() {
+            if pair.a == body.0 || pair.b == body.0 {
+                self.pair_loads_on(k, body, out);
             }
         }
     }
+
+    /// Which joints and contact pairs each body has, found once for many bodies' [`World::indexed_loads`]: a body's
+    /// loads gathered from its own, not by a pass over every joint and pair of the world for each body (scene I's
+    /// weld checks read a thousand bodies' a step, each a pass over its thousand joints).
+    #[must_use]
+    pub fn load_index(&self) -> LoadIndex {
+        let n = self.bodies.len();
+        let (mut joints, mut pairs) = (vec![Vec::new(); n], vec![Vec::new(); n]);
+        for (j, e) in self.joints.iter().enumerate() {
+            for b in [e.parent, e.child] {
+                if let Some(list) = joints.get_mut(b)
+                    && list.last() != Some(&j)
+                {
+                    list.push(j);
+                }
+            }
+        }
+        for (k, pair) in self.contacts.pairs().iter().enumerate() {
+            for b in [pair.a, pair.b] {
+                if let Some(list) = pairs.get_mut(b)
+                    && list.last() != Some(&k)
+                {
+                    list.push(k);
+                }
+            }
+        }
+        LoadIndex { joints, pairs }
+    }
+
+    /// [`World::body_loads`] through an index the world has not changed since ([`World::load_index`]): the same loads
+    /// in the same order.
+    pub fn indexed_loads(&self, index: &LoadIndex, body: BodyId, out: &mut Vec<BodyLoad>) {
+        out.clear();
+        for &j in index.joints.get(body.0).into_iter().flatten() {
+            self.joint_load_on(j, body, out);
+        }
+        for &k in index.pairs.get(body.0).into_iter().flatten() {
+            self.pair_loads_on(k, body, out);
+        }
+    }
+
+    /// Joint `j`'s load on `body`, one of its two, unless it is broken.
+    fn joint_load_on(&self, j: usize, body: BodyId, out: &mut Vec<BodyLoad>) {
+        let Some(e) = self.joints.get(j) else { return };
+        if e.place == JointPlace::Broken {
+            return;
+        }
+        let Some(frame) = self.joint_frame(JointId(j)) else { return };
+        let sign = if e.child == body.0 { 1.0 } else { -1.0 };
+        out.push(BodyLoad {
+            at: frame.position,
+            force: frame.rotation * e.load.force * sign,
+            moment: frame.rotation * e.load.moment * sign,
+        });
+    }
+
+    /// Contact pair `k`'s loads on `body`, one of its two: each point's push and friction where it touches.
+    fn pair_loads_on(&self, k: usize, body: BodyId, out: &mut Vec<BodyLoad>) {
+        let h = self.impulse_step;
+        let Some(pair) = self.contacts.pairs().get(k) else { return };
+        if h <= 0.0 {
+            return;
+        }
+        let (sign, pose) = if pair.b == body.0 { (1.0, self.pose_of(pair.b)) } else { (-1.0, self.pose_of(pair.a)) };
+        for p in self.contacts.points_of(pair) {
+            let force = (p.normal * p.lambda_n + p.friction()) / h;
+            let local = if sign > 0.0 { p.local_b } else { p.local_a };
+            out.push(BodyLoad { at: pose.transform_point(local), force: force * sign, moment: DVec3::ZERO });
+        }
+    }
+}
+
+/// Each body's joints and contact pairs, by index, for gathering many bodies' loads ([`World::load_index`]).
+#[derive(Clone, Debug, Default)]
+pub struct LoadIndex {
+    joints: Vec<Vec<usize>>,
+    pairs: Vec<Vec<usize>>,
 }
