@@ -16,6 +16,10 @@ pub struct Settings {
     /// joint row of the tree in one exact block (`block/branch.rs`). On by default; off, the solve is the exact one
     /// the split is measured against.
     pub branch_blocks: bool,
+    /// Steps between finding contacts (at least one): contacts are found with a speculative margin covering this many
+    /// steps' motion, and found again sooner if any body leaves the bounds that margin gave it (`kn-physics`,
+    /// `world/step.rs`). Packing the lone bodies' constraints and the sleep update follow the same cadence.
+    pub detect_steps: usize,
 }
 
 impl Default for Settings {
@@ -28,6 +32,7 @@ impl Default for Settings {
             step: Seconds::new(1.0 / 240.0),
             substeps: 1,
             branch_blocks: true,
+            detect_steps: 1,
         }
     }
 }
@@ -44,6 +49,7 @@ impl Settings {
             step: if self.step.value() > 0.0 && self.step.value().is_finite() { self.step } else { default.step },
             substeps: self.substeps.max(1),
             branch_blocks: self.branch_blocks,
+            detect_steps: self.detect_steps.max(1),
         }
     }
 

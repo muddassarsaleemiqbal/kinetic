@@ -80,7 +80,7 @@ impl World {
                 j.load = load;
             }
         }
-        for (j, load) in self.welded_loads(h) {
+        for (j, load) in if self.has_riders { self.welded_loads(h) } else { Vec::new() } {
             if let Some(e) = self.joints.get_mut(j) {
                 e.load = load;
             }

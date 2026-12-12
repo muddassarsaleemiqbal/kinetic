@@ -36,6 +36,7 @@ impl World {
         l.inertia = DVec3::new(x, y, z);
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
+        self.edits += 1;
         true
     }
 
@@ -75,6 +76,7 @@ impl World {
         }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
+        self.edits += 1;
         true
     }
 

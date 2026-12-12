@@ -75,6 +75,7 @@ impl World {
         }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
+        self.edits += 1;
         let old = core::mem::take(&mut t.links);
         let (root_w, mut root_v) = (t.root_w, t.root_v);
         let mut out: Vec<Link> = Vec::with_capacity(old.iter().map(|l| l.riders.len().max(1)).sum());
@@ -172,6 +173,7 @@ impl World {
         }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
+        self.edits += 1;
         let links = core::mem::take(&mut t.links);
         let mut groups: BTreeMap<usize, Group> = BTreeMap::new();
         for (i, &g) in top.iter().enumerate() {
@@ -231,6 +233,7 @@ impl World {
                 riders,
             });
         }
+        self.has_riders = true;
         if let Some(t) = self.trees.get_mut(tree) {
             t.links = out;
             t.held.clear();

@@ -193,6 +193,7 @@ impl Scene<'_> {
         lone.shared.dedup();
         kn_body::profile::phase("plan.colour", || lone.colour(&heads, self.contacts.point_count()));
         lone.heads = heads;
+        lone.planned = true;
         *self.lone = lone;
     }
 

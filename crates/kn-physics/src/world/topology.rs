@@ -248,6 +248,7 @@ impl World {
     pub(crate) fn break_joint(&mut self, joint: usize) {
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
+        self.edits += 1;
         // On links a body: a weld inside a composite is a tree joint again (`composite.rs`).
         if let Some(j) = self.joints.get(joint) {
             let child = j.child;
@@ -346,6 +347,7 @@ impl World {
         }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
+        self.edits += 1;
         self.explode_of(body.0);
         let place = self.bodies.get(body.0).map(|b| b.place).ok_or(TeleportError::NoSuchBody)?;
         let moved: Vec<usize> = match place {

@@ -9,6 +9,7 @@ mod blocked;
 mod branches;
 mod breaks;
 mod composite;
+mod detect;
 mod edit;
 mod found;
 mod friction;
@@ -145,12 +146,13 @@ fn two_runs_are_bit_identical() {
 }
 
 /// The packed solver keeps its bodies from one step to the next while nothing touches them: a world stepped on,
-/// and one cloned before every step (a clone gathers everything afresh), give the same bits through settling,
-/// sleeping, a push, a teleport and the wake it causes.
+/// and one cloned before every step (a clone gathers and packs everything afresh), give the same bits through
+/// settling, sleeping, a push, a teleport and the wake it causes; with contacts found every step, and every fourth
+/// (a clone that kept the record of its packing but not the packing once stepped nothing).
 #[test]
 fn kept_bodies_match_a_fresh_gather() {
-    let run = |fresh: bool| {
-        let mut w = World::default();
+    let run = |fresh: bool, detect_steps: usize| {
+        let mut w = World::new(Settings { detect_steps, ..Settings::default() });
         ground(&mut w);
         let mut bodies = Vec::new();
         for i in 0..6 {
@@ -176,7 +178,9 @@ fn kept_bodies_match_a_fresh_gather() {
         }
         bits
     };
-    assert_eq!(run(false), run(true));
+    for every in [1, 4] {
+        assert_eq!(run(false, every), run(true, every), "contacts found every {every} steps");
+    }
 }
 
 /// A chain of `n` 0.2 m steel capsule links hanging from a static anchor, laid out horizontally along +x.

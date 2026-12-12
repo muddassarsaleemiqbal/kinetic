@@ -48,6 +48,7 @@ impl World {
         }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
+        self.edits += 1;
         self.ropes.push(rope);
         Ok(RopeId(self.ropes.len() - 1))
     }

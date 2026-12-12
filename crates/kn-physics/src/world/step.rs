@@ -24,10 +24,37 @@ const TREE_CHUNK: usize = 64;
 impl World {
     pub(crate) fn step_once(&mut self) {
         phase("merge", || self.merge_marked());
-        let pairs = phase("broad", || self.broad_phase());
-        phase("narrow", || self.narrow_phase(&pairs));
+        // A world with nothing awake and nothing changed through its interface since its last step moves nothing in
+        // this one: a sleeper wakes only when an awake body touches it, and every input from outside (a force, a
+        // drive, a teleport) wakes its tree or counts as an edit. A settled pile of 10,000 boxes paid 0.65 ms a step
+        // for its wake scans, a contact search, an empty solve and its write-back.
+        let unchanged = self.planned.as_ref().is_some_and(|(_, e)| *e == self.edits);
+        if unchanged && !self.trees.par_iter().with_min_len(TREE_CHUNK * 4).any(|t| !t.asleep && !t.links.is_empty()) {
+            self.steps += 1;
+            return;
+        }
+        // Contacts are found every `detect_steps` steps, with a speculative margin for that many steps' motion
+        // (`detect.rs`), and sooner if the world was edited or a body left the bounds that margin gave it: until then
+        // every pair that could touch has its points, whose separations each substep reads from the poses.
+        let span = self.settings.detect_steps.max(1);
+        let edited = self.planned.as_ref().is_none_or(|(_, e)| *e != self.edits);
+        // A packed body that left its bounds was seen as the last step wrote it back (`lone_finish`); the general
+        // trees' bodies are looked at here; and while anything sleeps, every body is read for the wake's checks.
+        let sleepers = self.trees.par_iter().with_min_len(TREE_CHUNK * 4).any(|t| t.asleep);
+        let detect = self.since_detect + 1 >= span
+            || edited
+            || self.escape_pending
+            || phase("track", || if sleepers { self.escaped() } else { self.general_escaped() });
+        if detect {
+            let pairs = phase("broad", || self.broad_phase());
+            phase("narrow", || self.narrow_phase(&pairs));
+            self.since_detect = 0;
+            self.escape_pending = false;
+        } else {
+            self.since_detect += 1;
+        }
         // Nothing asleep, nothing to wake: a settling pile is all awake until its islands fall asleep together.
-        if self.trees.par_iter().with_min_len(TREE_CHUNK * 4).any(|t| t.asleep) {
+        if sleepers {
             // A tree woken here has its contacts already: a sleeping body keeps its pairs with the ground and with
             // other sleepers (`kn-contact`, `Broad::pairs`), and the island it wakes with is joined through them.
             phase("wake", || {
@@ -42,10 +69,21 @@ impl World {
             phase("wake.forget", || self.forget_walls(&slept));
             self.slept = slept;
         }
+        // The lone bodies' constraints packed again when the contacts were found, the world edited or a tree's sleep
+        // changed: else the last packing, its pairs and roles all as they were, holds.
+        let asleep: Vec<bool> = self.trees.iter().map(|t| t.asleep).collect();
+        let replan = detect
+            || !self.lone.planned
+            || self.planned.as_ref().is_none_or(|(was, e)| *was != asleep || *e != self.edits);
         phase("plan", || {
-            phase("plan.lone", || self.scene().plan_lone());
+            if replan {
+                phase("plan.lone", || self.scene().plan_lone());
+            }
             phase("plan.gather", || self.scene().lone_gather());
         });
+        if replan {
+            self.planned = Some((asleep, self.edits));
+        }
         phase("loops", || {
             self.scene().clear_rigid_loops();
             self.raise_loop_design();
@@ -64,8 +102,15 @@ impl World {
             }
         });
         let h = self.settings.substep_length(self.substeps_now).value();
-        phase("finish", || self.finish_step(h));
-        phase("sleep", || self.update_sleep());
+        let sleeps = self.since_detect + 1 >= span;
+        phase("finish", || self.finish_step(h, sleeps));
+        // The sleep update once a detection span, at its last step, over the span's time.
+        self.since_sleep += self.settings.step.value();
+        if sleeps {
+            let dt = self.since_sleep;
+            self.since_sleep = 0.0;
+            phase("sleep", || self.update_sleep(dt));
+        }
         self.slept.clear();
         self.slept.extend(self.trees.iter().map(|t| t.asleep));
         self.steps += 1;
@@ -115,17 +160,37 @@ impl World {
     /// The step's end: the lone bodies' impulses and states kept and every tree's applied forces cleared (in one
     /// pass over the trees, `lone_finish`), the joints' loads read, the general trees' velocities synchronised, and
     /// members broken.
-    fn finish_step(&mut self, h: f64) {
+    fn finish_step(&mut self, h: f64, sleeps: bool) {
         phase("finish.store", || self.scene().lone_store());
-        phase("finish.lone", || self.scene().lone_finish());
+        let left = phase("finish.lone", || {
+            let (broad, bodies, every) = (&self.broad, &self.bodies, self.settings.detect_steps <= 1);
+            let mut scene = kn_constraint::Scene {
+                settings: self.settings,
+                substeps_now: self.substeps_now,
+                bodies,
+                statics: &self.statics,
+                trees: &mut self.trees,
+                joints: &mut self.joints,
+                couplings: &mut self.couplings,
+                contacts: &mut self.contacts,
+                ropes: &mut self.ropes,
+                lone: &mut self.lone,
+                faults: &mut self.faults,
+            };
+            // Contacts found every step: nothing to look for.
+            scene.lone_finish(sleeps, |b, pose| !every && bodies.get(b).is_none_or(|e| broad.escaped(b, e, pose)))
+        });
+        self.escape_pending |= left;
         phase("finish.loads", || self.read_loads(h));
         // The riders' applied forces, which the welds' loads have read (`welded.rs`), were the step's.
-        self.trees.par_iter_mut().with_min_len(super::readout::TREES_A_TASK).for_each(|t| {
-            for r in t.links.iter_mut().flat_map(|l| l.riders.iter_mut()) {
-                r.force = DVec3::ZERO;
-                r.torque = DVec3::ZERO;
-            }
-        });
+        if self.has_riders {
+            self.trees.par_iter_mut().with_min_len(super::readout::TREES_A_TASK).for_each(|t| {
+                for r in t.links.iter_mut().flat_map(|l| l.riders.iter_mut()) {
+                    r.force = DVec3::ZERO;
+                    r.torque = DVec3::ZERO;
+                }
+            });
+        }
         // Each general tree's velocities from its own state alone: side by side.
         let general = self.general_mask();
         let statics = &self.statics;
@@ -290,8 +355,7 @@ impl World {
 
     /// Islands still for long enough fall asleep together, unless a joint drive holds them awake. Each pass over
     /// the trees runs on the thread pool, and only the islands' flags are gathered in order.
-    fn update_sleep(&mut self) {
-        let dt = self.settings.step.value();
+    fn update_sleep(&mut self, dt: f64) {
         // Each awake tree's fastest point: moving, or still enough to count towards sleep.
         // And whether it would be changed by the pass below for an island-less step (a still time to reset, or no
         // links and awake). A packed tree's were found as the step's end wrote it (`lone_finish`), and nothing has

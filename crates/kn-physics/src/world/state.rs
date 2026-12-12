@@ -95,6 +95,20 @@ pub struct World {
     pub(crate) composites: bool,
     /// Trees to merge before the next step, sorted.
     pub(crate) unmerged: Vec<usize>,
+    /// Whether any link may have riders (set when a composite is merged, never cleared): a world with none skips the
+    /// composites' passes.
+    pub(crate) has_riders: bool,
+    /// Steps taken since contacts were last found (`world/step.rs`), and the time since the sleep update, s.
+    pub(crate) since_detect: usize,
+    /// Whether a packed body left the bounds its contacts were found for, as the last step wrote it back.
+    pub(crate) escape_pending: bool,
+    pub(crate) since_sleep: f64,
+    /// Each tree's sleep when the lone bodies' constraints were last packed, and the edits count then; `None` before
+    /// the first packing.
+    pub(crate) planned: Option<(Vec<bool>, u64)>,
+    /// Changes made to the world's structure through its interface (a body added, a joint made or broken, a teleport,
+    /// a contact filter, a composite merged or split), counted: a packing made before one no longer holds.
+    pub(crate) edits: u64,
 }
 
 impl World {
@@ -115,8 +129,17 @@ impl World {
         )?;
         write!(
             out,
-            "{} {} {} {:?} {} {} {:?}",
-            self.steps, self.substeps_now, self.faults, self.impulse_step, self.awake_links, self.refused, self.slept
+            "{} {} {} {:?} {} {} {:?} {} {:?} {}",
+            self.steps,
+            self.substeps_now,
+            self.faults,
+            self.impulse_step,
+            self.awake_links,
+            self.refused,
+            self.slept,
+            self.since_detect,
+            self.since_sleep,
+            self.escape_pending
         )
     }
 

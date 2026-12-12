@@ -272,6 +272,53 @@ fn bounds_of(bodies: &[BodyEntry], body: usize, now: &Now, dt: f64) -> Option<Bo
 }
 
 impl Broad {
+    /// Whether `body` (its record `entry`) at `pose` has left the bounds it was given when contacts were last found
+    /// (see [`Broad::track`]); a body with none has.
+    #[must_use]
+    pub fn escaped(&self, body: usize, entry: &BodyEntry, pose: kn_body::Pose) -> bool {
+        let Some(Some(was)) = self.tight.get(body).copied() else { return true };
+        let r = DMat3::from_quat(pose.rotation);
+        let abs = DMat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
+        let half = abs * entry.shape.local_half_extents() + DVec3::splat(0.5 * MARGIN);
+        !was.contains(&Bounds { min: pose.position - half, max: pose.position + half })
+    }
+
+    /// Reads every body's pose and motion into `now` (each from `read`), as [`Broad::refresh`] does, for a step
+    /// that finds no contacts, and whether any awake body has left the bounds it was given when they were last found:
+    /// its shape at its pose now, grown by half the speculative margin, outside them. While none has, every pair that
+    /// could touch was found, and its points (their separations read from the poses each substep) stand; one that has
+    /// may meet a body no point was found for, and the contacts must be found again before this step is solved.
+    pub fn track(
+        &self,
+        now: &mut Vec<Now>,
+        bodies: &[BodyEntry],
+        moves: u64,
+        read: impl Fn(usize) -> Now + Sync,
+    ) -> bool {
+        let n = bodies.len();
+        if self.tight.len() != n || self.moves != moves {
+            return true;
+        }
+        now.resize(n, Now::default());
+        let tight = &self.tight;
+        now.par_iter_mut()
+            .enumerate()
+            .with_min_len(CHUNK)
+            .map(|(b, slot)| {
+                *slot = read(b);
+                if !slot.awake {
+                    return false;
+                }
+                let still = Now { v: DVec3::ZERO, w: DVec3::ZERO, ..*slot };
+                match (tight.get(b).copied().flatten(), bounds_of(bodies, b, &still, 0.0)) {
+                    (Some(was), Some(is)) => !was.contains(&is),
+                    (None, Some(_)) => true,
+                    _ => false,
+                }
+            })
+            .reduce(|| false, |a, b| a || b)
+    }
+
     /// Reads every body's pose and motion for the step into `now` (each from `read`) and, in the same pass, looks
     /// at the bodies that may have moved (every body when one was added or moved by hand, as the world's `moves`
     /// count tells, else the awake ones), keeps their bounds, and gives those that left their enlarged boxes new

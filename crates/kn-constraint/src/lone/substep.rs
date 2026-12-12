@@ -1,5 +1,6 @@
 //! The packed solver's state and its part of each substep, run colour by colour on the thread pool.
 
+use kn_body::Pose;
 use kn_math::DVec3;
 use rayon::prelude::*;
 
@@ -71,6 +72,8 @@ pub struct Lone {
     /// Whether `mass` and `state` still hold the packed trees exactly as a gather would read them; the world clears
     /// it whenever it changes a tree.
     pub resident: bool,
+    /// Whether its constraints have been packed since it was made (a clone's are not: it is made afresh).
+    pub planned: bool,
     /// The general solver's islands for the step, found at its first substep (`part.rs`).
     pub(crate) islands: crate::part::Islands,
 }
@@ -238,12 +241,17 @@ impl Scene<'_> {
     }
 
     /// Writes every lone body's state into its tree at the step's end, leaving the packed state as the next step's
-    /// gather would read it back, and each packed tree's speed for the sleep update; a body that could not be
-    /// integrated is put to sleep. Every tree's applied forces, which were the step's, are cleared in the same pass.
-    pub fn lone_finish(&mut self) {
+    /// gather would read it back, and, when `speeds`, each packed tree's speed for the sleep update (which runs once a
+    /// detection span: `kn-physics`, `world/step.rs`); a body that could not be integrated is put to sleep. Every
+    /// tree's applied forces, which were the step's, are cleared in the same pass.
+    ///
+    /// Returns whether any packed body left the bounds its contacts were found for, as `escaped` (its body and its
+    /// new pose) tells: read here, in the pass that writes the pose, not in one of its own.
+    pub fn lone_finish(&mut self, speeds_wanted: bool, escaped: impl Fn(usize, Pose) -> bool + Sync) -> bool {
         let mut speeds = core::mem::take(&mut self.lone.speeds);
         let mut keep = Vec::new();
         let lone = &self.lone;
+        let left = core::sync::atomic::AtomicBool::new(false);
         self.trees
             .par_iter_mut()
             .enumerate()
@@ -261,14 +269,20 @@ impl Scene<'_> {
                 if m.frozen() {
                     kn_articulation::sleep(t);
                 }
+                if let Some(l) = t.links.first()
+                    && escaped(l.body, l.pose)
+                {
+                    left.store(true, core::sync::atomic::Ordering::Relaxed);
+                }
                 let kept = !m.frozen() && m.force == kn_math::DVec3::ZERO && m.torque == kn_math::DVec3::ZERO;
-                (kn_articulation::speed(t), kept)
+                (if speeds_wanted { kn_articulation::speed(t) } else { (None, false) }, kept)
             })
             .unzip_into_vecs(&mut speeds, &mut keep);
         let lone = &mut self.lone;
         lone.resident = keep.iter().all(|&k| k);
         lone.speeds = speeds;
         lone.kept.clone_from(&lone.trees);
+        left.into_inner()
     }
 
     /// Keeps the constraints' impulses with the contact points for the next step, each point reading its own.

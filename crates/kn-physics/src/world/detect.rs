@@ -14,7 +14,7 @@ impl World {
         let mut broad = core::mem::take(&mut self.broad);
         let mut now = core::mem::take(&mut self.now);
         let world: &Self = self;
-        let dt = world.settings.step.value();
+        let dt = world.span();
         phase("broad.bounds", || broad.refresh(&mut now, &world.bodies, world.moves, dt, |b| world.now_of(b)));
         self.now = now;
         let mut pairs = broad.pairs(&self.now, &self.jointed, &self.ignored, &self.groups);
@@ -40,9 +40,44 @@ impl World {
         Some((tree, link))
     }
 
+    /// The time contacts are found for: `detect_steps` steps.
+    fn span(&self) -> f64 {
+        self.settings.step.value() * f64::from(u32::try_from(self.settings.detect_steps.max(1)).unwrap_or(1))
+    }
+
+    /// Reads every body for a step that finds no contacts (`World::now`), and whether any awake body has left the
+    /// bounds it was given when they were last found (`kn-contact`, `Broad::track`).
+    pub(crate) fn escaped(&mut self) -> bool {
+        let mut now = core::mem::take(&mut self.now);
+        let world: &Self = self;
+        let out = world.broad.track(&mut now, &world.bodies, world.moves, |b| world.now_of(b));
+        self.now = now;
+        out
+    }
+
+    /// Whether any body of a tree the general solver stepped (by the last packing) has left the bounds its contacts were
+    /// found for. The packed bodies are looked at as they are written back (`lone_finish`).
+    pub(crate) fn general_escaped(&self) -> bool {
+        self.lone.general_trees.iter().filter_map(|&t| self.trees.get(t)).any(|t| {
+            t.links.iter().any(|l| {
+                let mut out = false;
+                let mut look = |b: usize| {
+                    out |= self.bodies.get(b).is_none_or(|e| self.broad.escaped(b, e, self.pose_of(b)));
+                };
+                if l.riders.is_empty() {
+                    look(l.body);
+                }
+                for r in &l.riders {
+                    look(r.body);
+                }
+                out
+            })
+        })
+    }
+
     /// Contact points for every candidate pair, warm-started from last step's points with the same features.
     pub(crate) fn narrow_phase(&mut self, pairs: &[(usize, usize)]) {
-        let dt = self.settings.step.value();
+        let dt = self.span();
         kn_contact::narrow_phase(&mut self.contacts, &mut self.spare_contacts, pairs, &self.now, &self.bodies, dt);
     }
 }

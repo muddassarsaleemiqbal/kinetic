@@ -123,6 +123,12 @@ impl World {
             slept: Vec::new(),
             composites: true,
             unmerged: Vec::new(),
+            has_riders: false,
+            since_detect: 0,
+            escape_pending: false,
+            since_sleep: 0.0,
+            planned: None,
+            edits: 0,
         }
     }
 
@@ -142,6 +148,7 @@ impl World {
         crate::limits::check_body(desc)?;
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
+        self.edits += 1;
         let id = self.bodies.len();
         let place = match desc.kind {
             BodyKind::Static => {
@@ -177,6 +184,7 @@ impl World {
     pub fn add_joint(&mut self, parent: BodyId, child: BodyId, desc: &JointDesc) -> Result<JointId, JointError> {
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
+        self.edits += 1;
         self.join(parent.0, child.0, desc).map(JointId)
     }
 
@@ -188,6 +196,7 @@ impl World {
     pub fn add_coupling(&mut self, desc: &CouplingDesc) -> Result<CouplingId, JointError> {
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
+        self.edits += 1;
         self.couple(desc).map(CouplingId)
     }
 
@@ -199,6 +208,7 @@ impl World {
             self.ignored.insert(at, pair);
         }
         self.contacts.retain(|a, b| (a, b) != pair);
+        self.edits += 1;
     }
 
     /// Puts a body in a collision group: bodies in the same group (other than 0, no group) never touch each other.
@@ -214,6 +224,7 @@ impl World {
         if let Some(g) = self.groups.get_mut(body.0) {
             *g = group;
         }
+        self.edits += 1;
         if group != 0 {
             let groups = &self.groups;
             let same = |a: usize, b: usize| groups.get(a).zip(groups.get(b)).is_some_and(|(x, y)| x == y);
