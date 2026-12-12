@@ -68,7 +68,8 @@ impl Part<'_> {
             let impulse = error / k;
             for (ji, tree, link, gaps, rate, r) in responses {
                 let reach = h * (rate + r * impulse);
-                for (upper, c) in [(false, gaps[0]), (true, gaps[1])] {
+                let [lower, upper_gap] = gaps;
+                for (upper, c) in [(false, lower), (true, upper_gap)] {
                     if c < reach && has.binary_search(&(ji, upper)).is_err() {
                         let lambda = self.joints.get(ji).and_then(|j| j.lambda.get(3 + usize::from(upper)).copied());
                         added.push(stop_row(ji, (tree, link), upper, c, lambda.unwrap_or(0.0)));

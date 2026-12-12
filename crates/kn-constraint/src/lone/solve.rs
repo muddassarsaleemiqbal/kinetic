@@ -375,7 +375,8 @@ fn active_rows<const N: usize>(
     for ((((slot, q), &on), &s), r) in out.iter_mut().zip(points).zip(has).zip(separations).zip(normals).take(used) {
         let (bias_v, _, _) = speculative(s, h, false, soft);
         let closing = Wide::ZERO.gt(e.row_velocity(r) + bias_v);
-        *slot = on.and(q.lambda[0].gt(Wide::ZERO).or(closing));
+        let [load, ..] = q.lambda;
+        *slot = on.and(load.gt(Wide::ZERO).or(closing));
     }
     out
 }
@@ -394,12 +395,12 @@ fn projected<const N: usize>(
 ) -> Wide {
     let mut most = Wide::ZERO;
     for (((q, &on), &s), r) in points.iter().zip(has).zip(separations).zip(normals).take(used) {
-        let live = on.and(q.mass[0].ne(Wide::ZERO));
+        let ([mass, ..], [lambda, ..]) = (q.mass, q.lambda);
+        let live = on.and(mass.ne(Wide::ZERO));
         let (bias_v, mass_scale, impulse_scale) = speculative(s, h, false, soft);
-        let lambda = q.lambda[0];
-        let d = -q.mass[0] * mass_scale * (e.row_velocity(r) + bias_v) - impulse_scale * lambda;
+        let d = -mass * mass_scale * (e.row_velocity(r) + bias_v) - impulse_scale * lambda;
         let off = lambda - (lambda + d).max(Wide::ZERO);
-        let speed = off.max(-off).over(Wide::select(live, q.mass[0], Wide::splat(1.0)));
+        let speed = off.max(-off).over(Wide::select(live, mass, Wide::splat(1.0)));
         most = most.max(Wide::select(live, speed, Wide::ZERO));
     }
     most

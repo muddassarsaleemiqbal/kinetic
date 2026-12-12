@@ -104,7 +104,8 @@ impl<const N: usize> Patch<N> {
     ) -> WVec {
         let mut m = WVec::ZERO;
         for ((q, &on), &(d1, d2)) in points.iter().zip(has).zip(offsets).take(used) {
-            let n = Wide::select(on, q.lambda[0].max(Wide::ZERO), Wide::ZERO) * inv_spread;
+            let [normal, ..] = q.lambda;
+            let n = Wide::select(on, normal.max(Wide::ZERO), Wide::ZERO) * inv_spread;
             let (r, c) = side(q);
             let d = r - c;
             // `d × (0, −d₂, d₁)`, in the frame's axes (the normal first).
@@ -176,7 +177,8 @@ pub(super) fn friction<const N: usize>(
     // is no row: its block decouples, its answer zero).
     let (r1, r2) = rows(&p.ca, &p.cb, inv_inertia);
     let (k11, k12, k22) = block(e, &r1, &r2);
-    let (ka, kb) = (inv_inertia[0].mul(p.ma), inv_inertia[1].mul(p.mb));
+    let [ia, ib] = inv_inertia;
+    let (ka, kb) = (ia.mul(p.ma), ib.mul(p.mb));
     let k33 = Wide::select(twisting, p.ma.dot(ka) + p.mb.dot(kb), one);
     let k13 = Wide::select(twisting, r1.a.dot(&ka) + r1.b.dot(&kb), zero);
     let k23 = Wide::select(twisting, r2.a.dot(&ka) + r2.b.dot(&kb), zero);

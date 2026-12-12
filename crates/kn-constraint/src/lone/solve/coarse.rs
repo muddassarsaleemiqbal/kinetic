@@ -227,14 +227,16 @@ impl<const N: usize> Coarse<N> {
         for (q, &di) in points.iter().zip(&d).take(used) {
             let pulls = zero.gt(di);
             bounded = bounded.or(pulls);
-            alpha = least(alpha, Wide::select(pulls, q.lambda[0].max(zero).over(Wide::select(pulls, -di, one)), alpha));
+            let [load, ..] = q.lambda;
+            alpha = least(alpha, Wide::select(pulls, load.max(zero).over(Wide::select(pulls, -di, one)), alpha));
         }
         let take = descends.and(bounded.or(curvature.gt(zero)));
         let alpha = Wide::select(take, alpha, zero);
         for ((q, n), &di) in points.iter_mut().zip(normals).zip(&d).take(used) {
-            let new = (q.lambda[0] + alpha * di).max(zero);
-            e.push(n, new - q.lambda[0]);
-            q.lambda[0] = new;
+            let [load, t1, t2] = q.lambda;
+            let new = (load + alpha * di).max(zero);
+            e.push(n, new - load);
+            q.lambda = [new, t1, t2];
         }
     }
 

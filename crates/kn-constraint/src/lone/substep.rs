@@ -359,8 +359,8 @@ impl Scene<'_> {
                     }
                     let mut total = Sv::ZERO;
                     for q in c.points.iter().take(count) {
-                        let lam = q.lambda.map(|w| w.lane(lane));
-                        let j = world(DVec3::new(lam[0], lam[1], lam[2])) * sign;
+                        let [l0, l1, l2] = q.lambda.map(|w| w.lane(lane));
+                        let j = world(DVec3::new(l0, l1, l2)) * sign;
                         let arm =
                             if b_side { q.rb } else { q.ra }.lanes().get(lane).copied().map_or(DVec3::ZERO, world);
                         total += Sv::new(arm.cross(j), j);
