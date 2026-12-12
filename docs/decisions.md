@@ -3394,3 +3394,127 @@ fuzzed piles) took most of the round with the A gap. Not reached: **free composi
    from Ω's cross-link blocks (#73); the planar loops' dependent rows (cylinder eyes on spherical bearings, as real ones
    often are, would drop two rows a pin).
 4. **I's controls and networks (#59, #66), and #78 for A's networks (1.1 ms a frame).**
+
+## 32. Core stress gate, round 16: the coarse step made monotone (#85), the round 15 review's ten findings, cylinders on a cross and a ball, free composites in the packed solver, typed stamps (2026-12-12)
+
+**Order of work.** #85 first, since the round 15 review (`kinetic-research/review-round15.md`: six bugs, three risks,
+a nit) arrived beside it and several of its findings shared #85's root cause. Then the parent's decision below, free
+composites (#84), typed stamps (#78), and the remeasure. Every finding was confirmed by a failing test before its fix.
+Builds and tests ran at one job and one thread, each heavy step started under a one-minute load of 6.
+
+### The parent's decision (recorded under the owner's delegation)
+
+**Hydraulic cylinder eyes swing as real ones do on spherical plain bearings** (ISO 6982 rod eyes, ISO 12240-1), so a
+cylinder pins no plane and adds no redundant rows to a parallel linkage; the rod's turn about its own axis must still
+be held physically. Built (94198dd): each pinned cylinder and strut of scene A has a **ball at its rod eye** and at its
+base eye **a cross** (a cardan: hinged to the base about the old pin, to the barrel across its axis). With balls at both
+eyes, barrel and rod were free to turn together about their line, held by nothing the scene models, and drifted to 0.08
+rad/s in 10 s. A real cylinder's hoses hold that turn; the cross is the part that holds it here. A planar loop now closes
+with three rows, none dependent, where two hinges closed it with five, three of them dependent. The drift itself is a
+core fault, filed as #86: a round body in a closed loop gains spin about its own axis, 2.4e-5 rad/s in a minimal
+steering rig, though alone on a ball joint it keeps none to 1e-9.
+
+### #85: the coarse step (4763353)
+
+Traced in seed 301553, where a 10 t block lands on a 0.14 kg box: the packed solver's coarse step (`lone/solve/
+coarse.rs`) solved a patch's normal rows as equalities on its three rigid modes, then clamped each point at zero. Two
+points 6 µm apart make one tilt mode cost nearly nothing, so the step put +37 N·s on one point and −37 on its twin, and
+the clamp kept the 37: the box left at 30 km/s. The step is now **monotone**: it goes along `C x` only as far as the
+energy's own minimiser on that line, `α* = −xᵀCᵀr / xᵀ(CᵀKC)x`, and no further than keeps every impulse ≥ 0 (Mandel,
+*Appl. Math. Optim.* 11, 1984; Kornhuber, *Numer. Math.* 69, 1994). That alone made all six fuzzed pile seeds hold,
+with the round 15 guard or without it. Measured: the step stays in the relaxing pass too, because without it a
+rolling wheel leans past its test and H takes 1.18 ms a step against 1.02.
+
+### The round 15 review, each confirmed with a failing test and fixed
+
+1. **A frictionless lane pushed points that part** (4763353): the clamped coarse step, as above; on the review's lane
+   it pushed (3, 3, 0). Tested.
+2. **The sticking patch pushed points with no slip** (a352e3d): its twist row was the normal alone. Its angular axis
+   on each side is now the spread's own moment, `Σ nᵢ (rᵢ − c) × (n × dᵢ) / S`, so the 3 × 3 block is the spread's
+   Galerkin `Bᵀ A B`. On the review's fixture it had pushed ∓4 N·s, adding 0.51 J. Tested.
+3. **A force's reach went stale under a later mass edit** (968e661): a push now keeps its body, point and force, and its
+   reach is found when read. The review's 1 kg on a 5 mm ball is past the densest real material, so the test uses a
+   steel ball set to a tenth of its mass (785 kg/m³); before the fix it passed through the fixed ball.
+4. **The undo-guard rejected a converging sweep** (4763353, 62187d7): removed, since its cause was the coarse step. The
+   review's two-point lane now reaches the direct 2 × 2 solve; with the guard it stopped with 1.5 m/s still closing.
+5. **A coupling turned a joint through a stop that had no row** (80a0a2c): the joints of an island's couplings keep
+   their stop rows, as speculative inequalities. Tested with the stop just outside and just inside the 0.1 rad margin.
+6. **The Schur reduction changed a coupling's reported torque by 50 %** (e49ec08): a block whose Schur complement has a
+   null direction reaching into its equality rows (`W δ ≠ 0`) is solved whole. Rows dependent among the other rows
+   alone (a slider's stops and its seal friction) keep the reduction. Both are tested against the whole block. In
+   scene A, one block a step is now solved whole.
+7. **Four-point pruning lost support** (1cf0223): a manifold keeps its support hull's vertices up to eight, dropping
+   past eight the vertex whose triangle is smallest (a 16-gon keeps 90 % of its area). parry's unknown-feature witness
+   is kept only outside the clipped hull. Scene H's hash is unchanged.
+8. **The pile seeds were ignored** (4763353): each is its own enabled test, run on one thread and many.
+9. **The brake test dropped the turned rig's deceleration** (859688f): each rig now meets the statics, and the two
+   agree at every step.
+10. **Fixed-array indexing** (4763353, a352e3d): destructured.
+
+### Free composites in the packed solver (#84; 466d8ac)
+
+A single free link with riders is one rigid body. The packed solver now steps it whole: its riders' loads are taken to
+its centre of mass, its contacts' anchors are brought from each rider's frame, and every rider's bounds are checked.
+It is marked `Tree::rigid`, so the general solver's rows on a shared one see its inverse inertia, as for a lone body.
+(Demoting composites that touch the general solver instead cascaded through G's whole pile.) Its welds' readout reads
+the link as the general solver leaves it, from the substep's change in velocity and each rider's contact impulses.
+Tests: two welded pairs of G's bars lying on each other fall asleep within 4 s and report zero velocity (before:
+awake at 10 mm/s and 0.09 rad/s); a resting composite's weld reads its statics to 1 %. Scene G, profiled: the general
+solver's sweeps fell from 2.55 to 0.18 ms a step, the steady step from 8.0 to 5.2 ms. **Still open:** G's pile does
+not sleep. Its deep jumble of bars creeps at 1–2 cm/s, because the relaxing pass makes one outer pass over the
+constraints; it leaves 7,945 constraints at their sweep cap at ×1.
+
+### Typed stamps (#78; 0ea28dd)
+
+The component's Newton stamp dispatches on an element's terminal count (1, 2, 3, 4 or 6) to a stack-array stamp, with
+the same evaluation, sums and order. No element opts in, unlike spike N. The results are the same to the bit (scene E's
+hash 1bae9b40c0288364, scene A's f7df3b7a60cc6f94, either way). Scene A's networks fell from 1.08–1.10 to 1.01–1.02 ms
+a frame.
+
+### Not taken, and why
+
+- **#73 for scene A:** after the eyes change, A has 238 joint rows a step in 12 blocks, with 2–3 rows per link pair.
+  Per-pair Ω products would cost more than the column responses do now (blk.matrix 0.20 ms a step). A's remaining
+  block cost is exact whole-tree work: a projection's impulse anywhere moves the free chassis, which changes every
+  rate. The lever left is lazy forward kinematics between blocks.
+- **#83 (drives in the path check):** the hole is ½ (f/D) h², `D` the joint's articulated inertia. A's cylinders reach
+  about 20 m/s², which gives 0.17 mm a step against the 10 mm margin. The bound is designed (each driven joint's
+  `|f| h D⁻¹`, carried down its subtree) but not built.
+- **#59 and #66** (scene I) were not reached.
+
+### Results
+
+`stress <scene> <k> 120 60` at 0ea28dd, one scene and scale a process under `/usr/bin/time -l`, ten threads, each
+started under a one-minute load of 6 (3.8 to 6.0). G runs 360 frames and I 240; runs are capped at 60 s. Idle-bench
+wall time.
+
+| Scene | Budget | Round 15, ×1 | Round 16, ×1 | ×2 | ×4 | ×8 | Peak RSS ×1 / ×8 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 2 ms (worst 4) | 5.75; physics 4.60, networks 1.14 | **5.53** (worst 6.5); physics 4.49, networks 1.02 | 8.33 | 14.1 | 28.5 | 21 / 51 MB |
+| A-monster (frame) | 5 ms (worst 10) | 30.2 | **29.2** (worst 47.2) | | | | 74 MB |
+| B fleet (frame) | 6 ms | 45.8 | **46.9** (worst 63.6) | | | | 401 MB |
+| B pickups (frame) | 6 ms | 84.0 | **102.6** (worst 156); 5,437 unsettled | | | | 400 MB |
+| C harness (network step) | 0.5 ms | 0.394 | **0.386** | 0.661 | 1.29 | 2.39 | 22 / 111 MB |
+| D grid (network step) | 1 ms | 0.870 | **0.931** | 1.64 | 2.93 | 5.95 | 80 / 357 MB |
+| E hydraulics (network step) | 0.3 ms | 0.254 | **0.248** | 0.326 | 0.482 | 0.775 | 8 / 30 MB |
+| F everything (frame) | 8 ms | 56.7 | **55.6** (worst 60.6) | | | | 409 MB |
+| G collapse (frame) | 6 ms, no frame over 33 | 26.1 (worst 62.1) | **20.3** (worst 53.1); 765 broken; 7,945 unsettled | 34.8 | 59.3 | 102.6 | 226 / 815 MB |
+| H pile (240 Hz step; frame) | 4 ms | 0.973; 3.89 a frame | **1.058; 4.23 a frame** (step worst 10.2) | 2.12 | 4.18 | 8.39 | 254 MB / 1.44 GB |
+| I vehicle (frame) | 8 ms | 34.6 | **33.2** (worst 37.2) | 61.1 | 127.0 | 283.9 | 253 / 691 MB |
+
+- No run had a fault, a failed, unconverged or short-stepped solve, a singular part or a refused input. Unsettled
+  contacts: H 0 (round 15: 2,500, nearly all the guard's), G 7,945, B pickups 5,437.
+- **Met at ×1:** C, D, E. H's step is 1.06 ms against its 4 ms budget, but 4.23 ms a frame (round 15 reported 3.89 a
+  frame as met): the relaxing pass now settles constraints the guard used to stop. **Improved:** G (22 % faster), A,
+  A-monster, I and F. **Worse:** B pickups (84 → 103 ms, 5,437 unsettled), whose cause is not yet traced.
+- **Determinism:** every scene's 1-thread and 10-thread hashes agree, at every scale.
+- **Fuzz,** 3 min from seed 300000: **piles 0 of 405** (round 15: 3 of 448), circuits 0, coupled 1 (#72), chains 336 of
+  405 (#43, unchanged in kind).
+
+### Next levers, by size
+
+1. **B pickups' regression and G's pile:** trace the 5,437 unsettled constraints in B pickups. For G, the relaxing
+   pass needs outer convergence across constraints in a deep pile.
+2. **#86:** the spin a closed loop gives a round body (its rig is in the issue).
+3. **A's whole-tree passes:** lazy forward kinematics between blocks, and a cheaper weld readout (0.077 ms a step).
+4. **#83's bound, #59, #66, spike A-1000's hinge and slider kernels (#78).**
