@@ -7,8 +7,9 @@
 //! stop it, `K⁻¹ v` of the 3 × 3 block of those three rows (cross terms included), spread on the points in proportion
 //! to their normal loads, `t_i = λ_n,i (F / Σλ_n + τ (n × d_i) / Σ λ_n,j |d_j|²)`, `d_i` each point's offset from
 //! the centre of pressure; that spread reads back exactly as `F` and `τ` (the centre being the loads' mean), and is the
-//! least `Σ |t_i|² / λ_n,i` that does. It is taken when every point's share is within its own disk,
-//! `|F / Σλ_n + τ (n × d_i) / Σ λ_n,j |d_j|²| ≤ μ`: the patch then sticks, each point within Coulomb's law.
+//! least `Σ |t_i|² / λ_n,i` that does. That correction is added to each point's old impulse (a correction on the
+//! spread's three columns, which leaves the rest of the old impulses as they were), and taken when every point stays
+//! within its own disk, `|t_i| ≤ μ λ_n,i`: the patch then sticks, each point within Coulomb's law.
 //!
 //! Where it is not, the patch slides, and each point is solved on its own disk against the others' last impulses, its
 //! two rows' 2 × 2 block exact (`disk_block`). The relaxing and biased passes sweep a constraint until its velocity
@@ -156,14 +157,10 @@ pub(super) fn friction<const N: usize>(
     let twisting = p.spread.gt(zero);
     let inv_load = Wide::select(loaded, one.over(p.load), zero);
     let inv_spread = Wide::select(twisting, one.over(p.spread), zero);
-    // The old force and twist about the centre of pressure, and the drifts' best fit there (load-weighted).
-    let (mut f1, mut f2, mut tau, mut g1, mut g2) = (zero, zero, zero, zero, zero);
-    for ((q, &on), &(d1, d2)) in points.iter().zip(has).zip(&p.offsets).take(used) {
-        let (l1, l2) = (Wide::select(on, q.lambda[1], zero), Wide::select(on, q.lambda[2], zero));
+    // The drifts' best fit at the centre of pressure (load-weighted).
+    let (mut g1, mut g2) = (zero, zero);
+    for (q, &on) in points.iter().zip(has).take(used) {
         let n = Wide::select(on, q.lambda[0].max(zero), zero);
-        f1 = f1 + l1;
-        f2 = f2 + l2;
-        tau = tau + d1 * l2 - d2 * l1;
         g1 = g1 + q.drift[1] * n;
         g2 = g2 + q.drift[2] * n;
     }
@@ -194,15 +191,21 @@ pub(super) fn friction<const N: usize>(
     let x1 = (c11 * v1 + c12 * v2 + c13 * v3) * inv_det;
     let x2 = (c12 * v1 + c22 * v2 + c23 * v3) * inv_det;
     let x3 = (c13 * v1 + c23 * v2 + c33 * v3) * inv_det;
-    let (s1, s2) = (f1 - x1, f2 - x2);
-    let st = Wide::select(twisting, tau - x3, zero);
-    // Each point's share per unit load, and whether every one is within its disk.
-    let share = |d1: Wide, d2: Wide| (s1 * inv_load - st * d2 * inv_spread, s2 * inv_load + st * d1 * inv_spread);
+    // The correction is the spread of `−x` added to each point's old impulse: a correction on the spread's three
+    // columns alone, as the coarse step is on the normals'. Replacing the old impulses by the spread of their own
+    // force and twist less `x` took back whatever of them the spread cannot hold (old impulses standing apart along
+    // the normal carry a moment about the friction plane's axes), a push at zero slip (the round 16 review, finding 7).
+    let x3 = Wide::select(twisting, x3, zero);
+    let correction =
+        |d1: Wide, d2: Wide| (-(x1 * inv_load - x3 * d2 * inv_spread), -(x2 * inv_load + x3 * d1 * inv_spread));
+    // Whether every point stays within its disk with it.
     let mu2 = friction * friction * Wide::splat(1.0 + AT_LIMIT);
     let mut within = solvable;
-    for (&on, &(d1, d2)) in has.iter().zip(&p.offsets).take(used) {
-        let (a1, a2) = share(d1, d2);
-        within = within.and(Wide::select(on, a1 * a1 + a2 * a2, zero).gt(mu2).not());
+    for ((q, &on), &(d1, d2)) in points.iter().zip(has).zip(&p.offsets).take(used) {
+        let n = q.lambda[0].max(zero);
+        let (a1, a2) = correction(d1, d2);
+        let (t1, t2) = (q.lambda[1] + n * a1, q.lambda[2] + n * a2);
+        within = within.and(Wide::select(on, t1 * t1 + t2 * t2, zero).gt(mu2 * n * n).not());
     }
     // Unloaded lanes hold no friction; sticking lanes take the spread; the rest slide point by point.
     let slides = loaded.and(within.not());
@@ -212,8 +215,8 @@ pub(super) fn friction<const N: usize>(
     {
         let n = q.lambda[0].max(zero);
         let (old1, old2) = (q.lambda[1], q.lambda[2]);
-        let (a1, a2) = share(d1, d2);
-        let (stick1, stick2) = (Wide::select(within, n * a1, zero), Wide::select(within, n * a2, zero));
+        let (a1, a2) = correction(d1, d2);
+        let (stick1, stick2) = (Wide::select(within, old1 + n * a1, zero), Wide::select(within, old2 + n * a2, zero));
         // Sliding: this point alone on its disk, from the velocity the points before it left.
         let (mut new1, mut new2) = (stick1, stick2);
         if slides.and(on).any() {
