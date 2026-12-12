@@ -450,7 +450,8 @@ fn a_ball_eyed_cylinder_in_a_closed_loop_keeps_no_spin() {
         let anchor = Shape::cuboid(DVec3::splat(0.04));
         let anchor = w.add_body(&BodyDesc::fixed(anchor, Material::STEEL, Pose::at(base - axis * 0.03))).unwrap();
         let barrel = Shape::Cylinder { half_length: Meters::new(0.25), radius: Meters::new(0.04) };
-        let barrel = w.add_body(&BodyDesc::dynamic(barrel, Material::STEEL, Pose::new(base + axis * 0.25, turn))).unwrap();
+        let barrel =
+            w.add_body(&BodyDesc::dynamic(barrel, Material::STEEL, Pose::new(base + axis * 0.25, turn))).unwrap();
         let rod = Shape::Cylinder { half_length: Meters::new(0.25), radius: Meters::new(0.02) };
         let rod = w.add_body(&BodyDesc::dynamic(rod, Material::STEEL, Pose::new(tip - axis * 0.25, turn))).unwrap();
         for b in [post, lever, anchor, barrel, rod] {
