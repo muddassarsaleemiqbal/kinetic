@@ -38,24 +38,22 @@ static START: OnceLock<fn(usize, usize)> = OnceLock::new();
 
 /// Sets what each thread of the pools a step may be handed to ([`run`]: half the threads, or all of them for a caller
 /// in a pool of its own) runs as it starts, given its index and its pool's size, as the global pool's start handler
-/// does for its threads. Returns `false`, and changes nothing, once a handler is set or a pool is made.
+/// does for its threads. Returns `false`, and changes nothing, once a handler is set or a pool is made: the first
+/// pool made sets the handler to none, so the two cannot race (the round 18 review, nit 4: a pool made on another
+/// thread between the check and the set missed the handler).
 pub fn set_thread_start(handler: fn(usize, usize)) -> bool {
-    HALF.get().is_none() && FULL.get().is_none() && START.set(handler).is_ok()
+    START.set(handler).is_ok()
 }
+
+/// A start handler that does nothing.
+fn no_start(_: usize, _: usize) {}
 
 /// A pool of `threads` threads, if that is more than one and it could be made.
 fn pool(threads: usize) -> Option<rayon::ThreadPool> {
+    let start = *START.get_or_init(|| no_start);
     (threads > 1)
         .then(|| {
-            rayon::ThreadPoolBuilder::new()
-                .num_threads(threads)
-                .start_handler(move |i| {
-                    if let Some(start) = START.get() {
-                        start(i, threads);
-                    }
-                })
-                .build()
-                .ok()
+            rayon::ThreadPoolBuilder::new().num_threads(threads).start_handler(move |i| start(i, threads)).build().ok()
         })
         .flatten()
 }

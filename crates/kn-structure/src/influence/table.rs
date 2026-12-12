@@ -51,6 +51,8 @@ pub struct Influence {
     reference: Coefficients,
     /// The breaks applied so far, in order.
     pub(super) cuts: Vec<Cut>,
+    /// The fingerprint of the frame it was built on ([`Frame::fingerprint`]).
+    pub(super) frame: u64,
 }
 
 /// A unit of component `k` (0 to 2 force, 3 to 5 moment).
@@ -121,6 +123,7 @@ impl Influence {
             tiles: Vec::new(),
             reference: Coefficients::default(),
             cuts: Vec::new(),
+            frame: frame.fingerprint(),
         };
         table.reference = table.coefficients(reference, DVec3::ZERO).ok_or(InfluenceError::Reference)?;
         table.index();

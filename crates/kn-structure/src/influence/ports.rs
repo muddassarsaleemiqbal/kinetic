@@ -44,8 +44,10 @@ pub(super) struct Port {
 
 impl Port {
     /// The port at `at` on `frame`, or `None` if it stands on a node. A load acts at it from within half the
-    /// nearest node's distance: nearer the port than any node, so no two ports share a load and a joint's drift,
-    /// micrometres, is far inside.
+    /// nearest node's distance: nearer the port than any node, and a joint's drift, micrometres, is far inside. Two
+    /// ports share no load while each one's reach is under half their distance apart; where a re-split has taken the
+    /// nodes near two close ports away, their reaches can overlap, and the first port listed takes a load in both
+    /// (the round 18 review, nit 1). The statics are the same either way.
     pub(super) fn new(frame: &Frame, at: DVec3) -> Option<Self> {
         let reach = 0.5 * (frame.node_at(frame.nearest(at)) - at).length();
         (reach > 0.0).then_some(Self { at, reach })

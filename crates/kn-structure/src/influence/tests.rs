@@ -306,6 +306,20 @@ fn connected_breaks_match_a_fresh_frame() {
     assert_eq!(t.cut(&frame, 40), Err(CutError::Beam));
 }
 
+/// The round 18 review, nit 2: a break is refused against a frame other than the one the table was built on (a
+/// node moved), and the table is left as it was.
+#[test]
+fn a_break_against_another_frame_is_refused() {
+    let (nodes, beams) = plate();
+    let frame = Frame::new(nodes.clone(), &beams).unwrap();
+    let mut t = table(&frame);
+    let mut moved = nodes;
+    moved[3].at.x += 1e-6;
+    let other = Frame::new(moved, &beams).unwrap();
+    assert_eq!(t.cut(&other, 0), Err(super::CutError::Frame));
+    assert!(t.cut(&frame, 0).is_ok());
+}
+
 /// A weld that alone joins two halves cannot be broken in the table: the frame must be rebuilt.
 #[test]
 fn a_break_that_parts_the_frame_is_refused() {

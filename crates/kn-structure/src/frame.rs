@@ -321,6 +321,27 @@ impl Frame {
         self.elements.get(i).map(|e| Beam { a: e.a, b: e.b, member: e.member })
     }
 
+    /// A fingerprint of the frame's shape: its nodes' places and its beams' ends and sections, FNV-1a over their
+    /// bits. A table keeps its frame's, so a break is refused against another frame (`Influence::cut`).
+    #[must_use]
+    pub fn fingerprint(&self) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut eat = |v: u64| {
+            for byte in v.to_le_bytes() {
+                h = (h ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+            }
+        };
+        for n in &self.nodes {
+            n.at.to_array().into_iter().for_each(|c| eat(c.to_bits()));
+        }
+        for e in &self.elements {
+            eat(u64::try_from(e.a).unwrap_or(u64::MAX));
+            eat(u64::try_from(e.b).unwrap_or(u64::MAX));
+            eat(e.member.section.area().value().to_bits());
+        }
+        h
+    }
+
     /// The number of unknowns stored in the factorisation, for its memory.
     #[must_use]
     pub fn stored(&self) -> usize {

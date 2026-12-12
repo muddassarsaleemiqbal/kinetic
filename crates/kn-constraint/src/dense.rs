@@ -101,9 +101,11 @@ impl Factor {
         let mut col = vec![0.0; n];
         for j in 0..n {
             // The remaining row whose pivot is the largest share of its reference (the first of equals), each share
-            // found once (spike `blocks`: the same choice as finding the best's again at every comparison).
-            let (mut best, mut high) = (j, f64::NEG_INFINITY);
-            for k in j..n {
+            // found once (spike `blocks`: the same choice as finding the best's again at every comparison). Row `j`'s
+            // own share starts the search, as it did then: a NaN share is never passed, and never replaces it (the
+            // round 18 review, nit 3: started from −∞, a NaN at `j` gave way to the next finite share).
+            let (mut best, mut high) = (j, share(&s, &order, j));
+            for k in j + 1..n {
                 let score = share(&s, &order, k);
                 if score > high {
                     (best, high) = (k, score);
@@ -310,3 +312,6 @@ fn null_basis(m: &[f64], d: &[f64], n: usize) -> Vec<Vec<f64>> {
     }
     basis
 }
+
+#[cfg(test)]
+mod tests;

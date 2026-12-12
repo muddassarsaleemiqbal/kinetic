@@ -33,6 +33,8 @@ pub enum CutError {
     Singular,
     /// [`MAX_CUTS`] breaks are applied already: rebuild the frame.
     Full,
+    /// The frame given is not the one the table was built on (its [`Frame::fingerprint`] differs).
+    Frame,
 }
 
 /// One applied break: its beam, `(I − H_d)⁻¹`, and every beam's response to its six releases.
@@ -88,6 +90,10 @@ impl Influence {
     ///
     /// See [`CutError`]; on an error the table is unchanged.
     pub fn cut(&mut self, frame: &Frame, beam: usize) -> Result<(), CutError> {
+        // Its loads would be another frame's, silently (the round 18 review, nit 2).
+        if frame.fingerprint() != self.frame {
+            return Err(CutError::Frame);
+        }
         if self.cuts.len() >= MAX_CUTS {
             return Err(CutError::Full);
         }
