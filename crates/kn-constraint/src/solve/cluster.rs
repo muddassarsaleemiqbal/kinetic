@@ -105,6 +105,15 @@ impl Part<'_> {
             Some((tree, link, _)) => {
                 if cl.is_none() {
                     *cl = Some(self.begin_cluster(tree, link));
+                    // The new cluster's read can be the chain's up move past `link` itself (a full cluster at `link`
+                    // ended by `link`'s own row), leaving `link` holding the impulses deferred below it, which a member
+                    // read through the pending sums lacks (`Part::fits`); the chain is committed and the cluster
+                    // begun again from a fresh read (the round 19 review, finding 7).
+                    if cl.as_ref().is_some_and(|c| c.handle != link && self.holds_deferred(tree, link)) {
+                        *cl = None;
+                        self.chain_commit();
+                        *cl = Some(self.begin_cluster(tree, link));
+                    }
                 }
                 let c = cl.as_mut()?;
                 self.member(c, link)
