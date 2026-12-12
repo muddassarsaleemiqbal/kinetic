@@ -91,3 +91,80 @@ fn a_coupling_does_not_drive_another_joint_past_its_stop() {
         }
     }
 }
+
+/// The two-coupling rig of [`two_couplings_do_not_drive_a_joint_past_its_stop`]: carriage A (1 kg) on a post, its
+/// upper stop at `stop`; riders B and C (1 kg each) on A; D and E (4 kg each) on posts of their own, moving at `-v`,
+/// B's travel geared 1:1 to D's and C's to E's (`both`; else only B's). Returns the world and A's slider.
+fn two_coupled(stop: f64, v: f64, both: bool) -> (World, crate::JointId) {
+    use crate::CouplingDesc;
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let ice = |kg: f64| Material {
+        density: kn_units::KilogramsPerCubicMeter::new(kg / 1e-3),
+        friction: 0.0,
+        ..Material::STEEL
+    };
+    let post = |w: &mut World, at: DVec3| {
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(at))).unwrap()
+    };
+    let cart = |w: &mut World, at: DVec3, kg: f64, v: f64| {
+        let mut d = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.1)), ice(kg), Pose::at(at));
+        d.velocity = DVec3::X * v;
+        w.add_body(&d).unwrap()
+    };
+    let slide = |w: &mut World, a, b, at: DVec3, limits: Option<[Meters; 2]>| {
+        let d = super::joint_here(w, JointKind::Slider { limits }, a, b, at, DVec3::X);
+        w.add_joint(a, b, &d).unwrap()
+    };
+    let y = 2.0;
+    let (p, q, r) = (
+        post(&mut w, DVec3::new(0.0, y, 0.0)),
+        post(&mut w, DVec3::new(0.0, y, 3.0)),
+        post(&mut w, DVec3::new(0.0, y, 4.0)),
+    );
+    let a = cart(&mut w, DVec3::new(0.0, y, 0.5), 1.0, 0.0);
+    let b = cart(&mut w, DVec3::new(0.0, y, 1.0), 1.0, 0.0);
+    let c = cart(&mut w, DVec3::new(0.0, y, 1.5), 1.0, 0.0);
+    let d = cart(&mut w, DVec3::new(0.0, y, 3.5), 4.0, -v);
+    let e = cart(&mut w, DVec3::new(0.0, y, 4.5), 4.0, if both { -v } else { 0.0 });
+    for body in [p, q, r, a, b, c, d, e] {
+        w.set_group(body, 1);
+    }
+    let ja = slide(&mut w, p, a, DVec3::new(0.0, y, 0.25), Some([Meters::new(-1.0), Meters::new(stop)]));
+    let jb = slide(&mut w, a, b, DVec3::new(0.0, y, 0.75), None);
+    let jc = slide(&mut w, a, c, DVec3::new(0.0, y, 1.25), None);
+    let jd = slide(&mut w, q, d, DVec3::new(0.0, y, 3.25), None);
+    let je = slide(&mut w, r, e, DVec3::new(0.0, y, 4.25), None);
+    w.add_coupling(&CouplingDesc { terms: vec![(jb, 1.0), (jd, -1.0)] }).unwrap();
+    if both {
+        w.add_coupling(&CouplingDesc { terms: vec![(jc, 1.0), (je, -1.0)] }).unwrap();
+    }
+    (w, ja)
+}
+
+/// The round 17 review, risk 4: couplings' reaches add. Two couplings on one tree, each carrying carriage A 0.6 of the
+/// way to its stop in a substep (0.15 m away, outside the stop rows' 0.1 m margin): alone each leaves A short of it,
+/// together they would carry it 20 % past. A stays at or inside its stop.
+#[test]
+fn two_couplings_do_not_drive_a_joint_past_its_stop() {
+    use crate::JointMotion;
+    let (stop, h) = (0.15, 1.0 / 240.0);
+    let travel = |w: &World, j| match w.joint_motion(j) {
+        Some(JointMotion::Sliding { travel, .. }) => travel.value(),
+        _ => f64::NAN,
+    };
+    // One coupling alone, at the speed that carries A 0.6 of the way in a step: its speed and A's are in proportion.
+    let (mut one, ja) = two_coupled(10.0, 10.0, false);
+    one.step();
+    let per = travel(&one, ja) / 10.0;
+    let v = 0.6 * stop / per;
+    let (mut one, ja) = two_coupled(10.0, v, false);
+    one.step();
+    let alone = travel(&one, ja);
+    assert!((alone / stop - 0.6).abs() < 0.01, "one coupling carried A {alone} m in a step ({} m/s)", alone / h);
+    let (mut w, ja) = two_coupled(stop, v, true);
+    for n in 0..4 {
+        w.step();
+        let x = travel(&w, ja);
+        assert!(x <= stop + 1e-9, "step {n}: A at {x} m, past its stop at {stop} m ({v} m/s each)");
+    }
+}
