@@ -61,10 +61,19 @@ impl Cylinder {
         }
     }
 
-    /// The chambers' volumes at travel `x`.
+    /// The chambers' volumes at travel `x`: linear in it, past the stroke's ends too (the rod is held at its ends by
+    /// its joint's stops in the multibody solver, which a travel a little past them stands for), never below a
+    /// hundredth of a chamber's dead volume. Clamped at the stroke's ends instead, a chamber's volume stopped
+    /// following the rod the step its end of travel fell inside the step: the drive line's damping `A² / (G + C / Δt)`
+    /// went to zero, and the rod, light, took the line's whole effort alone. A crane's steering cylinder meeting its
+    /// stop at 0.18 m/s was given 27 kN with no damping where 270 kN·s/m had held it, was thrown to 43 m/s in a
+    /// substep, and its linkage was projected through to its other assembly (scene A at 4.3 s, the asweep spike).
     fn volumes(&self, x: f64) -> [f64; 2] {
-        let x = kn_math::det::max(kn_math::det::min(x, self.stroke), 0.0);
-        [self.dead + self.cap_area * x, self.dead + self.rod_area * (self.stroke - x)]
+        let floor = 0.01 * self.dead;
+        [
+            kn_math::det::max(self.dead + self.cap_area * x, floor),
+            kn_math::det::max(self.dead + self.rod_area * (self.stroke - x), floor),
+        ]
     }
 
     /// The chambers' volumes at the end of a step of `dt`.

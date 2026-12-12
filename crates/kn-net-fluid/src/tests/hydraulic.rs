@@ -313,3 +313,37 @@ fn a_tank_with_a_fitting_for_each_line_keeps_the_lines_apart_and_sums_their_flow
     let risen = net.store(tank) - 0.5;
     assert!((risen - 5e-3).abs() < 240.0 * DT.value() * 1e-9, "the tank rose {risen} m³");
 }
+
+/// The cylinder of [`circuit`] extending against 10 kN, as it meets its end: the step whose travel would end past
+/// the stroke reads its drive line as the steps before did. The chambers' volumes were clamped at the stroke's ends,
+/// so in that step the line's damping (`A² / (G + C / Δt)`) fell to zero and its effort at zero rate became the
+/// whole effort, which a light rod then took alone: a crane's steering rod was thrown to 43 m/s and its linkage
+/// projected through to its other assembly (scene A at 4.3 s). Its damping stays within 10 % of the step before's.
+#[test]
+fn a_cylinder_meeting_its_end_keeps_its_drive_lines_damping() {
+    let mut c = circuit();
+    c.net.get_mut(c.valve).unwrap().command = 1.0;
+    let mut state = (0.0, 0.0);
+    let mut last = None;
+    while state.1 < 0.5 {
+        let (v, x) = state;
+        c.net.set_motion(
+            c.cylinder,
+            PortMotion::Sliding { travel: Meters::new(x), rate: kn_units::MetersPerSecond::new(v) },
+        );
+        c.net.solve(DT).unwrap();
+        let Some(PortDrive::Force { damping, .. }) = c.net.drive(c.cylinder) else { panic!("a cylinder drives a rod") };
+        if x + v * DT.value() > 0.5
+            && let Some(before) = last
+        {
+            assert!(
+                close(damping.value(), before, 0.1),
+                "{} N·s/m at the end, {before} the step before",
+                damping.value()
+            );
+        }
+        last = Some(damping.value());
+        c.net.commit();
+        state = step(&mut c, 200.0, 10_000.0, state, 0.5);
+    }
+}

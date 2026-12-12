@@ -259,15 +259,17 @@ fn counterbalance_valves_on_a_motor_spool_converge_every_step() {
 /// poppet at its knee: Newton's method converged to a point where the Jacobian is singular, with a residual of about
 /// 1e7 tolerances, and a step from it raised that 5,000-fold. The same luffing cylinder on a motor spool, its cap end
 /// above the valves' setting and its rod driven in, or its rod bouncing hard, did the same in 11 of 80 such runs: the
-/// step's equations fold (`docs/decisions.md`, §25). These three are among them; each must converge at every step, and
-/// the folded steps are taken in short steps of their own.
+/// step's equations fold (`docs/decisions.md`, §25). These three are among them; each must converge at every step.
+/// Their steps folded while the chambers' volumes were clamped at the stroke's ends (round 22, `cylinder.rs`): a rod
+/// driven onto its bottom stopped moving its chamber's oil there, and the step's equations lost their rate. With the
+/// volumes linear past the ends none of the three folds; the short steps a fold takes are exercised by the tandem
+/// centre's shut lines below.
 #[test]
 fn counterbalance_valves_on_a_motor_spool_converge_overloaded_or_bouncing() {
     let cases = [((222.0, 20.0), 0.0, -0.3), ((215.0, 20.0), 0.2, -0.01), ((205.0, 20.0), 0.05, -0.1)];
     for (start, amplitude, bias) in cases {
         let run = luffing(Spool::Motor, 1.0 / 240.0, &[start], |t| amplitude * libm::sin(t * 0.7) + bias);
         assert!(run.unconverged.is_empty(), "{start:?}: unconverged steps {:?}", run.unconverged);
-        assert!(run.substeps > 0, "{start:?}: no step was folded");
     }
 }
 

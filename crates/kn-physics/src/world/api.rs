@@ -393,6 +393,33 @@ impl World {
         self.joints.get(joint.0).is_some_and(|j| j.place == JointPlace::Loop)
     }
 
+    /// The widest a loop joint stands open now, and which: the distance between its two anchors, the farthest over
+    /// the loop joints (`None` with none). A loop's rows hold it shut to the projection's tolerance; the stress gate
+    /// reports it.
+    #[must_use]
+    pub fn worst_loop_gap(&self) -> Option<(JointId, Meters)> {
+        self.joints
+            .iter()
+            .enumerate()
+            .filter(|(_, j)| j.place == JointPlace::Loop)
+            .map(|(i, j)| {
+                let a = self.pose_of(j.parent).transform_point(j.desc.anchor_parent);
+                let b = self.pose_of(j.child).transform_point(j.desc.anchor_child);
+                (JointId(i), (b - a).length())
+            })
+            .fold(None, |worst: Option<(JointId, f64)>, (j, gap)| match worst {
+                Some((_, w)) if w >= gap => worst,
+                _ => Some((j, gap)),
+            })
+            .map(|(j, gap)| (j, Meters::new(gap)))
+    }
+
+    /// A joint's two bodies, parent and child.
+    #[must_use]
+    pub fn joint_bodies(&self, joint: JointId) -> Option<(BodyId, BodyId)> {
+        self.joints.get(joint.0).map(|j| (BodyId(j.parent), BodyId(j.child)))
+    }
+
     /// The unbroken joints, in the order they were made.
     pub fn joints(&self) -> impl Iterator<Item = JointId> + '_ {
         self.joints.iter().enumerate().filter(|(_, j)| j.place != JointPlace::Broken).map(|(i, _)| JointId(i))

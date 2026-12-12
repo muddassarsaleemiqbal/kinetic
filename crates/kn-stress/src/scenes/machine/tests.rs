@@ -131,3 +131,23 @@ fn nothing_on_the_carrier_lies_in_the_slew_sweep() {
         }
     }
 }
+
+/// Scene A worked for 10 s, its valves moving from 4 s: no fault, and every loop joint shut within 1 mm at every step.
+/// At 4.3 s a steering cylinder met its end: its chambers' volumes, clamped there, stopped following the rod, its
+/// drive line's damping fell from 270 kN·s/m to zero, and the light rod took the line's 27 kN alone. Thrown to 43 m/s
+/// in a substep, it was projected through its linkage to the other assembly, a loop opened 5 m, and the machine
+/// faulted at every step after (the asweep spike; `kn-net-fluid`'s `cylinder.rs`).
+#[test]
+fn the_machine_works_ten_seconds_with_no_fault_and_its_loops_shut() {
+    let mut scene = crate::build(crate::Kind::Machine, 1, 1);
+    let mut widest = 0.0_f64;
+    for step in 0..2400 {
+        scene.step();
+        let w = &scene.stage().world;
+        assert_eq!(w.faults(), 0, "a fault at step {step}");
+        let gap = w.worst_loop_gap().map_or(0.0, |(_, g)| g.value());
+        widest = widest.max(gap);
+        assert!(gap < 1e-3, "a loop open {gap} m at step {step}");
+    }
+    assert!(widest > 0.0, "no loop joint read");
+}
