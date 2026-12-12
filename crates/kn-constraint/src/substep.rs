@@ -115,7 +115,8 @@ impl Scene<'_> {
         self.lone_take_back(false);
         self.lone_settle();
         self.lone_hand_out(true);
-        phase("sub.relax", || self.run_parts(&mut islands, |p, rows, blocks| p.sweep(rows, blocks, false)));
+        let gr: usize = std::env::var("GR").ok().and_then(|x| x.parse().ok()).unwrap_or(1);
+        phase("sub.relax", || self.run_parts(&mut islands, |p, rows, blocks| for _ in 0..gr { p.sweep(rows, blocks, false) }));
         self.lone_take_back(true);
         phase("sub.momenta", || self.keep_momenta());
         // Before the impulses are stored: the loop joints still hold what this substep's free motion applied.
