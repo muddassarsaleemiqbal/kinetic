@@ -96,3 +96,55 @@ fn a_lane_reported_settled_has_every_row_settled() {
     let worst = end.iter().fold(0.0_f64, |w, &v| w.max(-v));
     assert!(open == 1 || worst <= 1e-4 + 1e-12, "reported settled with a point closing at {worst} m/s ({end:?})");
 }
+
+/// The round 16 review's finding 9: a point's effective mass is found from the row the pass applies. A free body of unit
+/// mass, inverse inertia (1, 1, 200), touching a fixed plane (normal x) at an anchor 0.5 m behind its centre,
+/// prepared at the step's first substep, then turned 0.20136 rad about z for the next and refreshed: the anchor now
+/// stands 0.1 m off the normal's line, so the row's diagonal is `1 + 200 × 0.1² = 3`, where the first substep's
+/// was 1. Kept at 1, the sweep's first update took 1 N s, the point parted at 2 m/s, the next took it all back, and
+/// the pass ended at 1 N s or at none by whether its sweep cap was odd or even. Closing at 1 m/s past its gap, the
+/// point takes `1/3` N s whatever the cap.
+#[test]
+fn a_refreshed_anchor_has_its_own_effective_mass() {
+    use super::super::bundle::{Head, Lanes};
+    use super::super::state::BodyMass;
+    let h = 1.0 / 240.0;
+    let turn = 0.2_f64.asin();
+    let gap = 1e-9;
+    let point = kn_contact::ContactPoint {
+        normal: DVec3::X,
+        local_b: DVec3::new(-0.5, 0.0, 0.0),
+        local_a: DVec3::new(-0.5 * turn.cos() - gap, -0.1, 0.0),
+        ..Default::default()
+    };
+    let points = [point];
+    let run = |cap: usize| {
+        let inertia = DVec3::new(1.0, 1.0, 1.0 / 200.0);
+        let tree = kn_articulation::Tree::single(0, kn_body::Pose::IDENTITY, 1.0, inertia, DVec3::ZERO, DVec3::ZERO);
+        let m = BodyMass::of(&tree);
+        let state = BodyState::default();
+        m.integrate(&state, DVec3::ZERO, h);
+        let mut c = Bundle::EMPTY;
+        let mut lanes = Lanes::default();
+        let head = Head { a: STILL, b: 0, bodies: [STILL; 2], count: 1, n: DVec3::X, ..Head::default() };
+        c.set_heads(&mut lanes, [Some(&head), None, None, None]);
+        let mass = [m];
+        c.prepare(&lanes, (&mass, &[]), &points, h);
+        // The next substep: the body turned, its start there.
+        let [m] = &mass;
+        state.dth.set(DVec3::Z * turn);
+        m.integrate(&state, DVec3::ZERO, h);
+        state.dth.set(DVec3::ZERO);
+        c.refresh(&lanes, (&mass, &[]), &points, h);
+        let k = c.points[0].mass[0].lane(0);
+        let s = c.points[0].s0.lane(0);
+        state.v.set(DVec3::new(-1.0 - s / h, 0.0, 0.0));
+        c.solve(&[state], (h, cap), false, Soft::new(30.0, 10.0, h));
+        (k, c.points[0].lambda[0].lane(0))
+    };
+    for cap in [31, 32] {
+        let (k, lambda) = run(cap);
+        assert!((k - 1.0 / 3.0).abs() < 1e-9, "cap {cap}: the refreshed row's mass {k} kg, not 1/3");
+        assert!((lambda - 1.0 / 3.0).abs() < 1e-6, "cap {cap}: the point took {lambda} N s, not 1/3");
+    }
+}

@@ -236,21 +236,10 @@ impl Bundle {
             q.lambda = k.map(Wide::new);
         }
         self.refresh(lanes, (mass, bodies), points, h);
-        let (ims, threshold, one) = (self.inv_mass[0] + self.inv_mass[1], Wide::splat(NO_RESPONSE), Wide::splat(1.0));
-        let [ka, kb] = self.inv_inertia;
-        for q in self.points.iter_mut().take(used) {
-            // Each axis written out, so that it is a constant and the vectors' parts stay in registers.
-            let mass = |axes| {
-                let (a, b) = (Arm::new(&q.ra, axes), Arm::new(&q.rb, axes));
-                let k = ims + a.dot(&a.response(&ka)) + b.dot(&b.response(&kb));
-                Wide::select(k.gt(threshold), one.over(k), Wide::ZERO)
-            };
-            q.mass = [mass(AXES[0]), mass(AXES[1]), mass(AXES[2])];
-        }
     }
 
     /// Sets each point's anchors, start separation and drifts from the bodies' poses and free motion at the
-    /// substep's start, keeping the masses and the impulses. A composite's anchors are on its riders, each point
+    /// substep's start, and their effective masses from those anchors, keeping the impulses. A composite's anchors are on its riders, each point
     /// given in its own body's frame: they are brought to the link's centre of mass by the rider's pose in it.
     pub(crate) fn refresh(
         &mut self,
@@ -310,6 +299,21 @@ impl Bundle {
             q.round = [Wide::new(oa), Wide::new(ob)];
             let d = frame.to(WVec::new(drifts));
             q.drift = [d.x, d.y, d.z];
+        }
+        // The effective masses from these anchors and the step's inertias, the rows the passes apply: kept from the
+        // first substep's anchors, a body turned since read its rows' diagonals wrong, and a row whose diagonal had
+        // grown past twice the kept one swung between its answer's overshoot and none from sweep to sweep (the round
+        // 16 review, finding 9).
+        let (ims, threshold, one) = (self.inv_mass[0] + self.inv_mass[1], Wide::splat(NO_RESPONSE), Wide::splat(1.0));
+        let [ka, kb] = self.inv_inertia;
+        for q in self.points.iter_mut().take(used) {
+            // Each axis written out, so that it is a constant and the vectors' parts stay in registers.
+            let mass = |axes| {
+                let (a, b) = (Arm::new(&q.ra, axes), Arm::new(&q.rb, axes));
+                let k = ims + a.dot(&a.response(&ka)) + b.dot(&b.response(&kb));
+                Wide::select(k.gt(threshold), one.over(k), Wide::ZERO)
+            };
+            q.mass = [mass(AXES[0]), mass(AXES[1]), mass(AXES[2])];
         }
     }
 
