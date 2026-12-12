@@ -38,9 +38,9 @@ fn braked_wheel(yaw: f64) -> (World, crate::JointId) {
 }
 
 /// The brake works the same turned about the vertical: Coulomb friction is isotropic, so the rig turned 0.5 rad
-/// stops its wheel exactly as the unturned one does. Over a quarter second from first contact, the two hinges' angles
-/// agree to 1e-9 rad and their rates to 1e-9 rad/s (measured 3e-14 rad and 3e-14 rad/s: rounding), and the brake
-/// takes the rate from 20 rad/s to under 1.
+/// stops its wheel exactly as the unturned one does. At every step over a quarter second from first contact, the two
+/// hinges' angles agree to 1e-9 rad and their rates to 1e-9 rad/s (measured 3e-14 rad and 3e-14 rad/s: rounding), and
+/// the brake takes the rate from 20 rad/s to under 1.
 ///
 /// Each rig's brake is also checked against its statics. The wheel turns freely on its hub, so the ground's friction
 /// `μ N` decelerates its spin, `ω̇ = μ N r / I` (`I = m r² / 2`), and reaches the arm through the hub as a force: about
@@ -64,27 +64,31 @@ fn a_braked_wheel_stops_the_same_whichever_way_it_faces() {
             Some(JointMotion::Turning { angle, rate }) => (angle.value(), rate.value()),
             _ => panic!("not a hinge"),
         };
-        let mut sliding = (0.0, 0.0);
-        for n in 0..64 {
+        let mut rates = Vec::new();
+        for _ in 0..64 {
             w.step();
-            match n {
-                10 => sliding.0 = rate(&w).1,
-                50 => sliding.1 = rate(&w).1,
-                _ => {}
-            }
+            rates.push(rate(&w));
         }
         assert_eq!(w.faults(), 0);
-        (rate(&w), (sliding.0 - sliding.1) / (40.0 * w.settings().step.value()))
+        let at = |n: usize| rates.get(n).map_or(f64::NAN, |r| r.1);
+        (rates.clone(), (at(10) - at(50)) / (40.0 * w.settings().step.value()))
     };
-    let ((a, slowing), (b, _)) = (run(0.0), run(0.5));
-    assert!((a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9, "unturned {a:?}, turned {b:?}");
-    assert!(a.1.abs() < 1.0, "the brake left the wheel at {} rad/s", a.1);
+    let ((a, slowing_a), (b, slowing_b)) = (run(0.0), run(0.5));
+    // Step by step, not only at the end: a transient in one rig that later steps undid would leave the ends equal
+    // (the round 15 review, risk 9).
+    for (n, (a, b)) in a.iter().zip(&b).enumerate() {
+        assert!((a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9, "step {n}: unturned {a:?}, turned {b:?}");
+    }
+    let end = a.last().copied().unwrap_or_default();
+    assert!(end.1.abs() < 1.0, "the brake left the wheel at {} rad/s", end.1);
     let (r, g, mu) = (0.2, 9.81, 0.6);
     let m_w = Material::STEEL.density.value() * core::f64::consts::PI * r * r * 0.1;
     let m_a = Material::ALUMINIUM.density.value() * DVec3::new(1.0, 0.4, 0.0).length() * 0.04 * 0.04;
     let normal = (m_w + 0.5 * m_a) * g / (1.0 - 0.4 * mu);
     let expected = mu * normal * r / (0.5 * m_w * r * r);
-    assert!((slowing / expected - 1.0).abs() < 5e-3, "slowing at {slowing} rad/s², statics say {expected}");
+    for (rig, slowing) in [("unturned", slowing_a), ("turned", slowing_b)] {
+        assert!((slowing / expected - 1.0).abs() < 5e-3, "{rig}: slowing at {slowing} rad/s², statics say {expected}");
+    }
 }
 
 /// A 0.3 m steel cylinder lying on its curved side with its axis along the fall line of a 20° slope of friction 0.6,
