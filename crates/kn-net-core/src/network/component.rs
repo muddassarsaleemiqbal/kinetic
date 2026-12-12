@@ -12,22 +12,22 @@ use crate::Scalar;
 use crate::element::{Ctx, Domain, Element, Limit};
 use kn_sparse::{Lu, SolveError};
 
-/// Each node's shunt to the reference is its domain's `gmin` plus this fraction of its own diagonal (issue #22).
-/// The factorisation does not pivot, so a part of the network joined to the reference only by its shunts (an
-/// unearthed generator and a delta primary, a closed loop of pipe behind shut valves) ends on a pivot equal to the
-/// sum of its shunts plus the elimination's rounding, of order ε times its largest conductance (Higham, *Accuracy
-/// and Stability of Numerical Algorithms*, 2nd ed., theorem 9.3). A fixed `gmin` of 1e-12 S is no larger than the
-/// rounding behind a closed breaker's 2e4 S, and the pivot came out exactly zero; a shunt of 1e-10 of the node's
-/// own conductance stays six orders above it.
-///
-/// In a domain whose quantity is conserved (`Domain::conserves`: oil, fuel, coolant, heat) the shunts are in the matrix
-/// alone, never in the residual or its right-hand side: they shape Newton's step, not the equations it solves, so a
-/// converged node's own flows balance and nothing drains into the reference. Stamped
-/// into both, the solution balanced each node against its shunt, and an isolated system lost `g x` a step: an
-/// isolated pair of heat capacities 1e-10 of its heat a step, a crane's sealed oil 4.5e-9 of itself in 1,000 steps
-/// (spike N, `docs/research/spikes/net-RESULTS.md`). A node a shunt alone joins to the reference floats as it should:
-/// its residual reads no flow there.
-const SHUNT_PER_DIAGONAL: f64 = 1e-10;
+// Each node's shunt to the reference is its domain's `gmin` plus a fraction of its own diagonal
+// (`Domain::shunt_per_diagonal`; issue #22).
+// The factorisation does not pivot, so a part of the network joined to the reference only by its shunts (an
+// unearthed generator and a delta primary, a closed loop of pipe behind shut valves) ends on a pivot equal to the
+// sum of its shunts plus the elimination's rounding, of order ε times its largest conductance (Higham, *Accuracy
+// and Stability of Numerical Algorithms*, 2nd ed., theorem 9.3). A fixed `gmin` of 1e-12 S is no larger than the
+// rounding behind a closed breaker's 2e4 S, and the pivot came out exactly zero; a shunt of 1e-10 of the node's
+// own conductance stays six orders above it, and an electric node's 1e-13 between two and three.
+//
+// In a domain whose quantity is conserved (`Domain::conserves`: oil, fuel, coolant, heat) the shunts are in the matrix
+// alone, never in the residual or its right-hand side: they shape Newton's step, not the equations it solves, so a
+// converged node's own flows balance and nothing drains into the reference. Stamped
+// into both, the solution balanced each node against its shunt, and an isolated system lost `g x` a step: an
+// isolated pair of heat capacities 1e-10 of its heat a step, a crane's sealed oil 4.5e-9 of itself in 1,000 steps
+// (spike N, `docs/research/spikes/net-RESULTS.md`). A node a shunt alone joins to the reference floats as it should:
+// its residual reads no flow there.
 
 /// Iterations in which a step a junction limited is taken whole ([`Limit::Junction`]); after them the line
 /// search guards it as any other, so two junctions that would hand a step back and forth cannot cycle for good.
@@ -545,7 +545,7 @@ impl<S: Scalar> Component<S> {
         self.shunts.clear();
         let mut residual = 0.0;
         for (i, (d, y)) in self.domains.iter().skip(1).zip(&w.diag).enumerate() {
-            let shunt = d.gmin() + SHUNT_PER_DIAGONAL * y.magnitude();
+            let shunt = d.gmin() + d.shunt_per_diagonal() * y.magnitude();
             self.shunts.push(shunt);
             lu.add_at(self.diagonal.get(i).copied().unwrap_or(usize::MAX), S::real(shunt));
             let leak =

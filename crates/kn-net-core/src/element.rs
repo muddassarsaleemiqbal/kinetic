@@ -70,9 +70,23 @@ impl Domain {
         }
     }
 
+    /// The part of a node's shunt to the reference scaled to its own diagonal conductance, which keeps the
+    /// factorisation's pivots above its rounding (about 2.2e-16 of the diagonal; `network/component.rs`). An electric
+    /// node's is in its equations too (see [`Domain::conserves`]), a real current to the reference: at 1e-13 a node
+    /// beside a closed 2e4 S contact leaks 2e-9 S, 0.8 µA at 400 V, so some 37,000 such nodes behind one 30 mA
+    /// residual-current device before it could read them. At 1e-10, as the conserved domains keep in their matrices
+    /// alone, it leaked 0.8 mA at 400 V and 22 mA at 11 kV a node (the round 12 review, risk 7).
+    pub(crate) const fn shunt_per_diagonal(self) -> f64 {
+        match self {
+            Self::Electric => 1e-13,
+            Self::Hydraulic | Self::Fuel | Self::Coolant | Self::Thermal => 1e-10,
+        }
+    }
+
     /// Whether its nodes' shunts to the reference are in the matrix alone (`network/component.rs`): a domain whose
     /// quantity is conserved (oil, fuel, coolant, heat) keeps all of it; an electric node keeps SPICE's `GMIN` in its
-    /// equations too, a leak of nanoamps that a floating node behind an open switch needs to converge in a few
+    /// equations too, with its share of its diagonal ([`Domain::shunt_per_diagonal`]): a leak of nanoamps to
+    /// microamps that a floating node behind an open switch needs to converge in a few
     /// iterations (`kn-net-dc` test `a_switched_diode_and_lamp_converge_every_step`).
     pub(crate) const fn conserves(self) -> bool {
         !matches!(self, Self::Electric)

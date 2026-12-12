@@ -392,3 +392,25 @@ fn a_part_that_folds_at_every_step_gives_up_within_its_budget() {
     assert!(report.gave_up > 0, "its short steps did not give up");
     assert!(report.substeps <= 64, "{} short steps", report.substeps);
 }
+
+/// A 400 V battery (200 lead-acid cells, 1 mΩ) through a closed switch (1 mΩ) into a 1 kΩ load: every ampere the
+/// battery gives reaches the load, to under a microamp, far below the 30 mA a residual-current device trips at. An
+/// electric node's numerical shunt to the reference, in its equations, was GMIN and 1e-10 of its diagonal: 2e-7 S on
+/// each node beside a closed contact, 127 µA lost here at 400 V, and dozens of such nodes behind one RCD add to its
+/// trip band (the round 12 review, risk 7). Its share of the diagonal is now 1e-13, still above the factorisation's
+/// rounding.
+#[test]
+fn the_numerical_leak_is_far_below_any_protection() {
+    let mut net = Network::<f64>::default();
+    let [pos, s] = [(); 2].map(|()| net.node(Domain::Electric));
+    let battery =
+        net.add(Battery::lead_acid(pos, Node::REFERENCE, 200, Ohms::new(1e-3), Coulombs::from_amp_hours(100.0)));
+    let switch = net.add(Switch::new(pos, s));
+    net.get_mut(switch).unwrap().closed = true;
+    let load = net.add(Resistor::new(s, Node::REFERENCE, Ohms::new(1_000.0)));
+    let r = net.step(DT).unwrap();
+    assert!(r.converged);
+    let (given, used) = (net.get(battery).unwrap().current().value(), net.get(load).unwrap().current().value());
+    assert!(used.abs() > 0.3, "the load draws {used} A");
+    assert!((given.abs() - used.abs()).abs() < 1e-6, "the battery gives {given} A, the load takes {used} A");
+}
