@@ -200,7 +200,10 @@ fn joining_keeps_momentum(off: f64, parent_moves: bool) {
             joined = l;
         } else {
             // The bodies move on by `v h`, which carries `x × m v` with them exactly (`v × m v = 0`).
-            assert!((l - joined).length() <= 1e-12 * m, "{when}, {off} m off: angular momentum {l:?}, {joined:?} joined");
+            assert!(
+                (l - joined).length() <= 1e-12 * m,
+                "{when}, {off} m off: angular momentum {l:?}, {joined:?} joined"
+            );
         }
         assert!(e <= e0 * (1.0 + 1e-12), "{when}, {off} m off: energy {e}, was {e0}");
         w.step();

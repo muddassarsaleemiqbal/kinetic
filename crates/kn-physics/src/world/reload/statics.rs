@@ -210,7 +210,12 @@ impl World {
                 .filter(|p| p.lambda_n > 0.0)
                 .map(|p| {
                     let local = if sign > 0.0 { p.local_b } else { p.local_a };
-                    (pose.transform_point(local), p.normal * sign, (p.normal * p.lambda_n + p.friction()) * sign / h, p.friction)
+                    (
+                        pose.transform_point(local),
+                        p.normal * sign,
+                        (p.normal * p.lambda_n + p.friction()) * sign / h,
+                        p.friction,
+                    )
                 })
                 .collect();
             let total: DVec3 = points.iter().map(|p| p.2).sum();
@@ -322,7 +327,8 @@ fn balance(supports: &[Support], pushes: &[Push]) -> Option<Vec<DVec3>> {
     }
     let [a0, a1, a2, b0, b1, b2] = x;
     let (alpha, beta) = (DVec3::new(a0, a1, a2), DVec3::new(b0, b1, b2));
-    let delta: Vec<DVec3> = supports.iter().zip(&weights).map(|(s, &w)| w * (alpha + beta.cross(s.at - origin))).collect();
+    let delta: Vec<DVec3> =
+        supports.iter().zip(&weights).map(|(s, &w)| w * (alpha + beta.cross(s.at - origin))).collect();
     // Balanced, or the points cannot carry it.
     let reach = supports.iter().map(|s| (s.at - origin).length()).fold(0.0, kn_math::det::max);
     let (mut f, mut m) = (force, moment);

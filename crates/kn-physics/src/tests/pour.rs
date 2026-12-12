@@ -111,8 +111,12 @@ fn cantilever_pour(m0: f64, side: f64, (size, x): (f64, f64)) -> ((f64, f64), f6
     let weld = w.add_joint(wall, beam, &weld).unwrap();
     let load = w
         .add_body(
-            &BodyDesc::dynamic(Shape::cuboid(DVec3::splat(size)), Material::STEEL, Pose::at(DVec3::new(x, 1.05 + size / 2.0, 0.0)))
-                .with_mass(cube(m0 / 4.0, size)),
+            &BodyDesc::dynamic(
+                Shape::cuboid(DVec3::splat(size)),
+                Material::STEEL,
+                Pose::at(DVec3::new(x, 1.05 + size / 2.0, 0.0)),
+            )
+            .with_mass(cube(m0 / 4.0, size)),
         )
         .unwrap();
     // Loaded gradually, awake: set down at its full mass, its landing's impulse would read past the weld's strength.
@@ -224,8 +228,12 @@ fn pour_step(w: &mut World, b: BodyId, m: f64, size: DVec3, rate: f64) -> f64 {
 #[test]
 fn a_slow_pour_tips_a_plank_over_its_edge() {
     let mut w = World::default();
-    w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(0.6, 1.0, 0.6)), Material::CONCRETE, Pose::at(DVec3::new(-0.3, 0.5, 0.0))))
-        .unwrap();
+    w.add_body(&BodyDesc::fixed(
+        Shape::cuboid(DVec3::new(0.6, 1.0, 0.6)),
+        Material::CONCRETE,
+        Pose::at(DVec3::new(-0.3, 0.5, 0.0)),
+    ))
+    .unwrap();
     let plank = body(&mut w, DVec3::new(1.0, 0.05, 0.3), 20.0, Pose::at(DVec3::new(-0.1, 1.025, 0.0)));
     let size = DVec3::splat(0.1);
     let tip = 20.0 * 0.1 / 0.35;
@@ -258,8 +266,12 @@ fn a_slow_pour_tips_a_plank_over_its_edge() {
 #[test]
 fn a_slow_drain_tips_a_balanced_plank() {
     let mut w = World::default();
-    w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(0.1, 1.0, 0.6)), Material::CONCRETE, Pose::at(DVec3::Y * 0.5)))
-        .unwrap();
+    w.add_body(&BodyDesc::fixed(
+        Shape::cuboid(DVec3::new(0.1, 1.0, 0.6)),
+        Material::CONCRETE,
+        Pose::at(DVec3::Y * 0.5),
+    ))
+    .unwrap();
     let plank = body(&mut w, DVec3::new(2.2, 0.05, 0.3), 40.0, Pose::at(DVec3::Y * 1.025));
     let size = DVec3::splat(0.2);
     body(&mut w, size, 30.0, Pose::at(DVec3::new(-1.0, 1.15, 0.0)));
@@ -299,8 +311,12 @@ fn a_slow_pour_wakes_a_ladder_whose_foot_nears_its_friction() {
     let foot = centre + turn * DVec3::new(-1.5, -0.025, 0.0);
     let top = centre + turn * DVec3::new(1.5, -0.025, 0.0);
     let slick = Material { friction: 0.0, ..Material::STEEL };
-    w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(1.0, 4.0, 2.0)), slick, Pose::at(DVec3::new(top.x + 0.5, 2.0, 0.0))))
-        .unwrap();
+    w.add_body(&BodyDesc::fixed(
+        Shape::cuboid(DVec3::new(1.0, 4.0, 2.0)),
+        slick,
+        Pose::at(DVec3::new(top.x + 0.5, 2.0, 0.0)),
+    ))
+    .unwrap();
     let peg = centre + turn * DVec3::new(1.2, 0.025, 0.0);
     let shelf_size = DVec3::new(0.24, 0.02, 0.3);
     let shelf = body(&mut w, shelf_size, 1.0, Pose::at(peg + DVec3::new(-0.12, -0.01, 0.0)));
@@ -322,4 +338,3 @@ fn a_slow_pour_wakes_a_ladder_whose_foot_nears_its_friction() {
         assert!(!w.is_asleep(ladder) || need(m) < 1.0, "asleep with the foot needing {} of its cone ({m} kg)", need(m));
     }
 }
-

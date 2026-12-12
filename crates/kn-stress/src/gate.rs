@@ -89,7 +89,10 @@ fn state_worst(a: &[String], b: &[String]) -> f64 {
         }
         for (u, v) in p.iter().zip(&q) {
             if u.to_bits() != v.to_bits() {
-                worst = kn_math::det::max(worst, (u - v).abs() / kn_math::det::max(kn_math::det::max(u.abs(), v.abs()), 1.0));
+                worst = kn_math::det::max(
+                    worst,
+                    (u - v).abs() / kn_math::det::max(kn_math::det::max(u.abs(), v.abs()), 1.0),
+                );
             }
         }
     }

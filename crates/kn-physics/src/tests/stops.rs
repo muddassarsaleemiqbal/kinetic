@@ -377,7 +377,8 @@ fn a_strike_does_not_carry_a_joint_past_its_stop_through_a_loop() {
         w.add_joint(p, a, &ball).unwrap();
         let side = 0.5;
         let heavy = Material { density: kn_units::KilogramsPerCubicMeter::new(1000.0 / (side * side * side)), ..slick };
-        let mut d = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(side)), heavy, Pose::at(DVec3::new(-0.3 - 1e-4, y, 0.25)));
+        let mut d =
+            BodyDesc::dynamic(Shape::cuboid(DVec3::splat(side)), heavy, Pose::at(DVec3::new(-0.3 - 1e-4, y, 0.25)));
         d.velocity = DVec3::X * 60.0;
         let block = w.add_body(&d).unwrap();
         w.ignore_contacts(block, a);

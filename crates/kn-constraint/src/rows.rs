@@ -195,8 +195,7 @@ impl Scene<'_> {
             // the rows given only to islands with a coupling, a 60 m/s strike on a carriage carried its looped
             // neighbour 0.125 m through a stop 0.11 m ahead (the round 21 review, finding 6). Each such stop's row is
             // speculative: it pushes nothing until the stop is reached.
-            let coupled =
-                !(m.couplings.is_empty() && m.loops.is_empty() && m.ropes.is_empty() && m.pairs.is_empty());
+            let coupled = !(m.couplings.is_empty() && m.loops.is_empty() && m.ropes.is_empty() && m.pairs.is_empty());
             for &ji in &m.joints {
                 self.joint_rows(ji, rows, coupled);
             }

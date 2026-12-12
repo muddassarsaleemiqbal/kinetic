@@ -10,11 +10,8 @@ use kn_stress::{Hasher, Kind};
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let pick = args.first().map_or("all", String::as_str);
-    let kinds: Vec<Kind> = if pick == "all" {
-        Kind::ALL.to_vec()
-    } else {
-        pick.split(',').filter_map(Kind::by_name).collect()
-    };
+    let kinds: Vec<Kind> =
+        if pick == "all" { Kind::ALL.to_vec() } else { pick.split(',').filter_map(Kind::by_name).collect() };
     let steps: u32 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1200);
     let one = args.get(2).is_some_and(|s| s == "one");
     for kind in kinds {

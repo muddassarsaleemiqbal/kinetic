@@ -346,7 +346,8 @@ fn a_many_sided_manifold_settles_every_point() {
 #[test]
 fn a_rotor_coasting_a_turn_an_update_does_not_sleep() {
     let mut w = World::new(crate::Settings { gravity: DVec3::ZERO, detect_steps: 4, ..crate::Settings::default() });
-    let post = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::Y))).unwrap();
+    let post =
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::Y))).unwrap();
     let turn = kn_math::DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
     let shape = Shape::Cylinder { half_length: kn_units::Meters::new(0.05), radius: kn_units::Meters::new(0.1) };
     let spin = core::f64::consts::TAU * 60.0;
@@ -396,5 +397,9 @@ fn a_knocked_tree_counting_towards_sleep_wakes_what_it_strikes() {
         w.step();
     }
     let moved = w.pose(still).unwrap().position.x - x0;
-    assert!(!w.is_asleep(still) && moved > 1e-3, "the struck box stayed asleep ({}), moved {moved} m", w.is_asleep(still));
+    assert!(
+        !w.is_asleep(still) && moved > 1e-3,
+        "the struck box stayed asleep ({}), moved {moved} m",
+        w.is_asleep(still)
+    );
 }

@@ -39,7 +39,10 @@ fn a_hangers_weld_carries_the_load_added_below_it() {
     let j = w.joints.get(weld).unwrap();
     let tension = j.load.force.x;
     let hanger_weight = 0.004 * 7850.0 * w.settings().g().value();
-    assert!((tension - hanger_weight).abs() < 0.01 * hanger_weight, "tension {tension} N at rest, {hanger_weight} N by hand");
+    assert!(
+        (tension - hanger_weight).abs() < 0.01 * hanger_weight,
+        "tension {tension} N at rest, {hanger_weight} N by hand"
+    );
     let at = w.pose(crate::BodyId(hang)).unwrap().position;
     let push = super::statics::Push { body: hang, at, force: DVec3::Y * -100.0 };
     let tree = w.tree_of(hang).unwrap();
@@ -50,5 +53,8 @@ fn a_hangers_weld_carries_the_load_added_below_it() {
     assert!((load.force.x - true_tension).abs() < 1e-9, "read {} N of tension, {true_tension} N true", load.force.x);
     // Its moment grows only by the load's lever off that axis: 0.2 m below the weld times the axis's tilt.
     let bent = (load.moment - j.load.moment).length();
-    assert!(bent <= 100.0 * 0.2 * axis.cross(DVec3::Y).length() + 1e-9, "a load on the weld's axis bent it by {bent} N·m");
+    assert!(
+        bent <= 100.0 * 0.2 * axis.cross(DVec3::Y).length() + 1e-9,
+        "a load on the weld's axis bent it by {bent} N·m"
+    );
 }
