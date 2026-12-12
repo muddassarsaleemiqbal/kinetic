@@ -3,9 +3,9 @@
 //! knuckle's steering arm, ball-jointed at both ends (an independently sprung axle's split track rod). The lever's end
 //! moves across the carrier, and both tie rods pull their arms the same way, so both wheels steer together.
 //!
-//! The cylinder is built retracted with the wheels straight, so the scene steers each line between straight and about
-//! 14° one way: a slider's travel starts at zero where it is built, and a centred cylinder would need the core's joints
-//! to take a travel origin.
+//! The cylinder is built at mid-stroke with the wheels straight, so each line steers about 7.5° either way, no stop
+//! touched while the wheels run straight (its slider's travel origin: `frame::ram_at`). It had been built retracted,
+//! the wheels straight on its lower stop, and steered one way only (#80).
 
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, JointKind, Material};
@@ -17,7 +17,7 @@ use crate::rig::{Rig, along, cuboid, cylinder};
 /// The steering cylinder's bore, rod and stroke, m. A loaded 1.2 m tyre's scrub on concrete, about μ N times half its
 /// width (0.9 × 50 kN × 0.175 m, 7.9 kN·m a wheel), is 26 kN on a 0.3 m steering arm, 67 kN at the cylinder for both
 /// wheels through the lever: 93 bar on a 100 mm bore, under the relief's 160. A 60 mm stroke on the lever's 0.108 m
-/// turns the arms about 15°.
+/// turns the arms about 15°, half each way from straight.
 const STEER: (f64, f64, f64) = (0.1, 0.056, 0.06);
 
 /// The steering of the line at `base` on its `bracket`, each side's steering arm and its ball joint's place (left, then
@@ -49,5 +49,6 @@ pub(super) fn line(
         (bracket, lever),
         (p(0.15, 0.45, -0.25), p(0.27, 0.45, 0.0), DVec3::Y),
         (STEER.0, STEER.1, STEER.2, 6.0),
+        STEER.2 / 2.0,
     )
 }

@@ -36,8 +36,24 @@ pub(super) fn ram(
     (at, axis): (DVec3, DVec3),
     (bore, rod, stroke, hose): (f64, f64, f64, f64),
 ) -> Option<()> {
+    ram_at(rig, acts, (parent, child), (at, axis), (bore, rod, stroke, hose), 0.0)
+}
+
+/// [`ram`] built at `travel` along its stroke rather than retracted: the child's frame sits `travel` along the axis
+/// from the parent's, so the slider reads `travel` where it is built and its stops lie `travel` behind and
+/// `stroke - travel` ahead. A slider's frames may meet anywhere along its axis (`kn-physics`, `World::add_joint`), so
+/// this is the joint's travel origin; the network's cylinder takes its chambers' oil at the travel it first reads.
+pub(super) fn ram_at(
+    rig: &mut Rig<'_>,
+    acts: &mut Vec<Act>,
+    (parent, child): (BodyId, BodyId),
+    (at, axis): (DVec3, DVec3),
+    (bore, rod, stroke, hose): (f64, f64, f64, f64),
+    travel: f64,
+) -> Option<()> {
     let kind = JointKind::Slider { limits: Some([Meters::new(0.0), Meters::new(stroke)]) };
-    let desc = rig.desc(kind, parent, child, at, axis)?.with_friction(seal_friction(bore));
+    let mut desc = rig.desc(kind, parent, child, at, axis)?.with_friction(seal_friction(bore));
+    desc.anchor_child += desc.frame_child * DVec3::X * travel;
     let joint = rig.add(parent, child, &desc)?;
     acts.push(Act::cylinder(joint, bore, rod, stroke, hose));
     Some(())
@@ -226,14 +242,15 @@ fn head_sheaves(
 }
 
 /// A pinned cylinder from point `p` on `parent` to point `q` on `child`: a barrel hinged at `p`, a rod sliding in
-/// it, hinged to the child at `q` (closing a loop), both pins along `pin`. Retracted at its present length; strokes
-/// `stroke` more.
+/// it, hinged to the child at `q` (closing a loop), both pins along `pin`. At its present length it is `travel` along
+/// its `stroke` (0: retracted).
 pub(super) fn pinned(
     rig: &mut Rig<'_>,
     acts: &mut Vec<Act>,
     (parent, child): (BodyId, BodyId),
     (p, q, pin): (DVec3, DVec3, DVec3),
     (bore, rod, stroke, hose): (f64, f64, f64, f64),
+    travel: f64,
 ) -> Option<()> {
     let length = (q - p).length();
     let u = (q - p).normalize_or(DVec3::X);
@@ -242,11 +259,11 @@ pub(super) fn pinned(
     let rod_body = rig.part(cylinder(rod / 2.0, 0.55 * length), Material::STEEL, q - u * 0.275 * length, turn)?;
     rig.joint(JointKind::Hinge { limits: None }, parent, barrel, p, pin)?;
     // The slider's frame where barrel and rod overlap, on both.
-    ram(rig, acts, (barrel, rod_body), (p + u * 0.5 * length, u), (bore, rod, stroke, hose))?;
+    ram_at(rig, acts, (barrel, rod_body), (p + u * 0.5 * length, u), (bore, rod, stroke, hose), travel)?;
     rig.joint(JointKind::Hinge { limits: None }, rod_body, child, q, pin)?;
     Some(())
 }
 
 fn luff_cylinder(rig: &mut Rig<'_>, acts: &mut Vec<Act>, bodies: (BodyId, BodyId), pins: (DVec3, DVec3)) -> Option<()> {
-    pinned(rig, acts, bodies, (pins.0, pins.1, DVec3::Z), (0.2, 0.14, 0.4 * (pins.1 - pins.0).length(), 8.0))
+    pinned(rig, acts, bodies, (pins.0, pins.1, DVec3::Z), (0.2, 0.14, 0.4 * (pins.1 - pins.0).length(), 8.0), 0.0)
 }

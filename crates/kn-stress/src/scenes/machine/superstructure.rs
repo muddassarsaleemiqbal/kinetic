@@ -55,5 +55,6 @@ pub(super) fn cab(rig: &mut Rig<'_>, acts: &mut Vec<Act>, upper: BodyId, origin:
     rig.world.set_group(cab, rig.group);
     let tilt = JointKind::Hinge { limits: Some([Radians::new(0.0), Radians::new(0.35)]) };
     rig.joint(tilt, lug, cab, o(1.55, 2.13, -1.55), DVec3::Z)?;
-    pinned(rig, acts, (bracket, cab), (o(1.75, 1.94, -1.55), o(2.6, 2.13, -1.55), DVec3::Z), (0.05, 0.03, 0.055, 4.0))
+    let tilt_pins = (o(1.75, 1.94, -1.55), o(2.6, 2.13, -1.55), DVec3::Z);
+    pinned(rig, acts, (bracket, cab), tilt_pins, (0.05, 0.03, 0.055, 4.0), 0.0)
 }

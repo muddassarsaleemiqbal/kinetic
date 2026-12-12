@@ -67,6 +67,25 @@ fn buildable(k: u32) {
     assert!(off.is_empty(), "scale {k}: {} pins off their parts:\n{}", off.len(), off.join("\n"));
 }
 
+/// Every axle line's steering cylinder stands at mid-stroke with the wheels straight: each line steers both ways, and
+/// no stop's row is active while the wheels run straight (#80; they were built retracted, on the lower stop).
+#[test]
+fn the_steering_cylinders_start_at_mid_stroke() {
+    let mut world = super::coupled_world();
+    assert!(super::run::Machine::build(&mut world, DVec3::ZERO, 1, 1, 1).is_some(), "the machine did not build");
+    let mid: Vec<f64> = world
+        .joints()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .filter_map(|j| match world.joint_motion(j) {
+            Some(kn_physics::JointMotion::Sliding { travel, .. }) => Some(travel.value()),
+            _ => None,
+        })
+        .filter(|&t| (t - 0.03).abs() < 1e-9)
+        .collect();
+    assert_eq!(mid.len(), 6, "{} steering cylinders at mid-stroke, six axle lines", mid.len());
+}
+
 /// Nothing on the carrier lies where the superstructure, or anything it carries, sweeps as it slews: both are in the
 /// machine's collision group, so they would pass through each other unseen (the round 11b review, finding 5: its tag
 /// drums and knuckle arms' bases stood inside the deck's 2.28 m sweep). Each body is taken as its bounding box; a

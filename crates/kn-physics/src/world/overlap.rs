@@ -93,7 +93,9 @@ impl World {
     #[must_use]
     pub fn anchor_gap(&self, joint: JointId) -> Option<Meters> {
         let j = self.joints.get(joint.0)?;
-        let at = self.pose_of(j.child).transform_point(j.desc.anchor_child);
+        // Where the parent's frame is: a slider's two frames may stand apart along its axis by its travel where it was
+        // built (its travel origin); every other joint's meet.
+        let at = self.pose_of(j.parent).transform_point(j.desc.anchor_parent);
         let off = |b: usize| self.bodies.get(b).map_or(0.0, |e| kn_contact::probe::outside(e, self.pose_of(b), at));
         Some(Meters::new(kn_math::det::max(off(j.parent), off(j.child))))
     }
