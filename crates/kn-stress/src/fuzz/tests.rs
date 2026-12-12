@@ -21,3 +21,27 @@ fn a_box_woken_under_a_body_solved_against_it_is_not_flung() {
     let outcome = super::run(301_389, false);
     assert!(outcome.is_ok(), "{:?}", outcome.err());
 }
+
+/// Piles that went to 1e14 m/s once the packed solver's relaxing pass swept each constraint until it settled (round
+/// 15): projected Gauss-Seidel on Coulomb friction coupled to its normals is not sure to converge, and on stacks of
+/// centimetre foam under metres of steel the repeated sweeps grew. A sweep that raises a lane's residual is now undone
+/// in that lane, which stops there, counted unsettled. Each seed must hold every invariant.
+#[test]
+fn the_piles_that_grew_under_repeated_sweeps_hold() {
+    for seed in [300_173, 300_417, 300_449] {
+        let outcome = super::run(seed, false);
+        assert!(outcome.is_ok(), "seed {seed}: {:?}", outcome.err());
+    }
+}
+
+/// The three piles still flung with the relaxing pass sweeping each constraint to its residual, after the guard (#85):
+/// the sticking patch's model of its spread is not the spread's own response (300925, 301553), and point-by-point
+/// sweeps on a stack of very different masses pump energy across steps (300497). Ignored: fails today.
+#[test]
+#[ignore = "#85: three fuzzed piles flung under repeated relaxing sweeps"]
+fn the_piles_that_still_grow_under_repeated_sweeps_hold() {
+    for seed in [300_497, 300_925, 301_553] {
+        let outcome = super::run(seed, false);
+        assert!(outcome.is_ok(), "seed {seed}: {:?}", outcome.err());
+    }
+}

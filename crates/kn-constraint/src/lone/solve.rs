@@ -129,6 +129,17 @@ impl Ends {
         most
     }
 
+    /// `was` in the lanes of `mask`, this elsewhere.
+    #[inline(always)]
+    fn select(&self, mask: Mask, was: &Self) -> Self {
+        let pick = |a: WVec, b: WVec| WVec {
+            x: Wide::select(mask, b.x, a.x),
+            y: Wide::select(mask, b.y, a.y),
+            z: Wide::select(mask, b.z, a.z),
+        };
+        Self { u: pick(self.u, was.u), wa: pick(self.wa, was.wa), wb: pick(self.wb, was.wb), ims: self.ims }
+    }
+
     /// An impulse `x` along a row (zero in the lanes it does not touch): the closing velocity changes by
     /// `e_j x (m_a⁻¹ + m_b⁻¹)` and each side's angular velocity by `±K (r × e_j) x`.
     #[inline(always)]
@@ -226,9 +237,13 @@ impl Bundle {
         // complementarity, which each sweep then restored).
         let coarse = Some(Coarse::new((points, &normals), &has, used, (e.ims, ms, is)));
         let tangents = patch::point_rows(&e, points, &inv_inertia);
-        let mut open = Mask::default();
+        // Lanes whose constraint has stopped (settled, or undone for a sweep that raised its residual), and the
+        // unsettled among them.
+        let present = has.first().copied().unwrap_or_default();
+        let (mut stopped, mut grown) = (present.not(), Mask::default());
+        let mut last = Wide::splat(f64::INFINITY);
         for _ in 0..sweeps.max(1) {
-            let before = e;
+            let (before, kept) = (e, *points);
             if let Some(c) = &coarse {
                 c.apply(&mut e, (points, &normals), (&has, &separations), used, (h, BIAS, fold, soft, is));
             }
@@ -246,18 +261,34 @@ impl Bundle {
                 q.lambda[0] = new;
             }
             patch::friction(&mut e, (points, &tangents), &has, used, friction, fold, &inv_inertia);
-            open = if BIAS {
-                Mask::default()
-            } else {
-                e.moved(&before, (&normals, &tangents), &has, used).gt(Wide::splat(SETTLED))
-            };
             if kn_body::profile::ENABLED {
                 kn_body::profile::count(if BIAS { "packed: biased sweeps" } else { "packed: relaxing sweeps" }, 1);
             }
-            if !open.any() {
+            if BIAS {
+                break;
+            }
+            // Projected Gauss-Seidel on Coulomb friction coupled to the normals is not sure to converge, and a
+            // fuzzed stack (5 cm of foam under 2 m of steel) grew to 1e14 m/s over repeated sweeps (seed 300173). A
+            // sweep that raises a lane's residual is undone in that lane, which stops there, unsettled: a pass is
+            // never worse than its last sweep that settled it further.
+            let residual = e.moved(&before, (&normals, &tangents), &has, used);
+            let grew = residual.gt(last).and(stopped.not());
+            let freeze = stopped.or(grew);
+            e = e.select(freeze, &before);
+            for (q, k) in points.iter_mut().zip(&kept) {
+                for (now, &then) in q.lambda.iter_mut().zip(&k.lambda) {
+                    *now = Wide::select(freeze, then, *now);
+                }
+            }
+            let settled = residual.gt(Wide::splat(SETTLED)).not().and(freeze.not());
+            grown = grown.or(grew);
+            stopped = freeze.or(settled);
+            last = Wide::select(freeze, last, residual);
+            if !stopped.not().and(present).any() {
                 break;
             }
         }
+        let open = if BIAS { Mask::default() } else { grown.or(stopped.not()).and(present) };
         e.store(&start, impulse(points, &was, used), self, &frame, state);
         open.count()
     }
