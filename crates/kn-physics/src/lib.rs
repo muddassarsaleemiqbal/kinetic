@@ -37,7 +37,7 @@ pub use kn_structure::{JointLoad, Member, Section, Stress};
 pub use limits::BodyError;
 pub use world::{
     BodyDesc, BodyId, BodyKind, BodyLoad, CouplingDesc, CouplingId, JointError, JointId, RopeDesc, RopeId,
-    TeleportError, World, wide,
+    TeleportError, World, set_thread_start, wide,
 };
 
 #[cfg(test)]

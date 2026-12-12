@@ -32,17 +32,40 @@ thread_local! {
     static OWN: OnceCell<Option<rayon::ThreadPool>> = const { OnceCell::new() };
 }
 
-/// A pool of `threads` threads, if that is more than one and it could be made.
-fn pool(threads: usize) -> Option<rayon::ThreadPool> {
-    (threads > 1).then(|| rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()).flatten()
+/// What each thread of the step's own pools runs as it starts, given its index and its pool's size: the host's
+/// thread plan (a thread's QoS class, `kn-loadbench`), set before the first step ([`set_thread_start`]).
+static START: OnceLock<fn(usize, usize)> = OnceLock::new();
+
+/// Sets what each thread of the pools a step may be handed to ([`run`]: half the threads, or all of them for a caller
+/// in a pool of its own) runs as it starts, given its index and its pool's size, as the global pool's start handler
+/// does for its threads. Returns `false`, and changes nothing, once a handler is set or a pool is made.
+pub fn set_thread_start(handler: fn(usize, usize)) -> bool {
+    HALF.get().is_none() && FULL.get().is_none() && START.set(handler).is_ok()
 }
 
-/// Runs a step of a world with `trees` trees, about `awake` links of them awake, on the threads that suit it.
-pub(super) fn run(awake: usize, trees: usize, step: impl FnOnce() + Send) {
+/// A pool of `threads` threads, if that is more than one and it could be made.
+fn pool(threads: usize) -> Option<rayon::ThreadPool> {
+    (threads > 1)
+        .then(|| {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .start_handler(move |i| {
+                    if let Some(start) = START.get() {
+                        start(i, threads);
+                    }
+                })
+                .build()
+                .ok()
+        })
+        .flatten()
+}
+
+/// Runs a step of a world with `trees` trees, about `awake` links of them awake, on the threads that suit it, and
+/// returns what it returns.
+pub(super) fn run<R: Send>(awake: usize, trees: usize, step: impl FnOnce() -> R + Send) -> R {
     let on_pool = rayon::current_thread_index().is_some();
     if on_pool && rayon::current_num_threads() > 1 {
-        step();
-        return;
+        return step();
     }
     let threads = *THREADS.get_or_init(rayon::current_num_threads);
     if trees < TINY || threads < 2 {
@@ -82,19 +105,13 @@ pub fn wide<R: Send>(work: impl FnOnce() -> R + Send) -> R {
 }
 
 /// Runs a step on the calling thread: as the one thread of its own pool, so its parallel loops stay here too.
-fn here(on_pool: bool, step: impl FnOnce() + Send) {
+fn here<R: Send>(on_pool: bool, step: impl FnOnce() -> R + Send) -> R {
     if on_pool {
-        step();
-        return;
+        return step();
     }
     let own = || rayon::ThreadPoolBuilder::new().num_threads(1).use_current_thread().build().ok();
-    let mut step = Some(step);
-    OWN.with(|cell| {
-        if let (Some(pool), Some(step)) = (cell.get_or_init(own), step.take()) {
-            pool.install(step);
-        }
-    });
-    if let Some(step) = step {
-        step();
-    }
+    OWN.with(move |cell| match cell.get_or_init(own) {
+        Some(pool) => pool.install(step),
+        None => step(),
+    })
 }

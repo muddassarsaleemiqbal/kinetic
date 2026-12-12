@@ -9,8 +9,12 @@ publish.workspace = true
 
 [dependencies]
 kn-platform-mac = { path = "../kn-platform-mac" }
+kn-physics.workspace = true
 kn-stress.workspace = true
 rayon.workspace = true
+
+[dev-dependencies]
+kn-math.workspace = true
 
 [lints]
 workspace = true

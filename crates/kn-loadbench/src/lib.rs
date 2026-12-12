@@ -8,4 +8,4 @@
 
 mod harness;
 
-pub use harness::{Harness, STANDINS, Standin, plan_pool};
+pub use harness::{Harness, STANDINS, Share, Standin, classes, plan_pool, planned};

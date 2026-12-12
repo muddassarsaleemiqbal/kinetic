@@ -305,6 +305,13 @@ impl World {
         super::pool::run(self.awake_links + added, self.trees.len(), || self.step_once());
     }
 
+    /// Runs `work` on the threads the world's next step would run on (`pool.rs`), and returns what it returns: for a
+    /// host to check the pool its steps take is the thread plan's (`kn-loadbench`).
+    pub fn on_step_pool<R: Send>(&self, work: impl FnOnce() -> R + Send) -> R {
+        let added = self.trees.iter().skip(self.trees_counted).map(|t| t.links.len()).sum::<usize>();
+        super::pool::run(self.awake_links + added, self.trees.len(), work)
+    }
+
     /// A body's pose, or `None` if it does not exist.
     #[must_use]
     pub fn pose(&self, body: BodyId) -> Option<Pose> {

@@ -3619,6 +3619,8 @@ dependencies = [
 name = "kn-loadbench"
 version = "0.1.0"
 dependencies = [
+ "kn-math",
+ "kn-physics",
  "kn-platform-mac",
  "kn-stress",
  "rayon",
