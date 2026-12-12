@@ -75,7 +75,10 @@ impl Part<'_> {
         for i in 0..count {
             groups.entry(owner.find(i)).or_default().push(i);
         }
-        let blocks: Vec<Block> = groups.into_values().map(|members| kn_body::profile::phase("blk.matrix", || self.block_matrix(rows, members))).collect();
+        let blocks: Vec<Block> = groups
+            .into_values()
+            .map(|members| kn_body::profile::phase("blk.matrix", || self.block_matrix(rows, members)))
+            .collect();
         if kn_body::profile::ENABLED {
             count_blocks(&blocks, rows.len().saturating_sub(count));
         }
