@@ -1,0 +1,337 @@
+//! A block's matrix assembled over its own links (spike `blocks`, decisions §34): each column's impulse response
+//! found in a scratch of the block's own, over the links on its rows' paths to the root alone, sorted by index, the
+//! trees left untouched, so independent blocks are built side by side; and every row's velocity term read in one
+//! outward pass over those paths.
+//!
+//! The response is the impulse response of `kn-articulation`'s `sparse.rs` (Mirtich, *Impulse-based Dynamic
+//! Simulation of Rigid Body Systems*, 1996, chapter 4; Featherstone, *Rigid Body Dynamics Algorithms*, 2008,
+//! sections 7.3 and 10.2), with the same operations in the same order: inward from the leaves, skipping a link no
+//! impulse reached, then outward over every link of the paths (the root moves, so a quiet branch still moves). A
+//! column whose only term is the previous column's joint direction, or its negation (a slider's stop and its seal
+//! friction), is that column's response or its negation exactly, and is copied.
+
+use kn_articulation::{Parent, Tree, u_mul, ut};
+use kn_body::Sv;
+use kn_math::DVec3;
+use rayon::prelude::*;
+
+use super::{Block, Reduced, Terms};
+use crate::part::Part;
+use crate::rows::{Row, Side, row_trees};
+
+/// A link's scratch for one column's response: its articulated impulse and joint-space impulse inward, its velocity
+/// and rate change outward, and whether an impulse reached it.
+#[derive(Clone, Copy, Default)]
+struct Work {
+    sp: Sv,
+    su: DVec3,
+    dv: Sv,
+    dq: DVec3,
+    dirty: bool,
+}
+
+/// A row's term on a tree: a body side's direction on its link, or a joint's own coordinates (each by the link's
+/// place in the paths).
+#[derive(Clone, Copy)]
+enum Term {
+    Body(usize, Sv),
+    Joint(usize, DVec3),
+}
+
+impl Part<'_> {
+    /// Each group of rows as a block, its matrix assembled over its own links and its equality rows factorised: the
+    /// groups side by side, each in its own scratch, in their order.
+    pub(super) fn prepare_all(&self, rows: &[Row], groups: Vec<Vec<usize>>) -> Vec<Block> {
+        groups
+            .into_par_iter()
+            .map(|g| kn_body::profile::phase("blk.matrix", || self.immutable_matrix(rows, g)))
+            .collect()
+    }
+
+    /// A block's `A` (see the module documentation), each column's contributions added tree by tree in its row's
+    /// order of trees, as the trees' own responses add them.
+    fn immutable_matrix(&self, rows: &[Row], members: Vec<usize>) -> Block {
+        let n = members.len();
+        let mut a = vec![0.0; n * n];
+        let listed: Vec<usize> =
+            members.iter().filter_map(|&r| rows.get(r)).flat_map(|r| row_trees(r).into_iter().flatten()).collect();
+        let mixed = listed.iter().any(|t| Some(t) != listed.first());
+        let mut trees = listed;
+        trees.sort_unstable();
+        trees.dedup();
+        let mut spans = Vec::new();
+        if mixed {
+            // A column's sum over its trees, in its row's order of them: each tree's part apart, then added.
+            let mut parts: Vec<Vec<f64>> = Vec::with_capacity(trees.len());
+            for &tree in &trees {
+                let mut part = vec![0.0; n * n];
+                if self.trees.slot(tree).is_some()
+                    && let Some(t) = self.trees.get(tree)
+                {
+                    spans.push((tree, assemble(t, tree, rows, &members, &mut part)));
+                }
+                parts.push(part);
+            }
+            for (c, row) in members.iter().enumerate().filter_map(|(c, &r)| rows.get(r).map(|row| (c, row))) {
+                for tree in row_trees(row).into_iter().flatten() {
+                    let Some(part) = trees.binary_search(&tree).ok().and_then(|k| parts.get(k)) else { continue };
+                    for (slot, &v) in a.iter_mut().skip(c).step_by(n.max(1)).zip(part.iter().skip(c).step_by(n.max(1)))
+                    {
+                        *slot += v;
+                    }
+                }
+            }
+        } else {
+            for tree in trees {
+                if self.trees.slot(tree).is_some()
+                    && let Some(t) = self.trees.get(tree)
+                {
+                    spans.push((tree, assemble(t, tree, rows, &members, &mut a)));
+                }
+            }
+        }
+        let free: Vec<f64> = members
+            .iter()
+            .enumerate()
+            .map(|(k, &r)| {
+                let own = a.get(k * n + k).copied().unwrap_or(0.0);
+                kn_math::det::max(rows.get(r).map_or(0.0, |row| self.free_diagonal(row)), own)
+            })
+            .collect();
+        let reduced = kn_body::profile::phase("blk.factor", || Reduced::new(rows, &members, &a, &free));
+        Block { rows: members, a, free, reduced, spans }
+    }
+
+    /// Every row's terms of a block, its velocities read in one outward pass over the block's paths of the pending
+    /// impulses, as [`Tree::pending_at`] reads them a link at a time.
+    pub(super) fn span_terms(&mut self, rows: &[Row], block: &Block, h: f64) -> Vec<Terms> {
+        for (tree, span) in &block.spans {
+            let Some(t) = self.trees.get_mut(*tree) else { continue };
+            if !t.pending {
+                continue;
+            }
+            let root = t.root_ia_inv.mul_motion(t.pending_root);
+            for &l in span {
+                let Some(link) = t.links.get(l) else { continue };
+                let dy = &link.dyn_;
+                let parent = match link.parent {
+                    Parent::Free => {
+                        if let Some(link) = t.links.get_mut(l) {
+                            link.dyn_.dv = -root;
+                            link.dyn_.dqd = DVec3::ZERO;
+                        }
+                        continue;
+                    }
+                    Parent::World(_) => Sv::ZERO,
+                    Parent::Link(k) => t.links.get(k).map_or(Sv::ZERO, |p| p.dyn_.dv.shift_motion(dy.at - p.dyn_.at)),
+                };
+                let q = dy.dinv * (dy.pending_u - ut(&dy.u, parent));
+                let v = parent + u_mul(&dy.s, q);
+                if let Some(link) = t.links.get_mut(l) {
+                    link.dyn_.dqd = q;
+                    link.dyn_.dv = v;
+                }
+            }
+        }
+        block
+            .rows
+            .iter()
+            .map(|&r| {
+                let Some(row) = rows.get(r) else { return Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 } };
+                let mut v = 0.0;
+                for s in &row.sides {
+                    v += match *s {
+                        Side::Body { tree, link, j, .. } => self.trees.get(tree).and_then(|t| {
+                            t.links.get(link).map(|l| (if t.pending { l.v + l.dyn_.dv } else { l.v }).dot(j))
+                        }),
+                        Side::Dof { tree, link, j } => self.trees.get(tree).and_then(|t| {
+                            t.links.get(link).map(|l| (if t.pending { l.qd + l.dyn_.dqd } else { l.qd }).dot(j))
+                        }),
+                        Side::Still => Some(0.0),
+                    }
+                    .unwrap_or(0.0);
+                }
+                self.terms_at(row, h, v)
+            })
+            .collect()
+    }
+}
+
+/// Tree `tree`'s part of a block's `A` (rows `members`) added into `a`, and the block's paths on it: the links on its
+/// rows' paths to the root, by index.
+fn assemble(t: &Tree, tree: usize, rows: &[Row], members: &[usize], a: &mut [f64]) -> Vec<usize> {
+    let n = members.len();
+    let span = paths(t, tree, rows, members);
+    let mut map = vec![usize::MAX; t.links.len()];
+    for (i, &l) in span.iter().enumerate() {
+        if let Some(m) = map.get_mut(l) {
+            *m = i;
+        }
+    }
+    let place = |l: usize| map.get(l).copied().unwrap_or(usize::MAX);
+    let mut terms = Vec::with_capacity(2 * n);
+    let mut ends = Vec::with_capacity(n + 1);
+    ends.push(0);
+    for row in members.iter().filter_map(|&r| rows.get(r)) {
+        for side in &row.sides {
+            match *side {
+                Side::Body { tree: tt, link, j, .. } if tt == tree => terms.push(Term::Body(place(link), j)),
+                Side::Dof { tree: tt, link, j } if tt == tree => terms.push(Term::Joint(place(link), j)),
+                _ => {}
+            }
+        }
+        ends.push(terms.len());
+    }
+    let of = |c: usize| match (ends.get(c), ends.get(c + 1)) {
+        (Some(&s), Some(&e)) => terms.get(s..e).unwrap_or(&[]),
+        _ => &[],
+    };
+    let mut w = vec![Work::default(); span.len()];
+    let mut values = vec![0.0; n];
+    for c in 0..n {
+        let src = of(c);
+        if src.is_empty() {
+            continue;
+        }
+        // A slider's stop and its seal friction: the same joint direction, or its negation, as the column before.
+        if let ([Term::Joint(i, j)], Some([Term::Joint(k, l)])) = (src, c.checked_sub(1).map(of))
+            && i == k
+            && (*j == *l || *j == -*l)
+        {
+            let sign = if j == l { 1.0 } else { -1.0 };
+            for (row, v) in a.chunks_exact_mut(n).zip(&mut values) {
+                *v *= sign;
+                if let Some(slot) = row.get_mut(c) {
+                    *slot += *v;
+                }
+            }
+            continue;
+        }
+        respond(t, &span, &map, src, &mut w);
+        for (r, (row, value)) in a.chunks_exact_mut(n).zip(&mut values).enumerate() {
+            let mut v = 0.0;
+            for s in of(r) {
+                v += match *s {
+                    Term::Body(i, j) => w.get(i).map_or(0.0, |x| x.dv.dot(j)),
+                    Term::Joint(i, j) => w.get(i).map_or(0.0, |x| x.dq.dot(j)),
+                };
+            }
+            *value = v;
+            if let Some(slot) = row.get_mut(c) {
+                *slot += v;
+            }
+        }
+    }
+    span
+}
+
+/// The links on the paths to the root of the rows' links on `tree`, by index.
+fn paths(t: &Tree, tree: usize, rows: &[Row], members: &[usize]) -> Vec<usize> {
+    let mut seen = vec![false; t.links.len()];
+    let mut span = Vec::new();
+    for row in members.iter().filter_map(|&r| rows.get(r)) {
+        for side in &row.sides {
+            let (Side::Dof { tree: tt, link, .. } | Side::Body { tree: tt, link, .. }) = *side else { continue };
+            if tt != tree {
+                continue;
+            }
+            let mut at = Some(link);
+            while let Some(l) = at {
+                match seen.get_mut(l) {
+                    Some(s) if !*s => *s = true,
+                    _ => break,
+                }
+                span.push(l);
+                at = match t.links.get(l).map(|x| x.parent) {
+                    Some(Parent::Link(p)) => Some(p),
+                    _ => None,
+                };
+            }
+        }
+    }
+    span.sort_unstable();
+    span
+}
+
+/// The response over `span` to the unit impulses `src`, into `w` (by place in `span`; `map` each link's place).
+fn respond(t: &Tree, span: &[usize], map: &[usize], src: &[Term], w: &mut [Work]) {
+    w.fill(Work::default());
+    for s in src {
+        match *s {
+            Term::Body(i, j) => {
+                if let Some(x) = w.get_mut(i) {
+                    x.sp -= j;
+                    x.dirty = true;
+                }
+            }
+            Term::Joint(i, j) => {
+                if let Some(x) = w.get_mut(i) {
+                    x.su += j;
+                    x.dirty = true;
+                }
+            }
+        }
+    }
+    let place = |l: usize| map.get(l).copied().unwrap_or(usize::MAX);
+    // Inward, leaves first, past the links no impulse reached.
+    for (i, &l) in span.iter().enumerate().rev() {
+        let (Some(link), Some(x)) = (t.links.get(l), w.get(i).copied()) else { continue };
+        if !x.dirty {
+            continue;
+        }
+        let dy = &link.dyn_;
+        let Parent::Link(p) = link.parent else {
+            if link.parent != Parent::Free
+                && let Some(x) = w.get_mut(i)
+            {
+                x.su -= ut(&dy.s, x.sp);
+            }
+            continue;
+        };
+        let mut su = x.su;
+        let ([s0, ..], [u0, ..]) = (dy.s, dy.u);
+        let up = if dy.n == 1 {
+            su.x -= s0.dot(x.sp);
+            x.sp + u0 * (dy.dinv.x_axis.x * su.x)
+        } else {
+            su -= ut(&dy.s, x.sp);
+            x.sp + u_mul(&dy.u, dy.dinv * su)
+        };
+        if let Some(x) = w.get_mut(i) {
+            x.su = su;
+        }
+        let shift = t.links.get(p).map_or(DVec3::ZERO, |q| dy.at - q.dyn_.at);
+        if let Some(parent) = w.get_mut(place(p)) {
+            parent.sp += up.shift_force(shift);
+            parent.dirty = true;
+        }
+    }
+    // Outward over every link of the paths.
+    for (i, &l) in span.iter().enumerate() {
+        let Some(link) = t.links.get(l) else { continue };
+        let dy = &link.dyn_;
+        let parent = match link.parent {
+            Parent::Free => {
+                if let Some(x) = w.get_mut(i) {
+                    x.dv = -t.root_ia_inv.mul_motion(x.sp);
+                }
+                continue;
+            }
+            Parent::World(_) => Sv::ZERO,
+            Parent::Link(p) => {
+                let at = t.links.get(p).map_or(dy.at, |q| q.dyn_.at);
+                w.get(place(p)).map_or(Sv::ZERO, |q| q.dv.shift_motion(dy.at - at))
+            }
+        };
+        let Some(x) = w.get_mut(i) else { continue };
+        let ([s0, ..], [u0, ..]) = (dy.s, dy.u);
+        if dy.n == 1 {
+            let q = dy.dinv.x_axis.x * (x.su.x - u0.dot(parent));
+            x.dq.x = q;
+            x.dv = parent + s0 * q;
+        } else {
+            x.dq = dy.dinv * (x.su - ut(&dy.u, parent));
+            x.dv = parent + u_mul(&dy.s, x.dq);
+        }
+    }
+}

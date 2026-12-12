@@ -8,10 +8,11 @@
 //! Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2).
 
 use super::dense::{at, solve_symmetric};
-use super::rows::{Kind, Row, Side, row_trees, sources};
+use super::rows::{Kind, Row, Side, row_trees};
 use crate::part::Part;
 
 mod branch;
+mod path;
 mod reduce;
 mod tie;
 
@@ -31,6 +32,9 @@ pub struct Block {
     pub(super) free: Vec<f64>,
     /// Its equality rows factorised for the substep, if it has any (`reduce.rs`).
     pub(super) reduced: Option<Reduced>,
+    /// Its paths on each of the part's trees its rows touch: the links on its rows' paths to the root, by index
+    /// (`path.rs`).
+    pub(super) spans: Vec<(usize, Vec<usize>)>,
 }
 
 /// Where a row stands in the active set.
@@ -75,74 +79,11 @@ impl Part<'_> {
         for i in 0..count {
             groups.entry(owner.find(i)).or_default().push(i);
         }
-        let blocks: Vec<Block> = groups
-            .into_values()
-            .map(|members| kn_body::profile::phase("blk.matrix", || self.block_matrix(rows, members)))
-            .collect();
+        let blocks = self.prepare_all(rows, groups.into_values().collect());
         if kn_body::profile::ENABLED {
             count_blocks(&blocks, rows.len().saturating_sub(count));
         }
         blocks
-    }
-
-    /// A block's `A`: column `j` is every row's velocity change from a unit impulse on row `j`, each response taken
-    /// over the links on the block's rows' paths to the root alone (`kn-articulation`, `sparse.rs`).
-    fn block_matrix(&mut self, rows: &[Row], members: Vec<usize>) -> Block {
-        let n = members.len();
-        let mut a = vec![0.0; n * n];
-        let mut trees: Vec<usize> =
-            members.iter().filter_map(|&r| rows.get(r)).flat_map(|r| row_trees(r).into_iter().flatten()).collect();
-        trees.sort_unstable();
-        trees.dedup();
-        let mut spans: Vec<Vec<usize>> = Vec::with_capacity(trees.len());
-        for &tree in &trees {
-            let links = members.iter().filter_map(|&r| rows.get(r)).flat_map(|r| {
-                r.sides.iter().filter_map(move |s| match *s {
-                    Side::Body { tree: t, link, .. } | Side::Dof { tree: t, link, .. } if t == tree => Some(link),
-                    _ => None,
-                })
-            });
-            let mut span = Vec::new();
-            if let Some(t) = self.trees.get_mut(tree) {
-                t.span(links, &mut span);
-            }
-            spans.push(span);
-        }
-        for (col, &rj) in members.iter().enumerate() {
-            let Some(row_j) = rows.get(rj).copied() else { continue };
-            for tree in row_trees(&row_j).into_iter().flatten() {
-                let (sources, k) = sources(&row_j.sides, tree, 1.0);
-                let span = trees.binary_search(&tree).ok().and_then(|i| spans.get(i)).map_or(&[][..], Vec::as_slice);
-                let Some(t) = self.trees.get_mut(tree) else { continue };
-                t.respond(span, sources.get(..k).unwrap_or(&[]));
-                for (r, &ri) in members.iter().enumerate() {
-                    let Some(row_i) = rows.get(ri) else { continue };
-                    let dv: f64 = row_i
-                        .sides
-                        .iter()
-                        .map(|s| match *s {
-                            Side::Body { tree: tt, link, j, .. } if tt == tree => {
-                                t.links.get(link).map_or(0.0, |l| l.dyn_.dv.dot(j))
-                            }
-                            Side::Dof { tree: tt, link, j } if tt == tree => {
-                                t.links.get(link).map_or(0.0, |l| l.dyn_.dqd.dot(j))
-                            }
-                            _ => 0.0,
-                        })
-                        .sum();
-                    if let Some(slot) = a.get_mut(r * n + col) {
-                        *slot += dv;
-                    }
-                }
-            }
-        }
-        let free: Vec<f64> = members
-            .iter()
-            .enumerate()
-            .map(|(k, &r)| kn_math::det::max(rows.get(r).map_or(0.0, |row| self.free_diagonal(row)), at(&a, n, k, k)))
-            .collect();
-        let reduced = kn_body::profile::phase("blk.factor", || Reduced::new(rows, &members, &a, &free));
-        Block { rows: members, a, free, reduced }
     }
 
     /// A row's diagonal `J M⁻¹ Jᵀ` with each body it acts on taken as free, on its own rigid mass and inertia: what the
@@ -170,6 +111,11 @@ impl Part<'_> {
     /// A row's terms for this solve, from its kind, its velocity now and its impulse so far.
     fn terms(&mut self, row: &Row, h: f64) -> Terms {
         let v = self.row_velocity(row);
+        self.terms_at(row, h, v)
+    }
+
+    /// A row's terms for this solve at its velocity now, `v`.
+    fn terms_at(&self, row: &Row, h: f64, v: f64) -> Terms {
         let rigid = |r: f64, lo: f64, hi: f64| Terms { r, lo, hi, soft: 0.0 };
         match row.kind {
             // Rigid: its position is projected exactly after each substep instead (see `Scene::project`).
@@ -217,6 +163,9 @@ impl Part<'_> {
                 kn_body::profile::count("blocks: solved rows", u64::try_from(n).unwrap_or(u64::MAX));
             }
             let terms: Vec<Terms> = kn_body::profile::phase("blk.terms", || {
+                if !block.spans.is_empty() {
+                    return self.span_terms(rows, block, h);
+                }
                 block
                     .rows
                     .iter()
@@ -226,21 +175,23 @@ impl Part<'_> {
                     .collect()
             });
             let previous: Vec<f64> = block.rows.iter().map(|&i| rows.get(i).map_or(0.0, |r| r.lambda)).collect();
-            // With x the new impulses: w = r + A (x − previous) = (r − A previous) + M x, M = A regularised.
-            let mut m = block.a.clone();
+            // With x the new impulses: w = r + A (x − previous) = (r − A previous) + M x, M = A regularised (not
+            // needed where the reduction solves the block).
+            let ties = self.ties(rows, block, &previous);
+            let reduced = ties.is_empty() && block.reduced.is_some();
+            let mut m = if reduced { Vec::new() } else { block.a.clone() };
             let mut base = vec![0.0; n];
-            for i in 0..n {
+            for (i, a_row) in block.a.chunks_exact(n.max(1)).enumerate() {
                 let t = terms.get(i).copied();
-                let diag = at(&block.a, n, i, i);
+                let diag = a_row.get(i).copied().unwrap_or(0.0);
                 if let Some(slot) = m.get_mut(i * n + i) {
                     *slot += diag.abs() * REGULARISE + t.map_or(0.0, |t| t.soft);
                 }
-                let ap: f64 = (0..n).map(|k| at(&block.a, n, i, k) * previous.get(k).copied().unwrap_or(0.0)).sum();
+                let ap: f64 = a_row.iter().zip(&previous).map(|(x, y)| x * y).sum();
                 if let Some(slot) = base.get_mut(i) {
                     *slot = t.map_or(0.0, |t| t.r) - ap;
                 }
             }
-            let ties = self.ties(rows, block, &previous);
             let x = kn_body::profile::phase("blk.dense", || {
                 if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
                     r.solve(&block.a, &base, (&terms, &block.free), &previous)
