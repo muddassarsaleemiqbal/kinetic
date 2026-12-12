@@ -20,10 +20,13 @@ pub(crate) const MAX_PUSH: f64 = 3.0;
 
 /// A row whose response `J M⁻¹ Jᵀ` is below this fraction of its sides' responses as free bodies moves nothing: what
 /// is left is rounding in a direction its joints block. Ω's product is rounding linear in `ε` there (the round 11b
-/// review, finding 3), of order `ε / m`: an absolute cutoff of 1e-12 let a 1.25 mg foam lever's thrust face push with a
-/// mass of up to 1e12 along its hinge's axis and spin it at 7 rad/s. A row a real tree carries is never below the
-/// core's mass ratio limits (`kn-physics`, `limits`) times its free response; rounding is some 1e-16 of it.
-pub(super) const BLOCKED: f64 = 1e-12;
+/// review, finding 3), of order `ε` times the free response, measured at 1e-16 of it (a 1.25 mg foam lever: 8e-11
+/// against 8e5; a 10 g steel one: 1e-14 against 100): an absolute cutoff of 1e-12 let the foam lever's thrust face
+/// push with a mass of up to 1e12 along its hinge's axis and spin it at 7 rad/s. A real row can be far below its
+/// lightest side's free response, though: a 1 g part on a slider on a 50 t turntable meets a stop across its slider
+/// with `r² / I`, 4e-13 of the part's own, and at 1e-12 the turntable swept the part through the stop (the round 12
+/// review, risk 8). So a hundred times rounding: 1e-14.
+pub(super) const BLOCKED: f64 = 1e-14;
 
 /// A soft constraint's coefficients for a substep `h` (Catto 2024, "soft step").
 #[derive(Clone, Copy, Debug)]

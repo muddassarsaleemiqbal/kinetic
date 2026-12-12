@@ -57,3 +57,49 @@ fn lever(a: DVec3) -> f64 {
     }
     fastest
 }
+
+/// A 1 g steel part (5 mm cube) on a vertical slider, resting on its lower stop, on a 9 kg bracket welded on a 50 t
+/// turntable (a steel disc 2 m in radius) hinged to the world, turning at 0.1 rad/s; the part, 1 cm from the axis,
+/// meets a fixed stop 1 mm ahead of it, square to its slider, which cannot give. (Welded instead, as the review had it, the part rides the turntable's
+/// composite link, whose own response the cutoff reads.) The turntable stops on the stop. The contact's response, `r² / I`
+/// through the turntable (1e-9), is 4e-13 of the part's own as a free body: a row below 1e-12 of that was taken as
+/// moving nothing, and the turntable swept the part through the stop (the round 12 review, risk 8).
+#[test]
+fn a_light_part_on_a_heavy_turntable_stops_it_on_a_stop() {
+    let mut w = World::default();
+    let spin = DVec3::Y * 0.1;
+    let moving = |w: &mut World, shape: Shape, at: DVec3| {
+        let mut d = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(at));
+        d.angular_velocity = spin;
+        d.velocity = spin.cross(at);
+        w.add_body(&d).unwrap()
+    };
+    let base =
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(DVec3::Y * -0.2)));
+    let base = base.unwrap();
+    let disc = Shape::Cylinder { half_length: kn_units::Meters::new(0.25), radius: kn_units::Meters::new(2.0) };
+    let upright = kn_math::DQuat::from_rotation_z(core::f64::consts::FRAC_PI_2);
+    let mut d = BodyDesc::dynamic(disc, Material::STEEL, Pose::new(DVec3::Y * 0.25, upright));
+    d.angular_velocity = spin;
+    let table = w.add_body(&d).unwrap();
+    let pivot = super::joint_here(&w, JointKind::Hinge { limits: None }, base, table, DVec3::ZERO, DVec3::Y);
+    w.add_joint(base, table, &pivot).unwrap();
+    let side = 0.105;
+    let bracket = moving(&mut w, Shape::cuboid(DVec3::splat(side)), DVec3::Y * (0.5 + side / 2.0));
+    let weld = super::joint_here(&w, JointKind::Fixed, table, bracket, DVec3::Y * 0.5, DVec3::X);
+    w.add_joint(table, bracket, &weld).unwrap();
+    let at = DVec3::new(0.01, 0.62, 0.0);
+    let part = moving(&mut w, Shape::cuboid(DVec3::splat(0.005)), at);
+    let travel = Some([kn_units::Meters::new(0.0), kn_units::Meters::new(0.01)]);
+    let slide = super::joint_here(&w, JointKind::Slider { limits: travel }, bracket, part, at, DVec3::Y);
+    w.add_joint(bracket, part, &slide).unwrap();
+    // The stop, 1 mm ahead of the part as the table turns (it moves along −z).
+    let stop = Pose::at(DVec3::new(0.01, 0.62, -0.0025 - 0.001 - 0.005));
+    w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.01)), Material::STEEL, stop)).unwrap();
+    for _ in 0..720 {
+        w.step();
+    }
+    let (_, turning) = w.velocity(table).unwrap();
+    assert!(turning.length() < 1e-3, "the turntable still turns at {} rad/s", turning.length());
+    assert_eq!(w.faults(), 0);
+}
