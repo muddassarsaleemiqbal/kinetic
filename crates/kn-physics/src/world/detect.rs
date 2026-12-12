@@ -46,23 +46,34 @@ impl World {
     }
 
     /// Reads every body for a step that finds no contacts (`World::now`), and whether any awake body has left the
-    /// bounds it was given when they were last found (`kn-contact`, `Broad::track`).
+    /// bounds it was given when they were last found or strays from the path it was taken to follow
+    /// (`kn-contact`, `Broad::track`).
     pub(crate) fn escaped(&mut self) -> bool {
         let mut now = core::mem::take(&mut self.now);
         let world: &Self = self;
-        let out = world.broad.track(&mut now, &world.bodies, world.moves, |b| world.now_of(b));
+        let times = world.since_found();
+        let out = world.broad.track(&mut now, &world.bodies, world.moves, times, |b| world.now_of(b));
         self.now = now;
         out
     }
 
-    /// Whether any body of a tree the general solver stepped (by the last packing) has left the bounds its contacts were
-    /// found for. The packed bodies are looked at as they are written back (`lone_finish`).
+    /// The time since contacts were last found, at the step's start (the search read the poses at the start of the
+    /// step it ran in), and the step's length.
+    pub(crate) fn since_found(&self) -> (f64, f64) {
+        let step = self.settings.step.value();
+        (step * f64::from(u32::try_from(self.since_detect + 1).unwrap_or(u32::MAX)), step)
+    }
+
+    /// Whether any body of a tree the general solver stepped (by the last packing) has left the bounds its contacts
+    /// were found for or strays from its path. The packed bodies are looked at as they are written back
+    /// (`lone_finish`).
     pub(crate) fn general_escaped(&self) -> bool {
+        let (elapsed, step) = self.since_found();
         self.lone.general_trees.iter().filter_map(|&t| self.trees.get(t)).any(|t| {
             t.links.iter().any(|l| {
                 let mut out = false;
                 let mut look = |b: usize| {
-                    out |= self.bodies.get(b).is_none_or(|e| self.broad.escaped(b, e, self.pose_of(b)));
+                    out |= self.bodies.get(b).is_none_or(|e| self.broad.escaped(b, e, &self.now_of(b), elapsed, step));
                 };
                 if l.riders.is_empty() {
                     look(l.body);

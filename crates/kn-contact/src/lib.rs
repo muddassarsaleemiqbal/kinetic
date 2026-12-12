@@ -10,6 +10,7 @@
 mod broad;
 mod narrow;
 mod now;
+mod path;
 mod point;
 pub mod probe;
 mod set;

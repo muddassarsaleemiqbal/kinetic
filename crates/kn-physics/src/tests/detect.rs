@@ -31,3 +31,33 @@ fn a_body_sped_up_between_detections_does_not_tunnel() {
         assert_eq!(w.faults(), 0);
     }
 }
+
+/// Two 5 mm steel balls 40 mm apart along x, both moving at +12 m/s in no gravity (round 13 review, finding 1). Found
+/// together, they close at nothing, so no point is found across their 30 mm gap, which is past the search's 22 mm
+/// reach. In the second step the leader is braked to rest (`−12 m / h`): it moves 25 mm against its follower's 50,
+/// both well inside the 200 mm their four-step bounds allow, and the gap is 5 mm. The follower must stop on it, as
+/// it does with contacts found every step: never more than 1 mm into it, never past it.
+#[test]
+fn a_body_braked_between_detections_is_not_passed_by_its_follower() {
+    for every in [4, 1] {
+        let mut w = World::new(Settings { gravity: DVec3::ZERO, detect_steps: every, ..Settings::default() });
+        let r = 0.005;
+        let ball = Shape::Sphere { radius: Meters::new(r) };
+        let mut desc = BodyDesc::dynamic(ball, Material::STEEL, Pose::at(DVec3::ZERO));
+        desc.velocity = DVec3::X * 12.0;
+        let rear = w.add_body(&desc).unwrap();
+        desc.pose = Pose::at(DVec3::X * 0.04);
+        let front = w.add_body(&desc).unwrap();
+        w.step();
+        let mass = Material::STEEL.density.value() * 4.0 / 3.0 * core::f64::consts::PI * r.powi(3);
+        let h = w.settings().step.value();
+        w.apply_force(front, DVec3::X * (-12.0 * mass / h), w.pose(front).unwrap().position);
+        let mut closest = f64::INFINITY;
+        for _ in 0..20 {
+            w.step();
+            let gap = w.pose(front).unwrap().position.x - w.pose(rear).unwrap().position.x - 2.0 * r;
+            closest = closest.min(gap);
+        }
+        assert!(closest > -1e-3, "every {every}: the follower went {} mm into or past the leader", -closest * 1e3);
+    }
+}

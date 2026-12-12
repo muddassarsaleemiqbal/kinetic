@@ -162,6 +162,7 @@ impl World {
     /// members broken.
     fn finish_step(&mut self, h: f64, sleeps: bool) {
         phase("finish.store", || self.scene().lone_store());
+        let (elapsed, step) = self.since_found();
         let left = phase("finish.lone", || {
             let (broad, bodies, every) = (&self.broad, &self.bodies, self.settings.detect_steps <= 1);
             let mut scene = kn_constraint::Scene {
@@ -178,7 +179,20 @@ impl World {
                 faults: &mut self.faults,
             };
             // Contacts found every step: nothing to look for.
-            scene.lone_finish(sleeps, |b, pose| !every && bodies.get(b).is_none_or(|e| broad.escaped(b, e, pose)))
+            // Read at the step's end: the coming step's start.
+            scene.lone_finish(sleeps, |b, (pose, v, w)| {
+                !every
+                    && bodies.get(b).is_none_or(|e| {
+                        let now = kn_contact::Now {
+                            pose: Some(pose),
+                            v,
+                            w,
+                            reach: e.shape.local_half_extents().length(),
+                            ..Default::default()
+                        };
+                        broad.escaped(b, e, &now, elapsed, step)
+                    })
+            })
         });
         self.escape_pending |= left;
         phase("finish.loads", || self.read_loads(h));

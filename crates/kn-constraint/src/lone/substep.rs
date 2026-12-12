@@ -245,9 +245,14 @@ impl Scene<'_> {
     /// detection span: `kn-physics`, `world/step.rs`); a body that could not be integrated is put to sleep. Every
     /// tree's applied forces, which were the step's, are cleared in the same pass.
     ///
-    /// Returns whether any packed body left the bounds its contacts were found for, as `escaped` (its body and its
-    /// new pose) tells: read here, in the pass that writes the pose, not in one of its own.
-    pub fn lone_finish(&mut self, speeds_wanted: bool, escaped: impl Fn(usize, Pose) -> bool + Sync) -> bool {
+    /// Returns whether any packed body left the bounds its contacts were found for, as `escaped` (its body, and its
+    /// new pose, velocity and angular velocity) tells: read here, in the pass that writes the pose, not in one of
+    /// its own.
+    pub fn lone_finish(
+        &mut self,
+        speeds_wanted: bool,
+        escaped: impl Fn(usize, (Pose, kn_math::DVec3, kn_math::DVec3)) -> bool + Sync,
+    ) -> bool {
         let mut speeds = core::mem::take(&mut self.lone.speeds);
         let mut keep = Vec::new();
         let lone = &self.lone;
@@ -270,7 +275,7 @@ impl Scene<'_> {
                     kn_articulation::sleep(t);
                 }
                 if let Some(l) = t.links.first()
-                    && escaped(l.body, l.pose)
+                    && escaped(l.body, (l.pose, t.root_v, t.root_w))
                 {
                     left.store(true, core::sync::atomic::Ordering::Relaxed);
                 }

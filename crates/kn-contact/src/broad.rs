@@ -17,6 +17,7 @@ use kn_body::profile::phase;
 
 use crate::Now;
 use crate::narrow::MARGIN;
+use crate::path::Path;
 
 /// Grid cell size, in metres.
 const CELL: f64 = 2.0;
@@ -106,6 +107,8 @@ pub struct Broad {
     pairs: Vec<(usize, usize)>,
     /// The world's move count when every body was last looked at.
     moves: u64,
+    /// Each body's pose and motion when contacts were last found: the path the narrow phase took it to follow.
+    paths: Vec<Option<Path>>,
 }
 
 impl Broad {
@@ -272,49 +275,47 @@ fn bounds_of(bodies: &[BodyEntry], body: usize, now: &Now, dt: f64) -> Option<Bo
 }
 
 impl Broad {
-    /// Whether `body` (its record `entry`) at `pose` has left the bounds it was given when contacts were last found
-    /// (see [`Broad::track`]); a body with none has.
+    /// Whether `body` (its record `entry`), as `now` reads it `elapsed` seconds after contacts were last found, has
+    /// left the bounds it was given then, or will have strayed from the path the narrow phase took it to follow by the
+    /// end of a step of `step` seconds (`path.rs`; see [`Broad::track`]); a body with neither has.
     #[must_use]
-    pub fn escaped(&self, body: usize, entry: &BodyEntry, pose: kn_body::Pose) -> bool {
+    pub fn escaped(&self, body: usize, entry: &BodyEntry, now: &Now, elapsed: f64, step: f64) -> bool {
         let Some(Some(was)) = self.tight.get(body).copied() else { return true };
+        let Some(Some(path)) = self.paths.get(body).copied() else { return true };
+        let Some(pose) = now.pose else { return true };
         let r = DMat3::from_quat(pose.rotation);
         let abs = DMat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
         let half = abs * entry.shape.local_half_extents() + DVec3::splat(0.5 * MARGIN);
         !was.contains(&Bounds { min: pose.position - half, max: pose.position + half })
+            || path.strays(pose, now.v, now.w, now.reach, elapsed, step)
     }
 
     /// Reads every body's pose and motion into `now` (each from `read`), as [`Broad::refresh`] does, for a step
-    /// that finds no contacts, and whether any awake body has left the bounds it was given when they were last found:
-    /// its shape at its pose now, grown by half the speculative margin, outside them. While none has, every pair that
-    /// could touch was found, and its points (their separations read from the poses each substep) stand; one that has
-    /// may meet a body no point was found for, and the contacts must be found again before this step is solved.
+    /// that finds no contacts, `elapsed` seconds after they were last found, and whether any awake body has left the
+    /// bounds it was given then (its shape at its pose now, grown by half the speculative margin, outside them) or
+    /// will have strayed from its path by the end of the coming step of `step` seconds (`path.rs`). While none has,
+    /// every pair that could touch was found, and its points (their separations read from the poses each substep)
+    /// stand; one that has may meet a body no point was found for, and the contacts must be found again before this
+    /// step is solved.
     pub fn track(
         &self,
         now: &mut Vec<Now>,
         bodies: &[BodyEntry],
         moves: u64,
+        (elapsed, step): (f64, f64),
         read: impl Fn(usize) -> Now + Sync,
     ) -> bool {
         let n = bodies.len();
-        if self.tight.len() != n || self.moves != moves {
+        if self.tight.len() != n || self.moves != moves || self.paths.len() != n {
             return true;
         }
         now.resize(n, Now::default());
-        let tight = &self.tight;
         now.par_iter_mut()
             .enumerate()
             .with_min_len(CHUNK)
             .map(|(b, slot)| {
                 *slot = read(b);
-                if !slot.awake {
-                    return false;
-                }
-                let still = Now { v: DVec3::ZERO, w: DVec3::ZERO, ..*slot };
-                match (tight.get(b).copied().flatten(), bounds_of(bodies, b, &still, 0.0)) {
-                    (Some(was), Some(is)) => !was.contains(&is),
-                    (None, Some(_)) => true,
-                    _ => false,
-                }
+                slot.awake && bodies.get(b).is_some_and(|e| self.escaped(b, e, slot, elapsed, step))
             })
             .reduce(|| false, |a, b| a || b)
     }
@@ -335,19 +336,22 @@ impl Broad {
         let all = self.moves != moves || self.fat.len() != n;
         self.tight.resize(n, None);
         self.fat.resize(n, None);
+        self.paths.resize(n, None);
         self.moves = moves;
         now.resize(n, Now::default());
-        // Each body read, each looked-at body's bounds kept in place, and those that left its enlarged box gathered
-        // in order, on the thread pool.
+        // Each body read and its path kept, each looked-at body's bounds kept in place, and those that left its
+        // enlarged box gathered in order, on the thread pool.
         let fat = &self.fat;
         let moved: Vec<(usize, Option<Bounds>)> = self
             .tight
             .par_iter_mut()
             .zip(now)
+            .zip(self.paths.par_iter_mut())
             .enumerate()
             .with_min_len(CHUNK)
-            .filter_map(|(b, (slot, now))| {
+            .filter_map(|(b, ((slot, now), path))| {
                 *now = read(b);
+                *path = Path::of(now);
                 if !all && !now.awake {
                     return None;
                 }
