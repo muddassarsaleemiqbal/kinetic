@@ -68,6 +68,24 @@ impl World {
         if let Some(b) = self.bodies.get_mut(body.0) {
             b.place = Place::Removed;
         }
+        // Whatever it touched wakes: a sleeper resting on it lost its support with its contacts, and nothing awake
+        // would touch it to wake it (round 13 review, finding 11: a box hung in the air over its removed floor).
+        let touched: Vec<usize> = self
+            .contacts
+            .pairs()
+            .iter()
+            .filter_map(|p| match (p.a == body.0, p.b == body.0) {
+                (true, false) => self.tree_of(p.b),
+                (false, true) => self.tree_of(p.a),
+                _ => None,
+            })
+            .collect();
+        for tree in touched {
+            if let Some(t) = self.trees.get_mut(tree) {
+                t.asleep = false;
+                t.still_time = 0.0;
+            }
+        }
         self.contacts.retain(|a, b| a != body.0 && b != body.0);
         for r in &mut self.ropes {
             if r.touches(body.0) {

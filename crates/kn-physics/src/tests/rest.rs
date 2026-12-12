@@ -272,3 +272,39 @@ fn early_searches_neither_postpone_sleep_nor_credit_it_to_new_bodies() {
     assert!(!w.is_asleep(new), "the new body was put to sleep in its first four steps");
     assert!((w.velocity(new).unwrap().0.x - 0.04).abs() < 1e-12);
 }
+
+/// A 0.2 m steel box settled asleep on a fixed floor of its own, and a welded bracket of two such boxes asleep on
+/// another; each floor is removed (round 13 review, finding 11). Its contacts went with it and nothing woke the
+/// sleepers, which hung in the air. Each wakes at once and falls freely, `½ g t²` (0.306 m in 0.25 s, to 1 mm), with
+/// contacts found every step and every fourth.
+#[test]
+fn removing_a_sleepers_support_wakes_it() {
+    for every in [1, 4] {
+        let mut w = World::new(crate::Settings { detect_steps: every, ..crate::Settings::default() });
+        let floor = |w: &mut World, x: f64| {
+            let shape = Shape::cuboid(DVec3::new(1.0, 0.2, 1.0));
+            w.add_body(&BodyDesc::fixed(shape, Material::STEEL, Pose::at(DVec3::new(x, 1.0, 0.0)))).unwrap()
+        };
+        let (lone_floor, bracket_floor) = (floor(&mut w, 0.0), floor(&mut w, 5.0));
+        let cube = Shape::cuboid(DVec3::splat(0.2));
+        let boxed = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(0.0, 1.2, 0.0)))).unwrap();
+        let a = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(4.9, 1.2, 0.0)))).unwrap();
+        let b = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(5.1, 1.2, 0.0)))).unwrap();
+        let d = super::joint_here(&w, JointKind::Fixed, a, b, DVec3::new(5.0, 1.2, 0.0), DVec3::X);
+        w.add_joint(a, b, &d).unwrap();
+        for _ in 0..240 {
+            w.step();
+        }
+        assert!(w.is_asleep(boxed) && w.is_asleep(a), "every {every}: not asleep after 1 s");
+        let before = [boxed, a].map(|x| w.pose(x).unwrap().position.y);
+        assert!(w.remove_body(lone_floor) && w.remove_body(bracket_floor));
+        for _ in 0..60 {
+            w.step();
+        }
+        let fell = [before[0] - w.pose(boxed).unwrap().position.y, before[1] - w.pose(a).unwrap().position.y];
+        let expected = 0.5 * 9.806_65 * 0.25 * 0.25;
+        for f in fell {
+            assert!((f - expected).abs() < 1e-3, "every {every}: fell {f} m, expected {expected}");
+        }
+    }
+}
