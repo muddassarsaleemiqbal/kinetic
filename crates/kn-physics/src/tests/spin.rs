@@ -383,3 +383,44 @@ fn an_unsettled_contact_is_counted() {
     let (lo, hi) = loads.iter().fold((f64::INFINITY, 0.0_f64), |(lo, hi), &l| (lo.min(l), hi.max(l)));
     assert!(loads.len() == 2 && hi - lo < 1e-2 * hi, "tread loads {loads:?}");
 }
+
+/// A round steel rod (0.04 m across, 0.6 m long) hung on a ball joint at one end, swung as a conical pendulum, with no
+/// spin about its own axis: a symmetric body loaded only through its axis keeps its spin about that axis (Euler's
+/// equations, `I₃ ω̇₃ = (I₁ − I₂) ω₁ ω₂ = 0`; Goldstein, *Classical Mechanics*, 3rd ed., section 5.6). Over 10 s its spin
+/// stays under 1e-9 rad/s.
+#[test]
+fn a_round_rod_on_a_ball_joint_keeps_no_spin() {
+    for substeps in [1, 4] {
+        let mut w = World::new(Settings { substeps, ..Settings::default() });
+        let top = DVec3::new(0.0, 3.0, 0.0);
+        let post = w
+            .add_body(&BodyDesc::fixed(
+                Shape::cuboid(DVec3::splat(0.05)),
+                Material::STEEL,
+                Pose::at(top + DVec3::Y * 0.05),
+            ))
+            .unwrap();
+        let axis = DVec3::new(0.5, -1.0, 0.2).normalize();
+        let shape = Shape::Cylinder { half_length: Meters::new(0.3), radius: Meters::new(0.02) };
+        let mut desc = BodyDesc::dynamic(
+            shape,
+            Material::STEEL,
+            Pose::new(top + axis * 0.3, DQuat::from_rotation_arc(DVec3::X, axis)),
+        );
+        // Swung about the vertical and across, as a crane's steering cylinder swings with its lever.
+        let swing = DVec3::new(0.3, 1.2, -0.4);
+        let swing = swing - axis * swing.dot(axis);
+        desc.angular_velocity = swing;
+        desc.velocity = swing.cross(axis * 0.3);
+        let rod = w.add_body(&desc).unwrap();
+        let d = super::joint_here(&w, JointKind::Ball, post, rod, top, axis);
+        w.add_joint(post, rod, &d).unwrap();
+        let mut most: f64 = 0.0;
+        for _ in 0..2400 {
+            w.step();
+            let (pose, (_, spin)) = (w.pose(rod).unwrap(), w.velocity(rod).unwrap());
+            most = most.max(spin.dot(pose.rotation * DVec3::X).abs());
+        }
+        assert!(most < 1e-9, "{substeps} substeps: the rod spun at {most} rad/s about its own axis");
+    }
+}

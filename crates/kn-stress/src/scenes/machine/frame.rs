@@ -241,9 +241,15 @@ fn head_sheaves(
     Some(([main, aux], adapter))
 }
 
-/// A pinned cylinder from point `p` on `parent` to point `q` on `child`: a barrel hinged at `p`, a rod sliding in
-/// it, hinged to the child at `q` (closing a loop), both pins along `pin`. At its present length it is `travel` along
-/// its `stroke` (0: retracted).
+/// A cylinder from point `p` on `parent` to point `q` on `child`: a barrel on a cross at `p` ([`base_eye`]), a rod
+/// sliding in it (the slider keeps it from turning in the barrel), on a spherical bearing at `q` (closing a loop). At
+/// its present length it is `travel` along its `stroke` (0: retracted).
+///
+/// A hydraulic cylinder's eyes swing on spherical plain bearings (ISO 6982 rod eyes; ISO 12240-1 radial spherical
+/// plain bearings), so it pins no plane: its eyes take force along its line and no moment across it. Pinned by hinges
+/// both along `pin`, a planar linkage's loop closed with five rows, three of them dependent (out of the linkage's
+/// plane, already held by its hinges), which the dense solve found and dropped each substep; with the rod's eye a ball
+/// it closes with three, none dependent (the parent's decision, decisions §32).
 pub(super) fn pinned(
     rig: &mut Rig<'_>,
     acts: &mut Vec<Act>,
@@ -257,10 +263,28 @@ pub(super) fn pinned(
     let turn = along(u);
     let barrel = rig.part(cylinder(bore / 2.0 + 0.01, 0.55 * length), Material::STEEL, p + u * 0.275 * length, turn)?;
     let rod_body = rig.part(cylinder(rod / 2.0, 0.55 * length), Material::STEEL, q - u * 0.275 * length, turn)?;
-    rig.joint(JointKind::Hinge { limits: None }, parent, barrel, p, pin)?;
+    base_eye(rig, (parent, barrel), (p, pin, u), rod)?;
     // The slider's frame where barrel and rod overlap, on both.
     ram_at(rig, acts, (barrel, rod_body), (p + u * 0.5 * length, u), (bore, rod, stroke, hose), travel)?;
-    rig.joint(JointKind::Hinge { limits: None }, rod_body, child, q, pin)?;
+    rig.joint(JointKind::Ball, rod_body, child, q, u)?;
+    Some(())
+}
+
+/// A cylinder's base eye at `p`: its barrel swinging on `parent` both ways across its axis `u` but not turning about
+/// it, through a cross of steel the rod's diameter `rod` across, hinged to the parent about `pin` and to the barrel
+/// about `u × pin` (a cardan joint). A spherical bearing swings so too, and the cylinder's hoses keep its barrel from
+/// turning on it; with balls at both eyes the barrel and rod were free to turn together about their line, held by
+/// nothing the scene models, and drifted to 0.08 rad/s in 10 s (decisions §32).
+pub(super) fn base_eye(
+    rig: &mut Rig<'_>,
+    (parent, barrel): (BodyId, BodyId),
+    (p, pin, u): (DVec3, DVec3, DVec3),
+    rod: f64,
+) -> Option<()> {
+    let across = u.cross(pin).normalize_or(u.any_orthonormal_vector());
+    let cross = rig.part(cuboid(rod, rod, rod), Material::STEEL, p, along(pin))?;
+    rig.joint(JointKind::Hinge { limits: None }, parent, cross, p, pin)?;
+    rig.joint(JointKind::Hinge { limits: None }, cross, barrel, p, across)?;
     Some(())
 }
 

@@ -35,8 +35,9 @@ impl World {
     /// The deepest overlap among `bodies` at their poses now, whatever their collision groups (parts of one machine,
     /// which never collide, must still not be inside each other: a mass counted twice, a part no one could build), and
     /// how deep; `None` if none overlaps. Pairs joined directly by a joint are left out (a pin through its eye, a rod in
-    /// its barrel), as are members welded into one rigid part (their welds share their nodes) and parts nested along
-    /// one line of sliders (a telescope's sections, a cylinder's barrel and rod: hollow in the real thing, solid here).
+    /// its barrel), as are pairs joined through a cross (a cardan joint, `World::crossed`), members welded into one rigid
+    /// part (their welds share their nodes) and parts nested along one line of sliders (a telescope's sections, a
+    /// cylinder's barrel and rod: hollow in the real thing, solid here).
     /// For a scene just built.
     #[must_use]
     pub fn deepest_overlap_among(&mut self, bodies: &[BodyId]) -> Option<(BodyId, BodyId, Meters)> {
@@ -63,6 +64,7 @@ impl World {
                 nests.join(j.parent, j.child);
             }
         }
+        let crossed = self.crossed();
         let mut found: Vec<(usize, usize, f64)> = Vec::new();
         for (i, &(a, alo, ahi)) in boxed.iter().enumerate() {
             for &(b, blo, bhi) in boxed.iter().skip(i + 1) {
@@ -71,6 +73,7 @@ impl World {
                 }
                 let pair = (a.min(b), a.max(b));
                 if self.jointed.binary_search(&pair).is_ok()
+                    || crossed.binary_search(&pair).is_ok()
                     || self.rigidly_joined(a, b)
                     || nests.find(a) == nests.find(b)
                 {
@@ -85,6 +88,33 @@ impl World {
         }
         found.sort_by(|x, y| y.2.total_cmp(&x.2).then(x.0.cmp(&y.0)).then(x.1.cmp(&y.1)));
         found.into_iter().map(|(a, b, d)| (BodyId(a), BodyId(b), Meters::new(d))).collect()
+    }
+
+    /// The pairs of bodies joined through a cross: a body that is the child of one hinge and the parent of another
+    /// at the same point (a cardan joint, a cylinder's base eye in scene A) joins the two outer bodies at that point as
+    /// one joint would, its eye in their clevis. Each pair once, `(lower, higher)`, sorted.
+    fn crossed(&self) -> Vec<(usize, usize)> {
+        let hinged = |j: &&kn_articulation::JointEntry| {
+            j.place != kn_articulation::JointPlace::Broken
+                && matches!(j.desc.kind, kn_articulation::JointKind::Hinge { .. })
+        };
+        // Each hinge by its child body, then each by its parent: the ones meeting on one body at one point pair up.
+        let mut into: Vec<(usize, usize, DVec3)> =
+            self.joints.iter().filter(hinged).map(|j| (j.child, j.parent, j.desc.anchor_child)).collect();
+        into.sort_by_key(|&(c, p, _)| (c, p));
+        let mut pairs = Vec::new();
+        for j in self.joints.iter().filter(hinged) {
+            let (cross, outer, at) = (j.parent, j.child, j.desc.anchor_parent);
+            let first = into.partition_point(|&(c, _, _)| c < cross);
+            for &(_, other, there) in into.get(first..).unwrap_or(&[]).iter().take_while(|&&(c, _, _)| c == cross) {
+                if other != outer && (there - at).length() < 1e-9 {
+                    pairs.push((other.min(outer), other.max(outer)));
+                }
+            }
+        }
+        pairs.sort_unstable();
+        pairs.dedup();
+        pairs
     }
 
     /// How far a joint's anchor lies outside the farther of its two bodies, at their poses now: zero when it is on

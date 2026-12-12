@@ -125,21 +125,21 @@ fn station(rig: &mut Rig<'_>, bracket: BodyId, base: DVec3, side: f64) -> Option
     Some((strut, arm, reach))
 }
 
-/// A strut from `top` on the bracket to `bottom` on the lower arm, both pins about x: a barrel and a rod sliding in
-/// it, built at its shortest (the slider's travel 0, full bump), so it extends `STRUT.2` to full droop.
+/// A strut from `top` on the bracket to `bottom` on the lower arm, its eyes as a cylinder's (`frame::pinned`: a cross
+/// at the top, a ball at the bottom, its pin about x): a barrel and a rod sliding in it, built at its shortest (the
+/// slider's travel 0, full bump), so it extends `STRUT.2` to full droop.
 fn strut(rig: &mut Rig<'_>, (chassis, arm): (BodyId, BodyId), (top, bottom): (DVec3, DVec3)) -> Option<JointId> {
     let (bore, rod, stroke) = STRUT;
     let length = (bottom - top).length();
     let u = (bottom - top).normalize_or(-DVec3::Y);
-    let hinge = JointKind::Hinge { limits: None };
     let barrel =
         rig.part(cylinder(bore / 2.0 + 0.01, 0.55 * length), Material::STEEL, top + u * 0.275 * length, along(u))?;
     let rod_body =
         rig.part(cylinder(rod / 2.0, 0.55 * length), Material::STEEL, bottom - u * 0.275 * length, along(u))?;
-    rig.joint(hinge, chassis, barrel, top, DVec3::X)?;
+    super::frame::base_eye(rig, (chassis, barrel), (top, DVec3::X, u), rod)?;
     let kind = JointKind::Slider { limits: Some([Meters::new(0.0), Meters::new(stroke)]) };
     let desc = rig.desc(kind, barrel, rod_body, top + u * 0.5 * length, u)?.with_friction(seal_friction(bore));
     let slider = rig.add(barrel, rod_body, &desc)?;
-    rig.joint(hinge, rod_body, arm, bottom, DVec3::X)?;
+    rig.joint(JointKind::Ball, rod_body, arm, bottom, u)?;
     Some(slider)
 }
