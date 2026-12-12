@@ -58,6 +58,27 @@ impl Tree {
             .collect()
     }
 
+    /// [`Tree::parent_rotations`] where a ball joint needs it (its rate is in world axes), each such parent's pose
+    /// brought up first ([`Tree::fresh_path`]); the identity for the other joints, which do not read it.
+    fn parent_rotations_now(&mut self, statics: &[Pose]) -> Vec<DQuat> {
+        (0..self.links.len())
+            .map(|i| {
+                let Some(l) = self.links.get(i) else { return DQuat::IDENTITY };
+                if !matches!(l.q, JointPos::Rot(_)) {
+                    return DQuat::IDENTITY;
+                }
+                if let super::Parent::Link(p) = l.parent {
+                    self.fresh_path(statics, p);
+                }
+                let Some(l) = self.links.get(i) else { return DQuat::IDENTITY };
+                match (parent_pose(&self.links, statics, l.parent), l.joint) {
+                    (Some(base), Some((_, desc))) => base.compose(&parent_frame(&desc)).rotation,
+                    _ => DQuat::IDENTITY,
+                }
+            })
+            .collect()
+    }
+
     /// Puts the tree at the step's start state moved by `t` along the given rates.
     fn stage_state(&mut self, statics: &[Pose], t: f64, rates: &[(DVec3, DVec3)], root: RootRates) {
         for (l, &(qd, qdd)) in self.links.iter_mut().zip(rates) {
@@ -287,6 +308,35 @@ impl Tree {
         }
     }
 
+    /// [`Tree::displace`] without the link poses: each link is left stale (the free root, moved directly, is not),
+    /// for [`Tree::fresh_path`] to bring up the links a reader needs and [`Tree::refresh_poses`] the rest. A
+    /// projection's blocks each read their own rows' links only, and the whole tree's poses once a block were a pass
+    /// over every link for each of scene A's twelve blocks.
+    pub fn displace_joints(&mut self, statics: &[Pose], d_root: Sv) {
+        if self.is_lone() {
+            self.displace(statics, d_root);
+            return;
+        }
+        // A ball's displacement is in world axes at the poses it was found at, before this one moves anything.
+        let rot = self.parent_rotations_now(statics);
+        if self.is_free()
+            && let Some(root) = self.links.first_mut()
+        {
+            root.pose.position += d_root.lin;
+            root.pose.rotation = (DQuat::from_scaled_axis(d_root.ang) * root.pose.rotation).normalize();
+        }
+        for (l, r) in self.links.iter_mut().zip(&rot) {
+            let d = if matches!(l.q, JointPos::Rot(_)) { r.inverse() * l.dyn_.dqd } else { l.dyn_.dqd };
+            l.q = moved(l.q, d);
+        }
+        let free = self.is_free();
+        self.stale.clear();
+        self.stale.resize(self.links.len(), true);
+        if let (true, Some(root)) = (free, self.stale.first_mut()) {
+            *root = false;
+        }
+    }
+
     /// Moves the joints by the response left in `dqd` by [`Tree::propagate`] and the free root by `d_root`, taken
     /// as displacements rather than velocities (a position projection), then the link poses.
     pub fn displace(&mut self, statics: &[Pose], d_root: Sv) {
@@ -297,13 +347,16 @@ impl Tree {
             }
             return;
         }
+        // A ball's displacement is in world axes at the poses it was found at, before this one moves anything: read
+        // after the free root's move, a ball hung from the root was turned in the root's new frame, the others in
+        // their parents' old ones.
+        let rot = self.parent_rotations(statics);
         if self.is_free()
             && let Some(root) = self.links.first_mut()
         {
             root.pose.position += d_root.lin;
             root.pose.rotation = (DQuat::from_scaled_axis(d_root.ang) * root.pose.rotation).normalize();
         }
-        let rot = self.parent_rotations(statics);
         for (l, r) in self.links.iter_mut().zip(&rot) {
             let d = if matches!(l.q, JointPos::Rot(_)) { r.inverse() * l.dyn_.dqd } else { l.dyn_.dqd };
             l.q = moved(l.q, d);

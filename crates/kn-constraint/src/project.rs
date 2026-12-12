@@ -123,6 +123,11 @@ impl Part<'_> {
                 self.project_block(rows, block, h);
             }
         });
+        // The blocks left their trees' poses behind their joints (`displace_block`); the contacts read them all.
+        let statics = self.statics;
+        for (_, t) in self.trees.mine_mut() {
+            t.refresh_poses(statics);
+        }
         let first = super::solve::first_contact(rows);
         let mut targets: Vec<(usize, f64)> = Vec::new();
         for (i, r) in rows.iter().enumerate().skip(first) {
@@ -164,6 +169,17 @@ impl Part<'_> {
 
     /// Projects a block's active rows exactly: `A y = −(position − target)`.
     fn project_block(&mut self, rows: &[Row], block: &Block, h: f64) {
+        // The poses its rows read, brought up to the last block's displacement.
+        let statics = self.statics;
+        for row in block.rows.iter().filter_map(|&ri| rows.get(ri)) {
+            for side in &row.sides {
+                if let Side::Body { tree, link, .. } = *side
+                    && let Some(t) = self.trees.get_mut(tree)
+                {
+                    t.fresh_path(statics, link);
+                }
+            }
+        }
         let n = block.rows.len();
         let active: Vec<(usize, Row, f64)> = block
             .rows
@@ -256,7 +272,7 @@ impl Part<'_> {
         for (tree, sources) in per_tree {
             if let Some(t) = self.trees.get_mut(tree) {
                 let d_root = t.propagate(&sources);
-                t.displace(statics, d_root);
+                t.displace_joints(statics, d_root);
             }
         }
     }

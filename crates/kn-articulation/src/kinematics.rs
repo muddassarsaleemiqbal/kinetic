@@ -37,6 +37,55 @@ pub fn parent_pose(links: &[Link], statics: &[Pose], parent: Parent) -> Option<P
 }
 
 impl Tree {
+    /// Brings link `i`'s pose up to its joint positions after [`Tree::displace_joints`]: its own and its stale
+    /// ancestors', parents first, as [`Tree::forward_kinematics`] finds them. Nothing to do when no link is stale.
+    pub fn fresh_path(&mut self, statics: &[Pose], i: usize) {
+        if self.stale.is_empty() {
+            return;
+        }
+        let mut path = core::mem::take(&mut self.path);
+        path.clear();
+        let mut at = Some(i);
+        while let Some(k) = at {
+            if !self.stale.get(k).copied().unwrap_or(false) {
+                break;
+            }
+            path.push(k);
+            at = match self.links.get(k).map(|l| l.parent) {
+                Some(Parent::Link(p)) => Some(p),
+                _ => None,
+            };
+        }
+        for &k in path.iter().rev() {
+            self.pose_from_parent(statics, k);
+            if let Some(s) = self.stale.get_mut(k) {
+                *s = false;
+            }
+        }
+        self.path = path;
+    }
+
+    /// Brings every link's pose up to its joint positions if any lags them ([`Tree::displace_joints`]).
+    pub fn refresh_poses(&mut self, statics: &[Pose]) {
+        if !self.stale.is_empty() {
+            self.forward_kinematics(statics);
+            self.stale.clear();
+        }
+    }
+
+    /// Link `i`'s pose from its parent's and its joint position (a free root keeps its own).
+    fn pose_from_parent(&mut self, statics: &[Pose], i: usize) {
+        let Some(link) = self.links.get(i) else { return };
+        let (Some(base), Some((_, desc))) = (parent_pose(&self.links, statics, link.parent), link.joint) else {
+            return;
+        };
+        let pose =
+            base.compose(&parent_frame(&desc)).compose(&joint_transform(link.q)).compose(&child_frame(&desc).inverse());
+        if let Some(l) = self.links.get_mut(i) {
+            l.pose = pose;
+        }
+    }
+
     /// Recomputes every jointed link's pose from its parent's pose and its joint position.
     pub fn forward_kinematics(&mut self, statics: &[Pose]) {
         for i in 0..self.links.len() {

@@ -232,6 +232,9 @@ pub struct Tree {
     /// composite): its response is then its inverse inertia, as a lone body's ([`Tree::is_lone`]), its articulated
     /// quantities unset. Set each step by the packed solver's plan (`kn-constraint`, `plan_lone`).
     pub rigid: bool,
+    /// Links whose pose lags their joint positions after [`Tree::displace_joints`] (empty when none does): a
+    /// projection moves the joints block by block, and each block reads only its own rows' links.
+    pub stale: Vec<bool>,
 }
 
 /// A force on a link held through a substep's free motion (see `held.rs` in `kn-constraint`): a loop joint's at a
