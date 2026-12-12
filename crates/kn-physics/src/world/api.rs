@@ -121,6 +121,8 @@ impl World {
             impulse_step: 0.0,
             refused: 0,
             slept: Vec::new(),
+            composites: true,
+            unmerged: Vec::new(),
         }
     }
 
@@ -160,6 +162,7 @@ impl World {
             material: desc.material,
             collider: kn_geom::collider(&desc.shape),
             place,
+            rider: None,
         });
         Ok(BodyId(id))
     }
@@ -252,12 +255,21 @@ impl World {
         }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
-        if let Some(Place::Link { tree, link }) = self.bodies.get(body.0).map(|b| b.place)
+        let Some(b) = self.bodies.get(body.0) else { return };
+        if let Place::Link { tree, link } = b.place
             && let Some(t) = self.trees.get_mut(tree)
             && let Some(l) = t.links.get_mut(link)
         {
             l.force += force;
             l.torque += (point - l.pose.position).cross(force);
+            // A rider's own, for its welds' loads.
+            if let Some(rides) = b.rider
+                && let Some(r) = l.riders.get_mut(rides.index)
+            {
+                let centre = l.pose.compose(&rides.offset).position;
+                r.force += force;
+                r.torque += (point - centre).cross(force);
+            }
             t.asleep = false;
             t.still_time = 0.0;
         }
@@ -274,7 +286,7 @@ impl World {
     pub fn pose(&self, body: BodyId) -> Option<Pose> {
         match self.bodies.get(body.0)?.place {
             Place::Static(s) => self.statics.get(s).copied(),
-            Place::Link { tree, link } => self.trees.get(tree)?.links.get(link).map(|l| l.pose),
+            Place::Link { .. } => Some(self.pose_of(body.0)),
             Place::Removed => None,
         }
     }
@@ -287,7 +299,7 @@ impl World {
             Place::Link { tree, link } => {
                 let t = self.trees.get(tree)?;
                 let l = t.links.get(link)?;
-                Some((t.point_velocity(link, l.pose.position), l.v.ang))
+                Some((t.point_velocity(link, self.pose_of(body.0).position), l.v.ang))
             }
             Place::Removed => None,
         }

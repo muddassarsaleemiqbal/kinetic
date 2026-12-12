@@ -35,7 +35,7 @@ impl Scene<'_> {
         row.sides
             .iter()
             .map(|s| match *s {
-                Side::Body { tree, link, j } if self.holds(tree) => {
+                Side::Body { tree, link, j, .. } if self.holds(tree) => {
                     self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| -h * l.v.dot(j))
                 }
                 Side::Body { tree, j, .. } => self

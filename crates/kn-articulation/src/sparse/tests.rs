@@ -31,6 +31,7 @@ fn branched() -> Tree {
         v: Sv::ZERO,
         dyn_: LinkDynamics::default(),
         rk: Stage::default(),
+        riders: Vec::new(),
     };
     let mut links = vec![link(0, Parent::Free, None, JointPos::None)];
     for (k, (parent, kind, a, b, axis)) in joints.into_iter().enumerate() {

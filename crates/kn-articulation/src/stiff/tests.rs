@@ -29,6 +29,7 @@ fn chain(masses: &[f64]) -> Tree {
                 v: Sv::ZERO,
                 dyn_: LinkDynamics::default(),
                 rk: Stage::default(),
+                riders: Vec::new(),
             }
         })
         .collect();

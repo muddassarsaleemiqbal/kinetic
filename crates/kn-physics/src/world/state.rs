@@ -91,6 +91,10 @@ pub struct World {
     pub(crate) refused: u64,
     /// Each tree's sleep at the last step's end (`world/step.rs`, `forget_walls`).
     pub(crate) slept: Vec<bool>,
+    /// Whether welded links are merged into composite links (`world/composite.rs`).
+    pub(crate) composites: bool,
+    /// Trees to merge before the next step, sorted.
+    pub(crate) unmerged: Vec<usize>,
 }
 
 impl World {

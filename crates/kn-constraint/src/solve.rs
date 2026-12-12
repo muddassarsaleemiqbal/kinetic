@@ -50,7 +50,9 @@ impl Part<'_> {
         for s in &row.sides {
             v += match *s {
                 Side::Still => 0.0,
-                Side::Body { tree, link, j } => self.trees.get_mut(tree).map_or(0.0, |t| t.velocity_at(link).0.dot(j)),
+                Side::Body { tree, link, j, .. } => {
+                    self.trees.get_mut(tree).map_or(0.0, |t| t.velocity_at(link).0.dot(j))
+                }
                 Side::Dof { tree, link, j } => self.trees.get_mut(tree).map_or(0.0, |t| t.velocity_at(link).1.dot(j)),
             };
         }
@@ -152,7 +154,7 @@ impl Part<'_> {
         for s in &row.sides {
             match *s {
                 Side::Still => {}
-                Side::Body { tree, link, j } => match found {
+                Side::Body { tree, link, j, .. } => match found {
                     None => found = Some((tree, link, j)),
                     Some((t, l, sum)) if t == tree && l == link => found = Some((t, l, sum + j)),
                     Some(_) => return None,
@@ -189,7 +191,7 @@ impl Part<'_> {
             t.path = span;
             for s in &row.sides {
                 k += match *s {
-                    Side::Body { tree: tt, link, j } if tt == tree => {
+                    Side::Body { tree: tt, link, j, .. } if tt == tree => {
                         t.links.get(link).map_or(0.0, |l| l.dyn_.dv.dot(j))
                     }
                     Side::Dof { tree: tt, link, j } if tt == tree => {
@@ -210,7 +212,9 @@ impl Part<'_> {
         for s in &row.sides {
             match *s {
                 Side::Still => {}
-                Side::Body { tree, link, j } => free += self.trees.get(tree).map_or(0.0, |t| t.free_response(link, j)),
+                Side::Body { tree, link, j, .. } => {
+                    free += self.trees.get(tree).map_or(0.0, |t| t.free_response(link, j))
+                }
                 Side::Dof { .. } => return None,
             }
         }

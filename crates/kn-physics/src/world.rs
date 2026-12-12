@@ -9,6 +9,7 @@
 //! depends on it.
 
 mod api;
+mod composite;
 mod detect;
 mod edit;
 mod islands;
@@ -21,6 +22,7 @@ mod ropes;
 mod state;
 mod step;
 mod topology;
+mod welded;
 
 pub use api::{BodyDesc, BodyKind, CouplingDesc};
 pub use edit::BodyLoad;

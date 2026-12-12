@@ -5,7 +5,7 @@ use kn_math::{DQuat, DVec3};
 use crate::{ContactSet, Now, narrow_phase};
 
 fn body(shape: Shape) -> BodyEntry {
-    BodyEntry { collider: collider(&shape), shape, material: Material::STEEL, place: Place::Removed }
+    BodyEntry { collider: collider(&shape), shape, material: Material::STEEL, place: Place::Removed, rider: None }
 }
 
 fn now(pose: Pose, shape: &Shape) -> Now {

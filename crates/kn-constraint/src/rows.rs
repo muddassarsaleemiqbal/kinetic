@@ -20,8 +20,9 @@ use kn_body::Sv;
 pub(crate) enum Side {
     /// A static or sleeping body: no velocity, no response.
     Still,
-    /// A link, with the row's direction as a spatial force about the link's reference point.
-    Body { tree: usize, link: usize, j: Sv },
+    /// A link, with the row's direction as a spatial force about the link's reference point, and the body it acts
+    /// on (one of a composite link's riders, or the link's own).
+    Body { tree: usize, link: usize, j: Sv, body: usize },
     /// A joint's coordinates, with the row's direction as a generalized force.
     Dof { tree: usize, link: usize, j: DVec3 },
 }
@@ -136,7 +137,7 @@ impl Scene<'_> {
             return Side::Still;
         }
         let at = t.links.get(link).map_or(DVec3::ZERO, |l| l.dyn_.at);
-        Side::Body { tree, link, j: Sv::force_at(f, x - at) + Sv::new(m, DVec3::ZERO) }
+        Side::Body { tree, link, j: Sv::force_at(f, x - at) + Sv::new(m, DVec3::ZERO), body }
     }
 
     /// Whether bodies `a` and `b` are links of one tree with only fixed joints of the tree between them, or are each
@@ -391,7 +392,7 @@ pub(crate) fn sources(sides: &[Side; 3], tree: usize, lambda: f64) -> ([Source; 
     let mut n = 0;
     for s in sides {
         let src = match *s {
-            Side::Body { tree: t, link, j } if t == tree => Source::Link(link, j * lambda),
+            Side::Body { tree: t, link, j, .. } if t == tree => Source::Link(link, j * lambda),
             Side::Dof { tree: t, link, j } if t == tree => Source::Joint(link, j * lambda),
             _ => continue,
         };

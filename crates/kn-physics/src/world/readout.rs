@@ -80,6 +80,11 @@ impl World {
                 j.load = load;
             }
         }
+        for (j, load) in self.welded_loads(h) {
+            if let Some(e) = self.joints.get_mut(j) {
+                e.load = load;
+            }
+        }
         for c in &mut self.couplings {
             c.load = c.lambda / h;
         }
@@ -124,7 +129,7 @@ impl World {
                 j.stress = Some(stress);
                 if stress.utilisation >= 1.0 {
                     let tree = match j.place {
-                        JointPlace::Tree { tree, .. } => Some(tree),
+                        JointPlace::Tree { tree, .. } | JointPlace::Welded { tree, .. } => Some(tree),
                         _ => match self.bodies.get(j.parent).map(|b| b.place) {
                             Some(kn_body::Place::Link { tree, .. }) => Some(tree),
                             _ => None,
@@ -135,6 +140,14 @@ impl World {
             }
         }
         over.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)));
+        // A weld past ultimate inside a composite: its tree on links a body, so its welds are tree joints again and
+        // their paths are read as below (`composite.rs`). Merged again before the next step.
+        for &(tree, _, ji) in &over {
+            if matches!(self.joints.get(ji).map(|j| j.place), Some(JointPlace::Welded { .. })) {
+                self.explode(tree);
+                self.mark_unmerged(tree);
+            }
+        }
         let mut cut: Vec<(usize, usize)> = Vec::new();
         let mut breaking = Vec::new();
         for &(tree, _, ji) in &over {

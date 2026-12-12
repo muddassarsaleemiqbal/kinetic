@@ -101,9 +101,10 @@ pub fn free_motion(body: &Rigid, g: DVec3, h: f64) -> Option<FreeMotion> {
 }
 
 impl Tree {
-    /// Whether the tree is a single free body.
+    /// Whether the tree is a single free body, not a composite (the packed solver reads a contact's anchors in its
+    /// body's frame, which a rider's is not).
     pub fn is_lone(&self) -> bool {
-        self.links.len() == 1 && self.is_free()
+        self.links.len() == 1 && self.is_free() && self.links.first().is_some_and(|l| l.riders.is_empty())
     }
 
     /// [`Tree::integrate_free`] for a lone body (see [`free_motion`]).

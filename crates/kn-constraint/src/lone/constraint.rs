@@ -92,7 +92,9 @@ impl Scene<'_> {
             Some(Place::Link { tree, link }) => match lone.index.get(tree).copied() {
                 Some(i) if i != STILL => Role::Lone(i),
                 _ => match self.trees.get(tree) {
-                    Some(t) if t.asleep => Role::Still(t.links.get(link).map_or(Pose::IDENTITY, |l| l.pose)),
+                    Some(t) if t.asleep => Role::Still(
+                        t.links.get(link).zip(self.bodies.get(body)).map_or(Pose::IDENTITY, |(l, b)| b.pose_in(l.pose)),
+                    ),
                     Some(_) => Role::General,
                     None => Role::Still(Pose::IDENTITY),
                 },

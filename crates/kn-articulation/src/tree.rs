@@ -59,6 +59,10 @@ pub struct Link {
     pub dyn_: LinkDynamics,
     /// Its Runge-Kutta bookkeeping for the current substep.
     pub rk: Stage,
+    /// The bodies welded into it, when it is a composite of several (`composite.rs`): then its pose, mass and inertia
+    /// are theirs combined, its pose at their centre of mass along their principal axes, and `body` is the first
+    /// rider's. Empty for a link that is one body.
+    pub riders: Vec<crate::Rider>,
 }
 
 /// A link's Runge-Kutta bookkeeping for one substep.
@@ -400,6 +404,7 @@ impl Tree {
             v: Sv::new(w, v),
             dyn_: LinkDynamics { at: pose.position, ..LinkDynamics::default() },
             rk: Stage::default(),
+            riders: Vec::new(),
         };
         Self { links: vec![link], root_w: w, root_v: v, root_sv: Sv::new(w, v), ..Self::default() }
     }

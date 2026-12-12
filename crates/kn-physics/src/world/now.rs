@@ -17,8 +17,9 @@ impl World {
             Place::Link { tree, link } => {
                 let Some(t) = self.trees.get(tree) else { return Now::default() };
                 let Some(l) = t.links.get(link) else { return Now::default() };
-                let v = t.point_velocity(link, l.pose.position);
-                Now { pose: Some(l.pose), v, w: l.v.ang, reach, tree: Some(tree), awake: !t.asleep }
+                let pose = b.pose_in(l.pose);
+                let v = t.point_velocity(link, pose.position);
+                Now { pose: Some(pose), v, w: l.v.ang, reach, tree: Some(tree), awake: !t.asleep }
             }
             Place::Removed => Now::default(),
         }

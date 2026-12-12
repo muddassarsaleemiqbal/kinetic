@@ -252,6 +252,10 @@ impl Scene<'_> {
                 for l in &mut t.links {
                     l.force = kn_math::DVec3::ZERO;
                     l.torque = kn_math::DVec3::ZERO;
+                    for r in &mut l.riders {
+                        r.force = kn_math::DVec3::ZERO;
+                        r.torque = kn_math::DVec3::ZERO;
+                    }
                 }
                 let Some(i) = lone.index.get(ti).and_then(|&i| usize::try_from(i).ok()) else {
                     return ((None, false), true);

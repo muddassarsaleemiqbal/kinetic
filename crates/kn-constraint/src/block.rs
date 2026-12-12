@@ -109,7 +109,7 @@ impl Part<'_> {
                         .sides
                         .iter()
                         .map(|s| match *s {
-                            Side::Body { tree: tt, link, j } if tt == tree => {
+                            Side::Body { tree: tt, link, j, .. } if tt == tree => {
                                 t.links.get(link).map_or(0.0, |l| l.dyn_.dv.dot(j))
                             }
                             Side::Dof { tree: tt, link, j } if tt == tree => {
@@ -141,12 +141,14 @@ impl Part<'_> {
         row.sides
             .iter()
             .map(|s| match *s {
-                Side::Body { tree, link, j } => self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| {
-                    let local = l.pose.rotation.inverse() * j.ang;
-                    let turn = |x: f64, i: f64| if i > 0.0 { x * x / i } else { 0.0 };
-                    let lin = if l.mass > 0.0 { j.lin.length_squared() / l.mass } else { 0.0 };
-                    lin + turn(local.x, l.inertia.x) + turn(local.y, l.inertia.y) + turn(local.z, l.inertia.z)
-                }),
+                Side::Body { tree, link, j, .. } => {
+                    self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| {
+                        let local = l.pose.rotation.inverse() * j.ang;
+                        let turn = |x: f64, i: f64| if i > 0.0 { x * x / i } else { 0.0 };
+                        let lin = if l.mass > 0.0 { j.lin.length_squared() / l.mass } else { 0.0 };
+                        lin + turn(local.x, l.inertia.x) + turn(local.y, l.inertia.y) + turn(local.z, l.inertia.z)
+                    })
+                }
                 Side::Dof { .. } | Side::Still => 0.0,
             })
             .sum()

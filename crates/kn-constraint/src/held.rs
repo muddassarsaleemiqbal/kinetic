@@ -52,7 +52,10 @@ impl Scene<'_> {
             if force == DVec3::ZERO || !force.is_finite() {
                 continue;
             }
-            let Some(Place::Link { tree, link }) = self.bodies.get(body).map(|b| b.place) else { continue };
+            let Some(b) = self.bodies.get(body) else { continue };
+            let Place::Link { tree, link } = b.place else { continue };
+            // A rider's point in its link's frame.
+            let local = b.rider.map_or(local, |r| r.offset.transform_point(local));
             if !self.holds(tree) {
                 continue;
             }

@@ -2,7 +2,7 @@
 
 use kn_geom::{Shape, SharedShape};
 
-use crate::Material;
+use crate::{Material, Pose};
 
 /// Where a body lives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,4 +31,28 @@ pub struct BodyEntry {
     pub collider: SharedShape,
     /// Where it lives.
     pub place: Place,
+    /// Welded into its link with others (a composite link, `kn-articulation`'s `Rider`): its index among the link's
+    /// riders and its pose in the link's frame. `None` for a body that is its link.
+    pub rider: Option<Rides>,
+}
+
+/// Where a body welded into a composite link sits in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rides {
+    /// Its index among the link's riders.
+    pub index: usize,
+    /// Its pose in the link's frame.
+    pub offset: Pose,
+}
+
+impl BodyEntry {
+    /// The body's pose, given its link's: the link's own for a body that is its link.
+    #[must_use]
+    #[inline]
+    pub fn pose_in(&self, link: Pose) -> Pose {
+        match self.rider {
+            Some(r) => link.compose(&r.offset),
+            None => link,
+        }
+    }
 }

@@ -18,6 +18,14 @@ pub enum JointPlace {
         /// The link (in that tree) whose joint to its parent it is.
         link: usize,
     },
+    /// A weld inside a composite link (`composite.rs`): the link holds both its bodies as riders, and the weld adds
+    /// nothing to the solve. Its load is read from the composite's motion.
+    Welded {
+        /// The tree's index.
+        tree: usize,
+        /// The composite link.
+        link: usize,
+    },
     /// A loop-closing joint solved as constraint rows.
     Loop,
     /// Broken: it joins nothing any more.

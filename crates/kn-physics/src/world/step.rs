@@ -23,6 +23,7 @@ const TREE_CHUNK: usize = 64;
 
 impl World {
     pub(crate) fn step_once(&mut self) {
+        phase("merge", || self.merge_marked());
         let pairs = phase("broad", || self.broad_phase());
         phase("narrow", || self.narrow_phase(&pairs));
         // Nothing asleep, nothing to wake: a settling pile is all awake until its islands fall asleep together.
@@ -217,13 +218,16 @@ impl World {
     /// Whether a contact point on `body`, of radius of curvature `round` about `centre` (the body's coordinates), is
     /// round about the axis of the hinge the body turns on: its centre on that axis, to rounding.
     fn round_on_axis(&self, body: usize, round: f64, centre: DVec3) -> bool {
-        let Some(Place::Link { tree, link }) = self.bodies.get(body).map(|b| b.place) else { return false };
+        let Some(b) = self.bodies.get(body) else { return false };
+        let Place::Link { tree, link } = b.place else { return false };
         let Some((_, d)) = self.trees.get(tree).and_then(|t| t.links.get(link)).and_then(|l| l.joint) else {
             return false;
         };
         if round <= 0.0 || !matches!(d.kind, kn_articulation::JointKind::Hinge { .. }) {
             return false;
         }
+        // A rider's centre in its composite link's frame, where the link's joint is given.
+        let centre = b.rider.map_or(centre, |r| r.offset.transform_point(centre));
         let axis = d.frame_child * DVec3::X;
         let r = centre - d.anchor_child;
         (r - axis * r.dot(axis)).length() <= 1e-9 * kn_math::det::max(r.length(), 1.0)

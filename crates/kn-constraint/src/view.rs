@@ -31,9 +31,11 @@ pub(crate) trait View {
     fn pose_of(&self, body: usize) -> Pose {
         match self.bodies().get(body).map(|b| b.place) {
             Some(Place::Static(s)) => self.statics().get(s).copied().unwrap_or_default(),
-            Some(Place::Link { tree, link }) => {
-                self.tree(tree).and_then(|t| t.links.get(link)).map_or(Pose::IDENTITY, |l| l.pose)
-            }
+            Some(Place::Link { tree, link }) => self
+                .tree(tree)
+                .and_then(|t| t.links.get(link))
+                .zip(self.bodies().get(body))
+                .map_or(Pose::IDENTITY, |(l, b)| b.pose_in(l.pose)),
             _ => Pose::IDENTITY,
         }
     }

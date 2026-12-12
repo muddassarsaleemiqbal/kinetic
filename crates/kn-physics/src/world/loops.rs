@@ -131,7 +131,7 @@ impl World {
     fn swing_path(&self, body: usize, anchor: DVec3) -> TreePath {
         let Some(Place::Link { tree, link }) = self.bodies.get(body).map(|b| b.place) else { return None };
         let t = self.trees.get(tree).filter(|t| !t.asleep)?;
-        let mut at = t.links.get(link)?.pose.transform_point(anchor);
+        let mut at = self.pose_of(body).transform_point(anchor);
         let mut path = Vec::new();
         let mut cur = link;
         while let Some(l) = t.links.get(cur) {

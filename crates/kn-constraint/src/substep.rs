@@ -51,6 +51,9 @@ impl Scene<'_> {
                 l.dyn_.impulse = Sv::ZERO;
                 l.dyn_.joint_impulse = kn_math::DVec3::ZERO;
                 l.dyn_.mesh_impulse = kn_math::DVec3::ZERO;
+                for r in &mut l.riders {
+                    r.impulse = Sv::ZERO;
+                }
                 let (drive, damping) = drives.get(&(ti, li)).copied().unwrap_or((0.0, 0.0));
                 l.dyn_.drive = drive;
                 l.dyn_.drive_damping = damping;
@@ -183,11 +186,17 @@ impl Scene<'_> {
         for row in rows.iter().flatten() {
             for s in &row.sides {
                 match *s {
-                    Side::Body { tree, link, j } => {
+                    Side::Body { tree, link, j, body } => {
                         let lambda =
                             if self.applied_in_free_motion(row, tree) { row.lambda - row.held } else { row.lambda };
+                        let rider = self.bodies.get(body).and_then(|b| b.rider).map(|r| r.index);
                         if let Some(l) = self.trees.get_mut(tree).and_then(|t| t.links.get_mut(link)) {
                             l.dyn_.impulse += j * lambda;
+                            // A rider's share, whole: its weld's readout counts what was held through the free
+                            // motion here too (`kn-articulation`, `composite.rs`).
+                            if let Some(r) = rider.and_then(|i| l.riders.get_mut(i)) {
+                                r.impulse += j * row.lambda;
+                            }
                         }
                     }
                     Side::Dof { tree, link, j } => {

@@ -11,7 +11,7 @@ mod material;
 mod pose;
 pub mod spatial;
 
-pub use body::{BodyEntry, Place};
+pub use body::{BodyEntry, Place, Rides};
 pub use kn_math::profile;
 pub use mass::MassProperties;
 pub use material::Material;

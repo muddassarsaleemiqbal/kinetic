@@ -1,0 +1,182 @@
+//! Composite welded links (`world/composite.rs`): welded bodies ride one link, and the welds' loads are read back
+//! by tree statics. Each test runs the same world with composites and without (every weld a fixed joint of its
+//! tree, solved link by link), and against a hand calculation where there is one.
+
+use kn_math::DVec3;
+use kn_units::Meters;
+
+use super::{ground, joint_here, sixtieth};
+use crate::{BodyDesc, BodyId, JointId, JointKind, JointLoad, Material, Member, Pose, Section, Settings, Shape, World};
+
+/// A weld member 40 mm square, steel.
+fn member() -> Member {
+    Member { section: Section::Rectangle { y: Meters::new(0.04), z: Meters::new(0.04) }, material: Material::STEEL }
+}
+
+/// A steel bar from `a` to `b`, 60 mm square.
+fn bar(w: &mut World, a: DVec3, b: DVec3) -> BodyId {
+    let d = b - a;
+    let turn = kn_math::DQuat::from_rotation_arc(DVec3::X, d.normalize());
+    let shape = Shape::cuboid(DVec3::new(d.length(), 0.06, 0.06));
+    w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::new((a + b) * 0.5, turn))).unwrap()
+}
+
+/// A weld holding a member between two bodies as they stand, at `at`.
+fn weld(w: &mut World, a: BodyId, b: BodyId, at: DVec3) -> JointId {
+    let d = joint_here(w, JointKind::Fixed, a, b, at, DVec3::X).with_member(member());
+    w.add_joint(a, b, &d).unwrap()
+}
+
+/// A welded arm on a free hinge: a 0.4 m steel head hinged about z to a post, four 0.5 m bars welded end to end
+/// out along x from it, a 0.5 m bar welded across from the second's far end along z, and a 0.2 m steel block welded
+/// to the tip. Every weld holds a member. Returns the world, its bodies and its welds.
+fn arm(composites: bool) -> (World, Vec<BodyId>, Vec<JointId>) {
+    let mut w = World::default();
+    w.set_composites(composites);
+    let pivot = DVec3::new(0.0, 3.0, 0.0);
+    let post = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(pivot)));
+    let post = post.unwrap();
+    let head_at = pivot + DVec3::X * 0.3;
+    let head = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.4)), Material::STEEL, Pose::at(head_at)));
+    let head = head.unwrap();
+    let hinge = joint_here(&w, JointKind::Hinge { limits: None }, post, head, pivot + DVec3::X * 0.1, DVec3::Z);
+    w.add_joint(post, head, &hinge).unwrap();
+    let (mut bodies, mut welds) = (vec![head], Vec::new());
+    let mut prev = head;
+    let mut at = head_at + DVec3::X * 0.2;
+    for k in 0..4 {
+        let b = bar(&mut w, at, at + DVec3::X * 0.5);
+        welds.push(weld(&mut w, prev, b, at));
+        if k == 1 {
+            let across = at + DVec3::X * 0.5;
+            let side = bar(&mut w, across, across + DVec3::Z * 0.5);
+            welds.push(weld(&mut w, b, side, across));
+            bodies.push(side);
+        }
+        bodies.push(b);
+        prev = b;
+        at += DVec3::X * 0.5;
+    }
+    let tip_at = at + DVec3::X * 0.1;
+    let tip = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(tip_at)));
+    let tip = tip.unwrap();
+    welds.push(weld(&mut w, prev, tip, at));
+    bodies.push(tip);
+    (w, bodies, welds)
+}
+
+/// The largest difference between two sets of loads, against the largest load: forces and moments apart.
+fn load_error(a: &[JointLoad], b: &[JointLoad]) -> (f64, f64) {
+    let biggest = |f: fn(&JointLoad) -> f64| a.iter().chain(b).map(f).fold(0.0, f64::max);
+    let (fmax, mmax) = (biggest(|l| l.force.length()), biggest(|l| l.moment.length()));
+    let worst = |f: fn(&JointLoad, &JointLoad) -> f64| a.iter().zip(b).map(|(x, y)| f(x, y)).fold(0.0, f64::max);
+    (worst(|x, y| (x.force - y.force).length()) / fmax, worst(|x, y| (x.moment - y.moment).length()) / mmax)
+}
+
+/// Released level, the welded arm swings down on its hinge for half a second, its tip falling over a metre. With
+/// composites and without, every body stands within 1e-12 m and 1e-12 rad of the other run's, and every weld's
+/// force and moment agree within 1e-12 of the largest (measured: 5e-15 and 7e-15, rounding). The two runs solve the
+/// same equations of motion (a weld adds no degree of freedom), and the welds' loads are the same tree statics read
+/// two ways. With composites the arm is one link; without, a link a body.
+#[test]
+fn a_composite_moves_and_loads_its_welds_as_its_links_do() {
+    let (mut a, bodies, welds) = arm(true);
+    let (mut b, _, _) = arm(false);
+    let start = a.pose(*bodies.last().unwrap()).unwrap().position;
+    let (mut worst_pose, mut worst_load) = (0.0_f64, (0.0_f64, 0.0_f64));
+    for _ in 0..30 {
+        sixtieth(&mut a);
+        sixtieth(&mut b);
+        for &body in &bodies {
+            let (pa, pb) = (a.pose(body).unwrap(), b.pose(body).unwrap());
+            let turn = kn_math::rotation_vector(pa.rotation.inverse() * pb.rotation).length();
+            worst_pose = worst_pose.max((pa.position - pb.position).length()).max(turn);
+        }
+        let la: Vec<JointLoad> = welds.iter().map(|&j| a.joint_load(j).unwrap()).collect();
+        let lb: Vec<JointLoad> = welds.iter().map(|&j| b.joint_load(j).unwrap()).collect();
+        let e = load_error(&la, &lb);
+        worst_load = (worst_load.0.max(e.0), worst_load.1.max(e.1));
+    }
+    // The arm is one composite link, against a link a body.
+    let links = |w: &World| w.trees.iter().map(|t| t.links.len()).sum::<usize>();
+    assert_eq!((links(&a), links(&b)), (1, bodies.len()));
+    let fell = start.y - a.pose(*bodies.last().unwrap()).unwrap().position.y;
+    assert!(fell > 1.0, "the tip fell only {fell} m");
+    assert!(a.joint_load(welds[0]).unwrap().moment.length() > 100.0, "the root weld carries nothing");
+    assert!(worst_pose < 1e-12, "the runs stood {worst_pose} apart");
+    assert!(worst_load.0 < 1e-12 && worst_load.1 < 1e-12, "loads apart by {worst_load:?} of the largest");
+    assert_eq!((a.faults(), b.faults()), (0, 0));
+}
+
+/// A welded dumbbell spinning in no gravity: two 0.2 m steel blocks (62.8 kg) welded to the ends of a 1 m bar, the
+/// bar welded at its middle to a hub, spun about the hub's axis at 10 rad/s. Each end weld pulls its block round
+/// with the centripetal force `m ω² r` (r = 0.6 m to the block's centre: 3.77 kN), along the bar. Tolerance 1e-6,
+/// both ways.
+#[test]
+fn a_spinning_composite_pulls_its_ends_round_by_their_welds() {
+    for composites in [true, false] {
+        let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+        w.set_composites(composites);
+        let hub = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::IDENTITY));
+        let hub = hub.unwrap();
+        let left = bar(&mut w, DVec3::ZERO, DVec3::X * -0.5);
+        let right = bar(&mut w, DVec3::ZERO, DVec3::X * 0.5);
+        weld(&mut w, hub, left, DVec3::ZERO);
+        weld(&mut w, hub, right, DVec3::ZERO);
+        let block = |w: &mut World, x: f64| {
+            let shape = Shape::cuboid(DVec3::splat(0.2));
+            w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::X * x))).unwrap()
+        };
+        let (a, b) = (block(&mut w, -0.6), block(&mut w, 0.6));
+        let ends = [weld(&mut w, left, a, DVec3::X * -0.5), weld(&mut w, right, b, DVec3::X * 0.5)];
+        w.teleport(hub, Pose::IDENTITY, DVec3::ZERO, DVec3::Y * 10.0).unwrap();
+        for _ in 0..12 {
+            sixtieth(&mut w);
+        }
+        let expected = 7850.0 * 0.008 * 100.0 * 0.6;
+        for j in ends {
+            let load = w.joint_load(j).unwrap();
+            let pull = load.force.length();
+            assert!((pull / expected - 1.0).abs() < 1e-6, "composites {composites}: {pull} N, expected {expected}");
+            assert!(load.shear().value() < 1e-6 * expected, "composites {composites}: {load:?}");
+        }
+        assert_eq!(w.faults(), 0);
+    }
+}
+
+/// A welded bracket standing on the ground on its foot: a 0.8 × 0.2 × 0.8 m steel foot (1 t) welded under a
+/// 1 m bar held out level from a 0.2 m block above the foot, the bar carrying a 0.2 m block at its end. The tree is
+/// built from the bar down, so the foot is the rider the ground pushes. Its weld carries the rest's weight and
+/// moment, whatever the contacts' share between them (`M = m_bar g L/2 + m_end g L` about the weld, and
+/// `m g` across it): the ground's push reaches it through the rows' impulses on the foot. Tolerance 1 %, both ways.
+#[test]
+fn a_rider_on_the_ground_loads_its_weld_through_its_contacts() {
+    for composites in [true, false] {
+        let mut w = World::default();
+        w.set_composites(composites);
+        ground(&mut w);
+        let block = |w: &mut World, at: DVec3, size: DVec3| {
+            w.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, Pose::at(at))).unwrap()
+        };
+        let post = block(&mut w, DVec3::new(0.0, 0.3, 0.0), DVec3::splat(0.2));
+        let beam = bar(&mut w, DVec3::new(0.1, 0.3, 0.0), DVec3::new(1.1, 0.3, 0.0));
+        let end = block(&mut w, DVec3::new(1.2, 0.3, 0.0), DVec3::splat(0.2));
+        let foot = block(&mut w, DVec3::new(0.0, 0.1, 0.0), DVec3::new(0.8, 0.2, 0.8));
+        weld(&mut w, beam, post, DVec3::new(0.1, 0.3, 0.0));
+        weld(&mut w, beam, end, DVec3::new(1.1, 0.3, 0.0));
+        let base = weld(&mut w, post, foot, DVec3::new(0.0, 0.2, 0.0));
+        for _ in 0..60 {
+            sixtieth(&mut w);
+        }
+        let g = w.settings().g().value();
+        let (m_post, m_bar, m_end) = (7850.0 * 0.008, 7850.0 * 0.0036, 7850.0 * 0.008);
+        let weight = (m_post + m_bar + m_end) * g;
+        // The moment about the weld's vertical line through the post's centre.
+        let moment = m_bar * g * 0.6 + m_end * g * 1.2;
+        let load = w.joint_load(base).unwrap();
+        let (pushed, bent) = (load.force.length(), load.moment.length());
+        assert!((pushed / weight - 1.0).abs() < 0.01, "composites {composites}: {pushed} N, expected {weight}");
+        assert!((bent / moment - 1.0).abs() < 0.01, "composites {composites}: {bent} N·m, expected {moment}");
+        assert_eq!(w.faults(), 0);
+    }
+}

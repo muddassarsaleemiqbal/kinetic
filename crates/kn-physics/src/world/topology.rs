@@ -41,6 +41,19 @@ impl World {
     }
 
     pub(crate) fn join(&mut self, parent: usize, child: usize, desc: &JointDesc) -> Result<usize, JointError> {
+        // The trees as links a body, merged again before the next step (`composite.rs`).
+        self.explode_of(parent);
+        self.explode_of(child);
+        let joined = self.join_links(parent, child, desc);
+        for body in [parent, child] {
+            if let Some(t) = self.tree_of(body) {
+                self.mark_unmerged(t);
+            }
+        }
+        joined
+    }
+
+    fn join_links(&mut self, parent: usize, child: usize, desc: &JointDesc) -> Result<usize, JointError> {
         let (Some(pp), Some(cp)) = (self.bodies.get(parent).map(|b| b.place), self.bodies.get(child).map(|b| b.place))
         else {
             return Err(JointError::NoSuchBody);
@@ -177,27 +190,12 @@ impl World {
         JointPlace::Tree { tree, link }
     }
 
-    /// Points every body and joint of `tree` at its link.
-    fn reindex(&mut self, tree: usize) {
-        let Some(t) = self.trees.get(tree) else { return };
-        let entries: Vec<(usize, Option<usize>)> = t.links.iter().map(|l| (l.body, l.joint.map(|j| j.0))).collect();
-        for (link, (body, joint)) in entries.into_iter().enumerate() {
-            if let Some(b) = self.bodies.get_mut(body) {
-                b.place = Place::Link { tree, link };
-            }
-            if let Some(j) = joint.and_then(|j| self.joints.get_mut(j)) {
-                j.place = JointPlace::Tree { tree, link };
-            }
-        }
-    }
-
     /// A body's centre-of-mass velocity and angular velocity.
     fn velocity_of(&self, body: usize) -> (DVec3, DVec3) {
+        let centre = self.pose_of(body).position;
         match self.bodies.get(body).map(|b| b.place) {
             Some(Place::Link { tree, link }) => self.trees.get(tree).map_or((DVec3::ZERO, DVec3::ZERO), |t| {
-                t.links
-                    .get(link)
-                    .map_or((DVec3::ZERO, DVec3::ZERO), |l| (t.point_velocity(link, l.pose.position), l.v.ang))
+                t.links.get(link).map_or((DVec3::ZERO, DVec3::ZERO), |l| (t.point_velocity(link, centre), l.v.ang))
             }),
             _ => (DVec3::ZERO, DVec3::ZERO),
         }
@@ -242,6 +240,11 @@ impl World {
     pub(crate) fn break_joint(&mut self, joint: usize) {
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
+        // On links a body: a weld inside a composite is a tree joint again (`composite.rs`).
+        if let Some(j) = self.joints.get(joint) {
+            let child = j.child;
+            self.explode_of(child);
+        }
         let Some(j) = self.joints.get(joint) else { return };
         let (place, pair) = (j.place, (j.parent.min(j.child), j.parent.max(j.child)));
         if let Ok(at) = self.jointed.binary_search(&pair) {
@@ -309,6 +312,8 @@ impl World {
         }
         self.reindex(tree);
         self.reindex(new);
+        self.mark_unmerged(tree);
+        self.mark_unmerged(new);
     }
 
     /// Moves a body, and the whole free tree it belongs to, rigidly to `pose` with the given velocities (m/s,
@@ -333,6 +338,7 @@ impl World {
         }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
+        self.explode_of(body.0);
         let place = self.bodies.get(body.0).map(|b| b.place).ok_or(TeleportError::NoSuchBody)?;
         let moved: Vec<usize> = match place {
             Place::Removed => return Err(TeleportError::NoSuchBody),

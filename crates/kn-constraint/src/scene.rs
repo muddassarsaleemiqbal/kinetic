@@ -39,9 +39,11 @@ pub struct Scene<'a> {
 pub fn pose_of(bodies: &[BodyEntry], statics: &[Pose], trees: &[Tree], body: usize) -> Pose {
     match bodies.get(body).map(|b| b.place) {
         Some(Place::Static(s)) => statics.get(s).copied().unwrap_or_default(),
-        Some(Place::Link { tree, link }) => {
-            trees.get(tree).and_then(|t| t.links.get(link)).map_or(Pose::IDENTITY, |l| l.pose)
-        }
+        Some(Place::Link { tree, link }) => trees
+            .get(tree)
+            .and_then(|t| t.links.get(link))
+            .zip(bodies.get(body))
+            .map_or(Pose::IDENTITY, |(l, b)| b.pose_in(l.pose)),
         _ => Pose::IDENTITY,
     }
 }

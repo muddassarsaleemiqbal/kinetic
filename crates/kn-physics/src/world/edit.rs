@@ -25,6 +25,7 @@ impl World {
     /// and wakes it (its equilibrium has changed): a rigid group that lost a part, a bucket being filled. Returns
     /// `false` for a static or removed body.
     pub fn set_mass(&mut self, body: BodyId, mass: MassProperties) -> bool {
+        self.explode_of(body.0);
         let Some(Place::Link { tree, link }) = self.bodies.get(body.0).map(|b| b.place) else { return false };
         let Some(t) = self.trees.get_mut(tree) else { return false };
         t.asleep = false;
@@ -46,6 +47,7 @@ impl World {
         if place == Place::Removed {
             return false;
         }
+        self.explode_of(body.0);
         for j in 0..self.joints.len() {
             let touches = self
                 .joints
