@@ -18,6 +18,7 @@ mod rest;
 mod rolling;
 mod ropes;
 mod spin;
+mod stops;
 mod welds;
 
 /// Steps `w` through a sixtieth of a second. The tests' step counts are sixtieths: they were written when the core
