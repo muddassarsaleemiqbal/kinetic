@@ -4536,3 +4536,186 @@ Commented #91 (the bounds now tested, the plan), #94 (finding 9's change and its
    element batches (#78).
 4. **Scene G** under its pour (every bucket awake while it fills) and the rockers' energy source (the `gpile` spike's
    open item); **A and A-monster's** physics (4.1 and 24 ms a frame); **#93**.
+
+## 38. Core stress gate, round 22: the round 21 review, five spikes ported bit for bit, joint friction held at the position level, the Pitt–Peters sign (2026-12-13)
+
+**Order of work.** The round 21 review (`kinetic-research/review-round21.md`, ten findings and nits; the parent made it
+priority 1, with its decisions on the pour rule below), each finding reproduced by a failing test before its fix; the
+five spikes in the parent's order, each checked bit for bit; the joint friction's position term; the design doc's
+Pitt–Peters sign; the quiet remeasure. Builds ran at two jobs and CI at one; a spike build of another agent ran beside
+most of the round.
+
+### The round 21 review
+
+1. **The sleep window (finding 4; 1b07fee).** The window's age clause read any tree as still at the update it left
+   its range: a box still for 0.6 s and knocked 50 mm at 3 m/s read still, and a rotor turning exactly a turn between
+   updates (3,600 rpm at 60 Hz) came back to its window's orientation, slept and stopped dead. Now a tree is still by
+   its window only if its points went no farther than an average of 4 mm/s over the window's age (`SLEEP_RANGE ·
+   max(1, age / WINDOW)`); past 0.5 m/s (`WINDOW_SPEED`, ten times the sleep speed, above the 41 mm/s phantom
+   velocities) the window cannot overrule its velocity; and a link turning a quarter turn or more between updates
+   empties its window. Aliasing needs `ω ≥ π / Δt`, which on the smallest link the builder allows (5 mm) is past
+   0.81 m/s at 60 Hz. Tests: the knocked box and the rotor as unit tests on the window, and a coasting rotor hinged to
+   a post with contacts every fourth step (put to sleep within its 480 steps before; awake, its speed kept to 1e-9,
+   after). Each failed on the old window.
+2. **The pour rule (findings 1–3; 9a57a7c).** **Parent's decision:** keep the rule (a slow change under 1 % a second
+   leaves its group asleep), but the static re-check is a real equilibrium against the current masses, both signs of
+   change, with a cap. Now (`world/reload/statics.rs`) each rigid sleeping tree the change reaches is balanced top
+   down on its loaded contacts: its own links' `Δm g` at their centres and the changes passed down from the trees on
+   it, at their points, balanced by the least-work change of its contact forces, `δᵢ = Wᵢ (α + β × rᵢ)` with
+   `Wᵢ = n nᵀ + μ² (I − n nᵀ)` (a rigid body on springs, tangential stiffness `μ²` of the normal so a frictionless
+   point takes no tangential load; Castigliano's least work, Timoshenko & Young), the six unknowns from the six
+   equations of equilibrium (Hibbeler, *Statics*, §5.3) by the core's pivoted `L D Lᵀ` (`kn_constraint::
+   solve_symmetric`, now public). It wakes if a point's normal force would turn to a pull (tipping), a pair's
+   recomputed friction reaches 0.9 of its recomputed cone, a member weld's load changed by exactly the changes on its
+   child's side reaches 0.9 of its strength, or the tree's change passes **5 % of the load its supports carried at
+   sleep (the cap)**. The check is linear about the solver's state at sleep (contact set, places, deflections, the
+   share among redundant supports); each departs from the truth in proportion to the change, so 5 % keeps what it can
+   miss to half the 10 % margins. Each reaction passes to the tree below. Not followed statically, so the group wakes:
+   a tree with a hinge, slider or ball (a mechanism), a loop, a world joint other than a weld, a fixed tree also on
+   contacts, an awake support. The first change after sleep stays measured over one step (the documentation now says
+   so; the review's nit), and the friction margin's documentation states the 0.86-against-0.91 reading of §37.
+   **Tests, each failing before:** an overhang plank's bucket filled at 0.9 %/s (it slept, level, past its tipping
+   mass of 5.71 kg; now it stays level below 0.95 of it and has tipped by 1.1); a see-saw drained (never checked
+   before; now tips at its mass); a ladder on a frictionless wall whose foot's friction need rises with a bucket near
+   its top (asleep past its whole cone before; never asleep past it now); a hanger's weld (the old bound read 308 N of
+   a 408 N tension). The cantilever test of §37 now wakes at the cap, a 5 % gain (it slept to 25–47 % under the old
+   bound); a weld set near its strength to be crossed inside the cap could not be built reliably (loaded gradually,
+   the solver's reading of a weld at 0.875 by hand swung to 0.96 and broke it), so its change is checked exactly by
+   the hanger's unit test instead.
+3. **Stop rows (finding 6; ee01dcf).** With no coupling, a 60 m/s strike on a carriage carried its loop-ball
+   neighbour 0.125 m in a step through a stop 0.11 m ahead. Every limited joint in an island with any rows (a
+   coupling, loop, rope or contact) now keeps its speculative stop rows.
+4. **The toucher (finding 10; d63f750).** A tree counting towards sleep and knocked into motion between updates struck
+   sleepers as walls: a box struck at 1 m/s with contacts every fourth step stayed asleep. A toucher is now read by
+   its speed at the contact alone.
+5. **Finding 9:** the scene E gate is named for the path it checks (`exact_latency_gives_way_on_a_working_tank`) and
+   asserts no part is skipped: every part on a working shared tank is unreadied each step, so latency gives nothing to
+   a working hydraulic machine's circuit. **Finding 8:** the join test runs the parent-moving case again and holds
+   each step after the join to rounding. **Finding 7:** circuit 200082 is held to 90 Newton iterations a step
+   (measured 83). **Nits:** `det::max` in the momenta and the gates; the momenta's last refinement checked and undone
+   if worse (eight solves kept); units on round 21's new public APIs (`renew` takes `Seconds`, `excursion` gives
+   `Meters`, `fastest_point` `MetersPerSecond`, the window's constants; the scheduled search's step); `kn-physics`'s
+   `tests.rs` split under 800 lines (`tests/slopes.rs`).
+6. **Finding 5 (reporting).** Deterministic counts of the parts the networks skipped (exact latency), summed over
+   1,200 steps: A 300 at round 20 (d4597ca), 1,855 at round 21 (0d744a9), 300 now; E and I 0 at all three. So the
+   review's reading that I lost its latency skips to the tank fix does not hold: I's networks skipped nothing before
+   either. Round 21's "I unchanged: its networks were not touched" was wrong as written (finding 2's commit fix touches
+   every coupled network); the alternated pairs could not resolve under about 20 %. G's speed-up over all of round 21's
+   pairs is 2.0–2.7×, partly a different simulation (more of the pile sleeps).
+
+**Found on the way, reverted, filed (#95).** The drain test first used a 50 kg box on a 20 kg plank: once woken, the
+box (heavier than the plank) slept on its end as a wall, its weight no longer loading the plank, which never tipped. A
+rule that a tree resting on an awake one does not sleep (7a5de16) fixed it but flung fuzz pile 301389 at 657 m/s: reverted
+(8cf8f9d), the drain test's loads made lighter than the plank. **#96:** the ladder, once woken, crept 0.6 mm/s at 0.82
+of its foot's cone (contact friction on a composite in the general solver).
+
+### The spikes ported
+
+| Spike | Commit | What | Checked |
+| --- | --- | --- | --- |
+| `monster` | 809fe6a | A large free tree's projection replayed branch by branch: the root's displacements serial in the blocks' order, each replayed on a branch just before a block reads it, the rest caught up in parallel a window of 12 blocks ahead and at the end (`project/replay.rs`). Safe accessors in place of the spike's indexing, unwraps and assert; a branch not caught up before a response is caught up there. | bit for bit |
+| `freemotion` | be5c10c | A free tree of 512 links or more with 4 batches or more steps its free motion branch by branch (`dynamics/branches.rs`), a failed step rolled back to the serial path. The serial passes call the same per-link `velocity` and `reduce`; round 21's ball floor carried into `reduce`; the dead shift of a hinge's or slider's inertia to its anchor cut. The spike's four field-by-field tests came with it. | bit for bit |
+| `blocks2` | 924758f | A one- or two-row impulse pushed along merged paths without sorting their union (the spike's patch, clean). | bit for bit |
+| `aframe` | 55bf547 | `World::step_coupled`: a one-network stage solves its network beside the contact search and commits it beside the readout and sleep, on the world's pool; the step split into `advance` and `complete`. Merged with round 21: the early search also waits for a quiet mass change's check and takes the scheduled search. | bit for bit |
+| `achain` | 0546bfb | Awake general trees gathered before each per-tree pass, each tree's omega in its free motion's task, tasks of 1,024 trees for the passes over every tree (sleep's too). The spike's smaller pool below 1,000 awake links: measured below. | bit for bit |
+
+**The gate:** every step's full-state hash (`Scene::hash`) and a hash of every load the world reports (body loads,
+joint loads, rope tensions), 1,200 steps of A, A-monster, G, H and I, at 1 and 10 threads (`examples/audit.rs`), the
+binary after all five ports against the binary before them: **identical at every step, on 1 thread and on 10, and
+1 against 10** (`076b4c0b…` for the whole log). The five were checked together, the last binary against the first;
+each is bit-identical by design, so a difference would have been bisected through the four builds between.
+
+### Joint friction held at the position level (6827c0c)
+
+The tyre spike found the core's joint friction rows velocity-only. **Test first:** a 1 m steel arm on a hinge with
+10 N·m of friction under a constant 5 N·m drive, no gravity, 60 s: it crept 0.0238 rad, the free motion's `½ α h²` a
+substep that no row took back (14,400 × ½ × 0.19 × (1/240)²). Now a one-axis joint's friction row that sticks (its
+impulse strictly inside its bound) is projected with the positions, as a sticking contact's is: the joint is put where
+its velocity takes it from the substep's start (a stick held at the position level, anchored at the substep's start;
+Kikuuwe et al., "Fixed-step friction simulation", IROS 2005). Held, it moves under 1 µrad in 60 s; at 12 N·m it slips
+at `(12 − 10)/I` within 0.1 % (its angle lags by the friction impulse's first-order `½ (τ_f/I) h t`, as a sliding row's
+always has). A ball's friction stays velocity-only (next). One test's comparison was restated: the see-saw's split and
+exact solves part once, by a sticking substep's `½ α h²` (0.24 µm to 2.95 µm, then unchanged), where one reads its
+seal's impulse a rounding inside its bound and the other at it; within 5 µm, was 1 µm.
+
+### The design doc: Pitt–Peters (0724da8)
+
+`air-water-aero.md` §4.3's `L(χ)` mixed the two conventions: positive diagonal (the positive-`M`, `[C_T, −C_L, −C_M]`
+form) with the symmetric off-diagonals of the original `[C_T, C_L, C_M]` form, singular at χ = 77.7°. Now
+`L13 = −(15π/64) tan(χ/2)`, `L31 = +(15π/64) tan(χ/2)` (the original times `S = diag(1, −1, −1)` on the right),
+`L_nl⁻¹ = V L(χ)⁻¹` with its closed-form inverse. Sources: Gaonkar & Peters 1986 (eqs. 9a–9b, p. 189), Chen 1989/1990
+(eq. 13b), from the research note's check of both.
+
+### Not done
+
+- **The general DC radial compiler** (priority 4). Not started: the review and the ports took the round. Scene I's
+  88-part harness is scene C's at twice its size, so C's 8.8× (`spikes/elec-c`) would take about 2.8 ms off I's
+  frame. The general form: per part, a node graph that is a forest of two-terminal branches off the reference, its
+  linear branches reduced once a step, only its diodes iterated, the original commits, the general solver for anything
+  else, gated on the spike's every-step tolerances (1 µA, 0.12 µV) and identical fuse events.
+- **#91's variational substep** (priority 5, `exp/variational`): not started.
+- **A ball joint's friction at the position level** (one-axis joints only this round).
+- **The `achain` pool**: measured, not adopted (below).
+
+### Results
+
+Quiet: every run started under a one-minute load of 3 (2.50 to 2.96; the start of each is in the log), one scene a
+process, `stress <scene> <scales> 120 60`, ten threads, at 0724da8 (the round's code; the friction term in). Another
+agent's spike was building before the remeasure began and none ran during it.
+
+**Alternated pairs with round 21's binary** (0d744a9), minutes apart:
+
+| Scene (frame) | Round 21, two runs | Round 22, two runs | Ratio |
+| --- | --- | --- | --- |
+| A | 5.42, 5.16 ms (load 2.74, 2.84) | 3.99, 4.03 ms (2.74, 2.84) | 1.28–1.36× |
+| A-monster | 22.6 ms (2.84); 59.0 (2.92: networks 14.3, worst 252, disturbed) | 16.8, 16.7 ms (2.72, 2.74) | 1.35× on the clean run |
+| G, its first 6 s | 20.7, 18.0 ms (2.85, 2.74) | 17.4, 16.6 ms (2.76, 2.54) | 1.03–1.24× |
+| I | 19.9, 19.6 ms (2.57, 2.82) | 21.6, 21.3 ms (2.54, 2.75) | 0.90–0.94× |
+| I, a second session | 20.7 ms (2.81) | 20.1, 19.6 ms (2.96, 2.67) | 1.03–1.06× |
+
+Scene I is unchanged within the sessions' spread (about 10 %): none of the ports reach it (no free tree of 512 links,
+two networks), and builds with the round's two changes that touch it taken out, the stop rows in every island with
+rows and the friction projection, ran 19.8, 19.7 and 19.8, 19.4 ms in the second session. A's gain is the ports'
+(physics 3.9–4.1 → 3.3 ms, networks 1.23–1.26 → 0.70: the network solved beside the search and committed beside the
+readout, `aframe`); A-monster's physics 20.2 → 14.4–14.5 (`monster`, `freemotion`).
+
+**The achain pool** (a third of the threads below 1,000 awake links), alternated with the half pool on the same code:
+A 3.93, 3.78 ms against 3.87, 3.87; A-monster 14.59, 14.46 against 14.61, 15.21. No gain on a quiet machine (the
+spike measured 3.89 against 4.26 beside other builds): **not adopted**.
+
+**Every scene** (round 22, quiet; round 21's own columns ran beside two builds and read high):
+
+| Scene | Budget | Round 21, ×1 | Round 22, ×1 | ×2 | ×4 | ×8 | Peak memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 2 ms (worst 4) | 5.60 | **3.85–4.03** (worst 4.73–7.22); physics 3.15–3.28, networks 0.67–0.71 | | | | 14 MB |
+| A-monster (frame) | 5 ms (worst 10) | 27.5 | **14.5–16.8** (worst 16.1–30.1); physics 12.6–14.5, networks 1.8–2.1 | | | | 29 MB |
+| B fleet (frame) | 6 ms (9) | 58.3 | **49.2** (worst 85.0) | | | | 152 MB |
+| B pickups (frame) | 6 ms (9) | 231.9 | **126.7** (worst 229); round 21's binary 123.5 quiet | | | | 288 MB |
+| C harness (network step) | 0.5 ms | 0.407 | **0.361** | 0.661 | 1.25 | 2.52 | 15 MB |
+| D grid (network step) | 1 ms | 0.100 | **0.086** | 0.130 | 0.236 | 0.407 | 52 MB |
+| E hydraulics (network step) | 0.3 ms | 0.275 | **0.266** | 0.510 | 0.488 | 0.802 | 6 MB |
+| F everything (frame) | 8 ms (12) | 67.9 | **59.8** (worst 145) | | | | 212 MB |
+| G collapse, first 6 s (frame) | 6 ms, none over 33 | 22.4 | **16.6–18.8** (worst 39.7–59.2) | | | | 61 MB |
+| H pile (240 Hz step) | 4 ms (worst 8) | 2.01 | **2.08** (worst 8.94) | 3.97 | 7.84 | 15.8 | 155 MB |
+| I vehicle (frame) | 8 ms (16.7) | 32.3 | **19.6–21.6** (worst 23.6–63.0); physics 8.1–9.1, networks 7.5–8.4, controls 3.0–3.3 | | | | 234 MB |
+
+- **Met at ×1:** C, D, E, H's average step. Not met: A (3.85 against 2), A-monster (14.5 against 5), G, I, the
+  fleets, F, and H's worst step (8.94 against 8).
+- Faults, failed, unconverged and short-stepped solves, singular parts and refused inputs: none in any run.
+  Unsettled contacts as round 21's binary reports them: G 7,516 (round 21 7,989), H 228, pickups 8,199 (the same as
+  round 21's binary): the packed solver's settling counter (§31), not a fault.
+- **Determinism:** every run's 240-step hash the same on one thread and ten (39 runs).
+- **Fuzz** (3 min from seed 300000 at 6827c0c): piles 0 of 233, circuits 0 of 233, coupled 1 of 232 (seed 300551,
+  #72), chains 196 of 233 (#43; round 21 183 of 218).
+
+### Issues
+
+Filed #95 (a heavier sleeper on an awake support stops loading it) and #96 (the ladder's creep). Commented #91, #94.
+
+### Next levers, by size
+
+1. **The general DC radial compiler** (I, C): about 2.8 ms off I's frame by C's spike.
+2. **#91's variational substep.**
+3. **A's serial floor** (the achain spike: about 2.2 ms with perfect parallelism; the `asweep` spike's coloured
+   deterministic sweeps are its next lever) and A-monster's remaining physics.
+4. **#95** (heavier sleepers on awake supports) and **#96** (the ladder's creep), each a correctness fix first.
