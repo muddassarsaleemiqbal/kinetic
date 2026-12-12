@@ -320,8 +320,8 @@ fn known(a: u32, b: u32) -> bool {
 /// and unturned (the round 14 review, risk 6). A face's points have the face's normal by definition; of two faces, the
 /// one nearer `found`.
 ///
-/// Where a box's points all lie inside one of its faces, off its edges, that face's normal is taken whatever parry's
-/// search found ([`box_face`]): a wheel lying on the ground exactly at zero distance touches along a line, where the
+/// Where a box's points all lie on one of its faces, that face's normal is taken whatever parry's search found
+/// ([`box_face`]): a wheel lying on the ground exactly at zero distance touches along a line, where the
 /// search's direction is degenerate (at scene I's wagon 70 it was (−0.995, 0.098, 0), on flat ground, and no point
 /// carried a face's feature id), and the train's first step took 44.7 kJ from it (spike `train`).
 fn face_normal(m: &ContactManifold<(), ()>, (a, b): (&Shape, &Shape), turn: kn_math::DQuat, found: DVec3) -> DVec3 {
@@ -343,27 +343,39 @@ fn face_normal(m: &ContactManifold<(), ()>, (a, b): (&Shape, &Shape), turn: kn_m
     }
 }
 
-/// The outward normal of the one face of a box (`shape`) that every point (its own axes) lies on and inside, off its
-/// edges, if there is one: a box's surface point lies on a face where its coordinate along that axis is the half
-/// extent, to the rounding of the box's size. A point on an edge or a corner lies on two or three faces, and the
-/// contact's normal is not one face's; none is taken there.
+/// The outward normal of the one face of a box (`shape`) that every point (its own axes) lies on, if there is one: a
+/// box's surface point lies on a face where its coordinate along that axis is the half extent, to the rounding of the
+/// box's size, so a point inside a face lies on one, on an edge two, at a corner three. The face is the one their
+/// sets share, where exactly one is: a wheel's line across a kerb's edge, its end on the top and the side, is on the
+/// top; two planks crossed, every corner of their square on an edge of each, are on the lower's top (the round 18
+/// review, finding 3: taken only where every point lay inside one face, an edge point sent the normal back to parry's
+/// search direction, degenerate at zero distance, #59). A lone point on an edge or a corner decides nothing.
 fn box_face(shape: &Shape, points: impl Iterator<Item = DVec3>) -> Option<DVec3> {
     let Shape::Box { half_extents: h } = *shape else { return None };
     let tol = 1e-9 * h.max_element();
-    let mut face: Option<DVec3> = None;
+    // The faces every point so far lies on, as a set of six (+x, −x, +y, −y, +z, −z).
+    let mut common = [true; 6];
+    let mut any = false;
     for p in points {
-        let on: Vec<DVec3> = [(p.x, h.x, DVec3::X), (p.y, h.y, DVec3::Y), (p.z, h.z, DVec3::Z)]
-            .into_iter()
-            .filter(|&(c, half, _)| (c.abs() - half).abs() <= tol)
-            .map(|(c, _, axis)| if c < 0.0 { -axis } else { axis })
-            .collect();
-        match (on.as_slice(), face) {
-            ([one], None) => face = Some(*one),
-            ([one], Some(f)) if *one == f => {}
-            _ => return None,
+        any = true;
+        let mut on = [false; 6];
+        for (k, (c, half)) in [(p.x, h.x), (p.y, h.y), (p.z, h.z)].into_iter().enumerate() {
+            if (c.abs() - half).abs() <= tol
+                && let Some(slot) = on.get_mut(2 * k + usize::from(c < 0.0))
+            {
+                *slot = true;
+            }
+        }
+        for (all, here) in common.iter_mut().zip(on) {
+            *all &= here;
         }
     }
-    face
+    let axes = [DVec3::X, -DVec3::X, DVec3::Y, -DVec3::Y, DVec3::Z, -DVec3::Z];
+    let mut shared = common.iter().zip(axes).filter(|(on, _)| **on).map(|(_, n)| n);
+    match (any, shared.next(), shared.next()) {
+        (true, Some(n), None) => Some(n),
+        _ => None,
+    }
 }
 
 /// The outward normal of `shape`'s flat face nearest the outward direction `n` (its own axes), if it has one there: a

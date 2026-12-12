@@ -170,3 +170,84 @@ fn a_wheel_on_the_ground_takes_the_grounds_top_face_normal() {
     let (off, normal, x, lift, n) = worst;
     assert!(off < 1e-9, "a normal {normal:?} at x {x}, lift {lift} ({n} points)");
 }
+
+/// The round 18 review, finding 3: a wheel at rest with its axle across the ground's edge (a kerb, a loading dock),
+/// its tread from 0.1 m inside the edge to 0.2 m past it, touches along a line clipped at the edge, its end on two
+/// faces of the ground, the top and the side. Every point's normal is still the top face's, `+y`, at every lift within
+/// a micron of touching: the face every point lies on. Taken only where every point lay inside one face, the edge
+/// point sent it back to the face nearest parry's degenerate search direction, #59's.
+#[test]
+fn a_wheel_across_the_grounds_edge_takes_its_top_face_normal() {
+    let ground = Shape::cuboid(DVec3::new(2000.0, 1.0, 2000.0));
+    let wheel = Shape::Cylinder { half_length: kn_units::Meters::new(0.15), radius: kn_units::Meters::new(0.5) };
+    let bodies = [body(ground), body(wheel)];
+    let axle = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+    let mut worst = (0.0_f64, DVec3::ZERO, 0.0, 0.0, 0);
+    for x in [2.8, -2.8, -522.2, -527.8, -292.5 + 2.8, -397.5 - 2.8] {
+        for lift in [-1e-6, -1e-9, -1e-12, 0.0, 1e-12, 1e-9, 1e-6] {
+            let pa = Pose::at(DVec3::new(0.0, -0.5, 0.0));
+            let pb = Pose::new(DVec3::new(x, 0.5 + lift, 1000.05), axle);
+            let now = [now(pa, &ground), now(pb, &wheel)];
+            let (mut contacts, mut spare) = (ContactSet::default(), ContactSet::default());
+            narrow_phase(&mut contacts, &mut spare, &[(0, 1)], &now, &bodies, 1.0 / 240.0);
+            assert!(!contacts.points().is_empty(), "no contact at x {x}, lift {lift}");
+            for p in contacts.points() {
+                let off = (p.normal - DVec3::Y).length();
+                if off > worst.0 {
+                    worst = (off, p.normal, x, lift, contacts.points().len());
+                }
+            }
+        }
+    }
+    let (off, normal, x, lift, n) = worst;
+    assert!(off < 1e-9, "a normal {normal:?} at x {x}, lift {lift} ({n} points)");
+}
+
+/// The round 18 review, finding 3: two planks crossed, the upper resting on the lower at zero distance, touch over a
+/// square whose every corner is on an edge of each: on the lower plank's top face and its sides, on the upper's
+/// bottom face and its ends. The face both share at every point, the lower's top, gives every normal, `+y`.
+#[test]
+fn crossed_planks_take_the_face_their_points_share() {
+    let lower = Shape::cuboid(DVec3::new(4.0, 0.1, 0.2));
+    let upper = Shape::cuboid(DVec3::new(0.2, 0.1, 4.0));
+    let bodies = [body(lower), body(upper)];
+    let mut worst = (0.0_f64, DVec3::ZERO, 0.0, 0);
+    for (x, z) in [(0.0, 0.0), (0.7, -1.3), (-1.9, 0.6)] {
+        for lift in [-1e-9, 0.0, 1e-9] {
+            let pa = Pose::at(DVec3::new(x, 0.0, z));
+            let pb = Pose::at(DVec3::new(x, 0.1 + lift, z));
+            let now = [now(pa, &lower), now(pb, &upper)];
+            let (mut contacts, mut spare) = (ContactSet::default(), ContactSet::default());
+            narrow_phase(&mut contacts, &mut spare, &[(0, 1)], &now, &bodies, 1.0 / 240.0);
+            assert!(!contacts.points().is_empty(), "no contact at ({x}, {z}), lift {lift}");
+            for p in contacts.points() {
+                let off = (p.normal - DVec3::Y).length();
+                if off > worst.0 {
+                    worst = (off, p.normal, lift, contacts.points().len());
+                }
+            }
+        }
+    }
+    let (off, normal, lift, n) = worst;
+    assert!(off < 1e-9, "a normal {normal:?} at lift {lift} ({n} points)");
+}
+
+/// [`super::box_face`] takes the face every point lies on: points on the ground's top face, the line's end on its edge
+/// with the side (traced from the wheel across the ground's edge), and a square on a plank's top whose every corner
+/// is on a side too (the crossed planks), each give `+y`. It once gave none where any point lay on two faces, and the
+/// normal went back to the face nearest parry's search direction, degenerate at zero distance (#59). A lone point on an
+/// edge stays undecided.
+#[test]
+fn a_box_face_is_the_one_every_point_shares() {
+    let ground = Shape::cuboid(DVec3::new(2000.0, 1.0, 2000.0));
+    let line = [
+        DVec3::new(2.8, 0.5, 999.8999999999995),
+        DVec3::new(2.8, 0.5, 1000.0),
+        DVec3::new(2.8, 0.5, 999.9000149977498),
+    ];
+    assert_eq!(super::box_face(&ground, line.into_iter()), Some(DVec3::Y));
+    let plank = Shape::cuboid(DVec3::new(4.0, 0.1, 0.2));
+    let square = [(-0.1, 0.1), (-0.1, -0.1), (0.1, 0.1), (0.1, -0.1)].map(|(x, z)| DVec3::new(x, 0.05, z));
+    assert_eq!(super::box_face(&plank, square.into_iter()), Some(DVec3::Y));
+    assert_eq!(super::box_face(&ground, [DVec3::new(2.8, 0.5, 1000.0)].into_iter()), None);
+}
