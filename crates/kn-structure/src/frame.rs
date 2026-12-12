@@ -66,6 +66,8 @@ pub struct Load {
 struct Element {
     a: usize,
     b: usize,
+    /// Its section and material.
+    member: Member,
     /// The beam's frame in the group's.
     rotation: DMat3,
     half: f64,
@@ -147,7 +149,7 @@ impl Element {
         // `ba` is `abᵀ`: its (i, j) block is the transpose of ab's (j, i).
         let [[ff, fm], [mf, mm]] = ab;
         let ba = [[ff.transpose(), mf.transpose()], [fm.transpose(), mm.transpose()]];
-        Some(Self { a: beam.a, b: beam.b, rotation, half: l / 2.0, aa, ab, ba, bb })
+        Some(Self { a: beam.a, b: beam.b, member: m, rotation, half: l / 2.0, aa, ab, ba, bb })
     }
 
     /// Block `(p, q)` of the beam's stiffness in the group's frame, `p, q` 0 for end a and 1 for end b, as
@@ -301,6 +303,18 @@ impl Frame {
     #[must_use]
     pub fn node_at(&self, i: usize) -> DVec3 {
         self.nodes.get(i).map_or(DVec3::ZERO, |n| n.at)
+    }
+
+    /// Its beams, in the order they were given (and their loads are returned in).
+    #[must_use]
+    pub fn beam_count(&self) -> usize {
+        self.elements.len()
+    }
+
+    /// Beam `i`'s nodes and its section and material.
+    #[must_use]
+    pub fn beam(&self, i: usize) -> Option<Beam> {
+        self.elements.get(i).map(|e| Beam { a: e.a, b: e.b, member: e.member })
     }
 
     /// The number of unknowns stored in the factorisation, for its memory.

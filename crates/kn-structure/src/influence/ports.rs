@@ -1,0 +1,63 @@
+//! The places a table's loads act at, and how a load is found to act at one.
+//!
+//! A port is an attachment's place on the frame: a hinge's axle, a drawbar's eye. A load the world reports near it
+//! (its joint's anchor, carried through the bodies' poses, differs from the port by rounding and the joint's drift)
+//! is taken to act at the port, with the moment its force makes about the port added: the same resultant and the
+//! same moment about every point, so the same load on the frame. [`crate::Frame::spread`] then shares it over the
+//! nodes around the port, the same nodes every time. Spread where it was reported, a load whose place is a node's
+//! own distance from the reach (twice the nearest node's) would take that node or not by rounding: scene I's
+//! drawbar eyes stand 0.3 m beyond the chassis's last row and 0.6 m from the row before it.
+
+use kn_math::DVec3;
+
+use crate::Frame;
+
+/// A load at a point in the frame's coordinates (N, N·m).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PointLoad {
+    /// Where it acts (m), frame coordinates.
+    pub at: DVec3,
+    /// Its force (N).
+    pub force: DVec3,
+    /// Its moment (N·m).
+    pub moment: DVec3,
+}
+
+/// Ports whose loads along one component share a mode: their common part is one column and each port's
+/// difference from the last port's another. This changes the basis only, so every answer is the same; it tightens
+/// the screen's bound where the ports carry like loads (a chassis's axles share its weight, and the weight's
+/// columns, each large alone, nearly cancel in their sum).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Common {
+    /// The component: 0 to 2 the force's x, y and z, 3 to 5 the moment's.
+    pub component: usize,
+    /// The ports (indices into the table's), at least two, each once; the last is the reference.
+    pub ports: Vec<usize>,
+}
+
+/// A port: its place, and how near a load must be to act at it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Port {
+    pub(super) at: DVec3,
+    reach: f64,
+}
+
+impl Port {
+    /// The port at `at` on `frame`, or `None` if it stands on a node. A load acts at it from within half the
+    /// nearest node's distance: nearer the port than any node, so no two ports share a load and a joint's drift,
+    /// micrometres, is far inside.
+    pub(super) fn new(frame: &Frame, at: DVec3) -> Option<Self> {
+        let reach = 0.5 * (frame.node_at(frame.nearest(at)) - at).length();
+        (reach > 0.0).then_some(Self { at, reach })
+    }
+
+    /// Whether a load at `at` acts at the port.
+    pub(super) fn captures(&self, at: DVec3) -> bool {
+        (at - self.at).length() < self.reach
+    }
+
+    /// `load` moved to the port, with the moment its force makes about it.
+    pub(super) fn moved(&self, load: &PointLoad) -> PointLoad {
+        PointLoad { at: self.at, force: load.force, moment: load.moment + (load.at - self.at).cross(load.force) }
+    }
+}
