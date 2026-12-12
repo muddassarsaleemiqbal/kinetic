@@ -74,6 +74,23 @@ pub fn narrow_phase(
 }
 
 impl Narrow<'_> {
+    /// Whether pair `(a, b)`, its manifold found as `found`, keeps it (see [`Narrow::collide`]): no point of b has
+    /// moved relative to a by more than the manifold's reach less this step's prediction.
+    fn keeps(&self, a: usize, b: usize, found: Found) -> bool {
+        let (na, nb) = (self.now(a), self.now(b));
+        let (Some(pa), Some(pb)) = (na.pose, nb.pose) else { return false };
+        let relative = pa.inverse().compose(&pb);
+        let speed = (nb.v - na.v).length() + na.w.length() * na.reach + nb.w.length() * nb.reach + na.push + nb.push;
+        let prediction = MARGIN + speed * self.dt;
+        if !prediction.is_finite() || !relative.position.is_finite() {
+            return false;
+        }
+        let turn = (relative.rotation * found.relative.rotation.conjugate()).xyz().length();
+        // `θ ≤ π sin(θ/2)` on [0, π], and `sin(θ/2)` is the turn's quaternion's vector part.
+        let moved = (relative.position - found.relative.position).length() + core::f64::consts::PI * turn * nb.reach;
+        moved <= found.reach - prediction
+    }
+
     /// A body as it was at the step's start.
     fn now(&self, body: usize) -> Now {
         self.now.get(body).copied().unwrap_or_default()
@@ -114,15 +131,11 @@ impl Narrow<'_> {
         if !prediction.is_finite() || !relative.position.is_finite() {
             return None;
         }
-        if let Some((kept, found)) = old {
-            let turn = (relative.rotation * found.relative.rotation.conjugate()).xyz().length();
-            // `θ ≤ π sin(θ/2)` on [0, π], and `sin(θ/2)` is the turn's quaternion's vector part.
-            let moved =
-                (relative.position - found.relative.position).length() + core::f64::consts::PI * turn * nb.reach;
-            if moved <= found.reach - prediction {
-                points.extend(kept.iter().map(|p| p.turned_to(pa.rotation * p.local_n)));
-                return Some(found);
-            }
+        if let Some((kept, found)) = old
+            && self.keeps(a, b, found)
+        {
+            points.extend(kept.iter().map(|p| p.turned_to(pa.rotation * p.local_n)));
+            return Some(found);
         }
         let reach = prediction + KEEP_SLACK;
         let pos12 = PPose::from_parts(relative.position, relative.rotation);
@@ -474,5 +487,8 @@ fn kept<'a>(
     Some(c)
 }
 
+mod active;
 #[cfg(test)]
 mod tests;
+
+pub use active::{narrow_active, refresh_kept, sleepers_keep};

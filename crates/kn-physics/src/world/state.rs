@@ -119,6 +119,8 @@ pub struct World {
     pub(crate) blocking_last: Vec<bool>,
     /// Sleeping links whose mass changed quietly, and the step the first waiting for its check came (`reload.rs`).
     pub(crate) reloads: Vec<super::reload::Reload>,
+    /// The contact search's schedule for the awake bodies (`active.rs`).
+    pub(crate) active: super::active::Active,
     pub(crate) reload_due: Option<u64>,
     /// Steps since the sleep update.
     pub(crate) sleep_steps: usize,

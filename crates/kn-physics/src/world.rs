@@ -8,6 +8,7 @@
 //! Nothing outside the solver writes a body's state except [`World::teleport`], which resets every history that
 //! depends on it.
 
+mod active;
 mod anchors;
 mod api;
 mod breaks;

@@ -92,7 +92,7 @@ fn a_box_on_a_slope_within_its_friction_holds_and_sleeps() {
 }
 
 /// A log-cabin pile of scene G's members (240 × 80 × 80 mm steel), four layers of four.
-fn cabin(w: &mut World) -> Vec<BodyId> {
+pub(super) fn cabin(w: &mut World) -> Vec<BodyId> {
     let size = DVec3::new(0.24, 0.08, 0.08);
     let mut out = Vec::new();
     for layer in 0..4 {

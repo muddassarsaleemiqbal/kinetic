@@ -404,3 +404,57 @@ impl Broad {
             .collect()
     }
 }
+
+impl Broad {
+    /// The pairs whose enlarged boxes overlap (lower body first), sorted: the candidates before the tight test and the
+    /// filters of [`Broad::pairs`].
+    #[must_use]
+    pub fn fat_pairs(&self) -> &[(usize, usize)] {
+        &self.pairs
+    }
+
+    /// Whether two bodies' bounds, as last kept, overlap: [`Broad::pairs`]'s tight test.
+    #[must_use]
+    pub fn tight_overlap(&self, a: usize, b: usize) -> bool {
+        let tight = |x: usize| self.tight.get(x).copied().flatten();
+        tight(a).zip(tight(b)).is_some_and(|(x, y)| x.overlaps(&y))
+    }
+
+    /// [`Broad::refresh`] for the `active` bodies alone (sorted), between edits and changes of sleep: every other
+    /// body is asleep or static, and a refresh would read it as it was and keep its bounds. Each active body is read
+    /// into `now`, its path and bounds kept, and an enlarged box given to each that left its own. Whether any did:
+    /// the enlarged boxes' pairs then changed.
+    pub fn refresh_active(
+        &mut self,
+        now: &mut [Now],
+        bodies: &[BodyEntry],
+        active: &[usize],
+        dt: f64,
+        read: impl Fn(usize) -> Now,
+    ) -> bool {
+        let mut moved = Vec::new();
+        for &b in active {
+            let (Some(slot), Some(path), Some(tight)) = (now.get_mut(b), self.paths.get_mut(b), self.tight.get_mut(b))
+            else {
+                continue;
+            };
+            *slot = read(b);
+            *path = Path::of(slot);
+            let bounds = bounds_of(bodies, b, slot, dt);
+            *tight = bounds;
+            let escaped = match (bounds, self.fat.get(b).and_then(Option::as_ref)) {
+                (Some(bounds), Some(fat)) => !fat.contains(&bounds),
+                (None, None) => false,
+                _ => true,
+            };
+            if escaped {
+                moved.push((b, bounds.map(|t| t.grown(FAT))));
+            }
+        }
+        if moved.is_empty() {
+            return false;
+        }
+        self.update(&moved);
+        true
+    }
+}

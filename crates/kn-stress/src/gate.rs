@@ -260,6 +260,25 @@ pub fn hydraulics(k: u32, steps: u64) -> HydraulicsGate {
     gate
 }
 
+/// A scene stepped with the scheduled contact search (`kn-physics`, `world/active.rs`) against one with every search
+/// full, side by side: the first step at which their contacts, sleep or state differ, if one does, and the searches
+/// the scheduled world made on its schedule.
+#[must_use]
+pub fn detection(kind: crate::Kind, k: u32, steps: u64) -> (Option<u64>, u64) {
+    let mut scheduled = crate::build(kind, k, 1);
+    let mut full = crate::build(kind, k, 1);
+    full.stage_mut().world.set_full_detection(true);
+    for step in 0..steps {
+        scheduled.step();
+        full.step();
+        let (a, b) = (&scheduled.stage().world, &full.stage().world);
+        if a.detection_print() != b.detection_print() || scheduled.hash() != full.hash() {
+            return (Some(step), a.scheduled_searches());
+        }
+    }
+    (None, scheduled.stage().world.scheduled_searches())
+}
+
 /// The fuzzer's random circuits with exact latency against without.
 #[derive(Clone, Debug, Default)]
 pub struct FuzzGate {

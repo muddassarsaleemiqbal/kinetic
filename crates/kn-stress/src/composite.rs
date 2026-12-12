@@ -56,6 +56,10 @@ impl Scene for Composite {
         &self.stage
     }
 
+    fn stage_mut(&mut self) -> &mut Stage {
+        &mut self.stage
+    }
+
     fn info(&self) -> Info {
         let (bodies, joints, loops, couplings) = self
             .parts

@@ -42,6 +42,7 @@ impl World {
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         self.edits += 1;
+        self.active.mass_edits += 1;
         true
     }
 

@@ -28,7 +28,7 @@ impl World {
     /// nothing: its response was rounding in a cancelling sum, and the impulse it gave sent a folded chain of 1 g
     /// links to NaN in its first step (core stress gate, the fuzzer; `kn-physics` test
     /// `links_welded_across_each_other_do_not_collide`). `None` for a body that is not a tree's link.
-    fn welded_to(&self, body: usize) -> Option<(usize, usize)> {
+    pub(super) fn welded_to(&self, body: usize) -> Option<(usize, usize)> {
         let Some(Place::Link { tree, mut link }) = self.bodies.get(body).map(|b| b.place) else { return None };
         let t = self.trees.get(tree)?;
         while let Some(l) = t.links.get(link) {
@@ -41,7 +41,7 @@ impl World {
     }
 
     /// The time contacts are found for: `detect_steps` steps.
-    fn span(&self) -> f64 {
+    pub(super) fn span(&self) -> f64 {
         self.settings.step.value() * f64::from(u32::try_from(self.settings.detect_steps.max(1)).unwrap_or(1))
     }
 

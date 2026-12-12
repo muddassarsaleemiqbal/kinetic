@@ -45,8 +45,23 @@ impl World {
             || self.pushed_escaped()
             || phase("track", || if every { self.escaped() } else { self.general_escaped() });
         if detect {
-            let pairs = phase("broad", || self.broad_phase());
-            phase("narrow", || self.narrow_phase(&pairs));
+            if span == 1 {
+                self.detect_active();
+            } else {
+                let pairs = phase("broad", || self.broad_phase());
+                phase("narrow", || {
+                    // A search over several steps whose pairs all keep their manifolds turns their points as the
+                    // narrow phase would, without colliding them again (`kn-contact`, `refresh_kept`).
+                    let dt = self.span();
+                    let kept = !self.active.full
+                        && kn_contact::refresh_kept(&mut self.contacts, &pairs, &self.now, &self.bodies, dt);
+                    if kept {
+                        self.active.scheduled += 1;
+                    } else {
+                        self.narrow_phase(&pairs);
+                    }
+                });
+            }
             self.since_detect = 0;
             self.escape_pending = false;
         } else {
@@ -65,7 +80,8 @@ impl World {
         }
         // Who slept as the last step was solved, against who is awake now: woken by the wake above or from outside
         // (a force, a drive, a new mass) since.
-        if self.slept.iter().any(|&s| s) {
+        // Only a tree asleep then and awake now has walls to forget.
+        if self.slept.iter().zip(&self.trees).any(|(&was, t)| was && !t.asleep) {
             let slept = core::mem::take(&mut self.slept);
             phase("wake.forget", || self.forget_walls(&slept));
             self.slept = slept;

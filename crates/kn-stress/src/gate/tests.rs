@@ -41,3 +41,13 @@ fn exact_latency_keeps_the_hydraulics() {
     let g = super::hydraulics(1, 480);
     assert_eq!((g.worst.0, g.states.0, g.misses), (0.0, 0.0, 0), "{g:?}");
 }
+
+/// The scheduled contact search finds what a full one does on scene A, its crane warmed and working (120 steps): every
+/// contact, sleep decision and the state hash agree at every step, and searches are made on the schedule. Piles are
+/// `kn-physics`'s `tests/active.rs`; scenes G and H's full runs are the example `detect` (decisions §37).
+#[test]
+fn the_scheduled_search_finds_what_a_full_one_does() {
+    let (differ, scheduled) = super::detection(crate::Kind::Machine, 1, 120);
+    assert_eq!(differ, None);
+    assert!(scheduled > 0, "no search was made on the schedule");
+}

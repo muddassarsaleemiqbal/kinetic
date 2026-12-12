@@ -105,8 +105,12 @@ impl World {
     fn sleep_local(&mut self, dt: f64, fast: &[Option<bool>]) {
         let n = self.trees.len();
         let awake = |t: usize| fast.get(t).is_some_and(Option::is_some);
-        // A link group with a blocking tree blocks whole: its trees move together.
-        let groups = self.link_groups();
+        // A link group with a blocking tree blocks whole: its trees move together. The groups change only with an
+        // edit of the structure (a joint, a coupling, a rope, a split): kept until the next.
+        let groups = match self.active.groups.take() {
+            Some((at, groups)) if at == self.structure() => groups,
+            _ => self.link_groups(),
+        };
         let mut group_blocks = vec![false; n];
         for (t, (&g, tree)) in groups.iter().zip(&self.trees).enumerate() {
             let own = fast.get(t).copied().flatten().is_some_and(|f| f || tree.poked);
@@ -174,6 +178,7 @@ impl World {
             self.lone.resident = false;
         }
         self.trees_counted = n;
+        self.active.groups = Some((self.structure(), groups));
     }
 
     /// A sleeping tree is a wall to an awake neighbour: true enough of a heavier sleeper, not of a lighter one, which

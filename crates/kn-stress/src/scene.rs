@@ -169,6 +169,8 @@ pub trait Scene: Send + Sync {
     fn step(&mut self) -> Split;
     /// Its world and networks.
     fn stage(&self) -> &Stage;
+    /// Its world and networks, to change (a gate's reference settings).
+    fn stage_mut(&mut self) -> &mut Stage;
     /// Its size.
     fn info(&self) -> Info;
     /// Its state, hashed.

@@ -142,6 +142,61 @@ impl ContactSet {
         self.points.len()
     }
 
+    /// Replaces the runs at `runs` (sorted indices) by `fresh` (sorted pairs, none of them a pair outside `runs`): in
+    /// place when `fresh` has the same pairs with as many points each, else by rebuilding the set in pair order into
+    /// `spare` and swapping, `runs` then naming the fresh pairs' places. No point's offset outlives a change of
+    /// counts.
+    pub fn patch(&mut self, runs: &mut Vec<usize>, fresh: &Self, spare: &mut Self) {
+        let same = runs.len() == fresh.pairs.len()
+            && runs
+                .iter()
+                .zip(&fresh.pairs)
+                .all(|(&i, p)| self.pairs.get(i).is_some_and(|old| (old.a, old.b, old.len) == (p.a, p.b, p.len)));
+        if same {
+            for (&i, p) in runs.iter().zip(&fresh.pairs) {
+                let Some(dst) = self.pairs.get_mut(i) else { continue };
+                dst.found = p.found;
+                let (start, len) = (dst.start, dst.len);
+                if let Some(to) = self.points.get_mut(start..start + len) {
+                    to.copy_from_slice(fresh.points_of(p));
+                }
+            }
+            return;
+        }
+        spare.pairs.clear();
+        spare.points.clear();
+        let mut placed = Vec::with_capacity(fresh.pairs.len());
+        let mut old = runs.iter().copied().peekable();
+        let mut add = fresh.pairs.iter().peekable();
+        for (i, p) in self.pairs.iter().enumerate() {
+            if old.next_if_eq(&i).is_some() {
+                continue;
+            }
+            while let Some(q) = add.next_if(|q| (q.a, q.b) < (p.a, p.b)) {
+                placed.push(spare.pairs.len());
+                spare.push(q.a, q.b, fresh.points_of(q), q.found);
+            }
+            spare.push(p.a, p.b, self.points_of(p), p.found);
+        }
+        for q in add {
+            placed.push(spare.pairs.len());
+            spare.push(q.a, q.b, fresh.points_of(q), q.found);
+        }
+        core::mem::swap(self, spare);
+        *runs = placed;
+    }
+
+    /// Every kept point's normal turned with its body a as it stands in `now`, its friction impulses carried onto it
+    /// (`ContactPoint::turned_to`), as the narrow phase does for a manifold it keeps; pair by pair, side by side.
+    pub fn turn_kept(&mut self, now: &[crate::Now]) {
+        self.runs_mut().into_par_iter().with_min_len(256).for_each(|(p, run)| {
+            let Some(pose) = now.get(p.a).and_then(|n| n.pose) else { return };
+            for point in run {
+                *point = point.turned_to(pose.rotation * point.local_n);
+            }
+        });
+    }
+
     /// Keeps only the pairs `keep` accepts.
     pub fn retain(&mut self, mut keep: impl FnMut(usize, usize) -> bool) {
         let old = core::mem::take(self);
