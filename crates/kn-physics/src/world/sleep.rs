@@ -241,7 +241,10 @@ impl World {
                 let (na, nb) = (world.now(pair.a), world.now(pair.b));
                 [(na, nb, true), (nb, na, false)].into_iter().filter_map(move |(me, other, other_is_b)| {
                     let (me_tree, other_tree) = (me.tree?, other.tree?);
-                    if me.awake || !other.awake || world.trees.get(other_tree).is_none_or(|t| t.still_time != 0.0) {
+                    // Read by its speed alone: a toucher counting towards sleep (its still time above zero since the
+                    // last update) knocked into motion between updates struck sleepers as walls until the next (the
+                    // round 21 review, finding 10).
+                    if me.awake || !other.awake || world.trees.get(other_tree).is_none() {
                         return None;
                     }
                     // The toucher's speed at its contact points with the sleeper, the most of them: what pushes

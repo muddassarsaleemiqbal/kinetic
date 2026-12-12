@@ -363,3 +363,38 @@ fn a_rotor_coasting_a_turn_an_update_does_not_sleep() {
     let now = w.velocity(rotor).unwrap().1.z;
     assert!((now / spin - 1.0).abs() < 1e-9, "{now} rad/s, {spin} at the start");
 }
+
+/// The round 21 review, finding 10: a tree counting towards sleep (its still time above zero since the last sleep
+/// update), set moving between updates (a knock from a third body mid-span: here its velocity set so), strikes a
+/// sleeper. A toucher was read only with a still time of zero, so until the next update the sleeper was a wall and
+/// the blow was lost. A 0.2 m steel box asleep on the ground, struck at 1 m/s by another of its size, wakes at once
+/// and is pushed on, with contacts found every fourth step.
+#[test]
+fn a_knocked_tree_counting_towards_sleep_wakes_what_it_strikes() {
+    let mut w = World::new(crate::Settings { detect_steps: 4, ..crate::Settings::default() });
+    ground(&mut w);
+    let cube = Shape::cuboid(DVec3::splat(0.2));
+    let still = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(0.0, 0.1, 0.0)))).unwrap();
+    for _ in 0..240 {
+        w.step();
+    }
+    assert!(w.is_asleep(still));
+    let mover = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(-0.2005, 0.1, 0.0)))).unwrap();
+    for _ in 0..8 {
+        w.step();
+    }
+    let t = w.tree_of(mover.0).unwrap();
+    assert!(!w.is_asleep(mover) && w.trees[t].still_time > 0.0, "the striker is not counting towards sleep");
+    let x0 = w.pose(still).unwrap().position.x;
+    // Knocked: moving at 1 m/s towards the sleeper, its still time as the last update left it.
+    let tree = &mut w.trees[t];
+    tree.root_v = DVec3::X;
+    tree.root_sv = kn_body::Sv::new(DVec3::ZERO, DVec3::X);
+    tree.links[0].v = kn_body::Sv::new(DVec3::ZERO, DVec3::X);
+    w.lone.resident = false;
+    for _ in 0..8 {
+        w.step();
+    }
+    let moved = w.pose(still).unwrap().position.x - x0;
+    assert!(!w.is_asleep(still) && moved > 1e-3, "the struck box stayed asleep ({}), moved {moved} m", w.is_asleep(still));
+}
