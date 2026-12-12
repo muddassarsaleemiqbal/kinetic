@@ -49,6 +49,8 @@ pub struct Measure {
     /// Trees whose motion could not be integrated, failed and unconverged network solves, and contact constraints the
     /// packed solver left unsettled (`kn_physics::World::unsettled`).
     pub faults: [u64; 4],
+    /// The widest any loop joint stood open at a step's end over the run, m (`kn_physics::World::worst_loop_gap`).
+    pub loop_gap: f64,
     /// Network solves and commits that converged only in short steps, network parts that could not be factorised,
     /// and inputs the world refused for not being finite: none is a fault, and each is reported.
     pub folds: [u64; 3],
@@ -67,6 +69,18 @@ pub struct Line {
     pub limit: f64,
     /// Whether the value is within the limit.
     pub pass: bool,
+}
+
+impl Line {
+    /// Its value against its limit, as printed: `12.345 ms  (budget 2 ms)`, or a count of faults, none allowed.
+    #[must_use]
+    pub fn describe(&self) -> String {
+        if self.what == "faults" {
+            format!("{:>9}     (none allowed)", self.value)
+        } else {
+            format!("{:>9.3} ms  (budget {} ms)", self.value, self.limit)
+        }
+    }
 }
 
 /// Resident memory now, MB (0 if unknown).
@@ -120,6 +134,7 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
     }
     let started = Instant::now();
     let mut capped = false;
+    let mut loop_gap = 0.0_f64;
     for _ in 0..frames {
         let mut total = 0.0;
         let mut event = false;
@@ -135,6 +150,8 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
             split[2] += s.coupling;
             split[3] += s.control;
             event |= s.event;
+            let gap = scene.stage().world.worst_loop_gap().map_or(0.0, |(_, g)| g.value());
+            loop_gap = kn_math::det::max(loop_gap, gap);
             if cap_s > 0.0 && started.elapsed().as_secs_f64() > cap_s {
                 capped = true;
                 break;
@@ -175,6 +192,7 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
         memory_mb: [after_build, resident_mb()],
         status: scene.status(),
         faults: [stage.world.faults(), u64::from(fails), u64::from(unconverged), stage.world.unsettled()],
+        loop_gap,
         folds: [u64::from(short), u64::from(singular), stage.world.refused()],
         hash: format!("{:016x}", scene.hash()),
     }
@@ -190,7 +208,18 @@ pub fn verdict(kind: Kind, m: &Measure) -> Vec<Line> {
         Per::WorldStep => ("world step", m.world_step_ms),
     };
     let line = |w: String, value: f64, limit: f64| Line { what: w, value, limit, pass: value <= limit };
-    let mut out = vec![line(format!("{what} average"), avg, b.average)];
+    // A budget is met only by a run with no fault: a tree whose motion could not be integrated, or a network solve that
+    // failed or did not converge. Scene A faulted at every step from 4.3 s while its 120-frame window read clean (the
+    // asweep spike), so the bench runs 600 frames and counts them (round 22).
+    let [faults, fails, unconverged, _] = m.faults;
+    let count = faults + fails + unconverged;
+    let mut out = vec![Line {
+        what: "faults".to_owned(),
+        value: f64::from(u32::try_from(count).unwrap_or(u32::MAX)),
+        limit: 0.0,
+        pass: count == 0,
+    }];
+    out.push(line(format!("{what} average"), avg, b.average));
     if let Some(limit) = b.worst {
         out.push(line(format!("{what} worst"), worst, limit));
     }

@@ -4,7 +4,10 @@
 //!
 //! `just stress` runs every scene at 1, 2, 4 and 8 times; `just stress c 1,2 240 60` runs scene C at 1 and 2 times
 //! for 240 frames, at most 60 s each; `just stress b-fleet 1 10 0 10` runs ten frames of scene B's fleet after ten
-//! to settle, with no cap. Scenes G and I run at least the frames their events need (`Kind::event_frames`). A scale whose estimated memory passes 6 GB is not built; its estimate is
+//! to settle, with no cap. By default a run is 600 frames (10 s), at most 180 s, and the determinism check up to 2,400
+//! steps: scene A faulted at every step from 4.3 s while a 120-frame window read clean (round 22). A run with a fault
+//! (a tree's motion not integrated, a failed or unconverged network solve) misses its budget; the widest loop joint
+//! gap over the run is printed. Scenes G and I run at least the frames their events need (`Kind::event_frames`). A scale whose estimated memory passes 6 GB is not built; its estimate is
 //! reported instead.
 
 use kn_stress::Kind;
@@ -28,8 +31,8 @@ fn main() {
     let kinds: Vec<Kind> = if pick == "all" { Kind::ALL.to_vec() } else { Kind::by_name(pick).into_iter().collect() };
     let scales: Vec<u32> =
         args.get(1).map_or_else(|| vec![1, 2, 4, 8], |s| s.split(',').filter_map(|x| x.parse().ok()).collect());
-    let frames: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(120);
-    let cap: f64 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(60.0);
+    let frames: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(600);
+    let cap: f64 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(180.0);
     let warm: u32 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(0);
     let threads = rayon::current_num_threads();
     println!("load before: {} | threads {threads} | {frames} frames a run after {warm}, at most {cap} s", load());
@@ -62,7 +65,7 @@ fn main() {
             let per_step = m.frame_ms[0] / f64::from(m.steps_per_frame.max(1)) * 10.0;
             let fit = if cap > 0.0 { cap } else { 60.0 } * 1e3 / per_step.max(1e-6);
             let mut n = 2;
-            while f64::from(n + 1) <= fit && n < 240 {
+            while f64::from(n + 1) <= fit && n < 2400 {
                 n += 1;
             }
             n
@@ -103,7 +106,7 @@ fn print_measure(m: &Measure, lines: &[kn_stress::bench::Line], first: Option<&M
     );
     for line in lines {
         let mark = if line.pass { "ok  " } else { "MISS" };
-        println!("    {mark} {:<22} {:>10.3} ms  (budget {} ms)", line.what, line.value, line.limit);
+        println!("    {mark} {:<22} {}", line.what, line.describe());
     }
     let [p, nw, c, ctl] = m.split_ms;
     println!(
@@ -123,7 +126,7 @@ fn print_measure(m: &Measure, lines: &[kn_stress::bench::Line], first: Option<&M
     let [short, singular, refused] = m.folds;
     println!(
         "    faults {faults}, failed solves {fails}, unconverged {unconv}, unsettled contacts {unsettled}, short-stepped \
-         {short}, singular {singular}, refused {refused}; hash {}; {}",
-        m.hash, m.status
+         {short}, singular {singular}, refused {refused}; widest loop gap {:.2e} m; hash {}; {}",
+        m.loop_gap, m.hash, m.status
     );
 }

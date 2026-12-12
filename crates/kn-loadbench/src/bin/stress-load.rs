@@ -54,7 +54,7 @@ fn main() {
             );
             for line in verdict(kind, &loaded) {
                 let mark = if line.pass { "ok  " } else { "MISS" };
-                println!("    {mark} {:<28} {:>9.3} ms  (budget {} ms), under load", line.what, line.value, line.limit);
+                println!("    {mark} {:<28} {}, under load", line.what, line.describe());
             }
         }
     }

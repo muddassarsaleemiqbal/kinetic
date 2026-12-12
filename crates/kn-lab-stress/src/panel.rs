@@ -95,7 +95,7 @@ pub(crate) fn refresh(
     )];
     for line in verdict(lab.kind, &m) {
         let colour = if line.pass { GREEN } else { RED };
-        out.push((format!("{:<20} {:>9.3} ms  (budget {} ms)\n", line.what, line.value, line.limit), colour));
+        out.push((format!("{:<20} {}\n", line.what, line.describe()), colour));
     }
     out.push((
         format!(
