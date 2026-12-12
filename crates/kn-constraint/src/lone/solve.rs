@@ -323,3 +323,6 @@ fn speculative(c: Wide, h: f64, bias: bool, soft: Soft) -> (Wide, Wide, Wide) {
         (Wide::select(open, gap, zero), one, zero)
     }
 }
+
+#[cfg(test)]
+mod tests;
