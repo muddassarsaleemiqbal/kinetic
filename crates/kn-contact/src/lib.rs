@@ -11,6 +11,7 @@ mod broad;
 mod narrow;
 mod now;
 mod point;
+pub mod probe;
 mod set;
 
 pub use broad::Broad;

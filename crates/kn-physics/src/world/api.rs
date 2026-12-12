@@ -361,6 +361,11 @@ impl World {
         self.joints.get(joint.0).is_some_and(|j| j.place == JointPlace::Loop)
     }
 
+    /// The unbroken joints, in the order they were made.
+    pub fn joints(&self) -> impl Iterator<Item = JointId> + '_ {
+        self.joints.iter().enumerate().filter(|(_, j)| j.place != JointPlace::Broken).map(|(i, _)| JointId(i))
+    }
+
     /// Joints made, broken ones included.
     #[must_use]
     pub fn joint_count(&self) -> usize {
