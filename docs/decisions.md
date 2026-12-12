@@ -3518,3 +3518,216 @@ wall time.
 2. **#86:** the spin a closed loop gives a round body (its rig is in the issue).
 3. **A's whole-tree passes:** lazy forward kinematics between blocks, and a cheaper weld readout (0.077 ms a step).
 4. **#83's bound, #59, #66, spike A-1000's hinge and slider kernels (#78).**
+
+## 33. Core stress gate, round 17: the round 16 review's twelve findings, a round body's spin in a loop (#86), honest settling and the warp step, the background-load harness (2026-12-12)
+
+**Order of work.** #86 first (its fix was half-built when the round 16 review, `kinetic-research/review-round16.md`,
+arrived: nine bugs, two risks, a nit), then the review, each finding confirmed by a failing test before its fix, then
+#87, scene A, G and the harness, and the remeasure. Builds and tests ran at one job and one thread, each heavy step
+started under a one-minute load of 6. Other processes on the machine held the load near 5–7 most of the round, so
+every timing here is noisier than in earlier rounds; deterministic counts (sweeps, unsettled constraints) and hashes
+are given where a timing would mislead.
+
+### #86: a round body in a closed loop (b232667)
+
+Found with a steering-loop rig (`kn-physics` test `a_ball_eyed_cylinder_in_a_closed_loop_keeps_no_spin`): a ball-eyed
+barrel and rod closing a loop on a lever spun about their own line at 2.1e-6 rad/s in 10 s, where Euler's equations
+give none (a round body loaded only through its axis keeps its spin, `I₃ ω̇₃ = 0`). The cause is the momenta kept
+through a substep's position update (`kn-articulation`, `momentum.rs`), not the rows, the held forces or the
+integrator: each link's angular momentum was held fixed in world axes through the whole turn from the free motion's
+end. Through the solve's own turn `δ = h Δω` that supplies the gyroscopic `h L × Δω` but drops the step's other half,
+`h ΔL × ω_free`; through the projection's turn, which is a correction and no motion, it made a gyroscopic exchange
+that never happened. Their axial part on a round body is `h I₁ Δω · (a × ω_free)`, multiplied by its slenderness
+(`I₁/I₃`: 26 for scene A's barrels, 105 for its rods). The missing half is now added, and the momentum turns with
+the link through the projection. The rig keeps its spin to 6.3e-12 rad/s; the rolling axle's speed and distance are
+unchanged (−2.1e-7 against −2.3e-7 m/s; 5.17 µm either way). Body-frame transport through the whole turn was tried
+first and lost: it left the axle's speed 3.3e-6 m/s off, past its test's 1e-6.
+
+### The round 16 review, each confirmed with a failing test and fixed
+
+1. **A broken moving weld gave both pieces momentum** (4d404ce, with 3). The packed path published a composite's end
+   velocity about its substep's start centre: a pair spinning at 24 rad/s and carried at 12 m/s read 1.2 m/s across
+   (2.4 kg m/s), and a break kept it. The readout now reads everything at the substep's end, where the link is
+   published.
+2. **Weld impulses summed over a kept packing** (1133d61). Cleared only when the lone bodies were packed again; with
+   contacts found every fourth step a weld under a 1 kg cube read `m g`, then `3 m g`, and a clone read otherwise.
+   They are cleared before every step.
+3. **A weld's load depended on its speed of travel** (4d404ce). The readout took the riders' places from the end
+   pose about the start centre: 28.8 N more per 12 m/s. Tested at rest and carried, composites on and off, and the
+   broken pieces keep the pair's momentum.
+4. **A coupling drove another joint through its stop** (cabda95). Its impulse moves every joint of its trees, not
+   only those it names: three carriages geared at 57.6 m/s carried the lower 0.1067 m past a stop at 0.105 m. Each
+   coupling row now gets its trees' response to a unit impulse along it and the impulse it would take alone (its
+   velocity and position error over its own response; its kept impulse is held through the free motion), and a
+   joint whose own rate plus that response reaches a stop within the substep gets the stop's row.
+5. **A manifold of five to eight points was two constraints** (101b352). Each settled once against the other's last
+   impulses, and the second reopened the first's points: a cube resting turned and off-centre on another has eight
+   points, one closed at 0.24 mm/s. One packed constraint now holds up to eight points. Its pass is compiled for four
+   points and for eight and picks by the points used, and its per-point copies and anchor refresh run over the points
+   used, so scene H, whose boxes touch at four, is unchanged in its hash and within noise in its time.
+6. **The relaxing pass reported unsettled constraints settled** (e8919d5, 43279a3). It stopped a constraint when a
+   sweep changed its velocities by under 0.1 mm/s; updates on nearly dependent rows cancel there while a point still
+   closes (the review's lane stopped closing at 0.09996 m/s). Each normal row's natural residual
+   (`|λ − max(0, λ + d)| / m`, Cottle, Pang and Stone 1992) must now settle too. That showed why so many did not: a
+   face's four points have a dependent direction of their loads, and where their targets are not in one plane the
+   answer has a point at zero load; the sweeps crept towards it 0.0007 N s a sweep, to the cap. In the relaxing pass
+   the coarse space now holds the active rows alone, rebuilt when they change (Kornhuber's truncated monotone step),
+   and a warp step goes along the residual's part the patch's modes cannot fit, to the energy's minimiser on that line
+   or the first load at zero. A resting member's constraint settles in 2 to 6 sweeps.
+7. **Warm friction pushed a sticking patch at zero slip** (591f7fa). The sticking solve replaced the old point
+   impulses by the spread of their force and twist less its correction, taking back what the spread cannot hold (old
+   impulses apart along the normal carry a moment about a friction axis: −1/8 rad/s and 1/128 J from rest). The
+   correction is now added to the old impulses.
+8. **A packed rider's force kept its start lever** (40d64da). The free motion now carries the riders' forces as
+   `P = Σ rᵢ Fᵢᵀ` and adds their moment `Σ (R rᵢ) × Fᵢ`, the axial vector of `R P`, at each Runge-Kutta stage: 100 N
+   along a spinning pair's lever gains −0.010408 N m s in a step, to 0.5 % of `−(50/ω)(1 − cos ωh)`, both paths.
+9. **A refreshed point kept its first substep's effective mass** (1bcb471). Its diagonal grew from 1 to 3; the sweeps
+   swung between 1 N s and none by the cap's parity. The masses are found in the refresh.
+10. **The coarse line search's curvature cancelled** (dd88e04). Read as `xᵀ (Cᵀ K C) x` it lost everything on two
+    points 21 nm apart, and a step raised the energy from 1e-16 to 1.77e-16 J. It is now the step's summed impulse's
+    squared norm; the coarse operator itself is assembled the same way (43279a3).
+11. **The pile seeds compared one worker with one** (3789777). Each now runs on four workers against one, and a
+    400-box pile past the 128-tree threshold does too. All hold.
+12. **Fixed-array indexing** (fe56aa2): the lines named, and this round's, destructured.
+
+### #87: B pickups' regression, traced
+
+Bisected on binaries built from each commit and run side by side (`stress b-pickups 1 120 60`, each under a one-minute
+load of 6, two runs each; other processes held the load at 5–7, so times move by ±10 %):
+
+| Build | Frame, ms | Unsettled | Hash |
+| --- | --- | --- | --- |
+| fe13ffb (round 15) | 91.0, 99.5, 95.9 | 22,256 | d665bb525b18fe93 |
+| 62187d7 (the monotone coarse step, no guard) | 100.3 | 300 | 99ae48e7cc935b23 |
+| 1cf0223 (manifolds keep up to eight points) | 105.1 | 5,437 | 509b0348bcb44568 |
+| 94198dd | 106.3 | 5,437 | 509b0348bcb44568 |
+| b599a07 (round 16) | 103.5, 104.0, 107.8 | 5,437 | ccf325229719d2e0 |
+
+Round 15's 71 unsettled was measured at f42fa14; at fe13ffb, its last commit, the same count reads 22,256. **The
+5,437 come from 1cf0223**: each pile's crates, stacked turned in the bed, touch at five to eight points, and the
+packed solver split those into two constraints that reopened each other (the round 16 review's finding 5, fixed in
+101b352). The time moved within the noise.
+
+### The background-load harness (PLAN §17.3)
+
+Built as two crates of the `app` group, beside the game, since the stress group may not depend upward:
+- **`kn-platform-mac`**, the audited `unsafe` boundary the rendering design names (`design/rendering.md` §6.1): a
+  thread's QoS class set and read (`pthread_set_qos_class_self_np`, `qos_class_self`), a no-op off macOS. It keeps
+  the workspace's lints but for `unsafe_code`, denied rather than forbidden, so that its one module may carry an
+  `expect` with its reason. Its test sets and reads back every class on a spawned thread.
+- **`kn-loadbench`**: the stand-ins of `rendering.md` §3.5's table, each a thread busy for its budget every period at
+  its class: main 2 ms and render 6 ms a frame (user-interactive), two compute threads at 1.5 ms (user-initiated),
+  audio 0.53 ms a 2.67 ms block (user-interactive, 0.2 of a core), two streaming threads busy throughout (background,
+  the efficiency cores); and the simulation's pool as the thread plan makes it, three user-interactive threads and
+  five utility ones, the calling thread user-interactive. Its binary `stress-load` runs each scene idle and then under
+  load in one process and judges the budgets under load.
+
+### Scene A against spike A-250
+
+Profiled at 5b600f3 (`probe a 1 480 --features profile`, ms a 240 Hz step, one substep; load 6–7, so a little high):
+
+| Phase | Spike A-250 | A, round 15 | A, round 17 |
+| --- | --- | --- | --- |
+| Detection, wake, islands, plan | 0.024 | 0.093 | 0.11 (broad 0.066, narrow 0.016) |
+| Loop design (`loops`) | 0.009 | 0.025 | 0.028 |
+| Held forces, free motion, Ω | 0.150 | 0.199 | 0.200 (free 0.159, Ω 0.041) |
+| Rows | — | 0.031 | 0.018 |
+| Row preparation and blocks | 0.051 | 0.254 | 0.238 (block matrices 0.20) |
+| Warm start and biased pass | 0.037 | 0.135 | 0.135 |
+| Positions and projection | 0.021 | 0.121 | 0.112 (projection 0.091) |
+| Relaxing pass | 0.036 | 0.101 | 0.094 |
+| Momentum, sync, store | 0.034 | 0.042 | 0.038 |
+| Write-back, loads (welds), sleep | 0.005 | 0.104 | 0.100 (loads 0.064) |
+| **Physics** | **0.359** | **1.12** | **1.10** |
+
+- **Taken:** the projection's blocks bring up only the poses they read (03f8cd9): 12 whole-tree pose passes a
+  substep became paths, 0.108 → 0.092 ms, bit for bit.
+- **Not reached:** the weld readout's cadence (an impact must still be checked on its step, which a 60 Hz readout
+  misses unless a large impulse triggers it); composites as one body in the broad phase; a banded factorisation of
+  the axle-line blocks (their factorisation is 0.07 ms of the blocks' 0.24; the matrices, 0.20, are the cost).
+- **Why 0.5 ms is not near:** A's twelve blocks carry 238 joint rows a step where the spike's six loops carried about
+  30 (decisions §31); every phase that touches them is 3–7 times the spike's. The lever that remains is the block
+  matrices' assembly (0.20 ms), each row's column found by a path response.
+
+### G's pile (#84), not reached
+
+At 5b600f3 the pile is still awake: 703 of 2,022 bodies at 2.5 s, 666 at 12 s, its kinetic energy about 4 J. Frame
+21.3 ms (round 16: 22.0 the same way); 21,092 constraints counted open over 720 frames under the honest test (round
+16 counted 9,800 the old way). The relaxing pass settles each constraint once against its neighbours' last impulses;
+a deep pile needs it to settle across them. A global outer loop to convergence would run to its cap every step in
+any pile (some constraint always moves), so the design is residual-driven: a body whose velocity a constraint moved
+by more than the settling speed marks its other constraints, and only those are swept again, until none is marked or
+a cap is reached.
+
+### Experiments that lost
+
+- **Body-frame momentum transport through the whole turn (#86):** exact for spin, but the rolling axle's speed
+  moved 3.3e-6 m/s, past its test's 1e-6. Replaced by the split above.
+- **The coarse operator from summed impulses (43279a3, reverted in 5b600f3):** the same sums, rounded differently;
+  scene H's step 2.09 → 2.78 ms and its open constraints 327 → 3,541.
+
+### Results
+
+`stress <scene> <k> 120 60` at 5b600f3, one scene and scale a process under `/usr/bin/time -l`, ten threads, each
+started under a one-minute load of 6 (5.2–5.9; other processes kept the five-minute load at 6.0–6.6 all along).
+G runs 360 frames and I 240; runs are capped at 60 s. Idle-bench wall time; under load in the next table.
+
+| Scene | Budget | Round 16, ×1 | Round 17, ×1 | ×2 | ×4 | ×8 | Peak RSS ×1 / ×8 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 2 ms (worst 4) | 5.53; physics 4.49, networks 1.02 | **5.61** (worst 6.5); physics 4.55, networks 1.04 | 8.20 | 15.3 | 27.9 | 21 / 53 MB |
+| A-monster (frame) | 5 ms (worst 10) | 29.2 | **27.0** (worst 31.2) | | | | 74 MB |
+| B fleet (frame) | 6 ms | 46.9 | **50.6** (worst 62.1) | | | | 406 MB |
+| B pickups (frame) | 6 ms | 102.6; 5,437 unsettled | **122.1** (worst 206); 7,145 unsettled (counted honestly) | | | | 415 MB |
+| C harness (network step) | 0.5 ms | 0.386 | **0.397** | 0.726 | 1.50 | 2.78 | 22 / 110 MB |
+| D grid (network step) | 1 ms | 0.931 | **0.896** | 1.64 | 3.54 | 6.42 | 78 / 351 MB |
+| E hydraulics (network step) | 0.3 ms | 0.248 | **0.252** | 0.327 | 0.530 | 0.814 | 8 / 24 MB |
+| F everything (frame) | 8 ms | 55.6 | **58.1** (worst 68.8) | | | | 423 MB |
+| G collapse (frame) | 6 ms, no frame over 33 | 20.3; 7,945 unsettled | **21.0** (worst 50.6); 10,632 unsettled | 38.5 | 66.7 | 119.6 | 86 / 955 MB |
+| H pile (240 Hz step) | 4 ms (worst 8) | 1.058 | **2.118** (worst 11.8); 327 unsettled | 4.31 | 10.9 | 19.9 | 300 MB / 1.65 GB |
+| I vehicle (frame) | 8 ms | 33.2 | **33.6** (worst 37.8); physics 16.1, networks 7.5, controls 9.3 | 62.2 | 190.5 | 300.9 (capped) | 255 / 884 MB |
+
+**Under the background-load harness** (`stress-load all 1 120 60`, one process, the thread plan's pool of eight; the
+idle column is the same eight threads with no stand-ins, so it differs from the ten-thread bench above):
+
+| Scene | Budget | Under load (worst) | Idle, eight threads |
+| --- | --- | --- | --- |
+| A | 2 ms (4) | 5.94 (9.06) | 6.75 |
+| A-monster | 5 (10) | 29.2 (51.0) | 28.9 |
+| B fleet | 6 (9) | 53.5 (82.9) | 66.5 |
+| B pickups | 6 (9) | 144.4 (300.5) | 129.8 |
+| C (network step) | 0.5 | 0.448 | — |
+| D (network step) | 1 | 1.040 | — |
+| E (network step) | 0.3 | 0.291 | — |
+| F | 8 (12) | 65.2 (77.5) | 64.3 |
+| G | 6, none over 33 | 21.9 (51.8) | 19.0 |
+| H (step) | 4 (8) | 2.58 (10.2) | 2.32 |
+| I | 8 (16.7) | 49.2 (90.3) | 47.5 |
+
+- Under load C and E still meet their budgets; D misses by 4 % (1.040 against 1). Under load and idle differ by less
+  than run-to-run noise in most scenes at this machine load; the harness's own effect is measured properly only on a
+  quiet machine.
+- **Met at ×1 (idle bench):** C, D, E, H's average step. **Worse:** H, 1.06 → 2.12 ms a step, the price of settling
+  honestly (#88); B pickups, whose constraints are counted honestly. **Better:** A-monster (29.2 → 27.0).
+- Faults, failed, unconverged and short-stepped solves, singular parts and refused inputs: none in any run.
+- **Determinism:** every scene's 1-thread and 10-thread hashes agree. ×1: A 1837d66a8fbbda29, A-monster
+  7c9a2b54e38ab3ee, B fleet f6e9fbcd31754a48, B pickups f2fed66e62e6f9f9, C 52bd31ebeeea364c, D 52594808bb00d713, E
+  ce972ffbfe737e7f, F 892dd04185bb7787, G 471b2717c025563f, H ec8cf6c2af4a22da, I 5fc8a022c47d6cd6. The pile seeds now
+  also run on four workers against one, and a 400-box pile past the threading threshold.
+- **Fuzz,** 3 min from seed 300000 (fewer runs than round 16 under the load): **piles 0 of 221**, circuits 0,
+  coupled 1 (#72), chains 183 of 221 (#43, unchanged in kind).
+
+### Issues
+
+#86 closed (b232667). #87 closed (traced to 1cf0223, fixed by 101b352). #84 commented (not reached). Filed #88 (the
+honest settling's cost on H) and #89 (the crate's older constant-index reads).
+
+### Next levers, by size
+
+1. **H's settling cost (#88):** keep `K`'s entries through a pass when the truncated coarse space is rebuilt; find the
+   natural residual only once the net-change test passes; skip the warp in settled lanes.
+2. **G's pile (#84):** residual-driven re-sweeps across constraints.
+3. **A's block matrices (0.20 ms of 1.10 a step):** each row's column found by a path response; and the weld
+   readout's cadence with an impulse trigger.
+4. **The harness on a quiet machine,** and the thread plan's hot and cold pools in `pool.rs` (the plan's `HALF`
+   and `FULL`).
+5. **#83, #59, #66, #89.**
