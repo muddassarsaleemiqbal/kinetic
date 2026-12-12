@@ -25,9 +25,9 @@ fn a_sticking_patch_with_no_slip_is_left_alone() {
         assert!((v + w.cross(r)).length() < 1e-15, "the fixture's point at {r} slips");
     }
     let mut e = Ends { u: WVec::new([v; LANES]), wa: WVec::ZERO, wb: WVec::new([w; LANES]), ims: Wide::splat(1.0) };
-    let rows = point_rows(&e, &points, &inv_inertia);
+    let rows = point_rows(&e, &points, &inv_inertia, 2);
     let on = Mask::from_flags([true; LANES]);
-    let has = [on, on, Mask::default(), Mask::default()];
+    let has: [Mask; MAX_POINTS] = core::array::from_fn(|i| if i < 2 { on } else { Mask::default() });
     let energy = |e: &Ends| {
         let (v, w) = (e.u.lanes()[0], e.wb.lanes()[0]);
         0.5 * v.length_squared() + 0.5 * w.length_squared()

@@ -111,11 +111,11 @@ impl Ends {
     /// of the constraint's projected Gauss-Seidel; the rows' own impulses may still move between points that share a
     /// load, as a patch's friction is spread, and that changes nothing the bodies do.
     #[inline(always)]
-    fn moved(
+    fn moved<const N: usize>(
         &self,
         was: &Self,
-        (normals, tangents): (&[Row; MAX_POINTS], &patch::Rows),
-        has: &[Mask; MAX_POINTS],
+        (normals, tangents): (&[Row; N], &patch::Rows<N>),
+        has: &[Mask; N],
         used: usize,
     ) -> Wide {
         let (du, dwa, dwb) = (self.u - was.u, self.wa - was.wa, self.wb - was.wb);
@@ -166,7 +166,7 @@ const SETTLED: f64 = 1e-4;
 /// The linear impulse a bundle's impulses moved from `was` to `now` amount to, along the frame's axes: their
 /// change summed over the points.
 #[inline(always)]
-fn impulse(now: &[Point; MAX_POINTS], was: &[[Wide; 3]; MAX_POINTS], used: usize) -> WVec {
+fn impulse<const N: usize>(now: &[Point; N], was: &[[Wide; 3]; N], used: usize) -> WVec {
     let mut p = [Wide::ZERO; 3];
     for (q, w) in now.iter().zip(was).take(used) {
         for ((p, &l), &w) in p.iter_mut().zip(&q.lambda).zip(w) {
@@ -206,20 +206,41 @@ impl Bundle {
     /// Returns how many of its constraints had not settled by the last sweep (see [`SETTLED`]).
     /// The relaxing pass gives a constraint at most `sweeps` (`Settings::contact_sweeps`).
     pub(crate) fn solve(&mut self, state: &[BodyState], (h, sweeps): (f64, usize), bias: bool, soft: Soft) -> u64 {
-        if bias { self.pass::<true>(state, h, 1, soft) } else { self.pass::<false>(state, h, sweeps, soft) }
+        // Compiled for four points and for the full room: a constraint of four or fewer (a box on a face, most of a
+        // pile's) does the work of four.
+        match (bias, self.used() <= 4) {
+            (true, true) => self.pass::<true, 4>(state, h, 1, soft),
+            (true, false) => self.pass::<true, MAX_POINTS>(state, h, 1, soft),
+            (false, true) => self.pass::<false, 4>(state, h, sweeps, soft),
+            (false, false) => self.pass::<false, MAX_POINTS>(state, h, sweeps, soft),
+        }
     }
 
-    /// [`Bundle::solve`], compiled once with and once without the bias.
-    fn pass<const BIAS: bool>(&mut self, state: &[BodyState], h: f64, sweeps: usize, soft: Soft) -> u64 {
+    /// [`Bundle::solve`], compiled with and without the bias, for constraints of up to `N` points.
+    fn pass<const BIAS: bool, const N: usize>(&mut self, state: &[BodyState], h: f64, sweeps: usize, soft: Soft) -> u64 {
         let frame = self.frame();
         let used = self.used();
-        let has: [Mask; MAX_POINTS] = core::array::from_fn(|k| self.has(k));
-        let separations = if BIAS { self.points.map(|q| q.s0) } else { self.separations(&frame, state, used) };
-        let was = self.points.map(|q| q.lambda);
+        let has: [Mask; N] = core::array::from_fn(|k| self.has(k));
+        // Each of these per point for the points used alone: a constraint has room for eight, and most use four or
+        // fewer (a box on a face), so whole-array copies doubled the pass's memory work when the room grew.
+        let separations: [Wide; N] = if BIAS {
+            let mut s = [Wide::ZERO; N];
+            for (s, q) in s.iter_mut().zip(&self.points).take(used) {
+                *s = q.s0;
+            }
+            s
+        } else {
+            self.separations(&frame, state, used)
+        };
+        let mut was = [[Wide::ZERO; 3]; N];
+        for (w, q) in was.iter_mut().zip(&self.points).take(used) {
+            *w = q.lambda;
+        }
         let start = Ends::load(self, &frame, state);
         let mut e = start;
         let Self { friction, inv_inertia, points, .. } = self;
         let (friction, inv_inertia) = (*friction, *inv_inertia);
+        let Some(points) = points.first_chunk_mut::<N>() else { return 0 };
         let fold = Wide::splat(if BIAS { 1.0 / h } else { 0.0 });
         // Each pass sweeps a constraint's own rows until its velocity residual settles (`SETTLED`, at most
         // `Settings::contact_sweeps`): a block Gauss-Seidel step, each constraint solved alone against its neighbours' last
@@ -228,21 +249,26 @@ impl Bundle {
         // points loaded the first of them more each step, which leaned it (#82).
         // The coarse space is for the soft (pushing) rows in the biased pass, the rigid ones in the relaxing pass.
         let (_, ms, is) = speculative(Wide::splat(-1.0), h, BIAS, soft);
-        let normals: [Row; MAX_POINTS] = core::array::from_fn(|i| {
-            let q = points.get(i).copied().unwrap_or_default();
-            Row::new(&q, AXES[0], &inv_inertia)
+        let unused = Row::new(&Point::default(), AXES[0], &inv_inertia);
+        let normals: [Row; N] = core::array::from_fn(|i| match points.get(i) {
+            Some(q) if i < used => Row::new(q, AXES[0], &inv_inertia),
+            _ => unused,
         });
         // Every sweep of either pass starts with the coarse step on the patch's rigid modes (`coarse.rs`), monotone so
         // that it never raises the energy (#85; the round 15 review, finding 1). Left out of the relaxing pass, a
         // narrow wheel leaned past its test again and scene H's pile took 1.18 ms a step against 1.02 (decisions §32).
         let coarse = Coarse::new((points, &normals), &has, used, (e.ims, ms, is));
-        let tangents = patch::point_rows(&e, points, &inv_inertia);
+        let tangents = patch::point_rows(&e, points, &inv_inertia, used);
         // Lanes whose constraint has settled (or has none): each keeps the sweep that settled it while its bundle's
         // other lanes go on, so no constraint's result depends on its lane or its neighbours.
         let present = has.first().copied().unwrap_or_default();
         let mut stopped = present.not();
         for _ in 0..sweeps.max(1) {
-            let (before, kept) = (e, *points);
+            let before = e;
+            let mut kept = [[Wide::ZERO; 3]; N];
+            for (k, q) in kept.iter_mut().zip(points.iter()).take(used) {
+                *k = q.lambda;
+            }
             coarse.apply(&mut e, (points, &normals), (&has, &separations), used, (h, BIAS, fold, soft, is));
             for (((q, &on), &s), r) in points.iter_mut().zip(&has).zip(&separations).zip(&normals).take(used) {
                 let live = on.and(q.mass[0].ne(Wide::ZERO));
@@ -266,8 +292,8 @@ impl Bundle {
             }
             let residual = e.moved(&before, (&normals, &tangents), &has, used);
             e = e.select(stopped, &before);
-            for (q, k) in points.iter_mut().zip(&kept) {
-                for (now, &then) in q.lambda.iter_mut().zip(&k.lambda) {
+            for (q, k) in points.iter_mut().zip(&kept).take(used) {
+                for (now, &then) in q.lambda.iter_mut().zip(k) {
                     *now = Wide::select(stopped, then, *now);
                 }
             }
@@ -287,12 +313,12 @@ impl Bundle {
     /// part along `n` is `θ · (r × n) + ½ ((θ · n)(θ · r) − |θ|² (r · n))`. The turns are in the contact frame,
     /// where `n` is the first axis.
     #[inline(always)]
-    fn separations(&self, frame: &Frame, state: &[BodyState], used: usize) -> [Wide; MAX_POINTS] {
+    fn separations<const N: usize>(&self, frame: &Frame, state: &[BodyState], used: usize) -> [Wide; N] {
         let moved = |ids: &[u32; LANES]| (gather(ids, state, |s| s.dp.get()), gather(ids, state, |s| s.dth.get()));
         let ((dpa, tha), (dpb, thb)) = (moved(&self.a), moved(&self.b));
         let (dp, tha, thb) = (frame.n.dot(dpb - dpa), frame.to(tha), frame.to(thb));
         let turn = |t: WVec, r: WVec, arm: Arm| arm.dot(&t) + Wide::splat(0.5) * (t.x * t.dot(r) - t.dot(t) * r.x);
-        let mut out = [Wide::ZERO; MAX_POINTS];
+        let mut out = [Wide::ZERO; N];
         for (s, q) in out.iter_mut().zip(&self.points).take(used) {
             // A round side turns about its centre of curvature, `r ∓ ρ n` (`Point::round`; `n` the frame's first axis).
             let centre = |r: WVec, shift: Wide| WVec { x: Wide::select(shift.ne(Wide::ZERO), r.x + shift, r.x), ..r };

@@ -19,7 +19,7 @@
 //! "Planar sliding with dry friction", *Wear* 143, 1991).
 
 use super::{Ends, Row};
-use crate::lone::bundle::{AXES, Arm, MAX_POINTS, Point};
+use crate::lone::bundle::{AXES, Arm, Point};
 use crate::lone::wide::{LANES, Mask, WSym, WVec, Wide, part};
 use crate::solve::disk_block;
 
@@ -49,19 +49,19 @@ fn block(e: &Ends, r1: &Row, r2: &Row) -> (Wide, Wide, Wide) {
 
 /// The patch as a whole: its centre of pressure on each side, each point's offset from it in the friction plane, the
 /// total load, `Σ λ_n,i |d_i|²`, and the twist's angular axis on each side (see [`Patch::twist_axis`]).
-struct Patch {
+struct Patch<const N: usize> {
     ca: WVec,
     cb: WVec,
-    offsets: [(Wide, Wide); MAX_POINTS],
+    offsets: [(Wide, Wide); N],
     load: Wide,
     spread: Wide,
     ma: WVec,
     mb: WVec,
 }
 
-impl Patch {
+impl<const N: usize> Patch<N> {
     #[inline(always)]
-    fn new(points: &[Point; MAX_POINTS], has: &[Mask; MAX_POINTS], used: usize) -> Self {
+    fn new(points: &[Point; N], has: &[Mask; N], used: usize) -> Self {
         let (mut load, mut ca, mut cb) = (Wide::ZERO, WVec::ZERO, WVec::ZERO);
         for (q, &on) in points.iter().zip(has).take(used) {
             let n = Wide::select(on, q.lambda[0].max(Wide::ZERO), Wide::ZERO);
@@ -71,7 +71,7 @@ impl Patch {
         }
         let inv = Wide::select(load.gt(Wide::ZERO), Wide::splat(1.0).over(load), Wide::ZERO);
         let (ca, cb) = (ca.scale(inv), cb.scale(inv));
-        let mut offsets = [(Wide::ZERO, Wide::ZERO); MAX_POINTS];
+        let mut offsets = [(Wide::ZERO, Wide::ZERO); N];
         let mut spread = Wide::ZERO;
         for ((q, &on), off) in points.iter().zip(has).zip(&mut offsets).take(used) {
             let n = Wide::select(on, q.lambda[0].max(Wide::ZERO), Wide::ZERO);
@@ -95,10 +95,10 @@ impl Patch {
     /// columns, `A` the points' friction rows).
     #[inline(always)]
     fn twist_axis(
-        points: &[Point; MAX_POINTS],
-        has: &[Mask; MAX_POINTS],
+        points: &[Point; N],
+        has: &[Mask; N],
         used: usize,
-        (offsets, inv_spread): (&[(Wide, Wide); MAX_POINTS], Wide),
+        (offsets, inv_spread): (&[(Wide, Wide); N], Wide),
         side: impl Fn(&Point) -> (WVec, WVec),
     ) -> WVec {
         let mut m = WVec::ZERO;
@@ -116,26 +116,35 @@ impl Patch {
 }
 
 /// Each point's two friction rows and their 2 × 2 block, for a pass (the anchors and inertias hold through it).
-pub(super) type Rows = [(Row, Row, (Wide, Wide, Wide)); MAX_POINTS];
+pub(super) type Rows<const N: usize> = [(Row, Row, (Wide, Wide, Wide)); N];
 
-/// [`Rows`] for `points`.
+/// [`Rows`] for the first `used` of `points` (the rest a still point's).
 #[inline(always)]
-pub(super) fn point_rows(e: &Ends, points: &[Point; MAX_POINTS], inv_inertia: &[WSym; 2]) -> Rows {
-    core::array::from_fn(|i| {
-        let q = points.get(i).copied().unwrap_or_default();
+pub(super) fn point_rows<const N: usize>(
+    e: &Ends,
+    points: &[Point; N],
+    inv_inertia: &[WSym; 2],
+    used: usize,
+) -> Rows<N> {
+    let of = |q: &Point| {
         let (r1, r2) = rows(&q.ra, &q.rb, inv_inertia);
         let k = block(e, &r1, &r2);
         (r1, r2, k)
+    };
+    let unused = of(&Point::default());
+    core::array::from_fn(|i| match points.get(i) {
+        Some(q) if i < used => of(q),
+        _ => unused,
     })
 }
 
 /// Solves the friction of the points `points` (the first `used`; lane `k`'s present where `has[k]`, its rows
 /// `point_rows`), after their normals, with friction coefficient `friction` and the drift folded in by `fold`.
 #[inline(always)]
-pub(super) fn friction(
+pub(super) fn friction<const N: usize>(
     e: &mut Ends,
-    (points, point_rows): (&mut [Point; MAX_POINTS], &Rows),
-    has: &[Mask; MAX_POINTS],
+    (points, point_rows): (&mut [Point; N], &Rows<N>),
+    has: &[Mask; N],
     used: usize,
     friction: Wide,
     fold: Wide,

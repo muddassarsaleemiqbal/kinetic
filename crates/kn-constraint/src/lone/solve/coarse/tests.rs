@@ -50,7 +50,7 @@ fn the_coarse_step_never_adds_energy_on_coincident_points() {
         q.mass[0] = Wide::splat(1.0).over(k);
     }
     let on = Mask::from_flags([true; LANES]);
-    let has = [on, on, on, Mask::default()];
+    let has: [Mask; MAX_POINTS] = core::array::from_fn(|i| if i < 3 { on } else { Mask::default() });
     let separations = points.map(|q| q.s0);
     let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
     let coarse = Coarse::new((&points, &normals), &has, anchors.len(), (ims, one, zero));
@@ -97,7 +97,7 @@ fn the_coarse_step_never_pushes_points_that_part() {
     let speeds: Vec<f64> = normals.iter().take(3).map(|r| e.row_velocity(r).lane(0)).collect();
     assert_eq!(speeds, [0.0, 0.0, 6.0], "the fixture's normal speeds");
     let on = Mask::from_flags([true; LANES]);
-    let has = [on, on, on, Mask::default()];
+    let has: [Mask; MAX_POINTS] = core::array::from_fn(|i| if i < 3 { on } else { Mask::default() });
     let separations = [Wide::ZERO; MAX_POINTS];
     let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
     let coarse = Coarse::new((&points, &normals), &has, offsets.len(), (ims, one, zero));

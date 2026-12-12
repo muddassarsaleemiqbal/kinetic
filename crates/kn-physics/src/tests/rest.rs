@@ -308,3 +308,33 @@ fn removing_a_sleepers_support_wakes_it() {
         }
     }
 }
+
+/// The round 16 review, finding 5: a manifold of five to eight points is one constraint, settled whole. A 0.4 m steel
+/// cube resting on a fixed one of its size, turned 0.6 rad about the vertical and set 60 mm off its centre, touches
+/// it over a heptagon, every vertex kept. Split into a constraint of four points and one of the rest, each settled
+/// once against the other's last impulses, the second reopened the first's points. After each step every point
+/// closes at no more than the packed solver's settling speed, 0.1 mm/s, rounding aside.
+#[test]
+fn a_many_sided_manifold_settles_every_point() {
+    let mut w = World::default();
+    let size = DVec3::splat(0.4);
+    w.add_body(&BodyDesc::fixed(Shape::cuboid(size), Material::STEEL, Pose::at(DVec3::Y * 0.2))).unwrap();
+    let turn = kn_math::DQuat::from_rotation_y(0.6);
+    let at = DVec3::new(0.06, 0.6 - 1e-5, 0.02);
+    let top = w.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, Pose::new(at, turn))).unwrap();
+    let mut most = 0;
+    for step in 0..60 {
+        w.step();
+        let (pose, (v, om)) = (w.pose(top).unwrap(), w.velocity(top).unwrap());
+        let points = w.contacts.points();
+        most = most.max(points.len());
+        for (i, p) in points.iter().enumerate() {
+            // The normal runs from a to b: the top cube is b where it points up.
+            let (local, n) = if p.normal.y > 0.0 { (p.local_b, p.normal) } else { (p.local_a, -p.normal) };
+            let r = pose.rotation * local;
+            let closing = -(v + om.cross(r)).dot(n);
+            assert!(closing < 1e-4 + 1e-9, "step {step}, point {i} of {}: closing at {closing} m/s", points.len());
+        }
+    }
+    assert!(most > 4, "the manifold kept {most} points");
+}

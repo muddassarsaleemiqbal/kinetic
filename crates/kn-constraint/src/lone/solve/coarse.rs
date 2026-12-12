@@ -19,7 +19,7 @@
 //! λ`, the two aimed at different answers and the sweep, in its order, undid the step.
 
 use super::{Ends, Row, speculative};
-use crate::lone::bundle::{MAX_POINTS, Point};
+use crate::lone::bundle::Point;
 use crate::lone::wide::{Mask, Wide, part};
 use crate::solve::Soft;
 
@@ -28,12 +28,12 @@ const FLAT: f64 = 1e-9;
 
 /// A bundle's coarse space for one pass: each point's coordinates in it, the normal rows' block `K`, and the inverse of
 /// `Cᵀ K C`, per lane.
-pub(super) struct Coarse {
+pub(super) struct Coarse<const N: usize> {
     /// Each point's column entries `C_i = (1, δ_i · p₁, δ_i · p₂)` (zero for a point not present, and for a mode
     /// left out).
-    c: [[Wide; 3]; MAX_POINTS],
+    c: [[Wide; 3]; N],
     /// The normal rows' diagonal `k_ii`.
-    kd: [Wide; MAX_POINTS],
+    kd: [Wide; N],
     /// `Cᵀ K C` (its modes left out made the identity) and its inverse, row-major.
     gk: [[Wide; 3]; 3],
     g: [[Wide; 3]; 3],
@@ -41,14 +41,14 @@ pub(super) struct Coarse {
     on: Mask,
 }
 
-impl Coarse {
+impl<const N: usize> Coarse<N> {
     /// The coarse space of `points` (the first `used`, lane `k`'s present where `has[k]`; their normal rows `rows`), for
     /// the summed inverse masses `ims`, and the pass's mass and impulse scales (`m_s`, `i_s`; one mode a
     /// lane, see [`Coarse::step`]).
     #[inline(always)]
     pub(super) fn new(
-        (points, rows): (&[Point; MAX_POINTS], &[Row; MAX_POINTS]),
-        has: &[Mask; MAX_POINTS],
+        (points, rows): (&[Point; N], &[Row; N]),
+        has: &[Mask; N],
         used: usize,
         (ims, ms, is): (Wide, Wide, Wide),
     ) -> Self {
@@ -81,7 +81,7 @@ impl Coarse {
         // Columns: both coordinates over a plane; along a line, the larger one's only.
         let first = s11.gt(s22).or(s11.ne(s22).not());
         let (keep1, keep2) = (spread.and(plane.or(first)), spread.and(plane.or(first.not())));
-        let mut c = [[zero; 3]; MAX_POINTS];
+        let mut c = [[zero; 3]; N];
         for ((q, &on), ci) in points.iter().zip(has).zip(&mut c).take(used) {
             let m = live(q, on);
             let (d1, d2) = (part(&q.ra, 1) - c1, part(&q.ra, 2) - c2);
@@ -89,8 +89,8 @@ impl Coarse {
         }
         // The normal rows' block.
         // `(m_s K + i_s D) C` a row at a time, then `Cᵀ` of it: `K`'s entries are found once each.
-        let mut kc = [[zero; 3]; MAX_POINTS];
-        let mut kd = [zero; MAX_POINTS];
+        let mut kc = [[zero; 3]; N];
+        let mut kd = [zero; N];
         for (i, (ri, (kci, kdi))) in rows.iter().zip(kc.iter_mut().zip(kd.iter_mut())).enumerate().take(used) {
             for (j, (rj, cj)) in rows.iter().zip(&c).enumerate().take(used) {
                 let kij = ims + ri.a.dot(&rj.ia) + ri.b.dot(&rj.ib);
@@ -152,12 +152,12 @@ impl Coarse {
     pub(super) fn apply(
         &self,
         e: &mut Ends,
-        (points, normals): (&mut [Point; MAX_POINTS], &[Row; MAX_POINTS]),
-        (has, separations): (&[Mask; MAX_POINTS], &[Wide; MAX_POINTS]),
+        (points, normals): (&mut [Point; N], &[Row; N]),
+        (has, separations): (&[Mask; N], &[Wide; N]),
         used: usize,
         (h, bias, fold, soft, is): (f64, bool, Wide, Soft, Wide),
     ) {
-        let (mut residual, mut lambda) = ([Wide::ZERO; MAX_POINTS], [Wide::ZERO; MAX_POINTS]);
+        let (mut residual, mut lambda) = ([Wide::ZERO; N], [Wide::ZERO; N]);
         let mut gaps = Mask::default();
         for (((q, &on), &s), (r, (ri, li))) in points
             .iter()
@@ -187,12 +187,12 @@ impl Coarse {
     #[inline(always)]
     fn step(
         &self,
-        lambda: &[Wide; MAX_POINTS],
-        residual: &[Wide; MAX_POINTS],
+        lambda: &[Wide; N],
+        residual: &[Wide; N],
         is: Wide,
         one_mode: Mask,
         used: usize,
-    ) -> [Wide; MAX_POINTS] {
+    ) -> [Wide; N] {
         let zero = Wide::ZERO;
         // Cᵀ (r + i_s D λ).
         let mut rhs = [zero; 3];
@@ -211,7 +211,7 @@ impl Coarse {
         let [x0, x1, x2] = x;
         // The step's direction on each point, `δ = C x`.
         let take = self.on.and(one_mode);
-        let delta: [Wide; MAX_POINTS] = core::array::from_fn(|i| {
+        let delta: [Wide; N] = core::array::from_fn(|i| {
             let [c0, c1, c2] = self.c.get(i).copied().unwrap_or([zero; 3]);
             Wide::select(take.and(c0.ne(zero)), c0 * x0 + c1 * x1 + c2 * x2, zero)
         });

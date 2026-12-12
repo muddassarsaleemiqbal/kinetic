@@ -21,8 +21,10 @@ use super::wide::{Frame, LANES, Mask, WSym, WVec, Wide, part};
 use kn_body::{BodyEntry, Pose};
 use kn_contact::ContactPoint;
 
-/// The most points in one constraint; a pair with more gets several (Rapier does the same).
-pub(crate) const MAX_POINTS: usize = 4;
+/// The most points in one constraint: a manifold's, all of them (the narrow phase keeps at most eight, `kn-contact`),
+/// so that the relaxing pass settles them together. A pair split into constraints of four settled each against the
+/// other's last impulses, once a pass, and the second reopened the first's points (the round 16 review, finding 5).
+pub(crate) const MAX_POINTS: usize = 8;
 /// Below this `Σ m⁻¹ + (r × d) · I⁻¹ (r × d)` a row has nothing to move and no effective mass.
 const NO_RESPONSE: f64 = 1e-12;
 
@@ -229,12 +231,13 @@ impl Bundle {
         let frame = self.frame();
         self.inv_mass = inv_mass.map(Wide::new);
         self.inv_inertia = inv_inertia.map(|m| WSym::new(m).in_frame(&frame));
-        for (q, k) in self.points.iter_mut().zip(kept) {
+        let used = self.used();
+        for (q, k) in self.points.iter_mut().zip(kept).take(used) {
             q.lambda = k.map(Wide::new);
         }
         self.refresh(lanes, (mass, bodies), points, h);
         let (ims, threshold, one) = (self.inv_mass[0] + self.inv_mass[1], Wide::splat(NO_RESPONSE), Wide::splat(1.0));
-        let (used, [ka, kb]) = (self.used(), self.inv_inertia);
+        let [ka, kb] = self.inv_inertia;
         for q in self.points.iter_mut().take(used) {
             // Each axis written out, so that it is a constant and the vectors' parts stay in registers.
             let mass = |axes| {
@@ -256,19 +259,16 @@ impl Bundle {
         points: &[ContactPoint],
         h: f64,
     ) {
-        let mut drifts = [[DVec3::ZERO; LANES]; MAX_POINTS];
-        let mut anchors = [[[DVec3::ZERO; LANES]; 2]; MAX_POINTS];
-        let mut s0 = [[0.0; LANES]; MAX_POINTS];
-        let mut rounds = [[[0.0; LANES]; 2]; MAX_POINTS];
+        // Each lane's sides once: their poses at the substep's start (a composite's rider's, in its link), their
+        // free motion's swing, and its points. The points are then filled one place at a time across the lanes, so the
+        // work is the points used, not the room for them.
         let normals = self.n.lanes();
-        for (lane, n) in normals.into_iter().enumerate() {
+        let sides: [_; LANES] = core::array::from_fn(|lane| {
             let (a, b, still, found) = self.lane(lanes, lane, points);
             let (pa, ma) = side(a, still, mass);
             let (pb, mb) = side(b, still, mass);
             let swing = |m: Option<&BodyMass>| m.map_or(Swing::NONE, |m| m.swing(h));
-            let (sa, sb) = (swing(ma), swing(mb));
             let [body_a, body_b] = lanes.bodies.get(lane).copied().unwrap_or([STILL; 2]);
-            // Each side's body's pose: a composite's rider's, in its link at the link's pose.
             let rider = |link: Pose, m: Option<&BodyMass>, body: u32| match m {
                 Some(m) if m.composite => {
                     usize::try_from(body).ok().and_then(|i| bodies.get(i)).map_or(link, |e| e.pose_in(link))
@@ -276,35 +276,39 @@ impl Bundle {
                 _ => link,
             };
             let (qa, qb) = (rider(pa, ma, body_a), rider(pb, mb, body_b));
-            for ((((r, s), d), p), o) in anchors.iter_mut().zip(&mut s0).zip(&mut drifts).zip(found).zip(&mut rounds) {
-                let (ra, rb) = p.arms(qa.rotation, qb.rotation);
-                let (ra, rb) = (ra + (qa.position - pa.position), rb + (qb.position - pb.position));
-                let [ras, rbs] = r;
-                if let (Some(x), Some(y), Some(z), Some(e)) =
-                    (ras.get_mut(lane), rbs.get_mut(lane), s.get_mut(lane), d.get_mut(lane))
-                {
-                    (*x, *y, *z) = (ra, rb, (pb.position + rb - pa.position - ra).dot(n));
-                    // A round side's contact moves with its centre of curvature, which no turn swings round the
-                    // contact (`Swing::round_at`); a flat side's is a material point.
-                    let drift = |s: Swing, r: DVec3, rho: f64, out: DVec3| {
-                        if rho == 0.0 { s.at(r) } else { s.round_at(r + out * rho, r) }
-                    };
-                    *e = drift(sb, rb, p.round[1], n) - drift(sa, ra, p.round[0], -n);
-                }
-                for (side, &rho) in o.iter_mut().zip(&p.round) {
-                    if let Some(slot) = side.get_mut(lane) {
-                        *slot = rho;
-                    }
-                }
-            }
-        }
+            (pa, pb, qa, qb, swing(ma), swing(mb), found)
+        });
         let frame = self.frame();
         let used = self.used();
-        let points = self.points.iter_mut().zip(anchors).zip(s0).zip(drifts).zip(rounds).take(used);
-        for ((((q, [ra, rb]), s), d), [oa, ob]) in points {
-            (q.ra, q.rb, q.s0) = (frame.to(WVec::new(ra)), frame.to(WVec::new(rb)), Wide::new(s));
+        for (k, q) in self.points.iter_mut().enumerate().take(used) {
+            let (mut ras, mut rbs, mut drifts) = ([DVec3::ZERO; LANES], [DVec3::ZERO; LANES], [DVec3::ZERO; LANES]);
+            let (mut s0, mut oa, mut ob) = ([0.0; LANES], [0.0; LANES], [0.0; LANES]);
+            for (lane, ((pa, pb, qa, qb, sa, sb, found), n)) in sides.iter().zip(normals).enumerate() {
+                let Some(p) = found.get(k) else { continue };
+                let (ra, rb) = p.arms(qa.rotation, qb.rotation);
+                let (ra, rb) = (ra + (qa.position - pa.position), rb + (qb.position - pb.position));
+                // A round side's contact moves with its centre of curvature, which no turn swings round the contact
+                // (`Swing::round_at`); a flat side's is a material point.
+                let drift = |s: &Swing, r: DVec3, rho: f64, out: DVec3| {
+                    if rho == 0.0 { s.at(r) } else { s.round_at(r + out * rho, r) }
+                };
+                let [rho_a, rho_b] = p.round;
+                if let (Some(x), Some(y), Some(z), Some(e), Some(u), Some(w)) = (
+                    ras.get_mut(lane),
+                    rbs.get_mut(lane),
+                    s0.get_mut(lane),
+                    drifts.get_mut(lane),
+                    oa.get_mut(lane),
+                    ob.get_mut(lane),
+                ) {
+                    (*x, *y, *z) = (ra, rb, (pb.position + rb - pa.position - ra).dot(n));
+                    *e = drift(sb, rb, rho_b, n) - drift(sa, ra, rho_a, -n);
+                    (*u, *w) = (rho_a, rho_b);
+                }
+            }
+            (q.ra, q.rb, q.s0) = (frame.to(WVec::new(ras)), frame.to(WVec::new(rbs)), Wide::new(s0));
             q.round = [Wide::new(oa), Wide::new(ob)];
-            let d = frame.to(WVec::new(d));
+            let d = frame.to(WVec::new(drifts));
             q.drift = [d.x, d.y, d.z];
         }
     }
