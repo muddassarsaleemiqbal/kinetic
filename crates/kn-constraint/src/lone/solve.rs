@@ -269,7 +269,8 @@ impl Bundle {
         // direction 0.003 N s a sweep, for some 28 sweeps, until one reached zero (the truncated monotone correction:
         // Kornhuber, *Numer. Math.* 69, 1994, section 3).
         let mut active =
-            if BIAS { has } else { active_rows(&e, (points, &normals), (&has, &separations), used, (h, soft)) };
+            if BIAS { has } else { settled(&e, (points, &normals), (&has, &separations), used, (h, soft)).1 };
+        let mut next = active;
         let mut coarse = Coarse::new((points, &normals), &active, used, (e.ims, ms, is));
         let tangents = patch::point_rows(&e, points, &inv_inertia, used);
         // Lanes whose constraint has settled (or has none): each keeps the sweep that settled it while its bundle's
@@ -282,12 +283,9 @@ impl Bundle {
             for (k, q) in kept.iter_mut().zip(points.iter()).take(used) {
                 *k = q.lambda;
             }
-            if !BIAS {
-                let now = active_rows(&e, (points, &normals), (&has, &separations), used, (h, soft));
-                if now.iter().zip(&active).take(used).any(|(&a, &b)| a.and(b.not()).or(b.and(a.not())).any()) {
-                    active = now;
-                    coarse = Coarse::new((points, &normals), &active, used, (e.ims, ms, is));
-                }
+            if !BIAS && next.iter().zip(&active).take(used).any(|(&a, &b)| a.and(b.not()).or(b.and(a.not())).any()) {
+                active = next;
+                coarse = Coarse::new((points, &normals), &active, used, (e.ims, ms, is));
             }
             coarse.apply(&mut e, (points, &normals), (&active, &separations), used, (h, BIAS, fold, soft, is));
             if !BIAS {
@@ -316,13 +314,9 @@ impl Bundle {
             // The sweep's net change of the points' velocities, and each normal row's own projected residual: a
             // sweep's updates on two nearly dependent rows can cancel in the velocities while a point still closes
             // (+0.09999 and −0.09997 N s left one at 0.09996 m/s; the round 16 review, finding 6).
-            let residual = e.moved(&before, (&normals, &tangents), &has, used).max(projected(
-                &e,
-                (points, &normals),
-                (&has, &separations),
-                used,
-                (h, soft),
-            ));
+            let (rows_off, now) = settled(&e, (points, &normals), (&has, &separations), used, (h, soft));
+            next = now;
+            let residual = e.moved(&before, (&normals, &tangents), &has, used).max(rows_off);
             e = e.select(stopped, &before);
             for (q, k) in points.iter_mut().zip(&kept).take(used) {
                 for (now, &then) in q.lambda.iter_mut().zip(k) {
@@ -362,48 +356,33 @@ impl Bundle {
     }
 }
 
-/// The relaxing pass's active normal rows: each present row pushing (`λ > 0`) or closing past its gap's speed.
+/// The relaxing pass's normal rows as they stand: the most any live one is off its complementarity condition, as a
+/// speed, `|λ − max(0, λ + d)| / m`, where `d` is the update a projected Gauss-Seidel step would make on it now (Cottle,
+/// Pang and Stone, *The Linear Complementarity Problem*, 1992, section 5.2: the natural residual), and which are
+/// active, pushing (`λ > 0`) or closing past their gap's speed. A row pushing on a closing point, or holding an
+/// impulse while its point parts, reads its own error.
 #[inline(always)]
-fn active_rows<const N: usize>(
+fn settled<const N: usize>(
     e: &Ends,
     (points, normals): (&[Point; N], &[Row; N]),
     (has, separations): (&[Mask; N], &[Wide; N]),
     used: usize,
     (h, soft): (f64, Soft),
-) -> [Mask; N] {
-    let mut out = [Mask::default(); N];
-    for ((((slot, q), &on), &s), r) in out.iter_mut().zip(points).zip(has).zip(separations).zip(normals).take(used) {
-        let (bias_v, _, _) = speculative(s, h, false, soft);
-        let closing = Wide::ZERO.gt(e.row_velocity(r) + bias_v);
-        let [load, ..] = q.lambda;
-        *slot = on.and(load.gt(Wide::ZERO).or(closing));
-    }
-    out
-}
-
-/// The most any live normal row of the relaxing pass is off its complementarity condition, as a speed: `|λ − max(0, λ +
-/// d)| / m`, where `d` is the update a projected Gauss-Seidel step would make on the row now (Cottle, Pang and Stone,
-/// *The Linear Complementarity Problem*, 1992, section 5.2: the natural residual). A row pushing on a closing point, or
-/// holding an impulse while its point parts, reads its own error.
-#[inline(always)]
-fn projected<const N: usize>(
-    e: &Ends,
-    (points, normals): (&[Point; N], &[Row; N]),
-    (has, separations): (&[Mask; N], &[Wide; N]),
-    used: usize,
-    (h, soft): (f64, Soft),
-) -> Wide {
+) -> (Wide, [Mask; N]) {
     let mut most = Wide::ZERO;
-    for (((q, &on), &s), r) in points.iter().zip(has).zip(separations).zip(normals).take(used) {
+    let mut active = [Mask::default(); N];
+    for ((((slot, q), &on), &s), r) in active.iter_mut().zip(points).zip(has).zip(separations).zip(normals).take(used) {
         let ([mass, ..], [lambda, ..]) = (q.mass, q.lambda);
         let live = on.and(mass.ne(Wide::ZERO));
         let (bias_v, mass_scale, impulse_scale) = speculative(s, h, false, soft);
-        let d = -mass * mass_scale * (e.row_velocity(r) + bias_v) - impulse_scale * lambda;
+        let v = e.row_velocity(r) + bias_v;
+        let d = -mass * mass_scale * v - impulse_scale * lambda;
         let off = lambda - (lambda + d).max(Wide::ZERO);
         let speed = off.max(-off).over(Wide::select(live, mass, Wide::splat(1.0)));
         most = most.max(Wide::select(live, speed, Wide::ZERO));
+        *slot = on.and(lambda.gt(Wide::ZERO).or(Wide::ZERO.gt(v)));
     }
-    most
+    (most, active)
 }
 
 /// A speculative contact's target speed and softness, lane by lane, as `solve::speculative` gives them: a
