@@ -15,16 +15,20 @@ use kn_body::Pose;
 use kn_body::Sv;
 
 /// The stages' offsets and weights.
-const STAGES: [(f64, f64); 4] = [(0.0, 1.0 / 6.0), (0.5, 2.0 / 6.0), (0.5, 2.0 / 6.0), (1.0, 1.0 / 6.0)];
+pub(crate) const STAGES: [(f64, f64); 4] = [(0.0, 1.0 / 6.0), (0.5, 2.0 / 6.0), (0.5, 2.0 / 6.0), (1.0, 1.0 / 6.0)];
 /// The most a joint or a free root may turn in one Runge-Kutta step, in radians (or metres for a slider).
 pub(super) const MAX_TURN: f64 = 0.05;
 /// The most Runge-Kutta steps in one substep.
 pub(super) const MAX_STEPS: u32 = 256;
+/// The fewest links for which a free tree's step runs branch by branch (`dynamics/branches.rs`): A-monster's crane
+/// (1,085) does, scene A's trees (a few hundred) do not, as a step's handful of parallel joins would cost them more
+/// than it saves (the `freemotion` spike).
+const BRANCH_LINKS: usize = 512;
 /// The most a spinning leaf's gyroscopic wobble may turn in one Runge-Kutta step, `ν dt` (see `Tree::step_length`).
 const WOBBLE: f64 = 1.2;
 
 /// A joint position moved by `d` (a ball's `d` is a rotation vector in the parent joint frame's axes).
-fn moved(q: JointPos, d: DVec3) -> JointPos {
+pub(crate) fn moved(q: JointPos, d: DVec3) -> JointPos {
     match q {
         JointPos::None => JointPos::None,
         JointPos::Angle(a) => JointPos::Angle(a + d.x),
@@ -38,7 +42,7 @@ fn moved(q: JointPos, d: DVec3) -> JointPos {
 /// rotations; with this the Runge-Kutta-Munthe-Kaas method keeps fourth order (Munthe-Kaas, "High order
 /// Runge-Kutta methods on manifolds", *Applied Numerical Mathematics* 29, 1999; Iserles et al., "Lie-group
 /// methods", *Acta Numerica* 9, 2000, section 5).
-pub(super) fn dexp_inv(theta: DVec3, w: DVec3) -> DVec3 {
+pub(crate) fn dexp_inv(theta: DVec3, w: DVec3) -> DVec3 {
     let tw = theta.cross(w);
     w - tw * 0.5 + theta.cross(tw) * (1.0 / 12.0)
 }
@@ -212,6 +216,11 @@ impl Tree {
     /// the articulated quantities there (for the constraint solver, whose rows are built there too), the start kept
     /// for [`Tree::restore_start`]. Returns `false` if the inertia was singular.
     pub fn integrate_free(&mut self, statics: &[Pose], g: DVec3, h: f64) -> bool {
+        self.integrate_free_with(statics, g, h, true)
+    }
+
+    /// [`Tree::integrate_free`], with the branch-by-branch step allowed or not (the tests compare the two).
+    pub(crate) fn integrate_free_with(&mut self, statics: &[Pose], g: DVec3, h: f64, branches: bool) -> bool {
         if self.is_lone() {
             return self.integrate_lone(g, h);
         }
@@ -233,6 +242,11 @@ impl Tree {
         let mut left = h;
         while left > 0.0 {
             let dt = self.step_length(h, left, (&leaves, &children));
+            // A large free tree's single step runs branch by branch, bit for bit the same (`dynamics/branches.rs`).
+            // A step it declines or that fails is left at its start for the serial path, with the same `dt`.
+            if branches && dt == h && self.links.len() >= BRANCH_LINKS && self.is_free() && self.branch_step(g, h) {
+                return true;
+            }
             if !self.rk4_step(statics, g, dt) || !self.links.iter().all(|l| l.qd.is_finite()) {
                 return false;
             }

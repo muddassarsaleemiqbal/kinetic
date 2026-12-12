@@ -106,32 +106,13 @@ impl Tree {
     /// The motion subspace of link `i`'s joint about the link's centre of mass (RBDA section 4.4), and its degrees
     /// of freedom. A hinge about axis `a` through `p` (relative to the centre of mass) moves it with `p × a`.
     pub fn motion_subspace(&self, i: usize, statics: &[Pose]) -> ([Sv; 3], usize) {
-        let mut s = [Sv::ZERO; 3];
+        let s = [Sv::ZERO; 3];
         let Some(link) = self.links.get(i) else { return (s, 0) };
         let (Some(base), Some((_, desc))) = (parent_pose(&self.links, statics, link.parent), link.joint) else {
             return (s, 0);
         };
         let frame = base.compose(&parent_frame(&desc)).compose(&joint_transform(link.q));
-        let p = frame.position - link.pose.position;
-        let axis = frame.rotation * DVec3::X;
-        let n = match desc.kind {
-            JointKind::Fixed => 0,
-            JointKind::Hinge { .. } => {
-                s[0] = Sv::new(axis, p.cross(axis));
-                1
-            }
-            JointKind::Slider { .. } => {
-                s[0] = Sv::new(DVec3::ZERO, axis);
-                1
-            }
-            JointKind::Ball => {
-                for (col, e) in s.iter_mut().zip([DVec3::X, DVec3::Y, DVec3::Z]) {
-                    *col = Sv::new(e, p.cross(e));
-                }
-                3
-            }
-        };
-        (s, n)
+        subspace(desc.kind, frame, link.pose.position)
     }
 
     /// The world pose of link `i`'s joint frame (the child side, at the anchor).
@@ -140,4 +121,30 @@ impl Tree {
         let (_, desc) = link.joint?;
         Some(link.pose.compose(&child_frame(&desc)))
     }
+}
+
+/// A joint's motion subspace about its link's centre of mass at `position`, its joint frame `frame` (RBDA section
+/// 4.4): shared by [`Tree::motion_subspace`] and the branch-by-branch step's forward kinematics.
+pub(crate) fn subspace(kind: JointKind, frame: Pose, position: DVec3) -> ([Sv; 3], usize) {
+    let mut s = [Sv::ZERO; 3];
+    let p = frame.position - position;
+    let axis = frame.rotation * DVec3::X;
+    let n = match kind {
+        JointKind::Fixed => 0,
+        JointKind::Hinge { .. } => {
+            s[0] = Sv::new(axis, p.cross(axis));
+            1
+        }
+        JointKind::Slider { .. } => {
+            s[0] = Sv::new(DVec3::ZERO, axis);
+            1
+        }
+        JointKind::Ball => {
+            for (col, e) in s.iter_mut().zip([DVec3::X, DVec3::Y, DVec3::Z]) {
+                *col = Sv::new(e, p.cross(e));
+            }
+            3
+        }
+    };
+    (s, n)
 }
