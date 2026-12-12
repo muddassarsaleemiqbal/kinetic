@@ -357,3 +357,48 @@ fn a_welded_pair_keeps_its_momentum_and_loads_in_any_frame() {
         assert!((momentum - DVec3::X * 24.0).length() < 1e-9 * 24.0, "composites {composites}: broken, {momentum}");
     }
 }
+
+/// The round 16 review, finding 2: a 0.1 m cube of 1 kg welded on top of a 1 kg foot (the foot the weld's child),
+/// gliding at 0.1 m/s on a frictionless floor, the foot alone touching it, contacts found every `detect` steps. The
+/// world and the weld.
+fn glider(detect: usize) -> (World, JointId) {
+    let mut w = World::new(Settings { detect_steps: detect, ..Settings::default() });
+    let ice = Material { friction: 0.0, ..Material::CONCRETE };
+    let floor = Shape::cuboid(DVec3::new(100.0, 1.0, 100.0));
+    w.add_body(&BodyDesc::fixed(floor, ice, Pose::at(DVec3::new(0.0, -0.5, 0.0)))).unwrap();
+    let kg = Material { density: kn_units::KilogramsPerCubicMeter::new(1000.0), friction: 0.0, ..Material::STEEL };
+    let cube = |w: &mut World, y: f64| {
+        let mut d = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.1)), kg, Pose::at(DVec3::Y * y));
+        d.velocity = DVec3::X * 0.1;
+        w.add_body(&d).unwrap()
+    };
+    let (foot, top) = (cube(&mut w, 0.05), cube(&mut w, 0.15));
+    let d = joint_here(&w, JointKind::Fixed, top, foot, DVec3::Y * 0.1, DVec3::X).with_member(member());
+    let weld = w.add_joint(top, foot, &d).unwrap();
+    (w, weld)
+}
+
+/// Its weld carries the top cube's weight, `m g`, at every step from the tenth, whether contacts are found every
+/// step or every fourth (the packing then kept between), and a clone taken after the first step reads the same at
+/// every step to the bit. The packed riders' contact impulses were cleared only when the lone bodies were packed
+/// again, so on the steps between they summed: `m g − 2 m g`, then `m g − 4 m g`, the weld read three times its
+/// load, and a clone, packing anew, read otherwise. Tolerance 1e-6 relative.
+#[test]
+fn a_weld_reads_its_load_on_every_step_however_often_contacts_are_found() {
+    let weight = 1.0 * Settings::default().g().value();
+    for detect in [1, 4] {
+        let (mut w, weld) = glider(detect);
+        w.step();
+        let mut twin = w.clone();
+        for step in 1..120 {
+            w.step();
+            twin.step();
+            let (load, again) = (w.joint_load(weld).unwrap(), twin.joint_load(weld).unwrap());
+            assert_eq!(load, again, "every {detect} steps, step {step}: the clone reads {again:?}, not {load:?}");
+            if step >= 10 {
+                let off = load.force.length() / weight - 1.0;
+                assert!(off.abs() < 1e-6, "every {detect} steps, step {step}: the weld reads {load:?}, not {weight} N");
+            }
+        }
+    }
+}

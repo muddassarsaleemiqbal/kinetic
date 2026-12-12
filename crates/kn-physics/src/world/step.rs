@@ -96,6 +96,7 @@ impl World {
         if kn_math::profile::ENABLED {
             self.profile_split();
         }
+        self.scene().clear_rigid_impulses();
         phase("substeps", || {
             if self.scene().lone_alone() {
                 let n = self.substeps_now;

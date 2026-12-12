@@ -128,6 +128,27 @@ impl Scene<'_> {
         self.lone.islands = islands;
     }
 
+    /// Clears, before a step's substeps, the impulses the last step's rows left on the packed solver's composite
+    /// links ([`Tree::rigid`]) and their riders, as [`Scene::integrate_trees`] does each substep for the general
+    /// solver's trees: the general rows add their last substep's to them, the packed solver its own at the step's end
+    /// (`lone_finish`), and the welds' readout divides them by one substep. Cleared only when the lone bodies were
+    /// packed again, they summed over the steps a packing was kept: a weld under a 1 kg cube read `m g`, then three
+    /// times it (the round 16 review, finding 2).
+    ///
+    /// [`Tree::rigid`]: kn_articulation::Tree::rigid
+    pub fn clear_rigid_impulses(&mut self) {
+        for t in self.trees.iter_mut().filter(|t| t.rigid && !t.asleep) {
+            for l in &mut t.links {
+                l.dyn_.impulse = Sv::ZERO;
+                l.dyn_.joint_impulse = kn_math::DVec3::ZERO;
+                l.dyn_.mesh_impulse = kn_math::DVec3::ZERO;
+                for r in &mut l.riders {
+                    r.impulse = Sv::ZERO;
+                }
+            }
+        }
+    }
+
     /// Every link's operational-space inverse inertia for the substep (`kn-articulation`, `omega.rs`), from its free
     /// motion's articulated quantities, which hold until the next free motion; on the thread pool, tree by tree.
     fn compute_omega(&mut self) {
