@@ -38,21 +38,16 @@ impl World {
     }
 
     /// The trees of each contact pair the narrow phase keeps (pushing, or within its speculative margin), two trees,
-    /// one of them awake now: a pair of sleepers is not read. Each with which side, if either, rests on the other: its
-    /// normal impulses push the upper side up, against gravity (`Some(true)`: the first rests on the second).
-    fn awake_pairs(&self) -> Vec<(usize, usize, Option<bool>)> {
+    /// one of them awake now: a pair of sleepers is not read.
+    fn awake_pairs(&self) -> Vec<(usize, usize)> {
         let awake = |t: usize| self.trees.get(t).is_some_and(|t| !t.asleep);
-        let up = -self.settings.gravity;
         self.contacts
             .pairs()
             .par_iter()
             .with_min_len(PAIRS_A_TASK)
             .filter_map(|pair| {
                 let (ta, tb) = (self.tree_of(pair.a)?, self.tree_of(pair.b)?);
-                // The vertical push on b (normals from a to b).
-                let lift: f64 = self.contacts.points_of(pair).iter().map(|p| p.lambda_n * p.normal.dot(up)).sum();
-                let rests = (lift != 0.0).then_some(lift < 0.0);
-                (ta != tb && (awake(ta) || awake(tb))).then_some((ta, tb, rests))
+                (ta != tb && (awake(ta) || awake(tb))).then_some((ta, tb))
             })
             .collect()
     }
@@ -79,7 +74,7 @@ impl World {
         // Each awake tree that has gone past its range since its window started starts it again here, after its
         // stillness was read against the old one.
         self.trees.par_iter_mut().with_min_len(TREES_A_TASK).for_each(|t| {
-            kn_articulation::renew(t, dt);
+            kn_articulation::renew(t, kn_units::Seconds::new(dt));
         });
         // Every awake tree moving: none falls asleep (a settling pile's first steps). A tree of no links has nothing
         // moving it and sleeps.
@@ -129,7 +124,7 @@ impl World {
         let is_blocking = |t: usize| blocking.get(t).copied().unwrap_or(false);
         let pairs = self.awake_pairs();
         let mut held = blocking.clone();
-        for &(a, b, _) in &pairs {
+        for &(a, b) in &pairs {
             for (me, other) in [(a, b), (b, a)] {
                 if is_blocking(other)
                     && awake(me)
@@ -189,13 +184,10 @@ impl World {
     /// A sleeping tree is a wall to an awake neighbour: true enough of a heavier sleeper, not of a lighter one, which
     /// the neighbour would push (a fuzzed pile's 0.3 kg box asleep under a 2.5 t block flung its neighbours to
     /// 400 m/s). So a tree falls asleep beside an awake one only if it is at least as heavy, or that one falls asleep
-    /// with it: found to a fixed point, each pass in pair order. Nor does a tree fall asleep resting on an awake one,
-    /// however heavy: asleep, its weight no longer loads its support, which is pushed only where it presses into it
-    /// (a 50 kg box asleep on the end of an awake 20 kg see-saw held that end up as a wall, and the see-saw never
-    /// tipped towards it; round 22).
+    /// with it: found to a fixed point, each pass in pair order.
     fn mass_rule(
         &self,
-        pairs: &[(usize, usize, Option<bool>)],
+        pairs: &[(usize, usize)],
         groups: &[usize],
         ready: &mut [bool],
         awake: &impl Fn(usize) -> bool,
@@ -207,12 +199,12 @@ impl World {
             |t: usize, ready: &[bool]| awake(t) && groups.get(t).and_then(|&g| ready.get(g)).copied().unwrap_or(false);
         loop {
             let mut changed = false;
-            for &(a, b, rests) in pairs {
-                for (me, other, on) in [(a, b, rests == Some(true)), (b, a, rests == Some(false))] {
+            for &(a, b) in pairs {
+                for (me, other) in [(a, b), (b, a)] {
                     if falls(me, ready)
                         && awake(other)
                         && !falls(other, ready)
-                        && (on || weight(other) > weight(me))
+                        && weight(other) > weight(me)
                         && let Some(r) = groups.get(me).and_then(|&g| ready.get_mut(g))
                     {
                         *r = false;
