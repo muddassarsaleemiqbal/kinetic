@@ -171,3 +171,21 @@ fn cases_solved_together_match_each_solved_alone() {
         }
     }
 }
+
+/// The round 18 review, finding 4: a moment spread over nodes in a line, numbered so the nearest is the last picked.
+/// The forces carry the moment across the line and the nearest node the rest, along it; their resultant about the
+/// load's point is the moment, to 1e-12. The line's axis was taken from the last node to the nearest, zero here, so the
+/// moment along the line was dropped and the part across it carried at `1 / sin²θ` (twice at 45°).
+#[test]
+fn a_moment_spread_over_nodes_in_a_line_keeps_its_resultant() {
+    let nodes: Vec<Node> = [0.0, 0.02, 0.04].into_iter().map(|x| part(DVec3::new(x, 0.0, 0.0))).collect();
+    let frame = Frame::new(nodes, &[weld(0, 1), weld(1, 2)]).unwrap();
+    let (at, moment) = (DVec3::new(0.04, 0.03, 0.0), DVec3::new(1.0, 1.0, 0.0));
+    let mut out = Vec::new();
+    frame.spread(at, DVec3::ZERO, moment, &mut out);
+    assert_eq!(out.iter().filter(|l| l.force != DVec3::ZERO).count(), 3, "{out:?}");
+    let total: DVec3 = out.iter().map(|l| l.force).sum();
+    let about: DVec3 = out.iter().map(|l| l.moment + (frame.node_at(l.node) - at).cross(l.force)).sum();
+    assert!(total.length() < 1e-12, "a net force {total}");
+    assert!((about - moment).length() < 1e-12 * moment.length(), "{about} against {moment}");
+}

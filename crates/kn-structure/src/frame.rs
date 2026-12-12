@@ -282,11 +282,15 @@ impl Frame {
         let (carried, rate) = if det.abs() > 1e-12 * scale * scale * scale {
             (about, j.inverse() * about)
         } else {
-            let axis = if near.len() > 1 {
-                (self.node_at(near.last().copied().unwrap_or(nearest)) - self.node_at(nearest)).normalize_or_zero()
-            } else {
-                DVec3::ZERO
-            };
+            // The line's direction, from the nearest node to the picked node farthest from it (any two distinct
+            // nodes span it): from the last picked it was zero when the nearest was the last, and the moment along
+            // the line was dropped (the round 18 review, finding 4).
+            let from = self.node_at(nearest);
+            let far = near
+                .iter()
+                .map(|&i| self.node_at(i) - from)
+                .fold(DVec3::ZERO, |a, d| if d.length_squared() > a.length_squared() { d } else { a });
+            let axis = far.normalize_or_zero();
             let across = about - axis * about.dot(axis);
             let k = j * across.normalize_or_zero();
             let stiffness = k.dot(across.normalize_or_zero());
