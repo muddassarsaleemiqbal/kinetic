@@ -571,19 +571,21 @@ impl World {
 /// hinged straight to the world is such a leaf, its tree's only link (#81). A lone free body that nothing reads
 /// turns, for this, only as fast as its axis of symmetry does (`Link::free_turn`): a spinning wheel thrown clear.
 fn turning(t: &kn_articulation::Tree, read: &[bool]) -> f64 {
+    // A composite link is read if any of its riders is (round 13 review, risk 12: a contact on a rider other than the
+    // first went unseen, and a spinning hub's welded cube met a block in one long step).
+    let unread = |l: &kn_articulation::Link| {
+        let body_unread = |b: usize| !read.get(b).copied().unwrap_or(true);
+        if l.riders.is_empty() { body_unread(l.body) } else { l.riders.iter().all(|r| body_unread(r.body)) }
+    };
     if let [lone] = t.links.as_slice()
         && lone.parent == kn_articulation::Parent::Free
     {
-        let unread = !read.get(lone.body).copied().unwrap_or(true);
-        return if unread { lone.free_turn(t.root_w).0 } else { t.root_w.length() };
+        return if unread(lone) { lone.free_turn(t.root_w).0 } else { t.root_w.length() };
     }
     t.links
         .iter()
         .zip(t.leaves())
-        .map(|(l, leaf)| {
-            let unread = !read.get(l.body).copied().unwrap_or(true);
-            if leaf && unread && l.spins_on_its_axis() { 0.0 } else { l.qd.length() }
-        })
+        .map(|(l, leaf)| if leaf && unread(l) && l.spins_on_its_axis() { 0.0 } else { l.qd.length() })
         .chain([t.root_w.length()])
         .fold(0.0, kn_math::det::max)
 }
