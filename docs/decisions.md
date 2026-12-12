@@ -3940,3 +3940,182 @@ Filed #90 (sliding friction's sideways force) and #91 (a free tree's angular mom
 4. **A:** the blocks spike's two remaining pieces (signed duplicate W columns, the projection over a block's paths),
    the weld readout's cadence with an impulse trigger, and the free motion (0.167 ms a step).
 5. **#90, #91, the review's risk 5 and nit 8, #83, #66, #89.**
+
+## 35. Core stress gate, round 19: a free tree's momentum kept exactly (#91), the round 18 review's findings, scene I's tiny islands and load gathering (2026-12-12)
+
+**Order of work.** #91 first, while the round 18 review (`kinetic-research/review-round18.md`: three bugs, a test that
+could not fail, a pre-existing bug, two risks, four nits) was being written; the review then, each finding tested
+before any fix; then scene I's levers and the remeasure. Builds and tests ran at one job and one thread, each heavy
+step started under a one-minute load of 6; a spike built at one job beside it, and the load ran 2–6.
+
+### #91: a free tree's momentum about its centre of mass (52299ce, e35b17c)
+
+**Why it was lost.** The rows are solved at the free motion's end, where an internal impulse pair is moment-free, but
+the positions are integrated as from the substep's start, `q + h v`; each link's momentum, held about its own centre
+as that centre moves on by `h Δv`, changes the tree's total about its centre by `h Σ (Δvᵢ − ΔV) × mᵢ vᵢ`. Symplectic
+Euler and SHAKE keep the momentum map exactly only when the constraint forces act along the Jacobian at the
+configuration the step starts from (Leimkuhler & Reich, *Simulating Hamiltonian Dynamics*, 2004, sections 4.3 and
+7.2; the discrete Noether theorem, Marsden & West, *Acta Numerica* 10, 2001). Two smaller sources were found on the
+way: a loop joint's linear rows push its two bodies at their own anchors, whose gap `e` gives the pair a moment
+`e × λ`, and the free motion's Runge-Kutta stages and held loop forces (at the same gap) keep it only to about 1e-10.
+
+**The formulation.** The position move and the projection are made momentum-neutral: the links' momentum about the
+tree's centre at the free motion's end is the target, and the difference after `keep_momenta` is given back as a
+rigid turn of the whole tree about its new centre, `δΩ = I_c⁻¹ (L_target − L_moved)`, its locked inertia `I_c`. A
+rigid turn changes no joint rate and no linear momentum. The target is the momentum before the rows when every row
+of the substep was the tree's own (internal: a loop's between its links, a joint's stop or friction, a coupling),
+else as the solve left it, what crossed the tree's boundary included, as a lone body (a tree of one, held about its
+own centre) already kept it. A free tree that nothing outside acts on but gravity also keeps its momentum from the
+substep's start through the free motion (uniform gravity has no moment about the centre of mass).
+
+| Test (zero gravity, a step's largest change over the total) | Before | Rows corrected | And the free motion | Final |
+| --- | --- | --- | --- | --- |
+| Ball-jointed triangle with a loop row, 1 substep | 2.45e-8 | 2.47e-10 | 2.90e-10 (first step), then 2.5e-12 | ≤ 1e-12 |
+| Two rods striking a hinge's stop, 1 substep | 3.08e-4 | 1.29e-9 | ≤ 1e-12 | ≤ 1e-12 |
+
+The last column takes the target before the rows for a tree whose rows are all its own, which removes the loop's gap
+moment. Both tests pass at one substep and four and are no longer ignored.
+
+**Why the ten tests broke in round 18.** Holding each link's momentum about a fixed point, `L + (c_free − c_moved) ×
+p`, keeps the total too but puts `h Δvᵢ × mᵢ vᵢ` into each link's own spin, also for external loads: a wheel rolling
+at `u` on a contact that holds its weight (`Δv = g h`) spins up by `h² g u / k²` a substep (its radius of gyration
+`k`), about 5 rad/s² at 10 m/s. The rolling axle's distance, the chains' energy and #86's spin were all external
+loads read that way. The tests were not relying on the loss; they were measuring the variant's spurious spin. A second
+variant was tried and dropped here: both bodies of a loop's linear rows pushed at the anchors' midpoint (moment-free
+by construction) pushed a rod's eye off its axis and spun it (`a_ball_eyed_cylinder_in_a_closed_loop_keeps_no_spin`,
+2.8e-6 rad/s).
+
+**Cost.** Scene B fleet (twenty free cranes), alternated with round 18's binary: 45.8/45.7/45.3 → 46.2/46.4 ms a
+frame once the turn is added to the links directly (e35b17c), about 1.5 %; scene A within noise (4.73/4.60 →
+4.71/4.71).
+
+### The round 18 review, each tested first
+
+1. **The chain cursor's up move read a stale velocity: reproduced, fixed** (a7f3705). The review's machine built in
+   a unit test (chassis, arm, bucket, wheel; rows on the bucket, the wheel, the arm): the arm's read was off by the
+   bucket's impulse through its hinge (its angular velocity about z read 3.81 rad/s against 5.83). `fits` refuses a
+   child with impulses the chain deferred below it; every read now matches the tree's velocity with every impulse
+   before it pushed, to 1e-12.
+2. **The risk-4 test could not fail: the rig rebuilt, the reach summed, a remainder open** (d00924f, #92). The rig as
+   the review gave it (A 4 kg, riders 1 kg, the far carriages 1000 kg, each coupling 0.7 of a 0.15 m gap; the test
+   also checks two couplings with no stop carry A past it). `reach.rs` now sums every coupling's push on a joint.
+   A still ends steps 0 and 1 past its stop, 1.6e-4 m and 1.1e-3 m: the couplings' impulses, held as forces through
+   the next substep's free motion, carry it 4.2 cm past before its stop row is made, and the solve leaves it past.
+   The test is ignored with #92, which carries the trace.
+3. **A wheel across a box's edge: the fallback reached, fixed** (15bef77). Traced on the wheel with its tread across
+   the ground's edge: every manifold fell back to the face nearest parry's search direction, which happened to be
+   near `+y` there (5.6e-5 rad off at worst), so the end-to-end tests passed before the fix; `box_face` on the traced
+   points gave none. It now takes the one face every point's set of faces shares; a lone edge point decides nothing.
+   Tests: `box_face` on the traced points and the crossed planks' square, the wheel across the edge at seven lifts,
+   the crossed planks at zero distance.
+4. **`Frame::spread` with collinear nodes, the nearest last: reproduced, fixed** (0b67e82). A moment (1, 1, 0) N·m
+   came back (0, 2, 0); the line's axis is now taken to the picked node farthest from the nearest. To 1e-12.
+5. **The weld screen's band** (60d6d84): now `GUARD × max(1, Σ|cⱼ| U(Rⱼ))`. The review's test (a beam from 1e-9 to
+   1e-7 either side of ultimate beside a peak near ten: ambiguous, or the direct solve's overloads and peak) passed
+   before the change too on this plate, where the table agrees to about 5e-10; it guards the claim.
+6. **A re-split body's welds unchecked for 480 steps: not fixed** (#93). Both of scene I's scripted breaks part the
+   chassis, so the table's Woodbury cut refuses them, and a fresh frame costs about 1.2 s to factorise. #93 holds two
+   exact ways: the parted frame from the intact factors (the broken beams removed by Woodbury, the new piece's rigid
+   modes regularised; each piece balanced by its own inertia relief, the rigid modes carry no load), or a
+   nested-dissection order cheap enough to factorise in the step.
+7. **The nits** (da2d4e4): the ports' doc; `Influence::cut` refuses a frame other than its own (`Frame::fingerprint`);
+   the pivot search starts from row `j`'s own share again, so a NaN keeps its place (tested: it gave place 0 to row
+   1); `set_thread_start` cannot race the first pool (the first pool sets the handler to none).
+
+### #90: not fixed
+
+Not reached beyond reading. The numbers in #90 fit a sweep's order rather than the disk: the packed solver's
+sideways force goes as `1 / v` (4.8e-6 N at 3 m/s, 1.0e-6 N at 12 m/s), and the general solver's disk is already the
+exact `K`-metric projection (`disk_block`). A first corner's friction yaws the body before the others are solved; a
+saturated disk's direction depends on that yaw only through `ω r / v`, so the sweeps remove it slowly, and less at
+speed. A hypothesis to test, not a finding.
+
+### Scene I
+
+Profiled at 4fe70a9 (`probe i 1 240 --features profile`): physics about 2.4 ms a step with the profile's overhead,
+the sixteen hydraulic rigs 640 islands of one cylinder's row a substep. Their blocks cost 2.26 worker-ms a step to
+prepare (0.69 ms wall), 1.78 in the sweeps and 0.55 in the projection; the networks 1.85 ms a step (64 hydraulic
+solves at 5.3 Newton iterations each, a factorisation each iteration); the weld checks 0.75.
+
+- **A one-row block solved as a scalar: no gain** (`exp/one-row-scalar`). Bit-identical to the dense active set
+  (20,000 random cases, every kind of bound) and in scenes I, A and E, but physics 1.891/1.914 → 1.881/1.892 ms a
+  step: the solve was never the cost.
+- **An island with no joint row or one builds its block without grouping** (b998e0d): the union-find, three maps and a
+  parallel pass over one block were. Bit for bit; physics 1.939/1.895/1.915 → 1.807/1.838/1.810 ms a step (−5 %).
+- **A body's loads gathered through an index** (4fe70a9): `World::load_index` finds each body's joints and pairs once
+  a step, where `body_loads` passed over every joint and pair for each of a thousand bodies. Same loads in the same
+  order (tested on every body); weld checks 0.69 → 0.61 ms a step.
+
+Not reached: G's pile (#84), H's sweeps (#88), A's remaining block pieces and weld cadence, the review 17 risk 5 and
+nit 8, #83, #66, #89.
+
+### Results
+
+`stress <scene> <scales> 120 60` at 4fe70a9, one scene a process under `/usr/bin/time -l`, ten threads, each started
+under a one-minute load of 6 (3.4–5.8); G runs 360 frames and I 240. Idle-bench wall time; the ×1 memory is the
+bench's reading after the run, the peak the process's. The later commit e35b17c changes only free trees' rigid
+turn; A, B fleet and G were alternated against round 18's binary at the same load (below the table), since this run's
+A, fleet and G read higher than those alternations, by load.
+
+| Scene | Budget | Round 18, ×1 | Round 19, ×1 | ×2 | ×4 | ×8 | Memory ×1 / peak |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 2 ms (worst 4) | 4.98 | **5.20**; physics 4.04, networks 1.14 | 7.56 | 12.1 | 22.6 | 9 / 59 MB |
+| A-monster (frame) | 5 ms (worst 10) | 22.9 | **22.6** (worst 23.3) | | | | 75 MB |
+| B fleet (frame) | 6 ms | 46.2 | **51.4** (worst 91.6) | | | | 410 MB |
+| B pickups (frame) | 6 ms | 121.3; 6,946 unsettled | **115.7** (worst 219); 7,227 unsettled | | | | 422 MB |
+| C harness (network step) | 0.5 ms | 0.399 | **0.387** | 0.670 | 1.25 | 2.36 | 4 / 112 MB |
+| D grid (network step) | 1 ms | 0.954 | **0.886** | 1.62 | 2.82 | 6.02 | 5 / 364 MB |
+| E hydraulics (network step) | 0.3 ms | 0.263 | **0.246** | 0.325 | 0.482 | 0.779 | 3 / 30 MB |
+| F everything (frame) | 8 ms | 56.0 | **56.1** (worst 59.4) | | | | 418 MB |
+| G collapse (frame) | 6 ms, none over 33 | 19.6; 11,098 unsettled | **22.2** (worst 59.7); 9,208 unsettled | 37.1 | 68.6 | 116.4 | 12 / 1,019 MB |
+| H pile (240 Hz step) | 4 ms (worst 8) | 2.124 | **2.042** (worst 8.4); 328 unsettled | 4.13 | 8.75 | 17.6 | 41 MB / 1.70 GB |
+| I vehicle (frame) | 8 ms | 18.6; physics 7.77, networks 7.42, controls 2.81 | **18.2** (worst 21.4); physics 7.62, networks 7.30, controls 2.68 | 33.5 | 78.2 | 170.2 | 102 / 905 MB |
+
+**Alternated with round 18's binary** (6292f01), the same scene a run, one binary after another: A 4.73/4.60 (round
+18), 4.72/4.72 (#91 alone, 52299ce), 4.71/4.71 (4fe70a9); B fleet 45.4/45.0, 46.7/46.8, 50.3/45.6, and with e35b17c
+46.2/46.4 against 45.8/45.7/45.3; G 19.09/19.06, 19.33/19.04, 18.62/20.05. So A and G are unchanged within noise, the
+fleet about 1.5 % dearer for #91's turn.
+
+**Under the background-load harness** (`stress-load all 1 120 60` at e35b17c, the plan's pool of eight, every scene on
+its planned pool; the two streaming stand-ins at 0.83 of their core):
+
+| Scene | Budget | Round 18 under load | Round 19 under load (worst) | Idle, the harness's own |
+| --- | --- | --- | --- | --- |
+| A | 2 ms (4) | 5.00 | **4.76** (6.06) | 4.49 |
+| A-monster | 5 (10) | 23.1 | **23.3** (26.2) | 22.3 |
+| B fleet | 6 (9) | 49.5 | **49.5** (84.4) | 45.8 |
+| B pickups | 6 (9) | 127.6 | **129.9** (197.2) | 127.4 |
+| C (network step) | 0.5 | 0.431 | **0.433** | — |
+| D (network step) | 1 | 1.023 | **1.005** | — |
+| E (network step) | 0.3 | 0.250 | **0.246** | — |
+| F | 8 (12) | 60.2 | **59.7** (113.8) | 55.5 |
+| G | 6, none over 33 | 22.0 | **21.1** (56.0) | 17.9 |
+| H (step) | 4 (8) | 2.40 | **2.36** (10.3) | 2.13 |
+| I | 8 (16.7) | 26.8 | **26.3** (56.0) | 23.2 |
+
+- **Met at ×1:** C, D, E and H's average step idle; under load C, E and H's average step, D 0.5 % over (1.005).
+- Faults, failed, unconverged and short-stepped solves, singular parts and refused inputs: none in any run.
+- **Determinism:** every scene's one-thread and pool hashes agree at e35b17c (10 steps, ×1): A 9018bbc74678c41f,
+  A-monster 65149292ede1ce39, B fleet 835dc7ff0e14ad06, B pickups a5a4799b982591df, C e1567c9f9c8f975e, D
+  61cb03a1b0228521, E 13a775947066a0d7, F 63554e66e526b77e, G f7cbcb6053ff7cf8, H 1f5dc4940fa359d0, I
+  b24d14cfda965260. Against round 18's binary at the same ten steps, C and D are unchanged and every scene with
+  bodies changed (E too; not bisected: #91, the chain cursor and the contact faces all touch its paths).
+- **Fuzz,** 3 min from seed 300000: **piles 0 of 252**, circuits 0 of 251, coupled 1 (#72), chains 209 of 252 (#43).
+  Round 18's binary on the same seeds: chains 206 of 247; on the seeds both logs hold (300884–300986) the same 21
+  seeds fail, in the same kinds (tree faults at the first step, energy gained, points past the speed cap).
+
+### Issues
+
+Filed #92 (two held couplings carry a carriage past its stop within a step) and #93 (a re-split body's welds
+unchecked until its frame is taken up). #91 closed. Commented #90 (the `1 / v` reading).
+
+### Next levers, by size
+
+1. **Scene I's networks** (7.3 ms a frame, as much as its physics): 64 hydraulic solves a step at 5.3 Newton
+   iterations, each a factorisation; Jacobian reuse within a step (plan 17.5).
+2. **Scene I's tiny islands:** 640 a substep, each paying a part's set-up, its sweeps and its projection; batching
+   them into one part, or the rigs' cylinders solved where their trees are.
+3. **G's pile (#84)** and **H's sweeps (#88)**, as round 18 left them.
+4. **#92** (the held couplings' free motion and the block's projection), **#93** (a parted frame from the intact
+   factors), **#90** (test the sweep-order reading).
+5. **A:** the blocks spike's two remaining pieces, the weld readout's cadence, the free motion.
