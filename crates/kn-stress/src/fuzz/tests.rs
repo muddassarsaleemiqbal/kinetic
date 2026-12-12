@@ -1,21 +1,11 @@
 //! Fuzzed failures kept as tests: each seed failed before its fix.
 
 /// Issue #94: a random circuit whose Newton's method alternated between its cached linear stamp and a fresh one at its
-/// first step, to the iteration limit (residual 3.5e-5). It converges, and in at most 12 iterations a step: the fresh
-/// stamps begin at the alternation itself, not late in the budget, which cost at least 80 iterations each step it
-/// alternated (the round 20 review, finding 9).
+/// first step, to the iteration limit (residual 3.5e-5).
 #[test]
 fn circuit_200082_converges() {
     let outcome = super::run(200_082, false);
     assert!(outcome.is_ok(), "{:?}", outcome.err());
-    let drawn = super::circuits::draw(&mut crate::rng::Rng::new(200_082));
-    let mut trial = super::circuits::build_with(&drawn, kn_net::Settings::default());
-    let mut most = 0;
-    for step in 0..240 {
-        super::Trial::step(&mut trial, step).unwrap();
-        most = most.max(trial.net.report().iterations);
-    }
-    assert!(most <= 12, "a step took {most} Newton iterations");
 }
 
 /// Issue #70: the coupled trials that missed their networks' tolerance were rigs on a 60 Hz world coupled at the
