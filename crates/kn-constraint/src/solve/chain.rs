@@ -117,6 +117,13 @@ impl Part<'_> {
         dv
     }
 
+    /// Whether link `link` of `tree` has impulses the chain deferred in its subtree (a source, or a cursor it left
+    /// going up): its own joint's share of them is in no pending sum, so a cluster may read it only as its handle,
+    /// through the chain's whole change (the round 18 review, finding 1).
+    pub(super) fn holds_deferred(&self, tree: usize, link: usize) -> bool {
+        self.chain.way != Way::Idle && self.chain.tree == tree && self.chain.is_marked(link)
+    }
+
     /// A cluster at `handle` ends: its impulses `sources` (at the handle and its children) and its own change at the
     /// handle, `delta`, effective impulse there `at_h`; deferred along the chain, or pushed the general way.
     pub(super) fn chain_push(&mut self, tree: usize, handle: usize, delta: Sv, at_h: Sv, sources: &[Source]) {
@@ -169,3 +176,6 @@ impl Part<'_> {
         self.chain.deferred.clear();
     }
 }
+
+#[cfg(test)]
+mod tests;

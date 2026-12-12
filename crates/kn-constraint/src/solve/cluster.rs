@@ -46,12 +46,16 @@ impl Part<'_> {
         }
     }
 
-    /// Whether a row on `link` of `tree` belongs in cluster `c`.
+    /// Whether a row on `link` of `tree` belongs in cluster `c`. A child of the handle with impulses deferred below
+    /// it (the cursor an up move left) does not: [`Part::member`] would read it through the pending sums, which lack
+    /// its own joint's share of them; its row ends the cluster, and its own cluster commits the chain.
     pub(super) fn fits(&self, c: &Cluster, tree: usize, link: usize) -> bool {
         if tree != c.tree {
             return false;
         }
-        let near = link == c.handle || self.trees.get(tree).and_then(|t| t.parent_link(link)) == Some(c.handle);
+        let near = link == c.handle
+            || (self.trees.get(tree).and_then(|t| t.parent_link(link)) == Some(c.handle)
+                && !self.holds_deferred(tree, link));
         near && (c.members.iter().take(c.n).any(|m| m.0 == link) || c.n < MAX)
     }
 

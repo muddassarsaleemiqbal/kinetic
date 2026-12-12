@@ -13,3 +13,5 @@ mod trees;
 
 pub(crate) use split::Islands;
 pub(crate) use trees::Part;
+#[cfg(test)]
+pub(crate) use trees::Trees;

@@ -46,6 +46,14 @@ pub(crate) struct Trees<'p> {
     pub(super) others: &'p [Option<&'p Tree>],
 }
 
+#[cfg(test)]
+impl<'p> Trees<'p> {
+    /// A part of its own of `mine`, world tree `k` in slot `k` (tests).
+    pub(crate) fn only(place: &'p [(u32, u32)], mine: Vec<(usize, &'p mut Tree)>) -> Self {
+        Self { place, me: 0, mine, others: &[] }
+    }
+}
+
 impl Trees<'_> {
     /// The slot of world tree `t` in this part, if it is this part's.
     pub(crate) fn slot(&self, t: usize) -> Option<usize> {
