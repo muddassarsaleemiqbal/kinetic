@@ -14,7 +14,7 @@
 //! bodies (100 m/s) and topology changes mid-run. A body outside those ranges is the fuzzer's fault (owner,
 //! 2026-12-11; `docs/decisions.md` §19). A case's seed reproduces it exactly: `just fuzz-seed <seed>`.
 
-mod circuits;
+pub(crate) mod circuits;
 mod physics;
 
 use crate::hash::Hasher;

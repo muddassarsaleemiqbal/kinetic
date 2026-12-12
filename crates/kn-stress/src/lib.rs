@@ -14,6 +14,7 @@ pub mod bench;
 mod composite;
 mod couple;
 pub mod fuzz;
+pub mod gate;
 mod hash;
 pub mod lattice;
 pub mod rig;

@@ -32,15 +32,15 @@ const RECLOSE_AFTER: u64 = 240;
 
 /// The grid as a part.
 pub(crate) struct Grid {
-    net: usize,
+    pub(crate) net: usize,
     generators: Vec<Handle<Generator>>,
-    breakers: Vec<Handle<Breaker>>,
+    pub(crate) breakers: Vec<Handle<Breaker>>,
     faults: Vec<Handle<Fault>>,
     /// When each breaker was last seen open (step), for reclosing.
     opened: Vec<Option<u64>>,
     rng: Rng,
     applied: Option<(usize, u64)>,
-    trips: usize,
+    pub(crate) trips: usize,
 }
 
 /// `n` new electric nodes.
@@ -87,8 +87,13 @@ fn feeder(
 
 impl Grid {
     pub(crate) fn add(stage: &mut Stage, k: u32, seed: u64) -> Self {
+        Self::add_with(stage, k, seed, kn_net::Settings::default())
+    }
+
+    /// The grid, its network solved with `settings` (the gates solve it with exact latency and without).
+    pub(crate) fn add_with(stage: &mut Stage, k: u32, seed: u64, settings: kn_net::Settings) -> Self {
         let mut rng = Rng::new(seed ^ 0xD0D0);
-        let mut c = Coupled::new(Network::<Complex>::default());
+        let mut c = Coupled::new(Network::<Complex>::new(settings));
         c.net.set_frequency(RadiansPerSecond::new(OMEGA));
         let (mut generators, mut breakers, mut faults) = (Vec::new(), Vec::new(), Vec::new());
         for _ in 0..GENERATORS * usize::try_from(k.max(1)).unwrap_or(1) {

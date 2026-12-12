@@ -41,7 +41,7 @@ fn network_ok<S: kn_net::Scalar>(
 
 /// A random DC circuit under test, its switches toggled mid-run.
 pub(crate) struct NetTrial {
-    net: Network<f64>,
+    pub(crate) net: Network<f64>,
     switches: Vec<Handle<Switch>>,
     rng: Rng,
 }
@@ -106,7 +106,12 @@ pub(crate) fn draw(rng: &mut Rng) -> Drawn {
 
 /// The circuit drawn, built.
 pub(crate) fn build(drawn: &Drawn) -> NetTrial {
-    let mut net = Network::<f64>::default();
+    build_with(drawn, kn_net::Settings::default())
+}
+
+/// The circuit drawn, built, its network solved with `settings`.
+pub(crate) fn build_with(drawn: &Drawn, settings: kn_net::Settings) -> NetTrial {
+    let mut net = Network::<f64>::new(settings);
     let nodes: Vec<Node> = (0..drawn.nodes).map(|_| net.node(Domain::Electric)).collect();
     let at = |i: usize| i.checked_sub(1).and_then(|k| nodes.get(k)).copied().unwrap_or(Node::REFERENCE);
     let mut switches = Vec::new();

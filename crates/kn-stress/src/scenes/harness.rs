@@ -26,7 +26,7 @@ const TOGGLED: usize = 100;
 
 /// The harness as a part of a scene: its switches, toggled from its own seeded stream.
 pub struct Harness {
-    net: usize,
+    pub(crate) net: usize,
     switches: Vec<Handle<Switch>>,
     fuses: Vec<Handle<Fuse>>,
     rng: Rng,
@@ -67,8 +67,13 @@ pub(crate) fn circuit(net: &mut Network<f64>, rng: &mut Rng, bus: Node) -> (Hand
 impl Harness {
     /// Builds a harness of scale `k` into `stage`.
     pub fn add(stage: &mut Stage, k: u32, seed: u64) -> Self {
+        Self::add_with(stage, k, seed, kn_net::Settings::default())
+    }
+
+    /// Builds a harness of scale `k` into `stage`, its network solved with `settings`.
+    pub(crate) fn add_with(stage: &mut Stage, k: u32, seed: u64, settings: kn_net::Settings) -> Self {
         let mut rng = Rng::new(seed ^ 0xC0FF_EE00);
-        let mut c = Coupled::new(Network::<f64>::default());
+        let mut c = Coupled::new(Network::<f64>::new(settings));
         let (mut switches, mut fuses) = (Vec::new(), Vec::new());
         let zones = ZONES * usize::try_from(k.max(1)).unwrap_or(1);
         for _ in 0..zones {
