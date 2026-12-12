@@ -17,8 +17,17 @@ fn main() {
     };
     let (bodies, joints) = (list(4), list(5));
     let mut scene = kn_stress::build(kind, 1, 1);
+    let (mut split, mut most) = (0_u64, 0_usize);
     for n in 1..=steps {
         scene.step();
+        let sub = scene.stage().world.substeps_last();
+        if sub > 1 {
+            split += 1;
+            most = most.max(sub);
+            if from == u64::MAX - 1 {
+                println!("{n} split {sub}");
+            }
+        }
         if n % every != 0 && n < from {
             continue;
         }
@@ -44,4 +53,5 @@ fn main() {
             println!("    {j:?} {:?} {:?}", w.joint_motion(j), w.joint_load(j));
         }
     }
+    println!("{} steps split of {steps}, at most {most} substeps", split);
 }

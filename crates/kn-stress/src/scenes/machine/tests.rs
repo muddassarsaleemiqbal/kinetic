@@ -151,3 +151,50 @@ fn the_machine_works_ten_seconds_with_no_fault_and_its_loops_shut() {
     }
     assert!(widest > 0.0, "no loop joint read");
 }
+
+/// The rotor spike's finding: one plain box at 50 m/s far from scene A, pushed each step, changed A's steps (461 of
+/// 1,200 differed, on a core that faulted at 4.3 s). Each island's motion must depend on its own state alone: A's
+/// bodies' poses and velocities are the same, bit for bit, with the box flying 200 m away and without it, and its
+/// steps split the same (none split). The split decision itself is still the world's (`World::substeps_needed`): an
+/// island whose read link turns fast enough splits every island's step (#40, decisions §38).
+#[test]
+fn a_box_flying_far_away_changes_nothing_of_the_machine() {
+    use kn_physics::{BodyDesc, Material, Pose, Shape};
+    let run = |boxed: bool| {
+        let mut scene = crate::build(crate::Kind::Machine, 1, 1);
+        let ours: Vec<_> = scene.stage().world.bodies().collect();
+        let flying = boxed.then(|| {
+            let mut d = BodyDesc::dynamic(
+                Shape::cuboid(DVec3::splat(0.5)),
+                Material::STEEL,
+                Pose::at(DVec3::new(0.0, 300.0, 200.0)),
+            );
+            d.velocity = DVec3::X * 50.0;
+            scene.stage_mut().world.add_body(&d)
+        });
+        let mut trace = Vec::new();
+        for _ in 0..1200 {
+            if let Some(Ok(b)) = flying {
+                let w = &mut scene.stage_mut().world;
+                let at = w.pose(b).map_or(DVec3::ZERO, |p| p.position);
+                // Pushed against gravity, so it flies level at 50 m/s.
+                w.apply_force(b, DVec3::Y * 9.806_65 * 1000.0, at);
+            }
+            scene.step();
+            let w = &scene.stage().world;
+            let mut h = crate::Hasher::default();
+            for &b in &ours {
+                if let (Some(p), Some((v, om))) = (w.pose(b), w.velocity(b)) {
+                    h.vec(p.position);
+                    h.vec(v);
+                    h.vec(om);
+                }
+            }
+            trace.push((h.finish(), w.substeps_last()));
+        }
+        trace
+    };
+    let (alone, beside) = (run(false), run(true));
+    let differ = alone.iter().zip(&beside).position(|(a, b)| a != b);
+    assert_eq!(differ, None, "the machine's step {differ:?} differs with a box flying 200 m away");
+}
