@@ -75,7 +75,7 @@ impl Part<'_> {
 
 /// A point's two friction impulses `lambda`, updated together for their rows' velocities `v` with the rows' effective
 /// inverse mass `[k₁₁, k₁₂, k₂₂]`, onto the disk of radius `limit`.
-pub(super) fn disk_block(lambda: [f64; 2], v: [f64; 2], k: [f64; 3], limit: f64) -> (f64, f64) {
+pub(crate) fn disk_block(lambda: [f64; 2], v: [f64; 2], k: [f64; 3], limit: f64) -> (f64, f64) {
     let [k11, k12, k22] = k;
     // K's eigenvectors (columns of a rotation) and eigenvalues, the larger first.
     let half = 0.5 * (k11 - k22);
@@ -85,15 +85,17 @@ pub(super) fn disk_block(lambda: [f64; 2], v: [f64; 2], k: [f64; 3], limit: f64)
     if l1 <= 0.0 {
         return (lambda[0], lambda[1]);
     }
-    // The first eigenvector, from whichever of K − l₁ I's rows is the better conditioned.
+    // The first eigenvector, from whichever of K − l₁ I's rows is the better conditioned. `l₁ − k₂₂ = half + d` and
+    // `l₁ − k₁₁ = d − half`, each a sum of two terms of one sign: formed as differences they cancelled to zero for a
+    // `K` isotropic but for rounding (diagonals 2e-17 apart), and the eigenvector was 0 / 0 (round 14).
     let (ex, ey) = if d == 0.0 {
         (1.0, 0.0)
     } else if half >= 0.0 {
-        let n = kn_math::det::sqrt((l1 - k22) * (l1 - k22) + k12 * k12);
-        ((l1 - k22) / n, k12 / n)
+        let n = kn_math::det::sqrt((half + d) * (half + d) + k12 * k12);
+        ((half + d) / n, k12 / n)
     } else {
-        let n = kn_math::det::sqrt(k12 * k12 + (l1 - k11) * (l1 - k11));
-        (k12 / n, (l1 - k11) / n)
+        let n = kn_math::det::sqrt(k12 * k12 + (d - half) * (d - half));
+        (k12 / n, (d - half) / n)
     };
     let to = |x: f64, y: f64| (ex * x + ey * y, -ey * x + ex * y);
     let back = |p: f64, q: f64| (ex * p - ey * q, ey * p + ex * q);

@@ -49,3 +49,14 @@ fn from_outside_the_disk_the_step_back_can_add_energy() {
     let e = energy([a - 2.0, b], [0.0, 0.0], k);
     assert!((e - 0.5).abs() < 1e-12, "{e}");
 }
+
+/// A `K` isotropic but for rounding (a lone ball's point: diagonals 2e-17 apart, no cross term), the impulse kept from
+/// a step with a larger normal outside the shrunk disk and the target on one axis: the step lands on the disk, finite
+/// (its eigenvector was 0 / 0 and sent a sliding ball to NaN; round 14).
+#[test]
+fn a_nearly_isotropic_block_stays_finite() {
+    let k = [0.106_441_203_978_656_13, 0.0, 0.106_441_203_978_656_11];
+    let (a, b) = disk_block([0.0, 0.806_155_739_437_206], [0.0, -1.656_767_25], k, 0.383_721_815_650_715_06);
+    assert!(a.is_finite() && b.is_finite(), "{a}, {b}");
+    assert!((a.hypot(b) - 0.383_721_815_650_715_06).abs() < 1e-12, "{a}, {b}");
+}
