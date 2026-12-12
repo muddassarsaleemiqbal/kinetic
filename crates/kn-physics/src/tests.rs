@@ -11,6 +11,7 @@ mod breaks;
 mod composite;
 mod edit;
 mod found;
+mod friction;
 mod limits;
 mod rest;
 mod rolling;

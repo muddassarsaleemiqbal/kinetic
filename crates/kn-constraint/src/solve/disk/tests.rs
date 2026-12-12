@@ -1,0 +1,39 @@
+//! The friction block against the energy it must never add, and its exact answers.
+
+use super::disk_block;
+
+/// The kinetic energy change of an impulse change `d` on slip velocities `v` with inverse mass `k`:
+/// `dᵀ v + ½ dᵀ K d`.
+fn energy(d: [f64; 2], v: [f64; 2], k: [f64; 3]) -> f64 {
+    let kd = [k[0] * d[0] + k[1] * d[1], k[1] * d[0] + k[2] * d[1]];
+    d[0] * v[0] + d[1] * v[1] + 0.5 * (d[0] * kd[0] + d[1] * kd[1])
+}
+
+/// Sticking, the slip is gone exactly; sliding, the impulse is on the disk, never adds energy, and is no worse than
+/// any other point of the disk's boundary sampled every degree; a blocked direction keeps its impulse.
+#[test]
+fn the_block_sticks_exactly_and_slides_on_the_disk_without_adding_energy() {
+    let k = [1.0 / 200.0, 0.3 / 450.0, 1.0 / 1040.0];
+    // Sticking: the new velocity `v + K Δλ` is zero.
+    let (a, b) = disk_block([0.0, 0.0], [0.01, -0.02], k, 1e3);
+    let after = [0.01 + k[0] * a + k[1] * b, -0.02 + k[1] * a + k[2] * b];
+    assert!(after[0].abs() < 1e-15 && after[1].abs() < 1e-15, "{after:?}");
+    // Sliding.
+    for (v, lambda, limit) in
+        [([3.0, -1.0], [0.0, 0.0], 50.0), ([0.2, 4.0], [10.0, -5.0], 30.0), ([-9.0, 0.5], [3.0, 3.0], 5.0)]
+    {
+        let (a, b) = disk_block(lambda, v, k, limit);
+        assert!(((a * a + b * b).sqrt() - limit).abs() < 1e-9 * limit, "off the disk: {a}, {b}");
+        let e = energy([a - lambda[0], b - lambda[1]], v, k);
+        assert!(e <= 0.0, "added {e}");
+        for deg in 0..360 {
+            let t = f64::from(deg).to_radians();
+            let (x, y) = (limit * t.cos(), limit * t.sin());
+            assert!(e <= energy([x - lambda[0], y - lambda[1]], v, k) + 1e-9, "beaten at {deg}°");
+        }
+    }
+    // A direction the joints block (`k₁₁ = k₁₂ = 0`): the free row alone, the blocked one's impulse kept.
+    let (a, b) = disk_block([0.0, 2.0], [0.4, 0.3], [0.0, 0.0, 0.01], 100.0);
+    assert_eq!(a, 0.0);
+    assert!((b - (2.0 - 0.3 / 0.01)).abs() < 1e-12, "{b}");
+}

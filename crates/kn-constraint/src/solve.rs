@@ -13,6 +13,8 @@ use crate::view::View;
 use kn_articulation::{Source, Tree};
 use kn_body::Sv;
 
+mod disk;
+
 /// The largest speed at which overlap is pushed out, in m/s.
 pub(crate) const MAX_PUSH: f64 = 3.0;
 
@@ -21,7 +23,7 @@ pub(crate) const MAX_PUSH: f64 = 3.0;
 /// review, finding 3), of order `ε / m`: an absolute cutoff of 1e-12 let a 1.25 mg foam lever's thrust face push with a
 /// mass of up to 1e12 along its hinge's axis and spin it at 7 rad/s. A row a real tree carries is never below the
 /// core's mass ratio limits (`kn-physics`, `limits`) times its free response; rounding is some 1e-16 of it.
-const BLOCKED: f64 = 1e-12;
+pub(super) const BLOCKED: f64 = 1e-12;
 
 /// A soft constraint's coefficients for a substep `h` (Catto 2024, "soft step").
 #[derive(Clone, Copy, Debug)]
@@ -274,7 +276,7 @@ impl Part<'_> {
         for i in first_contact..rows.len() {
             let Some(row) = rows.get(i).copied() else { continue };
             let paired = second.take();
-            if row.mass == 0.0 {
+            if row.mass == 0.0 && paired.is_none() {
                 continue;
             }
             let single = if row.fast[0].is_none() { self.single_link(&row) } else { None };
@@ -344,7 +346,10 @@ impl Part<'_> {
                                     _ => self.row_velocity(&n),
                                 } + bias_of(&n);
                                 let m2 = self.mass_of(rows, i + 1);
-                                let (a, b) = disk([row.lambda, n.lambda], [v, v2], kn_math::det::min(mass, m2), limit);
+                                let inverse = |m: f64| if m > 0.0 { 1.0 / m } else { 0.0 };
+                                let (k11, k22) = (inverse(mass), inverse(m2));
+                                let k12 = if k11 > 0.0 && k22 > 0.0 { self.cross_response(&row, &n) } else { 0.0 };
+                                let (a, b) = disk::disk_block([row.lambda, n.lambda], [v, v2], [k11, k12, k22], limit);
                                 second = Some(b);
                                 a
                             }
@@ -465,24 +470,6 @@ impl Scene<'_> {
                 }
             }
         }
-    }
-}
-
-/// A contact point's two friction impulses `lambda` updated together for their rows' velocities `v`, with one mass
-/// `mass` (the smaller of the two rows'), and projected onto the Coulomb disk of radius `limit`: friction is a force in
-/// the tangent plane no longer than `μ` times the normal's, in any direction (Coulomb's law is isotropic). Two
-/// clamps, one a direction, let it reach `√2 μ N` on a diagonal and turned a sliding contact's force off the slip's
-/// direction; one mass for both keeps the update along the slip. Inside the disk the change is `−m v`, so a point that
-/// sticks has no slip (spike W: a 288-wheel train's traction to 9e-8 of the hand calculation, against 12 % with the
-/// two clamps).
-fn disk(lambda: [f64; 2], v: [f64; 2], mass: f64, limit: f64) -> (f64, f64) {
-    let (a, b) = (lambda[0] - mass * v[0], lambda[1] - mass * v[1]);
-    let length = kn_math::det::sqrt(a * a + b * b);
-    if length > limit && length > 0.0 {
-        let k = limit / length;
-        (a * k, b * k)
-    } else {
-        (a, b)
     }
 }
 
