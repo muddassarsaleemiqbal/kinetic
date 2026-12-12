@@ -106,6 +106,8 @@ pub struct World {
     /// in a later step (`breaks.rs`).
     pub(crate) deferred_breaks: Vec<(f64, usize)>,
     pub(crate) since_sleep: f64,
+    /// Steps since the sleep update.
+    pub(crate) sleep_steps: usize,
     /// Each tree's sleep when the lone bodies' constraints were last packed, and the edits count then; `None` before
     /// the first packing.
     pub(crate) planned: Option<(Vec<bool>, u64)>,
@@ -144,7 +146,7 @@ impl World {
             self.since_sleep,
             self.escape_pending
         )?;
-        write!(out, " {:?}", self.deferred_breaks)
+        write!(out, " {:?} {}", self.deferred_breaks, self.sleep_steps)
     }
 
     /// The world as the constraint solvers see it, lent for one pass.

@@ -105,14 +105,19 @@ impl World {
             }
         });
         let h = self.settings.substep_length(self.substeps_now).value();
-        let sleeps = self.since_detect + 1 >= span;
+        // The sleep update once every `detect_steps` steps, over their time, on a count of its own: on the detection
+        // span's, which every early search restarts, a world edited each step never slept, and the next update then
+        // credited all the time since to whatever was there, a body just added too (round 13 review, finding 10).
+        let sleeps = self.sleep_steps + 1 >= span;
         phase("finish", || self.finish_step(h, sleeps));
-        // The sleep update once a detection span, at its last step, over the span's time.
         self.since_sleep += self.settings.step.value();
         if sleeps {
             let dt = self.since_sleep;
             self.since_sleep = 0.0;
+            self.sleep_steps = 0;
             phase("sleep", || self.update_sleep(dt));
+        } else {
+            self.sleep_steps += 1;
         }
         self.slept.clear();
         self.slept.extend(self.trees.iter().map(|t| t.asleep));

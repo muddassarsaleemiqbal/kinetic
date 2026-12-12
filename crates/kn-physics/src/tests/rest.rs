@@ -241,3 +241,34 @@ fn a_composite_with_a_light_rider_far_out_stays_awake() {
         assert!((turning - 0.2).abs() < 1e-9, "composites {composites}: turns at {turning} rad/s");
     }
 }
+
+/// Contacts found every fourth step, in no gravity: a box at rest, and a distant fixed block added every step for 130
+/// steps, each an edit and so an early search (round 13 review, finding 10). The sleep update ran only at a detection
+/// span's last step, which the searches kept from coming: the box stayed awake, and then the next update credited
+/// all the time since to whatever was there. The box falls asleep on schedule, within half a second and a span of
+/// its start; a body added after, moving at 0.04 m/s (under the sleep speed), is still awake and moving four steps on.
+#[test]
+fn early_searches_neither_postpone_sleep_nor_credit_it_to_new_bodies() {
+    let mut w = World::new(crate::Settings { gravity: DVec3::ZERO, detect_steps: 4, ..crate::Settings::default() });
+    let cube = Shape::cuboid(DVec3::splat(0.2));
+    let boxed = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::Y * 2.0))).unwrap();
+    let mut asleep_at = None;
+    for k in 0..130_u32 {
+        let at = DVec3::new(50.0 + f64::from(k), 2.0, 0.0);
+        w.add_body(&BodyDesc::fixed(cube, Material::STEEL, Pose::at(at))).unwrap();
+        w.step();
+        if asleep_at.is_none() && w.is_asleep(boxed) {
+            asleep_at = Some(k + 1);
+        }
+    }
+    let steps = asleep_at.expect("the box never fell asleep");
+    assert!(steps <= 120 + 4, "the box fell asleep after {steps} steps");
+    let mut desc = BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(-20.0, 2.0, 0.0)));
+    desc.velocity = DVec3::X * 0.04;
+    let new = w.add_body(&desc).unwrap();
+    for _ in 0..4 {
+        w.step();
+    }
+    assert!(!w.is_asleep(new), "the new body was put to sleep in its first four steps");
+    assert!((w.velocity(new).unwrap().0.x - 0.04).abs() < 1e-12);
+}
