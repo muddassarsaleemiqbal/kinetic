@@ -251,16 +251,21 @@ impl Scene<'_> {
     /// which the biased pass holds at zero: a rolling contact rolls, and a round side at rest on a slope stays (read from
     /// the velocity alone, a machine kept awake on its round sides crept 47 mm down a 20° slope in 10 s: the round 12
     /// review, risk 6). A side on a lone or still body has none: the packed solver's drift is added for it.
+    ///
+    /// The start velocity is the link's rigid motion about its centre of mass then, read about its centre now: the
+    /// contact sits at the same lever from a round side's centre whatever the body's travel. Shifted as a spatial
+    /// vector to where the centre had moved, it read a motion `U` common to both sides as slip, `½ h (ω × h U)·t`,
+    /// 0.19 m/s of target for a ball spinning at 30 rad/s carried at 3 m/s (round 13 review, finding 7).
     fn round_slip(&self, sides: &[Side; 3]) -> f64 {
         let h = self.substep();
         sides
             .iter()
             .map(|s| match *s {
-                Side::Body { tree, link, j, .. } if self.holds(tree) => {
-                    self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| {
-                        0.5 * h * (l.rk.v_start.shift_motion(l.dyn_.at - l.rk.start_at).dot(j) + l.v.dot(j))
-                    })
-                }
+                Side::Body { tree, link, j, .. } if self.holds(tree) => self
+                    .trees
+                    .get(tree)
+                    .and_then(|t| t.links.get(link))
+                    .map_or(0.0, |l| 0.5 * h * (l.rk.v_start.dot(j) + l.v.dot(j))),
                 _ => 0.0,
             })
             .sum()

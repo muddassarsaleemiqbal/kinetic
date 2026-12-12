@@ -84,7 +84,8 @@ fn axle(speed: f64, slope: f64, steps: u32) -> (f64, f64, f64, f64, f64) {
 
 /// [`axle`] on a road crowned `crown` rad each side of its centre line (0 for level across), its two halves each
 /// tilted about the direction of travel: each wheel stands on its half cambered by `crown`. Also the most substeps a
-/// step took, its last speed along the ground, and its energy's change from the tenth step to the last.
+/// step took, its last speed along the ground less its speed at the tenth step (when its start 0.05 mm into the
+/// ground has been pushed out), and its energy's change from the tenth step to the last.
 fn crowned_axle(speed: f64, slope: f64, crown: f64, steps: u32) -> (f64, f64, f64, usize, f64, f64) {
     let mut w = World::default();
     let turn = kn_math::DQuat::from_rotation_z(-slope);
@@ -137,7 +138,7 @@ fn crowned_axle(speed: f64, slope: f64, crown: f64, steps: u32) -> (f64, f64, f6
     };
     let dt = 1.0 / 60.0;
     let (start, mut settled) = (w.pose(axle).unwrap().position, energy(&w));
-    let (mut integral, mut last, mut rise) = (0.0, speed, 0.0_f64);
+    let (mut integral, mut last, mut rise, mut tenth) = (0.0, speed, 0.0_f64, speed);
     // From the tenth step: a start 0.05 mm into the ground is pushed out first.
     let mut substeps = 0;
     for k in 0..steps {
@@ -148,27 +149,31 @@ fn crowned_axle(speed: f64, slope: f64, crown: f64, steps: u32) -> (f64, f64, f6
         last = v;
         if k == 9 {
             settled = energy(&w);
+            tenth = v;
         }
         if k >= 10 {
             rise = rise.max(energy(&w) - settled);
         }
     }
     let change = energy(&w) - settled;
-    ((w.pose(axle).unwrap().position - start).dot(along), integral, rise, substeps, last, change)
+    ((w.pose(axle).unwrap().position - start).dot(along), integral, rise, substeps, last - tenth, change)
 }
 
 /// An axle on two wheels rolling freely at 10 m/s on level ground for 1 s goes as far as its own speed integrates
-/// to, within 1 mm, and keeps that speed to 1e-6 m/s. The round 11b review (finding 1) found the biased pass's friction anchors read a round side at its
-/// centre of curvature, which travels with the hub: `c` grew by the hub's travel and the friction braked the hub at
-/// its limit in every biased pass. Measured before the fix: 12.2 mm short over the second, and on a 10 % slope at 3
-/// m/s a gain of 19.5 J.
+/// to, within 0.01 mm (measured 2.6 µm), and keeps its speed from the tenth step on to 1e-6 m/s (measured 8.4e-7; the
+/// push-out of its start 0.05 mm into the ground is worth up to 3e-5 m/s, `m g δ` over its momentum, and is left
+/// out). The round 11b review (finding 1) found the biased pass's friction anchors read a round side at its centre of
+/// curvature, which travels with the hub: `c` grew by the hub's travel and the friction braked the hub at its limit
+/// in every biased pass. Measured before that fix: 12.2 mm short over the second, and on a 10 % slope at 3 m/s a gain
+/// of 19.5 J. Before round 14's (the round 13 review, finding 7), the round slip's start velocity was shifted to
+/// where the hub had moved and read the push-out's rise times the spin as slip: 0.37 mm long.
 #[test]
 fn a_rolling_axle_goes_as_far_as_its_speed_says() {
-    let (went, integral, _, last, _) = axle(10.0, 0.0, 60);
-    assert!((went - integral).abs() < 1e-3, "went {went} m, its speed integrates to {integral} m");
+    let (went, integral, _, change, _) = axle(10.0, 0.0, 60);
+    assert!((went - integral).abs() < 1e-5, "went {went} m, its speed integrates to {integral} m");
     // And it keeps its speed: on level ground nothing brakes a free wheel (the round 12 review, finding 11: a brake on
     // the velocity, not the positions, passed the distance alone).
-    assert!((last - 10.0).abs() < 1e-6, "its speed went from 10 to {last} m/s");
+    assert!(change.abs() < 1e-6, "its speed changed {change} m/s from the tenth step");
 }
 
 /// Rolling down a 10 % slope from 3 m/s, the same axle keeps its kinetic plus potential energy from its tenth step to
