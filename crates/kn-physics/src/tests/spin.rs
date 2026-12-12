@@ -153,3 +153,138 @@ fn a_spinning_hinge_does_not_pass_its_stop() {
     assert!(most < 2.05, "the disc reached {most} rad against its 2 rad stop");
     assert!(rate.value().abs() < 1e-3, "the disc still turns at {} rad/s", rate.value());
 }
+
+/// A rotor hinged straight to a fixed frame is a tree of one link, and a leaf spinning on its own axis as much as one
+/// on a carrier: nothing reads its angle, so it keeps the world's one substep a step (#81: scene I's two pump rotors,
+/// each its own tree, split 289 of 480 steps once they passed 60 rad/s). Driven by 5 N·m for 1 s it spins up to
+/// `τ t / I` within 1e-6, as on a swinging frame.
+#[test]
+fn a_rotor_hinged_to_the_world_does_not_split_the_steps() {
+    let mut w = World::new(Settings::default());
+    let at = DVec3::new(0.0, 1.0, 0.0);
+    let frame = Shape::cuboid(DVec3::splat(0.2));
+    let frame = w.add_body(&BodyDesc::fixed(frame, Material::STEEL, Pose::at(at - DVec3::X * 0.4))).unwrap();
+    let shape = Shape::Cylinder { half_length: Meters::new(0.1), radius: Meters::new(0.05) };
+    let rotor = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(at))).unwrap();
+    let d = joint_here(&w, JointKind::Hinge { limits: None }, frame, rotor, at, DVec3::X);
+    let shaft = w.add_joint(frame, rotor, &d).unwrap();
+    let torque = Drive::Torque { torque: NewtonMeters::new(5.0), damping: NewtonMeterSecondsPerRadian::new(0.0) };
+    let mut most = 0;
+    for _ in 0..240 {
+        w.set_joint_drive(shaft, torque);
+        w.step();
+        most = most.max(w.substeps_last());
+    }
+    let m = core::f64::consts::PI * 0.05 * 0.05 * 0.2 * Material::STEEL.density.value();
+    let expected = 5.0 / (0.5 * m * 0.05 * 0.05);
+    let spin = w.velocity(rotor).map_or(f64::NAN, |v| v.1.x);
+    assert!(expected > 300.0, "the rotor must pass the split's 60 rad/s: {expected}");
+    assert_eq!(most, 1, "split to {most} substeps");
+    assert!((spin / expected - 1.0).abs() < 1e-6, "{spin} rad/s, expected {expected}");
+}
+
+/// A free disc (steel, 0.15 m in radius, 0.02 m thick) spinning at 400 rad/s about its axis with 2 rad/s across it,
+/// in no gravity and touching nothing, is a torque-free symmetric top: its axis cones about its fixed angular momentum
+/// `L` at `|L| / I_t` at a fixed angle (Goldstein, *Classical Mechanics*, 3rd ed., section 5.6). Only the motion
+/// across its axis changes what it presents, so it keeps one substep a step, and over 1 s its momentum holds to 1e-9,
+/// its energy never rises by more than 1e-9 of it, its axis keeps its angle to `L` to 1e-6 rad, and its cone turns
+/// at `|L| / I_t` within 1e-6 (795 rad in the second; measured 4.7e-7).
+#[test]
+fn a_free_spinning_disc_cones_as_a_torque_free_top_without_splitting_the_steps() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let (r, thick) = (0.15, 0.02_f64);
+    let shape = Shape::Cylinder { half_length: Meters::new(thick / 2.0), radius: Meters::new(r) };
+    let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.0, 5.0, 0.0)));
+    desc.angular_velocity = DVec3::new(400.0, 2.0, 0.0);
+    let disc = w.add_body(&desc).unwrap();
+    let m = core::f64::consts::PI * r * r * thick * Material::STEEL.density.value();
+    let (i_s, i_t) = (0.5 * m * r * r, m * (3.0 * r * r + thick * thick) / 12.0);
+    let momentum = |w: &World| {
+        let p = w.pose(disc).unwrap();
+        let om = p.rotation.inverse() * w.velocity(disc).unwrap().1;
+        p.rotation * DVec3::new(i_s * om.x, i_t * om.y, i_t * om.z)
+    };
+    let (l0, e0) = (momentum(&w), w.kinetic_energy().value());
+    let axis = |w: &World| w.pose(disc).unwrap().rotation * DVec3::X;
+    let angle0 = axis(&w).angle_between(l0);
+    // The cone turns 3.3 rad a step, so each step's turn is read against the expected one, the difference wrapped.
+    let a_step = l0.length() / i_t * w.settings().step.value();
+    let (mut most, mut rise, mut drift, mut behind) = (0, 0.0_f64, 0.0_f64, 0.0_f64);
+    let mut last = (axis(&w) - l0.normalize() * axis(&w).dot(l0.normalize())).normalize();
+    for _ in 0..240 {
+        w.step();
+        most = most.max(w.substeps_last());
+        rise = rise.max(w.kinetic_energy().value() - e0);
+        drift = drift.max((axis(&w).angle_between(l0) - angle0).abs());
+        let across = (axis(&w) - l0.normalize() * axis(&w).dot(l0.normalize())).normalize();
+        let turned = last.cross(across).dot(l0.normalize()).atan2(last.dot(across));
+        let off = turned - a_step;
+        behind += off - core::f64::consts::TAU * (off / core::f64::consts::TAU).round();
+        last = across;
+    }
+    let held = (momentum(&w) - l0).length() / l0.length();
+    assert_eq!(most, 1, "split to {most} substeps");
+    assert!(held < 1e-9, "its momentum moved {held} of itself");
+    assert!(rise < 1e-9 * e0, "its energy rose {rise} J of {e0}");
+    assert!(drift < 1e-6, "its axis's angle to L moved {drift} rad");
+    let total = l0.length() / i_t;
+    assert!(behind.abs() < 1e-6 * total, "the cone is {behind} rad off |L| t / I_t = {total} rad");
+}
+
+/// A free box of three different sides spinning at 400 rad/s about its longest still splits the steps: its inertia
+/// turns with it, so its spin is no cyclic angle.
+#[test]
+fn a_free_spinning_box_still_splits_the_steps() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let mut desc = BodyDesc::dynamic(
+        Shape::cuboid(DVec3::new(0.4, 0.2, 0.1)),
+        Material::STEEL,
+        Pose::at(DVec3::new(0.0, 5.0, 0.0)),
+    );
+    desc.angular_velocity = DVec3::new(400.0, 0.0, 0.0);
+    w.add_body(&desc).unwrap();
+    w.step();
+    assert!(w.substeps_last() > 1, "{} substeps", w.substeps_last());
+}
+
+/// A free wheel (steel, 0.3 m in radius, 0.2 m wide) rolling upright on its tread at `speed` m/s for 1 s at
+/// `substeps` a 240 Hz step: the most substeps a step took, its lean from upright (rad), its sideways speed and its
+/// slip `|v + ω × r|` (m/s).
+fn rolled(speed: f64, substeps: usize) -> (usize, f64, f64, f64) {
+    let mut w = World::new(Settings { substeps, ..Settings::default() });
+    ground(&mut w);
+    let (r, half) = (0.3, 0.1);
+    let shape = Shape::Cylinder { half_length: Meters::new(half), radius: Meters::new(r) };
+    let turn = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+    let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::new(DVec3::new(0.0, r - 1e-4, 0.0), turn));
+    desc.velocity = DVec3::X * speed;
+    desc.angular_velocity = DVec3::Z * (-speed / r);
+    let wheel = w.add_body(&desc).unwrap();
+    let mut most = 0;
+    for _ in 0..240 {
+        w.step();
+        most = most.max(w.substeps_last());
+    }
+    let (v, om) = w.velocity(wheel).unwrap();
+    let tilt = (w.pose(wheel).unwrap().rotation * DVec3::X).angle_between(DVec3::Z);
+    (most, tilt, v.z, (v + om.cross(DVec3::Y * -r)).length())
+}
+
+/// The wheel at 30 m/s (100 rad/s) touches the ground where the normal through its axle meets its tread, whatever
+/// its angle: it keeps one substep a step, and after 1 s still rolls without slipping (under 1e-3 of its speed).
+#[test]
+fn a_free_wheel_rolling_on_its_tread_does_not_split_the_steps() {
+    let (most, _, _, slip) = rolled(30.0, 1);
+    assert_eq!(most, 1, "split to {most} substeps");
+    assert!(slip < 1e-3 * 30.0, "slips at {slip} m/s");
+}
+
+/// A wheel rolling straight stays upright by symmetry (#82): today it leans 0.019 rad and drifts sideways at 0.57 m/s
+/// after 1 s, at one substep or two (as before #81), and half that at eight or at 1920 Hz: an error first order in the
+/// step. Ignored: fails today.
+#[test]
+#[ignore = "#82: a free wheel rolling straight leans, first order in the step"]
+fn a_free_wheel_rolling_straight_stays_upright() {
+    let (_, tilt, across, _) = rolled(30.0, 1);
+    assert!(tilt < 1e-3 && across.abs() < 1e-2, "leans {tilt} rad, drifts {across} m/s");
+}

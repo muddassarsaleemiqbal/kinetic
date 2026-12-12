@@ -23,6 +23,7 @@ mod rest;
 mod rigid;
 mod rk4;
 mod sparse;
+mod spin;
 mod stiff;
 mod transmitted;
 mod tree;

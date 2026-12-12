@@ -107,10 +107,24 @@ impl Tree {
                 let nu = l.wobble(l.qd.length() + left * l.dyn_.qdd.length(), carrier);
                 if nu > 0.0 { WOBBLE / nu } else { f64::INFINITY }
             })
-            .fold(longest(self.root_w.length(), 0.0), kn_math::det::min);
+            .fold(self.root_step(longest), kn_math::det::min);
         let dt = kn_math::det::max(kn_math::det::min(dt, h), h / f64::from(MAX_STEPS));
         // Finish exactly, without leaving a sliver.
         if dt * 1.5 >= left { left } else { dt }
+    }
+
+    /// The longest step a free root's turn allows. A lone free body spinning about its axis of symmetry is bounded by
+    /// the turn of that axis and by its nutation's rate `ν` (each step at most `WOBBLE / ν`), not by its spin, whose
+    /// angle enters nothing ([`crate::Link::free_turn`]; #81).
+    fn root_step(&self, longest: impl Fn(f64, f64) -> f64) -> f64 {
+        match self.links.as_slice() {
+            [lone] if lone.parent == super::Parent::Free => {
+                let (across, nu) = lone.free_turn(self.root_w);
+                let wobble = if nu > 0.0 { WOBBLE / nu } else { f64::INFINITY };
+                kn_math::det::min(longest(across, 0.0), wobble)
+            }
+            _ => longest(self.root_w.length(), 0.0),
+        }
     }
 
     /// One Runge-Kutta step of `h` from the current state, leaving the tree at the end state. Returns `false` if

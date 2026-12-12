@@ -288,18 +288,28 @@ impl World {
     }
 
     /// Whether a contact point on `body`, of radius of curvature `round` about `centre` (the body's coordinates), is
-    /// round about the axis of the hinge the body turns on: its centre on that axis, to rounding.
+    /// round about the axis of the hinge the body turns on: its centre on that axis, to rounding. For a lone free
+    /// body, on its axis of symmetry (`Link::on_symmetry_axis`; #81).
     fn round_on_axis(&self, body: usize, round: f64, centre: DVec3) -> bool {
         let Some(b) = self.bodies.get(body) else { return false };
         let Place::Link { tree, link } = b.place else { return false };
-        let Some((_, d)) = self.trees.get(tree).and_then(|t| t.links.get(link)).and_then(|l| l.joint) else {
-            return false;
-        };
-        if round <= 0.0 || !matches!(d.kind, kn_articulation::JointKind::Hinge { .. }) {
+        if round <= 0.0 {
             return false;
         }
         // A rider's centre in its composite link's frame, where the link's joint is given.
         let centre = b.rider.map_or(centre, |r| r.offset.transform_point(centre));
+        let Some(t) = self.trees.get(tree) else { return false };
+        if let [lone] = t.links.as_slice()
+            && lone.parent == kn_articulation::Parent::Free
+        {
+            return lone.on_symmetry_axis(centre);
+        }
+        let Some((_, d)) = t.links.get(link).and_then(|l| l.joint) else {
+            return false;
+        };
+        if !matches!(d.kind, kn_articulation::JointKind::Hinge { .. }) {
+            return false;
+        }
         let axis = d.frame_child * DVec3::X;
         let r = centre - d.anchor_child;
         (r - axis * r.dot(axis)).length() <= 1e-9 * kn_math::det::max(r.length(), 1.0)
@@ -535,11 +545,15 @@ impl World {
 
 /// The fastest a tree's joints and root turn, leaving out each leaf that spins on its own axis
 /// (`kn-articulation`, `Link::spins_on_its_axis`) and that nothing touches: no contact, loop joint or rope reads
-/// where it has turned to, so no row is linearised about a turn it makes (a pump's rotor, a drive shaft).
+/// where it has turned to, so no row is linearised about a turn it makes (a pump's rotor, a drive shaft). A rotor
+/// hinged straight to the world is such a leaf, its tree's only link (#81). A lone free body that nothing reads
+/// turns, for this, only as fast as its axis of symmetry does (`Link::free_turn`): a spinning wheel thrown clear.
 fn turning(t: &kn_articulation::Tree, read: &[bool]) -> f64 {
-    if t.links.len() < 2 {
-        // A lone body has no hinge of its own.
-        return t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max);
+    if let [lone] = t.links.as_slice()
+        && lone.parent == kn_articulation::Parent::Free
+    {
+        let unread = !read.get(lone.body).copied().unwrap_or(true);
+        return if unread { lone.free_turn(t.root_w).0 } else { t.root_w.length() };
     }
     t.links
         .iter()
