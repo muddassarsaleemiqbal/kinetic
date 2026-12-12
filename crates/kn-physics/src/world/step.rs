@@ -238,7 +238,7 @@ impl World {
             .trees
             .par_iter()
             .with_min_len(TREE_CHUNK * 4)
-            .filter(|t| !t.asleep)
+            .filter(|t| !t.asleep && !t.links.is_empty())
             .map(|t| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max))
             .reduce(|| 0.0, kn_math::det::max);
         if self.substeps_for(plain) == base {
@@ -251,7 +251,7 @@ impl World {
             .trees
             .par_iter()
             .with_min_len(TREE_CHUNK * 4)
-            .filter(|t| !t.asleep)
+            .filter(|t| !t.asleep && !t.links.is_empty())
             .map(|t| turning(t, &read))
             .reduce(|| 0.0, kn_math::det::max);
         self.substeps_for(fastest)

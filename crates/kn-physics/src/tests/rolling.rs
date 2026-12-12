@@ -78,15 +78,16 @@ fn a_rolling_sphere_stays_on_the_ground() {
 /// step-end speeds along it times the step, and the most its kinetic plus potential energy rose from the tenth step on
 /// above its energy there.
 fn axle(speed: f64, slope: f64, steps: u32) -> (f64, f64, f64, f64, f64) {
-    let (went, integral, rise, _, last, change) = crowned_axle(speed, slope, 0.0, steps);
+    let (went, integral, rise, _, last, change) = crowned_axle(speed, slope, 0.0, steps, false);
     (went, integral, rise, last, change)
 }
 
 /// [`axle`] on a road crowned `crown` rad each side of its centre line (0 for level across), its two halves each
-/// tilted about the direction of travel: each wheel stands on its half cambered by `crown`. Also the most substeps a
-/// step took, its last speed along the ground less its speed at the tenth step (when its start 0.05 mm into the
+/// tilted about the direction of travel: each wheel stands on its half cambered by `crown`; with `lug`, a 40 mm steel
+/// block welded to the outer face of one wheel 0.2 m off its axis, touching nothing. Also the most substeps any
+/// physics step took, its last speed along the ground less its speed at the tenth step (when its start 0.05 mm into the
 /// ground has been pushed out), and its energy's change from the tenth step to the last.
-fn crowned_axle(speed: f64, slope: f64, crown: f64, steps: u32) -> (f64, f64, f64, usize, f64, f64) {
+fn crowned_axle(speed: f64, slope: f64, crown: f64, steps: u32, lug: bool) -> (f64, f64, f64, usize, f64, f64) {
     let mut w = World::default();
     let turn = kn_math::DQuat::from_rotation_z(-slope);
     for side in [-1.0, 1.0] {
@@ -125,6 +126,16 @@ fn crowned_axle(speed: f64, slope: f64, crown: f64, steps: u32) -> (f64, f64, f6
         let j = super::joint_here(&w, crate::JointKind::Hinge { limits: None }, axle, wheel, hub, DVec3::Z);
         w.add_joint(axle, wheel, &j).unwrap();
         wheels.push(wheel);
+        if lug && z > 0.0 {
+            let at = hub + turn * DVec3::new(0.0, 0.2, 0.12);
+            let mut d = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.04)), Material::STEEL, Pose::new(at, turn));
+            d.velocity = along * speed + spin.cross(at - hub);
+            d.angular_velocity = spin;
+            let block = w.add_body(&d).unwrap();
+            w.set_group(block, 1);
+            let j = super::joint_here(&w, crate::JointKind::Fixed, wheel, block, at - turn * DVec3::Z * 0.02, DVec3::X);
+            w.add_joint(wheel, block, &j).unwrap();
+        }
     }
     let g = 9.806_65;
     let energy = |w: &World| {
@@ -142,8 +153,10 @@ fn crowned_axle(speed: f64, slope: f64, crown: f64, steps: u32) -> (f64, f64, f6
     // From the tenth step: a start 0.05 mm into the ground is pushed out first.
     let mut substeps = 0;
     for k in 0..steps {
-        sixtieth(&mut w);
-        substeps = substeps.max(w.substeps_last());
+        for _ in 0..4 {
+            w.step();
+            substeps = substeps.max(w.substeps_last());
+        }
         let v = w.velocity(axle).unwrap().0.dot(along);
         integral += 0.5 * (last + v) * dt;
         last = v;
@@ -196,13 +209,31 @@ fn a_rolling_axle_keeps_its_energy_downhill() {
 /// in 1 s by hand), and its spin, read by the contact, split the step.
 #[test]
 fn a_rolling_axle_on_a_crowned_road_goes_as_far_as_its_speed_says() {
-    let (went, integral, _, substeps, _, _) = crowned_axle(10.0, 0.0, 0.02, 60);
+    let (went, integral, _, substeps, _, _) = crowned_axle(10.0, 0.0, 0.02, 60, false);
     assert!((went - integral).abs() < 1e-3, "went {went} m, its speed integrates to {integral} m");
     assert_eq!(substeps, 1, "its steps were split");
 }
 
-/// A lone 0.35 m steel disc rolling at 10 m/s on level ground with 2 mrad of camber (the packed solver's): it goes as
-/// far as its speed integrates to, within 1 mm over a second, in steps of one substep (the round 12 review, finding 1).
+/// The same axle at 25 m/s, its wheels at 71 rad/s, past the 60 rad/s at which a turn read by a contact splits a
+/// 240 Hz step (`MAX_TURN`, 0.25 rad a substep), every physics step looked at: its cambered wheels' contacts read no
+/// angle, so no step splits, and it goes as far as its speed integrates to within 1 mm. With a block welded to a
+/// wheel off its axis (no longer a wheel spinning on its own axis), its steps split: the check is live at this speed
+/// (the round 13 review, risk 13: the test above ran at 28.6 rad/s, below the split, and looked at one step in four).
+#[test]
+fn a_fast_axle_on_a_crowned_road_does_not_split_its_steps() {
+    let (went, integral, _, substeps, _, _) = crowned_axle(25.0, 0.0, 0.02, 60, false);
+    assert!((went - integral).abs() < 1e-3, "went {went} m, its speed integrates to {integral} m");
+    assert_eq!(substeps, 1, "its steps were split");
+    let (_, _, _, lugged, _, _) = crowned_axle(25.0, 0.0, 0.02, 15, true);
+    assert!(lugged > 1, "with a lug off its axis: {lugged} substeps");
+}
+
+/// A lone 0.35 m steel disc rolling at 10 m/s on level ground with 2 mrad of camber (the packed solver's), its rim
+/// at rest on the ground at the start: it goes as far as its speed integrates to, within 1 mm over a second (measured
+/// 19 µm), keeps its speed to 1e-3 m/s (5.5e-6), in steps of one substep (the round 12 review, finding 1). Its spin
+/// was once given the wrong way, its rim sliding at 20 m/s, and the test, integrating its own changing speed, passed
+/// (the round 13 review, risk 13); given the right way, the packed solver's friction read its rim's material point
+/// swinging `R (θ − sin θ)` a substep as slip and it went 10.4 mm short (`Swing::round_at`).
 #[test]
 fn a_cambered_disc_rolls_as_far_as_its_speed_says() {
     let mut w = World::default();
@@ -215,7 +246,11 @@ fn a_cambered_disc_rolls_as_far_as_its_speed_says() {
     let height = r * camber.cos() + 0.1 * camber.sin() - 5e-5;
     let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::new(DVec3::new(0.0, height, 0.0), turn));
     desc.velocity = DVec3::X * 10.0;
-    desc.angular_velocity = turn * (DVec3::X * (10.0 / r));
+    // Rolling along +x on its rim below its centre: `ω × (−r y) = −v x`, so `ω = −(v / r) z`, its axis (local x)
+    // along +z.
+    desc.angular_velocity = turn * (DVec3::X * (-10.0 / r));
+    let slip = desc.velocity + desc.angular_velocity.cross(DVec3::Y * -r);
+    assert!(slip.length() < 0.1, "its rim starts sliding at {slip}");
     let disc = w.add_body(&desc).unwrap();
     let start = w.pose(disc).unwrap().position;
     let (mut integral, mut last, mut substeps) = (0.0, 10.0, 0);
@@ -229,5 +264,6 @@ fn a_cambered_disc_rolls_as_far_as_its_speed_says() {
     }
     let went = w.pose(disc).unwrap().position.x - start.x;
     assert!((went - integral).abs() < 1e-3, "went {went} m, its speed integrates to {integral} m");
+    assert!((last - 10.0).abs() < 1e-3, "its speed went from 10 to {last} m/s");
     assert_eq!(substeps, 1, "its steps were split");
 }

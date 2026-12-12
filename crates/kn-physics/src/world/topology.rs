@@ -145,6 +145,11 @@ impl World {
         let fp = pose.compose(&Pose::new(desc.anchor_parent, desc.frame_parent));
         let mut moved = self.trees.get_mut(child_tree).map(|t| core::mem::take(&mut t.links)).unwrap_or_default();
         let (cw, cv) = self.trees.get(child_tree).map_or((DVec3::ZERO, DVec3::ZERO), |t| (t.root_w, t.root_v));
+        // The emptied tree keeps its index and nothing else: left awake with its free root's motion, it was read as a
+        // body turning that fast, and the first step after a spinning wheel was hinged on split (round 14).
+        if let Some(t) = self.trees.get_mut(child_tree) {
+            kn_articulation::sleep(t);
+        }
         let target = match self.bodies.get(parent).map(|b| b.place) {
             Some(Place::Link { tree, link }) => Some((tree, link)),
             _ => None,

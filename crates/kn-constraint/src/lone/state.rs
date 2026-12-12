@@ -165,7 +165,12 @@ impl BodyMass {
         } else {
             DMat3::IDENTITY
         };
-        Swing { slide: dx - self.v_free.get() * h, turn: turn - DMat3::IDENTITY, spin: self.w_free.get() * h }
+        Swing {
+            slide: dx - self.v_free.get() * h,
+            turn: turn - DMat3::IDENTITY,
+            spin: self.w_free.get() * h,
+            turned: dth,
+        }
     }
 
     /// The displacement and turn over the substep with the velocities `v` and `w` at its end: the free motion's,
@@ -321,14 +326,26 @@ pub(crate) struct Swing {
     turn: DMat3,
     /// `h ω`.
     spin: DVec3,
+    /// `Δθ`, the free motion's turn as a rotation vector.
+    turned: DVec3,
 }
 
 impl Swing {
     /// A still body's: none.
-    pub(crate) const NONE: Self = Self { slide: DVec3::ZERO, turn: DMat3::ZERO, spin: DVec3::ZERO };
+    pub(crate) const NONE: Self =
+        Self { slide: DVec3::ZERO, turn: DMat3::ZERO, spin: DVec3::ZERO, turned: DVec3::ZERO };
 
     /// The drift of the point at offset `r`.
     pub(crate) fn at(&self, r: DVec3) -> DVec3 {
         self.slide + self.turn * r - self.spin.cross(r)
+    }
+
+    /// The drift of a round side's contact at offset `r`, its centre of curvature at offset `c`: the centre's drift,
+    /// and the turn's first-order part at the contact's lever from it, `(Δθ − h ω) × (r − c)`. The contact is no
+    /// material point: it stays where the normal through the centre meets the surface, so it does not swing round
+    /// with the body, and taken as one, a disc rolling at 10 m/s read `R (θ − sin θ)` a substep as slip and went
+    /// 10 mm short of its speed's integral in a second (round 14; the general solver's `round_slip` is the same).
+    pub(crate) fn round_at(&self, c: DVec3, r: DVec3) -> DVec3 {
+        self.at(c) + (self.turned - self.spin).cross(r - c)
     }
 }

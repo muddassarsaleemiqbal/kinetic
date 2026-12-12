@@ -247,13 +247,12 @@ impl Bundle {
                     (ras.get_mut(lane), rbs.get_mut(lane), s.get_mut(lane), d.get_mut(lane))
                 {
                     (*x, *y, *z) = (ra, rb, (pb.position + rb - pa.position - ra).dot(n));
-                    *e = sb.at(rb) - sa.at(ra);
-                    // A round side's contact moves along the normal with its centre of curvature, which no turn
-                    // swings: the normal part of its drift is the centre's.
-                    if p.round != [0.0; 2] {
-                        let (ca, cb) = (ra - n * p.round[0], rb + n * p.round[1]);
-                        *e += n * ((sb.at(cb) - sa.at(ca)).dot(n) - e.dot(n));
-                    }
+                    // A round side's contact moves with its centre of curvature, which no turn swings round the
+                    // contact (`Swing::round_at`); a flat side's is a material point.
+                    let drift = |s: Swing, r: DVec3, rho: f64, out: DVec3| {
+                        if rho == 0.0 { s.at(r) } else { s.round_at(r + out * rho, r) }
+                    };
+                    *e = drift(sb, rb, p.round[1], n) - drift(sa, ra, p.round[0], -n);
                 }
                 for (side, &rho) in o.iter_mut().zip(&p.round) {
                     if let Some(slot) = side.get_mut(lane) {
