@@ -128,6 +128,7 @@ impl World {
             since_detect: 0,
             escape_pending: false,
             pushes: Vec::new(),
+            loop_shares: None,
             deferred_breaks: Vec::new(),
             sleep_steps: 0,
             since_sleep: 0.0,

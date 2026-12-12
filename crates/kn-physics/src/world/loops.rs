@@ -45,12 +45,11 @@ impl World {
     /// nor by the joints' rates: the force once read `effort − damping · v` at the live rate, which the armature it
     /// set itself slows, so two runs that came to the same state by different paths could differ in it (the safety
     /// audit, R7).
-    fn loop_design_forces(&self) -> Vec<(f64, [TreePath; 2])> {
-        let shares = self.loop_weight_shares();
-        let drives = kn_articulation::drives(&self.joints);
+    fn loop_design_forces(&self, shares: &[f64]) -> Vec<(f64, [TreePath; 2])> {
+        let drives = kn_body::profile::phase("loops.drives", || kn_articulation::drives(&self.joints));
         self.joints
             .iter()
-            .zip(shares)
+            .zip(shares.iter().copied())
             .filter(|(j, _)| j.place == JointPlace::Loop)
             .map(|(j, share)| {
                 // A loop between links already one rigid body holds identically: it carries nothing and swings
@@ -153,8 +152,18 @@ impl World {
     /// (`kn-articulation`, `stiff.rs`). Never lowered, so the armature stays constant while the loops' geometry and
     /// forces hold. Run before each step's substeps: a load is held from its first.
     pub(super) fn raise_loop_design(&mut self) {
+        // The weight shares depend on the masses and joints alone, which change only with an edit (an added or removed
+        // part or joint, a new mass, a break, a merge): kept while the edits count stands, they cost scene A 0.034 ms
+        // a step found afresh.
+        if self.loop_shares.as_ref().is_none_or(|(edits, _)| *edits != self.edits) {
+            let shares = kn_body::profile::phase("loops.shares", || self.loop_weight_shares());
+            self.loop_shares = Some((self.edits, shares));
+        }
+        let shares = self.loop_shares.take().unwrap_or_default();
+        let forces = kn_body::profile::phase("loops.forces", || self.loop_design_forces(&shares.1));
+        self.loop_shares = Some(shares);
         let mut stiffness: BTreeMap<(usize, usize), f64> = BTreeMap::new();
-        for (force, paths) in self.loop_design_forces() {
+        for (force, paths) in forces {
             if !(force.is_finite() && force > 0.0) {
                 continue;
             }

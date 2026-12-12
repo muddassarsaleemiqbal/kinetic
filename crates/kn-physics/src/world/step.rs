@@ -89,7 +89,7 @@ impl World {
             self.planned = Some((asleep, self.edits));
         }
         phase("loops", || {
-            self.scene().clear_rigid_loops();
+            phase("loops.clear", || self.scene().clear_rigid_loops());
             self.raise_loop_design();
         });
         self.substeps_now = self.substeps_needed();

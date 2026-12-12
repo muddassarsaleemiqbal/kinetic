@@ -108,6 +108,8 @@ pub struct World {
     /// The forces applied for the coming step, as what they can do to their trees' motion over it: each tree, its
     /// pushed link's centre, and the most the forces change that link's velocity and its rate (`World::apply_force`).
     pub(crate) pushes: Vec<(usize, DVec3, f64, f64)>,
+    /// Each joint's loop weight share (`World::loop_weight_shares`) and the edits count it was found at.
+    pub(crate) loop_shares: Option<(u64, Vec<f64>)>,
     /// Members past ultimate that were free to break but over the step's cap, with their utilisation: they break
     /// in a later step (`breaks.rs`).
     pub(crate) deferred_breaks: Vec<(f64, usize)>,
