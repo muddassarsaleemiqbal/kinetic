@@ -38,6 +38,8 @@ pub(super) struct Coarse<const N: usize> {
     g: [[Wide; 3]; 3],
     /// The inverse of `Cᵀ C` (its modes left out made the identity): the points' least-squares fit by the modes.
     fit: [[Wide; 3]; 3],
+    /// The normal rows' block `K`, row-major, for the warp step's curvature.
+    k: [[Wide; N]; N],
     /// The pass's mass scale `m_s` and the summed inverse masses, for the step's curvature.
     ms: Wide,
     ims: Wide,
@@ -104,42 +106,36 @@ impl<const N: usize> Coarse<N> {
             let (d1, d2) = (part(&q.ra, 1) - c1, part(&q.ra, 2) - c2);
             *ci = [flag(m), Wide::select(m.and(keep1), d1, zero), Wide::select(m.and(keep2), d2, zero)];
         }
-        // The normal rows' block on the columns, `Cᵀ (m_s K + i_s D) C`: its `K` part from each column's summed
-        // impulse (`|Jᵀ C|²` in the bodies' inverse masses: the linear impulse and each side's moment of the column's
-        // loads), `D` from each row's own diagonal. A pass over the points, where `K`'s entries cost one over every
-        // pair of them, and a sum of squares where the entries cancel along a nearly free mode (finding 10's).
+        // The normal rows' block.
+        // `(m_s K + i_s D) C` a row at a time, then `Cᵀ` of it: `K`'s entries are found once each.
+        let mut kc = [[zero; 3]; N];
         let mut kd = [zero; N];
-        let (mut push, mut ma, mut mb) = ([zero; 3], [WVec::ZERO; 3], [WVec::ZERO; 3]);
-        let (mut sa, mut sb, mut own) = ([WVec::ZERO; 3], [WVec::ZERO; 3], [[zero; 3]; 3]);
-        for ((r, ci), kdi) in rows.iter().zip(&c).zip(kd.iter_mut()).take(used) {
-            let kii = ims + r.a.dot(&r.ia) + r.b.dot(&r.ib);
-            *kdi = kii;
-            let (av, bv) = (r.a.vector(), r.b.vector());
-            for (a, &ca) in ci.iter().enumerate() {
-                if let (Some(p), Some(x), Some(y), Some(u), Some(v)) =
-                    (push.get_mut(a), ma.get_mut(a), mb.get_mut(a), sa.get_mut(a), sb.get_mut(a))
-                {
-                    *p = *p + ca;
-                    *x = *x + av.scale(ca);
-                    *y = *y + bv.scale(ca);
-                    *u = *u + r.ia.scale(ca);
-                    *v = *v + r.ib.scale(ca);
-                }
-                if let Some(row) = own.get_mut(a) {
-                    for (slot, &cb) in row.iter_mut().zip(ci) {
-                        *slot = *slot + kii * ca * cb;
-                    }
+        let mut k = [[zero; N]; N];
+        for (i, ((ri, ki), (kci, kdi))) in
+            rows.iter().zip(k.iter_mut()).zip(kc.iter_mut().zip(kd.iter_mut())).enumerate().take(used)
+        {
+            for (j, ((rj, cj), kij_slot)) in rows.iter().zip(&c).zip(ki.iter_mut()).enumerate().take(used) {
+                let kij = ims + ri.a.dot(&rj.ia) + ri.b.dot(&rj.ib);
+                *kij_slot = kij;
+                let w = if i == j {
+                    *kdi = kij;
+                    (ms + is) * kij
+                } else {
+                    ms * kij
+                };
+                for (slot, &cja) in kci.iter_mut().zip(cj) {
+                    *slot = *slot + w * cja;
                 }
             }
         }
         let mut gk = [[zero; 3]; 3];
         for (a, row) in gk.iter_mut().enumerate() {
             for (b, slot) in row.iter_mut().enumerate() {
-                let at = |v: &[Wide; 3], i: usize| v.get(i).copied().unwrap_or(zero);
-                let atv = |v: &[WVec; 3], i: usize| v.get(i).copied().unwrap_or(WVec::ZERO);
-                let k = ims * at(&push, a) * at(&push, b) + atv(&ma, a).dot(atv(&sa, b)) + atv(&mb, a).dot(atv(&sb, b));
-                let d = own.get(a).and_then(|r| r.get(b)).copied().unwrap_or(zero);
-                *slot = ms * k + is * d;
+                let mut sum = zero;
+                for (ci, kci) in c.iter().zip(&kc).take(used) {
+                    sum = sum + ci.get(a).copied().unwrap_or(zero) * kci.get(b).copied().unwrap_or(zero);
+                }
+                *slot = sum;
             }
         }
         let fill = |g: &mut [[Wide; 3]; 3], k: usize, kept: Mask| {
@@ -166,7 +162,7 @@ impl<const N: usize> Coarse<N> {
         fill(&mut cc, 1, keep1);
         fill(&mut cc, 2, keep2);
         let (fit, _) = inverse(&cc);
-        Self { c, kd, g, fit, ms, ims, on }
+        Self { c, kd, g, fit, k, ms, ims, on }
     }
 
     /// The warp step, in the relaxing pass: along the directions of the normal rows' loads that the patch's modes cannot
@@ -188,10 +184,6 @@ impl<const N: usize> Coarse<N> {
         used: usize,
         (h, soft): (f64, Soft),
     ) {
-        // Two points have no load the modes cannot see (three in a line have one).
-        if used < 3 {
-            return;
-        }
         let zero = Wide::ZERO;
         let mut r = [zero; N];
         let mut b = [zero; 3];
@@ -216,16 +208,12 @@ impl<const N: usize> Coarse<N> {
             *di = Wide::select(c0.ne(zero), -(ri - (c0 * x0 + c1 * x1 + c2 * x2)), zero);
             slope = slope + *di * ri;
         }
-        // `dᵀ K d` from the impulse `d` sums to, as the coarse step's curvature is read.
-        let (mut push, mut ma, mut mb, mut sa, mut sb) = (zero, WVec::ZERO, WVec::ZERO, WVec::ZERO, WVec::ZERO);
-        for (n, &di) in normals.iter().zip(&d).take(used) {
-            push = push + di;
-            ma = ma + n.a.vector().scale(di);
-            mb = mb + n.b.vector().scale(di);
-            sa = sa + n.ia.scale(di);
-            sb = sb + n.ib.scale(di);
+        let mut curvature = zero;
+        for (ki, &di) in self.k.iter().zip(&d).take(used) {
+            for (&kij, &dj) in ki.iter().zip(&d).take(used) {
+                curvature = curvature + di * kij * dj;
+            }
         }
-        let curvature = self.ims * push * push + ma.dot(sa) + mb.dot(sb);
         let one = Wide::splat(1.0);
         let least = |a: Wide, b: Wide| Wide::select(a.gt(b), b, a);
         // Taken where the step lowers the energy and the line is bounded by a load reaching zero.
