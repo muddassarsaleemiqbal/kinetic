@@ -280,11 +280,11 @@ impl Scene<'_> {
                 let Some((s, m, _)) = lone.body(i) else { return ((None, false), true) };
                 let motion = m.composite.then(|| m.link_motion((s.v.get(), s.w.get()), h));
                 s.finish(m, t);
-                if let (Some((at, vb, a)), Some(l)) = (motion, t.links.first_mut()) {
+                if let (Some((vb, a)), Some(l)) = (motion, t.links.first_mut()) {
                     // A composite's welds' readout reads its link as the general solver leaves it, and each rider's
                     // contact impulses over the last substep: the packed constraints' (`rider_impulses`), added to
                     // what the general solver's rows recorded (the plan zeroed them, `plan_lone`).
-                    (l.dyn_.at, l.dyn_.vb, l.dyn_.a) = (at, vb, a);
+                    (l.dyn_.vb, l.dyn_.a) = (vb, a);
                     let first = pushed.partition_point(|&(tree, ..)| tree < ti);
                     for &(_, rider, impulse) in pushed.get(first..).unwrap_or(&[]).iter().take_while(|p| p.0 == ti) {
                         if let Some(r) = l.riders.get_mut(rider) {

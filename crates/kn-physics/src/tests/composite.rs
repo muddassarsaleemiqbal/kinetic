@@ -295,3 +295,65 @@ fn a_resting_composites_weld_reads_its_statics() {
     assert!((force / (m * g) - 1.0).abs() < 0.01, "the weld carries {force} N, the bar weighs {} N", m * g);
     assert!((moment / (m * g * 0.2) - 1.0).abs() < 0.01, "the weld's moment {moment} N m, statics {}", m * g * 0.2);
 }
+
+/// Two 0.1 m cubes of 1 kg welded face to face at the origin, in no gravity, spun at 24 rad/s about z through their
+/// common centre and carried at `boost` m/s along x; with `weak`, their weld's member is 0.1 mm square, so the
+/// centripetal pull breaks it on the first step. The world and the two cubes.
+fn spun_pair(composites: bool, boost: f64, weak: bool) -> (World, [BodyId; 2], JointId) {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    w.set_composites(composites);
+    let kg = Material { density: kn_units::KilogramsPerCubicMeter::new(1000.0), ..Material::STEEL };
+    let spin = DVec3::Z * 24.0;
+    let cube = |w: &mut World, x: f64| {
+        let mut d = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.1)), kg, Pose::at(DVec3::X * x));
+        d.velocity = DVec3::X * boost + spin.cross(DVec3::X * x);
+        d.angular_velocity = spin;
+        w.add_body(&d).unwrap()
+    };
+    let (a, b) = (cube(&mut w, -0.05), cube(&mut w, 0.05));
+    let side = if weak { 1e-4 } else { 0.04 };
+    let member = Member { section: Section::Rectangle { y: Meters::new(side), z: Meters::new(side) }, ..member() };
+    let d = joint_here(&w, JointKind::Fixed, a, b, DVec3::ZERO, DVec3::X).with_member(member);
+    let j = w.add_joint(a, b, &d).unwrap();
+    (w, [a, b], j)
+}
+
+/// The round 16 review, findings 1 and 3: a welded pair moving as one rigid body keeps its momentum `2 kg × boost`
+/// along x and its kinetic energy (`½ M v² + ½ I ω²`, `I = 2 (m a²/6 + m 0.05²)`), each cube's velocity reads its
+/// own centre's, and its weld pulls each cube round with `m ω² r` (28.8 N) whatever its speed of travel: a rigid
+/// motion's loads do not depend on the frame they are seen from. Broken by that pull, the two pieces keep the
+/// pair's momentum. The packed path published the end velocity about the substep's start centre: each cube read
+/// 1.2 m/s across, and the weld 28.8 N more per 12 m/s of travel. Tolerances: loads and energy 1e-9 relative;
+/// momentum 1e-7 kg m/s over 24 steps (measured: the packed path 7e-16; the tree of two links 9.7e-9, the same with
+/// or without the boost, Runge-Kutta's error on a turn of 0.1 rad a step).
+#[test]
+fn a_welded_pair_keeps_its_momentum_and_loads_in_any_frame() {
+    for composites in [true, false] {
+        let (omega, r, m) = (24.0, 0.05, 1.0);
+        let pull = m * omega * omega * r;
+        let mut loads = Vec::new();
+        for boost in [0.0, 12.0] {
+            let (mut w, cubes, weld) = spun_pair(composites, boost, false);
+            let energy = 0.5 * 2.0 * boost * boost + 0.5 * 2.0 * (m * 0.01 / 6.0 + m * r * r) * omega * omega;
+            for step in 0..24 {
+                w.step();
+                let momentum: DVec3 = cubes.iter().map(|&c| w.velocity(c).unwrap().0 * m).sum();
+                let off = (momentum - DVec3::X * 2.0 * boost).length();
+                assert!(off < 1e-7, "composites {composites}, {boost} m/s, step {step}: {momentum}");
+                let e = w.kinetic_energy().value();
+                assert!((e / energy - 1.0).abs() < 1e-9, "composites {composites}, {boost} m/s: {e} J, not {energy}");
+            }
+            let load = w.joint_load(weld).unwrap();
+            assert!((load.force.length() / pull - 1.0).abs() < 1e-6, "composites {composites}: {load:?}, not {pull} N");
+            loads.push(load.force);
+        }
+        let apart = (loads[0] - loads[1]).length();
+        assert!(apart < 1e-9 * pull, "composites {composites}: the weld reads {:?} and {:?}", loads[0], loads[1]);
+        let (mut w, cubes, weld) = spun_pair(composites, 12.0, true);
+        w.step();
+        w.step();
+        assert!(w.is_broken(weld), "composites {composites}: the weak weld held");
+        let momentum: DVec3 = cubes.iter().map(|&c| w.velocity(c).unwrap().0 * m).sum();
+        assert!((momentum - DVec3::X * 24.0).length() < 1e-9 * 24.0, "composites {composites}: broken, {momentum}");
+    }
+}

@@ -204,15 +204,18 @@ impl BodyMass {
     }
 
     /// What a composite's welds' readout reads of its link over the last substep of length `h` (`kn-articulation`,
-    /// `Rider::weld_forces`), as the general solver leaves it: the reference point, the substep's start centre of mass;
-    /// the spatial velocity the bias forces are found at, the start's; and the spatial acceleration, `(ω̇, v̇ − ω × v)`
-    /// at that fixed point from the substep's change in the centre's velocity and the turn rate (Featherstone, *Rigid
-    /// Body Dynamics Algorithms*, 2008, section 2.11). `end` are the velocities the substep ended with.
-    pub(crate) fn link_motion(&self, (v_end, w_end): (DVec3, DVec3), h: f64) -> (DVec3, Sv, Sv) {
+    /// `Rider::weld_forces`), as the general solver leaves it, all at the substep's end, where the link's pose, its
+    /// reference point (its centre of mass) and its velocity are published: the spatial velocity the bias forces are
+    /// found at, `end`'s; and the spatial acceleration, `(ω̇, v̇ − ω × v)` at the point fixed in space where the centre
+    /// is, from the substep's change in the centre's velocity and the turn rate (Featherstone, *Rigid Body Dynamics
+    /// Algorithms*, 2008, section 2.11). Read about the start's centre with the end's pose, the riders' places were
+    /// off by the centre's travel `h v`, so a pair spinning at 24 rad/s and carried at 12 m/s read 1.2 m/s across
+    /// and 28.8 N more on its weld than at rest (the round 16 review, findings 1 and 3).
+    pub(crate) fn link_motion(&self, (v_end, w_end): (DVec3, DVec3), h: f64) -> (Sv, Sv) {
         let (v, w) = (self.v_start.get(), self.w_start.get());
         let rate = if h > 0.0 { 1.0 / h } else { 0.0 };
-        let a = Sv::new((w_end - w) * rate, (v_end - v) * rate - w.cross(v));
-        (self.start_position.get(), Sv::new(w, v), a)
+        let a = Sv::new((w_end - w) * rate, (v_end - v) * rate - w_end.cross(v_end));
+        (Sv::new(w_end, v_end), a)
     }
 
     /// Integrates the free motion over `h` from where the last substep left the body (`state`), and starts the
