@@ -49,6 +49,8 @@ kn-lab-physics game 32
 kn-lab-networks game 32
 kn-lab-stress game 32
 
+kn-platform-mac app 38
+kn-loadbench app 39
 kinetic app 40
 
 kn-play tool 40

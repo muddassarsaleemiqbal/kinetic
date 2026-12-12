@@ -3616,6 +3616,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-loadbench"
+version = "0.1.0"
+dependencies = [
+ "kn-platform-mac",
+ "kn-stress",
+ "rayon",
+]
+
+[[package]]
 name = "kn-math"
 version = "0.1.0"
 dependencies = [
@@ -3712,6 +3721,10 @@ dependencies = [
  "kn-units",
  "rayon",
 ]
+
+[[package]]
+name = "kn-platform-mac"
+version = "0.1.0"
 
 [[package]]
 name = "kn-play"
