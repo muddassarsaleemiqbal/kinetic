@@ -107,3 +107,36 @@ fn a_round_side_on_a_slope_holds() {
     assert!(crept < 1e-3, "it crept {crept} m in 10 s");
     assert_eq!(w.faults(), 0);
 }
+
+/// A lone 0.5 m steel box sliding at 4 m/s on level steel ground along the diagonal of its contact's friction axes
+/// (`tangents` of +y: −z and −x) slows at `μ g`, friction being a force of at most `μ N` in any direction. The packed
+/// solver clamps each axis to `μ N` alone, and on the diagonal the box slows at `√2 μ g` (#79). Its speed after
+/// 0.25 s within 1 % of `v₀ − μ g t`.
+///
+/// Fails today: 8.37 m/s² against 5.88. The disk (each row in turn, the pair scaled back onto it) passes it, but a lone
+/// box on a 20° slope at 74 % of its friction then settled 1.26 mm before sleeping, against 0.29 with the clamps (and
+/// the slope test's 1 mm): the sequential corner solve leaves one corner exactly at its own `μ N`. A manifold's friction
+/// solved as one patch is the fix; recorded in decisions §29.
+#[test]
+#[ignore = "#79: the packed solver's friction is clamped per axis"]
+fn a_box_sliding_on_a_diagonal_slows_at_mu_g() {
+    let mut w = World::default();
+    let ground = Shape::cuboid(DVec3::new(100.0, 1.0, 100.0));
+    w.add_body(&BodyDesc::fixed(ground, Material::STEEL, Pose::at(DVec3::Y * -0.5))).unwrap();
+    let mut d = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.5)), Material::STEEL, Pose::at(DVec3::Y * 0.2499));
+    let along = DVec3::new(1.0, 0.0, 1.0).normalize();
+    d.velocity = along * 4.0;
+    let boxed = w.add_body(&d).unwrap();
+    // Settled on its face for a few steps before the slide is timed.
+    for _ in 0..12 {
+        w.step();
+    }
+    let (v0, h) = (w.velocity(boxed).unwrap().0.dot(along), w.settings().step.value());
+    for _ in 0..60 {
+        w.step();
+    }
+    let v = w.velocity(boxed).unwrap().0.dot(along);
+    let mu = Material::STEEL.friction;
+    let expected = v0 - mu * w.settings().g().value() * 60.0 * h;
+    assert!((v / expected - 1.0).abs() < 0.01, "slid from {v0} to {v} m/s, expected {expected}");
+}
