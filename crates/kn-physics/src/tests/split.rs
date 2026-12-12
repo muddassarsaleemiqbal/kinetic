@@ -144,21 +144,36 @@ fn a_rotor_on_a_ball_at_its_centre_keeps_its_own_spin() {
     }
 }
 
-/// The review's finding 3: two 1 kg spheres hinged at their midpoint while one moves at 1 m/s and the other is at
-/// rest. Joining them is an inelastic impact through the hinge: it keeps their linear momentum and their angular
+/// The review's finding 3: two 1 kg spheres hinged at their midpoint while one (the joint's child) moves at 1 m/s and
+/// the other is at rest. Joining them is an inelastic impact through the hinge: it keeps their linear momentum and their angular
 /// momentum about any point and cannot raise their energy. The graft gave both the first's velocity (the momentum
 /// doubled) and the first step then spun them up from link velocities it had discarded.
+///
+/// The round 20 review, finding 8: the join admits frames up to 1 mm apart and puts the child where the joint says,
+/// so it is run again with the moving sphere 0.9 mm off along the line between them: the angular momentum about the
+/// origin then moves by at most `d × p` of the moving sphere at the join (3.7e-3 of 2.06), and by nothing after; the
+/// linear momentum and the energy bound hold as before. (Carried to the moved centre as a spin, the moment was kept
+/// but the energy rose 2.1e-4 of itself.)
 #[test]
 fn joining_two_moving_bodies_keeps_their_momentum() {
+    joining_keeps_momentum(0.0);
+    joining_keeps_momentum(0.9e-3);
+}
+
+/// [`joining_two_moving_bodies_keeps_their_momentum`] with the moving sphere, the child, `off` m further from the
+/// hinge.
+fn joining_keeps_momentum(off: f64) {
     let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
-    let a = sphere(&mut w, DVec3::NEG_X * 0.5, DVec3::Y, DVec3::ZERO);
-    let b = sphere(&mut w, DVec3::X * 0.5, DVec3::ZERO, DVec3::ZERO);
+    let a = sphere(&mut w, DVec3::NEG_X * 0.5, DVec3::ZERO, DVec3::ZERO);
+    let b = sphere(&mut w, DVec3::X * (0.5 + off), DVec3::Y, DVec3::ZERO);
     let m = sphere_mass();
     let p0 = DVec3::Y * m;
-    // About the world origin: the first's `x × m v`.
-    let l0 = (DVec3::NEG_X * 0.5).cross(DVec3::Y * m);
+    // About the world origin: the moving one's `x × m v`.
+    let l0 = (DVec3::X * (0.5 + off)).cross(DVec3::Y * m);
     let e0 = 0.5 * m;
-    let hinge = joint_here(&w, JointKind::Hinge { limits: None }, a, b, DVec3::ZERO, DVec3::Z);
+    let mut hinge = joint_here(&w, JointKind::Hinge { limits: None }, a, b, DVec3::ZERO, DVec3::Z);
+    // The moving sphere's frame where it would be at 0.5 m: `off` from where it stands, so the join moves it.
+    hinge.anchor_child = DVec3::NEG_X * 0.5;
     w.add_joint(a, b, &hinge).unwrap();
     let read = |w: &World| {
         let (i, mut p, mut l, mut e) = (sphere_inertia(), DVec3::ZERO, DVec3::ZERO, 0.0);
@@ -172,10 +187,11 @@ fn joining_two_moving_bodies_keeps_their_momentum() {
     };
     for when in ["joined", "step 0", "step 1"] {
         let (p, l, e) = read(&w);
-        assert!((p - p0).length() <= 1e-12 * m, "{when}: linear momentum {p:?}, was {p0:?}");
+        assert!((p - p0).length() <= 1e-12 * m, "{when}, {off} m off: linear momentum {p:?}, was {p0:?}");
         // The bodies move on by `v h`, which carries `x × m v` with them exactly (`v × m v = 0`).
-        assert!((l - l0).length() <= 1e-12 * m, "{when}: angular momentum {l:?}, was {l0:?}");
-        assert!(e <= e0 * (1.0 + 1e-12), "{when}: energy {e}, was {e0}");
+        let snap = off * m * (1.0 + 1e-9);
+        assert!((l - l0).length() <= 1e-12 * m + snap, "{when}, {off} m off: angular momentum {l:?}, was {l0:?}");
+        assert!(e <= e0 * (1.0 + 1e-12), "{when}, {off} m off: energy {e}, was {e0}");
         w.step();
     }
 }

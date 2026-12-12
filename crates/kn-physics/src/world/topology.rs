@@ -206,8 +206,11 @@ impl World {
         };
         self.reindex(tree);
         // Joining is an impact through the new joint: the joined tree takes the motion its joints allow closest to
-        // the links' momenta, which keeps their linear and angular momentum where nothing outside holds it and
-        // cannot raise their energy. Its joint's rate from the two bodies' relative velocity alone kept the child's
+        // the links' momenta, which keeps their linear momentum where nothing outside holds it and cannot raise their
+        // energy, and keeps their angular momentum about every point when the frames meet exactly. The child stands
+        // where the joint puts it, up to 1 mm from where its momentum was read (`frames_meet`), which moves the
+        // angular momentum by up to `d × p`; carried to the moved centre as a spin, it raised the energy (the round
+        // 20 review, finding 8; decisions §37). Its joint's rate from the two bodies' relative velocity alone kept the child's
         // motion along the joint and dropped the rest, and the first step's momentum was read from velocities the
         // join had discarded: two spheres hinged while one moved at 1 m/s went on with twice its momentum.
         if let Some(t) = self.trees.get_mut(tree) {

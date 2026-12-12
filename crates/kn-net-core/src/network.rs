@@ -26,9 +26,12 @@ pub struct Settings {
     /// (`network/latency.rs`). On by default; off, every part is solved every step.
     pub latency: bool,
     /// Whether each part about to be skipped as latent has its residual evaluated again at its potentials, its
-    /// elements as they now stand, and compared with its last solve's bit for bit: an element whose
-    /// [`crate::Element::steady`] or [`crate::Element::stamp_key`] is untrue changes it. Such a part is counted
-    /// ([`Network::latency_misses`]) and solved after all. On in debug builds, where the tests run; it costs an
+    /// elements as they now stand, every node's, and compared with the one found so when it was marked ready, bit for
+    /// bit: an element whose [`crate::Element::stamp_key`] is untrue, or a change the latency's watch did not see,
+    /// changes it. Such a part is counted ([`Network::latency_misses`]) and solved after all. An element whose
+    /// [`crate::Element::steady`] is untrue it cannot see (its commit is skipped exactly when its part is, so its
+    /// residual does not change): the gates compare every element's committed state with latency and without for that
+    /// (`kn-stress`, `gate.rs`; the round 20 review, finding 3). On in debug builds, where the tests run; it costs an
     /// evaluation of every element a skipped part holds.
     pub check: bool,
 }
@@ -295,7 +298,7 @@ impl<S: Scalar> Network<S> {
     }
 
     /// Parts the latency check found changed when they were to be skipped, since the network was made: zero unless
-    /// an element's [`crate::Element::steady`] or [`crate::Element::stamp_key`] is untrue ([`Settings::check`]).
+    /// an element's [`crate::Element::stamp_key`] is untrue or a change goes unwatched ([`Settings::check`]).
     #[must_use]
     pub fn latency_misses(&self) -> u64 {
         self.misses
