@@ -326,10 +326,38 @@ $\chi = \arctan(\mu / (\lambda_0 - \lambda_c))$ and mass-flow parameters $V_T = 
 $V_m = \frac{\mu^2 + (2\lambda_0 - \lambda_c)(\lambda_0 - \lambda_c)}{V_T}$:
 
 ```text
-        ┌  1/2                  0                (15π/64) tan(χ/2) ┐
-L(χ) =  │  0         4/(1 + cos χ)              0                  │
-        └ (15π/64)tan(χ/2)     0          4 cos χ / (1 + cos χ)    ┘
+        ┌  1/2                    0                −(15π/64) tan(χ/2) ┐
+L(χ) =  │  0           4/(1 + cos χ)               0                  │
+        └ +(15π/64) tan(χ/2)     0            4 cos χ / (1 + cos χ)   ┘
 ```
+
+**The off-diagonals are antisymmetric in this convention** (a sign check of this section, `docs/decisions.md` §38).
+The original Pitt–Peters form is written for the
+forcing $[C_T, +C_L, +C_M]^T$, with negative $M_{22}, M_{33}$ and $L_{22}, L_{33}$ and symmetric off-diagonals
+$L_{13} = L_{31} = +\frac{15\pi}{64}\tan\frac{\chi}{2}$ (Gaonkar & Peters 1986, eqs. 9a–9b, reproducing Pitt & Peters
+1981 Table 1; Chen 1990, eq. 13b). This document's positive-$\mathbf{M}$ form, forcing $[C_T, -C_L, -C_M]^T$, is that
+system multiplied on the left by $\mathbf{S} = \text{diag}(1, -1, -1)$, which takes $\mathbf{L}^{-1} \to \mathbf{S}
+\mathbf{L}^{-1}$, so $\mathbf{L} \to \mathbf{L} \mathbf{S}$: columns 2 and 3 negated, $L_{13} = -\frac{15\pi}{64}
+\tan\frac{\chi}{2}$ and $L_{31} = +\frac{15\pi}{64}\tan\frac{\chi}{2}$ (Gaonkar & Peters 1986, p. 189, note the two
+conventions). With both off-diagonals positive and the diagonal positive, the $1$–$3$ block's determinant
+$\frac{2\cos\chi}{1 + \cos\chi} - \bigl(\frac{15\pi}{64}\tan\frac{\chi}{2}\bigr)^2$ reaches zero at $\chi = 77.7°$, which
+forward flight crosses ($\mu = 0.20$, $\lambda = 0.04$: $\chi = 78.7°$); the antisymmetric form's is the sum of the two
+terms, never below 0.54.
+
+The ODE uses $\mathbf{L}_{nl}^{-1} = \mathbf{V}\,\mathbf{L}(\chi)^{-1}$ (the inverse of $\mathbf{L}(\chi)\,\mathbf{V}^{-1}$;
+not $\mathbf{L}(\chi)^{-1}\mathbf{V}$, which differs when $V_T \ne V_m$). With $X = \tan\frac{\chi}{2}$,
+$a = \frac{15\pi}{64} X$ and $\Delta = 1 - \bigl(1 - (\frac{15\pi}{64})^2\bigr) X^2 \in [0.542, 1]$ for
+$\chi \in [0, \frac{\pi}{2}]$, the inverse is exact in closed form:
+
+```text
+           ┌ 2 (1 − X²)/Δ        0          +a/Δ  ┐
+L(χ)⁻¹ =  │      0         1/(2 (1 + X²))     0    │
+           └   −a/Δ              0          1/(2Δ) ┘
+```
+
+Sources: D. H. Gaonkar and D. A. Peters, "A Review of Dynamic Inflow and Its Effect on Experimental Correlations",
+NASA (NTRS 19860005823), 1986; R. T. N. Chen, "A Survey of Nonuniform Inflow Models for Rotorcraft Flight Dynamics
+and Control Applications", NASA TM-102219, 1989 (*Vertica* 14(2), 1990).
 
 ### 4.4 Blade flapping, gyroscopic precession and mast bumping
 
