@@ -27,6 +27,8 @@ mod welded;
 pub use api::{BodyDesc, BodyKind, CouplingDesc};
 pub use edit::BodyLoad;
 pub use pool::wide;
+#[cfg(test)]
+pub(crate) use readout::BREAKS_A_STEP;
 pub use ropes::RopeDesc;
 pub use state::{BodyId, CouplingId, JointError, JointId, RopeId, World};
 pub use topology::TeleportError;

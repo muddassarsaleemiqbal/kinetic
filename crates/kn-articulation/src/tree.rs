@@ -373,6 +373,31 @@ impl Tree {
         leaf
     }
 
+    /// The lowest link on both `a`'s and `b`'s paths to the root, if they share one.
+    #[must_use]
+    pub fn common_ancestor(&self, a: usize, b: usize) -> Option<usize> {
+        let mut on_a = vec![false; self.links.len()];
+        let mut at = a;
+        for _ in 0..=self.links.len() {
+            *on_a.get_mut(at)? = true;
+            match self.links.get(at).map(|l| l.parent) {
+                Some(Parent::Link(p)) => at = p,
+                _ => break,
+            }
+        }
+        let mut at = b;
+        for _ in 0..=self.links.len() {
+            if on_a.get(at).copied()? {
+                return Some(at);
+            }
+            match self.links.get(at).map(|l| l.parent) {
+                Some(Parent::Link(p)) => at = p,
+                _ => return None,
+            }
+        }
+        None
+    }
+
     /// Whether link `a` is link `b` or on its path to the root.
     #[must_use]
     pub fn above(&self, a: usize, b: usize) -> bool {
