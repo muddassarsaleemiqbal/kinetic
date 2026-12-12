@@ -37,8 +37,25 @@ pub(super) struct Coarse<const N: usize> {
     /// `Cᵀ K C` (its modes left out made the identity) and its inverse, row-major.
     gk: [[Wide; 3]; 3],
     g: [[Wide; 3]; 3],
+    /// The inverse of `Cᵀ C` (its modes left out made the identity): the points' least-squares fit by the modes.
+    fit: [[Wide; 3]; 3],
+    /// The normal rows' block `K`, row-major, for the warp step's curvature.
+    k: [[Wide; N]; N],
     /// Lanes whose coarse step is taken: a present, moving patch.
     on: Mask,
+}
+
+/// The inverse of a symmetric 3 × 3 `m` (row-major) and whether it is positive definite, lane by lane.
+#[inline(always)]
+fn inverse(m: &[[Wide; 3]; 3]) -> ([[Wide; 3]; 3], Mask) {
+    let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
+    let [[a, b, cc], [_, d, e], [_, _, f]] = *m;
+    let (x11, x12, x13) = (d * f - e * e, cc * e - b * f, b * e - d * cc);
+    let (x22, x23, x33) = (a * f - cc * cc, b * cc - a * e, a * d - b * b);
+    let det = a * x11 + b * x12 + cc * x13;
+    let ok = det.gt(zero);
+    let inv = Wide::select(ok, one.over(det), zero);
+    ([[x11 * inv, x12 * inv, x13 * inv], [x12 * inv, x22 * inv, x23 * inv], [x13 * inv, x23 * inv, x33 * inv]], ok)
 }
 
 impl<const N: usize> Coarse<N> {
@@ -91,9 +108,13 @@ impl<const N: usize> Coarse<N> {
         // `(m_s K + i_s D) C` a row at a time, then `Cᵀ` of it: `K`'s entries are found once each.
         let mut kc = [[zero; 3]; N];
         let mut kd = [zero; N];
-        for (i, (ri, (kci, kdi))) in rows.iter().zip(kc.iter_mut().zip(kd.iter_mut())).enumerate().take(used) {
-            for (j, (rj, cj)) in rows.iter().zip(&c).enumerate().take(used) {
+        let mut k = [[zero; N]; N];
+        for (i, ((ri, ki), (kci, kdi))) in
+            rows.iter().zip(k.iter_mut()).zip(kc.iter_mut().zip(kd.iter_mut())).enumerate().take(used)
+        {
+            for (j, ((rj, cj), kij_slot)) in rows.iter().zip(&c).zip(ki.iter_mut()).enumerate().take(used) {
                 let kij = ims + ri.a.dot(&rj.ia) + ri.b.dot(&rj.ib);
+                *kij_slot = kij;
                 let w = if i == j {
                     *kdi = kij;
                     (ms + is) * kij
@@ -132,22 +153,94 @@ impl<const N: usize> Coarse<N> {
         };
         fill(&mut gk, 1, keep1);
         fill(&mut gk, 2, keep2);
-        let [[a, b, cc], [_, d, e], [_, _, f]] = gk;
-        let (x11, x12, x13) = (d * f - e * e, cc * e - b * f, b * e - d * cc);
-        let (x22, x23, x33) = (a * f - cc * cc, b * cc - a * e, a * d - b * b);
-        let det = a * x11 + b * x12 + cc * x13;
-        let on = count.gt(zero).and(det.gt(zero));
-        let inv = Wide::select(on, one.over(det), zero);
-        let g =
-            [[x11 * inv, x12 * inv, x13 * inv], [x12 * inv, x22 * inv, x23 * inv], [x13 * inv, x23 * inv, x33 * inv]];
-        Self { c, kd, gk, g, on }
+        let (g, positive) = inverse(&gk);
+        let on = count.gt(zero).and(positive);
+        // `Cᵀ C`: the columns are centred, so the push's is apart from the tilts'.
+        let mut cc = [[count, zero, zero], [zero, s11, s12], [zero, s12, s22]];
+        fill(&mut cc, 1, keep1);
+        fill(&mut cc, 2, keep2);
+        let (fit, _) = inverse(&cc);
+        Self { c, kd, gk, g, fit, k, on }
+    }
+
+    /// The warp step, in the relaxing pass: along the directions of the normal rows' loads that the patch's modes cannot
+    /// see. Over a flat patch of more than three points (a face's four corners) `K` has a null space: loads that
+    /// shift between the points with no net force or moment, so no velocity changes. Where the rows' targets differ
+    /// along it (four corners' gaps not in one plane), no loads meet them all and the answer has a point at zero
+    /// load; the sweeps moved the loads towards it some 0.0007 N s a sweep, all 32 of the relaxing pass's sweeps, and
+    /// the coarse step could not, its space being the modes. Along `d = −(r − C x)`, the residuals `r` (the rows'
+    /// velocities past their targets) less their least-squares fit by the modes (`x = (Cᵀ C)⁻¹ Cᵀ r`), the energy's
+    /// slope is `−|r − C x|²` and its curvature `dᵀ K d` (zero in exact arithmetic for one normal), so the step goes
+    /// to the energy's minimiser on the line or to the first load to reach zero, whichever is nearer: monotone, as the
+    /// coarse step is (Kornhuber, *Numer. Math.* 69, 1994).
+    #[inline(always)]
+    pub(super) fn warp(
+        &self,
+        e: &mut Ends,
+        (points, normals): (&mut [Point; N], &[Row; N]),
+        separations: &[Wide; N],
+        used: usize,
+        (h, soft): (f64, Soft),
+    ) {
+        let zero = Wide::ZERO;
+        let mut r = [zero; N];
+        let mut b = [zero; 3];
+        for ((n, &s), (ri, ci)) in normals.iter().zip(separations).zip(r.iter_mut().zip(&self.c)).take(used) {
+            let (bias_v, _, _) = speculative(s, h, false, soft);
+            let [c0, ..] = *ci;
+            *ri = Wide::select(c0.ne(zero), e.row_velocity(n) + bias_v, zero);
+            for (slot, &cia) in b.iter_mut().zip(ci) {
+                *slot = *slot + cia * *ri;
+            }
+        }
+        let [b0, b1, b2] = b;
+        let x: [Wide; 3] = core::array::from_fn(|a| {
+            let [f0, f1, f2] = self.fit.get(a).copied().unwrap_or([zero; 3]);
+            f0 * b0 + f1 * b1 + f2 * b2
+        });
+        let [x0, x1, x2] = x;
+        let mut d = [zero; N];
+        let mut slope = zero;
+        for ((di, &ri), ci) in d.iter_mut().zip(&r).zip(&self.c).take(used) {
+            let [c0, c1, c2] = *ci;
+            *di = Wide::select(c0.ne(zero), -(ri - (c0 * x0 + c1 * x1 + c2 * x2)), zero);
+            slope = slope + *di * ri;
+        }
+        let mut curvature = zero;
+        for (ki, &di) in self.k.iter().zip(&d).take(used) {
+            for (&kij, &dj) in ki.iter().zip(&d).take(used) {
+                curvature = curvature + di * kij * dj;
+            }
+        }
+        let one = Wide::splat(1.0);
+        let least = |a: Wide, b: Wide| Wide::select(a.gt(b), b, a);
+        // Taken where the step lowers the energy and the line is bounded by a load reaching zero.
+        let descends = self.on.and(zero.gt(slope));
+        let mut alpha = Wide::select(
+            curvature.gt(zero),
+            (-slope).over(Wide::select(curvature.gt(zero), curvature, one)),
+            Wide::splat(f64::INFINITY),
+        );
+        let mut bounded = Mask::default();
+        for (q, &di) in points.iter().zip(&d).take(used) {
+            let pulls = zero.gt(di);
+            bounded = bounded.or(pulls);
+            alpha = least(alpha, Wide::select(pulls, q.lambda[0].max(zero).over(Wide::select(pulls, -di, one)), alpha));
+        }
+        let take = descends.and(bounded.or(curvature.gt(zero)));
+        let alpha = Wide::select(take, alpha, zero);
+        for ((q, n), &di) in points.iter_mut().zip(normals).zip(&d).take(used) {
+            let new = (q.lambda[0] + alpha * di).max(zero);
+            e.push(n, new - q.lambda[0]);
+            q.lambda[0] = new;
+        }
     }
 
     /// Takes the coarse step on the bundle's normal rows (`normals`, at the points' separations `separations`), for a
     /// substep `h`, in the biased pass or the relaxing one (`bias`), with the drift folded in by `fold`, the contacts'
     /// softness `soft` and the pass's impulse scale `is`.
-    /// A lane with a point across a gap takes none: the step makes every point an equality, and a point across a gap
-    /// is an inequality (it may close the gap, no more); the sweep after takes it.
+    /// In the biased pass a lane with a point across a gap takes none: that point is rigid where the others push
+    /// softly, and the space is built for one mode; the sweep after takes it.
     #[inline(always)]
     pub(super) fn apply(
         &self,
@@ -172,7 +265,10 @@ impl<const N: usize> Coarse<N> {
             *li = q.lambda[0];
             gaps = gaps.or(live.and(s.gt(Wide::ZERO)));
         }
-        let stepped = self.step(&lambda, &residual, is, gaps.not(), used);
+        // In the relaxing pass every row is rigid, a gap's only shifting its target speed, and the space holds the
+        // active rows alone (`solve.rs`), so a lane with a gap takes the step there too.
+        let one_mode = if bias { gaps.not() } else { Mask::default().not() };
+        let stepped = self.step(&lambda, &residual, is, one_mode, used);
         for ((q, r), (&new, &old)) in points.iter_mut().zip(normals).zip(stepped.iter().zip(&lambda)).take(used) {
             e.push(r, new - old);
             q.lambda[0] = new;
@@ -185,14 +281,7 @@ impl<const N: usize> Coarse<N> {
     /// rigidly, some pushing softly) takes none. Returns each point's new impulse: the step is shortened so that no
     /// impulse goes below zero (a point the full step would pull is left to the sweep).
     #[inline(always)]
-    fn step(
-        &self,
-        lambda: &[Wide; N],
-        residual: &[Wide; N],
-        is: Wide,
-        one_mode: Mask,
-        used: usize,
-    ) -> [Wide; N] {
+    fn step(&self, lambda: &[Wide; N], residual: &[Wide; N], is: Wide, one_mode: Mask, used: usize) -> [Wide; N] {
         let zero = Wide::ZERO;
         // Cᵀ (r + i_s D λ).
         let mut rhs = [zero; 3];

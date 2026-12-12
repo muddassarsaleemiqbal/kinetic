@@ -217,7 +217,13 @@ impl Bundle {
     }
 
     /// [`Bundle::solve`], compiled with and without the bias, for constraints of up to `N` points.
-    fn pass<const BIAS: bool, const N: usize>(&mut self, state: &[BodyState], h: f64, sweeps: usize, soft: Soft) -> u64 {
+    fn pass<const BIAS: bool, const N: usize>(
+        &mut self,
+        state: &[BodyState],
+        h: f64,
+        sweeps: usize,
+        soft: Soft,
+    ) -> u64 {
         let frame = self.frame();
         let used = self.used();
         let has: [Mask; N] = core::array::from_fn(|k| self.has(k));
@@ -257,7 +263,14 @@ impl Bundle {
         // Every sweep of either pass starts with the coarse step on the patch's rigid modes (`coarse.rs`), monotone so
         // that it never raises the energy (#85; the round 15 review, finding 1). Left out of the relaxing pass, a
         // narrow wheel leaned past its test again and scene H's pile took 1.18 ms a step against 1.02 (decisions §32).
-        let coarse = Coarse::new((points, &normals), &has, used, (e.ims, ms, is));
+        // In the relaxing pass the coarse space holds the active rows alone, those pushing or closing, and is built
+        // again when they change: a row at its bound (no push, its point parting) kept in it blocks the monotone step
+        // at once, and the sweeps alone then moved the loads of a face's four points along their one dependent
+        // direction 0.003 N s a sweep, for some 28 sweeps, until one reached zero (the truncated monotone correction:
+        // Kornhuber, *Numer. Math.* 69, 1994, section 3).
+        let mut active =
+            if BIAS { has } else { active_rows(&e, (points, &normals), (&has, &separations), used, (h, soft)) };
+        let mut coarse = Coarse::new((points, &normals), &active, used, (e.ims, ms, is));
         let tangents = patch::point_rows(&e, points, &inv_inertia, used);
         // Lanes whose constraint has settled (or has none): each keeps the sweep that settled it while its bundle's
         // other lanes go on, so no constraint's result depends on its lane or its neighbours.
@@ -269,7 +282,17 @@ impl Bundle {
             for (k, q) in kept.iter_mut().zip(points.iter()).take(used) {
                 *k = q.lambda;
             }
-            coarse.apply(&mut e, (points, &normals), (&has, &separations), used, (h, BIAS, fold, soft, is));
+            if !BIAS {
+                let now = active_rows(&e, (points, &normals), (&has, &separations), used, (h, soft));
+                if now.iter().zip(&active).take(used).any(|(&a, &b)| a.and(b.not()).or(b.and(a.not())).any()) {
+                    active = now;
+                    coarse = Coarse::new((points, &normals), &active, used, (e.ims, ms, is));
+                }
+            }
+            coarse.apply(&mut e, (points, &normals), (&active, &separations), used, (h, BIAS, fold, soft, is));
+            if !BIAS {
+                coarse.warp(&mut e, (points, &normals), &separations, used, (h, soft));
+            }
             for (((q, &on), &s), r) in points.iter_mut().zip(&has).zip(&separations).zip(&normals).take(used) {
                 let live = on.and(q.mass[0].ne(Wide::ZERO));
                 if !live.any() {
@@ -290,7 +313,16 @@ impl Bundle {
             if BIAS {
                 break;
             }
-            let residual = e.moved(&before, (&normals, &tangents), &has, used);
+            // The sweep's net change of the points' velocities, and each normal row's own projected residual: a
+            // sweep's updates on two nearly dependent rows can cancel in the velocities while a point still closes
+            // (+0.09999 and −0.09997 N s left one at 0.09996 m/s; the round 16 review, finding 6).
+            let residual = e.moved(&before, (&normals, &tangents), &has, used).max(projected(
+                &e,
+                (points, &normals),
+                (&has, &separations),
+                used,
+                (h, soft),
+            ));
             e = e.select(stopped, &before);
             for (q, k) in points.iter_mut().zip(&kept).take(used) {
                 for (now, &then) in q.lambda.iter_mut().zip(k) {
@@ -328,6 +360,49 @@ impl Bundle {
         }
         out
     }
+}
+
+/// The relaxing pass's active normal rows: each present row pushing (`λ > 0`) or closing past its gap's speed.
+#[inline(always)]
+fn active_rows<const N: usize>(
+    e: &Ends,
+    (points, normals): (&[Point; N], &[Row; N]),
+    (has, separations): (&[Mask; N], &[Wide; N]),
+    used: usize,
+    (h, soft): (f64, Soft),
+) -> [Mask; N] {
+    let mut out = [Mask::default(); N];
+    for ((((slot, q), &on), &s), r) in out.iter_mut().zip(points).zip(has).zip(separations).zip(normals).take(used) {
+        let (bias_v, _, _) = speculative(s, h, false, soft);
+        let closing = Wide::ZERO.gt(e.row_velocity(r) + bias_v);
+        *slot = on.and(q.lambda[0].gt(Wide::ZERO).or(closing));
+    }
+    out
+}
+
+/// The most any live normal row of the relaxing pass is off its complementarity condition, as a speed: `|λ − max(0, λ +
+/// d)| / m`, where `d` is the update a projected Gauss-Seidel step would make on the row now (Cottle, Pang and Stone,
+/// *The Linear Complementarity Problem*, 1992, section 5.2: the natural residual). A row pushing on a closing point, or
+/// holding an impulse while its point parts, reads its own error.
+#[inline(always)]
+fn projected<const N: usize>(
+    e: &Ends,
+    (points, normals): (&[Point; N], &[Row; N]),
+    (has, separations): (&[Mask; N], &[Wide; N]),
+    used: usize,
+    (h, soft): (f64, Soft),
+) -> Wide {
+    let mut most = Wide::ZERO;
+    for (((q, &on), &s), r) in points.iter().zip(has).zip(separations).zip(normals).take(used) {
+        let live = on.and(q.mass[0].ne(Wide::ZERO));
+        let (bias_v, mass_scale, impulse_scale) = speculative(s, h, false, soft);
+        let lambda = q.lambda[0];
+        let d = -q.mass[0] * mass_scale * (e.row_velocity(r) + bias_v) - impulse_scale * lambda;
+        let off = lambda - (lambda + d).max(Wide::ZERO);
+        let speed = off.max(-off).over(Wide::select(live, q.mass[0], Wide::splat(1.0)));
+        most = most.max(Wide::select(live, speed, Wide::ZERO));
+    }
+    most
 }
 
 /// A speculative contact's target speed and softness, lane by lane, as `solve::speculative` gives them: a
