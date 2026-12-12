@@ -4646,6 +4646,28 @@ form) with the symmetric off-diagonals of the original `[C_T, C_L, C_M]` form, s
 `L_nl⁻¹ = V L(χ)⁻¹` with its closed-form inverse. Sources: Gaonkar & Peters 1986 (eqs. 9a–9b, p. 189), Chen 1989/1990
 (eq. 13b), from the research note's check of both.
 
+### The soil spike's core defects (parent's addition to the round; `spikes/soil/RESULTS.md`)
+
+1. **`kn-couple`'s gauge: fixed (d6d5e56).** A drive line `F − c q̇` is backward Euler on the damping: through the
+   free motion it should read one rate, with `c h q̈` taken implicitly by the `h c` armature (`dynamics.rs`). It read
+   each Runge-Kutta stage's own rate, so the stages' growth, `½ h q̈` on average, was taken a second time. **Test
+   first:** a 62.8 kg carriage on a slider driven by 2 kN at 200 kN·s/m into a fixed wall, in no gravity: still, it
+   was given 1.29 kN (the wall's load), where a network committing from the joint's motion (`Port::settle`, its mean
+   rate, zero) reckons 2 kN. Now the damper reads the Runge-Kutta step's start rate at every stage: 2 kN within 0.1 %.
+   The spike's "held joint's solved rate `½ a h`" is this average of the stage rates; a slider held on its stop in
+   the loop rig reported a rate of zero. Reading the rate of travel over the last substep instead (tried first) lagged
+   a stiff damper by half a step, and a driven disc overshot its `τ₀ / c` by 5 %: not kept. Timing unchanged (A
+   3.95–4.04 against 3.86–4.02 ms, A-monster 14.30–14.34 against 14.31–14.50, E 0.259–0.260 against 0.258–0.279; quiet,
+   alternated); the remeasure above predates it.
+2. **Spring rows' dampers: hold.** The core's only spring-damper row is the rope span, whose damper reads the true
+   rate of stretch `J v + δ / h` (`ropes.rs`, since round 7's 5 t hang); contacts are soft only in the biased pass, as
+   position stabilisation, and relaxed rigidly. No row's damper reads `J v` alone.
+3. **The relaxing sweep and moved positions: not reproduced, filed #97.** The rope's relaxing sweep re-solves its
+   as-built equation (deliberately: reading the positions with an implicit re-solve made a hanging rope stretch two
+   thirds of its due). A rope from the tip of the boom-on-a-cylinder rig rang too much after the boom met its stop to
+   separate a steady offset from its damper; #97 holds the spike's relaxing form (`h (k u₁ + c (u₁ − u₀)/h)` within
+   the bounds, at the positions reached) and a quieter rig to test it with first.
+
 ### Not done
 
 - **The general DC radial compiler** (priority 4). Not started: the review and the ports took the round. Scene I's
@@ -4710,7 +4732,8 @@ spike measured 3.89 against 4.26 beside other builds): **not adopted**.
 
 ### Issues
 
-Filed #95 (a heavier sleeper on an awake support stops loading it) and #96 (the ladder's creep). Commented #91, #94.
+Filed #95 (a heavier sleeper on an awake support stops loading it), #96 (the ladder's creep) and #97 (a rope's
+spring and positions a projection moved). Commented #91, #94.
 
 ### Next levers, by size
 
