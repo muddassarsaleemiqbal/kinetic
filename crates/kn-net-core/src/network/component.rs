@@ -154,9 +154,9 @@ pub(crate) struct Component<S: Scalar> {
     /// doubling to a limit (latency).
     pub(crate) cooldown: u32,
     pub(crate) backoff: u32,
-    /// Its residual found afresh when it was last marked ready to be skipped, for the latency check
-    /// (`Settings::check`).
-    pub(crate) checked: f64,
+    /// Its whole residual's fingerprint found afresh when it was last marked ready to be skipped, for the latency
+    /// check (`Settings::check`, [`Component::residual_print`]).
+    pub(crate) checked: Option<u64>,
     /// Whether its last Newton solve left its junctions' linearisation points as they were (latency).
     pub(crate) stable_points: bool,
     /// Solves in a row since anything it reads last changed (latency).
@@ -293,7 +293,7 @@ impl<S: Scalar> Component<S> {
             last_iterations: 0,
             cooldown: 0,
             backoff: 1,
-            checked: f64::NAN,
+            checked: None,
             stable_points: true,
             calm: 0,
             residuals: [f64::INFINITY; 2],
@@ -342,6 +342,29 @@ impl<S: Scalar> Component<S> {
             residual = kn_math::det::max(residual, sum.magnitude() / d.flow_tolerance());
         }
         residual
+    }
+
+    /// A fingerprint of its whole residual at the present potentials: every node's sum of its elements' flows, bit
+    /// for bit (FNV-1a over their bits), for the latency check (`network/latency.rs`). The largest scaled residual alone
+    /// missed a change at any node but the largest's (the round 20 review, finding 3).
+    pub(crate) fn residual_print(&mut self, around: Around<'_, S>) -> u64 {
+        let w = &mut self.work;
+        w.sums.clear();
+        w.sums.resize(self.x.len(), S::ZERO);
+        for (&g, t) in self.elements.iter().zip(&self.terms) {
+            let Some(e) = around.all.get(g) else { continue };
+            evaluate_at(&self.x, e.as_ref(), around.ctx, t, (&mut w.v, &mut w.f, &mut w.j));
+            add_flows(&mut w.sums, t, &w.f);
+        }
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for s in w.sums.iter().skip(1) {
+            for part in s.parts() {
+                for byte in part.to_bits().to_le_bytes() {
+                    hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+                }
+            }
+        }
+        hash
     }
 
     /// Stamps its elements at the present potentials and factorises the matrix, for its ports' lines where its

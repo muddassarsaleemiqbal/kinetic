@@ -5,6 +5,8 @@ use kn_units::{Amps, Coulombs, Henries, Ohms, Radians, RadiansPerSecond, Seconds
 use crate::{Battery, DcMotor, Diode, Fuse, Lamp, Relay, Resistor, Switch};
 use kn_net_core::{Domain, Network, Node, PortDrive, PortMotion};
 
+mod latency;
+
 /// `true` if `got` is within `tolerance` (a fraction) of `want`.
 fn close(got: f64, want: f64, tolerance: f64) -> bool {
     (got - want).abs() <= tolerance * want.abs()

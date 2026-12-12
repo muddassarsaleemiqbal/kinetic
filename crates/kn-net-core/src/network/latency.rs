@@ -157,11 +157,12 @@ impl<S: Scalar> Network<S> {
         let around = Around::new(&self.elements, &self.ctx, &self.settings);
         for c in &mut self.components {
             c.skipped = latency && c.latent_ready && c.latent_ctx == Some(ctx);
-            // The check (`Settings::check`): its residual at its potentials, its elements as they now stand, is the one
-            // found the same way when it was marked ready, bit for bit, or something it reads has changed unseen and it
-            // is solved. Found the same way: its solve's own residual sums its linear flows through the stamp it kept,
-            // `J (x − x₀)`, in another order, and differed from a fresh one in its fourteenth digit.
-            if c.skipped && check && c.scaled_residual(around).to_bits() != c.checked.to_bits() {
+            // The check (`Settings::check`): its residual at its potentials, its elements as they now stand, every
+            // node's, is the one found the same way when it was marked ready, bit for bit, or something it reads has
+            // changed unseen and it is solved. Found the same way: its solve's own residual sums its linear flows
+            // through the stamp it kept, `J (x − x₀)`, in another order, and differed from a fresh one in its
+            // fourteenth digit.
+            if c.skipped && check && Some(c.residual_print(around)) != c.checked {
                 self.misses += 1;
                 c.skipped = false;
                 c.unready();
@@ -200,7 +201,7 @@ impl<S: Scalar> Network<S> {
             c.latent_ready = eligible && c.calm >= need;
             c.latent_ctx = Some(ctx);
             if check && c.latent_ready {
-                c.checked = c.scaled_residual(around);
+                c.checked = Some(c.residual_print(around));
             }
         }
     }
@@ -238,10 +239,12 @@ impl<S: Scalar> Network<S> {
     pub(super) fn commit_elements(&mut self, commits_per_task: usize) {
         let latency = self.settings.latency;
         if latency {
-            // A part a commit's Newton finish moved, or whose short steps committed, is not latent.
+            // A part a commit's Newton finish moved, or whose short steps committed, is not latent, and if its solve
+            // was skipped, its steady elements commit at where the finish moved it.
             for c in &mut self.components {
                 if c.picked && c.last_iterations > 0 || c.commit_dt.is_some() {
                     c.unready();
+                    c.skipped = false;
                 }
             }
         }

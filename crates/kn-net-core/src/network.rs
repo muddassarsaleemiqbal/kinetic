@@ -313,6 +313,17 @@ impl<S: Scalar> Network<S> {
         e.eval(&self.ctx, &v, out, &mut jac);
     }
 
+    /// Element `index`'s committed state, as its `Debug` shows it (empty if there is no such element): its readouts
+    /// and stored state, for comparing two runs of one network (the round 20 review, findings 2 and 3: the latency
+    /// gates compared flows by each element's law, which a stale readout does not change).
+    pub fn element_state(&self, index: usize, out: &mut String) {
+        use core::fmt::Write as _;
+        out.clear();
+        if let Some(e) = self.elements.get(index) {
+            let _ = write!(out, "{e:?}");
+        }
+    }
+
     /// A node's domain.
     #[must_use]
     pub fn domain(&self, node: Node) -> Option<Domain> {

@@ -180,6 +180,9 @@ impl<S: Scalar> Network<S> {
             };
             c.residual_here = None;
             c.unready();
+            // Moved now, it is no longer where its skipped solve left it: its steady elements commit at the moved
+            // potentials (the round 20 review, finding 2: a line's and a load's readouts kept the step before's).
+            c.skipped = false;
             let b = b.get_or_insert_with(|| vec![S::ZERO; c.nodes.len()]);
             let shift = S::real(moved);
             for &(k, r) in &line.rhs {

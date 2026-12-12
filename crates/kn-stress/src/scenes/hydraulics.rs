@@ -27,7 +27,7 @@ const RETURN_SEGMENTS: u32 = 3;
 
 /// The rig as a part: its valves, each with its schedule (period s, phase).
 pub(crate) struct Rig240 {
-    net: usize,
+    pub(crate) net: usize,
     valves: Vec<(Handle<DirectionalValve>, f64, f64)>,
     chopper: Handle<kn_net::dc::Chopper>,
     counts: (usize, usize, usize, usize),
@@ -72,6 +72,17 @@ fn ram(
 
 /// Builds the rig of scale `k` into `stage` at `origin`.
 pub(crate) fn build(stage: &mut Stage, origin: DVec3, k: u32, seed: u64) -> Option<Rig240> {
+    build_with(stage, origin, k, seed, kn_net::Settings::default())
+}
+
+/// [`build`], its network solved with `settings` (the latency gate, `gate.rs`).
+pub(crate) fn build_with(
+    stage: &mut Stage,
+    origin: DVec3,
+    k: u32,
+    seed: u64,
+    settings: kn_net::Settings,
+) -> Option<Rig240> {
     let oil = HYDRAULIC_OIL;
     let groups = GROUPS * usize::try_from(k.max(1)).ok()?;
     let bodies_before = stage.world.bodies().count();
@@ -87,7 +98,7 @@ pub(crate) fn build(stage: &mut Stage, origin: DVec3, k: u32, seed: u64) -> Opti
         rotors.push(rig.joint(JointKind::Hinge { limits: None }, frame, rotor, at, DVec3::X)?);
     }
     let rotors = [*rotors.first()?, *rotors.get(1)?];
-    let mut c = Coupled::new(Network::<f64>::default());
+    let mut c = Coupled::new(Network::<f64>::new(settings));
     let chopper = supply(&mut c, rotors);
     // One tank, a fitting for each line to it, so each pump's group is its own part of the network.
     let tank = c.net.add_store(1.4, 2.0);
