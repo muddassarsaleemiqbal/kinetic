@@ -92,6 +92,7 @@ impl Scene<'_> {
                     for row in rows.iter_mut() {
                         p.prepare_row(row);
                     }
+                    p.coupled_stops(rows);
                 });
                 // The joint rows' blocks are formed every substep. They were once kept through a step's substeps
                 // while the same joint rows stood, the impulses applied through the trees' true responses; but a

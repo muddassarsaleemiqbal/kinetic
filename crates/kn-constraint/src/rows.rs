@@ -297,29 +297,13 @@ impl Scene<'_> {
                 JointPos::Angle(a) | JointPos::Travel(a) => Some(a),
                 _ => None,
             };
-            let limits = match j.desc.kind {
-                JointKind::Hinge { limits } => limits.map(|[lo, hi]| [lo.value(), hi.value()]),
-                JointKind::Slider { limits } => limits.map(|[lo, hi]| [lo.value(), hi.value()]),
-                _ => None,
-            };
-            if let (Some(q), Some([lo, hi])) = (q, limits) {
-                for (upper, c, sign) in [(false, q - lo, 1.0), (true, hi - q, -1.0)] {
+            if let (Some(q), Some([lo, hi])) = (q, stops(j.desc.kind)) {
+                for (upper, c) in [(false, q - lo), (true, hi - q)] {
                     let lambda = j.lambda.get(if upper { 4 } else { 3 }).copied().unwrap_or(0.0);
                     // A stop with a kept impulse has its row, which takes back the force held through the free
                     // motion (`held.rs`) and keeps the impulse current.
                     if c < LIMIT_MARGIN || lambda != 0.0 || coupled {
-                        let side = Side::Dof { tree, link, j: DVec3::new(sign, 0.0, 0.0) };
-                        let owner = Owner::Limit { joint: ji, upper };
-                        rows.push(Row {
-                            sides: [side, Side::Still, Side::Still],
-                            kind: Kind::Limit,
-                            owner,
-                            c,
-                            mass: 0.0,
-                            fast: NO_FAST,
-                            lambda,
-                            held: lambda,
-                        });
+                        rows.push(stop_row(ji, (tree, link), upper, c, lambda));
                     }
                 }
             }
@@ -427,6 +411,31 @@ impl Scene<'_> {
                 });
             }
         }
+    }
+}
+
+/// Joint `ji`'s stop row on link `link` of tree `tree`, its `upper` stop or its lower, the joint `c` inside it, with
+/// its kept impulse `lambda`. The lower stop pushes along the coordinate, the upper against it.
+pub(crate) fn stop_row(ji: usize, (tree, link): (usize, usize), upper: bool, c: f64, lambda: f64) -> Row {
+    let sign = if upper { -1.0 } else { 1.0 };
+    Row {
+        sides: [Side::Dof { tree, link, j: DVec3::new(sign, 0.0, 0.0) }, Side::Still, Side::Still],
+        kind: Kind::Limit,
+        owner: Owner::Limit { joint: ji, upper },
+        c,
+        mass: 0.0,
+        fast: NO_FAST,
+        lambda,
+        held: lambda,
+    }
+}
+
+/// A joint's stops, `[lower, upper]`, if it is a limited hinge or slider.
+pub(crate) fn stops(kind: JointKind) -> Option<[f64; 2]> {
+    match kind {
+        JointKind::Hinge { limits } => limits.map(|[lo, hi]| [lo.value(), hi.value()]),
+        JointKind::Slider { limits } => limits.map(|[lo, hi]| [lo.value(), hi.value()]),
+        _ => None,
     }
 }
 

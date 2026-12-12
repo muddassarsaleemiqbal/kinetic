@@ -203,7 +203,7 @@ impl Scene<'_> {
     /// does not depend on the number of threads.
     pub(crate) fn run_parts<F>(&mut self, islands: &mut Islands, f: F)
     where
-        F: Fn(&mut Part<'_>, &mut [Row], &mut Vec<Block>) + Sync + Send,
+        F: Fn(&mut Part<'_>, &mut Vec<Row>, &mut Vec<Block>) + Sync + Send,
     {
         let h = crate::view::View::substep(self);
         let lone = &mut *self.lone;
