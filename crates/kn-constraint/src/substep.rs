@@ -187,15 +187,18 @@ impl Scene<'_> {
             for s in &row.sides {
                 match *s {
                     Side::Body { tree, link, j, body } => {
-                        let lambda =
-                            if self.applied_in_free_motion(row, tree) { row.lambda - row.held } else { row.lambda };
+                        let held = self.applied_in_free_motion(row, tree);
+                        let lambda = if held { row.lambda - row.held } else { row.lambda };
                         let rider = self.bodies.get(body).and_then(|b| b.rider).map(|r| r.index);
+                        // What was held through the free motion, as the link's bias force took it.
+                        let held_part =
+                            if held && rider.is_some() { self.held_on(row, body, j, tree, link) } else { j };
                         if let Some(l) = self.trees.get_mut(tree).and_then(|t| t.links.get_mut(link)) {
                             l.dyn_.impulse += j * lambda;
                             // A rider's share, whole: its weld's readout counts what was held through the free
                             // motion here too (`kn-articulation`, `composite.rs`).
                             if let Some(r) = rider.and_then(|i| l.riders.get_mut(i)) {
-                                r.impulse += j * row.lambda;
+                                r.impulse += j * lambda + held_part * if held { row.held } else { 0.0 };
                             }
                         }
                     }
@@ -214,5 +217,24 @@ impl Scene<'_> {
                 }
             }
         }
+    }
+
+    /// The direction a row's held impulse acted along on `body`, a link `link` of `tree`, as the link's bias force took
+    /// it (`held.rs`, `kn-articulation` `dynamics.rs`): a loop joint's linear row at its anchor fixed in the body, where
+    /// the position correction left it, about the link's reference point; any other row as it was built, `j`. The row
+    /// was built at the free motion's end, its lever there: a rider given the whole impulse at that lever read its
+    /// weld's load apart from the link's transmitted force by the held force times the lever's turn (round 13 review,
+    /// finding 5).
+    fn held_on(&self, row: &Row, body: usize, j: Sv, tree: usize, link: usize) -> Sv {
+        let Owner::Loop { joint, row: axis } = row.owner else { return j };
+        let (Some(e), Some(l)) = (self.joints.get(joint), self.trees.get(tree).and_then(|t| t.links.get(link))) else {
+            return j;
+        };
+        if axis >= 3 {
+            return j;
+        }
+        let anchor = if body == e.child { e.desc.anchor_child } else { e.desc.anchor_parent };
+        let at = self.pose_of(body).transform_point(anchor);
+        Sv::new((at - l.dyn_.at).cross(j.lin), j.lin)
     }
 }

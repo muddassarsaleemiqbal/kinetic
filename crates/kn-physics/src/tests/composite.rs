@@ -189,3 +189,56 @@ fn a_rider_on_the_ground_loads_its_weld_through_its_contacts() {
         assert_eq!(w.faults(), 0);
     }
 }
+
+/// A beam of two 0.5 m steel bars welded end to end, hinged about z to a wall at its left end and held at its right
+/// by a ball joint to a second wall, a loop (round 13 review, finding 5). The hinge is driven by 2 kN·m one way and
+/// the other in turn, so each substep's free motion turns the beam before the loop pulls it back. The loop's force,
+/// held through the free motion, acts at its anchor fixed in the link: the link's bias force takes it there as the
+/// position correction leaves it, and so must the rider that carries the anchor, or the composite's welds read a
+/// load the link does not pass (the first weld entry, the link's own joint's, against its transmitted force:
+/// before the fix, apart by the held force times the lever's turn). They agree within 1e-9 of the largest.
+#[test]
+fn a_held_loop_force_loads_the_rider_as_it_loads_the_link() {
+    let mut w = World::default();
+    let pivot = DVec3::new(0.0, 3.0, 0.0);
+    let wall = |w: &mut World, at: DVec3| {
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(at))).unwrap()
+    };
+    let left = wall(&mut w, pivot - DVec3::X * 0.1);
+    let right = wall(&mut w, pivot + DVec3::X * 1.1);
+    let a = bar(&mut w, pivot, pivot + DVec3::X * 0.5);
+    let b = bar(&mut w, pivot + DVec3::X * 0.5, pivot + DVec3::X);
+    for body in [left, right, a, b] {
+        w.set_group(body, 1);
+    }
+    let hinge = joint_here(&w, JointKind::Hinge { limits: None }, left, a, pivot, DVec3::Z);
+    let hinge = w.add_joint(left, a, &hinge).unwrap();
+    weld(&mut w, a, b, pivot + DVec3::X * 0.5);
+    let ball = joint_here(&w, JointKind::Ball, right, b, pivot + DVec3::X, DVec3::X);
+    let ball = w.add_joint(right, b, &ball).unwrap();
+    assert!(w.is_loop(ball), "the ball should close a loop");
+    let mut worst = 0.0_f64;
+    for k in 0..60 {
+        let torque = if k % 2 == 0 { 2000.0 } else { -2000.0 };
+        let drive = crate::Drive::Torque {
+            torque: kn_units::NewtonMeters::new(torque),
+            damping: kn_units::NewtonMeterSecondsPerRadian::new(0.0),
+        };
+        w.set_joint_drive(hinge, drive);
+        w.step();
+        let h = w.settings().substep_length(w.substeps_last()).value();
+        let g = w.settings().gravity;
+        let (t, li) = w
+            .trees
+            .iter()
+            .find_map(|t| t.links.iter().position(|l| l.riders.len() == 2).map(|li| (t, li)))
+            .expect("the beam is one composite link");
+        let l = &t.links[li];
+        let first = t.weld_forces(li, g, h, &[])[0];
+        let dv = l.dyn_.dv;
+        let scale = dv.ang.length().max(dv.lin.length());
+        worst = worst.max((first.ang - dv.ang).length().max((first.lin - dv.lin).length()) / scale);
+    }
+    assert!(worst < 1e-9, "the riders' sum and the link's transmitted force are {worst} of the largest apart");
+    assert_eq!(w.faults(), 0);
+}
