@@ -97,12 +97,16 @@ impl Factor {
             if p < tiny { 0.0 } else { p / kn_math::det::max(r, p) }
         };
         let mut d = vec![0.0; n];
+        // Column j below the diagonal as it stood before its row's elimination, kept for the rows after it.
+        let mut col = vec![0.0; n];
         for j in 0..n {
-            // The remaining row whose pivot is the largest share of its reference (the first of equals).
-            let mut best = j;
-            for k in j + 1..n {
-                if share(&s, &order, k) > share(&s, &order, best) {
-                    best = k;
+            // The remaining row whose pivot is the largest share of its reference (the first of equals), each share
+            // found once (spike `blocks`: the same choice as finding the best's again at every comparison).
+            let (mut best, mut high) = (j, f64::NEG_INFINITY);
+            for k in j..n {
+                let score = share(&s, &order, k);
+                if score > high {
+                    (best, high) = (k, score);
                 }
             }
             if best != j {
@@ -118,25 +122,54 @@ impl Factor {
             if let Some(slot) = d.get_mut(j) {
                 *slot = dj;
             }
-            // Column j below the diagonal becomes L's; the trailing block loses its outer product, row by row.
-            let col: Vec<f64> = (0..n).map(|k| if k > j { at(&s, n, k, j) } else { 0.0 }).collect();
-            for i in j + 1..n {
-                let l = col.get(i).copied().unwrap_or(0.0) / dj;
-                let (Some(row), Some(c)) = (s.get_mut(i * n + j + 1..=i * n + i), col.get(j + 1..=i)) else {
-                    continue;
-                };
-                for (x, &ck) in row.iter_mut().zip(c) {
+            // Row by row below the pivot: its entry in column j kept and divided into L's, and the row's trailing part
+            // loses the outer product. A row's elimination touches only its own entries past column j, so each reads
+            // the column as it stood, in the same order of operations as before.
+            for (k, row) in s.chunks_exact_mut(n).enumerate().skip(j + 1) {
+                let Some(&v) = row.get(j) else { continue };
+                if let Some(c) = col.get_mut(k) {
+                    *c = v;
+                }
+                let l = v / dj;
+                let (Some(trail), Some(c)) = (row.get_mut(j + 1..=k), col.get(j + 1..=k)) else { continue };
+                for (x, &ck) in trail.iter_mut().zip(c) {
                     *x -= l * ck;
                 }
-            }
-            for i in j + 1..n {
-                if let Some(slot) = s.get_mut(i * n + j) {
-                    *slot = col.get(i).copied().unwrap_or(0.0) / dj;
+                if let Some(slot) = row.get_mut(j) {
+                    *slot = l;
                 }
             }
         }
         let nulls = null_basis(&s, &d, n);
         Some(Self { n, s, d, order, nulls })
+    }
+
+    /// [`Factor::solve`] where every row is kept: the same substitutions in the same order, without asking of each
+    /// term whether its row was dropped.
+    fn solve_full(&self, rhs: &mut [f64]) {
+        let (n, s) = (self.n, &self.s);
+        let mut x: Vec<f64> = self.order.iter().map(|&o| rhs.get(o).copied().unwrap_or(0.0)).collect();
+        for (i, row) in s.chunks_exact(n.max(1)).enumerate() {
+            let (done, rest) = x.split_at_mut(i);
+            let z: f64 = row.iter().zip(done.iter()).map(|(a, b)| a * b).sum();
+            if let Some(slot) = rest.first_mut() {
+                *slot -= z;
+            }
+        }
+        for (xi, &dk) in x.iter_mut().zip(&self.d) {
+            *xi /= dk;
+        }
+        for i in (0..n).rev() {
+            let known: f64 = (i + 1..n).map(|k| at(s, n, k, i) * x.get(k).copied().unwrap_or(0.0)).sum();
+            if let Some(slot) = x.get_mut(i) {
+                *slot -= known;
+            }
+        }
+        for (&o, &xi) in self.order.iter().zip(&x) {
+            if let Some(slot) = rhs.get_mut(o) {
+                *slot = xi;
+            }
+        }
     }
 
     /// An orthonormal basis of the null space its dropped rows leave, each vector in the rows' own order: with every
@@ -162,6 +195,10 @@ impl Factor {
 
     /// Solves for `rhs` in place: the least answer of the factorised system, a dropped row's equation left out.
     pub(super) fn solve(&self, rhs: &mut [f64]) {
+        if self.nulls.is_empty() && self.d.iter().all(|&dk| dk != 0.0) {
+            self.solve_full(rhs);
+            return;
+        }
         let (n, s, d) = (self.n, &self.s, &self.d);
         // The right-hand side in the pivots' order; L z = b, then x = D⁻¹ z, then Lᵀ x; a dropped row's unknown is zero.
         let mut x: Vec<f64> = self.order.iter().map(|&o| rhs.get(o).copied().unwrap_or(0.0)).collect();
