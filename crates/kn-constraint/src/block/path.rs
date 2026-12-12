@@ -42,8 +42,11 @@ impl Part<'_> {
     /// Each group of rows as a block, its matrix assembled over its own links and its equality rows factorised: the
     /// groups side by side, each in its own scratch, in their order.
     pub(super) fn prepare_all(&self, rows: &[Row], groups: Vec<Vec<usize>>) -> Vec<Block> {
+        // A task a block: the blocks differ in size by six times (scene A's 6 to 37 rows), and split in halves the
+        // largest went with its neighbours to one thread (spike `achain`).
         groups
             .into_par_iter()
+            .with_max_len(1)
             .map(|g| kn_body::profile::phase("blk.matrix", || self.immutable_matrix(rows, g)))
             .collect()
     }

@@ -18,6 +18,25 @@ use crate::view::View;
 /// as threads ask for it, so a world of small trees is not cut into a task each.
 const TREE_CHUNK: usize = 1;
 
+/// The awake trees the general solver takes (`general`, sorted), each with its index, in index order: what each
+/// per-tree pass works on, gathered so the pass is split over them alone. Split over every tree of the world, a
+/// world of a few machines among hundreds of lone bodies (scene A: two trees of 607) handed the thread pool a task a
+/// few lone bodies long for each machine's, and each pass paid for the hand-overs (spike `achain`).
+fn general_awake<'t>(
+    trees: &'t mut [kn_articulation::Tree],
+    general: &[usize],
+) -> Vec<(usize, &'t mut kn_articulation::Tree)> {
+    let mut out = Vec::with_capacity(general.len());
+    let mut wanted = general.iter().copied().peekable();
+    for (ti, t) in trees.iter_mut().enumerate() {
+        while wanted.next_if(|&g| g < ti).is_some() {}
+        if wanted.next_if_eq(&ti).is_some() && !t.asleep {
+            out.push((ti, t));
+        }
+    }
+    out
+}
+
 /// Whether a tree's rates, velocities and poses are all finite.
 fn finite(t: &kn_articulation::Tree) -> bool {
     t.root_sv.lin.is_finite()
@@ -41,10 +60,13 @@ impl Scene<'_> {
         let statics = self.statics;
         phase("free.hold", || self.hold_forces(h));
         let drives = phase("free.drives", || drives(self.joints));
-        let general = &self.lone.general_trees;
         let faults = core::sync::atomic::AtomicU64::new(0);
-        self.trees.par_iter_mut().enumerate().with_min_len(TREE_CHUNK).for_each(|(ti, t)| {
-            if general.binary_search(&ti).is_err() || t.asleep || t.links.is_empty() {
+        let mut work = general_awake(self.trees.as_mut_slice(), &self.lone.general_trees);
+        work.par_iter_mut().with_min_len(TREE_CHUNK).for_each(|(ti, t)| {
+            let (ti, t) = (*ti, &mut **t);
+            if t.links.is_empty() {
+                // No free motion, but its operational-space inertia as `compute_omega` finds it.
+                omega(t);
                 return;
             }
             for (li, l) in t.links.iter_mut().enumerate() {
@@ -67,6 +89,9 @@ impl Scene<'_> {
                 sleep(t);
                 faults.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
             }
+            // The tree's own operational-space inertia straight after its own free motion, in the same task: it reads
+            // this tree alone (`compute_omega`).
+            omega(t);
         });
         *self.faults += faults.into_inner();
     }
@@ -75,8 +100,8 @@ impl Scene<'_> {
     /// each pass; the bodies they share are handed across between them (see `lone.rs`). The general solver's
     /// passes run island by island on the thread pool (`part.rs`), and its per-tree work tree by tree.
     pub fn substep_once(&mut self, h: f64, first: bool, last: bool) {
+        // Each tree's free motion and then its operational-space inertia, in one pass (`integrate_trees`).
         phase("sub.free", || self.integrate_trees(h));
-        phase("sub.omega", || self.compute_omega());
         self.lone_free(h);
         if first {
             phase("sub.islands", || self.find_islands());
@@ -149,26 +174,14 @@ impl Scene<'_> {
         }
     }
 
-    /// Every link's operational-space inverse inertia for the substep (`kn-articulation`, `omega.rs`), from its free
-    /// motion's articulated quantities, which hold until the next free motion; on the thread pool, tree by tree.
-    fn compute_omega(&mut self) {
-        let general = &self.lone.general_trees;
-        self.trees.par_iter_mut().enumerate().with_min_len(TREE_CHUNK).for_each(|(ti, t)| {
-            if !t.asleep && !t.is_lone() && general.binary_search(&ti).is_ok() {
-                t.compute_omega();
-            }
-        });
-    }
-
     /// Moves every awake tree the general solver takes on from its free motion's end by its solved velocities, on
     /// the thread pool (each tree on its own).
     fn integrate_positions(&mut self, h: f64) {
-        let (statics, general) = (self.statics, &self.lone.general_trees);
-        self.trees.par_iter_mut().enumerate().with_min_len(TREE_CHUNK).for_each(|(ti, t)| {
-            if !t.asleep && general.binary_search(&ti).is_ok() {
-                t.integrate_positions(statics, h);
-            }
-        });
+        let statics = self.statics;
+        general_awake(self.trees.as_mut_slice(), &self.lone.general_trees)
+            .par_iter_mut()
+            .with_min_len(TREE_CHUNK)
+            .for_each(|(_, t)| t.integrate_positions(statics, h));
     }
 
     /// Keeps each awake general tree's solved momenta (and a free root's velocities), on the thread pool. A state
@@ -176,15 +189,10 @@ impl Scene<'_> {
     /// free motion does (the fuzzer found non-finite velocities read out).
     fn keep_momenta(&mut self, h: f64) {
         let (statics, g, general) = (self.statics, self.settings.gravity, &self.lone.general_trees);
-        let faults: u64 = self
-            .trees
+        let faults: u64 = general_awake(self.trees.as_mut_slice(), general)
             .par_iter_mut()
-            .enumerate()
             .with_min_len(TREE_CHUNK)
-            .map(|(ti, t)| {
-                if t.asleep || general.binary_search(&ti).is_err() {
-                    return 0;
-                }
+            .map(|(_, t)| {
                 if t.is_free() {
                     t.root_w = t.root_sv.ang;
                     t.root_v = t.root_sv.lin;
@@ -259,5 +267,14 @@ impl Scene<'_> {
         let anchor = if body == e.child { e.desc.anchor_child } else { e.desc.anchor_parent };
         let at = self.pose_of(body).transform_point(anchor);
         Sv::new((at - l.dyn_.at).cross(j.lin), j.lin)
+    }
+}
+
+/// A tree's operational-space inverse inertia for the substep (`kn-articulation`, `omega.rs`), from its free motion's
+/// articulated quantities, which hold until the next free motion: an awake general tree's that is not a lone body
+/// (a free motion that failed left it asleep).
+fn omega(t: &mut kn_articulation::Tree) {
+    if !t.asleep && !t.is_lone() {
+        t.compute_omega();
     }
 }

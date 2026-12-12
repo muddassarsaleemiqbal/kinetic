@@ -27,8 +27,9 @@ use kn_body::profile::phase;
 pub(super) const SLEEP_TIME: f64 = 0.5;
 /// An awake body touching a sleeping one faster than this at their contact (m/s) wakes it.
 const WAKE_SPEED: f64 = 0.1;
-/// Trees and pairs a task takes at least.
-const TREES_A_TASK: usize = 256;
+/// Trees and pairs a task takes at least: a pass over every tree reads or sets a few flags, and a task of fewer trees
+/// cost more to hand over than to run (spike `achain`).
+const TREES_A_TASK: usize = 1024;
 const PAIRS_A_TASK: usize = 512;
 
 impl World {

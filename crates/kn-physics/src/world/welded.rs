@@ -16,16 +16,16 @@ impl World {
         // `lone_finish`, leaves their links as the general solver does for the readout).
         let general = self.general_mask();
         let packed = |ti: usize| self.lone.index.get(ti).is_some_and(|&i| i != kn_constraint::STILL);
-        self.trees
-            .par_iter()
+        // The trees with welds, gathered first so the pass is split over them alone (`readout::general_awake`).
+        let welded: Vec<&Tree> = self
+            .trees
+            .iter()
             .zip(&general)
             .enumerate()
-            .with_min_len(super::readout::TREES_A_TASK)
-            .flat_map_iter(|(ti, (t, &g))| {
-                let any = (g || packed(ti)) && !t.asleep && t.links.iter().any(|l| !l.riders.is_empty());
-                if any { self.tree_weld_loads(t, h) } else { Vec::new() }
-            })
-            .collect()
+            .filter(|(ti, (t, g))| (**g || packed(*ti)) && !t.asleep && t.links.iter().any(|l| !l.riders.is_empty()))
+            .map(|(_, (t, _))| t)
+            .collect();
+        welded.into_par_iter().flat_map_iter(|t| self.tree_weld_loads(t, h)).collect()
     }
 
     /// One tree's welds' loads, composite by composite.

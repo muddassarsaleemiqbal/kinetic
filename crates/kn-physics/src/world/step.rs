@@ -12,8 +12,10 @@ use kn_math::DVec3;
 const MAX_TURN: f64 = kn_articulation::MAX_TURN;
 /// The most a step's substeps are multiplied by.
 const MAX_SPLIT: usize = 16;
-/// Trees per task on the thread pool.
-const TREE_CHUNK: usize = 64;
+/// Trees per task on the thread pool, for the passes over every tree that read or set a few flags and speeds: a
+/// task of fewer cost more to hand over than to run (scene A's 607 trees were three tasks a pass, some ten passes a
+/// step; spike `achain`).
+const TREE_CHUNK: usize = 1024;
 
 impl World {
     pub(crate) fn step_once(&mut self) {
@@ -100,7 +102,7 @@ impl World {
         // drive, a teleport) wakes its tree or counts as an edit. A settled pile of 10,000 boxes paid 0.65 ms a step
         // for its wake scans, a contact search, an empty solve and its write-back.
         let unchanged = self.planned.as_ref().is_some_and(|(_, e)| *e == self.edits);
-        if unchanged && !self.trees.par_iter().with_min_len(TREE_CHUNK * 4).any(|t| !t.asleep && !t.links.is_empty()) {
+        if unchanged && !self.trees.par_iter().with_min_len(TREE_CHUNK).any(|t| !t.asleep && !t.links.is_empty()) {
             self.steps += 1;
             return false;
         }
@@ -113,7 +115,7 @@ impl World {
         // trees' bodies are looked at here; and while anything sleeps, every body is read for the wake's checks. A
         // packed solver made afresh (a clone's) has no list of the general trees yet, so every body is read (round 13
         // review, finding 4: a clone mid-span missed a body the original saw leave).
-        let sleepers = self.trees.par_iter().with_min_len(TREE_CHUNK * 4).any(|t| t.asleep);
+        let sleepers = self.trees.par_iter().with_min_len(TREE_CHUNK).any(|t| t.asleep);
         let every = sleepers || !self.lone.planned;
         let detect = self.since_detect + 1 >= span
             || edited
@@ -293,7 +295,7 @@ impl World {
         phase("finish.loads", || self.read_loads(h));
         // The riders' applied forces, which the welds' loads have read (`welded.rs`), were the step's.
         if self.has_riders {
-            self.trees.par_iter_mut().with_min_len(super::readout::TREES_A_TASK).for_each(|t| {
+            self.trees.par_iter_mut().with_min_len(TREE_CHUNK).for_each(|t| {
                 for r in t.links.iter_mut().flat_map(|l| l.riders.iter_mut()) {
                     r.force = DVec3::ZERO;
                     r.torque = DVec3::ZERO;
@@ -301,13 +303,10 @@ impl World {
             });
         }
         // Each general tree's velocities from its own state alone: side by side.
-        let general = self.general_mask();
         let statics = &self.statics;
-        self.trees.par_iter_mut().zip(&general).with_min_len(super::readout::TREES_A_TASK).for_each(|(t, &g)| {
-            if g && !t.asleep {
-                t.sync_velocities(statics);
-            }
-        });
+        super::readout::general_awake(&mut self.trees, &self.lone.general_trees)
+            .into_par_iter()
+            .for_each(|t| t.sync_velocities(statics));
         self.break_members();
     }
 
@@ -324,7 +323,7 @@ impl World {
         let plain = self
             .trees
             .par_iter()
-            .with_min_len(TREE_CHUNK * 4)
+            .with_min_len(TREE_CHUNK)
             .filter(|t| !t.asleep && !t.links.is_empty())
             .map(|t| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max))
             .reduce(|| 0.0, kn_math::det::max);
@@ -337,7 +336,7 @@ impl World {
         let fastest = self
             .trees
             .par_iter()
-            .with_min_len(TREE_CHUNK * 4)
+            .with_min_len(TREE_CHUNK)
             .filter(|t| !t.asleep && !t.links.is_empty())
             .map(|t| turning(t, &read))
             .reduce(|| 0.0, kn_math::det::max);

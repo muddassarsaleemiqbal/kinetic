@@ -56,12 +56,7 @@ impl World {
     /// Every joint's and coupling's load from the last substep.
     pub(crate) fn read_loads(&mut self, h: f64) {
         // Every awake tree that is not a lone body (which has no joint to load), each on its own: side by side.
-        let general = self.general_mask();
-        self.trees.par_iter_mut().zip(&general).with_min_len(TREES_A_TASK).for_each(|(t, &g)| {
-            if g && !t.asleep {
-                t.transmitted_forces(h);
-            }
-        });
+        general_awake(&mut self.trees, &self.lone.general_trees).into_par_iter().for_each(|t| t.transmitted_forces(h));
         // Each joint's load reads the trees alone, so they are found side by side and kept in order.
         let world: &Self = self;
         let loads: Vec<Option<JointLoad>> = (0..world.joints.len())
@@ -111,9 +106,24 @@ impl World {
     }
 }
 
-/// Trees and joints a task takes at least, in the step's end passes.
-pub(super) const TREES_A_TASK: usize = 16;
-const JOINTS_A_TASK: usize = 256;
+/// The awake trees the general solver takes (`general`, sorted), in index order: what a pass over the general
+/// solver's trees works on, gathered so the pass is split over them alone. Split over every tree of the world, scene
+/// A's two machines among 607 trees were some forty tasks of 16 trees, nearly all of them lone bodies
+/// the pass skips, and the readout ran 1.5 times slower on five threads than on one (spike `achain`).
+pub(super) fn general_awake<'t>(trees: &'t mut [Tree], general: &[usize]) -> Vec<&'t mut Tree> {
+    let mut out = Vec::with_capacity(general.len());
+    let mut wanted = general.iter().copied().peekable();
+    for (ti, t) in trees.iter_mut().enumerate() {
+        while wanted.next_if(|&g| g < ti).is_some() {}
+        if wanted.next_if_eq(&ti).is_some() && !t.asleep {
+            out.push(t);
+        }
+    }
+    out
+}
+/// Joints per task: a joint's load is a few products, so a task of fewer than a thousand cost more to hand over than to
+/// run (scene A's 1,325 joints were six tasks; spike `achain`).
+const JOINTS_A_TASK: usize = 1024;
 
 impl World {
     /// Each tree, whether the general solver steps it (not a lone body, which the packed solver keeps).
