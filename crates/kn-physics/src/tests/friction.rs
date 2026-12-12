@@ -407,4 +407,3 @@ fn a_held_slider_is_given_its_drive_lines_whole_effort() {
         last = now;
     }
 }
-
