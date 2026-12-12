@@ -3539,6 +3539,7 @@ dependencies = [
  "kn-body",
  "kn-geom",
  "kn-math",
+ "kn-units",
  "parry3d-f64",
  "rayon",
 ]

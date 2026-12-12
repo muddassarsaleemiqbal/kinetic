@@ -14,5 +14,8 @@ kn-math.workspace = true
 parry3d-f64.workspace = true
 rayon.workspace = true
 
+[dev-dependencies]
+kn-units.workspace = true
+
 [lints]
 workspace = true

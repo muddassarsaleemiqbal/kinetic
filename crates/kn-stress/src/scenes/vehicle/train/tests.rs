@@ -65,3 +65,36 @@ fn the_tables_checks_are_the_direct_solves() {
     assert!(screened > 0);
     println!("{screened} checks screened, {overloads} overloads among them");
 }
+
+/// The train laid at rest on flat ground stays at rest: no step gives it more kinetic energy than a step's free fall
+/// would, `½ M (g h)²` (655 J for its 786 t at 240 Hz); its wheels stand on the ground and its chassis on them. It
+/// carried 44.7 kJ after its first step, its last wagons' wheels rising at 1.8 m/s (spike `train`; #59's start).
+#[test]
+fn the_train_laid_at_rest_stays_at_rest() {
+    let mut stage = Stage::new(crate::scenes::machine::coupled_world());
+    let train = Train::add(&mut stage, 1, DVec3::new(0.0, 0.0, -10.0)).unwrap();
+    let mass: f64 = train.bodies.iter().map(|b| b.group.mass).sum();
+    let g = stage.world.settings().g().value();
+    let h = stage.world.settings().step.value();
+    let fall = 0.5 * mass * (g * h) * (g * h);
+    let mut worst = (0.0_f64, 0, 0);
+    for step in 0..24 {
+        stage.step();
+        let energy = stage.world.kinetic_energy().value();
+        if energy > worst.0 {
+            let fastest = train
+                .bodies
+                .iter()
+                .enumerate()
+                .max_by(|a, b| {
+                    let speed = |b: &super::Body| stage.world.velocity(b.id).map_or(0.0, |(v, _)| v.length());
+                    speed(a.1).total_cmp(&speed(b.1))
+                })
+                .map_or(0, |(k, _)| k);
+            worst = (energy, step, fastest);
+        }
+    }
+    let (energy, step, body) = worst;
+    let v = stage.world.velocity(train.bodies[body].id).unwrap();
+    assert!(energy <= fall, "{energy:.0} J at step {step} against {fall:.0} J; body {body} at {v:?} now");
+}

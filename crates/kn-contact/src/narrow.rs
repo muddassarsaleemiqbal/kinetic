@@ -319,9 +319,16 @@ fn known(a: u32, b: u32) -> bool {
 /// the ground's face, a different tilt each search and each heading, so a braked wheel stopped 1e-9 rad/s apart turned
 /// and unturned (the round 14 review, risk 6). A face's points have the face's normal by definition; of two faces, the
 /// one nearer `found`.
+///
+/// Where a box's points all lie inside one of its faces, off its edges, that face's normal is taken whatever parry's
+/// search found ([`box_face`]): a wheel lying on the ground exactly at zero distance touches along a line, where the
+/// search's direction is degenerate (at scene I's wagon 70 it was (−0.995, 0.098, 0), on flat ground, and no point
+/// carried a face's feature id), and the train's first step took 44.7 kJ from it (spike `train`).
 fn face_normal(m: &ContactManifold<(), ()>, (a, b): (&Shape, &Shape), turn: kn_math::DQuat, found: DVec3) -> DVec3 {
-    let face_a = m.points.iter().any(|p| p.fid1.is_face()).then(|| flat(a, found)).flatten();
-    let face_b = m.points.iter().any(|p| p.fid2.is_face()).then(|| flat(b, -(turn.conjugate() * found))).flatten();
+    let face_a = box_face(a, m.points.iter().map(|p| p.local_p1))
+        .or_else(|| m.points.iter().any(|p| p.fid1.is_face()).then(|| flat(a, found)).flatten());
+    let face_b = box_face(b, m.points.iter().map(|p| p.local_p2))
+        .or_else(|| m.points.iter().any(|p| p.fid2.is_face()).then(|| flat(b, -(turn.conjugate() * found))).flatten());
     let face_b = face_b.map(|n| -(turn * n));
     match (face_a, face_b) {
         (Some(x), Some(y)) => {
@@ -334,6 +341,29 @@ fn face_normal(m: &ContactManifold<(), ()>, (a, b): (&Shape, &Shape), turn: kn_m
         (Some(x), None) | (None, Some(x)) => x,
         (None, None) => found,
     }
+}
+
+/// The outward normal of the one face of a box (`shape`) that every point (its own axes) lies on and inside, off its
+/// edges, if there is one: a box's surface point lies on a face where its coordinate along that axis is the half
+/// extent, to the rounding of the box's size. A point on an edge or a corner lies on two or three faces, and the
+/// contact's normal is not one face's; none is taken there.
+fn box_face(shape: &Shape, points: impl Iterator<Item = DVec3>) -> Option<DVec3> {
+    let Shape::Box { half_extents: h } = *shape else { return None };
+    let tol = 1e-9 * h.max_element();
+    let mut face: Option<DVec3> = None;
+    for p in points {
+        let on: Vec<DVec3> = [(p.x, h.x, DVec3::X), (p.y, h.y, DVec3::Y), (p.z, h.z, DVec3::Z)]
+            .into_iter()
+            .filter(|&(c, half, _)| (c.abs() - half).abs() <= tol)
+            .map(|(c, _, axis)| if c < 0.0 { -axis } else { axis })
+            .collect();
+        match (on.as_slice(), face) {
+            ([one], None) => face = Some(*one),
+            ([one], Some(f)) if *one == f => {}
+            _ => return None,
+        }
+    }
+    face
 }
 
 /// The outward normal of `shape`'s flat face nearest the outward direction `n` (its own axes), if it has one there: a

@@ -136,3 +136,37 @@ fn a_polygon_past_eight_corners_keeps_eight() {
     };
     assert!(area(&kept) / area(&candidates) > 0.9, "kept {kept:?}: {} of the area", area(&kept) / area(&candidates));
 }
+
+/// A wheel lying on the ground touches it along a line, the ground's top face: every point's normal is that face's,
+/// `+y`, at any height within a micron of touching and wherever the wheel stands. Scene I's train stood its 288
+/// wheels at exactly zero distance, where parry's search normal is degenerate; the face nearest that normal was taken,
+/// and at wagon 70's wheel it was the ground's −x side: a 14 MN push along the train, which flung its last wagons
+/// (44.7 kJ in the first step; spike `train`).
+#[test]
+fn a_wheel_on_the_ground_takes_the_grounds_top_face_normal() {
+    let ground = Shape::cuboid(DVec3::new(2000.0, 1.0, 2000.0));
+    let wheel = Shape::Cylinder { half_length: kn_units::Meters::new(0.15), radius: kn_units::Meters::new(0.5) };
+    let bodies = [body(ground), body(wheel)];
+    let axle = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+    let mut worst = (0.0_f64, DVec3::ZERO, 0.0, 0.0, 0);
+    for x in [2.8, -2.8, -522.2, -527.8, -292.5 + 2.8, -397.5 - 2.8] {
+        for z in [-8.9, -11.1] {
+            for lift in [-1e-6, -1e-9, -1e-12, 0.0, 1e-12, 1e-9, 1e-6] {
+                let pa = Pose::at(DVec3::new(0.0, -0.5, 0.0));
+                let pb = Pose::new(DVec3::new(x, 0.5 + lift, z), axle);
+                let now = [now(pa, &ground), now(pb, &wheel)];
+                let (mut contacts, mut spare) = (ContactSet::default(), ContactSet::default());
+                narrow_phase(&mut contacts, &mut spare, &[(0, 1)], &now, &bodies, 1.0 / 240.0);
+                assert!(!contacts.points().is_empty(), "no contact at x {x}, z {z}, lift {lift}");
+                for p in contacts.points() {
+                    let off = (p.normal - DVec3::Y).length();
+                    if off > worst.0 {
+                        worst = (off, p.normal, x, lift, contacts.points().len());
+                    }
+                }
+            }
+        }
+    }
+    let (off, normal, x, lift, n) = worst;
+    assert!(off < 1e-9, "a normal {normal:?} at x {x}, lift {lift} ({n} points)");
+}
