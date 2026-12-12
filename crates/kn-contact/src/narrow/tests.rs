@@ -56,3 +56,83 @@ fn a_kept_points_friction_keeps_its_direction_across_the_tangent_seam() {
         assert!((*a - *b).length() < 1e-6, "friction {b} became {a}");
     }
 }
+
+/// Whether `p` is inside the convex polygon of `kept` points (in the plane z = 0, any order), to `1e-12`.
+fn inside(kept: &[DVec3], p: DVec3) -> bool {
+    // A point is in the hull of a set iff it is on the inner side of every line through two of them with all the
+    // others on one side.
+    let n = kept.len();
+    for i in 0..n {
+        for j in 0..n {
+            if i == j {
+                continue;
+            }
+            let (a, b) = (kept[i], kept[j]);
+            let side = |q: DVec3| (b - a).cross(q - a).z;
+            if kept.iter().all(|&q| side(q) >= -1e-12) && side(p) < -1e-12 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The round 15 review's risk 7: a square face [−1, 1]² clipped by a support edge x − y ≤ 1 rests on the pentagon
+/// (−1, −1), (1, 1), (−1, 1), (1, 0), (0, −1), all at one depth. A load through (0.45, −0.45) is inside it, but outside
+/// every four of its corners: kept to four, the contact could not balance it without tipping. The kept points' hull
+/// must hold every point of the candidates' hull.
+#[test]
+fn pruning_keeps_the_whole_support() {
+    let points = [
+        DVec3::new(-1.0, -1.0, 0.0),
+        DVec3::new(1.0, 1.0, 0.0),
+        DVec3::new(-1.0, 1.0, 0.0),
+        DVec3::new(1.0, 0.0, 0.0),
+        DVec3::new(0.0, -1.0, 0.0),
+    ];
+    let candidates: Vec<usize> = (0..points.len()).collect();
+    let kept = super::pruned(&candidates, |i| points.get(i).map(|&p| (p, 0.0, true)), DVec3::Z);
+    let at: Vec<DVec3> = kept.iter().map(|&i| points[i]).collect();
+    assert!(inside(&at, DVec3::new(0.45, -0.45, 0.0)), "kept {kept:?}: the load at (0.45, −0.45) is outside them");
+}
+
+/// An unknown-feature point (parry's distance witness) is kept where it stands outside the clipped points' hull, deeper
+/// or not, and dropped where it lies on it, as on a wheel's rim edge (#82): a unit square's four clipped corners with a
+/// witness 0.2 outside one side, and again with it on that side.
+#[test]
+fn a_witness_is_kept_only_outside_the_clipped_hull() {
+    let square = [
+        DVec3::new(-1.0, -1.0, 0.0),
+        DVec3::new(1.0, -1.0, 0.0),
+        DVec3::new(1.0, 1.0, 0.0),
+        DVec3::new(-1.0, 1.0, 0.0),
+    ];
+    for (witness, kept_it) in [(DVec3::new(1.2, 0.3, 0.0), true), (DVec3::new(1.0, 0.3, 0.0), false)] {
+        let at = |i: usize| match i {
+            4 => Some((witness, -0.01, false)),
+            _ => square.get(i).map(|&p| (p, 0.0, true)),
+        };
+        let kept = super::pruned(&[0, 1, 2, 3, 4], at, DVec3::Z);
+        assert_eq!(kept.contains(&4), kept_it, "witness at {witness}: kept {kept:?}");
+        assert!(kept.starts_with(&[0, 1, 2, 3]), "witness at {witness}: kept {kept:?}");
+    }
+}
+
+/// A 16-gon of support (a cylinder's end face) keeps eight points, every other vertex, holding 90 % of its area.
+#[test]
+fn a_polygon_past_eight_corners_keeps_eight() {
+    let corners: Vec<DVec3> = (0..16)
+        .map(|k| {
+            let a = core::f64::consts::TAU * f64::from(k) / 16.0;
+            DVec3::new(a.cos(), a.sin(), 0.0)
+        })
+        .collect();
+    let candidates: Vec<usize> = (0..16).collect();
+    let kept = super::pruned(&candidates, |i| corners.get(i).map(|&p| (p, 0.0, true)), DVec3::Z);
+    assert_eq!(kept.len(), 8, "kept {kept:?}");
+    let area = |idx: &[usize]| {
+        let k = idx.len();
+        (0..k).map(|j| corners[idx[j]].cross(corners[idx[(j + 1) % k]]).z).sum::<f64>() * 0.5
+    };
+    assert!(area(&kept) / area(&candidates) > 0.9, "kept {kept:?}: {} of the area", area(&kept) / area(&candidates));
+}

@@ -149,13 +149,13 @@ impl Narrow<'_> {
             // the patch, so the extra point duplicated one rim edge of a wheel rolling on its tread and the edge carried
             // a few per cent more support than the other, leaning the wheel 0.0035 rad in a second (#82; the round 14
             // review, finding 4). Inside the clipped points' hull it adds nothing to the support but a lopsided share,
-            // so it is kept only where nothing was clipped.
-            let clipped = m.points.iter().any(|p| known(p.fid1.0, p.fid2.0));
-            let candidates: Vec<usize> = (0..m.points.len())
-                .filter(|&i| m.points.get(i).is_some_and(|p| !clipped || known(p.fid1.0, p.fid2.0)))
-                .collect();
+            // so it is kept only where it stands outside that hull (`pruned`; the round 15 review, risk 7).
+            let candidates: Vec<usize> = (0..m.points.len()).collect();
             let at = |i: usize| {
-                m.points.get(i).map(|p| (sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1)), p.dist))
+                m.points.get(i).map(|p| {
+                    let local = sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1));
+                    (local, p.dist, known(p.fid1.0, p.fid2.0))
+                })
             };
             for p in pruned(&candidates, at, local_n).into_iter().filter_map(|i| m.points.get(i)) {
                 let features = (sub_feature(p.fid1.0, m.subshape1), sub_feature(p.fid2.0, m.subshape2));
@@ -181,47 +181,131 @@ impl Narrow<'_> {
     }
 }
 
-/// The points of a manifold kept, at most four: all of them when there are no more, else the four that hold the most
-/// of its support (Jolt Physics' contact pruning; Bullet's persistent manifold, Coumans, keeps four the same way): the
-/// deepest, the one farthest from it, and on each side of the line through those two the one farthest from it, which
-/// span the largest quadrilateral of the patch. parry's box-on-box manifold clips both faces and adds the edges' crossings:
-/// a box landing a milliradian askew on another found ten points, three packed constraints for one pair, and a
-/// stacked pile carried a quarter more points than its faces needed. Four points hold a flat face's three modes, the
-/// push and its two tilts, with the area that resists them; the rest add only shares of the same support. Ties keep the
-/// first, so the choice is the same on any thread. `at` gives a candidate's point on body a and its separation; `n` is
-/// the normal in a's axes. Returns the kept candidates in their order.
-fn pruned(candidates: &[usize], at: impl Fn(usize) -> Option<(DVec3, f64)>, n: DVec3) -> Vec<usize> {
-    if candidates.len() <= 4 {
-        return candidates.to_vec();
+/// Where an unknown-feature point must stand outside the clipped points' hull to add to the support, m: rounding
+/// (a witness on the hull's edge lies on it to 1e-15 of the part's size).
+const ON_HULL: f64 = 1e-9;
+/// The most points a pair keeps: two packed constraints of four.
+const MOST_POINTS: usize = 8;
+
+/// The points of a manifold kept: the vertices of the hull of its support, at most [`MOST_POINTS`].
+///
+/// A face resting on another is held by normal forces anywhere in the hull of its contact points (the support
+/// polygon), and a load whose line of action passes inside it is balanced without tipping. Points inside the hull add
+/// only shares of the same support. Kept to four (Jolt's and Bullet's rule), a pentagon of support lost a corner: a
+/// square face clipped by a rotated edge rests on (−1, −1), (1, 1), (−1, 1), (1, 0), (0, −1), and a load through
+/// (0.45, −0.45), inside it, is outside every four of them (the round 15 review, risk 7). So every vertex of the hull is
+/// kept, the points inside and on its edges dropped (parry's box-on-box manifold clips both faces and adds the edges'
+/// crossings: ten points for a box landing a milliradian askew, whose hull is the face's eight-cornered clip). Past
+/// eight vertices (a cylinder's end face, a polygon of its circle) the vertex whose triangle with its neighbours is
+/// smallest is dropped, one at a time: the support lost is that triangle's area (a 16-gon's octagon keeps 90 % of it).
+///
+/// An unknown-feature point (parry's distance witness) is kept only where it stands outside the known points' hull by
+/// more than [`ON_HULL`]; with no known point, the unknown ones are the manifold. At most four points, all kept, keep
+/// their order. Ties keep the first, so the choice is the same on any thread. `at` gives a candidate's point on body a,
+/// its separation and whether its features are known; `n` is the normal in a's axes. Returns the kept candidates in
+/// their order.
+fn pruned(candidates: &[usize], at: impl Fn(usize) -> Option<(DVec3, f64, bool)>, n: DVec3) -> Vec<usize> {
+    let (u, v) = n.normalize_or(DVec3::Z).any_orthonormal_pair();
+    let plane = |i: usize| at(i).map_or((0.0, 0.0), |p| (p.0.dot(u), p.0.dot(v)));
+    let known: Vec<usize> = candidates.iter().copied().filter(|&i| at(i).is_some_and(|p| p.2)).collect();
+    let points: Vec<usize> = if known.is_empty() {
+        candidates.to_vec()
+    } else {
+        let hull = hull_of(&known, &plane);
+        let outside = |i: usize| distance_outside(&hull, &plane, plane(i)) > ON_HULL;
+        candidates.iter().copied().filter(|&i| known.binary_search(&i).is_ok() || outside(i)).collect()
+    };
+    if points.len() <= 4 {
+        return points;
     }
-    let point = |i: usize| at(i).map_or(DVec3::ZERO, |p| p.0);
-    let depth = |i: usize| at(i).map_or(f64::INFINITY, |p| p.1);
-    let best = |score: &dyn Fn(usize) -> f64| {
-        let mut found: Option<(usize, f64)> = None;
-        for &i in candidates {
-            let v = score(i);
-            if found.is_none_or(|(_, b)| v > b) {
-                found = Some((i, v));
+    let mut hull = hull_of(&points, &plane);
+    while hull.len() > MOST_POINTS {
+        let k = hull.len();
+        let area = |j: usize| {
+            let (a, b, c) = (hull.get((j + k - 1) % k), hull.get(j), hull.get((j + 1) % k));
+            match (a, b, c) {
+                (Some(&a), Some(&b), Some(&c)) => cross(plane(a), plane(b), plane(c)).abs(),
+                _ => f64::INFINITY,
+            }
+        };
+        let mut least = 0;
+        for j in 1..k {
+            if area(j) < area(least) {
+                least = j;
             }
         }
-        found
+        hull.remove(least);
+    }
+    hull.sort_unstable();
+    hull
+}
+
+/// `(b − a) × (c − a)` in the plane.
+fn cross(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> f64 {
+    (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
+}
+
+/// The vertices of the convex hull of `points` in the plane (`plane` gives each one's coordinates), counter-clockwise,
+/// points on its edges and repeats dropped (Andrew's monotone chain; de Berg et al., *Computational Geometry*, 3rd ed.,
+/// section 1.1). Ties keep the first, so the hull is the same on any thread.
+fn hull_of(points: &[usize], plane: &impl Fn(usize) -> (f64, f64)) -> Vec<usize> {
+    let mut sorted = points.to_vec();
+    sorted.sort_by(|&a, &b| {
+        let (pa, pb) = (plane(a), plane(b));
+        pa.0.total_cmp(&pb.0).then(pa.1.total_cmp(&pb.1))
+    });
+    sorted.dedup_by(|a, b| plane(*a) == plane(*b));
+    if sorted.len() <= 2 {
+        return sorted;
+    }
+    let mut hull: Vec<usize> = Vec::with_capacity(2 * sorted.len());
+    for pass in [true, false] {
+        let start = hull.len();
+        let order: Vec<usize> = if pass { sorted.clone() } else { sorted.iter().rev().copied().collect() };
+        for i in order {
+            while hull.len() >= start + 2 {
+                let (Some(&a), Some(&b)) = (hull.get(hull.len() - 2), hull.last()) else { break };
+                if cross(plane(a), plane(b), plane(i)) > 0.0 {
+                    break;
+                }
+                hull.pop();
+            }
+            hull.push(i);
+        }
+        // The last point of each chain is the first of the next.
+        hull.pop();
+    }
+    hull
+}
+
+/// How far a point `p` stands outside the convex hull `hull` (counter-clockwise, as [`hull_of`] gives it), m; zero
+/// or less inside. A hull of one or two points is that point or segment.
+fn distance_outside(hull: &[usize], plane: &impl Fn(usize) -> (f64, f64), p: (f64, f64)) -> f64 {
+    let along = |a: (f64, f64), b: (f64, f64)| {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 > 0.0 { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+        let (ex, ey) = (p.0 - a.0 - t * dx, p.1 - a.1 - t * dy);
+        kn_math::det::sqrt(ex * ex + ey * ey)
     };
-    let Some((first, _)) = best(&|i| -depth(i)) else { return candidates.to_vec() };
-    let p1 = point(first);
-    let Some((second, _)) = best(&|i| (point(i) - p1).length_squared()) else { return vec![first] };
-    let line = point(second) - p1;
-    let side = |i: usize| (point(i) - p1).cross(line).dot(n);
-    let mut kept = vec![first, second];
-    for sign in [1.0, -1.0] {
-        if let Some((i, v)) = best(&|i| sign * side(i))
-            && v > 0.0
-            && !kept.contains(&i)
-        {
-            kept.push(i);
+    match hull {
+        [] => f64::INFINITY,
+        [a] => along(plane(*a), plane(*a)),
+        [a, b] => along(plane(*a), plane(*b)),
+        _ => {
+            let k = hull.len();
+            let mut most = f64::NEG_INFINITY;
+            for j in 0..k {
+                let (Some(&a), Some(&b)) = (hull.get(j), hull.get((j + 1) % k)) else { continue };
+                let (pa, pb) = (plane(a), plane(b));
+                let len = kn_math::det::sqrt((pb.0 - pa.0).powi(2) + (pb.1 - pa.1).powi(2));
+                if len > 0.0 {
+                    most = kn_math::det::max(most, -cross(pa, pb, p) / len);
+                }
+            }
+            most
         }
     }
-    kept.sort_unstable();
-    kept
 }
 
 /// Whether a manifold point's features are known (parry's packed id 0 is unknown).
