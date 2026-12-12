@@ -34,6 +34,9 @@ fn main() {
             }
         }
         worst = worst.max(s.total());
+        if std::env::var_os("SPIN").is_some() {
+            print_split(n, &scene.stage().world);
+        }
         if n % 60 == 0
             || n + 1 == steps
             || s.total() > 20.0
@@ -95,4 +98,25 @@ fn main() {
         sum.control / n,
         scene.hash()
     );
+}
+
+/// `SPIN=1`: on a split step, the fastest-turning body, its shape and its rate.
+fn print_split(n: u32, w: &kn_physics::World) {
+    if w.substeps_last() <= 1 {
+        return;
+    }
+    if let Some((rate, i, b)) = w
+        .bodies()
+        .enumerate()
+        .filter_map(|(i, b)| Some((w.velocity(b)?.1.length(), i, b)))
+        .max_by(|a, c| a.0.total_cmp(&c.0))
+    {
+        println!(
+            "  step {n}: {} substeps, body {i} at {:.3} turns {rate:.1} rad/s, w {:?}, shape {:?}",
+            w.substeps_last(),
+            w.pose(b).map(|p| p.position).unwrap_or_default(),
+            w.velocity(b).map(|v| v.1),
+            w.shape(b)
+        );
+    }
 }
