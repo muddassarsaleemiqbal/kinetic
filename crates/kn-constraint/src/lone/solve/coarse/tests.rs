@@ -113,3 +113,40 @@ fn the_coarse_step_never_pushes_points_that_part() {
     assert!(pushes.iter().all(|&l| l == 0.0), "pushed {pushes:?} N s");
     assert_eq!(e.wb.lanes()[0], w, "the body's turn changed");
 }
+
+/// The round 16 review's finding 10: a nearly singular direction's curvature is read from the impulse it sums to, not
+/// from `xᵀ (Cᵀ K C) x`, whose entries of about 1 cancel to 1e-16. A free body of unit mass and inertia on a fixed plane
+/// at two points 21 nm apart along y (arms 1 and 1.000000021 m), loaded 10 N s each, no gaps, moving at 1e-8 m/s
+/// along the normal and turning at 1e-8 rad/s about z. The computed curvature carried the slope's size and the step
+/// moved ∓2.2 N s between the points, raising the energy from 1e-16 to 1.77e-16 J. The coarse step never raises it.
+#[test]
+fn the_coarse_step_reads_a_nearly_singular_curvature_from_its_impulse() {
+    let inv_inertia = [WSym::ZERO, WSym::new([kn_math::DMat3::IDENTITY; LANES])];
+    let anchors = [DVec3::new(0.0, 1.0, 0.0), DVec3::new(0.0, 1.000_000_021, 0.0)];
+    let mut points = [Point::default(); MAX_POINTS];
+    for (q, &r) in points.iter_mut().zip(&anchors) {
+        q.rb = WVec::new([r; LANES]);
+        q.ra = q.rb;
+        q.lambda[0] = Wide::splat(10.0);
+    }
+    let (v, w) = (DVec3::new(1e-8, 0.0, 0.0), DVec3::new(0.0, 0.0, 1e-8));
+    let ims = Wide::splat(1.0);
+    let mut e = Ends { u: WVec::new([v; LANES]), wa: WVec::ZERO, wb: WVec::new([w; LANES]), ims };
+    let normals: [Row; MAX_POINTS] = core::array::from_fn(|i| Row::new(&points[i], AXES[0], &inv_inertia));
+    for (q, r) in points.iter_mut().zip(&normals).take(anchors.len()) {
+        q.mass[0] = Wide::splat(1.0).over(ims + r.b.dot(&r.ib));
+    }
+    let on = Mask::from_flags([true; LANES]);
+    let has: [Mask; MAX_POINTS] = core::array::from_fn(|i| if i < 2 { on } else { Mask::default() });
+    let separations = [Wide::ZERO; MAX_POINTS];
+    let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
+    let coarse = Coarse::new((&points, &normals), &has, anchors.len(), (ims, one, zero));
+    let soft = Soft::new(30.0, 10.0, 1.0 / 240.0);
+    let before = energy(1.0, DVec3::ONE, v, w);
+    let args = (1.0 / 240.0, false, zero, soft, zero);
+    coarse.apply(&mut e, (&mut points, &normals), (&has, &separations), anchors.len(), args);
+    let (v1, w1) = (e.u.lanes()[0], e.wb.lanes()[0]);
+    let after = energy(1.0, DVec3::ONE, v1, w1);
+    let pushes: Vec<f64> = points.iter().take(2).map(|q| q.lambda[0].lane(0)).collect();
+    assert!(after <= before * (1.0 + 1e-9), "energy {before} J became {after} J (impulses {pushes:?})");
+}

@@ -17,7 +17,7 @@ use kn_math::DVec3;
 
 use super::STILL;
 use super::state::{BodyMass, Swing};
-use super::wide::{Frame, LANES, Mask, WSym, WVec, Wide, part};
+use super::wide::{Frame, LANES, Mask, WSym, WVec, Wide, part, part_mut};
 use kn_body::{BodyEntry, Pose};
 use kn_contact::ContactPoint;
 
@@ -73,6 +73,15 @@ impl Arm {
     #[inline(always)]
     pub(crate) fn dot(&self, w: &WVec) -> Wide {
         part(w, self.k) * self.ck + part(w, self.l) * self.cl
+    }
+
+    /// `r × e_j` as a vector (its two parts not zero, `k` and `l`).
+    #[inline(always)]
+    pub(crate) fn vector(&self) -> WVec {
+        let mut v = WVec::ZERO;
+        *part_mut(&mut v, self.k) = self.ck;
+        *part_mut(&mut v, self.l) = self.cl;
+        v
     }
 
     /// The response `K (r × e_j)`: two columns of `K`.

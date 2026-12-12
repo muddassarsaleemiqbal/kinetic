@@ -20,7 +20,7 @@
 
 use super::{Ends, Row, speculative};
 use crate::lone::bundle::Point;
-use crate::lone::wide::{Mask, Wide, part};
+use crate::lone::wide::{Mask, WVec, Wide, part};
 use crate::solve::Soft;
 
 /// A mode whose spread is below this share of the largest is one the points cannot tell apart from none.
@@ -34,13 +34,15 @@ pub(super) struct Coarse<const N: usize> {
     c: [[Wide; 3]; N],
     /// The normal rows' diagonal `k_ii`.
     kd: [Wide; N],
-    /// `Cᵀ K C` (its modes left out made the identity) and its inverse, row-major.
-    gk: [[Wide; 3]; 3],
+    /// The inverse of `Cᵀ (m_s K + i_s D) C` (its modes left out made the identity), row-major.
     g: [[Wide; 3]; 3],
     /// The inverse of `Cᵀ C` (its modes left out made the identity): the points' least-squares fit by the modes.
     fit: [[Wide; 3]; 3],
     /// The normal rows' block `K`, row-major, for the warp step's curvature.
     k: [[Wide; N]; N],
+    /// The pass's mass scale `m_s` and the summed inverse masses, for the step's curvature.
+    ms: Wide,
+    ims: Wide,
     /// Lanes whose coarse step is taken: a present, moving patch.
     on: Mask,
 }
@@ -160,7 +162,7 @@ impl<const N: usize> Coarse<N> {
         fill(&mut cc, 1, keep1);
         fill(&mut cc, 2, keep2);
         let (fit, _) = inverse(&cc);
-        Self { c, kd, gk, g, fit, k, on }
+        Self { c, kd, g, fit, k, ms, ims, on }
     }
 
     /// The warp step, in the relaxing pass: along the directions of the normal rows' loads that the patch's modes cannot
@@ -268,7 +270,7 @@ impl<const N: usize> Coarse<N> {
         // In the relaxing pass every row is rigid, a gap's only shifting its target speed, and the space holds the
         // active rows alone (`solve.rs`), so a lane with a gap takes the step there too.
         let one_mode = if bias { gaps.not() } else { Mask::default().not() };
-        let stepped = self.step(&lambda, &residual, is, one_mode, used);
+        let stepped = self.step((&lambda, &residual), normals, is, one_mode, used);
         for ((q, r), (&new, &old)) in points.iter_mut().zip(normals).zip(stepped.iter().zip(&lambda)).take(used) {
             e.push(r, new - old);
             q.lambda[0] = new;
@@ -281,7 +283,14 @@ impl<const N: usize> Coarse<N> {
     /// rigidly, some pushing softly) takes none. Returns each point's new impulse: the step is shortened so that no
     /// impulse goes below zero (a point the full step would pull is left to the sweep).
     #[inline(always)]
-    fn step(&self, lambda: &[Wide; N], residual: &[Wide; N], is: Wide, one_mode: Mask, used: usize) -> [Wide; N] {
+    fn step(
+        &self,
+        (lambda, residual): (&[Wide; N], &[Wide; N]),
+        normals: &[Row; N],
+        is: Wide,
+        one_mode: Mask,
+        used: usize,
+    ) -> [Wide; N] {
         let zero = Wide::ZERO;
         // Cᵀ (r + i_s D λ).
         let mut rhs = [zero; 3];
@@ -312,11 +321,22 @@ impl<const N: usize> Coarse<N> {
         // 11, 1984; Kornhuber, "Monotone multigrid methods for elliptic variational inequalities I", *Numer. Math.*
         // 69, 1994). Clamping each point at zero after a full step was not: two coincident points' tilt, a mode
         // that costs nearly nothing, put +37 N s on one and −37 on the other, and the clamp left the 37 (#85).
-        let [k0, k1, k2] = core::array::from_fn(|a| {
-            let [g0, g1, g2] = self.gk.get(a).copied().unwrap_or([zero; 3]);
-            g0 * x0 + g1 * x1 + g2 * x2
-        });
-        let curvature = x0 * k0 + x1 * k1 + x2 * k2;
+        // The curvature `δᵀ (m_s K + i_s D) δ`, its `K` part read from the impulse the step sums to, `|Jᵀ δ|²` in the
+        // bodies' inverse masses (the linear impulse `Σ δ_i` and each side's moment `Σ δ_i (r_i × n)`): a square,
+        // accurate where the direction is nearly free. Read as `xᵀ (Cᵀ K C) x`, entries of about 1 cancelled to 1e-16
+        // on two points 21 nm apart, and a step of ∓2.2 N s raised the energy by three quarters (the round 16 review,
+        // finding 10).
+        let (mut push, mut own) = (zero, zero);
+        let (mut ma, mut mb, mut sa, mut sb) = (WVec::ZERO, WVec::ZERO, WVec::ZERO, WVec::ZERO);
+        for ((&d, r), &kii) in delta.iter().zip(normals).zip(&self.kd).take(used) {
+            push = push + d;
+            ma = ma + r.a.vector().scale(d);
+            mb = mb + r.b.vector().scale(d);
+            sa = sa + r.ia.scale(d);
+            sb = sb + r.ib.scale(d);
+            own = own + kii * d * d;
+        }
+        let curvature = self.ms * (self.ims * push * push + ma.dot(sa) + mb.dot(sb)) + is * own;
         let slope = x0 * b0 + x1 * b1 + x2 * b2;
         let one = Wide::splat(1.0);
         // The lesser of two lanes, as a select (both are finite and at least zero here).
