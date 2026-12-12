@@ -161,7 +161,7 @@ impl Ends {
 /// (decisions §31). A test on the impulses' change against their size, as it was, stopped a narrow wheel's two tread
 /// points 8 % apart at first contact, though they changed under a thousandth a sweep, and the wheel leaned and steered
 /// off (#82; the round 14 review, finding 5).
-const SETTLED: f64 = 1e-4;
+pub(super) const SETTLED: f64 = 1e-4;
 
 /// The linear impulse a bundle's impulses moved from `was` to `now` amount to, along the frame's axes: their
 /// change summed over the points.
@@ -331,6 +331,11 @@ impl Bundle {
         }
         let open = if BIAS { Mask::default() } else { stopped.not().and(present) };
         e.store(&start, impulse(points, &was, used), self, &frame, state);
+        if !BIAS {
+            for (lane, slot) in self.open.iter_mut().enumerate() {
+                *slot = open.lane(lane);
+            }
+        }
         open.count()
     }
 

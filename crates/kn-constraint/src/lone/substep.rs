@@ -6,6 +6,7 @@ use rayon::prelude::*;
 
 use super::STILL;
 use super::bundle::{Bundle, Lanes, MAX_POINTS};
+use super::settle::ROUNDS;
 use super::stages::{Blocks, Context, Stage};
 use super::state::{BodyMass, BodyState};
 use super::wide::LANES;
@@ -202,17 +203,41 @@ impl Scene<'_> {
     /// The biased passes, then the bodies' positions.
     pub(crate) fn lone_push(&mut self) {
         let stages: Vec<Stage> = (0..PUSHES)
-            .flat_map(|_| self.colours().map(|colour| Stage::Solve { colour, bias: true, place: false }))
+            .flat_map(|_| self.colours().map(|colour| Stage::Solve { colour, bias: true, place: false, again: false }))
             .chain([Stage::Integrate])
             .collect();
         self.lone_run(&stages);
     }
 
-    /// The relaxing pass.
+    /// The relaxing pass, then its re-sweeps (`settle.rs`).
     pub(crate) fn lone_settle(&mut self) {
-        let stages: Vec<Stage> =
-            self.colours().map(|colour| Stage::Solve { colour, bias: false, place: false }).collect();
+        let stages: Vec<Stage> = self
+            .colours()
+            .map(|colour| Stage::Solve { colour, bias: false, place: false, again: false })
+            .chain([Stage::Mark])
+            .collect();
         self.lone_run(&stages);
+        self.lone_again();
+    }
+
+    /// The relaxing pass's rounds of re-sweeps of the marked constraints, until none is marked or [`ROUNDS`] have run,
+    /// then its unsettled constraints counted (`settle.rs`).
+    fn lone_again(&mut self) {
+        let again: Vec<Stage> = self
+            .colours()
+            .map(|colour| Stage::Solve { colour, bias: false, place: false, again: true })
+            .chain([Stage::Mark])
+            .collect();
+        for _ in 0..ROUNDS {
+            if !self.lone.bundles.iter().any(Bundle::any_marked) {
+                break;
+            }
+            if kn_body::profile::ENABLED {
+                kn_body::profile::count("packed: re-sweep rounds", 1);
+            }
+            self.lone_run(&again);
+        }
+        *self.unsettled += self.lone.bundles.iter().map(Bundle::unsettled).sum::<u64>();
     }
 
     /// Whether the packed solver has the step to itself: no awake tree for the general solver, no pair left to it
@@ -223,27 +248,36 @@ impl Scene<'_> {
     }
 
     /// Every substep of a step the packed solver has to itself ([`Scene::lone_alone`]), in one broadcast on the
-    /// thread pool: each substep's free motion, rows and warm start, biased passes, positions and relaxing pass.
-    /// A broadcast costs some 30 µs to start and join; a step of four substeps made twenty. Each body takes its free
+    /// thread pool: each substep's free motion, rows and warm start, biased passes, positions and relaxing pass, one
+    /// broadcast a substep (its re-sweeps, `settle.rs`, after it when they are needed). A broadcast costs some 30 µs
+    /// to start and join; a step of four substeps made twenty. Each body takes its free
     /// motion in the warm start of its first constraint and its position after its last in the last biased pass,
     /// as nothing touches it in between, so a substep has no stage for either but one for the bodies in no
     /// constraint (when there are any): two waits for every thread fewer a substep, with the same results.
     pub fn lone_steps(&mut self, substeps: usize) {
         let colours = self.colours();
         let loose = !self.lone.loose.is_empty();
-        let mut stages = Vec::new();
+        // A substep's stages in one broadcast, its relaxing pass's re-sweeps after it when any constraint is marked.
         for k in 0..substeps {
+            let mut stages = Vec::new();
             if loose {
                 stages.push(Stage::Loose);
             }
             stages.extend(colours.clone().map(|colour| Stage::Warm { colour, first: k == 0, free: true }));
             for pass in 0..PUSHES {
                 let place = pass + 1 == PUSHES;
-                stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: true, place }));
+                stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: true, place, again: false }));
             }
-            stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: false, place: false }));
+            stages.extend(colours.clone().map(|colour| Stage::Solve {
+                colour,
+                bias: false,
+                place: false,
+                again: false,
+            }));
+            stages.push(Stage::Mark);
+            self.lone_run(&stages);
+            self.lone_again();
         }
-        self.lone_run(&stages);
     }
 
     /// Writes every lone body's state into its tree at the step's end, leaving the packed state as the next step's

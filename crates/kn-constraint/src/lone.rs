@@ -18,6 +18,7 @@
 
 mod bundle;
 mod constraint;
+mod settle;
 mod solve;
 mod stages;
 mod state;

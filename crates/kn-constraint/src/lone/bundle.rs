@@ -132,6 +132,11 @@ pub(crate) struct Bundle {
     pub(crate) n: WVec,
     pub(crate) t: [WVec; 2],
     pub(crate) points: [Point; MAX_POINTS],
+    /// Each lane's bodies' velocities as its last relaxing sweeps left them, `[v_a, ω_a, v_b, ω_b]`, whether it was
+    /// open at their end, and whether its bodies have moved since by more than the settling speed (`settle.rs`).
+    pub(crate) seen: [[kn_math::DVec3; 4]; LANES],
+    pub(crate) open: [bool; LANES],
+    pub(crate) marked: [bool; LANES],
 }
 
 impl Bundle {
@@ -154,6 +159,9 @@ impl Bundle {
             round: [Wide::ZERO; 2],
             lambda: [Wide::ZERO; 3],
         }; MAX_POINTS],
+        seen: [[kn_math::DVec3::ZERO; 4]; LANES],
+        open: [false; LANES],
+        marked: [false; LANES],
     };
 
     /// The most points any lane has.

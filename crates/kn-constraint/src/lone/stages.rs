@@ -33,8 +33,11 @@ pub(crate) enum Stage {
     /// first constraint this is takes its free motion over the substep first (in place of a [`Stage::Free`]).
     Warm { colour: usize, first: bool, free: bool },
     /// A colour's soft Gauss-Seidel pass, biased or relaxing. With `place`, each body whose last constraint this is
-    /// then takes its position (in place of a [`Stage::Integrate`] after the substep's last biased pass).
-    Solve { colour: usize, bias: bool, place: bool },
+    /// then takes its position (in place of a [`Stage::Integrate`] after the substep's last biased pass). With
+    /// `again`, a round of re-sweeps: only the bundles with a lane marked (`settle.rs`).
+    Solve { colour: usize, bias: bool, place: bool, again: bool },
+    /// Every bundle's lanes marked for another relaxing sweep or not (`settle.rs`).
+    Mark,
     /// Every body's position: its free motion plus what the contacts changed.
     Integrate,
     /// Every body's free motion over the substep, from where the last left it.
@@ -54,6 +57,7 @@ impl Stage {
             Self::Integrate => "stage.integrate",
             Self::Free => "stage.free",
             Self::Loose => "stage.loose",
+            Self::Mark => "stage.mark",
         }
     }
 }
@@ -130,17 +134,18 @@ impl<'a> Blocks<'a> {
             }
             Stage::Integrate | Stage::Free => bodies.div_ceil(BODY_BLOCK),
             Stage::Loose => loose.div_ceil(BODY_BLOCK),
+            Stage::Mark => self.blocks.len(),
         }
     }
 
     /// Runs a block of a stage.
     fn work(&self, stage: Stage, block: usize, cx: &Context<'_>) {
-        let colour = match stage {
+        let index = match stage {
             Stage::Integrate | Stage::Free => return bodies(stage, block, cx),
             Stage::Loose => return loose(block, cx),
-            Stage::Warm { colour, .. } | Stage::Solve { colour, .. } => colour,
+            Stage::Mark => block,
+            Stage::Warm { colour, .. } | Stage::Solve { colour, .. } => self.colour(colour).0 + block,
         };
-        let index = self.colour(colour).0 + block;
         let Some(lock) = self.blocks.get(index) else { return };
         let start = self.starts.get(index).copied().unwrap_or(0);
         let mut guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
@@ -159,12 +164,20 @@ impl<'a> Blocks<'a> {
                     }
                     c.warm_start(cx.state);
                 }
+                Stage::Solve { again, .. } if again && !c.any_marked() => {}
                 Stage::Solve { bias, place, .. } => {
-                    cx.unsettled.fetch_add(c.solve(cx.state, (cx.h, cx.sweeps), bias, cx.soft), Ordering::Relaxed);
+                    let open = c.solve(cx.state, (cx.h, cx.sweeps), bias, cx.soft);
+                    if bias {
+                        cx.unsettled.fetch_add(open, Ordering::Relaxed);
+                    } else {
+                        // The relaxing pass's lanes left unsettled are counted once its re-sweeps end (`settle.rs`).
+                        c.keep_seen(cx.state);
+                    }
                     if place {
                         each_body(c, at, cx.last, cx, |s, m| place_body(s, m, cx.h));
                     }
                 }
+                Stage::Mark => c.mark(cx.state),
                 Stage::Integrate | Stage::Free | Stage::Loose => {}
             }
         }
