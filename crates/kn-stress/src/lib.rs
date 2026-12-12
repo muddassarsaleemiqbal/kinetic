@@ -27,6 +27,7 @@ pub use couple::Coupled;
 pub use hash::Hasher;
 pub use rng::Rng;
 pub use scene::{Budget, Info, Kind, Per, Scene, build};
+pub use scenes::vehicle::scene_lifted as vehicle_lifted;
 pub use stage::{Split, Stage};
 
 /// The coupled step, s: 240 a second, the step the networks and the multibody world share
