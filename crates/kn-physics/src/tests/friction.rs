@@ -111,15 +111,10 @@ fn a_round_side_on_a_slope_holds() {
 
 /// A lone 0.5 m steel box sliding at 4 m/s on level steel ground along the diagonal of its contact's friction axes
 /// (`tangents` of +y: −z and −x) slows at `μ g`, friction being a force of at most `μ N` in any direction. The packed
-/// solver clamps each axis to `μ N` alone, and on the diagonal the box slows at `√2 μ g` (#79). Its speed after
-/// 0.25 s within 1 % of `v₀ − μ g t`.
-///
-/// Fails today: 8.37 m/s² against 5.88. The disk (each row in turn, the pair scaled back onto it) passes it, but a lone
-/// box on a 20° slope at 74 % of its friction then settled 1.26 mm before sleeping, against 0.29 with the clamps (and
-/// the slope test's 1 mm): the sequential corner solve leaves one corner exactly at its own `μ N`. A manifold's friction
-/// solved as one patch is the fix; recorded in decisions §29.
+/// solver clamped each axis to `μ N` alone, and on the diagonal the box slowed at `√2 μ g`, 8.37 m/s² against 5.88
+/// (#79). Its point's two rows are now one block on the disk, as the general solver's are. Its speed after 0.25 s
+/// within 1 % of `v₀ − μ g t` (measured: 3e-6).
 #[test]
-#[ignore = "#79: the packed solver's friction is clamped per axis"]
 fn a_box_sliding_on_a_diagonal_slows_at_mu_g() {
     let mut w = World::default();
     let ground = Shape::cuboid(DVec3::new(100.0, 1.0, 100.0));
@@ -181,7 +176,7 @@ fn a_round_contact_slips_the_same_in_a_moving_frame() {
     );
 }
 
-/// A 0.1 m steel ball slid across steel ground at 2 m/s until its friction holds a kept impulse, then grafted at its
+/// A 0.1 m steel ball slid across steel ground at 2 m/s for six steps, its friction holding a kept impulse, then grafted at its
 /// pose onto a vertical slider from a post and held up by exactly its weight (round 13 review, finding 8). Its
 /// contact with the ground stays, unloaded, and both its friction directions are now ones the slider forbids: rows of
 /// no mass, skipped by the sweeps, kept their impulses at zero normal force, and the readout put them on the slider.
@@ -195,7 +190,8 @@ fn a_blocked_friction_row_keeps_no_impulse_past_its_normal() {
         BodyDesc::dynamic(Shape::Sphere { radius: Meters::new(r) }, Material::STEEL, Pose::at(DVec3::Y * (r - 1e-5)));
     desc.velocity = DVec3::X * 2.0;
     let ball = w.add_body(&desc).unwrap();
-    for _ in 0..24 {
+    // Still sliding: it rolls only after `2 v₀ / (7 μ g)`, about 0.1 s.
+    for _ in 0..6 {
         w.step();
     }
     let kept = w.contacts.points().iter().map(|p| p.lambda_t[0].abs() + p.lambda_t[1].abs()).fold(0.0, f64::max);

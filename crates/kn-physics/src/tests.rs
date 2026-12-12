@@ -667,13 +667,10 @@ fn a_sliding_box_stops_at_v_squared_over_two_mu_g() {
     assert!(w.velocity(body).unwrap().0.length() < 1e-3, "still moving");
 }
 
-/// A 1 m wooden box on a concrete slab tilted 20° holds still: static friction holds while `tan θ` (0.364) is below
-/// `μ` (0.49; Meriam & Kraige, *Statics*, section 6/3). Placed touching, in 2.5 s it may move at most 1 mm; friction
-/// on the velocity alone let it creep by the exact integration's `½ g h² sin θ` a substep.
-/// A 1 m box on a 20° slope, both surfaces of friction 0.6, released at rest, through the packed solver alone
-/// (`welded` false) or, with a small block welded on top so that it is a tree of two links, through the general
-/// solver. `tan 20° = 0.364 < 0.6`, so static friction holds it (Coulomb): it must stay within 1 mm for 10 s.
-fn creep_on_a_slope(welded: bool) -> f64 {
+/// A 1 m box on a 20° slope, both surfaces of friction 0.6, released at rest touching it, through the packed solver
+/// alone (`welded` false) or, with a small block welded on top so that it is a tree of two links, through the general
+/// solver, for 10 s: how far it slid along the slope and how far it moved along its normal (out of it positive).
+fn creep_on_a_slope(welded: bool) -> (f64, f64) {
     let mut w = World::default();
     let tilt = kn_math::DQuat::from_rotation_z(20_f64.to_radians());
     let grip = Material { friction: 0.6, ..Material::WOOD };
@@ -692,17 +689,36 @@ fn creep_on_a_slope(welded: bool) -> f64 {
     for _ in 0..600 {
         sixtieth(&mut w);
     }
-    (w.pose(body).unwrap().position - start).length()
+    let moved = w.pose(body).unwrap().position - start;
+    let normal = tilt * DVec3::Y;
+    ((moved - normal * moved.dot(normal)).length(), moved.dot(normal))
 }
 
+/// `tan 20° = 0.364 < 0.6`, so static friction holds the box (Coulomb; Meriam & Kraige, *Statics*, section 6/3): it
+/// slides at most 1 mm along the slope in 10 s, whichever solver steps it (measured: 0.18 mm packed, 8 µm general),
+/// where friction on the velocity alone let it creep by the exact integration's `½ g h² sin θ` a substep. Along its
+/// normal it settles into the slab no deeper than the contact's own compliance allows: a soft contact is a spring
+/// of natural frequency `ω` (`CONTACT_HERTZ`, 30 Hz), whose static deflection under the normal part of gravity is
+/// `g cos θ / ω²`, 0.259 mm (measured: 0.169 mm packed, 14 µm out general), and no more than that out of it. The two
+/// were one 1 mm bound on the whole displacement, which read the settling as creep (#79, the parent's decision in
+/// decisions §30).
 #[test]
 fn a_box_on_a_20_degree_slope_with_friction_0_6_stays_put_for_10_s() {
+    let omega = core::f64::consts::TAU * 30.0;
+    let deflection = 9.806_65 * 20_f64.to_radians().cos() / (omega * omega);
     for welded in [false, true] {
-        let crept = creep_on_a_slope(welded);
-        assert!(crept < 1e-3, "welded {welded}: moved {crept} m in 10 s");
+        let (along, normal) = creep_on_a_slope(welded);
+        assert!(along < 1e-3, "welded {welded}: slid {along} m in 10 s");
+        assert!(normal.abs() <= deflection, "welded {welded}: moved {normal} m along its normal");
     }
 }
 
+/// A 1 m wooden box on a concrete slab tilted 20° holds still: static friction holds while `tan θ` (0.364) is below
+/// `μ` (0.49; Meriam & Kraige, *Statics*, section 6/3). Placed touching, in 2.5 s it may slide at most 1 mm along the
+/// slope (measured 0.18 mm) and settle along its normal no more than the contact's static deflection (0.17 mm against
+/// 0.259); friction on the velocity alone let it creep by the exact integration's `½ g h² sin θ` a substep. At 74 % of
+/// its friction it crept 1.09 mm with the patch's friction exact (#79): one sweep of the relaxing pass left its face's
+/// rocking mode at 9.4 mrad/s (`lone/solve.rs`, `MAX_SWEEPS`).
 #[test]
 fn a_box_on_a_gentle_incline_holds_still() {
     let mut w = World::default();
@@ -720,8 +736,13 @@ fn a_box_on_a_gentle_incline_holds_still() {
     for _ in 0..150 {
         sixtieth(&mut w);
     }
-    let crept = (w.pose(body).unwrap().position - start).length();
-    assert!(crept < 1e-3, "moved {crept} m in 2.5 s");
+    let moved = w.pose(body).unwrap().position - start;
+    let normal = tilt * DVec3::Y;
+    let (along, out) = ((moved - normal * moved.dot(normal)).length(), moved.dot(normal));
+    let omega = core::f64::consts::TAU * 30.0;
+    let deflection = 9.806_65 * 20_f64.to_radians().cos() / (omega * omega);
+    assert!(along < 1e-3, "slid {along} m in 2.5 s");
+    assert!(out.abs() <= deflection, "moved {out} m along its normal");
 }
 
 /// Issue #60: a steel member (240 × 80 × 80 mm, 12.06 kg) knocked off scene G's collapse falls at 17 m/s spinning

@@ -14,6 +14,7 @@ use kn_articulation::{Source, Tree};
 use kn_body::Sv;
 
 mod disk;
+pub(crate) use disk::disk_block;
 
 /// The largest speed at which overlap is pushed out, in m/s.
 pub(crate) const MAX_PUSH: f64 = 3.0;

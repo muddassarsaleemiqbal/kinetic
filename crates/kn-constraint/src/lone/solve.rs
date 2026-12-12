@@ -11,6 +11,8 @@
 //! before its rows. With both velocities, the displacements and the masks held, a third of the pass's
 //! instructions were loads and stores of spilled values.
 
+mod patch;
+
 use kn_math::DVec3;
 
 use super::STILL;
@@ -112,32 +114,24 @@ impl Ends {
     }
 }
 
-/// A friction row of point `q` along `axes`, in the lanes `on`: its impulse kept within `±limit`.
+/// How little a sweep may move a constraint's impulses, against their size, for the relaxing pass to stop sweeping it:
+/// a part in a thousand.
+const SETTLED: f64 = 1e-3;
+/// The most sweeps the relaxing pass gives one constraint.
+const MAX_SWEEPS: usize = 8;
+
+/// Whether no lane's impulses moved more than [`SETTLED`] of their size since `before`.
 #[inline(always)]
-fn friction_row(
-    e: &mut Ends,
-    q: &mut Point,
-    on: Mask,
-    axes: (usize, usize, usize),
-    limit: Wide,
-    fold: Wide,
-    inv_inertia: &[WSym; 2],
-) {
-    let j = axes.0;
-    let (Some(&mass), Some(&drift), Some(&lambda)) = (q.mass.get(j), q.drift.get(j), q.lambda.get(j)) else {
-        return;
-    };
-    let live = on.and(mass.ne(Wide::ZERO));
-    if !live.any() {
-        return;
+fn settled(now: &[Point; MAX_POINTS], before: &[[Wide; 3]; MAX_POINTS], used: usize) -> bool {
+    let (mut moved, mut size) = (Wide::ZERO, Wide::ZERO);
+    for (q, b) in now.iter().zip(before).take(used) {
+        for (&l, &w) in q.lambda.iter().zip(b) {
+            let d = l - w;
+            moved = moved + d * d;
+            size = size + l * l;
+        }
     }
-    let r = Row::new(q, axes, inv_inertia);
-    let vt = e.row_velocity(&r) + drift * fold;
-    let new = Wide::select(live, (lambda - mass * vt).max(-limit).min(limit), lambda);
-    e.push(&r, new - lambda);
-    if let Some(l) = q.lambda.get_mut(j) {
-        *l = new;
-    }
+    !moved.gt(size * Wide::splat(SETTLED * SETTLED)).any()
 }
 
 /// The linear impulse a bundle's impulses moved from `was` to `now` amount to, along the frame's axes: their
@@ -196,26 +190,33 @@ impl Bundle {
         let Self { friction, inv_inertia, points, .. } = self;
         let (friction, inv_inertia) = (*friction, *inv_inertia);
         let fold = Wide::splat(if BIAS { 1.0 / h } else { 0.0 });
-        for ((q, &on), &s) in points.iter_mut().zip(&has).zip(&separations).take(used) {
-            let live = on.and(q.mass[0].ne(Wide::ZERO));
-            if !live.any() {
-                continue;
+        // The relaxing pass leaves the velocity the step ends with, and one sweep of a face's corners leaves its rocking
+        // mode unconverged: a box held by friction on a slope at 74 % of it rocked at 9.4 mrad/s, which the next
+        // biased pass (on positions) does not remove, and crept 2 mm/s until it slept. So the relaxing pass sweeps a
+        // constraint's own rows again until its impulses move less than `SETTLED` of themselves (at most
+        // `MAX_SWEEPS`): a block Gauss-Seidel step, each constraint solved alone against its neighbours' last
+        // impulses (#79). The biased pass is a soft step on positions and is swept once.
+        let sweeps = if BIAS { 1 } else { MAX_SWEEPS };
+        for sweep in 0..sweeps {
+            let before = points.map(|q| q.lambda);
+            for ((q, &on), &s) in points.iter_mut().zip(&has).zip(&separations).take(used) {
+                let live = on.and(q.mass[0].ne(Wide::ZERO));
+                if !live.any() {
+                    continue;
+                }
+                let r = Row::new(q, AXES[0], &inv_inertia);
+                let (bias_v, mass_scale, impulse_scale) = speculative(s, h, BIAS, soft);
+                let lambda = q.lambda[0];
+                let d = -q.mass[0] * mass_scale * (e.row_velocity(&r) + q.drift[0] * fold + bias_v)
+                    - impulse_scale * lambda;
+                let new = Wide::select(live, (lambda + d).max(Wide::ZERO), lambda);
+                e.push(&r, new - lambda);
+                q.lambda[0] = new;
             }
-            let r = Row::new(q, AXES[0], &inv_inertia);
-            let (bias_v, mass_scale, impulse_scale) = speculative(s, h, BIAS, soft);
-            let lambda = q.lambda[0];
-            let d =
-                -q.mass[0] * mass_scale * (e.row_velocity(&r) + q.drift[0] * fold + bias_v) - impulse_scale * lambda;
-            let new = Wide::select(live, (lambda + d).max(Wide::ZERO), lambda);
-            e.push(&r, new - lambda);
-            q.lambda[0] = new;
-        }
-        for (q, &on) in points.iter_mut().zip(&has).take(used) {
-            let limit = q.lambda[0] * friction;
-            // Each axis written out, so that it is a constant and the vectors' parts stay in registers: in a loop
-            // over the two, `e`'s parts were picked at run time, through memory.
-            friction_row(&mut e, q, on, AXES[1], limit, fold, &inv_inertia);
-            friction_row(&mut e, q, on, AXES[2], limit, fold, &inv_inertia);
+            patch::friction(&mut e, points, &has, used, friction, fold, &inv_inertia);
+            if sweep + 1 < sweeps && settled(points, &before, used) {
+                break;
+            }
         }
         e.store(&start, impulse(points, &was, used), self, &frame, state);
     }

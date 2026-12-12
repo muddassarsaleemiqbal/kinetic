@@ -87,6 +87,12 @@ impl Wide {
         Self(min2(self.0, o.0), min2(self.1, o.1))
     }
 
+    /// Each lane's square root (correctly rounded, IEEE 754 §5.4.1).
+    #[inline(always)]
+    pub(crate) fn sqrt(self) -> Self {
+        Self(self.0.sqrt(), self.1.sqrt())
+    }
+
     /// Lanes greater than `o`'s.
     #[inline(always)]
     pub(crate) fn gt(self, o: Self) -> Mask {
