@@ -143,7 +143,20 @@ impl Narrow<'_> {
             // along x, a compound of one part), and a body's collider is always made from its shape.
             let n_b = relative.rotation.conjugate() * local_n;
             let (round_a, round_b) = (curvature(&ea.shape, local_n), curvature(&eb.shape, -n_b));
-            for p in &m.points {
+            // parry's polygonal-feature manifold in 3-D adds its distance search's closest point, features unknown,
+            // to the points it clips from the two features: on a face or a line contact the search lands anywhere on
+            // the patch, so the extra point duplicated one rim edge of a wheel rolling on its tread and the edge carried
+            // a few per cent more support than the other, leaning the wheel 0.0035 rad in a second (#82; the round 14
+            // review, finding 4). Inside the clipped points' hull it adds nothing to the support but a lopsided share,
+            // so it is kept only where nothing was clipped.
+            let clipped = m.points.iter().any(|p| known(p.fid1.0, p.fid2.0));
+            let candidates: Vec<usize> = (0..m.points.len())
+                .filter(|&i| m.points.get(i).is_some_and(|p| !clipped || known(p.fid1.0, p.fid2.0)))
+                .collect();
+            let at = |i: usize| {
+                m.points.get(i).map(|p| (sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1)), p.dist))
+            };
+            for p in pruned(&candidates, at, local_n).into_iter().filter_map(|i| m.points.get(i)) {
                 let features = (sub_feature(p.fid1.0, m.subshape1), sub_feature(p.fid2.0, m.subshape2));
                 let local_a = sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1));
                 let local_b = sub_b.map_or(p.local_p2, |s| s.transform_point(p.local_p2));
@@ -165,6 +178,54 @@ impl Narrow<'_> {
         }
         Some(Found { relative, reach })
     }
+}
+
+/// The points of a manifold kept, at most four: all of them when there are no more, else the four that hold the most
+/// of its support (Jolt Physics' contact pruning; Bullet's persistent manifold, Coumans, keeps four the same way): the
+/// deepest, the one farthest from it, and on each side of the line through those two the one farthest from it, which
+/// span the largest quadrilateral of the patch. parry's box-on-box manifold clips both faces and adds the edges' crossings:
+/// a box landing a milliradian askew on another found ten points, three packed constraints for one pair, and a
+/// stacked pile carried a quarter more points than its faces needed. Four points hold a flat face's three modes, the
+/// push and its two tilts, with the area that resists them; the rest add only shares of the same support. Ties keep the
+/// first, so the choice is the same on any thread. `at` gives a candidate's point on body a and its separation; `n` is
+/// the normal in a's axes. Returns the kept candidates in their order.
+fn pruned(candidates: &[usize], at: impl Fn(usize) -> Option<(DVec3, f64)>, n: DVec3) -> Vec<usize> {
+    if candidates.len() <= 4 {
+        return candidates.to_vec();
+    }
+    let point = |i: usize| at(i).map_or(DVec3::ZERO, |p| p.0);
+    let depth = |i: usize| at(i).map_or(f64::INFINITY, |p| p.1);
+    let best = |score: &dyn Fn(usize) -> f64| {
+        let mut found: Option<(usize, f64)> = None;
+        for &i in candidates {
+            let v = score(i);
+            if found.is_none_or(|(_, b)| v > b) {
+                found = Some((i, v));
+            }
+        }
+        found
+    };
+    let Some((first, _)) = best(&|i| -depth(i)) else { return candidates.to_vec() };
+    let p1 = point(first);
+    let Some((second, _)) = best(&|i| (point(i) - p1).length_squared()) else { return vec![first] };
+    let line = point(second) - p1;
+    let side = |i: usize| (point(i) - p1).cross(line).dot(n);
+    let mut kept = vec![first, second];
+    for sign in [1.0, -1.0] {
+        if let Some((i, v)) = best(&|i| sign * side(i))
+            && v > 0.0
+            && !kept.contains(&i)
+        {
+            kept.push(i);
+        }
+    }
+    kept.sort_unstable();
+    kept
+}
+
+/// Whether a manifold point's features are known (parry's packed id 0 is unknown).
+fn known(a: u32, b: u32) -> bool {
+    a != 0 || b != 0
 }
 
 /// A manifold's normal (from a to b, in a's axes) exactly: where its points lie on a flat face of either shape (a box's
