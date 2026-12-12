@@ -8,6 +8,17 @@ fn circuit_200082_converges() {
     assert!(outcome.is_ok(), "{:?}", outcome.err());
 }
 
+/// The round 20 review's finding 9 began #94's fresh stamps the second time a stamp within tolerance on cached flows had
+/// not converged, not at 80 % of the budget: these two circuits then never converged (seed 300034 at step 115, 300058
+/// at step 0, residual about 1.1e-4), and the change was reverted (decisions §37). Both must hold every invariant.
+#[test]
+fn circuits_300034_and_300058_converge() {
+    for seed in [300_034, 300_058] {
+        let outcome = super::run(seed, false);
+        assert!(outcome.is_ok(), "seed {seed}: {:?}", outcome.err());
+    }
+}
+
 /// Issue #70: the coupled trials that missed their networks' tolerance were rigs on a 60 Hz world coupled at the
 /// networks' 1/240 s. The ports read each step's mean rate over a quarter of the world's step, four times too fast,
 /// and a light rotor on a stiff motor rang between the motor's lines, doubling its swing each step to 1e8 rad/s
