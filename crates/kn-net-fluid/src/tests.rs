@@ -5,6 +5,7 @@ mod counterbalance;
 mod elements;
 mod hydraulic;
 mod invariants;
+mod latency;
 mod sectional;
 
 /// `true` if `got` is within `tolerance` (a fraction) of `want`.

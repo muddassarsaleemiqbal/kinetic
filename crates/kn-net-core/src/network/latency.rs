@@ -9,7 +9,7 @@
 //! nothing.
 //!
 //! What a part's solve reads: its potentials, its elements' stamps (each a function of the element's own state, the
-//! step and the frequency, `Element::eval` taking `&self`), and for a nonlinear part the points its junctions were last
+//! step and the frequency, `Element::eval` taking `&self`; an element's state includes its store's contents), and for a nonlinear part the points its junctions were last
 //! limited from. So a part is latent when all of these hold:
 //!
 //! - its last solve converged in its first Newton iteration and left its junctions' points as they were (a nonlinear
@@ -21,7 +21,8 @@
 //!   after its commit as before it;
 //! - every element handed out to change since (`Network::get_mut`, `Network::set_motion`) gives the same stamp as it
 //!   did before it was handed out;
-//! - the step and the frequency are the same.
+//! - the step and the frequency are the same;
+//! - no store one of its elements draws on changed at the last commit (a tank fitting's head: `Network::move_stores`).
 //!
 //! "The same stamp" is the element's [`crate::Element::stamp_key`] when it gives one (a breaker: whether it is closed),
 //! else its flows and Jacobian at the present potentials, bit for bit.

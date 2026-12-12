@@ -413,11 +413,14 @@ impl<S: Scalar> Network<S> {
     }
 
     /// Each store's contents moved on by its elements' moves, summed in their order, kept within its capacity, and
-    /// handed back to them.
+    /// handed back to them. A store's contents are read by its elements' stamps (a tank fitting's head), so a part
+    /// with an element on a store whose contents changed is not latent (`network/latency.rs`; the round 20 review,
+    /// finding 1: a quiet part kept the old head while another part drew the tank down, and made oil from nothing).
     fn move_stores(&mut self) {
         if self.stores.is_empty() {
             return;
         }
+        let before: Vec<u64> = self.stores.iter().map(|s| s.0.to_bits()).collect();
         for e in &mut self.elements {
             if let Some(Store(s)) = e.store()
                 && let Some(store) = self.stores.get_mut(s)
@@ -428,11 +431,16 @@ impl<S: Scalar> Network<S> {
         for store in &mut self.stores {
             store.0 = store.0.clamp(0.0, store.1);
         }
-        for e in &mut self.elements {
+        for (g, e) in self.elements.iter_mut().enumerate() {
             if let Some(Store(s)) = e.store()
                 && let Some(&(contents, _)) = self.stores.get(s)
             {
                 e.set_store(contents);
+                if before.get(s) != Some(&contents.to_bits())
+                    && let Some(c) = self.owner.get(g).and_then(|&c| self.components.get_mut(c))
+                {
+                    c.unready();
+                }
             }
         }
     }
