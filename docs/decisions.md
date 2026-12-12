@@ -4706,6 +4706,29 @@ is about 1.95 ms a frame (Gauss–Seidel passes 0.77, tree 708's 78-link chain 0
 small serial pieces 0.4); about 20 hand-overs a step at 5–20 µs add 0.4–1.6 ms, so 2.4–3.5 ms on this Mac. Measured
 quietly over 600 frames with no fault: 4.26–4.62 ms.
 
+### Step splits (the rotor spike's finding; parent's addition)
+
+The rotor spike measured scene A splitting its step on its own on 211 of 1,200 steps (from step 432, up to 9
+substeps) and its pattern changing with any unrelated moving body (one box at 50 m/s far away: 461 steps differed).
+That was on the core that faulted at 4.3 s. **Now** (`examples/watch.rs` counts them): A splits **0 of 2,400** steps,
+A-monster 0 of 1,200, the fleet 0 of 1,200 (before #98), H 0, I 0; **G 180 of 2,400, at most 3 substeps** (its
+collapse's debris turning fast against the pile, one island with the pile). The fast link the asweep spike saw in tree 0
+at 4.3 s was the steering lever and tie rod of the fault above.
+
+**Test (f609ec1):** scene A with a 0.5 m box flying level at 50 m/s 200 m away, and without it: A's every body's pose
+and velocity bit for bit the same at each of 1,200 steps, and its splits the same. It passes on this round's core. So
+did, by hand, a far box tumbling free at 30 rad/s, one spinning at 60 rad/s on a slab, and a bar spun hard on a hinge
+with nothing touching it: none of them asks for a split (a link no contact, loop or rope reads does not, and a free
+body's turn is integrated whole), and none changed A.
+
+**The split decision is still the world's** (`World::substeps_needed`, the fastest read link over every awake tree):
+an island whose read link turns fast enough splits every island's step. **Not made per island this round** (#40): the
+packed solver colours its constraints over the whole world and runs its stages for all bodies at once, shared bodies
+are handed between it and the general solver each pass, and the kept impulses are rescaled to the substep's length
+world-wide (`rescale_impulses`); each must become per island, with each island's bits independent of the others',
+before an island can take its own substeps. On today's scenes it would change no figure: the only scene that splits,
+G, splits as the one island its debris and pile make.
+
 ### The soil spike's core defects (parent's addition to the round; `spikes/soil/RESULTS.md`)
 
 1. **`kn-couple`'s gauge: fixed (d6d5e56).** A drive line `F − c q̇` is backward Euler on the damping: through the
