@@ -4,9 +4,12 @@
 //! is isotropic). The two rows' impulses `λ` change the point's two slip velocities by `K Δλ`, where `K = J M⁻¹ Jᵀ`
 //! is the rows' 2 × 2 effective inverse mass, cross term included. Sticking, the slip is removed exactly:
 //! `Δλ = −K⁻¹ v`. Sliding, the impulse is the point of the disk closest to that answer in `K`'s own metric, the one
-//! the kinetic energy measures, so the step is the exact minimiser of the energy over the disk and never adds
-//! energy (the frictional contact problem as a convex projection: Moreau, "Unilateral contact and dry friction in
-//! finite freedom dynamics", 1988; Anitescu and Potra, *Nonlinear Dynamics* 14, 1997). A direction the joints block
+//! the kinetic energy measures, so the step is the exact minimiser of the energy over the disk (the frictional
+//! contact problem as a convex projection: Moreau, "Unilateral contact and dry friction in finite freedom dynamics",
+//! 1988; Anitescu and Potra, *Nonlinear Dynamics* 14, 1997). It adds no energy when the impulse it starts from lies
+//! on the disk; when the normal has shrunk the disk below it since, bringing it back onto the disk can (`K = I`, an
+//! impulse of (2, 0) at no slip and a radius of 1: +0.5), as any clamp of a projected Gauss-Seidel sweep does (the
+//! round 13 review, nit 14). A direction the joints block
 //! (an eigenvalue of `K` below [`super::BLOCKED`] of the larger) moves nothing and is left out.
 //!
 //! Two clamps, one a direction, let friction reach `√2 μ N` on a diagonal; one mass for both rows, the smaller,

@@ -37,3 +37,15 @@ fn the_block_sticks_exactly_and_slides_on_the_disk_without_adding_energy() {
     assert_eq!(a, 0.0);
     assert!((b - (2.0 - 0.3 / 0.01)).abs() < 1e-12, "{b}");
 }
+
+/// From an impulse the disk no longer holds (the normal shrank since), the block's step back onto it is still the
+/// energy's minimiser over the disk, but it adds energy against the start: `K = I`, (2, 0) at no slip, radius 1, lands
+/// on (1, 0), +0.5 (the round 13 review, nit 14).
+#[test]
+fn from_outside_the_disk_the_step_back_can_add_energy() {
+    let k = [1.0, 0.0, 1.0];
+    let (a, b) = disk_block([2.0, 0.0], [0.0, 0.0], k, 1.0);
+    assert!((a - 1.0).abs() < 1e-12 && b.abs() < 1e-12, "{a}, {b}");
+    let e = energy([a - 2.0, b], [0.0, 0.0], k);
+    assert!((e - 0.5).abs() < 1e-12, "{e}");
+}
