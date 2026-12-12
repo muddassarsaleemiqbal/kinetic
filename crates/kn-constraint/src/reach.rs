@@ -11,8 +11,10 @@
 //! pass of the articulated-body method; Featherstone, *Rigid Body Dynamics Algorithms*, 2008, section 7.3), and the
 //! impulse it would take alone, its velocity and position error over its own response: `Λ = (|J v| + |C| / h) /
 //! (J M⁻¹ Jᵀ)`. Its kept impulse is not in it: that is held through the free motion as a force (`held.rs`), and the
-//! velocities already carry it. A joint of response `r` per unit of that impulse moves at most `|q̇| + |r| Λ`, and is
-//! given its stop's row, a speculative inequality, if that reaches the stop within the substep.
+//! velocities already carry it. A joint of response `rᵢ` per unit of coupling `i`'s impulse moves at most
+//! `|q̇| + Σᵢ |rᵢ| Λᵢ`, every coupling's push summed (two on one tree, each geared to a rider on one carriage, carry it
+//! 1.67 times as far as one: the round 18 review, finding 2), and is given its stop's row, a speculative inequality,
+//! if that reaches the stop within the substep.
 
 use super::rows::{Kind, Owner, Row, row_trees, sources, stop_row, stops};
 use super::solve::first_contact;
@@ -39,7 +41,10 @@ impl Part<'_> {
             })
             .collect();
         has.sort_unstable();
-        let mut added = Vec::new();
+        // Each stopped joint's reach, a coupling's at a time: (joint, tree, link, its gaps, its rate, the movement
+        // the couplings' impulses could give it). Summed per joint below: two couplings on one tree each carry a
+        // carriage under them, and their pushes add (the round 18 review, finding 2).
+        let mut reaches: Vec<(usize, usize, usize, [f64; 2], f64, f64)> = Vec::new();
         for row in &couplings {
             let error = self.row_velocity(row).abs() + row.c.abs() / h;
             // Each tree's response to a unit impulse along the row, read where a stop could use it.
@@ -66,16 +71,28 @@ impl Part<'_> {
                 continue;
             }
             let impulse = error / k;
-            for (ji, tree, link, gaps, rate, r) in responses {
-                let reach = h * (rate + r * impulse);
-                let [lower, upper_gap] = gaps;
-                for (upper, c) in [(false, lower), (true, upper_gap)] {
-                    if c < reach && has.binary_search(&(ji, upper)).is_err() {
-                        let lambda = self.joints.get(ji).and_then(|j| j.lambda.get(3 + usize::from(upper)).copied());
-                        added.push(stop_row(ji, (tree, link), upper, c, lambda.unwrap_or(0.0)));
-                        if let Err(at) = has.binary_search(&(ji, upper)) {
-                            has.insert(at, (ji, upper));
-                        }
+            reaches.extend(
+                responses.into_iter().map(|(ji, tree, link, gaps, rate, r)| (ji, tree, link, gaps, rate, r * impulse)),
+            );
+        }
+        // A joint's rate once, every coupling's push on it summed.
+        reaches.sort_by_key(|r| r.0);
+        let mut summed: Vec<(usize, usize, usize, [f64; 2], f64)> = Vec::new();
+        for (ji, tree, link, gaps, rate, push) in reaches {
+            match summed.last_mut() {
+                Some(last) if last.0 == ji => last.4 += push,
+                _ => summed.push((ji, tree, link, gaps, rate + push)),
+            }
+        }
+        let mut added = Vec::new();
+        for (ji, tree, link, [lower, upper_gap], speed) in summed {
+            let reach = h * speed;
+            for (upper, c) in [(false, lower), (true, upper_gap)] {
+                if c < reach && has.binary_search(&(ji, upper)).is_err() {
+                    let lambda = self.joints.get(ji).and_then(|j| j.lambda.get(3 + usize::from(upper)).copied());
+                    added.push(stop_row(ji, (tree, link), upper, c, lambda.unwrap_or(0.0)));
+                    if let Err(at) = has.binary_search(&(ji, upper)) {
+                        has.insert(at, (ji, upper));
                     }
                 }
             }
