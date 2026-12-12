@@ -35,11 +35,14 @@ fn exact_latency_leaves_the_harness_bit_for_bit() {
 
 /// Scene E over 480 steps, its valves shifting from 2 s: with exact latency and its check on, every element carries
 /// and keeps the same, bit for bit, as without, and no part is found changed unseen. Every group draws on the one tank,
-/// whose contents change every step, so no part is skipped (`Network::move_stores`).
+/// whose contents change every step, so no part is ever skipped (`Network::move_stores`): this gate checks the path
+/// where latency must give way, and that it does (the round 21 review, finding 9). A part skipped on a store is checked
+/// by `kn-net-fluid`'s `tests/latency.rs` (two parts at rest on one tank). So latency gives nothing to a hydraulic
+/// circuit on a shared tank while oil moves, a working machine's normal state (§38).
 #[test]
-fn exact_latency_keeps_the_hydraulics() {
+fn exact_latency_gives_way_on_a_working_tank() {
     let g = super::hydraulics(1, 480);
-    assert_eq!((g.worst.0, g.states.0, g.misses), (0.0, 0.0, 0), "{g:?}");
+    assert_eq!((g.worst.0, g.states.0, g.misses, g.skipped), (0.0, 0.0, 0, 0), "{g:?}");
 }
 
 /// The scheduled contact search finds what a full one does on scene A, its crane warmed and working (120 steps): every

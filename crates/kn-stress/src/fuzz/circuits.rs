@@ -42,6 +42,8 @@ fn network_ok<S: kn_net::Scalar>(
 /// A random DC circuit under test, its switches toggled mid-run.
 pub(crate) struct NetTrial {
     pub(crate) net: Network<f64>,
+    /// The most Newton iterations a step has taken.
+    pub(crate) most: u32,
     switches: Vec<Handle<Switch>>,
     rng: Rng,
 }
@@ -142,7 +144,7 @@ pub(crate) fn build_with(drawn: &Drawn, settings: kn_net::Settings) -> NetTrial 
             }
         }
     }
-    NetTrial { net, switches, rng: Rng::new(drawn.switching) }
+    NetTrial { net, most: 0, switches, rng: Rng::new(drawn.switching) }
 }
 
 /// A random circuit, drawn and built.
@@ -159,6 +161,9 @@ impl Trial for NetTrial {
             }
         }
         let r = self.net.step(Seconds::new(DT_COUPLED));
+        if let Ok(report) = &r {
+            self.most = self.most.max(report.iterations);
+        }
         network_ok(&self.net, r)
     }
 

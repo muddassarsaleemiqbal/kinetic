@@ -8,6 +8,18 @@ fn circuit_200082_converges() {
     assert!(outcome.is_ok(), "{:?}", outcome.err());
 }
 
+/// The round 21 review, finding 7: #94's fallback holds circuit 200082 to its iterations a step (83, decisions §37);
+/// a regression to more than 90 fails here, though the circuit would still converge within Newton's budget.
+#[test]
+fn circuit_200082_converges_within_its_iterations() {
+    use super::Trial;
+    let mut t = super::circuits::circuit(&mut crate::Rng::new(200_082));
+    for step in 0..super::STEPS {
+        assert!(t.step(step).is_ok(), "step {step} failed");
+    }
+    assert!(t.most <= 90, "{} Newton iterations in a step", t.most);
+}
+
 /// The round 20 review's finding 9 began #94's fresh stamps the second time a stamp within tolerance on cached flows had
 /// not converged, not at 80 % of the budget: these two circuits then never converged (seed 300034 at step 115, 300058
 /// at step 0, residual about 1.1e-4), and the change was reverted (decisions §37). Both must hold every invariant.
