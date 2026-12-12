@@ -4,8 +4,8 @@
 use super::table::{Coefficients, Influence, combine};
 
 /// How near the decision a utilisation may come before the direct solve decides it: a relative and an absolute
-/// padding on every bound, and the band about 1 (ultimate) and between the two largest overloads that is left to the
-/// direct solve. The table and the direct solve each give the loads to rounding; on the frames tested they agree to
+/// padding on every bound, and the band about 1 (ultimate), `GUARD` times the beam's bound where that passes 1, and
+/// between the two largest overloads that is left to the direct solve. The table and the direct solve each give the loads to rounding; on the frames tested they agree to
 /// 5e-9 of the largest load after breaks and to 5e-10 before (`tests.rs`), so a decision more than this from its
 /// threshold is the same either way. The bound's own rounding, about 50 modes' sums, is some 1e-14.
 pub const GUARD: f64 = 1e-8;
@@ -72,7 +72,9 @@ impl Influence {
                 }
                 out.found += 1;
                 let u = m.section.stress(&combine(row, &c.0), &m.material).utilisation;
-                if (u - 1.0).abs() <= GUARD {
+                // The band scales with the beam's bound, `Σ |cⱼ| U(Rⱼ)`: the table's error and `combine`'s rounding
+                // are relative to the loads its modes carry, not to its own (the round 18 review, finding 5).
+                if (u - 1.0).abs() <= GUARD * kn_math::det::max(1.0, bound(bounds, &abs)) {
                     return Verdict::Ambiguous;
                 }
                 second = kn_math::det::max(second, kn_math::det::min(out.peak, u));

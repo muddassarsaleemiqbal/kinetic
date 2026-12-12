@@ -197,6 +197,43 @@ fn a_utilisation_at_ultimate_goes_to_the_direct_solve() {
     }
 }
 
+/// The round 18 review, finding 5: a weld near ultimate in a frame whose peak is far past it. Cases scaled so one
+/// beam sits from 1e-9 to 1e-7 either side of ultimate while the peak is about ten: the check leaves it to the direct
+/// solve, or finds the direct solve's overloads and peak. The table's error is relative to the largest load, so a band
+/// fixed in utilisation could decide such a beam otherwise than the direct solve; it is padded by the beam's bound.
+#[test]
+fn a_beam_near_ultimate_beside_a_far_peak_is_decided_as_the_direct_solve_does() {
+    let (nodes, beams) = plate();
+    let frame = Frame::new(nodes, &beams).unwrap();
+    let t = table(&frame);
+    let (loads, _) = case(&mut Rng(5), 0.3);
+    let us = utilisations(&frame, &direct(&frame, &t.at_ports(&loads), DVec3::ZERO));
+    let peak = expected(&us).0;
+    // The beam nearest a tenth of the peak.
+    let b = (0..us.len()).min_by(|&i, &j| (us[i] / peak - 0.1).abs().total_cmp(&(us[j] / peak - 0.1).abs())).unwrap();
+    let (mut screened, mut ambiguous) = (0, 0);
+    for off in [-1e-7, -3e-8, -1e-8, -1e-9, 1e-9, 1e-8, 3e-8, 1e-7] {
+        let k = (1.0 + off) / us[b];
+        let scaled: Vec<PointLoad> =
+            loads.iter().map(|l| PointLoad { at: l.at, force: l.force * k, moment: l.moment * k }).collect();
+        let truth = expected(&utilisations(&frame, &direct(&frame, &t.at_ports(&scaled), DVec3::ZERO)));
+        match t.check(&t.coefficients(&scaled, DVec3::ZERO).unwrap()) {
+            Verdict::Ambiguous => ambiguous += 1,
+            Verdict::Screened(c) => {
+                screened += 1;
+                assert_eq!(c.past, truth.1, "beam {b} at 1 {off:+e}: peak {}", truth.0);
+                assert!(
+                    (c.peak - truth.0).abs() <= 1e-9 * truth.0,
+                    "at 1 {off:+e}: peak {} against {}",
+                    c.peak,
+                    truth.0
+                );
+            }
+        }
+    }
+    assert!(ambiguous > 0 && screened + ambiguous == 8, "{screened} screened, {ambiguous} left to the direct solve");
+}
+
 /// A load away from every port has no coefficients, and is left where it acts for the direct solve; a port on a
 /// node, or a group naming a port twice, is refused.
 #[test]
