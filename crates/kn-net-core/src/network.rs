@@ -25,6 +25,12 @@ pub struct Settings {
     /// solved again, and its elements whose commit is a function of their potentials alone do not commit again
     /// (`network/latency.rs`). On by default; off, every part is solved every step.
     pub latency: bool,
+    /// Whether each part about to be skipped as latent has its residual evaluated again at its potentials, its
+    /// elements as they now stand, and compared with its last solve's bit for bit: an element whose
+    /// [`crate::Element::steady`] or [`crate::Element::stamp_key`] is untrue changes it. Such a part is counted
+    /// ([`Network::latency_misses`]) and solved after all. On in debug builds, where the tests run; it costs an
+    /// evaluation of every element a skipped part holds.
+    pub check: bool,
 }
 
 impl Default for Settings {
@@ -34,7 +40,7 @@ impl Default for Settings {
     /// convergence turns quadratic, and in 27 of 500 random circuits that took 41 to 62 iterations (issue #45). A
     /// step that converges stops at once, so the limit costs only the steps that need it.
     fn default() -> Self {
-        Self { max_iterations: 100, latency: false }
+        Self { max_iterations: 100, latency: true, check: cfg!(debug_assertions) }
     }
 }
 
@@ -115,6 +121,8 @@ pub struct Network<S: Scalar> {
     pub(crate) kept_lines: latency::Kept<S>,
     /// Whether `newton_where` is running for a solve rather than a commit's finish.
     pub(crate) in_solve: bool,
+    /// Parts the latency check found changed when they were to be skipped ([`Settings::check`]).
+    pub(crate) misses: u64,
 }
 
 impl<S: Scalar> Default for Network<S> {
@@ -147,6 +155,7 @@ impl<S: Scalar> Network<S> {
             steady: Vec::new(),
             kept_lines: Vec::new(),
             in_solve: false,
+            misses: 0,
         }
     }
 
@@ -283,6 +292,25 @@ impl<S: Scalar> Network<S> {
     #[must_use]
     pub fn skipped_parts(&self) -> usize {
         self.components.iter().filter(|c| c.skipped).count()
+    }
+
+    /// Parts the latency check found changed when they were to be skipped, since the network was made: zero unless
+    /// an element's [`crate::Element::steady`] or [`crate::Element::stamp_key`] is untrue ([`Settings::check`]).
+    #[must_use]
+    pub fn latency_misses(&self) -> u64 {
+        self.misses
+    }
+
+    /// Element `index`'s flows out of its terminals at the present potentials, by its own law, into `out` (empty if
+    /// there is no such element): what it carries, for comparing two solves of one network.
+    pub fn element_flows(&self, index: usize, out: &mut Vec<S>) {
+        out.clear();
+        let Some(e) = self.elements.get(index) else { return };
+        let t = e.terminals();
+        let v: Vec<S> = t.iter().map(|k| self.x.get(k.index()).copied().unwrap_or(S::ZERO)).collect();
+        out.resize(t.len(), S::ZERO);
+        let mut jac = vec![S::ZERO; t.len() * t.len()];
+        e.eval(&self.ctx, &v, out, &mut jac);
     }
 
     /// A node's domain.

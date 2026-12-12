@@ -33,6 +33,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use rayon::prelude::*;
 
+use super::component::Around;
 use super::{Network, PortLine};
 use crate::Scalar;
 use crate::element::{Ctx, Element};
@@ -151,9 +152,19 @@ impl<S: Scalar> Network<S> {
 
     /// Before a solve: which parts are skipped this step.
     pub(super) fn choose_skipped(&mut self) {
-        let (latency, ctx) = (self.settings.latency, self.ctx);
+        let (latency, ctx, check) = (self.settings.latency, self.ctx, self.settings.check);
+        let around = Around::new(&self.elements, &self.ctx, &self.settings);
         for c in &mut self.components {
             c.skipped = latency && c.latent_ready && c.latent_ctx == Some(ctx);
+            // The check (`Settings::check`): its residual at its potentials, its elements as they now stand, is the one
+            // found the same way when it was marked ready, bit for bit, or something it reads has changed unseen and it
+            // is solved. Found the same way: its solve's own residual sums its linear flows through the stamp it kept,
+            // `J (x − x₀)`, in another order, and differed from a fresh one in its fourteenth digit.
+            if c.skipped && check && c.scaled_residual(around).to_bits() != c.checked.to_bits() {
+                self.misses += 1;
+                c.skipped = false;
+                c.unready();
+            }
             if c.skipped {
                 c.residual_here = Some(c.residual);
             }
@@ -165,7 +176,8 @@ impl<S: Scalar> Network<S> {
         if !self.settings.latency {
             return;
         }
-        let ctx = self.ctx;
+        let (ctx, check) = (self.ctx, self.settings.check);
+        let around = Around::new(&self.elements, &self.ctx, &self.settings);
         for c in &mut self.components {
             if c.skipped {
                 continue;
@@ -186,6 +198,9 @@ impl<S: Scalar> Network<S> {
             let need = if linear { REFINE } else { 1 };
             c.latent_ready = eligible && c.calm >= need;
             c.latent_ctx = Some(ctx);
+            if check && c.latent_ready {
+                c.checked = c.scaled_residual(around);
+            }
         }
     }
 

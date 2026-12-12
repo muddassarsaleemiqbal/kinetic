@@ -154,6 +154,9 @@ pub(crate) struct Component<S: Scalar> {
     /// doubling to a limit (latency).
     pub(crate) cooldown: u32,
     pub(crate) backoff: u32,
+    /// Its residual found afresh when it was last marked ready to be skipped, for the latency check
+    /// (`Settings::check`).
+    pub(crate) checked: f64,
     /// Whether its last Newton solve left its junctions' linearisation points as they were (latency).
     pub(crate) stable_points: bool,
     /// Solves in a row since anything it reads last changed (latency).
@@ -290,6 +293,7 @@ impl<S: Scalar> Component<S> {
             last_iterations: 0,
             cooldown: 0,
             backoff: 1,
+            checked: f64::NAN,
             stable_points: true,
             calm: 0,
             residuals: [f64::INFINITY; 2],
@@ -373,9 +377,11 @@ impl<S: Scalar> Component<S> {
         let nonlinear = self.is_nonlinear(around);
         let mut lu = core::mem::replace(&mut self.lu, Lu::symbolic(0, &[]));
         let mut report = Report { unknowns: lu.len(), stored: lu.stored(), ..Report::default() };
-        let before = (around.latency && nonlinear).then(|| self.linearised.clone());
         let result = self.iterate(&mut lu, nonlinear, around, &mut report);
-        self.stable_points = before.is_none_or(|b| b == self.linearised);
+        // Whether its junctions' points are where they were: each stamp's points are swapped in as it is taken
+        // (`evaluate`), so after a solve of one iteration `trial` holds those from before it. Only such a solve can
+        // leave a part latent, and a copy taken before each solve cost a harness's 44 parts 15,000 allocations a step.
+        self.stable_points = !(around.latency && nonlinear) || report.iterations <= 1 && self.linearised == self.trial;
         self.lu = lu;
         self.converged = result.as_ref().is_ok_and(|()| report.converged);
         self.last_iterations = report.iterations;
