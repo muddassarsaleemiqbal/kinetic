@@ -52,15 +52,9 @@ impl World {
                 phase("narrow", || {
                     // A search over several steps whose pairs all keep their manifolds turns their points as the
                     // narrow phase would, without colliding them again (`kn-contact`, `refresh_kept`).
-                    let dt = self.span();
+                    let dt = kn_units::Seconds::new(self.span());
                     let kept = !self.active.full
-                        && kn_contact::refresh_kept(
-                            &mut self.contacts,
-                            &pairs,
-                            &self.now,
-                            &self.bodies,
-                            kn_units::Seconds::new(dt),
-                        );
+                        && kn_contact::refresh_kept(&mut self.contacts, &pairs, &self.now, &self.bodies, dt);
                     if kept {
                         self.active.scheduled += 1;
                     } else {
