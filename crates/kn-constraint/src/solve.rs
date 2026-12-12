@@ -13,7 +13,11 @@ use crate::view::View;
 use kn_articulation::{Source, Tree};
 use kn_body::Sv;
 
+mod chain;
+mod cluster;
 mod disk;
+pub(crate) use chain::Chain;
+use cluster::Cluster;
 pub(crate) use disk::disk_block;
 
 /// The largest speed at which overlap is pushed out, in m/s.
@@ -243,25 +247,36 @@ impl Part<'_> {
 
     /// Applies every row's kept impulse.
     /// A row held through the free motion (a loop joint's linear row, a contact's) skips the trees that held it (`held.rs`).
+    /// Each tree's impulses go up it in one push, not one a row: there is no read between them, so by linearity the
+    /// pending sums are the same, to rounding (spike `train`).
     pub(crate) fn warm_start(&mut self, rows: &[Row]) {
+        let mut all: Vec<(usize, Source)> = Vec::new();
         for row in rows {
             if row.lambda == 0.0 {
                 continue;
             }
-            if row.held == 0.0 || !row_trees(row).into_iter().flatten().any(|t| self.holds(t)) {
+            let holds = row.held != 0.0 && row_trees(row).into_iter().flatten().any(|t| self.holds(t));
+            if row.fast[0].is_some() && !holds {
                 self.apply_row(row, row.lambda);
                 continue;
             }
             for tree in row_trees(row).into_iter().flatten() {
-                // A tree that held the row's force through its free motion takes only what it did not hold.
-                let lambda = if self.applied_in_free_motion(row, tree) { row.lambda - row.held } else { row.lambda };
+                let lambda =
+                    if holds && self.applied_in_free_motion(row, tree) { row.lambda - row.held } else { row.lambda };
                 if lambda == 0.0 {
                     continue;
                 }
                 let (sources, n) = sources(&row.sides, tree, lambda);
-                if let (Some(t), Some(src)) = (self.trees.get_mut(tree), sources.get(..n)) {
-                    t.push_impulse(src);
-                }
+                all.extend(sources.iter().take(n).map(|&s| (tree, s)));
+            }
+        }
+        all.sort_by_key(|&(tree, _)| tree);
+        let mut batch: Vec<Source> = Vec::new();
+        for same in all.chunk_by(|a, b| a.0 == b.0) {
+            batch.clear();
+            batch.extend(same.iter().map(|&(_, s)| s));
+            if let Some(t) = same.first().and_then(|&(t, _)| self.trees.get_mut(t)) {
+                t.push_impulse(&batch);
             }
         }
     }
@@ -283,12 +298,16 @@ impl Part<'_> {
                 *slot = true;
             }
         }
-        // A run of consecutive rows on one link alone (a wheel's contact with the ground: a normal and two friction
-        // rows a point) is solved against the link: its velocity read once, each row's impulse added to it through
-        // its `Ω`, and the run's impulses pushed up the tree once when it ends. The rows' order is unchanged and the
-        // velocities are the same, to rounding: a push and a read along the path to the root each row cost the
-        // solve nine tenths of a 100,000-part vehicle's physics (decisions §26).
-        let mut run: Option<Run> = None;
+        // A run of consecutive rows each on one link, the links a handle and its children (a wagon's chassis and its
+        // wheels: a normal and two friction rows a point), is solved against the cluster's exact local response: one
+        // read at the handle, each row's velocity and impulse local, and the members' impulses pushed up the tree
+        // once when it ends (`solve/cluster.rs`); a cluster's read and push go along the chain of handles from the
+        // last one where the next is its child or its parent (`solve/chain.rs`), so a sweep along a train of wagons
+        // pays a step a wagon, not a walk to the root and back. The rows' order is unchanged and the velocities are
+        // the same, to rounding: a push and a read along the path to the root each row cost the solve nine tenths of
+        // a 100,000-part vehicle's physics (decisions §26); the clusters and the chain took the train's physics from
+        // 3.26 to 1.22 ms a step (spike `train`, decisions §34).
+        let mut cl: Option<Cluster> = None;
         // A point's second friction row's impulse, decided with its first (`Part::disk`).
         let mut second: Option<f64> = None;
         for i in first_contact..rows.len() {
@@ -298,15 +317,11 @@ impl Part<'_> {
                 continue;
             }
             let single = if row.fast[0].is_none() { self.single_link(&row) } else { None };
-            if run.is_some_and(|r| single.is_none_or(|(t, l, _)| (t, l) != (r.tree, r.link))) {
-                self.end_run(&mut run);
-            }
-            if let (Some((tree, link, _)), None) = (single, run) {
-                let v = self.trees.get_mut(tree).map_or(Sv::ZERO, |t| t.velocity_at(link).0);
-                run = Some(Run { tree, link, v, pushed: Sv::ZERO });
-            }
-            let read = |part: &mut Self, row: &Row| match (single, run) {
-                (Some((_, _, j)), Some(r)) => j.dot(r.v),
+            let mut slot = self.join_cluster(&mut cl, single, row.fast[0].is_none());
+            // The row's link's velocity, local to its cluster.
+            let local: Option<Sv> = slot.and_then(|k| cl.as_ref().map(|c| self.cluster_velocity(c, k)));
+            let read = |part: &mut Self, row: &Row| match (single, local) {
+                (Some((_, _, j)), Some(v)) => j.dot(v),
                 _ => part.row_velocity(row),
             };
             let idle = row.lambda == 0.0 && row.mass.is_nan();
@@ -355,8 +370,15 @@ impl Part<'_> {
                         });
                         match next {
                             Some(n) => {
-                                let v2 = match (self.single_link(&n), run) {
-                                    (Some((_, _, j)), Some(r)) => j.dot(r.v),
+                                let v2 = match (self.single_link(&n), single, local) {
+                                    (Some((tn, ln, j)), Some((t, l, _)), Some(v)) if (tn, ln) == (t, l) => j.dot(v),
+                                    _ if local.is_some() => {
+                                        // The point's rows on two links (not met): read the general way.
+                                        self.end_cluster(&mut cl);
+                                        self.chain_commit();
+                                        slot = None;
+                                        self.row_velocity(&n)
+                                    }
                                     _ => self.row_velocity(&n),
                                 } + bias_of(&n);
                                 let m2 = self.mass_of(rows, i + 1);
@@ -373,64 +395,45 @@ impl Part<'_> {
                 }
                 Kind::Limit | Kind::Bounded { .. } | Kind::Equality | Kind::Rope { .. } => continue,
             };
-            self.push(&row, new - row.lambda, (single, run.as_mut()), &mut touched);
+            let delta = new - row.lambda;
+            match (slot, cl.as_mut(), single) {
+                (Some(k), Some(c), Some((_, _, j))) => {
+                    if delta != 0.0 {
+                        self.cluster_apply(c, k, j * delta);
+                        self.touch(&row, &mut touched);
+                    }
+                }
+                _ => self.push(&row, delta, &mut touched),
+            }
             if let Some(r) = rows.get_mut(i) {
                 r.lambda = new;
             }
         }
-        self.end_run(&mut run);
+        self.end_cluster(&mut cl);
+        self.chain_commit();
         phase("sweep.blocks", || self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_mut_slice())));
         self.flush_trees();
     }
 }
 
 impl Part<'_> {
-    /// Applies an impulse `delta` along a row: to its run's link, through its `Ω`, if it is in one, else up its trees;
-    /// marks its trees touched.
-    fn push(
-        &mut self,
-        row: &Row,
-        delta: f64,
-        at: (Option<(usize, usize, Sv)>, Option<&mut Run>),
-        touched: &mut [bool],
-    ) {
+    /// Applies an impulse `delta` along a row up its trees, and marks them touched.
+    fn push(&mut self, row: &Row, delta: f64, touched: &mut [bool]) {
         if delta == 0.0 {
             return;
         }
-        match at {
-            (Some((tree, link, j)), Some(r)) => {
-                let dv = self.trees.get(tree).map_or(Sv::ZERO, |t| t.omega_mul(link, j * delta));
-                r.v += dv;
-                r.pushed += j * delta;
-            }
-            _ => self.apply_row(row, delta),
-        }
+        self.apply_row(row, delta);
+        self.touch(row, touched);
+    }
+
+    /// Marks a row's trees touched.
+    fn touch(&self, row: &Row, touched: &mut [bool]) {
         for t in row_trees(row).into_iter().flatten() {
             if let Some(slot) = self.trees.slot(t).and_then(|s| touched.get_mut(s)) {
                 *slot = true;
             }
         }
     }
-
-    /// Pushes a run's impulses up its tree, once, and ends it.
-    fn end_run(&mut self, run: &mut Option<Run>) {
-        if let Some(r) = run.take()
-            && r.pushed != Sv::ZERO
-            && let Some(t) = self.trees.get_mut(r.tree)
-        {
-            t.push_impulse(&[Source::Link(r.link, r.pushed)]);
-        }
-    }
-}
-
-/// A run of rows on one link alone (see [`Part::sweep`]): the link, its velocity with the run's impulses, and the
-/// impulses not yet pushed up its tree.
-#[derive(Clone, Copy)]
-struct Run {
-    tree: usize,
-    link: usize,
-    v: Sv,
-    pushed: Sv,
 }
 
 impl Scene<'_> {

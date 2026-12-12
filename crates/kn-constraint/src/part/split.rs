@@ -244,6 +244,7 @@ impl Scene<'_> {
                 general_trees,
                 shared_trees,
                 trees: Trees { place, me: u32::try_from(p).unwrap_or(NO_PART), mine, others },
+                chain: crate::solve::Chain::default(),
             })
             .collect();
         parts.into_par_iter().zip(islands.rows.par_iter_mut()).zip(islands.blocks.par_iter_mut()).for_each(

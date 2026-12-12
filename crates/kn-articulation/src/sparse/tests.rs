@@ -6,7 +6,7 @@ use kn_math::{DQuat, DVec3};
 use crate::{JointDesc, JointKind, JointPos, Link, LinkDynamics, Parent, Source, Stage, Tree};
 
 /// A free root with two branches: hinges, a slider and ball joints, at various angles.
-fn branched() -> Tree {
+pub(crate) fn branched() -> Tree {
     // (parent, kind, anchor in parent, anchor in child, axis)
     let joints: [(usize, JointKind, DVec3, DVec3, DVec3); 7] = [
         (0, JointKind::Hinge { limits: None }, DVec3::new(0.5, 0.0, 0.0), DVec3::new(-0.4, 0.0, 0.0), DVec3::Z),

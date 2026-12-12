@@ -248,4 +248,4 @@ fn source_link(s: &Source) -> usize {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

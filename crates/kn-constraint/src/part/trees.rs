@@ -30,6 +30,8 @@ pub(crate) struct Part<'p> {
     pub(crate) shared_trees: &'p [usize],
     /// The island's trees.
     pub(crate) trees: Trees<'p>,
+    /// The sweep's chain cursor (`solve/chain.rs`).
+    pub(crate) chain: crate::solve::Chain,
 }
 
 /// An island's trees: its own, borrowed mutably, by their slot, and every tree of no island, borrowed shared.

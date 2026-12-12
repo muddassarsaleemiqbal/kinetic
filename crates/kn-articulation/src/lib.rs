@@ -11,6 +11,7 @@
 //!
 //! It depends only on `kn-units`, `kn-math`, `kn-body` and `kn-structure`. No Bevy.
 
+mod cluster;
 mod composite;
 mod dynamics;
 mod entry;
