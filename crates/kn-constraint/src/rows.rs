@@ -187,17 +187,14 @@ impl Scene<'_> {
         rows.resize_with(parts.len(), Vec::new);
         rows.par_iter_mut().zip(parts.par_iter()).for_each(|(rows, m)| {
             rows.clear();
-            // The island's coupled joints: their stops are reached by what their partners do, not by their own free
-            // motion (see `joint_rows`).
-            let mut coupled: Vec<usize> = m
-                .couplings
-                .iter()
-                .filter_map(|&ci| self.couplings.get(ci))
-                .flat_map(|c| c.terms.iter().map(|&(j, _)| j))
-                .collect();
-            coupled.sort_unstable();
+            // In an island that holds a coupling, every joint's stops are reached by what the coupling does, not by its
+            // own free motion (see `joint_rows`): a coupling's impulse moves the joints it names, every other joint of
+            // their trees through the trees' responses, and every joint a loop joint or a contact passes the push on
+            // to. A screen that read each coupled tree's response alone (`reach.rs`, rounds 16 to 20) let a loop ball
+            // carry an unread carriage 0.28 m in a step through a stop 0.12 m ahead (the round 20 review, finding 6).
+            let coupled = !m.couplings.is_empty();
             for &ji in &m.joints {
-                self.joint_rows(ji, rows, coupled.binary_search(&ji).is_ok());
+                self.joint_rows(ji, rows, coupled);
             }
             for &ji in &m.loops {
                 self.loop_rows(ji, rows);
@@ -282,11 +279,11 @@ impl Scene<'_> {
 
     /// Joint `ji`'s limit and dry-friction rows, if it is a tree joint. A stop's row is made when the joint is within
     /// [`LIMIT_MARGIN`] of it after its free motion (a step splits where a joint's own rate would turn it further,
-    /// `kn-articulation`), when the stop holds an impulse, and always for a `coupled` joint: a coupling moves it by
-    /// its partners' motion, which its own free motion does not show (a rotor at rest geared 1:1 to one at 57.6 rad/s
-    /// turned 0.12 rad in a 240 Hz step, through a stop 0.11 rad off that had no row; the round 15 review, finding
-    /// 5). A stop row far from its stop is a speculative inequality: it may close the gap within the substep, no
-    /// more, and pushes nothing until it does.
+    /// `kn-articulation`), when the stop holds an impulse, and always for a `coupled` joint, one in an island that
+    /// holds a coupling: the coupling moves it by its partners' motion, which its own free motion does not show (a
+    /// rotor at rest geared 1:1 to one at 57.6 rad/s turned 0.12 rad in a 240 Hz step, through a stop 0.11 rad off that
+    /// had no row; the round 15 review, finding 5). A stop row far from its stop is a speculative inequality: it may
+    /// close the gap within the substep, no more, and pushes nothing until it does.
     fn joint_rows(&self, ji: usize, rows: &mut Vec<Row>, coupled: bool) {
         let h = self.substep();
         if let Some(j) = self.joints.get(ji) {

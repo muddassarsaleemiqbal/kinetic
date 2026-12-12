@@ -148,12 +148,10 @@ fn two_coupled(stop: f64, v: f64, both: bool) -> (World, crate::JointId) {
 /// The round 17 review, risk 4, and the round 18 review, finding 2: couplings' reaches add. Two couplings on one
 /// tree, each carrying carriage A 0.7 of the way to its stop in a substep (0.15 m away, outside the stop rows' 0.1 m
 /// margin): alone each leaves A short of it; together, with no stop, they carry it past (the rig is checked to); with
-/// the stop, A stays at or inside it, from the first step. Fails today: A ends step 0 1.6e-4 m past it and step 1
-/// 1.1e-3 m (#92), the couplings' held forces carrying it past in a free motion and the solve leaving it there.
-/// Ignored with #92, as known failures are; the rig's own check runs on its own
-/// (`two_couplings_carry_a_carriage_further_than_one`).
+/// the stop, A stays at or inside it, from the first step. It ended step 0 1.6e-4 m past and step 1 1.1e-3 m (#92)
+/// while a screen decided which stops a coupling could reach; every joint in an island with a coupling now has its
+/// stop rows (round 21, the round 20 review's finding 6).
 #[test]
-#[ignore = "#92: two held couplings carry a carriage past its stop within a step"]
 fn two_couplings_do_not_drive_a_joint_past_its_stop() {
     use crate::JointMotion;
     let (stop, h) = (0.15, 1.0 / 240.0);
@@ -259,11 +257,10 @@ fn opposed_couplings_do_not_drive_a_joint_past_its_stop() {
     }
 }
 
-/// The round 19 review, finding 6: a stop the screen adds is read with the free motion's drift, as every row built
-/// before it is. A and B at 10 m/s and D at −6 m/s under B − 10 D carry A 0.1607 m in a step at 38.57 m/s, short of
-/// a stop 0.17 m ahead; its free motion alone leaves it 0.128 m short, inside the reach, so the screen adds the stop's
-/// row, which read without the drift capped A at 30.8 m/s and braked it. With the stop, A's first step is the same
-/// as without, to 1e-9.
+/// The round 19 review, finding 6: a coupled joint's stop row is read with the free motion's drift, as every row is.
+/// A and B at 10 m/s and D at −6 m/s under B − 10 D carry A 0.1607 m in a step at 38.57 m/s, short of a stop 0.17 m
+/// ahead; its free motion alone leaves it 0.128 m short, and the stop's row, read without the drift, capped A at
+/// 30.8 m/s and braked it. With the stop, A's first step is the same as without, to 1e-9.
 #[test]
 fn a_stop_the_screen_adds_does_not_brake_a_joint_short_of_it() {
     let (mut free, ja) = review19_rig(None, false, 10.0, -6.0);
@@ -276,8 +273,8 @@ fn a_stop_the_screen_adds_does_not_brake_a_joint_short_of_it() {
     assert!((x - x0).abs() < 1e-9 && (v - v0).abs() < 1e-9, "A at {x} m, {v} m/s; with no stop {x0} m, {v0} m/s");
 }
 
-/// The round 19 review, finding 8: the two-coupling rig of the test ignored with #92 is checked on its own: one
-/// coupling carries A 0.7 of the way to the stop in a step, and two with no stop carry it past.
+/// The round 19 review, finding 8: the two-coupling rig of `two_couplings_do_not_drive_a_joint_past_its_stop` is
+/// checked on its own: one coupling carries A 0.7 of the way to the stop in a step, and two with no stop carry it past.
 #[test]
 fn two_couplings_carry_a_carriage_further_than_one() {
     let (stop, h) = (0.15, 1.0 / 240.0);
@@ -293,4 +290,71 @@ fn two_couplings_carry_a_carriage_further_than_one() {
     free.step();
     let both = sliding(&free, ja).0;
     assert!(both > stop * 1.1, "two couplings with no stop carried A only {both} m in a step");
+}
+
+/// The round 20 review, finding 6: carriage P (1 kg) and carriage A (1 kg) each slide along x on a post of its own, A's
+/// upper stop `gap` ahead, the two joined by a ball between them (a loop: each is its own tree); D (1000 kg) on a third
+/// post moves at 8 m/s, and P − 10 D is held at zero rate, so the coupling drives P to about 67 m/s and the ball
+/// carries A with it. A is in neither of the coupling's trees and its own rate is zero, so a screen that read the
+/// coupled trees alone gave its stop no row. Returns the world and A's slider.
+fn looped_rig(gap: Option<f64>) -> (World, crate::JointId) {
+    use crate::CouplingDesc;
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, substeps: 1, ..Settings::default() });
+    let ice = |kg: f64, side: f64| Material {
+        density: kn_units::KilogramsPerCubicMeter::new(kg / (side * side * side)),
+        friction: 0.0,
+        ..Material::STEEL
+    };
+    let y = 2.0;
+    let mut posts = Vec::new();
+    for z in [0.0, 1.0, 4.0] {
+        posts.push(
+            w.add_body(&BodyDesc::fixed(
+                Shape::cuboid(DVec3::splat(0.1)),
+                Material::STEEL,
+                Pose::at(DVec3::new(0.0, y, z)),
+            ))
+            .unwrap(),
+        );
+    }
+    let cart = |w: &mut World, z: f64, kg: f64, side: f64, v: f64| {
+        let mut d =
+            BodyDesc::dynamic(Shape::cuboid(DVec3::splat(side)), ice(kg, side), Pose::at(DVec3::new(0.0, y, z)));
+        d.velocity = DVec3::X * v;
+        w.add_body(&d).unwrap()
+    };
+    let p = cart(&mut w, 0.25, 1.0, 0.1, 0.0);
+    let a = cart(&mut w, 0.75, 1.0, 0.1, 0.0);
+    let d = cart(&mut w, 4.5, 1000.0, 0.5, 8.0);
+    for &body in posts.iter().chain(&[p, a, d]) {
+        w.set_group(body, 1);
+    }
+    let slide = |w: &mut World, post, cart, z: f64, limits: Option<[Meters; 2]>| {
+        let desc = super::joint_here(w, JointKind::Slider { limits }, post, cart, DVec3::new(0.0, y, z), DVec3::X);
+        w.add_joint(post, cart, &desc).unwrap()
+    };
+    let jp = slide(&mut w, posts[0], p, 0.125, None);
+    let ja = slide(&mut w, posts[1], a, 0.875, gap.map(|g| [Meters::new(-1.0), Meters::new(g)]));
+    let jd = slide(&mut w, posts[2], d, 4.25, None);
+    let ball = super::joint_here(&w, JointKind::Ball, p, a, DVec3::new(0.0, y, 0.5), DVec3::X);
+    w.add_joint(p, a, &ball).unwrap();
+    w.add_coupling(&CouplingDesc { terms: vec![(jp, 1.0), (jd, -10.0)] }).unwrap();
+    (w, ja)
+}
+
+/// The round 20 review, finding 6: the coupling carries A through the loop ball, 0.28 m in a 240 Hz step with no
+/// stop (the rig is checked to); with its stop 0.12 m ahead, outside the stop rows' 0.1 m margin, A stays at or inside
+/// it at every step.
+#[test]
+fn a_coupling_does_not_drive_a_joint_past_its_stop_through_a_loop() {
+    let (mut free, ja) = looped_rig(None);
+    free.step();
+    let (reach, _) = sliding(&free, ja);
+    assert!(reach > 0.2, "the rig: with no stop A went only {reach} m in a step");
+    let (mut w, ja) = looped_rig(Some(0.12));
+    for n in 0..4 {
+        w.step();
+        let (x, _) = sliding(&w, ja);
+        assert!(x <= 0.12 + 1e-9, "step {n}: A at {x} m, past its stop at 0.12 m");
+    }
 }
