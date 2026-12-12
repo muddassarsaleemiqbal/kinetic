@@ -407,3 +407,36 @@ fn a_held_slider_is_given_its_drive_lines_whole_effort() {
         last = now;
     }
 }
+
+/// A ball joint held by dry friction against a steady torque does not creep (the one-axis case above, for a ball; the
+/// tyre spike's finding). The same 1 m steel arm on a ball to a fixed post, in no gravity, with 10 N·m of breakaway
+/// friction, turned by a constant 5 N·m couple about an oblique axis (each axis's share under its friction) for 60 s:
+/// the friction holds it, so it stays where it started, to 1 µrad. On its velocity rows alone the free motion turned
+/// it `½ α h²` a substep, which no row took back.
+#[test]
+fn a_ball_held_by_friction_against_a_torque_does_not_creep() {
+    let mut w = World::new(crate::Settings { gravity: DVec3::ZERO, ..crate::Settings::default() });
+    let post = Shape::cuboid(DVec3::splat(0.2));
+    let post = w.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(DVec3::Y * 2.0))).unwrap();
+    let arm = Shape::cuboid(DVec3::new(1.0, 0.1, 0.1));
+    let arm = w.add_body(&BodyDesc::dynamic(arm, Material::STEEL, Pose::at(DVec3::new(0.6, 2.0, 0.0)))).unwrap();
+    w.ignore_contacts(post, arm);
+    let mut d = joint_here(&w, JointKind::Ball, post, arm, DVec3::new(0.1, 2.0, 0.0), DVec3::X);
+    d.friction = crate::JointFriction { torque: kn_units::NewtonMeters::new(10.0), ..crate::JointFriction::default() };
+    w.add_joint(post, arm, &d).unwrap();
+    let start = w.pose(arm).unwrap().rotation;
+    // 5 N·m about (1, 2, 2)/3 as a couple of ±5 N at ±0.5 m about the arm's centre: no net force.
+    let axis = DVec3::new(1.0, 2.0, 2.0) / 3.0;
+    let mut most = 0.0_f64;
+    for _ in 0..240 * 60 {
+        let p = w.pose(arm).unwrap();
+        let lever = axis.any_orthonormal_vector() * 0.5;
+        let force = axis.cross(lever).normalize() * 5.0;
+        w.apply_force(arm, force, p.position + lever);
+        w.apply_force(arm, -force, p.position - lever);
+        w.step();
+        let turned = (w.pose(arm).unwrap().rotation * start.inverse()).to_axis_angle().1;
+        most = most.max(turned.abs().min((core::f64::consts::TAU - turned).abs()));
+    }
+    assert!(most < 1e-6, "held by friction, the ball crept {most} rad in 60 s");
+}

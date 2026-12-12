@@ -4874,3 +4874,18 @@ was not kept.
   14.5–16.8 ms.
 - Both stay unmet until measured under them with no fault. Plan 17.3 and `Kind::budget` carry the new figures.
 
+### A ball joint's friction at the position level (priority 4)
+
+Round 22 held a sticking one-axis joint's friction at the position level (6827c0c). A ball's friction stayed
+velocity-only.
+
+**Test first:** the same 1 m steel arm on a ball to a fixed post, in no gravity, with 10 N·m of breakaway friction,
+under a constant 5 N·m couple about (1, 2, 2)/3 for 60 s. It crept **1.59 rad**: the free motion's `½ α h²` a substep
+about the arm's own long axis (0.13 kg·m², so α = 12.8 rad/s² on its 1.67 N·m share, 1.1e-4 rad a substep, 14,400
+substeps), which no row took back.
+
+**Now** a ball's sticking friction row (its impulse strictly inside its bound) is projected as a one-axis joint's is.
+Its position is the ball's turn since the substep's start, `R R₀⁻¹`, in its parent frame's axes (the integrator's
+`moved`), turned into world axes, where its rate and its rows are, and read along the row. It holds to under 1 µrad
+over 60 s.
+

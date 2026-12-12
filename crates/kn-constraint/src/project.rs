@@ -54,14 +54,23 @@ impl Part<'_> {
                 };
                 Some(if upper { hi - q } else { q - lo })
             }
-            // A one-axis joint's friction row: how far the joint has gone since the substep's start.
-            (Kind::Bounded { .. }, Owner::JointFriction { joint, dof: 0 }) => {
+            // A joint's friction row: how far the joint has gone along it since the substep's start. A ball's turn is
+            // `R R₀⁻¹` in its parent frame's axes (`kn-articulation`, `moved`), read in world axes as its rate and its
+            // rows are.
+            (Kind::Bounded { .. }, Owner::JointFriction { joint, dof }) => {
                 let j = self.joints.get(joint)?;
                 let JointPlace::Tree { tree, link } = j.place else { return None };
                 let l = self.trees.get(tree)?.links.get(link)?;
                 match (l.q, l.rk.start?) {
-                    (JointPos::Angle(q), JointPos::Angle(s)) | (JointPos::Travel(q), JointPos::Travel(s)) => {
+                    (JointPos::Angle(q), JointPos::Angle(s)) | (JointPos::Travel(q), JointPos::Travel(s))
+                        if dof == 0 =>
+                    {
                         Some(q - s)
+                    }
+                    (JointPos::Rot(q), JointPos::Rot(s)) => {
+                        let Some(&Side::Dof { j: axis, .. }) = row.sides.first() else { return None };
+                        let frame = self.pose_of(j.parent).rotation * j.desc.frame_parent;
+                        Some((frame * kn_math::rotation_vector(q * s.inverse())).dot(axis))
                     }
                     _ => None,
                 }
@@ -88,7 +97,7 @@ impl Part<'_> {
             // rolling a braked wheel back 854 mm). A stick held at the position level, its anchor the substep's
             // start, as in fixed-step friction simulation (Kikuuwe et al., "Fixed-step friction simulation: from
             // classical Coulomb model to modern continuous models", IEEE/RSJ IROS 2005).
-            (Kind::Bounded { max }, Owner::JointFriction { dof: 0, .. }) if row.lambda.abs() < max => {
+            (Kind::Bounded { max }, Owner::JointFriction { .. }) if row.lambda.abs() < max => {
                 Some(h * self.row_velocity(row))
             }
             _ => None,
