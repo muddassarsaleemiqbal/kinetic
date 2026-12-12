@@ -64,9 +64,8 @@ fn drift(mut w: World, rods: &[BodyId], steps: usize) -> f64 {
 
 /// Three rods ball-jointed into a triangle (two joints of the tree, the third closing the loop), free in no gravity,
 /// spinning about an oblique axis, one rod started across the loop so its rows act. Its angular momentum holds to
-/// 1e-12 of itself through every step, one substep and four. Fails today: 2.45e-8 a step (#91).
+/// 1e-12 of itself through every step, one substep and four. It lost 2.45e-8 a step (#91).
 #[test]
-#[ignore = "#91: the substep's split loses angular momentum through the rows"]
 fn a_free_jointed_triangle_keeps_its_angular_momentum() {
     for substeps in [1, 4] {
         let mut w = World::new(Settings { gravity: DVec3::ZERO, substeps, ..Settings::default() });
@@ -89,9 +88,8 @@ fn a_free_jointed_triangle_keeps_its_angular_momentum() {
 
 /// Two rods on a hinge limited to ±0.2 rad, free in no gravity, turning about an oblique axis with the second swinging
 /// at 3 rad/s about the hinge into its stop. The stop's impact keeps the angular momentum to 1e-12 of itself, one
-/// substep and four. Fails today: 3.08e-4 at the impact (#91).
+/// substep and four. It lost 3.08e-4 at the impact (#91).
 #[test]
-#[ignore = "#91: the substep's split loses angular momentum through the rows"]
 fn a_hinge_striking_its_stop_keeps_the_angular_momentum() {
     for substeps in [1, 4] {
         let mut w = World::new(Settings { gravity: DVec3::ZERO, substeps, ..Settings::default() });

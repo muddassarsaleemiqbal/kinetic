@@ -35,8 +35,9 @@ impl Scene<'_> {
     pub(crate) fn hold_forces(&mut self, h: f64) {
         for t in self.trees.iter_mut() {
             t.held.clear();
+            t.held_from_outside = false;
         }
-        // (body, point in its frame, force, whether the moment turns with the link)
+        // (body, point in its frame, force, whether the moment turns with the link, the body at the other end)
         let mut held = Vec::new();
         for j in self.joints.iter() {
             if j.place != JointPlace::Loop || j.lambda_step <= 0.0 {
@@ -44,22 +45,25 @@ impl Scene<'_> {
             }
             let [x, y, z, ..] = j.lambda;
             let force = DVec3::new(x, y, z) / j.lambda_step;
-            held.push((j.child, j.desc.anchor_child, force, true));
-            held.push((j.parent, j.desc.anchor_parent, -force, true));
+            held.push((j.child, j.desc.anchor_child, force, true, j.parent));
+            held.push((j.parent, j.desc.anchor_parent, -force, true, j.child));
         }
         self.hold_joint_forces(h);
-        for (body, local, force, turns) in held {
+        for (body, local, force, turns, other) in held {
             if force == DVec3::ZERO || !force.is_finite() {
                 continue;
             }
             let Some(b) = self.bodies.get(body) else { continue };
             let Place::Link { tree, link } = b.place else { continue };
+            let own =
+                self.bodies.get(other).is_some_and(|o| matches!(o.place, Place::Link { tree: t, .. } if t == tree));
             // A rider's point in its link's frame.
             let local = b.rider.map_or(local, |r| r.offset.transform_point(local));
             if !self.holds(tree) {
                 continue;
             }
             let Some(t) = self.trees.get_mut(tree) else { continue };
+            t.held_from_outside |= !own;
             let entry = if turns {
                 Held { link, local, force, moment: DVec3::ZERO, tau: DVec3::ZERO }
             } else {

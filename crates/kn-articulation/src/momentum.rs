@@ -10,9 +10,33 @@
 //! motion the new configuration allows, in its own mass matrix's metric: a motion it allows is kept exactly, and
 //! each link's angular momentum, not its angular velocity, is carried through its turn. It is not a bound on the
 //! kinetic energy: `M` is the new configuration's and `p` is changed by the two terms below, so `½ pᵀ M⁻¹ p` may
-//! pass the energy before the move (the energy tests of chains and rolling axles watch it). Nor does it keep a free
-//! tree's total angular momentum exactly: each link's is held about its own centre, which moves on by `h Δv`, and
-//! the total about a fixed point changes by `h Σ Δvᵢ × mᵢ vᵢ` (issue #91, the round 17 review's finding 2).
+//! pass the energy before the move (the energy tests of chains and rolling axles watch it).
+//!
+//! **A free tree's momentum about its centre of mass** (issue #91). Each link's momentum is held about its own centre,
+//! which moves on by `h Δv`, so the total about the tree's centre changes by `h Σ (Δvᵢ − ΔV) × mᵢ vᵢ`, and the
+//! projection's moves and the gyroscopic term below change it again: a free ball-jointed triangle lost 2.5e-8 of its
+//! angular momentum a step through its loop's rows, a hinge striking its stop 3.1e-4. The cause is the rows'
+//! Jacobian: it is taken at the free motion's end, where the impulses are moment-free, while the positions are
+//! integrated as from the substep's start (`q + h v`). Symplectic Euler and SHAKE keep the momentum map exactly only
+//! when the constraint forces act along the Jacobian at the configuration the step starts from (Leimkuhler & Reich,
+//! *Simulating Hamiltonian Dynamics*, 2004, sections 4.3 and 7.2; the discrete Noether theorem, Marsden & West, *Acta
+//! Numerica* 10, 2001, section 1.3). So the position move and the projection are made momentum-neutral instead: the
+//! links' momentum about the tree's centre at the free motion's end is the total after the move, and the difference is
+//! given back as a rigid turn of the whole tree, `δΩ = I_c⁻¹ (L_free − L_moved)` about the new centre (its locked
+//! inertia `I_c`). A rigid turn changes no joint rate and no linear momentum.
+//!
+//! Which momentum: if every row of the substep was the tree's own (a loop's between its links, a joint's stop), the
+//! momentum before the rows, which they add none to; each pushes a loop's two bodies at their own anchors, whose gap
+//! `e` gives the pair a moment `e × λ` (pushed at one point instead, a rod's eye was pushed off its axis and spun,
+//! `kn-physics` test `a_ball_eyed_cylinder_in_a_closed_loop_keeps_no_spin`). If a row reached it from outside (a
+//! contact, a joint to another body), the momentum as the solve left it, what crossed its boundary included, as a lone
+//! body (a tree of one, held about its own centre) already kept it. And through the free motion, a free tree that
+//! nothing outside acts on but gravity keeps its momentum from the substep's start, which the Runge-Kutta stages
+//! (an error near `(ω h)⁵`) and a loop's held forces at its anchors' gap do not keep exactly (`rk4.rs`).
+//!
+//! Holding each link's momentum about a fixed point instead (`L + (c_free − c_moved) × p`) keeps the total too, but
+//! puts `h Δvᵢ × mᵢ vᵢ` into each link's spin: a wheel rolling at `u` on a contact that holds its weight (`Δv = g h`)
+//! spins up by `h² g u / k²` a substep (its radius of gyration `k`), about 5 rad/s² at 10 m/s, and ten tests broke.
 //!
 //! **Which turn, and in which axes** (issue #86). Held fixed in world axes through a turn `δ`, a link's angular
 //! momentum `L` reads in its own axes as `L + L × δ`: Euler's gyroscopic term `L × ω` (Goldstein, *Classical
@@ -26,11 +50,11 @@
 //! gyroscopic exchange.
 
 use kn_body::{Pose, Si, Sv};
-use kn_math::DVec3;
+use kn_math::{DMat3, DQuat, DVec3};
 
-use super::Tree;
 use super::response::Source;
 use super::tree::world_inertia;
+use super::{Link, Tree};
 
 impl Tree {
     /// Sets the rates and the free root's velocity to keep the links' momenta, read from their velocities as the
@@ -39,6 +63,12 @@ impl Tree {
         if self.is_lone() || self.links.is_empty() {
             return;
         }
+        // The links' momentum about the tree's centre at the free motion's end (`dyn_.at` is each link's centre there,
+        // `rot_free` its rotation): before the rows if they were all its own, which add none; else as the solve left
+        // it, what reached it from outside included.
+        let before = self.is_free().then(|| {
+            if self.rows_from_outside { self.central_momentum(|l| l.rk.rot_free).0 } else { self.free_momentum }
+        });
         let momenta: Vec<Source> = self
             .links
             .iter()
@@ -70,5 +100,63 @@ impl Tree {
             l.qd = l.dyn_.dqd;
         }
         self.refresh_velocities();
+        if let Some(want) = before {
+            self.turn_rigidly_to(want);
+        }
     }
+
+    /// The links' angular momentum about the tree's centre of mass, each at its reference point `dyn_.at` (where its
+    /// velocity `v` is) and turned by `rotation(link)`, and that centre.
+    pub(crate) fn central_momentum(&self, rotation: impl Fn(&Link) -> DQuat) -> (DVec3, DVec3) {
+        let mass: f64 = self.links.iter().map(|l| l.mass).sum();
+        if mass <= 0.0 {
+            return (DVec3::ZERO, DVec3::ZERO);
+        }
+        let centre = self.links.iter().map(|l| l.dyn_.at * l.mass).sum::<DVec3>() / mass;
+        let l = self
+            .links
+            .iter()
+            .map(|l| world_inertia(rotation(l), l.inertia) * l.v.ang + (l.dyn_.at - centre).cross(l.v.lin * l.mass))
+            .sum();
+        (l, centre)
+    }
+
+    /// Gives a free tree the angular momentum `want` about its centre of mass by turning it rigidly about that
+    /// centre: its root's velocity changed by `(δΩ, δΩ × (a − c))`, its rates kept (module documentation).
+    pub(crate) fn turn_rigidly_to(&mut self, want: DVec3) {
+        let (now, centre) = self.central_momentum(|l| l.pose.rotation);
+        let locked: DMat3 = self
+            .links
+            .iter()
+            .map(|l| {
+                let d = l.dyn_.at - centre;
+                world_inertia(l.pose.rotation, l.inertia)
+                    + (DMat3::from_diagonal(DVec3::splat(d.length_squared())) - outer(d, d)) * l.mass
+            })
+            .fold(DMat3::ZERO, |a, b| a + b);
+        if locked.determinant() <= 0.0 {
+            return;
+        }
+        let turn = locked.inverse() * (want - now);
+        let Some(root_at) = self.links.first().map(|l| l.dyn_.at) else { return };
+        self.root_sv += Sv::new(turn, turn.cross(root_at - centre));
+        self.root_w = self.root_sv.ang;
+        self.root_v = self.root_sv.lin;
+        self.refresh_velocities();
+    }
+}
+
+impl Tree {
+    /// Whether nothing but gravity acts on the tree from outside through this substep's free motion: no held force
+    /// from outside it ([`Tree::held_from_outside`]) and no force or moment applied to a link or a rider.
+    pub(crate) fn acted_on_only_by_gravity(&self) -> bool {
+        let still = |f: DVec3, m: DVec3| f == DVec3::ZERO && m == DVec3::ZERO;
+        !self.held_from_outside
+            && self.links.iter().all(|l| still(l.force, l.torque) && l.riders.iter().all(|r| still(r.force, r.torque)))
+    }
+}
+
+/// The outer product `a bᵀ`.
+fn outer(a: DVec3, b: DVec3) -> DMat3 {
+    DMat3::from_cols(a * b.x, a * b.y, a * b.z)
 }
