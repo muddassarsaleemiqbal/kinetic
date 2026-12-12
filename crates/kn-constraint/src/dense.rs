@@ -76,11 +76,12 @@ impl Factor {
     pub(super) fn new(m: &[f64], reference: &[f64], n: usize) -> Option<Self> {
         let scale = (0..n).map(|i| at(m, n, i, i).abs()).fold(0.0, kn_math::det::max);
         let tiny = kn_math::det::max(scale * 1e-12, f64::MIN_POSITIVE * 1e10);
-        // The matrix in full (it is symmetric), permuted as the pivots are chosen: `order[k]` is the row in place `k`.
+        // The lower triangle (the matrix is symmetric), permuted as the pivots are chosen: `order[k]` is the row in
+        // place `k`. The upper triangle is never read.
         let mut s = vec![0.0; n * n];
         for i in 0..n {
-            for j in 0..n {
-                let v = if i >= j { at(m, n, i, j) } else { at(m, n, j, i) };
+            for j in 0..=i {
+                let v = at(m, n, i, j);
                 if !v.is_finite() {
                     return None;
                 }
@@ -105,7 +106,7 @@ impl Factor {
                 }
             }
             if best != j {
-                swap_symmetric(&mut s, n, j, best);
+                swap_lower(&mut s, n, j, best);
                 order.swap(j, best);
             }
             let dj = at(&s, n, j, j);
@@ -117,23 +118,20 @@ impl Factor {
             if let Some(slot) = d.get_mut(j) {
                 *slot = dj;
             }
-            // Column j below the diagonal becomes L's; the trailing block loses its outer product.
+            // Column j below the diagonal becomes L's; the trailing block loses its outer product, row by row.
+            let col: Vec<f64> = (0..n).map(|k| if k > j { at(&s, n, k, j) } else { 0.0 }).collect();
             for i in j + 1..n {
-                let l = at(&s, n, i, j) / dj;
-                for k in j + 1..=i {
-                    let v = at(&s, n, i, k) - l * at(&s, n, k, j);
-                    if let Some(slot) = s.get_mut(i * n + k) {
-                        *slot = v;
-                    }
-                    if let Some(slot) = s.get_mut(k * n + i) {
-                        *slot = v;
-                    }
+                let l = col.get(i).copied().unwrap_or(0.0) / dj;
+                let (Some(row), Some(c)) = (s.get_mut(i * n + j + 1..=i * n + i), col.get(j + 1..=i)) else {
+                    continue;
+                };
+                for (x, &ck) in row.iter_mut().zip(c) {
+                    *x -= l * ck;
                 }
             }
             for i in j + 1..n {
-                let l = at(&s, n, i, j) / dj;
                 if let Some(slot) = s.get_mut(i * n + j) {
-                    *slot = l;
+                    *slot = col.get(i).copied().unwrap_or(0.0) / dj;
                 }
             }
         }
@@ -180,31 +178,31 @@ impl Factor {
     }
 }
 
-/// Swaps rows and columns `a` and `b` of a full symmetric `n × n` matrix (row-major); in the columns already
-/// factorised it swaps the two rows of `L`, as the permutation does.
-fn swap_symmetric(s: &mut [f64], n: usize, a: usize, b: usize) {
-    for k in 0..n {
-        let (ia, ib) = (a * n + k, b * n + k);
-        if let (Some(&va), Some(&vb)) = (s.get(ia), s.get(ib)) {
-            if let Some(slot) = s.get_mut(ia) {
-                *slot = vb;
+/// Swaps rows and columns `a` and `b` (`a < b`) of a symmetric `n × n` matrix kept in its lower triangle (row-major):
+/// the rows of `L` already factorised before `a`, the crossing part between them, the columns after `b`, and the two
+/// diagonals; `(b, a)` is its own mirror and stays. The same lower triangle as swapping the full matrix's rows and
+/// columns (Golub & Van Loan, section 4.2.8).
+fn swap_lower(s: &mut [f64], n: usize, a: usize, b: usize) {
+    let swap = |s: &mut [f64], x: usize, y: usize| {
+        if let (Some(&vx), Some(&vy)) = (s.get(x), s.get(y)) {
+            if let Some(slot) = s.get_mut(x) {
+                *slot = vy;
             }
-            if let Some(slot) = s.get_mut(ib) {
-                *slot = va;
-            }
-        }
-    }
-    for k in 0..n {
-        let (ia, ib) = (k * n + a, k * n + b);
-        if let (Some(&va), Some(&vb)) = (s.get(ia), s.get(ib)) {
-            if let Some(slot) = s.get_mut(ia) {
-                *slot = vb;
-            }
-            if let Some(slot) = s.get_mut(ib) {
-                *slot = va;
+            if let Some(slot) = s.get_mut(y) {
+                *slot = vx;
             }
         }
+    };
+    for c in 0..a {
+        swap(s, a * n + c, b * n + c);
     }
+    for c in a + 1..b {
+        swap(s, c * n + a, b * n + c);
+    }
+    for r in b + 1..n {
+        swap(s, r * n + a, r * n + b);
+    }
+    swap(s, a * n + a, b * n + b);
 }
 
 /// The null vectors the dropped rows leave, orthonormal, for the solution of least norm (Golub & Van Loan, section
