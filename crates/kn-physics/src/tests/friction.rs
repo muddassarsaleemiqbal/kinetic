@@ -39,28 +39,52 @@ fn braked_wheel(yaw: f64) -> (World, crate::JointId) {
 
 /// The brake works the same turned about the vertical: Coulomb friction is isotropic, so the rig turned 0.5 rad
 /// stops its wheel exactly as the unturned one does. Over a quarter second from first contact, the two hinges' angles
-/// agree to 1e-5 rad (measured 6.4e-7, the narrow phase's own difference at first contact) and their rates to 1 % of
-/// what the stop leaves (1.7e-6 rad/s; measured 0.08 %, 1.4e-9 rad/s, since round 14's round slip, 1.4e-11 before),
-/// and the brake takes the rate from 20 rad/s to under 1. Unturned, the contact's first
-/// friction direction is one the hinges block: paired with a row of no mass, the old update froze both at their warm
-/// start in every biased pass (none at first contact), and updated with the smaller mass it under-relaxed the turned
-/// rig's free direction; the two rigs' angles stood 5.6e-3 rad apart (the round 12 review, finding 4).
+/// agree to 1e-9 rad and their rates to 1e-9 rad/s (measured 3e-14 rad and 3e-14 rad/s: rounding), and the brake
+/// takes the rate from 20 rad/s to under 1.
+///
+/// Each rig's brake is also checked against its statics. The wheel turns freely on its hub, so the ground's friction
+/// `μ N` decelerates its spin, `ω̇ = μ N r / I` (`I = m r² / 2`), and reaches the arm through the hub as a force: about
+/// the pivot (1 m behind the hub, 0.4 m above it) the arm, at rest, balances `N` and the friction's `0.4 μ N` against
+/// the wheel's weight on 1 m and its own on 0.5 m, so `N = (m_w + m_a / 2) g / (1 − 0.4 μ)` (self-energising, as a
+/// leading-shoe brake is; Shigley's *Mechanical Engineering Design*, 10th ed., section 16-2). While it slides, the
+/// measured deceleration is that within 0.5 % (measured 0.05 %).
+///
+/// Unturned, the contact's first friction direction is one the hinges block: paired with a row of no mass, the old
+/// update froze both at their warm start in every biased pass (none at first contact), and updated with the smaller
+/// mass it under-relaxed the turned rig's free direction; the two rigs' angles stood 5.6e-3 rad apart (the round 12
+/// review, finding 4). Round 14 loosened the rates' agreement to 1 % of what the stop leaves when the turned rig's rate
+/// came out 1.4e-9 rad/s off: parry's normal on the ground's face tilted by up to 1.3e-6 rad, a different tilt at each
+/// search and heading; a face's points now take the face's own normal (`kn-contact`, `narrow.rs`; the round 14
+/// review, risk 6).
 #[test]
 fn a_braked_wheel_stops_the_same_whichever_way_it_faces() {
     let run = |yaw: f64| {
         let (mut w, hinge) = braked_wheel(yaw);
-        for _ in 0..64 {
-            w.step();
-        }
-        assert_eq!(w.faults(), 0);
-        match w.joint_motion(hinge) {
+        let rate = |w: &World| match w.joint_motion(hinge) {
             Some(JointMotion::Turning { angle, rate }) => (angle.value(), rate.value()),
             _ => panic!("not a hinge"),
+        };
+        let mut sliding = (0.0, 0.0);
+        for n in 0..64 {
+            w.step();
+            match n {
+                10 => sliding.0 = rate(&w).1,
+                50 => sliding.1 = rate(&w).1,
+                _ => {}
+            }
         }
+        assert_eq!(w.faults(), 0);
+        (rate(&w), (sliding.0 - sliding.1) / (40.0 * w.settings().step.value()))
     };
-    let (a, b) = (run(0.0), run(0.5));
-    assert!((a.0 - b.0).abs() < 1e-5 && (a.1 - b.1).abs() < 1e-2 * a.1.abs(), "unturned {a:?}, turned {b:?}");
+    let ((a, slowing), (b, _)) = (run(0.0), run(0.5));
+    assert!((a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9, "unturned {a:?}, turned {b:?}");
     assert!(a.1.abs() < 1.0, "the brake left the wheel at {} rad/s", a.1);
+    let (r, g, mu) = (0.2, 9.81, 0.6);
+    let m_w = Material::STEEL.density.value() * core::f64::consts::PI * r * r * 0.1;
+    let m_a = Material::ALUMINIUM.density.value() * DVec3::new(1.0, 0.4, 0.0).length() * 0.04 * 0.04;
+    let normal = (m_w + 0.5 * m_a) * g / (1.0 - 0.4 * mu);
+    let expected = mu * normal * r / (0.5 * m_w * r * r);
+    assert!((slowing / expected - 1.0).abs() < 5e-3, "slowing at {slowing} rad/s², statics say {expected}");
 }
 
 /// A 0.3 m steel cylinder lying on its curved side with its axis along the fall line of a 20° slope of friction 0.6,

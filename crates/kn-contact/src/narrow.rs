@@ -135,7 +135,8 @@ impl Narrow<'_> {
         for m in manifolds.iter() {
             // A composite shape's manifold is given in its sub-shape's frame; bring it into the body's.
             let (sub_a, sub_b) = (m.subshape_pos1().copied(), m.subshape_pos2().copied());
-            let local_n = sub_a.map_or(m.local_n1, |s| s.transform_vector(m.local_n1));
+            let found_n = sub_a.map_or(m.local_n1, |s| s.transform_vector(m.local_n1));
+            let local_n = face_normal(m, (&ea.shape, &eb.shape), relative.rotation, found_n);
             let normal = pa.rotation * local_n;
             // Each side's outward normal in its own body's axes, and its radius of curvature there. The points and
             // the normal are in the bodies' axes already (a cylinder's collider is its parry cylinder turned to lie
@@ -163,6 +164,50 @@ impl Narrow<'_> {
             }
         }
         Some(Found { relative, reach })
+    }
+}
+
+/// A manifold's normal (from a to b, in a's axes) exactly: where its points lie on a flat face of either shape (a box's
+/// face, a cylinder's end), that face's own normal, else parry's (`found`). parry's polygonal-feature contact takes
+/// its normal from its distance search, whose tolerance left a wheel's rim on the ground with a normal 1.3e-6 rad off
+/// the ground's face, a different tilt each search and each heading, so a braked wheel stopped 1e-9 rad/s apart turned
+/// and unturned (the round 14 review, risk 6). A face's points have the face's normal by definition; of two faces, the
+/// one nearer `found`.
+fn face_normal(m: &ContactManifold<(), ()>, (a, b): (&Shape, &Shape), turn: kn_math::DQuat, found: DVec3) -> DVec3 {
+    let face_a = m.points.iter().any(|p| p.fid1.is_face()).then(|| flat(a, found)).flatten();
+    let face_b = m.points.iter().any(|p| p.fid2.is_face()).then(|| flat(b, -(turn.conjugate() * found))).flatten();
+    let face_b = face_b.map(|n| -(turn * n));
+    match (face_a, face_b) {
+        (Some(x), Some(y)) => {
+            if found.dot(y) > found.dot(x) {
+                y
+            } else {
+                x
+            }
+        }
+        (Some(x), None) | (None, Some(x)) => x,
+        (None, None) => found,
+    }
+}
+
+/// The outward normal of `shape`'s flat face nearest the outward direction `n` (its own axes), if it has one there: a
+/// box's face along its nearest axis, a cylinder's end along its axis (x) when `n` is within about 8° of it (past that a
+/// cylinder's point is on its side or its rim).
+fn flat(shape: &Shape, n: DVec3) -> Option<DVec3> {
+    let sign = |v: f64| if v < 0.0 { -1.0 } else { 1.0 };
+    match *shape {
+        Shape::Box { .. } => {
+            let a = n.abs();
+            Some(if a.x >= a.y && a.x >= a.z {
+                DVec3::X * sign(n.x)
+            } else if a.y >= a.z {
+                DVec3::Y * sign(n.y)
+            } else {
+                DVec3::Z * sign(n.z)
+            })
+        }
+        Shape::Cylinder { .. } if n.x.abs() > 0.99 => Some(DVec3::X * sign(n.x)),
+        _ => None,
     }
 }
 
