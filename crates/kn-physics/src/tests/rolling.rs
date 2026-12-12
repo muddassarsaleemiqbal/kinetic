@@ -77,15 +77,15 @@ fn a_rolling_sphere_stays_on_the_ground() {
 /// stepped `steps` sixtieths of a second at the default 240 Hz: how far the axle went along the ground, the trapezoid sum of its
 /// step-end speeds along it times the step, and the most its kinetic plus potential energy rose from the tenth step on
 /// above its energy there.
-fn axle(speed: f64, slope: f64, steps: u32) -> (f64, f64, f64, f64) {
-    let (went, integral, rise, _, last) = crowned_axle(speed, slope, 0.0, steps);
-    (went, integral, rise, last)
+fn axle(speed: f64, slope: f64, steps: u32) -> (f64, f64, f64, f64, f64) {
+    let (went, integral, rise, _, last, change) = crowned_axle(speed, slope, 0.0, steps);
+    (went, integral, rise, last, change)
 }
 
 /// [`axle`] on a road crowned `crown` rad each side of its centre line (0 for level across), its two halves each
 /// tilted about the direction of travel: each wheel stands on its half cambered by `crown`. Also the most substeps a
-/// step took, and its last speed along the ground.
-fn crowned_axle(speed: f64, slope: f64, crown: f64, steps: u32) -> (f64, f64, f64, usize, f64) {
+/// step took, its last speed along the ground, and its energy's change from the tenth step to the last.
+fn crowned_axle(speed: f64, slope: f64, crown: f64, steps: u32) -> (f64, f64, f64, usize, f64, f64) {
     let mut w = World::default();
     let turn = kn_math::DQuat::from_rotation_z(-slope);
     for side in [-1.0, 1.0] {
@@ -153,7 +153,8 @@ fn crowned_axle(speed: f64, slope: f64, crown: f64, steps: u32) -> (f64, f64, f6
             rise = rise.max(energy(&w) - settled);
         }
     }
-    ((w.pose(axle).unwrap().position - start).dot(along), integral, rise, substeps, last)
+    let change = energy(&w) - settled;
+    ((w.pose(axle).unwrap().position - start).dot(along), integral, rise, substeps, last, change)
 }
 
 /// An axle on two wheels rolling freely at 10 m/s on level ground for 1 s goes as far as its own speed integrates
@@ -163,38 +164,24 @@ fn crowned_axle(speed: f64, slope: f64, crown: f64, steps: u32) -> (f64, f64, f6
 /// m/s a gain of 19.5 J.
 #[test]
 fn a_rolling_axle_goes_as_far_as_its_speed_says() {
-    let (went, integral, _, last) = axle(10.0, 0.0, 60);
+    let (went, integral, _, last, _) = axle(10.0, 0.0, 60);
     assert!((went - integral).abs() < 1e-3, "went {went} m, its speed integrates to {integral} m");
     // And it keeps its speed: on level ground nothing brakes a free wheel (the round 12 review, finding 11: a brake on
     // the velocity, not the positions, passed the distance alone).
     assert!((last - 10.0).abs() < 1e-6, "its speed went from 10 to {last} m/s");
 }
 
-/// Rolling down a 10 % slope from 3 m/s, the same axle gains, from its tenth step to its sixtieth, no more energy than
-/// the step's own scheme gives it, to 2 %: a contact's force is an impulse added to the velocity after the free motion,
-/// so the positions move `h Δv` for it where the force moves them `½ h Δv`, and the wheels' friction, which takes
-/// `a_f = g sin θ I/(M r² + I)` off the free fall along the slope, leaves them `½ a_f h²` short each substep: a gain of
-/// `M g sin θ · ½ a_f h · t`, first order in the substep (0.68 J here; 2.7 J at one substep a step, 0.17 at sixteen,
-/// as measured), and no less: a brake on the velocity would take it below (the round 12 review, finding 11). The
-/// braking anchored friction of the round 11b review (finding 1) gained 19.5 J.
+/// Rolling down a 10 % slope from 3 m/s, the same axle keeps its kinetic plus potential energy from its tenth step to
+/// its sixtieth: it never rises more than 0.01 J above, and ends within 0.5 J of where it was (measured: never above,
+/// 0.13 J below, of 12.8 kJ). Its round contacts' friction holds their slip over each whole substep at zero
+/// (`kn-constraint`, `rows.rs`, `round_slip`), positions and all. Holding only the velocity's, the positions moved
+/// `h Δv` for the friction's impulse where its force moves them `½ h Δv`, and the axle gained `M g sin θ · ½ a_f h ·
+/// t`, 0.68 J here; the braking anchored friction of the round 11b review (finding 1) gained 19.5 J.
 #[test]
-fn a_rolling_axle_gains_downhill_only_its_steps_known_error() {
+fn a_rolling_axle_keeps_its_energy_downhill() {
     let slope = 0.1_f64.atan();
-    let (_, _, rise, _) = axle(3.0, slope, 60);
-    let pi = core::f64::consts::PI;
-    let (r, rho) = (0.35, Material::STEEL.density.value());
-    let wheel = rho * pi * r * r * 0.2;
-    let mass = rho * 0.08 * 0.08 * 1.2 + 2.0 * wheel;
-    let spin = 2.0 * 0.5 * wheel * r * r / (r * r);
-    let along = 9.806_65 * slope.sin();
-    let a_f = along * spin / (mass + spin);
-    let settings = *World::default().settings();
-    let h = settings.substep_length(settings.substeps).value();
-    let expected = mass * along * 0.5 * a_f * h * (50.0 / 60.0);
-    assert!(
-        (rise / expected - 1.0).abs() < 0.02,
-        "rolling downhill its energy rose {rise} J, the scheme's own {expected} J"
-    );
+    let (_, _, rise, _, change) = axle(3.0, slope, 60);
+    assert!(rise < 0.01 && change.abs() < 0.5, "rolling downhill its energy rose {rise} J and ended {change} J off");
 }
 
 /// The axle rolling at 10 m/s on a 2 % crowned road, each wheel cambered 20 mrad on its half: it goes as far as its
@@ -204,7 +191,7 @@ fn a_rolling_axle_gains_downhill_only_its_steps_known_error() {
 /// in 1 s by hand), and its spin, read by the contact, split the step.
 #[test]
 fn a_rolling_axle_on_a_crowned_road_goes_as_far_as_its_speed_says() {
-    let (went, integral, _, substeps, _) = crowned_axle(10.0, 0.0, 0.02, 60);
+    let (went, integral, _, substeps, _, _) = crowned_axle(10.0, 0.0, 0.02, 60);
     assert!((went - integral).abs() < 1e-3, "went {went} m, its speed integrates to {integral} m");
     assert_eq!(substeps, 1, "its steps were split");
 }

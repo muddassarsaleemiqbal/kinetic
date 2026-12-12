@@ -80,6 +80,11 @@ pub struct Stage {
     pub sum_qdd: DVec3,
     /// The rate the free motion ended with.
     pub qd_free: DVec3,
+    /// The link's spatial velocity at the substep's start, about its reference point then: with the free motion's end
+    /// velocity it gives a round contact's slip over the free motion (`kn-constraint`, `rows.rs`).
+    pub v_start: Sv,
+    /// The reference point `v_start` is about.
+    pub start_at: DVec3,
     /// The link's rotation at the free motion's end, where the constraint solver leaves its velocity (for
     /// [`Tree::keep_momenta`]).
     pub rot_free: DQuat,

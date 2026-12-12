@@ -182,6 +182,8 @@ impl Tree {
         }
         for l in &mut self.links {
             l.rk.start = Some(l.q);
+            l.rk.v_start = l.v;
+            l.rk.start_at = l.dyn_.at;
         }
         self.root_rk.start = self.links.first().map_or(Pose::IDENTITY, |l| l.pose);
         let leaves = self.leaves();

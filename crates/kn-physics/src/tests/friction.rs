@@ -61,3 +61,49 @@ fn a_braked_wheel_stops_the_same_whichever_way_it_faces() {
     assert!((a.0 - b.0).abs() < 1e-5 && (a.1 - b.1).abs() < 1e-9, "unturned {a:?}, turned {b:?}");
     assert!(a.1.abs() < 1.0, "the brake left the wheel at {} rad/s", a.1);
 }
+
+/// A 0.3 m steel cylinder lying on its curved side with its axis along the fall line of a 20° slope of friction 0.6,
+/// welded to a small block that does not touch the slope (so a general tree, which holds forces through its free
+/// motion, not a lone body), with an idling rotor whose drive keeps it awake, settled for a second: it then holds
+/// within 1 mm over 10 s (measured: 9 µm). A round side's friction read the velocity alone, without the free motion's
+/// drift that a flat side's anchor cancels, and it crept 47 mm in 10 s (the round 12 review, risk 6).
+#[test]
+fn a_round_side_on_a_slope_holds() {
+    let mut w = World::default();
+    let tilt = DQuat::from_rotation_z(20_f64.to_radians());
+    let grip = Material { friction: 0.6, ..Material::STEEL };
+    let slab = Pose { position: DVec3::ZERO, rotation: tilt };
+    w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(10.0, 1.0, 10.0)), grip, slab)).unwrap();
+    let r = 0.3;
+    // Its axis (local x) along the slope, lying 0.05 mm into it.
+    let start = tilt * DVec3::new(0.0, 0.5 + r - 5e-5, 0.0);
+    let shape = Shape::Cylinder { half_length: Meters::new(0.4), radius: Meters::new(r) };
+    let body = w.add_body(&BodyDesc::dynamic(shape, grip, Pose::new(start, tilt))).unwrap();
+    let on_top = Pose::new(start + tilt * DVec3::new(0.0, r + 0.1, 0.0), tilt);
+    let block = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.2)), grip, on_top)).unwrap();
+    let weld = joint_here(&w, JointKind::Fixed, body, block, start + tilt * DVec3::new(0.0, r, 0.0), tilt * DVec3::X);
+    w.add_joint(body, block, &weld).unwrap();
+    // An idling engine's rotor on the block, driven, keeps the machine awake as a running engine does.
+    let rotor_at = Pose::new(start + tilt * DVec3::new(0.0, r + 0.25, 0.0), tilt);
+    let rotor = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.1)), grip, rotor_at)).unwrap();
+    let axle = joint_here(&w, JointKind::Hinge { limits: None }, block, rotor, rotor_at.position, tilt * DVec3::Y);
+    let axle = w.add_joint(block, rotor, &axle).unwrap();
+    let idle = crate::Drive::Torque {
+        torque: kn_units::NewtonMeters::new(0.0),
+        damping: kn_units::NewtonMeterSecondsPerRadian::new(1e-3),
+    };
+    w.set_joint_drive(axle, idle);
+    // Settled for a second (its first steps slide it about 2 mm: three contact points on one body, solved by one
+    // biased sweep, take some steps to share the load; recorded in decisions §29), then held for ten.
+    for _ in 0..240 {
+        w.step();
+    }
+    let settled = w.pose(body).unwrap().position;
+    for _ in 0..2400 {
+        w.step();
+    }
+    assert!(!w.is_asleep(body), "the engine did not keep it awake");
+    let crept = (w.pose(body).unwrap().position - settled).length();
+    assert!(crept < 1e-3, "it crept {crept} m in 10 s");
+    assert_eq!(w.faults(), 0);
+}

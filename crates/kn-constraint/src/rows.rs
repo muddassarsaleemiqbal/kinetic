@@ -225,13 +225,14 @@ impl Scene<'_> {
                 for (axis, t) in kn_contact::tangents(n).into_iter().enumerate() {
                     let sides =
                         [self.body_side(a, -t, xa, DVec3::ZERO), self.body_side(b, t, xb, DVec3::ZERO), Side::Still];
+                    let c = if round == [0.0; 2] { (xb - xa).dot(t) } else { self.round_slip(&sides) };
                     let owner = Owner::Contact { point, axis: axis + 1 };
                     let lambda = p.lambda_t.get(axis).copied().unwrap_or(0.0);
                     rows.push(Row {
                         sides,
                         kind: Kind::Friction { normal, mu: p.friction, t },
                         owner,
-                        c: (xb - xa).dot(t),
+                        c,
                         mass: 0.0,
                         fast: NO_FAST,
                         lambda,
@@ -240,6 +241,29 @@ impl Scene<'_> {
                 }
             }
         }
+    }
+
+    /// A round contact's slip along a friction row over the free motion, on the sides of trees that hold forces: the
+    /// contact's own velocity along it by the trapezoid rule, `½ h J (v_start + v_free)`, with `J v` read at the
+    /// contact as it is now. A flat side's anchors measure the slip as their separation; a round side has no anchor that
+    /// stays at the contact (its material point turns away as it rolls, its centre travels with the hub), so its slip
+    /// is integrated. With the drift `−h J v_free` added (`drift.rs`), `c + h J v` is the slip over the whole substep,
+    /// which the biased pass holds at zero: a rolling contact rolls, and a round side at rest on a slope stays (read from
+    /// the velocity alone, a machine kept awake on its round sides crept 47 mm down a 20° slope in 10 s: the round 12
+    /// review, risk 6). A side on a lone or still body has none: the packed solver's drift is added for it.
+    fn round_slip(&self, sides: &[Side; 3]) -> f64 {
+        let h = self.substep();
+        sides
+            .iter()
+            .map(|s| match *s {
+                Side::Body { tree, link, j, .. } if self.holds(tree) => {
+                    self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| {
+                        0.5 * h * (l.rk.v_start.shift_motion(l.dyn_.at - l.rk.start_at).dot(j) + l.v.dot(j))
+                    })
+                }
+                _ => 0.0,
+            })
+            .sum()
     }
 
     /// Joint `ji`'s limit and dry-friction rows, if it is a tree joint.
