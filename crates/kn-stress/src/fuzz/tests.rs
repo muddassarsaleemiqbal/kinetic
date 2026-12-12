@@ -23,25 +23,47 @@ fn a_box_woken_under_a_body_solved_against_it_is_not_flung() {
 }
 
 /// Piles that went to 1e14 m/s once the packed solver's relaxing pass swept each constraint until it settled (round
-/// 15): projected Gauss-Seidel on Coulomb friction coupled to its normals is not sure to converge, and on stacks of
-/// centimetre foam under metres of steel the repeated sweeps grew. A sweep that raises a lane's residual is now undone
-/// in that lane, which stops there, counted unsettled. Each seed must hold every invariant.
-#[test]
-fn the_piles_that_grew_under_repeated_sweeps_hold() {
-    for seed in [300_173, 300_417, 300_449] {
-        let outcome = super::run(seed, false);
-        assert!(outcome.is_ok(), "seed {seed}: {:?}", outcome.err());
-    }
+/// 15), and the three still flung after the round's guard (#85). 301553 was traced to one constraint's coarse step (`kn-constraint`,
+/// `lone/solve/coarse.rs`): it solved the patch's normal rows as equalities on its three rigid modes, then clamped
+/// each point at zero, and two contact points a few microns apart made one mode cost nearly nothing, so the step put
+/// tens of newton-seconds on one point and as much below zero on its twin, which the clamp kept (seed 301553: a 10 t
+/// block landing on a 0.14 kg box left it at 30 km/s). The step is now monotone: shortened to keep every impulse at or
+/// above zero, it never raises the energy. That alone made all six hold, with the guard and without it (measured
+/// before the sticking patch's twist was corrected). Each seed must hold every invariant, on its own.
+fn pile_holds(seed: u64) {
+    let outcome = super::run(seed, true);
+    assert!(outcome.is_ok(), "seed {seed}: {:?}", outcome.err());
 }
 
-/// The three piles still flung with the relaxing pass sweeping each constraint to its residual, after the guard (#85):
-/// the sticking patch's model of its spread is not the spread's own response (300925, 301553), and point-by-point
-/// sweeps on a stack of very different masses pump energy across steps (300497). Ignored: fails today.
 #[test]
-#[ignore = "#85: three fuzzed piles flung under repeated relaxing sweeps"]
-fn the_piles_that_still_grow_under_repeated_sweeps_hold() {
-    for seed in [300_497, 300_925, 301_553] {
-        let outcome = super::run(seed, false);
-        assert!(outcome.is_ok(), "seed {seed}: {:?}", outcome.err());
-    }
+fn pile_300173_holds() {
+    pile_holds(300_173);
+}
+
+#[test]
+fn pile_300417_holds() {
+    pile_holds(300_417);
+}
+
+#[test]
+fn pile_300449_holds() {
+    pile_holds(300_449);
+}
+
+/// Thought in round 15 to be point-by-point sweeps pumping energy on a stack of very different masses (decisions §31).
+#[test]
+fn pile_300497_holds() {
+    pile_holds(300_497);
+}
+
+/// Thought in round 15 to be the sticking patch's model of its spread (decisions §31; that fault is real, the round
+/// 15 review's finding 2, fixed and tested on its own in `kn-constraint`).
+#[test]
+fn pile_300925_holds() {
+    pile_holds(300_925);
+}
+
+#[test]
+fn pile_301553_holds() {
+    pile_holds(301_553);
 }

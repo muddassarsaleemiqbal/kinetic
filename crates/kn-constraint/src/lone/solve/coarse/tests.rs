@@ -1,0 +1,115 @@
+use kn_math::DVec3;
+
+use super::super::{AXES, Ends, Row};
+use super::Coarse;
+use crate::lone::bundle::{MAX_POINTS, Point};
+use crate::lone::wide::{LANES, Mask, WSym, WVec, Wide};
+use crate::solve::Soft;
+
+/// The kinetic energy of a free body of mass `m` and principal inertia `inertia` (along the contact frame's axes)
+/// moving at `v` and `w` in that frame, J.
+fn energy(m: f64, inertia: DVec3, v: DVec3, w: DVec3) -> f64 {
+    0.5 * m * v.length_squared() + 0.5 * (inertia * w).dot(w)
+}
+
+/// A 0.14 kg box (5.2 × 4.2 × 5.2 cm) pressed into a still body at three corner points, two of them 6 µm apart, as a
+/// fuzzed pile met them (#85, seed 301553): the box spinning at 50 rad/s and closing at 4 m/s. The coarse step in the
+/// relaxing pass takes out approach and nothing else, so the box's kinetic energy may only fall. Two coincident points'
+/// tilt is a mode that costs nearly nothing; solved exact and clamped at zero point by point, it put +37 N s on one
+/// point and −37 on its twin, and the clamp kept the 37: the box left at 1 km/s.
+#[test]
+fn the_coarse_step_never_adds_energy_on_coincident_points() {
+    let (m, half) = (0.139, DVec3::new(0.021, 0.026, 0.026));
+    // Principal inertia about the frame's axes (the normal first): a box's `m (b² + c²) / 3` about each half-extent.
+    let inertia = DVec3::new(
+        m * (half.y * half.y + half.z * half.z) / 3.0,
+        m * (half.x * half.x + half.z * half.z) / 3.0,
+        m * (half.x * half.x + half.y * half.y) / 3.0,
+    );
+    let inv = kn_math::DMat3::from_diagonal(DVec3::ONE / inertia);
+    let inv_inertia = [WSym::ZERO, WSym::new([inv; LANES])];
+    let anchors = [
+        DVec3::new(-0.021, -0.026_343, 0.022_621),
+        DVec3::new(-0.021, -0.026_349, 0.022_621),
+        DVec3::new(-0.021, -0.026_235, 0.015_721),
+    ];
+    let lambdas = [0.219, 0.219, 0.336];
+    let mut points = [Point::default(); MAX_POINTS];
+    for ((q, &r), &l) in points.iter_mut().zip(&anchors).zip(&lambdas) {
+        q.rb = WVec::new([r; LANES]);
+        q.ra = WVec::new([r + DVec3::X * 0.05; LANES]);
+        q.s0 = Wide::splat(-0.004);
+        q.lambda[0] = Wide::splat(l);
+    }
+    let (v, w) = (DVec3::new(-4.0, 0.5, 0.3), DVec3::new(5.0, 40.0, -30.0));
+    let ims = Wide::splat(1.0 / m);
+    let mut e = Ends { u: WVec::new([v; LANES]), wa: WVec::ZERO, wb: WVec::new([w; LANES]), ims };
+    let normals: [Row; MAX_POINTS] = core::array::from_fn(|i| Row::new(&points[i], AXES[0], &inv_inertia));
+    for (q, r) in points.iter_mut().zip(&normals).take(anchors.len()) {
+        let k = ims + r.b.dot(&r.ib);
+        q.mass[0] = Wide::splat(1.0).over(k);
+    }
+    let on = Mask::from_flags([true; LANES]);
+    let has = [on, on, on, Mask::default()];
+    let separations = points.map(|q| q.s0);
+    let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
+    let coarse = Coarse::new((&points, &normals), &has, anchors.len(), (ims, one, zero));
+    let soft = Soft::new(30.0, 10.0, 1.0 / 240.0);
+    let before = energy(m, inertia, v, w);
+    coarse.apply(
+        &mut e,
+        (&mut points, &normals),
+        (&has, &separations),
+        anchors.len(),
+        (1.0 / 240.0, false, zero, soft, zero),
+    );
+    let (v1, w1) = (e.u.lanes()[0], e.wb.lanes()[0]);
+    let after = energy(m, inertia, v1, w1);
+    let pushes: Vec<f64> = points.iter().take(anchors.len()).map(|q| q.lambda[0].lane(0)).collect();
+    assert!(
+        after <= before * (1.0 + 1e-12),
+        "energy {before} J became {after} J (v {v1}, w {w1}; impulses {pushes:?})"
+    );
+}
+
+/// The round 15 review's frictionless lane (finding 1): three points on a fixed plane at in-plane offsets (−1, 0),
+/// (1, 0) and (0, 1), unit inverse mass, inverse inertias giving `K_ij = 1 + 2 y_i y_j + z_i z_j`, no impulse yet and
+/// free normal speeds (0, 0, 6) m/s: every point already parts or rests, so the relaxing pass has nothing to push. The
+/// coarse step's equality answer is (3, 3, −6); clipped at zero point by point it pushed (3, 3, 0), and the sweep after
+/// left 4/3 J that a next coarse step put back each sweep, its change zero, reported settled.
+#[test]
+fn the_coarse_step_never_pushes_points_that_part() {
+    let offsets = [(-1.0, 0.0), (1.0, 0.0), (0.0, 1.0)];
+    let inv = kn_math::DMat3::from_diagonal(DVec3::new(1.0, 1.0, 2.0));
+    let inv_inertia = [WSym::ZERO, WSym::new([inv; LANES])];
+    let mut points = [Point::default(); MAX_POINTS];
+    for (q, &(y, z)) in points.iter_mut().zip(&offsets) {
+        q.rb = WVec::new([DVec3::new(0.0, y, z); LANES]);
+        q.ra = q.rb;
+    }
+    let ims = Wide::splat(1.0);
+    let normals: [Row; MAX_POINTS] = core::array::from_fn(|i| Row::new(&points[i], AXES[0], &inv_inertia));
+    for (q, r) in points.iter_mut().zip(&normals).take(offsets.len()) {
+        q.mass[0] = Wide::splat(1.0).over(ims + r.b.dot(&r.ib));
+    }
+    let w = DVec3::new(0.0, 6.0, 0.0);
+    let mut e = Ends { u: WVec::ZERO, wa: WVec::ZERO, wb: WVec::new([w; LANES]), ims };
+    let speeds: Vec<f64> = normals.iter().take(3).map(|r| e.row_velocity(r).lane(0)).collect();
+    assert_eq!(speeds, [0.0, 0.0, 6.0], "the fixture's normal speeds");
+    let on = Mask::from_flags([true; LANES]);
+    let has = [on, on, on, Mask::default()];
+    let separations = [Wide::ZERO; MAX_POINTS];
+    let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
+    let coarse = Coarse::new((&points, &normals), &has, offsets.len(), (ims, one, zero));
+    let soft = Soft::new(30.0, 10.0, 1.0 / 240.0);
+    coarse.apply(
+        &mut e,
+        (&mut points, &normals),
+        (&has, &separations),
+        offsets.len(),
+        (1.0 / 240.0, false, zero, soft, zero),
+    );
+    let pushes: Vec<f64> = points.iter().take(3).map(|q| q.lambda[0].lane(0)).collect();
+    assert!(pushes.iter().all(|&l| l == 0.0), "pushed {pushes:?} N s");
+    assert_eq!(e.wb.lanes()[0], w, "the body's turn changed");
+}

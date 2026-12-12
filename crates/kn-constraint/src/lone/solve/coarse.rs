@@ -34,7 +34,8 @@ pub(super) struct Coarse {
     c: [[Wide; 3]; MAX_POINTS],
     /// The normal rows' diagonal `k_ii`.
     kd: [Wide; MAX_POINTS],
-    /// `(Cᵀ K C)⁻¹`, row-major.
+    /// `Cᵀ K C` (its modes left out made the identity) and its inverse, row-major.
+    gk: [[Wide; 3]; 3],
     g: [[Wide; 3]; 3],
     /// Lanes whose coarse step is taken: a present, moving patch.
     on: Mask,
@@ -139,7 +140,7 @@ impl Coarse {
         let inv = Wide::select(on, one.over(det), zero);
         let g =
             [[x11 * inv, x12 * inv, x13 * inv], [x12 * inv, x22 * inv, x23 * inv], [x13 * inv, x23 * inv, x33 * inv]];
-        Self { c, kd, g, on }
+        Self { c, kd, gk, g, on }
     }
 
     /// Takes the coarse step on the bundle's normal rows (`normals`, at the points' separations `separations`), for a
@@ -181,8 +182,8 @@ impl Coarse {
     /// The coarse step: each point's normal impulse corrected by `C x`, `x` solving the rows' conditions projected on
     /// the coarse space, for the rows' residuals `r_i = m_s (v_i + b_i)` (`residual`) and the pass's impulse scale
     /// `i_s` (`is`). A lane whose points are not all in the mode the coarse space was built for (some closing a gap
-    /// rigidly, some pushing softly) takes none. Returns each point's new impulse, clamped at zero (a point the step
-    /// would pull is left to the sweep).
+    /// rigidly, some pushing softly) takes none. Returns each point's new impulse: the step is shortened so that no
+    /// impulse goes below zero (a point the full step would pull is left to the sweep).
     #[inline(always)]
     fn step(
         &self,
@@ -202,16 +203,48 @@ impl Coarse {
                 *slot = *slot + cia * ri;
             }
         }
+        let [b0, b1, b2] = rhs;
         let x: [Wide; 3] = core::array::from_fn(|a| {
-            let row = self.g.get(a).copied().unwrap_or([zero; 3]);
-            -(row[0] * rhs[0] + row[1] * rhs[1] + row[2] * rhs[2])
+            let [g0, g1, g2] = self.g.get(a).copied().unwrap_or([zero; 3]);
+            -(g0 * b0 + g1 * b1 + g2 * b2)
         });
+        let [x0, x1, x2] = x;
+        // The step's direction on each point, `δ = C x`.
         let take = self.on.and(one_mode);
+        let delta: [Wide; MAX_POINTS] = core::array::from_fn(|i| {
+            let [c0, c1, c2] = self.c.get(i).copied().unwrap_or([zero; 3]);
+            Wide::select(take.and(c0.ne(zero)), c0 * x0 + c1 * x1 + c2 * x2, zero)
+        });
+        // How far along it: the energy's own minimiser on the line, `α* = −xᵀ Cᵀ r / xᵀ (Cᵀ K C) x` (1 in exact
+        // arithmetic; found again so that a nearly singular `Cᵀ K C`, as two points a few microns apart make, cannot
+        // overshoot it), and no farther than keeps every impulse at or above zero. Along the line the energy falls
+        // all the way to `α*`, so the step never raises it: a monotone coarse correction (Mandel, "A multilevel
+        // iterative method for symmetric, positive definite linear complementarity problems", *Appl. Math. Optim.*
+        // 11, 1984; Kornhuber, "Monotone multigrid methods for elliptic variational inequalities I", *Numer. Math.*
+        // 69, 1994). Clamping each point at zero after a full step was not: two coincident points' tilt, a mode
+        // that costs nearly nothing, put +37 N s on one and −37 on the other, and the clamp left the 37 (#85).
+        let [k0, k1, k2] = core::array::from_fn(|a| {
+            let [g0, g1, g2] = self.gk.get(a).copied().unwrap_or([zero; 3]);
+            g0 * x0 + g1 * x1 + g2 * x2
+        });
+        let curvature = x0 * k0 + x1 * k1 + x2 * k2;
+        let slope = x0 * b0 + x1 * b1 + x2 * b2;
+        let one = Wide::splat(1.0);
+        // The lesser of two lanes, as a select (both are finite and at least zero here).
+        let least = |a: Wide, b: Wide| Wide::select(a.gt(b), b, a);
+        let descends = curvature.gt(zero).and(zero.gt(slope));
+        let mut alpha = Wide::select(descends, least((-slope).over(Wide::select(descends, curvature, one)), one), zero);
+        for (&l, &d) in lambda.iter().zip(&delta).take(used) {
+            let pulls = zero.gt(d);
+            alpha = least(alpha, Wide::select(pulls, l.max(zero).over(Wide::select(pulls, -d, one)), one));
+        }
         core::array::from_fn(|i| {
             let l = lambda.get(i).copied().unwrap_or(zero);
-            let ci = self.c.get(i).copied().unwrap_or([zero; 3]);
-            let new = (l + ci[0] * x[0] + ci[1] * x[1] + ci[2] * x[2]).max(zero);
-            Wide::select(take.and(ci[0].ne(zero)), new, l)
+            let d = delta.get(i).copied().unwrap_or(zero);
+            Wide::select(take.and(d.ne(zero)), (l + alpha * d).max(zero), l)
         })
     }
 }
+
+#[cfg(test)]
+mod tests;
