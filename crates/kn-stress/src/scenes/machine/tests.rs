@@ -198,3 +198,32 @@ fn a_box_flying_far_away_changes_nothing_of_the_machine() {
     let differ = alone.iter().zip(&beside).position(|(a, b)| a != b);
     assert_eq!(differ, None, "the machine's step {differ:?} differs with a box flying 200 m away");
 }
+
+/// #98: two of the fleet's and scene F's machines steer at about 1 m/s at the cylinder and slam it into its stop at full
+/// lock near 5.7 s: the thirteenth (seed 13, at the origin) and the twenty-first (seed 21, 120 m along z, as in F). The
+/// stop's and the rod's ball's impulses that substep are the linkage's momentum, a transient of one substep, and they
+/// balance each other on the light rod. Held through the next substep's free motion as forces (`kn-constraint`,
+/// `held.rs`), they no longer balanced on the light cylinder: in the first, the next substep's answer to them, held in
+/// turn, threw the cylinder across at 100 m/s; in the second, with the ball's impulse held only as far as it
+/// persisted but the stop's held whole, the 4 kN·s on the stop drove the 20 kg the stop then saw at 254 m/s. Each
+/// opened its ball by 0.2 m within a free motion and was projected onto the linkage's other assembly, faulting at every
+/// step after. Each worked 7 s alone: no fault, and every loop joint shut within 1 mm at every step.
+#[test]
+fn a_machine_slamming_its_steering_into_the_stop_keeps_its_loops_shut() {
+    use crate::composite::{Composite, Part};
+    for (seed, z) in [(13_u64, 0.0), (21, 120.0)] {
+        let mut stage = crate::Stage::new(super::coupled_world());
+        let parts: Vec<Box<dyn Part>> = super::Worked::add(&mut stage, DVec3::new(0.0, 0.0, z), 1, 1, seed)
+            .into_iter()
+            .map(|w| -> Box<dyn Part> { Box::new(w) })
+            .collect();
+        let mut scene = Composite::new(stage, parts, 4);
+        for step in 0..1680 {
+            crate::Scene::step(&mut scene);
+            let w = &crate::Scene::stage(&scene).world;
+            assert_eq!(w.faults(), 0, "seed {seed}: a fault at step {step}");
+            let gap = w.worst_loop_gap().map_or(0.0, |(_, g)| g.value());
+            assert!(gap < 1e-3, "seed {seed}: a loop open {gap} m at step {step}");
+        }
+    }
+}

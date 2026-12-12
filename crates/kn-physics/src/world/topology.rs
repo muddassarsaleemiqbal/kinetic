@@ -100,6 +100,8 @@ impl World {
             stress: None,
             lambda: [0.0; 6],
             lambda_step: 0.0,
+            before: [0.0; 6],
+            persist: false,
             drive: 0.0,
             drive_damping: 0.0,
         });
@@ -275,6 +277,7 @@ impl World {
         if let Some(j) = self.joints.get_mut(joint) {
             j.place = JointPlace::Broken;
             j.lambda = [0.0; 6];
+            j.before = [0.0; 6];
         }
         // A coupling with a broken term holds nothing (its row is not built), so its kept impulse goes with it: held
         // on the surviving shafts, it drove them every step (round 13 review, finding 6).
@@ -422,6 +425,7 @@ impl World {
         for (ji, j) in self.joints.iter_mut().enumerate() {
             if bodies.contains(&j.parent) || bodies.contains(&j.child) {
                 j.lambda = [0.0; 6];
+                j.before = [0.0; 6];
                 j.load = JointLoad::default();
                 j.stress = None;
                 touched.push(ji);

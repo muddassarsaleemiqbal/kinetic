@@ -172,6 +172,7 @@ impl Scene<'_> {
             if let Some(j) = self.joints.get_mut(ji) {
                 j.lambda = [0.0; 6];
                 j.lambda_step = 0.0;
+                j.before = [0.0; 6];
             }
         }
     }
@@ -300,11 +301,12 @@ impl Scene<'_> {
             };
             if let (Some(q), Some([lo, hi])) = (q, stops(j.desc.kind)) {
                 for (upper, c) in [(false, q - lo), (true, hi - q)] {
-                    let lambda = j.lambda.get(if upper { 4 } else { 3 }).copied().unwrap_or(0.0);
+                    let at = if upper { 4 } else { 3 };
+                    let kept = j.lambda.get(at).copied().unwrap_or(0.0);
                     // A stop with a kept impulse has its row, which takes back the force held through the free
                     // motion (`held.rs`) and keeps the impulse current.
-                    if c < LIMIT_MARGIN || lambda != 0.0 || coupled {
-                        rows.push(stop_row(ji, (tree, link), upper, c, lambda));
+                    if c < LIMIT_MARGIN || kept != 0.0 || coupled {
+                        rows.push(stop_row(ji, (tree, link), upper, c, Self::held_stop(j, at, h)));
                     }
                 }
             }
@@ -343,13 +345,14 @@ impl Scene<'_> {
             let fa = pa.compose(&Pose::new(j.desc.anchor_parent, j.desc.frame_parent));
             let fb = pb.compose(&Pose::new(j.desc.anchor_child, j.desc.frame_child));
             let (xa, xb) = (fa.position, fb.position);
+            let held = Self::held_loop(j);
             for (row, e) in [DVec3::X, DVec3::Y, DVec3::Z].into_iter().enumerate() {
                 let sides = [
                     self.body_side(j.parent, -e, xa, DVec3::ZERO),
                     self.body_side(j.child, e, xb, DVec3::ZERO),
                     Side::Still,
                 ];
-                let lambda = Self::held_impulse(j.lambda.get(row).copied().unwrap_or(0.0), j.lambda_step, h);
+                let lambda = held.dot(e) * h;
                 let owner = Owner::Loop { joint: ji, row };
                 rows.push(Row {
                     sides,

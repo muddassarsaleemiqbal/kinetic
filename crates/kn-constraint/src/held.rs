@@ -14,6 +14,31 @@
 //! what the free motion has already applied. Lone bodies are the packed solver's and hold nothing. A joint stop's and
 //! a gear mesh's impulses are held the same way, as generalized forces on the joints' coordinates.
 //!
+//! **A loop joint holds only what persisted** (#98). A held force predicts that the joint carries next substep what it
+//! carried in the last: true of a steady load (a sling's tension), not of an impact, whose impulse is the moving
+//! parts' momentum, spent in one substep. A steering cylinder slammed into its stop at 1 m/s took 6 kN·s on its rod's
+//! ball, nearly along the cylinder; held, and then the next substep's answer to it held in turn, 0.32 kN·s across a
+//! cylinder that carries no steady load across itself (its base eye is a cardan), the 3.5 kg the ball sees across the
+//! cylinder was thrown at 100 m/s within one free motion, the ball opened 0.2 m, and the projection put the linkage on
+//! its other assembly (the stress fleet and scene F). So a loop joint's held force is the part of its last substep's
+//! linear force `f` that the substep before also carried, `f · clamp(f · f₀ / |f|², 0, 1)` with `f₀` the force before
+//! (as a vector, so independent of the world's axes): a steady load is held whole from its second substep on, an
+//! impact's impulse and a load that turns or reverses are not. Its rows are warm-started with the same part (the block
+//! solve is exact: the warm start changes no answer, only what the free motion has already applied). A zero-order
+//! hold's error is the signal's change over a sample (Franklin, Powell and Workman, *Digital Control of Dynamic
+//! Systems*, 3rd ed., section 4.3.4); holding only what two samples agree on bounds what a held force can be wrong by
+//! to the change between them.
+//!
+//! A stop kept in an island with a loop joint's rows is held the same way: an impact's impulses on a stop and on a
+//! loop balance each other on the links between them (the steering cylinder's 4.1 kN·s on its stop against its ball's
+//! 4.2 kN·s), and holding one whole while the other is held only as far as it persisted threw the cylinder's rod, 20 kg
+//! as the stop then saw it, at 254 m/s. A stop in an island without loops, and a coupling, are still held whole: an
+//! impact's excess there drives only its own coordinate back off the stop, at about the speed it struck, and its row
+//! takes it back. Held only as far as it persisted, a hinge striking its stop at four substeps lost three times the
+//! angular momentum (8.2e-5 of it against 2.7e-5, `kn-physics` test
+//! `a_hinge_striking_its_stop_loses_angular_momentum_only_with_its_substep`): its first substep on the stop went without
+//! the steady push, and the projection took back the difference.
+//!
 //! **Contacts are not held.** They once were (a chain draped over a bar, pulled into it by its tension, rocked about
 //! its contacts for a whole substep and gained 1.9 kJ in 3 s), with the last substep's impulse and then the lesser of
 //! the last two. Measured since (decisions §26): the draped chain holds its energy without, its fault since fixed
@@ -22,7 +47,7 @@
 //! a contact's hold still carried, a welded box sticking on a 20° slope, is held by its friction cancelling the free
 //! motion's drift in its biased pass instead, as the packed solver's does (`solve.rs`, `drift.rs`).
 
-use kn_articulation::{Held, JointPlace, Tree};
+use kn_articulation::{Held, JointEntry, JointPlace, Tree};
 use kn_body::Place;
 use kn_math::DVec3;
 
@@ -42,8 +67,7 @@ impl Scene<'_> {
             if j.place != JointPlace::Loop || j.lambda_step <= 0.0 {
                 continue;
             }
-            let [x, y, z, ..] = j.lambda;
-            let force = DVec3::new(x, y, z) / j.lambda_step;
+            let force = Self::held_loop(j);
             held.push((j.child, j.desc.anchor_child, force, true));
             held.push((j.parent, j.desc.anchor_parent, -force, true));
         }
@@ -108,7 +132,7 @@ impl Scene<'_> {
         for j in self.joints.iter() {
             let JointPlace::Tree { tree, link } = j.place else { continue };
             // The lower stop pushes along the coordinate, the upper against it (`rows.rs`).
-            let push = j.lambda.get(3).copied().unwrap_or(0.0) - j.lambda.get(4).copied().unwrap_or(0.0);
+            let push = Self::held_stop(j, 3, h) - Self::held_stop(j, 4, h);
             held.push((tree, link, DVec3::new(push / h, 0.0, 0.0)));
         }
         for c in self.couplings.iter() {
@@ -128,8 +152,37 @@ impl Scene<'_> {
         }
     }
 
-    /// A loop joint's linear row's kept impulse for this substep of `h`: what its held force applies over it.
-    pub(crate) fn held_impulse(lambda: f64, lambda_step: f64, h: f64) -> f64 {
-        if lambda_step > 0.0 { lambda * h / lambda_step } else { 0.0 }
+    /// A loop joint's held linear force, world, N: the part of its last substep's force that the substep before also
+    /// carried (see the module documentation).
+    pub(crate) fn held_loop(j: &JointEntry) -> DVec3 {
+        if j.lambda_step <= 0.0 {
+            return DVec3::ZERO;
+        }
+        let [x, y, z, ..] = j.lambda;
+        let force = DVec3::new(x, y, z) / j.lambda_step;
+        let [bx, by, bz, ..] = j.before;
+        force * persisted(force.dot(DVec3::new(bx, by, bz)), force.length_squared())
+    }
+
+    /// Stop `at` (3 the lower, 4 the upper) of a tree joint: its held impulse over a substep of `h` (its kept impulse
+    /// is at `h`, `World::rescale_impulses`), whole, or as far as it persisted where it was kept with a loop joint's
+    /// rows (see the module documentation).
+    pub(crate) fn held_stop(j: &JointEntry, at: usize, h: f64) -> f64 {
+        let kept = j.lambda.get(at).copied().unwrap_or(0.0);
+        if !j.persist || h <= 0.0 {
+            return kept;
+        }
+        let (force, before) = (kept / h, j.before.get(at).copied().unwrap_or(0.0));
+        kept * persisted(force * before, force * force)
+    }
+}
+
+/// The share of the last force `f` that the force before, `f₀`, also carried: `clamp(f · f₀ / |f|², 0, 1)` from the
+/// two products, none if the last force is none or either is not finite.
+fn persisted(dot: f64, squared: f64) -> f64 {
+    if squared > 0.0 && dot.is_finite() && squared.is_finite() {
+        kn_math::det::clamp(dot / squared, 0.0, 1.0)
+    } else {
+        0.0
     }
 }

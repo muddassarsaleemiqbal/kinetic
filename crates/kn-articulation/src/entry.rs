@@ -51,6 +51,13 @@ pub struct JointEntry {
     pub lambda: [f64; 6],
     /// The substep's length those impulses were gathered over, in seconds (0 before any).
     pub lambda_step: f64,
+    /// The forces its held rows carried over the substep before the last (impulse over its substep): a loop joint's
+    /// 3 linear forces, world, N; a tree joint's stops at 3 and 4. What a held force must have persisted through
+    /// (`kn-constraint`, `held.rs`).
+    pub before: [f64; 6],
+    /// Whether its stops' kept impulses are held only as far as they persisted: they were kept in an island with a
+    /// loop joint's rows, solved with them (`kn-constraint`, `held.rs`).
+    pub persist: bool,
     /// A generalized drive force on the joint (a motor's torque), held until changed.
     pub drive: f64,
     /// The drive's fall per unit of joint rate (N·m·s/rad or N·s/m), solved implicitly.
