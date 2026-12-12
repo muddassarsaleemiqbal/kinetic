@@ -46,7 +46,8 @@ pub(super) fn at(m: &[f64], n: usize, i: usize, j: usize) -> f64 {
 /// is the least (minimum-norm) answer, which shares a self-stress evenly as equally stiff slings do: setting the
 /// dropped row's unknown to zero instead loaded one sling of four twice as hard as the others, and the choice
 /// jumped from step to step. `false` only if the matrix is not finite.
-pub(super) fn solve_symmetric(m: &mut [f64], rhs: &mut [f64], reference: &[f64], n: usize) -> bool {
+#[must_use]
+pub fn solve_symmetric(m: &mut [f64], rhs: &mut [f64], reference: &[f64], n: usize) -> bool {
     match Factor::new(m, reference, n) {
         Some(f) => {
             f.solve(rhs);
