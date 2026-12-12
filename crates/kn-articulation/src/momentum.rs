@@ -7,9 +7,12 @@
 //! off its axes. So the tree is given the rates that best keep each link's momentum `(I_c ω, m v)` from before the
 //! move, in the metric of its mass matrix: `q̇ = M⁻¹ Jᵀ p`, the tree's response to its links' momenta applied as
 //! impulses at rest (Featherstone, *Rigid Body Dynamics Algorithms*, 2008, section 7.3). That is the closest
-//! motion the new configuration allows, so the kinetic energy never rises (`½ pᵀ M⁻¹ p ≤ ½ vᵀ M v`), a motion the
-//! new configuration allows is kept exactly, and each link's angular momentum, not its angular velocity, is carried
-//! through its turn.
+//! motion the new configuration allows, in its own mass matrix's metric: a motion it allows is kept exactly, and
+//! each link's angular momentum, not its angular velocity, is carried through its turn. It is not a bound on the
+//! kinetic energy: `M` is the new configuration's and `p` is changed by the two terms below, so `½ pᵀ M⁻¹ p` may
+//! pass the energy before the move (the energy tests of chains and rolling axles watch it). Nor does it keep a free
+//! tree's total angular momentum exactly: each link's is held about its own centre, which moves on by `h Δv`, and
+//! the total about a fixed point changes by `h Σ Δvᵢ × mᵢ vᵢ` (issue #91, the round 17 review's finding 2).
 //!
 //! **Which turn, and in which axes** (issue #86). Held fixed in world axes through a turn `δ`, a link's angular
 //! momentum `L` reads in its own axes as `L + L × δ`: Euler's gyroscopic term `L × ω` (Goldstein, *Classical
