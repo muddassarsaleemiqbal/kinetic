@@ -4119,3 +4119,208 @@ unchecked until its frame is taken up). #91 closed. Commented #90 (the `1 / v` r
 4. **#92** (the held couplings' free motion and the block's projection), **#93** (a parted frame from the intact
    factors), **#90** (test the sweep-order reading).
 5. **A:** the blocks spike's two remaining pieces, the weld readout's cadence, the free motion.
+
+## 36. Core stress gate, round 20: the round 19 review (the rigid turn taken out, #91 reopened), the AC grid's exact latency, #94 (2026-12-12)
+
+**Order of work.** The AC-grid spike's bit-for-bit half first (residual reuse, heaviest-first schedule), then the round
+19 review once it arrived (`kinetic-research/review-round19.md`: ten bugs, three risks), made priority 1 by the parent;
+then exact latency on, behind its gates; #94; a Jacobian-reuse experiment for scene I; the remeasure. Builds and tests ran
+at one job and one thread, each heavy step started under a one-minute load of 6. The Mac restarted once mid-round, between commands,
+(not during a build), clearing `/private/tmp`; the work tree on the external disk was intact.
+
+### The AC-grid spike, part 1: bit for bit (99c2a1b)
+
+Ported from `kinetic-research/spikes/elec` (its `lean` and `sched`): a linear part's solve keeps the residual it found at
+its answer for the commit's check; parts are solved heaviest first, one a task; a commit's parts already within
+tolerance take no task; an empty motion correction takes no parallel pass; nonlinear flags are found once a part;
+commits in tasks of 128. Exact latency was ported in the same commit behind `Settings::latency`, off. Every scene's hash
+was unchanged: all eleven at 10 steps, A, E and I at 120, I at 480, C and D at 480 and 1,440, F and B pickups at 1,440,
+on one thread and ten. Left out as the spike advised: the heat split with its bundling, partial refactorisation, the
+spike's timers and `KN_SPIKE`.
+
+### The round 19 review, each tested first
+
+1. **A stop's end rate made energy: reproduced, fixed** (a2e96db, narrowed in 0b924f3). The review's pair (two steel
+   spheres on a free slider at its upper stop, spinning at 10 rad/s) ended its first step moving out at 0.2081 m/s on
+   the stop. The free motion carries the slider `Δr ≈ ½ r ω² h²` past the stop with its rate grown to `u`; the row,
+   built there, allowed the rate `u − Δr / h = u / 2` that landed the move on the stop, and the relaxing pass repeated
+   the same inequality. The relaxing pass now reads a stop that pushed, or overlaps, where the positions now are, as a
+   contact's row already did: the rate on the stop is 4e-11 m/s, and no step gains energy. Read so for every stop, it
+   also braked a joint short of a stop it would not reach, 38.6 to 2.2 m/s (the finding 6 rig), so a stop standing clear
+   that did not push keeps its biased answer. `a_block_across_trees_leaves_the_later_branch_blocks_solved_again`
+   compared that end rate between two solves; it now requires the arm at rest on its stop in both (3.2e-10 and 3.5e-10
+   rad/s, under 1e-9).
+2. **The rigid turn spun a rotor: reproduced, the turn taken out** (a2e96db). A rotor on a ball at its carrier's centre,
+   at rest, reached 8.6e-3 rad/s in one step. Without the turn it still moved 1e-7 rad/s a substep, whatever the
+   substep's length: every ball joint carries a conditioning armature (`BALL_CONDITION`, 1e-8 of its subtree's
+   inertia), and the momenta's remap solved the whole velocity from rest each substep, so the armature dragged the rotor
+   along with its carrier's whole spin. The remap is now iterative refinement from the rates as they stand,
+   `q̇ += (M + A)⁻¹ Jᵀ (p − I v)`, three solves (Higham, *Accuracy and Stability*, chapter 12): the armature weighs
+   only what is left, by its ratio each time (a thin rod's 1e-5 to 1e-15). The rotor keeps its spin to the test's 1e-9.
+3. **A join read discarded velocities and doubled momentum: reproduced, fixed** (a2e96db). Two spheres hinged while one
+   moved at 1 m/s went on with 8.22 kg·m/s for 4.11. Joining is now a perfectly inelastic impact through the joint:
+   `q̇ = M⁻¹ Jᵀ p` from the links' momenta just before, by the same refinement, starting from the joint's relative
+   rate. Linear and angular momentum kept to 1e-12, energy not raised.
+4. **The target selection** (an idle external row, a same-tree rope) and **risk 12** (the turn after the external
+   constraints) went with the turn.
+5. **Opposed couplings bypassed a stop: reproduced, fixed** (0b924f3). The review's rig carried A 0.1587 m in a step
+   past a stop 0.12 m ahead, which had no row: the screen summed each coupling's lone push (0.0065 m) where their
+   responses oppose (−97.9 against 102.1). The screen now also solves the couplings' block, `K = J M⁻¹ Jᵀ` among them,
+   read from the same responses (the dense solver's pivoted `L D Lᵀ`), and takes the larger reach. A stays inside.
+6. **A screened stop missed the drift: reproduced, fixed** (0b924f3). Added rows now carry `−h J q̇_free` like every
+   row built before them (`View::dof_drift`, shared with `drift.rs`). A's first step with the stop is its step without,
+   to 1e-9.
+7. **A full cluster's handle read without its children's impulses: reproduced, fixed** (3a85f8e). An arm with eight
+   children read 1.71 rad/s against the tree's 5.47: a new cluster's read can be the chain's up move past the very link
+   it then takes as a member. The chain is committed and the cluster begun again from a fresh read. Seven children and
+   eight, every read to 1e-12.
+8. **#92's test**: kept ignored with #92, as the project keeps known failures; the rig's calibration (one coupling
+   0.7 of the way, two past) now runs as its own test, `two_couplings_carry_a_carriage_further_than_one`.
+9. **A turned section passed the cut check: reproduced, fixed** (df4cd0a). 20 × 40 mm and 40 × 20 mm gave one
+   fingerprint. It now reads the beams' stiffness blocks and the nodes' masses and inertias.
+10. **Nearly collinear nodes: reproduced, fixed** (df4cd0a). Nodes tilted 1e-7 off a line lost 1.0e-7 N·m of a unit
+    moment: the nearest node now takes `M − J ω`, what the forces do not carry, exactly. To 1e-12 in three orders.
+11. **#93**: not reached (below).
+13. **A stale load index read another body's loads: reproduced, fixed** (6b2d407). A lifted box read the four floor
+    loads of a box set down in its pair's place. The index keeps the world's steps and edits; when either moved,
+    `indexed_loads` scans as `body_loads` does.
+
+### #91: open again
+
+The rigid turn held one total by spending invariants that are not optional: a free rotor's own spin, and (with the end
+rate) energy. Without it, at one substep a step: a hinge striking its stop loses 1.5e-4 of the angular momentum at the
+impact (3.08e-4 before round 19); the triangle whose loop works 3.3e-5 a step (round 18's 2.45e-8 held only because the
+old join dropped the kicked rod's momentum, so the loop barely acted); the pair on its stop 8.6e-4 on its first substep
+there, 5.4e-5 at four (as `h²`), and twice that of its energy, as an inelastic stop would, after which both hold to under
+1e-12 a step (the stop's force held through the free motion settles within three steps: 7.5e-7, 6.4e-10, 3.8e-13). No
+energy is gained anywhere. The two exactness tests are ignored with #91.
+
+**Tried, not adopted** (`exp/canonical-remap`): carrying the tree's generalized momenta `Jᵀ p` through the move, `J` at
+the free motion's end and the free root's momentum held about a fixed point, keeps every momentum the tree's coordinates
+carry: the stop strike 5.87e-6, the rotor 1e-7 (the armature, above). But `½ pᵀ M⁻¹ p` is not bounded once `p` is held
+while `M` changes: the fifty-link chain gained 304 J of 8,062 in 410 steps, the chain sliding off a bar 75.9 J, the
+chain over a bar under a held load 1,365 J; a weld's load depended on its speed. The link-momentum projection keeps
+energy bounded and loses the momentum; neither keeps both. **Both need the substep made variational**: the constraint
+impulses along the Jacobian at the configuration the positions are integrated from, the move and the rows at one
+configuration (RATTLE on the links' rotation groups; Leyendecker, Marsden & Ortiz, *ZAMM* 88(9), 2008; Marsden & West,
+*Acta Numerica* 10, 2001). That is a rework of the free motion and the solve together, the next round's.
+
+### The AC-grid spike, part 2: exact latency on (7e1dbf5, e980f94)
+
+`Settings::latency` is on by default. Two additions beyond the spike:
+- **The check** (`Settings::check`, on in debug builds, where the tests run): a part about to be skipped has its
+  residual found afresh and compared bit for bit with one found the same way when it was marked ready; a part changed
+  unseen is counted (`Network::latency_misses`) and solved. Compared with the solve's own residual it flagged 441 parts
+  in two relay circuits that had not changed: that residual sums the linear flows through the kept stamp,
+  `J (x − x₀)`, and differed in its fourteenth digit. It re-evaluates the part's equations rather than re-solving it: a
+  repeat solve of a linear part moves its answer by its rounding, so a re-solve cannot be compared bit for bit.
+- **No copy a solve**: whether a part's junction points moved is read from the points its one-iteration solve swapped
+  in; the spike's copy before every solve was 15,000 allocations a step in scene C, 5 % of its network step.
+
+**Gates** (`kn_stress::gate`, example `latency`; tests at a smaller size):
+- **D, 1,440 steps:** 11 trips with latency and 11 without, the same breakers open and closed on every step. Every
+  element's flows within 1.02e-7 A (step 240, a fault's first step). The unchanged core's own correction: 2.3e-8 A
+  between quiet steps, and 1.26e-7 A between two solves of one step (a third run solving every step twice, step 1,320, a
+  fault): the difference is under one such correction, inside the brief's two. 5,676 part-steps skipped; no check
+  misses.
+- **C:** every node's potential and every element's flows bit for bit with latency and without, every step (every
+  zone changes every step: its battery discharges).
+- **The fuzzer's circuits**, 300 from seed 200,000, 240 steps: 291 identical bit for bit, the worst element difference
+  1.5e-11 A (seed 200,270), against 1e-9; none fails in one run and not the other; no check misses. Seed 200,082
+  failed in both until #94.
+- **Determinism:** every scene's hashes agree on one thread and ten (60 steps), D's at 1,440. The state hash carries each
+  part's latency bookkeeping when latency is on, so C's hash differs from round 19's though its results do not.
+
+| Latency off → on, alternated | ×1 | ×4 | Spike |
+| --- | --- | --- | --- |
+| D network step | 0.965 / 1.003 → 0.086 / 0.095 ms (10.9×) | 2.73 → 0.22 ms (12.5×) | 11.2× / 16× |
+| C network step | 0.355 → 0.358 ms (+1 %, noise) | 1.32 → 1.39 ms with the copy; 1.18 in the remeasure without it | unchanged |
+
+### #94: circuit seed 200082 (e5250df)
+
+Filed and fixed. Newton's method alternated between the cached linear stamp and a fresh one, each rounding moving the
+step back past tolerance, to the limit (residual 3.5e-5 at step 0). Once a cached stamp is within tolerance but the
+step is not, in the last fifth of the budget, every later stamp evaluates the linear elements again (the DC-harness
+spike's fallback). No tolerance or limit changed; every scene's hash unchanged; the gate's 300 circuits all pass.
+
+### The DC-harness spike: not ported this round
+
+Its solver is not yet a port. It reads one scene's elements in construction order and its constants (a fuse's 0.075 Ω, a
+switch's 1,000 S, a contact's 200 S, a battery's 250 S), and its recipe asks first for "an opt-in typed zone behind
+the DC harness builder" that validates the radial graph. The core needs it general: a compiler that finds, in any DC
+network, the parts whose node graph without the reference is a tree of two-terminal branches (a relay's coil and
+contact, a cable's conductors and its heat node, each a block of its Jacobian), reduces each branch onto its bus once
+a step, iterates only its live diodes, and hands every other part to the general solver. That is the next round's
+first network item. C meets its ×1 budget meanwhile (0.36 of 0.5 ms); the spike's 8.8× matters for the 100× tier
+(C ×6, 1.8 ms a step).
+
+### Scene I's networks: Jacobian reuse within a step measured worse
+
+Profiled (timers in Newton's loop, removed): over 200 of scene I's steps, summed over threads, stamping 1,247 ms,
+factorisation 384 ms, triangular solves 265 ms (scene E: 127, 30, 19 ms): the stamps, every element's flows and
+Jacobian, are two thirds. A chord Newton (the last factorisation kept while the residual falls fourfold an iteration,
+refactorised at the answer for the ports' lines) took scene I's networks from 8.31 / 7.15 to 9.39 / 9.50 ms a frame and
+its worst frame from 25.5 / 22.8 to 54.1 / 49.0 ms, alternated: each extra iteration of the slower convergence costs a
+whole stamp. Not adopted. The levers for I's networks are fewer stamps: a better start for each step's Newton (its last
+two answers), or element evaluation in typed batches (#78).
+
+### Results
+
+`stress <scene> <scales> 120 60` at e5250df, one scene a process under `/usr/bin/time -l`, ten threads, each started
+under a one-minute load of 6 (4.8–5.9); G runs 360 frames and I 240. Idle-bench wall time.
+
+| Scene | Budget | Round 19, ×1 | Round 20, ×1 | ×2 | ×4 | ×8 | Peak memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 2 ms (worst 4) | 5.20 | **4.85** (worst 5.94); physics 3.70, networks 1.11 | 6.83 | 11.9 | 22.1 | 58 MB |
+| A-monster (frame) | 5 ms (worst 10) | 22.6 | **22.2** (worst 23.9) | | | | 74 MB |
+| B fleet (frame) | 6 ms | 51.4 | **49.6** (worst 78.2) | | | | 406 MB |
+| B pickups (frame) | 6 ms | 115.7 | **109.8** (worst 173); 6,691 unsettled | | | | 414 MB |
+| C harness (network step) | 0.5 ms | 0.387 | **0.359** | 0.637 | 1.18 | 2.37 | 112 MB |
+| D grid (network step) | 1 ms | 0.886 | **0.105** | 0.120 | 0.234 | 0.391 | 381 MB |
+| E hydraulics (network step) | 0.3 ms | 0.246 | **0.255** | 0.355 | 0.554 | 0.873 | 33 MB |
+| F everything (frame) | 8 ms | 56.1 | **52.3** (worst 61.1) | | | | 416 MB |
+| G collapse (frame) | 6 ms, none over 33 | 22.2 | **18.9** (worst 46.3); 9,208 unsettled | 36.5 | 69.7 | 113 | 977 MB |
+| H pile (240 Hz step) | 4 ms (worst 8) | 2.04 | **2.12**; 328 unsettled | 4.15 | 8.93 | 17.4 | 1.75 GB |
+| I vehicle (frame) | 8 ms | 18.2; physics 7.62, networks 7.30 | **18.5** (worst 31.3); physics 7.74, networks 7.18, controls 2.84 | 35.2 | 81.1 | 177 | 924 MB |
+
+D's cost now grows sublinearly (×8 at 3.7 times ×1): its parts that nothing changed are skipped at every size. The
+other differences from round 19 are within the load's noise except where a change of this round explains them (D; C's
+schedule); the momentum and stop fixes changed every scene with bodies, which were not alternated against round 19.
+
+**Under the background-load harness** (`stress-load all 1 120 60` at e5250df, the plan's pool of eight):
+
+| Scene | Budget | Round 19 under load | Round 20 under load (worst) | Idle, the harness's own |
+| --- | --- | --- | --- | --- |
+| A | 2 ms (4) | 4.76 | **5.03** (6.46) | 4.78 |
+| A-monster | 5 (10) | 23.3 | **22.7** (57.0) | 21.5 |
+| B fleet | 6 (9) | 49.5 | **48.7** (51.4) | 45.8 |
+| B pickups | 6 (9) | 129.9 | **136.3** (208.1) | 115.2 |
+| C (network step) | 0.5 | 0.433 | **0.400** | — |
+| D (network step) | 1 | 1.005 | **0.085** | — |
+| E (network step) | 0.3 | 0.246 | **0.269** | — |
+| F | 8 (12) | 59.7 | **54.4** (57.4) | 51.9 |
+| G | 6, none over 33 | 21.1 | **20.8** (52.9) | 17.7 |
+| H (step) | 4 (8) | 2.36 | **2.39** | 2.11 |
+| I | 8 (16.7) | 26.3 | **24.5** (29.5) | 23.9 |
+
+- **Met at ×1:** C, D, E and H's average step, idle and under load. D is now 0.085 ms under load, a twelfth of its
+  budget, where it was 0.5 % over.
+- Faults, failed, unconverged and short-stepped solves, singular parts and refused inputs: none in any run.
+- **Determinism:** every scene's one-thread and pool hashes agree at e5250df (240 steps, ×1; pickups 218).
+- **Fuzz,** 3 min from seed 300000: piles 0 of 244, **circuits 0 of 244**, coupled 1 (#72), chains 203 of 245 (#43; round
+  19 209 of 252, the same kinds: tree faults at the first step, energy gained, points past the speed cap).
+
+### Issues
+
+Filed and closed #94. Reopened #91 with the measured losses and the variational design. Commented #92 (the screen's
+fixes beside it; its own case open) and #93 (not reached).
+
+### Next levers, by size
+
+1. **#91 at its root:** a variational substep, the rows and the move at one configuration; momentum and energy both.
+2. **The DC-harness compiler** (C ×6 at 8.8× in the spike): radial zones found in any DC network, typed branches, the
+   general solver for the rest.
+3. **Scene I's networks** (7.2 ms a frame): fewer stamps a step (a better start for Newton, typed batched
+   evaluation, #78), not fewer factorisations.
+4. **G's pile:** port the `gpile` spike (sleep, sticking anchors), as decided for round 21.
+5. **#93, #92,** then A's remaining pieces and H's sweeps (#88).
