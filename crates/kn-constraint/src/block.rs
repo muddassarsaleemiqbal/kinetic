@@ -12,6 +12,7 @@ use super::rows::{Kind, Row, Side, row_trees};
 use crate::part::Part;
 
 mod branch;
+mod one;
 mod path;
 mod reduce;
 mod tie;
@@ -39,7 +40,7 @@ pub struct Block {
 
 /// Where a row stands in the active set.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum State {
+pub(super) enum State {
     Free,
     /// Held at a bound (0 for a limit, `±max` for dry friction).
     Bound(f64),
@@ -47,7 +48,7 @@ enum State {
 
 /// A row's terms for one solve: `w = r + Σ A x + soft x`, and the bounds on its impulse `x`.
 #[derive(Clone, Copy, Debug)]
-struct Terms {
+pub(super) struct Terms {
     r: f64,
     lo: f64,
     hi: f64,
@@ -174,6 +175,29 @@ impl Part<'_> {
                     })
                     .collect()
             });
+            // One row and no reduction: the scalar path, the same steps on numbers (`one.rs`). A tie needs two rows.
+            if let ([ri], [t], None) = (block.rows.as_slice(), terms.as_slice(), &block.reduced) {
+                let (Some(&a), Some(&alone)) = (block.a.first(), block.free.first()) else { continue };
+                let Some(row) = rows.get_mut(*ri) else { continue };
+                let previous = row.lambda;
+                let m = a + (a.abs() * REGULARISE + t.soft);
+                let base = t.r - one::once(a * previous);
+                let new = kn_body::profile::phase("blk.dense", || one::active_set_one(m, base, *t, alone, previous));
+                let delta = new - row.lambda;
+                row.lambda = new;
+                let copy = *row;
+                if delta != 0.0 {
+                    self.apply_row(&copy, delta);
+                    if let Some(touched) = touched.as_deref_mut() {
+                        for t in row_trees(&copy).into_iter().flatten() {
+                            if let Some(slot) = self.trees.slot(t).and_then(|s| touched.get_mut(s)) {
+                                *slot = true;
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
             let previous: Vec<f64> = block.rows.iter().map(|&i| rows.get(i).map_or(0.0, |r| r.lambda)).collect();
             // With x the new impulses: w = r + A (x − previous) = (r − A previous) + M x, M = A regularised (not
             // needed where the reduction solves the block).
