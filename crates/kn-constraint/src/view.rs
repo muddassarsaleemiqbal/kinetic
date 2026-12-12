@@ -84,6 +84,16 @@ pub(crate) trait View {
             && self.tree(tree).is_some_and(|t| !t.asleep && !t.links.is_empty())
     }
 
+    /// How much farther a row's side on joint coordinates (`j` on link `link` of tree `tree`) moves over the substep
+    /// than `h J q̇` reads, beyond its position when built: `−h J q̇_free` on a tree that holds forces, whose rows are
+    /// built at its free motion's end (`drift.rs`), else none.
+    fn dof_drift(&self, tree: usize, link: usize, j: DVec3, h: f64) -> f64 {
+        if !self.holds(tree) {
+            return 0.0;
+        }
+        self.tree(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| -h * l.qd.dot(j))
+    }
+
     /// Whether the free motion already applied this row's kept impulse on tree `tree`.
     fn applied_in_free_motion(&self, row: &Row, tree: usize) -> bool {
         row.held != 0.0 && self.holds(tree)

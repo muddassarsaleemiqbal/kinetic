@@ -124,14 +124,19 @@ impl Part<'_> {
     }
 
     /// Where a stop's row stands for this solve: as built, with its drift, while biased (`c + h J v` is where the move
-    /// takes it); where the positions now are while relaxing, after the move and the projection, as a contact's row
-    /// reads its separation then (`solve.rs`). Read as built, a stop the free motion had carried past by `Δr` with
-    /// its rate grown to `u` kept the rate `u − Δr / h` that the move needed to land on it, `u / 2` outward under a
-    /// steady load: a slider on its stop under a centripetal load ended each substep on the stop still moving out,
-    /// and a free pair spinning on it gained 0.0217 J at once (the round 19 review, finding 1). The stop then allows
-    /// no rate past it, and a rate toward it of at most what closes its gap in the next substep.
+    /// takes it); while relaxing, for a stop that pushed or now overlaps, where the positions now are, after the move
+    /// and the projection, as a contact's row reads its separation then (`solve.rs`). Read as built, a stop the free
+    /// motion had carried past by `Δr` with its rate grown to `u` kept the rate `u − Δr / h` that the move needed to
+    /// land on it, `u / 2` outward under a steady load: a slider on its stop under a centripetal load ended each
+    /// substep on the stop still moving out, and a free pair spinning on it gained 0.0217 J at once (the round 19
+    /// review, finding 1). Such a stop then allows no rate past it. A stop that did not push and stands clear keeps its
+    /// answer: read where it now stands it would allow only what closes its gap in a substep, and braked a joint a
+    /// substep early, 38.6 m/s to 2.2 m/s, short of a stop it would not reach (the round 19 review's finding 6 rig).
     pub(crate) fn stop_gap(&self, row: &Row, relaxing: bool) -> f64 {
-        if relaxing && let Some(p) = self.row_position(row) { p } else { row.c }
+        match self.row_position(row) {
+            Some(p) if relaxing && (row.lambda > 0.0 || p < 0.0) => p,
+            _ => row.c,
+        }
     }
 
     /// A row's terms for this solve at its velocity now, `v`.
@@ -165,17 +170,15 @@ impl Part<'_> {
         let relaxing = touched.is_some();
         for block in blocks {
             if let Some(touched) = touched.as_deref() {
-                // A block with a stop that pushes, or whose gap the move and the projection closed, is solved again
-                // too: its biased answer read the gap as built (`Part::stop_gap`). A stop that does not push and whose
-                // gap is no smaller still holds that answer.
+                // A block with a stop that pushes or now overlaps is solved again too: its biased answer read the gap
+                // as built (`Part::stop_gap`). A stop that does not push and stands clear still holds that answer.
                 let stale = block.rows.iter().filter_map(|&i| rows.get(i)).any(|row| {
                     row_trees(row)
                         .into_iter()
                         .flatten()
                         .any(|t| self.trees.slot(t).and_then(|s| touched.get(s)).copied().unwrap_or(true))
                         || row.kind == Kind::Limit
-                            && (row.lambda > 0.0
-                                || kn_math::det::max(self.stop_gap(row, true), 0.0) < kn_math::det::max(row.c, 0.0))
+                            && (row.lambda > 0.0 || self.row_position(row).is_some_and(|p| p < 0.0))
                 });
                 if !stale {
                     continue;

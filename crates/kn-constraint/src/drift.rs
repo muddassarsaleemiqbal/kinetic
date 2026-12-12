@@ -46,10 +46,8 @@ impl Scene<'_> {
                     .filter(|&i| i != STILL)
                     .and_then(|i| self.lone.body_drift(i, h))
                     .map_or(0.0, |(dx, dth)| Sv::new(dth, dx).dot(j)),
-                Side::Dof { tree, link, j } if self.holds(tree) => {
-                    self.trees.get(tree).and_then(|t| t.links.get(link)).map_or(0.0, |l| -h * l.qd.dot(j))
-                }
-                Side::Dof { .. } | Side::Still => 0.0,
+                Side::Dof { tree, link, j } => self.dof_drift(tree, link, j, h),
+                Side::Still => 0.0,
             })
             .sum()
     }
