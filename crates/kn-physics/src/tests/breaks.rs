@@ -205,3 +205,92 @@ fn breaks_a_step_are_capped() {
     let second = bars.iter().filter(|&&(_, j)| w.is_broken(j)).count();
     assert_eq!((first, second), (crate::world::BREAKS_A_STEP, 12));
 }
+
+/// A 5 mm square steel weld: 25 mm², about 10 kN at steel's ultimate strength.
+fn thin_member() -> Member {
+    Member { section: Section::Rectangle { y: Meters::new(0.005), z: Meters::new(0.005) }, material: Material::STEEL }
+}
+
+/// Four steel bars A, B, C, D (0.2 m long, 50 mm square) end to end in free flight, in no gravity, AB and CD welded
+/// by 5 mm square members and BC by an unbreakable weld. `split`: A→B and D→C are made first, so B→C closes a loop
+/// between two trees; else A→B→C→D is one tree. A is pulled away from the rest along the chain at 60 kN for one
+/// step: by equal acceleration AB carries 45 kN and CD 15 kN, both past their ultimate. AB is the worst, and its cut
+/// leaves B, C and D with no load at all, so it alone breaks, then and in the second after (round 13 review,
+/// finding 2: with the loop, CD broke with it).
+#[test]
+fn a_loop_between_trees_is_one_load_path() {
+    for (split, composites) in [(true, true), (true, false), (false, true), (false, false)] {
+        let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+        w.set_composites(composites);
+        let (l, b) = (0.2, 0.05);
+        let bar = |w: &mut World, k: f64| {
+            let shape = Shape::cuboid(DVec3::new(l, b, b));
+            w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(l * (k + 0.5), 2.0, 0.0))))
+                .unwrap()
+        };
+        let [a, bb, c, d] = [bar(&mut w, 0.0), bar(&mut w, 1.0), bar(&mut w, 2.0), bar(&mut w, 3.0)];
+        let weld = |w: &mut World, left, right, member: Option<Member>, flip: bool| {
+            let (x, y) = (DVec3::X * (l / 2.0), DVec3::X * (-l / 2.0));
+            let desc = if flip {
+                JointDesc::new(JointKind::Fixed, y, x, DVec3::X)
+            } else {
+                JointDesc::new(JointKind::Fixed, x, y, DVec3::X)
+            };
+            let desc = if let Some(m) = member { desc.with_member(m) } else { desc };
+            if flip { w.add_joint(right, left, &desc).unwrap() } else { w.add_joint(left, right, &desc).unwrap() }
+        };
+        let (ab, cd) = if split {
+            let ab = weld(&mut w, a, bb, Some(thin_member()), false);
+            let cd = weld(&mut w, c, d, Some(thin_member()), true);
+            let bc = weld(&mut w, bb, c, None, false);
+            assert!(w.is_loop(bc), "B→C should close a loop");
+            (ab, cd)
+        } else {
+            let ab = weld(&mut w, a, bb, Some(thin_member()), false);
+            weld(&mut w, bb, c, None, false);
+            (ab, weld(&mut w, c, d, Some(thin_member()), false))
+        };
+        w.step();
+        w.apply_force(a, DVec3::X * -60_000.0, w.pose(a).unwrap().position);
+        w.step();
+        let first = (w.is_broken(ab), w.is_broken(cd));
+        for _ in 0..60 {
+            w.step();
+        }
+        let later = (w.is_broken(ab), w.is_broken(cd));
+        assert_eq!((first, later), ((true, false), (true, false)), "split {split}, composites {composites}");
+    }
+}
+
+/// Nine steel bars (0.2 m long, 50 mm square), each welded end-on to its own wall by a 5 mm square member, apart from
+/// one another, in no gravity, each pulled straight off its wall at 20 kN for exactly one step and then left alone.
+/// All nine pass their ultimate in that step, on separate load paths; the cap breaks eight then, the worst first, and
+/// the ninth, whose overload was as real, in the next step, though its load is gone by then (round 13 review,
+/// finding 3: it read nothing the next step and held for ever).
+#[test]
+fn a_break_the_cap_defers_still_happens() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let mut bars = Vec::new();
+    for k in 0..9_u32 {
+        let z = f64::from(k);
+        let wall = Shape::cuboid(DVec3::splat(0.4));
+        let wall = w.add_body(&BodyDesc::fixed(wall, Material::CONCRETE, Pose::at(DVec3::new(-0.2, 2.0, z)))).unwrap();
+        let shape = Shape::cuboid(DVec3::new(0.2, 0.05, 0.05));
+        let bar = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.1, 2.0, z)))).unwrap();
+        let d = JointDesc::new(JointKind::Fixed, DVec3::X * 0.2, DVec3::X * -0.1, DVec3::X).with_member(thin_member());
+        bars.push((bar, w.add_joint(wall, bar, &d).unwrap()));
+    }
+    w.step();
+    for &(bar, _) in &bars {
+        w.apply_force(bar, DVec3::X * 20_000.0, w.pose(bar).unwrap().position);
+    }
+    w.step();
+    let first = bars.iter().filter(|&&(_, j)| w.is_broken(j)).count();
+    w.step();
+    let second = bars.iter().filter(|&&(_, j)| w.is_broken(j)).count();
+    for _ in 0..10 {
+        w.step();
+    }
+    let later = bars.iter().filter(|&&(_, j)| w.is_broken(j)).count();
+    assert_eq!((first, second, later), (crate::world::BREAKS_A_STEP, 9, 9));
+}

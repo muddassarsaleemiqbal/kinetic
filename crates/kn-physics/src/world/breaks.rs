@@ -1,0 +1,200 @@
+//! Members past their ultimate strength break one load path at a time, the worst first, at most
+//! [`BREAKS_A_STEP`] a step (event to event: `docs/research/prevalidate-damage-wear.md` §3.2).
+
+use kn_articulation::JointPlace;
+
+use super::World;
+
+/// Members broken in one step at most, the worst first; the rest wait for the next. A deterministic cap on the work
+/// a collapse puts on one step (a split and a re-merge each): about 30 a 60 Hz frame, the low end of the 30 to 60 small
+/// breaks a frame `docs/research/prevalidate-damage-wear.md` §1.3 finds a collapse's frame budget allows.
+pub(crate) const BREAKS_A_STEP: usize = 8;
+
+impl World {
+    /// Stresses for joints holding members; of the members past their ultimate strength, the worst of each load path
+    /// breaks, and the rest of that path wait for the next step's solve, which carries the loads by the paths left.
+    /// Breaking every member past ultimate at once broke those whose load path the first break had already cut: a
+    /// 10-bar welded chain pushed at its tip to 1.5 times its root's ultimate lost three welds in one step, where it
+    /// loses its root's alone; a crack front still runs, a weld a step. The worst is the highest utilisation, ties to
+    /// the lower joint: the same at any thread count.
+    ///
+    /// A load path is a tree, or trees that loop joints, couplings or ropes join, which share their loads (round 13
+    /// review, finding 2: of two trees a loop joined, each lost a weld in one step though the first cut unloaded the
+    /// second). At most [`BREAKS_A_STEP`] break in a step; a member free to break that the cap left is kept, its
+    /// overload as real as those that broke, and breaks in a later step, worst first, whatever it then carries,
+    /// unless a worse break on its path comes first and its path is solved again (finding 3: a one-step overload the
+    /// cap passed over was forgotten). A composite is split back into a
+    /// link a body only for a member that breaks or whose path a cut in its tree makes it read (finding 3: every
+    /// overloaded composite was split first, eight breaks bounding nothing).
+    pub(crate) fn break_members(&mut self) {
+        // (utilisation, joint) of every member past ultimate, with those kept from earlier steps.
+        let mut over: Vec<(f64, usize)> = Vec::new();
+        for (ji, j) in self.joints.iter_mut().enumerate() {
+            if j.place == JointPlace::Broken {
+                continue;
+            }
+            if let Some(m) = j.desc.member {
+                let stress = m.section.stress(&j.load, &m.material);
+                j.stress = Some(stress);
+                if stress.utilisation >= 1.0 {
+                    over.push((stress.utilisation, ji));
+                }
+            }
+        }
+        for (u, ji) in core::mem::take(&mut self.deferred_breaks) {
+            if self.joints.get(ji).is_none_or(|j| j.place == JointPlace::Broken) {
+                continue;
+            }
+            match over.iter_mut().find(|e| e.1 == ji) {
+                Some(e) => e.0 = kn_math::det::max(e.0, u),
+                None => over.push((u, ji)),
+            }
+        }
+        if over.is_empty() {
+            return;
+        }
+        over.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        let path = self.load_paths();
+        let on = |t: usize| path.get(t).copied().unwrap_or(t);
+        // Trees a loop joint touches: a cut anywhere in one changes how its loops share the load.
+        let mut looped = vec![false; self.trees.len()];
+        for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop) {
+            for t in [self.tree_of(j.parent), self.tree_of(j.child)].into_iter().flatten() {
+                if let Some(slot) = looped.get_mut(t) {
+                    *slot = true;
+                }
+            }
+        }
+        // The cuts made, each its tree and link (`None`: the whole tree waits).
+        let mut cut: Vec<(usize, Option<usize>)> = Vec::new();
+        let mut breaking = Vec::new();
+        let mut deferred = Vec::new();
+        for &(u, ji) in &over {
+            let trees = self.joint_trees(ji);
+            let touched = cut.iter().any(|c| trees.iter().any(|&t| on(c.0) == on(t)));
+            if !touched {
+                if breaking.len() == BREAKS_A_STEP {
+                    deferred.push((u, ji));
+                    continue;
+                }
+                // A weld inside a composite: its tree on links a body, so its welds are tree joints again and their
+                // paths read as below (`composite.rs`). Merged again before the next step.
+                if let Some(JointPlace::Welded { tree, .. }) = self.joints.get(ji).map(|j| j.place) {
+                    self.explode(tree);
+                    self.mark_unmerged(tree);
+                }
+                cut.extend(self.cut_at(ji));
+                breaking.push(ji);
+                continue;
+            }
+            // On a path a cut touches: free only in the same tree, on a branch the cut leaves as it was.
+            let at = self.cut_at(ji);
+            let free = at.iter().all(|&(tree, link)| {
+                cut.iter()
+                    .filter(|c| on(c.0) == on(tree))
+                    .all(|&(t, done)| t == tree && self.apart(tree, done, link, &looped))
+            });
+            if !free {
+                continue;
+            }
+            if breaking.len() == BREAKS_A_STEP {
+                deferred.push((u, ji));
+            } else {
+                cut.extend(at);
+                breaking.push(ji);
+            }
+        }
+        self.deferred_breaks = deferred;
+        for ji in breaking {
+            self.break_joint(ji);
+        }
+    }
+
+    /// The trees a joint's load acts on: a tree joint's or a composite's weld's tree, a loop's both moving sides'.
+    fn joint_trees(&self, ji: usize) -> Vec<usize> {
+        let Some(j) = self.joints.get(ji) else { return Vec::new() };
+        match j.place {
+            JointPlace::Tree { tree, .. } | JointPlace::Welded { tree, .. } => vec![tree],
+            _ => [self.tree_of(j.parent), self.tree_of(j.child)].into_iter().flatten().collect(),
+        }
+    }
+
+    /// Where cutting a joint cuts: a tree joint's tree and link; a weld still inside a composite, or a loop, its trees
+    /// whole (`None`: no branch of them is apart from it).
+    fn cut_at(&self, ji: usize) -> Vec<(usize, Option<usize>)> {
+        let Some(j) = self.joints.get(ji) else { return Vec::new() };
+        match j.place {
+            JointPlace::Tree { tree, link } => vec![(tree, Some(link))],
+            _ => self.joint_trees(ji).into_iter().map(|t| (t, None)).collect(),
+        }
+    }
+
+    /// Each tree's load path, as the lowest tree index joined to it by loop joints, couplings and ropes (union-find,
+    /// by index, so the same at any thread count).
+    fn load_paths(&self) -> Vec<usize> {
+        let mut up: Vec<usize> = (0..self.trees.len()).collect();
+        let join = |up: &mut Vec<usize>, a: usize, b: usize| {
+            let (ra, rb) = (root(up, a), root(up, b));
+            let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
+            if let Some(slot) = up.get_mut(hi) {
+                *slot = lo;
+            }
+        };
+        let mut sets: Vec<Vec<usize>> = Vec::new();
+        for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop) {
+            sets.push([self.tree_of(j.parent), self.tree_of(j.child)].into_iter().flatten().collect());
+        }
+        for c in &self.couplings {
+            sets.push(
+                c.terms
+                    .iter()
+                    .filter_map(|&(ji, _)| self.joints.get(ji))
+                    .flat_map(|j| [self.tree_of(j.parent), self.tree_of(j.child)])
+                    .flatten()
+                    .collect(),
+            );
+        }
+        for r in &self.ropes {
+            sets.push(r.nodes.iter().filter_map(|n| self.tree_of(n.body)).collect());
+        }
+        for set in sets {
+            if let Some((&first, rest)) = set.split_first() {
+                for &t in rest {
+                    join(&mut up, first, t);
+                }
+            }
+        }
+        (0..up.len()).map(|t| root(&mut up, t)).collect()
+    }
+
+    /// Whether a cut at link `done` of `tree` leaves the load on the weld at link `link` as it was, so both may break
+    /// in one step. In a tree a weld carries what its subtree puts on it (tree statics; Featherstone 2008, section
+    /// 7.3), so a cut changes the loads on its path to the root and inside the part it frees; and where that path
+    /// moves (a free root, or a joint that is not a weld), the cut changes how the part above accelerates and so every
+    /// weld's inertial load in the tree. Two welds are apart only on separate branches whose common link is welded to
+    /// the world, in a tree no loop joint shares its load with. Reading by the path to the root alone, a free chain
+    /// broke two welds at once when its middle bar was the root, and one when its end bar was (the round 12 review,
+    /// finding 2).
+    fn apart(&self, tree: usize, done: Option<usize>, link: Option<usize>, looped: &[bool]) -> bool {
+        let (Some(c), Some(l), Some(t)) = (done, link, self.trees.get(tree)) else { return false };
+        if looped.get(tree).copied().unwrap_or(true) || t.above(c, l) || t.above(l, c) {
+            return false;
+        }
+        t.common_ancestor(c, l).is_some_and(|a| t.rigid_part(a) == kn_articulation::RigidPart::World)
+    }
+}
+
+/// The representative of `t`'s set, halving the path on the way (union-find).
+fn root(up: &mut [usize], mut t: usize) -> usize {
+    while let Some(&p) = up.get(t) {
+        if p == t {
+            break;
+        }
+        let grand = up.get(p).copied().unwrap_or(p);
+        if let Some(slot) = up.get_mut(t) {
+            *slot = grand;
+        }
+        t = p;
+    }
+    t
+}

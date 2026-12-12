@@ -102,6 +102,9 @@ pub struct World {
     pub(crate) since_detect: usize,
     /// Whether a packed body left the bounds its contacts were found for, as the last step wrote it back.
     pub(crate) escape_pending: bool,
+    /// Members past ultimate that were free to break but over the step's cap, with their utilisation: they break
+    /// in a later step (`breaks.rs`).
+    pub(crate) deferred_breaks: Vec<(f64, usize)>,
     pub(crate) since_sleep: f64,
     /// Each tree's sleep when the lone bodies' constraints were last packed, and the edits count then; `None` before
     /// the first packing.
@@ -140,7 +143,8 @@ impl World {
             self.since_detect,
             self.since_sleep,
             self.escape_pending
-        )
+        )?;
+        write!(out, " {:?}", self.deferred_breaks)
     }
 
     /// The world as the constraint solvers see it, lent for one pass.

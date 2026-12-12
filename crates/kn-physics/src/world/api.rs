@@ -126,6 +126,7 @@ impl World {
             has_riders: false,
             since_detect: 0,
             escape_pending: false,
+            deferred_breaks: Vec::new(),
             since_sleep: 0.0,
             planned: None,
             edits: 0,
