@@ -14,6 +14,8 @@
 //! alone, so the slider read travel that never happened, and the pin opened 4.9 mm under the boom's 13 kN, its
 //! softness scaled by the light rod's mass (issue #14).
 
+mod replay;
+
 use super::block::{Block, REGULARISE};
 use super::dense::{at, solve_symmetric};
 use super::rows::{Kind, Owner, Row, Side, rotation_error, row_trees, sources};
@@ -26,6 +28,7 @@ use kn_articulation::Source;
 use kn_body::Pose;
 use kn_body::Sv;
 use kn_math::DVec3;
+use replay::Replay;
 
 /// Position-level passes over the active contacts.
 const CONTACT_PASSES: usize = 3;
@@ -119,8 +122,21 @@ impl Part<'_> {
     /// Projects every active row back to its target position (see the module documentation).
     pub(crate) fn project(&mut self, rows: &[Row], blocks: &[Block], h: f64) {
         kn_body::profile::phase("proj.blocks", || {
-            for block in blocks {
-                self.project_block(rows, block, h);
+            // A large free tree's blocks are replayed branch by branch (`project/replay.rs`), bit for bit.
+            let mut replay = Replay::plan(self, blocks);
+            for window in blocks.chunks(replay::WINDOW) {
+                if let Some(r) = &mut replay {
+                    r.prepare(self, window);
+                }
+                for block in window {
+                    if let Some(r) = &mut replay {
+                        r.before(self, block);
+                    }
+                    self.project_block(rows, block, h, replay.as_mut());
+                }
+            }
+            if let Some(r) = replay {
+                r.finish(self);
             }
         });
         // The blocks left their trees' poses behind their joints (`displace_block`); the contacts read them all.
@@ -168,7 +184,7 @@ impl Part<'_> {
     }
 
     /// Projects a block's active rows exactly: `A y = −(position − target)`.
-    fn project_block(&mut self, rows: &[Row], block: &Block, h: f64) {
+    fn project_block(&mut self, rows: &[Row], block: &Block, h: f64, replay: Option<&mut Replay>) {
         // The poses its rows read, brought up to the last block's displacement.
         let statics = self.statics;
         for row in block.rows.iter().filter_map(|&ri| rows.get(ri)) {
@@ -196,7 +212,10 @@ impl Part<'_> {
             return;
         }
         if let Some(y) = self.project_reduced(block, &active) {
-            self.displace_block(&active.iter().zip(&y).map(|((_, row, _), &yk)| (*row, yk)).collect::<Vec<_>>());
+            self.displace_block(
+                &active.iter().zip(&y).map(|((_, row, _), &yk)| (*row, yk)).collect::<Vec<_>>(),
+                replay,
+            );
             return;
         }
         let mut sub = vec![0.0; f * f];
@@ -214,7 +233,7 @@ impl Part<'_> {
         if !solve_symmetric(&mut sub, &mut y, &reference, f) {
             return;
         }
-        self.displace_block(&active.iter().zip(&y).map(|((_, row, _), &yk)| (*row, yk)).collect::<Vec<_>>());
+        self.displace_block(&active.iter().zip(&y).map(|((_, row, _), &yk)| (*row, yk)).collect::<Vec<_>>(), replay);
     }
 
     /// The projection of a block's active rows through its reduction (`block/reduce.rs`), each active row's
@@ -246,7 +265,7 @@ impl Part<'_> {
 
     /// Applies a block's solved displacements (each row with its own): together, from the same responses, so one pass
     /// over each tree for the whole block rather than one for each row.
-    fn displace_block(&mut self, solved: &[(Row, f64)]) {
+    fn displace_block(&mut self, solved: &[(Row, f64)], mut replay: Option<&mut Replay>) {
         let mut per_tree: Vec<(usize, Vec<Source>)> = Vec::new();
         for &(ref row, yk) in solved {
             if row.fast[0].is_some() {
@@ -271,6 +290,12 @@ impl Part<'_> {
         let statics = self.statics;
         for (tree, sources) in per_tree {
             if let Some(t) = self.trees.get_mut(tree) {
+                if let Some(r) = replay.as_deref_mut()
+                    && r.tree == tree
+                {
+                    r.push(t, sources);
+                    continue;
+                }
                 let d_root = t.propagate(&sources);
                 t.displace_joints(statics, d_root);
             }
