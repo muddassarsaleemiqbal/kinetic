@@ -424,3 +424,67 @@ fn a_round_rod_on_a_ball_joint_keeps_no_spin() {
         assert!(most < 1e-9, "{substeps} substeps: the rod spun at {most} rad/s about its own axis");
     }
 }
+
+/// #86: a steering linkage, closed. A 0.4 m steel lever turns on a vertical pin; a round barrel hangs on a ball at a
+/// fixed base and its rod slides in it, the rod's eye on a ball at the lever's end (the joint that closes the loop).
+/// A servo on the slider strokes it ±20 mm at 0.5 Hz. Barrel and rod are round and every load on them acts through
+/// their common axis (the two balls' centres lie on it, the slider's line is it), so the pair's spin about that axis
+/// is a free mode with no torque on it: it keeps its rate (Euler's equations, as in the test above; Goldstein, section
+/// 5.6), here zero, to 1e-9 rad/s over 10 s. It drifted to 2.4e-5 rad/s.
+#[test]
+fn a_ball_eyed_cylinder_in_a_closed_loop_keeps_no_spin() {
+    for substeps in [1, 4] {
+        let mut w = World::new(Settings { substeps, ..Settings::default() });
+        let pin = DVec3::new(0.0, 1.0, 0.0);
+        let post = Shape::cuboid(DVec3::splat(0.05));
+        let post = w.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(pin + DVec3::Y * 0.06))).unwrap();
+        let tip = pin + DVec3::new(0.4, -0.05, 0.0);
+        let lever = Shape::cuboid(DVec3::new(0.4, 0.04, 0.04));
+        let lever = w.add_body(&BodyDesc::dynamic(lever, Material::STEEL, Pose::at((pin + tip) * 0.5))).unwrap();
+        let d = joint_here(&w, JointKind::Hinge { limits: None }, post, lever, pin, DVec3::Y);
+        w.add_joint(post, lever, &d).unwrap();
+        // The cylinder's line, from its base eye to the lever's tip, a little out of the lever's plane.
+        let base = tip + DVec3::new(0.05, -0.08, -0.9);
+        let axis = (tip - base).normalize();
+        let turn = DQuat::from_rotation_arc(DVec3::X, axis);
+        let anchor = Shape::cuboid(DVec3::splat(0.04));
+        let anchor = w.add_body(&BodyDesc::fixed(anchor, Material::STEEL, Pose::at(base - axis * 0.03))).unwrap();
+        let barrel = Shape::Cylinder { half_length: Meters::new(0.25), radius: Meters::new(0.04) };
+        let barrel = w.add_body(&BodyDesc::dynamic(barrel, Material::STEEL, Pose::new(base + axis * 0.25, turn))).unwrap();
+        let rod = Shape::Cylinder { half_length: Meters::new(0.25), radius: Meters::new(0.02) };
+        let rod = w.add_body(&BodyDesc::dynamic(rod, Material::STEEL, Pose::new(tip - axis * 0.25, turn))).unwrap();
+        for b in [post, lever, anchor, barrel, rod] {
+            w.set_group(b, 1);
+        }
+        let d = joint_here(&w, JointKind::Ball, anchor, barrel, base, axis);
+        w.add_joint(anchor, barrel, &d).unwrap();
+        let mid = (base + tip) * 0.5;
+        let d = joint_here(&w, JointKind::Slider { limits: None }, barrel, rod, mid, axis);
+        let slider = w.add_joint(barrel, rod, &d).unwrap();
+        let d = joint_here(&w, JointKind::Ball, rod, lever, tip, axis);
+        let closing = w.add_joint(rod, lever, &d).unwrap();
+        assert!(w.is_loop(closing), "the rod's eye should close the loop");
+        let step = w.settings().step.value();
+        let mut most: f64 = 0.0;
+        for k in 0..2400_u32 {
+            let t = f64::from(k) * step;
+            let target = 0.02 * (core::f64::consts::PI * t).sin();
+            let (x, v) = match w.joint_motion(slider) {
+                Some(crate::JointMotion::Sliding { travel, rate }) => (travel.value(), rate.value()),
+                _ => (0.0, 0.0),
+            };
+            let force = 2e4 * (target - x) - 400.0 * v;
+            let drive = Drive::Force {
+                force: kn_units::Newtons::new(force),
+                damping: kn_units::NewtonSecondsPerMeter::new(0.0),
+            };
+            w.set_joint_drive(slider, drive);
+            w.step();
+            for b in [barrel, rod] {
+                let (pose, (_, spin)) = (w.pose(b).unwrap(), w.velocity(b).unwrap());
+                most = most.max(spin.dot(pose.rotation * DVec3::X).abs());
+            }
+        }
+        assert!(most < 1e-9, "{substeps} substeps: the cylinder spun at {most} rad/s about its own axis");
+    }
+}

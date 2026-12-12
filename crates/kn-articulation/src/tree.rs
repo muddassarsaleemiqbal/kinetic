@@ -88,6 +88,11 @@ pub struct Stage {
     /// The link's rotation at the free motion's end, where the constraint solver leaves its velocity (for
     /// [`Tree::keep_momenta`]).
     pub rot_free: DQuat,
+    /// The link's angular velocity at the free motion's end, before the constraint solve (for
+    /// [`Tree::keep_momenta`]).
+    pub w_free: DVec3,
+    /// The link's rotation once moved on by the solve's change in velocity, before any position projection.
+    pub rot_moved: DQuat,
 }
 
 /// A link's articulated-body quantities for the current substep (RBDA table 7.1).

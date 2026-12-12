@@ -10,8 +10,19 @@
 //! motion the new configuration allows, so the kinetic energy never rises (`½ pᵀ M⁻¹ p ≤ ½ vᵀ M v`), a motion the
 //! new configuration allows is kept exactly, and each link's angular momentum, not its angular velocity, is carried
 //! through its turn.
+//!
+//! **Which turn, and in which axes** (issue #86). Held fixed in world axes through a turn `δ`, a link's angular
+//! momentum `L` reads in its own axes as `L + L × δ`: Euler's gyroscopic term `L × ω` (Goldstein, *Classical
+//! Mechanics*, 3rd ed., section 5.6) for the part of the turn the solve's change of velocity made, `δ = h Δω`, which is
+//! right, but only half of it. The step's term is `h (L × ω − L_free × ω_free) = h (L × Δω + ΔL × ω_free)`, and the
+//! free motion took neither part; the missing `h ΔL × ω_free` is added here. Without it a round body (`I₁ = I₂`)
+//! loaded only through its axis gained spin about it at `h I₁ Δω · (a × ω_free)` a substep, where it must keep its
+//! spin exactly (`I₃ ω̇₃ = 0`); a ball-eyed cylinder in a steering loop reached 2.1e-6 rad/s in 10 s, and scene A's
+//! slender cylinders 0.08 rad/s. The position projection's turn is no motion at all, only a correction, so the
+//! momentum turns with the link through it: its value in the link's own axes is kept, and a correction makes no
+//! gyroscopic exchange.
 
-use kn_body::{Pose, Si};
+use kn_body::{Pose, Si, Sv};
 use kn_math::DVec3;
 
 use super::Tree;
@@ -21,7 +32,7 @@ use super::tree::world_inertia;
 impl Tree {
     /// Sets the rates and the free root's velocity to keep the links' momenta, read from their velocities as the
     /// constraint solver left them, through the move to the current configuration.
-    pub fn keep_momenta(&mut self, statics: &[Pose], g: DVec3) {
+    pub fn keep_momenta(&mut self, statics: &[Pose], g: DVec3, h: f64) {
         if self.is_lone() || self.links.is_empty() {
             return;
         }
@@ -30,8 +41,14 @@ impl Tree {
             .iter()
             .enumerate()
             .map(|(i, l)| {
-                let inertia = Si::rigid(l.mass, DVec3::ZERO, world_inertia(l.rk.rot_free, l.inertia));
-                Source::Link(i, inertia.mul_motion(l.v))
+                let at_free = world_inertia(l.rk.rot_free, l.inertia);
+                let p = Si::rigid(l.mass, DVec3::ZERO, at_free).mul_motion(l.v);
+                // The half of the step's gyroscopic term that holding `L` through the solve's turn leaves out
+                // (module documentation).
+                let gyro = (at_free * (l.v.ang - l.rk.w_free)).cross(l.rk.w_free) * h;
+                // Through the projection's turn, `L` turns with the link.
+                let turn = l.pose.rotation * l.rk.rot_moved.inverse();
+                Source::Link(i, Sv::new(turn * (p.ang + gyro), p.lin))
             })
             .collect();
         // The articulated inertias of the new configuration, bare: with no step the joints' springs, dampers and

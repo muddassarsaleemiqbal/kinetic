@@ -230,6 +230,9 @@ impl Tree {
             return false;
         }
         self.refresh_velocities();
+        for l in &mut self.links {
+            l.rk.w_free = l.v.ang;
+        }
         true
     }
 
@@ -279,6 +282,9 @@ impl Tree {
             }
         }
         self.forward_kinematics(statics);
+        for l in &mut self.links {
+            l.rk.rot_moved = l.pose.rotation;
+        }
     }
 
     /// Moves the joints by the response left in `dqd` by [`Tree::propagate`] and the free root by `d_root`, taken

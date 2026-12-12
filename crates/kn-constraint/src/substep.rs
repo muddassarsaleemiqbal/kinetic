@@ -119,7 +119,7 @@ impl Scene<'_> {
         self.lone_hand_out(true);
         phase("sub.relax", || self.run_parts(&mut islands, |p, rows, blocks| p.sweep(rows, blocks, false)));
         self.lone_take_back(true);
-        phase("sub.momenta", || self.keep_momenta());
+        phase("sub.momenta", || self.keep_momenta(h));
         // Before the impulses are stored: the loop joints still hold what this substep's free motion applied.
         if last {
             self.record_impulses(&islands.rows);
@@ -153,7 +153,7 @@ impl Scene<'_> {
     /// Keeps each awake general tree's solved momenta (and a free root's velocities), on the thread pool. A state
     /// the solve left not finite goes no further: the tree stops where the substep started, counted, as a failed
     /// free motion does (the fuzzer found non-finite velocities read out).
-    fn keep_momenta(&mut self) {
+    fn keep_momenta(&mut self, h: f64) {
         let (statics, g, general) = (self.statics, self.settings.gravity, &self.lone.general_trees);
         let faults: u64 = self
             .trees
@@ -168,7 +168,7 @@ impl Scene<'_> {
                     t.root_w = t.root_sv.ang;
                     t.root_v = t.root_sv.lin;
                 }
-                t.keep_momenta(statics, g);
+                t.keep_momenta(statics, g, h);
                 if finite(t) {
                     0
                 } else {
