@@ -166,25 +166,32 @@ impl Narrow<'_> {
     }
 }
 
-/// A cylinder's contact is on its curved side when its outward normal there lies within this of square to its axis
-/// (its sine): a wheel standing on level ground, to a milliradian of camber.
-const SIDE: f64 = 1e-3;
+/// A cylinder's contact is round while its outward normal's part square to its axis (`√(1 − n_x²)`, the cosine of
+/// the camber) is above this: up to 60° of camber. Past it the cylinder lies nearly on its end, on its rim's edge or
+/// its face, and the contact is taken as flat.
+const ROUND_PART: f64 = 0.5;
 
-/// The radius of curvature of `shape`'s surface at a contact whose outward normal is `n` (the shape's own axes),
-/// along that normal: a sphere's or capsule's radius anywhere (a capsule is a swept sphere), a cylinder's radius on
-/// its curved side, and zero on a flat face, an edge or a corner. A cylinder's rim, where a cambered wheel touches,
-/// is taken as an edge.
+/// The distance along the contact normal `n` (the shape's own axes, outward) from `shape`'s centre of curvature there
+/// to the point: a sphere's or capsule's radius anywhere (a capsule is a swept sphere); for a cylinder on its side or
+/// its rim, where the normal through the point meets the axis: `R / √(1 − n_x²)`, `R` on its side and more on its rim
+/// as camber tilts the normal along the axis (the apex of the cone the rim's normals sweep). That centre is on the axis,
+/// so a spin about it never moves it, and the point is exactly the centre plus this along the normal, as each solver
+/// builds it. Zero on a flat face, an edge or a corner. A wheel cambered past a milliradian was once read as touching
+/// on an edge, flat, its friction anchored to the rim's material point, which turns away from the contact as it
+/// rolls: on a 2 % crowned road a rolling axle went 10 cm beyond its speed's integral in 1 s and split its steps (the
+/// round 12 review, finding 1).
 fn curvature(shape: &Shape, n: DVec3) -> f64 {
+    let square = kn_math::det::sqrt(kn_math::det::max(1.0 - n.x * n.x, 0.0));
     match *shape {
         Shape::Sphere { radius } | Shape::Capsule { radius, .. } => radius.value(),
-        Shape::Cylinder { radius, .. } if n.x.abs() < SIDE => radius.value(),
+        Shape::Cylinder { radius, .. } if square > ROUND_PART => radius.value() / square,
         Shape::Box { .. } | Shape::Cylinder { .. } => 0.0,
     }
 }
 
 /// A contact point's centre of curvature on `shape` (its own axes), the point being `local` and `inward` the normal
-/// into the shape there: a sphere's centre, the point of a capsule's segment or a cylinder's axis level with the
-/// point, exactly, so a round side's contact is built from its centre (spike W, `wheelspin-RESULTS.md`). Taken as
+/// into the shape there: a sphere's centre, the point of a capsule's segment level with the point, or the point of a
+/// cylinder's axis its normal meets ([`curvature`]), exactly, so a round side's contact is built from its centre (spike W, `wheelspin-RESULTS.md`). Taken as
 /// the point less its radius along the normal, it carried the narrow phase's own error (parry's EPA, some 6 µm on a
 /// 50 mm rotor): off its axis, it orbited the axis as the body turned. The point itself where the radius is zero.
 fn centre(shape: &Shape, local: DVec3, inward: DVec3, round: f64) -> DVec3 {
@@ -196,7 +203,8 @@ fn centre(shape: &Shape, local: DVec3, inward: DVec3, round: f64) -> DVec3 {
         Shape::Capsule { half_length, .. } => {
             DVec3::new(local.x.clamp(-half_length.value(), half_length.value()), 0.0, 0.0)
         }
-        Shape::Cylinder { .. } => DVec3::new(local.x, 0.0, 0.0),
+        // Where the normal through the point meets the axis: level with it on the side, beyond the rim under camber.
+        Shape::Cylinder { .. } => DVec3::new(local.x + inward.x * round, 0.0, 0.0),
         Shape::Box { .. } => local + inward * round,
     }
 }

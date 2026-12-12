@@ -77,16 +77,31 @@ fn a_rolling_sphere_stays_on_the_ground() {
 /// stepped `steps` sixtieths of a second at the default 240 Hz: how far the axle went along the ground, the trapezoid sum of its
 /// step-end speeds along it times the step, and the most its kinetic plus potential energy rose from the tenth step on
 /// above its energy there.
-fn axle(speed: f64, slope: f64, steps: u32) -> (f64, f64, f64) {
+fn axle(speed: f64, slope: f64, steps: u32) -> (f64, f64, f64, f64) {
+    let (went, integral, rise, _, last) = crowned_axle(speed, slope, 0.0, steps);
+    (went, integral, rise, last)
+}
+
+/// [`axle`] on a road crowned `crown` rad each side of its centre line (0 for level across), its two halves each
+/// tilted about the direction of travel: each wheel stands on its half cambered by `crown`. Also the most substeps a
+/// step took, and its last speed along the ground.
+fn crowned_axle(speed: f64, slope: f64, crown: f64, steps: u32) -> (f64, f64, f64, usize, f64) {
     let mut w = World::default();
     let turn = kn_math::DQuat::from_rotation_z(-slope);
-    let ground = Shape::cuboid(DVec3::new(200.0, 1.0, 20.0));
-    w.add_body(&BodyDesc::fixed(ground, Material::CONCRETE, Pose::new(turn * DVec3::new(0.0, -0.5, 0.0), turn)))
-        .unwrap();
+    for side in [-1.0, 1.0] {
+        // Each half's top face through the centre line, falling away from it.
+        let tilt = turn * kn_math::DQuat::from_rotation_x(side * crown);
+        let half = Shape::cuboid(DVec3::new(200.0, 1.0, 10.0));
+        let at = tilt * DVec3::new(0.0, -0.5, side * 5.0);
+        w.add_body(&BodyDesc::fixed(half, Material::CONCRETE, Pose::new(at, tilt))).unwrap();
+    }
     let (r, pi) = (0.35, core::f64::consts::PI);
     let along = turn * DVec3::X;
     let up = turn * DVec3::Y;
-    let centre = up * (r - 5e-5);
+    // The wheels' centres, level, at the height that sets each 0.05 mm into its half: the rim's lower edge (0.1 m
+    // out from the wheel's middle plane, 0.75 m from the centre line) `r cos γ + 0.1 sin γ` from the half's face.
+    let (sin, cos) = (crown.sin(), crown.cos());
+    let centre = up * ((r * cos + 0.1 * sin - 0.75 * sin - 5e-5) / cos);
     let bar = Shape::cuboid(DVec3::new(0.08, 0.08, 1.2));
     let mut desc = BodyDesc::dynamic(bar, Material::STEEL, Pose::new(centre, turn));
     desc.velocity = along * speed;
@@ -124,8 +139,10 @@ fn axle(speed: f64, slope: f64, steps: u32) -> (f64, f64, f64) {
     let (start, mut settled) = (w.pose(axle).unwrap().position, energy(&w));
     let (mut integral, mut last, mut rise) = (0.0, speed, 0.0_f64);
     // From the tenth step: a start 0.05 mm into the ground is pushed out first.
+    let mut substeps = 0;
     for k in 0..steps {
         sixtieth(&mut w);
+        substeps = substeps.max(w.substeps_last());
         let v = w.velocity(axle).unwrap().0.dot(along);
         integral += 0.5 * (last + v) * dt;
         last = v;
@@ -136,18 +153,21 @@ fn axle(speed: f64, slope: f64, steps: u32) -> (f64, f64, f64) {
             rise = rise.max(energy(&w) - settled);
         }
     }
-    ((w.pose(axle).unwrap().position - start).dot(along), integral, rise)
+    ((w.pose(axle).unwrap().position - start).dot(along), integral, rise, substeps, last)
 }
 
 /// An axle on two wheels rolling freely at 10 m/s on level ground for 1 s goes as far as its own speed integrates
-/// to, within 1 mm. The round 11b review (finding 1) found the biased pass's friction anchors read a round side at its
+/// to, within 1 mm, and keeps that speed to 1e-6 m/s. The round 11b review (finding 1) found the biased pass's friction anchors read a round side at its
 /// centre of curvature, which travels with the hub: `c` grew by the hub's travel and the friction braked the hub at
 /// its limit in every biased pass. Measured before the fix: 12.2 mm short over the second, and on a 10 % slope at 3
 /// m/s a gain of 19.5 J.
 #[test]
 fn a_rolling_axle_goes_as_far_as_its_speed_says() {
-    let (went, integral, _) = axle(10.0, 0.0, 60);
+    let (went, integral, _, last) = axle(10.0, 0.0, 60);
     assert!((went - integral).abs() < 1e-3, "went {went} m, its speed integrates to {integral} m");
+    // And it keeps its speed: on level ground nothing brakes a free wheel (the round 12 review, finding 11: a brake on
+    // the velocity, not the positions, passed the distance alone).
+    assert!((last - 10.0).abs() < 1e-6, "its speed went from 10 to {last} m/s");
 }
 
 /// Rolling down a 10 % slope from 3 m/s, the same axle gains, from its tenth step to its sixtieth, no more energy than
@@ -155,11 +175,12 @@ fn a_rolling_axle_goes_as_far_as_its_speed_says() {
 /// so the positions move `h Δv` for it where the force moves them `½ h Δv`, and the wheels' friction, which takes
 /// `a_f = g sin θ I/(M r² + I)` off the free fall along the slope, leaves them `½ a_f h²` short each substep: a gain of
 /// `M g sin θ · ½ a_f h · t`, first order in the substep (0.68 J here; 2.7 J at one substep a step, 0.17 at sixteen,
-/// as measured). The braking anchored friction of the round 11b review (finding 1) gained 19.5 J.
+/// as measured), and no less: a brake on the velocity would take it below (the round 12 review, finding 11). The
+/// braking anchored friction of the round 11b review (finding 1) gained 19.5 J.
 #[test]
 fn a_rolling_axle_gains_downhill_only_its_steps_known_error() {
     let slope = 0.1_f64.atan();
-    let (_, _, rise) = axle(3.0, slope, 60);
+    let (_, _, rise, _) = axle(3.0, slope, 60);
     let pi = core::f64::consts::PI;
     let (r, rho) = (0.35, Material::STEEL.density.value());
     let wheel = rho * pi * r * r * 0.2;
@@ -170,5 +191,51 @@ fn a_rolling_axle_gains_downhill_only_its_steps_known_error() {
     let settings = *World::default().settings();
     let h = settings.substep_length(settings.substeps).value();
     let expected = mass * along * 0.5 * a_f * h * (50.0 / 60.0);
-    assert!(rise < 1.02 * expected, "rolling downhill its energy rose {rise} J, the scheme's own {expected} J");
+    assert!(
+        (rise / expected - 1.0).abs() < 0.02,
+        "rolling downhill its energy rose {rise} J, the scheme's own {expected} J"
+    );
+}
+
+/// The axle rolling at 10 m/s on a 2 % crowned road, each wheel cambered 20 mrad on its half: it goes as far as its
+/// speed integrates to, within 1 mm, in steps of one substep. A cylinder whose contact normal was more than 1 mrad off
+/// square to its axis was read as touching on an edge, flat: its friction anchored at the rim's material point, which
+/// turns `R (φ − sin φ)` off the contact a substep, and braked the wheel (the round 12 review, finding 1, about 2 cm
+/// in 1 s by hand), and its spin, read by the contact, split the step.
+#[test]
+fn a_rolling_axle_on_a_crowned_road_goes_as_far_as_its_speed_says() {
+    let (went, integral, _, substeps, _) = crowned_axle(10.0, 0.0, 0.02, 60);
+    assert!((went - integral).abs() < 1e-3, "went {went} m, its speed integrates to {integral} m");
+    assert_eq!(substeps, 1, "its steps were split");
+}
+
+/// A lone 0.35 m steel disc rolling at 10 m/s on level ground with 2 mrad of camber (the packed solver's): it goes as
+/// far as its speed integrates to, within 1 mm over a second, in steps of one substep (the round 12 review, finding 1).
+#[test]
+fn a_cambered_disc_rolls_as_far_as_its_speed_says() {
+    let mut w = World::default();
+    ground(&mut w);
+    let r = 0.35;
+    let camber = 0.002_f64;
+    let shape = Shape::Cylinder { half_length: Meters::new(0.1), radius: Meters::new(r) };
+    let turn = kn_math::DQuat::from_rotation_x(camber) * kn_math::DQuat::from_rotation_y(-core::f64::consts::FRAC_PI_2);
+    // Its rim's lower edge 0.05 mm into the ground.
+    let height = r * camber.cos() + 0.1 * camber.sin() - 5e-5;
+    let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::new(DVec3::new(0.0, height, 0.0), turn));
+    desc.velocity = DVec3::X * 10.0;
+    desc.angular_velocity = turn * (DVec3::X * (10.0 / r));
+    let disc = w.add_body(&desc).unwrap();
+    let start = w.pose(disc).unwrap().position;
+    let (mut integral, mut last, mut substeps) = (0.0, 10.0, 0);
+    let dt = w.settings().step.value();
+    for _ in 0..240 {
+        w.step();
+        substeps = substeps.max(w.substeps_last());
+        let v = w.velocity(disc).unwrap().0.x;
+        integral += 0.5 * (last + v) * dt;
+        last = v;
+    }
+    let went = w.pose(disc).unwrap().position.x - start.x;
+    assert!((went - integral).abs() < 1e-3, "went {went} m, its speed integrates to {integral} m");
+    assert_eq!(substeps, 1, "its steps were split");
 }
