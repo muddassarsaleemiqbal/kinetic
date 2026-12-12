@@ -52,6 +52,7 @@
 use kn_body::{Pose, Si, Sv};
 use kn_math::{DMat3, DQuat, DVec3};
 
+use super::dynamics::ut;
 use super::response::Source;
 use super::tree::world_inertia;
 use super::{Link, Tree};
@@ -63,17 +64,12 @@ impl Tree {
         if self.is_lone() || self.links.is_empty() {
             return;
         }
-        // The links' momentum about the tree's centre at the free motion's end (`dyn_.at` is each link's centre there,
-        // `rot_free` its rotation): before the rows if they were all its own, which add none; else as the solve left
-        // it, what reached it from outside included.
-        let before = self.is_free().then(|| {
-            if self.rows_from_outside { self.central_momentum(|l| l.rk.rot_free).0 } else { self.free_momentum }
-        });
-        let momenta: Vec<Source> = self
+        // Each link's momentum at the free motion's end, where the solve left its velocity (`dyn_.at` is its centre
+        // there, `rot_free` its rotation, `dyn_.s` its joint's motion there).
+        let mut held: Vec<Sv> = self
             .links
             .iter()
-            .enumerate()
-            .map(|(i, l)| {
+            .map(|l| {
                 let at_free = world_inertia(l.rk.rot_free, l.inertia);
                 let p = Si::rigid(l.mass, DVec3::ZERO, at_free).mul_motion(l.v);
                 // The half of the step's gyroscopic term that holding `L` through the solve's turn leaves out
@@ -81,17 +77,48 @@ impl Tree {
                 let gyro = (at_free * (l.v.ang - l.rk.w_free)).cross(l.rk.w_free) * h;
                 // Through the projection's turn, `L` turns with the link.
                 let turn = l.pose.rotation * l.rk.rot_moved.inverse();
-                Source::Link(i, Sv::new(turn * (p.ang + gyro), p.lin))
+                Sv::new(turn * (p.ang + gyro), p.lin)
             })
             .collect();
+        // The tree's generalized momenta there, `Jᵀ p`: each joint's the momentum of everything beyond it along its
+        // motions, the free root's the whole tree's about the root's reference point (Featherstone, *Rigid Body
+        // Dynamics Algorithms*, 2008, section 7.3, the backward pass).
+        let mut joint = vec![DVec3::ZERO; self.links.len()];
+        for i in (0..self.links.len()).rev() {
+            let (Some(l), Some(&hi)) = (self.links.get(i), held.get(i)) else { continue };
+            if let Some(p) = joint.get_mut(i) {
+                *p = ut(&l.dyn_.s, hi);
+            }
+            if let super::Parent::Link(pi) = l.parent
+                && let Some(pl) = self.links.get(pi)
+            {
+                let up = hi.shift_force(l.dyn_.at - pl.dyn_.at);
+                if let Some(hp) = held.get_mut(pi) {
+                    *hp += up;
+                }
+            }
+        }
+        let root = self.links.first().map(|l| (l.dyn_.at, held.first().copied().unwrap_or(Sv::ZERO)));
         // The articulated inertias of the new configuration, bare: with no step the joints' springs, dampers and
         // drives add no implicit armature (`h c + h² k`), which would take their damping out of the motion again
         // (its bias terms are not used).
         if !self.articulated_body(statics, g, 0.0) {
             return;
         }
-        let d_root = self.propagate(&momenta);
-        if self.is_free() {
+        // The same generalized momenta in the new configuration: `q̇ = M⁻¹ p`. The free root's is held about the same
+        // point in the world, so the whole tree's angular momentum about it is kept exactly.
+        let free = self.is_free();
+        let sources: Vec<Source> = self
+            .links
+            .iter()
+            .enumerate()
+            .map(|(i, l)| match (i, root) {
+                (0, Some((at_free, p))) if free => Source::Link(0, p.shift_force(at_free - l.dyn_.at)),
+                _ => Source::Joint(i, joint.get(i).copied().unwrap_or(DVec3::ZERO)),
+            })
+            .collect();
+        let d_root = self.propagate(&sources);
+        if free {
             self.root_sv = d_root;
             self.root_w = d_root.ang;
             self.root_v = d_root.lin;
@@ -100,9 +127,6 @@ impl Tree {
             l.qd = l.dyn_.dqd;
         }
         self.refresh_velocities();
-        if let Some(want) = before {
-            self.turn_rigidly_to(want);
-        }
     }
 
     /// The links' angular momentum about the tree's centre of mass, each at its reference point `dyn_.at` (where its
