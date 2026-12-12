@@ -2890,3 +2890,190 @@ does not build; the tree builds from ab93126 on.
 4. **A's networks** (1.3 ms a frame): the struts' 3-unknown solves (70 Newton iterations a step between twelve), typed
    stamps.
 5. **The energy-equivalent impact load**, then per-island substeps (#40).
+
+## 29. Core stress gate, round 13: composite welded links, the round 12 review's bugs, contacts found once a frame, scene A as one could build it (2026-12-12)
+
+**Order of work.** Composite welded links first (priority 1, mostly built when the round 12 review arrived), then the
+review's findings, each confirmed with a failing test and fixed, then H's per-step overhead, scene A's steering and
+the remeasure. Not reached, and why, is at the end.
+
+### Composite welded links (#65; 21f0c73, 1525ec7, 2f4156a)
+
+- **The model.** Each subtree of links joined only by welds rides one link (`kn-physics`, `world/composite.rs`): the
+  members' mass, centre of mass and inertia combined by the parallel-axis theorem, the link's frame their principal
+  axes (a symmetric 3×3 eigen-decomposition by cyclic Jacobi, `kn_math::symmetric_eigen`, reconstructing to 1e-14),
+  each body a *rider* at its pose in that frame. A weld adds no degree of freedom, so the equations of motion are
+  the same (Featherstone 2008, §6.2). Trees are merged before each step and split back to a link a body before any
+  structural change (a joint made or broken, a body removed, a new mass, a teleport), so breaking and grafting work
+  on links as they always have.
+- **Weld loads by tree statics** (`kn-articulation`, `composite.rs`): the force a weld passes into the riders below
+  it is what their accelerations need (`I a + v ×* I v`, with the composite's own bias velocity) less what acts on
+  them directly: gravity, each rider's applied force, the rows' impulses on it (each row's side now names its body)
+  and the joints of the links hanging from it.
+- **Two readout faults found by a free chain built with each bar as the root** (2f4156a): riders' applied forces
+  were cleared with the links' before the welds read them; and the composite took a rider's applied force through
+  its own centre with its moment held there, where the body alone holds it at its own centre (a bar spinning at
+  30 rad/s read its welds 4 N·m apart by which rider was the root; a pushed arm stood 4.6e-5 m off its links' run in
+  half a second). A rider's force is now held at its centre through the free motion, as a loop joint's is.
+- **Agreement, composite against link by link** (test `a_composite_moves_and_loads_its_welds_as_its_links_do`): a
+  welded arm on a hinge, pushed across a rider every step, agrees to 5e-15 m in pose and 7e-15 of the largest weld
+  load over half a second (tolerance 1e-12). A spinning dumbbell's end welds read `m ω² r` to 1e-6; a bracket on the
+  ground loads its weld through its foot's contacts to 1 %; the free chain's welds read the same whichever bar is the
+  root, with composites and without, to 1e-15.
+- **Cost:** scene A 10.8 → 7.7 ms a frame at ×1 (physics 9.5 → 6.3), its jib one link. Scene G 37.5 → 30 ms
+  (its fragments are single composite links, but the general solver's: the packed solver reads contact anchors in a
+  body's frame, which a rider's is not; next lever below).
+
+### The round 12 review (`kinetic-research/review-round12.md`), each confirmed, tested and fixed
+
+1. **A cambered wheel read as flat** (2cddc81). Real, and worse than estimated: on a 2 % crowned road an axle went
+   10 cm beyond its speed's integral in 1 s (estimated 2 cm). A cylinder's contact on its side or rim is now round up to
+   60° of camber, its centre where the normal through the point meets the axis, at `R / √(1 − n_x²)` along the normal
+   (`R` on the side): on the axis, so a spin never moves it, and the point is exactly centre plus radius along the
+   normal, as both solvers build it. Tests: the crowned axle to 2e-8 m in one substep a step; a lone disc at 2 mrad to
+   0.5 mm in 1 s.
+2. **Weld breaking depended on the root** (d345051). Real. Two welds in one tree break in one step only on separate
+   branches whose common link is welded to the world, in a tree no loop joint touches; anywhere else a cut changes
+   every weld's load (a free root's or a moving joint's acceleration, a loop's share). Test: a free three-bar chain
+   pushed past both welds' ultimate loses one, whichever bar is the root (it lost two with the middle bar as root).
+3. **Loop welds to static bodies shared one key** (d345051). Real. Keyed by the trees of their moving sides. Tests: a
+   hinged beam welded to a wall with a hanging bar loses one weld a step; two such beams break side by side. The
+   review's own rig (a beam welded at both ends) cannot test it: welded rigidly at one end, the other weld holds
+   identically and reads no load.
+   **Cap:** at most 8 members break a step, the worst first (about 30 a 60 Hz frame, the low end of the collapse
+   budget's 30 to 60 small breaks, `prevalidate-damage-wear.md` §1.3). Test: twelve branches, 8 then 4.
+4. **Disk friction paired a row with a blocked one** (2887556). Real. A point's two friction rows are now one exact
+   block: their 2×2 effective inverse mass with its cross term, sticking removed exactly (`Δλ = −K⁻¹ v`), sliding the
+   disk's point nearest that answer in `K`'s metric (a trust-region secular equation, Newton from `μ = 0`), so the step
+   is the energy's exact minimiser over the disk; a direction below `BLOCKED` of the other is left out. Tests: the
+   block sticks exactly and never adds energy; a wheel braked on its rim stops the same turned 0.5 rad about the
+   vertical, rates to 1e-12 and angles to 8e-7 rad (5.6e-3 rad apart before). The review's lateral-slip test does not
+   discriminate: what remains of the slide is the machine rocking on its tyres.
+5. **Grafting a sleeping tree kept its wall impulses** (69090af). Real, but not as the review wrote it: the box wakes
+   within the plank's first sixtieth; one step after the plank is laid it is still asleep, and grafted then it left at
+   178 m/s. The graft forgets them as a split does. Test: under 5 cm and 5 m/s.
+6. **Round contacts lost the drift term** (0a371c8). Real, and worse: kept awake by an idling rotor, a cylinder welded
+   to a block crept 47 mm down a 20° slope in 10 s (estimated 3.4 mm). The review's fix, the drift alone, would creep
+   `½ g sin θ h²` a substep. A round friction row's `c` is now the contact's slip over the free motion by the
+   trapezoid rule, `½ h J (v_start + v_free)` (each link keeps its velocity at the substep's start), so with the drift
+   `c + h J v` is the slip over the whole substep, held at zero; no material point is read. The cylinder holds to 9 µm
+   over 10 s once settled; its first second slides it about 2 mm (three contact points on one body sharing the load
+   over a few biased sweeps; recorded, not fixed). The downhill axle now keeps its energy (0.13 J below of 12.8 kJ,
+   never above), where velocity-only friction gained the scheme's first-order 0.68 J; its test now says so.
+7. **The electric leak** (c621d21). Real: 127 µA lost between a 400 V battery and a 1 kΩ load. An electric node's
+   share of its diagonal is now 1e-13 (still two to three orders above the factorisation's rounding), 0.13 µA there;
+   about 37,000 such nodes before a 30 mA RCD. Rejected, measured: GMIN alone in the equations (floating circuits
+   stalled at 100 iterations: the matrix and residual disagreed) and the scaled share toward the step's start (a
+   just-opened circuit carried its charge through its fault, 23 mA).
+8. **Ω's cutoff dropped a real row** (e3bbb99). Real for a light link whose joint blocks the contact's direction (a 1 g
+   part on a slider on a 50 t turntable, `r² / I` at 4e-13 of the part's response); the cutoff is now 1e-14 of the free
+   response, a hundred times measured rounding. The review's welded rig no longer arises: a welded part rides the
+   turntable's composite link. (A hinged part instead is a Gauss-Seidel convergence case at a 5e7 mass ratio: each
+   point rocks the part; not the cutoff.)
+9. **Scene A's geometry** (743870b, 0c424ad). Real, and wider: a new check (`World::overlaps_among`, every overlap
+   whatever the groups, less directly jointed pairs, welded members and slider nests; `World::anchor_gap`, a pin's
+   distance off its parts' metal) found 2 overlaps and 30 pins in the air at scale 1: the wishbones and strut pins in
+   the bracket, the strut through the upper wishbone, the wheels on hinges outboard of their knuckles, the head sheaves
+   pinned in the air with their flanges in the boom, the jib's feet on nothing, the boom foot and luffing pins off
+   their metal, every pinned cylinder's slider framed past its barrel, the outriggers' sliders and jacks, the cab's
+   cylinder, the winch drums and motors. Each now has its real part (an A-arm, a spindle, head plates, a jib adapter,
+   lugs, pedestals). One rebuild collapsed the machine (the hook block's free plate rubbing its spinning sheave) and one
+   added a loop weld per station (the A-arm's aft leg welded as the cross-piece's parent); both found and fixed. Scene A
+   now has 778 bodies (224 moving parts) and the same cost. **Not done:** the slew test still checks the build pose
+   only; luff, telescope and cab tilt are not swept.
+10. **The cadence test pins four substeps** (5760e59). Its default-step variant is kept ignored under #59, failing as
+   recorded (a weld at 1.57 of ultimate, unchecked).
+11. **One-sided rolling tests** (2cddc81). The level axle now holds its 10 m/s to 1.6e-7; downhill is bounded both ways.
+
+### Contacts found once a frame (#77; c4e1f51)
+
+`Settings::detect_steps` (default 1, the documented basis) finds contacts every that many steps, with the speculative
+margin and broad-phase bounds for the span's motion. Between searches every awake body is checked against the bounds
+it was given (a packed body as its pose is written back, the general trees' bodies, and every body while anything
+sleeps, in the pass that also refreshes the wake's reads); one that left them forces a search before the step is
+solved. Test: a ball pushed mid-span to 20 m/s stops on a 5 mm plate; without the check it went to 3.34 m. The packing
+is kept while contacts, sleep and structure (an edits count) are unchanged, and the sleep update runs once a span. A
+world with nothing awake and nothing edited returns from its step at once (a settled 10,000-box pile paid 0.65 ms a
+step); a world with no composites skips their passes.
+
+- **Scene H** finds its contacts once a frame: **7.83 → 3.1 ms a frame**, worst world step 6.5 ms.
+- **Not the default:** at 4 the level axle's speed moves 1.7e-6 m/s in a second against its 1e-6 test, and scene G
+  doubled (66.5 ms): a falling dense collapse finds many more speculative points with the larger margin, each a row of
+  the general solver. A cloned world's packing is made afresh (a clone kept the record of its packing and stepped
+  nothing; tested at both cadences).
+
+### Scene A's steering (#80; 2fa4d19)
+
+A slider's frames may meet anywhere along its axis, so its travel origin is the child's anchor placed that far along:
+each axle line's steering cylinder is built at half its stroke with the wheels straight (about 7.5° each way, no stop
+row while running straight). No core change was needed.
+
+### Lone bodies' disk friction (#79): measured, not adopted (6bb7c21)
+
+The packed solver clamps each friction axis alone: a lone box sliding on a diagonal of its contact's axes slows at
+`√2 μ g` (8.37 m/s² against 5.88; test kept, ignored). The disk (each row in turn, the pair scaled back onto it)
+passes it, but a lone box on a 20° slope at 74 % of its friction then settles 1.26 mm before sleeping (0.29 with the
+clamps; its test's bound 1 mm): one corner is left exactly at its own `μ N` by the sequential corner solve. A
+manifold's friction solved as one patch is the fix. Not adopted; the slope test was not loosened.
+
+### Results
+
+- **Command.** `stress <scene> <k> 120 60` at 5760e59, one scene and scale a process under `/usr/bin/time -l`, ten
+  threads, each started once the 1-minute load was under 6, from 06:21 to 06:30 (load 4.3 to 5.8); G runs 360 frames,
+  I 240; capped at 60 s: G ×8 (339), I ×8 (136). Idle-bench wall time; the background-load harness is not built.
+
+| Scene | Budget | Round 12, ×1 | Round 13, ×1 | ×2 | ×4 | ×8 | ×8 / ×1 | Peak RSS ×1 / ×2 / ×4 / ×8 | CPU ×1 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| A machine (frame) | 2 ms (worst 4) | 10.8 ms (worst 12.0) | **7.35 ms** (worst 9.9); physics 6.2, networks 1.1 | 11.0 | 18.8 | 36.0 | 4.9 | 20 / 28 / 33 / 50 MB | 2.8 |
+| A-monster (frame) | 5 ms (worst 10) | 48.1 ms (worst 51.8) | **38.1 ms** (worst 42.3) | | | | | 67 MB | 1.5 |
+| B fleet (frame) | 6 ms | 88.3 ms (worst 114) | 59.6 ms (worst 64.3) | | | | | 388 MB | 5.6 |
+| B pickups (frame) | 6 ms | 95.8 ms (worst 171) | 104.4 ms (worst 153) | | | | | 580 MB | 7.5 |
+| C harness (network step / hitch) | 0.5 / 16.7 ms | 0.395 / 2.8 | **0.391 / 2.7** | 0.690 / 4.1 | 1.29 / 7.8 | 2.68 / 14.6 | 6.8 | 22 / 38 / 60 / 110 MB | 8.3 |
+| D grid (network step / hitch) | 1 / 16.7 ms | 0.881 / 4.0 | **0.875 / 4.2** | 1.64 / 7.7 | 3.02 / 11.9 | 6.13 / 24.1 | 7.0 | 77 / 111 / 189 / 350 MB | 4.4 |
+| E hydraulics (network step) | 0.3 ms | 0.257 | **0.278** | 0.355 | 0.529 | 0.833 | 3.0 | 8 / 10 / 15 / 24 MB | 4.7 |
+| F everything (frame) | 8 ms | 148.9 ms (worst 214) | 96.8 ms (worst 169) | | | | | 398 MB | 5.7 |
+| G collapse (frame) | 6 ms, no frame over 33 | 37.5 ms (worst 81); 601 broken | **30.3 ms** (worst 61.8); 608 broken | 57.1 | 157.8 | 177.4 | 5.9 | 283 / 1,021 / 2,242 / 2,900 MB | 1.9 |
+| H pile (240 Hz step; frame) | 4 ms a frame (step worst 8) | 1.84 a step (worst 7.9); 7.35 a frame | **0.774 a step; 3.10 a frame** (step worst 9.5 in this run, 6.5 to 6.8 in four others: the first step's detection) | 6.41 | 12.5 | 25.9 | 8.4 | 244 / 367 / 726 / 1,449 MB | 6.2 |
+| I vehicle (frame) | 8 ms | 53.5 ms (worst 71) | 60.7 ms (worst 106); physics 44.2, networks 7.5, weld checks 8.3 | 117.6 | 237.9 | 445.2 | 7.3 | 248 / 378 / 531 / 847 MB | 2.9 |
+
+- Faults, failed, unconverged and short-stepped solves, singular parts and refused inputs: **none in any run**.
+- **Met at ×1:** C, D, E (as in round 12) and now **H**, 3.10 ms a frame. **Missed:** A by 3.7 times (was 5.4),
+  A-monster by 7.6 (was 9.6), G by 5.0 (was 6.3), I by 7.6, B and F.
+- **Scene I regressed, 53.5 → 60.7 ms, physics 35.9 → 44.2:** bisected to the exact friction block (2887556); its
+  cross term and its multiplier's iteration are not it (both ruled out by A/B). The profile shows the physics changed:
+  the train carries 1.4 % more energy at 2 s (its traction no longer under-relaxed), and one fast-spinning single-link
+  body splits 289 of 480 steps into more substeps against 197. A lone spinning body is not exempt from the split as a
+  spinning leaf is (`step.rs`, `turning`); next lever below.
+- **B and F fell** (fleet 88 → 60, F 149 → 97): each is twenty of scene A's machines, now composite.
+- Peak RSS: G ×8 2.9 GB (round 12: 3.95); the 6 GB guard never fired.
+- Fuzz, 3 min from seed 300000: chains 588 of 680 failed (round 12: 628 of 723, #43), piles 0, circuits 0, coupled 1
+  of 679 (#72): no change in kind.
+
+**Determinism.** Every scene's 1-thread and 10-thread full-state hashes agree at ×1 in the bench (240 steps): A
+01fb4df102aa66ff, A-monster a5c787580a2051ea, B fleet 6c1a4b99b0bf573d, B pickups 36fa3320d3faeca0, C f0584e4b23999504,
+D 6bcdc6cd7c34f71b, E 3c6ea1a7f2ed7e2d, F cacd6aa2ce40d888, G 6b17d3215ac4fe46, H 435217f30003ae17, I e0e5afab9fd98f4f.
+Every hash differs from round 12's: new content (A, and B and F built of it), new physics (composites, the friction
+block, round contacts, the electric shunt) and H's detection cadence.
+
+### Not reached this round, and why
+
+The round went to composite links, the review's eleven findings (each real; four worse than estimated, two not as
+written), scene A's rebuild, #77 and the remeasure.
+- **The energy-equivalent impact load (#59).** A contact's load must be split into its impulsive part, loaded as
+  `F = λ √(k_s / (m_eff + m_s))` (the energy-equivalent load, the momentum shared with the structure's modal mass), and
+  its sustained part through the modal response; `k_s` and `m_s` at the contact node need the group's supports in the
+  frame's factor. A design piece; its test waits, ignored.
+- **Ω's cross-link blocks (#73)**, subtree clusters, per-face normal blocks; **typed stamps and specialised kernels
+  (#78)**; **per-island substeps (#40)**; scene A to 250 parts; G's worst frame; the background-load harness.
+
+### Next levers, by size
+
+0. **Scene I's spinning single-link body**: exempt a lone body spinning about a principal axis from the step split, as
+   a spinning leaf is, if nothing reads its angle; then re-measure I.
+1. **Scene G's pile never sleeps** (with composites or without: 671 links awake at 5 J after the collapse, a few
+   fragments turning at about 0.4 rad/s keep the island awake), and costs 10 ms a step in the general solver. Per-face
+   normal blocks or patch friction for its stacked fragments (#73), then sleep.
+2. **Free composite links in the packed solver:** the contact anchors moved into the link's frame by the rider's
+   offset; G's fragments and any welded loose object would leave the general solver.
+3. **Ω's cross-link blocks (#73)** for A's loops; A's networks (typed stamps, #78).
+4. **The energy-equivalent impact load (#59)**, then per-island substeps (#40).
