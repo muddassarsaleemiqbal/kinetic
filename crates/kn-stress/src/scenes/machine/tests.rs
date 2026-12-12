@@ -27,6 +27,46 @@ fn the_machine_starts_with_nothing_inside_anything() {
     }
 }
 
+/// Scene A is a machine someone could build: no part inside another by more than 1 mm, whatever their collision
+/// groups (its parts share one, and never collide), but for pairs joined directly by a joint and members welded into
+/// one rigid part; and every joint's anchor on the metal of both its parts, to 1 mm. Its wishbones' inner 0.2 m and
+/// their pivots stood inside the axle bracket, and its wheels hung on hinges 0.25 m outboard of their knuckles, in the
+/// air (the round 12 review, finding 9). At scales 1 and 2.
+#[test]
+fn the_machine_has_no_part_inside_another_and_every_pin_on_metal() {
+    for k in [1, 2] {
+        buildable(k);
+    }
+}
+
+/// The machine at scale `k` passes [`the_machine_has_no_part_inside_another_and_every_pin_on_metal`].
+fn buildable(k: u32) {
+    let mut world = super::coupled_world();
+    assert!(super::run::Machine::build(&mut world, DVec3::ZERO, k, 1, 1).is_some(), "scale {k} did not build");
+    let ids: Vec<_> = world.bodies().collect();
+    let found = world.overlaps_among(&ids, kn_units::Meters::new(1e-3));
+    let list: Vec<String> = found
+        .iter()
+        .map(|&(a, b, depth)| {
+            let (sa, sb) = (world.shape(a), world.shape(b));
+            let (pa, pb) = (world.pose(a).map(|p| p.position), world.pose(b).map(|p| p.position));
+            format!("{sa:?} at {pa:?} is {depth:?} inside {sb:?} at {pb:?}")
+        })
+        .collect();
+    assert!(list.is_empty(), "scale {k}: {} overlaps:\n{}", list.len(), list.join("\n"));
+    let off: Vec<String> = world
+        .joints()
+        .collect::<Vec<_>>()
+        .into_iter()
+        .filter_map(|j| {
+            let gap = world.anchor_gap(j).map_or(0.0, |g| g.value());
+            let at = world.joint_frame(j).map(|f| f.position);
+            (gap >= 1e-3).then(|| format!("joint {j:?} at {at:?} is {gap:.3} m off its parts"))
+        })
+        .collect();
+    assert!(off.is_empty(), "scale {k}: {} pins off their parts:\n{}", off.len(), off.join("\n"));
+}
+
 /// Nothing on the carrier lies where the superstructure, or anything it carries, sweeps as it slews: both are in the
 /// machine's collision group, so they would pass through each other unseen (the round 11b review, finding 5: its tag
 /// drums and knuckle arms' bases stood inside the deck's 2.28 m sweep). Each body is taken as its bounding box; a

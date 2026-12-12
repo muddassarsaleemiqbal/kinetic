@@ -16,8 +16,8 @@ use crate::rig::{Rig, along, cuboid, cylinder};
 
 /// The steering cylinder's bore, rod and stroke, m. A loaded 1.2 m tyre's scrub on concrete, about μ N times half its
 /// width (0.9 × 50 kN × 0.175 m, 7.9 kN·m a wheel), is 26 kN on a 0.3 m steering arm, 67 kN at the cylinder for both
-/// wheels through the lever: 86 bar on a 100 mm bore, under the relief's 160. A 60 mm stroke on the lever's 0.116 m
-/// turns the arms about 14°.
+/// wheels through the lever: 93 bar on a 100 mm bore, under the relief's 160. A 60 mm stroke on the lever's 0.108 m
+/// turns the arms about 15°.
 const STEER: (f64, f64, f64) = (0.1, 0.056, 0.06);
 
 /// The steering of the line at `base` on its `bracket`, each side's steering arm and its ball joint's place (left, then
@@ -41,13 +41,13 @@ pub(super) fn line(
         rig.joint(JointKind::Ball, lever, rod, end, ball - end)?;
         rig.joint(JointKind::Ball, rod, arm, ball, ball - end)?;
     }
-    // The cylinder from the bracket's front face, 0.45 m to the left, to the lever 0.12 m ahead of its pin, below the
-    // tie rods: a lever of 0.116 m about the pin.
+    // The cylinder from the bracket's front face, 0.25 m to the left, to the lever 0.12 m ahead of its pin, below the
+    // tie rods: a lever of 0.108 m about the pin.
     pinned(
         rig,
         acts,
         (bracket, lever),
-        (p(0.15, 0.45, -0.45), p(0.27, 0.45, 0.0), DVec3::Y),
+        (p(0.15, 0.45, -0.25), p(0.27, 0.45, 0.0), DVec3::Y),
         (STEER.0, STEER.1, STEER.2, 6.0),
     )
 }

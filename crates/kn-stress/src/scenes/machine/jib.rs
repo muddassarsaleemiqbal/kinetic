@@ -20,11 +20,12 @@ const BAY: f64 = 1.5;
 const WIDTH: f64 = 1.0;
 const ANGLE: f64 = 75.0 * core::f64::consts::PI / 180.0;
 
-/// The jib on `head`, its feet's centre `lift` m above the boom's tip `tip` along the boom's `up`.
+/// The jib on the boom head's adapter `head` (`frame::head_sheaves`), its feet's centre 1.6 m above the boom's tip
+/// `tip` along the boom's `up`, inside the adapter.
 pub(super) fn jib(rig: &mut Rig<'_>, head: BodyId, tip: DVec3, up: DVec3) -> Option<Built> {
     let lattice = Lattice { bays: BAYS, bay: BAY, width: WIDTH, chord: CHORD, brace: BRACE, crossed: true };
     let dir = DVec3::new(libm::cos(ANGLE), libm::sin(ANGLE), 0.0);
     let across = DVec3::new(-dir.y, dir.x, 0.0);
-    // Clear of the tip's sheaves (up to 0.95 m above the tip along the boom's `up`).
+    // Its feet in the adapter, over the tip's sheaves.
     lattice.build(rig, head, tip + up * 1.6, (dir, across))
 }

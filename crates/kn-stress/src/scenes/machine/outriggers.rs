@@ -23,14 +23,15 @@ pub(super) fn outriggers(
     let reach = length / 2.0 - 0.6;
     for (x, side) in [(-reach, -1.0), (-reach, 1.0), (reach, -1.0), (reach, 1.0)] {
         let out = DVec3::Z * side;
-        // The outer stage in the chassis's outrigger box, then the inner stage in it, each 1.6 m long and 0.9 m out.
+        // The outer stage in the chassis's outrigger box (its inner 0.1 m inside the chassis), then the inner stage in
+        // it, 1.6 m and 1.8 m long, each 0.9 m out; each slider's frame where its two parts overlap.
         let outer = rig.part(cuboid(0.34, 0.34, 1.6), Material::STEEL, o(x, 1.6, side * 1.3), id)?;
-        ram(rig, acts, (chassis, outer), (o(x, 1.6, side * 1.3), out), (0.1, 0.06, 0.9, 6.0))?;
-        let inner = rig.part(cuboid(0.26, 0.26, 1.6), Material::STEEL, o(x, 1.6, side * 1.6), id)?;
+        ram(rig, acts, (chassis, outer), (o(x, 1.6, side * 0.55), out), (0.1, 0.06, 0.9, 6.0))?;
+        let inner = rig.part(cuboid(0.26, 0.26, 1.8), Material::STEEL, o(x, 1.6, side * 1.7), id)?;
         ram(rig, acts, (outer, inner), (o(x, 1.6, side * 1.6), out), (0.08, 0.05, 0.9, 7.0))?;
-        // The jack's barrel stands at the inner stage's end, its rod 1.5 m long pushing down.
+        // The jack's barrel stands in the inner stage's end, its rod 1.5 m long pushing down.
         let jack = rig.part(cuboid(0.25, 1.5, 0.25), Material::STEEL, o(x, 0.85, side * 2.5), id)?;
-        ram(rig, acts, (inner, jack), (o(x, 1.0, side * 2.5), -DVec3::Y), (0.2, 0.14, 0.5, 7.0))?;
+        ram(rig, acts, (inner, jack), (o(x, 1.55, side * 2.5), -DVec3::Y), (0.2, 0.14, 0.5, 7.0))?;
         let pad = rig.part(cylinder(0.4, 0.1), Material::STEEL, o(x, 0.051, side * 2.5), along(DVec3::Y))?;
         rig.joint(JointKind::Ball, jack, pad, o(x, 0.1, side * 2.5), DVec3::Y)?;
     }

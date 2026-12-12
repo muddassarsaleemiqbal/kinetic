@@ -39,8 +39,8 @@ fn shell(size: DVec3, wall: f64) -> MassProperties {
 
 /// The cab beside the boom on the superstructure's left: a 4 mm steel shell 1.4 m long, 1.5 m high and 0.85 m wide
 /// (287 kg), hinged about z at its rear lower edge on a lug of its bracket, which is welded to the superstructure's side
-/// clear of the carrier below (the slew's sweep), and tilted back up to 0.3 rad by a 50 mm cylinder under its floor
-/// (2 kN·m on a 0.19 m lever: 54 bar).
+/// clear of the carrier below (the slew's sweep), and tilted back up to 0.3 rad by a 50 mm cylinder from the bracket's
+/// top to the cab's floor (2 kN·m on a 0.23 m lever: 45 bar).
 pub(super) fn cab(rig: &mut Rig<'_>, acts: &mut Vec<Act>, upper: BodyId, origin: DVec3) -> Option<()> {
     let o = |x: f64, y: f64, z: f64| origin + DVec3::new(x, y, z);
     let id = DQuat::IDENTITY;
@@ -55,5 +55,5 @@ pub(super) fn cab(rig: &mut Rig<'_>, acts: &mut Vec<Act>, upper: BodyId, origin:
     rig.world.set_group(cab, rig.group);
     let tilt = JointKind::Hinge { limits: Some([Radians::new(0.0), Radians::new(0.35)]) };
     rig.joint(tilt, lug, cab, o(1.55, 2.13, -1.55), DVec3::Z)?;
-    pinned(rig, acts, (bracket, cab), (o(1.75, 1.97, -1.55), o(2.6, 2.1, -1.55), DVec3::Z), (0.05, 0.03, 0.055, 4.0))
+    pinned(rig, acts, (bracket, cab), (o(1.75, 1.94, -1.55), o(2.6, 2.13, -1.55), DVec3::Z), (0.05, 0.03, 0.055, 4.0))
 }

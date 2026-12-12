@@ -52,12 +52,26 @@ const GEARBOX: f64 = 30.0;
 /// Lays a hoist: its drum and motor; returns its drum and where its rope's free end hangs, under the front of its
 /// sheave.
 fn hoist(rig: &mut Rig<'_>, acts: &mut Vec<Act>, upper: BodyId, h: &Hoist) -> Option<(BodyId, DVec3)> {
+    // Two bearing pedestals welded on the deck's top (y 2.45 above the frame's origin), one at each end of the 0.8 m
+    // drum, 0.1 m thick: the drum turns on the far one's face, the motor's rotor on the near one's other face.
+    let s = h.motor_side.signum();
+    let deck = h.drum_at.y - 0.55;
+    let pedestal = |rig: &mut Rig<'_>, z: f64| -> Option<BodyId> {
+        let top = h.drum_at.y + 0.1;
+        let at = DVec3::new(h.drum_at.x, (deck + top) / 2.0, h.drum_at.z + z);
+        let p = rig.part(cuboid(0.3, top - deck, 0.1), Material::STEEL, at, DQuat::IDENTITY)?;
+        rig.joint(JointKind::Fixed, upper, p, DVec3::new(at.x, deck, at.z), DVec3::X)?;
+        Some(p)
+    };
+    let (far, near) = (pedestal(rig, -s * 0.45)?, pedestal(rig, s * 0.45)?);
     let drum = rig.part(cylinder(h.drum_radius, 0.8), Material::STEEL, h.drum_at, along(DVec3::Z))?;
-    let joint = rig.joint(JointKind::Hinge { limits: None }, upper, drum, h.drum_at, DVec3::Z)?;
-    // The motor's rotor beside the drum, turning it through a planetary gearbox of `GEARBOX`:1 (a coupling).
+    let joint = rig.joint(JointKind::Hinge { limits: None }, far, drum, h.drum_at - DVec3::Z * (s * 0.4), DVec3::Z)?;
+    // The motor's rotor beyond the near pedestal, turning the drum through a planetary gearbox of `GEARBOX`:1 (a
+    // coupling).
     let rotor_at = h.drum_at + DVec3::Z * h.motor_side;
     let rotor = rig.part(cylinder(0.05, 0.2), Material::STEEL, rotor_at, along(DVec3::Z))?;
-    let shaft = rig.joint(JointKind::Hinge { limits: None }, upper, rotor, rotor_at, DVec3::Z)?;
+    let shaft =
+        rig.joint(JointKind::Hinge { limits: None }, near, rotor, h.drum_at + DVec3::Z * (s * 0.5), DVec3::Z)?;
     rig.world.add_coupling(&CouplingDesc { terms: vec![(joint, GEARBOX), (shaft, 1.0)] }).ok()?;
     acts.push(Act::motor(shaft, h.cc / GEARBOX, 6.0));
     let sheave_at = rig.world.pose(h.sheave)?.position;

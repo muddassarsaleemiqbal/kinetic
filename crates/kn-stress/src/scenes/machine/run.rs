@@ -44,9 +44,9 @@ impl Machine {
         let struts = axles::axles(&mut rig, &mut acts, chassis, (origin, length, lines))?;
         let slewing = rig.world.bodies().count();
         let upper = frame::upper(&mut rig, &mut acts, chassis, origin)?;
-        let (head, tip, sheaves, base, half) = frame::boom(&mut rig, &mut acts, upper, origin)?;
+        let (head, tip, sheaves, base, half, adapter) = frame::boom(&mut rig, &mut acts, upper, origin)?;
         let up = DVec3::new(-libm::sin(frame::BOOM_ANGLE), libm::cos(frame::BOOM_ANGLE), 0.0);
-        jib::jib(&mut rig, head, tip, up)?;
+        jib::jib(&mut rig, adapter, tip, up)?;
         let f = frame::Frame { upper, origin };
         let hook = winches::hoists(&mut rig, &mut acts, &f, sheaves, (head, tip, half))?;
         let carrier_end = rig.world.bodies().count();

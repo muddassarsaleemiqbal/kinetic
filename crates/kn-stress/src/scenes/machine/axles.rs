@@ -7,8 +7,11 @@
 //! at their struts' full extension.
 //!
 //! Each axle line hangs from a bracket welded under the chassis (`bracket`), which carries its wishbones' pivots and
-//! its steering (`steering.rs`). Each wheel station is six bodies and nine joints, two of them closing loops (the
-//! upper ball joint and the strut's rod), all within the station; the line's steering closes three more.
+//! its steering (`steering.rs`) on its faces. Each wheel station is nine bodies (the upper wishbone an A-arm of two
+//! legs and a cross-piece, welded, the strut passing between its legs; the wheel on a spindle welded to the knuckle)
+//! and twelve joints, two of them closing loops (the upper ball joint and the strut's rod), all within the station;
+//! the line's steering closes three more. Every part is outside every other it is not pinned to, and every pin on
+//! both its parts' metal (`tests.rs`; the round 12 review, finding 9).
 
 use kn_math::{DQuat, DVec3};
 use kn_physics::{BodyId, JointId, JointKind, Material};
@@ -71,11 +74,11 @@ pub(super) fn axles(
 }
 
 /// An axle line's bracket: a steel box welded under the chassis from its underside (1.35 m) down to 0.3 m, 0.3 m
-/// along the carrier and 0.8 m across, so every pivot of the line (the wishbones' at z ±0.3 and ±0.4, the steering's)
-/// is on metal. A welded part of the chassis: no moving part of its own.
+/// along the carrier and 0.6 m across, so every pivot of the line (the wishbones' and the strut's on its side faces at
+/// z ±0.3, the steering's on its front face) is on its metal. A welded part of the chassis: no moving part of its own.
 fn bracket(rig: &mut Rig<'_>, chassis: BodyId, base: DVec3) -> Option<BodyId> {
     let at = base + DVec3::new(0.0, 0.825, 0.0);
-    let bracket = rig.part(cuboid(0.3, 1.05, 1.0), Material::STEEL, at, DQuat::IDENTITY)?;
+    let bracket = rig.part(cuboid(0.3, 1.05, 0.6), Material::STEEL, at, DQuat::IDENTITY)?;
     rig.joint(JointKind::Fixed, chassis, bracket, base + DVec3::new(0.0, 1.35, 0.0), DVec3::X)?;
     Some(bracket)
 }
@@ -88,25 +91,37 @@ fn station(rig: &mut Rig<'_>, bracket: BodyId, base: DVec3, side: f64) -> Option
     let id = DQuat::IDENTITY;
     let out = DVec3::Z * side;
     let hinge = JointKind::Hinge { limits: None };
-    // The wishbones, hinged to the chassis's brackets about x, each reaching out to its ball joint at z 0.9 m.
+    // The wishbones, hinged to the bracket's side face about x, each reaching out to its ball joint at z 0.9 m: the
+    // lower a bar, the upper an A-arm, two legs 0.22 m apart joined at their outer ends by a cross-piece carrying the
+    // ball joint, the strut passing between its legs.
     let lower = rig.part(cuboid(0.12, 0.1, 0.6), Material::STEEL, p(0.4, 0.6), id)?;
     rig.joint(hinge, bracket, lower, p(0.4, 0.3), DVec3::X)?;
-    let upper = rig.part(cuboid(0.1, 0.08, 0.5), Material::STEEL, p(0.85, 0.65), id)?;
-    rig.joint(hinge, bracket, upper, p(0.85, 0.4), DVec3::X)?;
+    let leg = |rig: &mut Rig<'_>, x: f64| {
+        rig.part(cuboid(0.06, 0.08, 0.54), Material::STEEL, p(0.85, 0.57) + DVec3::X * x, id)
+    };
+    let (fore, aft) = (leg(rig, 0.11)?, leg(rig, -0.11)?);
+    rig.joint(hinge, bracket, fore, p(0.85, 0.3) + DVec3::X * 0.11, DVec3::X)?;
+    let upper = rig.part(cuboid(0.28, 0.08, 0.06), Material::STEEL, p(0.85, 0.87), id)?;
+    // Welded as a tree, the fore leg holding the cross-piece and the cross-piece the aft leg: welded the other way
+    // round, the aft leg's weld closed a loop between two trees, a body and six rows of its own a station.
+    rig.joint(JointKind::Fixed, fore, upper, p(0.85, 0.84) + DVec3::X * 0.11, DVec3::X)?;
+    rig.joint(JointKind::Fixed, upper, aft, p(0.85, 0.84) - DVec3::X * 0.11, DVec3::X)?;
     // The knuckle between the ball joints, its steering arm reaching 0.3 m forward at mid-height.
     let knuckle = rig.part(cuboid(0.14, 0.55, 0.1), Material::STEEL, p(0.625, 0.95), id)?;
     rig.joint(JointKind::Ball, lower, knuckle, p(0.4, 0.9), out)?;
     rig.joint(JointKind::Ball, knuckle, upper, p(0.85, 0.9), out)?;
-    // The wheel on its hub, about z.
+    // The wheel turning about z on a spindle welded to the knuckle's outer face, reaching to the wheel's centre.
     let centre = p(WHEEL_RADIUS, 1.25);
+    let spindle = rig.part(cylinder(0.06, 0.25), Material::STEEL, p(WHEEL_RADIUS, 1.125), along(DVec3::Z))?;
+    rig.joint(JointKind::Fixed, knuckle, spindle, p(WHEEL_RADIUS, 1.0), DVec3::X)?;
     let wheel = rig.part(cylinder(WHEEL_RADIUS, WHEEL_WIDTH), Material::RUBBER, centre, along(DVec3::Z))?;
-    rig.joint(hinge, knuckle, wheel, centre, DVec3::Z)?;
+    rig.joint(hinge, spindle, wheel, centre, DVec3::Z)?;
     // The steering arm, welded to the knuckle at mid-height and reaching 0.3 m forward to its ball joint, which the
     // line's tie rod pulls along z to turn the knuckle about its kingpin (the line through its ball joints).
     let reach = p(0.6, 0.9) + DVec3::X * 0.3;
     let arm = rig.part(cuboid(0.3, 0.06, 0.06), Material::STEEL, p(0.6, 0.9) + DVec3::X * 0.15, id)?;
     rig.joint(JointKind::Fixed, knuckle, arm, p(0.6, 0.9), DVec3::X)?;
-    let strut = strut(rig, (bracket, lower), (p(1.25, 0.45), p(0.45, 0.75)))?;
+    let strut = strut(rig, (bracket, lower), (p(1.25, 0.3), p(0.45, 0.75)))?;
     Some((strut, arm, reach))
 }
 
