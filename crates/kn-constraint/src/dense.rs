@@ -139,6 +139,27 @@ impl Factor {
         Some(Self { n, s, d, order, nulls })
     }
 
+    /// An orthonormal basis of the null space its dropped rows leave, each vector in the rows' own order: with every
+    /// row dropped (all of them rounding), each row's unit vector.
+    pub(super) fn null_vectors(&self) -> Vec<Vec<f64>> {
+        let n = self.n;
+        if self.d.iter().all(|&d| d == 0.0) {
+            return (0..n).map(|i| (0..n).map(|k| if k == i { 1.0 } else { 0.0 }).collect()).collect();
+        }
+        self.nulls
+            .iter()
+            .map(|v| {
+                let mut out = vec![0.0; n];
+                for (&o, &x) in self.order.iter().zip(v) {
+                    if let Some(slot) = out.get_mut(o) {
+                        *slot = x;
+                    }
+                }
+                out
+            })
+            .collect()
+    }
+
     /// Solves for `rhs` in place: the least answer of the factorised system, a dropped row's equation left out.
     pub(super) fn solve(&self, rhs: &mut [f64]) {
         let (n, s, d) = (self.n, &self.s, &self.d);

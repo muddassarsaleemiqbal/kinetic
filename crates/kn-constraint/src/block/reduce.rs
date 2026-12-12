@@ -19,10 +19,12 @@
 //!
 //! `A_EE⁺` is the factorisation's least answer, its dependent rows dropped (`dense.rs`): a planar linkage's pin rows
 //! out of its plane and a self-stress among slings are dependent within the equality rows alone, and are dropped from
-//! them as before. A limit or friction row dependent on the equalities has a Schur diagonal of rounding, and is
-//! dropped from `S` by the same test against its diagonal with its bodies free.
+//! them as before. A limit or friction row dependent on the equalities has a Schur diagonal of rounding: the
+//! dependence then reaches across the two parts, the least answer on `S` alone is not the block's, and the block is
+//! solved whole instead (see [`Reduced::new`]). Rows dependent among the other rows alone (a slider's stops and its
+//! seal friction) are dropped from `S` as before: there its least answer is the block's.
 
-use super::super::dense::{Factor, at, solve_symmetric};
+use super::super::dense::{DEPENDENT, Factor, at, solve_symmetric};
 use super::{REGULARISE, Terms, active_set};
 use crate::rows::{Kind, Row};
 
@@ -42,7 +44,8 @@ pub struct Reduced {
 
 impl Reduced {
     /// The reduction of a block of `rows` (`members`, by row index) with matrix `a` and free diagonals `free`, or
-    /// `None` if it has no equality row (the active set then runs on the whole block) or its matrix is not finite.
+    /// `None` if it has no equality row, its matrix is not finite, or its Schur complement has a dependent row (the
+    /// active set then runs on the whole block).
     pub(super) fn new(rows: &[Row], members: &[usize], a: &[f64], free: &[f64]) -> Option<Self> {
         let n = members.len();
         let (eq, ineq): (Vec<usize>, Vec<usize>) = (0..n).partition(|&k| {
@@ -95,6 +98,30 @@ impl Reduced {
                     *slot = v;
                 }
             }
+        }
+        // A null direction `δ` of `S` is the block's null direction `(−W δ, δ)`, `W = A_EE⁺ A_EI`. Where `W δ` is
+        // zero (a slider's two stops and its seal friction, all along its one freedom) the least answer on `S` is the
+        // block's. Where it is not, the dependence reaches across the two parts and the least answer on `S` alone is
+        // not the block's, which shares the null direction with the equality rows too (the round 15 review, finding 6:
+        // two shafts' dry friction and the coupling between them, solved on `S`, carried the coupling's impulse 50 %
+        // high); such a block is solved whole. "Not zero" is the equality rows' share of the direction's squared
+        // length past [`DEPENDENT`], the dense solve's own test of dependence.
+        let reference: Vec<f64> = ineq.iter().map(|&k| free.get(k).copied().unwrap_or(0.0)).collect();
+        let schur = Factor::new(&s, &reference, m)?;
+        let crosses = schur.null_vectors().iter().any(|v| {
+            let across: f64 = (0..ne)
+                .map(|r| {
+                    let x: f64 = w.iter().zip(v).map(|(col, &vc)| col.get(r).copied().unwrap_or(0.0) * vc).sum();
+                    x * x
+                })
+                .sum();
+            across > DEPENDENT * (1.0 + across)
+        });
+        if crosses {
+            if kn_body::profile::ENABLED {
+                kn_body::profile::count("blocks: dependent across the reduction, solved whole", 1);
+            }
+            return None;
         }
         Some(Self { eq, ineq, factor, w, s })
     }
@@ -200,3 +227,6 @@ impl Reduced {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
