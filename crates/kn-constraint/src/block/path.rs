@@ -50,7 +50,7 @@ impl Part<'_> {
 
     /// A block's `A` (see the module documentation), each column's contributions added tree by tree in its row's
     /// order of trees, as the trees' own responses add them.
-    fn immutable_matrix(&self, rows: &[Row], members: Vec<usize>) -> Block {
+    pub(super) fn immutable_matrix(&self, rows: &[Row], members: Vec<usize>) -> Block {
         let n = members.len();
         let mut a = vec![0.0; n * n];
         let listed: Vec<usize> =

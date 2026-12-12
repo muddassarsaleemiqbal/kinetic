@@ -59,6 +59,15 @@ impl Part<'_> {
     /// Groups the joint rows (the first `count`) into blocks joined by the trees' branches they share
     /// (`branch.rs`) and builds each block's `A`.
     pub(crate) fn joint_blocks(&mut self, rows: &[Row], count: usize) -> Vec<Block> {
+        // No joint row, or one: no sets to find. Scene I's sixteen hydraulic rigs are 640 islands of one cylinder's
+        // row a substep, and each paid for the maps below and a parallel pass over one block.
+        if count <= 1 {
+            let blocks: Vec<Block> = (0..count).map(|i| self.immutable_matrix(rows, vec![i])).collect();
+            if kn_body::profile::ENABLED {
+                count_blocks(&blocks, rows.len().saturating_sub(count));
+            }
+            return blocks;
+        }
         // Sets of rows through the keys they stand on.
         let mut owner = kn_math::UnionFind::new(count);
         let mut cache = std::collections::BTreeMap::new();
