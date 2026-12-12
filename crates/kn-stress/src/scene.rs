@@ -123,9 +123,10 @@ impl Kind {
             Budget { per: Per::Frame, average, worst: Some(worst), hitch: None, every_frame: false, conserve: false }
         }
         match self {
-            // Decisions §26–§27 and plan 17.3: A at 2 ms (worst 4), A-monster at 5 ms (worst 10).
-            Self::Machine => frame(2.0, 4.0),
-            Self::Monster => frame(5.0, 10.0),
+            // Plan 17.3 and decisions §39 (re-set from §26–§27's 2 and 5): A at 3 ms (worst 6), A-monster at 12 ms
+            // (worst 24).
+            Self::Machine => frame(3.0, 6.0),
+            Self::Monster => frame(12.0, 24.0),
             Self::Fleet | Self::Pickups => frame(6.0, 9.0),
             Self::Harness => Budget { per: Per::NetworkStep, worst: None, hitch: Some(16.7), ..frame(0.5, 0.0) },
             Self::Grid => Budget { per: Per::NetworkStep, worst: None, hitch: Some(16.7), ..frame(1.0, 0.0) },

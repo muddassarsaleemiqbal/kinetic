@@ -4826,3 +4826,51 @@ spring and positions a projection moved) and #98 (the fleet's steering at full l
 4. **A's serial floor** (the achain spike: about 2.2 ms with perfect parallelism; the `asweep` spike's coloured
    deterministic sweeps are its next lever) and A-monster's remaining physics.
 5. **#95** (heavier sleepers on awake supports), **#96** (the ladder's creep) and **#97**, each a correctness fix first.
+
+## 39. Core stress gate, round 23: #98's held impacts, A's and A-monster's budgets re-set (2026-12-13)
+
+### #98: the fleet's and F's steering slams (f5a9019)
+
+**Reproduced alone.** The fleet's failing machine is its thirteenth (seed 13); it fails alone at the origin at step
+1,359. F's second failure, after the first fix below, was its twenty-first machine (seed 21), which fails alone only at
+F's place, 120 m along z (rounding there sends it into the same slam). Each steers at about 1 m/s at the cylinder and
+slams it into its upper stop at full lock.
+
+**Not near-redundancy.** #98 read the stop and the rod's ball as a near-redundant pair. A trace of the block (its rows'
+`A`, terms and impulses each pass) showed them 1.4 % correlated in `A`. The ball's own 2×2 in the linkage's plane has
+eigenvalues 300 to 1 apart: along the cylinder it is heavy (the slider's damping armature and the steering), across it
+3.5 kg (the cardan-based cylinder alone). The cause was the hold (`held.rs`): every loop joint's and stop's impulse is
+held through the next free motion as a force.
+- **Seed 13.** The slam put 7.2 kN·s on the stop and 6 kN·s on the ball, nearly along the cylinder. Held through the
+  next free motion, they drove the linkage back. That substep's exact answer left 0.32 kN·s on the ball across the
+  cylinder, which a cylinder on a cardan cannot carry steadily. Held in turn, it threw the 3.5 kg across at 100 m/s
+  within one free motion and opened the ball by 0.21 m (`c`, the free motion's drift), and the projection put the
+  linkage on its other assembly.
+- **Seed 21.** With only the ball's force filtered as below, the stop's 4.1 kN·s, held whole, no longer met the ball's
+  4.2 kN·s that balanced it on the rod. It drove the 20 kg the stop saw that substep (the network's damping had fallen
+  at the stroke's end) at 254 m/s.
+
+**Fix.** A held force predicts that the joint carries next substep what it carried in the last. That is true of a
+steady load, not of an impact, whose impulse is the moving parts' momentum, spent in one substep. So a loop joint's held
+linear force is `f · clamp(f · f₀ / |f|², 0, 1)`, with `f₀` the force of the substep before: what persisted over two
+substeps, as a vector, independent of the world's axes. A stop kept in an island with loop rows is held the same way,
+because its impact balances the loops' on the links between them. The rows are warm-started with the same part (the
+block solve is exact, so this changes only what the free motion applies). A lone stop and a coupling are still held
+whole: an impact's excess there drives only its own coordinate back, at about the speed it struck, and its own row
+takes it back. Held only as far as it persisted, a hinge striking its stop at four substeps lost three times the angular
+momentum (8.2e-5 against 2.7e-5, `kn-physics` `a_hinge_striking_its_stop_loses_angular_momentum_only_with_its_substep`).
+
+**Test first:** both machines, worked 7 s alone, have no fault and every loop shut within 1 mm at every step (each
+failed, at steps 1,359 and 1,384). Fleet and F then ran 2,400 steps (600 frames) with 0 faults and no split step. A
+rig built from the linkage alone (fixed bracket, heavy knuckles with scrub friction) did not reproduce the failure and
+was not kept.
+
+### Budgets: A and A-monster re-set (the parent agent's decision)
+
+- **A: 3 ms a frame (worst 6)**, was 2 (4). The `asweep` spike's floor is about 1.95 ms with perfect parallelism and free
+  hand-overs, and 2.4–3.5 ms with this Mac's hand-over cost. Measured quietly: 3.85–4.03 ms (§38). 3 ms is reachable
+  and keeps the serial passes under pressure.
+- **A-monster: 12 ms (worst 24)**, was 5 (10). This scales A's serial floor by its block and chain growth. Measured:
+  14.5–16.8 ms.
+- Both stay unmet until measured under them with no fault. Plan 17.3 and `Kind::budget` carry the new figures.
+

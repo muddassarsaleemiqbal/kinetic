@@ -1160,8 +1160,8 @@ time is per rendered frame at 60 fps, all substeps included. It leaves the rende
 
 | Scene | Average | Worst |
 |---|---|---|
-| A: one machine, about 250 dynamic bodies, ≤ 30 cylinders, ≤ 10 winches, real ropes and hydraulics | ≤ 2 ms | ≤ 4 ms |
-| A-monster: the same family, about 1,000 dynamic bodies (a stress tier) | ≤ 5 ms | ≤ 10 ms |
+| A: one machine, about 250 dynamic bodies, ≤ 30 cylinders, ≤ 10 winches, real ropes and hydraulics | ≤ 3 ms | ≤ 6 ms |
+| A-monster: the same family, about 1,000 dynamic bodies (a stress tier) | ≤ 12 ms | ≤ 24 ms |
 | 20 scene-A machines, or 100 pickup-scale vehicles | ≤ 6 ms | ≤ 9 ms |
 | 10,000-node DC harness, switching | ≤ 0.5 ms a step | no frame over 16.7 ms on a switch or a blown fuse |
 | 5,000-bus AC grid, with a fault | ≤ 1 ms a step | no frame over 16.7 ms when a breaker trips |
@@ -1179,6 +1179,13 @@ alone on Spike R's core, about 1.43 ms a frame before ropes and networks, on one
 no gain from ten threads (`spikes/a1000-RESULTS.md`); a crane's hydraulics are about 0.12–0.15 ms a step
 (`spikes/net-RESULTS.md`, `spikes/net2-RESULTS.md`). The worst columns keep the old two-to-one ratio. The owner's 100×
 bar (17.1a) and every other budget above are unchanged.
+
+**A and A-monster re-set** (the parent agent, 2026-12-13; decisions §39): A **3 ms (worst 6)**, was 2; A-monster
+**12 ms (worst 24)**, was 5. The `asweep` spike put A's floor at about 1.95 ms a frame with perfect parallelism and
+free hand-overs, and 2.4–3.5 ms with this Mac's hand-over cost (about 20 a step at 5–20 µs); A measured 3.85–4.03 ms
+quietly over 600 frames with no fault (decisions §38). 3 ms is reachable and keeps the serial passes under pressure.
+A-monster's 12 ms scales A's serial floor by its larger blocks and longer chains; it measured 14.5–16.8 ms. Both stay
+unmet until measured under them with no fault.
 
 ### 17.4 No bugs remain
 
