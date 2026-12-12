@@ -223,6 +223,10 @@ pub struct Tree {
     pub pending: bool,
     /// Scratch for a path through the tree.
     pub path: Vec<usize>,
+    /// Whether the packed solver steps this single free link whole, as one rigid body, though it carries riders (a
+    /// composite): its response is then its inverse inertia, as a lone body's ([`Tree::is_lone`]), its articulated
+    /// quantities unset. Set each step by the packed solver's plan (`kn-constraint`, `plan_lone`).
+    pub rigid: bool,
 }
 
 /// A force on a link held through a substep's free motion (see `held.rs` in `kn-constraint`): a loop joint's at a

@@ -242,3 +242,56 @@ fn a_held_loop_force_loads_the_rider_as_it_loads_the_link() {
     assert!(worst < 1e-9, "the riders' sum and the link's transmitted force are {worst} of the largest apart");
     assert_eq!(w.faults(), 0);
 }
+
+/// Scene G's fragments at rest (#84): two of its members (0.25 m steel bars, 80 mm square) welded end to end lie flat
+/// on the ground, and a second such pair lies across them, a composite on a composite. In four seconds both fall
+/// asleep and report no velocity. Solved by the general solver's single relaxing sweep, G's resting fragments ended
+/// each step at 2.6 mm/s and 22 mrad/s while their positions held, and the pile never slept (decisions §31).
+#[test]
+fn welded_pairs_resting_on_each_other_fall_asleep() {
+    let mut w = World::default();
+    ground(&mut w);
+    let bar = Shape::cuboid(DVec3::new(0.25, 0.08, 0.08));
+    let mut bodies = Vec::new();
+    for (k, along) in [(0.0, DVec3::X), (1.0, DVec3::Z)] {
+        let y = 0.04 - 1e-4 + k * (0.08 - 1e-4);
+        let turn = kn_math::DQuat::from_rotation_arc(DVec3::X, along);
+        let at = |s: f64| Pose::new(DVec3::new(0.0, y, 0.0) + along * s, turn);
+        let a = w.add_body(&BodyDesc::dynamic(bar, Material::STEEL, at(-0.125))).unwrap();
+        let b = w.add_body(&BodyDesc::dynamic(bar, Material::STEEL, at(0.125))).unwrap();
+        weld(&mut w, a, b, DVec3::new(0.0, y, 0.0));
+        bodies.extend([a, b]);
+    }
+    for _ in 0..240 {
+        sixtieth(&mut w);
+    }
+    for body in bodies {
+        let (v, spin) = w.velocity(body).unwrap();
+        assert!(w.is_asleep(body), "{body:?} awake at {v} m/s, {spin} rad/s");
+        assert_eq!((v, spin), (DVec3::ZERO, DVec3::ZERO), "{body:?} asleep but moving");
+    }
+}
+
+/// A 0.4 m steel cube resting on the ground with a 0.4 m steel bar (0.1 m square) welded out from its side, the bar's
+/// centre 0.2 m beyond the weld: the weld carries the bar's weight `m g` as shear and its moment `m g · 0.2 m`
+/// (statics). After a second's settling, the weld reads both within 1 %.
+#[test]
+fn a_resting_composites_weld_reads_its_statics() {
+    let mut w = World::default();
+    ground(&mut w);
+    let cube = Shape::cuboid(DVec3::splat(0.4));
+    let base =
+        w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(0.0, 0.2 - 1e-4, 0.0)))).unwrap();
+    let arm = Shape::cuboid(DVec3::new(0.4, 0.1, 0.1));
+    let bar = w.add_body(&BodyDesc::dynamic(arm, Material::STEEL, Pose::at(DVec3::new(0.4, 0.3, 0.0)))).unwrap();
+    let joint = weld(&mut w, base, bar, DVec3::new(0.2, 0.3, 0.0));
+    for _ in 0..60 {
+        sixtieth(&mut w);
+    }
+    let m = Material::STEEL.density.value() * 0.4 * 0.1 * 0.1;
+    let g = w.settings().g().value();
+    let load = w.joint_load(joint).unwrap();
+    let (force, moment) = (load.force.length(), load.moment.length());
+    assert!((force / (m * g) - 1.0).abs() < 0.01, "the weld carries {force} N, the bar weighs {} N", m * g);
+    assert!((moment / (m * g * 0.2) - 1.0).abs() < 0.01, "the weld's moment {moment} N m, statics {}", m * g * 0.2);
+}

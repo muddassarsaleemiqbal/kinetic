@@ -12,13 +12,17 @@ impl World {
     /// Every weld inside an awake composite link, with its load over the last substep of `h`, after the trees'
     /// transmitted forces are found (`read_loads`).
     pub(super) fn welded_loads(&self, h: f64) -> Vec<(usize, JointLoad)> {
+        // The general solver's trees, and the composites the packed solver stepped whole (`kn-constraint`,
+        // `lone_finish`, leaves their links as the general solver does for the readout).
         let general = self.general_mask();
+        let packed = |ti: usize| self.lone.index.get(ti).is_some_and(|&i| i != kn_constraint::STILL);
         self.trees
             .par_iter()
             .zip(&general)
+            .enumerate()
             .with_min_len(super::readout::TREES_A_TASK)
-            .flat_map_iter(|(t, &g)| {
-                let any = g && !t.asleep && t.links.iter().any(|l| !l.riders.is_empty());
+            .flat_map_iter(|(ti, (t, &g))| {
+                let any = (g || packed(ti)) && !t.asleep && t.links.iter().any(|l| !l.riders.is_empty());
                 if any { self.tree_weld_loads(t, h) } else { Vec::new() }
             })
             .collect()

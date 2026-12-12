@@ -103,8 +103,14 @@ impl Scene<'_> {
         }
     }
 
-    /// Sorts the step's touching pairs between the packed solver (lone bodies against lone, still or static ones)
-    /// and the general one, packs the former's constraints, and colours them.
+    /// Sorts the step's touching pairs between the packed solver (lone bodies and composites, each one rigid body,
+    /// against lone, still or static ones) and the general one, packs the former's constraints, and colours them.
+    ///
+    /// A composite (a single free link with riders) is packed whole and marked [`kn_articulation::Tree::rigid`]: where
+    /// the general solver also acts on it (a pair with a general tree, a loop joint, a rope), its rows see it as they
+    /// see a lone body, its response its inverse inertia, its state handed across (`substep.rs`). Its riders' impulses
+    /// start the step at zero, for its welds' readout: the general solver's rows add theirs over the last substep, the
+    /// packed constraints theirs at the step's end (`lone_finish`).
     pub fn plan_lone(&mut self) {
         let mut lone = core::mem::take(&mut *self.lone);
         lone.index.clear();
@@ -121,7 +127,7 @@ impl Scene<'_> {
             .map(|t| {
                 if t.asleep || t.links.is_empty() {
                     Kind::Idle
-                } else if t.is_lone() {
+                } else if t.is_packable() {
                     Kind::Lone
                 } else {
                     Kind::General
@@ -129,6 +135,15 @@ impl Scene<'_> {
             })
             .collect();
         for (ti, kind) in kinds.into_iter().enumerate() {
+            if let Some(t) = self.trees.get_mut(ti) {
+                let composite = t.links.first().is_some_and(|l| !l.riders.is_empty());
+                t.rigid = matches!(kind, Kind::Lone) && composite;
+                if t.rigid {
+                    for r in t.links.iter_mut().flat_map(|l| l.riders.iter_mut()) {
+                        r.impulse = kn_body::Sv::ZERO;
+                    }
+                }
+            }
             match kind {
                 Kind::Idle => {}
                 Kind::Lone => {
@@ -226,8 +241,10 @@ impl Scene<'_> {
                 let Some((a, b, still)) = packed(role(sa, pair.a), role(sb, pair.b)) else { continue };
                 let points = contacts.points_of(pair);
                 let friction = points.first().map_or(0.0, |p| p.friction);
+                let id = |body: usize| u32::try_from(body).unwrap_or(STILL);
+                let bodies = [id(pair.a), id(pair.b)];
                 for ((k, count, n), slot) in runs(points).zip(&mut out) {
-                    *slot = Head { a, b, still, first: pair.start() + k, count, friction, n };
+                    *slot = Head { a, b, bodies, still, first: pair.start() + k, count, friction, n };
                 }
             }
         });

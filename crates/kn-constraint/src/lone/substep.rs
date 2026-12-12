@@ -13,6 +13,7 @@ use crate::Scene;
 use crate::rows::{CONTACT_DAMPING, CONTACT_HERTZ};
 use crate::solve::Soft;
 use crate::view::View;
+use kn_body::Sv;
 
 /// Bodies per task when reading and writing them.
 const BODY_CHUNK: usize = 256;
@@ -171,6 +172,7 @@ impl Scene<'_> {
         let cx = Context {
             g: self.settings.gravity,
             state: &lone.state,
+            bodies: self.bodies,
             mass: &lone.mass,
             lanes: &lone.lanes,
             points: self.contacts.points(),
@@ -259,6 +261,8 @@ impl Scene<'_> {
     ) -> bool {
         let mut speeds = core::mem::take(&mut self.lone.speeds);
         let mut keep = Vec::new();
+        let h = self.substep();
+        let pushed = self.rider_impulses();
         let lone = &self.lone;
         let left = core::sync::atomic::AtomicBool::new(false);
         self.trees
@@ -274,14 +278,37 @@ impl Scene<'_> {
                     return ((None, false), true);
                 };
                 let Some((s, m, _)) = lone.body(i) else { return ((None, false), true) };
+                let motion = m.composite.then(|| m.link_motion((s.v.get(), s.w.get()), h));
                 s.finish(m, t);
+                if let (Some((at, vb, a)), Some(l)) = (motion, t.links.first_mut()) {
+                    // A composite's welds' readout reads its link as the general solver leaves it, and each rider's
+                    // contact impulses over the last substep: the packed constraints' (`rider_impulses`), added to
+                    // what the general solver's rows recorded (the plan zeroed them, `plan_lone`).
+                    (l.dyn_.at, l.dyn_.vb, l.dyn_.a) = (at, vb, a);
+                    let first = pushed.partition_point(|&(tree, ..)| tree < ti);
+                    for &(_, rider, impulse) in pushed.get(first..).unwrap_or(&[]).iter().take_while(|p| p.0 == ti) {
+                        if let Some(r) = l.riders.get_mut(rider) {
+                            r.impulse += impulse;
+                        }
+                    }
+                }
                 if m.frozen() {
                     kn_articulation::sleep(t);
                 }
-                if let Some(l) = t.links.first()
-                    && escaped(l.body, (l.pose, t.root_v, t.root_w))
-                {
-                    left.store(true, core::sync::atomic::Ordering::Relaxed);
+                if let Some(l) = t.links.first() {
+                    // Each body's own bounds: a composite's riders', at their places in the link.
+                    let (v, w) = (t.root_v, t.root_w);
+                    let out = if l.riders.is_empty() {
+                        escaped(l.body, (l.pose, v, w))
+                    } else {
+                        l.riders.iter().any(|r| {
+                            let pose = l.pose.compose(&r.offset);
+                            escaped(r.body, (pose, v + w.cross(pose.position - l.pose.position), w))
+                        })
+                    };
+                    if out {
+                        left.store(true, core::sync::atomic::Ordering::Relaxed);
+                    }
                 }
                 let kept = !m.frozen() && m.force == kn_math::DVec3::ZERO && m.torque == kn_math::DVec3::ZERO;
                 (if speeds_wanted { kn_articulation::speed(t) } else { (None, false) }, kept)
@@ -292,6 +319,55 @@ impl Scene<'_> {
         lone.speeds = speeds;
         lone.kept.clone_from(&lone.trees);
         left.into_inner()
+    }
+
+    /// Each packed composite's riders' contact impulses over the last substep, as `(tree, rider, impulse)` sorted by
+    /// tree: each point's impulse (its constraint's accumulated normal and friction impulses, which the substep's warm
+    /// start began from the last), on the side it acts on, as a spatial impulse about its link's centre of mass at the
+    /// substep's start, as the general solver records a row's on a rider (`substep.rs`, `record_impulses`).
+    fn rider_impulses(&self) -> Vec<(usize, usize, Sv)> {
+        let lone = &self.lone;
+        if !lone.mass.iter().any(|m| m.composite) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for (c, cold) in lone.bundles.iter().zip(&lone.lanes) {
+            let (n, [t1, t2]) = (c.n.lanes(), c.t.map(|t| t.lanes()));
+            for (lane, ((&a, &b), &[body_a, body_b])) in c.a.iter().zip(&c.b).zip(&cold.bodies).enumerate() {
+                let count = c.count.get(lane).and_then(|&k| usize::try_from(k).ok()).unwrap_or(0).min(MAX_POINTS);
+                let world = |v: DVec3| {
+                    let (n, t1, t2) = (n.get(lane), t1.get(lane), t2.get(lane));
+                    n.zip(t1).zip(t2).map_or(DVec3::ZERO, |((n, t1), t2)| *n * v.x + *t1 * v.y + *t2 * v.z)
+                };
+                for (packed, body, sign, b_side) in [(a, body_a, -1.0, false), (b, body_b, 1.0, true)] {
+                    let Some(m) =
+                        usize::try_from(packed).ok().filter(|_| packed != STILL).and_then(|i| lone.mass.get(i))
+                    else {
+                        continue;
+                    };
+                    let (Some(tree), Some(rider)) = (
+                        usize::try_from(packed).ok().and_then(|i| lone.trees.get(i)).copied(),
+                        usize::try_from(body).ok().and_then(|i| self.bodies.get(i)).and_then(|e| e.rider),
+                    ) else {
+                        continue;
+                    };
+                    if !m.composite {
+                        continue;
+                    }
+                    let mut total = Sv::ZERO;
+                    for q in c.points.iter().take(count) {
+                        let lam = q.lambda.map(|w| w.lane(lane));
+                        let j = world(DVec3::new(lam[0], lam[1], lam[2])) * sign;
+                        let arm =
+                            if b_side { q.rb } else { q.ra }.lanes().get(lane).copied().map_or(DVec3::ZERO, world);
+                        total += Sv::new(arm.cross(j), j);
+                    }
+                    out.push((tree, rider.index, total));
+                }
+            }
+        }
+        out.sort_by_key(|&(tree, rider, _)| (tree, rider));
+        out
     }
 
     /// Keeps the constraints' impulses with the contact points for the next step, each point reading its own.

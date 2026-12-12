@@ -18,7 +18,7 @@ use kn_math::DVec3;
 use super::STILL;
 use super::state::{BodyMass, Swing};
 use super::wide::{Frame, LANES, Mask, WSym, WVec, Wide, part};
-use kn_body::Pose;
+use kn_body::{BodyEntry, Pose};
 use kn_contact::ContactPoint;
 
 /// The most points in one constraint; a pair with more gets several (Rapier does the same).
@@ -85,6 +85,8 @@ impl Arm {
 pub(crate) struct Head {
     pub(crate) a: u32,
     pub(crate) b: u32,
+    /// The bodies the contact is on (a composite's rider, or the body that is its link).
+    pub(crate) bodies: [u32; 2],
     pub(crate) still: Pose,
     pub(crate) first: usize,
     pub(crate) count: usize,
@@ -98,6 +100,8 @@ pub(crate) struct Head {
 pub(crate) struct Lanes {
     pub(crate) first: [usize; LANES],
     pub(crate) still: [Pose; LANES],
+    /// Each lane's two bodies ([`Head::bodies`]).
+    pub(crate) bodies: [[u32; 2]; LANES],
 }
 
 /// Contact constraints, one a lane. An unused lane has no bodies and no points.
@@ -158,13 +162,23 @@ impl Bundle {
 
     /// Writes each lane's head (or empties it); the points are filled in by [`Bundle::prepare`].
     pub(crate) fn set_heads(&mut self, lanes: &mut Lanes, heads: [Option<&Head>; LANES]) {
-        let empty = Head { a: STILL, b: STILL, still: Pose::IDENTITY, first: 0, count: 0, friction: 0.0, n: DVec3::Y };
+        let empty = Head {
+            a: STILL,
+            b: STILL,
+            bodies: [STILL; 2],
+            still: Pose::IDENTITY,
+            first: 0,
+            count: 0,
+            friction: 0.0,
+            n: DVec3::Y,
+        };
         let h = heads.map(|h| *h.unwrap_or(&empty));
         self.a = h.map(|h| h.a);
         self.b = h.map(|h| h.b);
         self.count = h.map(|h| u32::try_from(h.count).unwrap_or(0));
         lanes.first = h.map(|h| h.first);
         lanes.still = h.map(|h| h.still);
+        lanes.bodies = h.map(|h| h.bodies);
         self.friction = Wide::new(h.map(|h| h.friction));
         let n = h.map(|h| h.n);
         let t = n.map(tangents);
@@ -185,7 +199,13 @@ impl Bundle {
     /// Sets the bodies' inverse masses and inertias and the points' kept impulses for the step, from the bodies at
     /// its first substep, then the anchors for that substep, then the effective masses. Each value is gathered
     /// lane by lane into an array and made a vector once.
-    pub(crate) fn prepare(&mut self, lanes: &Lanes, mass: &[BodyMass], points: &[ContactPoint], h: f64) {
+    pub(crate) fn prepare(
+        &mut self,
+        lanes: &Lanes,
+        (mass, bodies): (&[BodyMass], &[BodyEntry]),
+        points: &[ContactPoint],
+        h: f64,
+    ) {
         let mut inv_mass = [[0.0; LANES]; 2];
         let mut inv_inertia = [[kn_math::DMat3::ZERO; LANES]; 2];
         let mut kept = [[[0.0; LANES]; 3]; MAX_POINTS];
@@ -212,7 +232,7 @@ impl Bundle {
         for (q, k) in self.points.iter_mut().zip(kept) {
             q.lambda = k.map(Wide::new);
         }
-        self.refresh(lanes, mass, points, h);
+        self.refresh(lanes, (mass, bodies), points, h);
         let (ims, threshold, one) = (self.inv_mass[0] + self.inv_mass[1], Wide::splat(NO_RESPONSE), Wide::splat(1.0));
         let (used, [ka, kb]) = (self.used(), self.inv_inertia);
         for q in self.points.iter_mut().take(used) {
@@ -227,8 +247,15 @@ impl Bundle {
     }
 
     /// Sets each point's anchors, start separation and drifts from the bodies' poses and free motion at the
-    /// substep's start, keeping the masses and the impulses.
-    pub(crate) fn refresh(&mut self, lanes: &Lanes, mass: &[BodyMass], points: &[ContactPoint], h: f64) {
+    /// substep's start, keeping the masses and the impulses. A composite's anchors are on its riders, each point
+    /// given in its own body's frame: they are brought to the link's centre of mass by the rider's pose in it.
+    pub(crate) fn refresh(
+        &mut self,
+        lanes: &Lanes,
+        (mass, bodies): (&[BodyMass], &[BodyEntry]),
+        points: &[ContactPoint],
+        h: f64,
+    ) {
         let mut drifts = [[DVec3::ZERO; LANES]; MAX_POINTS];
         let mut anchors = [[[DVec3::ZERO; LANES]; 2]; MAX_POINTS];
         let mut s0 = [[0.0; LANES]; MAX_POINTS];
@@ -240,8 +267,18 @@ impl Bundle {
             let (pb, mb) = side(b, still, mass);
             let swing = |m: Option<&BodyMass>| m.map_or(Swing::NONE, |m| m.swing(h));
             let (sa, sb) = (swing(ma), swing(mb));
+            let [body_a, body_b] = lanes.bodies.get(lane).copied().unwrap_or([STILL; 2]);
+            // Each side's body's pose: a composite's rider's, in its link at the link's pose.
+            let rider = |link: Pose, m: Option<&BodyMass>, body: u32| match m {
+                Some(m) if m.composite => {
+                    usize::try_from(body).ok().and_then(|i| bodies.get(i)).map_or(link, |e| e.pose_in(link))
+                }
+                _ => link,
+            };
+            let (qa, qb) = (rider(pa, ma, body_a), rider(pb, mb, body_b));
             for ((((r, s), d), p), o) in anchors.iter_mut().zip(&mut s0).zip(&mut drifts).zip(found).zip(&mut rounds) {
-                let (ra, rb) = p.arms(pa.rotation, pb.rotation);
+                let (ra, rb) = p.arms(qa.rotation, qb.rotation);
+                let (ra, rb) = (ra + (qa.position - pa.position), rb + (qb.position - pb.position));
                 let [ras, rbs] = r;
                 if let (Some(x), Some(y), Some(z), Some(e)) =
                     (ras.get_mut(lane), rbs.get_mut(lane), s.get_mut(lane), d.get_mut(lane))

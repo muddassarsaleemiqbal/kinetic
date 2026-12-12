@@ -61,6 +61,8 @@ impl Stage {
 /// What a stage's work reads.
 pub(crate) struct Context<'a> {
     pub(crate) state: &'a [BodyState],
+    /// The world's bodies, for a composite's riders' poses in their links.
+    pub(crate) bodies: &'a [kn_body::BodyEntry],
     pub(crate) mass: &'a [BodyMass],
     pub(crate) lanes: &'a [super::bundle::Lanes],
     pub(crate) points: &'a [kn_contact::ContactPoint],
@@ -151,9 +153,9 @@ impl<'a> Blocks<'a> {
                     }
                     let lanes = cx.lanes.get(at).copied().unwrap_or_default();
                     if first {
-                        c.prepare(&lanes, cx.mass, cx.points, cx.h);
+                        c.prepare(&lanes, (cx.mass, cx.bodies), cx.points, cx.h);
                     } else {
-                        c.refresh(&lanes, cx.mass, cx.points, cx.h);
+                        c.refresh(&lanes, (cx.mass, cx.bodies), cx.points, cx.h);
                     }
                     c.warm_start(cx.state);
                 }

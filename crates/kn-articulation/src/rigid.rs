@@ -101,10 +101,18 @@ pub fn free_motion(body: &Rigid, g: DVec3, h: f64) -> Option<FreeMotion> {
 }
 
 impl Tree {
-    /// Whether the tree is a single free body, not a composite (the packed solver reads a contact's anchors in its
-    /// body's frame, which a rider's is not).
+    /// Whether the tree is one rigid body whose response is its inverse inertia: a single free body, or a composite
+    /// the packed solver steps whole ([`Tree::rigid`]). A composite the general solver steps is not: its riders' loads
+    /// are held through its free motion and read back by its articulated quantities.
     pub fn is_lone(&self) -> bool {
-        self.links.len() == 1 && self.is_free() && self.links.first().is_some_and(|l| l.riders.is_empty())
+        self.links.len() == 1 && self.is_free() && self.links.first().is_some_and(|l| l.riders.is_empty() || self.rigid)
+    }
+
+    /// Whether the tree is a single free link, a lone body or a composite of welded bodies (its riders): one rigid
+    /// body, which the packed solver can take whole (`kn-constraint`, `lone`), its contacts' anchors brought from each
+    /// rider's frame to the link's.
+    pub fn is_packable(&self) -> bool {
+        self.links.len() == 1 && self.is_free()
     }
 
     /// [`Tree::integrate_free`] for a lone body (see [`free_motion`]).

@@ -98,17 +98,34 @@ pub(crate) struct BodyMass {
     /// Its motion could not be integrated (no mass, or turning too fast): it stays where it is and is put to sleep
     /// at the step's end, as the general solver does.
     frozen: AtomicBool,
+    /// Whether it is a composite of welded bodies (its link has riders), whose contacts' anchors are on the riders.
+    pub(crate) composite: bool,
+    /// The velocities at the substep's start, before its free motion: with the end's, the composite's acceleration
+    /// over the substep, which its welds' readout reads.
+    v_start: AtomicVec3,
+    w_start: AtomicVec3,
 }
 
 impl BodyMass {
-    /// A lone tree's, at the step's start. A sleeping tree's body does not move.
+    /// A packed tree's, at the step's start. A sleeping tree's body does not move. A composite's applied loads are its
+    /// link's and its riders', each rider's force through its own centre of mass with its moment (`Rider::torque`),
+    /// taken to the link's centre of mass.
     pub(crate) fn of(t: &Tree) -> Self {
         let l = t.links.first();
+        let (mut force, mut torque) = l.map_or((DVec3::ZERO, DVec3::ZERO), |l| (l.force, l.torque));
+        if let Some(l) = l {
+            for r in &l.riders {
+                let lever = l.pose.compose(&r.offset).position - l.pose.position;
+                force += r.force;
+                torque += r.torque + lever.cross(r.force);
+            }
+        }
         let m = Self {
             mass: l.map_or(0.0, |l| l.mass),
             inertia: l.map_or(DVec3::ZERO, |l| l.inertia),
-            force: l.map_or(DVec3::ZERO, |l| l.force),
-            torque: l.map_or(DVec3::ZERO, |l| l.torque),
+            force,
+            torque,
+            composite: l.is_some_and(|l| !l.riders.is_empty()),
             ..Self::default()
         };
         m.set_start(l.map_or(Pose::IDENTITY, |l| l.pose));
@@ -186,11 +203,25 @@ impl BodyMass {
         (self.dx.get() - self.v_free.get() * h, self.dth.get() - self.w_free.get() * h)
     }
 
+    /// What a composite's welds' readout reads of its link over the last substep of length `h` (`kn-articulation`,
+    /// `Rider::weld_forces`), as the general solver leaves it: the reference point, the substep's start centre of mass;
+    /// the spatial velocity the bias forces are found at, the start's; and the spatial acceleration, `(ω̇, v̇ − ω × v)`
+    /// at that fixed point from the substep's change in the centre's velocity and the turn rate (Featherstone, *Rigid
+    /// Body Dynamics Algorithms*, 2008, section 2.11). `end` are the velocities the substep ended with.
+    pub(crate) fn link_motion(&self, (v_end, w_end): (DVec3, DVec3), h: f64) -> (DVec3, Sv, Sv) {
+        let (v, w) = (self.v_start.get(), self.w_start.get());
+        let rate = if h > 0.0 { 1.0 / h } else { 0.0 };
+        let a = Sv::new((w_end - w) * rate, (v_end - v) * rate - w.cross(v));
+        (self.start_position.get(), Sv::new(w, v), a)
+    }
+
     /// Integrates the free motion over `h` from where the last substep left the body (`state`), and starts the
     /// substep there with the free motion's velocities.
     pub(crate) fn integrate(&self, state: &BodyState, g: DVec3, h: f64) {
         let pose = state.pose(self);
         self.set_start(pose);
+        self.v_start.set(state.v.get());
+        self.w_start.set(state.w.get());
         let body = Rigid {
             rotation: pose.rotation,
             mass: self.mass,
