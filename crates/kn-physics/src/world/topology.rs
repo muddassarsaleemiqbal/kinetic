@@ -263,6 +263,12 @@ impl World {
             j.place = JointPlace::Broken;
             j.lambda = [0.0; 6];
         }
+        // A coupling with a broken term holds nothing (its row is not built), so its kept impulse goes with it: held
+        // on the surviving shafts, it drove them every step (round 13 review, finding 6).
+        for c in self.couplings.iter_mut().filter(|c| c.terms.iter().any(|&(j, _)| j == joint)) {
+            c.lambda = 0.0;
+            c.load = 0.0;
+        }
         if let JointPlace::Tree { tree, link } = place {
             self.split(tree, link);
         }

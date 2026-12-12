@@ -294,3 +294,55 @@ fn a_break_the_cap_defers_still_happens() {
     let later = bars.iter().filter(|&&(_, j)| w.is_broken(j)).count();
     assert_eq!((first, second, later), (crate::world::BREAKS_A_STEP, 9, 9));
 }
+
+/// Two steel rotors (0.1 m across, 0.2 m long) each hinged to its own post about x, geared 1:1 by a coupling, in no
+/// gravity; the first rotor's bearing holds a 5 mm square member (round 13 review, finding 6). Driven at 5 N·m through
+/// the first for a second, then in one step pushed sideways at 20 kN, past the bearing's ultimate: the bearing breaks
+/// with the coupling carrying the drive. Left alone after, the second rotor, frictionless and coupled to nothing that
+/// stands, coasts at the rate it was released at (to 1e-9), and the coupling puts no effort on it. Before the fix the
+/// coupling's last impulse stayed with it and was held on the surviving shaft every step.
+#[test]
+fn a_broken_coupled_joint_drives_nothing() {
+    use crate::{CouplingDesc, Drive};
+    use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters};
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let rotor = |w: &mut World, z: f64, member: Option<Member>| {
+        let at = DVec3::new(0.0, 2.0, z);
+        let post = Shape::cuboid(DVec3::splat(0.1));
+        let post = w.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(at - DVec3::X * 0.2))).unwrap();
+        let shape = Shape::Cylinder { half_length: Meters::new(0.1), radius: Meters::new(0.05) };
+        let body = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(at))).unwrap();
+        let d = super::joint_here(w, JointKind::Hinge { limits: None }, post, body, at - DVec3::X * 0.1, DVec3::X);
+        let d = if let Some(m) = member { d.with_member(m) } else { d };
+        (body, w.add_joint(post, body, &d).unwrap())
+    };
+    let (first, a) = rotor(&mut w, 0.0, Some(thin_member()));
+    let (second, b) = rotor(&mut w, 1.0, None);
+    let gear = w.add_coupling(&CouplingDesc { terms: vec![(a, 1.0), (b, -1.0)] }).unwrap();
+    let drive = |torque: f64| Drive::Torque {
+        torque: NewtonMeters::new(torque),
+        damping: NewtonMeterSecondsPerRadian::new(0.0),
+    };
+    for _ in 0..240 {
+        w.set_joint_drive(a, drive(5.0));
+        w.step();
+    }
+    w.set_joint_drive(a, drive(5.0));
+    w.apply_force(first, DVec3::Y * 20_000.0, w.pose(first).unwrap().position);
+    w.step();
+    assert!(w.is_broken(a), "the bearing held");
+    w.set_joint_drive(a, drive(0.0));
+    w.step();
+    let released = w.velocity(second).unwrap().1.x;
+    for _ in 0..60 {
+        w.step();
+    }
+    let now = w.velocity(second).unwrap().1.x;
+    let effort = match w.coupling_effort(gear, b) {
+        Some(crate::Effort::Torque(t)) => t.value(),
+        other => panic!("{other:?}"),
+    };
+    assert!(released.abs() > 10.0, "the second rotor turns at only {released} rad/s");
+    assert!((now - released).abs() < 1e-9 * released.abs(), "released at {released} rad/s, now {now}");
+    assert!(effort.abs() < 1e-12, "the coupling still puts {effort} N·m on it");
+}
