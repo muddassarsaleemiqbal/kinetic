@@ -342,6 +342,61 @@ fn looped_rig(gap: Option<f64>) -> (World, crate::JointId) {
     (w, ja)
 }
 
+/// The round 21 review, finding 6: [`looped_rig`]'s carriages with no coupling, P struck along x at 60 m/s by a free
+/// 1,000 kg block (a contact: P's own free motion shows nothing coming). The ball carries A with P, more than 0.11 m in
+/// the first 240 Hz step; with A's stop 0.11 m ahead, outside the stop rows' 0.1 m margin, A stays at or inside it at
+/// every step.
+#[test]
+fn a_strike_does_not_carry_a_joint_past_its_stop_through_a_loop() {
+    let rig = |gap: Option<f64>| {
+        let mut w = World::new(Settings { gravity: DVec3::ZERO, substeps: 1, ..Settings::default() });
+        let y = 2.0;
+        let post = |w: &mut World, z: f64| {
+            let shape = Shape::cuboid(DVec3::splat(0.1));
+            w.add_body(&BodyDesc::fixed(shape, Material::STEEL, Pose::at(DVec3::new(0.0, y, z)))).unwrap()
+        };
+        let (pp, pa) = (post(&mut w, 0.0), post(&mut w, 1.0));
+        let slick = Material { friction: 0.0, ..Material::STEEL };
+        let cart = |w: &mut World, z: f64| {
+            let shape = Shape::cuboid(DVec3::splat(0.1));
+            let mass = 1.0 / 0.001;
+            let m = Material { density: kn_units::KilogramsPerCubicMeter::new(mass), ..slick };
+            w.add_body(&BodyDesc::dynamic(shape, m, Pose::at(DVec3::new(0.0, y, z)))).unwrap()
+        };
+        let (p, a) = (cart(&mut w, 0.25), cart(&mut w, 0.75));
+        for b in [pp, pa, p, a] {
+            w.set_group(b, 1);
+        }
+        let slide = |w: &mut World, post, cart, z: f64, limits: Option<[Meters; 2]>| {
+            let desc = super::joint_here(w, JointKind::Slider { limits }, post, cart, DVec3::new(0.0, y, z), DVec3::X);
+            w.add_joint(post, cart, &desc).unwrap()
+        };
+        slide(&mut w, pp, p, 0.125, None);
+        let ja = slide(&mut w, pa, a, 0.875, gap.map(|g| [Meters::new(-1.0), Meters::new(g)]));
+        let ball = super::joint_here(&w, JointKind::Ball, p, a, DVec3::new(0.0, y, 0.5), DVec3::X);
+        w.add_joint(p, a, &ball).unwrap();
+        let side = 0.5;
+        let heavy = Material { density: kn_units::KilogramsPerCubicMeter::new(1000.0 / (side * side * side)), ..slick };
+        let mut d = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(side)), heavy, Pose::at(DVec3::new(-0.3 - 1e-4, y, 0.25)));
+        d.velocity = DVec3::X * 60.0;
+        let block = w.add_body(&d).unwrap();
+        w.ignore_contacts(block, a);
+        w.ignore_contacts(block, pp);
+        w.ignore_contacts(block, pa);
+        (w, ja)
+    };
+    let (mut free, ja) = rig(None);
+    free.step();
+    let reach = sliding(&free, ja).0;
+    assert!(reach > 0.11, "the rig: with no stop A went only {reach} m in its first step");
+    let (mut w, ja) = rig(Some(0.11));
+    for n in 0..4 {
+        w.step();
+        let (x, _) = sliding(&w, ja);
+        assert!(x <= 0.11 + 1e-6, "step {n}: A at {x} m, past its stop at 0.11 m");
+    }
+}
+
 /// The round 20 review, finding 6: the coupling carries A through the loop ball, 0.28 m in a 240 Hz step with no
 /// stop (the rig is checked to); with its stop 0.12 m ahead, outside the stop rows' 0.1 m margin, A stays at or inside
 /// it at every step.
