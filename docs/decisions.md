@@ -4646,6 +4646,66 @@ form) with the symmetric off-diagonals of the original `[C_T, C_L, C_M]` form, s
 `L_nl⁻¹ = V L(χ)⁻¹` with its closed-form inverse. Sources: Gaonkar & Peters 1986 (eqs. 9a–9b, p. 189), Chen 1989/1990
 (eq. 13b), from the research note's check of both.
 
+### Scene A's fault at 4.3 s (the parent's priority, the asweep spike's finding)
+
+The gate's 120 frames (2 s) ended before it. **Reproduced** (`examples/watch.rs`, every step's faults, widest loop gap,
+kinetic energy and fastest body): clean to step 960, when A's valves start, then within 80 steps a kinetic energy of
+4.9e8 J, a loop 5.25 m open and two faults every step (2,730 by step 2,400). **Traced** to the front axle line's
+steering: its cylinder (60 mm stroke) extends at 0.18 m/s from 4 s and meets its upper stop at step 1,028. The
+network's drive line on it that step had **no damping** (270 kN·s/m the step before) and an effort of 27–33 kN: the
+cylinder element clamped its chambers' volumes at the stroke's ends (`volumes`), so once the step's travel would end
+past the stroke the volumes stopped following the rod, and `∂F/∂v` fell to zero. The light rod and lever, no longer
+made heavy by the implicit damping (`h c` was 1,125 kg), took the 27 kN alone: 43 m/s at the end of the free motion,
+the rod moved from there back by `h Δv` (0.18 m) to 30 mm past its lower stop, the loop pin 83 mm open, and the
+projection put the linkage on its other assembly (the lever from −0.30 to +0.35 rad); the tie rods' pins opened and a
+tie rod spun up to 3.9e8 rad/s before the trees went non-finite and were slept, a fault at every step.
+
+**Fix (eeecfe5):** the chambers' volumes stay linear in the travel past the stroke's ends (the joint's stops hold the
+rod there; a travel a little past stands for them), floored at 1 % of the dead volume. **Tests first:** a cylinder
+meeting its end keeps its drive line's damping within 10 % of the step before's (16 kN·s/m fell to 0); scene A worked
+10 s with no fault and every loop shut within 1 mm (3.3 s in the test run, so in CI; `World::worst_loop_gap` and
+`World::joint_bodies` are new). Three counterbalance cases of #63 no longer fold (their folds came from the clamp; the
+tandem centre's shut lines still take the short steps). A, A-monster, I and E then ran 2,400 steps with no fault, one
+substep a step throughout (A's loops within 0.37 mm, A-monster's 0.21 mm): the spike's "tree 0 then turns fast and
+splits every step" does not occur, and its `adopt.patch` (0.12 ms, its summed projection not bit-exact) is not part of
+the fix: not adopted.
+
+**The gate (63ced7f):** `stress` now runs 600 frames by default (at most 180 s) and its determinism check up to 2,400
+steps; every run reports its widest loop gap, and a run with any fault (a tree not integrated, a failed or unconverged
+network solve) misses its budget.
+
+**A second failure the 600 frames found (#98, not fixed).** The B fleet and F fault from step ≈1,370 (1,411 and 1,039
+faults over 600 frames). One of the fleet's machines steers at about 1 m/s and slams its steering cylinder into the
+stop at full lock; over the next two steps the block's impulses on the stop and on the rod's loop pin swing by
+thousands of N·s between passes, then the reduced solve leaves the violated stop at zero while the held impulses drive
+the light rod's free motion to 106 m/s at the pin, and the linkage flips. A near-redundant stop and loop pin; the
+trace and the plan are in #98.
+
+**Quiet 600-frame remeasure** (every run started under a 1-minute load of 3, 2.78–2.99; one process a scene):
+
+| Scene | Budget | Round 21's binary (faults) | Round 22 with the fix | Faults | Widest loop gap |
+| --- | --- | --- | --- | --- | --- |
+| A (frame) | 2 ms (4) | 4.68, 4.56 (faults from 4.3 s; worst 133 ms) | **4.62, 4.26** (worst 11.4–11.6) | 0 | 0.37 mm |
+| A-monster | 5 (10) | 27.6, 26.2 (worst 559 ms) | **15.7, 16.4** (worst 24–25) | 0 | 0.21 mm |
+| B fleet | 6 (9) | | 504.8 (worst 24.5 s) | **1,529** (#98) | 3.4 km |
+| B pickups | 6 (9) | | 201.5 | 0 | — |
+| C (network step) | 0.5 | | **0.349** | 0 | — |
+| D (network step) | 1 | | **0.074** | 0 | — |
+| E (network step) | 0.3 | | **0.276** | 0 | — |
+| F | 8 (12) | | 525 (worst 28 s) | **1,206** (#98) | 48 km |
+| G | 6, none over 33 | | **15.3** (worst 40.7) | 0 | — |
+| H (step) | 4 (8) | | **0.43** (worst 11.8) | 0 | — |
+| I | 8 (16.7) | | **20.8** (worst 50.7) | 0 | — |
+
+Every run's 2,400-step hash (fewer where a thread could not run them within the cap: fleet 142, F 137, pickups 357) the
+same on one thread and ten. Over 600 frames A's average sits a little higher than over 120 (the working machine's
+later seconds), and H's far lower (its pile asleep for most of the run).
+
+**Budget evidence for A (the parent decides).** The asweep spike: A's floor with perfect parallelism and free hand-overs
+is about 1.95 ms a frame (Gauss–Seidel passes 0.77, tree 708's 78-link chain 0.6, the largest block's matrix 0.18,
+small serial pieces 0.4); about 20 hand-overs a step at 5–20 µs add 0.4–1.6 ms, so 2.4–3.5 ms on this Mac. Measured
+quietly over 600 frames with no fault: 4.26–4.62 ms.
+
 ### The soil spike's core defects (parent's addition to the round; `spikes/soil/RESULTS.md`)
 
 1. **`kn-couple`'s gauge: fixed (d6d5e56).** A drive line `F − c q̇` is backward Euler on the damping: through the
@@ -4732,13 +4792,14 @@ spike measured 3.89 against 4.26 beside other builds): **not adopted**.
 
 ### Issues
 
-Filed #95 (a heavier sleeper on an awake support stops loading it), #96 (the ladder's creep) and #97 (a rope's
-spring and positions a projection moved). Commented #91, #94.
+Filed #95 (a heavier sleeper on an awake support stops loading it), #96 (the ladder's creep), #97 (a rope's
+spring and positions a projection moved) and #98 (the fleet's steering at full lock). Commented #91, #94.
 
 ### Next levers, by size
 
-1. **The general DC radial compiler** (I, C): about 2.8 ms off I's frame by C's spike.
-2. **#91's variational substep.**
-3. **A's serial floor** (the achain spike: about 2.2 ms with perfect parallelism; the `asweep` spike's coloured
+1. **#98**: the fleet and F fault at 5.7 s; no fleet or F budget can be read until it is fixed.
+2. **The general DC radial compiler** (I, C): about 2.8 ms off I's frame by C's spike.
+3. **#91's variational substep.**
+4. **A's serial floor** (the achain spike: about 2.2 ms with perfect parallelism; the `asweep` spike's coloured
    deterministic sweeps are its next lever) and A-monster's remaining physics.
-4. **#95** (heavier sleepers on awake supports) and **#96** (the ladder's creep), each a correctness fix first.
+5. **#95** (heavier sleepers on awake supports), **#96** (the ladder's creep) and **#97**, each a correctness fix first.
