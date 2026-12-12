@@ -20,6 +20,7 @@ mod rest;
 mod rolling;
 mod ropes;
 mod settle;
+mod slender;
 mod spin;
 mod split;
 mod stops;

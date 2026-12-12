@@ -65,9 +65,15 @@ impl Tree {
     /// Runs the three passes for one substep with gravity `g` and step `h`, storing every link's articulated
     /// quantities and accelerations. Returns `false` if the tree's inertia was singular (it is then left still).
     pub fn articulated_body(&mut self, statics: &[Pose], g: DVec3, h: f64) -> bool {
+        self.articulated_body_with(statics, g, h, BALL_CONDITION)
+    }
+
+    /// [`Tree::articulated_body`], each ball's conditioning floor `condition` of its subtree's mean inertia (zero: its
+    /// own armature alone, for a solve refined to convergence, `momentum.rs`).
+    pub(crate) fn articulated_body_with(&mut self, statics: &[Pose], g: DVec3, h: f64, condition: f64) -> bool {
         self.root_sv = Sv::new(self.root_w, self.root_v);
         self.outward_velocities(statics, g, h);
-        self.inward_inertias();
+        self.inward_inertias(condition);
         self.outward_accelerations()
     }
 
@@ -139,11 +145,22 @@ impl Tree {
     }
 
     /// Pass 2: articulated inertias and bias forces, leaves to root.
-    fn inward_inertias(&mut self) {
+    fn inward_inertias(&mut self, condition: f64) {
         for i in (0..self.links.len()).rev() {
             let Some(link) = self.links.get_mut(i) else { continue };
             let (parent, at) = (link.parent, link.dyn_.at);
             let dy = &mut link.dyn_;
+            let ball = dy.n == 3;
+            let anchor = ball_anchor(&dy.s);
+            if ball {
+                // The floor that bounds a ball's inertia's conditioning (`BALL_CONDITION`), as inertia of the link's
+                // own about its anchor: a rotational inertia with no mass, the same about every point. As an armature
+                // on the joint's rate instead, it coupled the link's spin to its parent's: `q̈ = −(I + k)⁻¹ I α`, so
+                // a slender rod under a heavy load on balls took 13/14 of its carrier's change of spin about its own
+                // axis, which a ball carries no moment about (the round 20 review, finding 4).
+                let aa = dy.ia.shift(-anchor).aa;
+                dy.ia.aa += DMat3::IDENTITY * (condition * (aa.x_axis.x + aa.y_axis.y + aa.z_axis.z) / 3.0);
+            }
             let ia_now = dy.ia;
             for (u, s) in dy.u.iter_mut().zip(&dy.s) {
                 *u = ia_now.mul_motion(*s);
@@ -155,16 +172,8 @@ impl Tree {
                     d = set_el(d, row, col, s.dot(*u) + arm);
                 }
             }
-            let ball = dy.n == 3;
-            let anchor = ball_anchor(&dy.s);
             let about_anchor = ia_now.shift(-anchor);
-            // A ball's armature: its own, plus the floor that bounds its inertia's conditioning (`BALL_CONDITION`).
-            let aa = about_anchor.aa;
-            let armature = if ball {
-                dy.armature + BALL_CONDITION * (aa.x_axis.x + aa.y_axis.y + aa.z_axis.z) / 3.0
-            } else {
-                dy.armature
-            };
+            let (aa, armature) = (about_anchor.aa, dy.armature);
             if ball {
                 // The same D, from the inertia about the anchor (where S = (I, 0)): better conditioned.
                 d = aa + DMat3::IDENTITY * armature;
@@ -271,13 +280,15 @@ fn ball_projected(about_anchor: &Si, dinv: &DMat3, armature: f64) -> Si {
     Si { aa: sym(a * *dinv * armature), al: *dinv * b * armature, ll: sym(ll) }
 }
 
-/// The least armature a ball joint carries, as a fraction of its subtree's mean inertia about its anchor. A thin
+/// The least inertia a ball-jointed link carries about its anchor beyond its articulated inertia, as a fraction of
+/// that inertia's mean (added to the link, not to the joint's rate: `inward_inertias`). A thin
 /// link holding a heavy load on a ball at its end turns about its own axis on its own inertia alone: a 1 g link
 /// under 100 t has 4.5e-7 kg·m² about its axis against 7e3 across it, and rounding in the load's terms spun it up
 /// until its motion was no longer finite (core stress gate, the fuzzer; `kn-physics` test
-/// `a_light_chain_holds_a_heavy_load`, still open: see its issue). A floor of 1e-8 bounds the condition to 1e8, eight orders above double
-/// precision's rounding; it adds inertia only to such a spin, which carries no load (a joint's armature,
-/// Featherstone, *Rigid Body Dynamics Algorithms*, 2008, section 9.6).
+/// `a_light_chain_holds_a_heavy_load`, still open: see its issue). A floor of 1e-8 bounds the condition to 1e8, eight
+/// orders above double precision's rounding; it adds inertia only to the link's own turning about its anchor, which a
+/// ball carries no moment about, so no load (as a rotor's armature adds to a joint's, Featherstone, *Rigid Body
+/// Dynamics Algorithms*, 2008, section 9.6, but in the world's frame, not the joint's).
 const BALL_CONDITION: f64 = 1e-8;
 
 /// A matrix with element (row, col) set.

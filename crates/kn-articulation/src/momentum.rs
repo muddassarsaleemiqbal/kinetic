@@ -11,8 +11,8 @@
 //! each link's angular momentum, not its angular velocity, is carried through its turn. It is not a bound on the
 //! kinetic energy: `M` is the new configuration's and `p` is changed by the two terms below, so `½ pᵀ M⁻¹ p` may
 //! pass the energy before the move (the energy tests of chains and rolling axles watch it). It is solved by iterative
-//! refinement from the rates as they stand (`Tree::move_to`), so a ball's conditioning armature drags no joint the
-//! momenta do not move.
+//! refinement from the rates as they stand, to convergence, without the balls' conditioning armature (`Tree::move_to`),
+//! so no joint the momenta do not move is dragged.
 //!
 //! **A free tree's momentum about its centre of mass is not kept exactly** (issue #91, open). Each link's momentum is
 //! held about its own centre, which moves on by `h Δv`, so the total about the tree's centre changes by
@@ -50,7 +50,7 @@ use kn_math::DVec3;
 
 use super::response::Source;
 use super::tree::world_inertia;
-use super::{Link, Tree};
+use super::{Link, Parent, Tree};
 
 impl Tree {
     /// Sets the rates and the free root's velocity to keep the links' momenta, read from their velocities as the
@@ -76,7 +76,7 @@ impl Tree {
         // The articulated inertias of the new configuration, bare: with no step the joints' springs, dampers and
         // drives add no implicit armature (`h c + h² k`), which would take their damping out of the motion again
         // (its bias terms are not used). Its pass also reads the links' velocities there at the rates as they stand.
-        if !self.articulated_body(statics, g, 0.0) {
+        if !self.articulated_body_with(statics, g, 0.0, 0.0) {
             return;
         }
         self.move_to(&momenta);
@@ -92,23 +92,50 @@ impl Tree {
         if self.is_lone() || self.links.is_empty() {
             return;
         }
-        if self.articulated_body(statics, DVec3::ZERO, 0.0) {
+        if self.articulated_body_with(statics, DVec3::ZERO, 0.0, 0.0) {
             self.move_to(p);
         }
     }
 
     /// Solves `M q̇ = Jᵀ p` in the configuration whose articulated inertias were just found, by iterative refinement
-    /// from the rates as they stand: `q̇ += (M + A)⁻¹ Jᵀ (p − I v)`, [`REFINE`] times after the first, each with the
-    /// links' velocities `v` at the rates so far (Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed.,
-    /// 2002, chapter 12). The articulated solve carries a ball's conditioning armature `A` (`dynamics.rs`), which
-    /// bounds its rounding; a single solve, `(M + A)⁻¹ Jᵀ p`, was off by `A` against `M`: a rotor on a ball at its own
-    /// centre was dragged along by its carrier's whole spin through the armature's 1e-8 of its inertia, 1e-7 rad/s a
-    /// substep under a pair turning at 10 rad/s (the round 19 review, finding 2, once the rigid turn had gone), and a
-    /// thin rod's armature is 1e-5 of its inertia about its own axis. Each refinement takes what is left by that ratio.
+    /// from the rates as they stand: `q̇ += M⁻¹ Jᵀ (p − I v)`, each with the links' velocities `v` at the rates so far
+    /// (Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed., 2002, chapter 12), until what is left no
+    /// longer halves (Moler, "Iterative refinement in floating point", *J. ACM* 14(2), 1967), at most [`REFINE`]
+    /// solves. A solve whose answer leaves more than the one before is undone.
+    ///
+    /// The articulated pass here carries no ball conditioning floor (`dynamics.rs`, `BALL_CONDITION`): with it the
+    /// iteration's error matrix is `(M + A)⁻¹ A`, its eigenvalues `μ / (1 + μ)` for `A x = μ M x`, and a slender link
+    /// under a heavy load on balls has `μ` of 0.5 to 14 about its own axis (a rope's segment under a 10 t hook, a
+    /// 5 mm rod under a tonne), so three solves left 4 % to 81 % of each change of its carrier's spin in its own (the
+    /// round 20 review, finding 4). Without it each solve's error is its rounding, `κ ε` for the ball's inertia's
+    /// condition `κ`: a 5 mm rod under a tonne has `κ ≈ 2e9`, a solve leaving 1e-7 of what was left.
     fn move_to(&mut self, p: &[Sv]) {
-        for _ in 0..=REFINE {
-            let lack: Vec<Source> =
-                self.links.iter().zip(p).enumerate().map(|(i, (l, &m))| Source::Link(i, m - l.momentum())).collect();
+        let mut last = f64::INFINITY;
+        let mut kept: (Vec<DVec3>, Sv) = (Vec::new(), Sv::ZERO);
+        for solve in 0..=REFINE {
+            let lack: Vec<Sv> = self.links.iter().zip(p).map(|(l, &m)| m - l.momentum()).collect();
+            let left = self.generalized(&lack);
+            if solve > 0 && left > last {
+                // The last solve made it worse: its rounding passed what it corrected. Back to before it.
+                for (l, &qd) in self.links.iter_mut().zip(&kept.0) {
+                    l.qd = qd;
+                }
+                if self.is_free() {
+                    self.root_sv = kept.1;
+                    self.root_w = kept.1.ang;
+                    self.root_v = kept.1.lin;
+                }
+                self.refresh_velocities();
+                return;
+            }
+            if left == 0.0 || left > 0.5 * last {
+                return;
+            }
+            last = left;
+            kept.0.clear();
+            kept.0.extend(self.links.iter().map(|l| l.qd));
+            kept.1 = self.root_sv;
+            let lack: Vec<Source> = lack.into_iter().enumerate().map(|(i, m)| Source::Link(i, m)).collect();
             let d_root = self.propagate(&lack);
             if self.is_free() {
                 self.root_sv += d_root;
@@ -123,8 +150,39 @@ impl Tree {
     }
 }
 
-/// Refinements of the momenta's solve after its first (`Tree::move_to`): three solves take a thin rod's 1e-5 to 1e-15.
-const REFINE: usize = 2;
+impl Tree {
+    /// The largest component of `Jᵀ f`, the generalized impulse the links' impulses `f` (each about its link's centre
+    /// of mass) put on the joints and the free root: what a solve of the momenta has left to move. A link's momentum
+    /// the joints do not allow (across a hinge's axis) is no part of it.
+    fn generalized(&self, f: &[Sv]) -> f64 {
+        let mut sum: Vec<Sv> = f.to_vec();
+        let mut most: f64 = 0.0;
+        for i in (0..self.links.len()).rev() {
+            let (Some(l), Some(&fi)) = (self.links.get(i), sum.get(i)) else { continue };
+            let dy = &l.dyn_;
+            match l.parent {
+                Parent::Free => most = most.max(fi.ang.length()).max(fi.lin.length()),
+                Parent::World(_) | Parent::Link(_) => {
+                    let u = super::dynamics::ut(&dy.s, fi);
+                    for k in [u.x, u.y, u.z].iter().take(dy.n) {
+                        most = most.max(k.abs());
+                    }
+                }
+            }
+            if let Parent::Link(p) = l.parent
+                && let Some(at) = self.links.get(p).map(|pl| pl.dyn_.at)
+                && let Some(slot) = sum.get_mut(p)
+            {
+                *slot += fi.shift_force(dy.at - at);
+            }
+        }
+        most
+    }
+}
+
+/// The most solves of the momenta's refinement after its first (`Tree::move_to`); it stops sooner once what is left no
+/// longer halves, two or three in all for a tree of any conditioning the engine allows.
+const REFINE: usize = 7;
 
 impl Link {
     /// Its momentum about its centre of mass, as it moves now, in world axes: `(I ω, m v)`.
