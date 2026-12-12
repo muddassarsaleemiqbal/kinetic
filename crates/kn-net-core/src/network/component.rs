@@ -7,6 +7,8 @@
 //! that has converged stops iterating while another (a switch just thrown, a fuse just blown) goes on, and the parts
 //! are solved side by side, each the same whichever thread runs it.
 
+mod fixed;
+
 use super::Report;
 use crate::Scalar;
 use crate::element::{Ctx, Domain, Element, Limit};
@@ -488,6 +490,10 @@ impl<S: Scalar> Component<S> {
         for (((&g, t), (last, trial)), slots) in parts {
             let Some(e) = around.all.get(g).filter(|e| e.nonlinear()) else { continue };
             let n = t.len();
+            let from = fixed::From { ctx: around.ctx, x: &self.x, terms: t, slots, last };
+            let into = &mut fixed::Into { lu, diag: &mut w.diag, sums: &mut w.sums, b, limited: &mut self.limited };
+            // The common sizes are stamped on the stack, with the same arithmetic (`fixed.rs`).
+            let false = fixed::stamp_any(e.as_ref(), &from, trial, into) else { continue };
             w.v.clear();
             w.v.extend(t.iter().map(|&k| self.x.get(k).copied().unwrap_or(S::ZERO)));
             // A junction that limits its step is stamped where it limited to, and its flows at `x` itself are
