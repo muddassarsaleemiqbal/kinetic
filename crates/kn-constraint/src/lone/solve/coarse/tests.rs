@@ -150,3 +150,58 @@ fn the_coarse_step_reads_a_nearly_singular_curvature_from_its_impulse() {
     let pushes: Vec<f64> = points.iter().take(2).map(|q| q.lambda[0].lane(0)).collect();
     assert!(after <= before * (1.0 + 1e-9), "energy {before} J became {after} J (impulses {pushes:?})");
 }
+
+/// The round 17 review, risk 6: the warp step's curvature is read from the impulse its direction sums to, as the coarse
+/// step's is, not from `dᵀ K d` over `K`'s entries. A free body of unit mass and inertia on a fixed plane at four
+/// points, two pairs 21 nm apart, its side's arms turned 1e-3 rad about the normal from the plane's (a kept manifold
+/// after a twist), so the warp's direction, orthogonal to the plane side's modes, is not free on the body's: its true
+/// curvature is small and not zero. Loaded 10 N s each, moving at 1e-8 m/s, one of each pair a micron off the plane
+/// and its twin on it (targets no mode can fit). The warp does no positive work on the body: `½ ΔPᵀ M⁻¹ ΔP + Δλ · r
+/// ≤ 0`, `r` the rows' velocities before it. It holds: the warp moves each gap point's 10 N s to its twin and stops
+/// there, its line bounded by the first load to reach zero, whatever the curvature reads (−4.8e-3 J).
+#[test]
+fn the_warp_step_never_raises_the_energy_on_nearly_coincident_points() {
+    let inv_inertia = [WSym::ZERO, WSym::new([kn_math::DMat3::IDENTITY; LANES])];
+    let plane = [
+        DVec3::new(0.0, 1.0, 0.0),
+        DVec3::new(0.0, 1.000_000_021, 0.0),
+        DVec3::new(0.0, -1.0, 0.7),
+        DVec3::new(0.0, -1.000_000_021, 0.7),
+    ];
+    let twist = kn_math::DQuat::from_rotation_x(1e-3);
+    let mut points = [Point::default(); MAX_POINTS];
+    for (q, &r) in points.iter_mut().zip(&plane) {
+        q.ra = WVec::new([r; LANES]);
+        q.rb = WVec::new([twist * r; LANES]);
+        q.lambda[0] = Wide::splat(10.0);
+    }
+    let (v, w) = (DVec3::new(1e-8, 0.0, 0.0), DVec3::new(0.0, 3e-9, 1e-8));
+    let ims = Wide::splat(1.0);
+    let mut e = Ends { u: WVec::new([v; LANES]), wa: WVec::ZERO, wb: WVec::new([w; LANES]), ims };
+    let normals: [Row; MAX_POINTS] = core::array::from_fn(|i| Row::new(&points[i], AXES[0], &inv_inertia));
+    for (q, r) in points.iter_mut().zip(&normals).take(plane.len()) {
+        q.mass[0] = Wide::splat(1.0).over(ims + r.b.dot(&r.ib));
+    }
+    let on = Mask::from_flags([true; LANES]);
+    let has: [Mask; MAX_POINTS] = core::array::from_fn(|i| if i < 4 { on } else { Mask::default() });
+    // The twins' targets differ: one of each pair a micron off the plane, the other on it, which no mode can fit.
+    let mut separations = [Wide::ZERO; MAX_POINTS];
+    separations[0] = Wide::splat(1e-6);
+    separations[3] = Wide::splat(1e-6);
+    let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
+    let coarse = Coarse::new((&points, &normals), &has, plane.len(), (ims, one, zero));
+    let soft = Soft::new(30.0, 10.0, 1.0 / 240.0);
+    let r: Vec<f64> = normals
+        .iter()
+        .zip(&separations)
+        .take(4)
+        .map(|(n, &s)| (e.row_velocity(n) + super::super::speculative(s, 1.0 / 240.0, false, soft).0).lane(0))
+        .collect();
+    let before: Vec<f64> = points.iter().take(4).map(|q| q.lambda[0].lane(0)).collect();
+    coarse.warp(&mut e, (&mut points, &normals), &separations, plane.len(), (1.0 / 240.0, soft));
+    let after: Vec<f64> = points.iter().take(4).map(|q| q.lambda[0].lane(0)).collect();
+    let (dv, dw) = (e.u.lanes()[0] - v, e.wb.lanes()[0] - w);
+    let work = 0.5 * (dv.length_squared() + dw.length_squared())
+        + after.iter().zip(&before).zip(&r).map(|((a, b), r)| (a - b) * r).sum::<f64>();
+    assert!(work <= 1e-30, "the warp did {work:e} J of work (impulses {before:?} -> {after:?})");
+}
