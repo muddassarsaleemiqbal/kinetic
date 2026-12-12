@@ -102,6 +102,8 @@ pub struct LinkDynamics {
     pub pa: Sv,
     /// The bias force from pass 1, before the children's are added (for the readout).
     pub pa1: Sv,
+    /// The link's spatial velocity that bias force was found at (for a composite's riders' readout).
+    pub vb: Sv,
     /// `U = Iᴬ S`.
     pub u: [Sv; 3],
     /// `D⁻¹ = (Sᵀ U)⁻¹`, with the armature added.
@@ -162,6 +164,7 @@ impl Default for LinkDynamics {
             ia: Si::ZERO,
             pa: Sv::ZERO,
             pa1: Sv::ZERO,
+            vb: Sv::ZERO,
             u: [Sv::ZERO; 3],
             dinv: DMat3::IDENTITY,
             tau: DVec3::ZERO,

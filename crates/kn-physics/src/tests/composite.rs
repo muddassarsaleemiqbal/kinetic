@@ -6,6 +6,7 @@ use kn_math::DVec3;
 use kn_units::Meters;
 
 use super::{ground, joint_here, sixtieth};
+
 use crate::{BodyDesc, BodyId, JointId, JointKind, JointLoad, Material, Member, Pose, Section, Settings, Shape, World};
 
 /// A weld member 40 mm square, steel.
@@ -73,7 +74,8 @@ fn load_error(a: &[JointLoad], b: &[JointLoad]) -> (f64, f64) {
     (worst(|x, y| (x.force - y.force).length()) / fmax, worst(|x, y| (x.moment - y.moment).length()) / mmax)
 }
 
-/// Released level, the welded arm swings down on its hinge for half a second, its tip falling over a metre. With
+/// Released level and pushed across its side bar's end each step, the welded arm swings down on its hinge for half a
+/// second, its tip falling over a metre. With
 /// composites and without, every body stands within 1e-12 m and 1e-12 rad of the other run's, and every weld's
 /// force and moment agree within 1e-12 of the largest (measured: 5e-15 and 7e-15, rounding). The two runs solve the
 /// same equations of motion (a weld adds no degree of freedom), and the welds' loads are the same tree statics read
@@ -84,9 +86,16 @@ fn a_composite_moves_and_loads_its_welds_as_its_links_do() {
     let (mut b, _, _) = arm(false);
     let start = a.pose(*bodies.last().unwrap()).unwrap().position;
     let (mut worst_pose, mut worst_load) = (0.0_f64, (0.0_f64, 0.0_f64));
-    for _ in 0..30 {
-        sixtieth(&mut a);
-        sixtieth(&mut b);
+    // Each step a push across the side bar's far end, a rider's own applied force.
+    let side = bodies[2];
+    let pushed = |w: &mut World| {
+        let at = w.pose(side).unwrap().transform_point(DVec3::X * 0.25);
+        w.apply_force(side, DVec3::new(0.0, 300.0, -200.0), at);
+        w.step();
+    };
+    for _ in 0..120 {
+        pushed(&mut a);
+        pushed(&mut b);
         for &body in &bodies {
             let (pa, pb) = (a.pose(body).unwrap(), b.pose(body).unwrap());
             let turn = kn_math::rotation_vector(pa.rotation.inverse() * pb.rotation).length();

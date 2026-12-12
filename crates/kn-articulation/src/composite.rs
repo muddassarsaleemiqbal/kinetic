@@ -33,7 +33,11 @@ pub struct Rider {
     pub weld: Option<(usize, usize)>,
     /// The force applied to it this step (world, through its centre of mass).
     pub force: DVec3,
-    /// The moment applied to it this step (world).
+    /// The moment applied to it this step (world), about its own centre of mass. A rider's applied force acts through
+    /// its own centre of mass with this moment, held through the free motion at that point of the link (`held.rs` in
+    /// `kn-constraint`), as it would on the body alone: the link's own force and moment leave it out. Taken through
+    /// the link's centre instead, the moment's lever turned with the link through the step, and a pushed arm stood
+    /// 4.6e-5 m from its links' run in half a second.
     pub torque: DVec3,
     /// The rows' impulses on it over the last substep, a spatial force about the link's reference point.
     pub impulse: Sv,
@@ -58,7 +62,10 @@ impl Tree {
         if l.riders.is_empty() || h <= 0.0 {
             return Vec::new();
         }
-        let (at, a, v) = (l.dyn_.at, l.dyn_.a, l.v);
+        // The velocity the composite's own bias forces were found at: its riders' must sum to them, or each weld's
+        // load would carry part of the difference (a free body spinning at 200 rad/s read its welds 20 % apart by
+        // which rider was the first).
+        let (at, a, v) = (l.dyn_.at, l.dyn_.a, l.dyn_.vb);
         // Each rider's own balance: what its acceleration needs, less what acts on it directly.
         let mut w: Vec<Sv> = l
             .riders

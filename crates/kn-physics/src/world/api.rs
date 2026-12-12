@@ -260,15 +260,19 @@ impl World {
             && let Some(t) = self.trees.get_mut(tree)
             && let Some(l) = t.links.get_mut(link)
         {
-            l.force += force;
-            l.torque += (point - l.pose.position).cross(force);
-            // A rider's own, for its welds' loads.
-            if let Some(rides) = b.rider
-                && let Some(r) = l.riders.get_mut(rides.index)
+            match b
+                .rider
+                .and_then(|rides| Some((l.pose.compose(&rides.offset).position, l.riders.get_mut(rides.index)?)))
             {
-                let centre = l.pose.compose(&rides.offset).position;
-                r.force += force;
-                r.torque += (point - centre).cross(force);
+                // A rider's own, held at its centre of mass through the free motion (`Rider::torque`).
+                Some((centre, r)) => {
+                    r.force += force;
+                    r.torque += (point - centre).cross(force);
+                }
+                None => {
+                    l.force += force;
+                    l.torque += (point - l.pose.position).cross(force);
+                }
             }
             t.asleep = false;
             t.still_time = 0.0;

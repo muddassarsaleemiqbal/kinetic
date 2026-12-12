@@ -22,7 +22,7 @@
 //! a contact's hold still carried, a welded box sticking on a 20° slope, is held by its friction cancelling the free
 //! motion's drift in its biased pass instead, as the packed solver's does (`solve.rs`, `drift.rs`).
 
-use kn_articulation::{Held, JointPlace};
+use kn_articulation::{Held, JointPlace, Tree};
 use kn_body::Place;
 use kn_math::DVec3;
 
@@ -70,6 +70,26 @@ impl Scene<'_> {
                 Held { link, local: DVec3::ZERO, force, moment: r.cross(force), tau: DVec3::ZERO }
             };
             t.held.push(entry);
+        }
+        // A composite link's riders' applied forces, each at its own centre of mass with its moment (`Rider::torque`
+        // in `kn-articulation`).
+        let general = &self.lone.general_trees;
+        for (ti, t) in self.trees.iter_mut().enumerate() {
+            if t.asleep || general.binary_search(&ti).is_err() {
+                continue;
+            }
+            let Tree { links, held, .. } = t;
+            for (link, l) in links.iter().enumerate() {
+                for r in l.riders.iter().filter(|r| r.force != DVec3::ZERO || r.torque != DVec3::ZERO) {
+                    held.push(Held {
+                        link,
+                        local: r.offset.position,
+                        force: r.force,
+                        moment: r.torque,
+                        tau: DVec3::ZERO,
+                    });
+                }
+            }
         }
         for t in self.trees.iter_mut() {
             t.held.sort_by_key(|k| k.link);

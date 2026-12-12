@@ -209,10 +209,6 @@ impl World {
                 continue;
             };
             let riders = group.riders(&links, &rider_of);
-            let (force, torque) = riders.iter().fold((DVec3::ZERO, DVec3::ZERO), |(f, m), r| {
-                let c = group.frame.compose(&r.offset).position;
-                (f + r.force, m + r.torque + (c - group.frame.position).cross(r.force))
-            });
             let v = l.v.shift_motion(group.frame.position - l.dyn_.at);
             if i == 0 && l.parent == Parent::Free {
                 root = Some(v.lin);
@@ -226,8 +222,9 @@ impl World {
                 pose: group.frame,
                 mass: group.mass,
                 inertia: group.inertia,
-                force,
-                torque,
+                // The riders hold their own applied forces (`Rider::torque`).
+                force: DVec3::ZERO,
+                torque: DVec3::ZERO,
                 v,
                 dyn_: LinkDynamics { at: group.frame.position, ..l.dyn_ },
                 rk: Stage::default(),

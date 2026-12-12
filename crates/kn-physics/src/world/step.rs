@@ -119,6 +119,13 @@ impl World {
         phase("finish.store", || self.scene().lone_store());
         phase("finish.lone", || self.scene().lone_finish());
         phase("finish.loads", || self.read_loads(h));
+        // The riders' applied forces, which the welds' loads have read (`welded.rs`), were the step's.
+        self.trees.par_iter_mut().with_min_len(super::readout::TREES_A_TASK).for_each(|t| {
+            for r in t.links.iter_mut().flat_map(|l| l.riders.iter_mut()) {
+                r.force = DVec3::ZERO;
+                r.torque = DVec3::ZERO;
+            }
+        });
         // Each general tree's velocities from its own state alone: side by side.
         let general = self.general_mask();
         let statics = &self.statics;

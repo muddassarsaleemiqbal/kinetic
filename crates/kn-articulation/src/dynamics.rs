@@ -132,6 +132,7 @@ impl Tree {
             dy.ia = inertia;
             dy.pa = pa;
             dy.pa1 = pa;
+            dy.vb = v;
             dy.tau = tau + held_tau + DVec3::new(dy.drive, 0.0, 0.0);
             dy.armature = armature;
         }
