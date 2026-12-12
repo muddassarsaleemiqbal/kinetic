@@ -61,8 +61,9 @@ fn the_relaxing_pass_reaches_a_two_point_lanes_answer() {
 /// micron apart (rigid), its impulses (0, 0.2) N s, moving at −0.05024 m/s along the normal and turning at 5 rad/s
 /// about z: its points close at (0.1, 0) m/s past their gaps'. `K` is ((1.0001, 0.9999), (0.9999, 1.0001)): a sweep
 /// updates the rows by +0.099990 and −0.099970 N s, which together move each point by at most 4e-5 m/s, under the
-/// 1e-4 the pass settles to, and the pass stopped there with the first point still closing at 0.09996 m/s. Either
-/// every point is within the settling speed or the lane is counted open.
+/// 1e-4 the pass settles to, and the pass stopped there with the first point still closing at 0.09996 m/s. Within
+/// eight sweeps the lane settles, every point within the settling speed, and is not counted open (the round 17 review,
+/// finding 9: "open or settled" also held for a pass that never settled).
 #[test]
 fn a_lane_reported_settled_has_every_row_settled() {
     let h = 1.0 / 240.0;
@@ -91,10 +92,10 @@ fn a_lane_reported_settled_has_every_row_settled() {
     let speeds = |s: &BodyState| arms.map(|r| (s.v.get() + s.w.get().cross(r)).x + gap / h);
     let start = speeds(&state[0]);
     assert!((start[0] + 0.1).abs() < 1e-12 && start[1].abs() < 1e-12, "the fixture: {start:?}");
-    let open = c.solve(&state, (h, 32), false, Soft::new(30.0, 10.0, h));
+    let open = c.solve(&state, (h, 8), false, Soft::new(30.0, 10.0, h));
     let end = speeds(&state[0]);
     let worst = end.iter().fold(0.0_f64, |w, &v| w.max(-v));
-    assert!(open == 1 || worst <= 1e-4 + 1e-12, "reported settled with a point closing at {worst} m/s ({end:?})");
+    assert!(open == 0 && worst <= 1e-4 + 1e-12, "{open} open, a point closing at {worst} m/s ({end:?})");
 }
 
 /// The round 16 review's finding 9: a point's effective mass is found from the row the pass applies. A free body of unit

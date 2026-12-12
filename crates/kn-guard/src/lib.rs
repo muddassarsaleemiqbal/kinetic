@@ -2,8 +2,12 @@
 //!
 //! - [`layers`](../layers.txt): every crate depends only down the layer table, solvers never on Bevy, and every
 //!   workspace crate is in the table. It reads `cargo metadata --no-deps`, so it costs a fraction of a second.
+//! - `lints`: every crate inherits the workspace's lint table, or (an audited `unsafe` boundary) copies it denying
+//!   `unsafe_code` rather than forbidding it.
 //!
 //! The crate has no code of its own: its tests are the checks. It depends on nothing in the workspace.
 
 #[cfg(test)]
 mod layers;
+#[cfg(test)]
+mod lints;

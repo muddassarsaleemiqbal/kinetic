@@ -430,7 +430,7 @@ fn a_round_rod_on_a_ball_joint_keeps_no_spin() {
 /// A servo on the slider strokes it ±20 mm at 0.5 Hz. Barrel and rod are round and every load on them acts through
 /// their common axis (the two balls' centres lie on it, the slider's line is it), so the pair's spin about that axis
 /// is a free mode with no torque on it: it keeps its rate (Euler's equations, as in the test above; Goldstein, section
-/// 5.6), here zero, to 1e-9 rad/s over 10 s. It drifted to 2.4e-5 rad/s.
+/// 5.6), here zero, to 1e-9 rad/s over 10 s. It drifted to 2.1e-6 rad/s.
 #[test]
 fn a_ball_eyed_cylinder_in_a_closed_loop_keeps_no_spin() {
     for substeps in [1, 4] {
