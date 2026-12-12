@@ -17,6 +17,82 @@ const TREE_CHUNK: usize = 64;
 
 impl World {
     pub(crate) fn step_once(&mut self) {
+        if self.advance(false) {
+            self.complete();
+        }
+    }
+
+    /// Whether a drive on `joint` can be set after this step's contacts are found without changing any body's sleep:
+    /// both its bodies are awake (or static).
+    #[must_use]
+    pub fn drive_awake(&self, joint: super::JointId) -> bool {
+        self.joints.get(joint.0).is_some_and(|j| {
+            [j.parent, j.child]
+                .into_iter()
+                .all(|b| self.tree_of(b).and_then(|t| self.trees.get(t)).is_none_or(|t| !t.asleep))
+        })
+    }
+
+    /// One step coupled to a network, on the world's pool (the `aframe` spike, decisions §38): `solve` the network
+    /// (beside the contact search, when `awake` says every drive's bodies are awake and the search is certain to run
+    /// this step), `apply` its drives, step, `settle` the network on the motion, and `commit` it beside the step's
+    /// readout and sleep. The results are those of solving, applying, stepping, settling and committing in turn: the
+    /// drives touch only awake trees, which the search does not read, and the settlement reads only joint positions,
+    /// which the readout and sleep leave (where a joint could break in the readout, it waits for it).
+    pub fn step_coupled<T: Send>(
+        &mut self,
+        awake: bool,
+        solve: impl FnOnce() -> T + Send,
+        apply: impl FnOnce(&mut Self, &mut T) + Send,
+        settle: impl FnOnce(&Self, &mut T) + Send,
+        commit: impl FnOnce(T) + Send,
+    ) {
+        let added = self.trees.iter().skip(self.trees_counted).map(|t| t.links.len()).sum::<usize>();
+        super::pool::run(self.awake_links + added, self.trees.len(), || {
+            // No merge, no quiet mass change to check, a search every step, and something awake: the step searches.
+            let early = awake
+                && self.unmerged.is_empty()
+                && self.reloads.is_empty()
+                && self.settings.detect_steps <= 1
+                && self.trees.iter().any(|t| !t.asleep && !t.links.is_empty());
+            let mut result = if early { rayon::join(solve, || self.detect_contacts()).0 } else { solve() };
+            apply(self, &mut result);
+            let advanced = self.advance(early);
+            if advanced && self.deferred_breaks.is_empty() && self.joints.iter().all(|j| j.desc.member.is_none()) {
+                settle(self, &mut result);
+                rayon::join(|| commit(result), || self.complete());
+            } else {
+                if advanced {
+                    self.complete();
+                }
+                settle(self, &mut result);
+                commit(result);
+            }
+        });
+    }
+
+    /// This step's contact search: the scheduled one when contacts are found every step, else a full search whose
+    /// pairs, if all keep their manifolds, are turned without colliding them again (`kn-contact`, `refresh_kept`).
+    fn detect_contacts(&mut self) {
+        if self.settings.detect_steps.max(1) == 1 {
+            self.detect_active();
+        } else {
+            let pairs = phase("broad", || self.broad_phase());
+            phase("narrow", || {
+                let dt = kn_units::Seconds::new(self.span());
+                let kept = !self.active.full
+                    && kn_contact::refresh_kept(&mut self.contacts, &pairs, &self.now, &self.bodies, dt);
+                if kept {
+                    self.active.scheduled += 1;
+                } else {
+                    self.narrow_phase(&pairs);
+                }
+            });
+        }
+    }
+
+    /// The step up to its substeps' end (its contacts already found if `detected`); `false` if nothing moved.
+    fn advance(&mut self, detected: bool) -> bool {
         phase("merge", || self.merge_marked());
         phase("reload", || self.reload_step(self.settings.detect_steps.max(1)));
         // A world with nothing awake and nothing changed through its interface since its last step moves nothing in
@@ -26,7 +102,7 @@ impl World {
         let unchanged = self.planned.as_ref().is_some_and(|(_, e)| *e == self.edits);
         if unchanged && !self.trees.par_iter().with_min_len(TREE_CHUNK * 4).any(|t| !t.asleep && !t.links.is_empty()) {
             self.steps += 1;
-            return;
+            return false;
         }
         // Contacts are found every `detect_steps` steps, with a speculative margin for that many steps' motion
         // (`detect.rs`), and sooner if the world was edited or a body left the bounds that margin gave it: until then
@@ -45,22 +121,8 @@ impl World {
             || self.pushed_escaped()
             || phase("track", || if every { self.escaped() } else { self.general_escaped() });
         if detect {
-            if span == 1 {
-                self.detect_active();
-            } else {
-                let pairs = phase("broad", || self.broad_phase());
-                phase("narrow", || {
-                    // A search over several steps whose pairs all keep their manifolds turns their points as the
-                    // narrow phase would, without colliding them again (`kn-contact`, `refresh_kept`).
-                    let dt = kn_units::Seconds::new(self.span());
-                    let kept = !self.active.full
-                        && kn_contact::refresh_kept(&mut self.contacts, &pairs, &self.now, &self.bodies, dt);
-                    if kept {
-                        self.active.scheduled += 1;
-                    } else {
-                        self.narrow_phase(&pairs);
-                    }
-                });
+            if !detected {
+                self.detect_contacts();
             }
             self.since_detect = 0;
             self.escape_pending = false;
@@ -119,6 +181,12 @@ impl World {
                 self.general_substeps();
             }
         });
+        true
+    }
+
+    /// The step's end: readout, breaks and sleep.
+    fn complete(&mut self) {
+        let span = self.settings.detect_steps.max(1);
         let h = self.settings.substep_length(self.substeps_now).value();
         // The sleep update once every `detect_steps` steps, over their time, on a count of its own: on the detection
         // span's, which every early search restarts, a world edited each step never slept, and the next update then

@@ -77,6 +77,49 @@ impl Stage {
     pub fn step(&mut self) -> Split {
         let mut split = Split::default();
         let dt = self.dt;
+        // One network and no AC: solved beside the contact search and committed beside the readout, on the world's
+        // pool (`World::step_coupled`), bit for bit as the steps below in turn.
+        if self.ac.is_empty()
+            && let [net] = self.nets.as_mut_slice()
+            && net.ports() > 0
+        {
+            let start = Instant::now();
+            net.sense(&self.world);
+            let awake = net.drives_awake(&self.world);
+            split.coupling = ms(start);
+            let lines = &mut self.lines;
+            let networks = &mut split.networks;
+            let coupling = &mut split.coupling;
+            self.world.step_coupled(
+                awake,
+                || {
+                    let t = Instant::now();
+                    net.solve(dt);
+                    *networks += ms(t);
+                    (net, networks, coupling)
+                },
+                |world, (net, _, c)| {
+                    let t = Instant::now();
+                    lines.clear();
+                    net.drive(lines);
+                    kn_couple::apply(world, lines);
+                    **c += ms(t);
+                },
+                |world, (net, _, c)| {
+                    let t = Instant::now();
+                    net.settle(world, dt);
+                    **c += ms(t);
+                },
+                |(net, networks, _)| {
+                    let t = Instant::now();
+                    net.commit();
+                    *networks += ms(t);
+                },
+            );
+            // The overlapped time is charged to the networks once; physics is the rest of the wall time.
+            split.physics = ms(start) - split.networks - split.coupling;
+            return split;
+        }
         // The networks run on every thread, whatever pool the world's step left this thread in (`kn_physics::wide`).
         let (nets, ac, world) = (&mut self.nets, &mut self.ac, &self.world);
         kn_physics::wide(|| {

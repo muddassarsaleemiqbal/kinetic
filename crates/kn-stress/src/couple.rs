@@ -9,6 +9,8 @@ use kn_units::Seconds;
 
 /// One port's link between an element and its joint.
 trait Link<S: Scalar>: Send + Sync {
+    /// The joint it drives.
+    fn joint(&self) -> JointId;
     fn sense(&mut self, world: &World, net: &mut Network<S>);
     fn drive(&self, net: &Network<S>, lines: &mut Vec<Line>);
     fn settle(&self, world: &World, net: &mut Network<S>, dt: f64);
@@ -21,6 +23,10 @@ struct Linked<T> {
 }
 
 impl<S: Scalar, T: Element<S>> Link<S> for Linked<T> {
+    fn joint(&self) -> JointId {
+        self.port.joint
+    }
+
     fn sense(&mut self, world: &World, net: &mut Network<S>) {
         self.port.sense(world, net, self.handle);
     }
@@ -76,6 +82,11 @@ impl<S: Scalar> Coupled<S> {
     #[must_use]
     pub fn ports(&self) -> usize {
         self.links.len()
+    }
+
+    /// Whether every port's drive can be set without waking anything (`World::drive_awake`).
+    pub(crate) fn drives_awake(&self, world: &World) -> bool {
+        self.links.iter().all(|l| world.drive_awake(l.joint()))
     }
 
     /// Before the solve: every port senses its joint.
