@@ -421,6 +421,8 @@ impl<S: Scalar> Component<S> {
         }
         // The residual at the last point stepped from (`work.from`, by `work.last_step`), once there is one.
         let mut last: Option<f64> = None;
+        // Whether the linear elements are evaluated afresh at every stamp from here on (below).
+        let mut fresh = false;
         let checking = core::mem::take(&mut self.checking);
         for it in 1..=around.max_iterations {
             report.iterations = it;
@@ -458,8 +460,14 @@ impl<S: Scalar> Component<S> {
                 return Ok(());
             }
             // Within tolerance but still stepping, on linear flows carried from the solve's first point: their
-            // rounding there may be what moves it ([`Linear`]), so the next stamp evaluates them again.
+            // rounding there may be what moves it ([`Linear`]), so the next stamp evaluates them again. Late in the
+            // budget, every stamp after it does too: on an ill-conditioned circuit the cached and the fresh flows'
+            // roundings took turns, each moving the step back past tolerance, until the limit ran out (issue #94;
+            // the fallback of the DC-harness spike, `kinetic-research/spikes/elec-c`).
             if r <= 1.0 && self.cached {
+                fresh |= it >= around.max_iterations - around.max_iterations / 5;
+                self.linear_kept = false;
+            } else if fresh {
                 self.linear_kept = false;
             }
             self.work.from.clone_from(&self.x);

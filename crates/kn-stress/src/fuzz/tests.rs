@@ -1,5 +1,13 @@
 //! Fuzzed failures kept as tests: each seed failed before its fix.
 
+/// Issue #94: a random circuit whose Newton's method alternated between its cached linear stamp and a fresh one at its
+/// first step, to the iteration limit (residual 3.5e-5).
+#[test]
+fn circuit_200082_converges() {
+    let outcome = super::run(200_082, false);
+    assert!(outcome.is_ok(), "{:?}", outcome.err());
+}
+
 /// Issue #70: the coupled trials that missed their networks' tolerance were rigs on a 60 Hz world coupled at the
 /// networks' 1/240 s. The ports read each step's mean rate over a quarter of the world's step, four times too fast,
 /// and a light rotor on a stiff motor rang between the motor's lines, doubling its swing each step to 1e8 rad/s
