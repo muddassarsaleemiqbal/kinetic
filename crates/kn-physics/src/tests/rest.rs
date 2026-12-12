@@ -167,3 +167,43 @@ fn a_light_box_split_from_a_sleeping_tree_under_a_plank_is_not_flung() {
     }
     assert!(fastest < 5.0 && farthest < 0.05, "the light box was flung at {fastest} m/s, {farthest} m");
 }
+
+/// The same light box asleep under the plank, then grafted by a hinge into an awake tree beside it
+/// (`World::add_joint`): it does not start from the impulse the plank built against it while it slept (the round 12
+/// review, finding 5). Its links moved into a tree that read as awake when the last step was solved, so its contacts
+/// with the awake plank read as awake against awake, and kept the plank's weight as their warm start. It moves no
+/// more than 5 cm.
+#[test]
+fn a_light_box_grafted_from_sleep_under_a_plank_is_not_flung() {
+    let mut w = World::default();
+    ground(&mut w);
+    let foam = Material { density: kn_units::KilogramsPerCubicMeter::new(2.0), ..Material::WOOD };
+    let small = Shape::cuboid(DVec3::new(0.1, 0.065, 0.1));
+    let light = w.add_body(&BodyDesc::dynamic(small, foam, Pose::at(DVec3::new(0.0, 0.0325, 0.0)))).unwrap();
+    for _ in 0..120 {
+        sixtieth(&mut w);
+    }
+    assert!(w.is_asleep(light), "the light box did not fall asleep");
+    let y = w.pose(light).unwrap().position.y + 0.0325;
+    let plank = Shape::cuboid(DVec3::new(1.0, 0.1, 1.0));
+    let tilt = (y / 0.95).asin();
+    let centre = DVec3::new(0.45, y / 2.0, 0.0) + kn_math::DQuat::from_rotation_z(-tilt) * DVec3::new(0.0, 0.05, 0.0);
+    w.add_body(&BodyDesc::dynamic(plank, Material::STEEL, Pose::new(centre, kn_math::DQuat::from_rotation_z(-tilt))))
+        .unwrap();
+    // An awake box beside it, on the ground.
+    let beside = w.add_body(&BodyDesc::dynamic(small, foam, Pose::at(DVec3::new(-0.2, 0.0325, 0.0)))).unwrap();
+    // One step: the plank, slower than any wake, has built its weight against the sleeping box.
+    w.step();
+    assert!(w.is_asleep(light) && !w.is_asleep(beside));
+    let hinge = JointKind::Hinge { limits: None };
+    let joint = super::joint_here(&w, hinge, beside, light, DVec3::new(-0.1, 0.0325, 0.0), DVec3::Z);
+    w.add_joint(beside, light, &joint).unwrap();
+    let start = w.pose(light).unwrap().position;
+    let (mut fastest, mut farthest): (f64, f64) = (0.0, 0.0);
+    for _ in 0..30 {
+        sixtieth(&mut w);
+        fastest = fastest.max(w.velocity(light).unwrap().0.length());
+        farthest = farthest.max((w.pose(light).unwrap().position - start).length());
+    }
+    assert!(fastest < 5.0 && farthest < 0.05, "the light box was flung at {fastest} m/s, {farthest} m");
+}

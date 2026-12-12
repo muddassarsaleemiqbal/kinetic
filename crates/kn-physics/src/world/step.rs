@@ -419,6 +419,29 @@ impl World {
         }
     }
 
+    /// Drops the kept impulses of every contact between one of `sleepers` (sorted or not; bodies of a tree that slept
+    /// as the last step was solved) and a body whose tree was awake then: they were solved against the sleeper as
+    /// against a wall (see [`World::forget_walls`]).
+    pub(crate) fn forget_walls_of(&mut self, sleepers: &[usize]) {
+        let mut sleepers = sleepers.to_vec();
+        sleepers.sort_unstable();
+        let asleep = |b: usize| sleepers.binary_search(&b).is_ok();
+        let awake_then = |b: usize| self.tree_of(b).and_then(|t| self.slept.get(t)) == Some(&false);
+        let walls: Vec<(usize, usize)> = self
+            .contacts
+            .pairs()
+            .iter()
+            .filter(|p| (asleep(p.a) && awake_then(p.b)) || (asleep(p.b) && awake_then(p.a)))
+            .map(|pair| (pair.start(), self.contacts.points_of(pair).len()))
+            .collect();
+        for (start, n) in walls {
+            for p in self.contacts.points_mut().iter_mut().skip(start).take(n) {
+                p.lambda_n = 0.0;
+                p.lambda_t = [0.0; 2];
+            }
+        }
+    }
+
     /// Wakes every tree whose island has an awake tree; whether it woke any.
     fn wake_islands(&mut self) -> bool {
         let islands = self.islands();

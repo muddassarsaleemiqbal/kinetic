@@ -132,6 +132,14 @@ impl World {
 
     /// Hangs the free tree `child_tree` (its root is the child body) from `parent` with joint `id`.
     fn graft(&mut self, parent: usize, child_tree: usize, id: usize, desc: &JointDesc) -> JointPlace {
+        // A tree that slept as the last step was solved, moved into one that was awake: its links would read as awake
+        // then, and keep the impulses solved against them as walls (`step.rs`, `forget_walls`; the round 12 review,
+        // finding 5: a light box grafted from sleep under a plank left at 178 m/s). Forgotten here, as a split's are.
+        if self.slept.get(child_tree) == Some(&true) {
+            let moved: Vec<usize> =
+                self.trees.get(child_tree).map(|t| t.links.iter().map(|l| l.body).collect()).unwrap_or_default();
+            self.forget_walls_of(&moved);
+        }
         let pose = self.pose_of(parent);
         let (pv, pw) = self.velocity_of(parent);
         let fp = pose.compose(&Pose::new(desc.anchor_parent, desc.frame_parent));
