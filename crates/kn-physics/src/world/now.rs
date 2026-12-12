@@ -27,15 +27,33 @@ impl World {
     }
 
     /// The most the forces applied for the coming step change the speed of a point of tree `tree` within `reach` of
-    /// `at` over it (`World::apply_force`): each force's link's velocity change and its rate's change times the point's
-    /// distance from the link's centre. Exact for a lone body; for a body on another link of a pushed tree it is the
-    /// pushed link's motion carried to the body's place as if the tree were rigid, an estimate (#83).
+    /// `at` over it (`World::apply_force`): each force's link's velocity change `|F| h / m` and its rate's change `|r ×
+    /// F| h / I_min` times the point's distance from the link's centre, from the link's mass and inertia as they are
+    /// now, as the step will use them (the round 15 review, finding 3: found when the force was applied, a mass set
+    /// after it left the search ten times short). Exact for a lone body; for a body on another link of a pushed tree
+    /// it is the pushed link's motion carried to the body's place as if the tree were rigid, an estimate (#83).
     fn push_on(&self, tree: usize, at: kn_math::DVec3, reach: f64) -> f64 {
+        let h = self.settings.step.value();
         self.pushes
             .iter()
-            .filter(|p| p.0 == tree)
-            .map(|&(_, centre, dv, dw)| dv + dw * ((at - centre).length() + reach))
+            .filter_map(|&(body, point, force)| {
+                let (t, l) = self.pushed(body)?;
+                if t != tree {
+                    return None;
+                }
+                let centre = l.pose.position;
+                let least = kn_math::det::min(l.inertia.x, kn_math::det::min(l.inertia.y, l.inertia.z));
+                let dv = if l.mass > 0.0 { force.length() * h / l.mass } else { 0.0 };
+                let dw = if least > 0.0 { (point - centre).cross(force).length() * h / least } else { 0.0 };
+                Some(dv + dw * ((at - centre).length() + reach))
+            })
             .sum()
+    }
+
+    /// A pushed body's tree and link now.
+    fn pushed(&self, body: usize) -> Option<(usize, &kn_articulation::Link)> {
+        let Place::Link { tree, link } = self.bodies.get(body)?.place else { return None };
+        Some((tree, self.trees.get(tree)?.links.get(link)?))
     }
 
     /// Whether a body of a tree a force was applied to for the coming step will stray from the path its contacts were
@@ -46,7 +64,7 @@ impl World {
             return false;
         }
         let (elapsed, step) = self.since_found();
-        self.pushes.iter().filter_map(|p| self.trees.get(p.0)).any(|t| {
+        self.pushes.iter().filter_map(|p| self.pushed(p.0)).filter_map(|(t, _)| self.trees.get(t)).any(|t| {
             t.links.iter().any(|l| {
                 core::iter::once(l.body).chain(l.riders.iter().map(|r| r.body)).any(|b| {
                     self.bodies.get(b).is_none_or(|e| self.broad.escaped(b, e, &self.now_of(b), elapsed, step))

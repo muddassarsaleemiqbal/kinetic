@@ -105,9 +105,10 @@ pub struct World {
     pub(crate) since_detect: usize,
     /// Whether a packed body left the bounds its contacts were found for, as the last step wrote it back.
     pub(crate) escape_pending: bool,
-    /// The forces applied for the coming step, as what they can do to their trees' motion over it: each tree, its
-    /// pushed link's centre, and the most the forces change that link's velocity and its rate (`World::apply_force`).
-    pub(crate) pushes: Vec<(usize, DVec3, f64, f64)>,
+    /// The forces applied for the coming step: each one's body, the world point it acts through, and the force
+    /// (`World::apply_force`). What one can do to its tree's motion is found from the body's link as it is when read
+    /// (`World::push_on`), so a mass or a merge changed after it was applied counts.
+    pub(crate) pushes: Vec<(usize, DVec3, DVec3)>,
     /// Each joint's loop weight share (`World::loop_weight_shares`) and the edits count it was found at.
     pub(crate) loop_shares: Option<(u64, Vec<f64>)>,
     /// Members past ultimate that were free to break but over the step's cap, with their utilisation: they break

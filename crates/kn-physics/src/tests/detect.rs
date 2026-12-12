@@ -126,3 +126,44 @@ fn a_clone_mid_span_finds_what_the_original_finds() {
     let x = copy.pose(ball).unwrap().position.x;
     assert!(x < 0.06 + 1e-3, "the ball's surface is {} mm past the plate's face", (x - 0.06) * 1e3);
 }
+
+/// The round 15 review's finding 3: a 5 mm steel ball (4.1 g) at rest 50 mm from a fixed one, no gravity, given a
+/// force toward it worth 3 m/s over a 240 Hz step, and then a tenth of its mass (785 kg/m³, a wooden ball's) before
+/// the step: 30 m/s, 125 mm a step. The force's reach was found when it was applied, from the mass then, and the
+/// search did not reach across the 40 mm gap: the ball went through. Force then mass and mass then force must both
+/// stop it at the fixed ball's face, and move it alike.
+#[test]
+fn a_force_reaches_as_far_as_the_mass_the_step_uses() {
+    let r = 0.005;
+    let ball = Shape::Sphere { radius: Meters::new(r) };
+    let steel = crate::MassProperties::of(&ball, &Material::STEEL);
+    let m0 = steel.mass.value();
+    let light = crate::MassProperties {
+        mass: kn_units::Kilograms::new(0.1 * m0),
+        inertia: steel.inertia.map(|i| kn_units::KilogramMetersSquared::new(0.1 * i.value())),
+        volume: steel.volume,
+    };
+    let mut ends = Vec::new();
+    for force_first in [true, false] {
+        let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+        w.add_body(&BodyDesc::fixed(ball, Material::STEEL, Pose::at(DVec3::X * 0.05))).unwrap();
+        let moving = w.add_body(&BodyDesc::dynamic(ball, Material::STEEL, Pose::at(DVec3::ZERO))).unwrap();
+        w.step();
+        let force = DVec3::X * (m0 * 3.0 / w.settings().step.value());
+        if force_first {
+            w.apply_force(moving, force, DVec3::ZERO);
+            assert!(w.set_mass(moving, light));
+        } else {
+            assert!(w.set_mass(moving, light));
+            w.apply_force(moving, force, DVec3::ZERO);
+        }
+        let mut furthest = f64::NEG_INFINITY;
+        for _ in 0..4 {
+            w.step();
+            furthest = furthest.max(w.pose(moving).unwrap().position.x);
+        }
+        assert!(furthest < 0.05 - 2.0 * r + 1e-3, "force first {force_first}: the ball went to x = {furthest} m");
+        ends.push((w.pose(moving).unwrap().position, w.velocity(moving).unwrap().0));
+    }
+    assert_eq!(ends.first(), ends.last(), "force then mass and mass then force differ");
+}
