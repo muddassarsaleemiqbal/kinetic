@@ -177,9 +177,11 @@ pub fn implicit(steps: u64, seed: u64, settings: Settings, net: NetSettings) -> 
     let s = solver.stats();
     let (unknowns, blocks) = solver.size();
     r.note = format!(
-        "built in {build_ms:.1} ms; {unknowns} unknowns, {blocks} blocks in the factor; {:.2} factorisations a step; \
+        "built in {build_ms:.1} ms; {unknowns} unknowns, {blocks} blocks in the factor; {:.2} factorisations a step ({:.2} partial, {:.1} columns each); \
          assemble {:.3}, factor+solve {:.3}, rest {:.3} ms a step; pivots raised {}; network iterations {:.1} a step",
         mean(f64::from(u32::try_from(s.factorisations).unwrap_or(u32::MAX)), s.steps),
+        mean(f64::from(u32::try_from(s.partial).unwrap_or(u32::MAX)), s.steps),
+        mean(f64::from(u32::try_from(s.redone).unwrap_or(u32::MAX)), s.partial),
         mean(s.assemble * 1e3, s.steps),
         mean(s.factor * 1e3, s.steps),
         mean(s.rest * 1e3, s.steps),

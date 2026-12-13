@@ -254,7 +254,7 @@ fn kkt_solve_matches() {
         let o = p.offset[g];
         for r in 0..6 {
             let v = if g < nb { 1.0 + 1000.0 * (g as f64) } else { -1e-6 };
-            f.vals[p.diag[g]][r * 6 + r] = v;
+            f.a[p.diag[g]][r * 6 + r] = v;
             dense[o + r][o + r] = v;
         }
     }
@@ -264,9 +264,9 @@ fn kkt_solve_matches() {
             for c in 0..6 {
                 let v = rnd();
                 if tr {
-                    f.vals[slot][c * 6 + r] = v;
+                    f.a[slot][c * 6 + r] = v;
                 } else {
-                    f.vals[slot][r * 6 + c] = v;
+                    f.a[slot][r * 6 + c] = v;
                 }
                 dense[p.offset[rg] + r][p.offset[b] + c] = v;
                 dense[p.offset[b] + c][p.offset[rg] + r] = v;
@@ -275,12 +275,30 @@ fn kkt_solve_matches() {
     }
     let rhs: Vec<f64> = (0..n).map(|_| rnd()).collect();
     let mut x = rhs.clone();
-    f.factor(&p);
+    f.factor(&p, true);
     f.solve(&p, &mut x);
     let res: f64 = (0..n).map(|i| ((0..n).map(|j| dense[i][j] * x[j]).sum::<f64>() - rhs[i]).abs()).fold(0.0, f64::max);
     let size: f64 = x.iter().map(|v| v.abs()).fold(0.0, f64::max);
     eprintln!("kkt residual {res:.3e} (x up to {size:.3e}) order {:?}", p.order);
     assert!(res < 1e-6 * size.max(1.0));
+    // Passes that change a body's block and a row group's: redoing only their columns' paths to the root gives a
+    // full factorisation's answer bit for bit, pass after pass, and redoes fewer than every column.
+    let mut changes = [(2, 7, 0.25), (nb + 3, 0, -1e-6), (0, 0, 5.0)].into_iter();
+    for _ in 0..2 {
+        for (g, at, by) in changes.by_ref().take(2) {
+            f.a[p.diag[g]][at] += by;
+        }
+        let redone = f.refactor(&p);
+        let mut part = rhs.clone();
+        f.solve(&p, &mut part);
+        let mut whole = f.clone();
+        whole.factor(&p, false);
+        let mut full = rhs.clone();
+        whole.solve(&p, &mut full);
+        eprintln!("partial redid {redone:?} of {} columns", p.order.len());
+        assert!(redone.is_some_and(|r| r < p.order.len()));
+        assert_eq!(part, full);
+    }
 }
 
 /// A drum's spool leaves at its first layer's radius until that layer is full, then a layer's step higher (as

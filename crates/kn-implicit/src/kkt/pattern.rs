@@ -29,6 +29,17 @@ pub(crate) struct Pattern {
     pub edge: Vec<(usize, bool)>,
     /// Unknowns in all.
     pub unknowns: usize,
+    /// By position: its parent in the elimination tree (the first later position its column reaches), or
+    /// `usize::MAX` for a root. Every later position a column updates is an ancestor (Liu, "The role of elimination
+    /// trees in sparse factorization", SIAM J. Matrix Anal. Appl. 11(1), 1990).
+    pub parent: Vec<usize>,
+    /// By slot: the position whose column it belongs to.
+    pub owner: Vec<usize>,
+    /// By slot: where the updates into it start in `into`.
+    pub into_start: Vec<usize>,
+    /// The updates by target slot, each as (position that makes it, its index in `upd`), in the order a full
+    /// factorisation applies them.
+    pub into: Vec<(usize, usize)>,
     /// Off-diagonal slots by (later position, earlier position).
     slot_of: BTreeMap<(usize, usize), usize>,
 }
@@ -74,6 +85,13 @@ impl Pattern {
         let mut p = Self { dims, order, ..Self::default() };
         p.lay_out(&later, n);
         p.find_edges(edges, &pos);
+        p.parent = later.iter().map(|mine| mine.first().copied().unwrap_or(usize::MAX)).collect();
+        p.owner = pos.clone();
+        for k in 0..n {
+            let len = p.col_start.get(k + 1).copied().unwrap_or(0) - p.col_start.get(k).copied().unwrap_or(0);
+            p.owner.extend(core::iter::repeat_n(k, len));
+        }
+        p.index_updates();
         p
     }
 
@@ -132,5 +150,35 @@ impl Pattern {
                 }
             })
             .collect();
+    }
+
+    /// The updates by target slot, keeping each slot's order.
+    fn index_updates(&mut self) {
+        let mut count = vec![0_usize; self.slots + 1];
+        for &(target, _, _) in &self.upd {
+            if let Some(c) = count.get_mut(target + 1) {
+                *c += 1;
+            }
+        }
+        for i in 1..count.len() {
+            let before = count.get(i - 1).copied().unwrap_or(0);
+            if let Some(c) = count.get_mut(i) {
+                *c += before;
+            }
+        }
+        self.into_start.clone_from(&count);
+        self.into = vec![(0, 0); self.upd.len()];
+        for k in 0..self.order.len() {
+            let (u0, u1) =
+                (self.upd_start.get(k).copied().unwrap_or(0), self.upd_start.get(k + 1).copied().unwrap_or(0));
+            for u in u0..u1 {
+                let Some(&(target, _, _)) = self.upd.get(u) else { continue };
+                let Some(next) = count.get_mut(target) else { continue };
+                if let Some(e) = self.into.get_mut(*next) {
+                    *e = (k, u);
+                }
+                *next += 1;
+            }
+        }
     }
 }

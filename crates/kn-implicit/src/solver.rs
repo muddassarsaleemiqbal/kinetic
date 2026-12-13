@@ -35,6 +35,10 @@ pub struct Stats {
     pub steps: u64,
     /// Factorisations (one a pass).
     pub factorisations: u64,
+    /// Of the factorisations, partial re-factorisations.
+    pub partial: u64,
+    /// Columns the partial re-factorisations redid, summed.
+    pub redone: u64,
     /// Pivots raised to the floor, summed.
     pub raised: u64,
     /// Seconds spent building rows and blocks.

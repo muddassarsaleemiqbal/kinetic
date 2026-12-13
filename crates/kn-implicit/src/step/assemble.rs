@@ -44,7 +44,7 @@ impl Solver {
         x.fill(0.0);
         for (i, b) in bodies.iter().enumerate() {
             let Some(g) = group_of[i] else { continue };
-            let blk = &mut factor.vals[pattern.diag[g]];
+            let blk = &mut factor.a[pattern.diag[g]];
             let iw = b.world_inertia();
             for k in 0..3 {
                 blk[k * 6 + k] = b.mass;
@@ -62,7 +62,7 @@ impl Solver {
             let Some(g) = group_of[c.body] else { continue };
             let b = &bodies[c.body];
             let (list, n) = contact_rows(c, b, &s);
-            let blk = &mut factor.vals[pattern.diag[g]];
+            let blk = &mut factor.a[pattern.diag[g]];
             let o = pattern.offset[g];
             for (j, sigma, rhs) in list.iter().take(n) {
                 for r in 0..6 {
@@ -87,7 +87,7 @@ impl Solver {
             let drive = fill(group, *owner, joints, couplings, ropes, bodies, &s);
             let gk = first + k;
             let ok = pattern.offset[gk];
-            let blk = &mut factor.vals[pattern.diag[gk]];
+            let blk = &mut factor.a[pattern.diag[gk]];
             for r in 0..group.n {
                 blk[r * 6 + r] = -group.sigma[r];
                 x[ok + r] = group.rhs[r];
@@ -96,7 +96,7 @@ impl Solver {
                 let Some(gb) = group_of[group.bodies[slot]] else { continue };
                 let (at, transposed) = pattern.edge[e];
                 e += 1;
-                let blk = &mut factor.vals[at];
+                let blk = &mut factor.a[at];
                 for r in 0..group.n {
                     for c in 0..6 {
                         let v = group.jac[r][slot][c];
@@ -192,7 +192,7 @@ fn stiffen(
         let Some(g) = group_of[i] else { continue };
         let least = b.inertia.x_axis.x.min(b.inertia.y_axis.y).min(b.inertia.z_axis.z);
         let (lin, ang) = ((lin - b.mass).max(0.0), (ang - least).max(0.0));
-        let blk = &mut factor.vals[pattern.diag[g]];
+        let blk = &mut factor.a[pattern.diag[g]];
         for d in 0..3 {
             blk[d * 6 + d] += lin;
             blk[(3 + d) * 6 + 3 + d] += ang;

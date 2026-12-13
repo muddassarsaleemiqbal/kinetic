@@ -171,6 +171,9 @@ pub struct Settings {
     pub margin: f64,
     /// Most factorisations a tick (the first, then one a change of the active set).
     pub passes: usize,
+    /// Whether a pass after the first re-factorises only the columns its changes reach; bit for bit the same as a
+    /// full factorisation, only faster.
+    pub partial: bool,
 }
 
 impl Default for Settings {
@@ -183,6 +186,7 @@ impl Default for Settings {
             contact_compliance: 1e-9,
             margin: 0.01,
             passes: 4,
+            partial: true,
         }
     }
 }

@@ -238,3 +238,26 @@ Scene A, 1,200 steps, 4 passes, one thread, both binaries in one run on this mac
 
 So the step is 1.35× faster and the factor 1.8×. The research spike reported 1.46×; this run measured less. The spike
 is still about three times P3's gate, so P4 stays unstarted.
+
+## Partial re-factorisation: a further 1.18×, bit for bit
+
+A pass after the first (the active set changed) now redoes only the factor's columns on the elimination-tree paths
+of the blocks that changed (Liu 1990; Davis and Hager 2001): 12.3 of 543 columns on average. Each redone column's
+blocks are made again from the assembled matrix and every update into them, in a full factorisation's order and from
+the same numbers, so the factor is a full one's bit for bit: scene A's hash stays `4f35522e28c8eb07`. It is on by
+default (`Settings::partial`); `full` on the example's command line turns it off.
+
+The research spike instead added each pass's change and the difference of the old and new updates to the saved
+blocks. That matched a full factor to 1e-15 on one pass, but on scene A the second extra pass of a step lost a light
+body's block to cancellation (its block is the small difference of updates near 1e11), raised five pivots and went
+to NaN. The exact version has no such drift.
+
+Scene A, 1,200 steps, 4 passes, one thread, one binary, three runs each way:
+
+| | physics, ms a step | factor, ms a step |
+|---|---|---|
+| every pass in full | 1.133, 1.163, 1.142 | 0.585, 0.595, 0.587 |
+| later passes partial | 0.968, 0.984, 0.973 | 0.412, 0.425, 0.415 |
+
+An extra pass's factor now costs about 10 µs here against about 200 µs. What is left of an extra pass is assembling
+the whole system again (about 0.15 ms) and the solve.

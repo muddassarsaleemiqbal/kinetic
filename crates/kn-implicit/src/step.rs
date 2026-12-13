@@ -77,7 +77,14 @@ impl Solver {
             let t0 = Instant::now();
             self.assemble(&free, &mut x);
             let t1 = Instant::now();
-            self.factor.factor(&self.pattern);
+            let partial = self.settings.partial;
+            match (partial && pass > 0).then(|| self.factor.refactor(&self.pattern)).flatten() {
+                Some(redone) => {
+                    self.stats.partial += 1;
+                    self.stats.redone += u64::try_from(redone).unwrap_or(u64::MAX);
+                }
+                None => self.factor.factor(&self.pattern, partial),
+            }
             let t2 = Instant::now();
             self.factor.solve(&self.pattern, &mut x);
             self.stats.assemble += (t1 - t0).as_secs_f64();
