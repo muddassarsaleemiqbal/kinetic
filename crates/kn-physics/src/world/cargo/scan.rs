@@ -66,7 +66,7 @@ impl World {
             desc.frame_child = pc.rotation.inverse() * plan.frame.rotation;
             if let Ok(joint) = self.join(plan.support, plan.body, &desc) {
                 let (body, support, mu, reach, made) = (plan.body, plan.support, plan.mu, plan.reach, self.steps);
-                state.welds.push(Weld { joint, body, support, mu, reach, made });
+                state.welds.push(Weld { joint, body, support, mu, reach, made, share: 0.0, rock: 0.0 });
                 state.merges += 1;
             }
         }
@@ -116,14 +116,15 @@ impl World {
         self.trees.get(tree).is_some_and(|t| t.links.len() > 1)
     }
 
-    /// Whether `body` sits still on its support `f`: every point sticks, the support carries at least a quarter of
-    /// its weight, and it moves and turns with the support within `slide` and `spin`.
+    /// Whether `body` sits still on its support `f`: the support carries at least a quarter of its weight, and it
+    /// moves and turns with the support within `slide` and `spin` (the relative motion Coevoet et al. merge on; a
+    /// point's sticking flag was asked too, and on a sprung bed it flickers off at almost every look).
     fn sits_still(&self, body: usize, f: Found, cargo: &Cargo) -> bool {
         let Some(entry) = self.contacts.pairs().get(f.pair) else { return false };
         let points = self.contacts.points_of(entry);
         let h = self.impulse_step;
         let weight = self.link_mass(body).unwrap_or(0.0) * self.settings.gravity.length();
-        if !points.iter().all(|p| p.anchored) || h <= 0.0 || f.push / h < CARRIED * weight {
+        if points.is_empty() || h <= 0.0 || f.push / h < CARRIED * weight {
             return false;
         }
         let other = if f.b_side { entry.a } else { entry.b };

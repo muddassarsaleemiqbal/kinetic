@@ -11,6 +11,10 @@ fn main() {
     let Some(kind) = kn_stress::Kind::by_name(name) else { return };
     let t = Instant::now();
     let mut scene = kn_stress::build(kind, scale, 1);
+    // `CARGO=1`: cargo merging on (plan P5), at its default settings.
+    if std::env::var_os("CARGO").is_some() {
+        scene.stage_mut().world.set_cargo(Some(kn_physics::Cargo::default()));
+    }
     println!("{} x{scale}: built in {:.1} ms, {:?}", kind.name(), t.elapsed().as_secs_f64() * 1e3, scene.info());
     let mut sum = kn_stress::Split::default();
     let mut worst: f64 = 0.0;
@@ -89,6 +93,7 @@ fn main() {
         );
     }
     let n = f64::from(steps);
+    println!("cargo {:?}", scene.stage().world.cargo_counts());
     println!(
         "average {:.3} ms a step (phys {:.3} net {:.3} cpl {:.3} ctl {:.3}), worst {worst:.3} ms; hash {:016x}",
         sum.total() / n,

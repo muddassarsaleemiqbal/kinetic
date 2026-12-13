@@ -182,15 +182,43 @@ island splits only its own step. Each island is today's engine stepping one rig 
 new physics, but it is a difference from today's results: the fleet's machines never needed a split, which is why
 they matched.
 
-## P5 cargo merging: engine part landed, not yet measured
+## P5 cargo merging on pickups: 2.9× at steady state, crates within 2 mm of full detail
 
 `World::set_cargo(Some(Cargo::default()))` turns it on; off by default, and today's hash is unchanged (scene A
-`a1ed42e8c80d0281`). A loose body that has sat still on a machine for 0.25 s, every contact point sticking, is welded
-to its support by a fixed joint at the patch's middle, so it rides in the machine's composite link. Every step, each
-weld's load (from the composite's statics) is checked against what the contact could hold: a push along the normal,
-shear within 0.8 μ of it, tipping moment within 0.8 of push × patch half-width, twist within the patch's friction. The
-weld is cut the step any of these fails (`kn-physics/src/world/cargo/`).
+`a1ed42e8c80d0281`). A loose body that has moved with a machine within 1 cm/s and 0.05 rad/s for 0.25 s is welded to
+what it rests on by a fixed joint at the middle of its contact patch, so it rides in the machine's composite link
+(`kn-physics/src/world/cargo/`; Coevoet, Benchekroun and Kry 2017). Each step every weld's load, from the
+composite's statics, is checked against what its contact could hold:
 
-Next: switch it on for pickups (and pickups islands), measure the speed, then the error against full detail: first
-slip time on a ramped bed, a crate falling off, wheel loads and crate positions. Then joint and tree slot reuse if
-merge and split churn grows their lists.
+- a pull along the normal cuts it at once;
+- shear past 1.5 μN cuts it at once, and past 0.8 μN averaged over 20 ms cuts it;
+- tipping past N × patch half-width, and twist past what the patch's friction holds, cut it once their impulse would
+  have set the load it carries moving at 1 cm/s at the patch's edge.
+
+The first rule set (every limit at 0.8, cut at once) churned: the bed's bounce lifts a 4-high stack's edge for an
+instant, so the bottom crates were merged and cut 7,845 and 7,657 times in 4 s and the scene ran slower. Tipping on
+an instant was 3,384 of 3,571 cuts, though full detail barely moves those crates.
+
+Pickups, 100 rigs, 9,600 crates, 4 threads, `examples/cargo_drift.rs`, same machine, same run:
+
+| Second | Full detail, ms a step | Merged, ms a step | Crates merged |
+|---|---|---|---|
+| 2 | 106.1 | 125.5 | 1,174 |
+| 4 | 137.6 | 138.6 | 2,990 |
+| 6 | 175.6 | 127.4 | 4,613 |
+| 8 | 179.8 | 113.8 | 8,886 |
+| 10 | 186.6 | 63.6 | 9,594 |
+
+At steady state that is 2.9×. Merging all crates takes 8 s of driving here, because each layer of a stack merges only
+once the layer under it has. 0 cuts in 10 s, so no crate ever let go.
+
+Error against full detail at 10 s, crate positions in the chassis frame: median 2.0 mm, 90 % 3.8 mm, 99 % 6.1 mm,
+max 10.1 mm. One crate of 9,600 is more than 1 cm off. Full detail itself moves the crates 1.0 mm at the median from
+1 s to 10 s.
+
+First slip (`kn-physics` test `a_merged_box_on_a_bed_pushed_ever_harder_slides_when_full_detail_does`): a box on a bed
+pushed ever harder, merged, starts to slide 1 step (4 ms) after full detail's. Both are within 7 % of μg; full
+detail's own onset reads 7 % early.
+
+Not yet: the fleet (the plan's second target for P5); wheel loads compared; joint and tree slots reused when merges
+churn (not needed at 0 cuts); a faster first merge (layers in one pass).

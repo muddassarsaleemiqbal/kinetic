@@ -10,6 +10,7 @@ mod active;
 mod blocked;
 mod branches;
 mod breaks;
+mod cargo;
 mod composite;
 mod detect;
 mod edit;

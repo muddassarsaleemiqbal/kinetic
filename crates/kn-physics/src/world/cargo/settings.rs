@@ -9,15 +9,20 @@ use crate::World;
 pub struct Cargo {
     /// Steps between looks for bodies to merge (splits are checked every step).
     pub every: u32,
-    /// How long a body must sit still on its support, every contact point with it sticking, before it merges.
+    /// How long a body must sit still on its support before it merges.
     pub settle: Seconds,
     /// The fastest its centre may move against its support's motion there and count as still.
     pub slide: MetersPerSecond,
     /// The fastest it may turn against its support and count as still.
     pub spin: RadiansPerSecond,
-    /// The share of what the contact can hold that a weld may carry before it is cut: its push, `μ` times its push
-    /// against its shear, the push times the patch's half-width against its tipping moment.
+    /// The share of the shear its contact can hold (`μ` times its push) that a weld may carry, averaged over `react`.
+    /// Past it the weld is cut.
     pub margin: f64,
+    /// How long the shear's share is averaged over: a shaking bed's peaks pass, a load that grows does not.
+    pub react: Seconds,
+    /// The share of the shear past which a weld is cut at once, whatever the average: a blow the contact would not
+    /// have held.
+    pub blow: f64,
 }
 
 impl Default for Cargo {
@@ -28,6 +33,8 @@ impl Default for Cargo {
             slide: MetersPerSecond::new(0.01),
             spin: RadiansPerSecond::new(0.05),
             margin: 0.8,
+            react: Seconds::new(0.02),
+            blow: 1.5,
         }
     }
 }
@@ -53,6 +60,11 @@ pub(crate) struct Weld {
     pub(crate) mu: f64,
     pub(crate) reach: f64,
     pub(crate) made: u64,
+    /// The share of the shear its contact could hold that the weld carried, averaged over the last `react` or so.
+    pub(crate) share: f64,
+    /// The tipping and twisting impulse past what its patch could hold, as a force at the patch's edge, since the
+    /// weld last held both, N s.
+    pub(crate) rock: f64,
 }
 
 /// Cargo merging's state: its settings, each body's time sitting still on a support, the welds, and the counts.
