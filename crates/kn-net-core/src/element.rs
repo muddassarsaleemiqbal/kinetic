@@ -173,6 +173,24 @@ pub enum Limit {
     Junction,
 }
 
+/// One of an element's branches, by its own terminal indices: what lets a part whose branches form a forest off the
+/// reference be solved by eliminating its tree from the leaves (`network/component/radial.rs`).
+///
+/// A declaration is a promise about [`Element::eval`] at every point: its flows at a branch's terminals depend only on
+/// those terminals' potentials, and its Jacobian has no entry between two of its branches. The radial solve checks
+/// the promise at each evaluation (the entries between branches exactly zero, a pair's flows and Jacobian of the form
+/// below, every conductance real and not negative) and hands the part to the general solver where it fails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Branch {
+    /// A branch between terminals `a` and `b`: the flow into the element at `a` is the flow out of it at `b`, and its
+    /// Jacobian is `g [[1, −1], [−1, 1]]` with `g ≥ 0`, a function of `v_a − v_b` (a resistor, a battery behind its
+    /// internal resistance, a diode, a relay's coil or its contact).
+    Pair(usize, usize),
+    /// Terminal `a`'s flow into the element, to the reference within it, a function of `a`'s potential alone with a
+    /// slope `≥ 0` (a heat capacity, convection to still air, a cable's heat terminal carrying the last step's heat).
+    Shunt(usize),
+}
+
 /// A copy of an element in a box, for any element that is [`Clone`]: a network keeps a part's elements as they were
 /// at a step's start while it steps that part in shorter steps of its own (`network::substep`).
 pub trait ElementClone<S: Scalar> {
@@ -198,6 +216,12 @@ pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + core::fmt::D
     /// Whether its flows are nonlinear in the potentials (Newton then iterates).
     fn nonlinear(&self) -> bool {
         false
+    }
+
+    /// Its branches ([`Branch`]), each terminal in exactly one; empty, the default, if it does not declare them, and
+    /// then a part it is in is solved by the general solver alone.
+    fn branches(&self) -> &[Branch] {
+        &[]
     }
 
     /// Moves the terminal potentials `v` a nonlinear element is linearised at, given those it was last linearised

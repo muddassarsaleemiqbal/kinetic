@@ -12,7 +12,7 @@
 use kn_units::{Amps, Kelvin, Ohms, Volts, Watts};
 
 use kn_net_core::stamp::{at, between};
-use kn_net_core::{Ctx, Element, Node};
+use kn_net_core::{Branch, Ctx, Element, Node};
 
 /// Tungsten's resistance exponent.
 const EXPONENT: f64 = 1.2;
@@ -101,6 +101,10 @@ impl Lamp {
 impl Element<f64> for Lamp {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    fn branches(&self) -> &[Branch] {
+        &[Branch::Pair(0, 1)]
     }
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {

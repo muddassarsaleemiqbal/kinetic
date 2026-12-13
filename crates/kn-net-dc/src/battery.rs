@@ -8,7 +8,7 @@
 use kn_units::{Amps, Coulombs, Ohms, Volts, Watts};
 
 use kn_net_core::stamp::{at, between};
-use kn_net_core::{Ctx, Element, Node};
+use kn_net_core::{Branch, Ctx, Element, Node};
 
 /// Rest voltage per cell, charged and discharged.
 const CELL_FULL: f64 = 2.12;
@@ -83,6 +83,10 @@ impl Battery {
 impl Element<f64> for Battery {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    fn branches(&self) -> &[Branch] {
+        &[Branch::Pair(0, 1)]
     }
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {

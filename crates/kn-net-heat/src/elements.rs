@@ -3,7 +3,7 @@
 use kn_units::{JoulesPerKelvin, JoulesPerKilogramKelvin, Kelvin, KilogramsPerSecond, Watts, WattsPerKelvin};
 
 use kn_net_core::stamp::{add, at, between, shunt};
-use kn_net_core::{Ctx, Element, Node};
+use kn_net_core::{Branch, Ctx, Element, Node};
 
 /// A body's heat capacity at a node, `C dT/dt`, by backward Euler.
 #[derive(Clone, Debug)]
@@ -34,6 +34,10 @@ impl Element<f64> for HeatCapacity {
 
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    fn branches(&self) -> &[Branch] {
+        &[Branch::Shunt(0)]
     }
 
     fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
@@ -71,6 +75,10 @@ impl Conductance {
 impl Element<f64> for Conductance {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    fn branches(&self) -> &[Branch] {
+        &[Branch::Pair(0, 1)]
     }
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
@@ -116,6 +124,10 @@ impl Element<f64> for Convection {
         &self.terminals
     }
 
+    fn branches(&self) -> &[Branch] {
+        &[Branch::Shunt(0)]
+    }
+
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let g = self.ua.value();
         shunt(flows, jac, 1, 0, g * (at(v, 0) - self.air.value()), g);
@@ -149,6 +161,10 @@ impl HeatSource {
 impl Element<f64> for HeatSource {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    fn branches(&self) -> &[Branch] {
+        &[Branch::Shunt(0)]
     }
 
     fn eval(&self, _: &Ctx, _: &[f64], flows: &mut [f64], _: &mut [f64]) {

@@ -8,7 +8,7 @@
 use kn_units::{Amps, Kelvin, Meters, Ohms, SquareMeters, Watts};
 
 use kn_net_core::stamp::{at, between, shunt};
-use kn_net_core::{Ctx, Element, Node};
+use kn_net_core::{Branch, Ctx, Element, Node};
 
 /// Copper's resistivity at 20 °C, Ω·m (IEC 60028).
 const RHO_20: f64 = 1.7241e-8;
@@ -75,6 +75,11 @@ impl Cable {
 impl Element<f64> for Cable {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    // Its conductor and its heat terminal: the heat is the last step's, its resistance the last commit's temperature's.
+    fn branches(&self) -> &[Branch] {
+        &[Branch::Pair(0, 1), Branch::Shunt(2)]
     }
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {

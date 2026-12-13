@@ -8,7 +8,7 @@
 use kn_units::{Amps, Henries, NewtonMeters, Ohms, RadiansPerSecond, VoltSecondsPerRadian, Volts};
 
 use kn_net_core::stamp::{at, between};
-use kn_net_core::{Ctx, Element, Node, PortKind};
+use kn_net_core::{Branch, Ctx, Element, Node, PortKind};
 
 /// A DC motor.
 #[derive(Clone, Debug)]
@@ -64,6 +64,10 @@ impl DcMotor {
 impl Element<f64> for DcMotor {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    fn branches(&self) -> &[Branch] {
+        &[Branch::Pair(0, 1)]
     }
 
     fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {

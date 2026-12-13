@@ -3,7 +3,7 @@
 use kn_units::{Amps, Ohms, Volts};
 
 use kn_net_core::stamp::{at, between};
-use kn_net_core::{Ctx, Element, Node};
+use kn_net_core::{Branch, Ctx, Element, Node};
 
 /// A fixed resistance (Ohm's law).
 #[derive(Clone, Debug)]
@@ -37,6 +37,10 @@ impl Resistor {
 impl Element<f64> for Resistor {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    fn branches(&self) -> &[Branch] {
+        &[Branch::Pair(0, 1)]
     }
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
@@ -81,6 +85,10 @@ impl Switch {
 impl Element<f64> for Switch {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    fn branches(&self) -> &[Branch] {
+        &[Branch::Pair(0, 1)]
     }
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {

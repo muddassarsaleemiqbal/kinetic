@@ -15,7 +15,7 @@
 use kn_units::{Amps, Henries, Ohms, Seconds, Volts};
 
 use kn_net_core::stamp::{at, between};
-use kn_net_core::{Ctx, Element, Node};
+use kn_net_core::{Branch, Ctx, Element, Node};
 
 /// A relay. Terminals: coil +, coil −, contact a, contact b (normally open).
 #[derive(Clone, Debug)]
@@ -125,6 +125,11 @@ impl Relay {
 impl Element<f64> for Relay {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    // Its coil and its contact: the contact's state moves only at the commit.
+    fn branches(&self) -> &[Branch] {
+        &[Branch::Pair(0, 1), Branch::Pair(2, 3)]
     }
 
     fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {

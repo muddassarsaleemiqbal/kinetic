@@ -6,7 +6,7 @@
 use kn_units::{Amps, Volts};
 
 use kn_net_core::stamp::{at, between};
-use kn_net_core::{Ctx, Element, Limit, Node};
+use kn_net_core::{Branch, Ctx, Element, Limit, Node};
 
 /// The thermal voltage at 300 K, `k T / q`, V (CODATA 2018 constants).
 const THERMAL: f64 = 1.380_649e-23 * 300.0 / 1.602_176_634e-19;
@@ -111,6 +111,10 @@ impl Diode {
 impl Element<f64> for Diode {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    fn branches(&self) -> &[Branch] {
+        &[Branch::Pair(0, 1)]
     }
 
     fn nonlinear(&self) -> bool {

@@ -3,7 +3,7 @@
 use kn_units::{Amps, Ohms, Seconds};
 
 use kn_net_core::stamp::{at, between};
-use kn_net_core::{Ctx, Element, Node};
+use kn_net_core::{Branch, Ctx, Element, Node};
 use kn_net_protection::{BLADE_FUSE, InverseTime};
 
 /// A fuse.
@@ -93,6 +93,10 @@ impl Fuse {
 impl Element<f64> for Fuse {
     fn terminals(&self) -> &[Node] {
         &self.terminals
+    }
+
+    fn branches(&self) -> &[Branch] {
+        &[Branch::Pair(0, 1)]
     }
 
     fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
