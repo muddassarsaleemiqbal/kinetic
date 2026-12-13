@@ -32,7 +32,7 @@ mod superstructure;
 mod winches;
 
 pub(crate) use oil::supply;
-pub(crate) use run::{Machine, Worked, coupled_world, single};
+pub(crate) use run::{Machine, Worked, coupled_world, coupled_world_with, single};
 
 #[cfg(test)]
 mod tests;

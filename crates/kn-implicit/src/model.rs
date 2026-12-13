@@ -94,11 +94,47 @@ pub struct RopeNode {
     pub place: RopePlace,
 }
 
+/// A drum's rope, wound in layers across the drum's width, each `d √3 / 2` above the last (as `kn-rope`'s spool): the
+/// radius the rope leaves at grows with the rope wound on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spool {
+    /// The rope's centreline radius in the first layer, m.
+    pub root: f64,
+    /// The drum's width between its flanges, m.
+    pub width: f64,
+    /// The rope's diameter, m.
+    pub diameter: f64,
+    /// The rope wound on it, m.
+    pub length: f64,
+}
+
+impl Spool {
+    /// The rope's centreline radius where it leaves: that of the layer holding its last turn (at most 64 layers).
+    #[must_use]
+    pub fn radius(&self) -> f64 {
+        let step = self.diameter * kn_math::det::sqrt(3.0) / 2.0;
+        let turns = ((self.width / self.diameter).floor()).max(1.0);
+        let mut left = self.length;
+        let mut r = self.root;
+        for _ in 0..64 {
+            let holds = turns * core::f64::consts::TAU * r;
+            if left <= holds {
+                break;
+            }
+            left -= holds;
+            r += step;
+        }
+        r
+    }
+}
+
 /// A rope of straight spans between its nodes, each a one-sided row.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RopeDesc {
     /// Start, rims, end.
     pub nodes: Vec<RopeNode>,
+    /// When it starts on a drum (its first node a rim), the rope wound there: the drum's radius follows it.
+    pub spool: Option<Spool>,
     /// Each span's free length, m (one fewer than the nodes).
     pub free: Vec<f64>,
     /// Each span's ends at the start, world (to pick each rim's tangent side).

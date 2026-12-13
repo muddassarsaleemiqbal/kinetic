@@ -339,7 +339,8 @@ fn build_ropes(model: &Model, members: &[Member], bodies: &[Body]) -> Vec<Rope> 
                 .zip(&d.ends)
                 .map(|(&free, &(a, b))| Span { free, a, b, group: 0, taut: true, impulse: 0.0 })
                 .collect();
-            let mut rope = Rope { nodes, spans, stiffness: d.stiffness.max(1.0), retardation: d.retardation };
+            let mut rope =
+                Rope { nodes, spans, spool: d.spool, stiffness: d.stiffness.max(1.0), retardation: d.retardation };
             rope.locate(bodies);
             rope
         })

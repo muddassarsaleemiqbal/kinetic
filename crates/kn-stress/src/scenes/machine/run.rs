@@ -114,7 +114,12 @@ impl Machine {
 
 /// A world stepped at the coupled rate with one substep, on a concrete ground.
 pub(crate) fn coupled_world() -> World {
-    let settings = Settings { step: Seconds::new(DT_COUPLED), substeps: 1, ..Settings::default() };
+    coupled_world_with(1)
+}
+
+/// A world stepped at the coupled rate with `substeps` substeps a step, on a concrete ground.
+pub(crate) fn coupled_world_with(substeps: usize) -> World {
+    let settings = Settings { step: Seconds::new(DT_COUPLED), substeps, ..Settings::default() };
     let mut world = World::new(settings);
     let ground = cuboid(2000.0, 1.0, 2000.0);
     // The ground is within every real-world range: nothing to refuse.

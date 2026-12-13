@@ -23,13 +23,24 @@ fn main() {
     let steps: u64 = args.first().and_then(|s| s.parse().ok()).unwrap_or(2400);
     let passes: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(4);
     let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().ok();
-    let stock1 = one.as_ref().and_then(|p| p.install(|| stock(steps, 1)));
+    let stock1 = one.as_ref().and_then(|p| p.install(|| stock(steps, 1, 1)));
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let all = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok();
-    let stock_n = all.as_ref().and_then(|p| p.install(|| stock(steps, 1)));
+    let stock_n = all.as_ref().and_then(|p| p.install(|| stock(steps, 1, 1)));
+    let fine: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+    let reference = (fine > 1).then(|| all.as_ref().and_then(|p| p.install(|| stock(steps, 1, fine)))).flatten();
     let spike = implicit(steps, 1, Settings { passes, ..Settings::default() });
     println!("scene A x1, {steps} steps of 1/240 s; pool {threads} threads");
-    for (name, r) in [("stock, 1 thread", &stock1), ("stock, pool", &stock_n), ("implicit, 1 thread", &spike)] {
+    let fine_name = format!("stock, {fine} substeps");
+    for (name, r) in [
+        ("stock, 1 thread", &stock1),
+        ("stock, pool", &stock_n),
+        (fine_name.as_str(), &reference),
+        ("implicit, 1 thread", &spike),
+    ] {
+        if r.is_none() && name == fine_name {
+            continue;
+        }
         match r {
             Some(r) => show(name, r),
             None => println!("{name}: could not build"),
@@ -37,9 +48,14 @@ fn main() {
     }
     if let (Some(a), Some(b)) = (&stock1, &spike) {
         println!("ratio, stock 1 thread / implicit: {:.2}", a.physics_ms[0] / b.physics_ms[0]);
-        println!("   t (s)  hook stock  hook implicit  boom stock  boom implicit");
-        for (x, y) in a.samples.iter().zip(&b.samples) {
-            println!("{:>8.1} {:>11.4} {:>14.4} {:>11.3} {:>14.3}", x[0], x[1], y[1], x[2], y[2]);
+        println!("   t (s)  hook stock  hook implicit  hook fine  boom stock  boom implicit  boom fine");
+        let none = [f64::NAN; 3];
+        for (k, (x, y)) in a.samples.iter().zip(&b.samples).enumerate() {
+            let z = reference.as_ref().and_then(|r| r.samples.get(k)).unwrap_or(&none);
+            println!(
+                "{:>8.1} {:>11.4} {:>14.4} {:>10.4} {:>11.3} {:>14.3} {:>10.3}",
+                x[0], x[1], y[1], z[1], x[2], y[2], z[2]
+            );
         }
     }
 }

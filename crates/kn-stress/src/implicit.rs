@@ -11,7 +11,7 @@ use kn_couple::Line;
 use kn_math::DVec3;
 use kn_physics::World;
 
-use crate::scenes::machine::{Machine, coupled_world};
+use crate::scenes::machine::{Machine, coupled_world_with};
 use crate::stage::Stage;
 use crate::{Coupled, time_of};
 
@@ -65,9 +65,9 @@ fn hash(solver: &kn_implicit::Solver, n: usize) -> u64 {
     h
 }
 
-/// Scene A at scale 1 from `seed`: its world, machine and network.
-fn build(seed: u64) -> Option<(World, Machine, Coupled<f64>)> {
-    let mut world = coupled_world();
+/// Scene A at scale 1 from `seed` in a world of `substeps` substeps a step: its world, machine and network.
+fn build(seed: u64, substeps: usize) -> Option<(World, Machine, Coupled<f64>)> {
+    let mut world = coupled_world_with(substeps);
     let (machine, coupled) = Machine::build(&mut world, DVec3::ZERO, 1, 1, seed)?;
     Some((world, machine, coupled))
 }
@@ -77,10 +77,11 @@ fn mean(sum: f64, n: u64) -> f64 {
     sum / f64::from(u32::try_from(n.max(1)).unwrap_or(u32::MAX))
 }
 
-/// Scene A stepped `steps` times by the world, as the stress bench steps it.
+/// Scene A stepped `steps` times by the world, as the stress bench steps it with `substeps` 1 (more make a finer
+/// reference: the network still steps at the coupled rate).
 #[must_use]
-pub fn stock(steps: u64, seed: u64) -> Option<Report> {
-    let (world, machine, coupled) = build(seed)?;
+pub fn stock(steps: u64, seed: u64, substeps: usize) -> Option<Report> {
+    let (world, machine, coupled) = build(seed, substeps)?;
     let (hook, base) = machine.watch();
     let mut stage = Stage::new(world);
     stage.nets.push(coupled);
@@ -115,7 +116,7 @@ pub fn stock(steps: u64, seed: u64) -> Option<Report> {
 /// Scene A stepped `steps` times by the implicit solver with `settings`, its network coupled as the world's is.
 #[must_use]
 pub fn implicit(steps: u64, seed: u64, settings: Settings) -> Option<Report> {
-    let (world, machine, mut coupled) = build(seed)?;
+    let (world, machine, mut coupled) = build(seed, 1)?;
     let (hook, base) = machine.watch();
     let export = world.export();
     let loops: Vec<usize> = export

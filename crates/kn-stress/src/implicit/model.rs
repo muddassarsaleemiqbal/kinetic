@@ -2,7 +2,7 @@
 //! each world joint's index in the model and whether it turns, and the joints' motion read back as ports read it.
 
 use kn_couple::Joints;
-use kn_implicit::{BodyDesc, CouplingDesc, JointDesc, Kind, Model, RopeDesc, RopeNode, RopePlace, Solver};
+use kn_implicit::{BodyDesc, CouplingDesc, JointDesc, Kind, Model, RopeDesc, RopeNode, RopePlace, Solver, Spool};
 use kn_physics::{Export, JointId, JointKind, JointMotion};
 use kn_units::{Meters, MetersPerSecond, Radians, RadiansPerSecond};
 
@@ -80,6 +80,7 @@ pub fn model(export: &Export) -> (Model, Map) {
         .ropes
         .iter()
         .map(|r| RopeDesc {
+            spool: r.spool.map(|s| Spool { root: s.root, width: s.width, diameter: s.diameter, length: s.length }),
             nodes: r
                 .nodes
                 .iter()

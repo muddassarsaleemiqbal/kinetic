@@ -34,7 +34,7 @@ mod rows;
 mod solver;
 mod step;
 
-pub use model::{BodyDesc, CouplingDesc, JointDesc, Kind, Model, RopeDesc, RopeNode, RopePlace, Settings};
+pub use model::{BodyDesc, CouplingDesc, JointDesc, Kind, Model, RopeDesc, RopeNode, RopePlace, Settings, Spool};
 pub use solver::{Solver, Stats};
 
 #[cfg(test)]

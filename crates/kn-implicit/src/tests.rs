@@ -205,6 +205,7 @@ fn rope_stretches_by_its_load() {
     m.bodies.push(body(1.0, DVec3::ZERO, true));
     m.bodies.push(body(100.0, DVec3::new(0.0, -2.0, 0.0), false));
     m.ropes.push(RopeDesc {
+        spool: None,
         nodes: vec![
             RopeNode { body: 0, place: RopePlace::Point(DVec3::ZERO) },
             RopeNode { body: 1, place: RopePlace::Point(DVec3::ZERO) },
@@ -280,4 +281,14 @@ fn kkt_solve_matches() {
     let size: f64 = x.iter().map(|v| v.abs()).fold(0.0, f64::max);
     eprintln!("kkt residual {res:.3e} (x up to {size:.3e}) order {:?}", p.order);
     assert!(res < 1e-6 * size.max(1.0));
+}
+
+/// A drum's spool leaves at its first layer's radius until that layer is full, then a layer's step higher (as
+/// `kn-rope`'s: a 0.8 m drum of 0.37 m root holds 20 turns of a 40 mm rope a layer, 46.5 m).
+#[test]
+fn spool_steps_up_a_layer() {
+    let mut s = crate::Spool { root: 0.37, width: 0.8, diameter: 0.04, length: 40.0 };
+    assert!((s.radius() - 0.37).abs() < 1e-15);
+    s.length = 50.0;
+    assert!((s.radius() - (0.37 + 0.04 * kn_math::det::sqrt(3.0) / 2.0)).abs() < 1e-15);
 }

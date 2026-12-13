@@ -46,6 +46,8 @@ pub struct JointExport {
 pub struct RopeExport {
     /// Its nodes.
     pub nodes: Vec<(usize, kn_rope::Place)>,
+    /// The rope wound on its drum, when it starts on one: its layers set the radius it leaves at.
+    pub spool: Option<kn_rope::Spool>,
     /// Each span's free length, m.
     pub free: Vec<f64>,
     /// Each span's ends, world.
@@ -107,6 +109,7 @@ impl World {
             .iter()
             .map(|r| RopeExport {
                 nodes: r.nodes.iter().map(|n| (n.body, n.place)).collect(),
+                spool: r.spool,
                 free: r.segments.iter().map(|s| s.free).collect(),
                 ends: r.segments.iter().map(|s| (s.span.a, s.span.b)).collect(),
                 stiffness: r.stiffness,

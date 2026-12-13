@@ -7,7 +7,7 @@
 use kn_math::{DQuat, DVec3};
 
 use crate::body::Body;
-use crate::model::RopePlace;
+use crate::model::{RopePlace, Spool};
 use crate::rows::Rows;
 
 /// A rope node, in its body's frame.
@@ -37,6 +37,8 @@ pub(crate) struct Span {
 pub(crate) struct Rope {
     pub nodes: Vec<Node>,
     pub spans: Vec<Span>,
+    /// The rope on its drum (node 0), when it starts on one.
+    pub spool: Option<Spool>,
     pub stiffness: f64,
     pub retardation: f64,
 }
@@ -66,7 +68,13 @@ impl Rope {
         let Some(b) = bodies.get(n.body) else { return prev };
         match n.place {
             RopePlace::Point(p) => b.x + b.q * p,
-            RopePlace::Rim { centre, axis, radius } => tangent(b.x + b.q * centre, b.q * axis, radius, other, prev),
+            RopePlace::Rim { centre, axis, radius } => {
+                let r = match (i, self.spool) {
+                    (0, Some(s)) => s.radius(),
+                    _ => radius,
+                };
+                tangent(b.x + b.q * centre, b.q * axis, r, other, prev)
+            }
         }
     }
 
@@ -119,7 +127,14 @@ impl Rope {
                 let (Some(&(x0, q0)), Some(b1)) = (before.get(n.body), after.get(n.body)) else { continue };
                 let local = q0.inverse() * (then - x0);
                 let moved = b1.x + b1.q * local;
-                s.free += (moved - now).dot(u);
+                let carried = (moved - now).dot(u);
+                s.free += carried;
+                // Rope paid off the drum leaves its spool; rope wound on joins it.
+                if node == 0
+                    && let Some(sp) = self.spool.as_mut()
+                {
+                    sp.length = (sp.length - carried).max(0.0);
+                }
             }
             s.free = s.free.max(1e-3);
         }
