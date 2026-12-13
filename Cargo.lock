@@ -3777,6 +3777,7 @@ name = "kn-stress"
 version = "0.1.0"
 dependencies = [
  "kn-couple",
+ "kn-implicit",
  "kn-math",
  "kn-net",
  "kn-physics",

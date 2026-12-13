@@ -79,6 +79,11 @@ impl Machine {
         Some((machine, built.coupled))
     }
 
+    /// The main hook and the boom's base section.
+    pub(crate) const fn watch(&self) -> (kn_physics::BodyId, kn_physics::BodyId) {
+        self.watch
+    }
+
     /// Moves the controls for time `t` (s since the start): the soft starter ramps the motors up over 3 s; after
     /// 4 s each valve follows its schedule (the jacks extend once, from 4 s to 6 s, then hold).
     pub fn control(&self, net: &mut kn_net::Network<f64>, t: f64) {

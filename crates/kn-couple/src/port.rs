@@ -10,6 +10,19 @@ use kn_physics::{Drive, JointId, JointMotion, World};
 use kn_units::{Meters, MetersPerSecond, NewtonMeterSecondsPerRadian, NewtonMeters, NewtonSecondsPerMeter, Newtons};
 use kn_units::{Radians, RadiansPerSecond};
 
+/// Where joints are and how fast they move: the world's own, or another solver's stepping the same bodies (the
+/// implicit machine step's spike in `kn-stress`).
+pub trait Joints {
+    /// The joint's free motion, if it has one.
+    fn motion(&self, joint: JointId) -> Option<JointMotion>;
+}
+
+impl Joints for World {
+    fn motion(&self, joint: JointId) -> Option<JointMotion> {
+        self.joint_motion(joint)
+    }
+}
+
 /// A port's joint and where it was at the start of the step.
 #[derive(Clone, Copy, Debug)]
 pub struct Port {
@@ -38,15 +51,20 @@ impl Port {
     }
 
     /// The joint's motion as a port's.
-    fn motion(world: &World, joint: JointId) -> Option<(PortMotion, f64)> {
-        Some(match world.joint_motion(joint)? {
+    fn motion<W: Joints + ?Sized>(world: &W, joint: JointId) -> Option<(PortMotion, f64)> {
+        Some(match world.motion(joint)? {
             JointMotion::Turning { angle, rate } => (PortMotion::Turning { angle, rate }, angle.value()),
             JointMotion::Sliding { travel, rate } => (PortMotion::Sliding { travel, rate }, travel.value()),
         })
     }
 
     /// Before the solve: tells the network where the joint is and how fast it moves.
-    pub fn sense<S: Scalar, T: Element<S>>(&mut self, world: &World, net: &mut Network<S>, h: Handle<T>) {
+    pub fn sense<S: Scalar, T: Element<S>, W: Joints + ?Sized>(
+        &mut self,
+        world: &W,
+        net: &mut Network<S>,
+        h: Handle<T>,
+    ) {
         if let Some((motion, at)) = Self::motion(world, self.joint) {
             self.at = at;
             net.set_motion(h, motion);
@@ -64,7 +82,13 @@ impl Port {
     }
 
     /// After the world's step: tells the network the joint's new position and its mean rate over the step.
-    pub fn settle<S: Scalar, T: Element<S>>(&self, world: &World, net: &mut Network<S>, h: Handle<T>, dt: f64) {
+    pub fn settle<S: Scalar, T: Element<S>, W: Joints + ?Sized>(
+        &self,
+        world: &W,
+        net: &mut Network<S>,
+        h: Handle<T>,
+        dt: f64,
+    ) {
         let Some((motion, at)) = Self::motion(world, self.joint) else { return };
         let mean = (at - self.at) / dt;
         let motion = match motion {

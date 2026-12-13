@@ -112,8 +112,8 @@ impl Solver {
                 force: DVec3::ZERO,
             };
             let (raw, _) = j.measure(&bodies);
-            j.zero = d.start - raw;
-            j.q = d.start;
+            j.zero = if d.start.is_finite() { d.start - raw } else { 0.0 };
+            j.q = raw + j.zero;
             j.qd = j.measure(&bodies).1;
             if let Some(slot) = joint_of.get_mut(ji) {
                 *slot = Some(joints.len());
@@ -250,17 +250,25 @@ impl Solver {
     /// The widest gap between the two anchors of any joint, m.
     #[must_use]
     pub fn widest_gap(&self) -> f64 {
-        self.joints
-            .iter()
-            .filter_map(|j| {
-                let (a, b) = (self.bodies.get(j.a)?, self.bodies.get(j.b)?);
-                let d = (b.x + b.q * j.ab) - (a.x + a.q * j.aa);
-                Some(match j.kind {
-                    Kind::Slider => (d - (a.q * j.fa * DVec3::X) * d.dot(a.q * j.fa * DVec3::X)).length(),
-                    _ => d.length(),
-                })
-            })
-            .fold(0.0, f64::max)
+        self.joints.iter().map(|j| self.gap(j)).fold(0.0, f64::max)
+    }
+
+    /// Model joint `joint`'s gap between its anchors (off its axis, for a slider), m; 0 for a weld.
+    #[must_use]
+    pub fn joint_gap(&self, joint: usize) -> f64 {
+        self.solver_joint(joint).and_then(|j| self.joints.get(j)).map_or(0.0, |j| self.gap(j))
+    }
+
+    fn gap(&self, j: &Joint) -> f64 {
+        let (Some(a), Some(b)) = (self.bodies.get(j.a), self.bodies.get(j.b)) else { return 0.0 };
+        let d = (b.x + b.q * j.ab) - (a.x + a.q * j.aa);
+        match j.kind {
+            Kind::Slider => {
+                let axis = a.q * j.fa * DVec3::X;
+                (d - axis * d.dot(axis)).length()
+            }
+            _ => d.length(),
+        }
     }
 
     /// Kinetic energy plus gravity's potential, J.

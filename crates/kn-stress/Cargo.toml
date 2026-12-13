@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 kn-couple.workspace = true
+kn-implicit.workspace = true
 kn-math.workspace = true
 kn-net.workspace = true
 kn-physics.workspace = true

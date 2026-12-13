@@ -1,0 +1,146 @@
+//! A read-only copy of the world's model for another solver to be built from (the implicit machine step's spike,
+//! `kn-implicit`, set beside this one by `kn-stress`): every body's mass, inertia, pose and shape, every joint's
+//! description and position, every coupling and every rope's nodes and spans, as they stand now. Nothing here changes
+//! the world.
+
+use kn_body::{Place, Pose};
+use kn_geom::Shape;
+use kn_math::DVec3;
+
+use super::{BodyId, JointId, World};
+use crate::JointDesc;
+
+/// A body as it stands.
+#[derive(Clone, Copy, Debug)]
+pub struct BodyExport {
+    /// Its mass, kg (0 for a static body).
+    pub mass: f64,
+    /// Its principal central inertia along its own axes, kg m².
+    pub inertia: DVec3,
+    /// Its pose (its centre of mass and axes).
+    pub pose: Pose,
+    /// Its shape.
+    pub shape: Shape,
+    /// Its material's friction.
+    pub friction: f64,
+    /// Whether it is static.
+    pub fixed: bool,
+}
+
+/// A joint as it stands.
+#[derive(Clone, Copy, Debug)]
+pub struct JointExport {
+    /// Its parent body's index.
+    pub parent: usize,
+    /// Its child body's index.
+    pub child: usize,
+    /// How it was described.
+    pub desc: JointDesc,
+    /// Its free coordinate (a tree hinge's angle or slider's travel), if the world tracks one.
+    pub position: Option<f64>,
+}
+
+/// A rope as it stands: its nodes (body index and where on it), each span's free length and ends, `E A` and its
+/// retardation time.
+#[derive(Clone, Debug)]
+pub struct RopeExport {
+    /// Its nodes.
+    pub nodes: Vec<(usize, kn_rope::Place)>,
+    /// Each span's free length, m.
+    pub free: Vec<f64>,
+    /// Each span's ends, world.
+    pub ends: Vec<(DVec3, DVec3)>,
+    /// `E A`, N.
+    pub stiffness: f64,
+    /// The Kelvin-Voigt retardation time, s.
+    pub retardation: f64,
+}
+
+/// The world's model as it stands.
+#[derive(Clone, Debug, Default)]
+pub struct Export {
+    /// Every body, by index (a removed one as static and massless).
+    pub bodies: Vec<BodyExport>,
+    /// Every unbroken joint, with its id.
+    pub joints: Vec<(JointId, JointExport)>,
+    /// Every coupling: (joint index, ratio) terms and the value held.
+    pub couplings: Vec<(Vec<(usize, f64)>, f64)>,
+    /// Every rope.
+    pub ropes: Vec<RopeExport>,
+}
+
+impl BodyId {
+    /// Its index among the world's bodies.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self.0
+    }
+}
+
+impl JointId {
+    /// Its index among the world's joints.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self.0
+    }
+}
+
+impl World {
+    /// A copy of the world's model as it stands now.
+    #[must_use]
+    pub fn export(&self) -> Export {
+        let bodies = (0..self.bodies.len()).map(|i| self.body_export(i)).collect();
+        let joints = self
+            .joints()
+            .filter_map(|id| {
+                let j = self.joints.get(id.0)?;
+                let position = self.joint_motion(id).map(|m| match m {
+                    crate::JointMotion::Turning { angle, .. } => angle.value(),
+                    crate::JointMotion::Sliding { travel, .. } => travel.value(),
+                });
+                Some((id, JointExport { parent: j.parent, child: j.child, desc: j.desc, position }))
+            })
+            .collect();
+        let couplings = self.couplings.iter().map(|c| (c.terms.clone(), c.rest)).collect();
+        let ropes = self
+            .ropes
+            .iter()
+            .map(|r| RopeExport {
+                nodes: r.nodes.iter().map(|n| (n.body, n.place)).collect(),
+                free: r.segments.iter().map(|s| s.free).collect(),
+                ends: r.segments.iter().map(|s| (s.span.a, s.span.b)).collect(),
+                stiffness: r.stiffness,
+                retardation: r.retardation,
+            })
+            .collect();
+        Export { bodies, joints, couplings, ropes }
+    }
+
+    /// Body `i` as it stands: a link's own mass, or its rider's where it is welded into a composite link.
+    fn body_export(&self, i: usize) -> BodyExport {
+        let pose = self.pose_of(i);
+        let Some(b) = self.bodies.get(i) else {
+            return BodyExport {
+                mass: 0.0,
+                inertia: DVec3::ZERO,
+                pose,
+                shape: Shape::Box { half_extents: DVec3::splat(0.01) },
+                friction: 0.0,
+                fixed: true,
+            };
+        };
+        let (mass, inertia, fixed) = match b.place {
+            Place::Link { tree, link } => {
+                let l = self.trees.get(tree).and_then(|t| t.links.get(link));
+                let rider = l.and_then(|l| l.riders.iter().find(|r| r.body == i));
+                match (rider, l) {
+                    (Some(r), _) => (r.mass, r.inertia, false),
+                    (None, Some(l)) => (l.mass, l.inertia, false),
+                    (None, None) => (0.0, DVec3::ZERO, true),
+                }
+            }
+            Place::Static(_) | Place::Removed => (0.0, DVec3::ZERO, true),
+        };
+        BodyExport { mass, inertia, pose, shape: b.shape, friction: b.material.friction, fixed }
+    }
+}

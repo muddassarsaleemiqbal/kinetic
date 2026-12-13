@@ -15,6 +15,7 @@ mod breaks;
 mod composite;
 mod detect;
 mod edit;
+mod export;
 mod islands;
 mod loops;
 mod now;
@@ -33,6 +34,7 @@ pub use api::{BodyDesc, BodyKind, CouplingDesc};
 #[cfg(test)]
 pub(crate) use breaks::BREAKS_A_STEP;
 pub use edit::{BodyLoad, LoadIndex};
+pub use export::{BodyExport, Export, JointExport, RopeExport};
 pub use pool::{set_thread_start, wide};
 pub use ropes::RopeDesc;
 pub use state::{BodyId, CouplingId, JointError, JointId, RopeId, World};

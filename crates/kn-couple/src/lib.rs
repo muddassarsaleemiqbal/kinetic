@@ -6,4 +6,4 @@
 
 mod port;
 
-pub use port::{Line, Port, apply};
+pub use port::{Joints, Line, Port, apply};

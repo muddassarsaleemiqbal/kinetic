@@ -64,7 +64,8 @@ pub struct JointDesc {
     pub damping: f64,
     /// The free motion's limits (m or rad), hinges and sliders.
     pub limits: Option<[f64; 2]>,
-    /// The free coordinate at the start (a hinge's angle may be past a turn), m or rad.
+    /// The free coordinate at the start (a hinge's angle may be past a turn), m or rad; not finite to take it as
+    /// measured from the frames.
     pub start: f64,
 }
 

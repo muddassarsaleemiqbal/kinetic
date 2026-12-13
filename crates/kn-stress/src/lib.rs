@@ -16,6 +16,7 @@ mod couple;
 pub mod fuzz;
 pub mod gate;
 mod hash;
+pub mod implicit;
 pub mod lattice;
 pub mod rig;
 mod rng;

@@ -2,7 +2,7 @@
 //! joint, the network solves, every port's drive line goes to its joint, the world steps, every port settles and
 //! the network commits (`docs/decisions.md`, entry 4).
 
-use kn_couple::{Line, Port};
+use kn_couple::{Joints, Line, Port};
 use kn_net::{Element, Handle, Network, Report, Scalar};
 use kn_physics::{JointId, World};
 use kn_units::Seconds;
@@ -11,9 +11,9 @@ use kn_units::Seconds;
 trait Link<S: Scalar>: Send + Sync {
     /// The joint it drives.
     fn joint(&self) -> JointId;
-    fn sense(&mut self, world: &World, net: &mut Network<S>);
+    fn sense(&mut self, world: &dyn Joints, net: &mut Network<S>);
     fn drive(&self, net: &Network<S>, lines: &mut Vec<Line>);
-    fn settle(&self, world: &World, net: &mut Network<S>, dt: f64);
+    fn settle(&self, world: &dyn Joints, net: &mut Network<S>, dt: f64);
 }
 
 /// A port on a typed element.
@@ -27,7 +27,7 @@ impl<S: Scalar, T: Element<S>> Link<S> for Linked<T> {
         self.port.joint
     }
 
-    fn sense(&mut self, world: &World, net: &mut Network<S>) {
+    fn sense(&mut self, world: &dyn Joints, net: &mut Network<S>) {
         self.port.sense(world, net, self.handle);
     }
 
@@ -35,7 +35,7 @@ impl<S: Scalar, T: Element<S>> Link<S> for Linked<T> {
         self.port.drive(net, self.handle, lines);
     }
 
-    fn settle(&self, world: &World, net: &mut Network<S>, dt: f64) {
+    fn settle(&self, world: &dyn Joints, net: &mut Network<S>, dt: f64) {
         self.port.settle(world, net, self.handle, dt);
     }
 }
@@ -90,7 +90,7 @@ impl<S: Scalar> Coupled<S> {
     }
 
     /// Before the solve: every port senses its joint.
-    pub fn sense(&mut self, world: &World) {
+    pub fn sense(&mut self, world: &dyn Joints) {
         for l in &mut self.links {
             l.sense(world, &mut self.net);
         }
@@ -123,7 +123,7 @@ impl<S: Scalar> Coupled<S> {
     }
 
     /// After the world's step: every port settles.
-    pub fn settle(&mut self, world: &World, dt: f64) {
+    pub fn settle(&mut self, world: &dyn Joints, dt: f64) {
         for l in &self.links {
             l.settle(world, &mut self.net, dt);
         }
