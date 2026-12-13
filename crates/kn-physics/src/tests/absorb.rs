@@ -1,0 +1,60 @@
+//! Two worlds stepped apart and then joined go on as one world that held both from the start would.
+
+use kn_math::DVec3;
+
+use super::{ground, sixtieth};
+use crate::{BodyDesc, JointDesc, JointKind, Material, Pose, Shape, World};
+
+/// A falling hinged pair and a stack of three boxes, around `x`.
+fn scene(w: &mut World, x: f64) {
+    let size = DVec3::new(0.4, 0.1, 0.1);
+    let at = |dx: f64, y: f64| Pose::at(DVec3::new(x + dx, y, 0.0));
+    let a = w.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, at(0.0, 1.0))).unwrap();
+    let b = w.add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, at(0.4, 1.0))).unwrap();
+    let hinge = JointDesc::new(
+        JointKind::Hinge { limits: None },
+        DVec3::new(0.2, 0.0, 0.0),
+        DVec3::new(-0.2, 0.0, 0.0),
+        DVec3::Z,
+    );
+    w.add_joint(a, b, &hinge).unwrap();
+    for k in 0..3 {
+        let y = 0.051 + 0.101 * f64::from(k);
+        w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, at(2.0, y))).unwrap();
+    }
+}
+
+fn state(w: &World) -> String {
+    let mut out = String::new();
+    w.write_state(&mut out).unwrap();
+    out
+}
+
+/// The joined world's state after 1.5 s apart and 1.5 s joined is the shared world's after 3 s, bit for bit: the
+/// two scenes never touch, so sharing a world changes nothing for either.
+#[test]
+fn two_worlds_joined_go_on_as_one_world() {
+    let mut both = World::default();
+    ground(&mut both);
+    scene(&mut both, 0.0);
+    scene(&mut both, 20.0);
+    let (mut a, mut b) = (World::default(), World::default());
+    ground(&mut a);
+    ground(&mut b);
+    scene(&mut a, 0.0);
+    scene(&mut b, 20.0);
+    for _ in 0..90 {
+        sixtieth(&mut both);
+        sixtieth(&mut a);
+        sixtieth(&mut b);
+    }
+    let ids: Vec<_> = b.bodies().collect();
+    let joined = a.absorb(&b).unwrap();
+    let moved: Vec<_> = ids.into_iter().map(|id| joined.body(id)).collect();
+    assert_eq!(moved, a.bodies().take(1).chain(a.bodies().skip(6)).collect::<Vec<_>>());
+    for _ in 0..90 {
+        sixtieth(&mut both);
+        sixtieth(&mut a);
+    }
+    assert_eq!(state(&a), state(&both));
+}

@@ -6,7 +6,7 @@ use rayon::prelude::*;
 
 use kn_couple::Line;
 use kn_math::Complex;
-use kn_physics::World;
+use kn_physics::{Absorbed, World};
 
 use crate::Coupled;
 use crate::hash::Hasher;
@@ -161,6 +161,33 @@ impl Stage {
             split.networks += ms(t);
         });
         split
+    }
+
+    /// Takes in `other`, a stage stepped apart from this one until now (`World::absorb`): its world joins this one's
+    /// and its networks follow this one's, their ports renumbered. Each network is solved on its own, so a network
+    /// goes on as it would have on its own stage.
+    ///
+    /// # Errors
+    ///
+    /// The world's ([`kn_physics::AbsorbError`]), or a step of another length, with `other` given back; this stage
+    /// is left as it was.
+    pub fn absorb(&mut self, other: Self) -> Result<Absorbed, (kn_physics::AbsorbError, Box<Self>)> {
+        if self.dt.to_bits() != other.dt.to_bits() {
+            return Err((kn_physics::AbsorbError::Settings, Box::new(other)));
+        }
+        let ids = match self.world.absorb(&other.world) {
+            Ok(ids) => ids,
+            Err(e) => return Err((e, Box::new(other))),
+        };
+        for mut c in other.nets {
+            c.renumber(&ids);
+            self.nets.push(c);
+        }
+        for mut c in other.ac {
+            c.renumber(&ids);
+            self.ac.push(c);
+        }
+        Ok(ids)
     }
 
     /// Adds the world's and every network's state to a hash.

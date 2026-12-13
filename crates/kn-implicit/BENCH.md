@@ -122,3 +122,40 @@ holds. The time needs the Mac: today's fleet is 148 to 153 ms a frame on one M4 
 this VM is about 2.1 times slower; the islands' 238 ms here is then roughly 113 ms of M4 work a frame, which would need
 about 3.6 fully used performance cores to reach 37 ms. That is an estimate, not a measurement. Scene A is one island, so
 the split neither helps nor slows it.
+
+# Physics plan P1 in the engine: islands that join
+
+The spike above is now built in properly, beside today's path and off unless used:
+
+- `World::absorb` (`kn-physics`, `world/absorb.rs`) takes one world into another: the second's bodies, trees, joints,
+  couplings, ropes, kept contacts and joint impulses, sleep, broad-phase boxes and paths, renumbered after the first's;
+  its static bodies are the first's. `World::extent` and `World::moving_boxes` say where the moving bodies are and how
+  fast they go. Test: two scenes stepped 1.5 s in worlds of their own, joined and stepped 1.5 s more, end bit for bit
+  as one world that held both for 3 s.
+- `Stage::absorb` (`kn-stress`) joins two stages, each network kept whole with its ports renumbered.
+- `kn-stress::archipelago` steps a scene's machines as islands, each frame of each island one task on the pool. Before
+  a frame every moving body's box is grown by how far its island could move in the frame (its fastest point's speed,
+  plus 100 m/s² of surge, plus 0.25 m) and marked in a 2 m grid; islands that mark a cell in common are joined first.
+  One box round each machine was tried first and was too coarse: a crane's jib reaches over its neighbour's carrier, so
+  whole rows of the fleet joined. No rollback is built: the join comes before the frame, and a meeting the grown boxes
+  did not foresee is counted as late (none happened).
+
+| scene B, 20 machines, 120 frames, 4 threads, same run | a frame | worst frame | islands at the end |
+|---|---|---|---|
+| today, 30 m apart | 145.1 ms | 189.1 ms | |
+| islands, 30 m apart | 72.3 ms | 92.9 ms | 20 (no joins) |
+| today, 23 m apart | 143.9 ms | 182.6 ms | |
+| islands, 23 m apart | 79.0 ms | 109.2 ms | 12 (8 joins, the last before frame 37) |
+
+- 30 m (the fleet as built): 2.01 times today's speed, every machine bit for bit the same as today's, on 1 and 4
+  threads. The grid's cost is inside the figure (72.3 against the spike's 67.6 ms is within run-to-run spread here).
+- Two cranes 23 m apart, 240 frames: their jibs come within reach part way through, they join before frame 37, and the
+  joined stage ends bit for bit the same as today's shared stage. That is the check that a mid-run join changes no
+  physics.
+- 23 m fleet: pairs join as their jibs swing near, and the fleet still runs 1.82 times today's speed.
+- Today's default path is untouched: the stress hash for scene A (`stress -- a 1 600 300`) is still a1ed42e8c80d0281.
+
+Where the islands differ from one shared world: a world-wide choice (more substeps while anything spins fast, when
+contacts are searched again, the sleep cadence) is made per island, so an island no longer takes extra substeps
+because another machine spins. Every machine in these runs matched today bit for bit, so none of these fired here. A
+late join, if one happened, would be the one place a contact could start a frame late; the count says whether it did.

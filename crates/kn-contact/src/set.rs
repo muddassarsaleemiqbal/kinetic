@@ -206,4 +206,26 @@ impl ContactSet {
             }
         }
     }
+
+    /// This set's pairs and `other`'s, its bodies renumbered by `map` (a pair with a body `map` gives no number is
+    /// dropped), in one sorted set, for two worlds joined into one. `None` when `map` would swap a pair's sides: a
+    /// manifold is kept from its lower body's side ([`Found::relative`]), so its sides cannot be swapped.
+    #[must_use]
+    pub fn merged(&self, other: &Self, map: impl Fn(usize) -> Option<usize>) -> Option<Self> {
+        let mut all: Vec<(usize, usize, &[ContactPoint], Found)> =
+            self.pairs.iter().map(|p| (p.a, p.b, self.points_of(p), p.found)).collect();
+        for p in &other.pairs {
+            let (Some(a), Some(b)) = (map(p.a), map(p.b)) else { continue };
+            if a >= b {
+                return None;
+            }
+            all.push((a, b, other.points_of(p), p.found));
+        }
+        all.sort_by_key(|e| (e.0, e.1));
+        let mut out = Self::default();
+        for (a, b, points, found) in all {
+            out.push(a, b, points, found);
+        }
+        Some(out)
+    }
 }

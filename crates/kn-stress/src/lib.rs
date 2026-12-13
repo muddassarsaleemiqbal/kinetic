@@ -10,6 +10,7 @@
 //! A layer of its own above the coupling (plan, section 19.2): it uses the physics and networks layers and
 //! `kn-couple`, and no Bevy, so the bench, the fuzzer and the game's stress lab share it.
 
+pub mod archipelago;
 pub mod bench;
 mod composite;
 mod couple;

@@ -36,8 +36,9 @@ pub use kn_rope::{Anchor, Drum, Grip, Place as RopePlace, Sense, Sheave, Spool a
 pub use kn_structure::{JointLoad, Member, Section, Stress};
 pub use limits::BodyError;
 pub use world::{
-    BodyDesc, BodyExport, BodyId, BodyKind, BodyLoad, CouplingDesc, CouplingId, Export, JointError, JointExport,
-    JointId, LoadIndex, RopeDesc, RopeExport, RopeId, TeleportError, World, set_thread_start, wide,
+    AbsorbError, Absorbed, BodyDesc, BodyExport, BodyId, BodyKind, BodyLoad, CouplingDesc, CouplingId, Export, Extent,
+    JointError, JointExport, JointId, LoadIndex, RopeDesc, RopeExport, RopeId, TeleportError, World, set_thread_start,
+    wide,
 };
 
 #[cfg(test)]

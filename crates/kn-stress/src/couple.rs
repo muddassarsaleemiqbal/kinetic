@@ -4,7 +4,7 @@
 
 use kn_couple::{Joints, Line, Port};
 use kn_net::{Element, Handle, Network, Report, Scalar};
-use kn_physics::{JointId, World};
+use kn_physics::{Absorbed, JointId, World};
 use kn_units::Seconds;
 
 /// One port's link between an element and its joint.
@@ -14,6 +14,8 @@ trait Link<S: Scalar>: Send + Sync {
     fn sense(&mut self, world: &dyn Joints, net: &mut Network<S>);
     fn drive(&self, net: &Network<S>, lines: &mut Vec<Line>);
     fn settle(&self, world: &dyn Joints, net: &mut Network<S>, dt: f64);
+    /// Its joint renumbered, its world taken into another (`World::absorb`).
+    fn renumber(&mut self, ids: &Absorbed);
 }
 
 /// A port on a typed element.
@@ -37,6 +39,10 @@ impl<S: Scalar, T: Element<S>> Link<S> for Linked<T> {
 
     fn settle(&self, world: &dyn Joints, net: &mut Network<S>, dt: f64) {
         self.port.settle(world, net, self.handle, dt);
+    }
+
+    fn renumber(&mut self, ids: &Absorbed) {
+        self.port.joint = ids.joint(self.port.joint);
     }
 }
 
@@ -76,6 +82,13 @@ impl<S: Scalar> Coupled<S> {
     /// Links an element's port to a joint.
     pub fn link<T: Element<S>>(&mut self, joint: JointId, handle: Handle<T>) {
         self.links.push(Box::new(Linked { port: Port::new(joint), handle }));
+    }
+
+    /// Every port's joint renumbered, its world taken into another (`World::absorb`).
+    pub fn renumber(&mut self, ids: &Absorbed) {
+        for l in &mut self.links {
+            l.renumber(ids);
+        }
     }
 
     /// Ports.

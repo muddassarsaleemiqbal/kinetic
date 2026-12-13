@@ -458,4 +458,23 @@ impl Broad {
         self.update(&moved);
         true
     }
+
+    /// Takes in `other`'s bodies after this one's `own` (a world joined into another): each body `keep` accepts, in
+    /// order, brings its kept bounds, enlarged box and path, and its box joins the grid, finding its pairs.
+    pub fn absorb(&mut self, own: usize, other: &Self, keep: impl Fn(usize) -> bool) {
+        self.tight.resize(own, None);
+        self.fat.resize(own, None);
+        self.paths.resize(own, None);
+        let mut moved = Vec::new();
+        for b in (0..other.fat.len().max(other.tight.len())).filter(|&b| keep(b)) {
+            let fat = other.fat.get(b).copied().flatten();
+            moved.push((self.fat.len(), fat));
+            self.tight.push(other.tight.get(b).copied().flatten());
+            self.fat.push(fat);
+            self.paths.push(other.paths.get(b).copied().flatten());
+        }
+        if !moved.is_empty() {
+            self.update(&moved);
+        }
+    }
 }

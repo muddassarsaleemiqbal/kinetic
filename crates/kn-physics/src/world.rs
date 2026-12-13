@@ -8,6 +8,7 @@
 //! Nothing outside the solver writes a body's state except [`World::teleport`], which resets every history that
 //! depends on it.
 
+mod absorb;
 mod active;
 mod anchors;
 mod api;
@@ -30,6 +31,7 @@ mod step;
 mod topology;
 mod welded;
 
+pub use absorb::{AbsorbError, Absorbed, Extent};
 pub use api::{BodyDesc, BodyKind, CouplingDesc};
 #[cfg(test)]
 pub(crate) use breaks::BREAKS_A_STEP;

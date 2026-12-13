@@ -49,6 +49,13 @@ pub(crate) struct Reload {
     at: u64,
 }
 
+impl Reload {
+    /// The same change, its tree's index moved on by `trees` (a world joined into another, `absorb.rs`).
+    pub(super) const fn shifted(self, trees: usize) -> Self {
+        Self { tree: self.tree + trees, ..self }
+    }
+}
+
 impl World {
     /// Gives a sleeping link `mass` without waking it, if the change is slow and small ([`QUIET_RATE`]); whether it
     /// did. A rider of a composite is not changed so: its composite is split first ([`World::set_mass`]).

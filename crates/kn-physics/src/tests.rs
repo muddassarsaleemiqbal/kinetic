@@ -5,6 +5,7 @@ use kn_units::{Meters, NewtonMeters};
 
 use crate::*;
 
+mod absorb;
 mod active;
 mod blocked;
 mod branches;
