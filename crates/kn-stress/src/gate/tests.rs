@@ -54,3 +54,35 @@ fn the_scheduled_search_finds_what_a_full_one_does() {
     assert_eq!(differ, None);
     assert!(scheduled > 0, "no search was made on the schedule");
 }
+
+/// Scene C over 240 steps by the radial path and by the general solver alone, each committing its own answers (the
+/// DC harness spike's audit, decisions §40): every electric node within 0.12 µV and every element's current within
+/// 1 µA at every step, every fuse and relay event the same, the general solver accepting each radial answer, and
+/// every part's every solve by the radial path.
+#[test]
+fn the_radial_path_solves_the_harness_as_the_general_solver_does() {
+    let g = super::radial_harness(1, 240);
+    assert!(g.volts.0 <= 0.12e-6 && g.amps.0 <= 1e-6, "{g:?}");
+    assert_eq!(g.events, None, "{g:?}");
+    assert!(g.blown[0] > 0 && g.blown[0] == g.blown[1], "{g:?}");
+    assert!(g.radial.0 == 44 * 240 && g.radial.1 == 0, "{g:?}");
+    assert!(g.imbalance[1] <= 1.0, "{g:?}");
+}
+
+/// Random radial circuits (1 µΩ to 1 GΩ, rectifiers both ways, relays, batteries anywhere) and the fuzzer's own, 12
+/// each over 240 steps, by the radial path and by the general solver: every run converges in both or fails in both,
+/// every fuse and relay event is the same, and the general solver accepts the radial run's answers at least as often
+/// as its own (its own linear parts' refinements take their step unchecked, so it does not accept all of its own). On
+/// such circuits a cluster of nodes joined by microhms and held by kilohms or more is only defined to the rounding of
+/// its stiff branches over its conductance out (a 10 µV cluster carrying 4 nA, a 2.9 kA contact differing by 2e-9 of
+/// its current), so potentials and currents are not compared there.
+#[test]
+fn the_radial_path_solves_random_circuits_as_the_general_solver_does() {
+    for radial_draw in [true, false] {
+        let g = super::radial_circuits(200_000, 12, 240, radial_draw);
+        assert!(g.failed.is_empty(), "{g:?}");
+        assert_eq!(g.events, None, "{g:?}");
+        assert!(g.rejected[1] <= g.rejected[0], "{g:?}");
+        assert!(g.radial.0 > 0 && g.imbalance[1] <= 1.0, "{g:?}");
+    }
+}

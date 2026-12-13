@@ -28,7 +28,7 @@ const TOGGLED: usize = 100;
 pub struct Harness {
     pub(crate) net: usize,
     switches: Vec<Handle<Switch>>,
-    fuses: Vec<Handle<Fuse>>,
+    pub(crate) fuses: Vec<Handle<Fuse>>,
     rng: Rng,
 }
 
@@ -101,7 +101,7 @@ impl Harness {
     }
 
     /// Fuses blown so far.
-    fn blown(&self, stage: &Stage) -> usize {
+    pub(crate) fn blown(&self, stage: &Stage) -> usize {
         let Some(c) = stage.nets.get(self.net) else { return 0 };
         self.fuses.iter().filter(|&&f| c.net.get(f).is_some_and(Fuse::blown)).count()
     }

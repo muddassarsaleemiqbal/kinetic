@@ -22,7 +22,7 @@ use crate::rng::Rng;
 use crate::{Coupled, DT_COUPLED, Stage};
 
 /// A network's checks after a step: solved, converged, every potential finite, conserved at its commit.
-fn network_ok<S: kn_net::Scalar>(
+pub(crate) fn network_ok<S: kn_net::Scalar>(
     net: &Network<S>,
     report: Result<kn_net::Report, kn_net::SolveError>,
 ) -> Result<(), String> {
@@ -152,14 +152,21 @@ pub(crate) fn circuit(rng: &mut Rng) -> NetTrial {
     build(&draw(rng))
 }
 
-impl Trial for NetTrial {
-    fn step(&mut self, _: u32) -> Result<(), String> {
+impl NetTrial {
+    /// A step's switching: three steps in ten, one switch thrown.
+    pub(crate) fn toggle(&mut self) {
         if !self.switches.is_empty() && self.rng.chance(0.3) {
             let k = self.rng.below(self.switches.len());
             if let Some(s) = self.switches.get(k).and_then(|&s| self.net.get_mut(s)) {
                 s.closed = !s.closed;
             }
         }
+    }
+}
+
+impl Trial for NetTrial {
+    fn step(&mut self, _: u32) -> Result<(), String> {
+        self.toggle();
         let r = self.net.step(Seconds::new(DT_COUPLED));
         if let Ok(report) = &r {
             self.most = self.most.max(report.iterations);
