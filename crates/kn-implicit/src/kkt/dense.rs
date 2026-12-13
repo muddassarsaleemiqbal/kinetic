@@ -60,17 +60,85 @@ pub(crate) fn solve(l: &Block, d: usize, sign: f64, x: &mut [f64]) {
     }
 }
 
-/// Each of `w`'s `rows` rows (length `d`) times the inverse of `sign · L Lᵀ`, into `out` (`D` is symmetric).
-pub(crate) fn right_inverse(w: &Block, rows: usize, l: &Block, d: usize, sign: f64, out: &mut Block) {
+#[inline(always)]
+fn solve_n<const D: usize>(l: &Block, sign: f64, x: &mut [f64]) {
+    for i in 0..D {
+        let mut s = x[i];
+        for k in 0..i {
+            s -= l[i * S + k] * x[k];
+        }
+        x[i] = s / l[i * S + i];
+    }
+    for i in (0..D).rev() {
+        let mut s = x[i];
+        for k in i + 1..D {
+            s -= l[k * S + i] * x[k];
+        }
+        x[i] = s / l[i * S + i];
+    }
+    if sign < 0.0 {
+        for v in &mut x[..D] {
+            *v = -*v;
+        }
+    }
+}
+
+#[inline(always)]
+fn right_inverse_n<const D: usize>(w: &Block, rows: usize, l: &Block, sign: f64, out: &mut Block) {
     for r in 0..rows {
         let row = &mut out[r * S..r * S + S];
-        row[..d].copy_from_slice(&w[r * S..r * S + d]);
-        solve(l, d, sign, row);
+        row[..D].copy_from_slice(&w[r * S..r * S + D]);
+        solve_n::<D>(l, sign, row);
     }
+}
+
+/// Each of `w`'s `rows` rows (length `d`) times the inverse of `sign · L Lᵀ`, into `out` (`D` is symmetric).
+pub(crate) fn right_inverse(w: &Block, rows: usize, l: &Block, d: usize, sign: f64, out: &mut Block) {
+    match d {
+        6 => right_inverse_n::<6>(w, rows, l, sign, out),
+        3 => right_inverse_n::<3>(w, rows, l, sign, out),
+        1 => right_inverse_n::<1>(w, rows, l, sign, out),
+        _ => {
+            for r in 0..rows {
+                let row = &mut out[r * S..r * S + S];
+                row[..d].copy_from_slice(&w[r * S..r * S + d]);
+                solve(l, d, sign, row);
+            }
+        }
+    }
+}
+
+/// `t −= a bᵀ` with sizes fixed at compile time.
+#[inline(always)]
+fn sub_abt_n<const RA: usize, const RB: usize, const D: usize>(t: &mut Block, a: &Block, b: &Block) {
+    for i in 0..RA {
+        for j in 0..RB {
+            let mut s = 0.0;
+            for k in 0..D {
+                s += a[i * S + k] * b[j * S + k];
+            }
+            t[i * S + j] -= s;
+        }
+    }
+}
+
+macro_rules! dispatch_abt {
+    ($t:expr, $a:expr, $b:expr, $ra:expr, $rb:expr, $d:expr; $($x:literal $y:literal $z:literal),*) => {
+        match ($ra, $rb, $d) {
+            $(($x, $y, $z) => sub_abt_n::<$x, $y, $z>($t, $a, $b),)*
+            _ => sub_abt_gen($t, $a, $ra, $b, $rb, $d),
+        }
+    };
 }
 
 /// `t −= a bᵀ`: `a` is `ra × d`, `b` is `rb × d`, `t` is `ra × rb`.
 pub(crate) fn sub_abt(t: &mut Block, a: &Block, ra: usize, b: &Block, rb: usize, d: usize) {
+    dispatch_abt!(t, a, b, ra, rb, d;
+        6 6 6, 6 6 3, 6 3 6, 3 6 6, 3 3 6, 6 3 3, 3 6 3, 3 3 3, 6 6 1, 6 1 6, 1 6 6, 1 1 6, 6 1 1, 1 6 1, 1 1 1,
+        3 1 6, 1 3 6, 3 1 3, 1 3 3, 3 3 1, 3 1 1, 1 3 1, 1 1 3, 6 3 1, 3 6 1, 6 1 3, 1 6 3)
+}
+
+fn sub_abt_gen(t: &mut Block, a: &Block, ra: usize, b: &Block, rb: usize, d: usize) {
     for i in 0..ra {
         for j in 0..rb {
             let mut s = 0.0;

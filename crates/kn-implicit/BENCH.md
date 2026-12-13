@@ -222,3 +222,19 @@ detail's own onset reads 7 % early.
 
 Not yet: the fleet (the plan's second target for P5); wheel loads compared; joint and tree slots reused when merges
 churn (not needed at 0 cuts); a faster first merge (layers in one pass).
+
+## Sized block kernels: the spike's step 1.35× faster, bit for bit
+
+`kkt/dense.rs` now runs `right_inverse` and `sub_abt` through copies sized at compile time for the block sizes the
+pattern uses (6, 3 and 1), so the compiler unrolls and vectorises them; other sizes take the general loop. The sums run
+in the same order, so the result is bit for bit the same (scene A final hash `4f35522e28c8eb07` both ways).
+
+Scene A, 1,200 steps, 4 passes, one thread, both binaries in one run on this machine, three runs each:
+
+| | physics, ms a step | factor and solve, ms a step |
+|---|---|---|
+| general loops | 1.643, 1.611, 1.627 | 1.048, 1.030, 1.040 |
+| sized kernels | 1.163, 1.208, 1.246 | 0.557, 0.580, 0.599 |
+
+So the step is 1.35× faster and the factor 1.8×. The research spike reported 1.46×; this run measured less. The spike
+is still about three times P3's gate, so P4 stays unstarted.
