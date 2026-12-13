@@ -181,3 +181,16 @@ Islands are bit for bit the same on 1 and 4 threads. Against today they match fo
 island splits only its own step. Each island is today's engine stepping one rig in a world of its own, so this is no
 new physics, but it is a difference from today's results: the fleet's machines never needed a split, which is why
 they matched.
+
+## P5 cargo merging: engine part landed, not yet measured
+
+`World::set_cargo(Some(Cargo::default()))` turns it on; off by default, and today's hash is unchanged (scene A
+`a1ed42e8c80d0281`). A loose body that has sat still on a machine for 0.25 s, every contact point sticking, is welded
+to its support by a fixed joint at the patch's middle, so it rides in the machine's composite link. Every step, each
+weld's load (from the composite's statics) is checked against what the contact could hold: a push along the normal,
+shear within 0.8 μ of it, tipping moment within 0.8 of push × patch half-width, twist within the patch's friction. The
+weld is cut the step any of these fails (`kn-physics/src/world/cargo/`).
+
+Next: switch it on for pickups (and pickups islands), measure the speed, then the error against full detail: first
+slip time on a ramped bed, a crate falling off, wheel loads and crate positions. Then joint and tree slot reuse if
+merge and split churn grows their lists.

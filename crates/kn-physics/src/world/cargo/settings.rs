@@ -1,0 +1,140 @@
+//! Cargo merging's settings, counts and kept state.
+
+use kn_units::{MetersPerSecond, RadiansPerSecond, Seconds};
+
+use crate::World;
+
+/// How loose bodies merge into the machines they rest on ([`World::set_cargo`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cargo {
+    /// Steps between looks for bodies to merge (splits are checked every step).
+    pub every: u32,
+    /// How long a body must sit still on its support, every contact point with it sticking, before it merges.
+    pub settle: Seconds,
+    /// The fastest its centre may move against its support's motion there and count as still.
+    pub slide: MetersPerSecond,
+    /// The fastest it may turn against its support and count as still.
+    pub spin: RadiansPerSecond,
+    /// The share of what the contact can hold that a weld may carry before it is cut: its push, `μ` times its push
+    /// against its shear, the push times the patch's half-width against its tipping moment.
+    pub margin: f64,
+}
+
+impl Default for Cargo {
+    fn default() -> Self {
+        Self {
+            every: 8,
+            settle: Seconds::new(0.25),
+            slide: MetersPerSecond::new(0.01),
+            spin: RadiansPerSecond::new(0.05),
+            margin: 0.8,
+        }
+    }
+}
+
+/// What cargo merging has done ([`World::cargo_counts`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CargoCounts {
+    /// Bodies merged now.
+    pub merged: usize,
+    /// Merges made.
+    pub merges: u64,
+    /// Merges cut.
+    pub splits: u64,
+}
+
+/// A merged body's weld: the joint, the body and what it rests on, the contact's friction and the half-width of its
+/// patch, and the step it was made in (its load is read from the next step's end on).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Weld {
+    pub(crate) joint: usize,
+    pub(crate) body: usize,
+    pub(crate) support: usize,
+    pub(crate) mu: f64,
+    pub(crate) reach: f64,
+    pub(crate) made: u64,
+}
+
+/// Cargo merging's state: its settings, each body's time sitting still on a support, the welds, and the counts.
+#[derive(Clone, Debug)]
+pub(crate) struct CargoState {
+    pub(crate) settings: Cargo,
+    pub(crate) still: Vec<f64>,
+    pub(crate) welds: Vec<Weld>,
+    pub(crate) since: u32,
+    pub(crate) merges: u64,
+    pub(crate) splits: u64,
+}
+
+impl CargoState {
+    /// This state with `other`'s taken in, `other`'s bodies at `map` here and its joints after `joints` (`absorb.rs`).
+    pub(crate) fn absorb(&mut self, other: &Self, map: &[usize], bodies: usize, joints: usize) {
+        let body = |b: usize| map.get(b).copied().unwrap_or(usize::MAX);
+        self.still.resize(bodies, 0.0);
+        for (b, &t) in other.still.iter().enumerate() {
+            let at = body(b);
+            // A static body is this world's own: it keeps this world's time (none sits still on itself).
+            if at < bodies || at == usize::MAX {
+                continue;
+            }
+            if at >= self.still.len() {
+                self.still.resize(at + 1, 0.0);
+            }
+            if let Some(slot) = self.still.get_mut(at) {
+                *slot = t;
+            }
+        }
+        self.welds.extend(other.welds.iter().map(|w| Weld {
+            joint: w.joint + joints,
+            body: body(w.body),
+            support: body(w.support),
+            ..*w
+        }));
+        self.merges += other.merges;
+        self.splits += other.splits;
+    }
+}
+
+impl World {
+    /// Turns cargo merging on with `cargo`'s settings, or off (`None`, the default), which cuts every weld it made.
+    pub fn set_cargo(&mut self, cargo: Option<Cargo>) {
+        match (cargo, self.cargo.as_mut()) {
+            (Some(settings), Some(state)) => state.settings = settings,
+            (Some(settings), None) => {
+                self.cargo =
+                    Some(CargoState { settings, still: Vec::new(), welds: Vec::new(), since: 0, merges: 0, splits: 0 });
+            }
+            (None, _) => {
+                if let Some(state) = self.cargo.take() {
+                    for w in state.welds {
+                        self.break_joint(w.joint);
+                    }
+                }
+            }
+        }
+    }
+
+    /// What cargo merging has done; all zero while it is off.
+    #[must_use]
+    pub fn cargo_counts(&self) -> CargoCounts {
+        self.cargo.as_ref().map_or_else(CargoCounts::default, |c| CargoCounts {
+            merged: c.welds.len(),
+            merges: c.merges,
+            splits: c.splits,
+        })
+    }
+
+    /// Cargo merging's work at a step's end, after the loads are read: every weld checked, and every `every` steps a
+    /// look for bodies to merge.
+    pub(crate) fn cargo_step(&mut self) {
+        let Some(mut state) = self.cargo.take() else { return };
+        self.cut_overloaded(&mut state);
+        state.since += 1;
+        if state.since >= state.settings.every.max(1) {
+            let span = self.settings.step.value() * f64::from(state.since);
+            state.since = 0;
+            self.merge_settled(&mut state, span);
+        }
+        self.cargo = Some(state);
+    }
+}

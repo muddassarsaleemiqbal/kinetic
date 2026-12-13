@@ -138,6 +138,7 @@ impl World {
             reload_due: None,
             planned: None,
             edits: 0,
+            cargo: None,
         }
     }
 

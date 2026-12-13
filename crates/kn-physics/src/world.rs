@@ -13,6 +13,7 @@ mod active;
 mod anchors;
 mod api;
 mod breaks;
+mod cargo;
 mod composite;
 mod detect;
 mod edit;
@@ -35,6 +36,7 @@ pub use absorb::{AbsorbError, Absorbed, Extent};
 pub use api::{BodyDesc, BodyKind, CouplingDesc};
 #[cfg(test)]
 pub(crate) use breaks::BREAKS_A_STEP;
+pub use cargo::{Cargo, CargoCounts};
 pub use edit::{BodyLoad, LoadIndex};
 pub use export::{BodyExport, Export, JointExport, RopeExport};
 pub use pool::{set_thread_start, wide};

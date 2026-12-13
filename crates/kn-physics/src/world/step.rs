@@ -195,6 +195,9 @@ impl World {
         // credited all the time since to whatever was there, a body just added too (round 13 review, finding 10).
         let sleeps = self.sleep_steps + 1 >= span;
         phase("finish", || self.finish_step(h, sleeps));
+        if self.cargo.is_some() {
+            phase("cargo", || self.cargo_step());
+        }
         self.since_sleep += self.settings.step.value();
         if sleeps {
             let dt = self.since_sleep;

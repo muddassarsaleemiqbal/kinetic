@@ -35,7 +35,7 @@ fn joint_position(kind: JointKind, fp: &Pose, fc: &Pose) -> JointPos {
 
 impl World {
     /// A moving body's mass, kg (none for a static or removed body).
-    fn link_mass(&self, body: usize) -> Option<f64> {
+    pub(crate) fn link_mass(&self, body: usize) -> Option<f64> {
         let Some(Place::Link { tree, link }) = self.bodies.get(body).map(|b| b.place) else { return None };
         self.trees.get(tree)?.links.get(link).map(|l| l.mass)
     }
@@ -445,7 +445,7 @@ impl World {
     }
 
     /// A body's centre-of-mass velocity and angular velocity.
-    fn velocity_of(&self, body: usize) -> (DVec3, DVec3) {
+    pub(crate) fn velocity_of(&self, body: usize) -> (DVec3, DVec3) {
         let centre = self.pose_of(body).position;
         match self.bodies.get(body).map(|b| b.place) {
             Some(Place::Link { tree, link }) => self.trees.get(tree).map_or((DVec3::ZERO, DVec3::ZERO), |t| {

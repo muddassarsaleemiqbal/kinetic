@@ -141,12 +141,18 @@ impl World {
         self.take_bodies(other, &map, trees, joints);
         self.take_structure(other, &map, trees, joints);
         self.take_counts(other, trees);
+        if let (Some(mine), Some(theirs)) = (self.cargo.as_mut(), other.cargo.as_ref()) {
+            mine.absorb(theirs, &map, bodies, joints);
+        }
         Ok(Absorbed { bodies: map, joints, couplings, ropes })
     }
 
     /// Whether `other` can be taken in ([`World::absorb`]'s errors).
     fn can_absorb(&self, other: &Self) -> Result<(), AbsorbError> {
-        if self.settings != other.settings || self.composites != other.composites {
+        if self.settings != other.settings
+            || self.composites != other.composites
+            || self.cargo.as_ref().map(|c| c.settings) != other.cargo.as_ref().map(|c| c.settings)
+        {
             return Err(AbsorbError::Settings);
         }
         let shared = |k: usize, &body: &usize| {

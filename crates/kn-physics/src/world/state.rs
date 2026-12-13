@@ -130,6 +130,8 @@ pub struct World {
     /// Changes made to the world's structure through its interface (a body added, a joint made or broken, a teleport,
     /// a contact filter, a composite merged or split), counted: a packing made before one no longer holds.
     pub(crate) edits: u64,
+    /// Cargo merging's state, while it is on (`cargo.rs`).
+    pub(crate) cargo: Option<super::cargo::CargoState>,
 }
 
 impl World {
