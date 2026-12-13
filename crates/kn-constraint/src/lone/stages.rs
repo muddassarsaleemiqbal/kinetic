@@ -99,6 +99,13 @@ impl<'a> Blocks<'a> {
         let mut ranges = Vec::new();
         let mut starts = Vec::new();
         let mut at = 0;
+        // A medium parallel workload (a pour into a collapsing mast: about 17 bundles a colour, their sweeps very
+        // uneven) is split finer, about six blocks a thread a colour, so the threads share each colour's uneven work
+        // before its barrier: scene G's pour 12.5 to 9.15 ms a frame, H no slower (`kinetic-research/spikes/gpour`).
+        // Bundles of one colour share no body, so how a colour is cut changes no number; the overflow stays one ordered
+        // block, and the serial path and the large piles keep their blocks.
+        let threads = rayon::current_num_threads();
+        let fine = threads > 1 && (PARALLEL..1024).contains(&bundles.len());
         let mut rest = bundles;
         let last = colours.len().saturating_sub(1);
         for (k, &(s, e)) in colours.iter().enumerate() {
@@ -106,7 +113,13 @@ impl<'a> Blocks<'a> {
             let (colour, tail) = core::mem::take(&mut rest).split_at_mut(n);
             rest = tail;
             let first = blocks.len();
-            let size = if overflow && k == last { n.max(1) } else { BLOCK };
+            let size = if overflow && k == last {
+                n.max(1)
+            } else if fine {
+                n.div_ceil(threads.saturating_mul(6).max(1)).clamp(1, BLOCK)
+            } else {
+                BLOCK
+            };
             for chunk in colour.chunks_mut(size) {
                 starts.push(at);
                 at += chunk.len();
