@@ -18,9 +18,12 @@ pub(crate) struct Factor {
     pub a: Vec<Block>,
     /// The matrix the factor was last made from (kept only while saving).
     last: Vec<Block>,
-    /// Every slot's block: `L`'s after a factorisation (a diagonal slot keeps its block before its Cholesky).
+    /// Every column slot's block of `L` after a factorisation (a diagonal slot's is unused: its Cholesky is in
+    /// `chol`).
     vals: Vec<Block>,
-    /// Every slot's block just before its column was scaled (kept only while saving).
+    /// The factorisation's working matrix: the assembled one, less the updates as they come, so that after it every
+    /// slot holds its block just before its column was scaled (`W` for a column slot, the block a diagonal's Cholesky
+    /// was taken of), which is what a partial re-factorisation gathers from.
     pre: Vec<Block>,
     /// By position: whether a partial re-factorisation redoes it.
     mark: Vec<bool>,
@@ -30,8 +33,6 @@ pub(crate) struct Factor {
     chol: Vec<Block>,
     /// Each group's sign: `+1` for a body (positive definite), `−1` for a row group (negative definite).
     pub sign: Vec<f64>,
-    /// Scratch: a column's blocks before they are scaled.
-    w: Vec<Block>,
     /// Pivots raised to the floor in the last factorisation.
     pub raised: usize,
 }
@@ -42,17 +43,15 @@ const FLOOR: f64 = 1e-14;
 impl Factor {
     /// Zeroed numbers for `p`, with each group's sign.
     pub(crate) fn new(p: &Pattern, sign: Vec<f64>) -> Self {
-        let widest = (0..p.order.len()).map(|k| p.col_start[k + 1] - p.col_start[k]).max().unwrap_or(0);
         Self {
             a: vec![[0.0; 36]; p.slots],
             last: Vec::new(),
             vals: vec![[0.0; 36]; p.slots],
-            pre: Vec::new(),
+            pre: vec![[0.0; 36]; p.slots],
             mark: vec![false; p.order.len()],
             lifted: vec![false; p.dims.len()],
             chol: vec![[0.0; 36]; p.dims.len()],
             sign,
-            w: vec![[0.0; 36]; widest],
             raised: 0,
         }
     }
@@ -64,39 +63,31 @@ impl Factor {
         }
     }
 
-    /// Factorises the assembled matrix; with `save`, keeps what a partial re-factorisation needs.
+    /// Factorises the assembled matrix; with `save`, keeps what a partial re-factorisation needs. The updates go
+    /// into the working matrix and each column is scaled out of it into `L`, so no block is copied on the way.
     pub(crate) fn factor(&mut self, p: &Pattern, save: bool) {
-        self.vals.clone_from(&self.a);
+        self.pre.clone_from(&self.a);
         if save {
             self.last.clone_from(&self.a);
-            self.pre.resize(p.slots, [0.0; 36]);
         }
         self.raised = 0;
         for (k, &g) in p.order.iter().enumerate() {
             let d = p.dims[g];
             let s = self.sign[g];
-            if save {
-                self.pre[p.diag[g]] = self.vals[p.diag[g]];
-            }
-            let (l, raised) = dense::cholesky(&self.vals[p.diag[g]], d, s, FLOOR);
+            let (l, raised) = dense::cholesky(&self.pre[p.diag[g]], d, s, FLOOR);
             self.raised += usize::from(raised);
             self.lifted[g] = raised;
             self.chol[g] = l;
             let (c0, c1) = (p.col_start[k], p.col_start[k + 1]);
-            for (e, &(j, slot)) in p.col[c0..c1].iter().enumerate() {
-                self.w[e] = self.vals[slot];
-                if save {
-                    self.pre[slot] = self.vals[slot];
-                }
-                let mut out = [0.0; 36];
-                dense::right_inverse(&self.w[e], p.dims[j], &l, d, s, &mut out);
-                self.vals[slot] = out;
+            for &(j, slot) in &p.col[c0..c1] {
+                dense::right_inverse(&self.pre[slot], p.dims[j], &l, d, s, &mut self.vals[slot]);
             }
             for &(target, a, b) in &p.upd[p.upd_start[k]..p.upd_start[k + 1]] {
                 let (ja, sa) = p.col[a];
-                let jb = p.col[b].0;
-                let la = self.vals[sa];
-                dense::sub_abt(&mut self.vals[target], &la, p.dims[ja], &self.w[b - c0], p.dims[jb], d);
+                let (jb, sb) = p.col[b];
+                if let Some((t, w)) = pair(&mut self.pre, target, sb) {
+                    dense::sub_abt(t, &self.vals[sa], p.dims[ja], w, p.dims[jb], d);
+                }
             }
         }
     }
@@ -136,10 +127,11 @@ impl Factor {
             return None;
         }
         self.mark.fill(false);
-        for (slot, (new, old)) in self.a.iter().zip(&self.last).enumerate() {
+        for (slot, (new, old)) in self.a.iter().zip(&mut self.last).enumerate() {
             if new == old {
                 continue;
             }
+            *old = *new;
             let mut k = p.owner[slot];
             while k != usize::MAX && !self.mark[k] {
                 self.mark[k] = true;
@@ -153,7 +145,6 @@ impl Factor {
                 redone += 1;
             }
         }
-        self.last.clone_from(&self.a);
         self.raised = self.lifted.iter().filter(|&&r| r).count();
         Some(redone)
     }
@@ -181,9 +172,21 @@ impl Factor {
         self.chol[g] = l;
         for &(j, slot) in &p.col[c0..c1] {
             self.gather(p, slot);
-            let mut out = [0.0; 36];
-            dense::right_inverse(&self.pre[slot], p.dims[j], &l, d, s, &mut out);
-            self.vals[slot] = out;
+            dense::right_inverse(&self.pre[slot], p.dims[j], &l, d, s, &mut self.vals[slot]);
         }
+    }
+}
+
+/// A target block to update and a different block to read, from one slice; `None` if they are the same block (the
+/// pattern never asks for that: an update's target is in a later column than the block it reads).
+fn pair(v: &mut [Block], target: usize, read: usize) -> Option<(&mut Block, &Block)> {
+    if target < read {
+        let (lo, hi) = v.split_at_mut(read);
+        Some((lo.get_mut(target)?, hi.first()?))
+    } else if target > read {
+        let (lo, hi) = v.split_at_mut(target);
+        Some((hi.first_mut()?, lo.get(read)?))
+    } else {
+        None
     }
 }

@@ -279,3 +279,24 @@ Scene A, 1,200 steps, 4 passes, one thread, both binaries in one run, three runs
 Sized kernels, partial re-factorisation and this together take the spike's step from 1.63 to 0.87 ms here (1.88×),
 all bit for bit. At the 1.9 to 2.3 times this machine is slower than the M4, that is about 0.4 ms there, still well
 over P3's 150 µs gate.
+
+## The factor works in place: a further 1.09×, bit for bit
+
+The factorisation copied every block twice on the way: once to keep it before its column was scaled (what a partial
+re-factorisation gathers from) and once into a scratch column. Now the updates go into one working matrix and each
+column is scaled straight out of it into `L`, so after the factorisation the working matrix already holds every block
+as it stood before scaling, with no copy. A partial re-factorisation also stops copying the whole matrix to remember
+it: only the blocks that changed are written, in the scan that finds them. In the spike's run, copies were 17 % of its
+instructions (callgrind, 600 steps); the factor's share of them is gone.
+
+Scene A, 2,400 steps, 4 passes, one thread, old and new builds alternated twice in one run on this machine:
+
+| | before | after |
+|---|---|---|
+| physics, ms a step | 0.907, 0.920 | 0.813, 0.846 |
+| factor and solve, ms a step | 0.430, 0.458 | 0.359, 0.364 |
+| final state hash | 9c011155f52862ee | 9c011155f52862ee |
+
+The arithmetic is the same in the same order, so the result is bit for bit; `kkt_solve_matches` still checks a partial
+re-factorisation against a full one exactly. (The hash differs from the 4f35522e… above because the scene's run length
+differs: these are 2,400-step runs.)

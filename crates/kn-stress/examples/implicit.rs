@@ -36,7 +36,18 @@ fn main() {
     let reference = (fine > 1)
         .then(|| all.as_ref().and_then(|p| p.install(|| stock(steps, 1, fine, NetSettings::default()))))
         .flatten();
+    #[cfg(feature = "profile")]
+    let _ = (kn_physics::profile::take(), kn_physics::profile::take_counts());
     let spike = implicit(steps, 1, Settings { passes, partial, ..Settings::default() }, net);
+    // With the `profile` feature: the spike's own phases and work counts.
+    #[cfg(feature = "profile")]
+    for (name, ms, calls) in kn_physics::profile::take() {
+        println!("  {name:<28} {:8.3} ms a step, {calls} calls", ms / f64::from(u32::try_from(steps).unwrap_or(1)));
+    }
+    #[cfg(feature = "profile")]
+    for (name, total, calls) in kn_physics::profile::take_counts() {
+        println!("  {name:<44} {total:>12} in {calls} calls");
+    }
     let kind = if linear { "linearly implicit" } else { "Newton" };
     println!("scene A x1, {steps} steps of 1/240 s; pool {threads} threads; networks {kind}");
     let fine_name = format!("stock, {fine} substeps");
