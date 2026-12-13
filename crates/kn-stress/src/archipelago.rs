@@ -20,10 +20,9 @@ use std::time::Instant;
 use rayon::prelude::*;
 
 use kn_math::DVec3;
-use kn_physics::Extent;
+use kn_physics::{Absorbed, Extent};
 
 use crate::Part;
-use crate::scenes::machine::Worked;
 use crate::stage::Stage;
 
 /// Room kept between two islands' grown boxes, m: well past the contact search's reach (its speculative margin and
@@ -34,19 +33,26 @@ pub const CELL: f64 = 2.0;
 /// The acceleration any point is allowed on top of its speed in a frame, m/s²: some ten times the ground's pull.
 pub const SURGE: f64 = 100.0;
 
-/// One island: a stage and the machines on it.
+/// A part an island can carry: one that can be renumbered when its island is taken into another.
+pub trait Movable: Part {
+    /// Renumbers what it holds of its stage, the stage taken into another after `nets` networks
+    /// (`Stage::absorb`), its world's ids as `ids` says.
+    fn renumber(&mut self, nets: usize, ids: &Absorbed);
+}
+
+/// One island: a stage and the parts on it.
 pub struct Island {
     /// The stage.
     pub stage: Stage,
-    /// The machines, each controlling its own network.
-    pub parts: Vec<Worked>,
+    /// The parts, each controlling its own network.
+    pub parts: Vec<Box<dyn Movable>>,
     steps: u64,
 }
 
 impl Island {
     /// An island of `parts` on `stage`, not yet stepped.
     #[must_use]
-    pub const fn new(stage: Stage, parts: Vec<Worked>) -> Self {
+    pub fn new(stage: Stage, parts: Vec<Box<dyn Movable>>) -> Self {
         Self { stage, parts, steps: 0 }
     }
 

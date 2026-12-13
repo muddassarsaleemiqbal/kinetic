@@ -108,21 +108,29 @@ fn harness(rng: &mut Rng, wheels: &[kn_physics::JointId]) -> (Coupled<f64>, Vec<
     (c, switches, drive)
 }
 
+/// One rig's controls for the step at `t`: its drive closed while the rigs drive, and one circuit toggled, picked from
+/// `rng`; whether its network's topology changed.
+fn control_rig(rig: &Pickup, stage: &mut Stage, rng: &mut Rng, t: f64) -> bool {
+    let driving = t >= 1.0 && libm::fmod(t, 5.0) < 4.0;
+    let Some(c) = stage.nets.get_mut(rig.net) else { return false };
+    let mut changed = false;
+    if let Some(d) = c.net.get_mut(rig.drive) {
+        changed |= d.closed != driving;
+        d.closed = driving;
+    }
+    let pick = rng.below(rig.switches.len().max(1));
+    if let Some(s) = rig.switches.get(pick).and_then(|&s| c.net.get_mut(s)) {
+        s.closed = !s.closed;
+        changed = true;
+    }
+    changed
+}
+
 impl Part for Pickups {
     fn control(&mut self, stage: &mut Stage, t: f64, _: u64) -> bool {
-        let driving = t >= 1.0 && libm::fmod(t, 5.0) < 4.0;
         let mut changed = false;
         for rig in &self.rigs {
-            let Some(c) = stage.nets.get_mut(rig.net) else { continue };
-            if let Some(d) = c.net.get_mut(rig.drive) {
-                changed |= d.closed != driving;
-                d.closed = driving;
-            }
-            let pick = self.rng.below(rig.switches.len().max(1));
-            if let Some(s) = rig.switches.get(pick).and_then(|&s| c.net.get_mut(s)) {
-                s.closed = !s.closed;
-                changed = true;
-            }
+            changed |= control_rig(rig, stage, &mut self.rng, t);
         }
         changed
     }
@@ -132,22 +140,31 @@ impl Part for Pickups {
     }
 }
 
+/// Rigs at scale `k`.
+pub(crate) const fn rigs(k: u32) -> u32 {
+    RIGS * if k == 0 { 1 } else { k }
+}
+
+/// Rig `r` of `n`'s origin, on a square grid `spacing` apart.
+fn origin(r: u32, n: u32, spacing: f64) -> DVec3 {
+    let mut side = 1;
+    while side * side < n {
+        side += 1;
+    }
+    DVec3::new(f64::from(r % side) * spacing, 0.0, f64::from(r / side) * spacing)
+}
+
 /// Scene B (pickups) at scale `k`.
 #[must_use]
 pub fn scene(k: u32, seed: u64) -> Composite {
     let mut stage = Stage::new(coupled_world());
     let mut rng = Rng::new(seed ^ 0xB0B0);
-    let n = RIGS * k.max(1);
-    let mut side = 1;
-    while side * side < n {
-        side += 1;
-    }
+    let n = rigs(k);
     let before = stage.world.bodies().count();
     let (mut rigs, mut joints) = (Vec::new(), 0);
     for r in 0..n {
-        let o = DVec3::new(f64::from(r % side) * SPACING, 0.0, f64::from(r / side) * SPACING);
         let mut rig = Rig::new(&mut stage.world, r + 1);
-        let Some(wheels) = body(&mut rig, o) else { continue };
+        let Some(wheels) = body(&mut rig, origin(r, n, SPACING)) else { continue };
         joints += rig.joints;
         let (c, switches, drive) = harness(&mut rng, &wheels);
         stage.nets.push(c);
@@ -155,4 +172,44 @@ pub fn scene(k: u32, seed: u64) -> Composite {
     }
     let bodies = stage.world.bodies().count() - before;
     Composite::new(stage, vec![Box::new(Pickups { rigs, rng, counts: (bodies, joints, 0, 0) })], 4)
+}
+
+/// One rig as a part of its own, drawing its harness and its switching from a random source of its own (seeded from
+/// the scene's seed and its index), so it does the same on a stage of its own as on a shared one (plan P1,
+/// `islands::pickups`).
+pub(crate) struct One {
+    rig: Pickup,
+    rng: Rng,
+    counts: (usize, usize, usize, usize),
+}
+
+impl One {
+    /// Rig `r` of scale `k`'s rigs `spacing` apart, from `seed`, added to `stage`.
+    pub(crate) fn add(stage: &mut Stage, r: u32, k: u32, seed: u64, spacing: f64) -> Option<Self> {
+        let before = stage.world.bodies().count();
+        let mut rng = Rng::new((seed ^ 0xB0B0).wrapping_add(u64::from(r).wrapping_mul(0x9E37_79B9_7F4A_7C15)));
+        let mut rig = Rig::new(&mut stage.world, r + 1);
+        let wheels = body(&mut rig, origin(r, rigs(k), spacing))?;
+        let joints = rig.joints;
+        let (c, switches, drive) = harness(&mut rng, &wheels);
+        stage.nets.push(c);
+        let bodies = stage.world.bodies().count() - before;
+        Some(Self { rig: Pickup { net: stage.nets.len() - 1, switches, drive }, rng, counts: (bodies, joints, 0, 0) })
+    }
+}
+
+impl Part for One {
+    fn control(&mut self, stage: &mut Stage, t: f64, _: u64) -> bool {
+        control_rig(&self.rig, stage, &mut self.rng, t)
+    }
+
+    fn counts(&self) -> (usize, usize, usize, usize) {
+        self.counts
+    }
+}
+
+impl crate::archipelago::Movable for One {
+    fn renumber(&mut self, nets: usize, _: &kn_physics::Absorbed) {
+        self.rig.net += nets;
+    }
 }

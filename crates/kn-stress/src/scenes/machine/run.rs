@@ -149,10 +149,10 @@ impl Worked {
         stage.nets.push(coupled);
         Some(Self { machine, net: stage.nets.len() - 1 })
     }
+}
 
-    /// Its network and watched bodies renumbered, its stage taken into another after `nets` networks
-    /// (`Stage::absorb`).
-    pub fn renumber(&mut self, nets: usize, ids: &kn_physics::Absorbed) {
+impl crate::archipelago::Movable for Worked {
+    fn renumber(&mut self, nets: usize, ids: &kn_physics::Absorbed) {
         self.net += nets;
         let (hook, base) = self.machine.watch;
         self.machine.watch = (ids.body(hook), ids.body(base));

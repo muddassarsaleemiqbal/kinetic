@@ -159,3 +159,25 @@ Where the islands differ from one shared world: a world-wide choice (more subste
 contacts are searched again, the sleep cadence) is made per island, so an island no longer takes extra substeps
 because another machine spins. Every machine in these runs matched today bit for bit, so none of these fired here. A
 late join, if one happened, would be the one place a contact could start a frame late; the count says whether it did.
+
+## Pickups as islands
+
+`cargo run --release -p kn-stress --example islands -- pickups 60 1 4`: scene B's 100 pickups, each rig an island. For
+this run each rig draws its harness and switching from a random source of its own, both ways, so a rig does the same
+alone as shared (the scene as built shares one source among its rigs in order; its own hash, 204db099fce32a85 at 120
+steps, is unchanged).
+
+| pickups, 100 rigs, 60 frames, same run | a frame | worst frame |
+|---|---|---|
+| today, 1 thread | 821.9 ms | 1,626.6 ms |
+| today, 4 threads | 272.4 ms | 509.8 ms |
+| islands, 1 thread | 644.9 ms | 1,356.7 ms |
+| islands, 4 threads | 170.6 ms | 327.2 ms |
+
+Islands are 1.60 times faster on 4 threads and scale 3.78 times from 1 thread to 4; no rigs met and none joined.
+Islands are bit for bit the same on 1 and 4 threads. Against today they match for the first 20 frames and then drift
+(3 of 100 rigs still the same at frame 30, none at 45). The cause is the world-wide substep choice: in 4 of the first
+130 steps something in today's shared world needed two substeps, and today's world then gives every rig two. An
+island splits only its own step. Each island is today's engine stepping one rig in a world of its own, so this is no
+new physics, but it is a difference from today's results: the fleet's machines never needed a split, which is why
+they matched.
