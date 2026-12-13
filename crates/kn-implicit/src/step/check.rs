@@ -14,6 +14,13 @@ fn rate(rows: &Rows, r: usize, vel: &[(DVec3, DVec3)]) -> f64 {
     row.iter().zip(&rows.bodies).take(rows.nb).filter_map(|(j, &i)| vel.get(i).map(|&(v, w)| dot6(j, v, w))).sum()
 }
 
+/// Marks row group `k` to be filled again.
+fn mark(dirty: &mut [bool], k: usize) {
+    if let Some(d) = dirty.get_mut(k) {
+        *d = true;
+    }
+}
+
 impl Solver {
     /// Updates the active set from `x`; whether it changed.
     pub(crate) fn check(&mut self, x: &[f64]) -> bool {
@@ -26,6 +33,7 @@ impl Solver {
         let s = self.settings;
         let h = s.step;
         let mut changed = false;
+        self.dirty.fill(false);
         for c in &mut self.contacts {
             let Some(b) = self.bodies.get(c.body) else { continue };
             let (v, w) = vel.get(c.body).copied().unwrap_or((DVec3::ZERO, DVec3::ZERO));
@@ -77,17 +85,20 @@ impl Solver {
                     let Some(j) = self.joints.get_mut(ji) else { continue };
                     let Some([lo, hi]) = j.limits else { continue };
                     let r = j.rows() - 1;
+                    let was = j.limit;
                     if j.limit != 0 {
                         if impulse(k, r) < 0.0 {
                             j.limit = 0;
-                            changed = true;
                         }
                     } else {
                         let next = j.q + h * rate(rows, r, &vel);
                         if next < lo || next > hi {
                             j.limit = if next < lo { -1 } else { 1 };
-                            changed = true;
                         }
+                    }
+                    if j.limit != was {
+                        changed = true;
+                        mark(&mut self.dirty, k);
                     }
                 }
                 Owner::Span(ri, si) => {
@@ -99,10 +110,12 @@ impl Solver {
                             span.taut = false;
                             span.impulse = 0.0;
                             changed = true;
+                            mark(&mut self.dirty, k);
                         }
                     } else if (span.b - span.a).length() + h * rate(rows, 0, &vel) > span.free {
                         span.taut = true;
                         changed = true;
+                        mark(&mut self.dirty, k);
                     }
                 }
                 Owner::Coupling(_) => {}

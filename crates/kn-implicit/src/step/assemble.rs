@@ -35,16 +35,35 @@ pub(crate) fn tangent_row(c: &Contact, b: &Body, t: DVec3) -> [f64; 6] {
 }
 
 impl Solver {
-    /// Fills the factor's blocks and `x` (the right side) for one pass.
-    pub(crate) fn assemble(&mut self, free: &[(DVec3, DVec3)], x: &mut [f64]) {
-        let Self { settings, bodies, joints, couplings, ropes, contacts, group_of, rows, pattern, factor, .. } = self;
+    /// Fills the factor's blocks and `x` (the right side) for one pass. `again` (a pass after the first) keeps the
+    /// row groups the last check left alone as they were filled, writing only their right sides and drives again,
+    /// which gives the same system as filling everything.
+    pub(crate) fn assemble(&mut self, free: &[(DVec3, DVec3)], x: &mut [f64], again: bool) {
+        let Self {
+            settings,
+            bodies,
+            joints,
+            couplings,
+            ropes,
+            contacts,
+            group_of,
+            rows,
+            drives,
+            dirty,
+            pattern,
+            factor,
+            ..
+        } = self;
         let s = *settings;
         let h = s.step;
-        factor.clear();
+        if !again {
+            factor.clear();
+        }
         x.fill(0.0);
         for (i, b) in bodies.iter().enumerate() {
             let Some(g) = group_of[i] else { continue };
             let blk = &mut factor.a[pattern.diag[g]];
+            *blk = [0.0; 36];
             let iw = b.world_inertia();
             for k in 0..3 {
                 blk[k * 6 + k] = b.mass;
@@ -58,38 +77,23 @@ impl Solver {
             x[o..o + 6].copy_from_slice(&[p.x, p.y, p.z, l.x, l.y, l.z]);
         }
         stiffen(bodies, joints, ropes, group_of, pattern, factor, h);
-        for c in contacts.iter() {
-            let Some(g) = group_of[c.body] else { continue };
-            let b = &bodies[c.body];
-            let (list, n) = contact_rows(c, b, &s);
-            let blk = &mut factor.a[pattern.diag[g]];
-            let o = pattern.offset[g];
-            for (j, sigma, rhs) in list.iter().take(n) {
-                for r in 0..6 {
-                    for k in 0..6 {
-                        blk[r * 6 + k] += j[r] * j[k] / sigma;
-                    }
-                    x[o + r] += j[r] * rhs / sigma;
-                }
-            }
-            if c.state == State::Slip {
-                let j = tangent_row(c, b, c.dir);
-                let push = c.friction * c.impulse[0].max(0.0);
-                for r in 0..6 {
-                    x[o + r] += j[r] * push;
-                }
-            }
-        }
+        fold_contacts(contacts, bodies, group_of, pattern, factor, x, &s);
         let first = pattern.dims.len() - rows.len();
         let mut e = 0;
         for (k, (group, owner)) in rows.iter_mut().enumerate() {
-            group.clear();
-            let drive = fill(group, *owner, joints, couplings, ropes, bodies, &s);
+            let refill = !again || dirty[k];
+            if refill {
+                group.clear();
+                drives[k] = fill(group, *owner, joints, couplings, ropes, bodies, &s);
+            }
+            let drive = drives[k];
             let gk = first + k;
             let ok = pattern.offset[gk];
             let blk = &mut factor.a[pattern.diag[gk]];
             for r in 0..group.n {
-                blk[r * 6 + r] = -group.sigma[r];
+                if refill {
+                    blk[r * 6 + r] = -group.sigma[r];
+                }
                 x[ok + r] = group.rhs[r];
             }
             for slot in 0..group.nb {
@@ -97,7 +101,7 @@ impl Solver {
                 let (at, transposed) = pattern.edge[e];
                 e += 1;
                 let blk = &mut factor.a[at];
-                for r in 0..group.n {
+                for r in (0..group.n).filter(|_| refill) {
                     for c in 0..6 {
                         let v = group.jac[r][slot][c];
                         if transposed {
@@ -113,6 +117,40 @@ impl Solver {
                         x[ob + c] += h * force * group.jac[fr][slot][c];
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Each contact's active rows folded into its body's block and right side, and a sliding one's friction as momentum.
+fn fold_contacts(
+    contacts: &[Contact],
+    bodies: &[Body],
+    group_of: &[Option<usize>],
+    pattern: &crate::kkt::Pattern,
+    factor: &mut crate::kkt::Factor,
+    x: &mut [f64],
+    s: &Settings,
+) {
+    for c in contacts.iter() {
+        let Some(g) = group_of[c.body] else { continue };
+        let b = &bodies[c.body];
+        let (list, n) = contact_rows(c, b, s);
+        let blk = &mut factor.a[pattern.diag[g]];
+        let o = pattern.offset[g];
+        for (j, sigma, rhs) in list.iter().take(n) {
+            for r in 0..6 {
+                for k in 0..6 {
+                    blk[r * 6 + k] += j[r] * j[k] / sigma;
+                }
+                x[o + r] += j[r] * rhs / sigma;
+            }
+        }
+        if c.state == State::Slip {
+            let j = tangent_row(c, b, c.dir);
+            let push = c.friction * c.impulse[0].max(0.0);
+            for r in 0..6 {
+                x[o + r] += j[r] * push;
             }
         }
     }

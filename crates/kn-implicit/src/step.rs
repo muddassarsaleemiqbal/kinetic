@@ -75,7 +75,7 @@ impl Solver {
         let passes = self.settings.passes.max(1);
         for pass in 0..passes {
             let t0 = Instant::now();
-            self.assemble(&free, &mut x);
+            self.assemble(&free, &mut x, pass > 0);
             let t1 = Instant::now();
             let partial = self.settings.partial;
             match (partial && pass > 0).then(|| self.factor.refactor(&self.pattern)).flatten() {

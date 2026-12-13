@@ -261,3 +261,21 @@ Scene A, 1,200 steps, 4 passes, one thread, one binary, three runs each way:
 
 An extra pass's factor now costs about 10 µs here against about 200 µs. What is left of an extra pass is assembling
 the whole system again (about 0.15 ms) and the solve.
+
+## Row groups kept between passes: a further 1.13×, bit for bit
+
+The active-set check now marks the row groups it changed (a joint limit taken or let go, a span gone slack or taut),
+and a later pass of the same step fills only those again. Every other row group keeps its blocks from the pass before
+and writes only its right side and drive again; bodies and contacts are still built in full each pass, since a
+sliding contact's push and a span's stiffening change every pass. Same system, same hash (`4f35522e28c8eb07`).
+
+Scene A, 1,200 steps, 4 passes, one thread, both binaries in one run, three runs each:
+
+| | physics, ms a step | assembly, ms a step |
+|---|---|---|
+| every row group each pass | 0.977, 0.967, 0.994 | 0.294, 0.290, 0.298 |
+| changed row groups only | 0.876, 0.868, 0.863 | 0.193, 0.191, 0.192 |
+
+Sized kernels, partial re-factorisation and this together take the spike's step from 1.63 to 0.87 ms here (1.88×),
+all bit for bit. At the 1.9 to 2.3 times this machine is slower than the M4, that is about 0.4 ms there, still well
+over P3's 150 µs gate.

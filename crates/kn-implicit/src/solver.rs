@@ -66,6 +66,10 @@ pub struct Solver {
     pub(crate) group_of: Vec<Option<usize>>,
     /// The row groups, each with what it is.
     pub(crate) rows: Vec<(Rows, Owner)>,
+    /// By row group: its drive as last filled (free row, effort).
+    pub(crate) drives: Vec<Option<(usize, f64)>>,
+    /// By row group: whether the last active-set check changed it, so the next pass fills it again.
+    pub(crate) dirty: Vec<bool>,
     pub(crate) pattern: Pattern,
     pub(crate) factor: Factor,
     pub(crate) stats: Stats,
@@ -150,6 +154,8 @@ impl Solver {
             contacts: Vec::new(),
             group_of: Vec::new(),
             rows: Vec::new(),
+            drives: Vec::new(),
+            dirty: Vec::new(),
             pattern: Pattern::default(),
             factor: Factor::new(&Pattern::default(), Vec::new()),
             stats: Stats::default(),
@@ -212,6 +218,8 @@ impl Solver {
         }
         self.pattern = Pattern::new(dims, &edges);
         self.factor = Factor::new(&self.pattern, sign);
+        self.drives = vec![None; rows.len()];
+        self.dirty = vec![true; rows.len()];
         self.rows = rows;
     }
 
