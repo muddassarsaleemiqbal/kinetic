@@ -95,3 +95,30 @@ small changes: a chamber's stiffness `V/β` is taken at its end-of-step volume w
 rod was predicted to reach. Fixing it needs the network to hand each element the motion it was solved at.
 
 Today's physics stays the default, and its stress hash (a1ed42e8c80d0281) is unchanged.
+
+# Physics plan P1: whole-frame island tasks (spike)
+
+`kn-stress`'s `islands` module and example (`cargo run --release -p kn-stress --example islands -- [frames] [machines]
+[threads]`) step scene B's fleet two ways in one run: as today, one world and one stage, every step a barrier across the
+world; and with each machine on a world and network of its own, all four steps of a frame in one task on the pool. The
+fleet's machines stand 30 m apart and never touch, so no task needs rolling back: the plan's swept bounds, rollback on a
+miss and stable-ID merges are not built, and neither is any change to `kn-physics`. This measures what the split is worth
+and whether it changes the physics.
+
+| scene B, 20 machines, 120 frames | a frame | worst frame |
+|---|---|---|
+| today, 1 thread | 317.4 ms | 412.6 ms |
+| today, 4 threads | 138.7 ms | 182.6 ms |
+| islands, 1 thread | 238.0 ms | 295.1 ms |
+| islands, 4 threads | 67.6 ms | 90.9 ms |
+
+Islands are 2.05 times faster than today on the same 4 threads, and scale 3.52 times from 1 thread to 4 (88%). On one
+thread they also do a quarter less work (238 against 317 ms): the world-wide phases cost more over one big world than over
+twenty small ones. Every machine's bodies and network ended bit for bit the same in all four runs, and again at 10 workers
+(oversubscribed on 4 cores): splitting the fleet into islands changed no physics. No faults.
+
+Against the gate (fleet at about 37 ms or less on the M4, bit for bit on 1 and 10 threads; A not slower): bit for bit
+holds. The time needs the Mac: today's fleet is 148 to 153 ms a frame on one M4 thread by the plan and 317 ms here, so
+this VM is about 2.1 times slower; the islands' 238 ms here is then roughly 113 ms of M4 work a frame, which would need
+about 3.6 fully used performance cores to reach 37 ms. That is an estimate, not a measurement. Scene A is one island, so
+the split neither helps nor slows it.
