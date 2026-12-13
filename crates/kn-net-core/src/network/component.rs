@@ -7,7 +7,9 @@
 //! that has converged stops iterating while another (a switch just thrown, a fuse just blown) goes on, and the parts
 //! are solved side by side, each the same whichever thread runs it.
 
+mod accept;
 mod fixed;
+mod radial;
 
 use super::Report;
 use crate::Scalar;
@@ -65,17 +67,26 @@ pub(crate) struct Around<'a, S: Scalar> {
     /// find the same number by evaluating every element again at the same potentials. Off for short steps, whose
     /// residual is over a shorter step than the commit's.
     pub(crate) lean: bool,
+    /// Whether a radial part may take the radial path (`Settings::radial`, `component/radial.rs`). Off for short steps.
+    pub(crate) radial: bool,
 }
 
 impl<'a, S: Scalar> Around<'a, S> {
     /// A whole step's solve or commit.
     pub(crate) fn new(all: &'a [Box<dyn Element<S>>], ctx: &'a Ctx, settings: &crate::Settings) -> Self {
-        Self { all, ctx, max_iterations: settings.max_iterations, latency: settings.latency, lean: true }
+        Self {
+            all,
+            ctx,
+            max_iterations: settings.max_iterations,
+            latency: settings.latency,
+            lean: true,
+            radial: settings.radial,
+        }
     }
 
     /// A short step's solve, or a refactorisation for the ports' lines: nothing kept for the commit or for latency.
     pub(crate) fn plain(all: &'a [Box<dyn Element<S>>], ctx: &'a Ctx, max_iterations: u32) -> Self {
-        Self { all, ctx, max_iterations, latency: false, lean: false }
+        Self { all, ctx, max_iterations, latency: false, lean: false, radial: false }
     }
 }
 
@@ -166,6 +177,12 @@ pub(crate) struct Component<S: Scalar> {
     pub(crate) residuals: [f64; 2],
     /// Each element's `nonlinear`, found once.
     nl_flags: Vec<bool>,
+    /// Its forest, if it is radial, and the radial solve's buffers (`radial.rs`); the solves the radial path made and
+    /// those it handed to the general solver, since the part was made.
+    radial: Option<radial::Plan>,
+    radial_work: radial::Work<S>,
+    pub(crate) radial_solves: u64,
+    pub(crate) radial_fallbacks: u64,
     /// Buffers reused by every stamp and iteration, so a solve allocates nothing after its first.
     work: Work<S>,
 }
@@ -229,7 +246,7 @@ impl<S: Scalar> Component<S> {
         local: &[usize],
     ) -> Self {
         // Which elements are nonlinear, found once, so a stamp does not reach every element to ask.
-        let nl_flags = elements.iter().map(|&g| all.get(g).is_some_and(|e| e.nonlinear())).collect();
+        let nl_flags: Vec<bool> = elements.iter().map(|&g| all.get(g).is_some_and(|e| e.nonlinear())).collect();
         let terms: Vec<Vec<usize>> = elements
             .iter()
             .map(|&g| {
@@ -257,6 +274,7 @@ impl<S: Scalar> Component<S> {
             })
             .collect();
         let diagonal = (0..nodes.len()).map(|i| lu.slot(i, i).unwrap_or(usize::MAX)).collect();
+        let radial = radial::plan(nodes.len(), &elements, all, &terms, &nl_flags);
         let mut local_domains = vec![Domain::Electric];
         local_domains.extend(nodes.iter().map(|&n| domains.get(n).copied().unwrap_or(Domain::Electric)));
         Self {
@@ -298,6 +316,10 @@ impl<S: Scalar> Component<S> {
             calm: 0,
             residuals: [f64::INFINITY; 2],
             nl_flags,
+            radial,
+            radial_work: radial::Work::default(),
+            radial_solves: 0,
+            radial_fallbacks: 0,
             work: Work::default(),
         }
     }
@@ -400,7 +422,11 @@ impl<S: Scalar> Component<S> {
         let nonlinear = self.is_nonlinear(around);
         let mut lu = core::mem::replace(&mut self.lu, Lu::symbolic(0, &[]));
         let mut report = Report { unknowns: lu.len(), stored: lu.stored(), ..Report::default() };
-        let result = self.iterate(&mut lu, nonlinear, around, &mut report);
+        let result = if self.radial_newton(around, &mut report) {
+            Ok(())
+        } else {
+            self.iterate(&mut lu, nonlinear, around, &mut report)
+        };
         // Whether its junctions' points are where they were: each stamp's points are swapped in as it is taken
         // (`evaluate`), so after a solve of one iteration `trial` holds those from before it. Only such a solve can
         // leave a part latent, and a copy taken before each solve cost a harness's 44 parts 15,000 allocations a step.

@@ -34,6 +34,11 @@ pub struct Settings {
     /// (`kn-stress`, `gate.rs`; the round 20 review, finding 3). On in debug builds, where the tests run; it costs an
     /// evaluation of every element a skipped part holds.
     pub check: bool,
+    /// The radial path: a part whose branches form a forest off the reference (a harness) is solved by eliminating its
+    /// trees from their leaves, its linear branches reduced once a step, with the general solver's own Newton iterations
+    /// and tolerances (`network/component/radial.rs`). On by default; off, every part takes the general solver, as the
+    /// gate that compares the two runs it (`kn-stress`, `gate/radial.rs`).
+    pub radial: bool,
 }
 
 impl Default for Settings {
@@ -43,7 +48,7 @@ impl Default for Settings {
     /// convergence turns quadratic, and in 27 of 500 random circuits that took 41 to 62 iterations (issue #45). A
     /// step that converges stops at once, so the limit costs only the steps that need it.
     fn default() -> Self {
-        Self { max_iterations: 100, latency: true, check: cfg!(debug_assertions) }
+        Self { max_iterations: 100, latency: true, check: cfg!(debug_assertions), radial: true }
     }
 }
 
@@ -297,6 +302,27 @@ impl<S: Scalar> Network<S> {
         self.components.iter().filter(|c| c.skipped).count()
     }
 
+    /// Whether the general solver accepts the present potentials as the step's answer: at every part, the tests its
+    /// Newton iteration stops on (every node's balance within tolerance, and Newton's step from here within the
+    /// potentials' tolerance), made at the present potentials without moving them. Call it between [`Network::solve`]
+    /// and [`Network::commit`]: a gate's check that another path's answer (the radial path's, [`Settings::radial`]) is
+    /// one the general solver could have stopped at.
+    pub fn general_accepts(&mut self) -> bool {
+        let around = Around::plain(&self.elements, &self.ctx, self.settings.max_iterations);
+        let x = &self.x;
+        self.components.iter_mut().all(|c| {
+            c.gather(x);
+            c.accepts(around)
+        })
+    }
+
+    /// The solves the radial path made, and those it handed to the general solver, since the network was made (or its
+    /// topology last changed): how much of the network the radial path carries ([`Settings::radial`]).
+    #[must_use]
+    pub fn radial_solves(&self) -> (u64, u64) {
+        self.components.iter().fold((0, 0), |(s, f), c| (s + c.radial_solves, f + c.radial_fallbacks))
+    }
+
     /// Parts the latency check found changed when they were to be skipped, since the network was made: zero unless
     /// an element's [`crate::Element::stamp_key`] is untrue or a change goes unwatched ([`Settings::check`]).
     #[must_use]
@@ -314,6 +340,12 @@ impl<S: Scalar> Network<S> {
         out.resize(t.len(), S::ZERO);
         let mut jac = vec![S::ZERO; t.len() * t.len()];
         e.eval(&self.ctx, &v, out, &mut jac);
+    }
+
+    /// Element `index`'s terminals (empty if there is no such element).
+    #[must_use]
+    pub fn terminals(&self, index: usize) -> &[Node] {
+        self.elements.get(index).map_or(&[], |e| e.terminals())
     }
 
     /// Element `index`'s committed state, as its `Debug` shows it (empty if there is no such element): its readouts
@@ -366,7 +398,7 @@ impl<S: Scalar> Network<S> {
             return Err(SolveError::InvalidInput);
         }
         self.ctx.dt = dt;
-        let mut report = self.newton()?;
+        let mut report = kn_math::profile::phase("net: solve's newton", || self.newton())?;
         self.mark_ready();
         if !report.converged {
             self.substep_unconverged(false, &mut report);
@@ -389,16 +421,18 @@ impl<S: Scalar> Network<S> {
         // A nonlinear component moved off its line: Newton finishes from there, so every node's law holds at the
         // commit. Its matrix was factorised a moment ago, so it cannot have become singular; a failure leaves the
         // corrected potentials in place and shows in the imbalance.
-        let finished = self.newton_where(|c, around| {
-            // A nonlinear component the motion moved is checked by its Newton solve's first stamp, which evaluates
-            // every element there anyway (`Component::checking`).
-            if c.residual_here.is_none() && c.is_nonlinear(around) {
-                c.checking = true;
-                return true;
-            }
-            let r = c.residual_here.unwrap_or_else(|| c.scaled_residual(around));
-            c.residual_here = Some(r);
-            r > 1.0
+        let finished = kn_math::profile::phase("net: commit's newton", || {
+            self.newton_where(|c, around| {
+                // A nonlinear component the motion moved is checked by its Newton solve's first stamp, which evaluates
+                // every element there anyway (`Component::checking`).
+                if c.residual_here.is_none() && c.is_nonlinear(around) {
+                    c.checking = true;
+                    return true;
+                }
+                let r = c.residual_here.unwrap_or_else(|| c.scaled_residual(around));
+                c.residual_here = Some(r);
+                r > 1.0
+            })
         });
         if let Ok(mut r) = finished {
             if !r.converged {
@@ -418,7 +452,7 @@ impl<S: Scalar> Network<S> {
             .fold(0.0, kn_math::det::max);
         // Each element's state advances from its own terminals alone, so they advance side by side; a component
         // that took short steps commits over its last one (`latency.rs`).
-        self.commit_elements(COMMITS_PER_TASK);
+        kn_math::profile::phase("net: element commits", || self.commit_elements(COMMITS_PER_TASK));
         self.keep_lines();
         self.move_stores();
         if kn_math::profile::ENABLED {
