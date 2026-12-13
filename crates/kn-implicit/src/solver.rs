@@ -1,0 +1,360 @@
+//! The solver: built once from a model (welds merged, joints and ropes as row groups, the factor's pattern found),
+//! then stepped (`step`), with the reads a caller needs between steps.
+
+use kn_geom::Shape;
+use kn_math::{DQuat, DVec3};
+
+use crate::body::{Body, Member, merge};
+use crate::kkt::{Factor, Pattern};
+use crate::model::{Kind, Model, Settings};
+use crate::rope::{Node, Rope, Span};
+use crate::rows::{BODIES, Contact, Joint, Rows, Surface};
+
+/// What a row group is.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Owner {
+    /// A joint, by solver joint.
+    Joint(usize),
+    /// A coupling, by index.
+    Coupling(usize),
+    /// A rope span: rope, span.
+    Span(usize, usize),
+}
+
+/// A coupling: its terms (solver joint, ratio) and the value held.
+#[derive(Clone, Debug)]
+pub(crate) struct Coupling {
+    pub terms: Vec<(usize, f64)>,
+    pub rest: f64,
+}
+
+/// Work and time of the steps so far.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Stats {
+    /// Steps taken.
+    pub steps: u64,
+    /// Factorisations (one a pass).
+    pub factorisations: u64,
+    /// Pivots raised to the floor, summed.
+    pub raised: u64,
+    /// Seconds spent building rows and blocks.
+    pub assemble: f64,
+    /// Seconds spent factorising.
+    pub factor: f64,
+    /// Seconds spent in solves and the rest of a step.
+    pub rest: f64,
+}
+
+/// The implicit machine solver.
+#[derive(Clone, Debug)]
+pub struct Solver {
+    pub(crate) settings: Settings,
+    pub(crate) bodies: Vec<Body>,
+    pub(crate) members: Vec<Member>,
+    pub(crate) joints: Vec<Joint>,
+    /// Each model joint's solver joint (none for welds and joints inside a welded group).
+    pub(crate) joint_of: Vec<Option<usize>>,
+    pub(crate) couplings: Vec<Coupling>,
+    pub(crate) ropes: Vec<Rope>,
+    pub(crate) surfaces: Vec<Surface>,
+    pub(crate) contacts: Vec<Contact>,
+    /// Each body's group in the system (none for a fixed body).
+    pub(crate) group_of: Vec<Option<usize>>,
+    /// The row groups, each with what it is.
+    pub(crate) rows: Vec<(Rows, Owner)>,
+    pub(crate) pattern: Pattern,
+    pub(crate) factor: Factor,
+    pub(crate) stats: Stats,
+    pub(crate) time: f64,
+}
+
+/// The moving bodies among `list`, each once, at most six.
+fn moving(list: &[usize], bodies: &[Body]) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    for &i in list {
+        if bodies.get(i).is_some_and(|b| !b.fixed) && !out.contains(&i) && out.len() < BODIES {
+            out.push(i);
+        }
+    }
+    out
+}
+
+impl Solver {
+    /// A solver for `model`.
+    #[must_use]
+    pub fn new(model: &Model, settings: Settings) -> Self {
+        let (bodies, members) = merge(model);
+        let mut joints = Vec::new();
+        let mut joint_of = vec![None; model.joints.len()];
+        for (ji, d) in model.joints.iter().enumerate() {
+            let (Some(ma), Some(mb)) = (members.get(d.parent), members.get(d.child)) else { continue };
+            if d.kind == Kind::Fixed || ma.group == mb.group {
+                continue;
+            }
+            let mut j = Joint {
+                a: ma.group,
+                b: mb.group,
+                kind: d.kind,
+                aa: ma.at + ma.rot * d.anchor_parent,
+                fa: ma.rot * d.frame_parent,
+                ab: mb.at + mb.rot * d.anchor_child,
+                fb: mb.rot * d.frame_child,
+                stiffness: d.stiffness,
+                damping: d.damping,
+                limits: d.limits,
+                zero: 0.0,
+                q: d.start,
+                qd: 0.0,
+                drive: 0.0,
+                drive_damping: 0.0,
+                limit: 0,
+                group: 0,
+                force: DVec3::ZERO,
+            };
+            let (raw, _) = j.measure(&bodies);
+            j.zero = d.start - raw;
+            j.q = d.start;
+            j.qd = j.measure(&bodies).1;
+            if let Some(slot) = joint_of.get_mut(ji) {
+                *slot = Some(joints.len());
+            }
+            joints.push(j);
+        }
+        let couplings = model
+            .couplings
+            .iter()
+            .map(|c| Coupling {
+                terms: c
+                    .terms
+                    .iter()
+                    .filter_map(|&(j, r)| joint_of.get(j).copied().flatten().map(|j| (j, r)))
+                    .collect(),
+                rest: c.rest,
+            })
+            .collect();
+        let ropes = build_ropes(model, &members, &bodies);
+        let surfaces = find_surfaces(&bodies);
+        let mut solver = Self {
+            settings,
+            bodies,
+            members,
+            joints,
+            joint_of,
+            couplings,
+            ropes,
+            surfaces,
+            contacts: Vec::new(),
+            group_of: Vec::new(),
+            rows: Vec::new(),
+            pattern: Pattern::default(),
+            factor: Factor::new(&Pattern::default(), Vec::new()),
+            stats: Stats::default(),
+            time: 0.0,
+        };
+        solver.lay_out();
+        solver
+    }
+
+    /// The system's groups (moving bodies, then row groups) and the factor's pattern.
+    fn lay_out(&mut self) {
+        let mut dims = Vec::new();
+        self.group_of = self
+            .bodies
+            .iter()
+            .map(|b| {
+                (!b.fixed).then(|| {
+                    dims.push(6);
+                    dims.len() - 1
+                })
+            })
+            .collect();
+        let mut rows = Vec::new();
+        for (ji, j) in self.joints.iter_mut().enumerate() {
+            let list = moving(&[j.a, j.b], &self.bodies);
+            if !list.is_empty() {
+                j.group = rows.len();
+                rows.push((Rows::new(&list, j.rows()), Owner::Joint(ji)));
+            }
+        }
+        for (ci, c) in self.couplings.iter().enumerate() {
+            let ends: Vec<usize> =
+                c.terms.iter().filter_map(|&(j, _)| self.joints.get(j)).flat_map(|j| [j.a, j.b]).collect();
+            let list = moving(&ends, &self.bodies);
+            if !list.is_empty() {
+                rows.push((Rows::new(&list, 1), Owner::Coupling(ci)));
+            }
+        }
+        for (ri, rope) in self.ropes.iter_mut().enumerate() {
+            for si in 0..rope.spans.len() {
+                let ends: Vec<usize> = rope.nodes.iter().skip(si).take(2).map(|n| n.body).collect();
+                let list = moving(&ends, &self.bodies);
+                if let (false, Some(span)) = (list.is_empty(), rope.spans.get_mut(si)) {
+                    span.group = rows.len();
+                    rows.push((Rows::new(&list, 1), Owner::Span(ri, si)));
+                }
+            }
+        }
+        let first = dims.len();
+        let mut edges = Vec::new();
+        let mut sign = vec![1.0; first];
+        for (k, (r, _)) in rows.iter().enumerate() {
+            dims.push(r.n);
+            sign.push(-1.0);
+            for &b in r.bodies.iter().take(r.nb) {
+                if let Some(g) = self.group_of.get(b).copied().flatten() {
+                    edges.push((first + k, g));
+                }
+            }
+        }
+        self.pattern = Pattern::new(dims, &edges);
+        self.factor = Factor::new(&self.pattern, sign);
+        self.rows = rows;
+    }
+
+    /// Sets joint `joint`'s drive: `effort` (N or N m) at zero rate, falling by `damping` per unit rate.
+    pub fn set_drive(&mut self, joint: usize, effort: f64, damping: f64) {
+        if let Some(j) = self.solver_joint(joint).and_then(|j| self.joints.get_mut(j)) {
+            j.drive = effort;
+            j.drive_damping = damping.max(0.0);
+        }
+    }
+
+    fn solver_joint(&self, joint: usize) -> Option<usize> {
+        self.joint_of.get(joint).copied().flatten()
+    }
+
+    /// Joint `joint`'s free coordinate and its rate (zeros for a weld or a ball).
+    #[must_use]
+    pub fn joint_motion(&self, joint: usize) -> (f64, f64) {
+        self.solver_joint(joint).and_then(|j| self.joints.get(j)).map_or((0.0, 0.0), |j| (j.q, j.qd))
+    }
+
+    /// Model body `i`'s position and rotation.
+    #[must_use]
+    pub fn body_pose(&self, i: usize) -> (DVec3, DQuat) {
+        let Some(m) = self.members.get(i) else { return (DVec3::ZERO, DQuat::IDENTITY) };
+        let Some(b) = self.bodies.get(m.group) else { return (DVec3::ZERO, DQuat::IDENTITY) };
+        (b.x + b.q * m.at, b.q * m.rot)
+    }
+
+    /// Model body `i`'s velocity at its origin and its angular velocity.
+    #[must_use]
+    pub fn body_velocity(&self, i: usize) -> (DVec3, DVec3) {
+        let (p, _) = self.body_pose(i);
+        self.members
+            .get(i)
+            .and_then(|m| self.bodies.get(m.group))
+            .map_or((DVec3::ZERO, DVec3::ZERO), |b| (b.point_velocity(p), b.w))
+    }
+
+    /// The widest gap between the two anchors of any joint, m.
+    #[must_use]
+    pub fn widest_gap(&self) -> f64 {
+        self.joints
+            .iter()
+            .filter_map(|j| {
+                let (a, b) = (self.bodies.get(j.a)?, self.bodies.get(j.b)?);
+                let d = (b.x + b.q * j.ab) - (a.x + a.q * j.aa);
+                Some(match j.kind {
+                    Kind::Slider => (d - (a.q * j.fa * DVec3::X) * d.dot(a.q * j.fa * DVec3::X)).length(),
+                    _ => d.length(),
+                })
+            })
+            .fold(0.0, f64::max)
+    }
+
+    /// Kinetic energy plus gravity's potential, J.
+    #[must_use]
+    pub fn energy(&self) -> f64 {
+        let g = self.settings.gravity;
+        self.bodies
+            .iter()
+            .filter(|b| !b.fixed)
+            .map(|b| 0.5 * b.mass * b.v.length_squared() + 0.5 * b.w.dot(b.world_inertia() * b.w) - b.mass * g.dot(b.x))
+            .sum()
+    }
+
+    /// Rope `rope`'s span `span`'s tension, N.
+    #[must_use]
+    pub fn rope_tension(&self, rope: usize, span: usize) -> f64 {
+        self.ropes.get(rope).and_then(|r| r.spans.get(span)).map_or(0.0, |s| -s.impulse / self.settings.step)
+    }
+
+    /// Rope `rope`'s span `span`'s free length, m.
+    #[must_use]
+    pub fn rope_free(&self, rope: usize, span: usize) -> f64 {
+        self.ropes.get(rope).and_then(|r| r.spans.get(span)).map_or(0.0, |s| s.free)
+    }
+
+    /// Work and time so far.
+    #[must_use]
+    pub fn stats(&self) -> Stats {
+        self.stats
+    }
+
+    /// Simulated time, s.
+    #[must_use]
+    pub fn time(&self) -> f64 {
+        self.time
+    }
+
+    /// Unknowns in the system, and blocks in its factor.
+    #[must_use]
+    pub fn size(&self) -> (usize, usize) {
+        (self.pattern.unknowns, self.pattern.slots)
+    }
+}
+
+/// The model's ropes on the merged bodies.
+fn build_ropes(model: &Model, members: &[Member], bodies: &[Body]) -> Vec<Rope> {
+    model
+        .ropes
+        .iter()
+        .map(|d| {
+            let nodes: Vec<Node> = d
+                .nodes
+                .iter()
+                .filter_map(|n| {
+                    let m = members.get(n.body)?;
+                    let place = match n.place {
+                        crate::model::RopePlace::Point(p) => crate::model::RopePlace::Point(m.at + m.rot * p),
+                        crate::model::RopePlace::Rim { centre, axis, radius } => {
+                            crate::model::RopePlace::Rim { centre: m.at + m.rot * centre, axis: m.rot * axis, radius }
+                        }
+                    };
+                    Some(Node { body: m.group, place })
+                })
+                .collect();
+            let spans = d
+                .free
+                .iter()
+                .zip(&d.ends)
+                .map(|(&free, &(a, b))| Span { free, a, b, group: 0, taut: true, impulse: 0.0 })
+                .collect();
+            let mut rope = Rope { nodes, spans, stiffness: d.stiffness.max(1.0), retardation: d.retardation };
+            rope.locate(bodies);
+            rope
+        })
+        .collect()
+}
+
+/// The upward faces of fixed bodies' boxes.
+fn find_surfaces(bodies: &[Body]) -> Vec<Surface> {
+    let mut out = Vec::new();
+    for b in bodies.iter().filter(|b| b.fixed) {
+        for p in &b.pieces {
+            let Shape::Box { half_extents: e } = p.shape else { continue };
+            let rot = b.q * p.rot;
+            let at = b.x + b.q * p.at;
+            let axes = [rot * DVec3::X * e.x, rot * DVec3::Y * e.y, rot * DVec3::Z * e.z];
+            let ext = |k: usize| axes.iter().map(|a| a.to_array().get(k).copied().unwrap_or(0.0).abs()).sum::<f64>();
+            out.push(Surface {
+                top: at.y + ext(1),
+                min: [at.x - ext(0), at.z - ext(2)],
+                max: [at.x + ext(0), at.z + ext(2)],
+                friction: p.friction,
+            });
+        }
+    }
+    out
+}

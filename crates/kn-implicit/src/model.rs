@@ -1,0 +1,164 @@
+//! What a solver is built from: bodies, joints, ropes and couplings, as plain descriptions.
+
+use kn_geom::Shape;
+use kn_math::{DQuat, DVec3};
+
+/// A body.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BodyDesc {
+    /// Mass, kg.
+    pub mass: f64,
+    /// Principal central inertia along the body's own axes, kg m².
+    pub inertia: DVec3,
+    /// Its centre of mass, world, m.
+    pub position: DVec3,
+    /// Its orientation.
+    pub rotation: DQuat,
+    /// Linear velocity, m/s.
+    pub velocity: DVec3,
+    /// Angular velocity, world, rad/s.
+    pub angular_velocity: DVec3,
+    /// Its shape, centred on its centre of mass, for contacts with static surfaces.
+    pub shape: Shape,
+    /// Its Coulomb friction coefficient.
+    pub friction: f64,
+    /// Whether it never moves.
+    pub fixed: bool,
+    /// Whether it takes part in contacts at all (a machine's own parts may be kept off the ground by others).
+    pub collides: bool,
+}
+
+/// A joint's kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// No relative motion: merged into one rigid body before the solve.
+    Fixed,
+    /// Rotation about the joint frame's x axis.
+    Hinge,
+    /// Translation along the joint frame's x axis.
+    Slider,
+    /// Free rotation about the anchor.
+    Ball,
+}
+
+/// A joint: the frames on its two bodies coincide at rest.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct JointDesc {
+    /// The parent body's index.
+    pub parent: usize,
+    /// The child body's index.
+    pub child: usize,
+    /// Its kind.
+    pub kind: Kind,
+    /// The anchor in the parent's own coordinates (about its centre of mass), m.
+    pub anchor_parent: DVec3,
+    /// The joint frame in the parent.
+    pub frame_parent: DQuat,
+    /// The anchor in the child's own coordinates, m.
+    pub anchor_child: DVec3,
+    /// The joint frame in the child.
+    pub frame_child: DQuat,
+    /// A spring about the rest position along the free motion (N/m or N m/rad; a ball's per axis).
+    pub stiffness: f64,
+    /// A damper along the free motion (N s/m or N m s/rad).
+    pub damping: f64,
+    /// The free motion's limits (m or rad), hinges and sliders.
+    pub limits: Option<[f64; 2]>,
+    /// The free coordinate at the start (a hinge's angle may be past a turn), m or rad.
+    pub start: f64,
+}
+
+/// Where a rope node holds the rope, in its body's frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RopePlace {
+    /// Made fast to a point.
+    Point(DVec3),
+    /// Over a rim: its centre, unit axis and the rope's centreline radius, m.
+    Rim {
+        /// Its centre.
+        centre: DVec3,
+        /// Its axis.
+        axis: DVec3,
+        /// The rope's radius on it.
+        radius: f64,
+    },
+}
+
+/// A rope node: a body and where on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RopeNode {
+    /// The body.
+    pub body: usize,
+    /// Where on it.
+    pub place: RopePlace,
+}
+
+/// A rope of straight spans between its nodes, each a one-sided row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RopeDesc {
+    /// Start, rims, end.
+    pub nodes: Vec<RopeNode>,
+    /// Each span's free length, m (one fewer than the nodes).
+    pub free: Vec<f64>,
+    /// Each span's ends at the start, world (to pick each rim's tangent side).
+    pub ends: Vec<(DVec3, DVec3)>,
+    /// `E A`, N.
+    pub stiffness: f64,
+    /// Kelvin-Voigt retardation time, s.
+    pub retardation: f64,
+}
+
+/// A ratio coupling: `Σ ratio q` held at `rest`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CouplingDesc {
+    /// (joint index, ratio).
+    pub terms: Vec<(usize, f64)>,
+    /// The value held.
+    pub rest: f64,
+}
+
+/// The solver's settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    /// The step, s.
+    pub step: f64,
+    /// Gravity, m/s².
+    pub gravity: DVec3,
+    /// A rigid row's compliance, m/N (or rad/(N m)).
+    pub compliance: f64,
+    /// A rigid row's damping time in steps (SPOOK's `d`).
+    pub relax: f64,
+    /// A contact's compliance, m/N.
+    pub contact_compliance: f64,
+    /// Contacts are kept within this distance of a surface, m.
+    pub margin: f64,
+    /// Most factorisations a tick (the first, then one a change of the active set).
+    pub passes: usize,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            step: 1.0 / 240.0,
+            gravity: DVec3::new(0.0, -9.806_65, 0.0),
+            compliance: 1e-11,
+            relax: 2.0,
+            contact_compliance: 1e-9,
+            margin: 0.01,
+            passes: 4,
+        }
+    }
+}
+
+/// Everything a solver is built from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Model {
+    /// The bodies.
+    pub bodies: Vec<BodyDesc>,
+    /// The joints.
+    pub joints: Vec<JointDesc>,
+    /// The ropes.
+    pub ropes: Vec<RopeDesc>,
+    /// The couplings.
+    pub couplings: Vec<CouplingDesc>,
+}

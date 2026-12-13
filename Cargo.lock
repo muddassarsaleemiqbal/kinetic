@@ -3581,6 +3581,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-implicit"
+version = "0.1.0"
+dependencies = [
+ "kn-geom",
+ "kn-math",
+ "kn-sparse",
+]
+
+[[package]]
 name = "kn-lab-networks"
 version = "0.1.0"
 dependencies = [

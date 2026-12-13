@@ -1,0 +1,136 @@
+//! The order and the pattern of the factor, found once while the bodies and row groups stay the same: a minimum
+//! degree order on the graph of groups (`kn-sparse`), then a symbolic elimination that records where each block of
+//! the factor lives and every update a column makes.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Where every block of the factor lives, and what each column updates.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Pattern {
+    /// Each group's size (6 for a body, its rows for a row group), by group.
+    pub dims: Vec<usize>,
+    /// Each group's first unknown, by group.
+    pub offset: Vec<usize>,
+    /// The groups in elimination order.
+    pub order: Vec<usize>,
+    /// Each group's diagonal block's slot, by group.
+    pub diag: Vec<usize>,
+    /// By position: where its column's entries start in `col`.
+    pub col_start: Vec<usize>,
+    /// Column entries: (later group, slot of its block `L[later, this]`).
+    pub col: Vec<(usize, usize)>,
+    /// By position: where its updates start in `upd`.
+    pub upd_start: Vec<usize>,
+    /// Updates: (target slot, entry `a`, entry `b`) with `a` eliminated no earlier than `b`: `T −= L_a W_bᵀ`.
+    pub upd: Vec<(usize, usize, usize)>,
+    /// Slots in all.
+    pub slots: usize,
+    /// For each original edge (row group, body) as given: its slot and whether the block stored there is `Gᵀ`.
+    pub edge: Vec<(usize, bool)>,
+    /// Unknowns in all.
+    pub unknowns: usize,
+    /// Off-diagonal slots by (later position, earlier position).
+    slot_of: BTreeMap<(usize, usize), usize>,
+}
+
+impl Pattern {
+    /// The pattern of groups of sizes `dims` joined by `edges` (row group, body).
+    pub(crate) fn new(dims: Vec<usize>, edges: &[(usize, usize)]) -> Self {
+        let n = dims.len();
+        let order = kn_sparse::minimum_degree(n, edges);
+        let mut pos = vec![0_usize; n];
+        for (k, &g) in order.iter().enumerate() {
+            if let Some(p) = pos.get_mut(g) {
+                *p = k;
+            }
+        }
+        let at = |g: usize| pos.get(g).copied().unwrap_or(0);
+        let mut adj: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); n];
+        for &(a, b) in edges {
+            let (pa, pb) = (at(a), at(b));
+            if let Some(s) = adj.get_mut(pa) {
+                s.insert(pb);
+            }
+            if let Some(s) = adj.get_mut(pb) {
+                s.insert(pa);
+            }
+        }
+        // Symbolic elimination in position space: the later neighbours of each position, filled.
+        let mut later: Vec<Vec<usize>> = Vec::with_capacity(n);
+        for k in 0..n {
+            let mine: Vec<usize> = adj.get(k).map(|s| s.range(k + 1..).copied().collect()).unwrap_or_default();
+            for (i, &a) in mine.iter().enumerate() {
+                for &b in mine.iter().skip(i + 1) {
+                    if let Some(s) = adj.get_mut(a) {
+                        s.insert(b);
+                    }
+                    if let Some(s) = adj.get_mut(b) {
+                        s.insert(a);
+                    }
+                }
+            }
+            later.push(mine);
+        }
+        let mut p = Self { dims, order, ..Self::default() };
+        p.lay_out(&later, n);
+        p.find_edges(edges, &pos);
+        p
+    }
+
+    /// Slots, columns and updates from each position's later neighbours.
+    fn lay_out(&mut self, later: &[Vec<usize>], n: usize) {
+        let group = |k: usize| self.order.get(k).copied().unwrap_or(0);
+        // Diagonal slots first, by group.
+        self.diag = (0..n).collect();
+        let mut slot_of: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+        let mut next = n;
+        self.col_start = Vec::with_capacity(n + 1);
+        for (k, mine) in later.iter().enumerate() {
+            self.col_start.push(self.col.len());
+            for &j in mine {
+                slot_of.insert((j, k), next);
+                self.col.push((group(j), next));
+                next += 1;
+            }
+        }
+        self.col_start.push(self.col.len());
+        self.slots = next;
+        self.upd_start = Vec::with_capacity(n + 1);
+        for (k, mine) in later.iter().enumerate() {
+            self.upd_start.push(self.upd.len());
+            let start = self.col_start.get(k).copied().unwrap_or(0);
+            for (ia, &ja) in mine.iter().enumerate() {
+                for (ib, &jb) in mine.iter().enumerate().take(ia + 1) {
+                    let target =
+                        if ia == ib { group(ja) } else { slot_of.get(&(ja, jb)).copied().unwrap_or(usize::MAX) };
+                    self.upd.push((target, start + ia, start + ib));
+                }
+            }
+        }
+        self.upd_start.push(self.upd.len());
+        self.offset = Vec::with_capacity(n);
+        let mut o = 0;
+        for &d in &self.dims {
+            self.offset.push(o);
+            o += d;
+        }
+        self.unknowns = o;
+        self.slot_of = slot_of;
+    }
+
+    /// Each original edge's slot, and whether the block stored there is the transpose of the group's rows.
+    fn find_edges(&mut self, edges: &[(usize, usize)], pos: &[usize]) {
+        let at = |g: usize| pos.get(g).copied().unwrap_or(0);
+        self.edge = edges
+            .iter()
+            .map(|&(r, b)| {
+                let (pr, pb) = (at(r), at(b));
+                if pr > pb {
+                    (self.slot_of.get(&(pr, pb)).copied().unwrap_or(usize::MAX), false)
+                } else {
+                    (self.slot_of.get(&(pb, pr)).copied().unwrap_or(usize::MAX), true)
+                }
+            })
+            .collect();
+    }
+}
