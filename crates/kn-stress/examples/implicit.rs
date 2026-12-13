@@ -1,8 +1,9 @@
 //! Scene A on the shipping physics and on the implicit machine step's spike (P3), on this machine in one run
-//! (`cargo run --release -p kn-stress --example implicit -- [steps] [passes]`): each one's physics a step on one
+//! (`cargo run --release -p kn-stress --example implicit -- [steps] [passes] [reference substeps] [linear]`;
+//! `linear` steps both runs' networks linearly implicit, the plan's P2): each one's physics a step on one
 //! thread and on the pool, the hook and boom every second, and the joints' widest gaps.
 
-use kn_stress::implicit::{Report, Settings, implicit, stock};
+use kn_stress::implicit::{NetSettings, Report, Settings, implicit, stock};
 
 fn show(name: &str, r: &Report) {
     println!(
@@ -22,15 +23,20 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let steps: u64 = args.first().and_then(|s| s.parse().ok()).unwrap_or(2400);
     let passes: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(4);
+    let linear = args.get(3).is_some_and(|s| s == "linear");
+    let net = NetSettings { linear, ..NetSettings::default() };
     let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().ok();
-    let stock1 = one.as_ref().and_then(|p| p.install(|| stock(steps, 1, 1)));
+    let stock1 = one.as_ref().and_then(|p| p.install(|| stock(steps, 1, 1, net)));
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let all = rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok();
-    let stock_n = all.as_ref().and_then(|p| p.install(|| stock(steps, 1, 1)));
+    let stock_n = all.as_ref().and_then(|p| p.install(|| stock(steps, 1, 1, net)));
     let fine: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
-    let reference = (fine > 1).then(|| all.as_ref().and_then(|p| p.install(|| stock(steps, 1, fine)))).flatten();
-    let spike = implicit(steps, 1, Settings { passes, ..Settings::default() });
-    println!("scene A x1, {steps} steps of 1/240 s; pool {threads} threads");
+    let reference = (fine > 1)
+        .then(|| all.as_ref().and_then(|p| p.install(|| stock(steps, 1, fine, NetSettings::default()))))
+        .flatten();
+    let spike = implicit(steps, 1, Settings { passes, ..Settings::default() }, net);
+    let kind = if linear { "linearly implicit" } else { "Newton" };
+    println!("scene A x1, {steps} steps of 1/240 s; pool {threads} threads; networks {kind}");
     let fine_name = format!("stock, {fine} substeps");
     for (name, r) in [
         ("stock, 1 thread", &stock1),

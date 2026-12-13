@@ -37,6 +37,11 @@ use kn_sparse::{Lu, SolveError};
 /// search guards it as any other, so two junctions that would hand a step back and forth cannot cycle for good.
 const WHOLE_LIMITED_STEPS: u32 = 10;
 
+/// The scaled residual (in multiples of each node's tolerance) past which a linear step is taken to have crossed a
+/// switching inside it and is finished by Newton's method. Measured on scene A's crane (10 s): at 1e3 nine of its 17
+/// parts fell back every step and nothing was gained; at 1e7 one a step, and the boom held; at 1e9 the shipping
+/// physics lost the boom's hold at 4 s. 1e6 keeps a hundredfold margin under the failure.
+pub(crate) const LINEAR_ACCEPT: f64 = 1e6;
 /// Step fractions tried by the line search.
 const FRACTIONS: [f64; 6] = [1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125];
 
@@ -69,6 +74,8 @@ pub(crate) struct Around<'a, S: Scalar> {
     pub(crate) lean: bool,
     /// Whether a radial part may take the radial path (`Settings::radial`, `component/radial.rs`). Off for short steps.
     pub(crate) radial: bool,
+    /// Whether each part takes one linear solve and no Newton loop (`Settings::linear`).
+    pub(crate) linear: bool,
 }
 
 impl<'a, S: Scalar> Around<'a, S> {
@@ -81,12 +88,13 @@ impl<'a, S: Scalar> Around<'a, S> {
             latency: settings.latency,
             lean: true,
             radial: settings.radial,
+            linear: settings.linear,
         }
     }
 
     /// A short step's solve, or a refactorisation for the ports' lines: nothing kept for the commit or for latency.
     pub(crate) fn plain(all: &'a [Box<dyn Element<S>>], ctx: &'a Ctx, max_iterations: u32) -> Self {
-        Self { all, ctx, max_iterations, latency: false, lean: false, radial: false }
+        Self { all, ctx, max_iterations, latency: false, lean: false, radial: false, linear: false }
     }
 }
 
@@ -130,6 +138,10 @@ pub(crate) struct Component<S: Scalar> {
     limited: bool,
     /// Whether its next Newton solve is a commit's check: one that stops at its first point if the residual there is
     /// within tolerance, as the check would have, so the check's evaluation of every element is not made twice.
+    /// In a linearly implicit step, whether this part's one solve left its laws out of balance past
+    /// [`LINEAR_ACCEPT`] (a valve switching inside the step) and Newton's method finished it: it then commits from its
+    /// potentials, as a Newton step does, not along its linearisation.
+    pub(crate) newton: bool,
     pub(crate) checking: bool,
     /// Whether any of its elements is nonlinear, once found.
     nonlinear: Option<bool>,
@@ -296,6 +308,7 @@ impl<S: Scalar> Component<S> {
             cached: false,
             limited: false,
             checking: false,
+            newton: false,
             nonlinear: None,
             start: Vec::new(),
             converged: true,
@@ -468,6 +481,9 @@ impl<S: Scalar> Component<S> {
             }
             return Ok(());
         }
+        if around.linear && !self.newton && self.linear_step(lu, around, report)? {
+            return Ok(());
+        }
         // The residual at the last point stepped from (`work.from`, by `work.last_step`), once there is one.
         let mut last: Option<f64> = None;
         // Whether the linear elements are evaluated afresh at every stamp from here on (below).
@@ -528,6 +544,37 @@ impl<S: Scalar> Component<S> {
         }
         report.residual = self.scaled_residual(around);
         Ok(())
+    }
+
+    /// The linear step's one solve (`Settings::linear`): stamped at the step's start, factorised, solved and taken
+    /// whole, with no line search (Steihaug and Wolfbrandt 1979). Its residual at the end is found, and if it is past
+    /// [`LINEAR_ACCEPT`] the part is marked for Newton's method and `false` returned; otherwise `true`.
+    fn linear_step(&mut self, lu: &mut Lu<S>, around: Around<'_, S>, report: &mut Report) -> Result<bool, SolveError> {
+        report.iterations = 1;
+        let mut step = core::mem::take(&mut self.work.step);
+        let r = self.evaluate(lu, None, 1, around, &mut step);
+        self.counts.factorisations += 1;
+        let factored = lu.factor();
+        if let Err(e) = factored {
+            self.work.step = step;
+            return Err(e);
+        }
+        lu.solve(&mut step);
+        for (xi, &s) in self.x.iter_mut().skip(1).zip(&step) {
+            *xi += s;
+        }
+        self.work.step = step;
+        // The plan's guard on switching (step rejection): a valve or junction that changed state inside the step
+        // leaves its part's laws out of balance at the step's end by far more than the linearisation's own error, and
+        // Newton finishes that part from here.
+        let after = self.scaled_residual(around);
+        if after > LINEAR_ACCEPT {
+            self.newton = true;
+            return Ok(false);
+        }
+        report.residual = r.max(after);
+        report.converged = true;
+        Ok(true)
     }
 
     /// Stamps at the present potentials and returns the right-hand side and the residual there. If they came by a

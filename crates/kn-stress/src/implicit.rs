@@ -16,6 +16,8 @@ use crate::stage::Stage;
 use crate::{Coupled, time_of};
 
 pub use kn_implicit::Settings;
+/// The networks' settings (P2: `linear` steps them linearly implicit).
+pub use kn_net::Settings as NetSettings;
 
 /// One run's figures.
 #[derive(Clone, Debug, Default)]
@@ -66,9 +68,9 @@ fn hash(solver: &kn_implicit::Solver, n: usize) -> u64 {
 }
 
 /// Scene A at scale 1 from `seed` in a world of `substeps` substeps a step: its world, machine and network.
-fn build(seed: u64, substeps: usize) -> Option<(World, Machine, Coupled<f64>)> {
+fn build(seed: u64, substeps: usize, net: NetSettings) -> Option<(World, Machine, Coupled<f64>)> {
     let mut world = coupled_world_with(substeps);
-    let (machine, coupled) = Machine::build(&mut world, DVec3::ZERO, 1, 1, seed)?;
+    let (machine, coupled) = Machine::build_with(&mut world, (DVec3::ZERO, 1, 1, seed), net)?;
     Some((world, machine, coupled))
 }
 
@@ -80,8 +82,8 @@ fn mean(sum: f64, n: u64) -> f64 {
 /// Scene A stepped `steps` times by the world, as the stress bench steps it with `substeps` 1 (more make a finer
 /// reference: the network still steps at the coupled rate).
 #[must_use]
-pub fn stock(steps: u64, seed: u64, substeps: usize) -> Option<Report> {
-    let (world, machine, coupled) = build(seed, substeps)?;
+pub fn stock(steps: u64, seed: u64, substeps: usize, net: NetSettings) -> Option<Report> {
+    let (world, machine, coupled) = build(seed, substeps, net)?;
     let (hook, base) = machine.watch();
     let mut stage = Stage::new(world);
     stage.nets.push(coupled);
@@ -115,8 +117,8 @@ pub fn stock(steps: u64, seed: u64, substeps: usize) -> Option<Report> {
 
 /// Scene A stepped `steps` times by the implicit solver with `settings`, its network coupled as the world's is.
 #[must_use]
-pub fn implicit(steps: u64, seed: u64, settings: Settings) -> Option<Report> {
-    let (world, machine, mut coupled) = build(seed, 1)?;
+pub fn implicit(steps: u64, seed: u64, settings: Settings, net: NetSettings) -> Option<Report> {
+    let (world, machine, mut coupled) = build(seed, 1, net)?;
     let (hook, base) = machine.watch();
     let export = world.export();
     let loops: Vec<usize> = export
@@ -132,13 +134,14 @@ pub fn implicit(steps: u64, seed: u64, settings: Settings) -> Option<Report> {
     let dt = settings.step;
     let mut lines: Vec<Line> = Vec::new();
     let mut r = Report::default();
-    let (mut physics, mut networks) = (0.0, 0.0);
+    let (mut physics, mut networks, mut iterations) = (0.0, 0.0, 0.0);
     for step in 0..steps {
         let t = time_of(step, dt);
         machine.control(&mut coupled.net, t);
         let t0 = Instant::now();
         coupled.sense(&model::View { solver: &solver, map: &map });
         coupled.solve(dt);
+        iterations += f64::from(coupled.net.report().iterations);
         lines.clear();
         coupled.drive(&mut lines);
         for l in &lines {
@@ -153,6 +156,7 @@ pub fn implicit(steps: u64, seed: u64, settings: Settings) -> Option<Report> {
         let t2 = Instant::now();
         coupled.settle(&model::View { solver: &solver, map: &map }, dt);
         coupled.commit();
+        iterations += f64::from(coupled.net.report().iterations);
         networks += net_a + ms(t2);
         physics += p;
         r.physics_ms[1] = r.physics_ms[1].max(p);
@@ -174,12 +178,13 @@ pub fn implicit(steps: u64, seed: u64, settings: Settings) -> Option<Report> {
     let (unknowns, blocks) = solver.size();
     r.note = format!(
         "built in {build_ms:.1} ms; {unknowns} unknowns, {blocks} blocks in the factor; {:.2} factorisations a step; \
-         assemble {:.3}, factor+solve {:.3}, rest {:.3} ms a step; pivots raised {}",
+         assemble {:.3}, factor+solve {:.3}, rest {:.3} ms a step; pivots raised {}; network iterations {:.1} a step",
         mean(f64::from(u32::try_from(s.factorisations).unwrap_or(u32::MAX)), s.steps),
         mean(s.assemble * 1e3, s.steps),
         mean(s.factor * 1e3, s.steps),
         mean(s.rest * 1e3, s.steps),
-        s.raised
+        s.raised,
+        mean(iterations, steps)
     );
     Some(r)
 }

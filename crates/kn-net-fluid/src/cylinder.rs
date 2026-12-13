@@ -98,6 +98,13 @@ impl Cylinder {
         self.force
     }
 
+    /// The oil both chambers hold at the last commit, at gauge zero.
+    #[must_use]
+    pub fn oil(&self) -> kn_units::CubicMeters {
+        let [a, b] = self.oil;
+        kn_units::CubicMeters::new(a + b)
+    }
+
     /// The cap end's and rod end's pressures at the last commit.
     #[must_use]
     pub fn pressures(&self) -> [Pascals; 2] {
@@ -138,6 +145,20 @@ impl Element<f64> for Cylinder {
         let volumes = self.volumes_at_end(ctx.dt.value());
         self.previous = [at(v, 0), at(v, 1)];
         self.oil = self.held_by_each(self.previous, volumes);
+        self.start = self.travel;
+        self.force = Newtons::new(at(v, 0) * self.cap_area - at(v, 1) * self.rod_area);
+    }
+
+    fn commit_linear(&mut self, ctx: &Ctx, from: &[f64], v: &[f64]) {
+        let volumes = self.volumes_at_end(ctx.dt.value());
+        let linear = |k: usize, vol: f64| {
+            let (p0, p1) = (at(from, k), at(v, k));
+            let (held, slope) = self.held(p0, vol);
+            held + slope * (p1 - p0)
+        };
+        let [va, vb] = volumes;
+        self.oil = [linear(0, va), linear(1, vb)];
+        self.previous = [at(v, 0), at(v, 1)];
         self.start = self.travel;
         self.force = Newtons::new(at(v, 0) * self.cap_area - at(v, 1) * self.rod_area);
     }

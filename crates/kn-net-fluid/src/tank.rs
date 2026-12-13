@@ -98,12 +98,14 @@ impl Element<f64> for Tank {
 
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {
         let q = self.flow(at(v, 0));
-        if self.store.is_some() {
-            self.moved += q * ctx.dt.value();
-        } else {
-            self.contents =
-                (self.contents + CubicMeters::new(q * ctx.dt.value())).clamp(CubicMeters::ZERO, self.capacity);
-        }
+        self.pass(ctx, q);
+    }
+
+    fn commit_linear(&mut self, ctx: &Ctx, from: &[f64], v: &[f64]) {
+        let p0 = at(from, 0);
+        let q0 = self.flow(p0);
+        let g = if self.contents.value() <= 0.0 && q0 <= 0.0 { 0.0 } else { OUTLET };
+        self.pass(ctx, q0 + g * (at(v, 0) - p0));
     }
 
     fn store(&self) -> Option<Store> {
@@ -116,5 +118,17 @@ impl Element<f64> for Tank {
 
     fn set_store(&mut self, contents: f64) {
         self.contents = CubicMeters::new(contents);
+    }
+}
+
+impl Tank {
+    /// Passes `q` over the step into its store, or its own contents.
+    fn pass(&mut self, ctx: &Ctx, q: f64) {
+        if self.store.is_some() {
+            self.moved += q * ctx.dt.value();
+        } else {
+            self.contents =
+                (self.contents + CubicMeters::new(q * ctx.dt.value())).clamp(CubicMeters::ZERO, self.capacity);
+        }
     }
 }

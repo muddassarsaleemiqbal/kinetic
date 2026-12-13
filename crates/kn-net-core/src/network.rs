@@ -39,6 +39,14 @@ pub struct Settings {
     /// and tolerances (`network/component/radial.rs`). On by default; off, every part takes the general solver, as the
     /// gate that compares the two runs it (`kn-stress`, `gate/radial.rs`).
     pub radial: bool,
+    /// The linearly implicit step (physics plan P2, a spike): each part takes one linear solve a step, from the last
+    /// committed potentials on the Jacobian there (a W-method's first stage, the Rosenbrock-Euler step; Steihaug &
+    /// Wolfbrandt, *Math. Comp.* 33, 1979), with no Newton loop at the solve or the commit. The elements that store
+    /// (volumes, cylinder chambers, accumulators, tanks) commit in flux form ([`crate::Element::commit_linear`]): what
+    /// they hold moves by the linearised flow the solve balanced at their node, so every node's law holds exactly in
+    /// what is stored whatever the linearisation's error, which shows instead as a flow the next step corrects. Off by
+    /// default; on, latency and the radial path are not used.
+    pub linear: bool,
 }
 
 impl Default for Settings {
@@ -48,7 +56,7 @@ impl Default for Settings {
     /// convergence turns quadratic, and in 27 of 500 random circuits that took 41 to 62 iterations (issue #45). A
     /// step that converges stops at once, so the limit costs only the steps that need it.
     fn default() -> Self {
-        Self { max_iterations: 100, latency: true, check: cfg!(debug_assertions), radial: true }
+        Self { max_iterations: 100, latency: true, check: cfg!(debug_assertions), radial: true, linear: false }
     }
 }
 
@@ -118,6 +126,8 @@ pub struct Network<S: Scalar> {
     /// Whether the last solve was refused (a step that is not a positive, finite length): the commit after it
     /// advances nothing.
     pub(crate) refused: bool,
+    /// In the linear step, every node's potential at the solve's start: where the storing elements were linearised.
+    pub(crate) x_start: Vec<S>,
     /// Each store's contents and capacity ([`Network::add_store`]).
     pub(crate) stores: Vec<(f64, f64)>,
     /// Elements handed out to change since the last solve, each with its stamp before (`network/latency.rs`), and
@@ -143,6 +153,8 @@ impl<S: Scalar> Network<S> {
     /// An empty network.
     #[must_use]
     pub fn new(settings: Settings) -> Self {
+        // The linear step keeps no latency and takes no radial path: each part is one linear solve a step.
+        let settings = if settings.linear { Settings { latency: false, radial: false, ..settings } } else { settings };
         Self {
             settings,
             domains: vec![Domain::Electric],
@@ -157,6 +169,7 @@ impl<S: Scalar> Network<S> {
             report: Report::default(),
             imbalance: 0.0,
             refused: false,
+            x_start: Vec::new(),
             stores: Vec::new(),
             touches: Vec::new(),
             touched: Vec::new(),
@@ -398,6 +411,12 @@ impl<S: Scalar> Network<S> {
             return Err(SolveError::InvalidInput);
         }
         self.ctx.dt = dt;
+        if self.settings.linear {
+            self.x_start.clone_from(&self.x);
+            for c in &mut self.components {
+                c.newton = false;
+            }
+        }
         let mut report = kn_math::profile::phase("net: solve's newton", || self.newton())?;
         self.mark_ready();
         if !report.converged {
@@ -418,6 +437,30 @@ impl<S: Scalar> Network<S> {
             return;
         }
         self.correct_for_motion();
+        if self.settings.linear {
+            // No Newton finish but where a part's solve fell back to Newton's method (a switching inside the step):
+            // the step is the one linear solve, moved along the ports' lines.
+            let fallen = self.components.iter().filter(|c| c.newton).count();
+            kn_math::profile::count("net: linear steps finished by newton", u64::try_from(fallen).unwrap_or(0));
+            if fallen > 0 {
+                let finished = self.newton_where(|c, _| {
+                    c.residual_here = None;
+                    c.newton
+                });
+                if let Ok(r) = finished {
+                    self.report.iterations += r.iterations;
+                    self.report.converged &= r.converged;
+                }
+            }
+            self.imbalance = 0.0;
+            for c in &mut self.components {
+                c.residual_here = None;
+            }
+            kn_math::profile::phase("net: element commits", || self.commit_elements(COMMITS_PER_TASK));
+            self.keep_lines();
+            self.move_stores();
+            return;
+        }
         // A nonlinear component moved off its line: Newton finishes from there, so every node's law holds at the
         // commit. Its matrix was factorised a moment ago, so it cannot have become singular; a failure leaves the
         // corrected potentials in place and shows in the imbalance.

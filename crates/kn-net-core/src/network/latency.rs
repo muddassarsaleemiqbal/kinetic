@@ -251,9 +251,10 @@ impl<S: Scalar> Network<S> {
         let changed: Vec<AtomicBool> = (0..self.components.len()).map(|_| AtomicBool::new(false)).collect();
         let (ctx, x, owner, components) = (self.ctx, &self.x, &self.owner, &self.components);
         let (touched, steady, changed_ref) = (&self.touched, &self.steady, &changed);
+        let (linear, x_start) = (self.settings.linear, &self.x_start);
         self.elements.par_iter_mut().enumerate().with_min_len(commits_per_task).for_each_init(
-            || (Vec::new(), Stamp::default(), Stamp::default()),
-            |(v, before, after), (g, e)| {
+            || (Vec::new(), Vec::new(), Stamp::default(), Stamp::default()),
+            |(v, from, before, after), (g, e)| {
                 let part = owner.get(g).copied().unwrap_or(usize::MAX);
                 let c = components.get(part);
                 if latency {
@@ -272,6 +273,12 @@ impl<S: Scalar> Network<S> {
                 }
                 v.clear();
                 v.extend(e.terminals().iter().map(|n| x.get(n.index()).copied().unwrap_or(S::ZERO)));
+                if linear && !c.is_some_and(|c| c.newton) {
+                    from.clear();
+                    from.extend(e.terminals().iter().map(|n| x_start.get(n.index()).copied().unwrap_or(S::ZERO)));
+                    e.commit_linear(&ctx, from, v);
+                    return;
+                }
                 match c.and_then(|c| c.commit_dt) {
                     Some(h) => e.commit(&Ctx { dt: kn_units::Seconds::new(h), ..ctx }, v),
                     None => e.commit(&ctx, v),

@@ -99,4 +99,9 @@ impl Element<f64> for Accumulator {
     fn commit(&mut self, _: &Ctx, v: &[f64]) {
         self.held = self.oil(at(v, 0)).0;
     }
+
+    fn commit_linear(&mut self, _: &Ctx, from: &[f64], v: &[f64]) {
+        let (held, slope) = self.oil(at(from, 0));
+        self.held = held + slope * (at(v, 0) - at(from, 0));
+    }
 }

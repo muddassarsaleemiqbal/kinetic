@@ -26,6 +26,12 @@ impl Volume {
         Self { terminals: [node], capacitance, previous: 0.0, stored_before: stored(0.0, capacitance).0 }
     }
 
+    /// The liquid its compressibility holds at the last commit, beyond its volume at zero gauge.
+    #[must_use]
+    pub fn squeezed(&self) -> CubicMeters {
+        CubicMeters::new(self.stored_before)
+    }
+
     /// Its pressure at the last commit.
     #[must_use]
     pub fn pressure(&self) -> Pascals {
@@ -51,5 +57,12 @@ impl Element<f64> for Volume {
     fn commit(&mut self, _: &Ctx, v: &[f64]) {
         self.previous = at(v, 0);
         self.stored_before = stored(self.previous, self.capacitance).0;
+    }
+
+    fn commit_linear(&mut self, _: &Ctx, from: &[f64], v: &[f64]) {
+        let (p0, p1) = (at(from, 0), at(v, 0));
+        let (held, slope) = stored(p0, self.capacitance);
+        self.stored_before = held + slope * (p1 - p0);
+        self.previous = p1;
     }
 }

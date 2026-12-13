@@ -268,6 +268,16 @@ pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + core::fmt::D
         let _ = (ctx, v);
     }
 
+    /// The linear step's commit (`Settings::linear`), at the final potentials `v` of a step linearised at `from`.
+    /// An element that stores (a volume, a chamber, a tank) moves what it holds by its flow linearised at `from` and
+    /// taken to `v`, `f(from) + J (v − from)`, the flow the step's solve balanced at its node, so what is stored
+    /// is conserved exactly (flux form); its readouts may still be found at `v`. Every other element commits at `v`
+    /// as [`Element::commit`] does, the default.
+    fn commit_linear(&mut self, ctx: &Ctx, from: &[S], v: &[S]) {
+        let _ = from;
+        self.commit(ctx, v);
+    }
+
     /// The store it draws on and fills, if it shares one with other elements ([`crate::Network::add_store`]): a tank
     /// whose every line has its own fitting.
     fn store(&self) -> Option<Store> {

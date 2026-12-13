@@ -22,6 +22,15 @@ Over 14,400 steps (60 s, drum layers in): today's 2.624 ms (1 thread), 2.380 ms 
 reference 14.70 ms. Widest loop gap 6.09e-4 m today, 3.17e-5 m spike, 8.38e-6 m reference. No faults and no failed or
 unconverged network solves on any. The spike's factor holds 2,759 unknowns in 1,552 blocks, factorised about twice a step.
 
+### Against the plan's gate
+
+P3's gate is 150 µs or less a tick on one thread on the M4. Today's physics takes 4.2 ms a frame there on one thread, 1.05 ms
+a tick; it takes 2.41 ms a tick here, so this VM runs about 2.3 times slower, and 150 µs there is about 345 µs here. The
+spike at 4 passes takes 1,446 µs, about four times the gate (60% of today's step where the gate asks for about 15%). The
+one-pass spike (814 µs) is still twice over, and it is not usable: its hook ran to 3.30 m by 60 s where the reference
+ends at 2.23 m. So P3 misses its gate, and P4 (porting every machine to this step and deleting today's core), which the
+plan gates on P3, was not started.
+
 ## Accuracy against the reference (60 s)
 
 | at 60 s | reference (8 substeps) | today's (1 substep) | spike |
@@ -43,3 +52,46 @@ No rope slip over rims (the crane's sheaves all turn with the rope, so scene A d
 no joint dry friction (the cylinders' seal friction is missing), no member stress or breaking, no sleeping, contacts only
 against fixed boxes, one thread. It is deterministic run to run (same final-state hash); it is not bit-for-bit with today's
 physics, whose own stress hash (a1ed42e8c80d0281) is unchanged by this branch.
+
+# Physics plan P2: the linearly implicit network step
+
+`kn_net_core::Settings::linear` (off by default) steps every network part with one linear solve from its last committed
+potentials (a Rosenbrock-W step of order one, Steihaug and Wolfbrandt 1979) in place of Newton's loop, and moves each
+store (volume, cylinder chamber, accumulator, tank) along its linearised flow (`Element::commit_linear`), so what one
+node gives up another takes. A part whose solve leaves its laws out of balance by more than 1e6 times its tolerance (a
+valve switching inside the step) is finished by Newton's method that step, the plan's guard for switching events. Run
+with the example's fourth argument `linear`.
+
+## Scene A (2,400 steps, 10 s; Newton beside linear, same machine)
+
+| networks a step | Newton | linear, no fallback | linear with fallback |
+|---|---|---|---|
+| with today's physics | 0.703 ms | 0.21 ms, but the world faulted 2,697 times | 0.488 ms |
+| with the implicit spike | 0.763 ms | 0.461 ms | 0.525 ms |
+| network iterations a step (spike) | 111 | 34 | about 40 |
+
+With no fallback, today's physics lost the luffing cylinder's hold within a second: the boom sagged, then threw up to 60°
+at 4 to 5 s. With the fallback (about 1.5 of the 17 parts a step fall back with today's physics, 0.3 with the spike) it
+held for 60 s:
+
+| at 60 s | reference | today's, Newton | today's, linear | spike, Newton | spike, linear |
+|---|---|---|---|---|---|
+| hook height | 2.2267 m | 2.1512 m | 2.1178 m | 2.2399 m | 2.2373 m |
+| boom angle | 34.853° | 34.793° | 34.785° | 34.895° | 34.894° |
+
+The fallback's threshold was set by measurement: at 1e3 nine parts fell back every step and nothing was gained; at 1e7
+one a step and the boom held (0.403 ms); at 1e9 today's physics lost the boom's hold at 4 s. 1e6 keeps a hundredfold
+margin under that.
+
+## Against the plan's gate
+
+The gate is crane hydraulics in 45 µs or less a tick on the M4 (about 105 µs here) and conservation to 1e-12. The step
+is 1.4 to 1.5 times faster than Newton's but about 4.6 times over the gate. Of the linear step's 0.43 ms (spike, no
+fallback), stamping and factorising the 17 parts takes 0.145, moving them to the ports' motion 0.133, the ports'
+finite-difference nudges 0.070 and the elements' commits 0.060: the plan's compiled typed stamps and analytic port
+impedance, not built here, are what is left. Oil: the hydraulic test circuit (`kn-net-fluid`'s `linear` tests) holds its
+oil to 1e-9 m³ (1 µL of 50 L) over a full cycle, not 1e-12 (Newton holds it to 2.3e-11). The rest is a product of two
+small changes: a chamber's stiffness `V/β` is taken at its end-of-step volume where the solve took it at the volume the
+rod was predicted to reach. Fixing it needs the network to hand each element the motion it was solved at.
+
+Today's physics stays the default, and its stress hash (a1ed42e8c80d0281) is unchanged.

@@ -35,6 +35,15 @@ impl Machine {
     /// Builds a machine of scale `k` at `origin` in `world`, its parts in collision group `group`; returns it and
     /// its network.
     pub fn build(world: &mut World, origin: DVec3, k: u32, group: u32, seed: u64) -> Option<(Self, Coupled<f64>)> {
+        Self::build_with(world, (origin, k, group, seed), kn_net::Settings::default())
+    }
+
+    /// [`Machine::build`] with its network's `settings` (the physics plan's P2 spike runs it linearly implicit).
+    pub fn build_with(
+        world: &mut World,
+        (origin, k, group, seed): (DVec3, u32, u32, u64),
+        settings: kn_net::Settings,
+    ) -> Option<(Self, Coupled<f64>)> {
         let bodies_before = world.bodies().count();
         let lines = axles::lines(k);
         let length = axles::carrier_length(lines);
@@ -58,7 +67,7 @@ impl Machine {
         }
         let (joints, loops) = (rig.joints, rig.loops);
         let rotors = [*rotors.first()?, *rotors.get(1)?];
-        let built = oil::build(&acts, rotors, &struts.joints);
+        let built = oil::build(&acts, rotors, &struts.joints, settings);
         let mut rng = Rng::new(seed);
         let schedule = acts
             .iter()

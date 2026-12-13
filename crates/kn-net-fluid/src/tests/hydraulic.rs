@@ -22,17 +22,25 @@ pub(super) struct Circuit {
     pub(super) cylinder: Handle<Cylinder>,
     /// The tank's port and the pump's inlet, the two ends of the suction hose.
     pub(super) suction: (kn_net_core::Node, kn_net_core::Node),
+    pub(super) tank: Handle<Tank>,
+    /// The hoses' oil, at their ends.
+    pub(super) volumes: Vec<Handle<Volume>>,
 }
 
 /// A 10 cc/rev pump (η_hm = 0.9, no slip) at 1,500 rpm draws from a tank through a suction hose; a relief valve
 /// cracks at 150 bar and passes 30 L/min at 165 bar; a 4/3 tandem-centre valve (20 mm² a path) feeds a
 /// 50/28 × 500 mm cylinder through 2 m hoses of 10 mm bore.
 pub(super) fn circuit() -> Circuit {
+    circuit_with(kn_net_core::Settings::default())
+}
+
+/// [`circuit`] with its network's settings.
+pub(super) fn circuit_with(settings: kn_net_core::Settings) -> Circuit {
     let oil = HYDRAULIC_OIL;
-    let mut net = Network::<f64>::default();
+    let mut net = Network::<f64>::new(settings);
     let mut node = || net.node(Domain::Hydraulic);
     let (tank, inlet, p, t, a, b, ca, cb) = (node(), node(), node(), node(), node(), node(), node(), node());
-    net.add(Tank::new(tank, SquareMeters::new(0.25), CubicMeters::new(0.1), CubicMeters::new(0.05), oil));
+    let tank_at = net.add(Tank::new(tank, SquareMeters::new(0.25), CubicMeters::new(0.1), CubicMeters::new(0.05), oil));
     net.add(Hose::new(tank, inlet, Meters::new(0.025), Meters::new(0.5), oil));
     let d = CubicMetersPerRadian::from_cc_per_rev(10.0);
     let pump = net.add(Pump::new(inlet, p, d, 0.9, 0.0, Pascals::from_bar(150.0), SPEED));
@@ -44,13 +52,11 @@ pub(super) fn circuit() -> Circuit {
     net.add(Hose::new(b, cb, Meters::new(0.01), Meters::new(2.0), oil));
     // Each hose's oil, a half at each end.
     let hose = CubicMeters::new(core::f64::consts::PI * 0.01 * 0.01 / 4.0);
-    for n in [p, a, b, ca, cb] {
-        net.add(Volume::new(n, hose, oil));
-    }
+    let volumes = [p, a, b, ca, cb].map(|n| net.add(Volume::new(n, hose, oil))).to_vec();
     let cyl = Cylinder::new(ca, cb, Meters::new(0.05), Meters::new(0.028), Meters::new(0.5), oil);
     let cylinder = net.add(cyl);
     net.set_motion(pump, PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(SPEED) });
-    Circuit { net, pump, valve, relief, cylinder, suction: (tank, inlet) }
+    Circuit { net, pump, valve, relief, cylinder, suction: (tank, inlet), tank: tank_at, volumes }
 }
 
 /// One step with the rod's mass `m` against a load `w` (N), integrated by backward Euler with the port's drive

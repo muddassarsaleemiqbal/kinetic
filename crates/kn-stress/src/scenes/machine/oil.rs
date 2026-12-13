@@ -51,8 +51,8 @@ pub(crate) fn supply(c: &mut Coupled<f64>, rotors: [JointId; 2]) -> Handle<Chopp
 }
 
 /// Builds the network for `acts` and the suspension's `struts`; the pumps' shafts are the two rotors' hinges.
-pub(super) fn build(acts: &[Act], rotors: [JointId; 2], struts: &[JointId]) -> Oil {
-    let mut c = Coupled::new(Network::<f64>::default());
+pub(super) fn build(acts: &[Act], rotors: [JointId; 2], struts: &[JointId], settings: kn_net::Settings) -> Oil {
+    let mut c = Coupled::new(Network::<f64>::new(settings));
     let chopper = supply(&mut c, rotors);
     for &joint in struts {
         strut(&mut c, joint);
