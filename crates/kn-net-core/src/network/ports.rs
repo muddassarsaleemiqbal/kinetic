@@ -22,6 +22,67 @@ use crate::element::{Ctx, Element, Handle, PortDrive, PortKind, PortMotion};
 /// them to other threads: split finer, scene E's network step took 0.54 ms rather than 0.49.
 const NUDGES_PER_TASK: usize = 64;
 
+/// The most the secant line's damping may be of the largest of the points' own (`secant`).
+const SECANT_CAP: f64 = 2.0;
+
+/// Points kept per port for the secant line (`secant`).
+const SECANT_POINTS: usize = 3;
+
+/// A moved port's last points at its solves (rate, effort, own damping), newest first, for
+/// [`super::Settings::secant`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Point {
+    element: usize,
+    points: [(f64, f64, f64); SECANT_POINTS],
+    kept: usize,
+}
+
+/// The damping a port's line takes under [`super::Settings::secant`]: its own `damping` at `(rate, effort)`, or the
+/// steepest chord to one of its last points where that is steeper, up to [`SECANT_CAP`] times the largest own damping
+/// among them.
+///
+/// A port whose effort has a kink between the rates of two steps is linearised on one side, moved past the kink by the
+/// multibody solver on that line, linearised on the other side and moved back: in the implicit spike two of the crane's
+/// cylinders sat on a chamber's cavitation, a line of 0.41 MN·s/m on one side and 5.2 MN·s/m on the other, and their
+/// rods reversed at 0.8 mm/s every step, the chamber swinging between 260 kPa and a vacuum, with Newton's method taking
+/// 7 iterations every other step. A chord through points on both sides of the kink is regula falsi's step (Dahlquist and
+/// Björck, *Numerical Methods*, 1974, §6.2): the next rate lands between them, and the steps close in on the kink. Each
+/// line still passes through its own point, so only the slope through it changes, and more damping is stable at any
+/// size in the multibody solver's implicit step. One point was not enough: across a step that stayed on the soft side,
+/// the chord to it was as soft, and the rods overshot again every fourth step.
+fn secant(last: Option<&Point>, rate: f64, effort: f64, damping: f64) -> f64 {
+    let Some(p) = last else { return damping };
+    let mut cap = damping;
+    let mut steepest = damping;
+    for &(r, e, d) in p.points.iter().take(p.kept) {
+        cap = cap.max(d);
+        let turn = rate - r;
+        if turn != 0.0 {
+            let chord = -(effort - e) / turn;
+            if chord.is_finite() {
+                steepest = steepest.max(chord);
+            }
+        }
+    }
+    steepest.min(SECANT_CAP * cap).max(damping)
+}
+
+/// A port's points with `(rate, effort, damping)` added, newest first.
+fn keep_point(last: Option<&Point>, element: usize, point: (f64, f64, f64)) -> Point {
+    let mut points = [(0.0, 0.0, 0.0); SECANT_POINTS];
+    let mut kept = 1;
+    if let Some(first) = points.first_mut() {
+        *first = point;
+    }
+    if let Some(p) = last {
+        for (slot, &old) in points.iter_mut().skip(1).zip(p.points.iter().take(p.kept)) {
+            *slot = old;
+            kept += 1;
+        }
+    }
+    Point { element, points, kept }
+}
+
 /// A port's state between its nudge and its line.
 struct Nudged<S: Scalar> {
     element: usize,
@@ -110,6 +171,7 @@ impl<S: Scalar> Network<S> {
                 }
             },
         );
+        let mut points = Vec::new();
         for n in nudged {
             let Some(e) = self.elements.get_mut(n.element) else { continue };
             let mut at = n.at.iter();
@@ -124,9 +186,25 @@ impl<S: Scalar> Network<S> {
             e.set_motion(n.rate, n.position);
             let inv = S::real(1.0 / n.delta);
             let rhs = n.rhs.into_iter().map(|(k, r)| (k, r * inv)).collect();
-            let damping = -(pushed - n.effort) / n.delta;
+            let own = -(pushed - n.effort) / n.delta;
             let (element, component, rate, effort) = (n.element, n.component, n.rate, n.effort);
+            let damping = if self.settings.secant {
+                // The last points are in the elements' order, as the nudges are.
+                let last = self
+                    .last_points
+                    .binary_search_by_key(&element, |p| p.element)
+                    .ok()
+                    .and_then(|k| self.last_points.get(k));
+                let damping = secant(last, rate, effort, own);
+                points.push(keep_point(last, element, (rate, effort, own)));
+                damping
+            } else {
+                own
+            };
             self.lines.push(PortLine { element, component, rate, effort, damping, rhs });
+        }
+        if self.settings.secant {
+            self.last_points = points;
         }
     }
 

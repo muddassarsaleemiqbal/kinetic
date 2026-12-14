@@ -532,3 +532,38 @@ Scene A, 2,400 steps, 4 passes, alternated five times in one run, one thread:
 |---|---|---|
 | implicit physics, ms a step | 0.517, 0.527, 0.519, 0.519, 0.523 | 0.491, 0.478, 0.481, 0.478, 0.489 |
 | final state hash (2,400 steps) | 119f039726fb08a9 | 119f039726fb08a9 |
+
+## The networks' secant line: the spike's networks 1.09× faster, two cylinders no longer rattle (a switch)
+
+The spike's network time went mostly to the two 79-unknown parts of the crane's hydraulics, and in two of its three
+such parts Newton's method took 7 iterations every other step. The cause: two cylinders whose rods sit on a chamber's
+cavitation. Extending, the chamber cavitates and the port's line is soft (0.41 MN·s/m); retracting, it is pressurised
+and stiff (5.2 MN·s/m). Each step the multibody solver moved the rod along one side's line to the other side, the
+network linearised it there and the next step moved it back: the rods reversed at 0.8 mm/s every step, the chamber
+swinging between 260 kPa and a vacuum. Today's physics (the articulated engine) holds the same cylinders steady.
+
+`kn_net::Settings::secant` (off by default) gives each moved port's line the steepest chord to its points at the last
+three steps where that is steeper than its own slope, up to twice the steepest own slope among them: regula falsi's
+step (Dahlquist and Björck, *Numerical Methods*, 1974, §6.2), which lands between the two sides and closes in on the
+kink. Each line still passes through its own point, so only its slope changes, and more damping is stable at any size
+in the multibody solver's implicit step. With the chord to the last step alone the rods still overshot every fourth
+step (a step that stayed on the soft side gave as soft a chord), so three points are kept.
+
+Scene A, 2,400 steps, 4 passes, one thread, three runs each alternated:
+
+| | secant off | secant on |
+|---|---|---|
+| spike networks, ms a step | 0.410, 0.405, 0.407 | 0.370, 0.377, 0.373 |
+| spike physics, ms a step | 0.481, 0.479, 0.480 | 0.459, 0.465, 0.463 |
+| 79-unknown parts' element passes, 600 steps | 14,398 | 7,655 |
+| final state hash | 119f039726fb08a9 | 342396883913d77f |
+
+Against today's physics at 8 substeps (the fine reference), sampled every second over 10 s: the spike's hook within
+23.8 mm and boom within 0.060° with the secant off, 24.2 mm and 0.060° with it on, so the hook moves under 0.5 mm and
+the boom not at all. On today's physics itself (1 substep) the switch makes its networks no faster (0.771 against
+0.780 ms) and brings its hook from 20.5 to 12.2 mm of the reference, a single run's figure. Off by default, the
+shipping hashes are unchanged (45adc61bdc40a670 at 10 s).
+
+Tried and dropped beside it: keeping a hydraulic drive's damping implicit at a joint's stop in the spike (a damper
+beside the stop's SPOOK row, `c ε` added to its time). Its explicit form looked suspect, but the change neither stopped
+the rattle nor improved the hook, and it slowed the networks (0.448 against 0.389 ms), so the explicit form stays.

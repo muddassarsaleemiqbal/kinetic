@@ -1,7 +1,7 @@
 //! Scene A on the shipping physics and on the implicit machine step's spike (P3), on this machine in one run
 //! (`cargo run --release -p kn-stress --example implicit -- [steps] [passes] [reference substeps] [linear]`;
 //! `linear` steps both runs' networks linearly implicit, the plan's P2; a further `full` re-factorises the spike's later
-//! passes in full instead of only their changed columns): each one's physics a step on one
+//! passes in full instead of only their changed columns, and `secant` gives both runs' ports the secant line): each one's physics a step on one
 //! thread and on the pool, the hook and boom every second, and the joints' widest gaps.
 
 use kn_stress::implicit::{NetSettings, Report, Settings, implicit, stock};
@@ -26,7 +26,8 @@ fn main() {
     let passes: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(4);
     let linear = args.get(3).is_some_and(|s| s == "linear");
     let partial = !args.iter().any(|s| s == "full");
-    let net = NetSettings { linear, ..NetSettings::default() };
+    let secant = args.iter().any(|s| s == "secant");
+    let net = NetSettings { linear, secant, ..NetSettings::default() };
     let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().ok();
     let stock1 = one.as_ref().and_then(|p| p.install(|| stock(steps, 1, 1, net)));
     let threads = std::thread::available_parallelism().map_or(1, usize::from);

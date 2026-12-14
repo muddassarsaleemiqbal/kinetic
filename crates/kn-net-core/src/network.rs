@@ -47,6 +47,11 @@ pub struct Settings {
     /// what is stored whatever the linearisation's error, which shows instead as a flow the next step corrects. Off by
     /// default; on, latency and the radial path are not used.
     pub linear: bool,
+    /// The secant line (`network/ports.rs`, `secant`): each moved port's line takes the steepest chord to its points at
+    /// the last few steps where that is steeper than its own slope (up to twice the steepest own slope among them), so a
+    /// kink in its effort (a chamber cavitating, a valve cracking) between two steps' rates is closed in on rather than
+    /// stepped across, back and forth, every step. Off by default: it changes the results.
+    pub secant: bool,
 }
 
 impl Default for Settings {
@@ -56,7 +61,14 @@ impl Default for Settings {
     /// convergence turns quadratic, and in 27 of 500 random circuits that took 41 to 62 iterations (issue #45). A
     /// step that converges stops at once, so the limit costs only the steps that need it.
     fn default() -> Self {
-        Self { max_iterations: 100, latency: true, check: cfg!(debug_assertions), radial: true, linear: false }
+        Self {
+            max_iterations: 100,
+            latency: true,
+            check: cfg!(debug_assertions),
+            radial: true,
+            linear: false,
+            secant: false,
+        }
     }
 }
 
@@ -137,6 +149,8 @@ pub struct Network<S: Scalar> {
     /// Each element's `Element::steady`, and the port lines of the last step (`network/latency.rs`).
     pub(crate) steady: Vec<bool>,
     pub(crate) kept_lines: latency::Kept<S>,
+    /// Each moved port's point at the last solve, for [`Settings::secant`].
+    pub(crate) last_points: Vec<ports::Point>,
     /// Whether `newton_where` is running for a solve rather than a commit's finish.
     pub(crate) in_solve: bool,
     /// Parts the latency check found changed when they were to be skipped ([`Settings::check`]).
@@ -175,6 +189,7 @@ impl<S: Scalar> Network<S> {
             touched: Vec::new(),
             steady: Vec::new(),
             kept_lines: Vec::new(),
+            last_points: Vec::new(),
             in_solve: false,
             misses: 0,
         }
