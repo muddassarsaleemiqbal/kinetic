@@ -4,6 +4,17 @@
 
 **Status — research and planning only.** Implementation, experiments and game feature development are paused. This document sets the direction for a future implementation phase. It starts no jobs. [Architecture study and source review](CORE-STRATEGY-2026-12-13.md) supplies the technical background and regression list.
 
+## 0. Completion order (owner, 2026-12-15)
+
+The goal, in this order, and one phase is not done until the next begins.
+
+1. **Close the budget gap.** Get `G-collapse`, `H-pile` and `I-vehicle` green on **both** average **and** worst — every one of the eleven scenes (plan §17.3) passes its budget, with no worst-frame or hitch miss. Nothing else is worked on ahead of this.
+2. **Make the core stable and clear the issues.** Fix every open issue, present or found along the way, so the core runs clean — no known defects left, no red tests.
+3. **Push toward the absolute max.** Do the remaining 2–4× optimization work (packed solver, island parallelism, articulation factorization) to move each scene toward its realistic ceiling, on the current architecture.
+4. **Stabilize, fix and finalize.** Re-stabilize against the faster core, fix any bug that surfaces, and finalize.
+
+The acceptance bars in §5 still apply at each phase; the last phase ends at "zero open issues, every lab played clean, `just ci` green".
+
 ## 1. Mandate and decision
 
 The owner grants full engineering freedom for the core redesign. Any implementation can be replaced, including the physics engine, coordinate system, numerical methods, tick internals, data layout, threading model, language, dependencies, build pipeline, CPU/GPU split and subsystem interfaces. A clean-sheet replacement is in scope. Retain the old engine as an executable control and make changes reversible. The present authorization is to research and plan only. No implementation, publication, deletion or spending is implied by this document.
