@@ -426,3 +426,38 @@ Scene A, 2,400 steps, 4 passes, alternated twice in one run:
 The shipping engine's profile on this machine also explains why four threads gain it only 1.2×: scene A's
 articulated trees are two (164 and 80 links, both free, one Runge-Kutta step a substep), so the free motion, about a
 third of its step, runs on two threads at most, and the larger tree sets its time.
+
+## Pivot reciprocals: the factor multiplies where it divided, 1.07–1.09×, accuracy unchanged
+
+Each step of a triangular solve divides by a pivot, and that division sits on the solve's chain of dependent
+operations: a double division takes about 13 cycles against a multiplication's 4 on this Xeon. Each scaling of a
+column runs two such solves for every row of every block in the column, and each right side two more a group. The
+Cholesky factor now keeps each pivot's reciprocal in its diagonal block, in a slot nothing else reads (the unused last
+row, or the superdiagonal of a full 6 × 6 block), and the solves multiply by it (`dense::inv_at`).
+
+`x / r` and `x · (1/r)` can differ in the last bit, so this changes the rounding: a new hash, judged on accuracy.
+
+Scene A, 2,400 steps, 4 passes, alternated three times in one run, one thread:
+
+| | before | after |
+|---|---|---|
+| implicit physics, ms a step | 0.561, 0.562, 0.558 | 0.525, 0.520, 0.520 |
+| final state hash (2,400 steps) | 9c011155f52862ee | 119f039726fb08a9 |
+
+Over 14,400 steps (60 s), both runs beside the 8-substep reference in one process:
+
+| at 60 s | reference | before | after |
+|---|---|---|---|
+| hook height | 2.2267 m | 2.2399 m | 2.2395 m |
+| boom angle | 34.853° | 34.895° | 34.895° |
+| widest loop gap | 8.38e-6 m | 3.17e-5 m | 3.16e-5 m |
+| implicit physics, 1 thread | | 0.573 ms | 0.527 ms |
+| factor and solve, 1 thread | | 0.264 ms | 0.222 ms |
+
+The hook stays within 0.4 mm of where it was (and 0.4 mm nearer the reference); the boom and the loop gaps are as
+before, and no step faulted. The shipping hash (6bef8f059bd84aee at 60 s, 45adc61bdc40a670 at 10 s) is unchanged: this
+is the spike's code alone.
+
+Tried beside it and kept aside, both bit for bit and under 5 %: the column scaling writing `L` straight into the
+factor and each block gathered in place, not through a copy (1–2 %); and lighter articulated-body algebra in the
+shipping engine (skew products in place of 3 × 3 cross matrices, 4 % fewer instructions, 1.4 % of time).

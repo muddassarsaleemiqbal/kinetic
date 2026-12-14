@@ -26,6 +26,7 @@ pub(crate) fn cholesky(a: &Block, d: usize, sign: f64, floor: f64, l: &mut Block
         }
         let r = s.sqrt();
         l[j * S + j] = r;
+        l[inv_at(d, j)] = 1.0 / r;
         for i in j + 1..d {
             let mut t = sign * a[i * S + j];
             for k in 0..j {
@@ -37,6 +38,20 @@ pub(crate) fn cholesky(a: &Block, d: usize, sign: f64, floor: f64, l: &mut Block
     raised
 }
 
+/// Where a `d × d` factor keeps the reciprocal of its `i`th pivot: in a slot nothing else reads, the unused last
+/// row when `d < 6`, otherwise the superdiagonal (and the top right corner for the last), so the solves multiply where
+/// they would divide, a division's latency off each step of a triangular solve's chain.
+#[inline(always)]
+const fn inv_at(d: usize, i: usize) -> usize {
+    if d < S {
+        (S - 1) * S + i
+    } else if i + 1 < S {
+        i * S + i + 1
+    } else {
+        S - 1
+    }
+}
+
 /// Solves `sign · L Lᵀ x = b` in place (`x` holds `b`, length `d`).
 pub(crate) fn solve(l: &Block, d: usize, sign: f64, x: &mut [f64]) {
     for i in 0..d {
@@ -44,14 +59,14 @@ pub(crate) fn solve(l: &Block, d: usize, sign: f64, x: &mut [f64]) {
         for k in 0..i {
             s -= l[i * S + k] * x[k];
         }
-        x[i] = s / l[i * S + i];
+        x[i] = s * l[inv_at(d, i)];
     }
     for i in (0..d).rev() {
         let mut s = x[i];
         for k in i + 1..d {
             s -= l[k * S + i] * x[k];
         }
-        x[i] = s / l[i * S + i];
+        x[i] = s * l[inv_at(d, i)];
     }
     if sign < 0.0 {
         for v in &mut x[..d] {
@@ -67,14 +82,14 @@ fn solve_n<const D: usize>(l: &Block, sign: f64, x: &mut [f64]) {
         for k in 0..i {
             s -= l[i * S + k] * x[k];
         }
-        x[i] = s / l[i * S + i];
+        x[i] = s * l[inv_at(D, i)];
     }
     for i in (0..D).rev() {
         let mut s = x[i];
         for k in i + 1..D {
             s -= l[k * S + i] * x[k];
         }
-        x[i] = s / l[i * S + i];
+        x[i] = s * l[inv_at(D, i)];
     }
     if sign < 0.0 {
         for v in &mut x[..D] {
