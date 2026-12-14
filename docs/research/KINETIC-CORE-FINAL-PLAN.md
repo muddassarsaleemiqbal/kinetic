@@ -12,8 +12,10 @@ The goal, in this order, and one phase is not done until the next begins.
 2. **Make the core stable and clear the issues.** Fix every open issue, present or found along the way, so the core runs clean — no known defects left, no red tests.
 3. **Push toward the absolute max.** Do the remaining 2–4× optimization work (packed solver, island parallelism, articulation factorization) to move each scene toward its realistic ceiling, on the current architecture.
 4. **Stabilize, fix and finalize.** Re-stabilize against the faster core, fix any bug that surfaces, and finalize.
+5. **Build every missing system to 100 %.** Pneumatics (compressed air), water and weather, damage and wear, and terrain/digging — the systems still only on paper — plus any other system the game needs that is not on paper yet (research those and write them up first). Each must be fully working, stable and performant, so the whole main physics set is super stable, defined properly and ready: very few or no bugs, every GitHub issue resolved plus any found, and performance at the absolute max this architecture reaches. This is what actually runs the game, so it is done before anything else.
+6. **Restructure to idiomatic, performant Rust, then stop.** With the systems complete, stop feature work. Use the [BeautifulRust](https://github.com/morganlinton/BeautifulRust) and [rewrite-rs/skills](https://github.com/rewrite-rs/skills) agent skills to drive the codebase deeply into properly-thought-out crates — as many as it genuinely warrants, never random — until the Rust is the most idiomatic and performant it can be. The gate: the game core is ready to go — stable, performant, issue-free. Later work (the rest of the game) starts only after this.
 
-The acceptance bars in §5 still apply at each phase; the last phase ends at "zero open issues, every lab played clean, `just ci` green".
+The acceptance bars in §5 still apply at each phase; the final phase ends at "zero open issues, every lab played clean, `just ci` green, and the core declared ready".
 
 ## 1. Mandate and decision
 
