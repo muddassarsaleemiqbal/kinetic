@@ -393,3 +393,12 @@ Scene A, 2,400 steps, 4 passes, alternated three times in one run:
 | physics, pool of 4, ms a step | 0.586, 0.601, 0.607 | 0.570, 0.566 |
 | factor and solve, 1 thread, ms a step | 0.320, 0.319, 0.315 | 0.264, 0.271 |
 | final state hash | 9c011155f52862ee | 9c011155f52862ee |
+
+## Tried and dropped: an elimination order weighted by group size
+
+Minimum degree counts a group's neighbours, not their sizes (1, 3 or 6 unknowns). An order that eliminates next the
+group whose fill, weighted by the sizes of the blocks it creates, is least cut scene A's factorisation from 404 k to
+349 k multiply-adds (more, smaller blocks: 1,621 against 1,552), and weighting the degree by size alone to 351 k.
+Measured, factor and solve went from 0.269–0.287 to 0.247 ms a step on one thread and from 0.227–0.231 to 0.218 in the
+pool: about 3 % of physics, under the 5 % a kernel change has to win, and it changes the rounding (a new hash, the same
+loop gaps), so it was dropped.
