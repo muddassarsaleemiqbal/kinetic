@@ -147,6 +147,17 @@ impl<'a> Blocks<'a> {
         self.colours.get(c).copied().unwrap_or((0, 0))
     }
 
+    /// Number of bundles in colour `c`.
+    fn colour_bundles(&self, c: usize) -> usize {
+        let (s, e) = self.colour(c);
+        if s >= e {
+            return 0;
+        }
+        let first = self.starts.get(s).copied().unwrap_or(0);
+        let end = self.starts.get(e).copied().unwrap_or(self.total_bundles);
+        end.saturating_sub(first)
+    }
+
     /// The number of blocks a stage has.
     fn count(&self, stage: Stage, bodies: usize, loose: usize) -> usize {
         match stage {
@@ -212,7 +223,8 @@ impl<'a> Blocks<'a> {
     }
 
     /// Runs the stages in order, each one's blocks shared among the pool's threads.
-    /// Coalesces consecutive tiny stages (`<= 2` blocks) onto thread 0 with a single barrier at the end of the run.
+    /// Coalesces consecutive tiny stages (`<= 2` blocks, or `<= 16` bundles for `Warm` / `Solve { bias: true }`) onto
+    /// thread 0 with a single barrier at the end of the run.
     pub(crate) fn run(&self, stages: &[Stage], cx: &Context<'_>) {
         let counts: Vec<usize> = stages.iter().map(|&s| self.count(s, cx.state.len(), cx.loose.len())).collect();
         if self.total_bundles < PARALLEL || rayon::current_num_threads() < 2 {
@@ -223,11 +235,20 @@ impl<'a> Blocks<'a> {
             }
             return;
         }
+        let tiny: Vec<bool> = stages
+            .iter()
+            .zip(&counts)
+            .map(|(&s, &n)| match s {
+                Stage::Warm { colour, .. } | Stage::Solve { colour, bias: true, .. } => {
+                    n <= 2 || self.colour_bundles(colour) <= BLOCK
+                }
+                _ => n <= 2,
+            })
+            .collect();
         let claimed: Vec<AtomicUsize> = stages.iter().map(|_| AtomicUsize::new(0)).collect();
         let done: Vec<AtomicUsize> = stages.iter().map(|_| AtomicUsize::new(0)).collect();
         let largest = counts.iter().copied().max().unwrap_or(0);
         let active = (largest / BLOCKS_A_THREAD).clamp(1, rayon::current_num_threads());
-        let is_tiny = |n: usize| n <= 2;
         rayon::broadcast(|ctx| {
             let tid = ctx.index();
             if tid >= active {
@@ -236,9 +257,9 @@ impl<'a> Blocks<'a> {
             let mut k = 0;
             while k < stages.len() {
                 let n = counts.get(k).copied().unwrap_or(0);
-                if is_tiny(n) {
+                if tiny.get(k).copied().unwrap_or(false) {
                     let mut end = k + 1;
-                    while end < stages.len() && is_tiny(counts.get(end).copied().unwrap_or(0)) {
+                    while end < stages.len() && tiny.get(end).copied().unwrap_or(false) {
                         end += 1;
                     }
                     let gate = end - 1;

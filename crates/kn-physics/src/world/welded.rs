@@ -22,7 +22,11 @@ impl World {
             .iter()
             .zip(&general)
             .enumerate()
-            .filter(|(ti, (t, g))| (**g || packed(*ti)) && !t.asleep && t.links.iter().any(|l| !l.riders.is_empty()))
+            .filter(|(ti, (t, g))| {
+                (**g || packed(*ti) || (t.rigid && t.is_fixed_world()))
+                    && !t.asleep
+                    && t.links.iter().any(|l| !l.riders.is_empty())
+            })
             .map(|(_, (t, _))| t)
             .collect();
         welded.into_par_iter().flat_map_iter(|t| self.tree_weld_loads(t, h)).collect()

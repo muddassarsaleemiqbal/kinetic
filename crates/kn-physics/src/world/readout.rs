@@ -57,6 +57,9 @@ impl World {
     pub(crate) fn read_loads(&mut self, h: f64) {
         // Every awake tree that is not a lone body (which has no joint to load), each on its own: side by side.
         general_awake(&mut self.trees, &self.lone.general_trees).into_par_iter().for_each(|t| t.transmitted_forces(h));
+        for t in self.trees.iter_mut().filter(|t| t.rigid && !t.asleep && t.is_fixed_world()) {
+            t.transmitted_forces(h);
+        }
         // Each joint's load reads the trees alone, so they are found side by side and kept in order.
         let world: &Self = self;
         let loads: Vec<Option<JointLoad>> = (0..world.joints.len())

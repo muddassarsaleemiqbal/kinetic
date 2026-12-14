@@ -14,6 +14,7 @@
 mod coarse;
 mod coupled;
 mod patch;
+mod schur;
 
 use coarse::Coarse;
 
@@ -566,7 +567,7 @@ fn settled<const N: usize>(
 /// (at most [`MAX_PUSH`]) and not at all in the relaxing one.
 #[inline(always)]
 fn speculative(c: Wide, h: f64, bias: bool, soft: Soft) -> (Wide, Wide, Wide) {
-    let open = c.gt(Wide::ZERO);
+    let open = c.gt(Wide::splat(1e-12));
     let gap = c.div(h);
     let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
     if bias {

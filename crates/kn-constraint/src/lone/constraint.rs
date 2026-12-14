@@ -92,7 +92,7 @@ impl Scene<'_> {
             Some(Place::Link { tree, link }) => match lone.index.get(tree).copied() {
                 Some(i) if i != STILL => Role::Lone(i),
                 _ => match self.trees.get(tree) {
-                    Some(t) if t.asleep => Role::Still(
+                    Some(t) if t.asleep || t.rigid => Role::Still(
                         t.links.get(link).zip(self.bodies.get(body)).map_or(Pose::IDENTITY, |(l, b)| b.pose_in(l.pose)),
                     ),
                     Some(_) => Role::General,
@@ -118,17 +118,22 @@ impl Scene<'_> {
         lone.trees.clear();
         lone.general_trees.clear();
         lone.shared.clear();
+        // Trees touched by a loop joint stay with the general solver even if fixed to the world.
+        let looped_tree = self.looped_trees();
         // Each tree's kind, read on the thread pool (each a look into a tree, scattered in memory), then numbered
         // in order.
         let kinds: Vec<Kind> = self
             .trees
             .par_iter()
+            .enumerate()
             .with_min_len(PAIR_CHUNK)
-            .map(|t| {
+            .map(|(ti, t)| {
                 if t.asleep || t.links.is_empty() {
                     Kind::Idle
                 } else if t.is_packable() {
                     Kind::Lone
+                } else if t.is_fixed_world() && !looped_tree.get(ti).copied().unwrap_or(false) {
+                    Kind::Idle
                 } else {
                     Kind::General
                 }
@@ -137,10 +142,14 @@ impl Scene<'_> {
         for (ti, kind) in kinds.into_iter().enumerate() {
             if let Some(t) = self.trees.get_mut(ti) {
                 let composite = t.links.first().is_some_and(|l| !l.riders.is_empty());
-                t.rigid = matches!(kind, Kind::Lone) && composite;
+                let fixed_still = matches!(kind, Kind::Idle) && !t.asleep && t.is_fixed_world();
+                t.rigid = (matches!(kind, Kind::Lone) && composite) || fixed_still;
                 if t.rigid {
-                    for r in t.links.iter_mut().flat_map(|l| l.riders.iter_mut()) {
-                        r.impulse = kn_body::Sv::ZERO;
+                    for l in &mut t.links {
+                        l.dyn_.impulse = kn_body::Sv::ZERO;
+                        for r in &mut l.riders {
+                            r.impulse = kn_body::Sv::ZERO;
+                        }
                     }
                 }
             }
@@ -203,6 +212,20 @@ impl Scene<'_> {
         lone.heads = heads;
         lone.planned = true;
         *self.lone = lone;
+    }
+
+    fn looped_trees(&self) -> Vec<bool> {
+        let mut looped = vec![false; self.trees.len()];
+        for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop) {
+            for b in [j.parent, j.child] {
+                if let Some(Place::Link { tree, .. }) = self.bodies.get(b).map(|e| e.place)
+                    && let Some(slot) = looped.get_mut(tree)
+                {
+                    *slot = true;
+                }
+            }
+        }
+        looped
     }
 
     /// Splits ropes between simple 2-body point-to-point lone/still ropes (packed) and general-solver ropes.

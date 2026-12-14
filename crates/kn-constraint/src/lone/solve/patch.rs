@@ -26,7 +26,7 @@ use crate::solve::disk_block;
 
 /// A point's share of a sticking patch may stand this far past its disk, relatively, and still be taken: rounding in
 /// the spread of a patch exactly at its limit.
-const AT_LIMIT: f64 = 1e-12;
+pub(super) const AT_LIMIT: f64 = 1e-12;
 
 /// The rows along the friction directions at an anchor `(ra, rb)`, each with its responses.
 #[inline(always)]
@@ -311,22 +311,25 @@ fn apply_sliding<const N: usize>(
 ) {
     let zero = Wide::ZERO;
     let non_stick = within.not();
-    for (((q, &on), &(d1, d2)), &(r1, r2, (k11, k12, k22))) in
-        points.iter_mut().zip(has).zip(offsets).zip(rows_ref.iter()).take(used)
+    let (solved_2pt, schur1, schur2) =
+        super::schur::solve_two_point(e, points, rows_ref, has, used, (slides, friction, fold));
+    let pgs_slides = slides.and(solved_2pt.not());
+    for ((((q, &on), &(d1, d2)), &(r1, r2, (k11, k12, k22))), (&s1, &s2)) in
+        points.iter_mut().zip(has).zip(offsets).zip(rows_ref.iter()).zip(schur1.iter().zip(&schur2)).take(used)
     {
         let n = q.lambda[0].max(zero);
         let (old1, old2) = (q.lambda[1], q.lambda[2]);
         let (a1, a2) = correction(d1, d2);
         let (stick1, stick2) = (Wide::select(within, old1 + n * a1, zero), Wide::select(within, old2 + n * a2, zero));
-        // Sliding: this point alone on its disk, from the velocity the points before it left.
-        let (mut new1, mut new2) = (stick1, stick2);
-        if slides.and(on).any() {
+        // Sliding: two-point Schur lanes take their exact simultaneous answer; the rest solve point by point.
+        let (mut new1, mut new2) = (Wide::select(solved_2pt, s1, stick1), Wide::select(solved_2pt, s2, stick2));
+        if pgs_slides.and(on).any() {
             let u1 = e.row_velocity(&r1) + q.drift[1] * fold;
             let u2 = e.row_velocity(&r2) + q.drift[2] * fold;
             let (lim, l1, l2) = ((friction * n).lanes(), old1.lanes(), old2.lanes());
             let (u1, u2, (k11, k12, k22)) = (u1.lanes(), u2.lanes(), (k11.lanes(), k12.lanes(), k22.lanes()));
             let (mut a, mut b) = (new1.lanes(), new2.lanes());
-            let mask = slides.and(on);
+            let mask = pgs_slides.and(on);
             for i in 0..LANES {
                 if !mask.lane(i) {
                     continue;

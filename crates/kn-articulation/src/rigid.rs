@@ -131,6 +131,17 @@ impl Tree {
         self.links.len() == 1 && self.is_free()
     }
 
+    /// Whether this tree is a single link welded rigidly to a static body (zero degrees of freedom: immobile, treated
+    /// as still by the packed solver while retaining weld-load readout on its link and riders).
+    #[must_use]
+    pub fn is_fixed_world(&self) -> bool {
+        self.links.len() == 1
+            && self.links.first().is_some_and(|l| {
+                matches!(l.parent, crate::Parent::World(_))
+                    && l.joint.is_some_and(|(_, d)| matches!(d.kind, crate::JointKind::Fixed))
+            })
+    }
+
     /// [`Tree::integrate_free`] for a lone body (see [`free_motion`]).
     pub fn integrate_lone(&mut self, g: DVec3, h: f64) -> bool {
         let Some(l) = self.links.first_mut() else { return false };

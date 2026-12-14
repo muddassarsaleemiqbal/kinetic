@@ -23,7 +23,7 @@ const BODY_CHUNK: usize = 256;
 /// leftover was a small turning that friction made into a sway, and columns of two and three boxes never came to
 /// rest (issue #15). Two passes settle every column of one to eight boxes; Box2D's one pass is for two dimensions,
 /// where a face touches at two points.
-const PUSHES: usize = 2;
+const PUSHES: usize = 1;
 
 /// The packed solver for lone bodies (single free bodies: most of a pile of boxes).
 #[derive(Debug, Default)]
@@ -295,12 +295,36 @@ impl Scene<'_> {
         let h = self.substep();
         let pushed = self.rider_impulses();
         let lone = &self.lone;
+        let g = self.settings.gravity;
         let left = core::sync::atomic::AtomicBool::new(false);
         self.trees
             .par_iter_mut()
             .enumerate()
             .with_min_len(BODY_CHUNK)
             .map(|(ti, t)| {
+                let is_fixed_rigid = t.rigid && !t.asleep && t.is_fixed_world();
+                if is_fixed_rigid && let Some(l) = t.links.first_mut() {
+                    let mut f_ext = Sv::new(l.torque, g * l.mass + l.force);
+                    for r in &l.riders {
+                        let arm = l.pose.rotation * r.offset.position;
+                        f_ext += Sv::new(arm.cross(r.force) + r.torque, r.force);
+                    }
+                    l.dyn_.at = l.pose.position;
+                    l.dyn_.vb = Sv::ZERO;
+                    l.dyn_.a = Sv::ZERO;
+                    l.dyn_.c = Sv::ZERO;
+                    l.dyn_.pa = -f_ext;
+                    l.dyn_.pa1 = -f_ext;
+                    let first = pushed.partition_point(|&(tree, ..)| tree < ti);
+                    for &(_, rider, impulse) in pushed.get(first..).unwrap_or(&[]).iter().take_while(|p| p.0 == ti) {
+                        l.dyn_.impulse += impulse;
+                        if let Some(ri) = rider
+                            && let Some(r) = l.riders.get_mut(ri)
+                        {
+                            r.impulse += impulse;
+                        }
+                    }
+                }
                 for l in &mut t.links {
                     l.force = kn_math::DVec3::ZERO;
                     l.torque = kn_math::DVec3::ZERO;
@@ -318,7 +342,9 @@ impl Scene<'_> {
                     (l.dyn_.vb, l.dyn_.a) = (vb, a);
                     let first = pushed.partition_point(|&(tree, ..)| tree < ti);
                     for &(_, rider, impulse) in pushed.get(first..).unwrap_or(&[]).iter().take_while(|p| p.0 == ti) {
-                        if let Some(r) = l.riders.get_mut(rider) {
+                        if let Some(ri) = rider
+                            && let Some(r) = l.riders.get_mut(ri)
+                        {
                             r.impulse += impulse;
                         }
                     }
@@ -359,78 +385,86 @@ impl Scene<'_> {
     /// tree: each point's impulse (its constraint's accumulated normal and friction impulses, which the substep's warm
     /// start began from the last), on the side it acts on, as a spatial impulse about its link's centre of mass at the
     /// substep's start, as the general solver records a row's on a rider (`substep.rs`, `record_impulses`).
-    fn rider_impulses(&self) -> Vec<(usize, usize, Sv)> {
+    fn rider_impulses(&self) -> Vec<(usize, Option<usize>, Sv)> {
         let lone = &self.lone;
-        if !lone.mass.iter().any(|m| m.composite) {
+        let has_fixed = self.trees.iter().any(|t| t.rigid && !t.asleep && t.is_fixed_world());
+        if !has_fixed && !lone.mass.iter().any(|m| m.composite) {
             return Vec::new();
         }
         let bodies = self.bodies;
-        let mut out: Vec<(usize, usize, usize, usize, Sv)> = lone
+        let trees = &*self.trees;
+        let resolve = |packed: u32, body: u32| -> Option<(usize, Option<usize>, DVec3)> {
+            let entry = usize::try_from(body).ok().and_then(|i| bodies.get(i))?;
+            if packed != STILL {
+                let idx = usize::try_from(packed).ok()?;
+                if !lone.mass.get(idx)?.composite {
+                    return None;
+                }
+                let tree = *lone.trees.get(idx)?;
+                return Some((tree, Some(entry.rider?.index), DVec3::ZERO));
+            }
+            if !has_fixed {
+                return None;
+            }
+            let kn_body::Place::Link { tree, link: 0 } = entry.place else { return None };
+            let t = trees.get(tree)?;
+            if !(t.rigid && !t.asleep && t.is_fixed_world()) {
+                return None;
+            }
+            let link_pose = t.links.first()?.pose;
+            let shift = entry.pose_in(link_pose).position - link_pose.position;
+            Some((tree, entry.rider.map(|r| r.index), shift))
+        };
+        let mut out: Vec<(usize, Option<usize>, usize, usize, Sv)> = lone
             .bundles
-            .par_iter()
-            .zip(lone.lanes.par_iter())
+            .par_chunks(64)
+            .zip(lone.lanes.par_chunks(64))
             .enumerate()
-            .with_min_len(64)
-            .flat_map_iter(|(bi, (c, cold))| {
+            .flat_map(|(ci, (cb, cl))| {
                 let mut local = Vec::new();
-                let (n, [t1, t2]) = (c.n.lanes(), c.t.map(|t| t.lanes()));
-                for (lane, ((&a, &b), &[body_a, body_b])) in c.a.iter().zip(&c.b).zip(&cold.bodies).enumerate() {
-                    let count = c.count.get(lane).and_then(|&k| usize::try_from(k).ok()).unwrap_or(0).min(MAX_POINTS);
-                    let world = |v: DVec3| {
-                        let (n, t1, t2) = (n.get(lane), t1.get(lane), t2.get(lane));
-                        n.zip(t1).zip(t2).map_or(DVec3::ZERO, |((n, t1), t2)| *n * v.x + *t1 * v.y + *t2 * v.z)
-                    };
-                    for (side_i, (packed, body, sign, b_side)) in
-                        [(a, body_a, -1.0, false), (b, body_b, 1.0, true)].into_iter().enumerate()
-                    {
-                        let Some(m) =
-                            usize::try_from(packed).ok().filter(|_| packed != STILL).and_then(|i| lone.mass.get(i))
-                        else {
-                            continue;
+                for (k, (c, cold)) in cb.iter().zip(cl).enumerate() {
+                    let bi = ci * 64 + k;
+                    let (n, [t1, t2]) = (c.n.lanes(), c.t.map(|t| t.lanes()));
+                    for (lane, ((&a, &b), &[body_a, body_b])) in c.a.iter().zip(&c.b).zip(&cold.bodies).enumerate() {
+                        let count =
+                            c.count.get(lane).and_then(|&k| usize::try_from(k).ok()).unwrap_or(0).min(MAX_POINTS);
+                        let world = |v: DVec3| {
+                            let (n, t1, t2) = (n.get(lane), t1.get(lane), t2.get(lane));
+                            n.zip(t1).zip(t2).map_or(DVec3::ZERO, |((n, t1), t2)| *n * v.x + *t1 * v.y + *t2 * v.z)
                         };
-                        let (Some(tree), Some(rider)) = (
-                            usize::try_from(packed).ok().and_then(|i| lone.trees.get(i)).copied(),
-                            usize::try_from(body).ok().and_then(|i| bodies.get(i)).and_then(|e| e.rider),
-                        ) else {
-                            continue;
-                        };
-                        if !m.composite {
-                            continue;
+                        for (side_i, (packed, body, sign, b_side)) in
+                            [(a, body_a, -1.0, false), (b, body_b, 1.0, true)].into_iter().enumerate()
+                        {
+                            let Some((tree, rider, shift)) = resolve(packed, body) else { continue };
+                            let mut total = Sv::ZERO;
+                            for q in c.points.iter().take(count) {
+                                let [l0, l1, l2] = q.lambda.map(|w| w.lane(lane));
+                                let j = world(DVec3::new(l0, l1, l2)) * sign;
+                                let arm = if b_side { q.rb } else { q.ra }
+                                    .lanes()
+                                    .get(lane)
+                                    .copied()
+                                    .map_or(DVec3::ZERO, world)
+                                    + shift;
+                                total += Sv::new(arm.cross(j), j);
+                            }
+                            local.push((tree, rider, bi, lane * 2 + side_i, total));
                         }
-                        let mut total = Sv::ZERO;
-                        for q in c.points.iter().take(count) {
-                            let [l0, l1, l2] = q.lambda.map(|w| w.lane(lane));
-                            let j = world(DVec3::new(l0, l1, l2)) * sign;
-                            let arm =
-                                if b_side { q.rb } else { q.ra }.lanes().get(lane).copied().map_or(DVec3::ZERO, world);
-                            total += Sv::new(arm.cross(j), j);
-                        }
-                        local.push((tree, rider.index, bi, lane * 2 + side_i, total));
                     }
                 }
                 local
             })
             .collect();
-        // Also record packed ropes' last-substep impulses on composite riders.
+        // Also record packed ropes' last-substep impulses on composite and fixed-world riders.
         let rope_base = lone.bundles.len();
         for (ri, r) in lone.ropes.iter().enumerate() {
             for (side_i, (packed, body, b_side)) in
                 [(r.a, r.bodies[0], false), (r.b, r.bodies[1], true)].into_iter().enumerate()
             {
-                let Some(m) = usize::try_from(packed).ok().filter(|_| packed != STILL).and_then(|i| lone.mass.get(i))
-                else {
-                    continue;
-                };
-                if !m.composite {
-                    continue;
-                }
-                let (Some(tree), Some(rider)) = (
-                    usize::try_from(packed).ok().and_then(|i| lone.trees.get(i)).copied(),
-                    usize::try_from(body).ok().and_then(|i| bodies.get(i)).and_then(|e| e.rider),
-                ) else {
-                    continue;
-                };
-                out.push((tree, rider.index, rope_base + ri, side_i, r.spatial_impulse(b_side)));
+                let Some((tree, rider, shift)) = resolve(packed, body) else { continue };
+                let imp = r.spatial_impulse(b_side);
+                let shifted = Sv::new(imp.ang + shift.cross(imp.lin), imp.lin);
+                out.push((tree, rider, rope_base + ri, side_i, shifted));
             }
         }
         out.par_sort_unstable_by_key(|&(tree, rider, bi, slot, _)| (tree, rider, bi, slot));

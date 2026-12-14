@@ -234,8 +234,10 @@ impl<const N: usize> Coarse<N> {
         }
         let one = Wide::splat(1.0);
         let least = |a: Wide, b: Wide| Wide::select(a.gt(b), b, a);
-        // Taken where the step lowers the energy and the line is bounded by a load reaching zero.
-        let descends = self.on.and(zero.gt(slope));
+        // Taken where the step genuinely lowers the energy (above f64 roundoff, |r − C x| > 1e-10 m/s) and the line
+        // is bounded by a load reaching zero. Without a floor on −slope, 1e-16 roundoff on a flat 4-corner face drives
+        // two diagonally opposite corners to zero load.
+        let descends = self.on.and(Wide::splat(-1e-20).gt(slope));
         let mut alpha = Wide::select(
             curvature.gt(zero),
             (-slope).over(Wide::select(curvature.gt(zero), curvature, one)),
@@ -285,7 +287,7 @@ impl<const N: usize> Coarse<N> {
             let (bias_v, mass_scale, _) = speculative(s, h, bias, soft);
             *ri = mass_scale * (e.row_velocity(r) + q.drift[0] * fold + bias_v);
             *li = q.lambda[0];
-            gaps = gaps.or(live.and(s.gt(Wide::ZERO)));
+            gaps = gaps.or(live.and(s.gt(Wide::splat(1e-12))));
         }
         // In the relaxing pass every row is rigid, a gap's only shifting its target speed, and the space holds the
         // active rows alone (`solve.rs`), so a lane with a gap takes the step there too.
