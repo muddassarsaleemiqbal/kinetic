@@ -100,8 +100,12 @@ impl World {
         // A world with nothing awake and nothing changed through its interface since its last step moves nothing in
         // this one: a sleeper wakes only when an awake body touches it, and every input from outside (a force, a
         // drive, a teleport) wakes its tree or counts as an edit. A settled pile of 10,000 boxes paid 0.65 ms a step
-        // for its wake scans, a contact search, an empty solve and its write-back.
-        let unchanged = self.planned.as_ref().is_some_and(|(_, e, _)| *e == self.edits);
+        // for its wake scans, a contact search, an empty solve and its write-back. It stands still only once a
+        // search has found its last sleepers' pairs where they sleep, as a search does in a world where something
+        // else is still awake: else whether a world's sleepers kept the normals of the pose they were last searched
+        // at depended on whether the rest of their world slept too, and two worlds stepped apart, then joined,
+        // differed from one that held both (`tests/absorb.rs`).
+        let unchanged = self.planned.as_ref().is_some_and(|(_, e, _)| *e == self.edits) && !self.sleep_unsearched;
         if unchanged && !self.trees.par_iter().with_min_len(TREE_CHUNK).any(|t| !t.asleep && !t.links.is_empty()) {
             self.steps += 1;
             return false;
@@ -130,6 +134,7 @@ impl World {
             }
             self.since_detect = 0;
             self.escape_pending = false;
+            self.sleep_unsearched = false;
         } else {
             self.since_detect += 1;
         }
@@ -208,6 +213,9 @@ impl World {
             self.since_sleep = 0.0;
             self.sleep_steps = 0;
             phase("sleep", || self.update_sleep(dt));
+            // Asleep now and not as the step began: its pairs were last searched before this step's motion.
+            let was = self.slept.iter().copied().chain(core::iter::repeat(false));
+            self.sleep_unsearched |= self.trees.iter().zip(was).any(|(t, was)| t.asleep && !was && !t.links.is_empty());
         } else {
             self.sleep_steps += 1;
         }

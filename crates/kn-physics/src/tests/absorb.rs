@@ -58,3 +58,30 @@ fn two_worlds_joined_go_on_as_one_world() {
     }
     assert_eq!(state(&a), state(&both));
 }
+
+/// Two scenes that fall asleep together with nothing else awake keep the contacts they would keep beside a body
+/// still moving far away, bit for bit, at every frame: a world stands still only once a search has found its last
+/// sleepers' pairs where they sleep, as a search does while anything else is awake (the join above failed when one
+/// did not).
+#[test]
+fn a_world_asleep_keeps_the_contacts_of_one_still_awake() {
+    let (mut alone, mut beside) = (World::default(), World::default());
+    for w in [&mut alone, &mut beside] {
+        ground(w);
+        scene(w, 0.0);
+        scene(w, 20.0);
+    }
+    let far = Pose::at(DVec3::new(500.0, 10.0, 0.0));
+    let faller = beside.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, far)).unwrap();
+    let points = |w: &World| {
+        let pairs = w.contacts.pairs().iter().filter(|p| p.b != faller.0);
+        pairs.map(|p| format!("{} {} {:?}", p.a, p.b, w.contacts.points_of(p))).collect::<Vec<_>>()
+    };
+    for frame in 0..120 {
+        sixtieth(&mut alone);
+        sixtieth(&mut beside);
+        assert_eq!(points(&alone), points(&beside), "frame {frame}");
+    }
+    assert!(alone.bodies().skip(1).all(|b| alone.is_asleep(b)), "both scenes sleep");
+    assert!(!beside.is_asleep(faller), "the far box still falls");
+}

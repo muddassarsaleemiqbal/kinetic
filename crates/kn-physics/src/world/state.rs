@@ -105,6 +105,9 @@ pub struct World {
     pub(crate) since_detect: usize,
     /// Whether a packed body left the bounds its contacts were found for, as the last step wrote it back.
     pub(crate) escape_pending: bool,
+    /// Whether a tree fell asleep after the last contact search (`world/step.rs`): its pairs' normals are still
+    /// those of the pose it was searched at, not the one it sleeps at, until a search finds them again.
+    pub(crate) sleep_unsearched: bool,
     /// The forces applied for the coming step: each one's body, the world point it acts through, and the force
     /// (`World::apply_force`). What one can do to its tree's motion is found from the body's link as it is when read
     /// (`World::push_on`), so a mass or a merge changed after it was applied counts.
@@ -164,7 +167,7 @@ impl World {
             self.since_sleep,
             self.escape_pending
         )?;
-        write!(out, " {:?}", self.pushes)?;
+        write!(out, " {:?} {}", self.pushes, self.sleep_unsearched)?;
         write!(out, " {:?} {}", self.deferred_breaks, self.sleep_steps)
     }
 

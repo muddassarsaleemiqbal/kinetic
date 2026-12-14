@@ -23,7 +23,7 @@ const BODY_CHUNK: usize = 256;
 /// leftover was a small turning that friction made into a sway, and columns of two and three boxes never came to
 /// rest (issue #15). Two passes settle every column of one to eight boxes; Box2D's one pass is for two dimensions,
 /// where a face touches at two points.
-const PUSHES: usize = 1;
+const PUSHES: usize = 2;
 
 /// The packed solver for lone bodies (single free bodies: most of a pile of boxes).
 #[derive(Debug, Default)]
