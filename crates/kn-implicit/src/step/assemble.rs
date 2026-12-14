@@ -81,6 +81,16 @@ impl Solver {
         }
         stiffen(bodies, joints, ropes, group_of, pattern, factor, h);
         fold_contacts(contacts, bodies, group_of, pattern, factor, x, &s);
+        for rope in ropes.iter() {
+            for (bi, f, tau) in rope.capstan_forces(bodies) {
+                let Some(gb) = group_of[bi] else { continue };
+                let ob = pattern.offset[gb];
+                let d = [f.x, f.y, f.z, tau.x, tau.y, tau.z];
+                for c in 0..6 {
+                    x[ob + c] += h * d[c];
+                }
+            }
+        }
         let first = pattern.dims.len() - rows.len();
         let mut e = 0;
         for (k, (group, owner)) in rows.iter_mut().enumerate() {

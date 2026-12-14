@@ -20,6 +20,8 @@ pub(crate) struct Joint {
     pub fb: DQuat,
     pub stiffness: f64,
     pub damping: f64,
+    /// Dry (Coulomb) breakaway friction along the free motion (N or N m).
+    pub friction: f64,
     pub limits: Option<[f64; 2]>,
     /// What the measured angle or travel is offset by to give the free coordinate.
     pub zero: f64,
@@ -31,6 +33,11 @@ pub(crate) struct Joint {
     pub drive_damping: f64,
     /// The limit held this tick: `−1` the lower, `1` the upper, `0` none.
     pub limit: i8,
+    /// Dry-friction state when not on a limit: `0` sticking at `q_hold`, `−1` sliding `+q` (friction pulls `−q`),
+    /// `1` sliding `−q` (friction pushes `+q`).
+    pub fric: i8,
+    /// Free-coordinate anchor held while sticking in dry friction (no creep).
+    pub q_hold: f64,
     /// Its row group.
     pub group: usize,
     /// The force its anchor rows put on body `b` last tick (on `a` the opposite), world, N.
@@ -192,9 +199,23 @@ fn free_row(j: &Joint, f: &Frames, bodies: &[Body], s: &Settings, rows: &mut Row
             rows.spook(r, g, s.compliance, s.relax * h, h, bodies);
             force -= j.stiffness * j.q + c * j.qd;
         }
-        _ if j.stiffness > 0.0 => rows.spook(r, j.q, 1.0 / j.stiffness, c / j.stiffness, h, bodies),
-        _ if c > 0.0 => rows.damper(r, c, h),
-        _ => rows.off(r),
+        _ if j.friction > 0.0 && j.fric == 0 => {
+            // Sticking dry friction holds `q = q_hold` at the position level with zero creep.
+            rows.spook(r, j.q - j.q_hold, s.compliance, s.relax * h, h, bodies);
+            force -= j.stiffness * j.q + c * j.qd;
+        }
+        _ => {
+            if j.friction > 0.0 {
+                force += f64::from(j.fric) * j.friction;
+            }
+            if j.stiffness > 0.0 {
+                rows.spook(r, j.q, 1.0 / j.stiffness, c / j.stiffness, h, bodies);
+            } else if c > 0.0 {
+                rows.damper(r, c, h);
+            } else {
+                rows.off(r);
+            }
+        }
     }
     Some((r, force * sign))
 }

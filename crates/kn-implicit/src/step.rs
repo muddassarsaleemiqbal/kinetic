@@ -144,9 +144,12 @@ impl Solver {
             let (q, qd) = j.measure(bodies);
             j.q = q;
             j.qd = qd;
+            if j.limit != 0 || j.fric != 0 {
+                j.q_hold = j.q;
+            }
         }
         for rope in &mut self.ropes {
-            rope.carry(&before, bodies);
+            rope.carry(&before, bodies, h);
         }
     }
 }

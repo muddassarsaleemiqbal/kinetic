@@ -36,6 +36,7 @@ fn hinge(m: &Model, parent: usize, child: usize, at: DVec3) -> JointDesc {
         frame_child: z,
         stiffness: 0.0,
         damping: 0.0,
+        friction: 0.0,
         limits: None,
         start: 0.0,
     }
@@ -120,6 +121,7 @@ fn rotor_at_3600_rpm_keeps_its_speed() {
         frame_child: DQuat::IDENTITY,
         stiffness: 0.0,
         damping: 0.0,
+        friction: 0.0,
         limits: None,
         start: 0.0,
     });
@@ -327,4 +329,177 @@ fn spool_steps_up_a_layer() {
     assert!((s.radius() - 0.37).abs() < 1e-15);
     s.length = 50.0;
     assert!((s.radius() - (0.37 + 0.04 * kn_math::det::sqrt(3.0) / 2.0)).abs() < 1e-15);
+}
+
+/// Coulomb dry friction on a slider: under 90 % of breakaway force it holds still with zero creep; under 2× breakaway
+/// force it accelerates at `(F - F_f) / m`, and when the drive stops it decelerates at `F_f / m` to a dead stop.
+#[test]
+fn slider_dry_friction_holds_under_breakaway_and_slides_past_it() {
+    let mut m = Model::default();
+    m.bodies.push(body(1.0, DVec3::ZERO, true));
+    m.bodies.push(body(10.0, DVec3::ZERO, false));
+    m.joints.push(JointDesc {
+        parent: 0,
+        child: 1,
+        kind: Kind::Slider,
+        anchor_parent: DVec3::ZERO,
+        frame_parent: DQuat::IDENTITY,
+        anchor_child: DVec3::ZERO,
+        frame_child: DQuat::IDENTITY,
+        stiffness: 0.0,
+        damping: 0.0,
+        friction: 100.0,
+        limits: None,
+        start: 0.0,
+    });
+    let mut s = Solver::new(&m, Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    // 90 N < 100 N breakaway: holds completely still over 1 s.
+    s.set_drive(0, 90.0, 0.0);
+    run(&mut s, 1.0);
+    let (q_hold, qd_hold) = s.joint_motion(0);
+    assert!(q_hold.abs() < 1e-4 && qd_hold.abs() < 1e-4, "crept under 90 N: q={q_hold}, qd={qd_hold}");
+
+    // 200 N > 100 N breakaway for 0.5 s: net a = (200 - 100) / 10 = 10 m/s², v ≈ 5.0 m/s.
+    s.set_drive(0, 200.0, 0.0);
+    run(&mut s, 0.5);
+    let (_, qd_slide) = s.joint_motion(0);
+    assert!((qd_slide - 5.0).abs() < 0.05, "expected ~5.0 m/s, got {qd_slide}");
+
+    // Remove drive: friction decelerates at -10 m/s², stops in 0.5 s and stays stopped.
+    s.set_drive(0, 0.0, 0.0);
+    run(&mut s, 0.75);
+    let (q_stop, qd_stop) = s.joint_motion(0);
+    assert!(qd_stop.abs() < 1e-4, "did not stop: qd={qd_stop}");
+    run(&mut s, 0.5);
+    let (q_later, _) = s.joint_motion(0);
+    assert!((q_later - q_stop).abs() < 1e-5, "crept after stop: {q_stop} -> {q_later}");
+}
+
+/// Coulomb dry friction on a hinge: holds under 90 % of breakaway torque and accelerates at `(τ - τ_f) / I` past it.
+#[test]
+fn hinge_dry_friction_holds_under_breakaway_and_turns_past_it() {
+    let mut m = Model::default();
+    m.bodies.push(body(1.0, DVec3::ZERO, true));
+    let mut wheel = body(10.0, DVec3::ZERO, false);
+    wheel.inertia = DVec3::new(2.0, 2.0, 2.0);
+    m.bodies.push(wheel);
+    m.joints.push(JointDesc {
+        parent: 0,
+        child: 1,
+        kind: Kind::Hinge,
+        anchor_parent: DVec3::ZERO,
+        frame_parent: DQuat::IDENTITY,
+        anchor_child: DVec3::ZERO,
+        frame_child: DQuat::IDENTITY,
+        stiffness: 0.0,
+        damping: 0.0,
+        friction: 20.0,
+        limits: None,
+        start: 0.0,
+    });
+    let mut s = Solver::new(&m, Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    s.set_drive(0, 18.0, 0.0);
+    run(&mut s, 1.0);
+    let (q, qd) = s.joint_motion(0);
+    assert!(q.abs() < 1e-4 && qd.abs() < 1e-4, "crept under 18 N m: q={q}, qd={qd}");
+
+    // 40 N m > 20 N m for 0.5 s: alpha = (40 - 20) / 2 = 10 rad/s², omega ≈ 5.0 rad/s.
+    s.set_drive(0, 40.0, 0.0);
+    run(&mut s, 0.5);
+    let (_, omega) = s.joint_motion(0);
+    assert!((omega - 5.0).abs() < 0.05, "expected ~5.0 rad/s, got {omega}");
+}
+
+/// Euler-Eytelwein capstan friction over a fixed bar (wrap π, μ = 0.2, ratio e^{0.2π} ≈ 1.874): a 1.5:1 load ratio
+/// holds still, while a 2.5:1 load ratio slips towards the heavy side.
+#[test]
+fn rope_capstan_holds_within_ratio_and_slips_past_it() {
+    let run_ratio = |heavy: f64| {
+        let mut m = Model::default();
+        m.bodies.push(body(1.0, DVec3::ZERO, true)); // fixed bar at origin
+        m.bodies.push(body(10.0, DVec3::new(-0.2, -2.0, 0.0), false)); // left weight
+        m.bodies.push(body(heavy, DVec3::new(0.2, -2.0, 0.0), false)); // right weight
+        m.ropes.push(RopeDesc {
+            spool: None,
+            nodes: vec![
+                RopeNode { body: 1, place: RopePlace::Point(DVec3::ZERO) },
+                RopeNode {
+                    body: 0,
+                    place: RopePlace::Rim {
+                        centre: DVec3::ZERO,
+                        axis: DVec3::Z,
+                        radius: 0.2,
+                        slip_friction: Some(0.2),
+                    },
+                },
+                RopeNode { body: 2, place: RopePlace::Point(DVec3::ZERO) },
+            ],
+            free: vec![2.0, 2.0],
+            ends: vec![
+                (DVec3::new(-0.2, -2.0, 0.0), DVec3::new(-0.2, 0.0, 0.0)),
+                (DVec3::new(0.2, 0.0, 0.0), DVec3::new(0.2, -2.0, 0.0)),
+            ],
+            stiffness: 1e6,
+            retardation: 0.02,
+        });
+        let mut s = Solver::new(&m, Settings::default());
+        run(&mut s, 0.5);
+        s.body_pose(2).0.y
+    };
+    // 15 kg vs 10 kg (1.5 < 1.874): holds within rope stretch (< 5 mm).
+    let y_hold = run_ratio(15.0);
+    assert!((y_hold - (-2.0)).abs() < 0.01, "slipped below capstan ratio: y={y_hold}");
+    // 25 kg vs 10 kg (2.5 > 1.874): analytic a = (25 - 10*R)/(25 + 10*R) * g ≈ 1.402 m/s², drop ≈ 0.1753 m in 0.5 s.
+    let y_slip = run_ratio(25.0);
+    let r = kn_math::det::exp(0.2 * core::f64::consts::PI);
+    let a = (25.0 - 10.0 * r) / (25.0 + 10.0 * r) * 9.806_65;
+    let ideal = -2.0 - 0.5 * a * 0.25;
+    assert!((y_slip - ideal).abs() < 0.015, "capstan slip mismatch: got {y_slip:.4}, ideal {ideal:.4}");
+}
+
+/// A drum that runs out of spooled rope clamps payout at zero and holds its hanging load.
+#[test]
+fn empty_drum_clamps_payout_and_holds_hook() {
+    let mut m = Model::default();
+    m.bodies.push(body(1.0, DVec3::ZERO, true));
+    let mut drum = body(50.0, DVec3::ZERO, false);
+    drum.inertia = DVec3::splat(5.0);
+    drum.angular_velocity = DVec3::new(0.0, 0.0, 4.0); // paying out
+    m.bodies.push(drum);
+    m.bodies.push(body(100.0, DVec3::new(0.2, -2.0, 0.0), false));
+    m.joints.push(JointDesc {
+        parent: 0,
+        child: 1,
+        kind: Kind::Hinge,
+        anchor_parent: DVec3::ZERO,
+        frame_parent: DQuat::from_rotation_y(-core::f64::consts::FRAC_PI_2),
+        anchor_child: DVec3::ZERO,
+        frame_child: DQuat::from_rotation_y(-core::f64::consts::FRAC_PI_2),
+        stiffness: 0.0,
+        damping: 0.0,
+        friction: 0.0,
+        limits: None,
+        start: 0.0,
+    });
+    m.ropes.push(RopeDesc {
+        spool: Some(crate::Spool { root: 0.2, width: 0.4, diameter: 0.02, length: 0.15 }),
+        nodes: vec![
+            RopeNode {
+                body: 1,
+                place: RopePlace::Rim { centre: DVec3::ZERO, axis: DVec3::Z, radius: 0.2, slip_friction: None },
+            },
+            RopeNode { body: 2, place: RopePlace::Point(DVec3::ZERO) },
+        ],
+        free: vec![2.0],
+        ends: vec![(DVec3::new(0.2, 0.0, 0.0), DVec3::new(0.2, -2.0, 0.0))],
+        stiffness: 1e7,
+        retardation: 0.02,
+    });
+    let mut s = Solver::new(&m, Settings::default());
+    // Drive drum to keep paying out past the 0.15 m on the spool.
+    s.set_drive(0, 50.0, 0.0);
+    run(&mut s, 1.0);
+    let y = s.body_pose(2).0.y;
+    // Started at -2.0 m with 0.15 m on spool -> must stop near -2.15 m, never run away!
+    assert!(y > -2.25 && y < -2.05, "empty drum failed to clamp payout: hook y={y}");
 }

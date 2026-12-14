@@ -109,6 +109,7 @@ impl Solver {
                 fb: mb.rot * d.frame_child,
                 stiffness: d.stiffness,
                 damping: d.damping,
+                friction: d.friction.max(0.0),
                 limits: d.limits,
                 zero: 0.0,
                 q: d.start,
@@ -116,6 +117,8 @@ impl Solver {
                 drive: 0.0,
                 drive_damping: 0.0,
                 limit: 0,
+                fric: 0,
+                q_hold: 0.0,
                 group: 0,
                 force: DVec3::ZERO,
             };
@@ -123,6 +126,10 @@ impl Solver {
             j.zero = if d.start.is_finite() { d.start - raw } else { 0.0 };
             j.q = raw + j.zero;
             j.qd = j.measure(&bodies).1;
+            j.q_hold = j.q;
+            if j.friction > 0.0 && j.qd.abs() > 1e-6 {
+                j.fric = if j.qd > 0.0 { -1 } else { 1 };
+            }
             if let Some(slot) = joint_of.get_mut(ji) {
                 *slot = Some(joints.len());
             }
@@ -196,7 +203,16 @@ impl Solver {
         }
         for (ri, rope) in self.ropes.iter_mut().enumerate() {
             for si in 0..rope.spans.len() {
-                let ends: Vec<usize> = rope.nodes.iter().skip(si).take(2).map(|n| n.body).collect();
+                let mut ends: Vec<usize> = rope.nodes.iter().skip(si).take(2).map(|n| n.body).collect();
+                if si > 0
+                    && matches!(
+                        rope.nodes.get(si).map(|n| n.place),
+                        Some(crate::model::RopePlace::Rim { slip_friction: Some(_), .. })
+                    )
+                    && let Some(prev) = rope.nodes.get(si - 1)
+                {
+                    ends.push(prev.body);
+                }
                 let list = moving(&ends, &self.bodies);
                 if let (false, Some(span)) = (list.is_empty(), rope.spans.get_mut(si)) {
                     span.group = rows.len();
@@ -343,11 +359,16 @@ fn build_ropes(model: &Model, members: &[Member], bodies: &[Body]) -> Vec<Rope> 
                     let m = members.get(n.body)?;
                     let place = match n.place {
                         crate::model::RopePlace::Point(p) => crate::model::RopePlace::Point(m.at + m.rot * p),
-                        crate::model::RopePlace::Rim { centre, axis, radius } => {
-                            crate::model::RopePlace::Rim { centre: m.at + m.rot * centre, axis: m.rot * axis, radius }
+                        crate::model::RopePlace::Rim { centre, axis, radius, slip_friction } => {
+                            crate::model::RopePlace::Rim {
+                                centre: m.at + m.rot * centre,
+                                axis: m.rot * axis,
+                                radius,
+                                slip_friction,
+                            }
                         }
                     };
-                    Some(Node { body: m.group, place })
+                    Some(Node { body: m.group, place, slip: 0, ratio: 1.0, t_slack: 0.0 })
                 })
                 .collect();
             let spans = d

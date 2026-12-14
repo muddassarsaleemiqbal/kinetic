@@ -16,17 +16,24 @@ use super::model::{self, Map, View};
 use crate::archipelago::Island;
 use crate::hash::Hasher;
 use crate::scene::{Info, Metrics, Scene};
+use crate::scenes::hydraulics::{self, Rig240};
 use crate::scenes::machine::{Machine, coupled_world};
 use crate::stage::{Split, Stage};
 use crate::{Coupled, time_of};
 
-/// One articulated crane stepped by `kn-implicit` with its coupled hydraulic network using P2 linear + secant settings.
+/// What drives an [`ImplicitIsland`]'s network controls and status readout.
+enum Driver {
+    Crane { machine: Machine, watch: (usize, usize) },
+    Hydraulics(Rig240),
+}
+
+/// One articulated mechanism stepped by `kn-implicit` with its coupled hydraulic network using P2 linear + secant
+/// settings.
 pub struct ImplicitIsland {
     solver: Solver,
     map: Map,
     coupled: Coupled<f64>,
-    machine: Machine,
-    watch: (usize, usize),
+    driver: Driver,
     loops: Vec<usize>,
     shapes: Vec<(Shape, Material)>,
     counts: (usize, usize, usize, usize),
@@ -48,6 +55,33 @@ impl ImplicitIsland {
         let (machine, coupled) = Machine::build_with(&mut world, (origin, k, group, seed), net)?;
         let (hook, base) = machine.watch();
         let counts = machine.counts;
+        Some(Self::from_world(
+            &world,
+            coupled,
+            Driver::Crane { machine, watch: (hook.index(), base.index()) },
+            counts,
+            shares,
+        ))
+    }
+
+    /// Builds a scale-`k` hydraulic rig (`Rig240`) at `origin` from `seed` on `kn-implicit` + `linear` + `secant`.
+    #[must_use]
+    pub fn build_hydraulics(origin: DVec3, k: u32, seed: u64, shares: usize) -> Option<Self> {
+        let mut stage = Stage::new(coupled_world());
+        let net = NetSettings { linear: true, secant: true, ..NetSettings::default() };
+        let rig = hydraulics::build_with(&mut stage, origin, k, seed, net)?;
+        let counts = rig.rig_counts();
+        let coupled = stage.nets.pop()?;
+        Some(Self::from_world(&stage.world, coupled, Driver::Hydraulics(rig), counts, shares))
+    }
+
+    fn from_world(
+        world: &kn_physics::World,
+        coupled: Coupled<f64>,
+        driver: Driver,
+        counts: (usize, usize, usize, usize),
+        shares: usize,
+    ) -> Self {
         let (parts, real) = world.moving_parts();
         let shapes: Vec<(Shape, Material)> =
             world.bodies().filter_map(|b| Some((world.shape(b)?, world.material(b)?))).collect();
@@ -62,12 +96,11 @@ impl ImplicitIsland {
         let settings = Settings { shares, ..Settings::default() };
         let dt = settings.step;
         let solver = Solver::new(&m, settings);
-        Some(Self {
+        Self {
             solver,
             map,
             coupled,
-            machine,
-            watch: (hook.index(), base.index()),
+            driver,
             loops,
             shapes,
             counts,
@@ -76,13 +109,16 @@ impl ImplicitIsland {
             dt,
             loop_gap: 0.0,
             lines: Vec::new(),
-        })
+        }
     }
 
     fn step(&mut self) -> Split {
         let t = time_of(self.steps, self.dt);
         let t_ctl = Instant::now();
-        self.machine.control(&mut self.coupled.net, t);
+        match &self.driver {
+            Driver::Crane { machine, .. } => machine.control(&mut self.coupled.net, t),
+            Driver::Hydraulics(rig) => rig.drive_net(&mut self.coupled.net, t),
+        }
         let control = t_ctl.elapsed().as_secs_f64() * 1e3;
 
         let t_cpl1 = Instant::now();
@@ -123,12 +159,16 @@ impl ImplicitIsland {
     }
 
     fn status(&self) -> String {
-        let (hook, base) = self.watch;
-        let (hp, _) = self.solver.body_pose(hook);
-        let (_, bq) = self.solver.body_pose(base);
-        let along = bq * DVec3::X;
-        let boom = libm::atan2(along.y, kn_math::det::sqrt(along.x * along.x + along.z * along.z)).to_degrees();
-        format!("hook at {:.3} m, boom at {boom:.2}°", hp.y)
+        match &self.driver {
+            Driver::Crane { watch: (hook, base), .. } => {
+                let (hp, _) = self.solver.body_pose(*hook);
+                let (_, bq) = self.solver.body_pose(*base);
+                let along = bq * DVec3::X;
+                let boom = libm::atan2(along.y, kn_math::det::sqrt(along.x * along.x + along.z * along.z)).to_degrees();
+                format!("hook at {:.3} m, boom at {boom:.2}°", hp.y)
+            }
+            Driver::Hydraulics(_) => String::new(),
+        }
     }
 
     fn hash_into(&self, h: &mut Hasher) {
@@ -405,7 +445,10 @@ impl Scene for ImplicitScene {
         for isl in &self.islands {
             match isl {
                 FleetIsland::Implicit(imp) => {
-                    parts.push(imp.status());
+                    let s = imp.status();
+                    if !s.is_empty() {
+                        parts.push(s);
+                    }
                     fails += imp.coupled.failures;
                     unconverged += imp.coupled.unconverged;
                 }

@@ -46,6 +46,8 @@ pub struct JointExport {
 pub struct RopeExport {
     /// Its nodes.
     pub nodes: Vec<(usize, kn_rope::Place)>,
+    /// Sliding capstan friction `μ` per node (`None` when the rope turns with the rim or is pinned).
+    pub slip_friction: Vec<Option<f64>>,
     /// The rope wound on its drum, when it starts on one: its layers set the radius it leaves at.
     pub spool: Option<kn_rope::Spool>,
     /// Each span's free length, m.
@@ -109,6 +111,14 @@ impl World {
             .iter()
             .map(|r| RopeExport {
                 nodes: r.nodes.iter().map(|n| (n.body, n.place)).collect(),
+                slip_friction: r
+                    .nodes
+                    .iter()
+                    .map(|n| match n.grip {
+                        kn_rope::Grip::Slides { friction } => Some(friction),
+                        kn_rope::Grip::Turns => None,
+                    })
+                    .collect(),
                 spool: r.spool,
                 free: r.segments.iter().map(|s| s.free).collect(),
                 ends: r.segments.iter().map(|s| (s.span.a, s.span.b)).collect(),

@@ -33,13 +33,14 @@ pub fn model(export: &Export) -> (Model, Map) {
     for (id, j) in &export.joints {
         let d = &j.desc;
         let c = &d.compliance;
-        let (kind, limits, stiffness, damping, rotary) = match d.kind {
-            JointKind::Fixed => (Kind::Fixed, None, 0.0, 0.0, false),
+        let (kind, limits, stiffness, damping, friction, rotary) = match d.kind {
+            JointKind::Fixed => (Kind::Fixed, None, 0.0, 0.0, 0.0, false),
             JointKind::Hinge { limits } => (
                 Kind::Hinge,
                 limits.map(|[a, b]| [a.value(), b.value()]),
                 c.angular_stiffness.value(),
                 c.angular_damping.value(),
+                d.friction.torque.value(),
                 true,
             ),
             JointKind::Slider { limits } => (
@@ -47,9 +48,10 @@ pub fn model(export: &Export) -> (Model, Map) {
                 limits.map(|[a, b]| [a.value(), b.value()]),
                 c.linear_stiffness.value(),
                 c.linear_damping.value(),
+                d.friction.force.value(),
                 false,
             ),
-            JointKind::Ball => (Kind::Ball, None, c.angular_stiffness.value(), c.angular_damping.value(), true),
+            JointKind::Ball => (Kind::Ball, None, c.angular_stiffness.value(), c.angular_damping.value(), 0.0, true),
         };
         if let Some(slot) = map.get_mut(id.index()) {
             *slot = Some((joints.len(), rotary));
@@ -64,6 +66,7 @@ pub fn model(export: &Export) -> (Model, Map) {
             frame_child: d.frame_child,
             stiffness,
             damping,
+            friction,
             limits,
             start: j.position.unwrap_or(f64::NAN),
         });
@@ -84,13 +87,17 @@ pub fn model(export: &Export) -> (Model, Map) {
             nodes: r
                 .nodes
                 .iter()
-                .map(|&(body, place)| RopeNode {
+                .enumerate()
+                .map(|(ni, &(body, place))| RopeNode {
                     body,
                     place: match place {
                         kn_physics::RopePlace::Point(p) => RopePlace::Point(p),
-                        kn_physics::RopePlace::Rim { centre, axis, radius, .. } => {
-                            RopePlace::Rim { centre, axis, radius }
-                        }
+                        kn_physics::RopePlace::Rim { centre, axis, radius, .. } => RopePlace::Rim {
+                            centre,
+                            axis,
+                            radius,
+                            slip_friction: r.slip_friction.get(ni).copied().flatten(),
+                        },
                     },
                 })
                 .collect(),

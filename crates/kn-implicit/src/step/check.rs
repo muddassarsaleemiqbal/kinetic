@@ -25,15 +25,17 @@ impl Solver {
     /// Updates the active set from `x`; whether it changed.
     pub(crate) fn check(&mut self, x: &[f64]) -> bool {
         let vel: Vec<(DVec3, DVec3)> = (0..self.bodies.len()).map(|i| self.velocity(i, x)).collect();
-        let first = self.pattern.dims.len() - self.rows.len();
-        let impulse = |group: usize, r: usize| {
-            let o = self.pattern.offset.get(first + group).copied().unwrap_or(0);
-            -x.get(o + r).copied().unwrap_or(0.0)
-        };
+        self.dirty.fill(false);
+        let c = self.check_contacts(&vel);
+        let r = self.check_rows(x, &vel);
+        let s = self.check_capstan(x, &vel);
+        c || r || s
+    }
+
+    fn check_contacts(&mut self, vel: &[(DVec3, DVec3)]) -> bool {
         let s = self.settings;
         let h = s.step;
         let mut changed = false;
-        self.dirty.fill(false);
         for c in &mut self.contacts {
             let Some(b) = self.bodies.get(c.body) else { continue };
             let (v, w) = vel.get(c.body).copied().unwrap_or((DVec3::ZERO, DVec3::ZERO));
@@ -79,31 +81,75 @@ impl Solver {
                 }
             }
         }
+        changed
+    }
+
+    fn check_rows(&mut self, x: &[f64], vel: &[(DVec3, DVec3)]) -> bool {
+        let first = self.pattern.dims.len() - self.rows.len();
+        let impulse = |group: usize, r: usize| {
+            let o = self.pattern.offset.get(first + group).copied().unwrap_or(0);
+            -x.get(o + r).copied().unwrap_or(0.0)
+        };
+        let h = self.settings.step;
+        let mut changed = false;
         for (k, (rows, owner)) in self.rows.iter().enumerate() {
             match *owner {
                 Owner::Joint(ji) => {
                     let Some(j) = self.joints.get_mut(ji) else { continue };
-                    let Some([lo, hi]) = j.limits else { continue };
+                    if j.limits.is_none() && j.friction <= 0.0 {
+                        continue;
+                    }
                     let r = j.rows() - 1;
-                    let was = j.limit;
-                    if j.limit != 0 {
-                        if impulse(k, r) < 0.0 {
-                            j.limit = 0;
-                        }
-                    } else {
-                        let next = j.q + h * rate(rows, r, &vel);
-                        if next < lo || next > hi {
-                            j.limit = if next < lo { -1 } else { 1 };
+                    let was_limit = j.limit;
+                    let was_fric = j.fric;
+                    if let Some([lo, hi]) = j.limits {
+                        if j.limit != 0 {
+                            if impulse(k, r) < 0.0 {
+                                j.limit = 0;
+                                if j.friction > 0.0 {
+                                    j.fric = 0;
+                                    j.q_hold = j.q;
+                                }
+                            }
+                        } else {
+                            let next = j.q + h * rate(rows, r, vel);
+                            if next < lo || next > hi {
+                                j.limit = if next < lo { -1 } else { 1 };
+                            }
                         }
                     }
-                    if j.limit != was {
+                    if j.limit == 0 && was_limit == 0 && j.friction > 0.0 {
+                        if j.fric == 0 {
+                            let mu = impulse(k, r);
+                            let bound = h * j.friction;
+                            if mu > bound {
+                                j.fric = 1;
+                            } else if mu < -bound {
+                                j.fric = -1;
+                            }
+                        } else if rate(rows, r, vel) * f64::from(j.fric) > 1e-9 {
+                            j.fric = 0;
+                            j.q_hold = j.q;
+                        }
+                    }
+                    if j.limit != was_limit || j.fric != was_fric {
                         changed = true;
                         mark(&mut self.dirty, k);
                     }
                 }
                 Owner::Span(ri, si) => {
-                    let Some(span) = self.ropes.get_mut(ri).and_then(|r| r.spans.get_mut(si)) else { continue };
+                    let Some(rope) = self.ropes.get_mut(ri) else { continue };
+                    let skipped = rope.nodes.get(si + 1).is_some_and(|n| n.slip != 0);
+                    let tied = si > 0 && rope.nodes.get(si).is_some_and(|n| n.slip != 0);
+                    if skipped {
+                        continue;
+                    }
+                    let Some(span) = rope.spans.get_mut(si) else { continue };
                     let mu = impulse(k, 0);
+                    if tied {
+                        span.impulse = mu;
+                        continue;
+                    }
                     if span.taut {
                         span.impulse = mu;
                         if mu > 0.0 {
@@ -112,13 +158,65 @@ impl Solver {
                             changed = true;
                             mark(&mut self.dirty, k);
                         }
-                    } else if (span.b - span.a).length() + h * rate(rows, 0, &vel) > span.free {
+                    } else if (span.b - span.a).length() + h * rate(rows, 0, vel) > span.free {
                         span.taut = true;
                         changed = true;
                         mark(&mut self.dirty, k);
                     }
                 }
                 Owner::Coupling(_) => {}
+            }
+        }
+        changed
+    }
+
+    /// Active-set check for ropes sliding over fixed rims (Euler-Eytelwein capstan ratio `e^{μ θ}`).
+    fn check_capstan(&mut self, x: &[f64], vel: &[(DVec3, DVec3)]) -> bool {
+        let first = self.pattern.dims.len() - self.rows.len();
+        let impulse = |group: usize| {
+            let o = self.pattern.offset.get(first + group).copied().unwrap_or(0);
+            -x.get(o).copied().unwrap_or(0.0)
+        };
+        let h = self.settings.step;
+        let mut changed = false;
+        for rope in &mut self.ropes {
+            for i in 1..rope.nodes.len().saturating_sub(1) {
+                let Some(crate::model::RopePlace::Rim { slip_friction: Some(mu), .. }) =
+                    rope.nodes.get(i).map(|n| n.place)
+                else {
+                    continue;
+                };
+                let (Some(prev), Some(curr)) = (rope.spans.get(i - 1).copied(), rope.spans.get(i).copied()) else {
+                    continue;
+                };
+                let ratio = kn_math::det::exp(mu.max(0.0) * rope.wrap(i));
+                let was = rope.nodes.get(i).map_or(0, |n| n.slip);
+                let (next_slip, t_slack) = if was == 0 {
+                    let t_in = (-prev.impulse / h).max(0.0);
+                    let t_out = (-curr.impulse / h).max(0.0);
+                    if t_out > ratio * t_in && t_out > 0.0 {
+                        (1, t_in)
+                    } else if t_in > ratio * t_out && t_in > 0.0 {
+                        (-1, t_out)
+                    } else {
+                        (0, 0.0)
+                    }
+                } else {
+                    let t_sym = (-impulse(curr.group) / h).max(0.0);
+                    let r_tight = rope.span_rate(if was > 0 { i } else { i - 1 }, &self.bodies, vel);
+                    if t_sym <= 0.0 || r_tight < -1e-6 { (0, 0.0) } else { (was, 2.0 * t_sym / (1.0 + ratio)) }
+                };
+                let prev_t = rope.nodes.get(i).map_or(0.0, |n| n.t_slack);
+                if let Some(n) = rope.nodes.get_mut(i) {
+                    n.slip = next_slip;
+                    n.ratio = ratio;
+                    n.t_slack = t_slack;
+                }
+                if next_slip != was || (next_slip != 0 && (t_slack - prev_t).abs() > 1e-3 * t_slack.max(1.0)) {
+                    changed = true;
+                    mark(&mut self.dirty, prev.group);
+                    mark(&mut self.dirty, curr.group);
+                }
             }
         }
         changed

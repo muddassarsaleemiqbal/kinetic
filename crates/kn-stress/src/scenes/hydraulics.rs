@@ -146,10 +146,10 @@ pub(crate) fn build_with(
     Some(Rig240 { net: stage.nets.len() - 1, valves, chopper, counts: (bodies, joints, loops, 0) })
 }
 
-impl Part for Rig240 {
-    fn control(&mut self, stage: &mut Stage, t: f64, _: u64) -> bool {
-        let Some(c) = stage.nets.get_mut(self.net) else { return false };
-        if let Some(ch) = c.net.get_mut(self.chopper) {
+impl Rig240 {
+    /// Drives the rig's chopper and valves directly on `net` at time `t` (s).
+    pub(crate) fn drive_net(&self, net: &mut Network<f64>, t: f64) {
+        if let Some(ch) = net.get_mut(self.chopper) {
             ch.set_duty(kn_math::det::min(t / 2.0, 1.0));
         }
         for &(valve, period, phase) in &self.valves {
@@ -163,9 +163,22 @@ impl Part for Rig240 {
             } else {
                 0.0
             };
-            if let Some(v) = c.net.get_mut(valve) {
+            if let Some(v) = net.get_mut(valve) {
                 v.command = command;
             }
+        }
+    }
+
+    /// Its body, joint, loop and coupling counts.
+    pub(crate) const fn rig_counts(&self) -> (usize, usize, usize, usize) {
+        self.counts
+    }
+}
+
+impl Part for Rig240 {
+    fn control(&mut self, stage: &mut Stage, t: f64, _: u64) -> bool {
+        if let Some(c) = stage.nets.get_mut(self.net) {
+            self.drive_net(&mut c.net, t);
         }
         false
     }

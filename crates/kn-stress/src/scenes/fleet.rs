@@ -9,7 +9,6 @@ use crate::archipelago::{Island, Movable};
 use crate::implicit::scene::{FleetIsland, ImplicitIsland, ImplicitScene};
 use crate::scenes::grid::Grid;
 use crate::scenes::harness::Harness;
-use crate::scenes::hydraulics;
 use crate::scenes::machine::coupled_world;
 
 /// Machines in the fleet at scale 1, and their spacing, m.
@@ -46,10 +45,8 @@ pub fn everything(k: u32, seed: u64) -> ImplicitScene {
     let g_part: Box<dyn Movable> = Box::new(Grid::add(&mut g_stage, k, seed));
     islands.push(FleetIsland::Stage(Box::new(Island::new(g_stage, vec![g_part]))));
     // West of the machines, clear of them.
-    let mut r_stage = Stage::new(coupled_world());
-    if let Some(r) = hydraulics::build(&mut r_stage, DVec3::new(-60.0, 0.0, 0.0), k, seed) {
-        let r_part: Box<dyn Movable> = Box::new(r);
-        islands.push(FleetIsland::Stage(Box::new(Island::new(r_stage, vec![r_part]))));
+    if let Some(rig) = ImplicitIsland::build_hydraulics(DVec3::new(-60.0, 0.0, 0.0), k, seed, 1) {
+        islands.push(FleetIsland::Implicit(Box::new(rig)));
     }
     ImplicitScene::new(islands, 4)
 }

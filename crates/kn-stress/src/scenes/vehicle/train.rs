@@ -513,3 +513,11 @@ impl Part for Train {
         )
     }
 }
+
+impl crate::archipelago::Movable for Train {
+    fn renumber(&mut self, _: usize, _: usize, ids: &kn_physics::Absorbed) {
+        for b in &mut self.bodies {
+            b.id = ids.body(b.id);
+        }
+    }
+}

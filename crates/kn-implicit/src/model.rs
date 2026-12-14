@@ -62,6 +62,8 @@ pub struct JointDesc {
     pub stiffness: f64,
     /// A damper along the free motion (N s/m or N m s/rad).
     pub damping: f64,
+    /// Dry (Coulomb) breakaway friction along the free motion (N for sliders, N m for hinges).
+    pub friction: f64,
     /// The free motion's limits (m or rad), hinges and sliders.
     pub limits: Option<[f64; 2]>,
     /// The free coordinate at the start (a hinge's angle may be past a turn), m or rad; not finite to take it as
@@ -82,6 +84,8 @@ pub enum RopePlace {
         axis: DVec3,
         /// The rope's radius on it.
         radius: f64,
+        /// Sliding capstan friction `μ` when the rope slides over a fixed rim (`None` for a turning sheave/drum).
+        slip_friction: Option<f64>,
     },
 }
 

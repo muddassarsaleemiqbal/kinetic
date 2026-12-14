@@ -15,13 +15,29 @@ mod tests;
 use kn_math::DVec3;
 
 use crate::Stage;
+use crate::archipelago::{Island, Movable};
 use crate::composite::{Composite, Part};
+use crate::implicit::scene::{FleetIsland, ImplicitIsland, ImplicitScene};
 use crate::scenes::{harness, hydraulics};
 
-/// Scene I at scale `k`: `k` rows of wagons, `k` times the hydraulics and harness.
+/// Scene I at scale `k`: `k` rows of wagons, `k` times the hydraulics (on `kn-implicit` + P2 linear/secant) and
+/// harness, stepped as whole-frame parallel islands.
 #[must_use]
-pub fn scene(k: u32, seed: u64) -> Composite {
-    scene_lifted(k, seed, 0.0)
+pub fn scene(k: u32, seed: u64) -> ImplicitScene {
+    let k = k.max(1);
+    let mut islands = Vec::new();
+    let mut train_stage = Stage::new(crate::scenes::machine::coupled_world());
+    if let Some(t) = train::Train::add(&mut train_stage, k, DVec3::new(0.0, 0.0, -10.0)) {
+        let part: Box<dyn Movable> = Box::new(t);
+        islands.push(FleetIsland::Stage(Box::new(Island::new(train_stage, vec![part]))));
+    }
+    if let Some(rig) = ImplicitIsland::build_hydraulics(DVec3::ZERO, 16 * k, seed, 0) {
+        islands.push(FleetIsland::Implicit(Box::new(rig)));
+    }
+    let mut harness_stage = Stage::new(crate::scenes::machine::coupled_world());
+    let h_part: Box<dyn Movable> = Box::new(harness::Harness::add(&mut harness_stage, 2 * k, seed));
+    islands.push(FleetIsland::Stage(Box::new(Island::new(harness_stage, vec![h_part]))));
+    ImplicitScene::new(islands, 4)
 }
 
 /// [`scene`] with its train laid `lift` metres higher: a rounding's lift (1e-16 m moves its wheels' centres by an ulp)
