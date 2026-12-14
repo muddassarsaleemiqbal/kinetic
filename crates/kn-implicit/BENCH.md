@@ -185,7 +185,7 @@ they matched.
 ## P5 cargo merging on pickups: 2.9× at steady state, crates within 2 mm of full detail
 
 `World::set_cargo(Some(Cargo::default()))` turns it on; off by default, and today's hash is unchanged (scene A
-`a1ed42e8c80d0281`). A loose body that has moved with a machine within 1 cm/s and 0.05 rad/s for 0.25 s is welded to
+`a1ed42e8c80d0281`). A loose body that has moved with a machine within 3 cm/s and 0.05 rad/s for 0.25 s is welded to
 what it rests on by a fixed joint at the middle of its contact patch, so it rides in the machine's composite link
 (`kn-physics/src/world/cargo/`; Coevoet, Benchekroun and Kry 2017). Each step every weld's load, from the
 composite's statics, is checked against what its contact could hold:
@@ -221,7 +221,24 @@ pushed ever harder, merged, starts to slide 1 step (4 ms) after full detail's. B
 detail's own onset reads 7 % early.
 
 Not yet: the fleet (the plan's second target for P5); wheel loads compared; joint and tree slots reused when merges
-churn (not needed at 0 cuts); a faster first merge (layers in one pass).
+churn (not needed at 0 cuts).
+
+## P5 cargo: a 3 cm/s stillness limit merges sooner, 1.28× over 10 s, no worse against full detail
+
+The table above used a 1 cm/s limit. With 3 cm/s (`Cargo::default().slide`), same scene, same machine, one run each:
+
+| Limit | Merged, ms a step over 10 s | At 10 s | All but 3 merged by | Against full detail at 10 s: median, 99 %, max | Cuts |
+|---|---|---|---|---|---|
+| 1 cm/s | 96.7 | 55.7 | 10 s | 2.00, 6.07, 10.1 mm | 0 |
+| 3 cm/s | 75.3 | 42.0 | 7 s | 2.02, 4.59, 6.8 mm | 0 |
+| 5 cm/s | 75.0 | 43.0 | 7 s | 2.02, 4.59, 6.8 mm | 0 |
+
+Full detail ran 132.8–137.6 ms a step over the same 10 s, so 3 cm/s is 1.8× over the run and 3.9× at 10 s. Resting
+crates on a bouncing bed take longer to stay under 1 cm/s; past 3 cm/s nothing merges sooner, so the limit stays
+at the tighter 3. The slip test still passes.
+
+Tried and dropped: merging a whole stack in one pass, a crate on a crate that is merging this pass taken with it. 95.8
+against 96.7 ms a step at 1 cm/s, under the 5 % gate: the layers were waiting on the limit, not on each other.
 
 ## Sized block kernels: the spike's step 1.35× faster, bit for bit
 

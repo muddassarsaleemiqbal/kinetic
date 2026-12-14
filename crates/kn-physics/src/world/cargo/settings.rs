@@ -30,7 +30,7 @@ impl Default for Cargo {
         Self {
             every: 8,
             settle: Seconds::new(0.25),
-            slide: MetersPerSecond::new(0.01),
+            slide: MetersPerSecond::new(0.03),
             spin: RadiansPerSecond::new(0.05),
             margin: 0.8,
             react: Seconds::new(0.02),
