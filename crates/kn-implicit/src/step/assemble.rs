@@ -17,7 +17,11 @@ use crate::solver::{Owner, Solver};
 pub(crate) fn contact_rows(c: &Contact, b: &Body, s: &Settings) -> ([([f64; 6], f64, f64); 3], usize) {
     let h = s.step;
     let ups = 1.0 / (1.0 + 4.0 * s.relax);
-    let sigma = 4.0 * ups * s.contact_compliance / (h * h);
+    // Keep ground contact stiffness well-conditioned across mass scales (<= 0.1 mm static deflection under body weight,
+    // never stiffer than `s.contact_compliance`), preventing redundant contacts on light jointed links from fighting.
+    let weight = b.total_mass() * s.gravity.length();
+    let comp = if weight > 0.0 { s.contact_compliance.max(1e-4 / weight) } else { s.contact_compliance };
+    let sigma = 4.0 * ups * comp / (h * h);
     let rows = c.rows(b);
     let out = rows.map(|(j, g)| (j, sigma, -4.0 / h * ups * g + ups * dot6(&j, b.v, b.w)));
     let n = match c.state {
@@ -46,41 +50,42 @@ impl Solver {
             couplings,
             ropes,
             contacts,
+            pairs,
             group_of,
             rows,
             drives,
             dirty,
             pattern,
             factor,
+            scratch,
             ..
         } = self;
         let s = *settings;
         let h = s.step;
+        let g = s.gravity;
         // No clearing of the whole matrix: every block assembly accumulates into (a body's diagonal) is zeroed below
         // before it is, and every other entry is written outright, the same entries each time (a row group's
         // diagonal and its Jacobian blocks), so the rest stays zero from the factor's making.
         x.fill(0.0);
-        for (i, b) in bodies.iter().enumerate() {
-            let Some(g) = group_of[i] else { continue };
-            if again {
-                factor.touch(pattern.diag[g]);
+        let n_body_groups = pattern.dims.len() - rows.len();
+        if !again {
+            fill_bodies(bodies, free, &pairs.kkt_impulses, group_of, pattern, factor, x, scratch, n_body_groups, h, g);
+            stiffen(bodies, joints, ropes, group_of, pattern, factor, &mut scratch.stiffen_k, h);
+            for g_idx in 0..n_body_groups {
+                scratch.base_diag[g_idx] = factor.a[pattern.diag[g_idx]];
             }
-            let blk = &mut factor.a[pattern.diag[g]];
-            *blk = [0.0; 36];
-            let iw = b.world_inertia();
-            for k in 0..3 {
-                blk[k * 6 + k] = b.mass;
-                for c in 0..3 {
-                    blk[(3 + k) * 6 + 3 + c] = iw.col(c)[k];
+        } else {
+            for (i, &g_opt) in group_of.iter().enumerate() {
+                let Some(g_idx) = g_opt else { continue };
+                let o = pattern.offset[g_idx];
+                x[o..o + 6].copy_from_slice(&scratch.base_rhs[g_idx]);
+                if scratch.body_dirty.get(i).copied().unwrap_or(true) {
+                    factor.touch(pattern.diag[g_idx]);
+                    factor.a[pattern.diag[g_idx]] = scratch.base_diag[g_idx];
                 }
             }
-            let (v, w) = free[i];
-            let (p, l) = (v * b.mass, iw * w);
-            let o = pattern.offset[g];
-            x[o..o + 6].copy_from_slice(&[p.x, p.y, p.z, l.x, l.y, l.z]);
         }
-        stiffen(bodies, joints, ropes, group_of, pattern, factor, h);
-        fold_contacts(contacts, bodies, group_of, pattern, factor, x, &s);
+        fold_contacts(contacts, bodies, free, group_of, pattern, factor, x, &s, again, &scratch.body_dirty);
         for rope in ropes.iter() {
             for (bi, f, tau) in rope.capstan_forces(bodies) {
                 let Some(gb) = group_of[bi] else { continue };
@@ -141,40 +146,116 @@ impl Solver {
     }
 }
 
+/// Fills pass-0 body mass/spatial-inertia blocks and momentum RHS (including P5 cargo & warm-started pair impulses).
+#[expect(clippy::too_many_arguments, reason = "internal assembly helper over split Solver fields")]
+fn fill_bodies(
+    bodies: &[Body],
+    free: &[(DVec3, DVec3)],
+    kkt_impulses: &[(DVec3, DVec3)],
+    group_of: &[Option<usize>],
+    pattern: &crate::kkt::Pattern,
+    factor: &mut crate::kkt::Factor,
+    x: &mut [f64],
+    scratch: &mut crate::solver::Scratch,
+    n_body_groups: usize,
+    h: f64,
+    g: DVec3,
+) {
+    scratch.base_diag.resize(n_body_groups, [0.0; 36]);
+    scratch.base_rhs.resize(n_body_groups, [0.0; 6]);
+    for (i, b) in bodies.iter().enumerate() {
+        let Some(g_idx) = group_of[i] else { continue };
+        let blk = &mut factor.a[pattern.diag[g_idx]];
+        *blk = [0.0; 36];
+        let m_tot = b.total_mass();
+        let iw = b.world_inertia();
+        for k in 0..3 {
+            blk[k * 6 + k] = m_tot;
+            for c in 0..3 {
+                blk[(3 + k) * 6 + 3 + c] = iw.col(c)[k];
+            }
+        }
+        let (v, w) = free[i];
+        let (mut p, mut l) = (v * m_tot, iw * w);
+        // Exact off-diagonal spatial inertia `-[s_w]×` / `+[s_w]×` when P5 cargo is merged onto this carrier.
+        if b.extra_mass > 0.0 {
+            let sw = b.world_extra_moment();
+            let skew = [[0.0, -sw.z, sw.y], [sw.z, 0.0, -sw.x], [-sw.y, sw.x, 0.0]];
+            for r in 0..3 {
+                for c in 0..3 {
+                    blk[r * 6 + 3 + c] = -skew[r][c];
+                    blk[(3 + r) * 6 + c] = skew[r][c];
+                }
+            }
+            p += -sw.cross(b.w) - h * b.w.cross(b.w.cross(sw));
+            l += sw.cross(b.v) + h * sw.cross(g);
+        }
+        if let Some(&(f_imp, t_imp)) = kkt_impulses.get(i) {
+            p += f_imp;
+            l += t_imp;
+        }
+        let rhs6 = [p.x, p.y, p.z, l.x, l.y, l.z];
+        scratch.base_rhs[g_idx] = rhs6;
+        let o = pattern.offset[g_idx];
+        x[o..o + 6].copy_from_slice(&rhs6);
+    }
+}
+
 /// How many of the factor's edges a row group has: one for each of its bodies that moves.
 fn group_edges(group: &Rows, group_of: &[Option<usize>]) -> usize {
     group.bodies.iter().take(group.nb).filter(|&&b| group_of.get(b).copied().flatten().is_some()).count()
 }
 
-/// Each contact's active rows folded into its body's block and right side, and a sliding one's friction as momentum.
+/// Each contact's active rows folded into its body's block and right side, and a sliding one's friction folded
+/// implicitly as a dissipative Coulomb damper so sliding impulses can never overshoot zero or inject energy.
+#[expect(clippy::too_many_arguments, reason = "internal assembly helper over split Solver fields")]
 fn fold_contacts(
     contacts: &[Contact],
     bodies: &[Body],
+    free: &[(DVec3, DVec3)],
     group_of: &[Option<usize>],
     pattern: &crate::kkt::Pattern,
     factor: &mut crate::kkt::Factor,
     x: &mut [f64],
     s: &Settings,
+    again: bool,
+    body_dirty: &[bool],
 ) {
     for c in contacts.iter() {
         let Some(g) = group_of[c.body] else { continue };
         let b = &bodies[c.body];
         let (list, n) = contact_rows(c, b, s);
+        let fill_mat = !again || body_dirty.get(c.body).copied().unwrap_or(true);
         let blk = &mut factor.a[pattern.diag[g]];
         let o = pattern.offset[g];
         for (j, sigma, rhs) in list.iter().take(n) {
-            for r in 0..6 {
-                for k in 0..6 {
-                    blk[r * 6 + k] += j[r] * j[k] / sigma;
+            if fill_mat {
+                for r in 0..6 {
+                    for k in 0..6 {
+                        blk[r * 6 + k] += j[r] * j[k] / sigma;
+                    }
                 }
+            }
+            for r in 0..6 {
                 x[o + r] += j[r] * rhs / sigma;
             }
         }
-        if c.state == State::Slip {
-            let j = tangent_row(c, b, c.dir);
-            let push = c.friction * c.impulse[0].max(0.0);
-            for r in 0..6 {
-                x[o + r] += j[r] * push;
+        if fill_mat && c.state == State::Slip {
+            let n_imp = c.impulse[0].max(0.0);
+            if n_imp > 0.0 && c.friction > 0.0 {
+                let pv = b.point_velocity(c.point);
+                let (fv, fw) = free[c.body];
+                let pvf = fv + fw.cross(c.point - b.x);
+                let speed = kn_math::det::hypot(pv.x, pv.z).max(kn_math::det::hypot(pvf.x, pvf.z)).max(1e-3);
+                let coeff = (c.friction * n_imp) / speed;
+                for t in [DVec3::X, DVec3::Z] {
+                    let j = tangent_row(c, b, t);
+                    for r in 0..6 {
+                        for k in 0..6 {
+                            blk[r * 6 + k] += j[r] * j[k] * coeff;
+                        }
+                    }
+                }
             }
         }
     }
@@ -212,6 +293,7 @@ fn fill(
 /// `h² |F| |r|` in rotation (a bound on `[F]×[r]×`) and a span its ends by `h² T / L` in translation. Only the part of
 /// a body's total beyond its own inertia (or mass) is added: below that the explicit stiffness is stable at the step
 /// and adding it would only damp the motion; above it a light body carrying a heavy load would go unstable.
+#[expect(clippy::too_many_arguments, reason = "internal assembly helper over split Solver fields")]
 fn stiffen(
     bodies: &[Body],
     joints: &[crate::rows::Joint],
@@ -219,9 +301,11 @@ fn stiffen(
     group_of: &[Option<usize>],
     pattern: &crate::kkt::Pattern,
     factor: &mut crate::kkt::Factor,
+    k: &mut Vec<(f64, f64)>,
     h: f64,
 ) {
-    let mut k = vec![(0.0, 0.0); bodies.len()];
+    k.clear();
+    k.resize(bodies.len(), (0.0, 0.0));
     let mut add = |i: usize, lin: f64, ang: f64| {
         if let Some(e) = k.get_mut(i) {
             e.0 += lin;
@@ -250,7 +334,7 @@ fn stiffen(
             }
         }
     }
-    for (i, (b, &(lin, ang))) in bodies.iter().zip(&k).enumerate() {
+    for (i, (b, &(lin, ang))) in bodies.iter().zip(k.iter()).enumerate() {
         let Some(g) = group_of[i] else { continue };
         let least = b.inertia.x_axis.x.min(b.inertia.y_axis.y).min(b.inertia.z_axis.z);
         let (lin, ang) = ((lin - b.mass).max(0.0), (ang - least).max(0.0));

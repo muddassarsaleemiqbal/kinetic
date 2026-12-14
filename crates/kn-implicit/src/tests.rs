@@ -18,6 +18,7 @@ fn body(mass: f64, at: DVec3, fixed: bool) -> BodyDesc {
         angular_velocity: DVec3::ZERO,
         shape: Shape::Box { half_extents: DVec3::splat(0.05) },
         friction: 0.5,
+        group: 0,
         fixed,
         collides: false,
     }
@@ -502,4 +503,133 @@ fn empty_drum_clamps_payout_and_holds_hook() {
     let y = s.body_pose(2).0.y;
     // Started at -2.0 m with 0.15 m on spool -> must stop near -2.15 m, never run away!
     assert!(y > -2.25 && y < -2.05, "empty drum failed to clamp payout: hook y={y}");
+}
+
+/// Three stacked 0.4 m dynamic boxes settle solidly on the ground and hold their heights.
+#[test]
+fn dynamic_box_stack_holds_steady() {
+    let mut m = Model::default();
+    let mut g = body(0.0, DVec3::new(0.0, -0.5, 0.0), true);
+    g.shape = Shape::Box { half_extents: DVec3::new(10.0, 0.5, 10.0) };
+    g.collides = true;
+    m.bodies.push(g);
+    for k in 0..3_usize {
+        let mut b = body(10.0, DVec3::new(0.0, 0.205 + 0.405 * k as f64, 0.0), false);
+        b.shape = Shape::Box { half_extents: DVec3::splat(0.2) };
+        b.inertia = DVec3::splat(10.0 * 0.16 / 6.0);
+        b.collides = true;
+        m.bodies.push(b);
+    }
+    let mut s = Solver::new(&m, Settings::default());
+    run(&mut s, 2.0);
+    for k in 0..3_usize {
+        let y = s.body_pose(1 + k).0.y;
+        let ideal = 0.2 + 0.4 * k as f64;
+        assert!((y - ideal).abs() < 0.015, "box {k} height {y:.4} vs ideal {ideal:.4}");
+    }
+}
+
+/// Head-on collision between two dynamic boxes in zero gravity conserves total linear momentum.
+#[test]
+fn head_on_collision_conserves_momentum() {
+    let mut m = Model::default();
+    let mut a = body(5.0, DVec3::new(-0.5, 0.0, 0.0), false);
+    a.shape = Shape::Box { half_extents: DVec3::splat(0.2) };
+    a.inertia = DVec3::splat(5.0 * 0.16 / 6.0);
+    a.velocity = DVec3::new(2.0, 0.0, 0.0);
+    a.collides = true;
+    let mut b = body(10.0, DVec3::new(0.5, 0.0, 0.0), false);
+    b.shape = Shape::Box { half_extents: DVec3::splat(0.2) };
+    b.inertia = DVec3::splat(10.0 * 0.16 / 6.0);
+    b.velocity = DVec3::new(-1.0, 0.0, 0.0);
+    b.collides = true;
+    m.bodies.push(a);
+    m.bodies.push(b);
+    let p0 = 5.0 * 2.0 - 10.0; // 0.0 kg m/s
+    let mut s = Solver::new(&m, Settings { gravity: DVec3::ZERO, sleep: false, ..Settings::default() });
+    run(&mut s, 0.5);
+    let va = s.body_velocity(0).0;
+    let vb = s.body_velocity(1).0;
+    let p1 = 5.0 * va.x + 10.0 * vb.x;
+    assert!((p1 - p0).abs() < 1e-3, "momentum drift: {p0} -> {p1} (va={va}, vb={vb})");
+    assert!(s.body_pose(1).0.x - s.body_pose(0).0.x >= 0.39, "boxes passed through each other");
+}
+
+/// A resting loose box falls asleep after 0.5 s and wakes when struck by another box.
+#[test]
+fn resting_loose_box_sleeps_and_wakes_on_impact() {
+    let mut m = Model::default();
+    let mut g = body(0.0, DVec3::new(0.0, -0.5, 0.0), true);
+    g.shape = Shape::Box { half_extents: DVec3::new(20.0, 0.5, 20.0) };
+    g.collides = true;
+    m.bodies.push(g);
+    let mut target = body(5.0, DVec3::new(0.0, 0.2, 0.0), false);
+    target.shape = Shape::Box { half_extents: DVec3::splat(0.2) };
+    target.inertia = DVec3::splat(5.0 * 0.16 / 6.0);
+    target.collides = true;
+    m.bodies.push(target);
+    let mut striker = body(5.0, DVec3::new(-3.0, 0.2, 0.0), false);
+    striker.shape = Shape::Box { half_extents: DVec3::splat(0.2) };
+    striker.inertia = DVec3::splat(5.0 * 0.16 / 6.0);
+    striker.velocity = DVec3::new(4.0, 0.0, 0.0);
+    striker.friction = 0.0;
+    striker.collides = true;
+    m.bodies.push(striker);
+    let mut s = Solver::new(&m, Settings::default());
+    // At 0.6 s striker is at -0.6 m (not hit yet), target has slept.
+    run(&mut s, 0.6);
+    assert!(s.is_asleep(1), "resting target should be asleep before impact");
+    // By 1.0 s striker has hit target and woken it.
+    run(&mut s, 0.4);
+    assert!(!s.is_asleep(1), "target should wake on impact");
+    assert!(s.body_pose(1).0.x > 0.1, "target should have moved after impact: x={}", s.body_pose(1).0.x);
+}
+
+/// P5 dynamic cargo merging in `kn-implicit`: a loose crate resting on a sliding articulated bed merges into the bed's
+/// composite spatial inertia, rides with it under gentle acceleration, and splits to slide once pushed past `μ g`.
+#[test]
+fn merged_cargo_rides_on_bed_and_splits_past_mu_g() {
+    let mut m = Model::default();
+    let g = body(0.0, DVec3::ZERO, true);
+    m.bodies.push(g);
+    let mut bed = body(100.0, DVec3::new(0.0, 1.0, 0.0), false);
+    bed.shape = Shape::Box { half_extents: DVec3::new(1.0, 0.05, 0.5) };
+    bed.inertia = DVec3::splat(10.0);
+    bed.friction = 0.4;
+    bed.collides = true;
+    m.bodies.push(bed);
+    m.joints.push(JointDesc {
+        parent: 0,
+        child: 1,
+        kind: Kind::Slider,
+        anchor_parent: DVec3::new(0.0, 1.0, 0.0),
+        frame_parent: DQuat::IDENTITY,
+        anchor_child: DVec3::ZERO,
+        frame_child: DQuat::IDENTITY,
+        stiffness: 0.0,
+        damping: 0.0,
+        friction: 0.0,
+        limits: None,
+        start: 0.0,
+    });
+    let mut crate_b = body(10.0, DVec3::new(0.0, 1.202, 0.0), false);
+    crate_b.shape = Shape::Box { half_extents: DVec3::splat(0.15) };
+    crate_b.inertia = DVec3::splat(10.0 * 0.09 / 6.0);
+    crate_b.friction = 0.4;
+    crate_b.collides = true;
+    m.bodies.push(crate_b);
+    let mut s = Solver::new(&m, Settings::default());
+    // Let crate settle and merge onto bed (0.6 s).
+    run(&mut s, 0.6);
+    assert_eq!(s.cargo_counts().0, 1, "crate should have merged onto bed");
+    // Gentle drive: a = 2.0 m/s² < μg (3.92 m/s²) -> stays merged and rides with bed!
+    s.set_drive(0, 220.0, 0.0);
+    run(&mut s, 0.4);
+    assert_eq!(s.cargo_counts().0, 1, "crate should remain merged below μg");
+    // Hard drive: a ≈ 8 m/s² > 1.5 μg -> splits immediately and slides back relative to bed!
+    s.set_drive(0, 900.0, 0.0);
+    run(&mut s, 0.2);
+    let (merged, merges, splits) = s.cargo_counts();
+    assert_eq!((merged, merges, splits), (0, 1, 1), "crate should have split past μg");
+    assert!(s.body_pose(2).0.x < s.body_pose(1).0.x - 0.02, "crate should slide back after split");
 }

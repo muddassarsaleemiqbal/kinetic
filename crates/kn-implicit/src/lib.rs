@@ -27,8 +27,10 @@
 //! its rims.
 
 mod body;
+mod cargo;
 mod kkt;
 mod model;
+mod pair;
 mod rope;
 mod rows;
 mod solver;

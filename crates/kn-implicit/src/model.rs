@@ -22,6 +22,8 @@ pub struct BodyDesc {
     pub shape: Shape,
     /// Its Coulomb friction coefficient.
     pub friction: f64,
+    /// Collision group (0 = collides with everything; same non-zero group = ignored).
+    pub group: u32,
     /// Whether it never moves.
     pub fixed: bool,
     /// Whether it takes part in contacts at all (a machine's own parts may be kept off the ground by others).
@@ -181,6 +183,10 @@ pub struct Settings {
     /// Shares the factorisation is split into, factorised on as many threads side by side: 0 for one a thread of
     /// the pool it runs in, 1 for none. Bit for bit the same whatever the number.
     pub shares: usize,
+    /// Whether dynamic cargo merging (P5: resting loose bodies welded into their carrier composite) is enabled.
+    pub cargo: bool,
+    /// Whether resting loose bodies can sleep and wake on contact.
+    pub sleep: bool,
 }
 
 impl Default for Settings {
@@ -195,6 +201,8 @@ impl Default for Settings {
             passes: 4,
             partial: true,
             shares: 0,
+            cargo: true,
+            sleep: true,
         }
     }
 }

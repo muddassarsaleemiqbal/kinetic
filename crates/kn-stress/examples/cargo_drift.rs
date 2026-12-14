@@ -4,19 +4,20 @@
 //! the ground.
 
 use kn_math::DVec3;
-use kn_physics::{BodyId, Cargo, World};
+use kn_stress::Scene;
 
 const PER_RIG: usize = 146;
 const FIRST_CRATE: usize = 50;
 
-/// Every crate's position in its chassis's frame.
-fn in_chassis(w: &World) -> Vec<DVec3> {
-    let ids: Vec<BodyId> = w.bodies().collect();
+/// Every crate's position in its chassis's frame across all pickup islands.
+fn in_chassis(scene: &kn_stress::implicit::scene::ImplicitScene) -> Vec<DVec3> {
     let mut out = Vec::new();
-    for rig in ids.get(1..).unwrap_or(&[]).chunks(PER_RIG) {
-        let Some(chassis) = rig.first().and_then(|&c| w.pose(c)) else { continue };
-        for &c in rig.get(FIRST_CRATE..).unwrap_or(&[]) {
-            out.push(w.pose(c).map_or(DVec3::ZERO, |p| chassis.inverse().transform_point(p.position)));
+    for island in 0..scene.island_count() {
+        // Body 0 is the ground; body 1 is the chassis; bodies 51..147 are the 96 crates.
+        let Some(chassis) = scene.body_pose(island, 1) else { continue };
+        let inv = chassis.inverse();
+        for c in (1 + FIRST_CRATE)..(1 + PER_RIG) {
+            out.push(scene.body_pose(island, c).map_or(DVec3::ZERO, |p| inv.transform_point(p.position)));
         }
     }
     out
@@ -45,26 +46,18 @@ fn main() {
     let steps = secs * 240;
     let mut runs = Vec::new();
     for cargo in [false, true] {
-        let mut scene = kn_stress::build(kn_stress::Kind::by_name("pickups").unwrap_or(kn_stress::Kind::Machine), 1, 1);
-        for s in scene.stages_mut() {
-            s.world.set_cargo(cargo.then(Cargo::default));
-        }
+        let mut scene = kn_stress::implicit::scene::pickups(1, 1);
+        scene.set_cargo(cargo);
         let t = std::time::Instant::now();
         let mut start = Vec::new();
         let mut window = std::time::Instant::now();
         for n in 0..steps {
             scene.step();
             if n + 1 == 240 {
-                start = scene.stages().into_iter().flat_map(|s| in_chassis(&s.world)).collect();
+                start = in_chassis(&scene);
             }
             if (n + 1) % 240 == 0 {
-                let mut merged = 0;
-                let mut splits = 0;
-                for s in scene.stages() {
-                    let c = s.world.cargo_counts();
-                    merged += c.merged;
-                    splits += c.splits;
-                }
+                let (merged, _, splits) = scene.cargo_counts();
                 println!(
                     "  second {}: {:.1} ms a step, merged {merged}, cuts {splits}",
                     (n + 1) / 240,
@@ -74,15 +67,9 @@ fn main() {
             }
         }
         let ms = t.elapsed().as_secs_f64() * 1e3 / f64::from(steps);
-        let end: Vec<DVec3> = scene.stages().into_iter().flat_map(|s| in_chassis(&s.world)).collect();
+        let end = in_chassis(&scene);
         let moved: Vec<f64> = start.iter().zip(&end).map(|(a, b)| (*b - *a).length()).collect();
-        let (mut merged, mut merges, mut splits) = (0, 0, 0);
-        for s in scene.stages() {
-            let c = s.world.cargo_counts();
-            merged += c.merged;
-            merges += c.merges;
-            splits += c.splits;
-        }
+        let (merged, merges, splits) = scene.cargo_counts();
         println!("cargo {cargo}: {ms:.1} ms a step, merged {merged}, merges {merges}, splits {splits}");
         stats(&format!("  moved against the chassis from 1 s to {secs} s"), &moved);
         runs.push(end);

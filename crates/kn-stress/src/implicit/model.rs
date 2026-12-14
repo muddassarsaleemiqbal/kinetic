@@ -23,6 +23,7 @@ pub fn model(export: &Export) -> (Model, Map) {
             angular_velocity: kn_math::DVec3::ZERO,
             shape: b.shape,
             friction: b.friction,
+            group: b.group,
             fixed: b.fixed,
             collides: true,
         })

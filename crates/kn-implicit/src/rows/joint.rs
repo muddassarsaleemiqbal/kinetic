@@ -69,12 +69,12 @@ impl Joint {
         self.frames(bodies).map_or((DVec3::ZERO, DVec3::ZERO), |f| (f.ra, f.rb))
     }
 
-    /// The directions of its anchor rows, world.
-    pub(crate) fn anchor_axes(&self, bodies: &[Body]) -> Vec<DVec3> {
+    /// The directions of its anchor rows, world (stack-allocated: 2 for slider, 3 otherwise).
+    pub(crate) fn anchor_axes(&self, bodies: &[Body]) -> ([DVec3; 3], usize) {
         let fa = bodies.get(self.a).map_or(self.fa, |a| a.q * self.fa);
         match self.kind {
-            Kind::Slider => vec![fa * DVec3::Y, fa * DVec3::Z],
-            _ => vec![DVec3::X, DVec3::Y, DVec3::Z],
+            Kind::Slider => ([fa * DVec3::Y, fa * DVec3::Z, DVec3::ZERO], 2),
+            _ => ([DVec3::X, DVec3::Y, DVec3::Z], 3),
         }
     }
 
@@ -117,16 +117,16 @@ pub(crate) fn joint_rows(j: &Joint, bodies: &[Body], s: &Settings, rows: &mut Ro
     let h = s.step;
     let tau = s.relax * h;
     let mut r = 0;
-    let point_axes: Vec<DVec3> = match j.kind {
-        Kind::Slider => vec![f.fa * DVec3::Y, f.fa * DVec3::Z],
-        _ => vec![DVec3::X, DVec3::Y, DVec3::Z],
+    let (point_axes, n_axes) = match j.kind {
+        Kind::Slider => ([f.fa * DVec3::Y, f.fa * DVec3::Z, DVec3::ZERO], 2),
+        _ => ([DVec3::X, DVec3::Y, DVec3::Z], 3),
     };
     let wa = bodies.get(j.a).map_or(DVec3::ZERO, |b| b.w);
     let wb = bodies.get(j.b).map_or(DVec3::ZERO, |b| b.w);
     let lb = bodies.get(j.b).map_or(DVec3::ZERO, |b| f.pb - b.x);
     let la = bodies.get(j.a).map_or(DVec3::ZERO, |a| f.pa - a.x);
     let swing = wb.cross(wb.cross(lb)) - wa.cross(wa.cross(la));
-    for t in point_axes {
+    for &t in point_axes.iter().take(n_axes) {
         rows.add(r, j.b, t, f.rb.cross(t));
         rows.add(r, j.a, -t, -f.ra.cross(t));
         rows.spook(r, t.dot(f.pb - f.pa), s.compliance, tau, h, bodies);

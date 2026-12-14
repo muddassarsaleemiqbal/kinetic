@@ -14,6 +14,74 @@ fn rate(rows: &Rows, r: usize, vel: &[(DVec3, DVec3)]) -> f64 {
     row.iter().zip(&rows.bodies).take(rows.nb).filter_map(|(j, &i)| vel.get(i).map(|&(v, w)| dot6(j, v, w))).sum()
 }
 
+/// Updates one contact's active-set state; returns `(active_set_changed, matrix_block_changed)`.
+fn update_contact(c: &mut crate::rows::Contact, mu: [f64; 3], pv: DVec3, off_here: bool, h: f64) -> (bool, bool) {
+    let prev_state = c.state;
+    let prev_n = c.impulse[0];
+    let mut changed = false;
+    match c.state {
+        State::Stick => {
+            if mu[0] < 0.0 {
+                c.state = State::Off;
+                c.impulse = [0.0; 3];
+                c.dropped = true;
+                changed = true;
+            } else if !off_here {
+                c.impulse = mu;
+                let t = kn_math::det::hypot(mu[1], mu[2]);
+                if t > c.friction * mu[0] {
+                    c.state = State::Slip;
+                    c.dir = DVec3::new(mu[1], 0.0, mu[2]) / t;
+                    c.slipped = true;
+                    changed = true;
+                }
+            }
+        }
+        State::Slip => {
+            if mu[0] < 0.0 {
+                c.state = State::Off;
+                c.impulse = [0.0; 3];
+                c.dropped = true;
+                changed = true;
+            } else if !off_here {
+                let speed = kn_math::det::hypot(pv.x, pv.z);
+                if speed > 1e-4 || c.slipped {
+                    if speed > 1e-9 {
+                        c.dir = DVec3::new(-pv.x / speed, 0.0, -pv.z / speed);
+                    }
+                    c.impulse = [mu[0], c.dir.x * c.friction * mu[0], c.dir.z * c.friction * mu[0]];
+                } else {
+                    c.state = State::Stick;
+                    c.anchor = DVec3::new(c.point.x, c.anchor.y, c.point.z);
+                    c.impulse = [mu[0], 0.0, 0.0];
+                    changed = true;
+                }
+            } else {
+                let safe_n = c.impulse[0].min(mu[0]).max(0.0);
+                c.impulse = [safe_n, c.dir.x * c.friction * safe_n, c.dir.z * c.friction * safe_n];
+            }
+        }
+        State::Off => {
+            c.impulse = [0.0; 3];
+            let next_gap = c.point.y - c.anchor.y + h * pv.y;
+            if !c.dropped && ((next_gap < 0.0 && pv.y < -1e-4) || next_gap < -5e-4) {
+                let speed = kn_math::det::hypot(pv.x, pv.z);
+                if speed > 0.02 {
+                    c.state = State::Slip;
+                    c.dir = DVec3::new(-pv.x / speed, 0.0, -pv.z / speed);
+                    c.slipped = true;
+                } else {
+                    c.state = State::Stick;
+                    c.anchor = DVec3::new(c.point.x, c.anchor.y, c.point.z);
+                }
+                changed = true;
+            }
+        }
+    }
+    let mat_changed = c.state != prev_state || (c.state == State::Slip && c.impulse[0] != prev_n);
+    (changed, mat_changed)
+}
+
 /// Marks row group `k` to be filled again.
 fn mark(dirty: &mut [bool], k: usize) {
     if let Some(d) = dirty.get_mut(k) {
@@ -24,11 +92,14 @@ fn mark(dirty: &mut [bool], k: usize) {
 impl Solver {
     /// Updates the active set from `x`; whether it changed.
     pub(crate) fn check(&mut self, x: &[f64]) -> bool {
-        let vel: Vec<(DVec3, DVec3)> = (0..self.bodies.len()).map(|i| self.velocity(i, x)).collect();
+        let mut vel = core::mem::take(&mut self.scratch.check_vel);
+        vel.clear();
+        vel.extend((0..self.bodies.len()).map(|i| self.velocity(i, x)));
         self.dirty.fill(false);
         let c = self.check_contacts(&vel);
         let r = self.check_rows(x, &vel);
         let s = self.check_capstan(x, &vel);
+        self.scratch.check_vel = vel;
         c || r || s
     }
 
@@ -36,8 +107,16 @@ impl Solver {
         let s = self.settings;
         let h = s.step;
         let mut changed = false;
-        for c in &mut self.contacts {
-            let Some(b) = self.bodies.get(c.body) else { continue };
+        let mut body_off = core::mem::take(&mut self.scratch.body_off);
+        body_off.clear();
+        body_off.resize(self.bodies.len(), false);
+        let mut solved = core::mem::take(&mut self.scratch.solved_c);
+        solved.clear();
+        for c in &self.contacts {
+            let Some(b) = self.bodies.get(c.body) else {
+                solved.push(([0.0; 3], DVec3::ZERO));
+                continue;
+            };
             let (v, w) = vel.get(c.body).copied().unwrap_or((DVec3::ZERO, DVec3::ZERO));
             let pv = v + w.cross(c.point - b.x);
             let (rows, n) = contact_rows(c, b, &s);
@@ -45,42 +124,28 @@ impl Solver {
             for (m, (j, sigma, rhs)) in mu.iter_mut().zip(rows).take(n) {
                 *m = (rhs - dot6(&j, v, w)) / sigma;
             }
-            match c.state {
-                State::Stick => {
-                    c.impulse = mu;
-                    let t = kn_math::det::hypot(mu[1], mu[2]);
-                    if mu[0] < 0.0 {
-                        c.state = State::Off;
-                        c.impulse = [0.0; 3];
-                        changed = true;
-                    } else if t > c.friction * mu[0] {
-                        c.state = State::Slip;
-                        c.dir = DVec3::new(mu[1], 0.0, mu[2]) / t;
-                        changed = true;
-                    }
-                }
-                State::Slip => {
-                    c.impulse = [mu[0], c.dir.x * c.friction * mu[0], c.dir.z * c.friction * mu[0]];
-                    if mu[0] < 0.0 {
-                        c.state = State::Off;
-                        c.impulse = [0.0; 3];
-                        changed = true;
-                    } else if DVec3::new(pv.x, 0.0, pv.z).dot(c.dir) > 1e-9 {
-                        c.state = State::Stick;
-                        c.anchor = DVec3::new(c.point.x, c.anchor.y, c.point.z);
-                        changed = true;
-                    }
-                }
-                State::Off => {
-                    c.impulse = [0.0; 3];
-                    if c.point.y - c.anchor.y + h * pv.y < 0.0 {
-                        c.state = State::Stick;
-                        c.anchor = DVec3::new(c.point.x, c.anchor.y, c.point.z);
-                        changed = true;
-                    }
-                }
+            if c.state != State::Off
+                && mu[0] < 0.0
+                && let Some(flag) = body_off.get_mut(c.body)
+            {
+                *flag = true;
+            }
+            solved.push((mu, pv));
+        }
+        let mut body_dirty = core::mem::take(&mut self.scratch.body_dirty);
+        body_dirty.clear();
+        body_dirty.resize(self.bodies.len(), false);
+        for (c, &(mu, pv)) in self.contacts.iter_mut().zip(&solved) {
+            let off_here = body_off.get(c.body).copied().unwrap_or(false);
+            let (state_changed, mat_changed) = update_contact(c, mu, pv, off_here, h);
+            changed |= state_changed;
+            if mat_changed && let Some(flag) = body_dirty.get_mut(c.body) {
+                *flag = true;
             }
         }
+        self.scratch.body_dirty = body_dirty;
+        self.scratch.body_off = body_off;
+        self.scratch.solved_c = solved;
         changed
     }
 

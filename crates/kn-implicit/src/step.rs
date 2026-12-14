@@ -23,9 +23,10 @@ fn skew(a: DVec3) -> DMat3 {
 fn gyroscopic(b: &Body, h: f64) -> DVec3 {
     let r = DMat3::from_quat(b.q);
     let w = r.transpose() * b.w;
-    let iw = b.inertia * w;
+    let inertia = b.inertia + b.extra_inertia;
+    let iw = inertia * w;
     let f = w.cross(iw) * h;
-    let j = b.inertia + (skew(w) * b.inertia - skew(iw)) * h;
+    let j = inertia + (skew(w) * inertia - skew(iw)) * h;
     if j.determinant().abs() <= 0.0 {
         return b.w;
     }
@@ -50,13 +51,92 @@ impl Solver {
         let timed = self.stats.assemble + self.stats.factor;
         let h = self.settings.step;
         let g = self.settings.gravity;
-        let free: Vec<(DVec3, DVec3)> = self
-            .bodies
-            .iter()
-            .map(|b| if b.fixed { (DVec3::ZERO, DVec3::ZERO) } else { (b.v + g * h, gyroscopic(b, h)) })
-            .collect();
-        let old = core::mem::take(&mut self.contacts);
-        self.contacts = find_contacts(&self.bodies, &self.surfaces, self.settings.margin, h, &old);
+        let mut free = core::mem::take(&mut self.scratch.free);
+        free.clear();
+        free.extend(self.bodies.iter().map(|b| {
+            if b.fixed || b.asleep || b.merged_into.is_some() {
+                (DVec3::ZERO, DVec3::ZERO)
+            } else {
+                (b.v + g * h, gyroscopic(b, h))
+            }
+        }));
+        let mut old_contacts = core::mem::take(&mut self.scratch.old_contacts);
+        core::mem::swap(&mut self.contacts, &mut old_contacts);
+        find_contacts(
+            &self.bodies,
+            &self.group_of,
+            &self.surfaces,
+            self.settings.margin,
+            h,
+            &old_contacts,
+            &mut self.contacts,
+        );
+        self.scratch.old_contacts = old_contacts;
+        self.pairs.detect(&self.bodies, &self.group_of, &self.surfaces, &self.settings);
+        self.pairs.sync_kkt_warm(&self.bodies, &self.group_of);
+        self.prepare_constraints(h);
+        let mut x = core::mem::take(&mut self.scratch.x);
+        x.clear();
+        x.resize(self.pattern.unknowns, 0.0);
+        if self.pattern.unknowns > 0 {
+            self.run_kkt_passes(&free, &mut x);
+        }
+        let mut vel = core::mem::take(&mut self.scratch.vel);
+        vel.clear();
+        vel.extend((0..self.bodies.len()).map(|i| {
+            if self.group_of.get(i).copied().flatten().is_some() {
+                self.velocity(i, &x)
+            } else {
+                free.get(i).copied().unwrap_or((DVec3::ZERO, DVec3::ZERO))
+            }
+        }));
+        if !self.pairs.contacts.is_empty() {
+            let mut old_kkt = core::mem::take(&mut self.scratch.old_kkt);
+            old_kkt.clear();
+            old_kkt.extend_from_slice(&self.pairs.kkt_impulses);
+            self.pairs.solve(&mut self.bodies, &self.group_of, &mut vel, h);
+            if self.pattern.unknowns > 0 {
+                let mut dx = core::mem::take(&mut self.scratch.dx);
+                dx.clear();
+                dx.resize(self.pattern.unknowns, 0.0);
+                let mut kkt_hit = false;
+                for (i, (&(nf, nt), &(of, ot))) in self.pairs.kkt_impulses.iter().zip(&old_kkt).enumerate() {
+                    let (df, dt) = (nf - of, nt - ot);
+                    if df.length_squared() + dt.length_squared() > 0.0
+                        && let Some(g_idx) = self.group_of.get(i).copied().flatten()
+                        && let Some(&o) = self.pattern.offset.get(g_idx)
+                        && let Some(dst) = dx.get_mut(o..o + 6)
+                    {
+                        dst.copy_from_slice(&[df.x, df.y, df.z, dt.x, dt.y, dt.z]);
+                        kkt_hit = true;
+                    }
+                }
+                if kkt_hit {
+                    self.factor.solve(&self.pattern, &mut dx);
+                    for (xi, dxi) in x.iter_mut().zip(&dx) {
+                        *xi += *dxi;
+                    }
+                    for (i, v) in vel.iter_mut().enumerate() {
+                        if self.group_of.get(i).copied().flatten().is_some() {
+                            *v = self.velocity(i, &x);
+                        }
+                    }
+                }
+                self.scratch.dx = dx;
+            }
+            self.scratch.old_kkt = old_kkt;
+        }
+        self.advance(&x, &vel);
+        self.scratch.free = free;
+        self.scratch.x = x;
+        self.scratch.vel = vel;
+        self.stats.steps += 1;
+        let inner = self.stats.assemble + self.stats.factor - timed;
+        self.stats.rest += (start.elapsed().as_secs_f64() - inner).max(0.0);
+        self.time += h;
+    }
+
+    fn prepare_constraints(&mut self, h: f64) {
         for rope in &mut self.ropes {
             rope.locate(&self.bodies);
             for s in &mut rope.spans {
@@ -71,11 +151,13 @@ impl Solver {
                 _ => 0,
             };
         }
-        let mut x = vec![0.0; self.pattern.unknowns];
+    }
+
+    fn run_kkt_passes(&mut self, free: &[(DVec3, DVec3)], x: &mut [f64]) {
         let passes = self.settings.passes.max(1);
         for pass in 0..passes {
             let t0 = Instant::now();
-            self.assemble(&free, &mut x, pass > 0);
+            self.assemble(free, x, pass > 0);
             let t1 = Instant::now();
             let partial = self.settings.partial;
             match (partial && pass > 0).then(|| self.factor.refactor(&self.pattern)).flatten() {
@@ -86,21 +168,16 @@ impl Solver {
                 None => self.factor.factor(&self.pattern, partial),
             }
             let t2 = Instant::now();
-            self.factor.solve(&self.pattern, &mut x);
+            self.factor.solve(&self.pattern, x);
             self.stats.assemble += (t1 - t0).as_secs_f64();
             self.stats.factor += (t2 - t1).as_secs_f64();
             self.stats.factorisations += 1;
             self.stats.raised += u64::try_from(self.factor.raised).unwrap_or(u64::MAX);
-            let changed = self.check(&x);
+            let changed = self.check(x);
             if !changed || pass + 1 == passes {
                 break;
             }
         }
-        self.advance(&x);
-        self.stats.steps += 1;
-        let inner = self.stats.assemble + self.stats.factor - timed;
-        self.stats.rest += (start.elapsed().as_secs_f64() - inner).max(0.0);
-        self.time += h;
     }
 
     /// Body `i`'s new velocity in `x`.
@@ -111,27 +188,31 @@ impl Solver {
         (DVec3::new(at(0), at(1), at(2)), DVec3::new(at(3), at(4), at(5)))
     }
 
-    /// The move: new velocities, poses, free coordinates and ropes.
-    fn advance(&mut self, x: &[f64]) {
+    /// The move: new velocities, poses, free coordinates, ropes, cargo merging, and sleeping.
+    fn advance(&mut self, x: &[f64], vel: &[(DVec3, DVec3)]) {
         let h = self.settings.step;
-        let before: Vec<(DVec3, DQuat)> = self.bodies.iter().map(|b| (b.x, b.q)).collect();
-        let vel: Vec<(DVec3, DVec3)> = (0..self.bodies.len()).map(|i| self.velocity(i, x)).collect();
+        let g = self.settings.gravity;
+        let has_ropes = !self.ropes.is_empty();
+        let mut before = core::mem::take(&mut self.scratch.before);
+        if has_ropes {
+            before.clear();
+            before.extend(self.bodies.iter().map(|b| (b.x, b.q)));
+        }
         let first = self.pattern.dims.len() - self.rows.len();
         for j in &mut self.joints {
             let moves = [j.a, j.b].iter().any(|&i| self.bodies.get(i).is_some_and(|b| !b.fixed));
             let o = self.pattern.offset.get(first + j.group).copied().unwrap_or(0);
             j.force = if moves {
-                j.anchor_axes(&self.bodies)
-                    .into_iter()
-                    .enumerate()
-                    .map(|(k, t)| t * (-x.get(o + k).copied().unwrap_or(0.0) / h))
-                    .sum()
+                let (axes, na) = j.anchor_axes(&self.bodies);
+                axes.iter().take(na).enumerate().map(|(k, &t)| t * (-x.get(o + k).copied().unwrap_or(0.0) / h)).sum()
             } else {
                 DVec3::ZERO
             };
         }
-        for (b, &(v, w)) in self.bodies.iter_mut().zip(&vel) {
-            if b.fixed {
+        for (b, &(v, w)) in self.bodies.iter_mut().zip(vel) {
+            b.prev_v = b.v;
+            b.prev_w = b.w;
+            if b.fixed || b.asleep || b.merged_into.is_some() {
                 continue;
             }
             b.v = v;
@@ -148,8 +229,17 @@ impl Solver {
                 j.q_hold = j.q;
             }
         }
-        for rope in &mut self.ropes {
-            rope.carry(&before, bodies, h);
+        if has_ropes {
+            for rope in &mut self.ropes {
+                rope.carry(&before, bodies, h);
+            }
         }
+        self.scratch.before = before;
+        self.cargo.sync_poses(&mut self.bodies);
+        if self.settings.cargo {
+            self.cargo.check(&mut self.bodies, g, h);
+            self.cargo.scan(&mut self.bodies, &self.group_of, &self.pairs.contacts, g, h);
+        }
+        self.pairs.update_sleep(&mut self.bodies, &self.group_of, h, self.settings.sleep);
     }
 }

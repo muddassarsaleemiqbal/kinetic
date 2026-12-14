@@ -47,6 +47,10 @@ pub(crate) struct Contact {
     pub impulse: [f64; 3],
     /// The friction's direction while sliding (a unit tangent, the way the impulse acts).
     pub dir: DVec3,
+    /// Set once a contact turns `Off` (pulled) during this tick's active-set loop so redundant neighbors cannot 2-cycle.
+    pub dropped: bool,
+    /// Set once a contact switches `Stick -> Slip` during this tick so it cannot 2-cycle `Stick <-> Slip`.
+    pub slipped: bool,
 }
 
 impl Contact {
@@ -69,12 +73,7 @@ impl Contact {
 /// test that skips work: a piece it passes is searched as before, and one it skips could have made no contact.
 fn out_of_reach(piece: &Piece, body: &Body, surfaces: &[Surface], margin: f64, h: f64) -> bool {
     let at = body.x + body.q * piece.at;
-    let reach = match piece.shape {
-        Shape::Box { half_extents } => half_extents.length(),
-        Shape::Sphere { radius } => radius.value(),
-        Shape::Capsule { half_length, radius } => half_length.value() + radius.value(),
-        Shape::Cylinder { half_length, radius } => kn_math::det::hypot(half_length.value(), radius.value()),
-    };
+    let reach = piece.radius;
     let low = at.y - reach;
     let closing = h * (body.v.length() + body.w.length() * ((at - body.x).length() + reach));
     surfaces.iter().all(|s| {
@@ -84,65 +83,81 @@ fn out_of_reach(piece: &Piece, body: &Body, surfaces: &[Surface], margin: f64, h
     })
 }
 
-/// A shape's lowest features, world: (feature, point, round).
-fn features(p: &Piece, body: &Body) -> Vec<(usize, DVec3, bool)> {
+/// A shape's lowest features, world: (feature, point, round), stack-allocated (at most 8).
+fn features(p: &Piece, body: &Body) -> ([(usize, DVec3, bool); 8], usize) {
+    let mut out = [(0, DVec3::ZERO, false); 8];
     let at = body.x + body.q * p.at;
     let rot = body.q * p.rot;
     match p.shape {
-        Shape::Box { half_extents: e } => (0..8_usize)
-            .map(|i| {
+        Shape::Box { half_extents: e } => {
+            for (i, slot) in out.iter_mut().enumerate() {
                 let s = |bit: usize| if i & bit == 0 { -1.0 } else { 1.0 };
-                (i, at + rot * DVec3::new(s(1) * e.x, s(2) * e.y, s(4) * e.z), false)
-            })
-            .collect(),
-        Shape::Sphere { radius } => vec![(0, at - DVec3::Y * radius.value(), true)],
+                *slot = (i, at + rot * DVec3::new(s(1) * e.x, s(2) * e.y, s(4) * e.z), false);
+            }
+            (out, 8)
+        }
+        Shape::Sphere { radius } => {
+            out[0] = (0, at - DVec3::Y * radius.value(), true);
+            (out, 1)
+        }
         Shape::Capsule { half_length, radius } => {
             let axis = rot * DVec3::X;
-            [-1.0, 1.0]
-                .into_iter()
-                .enumerate()
-                .map(|(i, s)| (i, at + axis * (s * half_length.value()) - DVec3::Y * radius.value(), true))
-                .collect()
+            out[0] = (0, at - axis * half_length.value() - DVec3::Y * radius.value(), true);
+            out[1] = (1, at + axis * half_length.value() - DVec3::Y * radius.value(), true);
+            (out, 2)
         }
         Shape::Cylinder { half_length, radius } => rims(at, rot * DVec3::X, half_length.value(), radius.value()),
     }
 }
 
 /// A cylinder's lowest rim points: one on each end's circle, or four on each when it stands upright.
-fn rims(at: DVec3, axis: DVec3, half: f64, r: f64) -> Vec<(usize, DVec3, bool)> {
+fn rims(at: DVec3, axis: DVec3, half: f64, r: f64) -> ([(usize, DVec3, bool); 8], usize) {
+    let mut out = [(0, DVec3::ZERO, false); 8];
+    let mut n = 0;
     let down = -DVec3::Y + axis * axis.y;
-    let mut out = Vec::new();
     for (e, s) in [-1.0, 1.0].into_iter().enumerate() {
         let c = at + axis * (s * half);
         if down.length() > 1e-3 {
-            out.push((e, c + down.normalize() * r, true));
+            if let Some(slot) = out.get_mut(n) {
+                *slot = (e, c + down.normalize() * r, true);
+                n += 1;
+            }
         } else {
             let u = axis.any_orthonormal_vector();
             let v = axis.cross(u);
             for (k, d) in [u, v, -u, -v].into_iter().enumerate() {
-                out.push((2 + 4 * e + k, c + d * r, false));
+                if let Some(slot) = out.get_mut(n) {
+                    *slot = (2 + 4 * e + k, c + d * r, false);
+                    n += 1;
+                }
             }
         }
     }
-    out
+    (out, n)
 }
 
 /// This tick's contacts: every feature within `margin` of a surface (plus how far it closes this tick), each kept
-/// from `old` by its key with its anchor and state.
+/// from `old` by its key with its anchor and state, written into `out`.
 pub(crate) fn find_contacts(
     bodies: &[Body],
+    group_of: &[Option<usize>],
     surfaces: &[Surface],
     margin: f64,
     h: f64,
     old: &[Contact],
-) -> Vec<Contact> {
-    let mut out = Vec::new();
-    for (bi, body) in bodies.iter().enumerate().filter(|(_, b)| !b.fixed) {
+    out: &mut Vec<Contact>,
+) {
+    out.clear();
+    for (bi, body) in bodies.iter().enumerate() {
+        if body.fixed || group_of.get(bi).copied().flatten().is_none() {
+            continue;
+        }
         for (pi, piece) in body.pieces.iter().enumerate() {
             if out_of_reach(piece, body, surfaces, margin, h) {
                 continue;
             }
-            for (fi, point, round) in features(piece, body) {
+            let (feats, nf) = features(piece, body);
+            for &(fi, point, round) in feats.iter().take(nf) {
                 let closing = -body.point_velocity(point).y * h;
                 for (si, s) in surfaces.iter().enumerate() {
                     let inside =
@@ -169,11 +184,15 @@ pub(crate) fn find_contacts(
                         friction,
                         impulse: [0.0; 3],
                         dir: DVec3::ZERO,
+                        dropped: false,
+                        slipped: false,
                     });
                     c.point = point;
                     c.round = round;
                     c.anchor.y = s.top;
-                    if c.state == State::Off && gap - closing < 0.0 {
+                    c.dropped = false;
+                    c.slipped = false;
+                    if c.state == State::Off && ((gap - closing < 0.0 && closing > 1e-4 * h) || gap < -5e-4) {
                         c.state = State::Stick;
                         c.anchor = DVec3::new(point.x, s.top, point.z);
                     }
@@ -182,5 +201,4 @@ pub(crate) fn find_contacts(
             }
         }
     }
-    out
 }

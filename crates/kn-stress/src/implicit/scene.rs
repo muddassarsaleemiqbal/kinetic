@@ -18,6 +18,7 @@ use crate::hash::Hasher;
 use crate::scene::{Info, Metrics, Scene};
 use crate::scenes::hydraulics::{self, Rig240};
 use crate::scenes::machine::{Machine, coupled_world};
+use crate::scenes::pickups::One as PickupOne;
 use crate::stage::{Split, Stage};
 use crate::{Coupled, time_of};
 
@@ -25,6 +26,7 @@ use crate::{Coupled, time_of};
 enum Driver {
     Crane { machine: Machine, watch: (usize, usize) },
     Hydraulics(Rig240),
+    Pickup(PickupOne),
 }
 
 /// One articulated mechanism stepped by `kn-implicit` with its coupled hydraulic network using P2 linear + secant
@@ -75,6 +77,17 @@ impl ImplicitIsland {
         Some(Self::from_world(&stage.world, coupled, Driver::Hydraulics(rig), counts, shares))
     }
 
+    /// Builds pickup rig `r` of scale `k` on `kn-implicit` (with P4.3 moving-body contacts, P5 cargo merging, and
+    /// exact radial DC harness).
+    #[must_use]
+    pub fn build_pickup(r: u32, k: u32, seed: u64, spacing: f64) -> Option<Self> {
+        let mut stage = Stage::new(coupled_world());
+        let one = PickupOne::add(&mut stage, r, k, seed, spacing)?;
+        let counts = one.rig_counts();
+        let coupled = stage.nets.pop()?;
+        Some(Self::from_world(&stage.world, coupled, Driver::Pickup(one), counts, 1))
+    }
+
     fn from_world(
         world: &kn_physics::World,
         coupled: Coupled<f64>,
@@ -115,10 +128,17 @@ impl ImplicitIsland {
     fn step(&mut self) -> Split {
         let t = time_of(self.steps, self.dt);
         let t_ctl = Instant::now();
-        match &self.driver {
-            Driver::Crane { machine, .. } => machine.control(&mut self.coupled.net, t),
-            Driver::Hydraulics(rig) => rig.drive_net(&mut self.coupled.net, t),
-        }
+        let event = match &mut self.driver {
+            Driver::Crane { machine, .. } => {
+                machine.control(&mut self.coupled.net, t);
+                false
+            }
+            Driver::Hydraulics(rig) => {
+                rig.drive_net(&mut self.coupled.net, t);
+                false
+            }
+            Driver::Pickup(one) => one.drive_net(&mut self.coupled.net, t),
+        };
         let control = t_ctl.elapsed().as_secs_f64() * 1e3;
 
         let t_cpl1 = Instant::now();
@@ -155,7 +175,7 @@ impl ImplicitIsland {
         self.loop_gap = kn_math::det::max(self.loop_gap, gap);
         self.steps += 1;
 
-        Split { physics, networks: net1 + net2, coupling: cpl1 + cpl2 + cpl3, control, event: false }
+        Split { physics, networks: net1 + net2, coupling: cpl1 + cpl2 + cpl3, control, event }
     }
 
     fn status(&self) -> String {
@@ -167,7 +187,7 @@ impl ImplicitIsland {
                 let boom = libm::atan2(along.y, kn_math::det::sqrt(along.x * along.x + along.z * along.z)).to_degrees();
                 format!("hook at {:.3} m, boom at {boom:.2}°", hp.y)
             }
-            Driver::Hydraulics(_) => String::new(),
+            Driver::Hydraulics(_) | Driver::Pickup(_) => String::new(),
         }
     }
 
@@ -215,6 +235,45 @@ impl ImplicitScene {
     #[must_use]
     pub fn new(islands: Vec<FleetIsland>, steps_per_frame: u32) -> Self {
         Self { islands, steps_per_frame }
+    }
+
+    /// Enables or disables P5 cargo merging on every island.
+    pub fn set_cargo(&mut self, enabled: bool) {
+        for isl in &mut self.islands {
+            match isl {
+                FleetIsland::Implicit(imp) => imp.solver.set_cargo(enabled),
+                FleetIsland::Stage(s) => s.stage.world.set_cargo(enabled.then(kn_physics::Cargo::default)),
+            }
+        }
+    }
+
+    /// Total P5 cargo-merging counts `(currently merged, total merges, total splits)` across all islands.
+    #[must_use]
+    pub fn cargo_counts(&self) -> (usize, u64, u64) {
+        let (mut m, mut ms, mut sp) = (0, 0, 0);
+        for isl in &self.islands {
+            match isl {
+                FleetIsland::Implicit(imp) => {
+                    let (a, b, c) = imp.solver.cargo_counts();
+                    m += a;
+                    ms += b;
+                    sp += c;
+                }
+                FleetIsland::Stage(s) => {
+                    let c = s.stage.world.cargo_counts();
+                    m += c.merged;
+                    ms += c.merges;
+                    sp += c.splits;
+                }
+            }
+        }
+        (m, ms, sp)
+    }
+
+    /// Number of islands in this scene.
+    #[must_use]
+    pub fn island_count(&self) -> usize {
+        self.islands.len()
     }
 
     fn run_parallel(&mut self, steps: u32) -> (f64, Split) {
@@ -483,4 +542,10 @@ pub fn single(k: u32, seed: u64) -> ImplicitScene {
         .map(|i| FleetIsland::Implicit(Box::new(i)))
         .collect();
     ImplicitScene::new(islands, 4)
+}
+
+/// Scene B (pickups): `100 k` loaded pickups stepped in parallel on `kn-implicit` + P5 cargo merging.
+#[must_use]
+pub fn pickups(k: u32, seed: u64) -> ImplicitScene {
+    crate::scenes::pickups::scene(k, seed)
 }

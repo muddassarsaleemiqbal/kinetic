@@ -5,8 +5,10 @@ use kn_geom::Shape;
 use kn_math::{DQuat, DVec3};
 
 use crate::body::{Body, Member, merge};
+use crate::cargo::CargoState;
 use crate::kkt::{Factor, Pattern};
 use crate::model::{Kind, Model, Settings};
+use crate::pair::PairState;
 use crate::rope::{Node, Rope, Span};
 use crate::rows::{BODIES, Contact, Joint, Rows, Surface};
 
@@ -49,6 +51,27 @@ pub struct Stats {
     pub rest: f64,
 }
 
+/// Reusable per-step scratch buffers (zero heap allocations in the hot tick loop).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Scratch {
+    pub free: Vec<(DVec3, DVec3)>,
+    pub x: Vec<f64>,
+    pub dx: Vec<f64>,
+    pub vel: Vec<(DVec3, DVec3)>,
+    pub before: Vec<(DVec3, DQuat)>,
+    pub old_contacts: Vec<Contact>,
+    pub old_kkt: Vec<(DVec3, DVec3)>,
+    pub stiffen_k: Vec<(f64, f64)>,
+    /// Pass-0 body diagonal blocks (mass + inertia + stiffen) and momentum RHS, reused across active-set passes.
+    pub base_diag: Vec<[f64; 36]>,
+    pub base_rhs: Vec<[f64; 6]>,
+    /// Per-body flag set by `check_contacts` when a body's folded contact matrix block changed since last pass.
+    pub body_dirty: Vec<bool>,
+    pub check_vel: Vec<(DVec3, DVec3)>,
+    pub body_off: Vec<bool>,
+    pub solved_c: Vec<([f64; 3], DVec3)>,
+}
+
 /// The implicit machine solver.
 #[derive(Clone, Debug)]
 pub struct Solver {
@@ -62,7 +85,9 @@ pub struct Solver {
     pub(crate) ropes: Vec<Rope>,
     pub(crate) surfaces: Vec<Surface>,
     pub(crate) contacts: Vec<Contact>,
-    /// Each body's group in the system (none for a fixed body).
+    pub(crate) pairs: PairState,
+    pub(crate) cargo: CargoState,
+    /// Each body's group in the system (none for a fixed or loose body).
     pub(crate) group_of: Vec<Option<usize>>,
     /// The row groups, each with what it is.
     pub(crate) rows: Vec<(Rows, Owner)>,
@@ -72,6 +97,7 @@ pub struct Solver {
     pub(crate) dirty: Vec<bool>,
     pub(crate) pattern: Pattern,
     pub(crate) factor: Factor,
+    pub(crate) scratch: Scratch,
     pub(crate) stats: Stats,
     pub(crate) time: f64,
 }
@@ -148,6 +174,8 @@ impl Solver {
             })
             .collect();
         let ropes = build_ropes(model, &members, &bodies);
+        let jointed_pairs: Vec<(usize, usize)> = joints.iter().map(|j| (j.a, j.b)).collect();
+        let pairs = PairState::new(&bodies, &jointed_pairs);
         let surfaces = find_surfaces(&bodies);
         let mut solver = Self {
             settings,
@@ -159,12 +187,15 @@ impl Solver {
             ropes,
             surfaces,
             contacts: Vec::new(),
+            pairs,
+            cargo: CargoState::default(),
             group_of: Vec::new(),
             rows: Vec::new(),
             drives: Vec::new(),
             dirty: Vec::new(),
             pattern: Pattern::default(),
             factor: Factor::new(&Pattern::default(), Vec::new()),
+            scratch: Scratch::default(),
             stats: Stats::default(),
             time: 0.0,
         };
@@ -172,14 +203,33 @@ impl Solver {
         solver
     }
 
-    /// The system's groups (moving bodies, then row groups) and the factor's pattern.
+    /// The system's groups (moving articulated bodies, then row groups) and the factor's pattern.
     fn lay_out(&mut self) {
+        let mut connected = vec![false; self.bodies.len()];
+        for j in &self.joints {
+            if let Some(c) = connected.get_mut(j.a) {
+                *c = true;
+            }
+            if let Some(c) = connected.get_mut(j.b) {
+                *c = true;
+            }
+        }
+        for rope in &self.ropes {
+            for n in &rope.nodes {
+                if let Some(c) = connected.get_mut(n.body) {
+                    *c = true;
+                }
+            }
+        }
         let mut dims = Vec::new();
+        let keep_loose = !self.pairs.active;
         self.group_of = self
             .bodies
             .iter()
-            .map(|b| {
-                (!b.fixed).then(|| {
+            .enumerate()
+            .map(|(i, b)| {
+                let in_kkt = !b.fixed && (keep_loose || connected.get(i).copied().unwrap_or(false));
+                in_kkt.then(|| {
                     dims.push(6);
                     dims.len() - 1
                 })
@@ -343,6 +393,26 @@ impl Solver {
     #[must_use]
     pub fn size(&self) -> (usize, usize) {
         (self.pattern.unknowns, self.pattern.slots)
+    }
+
+    /// Dynamic P5 cargo-merging counts: `(currently merged, total merges, total splits)`.
+    #[must_use]
+    pub fn cargo_counts(&self) -> (usize, u64, u64) {
+        (self.cargo.merged.len(), self.cargo.merges, self.cargo.splits)
+    }
+
+    /// Enables or disables dynamic P5 cargo merging (turning it off splits all currently merged cargo).
+    pub fn set_cargo(&mut self, enabled: bool) {
+        self.settings.cargo = enabled;
+        if !enabled {
+            self.cargo.clear(&mut self.bodies);
+        }
+    }
+
+    /// Whether model body `body` is currently asleep.
+    #[must_use]
+    pub fn is_asleep(&self, body: usize) -> bool {
+        self.members.get(body).and_then(|m| self.bodies.get(m.group)).is_some_and(|b| b.asleep)
     }
 }
 

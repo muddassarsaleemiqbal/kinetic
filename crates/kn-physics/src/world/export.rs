@@ -23,6 +23,8 @@ pub struct BodyExport {
     pub shape: Shape,
     /// Its material's friction.
     pub friction: f64,
+    /// Its collision group (0 for none; bodies in the same non-zero group do not collide).
+    pub group: u32,
     /// Whether it is static.
     pub fixed: bool,
 }
@@ -139,6 +141,7 @@ impl World {
                 pose,
                 shape: Shape::Box { half_extents: DVec3::splat(0.01) },
                 friction: 0.0,
+                group: 0,
                 fixed: true,
             };
         };
@@ -154,6 +157,7 @@ impl World {
             }
             Place::Static(_) | Place::Removed => (0.0, DVec3::ZERO, true),
         };
-        BodyExport { mass, inertia, pose, shape: b.shape, friction: b.material.friction, fixed }
+        let group = self.groups.get(i).copied().unwrap_or(0);
+        BodyExport { mass, inertia, pose, shape: b.shape, friction: b.material.friction, group, fixed }
     }
 }

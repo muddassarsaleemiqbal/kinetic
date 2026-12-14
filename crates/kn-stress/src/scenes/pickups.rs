@@ -15,12 +15,11 @@ use kn_units::{
     Amps, Coulombs, Henries, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Ohms, VoltSecondsPerRadian,
 };
 
-use crate::archipelago::{Island, IslandScene, Movable};
 use crate::composite::Part;
+use crate::implicit::scene::{FleetIsland, ImplicitIsland, ImplicitScene};
 use crate::rig::{Rig, along, capsule, cuboid, cylinder};
 use crate::rng::Rng;
 use crate::scenes::harness::circuit;
-use crate::scenes::machine::coupled_world;
 use crate::scenes::parts::cable;
 use crate::{Coupled, Stage};
 
@@ -102,22 +101,27 @@ fn harness(rng: &mut Rng, wheels: &[kn_physics::JointId]) -> (Coupled<f64>, Vec<
     (c, switches, drive)
 }
 
-/// One rig's controls for the step at `t`: its drive closed while the rigs drive, and one circuit toggled, picked from
-/// `rng`; whether its network's topology changed.
-fn control_rig(rig: &Pickup, stage: &mut Stage, rng: &mut Rng, t: f64) -> bool {
+/// One rig's controls for the step at `t`, directly on its network `net`.
+fn control_net(rig: &Pickup, net: &mut Network<f64>, rng: &mut Rng, t: f64) -> bool {
     let driving = t >= 1.0 && libm::fmod(t, 5.0) < 4.0;
-    let Some(c) = stage.nets.get_mut(rig.net) else { return false };
     let mut changed = false;
-    if let Some(d) = c.net.get_mut(rig.drive) {
+    if let Some(d) = net.get_mut(rig.drive) {
         changed |= d.closed != driving;
         d.closed = driving;
     }
     let pick = rng.below(rig.switches.len().max(1));
-    if let Some(s) = rig.switches.get(pick).and_then(|&s| c.net.get_mut(s)) {
+    if let Some(s) = rig.switches.get(pick).and_then(|&s| net.get_mut(s)) {
         s.closed = !s.closed;
         changed = true;
     }
     changed
+}
+
+/// One rig's controls for the step at `t`: its drive closed while the rigs drive, and one circuit toggled, picked from
+/// `rng`; whether its network's topology changed.
+fn control_rig(rig: &Pickup, stage: &mut Stage, rng: &mut Rng, t: f64) -> bool {
+    let Some(c) = stage.nets.get_mut(rig.net) else { return false };
+    control_net(rig, &mut c.net, rng, t)
 }
 
 /// Rigs at scale `k`.
@@ -134,18 +138,17 @@ fn origin(r: u32, n: u32, spacing: f64) -> DVec3 {
     DVec3::new(f64::from(r % side) * spacing, 0.0, f64::from(r / side) * spacing)
 }
 
-/// Scene B (pickups) at scale `k`: each rig stepped as its own whole-frame island.
+/// Scene B (pickups) at scale `k`: each rig stepped as its own whole-frame parallel `kn-implicit` island (with
+/// dynamic moving-body contacts, P5 cargo merging, and exact radial DC harness).
 #[must_use]
-pub fn scene(k: u32, seed: u64) -> IslandScene {
-    let islands: Vec<Island> = (0..rigs(k))
+pub fn scene(k: u32, seed: u64) -> ImplicitScene {
+    let islands: Vec<FleetIsland> = (0..rigs(k))
         .filter_map(|r| {
-            let mut stage = Stage::new(coupled_world());
-            let one = One::add(&mut stage, r, k, seed, SPACING)?;
-            let part: Box<dyn Movable> = Box::new(one);
-            Some(Island::new(stage, vec![part]))
+            let imp = ImplicitIsland::build_pickup(r, k, seed, SPACING)?;
+            Some(FleetIsland::Implicit(Box::new(imp)))
         })
         .collect();
-    IslandScene::new(islands, 4)
+    ImplicitScene::new(islands, 4)
 }
 
 /// One rig as a part of its own, drawing its harness and its switching from a random source of its own (seeded from
@@ -169,6 +172,15 @@ impl One {
         stage.nets.push(c);
         let bodies = stage.world.bodies().count() - before;
         Some(Self { rig: Pickup { net: stage.nets.len() - 1, switches, drive }, rng, counts: (bodies, joints, 0, 0) })
+    }
+    /// Drives this rig's switches directly on `net` at time `t` (s).
+    pub(crate) fn drive_net(&mut self, net: &mut Network<f64>, t: f64) -> bool {
+        control_net(&self.rig, net, &mut self.rng, t)
+    }
+
+    /// Its body, joint, loop and coupling counts.
+    pub(crate) const fn rig_counts(&self) -> (usize, usize, usize, usize) {
+        self.counts
     }
 }
 

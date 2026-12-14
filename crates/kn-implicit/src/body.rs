@@ -5,13 +5,25 @@ use kn_math::{DMat3, DQuat, DVec3, UnionFind};
 
 use crate::model::{BodyDesc, Kind, Model};
 
-/// One of a body's shapes, for contacts: the shape, its pose in the body's frame and its friction.
+/// One of a body's shapes, for contacts: the shape, its pose in the body's frame, bounding radius, friction and group.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Piece {
     pub shape: Shape,
     pub at: DVec3,
     pub rot: DQuat,
+    pub radius: f64,
     pub friction: f64,
+    pub group: u32,
+}
+
+/// Bounding sphere radius of `shape` around its own centre, m.
+pub(crate) fn shape_radius(shape: Shape) -> f64 {
+    match shape {
+        Shape::Box { half_extents } => half_extents.length(),
+        Shape::Sphere { radius } => radius.value(),
+        Shape::Capsule { half_length, radius } => half_length.value() + radius.value(),
+        Shape::Cylinder { half_length, radius } => kn_math::det::hypot(half_length.value(), radius.value()),
+    }
 }
 
 /// A rigid body.
@@ -24,15 +36,57 @@ pub(crate) struct Body {
     pub q: DQuat,
     pub v: DVec3,
     pub w: DVec3,
+    /// Velocity at the start of the last completed tick (for exact carrier acceleration in cargo load checks).
+    pub prev_v: DVec3,
+    pub prev_w: DVec3,
     pub fixed: bool,
+    pub group: u32,
     pub pieces: Vec<Piece>,
+    /// Precomputed bounding sphere radius about `x` covering every piece, m.
+    pub bound_radius: f64,
+    /// Tight local-frame AABB centre and half-extents covering every piece, m.
+    pub local_center: DVec3,
+    pub local_half: DVec3,
+    /// Sleeping state for loose bodies.
+    pub asleep: bool,
+    pub still: f64,
+    /// If merged as P5 cargo onto a carrier body, that carrier's body index.
+    pub merged_into: Option<usize>,
+    /// Merged P5 cargo mass, first moment `Σ m r` (body frame), and parallel-axis inertia about `x` (body frame).
+    pub extra_mass: f64,
+    pub extra_moment: DVec3,
+    pub extra_inertia: DMat3,
 }
 
 impl Body {
-    /// Its central inertia in world axes.
+    /// Total mass including any merged cargo.
+    pub(crate) fn total_mass(&self) -> f64 {
+        self.mass + self.extra_mass
+    }
+
+    /// Its inertia (base + merged cargo) about `x` in world axes.
     pub(crate) fn world_inertia(&self) -> DMat3 {
         let r = DMat3::from_quat(self.q);
-        r * self.inertia * r.transpose()
+        r * (self.inertia + self.extra_inertia) * r.transpose()
+    }
+
+    /// First moment of merged cargo `Σ m r` in world axes.
+    pub(crate) fn world_extra_moment(&self) -> DVec3 {
+        self.q * self.extra_moment
+    }
+
+    /// Inverse world inertia (for loose-body pair contacts).
+    pub(crate) fn world_inv_inertia(&self) -> DMat3 {
+        if self.fixed {
+            return DMat3::ZERO;
+        }
+        let iw = self.world_inertia();
+        if iw.determinant().abs() > 0.0 { iw.inverse() } else { DMat3::ZERO }
+    }
+
+    /// Furthest distance from `x` to any corner/point of its shapes, m.
+    pub(crate) const fn reach(&self) -> f64 {
+        self.bound_radius
     }
 
     /// The velocity of the point at world position `p` moving with it.
@@ -120,13 +174,71 @@ fn combine(descs: &[(usize, &BodyDesc)]) -> Body {
     let inv_inertia = if inertia.determinant().abs() > 0.0 { inertia.inverse() } else { DMat3::ZERO };
     let v = if mass > 0.0 { momentum / mass } else { DVec3::ZERO };
     let w = inv_inertia * angular;
-    let pieces = descs
+    let pieces: Vec<Piece> = descs
         .iter()
         .filter(|(_, d)| d.collides)
-        .map(|(_, d)| Piece { shape: d.shape, at: d.position - x, rot: d.rotation, friction: d.friction })
+        .map(|(_, d)| Piece {
+            shape: d.shape,
+            at: d.position - x,
+            rot: d.rotation,
+            radius: shape_radius(d.shape),
+            friction: d.friction,
+            group: d.group,
+        })
         .collect();
+    let bound_radius = pieces.iter().fold(0.0_f64, |r, p| kn_math::det::max(r, p.at.length() + p.radius));
+    let (local_center, local_half) = local_aabb(&pieces);
+    let group = descs.iter().map(|(_, d)| d.group).find(|&g| g != 0).unwrap_or(0);
     let (v, w) = if fixed { (DVec3::ZERO, DVec3::ZERO) } else { (v, w) };
-    Body { mass, inertia, x, q: DQuat::IDENTITY, v, w, fixed, pieces }
+    Body {
+        mass,
+        inertia,
+        x,
+        q: DQuat::IDENTITY,
+        v,
+        w,
+        prev_v: v,
+        prev_w: w,
+        fixed,
+        group,
+        pieces,
+        bound_radius,
+        local_center,
+        local_half,
+        asleep: false,
+        still: 0.0,
+        merged_into: None,
+        extra_mass: 0.0,
+        extra_moment: DVec3::ZERO,
+        extra_inertia: DMat3::ZERO,
+    }
+}
+
+/// Tight local-frame AABB `(center, half_extents)` enclosing `pieces`.
+fn local_aabb(pieces: &[Piece]) -> (DVec3, DVec3) {
+    if pieces.is_empty() {
+        return (DVec3::ZERO, DVec3::ZERO);
+    }
+    let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+    for p in pieces {
+        let r = DMat3::from_quat(p.rot);
+        let h = match p.shape {
+            Shape::Box { half_extents } => half_extents,
+            Shape::Sphere { radius } => DVec3::splat(radius.value()),
+            Shape::Capsule { half_length, radius } => {
+                DVec3::new(half_length.value() + radius.value(), radius.value(), radius.value())
+            }
+            Shape::Cylinder { half_length, radius } => DVec3::new(half_length.value(), radius.value(), radius.value()),
+        };
+        let ext = DVec3::new(
+            r.x_axis.x.abs() * h.x + r.y_axis.x.abs() * h.y + r.z_axis.x.abs() * h.z,
+            r.x_axis.y.abs() * h.x + r.y_axis.y.abs() * h.y + r.z_axis.y.abs() * h.z,
+            r.x_axis.z.abs() * h.x + r.y_axis.z.abs() * h.y + r.z_axis.z.abs() * h.z,
+        );
+        lo = lo.min(p.at - ext);
+        hi = hi.max(p.at + ext);
+    }
+    ((lo + hi) * 0.5, (hi - lo) * 0.5)
 }
 
 /// `a bᵀ`.
