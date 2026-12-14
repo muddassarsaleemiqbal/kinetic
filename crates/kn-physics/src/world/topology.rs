@@ -91,7 +91,7 @@ impl World {
             None if matches!(desc.kind, JointKind::Slider { .. }) => return Err(JointError::LoopKindUnsupported),
             None => JointPlace::Loop,
         };
-        self.joints.push(JointEntry {
+        let entry = JointEntry {
             desc,
             parent,
             child,
@@ -104,7 +104,8 @@ impl World {
             persist: false,
             drive: 0.0,
             drive_damping: 0.0,
-        });
+        };
+        super::grow::push(&mut self.joints, entry);
         let pair = (parent.min(child), parent.max(child));
         if let Err(at) = self.jointed.binary_search(&pair) {
             self.jointed.insert(at, pair);
@@ -332,7 +333,7 @@ impl World {
         t.links = keep;
         let mut fresh = Tree { links: out, root_w: w, root_v: v, ..Tree::default() };
         fresh.root_sv = Sv::new(w, v);
-        self.trees.push(fresh);
+        super::grow::push(&mut self.trees, fresh);
         let new = self.trees.len() - 1;
         // The cut part slept, or not, as its tree did when the last step was solved: a part cut from a sleeping tree
         // and read as never having slept kept the impulses solved against it as a wall (`step.rs`, `forget_walls`;

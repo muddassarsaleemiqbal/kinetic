@@ -18,6 +18,7 @@ mod composite;
 mod detect;
 mod edit;
 mod export;
+mod grow;
 mod islands;
 mod loops;
 mod now;

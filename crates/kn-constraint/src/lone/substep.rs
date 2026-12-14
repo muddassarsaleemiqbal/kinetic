@@ -110,19 +110,16 @@ impl Scene<'_> {
             return;
         }
         let trees = &self.trees;
-        // The arrays are kept from step to step, and filled in one pass.
-        let n = lone.trees.len();
-        lone.mass.truncate(n);
-        lone.mass.resize_with(n, BodyMass::default);
-        lone.state.truncate(n);
-        lone.state.resize_with(n, BodyState::default);
-        lone.mass.par_iter_mut().zip(&mut lone.state).zip(&lone.trees).with_min_len(BODY_CHUNK).for_each(
-            |((m, s), &t)| {
+        // The arrays are kept from step to step and written in one pass on the thread pool, each body once (filled
+        // with defaults first, one thread wrote a 10,000-box pile's first arrays alone before the pool wrote them).
+        lone.trees
+            .par_iter()
+            .with_min_len(BODY_CHUNK)
+            .map(|&t| {
                 let t = trees.get(t);
-                *m = t.map_or_else(BodyMass::still, BodyMass::of);
-                *s = t.map_or_else(BodyState::default, BodyState::of);
-            },
-        );
+                (t.map_or_else(BodyMass::still, BodyMass::of), t.map_or_else(BodyState::default, BodyState::of))
+            })
+            .unzip_into_vecs(&mut lone.mass, &mut lone.state);
     }
 
     /// Integrates the lone bodies' free motion over the substep, and gives the shared bodies' trees what the

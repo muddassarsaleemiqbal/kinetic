@@ -120,15 +120,16 @@ impl Scene<'_> {
         lone.shared.clear();
         // Trees touched by a loop joint stay with the general solver even if fixed to the world.
         let looped_tree = self.looped_trees();
-        // Each tree's kind, read on the thread pool (each a look into a tree, scattered in memory), then numbered
-        // in order.
+        // Each tree's kind, and whether the packed solver moves it whole (`rigid`, its kept impulses cleared), found
+        // on the thread pool (each a look into a tree, scattered in memory: one after another, a 10,000-box pile's
+        // first step spent 1 ms here), then numbered in order.
         let kinds: Vec<Kind> = self
             .trees
-            .par_iter()
+            .par_iter_mut()
             .enumerate()
             .with_min_len(PAIR_CHUNK)
             .map(|(ti, t)| {
-                if t.asleep || t.links.is_empty() {
+                let kind = if t.asleep || t.links.is_empty() {
                     Kind::Idle
                 } else if t.is_packable() {
                     Kind::Lone
@@ -136,11 +137,7 @@ impl Scene<'_> {
                     Kind::Idle
                 } else {
                     Kind::General
-                }
-            })
-            .collect();
-        for (ti, kind) in kinds.into_iter().enumerate() {
-            if let Some(t) = self.trees.get_mut(ti) {
+                };
                 let composite = t.links.first().is_some_and(|l| !l.riders.is_empty());
                 let fixed_still = matches!(kind, Kind::Idle) && !t.asleep && t.is_fixed_world();
                 t.rigid = (matches!(kind, Kind::Lone) && composite) || fixed_still;
@@ -152,7 +149,10 @@ impl Scene<'_> {
                         }
                     }
                 }
-            }
+                kind
+            })
+            .collect();
+        for (ti, kind) in kinds.into_iter().enumerate() {
             match kind {
                 Kind::Idle => {}
                 Kind::Lone => {

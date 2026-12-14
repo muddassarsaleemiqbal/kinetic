@@ -171,17 +171,18 @@ impl World {
                 let mp = desc.mass.unwrap_or_else(|| crate::MassProperties::of(&desc.shape, &desc.material));
                 let inertia = DVec3::new(mp.inertia[0].value(), mp.inertia[1].value(), mp.inertia[2].value());
                 let tree = Tree::single(id, desc.pose, mp.mass.value(), inertia, desc.angular_velocity, desc.velocity);
-                self.trees.push(tree);
+                super::grow::push(&mut self.trees, tree);
                 Place::Link { tree: self.trees.len() - 1, link: 0 }
             }
         };
-        self.bodies.push(BodyEntry {
+        let entry = BodyEntry {
             shape: desc.shape,
             material: desc.material,
             collider: kn_geom::collider(&desc.shape),
             place,
             rider: None,
-        });
+        };
+        super::grow::push(&mut self.bodies, entry);
         Ok(BodyId(id))
     }
 
