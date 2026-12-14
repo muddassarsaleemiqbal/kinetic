@@ -17,8 +17,11 @@ use super::split::{Late, Share};
 pub(crate) struct Factor {
     /// Every slot's block of the assembled matrix.
     pub a: Vec<Block>,
-    /// The matrix the factor was last made from (kept only while saving).
-    last: Vec<Block>,
+    /// Whether the last factorisation kept what a partial re-factorisation needs.
+    saved: bool,
+    /// The blocks assembly is about to write since the last factorisation, each as it was: the only blocks that can
+    /// have changed.
+    touched: Vec<(usize, Block)>,
     /// Every slot's block of the factor: `L`'s for a column slot, the diagonal's Cholesky for a diagonal slot.
     vals: Vec<Block>,
     /// The factorisation's working matrix: the assembled one, less the updates as they come, so that after it every
@@ -46,8 +49,6 @@ struct Part<'a> {
     pre: &'a mut [Block],
     vals: &'a mut [Block],
     lifted: &'a mut [bool],
-    /// Where to keep the matrix the part is made from, or empty.
-    last: &'a mut [Block],
 }
 
 impl Factor {
@@ -55,7 +56,8 @@ impl Factor {
     pub(crate) fn new(p: &Pattern, sign: Vec<f64>) -> Self {
         Self {
             a: vec![[0.0; 36]; p.slots],
-            last: Vec::new(),
+            saved: false,
+            touched: Vec::new(),
             vals: vec![[0.0; 36]; p.slots],
             pre: vec![[0.0; 36]; p.slots],
             cross: vec![[0.0; 36]; p.cross],
@@ -71,14 +73,12 @@ impl Factor {
     /// column is scaled out of it into `L`, so no block is copied on the way.
     pub(crate) fn factor(&mut self, p: &Pattern, save: bool) {
         if p.shares.is_empty() {
-            if save {
-                self.last.clone_from(&self.a);
-            }
             self.right_looking(p);
         } else {
-            self.last.resize(if save { p.slots } else { 0 }, [0.0; 36]);
             self.split(p);
         }
+        self.saved = save;
+        self.touched.clear();
         self.raised = self.lifted.iter().filter(|&&r| r).count();
     }
 
@@ -115,7 +115,6 @@ impl Factor {
         let mut parts = Vec::with_capacity(p.shares.len());
         let (mut pre, mut vals, mut lifted) = (&mut self.pre[..], &mut self.vals[..], &mut self.lifted[..]);
         let mut cross = &mut self.cross[..];
-        let mut last = &mut self.last[..];
         let (mut base, mut cross_base) = (0, 0);
         for share in &p.shares {
             let len = share.end - base;
@@ -123,14 +122,10 @@ impl Factor {
             let (hv, tv) = vals.split_at_mut(len);
             let (hl, tl) = lifted.split_at_mut(len);
             let (hc, tc) = cross.split_at_mut(share.cross_end - cross_base);
-            let (hs, ts) = last.split_at_mut(if last.is_empty() { 0 } else { len });
-            parts.push((share, Part { base, pre: hp, vals: hv, lifted: hl, last: hs }, hc));
-            (pre, vals, lifted, cross, last, base, cross_base) = (tp, tv, tl, tc, ts, share.end, share.cross_end);
+            parts.push((share, Part { base, pre: hp, vals: hv, lifted: hl }, hc));
+            (pre, vals, lifted, cross, base, cross_base) = (tp, tv, tl, tc, share.end, share.cross_end);
         }
         pre.copy_from_slice(&a[base..]);
-        if !last.is_empty() {
-            last.copy_from_slice(&a[base..]);
-        }
         let mut first = None;
         rayon::scope(|scope| {
             let mut rest = parts.into_iter();
@@ -142,8 +137,7 @@ impl Factor {
                 share_work(p, a, sign, share, part, out);
             }
         });
-        let mut whole =
-            Part { base: 0, pre: &mut self.pre, vals: &mut self.vals, lifted: &mut self.lifted, last: &mut [] };
+        let mut whole = Part { base: 0, pre: &mut self.pre, vals: &mut self.vals, lifted: &mut self.lifted };
         for step in &p.late {
             match *step {
                 Late::Scale(k) => scale(p, sign, &mut whole, k),
@@ -190,20 +184,30 @@ impl Factor {
         }
     }
 
+    /// Notes that assembly is about to write slot `slot`'s block, keeping it as it is (once a slot between
+    /// factorisations); only noted blocks are looked at for changes. Nothing while nothing is saved.
+    pub(crate) fn touch(&mut self, slot: usize) {
+        if self.saved
+            && let Some(&b) = self.a.get(slot)
+        {
+            self.touched.push((slot, b));
+        }
+    }
+
     /// Re-factorises after the assembled matrix changed since the last saving `factor` or this, redoing only the
-    /// columns on the changed blocks' paths to the root; the number redone, or `None` when nothing was saved. A
+    /// columns on the changed blocks' paths to the root (every block that can have changed was noted by `touch`);
+    /// the number redone, or `None` when nothing was saved. A
     /// redone column's blocks are made again from the matrix and every update into them, in a full factorisation's
     /// order and from the same numbers, so the result is a full factorisation's bit for bit.
     pub(crate) fn refactor(&mut self, p: &Pattern) -> Option<usize> {
-        if self.pre.len() != p.slots || self.last.len() != p.slots {
+        if !self.saved {
             return None;
         }
         self.mark.fill(false);
-        for (slot, (new, old)) in self.a.iter().zip(&mut self.last).enumerate() {
-            if new == old {
+        for &(slot, old) in &self.touched {
+            if self.a[slot] == old {
                 continue;
             }
-            *old = *new;
             let mut k = p.owner[slot];
             while k != usize::MAX && !self.mark[k] {
                 self.mark[k] = true;
@@ -211,14 +215,14 @@ impl Factor {
             }
         }
         let mut redone = 0;
-        let mut whole =
-            Part { base: 0, pre: &mut self.pre, vals: &mut self.vals, lifted: &mut self.lifted, last: &mut [] };
+        let mut whole = Part { base: 0, pre: &mut self.pre, vals: &mut self.vals, lifted: &mut self.lifted };
         for k in 0..p.order.len() {
             if self.mark[k] {
                 redo(p, &self.a, &self.sign, &mut whole, k);
                 redone += 1;
             }
         }
+        self.touched.clear();
         self.raised = self.lifted.iter().filter(|&&r| r).count();
         Some(redone)
     }
@@ -242,9 +246,6 @@ fn gather(p: &Pattern, a: &[Block], part: &mut Part<'_>, slot: usize) {
 fn share_work(p: &Pattern, a: &[Block], sign: &[f64], share: &Share, part: &mut Part<'_>, out: &mut [Block]) {
     let b = part.base;
     part.pre.copy_from_slice(&a[b..share.end]);
-    if !part.last.is_empty() {
-        part.last.copy_from_slice(&a[b..share.end]);
-    }
     let mut next = 0;
     for &k in &share.columns {
         scale(p, sign, part, k);

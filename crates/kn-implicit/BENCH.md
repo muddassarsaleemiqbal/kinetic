@@ -375,3 +375,21 @@ written outright, and fill-in stays zero): about 2 %, bit for bit.
 
 Found on the way: the networks take 0.41 ms a step in a pool of one and 0.44–0.47 ms in the pool of four, so their
 parallel split costs more than it saves at scene A's size.
+
+## No copy of the whole matrix: assembly notes what it may change, 1.05–1.09×, bit for bit
+
+A saving factorisation copied the whole assembled matrix (1,552 blocks, 447 kB) so that the next pass could find
+which blocks changed by comparing all of them. Only a pass's assembly writes the matrix, and a pass after the first
+writes only the moving bodies' blocks and the row groups its check marked. So assembly now notes each block it is about
+to write, with its value, before writing it (`Factor::touch`), and the partial re-factorisation compares only those.
+The same blocks are found changed, so the same columns are redone (15.8 a pass on average, as before) and the result
+is the same bit for bit.
+
+Scene A, 2,400 steps, 4 passes, alternated three times in one run:
+
+| | before | after |
+|---|---|---|
+| physics, 1 thread, ms a step | 0.629, 0.628, 0.619 | 0.567, 0.584, (third run cut short) |
+| physics, pool of 4, ms a step | 0.586, 0.601, 0.607 | 0.570, 0.566 |
+| factor and solve, 1 thread, ms a step | 0.320, 0.319, 0.315 | 0.264, 0.271 |
+| final state hash | 9c011155f52862ee | 9c011155f52862ee |

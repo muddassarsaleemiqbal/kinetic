@@ -286,6 +286,7 @@ fn kkt_solve_matches() {
     let mut changes = [(2, 7, 0.25), (nb + 3, 0, -1e-6), (0, 0, 5.0)].into_iter();
     for _ in 0..2 {
         for (g, at, by) in changes.by_ref().take(2) {
+            f.touch(p.diag[g]);
             f.a[p.diag[g]][at] += by;
         }
         let redone = f.refactor(&p);

@@ -62,6 +62,9 @@ impl Solver {
         x.fill(0.0);
         for (i, b) in bodies.iter().enumerate() {
             let Some(g) = group_of[i] else { continue };
+            if again {
+                factor.touch(pattern.diag[g]);
+            }
             let blk = &mut factor.a[pattern.diag[g]];
             *blk = [0.0; 36];
             let iw = b.world_inertia();
@@ -82,6 +85,12 @@ impl Solver {
         let mut e = 0;
         for (k, (group, owner)) in rows.iter_mut().enumerate() {
             let refill = !again || dirty[k];
+            if again && refill {
+                factor.touch(pattern.diag[first + k]);
+                for &(at, _) in &pattern.edge[e..e + group_edges(group, group_of)] {
+                    factor.touch(at);
+                }
+            }
             if refill {
                 group.clear();
                 drives[k] = fill(group, *owner, joints, couplings, ropes, bodies, &s);
@@ -120,6 +129,11 @@ impl Solver {
             }
         }
     }
+}
+
+/// How many of the factor's edges a row group has: one for each of its bodies that moves.
+fn group_edges(group: &Rows, group_of: &[Option<usize>]) -> usize {
+    group.bodies.iter().take(group.nb).filter(|&&b| group_of.get(b).copied().flatten().is_some()).count()
 }
 
 /// Each contact's active rows folded into its body's block and right side, and a sliding one's friction as momentum.
