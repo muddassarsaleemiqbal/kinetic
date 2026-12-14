@@ -359,7 +359,7 @@ fn a_contact_on_any_rider_of_a_spinning_composite_splits_the_steps() {
 /// on the impulses' change against their size, as the pass once had, stopped there with the two loads 8 % apart.
 #[test]
 fn an_unsettled_contact_is_counted() {
-    let run = |sweeps: usize| {
+    let run = |sweeps: usize, rolling: bool| {
         let mut w = World::new(Settings { contact_sweeps: sweeps, ..Settings::default() });
         ground(&mut w);
         let (r, half) = (0.3, 0.1);
@@ -367,7 +367,9 @@ fn an_unsettled_contact_is_counted() {
         let turn = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
         let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::new(DVec3::new(0.0, r - 1e-4, 0.0), turn));
         desc.velocity = DVec3::X * 30.0;
-        desc.angular_velocity = DVec3::Z * (-30.0 / r);
+        if rolling {
+            desc.angular_velocity = DVec3::Z * (-30.0 / r);
+        }
         w.add_body(&desc).unwrap();
         w.step();
         let loads: Vec<f64> = w.contacts.points().iter().map(|c| c.lambda_n).collect();
@@ -376,10 +378,14 @@ fn an_unsettled_contact_is_counted() {
         }
         (w.unsettled(), loads)
     };
-    let (capped, _) = run(1);
-    let (settled, loads) = run(Settings::default().contact_sweeps);
-    assert!(capped > 0, "one sweep a pass, and nothing was counted");
-    assert_eq!(settled, 0, "{settled} unsettled at the default cap");
+    // The coupled 6×6 patch solver settles a pure-rolling sticking wheel to machine precision in 1 sweep; a sliding
+    // wheel falls back to the iterative sweep and must be counted as unsettled when capped at 1 sweep.
+    let (capped, _) = run(1, false);
+    let (sliding_settled, _) = run(Settings::default().contact_sweeps, false);
+    let (settled, loads) = run(Settings::default().contact_sweeps, true);
+    assert!(capped > 0, "one sweep a pass on a sliding wheel, and nothing was counted");
+    assert_eq!(sliding_settled, 0, "{sliding_settled} unsettled sliding at the default cap");
+    assert_eq!(settled, 0, "{settled} unsettled rolling at the default cap");
     let (lo, hi) = loads.iter().fold((f64::INFINITY, 0.0_f64), |(lo, hi), &l| (lo.min(l), hi.max(l)));
     assert!(loads.len() == 2 && hi - lo < 1e-2 * hi, "tread loads {loads:?}");
 }

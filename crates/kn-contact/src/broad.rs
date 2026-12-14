@@ -59,8 +59,9 @@ impl Bounds {
         (self.max - self.min).max_element() > BIG * CELL
     }
 
-    /// Each cell this box covers, by its hash, with the body's index.
-    fn cells(&self, out: &mut Vec<(u64, u32)>, body: u32) {
+    /// Calls `f` with the hash of each cell this box covers (no heap allocation).
+    #[inline(always)]
+    fn for_each_cell(&self, mut f: impl FnMut(u64)) {
         let (lo, hi) = (self.min.map(cell), self.max.map(cell));
         let mut x = lo.x;
         while x <= hi.x {
@@ -68,13 +69,18 @@ impl Bounds {
             while y <= hi.y {
                 let mut z = lo.z;
                 while z <= hi.z {
-                    out.push((hash(x, y, z), body));
+                    f(hash(x, y, z));
                     z += 1.0;
                 }
                 y += 1.0;
             }
             x += 1.0;
         }
+    }
+
+    /// Each cell this box covers, by its hash, with the body's index.
+    fn cells(&self, out: &mut Vec<(u64, u32)>, body: u32) {
+        self.for_each_cell(|key| out.push((key, body)));
     }
 }
 
@@ -134,30 +140,39 @@ impl Broad {
     }
 
     /// Every body whose enlarged box overlaps body `a`'s, as pairs (lower first), once each, appended to `out`:
-    /// a body `b` that `also` says moved too is left for whichever of the two is lower to find.
+    /// a moved small body finds overlaps with big bodies in parallel, while a moved big body only tests unmoved small
+    /// bodies and higher-index moved big bodies so step 0 distributes ground queries across all worker threads.
     fn query(&self, a: usize, also: impl Fn(usize) -> bool, out: &mut Vec<(usize, usize)>) {
         let Some(fa) = self.fat_of(a) else { return };
         let from = out.len();
-        let mut push = |b: usize| {
-            if b != a && !(also(b) && b < a) && self.fat_of(b).is_some_and(|fb| fb.overlaps(fa)) {
-                out.push((a.min(b), a.max(b)));
-            }
-        };
         if fa.big() {
-            (0..self.fat.len()).for_each(&mut push);
-        } else {
-            self.big.iter().for_each(|&b| push(b));
-            let mut own = Vec::new();
-            if let Ok(body) = u32::try_from(a) {
-                fa.cells(&mut own, body);
-            }
-            for (key, _) in own {
-                for &(_, b) in self.in_cell(key) {
-                    if let Ok(b) = usize::try_from(b) {
-                        push(b);
-                    }
+            for (b, fb) in self.fat.iter().enumerate() {
+                if b == a {
+                    continue;
+                }
+                let Some(fb) = fb.as_ref() else { continue };
+                let skip = if fb.big() { also(b) && b < a } else { also(b) };
+                if !skip && fb.overlaps(fa) {
+                    out.push((a.min(b), a.max(b)));
                 }
             }
+        } else {
+            for &b in &self.big {
+                if b != a && self.fat_of(b).is_some_and(|fb| fb.overlaps(fa)) {
+                    out.push((a.min(b), a.max(b)));
+                }
+            }
+            fa.for_each_cell(|key| {
+                for &(_, b) in self.in_cell(key) {
+                    if let Ok(b) = usize::try_from(b)
+                        && b != a
+                        && !(also(b) && b < a)
+                        && self.fat_of(b).is_some_and(|fb| fb.overlaps(fa))
+                    {
+                        out.push((a.min(b), a.max(b)));
+                    }
+                }
+            });
         }
         // A body met in several cells is found once.
         if let Some(found) = out.get_mut(from..) {
@@ -209,14 +224,18 @@ impl Broad {
                 .collect()
         });
         added.par_sort_unstable();
-        let kept: Vec<(u64, u32)> = self
-            .cells
-            .par_iter()
-            .with_min_len(CHUNK * 4)
-            .copied()
-            .filter(|&(_, b)| usize::try_from(b).map_or(true, |b| !is_moved(b)))
-            .collect();
-        self.cells = merge(&kept, &added);
+        if self.cells.is_empty() {
+            self.cells = added;
+        } else {
+            let kept: Vec<(u64, u32)> = self
+                .cells
+                .par_iter()
+                .with_min_len(CHUNK * 4)
+                .copied()
+                .filter(|&(_, b)| usize::try_from(b).map_or(true, |b| !is_moved(b)))
+                .collect();
+            self.cells = if kept.is_empty() { added } else { merge(&kept, &added) };
+        }
         self.reindex();
         self.big.retain(|&b| !is_moved(b));
         self.big.extend(moved.iter().filter(|m| m.1.is_some_and(|f| f.big())).map(|m| m.0));
@@ -234,14 +253,18 @@ impl Broad {
                 .collect()
         });
         found.par_sort_unstable();
-        let kept: Vec<(usize, usize)> = self
-            .pairs
-            .par_iter()
-            .with_min_len(CHUNK * 4)
-            .copied()
-            .filter(|&(a, b)| !is_moved(a) && !is_moved(b))
-            .collect();
-        self.pairs = merge(&kept, &found);
+        if self.pairs.is_empty() {
+            self.pairs = found;
+        } else {
+            let kept: Vec<(usize, usize)> = self
+                .pairs
+                .par_iter()
+                .with_min_len(CHUNK * 4)
+                .copied()
+                .filter(|&(a, b)| !is_moved(a) && !is_moved(b))
+                .collect();
+            self.pairs = if kept.is_empty() { found } else { merge(&kept, &found) };
+        }
     }
 }
 

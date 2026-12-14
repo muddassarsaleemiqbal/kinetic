@@ -31,9 +31,11 @@ const FLAT: f64 = 1e-9;
 pub(super) struct Coarse<const N: usize> {
     /// Each point's column entries `C_i = (1, δ_i · p₁, δ_i · p₂)` (zero for a point not present, and for a mode
     /// left out).
-    c: [[Wide; 3]; N],
+    pub(super) c: [[Wide; 3]; N],
     /// The normal rows' diagonal `k_ii`.
     kd: [Wide; N],
+    /// The symmetric 3 × 3 coarse operator `Cᵀ (m_s K + i_s D) C` (inactive modes set to identity), row-major.
+    pub(super) gk: [[Wide; 3]; 3],
     /// The inverse of `Cᵀ (m_s K + i_s D) C` (its modes left out made the identity), row-major.
     g: [[Wide; 3]; 3],
     /// The inverse of `Cᵀ C` (its modes left out made the identity): the points' least-squares fit by the modes.
@@ -44,7 +46,9 @@ pub(super) struct Coarse<const N: usize> {
     ms: Wide,
     ims: Wide,
     /// Lanes whose coarse step is taken: a present, moving patch.
-    on: Mask,
+    pub(super) on: Mask,
+    /// Which of the two tilt modes are active.
+    pub(super) keep: [Mask; 2],
 }
 
 /// The normal rows' block `K = J M⁻¹ Jᵀ` (row-major, the first `used`), for the summed inverse masses `ims`: it does
@@ -79,7 +83,7 @@ impl<const N: usize> Coarse<N> {
     /// the summed inverse masses `ims`, and the pass's mass and impulse scales (`m_s`, `i_s`; one mode a
     /// lane, see [`Coarse::step`]).
     #[inline(always)]
-    pub(super) fn new(
+    pub(super) fn new<const NEED_FIT: bool>(
         (points, k): (&[Point; N], &[[Wide; N]; N]),
         has: &[Mask; N],
         used: usize,
@@ -87,7 +91,7 @@ impl<const N: usize> Coarse<N> {
     ) -> Self {
         let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
         let flag = |m: Mask| Wide::select(m, one, zero);
-        let live = |q: &Point, on: Mask| on.and(q.mass[0].ne(zero));
+        let live = |q: &Point, on: Mask| on.and(q.mass.ne(zero));
         let (mut count, mut c1, mut c2) = (zero, zero, zero);
         for (q, &on) in points.iter().zip(has).take(used) {
             let f = flag(live(q, on));
@@ -167,12 +171,16 @@ impl<const N: usize> Coarse<N> {
         fill(&mut gk, 2, keep2);
         let (g, positive) = inverse(&gk);
         let on = count.gt(zero).and(positive);
-        // `Cᵀ C`: the columns are centred, so the push's is apart from the tilts'.
-        let mut cc = [[count, zero, zero], [zero, s11, s12], [zero, s12, s22]];
-        fill(&mut cc, 1, keep1);
-        fill(&mut cc, 2, keep2);
-        let (fit, _) = inverse(&cc);
-        Self { c, kd, g, fit, k, ms, ims, on }
+        // `Cᵀ C`: the columns are centred, so the push's is apart from the tilts' (only needed by `warp` in relax).
+        let fit = if NEED_FIT {
+            let mut cc = [[count, zero, zero], [zero, s11, s12], [zero, s12, s22]];
+            fill(&mut cc, 1, keep1);
+            fill(&mut cc, 2, keep2);
+            inverse(&cc).0
+        } else {
+            [[zero; 3]; 3]
+        };
+        Self { c, kd, gk, g, fit, k, ms, ims, on, keep: [keep1, keep2] }
     }
 
     /// The warp step, in the relaxing pass: along the directions of the normal rows' loads that the patch's modes cannot
@@ -273,7 +281,7 @@ impl<const N: usize> Coarse<N> {
             .zip(normals.iter().zip(residual.iter_mut().zip(&mut lambda)))
             .take(used)
         {
-            let live = on.and(q.mass[0].ne(Wide::ZERO));
+            let live = on.and(q.mass.ne(Wide::ZERO));
             let (bias_v, mass_scale, _) = speculative(s, h, bias, soft);
             *ri = mass_scale * (e.row_velocity(r) + q.drift[0] * fold + bias_v);
             *li = q.lambda[0];

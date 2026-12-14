@@ -101,16 +101,18 @@ impl World {
         // this one: a sleeper wakes only when an awake body touches it, and every input from outside (a force, a
         // drive, a teleport) wakes its tree or counts as an edit. A settled pile of 10,000 boxes paid 0.65 ms a step
         // for its wake scans, a contact search, an empty solve and its write-back.
-        let unchanged = self.planned.as_ref().is_some_and(|(_, e)| *e == self.edits);
+        let unchanged = self.planned.as_ref().is_some_and(|(_, e, _)| *e == self.edits);
         if unchanged && !self.trees.par_iter().with_min_len(TREE_CHUNK).any(|t| !t.asleep && !t.links.is_empty()) {
             self.steps += 1;
             return false;
         }
         // Contacts are found every `detect_steps` steps, with a speculative margin for that many steps' motion
-        // (`detect.rs`), and sooner if the world was edited or a body left the bounds that margin gave it: until then
-        // every pair that could touch has its points, whose separations each substep reads from the poses.
+        // (`detect.rs`), and sooner if the world was structurally edited or a body left the bounds that margin gave it:
+        // until then every pair that could touch has its points, whose separations each substep reads from the poses.
+        // Pure mass changes (`set_mass`) move no poses or bounds and keep the existing contact set.
         let span = self.settings.detect_steps.max(1);
-        let edited = self.planned.as_ref().is_none_or(|(_, e)| *e != self.edits);
+        let structure = self.structure();
+        let edited = self.planned.as_ref().is_none_or(|(_, _, s)| *s != structure);
         // A packed body that left its bounds was seen as the last step wrote it back (`lone_finish`); the general
         // trees' bodies are looked at here; and while anything sleeps, every body is read for the wake's checks. A
         // packed solver made afresh (a clone's) has no list of the general trees yet, so every body is read (round 13
@@ -155,7 +157,7 @@ impl World {
         let asleep: Vec<bool> = self.trees.iter().map(|t| t.asleep).collect();
         let replan = detect
             || !self.lone.planned
-            || self.planned.as_ref().is_none_or(|(was, e)| *was != asleep || *e != self.edits);
+            || self.planned.as_ref().is_none_or(|(was, _, s)| *was != asleep || *s != structure);
         phase("plan", || {
             if replan {
                 phase("plan.lone", || self.scene().plan_lone());
@@ -163,7 +165,9 @@ impl World {
             phase("plan.gather", || self.scene().lone_gather());
         });
         if replan {
-            self.planned = Some((asleep, self.edits));
+            self.planned = Some((asleep, self.edits, structure));
+        } else if let Some((_, e, _)) = &mut self.planned {
+            *e = self.edits;
         }
         phase("loops", || {
             phase("loops.clear", || self.scene().clear_rigid_loops());

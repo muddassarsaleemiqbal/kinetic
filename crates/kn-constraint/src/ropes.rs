@@ -22,8 +22,10 @@ impl Scene<'_> {
     pub(crate) fn advance_ropes(&mut self) {
         let (bodies, statics, trees) = (self.bodies, self.statics, &*self.trees);
         let pose = |b: usize| crate::pose_of(bodies, statics, trees, b);
-        for rope in self.ropes.iter_mut() {
-            rope.advance(pose);
+        for &ri in &self.lone.general_ropes {
+            if let Some(rope) = self.ropes.get_mut(ri) {
+                rope.advance(pose);
+            }
         }
     }
 

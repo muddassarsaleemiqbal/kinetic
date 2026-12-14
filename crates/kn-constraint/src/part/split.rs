@@ -109,7 +109,7 @@ impl Scene<'_> {
             }
         }
         out.extend((0..self.couplings.len()).map(Member::Coupling));
-        out.extend((0..self.ropes.len()).map(Member::Rope));
+        out.extend(self.lone.general_ropes.iter().copied().map(Member::Rope));
         out.extend(self.lone.general.iter().map(|&pi| Member::Pair(pi)));
         out
     }

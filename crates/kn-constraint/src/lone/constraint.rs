@@ -196,20 +196,38 @@ impl Scene<'_> {
                 }
             }
         }
-        // A rope's rows too.
-        for body in self.ropes.iter().flat_map(|r| r.nodes.iter().map(|n| n.body)) {
-            if let Role::Lone(i) = self.role(body, &lone)
-                && let Ok(i) = usize::try_from(i)
-            {
-                lone.shared.push(i);
-            }
-        }
+        self.plan_ropes(&mut lone);
         lone.shared.sort_unstable();
         lone.shared.dedup();
         kn_body::profile::phase("plan.colour", || lone.colour(&heads, self.contacts.point_count()));
         lone.heads = heads;
         lone.planned = true;
         *self.lone = lone;
+    }
+
+    /// Splits ropes between simple 2-body point-to-point lone/still ropes (packed) and general-solver ropes.
+    fn plan_ropes(&self, lone: &mut Lone) {
+        lone.ropes.clear();
+        lone.general_ropes.clear();
+        for (ri, r) in self.ropes.iter().enumerate() {
+            let role_of = |body: usize| match self.role(body, lone) {
+                Role::Lone(i) => Some((i, Pose::IDENTITY)),
+                Role::Still(p) => Some((STILL, p)),
+                Role::General => None,
+            };
+            if let Some(packed) = super::ropes::LoneRope::try_pack(ri, r, role_of) {
+                lone.ropes.push(packed);
+            } else {
+                lone.general_ropes.push(ri);
+                for body in r.nodes.iter().map(|n| n.body) {
+                    if let Role::Lone(i) = self.role(body, lone)
+                        && let Ok(i) = usize::try_from(i)
+                    {
+                        lone.shared.push(i);
+                    }
+                }
+            }
+        }
     }
 
     /// The packed constraints in pair order, written on the thread pool, each chunk of pairs into its own run.
@@ -336,8 +354,13 @@ impl Lone {
         }
         self.overflow = counts.last().copied().unwrap_or(0) > 0;
         // The bundles are kept from step to step and only their heads written here: their points are all set by
-        // `prepare`, and building them afresh wrote some 17 MB a step for a 10,000-box pile.
-        self.bundles.resize(lanes.len(), Bundle::EMPTY);
+        // `prepare`, and building them afresh wrote some 17 MB a step for a 10,000-box pile. On large growth, fill
+        // in parallel so first-touch page faults spread across all cores.
+        if lanes.len() > self.bundles.len() + 256 {
+            self.bundles = (0..lanes.len()).into_par_iter().map(|_| Bundle::EMPTY).collect();
+        } else {
+            self.bundles.resize(lanes.len(), Bundle::EMPTY);
+        }
         self.lanes.resize(lanes.len(), Lanes::default());
         // Each contact point's bundle, lane and place in it, for keeping the impulses.
         self.slots.clear();

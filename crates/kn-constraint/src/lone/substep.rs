@@ -56,6 +56,10 @@ pub struct Lone {
     pub(crate) shared: Vec<usize>,
     /// The awake trees the general solver integrates (every awake tree that is not packed).
     pub general_trees: Vec<usize>,
+    /// Simple 2-body point-to-point ropes solved inside the packed solver.
+    pub(crate) ropes: Vec<super::ropes::LoneRope>,
+    /// Ropes left to the general solver (multi-span, drums/sheaves, or touching general trees).
+    pub(crate) general_ropes: Vec<usize>,
     /// Each packed body's first and last constraint in solving order (`bundle × LANES + lane`, or [`STILL`]), and
     /// the packed bodies in none, as last laid out.
     pub(crate) first: Vec<u32>,
@@ -176,6 +180,7 @@ impl Scene<'_> {
             mass: &lone.mass,
             lanes: &lone.lanes,
             points: self.contacts.points(),
+            ropes: self.ropes,
             first: &lone.first,
             last: &lone.last,
             loose: &lone.loose,
@@ -184,7 +189,7 @@ impl Scene<'_> {
             sweeps: self.settings.contact_sweeps,
             unsettled: &unsettled,
         };
-        Blocks::new(&mut lone.bundles, &lone.colours, lone.overflow).run(stages, &cx);
+        Blocks::new(&mut lone.bundles, &lone.colours, lone.overflow, &mut lone.ropes).run(stages, &cx);
         *self.unsettled += unsettled.into_inner();
     }
 
@@ -195,53 +200,79 @@ impl Scene<'_> {
     /// The constraints' rows for the step (on its `first` substep) or their anchors for the substep, then the warm
     /// start.
     pub(crate) fn lone_begin(&mut self, first: bool) {
-        let stages: Vec<Stage> = self.colours().map(|colour| Stage::Warm { colour, first, free: false }).collect();
+        let mut stages: Vec<Stage> = Vec::with_capacity(self.lone.colours.len() + 1);
+        if !self.lone.ropes.is_empty() {
+            stages.push(Stage::RopeWarm { first });
+        }
+        stages.extend(self.colours().map(|colour| Stage::Warm { colour, first, free: false }));
         self.lone_run(&stages);
     }
 
     /// The biased passes, then the bodies' positions.
     pub(crate) fn lone_push(&mut self) {
-        let stages: Vec<Stage> = (0..PUSHES)
-            .flat_map(|_| self.colours().map(|colour| Stage::Solve { colour, bias: true, place: false }))
-            .chain([Stage::Integrate])
-            .collect();
+        let has_ropes = !self.lone.ropes.is_empty();
+        let mut stages: Vec<Stage> = Vec::new();
+        for _ in 0..PUSHES {
+            if has_ropes {
+                stages.push(Stage::RopeSolve);
+            }
+            stages.extend(self.colours().map(|colour| Stage::Solve { colour, bias: true, place: false }));
+        }
+        stages.push(Stage::Integrate);
         self.lone_run(&stages);
     }
 
     /// The relaxing pass.
     pub(crate) fn lone_settle(&mut self) {
-        let stages: Vec<Stage> =
-            self.colours().map(|colour| Stage::Solve { colour, bias: false, place: false }).collect();
+        let mut stages: Vec<Stage> = Vec::with_capacity(self.lone.colours.len() + 1);
+        if !self.lone.ropes.is_empty() {
+            stages.push(Stage::RopeSolve);
+        }
+        stages.extend(self.colours().map(|colour| Stage::Solve { colour, bias: false, place: false }));
         self.lone_run(&stages);
     }
 
-    /// Whether the packed solver has the step to itself: no awake tree for the general solver, no pair left to it
-    /// and no body shared with it. Then the general solver has no row in any substep (a loop joint or coupling is
-    /// always within or between trees the general solver takes), and every substep's stages run in one broadcast.
+    /// Whether the packed solver has the step to itself: no awake tree for the general solver, no pair left to it,
+    /// no body shared with it, and no general ropes. Then the general solver has no row in any substep (a loop joint
+    /// or coupling is always within or between trees the general solver takes), and every substep's stages run in one
+    /// broadcast.
     pub fn lone_alone(&self) -> bool {
-        self.lone.general_trees.is_empty() && self.lone.general.is_empty() && self.lone.shared.is_empty()
+        self.lone.general_trees.is_empty()
+            && self.lone.general.is_empty()
+            && self.lone.shared.is_empty()
+            && self.lone.general_ropes.is_empty()
     }
 
     /// Every substep of a step the packed solver has to itself ([`Scene::lone_alone`]), in one broadcast on the
     /// thread pool: each substep's free motion, rows and warm start, biased passes, positions and relaxing pass.
-    /// A broadcast costs some 30 µs to start and join; a step of four substeps made twenty. Each body takes its free
-    /// motion in the warm start of its first constraint and its position after its last in the last biased pass,
-    /// as nothing touches it in between, so a substep has no stage for either but one for the bodies in no
-    /// constraint (when there are any): two waits for every thread fewer a substep, with the same results.
     pub fn lone_steps(&mut self, substeps: usize) {
         let colours = self.colours();
         let loose = !self.lone.loose.is_empty();
+        let has_ropes = !self.lone.ropes.is_empty();
         let mut stages = Vec::new();
         for k in 0..substeps {
-            if loose {
-                stages.push(Stage::Loose);
+            if has_ropes {
+                stages.push(Stage::Free);
+                stages.push(Stage::RopeWarm { first: k == 0 });
+                stages.extend(colours.clone().map(|colour| Stage::Warm { colour, first: k == 0, free: false }));
+                for _ in 0..PUSHES {
+                    stages.push(Stage::RopeSolve);
+                    stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: true, place: false }));
+                }
+                stages.push(Stage::Integrate);
+                stages.push(Stage::RopeSolve);
+                stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: false, place: false }));
+            } else {
+                if loose {
+                    stages.push(Stage::Loose);
+                }
+                stages.extend(colours.clone().map(|colour| Stage::Warm { colour, first: k == 0, free: true }));
+                for pass in 0..PUSHES {
+                    let place = pass + 1 == PUSHES;
+                    stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: true, place }));
+                }
+                stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: false, place: false }));
             }
-            stages.extend(colours.clone().map(|colour| Stage::Warm { colour, first: k == 0, free: true }));
-            for pass in 0..PUSHES {
-                let place = pass + 1 == PUSHES;
-                stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: true, place }));
-            }
-            stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: false, place: false }));
         }
         self.lone_run(&stages);
     }
@@ -333,48 +364,82 @@ impl Scene<'_> {
         if !lone.mass.iter().any(|m| m.composite) {
             return Vec::new();
         }
-        let mut out = Vec::new();
-        for (c, cold) in lone.bundles.iter().zip(&lone.lanes) {
-            let (n, [t1, t2]) = (c.n.lanes(), c.t.map(|t| t.lanes()));
-            for (lane, ((&a, &b), &[body_a, body_b])) in c.a.iter().zip(&c.b).zip(&cold.bodies).enumerate() {
-                let count = c.count.get(lane).and_then(|&k| usize::try_from(k).ok()).unwrap_or(0).min(MAX_POINTS);
-                let world = |v: DVec3| {
-                    let (n, t1, t2) = (n.get(lane), t1.get(lane), t2.get(lane));
-                    n.zip(t1).zip(t2).map_or(DVec3::ZERO, |((n, t1), t2)| *n * v.x + *t1 * v.y + *t2 * v.z)
-                };
-                for (packed, body, sign, b_side) in [(a, body_a, -1.0, false), (b, body_b, 1.0, true)] {
-                    let Some(m) =
-                        usize::try_from(packed).ok().filter(|_| packed != STILL).and_then(|i| lone.mass.get(i))
-                    else {
-                        continue;
+        let bodies = self.bodies;
+        let mut out: Vec<(usize, usize, usize, usize, Sv)> = lone
+            .bundles
+            .par_iter()
+            .zip(lone.lanes.par_iter())
+            .enumerate()
+            .with_min_len(64)
+            .flat_map_iter(|(bi, (c, cold))| {
+                let mut local = Vec::new();
+                let (n, [t1, t2]) = (c.n.lanes(), c.t.map(|t| t.lanes()));
+                for (lane, ((&a, &b), &[body_a, body_b])) in c.a.iter().zip(&c.b).zip(&cold.bodies).enumerate() {
+                    let count = c.count.get(lane).and_then(|&k| usize::try_from(k).ok()).unwrap_or(0).min(MAX_POINTS);
+                    let world = |v: DVec3| {
+                        let (n, t1, t2) = (n.get(lane), t1.get(lane), t2.get(lane));
+                        n.zip(t1).zip(t2).map_or(DVec3::ZERO, |((n, t1), t2)| *n * v.x + *t1 * v.y + *t2 * v.z)
                     };
-                    let (Some(tree), Some(rider)) = (
-                        usize::try_from(packed).ok().and_then(|i| lone.trees.get(i)).copied(),
-                        usize::try_from(body).ok().and_then(|i| self.bodies.get(i)).and_then(|e| e.rider),
-                    ) else {
-                        continue;
-                    };
-                    if !m.composite {
-                        continue;
+                    for (side_i, (packed, body, sign, b_side)) in
+                        [(a, body_a, -1.0, false), (b, body_b, 1.0, true)].into_iter().enumerate()
+                    {
+                        let Some(m) =
+                            usize::try_from(packed).ok().filter(|_| packed != STILL).and_then(|i| lone.mass.get(i))
+                        else {
+                            continue;
+                        };
+                        let (Some(tree), Some(rider)) = (
+                            usize::try_from(packed).ok().and_then(|i| lone.trees.get(i)).copied(),
+                            usize::try_from(body).ok().and_then(|i| bodies.get(i)).and_then(|e| e.rider),
+                        ) else {
+                            continue;
+                        };
+                        if !m.composite {
+                            continue;
+                        }
+                        let mut total = Sv::ZERO;
+                        for q in c.points.iter().take(count) {
+                            let [l0, l1, l2] = q.lambda.map(|w| w.lane(lane));
+                            let j = world(DVec3::new(l0, l1, l2)) * sign;
+                            let arm =
+                                if b_side { q.rb } else { q.ra }.lanes().get(lane).copied().map_or(DVec3::ZERO, world);
+                            total += Sv::new(arm.cross(j), j);
+                        }
+                        local.push((tree, rider.index, bi, lane * 2 + side_i, total));
                     }
-                    let mut total = Sv::ZERO;
-                    for q in c.points.iter().take(count) {
-                        let [l0, l1, l2] = q.lambda.map(|w| w.lane(lane));
-                        let j = world(DVec3::new(l0, l1, l2)) * sign;
-                        let arm =
-                            if b_side { q.rb } else { q.ra }.lanes().get(lane).copied().map_or(DVec3::ZERO, world);
-                        total += Sv::new(arm.cross(j), j);
-                    }
-                    out.push((tree, rider.index, total));
                 }
+                local
+            })
+            .collect();
+        // Also record packed ropes' last-substep impulses on composite riders.
+        let rope_base = lone.bundles.len();
+        for (ri, r) in lone.ropes.iter().enumerate() {
+            for (side_i, (packed, body, b_side)) in
+                [(r.a, r.bodies[0], false), (r.b, r.bodies[1], true)].into_iter().enumerate()
+            {
+                let Some(m) = usize::try_from(packed).ok().filter(|_| packed != STILL).and_then(|i| lone.mass.get(i))
+                else {
+                    continue;
+                };
+                if !m.composite {
+                    continue;
+                }
+                let (Some(tree), Some(rider)) = (
+                    usize::try_from(packed).ok().and_then(|i| lone.trees.get(i)).copied(),
+                    usize::try_from(body).ok().and_then(|i| bodies.get(i)).and_then(|e| e.rider),
+                ) else {
+                    continue;
+                };
+                out.push((tree, rider.index, rope_base + ri, side_i, r.spatial_impulse(b_side)));
             }
         }
-        out.sort_by_key(|&(tree, rider, _)| (tree, rider));
-        out
+        out.par_sort_unstable_by_key(|&(tree, rider, bi, slot, _)| (tree, rider, bi, slot));
+        out.into_iter().map(|(tree, rider, _, _, total)| (tree, rider, total)).collect()
     }
 
-    /// Keeps the constraints' impulses with the contact points for the next step, each point reading its own.
+    /// Keeps the constraints' impulses with the contact points and packed ropes for the next step.
     pub fn lone_store(&mut self) {
+        let h = self.substep();
         let lone = &self.lone;
         let slots = &lone.slots;
         self.contacts.points_mut().par_iter_mut().zip(slots.par_iter()).with_min_len(BODY_CHUNK).for_each(
@@ -387,5 +452,12 @@ impl Scene<'_> {
                 }
             },
         );
+        for r in &lone.ropes {
+            if let Some(seg) = self.ropes.get_mut(r.rope_idx).and_then(|rope| rope.segments.first_mut()) {
+                seg.lambda = r.lambda;
+                seg.lambda_step = h;
+                seg.span = r.span;
+            }
+        }
     }
 }

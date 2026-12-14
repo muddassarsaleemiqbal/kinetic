@@ -25,7 +25,7 @@ fn a_sticking_patch_with_no_slip_is_left_alone() {
         assert!((v + w.cross(r)).length() < 1e-15, "the fixture's point at {r} slips");
     }
     let mut e = Ends { u: WVec::new([v; LANES]), wa: WVec::ZERO, wb: WVec::new([w; LANES]), ims: Wide::splat(1.0) };
-    let rows = point_rows(&e, &points, &inv_inertia, 2);
+    let mut rows = Some(point_rows(&e, &points, &inv_inertia, 2));
     let on = Mask::from_flags([true; LANES]);
     let has: [Mask; MAX_POINTS] = core::array::from_fn(|i| if i < 2 { on } else { Mask::default() });
     let energy = |e: &Ends| {
@@ -33,7 +33,7 @@ fn a_sticking_patch_with_no_slip_is_left_alone() {
         0.5 * v.length_squared() + 0.5 * w.length_squared()
     };
     let before = energy(&e);
-    friction(&mut e, (&mut points, &rows), &has, anchors.len(), Wide::splat(0.6), Wide::ZERO, &inv_inertia);
+    friction(&mut e, (&mut points, &mut rows), &has, anchors.len(), Wide::splat(0.6), Wide::ZERO, &inv_inertia);
     let pushed: Vec<[f64; 2]> =
         points.iter().take(anchors.len()).map(|q| [q.lambda[1].lane(0), q.lambda[2].lane(0)]).collect();
     let after = energy(&e);
@@ -58,10 +58,10 @@ fn a_sticking_patch_keeps_old_friction_it_cannot_spread() {
     }
     let inv_inertia = [WSym::ZERO, WSym::new([DMat3::IDENTITY; LANES])];
     let mut e = Ends { u: WVec::ZERO, wa: WVec::ZERO, wb: WVec::ZERO, ims: Wide::splat(1.0) };
-    let rows = point_rows(&e, &points, &inv_inertia, 2);
+    let mut rows = Some(point_rows(&e, &points, &inv_inertia, 2));
     let on = Mask::from_flags([true; LANES]);
     let has: [Mask; MAX_POINTS] = core::array::from_fn(|i| if i < 2 { on } else { Mask::default() });
-    friction(&mut e, (&mut points, &rows), &has, anchors.len(), Wide::splat(0.6), Wide::ZERO, &inv_inertia);
+    friction(&mut e, (&mut points, &mut rows), &has, anchors.len(), Wide::splat(0.6), Wide::ZERO, &inv_inertia);
     let (v, w) = (e.u.lanes()[0], e.wb.lanes()[0]);
     let energy = 0.5 * v.length_squared() + 0.5 * w.length_squared();
     assert!(energy < 1e-24, "the body left at v = {v}, w = {w}, {energy} J");

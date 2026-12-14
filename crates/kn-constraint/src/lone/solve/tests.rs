@@ -35,7 +35,7 @@ fn the_relaxing_pass_reaches_a_two_point_lanes_answer() {
         q.s0 = Wide::splat(gap);
         // `1 / (m⁻¹ + |r × e|²)` for each row's axis `e` (unit inertia).
         let k = |e: DVec3| 1.0 / (1.0 + r.cross(e).length_squared());
-        q.mass = [Wide::splat(k(DVec3::X)), Wide::splat(k(DVec3::Y)), Wide::splat(k(DVec3::Z))];
+        q.mass = Wide::splat(k(DVec3::X));
     }
     let body = BodyState::default();
     body.v.set(DVec3::new(u0, 0.0, 0.0));
@@ -82,7 +82,7 @@ fn a_lane_reported_settled_has_every_row_settled() {
         q.ra = q.rb;
         q.s0 = Wide::splat(gap);
         let k = |e: DVec3| 1.0 / (1.0 + r.cross(e).length_squared());
-        q.mass = [Wide::splat(k(DVec3::X)), Wide::splat(k(DVec3::Y)), Wide::splat(k(DVec3::Z))];
+        q.mass = Wide::splat(k(DVec3::X));
         q.lambda[0] = Wide::new([lambda, 0.0, 0.0, 0.0]);
     }
     let body = BodyState::default();
@@ -137,7 +137,7 @@ fn a_refreshed_anchor_has_its_own_effective_mass() {
         m.integrate(&state, DVec3::ZERO, h);
         state.dth.set(DVec3::ZERO);
         c.refresh(&lanes, (&mass, &[]), &points, h);
-        let k = c.points[0].mass[0].lane(0);
+        let k = c.points[0].mass.lane(0);
         let s = c.points[0].s0.lane(0);
         state.v.set(DVec3::new(-1.0 - s / h, 0.0, 0.0));
         c.solve(&[state], (h, cap), false, Soft::new(30.0, 10.0, h));

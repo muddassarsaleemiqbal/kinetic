@@ -47,14 +47,14 @@ fn the_coarse_step_never_adds_energy_on_coincident_points() {
     let normals: [Row; MAX_POINTS] = core::array::from_fn(|i| Row::new(&points[i], AXES[0], &inv_inertia));
     for (q, r) in points.iter_mut().zip(&normals).take(anchors.len()) {
         let k = ims + r.b.dot(&r.ib);
-        q.mass[0] = Wide::splat(1.0).over(k);
+        q.mass = Wide::splat(1.0).over(k);
     }
     let on = Mask::from_flags([true; LANES]);
     let has: [Mask; MAX_POINTS] = core::array::from_fn(|i| if i < 3 { on } else { Mask::default() });
     let separations = points.map(|q| q.s0);
     let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
     let k = super::entries(&normals, anchors.len(), ims);
-    let coarse = Coarse::new((&points, &k), &has, anchors.len(), (ims, one, zero));
+    let coarse = Coarse::new::<true>((&points, &k), &has, anchors.len(), (ims, one, zero));
     let soft = Soft::new(30.0, 10.0, 1.0 / 240.0);
     let before = energy(m, inertia, v, w);
     coarse.apply(
@@ -91,7 +91,7 @@ fn the_coarse_step_never_pushes_points_that_part() {
     let ims = Wide::splat(1.0);
     let normals: [Row; MAX_POINTS] = core::array::from_fn(|i| Row::new(&points[i], AXES[0], &inv_inertia));
     for (q, r) in points.iter_mut().zip(&normals).take(offsets.len()) {
-        q.mass[0] = Wide::splat(1.0).over(ims + r.b.dot(&r.ib));
+        q.mass = Wide::splat(1.0).over(ims + r.b.dot(&r.ib));
     }
     let w = DVec3::new(0.0, 6.0, 0.0);
     let mut e = Ends { u: WVec::ZERO, wa: WVec::ZERO, wb: WVec::new([w; LANES]), ims };
@@ -102,7 +102,7 @@ fn the_coarse_step_never_pushes_points_that_part() {
     let separations = [Wide::ZERO; MAX_POINTS];
     let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
     let k = super::entries(&normals, offsets.len(), ims);
-    let coarse = Coarse::new((&points, &k), &has, offsets.len(), (ims, one, zero));
+    let coarse = Coarse::new::<true>((&points, &k), &has, offsets.len(), (ims, one, zero));
     let soft = Soft::new(30.0, 10.0, 1.0 / 240.0);
     coarse.apply(
         &mut e,
@@ -136,14 +136,14 @@ fn the_coarse_step_reads_a_nearly_singular_curvature_from_its_impulse() {
     let mut e = Ends { u: WVec::new([v; LANES]), wa: WVec::ZERO, wb: WVec::new([w; LANES]), ims };
     let normals: [Row; MAX_POINTS] = core::array::from_fn(|i| Row::new(&points[i], AXES[0], &inv_inertia));
     for (q, r) in points.iter_mut().zip(&normals).take(anchors.len()) {
-        q.mass[0] = Wide::splat(1.0).over(ims + r.b.dot(&r.ib));
+        q.mass = Wide::splat(1.0).over(ims + r.b.dot(&r.ib));
     }
     let on = Mask::from_flags([true; LANES]);
     let has: [Mask; MAX_POINTS] = core::array::from_fn(|i| if i < 2 { on } else { Mask::default() });
     let separations = [Wide::ZERO; MAX_POINTS];
     let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
     let k = super::entries(&normals, anchors.len(), ims);
-    let coarse = Coarse::new((&points, &k), &has, anchors.len(), (ims, one, zero));
+    let coarse = Coarse::new::<true>((&points, &k), &has, anchors.len(), (ims, one, zero));
     let soft = Soft::new(30.0, 10.0, 1.0 / 240.0);
     let before = energy(1.0, DVec3::ONE, v, w);
     let args = (1.0 / 240.0, false, zero, soft, zero);
@@ -183,7 +183,7 @@ fn the_warp_step_never_raises_the_energy_on_nearly_coincident_points() {
     let mut e = Ends { u: WVec::new([v; LANES]), wa: WVec::ZERO, wb: WVec::new([w; LANES]), ims };
     let normals: [Row; MAX_POINTS] = core::array::from_fn(|i| Row::new(&points[i], AXES[0], &inv_inertia));
     for (q, r) in points.iter_mut().zip(&normals).take(plane.len()) {
-        q.mass[0] = Wide::splat(1.0).over(ims + r.b.dot(&r.ib));
+        q.mass = Wide::splat(1.0).over(ims + r.b.dot(&r.ib));
     }
     let on = Mask::from_flags([true; LANES]);
     let has: [Mask; MAX_POINTS] = core::array::from_fn(|i| if i < 4 { on } else { Mask::default() });
@@ -193,7 +193,7 @@ fn the_warp_step_never_raises_the_energy_on_nearly_coincident_points() {
     separations[3] = Wide::splat(1e-6);
     let (one, zero) = (Wide::splat(1.0), Wide::ZERO);
     let k = super::entries(&normals, plane.len(), ims);
-    let coarse = Coarse::new((&points, &k), &has, plane.len(), (ims, one, zero));
+    let coarse = Coarse::new::<true>((&points, &k), &has, plane.len(), (ims, one, zero));
     let soft = Soft::new(30.0, 10.0, 1.0 / 240.0);
     let r: Vec<f64> = normals
         .iter()

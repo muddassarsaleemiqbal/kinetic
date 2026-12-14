@@ -12,6 +12,7 @@ use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use super::bundle::Bundle;
+use super::ropes::LoneRope;
 use super::state::{BodyMass, BodyState};
 
 /// Bundles (of four constraints) per block.
@@ -19,7 +20,7 @@ pub(crate) const BLOCK: usize = 16;
 /// Bodies per block.
 pub(crate) const BODY_BLOCK: usize = 256;
 /// Below this many bundles a run stays on the calling thread: the broadcast would cost more than it saves.
-const PARALLEL: usize = 256;
+const PARALLEL: usize = 64;
 /// Blocks of a run's largest stage for each thread taking part.
 const BLOCKS_A_THREAD: usize = 2;
 /// Spins before a waiting thread yields its core.
@@ -41,6 +42,10 @@ pub(crate) enum Stage {
     Free,
     /// The free motion and position of each body in no constraint, which nothing else moves.
     Loose,
+    /// Prepare and warm-start packed simple 2-body ropes.
+    RopeWarm { first: bool },
+    /// Solve packed simple 2-body ropes.
+    RopeSolve,
 }
 
 impl Stage {
@@ -54,6 +59,8 @@ impl Stage {
             Self::Integrate => "stage.integrate",
             Self::Free => "stage.free",
             Self::Loose => "stage.loose",
+            Self::RopeWarm { .. } => "stage.rope_warm",
+            Self::RopeSolve => "stage.rope_solve",
         }
     }
 }
@@ -66,6 +73,7 @@ pub(crate) struct Context<'a> {
     pub(crate) mass: &'a [BodyMass],
     pub(crate) lanes: &'a [super::bundle::Lanes],
     pub(crate) points: &'a [kn_contact::ContactPoint],
+    pub(crate) ropes: &'a [kn_rope::Rope<usize>],
     /// Each packed body's first and last constraint in solving order (`bundle × LANES + lane`, or [`STILL`]), and
     /// the bodies in none.
     pub(crate) first: &'a [u32],
@@ -89,23 +97,28 @@ pub(crate) struct Blocks<'a> {
     starts: Vec<usize>,
     /// Each colour's range in `blocks`.
     colours: Vec<(usize, usize)>,
+    /// Exact total bundle count across all colours.
+    total_bundles: usize,
+    /// Packed simple 2-body ropes, run in one deterministic pass on a single thread.
+    lone_ropes: Mutex<&'a mut [LoneRope]>,
 }
 
 impl<'a> Blocks<'a> {
     /// `colours` are each colour's range of bundles, following one another from the start; the overflow colour,
     /// if any, is last.
-    pub(crate) fn new(bundles: &'a mut [Bundle], colours: &[(usize, usize)], overflow: bool) -> Self {
+    pub(crate) fn new(
+        bundles: &'a mut [Bundle],
+        colours: &[(usize, usize)],
+        overflow: bool,
+        lone_ropes: &'a mut [LoneRope],
+    ) -> Self {
         let mut blocks = Vec::new();
         let mut ranges = Vec::new();
         let mut starts = Vec::new();
         let mut at = 0;
-        // A medium parallel workload (a pour into a collapsing mast: about 17 bundles a colour, their sweeps very
-        // uneven) is split finer, about six blocks a thread a colour, so the threads share each colour's uneven work
-        // before its barrier: scene G's pour 12.5 to 9.15 ms a frame, H no slower (`kinetic-research/spikes/gpour`).
-        // Bundles of one colour share no body, so how a colour is cut changes no number; the overflow stays one ordered
-        // block, and the serial path and the large piles keep their blocks.
+        let total_bundles = bundles.len();
         let threads = rayon::current_num_threads();
-        let fine = threads > 1 && (PARALLEL..1024).contains(&bundles.len());
+        let fine = threads > 1 && (PARALLEL..1024).contains(&total_bundles);
         let mut rest = bundles;
         let last = colours.len().saturating_sub(1);
         for (k, &(s, e)) in colours.iter().enumerate() {
@@ -127,7 +140,7 @@ impl<'a> Blocks<'a> {
             }
             ranges.push((first, blocks.len()));
         }
-        Self { blocks, starts, colours: ranges }
+        Self { blocks, starts, colours: ranges, total_bundles, lone_ropes: Mutex::new(lone_ropes) }
     }
 
     fn colour(&self, c: usize) -> (usize, usize) {
@@ -143,6 +156,7 @@ impl<'a> Blocks<'a> {
             }
             Stage::Integrate | Stage::Free => bodies.div_ceil(BODY_BLOCK),
             Stage::Loose => loose.div_ceil(BODY_BLOCK),
+            Stage::RopeWarm { .. } | Stage::RopeSolve => 1,
         }
     }
 
@@ -151,6 +165,20 @@ impl<'a> Blocks<'a> {
         let colour = match stage {
             Stage::Integrate | Stage::Free => return bodies(stage, block, cx),
             Stage::Loose => return loose(block, cx),
+            Stage::RopeWarm { first } => {
+                let mut guard = self.lone_ropes.lock().unwrap_or_else(PoisonError::into_inner);
+                for r in guard.iter_mut() {
+                    r.prepare_and_warm(first, cx.h, (cx.mass, cx.state), (cx.bodies, cx.ropes));
+                }
+                return;
+            }
+            Stage::RopeSolve => {
+                let mut guard = self.lone_ropes.lock().unwrap_or_else(PoisonError::into_inner);
+                for r in guard.iter_mut() {
+                    r.solve(cx.state, cx.h);
+                }
+                return;
+            }
             Stage::Warm { colour, .. } | Stage::Solve { colour, .. } => colour,
         };
         let index = self.colour(colour).0 + block;
@@ -178,16 +206,16 @@ impl<'a> Blocks<'a> {
                         each_body(c, at, cx.last, cx, |s, m| place_body(s, m, cx.h));
                     }
                 }
-                Stage::Integrate | Stage::Free | Stage::Loose => {}
+                Stage::Integrate | Stage::Free | Stage::Loose | Stage::RopeWarm { .. } | Stage::RopeSolve => {}
             }
         }
     }
 
     /// Runs the stages in order, each one's blocks shared among the pool's threads.
+    /// Coalesces consecutive tiny stages (`<= 2` blocks) onto thread 0 with a single barrier at the end of the run.
     pub(crate) fn run(&self, stages: &[Stage], cx: &Context<'_>) {
         let counts: Vec<usize> = stages.iter().map(|&s| self.count(s, cx.state.len(), cx.loose.len())).collect();
-        let bundles: usize = self.blocks.len() * BLOCK;
-        if bundles < PARALLEL || rayon::current_num_threads() < 2 {
+        if self.total_bundles < PARALLEL || rayon::current_num_threads() < 2 {
             for (&stage, &n) in stages.iter().zip(&counts) {
                 for b in 0..n {
                     self.work(stage, b, cx);
@@ -197,17 +225,50 @@ impl<'a> Blocks<'a> {
         }
         let claimed: Vec<AtomicUsize> = stages.iter().map(|_| AtomicUsize::new(0)).collect();
         let done: Vec<AtomicUsize> = stages.iter().map(|_| AtomicUsize::new(0)).collect();
-        // Threads that take part: enough for each to have a few blocks of the largest stage. The others leave at
-        // once, as a thread with nothing to claim only adds to every barrier's wait (a 1,000-box pile's stages
-        // took 0.68 ms a step on ten threads and 0.58 ms on four).
         let largest = counts.iter().copied().max().unwrap_or(0);
         let active = (largest / BLOCKS_A_THREAD).clamp(1, rayon::current_num_threads());
+        let is_tiny = |n: usize| n <= 2;
         rayon::broadcast(|ctx| {
-            if ctx.index() >= active {
+            let tid = ctx.index();
+            if tid >= active {
                 return;
             }
-            for (k, (&stage, &n)) in stages.iter().zip(&counts).enumerate() {
-                let (Some(claim), Some(finished)) = (claimed.get(k), done.get(k)) else { return };
+            let mut k = 0;
+            while k < stages.len() {
+                let n = counts.get(k).copied().unwrap_or(0);
+                if is_tiny(n) {
+                    let mut end = k + 1;
+                    while end < stages.len() && is_tiny(counts.get(end).copied().unwrap_or(0)) {
+                        end += 1;
+                    }
+                    let gate = end - 1;
+                    if tid == 0 {
+                        for j in k..end {
+                            let (Some(&stage), Some(&cnt)) = (stages.get(j), counts.get(j)) else { continue };
+                            if cnt > 0 {
+                                kn_body::profile::phase(stage.name(), || {
+                                    for b in 0..cnt {
+                                        self.work(stage, b, cx);
+                                    }
+                                });
+                            }
+                        }
+                        if end < stages.len()
+                            && let Some(finished) = done.get(gate)
+                        {
+                            finished.store(1, Ordering::Release);
+                        }
+                    } else if end < stages.len()
+                        && let Some(finished) = done.get(gate)
+                    {
+                        wait_for(finished, 1);
+                    }
+                    k = end;
+                    continue;
+                }
+                let (Some(&stage), Some(claim), Some(finished)) = (stages.get(k), claimed.get(k), done.get(k)) else {
+                    return;
+                };
                 let body = || {
                     loop {
                         let b = claim.fetch_add(1, Ordering::Relaxed);
@@ -217,21 +278,29 @@ impl<'a> Blocks<'a> {
                         self.work(stage, b, cx);
                         finished.fetch_add(1, Ordering::Release);
                     }
-                    // The barrier: every block of this stage is done (and its writes seen) before the next starts.
-                    let mut spins = 0;
-                    while finished.load(Ordering::Acquire) < n {
-                        if spins < SPINS {
-                            core::hint::spin_loop();
-                            spins += 1;
-                        } else {
-                            std::thread::yield_now();
-                        }
-                    }
+                    wait_for(finished, n);
                 };
-                // The first thread times each kind of stage, barrier to barrier (with the `profile` feature).
-                if ctx.index() == 0 { kn_body::profile::phase(stage.name(), body) } else { body() }
+                if tid == 0 {
+                    kn_body::profile::phase(stage.name(), body)
+                } else {
+                    body()
+                }
+                k += 1;
             }
         });
+    }
+}
+
+#[inline(always)]
+fn wait_for(done: &AtomicUsize, target: usize) {
+    let mut spins = 0;
+    while done.load(Ordering::Acquire) < target {
+        if spins < SPINS {
+            core::hint::spin_loop();
+            spins += 1;
+        } else {
+            std::thread::yield_now();
+        }
     }
 }
 

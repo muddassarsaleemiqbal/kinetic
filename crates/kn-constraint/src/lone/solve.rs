@@ -12,6 +12,7 @@
 //! instructions were loads and stores of spilled values.
 
 mod coarse;
+mod coupled;
 mod patch;
 
 use coarse::Coarse;
@@ -107,22 +108,17 @@ impl Ends {
     }
 
     /// The constraint's velocity residual for a sweep that started from `was`: the most the sweep changed the
-    /// relative velocity of any of its points along any of its rows. A sweep that changes none is at the fixed point
-    /// of the constraint's projected Gauss-Seidel; the rows' own impulses may still move between points that share a
-    /// load, as a patch's friction is spread, and that changes nothing the bodies do.
+    /// relative velocity of any of its points along any of its three frame axes. Computed directly from the point
+    /// anchors (`du + dwb × r_b − dwa × r_a`) without requiring per-point tangent rows.
     #[inline(always)]
-    fn moved<const N: usize>(
-        &self,
-        was: &Self,
-        (normals, tangents): (&[Row; N], &patch::Rows<N>),
-        has: &[Mask; N],
-        used: usize,
-    ) -> Wide {
+    fn moved<const N: usize>(&self, was: &Self, points: &[Point; N], has: &[Mask; N], used: usize) -> Wide {
         let (du, dwa, dwb) = (self.u - was.u, self.wa - was.wa, self.wb - was.wb);
-        let along = |r: &Row| part(&du, r.j) + r.b.dot(&dwb) - r.a.dot(&dwa);
+        let cross =
+            |w: WVec, r: WVec| WVec { x: w.y * r.z - w.z * r.y, y: w.z * r.x - w.x * r.z, z: w.x * r.y - w.y * r.x };
         let mut most = Wide::ZERO;
-        for ((n, (t1, t2, _)), &on) in normals.iter().zip(tangents).zip(has).take(used) {
-            for d in [along(n), along(t1), along(t2)] {
+        for (q, &on) in points.iter().zip(has).take(used) {
+            let dv = du + cross(dwb, q.rb) - cross(dwa, q.ra);
+            for d in [dv.x, dv.y, dv.z] {
                 most = most.max(Wide::select(on, d.max(-d), Wide::ZERO));
             }
         }
@@ -268,68 +264,18 @@ impl Bundle {
         // at once, and the sweeps alone then moved the loads of a face's four points along their one dependent
         // direction 0.003 N s a sweep, for some 28 sweeps, until one reached zero (the truncated monotone correction:
         // Kornhuber, *Numer. Math.* 69, 1994, section 3).
-        let mut active =
-            if BIAS { has } else { settled(&e, (points, &normals), (&has, &separations), used, (h, soft)).1 };
-        let mut next = active;
         let k = coarse::entries(&normals, used, e.ims);
-        let mut coarse = Coarse::new((points, &k), &active, used, (e.ims, ms, is));
-        let tangents = patch::point_rows(&e, points, &inv_inertia, used);
-        // Lanes whose constraint has settled (or has none): each keeps the sweep that settled it while its bundle's
-        // other lanes go on, so no constraint's result depends on its lane or its neighbours.
-        let present = has.first().copied().unwrap_or_default();
-        let mut stopped = present.not();
-        for _ in 0..sweeps.max(1) {
-            let before = e;
-            let mut kept = [[Wide::ZERO; 3]; N];
-            for (k, q) in kept.iter_mut().zip(points.iter()).take(used) {
-                *k = q.lambda;
-            }
-            if !BIAS && next.iter().zip(&active).take(used).any(|(&a, &b)| a.and(b.not()).or(b.and(a.not())).any()) {
-                active = next;
-                coarse = Coarse::new((points, &k), &active, used, (e.ims, ms, is));
-            }
-            coarse.apply(&mut e, (points, &normals), (&active, &separations), used, (h, BIAS, fold, soft, is));
-            if !BIAS {
-                coarse.warp(&mut e, (points, &normals), &separations, used, (h, soft));
-            }
-            for (((q, &on), &s), r) in points.iter_mut().zip(&has).zip(&separations).zip(&normals).take(used) {
-                let live = on.and(q.mass[0].ne(Wide::ZERO));
-                if !live.any() {
-                    continue;
-                }
-                let (bias_v, mass_scale, impulse_scale) = speculative(s, h, BIAS, soft);
-                let lambda = q.lambda[0];
-                let d =
-                    -q.mass[0] * mass_scale * (e.row_velocity(r) + q.drift[0] * fold + bias_v) - impulse_scale * lambda;
-                let new = Wide::select(live, (lambda + d).max(Wide::ZERO), lambda);
-                e.push(r, new - lambda);
-                q.lambda[0] = new;
-            }
-            patch::friction(&mut e, (points, &tangents), &has, used, friction, fold, &inv_inertia);
-            if kn_body::profile::ENABLED {
-                kn_body::profile::count(if BIAS { "packed: biased sweeps" } else { "packed: relaxing sweeps" }, 1);
-            }
-            if BIAS {
-                break;
-            }
-            // The sweep's net change of the points' velocities, and each normal row's own projected residual: a
-            // sweep's updates on two nearly dependent rows can cancel in the velocities while a point still closes
-            // (+0.09999 and −0.09997 N s left one at 0.09996 m/s; the round 16 review, finding 6).
-            let (rows_off, now) = settled(&e, (points, &normals), (&has, &separations), used, (h, soft));
-            next = now;
-            let residual = e.moved(&before, (&normals, &tangents), &has, used).max(rows_off);
-            e = e.select(stopped, &before);
-            for (q, k) in points.iter_mut().zip(&kept).take(used) {
-                for (now, &then) in q.lambda.iter_mut().zip(k) {
-                    *now = Wide::select(stopped, then, *now);
-                }
-            }
-            stopped = stopped.or(residual.gt(Wide::splat(SETTLED)).not());
-            if !stopped.not().and(present).any() {
-                break;
-            }
-        }
-        let open = if BIAS { Mask::default() } else { stopped.not().and(present) };
+        let open = run_sweeps::<BIAS, N>(
+            &mut e,
+            points,
+            &normals,
+            (&has, &separations),
+            &k,
+            used,
+            sweeps,
+            (friction, fold, &inv_inertia),
+            (h, soft, ms, is),
+        );
         e.store(&start, impulse(points, &was, used), self, &frame, state);
         open.count()
     }
@@ -357,6 +303,235 @@ impl Bundle {
     }
 }
 
+#[inline(always)]
+#[expect(clippy::too_many_arguments, reason = "SIMD inner sweep loop over split bundle state")]
+fn run_sweeps<const BIAS: bool, const N: usize>(
+    e: &mut Ends,
+    points: &mut [Point; N],
+    normals: &[Row; N],
+    (has, separations): (&[Mask; N], &[Wide; N]),
+    k: &[[Wide; N]; N],
+    used: usize,
+    sweeps: usize,
+    (friction, fold, inv_inertia): (Wide, Wide, &[WSym; 2]),
+    (h, soft, ms, is): (f64, Soft, Wide, Wide),
+) -> Mask {
+    let mut active = if BIAS { *has } else { settled(e, (points, normals), (has, separations), used, (h, soft)).1 };
+    let mut next = active;
+    let mut coarse = if BIAS {
+        Coarse::new::<false>((points, k), &active, used, (e.ims, ms, is))
+    } else {
+        Coarse::new::<true>((points, k), &active, used, (e.ims, ms, is))
+    };
+    let mut tangents: Option<patch::Rows<N>> = None;
+    let present = has.first().copied().unwrap_or_default();
+    let mut stopped = present.not();
+    let (mut try1, mut try2) = (present, present);
+    for _ in 0..sweeps.max(1) {
+        let (prev_stopped, before, kept) = (stopped, *e, snapshot_lambda(points, used));
+        if !BIAS {
+            let changed = changed_lanes(&next, &active, used);
+            if changed.any() {
+                active = next;
+                coarse = Coarse::new::<true>((points, k), &active, used, (e.ims, ms, is));
+                (try1, try2) = (try1.or(changed), try2.or(changed));
+            }
+        }
+        let (skip_split, partial, c_act) = if BIAS {
+            (Mask::default(), Mask::default(), active)
+        } else {
+            try_coupled_step(
+                e,
+                points,
+                normals,
+                (has, &active, separations),
+                used,
+                (friction, inv_inertia),
+                &coarse,
+                (&mut stopped, &mut try1, &mut try2),
+                (h, soft),
+            )
+        };
+        if !stopped.not().and(present).any() {
+            if kn_body::profile::ENABLED {
+                kn_body::profile::count("packed: relaxing sweeps", 1);
+            }
+            break;
+        }
+        if !BIAS && !stopped.not().and(skip_split.not()).and(present).any() {
+            if kn_body::profile::ENABLED {
+                kn_body::profile::count("packed: relaxing sweeps", 1);
+            }
+            next = c_act;
+            restore_lanes(e, points, prev_stopped, &before, &kept, used);
+            continue;
+        }
+        if stopped.not().and(skip_split.not()).and(present).any() {
+            split_sweep::<BIAS, N>(
+                e,
+                points,
+                (normals, &mut tangents),
+                (has, &active, separations),
+                used,
+                (friction, fold, inv_inertia),
+                &coarse,
+                skip_split,
+                (h, soft, is),
+            );
+        }
+        if kn_body::profile::ENABLED {
+            kn_body::profile::count(if BIAS { "packed: biased sweeps" } else { "packed: relaxing sweeps" }, 1);
+        }
+        if BIAS {
+            break;
+        }
+        let (rows_off, now) = settled(e, (points, normals), (has, separations), used, (h, soft));
+        next = now;
+        let residual = e.moved(&before, points, has, used).max(rows_off);
+        restore_lanes(e, points, prev_stopped, &before, &kept, used);
+        stopped = stopped.or(residual.gt(Wide::splat(SETTLED)).not().and(partial.not()));
+        if !stopped.not().and(present).any() {
+            break;
+        }
+    }
+    if BIAS { Mask::default() } else { stopped.not().and(present) }
+}
+
+#[inline(always)]
+#[expect(clippy::too_many_arguments, reason = "SIMD inner coupled step over split bundle state")]
+fn try_coupled_step<const N: usize>(
+    e: &mut Ends,
+    points: &mut [Point; N],
+    normals: &[Row; N],
+    (has, active, separations): (&[Mask; N], &[Mask; N], &[Wide; N]),
+    used: usize,
+    (friction, inv_inertia): (Wide, &[WSym; 2]),
+    coarse: &Coarse<N>,
+    (stopped, try1, try2): (&mut Mask, &mut Mask, &mut Mask),
+    (h, soft): (f64, Soft),
+) -> (Mask, Mask, [Mask; N]) {
+    let todo = stopped.not().and(try1.or(*try2));
+    if !todo.any() {
+        return (Mask::default(), Mask::default(), *active);
+    }
+    let (took, full) = coupled::try_step(
+        e,
+        points,
+        normals,
+        has,
+        active,
+        separations,
+        used,
+        friction,
+        inv_inertia,
+        coarse,
+        todo,
+        (h, soft),
+    );
+    // Spend one coupled retry token per lane (2 tries per active set, strictly lane-independent).
+    let spent_second = todo.and(try1.not());
+    *try2 = try2.and(spent_second.not());
+    *try1 = try1.and(todo.not());
+    if !took.any() {
+        return (Mask::default(), Mask::default(), *active);
+    }
+    let (c_off, c_act) = settled(e, (points, normals), (has, separations), used, (h, soft));
+    let t_off = tangent_residual(e, points, active, used);
+    let exact = full.and(c_off.max(t_off).gt(Wide::splat(SETTLED)).not());
+    *stopped = stopped.or(exact);
+    let partial = took.and(full.not());
+    let warped = full.and(exact.not());
+    *try1 = try1.and(warped.not());
+    *try2 = try2.and(warped.not());
+    (exact.or(partial), partial, c_act)
+}
+
+#[inline(always)]
+fn tangent_residual<const N: usize>(e: &Ends, points: &[Point; N], active: &[Mask; N], used: usize) -> Wide {
+    let cross =
+        |w: WVec, r: WVec| WVec { x: w.y * r.z - w.z * r.y, y: w.z * r.x - w.x * r.z, z: w.x * r.y - w.y * r.x };
+    let mut most = Wide::ZERO;
+    for (q, &on) in points.iter().zip(active).take(used) {
+        let v = e.u + cross(e.wb, q.rb) - cross(e.wa, q.ra);
+        for d in [v.y, v.z] {
+            most = most.max(Wide::select(on, d.max(-d), Wide::ZERO));
+        }
+    }
+    most
+}
+
+#[inline(always)]
+fn snapshot_lambda<const N: usize>(points: &[Point; N], used: usize) -> [[Wide; 3]; N] {
+    let mut out = [[Wide::ZERO; 3]; N];
+    for (dst, q) in out.iter_mut().zip(points.iter()).take(used) {
+        *dst = q.lambda;
+    }
+    out
+}
+
+#[inline(always)]
+fn restore_lanes<const N: usize>(
+    e: &mut Ends,
+    points: &mut [Point; N],
+    mask: Mask,
+    was_e: &Ends,
+    was_lam: &[[Wide; 3]; N],
+    used: usize,
+) {
+    *e = e.select(mask, was_e);
+    for (q, k) in points.iter_mut().zip(was_lam).take(used) {
+        for (now, &then) in q.lambda.iter_mut().zip(k) {
+            *now = Wide::select(mask, then, *now);
+        }
+    }
+}
+
+#[inline(always)]
+fn changed_lanes<const N: usize>(a: &[Mask; N], b: &[Mask; N], used: usize) -> Mask {
+    let mut diff = Mask::default();
+    for (&x, &y) in a.iter().zip(b).take(used) {
+        diff = diff.or(x.and(y.not())).or(y.and(x.not()));
+    }
+    diff
+}
+
+#[inline(always)]
+#[expect(clippy::too_many_arguments, reason = "SIMD inner sweep over split bundle state")]
+fn split_sweep<const BIAS: bool, const N: usize>(
+    e: &mut Ends,
+    points: &mut [Point; N],
+    (normals, tangents): (&[Row; N], &mut Option<patch::Rows<N>>),
+    (has, active, separations): (&[Mask; N], &[Mask; N], &[Wide; N]),
+    used: usize,
+    (friction, fold, inv_inertia): (Wide, Wide, &[WSym; 2]),
+    coarse: &Coarse<N>,
+    keep_mask: Mask,
+    (h, soft, is): (f64, Soft, Wide),
+) {
+    let save_e = *e;
+    let save_lam = if keep_mask.any() { snapshot_lambda(points, used) } else { [[Wide::ZERO; 3]; N] };
+    coarse.apply(e, (points, normals), (active, separations), used, (h, BIAS, fold, soft, is));
+    if !BIAS {
+        coarse.warp(e, (points, normals), separations, used, (h, soft));
+    }
+    for (((q, &on), &s), r) in points.iter_mut().zip(has).zip(separations).zip(normals).take(used) {
+        let live = on.and(q.mass.ne(Wide::ZERO));
+        if !live.any() {
+            continue;
+        }
+        let (bias_v, mass_scale, impulse_scale) = speculative(s, h, BIAS, soft);
+        let lambda = q.lambda[0];
+        let d = -q.mass * mass_scale * (e.row_velocity(r) + q.drift[0] * fold + bias_v) - impulse_scale * lambda;
+        let new = Wide::select(live, (lambda + d).max(Wide::ZERO), lambda);
+        e.push(r, new - lambda);
+        q.lambda[0] = new;
+    }
+    patch::friction(e, (points, tangents), has, used, friction, fold, inv_inertia);
+    if keep_mask.any() {
+        restore_lanes(e, points, keep_mask, &save_e, &save_lam, used);
+    }
+}
+
 /// The relaxing pass's normal rows as they stand: the most any live one is off its complementarity condition, as a
 /// speed, `|λ − max(0, λ + d)| / m`, where `d` is the update a projected Gauss-Seidel step would make on it now (Cottle,
 /// Pang and Stone, *The Linear Complementarity Problem*, 1992, section 5.2: the natural residual), and which are
@@ -373,7 +548,7 @@ fn settled<const N: usize>(
     let mut most = Wide::ZERO;
     let mut active = [Mask::default(); N];
     for ((((slot, q), &on), &s), r) in active.iter_mut().zip(points).zip(has).zip(separations).zip(normals).take(used) {
-        let ([mass, ..], [lambda, ..]) = (q.mass, q.lambda);
+        let (mass, [lambda, ..]) = (q.mass, q.lambda);
         let live = on.and(mass.ne(Wide::ZERO));
         let (bias_v, mass_scale, impulse_scale) = speculative(s, h, false, soft);
         let v = e.row_velocity(r) + bias_v;

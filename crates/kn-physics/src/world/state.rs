@@ -126,7 +126,7 @@ pub struct World {
     pub(crate) sleep_steps: usize,
     /// Each tree's sleep when the lone bodies' constraints were last packed, and the edits count then; `None` before
     /// the first packing.
-    pub(crate) planned: Option<(Vec<bool>, u64)>,
+    pub(crate) planned: Option<(Vec<bool>, u64, u64)>,
     /// Changes made to the world's structure through its interface (a body added, a joint made or broken, a teleport,
     /// a contact filter, a composite merged or split), counted: a packing made before one no longer holds.
     pub(crate) edits: u64,

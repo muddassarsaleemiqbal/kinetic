@@ -30,7 +30,7 @@ const AT_LIMIT: f64 = 1e-12;
 
 /// The rows along the friction directions at an anchor `(ra, rb)`, each with its responses.
 #[inline(always)]
-fn rows(ra: &WVec, rb: &WVec, inv_inertia: &[WSym; 2]) -> (Row, Row) {
+pub(super) fn rows(ra: &WVec, rb: &WVec, inv_inertia: &[WSym; 2]) -> (Row, Row) {
     let row = |axes| {
         let (a, b) = (Arm::new(ra, axes), Arm::new(rb, axes));
         Row { j: axes.0, a, b, ia: a.response(&inv_inertia[0]), ib: b.response(&inv_inertia[1]) }
@@ -40,7 +40,7 @@ fn rows(ra: &WVec, rb: &WVec, inv_inertia: &[WSym; 2]) -> (Row, Row) {
 
 /// The 2 × 2 block of a pair of friction rows: `(k11, k12, k22)`.
 #[inline(always)]
-fn block(e: &Ends, r1: &Row, r2: &Row) -> (Wide, Wide, Wide) {
+pub(super) fn block(e: &Ends, r1: &Row, r2: &Row) -> (Wide, Wide, Wide) {
     (
         e.ims + r1.a.dot(&r1.ia) + r1.b.dot(&r1.ib),
         r1.a.dot(&r2.ia) + r1.b.dot(&r2.ib),
@@ -50,19 +50,19 @@ fn block(e: &Ends, r1: &Row, r2: &Row) -> (Wide, Wide, Wide) {
 
 /// The patch as a whole: its centre of pressure on each side, each point's offset from it in the friction plane, the
 /// total load, `Σ λ_n,i |d_i|²`, and the twist's angular axis on each side (see [`Patch::twist_axis`]).
-struct Patch<const N: usize> {
-    ca: WVec,
-    cb: WVec,
-    offsets: [(Wide, Wide); N],
-    load: Wide,
-    spread: Wide,
-    ma: WVec,
-    mb: WVec,
+pub(super) struct Patch<const N: usize> {
+    pub(super) ca: WVec,
+    pub(super) cb: WVec,
+    pub(super) offsets: [(Wide, Wide); N],
+    pub(super) load: Wide,
+    pub(super) spread: Wide,
+    pub(super) ma: WVec,
+    pub(super) mb: WVec,
 }
 
 impl<const N: usize> Patch<N> {
     #[inline(always)]
-    fn new(points: &[Point; N], has: &[Mask; N], used: usize) -> Self {
+    pub(super) fn new(points: &[Point; N], has: &[Mask; N], used: usize) -> Self {
         let (mut load, mut ca, mut cb) = (Wide::ZERO, WVec::ZERO, WVec::ZERO);
         for (q, &on) in points.iter().zip(has).take(used) {
             let n = Wide::select(on, q.lambda[0].max(Wide::ZERO), Wide::ZERO);
@@ -121,6 +121,7 @@ impl<const N: usize> Patch<N> {
 pub(super) type Rows<const N: usize> = [(Row, Row, (Wide, Wide, Wide)); N];
 
 /// [`Rows`] for the first `used` of `points` (the rest a still point's).
+#[cfg(test)]
 #[inline(always)]
 pub(super) fn point_rows<const N: usize>(
     e: &Ends,
@@ -128,6 +129,11 @@ pub(super) fn point_rows<const N: usize>(
     inv_inertia: &[WSym; 2],
     used: usize,
 ) -> Rows<N> {
+    point_rows_of(e, points, inv_inertia, used)
+}
+
+#[inline(always)]
+fn point_rows_of<const N: usize>(e: &Ends, points: &[Point; N], inv_inertia: &[WSym; 2], used: usize) -> Rows<N> {
     let of = |q: &Point| {
         let (r1, r2) = rows(&q.ra, &q.rb, inv_inertia);
         let k = block(e, &r1, &r2);
@@ -140,12 +146,13 @@ pub(super) fn point_rows<const N: usize>(
     })
 }
 
-/// Solves the friction of the points `points` (the first `used`; lane `k`'s present where `has[k]`, its rows
-/// `point_rows`), after their normals, with friction coefficient `friction` and the drift folded in by `fold`.
+/// Solves the friction of the points `points` (the first `used`; lane `k`'s present where `has[k]`), after their
+/// normals, with friction coefficient `friction` and the drift folded in by `fold`. Computes `point_rows` lazily only
+/// when at least one lane slides past its Coulomb cone.
 #[inline(always)]
 pub(super) fn friction<const N: usize>(
     e: &mut Ends,
-    (points, point_rows): (&mut [Point; N], &Rows<N>),
+    (points, point_rows): (&mut [Point; N], &mut Option<Rows<N>>),
     has: &[Mask; N],
     used: usize,
     friction: Wide,
@@ -212,8 +219,100 @@ pub(super) fn friction<const N: usize>(
     // Unloaded lanes hold no friction; sticking lanes take the spread; the rest slide point by point.
     let slides = loaded.and(within.not());
 
+    // Fast path when no lane slides: apply the exact net sticking wrench `(−x1, −x2, −x3)` directly at the centre of
+    // pressure (mathematically identical to summing the per-point pushes) and only clear unloaded lanes' old friction.
+    if !slides.any() {
+        apply_sticking(
+            e,
+            points,
+            has,
+            &p.offsets,
+            used,
+            within,
+            twisting,
+            (&r1, &r2, ka, kb),
+            (x1, x2, x3),
+            correction,
+            inv_inertia,
+        );
+        return;
+    }
+
+    let rows_ref = point_rows.get_or_insert_with(|| point_rows_of(e, points, inv_inertia, used));
+    apply_sliding(
+        e,
+        points,
+        rows_ref,
+        has,
+        &p.offsets,
+        used,
+        (within, slides, twisting),
+        (&r1, &r2, ka, kb),
+        (x1, x2, x3),
+        (friction, fold),
+        correction,
+    );
+}
+
+#[inline(always)]
+#[expect(clippy::too_many_arguments, reason = "SIMD inner sticking push over split bundle state")]
+fn apply_sticking<const N: usize>(
+    e: &mut Ends,
+    points: &mut [Point; N],
+    has: &[Mask; N],
+    offsets: &[(Wide, Wide); N],
+    used: usize,
+    within: Mask,
+    twisting: Mask,
+    (r1, r2, ka, kb): (&Row, &Row, WVec, WVec),
+    (x1, x2, x3): (Wide, Wide, Wide),
+    correction: impl Fn(Wide, Wide) -> (Wide, Wide),
+    inv_inertia: &[WSym; 2],
+) {
+    let zero = Wide::ZERO;
+    for ((q, &on), &(d1, d2)) in points.iter_mut().zip(has).zip(offsets).take(used) {
+        let n = q.lambda[0].max(zero);
+        let (old1, old2) = (q.lambda[1], q.lambda[2]);
+        let (a1, a2) = correction(d1, d2);
+        let new1 = Wide::select(on, Wide::select(within, old1 + n * a1, zero), old1);
+        let new2 = Wide::select(on, Wide::select(within, old2 + n * a2, zero), old2);
+        let dropped = on.and(within.not()).and(old1.ne(zero).or(old2.ne(zero)));
+        q.lambda[1] = new1;
+        q.lambda[2] = new2;
+        if dropped.any() {
+            let (pr1, pr2) = rows(&q.ra, &q.rb, inv_inertia);
+            e.push(&pr1, Wide::select(dropped, -old1, zero));
+            e.push(&pr2, Wide::select(dropped, -old2, zero));
+        }
+    }
+    if within.any() {
+        e.push(r1, Wide::select(within, -x1, zero));
+        e.push(r2, Wide::select(within, -x2, zero));
+        let tx = Wide::select(within.and(twisting), x3, zero);
+        e.wa = e.wa + ka.scale(tx);
+        e.wb = e.wb - kb.scale(tx);
+    }
+}
+
+#[inline(always)]
+#[expect(clippy::too_many_arguments, reason = "SIMD inner sliding push over split bundle state")]
+fn apply_sliding<const N: usize>(
+    e: &mut Ends,
+    points: &mut [Point; N],
+    rows_ref: &Rows<N>,
+    has: &[Mask; N],
+    offsets: &[(Wide, Wide); N],
+    used: usize,
+    (within, slides, twisting): (Mask, Mask, Mask),
+    (cr1, cr2, ka, kb): (&Row, &Row, WVec, WVec),
+    (x1, x2, x3): (Wide, Wide, Wide),
+    (friction, fold): (Wide, Wide),
+    correction: impl Fn(Wide, Wide) -> (Wide, Wide),
+) {
+    let zero = Wide::ZERO;
+    let non_stick = within.not();
     for (((q, &on), &(d1, d2)), &(r1, r2, (k11, k12, k22))) in
-        points.iter_mut().zip(has).zip(&p.offsets).zip(point_rows).take(used)
+        points.iter_mut().zip(has).zip(offsets).zip(rows_ref.iter()).take(used)
     {
         let n = q.lambda[0].max(zero);
         let (old1, old2) = (q.lambda[1], q.lambda[2]);
@@ -242,11 +341,20 @@ pub(super) fn friction<const N: usize>(
             (new1, new2) = (Wide::new(a), Wide::new(b));
         }
         let (new1, new2) = (Wide::select(on, new1, old1), Wide::select(on, new2, old2));
-        let (d1, d2) = (new1 - old1, new2 - old2);
+        // Sticking lanes apply their net wrench at the centre of pressure below so they are bit-identical
+        // whether or not a sibling lane in the bundle slides.
+        let (d1, d2) = (Wide::select(non_stick, new1 - old1, zero), Wide::select(non_stick, new2 - old2, zero));
         e.push(&r1, d1);
         e.push(&r2, d2);
         q.lambda[1] = new1;
         q.lambda[2] = new2;
+    }
+    if within.any() {
+        e.push(cr1, Wide::select(within, -x1, zero));
+        e.push(cr2, Wide::select(within, -x2, zero));
+        let tx = Wide::select(within.and(twisting), x3, zero);
+        e.wa = e.wa + ka.scale(tx);
+        e.wb = e.wb - kb.scale(tx);
     }
 }
 

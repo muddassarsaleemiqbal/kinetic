@@ -40,9 +40,8 @@ pub(crate) struct Point {
     /// Each side's radius of curvature at the point (`ContactPoint::round`): a round side's separation moves with its
     /// centre of curvature, `r ∓ ρ n`, not with its anchor.
     pub(crate) round: [Wide; 2],
-    /// The normal row's, then the two friction rows': effective mass `1 / (Σ m⁻¹ + (r × d) · I⁻¹ (r × d))` (0 if
-    /// nothing moves), ...
-    pub(crate) mass: [Wide; 3],
+    /// The normal row's effective mass `1 / (Σ m⁻¹ + (r × n) · I⁻¹ (r × n))` (0 if nothing moves), ...
+    pub(crate) mass: Wide,
     /// ... how far the bodies' free motion over the substep moves the point along the row beyond what their end
     /// velocities give, its rotation taken whole ([`Swing`]), ...
     pub(crate) drift: [Wide; 3],
@@ -149,7 +148,7 @@ impl Bundle {
             ra: WVec::ZERO,
             rb: WVec::ZERO,
             s0: Wide::ZERO,
-            mass: [Wide::ZERO; 3],
+            mass: Wide::ZERO,
             drift: [Wide::ZERO; 3],
             round: [Wide::ZERO; 2],
             lambda: [Wide::ZERO; 3],
@@ -319,13 +318,9 @@ impl Bundle {
         let (ims, threshold, one) = (self.inv_mass[0] + self.inv_mass[1], Wide::splat(NO_RESPONSE), Wide::splat(1.0));
         let [ka, kb] = self.inv_inertia;
         for q in self.points.iter_mut().take(used) {
-            // Each axis written out, so that it is a constant and the vectors' parts stay in registers.
-            let mass = |axes| {
-                let (a, b) = (Arm::new(&q.ra, axes), Arm::new(&q.rb, axes));
-                let k = ims + a.dot(&a.response(&ka)) + b.dot(&b.response(&kb));
-                Wide::select(k.gt(threshold), one.over(k), Wide::ZERO)
-            };
-            q.mass = [mass(AXES[0]), mass(AXES[1]), mass(AXES[2])];
+            let (a, b) = (Arm::new(&q.ra, AXES[0]), Arm::new(&q.rb, AXES[0]));
+            let k = ims + a.dot(&a.response(&ka)) + b.dot(&b.response(&kb));
+            q.mass = Wide::select(k.gt(threshold), one.over(k), Wide::ZERO);
         }
     }
 
