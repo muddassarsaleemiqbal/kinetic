@@ -272,8 +272,15 @@ pub fn hydraulics(k: u32, steps: u64) -> HydraulicsGate {
 /// the scheduled world made on its schedule.
 #[must_use]
 pub fn detection(kind: crate::Kind, k: u32, steps: u64) -> (Option<u64>, u64) {
-    let mut scheduled = crate::build(kind, k, 1);
-    let mut full = crate::build(kind, k, 1);
+    let make = || -> Box<dyn crate::Scene> {
+        match kind {
+            crate::Kind::Machine => Box::new(crate::scenes::machine::single(k.max(1), 1)),
+            crate::Kind::Monster => Box::new(crate::scenes::machine::single(8 * k.max(1), 1)),
+            _ => crate::build(kind, k, 1),
+        }
+    };
+    let mut scheduled = make();
+    let mut full = make();
     for s in full.stages_mut() {
         s.world.set_full_detection(true);
     }

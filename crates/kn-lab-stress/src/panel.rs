@@ -71,11 +71,8 @@ pub(crate) fn refresh(
     }
     let frames = &lab.frames;
     let info = lab.scene.info();
-    let stages = lab.scene.stages();
-    let (nodes, elements) = stages.iter().fold((0_usize, 0_usize), |(n, e), s| {
-        let (sn, se) = s.network_size();
-        (n + sn, e + se)
-    });
+    let metrics = lab.scene.metrics();
+    let [nodes, elements] = metrics.network_size;
     let hitches: Vec<f64> = frames.iter().filter(|f| f.event).map(|f| f.total).collect();
     let m = Measure {
         frame_ms: avg_worst(frames.iter().map(|f| f.total)),
@@ -107,10 +104,7 @@ pub(crate) fn refresh(
         ),
         PLAIN,
     ));
-    let (faults, fails, unconverged) = stages.iter().fold((0_u64, 0_u32, 0_u32), |(wf, f, u), s| {
-        let (sf, su) = s.solve_faults();
-        (wf + s.world.faults(), f + sf, u + su)
-    });
+    let [faults, fails, unconverged, _] = metrics.faults;
     out.push((format!("faults {faults}, solves failed {fails}, unconverged {unconverged}\n"), PLAIN));
     out.push((format!("{}\n", lab.scene.status()), PLAIN));
     out.push(("1-9 scene  [ ] scale  R rebuild  F3 panel".to_owned(), PLAIN));

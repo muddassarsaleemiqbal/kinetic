@@ -114,37 +114,6 @@ pub struct Run {
     pub warm: u32,
 }
 
-/// Sums stage-wide counters across every island of `scene`.
-fn stage_totals(scene: &dyn crate::Scene) -> ([usize; 2], [u64; 4], [u64; 3]) {
-    let (mut nodes, mut elements) = (0, 0);
-    let (mut faults, mut fails, mut unconverged, mut unsettled) = (0_u64, 0_u64, 0_u64, 0_u64);
-    let (mut short, mut singular, mut refused) = (0_u64, 0_u64, 0_u64);
-    for stage in scene.stages() {
-        let (n, e) = stage.network_size();
-        nodes += n;
-        elements += e;
-        let (f, u) = stage.solve_faults();
-        faults += stage.world.faults();
-        fails += u64::from(f);
-        unconverged += u64::from(u);
-        unsettled += stage.world.unsettled();
-        let (s, g) = stage.short_steps();
-        short += u64::from(s);
-        singular += u64::from(g);
-        refused += stage.world.refused();
-    }
-    ([nodes, elements], [faults, fails, unconverged, unsettled], [short, singular, refused])
-}
-
-/// Widest open loop joint across every island of `scene`, m.
-fn max_loop_gap(scene: &dyn crate::Scene) -> f64 {
-    scene
-        .stages()
-        .into_iter()
-        .map(|s| s.world.worst_loop_gap().map_or(0.0, |(_, g)| g.value()))
-        .fold(0.0, kn_math::det::max)
-}
-
 /// Measures `kind` at `scale` from `seed` over `run`.
 #[must_use]
 pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
@@ -156,7 +125,7 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
     let after_build = resident_mb();
     let info = scene.info();
     let per = info.steps_per_frame.max(1);
-    let multi = scene.stages().len() > 1;
+    let multi = scene.is_parallel_frame();
     let (mut frame, mut net, mut world, mut hitches) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut split = [0.0; 4];
     let mut first_ms = None;
@@ -179,7 +148,7 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
             split[1] += s.networks;
             split[2] += s.coupling;
             split[3] += s.control;
-            loop_gap = kn_math::det::max(loop_gap, max_loop_gap(scene.as_ref()));
+            loop_gap = kn_math::det::max(loop_gap, scene.metrics().loop_gap);
             if cap_s > 0.0 && started.elapsed().as_secs_f64() > cap_s {
                 capped = true;
             }
@@ -197,7 +166,7 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
                 split[2] += s.coupling;
                 split[3] += s.control;
                 event |= s.event;
-                loop_gap = kn_math::det::max(loop_gap, max_loop_gap(scene.as_ref()));
+                loop_gap = kn_math::det::max(loop_gap, scene.metrics().loop_gap);
                 if cap_s > 0.0 && started.elapsed().as_secs_f64() > cap_s {
                     capped = true;
                     break;
@@ -217,7 +186,8 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
     let done = u32::try_from(frame.len()).unwrap_or(u32::MAX);
     let steps = u32::try_from(world.len()).unwrap_or(u32::MAX);
     let n = f64::from(done.max(1));
-    let ([nodes, elements], faults, folds) = stage_totals(scene.as_ref());
+    let m = scene.metrics();
+    let [nodes, elements] = m.network_size;
     Measure {
         scene: kind.name().to_owned(),
         scale,
@@ -236,9 +206,9 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
         split_ms: split.map(|x| x / n),
         memory_mb: [after_build, resident_mb()],
         status: scene.status(),
-        faults,
-        loop_gap,
-        folds,
+        faults: m.faults,
+        loop_gap: kn_math::det::max(loop_gap, m.loop_gap),
+        folds: m.folds,
         hash: format!("{:016x}", scene.hash()),
     }
 }
@@ -283,7 +253,7 @@ pub fn verdict(kind: Kind, m: &Measure) -> Vec<Line> {
 pub fn determinism(kind: Kind, scale: u32, seed: u64, steps: u32) -> (String, Option<String>) {
     let run = || {
         let mut scene = build(kind, scale, seed);
-        if scene.stages().len() > 1 {
+        if scene.is_parallel_frame() {
             let per = scene.info().steps_per_frame.max(1);
             for _ in 0..(steps / per) {
                 scene.step_frame();

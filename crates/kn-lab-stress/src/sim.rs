@@ -121,7 +121,7 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
     }
     let per = lab.scene.info().steps_per_frame.max(1);
     let mut frame = Frame::default();
-    if lab.scene.stages().len() > 1 {
+    if lab.scene.is_parallel_frame() {
         let (total, s) = lab.scene.step_frame();
         let inv = 1.0 / f64::from(per);
         frame.total = total;

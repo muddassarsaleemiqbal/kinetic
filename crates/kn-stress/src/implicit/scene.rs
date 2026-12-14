@@ -1,0 +1,443 @@
+//! Default articulated-machine scenes stepped on `kn-implicit` (P3) with linearly implicit secant networks (P2),
+//! supporting single machines (`A-machine`, `A-monster`), whole-frame parallel fleets (`B-fleet`), and mixed worlds
+//! (`F-everything`).
+
+use std::time::Instant;
+
+use rayon::prelude::*;
+
+use kn_couple::Line;
+use kn_implicit::{Settings, Solver};
+use kn_math::DVec3;
+use kn_net::Settings as NetSettings;
+use kn_physics::{JointKind, Material, Pose, Shape};
+
+use super::model::{self, Map, View};
+use crate::archipelago::Island;
+use crate::hash::Hasher;
+use crate::scene::{Info, Metrics, Scene};
+use crate::scenes::machine::{Machine, coupled_world};
+use crate::stage::{Split, Stage};
+use crate::{Coupled, time_of};
+
+/// One articulated crane stepped by `kn-implicit` with its coupled hydraulic network using P2 linear + secant settings.
+pub struct ImplicitIsland {
+    solver: Solver,
+    map: Map,
+    coupled: Coupled<f64>,
+    machine: Machine,
+    watch: (usize, usize),
+    loops: Vec<usize>,
+    shapes: Vec<(Shape, Material)>,
+    counts: (usize, usize, usize, usize),
+    moving: [usize; 2],
+    steps: u64,
+    dt: f64,
+    loop_gap: f64,
+    lines: Vec<Line>,
+}
+
+impl ImplicitIsland {
+    /// Builds a scale-`k` crane at `origin` in collision group `group` from `seed` on `kn-implicit` + `linear` +
+    /// `secant`. Pass `shares = 1` for single-thread per island (optimal for 1 crane and parallel fleets) or `0` to
+    /// split a large elimination tree across the pool.
+    #[must_use]
+    pub fn build(origin: DVec3, k: u32, group: u32, seed: u64, shares: usize) -> Option<Self> {
+        let mut world = coupled_world();
+        let net = NetSettings { linear: true, secant: true, ..NetSettings::default() };
+        let (machine, coupled) = Machine::build_with(&mut world, (origin, k, group, seed), net)?;
+        let (hook, base) = machine.watch();
+        let counts = machine.counts;
+        let (parts, real) = world.moving_parts();
+        let shapes: Vec<(Shape, Material)> =
+            world.bodies().filter_map(|b| Some((world.shape(b)?, world.material(b)?))).collect();
+        let export = world.export();
+        let (m, map) = model::model(&export);
+        let loops: Vec<usize> = export
+            .joints
+            .iter()
+            .filter(|(_, j)| j.position.is_none() && !matches!(j.desc.kind, JointKind::Fixed))
+            .filter_map(|(id, _)| map.get(id.index()).copied().flatten().map(|(idx, _)| idx))
+            .collect();
+        let settings = Settings { shares, ..Settings::default() };
+        let dt = settings.step;
+        let solver = Solver::new(&m, settings);
+        Some(Self {
+            solver,
+            map,
+            coupled,
+            machine,
+            watch: (hook.index(), base.index()),
+            loops,
+            shapes,
+            counts,
+            moving: [parts, real],
+            steps: 0,
+            dt,
+            loop_gap: 0.0,
+            lines: Vec::new(),
+        })
+    }
+
+    fn step(&mut self) -> Split {
+        let t = time_of(self.steps, self.dt);
+        let t_ctl = Instant::now();
+        self.machine.control(&mut self.coupled.net, t);
+        let control = t_ctl.elapsed().as_secs_f64() * 1e3;
+
+        let t_cpl1 = Instant::now();
+        self.coupled.sense(&View { solver: &self.solver, map: &self.map });
+        let cpl1 = t_cpl1.elapsed().as_secs_f64() * 1e3;
+
+        let t_net1 = Instant::now();
+        self.coupled.solve(self.dt);
+        let net1 = t_net1.elapsed().as_secs_f64() * 1e3;
+
+        let t_cpl2 = Instant::now();
+        self.lines.clear();
+        self.coupled.drive(&mut self.lines);
+        for l in &self.lines {
+            if let Some((k, _)) = self.map.get(l.joint.index()).copied().flatten() {
+                self.solver.set_drive(k, l.effort, l.damping);
+            }
+        }
+        let cpl2 = t_cpl2.elapsed().as_secs_f64() * 1e3;
+
+        let t_phys = Instant::now();
+        self.solver.step();
+        let physics = t_phys.elapsed().as_secs_f64() * 1e3;
+
+        let t_cpl3 = Instant::now();
+        self.coupled.settle(&View { solver: &self.solver, map: &self.map }, self.dt);
+        let cpl3 = t_cpl3.elapsed().as_secs_f64() * 1e3;
+
+        let t_net2 = Instant::now();
+        self.coupled.commit();
+        let net2 = t_net2.elapsed().as_secs_f64() * 1e3;
+
+        let gap = self.loops.iter().map(|&k| self.solver.joint_gap(k)).fold(0.0, kn_math::det::max);
+        self.loop_gap = kn_math::det::max(self.loop_gap, gap);
+        self.steps += 1;
+
+        Split { physics, networks: net1 + net2, coupling: cpl1 + cpl2 + cpl3, control, event: false }
+    }
+
+    fn status(&self) -> String {
+        let (hook, base) = self.watch;
+        let (hp, _) = self.solver.body_pose(hook);
+        let (_, bq) = self.solver.body_pose(base);
+        let along = bq * DVec3::X;
+        let boom = libm::atan2(along.y, kn_math::det::sqrt(along.x * along.x + along.z * along.z)).to_degrees();
+        format!("hook at {:.3} m, boom at {boom:.2}°", hp.y)
+    }
+
+    fn hash_into(&self, h: &mut Hasher) {
+        for i in 0..self.shapes.len() {
+            let (x, q) = self.solver.body_pose(i);
+            let (v, w) = self.solver.body_velocity(i);
+            h.vec(x);
+            h.f64(q.x);
+            h.f64(q.y);
+            h.f64(q.z);
+            h.f64(q.w);
+            h.vec(v);
+            h.vec(w);
+        }
+        h.network(&self.coupled.net);
+    }
+}
+
+/// An island inside a parallel scene: either a `kn-implicit` crane or a standard `kn-physics` stage.
+pub enum FleetIsland {
+    /// An articulated machine stepped by `kn-implicit` + P2 networks.
+    Implicit(Box<ImplicitIsland>),
+    /// A standard `Stage` island (used for networks/hydraulics in `F-everything`).
+    Stage(Box<Island>),
+}
+
+impl FleetIsland {
+    fn step(&mut self) -> Split {
+        match self {
+            Self::Implicit(i) => i.step(),
+            Self::Stage(i) => i.step(),
+        }
+    }
+}
+
+/// A scene of independent islands (implicit cranes and/or standard stages) stepped in parallel over whole frames.
+pub struct ImplicitScene {
+    islands: Vec<FleetIsland>,
+    steps_per_frame: u32,
+}
+
+impl ImplicitScene {
+    /// Wraps `islands`, stepping `steps_per_frame` world steps per 60 fps frame.
+    #[must_use]
+    pub fn new(islands: Vec<FleetIsland>, steps_per_frame: u32) -> Self {
+        Self { islands, steps_per_frame }
+    }
+
+    fn run_parallel(&mut self, steps: u32) -> (f64, Split) {
+        let start = Instant::now();
+        let sum = self
+            .islands
+            .par_iter_mut()
+            .map(|isl| {
+                let mut acc = Split::default();
+                for _ in 0..steps {
+                    let s = isl.step();
+                    acc.physics += s.physics;
+                    acc.networks += s.networks;
+                    acc.coupling += s.coupling;
+                    acc.control += s.control;
+                    acc.event |= s.event;
+                }
+                acc
+            })
+            .reduce(Split::default, |mut a, b| {
+                a.physics += b.physics;
+                a.networks += b.networks;
+                a.coupling += b.coupling;
+                a.control += b.control;
+                a.event |= b.event;
+                a
+            });
+        let wall = start.elapsed().as_secs_f64() * 1e3;
+        let total = sum.total();
+        let split = if total > 0.0 {
+            let scale = wall / total;
+            Split {
+                physics: sum.physics * scale,
+                networks: sum.networks * scale,
+                coupling: sum.coupling * scale,
+                control: sum.control * scale,
+                event: sum.event,
+            }
+        } else {
+            Split { physics: wall, event: sum.event, ..Split::default() }
+        };
+        (wall, split)
+    }
+}
+
+impl Scene for ImplicitScene {
+    fn step(&mut self) -> Split {
+        if self.islands.len() == 1 {
+            self.islands.first_mut().map_or_else(Split::default, FleetIsland::step)
+        } else {
+            self.run_parallel(1).1
+        }
+    }
+
+    fn step_frame(&mut self) -> (f64, Split) {
+        let per = self.steps_per_frame.max(1);
+        if self.islands.len() == 1 {
+            let mut sum = Split::default();
+            for _ in 0..per {
+                let s = self.step();
+                sum.physics += s.physics;
+                sum.networks += s.networks;
+                sum.coupling += s.coupling;
+                sum.control += s.control;
+                sum.event |= s.event;
+            }
+            (sum.total(), sum)
+        } else {
+            self.run_parallel(per)
+        }
+    }
+
+    fn is_parallel_frame(&self) -> bool {
+        self.islands.len() > 1
+    }
+
+    fn stages(&self) -> Vec<&Stage> {
+        self.islands
+            .iter()
+            .filter_map(|isl| match isl {
+                FleetIsland::Stage(s) => Some(&s.stage),
+                FleetIsland::Implicit(_) => None,
+            })
+            .collect()
+    }
+
+    fn stages_mut(&mut self) -> Vec<&mut Stage> {
+        self.islands
+            .iter_mut()
+            .filter_map(|isl| match isl {
+                FleetIsland::Stage(s) => Some(&mut s.stage),
+                FleetIsland::Implicit(_) => None,
+            })
+            .collect()
+    }
+
+    fn info(&self) -> Info {
+        let mut info = Info { steps_per_frame: self.steps_per_frame, ..Info::default() };
+        for isl in &self.islands {
+            match isl {
+                FleetIsland::Implicit(imp) => {
+                    let (b, j, l, c) = imp.counts;
+                    info.bodies += b;
+                    info.joints += j;
+                    info.loops += l;
+                    info.couplings += c;
+                    info.moving[0] += imp.moving[0];
+                    info.moving[1] += imp.moving[1];
+                    info.nodes += imp.coupled.net.node_count();
+                    info.elements += imp.coupled.net.element_count();
+                    info.networks += 1;
+                }
+                FleetIsland::Stage(s) => {
+                    for p in &s.parts {
+                        let (b, j, l, c) = p.counts();
+                        info.bodies += b;
+                        info.joints += j;
+                        info.loops += l;
+                        info.couplings += c;
+                    }
+                    let (n, e) = s.stage.network_size();
+                    info.nodes += n;
+                    info.elements += e;
+                    info.networks += s.stage.nets.len() + s.stage.ac.len();
+                    let (parts, real) = s.stage.world.moving_parts();
+                    info.moving[0] += parts;
+                    info.moving[1] += real;
+                }
+            }
+        }
+        info
+    }
+
+    fn metrics(&self) -> Metrics {
+        let mut m = Metrics::default();
+        for isl in &self.islands {
+            match isl {
+                FleetIsland::Implicit(imp) => {
+                    m.network_size[0] += imp.coupled.net.node_count();
+                    m.network_size[1] += imp.coupled.net.element_count();
+                    m.faults[1] += u64::from(imp.coupled.failures);
+                    m.faults[2] += u64::from(imp.coupled.unconverged);
+                    m.loop_gap = kn_math::det::max(m.loop_gap, imp.loop_gap);
+                    m.folds[0] += u64::from(imp.coupled.short_stepped);
+                    m.folds[1] += u64::from(imp.coupled.singular);
+                }
+                FleetIsland::Stage(s) => {
+                    let st = &s.stage;
+                    let (n, e) = st.network_size();
+                    m.network_size[0] += n;
+                    m.network_size[1] += e;
+                    let (f, u) = st.solve_faults();
+                    m.faults[0] += st.world.faults();
+                    m.faults[1] += u64::from(f);
+                    m.faults[2] += u64::from(u);
+                    m.faults[3] += st.world.unsettled();
+                    let gap = st.world.worst_loop_gap().map_or(0.0, |(_, g)| g.value());
+                    m.loop_gap = kn_math::det::max(m.loop_gap, gap);
+                    let (sh, sg) = st.short_steps();
+                    m.folds[0] += u64::from(sh);
+                    m.folds[1] += u64::from(sg);
+                    m.folds[2] += st.world.refused();
+                }
+            }
+        }
+        m
+    }
+
+    fn visuals(&self) -> Vec<(usize, usize, Shape, Material, Pose)> {
+        let mut out = Vec::new();
+        for (island, isl) in self.islands.iter().enumerate() {
+            match isl {
+                FleetIsland::Implicit(imp) => {
+                    for (idx, &(shape, material)) in imp.shapes.iter().enumerate() {
+                        if island > 0 && shape.volume().value() >= 1e6 {
+                            continue;
+                        }
+                        let (position, rotation) = imp.solver.body_pose(idx);
+                        out.push((island, idx, shape, material, Pose { position, rotation }));
+                    }
+                }
+                FleetIsland::Stage(s) => {
+                    let w = &s.stage.world;
+                    for (idx, b) in w.bodies().enumerate() {
+                        if let (Some(shape), Some(material), Some(pose)) = (w.shape(b), w.material(b), w.pose(b)) {
+                            if island > 0 && shape.volume().value() >= 1e6 {
+                                continue;
+                            }
+                            out.push((island, idx, shape, material, pose));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn body_pose(&self, island: usize, body: usize) -> Option<Pose> {
+        match self.islands.get(island)? {
+            FleetIsland::Implicit(imp) => {
+                if body >= imp.shapes.len() {
+                    return None;
+                }
+                let (position, rotation) = imp.solver.body_pose(body);
+                Some(Pose { position, rotation })
+            }
+            FleetIsland::Stage(s) => {
+                let id = s.stage.world.bodies().nth(body)?;
+                s.stage.world.pose(id)
+            }
+        }
+    }
+
+    fn hash(&self) -> u64 {
+        let mut h = Hasher::default();
+        for isl in &self.islands {
+            match isl {
+                FleetIsland::Implicit(imp) => imp.hash_into(&mut h),
+                FleetIsland::Stage(s) => s.stage.hash_into(&mut h),
+            }
+        }
+        h.finish()
+    }
+
+    fn status(&self) -> String {
+        let mut parts = Vec::new();
+        let (mut fails, mut unconverged) = (0_u32, 0_u32);
+        for isl in &self.islands {
+            match isl {
+                FleetIsland::Implicit(imp) => {
+                    parts.push(imp.status());
+                    fails += imp.coupled.failures;
+                    unconverged += imp.coupled.unconverged;
+                }
+                FleetIsland::Stage(s) => {
+                    for p in &s.parts {
+                        let text = p.status(&s.stage);
+                        if !text.is_empty() {
+                            parts.push(text);
+                        }
+                    }
+                    let (f, u) = s.stage.solve_faults();
+                    fails += f;
+                    unconverged += u;
+                }
+            }
+        }
+        let mut out = parts.join("; ");
+        if fails + unconverged > 0 {
+            out.push_str(&format!(" [solves failed {fails}, unconverged {unconverged}]"));
+        }
+        out
+    }
+}
+
+/// Scene A / A-monster: one articulated machine of scale `k` on `kn-implicit` + P2 linear/secant networks.
+#[must_use]
+pub fn single(k: u32, seed: u64) -> ImplicitScene {
+    // One crane is fastest single-threaded (192 µs/step on M4); larger monster cranes split their factor on the pool.
+    let shares = usize::from(k <= 1);
+    let islands: Vec<FleetIsland> = ImplicitIsland::build(DVec3::ZERO, k, 1, seed, shares)
+        .into_iter()
+        .map(|i| FleetIsland::Implicit(Box::new(i)))
+        .collect();
+    ImplicitScene::new(islands, 4)
+}

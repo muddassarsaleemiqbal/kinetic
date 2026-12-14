@@ -30,7 +30,7 @@ pub use composite::{Composite, Part};
 pub use couple::Coupled;
 pub use hash::Hasher;
 pub use rng::Rng;
-pub use scene::{Budget, Info, Kind, Per, Scene, build};
+pub use scene::{Budget, Info, Kind, Metrics, Per, Scene, build};
 pub use scenes::vehicle::scene_lifted as vehicle_lifted;
 pub use stage::{Split, Stage};
 

@@ -4,6 +4,7 @@
 //! one machine (`examples/implicit.rs`). The world stays the default; this is the switch.
 
 mod model;
+pub mod scene;
 
 use std::time::Instant;
 

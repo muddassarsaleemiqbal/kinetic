@@ -3,7 +3,7 @@
 //! moved to where the solver has it every frame.
 
 use bevy::prelude::*;
-use kn_physics::{BodyId, Material, Pose, Shape};
+use kn_physics::{Material, Pose, Shape};
 use kn_shell::camera::Flyer;
 use kn_shell::draw::shape_mesh;
 
@@ -13,7 +13,7 @@ use crate::sim::Lab;
 #[derive(Component)]
 pub(crate) struct Drawn {
     island: usize,
-    body: BodyId,
+    body: usize,
 }
 
 /// Meshes and materials made so far.
@@ -85,20 +85,7 @@ pub(crate) fn draw(
     if lab.drawn {
         return;
     }
-    let stages = lab.scene.stages();
-    let mut bodies: Vec<(usize, BodyId, Shape, Material, Pose)> = Vec::new();
-    for (island, stage) in stages.iter().enumerate() {
-        let world = &stage.world;
-        for b in world.bodies() {
-            if let (Some(shape), Some(material), Some(pose)) = (world.shape(b), world.material(b), world.pose(b)) {
-                // Skip duplicate ground slabs from later islands.
-                if island > 0 && shape.volume().value() >= 1e6 {
-                    continue;
-                }
-                bodies.push((island, b, shape, material, pose));
-            }
-        }
-    }
+    let bodies = lab.scene.visuals();
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     for (_, _, shape, _, pose) in &bodies {
         if shape.volume().value() < 1e6 {
@@ -125,9 +112,8 @@ pub(crate) fn draw(
 
 /// Moves every drawn body to where the solver has it.
 pub(crate) fn sync(lab: Res<Lab>, mut drawn: Query<(&Drawn, &mut Transform)>) {
-    let stages = lab.scene.stages();
     for (d, mut t) in &mut drawn {
-        if let Some(p) = stages.get(d.island).and_then(|s| s.world.pose(d.body)) {
+        if let Some(p) = lab.scene.body_pose(d.island, d.body) {
             *t = transform(&p);
         }
     }

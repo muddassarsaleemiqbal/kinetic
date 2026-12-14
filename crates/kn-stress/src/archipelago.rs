@@ -57,7 +57,7 @@ impl Island {
         Self { stage, parts, steps: 0 }
     }
 
-    fn step(&mut self) -> Split {
+    pub(crate) fn step(&mut self) -> Split {
         let t = crate::time_of(self.steps, self.stage.dt);
         let mut event = false;
         let started = Instant::now();

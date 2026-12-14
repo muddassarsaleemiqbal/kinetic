@@ -164,6 +164,19 @@ pub struct Info {
     pub steps_per_frame: u32,
 }
 
+/// A scene's runtime counters across all of its islands.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Metrics {
+    /// Network nodes and elements.
+    pub network_size: [usize; 2],
+    /// Physics faults, failed solves, unconverged solves, unsettled contacts.
+    pub faults: [u64; 4],
+    /// Widest loop joint gap seen so far, m.
+    pub loop_gap: f64,
+    /// Short-stepped solves, singular parts, refused world inputs.
+    pub folds: [u64; 3],
+}
+
 /// A monster scene.
 pub trait Scene: Send + Sync {
     /// One step: its controls move, then its world and networks step.
@@ -183,12 +196,60 @@ pub trait Scene: Send + Sync {
         }
         (sum.total(), sum)
     }
-    /// Its world and networks (one per independent island).
+    /// Whether this scene benefits from stepping whole frames as parallel island tasks.
+    fn is_parallel_frame(&self) -> bool {
+        self.stages().len() > 1
+    }
+    /// Its world and networks (one per independent `Stage` island).
     fn stages(&self) -> Vec<&Stage>;
     /// Its worlds and networks, to change (a gate's reference settings).
     fn stages_mut(&mut self) -> Vec<&mut Stage>;
     /// Its size.
     fn info(&self) -> Info;
+    /// Runtime metrics aggregated across every island.
+    fn metrics(&self) -> Metrics {
+        let mut m = Metrics::default();
+        for stage in self.stages() {
+            let (n, e) = stage.network_size();
+            m.network_size[0] += n;
+            m.network_size[1] += e;
+            let (f, u) = stage.solve_faults();
+            m.faults[0] += stage.world.faults();
+            m.faults[1] += u64::from(f);
+            m.faults[2] += u64::from(u);
+            m.faults[3] += stage.world.unsettled();
+            let gap = stage.world.worst_loop_gap().map_or(0.0, |(_, g)| g.value());
+            m.loop_gap = kn_math::det::max(m.loop_gap, gap);
+            let (s, g) = stage.short_steps();
+            m.folds[0] += u64::from(s);
+            m.folds[1] += u64::from(g);
+            m.folds[2] += stage.world.refused();
+        }
+        m
+    }
+    /// Visual bodies across all islands: `(island, body_index, shape, material, pose)`.
+    fn visuals(&self) -> Vec<(usize, usize, kn_physics::Shape, kn_physics::Material, kn_physics::Pose)> {
+        let mut out = Vec::new();
+        for (island, stage) in self.stages().iter().enumerate() {
+            let w = &stage.world;
+            for (idx, b) in w.bodies().enumerate() {
+                if let (Some(shape), Some(material), Some(pose)) = (w.shape(b), w.material(b), w.pose(b)) {
+                    if island > 0 && shape.volume().value() >= 1e6 {
+                        continue;
+                    }
+                    out.push((island, idx, shape, material, pose));
+                }
+            }
+        }
+        out
+    }
+    /// Current pose of `(island, body_index)` for visual syncing.
+    fn body_pose(&self, island: usize, body: usize) -> Option<kn_physics::Pose> {
+        let stages = self.stages();
+        let w = &stages.get(island)?.world;
+        let id = w.bodies().nth(body)?;
+        w.pose(id)
+    }
     /// Its state, hashed.
     fn hash(&self) -> u64 {
         let mut h = Hasher::default();
@@ -208,8 +269,8 @@ pub trait Scene: Send + Sync {
 pub fn build(kind: Kind, scale: u32, seed: u64) -> Box<dyn Scene> {
     let k = scale.max(1);
     match kind {
-        Kind::Machine => Box::new(crate::scenes::machine::single(k, seed)),
-        Kind::Monster => Box::new(crate::scenes::machine::single(8 * k, seed)),
+        Kind::Machine => Box::new(crate::implicit::scene::single(k, seed)),
+        Kind::Monster => Box::new(crate::implicit::scene::single(8 * k, seed)),
         Kind::Fleet => Box::new(crate::scenes::fleet::fleet(k, seed)),
         Kind::Pickups => Box::new(crate::scenes::pickups::scene(k, seed)),
         Kind::Harness => Box::new(crate::scenes::harness::scene(k, seed)),

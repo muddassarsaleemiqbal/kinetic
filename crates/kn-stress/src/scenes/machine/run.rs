@@ -183,7 +183,7 @@ impl Part for Worked {
     }
 }
 
-/// Scene A: one monster machine of scale `k`.
+/// Scene A: one monster machine of scale `k` on the shipping reduced-coordinate core (used by tests and detection gate).
 #[must_use]
 pub fn single(k: u32, seed: u64) -> Composite {
     let mut stage = Stage::new(coupled_world());
