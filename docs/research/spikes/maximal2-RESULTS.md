@@ -22,9 +22,9 @@ Spike M had to be fixed first; without them every pile that is not perfectly axi
 | M2 unconverged | 0 / 2,400 | **0 / 480** | 0 / 2,400 | 0 | 0 | **0 / 480** | 0 / 480 |
 | Spike M ms a step | 0.38 | 3.9 | 0.39 | 0.16 | 0.54 | 125 | not run |
 | Spike M unconverged | 0 | **428 / 480** | 0 | 0 | 0 | **480 / 480** (collapses) | — |
-| Spike R ms a step (as published) | 1.00 | 3.1 | 28.6 | 0.50 | 1.47 | 2.9 | 0.65 |
-| Spike R with the wheel fix | 1.0 | 1.04 | 11.5 | 0.50 | 1.47 | 2.9 | 0.65 |
-| Spike R accuracy note | exact | half speed (fixed: exact) | fails (fixed: 12 % off) | | | 1.2 cm drift | not at rest at 2 s, 10 cm drift |
+| Spike R ms a step (as published) | 1.00 | 3.1 | 26.1 | 0.50 | 1.47 | 3.0 | 0.60 |
+| Spike R with the wheel fix | 1.08 | 1.00 | 11.4 | 0.52 | 1.47 | 3.0 | 0.60 |
+| Spike R accuracy note | exact | half speed (fixed: 0.008 %) | blows up (fixed: 12 % off, box friction) | loops 1.6e-10 m | | 1.2 cm creep, residual 0.12 m/s | not at rest at 2 s, 10 cm drift |
 
 (Spike R's columns are its own fixed 4 + 1 Gauss-Seidel sweeps: it never converges to M2's 1e-6 m/s on a pile;
 see `../reduced/RESULTS.md`, "Spike M's extra scenes".)
@@ -195,3 +195,60 @@ Spike M's. Raw logs: `results/m2-*`, `results/m2s4-*`, `results/m2jit-*`, `resul
 | Parallelism | islands in parallel (rayon), subtree forks above 100k FLOPs |
 </content>
 </invoke>
+
+## The three options
+
+**Recommendation: keep R (option 1), with its two cheap fixes, and do not switch to M2 now.** Revisit the switch
+only if M2 gets a bounded-cost pile path and a measured mixed scene (below). Option 3 as worded does not work in
+reduced coordinates; its workable form is a later, separate decision.
+
+**1. Keep R.**
+- *For:* cost is fixed by its 4 + 1 sweeps, so it is bounded and small everywhere: 0.6 ms for 180 tumbling
+  cubes, 1.0 ms for the train dropped from 5 cm. RK4 keeps energy far better than BDF2 (chain +0.001 % against
+  −1.09 %). It is the family the game already uses, so it needs no rewrite.
+- *Against, measured here:*
+  - A real bug made every spinning wheel lose its contact (S1-drop at half speed, S1-slip blown up). It is fixed
+    by `--cylinder-support`, which should become the default.
+  - Friction is a box, not a disk (up to 41 % too strong diagonally). The fix is small.
+  - Wheelspin costs ~10 ms a step (the RK4 turn limit).
+  - Piles never converge: residual 0.1–0.7 m/s, and unaligned piles still move after 2 s with 5× the physical
+    drift.
+- *Verdict:* the bugs are cheap; pile accuracy and wheelspin cost are R's real open items.
+
+**2. Switch to M2.**
+- *For:* on everything articulated it is better on both axes. Against R with its fix:
+  - the train runs 3× faster (0.36 against 1.08 ms);
+  - S1-drop runs 1.3× faster (0.76 against 1.00 ms), converged on every step;
+  - S1-slip runs 11× faster (1.04 against 11.4 ms), with exact Coulomb friction, where R is 12 % off its own
+    traction balance;
+  - contacts are rigid (1e-11 m against 1e-3 m), and loops close sparsely to 4e-14 m.
+  
+  And it converges piles to the physical answer.
+- *Against:*
+  - A moving 180-cube pile costs 8.6 ms on average, 144 ms at p99 and about 1 s in the worst step: unusable in
+    a frame budget. Neither cure I tried removes that.
+  - Mixed vehicle-in-pile scenes are untested and likely slow (the articulated ADMM took 150–200 iterations a
+    step on piles).
+  - Its narrow phase needed three fixes and still lacks edge–edge contacts.
+  - BDF2 is dissipative.
+  - There is no parallelism inside an island, the same as R.
+  - It is about 2,100 lines of safeguarded iterative solvers with no convergence guarantee, made safe only by
+    the outer residual check.
+  - Switching means rewriting the core.
+- *Verdict:* the target set for M2 is met, and the decision still doesn't flip, because the pile tail is
+  exactly the robustness problem that sank Spike M, moved from "unconverged" to "unbounded cost".
+- *What would flip it:* a bounded-cost Gauss–Seidel path for joint-free islands, plus a measured vehicle in a
+  pile under ~2 ms. With those, M2 would be the better core for a machine-heavy game.
+
+**3. Hybrid: R's tree and contacts, with a sparse `LDLᵀ` only for loop rows.**
+- *The obstacle:* the sparsity that lets M close 300 loops to 4e-14 m comes from the maximal-coordinate KKT
+  `[M Jᵀ; J 0]`, which is sparse. In reduced coordinates a loop row's Delassus block is `J_L H⁻¹ J_Lᵀ`, and
+  `H⁻¹` couples every link of a tree, so the loop rows of one tree form a **dense** block whatever the
+  factorization. A serial chain's `H` is itself dense. A sparse `LDLᵀ` of R's loop rows would buy nothing.
+- *The workable form* is the reverse: cut a loop-dense sub-machine out of R's tree and solve it in maximal form
+  with M2's articulated path (`LDLᵀ` + ADMM), coupled to R through its Delassus response. That is two cores and
+  an interface, a large project.
+- *Is it needed?* Not yet. R's dense blocks cost about 1 MFLOP a substep at 30 loops in a tree, and S2's
+  30-loop arm runs in 0.5 ms. The ready-built crane and excavator have a handful of cylinders each. Dense
+  O(L³) only hurts past roughly 50–100 loops in one tree (a lattice boom or truss).
+- *Verdict:* record it as the plan for that case. Don't build it now.

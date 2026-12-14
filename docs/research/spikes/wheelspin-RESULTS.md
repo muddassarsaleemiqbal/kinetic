@@ -30,7 +30,7 @@ The ten-thread slip run took 2.022 ms mean, 10.968 ms p99 and 48.529 ms worst. T
 
 ## Diagnosis
 
-The baseline was a fresh copy of [Spike R](reduced-RESULTS.md#spike-ms-extra-scenes-added-for-the-spike-m2-comparison) with smooth cylinder support enabled and a counter in the RK4 loop. S1-slip is a single tree of 72 wagons and 288 wheels, four driven at 4,500 N·m each, 2,400 steps at 240 Hz. All runs use the same scene, f64, Ω batching, centroid rooting, one physics substep and 60 Hz soft contacts. Times cover the world step including contact detection and write-back. Scene diagnostics run outside the timer.
+The baseline was a fresh copy of [Spike R](../reduced/RESULTS.md#spike-ms-extra-scenes-added-for-the-spike-m2-comparison) with smooth cylinder support enabled and a counter in the RK4 loop. S1-slip is a single tree of 72 wagons and 288 wheels, four driven at 4,500 N·m each, 2,400 steps at 240 Hz. All runs use the same scene, f64, Ω batching, centroid rooting, one physics substep and 60 Hz soft contacts. Times cover the world step including contact detection and write-back. Scene diagnostics run outside the timer.
 
 The [baseline trace](bench/before.txt) reproduces R's final hash and 11.6354% traction error. Free motion plus Ω took 11.029 of 11.813 ms (93%). The 0.05 rad turn rule ran **120,093 RK4 microsteps** over 2,400 steps, averaging 50.04, each with four whole-tree ABA evaluations. The fastest wheel reached 949 rad/s. The earlier estimate of 36 microsteps at 440 rad/s describes one speed, not the run average.
 
@@ -66,4 +66,4 @@ export CARGO_HOME="$HOME/.cargo" RUSTUP_HOME="$HOME/.rustup" CARGO_BUILD_JOBS=1 
 
 [Acceptance script](bench.sh) runs one process at a time and compares 12 hashes. [Ablations](bench_extras.sh) are optional. [Load check](waitload.sh) reads the one-minute value from uptime before each process, strictly below 6 for builds and one thread or below 4 for ten threads. No audio. No third-party source added.
 
-References include the [shared specification](SPEC.md), [M2 comparison](maximal2-RESULTS.md#the-three-options), [round-nine review, finding 5](../review-round9.md), [University Physics §11.4 on gyroscope precession](https://openstax.org/books/university-physics-volume-1/pages/11-4-precession-of-a-gyroscope), and [non-smooth contact dynamics, §2](https://www.mdpi.com/2075-4442/7/7/59). The step bound and the stability polynomial above are derived here.
+References include the [shared specification](../SPEC.md), [M2 comparison](../maximal2/RESULTS.md#the-three-options), [round-nine review, finding 5](../../review-round9.md), [University Physics §11.4 on gyroscope precession](https://openstax.org/books/university-physics-volume-1/pages/11-4-precession-of-a-gyroscope), and [non-smooth contact dynamics, §2](https://www.mdpi.com/2075-4442/7/7/59). The step bound and the stability polynomial above are derived here.

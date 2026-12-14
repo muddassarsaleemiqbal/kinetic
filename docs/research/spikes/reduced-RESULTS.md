@@ -287,3 +287,5 @@ results reproduce) re-derives the tread-edge support point at the current pose. 
    180-cube pile creeps 1.2 cm, and an unaligned pile is still moving after 2 s with ~10 cm of drift where the
    physical answer is ~2 cm and rest. The cost, though, is **bounded and small** (0.6–3 ms at 180 cubes): the
    opposite trade from M2.
+
+Unit tests after these changes: 9, all pass (`bench/test-r.txt`). New code: `World::add_dynamic_moving`, `scenes::run_s4_jitter`, the `--cylinder-support` flag, `--scene s4jitter` (also in `--scene extras`), `bench_extras.sh`.
