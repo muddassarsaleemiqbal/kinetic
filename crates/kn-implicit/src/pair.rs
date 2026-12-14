@@ -72,6 +72,8 @@ pub(crate) struct PairState {
     pairs_buf: Vec<(usize, usize)>,
     /// Reusable inverse-mass scratch buffer for PGS.
     inv_m: Vec<(f64, DMat3)>,
+    /// Reusable per-contact constants for PGS, one a contact (`Prep`).
+    prep: Vec<Prep>,
     /// Reusable narrow-phase manifold scratch buffer.
     manifolds: Vec<ContactManifold<(), ()>>,
 }
@@ -167,6 +169,7 @@ impl PairState {
             grp_boxes: Vec::new(),
             pairs_buf: Vec::new(),
             inv_m: Vec::new(),
+            prep: Vec::new(),
             manifolds: Vec::new(),
         }
     }
@@ -461,9 +464,13 @@ impl PairState {
             }
         }
         let inv_h = 1.0 / h.max(1e-9);
+        // What a contact's sweep reads that no sweep changes (its bodies, levers, effective masses and bias), found
+        // once a step rather than once a sweep: the same arithmetic, so the same impulses bit for bit.
+        self.prep.clear();
+        self.prep.extend(self.contacts.iter().map(|c| prep(c, bodies, inv_m, inv_h)));
         for _ in 0..PGS_ITERS {
-            for c in &mut self.contacts {
-                solve_one_contact(c, bodies, inv_m, vel, inv_h);
+            for (c, p) in self.contacts.iter_mut().zip(&self.prep) {
+                solve_one_contact(c, p, vel);
             }
         }
         // Record net pair-contact impulses on articulated KKT bodies for bidirectional coupling.
@@ -537,13 +544,27 @@ fn wake_touching(contacts: &[PairContact], bodies: &mut [Body]) {
     }
 }
 
-fn solve_one_contact(
-    c: &mut PairContact,
-    bodies: &[Body],
-    inv_m: &[(f64, DMat3)],
-    vel: &mut [(DVec3, DVec3)],
-    inv_h: f64,
-) {
+/// A contact's constants for a step's sweeps: its two carriers (`usize::MAX` for a static surface), their inverse
+/// masses and world inverse inertias, its levers from their centres, its effective masses along the normal and the two
+/// tangents, and its bias; `None` where neither side moves.
+#[derive(Clone, Copy, Debug)]
+struct Prep {
+    ea: usize,
+    eb: usize,
+    ma: f64,
+    iia: DMat3,
+    mb: f64,
+    iib: DMat3,
+    ra: DVec3,
+    rb: DVec3,
+    kn: f64,
+    kt1: f64,
+    kt2: f64,
+    bias: f64,
+    moves: bool,
+}
+
+fn prep(c: &PairContact, bodies: &[Body], inv_m: &[(f64, DMat3)], inv_h: f64) -> Prep {
     let ea = if c.body_a == usize::MAX { usize::MAX } else { carrier_of(bodies, c.body_a) };
     let eb = carrier_of(bodies, c.body_b);
     let (ma, iia, xa) = if ea == usize::MAX {
@@ -554,18 +575,7 @@ fn solve_one_contact(
     };
     let (mb, iib) = inv_m.get(eb).copied().unwrap_or((0.0, DMat3::ZERO));
     let xb = bodies.get(eb).map_or(DVec3::ZERO, |b| b.x);
-    if ma + mb == 0.0 {
-        return;
-    }
     let (ra, rb) = (c.point_a - xa, c.point_b - xb);
-    let (va, wa) = if ea == usize::MAX {
-        (DVec3::ZERO, DVec3::ZERO)
-    } else {
-        vel.get(ea).copied().unwrap_or((DVec3::ZERO, DVec3::ZERO))
-    };
-    let (vb, wb) = vel.get(eb).copied().unwrap_or((DVec3::ZERO, DVec3::ZERO));
-    let vrel = (vb + wb.cross(rb)) - (va + wa.cross(ra));
-    let kn = eff_mass(ma, iia, ra, mb, iib, rb, c.normal);
     let bias = if c.dist < -SLOP {
         BAUMGARTE * inv_h * (-c.dist - SLOP)
     } else if c.dist > 0.0 {
@@ -573,28 +583,47 @@ fn solve_one_contact(
     } else {
         0.0
     };
-    let dln = if kn > 0.0 { (-(vrel.dot(c.normal)) + bias) / kn } else { 0.0 };
+    Prep {
+        ea,
+        eb,
+        ma,
+        iia,
+        mb,
+        iib,
+        ra,
+        rb,
+        kn: eff_mass(ma, iia, ra, mb, iib, rb, c.normal),
+        kt1: eff_mass(ma, iia, ra, mb, iib, rb, c.t1),
+        kt2: eff_mass(ma, iia, ra, mb, iib, rb, c.t2),
+        bias,
+        moves: ma + mb != 0.0,
+    }
+}
+
+/// A body's velocity in `vel`, zero for a static surface (`usize::MAX`).
+fn vel_of(vel: &[(DVec3, DVec3)], i: usize) -> (DVec3, DVec3) {
+    if i == usize::MAX { (DVec3::ZERO, DVec3::ZERO) } else { vel.get(i).copied().unwrap_or((DVec3::ZERO, DVec3::ZERO)) }
+}
+
+fn solve_one_contact(c: &mut PairContact, p: &Prep, vel: &mut [(DVec3, DVec3)]) {
+    if !p.moves {
+        return;
+    }
+    let (va, wa) = vel_of(vel, p.ea);
+    let (vb, wb) = vel_of(vel, p.eb);
+    let vrel = (vb + wb.cross(p.rb)) - (va + wa.cross(p.ra));
+    let dln = if p.kn > 0.0 { (-(vrel.dot(c.normal)) + p.bias) / p.kn } else { 0.0 };
     let new_n = (c.impulse[0] + dln).max(0.0);
     let dn = new_n - c.impulse[0];
     c.impulse[0] = new_n;
     if dn != 0.0 {
-        let imp = c.normal * dn;
-        if ea != usize::MAX {
-            apply_impulse(ea, -imp, c.point_a, bodies, inv_m, vel);
-        }
-        apply_impulse(eb, imp, c.point_b, bodies, inv_m, vel);
+        push(p, c.normal * dn, vel);
     }
-    let (va, wa) = if ea == usize::MAX {
-        (DVec3::ZERO, DVec3::ZERO)
-    } else {
-        vel.get(ea).copied().unwrap_or((DVec3::ZERO, DVec3::ZERO))
-    };
-    let (vb, wb) = vel.get(eb).copied().unwrap_or((DVec3::ZERO, DVec3::ZERO));
-    let vrel = (vb + wb.cross(rb)) - (va + wa.cross(ra));
-    let kt1 = eff_mass(ma, iia, ra, mb, iib, rb, c.t1);
-    let kt2 = eff_mass(ma, iia, ra, mb, iib, rb, c.t2);
-    let try1 = c.impulse[1] + if kt1 > 0.0 { -vrel.dot(c.t1) / kt1 } else { 0.0 };
-    let try2 = c.impulse[2] + if kt2 > 0.0 { -vrel.dot(c.t2) / kt2 } else { 0.0 };
+    let (va, wa) = vel_of(vel, p.ea);
+    let (vb, wb) = vel_of(vel, p.eb);
+    let vrel = (vb + wb.cross(p.rb)) - (va + wa.cross(p.ra));
+    let try1 = c.impulse[1] + if p.kt1 > 0.0 { -vrel.dot(c.t1) / p.kt1 } else { 0.0 };
+    let try2 = c.impulse[2] + if p.kt2 > 0.0 { -vrel.dot(c.t2) / p.kt2 } else { 0.0 };
     let lim = c.friction * c.impulse[0];
     let mag = det::hypot(try1, try2);
     let (new1, new2) = if mag > lim && mag > 0.0 { (try1 * lim / mag, try2 * lim / mag) } else { (try1, try2) };
@@ -602,11 +631,24 @@ fn solve_one_contact(
     c.impulse[1] = new1;
     c.impulse[2] = new2;
     if d1 != 0.0 || d2 != 0.0 {
-        let imp = c.t1 * d1 + c.t2 * d2;
-        if ea != usize::MAX {
-            apply_impulse(ea, -imp, c.point_a, bodies, inv_m, vel);
-        }
-        apply_impulse(eb, imp, c.point_b, bodies, inv_m, vel);
+        push(p, c.t1 * d1 + c.t2 * d2, vel);
+    }
+}
+
+/// Impulse `imp` on the contact's `b` side and its opposite on `a`.
+fn push(p: &Prep, imp: DVec3, vel: &mut [(DVec3, DVec3)]) {
+    if p.ea != usize::MAX
+        && p.ma != 0.0
+        && let Some(v) = vel.get_mut(p.ea)
+    {
+        v.0 += -imp * p.ma;
+        v.1 += p.iia * p.ra.cross(-imp);
+    }
+    if p.mb != 0.0
+        && let Some(v) = vel.get_mut(p.eb)
+    {
+        v.0 += imp * p.mb;
+        v.1 += p.iib * p.rb.cross(imp);
     }
 }
 
