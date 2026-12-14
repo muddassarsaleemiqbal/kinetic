@@ -567,3 +567,42 @@ shipping hashes are unchanged (45adc61bdc40a670 at 10 s).
 Tried and dropped beside it: keeping a hydraulic drive's damping implicit at a joint's stop in the spike (a damper
 beside the stop's SPOOK row, `c ε` added to its time). Its explicit form looked suspect, but the change neither stopped
 the rattle nor improved the hook, and it slowed the networks (0.448 against 0.389 ms), so the explicit form stays.
+
+## The spike's best networks: the one-solve step with the secant line, 1.87×, accuracy held over 60 s (switches)
+
+The secant line (above) took away the rattle that made the linearly implicit step (P2, `Settings::linear`) fall back
+to Newton's method, and the later kernel work sped its one solve more than Newton's loop. Together the two switches now
+give the spike's networks 1.87 times, with no code change: scene A, one thread, the example run as
+`implicit 2400 4 0 x secant` and `implicit 2400 4 0 linear secant`, two runs each alternated.
+
+| | Newton, secant | linear, secant |
+|---|---|---|
+| spike networks, 1 thread, ms a step | 0.353, 0.358 | 0.196, 0.190 |
+| spike networks, pool of 4, ms a step | 0.400, 0.396 | 0.289, 0.287 |
+| spike physics, 1 thread, ms a step | 0.462, 0.467 | 0.472, 0.462 |
+| final state hash (10 s) | 342396883913d77f | e78b0d178b66cac0 |
+
+Over 60 s against today's physics at 8 substeps (`implicit 14400 4 8 linear secant`, and the same comparison with
+Newton's networks run beside it): the hook within 37.5 mm at worst (37.2 mm with Newton's networks) and 8.5 mm at 60 s
+(9.6 mm), the boom within 0.060° at worst (0.060°) and 0.041° at 60 s, against today's physics' own 75.6 mm and
+0.067°. One network solve of 14,400 stayed unconverged (a part that fell back to Newton's method), against none with
+Newton's networks; it raised no world fault. The step still keeps oil to about 1e-9 m³ a cycle on the hydraulic test
+circuit, not Newton's 1e-11 (P2's section above), which is the reason both switches stay off by default.
+
+A whole spike step at 60 s on one thread: 0.493 ms physics and 0.236 ms networks, against today's 2.724 ms and 0.533 ms
+(its own networks on the same switches) or 0.780 ms (Newton's networks): 4.5 to 4.8 times the whole step.
+
+Tried and dropped on the way, each measured on scene A:
+
+- Extrapolating each part's first guess from its last two answers (a predictor): the 3-unknown parts took a quarter
+  fewer iterations, but the 79-unknown parts took 7 % more (their valves and cavitation make the motion kinked), and
+  the networks were slower overall.
+- Reusing the solve's factorisation for the commit's Newton finish (chord steps): 30 % fewer factorisations but 13 %
+  more element passes, and an element pass costs more than a factorisation, so slower (0.390 against 0.382 ms).
+- Accepting the commit's finish as soon as its residual is within tolerance at any iteration, as the commit's check
+  already does at the first: commit 12 % faster but networks only about 3 %, under the 5 % bar.
+- Keeping the networks on the calling thread when the pool is idle: the spike's networks on four threads went from
+  0.285 to 0.192 ms a step (the pool's wake-ups cost more than the parallel passes save, as noted under the parallel
+  factorisation), but the physics' split factorisation then found the threads asleep and lost the same time (0.46 to
+  0.53 ms), so the step on the pool did not improve. On this VM scene A's whole spike step is fastest on one thread
+  (0.66 ms against 0.72–0.75 ms on four); on the M4, whose threads wake far faster, that is not measured.
