@@ -117,7 +117,8 @@ impl World {
     }
 
     /// Whether `body` sits still on its support `f`: the support carries at least a quarter of its weight, and it
-    /// moves and turns with the support within `slide` and `spin` (the relative motion Coevoet et al. merge on; a
+    /// moves and turns with the support within `slide` and `spin`, and its turn moves its farthest point within `slide`
+    /// (the relative motion Coevoet et al. merge on; a
     /// point's sticking flag was asked too, and on a sprung bed it flickers off at almost every look).
     fn sits_still(&self, body: usize, f: Found, cargo: &Cargo) -> bool {
         let Some(entry) = self.contacts.pairs().get(f.pair) else { return false };
@@ -133,7 +134,12 @@ impl World {
         let Some(Place::Link { tree, link }) = self.bodies.get(other).map(|e| e.place) else { return false };
         let Some(t) = self.trees.get(tree) else { return false };
         let wo = t.links.get(link).map_or(DVec3::ZERO, |l| l.v.ang);
-        (v - t.point_velocity(link, centre)).length() <= cargo.slide.value() && (w - wo).length() <= cargo.spin.value()
+        // Its farthest point turns with the support within `slide` too: a big load rocking slowly is not still.
+        let reach = self.bodies.get(body).map_or(0.0, |e| e.shape.local_half_extents().length());
+        let turn = (w - wo).length();
+        (v - t.point_velocity(link, centre)).length() <= cargo.slide.value()
+            && turn <= cargo.spin.value()
+            && turn * reach <= cargo.slide.value()
     }
 
     /// The weld `body` would be merged by onto its support `f`: at the middle of the patch, its x axis the mean

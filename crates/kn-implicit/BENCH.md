@@ -185,7 +185,8 @@ they matched.
 ## P5 cargo merging on pickups: 2.9× at steady state, crates within 2 mm of full detail
 
 `World::set_cargo(Some(Cargo::default()))` turns it on; off by default, and today's hash is unchanged (scene A
-`a1ed42e8c80d0281`). A loose body that has moved with a machine within 3 cm/s and 0.05 rad/s for 0.25 s is welded to
+`a1ed42e8c80d0281`). A loose body that has moved with a machine within 3 cm/s, and turned with it within 0.15 rad/s and slowly
+enough that its farthest point moves under 3 cm/s, for 0.25 s is welded to
 what it rests on by a fixed joint at the middle of its contact patch, so it rides in the machine's composite link
 (`kn-physics/src/world/cargo/`; Coevoet, Benchekroun and Kry 2017). Each step every weld's load, from the
 composite's statics, is checked against what its contact could hold:
@@ -239,6 +240,26 @@ at the tighter 3. The slip test still passes.
 
 Tried and dropped: merging a whole stack in one pass, a crate on a crate that is merging this pass taken with it. 95.8
 against 96.7 ms a step at 1 cm/s, under the 5 % gate: the layers were waiting on the limit, not on each other.
+
+## P5 cargo: a turning limit by the body's size, 1.83× on pickups, and rigs with no tow chain merge at all
+
+The turning limit was 0.05 rad/s for every body. Crates on a rig with no tow chain (the same scene with its 40 links
+taken out, a run only, not a scene of its own) rock at 0.05–0.15 rad/s against the bed (rigs with the chain: mostly
+under 0.04), so only 194 of 9,600 ever merged and merging gained nothing (50.9 against 51.1 ms a step). A body now
+counts as still while it turns with its support within 0.15 rad/s and its farthest point (its bounding box's
+half-diagonal out) moves under the 3 cm/s slide limit: 0.115 rad/s for a 0.3 m crate, 0.01 rad/s for a 3 m one.
+
+Same scenes, same machine, 10 s, 4 threads:
+
+| Scene | Full detail, ms a step | 0.05 rad/s | By size | At 10 s, by size | Against full detail at 10 s, by size: median, 99 %, max | Cuts |
+|---|---|---|---|---|---|---|
+| Pickups | 134.7 | 75.3 | 41.2 | 27.4 (160.2 full) | 2.09, 5.02, 8.5 mm (0.05 rad/s: 2.02, 4.59, 6.8) | 0 |
+| No tow chain | 51.1–51.7 | 50.9 | 28.5 | 14.7 (61.0 full) | 2.89, 13.89, 23.6 mm | 0 |
+
+Pickups merges 1.83× faster than before, 3.3× against full detail over the run and 5.8× at 10 s. With no chain, full
+detail's crates creep against the bed (median 2.40 mm, max 23.1 mm from 1 s to 10 s, 439 over 1 cm); merged crates
+hold, so the error against full detail is that creep. A flat 0.15 rad/s for every body gave about the same (40.0 and
+24.1 ms) but would let a big load rock unseen. The slip test still passes.
 
 ## Sized block kernels: the spike's step 1.35× faster, bit for bit
 

@@ -13,7 +13,8 @@ pub struct Cargo {
     pub settle: Seconds,
     /// The fastest its centre may move against its support's motion there and count as still.
     pub slide: MetersPerSecond,
-    /// The fastest it may turn against its support and count as still.
+    /// The fastest it may turn against its support and count as still; its farthest point must also move within
+    /// `slide`, so a bigger body is held to less.
     pub spin: RadiansPerSecond,
     /// The share of the shear its contact can hold (`μ` times its push) that a weld may carry, averaged over `react`.
     /// Past it the weld is cut.
@@ -31,7 +32,7 @@ impl Default for Cargo {
             every: 8,
             settle: Seconds::new(0.25),
             slide: MetersPerSecond::new(0.03),
-            spin: RadiansPerSecond::new(0.05),
+            spin: RadiansPerSecond::new(0.15),
             margin: 0.8,
             react: Seconds::new(0.02),
             blow: 1.5,
