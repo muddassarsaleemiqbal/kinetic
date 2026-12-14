@@ -5002,3 +5002,82 @@ At 61b838e (before the fix; its own worktree and target), the same quiet runs: f
 unconverged solves and the same hash, pickups 5.98 / 26.5 (same hash), F 8.08 / 20.3 with 4 unconverged, G 14.16 /
 30.6, H 0.247 / 10.8. Not met at e2b84cd: B fleet, B pickups, F, G and H's worst step. I is met when measured quietly
 (the 19.5 ms worst was a loaded machine's).
+
+### H's worst step (0b4a5f7)
+
+**Step 0 was not the broad phase's arithmetic.** The pile's step 0 ran 15.5 ms on one thread, 9.3 on two, 7.1 on four
+and 7–10 on ten: about 3 ms serial. Timed pass by pass, the packed plan's walk over the 10,000 trees cost 1.0–1.3 ms
+however it was split, and a pass that only *read* the trees 0.02–0.06 ms. Writing one flag into each tree cost 1.3 ms the
+first time and 0.02 ms the second. The trees' vector (8.5 MB) had grown by `realloc` while the scene was built, and the
+macOS allocator moves a large block by remapping its pages copy-on-write, so every page faulted at its first write in
+step 0. Grown by moving into a fresh allocation instead, the same write cost 0.027 ms. **Fix:** the world's bodies,
+trees and joints grow that way where they are added (`world/grow.rs`), so the cost is paid at spawn as the copying it
+is. Also the packed plan's per-tree pass is one parallel pass, and the packed arrays are written once, in parallel.
+Bit for bit (H's hash unchanged).
+
+**Tried and dropped:** sweeping the broad phase's grid cell by cell (each pair found once in the cell of its overlap's
+lowest corner), equivalent to the body-by-body lookups and checked so by a test: 1.5–1.6 ms against 1.5–1.6. No gain,
+not kept.
+
+**Alternated, five each, quiet:** H's worst step 8.26–25.97 ms at e2b84cd, **8.06–8.56** at 0b4a5f7; the first frame
+14.5–33.7 against 12.7–14.1. Step 0 itself is now 5.3–6.5 ms. **What is left:** the worst steps are now the layers'
+landing (steps 34–47, 7–8.9 ms): the relaxing pass then gives a constraint about 3.9 sweeps against 1.25 before, the
+impacts' own convergence. Not met: 8.07 against 8 in the final run.
+
+**Measuring note:** the `profile` feature's `count` takes a global lock inside every bundle's sweep, so its solver
+phases read several times too long on ten threads; phase times outside the inner loops are sound.
+
+### I-vehicle
+
+Met when measured quietly: 6.41 / 12.85 ms (rebaseline) and 6.47 / 8.75 ms (final), no fault. The 19.5 ms worst was a
+loaded machine's. Not worked on.
+
+### G-collapse
+
+Measured only: 14.35 ms average, a 36.5 ms frame (e2b84cd); 14.59 / 38.6 (final); 7,346 unsettled contacts against
+round 23's 10,582. One biased pass or two made no difference to its cost (14.16 and 14.35 ms). Not met; not worked on
+this round beyond the measurement.
+
+### Found this round: the fleet's and F's unconverged network solves
+
+Not in round 23 (fleet and F then ran 600 frames with no fault). At 61b838e and since, with the same hashes:
+- the fleet has 3 unconverged network solves, at frames 387, 441 and 563 (cranes 17, 15 and 10);
+- F has 4.
+
+About frame 370 (6.2 s) nearly every crane's network short-steps (50–234 Newton iterations), and three of them then do
+not converge. **Reproducer:** scene A's crane alone with seed 16 (`kn_stress::build(Kind::Machine, 1, 16)`, 600 frames)
+has 1 unconverged solve; seeds 1, 11 and 18 alone have none. Earlier reports that the fleet and pickups were green
+measured 120 frames, which end before frame 370.
+
+### Found this round: the pickups' worst frame
+
+26.5–26.6 ms in every quiet run (first frame 13.2 ms): a deterministic frame later in the run, not the spawn. Not yet
+traced.
+
+### Results (0b4a5f7, quiet, 600 frames, ten threads; every hash the same on 1 and 10 threads)
+
+| Scene | Budget avg / worst | e2b84cd (rebaseline) | 0b4a5f7 (final) | Faults |
+| --- | --- | --- | --- | --- |
+| A | 3 / 6 ms | 1.839 / 4.392 | **1.746 / 3.310** | 0 |
+| A-monster | 12 / 24 | 4.653 / 7.084 | **4.584 / 7.312** | 0 |
+| B fleet | 6 / 9 | 7.211 / 31.63 | 6.799 / 14.79 | **3** unconverged |
+| B pickups | 6 / 9 | 6.053 / 26.62 | 5.991 / **26.50** | 0 |
+| C (network step) | 0.5; hitch 16.7 | 0.228 / 1.714 | **0.226 / 1.759** | 0 |
+| D (network step) | 1; hitch 16.7 | 0.066 / 3.519 | **0.066 / 3.230** | 0 |
+| E (network step) | 0.3 | 0.277 | **0.285** | 0 |
+| F | 8 / 12; every 16.7 | 7.914 / 21.46 | 8.106 / 14.18 | **4** unconverged |
+| G | 6; every 33 | 14.35 / 36.49 | 14.59 / 38.64 | 0 |
+| H (world step) | 4 / 8 | 0.297 / 9.280 | 0.280 / **8.069** | 0 |
+| I | 8 / 16.7 | 6.411 / 12.85 | **6.468 / 8.747** | 0 |
+
+Met: A, A-monster, C, D, E, I. Not met: B fleet (faults, average, worst), B pickups (worst), F (faults, worst; its
+average is at the line), G (average, frame), H (worst, by 0.07 ms on this run, 0.06–0.56 over five). Worst frames
+on this Mac move by several milliseconds from run to run with the same hash; five alternated runs are the evidence, not
+one.
+
+### Next, for phase 1
+
+1. The fleet's and F's unconverged solves (a fault): scene A with seed 16 reproduces one alone.
+2. The pickups' 26.5 ms frame: find which frame, and what it does.
+3. H's landing steps: the relaxing pass's sweeps on impact (about 3.9 a constraint).
+4. G's average (14.6 against 6 ms): its unsettled two-point patches, the Schur solve's reach.
