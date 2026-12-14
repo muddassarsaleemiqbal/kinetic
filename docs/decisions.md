@@ -5081,3 +5081,71 @@ one.
 2. The pickups' 26.5 ms frame: find which frame, and what it does.
 3. H's landing steps: the relaxing pass's sweeps on impact (about 3.9 a constraint).
 4. G's average (14.6 against 6 ms): its unsettled two-point patches, the Schur solve's reach.
+
+## 41. Core stress gate, phase 1 continued: #99 fixed, the fleet and F run with no fault; handover (2026-12-15)
+
+Phase 1 (`research/KINETIC-CORE-FINAL-PLAN.md` §0) continued from §40. The owner stopped this part at a good point
+for another agent to take over: #99 is fixed and pushed, and priorities 2 to 5 are open (below).
+
+### #99: the fleet's and F's unconverged network solves
+
+**Reproducer.** Scene A's crane alone, seed 16, on the scenes' linearly implicit network step
+(`ImplicitIsland::build(DVec3::ZERO, 1, 1, 16, 1)`), fails at **step 1762 (frame 440)**. There the step's solve
+converged only in short steps (`network/substep.rs`; the counterbalance valves piloted from each other's lines snap,
+§23 to §25). The commit's Newton finish then ran 406 iterations and did not converge. The test
+`kn-stress` `implicit::scene::tests::the_seed_16_crane_commits_its_fold_converged` (0.9 s in the dev profile) fails
+without the fix and passes with it.
+
+**Root cause.** `Network::commit`'s linearly implicit branch (`Settings::linear`, plan P2; every scene's crane runs on
+it) finishes the parts that fell back to Newton's method, but unlike the Newton step's branch it had no short-step
+fallback. A part whose whole step has no root its Newton finish reaches (a fold, which the solve had already passed
+in short steps) was left unconverged. **Fix** (`kn-net-core/src/network.rs`): the linear commit calls
+`substep_unconverged(true, …)` on such a part, as the Newton branch does, and counts its short steps and give-ups in
+the report. No tolerance changed. Bits change only where a commit used to end unconverged: such a part now commits
+over its short steps, as the Newton branch's parts already did.
+
+**Result** (600 frames, ten threads, the load 4.3–4.9, so **not quiet**; the timings are indicative only):
+
+| Scene | Average / worst ms | Faults | Short-stepped | Hash, 1 and 10 threads |
+| --- | --- | --- | --- | --- |
+| B fleet | 6.79 / 13.19 | **0** (was 3 unconverged) | 19 | `1d4bd2439ff7c481`, same |
+| F | 7.92 / 14.37 | **0** (was 4 unconverged) | 21 | `eaa88112b985cd94`, same |
+
+**Open on this item.** `Report::residual` in the linear mode reads up to about 2.5e7 tolerances on a converged step.
+`linear_step` reports the larger of the residual at the step's start and at its end, not the end's alone. This is a
+readout, not a fault; check it in phase 2. A fold's commit also first runs the Newton finish to its 100 iterations
+before it steps short. A part whose solve's whole-step polish failed could go straight to short steps at the commit.
+That is a cost lever for the fleet's and F's worst frames, which these folds may be (priority 3).
+
+### Where the scenes stand
+
+| Scene | Budget avg / worst | Measured | Faults | Met |
+| --- | --- | --- | --- | --- |
+| A | 3 / 6 ms | 1.746 / 3.310 (§40) | 0 | yes |
+| A-monster | 12 / 24 | 4.584 / 7.312 (§40) | 0 | yes |
+| B fleet | 6 / 9 | 6.79 / 13.19 (loaded, above) | **0** | no: average, worst |
+| B pickups | 6 / 9 | 5.991 / 26.50 (§40) | 0 | no: worst |
+| C (network step) | 0.5; hitch 16.7 | 0.226 / 1.759 (§40) | 0 | yes |
+| D (network step) | 1; hitch 16.7 | 0.066 / 3.230 (§40) | 0 | yes |
+| E (network step) | 0.3 | 0.285 (§40) | 0 | yes |
+| F | 8 / 12; every 16.7 | 7.92 / 14.37 (loaded, above) | **0** | no: worst |
+| G | 6; every 33 | 14.59 / 38.64 (§40) | 0 | no |
+| H (world step) | 4 / 8 | 0.280 / 8.069 (§40) | 0 | no: worst |
+| I | 8 / 16.7 | 6.468 / 8.747 (§40) | 0 | yes |
+
+The scenes other than B fleet and F were not run again after the fix. A's hash should not change, because its seed-1
+crane never left a commit unconverged. Confirm it at the next quiet rebaseline.
+
+### Handover: what is next, in order
+
+1. **Quiet re-measure of B fleet and F** (under a one-minute load of 3; `source ~/.kinetic-agent/env.sh`, then
+   `cargo build --release -p kn-stress --example stress`, then `./target/release/examples/stress b-fleet 1 600` and
+   `… f 1 600`). Then trace their worst frames (13–15 ms against 9 and 12). First check whether they are the
+   frames around 6.2 s, where nearly every crane short-steps, and the fold's wasted 100-iteration commit finish
+   above.
+2. **B pickups' 26.5 ms frame:** deterministic, on a later frame, not the first (13.2 ms). Find the frame
+   (`kn-stress` `bench.rs` measures it; print the frame index of the worst), then what happens there (an event in
+   `scenes/pickups.rs`, a cargo merge or split, a fuse).
+3. **H's landing steps 34–47** (8.06–8.56 ms against 8): the relaxing pass gives a contact about 3.9 sweeps against
+   1.25 elsewhere. Look at the warm start of new contacts as each layer lands.
+4. **G's average:** left to the `gcollapse` spike (`kinetic-research/spikes/gcollapse`).

@@ -1170,18 +1170,18 @@ time is per rendered frame at 60 fps, all substeps included. It leaves the rende
 | The collapse | ≤ 6 ms | no frame over 33 ms |
 | 10,000 loose bodies settling (Phase 1a) | ≤ 4 ms a step | ≤ 8 ms |
 
-**Where the scenes stand** (decisions §40, 2026-12-15, quiet, 600 frames, at 0b4a5f7; average / worst / faults):
+**Where the scenes stand** (decisions §40–§41, 2026-12-15, 600 frames; quiet at 0b4a5f7 but B fleet and F, measured loaded after #99's fix; average / worst / faults):
 
 | Scene | Measured | Met |
 |---|---|---|
 | A | 1.75 / 3.31 ms / 0 | yes |
 | A-monster | 4.58 / 7.31 ms / 0 | yes |
-| B fleet | 6.80 / 14.8 ms / 3 unconverged network solves | no |
+| B fleet | 6.79 / 13.2 ms / 0 (#99 fixed; loaded) | no |
 | B pickups | 5.99 / 26.5 ms / 0 | average only |
 | C harness | 0.226 ms a step, hitch 1.76 / 0 | yes |
 | D grid | 0.066 ms a step, hitch 3.23 / 0 | yes |
 | E hydraulics | 0.285 ms a step / 0 | yes |
-| F everything | 8.11 / 14.2 ms / 4 unconverged | no |
+| F everything | 7.92 / 14.4 ms / 0 (#99 fixed; loaded) | no (worst) |
 | G collapse | 14.6 ms, frame 38.6 ms / 0 | no |
 | H pile | 0.280 / 8.07 ms a step / 0 | average only |
 | I vehicle | 6.47 / 8.75 ms / 0 | yes |
