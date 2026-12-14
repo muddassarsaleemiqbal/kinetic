@@ -321,3 +321,20 @@ Scene A, 2,400 steps, 4 passes, one thread, old and new builds alternated three 
 
 A left-looking full factorisation (each column gathered from the matrix, so the matrix is never copied whole) was
 also tried: bit for bit, but factor and solve went from 0.355 to 0.39 ms, so it was dropped.
+
+## Contacts: a reach test and a sorted lookup, a further 1.08×, bit for bit
+
+Contact search computed every feature of every moving piece and tested it against every surface, and found each
+contact's last state by scanning the whole last list. Now a piece whose lowest possible point (its centre less the
+farthest any feature lies from it) is above every surface by more than the margin plus the most it can close in a step
+(its body's speed plus spin times the farthest a feature reaches, times the step, with a slack of 1e-9 far above the
+features' rounding) is skipped: it could have made no contact, so nothing else changes. The last list is made in
+(body, piece, feature, surface) order, so it is now searched by halves. Bit for bit.
+
+Scene A, 2,400 steps, 4 passes, one thread, alternated three times in one run:
+
+| | before | after |
+|---|---|---|
+| physics, ms a step | 0.733, 0.740, 0.720 | 0.692, 0.666, 0.671 |
+| rest of the step (contacts, rows, moving), ms | 0.257, 0.258, 0.251 | 0.207, 0.197, 0.200 |
+| final state hash | 9c011155f52862ee | 9c011155f52862ee |

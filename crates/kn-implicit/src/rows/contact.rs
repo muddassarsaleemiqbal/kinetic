@@ -63,6 +63,27 @@ impl Contact {
     }
 }
 
+/// Whether no feature of `piece` can touch any surface this tick: its lowest possible point (its centre less the
+/// farthest any feature lies from it) is above every surface by more than the margin and the most it can close in a
+/// step (`h` times its body's speed plus spin times the farthest a feature lies from the body's centre). Only a
+/// test that skips work: a piece it passes is searched as before, and one it skips could have made no contact.
+fn out_of_reach(piece: &Piece, body: &Body, surfaces: &[Surface], margin: f64, h: f64) -> bool {
+    let at = body.x + body.q * piece.at;
+    let reach = match piece.shape {
+        Shape::Box { half_extents } => half_extents.length(),
+        Shape::Sphere { radius } => radius.value(),
+        Shape::Capsule { half_length, radius } => half_length.value() + radius.value(),
+        Shape::Cylinder { half_length, radius } => kn_math::det::hypot(half_length.value(), radius.value()),
+    };
+    let low = at.y - reach;
+    let closing = h * (body.v.length() + body.w.length() * ((at - body.x).length() + reach));
+    surfaces.iter().all(|s| {
+        // Room for the rounding of the features' own sums, far above it.
+        let slack = 1e-9 * (1.0 + low.abs() + s.top.abs() + closing + margin.abs());
+        low - s.top > margin + closing + slack
+    })
+}
+
 /// A shape's lowest features, world: (feature, point, round).
 fn features(p: &Piece, body: &Body) -> Vec<(usize, DVec3, bool)> {
     let at = body.x + body.q * p.at;
@@ -118,6 +139,9 @@ pub(crate) fn find_contacts(
     let mut out = Vec::new();
     for (bi, body) in bodies.iter().enumerate().filter(|(_, b)| !b.fixed) {
         for (pi, piece) in body.pieces.iter().enumerate() {
+            if out_of_reach(piece, body, surfaces, margin, h) {
+                continue;
+            }
             for (fi, point, round) in features(piece, body) {
                 let closing = -body.point_velocity(point).y * h;
                 for (si, s) in surfaces.iter().enumerate() {
@@ -126,7 +150,11 @@ pub(crate) fn find_contacts(
                     if !inside || point.y - s.top > margin + closing.max(0.0) {
                         continue;
                     }
-                    let kept = old.iter().find(|c| c.body == bi && c.piece == pi && c.feature == fi && c.surface == si);
+                    // The contacts are made in this order, so the last tick's are sorted by these keys.
+                    let kept = old
+                        .binary_search_by(|c| (c.body, c.piece, c.feature, c.surface).cmp(&(bi, pi, fi, si)))
+                        .ok()
+                        .and_then(|k| old.get(k));
                     let gap = point.y - s.top;
                     let friction = kn_math::det::sqrt(piece.friction * s.friction);
                     let mut c = kept.copied().unwrap_or(Contact {
