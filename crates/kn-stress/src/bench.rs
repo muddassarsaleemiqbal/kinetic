@@ -56,6 +56,8 @@ pub struct Measure {
     pub folds: [u64; 3],
     /// The state's hash at the end.
     pub hash: String,
+    /// The five slowest frames after the first, slowest first: (frame index from 0, after any warm-up; ms).
+    pub slowest: Vec<(usize, f64)>,
 }
 
 /// One budget line: what, the value, the limit, whether it passes.
@@ -93,6 +95,14 @@ pub fn resident_mb() -> f64 {
 /// Milliseconds since `t`.
 fn ms(t: Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1e3
+}
+
+/// The five slowest of `frames` from index `from` on, slowest first, with their indices.
+fn slowest(frames: &[f64], from: usize) -> Vec<(usize, f64)> {
+    let mut all: Vec<(usize, f64)> = frames.iter().copied().enumerate().skip(from).collect();
+    all.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    all.truncate(5);
+    all
 }
 
 /// Average and worst of `xs`.
@@ -210,6 +220,7 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
         loop_gap: kn_math::det::max(loop_gap, m.loop_gap),
         folds: m.folds,
         hash: format!("{:016x}", scene.hash()),
+        slowest: slowest(&frame, usize::from(warm == 0)),
     }
 }
 

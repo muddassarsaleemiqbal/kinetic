@@ -129,4 +129,6 @@ fn print_measure(m: &Measure, lines: &[kn_stress::bench::Line], first: Option<&M
          {short}, singular {singular}, refused {refused}; widest loop gap {:.2e} m; hash {}; {}",
         m.loop_gap, m.hash, m.status
     );
+    let slowest: Vec<String> = m.slowest.iter().map(|(i, t)| format!("{i}: {t:.2}")).collect();
+    println!("    slowest frames (index: ms): {}", slowest.join(", "));
 }
