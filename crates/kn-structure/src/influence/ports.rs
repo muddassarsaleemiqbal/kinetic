@@ -23,16 +23,37 @@ pub struct PointLoad {
     pub moment: DVec3,
 }
 
-/// Ports whose loads along one component share a mode: their common part is one column and each port's
-/// difference from the last port's another. This changes the basis only, so every answer is the same; it tightens
-/// the screen's bound where the ports carry like loads (a chassis's axles share its weight, and the weight's
-/// columns, each large alone, nearly cancel in their sum).
+/// Ports whose loads along one component share a mode: their common part (weighted by `signs`, defaulting to all `+1`
+/// when empty) is one column and each earlier port's difference from `sign * reference` another. This changes the
+/// basis only, so every answer is the same; it tightens the screen's bound where the ports carry like or opposing
+/// loads (a chassis's axles share its weight, and its front and rear drawbars carry equal and opposite tension).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Common {
     /// The component: 0 to 2 the force's x, y and z, 3 to 5 the moment's.
     pub component: usize,
     /// The ports (indices into the table's), at least two, each once; the last is the reference.
     pub ports: Vec<usize>,
+    /// Optional per-port sign (`+1` or `-1`, last `+1`); empty means all `+1`.
+    pub signs: Vec<i8>,
+}
+
+impl Common {
+    /// Equal-sign shared mode across `ports` (e.g., vertical weight shared by four axles).
+    #[must_use]
+    pub const fn same(component: usize, ports: Vec<usize>) -> Self {
+        Self { component, ports, signs: Vec::new() }
+    }
+
+    /// Equal-and-opposite shared mode between two ports (`-1` on `a`, `+1` on `b`, e.g., drawbar tension).
+    #[must_use]
+    pub fn opposed(component: usize, a: usize, b: usize) -> Self {
+        Self { component, ports: vec![a, b], signs: vec![-1, 1] }
+    }
+
+    /// Sign (`+1.0` or `-1.0`) of entry `idx` in `ports`.
+    pub(super) fn sign(&self, idx: usize) -> f64 {
+        f64::from(self.signs.get(idx).copied().unwrap_or(1))
+    }
 }
 
 /// A port: its place, and how near a load must be to act at it.

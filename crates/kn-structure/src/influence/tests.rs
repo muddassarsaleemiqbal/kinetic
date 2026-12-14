@@ -68,7 +68,7 @@ fn ports() -> Vec<DVec3> {
 
 /// The axles share the weight: their vertical forces' common mode.
 fn common() -> Vec<Common> {
-    vec![Common { component: 1, ports: vec![0, 1, 2, 3] }]
+    vec![Common::same(1, vec![0, 1, 2, 3])]
 }
 
 fn weight() -> Vec<PointLoad> {
@@ -246,7 +246,7 @@ fn a_load_off_every_port_is_solved_directly() {
     assert_eq!(t.at_ports(&[off]), vec![off]);
     let on = frame.node_at(5);
     assert_eq!(Influence::new(&frame, &[on], Vec::new(), &[]).err(), Some(InfluenceError::Port(0)));
-    let twice = vec![Common { component: 1, ports: vec![0, 0] }];
+    let twice = vec![Common::same(1, vec![0, 0])];
     assert_eq!(Influence::new(&frame, &ports(), twice, &[]).err(), Some(InfluenceError::Common(0)));
 }
 

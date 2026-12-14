@@ -31,7 +31,7 @@ pub fn scene(k: u32, seed: u64) -> ImplicitScene {
         let part: Box<dyn Movable> = Box::new(t);
         islands.push(FleetIsland::Stage(Box::new(Island::new(train_stage, vec![part]))));
     }
-    if let Some(rig) = ImplicitIsland::build_hydraulics(DVec3::ZERO, 16 * k, seed, 0) {
+    if let Some(rig) = ImplicitIsland::build_hydraulics(DVec3::ZERO, 16 * k, seed, 1) {
         islands.push(FleetIsland::Implicit(Box::new(rig)));
     }
     let mut harness_stage = Stage::new(crate::scenes::machine::coupled_world());

@@ -48,9 +48,9 @@ const PER_WAGON: usize = 5;
 /// A body's welds to solve directly: its frame, the loads on it, its turning rate and gravity, body frame.
 type Case = (usize, Vec<PointLoad>, DVec3, DVec3);
 
-/// A due body's check: by its frame's table, or to be solved directly.
+/// A due body's check: a table case (batched per shared frame) or a direct solve.
 enum Due {
-    Table(usize, Vec<usize>, f64),
+    Table(usize, kn_structure::Coefficients, Case),
     Direct(usize, Case),
 }
 
@@ -322,23 +322,35 @@ impl Train {
                 let loads = local_loads(pose, read);
                 let Some(table) = table else { return Some((k, peak, Due::Direct(1, (f, loads, turn * w, turn * g)))) };
                 let loads = table.at_ports(&loads);
-                match table.coefficients(&loads, turn * w).map(|c| table.check(&c)) {
-                    Some(Verdict::Screened(c)) => Some((k, peak, Due::Table(k, c.past, c.peak))),
-                    Some(Verdict::Ambiguous) => Some((k, peak, Due::Direct(0, (f, loads, turn * w, turn * g)))),
+                match table.coefficients(&loads, turn * w) {
+                    Some(c) => Some((k, peak, Due::Table(f, c, (f, loads, turn * w, turn * g)))),
                     None => Some((k, peak, Due::Direct(1, (f, loads, turn * w, turn * g)))),
                 }
             })
             .flatten()
             .collect();
-        // Bodies that share a frame are solved together, a batch at a time, so its factors are read once a batch.
+        // Group due table checks by shared frame and screen them in L1-blocked batches of `BATCH` across threads.
+        let mut table_work: Vec<TableWork<'_>> = Vec::new();
         let mut work: Vec<(usize, &Case)> = Vec::new();
         let mut found: Vec<(usize, Vec<usize>, f64)> = Vec::new();
         for (k, _, d) in &due {
             match d {
-                Due::Table(k, past, peak) => found.push((*k, past.clone(), *peak)),
+                Due::Table(f, c, case) => table_work.push((*k, *f, c, case)),
                 Due::Direct(why, case) => {
                     work.push((*k, case));
                     if let Some(n) = self.by.get_mut(1 + why) {
+                        *n += 1;
+                    }
+                }
+            }
+        }
+        let screened = screen_tables(frames, table_work);
+        for (k, v, case) in screened {
+            match v {
+                Verdict::Screened(c) => found.push((k, c.past, c.peak)),
+                Verdict::Ambiguous => {
+                    work.push((k, case));
+                    if let Some(n) = self.by.get_mut(1) {
                         *n += 1;
                     }
                 }
@@ -368,6 +380,29 @@ impl Train {
         self.checks.1 += 1;
         past
     }
+}
+
+/// A due body's table check: its body, its frame, its coefficients and its case for the direct solve.
+type TableWork<'a> = (usize, usize, &'a kn_structure::Coefficients, &'a Case);
+
+/// The table checks, bodies that share a frame screened together in batches of `BATCH` (`Influence::check_many`),
+/// so the table's tiles are read once a batch: each body's verdict and its case.
+fn screen_tables<'a>(frames: &Frames, mut table_work: Vec<TableWork<'a>>) -> Vec<(usize, Verdict, &'a Case)> {
+    table_work.sort_by_key(|t| (t.1, t.0));
+    let mut batches: Vec<&[TableWork<'a>]> = Vec::new();
+    for same in table_work.chunk_by(|x, y| x.1 == y.1) {
+        batches.extend(same.chunks(BATCH));
+    }
+    batches
+        .par_iter()
+        .with_max_len(1)
+        .flat_map(|batch| {
+            let Some((_, Some(table))) = batch.first().and_then(|t| frames.frame(t.1)) else { return Vec::new() };
+            let coeffs: Vec<kn_structure::Coefficients> = batch.iter().map(|t| t.2.clone()).collect();
+            let verdicts = table.check_many(&coeffs);
+            batch.iter().zip(verdicts).map(|(t, v)| (t.0, v, t.3)).collect()
+        })
+        .collect()
 }
 
 /// The cases left to the direct solve, bodies that share a frame solved together, a batch at a time, so its factors
@@ -423,7 +458,7 @@ fn chassis_ports(origin: DVec3, mass: f64) -> Ports {
     let share = mass * 9.806_65 / 4.0;
     let reference =
         at.iter().take(4).map(|&p| PointLoad { at: p, force: DVec3::Y * share, moment: DVec3::ZERO }).collect();
-    Ports { at, common: vec![Common { component: 1, ports: vec![0, 1, 2, 3] }], reference }
+    Ports { at, common: vec![Common::same(1, vec![0, 1, 2, 3]), Common::opposed(0, 4, 5)], reference }
 }
 
 #[cfg(test)]

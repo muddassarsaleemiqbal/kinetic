@@ -47,6 +47,11 @@ pub struct Influence {
     /// largest bound for each mode.
     pub(super) order: Vec<usize>,
     pub(super) tiles: Vec<f64>,
+    /// Per-beam bounds reordered by `order` in SoA tile layout `[tile][mode][TILE]` for contiguous SIMD screening.
+    pub(super) tile_bounds: Vec<f64>,
+    /// Per-beam influence rows and members reordered sequentially by `order` for cache-local combination.
+    pub(super) ordered_rows: Vec<JointLoad>,
+    pub(super) ordered_members: Vec<Member>,
     /// The reference case's coefficients, which order the beams.
     reference: Coefficients,
     /// The breaks applied so far, in order.
@@ -90,9 +95,10 @@ impl Influence {
                 let mut loads = Vec::new();
                 match common.iter().find(|g| g.component == k && g.ports.last() == Some(&p)) {
                     Some(g) => {
-                        for &q in &g.ports {
+                        for (idx, &q) in g.ports.iter().enumerate() {
+                            let s = g.sign(idx);
                             let at = ports.get(q).map_or(port.at, |o| o.at);
-                            frame.spread(at, force, moment, &mut loads);
+                            frame.spread(at, force * s, moment * s, &mut loads);
                         }
                     }
                     None => frame.spread(port.at, force, moment, &mut loads),
@@ -121,6 +127,9 @@ impl Influence {
             bounds: Vec::new(),
             order: Vec::new(),
             tiles: Vec::new(),
+            tile_bounds: Vec::new(),
+            ordered_rows: Vec::new(),
+            ordered_members: Vec::new(),
             reference: Coefficients::default(),
             cuts: Vec::new(),
             frame: frame.fingerprint(),
@@ -157,9 +166,9 @@ impl Influence {
         }
         for g in &self.common {
             let reference = g.ports.last().and_then(|&r| c.get(PER_PORT * r + g.component).copied()).unwrap_or(0.0);
-            for &p in g.ports.iter().rev().skip(1) {
+            for (idx, &p) in g.ports.iter().enumerate().take(g.ports.len().saturating_sub(1)) {
                 if let Some(slot) = c.get_mut(PER_PORT * p + g.component) {
-                    *slot -= reference;
+                    *slot -= g.sign(idx) * reference;
                 }
             }
         }
@@ -197,19 +206,37 @@ impl Influence {
             .collect();
         keyed.sort_unstable_by(|x, y| y.0.total_cmp(&x.0).then(x.1.cmp(&y.1)));
         self.order = keyed.into_iter().map(|(_, b)| b).collect();
-        let mut tiles = Vec::with_capacity(self.order.len().div_ceil(super::screen::TILE) * modes);
-        for chunk in self.order.chunks(super::screen::TILE) {
-            let start = tiles.len();
-            tiles.resize(start + modes, 0.0_f64);
-            let Some(tile) = tiles.get_mut(start..) else { continue };
-            for &b in chunk {
-                let Some(bound) = self.bounds.get(b * modes..(b + 1) * modes) else { continue };
-                for (t, &v) in tile.iter_mut().zip(bound) {
-                    *t = kn_math::det::max(*t, v);
+        let tile_size = super::screen::TILE;
+        let num_tiles = self.order.len().div_ceil(tile_size);
+        let mut tiles = vec![0.0_f64; num_tiles * modes];
+        let mut tile_bounds = vec![0.0_f64; num_tiles * modes * tile_size];
+        let mut ordered_rows = Vec::with_capacity(self.order.len() * modes);
+        let mut ordered_members = Vec::with_capacity(self.order.len());
+        for (ti, chunk) in self.order.chunks(tile_size).enumerate() {
+            let tile = tiles.get_mut(ti * modes..(ti + 1) * modes).unwrap_or_default();
+            for (slot, &b) in chunk.iter().enumerate() {
+                if let Some(bound) = self.bounds.get(b * modes..(b + 1) * modes) {
+                    for (m, &v) in bound.iter().enumerate() {
+                        if let Some(t) = tile.get_mut(m) {
+                            *t = kn_math::det::max(*t, v);
+                        }
+                        if let Some(tb) = tile_bounds.get_mut((ti * modes + m) * tile_size + slot) {
+                            *tb = v;
+                        }
+                    }
+                }
+                if let Some(row) = self.rows.get(b * modes..(b + 1) * modes) {
+                    ordered_rows.extend_from_slice(row);
+                }
+                if let Some(&mem) = self.members.get(b) {
+                    ordered_members.push(mem);
                 }
             }
         }
         self.tiles = tiles;
+        self.tile_bounds = tile_bounds;
+        self.ordered_rows = ordered_rows;
+        self.ordered_members = ordered_members;
     }
 }
 
@@ -239,6 +266,13 @@ fn check_common(common: &[Common], ports: usize) -> Result<(), InfluenceError> {
     let mut taken = vec![false; ports * PER_PORT];
     for (i, g) in common.iter().enumerate() {
         if g.component >= PER_PORT || g.ports.len() < 2 {
+            return Err(InfluenceError::Common(i));
+        }
+        if !g.signs.is_empty()
+            && (g.signs.len() != g.ports.len()
+                || g.signs.last().copied() != Some(1)
+                || g.signs.iter().any(|&s| s != 1 && s != -1))
+        {
             return Err(InfluenceError::Common(i));
         }
         for &p in &g.ports {
