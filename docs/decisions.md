@@ -4955,3 +4955,50 @@ away). Round 23's is 12edfcf. Pairs alternated r22, r23, r23, r22, minutes apart
 3. **A's serial floor** (4.2 against 3 ms) and A-monster's physics (12.7–12.9 ms).
 4. **#91's variational substep;** then **#95, #96 and #97**, each a correctness fix first.
 
+
+## 40. Core stress gate, phase 1 of the completion order: CI green again, a quiet rebaseline (2026-12-15)
+
+Phase 1 (`research/KINETIC-CORE-FINAL-PLAN.md` §0): every one of the eleven scenes green on its average and its worst,
+with no fault, and `just ci` green.
+
+### CI red since 7d499c8 (e2b84cd)
+
+`kn-physics` `two_worlds_joined_go_on_as_one_world` and seven accuracy tests failed.
+
+- **The join.** A world whose last awake trees fell asleep stood still at its next step (nothing awake, nothing
+  edited), so its sleepers kept the contact normals of the pose they were last searched at. In a world with anything
+  else awake, the change of sleep forces a full search, which turns them to the pose they sleep at. The joined world's
+  first step searched (absorb drops the packing) and the shared world's did not. **Fix:** a tree falling asleep marks
+  the world (`sleep_unsearched`), and it stands still only after a search; absorb carries the mark. **Test first:** two
+  scenes asleep alone keep, frame by frame, the contacts they keep beside a box still falling far away (fails without
+  the fix). The join failed only once one biased pass let bodies move after their last search before sleeping; it was
+  latent before.
+- **One biased pass (`PUSHES` 2 to 1) broke accuracy:** a box on a 20° slope slid 1.05 mm in 10 s, a gentle incline
+  2.3 mm in 2.5 s, a box within its friction crept 1.0 mm in 3 s, a resting body's four loads held 1,295 N against
+  its 1,203 N weight, a woken member moved, welded pairs never slept, the slow pour tipped late. Two passes again: all
+  pass. G's frame with one pass and with two: 14.16 and 14.35 ms (the pass was not G's cost).
+
+### Rebaseline (e2b84cd)
+
+Quiet: one scene a process, each started under a one-minute load below 3 (2.56–2.98), 600 frames, ten threads, the
+`release` profile, the binary built in its own target directory. Every run's hash was the same on one thread and on
+ten (2,400 steps each).
+
+| Scene | Budget avg / worst | Average | Worst | Faults |
+| --- | --- | --- | --- | --- |
+| A machine (frame) | 3 / 6 ms | 1.839 | 4.392 | 0 |
+| A-monster (frame) | 12 / 24 | 4.653 | 7.084 | 0 |
+| B fleet (frame) | 6 / 9 | **7.211** | **31.63** | **3** (unconverged network solves) |
+| B pickups (frame) | 6 / 9 | **6.053** | **26.62** | 0 |
+| C harness (network step) | 0.5; hitch 16.7 | 0.228 | 1.714 | 0 |
+| D grid (network step) | 1; hitch 16.7 | 0.066 | 3.519 | 0 |
+| E hydraulics (network step) | 0.3 | 0.277 | — | 0 |
+| F everything (frame) | 8 / 12; every 16.7 | 7.914 | **21.46** | **4** (unconverged) |
+| G collapse (frame) | 6; every 33 | **14.35** | **36.49** | 0 (7,346 unsettled contacts) |
+| H pile (world step) | 4 / 8 | 0.297 | **9.280** | 0 |
+| I vehicle (frame) | 8 / 16.7 | 6.411 | 12.85 | 0 |
+
+At 61b838e (before the fix; its own worktree and target), the same quiet runs: fleet 6.88 / 29.6 with the same 3
+unconverged solves and the same hash, pickups 5.98 / 26.5 (same hash), F 8.08 / 20.3 with 4 unconverged, G 14.16 /
+30.6, H 0.247 / 10.8. Not met at e2b84cd: B fleet, B pickups, F, G and H's worst step. I is met when measured quietly
+(the 19.5 ms worst was a loaded machine's).
