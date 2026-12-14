@@ -261,6 +261,24 @@ detail's crates creep against the bed (median 2.40 mm, max 23.1 mm from 1 s to 1
 hold, so the error against full detail is that creep. A flat 0.15 rad/s for every body gave about the same (40.0 and
 24.1 ms) but would let a big load rock unseen. The slip test still passes.
 
+## Joint locks (plan idea 6, chains as rigid groups): tried, no gain, dropped
+
+Once its crates merge, most of what pickups still costs is the tow chains (rigs with no chain settle at 14.7 ms a step,
+with it 27.4). Locks were built and run: a plain ball joint whose two sides turned together within the same limits as
+cargo for 0.25 s became a weld in place (same joint, same anchors, its parent frame turned by its rotation, so nothing
+moved), and was freed once its weld's moment, which a ball cannot carry, had an impulse that would have set what hangs
+from it moving at 3 cm/s at its centre of mass. Two things stopped it:
+
+- A chain lying on the ground rests on 40 contacts. Welded into one composite it is a rigid body on far more supports
+  than it needs, so how the push is shared among its links is whatever the solve gives (statically indeterminate), and
+  the moments its welds read were that sharing: up to 1,500 N m on a 30 kg chain. Every lock was freed within 30 steps.
+- Left only to joints whose bodies touch nothing, nothing locked once the chain was down, and the one time it did was
+  wrong: the chain is built straight out behind the bed and falls as a bar for its first half second, its links not
+  turning against each other. 2,800 locks were made and freed in the first second; then 27.4 ms a step, as without.
+
+A falling or freely swinging chain cannot be told from a still one by relative motion alone, and a resting one cannot
+be judged by its welds' loads. The code is kept aside in `/mnt/project-files/kinetic-research/joint-locks-tried.tgz`.
+
 ## Sized block kernels: the spike's step 1.35× faster, bit for bit
 
 `kkt/dense.rs` now runs `right_inverse` and `sub_abt` through copies sized at compile time for the block sizes the
