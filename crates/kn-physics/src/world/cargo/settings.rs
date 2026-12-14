@@ -80,6 +80,11 @@ pub(crate) struct CargoState {
 }
 
 impl CargoState {
+    /// Fresh cargo-merging state with `settings`.
+    pub(crate) fn new(settings: Cargo) -> Self {
+        Self { settings, still: Vec::new(), welds: Vec::new(), since: 0, merges: 0, splits: 0 }
+    }
+
     /// This state with `other`'s taken in, `other`'s bodies at `map` here and its joints after `joints` (`absorb.rs`).
     pub(crate) fn absorb(&mut self, other: &Self, map: &[usize], bodies: usize, joints: usize) {
         let body = |b: usize| map.get(b).copied().unwrap_or(usize::MAX);
@@ -109,13 +114,13 @@ impl CargoState {
 }
 
 impl World {
-    /// Turns cargo merging on with `cargo`'s settings, or off (`None`, the default), which cuts every weld it made.
+    /// Turns cargo merging on with `cargo`'s settings (`Some(Cargo::default())` is the default), or off (`None`),
+    /// which cuts every weld it made.
     pub fn set_cargo(&mut self, cargo: Option<Cargo>) {
         match (cargo, self.cargo.as_mut()) {
             (Some(settings), Some(state)) => state.settings = settings,
             (Some(settings), None) => {
-                self.cargo =
-                    Some(CargoState { settings, still: Vec::new(), welds: Vec::new(), since: 0, merges: 0, splits: 0 });
+                self.cargo = Some(CargoState::new(settings));
             }
             (None, _) => {
                 if let Some(state) = self.cargo.take() {

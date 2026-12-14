@@ -34,6 +34,16 @@ impl Composite {
     pub fn new(stage: Stage, parts: Vec<Box<dyn Part>>, steps_per_frame: u32) -> Self {
         Self { stage, parts, steps: 0, steps_per_frame }
     }
+    /// Its stage.
+    #[must_use]
+    pub fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
+    /// Its stage, mutable.
+    pub fn stage_mut(&mut self) -> &mut Stage {
+        &mut self.stage
+    }
 }
 
 impl Scene for Composite {
@@ -52,12 +62,12 @@ impl Scene for Composite {
         split
     }
 
-    fn stage(&self) -> &Stage {
-        &self.stage
+    fn stages(&self) -> Vec<&Stage> {
+        vec![&self.stage]
     }
 
-    fn stage_mut(&mut self) -> &mut Stage {
-        &mut self.stage
+    fn stages_mut(&mut self) -> Vec<&mut Stage> {
+        vec![&mut self.stage]
     }
 
     fn info(&self) -> Info {

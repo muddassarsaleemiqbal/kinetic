@@ -11,9 +11,11 @@ fn main() {
     let Some(kind) = kn_stress::Kind::by_name(name) else { return };
     let t = Instant::now();
     let mut scene = kn_stress::build(kind, scale, 1);
-    // `CARGO=1`: cargo merging on (plan P5), at its default settings.
-    if std::env::var_os("CARGO").is_some() {
-        scene.stage_mut().world.set_cargo(Some(kn_physics::Cargo::default()));
+    // `CARGO=0`: cargo merging off; otherwise on by default.
+    if std::env::var("CARGO").is_ok_and(|v| v == "0") {
+        for s in scene.stages_mut() {
+            s.world.set_cargo(None);
+        }
     }
     println!("{} x{scale}: built in {:.1} ms, {:?}", kind.name(), t.elapsed().as_secs_f64() * 1e3, scene.info());
     let mut sum = kn_stress::Split::default();
@@ -23,23 +25,27 @@ fn main() {
         sum.add(&s);
         if let Some(b) = std::env::var("BODY").ok().and_then(|b| b.parse::<usize>().ok()) {
             let from: u32 = std::env::var("FROM").ok().and_then(|f| f.parse().ok()).unwrap_or(0);
-            let w = &scene.stage().world;
-            // `BODY=i FROM=n`: body `i`'s pose and velocity for twelve steps from step `n`.
-            if n >= from
-                && n < from + 12
-                && let Some(id) = w.bodies().nth(b)
-            {
-                println!(
-                    "  body {b} step {n}: at {:.5} v {:?} w {:?}",
-                    w.pose(id).map(|p| p.position).unwrap_or_default(),
-                    w.velocity(id).map(|v| v.0),
-                    w.velocity(id).map(|v| v.1)
-                );
+            if let Some(stage) = scene.stages().into_iter().next() {
+                let w = &stage.world;
+                // `BODY=i FROM=n`: body `i`'s pose and velocity for twelve steps from step `n`.
+                if n >= from
+                    && n < from + 12
+                    && let Some(id) = w.bodies().nth(b)
+                {
+                    println!(
+                        "  body {b} step {n}: at {:.5} v {:?} w {:?}",
+                        w.pose(id).map(|p| p.position).unwrap_or_default(),
+                        w.velocity(id).map(|v| v.0),
+                        w.velocity(id).map(|v| v.1)
+                    );
+                }
             }
         }
         worst = worst.max(s.total());
         if std::env::var_os("SPIN").is_some() {
-            print_split(n, &scene.stage().world);
+            for stage in scene.stages() {
+                print_split(n, &stage.world);
+            }
         }
         if n % 60 == 0
             || n + 1 == steps
@@ -48,23 +54,12 @@ fn main() {
             || (std::env::var_os("TOP").is_some() && n % 10 == 0 && n < 61)
             || (std::env::var_os("TOPAT").is_some() && n % 240 == 0)
         {
-            let w = &scene.stage().world;
+            let Some(stage) = scene.stages().into_iter().next() else { continue };
+            let w = &stage.world;
             let (bodies, awake, contacts) = w.counts();
-            let (fails, unconv) = scene.stage().solve_faults();
+            let (fails, unconv) = stage.solve_faults();
             if std::env::var_os("TOP").is_some() || std::env::var_os("TOPAT").is_some() {
-                let mut ke: Vec<(f64, usize, kn_math::DVec3, kn_math::DVec3, kn_math::DVec3)> = w
-                    .bodies()
-                    .enumerate()
-                    .filter_map(|(i, b)| {
-                        let (v, om) = w.velocity(b)?;
-                        let m = w.material(b)?.density.value() * w.shape(b)?.volume().value();
-                        Some((0.5 * m * v.length_squared(), i, w.pose(b)?.position, om, v))
-                    })
-                    .collect();
-                ke.sort_by(|a, b| b.0.total_cmp(&a.0));
-                for (e, i, p, om, v) in ke.iter().take(5) {
-                    println!("   body {i:4} KE {e:10.1} J at {p:.4} v {v:.3} w {om:.2}");
-                }
+                print_top(w);
             }
             println!(
                 "step {n:5}: {:7.3} ms (phys {:7.3} net {:7.3} cpl {:7.3} ctl {:7.3}) KE {:.3e} J awake {awake}/{bodies} contacts {contacts} sub {} faults {} fails {fails} unconv {unconv} imb {:.2e} {}",
@@ -76,7 +71,7 @@ fn main() {
                 w.kinetic_energy().value(),
                 w.substeps_last(),
                 w.faults(),
-                scene.stage().imbalance(),
+                stage.imbalance(),
                 scene.status()
             );
         }
@@ -93,7 +88,11 @@ fn main() {
         );
     }
     let n = f64::from(steps);
-    println!("cargo {:?}", scene.stage().world.cargo_counts());
+    let (merged, merges, splits) = scene.stages().into_iter().fold((0, 0, 0), |(m, ms, sp), s| {
+        let c = s.world.cargo_counts();
+        (m + c.merged, ms + c.merges, sp + c.splits)
+    });
+    println!("cargo merged {merged}, merges {merges}, splits {splits}");
     println!(
         "average {:.3} ms a step (phys {:.3} net {:.3} cpl {:.3} ctl {:.3}), worst {worst:.3} ms; hash {:016x}",
         sum.total() / n,
@@ -103,6 +102,23 @@ fn main() {
         sum.control / n,
         scene.hash()
     );
+}
+
+/// `TOP=1` / `TOPAT=1`: the five bodies with the most kinetic energy.
+fn print_top(w: &kn_physics::World) {
+    let mut ke: Vec<(f64, usize, kn_math::DVec3, kn_math::DVec3, kn_math::DVec3)> = w
+        .bodies()
+        .enumerate()
+        .filter_map(|(i, b)| {
+            let (v, om) = w.velocity(b)?;
+            let m = w.material(b)?.density.value() * w.shape(b)?.volume().value();
+            Some((0.5 * m * v.length_squared(), i, w.pose(b)?.position, om, v))
+        })
+        .collect();
+    ke.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (e, i, p, om, v) in ke.iter().take(5) {
+        println!("   body {i:4} KE {e:10.1} J at {p:.4} v {v:.3} w {om:.2}");
+    }
 }
 
 /// `SPIN=1`: on a split step, the fastest-turning body, its shape and its rate.

@@ -20,7 +20,7 @@ fn main() {
     let (mut split, mut most) = (0_u64, 0_usize);
     for n in 1..=steps {
         scene.step();
-        let sub = scene.stage().world.substeps_last();
+        let sub = scene.stages().into_iter().map(|s| s.world.substeps_last()).max().unwrap_or(0);
         if sub > 1 {
             split += 1;
             most = most.max(sub);
@@ -31,7 +31,8 @@ fn main() {
         if n % every != 0 && n < from {
             continue;
         }
-        let w = &scene.stage().world;
+        let Some(stage) = scene.stages().into_iter().next() else { continue };
+        let w = &stage.world;
         let fastest = w
             .bodies()
             .filter_map(|b| w.velocity(b).map(|(_, om)| (om.length(), b)))

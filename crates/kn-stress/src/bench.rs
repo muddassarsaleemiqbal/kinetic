@@ -114,6 +114,37 @@ pub struct Run {
     pub warm: u32,
 }
 
+/// Sums stage-wide counters across every island of `scene`.
+fn stage_totals(scene: &dyn crate::Scene) -> ([usize; 2], [u64; 4], [u64; 3]) {
+    let (mut nodes, mut elements) = (0, 0);
+    let (mut faults, mut fails, mut unconverged, mut unsettled) = (0_u64, 0_u64, 0_u64, 0_u64);
+    let (mut short, mut singular, mut refused) = (0_u64, 0_u64, 0_u64);
+    for stage in scene.stages() {
+        let (n, e) = stage.network_size();
+        nodes += n;
+        elements += e;
+        let (f, u) = stage.solve_faults();
+        faults += stage.world.faults();
+        fails += u64::from(f);
+        unconverged += u64::from(u);
+        unsettled += stage.world.unsettled();
+        let (s, g) = stage.short_steps();
+        short += u64::from(s);
+        singular += u64::from(g);
+        refused += stage.world.refused();
+    }
+    ([nodes, elements], [faults, fails, unconverged, unsettled], [short, singular, refused])
+}
+
+/// Widest open loop joint across every island of `scene`, m.
+fn max_loop_gap(scene: &dyn crate::Scene) -> f64 {
+    scene
+        .stages()
+        .into_iter()
+        .map(|s| s.world.worst_loop_gap().map_or(0.0, |(_, g)| g.value()))
+        .fold(0.0, kn_math::det::max)
+}
+
 /// Measures `kind` at `scale` from `seed` over `run`.
 #[must_use]
 pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
@@ -125,40 +156,57 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
     let after_build = resident_mb();
     let info = scene.info();
     let per = info.steps_per_frame.max(1);
+    let multi = scene.stages().len() > 1;
     let (mut frame, mut net, mut world, mut hitches) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut split = [0.0; 4];
     let mut first_ms = None;
     for _ in 0..warm {
-        let total: f64 = (0..per).map(|_| scene.step().total()).sum();
+        let total = if multi { scene.step_frame().0 } else { (0..per).map(|_| scene.step().total()).sum() };
         first_ms.get_or_insert(total);
     }
     let started = Instant::now();
     let mut capped = false;
     let mut loop_gap = 0.0_f64;
     for _ in 0..frames {
-        let mut total = 0.0;
-        let mut event = false;
-        let mut ran = 0;
-        for _ in 0..per {
-            ran += 1;
-            let s = scene.step();
-            total += s.total();
-            net.push(s.networks + s.coupling);
-            world.push(s.physics);
+        let (total, event, ran) = if multi {
+            let (w, s) = scene.step_frame();
+            let inv = 1.0 / f64::from(per);
+            for _ in 0..per {
+                net.push((s.networks + s.coupling) * inv);
+                world.push(s.physics * inv);
+            }
             split[0] += s.physics;
             split[1] += s.networks;
             split[2] += s.coupling;
             split[3] += s.control;
-            event |= s.event;
-            let gap = scene.stage().world.worst_loop_gap().map_or(0.0, |(_, g)| g.value());
-            loop_gap = kn_math::det::max(loop_gap, gap);
+            loop_gap = kn_math::det::max(loop_gap, max_loop_gap(scene.as_ref()));
             if cap_s > 0.0 && started.elapsed().as_secs_f64() > cap_s {
                 capped = true;
-                break;
             }
-        }
-        // A frame the cap cut short counts at its steps' mean.
-        frame.push(total * f64::from(per) / f64::from(ran.max(1)));
+            (w, s.event, per)
+        } else {
+            let (mut total, mut event, mut ran) = (0.0, false, 0);
+            for _ in 0..per {
+                ran += 1;
+                let s = scene.step();
+                total += s.total();
+                net.push(s.networks + s.coupling);
+                world.push(s.physics);
+                split[0] += s.physics;
+                split[1] += s.networks;
+                split[2] += s.coupling;
+                split[3] += s.control;
+                event |= s.event;
+                loop_gap = kn_math::det::max(loop_gap, max_loop_gap(scene.as_ref()));
+                if cap_s > 0.0 && started.elapsed().as_secs_f64() > cap_s {
+                    capped = true;
+                    break;
+                }
+            }
+            (total * f64::from(per) / f64::from(ran.max(1)), event, ran)
+        };
+        let _ = ran;
+        frame.push(total);
         if event && (frame.len() > 1 || warm > 0) {
             hitches.push(total);
         }
@@ -169,10 +217,7 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
     let done = u32::try_from(frame.len()).unwrap_or(u32::MAX);
     let steps = u32::try_from(world.len()).unwrap_or(u32::MAX);
     let n = f64::from(done.max(1));
-    let stage = scene.stage();
-    let (fails, unconverged) = stage.solve_faults();
-    let (short, singular) = stage.short_steps();
-    let (nodes, elements) = stage.network_size();
+    let ([nodes, elements], faults, folds) = stage_totals(scene.as_ref());
     Measure {
         scene: kind.name().to_owned(),
         scale,
@@ -191,9 +236,9 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
         split_ms: split.map(|x| x / n),
         memory_mb: [after_build, resident_mb()],
         status: scene.status(),
-        faults: [stage.world.faults(), u64::from(fails), u64::from(unconverged), stage.world.unsettled()],
+        faults,
         loop_gap,
-        folds: [u64::from(short), u64::from(singular), stage.world.refused()],
+        folds,
         hash: format!("{:016x}", scene.hash()),
     }
 }
@@ -238,8 +283,18 @@ pub fn verdict(kind: Kind, m: &Measure) -> Vec<Line> {
 pub fn determinism(kind: Kind, scale: u32, seed: u64, steps: u32) -> (String, Option<String>) {
     let run = || {
         let mut scene = build(kind, scale, seed);
-        for _ in 0..steps {
-            scene.step();
+        if scene.stages().len() > 1 {
+            let per = scene.info().steps_per_frame.max(1);
+            for _ in 0..(steps / per) {
+                scene.step_frame();
+            }
+            for _ in 0..(steps % per) {
+                scene.step();
+            }
+        } else {
+            for _ in 0..steps {
+                scene.step();
+            }
         }
         format!("{:016x}", scene.hash())
     };

@@ -28,7 +28,8 @@ fn main() {
     for kind in kinds {
         for &k in &scales {
             // The pool the scene's steps take, as the thread plan has it (the round 17 review, finding 3).
-            let seen = kn_stress::build(kind, k, 1).stage().world.on_step_pool(classes);
+            let seen =
+                kn_stress::build(kind, k, 1).stages().first().map_or_else(Vec::new, |s| s.world.on_step_pool(classes));
             let plan: Vec<_> = (0..seen.len()).map(|i| cfg!(target_os = "macos").then(|| planned(i))).collect();
             let pool = if seen == plan { "as planned" } else { "NOT AS PLANNED" };
             println!("{:<13} x{k}: steps on {} threads {pool}, classes {seen:?}", kind.name(), seen.len());

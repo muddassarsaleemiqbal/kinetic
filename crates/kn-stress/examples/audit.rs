@@ -32,33 +32,34 @@ fn audit(kind: Kind, steps: u32) {
     let mut skipped = 0_usize;
     for i in 1..=steps {
         scene.step();
-        let w = &scene.stage().world;
         let mut forces = Hasher::default();
-        let index = w.load_index();
-        for b in w.bodies() {
-            w.indexed_loads(&index, b, &mut loads);
-            forces.u64(u64::try_from(loads.len()).unwrap_or(u64::MAX));
-            for l in &loads {
-                forces.vec(l.at);
-                forces.vec(l.force);
-                forces.vec(l.moment);
+        for stage in scene.stages() {
+            let w = &stage.world;
+            let index = w.load_index();
+            for b in w.bodies() {
+                w.indexed_loads(&index, b, &mut loads);
+                forces.u64(u64::try_from(loads.len()).unwrap_or(u64::MAX));
+                for l in &loads {
+                    forces.vec(l.at);
+                    forces.vec(l.force);
+                    forces.vec(l.moment);
+                }
             }
-        }
-        for j in w.joints() {
-            if let Some(l) = w.joint_load(j) {
-                forces.vec(l.force);
-                forces.vec(l.moment);
+            for j in w.joints() {
+                if let Some(l) = w.joint_load(j) {
+                    forces.vec(l.force);
+                    forces.vec(l.moment);
+                }
             }
-        }
-        for r in w.ropes() {
-            for s in 0..w.rope_spans(r) {
-                forces.f64(w.rope_tension(r, s).map_or(f64::NAN, |t| t.value()));
+            for r in w.ropes() {
+                for s in 0..w.rope_spans(r) {
+                    forces.f64(w.rope_tension(r, s).map_or(f64::NAN, |t| t.value()));
+                }
             }
+            skipped += stage.nets.iter().map(|n| n.net.skipped_parts()).sum::<usize>()
+                + stage.ac.iter().map(|n| n.net.skipped_parts()).sum::<usize>();
         }
         println!("{} {i} {:016x} {:016x}", kind.name(), scene.hash(), forces.finish());
-        let stage = scene.stage();
-        skipped += stage.nets.iter().map(|n| n.net.skipped_parts()).sum::<usize>()
-            + stage.ac.iter().map(|n| n.net.skipped_parts()).sum::<usize>();
     }
     println!("{} skipped parts over {steps} steps: {skipped}", kind.name());
 }

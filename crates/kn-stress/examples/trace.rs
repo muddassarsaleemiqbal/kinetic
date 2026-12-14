@@ -12,7 +12,7 @@ fn main() {
     let mut out: Vec<u8> = Vec::new();
     for _ in 0..steps {
         kn_stress::Scene::step(&mut scene);
-        let w = &kn_stress::Scene::stage(&scene).world;
+        let w = &scene.stage().world;
         for b in w.bodies() {
             let (Some(p), Some((v, om))) = (w.pose(b), w.velocity(b)) else { continue };
             let q = p.rotation;

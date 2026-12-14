@@ -46,8 +46,8 @@ fn main() {
     let mut runs = Vec::new();
     for cargo in [false, true] {
         let mut scene = kn_stress::build(kn_stress::Kind::by_name("pickups").unwrap_or(kn_stress::Kind::Machine), 1, 1);
-        if cargo {
-            scene.stage_mut().world.set_cargo(Some(Cargo::default()));
+        for s in scene.stages_mut() {
+            s.world.set_cargo(cargo.then(Cargo::default));
         }
         let t = std::time::Instant::now();
         let mut start = Vec::new();
@@ -55,24 +55,35 @@ fn main() {
         for n in 0..steps {
             scene.step();
             if n + 1 == 240 {
-                start = in_chassis(&scene.stage().world);
+                start = scene.stages().into_iter().flat_map(|s| in_chassis(&s.world)).collect();
             }
             if (n + 1) % 240 == 0 {
-                let c = scene.stage().world.cargo_counts();
+                let mut merged = 0;
+                let mut splits = 0;
+                for s in scene.stages() {
+                    let c = s.world.cargo_counts();
+                    merged += c.merged;
+                    splits += c.splits;
+                }
                 println!(
-                    "  second {}: {:.1} ms a step, merged {}, cuts {}",
+                    "  second {}: {:.1} ms a step, merged {merged}, cuts {splits}",
                     (n + 1) / 240,
                     window.elapsed().as_secs_f64() * 1e3 / 240.0,
-                    c.merged,
-                    c.splits
                 );
                 window = std::time::Instant::now();
             }
         }
         let ms = t.elapsed().as_secs_f64() * 1e3 / f64::from(steps);
-        let end = in_chassis(&scene.stage().world);
+        let end: Vec<DVec3> = scene.stages().into_iter().flat_map(|s| in_chassis(&s.world)).collect();
         let moved: Vec<f64> = start.iter().zip(&end).map(|(a, b)| (*b - *a).length()).collect();
-        println!("cargo {cargo}: {ms:.1} ms a step, {:?}", scene.stage().world.cargo_counts());
+        let (mut merged, mut merges, mut splits) = (0, 0, 0);
+        for s in scene.stages() {
+            let c = s.world.cargo_counts();
+            merged += c.merged;
+            merges += c.merges;
+            splits += c.splits;
+        }
+        println!("cargo {cargo}: {ms:.1} ms a step, merged {merged}, merges {merges}, splits {splits}");
         stats(&format!("  moved against the chassis from 1 s to {secs} s"), &moved);
         runs.push(end);
     }

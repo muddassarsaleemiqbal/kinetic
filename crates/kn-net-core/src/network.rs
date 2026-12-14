@@ -50,7 +50,8 @@ pub struct Settings {
     /// The secant line (`network/ports.rs`, `secant`): each moved port's line takes the steepest chord to its points at
     /// the last few steps where that is steeper than its own slope (up to twice the steepest own slope among them), so a
     /// kink in its effort (a chamber cavitating, a valve cracking) between two steps' rates is closed in on rather than
-    /// stepped across, back and forth, every step. Off by default: it changes the results.
+    /// stepped across, back and forth, every step. Off by default: it helps the implicit spike (`kn-implicit`), not
+    /// today's articulated engine.
     pub secant: bool,
 }
 

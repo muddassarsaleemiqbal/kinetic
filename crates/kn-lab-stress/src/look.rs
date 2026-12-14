@@ -12,6 +12,7 @@ use crate::sim::Lab;
 /// A drawn body.
 #[derive(Component)]
 pub(crate) struct Drawn {
+    island: usize,
     body: BodyId,
 }
 
@@ -84,11 +85,22 @@ pub(crate) fn draw(
     if lab.drawn {
         return;
     }
-    let world = &lab.scene.stage().world;
-    let bodies: Vec<(BodyId, Shape, Material, Pose)> =
-        world.bodies().filter_map(|b| Some((b, world.shape(b)?, world.material(b)?, world.pose(b)?))).collect();
+    let stages = lab.scene.stages();
+    let mut bodies: Vec<(usize, BodyId, Shape, Material, Pose)> = Vec::new();
+    for (island, stage) in stages.iter().enumerate() {
+        let world = &stage.world;
+        for b in world.bodies() {
+            if let (Some(shape), Some(material), Some(pose)) = (world.shape(b), world.material(b), world.pose(b)) {
+                // Skip duplicate ground slabs from later islands.
+                if island > 0 && shape.volume().value() >= 1e6 {
+                    continue;
+                }
+                bodies.push((island, b, shape, material, pose));
+            }
+        }
+    }
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-    for (_, shape, _, pose) in &bodies {
+    for (_, _, shape, _, pose) in &bodies {
         if shape.volume().value() < 1e6 {
             let p = pose.position.as_vec3();
             (lo, hi) = (lo.min(p), hi.max(p));
@@ -100,9 +112,9 @@ pub(crate) fn draw(
         let (middle, size) = ((lo + hi) * 0.5, (hi - lo).max_element().max(5.0));
         flyer.aim(&mut t, middle + Vec3::new(0.0, 0.5 * size, 0.9 * size), middle);
     }
-    for (body, shape, material, pose) in bodies {
+    for (island, body, shape, material, pose) in bodies {
         commands.spawn((
-            Drawn { body },
+            Drawn { island, body },
             Mesh3d(looks.mesh(&mut meshes, shape)),
             MeshMaterial3d(looks.material(&mut materials, &material)),
             transform(&pose),
@@ -113,9 +125,9 @@ pub(crate) fn draw(
 
 /// Moves every drawn body to where the solver has it.
 pub(crate) fn sync(lab: Res<Lab>, mut drawn: Query<(&Drawn, &mut Transform)>) {
-    let world = &lab.scene.stage().world;
+    let stages = lab.scene.stages();
     for (d, mut t) in &mut drawn {
-        if let Some(p) = world.pose(d.body) {
+        if let Some(p) = stages.get(d.island).and_then(|s| s.world.pose(d.body)) {
             *t = transform(&p);
         }
     }

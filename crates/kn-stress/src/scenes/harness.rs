@@ -131,6 +131,12 @@ impl Part for Harness {
     }
 }
 
+impl crate::archipelago::Movable for Harness {
+    fn renumber(&mut self, nets: usize, _: usize, _: &kn_physics::Absorbed) {
+        self.net += nets;
+    }
+}
+
 /// Scene C at scale `k`.
 #[must_use]
 pub fn scene(k: u32, seed: u64) -> Composite {

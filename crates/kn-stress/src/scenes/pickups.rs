@@ -15,7 +15,8 @@ use kn_units::{
     Amps, Coulombs, Henries, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Ohms, VoltSecondsPerRadian,
 };
 
-use crate::composite::{Composite, Part};
+use crate::archipelago::{Island, IslandScene, Movable};
+use crate::composite::Part;
 use crate::rig::{Rig, along, capsule, cuboid, cylinder};
 use crate::rng::Rng;
 use crate::scenes::harness::circuit;
@@ -36,13 +37,6 @@ struct Pickup {
     net: usize,
     switches: Vec<Handle<Switch>>,
     drive: Handle<Switch>,
-}
-
-/// The rigs as a part.
-struct Pickups {
-    rigs: Vec<Pickup>,
-    rng: Rng,
-    counts: (usize, usize, usize, usize),
 }
 
 /// The rig's bodies and joints at `o`; returns the wheels' hinges.
@@ -126,20 +120,6 @@ fn control_rig(rig: &Pickup, stage: &mut Stage, rng: &mut Rng, t: f64) -> bool {
     changed
 }
 
-impl Part for Pickups {
-    fn control(&mut self, stage: &mut Stage, t: f64, _: u64) -> bool {
-        let mut changed = false;
-        for rig in &self.rigs {
-            changed |= control_rig(rig, stage, &mut self.rng, t);
-        }
-        changed
-    }
-
-    fn counts(&self) -> (usize, usize, usize, usize) {
-        self.counts
-    }
-}
-
 /// Rigs at scale `k`.
 pub(crate) const fn rigs(k: u32) -> u32 {
     RIGS * if k == 0 { 1 } else { k }
@@ -154,24 +134,18 @@ fn origin(r: u32, n: u32, spacing: f64) -> DVec3 {
     DVec3::new(f64::from(r % side) * spacing, 0.0, f64::from(r / side) * spacing)
 }
 
-/// Scene B (pickups) at scale `k`.
+/// Scene B (pickups) at scale `k`: each rig stepped as its own whole-frame island.
 #[must_use]
-pub fn scene(k: u32, seed: u64) -> Composite {
-    let mut stage = Stage::new(coupled_world());
-    let mut rng = Rng::new(seed ^ 0xB0B0);
-    let n = rigs(k);
-    let before = stage.world.bodies().count();
-    let (mut rigs, mut joints) = (Vec::new(), 0);
-    for r in 0..n {
-        let mut rig = Rig::new(&mut stage.world, r + 1);
-        let Some(wheels) = body(&mut rig, origin(r, n, SPACING)) else { continue };
-        joints += rig.joints;
-        let (c, switches, drive) = harness(&mut rng, &wheels);
-        stage.nets.push(c);
-        rigs.push(Pickup { net: stage.nets.len() - 1, switches, drive });
-    }
-    let bodies = stage.world.bodies().count() - before;
-    Composite::new(stage, vec![Box::new(Pickups { rigs, rng, counts: (bodies, joints, 0, 0) })], 4)
+pub fn scene(k: u32, seed: u64) -> IslandScene {
+    let islands: Vec<Island> = (0..rigs(k))
+        .filter_map(|r| {
+            let mut stage = Stage::new(coupled_world());
+            let one = One::add(&mut stage, r, k, seed, SPACING)?;
+            let part: Box<dyn Movable> = Box::new(one);
+            Some(Island::new(stage, vec![part]))
+        })
+        .collect();
+    IslandScene::new(islands, 4)
 }
 
 /// One rig as a part of its own, drawing its harness and its switching from a random source of its own (seeded from
@@ -209,7 +183,7 @@ impl Part for One {
 }
 
 impl crate::archipelago::Movable for One {
-    fn renumber(&mut self, nets: usize, _: &kn_physics::Absorbed) {
+    fn renumber(&mut self, nets: usize, _: usize, _: &kn_physics::Absorbed) {
         self.rig.net += nets;
     }
 }

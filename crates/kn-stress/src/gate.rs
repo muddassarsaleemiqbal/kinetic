@@ -274,16 +274,23 @@ pub fn hydraulics(k: u32, steps: u64) -> HydraulicsGate {
 pub fn detection(kind: crate::Kind, k: u32, steps: u64) -> (Option<u64>, u64) {
     let mut scheduled = crate::build(kind, k, 1);
     let mut full = crate::build(kind, k, 1);
-    full.stage_mut().world.set_full_detection(true);
+    for s in full.stages_mut() {
+        s.world.set_full_detection(true);
+    }
+    let searches = |s: &dyn crate::Scene| s.stages().into_iter().map(|st| st.world.scheduled_searches()).sum();
     for step in 0..steps {
         scheduled.step();
         full.step();
-        let (a, b) = (&scheduled.stage().world, &full.stage().world);
-        if a.detection_print() != b.detection_print() || scheduled.hash() != full.hash() {
-            return (Some(step), a.scheduled_searches());
+        let differ = scheduled
+            .stages()
+            .into_iter()
+            .zip(full.stages())
+            .any(|(a, b)| a.world.detection_print() != b.world.detection_print());
+        if differ || scheduled.hash() != full.hash() {
+            return (Some(step), searches(scheduled.as_ref()));
         }
     }
-    (None, scheduled.stage().world.scheduled_searches())
+    (None, searches(scheduled.as_ref()))
 }
 
 /// The fuzzer's random circuits with exact latency against without.

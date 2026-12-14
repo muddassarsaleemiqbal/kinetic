@@ -152,7 +152,7 @@ impl Worked {
 }
 
 impl crate::archipelago::Movable for Worked {
-    fn renumber(&mut self, nets: usize, ids: &kn_physics::Absorbed) {
+    fn renumber(&mut self, nets: usize, _: usize, ids: &kn_physics::Absorbed) {
         self.net += nets;
         let (hook, base) = self.machine.watch;
         self.machine.watch = (ids.body(hook), ids.body(base));

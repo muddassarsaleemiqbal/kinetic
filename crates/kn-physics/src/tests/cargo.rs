@@ -60,9 +60,7 @@ fn first_slip(merged: bool) -> (u32, f64, World) {
     w.add_joint(p, b, &pin).unwrap();
     let box_ = Shape::cuboid(DVec3::splat(0.3));
     let id = w.add_body(&BodyDesc::dynamic(box_, Material::WOOD, Pose::at(DVec3::new(0.0, 1.201, 0.0)))).unwrap();
-    if merged {
-        w.set_cargo(Some(Cargo::default()));
-    }
+    w.set_cargo(merged.then(Cargo::default));
     let total = 450.0 * (0.2 + 0.027 + 0.001);
     let step = w.settings().step.value();
     for n in 0..2400_u32 {

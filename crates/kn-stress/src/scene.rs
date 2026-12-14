@@ -168,16 +168,33 @@ pub struct Info {
 pub trait Scene: Send + Sync {
     /// One step: its controls move, then its world and networks step.
     fn step(&mut self) -> Split;
-    /// Its world and networks.
-    fn stage(&self) -> &Stage;
-    /// Its world and networks, to change (a gate's reference settings).
-    fn stage_mut(&mut self) -> &mut Stage;
+    /// One 60 fps frame (`info().steps_per_frame` steps); multi-island scenes step every island's whole frame as one
+    /// parallel task. Returns the wall time (ms) and the frame's solver split.
+    fn step_frame(&mut self) -> (f64, Split) {
+        let per = self.info().steps_per_frame.max(1);
+        let mut sum = Split::default();
+        for _ in 0..per {
+            let s = self.step();
+            sum.physics += s.physics;
+            sum.networks += s.networks;
+            sum.coupling += s.coupling;
+            sum.control += s.control;
+            sum.event |= s.event;
+        }
+        (sum.total(), sum)
+    }
+    /// Its world and networks (one per independent island).
+    fn stages(&self) -> Vec<&Stage>;
+    /// Its worlds and networks, to change (a gate's reference settings).
+    fn stages_mut(&mut self) -> Vec<&mut Stage>;
     /// Its size.
     fn info(&self) -> Info;
     /// Its state, hashed.
     fn hash(&self) -> u64 {
         let mut h = Hasher::default();
-        self.stage().hash_into(&mut h);
+        for s in self.stages() {
+            s.hash_into(&mut h);
+        }
         h.finish()
     }
     /// What has happened in it (fuses blown, breakers tripped, members broken), for the bench and the overlay.

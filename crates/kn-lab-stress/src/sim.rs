@@ -121,16 +121,26 @@ pub(crate) fn step(mut lab: ResMut<Lab>) {
     }
     let per = lab.scene.info().steps_per_frame.max(1);
     let mut frame = Frame::default();
-    for _ in 0..per {
-        let s: Split = lab.scene.step();
-        frame.total += s.total();
-        frame.split[0] += s.physics;
-        frame.split[1] += s.networks;
-        frame.split[2] += s.coupling;
-        frame.split[3] += s.control;
-        frame.network_step = kn_math::det::max(frame.network_step, s.networks + s.coupling);
-        frame.world_step = kn_math::det::max(frame.world_step, s.physics);
-        frame.event |= s.event;
+    if lab.scene.stages().len() > 1 {
+        let (total, s) = lab.scene.step_frame();
+        let inv = 1.0 / f64::from(per);
+        frame.total = total;
+        frame.split = [s.physics, s.networks, s.coupling, s.control];
+        frame.network_step = (s.networks + s.coupling) * inv;
+        frame.world_step = s.physics * inv;
+        frame.event = s.event;
+    } else {
+        for _ in 0..per {
+            let s: Split = lab.scene.step();
+            frame.total += s.total();
+            frame.split[0] += s.physics;
+            frame.split[1] += s.networks;
+            frame.split[2] += s.coupling;
+            frame.split[3] += s.control;
+            frame.network_step = kn_math::det::max(frame.network_step, s.networks + s.coupling);
+            frame.world_step = kn_math::det::max(frame.world_step, s.physics);
+            frame.event |= s.event;
+        }
     }
     lab.frames.push(frame);
     if lab.frames.len() > WINDOW {

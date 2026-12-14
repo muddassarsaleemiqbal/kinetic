@@ -175,6 +175,12 @@ impl Part for Grid {
     }
 }
 
+impl crate::archipelago::Movable for Grid {
+    fn renumber(&mut self, _: usize, ac: usize, _: &kn_physics::Absorbed) {
+        self.net += ac;
+    }
+}
+
 /// Scene D at scale `k`.
 #[must_use]
 pub fn scene(k: u32, seed: u64) -> Composite {

@@ -9,7 +9,8 @@ fn main() {
     let first: usize = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
     let last: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(first);
     let scene = kn_stress::build(kind, 1, 1);
-    let w = &scene.stage().world;
+    let Some(stage) = scene.stages().into_iter().next() else { return };
+    let w = &stage.world;
     for b in w.bodies().skip(first).take(last + 1 - first) {
         println!("{b:?} {:?} at {:?}", w.shape(b), w.pose(b).map(|p| p.position));
     }

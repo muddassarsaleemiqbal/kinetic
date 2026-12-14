@@ -138,7 +138,7 @@ impl World {
             reload_due: None,
             planned: None,
             edits: 0,
-            cargo: None,
+            cargo: Some(super::cargo::CargoState::new(super::Cargo::default())),
         }
     }
 

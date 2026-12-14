@@ -23,7 +23,8 @@ use kn_math::DVec3;
 use kn_physics::{Absorbed, Extent};
 
 use crate::Part;
-use crate::stage::Stage;
+use crate::scene::{Info, Scene};
+use crate::stage::{Split, Stage};
 
 /// Room kept between two islands' grown boxes, m: well past the contact search's reach (its speculative margin and
 /// the enlarged boxes of the broad phase are centimetres).
@@ -35,9 +36,9 @@ pub const SURGE: f64 = 100.0;
 
 /// A part an island can carry: one that can be renumbered when its island is taken into another.
 pub trait Movable: Part {
-    /// Renumbers what it holds of its stage, the stage taken into another after `nets` networks
-    /// (`Stage::absorb`), its world's ids as `ids` says.
-    fn renumber(&mut self, nets: usize, ids: &Absorbed);
+    /// Renumbers what it holds of its stage, the stage taken into another after `nets` scalar networks and `ac` AC
+    /// networks (`Stage::absorb`), its world's ids as `ids` says.
+    fn renumber(&mut self, nets: usize, ac: usize, ids: &Absorbed);
 }
 
 /// One island: a stage and the parts on it.
@@ -56,13 +57,19 @@ impl Island {
         Self { stage, parts, steps: 0 }
     }
 
-    fn step(&mut self) {
+    fn step(&mut self) -> Split {
         let t = crate::time_of(self.steps, self.stage.dt);
+        let mut event = false;
+        let started = Instant::now();
         for p in &mut self.parts {
-            p.control(&mut self.stage, t, self.steps);
+            event |= p.control(&mut self.stage, t, self.steps);
         }
+        let control = started.elapsed().as_secs_f64() * 1e3;
         self.steps += 1;
-        self.stage.step();
+        let mut split = self.stage.step();
+        split.event |= event;
+        split.control = control;
+        split
     }
 }
 
@@ -93,6 +100,11 @@ impl Archipelago {
 
     /// One frame of `steps` steps; its wall time, ms.
     pub fn frame(&mut self, steps: u32) -> f64 {
+        self.frame_split(steps).0
+    }
+
+    /// One frame of `steps` steps: its wall time (ms) and a solver split scaled to that wall time.
+    pub fn frame_split(&mut self, steps: u32) -> (f64, Split) {
         let start = Instant::now();
         let t = f64::from(steps) * self.islands.first().map_or(0.0, |i| i.stage.dt);
         let joined = self.join(|x| x.speed * t + 0.5 * SURGE * t * t);
@@ -101,13 +113,45 @@ impl Archipelago {
         }
         self.joins += joined;
         self.frames += 1;
-        self.islands.par_iter_mut().for_each(|i| {
-            for _ in 0..steps {
-                i.step();
-            }
-        });
+        let sum = self
+            .islands
+            .par_iter_mut()
+            .map(|i| {
+                let mut acc = Split::default();
+                for _ in 0..steps {
+                    let s = i.step();
+                    acc.physics += s.physics;
+                    acc.networks += s.networks;
+                    acc.coupling += s.coupling;
+                    acc.control += s.control;
+                    acc.event |= s.event;
+                }
+                acc
+            })
+            .reduce(Split::default, |mut a, b| {
+                a.physics += b.physics;
+                a.networks += b.networks;
+                a.coupling += b.coupling;
+                a.control += b.control;
+                a.event |= b.event;
+                a
+            });
         self.late += self.join(|_| 0.0);
-        start.elapsed().as_secs_f64() * 1e3
+        let wall = start.elapsed().as_secs_f64() * 1e3;
+        let total = sum.total();
+        let split = if total > 0.0 {
+            let scale = wall / total;
+            Split {
+                physics: sum.physics * scale,
+                networks: sum.networks * scale,
+                coupling: sum.coupling * scale,
+                control: sum.control * scale,
+                event: sum.event,
+            }
+        } else {
+            Split { physics: wall, event: sum.event, ..Split::default() }
+        };
+        (wall, split)
     }
 
     /// Joins every pair of islands whose bodies' boxes, each grown by `reach` of its island's extent and half
@@ -140,10 +184,11 @@ impl Archipelago {
             for b in (a + 1..slots.len()).filter(|&b| roots.get(b).copied() == root) {
                 let Some(other) = slots.get_mut(b).and_then(Option::take) else { continue };
                 let nets = base.stage.nets.len();
+                let ac = base.stage.ac.len();
                 match base.stage.absorb(other.stage) {
                     Ok(ids) => {
                         for mut p in other.parts {
-                            p.renumber(nets, &ids);
+                            p.renumber(nets, ac, &ids);
                             base.parts.push(p);
                         }
                         joined += 1;
@@ -158,6 +203,80 @@ impl Archipelago {
         }
         self.islands.append(&mut apart);
         joined
+    }
+}
+
+/// A scene stepped as whole-frame parallel islands ([`Archipelago`]).
+pub struct IslandScene {
+    archipelago: Archipelago,
+    steps_per_frame: u32,
+}
+
+impl IslandScene {
+    /// Wraps `islands`, stepping `steps_per_frame` world steps per 60 fps frame.
+    #[must_use]
+    pub fn new(islands: Vec<Island>, steps_per_frame: u32) -> Self {
+        Self { archipelago: Archipelago::new(islands), steps_per_frame }
+    }
+}
+
+impl Scene for IslandScene {
+    fn step(&mut self) -> Split {
+        self.archipelago.frame_split(1).1
+    }
+
+    fn step_frame(&mut self) -> (f64, Split) {
+        self.archipelago.frame_split(self.steps_per_frame.max(1))
+    }
+
+    fn stages(&self) -> Vec<&Stage> {
+        self.archipelago.islands.iter().map(|i| &i.stage).collect()
+    }
+
+    fn stages_mut(&mut self) -> Vec<&mut Stage> {
+        self.archipelago.islands.iter_mut().map(|i| &mut i.stage).collect()
+    }
+
+    fn info(&self) -> Info {
+        let mut info = Info { steps_per_frame: self.steps_per_frame, ..Info::default() };
+        for island in &self.archipelago.islands {
+            for p in &island.parts {
+                let (b, j, l, c) = p.counts();
+                info.bodies += b;
+                info.joints += j;
+                info.loops += l;
+                info.couplings += c;
+            }
+            let (nodes, elements) = island.stage.network_size();
+            info.nodes += nodes;
+            info.elements += elements;
+            info.networks += island.stage.nets.len() + island.stage.ac.len();
+            let (parts, real) = island.stage.world.moving_parts();
+            info.moving[0] += parts;
+            info.moving[1] += real;
+        }
+        info
+    }
+
+    fn status(&self) -> String {
+        let mut parts = Vec::new();
+        let (mut fails, mut unconverged) = (0_u32, 0_u32);
+        for island in &self.archipelago.islands {
+            for p in &island.parts {
+                let s = p.status(&island.stage);
+                if !s.is_empty() {
+                    parts.push(s);
+                }
+            }
+            let (f, u) = island.stage.solve_faults();
+            fails += f;
+            unconverged += u;
+        }
+        let mut out = parts.join("; ");
+        if fails + unconverged > 0 {
+            out.push_str(&format!(" [solves failed {fails}, unconverged {unconverged}]"));
+        }
+        out
     }
 }
 

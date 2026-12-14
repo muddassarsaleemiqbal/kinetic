@@ -139,9 +139,10 @@ fn nothing_on_the_carrier_lies_in_the_slew_sweep() {
 /// faulted at every step after (the asweep spike; `kn-net-fluid`'s `cylinder.rs`).
 #[test]
 fn the_machine_works_ten_seconds_with_no_fault_and_its_loops_shut() {
-    let mut scene = crate::build(crate::Kind::Machine, 1, 1);
+    let mut scene = crate::scenes::machine::single(1, 1);
     let mut widest = 0.0_f64;
     for step in 0..2400 {
+        use crate::Scene;
         scene.step();
         let w = &scene.stage().world;
         assert_eq!(w.faults(), 0, "a fault at step {step}");
@@ -159,9 +160,10 @@ fn the_machine_works_ten_seconds_with_no_fault_and_its_loops_shut() {
 /// island whose read link turns fast enough splits every island's step (#40, decisions §38).
 #[test]
 fn a_box_flying_far_away_changes_nothing_of_the_machine() {
+    use crate::Scene;
     use kn_physics::{BodyDesc, Material, Pose, Shape};
     let run = |boxed: bool| {
-        let mut scene = crate::build(crate::Kind::Machine, 1, 1);
+        let mut scene = crate::scenes::machine::single(1, 1);
         let ours: Vec<_> = scene.stage().world.bodies().collect();
         let flying = boxed.then(|| {
             let mut d = BodyDesc::dynamic(
@@ -220,7 +222,7 @@ fn a_machine_slamming_its_steering_into_the_stop_keeps_its_loops_shut() {
         let mut scene = Composite::new(stage, parts, 4);
         for step in 0..1680 {
             crate::Scene::step(&mut scene);
-            let w = &crate::Scene::stage(&scene).world;
+            let w = &scene.stage().world;
             assert_eq!(w.faults(), 0, "seed {seed}: a fault at step {step}");
             let gap = w.worst_loop_gap().map_or(0.0, |(_, g)| g.value());
             assert!(gap < 1e-3, "seed {seed}: a loop open {gap} m at step {step}");
