@@ -3587,6 +3587,7 @@ dependencies = [
  "kn-geom",
  "kn-math",
  "kn-sparse",
+ "rayon",
 ]
 
 [[package]]

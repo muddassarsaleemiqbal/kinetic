@@ -4,6 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::split::{Late, Share};
+
 /// Where every block of the factor lives, and what each column updates.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Pattern {
@@ -40,7 +42,14 @@ pub(crate) struct Pattern {
     /// The updates by target slot, each as (position that makes it, its index in `upd`), in the order a full
     /// factorisation applies them.
     pub into: Vec<(usize, usize)>,
-    /// Off-diagonal slots by (later position, earlier position).
+    /// Whole subtrees that threads factorise side by side (empty for one thread), slots renumbered to lie together.
+    pub shares: Vec<Share>,
+    /// The top's factorisation after the shares': each top column's scaling and every update into a top slot, from
+    /// a share's column or the top's, in a whole factorisation's order.
+    pub late: Vec<Late>,
+    /// Products the shares make for the top, in all.
+    pub cross: usize,
+    /// Off-diagonal slots by (later position, earlier position), before any split renumbers them.
     slot_of: BTreeMap<(usize, usize), usize>,
 }
 
@@ -153,7 +162,7 @@ impl Pattern {
     }
 
     /// The updates by target slot, keeping each slot's order.
-    fn index_updates(&mut self) {
+    pub(super) fn index_updates(&mut self) {
         let mut count = vec![0_usize; self.slots + 1];
         for &(target, _, _) in &self.upd {
             if let Some(c) = count.get_mut(target + 1) {

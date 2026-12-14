@@ -228,8 +228,8 @@ fn rope_stretches_by_its_load() {
 #[test]
 fn kkt_solve_matches() {
     use crate::kkt::{Factor, Pattern};
-    // A chain: bodies 0..5, rows 5..10 (row k joins bodies k-1 and k; row 5 joins body 0 only).
-    let nb = 5;
+    // A chain: bodies 0..24, rows 24..48 (row k joins bodies k-1 and k; row 24 joins body 0 only).
+    let nb = 24;
     let mut dims = vec![6; nb];
     let mut edges = Vec::new();
     let mut sign = vec![1.0; nb];
@@ -299,6 +299,23 @@ fn kkt_solve_matches() {
         assert!(redone.is_some_and(|r| r < p.order.len()));
         assert_eq!(part, full);
     }
+    // Split across three threads' shares, slots renumbered: the same factorisation bit for bit.
+    let mut q = p.clone();
+    q.split(3);
+    assert!(!q.shares.is_empty());
+    let mut g3 = Factor::new(&q, f.sign.clone());
+    for g in 0..dims.len() {
+        g3.a[q.diag[g]] = f.a[p.diag[g]];
+    }
+    for e in 0..edges.len() {
+        g3.a[q.edge[e].0] = f.a[p.edge[e].0];
+    }
+    f.factor(&p, true);
+    g3.factor(&q, true);
+    let (mut one, mut three) = (rhs.clone(), rhs.clone());
+    f.solve(&p, &mut one);
+    g3.solve(&q, &mut three);
+    assert_eq!(one, three);
 }
 
 /// A drum's spool leaves at its first layer's radius until that layer is full, then a layer's step higher (as

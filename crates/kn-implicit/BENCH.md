@@ -338,3 +338,40 @@ Scene A, 2,400 steps, 4 passes, one thread, alternated three times in one run:
 | physics, ms a step | 0.733, 0.740, 0.720 | 0.692, 0.666, 0.671 |
 | rest of the step (contacts, rows, moving), ms | 0.257, 0.258, 0.251 | 0.207, 0.197, 0.200 |
 | final state hash | 9c011155f52862ee | 9c011155f52862ee |
+
+## A parallel factorisation within one island, bit for bit
+
+The elimination tree of scene A's factor (543 columns, one root) has a critical path of about 3 % of the work, so it
+can split many ways. `kkt/split.rs` cuts it into whole subtrees of at most an eighth of a thread's share of the work,
+packs them into one share a thread of the pool (largest first into the lightest), and renumbers the slots so that each
+share's lie together, then the top's. A column's blocks are updated only from its own subtree (Liu 1990), so the shares
+run side by side, each right-looking within its own slots. An update a share makes into a slot above it is computed
+there into a buffer (`dense::abt`, summing each entry exactly as `sub_abt` does) and subtracted later (`dense::sub`).
+The top then scales its columns and applies every update into its slots, from the top's columns or the shares'
+buffers, in a whole factorisation's order. Every block comes from the same numbers in the same order, so the result
+is the one-thread factorisation's bit for bit; a test checks a split factor against an unsplit one exactly. The
+diagonal Cholesky blocks now live in the factor's own diagonal slots, so a share owns them too. One thread, or a pool
+of one, keeps the plain right-looking factorisation. `Settings::shares` picks the number (0 for one a pool thread).
+
+Scene A's split on four threads: shares of 91–92 k multiply-adds each, top 38 k (9 %) plus the shares' products.
+
+Scene A, 2,400 steps, 4 passes; the example now runs the spike once in a pool of one thread and once in the pool of
+four (before, its "one thread" spike ran in the global pool, so its networks used four threads):
+
+| | 1 thread | pool of 4 |
+|---|---|---|
+| full factorisation, µs | 264, 283, 266 | 199, 193, 197 |
+| factor and solve, ms a step | 0.314, 0.318, 0.317 | 0.251, 0.254, 0.249 |
+| physics, ms a step | 0.631, 0.630, 0.632 | 0.604, 0.581, 0.606 |
+| final state hash | 9c011155f52862ee | 9c011155f52862ee |
+
+So 1.37× on the full factorisation and 4–8 % on physics on this VM. The limit here is the VM: waking the pool's
+threads takes 30–100 µs, and each share takes 50–80 µs when the four run together against about 45 µs alone. On a
+machine whose threads wake in a few microseconds (the M4's performance cores) the share of the gain should be larger;
+that is not measured.
+
+Also in this change: assembly no longer clears the whole matrix before a full pass (every block it uses is zeroed or
+written outright, and fill-in stays zero): about 2 %, bit for bit.
+
+Found on the way: the networks take 0.41 ms a step in a pool of one and 0.44–0.47 ms in the pool of four, so their
+parallel split costs more than it saves at scene A's size.

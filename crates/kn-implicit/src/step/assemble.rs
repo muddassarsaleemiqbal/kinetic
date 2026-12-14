@@ -56,9 +56,9 @@ impl Solver {
         } = self;
         let s = *settings;
         let h = s.step;
-        if !again {
-            factor.clear();
-        }
+        // No clearing of the whole matrix: every block assembly accumulates into (a body's diagonal) is zeroed below
+        // before it is, and every other entry is written outright, the same entries each time (a row group's
+        // diagonal and its Jacobian blocks), so the rest stays zero from the factor's making.
         x.fill(0.0);
         for (i, b) in bodies.iter().enumerate() {
             let Some(g) = group_of[i] else { continue };

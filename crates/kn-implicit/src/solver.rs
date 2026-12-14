@@ -217,6 +217,11 @@ impl Solver {
             }
         }
         self.pattern = Pattern::new(dims, &edges);
+        let shares = match self.settings.shares {
+            0 => rayon::current_num_threads(),
+            n => n,
+        };
+        self.pattern.split(shares);
         self.factor = Factor::new(&self.pattern, sign);
         self.drives = vec![None; rows.len()];
         self.dirty = vec![true; rows.len()];

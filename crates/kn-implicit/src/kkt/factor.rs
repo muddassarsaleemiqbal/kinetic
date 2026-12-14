@@ -1,6 +1,6 @@
-//! The numeric block `LDLᵀ`, right-looking over the pattern's columns, and its solve; and a partial
-//! re-factorisation that redoes only the columns on the elimination-tree paths of the blocks a pass changed (a change
-//! to column `k` reaches only `k` and its ancestors: Liu, "The role of elimination trees in sparse factorization",
+//! The numeric block `LDLᵀ`, right-looking over the pattern's columns or split across threads by subtrees, and its
+//! solve; and a partial re-factorisation that redoes only the columns on the elimination-tree paths of the blocks a
+//! pass changed (a change to column `k` reaches only `k` and its ancestors: Liu, "The role of elimination trees in sparse factorization",
 //! SIAM J. Matrix Anal. Appl. 11(1), 1990; Davis and Hager, "Multiple-rank modifications of a sparse Cholesky
 //! factorization", SIAM J. Matrix Anal. Appl. 22(4), 2001).
 #![expect(
@@ -10,6 +10,7 @@
 
 use super::Pattern;
 use super::dense::{self, Block};
+use super::split::{Late, Share};
 
 /// The factor's numbers: the assembled matrix, `L`'s blocks and each diagonal's Cholesky.
 #[derive(Clone, Debug)]
@@ -18,19 +19,18 @@ pub(crate) struct Factor {
     pub a: Vec<Block>,
     /// The matrix the factor was last made from (kept only while saving).
     last: Vec<Block>,
-    /// Every column slot's block of `L` after a factorisation (a diagonal slot's is unused: its Cholesky is in
-    /// `chol`).
+    /// Every slot's block of the factor: `L`'s for a column slot, the diagonal's Cholesky for a diagonal slot.
     vals: Vec<Block>,
     /// The factorisation's working matrix: the assembled one, less the updates as they come, so that after it every
     /// slot holds its block just before its column was scaled (`W` for a column slot, the block a diagonal's Cholesky
     /// was taken of), which is what a partial re-factorisation gathers from.
     pre: Vec<Block>,
+    /// The products of the shares' updates into the top, made side by side and subtracted in order after.
+    cross: Vec<Block>,
     /// By position: whether a partial re-factorisation redoes it.
     mark: Vec<bool>,
-    /// By group: whether its pivot was raised.
+    /// By slot: whether a diagonal slot's pivot was raised.
     lifted: Vec<bool>,
-    /// Each group's diagonal Cholesky factor, by group.
-    chol: Vec<Block>,
     /// Each group's sign: `+1` for a body (positive definite), `−1` for a row group (negative definite).
     pub sign: Vec<f64>,
     /// Pivots raised to the floor in the last factorisation.
@@ -40,6 +40,16 @@ pub(crate) struct Factor {
 /// The smallest pivot a diagonal block's Cholesky keeps.
 const FLOOR: f64 = 1e-14;
 
+/// The slots `base..` of the working matrix, the factor and the raised pivots, which one thread owns.
+struct Part<'a> {
+    base: usize,
+    pre: &'a mut [Block],
+    vals: &'a mut [Block],
+    lifted: &'a mut [bool],
+    /// Where to keep the matrix the part is made from, or empty.
+    last: &'a mut [Block],
+}
+
 impl Factor {
     /// Zeroed numbers for `p`, with each group's sign.
     pub(crate) fn new(p: &Pattern, sign: Vec<f64>) -> Self {
@@ -48,45 +58,107 @@ impl Factor {
             last: Vec::new(),
             vals: vec![[0.0; 36]; p.slots],
             pre: vec![[0.0; 36]; p.slots],
+            cross: vec![[0.0; 36]; p.cross],
             mark: vec![false; p.order.len()],
-            lifted: vec![false; p.dims.len()],
-            chol: vec![[0.0; 36]; p.dims.len()],
+            lifted: vec![false; p.slots],
             sign,
             raised: 0,
         }
     }
 
-    /// Clears the assembled matrix.
-    pub(crate) fn clear(&mut self) {
-        for v in &mut self.a {
-            *v = [0.0; 36];
+    /// Factorises the assembled matrix; with `save`, keeps what a partial re-factorisation needs. Split across
+    /// threads where the pattern is split; otherwise right-looking: the updates go into the working matrix and each
+    /// column is scaled out of it into `L`, so no block is copied on the way.
+    pub(crate) fn factor(&mut self, p: &Pattern, save: bool) {
+        if p.shares.is_empty() {
+            if save {
+                self.last.clone_from(&self.a);
+            }
+            self.right_looking(p);
+        } else {
+            self.last.resize(if save { p.slots } else { 0 }, [0.0; 36]);
+            self.split(p);
         }
+        self.raised = self.lifted.iter().filter(|&&r| r).count();
     }
 
-    /// Factorises the assembled matrix; with `save`, keeps what a partial re-factorisation needs. The updates go
-    /// into the working matrix and each column is scaled out of it into `L`, so no block is copied on the way.
-    pub(crate) fn factor(&mut self, p: &Pattern, save: bool) {
+    /// The whole factorisation on this thread, column by column, each column's updates applied as it is scaled.
+    fn right_looking(&mut self, p: &Pattern) {
         self.pre.clone_from(&self.a);
-        if save {
-            self.last.clone_from(&self.a);
-        }
-        self.raised = 0;
         for (k, &g) in p.order.iter().enumerate() {
             let d = p.dims[g];
             let s = self.sign[g];
-            let l = &mut self.chol[g];
-            let raised = dense::cholesky(&self.pre[p.diag[g]], d, s, FLOOR, l);
-            self.raised += usize::from(raised);
-            self.lifted[g] = raised;
+            let at = p.diag[g];
+            let mut l = [0.0; 36];
+            self.lifted[at] = dense::cholesky(&self.pre[at], d, s, FLOOR, &mut l);
             let (c0, c1) = (p.col_start[k], p.col_start[k + 1]);
             for &(j, slot) in &p.col[c0..c1] {
-                dense::right_inverse(&self.pre[slot], p.dims[j], l, d, s, &mut self.vals[slot]);
+                dense::right_inverse(&self.pre[slot], p.dims[j], &l, d, s, &mut self.vals[slot]);
             }
+            self.vals[at] = l;
             for &(target, a, b) in &p.upd[p.upd_start[k]..p.upd_start[k + 1]] {
                 let (ja, sa) = p.col[a];
                 let (jb, sb) = p.col[b];
                 if let Some((t, w)) = pair(&mut self.pre, target, sb) {
                     dense::sub_abt(t, &self.vals[sa], p.dims[ja], w, p.dims[jb], d);
+                }
+            }
+        }
+    }
+
+    /// The shares' subtrees side by side, each right-looking within its own slots (an update into a slot above
+    /// them waits), then the top: its columns scaled and every update into its slots applied, in a whole
+    /// factorisation's order. Every block is made from the same numbers in the same order as by `right_looking`, so
+    /// the two agree bit for bit.
+    fn split(&mut self, p: &Pattern) {
+        let (a, sign) = (&self.a, &self.sign);
+        let mut parts = Vec::with_capacity(p.shares.len());
+        let (mut pre, mut vals, mut lifted) = (&mut self.pre[..], &mut self.vals[..], &mut self.lifted[..]);
+        let mut cross = &mut self.cross[..];
+        let mut last = &mut self.last[..];
+        let (mut base, mut cross_base) = (0, 0);
+        for share in &p.shares {
+            let len = share.end - base;
+            let (hp, tp) = pre.split_at_mut(len);
+            let (hv, tv) = vals.split_at_mut(len);
+            let (hl, tl) = lifted.split_at_mut(len);
+            let (hc, tc) = cross.split_at_mut(share.cross_end - cross_base);
+            let (hs, ts) = last.split_at_mut(if last.is_empty() { 0 } else { len });
+            parts.push((share, Part { base, pre: hp, vals: hv, lifted: hl, last: hs }, hc));
+            (pre, vals, lifted, cross, last, base, cross_base) = (tp, tv, tl, tc, ts, share.end, share.cross_end);
+        }
+        pre.copy_from_slice(&a[base..]);
+        if !last.is_empty() {
+            last.copy_from_slice(&a[base..]);
+        }
+        let mut first = None;
+        rayon::scope(|scope| {
+            let mut rest = parts.into_iter();
+            first = rest.next();
+            for (share, mut part, out) in rest {
+                scope.spawn(move |_| share_work(p, a, sign, share, &mut part, out));
+            }
+            if let Some((share, part, out)) = first.as_mut() {
+                share_work(p, a, sign, share, part, out);
+            }
+        });
+        let mut whole =
+            Part { base: 0, pre: &mut self.pre, vals: &mut self.vals, lifted: &mut self.lifted, last: &mut [] };
+        for step in &p.late {
+            match *step {
+                Late::Scale(k) => scale(p, sign, &mut whole, k),
+                Late::Update(u) => {
+                    let (target, ea, eb) = p.upd[u];
+                    let (ja, sa) = p.col[ea];
+                    let (jb, sb) = p.col[eb];
+                    let d = p.dims[p.order[p.owner[sa]]];
+                    if let Some((t, w)) = pair(whole.pre, target, sb) {
+                        dense::sub_abt(t, &whole.vals[sa], p.dims[ja], w, p.dims[jb], d);
+                    }
+                }
+                Late::Apply(u, at) => {
+                    let (target, ea, eb) = p.upd[u];
+                    dense::sub(&mut whole.pre[target], &self.cross[at], p.dims[p.col[ea].0], p.dims[p.col[eb].0]);
                 }
             }
         }
@@ -105,7 +177,7 @@ impl Factor {
         }
         for (g, &d) in p.dims.iter().enumerate() {
             let o = p.offset[g];
-            dense::solve(&self.chol[g], d, self.sign[g], &mut x[o..o + d]);
+            dense::solve(&self.vals[p.diag[g]], d, self.sign[g], &mut x[o..o + d]);
         }
         for (k, &g) in p.order.iter().enumerate().rev() {
             let (o, d) = (p.offset[g], p.dims[g]);
@@ -139,40 +211,79 @@ impl Factor {
             }
         }
         let mut redone = 0;
+        let mut whole =
+            Part { base: 0, pre: &mut self.pre, vals: &mut self.vals, lifted: &mut self.lifted, last: &mut [] };
         for k in 0..p.order.len() {
             if self.mark[k] {
-                self.redo(p, k);
+                redo(p, &self.a, &self.sign, &mut whole, k);
                 redone += 1;
             }
         }
         self.raised = self.lifted.iter().filter(|&&r| r).count();
         Some(redone)
     }
+}
 
-    /// Slot `slot`'s block before its column is scaled: the matrix's, less every update into it in order.
-    fn gather(&mut self, p: &Pattern, slot: usize) {
-        let mut t = self.a[slot];
-        for &(c, u) in &p.into[p.into_start[slot]..p.into_start[slot + 1]] {
-            let (_, ea, eb) = p.upd[u];
+/// Slot `slot`'s block before its column is scaled: the matrix's, less every update into it in order. Every block
+/// it reads belongs to a descendant's column, so lies in the part that owns `slot`.
+fn gather(p: &Pattern, a: &[Block], part: &mut Part<'_>, slot: usize) {
+    let b = part.base;
+    let mut t = a[slot];
+    for &(c, u) in &p.into[p.into_start[slot]..p.into_start[slot + 1]] {
+        let (_, ea, eb) = p.upd[u];
+        let (ja, sa) = p.col[ea];
+        let (jb, sb) = p.col[eb];
+        dense::sub_abt(&mut t, &part.vals[sa - b], p.dims[ja], &part.pre[sb - b], p.dims[jb], p.dims[p.order[c]]);
+    }
+    part.pre[slot - b] = t;
+}
+
+/// A share's columns, right-looking within its slots; each update into a slot above them made into `out`, in order.
+fn share_work(p: &Pattern, a: &[Block], sign: &[f64], share: &Share, part: &mut Part<'_>, out: &mut [Block]) {
+    let b = part.base;
+    part.pre.copy_from_slice(&a[b..share.end]);
+    if !part.last.is_empty() {
+        part.last.copy_from_slice(&a[b..share.end]);
+    }
+    let mut next = 0;
+    for &k in &share.columns {
+        scale(p, sign, part, k);
+        let d = p.dims[p.order[k]];
+        for &(target, ea, eb) in &p.upd[p.upd_start[k]..p.upd_start[k + 1]] {
             let (ja, sa) = p.col[ea];
             let (jb, sb) = p.col[eb];
-            dense::sub_abt(&mut t, &self.vals[sa], p.dims[ja], &self.pre[sb], p.dims[jb], p.dims[p.order[c]]);
+            if target >= share.end {
+                if let Some(o) = out.get_mut(next) {
+                    dense::abt(o, &part.vals[sa - b], p.dims[ja], &part.pre[sb - b], p.dims[jb], d);
+                }
+                next += 1;
+            } else if let Some((t, w)) = pair(part.pre, target - b, sb - b) {
+                dense::sub_abt(t, &part.vals[sa - b], p.dims[ja], w, p.dims[jb], d);
+            }
         }
-        self.pre[slot] = t;
     }
+}
 
-    /// Makes column `k` again from its blocks before scaling, gathered.
-    fn redo(&mut self, p: &Pattern, k: usize) {
-        let g = p.order[k];
-        let (d, s) = (p.dims[g], self.sign[g]);
-        let (c0, c1) = (p.col_start[k], p.col_start[k + 1]);
-        self.gather(p, p.diag[g]);
-        self.lifted[g] = dense::cholesky(&self.pre[p.diag[g]], d, s, FLOOR, &mut self.chol[g]);
-        for &(j, slot) in &p.col[c0..c1] {
-            self.gather(p, slot);
-            dense::right_inverse(&self.pre[slot], p.dims[j], &self.chol[g], d, s, &mut self.vals[slot]);
-        }
+/// Scales out column `k` from its blocks in the working matrix, every update into them applied.
+fn scale(p: &Pattern, sign: &[f64], part: &mut Part<'_>, k: usize) {
+    let g = p.order[k];
+    let (d, s, b) = (p.dims[g], sign[g], part.base);
+    let at = p.diag[g];
+    let mut l = [0.0; 36];
+    part.lifted[at - b] = dense::cholesky(&part.pre[at - b], d, s, FLOOR, &mut l);
+    for &(j, slot) in &p.col[p.col_start[k]..p.col_start[k + 1]] {
+        dense::right_inverse(&part.pre[slot - b], p.dims[j], &l, d, s, &mut part.vals[slot - b]);
     }
+    part.vals[at - b] = l;
+}
+
+/// Makes column `k` again from its blocks before scaling, gathered.
+fn redo(p: &Pattern, a: &[Block], sign: &[f64], part: &mut Part<'_>, k: usize) {
+    gather(p, a, part, p.diag[p.order[k]]);
+    for &(_, slot) in &p.col[p.col_start[k]..p.col_start[k + 1]] {
+        gather(p, a, part, slot);
+    }
+    scale(p, sign, part, k);
 }
 
 /// A target block to update and a different block to read, from one slice; `None` if they are the same block (the

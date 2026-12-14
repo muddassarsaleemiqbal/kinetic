@@ -4,6 +4,7 @@
 mod dense;
 mod factor;
 mod pattern;
+mod split;
 
 pub(crate) use factor::Factor;
 pub(crate) use pattern::Pattern;

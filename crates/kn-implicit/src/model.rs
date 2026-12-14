@@ -174,6 +174,9 @@ pub struct Settings {
     /// Whether a pass after the first re-factorises only the columns its changes reach; bit for bit the same as a
     /// full factorisation, only faster.
     pub partial: bool,
+    /// Shares the factorisation is split into, factorised on as many threads side by side: 0 for one a thread of
+    /// the pool it runs in, 1 for none. Bit for bit the same whatever the number.
+    pub shares: usize,
 }
 
 impl Default for Settings {
@@ -187,6 +190,7 @@ impl Default for Settings {
             margin: 0.01,
             passes: 4,
             partial: true,
+            shares: 0,
         }
     }
 }

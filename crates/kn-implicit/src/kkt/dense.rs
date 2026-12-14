@@ -138,6 +138,56 @@ pub(crate) fn sub_abt(t: &mut Block, a: &Block, ra: usize, b: &Block, rb: usize,
         3 1 6, 1 3 6, 3 1 3, 1 3 3, 3 3 1, 3 1 1, 1 3 1, 1 1 3, 6 3 1, 3 6 1, 6 1 3, 1 6 3)
 }
 
+/// `out = a bᵀ` with sizes fixed at compile time, each entry summed as `sub_abt_n` sums it.
+fn abt_n<const RA: usize, const RB: usize, const D: usize>(out: &mut Block, a: &Block, b: &Block) {
+    for i in 0..RA {
+        for j in 0..RB {
+            let mut s = 0.0;
+            for k in 0..D {
+                s += a[i * S + k] * b[j * S + k];
+            }
+            out[i * S + j] = s;
+        }
+    }
+}
+
+fn abt_gen(out: &mut Block, a: &Block, ra: usize, b: &Block, rb: usize, d: usize) {
+    for i in 0..ra {
+        for j in 0..rb {
+            let mut s = 0.0;
+            for k in 0..d {
+                s += a[i * S + k] * b[j * S + k];
+            }
+            out[i * S + j] = s;
+        }
+    }
+}
+
+macro_rules! dispatch_into {
+    ($t:expr, $a:expr, $b:expr, $ra:expr, $rb:expr, $d:expr; $($x:literal $y:literal $z:literal),*) => {
+        match ($ra, $rb, $d) {
+            $(($x, $y, $z) => abt_n::<$x, $y, $z>($t, $a, $b),)*
+            _ => abt_gen($t, $a, $ra, $b, $rb, $d),
+        }
+    };
+}
+
+/// `out = a bᵀ`, each entry summed exactly as `sub_abt` sums it, so that `sub` of it after is `sub_abt` bit for bit.
+pub(crate) fn abt(out: &mut Block, a: &Block, ra: usize, b: &Block, rb: usize, d: usize) {
+    dispatch_into!(out, a, b, ra, rb, d;
+        6 6 6, 6 6 3, 6 3 6, 3 6 6, 3 3 6, 6 3 3, 3 6 3, 3 3 3, 6 6 1, 6 1 6, 1 6 6, 1 1 6, 6 1 1, 1 6 1, 1 1 1,
+        3 1 6, 1 3 6, 3 1 3, 1 3 3, 3 3 1, 3 1 1, 1 3 1, 1 1 3, 6 3 1, 3 6 1, 6 1 3, 1 6 3)
+}
+
+/// `t −= p` over the leading `ra × rb`.
+pub(crate) fn sub(t: &mut Block, p: &Block, ra: usize, rb: usize) {
+    for i in 0..ra {
+        for j in 0..rb {
+            t[i * S + j] -= p[i * S + j];
+        }
+    }
+}
+
 fn sub_abt_gen(t: &mut Block, a: &Block, ra: usize, b: &Block, rb: usize, d: usize) {
     for i in 0..ra {
         for j in 0..rb {
