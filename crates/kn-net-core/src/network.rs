@@ -53,6 +53,9 @@ pub struct Settings {
     /// stepped across, back and forth, every step. Off by default: it helps the implicit spike (`kn-implicit`), not
     /// today's articulated engine.
     pub secant: bool,
+    /// Whether the network fans components, port linearisations and commits across Rayon's pool. On by default; set
+    /// `false` for small networks already stepped inside a parallel fleet of islands to avoid nested fork-join overhead.
+    pub parallel: bool,
 }
 
 impl Default for Settings {
@@ -69,6 +72,7 @@ impl Default for Settings {
             radial: true,
             linear: false,
             secant: false,
+            parallel: true,
         }
     }
 }
@@ -260,6 +264,11 @@ impl<S: Scalar> Network<S> {
             in_solve: false,
             misses: 0,
         }
+    }
+
+    /// Enables or disables internal Rayon parallelism (set `false` when already stepped inside a parallel island pool).
+    pub fn set_parallel(&mut self, parallel: bool) {
+        self.settings.parallel = parallel;
     }
 
     /// A new node.

@@ -78,7 +78,8 @@ fn update_contact(c: &mut crate::rows::Contact, mu: [f64; 3], pv: DVec3, off_her
             }
         }
     }
-    let mat_changed = c.state != prev_state || (c.state == State::Slip && c.impulse[0] != prev_n);
+    let mat_changed =
+        c.state != prev_state || (c.state == State::Slip && (c.impulse[0] - prev_n).abs() > 0.05 * prev_n.max(1e-3));
     (changed, mat_changed)
 }
 

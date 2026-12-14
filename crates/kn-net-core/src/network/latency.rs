@@ -252,47 +252,57 @@ impl<S: Scalar> Network<S> {
         let (ctx, x, owner, components) = (self.ctx, &self.x, &self.owner, &self.components);
         let (touched, steady, changed_ref) = (&self.touched, &self.steady, &changed);
         let (linear, x_start) = (self.settings.linear, &self.x_start);
-        self.elements.par_iter_mut().enumerate().with_min_len(commits_per_task).for_each_init(
-            || (Vec::new(), Vec::new(), Stamp::default(), Stamp::default()),
-            |(v, from, before, after), (g, e)| {
-                let part = owner.get(g).copied().unwrap_or(usize::MAX);
-                let c = components.get(part);
-                if latency {
-                    let dirty = touched.get(g).is_some_and(|&t| t & DIRTY != 0);
-                    let steady = steady.get(g).copied().unwrap_or(false);
-                    if c.is_some_and(|c| c.skipped) && steady && !dirty {
-                        return;
-                    }
-                }
-                let track = latency
-                    && c.is_some_and(|c| c.cooldown == 0)
-                    && !steady.get(g).copied().unwrap_or(false)
-                    && changed_ref.get(part).is_some_and(|b| !b.load(Ordering::Relaxed));
-                if track {
-                    stamp_of(e.as_ref(), &ctx, x, v, before);
-                }
-                v.clear();
-                v.extend(e.terminals().iter().map(|n| x.get(n.index()).copied().unwrap_or(S::ZERO)));
-                if linear && !c.is_some_and(|c| c.newton) {
-                    from.clear();
-                    from.extend(e.terminals().iter().map(|n| x_start.get(n.index()).copied().unwrap_or(S::ZERO)));
-                    e.commit_linear(&ctx, from, v);
+        let commit_one = |(v, from, before, after): &mut (Vec<S>, Vec<S>, Stamp<S>, Stamp<S>),
+                          (g, e): (usize, &mut Box<dyn Element<S>>)| {
+            let part = owner.get(g).copied().unwrap_or(usize::MAX);
+            let c = components.get(part);
+            if latency {
+                let dirty = touched.get(g).is_some_and(|&t| t & DIRTY != 0);
+                let steady = steady.get(g).copied().unwrap_or(false);
+                if c.is_some_and(|c| c.skipped) && steady && !dirty {
                     return;
                 }
-                match c.and_then(|c| c.commit_dt) {
-                    Some(h) => e.commit(&Ctx { dt: kn_units::Seconds::new(h), ..ctx }, v),
-                    None => e.commit(&ctx, v),
+            }
+            let track = latency
+                && c.is_some_and(|c| c.cooldown == 0)
+                && !steady.get(g).copied().unwrap_or(false)
+                && changed_ref.get(part).is_some_and(|b| !b.load(Ordering::Relaxed));
+            if track {
+                stamp_of(e.as_ref(), &ctx, x, v, before);
+            }
+            v.clear();
+            v.extend(e.terminals().iter().map(|n| x.get(n.index()).copied().unwrap_or(S::ZERO)));
+            if linear && !c.is_some_and(|c| c.newton) {
+                from.clear();
+                from.extend(e.terminals().iter().map(|n| x_start.get(n.index()).copied().unwrap_or(S::ZERO)));
+                e.commit_linear(&ctx, from, v);
+                return;
+            }
+            match c.and_then(|c| c.commit_dt) {
+                Some(h) => e.commit(&Ctx { dt: kn_units::Seconds::new(h), ..ctx }, v),
+                None => e.commit(&ctx, v),
+            }
+            if track {
+                stamp_of(e.as_ref(), &ctx, x, v, after);
+                if !same(before, after)
+                    && let Some(b) = changed_ref.get(part)
+                {
+                    b.store(true, Ordering::Relaxed);
                 }
-                if track {
-                    stamp_of(e.as_ref(), &ctx, x, v, after);
-                    if !same(before, after)
-                        && let Some(b) = changed_ref.get(part)
-                    {
-                        b.store(true, Ordering::Relaxed);
-                    }
-                }
-            },
-        );
+            }
+        };
+        if self.settings.parallel && self.elements.len() > commits_per_task {
+            self.elements
+                .par_iter_mut()
+                .enumerate()
+                .with_min_len(commits_per_task)
+                .for_each_init(|| (Vec::new(), Vec::new(), Stamp::default(), Stamp::default()), commit_one);
+        } else {
+            let mut state = (Vec::new(), Vec::new(), Stamp::default(), Stamp::default());
+            for item in self.elements.iter_mut().enumerate() {
+                commit_one(&mut state, item);
+            }
+        }
         if !latency {
             return;
         }

@@ -98,7 +98,9 @@ impl ImplicitIsland {
         let train = Train::add(&mut stage, k, origin)?;
         let counts = train.counts();
         let coupled = Coupled::new(kn_net::Network::default());
-        Some(Self::from_world(&stage.world, coupled, Driver::Train(train), counts, shares))
+        let mut imp = Self::from_world(&stage.world, coupled, Driver::Train(train), counts, shares);
+        imp.solver.set_track_reactions(true);
+        Some(imp)
     }
 
     fn from_world(
@@ -258,7 +260,16 @@ pub struct ImplicitScene {
 impl ImplicitScene {
     /// Wraps `islands`, stepping `steps_per_frame` world steps per 60 fps frame.
     #[must_use]
-    pub fn new(islands: Vec<FleetIsland>, steps_per_frame: u32) -> Self {
+    pub fn new(mut islands: Vec<FleetIsland>, steps_per_frame: u32) -> Self {
+        // When many islands already saturate all CPU cores in parallel, disable nested Rayon fan-out inside each
+        // island's small network.
+        if islands.len() >= 8 {
+            for isl in &mut islands {
+                if let FleetIsland::Implicit(imp) = isl {
+                    imp.coupled.net.set_parallel(false);
+                }
+            }
+        }
         Self { islands, steps_per_frame }
     }
 

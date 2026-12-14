@@ -245,7 +245,7 @@ impl<S: Scalar> Network<S> {
             secant: self.settings.secant,
         };
         let (moved, served) = (&self.moved, &served);
-        let found: Vec<(PortLine<S>, Option<Point>)> = if count <= NUDGES_PER_TASK {
+        let found: Vec<(PortLine<S>, Option<Point>)> = if !self.settings.parallel || count <= NUDGES_PER_TASK {
             let mut w = Scratch::default();
             let mut out = Vec::with_capacity(count);
             for (g, e) in self.elements.iter_mut().enumerate() {
@@ -331,7 +331,7 @@ impl<S: Scalar> Network<S> {
         }
         let components = &self.components;
         // A component whose factorisation failed is not moved (its solve gives zero).
-        if dirty_count == 1 {
+        if !self.settings.parallel || dirty_count == 1 {
             let mut y = Vec::new();
             for ((b, dirty), c) in self.motion_rhs.iter_mut().zip(&self.motion_dirty).zip(components) {
                 if *dirty {

@@ -117,6 +117,7 @@ pub struct Solver {
     pub(crate) pattern: Pattern,
     pub(crate) factor: Factor,
     pub(crate) scratch: Scratch,
+    pub(crate) track_reactions: bool,
     pub(crate) stats: Stats,
     pub(crate) time: f64,
 }
@@ -219,6 +220,7 @@ impl Solver {
             pattern: Pattern::default(),
             factor: Factor::new(&Pattern::default(), Vec::new()),
             scratch: Scratch::default(),
+            track_reactions: false,
             stats: Stats::default(),
             time: 0.0,
         };
@@ -436,6 +438,11 @@ impl Solver {
     #[must_use]
     pub fn is_asleep(&self, body: usize) -> bool {
         self.members.get(body).and_then(|m| self.bodies.get(m.group)).is_some_and(|b| b.asleep)
+    }
+
+    /// Enables or disables per-step full 6-DOF joint reaction tracking (`ReactionIndex` / `indexed_loads`).
+    pub fn set_track_reactions(&mut self, enabled: bool) {
+        self.track_reactions = enabled;
     }
 
     /// World gravity vector, m/s².

@@ -660,6 +660,7 @@ fn dynamic_mass_external_force_add_body_and_reactions() {
         start: 0.0,
     });
     let mut s = Solver::new(&m, Settings { sleep: false, ..Settings::default() });
+    s.set_track_reactions(true);
     run(&mut s, 0.2);
     let idx = s.reaction_index();
     let mut loads = Vec::new();

@@ -172,20 +172,32 @@ pub(crate) fn find_contacts(
                         .and_then(|k| old.get(k));
                     let gap = point.y - s.top;
                     let friction = kn_math::det::sqrt(piece.friction * s.friction);
-                    let mut c = kept.copied().unwrap_or(Contact {
-                        body: bi,
-                        piece: pi,
-                        feature: fi,
-                        surface: si,
-                        point,
-                        round,
-                        anchor: DVec3::new(point.x, s.top, point.z),
-                        state: if gap - closing < 0.0 { State::Stick } else { State::Off },
-                        friction,
-                        impulse: [0.0; 3],
-                        dir: DVec3::ZERO,
-                        dropped: false,
-                        slipped: false,
+                    let pv = body.point_velocity(point);
+                    let speed = kn_math::det::hypot(pv.x, pv.z);
+                    let mut c = kept.copied().unwrap_or_else(|| {
+                        let active = gap - closing < 0.0;
+                        let (state, dir) = if !active {
+                            (State::Off, DVec3::ZERO)
+                        } else if speed > 0.02 {
+                            (State::Slip, DVec3::new(-pv.x / speed, 0.0, -pv.z / speed))
+                        } else {
+                            (State::Stick, DVec3::ZERO)
+                        };
+                        Contact {
+                            body: bi,
+                            piece: pi,
+                            feature: fi,
+                            surface: si,
+                            point,
+                            round,
+                            anchor: DVec3::new(point.x, s.top, point.z),
+                            state,
+                            friction,
+                            impulse: [0.0; 3],
+                            dir,
+                            dropped: false,
+                            slipped: false,
+                        }
                     });
                     c.point = point;
                     c.round = round;
@@ -193,8 +205,13 @@ pub(crate) fn find_contacts(
                     c.dropped = false;
                     c.slipped = false;
                     if c.state == State::Off && ((gap - closing < 0.0 && closing > 1e-4 * h) || gap < -5e-4) {
-                        c.state = State::Stick;
-                        c.anchor = DVec3::new(point.x, s.top, point.z);
+                        if speed > 0.02 {
+                            c.state = State::Slip;
+                            c.dir = DVec3::new(-pv.x / speed, 0.0, -pv.z / speed);
+                        } else {
+                            c.state = State::Stick;
+                            c.anchor = DVec3::new(point.x, s.top, point.z);
+                        }
                     }
                     out.push(c);
                 }

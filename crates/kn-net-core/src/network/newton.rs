@@ -14,6 +14,7 @@ use kn_sparse::SolveError;
 fn schedule<S: Scalar, F>(
     components: &mut [Component<S>],
     in_solve: bool,
+    parallel: bool,
     solve: &F,
 ) -> Vec<Option<Result<Report, SolveError>>>
 where
@@ -38,7 +39,7 @@ where
             (core::cmp::Reverse(c.hot), core::cmp::Reverse(cost), *i)
         });
     }
-    let done: Vec<(usize, Option<Result<Report, SolveError>>)> = if work.len() > 1 {
+    let done: Vec<(usize, Option<Result<Report, SolveError>>)> = if parallel && work.len() > 1 {
         work.into_par_iter().with_max_len(1).map(|(i, c)| (i, solve(c))).collect()
     } else {
         work.into_iter().map(|(i, c)| (i, solve(c))).collect()
@@ -160,7 +161,7 @@ impl<S: Scalar> Network<S> {
                 None
             }
         };
-        let results = schedule(&mut self.components, in_solve, &solve);
+        let results = schedule(&mut self.components, in_solve, self.settings.parallel, &solve);
         for c in self.components.iter().filter(|c| !c.idle) {
             c.scatter(&mut self.x);
         }

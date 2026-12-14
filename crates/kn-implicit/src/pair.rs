@@ -64,6 +64,7 @@ pub(crate) struct PairState {
     old_contacts: Vec<PairContact>,
     /// Last tick's net reaction impulses `(force, torque)` to feed into KKT articulated bodies.
     pub kkt_impulses: Vec<(DVec3, DVec3)>,
+    kkt_nonzero: bool,
     /// Reusable broad-phase AABB scratch buffers (`boxes` for group-0 or all, `grp_boxes` when `single_group`).
     boxes: Vec<(usize, DVec3, DVec3)>,
     grp_boxes: Vec<(usize, DVec3, DVec3)>,
@@ -71,6 +72,8 @@ pub(crate) struct PairState {
     pairs_buf: Vec<(usize, usize)>,
     /// Reusable inverse-mass scratch buffer for PGS.
     inv_m: Vec<(f64, DMat3)>,
+    /// Reusable narrow-phase manifold scratch buffer.
+    manifolds: Vec<ContactManifold<(), ()>>,
 }
 
 impl core::fmt::Debug for PairState {
@@ -159,10 +162,12 @@ impl PairState {
             contacts: Vec::new(),
             old_contacts: Vec::new(),
             kkt_impulses: vec![(DVec3::ZERO, DVec3::ZERO); bodies.len()],
+            kkt_nonzero: false,
             boxes: Vec::new(),
             grp_boxes: Vec::new(),
             pairs_buf: Vec::new(),
             inv_m: Vec::new(),
+            manifolds: Vec::new(),
         }
     }
 
@@ -210,11 +215,12 @@ impl PairState {
         if self.pairs_buf.is_empty() {
             return;
         }
-        let mut manifolds: Vec<ContactManifold<(), ()>> = Vec::new();
+        let mut manifolds = core::mem::take(&mut self.manifolds);
         for idx in 0..self.pairs_buf.len() {
             let Some(&(a, b)) = self.pairs_buf.get(idx) else { continue };
             self.collide_pair(a, b, bodies, margin, &mut manifolds);
         }
+        self.manifolds = manifolds;
     }
 
     fn fill_broad_pairs(
@@ -380,7 +386,15 @@ impl PairState {
 
     /// Populates `kkt_impulses` from the current warm-started contacts so KKT assembly matches `solve()` exactly.
     pub(crate) fn sync_kkt_warm(&mut self, bodies: &[Body], group_of: &[Option<usize>]) {
+        if self.contacts.is_empty() {
+            if self.kkt_nonzero {
+                self.kkt_impulses.fill((DVec3::ZERO, DVec3::ZERO));
+                self.kkt_nonzero = false;
+            }
+            return;
+        }
         self.kkt_impulses.fill((DVec3::ZERO, DVec3::ZERO));
+        let mut any = false;
         for c in &self.contacts {
             let imp = c.normal * c.impulse[0] + c.t1 * c.impulse[1] + c.t2 * c.impulse[2];
             if imp == DVec3::ZERO {
@@ -393,6 +407,7 @@ impl PairState {
                 {
                     slot.0 -= imp;
                     slot.1 -= (c.point_a - b.x).cross(imp);
+                    any = true;
                 }
             }
             let eb = carrier_of(bodies, c.body_b);
@@ -401,8 +416,10 @@ impl PairState {
             {
                 slot.0 += imp;
                 slot.1 += (c.point_b - b.x).cross(imp);
+                any = true;
             }
         }
+        self.kkt_nonzero = any;
     }
 
     /// Solves all loose-body and dynamic pair contacts by warm-started PGS, updating `vel` in place and recording net

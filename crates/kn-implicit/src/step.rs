@@ -71,24 +71,28 @@ impl Solver {
         }));
         let mut old_contacts = core::mem::take(&mut self.scratch.old_contacts);
         core::mem::swap(&mut self.contacts, &mut old_contacts);
-        find_contacts(
-            &self.bodies,
-            &self.group_of,
-            &self.surfaces,
-            self.settings.margin,
-            h,
-            &old_contacts,
-            &mut self.contacts,
-        );
+        kn_math::profile::phase("implicit: find_contacts", || {
+            find_contacts(
+                &self.bodies,
+                &self.group_of,
+                &self.surfaces,
+                self.settings.margin,
+                h,
+                &old_contacts,
+                &mut self.contacts,
+            );
+        });
         self.scratch.old_contacts = old_contacts;
-        self.pairs.detect(&self.bodies, &self.group_of, &self.surfaces, &self.settings);
-        self.pairs.sync_kkt_warm(&self.bodies, &self.group_of);
+        kn_math::profile::phase("implicit: pairs.detect", || {
+            self.pairs.detect(&self.bodies, &self.group_of, &self.surfaces, &self.settings);
+            self.pairs.sync_kkt_warm(&self.bodies, &self.group_of);
+        });
         self.prepare_constraints(h);
         let mut x = core::mem::take(&mut self.scratch.x);
         x.clear();
         x.resize(self.pattern.unknowns, 0.0);
         if self.pattern.unknowns > 0 {
-            self.run_kkt_passes(&free, &mut x);
+            kn_math::profile::phase("implicit: kkt", || self.run_kkt_passes(&free, &mut x));
         }
         let mut vel = core::mem::take(&mut self.scratch.vel);
         vel.clear();
@@ -100,42 +104,9 @@ impl Solver {
             }
         }));
         if !self.pairs.contacts.is_empty() {
-            let mut old_kkt = core::mem::take(&mut self.scratch.old_kkt);
-            old_kkt.clear();
-            old_kkt.extend_from_slice(&self.pairs.kkt_impulses);
-            self.pairs.solve(&mut self.bodies, &self.group_of, &mut vel, h);
-            if self.pattern.unknowns > 0 {
-                let mut dx = core::mem::take(&mut self.scratch.dx);
-                dx.clear();
-                dx.resize(self.pattern.unknowns, 0.0);
-                let mut kkt_hit = false;
-                for (i, (&(nf, nt), &(of, ot))) in self.pairs.kkt_impulses.iter().zip(&old_kkt).enumerate() {
-                    let (df, dt) = (nf - of, nt - ot);
-                    if df.length_squared() + dt.length_squared() > 0.0
-                        && let Some(g_idx) = self.group_of.get(i).copied().flatten()
-                        && let Some(&o) = self.pattern.offset.get(g_idx)
-                        && let Some(dst) = dx.get_mut(o..o + 6)
-                    {
-                        dst.copy_from_slice(&[df.x, df.y, df.z, dt.x, dt.y, dt.z]);
-                        kkt_hit = true;
-                    }
-                }
-                if kkt_hit {
-                    self.factor.solve(&self.pattern, &mut dx);
-                    for (xi, dxi) in x.iter_mut().zip(&dx) {
-                        *xi += *dxi;
-                    }
-                    for (i, v) in vel.iter_mut().enumerate() {
-                        if self.group_of.get(i).copied().flatten().is_some() {
-                            *v = self.velocity(i, &x);
-                        }
-                    }
-                }
-                self.scratch.dx = dx;
-            }
-            self.scratch.old_kkt = old_kkt;
+            self.solve_pair_contacts(&mut x, &mut vel, h);
         }
-        self.advance(&x, &vel);
+        kn_math::profile::phase("implicit: advance", || self.advance(&x, &vel));
         self.scratch.free = free;
         self.scratch.x = x;
         self.scratch.vel = vel;
@@ -143,6 +114,45 @@ impl Solver {
         let inner = self.stats.assemble + self.stats.factor - timed;
         self.stats.rest += (start.elapsed().as_secs_f64() - inner).max(0.0);
         self.time += h;
+    }
+
+    fn solve_pair_contacts(&mut self, x: &mut [f64], vel: &mut [(DVec3, DVec3)], h: f64) {
+        let mut old_kkt = core::mem::take(&mut self.scratch.old_kkt);
+        old_kkt.clear();
+        old_kkt.extend_from_slice(&self.pairs.kkt_impulses);
+        kn_math::profile::phase("implicit: pairs.solve", || {
+            self.pairs.solve(&mut self.bodies, &self.group_of, vel, h);
+        });
+        if self.pattern.unknowns > 0 {
+            let mut dx = core::mem::take(&mut self.scratch.dx);
+            dx.clear();
+            dx.resize(self.pattern.unknowns, 0.0);
+            let mut kkt_hit = false;
+            for (i, (&(nf, nt), &(of, ot))) in self.pairs.kkt_impulses.iter().zip(&old_kkt).enumerate() {
+                let (df, dt) = (nf - of, nt - ot);
+                if df.length_squared() + dt.length_squared() > 0.0
+                    && let Some(g_idx) = self.group_of.get(i).copied().flatten()
+                    && let Some(&o) = self.pattern.offset.get(g_idx)
+                    && let Some(dst) = dx.get_mut(o..o + 6)
+                {
+                    dst.copy_from_slice(&[df.x, df.y, df.z, dt.x, dt.y, dt.z]);
+                    kkt_hit = true;
+                }
+            }
+            if kkt_hit {
+                self.factor.solve(&self.pattern, &mut dx);
+                for (xi, dxi) in x.iter_mut().zip(&dx) {
+                    *xi += *dxi;
+                }
+                for (i, v) in vel.iter_mut().enumerate() {
+                    if self.group_of.get(i).copied().flatten().is_some() {
+                        *v = self.velocity(i, x);
+                    }
+                }
+            }
+            self.scratch.dx = dx;
+        }
+        self.scratch.old_kkt = old_kkt;
     }
 
     fn prepare_constraints(&mut self, h: f64) {
@@ -208,10 +218,10 @@ impl Solver {
             before.extend(self.bodies.iter().map(|b| (b.x, b.q)));
         }
         let first = self.pattern.dims.len() - self.rows.len();
+        let track_reactions = self.track_reactions;
         for j in &mut self.joints {
             let moves = [j.a, j.b].iter().any(|&i| self.bodies.get(i).is_some_and(|b| !b.fixed));
             let o = self.pattern.offset.get(first + j.group).copied().unwrap_or(0);
-            j.reaction_at = j.anchor_world(&self.bodies);
             if moves {
                 let (axes, na) = j.anchor_axes(&self.bodies);
                 j.force = axes
@@ -220,20 +230,26 @@ impl Solver {
                     .enumerate()
                     .map(|(k, &t)| t * (-x.get(o + k).copied().unwrap_or(0.0) / h))
                     .sum();
-                let (rf, rm) = joint_reaction(
-                    j,
-                    &self.bodies,
-                    self.rows.get(j.group).map(|(r, _)| r),
-                    self.drives.get(j.group).copied().flatten(),
-                    x.get(o..).unwrap_or(&[]),
-                    h,
-                );
-                j.reaction_force = rf;
-                j.reaction_moment = rm;
+                if track_reactions {
+                    j.reaction_at = j.anchor_world(&self.bodies);
+                    let (rf, rm) = joint_reaction(
+                        j,
+                        &self.bodies,
+                        self.rows.get(j.group).map(|(r, _)| r),
+                        self.drives.get(j.group).copied().flatten(),
+                        x.get(o..).unwrap_or(&[]),
+                        h,
+                    );
+                    j.reaction_force = rf;
+                    j.reaction_moment = rm;
+                }
             } else {
                 j.force = DVec3::ZERO;
-                j.reaction_force = DVec3::ZERO;
-                j.reaction_moment = DVec3::ZERO;
+                if track_reactions {
+                    j.reaction_at = j.anchor_world(&self.bodies);
+                    j.reaction_force = DVec3::ZERO;
+                    j.reaction_moment = DVec3::ZERO;
+                }
             }
         }
         for (b, &(v, w)) in self.bodies.iter_mut().zip(vel) {
