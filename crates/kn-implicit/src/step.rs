@@ -57,7 +57,16 @@ impl Solver {
             if b.fixed || b.asleep || b.merged_into.is_some() {
                 (DVec3::ZERO, DVec3::ZERO)
             } else {
-                (b.v + g * h, gyroscopic(b, h))
+                let mut v = b.v + g * h;
+                let mut w = gyroscopic(b, h);
+                let tm = b.total_mass();
+                if tm > 0.0 && b.ext_force != DVec3::ZERO {
+                    v += b.ext_force * (h / tm);
+                }
+                if b.ext_torque != DVec3::ZERO {
+                    w += b.world_inv_inertia() * (b.ext_torque * h);
+                }
+                (v, w)
             }
         }));
         let mut old_contacts = core::mem::take(&mut self.scratch.old_contacts);
@@ -202,16 +211,36 @@ impl Solver {
         for j in &mut self.joints {
             let moves = [j.a, j.b].iter().any(|&i| self.bodies.get(i).is_some_and(|b| !b.fixed));
             let o = self.pattern.offset.get(first + j.group).copied().unwrap_or(0);
-            j.force = if moves {
+            j.reaction_at = j.anchor_world(&self.bodies);
+            if moves {
                 let (axes, na) = j.anchor_axes(&self.bodies);
-                axes.iter().take(na).enumerate().map(|(k, &t)| t * (-x.get(o + k).copied().unwrap_or(0.0) / h)).sum()
+                j.force = axes
+                    .iter()
+                    .take(na)
+                    .enumerate()
+                    .map(|(k, &t)| t * (-x.get(o + k).copied().unwrap_or(0.0) / h))
+                    .sum();
+                let (rf, rm) = joint_reaction(
+                    j,
+                    &self.bodies,
+                    self.rows.get(j.group).map(|(r, _)| r),
+                    self.drives.get(j.group).copied().flatten(),
+                    x.get(o..).unwrap_or(&[]),
+                    h,
+                );
+                j.reaction_force = rf;
+                j.reaction_moment = rm;
             } else {
-                DVec3::ZERO
-            };
+                j.force = DVec3::ZERO;
+                j.reaction_force = DVec3::ZERO;
+                j.reaction_moment = DVec3::ZERO;
+            }
         }
         for (b, &(v, w)) in self.bodies.iter_mut().zip(vel) {
             b.prev_v = b.v;
             b.prev_w = b.w;
+            b.ext_force = DVec3::ZERO;
+            b.ext_torque = DVec3::ZERO;
             if b.fixed || b.asleep || b.merged_into.is_some() {
                 continue;
             }
@@ -242,4 +271,40 @@ impl Solver {
         }
         self.pairs.update_sleep(&mut self.bodies, &self.group_of, h, self.settings.sleep);
     }
+}
+
+/// Computes the total reaction `(force, moment)` applied by joint `j` to body `j.b` at `j.reaction_at` (world frame)
+/// from its solved KKT Lagrange multipliers `lam` and optional explicit drive effort.
+fn joint_reaction(
+    j: &crate::rows::Joint,
+    bodies: &[Body],
+    rows: Option<&crate::rows::Rows>,
+    drive: Option<(usize, f64)>,
+    lam: &[f64],
+    h: f64,
+) -> (DVec3, DVec3) {
+    let Some(rows) = rows else { return (DVec3::ZERO, DVec3::ZERO) };
+    let (slot, sign, body_idx) = if let Some(s) = rows.bodies.iter().take(rows.nb).position(|&b| b == j.b) {
+        (s, 1.0, j.b)
+    } else if let Some(s) = rows.bodies.iter().take(rows.nb).position(|&b| b == j.a) {
+        (s, -1.0, j.a)
+    } else {
+        return (DVec3::ZERO, DVec3::ZERO);
+    };
+    let (mut f_sum, mut t_sum) = (DVec3::ZERO, DVec3::ZERO);
+    for r in 0..rows.n {
+        let mut coeff = -lam.get(r).copied().unwrap_or(0.0) / h;
+        if let Some((fr, effort)) = drive
+            && fr == r
+        {
+            coeff += effort;
+        }
+        let Some(jac) = rows.jac.get(r).and_then(|row| row.get(slot)) else { continue };
+        f_sum += DVec3::new(jac[0], jac[1], jac[2]) * coeff;
+        t_sum += DVec3::new(jac[3], jac[4], jac[5]) * coeff;
+    }
+    let lever = bodies.get(body_idx).map_or(DVec3::ZERO, |b| j.reaction_at - b.x);
+    let force = f_sum * sign;
+    let moment = (t_sum - lever.cross(f_sum)) * sign;
+    (force, moment)
 }

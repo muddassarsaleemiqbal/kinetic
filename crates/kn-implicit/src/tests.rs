@@ -633,3 +633,64 @@ fn merged_cargo_rides_on_bed_and_splits_past_mu_g() {
     assert_eq!((merged, merges, splits), (0, 1, 1), "crate should have split past μg");
     assert!(s.body_pose(2).0.x < s.body_pose(1).0.x - 0.02, "crate should slide back after split");
 }
+
+/// P4.4 dynamic mass update, external force, runtime body addition, and reaction-load recovery.
+#[test]
+fn dynamic_mass_external_force_add_body_and_reactions() {
+    let mut m = Model::default();
+    let mut g = body(0.0, DVec3::new(0.0, -0.5, 0.0), true);
+    g.shape = Shape::Box { half_extents: DVec3::new(20.0, 0.5, 20.0) };
+    g.collides = true;
+    m.bodies.push(g);
+    let mut bob = body(10.0, DVec3::new(1.0, 2.0, 0.0), false);
+    bob.inertia = DVec3::splat(1.0);
+    m.bodies.push(bob);
+    m.joints.push(JointDesc {
+        parent: 0,
+        child: 1,
+        kind: Kind::Hinge,
+        anchor_parent: DVec3::new(0.0, 2.0, 0.0),
+        frame_parent: DQuat::IDENTITY,
+        anchor_child: DVec3::new(-1.0, 0.0, 0.0),
+        frame_child: DQuat::IDENTITY,
+        stiffness: 0.0,
+        damping: 0.0,
+        friction: 0.0,
+        limits: Some([0.0, 0.0]),
+        start: 0.0,
+    });
+    let mut s = Solver::new(&m, Settings { sleep: false, ..Settings::default() });
+    run(&mut s, 0.2);
+    let idx = s.reaction_index();
+    let mut loads = Vec::new();
+    s.indexed_loads(&idx, 1, &mut loads);
+    let fy: f64 = loads.iter().map(|l| l.force.y).sum();
+    let expected = 10.0 * s.gravity().length();
+    assert!((fy - expected).abs() < 1.0, "hinge reaction {fy:.2} vs expected {expected:.2}");
+    // Halve mass dynamically and verify reaction halves too.
+    s.set_mass(1, 5.0, DVec3::splat(0.5));
+    run(&mut s, 0.2);
+    let idx = s.reaction_index();
+    s.indexed_loads(&idx, 1, &mut loads);
+    let fy2: f64 = loads.iter().map(|l| l.force.y).sum();
+    assert!((fy2 - 0.5 * expected).abs() < 1.0, "post-set_mass reaction {fy2:.2} vs {}", 0.5 * expected);
+    // Add a detached loose box at runtime, apply an external horizontal force, and let it settle on ground.
+    let mut piece = body(4.0, DVec3::new(3.0, 0.25, 0.0), false);
+    piece.shape = Shape::Box { half_extents: DVec3::splat(0.2) };
+    piece.inertia = DVec3::splat(4.0 * 0.16 / 6.0);
+    piece.friction = 0.0;
+    piece.collides = true;
+    let pid = s.add_body(&piece);
+    for _ in 0..24 {
+        let pos = s.body_pose(pid).0;
+        s.apply_force(pid, DVec3::new(20.0, 0.0, 0.0), pos);
+        s.step();
+    }
+    assert!(s.body_velocity(pid).0.x > 0.45, "external force should accelerate piece: vx={}", s.body_velocity(pid).0.x);
+    run(&mut s, 0.3);
+    let idx = s.reaction_index();
+    s.indexed_loads(&idx, pid, &mut loads);
+    let gy: f64 = loads.iter().map(|l| l.force.y).sum();
+    let piece_weight = 4.0 * s.gravity().length();
+    assert!((gy - piece_weight).abs() < 1.0, "ground reaction {gy:.2} vs {piece_weight:.2}");
+}

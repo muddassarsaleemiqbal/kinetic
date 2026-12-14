@@ -99,6 +99,61 @@ pub struct Report {
     pub gave_up: u32,
 }
 
+/// Compact storage for a port's linearisation right-hand side (`(local unknown, dI/drate)`): inline for up to four
+/// non-reference terminals (every hydraulic, DC and AC port in Kinetic), heap-backed only for larger custom elements.
+#[derive(Clone, Debug)]
+pub(crate) enum PortRhs<S: Scalar> {
+    Inline { entries: [(usize, S); 4], len: u8 },
+    Heap(Vec<(usize, S)>),
+}
+
+impl<S: Scalar> PortRhs<S> {
+    pub(crate) fn from_iter(iter: impl Iterator<Item = (usize, S)>) -> Self {
+        let mut entries = [(0, S::ZERO); 4];
+        let mut len: usize = 0;
+        let mut heap: Option<Vec<(usize, S)>> = None;
+        for item in iter {
+            if let Some(vec) = &mut heap {
+                vec.push(item);
+            } else if let Some(slot) = entries.get_mut(len) {
+                *slot = item;
+                len += 1;
+            } else {
+                let mut vec = Vec::with_capacity(8);
+                vec.extend_from_slice(&entries);
+                vec.push(item);
+                heap = Some(vec);
+            }
+        }
+        match heap {
+            Some(vec) => Self::Heap(vec),
+            None => Self::Inline { entries, len: u8::try_from(len).unwrap_or(4) },
+        }
+    }
+
+    pub(crate) fn as_slice(&self) -> &[(usize, S)] {
+        match self {
+            Self::Inline { entries, len } => entries.get(..usize::from(*len)).unwrap_or(&[]),
+            Self::Heap(v) => v.as_slice(),
+        }
+    }
+
+    pub(crate) fn scale(&mut self, factor: S) {
+        match self {
+            Self::Inline { entries, len } => {
+                for r in entries.get_mut(..usize::from(*len)).unwrap_or(&mut []) {
+                    r.1 = r.1 * factor;
+                }
+            }
+            Self::Heap(v) => {
+                for r in v {
+                    r.1 = r.1 * factor;
+                }
+            }
+        }
+    }
+}
+
 /// A port's linearisation, found by [`Network::solve`] and used by [`Network::commit`].
 #[derive(Clone, Debug)]
 pub(crate) struct PortLine<S: Scalar> {
@@ -113,7 +168,7 @@ pub(crate) struct PortLine<S: Scalar> {
     pub(crate) damping: f64,
     /// The right-hand side of its component's solve per unit of rate (local unknown, value): the change in the
     /// potentials is the solve of the sum over the component's ports of each one's times its change in rate.
-    pub(crate) rhs: Vec<(usize, S)>,
+    pub(crate) rhs: PortRhs<S>,
 }
 
 /// A network of one scalar kind: `f64` for DC, fluids and heat; [`kn_math::Complex`] for AC phasors.
@@ -126,6 +181,13 @@ pub struct Network<S: Scalar> {
     pub(crate) x: Vec<S>,
     /// Which elements' ports have been given a motion ([`Network::set_motion`]); only those are linearised.
     pub(crate) moved: Vec<bool>,
+    /// Number of `true` entries in `moved`.
+    pub(crate) moved_count: usize,
+    /// Elements attached to a [`Store`] as `(element_index, store_index)`, cached when components are built.
+    pub(crate) store_elements: Vec<(usize, usize)>,
+    /// Reusable per-component right-hand sides and dirty flags for [`Network::correct_for_motion`].
+    pub(crate) motion_rhs: Vec<Vec<S>>,
+    pub(crate) motion_dirty: Vec<bool>,
     /// The connected components, each with its own factorisation, valid while `built`.
     pub(crate) components: Vec<Component<S>>,
     pub(crate) built: bool,
@@ -176,6 +238,10 @@ impl<S: Scalar> Network<S> {
             elements: Vec::new(),
             x: vec![S::ZERO],
             moved: Vec::new(),
+            moved_count: 0,
+            store_elements: Vec::new(),
+            motion_rhs: Vec::new(),
+            motion_dirty: Vec::new(),
             components: Vec::new(),
             built: false,
             owner: Vec::new(),
@@ -438,7 +504,7 @@ impl<S: Scalar> Network<S> {
         if !report.converged {
             self.substep_unconverged(false, &mut report);
         }
-        self.linearise_ports();
+        kn_math::profile::phase("net: linearise_ports", || self.linearise_ports());
         self.report = report;
         Ok(report)
     }
@@ -452,16 +518,18 @@ impl<S: Scalar> Network<S> {
         if core::mem::take(&mut self.refused) {
             return;
         }
-        self.correct_for_motion();
+        kn_math::profile::phase("net: correct_for_motion", || self.correct_for_motion());
         if self.settings.linear {
             // No Newton finish but where a part's solve fell back to Newton's method (a switching inside the step):
             // the step is the one linear solve, moved along the ports' lines.
             let fallen = self.components.iter().filter(|c| c.newton).count();
             kn_math::profile::count("net: linear steps finished by newton", u64::try_from(fallen).unwrap_or(0));
             if fallen > 0 {
-                let finished = self.newton_where(|c, _| {
-                    c.residual_here = None;
-                    c.newton
+                let finished = kn_math::profile::phase("net: linear fallen newton", || {
+                    self.newton_where(|c, _| {
+                        c.residual_here = None;
+                        c.newton
+                    })
                 });
                 if let Ok(r) = finished {
                     self.report.iterations += r.iterations;
@@ -474,7 +542,7 @@ impl<S: Scalar> Network<S> {
             }
             kn_math::profile::phase("net: element commits", || self.commit_elements(COMMITS_PER_TASK));
             self.keep_lines();
-            self.move_stores();
+            kn_math::profile::phase("net: move_stores", || self.move_stores());
             return;
         }
         // A nonlinear component moved off its line: Newton finishes from there, so every node's law holds at the
@@ -524,26 +592,24 @@ impl<S: Scalar> Network<S> {
     /// with an element on a store whose contents changed is not latent (`network/latency.rs`; the round 20 review,
     /// finding 1: a quiet part kept the old head while another part drew the tank down, and made oil from nothing).
     fn move_stores(&mut self) {
-        if self.stores.is_empty() {
+        if self.stores.is_empty() || self.store_elements.is_empty() {
             return;
         }
         let before: Vec<u64> = self.stores.iter().map(|s| s.0.to_bits()).collect();
-        for e in &mut self.elements {
-            if let Some(Store(s)) = e.store()
-                && let Some(store) = self.stores.get_mut(s)
-            {
+        for &(g, s) in &self.store_elements {
+            if let (Some(e), Some(store)) = (self.elements.get_mut(g), self.stores.get_mut(s)) {
                 store.0 += e.take_stored();
             }
         }
         for store in &mut self.stores {
             store.0 = store.0.clamp(0.0, store.1);
         }
-        for (g, e) in self.elements.iter_mut().enumerate() {
-            if let Some(Store(s)) = e.store()
-                && let Some(&(contents, _)) = self.stores.get(s)
-            {
+        let latency = self.settings.latency;
+        for &(g, s) in &self.store_elements {
+            if let (Some(e), Some(&(contents, _))) = (self.elements.get_mut(g), self.stores.get(s)) {
                 e.set_store(contents);
-                if before.get(s) != Some(&contents.to_bits())
+                if latency
+                    && before.get(s) != Some(&contents.to_bits())
                     && let Some(c) = self.owner.get(g).and_then(|&c| self.components.get_mut(c))
                 {
                     c.unready();

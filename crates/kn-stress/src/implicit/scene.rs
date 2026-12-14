@@ -19,14 +19,16 @@ use crate::scene::{Info, Metrics, Scene};
 use crate::scenes::hydraulics::{self, Rig240};
 use crate::scenes::machine::{Machine, coupled_world};
 use crate::scenes::pickups::One as PickupOne;
+use crate::scenes::vehicle::train::Train;
 use crate::stage::{Split, Stage};
-use crate::{Coupled, time_of};
+use crate::{Coupled, Part, time_of};
 
 /// What drives an [`ImplicitIsland`]'s network controls and status readout.
 enum Driver {
     Crane { machine: Machine, watch: (usize, usize) },
     Hydraulics(Rig240),
     Pickup(PickupOne),
+    Train(Train),
 }
 
 /// One articulated mechanism stepped by `kn-implicit` with its coupled hydraulic network using P2 linear + secant
@@ -88,6 +90,17 @@ impl ImplicitIsland {
         Some(Self::from_world(&stage.world, coupled, Driver::Pickup(one), counts, 1))
     }
 
+    /// Builds scene I's road train of scale `k` at `origin` on `kn-implicit` (P4.4 dynamic mass, body addition, and
+    /// reaction-load recovery for welded-group stress screening).
+    #[must_use]
+    pub fn build_train(k: u32, origin: DVec3, shares: usize) -> Option<Self> {
+        let mut stage = Stage::new(coupled_world());
+        let train = Train::add(&mut stage, k, origin)?;
+        let counts = train.counts();
+        let coupled = Coupled::new(kn_net::Network::default());
+        Some(Self::from_world(&stage.world, coupled, Driver::Train(train), counts, shares))
+    }
+
     fn from_world(
         world: &kn_physics::World,
         coupled: Coupled<f64>,
@@ -127,6 +140,16 @@ impl ImplicitIsland {
 
     fn step(&mut self) -> Split {
         let t = time_of(self.steps, self.dt);
+        if let Driver::Train(train) = &mut self.driver {
+            let t_ctl = Instant::now();
+            let event = train.control_implicit(&mut self.solver, &mut self.shapes, t, self.steps);
+            let control = t_ctl.elapsed().as_secs_f64() * 1e3;
+            let t_phys = Instant::now();
+            self.solver.step();
+            let physics = t_phys.elapsed().as_secs_f64() * 1e3;
+            self.steps += 1;
+            return Split { physics, networks: 0.0, coupling: 0.0, control, event };
+        }
         let t_ctl = Instant::now();
         let event = match &mut self.driver {
             Driver::Crane { machine, .. } => {
@@ -138,6 +161,7 @@ impl ImplicitIsland {
                 false
             }
             Driver::Pickup(one) => one.drive_net(&mut self.coupled.net, t),
+            Driver::Train(_) => false,
         };
         let control = t_ctl.elapsed().as_secs_f64() * 1e3;
 
@@ -188,6 +212,7 @@ impl ImplicitIsland {
                 format!("hook at {:.3} m, boom at {boom:.2}°", hp.y)
             }
             Driver::Hydraulics(_) | Driver::Pickup(_) => String::new(),
+            Driver::Train(train) => train.status_str(),
         }
     }
 
@@ -382,9 +407,13 @@ impl Scene for ImplicitScene {
                     info.couplings += c;
                     info.moving[0] += imp.moving[0];
                     info.moving[1] += imp.moving[1];
-                    info.nodes += imp.coupled.net.node_count();
-                    info.elements += imp.coupled.net.element_count();
-                    info.networks += 1;
+                    let nodes = imp.coupled.net.node_count();
+                    let elements = imp.coupled.net.element_count();
+                    info.nodes += nodes;
+                    info.elements += elements;
+                    if nodes > 0 || elements > 0 {
+                        info.networks += 1;
+                    }
                 }
                 FleetIsland::Stage(s) => {
                     for p in &s.parts {

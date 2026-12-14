@@ -42,6 +42,10 @@ pub(crate) struct Joint {
     pub group: usize,
     /// The force its anchor rows put on body `b` last tick (on `a` the opposite), world, N.
     pub force: DVec3,
+    /// World position of the joint anchor and total reaction `(force, moment)` put on body `b` last tick (opposite on `a`).
+    pub reaction_at: DVec3,
+    pub reaction_force: DVec3,
+    pub reaction_moment: DVec3,
 }
 
 /// The joint's geometry this tick, world.
@@ -62,6 +66,11 @@ impl Joint {
             Kind::Ball if self.stiffness > 0.0 || self.damping > 0.0 => 6,
             Kind::Ball => 3,
         }
+    }
+
+    /// Its child anchor position in world coordinates.
+    pub(crate) fn anchor_world(&self, bodies: &[Body]) -> DVec3 {
+        bodies.get(self.b).map_or(DVec3::ZERO, |b| b.x + b.q * self.ab)
     }
 
     /// Its anchor's levers from body `a`'s and body `b`'s centres, world.

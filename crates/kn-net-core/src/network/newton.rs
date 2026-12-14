@@ -121,6 +121,14 @@ impl<S: Scalar> Network<S> {
                 c.ports = true;
             }
         }
+        self.store_elements.clear();
+        for (g, e) in self.elements.iter().enumerate() {
+            if let Some(super::Store(s)) = e.store() {
+                self.store_elements.push((g, s));
+            }
+        }
+        self.motion_rhs = self.components.iter().map(|c| vec![S::ZERO; c.nodes.len()]).collect();
+        self.motion_dirty = vec![false; self.components.len()];
         self.built = true;
         true
     }

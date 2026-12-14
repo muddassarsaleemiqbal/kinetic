@@ -209,10 +209,10 @@ impl<S: Scalar> Network<S> {
     /// A skipped part's port lines are the ones its last solve found: the same element states, potentials and
     /// factorisation give them again bit for bit. Takes them from the kept lines; returns the elements so served.
     pub(super) fn reuse_lines(&mut self) -> Vec<bool> {
-        let mut served = vec![false; self.elements.len()];
         if !self.settings.latency {
-            return served;
+            return Vec::new();
         }
+        let mut served = vec![false; self.elements.len()];
         let kept = core::mem::take(&mut self.kept_lines);
         for line in kept {
             let skipped = self.components.get(line.component).is_some_and(|c| c.skipped);

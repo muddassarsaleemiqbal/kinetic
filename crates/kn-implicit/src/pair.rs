@@ -166,6 +166,26 @@ impl PairState {
         }
     }
 
+    /// Registers a dynamically added loose body with the pair-contact state.
+    pub(crate) fn add_body(&mut self, existing: &[Body], new_body: &Body) {
+        self.colliders.push(new_body.pieces.iter().map(|p| collider(&p.shape)).collect());
+        self.kkt_impulses.push((DVec3::ZERO, DVec3::ZERO));
+        if new_body.fixed || new_body.pieces.is_empty() {
+            return;
+        }
+        for b in existing {
+            if b.fixed || b.pieces.is_empty() {
+                continue;
+            }
+            if new_body.group == 0 || b.group == 0 || new_body.group != b.group {
+                self.active = true;
+            }
+            if new_body.group != 0 && b.group != 0 && new_body.group != b.group {
+                self.single_group = false;
+            }
+        }
+    }
+
     /// Detects all moving-body-to-moving-body contacts and loose-body ground contacts, warm-starting from last tick.
     pub(crate) fn detect(&mut self, bodies: &[Body], group_of: &[Option<usize>], surfaces: &[Surface], s: &Settings) {
         core::mem::swap(&mut self.contacts, &mut self.old_contacts);

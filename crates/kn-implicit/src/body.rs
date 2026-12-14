@@ -56,6 +56,9 @@ pub(crate) struct Body {
     pub extra_mass: f64,
     pub extra_moment: DVec3,
     pub extra_inertia: DMat3,
+    /// External force and torque about `x` (world, N and N·m) queued for the next step and cleared after it.
+    pub ext_force: DVec3,
+    pub ext_torque: DVec3,
 }
 
 impl Body {
@@ -151,7 +154,7 @@ pub(crate) fn merge(model: &Model) -> (Vec<Body>, Vec<Member>) {
 }
 
 /// One body from its members.
-fn combine(descs: &[(usize, &BodyDesc)]) -> Body {
+pub(crate) fn combine(descs: &[(usize, &BodyDesc)]) -> Body {
     let fixed = descs.iter().any(|(_, d)| d.fixed);
     let mass: f64 = descs.iter().map(|(_, d)| d.mass).sum();
     let x = if mass > 0.0 {
@@ -211,6 +214,8 @@ fn combine(descs: &[(usize, &BodyDesc)]) -> Body {
         extra_mass: 0.0,
         extra_moment: DVec3::ZERO,
         extra_inertia: DMat3::ZERO,
+        ext_force: DVec3::ZERO,
+        ext_torque: DVec3::ZERO,
     }
 }
 

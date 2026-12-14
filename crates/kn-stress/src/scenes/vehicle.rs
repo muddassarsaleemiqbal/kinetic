@@ -7,7 +7,7 @@
 //! parts taking the rest's mass.
 
 mod groups;
-mod train;
+pub(crate) mod train;
 
 #[cfg(test)]
 mod tests;
@@ -26,10 +26,8 @@ use crate::scenes::{harness, hydraulics};
 pub fn scene(k: u32, seed: u64) -> ImplicitScene {
     let k = k.max(1);
     let mut islands = Vec::new();
-    let mut train_stage = Stage::new(crate::scenes::machine::coupled_world());
-    if let Some(t) = train::Train::add(&mut train_stage, k, DVec3::new(0.0, 0.0, -10.0)) {
-        let part: Box<dyn Movable> = Box::new(t);
-        islands.push(FleetIsland::Stage(Box::new(Island::new(train_stage, vec![part]))));
+    if let Some(train) = ImplicitIsland::build_train(k, DVec3::new(0.0, 0.0, -10.0), 1) {
+        islands.push(FleetIsland::Implicit(Box::new(train)));
     }
     if let Some(rig) = ImplicitIsland::build_hydraulics(DVec3::ZERO, 16 * k, seed, 1) {
         islands.push(FleetIsland::Implicit(Box::new(rig)));
