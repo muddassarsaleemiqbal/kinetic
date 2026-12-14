@@ -300,3 +300,24 @@ Scene A, 2,400 steps, 4 passes, one thread, old and new builds alternated twice 
 The arithmetic is the same in the same order, so the result is bit for bit; `kkt_solve_matches` still checks a partial
 re-factorisation against a full one exactly. (The hash differs from the 4f35522e… above because the scene's run length
 differs: these are 2,400-step runs.)
+
+## Sized solve kernels and lighter row groups: a further 1.11×, bit for bit
+
+Three small changes, measured together. The solve's block products (`y −= a x`, `y −= aᵀ x`) now have their sizes
+fixed at compile time for the pattern's blocks of 6, 3 and 1, as the factor's did (scene A's blocks are only those
+sizes: 382 bodies of 6, 153 row groups of 3 and 8 of 1). A row group cleared all 6 × 6 × 6 of its Jacobian's numbers
+before each refill; it now clears only the slots of the bodies it joins, which is all anything writes. And a row's
+Jacobian is added to directly, not through an iterator chain. The diagonal Cholesky writes straight into its stored
+block. The same sums run in the same order, so the result is bit for bit.
+
+Scene A, 2,400 steps, 4 passes, one thread, old and new builds alternated three times in one run:
+
+| | before | after |
+|---|---|---|
+| physics, ms a step | 0.822, 0.816, 0.818 | 0.734, 0.746, 0.730 |
+| assembly, ms a step | 0.196, 0.192, 0.195 | 0.146, 0.150, 0.146 |
+| factor and solve, ms a step | 0.359, 0.365, 0.357 | 0.331, 0.334, 0.327 |
+| final state hash | 9c011155f52862ee | 9c011155f52862ee |
+
+A left-looking full factorisation (each column gathered from the matrix, so the matrix is never copied whole) was
+also tried: bit for bit, but factor and solve went from 0.355 to 0.39 ms, so it was dropped.

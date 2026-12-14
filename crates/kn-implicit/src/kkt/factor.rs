@@ -74,13 +74,13 @@ impl Factor {
         for (k, &g) in p.order.iter().enumerate() {
             let d = p.dims[g];
             let s = self.sign[g];
-            let (l, raised) = dense::cholesky(&self.pre[p.diag[g]], d, s, FLOOR);
+            let l = &mut self.chol[g];
+            let raised = dense::cholesky(&self.pre[p.diag[g]], d, s, FLOOR, l);
             self.raised += usize::from(raised);
             self.lifted[g] = raised;
-            self.chol[g] = l;
             let (c0, c1) = (p.col_start[k], p.col_start[k + 1]);
             for &(j, slot) in &p.col[c0..c1] {
-                dense::right_inverse(&self.pre[slot], p.dims[j], &l, d, s, &mut self.vals[slot]);
+                dense::right_inverse(&self.pre[slot], p.dims[j], l, d, s, &mut self.vals[slot]);
             }
             for &(target, a, b) in &p.upd[p.upd_start[k]..p.upd_start[k + 1]] {
                 let (ja, sa) = p.col[a];
@@ -167,12 +167,10 @@ impl Factor {
         let (d, s) = (p.dims[g], self.sign[g]);
         let (c0, c1) = (p.col_start[k], p.col_start[k + 1]);
         self.gather(p, p.diag[g]);
-        let (l, raised) = dense::cholesky(&self.pre[p.diag[g]], d, s, FLOOR);
-        self.lifted[g] = raised;
-        self.chol[g] = l;
+        self.lifted[g] = dense::cholesky(&self.pre[p.diag[g]], d, s, FLOOR, &mut self.chol[g]);
         for &(j, slot) in &p.col[c0..c1] {
             self.gather(p, slot);
-            dense::right_inverse(&self.pre[slot], p.dims[j], &l, d, s, &mut self.vals[slot]);
+            dense::right_inverse(&self.pre[slot], p.dims[j], &self.chol[g], d, s, &mut self.vals[slot]);
         }
     }
 }

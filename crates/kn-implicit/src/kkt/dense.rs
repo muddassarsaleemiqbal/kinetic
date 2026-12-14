@@ -10,10 +10,10 @@ pub(crate) type Block = [f64; 36];
 /// Stride of a block's rows.
 pub(crate) const S: usize = 6;
 
-/// The lower Cholesky factor of `sign · a` (`a` is `d × d`, symmetric), with any pivot under `floor` raised to it;
-/// returns the factor and whether a pivot was raised.
-pub(crate) fn cholesky(a: &Block, d: usize, sign: f64, floor: f64) -> (Block, bool) {
-    let mut l = [0.0; 36];
+/// The lower Cholesky factor of `sign · a` (`a` is `d × d`, symmetric) into the lower triangle of `l` (its upper
+/// triangle is left as it was: nothing reads it), with any pivot under `floor` raised to it; whether a pivot was
+/// raised.
+pub(crate) fn cholesky(a: &Block, d: usize, sign: f64, floor: f64, l: &mut Block) -> bool {
     let mut raised = false;
     for j in 0..d {
         let mut s = sign * a[j * S + j];
@@ -34,7 +34,7 @@ pub(crate) fn cholesky(a: &Block, d: usize, sign: f64, floor: f64) -> (Block, bo
             l[i * S + j] = t / r;
         }
     }
-    (l, raised)
+    raised
 }
 
 /// Solves `sign · L Lᵀ x = b` in place (`x` holds `b`, length `d`).
@@ -150,8 +150,45 @@ fn sub_abt_gen(t: &mut Block, a: &Block, ra: usize, b: &Block, rb: usize, d: usi
     }
 }
 
-/// `y −= a x` (`a` is `r × c`).
+/// `y −= a x` with sizes fixed at compile time.
+#[inline(always)]
+fn sub_ax_n<const R: usize, const C: usize>(y: &mut [f64], a: &Block, x: &[f64]) {
+    for i in 0..R {
+        let mut s = 0.0;
+        for k in 0..C {
+            s += a[i * S + k] * x[k];
+        }
+        y[i] -= s;
+    }
+}
+
+/// `y −= aᵀ x` with sizes fixed at compile time.
+#[inline(always)]
+fn sub_atx_n<const R: usize, const C: usize>(y: &mut [f64], a: &Block, x: &[f64]) {
+    for k in 0..C {
+        let mut s = 0.0;
+        for i in 0..R {
+            s += a[i * S + k] * x[i];
+        }
+        y[k] -= s;
+    }
+}
+
+macro_rules! dispatch_rc {
+    ($f:ident, $g:ident, $y:expr, $a:expr, $x:expr, $r:expr, $c:expr; $($p:literal $q:literal),*) => {
+        match ($r, $c) {
+            $(($p, $q) => $f::<$p, $q>($y, $a, $x),)*
+            _ => $g($y, $a, $r, $c, $x),
+        }
+    };
+}
+
+/// `y −= a x` (`a` is `r × c`), sized for the pattern's blocks of 6, 3 and 1 (the same sums in the same order).
 pub(crate) fn sub_ax(y: &mut [f64], a: &Block, r: usize, c: usize, x: &[f64]) {
+    dispatch_rc!(sub_ax_n, sub_ax_gen, y, a, x, r, c; 6 6, 6 3, 3 6, 3 3, 6 1, 1 6, 3 1, 1 3, 1 1)
+}
+
+fn sub_ax_gen(y: &mut [f64], a: &Block, r: usize, c: usize, x: &[f64]) {
     for i in 0..r {
         let mut s = 0.0;
         for k in 0..c {
@@ -161,8 +198,12 @@ pub(crate) fn sub_ax(y: &mut [f64], a: &Block, r: usize, c: usize, x: &[f64]) {
     }
 }
 
-/// `y −= aᵀ x` (`a` is `r × c`, `x` length `r`, `y` length `c`).
+/// `y −= aᵀ x` (`a` is `r × c`, `x` length `r`, `y` length `c`), sized as `sub_ax`.
 pub(crate) fn sub_atx(y: &mut [f64], a: &Block, r: usize, c: usize, x: &[f64]) {
+    dispatch_rc!(sub_atx_n, sub_atx_gen, y, a, x, r, c; 6 6, 6 3, 3 6, 3 3, 6 1, 1 6, 3 1, 1 3, 1 1)
+}
+
+fn sub_atx_gen(y: &mut [f64], a: &Block, r: usize, c: usize, x: &[f64]) {
     for k in 0..c {
         let mut s = 0.0;
         for i in 0..r {

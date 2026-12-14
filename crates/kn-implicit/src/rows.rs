@@ -56,7 +56,13 @@ impl Rows {
 
     /// Every row back to empty and off, its bodies kept.
     pub(crate) fn clear(&mut self) {
-        self.jac = [[[0.0; 6]; BODIES]; ROWS];
+        // Only the slots of the bodies it joins: nothing writes the others (`add` finds a slot among them), so they
+        // stay zero from `new`.
+        for row in &mut self.jac {
+            for j in row.iter_mut().take(self.nb) {
+                *j = [0.0; 6];
+            }
+        }
         self.sigma = [OFF; ROWS];
         self.rhs = [0.0; ROWS];
     }
@@ -70,11 +76,13 @@ impl Rows {
     pub(crate) fn add(&mut self, r: usize, i: usize, lin: DVec3, ang: DVec3) {
         let Some(s) = self.slot(i) else { return };
         if let Some(j) = self.jac.get_mut(r).and_then(|row| row.get_mut(s)) {
-            for (k, v) in lin.to_array().into_iter().chain(ang.to_array()).enumerate() {
-                if let Some(x) = j.get_mut(k) {
-                    *x += v;
-                }
-            }
+            let [a, b, c, d, e, f] = j;
+            *a += lin.x;
+            *b += lin.y;
+            *c += lin.z;
+            *d += ang.x;
+            *e += ang.y;
+            *f += ang.z;
         }
     }
 
