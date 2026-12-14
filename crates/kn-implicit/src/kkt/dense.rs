@@ -52,8 +52,18 @@ const fn inv_at(d: usize, i: usize) -> usize {
     }
 }
 
-/// Solves `sign · L Lᵀ x = b` in place (`x` holds `b`, length `d`).
+/// Solves `sign · L Lᵀ x = b` in place (`x` holds `b`, length `d`): sized for a body's 6 and the common row
+/// groups' 3 and 1, with the same arithmetic in the same order.
 pub(crate) fn solve(l: &Block, d: usize, sign: f64, x: &mut [f64]) {
+    match d {
+        6 => solve_n::<6>(l, sign, x),
+        3 => solve_n::<3>(l, sign, x),
+        1 => solve_n::<1>(l, sign, x),
+        _ => solve_gen(l, d, sign, x),
+    }
+}
+
+fn solve_gen(l: &Block, d: usize, sign: f64, x: &mut [f64]) {
     for i in 0..d {
         let mut s = x[i];
         for k in 0..i {

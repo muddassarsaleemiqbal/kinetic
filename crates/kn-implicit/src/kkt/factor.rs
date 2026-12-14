@@ -85,22 +85,15 @@ impl Factor {
     /// The whole factorisation on this thread, column by column, each column's updates applied as it is scaled.
     fn right_looking(&mut self, p: &Pattern) {
         self.pre.clone_from(&self.a);
-        for (k, &g) in p.order.iter().enumerate() {
-            let d = p.dims[g];
-            let s = self.sign[g];
-            let at = p.diag[g];
-            let mut l = [0.0; 36];
-            self.lifted[at] = dense::cholesky(&self.pre[at], d, s, FLOOR, &mut l);
-            let (c0, c1) = (p.col_start[k], p.col_start[k + 1]);
-            for &(j, slot) in &p.col[c0..c1] {
-                dense::right_inverse(&self.pre[slot], p.dims[j], &l, d, s, &mut self.vals[slot]);
-            }
-            self.vals[at] = l;
+        let mut whole = Part { base: 0, pre: &mut self.pre, vals: &mut self.vals, lifted: &mut self.lifted };
+        for k in 0..p.order.len() {
+            scale(p, &self.sign, &mut whole, k);
+            let d = p.dims[p.order[k]];
             for &(target, a, b) in &p.upd[p.upd_start[k]..p.upd_start[k + 1]] {
                 let (ja, sa) = p.col[a];
                 let (jb, sb) = p.col[b];
-                if let Some((t, w)) = pair(&mut self.pre, target, sb) {
-                    dense::sub_abt(t, &self.vals[sa], p.dims[ja], w, p.dims[jb], d);
+                if let Some((t, w)) = pair(whole.pre, target, sb) {
+                    dense::sub_abt(t, &whole.vals[sa], p.dims[ja], w, p.dims[jb], d);
                 }
             }
         }
@@ -232,14 +225,16 @@ impl Factor {
 /// it reads belongs to a descendant's column, so lies in the part that owns `slot`.
 fn gather(p: &Pattern, a: &[Block], part: &mut Part<'_>, slot: usize) {
     let b = part.base;
-    let mut t = a[slot];
+    let (Some(t), Some(src)) = (part.pre.get_mut(slot - b), a.get(slot)) else { return };
+    *t = *src;
     for &(c, u) in &p.into[p.into_start[slot]..p.into_start[slot + 1]] {
         let (_, ea, eb) = p.upd[u];
         let (ja, sa) = p.col[ea];
         let (jb, sb) = p.col[eb];
-        dense::sub_abt(&mut t, &part.vals[sa - b], p.dims[ja], &part.pre[sb - b], p.dims[jb], p.dims[p.order[c]]);
+        if let Some((t, w)) = pair(part.pre, slot - b, sb - b) {
+            dense::sub_abt(t, &part.vals[sa - b], p.dims[ja], w, p.dims[jb], p.dims[p.order[c]]);
+        }
     }
-    part.pre[slot - b] = t;
 }
 
 /// A share's columns, right-looking within its slots; each update into a slot above them made into `out`, in order.
@@ -269,13 +264,15 @@ fn share_work(p: &Pattern, a: &[Block], sign: &[f64], share: &Share, part: &mut 
 fn scale(p: &Pattern, sign: &[f64], part: &mut Part<'_>, k: usize) {
     let g = p.order[k];
     let (d, s, b) = (p.dims[g], sign[g], part.base);
-    let at = p.diag[g];
-    let mut l = [0.0; 36];
-    part.lifted[at - b] = dense::cholesky(&part.pre[at - b], d, s, FLOOR, &mut l);
+    let at = p.diag[g] - b;
+    // Straight into `L`'s diagonal block: the factor writes and reads only its lower triangle, so whatever the
+    // block held above it is never read.
+    part.lifted[at] = dense::cholesky(&part.pre[at], d, s, FLOOR, &mut part.vals[at]);
     for &(j, slot) in &p.col[p.col_start[k]..p.col_start[k + 1]] {
-        dense::right_inverse(&part.pre[slot - b], p.dims[j], &l, d, s, &mut part.vals[slot - b]);
+        if let Some((out, l)) = pair(part.vals, slot - b, at) {
+            dense::right_inverse(&part.pre[slot - b], p.dims[j], l, d, s, out);
+        }
     }
-    part.vals[at - b] = l;
 }
 
 /// Makes column `k` again from its blocks before scaling, gathered.

@@ -458,6 +458,21 @@ The hook stays within 0.4 mm of where it was (and 0.4 mm nearer the reference); 
 before, and no step faulted. The shipping hash (6bef8f059bd84aee at 60 s, 45adc61bdc40a670 at 10 s) is unchanged: this
 is the spike's code alone.
 
-Tried beside it and kept aside, both bit for bit and under 5 %: the column scaling writing `L` straight into the
-factor and each block gathered in place, not through a copy (1–2 %); and lighter articulated-body algebra in the
-shipping engine (skew products in place of 3 × 3 cross matrices, 4 % fewer instructions, 1.4 % of time).
+Tried beside it and kept aside, bit for bit and under 5 %: lighter articulated-body algebra in the shipping engine
+(skew products in place of 3 × 3 cross matrices, 4 % fewer instructions, 1.4 % of time). The shipping engine's weld
+load readout takes 0.08 ms of its 2.4 ms step, under 5 % even if it were free, so it was left as it is.
+
+## A sized pivot solve and no block copies in the factor: a further 1.08×, bit for bit
+
+Each solve ran every group's pivot solve through the general loop, sized at run time (1,135 a step); it now runs the
+kernels sized at compile time for 6, 3 and 1 unknowns, as the column scaling already did. And the scaling wrote `L`'s
+diagonal block into a local block and copied it in, and a partial re-factorisation gathered each block into a local
+copy before storing it: both now work in place, and the whole factorisation calls the same `scale` as the split one.
+Same operations in the same order, so the same hash. Each alone was under 5 % (about 4 % and 1–2 %).
+
+Scene A, 2,400 steps, 4 passes, alternated five times in one run, one thread:
+
+| | before | after |
+|---|---|---|
+| implicit physics, ms a step | 0.517, 0.527, 0.519, 0.519, 0.523 | 0.491, 0.478, 0.481, 0.478, 0.489 |
+| final state hash (2,400 steps) | 119f039726fb08a9 | 119f039726fb08a9 |
