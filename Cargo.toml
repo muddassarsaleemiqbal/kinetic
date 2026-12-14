@@ -73,3 +73,11 @@ debug = false
 [profile.release]
 lto = "thin"
 codegen-units = 16
+
+# The owner's build (`just app`): the whole program optimised as one unit. Slower to build than `release`, which stays
+# the quick optimised build for benches; the same floating-point operations in the same order (no fast-math, no
+# contraction), so the same results bit for bit, about 5-9 % faster on scene A (`crates/kn-implicit/BENCH.md`).
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1

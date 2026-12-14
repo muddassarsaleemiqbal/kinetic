@@ -36,7 +36,7 @@ pub struct Report {
     pub faults: [u64; 3],
     /// Every second: time, hook height and boom angle (degrees).
     pub samples: Vec<[f64; 3]>,
-    /// For the spike, an FNV-1a hash of every body's final pose and velocity bits (the same run must give the same).
+    /// An FNV-1a hash of every body's final pose and velocity bits (the same run must give the same).
     pub hash: u64,
     /// Anything else to say.
     pub note: String,
@@ -58,6 +58,21 @@ fn hash(solver: &kn_implicit::Solver, n: usize) -> u64 {
     for i in 0..n {
         let (x, q) = solver.body_pose(i);
         let (v, w) = solver.body_velocity(i);
+        for f in [x.x, x.y, x.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, w.x, w.y, w.z] {
+            for b in f.to_bits().to_le_bytes() {
+                h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+    }
+    h
+}
+
+/// An FNV-1a hash of every world body's pose and velocity, as `hash` gives the spike's.
+fn world_hash(world: &World) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in world.bodies() {
+        let (Some(p), Some((v, w))) = (world.pose(b), world.velocity(b)) else { continue };
+        let (x, q) = (p.position, p.rotation);
         for f in [x.x, x.y, x.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, w.x, w.y, w.z] {
             for b in f.to_bits().to_le_bytes() {
                 h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
@@ -112,6 +127,7 @@ pub fn stock(steps: u64, seed: u64, substeps: usize, net: NetSettings) -> Option
     r.networks_ms = mean(networks, steps);
     let (fails, unconverged) = stage.solve_faults();
     r.faults = [u64::from(fails), u64::from(unconverged), stage.world.faults()];
+    r.hash = world_hash(&stage.world);
     Some(r)
 }
 

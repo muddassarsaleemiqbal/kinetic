@@ -402,3 +402,27 @@ group whose fill, weighted by the sizes of the blocks it creates, is least cut s
 Measured, factor and solve went from 0.269–0.287 to 0.247 ms a step on one thread and from 0.227–0.231 to 0.218 in the
 pool: about 3 % of physics, under the 5 % a kernel change has to win, and it changes the rounding (a new hash, the same
 loop gaps), so it was dropped.
+
+## The owner's build optimised whole: `profile.dist`, 1.05–1.09× on both engines, bit for bit
+
+`release` builds each crate in 16 parts and links them with thin LTO, so a call from one crate into another (the
+articulated-body passes into `kn-body`'s spatial algebra, the factor into `dense.rs` across modules) is often not
+inlined. A `dist` profile builds the program as one unit (`lto = "fat"`, `codegen-units = 1`), and `just app` now uses
+it; `release` stays the quick build for benches (a one-example rebuild: about a minute against about 25 s). Rust does
+no fast-math and does not contract a multiply and an add into one, so the same operations run in the same order: the
+hashes are the same. The bench now also prints the shipping world's final state hash (every body's pose and velocity,
+as the spike's).
+
+Scene A, 2,400 steps, 4 passes, alternated twice in one run:
+
+| ms a step | `release` | `dist` |
+|---|---|---|
+| shipping physics, 1 thread | 2.593, 2.617 | 2.465, 2.461 |
+| shipping physics, pool of 4 | 2.241, 2.316 | 2.094, 2.114 |
+| implicit physics, 1 thread | 0.582, 0.605 | 0.561, 0.551 |
+| shipping hash | 45adc61bdc40a670 | 45adc61bdc40a670 |
+| implicit hash | 9c011155f52862ee | 9c011155f52862ee |
+
+The shipping engine's profile on this machine also explains why four threads gain it only 1.2×: scene A's
+articulated trees are two (164 and 80 links, both free, one Runge-Kutta step a substep), so the free motion, about a
+third of its step, runs on two threads at most, and the larger tree sets its time.

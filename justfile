@@ -51,9 +51,9 @@ play script:
 
 # The owner's build: an optimised Kinetic.app in ~/Applications, signed for this Mac, with its build stamp.
 app:
-    cargo build --release -p kinetic
+    cargo build --profile dist -p kinetic
     rm -rf "$HOME/Applications/Kinetic.app"
     mkdir -p "$HOME/Applications/Kinetic.app/Contents/MacOS"
-    cp target/release/kinetic "$HOME/Applications/Kinetic.app/Contents/MacOS/kinetic"
+    cp target/dist/kinetic "$HOME/Applications/Kinetic.app/Contents/MacOS/kinetic"
     cp tools/app/Info.plist "$HOME/Applications/Kinetic.app/Contents/Info.plist"
     codesign --force --sign - "$HOME/Applications/Kinetic.app"
