@@ -589,3 +589,6 @@ pub fn single(k: u32, seed: u64) -> ImplicitScene {
 pub fn pickups(k: u32, seed: u64) -> ImplicitScene {
     crate::scenes::pickups::scene(k, seed)
 }
+
+#[cfg(test)]
+mod tests;

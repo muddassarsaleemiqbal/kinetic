@@ -540,8 +540,16 @@ impl<S: Scalar> Network<S> {
                         c.newton
                     })
                 });
-                if let Ok(r) = finished {
+                // A part whose whole step has no root its Newton finish reaches (a fold, whose solve took short
+                // steps) commits in short steps, as the Newton step's does below: without them a crane's
+                // counterbalance valves snapping in one step left its commit unconverged (issue #99).
+                if let Ok(mut r) = finished {
+                    if !r.converged {
+                        self.substep_unconverged(true, &mut r);
+                    }
                     self.report.iterations += r.iterations;
+                    self.report.substeps += r.substeps;
+                    self.report.gave_up += r.gave_up;
                     self.report.converged &= r.converged;
                 }
             }
