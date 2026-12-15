@@ -308,7 +308,12 @@ impl Broad {
         let Some(pose) = now.pose else { return true };
         let r = DMat3::from_quat(pose.rotation);
         let abs = DMat3::from_cols(r.x_axis.abs(), r.y_axis.abs(), r.z_axis.abs());
-        let half = abs * entry.shape.local_half_extents() + DVec3::splat(0.5 * MARGIN);
+        // Its box swept over the coming step (its speed now times the step) must stay inside the bounds the search
+        // gave it: then a pair the search did not find, whose two bounds do not overlap, cannot touch before the next
+        // search. The box grown by half the speculative margin, as the search grew it, left a resting body no room: a
+        // creep of a tenth of a millimetre, or a long member's box widening as it tilted a milliradian, forced a search
+        // (decisions §49, §59).
+        let half = abs * entry.shape.local_half_extents() + DVec3::splat(now.speed() * step);
         !was.contains(&Bounds { min: pose.position - half, max: pose.position + half })
             || path.strays(pose, (now.v, now.w, now.push), now.reach, elapsed, step)
     }
@@ -501,3 +506,6 @@ impl Broad {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

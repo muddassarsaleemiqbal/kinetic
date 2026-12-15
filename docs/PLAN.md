@@ -1184,7 +1184,7 @@ under load, the average their mean and the worst the work's peak, each frame's l
 | E hydraulics | 0.274 ms a step | — | yes |
 | F everything | 8.81 ms | 12.42 ms | no |
 | G collapse | 14.67 ms (14 provisional, §56) | 35.6 ms (33) | no |
-| H pile | 0.280 ms a step | 10.37 ms a step | no (worst) |
+| H pile | 0.27–0.29 ms a step | 6.70–7.66 ms a step (§59) | yes |
 | I vehicle | 6.86 ms | 8.01 ms | yes |
 
 **Scaling:** each scene is also measured at 1×, 2×, 4× and 8× its size. The cost must grow close to linearly, so a

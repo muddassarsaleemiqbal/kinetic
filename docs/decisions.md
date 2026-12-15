@@ -5874,3 +5874,25 @@ Six of eleven. Under load the averages are 5–15 % above idle (the stand-ins ta
 Next by size of miss: H's landing step (30 %), the pickups' landing (26 %), the fleet's average (12 %) and F's (10 %),
 G.
 
+## 59. H's landing: a resting body's creep no longer forces a contact search (2026-12-16)
+
+**Where H's worst step went.** Under the harness H's work peak was 10.3–10.7 ms a step against 8, in its landing
+(frames 9–12, every run). Contacts are found every fourth step there, but over steps 36–48 six searches ran in twelve
+steps, five forced by `escape_pending`: a body left the bounds its last search gave it. The test compared the body's
+box now, grown by half the speculative margin, with its box at the search grown by the same half margin plus its speed
+then times the span, so a body resting at the search had no room at all: a creep of a tenth of a millimetre, or a box
+widening as it tilted a milliradian, forced a full search (the finding of §49, measured then on G).
+
+**Changed (`kn-contact` `broad.rs`, `Broad::escaped`).** What the test must guarantee is that a pair the search did not
+find (its two bounds apart) cannot touch before the next search. That holds while each body's box swept over the
+coming step, its speed now times the step, stays inside its bounds; the path test (`path.rs`) still holds the pairs
+that were found to the reach their points were found for. Two tests: a resting box that crept 0.1 mm and tilted
+1 mrad has not escaped (it had under the old test), and a box on its own path is caught by the bounds once its swept
+box would leave them (20 mm along: inside; 23 mm: escaped).
+
+**Measured.** Under the harness, alternated: H's work peak 10.71 and 10.31 → **6.70 and 7.66 ms** a step (budget 8),
+its average 0.28 → 0.27–0.29. Its settling is the same: kinetic energy at steps 60 and 120 1,079 / 662 J against
+1,105 / 664 J, every box asleep by step 240, 40,000 contacts at rest in both. 378 tests pass; the fuzzer's piles,
+circuits and coupled systems all pass (183, 182, 182 runs), its chain failures the open #43. Only worlds that search
+every few steps change (`Settings::detect_steps` above 1: H, and four `kn-physics` tests, which pass). **H is met.**
+
