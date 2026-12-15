@@ -634,6 +634,50 @@ fn merged_cargo_rides_on_bed_and_splits_past_mu_g() {
     assert!(s.body_pose(2).0.x < s.body_pose(1).0.x - 0.02, "crate should slide back after split");
 }
 
+/// P5: a stack of crates on a bed merges as soon as every crate has rested on the bed for `SETTLE_TIME`, all in one
+/// scan, bottom-up: a crate's stillness is timed against the bed through the crates under it, not from when the
+/// crate under it merged (which merged a three-high stack a quarter second a layer).
+#[test]
+fn a_resting_stack_merges_together() {
+    let mut m = Model::default();
+    m.bodies.push(body(0.0, DVec3::ZERO, true));
+    let mut bed = body(100.0, DVec3::new(0.0, 1.0, 0.0), false);
+    bed.shape = Shape::Box { half_extents: DVec3::new(1.0, 0.05, 0.5) };
+    bed.inertia = DVec3::splat(10.0);
+    bed.friction = 0.4;
+    bed.collides = true;
+    m.bodies.push(bed);
+    m.joints.push(JointDesc {
+        parent: 0,
+        child: 1,
+        kind: Kind::Slider,
+        anchor_parent: DVec3::new(0.0, 1.0, 0.0),
+        frame_parent: DQuat::IDENTITY,
+        anchor_child: DVec3::ZERO,
+        frame_child: DQuat::IDENTITY,
+        stiffness: 0.0,
+        damping: 0.0,
+        friction: 0.0,
+        limits: None,
+        start: 0.0,
+    });
+    for level in [0.0, 1.0, 2.0] {
+        let mut c = body(10.0, DVec3::new(0.0, 1.201 + 0.301 * level, 0.0), false);
+        c.shape = Shape::Box { half_extents: DVec3::splat(0.15) };
+        c.inertia = DVec3::splat(10.0 * 0.09 / 6.0);
+        c.friction = 0.4;
+        c.collides = true;
+        m.bodies.push(c);
+    }
+    let mut s = Solver::new(&m, Settings::default());
+    // Resting within a few steps, each crate is still for 0.25 s by about 0.3 s; scans come every 8 steps (1/30 s).
+    run(&mut s, 0.4);
+    assert_eq!(s.cargo_counts().0, 3, "the whole stack should have merged by 0.4 s");
+    let top = s.body_pose(4).0.y;
+    run(&mut s, 0.5);
+    assert!((s.body_pose(4).0.y - top).abs() < 1e-4, "the merged stack should hold still on its bed");
+}
+
 /// P4.4 dynamic mass update, external force, runtime body addition, and reaction-load recovery.
 #[test]
 fn dynamic_mass_external_force_add_body_and_reactions() {

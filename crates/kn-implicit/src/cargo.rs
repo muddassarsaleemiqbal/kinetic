@@ -55,7 +55,10 @@ pub(crate) struct MergedCargo {
 #[derive(Clone)]
 struct SupportCandidate {
     support: usize,
+    /// The carrier, when the support is one or is merged into one.
     carrier: usize,
+    /// The support is a loose body, not yet merged: it times stillness only, through what holds it up.
+    loose: bool,
     push: f64,
     points: Vec<DVec3>,
     normal: DVec3,
@@ -152,6 +155,11 @@ impl CargoState {
     }
 
     /// Scans loose bodies resting on articulated carriers (or merged cargo) and merges those still for `SETTLE_TIME`.
+    ///
+    /// A body's stillness is timed against the carrier it rests on, directly or through loose bodies under it, so a
+    /// crate on a stack is timed from when it came to rest on the carrier, not from when the crate under it merged:
+    /// it merges once what it rests on has merged, in the same scan, bottom-up (each support is merged before what
+    /// it holds, which `accumulate_loads` relies on).
     pub(crate) fn scan(
         &mut self,
         bodies: &mut [Body],
@@ -173,63 +181,79 @@ impl CargoState {
         if up == DVec3::ZERO {
             return;
         }
-        let best = find_supports(bodies, group_of, contacts, up);
+        let mut best = find_supports(bodies, group_of, contacts, up);
+        for (bi, st) in self.still.iter_mut().enumerate() {
+            let still = best
+                .get(bi)
+                .and_then(Option::as_ref)
+                .and_then(|sup| carrier_through(&best, sup))
+                .and_then(|car| Some((bodies.get(bi)?, bodies.get(car)?)))
+                .is_some_and(|(cb, car)| {
+                    let dv = cb.v - car.point_velocity(cb.x);
+                    let dw = cb.w - car.w;
+                    let spin_lim = det::min(SPIN_LIMIT, SLIDE_LIMIT / cb.reach().max(1e-3));
+                    dv.length() <= SLIDE_LIMIT && dw.length() <= spin_lim
+                });
+            *st = if still { *st + dt } else { 0.0 };
+        }
         let mut any_merged = false;
-        for (bi, sup_opt) in best.into_iter().enumerate() {
-            let Some(sup) = sup_opt else {
-                if let Some(st) = self.still.get_mut(bi) {
-                    *st = 0.0;
-                }
-                continue;
-            };
-            let (Some(cb), Some(car)) = (bodies.get(bi), bodies.get(sup.carrier)) else { continue };
-            let dv = cb.v - car.point_velocity(cb.x);
-            let dw = cb.w - car.w;
-            let reach = cb.reach().max(1e-3);
-            let spin_lim = det::min(SPIN_LIMIT, SLIDE_LIMIT / reach);
-            if dv.length() <= SLIDE_LIMIT && dw.length() <= spin_lim {
-                if let Some(st) = self.still.get_mut(bi) {
-                    *st += dt;
-                    if *st >= SETTLE_TIME {
-                        let inv_q = car.q.inverse();
-                        let n_world = sup.normal.normalize_or_zero();
-                        let count = f64::from(u32::try_from(sup.points.len().max(1)).unwrap_or(1));
-                        let patch_world = sup.points.iter().copied().sum::<DVec3>() / count;
-                        let patch_r = patch_half_width(&sup.points, patch_world, n_world);
-                        if patch_r < NARROWEST {
-                            continue;
-                        }
-                        self.merged.push(MergedCargo {
-                            body: bi,
-                            carrier: sup.carrier,
-                            support: sup.support,
-                            local_pos: inv_q * (cb.x - car.x),
-                            local_rot: (inv_q * cb.q).normalize(),
-                            patch_local: inv_q * (patch_world - car.x),
-                            normal_local: (inv_q * n_world).normalize_or_zero(),
-                            mu: sup.mu / f64::from(sup.mu_count.max(1)),
-                            reach: patch_r,
-                            share: 0.0,
-                            rock: 0.0,
-                            fresh: true,
-                        });
-                        self.merges += 1;
-                        *st = 0.0;
-                        any_merged = true;
-                    }
-                }
-            } else if let Some(st) = self.still.get_mut(bi) {
-                *st = 0.0;
+        loop {
+            let merged_now = self.merge_ready(bodies, &best);
+            if !merged_now {
+                break;
             }
+            any_merged = true;
+            best = find_supports(bodies, group_of, contacts, up);
         }
         if any_merged {
-            for m in &self.merged {
-                if let Some(b) = bodies.get_mut(m.body) {
-                    b.merged_into = Some(m.carrier);
-                }
-            }
             self.rebuild_carriers(bodies);
         }
+    }
+
+    /// Merges every body still for `SETTLE_TIME` whose support in `best` is a carrier or merged cargo; whether any did.
+    fn merge_ready(&mut self, bodies: &mut [Body], best: &[Option<SupportCandidate>]) -> bool {
+        let mut any = false;
+        for (bi, sup_opt) in best.iter().enumerate() {
+            let Some(sup) = sup_opt else { continue };
+            if sup.loose || self.still.get(bi).is_none_or(|&st| st < SETTLE_TIME) {
+                continue;
+            }
+            let (Some(cb), Some(car)) = (bodies.get(bi), bodies.get(sup.carrier)) else { continue };
+            if cb.merged_into.is_some() {
+                continue;
+            }
+            let inv_q = car.q.inverse();
+            let n_world = sup.normal.normalize_or_zero();
+            let count = f64::from(u32::try_from(sup.points.len().max(1)).unwrap_or(1));
+            let patch_world = sup.points.iter().copied().sum::<DVec3>() / count;
+            let patch_r = patch_half_width(&sup.points, patch_world, n_world);
+            if patch_r < NARROWEST {
+                continue;
+            }
+            self.merged.push(MergedCargo {
+                body: bi,
+                carrier: sup.carrier,
+                support: sup.support,
+                local_pos: inv_q * (cb.x - car.x),
+                local_rot: (inv_q * cb.q).normalize(),
+                patch_local: inv_q * (patch_world - car.x),
+                normal_local: (inv_q * n_world).normalize_or_zero(),
+                mu: sup.mu / f64::from(sup.mu_count.max(1)),
+                reach: patch_r,
+                share: 0.0,
+                rock: 0.0,
+                fresh: true,
+            });
+            self.merges += 1;
+            if let Some(st) = self.still.get_mut(bi) {
+                *st = 0.0;
+            }
+            if let Some(b) = bodies.get_mut(bi) {
+                b.merged_into = Some(sup.carrier);
+            }
+            any = true;
+        }
+        any
     }
 
     /// Recomputes each carrier's exact `extra_mass`, `extra_moment`, and `extra_inertia` from all merged cargo.
@@ -418,12 +442,15 @@ fn find_supports(
             if cb.fixed || cb.merged_into.is_some() {
                 continue;
             }
-            let carrier = if group_of.get(sup_i).copied().flatten().is_some() {
-                sup_i
-            } else if let Some(car) = bodies.get(sup_i).and_then(|b| b.merged_into) {
-                car
-            } else {
+            let Some(sb) = bodies.get(sup_i) else { continue };
+            let (carrier, loose) = if group_of.get(sup_i).copied().flatten().is_some() {
+                (sup_i, false)
+            } else if let Some(car) = sb.merged_into {
+                (car, false)
+            } else if sb.fixed {
                 continue;
+            } else {
+                (usize::MAX, true)
             };
             if let Some(list) = pairs.get_mut(cargo_i) {
                 if let Some(existing) = list.iter_mut().find(|s| s.support == sup_i) {
@@ -436,6 +463,7 @@ fn find_supports(
                     list.push(SupportCandidate {
                         support: sup_i,
                         carrier,
+                        loose,
                         push: c.impulse[0],
                         points: vec![pt],
                         normal: n_into_cargo,
@@ -446,10 +474,32 @@ fn find_supports(
             }
         }
     }
+    // The support pressing hardest among carriers and merged cargo; failing those, among loose bodies.
     pairs
         .into_iter()
-        .map(|list| list.into_iter().filter(|s| s.push > 0.0).max_by(|a, b| a.push.total_cmp(&b.push)))
+        .map(|list| {
+            let pick = |loose: bool| {
+                list.iter()
+                    .filter(|s| s.push > 0.0 && s.loose == loose)
+                    .max_by(|a, b| a.push.total_cmp(&b.push))
+                    .cloned()
+            };
+            pick(false).or_else(|| pick(true))
+        })
         .collect()
+}
+
+/// The carrier `sup` leads down to: its own, or, through loose supports, the one under the stack it rests on.
+fn carrier_through(best: &[Option<SupportCandidate>], sup: &SupportCandidate) -> Option<usize> {
+    let mut at = sup;
+    // A chain of supports is at most every body long; a longer walk is a cycle (two bodies each under the other).
+    for _ in 0..best.len() {
+        if !at.loose {
+            return Some(at.carrier);
+        }
+        at = best.get(at.support)?.as_ref()?;
+    }
+    None
 }
 
 /// Distance from `centre` to the nearest edge of the 2D convex hull of `points` projected onto the plane of `n`.
