@@ -24,21 +24,21 @@ impl World {
     /// without one, and released where it slides, parts or rolls (a round side). A pair with no awake side was not
     /// solved and keeps its points as they were. Pair by pair, side by side.
     pub(crate) fn update_anchors(&mut self) {
-        let awake = |b: usize| match self.bodies.get(b).map(|e| e.place) {
-            Some(kn_body::Place::Link { tree, .. }) => self.trees.get(tree).is_some_and(|t| !t.asleep),
+        let (bodies, statics, trees) = (&self.bodies, &self.statics, &self.trees);
+        let awake = |b: usize| match bodies.get(b).map(|e| e.place) {
+            Some(kn_body::Place::Link { tree, .. }) => trees.get(tree).is_some_and(|t| !t.asleep),
             _ => false,
         };
-        let poses: Vec<Option<(kn_body::Pose, kn_body::Pose)>> = self
-            .contacts
-            .pairs()
-            .par_iter()
-            .with_min_len(PAIRS_A_TASK)
-            .map(|p| (awake(p.a) || awake(p.b)).then(|| (self.pose_of(p.a), self.pose_of(p.b))))
-            .collect();
-        self.contacts.runs_mut().into_par_iter().zip(poses).with_min_len(PAIRS_A_TASK).for_each(|((_, run), poses)| {
-            if let Some((pa, pb)) = poses {
-                for p in run {
-                    anchor(p, &pa, &pb);
+        // Each pair's poses where it is used, in the one pass over the pairs: gathered first for every pair, they
+        // were a list as long as the pile's pairs written and read each step.
+        self.contacts.runs_mut().into_par_iter().with_min_len(PAIRS_A_TASK).for_each(|(p, run)| {
+            if awake(p.a) || awake(p.b) {
+                let (pa, pb) = (
+                    kn_constraint::pose_of(bodies, statics, trees, p.a),
+                    kn_constraint::pose_of(bodies, statics, trees, p.b),
+                );
+                for q in run {
+                    anchor(q, &pa, &pb);
                 }
             }
         });
