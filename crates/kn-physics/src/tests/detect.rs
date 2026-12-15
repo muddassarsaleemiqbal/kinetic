@@ -167,3 +167,25 @@ fn a_force_reaches_as_far_as_the_mass_the_step_uses() {
     }
     assert_eq!(ends.first(), ends.last(), "force then mass and mass then force differ");
 }
+
+/// A steel wheel placed exactly touching the ground on its rim, its centre at its radius, at three sizes: its first
+/// step finds the ground and it rests, sinking less than a 0.7 m box placed exactly touching beside it (measured
+/// 3.1e-6 to 3.8e-6 m against the box's 4.9e-6: the contact's own softness under the weight). It once fell freely
+/// for that step, `½ g h²`, 8.5e-5 m at 240 Hz (#68).
+#[test]
+fn a_cylinder_placed_exactly_touching_rests_from_its_first_step() {
+    for (r, half) in [(0.35, 0.1), (0.05, 0.02), (1.2, 0.3)] {
+        let mut w = World::default();
+        super::ground(&mut w);
+        let shape = Shape::Cylinder { half_length: Meters::new(half), radius: Meters::new(r) };
+        let turn = kn_math::DQuat::from_rotation_y(core::f64::consts::FRAC_PI_2);
+        let wheel = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::new(DVec3::Y * r, turn))).unwrap();
+        let cube = Shape::cuboid(DVec3::splat(0.7));
+        let cube = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(5.0, 0.35, 0.0)))).unwrap();
+        w.step();
+        let sank = r - w.pose(wheel).unwrap().position.y;
+        let box_sank = 0.35 - w.pose(cube).unwrap().position.y;
+        assert!(sank < box_sank, "the {r} m wheel sank {sank} m in its first step (the box {box_sank} m)");
+        assert_eq!(w.faults(), 0);
+    }
+}
