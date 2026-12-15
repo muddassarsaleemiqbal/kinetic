@@ -24,9 +24,6 @@ pub struct Cargo {
     /// The share of the shear past which a weld is cut at once, whatever the average: a blow the contact would not
     /// have held.
     pub blow: f64,
-    /// Whether a loose body also merges into any awake moving body it rests on, not only a machine's: a still pile
-    /// becomes rigid aggregates (Coevoet et al. merge any bodies at rest on one another).
-    pub pile: bool,
 }
 
 impl Default for Cargo {
@@ -39,7 +36,6 @@ impl Default for Cargo {
             margin: 0.8,
             react: Seconds::new(0.02),
             blow: 1.5,
-            pile: false,
         }
     }
 }

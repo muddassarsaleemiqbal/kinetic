@@ -95,7 +95,7 @@ impl World {
             }
         }
         for t in &self.trees {
-            eat(u64::from(t.asleep) | u64::from(t.touched) << 1 | u64::from(t.poked) << 2 | u64::from(t.reloaded) << 3);
+            eat(u64::from(t.asleep) | u64::from(t.touched) << 1 | u64::from(t.poked) << 2);
             eat(t.still_time.to_bits());
             eat(t.rest_age.to_bits());
         }

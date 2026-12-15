@@ -65,9 +65,7 @@ fn packed(ra: Role, rb: Role) -> Option<(u32, u32, Pose)> {
         Role::General => None,
     };
     let ((a, pa), (b, pb)) = (side(ra)?, side(rb)?);
-    // Two still sides need no solving, nor two sides of one packed body (a composite's riders touching: a rigid
-    // body's internal contacts push nothing; Coevoet et al., "Adaptive merging for rigid body simulation", 2017).
-    (a != b).then_some((a, b, if a == STILL { pa } else { pb }))
+    (a != STILL || b != STILL).then_some((a, b, if a == STILL { pa } else { pb }))
 }
 
 /// A pair's constraints: runs of points sharing a normal (one manifold), at most four to a constraint, as (first

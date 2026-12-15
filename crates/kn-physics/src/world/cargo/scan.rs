@@ -38,7 +38,7 @@ impl World {
     /// Adds `span` to the time every loose body has sat still on its support, restarts it for every other, and
     /// merges each that has sat still `settle` long.
     pub(super) fn merge_settled(&mut self, state: &mut CargoState, span: f64) {
-        let found = self.cargo_supports(state.settings.pile);
+        let found = self.cargo_supports();
         state.still.resize(self.bodies.len(), 0.0);
         let settle = state.settings.settle.value();
         let mut plans = Vec::new();
@@ -64,18 +64,7 @@ impl World {
             desc.frame_parent = pp.rotation.inverse() * plan.frame.rotation;
             desc.anchor_child = pc.inverse().transform_point(plan.frame.position);
             desc.frame_child = pc.rotation.inverse() * plan.frame.rotation;
-            let kept = |w: &Self, b: usize| w.tree_of(b).and_then(|t| w.trees.get(t)).map(|t| (t.still_time, t.poked));
-            let before = kept(self, plan.support).zip(kept(self, plan.body));
             if let Ok(joint) = self.join(plan.support, plan.body, &desc) {
-                // A merge moves nothing (`cargo.rs`): the merged tree keeps the support's state of rest, not a
-                // disturbance's.
-                if state.settings.pile
-                    && let Some(((sa, pa), (sb, pb))) = before
-                    && let Some(t) = self.tree_of(plan.support).and_then(|t| self.trees.get_mut(t))
-                {
-                    t.still_time = kn_math::det::min(sa, sb);
-                    t.poked = pa || pb;
-                }
                 let (body, support, mu, reach, made) = (plan.body, plan.support, plan.mu, plan.reach, self.steps);
                 state.welds.push(Weld { joint, body, support, mu, reach, made, share: 0.0, rock: 0.0 });
                 state.merges += 1;
@@ -85,7 +74,7 @@ impl World {
 
     /// Each body's support: the contact pair with the most push among those where it is a loose body on a machine's
     /// body and every point's normal stands within 30° of straight up.
-    fn cargo_supports(&self, pile: bool) -> Vec<Option<Found>> {
+    fn cargo_supports(&self) -> Vec<Option<Found>> {
         let mut found: Vec<Option<Found>> = vec![None; self.bodies.len()];
         let up = (-self.settings.gravity).normalize_or_zero();
         if up == DVec3::ZERO {
@@ -94,7 +83,7 @@ impl World {
         for (pair, entry) in self.contacts.pairs().iter().enumerate() {
             for b_side in [false, true] {
                 let (body, other) = if b_side { (entry.b, entry.a) } else { (entry.a, entry.b) };
-                if !self.loose(body) || !(self.machine(other) || (pile && self.pile_support(body, other))) {
+                if !self.loose(body) || !self.machine(other) {
                     continue;
                 }
                 let points = self.contacts.points_of(entry);
@@ -119,12 +108,6 @@ impl World {
         self.trees.get(tree).is_some_and(|t| {
             t.links.len() == 1 && t.is_free() && !t.asleep && t.links.first().is_some_and(|l| l.riders.is_empty())
         })
-    }
-
-    /// Whether `other` can carry `body` in a pile: a moving body of another awake tree.
-    fn pile_support(&self, body: usize, other: usize) -> bool {
-        let Some(Place::Link { tree, .. }) = self.bodies.get(other).map(|e| e.place) else { return false };
-        self.tree_of(body) != Some(tree) && self.trees.get(tree).is_some_and(|t| !t.asleep)
     }
 
     /// Whether `body` belongs to a machine: a tree of more than one link.

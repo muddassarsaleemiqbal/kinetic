@@ -178,11 +178,19 @@ impl Part for Collapse {
 /// Scene G at scale `k`.
 #[must_use]
 pub fn scene(k: u32, seed: u64) -> Composite {
-    let mut world = World::default();
-    // SPIKE: `KN_PILE=1` merges the pile (cargo merging in pile mode).
-    if std::env::var_os("KN_PILE").is_some() {
-        world.set_cargo(Some(kn_physics::Cargo { pile: true, ..kn_physics::Cargo::default() }));
+    // SPIKE: `KN_SWEEPS=n` caps the relaxing sweeps; `KN_HZ=120` steps at 120 Hz with two substeps, two a frame.
+    let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<usize>().ok());
+    let mut settings = kn_physics::Settings::default();
+    if let Some(n) = env("KN_SWEEPS") {
+        settings.contact_sweeps = n;
     }
+    let mut per_frame: u32 = 4;
+    if env("KN_HZ") == Some(120) {
+        settings.step = Seconds::new(1.0 / 120.0);
+        settings.substeps = 2;
+        per_frame = 2;
+    }
+    let mut world = World::new(settings);
     // The ground is within every real-world range: nothing to refuse.
     let _ = world.add_body(&BodyDesc::fixed(
         cuboid(400.0, 1.0, 400.0),
@@ -195,5 +203,5 @@ pub fn scene(k: u32, seed: u64) -> Composite {
         // A missing mast leaves the scene smaller; the bench reports its size.
         let _ = mast(&mut world, &mut rng, f64::from(n) * 16.0, &mut part);
     }
-    Composite::new(Stage::new(world), vec![Box::new(part)], 4)
+    Composite::new(Stage::new(world), vec![Box::new(part)], per_frame)
 }

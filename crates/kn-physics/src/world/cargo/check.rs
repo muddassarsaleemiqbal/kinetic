@@ -46,9 +46,6 @@ impl World {
             let carried = (push / g.max(f64::MIN_POSITIVE)).max(self.link_mass(w.body).unwrap_or(0.0));
             let holds = push > 0.0 && share <= c.blow && w.share <= c.margin && w.rock <= c.slide.value() * carried;
             if !holds {
-                let why = if push <= 0.0 { "pull" } else if share > c.blow { "blow" } else if w.share > c.margin { "margin" } else { "rock" };
-                kn_math::profile::count(&format!("diag: cargo cut {why}"), 1);
-                kn_math::profile::count("diag: cargo weld age at cut", self.steps - w.made);
                 cut.push(w.joint);
             }
             holds
