@@ -5896,3 +5896,13 @@ its average 0.28 → 0.27–0.29. Its settling is the same: kinetic energy at st
 circuits and coupled systems all pass (183, 182, 182 runs), its chain failures the open #43. Only worlds that search
 every few steps change (`Settings::detect_steps` above 1: H, and four `kn-physics` tests, which pass). **H is met.**
 
+## 60. The simulation thread as one of its pool's workers: measured, not adopted (2026-12-16)
+
+Under the harness the calling thread (the game's simulation thread, user-interactive) hands each frame to the pool and
+waits. Made the pool's first worker (`use_current_thread`, a fourth user-interactive thread), two alternated pairs
+each: the fleet 7.46 / 7.15 → 7.18 / 6.73 ms a frame (work peaks 10.16 / 10.39 → 10.04 / 9.14), B-pickups 6.12 / 6.07
+→ 5.97 / 5.96 (11.30–12.26 → 11.17–11.44), F 8.92 / 8.28 → 7.98 / 8.80 (11.88–13.24 → 10.83–12.65). Two to six per
+cent, inside the runs' spread; the thread plan (`docs/design/rendering.md` §3.5) is not changed on it. The fleet's
+and F's averages stay 7–12 % over and the pickups' landing peak about 25 %: the crane step's work (its KKT about half,
+its networks a third, §44) and the crates' landing are what is left, not the scheduling.
+
