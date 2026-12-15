@@ -293,14 +293,10 @@ fn a_slow_drain_tips_a_balanced_plank() {
     assert!(tilt(&w) > 20.0, "level ({}°) with the bucket drained to {m} kg, tipping at {tip}", tilt(&w));
 }
 
-/// The round 21 review, finding 1 (friction). A 20 kg, 3 m plank leans as a ladder at `cot θ = 0.9` against a
-/// frictionless wall, its foot on concrete (μ = 0.6); a 3 kg bucket sits on a 1 kg shelf welded near its top, all
-/// asleep. Filling the bucket at 0.99 % a second moves the friction its foot needs: with the wall frictionless the
-/// statics are determinate, `N_w y_w = Σ m g (x − x_foot)` and `F = N_w` against `μ Σ m g` (Hibbeler, *Statics*,
-/// section 8.2, the ladder). The check read the foot's friction ratio from sleep (0.83 here) under any load. The
-/// ladder must never be asleep once its foot needs its whole cone, run to 1.02 of it.
-#[test]
-fn a_slow_pour_wakes_a_ladder_whose_foot_nears_its_friction() {
+/// A 20 kg, 3 m plank leaning as a ladder at `cot θ = 0.9` against a frictionless wall, its foot on concrete
+/// (μ = 0.6), a 3 kg, 0.15 m bucket on a 1 kg shelf welded near its top (so a composite, solved by the general solver).
+/// Returns the world, the ladder, the shelf and the bucket, and the ladder's foot and top.
+fn ladder() -> (World, [BodyId; 3], DVec3, DVec3) {
     let mut w = World::default();
     ground(&mut w);
     let theta = (1.0_f64 / 0.9).atan();
@@ -322,9 +318,20 @@ fn a_slow_pour_wakes_a_ladder_whose_foot_nears_its_friction() {
     let shelf = body(&mut w, shelf_size, 1.0, Pose::at(peg + DVec3::new(-0.12, -0.01, 0.0)));
     let d = super::joint_here(&w, JointKind::Fixed, ladder, shelf, peg, DVec3::X);
     w.add_joint(ladder, shelf, &d).unwrap();
+    let bucket = body(&mut w, DVec3::splat(0.15), 3.0, Pose::at(peg + DVec3::new(-0.12, 0.075, 0.0)));
+    (w, [ladder, shelf, bucket], foot, top)
+}
+
+/// The round 21 review, finding 1 (friction). The ladder of [`ladder`], all asleep. Filling the bucket at 0.99 % a
+/// second moves the friction its foot needs: with the wall frictionless the statics are determinate,
+/// `N_w y_w = Σ m g (x − x_foot)` and `F = N_w` against `μ Σ m g` (Hibbeler, *Statics*, section 8.2, the ladder). The
+/// check read the foot's friction ratio from sleep (0.83 here) under any load. The ladder must never be asleep once its
+/// foot needs its whole cone, run to 1.02 of it.
+#[test]
+fn a_slow_pour_wakes_a_ladder_whose_foot_nears_its_friction() {
+    let (mut w, [ladder, shelf, bucket], foot, top) = ladder();
     let size = DVec3::splat(0.15);
     let mut m = 3.0;
-    let bucket = body(&mut w, size, m, Pose::at(peg + DVec3::new(-0.12, 0.075, 0.0)));
     for _ in 0..240 * 3 {
         w.step();
     }
@@ -337,4 +344,26 @@ fn a_slow_pour_wakes_a_ladder_whose_foot_nears_its_friction() {
         m = pour_step(&mut w, bucket, m, size, 0.0099);
         assert!(!w.is_asleep(ladder) || need(m) < 1.0, "asleep with the foot needing {} of its cone ({m} kg)", need(m));
     }
+}
+
+/// The ladder of [`ladder`] held awake (its bucket's mass set every step, unchanged), its foot needing 0.83 of its
+/// friction cone: it must hold, as the statics say (Hibbeler, *Statics*, section 8.2). It slid steadily once awake,
+/// 0.45 mm/s along x and 0.40 down (#96). Over 4 s after it has settled, its centre moves under 10 µm (measured
+/// 2.3e-11 m). Poured or drained at 0.4 % a second it moves 0.1 µm/s one way or the other: the contacts' own give
+/// under the changing load, which follows the load back.
+#[test]
+fn a_ladder_its_foot_friction_holds_does_not_creep() {
+    let (mut w, [ladder, _, bucket], _, _) = ladder();
+    let size = DVec3::splat(0.15);
+    for _ in 0..240 * 2 {
+        pour_step(&mut w, bucket, 3.0, size, 0.0);
+    }
+    let start = w.pose(ladder).unwrap().position;
+    for _ in 0..240 * 4 {
+        pour_step(&mut w, bucket, 3.0, size, 0.0);
+        assert!(!w.is_asleep(ladder), "the ladder fell asleep");
+    }
+    let moved = (w.pose(ladder).unwrap().position - start).length();
+    assert!(moved < 1e-5, "the ladder's centre moved {moved} m in 4 s");
+    assert_eq!(w.faults(), 0);
 }
