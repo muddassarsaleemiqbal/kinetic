@@ -1,5 +1,6 @@
 //! Builds one scene and steps it, printing its size, its step times and whether its state stays finite.
-//! `cargo run --release -p kn-stress --example probe -- <scene> [scale] [steps]`.
+//! `cargo run --release -p kn-stress --example probe -- <scene> [scale] [steps]`; `SLOW=ms` also prints every step
+//! slower than that (20 ms by default).
 
 use std::time::Instant;
 
@@ -49,7 +50,7 @@ fn main() {
         }
         if n % 60 == 0
             || n + 1 == steps
-            || s.total() > 20.0
+            || s.total() > std::env::var("SLOW").ok().and_then(|v| v.parse().ok()).unwrap_or(20.0)
             || (n < 30 && std::env::var_os("TOP").is_some())
             || (std::env::var_os("TOP").is_some() && n % 10 == 0 && n < 61)
             || (std::env::var_os("TOPAT").is_some() && n % 240 == 0)
