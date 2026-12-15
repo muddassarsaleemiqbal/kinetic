@@ -7,17 +7,19 @@ use kn_math::{DMat3, DVec3, det};
 use parry3d_f64::math::Pose as PPose;
 use parry3d_f64::query::{ContactManifold, DefaultQueryDispatcher, PersistentQueryDispatcher};
 
-use crate::body::Body;
+use crate::body::{Body, InvInertia};
 use crate::model::Settings;
 use crate::rows::Surface;
 
+mod box_box;
 mod colour;
+mod face;
 mod kept;
-mod pgs;
 mod reduce;
 
-/// Velocity PGS sweeps per step for dynamic pair contacts and loose bodies.
-const PGS_ITERS: usize = 12;
+/// Velocity PGS sweeps per 240 Hz step for dynamic pair contacts and loose bodies (symmetric forward/reverse face
+/// sweeps: 8 sweeps per 240 Hz step = 32 sweeps per 60 Hz frame).
+const PGS_ITERS: usize = 8;
 /// Position Baumgarte factor (fraction of penetration removed per step) and slop, m.
 const BAUMGARTE: f64 = 0.25;
 const SLOP: f64 = 5e-4;
@@ -69,24 +71,20 @@ pub(crate) struct PairState {
     old_contacts: Vec<PairContact>,
     /// Last tick's net reaction impulses `(force, torque)` to feed into KKT articulated bodies.
     pub kkt_impulses: Vec<(DVec3, DVec3)>,
-    kkt_nonzero: bool,
+    /// Indices into `kkt_impulses` currently holding non-zero reactions (avoids scanning/zeroing all bodies).
+    kkt_touched: Vec<usize>,
     /// Reusable broad-phase AABB scratch buffers (`boxes` for group-0 or all, `grp_boxes` when `single_group`).
     boxes: Vec<(usize, DVec3, DVec3)>,
     grp_boxes: Vec<(usize, DVec3, DVec3)>,
+    /// Per-step cached world rotation matrices `DMat3::from_quat(b.q)`, shared by broad and narrow phase.
+    rot_cache: Vec<DMat3>,
     /// Reusable candidate pair scratch buffer.
     pairs_buf: Vec<(usize, usize)>,
-    /// Reusable inverse-mass scratch buffer for PGS.
-    inv_m: Vec<(f64, DMat3)>,
-    /// Reusable per-contact constants for PGS, one a contact (`Prep`).
-    prep: Vec<pgs::Prep>,
-    /// The contacts' impulses while the sweeps run, side by side in the sweeps' order (`colour.rs`) as `prep` is,
-    /// with that order and its scratch.
-    sweep_imp: Vec<[f64; 3]>,
-    order: Vec<usize>,
-    colours: Vec<usize>,
-    masks: Vec<u64>,
-    /// Reusable sweep velocities: the bodies' and a zero slot for static surfaces.
-    sweep_vel: Vec<(DVec3, DVec3)>,
+    /// Generation-stamped inverse-mass scratch buffer `(gen, inv_mass, inv_inertia)` so untouched slots need no zeroing.
+    inv_m: Vec<(u32, f64, InvInertia)>,
+    inv_m_gen: u32,
+    /// Reusable compact face-based PGS scratch buffers.
+    face_sweeps: face::FaceSweeps,
     /// Reusable narrow-phase manifold scratch buffer.
     manifolds: Vec<ContactManifold<(), ()>>,
     /// One patch's points within the margin (on each body and their distance), and their positions and depths, from
@@ -117,13 +115,14 @@ fn carrier_of(bodies: &[Body], idx: usize) -> usize {
     bodies.get(idx).and_then(|b| b.merged_into).unwrap_or(idx)
 }
 
-/// O(1) tight world-space AABB `(min, max)` of body `b` expanded by `grow` from its precomputed local AABB.
-fn body_aabb(b: &Body, grow: f64) -> Option<(DVec3, DVec3)> {
+/// O(1) tight world-space AABB `(min, max)` of body `b` expanded by `grow` from its precomputed local AABB and
+/// cached world rotation matrix `r`.
+#[inline]
+fn body_aabb(b: &Body, r: &DMat3, grow: f64) -> Option<(DVec3, DVec3)> {
     if b.pieces.is_empty() {
         return None;
     }
-    let r = DMat3::from_quat(b.q);
-    let c = b.x + r * b.local_center;
+    let c = if b.local_center == DVec3::ZERO { b.x } else { b.x + *r * b.local_center };
     let h = b.local_half;
     let ext = DVec3::new(
         r.x_axis.x.abs() * h.x + r.y_axis.x.abs() * h.y + r.z_axis.x.abs() * h.z + grow,
@@ -184,17 +183,14 @@ impl PairState {
             contacts: Vec::new(),
             old_contacts: Vec::new(),
             kkt_impulses: vec![(DVec3::ZERO, DVec3::ZERO); bodies.len()],
-            kkt_nonzero: false,
+            kkt_touched: Vec::new(),
             boxes: Vec::new(),
             grp_boxes: Vec::new(),
+            rot_cache: vec![DMat3::IDENTITY; bodies.len()],
             pairs_buf: Vec::new(),
-            inv_m: Vec::new(),
-            prep: Vec::new(),
-            sweep_imp: Vec::new(),
-            order: Vec::new(),
-            colours: Vec::new(),
-            masks: Vec::new(),
-            sweep_vel: Vec::new(),
+            inv_m: vec![(0, 0.0, InvInertia::Zero); bodies.len()],
+            inv_m_gen: 0,
+            face_sweeps: face::FaceSweeps::default(),
             manifolds: Vec::new(),
             patch: Vec::new(),
             spots: Vec::new(),
@@ -207,6 +203,8 @@ impl PairState {
     pub(crate) fn add_body(&mut self, existing: &[Body], new_body: &Body) {
         self.colliders.push(new_body.pieces.iter().map(|p| collider(&p.shape)).collect());
         self.kkt_impulses.push((DVec3::ZERO, DVec3::ZERO));
+        self.inv_m.push((0, 0.0, InvInertia::Zero));
+        self.rot_cache.push(DMat3::IDENTITY);
         if new_body.fixed || new_body.pieces.is_empty() {
             return;
         }
@@ -233,34 +231,51 @@ impl PairState {
         let margin = s.margin;
         let mut has_unmerged_loose = false;
         for (bi, b) in bodies.iter().enumerate() {
-            if b.fixed || b.merged_into.is_some() || group_of.get(bi).copied().flatten().is_some() {
-                continue;
+            if !b.fixed && b.merged_into.is_none() && group_of.get(bi).copied().flatten().is_none() {
+                has_unmerged_loose = true;
+                break;
             }
-            has_unmerged_loose = true;
-            if !b.asleep {
+        }
+        if self.active {
+            // Fast path: if every loose body is merged, only check whether two distinct articulated bodies can collide.
+            kn_math::profile::phase("pairs.broad", || {
+                self.fill_broad_pairs(bodies, group_of, has_unmerged_loose, margin)
+            });
+            if !self.pairs_buf.is_empty() {
+                kn_math::profile::phase("pairs.narrow", || {
+                    let mut manifolds = core::mem::take(&mut self.manifolds);
+                    let mut cursors = (0_usize, 0_usize);
+                    for idx in 0..self.pairs_buf.len() {
+                        let Some(&(a, b)) = self.pairs_buf.get(idx) else { continue };
+                        self.collide_pair(a, b, bodies, margin, &mut manifolds, &mut cursors);
+                    }
+                    self.manifolds = manifolds;
+                });
+            }
+        }
+        if has_unmerged_loose && !surfaces.is_empty() {
+            let max_top = surfaces.iter().map(|s| s.top).fold(f64::NEG_INFINITY, f64::max);
+            for (bi, b) in bodies.iter().enumerate() {
+                if b.fixed || b.asleep || b.merged_into.is_some() || group_of.get(bi).copied().flatten().is_some() {
+                    continue;
+                }
+                let max_closing = ((-b.v.y + b.w.length() * b.bound_radius) * h).max(0.0);
+                if b.x.y - b.bound_radius > max_top + margin + max_closing {
+                    continue;
+                }
                 collect_loose_ground(bi, b, surfaces, margin, h, &self.old_contacts, &mut self.contacts);
             }
         }
-        if !self.active {
-            return;
-        }
-        // Fast path: if every loose body is merged, only check whether two distinct articulated bodies can collide.
-        self.fill_broad_pairs(bodies, group_of, has_unmerged_loose, margin);
-        if self.pairs_buf.is_empty() {
-            return;
-        }
-        let mut manifolds = core::mem::take(&mut self.manifolds);
-        for idx in 0..self.pairs_buf.len() {
-            let Some(&(a, b)) = self.pairs_buf.get(idx) else { continue };
-            self.collide_pair(a, b, bodies, margin, &mut manifolds);
-        }
-        self.manifolds = manifolds;
     }
 
     fn fill_broad_pairs(&mut self, bodies: &[Body], group_of: &[Option<usize>], has_unmerged_loose: bool, margin: f64) {
         self.boxes.clear();
         self.grp_boxes.clear();
         self.pairs_buf.clear();
+        if self.rot_cache.len() < bodies.len() {
+            self.rot_cache.resize(bodies.len(), DMat3::IDENTITY);
+        }
+        let grow = 0.5 * (margin + kept::KEEP_SLACK) + 1e-9;
         for (i, b) in bodies.iter().enumerate() {
             if b.fixed || b.pieces.is_empty() {
                 continue;
@@ -268,10 +283,14 @@ impl PairState {
             if !has_unmerged_loose && b.merged_into.is_some() {
                 continue;
             }
-            // The pairs are tested where the bodies stand now, and a test keeps only points within `margin`
-            // (`collide_pair`); two boxes each grown by `margin` that do not overlap are more than twice that apart,
-            // so growing them by a step's travel as well only adds tests that cannot find a point.
-            if let Some((lo, hi)) = body_aabb(b, margin) {
+            // A pair's shapes are collided out to `reach = margin + KEEP_SLACK`: growing each body's AABB by half of
+            // `reach` guarantees every pair within `reach` overlaps while rejecting bodies farther apart (such as
+            // side-by-side crates 3 cm apart when `reach` is 2.2 cm).
+            let r = DMat3::from_quat(b.q);
+            if let Some(slot) = self.rot_cache.get_mut(i) {
+                *slot = r;
+            }
+            if let Some((lo, hi)) = body_aabb(b, &r, grow) {
                 if self.single_group && b.group != 0 {
                     self.grp_boxes.push((i, lo, hi));
                 } else {
@@ -279,7 +298,7 @@ impl PairState {
                 }
             }
         }
-        self.boxes.sort_by(|x, y| x.1.x.total_cmp(&y.1.x).then_with(|| x.0.cmp(&y.0)));
+        self.boxes.sort_unstable_by(|x, y| x.1.x.total_cmp(&y.1.x).then_with(|| x.0.cmp(&y.0)));
         for idx in 0..self.boxes.len() {
             let Some(&(ia, lo_a, hi_a)) = self.boxes.get(idx) else { continue };
             for &(ib, lo_b, hi_b) in self.boxes.iter().skip(idx + 1) {
@@ -296,7 +315,7 @@ impl PairState {
             }
         }
         if self.single_group && !self.boxes.is_empty() && !self.grp_boxes.is_empty() {
-            self.grp_boxes.sort_by(|x, y| x.1.x.total_cmp(&y.1.x).then_with(|| x.0.cmp(&y.0)));
+            self.grp_boxes.sort_unstable_by(|x, y| x.1.x.total_cmp(&y.1.x).then_with(|| x.0.cmp(&y.0)));
             let mut g_start = 0_usize;
             for &(ia, lo_a, hi_a) in &self.boxes {
                 while g_start < self.grp_boxes.len() && self.grp_boxes.get(g_start).is_some_and(|g| g.2.x < lo_a.x) {
@@ -350,6 +369,7 @@ impl PairState {
         bodies: &[Body],
         margin: f64,
         manifolds: &mut Vec<ContactManifold<(), ()>>,
+        (old_cursor, kept_cursor): &mut (usize, usize),
     ) {
         let (Some(ba), Some(bb)) = (bodies.get(a), bodies.get(b)) else { return };
         let reach = margin + kept::KEEP_SLACK;
@@ -359,42 +379,85 @@ impl PairState {
             return;
         }
         let at = kept::relative(ba, bb);
-        if !self.old_kept.carry((a, b), at, bb.bound_radius, &mut self.kept) {
+        if !self.old_kept.carry_sorted(kept_cursor, (a, b), at, bb.bound_radius, &mut self.kept) {
             self.kept.begin(a, b, at);
             self.collide_shapes((a, ba), (b, bb), reach, manifolds);
             self.kept.end();
         }
-        // The pair's patches placed where the bodies stand, each one's points within the margin kept by `reduce`.
-        let Self { kept, patch, spots, contacts, old_contacts, .. } = self;
+        // Advance monotonic cursor in sorted `old_contacts` once per pair instead of binary-searching per point.
+        let Self { kept, patch, spots, contacts, old_contacts, rot_cache, .. } = self;
+        let old_pair = seek_pair(old_contacts, old_cursor, a, b);
+        let ra = rot_cache.get(a).copied().unwrap_or_else(|| DMat3::from_quat(ba.q));
+        let rb = rot_cache.get(b).copied().unwrap_or_else(|| DMat3::from_quat(bb.q));
         for (p, points) in kept.last() {
-            let normal = (ba.q * p.n).normalize_or_zero();
+            let normal = (ra * p.n).normalize_or_zero();
             if normal.length_squared() < 0.5 {
                 continue;
             }
             let (t1, t2) = tangents(normal);
-            patch.clear();
-            patch.extend(points.iter().filter_map(|&(la, lb)| {
-                let (point_a, point_b) = (ba.x + ba.q * la, bb.x + bb.q * lb);
-                let dist = (point_b - point_a).dot(normal);
-                (dist <= margin).then_some((point_a, point_b, dist))
-            }));
-            spots.clear();
-            spots.extend(patch.iter().map(|&(at, _, d)| (at, d)));
-            for i in reduce::keep(spots, normal).into_iter().flatten() {
-                let Some(&(point_a, point_b, dist)) = patch.get(i) else { continue };
-                let impulse = warm_lookup(old_contacts, a, b, point_b, normal, t1, t2);
-                contacts.push(PairContact {
-                    body_a: a,
-                    body_b: b,
-                    point_a,
-                    point_b,
-                    normal,
-                    t1,
-                    t2,
-                    dist,
-                    friction: p.friction,
-                    impulse,
-                });
+            if points.len() <= 4 {
+                for (pt_idx, &(la, lb)) in points.iter().enumerate() {
+                    let (point_a, point_b) = (ba.x + ra * la, bb.x + rb * lb);
+                    let dist = (point_b - point_a).dot(normal);
+                    if dist <= margin {
+                        let impulse = warm_match_hint(old_pair, pt_idx, point_b, normal, t1, t2);
+                        contacts.push(PairContact {
+                            body_a: a,
+                            body_b: b,
+                            point_a,
+                            point_b,
+                            normal,
+                            t1,
+                            t2,
+                            dist,
+                            friction: p.friction,
+                            impulse,
+                        });
+                    }
+                }
+            } else {
+                patch.clear();
+                patch.extend(points.iter().filter_map(|&(la, lb)| {
+                    let (point_a, point_b) = (ba.x + ra * la, bb.x + rb * lb);
+                    let dist = (point_b - point_a).dot(normal);
+                    (dist <= margin).then_some((point_a, point_b, dist))
+                }));
+                if patch.len() <= 4 {
+                    for (pt_idx, &(point_a, point_b, dist)) in patch.iter().enumerate() {
+                        let impulse = warm_match_hint(old_pair, pt_idx, point_b, normal, t1, t2);
+                        contacts.push(PairContact {
+                            body_a: a,
+                            body_b: b,
+                            point_a,
+                            point_b,
+                            normal,
+                            t1,
+                            t2,
+                            dist,
+                            friction: p.friction,
+                            impulse,
+                        });
+                    }
+                } else {
+                    spots.clear();
+                    spots.extend(patch.iter().map(|&(at, _, d)| (at, d)));
+                    for (pt_idx, i) in reduce::keep(spots, normal).into_iter().flatten().enumerate() {
+                        let Some(&(point_a, point_b, dist)) = patch.get(i) else { continue };
+                        let impulse = warm_match_hint(old_pair, pt_idx, point_b, normal, t1, t2);
+                        contacts.push(PairContact {
+                            body_a: a,
+                            body_b: b,
+                            point_a,
+                            point_b,
+                            normal,
+                            t1,
+                            t2,
+                            dist,
+                            friction: p.friction,
+                            impulse,
+                        });
+                    }
+                }
             }
         }
     }
@@ -417,7 +480,7 @@ impl PairState {
             if (pos_a - bb.x).length_squared() > pa_body_lim * pa_body_lim {
                 continue;
             }
-            let pose_a = PPose::from_parts(pos_a, ba.q * pa.rot);
+            let inv_rot_a = (ba.q * pa.rot).conjugate();
             for (pj, pb) in bb.pieces.iter().enumerate() {
                 let Some(sb) = cb.get(pj) else { continue };
                 if pa.group != 0 && pa.group == pb.group {
@@ -428,13 +491,28 @@ impl PairState {
                 if (pos_a - pos_b).length_squared() > pair_lim * pair_lim {
                     continue;
                 }
-                let pose_b = PPose::from_parts(pos_b, bb.q * pb.rot);
-                let pos12 = pose_a.inv_mul(&pose_b);
+                let rel_p = inv_rot_a * (pos_b - pos_a);
+                let rel_q = inv_rot_a * (bb.q * pb.rot);
+                let mu = det::sqrt(pa.friction * pb.friction);
+                if let (Shape::Box { half_extents: ha }, Shape::Box { half_extents: hb }) = (pa.shape, pb.shape) {
+                    let rel_r = DMat3::from_quat(rel_q);
+                    let mut box_pts = [(DVec3::ZERO, DVec3::ZERO); box_box::MAX_VERTS];
+                    match box_box::collide_cuboids(ha, hb, rel_p, &rel_r, reach, &mut box_pts) {
+                        box_box::BoxHit::Separated => continue,
+                        box_box::BoxHit::Manifold { normal_a, count } => {
+                            let pts =
+                                box_pts.iter().take(count).map(|&(la, lb)| (pa.at + pa.rot * la, pb.at + pb.rot * lb));
+                            self.kept.patch(pa.rot * normal_a, mu, pts);
+                            continue;
+                        }
+                        box_box::BoxHit::Fallback => {}
+                    }
+                }
+                let pos12 = PPose::from_parts(rel_p, rel_q);
                 manifolds.clear();
                 if disp.contact_manifolds(&pos12, sa.as_ref(), sb.as_ref(), reach, manifolds, &mut None).is_err() {
                     continue;
                 }
-                let mu = det::sqrt(pa.friction * pb.friction);
                 for m in manifolds.iter() {
                     // The piece's frame in its body's: the points and the normal into each body's axes.
                     let points = m
@@ -448,17 +526,21 @@ impl PairState {
         }
     }
 
+    /// Clears previously written entries of `kkt_impulses` without scanning untouched bodies.
+    fn clear_kkt_impulses(&mut self) {
+        for idx in self.kkt_touched.drain(..) {
+            if let Some(slot) = self.kkt_impulses.get_mut(idx) {
+                *slot = (DVec3::ZERO, DVec3::ZERO);
+            }
+        }
+    }
+
     /// Populates `kkt_impulses` from the current warm-started contacts so KKT assembly matches `solve()` exactly.
     pub(crate) fn sync_kkt_warm(&mut self, bodies: &[Body], group_of: &[Option<usize>]) {
+        self.clear_kkt_impulses();
         if self.contacts.is_empty() {
-            if self.kkt_nonzero {
-                self.kkt_impulses.fill((DVec3::ZERO, DVec3::ZERO));
-                self.kkt_nonzero = false;
-            }
             return;
         }
-        self.kkt_impulses.fill((DVec3::ZERO, DVec3::ZERO));
-        let mut any = false;
         for c in &self.contacts {
             let imp = c.normal * c.impulse[0] + c.t1 * c.impulse[1] + c.t2 * c.impulse[2];
             if imp == DVec3::ZERO {
@@ -469,21 +551,24 @@ impl PairState {
                 if group_of.get(ea).copied().flatten().is_some()
                     && let (Some(b), Some(slot)) = (bodies.get(ea), self.kkt_impulses.get_mut(ea))
                 {
+                    if *slot == (DVec3::ZERO, DVec3::ZERO) {
+                        self.kkt_touched.push(ea);
+                    }
                     slot.0 -= imp;
                     slot.1 -= (c.point_a - b.x).cross(imp);
-                    any = true;
                 }
             }
             let eb = carrier_of(bodies, c.body_b);
             if group_of.get(eb).copied().flatten().is_some()
                 && let (Some(b), Some(slot)) = (bodies.get(eb), self.kkt_impulses.get_mut(eb))
             {
+                if *slot == (DVec3::ZERO, DVec3::ZERO) {
+                    self.kkt_touched.push(eb);
+                }
                 slot.0 += imp;
                 slot.1 += (c.point_b - b.x).cross(imp);
-                any = true;
             }
         }
-        self.kkt_nonzero = any;
     }
 
     /// Solves all loose-body and dynamic pair contacts by warm-started PGS, updating `vel` in place and recording net
@@ -495,79 +580,60 @@ impl PairState {
         vel: &mut [(DVec3, DVec3)],
         h: f64,
     ) {
-        self.kkt_impulses.fill((DVec3::ZERO, DVec3::ZERO));
+        self.clear_kkt_impulses();
         if self.contacts.is_empty() {
             return;
         }
         wake_touching(&self.contacts, bodies);
-        self.inv_m.clear();
-        self.inv_m.extend(bodies.iter().map(|b| {
-            if b.fixed || b.asleep || b.merged_into.is_some() {
-                (0.0, DMat3::ZERO)
-            } else {
-                let m = b.total_mass();
-                (if m > 0.0 { 1.0 / m } else { 0.0 }, b.world_inv_inertia())
-            }
-        }));
-        let inv_m = &self.inv_m;
-        // Warm-start loose bodies (KKT bodies already received theirs during assembly).
+        if self.inv_m.len() < bodies.len() {
+            self.inv_m.resize(bodies.len(), (0, 0.0, InvInertia::Zero));
+        }
+        self.inv_m_gen = self.inv_m_gen.wrapping_add(1);
+        if self.inv_m_gen == 0 {
+            self.inv_m.fill((0, 0.0, InvInertia::Zero));
+            self.inv_m_gen = 1;
+        }
+        let gen_id = self.inv_m_gen;
         for c in &self.contacts {
-            let imp = c.normal * c.impulse[0] + c.t1 * c.impulse[1] + c.t2 * c.impulse[2];
-            if c.body_a != usize::MAX {
-                let ea = carrier_of(bodies, c.body_a);
-                if group_of.get(ea).copied().flatten().is_none() {
-                    apply_impulse(ea, -imp, c.point_a, bodies, inv_m, vel);
+            for raw in [c.body_a, c.body_b] {
+                if raw == usize::MAX {
+                    continue;
                 }
-            }
-            let eb = carrier_of(bodies, c.body_b);
-            if group_of.get(eb).copied().flatten().is_none() {
-                apply_impulse(eb, imp, c.point_b, bodies, inv_m, vel);
+                let ei = carrier_of(bodies, raw);
+                if let (Some(slot), Some(b)) = (self.inv_m.get_mut(ei), bodies.get(ei))
+                    && slot.0 != gen_id
+                {
+                    if !b.fixed && !b.asleep && b.merged_into.is_none() {
+                        let m = b.total_mass();
+                        *slot = if m > 0.0 {
+                            (gen_id, 1.0 / m, b.world_inv_inertia())
+                        } else {
+                            (gen_id, 0.0, InvInertia::Zero)
+                        };
+                    } else {
+                        *slot = (gen_id, 0.0, InvInertia::Zero);
+                    }
+                }
             }
         }
         let inv_h = 1.0 / h.max(1e-9);
         // What a contact's sweep reads that no sweep changes (its carriers, rows, effective masses and bias) is found
-        // once a step (`pgs.rs`); the sweeps run on a copy of the velocities with a zero slot for static surfaces.
-        let fixed_slot = vel.len();
-        self.sweep_vel.clear();
-        self.sweep_vel.extend_from_slice(vel);
-        self.sweep_vel.push((DVec3::ZERO, DVec3::ZERO));
-        colour::order(
-            self.contacts.iter().map(|c| pgs::slots(c, bodies, fixed_slot)),
-            fixed_slot,
-            &mut self.masks,
-            &mut self.colours,
-            &mut self.order,
-        );
-        self.prep.clear();
-        self.prep.extend(
-            self.order
-                .iter()
-                .filter_map(|&i| self.contacts.get(i))
-                .map(|c| pgs::prep(c, bodies, inv_m, inv_h, fixed_slot)),
-        );
-        self.sweep_imp.clear();
-        self.sweep_imp.extend(self.order.iter().filter_map(|&i| self.contacts.get(i).map(|c| c.impulse)));
-        for _ in 0..PGS_ITERS {
-            for (p, imp) in self.prep.iter().zip(self.sweep_imp.iter_mut()) {
-                pgs::solve_one(p, imp, &mut self.sweep_vel);
-            }
-        }
-        for (&i, imp) in self.order.iter().zip(&self.sweep_imp) {
-            if let Some(c) = self.contacts.get_mut(i) {
-                c.impulse = *imp;
-            }
-        }
-        if let Some(swept) = self.sweep_vel.get(..fixed_slot) {
-            vel.copy_from_slice(swept);
-        }
+        // once a step (`face.rs`), which also applies loose-body warm starts directly to `vel`.
+        self.face_sweeps.run(&mut self.contacts, bodies, group_of, &self.inv_m, gen_id, inv_h, vel, PGS_ITERS);
         // Record net pair-contact impulses on articulated KKT bodies for bidirectional coupling.
         for c in &self.contacts {
             let imp = c.normal * c.impulse[0] + c.t1 * c.impulse[1] + c.t2 * c.impulse[2];
+            if imp == DVec3::ZERO {
+                continue;
+            }
             if c.body_a != usize::MAX {
                 let ea = carrier_of(bodies, c.body_a);
                 if group_of.get(ea).copied().flatten().is_some()
                     && let (Some(b), Some(slot)) = (bodies.get(ea), self.kkt_impulses.get_mut(ea))
                 {
+                    if *slot == (DVec3::ZERO, DVec3::ZERO) {
+                        self.kkt_touched.push(ea);
+                    }
                     slot.0 -= imp;
                     slot.1 -= (c.point_a - b.x).cross(imp);
                 }
@@ -576,6 +642,9 @@ impl PairState {
             if group_of.get(eb).copied().flatten().is_some()
                 && let (Some(b), Some(slot)) = (bodies.get(eb), self.kkt_impulses.get_mut(eb))
             {
+                if *slot == (DVec3::ZERO, DVec3::ZERO) {
+                    self.kkt_touched.push(eb);
+                }
                 slot.0 += imp;
                 slot.1 += (c.point_b - b.x).cross(imp);
             }
@@ -631,30 +700,43 @@ fn wake_touching(contacts: &[PairContact], bodies: &mut [Body]) {
     }
 }
 
-fn apply_impulse(
-    idx: usize,
-    imp: DVec3,
-    point: DVec3,
-    bodies: &[Body],
-    inv_m: &[(f64, DMat3)],
-    vel: &mut [(DVec3, DVec3)],
-) {
-    let (Some(&(m, ii)), Some(b), Some(v)) = (inv_m.get(idx), bodies.get(idx), vel.get_mut(idx)) else { return };
-    if m == 0.0 {
-        return;
+fn seek_pair<'a>(old: &'a [PairContact], cursor: &mut usize, a: usize, b: usize) -> &'a [PairContact] {
+    while let Some(c) = old.get(*cursor) {
+        if (c.body_a, c.body_b) >= (a, b) {
+            break;
+        }
+        *cursor += 1;
     }
-    v.0 += imp * m;
-    v.1 += ii * (point - b.x).cross(imp);
-}
-
-fn warm_lookup(old: &[PairContact], a: usize, b: usize, point_b: DVec3, n: DVec3, t1: DVec3, t2: DVec3) -> [f64; 3] {
-    let start = old.partition_point(|c| (c.body_a, c.body_b) < (a, b));
-    let mut best = None;
-    let mut best_d2 = WARM_MATCH * WARM_MATCH;
-    for c in old.iter().skip(start) {
+    let start = *cursor;
+    let mut end = start;
+    while let Some(c) = old.get(end) {
         if c.body_a != a || c.body_b != b {
             break;
         }
+        end += 1;
+    }
+    *cursor = end;
+    old.get(start..end).unwrap_or(&[])
+}
+
+#[inline]
+fn warm_match_hint(old_pair: &[PairContact], hint: usize, point_b: DVec3, n: DVec3, t1: DVec3, t2: DVec3) -> [f64; 3] {
+    if let Some(prev) = old_pair.get(hint)
+        && (prev.point_b - point_b).length_squared() < 4e-6
+    {
+        if prev.normal == n && prev.t1 == t1 {
+            return [prev.impulse[0].max(0.0), prev.impulse[1], prev.impulse[2]];
+        }
+        let imp = prev.normal * prev.impulse[0] + prev.t1 * prev.impulse[1] + prev.t2 * prev.impulse[2];
+        return [imp.dot(n).max(0.0), imp.dot(t1), imp.dot(t2)];
+    }
+    warm_match(old_pair, point_b, n, t1, t2)
+}
+
+fn warm_match(old_pair: &[PairContact], point_b: DVec3, n: DVec3, t1: DVec3, t2: DVec3) -> [f64; 3] {
+    let mut best = None;
+    let mut best_d2 = WARM_MATCH * WARM_MATCH;
+    for c in old_pair {
         let d2 = (c.point_b - point_b).length_squared();
         if d2 < best_d2 {
             best_d2 = d2;
@@ -664,6 +746,18 @@ fn warm_lookup(old: &[PairContact], a: usize, b: usize, point_b: DVec3, n: DVec3
     let Some(prev) = best else { return [0.0; 3] };
     let imp = prev.normal * prev.impulse[0] + prev.t1 * prev.impulse[1] + prev.t2 * prev.impulse[2];
     [imp.dot(n).max(0.0), imp.dot(t1), imp.dot(t2)]
+}
+
+fn warm_lookup(old: &[PairContact], a: usize, b: usize, point_b: DVec3, n: DVec3, t1: DVec3, t2: DVec3) -> [f64; 3] {
+    let start = old.partition_point(|c| (c.body_a, c.body_b) < (a, b));
+    let mut end = start;
+    while let Some(c) = old.get(end) {
+        if c.body_a != a || c.body_b != b {
+            break;
+        }
+        end += 1;
+    }
+    warm_match(old.get(start..end).unwrap_or(&[]), point_b, n, t1, t2)
 }
 
 /// Static upward-surface contacts for a loose body `bi`.
@@ -680,8 +774,8 @@ fn collect_loose_ground(
     for p in &b.pieces {
         let at = b.x + b.q * p.at;
         let rot = b.q * p.rot;
-        let pts = piece_ground_points(p.shape, at, rot);
-        for pt in pts {
+        let (pts, count) = piece_ground_points(p.shape, at, rot);
+        for &pt in pts.iter().take(count) {
             let closing = (-b.point_velocity(pt).y * h).max(0.0);
             for s in surfaces {
                 if pt.x < s.min[0] || pt.x > s.max[0] || pt.z < s.min[1] || pt.z > s.max[1] {
@@ -710,39 +804,51 @@ fn collect_loose_ground(
     }
 }
 
-fn piece_ground_points(shape: Shape, at: DVec3, rot: kn_math::DQuat) -> Vec<DVec3> {
+fn piece_ground_points(shape: Shape, at: DVec3, rot: kn_math::DQuat) -> ([DVec3; 8], usize) {
+    let mut pts = [DVec3::ZERO; 8];
     match shape {
-        Shape::Box { half_extents: e } => (0..8_usize)
-            .map(|i| {
+        Shape::Box { half_extents: e } => {
+            for (i, slot) in pts.iter_mut().enumerate() {
                 let s = |bit: usize| if i & bit == 0 { -1.0 } else { 1.0 };
-                at + rot * DVec3::new(s(1) * e.x, s(2) * e.y, s(4) * e.z)
-            })
-            .collect(),
-        Shape::Sphere { radius } => vec![at - DVec3::Y * radius.value()],
+                *slot = at + rot * DVec3::new(s(1) * e.x, s(2) * e.y, s(4) * e.z);
+            }
+            (pts, 8)
+        }
+        Shape::Sphere { radius } => {
+            let [p0, ..] = &mut pts;
+            *p0 = at - DVec3::Y * radius.value();
+            (pts, 1)
+        }
         Shape::Capsule { half_length, radius } => {
             let ax = rot * DVec3::X;
-            vec![
-                at - ax * half_length.value() - DVec3::Y * radius.value(),
-                at + ax * half_length.value() - DVec3::Y * radius.value(),
-            ]
+            let [p0, p1, ..] = &mut pts;
+            *p0 = at - ax * half_length.value() - DVec3::Y * radius.value();
+            *p1 = at + ax * half_length.value() - DVec3::Y * radius.value();
+            (pts, 2)
         }
         Shape::Cylinder { half_length, radius } => {
             let ax = rot * DVec3::X;
             let down = -DVec3::Y + ax * ax.y;
             if down.length() > 1e-3 {
                 let d = down.normalize() * radius.value();
-                vec![at - ax * half_length.value() + d, at + ax * half_length.value() + d]
+                let [p0, p1, ..] = &mut pts;
+                *p0 = at - ax * half_length.value() + d;
+                *p1 = at + ax * half_length.value() + d;
+                (pts, 2)
             } else {
                 let u = ax.any_orthonormal_vector();
                 let v = ax.cross(u);
-                let mut pts = Vec::with_capacity(8);
+                let mut n = 0_usize;
                 for s in [-1.0, 1.0] {
                     let c = at + ax * (s * half_length.value());
                     for d in [u, v, -u, -v] {
-                        pts.push(c + d * radius.value());
+                        if let Some(slot) = pts.get_mut(n) {
+                            *slot = c + d * radius.value();
+                            n += 1;
+                        }
                     }
                 }
-                pts
+                (pts, n)
             }
         }
     }

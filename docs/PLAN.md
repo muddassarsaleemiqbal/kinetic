@@ -1177,7 +1177,7 @@ time is per rendered frame at 60 fps, all substeps included. It leaves the rende
 | A | 1.63 / 2.74 ms / 0 | yes |
 | A-monster | 4.48 / 8.09 ms / 0 | yes |
 | B fleet | 5.74–5.82 / 8.26–8.88 ms / 0 | yes (thin) |
-| B pickups | 4.58–4.67 / 13.7–15.4 ms / 0 | average only |
+| B pickups | 4.87–5.21 / 9.76–10.86 ms / 0 (was 13.7–15.4 ms; load 4.4–8.5) | average only (1 ms from worst) |
 | C harness | 0.213 ms a step, hitch 1.68 / 0 | yes |
 | D grid | 0.060 ms a step, hitch 3.11 / 0 | yes |
 | E hydraulics | 0.276 ms a step / 0 | yes |

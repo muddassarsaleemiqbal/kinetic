@@ -90,9 +90,16 @@ impl Element<f64> for Cable {
     }
 
     fn commit(&mut self, _: &Ctx, v: &[f64]) {
-        let r = self.resistance();
-        self.current = Amps::new((at(v, 0) - at(v, 1)) / r.value());
-        self.heat = Watts::new(self.current.value() * self.current.value() * r.value());
+        let dv = at(v, 0) - at(v, 1);
+        if dv == 0.0 {
+            self.current = Amps::ZERO;
+            self.heat = Watts::ZERO;
+        } else {
+            let r = self.resistance().value();
+            let i = dv / r;
+            self.current = Amps::new(i);
+            self.heat = Watts::new(i * i * r);
+        }
         let t = at(v, 2);
         if t.is_finite() && t > 0.0 {
             self.temperature = t;

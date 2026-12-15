@@ -116,6 +116,9 @@ impl Element<f64> for Lamp {
         let volts = at(v, 0) - at(v, 1);
         self.voltage = Volts::new(volts);
         self.current = Amps::new(volts / self.resistance);
+        if volts == 0.0 && self.temperature == ROOM {
+            return;
+        }
         let k = self.rated_power.value() / (HOT * HOT * HOT * HOT - ROOM * ROOM * ROOM * ROOM);
         let c = 4.0 * k * HOT * HOT * HOT * TAU;
         // The heat flowing in and its fall per kelvin, at temperature `t` and resistance `r`.

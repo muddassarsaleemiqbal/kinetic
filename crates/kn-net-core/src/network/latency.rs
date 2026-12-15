@@ -82,6 +82,21 @@ fn stamp_of<S: Scalar>(e: &dyn Element<S>, ctx: &Ctx, x: &[S], v: &mut Vec<S>, o
     e.eval(ctx, v, &mut out.flows, &mut out.jac);
 }
 
+/// Gathers terminal potentials `terms` from `x` into stack buffer `stack` (falling back to heap `vec` above 8 terms).
+#[inline]
+fn gather_terms<'a, S: Scalar>(terms: &[crate::Node], x: &[S], stack: &'a mut [S; 8], vec: &'a mut Vec<S>) -> &'a [S] {
+    if let Some(dst) = stack.get_mut(..terms.len()) {
+        for (slot, n) in dst.iter_mut().zip(terms) {
+            *slot = x.get(n.index()).copied().unwrap_or(S::ZERO);
+        }
+        dst
+    } else {
+        vec.clear();
+        vec.extend(terms.iter().map(|n| x.get(n.index()).copied().unwrap_or(S::ZERO)));
+        vec.as_slice()
+    }
+}
+
 /// Bit-for-bit equality of two slices of numbers.
 fn same_bits<S: Scalar>(a: &[S], b: &[S]) -> bool {
     a.len() == b.len()
@@ -248,42 +263,44 @@ impl<S: Scalar> Network<S> {
                 }
             }
         }
-        let changed: Vec<AtomicBool> = (0..self.components.len()).map(|_| AtomicBool::new(false)).collect();
+        let any_track = latency && self.components.iter().any(|c| c.cooldown == 0);
+        let changed: Vec<AtomicBool> =
+            if any_track { (0..self.components.len()).map(|_| AtomicBool::new(false)).collect() } else { Vec::new() };
         let (ctx, x, owner, components) = (self.ctx, &self.x, &self.owner, &self.components);
         let (touched, steady, changed_ref) = (&self.touched, &self.steady, &changed);
         let (linear, x_start) = (self.settings.linear, &self.x_start);
-        let commit_one = |(v, from, before, after): &mut (Vec<S>, Vec<S>, Stamp<S>, Stamp<S>),
+        let commit_one = |(v_vec, from_vec, before, after): &mut (Vec<S>, Vec<S>, Stamp<S>, Stamp<S>),
                           (g, e): (usize, &mut Box<dyn Element<S>>)| {
             let part = owner.get(g).copied().unwrap_or(usize::MAX);
             let c = components.get(part);
             if latency {
-                let dirty = touched.get(g).is_some_and(|&t| t & DIRTY != 0);
-                let steady = steady.get(g).copied().unwrap_or(false);
-                if c.is_some_and(|c| c.skipped) && steady && !dirty {
+                let is_steady = steady.get(g).copied().unwrap_or(false);
+                if is_steady && c.is_some_and(|c| c.skipped) && touched.get(g).is_none_or(|&t| t & DIRTY == 0) {
                     return;
                 }
             }
-            let track = latency
+            let track = any_track
                 && c.is_some_and(|c| c.cooldown == 0)
                 && !steady.get(g).copied().unwrap_or(false)
                 && changed_ref.get(part).is_some_and(|b| !b.load(Ordering::Relaxed));
             if track {
-                stamp_of(e.as_ref(), &ctx, x, v, before);
+                stamp_of(e.as_ref(), &ctx, x, v_vec, before);
             }
-            v.clear();
-            v.extend(e.terminals().iter().map(|n| x.get(n.index()).copied().unwrap_or(S::ZERO)));
+            let terms = e.terminals();
+            let mut v_stack = [S::ZERO; 8];
+            let v_slice = gather_terms(terms, x, &mut v_stack, v_vec);
             if linear && !c.is_some_and(|c| c.newton) {
-                from.clear();
-                from.extend(e.terminals().iter().map(|n| x_start.get(n.index()).copied().unwrap_or(S::ZERO)));
-                e.commit_linear(&ctx, from, v);
+                let mut f_stack = [S::ZERO; 8];
+                let f_slice = gather_terms(terms, x_start, &mut f_stack, from_vec);
+                e.commit_linear(&ctx, f_slice, v_slice);
                 return;
             }
             match c.and_then(|c| c.commit_dt) {
-                Some(h) => e.commit(&Ctx { dt: kn_units::Seconds::new(h), ..ctx }, v),
-                None => e.commit(&ctx, v),
+                Some(h) => e.commit(&Ctx { dt: kn_units::Seconds::new(h), ..ctx }, v_slice),
+                None => e.commit(&ctx, v_slice),
             }
             if track {
-                stamp_of(e.as_ref(), &ctx, x, v, after);
+                stamp_of(e.as_ref(), &ctx, x, v_vec, after);
                 if !same(before, after)
                     && let Some(b) = changed_ref.get(part)
                 {
@@ -309,8 +326,8 @@ impl<S: Scalar> Network<S> {
         for flag in &mut self.touched {
             *flag &= !DIRTY;
         }
-        for (c, b) in self.components.iter_mut().zip(&changed) {
-            if b.load(Ordering::Relaxed) {
+        for (idx, c) in self.components.iter_mut().enumerate() {
+            if changed.get(idx).is_some_and(|b| b.load(Ordering::Relaxed)) {
                 c.unready();
                 c.cooldown = c.backoff;
                 c.backoff = (c.backoff * 2).min(LONGEST_COOLDOWN);

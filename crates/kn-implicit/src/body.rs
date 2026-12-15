@@ -61,6 +61,36 @@ pub(crate) struct Body {
     pub ext_torque: DVec3,
 }
 
+/// Compact representation of a body's inverse world inertia tensor so isotropic bodies (cubes, spheres) avoid full 3×3
+/// matrix multiplies during contact preparation.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum InvInertia {
+    Zero,
+    Scalar(f64),
+    Full(DMat3),
+}
+
+impl InvInertia {
+    /// Applies the inverse world inertia tensor to angular impulse / Jacobian vector `v`.
+    #[inline(always)]
+    pub(crate) fn mul_vec(self, v: DVec3) -> DVec3 {
+        match self {
+            Self::Zero => DVec3::ZERO,
+            Self::Scalar(s) => v * s,
+            Self::Full(m) => m * v,
+        }
+    }
+}
+
+impl core::ops::Mul<DVec3> for InvInertia {
+    type Output = DVec3;
+
+    #[inline(always)]
+    fn mul(self, rhs: DVec3) -> DVec3 {
+        self.mul_vec(rhs)
+    }
+}
+
 impl Body {
     /// Total mass including any merged cargo.
     pub(crate) fn total_mass(&self) -> f64 {
@@ -78,13 +108,34 @@ impl Body {
         self.q * self.extra_moment
     }
 
-    /// Inverse world inertia (for loose-body pair contacts).
-    pub(crate) fn world_inv_inertia(&self) -> DMat3 {
+    /// Inverse world inertia (for loose-body pair contacts), preserving isotropic scalar form when exact.
+    pub(crate) fn world_inv_inertia(&self) -> InvInertia {
         if self.fixed {
-            return DMat3::ZERO;
+            return InvInertia::Zero;
+        }
+        if self.extra_inertia == DMat3::ZERO {
+            let m = self.inertia;
+            if m.x_axis.y == 0.0
+                && m.x_axis.z == 0.0
+                && m.y_axis.x == 0.0
+                && m.y_axis.z == 0.0
+                && m.z_axis.x == 0.0
+                && m.z_axis.y == 0.0
+            {
+                let (ix, iy, iz) = (m.x_axis.x, m.y_axis.y, m.z_axis.z);
+                if ix <= 0.0 || iy <= 0.0 || iz <= 0.0 {
+                    return InvInertia::Zero;
+                }
+                if ix == iy && iy == iz {
+                    return InvInertia::Scalar(1.0 / ix);
+                }
+                let r = DMat3::from_quat(self.q);
+                let inv = DMat3::from_diagonal(DVec3::new(1.0 / ix, 1.0 / iy, 1.0 / iz));
+                return InvInertia::Full(r * inv * r.transpose());
+            }
         }
         let iw = self.world_inertia();
-        if iw.determinant().abs() > 0.0 { iw.inverse() } else { DMat3::ZERO }
+        if iw.determinant().abs() > 0.0 { InvInertia::Full(iw.inverse()) } else { InvInertia::Zero }
     }
 
     /// Furthest distance from `x` to any corner/point of its shapes, m.

@@ -57,19 +57,47 @@ impl Kept {
         self.points.clear();
     }
 
+    /// Carries pair `(a, b)` using a monotonic cursor over sorted `self.pairs` (O(1) amortized in `detect`).
+    pub(super) fn carry_sorted(
+        &self,
+        cursor: &mut usize,
+        (a, b): (usize, usize),
+        at: (DVec3, DQuat),
+        reach: f64,
+        into: &mut Self,
+    ) -> bool {
+        while let Some(p) = self.pairs.get(*cursor) {
+            if (p.a, p.b) >= (a, b) {
+                break;
+            }
+            *cursor += 1;
+        }
+        let Some(old) = self.pairs.get(*cursor).filter(|p| p.a == a && p.b == b) else {
+            return false;
+        };
+        *cursor += 1;
+        self.carry_entry(old, at, reach, into)
+    }
+
     /// Carries pair `(a, b)`, its second body now at `at` in the first's axes and reaching `reach` from its origin,
     /// into `into` if it was kept here and has moved no more than [`KEEP_SLACK`] since its manifold was found; whether
     /// it was.
+    #[cfg(test)]
     pub(super) fn carry(&self, (a, b): (usize, usize), at: (DVec3, DQuat), reach: f64, into: &mut Self) -> bool {
         let Ok(i) = self.pairs.binary_search_by(|p| (p.a, p.b).cmp(&(a, b))) else { return false };
         let Some(old) = self.pairs.get(i) else { return false };
+        self.carry_entry(old, at, reach, into)
+    }
+
+    #[inline]
+    fn carry_entry(&self, old: &Pair, at: (DVec3, DQuat), reach: f64, into: &mut Self) -> bool {
         // `θ ≤ π sin(θ/2)` on [0, π], and `sin(θ/2)` is the turn's quaternion's vector part.
         let turn = (at.1 * old.at.1.conjugate()).xyz().length();
         let moved = (at.0 - old.at.0).length() + core::f64::consts::PI * turn * reach;
         if moved.is_nan() || moved > KEEP_SLACK {
             return false;
         }
-        into.begin(a, b, old.at);
+        into.begin(old.a, old.b, old.at);
         for p in self.patches.get(old.patches.0..old.patches.1).unwrap_or(&[]) {
             into.patch(p.n, p.friction, self.points.get(p.points.0..p.points.1).unwrap_or(&[]).iter().copied());
         }

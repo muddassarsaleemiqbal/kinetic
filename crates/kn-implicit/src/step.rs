@@ -21,9 +21,23 @@ fn skew(a: DVec3) -> DMat3 {
 /// The angular velocity after the gyroscopic term over `h`, implicitly: one Newton step on
 /// `I (ω − ω₀) + h ω × I ω = 0` in the body's frame (Catto, "Numerical Methods", GDC 2015).
 fn gyroscopic(b: &Body, h: f64) -> DVec3 {
+    if b.w == DVec3::ZERO {
+        return DVec3::ZERO;
+    }
+    let inertia = b.inertia + b.extra_inertia;
+    if inertia.x_axis.y == 0.0
+        && inertia.x_axis.z == 0.0
+        && inertia.y_axis.x == 0.0
+        && inertia.y_axis.z == 0.0
+        && inertia.z_axis.x == 0.0
+        && inertia.z_axis.y == 0.0
+        && inertia.x_axis.x == inertia.y_axis.y
+        && inertia.y_axis.y == inertia.z_axis.z
+    {
+        return b.w;
+    }
     let r = DMat3::from_quat(b.q);
     let w = r.transpose() * b.w;
-    let inertia = b.inertia + b.extra_inertia;
     let iw = inertia * w;
     let f = w.cross(iw) * h;
     let j = inertia + (skew(w) * inertia - skew(iw)) * h;
@@ -104,7 +118,10 @@ impl Solver {
             }
         }));
         if !self.pairs.contacts.is_empty() {
+            // Append one zero velocity slot for static surfaces so pair sweeps read/write `vel` in place with no copy.
+            vel.push((DVec3::ZERO, DVec3::ZERO));
             self.solve_pair_contacts(&mut x, &mut vel, h);
+            let _ = vel.pop();
         }
         kn_math::profile::phase("implicit: advance", || self.advance(&x, &vel));
         self.scratch.free = free;
@@ -179,23 +196,25 @@ impl Solver {
         }
         for pass in 0..passes {
             let t0 = Instant::now();
-            self.assemble(free, x, pass > 0);
+            kn_math::profile::phase("kkt.assemble", || self.assemble(free, x, pass > 0));
             let t1 = Instant::now();
             let partial = self.settings.partial;
-            match (partial && pass > 0).then(|| self.factor.refactor(&self.pattern)).flatten() {
-                Some(redone) => {
-                    self.stats.partial += 1;
-                    self.stats.redone += u64::try_from(redone).unwrap_or(u64::MAX);
+            kn_math::profile::phase("kkt.factor", || {
+                match (partial && pass > 0).then(|| self.factor.refactor(&self.pattern)).flatten() {
+                    Some(redone) => {
+                        self.stats.partial += 1;
+                        self.stats.redone += u64::try_from(redone).unwrap_or(u64::MAX);
+                    }
+                    None => self.factor.factor(&self.pattern, partial),
                 }
-                None => self.factor.factor(&self.pattern, partial),
-            }
+            });
             let t2 = Instant::now();
-            self.factor.solve(&self.pattern, x);
+            kn_math::profile::phase("kkt.solve", || self.factor.solve(&self.pattern, x));
             self.stats.assemble += (t1 - t0).as_secs_f64();
             self.stats.factor += (t2 - t1).as_secs_f64();
             self.stats.factorisations += 1;
             self.stats.raised += u64::try_from(self.factor.raised).unwrap_or(u64::MAX);
-            let changed = self.check(x);
+            let changed = kn_math::profile::phase("kkt.check", || self.check(x));
             if !changed || pass + 1 == passes {
                 break;
             }

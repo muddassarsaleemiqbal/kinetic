@@ -100,6 +100,15 @@ impl Domain {
             Self::Thermal => 1e-4,
         }
     }
+
+    /// Reciprocal of [`Domain::flow_tolerance`], exact power of 10 so residual scaling multiplies instead of dividing.
+    pub(crate) const fn inv_flow_tolerance(self) -> f64 {
+        match self {
+            Self::Electric => 1e6,
+            Self::Hydraulic | Self::Fuel | Self::Coolant => 1e10,
+            Self::Thermal => 1e4,
+        }
+    }
 }
 
 /// What the elements see of the step being solved.

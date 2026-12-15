@@ -80,13 +80,16 @@ pub(crate) struct Plan {
     pub(super) order: Vec<usize>,
     /// The nodes with a nonlinear branch at or below them, in the same order, and each node's flag.
     pub(super) dirty_order: Vec<usize>,
+    /// Clean nodes in reverse `order` (roots first), for settling clean subtrees without scanning dirty nodes.
+    pub(super) clean_settle: Vec<usize>,
     pub(super) dirty: Vec<bool>,
     /// Each element's edges: element `k`'s are `edges[spans[k]..spans[k + 1]]`.
     pub(super) edges: Vec<Edge>,
     pub(super) spans: Vec<usize>,
     /// Each element's branches as its evaluations are checked against them.
     pub(super) shapes: Vec<Shape>,
-    /// The nonlinear elements (by their index in the part), and the nodes their terminals are on.
+    /// The linear and nonlinear elements (by their index in the part), and the nodes nonlinear terminals are on.
+    pub(super) linear: Vec<usize>,
     pub(super) nonlinear: Vec<usize>,
     pub(super) touched: Vec<usize>,
 }
@@ -160,6 +163,7 @@ pub(crate) fn plan<S: Scalar>(
             }
         })
         .collect::<Option<Vec<_>>>()?;
+    let linear: Vec<usize> = (0..elements.len()).filter(|&k| !nonlinear.get(k).copied().unwrap_or(false)).collect();
     let nonlinear: Vec<usize> = (0..elements.len()).filter(|&k| nonlinear.get(k).copied().unwrap_or(false)).collect();
     let mut dirty = vec![false; count + 1];
     let mut touched = Vec::new();
@@ -185,7 +189,8 @@ pub(crate) fn plan<S: Scalar>(
         }
     }
     let dirty_order = order.iter().copied().filter(|&u| dirty.get(u).copied().unwrap_or(false)).collect();
-    Some(Plan { parent, order, dirty_order, dirty, edges, spans, shapes, nonlinear, touched })
+    let clean_settle = order.iter().rev().copied().filter(|&u| !dirty.get(u).copied().unwrap_or(true)).collect();
+    Some(Plan { parent, order, dirty_order, clean_settle, dirty, edges, spans, shapes, linear, nonlinear, touched })
 }
 
 /// Each node's parent and the reduction order of the forest `links` (pairs of local nodes, sorted and deduplicated

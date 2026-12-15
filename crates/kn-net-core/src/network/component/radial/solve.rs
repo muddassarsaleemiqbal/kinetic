@@ -68,27 +68,47 @@ impl<S: Scalar> Part<S> {
 
     /// Adds one element's branches, linearised at its terminal potentials `e.v` (flows `e.f`, Jacobian `e.j`), its
     /// flows at the iteration's potentials `e.fx`.
+    #[expect(clippy::indexing_slicing, reason = "lengths of Part vectors and parent are verified before the loop")]
     fn add(&mut self, edges: &[Edge], parent: &[usize], e: &Evaluated<S>) -> Option<()> {
         let n = e.n;
+        let len = self.up_g.len();
+        if parent.len() < len
+            || self.up_c.len() < len
+            || self.shunt_g.len() < len
+            || self.shunt_b.len() < len
+            || self.diag.len() < len
+            || self.sums.len() < len
+        {
+            return None;
+        }
         for edge in edges {
             match *edge {
                 Edge::Up { child, parent_side: ps, child_side: cs } => {
-                    let p = *parent.get(child)?;
-                    let g = *e.j.get(ps * n + ps)?;
-                    let c = *e.f.get(ps)? - g * (*e.v.get(ps)? - *e.v.get(cs)?);
-                    *self.up_g.get_mut(child)? += g;
-                    *self.up_c.get_mut(child)? += c;
-                    *self.diag.get_mut(child)? += g;
-                    *self.diag.get_mut(p)? += g;
-                    *self.sums.get_mut(p)? += *e.fx.get(ps)?;
-                    *self.sums.get_mut(child)? += *e.fx.get(cs)?;
+                    if child >= len || ps >= n || cs >= n {
+                        return None;
+                    }
+                    let p = parent[child];
+                    if p >= len {
+                        return None;
+                    }
+                    let g = e.j[ps * n + ps];
+                    let c = e.f[ps] - g * (e.v[ps] - e.v[cs]);
+                    self.up_g[child] += g;
+                    self.up_c[child] += c;
+                    self.diag[child] += g;
+                    self.diag[p] += g;
+                    self.sums[p] += e.fx[ps];
+                    self.sums[child] += e.fx[cs];
                 }
                 Edge::Shunt { node, t } => {
-                    let g = *e.j.get(t * n + t)?;
-                    *self.shunt_g.get_mut(node)? += g;
-                    *self.shunt_b.get_mut(node)? += *e.f.get(t)? - g * *e.v.get(t)?;
-                    *self.diag.get_mut(node)? += g;
-                    *self.sums.get_mut(node)? += *e.fx.get(t)?;
+                    if node >= len || t >= n {
+                        return None;
+                    }
+                    let g = e.j[t * n + t];
+                    self.shunt_g[node] += g;
+                    self.shunt_b[node] += e.f[t] - g * e.v[t];
+                    self.diag[node] += g;
+                    self.sums[node] += e.fx[t];
                 }
                 Edge::Ground => {}
             }
@@ -126,10 +146,33 @@ fn holds<S: Scalar>(shape: &Shape, e: &Evaluated<S>) -> bool {
         let [re, im] = g.parts();
         re >= 0.0 && re.is_finite() && im == 0.0
     };
-    // The common case, one pair on two terminals, read directly.
+    // Common cases read directly without bitmask iteration: 1-terminal shunt, 2-terminal pair, 3-terminal cable
+    // (pair on (0, 1) + decoupled shunt on 2).
+    if n == 1 && shape.pair_count == 0 && shape.shunt_count == 1 {
+        return conductance(at(0, 0)) && flow(0).finite();
+    }
     if n == 2 && shape.pair_count == 1 && shape.shunt_count == 0 {
         let (g, f0) = (at(0, 0), flow(0));
         return conductance(g) && f0.finite() && at(0, 1) == -g && at(1, 0) == -g && at(1, 1) == g && flow(1) == -f0;
+    }
+    if n == 3
+        && shape.pair_count == 1
+        && shape.shunt_count == 1
+        && shape.between == ((1 << 2) | (1 << 5) | (1 << 6) | (1 << 7))
+    {
+        let (g, f0, g2, f2) = (at(0, 0), flow(0), at(2, 2), flow(2));
+        return conductance(g)
+            && conductance(g2)
+            && f0.finite()
+            && f2.finite()
+            && at(0, 1) == -g
+            && at(1, 0) == -g
+            && at(1, 1) == g
+            && flow(1) == -f0
+            && at(0, 2) == S::ZERO
+            && at(1, 2) == S::ZERO
+            && at(2, 0) == S::ZERO
+            && at(2, 1) == S::ZERO;
     }
     let mut between = shape.between;
     while between != 0 {
@@ -167,7 +210,8 @@ pub(crate) struct Work<S: Scalar> {
     step: Vec<S>,
     /// The potentials and the junctions' points at the solve's start, put back if the part goes to the general solver.
     entry: Vec<S>,
-    saved: Vec<Vec<S>>,
+    saved: Vec<S>,
+    saved_lens: Vec<usize>,
 }
 
 /// `v` set to `n` zeros, keeping its allocation.
@@ -200,10 +244,13 @@ impl<S: Scalar> Component<S> {
             self.radial_solves += 1;
         } else {
             self.x.clone_from(&w.entry);
-            for (s, &k) in w.saved.iter().zip(&plan.nonlinear) {
-                if let Some(p) = self.linearised.get_mut(k) {
-                    p.clone_from(s);
+            let mut offset = 0_usize;
+            for (&len_s, &k) in w.saved_lens.iter().zip(&plan.nonlinear) {
+                if let (Some(src), Some(p)) = (w.saved.get(offset..offset + len_s), self.linearised.get_mut(k)) {
+                    p.clear();
+                    p.extend_from_slice(src);
                 }
+                offset += len_s;
             }
             self.radial_fallbacks += 1;
         }
@@ -221,9 +268,12 @@ impl<S: Scalar> Component<S> {
     ) -> Option<()> {
         let len = self.x.len();
         w.entry.clone_from(&self.x);
-        w.saved.resize_with(plan.nonlinear.len(), Vec::new);
-        for (s, &k) in w.saved.iter_mut().zip(&plan.nonlinear) {
-            s.clone_from(self.linearised.get(k)?);
+        w.saved.clear();
+        w.saved_lens.clear();
+        for &k in &plan.nonlinear {
+            let s = self.linearised.get(k)?;
+            w.saved_lens.push(s.len());
+            w.saved.extend_from_slice(s);
         }
         // The linear branches are summed afresh each solve; the nonlinear ones are cleared where they lie each
         // iteration; the rest are written before they are read.
@@ -237,16 +287,19 @@ impl<S: Scalar> Component<S> {
         w.flow.resize(len, S::ZERO);
         w.step.resize(len, S::ZERO);
         // The linear branches, once a solve.
-        for (k, (&g, t)) in self.elements.iter().zip(&self.terms).enumerate() {
-            if self.nl_flags.get(k).copied().unwrap_or(false) {
-                continue;
+        let lin_ok = kn_math::profile::phase("radial.lin", || {
+            for &k in &plan.linear {
+                let g = *self.elements.get(k)?;
+                let t = self.terms.get(k)?;
+                let e = Evaluated::at(around.all.get(g)?.as_ref(), around.ctx, self.potentials(t)?, t.len())?;
+                if !holds(plan.shapes.get(k)?, &e) {
+                    return None;
+                }
+                w.lin.add(plan.edges.get(*plan.spans.get(k)?..*plan.spans.get(k + 1)?)?, &plan.parent, &e)?;
             }
-            let e = Evaluated::at(around.all.get(g)?.as_ref(), around.ctx, self.potentials(t)?, t.len())?;
-            if !holds(plan.shapes.get(k)?, &e) {
-                return None;
-            }
-            w.lin.add(plan.edges.get(*plan.spans.get(k)?..*plan.spans.get(k + 1)?)?, &plan.parent, &e)?;
-        }
+            Some(())
+        });
+        lin_ok?;
         if plan.nonlinear.is_empty() {
             return self.radial_linear(plan, w, around, report);
         }
@@ -256,9 +309,9 @@ impl<S: Scalar> Component<S> {
             report.iterations = it;
             let pass = if it == 1 { Pass::Full } else { Pass::Dirty };
             w.nl.clear_at(&plan.touched);
-            let limited = self.radial_linearise(plan, w, around)?;
+            let limited = kn_math::profile::phase("radial.nl", || self.radial_linearise(plan, w, around))?;
             self.counts.stamps += 1;
-            let r = self.radial_forward(plan, w, pass)?;
+            let r = kn_math::profile::phase("radial.fwd", || self.radial_forward(plan, w, pass))?;
             report.residual = r;
             if checking && pass == Pass::Full && r <= 1.0 {
                 report.iterations = 0;
@@ -271,8 +324,11 @@ impl<S: Scalar> Component<S> {
                 return None;
             }
             self.counts.factorisations += 1;
-            let small = self.radial_backward(plan, w, pass)?;
-            if small && r <= 1.0 && (pass == Pass::Full || self.radial_settle(plan, w)) {
+            let small = kn_math::profile::phase("radial.bwd", || self.radial_backward(plan, w, pass))?;
+            if small
+                && r <= 1.0
+                && (pass == Pass::Full || kn_math::profile::phase("radial.settle", || self.radial_settle(plan, w)))
+            {
                 return self.radial_done(report, r);
             }
             // The step taken: every node's at the first iteration (the reference's zero is in both), the dirty
@@ -344,7 +400,7 @@ impl<S: Scalar> Component<S> {
                 S::real(d.gmin() + d.shunt_per_diagonal() * w.lin.diag.get(u)?.magnitude()) * x
             };
             let sum = *w.lin.shunt_g.get(u)? * x + *w.lin.shunt_b.get(u)? + *w.flow.get(u)? - up + leak;
-            r = kn_math::det::max(r, sum.magnitude() / d.flow_tolerance());
+            r = kn_math::det::max(r, sum.magnitude() * d.inv_flow_tolerance());
             if p != 0 {
                 *w.flow.get_mut(p)? += up;
             }
@@ -410,7 +466,23 @@ impl<S: Scalar> Component<S> {
     /// node's at the first iteration, from the flows as evaluated; after it the dirty nodes', from the branches as
     /// reduced, each clean subtree at its own balance), and its reduction onto its parent. The largest residual;
     /// `None` if a node is missing.
+    #[expect(clippy::indexing_slicing, reason = "every node index in plan is verified < len before the loop")]
     fn radial_forward(&self, plan: &Plan, w: &mut Work<S>, pass: Pass) -> Option<f64> {
+        let len = self.x.len();
+        if self.domains.len() < len
+            || plan.parent.len() < len
+            || plan.dirty.len() < len
+            || w.lin.up_g.len() < len
+            || w.nl.up_g.len() < len
+            || w.base_g.len() < len
+            || w.red_g.len() < len
+            || w.a.len() < len
+            || w.b.len() < len
+            || w.next.len() < len
+            || w.flow.len() < len
+        {
+            return None;
+        }
         let nodes: &[usize] = if pass == Pass::Full { &plan.order } else { &plan.dirty_order };
         if pass == Pass::Full {
             for v in [&mut w.base_g, &mut w.base_b, &mut w.red_g, &mut w.red_b] {
@@ -418,49 +490,56 @@ impl<S: Scalar> Component<S> {
             }
         } else {
             for &u in nodes {
-                *w.red_g.get_mut(u)? = S::ZERO;
-                *w.red_b.get_mut(u)? = S::ZERO;
-                *w.flow.get_mut(u)? = S::ZERO;
+                w.red_g[u] = S::ZERO;
+                w.red_b[u] = S::ZERO;
+                w.flow[u] = S::ZERO;
             }
         }
+        let one = S::real(1.0);
         let mut r = 0.0;
         for &u in nodes {
-            let (d, x, p) = (self.domains.get(u)?, *self.x.get(u)?, *plan.parent.get(u)?);
+            let d = self.domains[u];
+            let x = self.x[u];
+            let p = plan.parent[u];
             let shunt = if d.conserves() {
                 S::ZERO
             } else {
-                let y = *w.lin.diag.get(u)? + *w.nl.diag.get(u)?;
+                let y = w.lin.diag[u] + w.nl.diag[u];
                 S::real(d.gmin() + d.shunt_per_diagonal() * y.magnitude())
             };
-            let (shunt_g, shunt_b) = (*w.lin.shunt_g.get(u)?, *w.lin.shunt_b.get(u)?);
-            let (base_g, base_b) = (*w.base_g.get(u)?, *w.base_b.get(u)?);
+            let (shunt_g, shunt_b) = (w.lin.shunt_g[u], w.lin.shunt_b[u]);
+            let (base_g, base_b) = (w.base_g[u], w.base_b[u]);
             let sum = if pass == Pass::Full {
-                *w.lin.sums.get(u)? + *w.nl.sums.get(u)? + shunt * x
+                w.lin.sums[u] + w.nl.sums[u] + shunt * x
             } else {
-                let up =
-                    if p == 0 { S::ZERO } else { *w.lin.up_g.get(u)? * (*self.x.get(p)? - x) + *w.lin.up_c.get(u)? };
+                let up = if p == 0 { S::ZERO } else { w.lin.up_g[u] * (self.x[p] - x) + w.lin.up_c[u] };
                 if p != 0 {
-                    *w.flow.get_mut(p)? += up;
+                    w.flow[p] += up;
                 }
-                (shunt_g + base_g + shunt) * x + shunt_b + base_b + *w.flow.get(u)? - up + *w.nl.sums.get(u)?
+                (shunt_g + base_g + shunt) * x + shunt_b + base_b + w.flow[u] - up + w.nl.sums[u]
             };
-            r = kn_math::det::max(r, sum.magnitude() / d.flow_tolerance());
-            let load_g = shunt_g + *w.nl.shunt_g.get(u)? + shunt + base_g + *w.red_g.get(u)?;
-            let load_b = shunt_b + *w.nl.shunt_b.get(u)? + base_b + *w.red_b.get(u)?;
+            r = kn_math::det::max(r, sum.magnitude() * d.inv_flow_tolerance());
+            let load_g = shunt_g + w.nl.shunt_g[u] + shunt + base_g + w.red_g[u];
+            let load_b = shunt_b + w.nl.shunt_b[u] + base_b + w.red_b[u];
             if p == 0 {
-                *w.next.get_mut(u)? = -load_b / load_g;
+                w.next[u] = -load_b / load_g;
                 continue;
             }
-            let g = *w.lin.up_g.get(u)? + *w.nl.up_g.get(u)?;
-            let c = *w.lin.up_c.get(u)? + *w.nl.up_c.get(u)?;
-            let d = g + load_g;
-            *w.a.get_mut(u)? = g / d;
-            *w.b.get_mut(u)? = (c - load_b) / d;
-            let (cg, cb) = (g * load_g / d, (g * load_b + load_g * c) / d);
-            let (to_g, to_b) =
-                if *plan.dirty.get(u)? { (&mut w.red_g, &mut w.red_b) } else { (&mut w.base_g, &mut w.base_b) };
-            *to_g.get_mut(p)? += cg;
-            *to_b.get_mut(p)? += cb;
+            let g = w.lin.up_g[u] + w.nl.up_g[u];
+            let c = w.lin.up_c[u] + w.nl.up_c[u];
+            let inv_d = one / (g + load_g);
+            let a = g * inv_d;
+            w.a[u] = a;
+            w.b[u] = (c - load_b) * inv_d;
+            let cg = a * load_g;
+            let cb = if c == S::ZERO { a * load_b } else { (g * load_b + load_g * c) * inv_d };
+            if plan.dirty[u] {
+                w.red_g[p] += cg;
+                w.red_b[p] += cb;
+            } else {
+                w.base_g[p] += cg;
+                w.base_b[p] += cb;
+            }
         }
         Some(r)
     }
@@ -468,46 +547,61 @@ impl<S: Scalar> Component<S> {
     /// The backward pass, roots first: each of the pass's nodes back-substituted into `w.next`, its step kept in
     /// `w.step`. Whether every step is within its potential's tolerance, as the general solver tests its step; `None`
     /// if a potential is not finite.
+    #[expect(clippy::indexing_slicing, reason = "every node index in plan is verified < len before the loop")]
     fn radial_backward(&self, plan: &Plan, w: &mut Work<S>, pass: Pass) -> Option<bool> {
+        let len = self.x.len();
+        if self.domains.len() < len
+            || plan.parent.len() < len
+            || w.a.len() < len
+            || w.b.len() < len
+            || w.next.len() < len
+            || w.step.len() < len
+        {
+            return None;
+        }
         let nodes: &[usize] = if pass == Pass::Full { &plan.order } else { &plan.dirty_order };
         let mut small = true;
         for &u in nodes.iter().rev() {
-            let p = *plan.parent.get(u)?;
-            let next = if p == 0 { *w.next.get(u)? } else { *w.a.get(u)? * *w.next.get(p)? + *w.b.get(u)? };
+            let p = plan.parent[u];
+            let next = if p == 0 { w.next[u] } else { w.a[u] * w.next[p] + w.b[u] };
             if !next.finite() {
                 return None;
             }
-            *w.next.get_mut(u)? = next;
-            let x = *self.x.get(u)?;
+            w.next[u] = next;
+            let x = self.x[u];
             let s = next - x;
-            *w.step.get_mut(u)? = s;
-            small &= s.magnitude() <= self.domains.get(u)?.potential_tolerance() + 1e-9 * (x + s).magnitude();
+            w.step[u] = s;
+            small &= s.magnitude() <= self.domains[u].potential_tolerance() + 1e-9 * (x + s).magnitude();
         }
         Some(small)
     }
 
     /// At a stop after the first iteration: each clean node put where its parent's potential takes it, and whether its
     /// step (its parent's times its gain) is within its tolerance too.
+    #[expect(clippy::indexing_slicing, reason = "every node index in plan is verified < len before the loop")]
     fn radial_settle(&mut self, plan: &Plan, w: &mut Work<S>) -> bool {
+        let len = self.x.len();
+        if self.domains.len() < len
+            || plan.parent.len() < len
+            || w.a.len() < len
+            || w.b.len() < len
+            || w.step.len() < len
+        {
+            return false;
+        }
         let mut small = true;
-        for &u in plan.order.iter().rev() {
-            if plan.dirty.get(u).copied().unwrap_or(true) {
-                continue;
-            }
-            let p = plan.parent.get(u).copied().unwrap_or(0);
-            let (Some(&a), Some(&b), Some(d)) = (w.a.get(u), w.b.get(u), self.domains.get(u)) else { return false };
+        for &u in &plan.clean_settle {
+            let p = plan.parent[u];
             if p == 0 {
-                if let Some(s) = w.step.get_mut(u) {
-                    *s = S::ZERO;
-                }
+                w.step[u] = S::ZERO;
                 continue;
             }
-            let (xp, sp) = (self.x.get(p).copied().unwrap_or(S::ZERO), w.step.get(p).copied().unwrap_or(S::ZERO));
-            let (x, s) = (a * xp + b, a * sp);
-            if let (Some(xu), Some(su)) = (self.x.get_mut(u), w.step.get_mut(u)) {
-                (*xu, *su) = (x, s);
-            }
-            small &= s.magnitude() <= d.potential_tolerance() + 1e-9 * (x + s).magnitude();
+            let a = w.a[u];
+            let x = a * self.x[p] + w.b[u];
+            let s = a * w.step[p];
+            self.x[u] = x;
+            w.step[u] = s;
+            small &= s.magnitude() <= self.domains[u].potential_tolerance() + 1e-9 * (x + s).magnitude();
         }
         small
     }

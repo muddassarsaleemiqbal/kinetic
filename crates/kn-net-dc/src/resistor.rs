@@ -106,7 +106,11 @@ impl Element<f64> for Switch {
     }
 
     fn commit(&mut self, _: &Ctx, v: &[f64]) {
-        let g = if self.closed { 1.0 / self.contact.value() } else { 0.0 };
+        if !self.closed {
+            self.current = Amps::ZERO;
+            return;
+        }
+        let g = 1.0 / self.contact.value();
         self.current = Amps::new(g * (at(v, 0) - at(v, 1)));
     }
 }

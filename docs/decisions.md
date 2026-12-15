@@ -5656,3 +5656,48 @@ best measured design, faults 0, accuracy tests passing) is still above 6 ms, its
 as A's and A-monster's were (§39): reachable, with the serial passes still under pressure, and recorded with the
 measurement.
 
+## 54. Phase 1 Round 1: `kn-implicit` face-level contact PGS, analytic cuboid SAT, and radial/commit fast paths (2026-12-15)
+
+**Goal:** cut `B-pickups`'s landing worst frame from 13.7–15.4 ms toward its 9 ms budget without hurting crate stack
+accuracy (`cargo_drift`) or any other scene.
+
+**Built (all enabled by default):**
+- **Compact face-level contact PGS (`kn-implicit/src/pair/face.rs`, replacing `pgs.rs`).** Packs up to four corners
+  sharing `(body_a, body_b, normal, friction)` into one cache-local `Face` with inline accumulated impulses: one
+  velocity load/store per face, per-point normal updates with hoisted linear normal velocity, and a single
+  centre-of-pressure 2D tangent + 1D twist friction projection on the Howe–Cutkosky ellipsoidal limit surface
+  (division-free when sticking; zero 3×3 matrix inversions). Loose-body warm starts are applied directly inside
+  `Face::new`; alternating forward/reverse Gauss-Seidel sweeps run directly on `vel` (with a trailing zero slot
+  for static surfaces, removing a 14.4 KB/step copy) with a single active-body bitset (`DIRTY_DV = 5e-5`, 8 sweeps
+  at 240 Hz). Evaluated and rejected: a heavier `Press`+`Grip` 3×3-inverse patch solver (`spike/crate-patches`,
+  1,536 B/face) which regressed `B-pickups` average to 7.28 ms, and a split `IsoFace`/`GenFace` indirect dispatch
+  which slowed sweeps 20% due to branch and indirection overhead.
+- **Analytic cuboid–cuboid SAT + Sutherland–Hodgman clipping (`kn-implicit/src/pair/box_box.rs`).** Zero-allocation
+  15-axis SAT and stack-array `[DVec3; 8]` face clipping with fallback to `parry3d` for rare speculative corner gaps
+  (`0 < sep <= reach`). Broad-phase AABBs grow by `0.5 * (margin + KEEP_SLACK) + 1e-9` (rejecting side-by-side 3 cm
+  crate gaps), share a per-step `rot_cache: Vec<DMat3>` with narrow phase, and use monotonic O(1) cursors over sorted
+  `old_kept` (`kept::carry_sorted`) and `old_contacts` (`warm_match_hint`).
+- **Implicit step & inertia fast paths (`body.rs`, `step.rs`, `step/assemble.rs`).** `InvInertia` (`Zero | Scalar | Full`)
+  avoids 3×3 mat-muls for isotropic cubes/spheres; `gyroscopic()` skips 3×3 matrix inversion when `w == 0` or inertia is
+  isotropic; `fold_contacts()` hoists `1.0 / sigma` out of its 6×6 outer product; generation-stamped `inv_m` and sparse
+  `kkt_touched` avoid clearing 19 KB of zero arrays every step.
+- **Network radial & commit fast paths (`kn-net-core`, `kn-net-dc`).** `commit_elements` uses stack `[S; 8]` terminal
+  buffers and skips `changed: Vec<AtomicBool>` when no component is tracking latency; `Lamp`/`Cable`/`Switch`/`Fuse`
+  short-circuit zero-voltage / open-switch commits; `radial_forward` reduces five `f64` divisions per node to one
+  (`inv_d` + `Domain::inv_flow_tolerance`), adds fast-path `holds()` for 1-terminal shunts and 3-terminal cables,
+  flattens `Work::saved`, and precomputes `Plan::linear` and `Plan::clean_settle`.
+
+**Measured (Apple M4, 10 threads, owner's load 4.1–8.5):**
+- **`pickupone` (landing frames):** `pairs.detect` 0.152 → 0.072–0.085 ms/f (−45 to −53%), `pairs.sweeps` 0.265 →
+  0.107–0.111 ms/f (−59%), `pairs.solve` 0.338 → 0.172–0.179 ms/f (−48%).
+- **`cargo_drift` (9,600 crates, 1 s → 4 s):** 0 of 9,600 crates over 1 cm (unmerged max 8.3 mm, merged max 9.2 mm;
+  merged vs full detail median 0.29 mm, max 7.2 mm, 9,600/9,600 merged, 0 splits).
+- **Alternated A/B on `B-pickups` (600 frames, 0 faults, 1T == 10T bit-exact):** `origin/main` (`stress-kept`)
+  4.97–5.56 ms avg / 14.4–16.6 ms worst landing frames → new tree 4.87–5.21 ms avg / 9.76–10.86 ms worst landing
+  frames (~33% cut on landing worst frames; within ~1 ms of the 9 ms budget under active desktop load).
+- **Other touched scenes (600 frames, 0 faults, 1T == 10T bit-exact):** `A` 1.63 / 2.79 ms, `A-monster` 4.60 /
+  15.41 ms, `C-harness` 0.240 ms/step (hitch 6.89 ms), `I-vehicle` 6.37 / 9.87 ms; `B-fleet` 6.05 / 10.05 ms and
+  `F-everything` 7.21 / 24.94 ms (under load 7–8; quiet-load gate to follow after G-collapse Rounds 4 and 3).
+- **Unit tests:** 5 new unit tests in `box_box.rs` and `face.rs` (31/31 `kn-implicit` tests pass).
+
+

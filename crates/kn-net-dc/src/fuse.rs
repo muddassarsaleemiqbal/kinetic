@@ -105,10 +105,17 @@ impl Element<f64> for Fuse {
     }
 
     fn commit(&mut self, ctx: &Ctx, v: &[f64]) {
-        self.current = Amps::new(self.conductance() * (at(v, 0) - at(v, 1)));
         if self.blown {
+            self.current = Amps::ZERO;
             return;
         }
+        let dv = at(v, 0) - at(v, 1);
+        if dv == 0.0 && self.theta == 0.0 {
+            self.current = Amps::ZERO;
+            self.over = Seconds::ZERO;
+            return;
+        }
+        self.current = Amps::new(self.conductance() * dv);
         let multiple = self.current / self.rating;
         self.over = if multiple.abs() > self.law.k { self.over + ctx.dt } else { Seconds::ZERO };
         if self.decay.0 != ctx.dt {

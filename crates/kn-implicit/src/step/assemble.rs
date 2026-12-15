@@ -229,15 +229,18 @@ fn fold_contacts(
         let blk = &mut factor.a[pattern.diag[g]];
         let o = pattern.offset[g];
         for (j, sigma, rhs) in list.iter().take(n) {
+            let inv_sigma = 1.0 / sigma;
             if fill_mat {
                 for r in 0..6 {
+                    let jr = j[r] * inv_sigma;
                     for k in 0..6 {
-                        blk[r * 6 + k] += j[r] * j[k] / sigma;
+                        blk[r * 6 + k] += jr * j[k];
                     }
                 }
             }
+            let scale = rhs * inv_sigma;
             for r in 0..6 {
-                x[o + r] += j[r] * rhs / sigma;
+                x[o + r] += j[r] * scale;
             }
         }
         if fill_mat && c.state == State::Slip {
