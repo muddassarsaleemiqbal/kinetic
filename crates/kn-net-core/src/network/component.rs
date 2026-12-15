@@ -42,6 +42,20 @@ const WHOLE_LIMITED_STEPS: u32 = 10;
 /// parts fell back every step and nothing was gained; at 1e7 one a step, and the boom held; at 1e9 the shipping
 /// physics lost the boom's hold at 4 s. 1e6 keeps a hundredfold margin under the failure.
 pub(crate) const LINEAR_ACCEPT: f64 = 1e6;
+/// A Newton solve stops, unconverged, once [`STALL`] iterations in a row have not brought its best residual below
+/// [`STALL_GAIN`] of itself: it has met a fold or a cycle, not a root, and short steps (`network::substep`) take it
+/// from there. Measured over the fleet's 10 s (scene B, 801,658 solves of its 20 cranes' networks; decisions §47):
+/// of the solves that converged, the longest such run was 24 iterations but for one of 57 (that one now takes short
+/// steps, as a failed solve does); of the 26 that failed at the 100-iteration limit, the shortest was 31, every one
+/// stuck on a plateau or a two-point cycle from its first ten iterations. A solve stalled within tolerance
+/// evaluates its linear elements' flows afresh from then on and stalls once more before it stops: there their
+/// rounding can be what moves the step (issue #94); far outside tolerance it cannot be. A failure is
+/// detected when a Newton iteration ceases to reduce the residual norm materially (Kelley, *Solving Nonlinear
+/// Equations with Newton's Method*, SIAM 2003, section 1.9; Deuflhard, *Newton Methods for Nonlinear Problems*, 2004,
+/// section 3.2's monotonicity test).
+const STALL: u32 = 25;
+/// See [`STALL`].
+const STALL_GAIN: f64 = 0.9;
 /// Step fractions tried by the line search.
 const FRACTIONS: [f64; 6] = [1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125];
 
@@ -136,12 +150,12 @@ pub(crate) struct Component<S: Scalar> {
     cached: bool,
     /// Whether a junction whose limit is its damping limited its step at the last stamp ([`Limit::Junction`]).
     limited: bool,
-    /// Whether its next Newton solve is a commit's check: one that stops at its first point if the residual there is
-    /// within tolerance, as the check would have, so the check's evaluation of every element is not made twice.
     /// In a linearly implicit step, whether this part's one solve left its laws out of balance past
     /// [`LINEAR_ACCEPT`] (a valve switching inside the step) and Newton's method finished it: it then commits from its
     /// potentials, as a Newton step does, not along its linearisation.
     pub(crate) newton: bool,
+    /// Whether its next Newton solve is a commit's check: one that stops at its first point if the residual there is
+    /// within tolerance, as the check would have, so the check's evaluation of every element is not made twice.
     pub(crate) checking: bool,
     /// Whether any of its elements is nonlinear, once found.
     nonlinear: Option<bool>,
@@ -489,6 +503,8 @@ impl<S: Scalar> Component<S> {
         // Whether the linear elements are evaluated afresh at every stamp from here on (below).
         let mut fresh = false;
         let checking = core::mem::take(&mut self.checking);
+        // The best residual yet and the iterations since it last fell below `STALL_GAIN` of itself ([`STALL`]).
+        let (mut best, mut stalled) = (f64::INFINITY, 0);
         for it in 1..=around.max_iterations {
             report.iterations = it;
             let mut step = core::mem::take(&mut self.work.step);
@@ -534,6 +550,21 @@ impl<S: Scalar> Component<S> {
                 self.linear_kept = false;
             } else if fresh {
                 self.linear_kept = false;
+            }
+            // Not converged here: stop if it has stalled ([`STALL`]).
+            if r < best * STALL_GAIN {
+                (best, stalled) = (r, 0);
+            } else {
+                stalled += 1;
+            }
+            if stalled >= STALL {
+                if !fresh && best <= 1.0 {
+                    (fresh, stalled) = (true, 0);
+                    self.linear_kept = false;
+                } else {
+                    self.work.step = step;
+                    break;
+                }
             }
             self.work.from.clone_from(&self.x);
             for (xi, &s) in self.x.iter_mut().skip(1).zip(&step) {

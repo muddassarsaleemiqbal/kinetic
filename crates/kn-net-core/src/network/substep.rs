@@ -1,6 +1,6 @@
 //! A component whose step's equations have no root Newton's method reaches from the step's start is stepped in
 //! shorter steps of its own, as a circuit simulator cuts its time step when Newton's method fails at a time point
-//! (Nagel, *SPICE2*, UCB/ERL M520, 1975, section 5.2): halved where Newton's method fails, doubled where it succeeds,
+//! (Nagel, *SPICE2*, UCB/ERL M520, 1975, section 5.2): cut by eight where Newton's method fails, doubled where it succeeds,
 //! each shorter step's states committed before the next.
 //!
 //! The step's backward-Euler equations fold where a fast positive feedback runs faster than the step: two
@@ -22,10 +22,17 @@ use kn_units::Seconds;
 
 /// The shortest step tried, as a fraction of the whole: about a microsecond at 240 Hz.
 const SHORTEST: f64 = 1.0 / 4096.0;
+/// How much shorter a short step is tried after one fails: SPICE2's cut of eight on a failed time point (Nagel,
+/// UCB/ERL M520, 1975, section 5.2), each later success doubling it back. Halving, as it was, walked down to a
+/// crane's counterbalance snap through some six failed short steps of [`ITERATIONS`] each, where a short step that
+/// converges takes four to eight (scene B's folds, decisions §47); the steps after the cut are as short as the snap
+/// needs or shorter, and cheap.
+const CUT: f64 = 8.0;
 /// Newton's iterations allowed for each short step.
 const ITERATIONS: u32 = 30;
-/// Short steps tried, failed or not, before a part gives up for the step: a fold is passed by halving down to the snap
-/// and doubling back, at most twelve of each to [`SHORTEST`], and this allows that more than twice. Without a budget a
+/// Short steps tried, failed or not, before a part gives up for the step: a fold is passed by cutting down to the snap
+/// ([`CUT`]) and doubling back, at most four cuts and twelve doublings to [`SHORTEST`], and this allows that more
+/// than twice. Without a budget a
 /// part that failed at every step longer than the shortest alternated failing and succeeding there, some 4,000
 /// Newton solves in one step (the round 10a review, finding 6). A part that gives up ends the step unconverged.
 const ATTEMPTS: u32 = 64;
@@ -184,10 +191,10 @@ impl<S: Scalar> Network<S> {
             if !c.converged {
                 // The caller puts the elements back as they were.
                 c.x = begin;
-                h /= 2.0;
-                if h < dt * SHORTEST {
+                if h <= dt * SHORTEST * (1.0 + 1e-12) {
                     return None;
                 }
+                h = kn_math::det::max(h / CUT, dt * SHORTEST);
                 continue;
             }
             steps += 1;
