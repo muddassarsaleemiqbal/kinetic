@@ -29,8 +29,8 @@ pub(super) const SLEEP_TIME: f64 = 0.5;
 const WAKE_SPEED: f64 = 0.1;
 /// Trees and pairs a task takes at least: a pass over every tree reads or sets a few flags, and a task of fewer trees
 /// cost more to hand over than to run (spike `achain`).
-const TREES_A_TASK: usize = 1024;
-const PAIRS_A_TASK: usize = 512;
+const TREES_A_TASK: usize = 256;
+const PAIRS_A_TASK: usize = 256;
 
 impl World {
     /// Each tree's link group: trees joined by couplings, ropes and loop joints alone.
@@ -80,7 +80,9 @@ impl World {
         // Each awake tree that has gone past its range since its window started starts it again here, after its
         // stillness was read against the old one.
         self.trees.par_iter_mut().with_min_len(TREES_A_TASK).for_each(|t| {
-            kn_articulation::renew(t, kn_units::Seconds::new(dt));
+            if !t.asleep {
+                kn_articulation::renew(t, kn_units::Seconds::new(dt));
+            }
         });
         // Every awake tree moving: none falls asleep (a settling pile's first steps). A tree of no links has nothing
         // moving it and sleeps.

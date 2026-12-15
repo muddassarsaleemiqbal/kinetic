@@ -19,8 +19,11 @@ use super::World;
 /// The most awake bodies a schedule is kept for (the spike's measured crossover).
 const MOST: usize = 1024;
 /// The most awake bodies a schedule is kept for in a set of more than [`DENSE_PAIRS`] pairs.
-const DENSE: usize = 350;
+const DENSE: usize = 900;
 const DENSE_PAIRS: usize = 1000;
+
+/// Cached `welded_to(body)` per body and the structure epoch it was computed at.
+pub(crate) type WeldedCache = (u64, Vec<Option<(usize, usize)>>);
 
 /// The search's schedule (module documentation).
 #[derive(Clone, Debug, Default)]
@@ -39,6 +42,8 @@ pub(crate) struct Active {
     runs: Vec<usize>,
     /// The link groups (`sleep.rs`) and the edits they were found at.
     pub(crate) groups: Option<(u64, Vec<usize>)>,
+    /// Cached `welded_to(body)` per body and the structure epoch it was computed at (`detect.rs`).
+    pub(crate) welded: Option<WeldedCache>,
     /// Every search full, for the detection gate's reference world (`World::set_full_detection`).
     pub(crate) full: bool,
     /// Edits that changed only a body's mass (`World::set_mass`): they move no bounds and no manifold, so the

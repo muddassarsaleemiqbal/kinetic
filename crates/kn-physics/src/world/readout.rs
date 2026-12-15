@@ -9,7 +9,7 @@ use kn_math::DVec3;
 use rayon::prelude::*;
 
 use super::World;
-use kn_articulation::{JointKind, JointPlace, Tree};
+use kn_articulation::{JointEntry, JointKind, JointPlace, Tree};
 use kn_body::Pose;
 use kn_structure::JointLoad;
 
@@ -60,24 +60,19 @@ impl World {
         for t in self.trees.iter_mut().filter(|t| t.rigid && !t.asleep && t.is_fixed_world()) {
             t.transmitted_forces(h);
         }
-        // Each joint's load reads the trees alone, so they are found side by side and kept in order.
-        let world: &Self = self;
-        let loads: Vec<Option<JointLoad>> = (0..world.joints.len())
-            .into_par_iter()
-            .with_min_len(JOINTS_A_TASK)
-            .map(|ji| match world.joints.get(ji).map(|j| j.place) {
-                Some(JointPlace::Tree { tree, link }) => {
-                    world.trees.get(tree).filter(|t| !t.asleep).map(|t| tree_joint_load(t, link, h))
+        // Each joint's load reads the trees and bodies alone, so update in place side by side with zero allocation.
+        let (trees, bodies, statics, joints) = (&self.trees, &self.bodies, &self.statics, &mut self.joints);
+        joints.par_iter_mut().with_min_len(JOINTS_A_TASK).for_each(|j| match j.place {
+            JointPlace::Tree { tree, link } => {
+                if let Some(t) = trees.get(tree).filter(|t| !t.asleep) {
+                    j.load = tree_joint_load(t, link, h);
                 }
-                Some(JointPlace::Loop) => Some(world.loop_load(ji, h)),
-                _ => None,
-            })
-            .collect();
-        for (j, load) in self.joints.iter_mut().zip(loads) {
-            if let Some(load) = load {
-                j.load = load;
             }
-        }
+            JointPlace::Loop => {
+                j.load = loop_joint_load(j, bodies, statics, trees, h);
+            }
+            _ => {}
+        });
         for (j, load) in if self.has_riders { self.welded_loads(h) } else { Vec::new() } {
             if let Some(e) = self.joints.get_mut(j) {
                 e.load = load;
@@ -87,26 +82,32 @@ impl World {
             c.load = c.lambda / h;
         }
     }
+}
 
-    fn loop_load(&self, ji: usize, h: f64) -> JointLoad {
-        let Some(j) = self.joints.get(ji) else { return JointLoad::default() };
-        let (pa, pb) = (self.pose_of(j.parent), self.pose_of(j.child));
-        let fa = pa.compose(&Pose::new(j.desc.anchor_parent, j.desc.frame_parent));
-        let fb = pb.compose(&Pose::new(j.desc.anchor_child, j.desc.frame_child));
-        let [l0, l1, l2, l3, l4, l5] = j.lambda;
-        let force = (DVec3::X * l0 + DVec3::Y * l1 + DVec3::Z * l2) / h;
-        let moment = match j.desc.kind {
-            JointKind::Fixed => (DVec3::X * l3 + DVec3::Y * l4 + DVec3::Z * l5) / h,
-            JointKind::Hinge { .. } => {
-                let ax = fa.rotation * DVec3::X;
-                let p1 = ax.any_orthonormal_vector();
-                (p1 * l3 + ax.cross(p1) * l4) / h
-            }
-            _ => DVec3::ZERO,
-        };
-        let inv = fb.rotation.inverse();
-        JointLoad { force: inv * force, moment: inv * moment }
-    }
+fn loop_joint_load(
+    j: &JointEntry,
+    bodies: &[kn_body::BodyEntry],
+    statics: &[Pose],
+    trees: &[Tree],
+    h: f64,
+) -> JointLoad {
+    let pa = kn_constraint::pose_of(bodies, statics, trees, j.parent);
+    let pb = kn_constraint::pose_of(bodies, statics, trees, j.child);
+    let fa = pa.compose(&Pose::new(j.desc.anchor_parent, j.desc.frame_parent));
+    let fb = pb.compose(&Pose::new(j.desc.anchor_child, j.desc.frame_child));
+    let [l0, l1, l2, l3, l4, l5] = j.lambda;
+    let force = (DVec3::X * l0 + DVec3::Y * l1 + DVec3::Z * l2) / h;
+    let moment = match j.desc.kind {
+        JointKind::Fixed => (DVec3::X * l3 + DVec3::Y * l4 + DVec3::Z * l5) / h,
+        JointKind::Hinge { .. } => {
+            let ax = fa.rotation * DVec3::X;
+            let p1 = ax.any_orthonormal_vector();
+            (p1 * l3 + ax.cross(p1) * l4) / h
+        }
+        _ => DVec3::ZERO,
+    };
+    let inv = fb.rotation.inverse();
+    JointLoad { force: inv * force, moment: inv * moment }
 }
 
 /// The awake trees the general solver takes (`general`, sorted), in index order: what a pass over the general
@@ -124,9 +125,8 @@ pub(super) fn general_awake<'t>(trees: &'t mut [Tree], general: &[usize]) -> Vec
     }
     out
 }
-/// Joints per task: a joint's load is a few products, so a task of fewer than a thousand cost more to hand over than to
-/// run (scene A's 1,325 joints were six tasks; spike `achain`).
-const JOINTS_A_TASK: usize = 1024;
+/// Joints per task for in-place joint-load readout.
+const JOINTS_A_TASK: usize = 256;
 
 impl World {
     /// Each tree, whether the general solver steps it (not a lone body, which the packed solver keeps).

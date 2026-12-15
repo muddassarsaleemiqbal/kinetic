@@ -35,6 +35,12 @@ impl PairEntry {
     pub fn start(&self) -> usize {
         self.start
     }
+
+    /// Number of contact points in this pair's run.
+    #[inline]
+    pub fn len_points(&self) -> usize {
+        self.len
+    }
 }
 
 /// Every touching pair, sorted by `(a, b)`, and their points.
@@ -190,9 +196,46 @@ impl ContactSet {
     /// (`ContactPoint::turned_to`), as the narrow phase does for a manifold it keeps; pair by pair, side by side.
     pub fn turn_kept(&mut self, now: &[crate::Now]) {
         self.runs_mut().into_par_iter().with_min_len(256).for_each(|(p, run)| {
-            let Some(pose) = now.get(p.a).and_then(|n| n.pose) else { return };
+            let Some(na) = now.get(p.a) else { return };
+            let Some(pose) = na.pose else { return };
+            if !na.awake && run.first().is_some_and(|q| pose.rotation * q.local_n == q.normal) {
+                return;
+            }
             for point in run {
-                *point = point.turned_to(pose.rotation * point.local_n);
+                let n = pose.rotation * point.local_n;
+                if n != point.normal {
+                    *point = point.turned_to(n);
+                }
+            }
+        });
+    }
+
+    /// Turns kept points only for the sorted pair indices in `runs`, leaving all other pairs untouched.
+    pub fn turn_kept_runs(&mut self, runs: &[usize], now: &[crate::Now]) {
+        let mut out = Vec::with_capacity(runs.len());
+        let mut rest = self.points.as_mut_slice();
+        let mut cursor = 0_usize;
+        for &idx in runs {
+            let Some(p) = self.pairs.get(idx) else { continue };
+            let skip = p.start.saturating_sub(cursor).min(rest.len());
+            let (_, after_skip) = core::mem::take(&mut rest).split_at_mut(skip);
+            let len = p.len.min(after_skip.len());
+            let (run, tail) = after_skip.split_at_mut(len);
+            rest = tail;
+            cursor = p.start + len;
+            out.push((p.a, run));
+        }
+        out.into_par_iter().with_min_len(128).for_each(|(a, run)| {
+            let Some(na) = now.get(a) else { return };
+            let Some(pose) = na.pose else { return };
+            if !na.awake && run.first().is_some_and(|q| pose.rotation * q.local_n == q.normal) {
+                return;
+            }
+            for point in run {
+                let n = pose.rotation * point.local_n;
+                if n != point.normal {
+                    *point = point.turned_to(n);
+                }
             }
         });
     }

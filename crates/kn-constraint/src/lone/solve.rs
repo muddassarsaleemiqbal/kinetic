@@ -15,6 +15,7 @@ mod coarse;
 mod coupled;
 mod patch;
 mod schur;
+mod ssn;
 
 use coarse::Coarse;
 
@@ -328,14 +329,28 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
     let present = has.first().copied().unwrap_or_default();
     let mut stopped = present.not();
     let (mut try1, mut try2) = (present, present);
-    for _ in 0..sweeps.max(1) {
-        let (prev_stopped, before, kept) = (stopped, *e, snapshot_lambda(points, used));
+    for iter in 0..sweeps.max(1) {
+        let (mut prev_stopped, mut before, mut kept) = (stopped, *e, snapshot_lambda(points, used));
         if !BIAS {
             let changed = changed_lanes(&next, &active, used);
             if changed.any() {
                 active = next;
                 coarse = Coarse::new::<true>((points, k), &active, used, (e.ims, ms, is));
                 (try1, try2) = (try1.or(changed), try2.or(changed));
+            }
+        }
+        if !BIAS && iter == 8 {
+            let todo = stopped.not().and(present);
+            let ssn_solved = ssn::try_step(e, points, (has, separations), used, (friction, inv_inertia), todo, h);
+            if ssn_solved.any() {
+                stopped = stopped.or(ssn_solved);
+                if !stopped.not().and(present).any() {
+                    if kn_body::profile::ENABLED {
+                        kn_body::profile::count("packed: relaxing sweeps", 1);
+                    }
+                    break;
+                }
+                (prev_stopped, before, kept) = (stopped, *e, snapshot_lambda(points, used));
             }
         }
         let (skip_split, partial, c_act) = if BIAS {

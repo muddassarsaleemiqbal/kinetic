@@ -19,7 +19,20 @@ impl World {
         self.now = now;
         let mut pairs = broad.pairs(&self.now, &self.jointed, &self.ignored, &self.groups);
         self.broad = broad;
-        pairs.retain(|&(a, b)| self.welded_to(a).is_none_or(|w| self.welded_to(b) != Some(w)));
+        let structure = self.structure();
+        let refresh_welded =
+            self.active.welded.as_ref().is_none_or(|(s, v)| *s != structure || v.len() != self.bodies.len());
+        if refresh_welded {
+            let table: Vec<Option<(usize, usize)>> = (0..self.bodies.len()).map(|b| self.welded_to(b)).collect();
+            self.active.welded = Some((structure, table));
+        }
+        if let Some((_, welded)) = &self.active.welded {
+            pairs.retain(|&(a, b)| {
+                welded.get(a).copied().flatten().is_none_or(|w| welded.get(b).copied().flatten() != Some(w))
+            });
+        } else {
+            pairs.retain(|&(a, b)| self.welded_to(a).is_none_or(|w| self.welded_to(b) != Some(w)));
+        }
         pairs
     }
 

@@ -16,7 +16,7 @@ use crate::view::View;
 use kn_body::Sv;
 
 /// Bodies per task when reading and writing them.
-const BODY_CHUNK: usize = 256;
+const BODY_CHUNK: usize = 64;
 /// Biased passes a substep. A box's face touches at four corners in one plane, one more than the three freedoms
 /// they hold (its height and two tilts), and projected Gauss-Seidel converges slowly on such a redundant set
 /// (Erleben, *Stable, Robust, and Versatile Multibody Dynamics Animation*, 2004, chapter 6): after one pass the
@@ -288,48 +288,34 @@ impl Scene<'_> {
         escaped: impl Fn(usize, (Pose, kn_math::DVec3, kn_math::DVec3)) -> bool + Sync,
     ) -> bool {
         let mut speeds = core::mem::take(&mut self.lone.speeds);
-        let mut keep = Vec::new();
         let h = self.substep();
         let pushed = self.rider_impulses();
         let lone = &self.lone;
         let g = self.settings.gravity;
         let left = core::sync::atomic::AtomicBool::new(false);
-        self.trees
-            .par_iter_mut()
-            .enumerate()
-            .with_min_len(BODY_CHUNK)
-            .map(|(ti, t)| {
-                let is_fixed_rigid = t.rigid && !t.asleep && t.is_fixed_world();
-                if is_fixed_rigid && let Some(l) = t.links.first_mut() {
-                    let mut f_ext = Sv::new(l.torque, g * l.mass + l.force);
-                    for r in &l.riders {
-                        let arm = l.pose.rotation * r.offset.position;
-                        f_ext += Sv::new(arm.cross(r.force) + r.torque, r.force);
-                    }
-                    l.dyn_.at = l.pose.position;
-                    l.dyn_.vb = Sv::ZERO;
-                    l.dyn_.a = Sv::ZERO;
-                    l.dyn_.c = Sv::ZERO;
-                    l.dyn_.pa = -f_ext;
-                    l.dyn_.pa1 = -f_ext;
-                    let first = pushed.partition_point(|&(tree, ..)| tree < ti);
-                    for &(_, rider, impulse) in pushed.get(first..).unwrap_or(&[]).iter().take_while(|p| p.0 == ti) {
-                        l.dyn_.impulse += impulse;
-                        if let Some(ri) = rider
-                            && let Some(r) = l.riders.get_mut(ri)
-                        {
-                            r.impulse += impulse;
-                        }
-                    }
+        let all_kept = core::sync::atomic::AtomicBool::new(true);
+        speeds.resize(self.trees.len(), (None, false));
+        self.trees.par_iter_mut().zip(speeds.par_iter_mut()).enumerate().with_min_len(BODY_CHUNK).for_each(
+            |(ti, (t, speed_out))| {
+                if t.asleep {
+                    *speed_out = (None, false);
+                    return;
+                }
+                if t.rigid && t.is_fixed_world() {
+                    finish_fixed_rigid(ti, t, g, &pushed);
                 }
                 for l in &mut t.links {
                     l.force = kn_math::DVec3::ZERO;
                     l.torque = kn_math::DVec3::ZERO;
                 }
                 let Some(i) = lone.index.get(ti).and_then(|&i| usize::try_from(i).ok()) else {
-                    return ((None, false), true);
+                    *speed_out = (None, false);
+                    return;
                 };
-                let Some((s, m, _)) = lone.body(i) else { return ((None, false), true) };
+                let Some((s, m, _)) = lone.body(i) else {
+                    *speed_out = (None, false);
+                    return;
+                };
                 let motion = m.composite.then(|| m.link_motion((s.v.get(), s.w.get()), h));
                 s.finish(m, t);
                 if let (Some((vb, a)), Some(l)) = (motion, t.links.first_mut()) {
@@ -368,11 +354,14 @@ impl Scene<'_> {
                     && m.force == kn_math::DVec3::ZERO
                     && m.torque == kn_math::DVec3::ZERO
                     && m.levers == kn_math::DMat3::ZERO;
-                (if speeds_wanted { kn_articulation::speed(t) } else { (None, false) }, kept)
-            })
-            .unzip_into_vecs(&mut speeds, &mut keep);
+                if !kept {
+                    all_kept.store(false, core::sync::atomic::Ordering::Relaxed);
+                }
+                *speed_out = if speeds_wanted { kn_articulation::speed(t) } else { (None, false) };
+            },
+        );
         let lone = &mut self.lone;
-        lone.resident = keep.iter().all(|&k| k);
+        lone.resident = all_kept.into_inner();
         lone.speeds = speeds;
         lone.kept.clone_from(&lone.trees);
         left.into_inner()
@@ -391,18 +380,19 @@ impl Scene<'_> {
         let bodies = self.bodies;
         let trees = &*self.trees;
         let resolve = |packed: u32, body: u32| -> Option<(usize, Option<usize>, DVec3)> {
-            let entry = usize::try_from(body).ok().and_then(|i| bodies.get(i))?;
             if packed != STILL {
                 let idx = usize::try_from(packed).ok()?;
                 if !lone.mass.get(idx)?.composite {
                     return None;
                 }
+                let entry = usize::try_from(body).ok().and_then(|i| bodies.get(i))?;
                 let tree = *lone.trees.get(idx)?;
                 return Some((tree, Some(entry.rider?.index), DVec3::ZERO));
             }
             if !has_fixed {
                 return None;
             }
+            let entry = usize::try_from(body).ok().and_then(|i| bodies.get(i))?;
             let kn_body::Place::Link { tree, link: 0 } = entry.place else { return None };
             let t = trees.get(tree)?;
             if !(t.rigid && !t.asleep && t.is_fixed_world()) {
@@ -420,6 +410,16 @@ impl Scene<'_> {
             .flat_map(|(ci, (cb, cl))| {
                 let mut local = Vec::new();
                 for (k, (c, cold)) in cb.iter().zip(cl).enumerate() {
+                    let any_side = c.a.iter().chain(&c.b).any(|&p| {
+                        if p == STILL {
+                            has_fixed
+                        } else {
+                            usize::try_from(p).ok().and_then(|i| lone.mass.get(i)).is_some_and(|m| m.composite)
+                        }
+                    });
+                    if !any_side {
+                        continue;
+                    }
                     let bi = ci * 64 + k;
                     let (n, [t1, t2]) = (c.n.lanes(), c.t.map(|t| t.lanes()));
                     for (lane, ((&a, &b), &[body_a, body_b])) in c.a.iter().zip(&c.b).zip(&cold.bodies).enumerate() {
@@ -489,6 +489,31 @@ impl Scene<'_> {
                 seg.lambda_step = h;
                 seg.span = r.span;
             }
+        }
+    }
+}
+
+/// Populates a fixed-to-world rigid composite's dynamics and rider impulses for its welds' readout.
+fn finish_fixed_rigid(ti: usize, t: &mut kn_articulation::Tree, g: DVec3, pushed: &[(usize, Option<usize>, Sv)]) {
+    let Some(l) = t.links.first_mut() else { return };
+    let mut f_ext = Sv::new(l.torque, g * l.mass + l.force);
+    for r in &l.riders {
+        let arm = l.pose.rotation * r.offset.position;
+        f_ext += Sv::new(arm.cross(r.force) + r.torque, r.force);
+    }
+    l.dyn_.at = l.pose.position;
+    l.dyn_.vb = Sv::ZERO;
+    l.dyn_.a = Sv::ZERO;
+    l.dyn_.c = Sv::ZERO;
+    l.dyn_.pa = -f_ext;
+    l.dyn_.pa1 = -f_ext;
+    let first = pushed.partition_point(|&(tree, ..)| tree < ti);
+    for &(_, rider, impulse) in pushed.get(first..).unwrap_or(&[]).iter().take_while(|p| p.0 == ti) {
+        l.dyn_.impulse += impulse;
+        if let Some(ri) = rider
+            && let Some(r) = l.riders.get_mut(ri)
+        {
+            r.impulse += impulse;
         }
     }
 }

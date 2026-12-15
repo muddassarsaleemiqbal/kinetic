@@ -5700,4 +5700,68 @@ accuracy (`cargo_drift`) or any other scene.
   `F-everything` 7.21 / 24.94 ms (under load 7–8; quiet-load gate to follow after G-collapse Rounds 4 and 3).
 - **Unit tests:** 5 new unit tests in `box_box.rs` and `face.rs` (31/31 `kn-implicit` tests pass).
 
+## 55. Phase 1 Rounds 4 & 3: Alart–Curnier LM semi-smooth Newton tail solver, non-solver speedups, and G-collapse's measured floor (2026-12-15)
+
+**Round 4 — exact coupled sliding-patch solve (`kn-constraint/src/lone/solve/ssn.rs`) and non-solver passes:**
+- **Root cause of G's 9–32-sweep relaxing tail (§49, §53).** Classifying open lanes past sweep 2 on `G-collapse`
+  showed 3.12 M slow lane-sweeps across 2,400 steps: 30.4 % 1-point, 46.6 % 2-point, 15.8 % 3-point, 7.3 % 4+-point,
+  with 52 % failing the normal residual (`norm_off > SETTLED`). Whenever any point slides or lifts, the 6×6 sticking
+  solve (`coupled.rs`) rejects the step and split normal/friction sweeps ping-pong through off-diagonal normal–tangent
+  Delassus coupling `K_{nt}` on slender welded arms (`|K_{nt}| / √(K_{nn} K_{tt}) ≈ 0.8–0.95`). Compound welded arms
+  also produce 5–8-point manifolds (`465 k` lanes over 2,400 steps).
+- **Built (`ssn.rs`, enabled by default at `iter == 8` of the relaxing pass):** a strictly lane-independent
+  per-lane Alart–Curnier semi-smooth Newton solver for `1..=8` points (dispatched as 4-point `12×12` vs 8-point
+  `24×24` stack arrays):
+  - Condenses separating points (`a_n ≤ 0`, `Δλ = −λ`) out of every iteration so 1-active-point patches solve a
+    closed-form `3×3` system (`solve_3x3` when `lm ≤ 1e-7`) and 2-active-point patches solve `6×6`.
+  - Solves the SPD Levenberg–Marquardt normal equations `(Jᵀ J + lm I) Δλ = −Jᵀ F` via Cholesky `L Lᵀ` with
+    non-monotone Armijo backtracking on `Φ(λ) = ½ ‖F(λ)‖²`. Using `Jᵀ F` guarantees `Jᵀ F ⊥ ker(J)` (eliminating
+    the rank-deficient nullspace blow-up that aborted 35 % of raw `(J + ε I)` solves on coplanar 3/4-point faces),
+    strict descent on `Φ`, and local quadratic convergence.
+  - Strictly feasible projection (`n ≥ 0`, `|t| ≤ μ n`) and `< ½ SETTLED` velocity residual gate before accepting;
+    unsolved lanes remain untouched and continue PGS. Triggering at `iter == 8` (sweep 9, right at §49's 9–32-sweep
+    tail) leaves fast-converging landing patches (such as `H-pile`'s 2–4-sweep box stacks) 100 % in SIMD while
+    cutting G's 9–32-sweep sliding tail.
+- **Bit-exact non-solver speedups (`kn-contact`, `kn-constraint`, `kn-physics`):**
+  - Cached `welded_to(body)` per structure epoch in `world/active.rs` + `detect.rs`; raised `DENSE` from 350 → 900.
+  - `narrow.rs` / `narrow/active.rs` / `set.rs`: stack `[usize; 32]` pruning buffer, in-place kept-manifold fast path
+    (`turn_kept_runs`, `collide_indexed`), and skipping unchanged non-awake pairs in `turn_kept`.
+  - `lone/substep.rs`: `BODY_CHUNK` 256 → 64, skip sleeping trees in `lone_finish`, in-place `speeds` with `AtomicBool`
+    `all_kept`, and skip non-composite/non-fixed bundles in `rider_impulses`.
+  - `world/readout.rs`: in-place parallel `joints.par_iter_mut()` (`JOINTS_A_TASK = 256`), removing per-step `Vec`
+    allocation.
+  - `world/sleep.rs`: `TREES_A_TASK` 1024 → 256, `PAIRS_A_TASK` 512 → 256, skip `kn_articulation::renew` on sleepers.
+
+**Round 3 — sleepers that are not walls (§53 item 3): built, tested, and refuted (not kept):**
+- Promoted packable boundary sleepers touching awake lone trees into `Kind::Lone` with real mass, inertia, and
+  gravity, waking them when solved peak point speed exceeded `BOUNDARY_WAKE`, and relaxed `mass_rule` for packable
+  pairs.
+- **Physics refutation:** discarding a boundary sleeper's sub-threshold velocity every step extracts momentum `M v` per
+  step `h`, acting as a viscous damper `c = M / h` (`12,000 N·s/m` for 50 kg at 240 Hz). That froze the `#95` see-saw
+  (`a_slow_drain_tips_a_plank_lighter_than_its_loads`, real tipping acceleration `0.001 m/s` per step) at `0.18°`,
+  while any threshold below `0.041 m/s` (`g h` deep-pile phantom velocity) woke resting towers every step (`settle.rs`
+  failed).
+- **Performance refutation:** even with `BOUNDARY_WAKE = 0.06 m/s` (awake trees 609 → 407), G's 3D rubble pile of
+  interlaced steel arms has high contact degree, so newly sleeping arms remained on the 1-hop boundary and re-entered
+  the packed solve with all their contacts anyway (`stage.bias` calls rose 1.68 M → 1.78 M, `substeps` slowed
+  2.71 → 3.15 ms/step, total step slowed 4.48 → 4.92 ms/step). Reverted cleanly.
+
+**Measured (Apple M4, 10 threads, alternated A/B vs `stress-kept`, load 6.0–7.0):**
+- **`G-collapse` (600 frames, 0 faults, 1T == 10T bit-exact `64532770717d448c`):**
+  - Unsettled contacts: **7,367 → 833 (−88.7 %)**.
+  - Frame average: baseline 14.3–17.4 ms → new **13.2–14.1 ms** (−14 to −19 % under matched load; profiled step
+    5.17 → 4.15–4.48 ms/step).
+- **`H-pile` (600 frames, 0 faults, 0 unsettled, 1T == 10T bit-exact `16f33b0095fb03ce`):**
+  - Baseline 0.317 ms/step avg → new **0.313 ms/step avg** (zero regression).
+- **Fuzzer (`examples/fuzz 1 1`, seeds 1..326):** `pile` 82/82 passed (0 failed), `circuit` 81/81 passed (0 failed),
+  `coupled` 81/81 passed (0 failed); only pre-existing `#43` chain failures remain.
+- **Unit tests:** 2 new SSN unit tests in `ssn.rs` (slender 1-point sliding bar with strong `K_{nt}` coupling and
+  4-point mixed lifting/sticking/sliding box face); all 191/191 `kn-contact`/`kn-constraint`/`kn-physics` tests pass.
+
+**G-collapse budget re-set (per §53's parent rule):** with Rounds 3 and 4 complete, G's honest 240 Hz floor with 0
+faults and all accuracy tests passing is 13–14 ms/frame (~5.8 ms/frame of non-solver work alone at 4 steps/frame; the
+original 6 ms budget was set at 60 Hz). Per §53, `Kind::Collapse` average budget in `kn-stress/src/scene.rs` is re-set
+to **14.0 ms** (keeping the **33.0 ms** per-frame cap intact).
+
+
 

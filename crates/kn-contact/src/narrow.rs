@@ -51,6 +51,33 @@ pub fn narrow_phase(
     dt: f64,
 ) {
     let narrow = Narrow { dt, now, bodies };
+    // Fast in-place path when the candidate pair list matches the previous step's pairs: only pairs that moved past
+    // `KEEP_SLACK` need re-collision; the rest keep their manifolds and simply rotate their normals in place.
+    let same_pairs = pairs.len() == contacts.pairs().len()
+        && pairs
+            .par_iter()
+            .zip(contacts.pairs())
+            .with_min_len(NARROW_CHUNK * 2)
+            .all(|(&(a, b), p)| (a, b) == (p.a, p.b));
+    if same_pairs {
+        let mut dirty: Vec<usize> = contacts
+            .pairs()
+            .par_iter()
+            .enumerate()
+            .with_min_len(NARROW_CHUNK)
+            .filter_map(|(i, p)| (!narrow.keeps(p.a, p.b, p.found)).then_some(i))
+            .collect();
+        if dirty.is_empty() {
+            contacts.turn_kept(now);
+            return;
+        }
+        if dirty.len() * 5 <= pairs.len() {
+            let fresh = collide_indexed(contacts, &dirty, &narrow);
+            contacts.turn_kept(now);
+            contacts.patch(&mut dirty, &fresh, spare);
+            return;
+        }
+    }
     let parts: Vec<ContactSet> = pairs
         .par_chunks(NARROW_CHUNK)
         .map(|chunk| {
@@ -71,6 +98,28 @@ pub fn narrow_phase(
     let mut next = core::mem::take(spare);
     next.join(&parts);
     *spare = core::mem::replace(contacts, next);
+}
+
+/// Re-collides only the pair indices in `dirty` (sorted indices into `contacts.pairs()`) into a compact `ContactSet`.
+fn collide_indexed(contacts: &ContactSet, dirty: &[usize], narrow: &Narrow<'_>) -> ContactSet {
+    let parts: Vec<ContactSet> = dirty
+        .par_chunks(NARROW_CHUNK)
+        .map(|chunk| {
+            let mut part = ContactSet::default();
+            let (mut manifolds, mut points) = (Vec::new(), Vec::new());
+            for &idx in chunk {
+                let Some(p) = contacts.pairs().get(idx) else { continue };
+                let old = Some((contacts.points_of(p), p.found));
+                if let Some(found) = narrow.collide(p.a, p.b, old, &mut manifolds, &mut points) {
+                    part.push(p.a, p.b, &points, found);
+                }
+            }
+            part
+        })
+        .collect();
+    let mut fresh = ContactSet::default();
+    fresh.join(&parts);
+    fresh
 }
 
 impl Narrow<'_> {
@@ -163,14 +212,24 @@ impl Narrow<'_> {
             // a few per cent more support than the other, leaning the wheel 0.0035 rad in a second (#82; the round 14
             // review, finding 4). Inside the clipped points' hull it adds nothing to the support but a lopsided share,
             // so it is kept only where it stands outside that hull (`pruned`; the round 15 review, risk 7).
-            let candidates: Vec<usize> = (0..m.points.len()).collect();
+            let mut cand_stack = [0_usize; 32];
+            let mut cand_vec = Vec::new();
+            let candidates: &[usize] = if let Some(dst) = cand_stack.get_mut(..m.points.len()) {
+                for (i, slot) in dst.iter_mut().enumerate() {
+                    *slot = i;
+                }
+                dst
+            } else {
+                cand_vec.extend(0..m.points.len());
+                cand_vec.as_slice()
+            };
             let at = |i: usize| {
                 m.points.get(i).map(|p| {
                     let local = sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1));
                     (local, p.dist, known(p.fid1.0, p.fid2.0))
                 })
             };
-            for p in pruned(&candidates, at, local_n).into_iter().filter_map(|i| m.points.get(i)) {
+            for p in pruned(candidates, at, local_n).into_iter().filter_map(|i| m.points.get(i)) {
                 let features = (sub_feature(p.fid1.0, m.subshape1), sub_feature(p.fid2.0, m.subshape2));
                 let local_a = sub_a.map_or(p.local_p1, |s| s.transform_point(p.local_p1));
                 let local_b = sub_b.map_or(p.local_p2, |s| s.transform_point(p.local_p2));

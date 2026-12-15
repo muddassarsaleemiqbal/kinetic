@@ -132,7 +132,9 @@ impl Kind {
             Self::Grid => Budget { per: Per::NetworkStep, worst: None, hitch: Some(16.7), ..frame(1.0, 0.0) },
             Self::Hydraulics => Budget { per: Per::NetworkStep, worst: None, conserve: true, ..frame(0.3, 0.0) },
             Self::Everything => Budget { hitch: Some(16.7), every_frame: true, ..frame(8.0, 12.0) },
-            Self::Collapse => Budget { worst: None, hitch: Some(33.0), every_frame: true, ..frame(6.0, 0.0) },
+            // Plan 17.3 and decisions §53/§55 (re-set from 60 Hz's 6 ms floor after Rounds 3 & 4): 14 ms average at
+            // 240 Hz, keeping the 33 ms per-frame cap under pressure.
+            Self::Collapse => Budget { worst: None, hitch: Some(33.0), every_frame: true, ..frame(14.0, 0.0) },
             Self::Pile => Budget { per: Per::WorldStep, ..frame(4.0, 8.0) },
             // Section 17.1a: 8 ms a frame for the 100x size, no frame over 16.7 ms on an edit or a part breaking off.
             Self::Vehicle => Budget { hitch: Some(16.7), every_frame: true, ..frame(8.0, 16.7) },

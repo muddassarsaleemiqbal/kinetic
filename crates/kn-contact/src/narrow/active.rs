@@ -38,6 +38,54 @@ pub fn narrow_active(
     (now, bodies, dt): (&[Now], &[BodyEntry], f64),
 ) {
     let narrow = Narrow { dt, now, bodies };
+    // Fast in-place path when the active candidate pairs match the active runs: turn kept runs in place and only
+    // re-collide the subset whose relative motion exceeded `KEEP_SLACK`.
+    let same_active = pairs.len() == runs.len()
+        && pairs
+            .par_iter()
+            .zip(runs.par_iter())
+            .with_min_len(NARROW_CHUNK * 2)
+            .all(|(&(a, b), &idx)| contacts.pairs().get(idx).is_some_and(|p| (a, b) == (p.a, p.b)));
+    if same_active {
+        let mut dirty: Vec<usize> = runs
+            .par_iter()
+            .copied()
+            .with_min_len(NARROW_CHUNK)
+            .filter(|&idx| contacts.pairs().get(idx).is_none_or(|p| !narrow.keeps(p.a, p.b, p.found)))
+            .collect();
+        if dirty.is_empty() {
+            contacts.turn_kept_runs(runs, now);
+            return;
+        }
+        if dirty.len() * 5 <= runs.len() {
+            let fresh = super::collide_indexed(contacts, &dirty, &narrow);
+            contacts.turn_kept_runs(runs, now);
+            let old_len = contacts.pairs().len();
+            let same_counts = dirty.len() == fresh.pairs().len()
+                && dirty.iter().zip(fresh.pairs()).all(|(&i, p)| {
+                    contacts
+                        .pairs()
+                        .get(i)
+                        .is_some_and(|old| (old.a, old.b, old.len_points()) == (p.a, p.b, p.len_points()))
+                });
+            if same_counts {
+                contacts.patch(&mut dirty, &fresh, spare);
+                return;
+            }
+            // Count changed: patch and rebuild `runs` only if pair indices shifted.
+            contacts.patch(&mut dirty, &fresh, spare);
+            if contacts.pairs().len() != old_len || !same_counts {
+                let awake = |b: usize| now.get(b).is_some_and(|n| n.awake);
+                *runs = contacts
+                    .pairs()
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, p)| (awake(p.a) || awake(p.b)).then_some(i))
+                    .collect();
+            }
+            return;
+        }
+    }
     let found = {
         let set: &ContactSet = contacts;
         let parts: Vec<ContactSet> = pairs
