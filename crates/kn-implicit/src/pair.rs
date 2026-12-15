@@ -12,6 +12,7 @@ use crate::model::Settings;
 use crate::rows::Surface;
 
 mod colour;
+mod kept;
 mod pgs;
 mod reduce;
 
@@ -92,6 +93,9 @@ pub(crate) struct PairState {
     /// which [`reduce::keep`] picks the ones a patch keeps.
     patch: Vec<(DVec3, DVec3, f64)>,
     spots: Vec<(DVec3, f64)>,
+    /// The pairs' manifolds kept this step and the last (`kept.rs`).
+    kept: kept::Kept,
+    old_kept: kept::Kept,
 }
 
 impl core::fmt::Debug for PairState {
@@ -194,6 +198,8 @@ impl PairState {
             manifolds: Vec::new(),
             patch: Vec::new(),
             spots: Vec::new(),
+            kept: kept::Kept::default(),
+            old_kept: kept::Kept::default(),
         }
     }
 
@@ -221,6 +227,8 @@ impl PairState {
     pub(crate) fn detect(&mut self, bodies: &[Body], group_of: &[Option<usize>], surfaces: &[Surface], s: &Settings) {
         core::mem::swap(&mut self.contacts, &mut self.old_contacts);
         self.contacts.clear();
+        core::mem::swap(&mut self.kept, &mut self.old_kept);
+        self.kept.clear();
         let h = s.step;
         let margin = s.margin;
         let mut has_unmerged_loose = false;
@@ -333,6 +341,8 @@ impl PairState {
         self.jointed.binary_search(&(a, b)).is_err()
     }
 
+    /// Pair `(a, b)`'s contacts: from its manifold kept since an earlier step if the pair has moved little relative to
+    /// each other since (`kept.rs`), else from its shapes collided again out to `margin + KEEP_SLACK` and kept.
     fn collide_pair(
         &mut self,
         a: usize,
@@ -342,17 +352,68 @@ impl PairState {
         manifolds: &mut Vec<ContactManifold<(), ()>>,
     ) {
         let (Some(ba), Some(bb)) = (bodies.get(a), bodies.get(b)) else { return };
+        let reach = margin + kept::KEEP_SLACK;
         // Quick body-vs-body sphere reject before iterating pieces (crucial for large welded crane composites).
-        let body_lim = ba.bound_radius + bb.bound_radius + margin;
+        let body_lim = ba.bound_radius + bb.bound_radius + reach;
         if (ba.x - bb.x).length_squared() > body_lim * body_lim {
             return;
         }
+        let at = kept::relative(ba, bb);
+        if !self.old_kept.carry((a, b), at, bb.bound_radius, &mut self.kept) {
+            self.kept.begin(a, b, at);
+            self.collide_shapes((a, ba), (b, bb), reach, manifolds);
+            self.kept.end();
+        }
+        // The pair's patches placed where the bodies stand, each one's points within the margin kept by `reduce`.
+        let Self { kept, patch, spots, contacts, old_contacts, .. } = self;
+        for (p, points) in kept.last() {
+            let normal = (ba.q * p.n).normalize_or_zero();
+            if normal.length_squared() < 0.5 {
+                continue;
+            }
+            let (t1, t2) = tangents(normal);
+            patch.clear();
+            patch.extend(points.iter().filter_map(|&(la, lb)| {
+                let (point_a, point_b) = (ba.x + ba.q * la, bb.x + bb.q * lb);
+                let dist = (point_b - point_a).dot(normal);
+                (dist <= margin).then_some((point_a, point_b, dist))
+            }));
+            spots.clear();
+            spots.extend(patch.iter().map(|&(at, _, d)| (at, d)));
+            for i in reduce::keep(spots, normal).into_iter().flatten() {
+                let Some(&(point_a, point_b, dist)) = patch.get(i) else { continue };
+                let impulse = warm_lookup(old_contacts, a, b, point_b, normal, t1, t2);
+                contacts.push(PairContact {
+                    body_a: a,
+                    body_b: b,
+                    point_a,
+                    point_b,
+                    normal,
+                    t1,
+                    t2,
+                    dist,
+                    friction: p.friction,
+                    impulse,
+                });
+            }
+        }
+    }
+
+    /// Collides the pieces of bodies `a` and `b` out to `reach`, adding each manifold to the pair begun last in
+    /// `kept`: its normal in a's axes, each point on each body in that body's axes.
+    fn collide_shapes(
+        &mut self,
+        (a, ba): (usize, &Body),
+        (b, bb): (usize, &Body),
+        reach: f64,
+        manifolds: &mut Vec<ContactManifold<(), ()>>,
+    ) {
         let (Some(ca), Some(cb)) = (self.colliders.get(a), self.colliders.get(b)) else { return };
         let disp = DefaultQueryDispatcher;
         for (pi, pa) in ba.pieces.iter().enumerate() {
             let Some(sa) = ca.get(pi) else { continue };
             let pos_a = ba.x + ba.q * pa.at;
-            let pa_body_lim = pa.radius + bb.bound_radius + margin;
+            let pa_body_lim = pa.radius + bb.bound_radius + reach;
             if (pos_a - bb.x).length_squared() > pa_body_lim * pa_body_lim {
                 continue;
             }
@@ -363,48 +424,25 @@ impl PairState {
                     continue;
                 }
                 let pos_b = bb.x + bb.q * pb.at;
-                let pair_lim = pa.radius + pb.radius + margin;
+                let pair_lim = pa.radius + pb.radius + reach;
                 if (pos_a - pos_b).length_squared() > pair_lim * pair_lim {
                     continue;
                 }
                 let pose_b = PPose::from_parts(pos_b, bb.q * pb.rot);
                 let pos12 = pose_a.inv_mul(&pose_b);
                 manifolds.clear();
-                if disp.contact_manifolds(&pos12, sa.as_ref(), sb.as_ref(), margin, manifolds, &mut None).is_err() {
+                if disp.contact_manifolds(&pos12, sa.as_ref(), sb.as_ref(), reach, manifolds, &mut None).is_err() {
                     continue;
                 }
                 let mu = det::sqrt(pa.friction * pb.friction);
                 for m in manifolds.iter() {
-                    let normal = (pose_a.rotation * m.local_n1).normalize_or_zero();
-                    if normal.length_squared() < 0.5 {
-                        continue;
-                    }
-                    let (t1, t2) = tangents(normal);
-                    self.patch.clear();
-                    self.patch.extend(
-                        m.points
-                            .iter()
-                            .filter(|pt| pt.dist <= margin)
-                            .map(|pt| (pose_a * pt.local_p1, pose_b * pt.local_p2, pt.dist)),
-                    );
-                    self.spots.clear();
-                    self.spots.extend(self.patch.iter().map(|&(at, _, d)| (at, d)));
-                    for i in reduce::keep(&self.spots, normal).into_iter().flatten() {
-                        let Some(&(point_a, point_b, dist)) = self.patch.get(i) else { continue };
-                        let impulse = warm_lookup(&self.old_contacts, a, b, point_b, normal, t1, t2);
-                        self.contacts.push(PairContact {
-                            body_a: a,
-                            body_b: b,
-                            point_a,
-                            point_b,
-                            normal,
-                            t1,
-                            t2,
-                            dist,
-                            friction: mu,
-                            impulse,
-                        });
-                    }
+                    // The piece's frame in its body's: the points and the normal into each body's axes.
+                    let points = m
+                        .points
+                        .iter()
+                        .filter(|pt| pt.dist <= reach)
+                        .map(|pt| (pa.at + pa.rot * pt.local_p1, pb.at + pb.rot * pt.local_p2));
+                    self.kept.patch(pa.rot * m.local_n1, mu, points);
                 }
             }
         }

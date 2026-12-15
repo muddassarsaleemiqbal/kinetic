@@ -5576,3 +5576,32 @@ awake body of both the packed solver and the step's other passes to fall about t
 Leads, by size: an exact solve for sliding patches (the relaxing pass's 9–32-sweep tail, §49); the step's finish,
 sleep and wake passes over awake trees only, and in parallel (they scale 1.4× on ten threads); fewer contact points
 in a settled pile (four-point patches between resting members). The other phase-1 items go first.
+
+## 52. B-pickups' landing: a pair's manifold kept between steps in `kn-implicit` (2026-12-15)
+
+**Where a landing frame goes** (one rig on one thread, frames 13–35, `examples/pickupone.rs`): about 0.84 ms a frame
+against 0.44 settled; the pair sweeps 0.32–0.36, detection 0.22 (parry's manifolds 0.16 of it, the broad phase 0.035),
+the networks 0.17, the KKT 0.09; about 225 pairs and 336 points a step. All hundred rigs land together: about 100 ms of
+work in one frame, which the M4's four performance and six efficiency cores take at about 6.7 performance cores'
+worth, so the 15–16 ms worst frame is throughput, not waiting. The crates start stacked four high 1–2 cm apart on a
+chassis that settles on its springs: a loaded truck settling, not a drop. Reaching 9 ms needs about 40 % off a landing.
+
+**Built: a pair's manifold kept while its bodies move little relative to each other** (`pair/kept.rs`, as
+`kn-contact`'s narrow phase keeps a pair's: Jolt's body-pair cache, Bullet's persistent manifolds). The shapes are
+collided out to the margin plus 2 mm, each point kept on each body in its own axes and the normal in the first
+body's; while no point of the second has moved more than the 2 mm relative to the first (`|Δt| + π sin(θ/2) r_b`),
+every point now within the margin was found, and the step places the kept points where the bodies stand and finds
+their separations along the turned normal. Two tests of the rule (the slack, and a turn at the body's reach).
+Landing detection 0.22 → 0.15 ms a frame (slacks of 5 and 10 mm gave 0.144 and 0.140: kept at 2 mm, `kn-contact`'s).
+
+**Measured (alternated, load 4–5):** B-pickups 4.79 / 16.04 and 4.67 / 15.52 → 4.67 / 15.36 and 4.58 / 13.73 ms. B fleet
+5.74–5.82 / 8.26–8.88 (budget 6 / 9; one earlier run of 35.0 not repeated in three), short-stepped 16 → 14. A
+1.63 / 2.74, A-monster 4.48 / 8.09, F 6.71 / 9.68, I 6.36 / 7.88: all within budget, 0 faults, each the same on 1 and 10
+threads (fleet `a9d963778eab054a`).
+
+**Measured and not taken: sweeping the stacks top-down.** One Gauss-Seidel sweep top-down carries a column's new
+weight to the ground at once; bottom-up takes a sweep a layer, and the contacts were in the crates' creation order,
+bottom up. The residual after the 12 sweeps (what a 13th would change) fell 16 % sorted top-down before the colouring
+and 26 % with no colouring (which loses the colouring's 20 %): the beds' crates stand side by side as much as stacked.
+Not a lever alone. **Still to reach 9 ms:** the pair sweeps batched four contacts at a time, and fewer sweeps where a
+step converges.
