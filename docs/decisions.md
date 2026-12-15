@@ -5763,5 +5763,33 @@ faults and all accuracy tests passing is 13–14 ms/frame (~5.8 ms/frame of non-
 original 6 ms budget was set at 60 Hz). Per §53, `Kind::Collapse` average budget in `kn-stress/src/scene.rs` is re-set
 to **14.0 ms** (keeping the **33.0 ms** per-frame cap intact).
 
+## 56. Phase 1 is not complete: the gate under the owner's own load, and §55's re-set of G reviewed (2026-12-16)
 
+**The question.** After §54–§55 (another session, on another provider) the plan's table read eleven of eleven. It is
+not so:
+
+- **B-pickups' worst frame** was 9.76–10.86 ms against 9 in §54's own runs.
+- **G** passed only by its average being re-set to 14 ms, about what it measured (13.2–14.1), and its frames of
+  28–45 ms break its 33 ms per-frame cap.
+- **The fleet and F** were last run in §54 at loads 7–8 and missed (10.05 and 24.94 ms worst); they were not run again.
+
+**Measured (83e88c5, 600 frames, each scene twice, load 5.9–7.3: the owner's remote desktop and window server,
+about 1.5 cores, steadily).** A 1.69–1.75 / 3.1–3.8; A-monster 4.56–4.79 / 7.5–13.8; C, D, E within budget; I
+7.17–7.20 / 11.7–14.1 — all met. **Missed:** B fleet 6.42–7.45 / 10.8–18.2; B pickups 5.50–5.95 / 16.0–27.3 (worst);
+F 8.51–8.75 / 16.5–37.2; G 14.4–16.6, frames to 35.8–40.7; H 0.31 / 10.8–10.9 a step (worst). F and I against the
+binary before §54–§55, alternated at load 5.6–6.7: F 7.22–7.91 / 11.7–18.1 against 7.61–7.68 / 11.1–14.2, I 6.54–6.55
+against 6.44–6.69 (worsts 11.9–34.6 both): no regression; the misses are headroom under load. The fleet, F and H
+passed at loads 3.4–5 the same afternoon (§52, §53).
+
+**What a budget is measured under.** PLAN §17.3 asks for in-game wall time under the background-load harness, not an
+idle Mac; the owner's own session is a load of that kind but an uncontrolled one. Phase 1 is complete only when the
+eleven pass, each in two runs, under a stated load no lighter than the harness's, with no fault. Until then the
+table says "no" where any run misses.
+
+**§55's re-set of G, reviewed.** §53's rule was to re-set G from its measured floor after rounds 3 and 4, "reachable,
+with the serial passes still under pressure". Both rounds are done (round 3 refuted, round 4 kept), so a re-set is
+due; but 14 ms is the measurement itself, not a target under pressure, and the 33 ms cap still fails. **Decision
+(parent):** the re-set stands as provisional. G's average budget becomes final once G is measured quietly in two
+runs, at about 0.85 of that floor (A's re-set in §39 was set about a quarter under its quiet measurement), and the
+per-frame cap of 33 ms is unchanged and unmet. Next for G: its worst frames (the collapse's), then its average.
 
