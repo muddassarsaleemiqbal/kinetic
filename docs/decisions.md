@@ -5975,3 +5975,14 @@ it (steps 480–500, the collapse at its most violent) split to 2 substeps throu
 substeps", recorded since round 5): the spinning fragment's island steps in as many substeps as its turn needs and the
 pile in one. The gain is the split steps' extra substeps, most of the collapse frames' cost above the settled pile's.
 
+**§64 continued: the split's ceiling, and the turn limit kept.** With the step never split (an experiment only), G under
+the harness: work peak 35.4 → **20.9 ms** (well inside the 33 ms cap), average 14.35 → 13.65 (5 %): the split is all
+of G's worst frame and little of its average. Mainstream engines do not split at all but clamp a body's turn per
+substep (Box2D v3's `b2_maxRotation`, a quarter turn; Jolt's maximum angular velocity), which loses the spin; this
+core splits at 0.25 rad instead. Counting a lone free body's turn at half (letting it turn 0.5 rad a substep) passed
+all 378 tests, so none guards this, and in a spinning steel bar (0.3 × 0.1 × 0.1 m, 100 rad/s end over end, 1 m/s
+sideways, dropped on the ground, 0.5 s) against a 16-substep reference it kept 2.04 J of the reference's 5.06 J
+against the present rule's 3.42 J: the limit does work, and is kept. The fix remains per-body substeps: the spinning
+fragment's own contacts substepped, the rest of the world once. A test to come first: that bar's landing within a
+stated tolerance of the reference, at the default settings.
+
