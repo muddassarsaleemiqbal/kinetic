@@ -5149,3 +5149,58 @@ crane never left a commit unconverged. Confirm it at the next quiet rebaseline.
 3. **H's landing steps 34–47** (8.06–8.56 ms against 8): the relaxing pass gives a contact about 3.9 sweeps against
    1.25 elsewhere. Look at the warm start of new contacts as each layer lands.
 4. **G's average:** left to the `gcollapse` spike (`kinetic-research/spikes/gcollapse`).
+
+## 42. Core stress gate, phase 1 continued on a cloud machine (2026-12-15)
+
+Phase 1 (`research/KINETIC-CORE-FINAL-PLAN.md` §0) continued from §41's handover. Every timing below is from a 4-core
+cloud machine (Xeon at 2.1 GHz), not the M4: it is several times slower and noisy (the same binary's fleet average
+moves 20.6–24.8 ms between runs), so each change was judged by alternating two binaries built in separate target
+directories, at least three runs each, and the M4 numbers in §41 stand until a sign-off run there.
+
+### Landed
+
+| Commit | Change | Measured (cloud machine) |
+| --- | --- | --- |
+| 2b7cf5f | Pair contact sweeps on precomputed Jacobian rows | B pickups worst 107.8 → 86.3 ms, average 19.3 → 18.9 |
+| c9d6220 | H: each pair's sticking anchors set in one pass | H worst step 31.4 → 30.3 ms; bit for bit |
+| 81d2e70 | The factor updates a diagonal block's lower triangle alone | B fleet worst 75/49/49 → 41/42/43 ms; bit for bit |
+| c5e3a80 | A held joint's spring and damper at the step's end; sticking keeps no motion; friction turns once a step | B fleet on one thread: physics 52.4 → 50.2, networks 25.5 → 22.9 ms a frame |
+
+**c5e3a80, the cranes' cylinder friction.** Late in the fleet's run (frames 550–600) every island step used all four
+active-set passes. A trace counted 79,605 friction flips in 4,000 island steps, on the oil-held rams. A joint held by
+a limit or by sticking friction took its spring and damper at the step's start (`−k q − c q̇`); on a stiffly damped
+ram that phantom force dwarfed the seal friction, so the stick row's impulse turned it to sliding and back every
+pass. Now a held row's spring and damper are taken at the rate it sets and the place it reaches, as a free row's are;
+the stick row aims at no motion (Stewart & Trinkle, IJNME 39, 1996) instead of SPOOK's carried ninth of the old rate;
+and a joint's friction turns at most once a step (Karnopp, 1985, decides once a step). The test
+`damped_slider_with_friction_stops_dead` failed before (1.1e-4 m/s after the first step against backward Euler's 0).
+The seed-16 crane's fold moved from step 1762 to **2257**, still with no unconverged solve; its test follows it.
+Whole-run profile: kkt −13 %, partial refactorisations 66,770 → 55,532 in 48,000 island steps. Fleet: faults 0,
+short-stepped 24 (was 16), widest loop gap 7.18e-4 m (was 2.87e-4). B pickups, F and A: faults 0.
+
+### Traced, not changed
+
+- **The fleet's slow frames (about 370–600).** Each island step still flips about four friction states and 1.4 limit
+  states, on the boom and luffing rams (joints 0–14 of each crane). A trace of one ram shows the oil's drive force
+  swinging step to step (−2.8e4 to +2.6e5 N) with a period of four to five steps, about 50 Hz: the oil column's own
+  spring against the boom's mass (`k = β A² / V`, about 2e7 N/m, gives 30–50 Hz for a few hundred kilograms). That is
+  the physics resolving a lightly damped hydraulic mode, not a solver fault.
+- **The fleet's worst frame (frame 495 on this machine, 45–50 ms against a 19 ms average on four threads) is one
+  crane's fold.** Crane 19's networks take 47 ms of its 50 ms there: twice in the frame its whole step's Newton runs to
+  100 iterations at a counterbalance valve's load port (the cross-piloted fold of §25), and its short steps fail
+  eleven times at their 30-iteration limit. Of that frame's ~700 Newton iterations on the crane, about 530 are on
+  solves that fail. The other cranes take 3–12 ms each, so the frame waits on the one task.
+- **The linear step's fallbacks.** About 70 % of island steps have a part whose linear step's end residual passes
+  `LINEAR_ACCEPT` (1e6). The end residuals form one continuous spread from 1e3 to 1e12 tolerances, not two groups, so
+  the threshold cuts into smooth linearisation error as well as switching. Not changed: §15's measurement on scene A
+  is what set it.
+
+### Tried and dropped
+
+- **Stopping a Newton solve that has not lowered its best residual in 16 iterations** (measured over the fleet's
+  10 s: 67,607 solves; converged solves' longest such run was 12 or less but for 5; failing solves' 58–97). It cuts a
+  fold's wasted iterations, but the whole run's Newton iterations did not change (1,265,133 → 1,266,299; failing
+  solves are 0.8 % of them), it changed the fleet's results (short-stepped 24 → 28), and three alternated runs each
+  could not separate its worst frame from the noise (49/55/47 against 56/38/40 ms). Not kept.
+- From earlier in the session, not kept: a cache of contact pairs between steps, a refactor of the pair sweeps'
+  PGS, and interleaving the pair sweeps' order. None beat the noise.
