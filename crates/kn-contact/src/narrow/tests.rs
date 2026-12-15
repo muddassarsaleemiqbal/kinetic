@@ -1,6 +1,7 @@
 use kn_body::{BodyEntry, Material, Place, Pose};
 use kn_geom::{Shape, collider};
 use kn_math::{DQuat, DVec3};
+use kn_units::Meters;
 
 use crate::{ContactSet, Now, narrow_phase};
 
@@ -250,4 +251,32 @@ fn a_box_face_is_the_one_every_point_shares() {
     let square = [(-0.1, 0.1), (-0.1, -0.1), (0.1, 0.1), (0.1, -0.1)].map(|(x, z)| DVec3::new(x, 0.05, z));
     assert_eq!(super::box_face(&plank, square.into_iter()), Some(DVec3::Y));
     assert_eq!(super::box_face(&ground, [DVec3::new(2.8, 0.5, 1000.0)].into_iter()), None);
+}
+
+/// A capsule of zero length is a ball, and its contacts are finite. parry's capsule on a degenerate segment met a
+/// rod's end with its points on the rod not a number (the fuzzer's chain seed 300008, issue #43): the rows built on
+/// them gave the whole chain's solve no finite answer, and the tree faulted on its first step.
+#[test]
+fn a_capsule_of_zero_length_meets_a_rods_end_at_finite_points() {
+    let ball = Shape::Capsule { half_length: Meters::new(0.0), radius: Meters::new(0.030_423_475_315_673_097) };
+    let rod = Shape::Cylinder {
+        half_length: Meters::new(0.491_652_591_905_065_2),
+        radius: Meters::new(0.021_259_622_495_853_555),
+    };
+    let pa = Pose::new(
+        DVec3::new(1.466_027_628_311_299_2, 2.118_898_293_121_641, -0.715_805_448_002_107_2),
+        DQuat::from_xyzw(0.0, -0.001_652_952_056_840_572, -0.695_021_847_158_159_5, 0.718_986_717_347_657_2),
+    );
+    let pb = Pose::new(
+        DVec3::new(1.146_934_534_544_188_6, 2.403_831_171_424_125, -0.882_562_105_589_945_5),
+        DQuat::from_xyzw(0.0, 0.503_362_130_864_124_7, 0.764_890_921_743_498_5, 0.401_955_772_500_297_9),
+    );
+    let bodies = [body(ball), body(rod)];
+    let (mut contacts, mut spare) = (ContactSet::default(), ContactSet::default());
+    let now = [now(pa, &ball), now(pb, &rod)];
+    narrow_phase(&mut contacts, &mut spare, &[(0, 1)], &now, &bodies, 1.0 / 240.0);
+    assert!(!contacts.points().is_empty());
+    for p in contacts.points() {
+        assert!(p.local_a.is_finite() && p.local_b.is_finite() && p.centre_b.is_finite(), "{p:?}");
+    }
 }

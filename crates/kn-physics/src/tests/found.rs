@@ -317,7 +317,6 @@ fn links_welded_across_each_other_do_not_collide() {
 /// step. Without the springs it still faults in its first step, its rows' masses then 1e2 to 1e4 kg. Every link must
 /// stay finite and below 50 m/s through a second, with no fault.
 #[test]
-#[ignore = "open: contacts between a tree's own links fault its free motion (issue #43)"]
 fn a_chain_with_a_bar_across_its_own_rod_stays_finite() {
     let mut world = World::new(crate::Settings::default());
     let start = DVec3::new(0.0, 17.35409005370175, 0.0);

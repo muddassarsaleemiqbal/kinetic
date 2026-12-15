@@ -12,6 +12,9 @@ pub fn collider(shape: &Shape) -> SharedShape {
     match *shape {
         Shape::Box { half_extents } => SharedShape::cuboid(half_extents.x, half_extents.y, half_extents.z),
         Shape::Sphere { radius } => SharedShape::ball(radius.value()),
+        // A capsule of no length is a ball, and given as one: parry's capsule on a degenerate segment found contact
+        // points that were not a number on a rod's end (issue #43).
+        Shape::Capsule { half_length, radius } if half_length.value() <= 0.0 => SharedShape::ball(radius.value()),
         Shape::Capsule { half_length, radius } => {
             let h = half_length.value();
             SharedShape::capsule(DVec3::new(-h, 0.0, 0.0), DVec3::new(h, 0.0, 0.0), radius.value())
