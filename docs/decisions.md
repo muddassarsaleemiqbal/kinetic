@@ -5947,3 +5947,18 @@ pickups' rigs.
   (§61) and the pool's four P-units it would take about 7.9 ms; it takes 8.8–9.1, so both the work and the pool's use
   of its cores fall about a tenth short.
 
+## 63. B-pickups' rig under a sampling profiler (2026-12-16)
+
+One rig, one thread (Time Profiler, `pickupone`, 3,000 frames): its step 53.5 % of the samples; the networks' per-part
+solve 21.8 % with what it calls and the commits' latency bookkeeping 10.7 %; the KKT's column scaling 8.0 % and
+Cholesky 3.6 %; the contacts' folding into the KKT 5.3 %; the joints' rows 3.2 %; `libm`'s `exp` and `pow` 3.8 % (the
+diodes' and lamps' laws); the lamps' commits 1.1 %. A settled rig frame is about 0.32 ms: the harness about 46 % (its
+radial solve about 0.10, its commits 0.05), the KKT about 35 %. A landing frame is 0.54 ms (0.84 before §54).
+
+**Measured and not kept:** the rigs' harnesses without latency (the scene toggles a circuit on every rig every step and
+its lamps heat, so little is latent): 61.0–61.2 against 61.5–61.9 ms over frames 100–300, about 1 %; and its state hash
+changes, filed as #100 (most likely the rounding-level rest of linear parts that `latency.rs` documents; to confirm with
+`gate.rs`'s latency comparison). No single place holds the eighth of the work the fleet and the pickups are over by
+(§61): the next round is the crane's and the rig's step taken apart as a whole (its KKT, its harness and its contacts'
+folding), not one kernel.
+
