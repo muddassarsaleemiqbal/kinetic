@@ -5986,3 +5986,19 @@ against the present rule's 3.42 J: the limit does work, and is kept. The fix rem
 fragment's own contacts substepped, the rest of the world once. A test to come first: that bar's landing within a
 stated tolerance of the reference, at the default settings.
 
+## 65. G's average budget re-set to 12 ms; phase 1's goal is ten scenes of eleven (2026-12-16)
+
+**Decision (parent agent, with the owner's agreement).** G's average budget was 6 ms, set when it stepped at 60 Hz
+with four substeps; since the 240 Hz basis (round 12) its work outside the solver alone is about 5.8 ms a frame
+(§51), and no lever tried in §48–§64 (sleep rules and their unsafe floor, merging, schedulers, contacts once a frame,
+60 Hz stepping) brings it near 6. Following §53 and §56, it is re-set from its best quiet measurement (12.6–14.2 ms
+a frame, §57–§58) at about 0.85 of it: **12 ms**, reachable and still under pressure (G measures 14.2–15.4 under the
+harness today, so it stays unmet until it is about a sixth cheaper). §55's provisional 14 ms is withdrawn. The 33 ms
+cap on every frame is unchanged; G's worst frame (36.1 ms, the whole world substepped for a few spinning fragments,
+§64) is the next fix. A 2,000-member welded collapse is far beyond what the game asks of the simulation in play; the
+level-of-detail phase (plan §17.7) is where large debris piles get their own answer.
+
+**Phase 1's goal, the owner's (2026-12-16):** ten of the eleven scenes green, or as many as can be, then phase 2 and
+on. The remaining work, in order: G's worst frame (per-body substeps, §64), the fleet's and B-pickups' work (each about
+an eighth over the plan's allowance, §61, §63), F (its work fits; about a tenth lost in the pool, §62), G's average.
+

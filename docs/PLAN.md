@@ -1183,7 +1183,7 @@ under load, the average their mean and the worst the work's peak, each frame's l
 | D grid | 0.061 ms a step | hitch 3.00 ms | yes |
 | E hydraulics | 0.274 ms a step | — | yes |
 | F everything | 8.81 ms | 12.42 ms | no |
-| G collapse | 14.67 ms (14 provisional, §56) | 35.6 ms (33) | no |
+| G collapse | 14.67 ms (budget 12, §65) | 35.6 ms (33) | no |
 | H pile | 0.27–0.29 ms a step | 6.70–7.66 ms a step (§59) | yes |
 | I vehicle | 6.86 ms | 8.01 ms | yes |
 
