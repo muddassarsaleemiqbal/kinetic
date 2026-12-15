@@ -5962,3 +5962,16 @@ changes, filed as #100 (most likely the rounding-level rest of linear parts that
 (§61): the next round is the crane's and the rig's step taken apart as a whole (its KKT, its harness and its contacts'
 folding), not one kernel.
 
+## 64. G's worst frame is a split step: the whole world substepped for a few spinning fragments (2026-12-16)
+
+Under the harness G's work peak, 36.1 ms against the 33 ms cap, is frame 122 in every run (36.1, 36.1, 36.4; 43.8 with a
+pause). Its four steps (488–491) take 9.9, 9.4, 8.6 and 7.1 ms against about 4.4 a step before, because each is split
+into 4, 4, 3 and 2 substeps (`World::substeps_needed`): a fragment of a member or two, spinning fast while it touches
+something, turns past `MAX_TURN` within a step (the profile's `world: split by tree …` names one-link trees), and the
+step splits for every one of the world's some 700 awake trees, not for that fragment's island alone. The frames around
+it (steps 480–500, the collapse at its most violent) split to 2 substeps throughout and run 6–9 ms a step.
+
+**Next for G (structural, not begun):** substeps per island, or per body for a lone body in contact (#40's "per-island
+substeps", recorded since round 5): the spinning fragment's island steps in as many substeps as its turn needs and the
+pile in one. The gain is the split steps' extra substeps, most of the collapse frames' cost above the settled pile's.
+
