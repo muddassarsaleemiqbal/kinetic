@@ -5508,3 +5508,39 @@ trees awake around the standing structure, and the step's work outside the solve
 Each lever tried this round (the barriers, the churn, the rope groups, contacts once a frame) gave 0–7 %. G needs a
 spike of its own on the settled-pile cost: a quasi-static path for awake trees that do not move, or a sleep model whose
 sleepers are not walls.
+
+## 50. The counterbalance valve's poppet lags its pressures: the cranes' folds mostly gone (2026-12-15)
+
+**The fault.** The fleet's and F's worst frames were one crane's fold (§25, §41, §47): two cross-piloted counterbalance
+valves, each poppet's opening a static function of its load and pilot pressures, close an algebraic loop through the
+lines, and the step's equations fold, so Newton's method snaps or fails and the step is retried in short steps.
+
+**The physics it left out.** A real poppet moves against its spring and its pilot piston draws oil through a damping
+orifice, so its opening lags the pressures. MathWorks' Simscape models a counterbalance valve's dynamics as a
+first-order lag between the pressures and the opening, its "valve opening time constant" 0.06 s by default, and its
+newer block puts the lag on the opening area rather than on the control pressure, which opened faster than the stated
+constant; pilot-operated poppet valves are measured opening in 25 to 75 ms (two-stage on/off poppet valves, Tampere
+University). The knuckle-boom crane papers (Bak and Hansen 2013; Jensen et al., *Actuators* 9(2):27, 2020) also give
+the valves first-order dynamics for their finite bandwidth. Bak and Hansen's own valve model is static.
+
+**Built (`kn-net-fluid`, `counterbalance.rs`).** `τ da/dt = a* − a`, τ = 0.06 s, on the opening area, by backward Euler
+as every stored quantity in the network: `a = (a₀ + k a*)/(1 + k)`, `k = h/τ`, its slope by the excess scaled by
+`k/(1+k)`; the opening at each commit is kept. Over a 240 Hz step the loop's gain is scaled by 0.065.
+
+**Tests.** New: the lag's hand law (the first step from shut meters `k/(1+k)` of the settled flow, the second
+`1 − 1/(1+k)²`, closing keeps `1/(1+k)`; 1e-9). Changed: the opening hand law is read once the poppet has settled (a
+hundred 1 s steps; the law and its 0.5 % tolerance unchanged), and the shut-lines test (#62) asserts a folded step
+only at the whole step: at a quarter step none folds any more. Every step of every counterbalance test still converges.
+367 tests pass.
+
+**Measured (M4, alternated, the owner's load 5–7).**
+
+| Scene | Before (avg / worst ms) | With the lag | Budget |
+| --- | --- | --- | --- |
+| B fleet | 6.17 / 11.94, 6.38 / 14.12 | 6.38 / 9.61, 5.96 / 8.55 | 6 / 9 |
+| F | 7.31 / 14.68, 7.26 / 12.62, 7.89 / 14.30 | 6.93 / 10.02, 6.90 / 10.31, 7.87 / 12.51 (one run of 80.2 under a load spike, not repeated) | 8 / 12 |
+| A | 1.76 / 4.78 | 1.67 / 3.36 | 3 / 6 |
+| A-monster | 4.64 / 7.56 | 4.49 / 7.47 | 12 / 24 |
+
+Short-stepped solves: fleet 24 → 16, F 25 → 17. 0 faults, 0 unconverged; every hash the same on 1 and 10 threads
+(fleet `58bc8a3aa00164b0`, F `60a70faf24cf2102`). The fleet's worst frame is now at its budget, F's mostly within it.

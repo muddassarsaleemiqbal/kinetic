@@ -15,11 +15,21 @@ fn valve() -> Counterbalance {
     Counterbalance::new([n, n, n], Pascals::from_bar(150.0), 3.0, SquareMeters::new(1e-4), rated, HYDRAULIC_OIL)
 }
 
-/// The flow out of the load port (into V) at potentials V, L and X, Pa.
-fn out_of_load(v: [f64; 3]) -> f64 {
+/// The flow out of the load port (into V) at potentials V, L and X, Pa, of `cbv` over one step.
+fn flow_out(cbv: &Counterbalance, v: [f64; 3]) -> f64 {
     let (mut flows, mut jac) = ([0.0; 3], [0.0; 9]);
-    valve().eval(&CTX, &v, &mut flows, &mut jac);
+    cbv.eval(&CTX, &v, &mut flows, &mut jac);
     flows[1]
+}
+
+/// The flow out of the load port at potentials V, L and X, Pa, once the poppet has settled there (a hundred 1 s
+/// steps, each closing all but `1/(1 + h/τ)` = 0.36 % of what is left of its lag).
+fn out_of_load(v: [f64; 3]) -> f64 {
+    let mut cbv = valve();
+    for _ in 0..100 {
+        cbv.commit(&CTX, &v);
+    }
+    flow_out(&cbv, v)
 }
 
 /// A load at 100 bar with no pilot pressure is held: only the seat's leak, 5e-16 × 1e7 = 5e-9 m³/s (0.3 mL/min),
@@ -41,6 +51,39 @@ fn a_counterbalance_valve_opens_on_its_pilot() {
     assert!(close(got, want, 5e-3), "metered {got} against {want} m³/s");
     // Below the pilot's threshold (100 + 3 × 15 = 145 bar < 150) it still holds.
     assert!(out_of_load([0.0, 100e5, 15e5]) < 1e-8);
+}
+
+/// The poppet lags its pressures (`counterbalance.rs`, `LAG` = 0.06 s): from shut, a step of `h` reaches
+/// `k / (1 + k)` of the opening the pressures call for, `k = h/τ`, and each further step closes that share of what is
+/// left. At 100 bar on the load and 50 on the pilot the settled flow is that of `opens_on_its_pilot`; a 1/240 s step
+/// from shut meters `k/(1+k)` = 0.0649 of it, the next `1 − (1/(1+k))²` = 0.1256. Tolerance 1e-9 relative (the seat's
+/// leak, 5e-9 m³/s, is subtracted).
+#[test]
+fn a_counterbalance_valves_poppet_lags_its_pilot() {
+    let ctx = Ctx { dt: Seconds::new(1.0 / 240.0), omega: RadiansPerSecond::ZERO };
+    let v = [0.0, 100e5, 50e5];
+    let leak = 5e-16 * 100e5;
+    let settled = out_of_load(v) - leak;
+    let k = (1.0 / 240.0) / 0.06;
+    let mut cbv = valve();
+    let step = |cbv: &Counterbalance| {
+        let (mut flows, mut jac) = ([0.0; 3], [0.0; 9]);
+        cbv.eval(&ctx, &v, &mut flows, &mut jac);
+        flows[1] - leak
+    };
+    let first = step(&cbv);
+    assert!(close(first, settled * k / (1.0 + k), 1e-9), "first step {first} of {settled} m³/s");
+    cbv.commit(&ctx, &v);
+    let second = step(&cbv);
+    let want = settled * (1.0 - 1.0 / ((1.0 + k) * (1.0 + k)));
+    assert!(close(second, want, 1e-9), "second step {second} against {want} m³/s");
+    // Its pilot dropped after the second step, it closes over the same lag: one step keeps `1/(1+k)` of the opening.
+    cbv.commit(&ctx, &v);
+    let shut = [0.0, 100e5, 0.0];
+    let (mut flows, mut jac) = ([0.0; 3], [0.0; 9]);
+    cbv.eval(&ctx, &shut, &mut flows, &mut jac);
+    let want = second / (1.0 + k);
+    assert!(close(flows[1] - leak, want, 1e-9), "closing {} against {want}", flows[1] - leak);
 }
 
 /// Oil into the actuator passes the check: 1.5 bar from V to L passes its rated 60 L/min = 1e-3 m³/s, less the
@@ -279,7 +322,9 @@ fn counterbalance_valves_on_a_motor_spool_converge_overloaded_or_bouncing() {
 /// two stable roots and an unstable one between. A player can build this; every step must converge. 154 of these 4,320
 /// steps ran Newton's method out of its 100 iterations, and shorter steps alone did not cure it (still 3 at a 1/32
 /// step: the snap is faster than that). The folded steps are now taken in short steps of their own, halved where they
-/// fail (`docs/decisions.md`, §25).
+/// fail (`docs/decisions.md`, §25). Since the poppets lag their pilots (`counterbalance.rs`, `LAG`; decisions §50) the
+/// loop's gain over a step is scaled by `k/(1+k)` (0.065 at 240 Hz): at a quarter step no step folds any more, and at
+/// the whole step some still do, which keeps the short steps exercised.
 #[test]
 fn counterbalance_valves_on_shut_lines_converge_every_step() {
     for div in [1.0, 4.0] {
@@ -290,7 +335,9 @@ fn counterbalance_valves_on_shut_lines_converge_every_step() {
             unconverged.len(),
             &unconverged[..unconverged.len().min(8)]
         );
-        assert!(substeps > 0, "a 1/{div} step: no step was folded");
+        if div == 1.0 {
+            assert!(substeps > 0, "a 1/{div} step: no step was folded");
+        }
     }
 }
 

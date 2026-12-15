@@ -9,9 +9,18 @@
 //! Systems*, 2005, section 6.6; Sun Hydraulics, *Counterbalance Valves*, technical tips; the setting is usually 1.3
 //! times the highest load pressure and the ratio 3:1 to 10:1).
 //!
-//! The opening follows the excess smoothly, `a = A e / (e + Δ)`, `e` the excess rounded over a 0.2 bar knee and
-//! `Δ` the excess at which it is half open, so Newton's method sees a continuous slope. A seated poppet still leaks a
-//! little: 0.3 mL/min at 100 bar (manufacturers quote about five drops a minute).
+//! The opening the pressures call for follows the excess smoothly, `a* = A e / (e + Δ)`, `e` the excess rounded over a
+//! 0.2 bar knee and `Δ` the excess at which it is half open, so Newton's method sees a continuous slope. A seated
+//! poppet still leaks a little: 0.3 mL/min at 100 bar (manufacturers quote about five drops a minute).
+//!
+//! The poppet does not reach that opening at once: it moves against its spring, and its pilot piston draws oil through
+//! a damping orifice, so the opening lags the pressures, `τ da/dt = a* − a` ([`LAG`]; a first-order lag on the
+//! opening, as MathWorks' Simscape counterbalance valve models it, its "valve opening time constant" 0.06 s by default;
+//! pilot-operated poppet valves are measured opening in 25 to 75 ms). It is taken by backward Euler over the step, as
+//! every stored quantity in the network is: `a = (a₀ + k a*) / (1 + k)`, `k = h/τ`. Read as a static function of the
+//! pressures, two valves each piloted from the other's line closed an algebraic loop whose balance folded: a boom
+//! lowering under load snapped between open and shut, and Newton's method ran out its iterations across the fold
+//! (decisions §25, §47). Over a step the lag scales that loop's gain by `k / (1 + k)`, 0.065 at 240 Hz.
 
 use kn_units::{CubicMetersPerSecond, Pascals, SquareMeters};
 
@@ -29,6 +38,11 @@ const CHECK_CRACKING: f64 = 0.5e5;
 const CHECK_RISE: f64 = 1e5;
 /// The excess over the setting at which the poppet is half open, Pa (20 bar).
 const HALF_OPEN: f64 = 20e5;
+/// The poppet's opening's time constant, s: Simscape's counterbalance valve's default "valve opening time constant"
+/// (MathWorks, Simscape Fluids, *Counterbalance Valve*), within the 25–75 ms measured for pilot-operated poppet valves
+/// ("Dynamic Response Analysis of the Main Plunger in a Two-stage On/Off Poppet Valve for the Digital Hydraulics
+/// Field", Tampere University).
+const LAG: f64 = 0.06;
 
 /// `max(x, 0)` rounded over the knee: exactly zero below it, `x²/2k` across it and `x − k/2` above, with its slope.
 /// A seated poppet or check passes nothing the wrong way (a smoothing with a tail let a held check pass oil from
@@ -60,6 +74,8 @@ pub struct Counterbalance {
     check_slope: f64,
     fluid: Fluid,
     flow: CubicMetersPerSecond,
+    /// The poppet's opening at the last commit, m².
+    held: f64,
 }
 
 impl Counterbalance {
@@ -82,14 +98,22 @@ impl Counterbalance {
             check_slope: rated.value() / CHECK_RISE,
             fluid,
             flow: CubicMetersPerSecond::ZERO,
+            held: 0.0,
         }
     }
 
-    /// The poppet's opening (m²) at load pressure `pl` and pilot pressure `px`, and its derivative by the excess.
-    fn opening(&self, pl: f64, px: f64) -> (f64, f64) {
+    /// The poppet's opening (m²) at the end of a step of `dt` seconds at load pressure `pl` and pilot pressure `px`,
+    /// and its derivative by the excess: the opening the pressures call for, reached through the lag ([`LAG`]) from
+    /// the opening at the last commit. A step that is not a positive, finite length takes the opening called for.
+    fn opening(&self, dt: f64, pl: f64, px: f64) -> (f64, f64) {
         let (e, de) = knee(pl + self.ratio * px - self.setting.value());
         let a = self.area.value();
-        (a * e / (e + HALF_OPEN), a * HALF_OPEN / ((e + HALF_OPEN) * (e + HALF_OPEN)) * de)
+        let (wanted, slope) = (a * e / (e + HALF_OPEN), a * HALF_OPEN / ((e + HALF_OPEN) * (e + HALF_OPEN)) * de);
+        let k = dt / LAG;
+        if !(k.is_finite() && k > 0.0) {
+            return (wanted, slope);
+        }
+        ((self.held + k * wanted) / (1.0 + k), k / (1.0 + k) * slope)
     }
 
     /// The flow out of the actuator through the poppet, L to V (with the seat's leak), and its derivatives by the
@@ -100,9 +124,9 @@ impl Counterbalance {
     /// the poppet barely pilot-open and V a little above L (the check still shut), a higher load pressure opened the
     /// poppet further and let more oil in, so the node's conductance went negative between two of its pressures and
     /// Newton's method settled in a valley with no root (issue #49).
-    fn metered(&self, v: &[f64]) -> (f64, [f64; 3]) {
+    fn metered(&self, dt: f64, v: &[f64]) -> (f64, [f64; 3]) {
         let (pv, pl, px) = (at(v, 0), at(v, 1), at(v, 2));
-        let (a, da) = self.opening(pl, px);
+        let (a, da) = self.opening(dt, pl, px);
         let (drop, d_drop) = knee(pl - pv);
         // The orifice law is linear in its area.
         let (unit, g_unit) = orifice_flow(1.0, drop, self.fluid.density.value());
@@ -180,11 +204,11 @@ impl Element<f64> for Counterbalance {
         }
     }
 
-    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+    fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
         let (qc, gc) = self.checked(v);
         between(flows, jac, 3, (0, 1), qc, gc);
         // Out of L into V: L's row gains the flow and its slopes, V's loses them.
-        let (q, g) = self.metered(v);
+        let (q, g) = self.metered(ctx.dt.value(), v);
         add(flows, 1, q);
         add(flows, 0, -q);
         for (col, &d) in g.iter().enumerate() {
@@ -193,7 +217,9 @@ impl Element<f64> for Counterbalance {
         }
     }
 
-    fn commit(&mut self, _: &Ctx, v: &[f64]) {
-        self.flow = CubicMetersPerSecond::new(self.checked(v).0 - self.metered(v).0);
+    fn commit(&mut self, ctx: &Ctx, v: &[f64]) {
+        let dt = ctx.dt.value();
+        self.flow = CubicMetersPerSecond::new(self.checked(v).0 - self.metered(dt, v).0);
+        self.held = self.opening(dt, at(v, 1), at(v, 2)).0;
     }
 }
