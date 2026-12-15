@@ -1167,7 +1167,7 @@ time is per rendered frame at 60 fps, all substeps included. It leaves the rende
 | 5,000-bus AC grid, with a fault | ≤ 1 ms a step | no frame over 16.7 ms when a breaker trips |
 | Big hydraulics at 240 Hz | ≤ 0.3 ms a step | stable, conserving to 1e-12 |
 | Everything at once | ≤ 8 ms | ≤ 12 ms; no frame over 16.7 ms |
-| The collapse | ≤ 14 ms (re-set from 60 Hz's 6 ms; §53, §55) | no frame over 33 ms |
+| The collapse | ≤ 12 ms (re-set from 60 Hz's 6 ms; decisions §65) | no frame over 33 ms |
 | 10,000 loose bodies settling (Phase 1a) | ≤ 4 ms a step | ≤ 8 ms |
 
 **Where the scenes stand** (decisions §58, 2026-12-16, under the background-load harness: `stress-load`, three runs
