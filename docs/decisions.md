@@ -5204,3 +5204,38 @@ short-stepped 24 (was 16), widest loop gap 7.18e-4 m (was 2.87e-4). B pickups, F
   could not separate its worst frame from the noise (49/55/47 against 56/38/40 ms). Not kept.
 - From earlier in the session, not kept: a cache of contact pairs between steps, a refactor of the pair sweeps'
   PGS, and interleaving the pair sweeps' order. None beat the noise.
+
+## 43. Core stress gate, phase 1: B-pickups' landing frames (2026-12-15)
+
+Measured on the same 4-core cloud machine as §42, never on the M4; ratios only, binaries alternated.
+
+**Where the worst frames go.** B-pickups' slowest frames (13–35) are its 9,600 crates landing in the 100 beds at
+once: the pair contacts double (192 → 440 a step a rig) and the frame's pair work goes from about a third of it to
+two thirds (one thread, frame 20: detection 67 ms and the sweeps 121 ms of 247 ms). Three changes, each kept:
+
+1. **The broad phase grows a body's box by the margin alone (47e2791).** Pairs are tested where the bodies stand
+   and keep only points within the margin, so the step's-travel growth only added tests that could not find a point
+   (668 tests a step for 24 touching pairs while the crates fell). Bit for bit the same on A, A-monster, B-fleet,
+   B-pickups, F, G, H and I. Worst frame 82.3/79.0/84.4 → 73.7/75.3/77.9 ms.
+2. **A contact patch keeps at most four points.** Stacked faces clip to eight, each corner twice when they line up.
+   The four kept are the deepest, the farthest from it, the widest triangle's third and the point adding most area
+   outside it (Gregorius, "Robust Contact Creation for Physics Simulations", GDC 2015). Falling stack: 192 → 96
+   contacts a step. Landed crates already had four-point patches (88 of 96), so the landing frames barely change:
+   average −2 %, worst inside the noise. 0 faults.
+3. **The sweeps take the contacts colour by colour, and each row multiplies by its effective mass.** A greedy
+   colouring puts no two contacts that move the same body in one colour (as parallel impulse solvers do: Tonge et al.,
+   *ACM TOG* 31(4), 2012), so the processor overlaps a colour's contacts instead of waiting on each one; each sweep
+   reads only the contact's constants and its three impulses, side by side. Still Gauss-Seidel, colour after
+   colour. One thread, 30 frames, two alternated runs each: the pair sweeps 2,165/2,165 → 1,683/1,751 ms (−20 %),
+   whole frames −5 to −7 %. All scenes 0 faults and the same on 1 and 4 threads; the seed-16 crane's fold moved to
+   step 3365, still converged, and its test follows it. Fleet: short-stepped 23, widest loop gap 4.09e-4 m.
+
+**Measured and left.** Stopping the sweeps once the largest velocity change in a sweep falls under a tolerance:
+landed stacks used all 12 sweeps even at 1 cm/s, so it would only save the falling frames. Not kept. Detection
+after these: parry's cuboid-cuboid manifold is about 40 % of it, the rest spread over pose arithmetic, the ground
+contacts and warm-start matching, with no single place worth a change.
+
+**Where B-pickups stands.** The landing is real physics: 96 crates a bed settling under 12 sweeps a step at 240 Hz.
+On this machine the worst frame is about 4.3 times the average, as on the M4 (26.5/5.99); these changes take about
+10 % off the landing frames. Reaching 9 ms needs the M4 re-measured first, then a wider change to the pair solver
+(solving a colour's contacts as one batch).
