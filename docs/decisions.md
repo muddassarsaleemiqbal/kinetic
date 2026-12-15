@@ -5239,3 +5239,38 @@ contacts and warm-start matching, with no single place worth a change.
 On this machine the worst frame is about 4.3 times the average, as on the M4 (26.5/5.99); these changes take about
 10 % off the landing frames. Reaching 9 ms needs the M4 re-measured first, then a wider change to the pair solver
 (solving a colour's contacts as one batch).
+
+
+## 44. Core stress gate, phase 1: where G, H and the fleet spend their time (2026-12-15)
+
+Measured on the 4-core cloud machine of §42 (load varies; ratios and shares only, never compared with the M4's
+budgets). Nothing here changed the code; it records what the next changes rest on.
+
+**G (the collapse).** One thread 90.0 / 263 ms average / worst, four threads 59.6 / 164: it scales only 1.5 times.
+The substeps scale (60.6 → 36.6 ms a frame), the rest barely does: the broad phase's update 2.3 ms, narrow phase 8.9
+(11.2 on one thread), the finish 6.6, the plan 1.6 and sleep 1.1. After the collapse about 511 trees stay awake a
+step though only about 3 move: buckets poured at 1–10 % a second change mass and keep their link groups awake, as
+§37 and §38 require. Callgrind (one thread): the packed bundles' passes dominate; `memcpy` 6.4 %, scattered. The
+average needs about 2.4 times, which no local change gives: the phases outside the substeps must run side by side,
+and the solver's cost per bundle must fall. Left for that structural change.
+
+**H (the pile), the landing step.** Its worst step (frame 11, step 2) spends most of it in the relaxing sweeps:
+19,261 sweeps for 2,500 bundles, of which 1,250 need 9–16 and about 617 only 1–2. Coupled 6×6 sticking solves are
+tried 26,316 times a frame and 17,455 fail at the take, mostly on the friction cone (sliding patches), some on a
+negative normal. Turning the coupled solve off made the step slower, so it pays. **Measured and left:** the ratio-test
+line search that `solve/coupled.rs`'s documentation describes (step to the first bound, partial steps) raised the
+sweeps to 25,364 with no time gain. Its documentation should match the code (phase 2). H scales 3.3 times on four
+threads.
+
+**B fleet.** 18.6–19.4 / 40.5 ms here, 0 faults, 0 unconverged, 23 short-stepped (hash `16c357431da0ba83`). Thread
+time a frame: the KKT factorisation and solve about 55 % (37 ms), the networks' solve 12.5 ms and the commit's Newton
+finish of the parts whose linear step fell back 5.3 ms. Its worst frames (426–437, 533, 566) are switching frames:
+100–123 parts a frame fall back from the linear step (56 on average), the solve's Newton takes 21–27 ms and the
+commit's finish 12–18. Each fallen part's finish takes about 7 iterations: at the commit's start its residual is past
+1e6 tolerances in 58 % of cases even after the motion correction (which brings it closer in two cases of three), so
+these are real Newton solves, not a missed shortcut. The §41 lever (a fold's commit running 100 iterations before its
+short steps) is negligible: 7 such commits in 600 frames. Scene A's callgrind: `memcpy` 8.1 %, most of it the
+right-looking factorisation copying the assembled matrix into its working one (447 KB a call).
+
+**#99** stays fixed: the fleet and F both run with 0 unconverged solves (F here 24.5 / 45.5 ms, 0 faults, 24
+short-stepped, hash `356ac77db87e500c`).
