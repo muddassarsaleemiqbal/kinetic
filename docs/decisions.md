@@ -5473,8 +5473,8 @@ bundle hold every thread.
 **Contacts once a frame, measured again:** `detect_steps` 4 on G is still slower, 15.9 and 16.2 against 13.9 and 14.2 ms
 (alternated): the wider margin's extra points cost more than the three searches saved. Not changed.
 
-**Why the settled pile churns (§48's lead).** Over steps 1,200–2,400 only about four trees a step read as moving, and no
-bucket is still pouring, but they are a different few each time: 376 trees read moving at least once, 308 of them 1 to 10
+**Why the settled pile churns (§48's lead).** Over steps 1,200–2,400 only about four trees a step read as moving (and
+every bucket is still being poured: corrected in §51), but they are a different few each time: 376 trees read moving at least once, 308 of them 1 to 10
 times, 8 persistently (fragments with a bucket swinging on a rope). Every such reading was a real displacement of over
 2 mm since the tree's window started (each restarted its window), and about a fifth also passed 0.5 m/s. Each resets the
 still time of every tree it touches, so over half a second nearly the whole pile near the machines is reset: the pile
@@ -5544,3 +5544,35 @@ only at the whole step: at a quarter step none folds any more. Every step of eve
 
 Short-stepped solves: fleet 24 → 16, F 25 → 17. 0 faults, 0 unconverged; every hash the same on 1 and 10 threads
 (fleet `58bc8a3aa00164b0`, F `60a70faf24cf2102`). The fleet's worst frame is now at its budget, F's mostly within it.
+
+## 51. Scene G: the spike on the settled pile, and where G's budget stands (2026-12-15)
+
+A Claude agent ran a spike on G's settled pile (branch `spike/g-settled`, local, worktree `kn-gspike`; results in
+`kinetic-research/spikes/gsettled/RESULTS.md`) until it hit an API rate limit; its experiments are committed there,
+none for adoption.
+
+- **Correction to §49: every bucket is still being poured for the whole run.** Each pours at 50–250 N/s until full
+  (2,260 N), 9 to 45 s after the pour starts at 1 s, so all 80 are still filling at 10 s. Each `set_mass` pokes its
+  tree every step: 80 poked trees a step, 79 not moving; about 152 of the 158 trees "in a link group with a mover" are
+  there because a bucket in their group is being filled. (§49's count read the poke after the sleep update had
+  cleared it.)
+- **The sleep model's floor (experiment only, unsafe):** every awake tree not held ready, the mass rule off. Awake
+  640 → 224, the settled step about 4.4 → 3.0–3.2 ms: **1.45× at most** from any sleep model.
+- **Adaptive merging of the pile** (Coevoet, Benchekroun and Kry, "Adaptive merging for rigid body simulation", ACM
+  TOG 36(4), 2017; in the core as cargo merging): 937 merges and 929 cuts in 2,400 steps, welds lasting 5.4 steps. A
+  member lying across others is welded to one patch that cannot hold its tipping moment. Slower; not a lever.
+- **A pour loading its supports instead of blocking:** the structure's group stops blocking (158 → 1.5), but the
+  buckets' supports and the mass rule's cascade on them are the same trees: awake unchanged at about 640.
+- **60 Hz with four substeps** (G's basis before round 12, measured here): 11.45 and 11.47 ms a frame against 13.3 and
+  13.9 at 240 Hz, but worst frames of 96 and 103 ms against 32 (the collapse's falling members split the substeps).
+  Not a lever.
+
+**Where G's budget stands.** In the settled pile the work outside the solver (detection, the step's finish, sleep,
+wake, planning) is about 1.45 ms a step, four steps a frame: 5.8 ms of the 6 ms budget before any solving. G's
+budget was set when it stepped at 60 Hz with four substeps (one search and one finish a frame); round 12's move to
+240 Hz quadrupled that work for G. Even the sleep floor and 60 Hz stepping together leave G near 9–10 ms. **Decision
+(parent): the budget is not loosened.** G stays open in phase 1 as its one structural item: it needs the cost per
+awake body of both the packed solver and the step's other passes to fall about twofold, which no rule change gives.
+Leads, by size: an exact solve for sliding patches (the relaxing pass's 9–32-sweep tail, §49); the step's finish,
+sleep and wake passes over awake trees only, and in parallel (they scale 1.4× on ten threads); fewer contact points
+in a settled pile (four-point patches between resting members). The other phase-1 items go first.
