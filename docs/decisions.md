@@ -5319,3 +5319,61 @@ their first step.
 - **Result.** The same 100 seeds and 100 more (300400 to 300796): 22 and 21 fail. 16 + 9 overspeeds, 3 + 9 energy
   gains, 3 + 3 tree faults. These are buildable chains and the solver's own failures; #43 stays open for them, next
   the ones that fail in their first steps (300260, 300608 and 300720 overspeed at step 0).
+
+## 47. The M4 again: the overnight work measured, CI's toolchain pinned, and the fleet's folds made cheaper (2026-12-15)
+
+Back on the reference M4 (4 performance and 6 efficiency cores). The owner was using the machine throughout (load 3–6),
+so worst frames carry noise; averages, recurring worst frames and deterministic counts are what is relied on below.
+
+**CI was red since 7d499c8, not for the code.** GitHub's runners took Rust 1.100.1 on 2026-12-14, whose rustfmt lays
+out macro arguments differently (`kn-units`' `quantity!`), so `fmt-check` failed on formatted code; local and the cloud
+machine ran 1.99.1. `rust-toolchain.toml` and the workflow now name 1.99.1 (79e791e); a raise is its own commit, the
+tree reformatted and linted under it.
+
+**§42–§46 measured on the M4** (f1eac3c against ca04579, built in separate target directories, alternated, three runs
+each; the owner stopped the run after scene F):
+
+| Scene | f1eac3c average / worst | ca04579 average / worst |
+| --- | --- | --- |
+| A | 1.72–2.02 / 3.0–3.4 (one 14.7, noise) | 1.67–1.71 / 3.1–3.3 |
+| A-monster | 4.59–5.96 / 7.6–38 | 4.52–4.74 / 7.3–14 |
+| B fleet | 6.83–8.43 / 29.8–32.0 | 6.41–6.88 / 16.8–17.2 (one 32.3, frame 75, noise) |
+| B pickups | 5.86–5.92 / 25.7–26.1 | 4.86–5.12 / 16.2–18.3 (one 27.6) |
+
+**Where the fleet's worst frames go.** A new example (`islandnet`) steps the twenty cranes one at a time on one thread
+and prints each frame's slowest crane and its networks' Newton work. On one thread the fleet's frames (400–550) are
+35.6 ms on average and 44 at worst, so on ten threads the worst frames (15–25 ms) are one crane's frame the others
+wait on: cranes 14, 13 and 9 at frames 533, 426 and 490 took 10.9, 10.6 and 7.5 ms against 2–3 for any other, each a
+counterbalance fold (§25): 330–450 Newton iterations, against about 30. Every fold's whole-step Newton ran to the
+100-iteration limit and failed; the short steps then got through and the whole step polished from their end in 5–7.
+
+**A Newton solve that stalls stops** (`kn-net-core` `component.rs`, `STALL`). Over the fleet's 10 s (801,658 solves):
+the 26 failed solves were on a plateau or a two-point cycle from their first ten iterations; counted as iterations
+without bringing the best residual below 0.9 of itself, the failed ones' shortest such run was 31, the converged
+ones' longest 24 but for one of 57. A solve now stops after 25 (Kelley 2003, §1.9; Deuflhard 2004, §3.2). A stall
+within tolerance first evaluates the linear elements' flows afresh and stalls once more: #94's circuit 200082 hovers
+there with its cached and fresh flows' roundings taking turns, and needs the fresh evaluation to converge (it failed
+`circuit_200082_converges_within_its_iterations` at 151 iterations when the retry was tied to the cached flag, which
+alternates step to step).
+
+**A failed short step cuts the next by eight** (`substep.rs`, `CUT`), SPICE2's cut on a failed time point (Nagel 1975,
+§5.2), not by half: halving walked down to the snap through some six failed short steps of 30 iterations, where one
+that converges takes four to eight. A part still gives up only after failing at the shortest step.
+
+**Tried and dropped: a fold's commit going straight to its short steps** (the §41 lever). The commit's whole-step
+Newton from the solve's answer, moved along the ports' lines, mostly converges in about 20 iterations after a fold; the
+short steps cost about 300. Measured and reverted.
+
+**Results.** Deterministic: the fold frames' crane time 10.8 → 7.6 ms (frame 533) and 10.7 → 5.1 (frame 426), two
+alternated runs each; the whole run's Newton iterations 1,267,002 → about 1,265,000. Fleet (load 6): 6.24 / 12.28 ms,
+worst frame 533, 0 faults, 0 unconverged, 24 short-stepped, hash `8837288c98d95558` on 1 and 10 threads. F: 25
+short-stepped, 0 unconverged, hash `e8797ea0de886471`. Every other scene's hash is unchanged (A `9f9d7740281127b5`,
+A-monster `bd75a46fd9c43e28`, pickups `e977905221b648c9`, I `2f223b881e7b9878`; C, D, E, G, H as before), 0 faults.
+The fuzzer, four minutes each build (seeds 1–1482): the same failures seed for seed, every circuit and coupled case
+passing. `just ci`: 363 passed.
+
+**Next for the fleet's worst frame:** the folds left cost 5–8 ms of one crane's frame, set by its short steps and its
+whole-step attempts; a frame's other cranes finish in 2–3 ms. The model's own lever is the counterbalance valve's
+pilot: a real one has a damping orifice and a poppet with mass, so its opening lags its pilot pressure by
+milliseconds, which is what keeps two cross-piloted valves from snapping in the real circuit (Manring 2005, §6.6).
+To be researched before it is built.
