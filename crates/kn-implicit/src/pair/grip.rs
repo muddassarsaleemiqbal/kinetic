@@ -146,7 +146,6 @@ impl Grip {
             DVec3::new(entry(r0, r1), entry(r1, r1), entry(r2, r1)),
             DVec3::new(entry(r0, r2), entry(r1, r2), if twists { entry(r2, r2) } else { 1.0 }),
         );
-        let det = k_full.determinant();
         let reach = (spread / k).sqrt();
         let press = if moves { Press::new(face, &a, &b, s.inv_h, out.shares.get_mut(start..)) } else { None };
         let grip = Self {
@@ -156,7 +155,7 @@ impl Grip {
             ma,
             mb,
             rows,
-            k_inv: if moves && det > 0.0 && det.is_finite() { k_full.inverse() } else { DMat3::ZERO },
+            k_inv: if moves { invert(&k_full).unwrap_or_else(|| diagonal(&k_full)) } else { DMat3::ZERO },
             press,
             friction: first.friction,
             points: k,
@@ -286,6 +285,26 @@ impl Grip {
     }
 }
 
+/// The smallest determinant of a 3 × 3 effective-mass block, as a share of its diagonal's product (at most 1 for a
+/// positive-definite block, Hadamard's inequality), that is inverted: below it the block is nearly singular and its
+/// inverse would turn a speed's rounding into an impulse without bound.
+const CONDITION: f64 = 1e-9;
+
+/// `k`'s inverse if it is positive definite and not nearly singular.
+fn invert(k: &DMat3) -> Option<DMat3> {
+    let diag = k.x_axis.x * k.y_axis.y * k.z_axis.z;
+    let det = k.determinant();
+    (k.x_axis.x > 0.0 && k.y_axis.y > 0.0 && diag.is_finite() && det.is_finite() && det > CONDITION * diag)
+        .then(|| k.inverse())
+}
+
+/// A third of the inverse of `k`'s diagonal, zero where an entry is not positive: a damped Jacobi step on the block,
+/// which cannot overshoot (`D⁻¹ K` of a positive semi-definite 3 × 3 block has no eigenvalue above 3).
+fn diagonal(k: &DMat3) -> DMat3 {
+    let inv = |x: f64| if x > 0.0 && x.is_finite() { 1.0 / (3.0 * x) } else { 0.0 };
+    DMat3::from_diagonal(DVec3::new(inv(k.x_axis.x), inv(k.y_axis.y), inv(k.z_axis.z)))
+}
+
 impl Press {
     /// The press of `face`'s touching points (those at or past contact) on sides `a` and `b`, their shares written to
     /// `shares`; `None` where fewer than three touch or they lie nearly in a line.
@@ -335,14 +354,13 @@ impl Press {
             DVec3::new(entry(r0, r1), entry(r1, r1), entry(r2, r1)),
             DVec3::new(entry(r0, r2), entry(r1, r2), entry(r2, r2)),
         );
-        let det = k_full.determinant();
-        if !(det > 0.0 && det.is_finite()) {
+        let Some(k_inv) = invert(&k_full) else {
             for s in shares.iter_mut() {
                 s.press = [0.0; 3];
             }
             return None;
-        }
-        Some(Self { rows, k_inv: k_full.inverse(), target })
+        };
+        Some(Self { rows, k_inv, target })
     }
 
     /// Moves the touching points' normal impulses `imp` together to the press's targets, if none would pull; returns
