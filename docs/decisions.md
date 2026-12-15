@@ -5834,3 +5834,43 @@ the plain bench is kept for A/B work. The misses are the fleet's and pickups' av
 worst frames of the fleet, pickups, F and H, and G. Next: the worst frames, beginning with whether they are the
 work's or the system's (F's move run to run).
 
+## 58. The gate's worst frame is the work's: the least of each frame over three runs (2026-12-16)
+
+**Two kinds of slow frame.** Under the harness (§57), three runs of each scene: H's slowest steps are its landing's,
+frames 9–12, in every run; B-pickups' are its landing's, frames 15–60. F's, the fleet's and the pickups' others fall at
+different frames in every run (F: 332, 199, 257; the fleet 458 at 59.8 ms; the pickups 451 at 43.3 ms), idle runs
+mostly clean. The first are the simulation's work; the second are the system's pauses: a thread holding a frame's last
+task stopped for a scheduler slice or more while the stand-ins and the owner's desktop take the cores.
+
+**Not the thread plan's classes or count.** Under load, F, the fleet and the pickups with the plan's 3 user-interactive
+and 5 utility threads, all 8 user-interactive, and 3 or 4 alone (two runs each) all spiked to 14–38 ms (F 13.6–37.7,
+the fleet 11.6–34.2, the pickups 13.9–36.7), idle runs too (to 33.2 ms). The pauses are the platform's: the game's
+answer belongs to its thread plan on the Mac (a time-constraint policy or Game Mode for the simulation's threads,
+`docs/design/rendering.md` §3.5), tracked there, not in the solvers.
+
+**The measure (parent's decision).** Each scene is deterministic: frame `k` does the same work in every run. The
+harness (`stress-load`) now runs it three times under load: its average is the runs' mean, its worst frame (and world
+step) the worst of each one's least over the three runs, so that a pause on one run alone does not count; a fault in
+any run fails it. The worst frame of any single run is printed beside it as the system's jitter. No budget changes;
+the gate's misses are now the work's own.
+
+**The gate (`stress-load-work all 1 600 180`, under load; work peak; any single run's worst):**
+
+| Scene | Budget | Average | Work peak | Any run's worst | Met |
+| --- | --- | --- | --- | --- | --- |
+| A | 3 (6) | 1.68 | 2.46 | 3.84 | yes |
+| A-monster | 12 (24) | 5.28 | 7.74 | 21.5 | yes |
+| B fleet | 6 (9) | **6.73** | **9.54** | 32.2 | no |
+| B pickups | 6 (9) | 6.00 | **11.36** | 25.9 | no (worst) |
+| C (network step) | 0.5 | 0.253 | hitch 2.77 | — | yes |
+| D (network step) | 1 | 0.061 | hitch 3.00 | — | yes |
+| E (network step) | 0.3 | 0.274 | — | — | yes |
+| F | 8 (12; 16.7) | **8.81** | **12.42** | 25.2 | no |
+| G | 14 provisional (33) | **14.67** | **35.6** | 58.5 | no |
+| H (world step) | 4 (8) | 0.280 | **10.37** | — | no (worst) |
+| I | 8 (16.7) | 6.86 | 8.01 | 25.4 | yes |
+
+Six of eleven. Under load the averages are 5–15 % above idle (the stand-ins take their cores, as the game will).
+Next by size of miss: H's landing step (30 %), the pickups' landing (26 %), the fleet's average (12 %) and F's (10 %),
+G.
+

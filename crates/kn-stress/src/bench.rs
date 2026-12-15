@@ -58,6 +58,12 @@ pub struct Measure {
     pub hash: String,
     /// The five slowest frames after the first, slowest first: (frame index from 0, after any warm-up; ms).
     pub slowest: Vec<(usize, f64)>,
+    /// Every frame's time and every world step's, in order, ms: the scene is deterministic, so frame `k` does the same
+    /// work in every run, and the least of each over runs leaves out what the system took (`kn-loadbench`,
+    /// decisions §58).
+    pub each_frame: Vec<f64>,
+    /// Every world step's time, in order, ms (as [`Measure::each_frame`]).
+    pub each_step: Vec<f64>,
 }
 
 /// One budget line: what, the value, the limit, whether it passes.
@@ -221,6 +227,8 @@ pub fn measure(kind: Kind, scale: u32, seed: u64, run: Run) -> Measure {
         folds: m.folds,
         hash: format!("{:016x}", scene.hash()),
         slowest: slowest(&frame, usize::from(warm == 0)),
+        each_frame: frame,
+        each_step: world,
     }
 }
 
