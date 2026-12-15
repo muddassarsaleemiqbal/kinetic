@@ -5906,3 +5906,32 @@ cent, inside the runs' spread; the thread plan (`docs/design/rendering.md` §3.5
 and F's averages stay 7–12 % over and the pickups' landing peak about 25 %: the crane step's work (its KKT about half,
 its networks a third, §44) and the crates' landing are what is left, not the scheduling.
 
+## 61. The cranes' step under a sampling profiler, and each scene's work against the plan's allowance (2026-12-16)
+
+**Profile** (Time Profiler, `xctrace`, the fleet on the plain bench, 300 frames, symbols on; self time of all samples):
+the KKT's triangular solves inside `right_inverse` (`dense::solve_n`) 11.2 %, `memmove` 5.3 % (46 % of it the
+factorisation's working copy of the assembled matrix, `step.rs:208`; 27 % the block solve's copies of a group's few
+unknowns, `step.rs:212`), the dense kernels' general forms (`sub_abt_lower_n` 3.7 %, `sub_abt_n` 2.3 %, `sub_atx_n`
+1.3 %, `sub_ax_n` 1.0 %), the networks' stamping 2.8 % self and 12 % with what it calls, the joints' rows and frames
+4.3 %. Inclusive: the factorisation's column scaling 15.1 %, the block solve 7.7 %, the networks' Newton 20 %.
+
+**Tried and not kept (each bit for bit, one thread, three alternated pairs):** the rows of `right_inverse` taken side by
+side (step `i` of every row, then `i + 1`): 20.7–21.9 against 19.6–19.7 ms a frame, slower: the fixed-size form was
+unrolled with each row in registers, the interleaved one not. The block solve's small copies element by element:
+19.4–20.1 against 18.9–19.6, no gain. The islands taken longest first from a shared counter (Graham's LPT rule): the
+fleet 6.96 / 6.86 against 7.37 / 6.98 under the harness, the pickups 6.57 / 6.64 against 6.47 / 6.32, inside the noise.
+
+**Work against the allowance.** PLAN §17.3: with the thread plan the simulation has about 4.0 P-units, so a budget of
+*t* ms is work ≤ 4 *t* P-core-ms. One thread, 600 frames (`stress <scene> 1 600`, `RAYON_NUM_THREADS=1`):
+
+| Scene | Work a frame | Allowance | |
+| --- | --- | --- | --- |
+| B fleet | 26.6 ms | 24 (6 ms) | 11 % over |
+| B pickups | 26.7 ms | 24 (6 ms) | 11 % over |
+| F | 31.7 ms | 32 (8 ms) | within |
+| G | 34.5 ms | 24 (6 ms); 56 (14, provisional) | over at 6 |
+
+The fleet and the pickups need about an eighth less work whatever the scheduling; F's work fits, and its miss under the
+harness (8.81 ms) is the pool reaching about 90 % of its four P-units. Next: the work of the crane's step and of the
+pickups' rigs.
+
