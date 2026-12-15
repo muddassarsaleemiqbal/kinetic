@@ -14,8 +14,13 @@ use crate::rows::Surface;
 mod box_box;
 mod colour;
 mod face;
+mod ground;
 mod kept;
 mod reduce;
+mod warm;
+
+use ground::collect_loose_ground;
+use warm::{seek_pair, warm_match_hint};
 
 /// Velocity PGS sweeps per 240 Hz step for dynamic pair contacts and loose bodies (symmetric forward/reverse face
 /// sweeps: 8 sweeps per 240 Hz step = 32 sweeps per 60 Hz frame).
@@ -696,160 +701,6 @@ fn wake_touching(contacts: &[PairContact], bodies: &mut [Body]) {
         {
             a.asleep = false;
             a.still = 0.0;
-        }
-    }
-}
-
-fn seek_pair<'a>(old: &'a [PairContact], cursor: &mut usize, a: usize, b: usize) -> &'a [PairContact] {
-    while let Some(c) = old.get(*cursor) {
-        if (c.body_a, c.body_b) >= (a, b) {
-            break;
-        }
-        *cursor += 1;
-    }
-    let start = *cursor;
-    let mut end = start;
-    while let Some(c) = old.get(end) {
-        if c.body_a != a || c.body_b != b {
-            break;
-        }
-        end += 1;
-    }
-    *cursor = end;
-    old.get(start..end).unwrap_or(&[])
-}
-
-#[inline]
-fn warm_match_hint(old_pair: &[PairContact], hint: usize, point_b: DVec3, n: DVec3, t1: DVec3, t2: DVec3) -> [f64; 3] {
-    if let Some(prev) = old_pair.get(hint)
-        && (prev.point_b - point_b).length_squared() < 4e-6
-    {
-        if prev.normal == n && prev.t1 == t1 {
-            return [prev.impulse[0].max(0.0), prev.impulse[1], prev.impulse[2]];
-        }
-        let imp = prev.normal * prev.impulse[0] + prev.t1 * prev.impulse[1] + prev.t2 * prev.impulse[2];
-        return [imp.dot(n).max(0.0), imp.dot(t1), imp.dot(t2)];
-    }
-    warm_match(old_pair, point_b, n, t1, t2)
-}
-
-fn warm_match(old_pair: &[PairContact], point_b: DVec3, n: DVec3, t1: DVec3, t2: DVec3) -> [f64; 3] {
-    let mut best = None;
-    let mut best_d2 = WARM_MATCH * WARM_MATCH;
-    for c in old_pair {
-        let d2 = (c.point_b - point_b).length_squared();
-        if d2 < best_d2 {
-            best_d2 = d2;
-            best = Some(*c);
-        }
-    }
-    let Some(prev) = best else { return [0.0; 3] };
-    let imp = prev.normal * prev.impulse[0] + prev.t1 * prev.impulse[1] + prev.t2 * prev.impulse[2];
-    [imp.dot(n).max(0.0), imp.dot(t1), imp.dot(t2)]
-}
-
-fn warm_lookup(old: &[PairContact], a: usize, b: usize, point_b: DVec3, n: DVec3, t1: DVec3, t2: DVec3) -> [f64; 3] {
-    let start = old.partition_point(|c| (c.body_a, c.body_b) < (a, b));
-    let mut end = start;
-    while let Some(c) = old.get(end) {
-        if c.body_a != a || c.body_b != b {
-            break;
-        }
-        end += 1;
-    }
-    warm_match(old.get(start..end).unwrap_or(&[]), point_b, n, t1, t2)
-}
-
-/// Static upward-surface contacts for a loose body `bi`.
-fn collect_loose_ground(
-    bi: usize,
-    b: &Body,
-    surfaces: &[Surface],
-    margin: f64,
-    h: f64,
-    old: &[PairContact],
-    out: &mut Vec<PairContact>,
-) {
-    let (t1, t2) = (DVec3::X, DVec3::Z);
-    for p in &b.pieces {
-        let at = b.x + b.q * p.at;
-        let rot = b.q * p.rot;
-        let (pts, count) = piece_ground_points(p.shape, at, rot);
-        for &pt in pts.iter().take(count) {
-            let closing = (-b.point_velocity(pt).y * h).max(0.0);
-            for s in surfaces {
-                if pt.x < s.min[0] || pt.x > s.max[0] || pt.z < s.min[1] || pt.z > s.max[1] {
-                    continue;
-                }
-                let dist = pt.y - s.top;
-                if dist > margin + closing {
-                    continue;
-                }
-                let mu = det::sqrt(p.friction * s.friction);
-                let impulse = warm_lookup(old, usize::MAX, bi, pt, DVec3::Y, t1, t2);
-                out.push(PairContact {
-                    body_a: usize::MAX,
-                    body_b: bi,
-                    point_a: DVec3::new(pt.x, s.top, pt.z),
-                    point_b: pt,
-                    normal: DVec3::Y,
-                    t1,
-                    t2,
-                    dist,
-                    friction: mu,
-                    impulse,
-                });
-            }
-        }
-    }
-}
-
-fn piece_ground_points(shape: Shape, at: DVec3, rot: kn_math::DQuat) -> ([DVec3; 8], usize) {
-    let mut pts = [DVec3::ZERO; 8];
-    match shape {
-        Shape::Box { half_extents: e } => {
-            for (i, slot) in pts.iter_mut().enumerate() {
-                let s = |bit: usize| if i & bit == 0 { -1.0 } else { 1.0 };
-                *slot = at + rot * DVec3::new(s(1) * e.x, s(2) * e.y, s(4) * e.z);
-            }
-            (pts, 8)
-        }
-        Shape::Sphere { radius } => {
-            let [p0, ..] = &mut pts;
-            *p0 = at - DVec3::Y * radius.value();
-            (pts, 1)
-        }
-        Shape::Capsule { half_length, radius } => {
-            let ax = rot * DVec3::X;
-            let [p0, p1, ..] = &mut pts;
-            *p0 = at - ax * half_length.value() - DVec3::Y * radius.value();
-            *p1 = at + ax * half_length.value() - DVec3::Y * radius.value();
-            (pts, 2)
-        }
-        Shape::Cylinder { half_length, radius } => {
-            let ax = rot * DVec3::X;
-            let down = -DVec3::Y + ax * ax.y;
-            if down.length() > 1e-3 {
-                let d = down.normalize() * radius.value();
-                let [p0, p1, ..] = &mut pts;
-                *p0 = at - ax * half_length.value() + d;
-                *p1 = at + ax * half_length.value() + d;
-                (pts, 2)
-            } else {
-                let u = ax.any_orthonormal_vector();
-                let v = ax.cross(u);
-                let mut n = 0_usize;
-                for s in [-1.0, 1.0] {
-                    let c = at + ax * (s * half_length.value());
-                    for d in [u, v, -u, -v] {
-                        if let Some(slot) = pts.get_mut(n) {
-                            *slot = c + d * radius.value();
-                            n += 1;
-                        }
-                    }
-                }
-                (pts, n)
-            }
         }
     }
 }
