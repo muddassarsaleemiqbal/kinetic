@@ -5296,3 +5296,26 @@ the open solver bugs come first. Each with a failing test, or, where the bug no 
   hashes are unchanged for A, B fleet, B pickups, F, H and I. **G's changes:** its buckets resting on awake arms stay
   awake, and its frame costs 8 % more here (57.7 / 58.4 / 57.0 → 62.4 / 62.3 / 62.5 ms, alternated, the cloud
   machine): the price of their weight loading the arms, which is the scene's physics.
+
+## 46. #43, random chains: a degenerate capsule fixed, and the fuzzer draws only chains that can be built (2026-12-15)
+
+**Measured first.** Chain seeds 300000 to 300396 (100 seeds, each run alone): 77 of 100 failed (42 overspeeds, 21 tree
+faults, 14 energy gains). With every feature off but the link shapes, seeds 300008, 300016 and 300040 faulted in
+their first step.
+
+- **A capsule of zero length collides as a ball** (`kn-geom` `collider`, a4a1e7c). parry's capsule on a degenerate
+  segment met a rod's end at contact points that were not a number; the rows built on them gave the chain's solve no
+  finite answer. Test `narrow::tests::a_capsule_of_zero_length_meets_a_rods_end_at_finite_points` (fails without the
+  fix). The chain test with a bar across its own rod, ignored for #43, passes and is no longer ignored.
+- **The fuzzer drew chains no one can build.** Each link went from the last one's end in a random direction, checked
+  only against the ground, so a link often started inside one two or more places back: a fat capsule, a 5 mm link,
+  then a third link starting inside the capsule. The core already calls that "a part no one could build"
+  (`World::deepest_overlap_among`), and the stress scenes check their machines for it at 1 mm; §19 holds the fuzzer
+  to what a player can build. So a link's direction is now drawn again, up to 16 times, while it would lie inside an
+  earlier link by more than 1 mm (the joint it hangs on excepted), and a link no draw clears is left out
+  (`fuzz/physics.rs`, `laid_out`). This is not a looser check: every invariant is the same, and only the drawing
+  changed. The chains are shorter: of 1,902 links drawn on 60 seeds, 845 are kept at 32 draws, 772 at 8; 16 is
+  between.
+- **Result.** The same 100 seeds and 100 more (300400 to 300796): 22 and 21 fail. 16 + 9 overspeeds, 3 + 9 energy
+  gains, 3 + 3 tree faults. These are buildable chains and the solver's own failures; #43 stays open for them, next
+  the ones that fail in their first steps (300260, 300608 and 300720 overspeed at step 0).

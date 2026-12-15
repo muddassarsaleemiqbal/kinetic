@@ -260,8 +260,57 @@ fn link_joint(
     Some(d)
 }
 
+/// Whether `b`, the newest link, lies clear of every link of `links` but the last (the one it hangs on): inside none
+/// by more than the stress scenes' 1 mm (`World::overlaps_among`, as a built machine is checked).
+fn clear_of(world: &mut World, links: &[BodyId], b: BodyId) -> bool {
+    let mut others: Vec<BodyId> = links.iter().rev().skip(1).copied().collect();
+    others.push(b);
+    !world.overlaps_among(&others, Meters::new(1e-3)).iter().any(|&(x, y, _)| x == b || y == b)
+}
+
+/// Each link's direction from the end of the one before, drawn at random and drawn again, up to [`TRIES`] times, while
+/// the link would lie inside one before it: a part no one could build (decisions §46). The chain ends at a link no
+/// draw clears is left out, and so is one past the mass ratio to the link it would then follow
+/// ([`LARGEST_MASS_RATIO`]). Laid out in a world of its own, from the origin, on the chain's own shapes.
+///
+/// # Errors
+///
+/// A body the core refuses (the fuzzer's fault).
+fn laid_out(rng: &mut Rng, links: Vec<(Shape, f64, f64)>) -> Result<Vec<(DVec3, Shape, f64, f64)>, String> {
+    let mut scratch = World::new(Settings::default());
+    let (mut placed, mut out, mut at) = (Vec::new(), Vec::new(), DVec3::ZERO);
+    for (shape, len, kg) in links {
+        let mut kept = None;
+        for _ in 0..TRIES {
+            let dir =
+                DVec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 0.3), rng.range(-1.0, 1.0)).normalize_or(DVec3::X);
+            let pose = Pose::new(at + dir * (len / 2.0), along(dir));
+            let b = built(&mut scratch, &BodyDesc::dynamic(shape, Material::STEEL, pose))?;
+            if clear_of(&mut scratch, &placed, b) {
+                kept = Some((dir, b));
+                break;
+            }
+            scratch.remove_body(b);
+        }
+        let Some((dir, b)) = kept else { continue };
+        let heavier =
+            |a: f64, b: f64| kn_math::det::max(a, b) <= LARGEST_MASS_RATIO * kn_math::det::min(a, b) * (1.0 - 1e-9);
+        if !out.last().is_none_or(|&(_, _, _, m): &(DVec3, Shape, f64, f64)| heavier(m, kg)) {
+            scratch.remove_body(b);
+            continue;
+        }
+        placed.push(b);
+        out.push((dir, shape, len, kg));
+        at += dir * len;
+    }
+    Ok(out)
+}
+
+/// How many directions a link is drawn in before its chain ends there (`laid_out`).
+const TRIES: usize = 16;
+
 /// A chain of 2 to 61 random links of real sizes, materials and mass ratios (`kn_physics::limits`), held at one end
-/// or free, sometimes closed by a loop (some mismatched), some links flung at up to 100 m/s, and a body grafted on
+/// or free, with no link drawn inside another (a part no one could build), sometimes closed by a loop (some mismatched), some links flung at up to 100 m/s, and a body grafted on
 /// mid-run. It starts clear of the ground: a link begun inside it is pushed out, and that work is the contact's, not
 /// an energy the solver made.
 ///
@@ -274,18 +323,17 @@ pub(crate) fn chain(rng: &mut Rng) -> Result<WorldTrial, String> {
     let anchored = rng.chance(0.6);
     let mut at = DVec3::new(0.0, rng.range(0.5, 20.0), 0.0);
     let mut previous = None;
-    let drawn: Vec<(DVec3, Shape, f64, f64)> = (0..n)
+    let links: Vec<(Shape, f64, f64)> = (0..n)
         .map(|_| {
-            let dir =
-                DVec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 0.3), rng.range(-1.0, 1.0)).normalize_or(DVec3::X);
             let drawn = link(rng, previous);
             previous = Some(drawn);
             let (shape, len, kg) = drawn;
             let (shape, len, kg) = if off("SHAPE") { (capsule(0.03, 0.2), 0.26, kg) } else { (shape, len, kg) };
             let kg = if off("MASS") { shape.volume().value() * 1_000.0 } else { kg };
-            (dir, shape, len, kg)
+            (shape, len, kg)
         })
         .collect();
+    let drawn = laid_out(rng, links)?;
     // The lowest any link reaches, from the chain's start: each link's centre less its bounding radius.
     let (mut lowest, mut y) = (0.0_f64, 0.0);
     for (dir, shape, len, _) in &drawn {
