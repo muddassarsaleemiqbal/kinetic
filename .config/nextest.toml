@@ -1,0 +1,6 @@
+# Tests that measure the machine's own timing run with no other test beside them: kn-loadbench's plan test sets a
+# stand-in thread to a tenth of a core and checks it worked that to 5 %; on CI's three-core runner, beside the rest
+# of the suite, it got 0.013 of a core (2026-12-15). Taking every slot keeps the check as strict as it is.
+[[profile.default.overrides]]
+filter = "package(kn-loadbench) & binary(plan)"
+threads-required = "num-test-threads"
