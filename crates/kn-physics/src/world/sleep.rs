@@ -163,7 +163,11 @@ impl World {
                 *r = false;
             }
         }
+        let before_mass = kn_math::profile::ENABLED.then(|| ready.clone());
         self.mass_rule(&pairs, &groups, &mut ready, &awake);
+        if let Some(before) = before_mass {
+            self.count_awake(fast, (&blocking, &held), &groups, (&before, &ready), &pairs);
+        }
         let (count, fell) = self
             .trees
             .par_iter_mut()
@@ -185,6 +189,69 @@ impl World {
         }
         self.trees_counted = n;
         self.active.groups = Some((self.structure(), groups));
+    }
+
+    /// Hands the profile why each awake tree stays awake at this update (`kn_math::profile`): moving or acted on, in
+    /// a link group with such a tree, held beside one, counting its still time, its group not ready for another
+    /// tree's still time or a drive, or kept by the mass rule (resting on an awake tree, or lighter beside one).
+    fn count_awake(
+        &self,
+        fast: &[Option<bool>],
+        (blocking, held): (&[bool], &[bool]),
+        groups: &[usize],
+        (before, ready): (&[bool], &[bool]),
+        pairs: &[(usize, usize, Option<bool>)],
+    ) {
+        let awake = |t: usize| fast.get(t).is_some_and(Option::is_some);
+        let mut on_awake = vec![false; self.trees.len()];
+        for &(a, b, rests) in pairs {
+            for (me, other, on) in [(a, b, rests == Some(true)), (b, a, rests == Some(false))] {
+                if on
+                    && awake(other)
+                    && let Some(x) = on_awake.get_mut(me)
+                {
+                    *x = true;
+                }
+            }
+        }
+        let mut why = [0u64; 7];
+        for (t, tree) in self.trees.iter().enumerate() {
+            let Some(f) = fast.get(t).copied().flatten() else { continue };
+            let at = |v: &[bool], i: usize| v.get(i).copied().unwrap_or(false);
+            let g = groups.get(t).copied().unwrap_or(t);
+            let k = if f || tree.poked {
+                0
+            } else if at(blocking, t) {
+                1
+            } else if at(held, t) {
+                2
+            } else if tree.still_time < SLEEP_TIME {
+                3
+            } else if !at(before, g) {
+                4
+            } else if !at(ready, g) && at(&on_awake, t) {
+                5
+            } else if !at(ready, g) {
+                6
+            } else {
+                continue;
+            };
+            if let Some(w) = why.get_mut(k) {
+                *w += 1;
+            }
+        }
+        let names = [
+            "moving or acted on",
+            "group moving",
+            "held by a mover",
+            "counting",
+            "group not ready",
+            "resting on an awake tree",
+            "lighter beside an awake tree",
+        ];
+        for (name, n) in names.iter().zip(why) {
+            kn_math::profile::count(&format!("sleep: awake, {name}"), n);
+        }
     }
 
     /// A sleeping tree is a wall to an awake neighbour: true enough of a heavier sleeper, not of a lighter one, which
