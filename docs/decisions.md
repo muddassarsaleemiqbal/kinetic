@@ -5418,3 +5418,24 @@ take it through the packed state's applied loads, which then is not resident whi
 measured as part of the gain). Tests to come first: #95's see-saw and drain tests with the rule removed, a box
 asleep on an awake plank whose far end is loaded (the plank must tip under both), and the pile asleep on a slowly
 lowered support waking as it parts.
+
+### §48 continued: the held load built, measured, and not kept
+
+Built as designed (a sleeper's per-point contact forces at sleep, applied each step to its awake support as loads
+that do not wake it; the packed state re-read while any is held), with the mass rule's resting half lifted. #95's
+drain tests pass with it and fail with the loads not applied, so they guard it.
+
+- **Unbounded, it flung piles.** The fuzzer (four minutes, seeds 1–1503) found three piles that hold without it: 25
+  (242 m/s), 761 (6,600 m/s) and 1441 (1,136 m/s). A heavy sleeper's load, a force from outside on a light support,
+  swung the support within one free motion further than its contacts could take back. Bounded to sleepers no heavier
+  than their support (a load no larger than the support's own weight is no harder for the solver than its gravity),
+  the three hold and the fuzzer's failures are the same as without it, seed for seed.
+- **Bounded, it gains 2–3 %.** Scene G, three alternated runs each on the M4: 14.82 / 14.69 / 14.73 against 14.42 /
+  14.34 ms a frame (one run of 16.3 under the owner's load), 0 faults. Unbounded it had gained 6 %.
+- **Why so little.** The settled pile's awake trees went from 638 to about 490, not the 312 of the rule removed
+  altogether: over steps 1,200–2,400, 521 trees fell asleep and were woken again about 746 times, quietly, beside the
+  working machines' trees whose speed test comes and goes (counting their still time: 128 → 209 a step).
+
+**Not kept:** 2–3 % does not pay for a new path of forces through sleep with its edge cases (a body edited or removed
+under a held load). The next lever for G is that churn, a sleeper woken quietly by a neighbour that only just passed
+the speed test, before the rule.
