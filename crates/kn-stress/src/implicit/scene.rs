@@ -140,6 +140,17 @@ impl ImplicitIsland {
         }
     }
 
+    /// One world step on its own, apart from its scene: for tracing one island (`examples/islandnet.rs`).
+    pub fn step_once(&mut self) -> Split {
+        self.step()
+    }
+
+    /// Its network and its ports.
+    #[must_use]
+    pub const fn coupled(&self) -> &Coupled<f64> {
+        &self.coupled
+    }
+
     fn step(&mut self) -> Split {
         let t = time_of(self.steps, self.dt);
         if let Driver::Train(train) = &mut self.driver {
