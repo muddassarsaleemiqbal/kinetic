@@ -5642,7 +5642,12 @@ allows, physics changes validated by the accuracy tests and the fuzzer):
    linear branches' 9.6 µs a solve, about 2.5 % of a landing frame.
 3. **G: sleepers that are not walls.** A sleeping tree touched by an awake one joins that step's solve with its real
    mass and is integrated only if it is pushed past the wake threshold: the mass and resting rules (§37, §45, §48)
-   then become unnecessary, which the floor experiment puts at up to 1.45×.
+   then become unnecessary, which the floor experiment puts at up to 1.45×. Measured for its cost (spike worktree,
+   settled phase, today's rules): about 42 sleepers touch an awake tree a step, with about 870 contact points between
+   them, so the boundary the solve would take on is small; the gain is set by how many trees then sleep, about 1.3×
+   after the boundary's cost (G about 10 ms). To research before building: a light sleeper pushed sideways below the
+   wake speed lets its awake pusher creep into it if its motion is thrown away; the wake test may need the
+   boundary's impulse, not its speed.
 4. **G: an exact solve for sliding patches** (the relaxing pass's 9–32-sweep tail, §49) and the step's passes over
    awake trees only.
 
