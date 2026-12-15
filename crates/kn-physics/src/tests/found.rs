@@ -446,3 +446,79 @@ fn a_chain_over_a_bar_holds_a_stepped_load_without_gaining_energy() {
         assert!(most < 0.01, "at {hz} Hz and {substeps} substeps it gained {most} J under its held load");
     }
 }
+
+/// A chain the stress gate's fuzzer drew (seed 300720; issue #43), cut to its first three links, from a fixed anchor:
+/// a 24 mg plate on a free hinge sprung at 4.3e6 N·m/rad, a 0.4 g disc on a hinge at its lower stop, and a 0.65 kg,
+/// 0.94 m bar on another hinge at its stop, each hinge about its child's long axis. Every mass ratio across a joint is
+/// within `limits` (17 and 1,634). At 240 Hz the bar spun about its own axis at 6,400 rad/s in the first step. Every
+/// link's fastest point must stay below 50 m/s through a second, with no fault. It holds at 64 substeps, and with no
+/// spring at 64 or 16 (at one substep it then reaches 125 m/s in 6 steps): the free motion's Runge-Kutta steps are
+/// bounded by the joints' turns, not by the fast modes a light link between heavy ones has (decisions §46).
+#[test]
+#[ignore = "open: a light link between heavy ones outruns the free motion's step (issue #43)"]
+fn a_bar_hinged_to_a_light_disc_at_its_stop_does_not_spin_up() {
+    let settings =
+        crate::Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps: 1, ..crate::Settings::default() };
+    let mut world = World::new(settings);
+    let start = DVec3::new(0.0, 11.891405044056386, 0.0);
+    let anchor =
+        world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.05)), Material::STEEL, Pose::at(start))).unwrap();
+    let stop = |hi: f64| JointKind::Hinge { limits: Some([kn_units::Radians::new(0.0), kn_units::Radians::new(hi)]) };
+    let block = |x: f64, y: f64, z: f64| Shape::Box { half_extents: DVec3::new(x, y, z) };
+    let spring = crate::Compliance {
+        angular_stiffness: kn_units::NewtonMetersPerRadian::new(4_311_785.255207042),
+        angular_damping: kn_units::NewtonMeterSecondsPerRadian::new(3_672.300_434_948_294_4),
+        ..crate::Compliance::default()
+    };
+    let chain = [
+        (
+            DVec3::new(0.6844077076434352, -0.07829754525391798, 0.7248831520496725),
+            block(0.002727131079804903, 0.01079563843785822, 0.06923691765748945),
+            0.005454262159609806,
+            2.369177297652677e-5,
+            JointKind::Hinge { limits: None },
+            Some(spring),
+        ),
+        (
+            DVec3::new(-0.7536112688025818, -0.0048284561834003184, -0.6573026255421831),
+            Shape::Cylinder {
+                half_length: Meters::new(0.009535331455332027),
+                radius: Meters::new(0.039613652573731784),
+            },
+            0.019070662910664053,
+            0.0003960094243066744,
+            stop(1.6869359928506809),
+            None,
+        ),
+        (
+            DVec3::new(-0.783300681771158, -0.46444847640487735, -0.4131920312663677),
+            block(0.4679544952827764, 0.00811266234210198, 0.006284761146731183),
+            0.9359089905655528,
+            0.6472533100484618,
+            stop(1.7026230479910716),
+            None,
+        ),
+    ];
+    let (mut prev, mut at, mut links) = (anchor, start, Vec::new());
+    for (dir, shape, len, kg, kind, spring) in chain {
+        let density = kn_units::KilogramsPerCubicMeter::new(kg / shape.volume().value());
+        let pose = Pose::new(at + dir * (len / 2.0), DQuat::from_rotation_arc(DVec3::X, dir.normalize()));
+        let link = world.add_body(&BodyDesc::dynamic(shape, Material { density, ..Material::STEEL }, pose)).unwrap();
+        let mut desc = desc_at(&world, kind, prev, link, at, dir);
+        if let Some(c) = spring {
+            desc = desc.with_compliance(c);
+        }
+        world.add_joint(prev, link, &desc).unwrap();
+        (prev, at) = (link, at + dir * len);
+        links.push(link);
+    }
+    let fastest_point = |world: &World, b: crate::BodyId| {
+        let reach = world.shape(b).map_or(0.0, |s| s.local_half_extents().length());
+        world.velocity(b).map_or(f64::NAN, |(v, w)| v.length() + w.length() * reach)
+    };
+    for n in 0..240 {
+        world.step();
+        let fastest = links.iter().map(|&b| fastest_point(&world, b)).fold(0.0, f64::max);
+        assert!(fastest < 50.0 && world.faults() == 0, "step {n}: fastest {fastest} m/s, faults {}", world.faults());
+    }
+}

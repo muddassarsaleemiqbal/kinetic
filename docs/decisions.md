@@ -5320,6 +5320,18 @@ their first step.
   gains, 3 + 3 tree faults. These are buildable chains and the solver's own failures; #43 stays open for them, next
   the ones that fail in their first steps (300260, 300608 and 300720 overspeed at step 0).
 
+**What the buildable chains still show.** Seed 300720 is reduced to a test, ignored for #43
+(`tests::found::a_bar_hinged_to_a_light_disc_at_its_stop_does_not_spin_up`): three links, every mass ratio within
+the limits, a 0.65 kg bar hinged about its own long axis on a 0.4 g disc on a 24 mg plate. At 240 Hz the bar spins
+about its own axis at 6,400 rad/s within a step. It holds at 64 substeps; without the plate's spring it holds at 16
+and still fails at one (125 m/s by step 6); a ball joint for each hinge holds. Of the 43 failing seeds above, 22 hold
+when every substep is split 16 ways, so about half of what is left is the free motion's step being longer than the
+fast modes of a light link between heavy ones allow: its Runge-Kutta steps are bounded by each joint's turn
+(`kn-articulation`, `rk4.rs`, `MAX_TURN`), not by those modes. The rest fail at 16 substeps too (energy gains in
+the first steps, 300608 and 300264 among them). A bound on the step from the tree's fastest mode, or an error
+estimate on each Runge-Kutta step, is the next design; it costs every tree's free motion, so it comes with its scene
+timings. #43 is set aside here for the other open bugs, its failures now a reduced test and these two halves.
+
 ## 47. The M4 again: the overnight work measured, CI's toolchain pinned, and the fleet's folds made cheaper (2026-12-15)
 
 Back on the reference M4 (4 performance and 6 efficiency cores). The owner was using the machine throughout (load 3–6),
