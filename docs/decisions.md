@@ -5192,8 +5192,8 @@ short-stepped 24 (was 16), widest loop gap 7.18e-4 m (was 2.87e-4). B pickups, F
   solves that fail. The other cranes take 3–12 ms each, so the frame waits on the one task.
 - **The linear step's fallbacks.** About 70 % of island steps have a part whose linear step's end residual passes
   `LINEAR_ACCEPT` (1e6). The end residuals form one continuous spread from 1e3 to 1e12 tolerances, not two groups, so
-  the threshold cuts into smooth linearisation error as well as switching. Not changed: §15's measurement on scene A
-  is what set it.
+  the threshold cuts into smooth linearisation error as well as switching. Not changed: the measurement on scene A's crane
+  recorded beside the constant set it.
 
 ### Tried and dropped
 
