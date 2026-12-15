@@ -11,6 +11,8 @@ use crate::body::Body;
 use crate::model::Settings;
 use crate::rows::Surface;
 
+mod pgs;
+
 /// Velocity PGS sweeps per step for dynamic pair contacts and loose bodies.
 const PGS_ITERS: usize = 12;
 /// Position Baumgarte factor (fraction of penetration removed per step) and slop, m.
@@ -73,7 +75,9 @@ pub(crate) struct PairState {
     /// Reusable inverse-mass scratch buffer for PGS.
     inv_m: Vec<(f64, DMat3)>,
     /// Reusable per-contact constants for PGS, one a contact (`Prep`).
-    prep: Vec<Prep>,
+    prep: Vec<pgs::Prep>,
+    /// Reusable sweep velocities: the bodies' and a zero slot for static surfaces.
+    sweep_vel: Vec<(DVec3, DVec3)>,
     /// Reusable narrow-phase manifold scratch buffer.
     manifolds: Vec<ContactManifold<(), ()>>,
 }
@@ -170,6 +174,7 @@ impl PairState {
             pairs_buf: Vec::new(),
             inv_m: Vec::new(),
             prep: Vec::new(),
+            sweep_vel: Vec::new(),
             manifolds: Vec::new(),
         }
     }
@@ -464,14 +469,21 @@ impl PairState {
             }
         }
         let inv_h = 1.0 / h.max(1e-9);
-        // What a contact's sweep reads that no sweep changes (its bodies, levers, effective masses and bias), found
-        // once a step rather than once a sweep: the same arithmetic, so the same impulses bit for bit.
+        // What a contact's sweep reads that no sweep changes (its carriers, rows, effective masses and bias) is found
+        // once a step (`pgs.rs`); the sweeps run on a copy of the velocities with a zero slot for static surfaces.
+        let fixed_slot = vel.len();
+        self.sweep_vel.clear();
+        self.sweep_vel.extend_from_slice(vel);
+        self.sweep_vel.push((DVec3::ZERO, DVec3::ZERO));
         self.prep.clear();
-        self.prep.extend(self.contacts.iter().map(|c| prep(c, bodies, inv_m, inv_h)));
+        self.prep.extend(self.contacts.iter().map(|c| pgs::prep(c, bodies, inv_m, inv_h, fixed_slot)));
         for _ in 0..PGS_ITERS {
             for (c, p) in self.contacts.iter_mut().zip(&self.prep) {
-                solve_one_contact(c, p, vel);
+                pgs::solve_one(c, p, &mut self.sweep_vel);
             }
+        }
+        if let Some(swept) = self.sweep_vel.get(..fixed_slot) {
+            vel.copy_from_slice(swept);
         }
         // Record net pair-contact impulses on articulated KKT bodies for bidirectional coupling.
         for c in &self.contacts {
@@ -542,120 +554,6 @@ fn wake_touching(contacts: &[PairContact], bodies: &mut [Body]) {
             a.still = 0.0;
         }
     }
-}
-
-/// A contact's constants for a step's sweeps: its two carriers (`usize::MAX` for a static surface), their inverse
-/// masses and world inverse inertias, its levers from their centres, its effective masses along the normal and the two
-/// tangents, and its bias; `None` where neither side moves.
-#[derive(Clone, Copy, Debug)]
-struct Prep {
-    ea: usize,
-    eb: usize,
-    ma: f64,
-    iia: DMat3,
-    mb: f64,
-    iib: DMat3,
-    ra: DVec3,
-    rb: DVec3,
-    kn: f64,
-    kt1: f64,
-    kt2: f64,
-    bias: f64,
-    moves: bool,
-}
-
-fn prep(c: &PairContact, bodies: &[Body], inv_m: &[(f64, DMat3)], inv_h: f64) -> Prep {
-    let ea = if c.body_a == usize::MAX { usize::MAX } else { carrier_of(bodies, c.body_a) };
-    let eb = carrier_of(bodies, c.body_b);
-    let (ma, iia, xa) = if ea == usize::MAX {
-        (0.0, DMat3::ZERO, DVec3::ZERO)
-    } else {
-        let (m, ii) = inv_m.get(ea).copied().unwrap_or((0.0, DMat3::ZERO));
-        (m, ii, bodies.get(ea).map_or(DVec3::ZERO, |b| b.x))
-    };
-    let (mb, iib) = inv_m.get(eb).copied().unwrap_or((0.0, DMat3::ZERO));
-    let xb = bodies.get(eb).map_or(DVec3::ZERO, |b| b.x);
-    let (ra, rb) = (c.point_a - xa, c.point_b - xb);
-    let bias = if c.dist < -SLOP {
-        BAUMGARTE * inv_h * (-c.dist - SLOP)
-    } else if c.dist > 0.0 {
-        -c.dist * inv_h
-    } else {
-        0.0
-    };
-    Prep {
-        ea,
-        eb,
-        ma,
-        iia,
-        mb,
-        iib,
-        ra,
-        rb,
-        kn: eff_mass(ma, iia, ra, mb, iib, rb, c.normal),
-        kt1: eff_mass(ma, iia, ra, mb, iib, rb, c.t1),
-        kt2: eff_mass(ma, iia, ra, mb, iib, rb, c.t2),
-        bias,
-        moves: ma + mb != 0.0,
-    }
-}
-
-/// A body's velocity in `vel`, zero for a static surface (`usize::MAX`).
-fn vel_of(vel: &[(DVec3, DVec3)], i: usize) -> (DVec3, DVec3) {
-    if i == usize::MAX { (DVec3::ZERO, DVec3::ZERO) } else { vel.get(i).copied().unwrap_or((DVec3::ZERO, DVec3::ZERO)) }
-}
-
-fn solve_one_contact(c: &mut PairContact, p: &Prep, vel: &mut [(DVec3, DVec3)]) {
-    if !p.moves {
-        return;
-    }
-    let (va, wa) = vel_of(vel, p.ea);
-    let (vb, wb) = vel_of(vel, p.eb);
-    let vrel = (vb + wb.cross(p.rb)) - (va + wa.cross(p.ra));
-    let dln = if p.kn > 0.0 { (-(vrel.dot(c.normal)) + p.bias) / p.kn } else { 0.0 };
-    let new_n = (c.impulse[0] + dln).max(0.0);
-    let dn = new_n - c.impulse[0];
-    c.impulse[0] = new_n;
-    if dn != 0.0 {
-        push(p, c.normal * dn, vel);
-    }
-    let (va, wa) = vel_of(vel, p.ea);
-    let (vb, wb) = vel_of(vel, p.eb);
-    let vrel = (vb + wb.cross(p.rb)) - (va + wa.cross(p.ra));
-    let try1 = c.impulse[1] + if p.kt1 > 0.0 { -vrel.dot(c.t1) / p.kt1 } else { 0.0 };
-    let try2 = c.impulse[2] + if p.kt2 > 0.0 { -vrel.dot(c.t2) / p.kt2 } else { 0.0 };
-    let lim = c.friction * c.impulse[0];
-    let mag = det::hypot(try1, try2);
-    let (new1, new2) = if mag > lim && mag > 0.0 { (try1 * lim / mag, try2 * lim / mag) } else { (try1, try2) };
-    let (d1, d2) = (new1 - c.impulse[1], new2 - c.impulse[2]);
-    c.impulse[1] = new1;
-    c.impulse[2] = new2;
-    if d1 != 0.0 || d2 != 0.0 {
-        push(p, c.t1 * d1 + c.t2 * d2, vel);
-    }
-}
-
-/// Impulse `imp` on the contact's `b` side and its opposite on `a`.
-fn push(p: &Prep, imp: DVec3, vel: &mut [(DVec3, DVec3)]) {
-    if p.ea != usize::MAX
-        && p.ma != 0.0
-        && let Some(v) = vel.get_mut(p.ea)
-    {
-        v.0 += -imp * p.ma;
-        v.1 += p.iia * p.ra.cross(-imp);
-    }
-    if p.mb != 0.0
-        && let Some(v) = vel.get_mut(p.eb)
-    {
-        v.0 += imp * p.mb;
-        v.1 += p.iib * p.rb.cross(imp);
-    }
-}
-
-fn eff_mass(ma: f64, iia: DMat3, ra: DVec3, mb: f64, iib: DMat3, rb: DVec3, dir: DVec3) -> f64 {
-    let ca = ra.cross(dir);
-    let cb = rb.cross(dir);
-    ma + mb + ca.dot(iia * ca) + cb.dot(iib * cb)
 }
 
 fn apply_impulse(
