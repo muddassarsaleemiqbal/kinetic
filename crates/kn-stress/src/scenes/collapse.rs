@@ -179,6 +179,10 @@ impl Part for Collapse {
 #[must_use]
 pub fn scene(k: u32, seed: u64) -> Composite {
     let mut world = World::default();
+    // SPIKE: `KN_PILE=1` merges the pile (cargo merging in pile mode).
+    if std::env::var_os("KN_PILE").is_some() {
+        world.set_cargo(Some(kn_physics::Cargo { pile: true, ..kn_physics::Cargo::default() }));
+    }
     // The ground is within every real-world range: nothing to refuse.
     let _ = world.add_body(&BodyDesc::fixed(
         cuboid(400.0, 1.0, 400.0),

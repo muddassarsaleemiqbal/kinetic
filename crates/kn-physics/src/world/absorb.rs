@@ -236,6 +236,7 @@ impl World {
         };
         pad(&mut self.slept, trees, &other.slept);
         pad(&mut self.blocking_last, trees, &other.blocking_last);
+        pad(&mut self.loading_last, trees, &other.loading_last);
     }
 
     /// `other`'s joints, couplings, ropes and contact filters, renumbered.

@@ -228,6 +228,9 @@ pub struct Tree {
     /// Whether something outside the solver acted on it since the last sleep update (a force, a mass, a joint, a rope,
     /// a teleport, a split): it is then held awake with its neighbours (`kn-physics`, `world/sleep.rs`).
     pub poked: bool,
+    /// Whether its mass changed since the last sleep update (a pour, `kn-physics` `World::set_mass`): it then loads
+    /// what carries it, which is held awake, but it pushes nothing aside (`kn-physics`, `world/sleep.rs`).
+    pub reloaded: bool,
     /// The free root's Runge-Kutta bookkeeping for the current substep.
     pub root_rk: RootStage,
     /// Loop joints' and contacts' forces on its links held through the current substep's free motion, by link.

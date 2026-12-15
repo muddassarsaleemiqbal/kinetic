@@ -99,9 +99,11 @@ impl World {
             self.trees_counted = self.trees.len();
             self.trees.par_iter_mut().with_min_len(TREES_A_TASK).for_each(|t| {
                 t.poked = false;
+                t.reloaded = false;
                 t.touched = false;
             });
             self.blocking_last = fast.iter().map(|f| f.is_some()).collect();
+            self.loading_last.clear();
             return;
         }
         phase("sleep.local", || self.sleep_local(dt, &fast));
@@ -117,6 +119,18 @@ impl World {
             Some((at, groups)) if at == self.structure() => groups,
             _ => self.link_groups(),
         };
+        if kn_math::profile::ENABLED {
+            let poked = self.trees.iter().zip(fast).filter(|(t, f)| t.poked && f.is_some()).count();
+            let poked_still = self.trees.iter().zip(fast).filter(|(t, f)| t.poked && **f == Some(false)).count();
+            kn_math::profile::count("diag: poked awake", poked as u64);
+            kn_math::profile::count("diag: poked still", poked_still as u64);
+            let mut gf = vec![false; n];
+            for (t, &g) in groups.iter().enumerate() {
+                if fast.get(t).copied().flatten() == Some(true) && let Some(x) = gf.get_mut(g) { *x = true; }
+            }
+            let by_motion = (0..n).filter(|&t| fast.get(t).copied().flatten().is_some() && groups.get(t).and_then(|&g| gf.get(g)).copied().unwrap_or(false)).count();
+            kn_math::profile::count("diag: blocking by motion alone", by_motion as u64);
+        }
         let mut group_blocks = vec![false; n];
         for (t, (&g, tree)) in groups.iter().zip(&self.trees).enumerate() {
             let own = fast.get(t).copied().flatten().is_some_and(|f| f || tree.poked);
@@ -128,11 +142,29 @@ impl World {
             .map(|t| awake(t) && groups.get(t).and_then(|&g| group_blocks.get(g)).copied().unwrap_or(false))
             .collect();
         let is_blocking = |t: usize| blocking.get(t).copied().unwrap_or(false);
+        // A link group whose mass changed (a pour) and that does not move loads what carries it (`loading`).
+        let mut group_loads = vec![false; n];
+        for (t, (&g, tree)) in groups.iter().zip(&self.trees).enumerate() {
+            if awake(t)
+                && tree.reloaded
+                && let Some(x) = group_loads.get_mut(g)
+            {
+                *x = true;
+            }
+        }
+        let loading: Vec<bool> = (0..n)
+            .map(|t| {
+                awake(t)
+                    && !is_blocking(t)
+                    && groups.get(t).and_then(|&g| group_loads.get(g)).copied().unwrap_or(false)
+            })
+            .collect();
+        let is_loading = |t: usize| loading.get(t).copied().unwrap_or(false);
         let pairs = self.awake_pairs();
         let mut held = blocking.clone();
-        for &(a, b, _) in &pairs {
-            for (me, other) in [(a, b), (b, a)] {
-                if is_blocking(other)
+        for &(a, b, rests) in &pairs {
+            for (me, other, other_on_me) in [(a, b, rests == Some(false)), (b, a, rests == Some(true))] {
+                if (is_blocking(other) || (other_on_me && is_loading(other)))
                     && awake(me)
                     && let Some(h) = held.get_mut(me)
                 {
@@ -143,9 +175,14 @@ impl World {
         // Each awake tree's own still time: reset while it is held (blocking or next to a blocker), else counted.
         self.trees.par_iter_mut().zip(&held).enumerate().with_min_len(TREES_A_TASK).for_each(|(t, (tree, &h))| {
             tree.poked = false;
+            tree.reloaded = false;
             tree.touched = false;
             if awake(t) {
                 tree.still_time = if h { 0.0 } else { tree.still_time + dt };
+                // SPIKE floor: every awake tree not held counts as ready.
+                if !h && std::env::var_os("KN_FLOOR").is_some() {
+                    tree.still_time = SLEEP_TIME;
+                }
             }
         });
         // A link group is ready when every awake tree in it has been still for the sleep time and none is driven.
@@ -164,7 +201,9 @@ impl World {
             }
         }
         let before_mass = kn_math::profile::ENABLED.then(|| ready.clone());
-        self.mass_rule(&pairs, &groups, &mut ready, &awake);
+        if std::env::var_os("KN_FLOOR").is_none() && std::env::var_os("KN_NOMASS").is_none() {
+            self.mass_rule(&pairs, &groups, &mut ready, &awake);
+        }
         if let Some(before) = before_mass {
             self.count_awake(fast, (&blocking, &held), &groups, (&before, &ready), &pairs);
         }
@@ -183,6 +222,7 @@ impl World {
             .reduce(|| (0, false), |a, b| (a.0 + b.0, a.1 || b.1));
         self.awake_links = count;
         self.blocking_last = blocking;
+        self.loading_last = loading;
         // A tree fallen asleep has its velocities zeroed: the packed state no longer matches it.
         if fell {
             self.lone.resident = false;
@@ -215,6 +255,7 @@ impl World {
             }
         }
         let mut why = [0u64; 7];
+        let mut class = vec![7usize; self.trees.len()];
         for (t, tree) in self.trees.iter().enumerate() {
             let Some(f) = fast.get(t).copied().flatten() else { continue };
             let at = |v: &[bool], i: usize| v.get(i).copied().unwrap_or(false);
@@ -239,6 +280,68 @@ impl World {
             if let Some(w) = why.get_mut(k) {
                 *w += 1;
             }
+            if k <= 2 {
+                let kind = if tree.is_fixed_world() {
+                    "fixed-world"
+                } else if tree.links.len() > 1 {
+                    "articulated"
+                } else if tree.links.first().is_some_and(|l| !l.riders.is_empty()) {
+                    "composite"
+                } else {
+                    "single"
+                };
+                kn_math::profile::count(&format!("diag: class {k} {kind}"), 1);
+                let size = groups.iter().filter(|&&x| x == g).count();
+                kn_math::profile::count(&format!("diag: class {k} group size"), size as u64);
+                let mass: f64 = tree.links.iter().map(|l| l.mass).sum();
+                kn_math::profile::count(&format!("diag: class {k} mass kg"), mass as u64);
+            }
+            if let Some(c) = class.get_mut(t) {
+                *c = k;
+            }
+        }
+        // DIAG: contact points and pairs by the more active side's reason (8: a static side).
+        let mut pts = [0u64; 8];
+        let mut prs = [0u64; 8];
+        for pair in self.contacts.pairs() {
+            let ca = self.tree_of(pair.a).and_then(|t| class.get(t).copied()).unwrap_or(7);
+            let cb = self.tree_of(pair.b).and_then(|t| class.get(t).copied()).unwrap_or(7);
+            let k = ca.min(cb);
+            if k < 7 {
+                if let Some(p) = pts.get_mut(k) {
+                    *p += self.contacts.points_of(pair).len() as u64;
+                }
+                if let Some(p) = prs.get_mut(k) {
+                    *p += 1;
+                }
+            }
+            let np = self.contacts.points_of(pair).len();
+            if ca < 7 || cb < 7 {
+                kn_math::profile::count(&format!("diag: pairs with {np} points"), 1);
+                let normals = {
+                    let mut v: Vec<kn_math::DVec3> = Vec::new();
+                    for q in self.contacts.points_of(pair) {
+                        if !v.contains(&q.normal) {
+                            v.push(q.normal);
+                        }
+                    }
+                    v.len()
+                };
+                kn_math::profile::count(&format!("diag: pairs with {normals} normals"), 1);
+            }
+            let quiet = |c: usize| c >= 3;
+            if quiet(ca) && quiet(cb) && (ca < 7 || cb < 7) {
+                kn_math::profile::count("diag: quiet-quiet points", self.contacts.points_of(pair).len() as u64);
+                if ca < 7 && cb < 7 {
+                    kn_math::profile::count("diag: quiet-quiet both awake points", self.contacts.points_of(pair).len() as u64);
+                } else if self.tree_of(pair.a).is_none() || self.tree_of(pair.b).is_none() {
+                    kn_math::profile::count("diag: quiet-static points", self.contacts.points_of(pair).len() as u64);
+                }
+            }
+        }
+        for (k, (p, r)) in pts.iter().zip(prs).enumerate() {
+            kn_math::profile::count(&format!("diag: points by class {k}"), *p);
+            kn_math::profile::count(&format!("diag: pairs by class {k}"), r);
         }
         let names = [
             "moving or acted on",
@@ -374,6 +477,13 @@ impl World {
                 .get(t)
                 .is_some_and(|x| !x.asleep && (x.poked || world.blocking_last.get(t).copied().unwrap_or(false)))
         };
+        // A loading tree (its mass changing, not moving) wakes what it rests on and what is lighter than it: the
+        // sleepers the mass rule would not have let fall asleep beside it.
+        let loads = |t: usize| {
+            world.trees.get(t).is_some_and(|x| !x.asleep) && world.loading_last.get(t).copied().unwrap_or(false)
+        };
+        let mass = |t: usize| world.trees.get(t).map_or(0.0, |x| x.links.iter().map(|l| l.mass).sum::<f64>());
+        let up = -world.settings.gravity;
         let wake: Vec<usize> = world
             .contacts
             .pairs()
@@ -381,9 +491,18 @@ impl World {
             .with_min_len(PAIRS_A_TASK)
             .flat_map_iter(|pair| {
                 let (ta, tb) = (world.tree_of(pair.a), world.tree_of(pair.b));
-                [(ta, tb), (tb, ta)].into_iter().filter_map(move |(me, other)| {
+                // The vertical push on b (normals from a to b): below zero, a rests on b.
+                let lift = || -> f64 {
+                    world.contacts.points_of(pair).iter().map(|p| p.lambda_n * p.normal.dot(up)).sum()
+                };
+                [(ta, tb, true), (tb, ta, false)].into_iter().filter_map(move |(me, other, me_is_a)| {
                     let (me, other) = (me?, other?);
-                    (world.trees.get(me).is_some_and(|x| x.asleep) && blocks(other)).then_some(me)
+                    if me == other || !world.trees.get(me).is_some_and(|x| x.asleep) {
+                        return None;
+                    }
+                    let other_on_me = || if me_is_a { lift() > 0.0 } else { lift() < 0.0 };
+                    let wakes = blocks(other) || (loads(other) && (mass(me) < mass(other) || other_on_me()));
+                    wakes.then_some(me)
                 })
             })
             .collect();

@@ -34,7 +34,7 @@ impl World {
         let Some(t) = self.trees.get_mut(tree) else { return false };
         t.asleep = false;
         t.still_time = 0.0;
-        t.poked = true;
+        t.reloaded = true;
         let Some(l) = t.links.get_mut(link) else { return false };
         let [x, y, z] = mass.inertia.map(kn_units::KilogramMetersSquared::value);
         l.mass = mass.mass.value();

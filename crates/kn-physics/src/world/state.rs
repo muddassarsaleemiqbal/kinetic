@@ -120,6 +120,9 @@ pub struct World {
     pub(crate) since_sleep: f64,
     /// Each tree's blocking state at the last sleep update (`sleep.rs`).
     pub(crate) blocking_last: Vec<bool>,
+    /// Each tree's loading state at the last sleep update: awake, not blocking, in a link group whose mass changed
+    /// (`sleep.rs`).
+    pub(crate) loading_last: Vec<bool>,
     /// Sleeping links whose mass changed quietly, and the step the first waiting for its check came (`reload.rs`).
     pub(crate) reloads: Vec<super::reload::Reload>,
     /// The contact search's schedule for the awake bodies (`active.rs`).
