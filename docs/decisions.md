@@ -5439,3 +5439,44 @@ drain tests pass with it and fail with the loads not applied, so they guard it.
 **Not kept:** 2–3 % does not pay for a new path of forces through sleep with its edge cases (a body edited or removed
 under a held load). The next lever for G is that churn, a sleeper woken quietly by a neighbour that only just passed
 the speed test, before the rule.
+
+## 49. Scene G: the packed solver's barriers, a block waits only for what it shares (2026-12-15)
+
+Measured on the M4 (ten threads, the owner's load at 4–7, so times are indicative; counts exact).
+
+**Where the settled pile's step goes.** About 640 awake trees and 13,700 contact points: 8.5 ms a step on one thread,
+4.3 on ten, so it scales only twice. Collision detection, the step's finish, sleep and wake are 1.6 ms of the ten-thread
+step; the packed solver's substep 2.7. A step is one packed run of 128 stages (27 colours, about 634 bundles: each
+colour some 23 bundles in about 12 blocks).
+
+**The relaxing pass waits on one bundle a colour.** Timed block by block (temporary instrumentation): the slowest block
+of each relaxing stage summed to 0.93 ms of the pass's 1.47 ms a step, against an average thread's 0.28 ms of work a
+stage. Each bundle's relaxing sweeps, counted: a median of about four, but about 30 bundles a step take 9 to 32 (sliding
+patches, which the coupled 6×6 solve does not take), about one a colour, and at each barrier the other nine threads wait
+for it. The biased passes' blocks are even, and their barriers cost about 10 µs each.
+
+**Built (`lone/order.rs`): each block waits only for the earlier blocks that touch the same body, its own bundles or the
+ropes.** Each thing a block touches is handed on from block to block in the stages' order, so every body, bundle and
+rope sees the same updates in the same order: **every scene's hash is unchanged**, on one thread and ten (G, H,
+A-monster, B-pickups checked). Blocks are claimed in order from a shared counter; a thread whose block is not ready keeps
+up to four aside and runs whichever is ready first. Point-to-point waits in place of barriers are the doacross loop
+(Cytron 1986) and self-scheduling against level scheduling (Anderson and Saad 1989). Three tests: the waits, every
+thing's order on 1–8 threads with slow blocks, and blocks running past a slow one.
+
+**Gain: about 7 % on G, less than the barriers' share promised.** Alternated runs, 600 frames: old 15.35, 14.76, 14.94,
+17.04 ms a frame; new 13.73, 14.17, 16.08, 13.92, 14.15 (one more at a load of 6.9, 17.97, left out). H, A-monster and
+B-pickups the same within noise (B-pickups' runs stay below the parallel threshold and never reach it). The threads'
+busy time in a step's substeps (10.7 ms) is nearly twice the one-thread work (6 ms): the M4's efficiency cores and the
+bodies' state moving between cores, which no scheduling removes. Kept: bit for bit, and it no longer lets one slow
+bundle hold every thread.
+
+**Contacts once a frame, measured again:** `detect_steps` 4 on G is still slower, 15.9 and 16.2 against 13.9 and 14.2 ms
+(alternated): the wider margin's extra points cost more than the three searches saved. Not changed.
+
+**Why the settled pile churns (§48's lead).** Over steps 1,200–2,400 only about four trees a step read as moving, and no
+bucket is still pouring, but they are a different few each time: 376 trees read moving at least once, 308 of them 1 to 10
+times, 8 persistently (fragments with a bucket swinging on a rope). Every such reading was a real displacement of over
+2 mm since the tree's window started (each restarted its window), and about a fifth also passed 0.5 m/s. Each resets the
+still time of every tree it touches, so over half a second nearly the whole pile near the machines is reset: the pile
+creeps by millimetres, 5 to 10 s after the collapse. Whether that creep is the pile settling or the solver's (a
+frictional pile that does not converge creeps) decides G's next lever: it is traced next.

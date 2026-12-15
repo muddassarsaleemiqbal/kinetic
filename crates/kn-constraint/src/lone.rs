@@ -18,6 +18,7 @@
 
 mod bundle;
 mod constraint;
+mod order;
 mod ropes;
 mod solve;
 mod stages;
