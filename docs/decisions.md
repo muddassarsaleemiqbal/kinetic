@@ -5935,3 +5935,15 @@ The fleet and the pickups need about an eighth less work whatever the scheduling
 harness (8.81 ms) is the pool reaching about 90 % of its four P-units. Next: the work of the crane's step and of the
 pickups' rigs.
 
+## 62. Two more scheduling and kernel levers, measured and not kept (2026-12-16)
+
+- **The diagonal block's inverse once a column** (`kkt/factor.rs` `scale`, where its blocks below the diagonal have more
+  rows than it has): `d` solves for the inverse, each block times it, in place of a triangular solve for each row. One
+  thread, the fleet, three alternated pairs: 20.46–20.82 against 18.95–19.06 ms a frame in two, 20.46 against 21.43 in
+  the third; slower, and not bit for bit.
+- **Longest first for F** (`ImplicitScene`, as §61 tried for the fleet; F is an `ImplicitScene` of 21 cranes, the
+  harness, the grid and the hydraulics): under the harness 8.86–9.49 against 9.05–9.14 ms a frame, work peaks
+  11.45–12.49 against 11.88–12.32. No gain: F's islands are not waited on one by one. With its work at 31.7 P-core-ms
+  (§61) and the pool's four P-units it would take about 7.9 ms; it takes 8.8–9.1, so both the work and the pool's use
+  of its cores fall about a tenth short.
+
