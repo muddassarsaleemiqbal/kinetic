@@ -163,6 +163,48 @@ pub(crate) fn sub_abt(t: &mut Block, a: &Block, ra: usize, b: &Block, rb: usize,
         3 1 6, 1 3 6, 3 1 3, 1 3 3, 3 3 1, 3 1 1, 1 3 1, 1 1 3, 6 3 1, 3 6 1, 6 1 3, 1 6 3)
 }
 
+/// `t −= a bᵀ` on and below the diagonal alone, `t` square, with sizes fixed at compile time; each entry summed as
+/// `sub_abt_n` sums it.
+#[inline(always)]
+fn sub_abt_lower_n<const R: usize, const D: usize>(t: &mut Block, a: &Block, b: &Block) {
+    for i in 0..R {
+        for j in 0..=i {
+            let mut s = 0.0;
+            for k in 0..D {
+                s += a[i * S + k] * b[j * S + k];
+            }
+            t[i * S + j] -= s;
+        }
+    }
+}
+
+/// `t −= a bᵀ` (`a` and `b` both `r × d`) on and below the diagonal alone, for an update into a diagonal block,
+/// whose upper triangle nothing reads (`cholesky` takes the lower); every entry it writes is `sub_abt`'s bit for bit.
+pub(crate) fn sub_abt_lower(t: &mut Block, a: &Block, b: &Block, r: usize, d: usize) {
+    match (r, d) {
+        (6, 6) => sub_abt_lower_n::<6, 6>(t, a, b),
+        (6, 3) => sub_abt_lower_n::<6, 3>(t, a, b),
+        (6, 1) => sub_abt_lower_n::<6, 1>(t, a, b),
+        (3, 6) => sub_abt_lower_n::<3, 6>(t, a, b),
+        (3, 3) => sub_abt_lower_n::<3, 3>(t, a, b),
+        (3, 1) => sub_abt_lower_n::<3, 1>(t, a, b),
+        (1, 6) => sub_abt_lower_n::<1, 6>(t, a, b),
+        (1, 3) => sub_abt_lower_n::<1, 3>(t, a, b),
+        (1, 1) => sub_abt_lower_n::<1, 1>(t, a, b),
+        _ => {
+            for i in 0..r {
+                for j in 0..=i {
+                    let mut s = 0.0;
+                    for k in 0..d {
+                        s += a[i * S + k] * b[j * S + k];
+                    }
+                    t[i * S + j] -= s;
+                }
+            }
+        }
+    }
+}
+
 /// `out = a bᵀ` with sizes fixed at compile time, each entry summed as `sub_abt_n` sums it.
 fn abt_n<const RA: usize, const RB: usize, const D: usize>(out: &mut Block, a: &Block, b: &Block) {
     for i in 0..RA {

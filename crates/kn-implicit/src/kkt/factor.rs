@@ -93,7 +93,7 @@ impl Factor {
                 let (ja, sa) = p.col[a];
                 let (jb, sb) = p.col[b];
                 if let Some((t, w)) = pair(whole.pre, target, sb) {
-                    dense::sub_abt(t, &whole.vals[sa], p.dims[ja], w, p.dims[jb], d);
+                    update(t, &whole.vals[sa], (a, p.dims[ja]), w, (b, p.dims[jb]), d);
                 }
             }
         }
@@ -140,7 +140,7 @@ impl Factor {
                     let (jb, sb) = p.col[eb];
                     let d = p.dims[p.order[p.owner[sa]]];
                     if let Some((t, w)) = pair(whole.pre, target, sb) {
-                        dense::sub_abt(t, &whole.vals[sa], p.dims[ja], w, p.dims[jb], d);
+                        update(t, &whole.vals[sa], (ea, p.dims[ja]), w, (eb, p.dims[jb]), d);
                     }
                 }
                 Late::Apply(u, at) => {
@@ -232,7 +232,7 @@ fn gather(p: &Pattern, a: &[Block], part: &mut Part<'_>, slot: usize) {
         let (ja, sa) = p.col[ea];
         let (jb, sb) = p.col[eb];
         if let Some((t, w)) = pair(part.pre, slot - b, sb - b) {
-            dense::sub_abt(t, &part.vals[sa - b], p.dims[ja], w, p.dims[jb], p.dims[p.order[c]]);
+            update(t, &part.vals[sa - b], (ea, p.dims[ja]), w, (eb, p.dims[jb]), p.dims[p.order[c]]);
         }
     }
 }
@@ -254,9 +254,20 @@ fn share_work(p: &Pattern, a: &[Block], sign: &[f64], share: &Share, part: &mut 
                 }
                 next += 1;
             } else if let Some((t, w)) = pair(part.pre, target - b, sb - b) {
-                dense::sub_abt(t, &part.vals[sa - b], p.dims[ja], w, p.dims[jb], d);
+                update(t, &part.vals[sa - b], (ea, p.dims[ja]), w, (eb, p.dims[jb]), d);
             }
         }
+    }
+}
+
+/// `t −= L_a W_bᵀ`, the update of column blocks `ea` and `eb` (rows `ra` and `rb`, column width `d`) into their
+/// target: on and below the diagonal alone where the two are one block, so the target is a diagonal block.
+#[inline]
+fn update(t: &mut Block, l: &Block, (ea, ra): (usize, usize), w: &Block, (eb, rb): (usize, usize), d: usize) {
+    if ea == eb {
+        dense::sub_abt_lower(t, l, w, ra, d);
+    } else {
+        dense::sub_abt(t, l, ra, w, rb, d);
     }
 }
 
