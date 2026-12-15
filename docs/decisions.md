@@ -5605,3 +5605,13 @@ bottom up. The residual after the 12 sweeps (what a 13th would change) fell 16 %
 and 26 % with no colouring (which loses the colouring's 20 %): the beds' crates stand side by side as much as stacked.
 Not a lever alone. **Still to reach 9 ms:** the pair sweeps batched four contacts at a time, and fewer sweeps where a
 step converges.
+
+**Measured and not taken: the pair sweeps four contacts at a time.** Each colour's contacts in four lanes of `wide`'s
+`f64x4`, each lane `solve_one`'s update to the bit (selects where it skips, never a fused multiply-add): every hash
+the same (B-pickups `77e5acf4762c8f17`), but the sweeps took 0.48 ms a landing frame against 0.32 and the worst frame
+17.3–17.6 against 13.6–14.0 ms. A unit of four gathers and scatters 96 scalars each way, as much as its arithmetic,
+on two-lane f64 NEON, and the colouring already lets the processor overlap the scalar updates (§43). The attempt is
+kept as a patch outside the repo (`kn-ab-bins/four-lane-attempt.diff`). **B-pickups' worst frame stays at about 14 ms
+against 9:** with the sweeps' order, the manifolds and the lanes tried, the remaining landing work is the solve
+itself (12 sweeps of about 336 points a step, 17 ns each) and the rig's networks (0.17 ms a frame, every frame).
+
