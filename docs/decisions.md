@@ -5274,3 +5274,25 @@ right-looking factorisation copying the assembled matrix into its working one (4
 
 **#99** stays fixed: the fleet and F both run with 0 unconverged solves (F here 24.5 / 45.5 ms, 0 faults, 24
 short-stepped, hash `356ac77db87e500c`).
+
+## 45. Phase 2 begins: three open bugs closed, the resting-on sleep rule restored (2026-12-15)
+
+Phase 1's remaining scenes (§44) need structural changes; CLAUDE.md puts a bug in finished work before new work, so
+the open solver bugs come first. Each with a failing test, or, where the bug no longer reproduces, a test that holds it.
+
+- **#68, a cylinder placed exactly touching.** No longer reproduces: the speculative margin (`kn-contact` `MARGIN`)
+  finds the ground at a separation of zero. A wheel of 0.05, 0.35 or 1.2 m sinks 3.1–3.8e-6 m in its first step,
+  less than a box placed exactly touching beside it (4.9e-6). Test `tests::detect::a_cylinder_placed_exactly_…`.
+- **#96, the leaning ladder's creep.** No longer reproduces: held awake at 0.83 of its foot's cone, the composite
+  ladder's centre moves 2.3e-11 m in 4 s (it slid 0.45 mm/s). Poured or drained at ±0.4 % a second it moves
+  ±9e-8 m/s, following the load and back: the contacts' give, not a creep. Test
+  `tests::pour::a_ladder_its_foot_friction_holds_does_not_creep`.
+- **#95, a heavier tree asleep on an awake support.** The rule of 7a5de16 restored (`world/sleep.rs`, `mass_rule`):
+  a tree that an awake one pushes upward does not fall asleep on it, whatever its mass. It was reverted (8cf8f9d)
+  because fuzz pile 301389 flung a body at 657 m/s; with the solver as it is now (the monotone coarse step, §32 on)
+  that seed holds, and 348 pile seeds from 300000 hold with and without the rule, the chain seeds failing (#43)
+  being the same 294 either way. The drain test is kept with its light loads and joined by the heavy one it was
+  written for: a 20 kg plank under 50 kg loads tips at 44.29 kg (fails without the rule: level at 42 kg). Scene
+  hashes are unchanged for A, B fleet, B pickups, F, H and I. **G's changes:** its buckets resting on awake arms stay
+  awake, and its frame costs 8 % more here (57.7 / 58.4 / 57.0 → 62.4 / 62.3 / 62.5 ms, alternated, the cloud
+  machine): the price of their weight loading the arms, which is the scene's physics.

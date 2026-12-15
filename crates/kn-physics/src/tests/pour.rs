@@ -255,16 +255,12 @@ fn a_slow_pour_tips_a_plank_over_its_edge() {
     assert!(tilt(&w) > 5.0, "level ({}°) with the bucket at {m} kg, 1.1 of the tipping {tip}", tilt(&w));
 }
 
-/// The round 21 review, finding 2. A 40 kg, 2.2 m plank balanced on a fixed 0.1 m block, a 30 kg box on one end and
-/// a 30 kg bucket on the other (1 m out each side), asleep. The bucket is drained at 0.9 % a second. The plank tips
-/// towards the box once the load's resultant passes the block's edge, 0.05 m: `(30 − m_b) · 1 > 0.05 (100 + m_b)`,
-/// `m_b < 25.24 kg` (19.3 s). A mass that fell was never checked: the plank slept on, level, the box held up by
-/// nothing. It must stay level (under 2°: the plank rocks about a degree on its contacts' compliance before it tips)
-/// while the bucket keeps over 26.5 kg, never sleep past the tipping mass, and have tipped (20°) by 23 kg. (The box
-/// and the bucket are lighter than the plank: a heavier sleeper resting on an awake support is a wall to it and no
-/// longer loads it, an open issue, `docs/decisions.md` §38.)
-#[test]
-fn a_slow_drain_tips_a_balanced_plank() {
+/// A plank of `plank` kg, 2.2 m, balanced on a fixed 0.1 m block, a box of `load` kg on one end and a bucket of
+/// `load` kg on the other (1 m out each side), asleep. The bucket is drained at 0.9 % a second. The plank tips towards
+/// the box once the load's resultant passes the block's edge, 0.05 m: `(load − m_b) · 1 > 0.05 (plank + load + m_b)`.
+/// It must stay level (under 2°: the plank rocks about a degree on its contacts' compliance before it tips) while the
+/// bucket keeps over `level`, never sleep past the tipping mass, and have tipped (20°) by `tipped` kg.
+fn drain_tips(plank: f64, load: f64, level: f64, tipped: f64) {
     let mut w = World::default();
     w.add_body(&BodyDesc::fixed(
         Shape::cuboid(DVec3::new(0.1, 1.0, 0.6)),
@@ -272,25 +268,40 @@ fn a_slow_drain_tips_a_balanced_plank() {
         Pose::at(DVec3::Y * 0.5),
     ))
     .unwrap();
-    let plank = body(&mut w, DVec3::new(2.2, 0.05, 0.3), 40.0, Pose::at(DVec3::Y * 1.025));
+    let plank_id = body(&mut w, DVec3::new(2.2, 0.05, 0.3), plank, Pose::at(DVec3::Y * 1.025));
     let size = DVec3::splat(0.2);
-    body(&mut w, size, 30.0, Pose::at(DVec3::new(-1.0, 1.15, 0.0)));
-    let mut m = 30.0;
+    body(&mut w, size, load, Pose::at(DVec3::new(-1.0, 1.15, 0.0)));
+    let mut m = load;
     let bucket = body(&mut w, size, m, Pose::at(DVec3::new(1.0, 1.15, 0.0)));
     for _ in 0..240 * 2 {
         w.step();
     }
-    assert!(w.is_asleep(plank) && w.is_asleep(bucket), "the see-saw did not fall asleep");
-    let tip = (30.0 - 0.05 * 100.0) / 1.05;
-    let tilt = |w: &World| (w.pose(plank).unwrap().rotation * DVec3::X).y.asin().to_degrees().abs();
-    while m > 23.0 {
+    assert!(w.is_asleep(plank_id) && w.is_asleep(bucket), "the see-saw did not fall asleep");
+    let tip = (load - 0.05 * (plank + load)) / 1.05;
+    let tilt = |w: &World| (w.pose(plank_id).unwrap().rotation * DVec3::X).y.asin().to_degrees().abs();
+    while m > tipped {
         m = pour_step(&mut w, bucket, m, size, -0.009);
-        if m > 26.5 {
+        if m > level {
             assert!(tilt(&w) < 2.0, "tilted {}° with the bucket at {m} kg, tipping at {tip}", tilt(&w));
         }
-        assert!(!w.is_asleep(plank) || m > tip, "asleep, level, with the bucket at {m} kg, past {tip}");
+        assert!(!w.is_asleep(plank_id) || m > tip, "asleep, level, with the bucket at {m} kg, past {tip}");
     }
     assert!(tilt(&w) > 20.0, "level ({}°) with the bucket drained to {m} kg, tipping at {tip}", tilt(&w));
+}
+
+/// The round 21 review, finding 2: a 40 kg plank, 30 kg loads, tipping at 25.24 kg (19.3 s). A mass that fell was
+/// never checked: the plank slept on, level, the box held up by nothing.
+#[test]
+fn a_slow_drain_tips_a_balanced_plank() {
+    drain_tips(40.0, 30.0, 26.5, 23.0);
+}
+
+/// The same with loads heavier than the plank: a 20 kg plank, 50 kg loads, tipping at 44.29 kg (11.6 s). Once the
+/// bucket drained and the plank woke, the box slept on its end, heavier than the plank: asleep, it no longer loaded
+/// it, and the plank's end rose into it as into a wall; it never tipped (0.1° at 42 kg; #95).
+#[test]
+fn a_slow_drain_tips_a_plank_lighter_than_its_loads() {
+    drain_tips(20.0, 50.0, 46.0, 42.0);
 }
 
 /// A 20 kg, 3 m plank leaning as a ladder at `cot θ = 0.9` against a frictionless wall, its foot on concrete
