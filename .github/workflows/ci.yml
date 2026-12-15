@@ -8,6 +8,8 @@ on:
 env:
   KINETIC_SILENT: "1"
   CARGO_TERM_COLOR: always
+  # The runner's test profile (`.config/nextest.toml`): the reference machine's timing test left out.
+  NEXTEST_PROFILE: ci
 jobs:
   ci:
     runs-on: macos-latest
