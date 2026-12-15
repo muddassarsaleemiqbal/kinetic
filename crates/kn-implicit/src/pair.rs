@@ -98,7 +98,7 @@ impl core::fmt::Debug for PairState {
 }
 
 /// Deterministic orthonormal tangent pair for unit normal `n`.
-fn tangents(n: DVec3) -> (DVec3, DVec3) {
+pub(super) fn tangents(n: DVec3) -> (DVec3, DVec3) {
     let ref_v = if n.y.abs() < 0.9 { DVec3::Y } else { DVec3::X };
     let t1 = ref_v.cross(n).normalize_or_zero();
     let t2 = n.cross(t1);
