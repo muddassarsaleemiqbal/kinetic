@@ -5480,3 +5480,31 @@ times, 8 persistently (fragments with a bucket swinging on a rope). Every such r
 still time of every tree it touches, so over half a second nearly the whole pile near the machines is reset: the pile
 creeps by millimetres, 5 to 10 s after the collapse. Whether that creep is the pile settling or the solver's (a
 frictional pile that does not converge creeps) decides G's next lever: it is traced next.
+
+### §49 continued: G's sleep and detection levers, measured and not taken
+
+- **The churn is mostly the solver's creep.** At two substeps a step (an experiment only), the settled pile's trees
+  reading as moving fall from 4.2 to 1.7 a step and those counting their still time from 128 to 15. But the awake
+  trees fall only from 638 to 562: those resting on an awake tree rise from 193 to 236. The churn is not what keeps the
+  pile awake.
+- **Ropes out of the link groups** (an experiment only): 638 → 623 awake. The structure's group halves (158 → 79), and
+  its neighbours move to "held" and "counting". The awake region is set by the sleep model itself: everything beside
+  or stacked on anything awake stays awake, which the wall rules (§37, §45, §48) require. Box2D or PhysX would keep the
+  whole contact island awake (all of it), so the per-tree model is already the better one.
+- **Why contacts once a frame searched almost every step.** With `detect_steps` 4, 2,351 of G's 2,400 steps searched:
+  `escape_pending` 86 %. Every settled-phase escape was a resting body "outside its bounds". The test compares the
+  body's box now, grown by half the speculative margin, with its box at the search, grown by the same half margin plus
+  its speed then times the span. A resting body gets no room: a creep of a tenth of a millimetre, or a long member's box
+  changing as it tilts a milliradian, forces a search. What the test must guarantee is only that a pair not found
+  cannot touch before the next search. That holds while each body's box swept over the coming step (its speed now
+  times the step) stays inside its box at the search, as non-candidates' boxes do not overlap. With that test
+  (experiment), G's searches halve (1,213 of 2,400), but G is still slower than searching every step: 15.4 and 15.1
+  against 14.3 and 14.6 ms a frame, worst 73–78 against 42. Scene H, the one scene that searches once a frame, searches
+  48 times in 2,400 steps (it sleeps) and its hash is the same with either test. **Not changed:** no scene gains today.
+  The test is on record here for a world that searches once a frame while much of it rests.
+
+**Where G stands.** About 14 ms a frame against 6. What is left is structural: the per-tree sleep model keeps about 600
+trees awake around the standing structure, and the step's work outside the solver runs four times a frame at 240 Hz.
+Each lever tried this round (the barriers, the churn, the rope groups, contacts once a frame) gave 0–7 %. G needs a
+spike of its own on the settled-pile cost: a quasi-static path for awake trees that do not move, or a sleep model whose
+sleepers are not walls.
