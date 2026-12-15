@@ -4,9 +4,10 @@
 //! On a box face whose normal lever arms couple with friction through pitching torque, alternating normal and tangent
 //! solves has spectral radius `ρ ≈ 0.60` (7+ sweeps on cubes, 20–32 on tall boxes). Solving the coupled 6×6 Galerkin
 //! system eliminates that cross-coupling completely, converging sticking patches in a single sweep whenever every
-//! point stays non-negative in normal impulse and within its Coulomb disk `|tᵢ| ≤ μ λₙ,ᵢ`. When a corner wants to lift
-//! (`λₙ + Δλₙ < 0`), a monotone line search clamps `α ∈ (0, 1]` to drive the lifting corner straight to zero in one
-//! step; lanes that slide or remain warped fall back to the existing monotone coarse + point-wise PGS sweep.
+//! point stays non-negative in normal impulse and within its Coulomb disk `|tᵢ| ≤ μ λₙ,ᵢ`. The step is all or
+//! nothing: a lane where a corner would lift (`λₙ + Δλₙ < 0`) or a point would slide past its disk takes none of it
+//! and falls back to the monotone coarse + point-wise PGS sweep. (A ratio-test line search, stepping to the first
+//! bound reached, was measured on scene H and dropped: sweeps 19,261 → 25,364, no time gained; decisions §44.)
 
 use super::coarse::Coarse;
 use super::patch::{self, Patch};
@@ -190,9 +191,10 @@ fn assemble<const N: usize>(
 }
 
 /// Attempts a coupled 6×6 normal+tangent sticking step in the relaxing pass for lanes in `todo` (not yet stopped).
-/// Uses a monotone line-search clamp `α ∈ (0, 1]` when a corner is about to lift (`λₙ + α Δλₙ = 0`), updating `e`
-/// directly via the 3 normal wrenches and 3 patch tangent wrenches without needing per-point tangent rows.
-/// Returns `(took, full)` where `took` is lanes that advanced and `full` is lanes that took `α = 1`.
+/// A lane takes the whole step only when every point stays pressed and inside its Coulomb disk, else none of it;
+/// `e` is updated directly via the 3 normal wrenches and 3 patch tangent wrenches, without per-point tangent rows.
+/// Returns `(took, full)`: the lanes that advanced, and those that took the whole step (the same lanes, as no step
+/// is partial).
 #[inline(always)]
 #[expect(clippy::too_many_arguments, reason = "SIMD inner solver over split bundle state")]
 pub(super) fn try_step<const N: usize>(
