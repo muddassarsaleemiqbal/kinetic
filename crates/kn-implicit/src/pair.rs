@@ -15,9 +15,7 @@ mod colour;
 mod kept;
 mod pgs;
 mod reduce;
-
-/// Velocity PGS sweeps per step for dynamic pair contacts and loose bodies.
-const PGS_ITERS: usize = 12;
+mod sweep;
 /// Position Baumgarte factor (fraction of penetration removed per step) and slop, m.
 const BAUMGARTE: f64 = 0.25;
 const SLOP: f64 = 5e-4;
@@ -77,14 +75,8 @@ pub(crate) struct PairState {
     pairs_buf: Vec<(usize, usize)>,
     /// Reusable inverse-mass scratch buffer for PGS.
     inv_m: Vec<(f64, DMat3)>,
-    /// Reusable per-contact constants for PGS, one a contact (`Prep`).
-    prep: Vec<pgs::Prep>,
-    /// The contacts' impulses while the sweeps run, side by side in the sweeps' order (`colour.rs`) as `prep` is,
-    /// with that order and its scratch.
-    sweep_imp: Vec<[f64; 3]>,
-    order: Vec<usize>,
-    colours: Vec<usize>,
-    masks: Vec<u64>,
+    /// The step's sweeps and their scratch (`sweep.rs`).
+    sweeps: sweep::Sweeps,
     /// Reusable sweep velocities: the bodies' and a zero slot for static surfaces.
     sweep_vel: Vec<(DVec3, DVec3)>,
     /// Reusable narrow-phase manifold scratch buffer.
@@ -189,11 +181,7 @@ impl PairState {
             grp_boxes: Vec::new(),
             pairs_buf: Vec::new(),
             inv_m: Vec::new(),
-            prep: Vec::new(),
-            sweep_imp: Vec::new(),
-            order: Vec::new(),
-            colours: Vec::new(),
-            masks: Vec::new(),
+            sweeps: sweep::Sweeps::default(),
             sweep_vel: Vec::new(),
             manifolds: Vec::new(),
             patch: Vec::new(),
@@ -531,32 +519,7 @@ impl PairState {
         self.sweep_vel.clear();
         self.sweep_vel.extend_from_slice(vel);
         self.sweep_vel.push((DVec3::ZERO, DVec3::ZERO));
-        colour::order(
-            self.contacts.iter().map(|c| pgs::slots(c, bodies, fixed_slot)),
-            fixed_slot,
-            &mut self.masks,
-            &mut self.colours,
-            &mut self.order,
-        );
-        self.prep.clear();
-        self.prep.extend(
-            self.order
-                .iter()
-                .filter_map(|&i| self.contacts.get(i))
-                .map(|c| pgs::prep(c, bodies, inv_m, inv_h, fixed_slot)),
-        );
-        self.sweep_imp.clear();
-        self.sweep_imp.extend(self.order.iter().filter_map(|&i| self.contacts.get(i).map(|c| c.impulse)));
-        for _ in 0..PGS_ITERS {
-            for (p, imp) in self.prep.iter().zip(self.sweep_imp.iter_mut()) {
-                pgs::solve_one(p, imp, &mut self.sweep_vel);
-            }
-        }
-        for (&i, imp) in self.order.iter().zip(&self.sweep_imp) {
-            if let Some(c) = self.contacts.get_mut(i) {
-                c.impulse = *imp;
-            }
-        }
+        self.sweeps.run(&mut self.contacts, bodies, inv_m, inv_h, &mut self.sweep_vel, fixed_slot);
         if let Some(swept) = self.sweep_vel.get(..fixed_slot) {
             vel.copy_from_slice(swept);
         }
