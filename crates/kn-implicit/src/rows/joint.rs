@@ -38,6 +38,8 @@ pub(crate) struct Joint {
     pub fric: i8,
     /// Free-coordinate anchor held while sticking in dry friction (no creep).
     pub q_hold: f64,
+    /// Whether its dry-friction state has already turned (stick to slide or back) in this step's passes.
+    pub turned: bool,
     /// Its row group.
     pub group: usize,
     /// The force its anchor rows put on body `b` last tick (on `a` the opposite), world, N.
@@ -202,16 +204,21 @@ fn free_row(j: &Joint, f: &Frames, bodies: &[Body], s: &Settings, rows: &mut Row
     let h = s.step;
     let c = j.damping + j.drive_damping;
     let mut force = j.drive;
+    // A held row (a limit, or sticking friction) sets the free motion's rate, so the joint's own spring and damper
+    // are taken at the step's end as everywhere else (the free branch's rows), at that rate and the place it reaches:
+    // the row's impulse is then the stop's or the friction's alone, which the active set's check reads.
     match (j.limit, j.limits) {
         (l, Some([lo, hi])) if l != 0 => {
             let g = if l < 0 { j.q - lo } else { hi - j.q };
             rows.spook(r, g, s.compliance, s.relax * h, h, bodies);
-            force -= j.stiffness * j.q + c * j.qd;
+            let v = sign * rows.target(r);
+            force -= j.stiffness * (j.q + h * v) + c * v;
         }
         _ if j.friction > 0.0 && j.fric == 0 => {
             // Sticking dry friction holds `q = q_hold` at the position level with zero creep.
-            rows.spook(r, j.q - j.q_hold, s.compliance, s.relax * h, h, bodies);
-            force -= j.stiffness * j.q + c * j.qd;
+            rows.hold(r, j.q - j.q_hold, s.compliance, s.relax * h, h);
+            let v = rows.target(r);
+            force -= j.stiffness * (j.q + h * v) + c * v;
         }
         _ => {
             if j.friction > 0.0 {

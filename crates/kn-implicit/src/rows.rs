@@ -104,6 +104,20 @@ impl Rows {
         self.set(r, 4.0 * ups * eps / (h * h), -4.0 / h * ups * g + ups * gv);
     }
 
+    /// Row `r` as SPOOK's row holding still: compliance `eps`, damping time `tau`, violation `g`, step `h`, as
+    /// [`spook`](Self::spook) but aiming at no motion along it, its drift `g` alone taken out. Static friction holds
+    /// the relative velocity at zero (Stewart & Trinkle, "An implicit time-stepping scheme for rigid body dynamics with
+    /// inelastic collisions and Coulomb friction", IJNME 39, 1996), so a sticking row keeps none of the motion it had.
+    pub(crate) fn hold(&mut self, r: usize, g: f64, eps: f64, tau: f64, h: f64) {
+        let ups = 1.0 / (1.0 + 4.0 * tau / h);
+        self.set(r, 4.0 * ups * eps / (h * h), -4.0 / h * ups * g);
+    }
+
+    /// Row `r`'s right side: for a held row, the rate it moves at, its compliance aside.
+    pub(crate) fn target(&self, r: usize) -> f64 {
+        self.rhs.get(r).copied().unwrap_or(0.0)
+    }
+
     /// Takes `c / 2 · h` from row `r`'s right side: `c` is its violation's second derivative from the bodies'
     /// spins at fixed velocity, which a step's move would otherwise add as drift of `c h² / 2`.
     pub(crate) fn curve(&mut self, r: usize, c: f64, h: f64) {

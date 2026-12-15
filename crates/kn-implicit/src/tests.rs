@@ -376,6 +376,44 @@ fn slider_dry_friction_holds_under_breakaway_and_slides_past_it() {
     assert!((q_later - q_stop).abs() < 1e-5, "crept after stop: {q_stop} -> {q_later}");
 }
 
+/// A stiffly damped slider with seal friction and no load, started at 1 mm/s, stops in its first step and stays put.
+/// Backward Euler on the damper (Hairer & Wanner, *Solving ODEs II*, IV.3) with Coulomb friction `F_f` opposing the
+/// motion gives `v⁺ = max(0, m v − h F_f) / (m + h c)`: `m v` = 0.01 N s against `h F_f` = 0.42 N s, so `v⁺` = 0 in the
+/// first step, and then nothing moves it. The joint's compliance (`1e-11` m/N, SPOOK's `4 ε / (h² (1 + 4 d))` on the
+/// 0.01 N s it takes to stop) leaves it 2.6e-9 m/s in that step. Each step's active set settles in at most two passes
+/// (slide, then stick).
+#[test]
+fn damped_slider_with_friction_stops_dead() {
+    let mut m = Model::default();
+    m.bodies.push(body(1.0, DVec3::ZERO, true));
+    let mut ram = body(10.0, DVec3::ZERO, false);
+    ram.velocity = DVec3::new(1e-3, 0.0, 0.0);
+    m.bodies.push(ram);
+    m.joints.push(JointDesc {
+        parent: 0,
+        child: 1,
+        kind: Kind::Slider,
+        anchor_parent: DVec3::ZERO,
+        frame_parent: DQuat::IDENTITY,
+        anchor_child: DVec3::ZERO,
+        frame_child: DQuat::IDENTITY,
+        stiffness: 0.0,
+        damping: 1e6,
+        friction: 100.0,
+        limits: None,
+        start: 0.0,
+    });
+    let mut s = Solver::new(&m, Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    s.step();
+    let (q_stop, qd_stop) = s.joint_motion(0);
+    assert!(qd_stop.abs() < 1e-8 && q_stop.abs() < 1e-9, "still moving after a step: q={q_stop}, qd={qd_stop}");
+    run(&mut s, 1.0);
+    let (q_later, qd_later) = s.joint_motion(0);
+    assert!(q_later.abs() < 1e-9 && qd_later.abs() < 1e-8, "crept: q={q_later}, qd={qd_later}");
+    let st = s.stats();
+    assert!(st.factorisations <= 2 * st.steps, "{} passes in {} steps", st.factorisations, st.steps);
+}
+
 /// Coulomb dry friction on a hinge: holds under 90 % of breakaway torque and accelerates at `(τ - τ_f) / I` past it.
 #[test]
 fn hinge_dry_friction_holds_under_breakaway_and_turns_past_it() {

@@ -174,6 +174,9 @@ impl Solver {
 
     fn run_kkt_passes(&mut self, free: &[(DVec3, DVec3)], x: &mut [f64]) {
         let passes = self.settings.passes.max(1);
+        for j in &mut self.joints {
+            j.turned = false;
+        }
         for pass in 0..passes {
             let t0 = Instant::now();
             self.assemble(free, x, pass > 0);

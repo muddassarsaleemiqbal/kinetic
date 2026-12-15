@@ -165,6 +165,7 @@ impl Solver {
                 limit: 0,
                 fric: 0,
                 q_hold: 0.0,
+                turned: false,
                 group: 0,
                 force: DVec3::ZERO,
                 reaction_at: DVec3::ZERO,

@@ -184,7 +184,7 @@ impl Solver {
                             }
                         }
                     }
-                    if j.limit == 0 && was_limit == 0 && j.friction > 0.0 {
+                    if j.limit == 0 && was_limit == 0 && j.friction > 0.0 && !j.turned {
                         if j.fric == 0 {
                             let mu = impulse(k, r);
                             let bound = h * j.friction;
@@ -197,6 +197,9 @@ impl Solver {
                             j.fric = 0;
                             j.q_hold = j.q;
                         }
+                    }
+                    if j.limit == was_limit && j.fric != was_fric {
+                        j.turned = true;
                     }
                     if j.limit != was_limit || j.fric != was_fric {
                         changed = true;
