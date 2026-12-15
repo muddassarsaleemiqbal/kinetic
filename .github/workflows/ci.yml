@@ -22,4 +22,6 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: just,cargo-nextest,cargo-deny
+      # `just ci`'s licence check runs offline and reads every platform's crates, so fetch them all first.
+      - run: cargo fetch --locked
       - run: just ci
