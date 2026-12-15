@@ -13,12 +13,12 @@ use crate::body::Body;
 /// velocity a unit impulse along it gives each side (`I⁻¹ (r × d)`), and its effective mass (the inverse of
 /// `k = 1/mₐ + 1/m_b + (r × d)ᵀ I⁻¹ (r × d)` over both sides; zero where `k` is not positive).
 #[derive(Clone, Copy, Debug, Default)]
-struct Row {
-    d: DVec3,
-    ja: DVec3,
-    jb: DVec3,
-    wa: DVec3,
-    wb: DVec3,
+pub(super) struct Row {
+    pub(super) d: DVec3,
+    pub(super) ja: DVec3,
+    pub(super) jb: DVec3,
+    pub(super) wa: DVec3,
+    pub(super) wb: DVec3,
     mass: f64,
 }
 
@@ -31,7 +31,7 @@ impl Row {
     }
 
     /// The relative velocity along the row, `b` against `a`.
-    fn speed(&self, a: &(DVec3, DVec3), b: &(DVec3, DVec3)) -> f64 {
+    pub(super) fn speed(&self, a: &(DVec3, DVec3), b: &(DVec3, DVec3)) -> f64 {
         self.d.dot(b.0 - a.0) + self.jb.dot(b.1) - self.ja.dot(a.1)
     }
 }
@@ -129,5 +129,46 @@ pub(super) fn solve_one(p: &Prep, imp: &mut [f64; 3], vel: &mut [(DVec3, DVec3)]
     }
     if let Some(s) = vel.get_mut(p.sb) {
         *s = b;
+    }
+}
+
+/// The normal row's update alone of a contact with constants `p` and normal impulse `imp_n` (a face's points, whose
+/// friction its grip takes, `grip.rs`). Returns the square of the update's size as a speed, as [`solve_one`] does.
+pub(super) fn solve_normal(p: &Prep, imp_n: &mut f64, vel: &mut [(DVec3, DVec3)]) -> f64 {
+    if !p.moves {
+        return 0.0;
+    }
+    let (Some(&a), Some(&b)) = (vel.get(p.sa), vel.get(p.sb)) else { return 0.0 };
+    let old = *imp_n;
+    let new = (old + (p.bias - p.n.speed(&a, &b)) * p.n.mass).max(0.0);
+    let dn = new - old;
+    *imp_n = new;
+    if dn != 0.0 {
+        if let Some(s) = vel.get_mut(p.sa) {
+            s.0 -= p.n.d * (p.ma * dn);
+            s.1 -= p.n.wa * dn;
+        }
+        if let Some(s) = vel.get_mut(p.sb) {
+            s.0 += p.n.d * (p.mb * dn);
+            s.1 += p.n.wb * dn;
+        }
+    }
+    let m = p.ma + p.mb;
+    dn * dn * m * m
+}
+
+/// Applies a change `(d1, d2)` of a contact's tangent impulses to the sweep's velocities.
+pub(super) fn push_tangent(p: &Prep, (d1, d2): (f64, f64), vel: &mut [(DVec3, DVec3)]) {
+    if !p.moves || (d1 == 0.0 && d2 == 0.0) {
+        return;
+    }
+    let lin = p.t1.d * d1 + p.t2.d * d2;
+    if let Some(s) = vel.get_mut(p.sa) {
+        s.0 -= lin * p.ma;
+        s.1 -= p.t1.wa * d1 + p.t2.wa * d2;
+    }
+    if let Some(s) = vel.get_mut(p.sb) {
+        s.0 += lin * p.mb;
+        s.1 += p.t1.wb * d1 + p.t2.wb * d2;
     }
 }

@@ -12,6 +12,7 @@ use crate::model::Settings;
 use crate::rows::Surface;
 
 mod colour;
+mod grip;
 mod kept;
 mod pgs;
 mod reduce;
