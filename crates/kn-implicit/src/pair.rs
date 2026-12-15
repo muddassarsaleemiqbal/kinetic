@@ -12,6 +12,7 @@ use crate::model::Settings;
 use crate::rows::Surface;
 
 mod pgs;
+mod reduce;
 
 /// Velocity PGS sweeps per step for dynamic pair contacts and loose bodies.
 const PGS_ITERS: usize = 12;
@@ -80,6 +81,10 @@ pub(crate) struct PairState {
     sweep_vel: Vec<(DVec3, DVec3)>,
     /// Reusable narrow-phase manifold scratch buffer.
     manifolds: Vec<ContactManifold<(), ()>>,
+    /// One patch's points within the margin (on each body and their distance), and their positions and depths, from
+    /// which [`reduce::keep`] picks the ones a patch keeps.
+    patch: Vec<(DVec3, DVec3, f64)>,
+    spots: Vec<(DVec3, f64)>,
 }
 
 impl core::fmt::Debug for PairState {
@@ -176,6 +181,8 @@ impl PairState {
             prep: Vec::new(),
             sweep_vel: Vec::new(),
             manifolds: Vec::new(),
+            patch: Vec::new(),
+            spots: Vec::new(),
         }
     }
 
@@ -362,12 +369,17 @@ impl PairState {
                         continue;
                     }
                     let (t1, t2) = tangents(normal);
-                    for pt in &m.points {
-                        if pt.dist > margin {
-                            continue;
-                        }
-                        let point_a = pose_a * pt.local_p1;
-                        let point_b = pose_b * pt.local_p2;
+                    self.patch.clear();
+                    self.patch.extend(
+                        m.points
+                            .iter()
+                            .filter(|pt| pt.dist <= margin)
+                            .map(|pt| (pose_a * pt.local_p1, pose_b * pt.local_p2, pt.dist)),
+                    );
+                    self.spots.clear();
+                    self.spots.extend(self.patch.iter().map(|&(at, _, d)| (at, d)));
+                    for i in reduce::keep(&self.spots, normal).into_iter().flatten() {
+                        let Some(&(point_a, point_b, dist)) = self.patch.get(i) else { continue };
                         let impulse = warm_lookup(&self.old_contacts, a, b, point_b, normal, t1, t2);
                         self.contacts.push(PairContact {
                             body_a: a,
@@ -377,7 +389,7 @@ impl PairState {
                             normal,
                             t1,
                             t2,
-                            dist: pt.dist,
+                            dist,
                             friction: mu,
                             impulse,
                         });
