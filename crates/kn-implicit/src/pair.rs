@@ -219,7 +219,7 @@ impl PairState {
             return;
         }
         // Fast path: if every loose body is merged, only check whether two distinct articulated bodies can collide.
-        self.fill_broad_pairs(bodies, group_of, has_unmerged_loose, margin, h);
+        self.fill_broad_pairs(bodies, group_of, has_unmerged_loose, margin);
         if self.pairs_buf.is_empty() {
             return;
         }
@@ -231,14 +231,7 @@ impl PairState {
         self.manifolds = manifolds;
     }
 
-    fn fill_broad_pairs(
-        &mut self,
-        bodies: &[Body],
-        group_of: &[Option<usize>],
-        has_unmerged_loose: bool,
-        margin: f64,
-        h: f64,
-    ) {
+    fn fill_broad_pairs(&mut self, bodies: &[Body], group_of: &[Option<usize>], has_unmerged_loose: bool, margin: f64) {
         self.boxes.clear();
         self.grp_boxes.clear();
         self.pairs_buf.clear();
@@ -249,8 +242,10 @@ impl PairState {
             if !has_unmerged_loose && b.merged_into.is_some() {
                 continue;
             }
-            let grow = margin + h * (b.v.length() + b.w.length() * b.reach());
-            if let Some((lo, hi)) = body_aabb(b, grow) {
+            // The pairs are tested where the bodies stand now, and a test keeps only points within `margin`
+            // (`collide_pair`); two boxes each grown by `margin` that do not overlap are more than twice that apart,
+            // so growing them by a step's travel as well only adds tests that cannot find a point.
+            if let Some((lo, hi)) = body_aabb(b, margin) {
                 if self.single_group && b.group != 0 {
                     self.grp_boxes.push((i, lo, hi));
                 } else {
