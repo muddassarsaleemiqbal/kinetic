@@ -5637,8 +5637,9 @@ allows, physics changes validated by the accuracy tests and the fuzzer):
 1. **The crates' contacts solved by patches** (`kn-implicit`): a face contact's four points as one coupled solve, as
    the packed solver's coupled 6×6 does (§44), so a stack converges in fewer sweeps, then a stop at convergence; or the
    loose crates handed to the packed solver, which already has it.
-2. **The harness's typed branches** on the radial path: the spike's typed bus path was about three times cheaper per
-   circuit than the general radial path's dynamic evaluation (`spikes/elec-c`).
+2. ~~The harness's typed branches~~ **dropped after reading the path:** the radial path already reduces the linear
+   branches once a solve and redoes only the dirty subtrees each iteration; typed branches would at most halve the
+   linear branches' 9.6 µs a solve, about 2.5 % of a landing frame.
 3. **G: sleepers that are not walls.** A sleeping tree touched by an awake one joins that step's solve with its real
    mass and is integrated only if it is pushed past the wake threshold: the mass and resting rules (§37, §45, §48)
    then become unnecessary, which the floor experiment puts at up to 1.45×.
