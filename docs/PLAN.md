@@ -1170,21 +1170,21 @@ time is per rendered frame at 60 fps, all substeps included. It leaves the rende
 | The collapse | ≤ 6 ms | no frame over 33 ms |
 | 10,000 loose bodies settling (Phase 1a) | ≤ 4 ms a step | ≤ 8 ms |
 
-**Where the scenes stand** (decisions §40–§41, 2026-12-15, 600 frames; quiet at 0b4a5f7 but B fleet and F, measured loaded after #99's fix; average / worst / faults):
+**Where the scenes stand** (decisions §47–§52, 2026-12-15, 600 frames, the owner's load 3.4–5; average / worst / faults):
 
 | Scene | Measured | Met |
 |---|---|---|
-| A | 1.75 / 3.31 ms / 0 | yes |
-| A-monster | 4.58 / 7.31 ms / 0 | yes |
-| B fleet | 6.79 / 13.2 ms / 0 (#99 fixed; loaded) | no |
-| B pickups | 5.99 / 26.5 ms / 0 | average only |
-| C harness | 0.226 ms a step, hitch 1.76 / 0 | yes |
-| D grid | 0.066 ms a step, hitch 3.23 / 0 | yes |
-| E hydraulics | 0.285 ms a step / 0 | yes |
-| F everything | 7.92 / 14.4 ms / 0 (#99 fixed; loaded) | no (worst) |
-| G collapse | 14.6 ms, frame 38.6 ms / 0 | no |
-| H pile | 0.280 / 8.07 ms a step / 0 | average only |
-| I vehicle | 6.47 / 8.75 ms / 0 | yes |
+| A | 1.63 / 2.74 ms / 0 | yes |
+| A-monster | 4.48 / 8.09 ms / 0 | yes |
+| B fleet | 5.74–5.82 / 8.26–8.88 ms / 0 | yes (thin) |
+| B pickups | 4.58–4.67 / 13.7–15.4 ms / 0 | average only |
+| C harness | 0.213 ms a step, hitch 1.68 / 0 | yes |
+| D grid | 0.060 ms a step, hitch 3.11 / 0 | yes |
+| E hydraulics | 0.276 ms a step / 0 | yes |
+| F everything | 6.71 / 9.68 ms / 0 | yes |
+| G collapse | 13.2–13.9 ms, frame 31–36 ms / 0 | no (average) |
+| H pile | 0.250 / 7.69 ms a step / 0 | yes (thin) |
+| I vehicle | 6.36 / 7.88 ms / 0 | yes |
 
 **Scaling:** each scene is also measured at 1×, 2×, 4× and 8× its size. The cost must grow close to linearly, so a
 creation twice as big costs about twice as much, never four times.

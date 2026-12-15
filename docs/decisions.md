@@ -5615,3 +5615,38 @@ kept as a patch outside the repo (`kn-ab-bins/four-lane-attempt.diff`). **B-pick
 against 9:** with the sweeps' order, the manifolds and the lanes tried, the remaining landing work is the solve
 itself (12 sweeps of about 336 points a step, 17 ns each) and the rig's networks (0.17 ms a frame, every frame).
 
+## 53. Phase 1's last two scenes: what is left is structural (2026-12-15)
+
+Nine of the eleven scenes meet their budgets (PLAN §17.3's table, updated). The two that do not, and every lever
+measured on them this session:
+
+- **G's average (13.2–13.9 against 6 ms).** Measured and not levers: dependency-ordered stages (kept, 7 %), the sleep
+  churn, ropes in link groups, contacts once a frame, the sleep model's unsafe floor (1.45× at most), adaptive merging,
+  pours loading their supports, 60 Hz with four substeps (worst frames 96–103 ms), smaller parallel chunks for the
+  step's other passes (4.39 → 4.18 ms a step, within noise: they are bound by memory and serial sections, not by their
+  split). The settled pile is about 640 awake trees and 13,700 contact points; the work outside the solver alone is
+  about 5.8 ms of the 6 ms a frame at 240 Hz.
+- **B-pickups' worst frame (13.7–15.4 against 9 ms).** One landing frame is about 100 ms of work, all a hundred rigs
+  settling at once: the pair sweeps (12 a step, 17 ns a contact), detection (manifolds now kept, §52), and each rig's
+  harness (radial path in use on every solve, no fallback: 26 µs a solve, the linear branches 9.6 of it; element
+  commits 11 µs a step). Measured and not levers: sweep order, four lanes, larger manifold slacks.
+
+**The structural rounds, in order** (each to be measured against the gate, results bit for bit where the method
+allows, physics changes validated by the accuracy tests and the fuzzer):
+
+1. **The crates' contacts solved by patches** (`kn-implicit`): a face contact's four points as one coupled solve, as
+   the packed solver's coupled 6×6 does (§44), so a stack converges in fewer sweeps, then a stop at convergence; or the
+   loose crates handed to the packed solver, which already has it.
+2. **The harness's typed branches** on the radial path: the spike's typed bus path was about three times cheaper per
+   circuit than the general radial path's dynamic evaluation (`spikes/elec-c`).
+3. **G: sleepers that are not walls.** A sleeping tree touched by an awake one joins that step's solve with its real
+   mass and is integrated only if it is pushed past the wake threshold: the mass and resting rules (§37, §45, §48)
+   then become unnecessary, which the floor experiment puts at up to 1.45×.
+4. **G: an exact solve for sliding patches** (the relaxing pass's 9–32-sweep tail, §49) and the step's passes over
+   awake trees only.
+
+**The parent's rule for G's budget.** It is not loosened now. If rounds 3 and 4 are done and G's measured floor (the
+best measured design, faults 0, accuracy tests passing) is still above 6 ms, its average is re-set from that floor
+as A's and A-monster's were (§39): reachable, with the serial passes still under pressure, and recorded with the
+measurement.
+
