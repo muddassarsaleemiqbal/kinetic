@@ -5793,3 +5793,44 @@ due; but 14 ms is the measurement itself, not a target under pressure, and the 3
 runs, at about 0.85 of that floor (A's re-set in §39 was set about a quarter under its quiet measurement), and the
 per-frame cap of 33 ms is unchanged and unmet. Next for G: its worst frames (the collapse's), then its average.
 
+## 57. The gate back under its harness, and a thread left a pool of one (2026-12-16)
+
+**The measure had drifted.** PLAN §17.3 defines a budget as wall time under the background-load harness
+(`kn-loadbench`'s `stress-load`: the simulation's pool of eight, three user-interactive and five utility threads, the
+rest of the frame stood in for). Rounds through 21 (§36) measured that way; from round 22 on the plain `stress` bench
+(ten default threads, nothing beside it) became the gate's number, and §40–§56 report it. On a quiet Mac (load 1.6 at
+the start, §56's rule) the plain bench put A, A-monster, C, D, E and I within budget, the fleet on its line (worst 9.07
+and 8.92), and B-pickups (worst 9.70–10.56), F (worst 15.3–23.6, its slow frames at different places every run: the
+system, not the work), G and H (worst step 9.04–9.57) out.
+
+**A thread left a pool of one.** Under the harness the fleet took 20–25 ms a frame idle and loaded alike: its twenty
+machines' total work, one after another. The harness checks each scene's step pool by stepping its first world, and a
+small world's step from a thread outside the pool makes that thread the one thread of a pool of its own and leaves it
+there (`kn-physics` `pool.rs`, `here`); every parallel loop the thread starts after that runs on it alone. Neither the
+pool's size nor its classes mattered (3+5, 8+0 and 3+0 gave 20.0–20.7 ms). The simulation thread would fall into the
+same trap the first time it stepped a small world, so the scenes that step many worlds or a world with loops of its
+own now step on the global pool's threads through `kn_physics::wide`, as the networks' stages already did (scene C's
+harnesses, §21): `ImplicitScene` and `IslandScene` (fleet, pickups, F, I). Every hash the same. Under the harness the
+fleet went from 20.0 to 5.55 / 9.40 ms (idle 4.92 / 7.01), I from 15.7 to 6.53 / 8.81.
+
+**The gate under its harness** (`stress-load all 1 600 180` at this commit, started at load 2.3; under load / idle):
+
+| Scene | Budget | Under load (worst) | Idle (worst) | Met |
+| --- | --- | --- | --- | --- |
+| A | 3 (6) | 1.52 (3.26) | 1.38 (6.80) | yes |
+| A-monster | 12 (24) | 4.89 (7.81) | 4.87 (40.4) | yes |
+| B fleet | 6 (9) | **6.85 (10.56)** | 6.24 (10.56) | no |
+| B pickups | 6 (9) | **6.49 (17.80)** | 5.44 (12.67) | no |
+| C (network step) | 0.5 | within | within | yes |
+| D (network step) | 1 | within | within | yes |
+| E (network step) | 0.3 | within | within | yes |
+| F | 8 (12; 16.7) | **8.92 (30.6)** | 8.42 (103.8) | no |
+| G | 6, provisionally 14 (33) | **16.82 (61.8)** | 13.79 (32.0) | no |
+| H (step) | 4 (8) | 0.29 (**12.30**) | 0.27 | no (worst) |
+| I | 8 (16.7) | 6.91 (9.19) | 6.38 (11.25) | yes |
+
+**Phase 1 stands at six of eleven under the plan's own measure.** The gate's number is the harness's from here on;
+the plain bench is kept for A/B work. The misses are the fleet's and pickups' averages (about 0.5–0.9 ms over), the
+worst frames of the fleet, pickups, F and H, and G. Next: the worst frames, beginning with whether they are the
+work's or the system's (F's move run to run).
+

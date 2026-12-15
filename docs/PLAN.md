@@ -1170,22 +1170,22 @@ time is per rendered frame at 60 fps, all substeps included. It leaves the rende
 | The collapse | ≤ 14 ms (re-set from 60 Hz's 6 ms; §53, §55) | no frame over 33 ms |
 | 10,000 loose bodies settling (Phase 1a) | ≤ 4 ms a step | ≤ 8 ms |
 
-**Where the scenes stand** (decisions §56, 2026-12-16, 83e88c5, 600 frames, each scene twice, load 5.9–7.3: the
-owner's remote desktop steadily; average / worst / faults):
+**Where the scenes stand** (decisions §57, 2026-12-16, under the background-load harness as this section defines a
+budget: `stress-load all 1 600 180`, the plan's pool of eight; under load, worst in brackets; 0 faults throughout):
 
-| Scene | Measured | Met |
+| Scene | Under load | Met |
 |---|---|---|
-| A | 1.69–1.75 / 3.1–3.8 ms / 0 | yes |
-| A-monster | 4.56–4.79 / 7.5–13.8 ms / 0 | yes |
-| B fleet | 6.42–7.45 / 10.8–18.2 ms / 0 (met at load 3.4–5: §52) | no |
-| B pickups | 5.50–5.95 / 16.0–27.3 ms / 0 | average only |
-| C harness | 0.217–0.226 ms a step, hitch 1.69–1.96 / 0 | yes |
-| D grid | 0.071–0.072 ms a step, hitch 3.79–4.09 / 0 | yes |
-| E hydraulics | 0.279–0.281 ms a step / 0 | yes |
-| F everything | 8.51–8.75 / 16.5–37.2 ms / 0 (met at load 4.2: §52) | no |
-| G collapse | 14.4–16.6 ms, frames to 35.8–40.7 / 0 (average budget 14, provisional: §56) | no |
-| H pile | 0.313–0.314 / 10.8–10.9 ms a step / 0 (met at load 3.4: §52) | average only |
-| I vehicle | 7.17–7.20 / 11.7–14.1 ms / 0 | yes |
+| A | 1.52 (3.26) ms | yes |
+| A-monster | 4.89 (7.81) ms | yes |
+| B fleet | 6.85 (10.56) ms | no |
+| B pickups | 6.49 (17.80) ms | no |
+| C harness | within its 0.5 ms a step | yes |
+| D grid | within its 1 ms a step | yes |
+| E hydraulics | within its 0.3 ms a step | yes |
+| F everything | 8.92 (30.6) ms | no |
+| G collapse | 16.82 ms, a frame of 61.8 (average budget 14 provisional, §56) | no |
+| H pile | 0.29 (12.30) ms a step | no (worst) |
+| I vehicle | 6.91 (9.19) ms | yes |
 
 **Scaling:** each scene is also measured at 1×, 2×, 4× and 8× its size. The cost must grow close to linearly, so a
 creation twice as big costs about twice as much, never four times.

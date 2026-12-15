@@ -221,12 +221,14 @@ impl IslandScene {
 }
 
 impl Scene for IslandScene {
+    /// On the global pool's threads whatever pool the calling thread is in (`kn_physics::wide`; decisions §57).
     fn step(&mut self) -> Split {
-        self.archipelago.frame_split(1).1
+        kn_physics::wide(|| self.archipelago.frame_split(1).1)
     }
 
     fn step_frame(&mut self) -> (f64, Split) {
-        self.archipelago.frame_split(self.steps_per_frame.max(1))
+        let per = self.steps_per_frame.max(1);
+        kn_physics::wide(|| self.archipelago.frame_split(per))
     }
 
     fn stages(&self) -> Vec<&Stage> {

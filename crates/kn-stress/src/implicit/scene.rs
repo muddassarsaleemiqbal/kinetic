@@ -323,6 +323,25 @@ impl ImplicitScene {
         self.islands.len()
     }
 
+    /// A frame's steps: the one island's in turn, or every island's side by side.
+    fn frame(&mut self) -> (f64, Split) {
+        let per = self.steps_per_frame.max(1);
+        if self.islands.len() == 1 {
+            let mut sum = Split::default();
+            for _ in 0..per {
+                let s = self.islands.first_mut().map_or_else(Split::default, FleetIsland::step);
+                sum.physics += s.physics;
+                sum.networks += s.networks;
+                sum.coupling += s.coupling;
+                sum.control += s.control;
+                sum.event |= s.event;
+            }
+            (sum.total(), sum)
+        } else {
+            self.run_parallel(per)
+        }
+    }
+
     fn run_parallel(&mut self, steps: u32) -> (f64, Split) {
         let start = Instant::now();
         let sum = self
@@ -367,30 +386,21 @@ impl ImplicitScene {
 }
 
 impl Scene for ImplicitScene {
+    /// On the global pool's threads whatever pool the calling thread is in (`kn_physics::wide`): a small world stepped
+    /// on the calling thread leaves it the one thread of a pool of its own, and the islands' loop then ran on it alone,
+    /// one machine after another (decisions §57).
     fn step(&mut self) -> Split {
-        if self.islands.len() == 1 {
-            self.islands.first_mut().map_or_else(Split::default, FleetIsland::step)
-        } else {
-            self.run_parallel(1).1
-        }
+        kn_physics::wide(|| {
+            if self.islands.len() == 1 {
+                self.islands.first_mut().map_or_else(Split::default, FleetIsland::step)
+            } else {
+                self.run_parallel(1).1
+            }
+        })
     }
 
     fn step_frame(&mut self) -> (f64, Split) {
-        let per = self.steps_per_frame.max(1);
-        if self.islands.len() == 1 {
-            let mut sum = Split::default();
-            for _ in 0..per {
-                let s = self.step();
-                sum.physics += s.physics;
-                sum.networks += s.networks;
-                sum.coupling += s.coupling;
-                sum.control += s.control;
-                sum.event |= s.event;
-            }
-            (sum.total(), sum)
-        } else {
-            self.run_parallel(per)
-        }
+        kn_physics::wide(|| self.frame())
     }
 
     fn is_parallel_frame(&self) -> bool {
