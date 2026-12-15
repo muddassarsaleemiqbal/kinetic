@@ -5377,3 +5377,44 @@ whole-step attempts; a frame's other cranes finish in 2–3 ms. The model's own 
 pilot: a real one has a damping orifice and a poppet with mass, so its opening lags its pilot pressure by
 milliseconds, which is what keeps two cross-piloted valves from snapping in the real circuit (Manring 2005, §6.6).
 To be researched before it is built.
+
+## 48. Scene G: why its settled pile stays awake (2026-12-15)
+
+Measured on the M4 (profile build, `probe g 1 2400`, ten threads; the owner's own load at 4–6, so times are
+indicative and counts exact).
+
+**Where a step goes.** The substeps 64 % (the packed solver's relaxing and biased passes); the rest is the step's
+finish 0.57 ms, narrow phase 0.37, broad phase 0.25, plan 0.16, sleep 0.12 and wake 0.08 a step.
+
+**Why the settled pile is awake.** A new profile count (`sleep.rs`, `count_awake`) gives each awake tree's reason at
+each sleep update. Steps 1,200–2,400, after the collapse, about 640 of 2,022 trees are awake a step with the pile's
+energy at a few joules:
+
+| Reason | Trees a step |
+| --- | --- |
+| Moving, or acted on (a bucket's pour) | 4 |
+| In a link group with such a tree (the working machines) | 157 |
+| Held beside a mover | 74 |
+| Counting its still time | 128 |
+| Ready, but resting on an awake tree (#95's rule, §45) | 192 |
+| Ready, but lighter beside an awake tree (the mass rule) | 80 |
+
+**What the rule costs.** With the mass rule off altogether (an experiment only: unsafe physics), the settled pile's
+awake trees fall from 638 to 312 and its step from 3.7 to 2.5 ms; the whole run's average from 3.70 to 3.14 ms a step.
+
+**Why the rule is there.** A sleeping tree is a wall to an awake neighbour. Resting on an awake support, its weight
+then stops loading the support (#95: a 50 kg box asleep on an awake 20 kg see-saw held its end up); beside a heavier
+awake one, it is an immovable wall the heavier one cannot push (a fuzzed pile's 0.3 kg box asleep under a 2.5 t block
+flung its neighbours to 400 m/s).
+
+**The design to replace the first half** (to be built and tested; the second half stays): a sleeper resting on an
+awake support keeps pressing on it with the load it carried when it fell asleep. At sleep, each contact pair where the
+sleeper rests on an awake tree keeps its points' impulses (normal and friction, per step) as a held load on the
+support's body at the point, fixed in the support's frame; every step while the sleeper sleeps and the support is
+awake, the load is applied to the support as an external force without waking it. The wall contact stays, so the
+support cannot rise into the sleeper; held, the support sees the weight it saw before. A support that moves blocks and
+wakes the sleeper quietly, as now, and a held load is dropped when either side wakes or the pair parts. Lone supports
+take it through the packed state's applied loads, which then is not resident while any load is held (its reload
+measured as part of the gain). Tests to come first: #95's see-saw and drain tests with the rule removed, a box
+asleep on an awake plank whose far end is loaded (the plank must tip under both), and the pile asleep on a slowly
+lowered support waking as it parts.
