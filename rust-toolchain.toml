@@ -1,0 +1,7 @@
+# One Rust release for every machine: CI's runners took 1.100 on 2026-12-14, whose rustfmt lays out macro
+# arguments differently, and `fmt-check` failed on code that was formatted. Raise this on purpose, in its own commit,
+# with the whole tree reformatted and linted under the new release.
+[toolchain]
+channel = "1.99.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
