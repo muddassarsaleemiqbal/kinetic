@@ -293,60 +293,92 @@ fn a_free_wheel_rolling_straight_stays_upright() {
     assert!(tilt < 1e-3 && across.abs() < 1e-2, "leans {tilt} rad, drifts {across} m/s");
 }
 
-/// A hub hinged about z to a fixed frame, spinning at 120 rad/s, with four 50 mm steel cubes welded to it 0.3 m out at
-/// right angles (their composite's inertia is the same about x and y, so it spins on its axis), and a fixed block
-/// outside the cubes' sweep that each cube passes within the contact search's reach of (round 13 review, risk 12). The cube's
-/// flat contact reads the hub's angle (0.5 rad a step against the 0.25 rad limit), so every step it has a contact point
-/// in splits, merged or not; the exemption read only the composite's first body's contacts, the hub's, and kept one substep (with the
-/// block 5 m off, the merged hub keeps one substep, so the exemption applies here).
+/// A hub hinged about z to a fixed frame at `(0, 2, 0)`, spinning at 120 rad/s, with four 50 mm steel cubes welded to
+/// it 0.3 m out at right angles (their composite's inertia is the same about x and y, so it spins on its axis), with no
+/// gravity; and the hub's body.
+fn spinning_hub(composites: bool) -> (World, crate::BodyId) {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    w.set_composites(composites);
+    let at = DVec3::new(0.0, 2.0, 0.0);
+    let frame = Shape::cuboid(DVec3::splat(0.1));
+    let frame = w.add_body(&BodyDesc::fixed(frame, Material::STEEL, Pose::at(at - DVec3::Z * 0.3))).unwrap();
+    let spin = DVec3::Z * 120.0;
+    let shape = Shape::Cylinder { half_length: Meters::new(0.05), radius: Meters::new(0.1) };
+    let mut desc =
+        BodyDesc::dynamic(shape, Material::STEEL, Pose::new(at, DQuat::from_rotation_arc(DVec3::X, DVec3::Z)));
+    desc.angular_velocity = spin;
+    let hub = w.add_body(&desc).unwrap();
+    w.set_group(frame, 1);
+    w.set_group(hub, 1);
+    for k in 0..4 {
+        let angle = core::f64::consts::FRAC_PI_2 * f64::from(k);
+        let r = DVec3::new(angle.cos(), angle.sin(), 0.0) * 0.3;
+        let mut desc = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.05)), Material::STEEL, Pose::at(at + r));
+        desc.angular_velocity = spin;
+        desc.velocity = spin.cross(r);
+        let cube = w.add_body(&desc).unwrap();
+        w.set_group(cube, 1);
+        let d = joint_here(&w, JointKind::Fixed, hub, cube, at + r * (0.275 / 0.3), DVec3::X);
+        w.add_joint(hub, cube, &d).unwrap();
+    }
+    let d = joint_here(&w, JointKind::Hinge { limits: None }, frame, hub, at, DVec3::Z);
+    w.add_joint(frame, hub, &d).unwrap();
+    (w, hub)
+}
+
+/// Steps `w` 48 steps after the first: how many of them had a contact point, the fewest substeps such a step took, and
+/// the hub's spin at the end, rad/s. The first step after the build is left out: it splits whatever the hub is near.
+fn spin_by(mut w: World, hub: crate::BodyId) -> (usize, usize, f64) {
+    w.step();
+    let (mut touching, mut least) = (0, usize::MAX);
+    for _ in 0..48 {
+        w.step();
+        if !w.contacts.points().is_empty() {
+            touching += 1;
+            least = least.min(w.substeps_last());
+        }
+    }
+    (touching, least, w.velocity(hub).unwrap().1.z)
+}
+
+/// The hub of [`spinning_hub`] over a fixed steel plate 1.2 m square whose top is 10 mm below the cubes' bottoms, the
+/// hub itself told to ignore it (round 13 review, risk 12). The cubes' flat contacts with the plate read the hub's
+/// angle (0.5 rad a step against the 0.25 rad limit), so every step with one splits, merged or not; the exemption read
+/// only the composite's first body's contacts, the hub's, and kept one substep. The plate pushes on nothing that moves
+/// along its normal, so the hub keeps its spin. (This test once had a block 0.1 m beyond the cubes' corners, its points
+/// found within the search's reach but never reached; those points are no longer found, §84.)
 #[test]
 fn a_contact_on_any_rider_of_a_spinning_composite_splits_the_steps() {
     for composites in [true, false] {
-        let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
-        w.set_composites(composites);
-        let at = DVec3::new(0.0, 2.0, 0.0);
-        let frame = Shape::cuboid(DVec3::splat(0.1));
-        let frame = w.add_body(&BodyDesc::fixed(frame, Material::STEEL, Pose::at(at - DVec3::Z * 0.3))).unwrap();
-        let spin = DVec3::Z * 120.0;
-        let shape = Shape::Cylinder { half_length: Meters::new(0.05), radius: Meters::new(0.1) };
-        let mut desc =
-            BodyDesc::dynamic(shape, Material::STEEL, Pose::new(at, DQuat::from_rotation_arc(DVec3::X, DVec3::Z)));
-        desc.angular_velocity = spin;
-        let hub = w.add_body(&desc).unwrap();
-        w.set_group(frame, 1);
-        w.set_group(hub, 1);
-        for k in 0..4 {
-            let angle = core::f64::consts::FRAC_PI_2 * f64::from(k);
-            let r = DVec3::new(angle.cos(), angle.sin(), 0.0) * 0.3;
-            let mut desc = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.05)), Material::STEEL, Pose::at(at + r));
-            desc.angular_velocity = spin;
-            desc.velocity = spin.cross(r);
-            let cube = w.add_body(&desc).unwrap();
-            w.set_group(cube, 1);
-            let d = joint_here(&w, JointKind::Fixed, hub, cube, at + r * (0.275 / 0.3), DVec3::X);
-            w.add_joint(hub, cube, &d).unwrap();
-        }
-        let d = joint_here(&w, JointKind::Hinge { limits: None }, frame, hub, at, DVec3::Z);
-        w.add_joint(frame, hub, &d).unwrap();
-        // Its near face 0.1 m beyond the cubes' corners (0.3 + 0.025 √2 from the axis): inside the search's reach (the
-        // margin and 36 m/s for a step, 0.17 m), and past where a corner's straight path over a long step strays off
-        // its circle (`r (1 − cos 0.5)`, 41 mm), so no point is ever reached.
-        let near = 0.3 + 0.025 * core::f64::consts::SQRT_2 + 0.1;
-        let stop = Shape::cuboid(DVec3::splat(0.1));
-        w.add_body(&BodyDesc::fixed(stop, Material::STEEL, Pose::at(at + DVec3::X * (near + 0.05)))).unwrap();
-        // The first step after the build is left out: it splits merged or not, the block near or far.
-        w.step();
-        let (mut touching, mut least) = (0, usize::MAX);
-        for _ in 0..48 {
-            w.step();
-            if !w.contacts.points().is_empty() {
-                touching += 1;
-                least = least.min(w.substeps_last());
-            }
-        }
-        assert!(touching > 0, "composites {composites}: no cube came near the block");
+        let (mut w, hub) = spinning_hub(composites);
+        let plate = Shape::cuboid(DVec3::new(1.2, 1.2, 0.1));
+        let at = DVec3::new(0.0, 2.0, -0.025 - 0.01 - 0.05);
+        let plate = w.add_body(&BodyDesc::fixed(plate, Material::STEEL, Pose::at(at))).unwrap();
+        w.ignore_contacts(hub, plate);
+        let (touching, least, spin) = spin_by(w, hub);
+        assert!(touching > 0, "composites {composites}: no cube came near the plate");
         assert!(least >= 2, "composites {composites}: a step with a contact took {least} substeps");
-        let spin = w.velocity(hub).unwrap().1.z;
+        assert!((spin - 120.0).abs() < 1e-6, "composites {composites}: the hub turns at {spin} rad/s");
+    }
+}
+
+/// The hub of [`spinning_hub`] with a fixed 0.1 m steel block whose near face is 50 mm beyond `0.3 + 0.025 √2` from the
+/// axis, as in the round 14 finding on #74: the cubes' corners pass 59 mm from it, within the search's reach (the
+/// margin and 36 m/s for a step, 0.17 m) and beyond the margin, so nothing touches, no point is held, and the hub
+/// keeps its 120 rad/s (with no gravity and a free hinge its angular momentum about the hinge is kept; Goldstein,
+/// *Classical Mechanics*, 3rd ed., section 1.2). With the contacts found once at the step's start and held through
+/// its three substeps, a point between a cube's leading face and the block's corner, its plane carried forward as the
+/// cube moved, stopped the hub dead in one step.
+#[test]
+fn a_hub_spinning_past_a_block_is_not_struck() {
+    for composites in [true, false] {
+        let (mut w, hub) = spinning_hub(composites);
+        let near = 0.3 + 0.025 * core::f64::consts::SQRT_2 + 0.05;
+        let block = Shape::cuboid(DVec3::splat(0.1));
+        let at = DVec3::new(near + 0.05, 2.0, 0.0);
+        w.add_body(&BodyDesc::fixed(block, Material::STEEL, Pose::at(at))).unwrap();
+        let (touching, _, spin) = spin_by(w, hub);
+        assert_eq!(touching, 0, "composites {composites}: a point was held");
         assert!((spin - 120.0).abs() < 1e-6, "composites {composites}: the hub turns at {spin} rad/s");
     }
 }

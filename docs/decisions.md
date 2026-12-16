@@ -6553,3 +6553,42 @@ compares across builds; its 1- and 4-thread state hashes compare within one run.
 factor that treats each crane's chain of bodies and joints as dense column blocks (Ng & Peyton, *SIAM J. Sci.
 Comput.* 14(5), 1993), and assembly that updates only the blocks whose values changed since the last call, planned
 first and landed behind ratios as before.
+
+## 84. A fast pair keeps far points only if its bodies' paths bring it within the margin (#74) (2026-12-16)
+
+**The bug.** A hub spinning at 120 rad/s with cubes on its rim stopped dead in one step when it passed a block 50 to
+70 mm outside the cubes' circle, which it never touches. The new test `a_hub_spinning_past_a_block_is_not_struck`
+(`kn-physics`, `tests/spin.rs`, for a composite hub and for separate jointed riders) failed on main: the hub went from
+120 rad/s to 0. A block 0.1 m out was passed, as before.
+
+**The cause.** A pair is searched out to where its bodies could close at their fastest over the search's time, and
+each point found is held as a plane with its normal fixed in world axes. For a fast cube the closest features were its
+leading face and the block's corner; the face's plane, carried forward as the cube moved, met the corner, though the
+cube's circular path never comes near it. This "ghost" point is a known cost of speculative contacts (Catto,
+"Speculative contacts", GDC 2011).
+
+**The fix** (`kn-contact`, `narrow/advance.rs`). When a pair moves faster than the margin per search and every point it
+found lies beyond the margin, its points are kept only if conservative advancement (Mirtich, PhD thesis, 1996, §2.4)
+along the bodies' extrapolated motion brings the shapes within the margin over the search's time. Each body is
+extrapolated two ways, each exact for one kind of body: straight on with a steady spin (a free body; Goldstein §5.6),
+and a steady screw about the axis its velocities give (a link turning on a joint; Chasles's theorem, Murray, Li and
+Sastry 1994, §2.3). Points are dropped only when neither path comes within the margin. A pair being pushed apart is
+left alone. Without points the pair is searched again next time, as any pair that is not close.
+
+**Tried and dropped.** Searching contacts again for each group of substeps in a split step (the old
+`exp/regroup-r11` idea) also cut the slowdown, but it is not needed once the filter is in: with the filter alone both
+tests pass. It also bypassed the multirate step and broke `an_undamped_joint_spring_keeps_its_energy` (1.4 % energy
+change against 1 %). It is not landed.
+
+**An existing test changed scenario, not assertions.** `a_contact_on_any_rider_of_a_spinning_composite_splits_the_steps`
+used a block 0.1 m below the cubes as the contact that splits the step. Its points were the same kind of ghost and are
+no longer found, so the test now uses a fixed plate 10 mm below the cubes, which they really reach. Its assertions are
+unchanged (a contact, at least two substep groups, the spin kept within 1e-6).
+
+**What remains.** Within the margin itself (20 mm, as Box2D's speculative distance) a ghost can still stop the hub: it
+stops at gaps of 9 to 29 mm. Points that near are kept on purpose, because a first-order extrapolation can miss them.
+
+**Results.** Every workspace test passes. At 300 frames, no faults, the same on 1 and 4 threads, only G's result
+changes, from fe36cc5f16aaa685 to b5c312c2f5fa6553; the other ten scenes are unchanged (§83's table). G's physics time,
+one thread, 600 frames, new against main in alternated pairs: 1.101, 1.042, 0.966, within this machine's noise. G's
+single-thread worst frame was 202 ms, inside the range main shows here. Pending the owner's M4.

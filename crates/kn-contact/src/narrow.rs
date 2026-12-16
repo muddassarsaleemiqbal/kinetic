@@ -192,6 +192,19 @@ impl Narrow<'_> {
         let mut workspace = None;
         let (shape_a, shape_b) = (ea.collider.as_ref(), eb.collider.as_ref());
         DefaultQueryDispatcher.contact_manifolds(&pos12, shape_a, shape_b, reach, manifolds, &mut workspace).ok()?;
+        // A fast pair found only within its speculative reach keeps its points only if its bodies' paths bring it
+        // within the margin over the search's time (`advance.rs`, #74). Else it has no points, and, found only out to
+        // its nearest, it is searched again next time.
+        let nearest = manifolds.iter().flat_map(|m| m.points.iter()).fold(f64::INFINITY, |d, p| d.min(p.dist));
+        if nearest > MARGIN
+            && nearest.is_finite()
+            && speed * dt > MARGIN
+            && na.push == 0.0
+            && nb.push == 0.0
+            && !advance::comes_within_margin([(&na, pa, shape_a), (&nb, pb, shape_b)], dt)
+        {
+            return Some(Found { relative, reach: nearest });
+        }
         let friction = (ea.material.friction * eb.material.friction).sqrt();
         let old = old.map(|(points, _)| points);
         let mut taken = 0_u64;
@@ -547,6 +560,7 @@ fn kept<'a>(
 }
 
 mod active;
+mod advance;
 #[cfg(test)]
 mod tests;
 
