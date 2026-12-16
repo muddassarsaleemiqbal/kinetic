@@ -23,12 +23,10 @@ pub(crate) struct Factor {
     /// have changed.
     touched: Vec<(usize, Block)>,
     /// Every slot's block of the factor: `Y = W L_kk⁻ᵀ` for a column slot (`W` its block before scaling, `L_kk` its
-    /// column's diagonal Cholesky factor), the diagonal's Cholesky for a diagonal slot (§74).
+    /// column's diagonal Cholesky factor), the diagonal's Cholesky for a diagonal slot (§74). While the factorisation
+    /// runs, a slot whose column is not yet scaled holds its working block instead: the assembled one less the updates
+    /// so far, scaled in place when its column comes (§78).
     vals: Vec<Block>,
-    /// The factorisation's working matrix: the assembled one, less the updates as they come, so that after it every
-    /// slot holds its block just before its column was scaled (`W` for a column slot, the block a diagonal's Cholesky
-    /// was taken of), which is what a partial re-factorisation gathers from.
-    pre: Vec<Block>,
     /// The products of the shares' updates into the top, made side by side and subtracted in order after.
     cross: Vec<Block>,
     /// By position: whether a partial re-factorisation redoes it.
@@ -51,10 +49,10 @@ pub(crate) struct Factor {
 /// The smallest pivot a diagonal block's Cholesky keeps.
 const FLOOR: f64 = 1e-14;
 
-/// The slots `base..` of the working matrix, the factor and the raised pivots, which one thread owns.
+/// The slots `base..` of the factor (with the working blocks of the columns not yet scaled) and the raised pivots,
+/// which one thread owns.
 struct Part<'a> {
     base: usize,
-    pre: &'a mut [Block],
     vals: &'a mut [Block],
     lifted: &'a mut [bool],
 }
@@ -67,7 +65,6 @@ impl Factor {
             saved: false,
             touched: Vec::new(),
             vals: vec![[0.0; 36]; p.slots],
-            pre: vec![[0.0; 36]; p.slots],
             cross: vec![[0.0; 36]; p.cross],
             mark: vec![false; p.order.len()],
             lifted: vec![false; p.slots],
@@ -101,13 +98,13 @@ impl Factor {
     fn right_looking(&mut self, p: &Pattern) {
         let lazy = p.fresh.len() == self.a.len() && p.fresh_start.len() == p.order.len() + 1;
         if !lazy {
-            self.pre.clone_from(&self.a);
+            self.vals.clone_from(&self.a);
         }
-        let mut whole = Part { base: 0, pre: &mut self.pre, vals: &mut self.vals, lifted: &mut self.lifted };
+        let mut whole = Part { base: 0, vals: &mut self.vals, lifted: &mut self.lifted };
         for k in 0..p.order.len() {
             if lazy {
                 for &slot in &p.fresh[p.fresh_start[k]..p.fresh_start[k + 1]] {
-                    whole.pre[slot] = self.a[slot];
+                    whole.vals[slot] = self.a[slot];
                 }
             }
             scale(p, &self.sign, &mut whole, k);
@@ -115,8 +112,9 @@ impl Factor {
             for &(target, a, b) in &p.upd[p.upd_start[k]..p.upd_start[k + 1]] {
                 let (ja, sa) = p.col[a];
                 let (jb, sb) = p.col[b];
-                let col = (&whole.vals[sa], &whole.vals[sb]);
-                update(&mut whole.pre[target], col, (a, p.dims[ja]), (b, p.dims[jb]), (d, s));
+                if let Some((t, ya, yb)) = three(whole.vals, target, sa, sb) {
+                    update(t, (ya, yb), (a, p.dims[ja]), (b, p.dims[jb]), (d, s));
+                }
             }
         }
     }
@@ -128,19 +126,18 @@ impl Factor {
     fn split(&mut self, p: &Pattern) {
         let (a, sign) = (&self.a, &self.sign);
         let mut parts = Vec::with_capacity(p.shares.len());
-        let (mut pre, mut vals, mut lifted) = (&mut self.pre[..], &mut self.vals[..], &mut self.lifted[..]);
+        let (mut vals, mut lifted) = (&mut self.vals[..], &mut self.lifted[..]);
         let mut cross = &mut self.cross[..];
         let (mut base, mut cross_base) = (0, 0);
         for share in &p.shares {
             let len = share.end - base;
-            let (hp, tp) = pre.split_at_mut(len);
             let (hv, tv) = vals.split_at_mut(len);
             let (hl, tl) = lifted.split_at_mut(len);
             let (hc, tc) = cross.split_at_mut(share.cross_end - cross_base);
-            parts.push((share, Part { base, pre: hp, vals: hv, lifted: hl }, hc));
-            (pre, vals, lifted, cross, base, cross_base) = (tp, tv, tl, tc, share.end, share.cross_end);
+            parts.push((share, Part { base, vals: hv, lifted: hl }, hc));
+            (vals, lifted, cross, base, cross_base) = (tv, tl, tc, share.end, share.cross_end);
         }
-        pre.copy_from_slice(&a[base..]);
+        vals.copy_from_slice(&a[base..]);
         let mut first = None;
         rayon::scope(|scope| {
             let mut rest = parts.into_iter();
@@ -152,7 +149,7 @@ impl Factor {
                 share_work(p, a, sign, share, part, out);
             }
         });
-        let mut whole = Part { base: 0, pre: &mut self.pre, vals: &mut self.vals, lifted: &mut self.lifted };
+        let mut whole = Part { base: 0, vals: &mut self.vals, lifted: &mut self.lifted };
         for step in &p.late {
             match *step {
                 Late::Scale(k) => scale(p, sign, &mut whole, k),
@@ -161,12 +158,13 @@ impl Factor {
                     let (ja, sa) = p.col[ea];
                     let (jb, sb) = p.col[eb];
                     let g = p.order[p.owner[sa]];
-                    let col = (&whole.vals[sa], &whole.vals[sb]);
-                    update(&mut whole.pre[target], col, (ea, p.dims[ja]), (eb, p.dims[jb]), (p.dims[g], sign[g]));
+                    if let Some((t, ya, yb)) = three(whole.vals, target, sa, sb) {
+                        update(t, (ya, yb), (ea, p.dims[ja]), (eb, p.dims[jb]), (p.dims[g], sign[g]));
+                    }
                 }
                 Late::Apply(u, at) => {
                     let (target, ea, eb) = p.upd[u];
-                    dense::sub(&mut whole.pre[target], &self.cross[at], p.dims[p.col[ea].0], p.dims[p.col[eb].0]);
+                    dense::sub(&mut whole.vals[target], &self.cross[at], p.dims[p.col[ea].0], p.dims[p.col[eb].0]);
                 }
             }
         }
@@ -307,7 +305,7 @@ impl Factor {
             }
         }
         let mut redone = 0;
-        let mut whole = Part { base: 0, pre: &mut self.pre, vals: &mut self.vals, lifted: &mut self.lifted };
+        let mut whole = Part { base: 0, vals: &mut self.vals, lifted: &mut self.lifted };
         for k in 0..p.order.len() {
             if self.mark[k] {
                 redo(p, &self.a, &self.sign, &mut whole, k);
@@ -327,22 +325,23 @@ impl Factor {
 /// it reads belongs to a descendant's column, so lies in the part that owns `slot`.
 fn gather(p: &Pattern, a: &[Block], sign: &[f64], part: &mut Part<'_>, slot: usize) {
     let b = part.base;
-    let (Some(t), Some(src)) = (part.pre.get_mut(slot - b), a.get(slot)) else { return };
+    let (Some(t), Some(src)) = (part.vals.get_mut(slot - b), a.get(slot)) else { return };
     *t = *src;
     for &(c, u) in &p.into[p.into_start[slot]..p.into_start[slot + 1]] {
         let (_, ea, eb) = p.upd[u];
         let (ja, sa) = p.col[ea];
         let (jb, sb) = p.col[eb];
         let g = p.order[c];
-        let col = (&part.vals[sa - b], &part.vals[sb - b]);
-        update(&mut part.pre[slot - b], col, (ea, p.dims[ja]), (eb, p.dims[jb]), (p.dims[g], sign[g]));
+        if let Some((t, ya, yb)) = three(part.vals, slot - b, sa - b, sb - b) {
+            update(t, (ya, yb), (ea, p.dims[ja]), (eb, p.dims[jb]), (p.dims[g], sign[g]));
+        }
     }
 }
 
 /// A share's columns, right-looking within its slots; each update into a slot above them made into `out`, in order.
 fn share_work(p: &Pattern, a: &[Block], sign: &[f64], share: &Share, part: &mut Part<'_>, out: &mut [Block]) {
     let b = part.base;
-    part.pre.copy_from_slice(&a[b..share.end]);
+    part.vals.copy_from_slice(&a[b..share.end]);
     let mut next = 0;
     for &k in &share.columns {
         scale(p, sign, part, k);
@@ -350,14 +349,13 @@ fn share_work(p: &Pattern, a: &[Block], sign: &[f64], share: &Share, part: &mut 
         for &(target, ea, eb) in &p.upd[p.upd_start[k]..p.upd_start[k + 1]] {
             let (ja, sa) = p.col[ea];
             let (jb, sb) = p.col[eb];
-            let col = (&part.vals[sa - b], &part.vals[sb - b]);
             if target >= share.end {
                 if let Some(o) = out.get_mut(next) {
-                    dense::abt(o, col.0, p.dims[ja], col.1, p.dims[jb], d, s);
+                    dense::abt(o, &part.vals[sa - b], p.dims[ja], &part.vals[sb - b], p.dims[jb], d, s);
                 }
                 next += 1;
-            } else {
-                update(&mut part.pre[target - b], col, (ea, p.dims[ja]), (eb, p.dims[jb]), (d, s));
+            } else if let Some((t, ya, yb)) = three(part.vals, target - b, sa - b, sb - b) {
+                update(t, (ya, yb), (ea, p.dims[ja]), (eb, p.dims[jb]), (d, s));
             }
         }
     }
@@ -382,17 +380,17 @@ fn update(
     }
 }
 
-/// Scales out column `k` from its blocks in the working matrix, every update into them applied.
+/// Scales out column `k` in place from its working blocks, every update into them applied.
 fn scale(p: &Pattern, sign: &[f64], part: &mut Part<'_>, k: usize) {
     let g = p.order[k];
     let (d, s, b) = (p.dims[g], sign[g], part.base);
     let at = p.diag[g] - b;
-    // Straight into `L`'s diagonal block: the factor writes and reads only its lower triangle, so whatever the
-    // block held above it is never read.
-    part.lifted[at] = dense::cholesky(&part.pre[at], d, s, FLOOR, &mut part.vals[at]);
+    // The factor writes and reads only the diagonal block's lower triangle (and its pivots' reciprocals where nothing
+    // else is read), so whatever the block held above it is never read.
+    part.lifted[at] = dense::cholesky_in_place(&mut part.vals[at], d, s, FLOOR);
     for &(j, slot) in &p.col[p.col_start[k]..p.col_start[k + 1]] {
         if let Some((out, l)) = pair(part.vals, slot - b, at) {
-            dense::right_solve(&part.pre[slot - b], p.dims[j], l, d, out);
+            dense::right_solve_in_place(out, p.dims[j], l, d);
         }
     }
 }
@@ -404,6 +402,19 @@ fn redo(p: &Pattern, a: &[Block], sign: &[f64], part: &mut Part<'_>, k: usize) {
         gather(p, a, sign, part, slot);
     }
     scale(p, sign, part, k);
+}
+
+/// A target block to update and two blocks to read (maybe the same one), all different from the target, from one
+/// slice; `None` if either is the target (the pattern never asks for that: an update's target is in a later column
+/// than the blocks it reads).
+fn three(v: &mut [Block], target: usize, a: usize, b: usize) -> Option<(&mut Block, &Block, &Block)> {
+    if a == target || b == target {
+        return None;
+    }
+    let (lo, hi) = v.split_at_mut(target);
+    let (t, rest) = hi.split_first_mut()?;
+    let at = |i: usize| if i < target { lo.get(i) } else { rest.get(i - target - 1) };
+    Some((t, at(a)?, at(b)?))
 }
 
 /// A target block to update and a different block to read, from one slice; `None` if they are the same block (the

@@ -10,13 +10,15 @@ pub(crate) type Block = [f64; 36];
 /// Stride of a block's rows.
 pub(crate) const S: usize = 6;
 
-/// The lower Cholesky factor of `sign · a` (`a` is `d × d`, symmetric) into the lower triangle of `l` (its upper
-/// triangle is left as it was: nothing reads it), with any pivot under `floor` raised to it; whether a pivot was
-/// raised.
-pub(crate) fn cholesky(a: &Block, d: usize, sign: f64, floor: f64, l: &mut Block) -> bool {
+/// The lower Cholesky factor of `sign · a` (`a` is `d × d`, symmetric), in place: `l` holds `a` on entry and its lower
+/// triangle holds `L` on return (the upper triangle is left as it was: nothing reads it), with any pivot under `floor`
+/// raised to it; whether a pivot was raised. Column `j` reads `a`'s column `j` on and below the diagonal before
+/// writing `L`'s there, and the earlier columns' `L` (Golub and Van Loan, *Matrix Computations*, 4th ed., 2013,
+/// §4.2.5); the pivots' reciprocals go where nothing of `a` is read ([`inv_at`]).
+pub(crate) fn cholesky_in_place(l: &mut Block, d: usize, sign: f64, floor: f64) -> bool {
     let mut raised = false;
     for j in 0..d {
-        let mut s = sign * a[j * S + j];
+        let mut s = sign * l[j * S + j];
         for k in 0..j {
             s -= l[j * S + k] * l[j * S + k];
         }
@@ -28,7 +30,7 @@ pub(crate) fn cholesky(a: &Block, d: usize, sign: f64, floor: f64, l: &mut Block
         l[j * S + j] = r;
         l[inv_at(d, j)] = 1.0 / r;
         for i in j + 1..d {
-            let mut t = sign * a[i * S + j];
+            let mut t = sign * l[i * S + j];
             for k in 0..j {
                 t -= l[i * S + k] * l[j * S + k];
             }
@@ -111,30 +113,17 @@ fn backward_n<const D: usize>(l: &Block, x: &mut [f64]) {
     }
 }
 
-#[inline(always)]
-fn right_solve_n<const D: usize>(w: &Block, rows: usize, l: &Block, out: &mut Block) {
+/// `w ← w L⁻ᵀ` in place: each of `w`'s `rows` rows (length `d`) through one forward solve with the diagonal's
+/// Cholesky factor `L` (the column blocks of a block Cholesky factorisation, `L_jk = W_jk L_kk⁻ᵀ`: George and Liu,
+/// *Computer Solution of Large Sparse Positive Definite Systems*, 1981, §5.2; Golub and Van Loan, §4.2.9).
+pub(crate) fn right_solve_in_place(w: &mut Block, rows: usize, l: &Block, d: usize) {
     for r in 0..rows {
-        let row = &mut out[r * S..r * S + S];
-        row[..D].copy_from_slice(&w[r * S..r * S + D]);
-        forward_n::<D>(l, row);
-    }
-}
-
-/// `out = w L⁻ᵀ`: each of `w`'s `rows` rows (length `d`) through one forward solve with the diagonal's Cholesky
-/// factor `L` (the column blocks of a block Cholesky factorisation, `L_jk = W_jk L_kk⁻ᵀ`: George and Liu, *Computer
-/// Solution of Large Sparse Positive Definite Systems*, 1981, §5.2; Golub and Van Loan, *Matrix Computations*, 4th
-/// ed., 2013, §4.2.9).
-pub(crate) fn right_solve(w: &Block, rows: usize, l: &Block, d: usize, out: &mut Block) {
-    match d {
-        6 => right_solve_n::<6>(w, rows, l, out),
-        3 => right_solve_n::<3>(w, rows, l, out),
-        1 => right_solve_n::<1>(w, rows, l, out),
-        _ => {
-            for r in 0..rows {
-                let row = &mut out[r * S..r * S + S];
-                row[..d].copy_from_slice(&w[r * S..r * S + d]);
-                forward(l, d, row);
-            }
+        let row = &mut w[r * S..r * S + S];
+        match d {
+            6 => forward_n::<6>(l, row),
+            3 => forward_n::<3>(l, row),
+            1 => forward_n::<1>(l, row),
+            _ => forward(l, d, row),
         }
     }
 }

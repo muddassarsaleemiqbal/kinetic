@@ -6338,3 +6338,23 @@ each the same on 1 and 4 threads, no faults). Every test passes.
   this does not touch, moved as much).
 
 About 2 % of the fleet's work. Pending the owner's M4.
+
+## 78. The crane's factor works in place: the working matrix and the factor are one array (2026-12-16)
+
+**Change.** The factorisation kept three arrays of a crane's blocks (§73): `a` (assembled), `pre` (the working matrix)
+and `vals` (the factor), each 447 KB for one of the fleet's cranes. `pre` was read only by the scaling of its own
+column, which turns it into `vals`; a partial re-factorisation gathers again from `a`, not from `pre`. So the working
+blocks now live in `vals` until their column is scaled, and the scaling is done where they stand: the diagonal's
+Cholesky in place (Golub and Van Loan, *Matrix Computations*, 4th ed., 2013, §4.2.5: column `j` reads `a`'s column `j`
+before writing `L`'s there) and each column block's `W L_kk⁻ᵀ` one row at a time, in place. Each update reads two
+factor blocks and writes a third in the same array (`three`). The arithmetic and its order are unchanged, so every
+hash is too (checked: B-fleet f6d5b83adf4cfc18, B-pickups 83542767bb5271a6, F 0a4007d144bde382, A 1328f3dd3abe2375,
+G 4202bcad682da97b; each the same on 1 and 4 threads, no faults). A third less memory per crane: about 9 MB less for
+the fleet's twenty.
+
+**Effect (one thread, 600 frames, three alternated pairs, new against §77):**
+- B-fleet: frame 1.004, 0.926, 0.940 (mean 0.957); physics 0.991, 0.917, 0.930.
+- B-pickups: frame 1.043, 0.941, 1.000 (mean 0.995), within the machine's noise.
+
+Together with §74 and §77, the fleet's work on one thread is about 8 % below where tonight began. Pending the owner's
+M4, whose larger caches may make the memory saving count for less there.
