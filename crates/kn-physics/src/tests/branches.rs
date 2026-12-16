@@ -9,9 +9,9 @@ use super::joint_here;
 use crate::{BodyDesc, BodyId, JointFriction, JointKind, Material, Pose, Settings, Shape, World};
 
 /// A boom on a pinned cylinder at `x` along `base`: a steel barrel hinged to the base pushes a 2.5 m aluminium boom
-/// through a rod on a slider (300 N of seal friction), the rod pinned to the boom 0.9 m out (a loop), a steel block
-/// of `side` m welded to its tip. About 0.3 t: a light branch of the base.
-fn boom(w: &mut World, base: BodyId, x: f64, side: f64) -> Vec<BodyId> {
+/// through a rod on a slider (`seal` N of seal friction), the rod pinned to the boom 0.9 m out (a loop), a steel
+/// block of `side` m welded to its tip. About 0.3 t: a light branch of the base.
+fn boom(w: &mut World, base: BodyId, x: f64, side: f64, seal: f64) -> Vec<BodyId> {
     let (pivot, foot, rest) = (DVec3::new(x, 1.4, 0.0), DVec3::new(x + 0.6, 0.65, 0.0), -0.15_f64);
     let ahead = DVec3::new(rest.cos(), rest.sin(), 0.0);
     let pin = pivot + ahead * 0.9;
@@ -31,7 +31,7 @@ fn boom(w: &mut World, base: BodyId, x: f64, side: f64) -> Vec<BodyId> {
     let d = joint_here(w, hinge, base, barrel, foot, DVec3::Z);
     w.add_joint(base, barrel, &d).unwrap();
     let mut d = joint_here(w, JointKind::Slider { limits: None }, barrel, rod, pin, dir);
-    d.friction = JointFriction { force: Newtons::new(300.0), ..JointFriction::default() };
+    d.friction = JointFriction { force: Newtons::new(seal), ..JointFriction::default() };
     w.add_joint(barrel, rod, &d).unwrap();
     let d = joint_here(w, hinge, base, arm, pivot, DVec3::Z);
     w.add_joint(base, arm, &d).unwrap();
@@ -43,9 +43,9 @@ fn boom(w: &mut World, base: BodyId, x: f64, side: f64) -> Vec<BodyId> {
 }
 
 /// A 4 t steel beam on a hinge at its middle (a see-saw), a boom on a pinned cylinder at each end, one with a
-/// 212 kg block and one with 27 kg: the booms swing down as their cylinders extend, and the beam tips. Stepped for
-/// a third of a second with or without the split; every body's position.
-fn see_saw(branches: bool) -> Vec<DVec3> {
+/// 212 kg block and one with 27 kg, their seals' friction `seal` N: the booms swing down as their cylinders extend,
+/// and the beam tips. The world and its moving bodies.
+fn see_saw_world(branches: bool, seal: f64) -> (World, Vec<BodyId>) {
     let mut w = World::new(Settings { branch_blocks: branches, ..Settings::default() });
     let post = w
         .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(DVec3::Y * 0.4)))
@@ -55,8 +55,15 @@ fn see_saw(branches: bool) -> Vec<DVec3> {
     let d = joint_here(&w, JointKind::Hinge { limits: None }, post, beam, DVec3::Y * 0.65, DVec3::Z);
     w.add_joint(post, beam, &d).unwrap();
     let mut bodies = vec![beam];
-    bodies.extend(boom(&mut w, beam, -1.9, 0.3));
-    bodies.extend(boom(&mut w, beam, 0.3, 0.15));
+    bodies.extend(boom(&mut w, beam, -1.9, 0.3, seal));
+    bodies.extend(boom(&mut w, beam, 0.3, 0.15, seal));
+    (w, bodies)
+}
+
+/// [`see_saw_world`] with 300 N seals, stepped for a third of a second with or without the split; every body's
+/// position.
+fn see_saw(branches: bool) -> Vec<DVec3> {
+    let (mut w, bodies) = see_saw_world(branches, 300.0);
     for _ in 0..20 {
         sixtieth(&mut w);
     }
@@ -71,7 +78,8 @@ fn see_saw(branches: bool) -> Vec<DVec3> {
 /// failed by where the swing had carried a change of rounding (decisions §26, #76). Since a sticking seal holds its
 /// rod where its velocity takes it (`kn-constraint`, `project.rs`, round 22), the two solves part once by a sticking
 /// substep's `½ α h²` where one reads the seal's impulse a rounding inside its bound and the other at it: 0.24 µm
-/// until the tenth sixtieth, 2.95 µm from the eleventh on, unchanged after. Within 5 µm.
+/// until the tenth sixtieth, 2.95 µm from the eleventh on, unchanged after. Within 5 µm. The split's error step by
+/// step, free of the chaos, is [`the_split_parts_from_the_exact_solve_by_a_bounded_amount_each_step`].
 #[test]
 fn light_branches_solved_apart_move_as_the_whole_tree_solved_at_once() {
     let (split, exact) = (see_saw(true), see_saw(false));
@@ -84,23 +92,36 @@ fn light_branches_solved_apart_move_as_the_whole_tree_solved_at_once() {
 
 /// The bodies' positions before any step.
 fn see_saw_start() -> Vec<DVec3> {
-    let mut w = World::default();
-    let post = w
-        .add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(DVec3::Y * 0.4)))
-        .unwrap();
-    let beam = w
-        .add_body(&BodyDesc::dynamic(
-            Shape::cuboid(DVec3::new(4.0, 0.25, 0.5)),
-            Material::STEEL,
-            Pose::at(DVec3::Y * 0.65),
-        ))
-        .unwrap();
-    let d = joint_here(&w, JointKind::Hinge { limits: None }, post, beam, DVec3::Y * 0.65, DVec3::Z);
-    w.add_joint(post, beam, &d).unwrap();
-    let mut bodies = vec![beam];
-    bodies.extend(boom(&mut w, beam, -1.9, 0.3));
-    bodies.extend(boom(&mut w, beam, 0.3, 0.15));
+    let (w, bodies) = see_saw_world(false, 300.0);
     bodies.iter().map(|&b| w.pose(b).unwrap().position).collect()
+}
+
+/// The split's own error, free of chaos (#76): the see-saw is stepped 2 s with the exact solve, and at every step a
+/// copy of that state is stepped once with the split. Both start from the same state, so what parts them is the
+/// coupling the split leaves after its pass, not a change of rounding carried along a chaotic swing. The seals hold
+/// no friction here: a seal's stick or slip is a decision the two solves may take a rounding apart, at most one
+/// step's friction impulse (`300 N × h` on a 1.8 kg rod, 0.7 m/s; measured 0.28 m/s once in 2 s with the booms
+/// swinging free), which [`light_branches_solved_apart_move_as_the_whole_tree_solved_at_once`] covers. Over 480
+/// steps, in which the booms swing to 2 m/s and brush the beam, the most one step parts the two is 0.46 µm and
+/// 2.0e-5 m/s (measured), with no growth over the run: within 2 µm and 1e-4 m/s.
+#[test]
+fn the_split_parts_from_the_exact_solve_by_a_bounded_amount_each_step() {
+    let (mut w, bodies) = see_saw_world(false, 0.0);
+    let (mut far, mut fast, mut moved) = (0.0_f64, 0.0_f64, 0.0_f64);
+    for _ in 0..480 {
+        let mut split = w.clone();
+        split.settings.branch_blocks = true;
+        w.step();
+        split.step();
+        for &b in &bodies {
+            far = far.max((w.pose(b).unwrap().position - split.pose(b).unwrap().position).length());
+            fast = fast.max((w.velocity(b).unwrap().0 - split.velocity(b).unwrap().0).length());
+            moved = moved.max(w.velocity(b).unwrap().0.length());
+        }
+    }
+    assert!(moved > 1.0, "the booms barely moved ({moved} m/s): nothing to compare");
+    assert!(far < 2e-6, "one step parted the split from the exact solve by {far} m");
+    assert!(fast < 1e-4, "one step parted the split from the exact solve by {fast} m/s");
 }
 
 /// Review of round 7, finding 2: a block that reaches across trees changes a tree no contact touched. A 4 t beam

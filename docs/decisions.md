@@ -6143,3 +6143,18 @@ circuits 0 of 130, 336 and 486; coupled rigs 0, 1 and 1; piles none.
   links (a 6.4 g, 1.18 m plate 0.95 mm into a 6.5 µg sphere two links on, in the air) gains 0.9 J of 11.9 J by step
   30 at one substep, holds at four, and holds with that one contact ignored. The rest fail with no overlap and need
   their own reductions. Not fixed tonight; the triage is on the issue.
+
+## 71. The branch split checked step by step, not across a chaotic swing (#76, 2026-12-16)
+
+`light_branches_solved_apart_move_as_the_whole_tree_solved_at_once` compares the branch split (§22) with the exact
+one-block solve after a third of a second of a see-saw carrying two booms. The see-saw is a chaotic pendulum, so past
+that time the two runs part by a change of rounding carried along the swing, not by the split's own error (#76).
+
+New test `the_split_parts_from_the_exact_solve_by_a_bounded_amount_each_step` (`kn-physics`, `tests/branches.rs`):
+the see-saw is stepped 2 s with the exact solve, and at every step a copy of that same state is stepped once with the
+split. Nothing is carried between the two, so the comparison cannot ride on chaos. Measured over 480 steps (booms to
+2 m/s, brushing the beam): the most one step parts them is 0.46 µm and 2.0e-5 m/s, flat over the run; bound 2 µm and
+1e-4 m/s. The seals hold no friction in it, because a seal's stick or slip is a yes-or-no decision that the two
+solves can take a rounding apart, worth at most one step's friction impulse (300 N × h on a 1.8 kg rod, 0.7 m/s; seen
+once in 2 s at 0.28 m/s with the booms free of contacts, and as a 54 µm position step while a boom brushed the beam).
+The old test stays as it was and covers the seal's decision. No physics changed; #76 closed.
