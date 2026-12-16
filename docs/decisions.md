@@ -6181,3 +6181,31 @@ Most of #75's list had been fixed by later rounds without the issue being told; 
   changes (their drops are positive).
 - **Left in #75:** r10a-8 (a component without ports repeats its short steps in the commit; cost only) and the
   dense solve's per-call copy (r9 nit 12).
+
+## 73. The crane's factor copies each block as it first uses it; the crane step measured inside (2026-12-16)
+
+**Measured (cloud machine, one thread, a temporary count in `Pattern::new` and a timer in `Factor::factor`, not
+kept).** One crane's KKT in scene B's fleet: 543 groups (382 bodies of 6 unknowns, 153 row groups of 3, 8 of 1),
+2,759 unknowns, 1,552 blocks of 6 × 6, 1,476 block updates making about 184,000 multiply-adds, an elimination tree 31
+deep. Every block is stored as 36 numbers, of which 71 % are used. Each of the three arrays (`a`, the assembled
+matrix; `pre`, the working copy; `vals`, the factor) is 447 KB, not the 17 KB §67 gave. The factorisation took 182 µs
+a crane step, and 39 µs of it was the copy of `a` into `pre` before the first column: about 1.3 billion multiply-adds a
+second, so the factor waits on memory more than on arithmetic.
+
+**Change.** The whole factorisation on one thread (`right_looking`) no longer copies `a` into `pre` all at once: each
+block is copied at the step that first reads it, the first update into it or its own column's scaling (`Pattern::
+fresh`, built once with the pattern). The same numbers in the same order, so every hash is unchanged (checked: B-fleet
+bb5a0cec8b627b9a over 120 frames and 867a50810d10dc4d on 1 and 4 threads; A 968f0353c8ff408d; B-pickups
+61f46abd1530c86b and 080c8aa08c2978df at 2,400 steps; F eeb0b4dda69c0399; each the same on 1 and 4 threads). The split
+factorisation (shares across threads) is as it was.
+
+**Effect (B-fleet, one thread, 240 frames, three alternated pairs):** frame 0.998, 0.983, 0.994 of before (mean
+0.992); physics 0.997, 0.980, 0.992. Small, as expected: the copy's cost is reading `a`, which the copy still does.
+Pending the owner's M4, whose larger caches make the copy cheaper still.
+
+**What this says about the rebuild (§67).** The factor is held back by moving 1.3 MB per crane through the caches,
+not by its arithmetic. The rebuild's first piece is therefore storage: panels of the elimination tree's chains,
+stored at their real sizes (a supernodal factor; Ng and Peyton, SIAM J. Sci. Comput. 14(5), 1993; Rothberg and Gupta,
+"Efficient sparse matrix factorization on high performance workstations", Supercomputing '91), which would cut the
+three arrays to about a quarter and let `a` be assembled straight into the working panels. It changes the order of
+the sums and so every hash, and is planned as its own step with A/B ratios.

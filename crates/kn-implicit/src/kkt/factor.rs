@@ -83,10 +83,20 @@ impl Factor {
     }
 
     /// The whole factorisation on this thread, column by column, each column's updates applied as it is scaled.
+    /// Each block is copied from the assembled matrix at the step that first reads it ([`Pattern::fresh`]), not all
+    /// before the first column: the same numbers in the same order, read while the block is about to be used (§73).
     fn right_looking(&mut self, p: &Pattern) {
-        self.pre.clone_from(&self.a);
+        let lazy = p.fresh.len() == self.a.len() && p.fresh_start.len() == p.order.len() + 1;
+        if !lazy {
+            self.pre.clone_from(&self.a);
+        }
         let mut whole = Part { base: 0, pre: &mut self.pre, vals: &mut self.vals, lifted: &mut self.lifted };
         for k in 0..p.order.len() {
+            if lazy {
+                for &slot in &p.fresh[p.fresh_start[k]..p.fresh_start[k + 1]] {
+                    whole.pre[slot] = self.a[slot];
+                }
+            }
             scale(p, &self.sign, &mut whole, k);
             let d = p.dims[p.order[k]];
             for &(target, a, b) in &p.upd[p.upd_start[k]..p.upd_start[k + 1]] {

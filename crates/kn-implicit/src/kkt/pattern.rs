@@ -42,6 +42,12 @@ pub(crate) struct Pattern {
     /// The updates by target slot, each as (position that makes it, its index in `upd`), in the order a full
     /// factorisation applies them.
     pub into: Vec<(usize, usize)>,
+    /// By position: where the slots first used at its step start in `fresh`.
+    pub fresh_start: Vec<usize>,
+    /// The slots by the position whose step first uses them in a whole right-looking factorisation: the first that
+    /// updates them, or their own column's if none does. Each is copied from the assembled matrix at that step, while
+    /// it is about to be read, not all together before the first column (§73).
+    pub fresh: Vec<usize>,
     /// Whole subtrees that threads factorise side by side (empty for one thread), slots renumbered to lie together.
     pub shares: Vec<Share>,
     /// The top's factorisation after the shares': each top column's scaling and every update into a top slot, from
@@ -188,6 +194,40 @@ impl Pattern {
                 }
                 *next += 1;
             }
+        }
+        self.index_fresh();
+    }
+
+    /// Each slot by the position whose step first uses it ([`Pattern::fresh`]).
+    fn index_fresh(&mut self) {
+        let n = self.order.len();
+        let first = |slot: usize| {
+            let start = self.into_start.get(slot).copied().unwrap_or(0);
+            let end = self.into_start.get(slot + 1).copied().unwrap_or(0);
+            let own = self.owner.get(slot).copied().unwrap_or(0);
+            if start < end { self.into.get(start).map_or(own, |&(k, _)| k.min(own)) } else { own }
+        };
+        let at: Vec<usize> = (0..self.slots).map(first).collect();
+        let mut count = vec![0_usize; n + 1];
+        for &k in &at {
+            if let Some(c) = count.get_mut(k + 1) {
+                *c += 1;
+            }
+        }
+        for i in 1..count.len() {
+            let before = count.get(i - 1).copied().unwrap_or(0);
+            if let Some(c) = count.get_mut(i) {
+                *c += before;
+            }
+        }
+        self.fresh_start.clone_from(&count);
+        self.fresh = vec![0; self.slots];
+        for (slot, &k) in at.iter().enumerate() {
+            let Some(next) = count.get_mut(k) else { continue };
+            if let Some(e) = self.fresh.get_mut(*next) {
+                *e = slot;
+            }
+            *next += 1;
         }
     }
 }
