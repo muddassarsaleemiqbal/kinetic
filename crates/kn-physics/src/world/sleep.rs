@@ -142,6 +142,9 @@ impl World {
                 }
             }
         }
+        // Which trees something acted on, for the profile's reasons: the pass below clears the flags.
+        let poked: Vec<bool> =
+            if kn_math::profile::ENABLED { self.trees.iter().map(|t| t.poked).collect() } else { Vec::new() };
         // Each awake tree's own still time: reset while it is held (blocking or next to a blocker), else counted.
         self.trees.par_iter_mut().zip(&held).enumerate().with_min_len(TREES_A_TASK).for_each(|(t, (tree, &h))| {
             tree.poked = false;
@@ -168,7 +171,7 @@ impl World {
         let before_mass = kn_math::profile::ENABLED.then(|| ready.clone());
         self.mass_rule(&pairs, &groups, &mut ready, &awake);
         if let Some(before) = before_mass {
-            self.count_awake(fast, (&blocking, &held), &groups, (&before, &ready), &pairs);
+            self.count_awake((fast, &poked), (&blocking, &held), &groups, (&before, &ready), &pairs);
         }
         let (count, fell) = self
             .trees
@@ -198,7 +201,7 @@ impl World {
     /// tree's still time or a drive, or kept by the mass rule (resting on an awake tree, or lighter beside one).
     fn count_awake(
         &self,
-        fast: &[Option<bool>],
+        (fast, poked): (&[Option<bool>], &[bool]),
         (blocking, held): (&[bool], &[bool]),
         groups: &[usize],
         (before, ready): (&[bool], &[bool]),
@@ -221,7 +224,7 @@ impl World {
             let Some(f) = fast.get(t).copied().flatten() else { continue };
             let at = |v: &[bool], i: usize| v.get(i).copied().unwrap_or(false);
             let g = groups.get(t).copied().unwrap_or(t);
-            let k = if f || tree.poked {
+            let k = if f || at(poked, t) {
                 0
             } else if at(blocking, t) {
                 1

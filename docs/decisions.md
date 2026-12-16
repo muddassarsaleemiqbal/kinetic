@@ -6725,7 +6725,8 @@ moving, all taken out again):
 - The 80 buckets are still being filled at the end of the 10 s run (a bucket fills in 9 to 45 s at its seeded rate), so
   each is changed every step and awake with its rope's other end, by design (§37, §38: a change faster than 1 % of its
   mass a second wakes the tree). The sleep profile counted them as "group moving", not "moving or acted on", because
-  the update clears `poked` before it counts; a reporting slip only.
+  the update clears `poked` before it counts. That reporting slip is fixed with this entry (`sleep.rs` keeps the flags
+  for the profile when it is on); nothing else reads them there.
 - Two to six trees at a time read as moving in the settled pile: a bucket slowly tipping over the rubble it landed on
   (real), a member hanging on its rope against its bucket's side and bouncing on it, members creeping 1 to 3 cm a
   second (the creep §37 measured: 57 to 92 trees past 2 mm a second at 10 s), and short fragments rocking where they
