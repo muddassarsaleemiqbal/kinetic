@@ -312,19 +312,41 @@ fn velocity(
         f_ext += Sv::new((link.pose.rotation * k.local).cross(k.force) + k.moment, k.force);
         held_tau += k.tau;
     }
-    let pa = v.cross_force(inertia.mul_motion(v)) - f_ext;
+    let mut pa = v.cross_force(inertia.mul_motion(v)) - f_ext;
+    // Added only when there is damping, so an undamped link's arithmetic is as it was to the bit.
+    let damped = (link.damping != Si::ZERO).then(|| damping(link, v, h));
+    if let Some((_, bias)) = damped {
+        pa += bias;
+    }
     link.v = v;
     let dy = &mut link.dyn_;
     dy.at = at;
     dy.n = n;
     dy.s = s;
     dy.c = c;
-    dy.ia = inertia;
+    dy.ia = damped.map_or(inertia, |(implicit, _)| inertia + implicit);
     dy.pa = pa;
     dy.pa1 = pa;
     dy.vb = v;
     dy.tau = tau + held_tau + DVec3::new(dy.drive, 0.0, 0.0);
     dy.armature = armature;
+}
+
+/// A link's damping (`Link::damping`, `C` in world axes about its centre) as its share of the articulated inertia,
+/// `h C`, and of the bias force, `C v₀`: backward Euler, the wrench `−C (v₀ + h a)` with `v₀` its velocity at the
+/// Runge-Kutta step's start, read at every stage, and `h C a` taken implicitly (Hairer and Wanner, *Solving Ordinary
+/// Differential Equations II*, 2nd ed., 1996, section IV.3; as a joint damper is, `velocity`). Each stage's equation
+/// is then the same, so for a constant inertia and force the step is exactly `(M + h C) v₁ = M v₀ + h F`. Only the
+/// inertia takes it: the gyroscopic
+/// bias stays `v ×* (I v)`. A pass that steps nothing (`h` zero) reads the wrench at the velocity as it stands.
+fn damping(link: &mut crate::Link, v: Sv, h: f64) -> (Si, Sv) {
+    let c = link.damping.rotated(kn_math::DMat3::from_quat(link.pose.rotation));
+    if h > 0.0 {
+        let v0 = *link.rk.v_damp.get_or_insert(v);
+        (c.scaled(h), c.mul_motion(v0))
+    } else {
+        (Si::ZERO, c.mul_motion(v))
+    }
 }
 
 /// Pass 2 for one link: its joint's `D⁻¹` and `u`, and the articulated inertia and bias force it passes to its

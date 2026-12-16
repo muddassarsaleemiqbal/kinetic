@@ -41,22 +41,29 @@ impl AddedInertia {
     /// Vandenberghe, *Convex Optimization*, 2004, appendix A.5.5). A linear block that is singular is taken with a
     /// rounding's regularisation.
     fn is_valid(&self) -> bool {
-        let blocks = [self.mass, self.coupling, self.inertia];
-        if blocks.iter().any(|m| !m.to_cols_array().iter().all(|x| x.is_finite())) {
-            return false;
-        }
-        let trace = |m: DMat3| m.x_axis.x.abs() + m.y_axis.y.abs() + m.z_axis.z.abs();
-        let scale = kn_math::det::max(trace(self.mass) + trace(self.inertia), f64::MIN_POSITIVE);
-        let tiny = 1e-12 * scale;
-        let symmetric = |m: DMat3| (m - m.transpose()).to_cols_array().iter().all(|x| x.abs() <= tiny);
-        if !(symmetric(self.mass) && symmetric(self.inertia)) {
-            return false;
-        }
-        let lowest = |m: DMat3| kn_math::symmetric_eigen(m).0.min_element();
-        let ll = self.mass + DMat3::IDENTITY * tiny;
-        let schur = self.inertia - self.coupling.transpose() * ll.inverse() * self.coupling;
-        lowest(self.mass) >= -tiny && lowest((schur + schur.transpose()) * 0.5) >= -tiny
+        is_symmetric_psd(self.mass, self.coupling, self.inertia)
     }
+}
+
+/// Whether the 6 × 6 `[[A₁₁, A₁₂], [A₁₂ᵀ, A₂₂]]` of the blocks `mass` (`A₁₁`), `coupling` (`A₁₂`) and `inertia` (`A₂₂`)
+/// is finite, symmetric to rounding and positive semidefinite (for an added inertia, and for a damping:
+/// `world/damping.rs`).
+pub(super) fn is_symmetric_psd(mass: DMat3, coupling: DMat3, inertia: DMat3) -> bool {
+    let blocks = [mass, coupling, inertia];
+    if blocks.iter().any(|m| !m.to_cols_array().iter().all(|x| x.is_finite())) {
+        return false;
+    }
+    let trace = |m: DMat3| m.x_axis.x.abs() + m.y_axis.y.abs() + m.z_axis.z.abs();
+    let scale = kn_math::det::max(trace(mass) + trace(inertia), f64::MIN_POSITIVE);
+    let tiny = 1e-12 * scale;
+    let symmetric = |m: DMat3| (m - m.transpose()).to_cols_array().iter().all(|x| x.abs() <= tiny);
+    if !(symmetric(mass) && symmetric(inertia)) {
+        return false;
+    }
+    let lowest = |m: DMat3| kn_math::symmetric_eigen(m).0.min_element();
+    let ll = mass + DMat3::IDENTITY * tiny;
+    let schur = inertia - coupling.transpose() * ll.inverse() * coupling;
+    lowest(mass) >= -tiny && lowest((schur + schur.transpose()) * 0.5) >= -tiny
 }
 
 impl World {
@@ -64,26 +71,38 @@ impl World {
     /// Returns `false`, changing nothing, for a body that does not move (static, removed, never made) or an added
     /// inertia that is not finite, symmetric and positive semidefinite; that refusal is counted ([`World::refused`]).
     pub fn set_added_inertia(&mut self, body: BodyId, added: AddedInertia) -> bool {
+        self.set_spatial(body, added.is_valid().then(|| added.spatial()), Hook::Added)
+    }
+
+    /// Sets `body`'s added inertia or damping ([`Hook`]) to `spatial`, in its own axes about its centre (`None` for
+    /// one refused): stored by body, and on its link unless it rides a composite, which is made again with it.
+    pub(super) fn set_spatial(&mut self, body: BodyId, spatial: Option<Si>, hook: Hook) -> bool {
         let Some(b) = self.bodies.get(body.0) else { return false };
         let (Place::Link { tree, link }, rider) = (b.place, b.rider) else {
             self.refused += 1;
             return false;
         };
-        if !added.is_valid() {
+        let Some(spatial) = spatial else {
             self.refused += 1;
             return false;
-        }
-        let spatial = added.spatial();
+        };
+        let map = match hook {
+            Hook::Added => &mut self.added,
+            Hook::Damping => &mut self.damping,
+        };
         if spatial == Si::ZERO {
-            self.added.remove(&body.0);
+            map.remove(&body.0);
         } else {
-            self.added.insert(body.0, spatial);
+            map.insert(body.0, spatial);
         }
         if rider.is_some() {
             // A rider's is its composite's: made again with it.
             self.explode_of(body.0);
         } else if let Some(l) = self.trees.get_mut(tree).and_then(|t| t.links.get_mut(link)) {
-            l.added = spatial;
+            match hook {
+                Hook::Added => l.added = spatial,
+                Hook::Damping => l.damping = spatial,
+            }
         }
         self.edits += 1;
         self.active.mass_edits += 1;
@@ -96,4 +115,13 @@ impl World {
         }
         true
     }
+}
+
+/// Which of a body's spatial hooks [`World::set_spatial`] sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Hook {
+    /// Its added inertia ([`AddedInertia`]).
+    Added,
+    /// Its damping (`world/damping.rs`).
+    Damping,
 }

@@ -158,6 +158,7 @@ impl Tree {
         for l in &mut self.links {
             l.rk.q0 = Some(l.q);
             l.rk.qd0 = l.qd;
+            l.rk.v_damp = None;
             l.rk.sum_qd = DVec3::ZERO;
             l.rk.sum_qdd = DVec3::ZERO;
         }

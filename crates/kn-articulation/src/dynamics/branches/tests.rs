@@ -62,6 +62,7 @@ fn crane() -> Tree {
         mass: 2.0 + f(body % 4),
         inertia: DVec3::new(0.1, 0.2, 0.3) * (1.0 + f(body % 3)),
         added: kn_body::Si::ZERO,
+        damping: kn_body::Si::ZERO,
         force: DVec3::new(0.0, 0.0, 1.5) * f(body % 2),
         torque: DVec3::ZERO,
         v: Sv::ZERO,

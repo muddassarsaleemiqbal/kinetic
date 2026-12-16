@@ -52,6 +52,9 @@ pub struct Link {
     /// Inertia that moves with it but is not its mass (a fluid's added mass and inertia), about its centre of mass in
     /// its own axes; zero for none. Never in [`Link::mass`], so gravity does not weigh it (`consistency.md` §2).
     pub added: Si,
+    /// Its linear damping `C`, about its centre of mass in its own axes (symmetric, positive semidefinite; zero for
+    /// none): the wrench `−C v` on its motion `v`, taken implicitly in the free motion (`dynamics.rs`, `velocity`).
+    pub damping: Si,
     /// External force (world, through the centre of mass) and moment, applied for one step.
     pub force: DVec3,
     /// External moment (world), applied for one step.
@@ -83,6 +86,9 @@ pub struct Stage {
     pub sum_qdd: DVec3,
     /// The rate the free motion ended with.
     pub qd_free: DVec3,
+    /// The link's spatial velocity, about its centre of mass, at the current Runge-Kutta step's start, read by its
+    /// damping ([`Link::damping`]); set by the step's first stage.
+    pub v_damp: Option<Sv>,
     /// The link's spatial velocity at the substep's start, about its reference point then: with the free motion's end
     /// velocity it gives a round contact's slip over the free motion (`kn-constraint`, `rows.rs`).
     pub v_start: Sv,
@@ -298,6 +304,13 @@ pub struct RootStage {
 }
 
 impl Link {
+    /// Whether it has neither added inertia nor damping: a rigid body whose response is its inverse inertia alone,
+    /// which the packed solver can take.
+    #[must_use]
+    pub fn is_plain(&self) -> bool {
+        self.added == Si::ZERO && self.damping == Si::ZERO
+    }
+
     /// Its spatial inertia about its centre of mass in world axes, its body turned to `rotation`: its own and its
     /// added inertia (`Link::added`).
     #[must_use]
@@ -464,6 +477,7 @@ impl Tree {
             mass,
             inertia,
             added: kn_body::Si::ZERO,
+            damping: kn_body::Si::ZERO,
             force: DVec3::ZERO,
             torque: DVec3::ZERO,
             // Its velocities from the start, about its centre (`dyn_.at`), as a teleport sets them: zero here, a

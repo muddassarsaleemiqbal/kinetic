@@ -16,6 +16,7 @@ mod api;
 mod breaks;
 mod cargo;
 mod composite;
+mod damping;
 mod detect;
 mod driven;
 mod edit;
@@ -44,6 +45,7 @@ pub use api::{BodyDesc, BodyKind, CouplingDesc};
 #[cfg(test)]
 pub(crate) use breaks::BREAKS_A_STEP;
 pub use cargo::{Cargo, CargoCounts};
+pub use damping::BodyDamping;
 pub use edit::{BodyLoad, LoadIndex};
 pub use export::{BodyExport, Export, JointExport, RopeExport};
 pub use payload::Payload;

@@ -7772,3 +7772,46 @@ failed 16 tests).
 **Correction to §117.** A body with a payload rides a single-link composite, which the packed solver still takes
 whole as a rigid composite (`Tree::is_packable`); what a change costs is the tree's re-merge and the packed state's
 rebuild, not a move to the general solver.
+
+## 121. A body's damping is backward Euler folded into its articulated inertia, never rows (plan 1.06) (2026-12-16)
+
+**Context.** Plan 1.06 asks for `BodyDamping` (`consistency.md` §2; `air-water.md` §2.2; `air-water-aero.md` §6.1):
+the stiff, velocity-proportional part of a fluid's force on a body, `F(v) = F₀ − C (v − v₀)`, taken implicitly so
+that a light, wide plate in a current (`c h / m` = 21) or a fast aileron (`c h / I` = 3.7) is stable at 240 Hz.
+
+**Decision.**
+- `World::set_body_damping(body, BodyDamping { linear, coupling, angular })`: a symmetric positive semidefinite 6 × 6
+  in the body's own axes about its centre of mass (Fossen 2011, eq. 6.52). Anything else is refused and counted
+  (the same check as an added inertia, now shared: `is_symmetric_psd`). The wrench is `−C v`; the rest of a real,
+  unsymmetric Jacobian and `F₀ + C v₀` are the caller's explicit force, as §6.1 requires so that galloping and stall
+  flutter survive.
+- It is stored per body and on `Link::damping`, carried into a composite as an added inertia is (both by the
+  congruence `Xᵀ C X`, RBDA eq. 2.66; the sum is now one function, `gathered`).
+- In pass 1 (`dynamics.rs`, `damping`) it adds `h C` to the link's articulated inertia and `C v₀` to its bias force,
+  `v₀` the link's spatial velocity at the Runge-Kutta step's start (`Stage::v_damp`, set by the first stage and read
+  by the others), exactly as a joint damper reads `q̇₀`. Each stage's equation is then the same, so a step is
+  `(M + h C) v₁ = M v₀ + h F`, backward Euler, stable for any `C`. The gyroscopic bias keeps `v ×* (I v)`: damping is
+  not inertia. A pass that steps nothing (`h` 0) reads `C v` explicitly; `keep_momenta` reads momenta from the bare
+  inertias, as it does for joint dampers.
+- A damped link is not `Link::is_plain`, so it leaves the packed solver for the general one, as an added inertia
+  does.
+
+**Why not rows.** Six rows a body cost about 1.9 µs a body-step in the pre-validation, more than the hydrostatics;
+folding costs one 6 × 6 add and one product in a pass that runs anyway.
+
+**Tests** (`kn-physics` `tests/damping.rs`, against hand calculations):
+- a plate-stiff damping (`c h / m` = 21) along a turned cube's own axis takes its speed to `v / (1 + c h / m)` each
+  step, sign kept, and a push across it gives `F h / m` undamped and `(m v + F h) / (m + c h)` damped, to 1e-9;
+- a cube under gravity, damped on every axis, falls monotonically to `m g / c` and holds it, to 1e-9 after 8 s, and
+  its spin decays by `I / (I + h d)` a step, to 1e-9;
+- damping on one of two welded cubes slows and turns the pair as `(M + h C)` predicts, the same as a composite and as
+  a tree of two links, to 1e-4 (measured 3.6e-5 on both paths: the pair turns 5.7 mrad in the step and the body's own
+  damping turns with it through the stages, a term of order `ω h · h c / m`, falling with `c`);
+- a negative or unsymmetric damping is refused and counted, changing nothing.
+
+A cube damped along its own y alone reached 1e-4 above `m g / c`: its 0.01 rad turn before the spin stopped tilts the
+damped axis (`1 / cos² θ`). That is the body's physics, not an error; the test damps every axis.
+
+**Effect.** Nothing that sets no damping changes: every existing test passes as before (`kn-physics` 185 passed, 3
+ignored; `kn-articulation`, `kn-constraint`, `kn-stress`, `kn-implicit` all pass). `World::export` for `kn-implicit`
+still omits damping, payloads and added inertia (speed-phase note).

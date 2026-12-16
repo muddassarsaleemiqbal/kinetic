@@ -25,6 +25,7 @@ fn link(body: usize, parent: Parent, joint: Option<(usize, JointDesc)>, q: Joint
         mass,
         inertia: DVec3::new(0.2, 0.3, 0.25) * mass,
         added: kn_body::Si::ZERO,
+        damping: kn_body::Si::ZERO,
         force: DVec3::ZERO,
         torque: DVec3::ZERO,
         v: Sv::ZERO,

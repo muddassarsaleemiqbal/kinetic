@@ -13,6 +13,7 @@ mod branches;
 mod breaks;
 mod cargo;
 mod composite;
+mod damping;
 mod detect;
 mod edit;
 mod found;

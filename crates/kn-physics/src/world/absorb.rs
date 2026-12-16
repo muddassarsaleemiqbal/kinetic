@@ -277,6 +277,7 @@ impl World {
         self.unmerged.sort_unstable();
         self.payloads.extend(other.payloads.iter().map(|(&b, &p)| (body(b), p)));
         self.added.extend(other.added.iter().map(|(&b, &a)| (body(b), a)));
+        self.damping.extend(other.damping.iter().map(|(&b, &a)| (body(b), a)));
         self.has_riders |= other.has_riders;
     }
 

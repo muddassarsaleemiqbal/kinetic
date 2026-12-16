@@ -125,14 +125,14 @@ impl Tree {
     pub fn is_lone(&self) -> bool {
         self.links.len() == 1
             && self.is_free()
-            && self.links.first().is_some_and(|l| (l.riders.is_empty() || self.rigid) && l.added == Si::ZERO)
+            && self.links.first().is_some_and(|l| (l.riders.is_empty() || self.rigid) && l.is_plain())
     }
 
     /// Whether the tree is a single free link, a lone body or a composite of welded bodies (its riders): one rigid
     /// body, which the packed solver can take whole (`kn-constraint`, `lone`), its contacts' anchors brought from each
     /// rider's frame to the link's.
     pub fn is_packable(&self) -> bool {
-        self.links.len() == 1 && self.is_free() && self.links.first().is_some_and(|l| l.added == Si::ZERO)
+        self.links.len() == 1 && self.is_free() && self.links.first().is_some_and(crate::Link::is_plain)
     }
 
     /// Whether this tree is a single link welded rigidly to a static body (zero degrees of freedom: immobile, treated

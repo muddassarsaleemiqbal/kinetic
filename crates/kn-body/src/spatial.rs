@@ -163,6 +163,13 @@ impl Si {
         Self { aa: r * self.aa * rt, al: r * self.al * rt, ll: r * self.ll * rt }
     }
 
+    /// Each block times `s`.
+    #[inline]
+    #[must_use]
+    pub fn scaled(&self, s: f64) -> Self {
+        Self { aa: self.aa * s, al: self.al * s, ll: self.ll * s }
+    }
+
     /// `I v`: the force (momentum) for a motion.
     #[inline]
     pub fn mul_motion(&self, v: Sv) -> Sv {

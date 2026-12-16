@@ -126,6 +126,7 @@ impl World {
             unmerged: Vec::new(),
             payloads: std::collections::BTreeMap::new(),
             added: std::collections::BTreeMap::new(),
+            damping: std::collections::BTreeMap::new(),
             has_riders: false,
             since_detect: 0,
             escape_pending: false,
