@@ -7054,3 +7054,25 @@ A-machine 3.0 to 3.5; H 4.3 to 4.1. Tests: `kn-physics` 5.6 to 16.5 s, `kn-stres
 **For the speed phase** (owner, 2026-12-16: speed last). G's threefold cost is the big one. Levers to try, one at a
 time against #90's test: a stop relative to each point's slip speed instead of an absolute 1e-9; sweeping only the
 contacts still moving after the first sweeps; and a lower cap for the biased pass.
+
+## 101. #67: two more stiffness levers tried and reverted (2026-12-16)
+
+Measured on `a_member_pressed_by_five_kilonewtons_holds_its_place` (5 kN on a 12 kg steel bar, it asks for under
+0.1 mm and 1 mm/s; it reads 1.8 mm at 30 Hz) and the `kn-physics` tests, after §100. Both reverted.
+
+**A contact stiffened by the load it carries.** A soft row holds a steady force `F` at `F / (m ω²)` (§98), so a row
+carrying more than its effective mass's standard weight took `ω² ∝ F / (m g₀)`, to hold any load at the depth its
+own weight sits at, in both solvers' biased passes. The bar sank 0.20 mm (the cap is an absolute 0.28 mm, `g₀ / ω²`
+at 30 Hz, where the test asks for depth past rest), and three tests failed: a 1.3 g foam box under a 785 kg steel
+plank was flung at 1.1 m/s (`a_light_box_split_from_a_sleeping_tree…`, `…_grafted_from_sleep…`), and links welded
+across each other reached 81 m/s (`links_welded_across_each_other_do_not_collide`). Capping the scaled frequency at
+`hω ≤ π` or `π/2` kept those three but left the bar at 0.31 or 0.78 mm.
+
+**Every contact stiffer.** The whole contact frequency at 240 Hz (`hω = 2π` at 4 substeps) holds the bar (it passes),
+and at 120 Hz misses it; but 120 Hz fails two other tests (`light_branches_solved_apart…`, `a_slow_pour_tips_a_plank…`)
+and 240 Hz seven (among them the foam box flung, the welded links, a ladder's foot creeping).
+
+So the soft step's spring cannot carry a load hundreds of times its body's weight without either sagging or
+throwing what lies under a heavy neighbour. What is left is the research note's other branch (§3.5): solve such a
+contact in the direct solve, where a held load is met exactly. That is design-sized; #67 stays open with it, after
+the plan's other bugs.
