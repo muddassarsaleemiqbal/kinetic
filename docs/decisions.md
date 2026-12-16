@@ -6499,3 +6499,57 @@ taken.
 the soft contact's push against an exact block should reach the soft constraint's own fixed point,
 `mass_scale / impulse_scale × m b`, and not grow past it. The test is the four-link cut above (seed 200168, its links 0
 to 3, with the ground), to be written with that fix. #43 stays open.
+
+## 83. The crane step's small block products sum four columns side by side; §81's table corrected (2026-12-16)
+
+**Where the fleet's time goes.** One thread, the probe example with the `profile` feature, B-fleet: a crane's step
+spends about 57 % in its KKT system (assemble 0.085 ms, factor 0.093 ms, solve 0.047 ms a call, 1.64 calls a step) and
+about 15 % in the hydraulic network's Newton iterations (0.099 ms). A crane's pattern has 543 groups (245 bodies, 153
+three-row groups, 8 one-row, 137 six-row), 2759 unknowns, 1552 stored blocks and 1009 off-diagonal blocks, so the
+factor is a large number of 3×3 to 6×6 block products.
+
+**Decision: the block products of three columns or more sum four columns at once** (`kkt/dense.rs`: `sub_abt_n`,
+`sub_abt_lower_n`, `abt_n`, `sub_atx_n`, through `wide::f64x4`). Each lane is one output's sum over `k` in order from
+zero, with a separate multiply and add and no fused multiply-add, so every result is the scalar loop's to the bit
+(IEEE 754-2019 §5.4.1: each operation is rounded once, whichever lane it runs in); the loop order is the register
+blocking of Goto & van de Geijn (*ACM TOMS* 34(3), 2008, §4). Smaller blocks keep the scalar loops. The test
+`side_by_side_kernels_match_the_scalar_sums_bit_for_bit` checks 200 random blocks of each size the pattern uses.
+Every scene's hash is unchanged, on 1 and 4 threads.
+
+**Measured** on the 4-core cloud machine, which swings ±15 % between identical runs: 6×6×6 products 55→42, 46→38,
+43→37, 63→40, 45→39, 49→44 ns a call; 6×6 transposed products 10.5→7.9, 9.4→7.0, 10.3→7.7, 10.2→7.7, 13.8→11.0,
+9.7→6.5 ns; smaller sizes the same. The fleet's factor time, new against old, pinned to one core, five pairs: 0.991,
+0.875, 0.932, 0.894, 0.836, a mean of about 0.91. That is about 5 % of the crane step, short of the eighth the fleet
+needs (§60–§62). Pending the owner's M4.
+
+**Correction to §81.** §81's table and timings came from a build that was not the code committed (a variant kept in
+the scratch directory). The committed §81 changes eight scenes' results, not two: C, D and E are unchanged. At 300
+frames, with no faults and the same result on 1 and 4 threads:
+
+| Scene | Hash before §81 | Hash with §81 |
+| --- | --- | --- |
+| A | 996ab72266c43cff | 69b9ba664d3e6a49 |
+| A-monster | 221388ba791d6a9c | fa11d6be3d24c2ae |
+| B-fleet | 60cc76084be6e893 | 8be3610cb427f1f7 |
+| B-pickups | 37f564abb9a0b366 | 221046c50c093eec |
+| C | 340c1ca6defb9682 | 340c1ca6defb9682 |
+| D | b1529e66c50189ad | b1529e66c50189ad |
+| E | 09010545f698d536 | 09010545f698d536 |
+| F | d8d5ee153b3f3d12 | b338661cb96d174b |
+| G | 4202bcad682da97b | fe36cc5f16aaa685 |
+| H | a1b6300742c12098 | e892e8b25dc5e2e2 |
+| I | 1137316f353e3c97 | 7e21a2070cc991b3 |
+
+Physics time, with §81 against before it, one thread, 300 frames, alternated pairs: A 1.164, 1.031; A-monster 0.876,
+0.946; B-fleet 0.812, 1.007; B-pickups 1.056, 0.948; F 0.879, 0.875; G 0.926, 1.048; I 0.999, 0.923; H 1.231, 1.061,
+0.962, 1.184, 0.924, 1.053. Only F moves clearly, about 12 % faster; the rest are within this machine's noise. H stays
+far inside its budget (§59). Pending the owner's M4.
+
+**A note for whoever compares runs.** The stress example's final state hash is taken after a number of steps worked
+out from the measured time per step, so it differs between runs of the same binary. Only its fixed-frame `hash`
+compares across builds; its 1- and 4-thread state hashes compare within one run.
+
+**Next for the fleet.** Faster kernels will not give the eighth. The step needs a structural change: a supernodal
+factor that treats each crane's chain of bodies and joints as dense column blocks (Ng & Peyton, *SIAM J. Sci.
+Comput.* 14(5), 1993), and assembly that updates only the blocks whose values changed since the last call, planned
+first and landed behind ratios as before.

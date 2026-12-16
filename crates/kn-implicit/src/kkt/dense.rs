@@ -4,6 +4,8 @@
     reason = "spike kernels: every index is below the block's size, at most 6, fixed by the pattern built once"
 )]
 
+use wide::f64x4;
+
 /// A block: row-major, stride 6.
 pub(crate) type Block = [f64; 36];
 
@@ -128,18 +130,65 @@ pub(crate) fn right_solve_in_place(w: &mut Block, rows: usize, l: &Block, d: usi
     }
 }
 
-/// `t −= sign · a bᵀ` with sizes fixed at compile time.
+/// `t −= sign · a bᵀ` with sizes fixed at compile time. Each entry is the dot product of a row of `a` and a row of `b`,
+/// summed over `k` in order from zero, one rounded product and one rounded sum at a time; for three or more columns
+/// the entries of a row of `t` are summed side by side, `b`'s rows read as columns into two `f64x4` registers
+/// ([`columns`]), every lane's sum the scalar loop's to the bit (no fused multiply-add: IEEE 754-2019, §5.4.1, each
+/// operation rounded once). The same register-blocked shape as a GEMM micro-kernel (Goto and van de Geijn,
+/// "Anatomy of high-performance matrix multiplication", ACM TOMS 34(3), 2008, §4), without its reassociation.
 #[inline(always)]
 fn sub_abt_n<const RA: usize, const RB: usize, const D: usize>(t: &mut Block, a: &Block, b: &Block, sign: f64) {
-    for i in 0..RA {
-        for j in 0..RB {
-            let mut s = 0.0;
-            for k in 0..D {
-                s += a[i * S + k] * b[j * S + k];
+    if RB < 3 {
+        for i in 0..RA {
+            for j in 0..RB {
+                let mut s = 0.0;
+                for k in 0..D {
+                    s += a[i * S + k] * b[j * S + k];
+                }
+                t[i * S + j] -= sign * s;
             }
-            t[i * S + j] -= sign * s;
+        }
+        return;
+    }
+    let bt = columns::<RB, D>(b);
+    for i in 0..RA {
+        let row = dots::<RB, D>(a, i, &bt);
+        for j in 0..RB {
+            t[i * S + j] -= sign * row[j];
         }
     }
+}
+
+/// `b`'s first `rb` rows as columns: `out[k]` holds entry `k` of rows 0–3 and of rows 4–7, zero past `rb`.
+#[inline(always)]
+fn columns<const RB: usize, const D: usize>(b: &Block) -> [[f64x4; 2]; D] {
+    let mut out = [[f64x4::ZERO; 2]; D];
+    for (k, col) in out.iter_mut().enumerate() {
+        let mut lanes = [0.0; 8];
+        for (j, lane) in lanes.iter_mut().enumerate().take(RB) {
+            *lane = b[j * S + k];
+        }
+        *col = [
+            f64x4::from([lanes[0], lanes[1], lanes[2], lanes[3]]),
+            f64x4::from([lanes[4], lanes[5], lanes[6], lanes[7]]),
+        ];
+    }
+    out
+}
+
+/// Row `i` of `a` dotted with each column of `bt` ([`columns`]), summed over `k` in order from zero.
+#[inline(always)]
+fn dots<const RB: usize, const D: usize>(a: &Block, i: usize, bt: &[[f64x4; 2]; D]) -> [f64; 8] {
+    let (mut lo, mut hi) = (f64x4::ZERO, f64x4::ZERO);
+    for (k, col) in bt.iter().enumerate() {
+        let x = f64x4::splat(a[i * S + k]);
+        lo += x * col[0];
+        if RB > 4 {
+            hi += x * col[1];
+        }
+    }
+    let (lo, hi) = (lo.to_array(), hi.to_array());
+    [lo[0], lo[1], lo[2], lo[3], hi[0], hi[1], hi[2], hi[3]]
 }
 
 macro_rules! dispatch_abt {
@@ -162,13 +211,23 @@ pub(crate) fn sub_abt(t: &mut Block, a: &Block, ra: usize, b: &Block, rb: usize,
 /// `sub_abt_n` sums it.
 #[inline(always)]
 fn sub_abt_lower_n<const R: usize, const D: usize>(t: &mut Block, a: &Block, b: &Block, sign: f64) {
-    for i in 0..R {
-        for j in 0..=i {
-            let mut s = 0.0;
-            for k in 0..D {
-                s += a[i * S + k] * b[j * S + k];
+    if R < 3 {
+        for i in 0..R {
+            for j in 0..=i {
+                let mut s = 0.0;
+                for k in 0..D {
+                    s += a[i * S + k] * b[j * S + k];
+                }
+                t[i * S + j] -= sign * s;
             }
-            t[i * S + j] -= sign * s;
+        }
+        return;
+    }
+    let bt = columns::<R, D>(b);
+    for i in 0..R {
+        let row = dots::<R, D>(a, i, &bt);
+        for j in 0..=i {
+            t[i * S + j] -= sign * row[j];
         }
     }
 }
@@ -200,15 +259,25 @@ pub(crate) fn sub_abt_lower(t: &mut Block, a: &Block, b: &Block, r: usize, d: us
     }
 }
 
-/// `out = a bᵀ` with sizes fixed at compile time, each entry summed as `sub_abt_n` sums it.
+/// `out = a bᵀ` with sizes fixed at compile time, each entry summed as `sub_abt_n` sums it (side by side likewise).
 fn abt_n<const RA: usize, const RB: usize, const D: usize>(out: &mut Block, a: &Block, b: &Block, sign: f64) {
-    for i in 0..RA {
-        for j in 0..RB {
-            let mut s = 0.0;
-            for k in 0..D {
-                s += a[i * S + k] * b[j * S + k];
+    if RB < 3 {
+        for i in 0..RA {
+            for j in 0..RB {
+                let mut s = 0.0;
+                for k in 0..D {
+                    s += a[i * S + k] * b[j * S + k];
+                }
+                out[i * S + j] = sign * s;
             }
-            out[i * S + j] = sign * s;
+        }
+        return;
+    }
+    let bt = columns::<RB, D>(b);
+    for i in 0..RA {
+        let row = dots::<RB, D>(a, i, &bt);
+        for j in 0..RB {
+            out[i * S + j] = sign * row[j];
         }
     }
 }
@@ -275,15 +344,33 @@ fn sub_ax_n<const R: usize, const C: usize>(y: &mut [f64], a: &Block, x: &[f64])
     }
 }
 
-/// `y −= aᵀ x` with sizes fixed at compile time.
+/// `y −= aᵀ x` with sizes fixed at compile time: each `y[k]` less its column's sum over `i` in order from zero; for three
+/// or more columns the sums run side by side, a row of `a` at a time in two `f64x4` registers, every lane the
+/// scalar sum to the bit (as [`sub_abt_n`]).
 #[inline(always)]
 fn sub_atx_n<const R: usize, const C: usize>(y: &mut [f64], a: &Block, x: &[f64]) {
-    for k in 0..C {
-        let mut s = 0.0;
-        for i in 0..R {
-            s += a[i * S + k] * x[i];
+    if C < 3 {
+        for k in 0..C {
+            let mut s = 0.0;
+            for i in 0..R {
+                s += a[i * S + k] * x[i];
+            }
+            y[k] -= s;
         }
-        y[k] -= s;
+        return;
+    }
+    let (mut lo, mut hi) = (f64x4::ZERO, f64x4::ZERO);
+    for (i, &xv) in x.iter().enumerate().take(R) {
+        let (r, xi) = (i * S, f64x4::splat(xv));
+        lo += f64x4::from([a[r], a[r + 1], a[r + 2], a[r + 3]]) * xi;
+        if C > 4 {
+            hi += f64x4::from([a[r + 4], a[r + 5], 0.0, 0.0]) * xi;
+        }
+    }
+    let (lo, hi) = (lo.to_array(), hi.to_array());
+    let sums = [lo[0], lo[1], lo[2], lo[3], hi[0], hi[1]];
+    for k in 0..C {
+        y[k] -= sums[k];
     }
 }
 
@@ -323,5 +410,76 @@ fn sub_atx_gen(y: &mut [f64], a: &Block, r: usize, c: usize, x: &[f64]) {
             s += a[i * S + k] * x[i];
         }
         y[k] -= s;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Block, S, abt, sub_abt, sub_abt_lower, sub_atx};
+
+    /// The scalar sum every kernel must match bit for bit: `Σ_k a[i][k] b[j][k]` from zero, `k` in order.
+    fn dot(a: &Block, i: usize, b: &Block, j: usize, d: usize) -> f64 {
+        let mut s = 0.0;
+        for k in 0..d {
+            s += a[i * S + k] * b[j * S + k];
+        }
+        s
+    }
+
+    /// The kernels that sum side by side (§83) give the scalar loops' results to the bit, for every block size the
+    /// pattern uses, on 200 random blocks: the factor, and so every scene's result, is unchanged.
+    #[test]
+    fn side_by_side_kernels_match_the_scalar_sums_bit_for_bit() {
+        let mut seed = 1_u64;
+        let mut rnd = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (f64::from(u32::try_from(seed >> 32).unwrap()) / 4_294_967_296.0 - 0.5) * 3.0
+        };
+        let bits = |b: &Block| b.map(f64::to_bits);
+        for _ in 0..200 {
+            let (a, b, t0): (Block, Block, Block) =
+                (core::array::from_fn(|_| rnd()), core::array::from_fn(|_| rnd()), core::array::from_fn(|_| rnd()));
+            let x: [f64; 6] = core::array::from_fn(|_| rnd());
+            for ra in [1, 3, 6] {
+                for rb in [1, 3, 6] {
+                    for d in [1, 3, 6] {
+                        let (mut want, mut got) = (t0, t0);
+                        let (mut into, mut got_into) = (t0, t0);
+                        for i in 0..ra {
+                            for j in 0..rb {
+                                want[i * S + j] -= -dot(&a, i, &b, j, d);
+                                into[i * S + j] = -dot(&a, i, &b, j, d);
+                            }
+                        }
+                        sub_abt(&mut got, &a, ra, &b, rb, d, -1.0);
+                        abt(&mut got_into, &a, ra, &b, rb, d, -1.0);
+                        assert_eq!(bits(&want), bits(&got), "sub_abt {ra} {rb} {d}");
+                        assert_eq!(bits(&into), bits(&got_into), "abt {ra} {rb} {d}");
+                    }
+                }
+                for d in [1, 3, 6] {
+                    let (mut want, mut got) = (t0, t0);
+                    for i in 0..ra {
+                        for j in 0..=i {
+                            want[i * S + j] -= dot(&a, i, &b, j, d);
+                        }
+                    }
+                    sub_abt_lower(&mut got, &a, &b, ra, d, 1.0);
+                    assert_eq!(bits(&want), bits(&got), "sub_abt_lower {ra} {d}");
+                    let (mut want, mut got) = (t0, t0);
+                    for k in 0..d {
+                        let mut s = 0.0;
+                        for i in 0..ra {
+                            s += a[i * S + k] * x[i];
+                        }
+                        want[k] -= s;
+                    }
+                    sub_atx(&mut got[..6], &a, ra, d, &x);
+                    assert_eq!(bits(&want), bits(&got), "sub_atx {ra} {d}");
+                }
+            }
+        }
     }
 }
