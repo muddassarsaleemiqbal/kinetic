@@ -141,6 +141,7 @@ fn reads_match(mut tree: Tree, rows: &[(usize, Sv)]) {
             couplings: &[],
             ropes: &[],
             branches: false,
+            contact_sweeps: 1,
             general_trees: &[0],
             shared_trees: &[],
             trees: Trees::only(&place, vec![(0, &mut tree)]),

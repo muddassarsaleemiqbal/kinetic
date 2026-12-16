@@ -140,6 +140,7 @@ impl World {
         (v - t.point_velocity(link, centre)).length() <= cargo.slide.value()
             && turn <= cargo.spin.value()
             && turn * reach <= cargo.slide.value()
+            && friction_share(points) <= cargo.margin
     }
 
     /// The weld `body` would be merged by onto its support `f`: at the middle of the patch, its x axis the mean
@@ -167,6 +168,22 @@ impl World {
         let frame = Pose::new(centre, DQuat::from_rotation_arc(DVec3::X, n));
         Some(Plan { support: other, body, frame, mu, reach })
     }
+}
+
+/// The share of what a contact's friction can hold (`μ` times its push) that its points' friction carries: their
+/// friction impulses summed as a vector over `μ` times their normal impulses, as the welds' check reads its shear
+/// (`check.rs`). A body whose contact carries more than `margin` of it is not sitting still but about to slide: a box
+/// on a bed pushed ever harder, its weld cut at 80 % and the box still on its bed in full detail, merged again as it
+/// began to slip at 5 mm/s and was cut again a few steps later.
+fn friction_share(points: &[ContactPoint]) -> f64 {
+    let (mut shear, mut hold) = (DVec3::ZERO, 0.0);
+    for p in points {
+        let [t1, t2] = kn_contact::tangents(p.normal);
+        let [l1, l2] = p.lambda_t;
+        shear += t1 * l1 + t2 * l2;
+        hold += p.friction * p.lambda_n;
+    }
+    if hold > 0.0 { shear.length() / hold } else { 0.0 }
 }
 
 /// The distance from the origin (the points' mean, inside their hull) to the nearest edge of the convex hull of

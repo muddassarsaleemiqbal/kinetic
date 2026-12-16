@@ -154,14 +154,14 @@ impl Ends {
 /// A constraint has settled when a sweep changes no velocity along any of its rows by more than this, m/s (rad/s for
 /// a twist): an update is the row's velocity error before it, projected onto what the row may push, so this is the
 /// velocity residual of the constraint's own projected Gauss-Seidel (Erleben, "Velocity-based shock propagation for
-/// multibody dynamics animation", *ACM TOG* 26(2), 2007, on PGS residuals). A tenth of a millimetre a second: a quarter
-/// of the creep the slope test allows a resting box (1 mm in 2.5 s, `kn-physics` `a_box_on_a_gentle_incline_holds_still`)
-/// and under a hundredth of the speed gravity gives a part in one 240 Hz step (41 mm/s), which each pass's first sweep
-/// takes out. Ten microns a second held every test too, and cost scene H's pile 0.16 ms a step more in sweeps
-/// (decisions §31). A test on the impulses' change against their size, as it was, stopped a narrow wheel's two tread
-/// points 8 % apart at first contact, though they changed under a thousandth a sweep, and the wheel leaned and steered
-/// off (#82; the round 14 review, finding 5).
-const SETTLED: f64 = 1e-4;
+/// multibody dynamics animation", *ACM TOG* 26(2), 2007, on PGS residuals). A nanometre a second, in both passes: a
+/// sliding point's friction leans off its slip by about what the sweeps leave of its velocity over the slip speed,
+/// and a face's points' leans cancel only as they settle. At a tenth of a millimetre a second (decisions §31), with one
+/// sweep in the biased pass, a welded pair of cubes sliding at 3 m/s turned and its weld read a sideways 4e-6 N, four
+/// times what it read at 12 m/s (#90). A test on the impulses' change against their size, as it once was, stopped a
+/// narrow wheel's two tread points 8 % apart at first contact, though they changed under a thousandth a sweep, and the
+/// wheel leaned and steered off (#82; the round 14 review, finding 5).
+const SETTLED: f64 = 1e-9;
 
 /// The linear impulse a bundle's impulses moved from `was` to `now` amount to, along the frame's axes: their
 /// change summed over the points.
@@ -205,13 +205,13 @@ impl Bundle {
     /// and a sticking point stays put, where friction on `J v` alone let a box on a slope creep `½ g h² sin θ` a
     /// substep. The relaxing pass reads the separation the bodies reached.
     /// Returns how many of its constraints had not settled by the last sweep (see [`SETTLED`]).
-    /// The relaxing pass gives a constraint at most `sweeps` (`Settings::contact_sweeps`).
+    /// Either pass gives a constraint at most `sweeps` (`Settings::contact_sweeps`).
     pub(crate) fn solve(&mut self, state: &[BodyState], (h, sweeps): (f64, usize), bias: bool, soft: Soft) -> u64 {
         // Compiled for four points and for the full room: a constraint of four or fewer (a box on a face, most of a
         // pile's) does the work of four.
         match (bias, self.used() <= 4) {
-            (true, true) => self.pass::<true, 4>(state, h, 1, soft),
-            (true, false) => self.pass::<true, MAX_POINTS>(state, h, 1, soft),
+            (true, true) => self.pass::<true, 4>(state, h, sweeps, soft),
+            (true, false) => self.pass::<true, MAX_POINTS>(state, h, sweeps, soft),
             (false, true) => self.pass::<false, 4>(state, h, sweeps, soft),
             (false, false) => self.pass::<false, MAX_POINTS>(state, h, sweeps, soft),
         }
@@ -366,9 +366,7 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
             if ssn_solved.any() {
                 stopped = stopped.or(ssn_solved);
                 if !stopped.not().and(present).any() {
-                    if kn_body::profile::ENABLED {
-                        kn_body::profile::count("packed: relaxing sweeps", 1);
-                    }
+                    count_sweep(false);
                     break;
                 }
                 (prev_stopped, before, kept) = (stopped, *e, snapshot_lambda(points, used));
@@ -390,15 +388,11 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
             )
         };
         if !stopped.not().and(present).any() {
-            if kn_body::profile::ENABLED {
-                kn_body::profile::count("packed: relaxing sweeps", 1);
-            }
+            count_sweep(false);
             break;
         }
         if !BIAS && !stopped.not().and(skip_split.not()).and(present).any() {
-            if kn_body::profile::ENABLED {
-                kn_body::profile::count("packed: relaxing sweeps", 1);
-            }
+            count_sweep(false);
             next = c_act;
             restore_lanes(e, points, prev_stopped, &before, &kept, used);
             continue;
@@ -416,15 +410,14 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
                 (h, soft, is),
             );
         }
-        if kn_body::profile::ENABLED {
-            kn_body::profile::count(if BIAS { "packed: biased sweeps" } else { "packed: relaxing sweeps" }, 1);
-        }
-        if BIAS {
-            break;
-        }
-        let (rows_off, now) = settled(e, (points, normals), (has, separations), used, (h, soft));
-        next = now;
-        let residual = e.moved(&before, points, has, used).max(rows_off);
+        count_sweep(BIAS);
+        let residual = if BIAS {
+            e.moved(&before, points, has, used)
+        } else {
+            let (rows_off, now) = settled(e, (points, normals), (has, separations), used, (h, soft));
+            next = now;
+            e.moved(&before, points, has, used).max(rows_off)
+        };
         restore_lanes(e, points, prev_stopped, &before, &kept, used);
         stopped = stopped.or(residual.gt(Wide::splat(SETTLED)).not().and(partial.not()));
         if !stopped.not().and(present).any() {
@@ -432,6 +425,14 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
         }
     }
     (if BIAS { Mask::default() } else { stopped.not().and(present) }, swept)
+}
+
+/// Counts a sweep of either pass, when profiling.
+#[inline(always)]
+fn count_sweep(bias: bool) {
+    if kn_body::profile::ENABLED {
+        kn_body::profile::count(if bias { "packed: biased sweeps" } else { "packed: relaxing sweeps" }, 1);
+    }
 }
 
 #[inline(always)]

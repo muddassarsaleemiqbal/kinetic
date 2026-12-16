@@ -20,8 +20,9 @@ pub struct Settings {
     /// steps' motion, and found again sooner if any body leaves the bounds that margin gave it (`kn-physics`,
     /// `world/step.rs`). Packing the lone bodies' constraints and the sleep update follow the same cadence.
     pub detect_steps: usize,
-    /// The most sweeps the packed solver's relaxing pass gives one contact constraint before it counts it unsettled
-    /// (`World::unsettled`; `lone/solve.rs`). At least one.
+    /// The most sweeps either solver's pass gives one contact's rows (and the general solver a part's rows), the packed
+    /// solver's relaxing pass counting a constraint unsettled past it (`World::unsettled`; `lone/solve.rs`, `solve.rs`).
+    /// At least one.
     pub contact_sweeps: usize,
 }
 

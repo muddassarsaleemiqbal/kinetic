@@ -7016,3 +7016,41 @@ the Woodbury update where a break cuts few welds.
 three bodies (the first wagon, the eleventh and its rear piece); each is checked within `SIXTY_HERTZ`'s four steps.
 It failed before (no check for 480 steps). Scene I's 1,500-step hash is unchanged (`a6f0a9256aa0963e`; the checks
 break nothing yet), no faults.
+
+## 100. Contacts are swept until they settle, in both solvers: a sliding pair no longer leans (#90) (2026-12-16)
+
+**What changed** (`kn-constraint`). The general solver sweeps its contact rows over again, each pass, until no row's
+velocity changes by more than `SETTLED` (1e-9 m/s, `solve/contact.rs`), at most `Settings::contact_sweeps` (32)
+times, then solves the joint blocks once as before. The packed solver's biased pass now also sweeps to its residual
+(it gave one sweep), and its `SETTLED` is 1e-9, not 1e-4. The contact row's update moved, unchanged, into
+`solve/contact.rs` so `solve.rs` stays small. In `kn-physics`, a body merges into its cargo only while its contacts'
+friction is within the weld check's margin of its limit (`cargo/scan.rs`, `friction_share`).
+
+**Why.** One sweep a pass (the soft step's count, Catto, "Solver2D", 2024) solves a face's four points one after
+another and stops short: each point's friction leans off the slip by what the sweep leaves of its velocity, and the
+leans cancel only once the points settle (projected Gauss-Seidel's residual, Erleben, *ACM TOG* 26(2), 2007). Two
+welded 0.1 m cubes sliding at 3 m/s with friction 0.2 read a sideways weld load of 4e-6 N packed and 4e-3 N general,
+a quarter of that at 12 m/s, and the general pair turned at 2e-2 rad/s and kept 2 mm/s at rest that its pose never
+showed. Now 1e-11 N packed and 1e-10 N general. Tolerances of 1e-6 and 1e-7 fail the test; settling each contact
+alone before the next (a block step) left a cart's wheels short of its weight through the tree they share (0.9939 of
+it), so the whole set of contact rows is swept again. Re-solving the joint blocks every sweep as well cost 22 s on
+one test (`the_split_parts…`), against about 1 s now.
+
+The converged solver slips a box exactly at its friction limit, so the merged-cargo test caught a box being
+re-merged as it began to slip and cut again a step later; the merge check now waits until its friction is back
+within the margin, and merged and full detail slip at the same step.
+
+**Test.** `a_sliding_welds_load_does_not_depend_on_its_speed`, ignored since #90 was filed, passes. Every other test
+passes; the cart's wheels now hold exactly its weight with 2e-11 m/s left, where before they held it by a steady
+1.66 mm/s roll.
+
+**Effect on the scenes** (4-core cloud machine, 240 frames, scale 1). No faults, and 1 and 4 threads agree in every
+scene. Hashes are unchanged in A, A-monster, B-fleet, B-pickups, C, D, E, F and I; G (`af25233035a96ec6`) and H
+(`2e6efb95e06a2300`) change, as their contacts settle further. Frame times: G 74.8 to 224.7 ms, its unsettled
+contacts 748 to 38,938 (tumbling pieces reach the 32-sweep cap); B-pickups 16.6 to 18.5, B-fleet 11.3 to 12.6,
+A-machine 3.0 to 3.5; H 4.3 to 4.1. Tests: `kn-physics` 5.6 to 16.5 s, `kn-stress` 101 to 121 s (its long pole,
+`exact_latency_keeps_the_grids…`, 96 to 111 s).
+
+**For the speed phase** (owner, 2026-12-16: speed last). G's threefold cost is the big one. Levers to try, one at a
+time against #90's test: a stop relative to each point's slip speed instead of an absolute 1e-9; sweeping only the
+contacts still moving after the first sweeps; and a lower cap for the biased pass.

@@ -24,6 +24,8 @@ pub(crate) struct Part<'p> {
     pub(crate) ropes: &'p [kn_rope::Rope<usize>],
     /// Whether a tree's light branches have joint blocks of their own (`block/branch.rs`).
     pub(crate) branches: bool,
+    /// The most sweeps a contact's rows take in a pass (`Settings::contact_sweeps`).
+    pub(crate) contact_sweeps: usize,
     /// The awake trees the general solver integrates, sorted.
     pub(crate) general_trees: &'p [usize],
     /// The trees of the packed bodies the general solver's rows also touch (`lone.rs`).

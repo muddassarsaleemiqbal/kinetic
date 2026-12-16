@@ -3,7 +3,7 @@
 //! adds no energy.
 
 use kn_body::profile::phase;
-use kn_math::det::{clamp, max};
+use kn_math::det::max;
 
 use super::block::Block;
 use super::rows::{CONTACT_DAMPING, CONTACT_HERTZ, Kind, NO_FAST, Owner, Row, Side, row_trees, sources};
@@ -15,9 +15,10 @@ use kn_body::Sv;
 
 mod chain;
 mod cluster;
+mod contact;
 mod disk;
 pub(crate) use chain::Chain;
-use cluster::Cluster;
+use contact::{SETTLED, Sweep};
 pub(crate) use disk::disk_block;
 
 /// The largest speed at which overlap is pushed out, in m/s.
@@ -281,9 +282,12 @@ impl Part<'_> {
         }
     }
 
-    /// One sweep over the rows, with position correction (`bias`) or without (relaxing): the contacts by
-    /// projected Gauss-Seidel, then the joint rows exactly, block by block, so a gear train ends each sweep in
-    /// mesh.
+    /// The rows' pass, with position correction (`bias`) or without (relaxing): sweeps until the contacts' velocities
+    /// settle (`SETTLED`, at most `Settings::contact_sweeps`). One sweep a pass, as the soft step has it (Catto,
+    /// "Solver2D", 2024), left a contact's points solved one after another short of their answer and leaning: a welded
+    /// pair of cubes sliding at 3 m/s read 1e-2 rad/s of yaw and a sideways weld load four times what it read at
+    /// 12 m/s, and at rest 2 mm/s of velocity its pose never showed (#90).
+    /// The joint rows are then solved once, exactly, block by block, so a gear train ends each pass in mesh.
     pub(crate) fn sweep(&mut self, rows: &mut [Row], blocks: &[Block], bias: bool) {
         let h = self.substep();
         let contact_hertz = kn_math::det::min(CONTACT_HERTZ, 0.25 / h);
@@ -307,109 +311,20 @@ impl Part<'_> {
         // the same, to rounding: a push and a read along the path to the root each row cost the solve nine tenths of
         // a 100,000-part vehicle's physics (decisions §26); the clusters and the chain took the train's physics from
         // 3.26 to 1.22 ms a step (spike `train`, decisions §34).
-        let mut cl: Option<Cluster> = None;
-        // A point's second friction row's impulse, decided with its first (`Part::disk`).
-        let mut second: Option<f64> = None;
-        for i in first_contact..rows.len() {
-            let Some(row) = rows.get(i).copied() else { continue };
-            let paired = second.take();
-            if row.mass == 0.0 && paired.is_none() {
-                continue;
+        let mut st = Sweep { h, contact, bias, cl: None, second: None, touched };
+        // The contact rows are swept over again until no velocity changes by more than `SETTLED` (at most
+        // `contact_sweeps` times), a Gauss-Seidel solve run to its residual rather than a fixed count: one sweep left a
+        // sliding pair leaning and a wheel's load short through the tree it shares with its neighbours (#90).
+        for _ in 0..self.contact_sweeps.max(1) {
+            let mut most = 0.0_f64;
+            for k in first_contact..rows.len() {
+                most = max(most, self.contact_row(rows, k, &mut st));
             }
-            let slow = matches!(row.fast, [None, _]);
-            let single = if slow { self.single_link(&row) } else { None };
-            let mut slot = self.join_cluster(&mut cl, single, slow);
-            // The row's link's velocity, local to its cluster.
-            let local: Option<Sv> = slot.and_then(|k| cl.as_ref().map(|c| self.cluster_velocity(c, k)));
-            let read = |part: &mut Self, row: &Row| match (single, local) {
-                (Some((_, _, j)), Some(v)) => j.dot(v),
-                _ => part.row_velocity(row),
-            };
-            let idle = row.lambda == 0.0 && row.mass.is_nan();
-            let new = match row.kind {
-                Kind::Normal { .. } => {
-                    let v = read(self, &row);
-                    // The biased pass reads where the row was built, with its drift; the relaxing one reads the
-                    // positions already moved.
-                    let s = if bias { row.c } else { self.separation(&row.kind).0 };
-                    let (b, soft) = speculative(s, h, bias, contact);
-                    // A row with no impulse that its velocity does not close stays at none, whatever its mass.
-                    if idle && v + b >= 0.0 {
-                        continue;
-                    }
-                    let mass = self.mass_of(rows, i);
-                    let d = -mass * soft.mass_scale * (v + b) - soft.impulse_scale * row.lambda;
-                    max(row.lambda + d, 0.0)
-                }
-                Kind::Friction { normal, mu, .. } => {
-                    let limit = rows.get(normal).map_or(0.0, |n| n.lambda) * mu;
-                    // Friction with no impulse under a contact that does not push stays at none.
-                    if idle && limit == 0.0 {
-                        continue;
-                    }
-                    // Sticking, the biased pass also takes the anchors back to where they were: a row on a tree
-                    // integrated to its free motion's end is built there, so its `c` is how far the anchors have
-                    // moved apart along it since they were found, the free motion's drift beyond `h J v` included
-                    // (`drift.rs`), and `c + h J v = 0` holds them, as the packed solver's friction cancels its drift
-                    // (`lone/solve.rs`). Read from the velocity alone, with contacts no longer held through the free
-                    // motion (`held.rs`), a welded box on a 20° slope crept by its drift, 3.4 mm in 10 s. A row on
-                    // the other trees is put back by the projection (`project.rs`).
-                    // A round side's `c` is its slip over the free motion, integrated (`rows.rs`, `round_slip`): its
-                    // anchors, its centre of curvature plus its radius, travel with a rolling hub, and its material
-                    // point turns away from the contact, so neither is where the slip has carried it, and either
-                    // braked a rolling wheel at its friction limit (the round 11b review, finding 1).
-                    let anchored = bias && row_trees(&row).into_iter().flatten().any(|t| self.holds(t));
-                    let bias_of = |r: &Row| if anchored { r.c / h } else { 0.0 };
-                    if let Some(new) = paired {
-                        new
-                    } else {
-                        let v = read(self, &row) + bias_of(&row);
-                        let mass = self.mass_of(rows, i);
-                        // The point's other friction row, if it follows: both together, onto the disk.
-                        let next = rows.get(i + 1).copied().filter(|n| {
-                            matches!(n.kind, Kind::Friction { normal: m, .. } if m == normal) && n.mass != 0.0
-                        });
-                        match next {
-                            Some(n) => {
-                                let v2 = match (self.single_link(&n), single, local) {
-                                    (Some((tn, ln, j)), Some((t, l, _)), Some(v)) if (tn, ln) == (t, l) => j.dot(v),
-                                    _ if local.is_some() => {
-                                        // The point's rows on two links (not met): read the general way.
-                                        self.end_cluster(&mut cl);
-                                        self.chain_commit();
-                                        slot = None;
-                                        self.row_velocity(&n)
-                                    }
-                                    _ => self.row_velocity(&n),
-                                } + bias_of(&n);
-                                let m2 = self.mass_of(rows, i + 1);
-                                let inverse = |m: f64| if m > 0.0 { 1.0 / m } else { 0.0 };
-                                let (k11, k22) = (inverse(mass), inverse(m2));
-                                let k12 = if k11 > 0.0 && k22 > 0.0 { self.cross_response(&row, &n) } else { 0.0 };
-                                let (a, b) = disk::disk_block([row.lambda, n.lambda], [v, v2], [k11, k12, k22], limit);
-                                second = Some(b);
-                                a
-                            }
-                            None => clamp(row.lambda - mass * v, -limit, limit),
-                        }
-                    }
-                }
-                Kind::Limit | Kind::Bounded { .. } | Kind::Equality | Kind::Rope { .. } => continue,
-            };
-            let delta = new - row.lambda;
-            match (slot, cl.as_mut(), single) {
-                (Some(k), Some(c), Some((_, _, j))) => {
-                    if delta != 0.0 {
-                        self.cluster_apply(c, k, j * delta);
-                        self.touch(&row, &mut touched);
-                    }
-                }
-                _ => self.push(&row, delta, &mut touched),
-            }
-            if let Some(r) = rows.get_mut(i) {
-                r.lambda = new;
+            if most <= SETTLED {
+                break;
             }
         }
+        let Sweep { mut cl, mut touched, .. } = st;
         self.end_cluster(&mut cl);
         self.chain_commit();
         phase("sweep.blocks", || self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_mut_slice())));
