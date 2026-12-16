@@ -6625,3 +6625,28 @@ unchanged.
 results change: A e554bfe474aba453 (was 69b9ba664d3e6a49), A-monster 29d234b3a5cc980f (fa11d6be3d24c2ae), B-fleet
 6b3bf0db37baa7ba (8be3610cb427f1f7), F fae1122ef3f4f95d (b338661cb96d174b). B-pickups, C, D, E, G, H and I are
 unchanged (§84).
+
+## 86. Issue #97 reproduced in the core; three fixes tried, none kept (2026-12-16)
+
+**The rig.** A parallelogram four-bar of 30 mm steel bars (crank 0.5 m, coupler 1 m), its crank driven at 2 rad/s by a
+drive of 10⁶ N·m·s/rad, and a rope from a fixed anchor 3.5 m away to the coupler's centre (default settings, τ 1 ms).
+The loop's closing hinge is projected every substep. Tension `T` is compared with `k u` at the positions reached.
+
+**Measured.** With `E A` 2·10⁴ N (10 kN in the rope) `T = k u` within 0.2 N. With 10⁶ N (350 kN) `T` reads 0.15 % low
+while moving. With 2·10⁷ N the drive stalls at 0.52 rad/s and `T` is 3.66 MN against `k u` 3.73 MN, 1.93 % low and
+steady. Without the loop's closing hinge (an open chain) it is 0.2 %. So the defect is real in the core but small: it
+needs a rope much stiffer than the light links it pulls.
+
+**Tried, reverted.**
+1. The soil spike's rule, the relaxing pass's impulse set to `h (k u₁ + c (u₁ − u₀)/h)` at the positions reached, with
+   rope blocks solved again while relaxing: 0.39 % low, but five rope tests failed. An explicit spring is unstable once
+   `ω h > 2` (Hairer and Wanner, *Solving ODEs II*, 1996, IV.2): 50 kg on 4 m of 73 MN rope at one 240 Hz substep has
+   `ω h ≈ 2.5`, and the load flew up.
+2. The relaxing pass's implicit equation kept, with the projection's move added to its position (`C` now less
+   `c + h J v`): 0.39 % low (0.70 % if only the spring reads it); the hanging tests pass, but both rope-over-a-bar tests
+   fail (slips at 3.06 against 3.66 m/s²; fell 0.373 against 0.458 m): the move counts rope carried round a rim as
+   stretch.
+3. As 2, with the rims advanced on a copy of the rope first: the slipping tests fail worse.
+
+**Next.** The projection's own move along each span, read in `Scene::project` before and after it moves the bodies,
+would exclude rope carried round a rim. It needs a place on the row or the span to keep it. #97 stays open with this.
