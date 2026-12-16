@@ -56,10 +56,11 @@ impl SectionalValve {
         Self { terminals, area, centre, fluid, spool: 0.0, command: 0.0, flows: [0.0; 5] }
     }
 
-    /// The open-centre passage's area that passes `flow` centred at a drop of `drop`, by the orifice law.
+    /// The open-centre passage's area that passes `flow` centred at a drop of `drop`, by the orifice law, which reads
+    /// the drop's size alone (`Q = Cd A √(2 |Δp| / ρ)`; Merritt, *Hydraulic Control Systems*, 1967, section 3.2).
     #[must_use]
     pub fn centre_for(flow: CubicMetersPerSecond, drop: kn_units::Pascals, fluid: Fluid) -> SquareMeters {
-        let speed = libm::sqrt(2.0 * drop.value() / fluid.density.value());
+        let speed = libm::sqrt(2.0 * libm::fabs(drop.value()) / fluid.density.value());
         SquareMeters::new(flow.value() / (super::orifice::CD * kn_math::det::max(speed, f64::MIN_POSITIVE)))
     }
 

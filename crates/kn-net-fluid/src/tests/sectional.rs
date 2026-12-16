@@ -76,3 +76,15 @@ fn an_open_centre_passage_sized_for_its_flow_passes_it_at_its_drop() {
     let f = flows(&valve, [1e5, 0.0, 1e5, 0.0, 0.0, 0.0]);
     assert!(close(f[0], flow.value() * 1.001, 1.5e-2), "C→N {} at 1 bar", f[0]);
 }
+
+/// The round 9 review's nit 14 (#75): the passage was sized from `√(2Δp/ρ)` unchecked, so a drop given as negative
+/// (the pressure read the other way round) gave a NaN area. The orifice law depends on the drop's size alone, so it
+/// sizes the same passage either way.
+#[test]
+fn an_open_centre_passage_sized_for_a_drop_read_either_way_is_the_same() {
+    use kn_units::{CubicMetersPerSecond, Pascals};
+    let flow = CubicMetersPerSecond::from_liters_per_minute(150.0);
+    let ahead = SectionalValve::centre_for(flow, Pascals::from_bar(1.0), HYDRAULIC_OIL).value();
+    let back = SectionalValve::centre_for(flow, Pascals::from_bar(-1.0), HYDRAULIC_OIL).value();
+    assert!(back.is_finite() && back.to_bits() == ahead.to_bits(), "{back} m² against {ahead} m²");
+}
