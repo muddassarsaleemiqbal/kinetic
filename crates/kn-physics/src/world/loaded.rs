@@ -1,0 +1,116 @@
+//! Finer substeps and stiffer contacts for a body pressed far above its own weight (#67, decisions §125).
+//!
+//! A soft contact's stiffness is its row's effective mass times a fixed natural frequency squared (Catto,
+//! "Solver2D", 2024), so a body held against the ground by a force `R` times its weight sags `R` times as deep as it
+//! does under its weight alone: a 12 kg member pressed by 5 kN sank 1.8 mm. Raising the frequency alone lets the
+//! substep's `h ω` grow past what the soft step holds steady (decisions §101: every contact at 240 Hz in a 1/240 s
+//! substep failed seven tests). Here a step is split `k` ways for such a body and its contacts' frequency raised
+//! `k` times with it: `h ω` a substep is what it always is, as stable, and the sag falls `k²` times.
+
+use super::World;
+use kn_body::Place;
+
+/// Standard gravity, m/s²: a load is counted in weights of the body it presses, whatever the world's gravity.
+const G0: f64 = 9.806_65;
+/// A body may carry this many of its own weights at its contacts before its step is split: a stack of two equal
+/// bodies carries two at the bottom one, and a little more while something light rests on it.
+const LOAD_OK: f64 = 2.5;
+/// How long a contact's load is to be held before it splits the step, s: one and a half periods of a contact at
+/// its base frequency (`kn-constraint`, `CONTACT_HERTZ`, 30 Hz). A strike's force lasts about half a period; made
+/// stiffer while it pressed a body deep, a contact threw it out with the energy its new spring held there (a woken
+/// pile held three times the energy of the block that struck it).
+const HOLD: f64 = 0.05;
+
+/// A body's load as its contacts have held it (`World::pressed`).
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Pressed {
+    /// Steps its contacts have held a load that splits the step, in a row.
+    steps: u32,
+    /// The split its contacts' load has earned: the least they held over the window, raised one at most each
+    /// window (each raise stiffens a contact that may already be pressed deep).
+    split: u32,
+}
+
+impl World {
+    /// Each tree's split for its contacts' loads (1 where none needs one), and the largest, at most `most`.
+    ///
+    /// Only a lone free body (a single body or a composite on no joint) is split: a link's contact rows carry its
+    /// tree's articulated mass, which its own mass does not tell. Its load is the largest force any of its contact
+    /// pairs held last step, in its own weights, `R`, and its split `k` the least whole number with
+    /// `R / k² ≤ LOAD_OK`, so its contacts sag no more than under `LOAD_OK` of its weights unsplit. A contact's load
+    /// counts once held for [`HOLD`] (a strike is not a load), and then raises the split one at a time; a force
+    /// applied to the body this step counts at once (it presses no deeper before the split than after). Read from
+    /// the kept impulses, before they are rescaled to this step's substep.
+    pub(super) fn load_splits(&mut self, most: usize) -> (Vec<usize>, usize) {
+        let h = self.impulse_step;
+        let mut held = vec![0_usize; self.trees.len()];
+        for pair in self.contacts.pairs() {
+            let force = self.contacts.points_of(pair).iter().map(|p| p.lambda_n.max(0.0)).sum::<f64>();
+            let force = if h > 0.0 { force / h } else { 0.0 };
+            for body in [pair.a, pair.b] {
+                let Some((tree, mass)) = self.lone_mass(body) else { continue };
+                if let Some(s) = held.get_mut(tree) {
+                    *s = (*s).max(split_for(force / (mass * G0), most));
+                }
+            }
+        }
+        let mut window = 1_u32;
+        while f64::from(window) * self.settings.step.value() < HOLD {
+            window += 1;
+        }
+        let mut splits = vec![1; self.trees.len()];
+        for (tree, (&k, s)) in held.iter().zip(splits.iter_mut()).enumerate() {
+            let Some(t) = self.trees.get(tree).filter(|_| k > 0) else { continue };
+            let Some(root) = t.links.first() else { continue };
+            if self.pressed.len() <= root.body {
+                self.pressed.resize(root.body + 1, Pressed::default());
+            }
+            let Some(p) = self.pressed.get_mut(root.body) else { continue };
+            *p = p.after(u32::try_from(k).unwrap_or(u32::MAX), window);
+            let applied = split_for(root.force.length() / (root.mass * G0), most);
+            *s = usize::try_from(p.split).unwrap_or(1).max(applied).clamp(1, most);
+        }
+        let top = splits.iter().copied().fold(1, usize::max);
+        (splits, top)
+    }
+
+    /// A lone free body's tree and mass, if `body` is one and awake.
+    fn lone_mass(&self, body: usize) -> Option<(usize, f64)> {
+        let Place::Link { tree, .. } = self.bodies.get(body)?.place else { return None };
+        let t = self.trees.get(tree).filter(|t| !t.asleep)?;
+        let [link] = t.links.as_slice() else { return None };
+        (link.parent == kn_articulation::Parent::Free && link.mass > 0.0).then_some((tree, link.mass))
+    }
+}
+
+impl Pressed {
+    /// The body's load after a step whose contacts held a load that splits it `k` ways, over a window of `window`
+    /// steps.
+    fn after(self, k: u32, window: u32) -> Self {
+        if k <= 1 {
+            return Self::default();
+        }
+        let steps = self.steps.saturating_add(1);
+        let split = if steps < window {
+            1
+        } else if self.split <= 1 {
+            k.min(2)
+        } else if k < self.split {
+            k
+        } else if steps.is_multiple_of(window) {
+            (self.split + 1).min(k)
+        } else {
+            self.split
+        };
+        Self { steps, split }
+    }
+}
+
+/// The least `k`, from 1 to `most`, with `ratio / k² ≤ LOAD_OK`.
+fn split_for(ratio: f64, most: usize) -> usize {
+    let mut k = 1;
+    while k < most && ratio > LOAD_OK * f64::from(u32::try_from(k * k).unwrap_or(u32::MAX)) {
+        k += 1;
+    }
+    k
+}

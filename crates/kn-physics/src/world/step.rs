@@ -181,8 +181,13 @@ impl World {
             phase("loops.clear", || self.scene().clear_rigid_loops());
             self.raise_loop_design();
         });
-        let (substeps, refind) = self.substeps_needed();
-        self.substeps_now = substeps;
+        let (turned, refind) = self.substeps_needed();
+        let base = self.settings.substeps.max(1);
+        // A body pressed far above its weight splits the step too, its contacts stiffer with it (`loaded.rs`).
+        let (loads, k) = self.load_splits(MAX_SPLIT);
+        let scale = f64::from(u32::try_from(k).unwrap_or(1));
+        self.substeps_now = turned.max(base * k);
+        self.contact_scale = scale;
         if kn_math::profile::ENABLED {
             self.profile_split();
         }
@@ -190,13 +195,12 @@ impl World {
         phase("substeps", || {
             if self.scene().lone_alone() {
                 let n = self.substeps_now;
-                if let Some(set) = self.fast_set() {
-                    // Only the fast bodies and the neighbours they could fling take the finer substeps
+                if let Some(set) = self.fast_set(&loads) {
+                    // Only the fast or pressed bodies and the neighbours they could fling take the finer substeps
                     // (`kn-constraint`, `lone/multirate.rs`); the rest of the world steps once.
-                    let base = self.settings.substeps.max(1);
-                    self.substeps_now = base;
+                    (self.substeps_now, self.contact_scale) = (base, 1.0);
                     self.rescale_impulses(self.settings.substep_length(base).value());
-                    self.scene().lone_multirate(&set, n);
+                    self.scene().lone_multirate(&set, n, scale);
                     return;
                 }
                 self.rescale_impulses(self.settings.substep_length(n).value());
@@ -303,6 +307,7 @@ impl World {
             let mut scene = kn_constraint::Scene {
                 settings: self.settings,
                 substeps_now: self.substeps_now,
+                contact_scale: self.contact_scale,
                 bodies,
                 statics: &self.statics,
                 trees: &mut self.trees,
@@ -390,8 +395,9 @@ impl World {
     }
 
     /// When the step is split, the packed solver's fast bodies and their neighbours, if they can take the finer
-    /// substeps alone ([`kn_constraint::Scene::lone_fast_set`]): the awake trees that would split it themselves.
-    fn fast_set(&mut self) -> Option<kn_constraint::FastSet> {
+    /// substeps alone ([`kn_constraint::Scene::lone_fast_set`]): the awake trees that would split it themselves, by
+    /// their turn or by their contacts' `loads` ([`World::load_splits`]).
+    fn fast_set(&mut self, loads: &[usize]) -> Option<kn_constraint::FastSet> {
         let base = self.settings.substeps.max(1);
         if self.substeps_now <= base {
             return None;
@@ -401,7 +407,11 @@ impl World {
             .trees
             .iter()
             .enumerate()
-            .filter(|(_, t)| !t.asleep && !t.links.is_empty() && self.substeps_for(turning(t, &read)) > base)
+            .filter(|(i, t)| {
+                !t.asleep
+                    && !t.links.is_empty()
+                    && (loads.get(*i).is_some_and(|&k| k > 1) || self.substeps_for(turning(t, &read)) > base)
+            })
             .map(|(i, _)| i)
             .collect();
         self.scene().lone_fast_set(&fast)

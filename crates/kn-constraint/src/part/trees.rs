@@ -12,6 +12,8 @@ pub(super) const NO_PART: u32 = u32::MAX;
 pub(crate) struct Part<'p> {
     /// The substep length, in seconds.
     pub(crate) h: f64,
+    /// What the contacts' natural frequency is scaled by ([`crate::Scene::contact_scale`]).
+    pub(crate) contact_scale: f64,
     /// The bodies.
     pub(crate) bodies: &'p [BodyEntry],
     /// Static bodies' poses, by static index.
@@ -115,5 +117,9 @@ impl View for Part<'_> {
 
     fn substep(&self) -> f64 {
         self.h
+    }
+
+    fn contact_scale(&self) -> f64 {
+        self.contact_scale
     }
 }

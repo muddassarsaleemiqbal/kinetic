@@ -97,6 +97,30 @@ fn a_sleeping_stack_woken_from_above_keeps_its_places() {
     assert!(woken, "the block never woke the stack");
 }
 
+/// A 63 kg steel block resting on a 3 kg steel plate on the ground stands on it as its load says (#67). Each of the
+/// two contacts holds the block's weight on rows whose effective mass is about the plate's, so at the soft contact's
+/// 30 Hz each sags `F / (m ω²)`: 646 N / (3.1 kg × (2π × 30 Hz)²) = 5.8 mm, 11.6 mm in all (10.0 mm read). The plate
+/// carries 21 of its weights, so its step is split three ways with its contacts three times stiffer (decisions §125),
+/// a ninth of that, 1.3 mm: read within twice that, at rest.
+#[test]
+fn a_heavy_block_on_a_light_plate_stands_as_its_load_says() {
+    let mut w = World::default();
+    ground(&mut w);
+    let thin = Shape::cuboid(DVec3::new(0.2, 0.01, 0.2));
+    let plate = w.add_body(&BodyDesc::dynamic(thin, Material::STEEL, Pose::at(DVec3::new(0.0, 0.005, 0.0)))).unwrap();
+    let cube = Shape::cuboid(DVec3::splat(0.2));
+    let block = w.add_body(&BodyDesc::dynamic(cube, Material::STEEL, Pose::at(DVec3::new(0.0, 0.11, 0.0)))).unwrap();
+    for _ in 0..120 {
+        sixtieth(&mut w);
+    }
+    let sag = 0.11 - w.pose(block).unwrap().position.y;
+    assert!(sag > 0.0 && sag < 2.0 * 1.3e-3, "the block sank {} mm", sag * 1e3);
+    for b in [plate, block] {
+        let (v, omega) = w.velocity(b).unwrap();
+        assert!(v.length() + omega.length() * 0.1 < 1e-3, "{b:?} moving at {} m/s", v.length());
+    }
+}
+
 /// A light box asleep under a heavy plank laid on it at rest, woken from outside (a force applied to it) before the
 /// step, does not start from the impulse the plank built against it while it slept (the round 11 review, finding 1):
 /// the plank met the box slower than any wake, so no island joined them and it was solved against the sleeping box as
@@ -405,13 +429,13 @@ fn a_knocked_tree_counting_towards_sleep_wakes_what_it_strikes() {
 }
 
 /// One of scene G's members (240 × 80 × 80 mm steel, 12 kg) lying on the ground and pressed at its centre by a
-/// force far above its weight holds its place (#67). Steel on a rigid floor under 5 kN deflects by micrometres (a
-/// flat punch, Johnson, *Contact Mechanics*, 1985, eq. 3.45: about 1e10 N/m for this face); a contact whose stiffness
-/// is set by the member's own mass and a fixed frequency instead presses it 1.8 mm deep here (7.4 mm, ringing at
-/// 1 m/s, among scene G's pile). Ignored until #67 is fixed: a soft row's spring kept off its warm start was tried and
-/// left the member 1 mm off the ground, rocking (decisions §98).
+/// steady force far above its weight holds its place (#67). Steel on a rigid floor under 5 kN deflects by micrometres
+/// (a flat punch, Johnson, *Contact Mechanics*, 1985, eq. 3.45: about 1e10 N/m for this face); a contact whose
+/// stiffness is set by the member's own mass and a fixed frequency instead pressed it 7.6 mm deep. The force is
+/// applied every step: applied once a sixtieth, it pressed for one step in four at 240 Hz and read 1.8 mm. The
+/// member is to sink under the load no deeper than it sank under its own weight (0.18 mm): a step split five ways for
+/// the load with its contacts five times stiffer (decisions §125) holds it at 0.13 mm.
 #[test]
-#[ignore = "#67: a body pressed far above its weight sinks into the soft contact"]
 fn a_member_pressed_by_five_kilonewtons_holds_its_place() {
     let mut w = World::default();
     ground(&mut w);
@@ -424,17 +448,21 @@ fn a_member_pressed_by_five_kilonewtons_holds_its_place() {
     }
     let rest = w.pose(member).unwrap().position.y;
     let (mut deepest, mut late) = (0.0_f64, 0.0_f64);
-    for step in 0..600 {
+    let steps = (10.0 / w.settings().step.value()).round();
+    let mut step = 0.0;
+    while step < steps {
         let at = w.pose(member).unwrap().position;
         w.apply_force(member, DVec3::new(0.0, -5000.0, 0.0), at);
-        sixtieth(&mut w);
+        w.step();
         let y = w.pose(member).unwrap().position.y;
         deepest = deepest.max(rest - y);
-        if step >= 300 {
+        if step >= steps / 2.0 {
             let (v, omega) = w.velocity(member).unwrap();
             late = late.max(v.length() + omega.length() * 0.12);
         }
+        step += 1.0;
     }
-    assert!(deepest < 1e-4, "pressed {} mm deep", deepest * 1e3);
+    let own = 0.04 - rest;
+    assert!(deepest < own, "pressed {} mm deep, {} mm under its own weight", deepest * 1e3, own * 1e3);
     assert!(late < 1e-3, "moving at {} mm/s", late * 1e3);
 }

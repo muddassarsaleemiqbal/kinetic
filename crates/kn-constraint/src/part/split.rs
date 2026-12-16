@@ -249,12 +249,14 @@ impl Scene<'_> {
         let (bodies, statics, joints, couplings) = (self.bodies, self.statics, &*self.joints, &*self.couplings);
         let ropes = &*self.ropes;
         let (branches, contact_sweeps) = (self.settings.branch_blocks, self.settings.contact_sweeps);
+        let contact_scale = self.contact_scale;
         let (place, others, shared_trees) = (&islands.place, &others, &shared_trees);
         let parts: Vec<Part<'_>> = mine
             .into_iter()
             .enumerate()
             .map(|(p, mine)| Part {
                 h,
+                contact_scale,
                 bodies,
                 statics,
                 joints,

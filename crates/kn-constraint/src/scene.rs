@@ -14,6 +14,9 @@ pub struct Scene<'a> {
     pub settings: Settings,
     /// Substeps in the current step: the settings' count, or more while something turns fast.
     pub substeps_now: usize,
+    /// What the contacts' natural frequency is scaled by in the current substeps: 1, or the count a step is split by
+    /// for a body pressed far above its weight (decisions §125).
+    pub contact_scale: f64,
     /// The bodies.
     pub bodies: &'a [BodyEntry],
     /// Static bodies' poses, by static index.

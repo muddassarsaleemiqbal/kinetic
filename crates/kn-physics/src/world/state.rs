@@ -89,6 +89,11 @@ pub struct World {
     pub(crate) steps: u64,
     /// Substeps in the current step: the settings' count, or more while something turns fast.
     pub(crate) substeps_now: usize,
+    /// What the contacts' natural frequency is scaled by in the current substeps (`kn_constraint::Scene`'s
+    /// `contact_scale`): 1, or the count a step is split by for a body pressed far above its weight (`loaded.rs`).
+    pub(crate) contact_scale: f64,
+    /// Each lone body's load as its contacts have held it, by body index (`loaded.rs`).
+    pub(crate) pressed: Vec<super::loaded::Pressed>,
     /// Trees whose motion could not be integrated, counted (see [`World::faults`]).
     pub(crate) faults: u64,
     /// Contact constraints the packed solver left unsettled at their last sweep, since the world was made.
@@ -191,6 +196,7 @@ impl World {
         Scene {
             settings: self.settings,
             substeps_now: self.substeps_now,
+            contact_scale: self.contact_scale,
             bodies: &self.bodies,
             statics: &self.statics,
             trees: &mut self.trees,

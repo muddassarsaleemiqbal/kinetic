@@ -6,7 +6,7 @@ use kn_body::profile::phase;
 use kn_math::det::max;
 
 use super::block::Block;
-use super::rows::{CONTACT_DAMPING, CONTACT_HERTZ, Kind, NO_FAST, Owner, Row, Side, row_trees, sources};
+use super::rows::{CONTACT_DAMPING, Kind, NO_FAST, Owner, Row, Side, contact_hertz, row_trees, sources};
 use crate::Scene;
 use crate::part::Part;
 use crate::view::View;
@@ -290,8 +290,7 @@ impl Part<'_> {
     /// The joint rows are then solved once, exactly, block by block, so a gear train ends each pass in mesh.
     pub(crate) fn sweep(&mut self, rows: &mut [Row], blocks: &[Block], bias: bool) {
         let h = self.substep();
-        let contact_hertz = kn_math::det::min(CONTACT_HERTZ, 0.25 / h);
-        let contact = Soft::new(contact_hertz, CONTACT_DAMPING, h);
+        let contact = Soft::new(contact_hertz(h, self.contact_scale()), CONTACT_DAMPING, h);
         let first_contact = first_contact(rows);
         // In the relaxing sweep a block's answer from the biased one still holds unless a velocity it reads has
         // changed since: a contact row here, or the packed solver's relaxing pass on a body it shares.

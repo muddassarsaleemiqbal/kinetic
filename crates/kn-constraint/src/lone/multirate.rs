@@ -134,10 +134,10 @@ impl Scene<'_> {
     }
 
     /// The step in two parts (the module's doc): the whole world in its one substep, then `set`'s bodies again in
-    /// `n` substeps. Leaves the substep count at one, for the step's readout, with the fast bodies' contact
-    /// impulses and their composites' welds' readout made up to a step of one substep (`Lone::fine`,
-    /// `Lone::adjust`).
-    pub fn lone_multirate(&mut self, set: &FastSet, n: usize) {
+    /// `n` substeps, their contacts' frequency scaled by `scale` ([`Scene::contact_scale`]). Leaves the substep
+    /// count at one, for the step's readout, with the fast bodies' contact impulses and their composites' welds'
+    /// readout made up to a step of one substep (`Lone::fine`, `Lone::adjust`).
+    pub fn lone_multirate(&mut self, set: &FastSet, n: usize, scale: f64) {
         self.substeps_now = 1;
         self.lone_steps(1);
         let mut coarse = BTreeMap::new();
@@ -180,14 +180,15 @@ impl Scene<'_> {
             }
         }
         let mut main = core::mem::replace(self.lone, fine_lone);
-        self.substeps_now = n;
+        let whole_scale = self.contact_scale;
+        (self.substeps_now, self.contact_scale) = (n, scale);
         let mut fine = BTreeMap::new();
         for k in 0..n {
             self.lone_substep(k == 0);
             impulses(self.lone, self.bodies, &[], &mut fine);
         }
         let fine_lone = core::mem::replace(self.lone, core::mem::take(&mut main));
-        self.substeps_now = 1;
+        (self.substeps_now, self.contact_scale) = (1, whole_scale);
         self.take_fine(&fine_lone, set, n);
         // What the fine substeps' impulses differ from the first part's, on each composite's riders: their welds'
         // readout's.

@@ -7959,3 +7959,51 @@ is unchanged, bit for bit: the derives change no behaviour.
 **Still to do.** A save's size (the speed phase may skip pure caches such as the factor where a rebuild gives the
 same bits, each checked by the gate). Versioning beyond refusing another version comes with the first save a player
 keeps (Phase 3's career save).
+
+## 125. A body pressed far above its weight splits its step, its contacts stiffer by the split (#67) (2026-12-16)
+
+**What changed.** A soft contact holds a steady force `F` at `F / (m ω²)` (§98), so a body pressed by many times its
+weight sank as many times deeper. §101 raised `ω` alone and broke the soft step (stiff contacts at the same `h` threw
+light bodies); here the step is split `k` ways for such a body and its contacts' frequency raised `k` times with it
+(`kn-constraint` `rows.rs`, `contact_hertz(h, scale)`; the scale rides in `Scene::contact_scale` to both solvers), so
+`h ω` a substep is what it always is and the sag falls by about `k²`. The split is chosen in `kn-physics`
+`world/loaded.rs`:
+- Only a lone free body (a single body or a composite on no joint): a link's contact rows carry its tree's articulated
+  mass, which its own mass does not tell.
+- Its load `R` is the largest force any of its contact pairs held last step, in its own standard weights, and its
+  split the least `k` with `R / k² ≤ 2.5` (a stack of two equal bodies, with something light on it, is not split).
+- A contact's load counts only once held for 0.05 s (one and a half periods at 30 Hz), and then raises the split one
+  step at a time, a window apart; it falls at once. A strike lasts about half a period, and a contact stiffened while
+  a strike pressed a body deep threw it out with the energy its new spring held there: a woken pile held 19 J from a
+  block that brought 5.9 J, links welded across each other reached 52 m/s, a spinning bar's landing and a winch's
+  two-block went wrong.
+- A force applied to the body this step counts at once, if the body touches anything: known before the step, it
+  presses no deeper before the split than after, so the stiffer spring finds no stored energy.
+- The split joins the turn's (the larger of the two), and takes the packed solver's multirate path where it can
+  (`lone_multirate(set, n, scale)`, the fine substeps alone stiffer) and the whole step where it cannot.
+
+**Measured.** The 12 kg bar pressed by a steady 5 kN sank 7.6 mm and now 0.13 mm, under the 0.18 mm its own weight
+sinks it (split five ways). The old test applied its force once a sixtieth, one step in four at 240 Hz, and read
+1.8 mm; it now applies it every step. A 63 kg block on a 3 kg plate sank 10.0 mm (hand calculation 11.6 mm) and now
+2.1 mm (split three ways; `k²` alone says 1.3 mm). A 5 kN bar at a forced split of 1, 2, 4, 5 and 6 sank 7.59, 1.76,
+0.31, 0.13 and under 0.1 mm.
+
+**Cost (to be won back in the speed phase).** Scene hashes: only G and H change, no faults, the same on 1 and 4
+threads. G's pile carries real loads (light members under heavy welded pieces), so about half its steps after the
+collapse split two to five ways, mostly as whole steps (the pressed bodies and their neighbours are most of the pile,
+past multirate's half): G's frame average went from 218 ms to 472 ms on the same machine, and its welds broke sooner
+(781 of 1,940 within the run's 533 frames, against 610 in 600). H's step average went from 0.80 to 1.21 ms (budget
+4 ms). The speed phase's levers: multirate for a pressed set larger than half, or a split per island in the general
+solver.
+
+**Tests.** `a_member_pressed_by_five_kilonewtons_holds_its_place` (un-ignored, its bound now the depth the bar's own
+weight gives) and `a_heavy_block_on_a_light_plate_stands_as_its_load_says` (`kn-physics` `tests/rest.rs`), both
+failing with the split off (7.59 mm, 10.0 mm). `a_falling_chain_jammed_on_a_sprung_ball_gains_no_energy` stays
+ignored: its contact is a link's and too stiff already (§106); #67 keeps that part open.
+
+**Tried and reverted.** A first version split any tree, by its links' own masses, with no hold: ten other tests
+failed: the four strikes above, the stack below, and five where a link's own mass read a load its tree carried (a
+pinned cylinder and a rotor split the step their tests keep whole, two welds' loads and a light branch's split solve
+moved). Splitting a stack of two (`R / k² ≤ 2`): a sleeping stack woken from above rose 0.1 mm as its contacts
+stiffened, past its test's bound. An onset (no split under 6, 10 or 16 weights) left G's mean split about two: its
+loads are well past those.

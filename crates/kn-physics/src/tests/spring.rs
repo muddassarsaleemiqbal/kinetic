@@ -62,7 +62,8 @@ fn an_undamped_joint_spring_keeps_its_energy() {
 /// because a soft row's stiffness is its effective mass times `ω²` and the spring's armature is in that mass: the push
 /// winds the spring to 0.09 rad (550 J held), and the jammed pair leaks it as speed, 0.19 J by step 40 at 240 Hz and
 /// 0.30 J at 60 Hz (decisions §104, §106). Without the spring it gains 6 µJ. Ignored until a contact's stiffness is
-/// its material's rather than its mass's (#67).
+/// its material's rather than its mass's (#67): the split for a pressed body (decisions §125) makes a lone body's
+/// contacts stiffer, and this one is too stiff already, on a link.
 #[test]
 #[ignore = "#43, #67: a soft contact's stiffness scales with the sprung joint's armature, so it winds the spring (decisions §106)"]
 fn a_falling_chain_jammed_on_a_sprung_ball_gains_no_energy() {

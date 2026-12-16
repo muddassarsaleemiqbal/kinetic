@@ -25,6 +25,7 @@ mod external;
 mod grow;
 mod islands;
 mod kicks;
+mod loaded;
 mod loops;
 mod now;
 mod overlap;

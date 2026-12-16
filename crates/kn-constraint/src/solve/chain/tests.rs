@@ -137,6 +137,7 @@ fn reads_match(mut tree: Tree, rows: &[(usize, Sv)]) {
     {
         let mut part = Part {
             h: 1.0 / 240.0,
+            contact_scale: 1.0,
             bodies: &[],
             statics: &[],
             joints: &[],

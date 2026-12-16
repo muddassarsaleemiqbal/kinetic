@@ -26,6 +26,8 @@ pub(crate) trait View {
     fn general_trees(&self) -> &[usize];
     /// The substep length, in seconds.
     fn substep(&self) -> f64;
+    /// What the contacts' natural frequency is scaled by ([`crate::Scene::contact_scale`]).
+    fn contact_scale(&self) -> f64;
 
     /// A body's current pose (static or link).
     fn pose_of(&self, body: usize) -> Pose {
@@ -126,5 +128,9 @@ impl View for Scene<'_> {
 
     fn substep(&self) -> f64 {
         self.settings.substep_length(self.substeps_now).value()
+    }
+
+    fn contact_scale(&self) -> f64 {
+        self.contact_scale
     }
 }

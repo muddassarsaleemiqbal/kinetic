@@ -118,6 +118,8 @@ impl World {
             groups: Vec::new(),
             steps: 0,
             substeps_now,
+            contact_scale: 1.0,
+            pressed: Vec::new(),
             faults: 0,
             unsettled: 0,
             impulse_step: 0.0,

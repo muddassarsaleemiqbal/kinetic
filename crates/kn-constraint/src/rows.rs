@@ -144,6 +144,14 @@ pub(crate) const NO_FAST: [Option<(usize, Sv)>; 2] = [None, None];
 /// Contact row softness (Catto, "Solver2D", 2024; Box2D v3's defaults).
 pub(crate) const CONTACT_HERTZ: f64 = 30.0;
 pub(crate) const CONTACT_DAMPING: f64 = 10.0;
+
+/// A contact's natural frequency (Hz) in a substep of `h` seconds: [`CONTACT_HERTZ`] times `scale`, at most a
+/// quarter of the substep's rate. A soft contact holds a load `F` on a body of mass `m` sagged by `F / (m ω²)`, so a
+/// step split `k` ways for a body pressed far above its weight takes its contacts `k` times stiffer with the same
+/// `h ω` a substep, as stable, and sags `k²` times less (decisions §125, #67).
+pub(crate) fn contact_hertz(h: f64, scale: f64) -> f64 {
+    kn_math::det::min(CONTACT_HERTZ * scale, 0.25 / h)
+}
 /// A joint limit row is made when the joint is this close to its limit (rad or m).
 const LIMIT_MARGIN: f64 = 0.1;
 
