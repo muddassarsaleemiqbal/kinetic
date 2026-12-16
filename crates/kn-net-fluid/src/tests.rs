@@ -7,6 +7,7 @@ mod hydraulic;
 mod invariants;
 mod latency;
 mod linear;
+mod motor;
 mod pump;
 mod sectional;
 

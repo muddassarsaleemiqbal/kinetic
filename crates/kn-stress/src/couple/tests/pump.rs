@@ -115,10 +115,10 @@ fn an_unpowered_light_rotor_pumping_a_light_load_gains_no_energy() {
 
 /// A pressure supply: `p_set` behind a conductance `g` (m³/(s·Pa)), a stiff source of oil at a node.
 #[derive(Clone, Debug)]
-struct Supply {
-    terminals: [Node; 1],
-    pressure: f64,
-    conductance: f64,
+pub(super) struct Supply {
+    pub(super) terminals: [Node; 1],
+    pub(super) pressure: f64,
+    pub(super) conductance: f64,
 }
 
 impl Element<f64> for Supply {

@@ -15,6 +15,7 @@ mod motor;
 mod orifice;
 mod pump;
 mod sectional;
+mod shaft;
 mod tank;
 mod valve;
 mod valves;

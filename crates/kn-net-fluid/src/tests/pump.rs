@@ -14,9 +14,10 @@ fn pump() -> Pump {
     Pump::new(Node::REFERENCE, Node::REFERENCE, d, 0.9, 0.02, Pascals::from_bar(150.0), 157.0)
 }
 
-/// At potentials `v` (inlet, outlet) and shaft speed `rate`: the torque it puts on its shaft along the rotation
-/// (its port's effort), and the power its oil gives it, `(p_in − p_out) q`.
-fn at(p: &mut Pump, v: [f64; 2], rate: f64) -> (f64, f64) {
+/// At potentials `v` (its first terminal, its second) and shaft speed `rate`: the torque a pump or a motor puts on its
+/// shaft along the rotation (its port's effort), and the power its oil gives it, `(p_1 − p_2) q`, `q` its flow from the
+/// first terminal to the second.
+pub(super) fn at(p: &mut impl Element<f64>, v: [f64; 2], rate: f64) -> (f64, f64) {
     p.set_motion(rate, 0.0);
     let (mut flows, mut jac) = ([0.0; 2], [0.0; 4]);
     p.eval(&CTX, &v, &mut flows, &mut jac);
@@ -48,17 +49,21 @@ fn a_pump_back_driven_by_its_inlets_pressure_gives_its_shaft_no_more_than_the_oi
 /// steepest slope, `D Δp² / w` at `Δp ω = 0` (`w` = 0.01 × 150 bar × 157 rad/s), allows; and across −200 to 200 bar
 /// at ±1 and ±0.05 rad/s it never rises with the outlet's pressure (the oil's side of the line keeps its sign).
 #[test]
-fn the_switch_from_motor_to_pump_is_monotone_and_gives_no_energy() {
-    let mut p = pump();
-    let d = 10e-6 / core::f64::consts::TAU;
-    let width = 0.01 * 150e5 * 157.0;
+pub(super) fn the_switch_from_motor_to_pump_is_monotone_and_gives_no_energy() {
+    across_the_switch(&mut pump(), 10e-6 / core::f64::consts::TAU, 0.01 * 150e5 * 157.0);
+}
+
+/// [`the_switch_from_motor_to_pump_is_monotone_and_gives_no_energy`]'s sweep, for a pump or a motor of `d` m³/rad whose
+/// switch is `width` Pa·rad/s wide: the oil's pressure is on its first terminal or its second, and its torque along the
+/// rotation must fall as the second's rises.
+pub(super) fn across_the_switch(p: &mut impl Element<f64>, d: f64, width: f64) {
     for dp in [-150e5, 150e5] {
         let v = if dp < 0.0 { [-dp, 0.0] } else { [0.0, dp] };
         let steepest = d * dp * dp / width;
         let speeds = (-2000..=2000).map(|i| f64::from(i) * 1e-3).chain([-157.0, 157.0]);
         let mut last: Option<(f64, f64)> = None;
         for rate in speeds {
-            let (effort, oil) = at(&mut p, v, rate);
+            let (effort, oil) = at(p, v, rate);
             let shaft = effort * rate;
             assert!(shaft <= oil + 1e-9 * oil.abs() + 1e-12, "{dp} Pa, {rate} rad/s: {shaft} W of {oil} W");
             if let Some((r0, e0)) = last.filter(|&(r0, _)| rate > r0 && rate - r0 < 0.01) {
@@ -72,7 +77,7 @@ fn the_switch_from_motor_to_pump_is_monotone_and_gives_no_energy() {
     for rate in [-1.0, -0.05, 0.05, 1.0] {
         let mut last = f64::INFINITY;
         for i in -2000..=2000 {
-            let (effort, _) = at(&mut p, [200e5, 200e5 + f64::from(i) * 1e4], rate);
+            let (effort, _) = at(p, [200e5, 200e5 + f64::from(i) * 1e4], rate);
             assert!(effort < last, "{rate} rad/s: the torque rises with the pressure at {} bar", f64::from(i) * 0.1);
             last = effort;
         }
