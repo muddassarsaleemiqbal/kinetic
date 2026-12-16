@@ -15,6 +15,7 @@ mod composite;
 mod detect;
 mod edit;
 mod found;
+mod fourbar;
 mod friction;
 mod landing;
 mod limits;
