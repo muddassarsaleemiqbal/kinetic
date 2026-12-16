@@ -7330,3 +7330,28 @@ hash moves again with the rims leaving (`d3b27fc0…`) only because the world's 
 part 2. Every scene: no faults, and the same on one thread as on four. Alternated pairs of 1200 steps under load:
 A-machine 0.75 to 0.90 ms a step before, 0.71 to 0.80 after; B-fleet 3.47 to 3.76 before, 3.30 to 3.56 after; G
 13.4 to 13.5 before, 11.9 to 12.8 after: no slowdown to be seen.
+
+## 108. A split clears the kept joint impulses of both parts (#43, fuzz seed 100012) (2026-12-16)
+
+**Problem.** A fuzz chain (seed 100012; the `kn-physics` test `a_chain_freed_by_a_broken_weld_does_not_fly_apart`
+rebuilds its first five links) swings until a slider strikes its upper stop at 2.5 m/s, in the same step as the weld
+member above it breaks. The stop's kept impulse was solved against the whole chain, hanging from a fixed block. The
+break cut the rest of the chain off as a free tree whose root is a 10.7 g plate, still carrying a 25 kg cylinder. That
+impulse, held whole as a force through the next free motion (`kn-constraint`, `held.rs`: a stop in an island without
+loops is held whole), pushed the light root and threw the freed part at 837 m/s; its momentum went from 55 to 22,000
+N·s with nothing outside touching it, and the energy rose by 8 MJ.
+
+**Cause.** A kept impulse is the answer of the rows for the system they were solved in. Holding it and warm-starting
+with it predicts that the next substep's system is the same (Catto, "Iterative Dynamics with Temporal Coherence",
+GDC 2005). A split breaks that for both parts: every joint's articulated inertia changes with the links cut away
+(Featherstone, *Rigid Body Dynamics Algorithms*, 2008, section 7.2), and most for the cut part, whose root goes from
+carried to free. The broken joint's own impulse was already cleared; the others' were not.
+
+**Decision.** `World::split` clears the kept impulses (`lambda`, `before`) of every joint with a link in either part,
+and of couplings on them, as teleporting already does. The rows solve each part afresh from its next substep, as for a
+new joint. Loads and stresses are kept: they report the last step.
+
+**Effect.** The new test fails before the change (837 m/s at step 79) and passes after. A 4-minute fuzz sweep from
+seed 100000: chain failures 16 of 67 runs before, 14 of 64 after; seeds 100012 and 100252 now hold, none newly fails.
+Four still-failing seeds fail differently (100052, 100100, 100156, 100180); 100100 fails sooner, at step 23 instead
+of 32. `kn-physics`, `kn-constraint` and `kn-articulation` tests all pass.

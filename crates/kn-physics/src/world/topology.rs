@@ -345,6 +345,7 @@ impl World {
         }
         self.reindex(tree);
         self.reindex(new);
+        self.forget_impulses_of(&[tree, new]);
         self.mark_unmerged(tree);
         self.mark_unmerged(new);
     }
@@ -417,6 +418,33 @@ impl World {
         self.forget(&moved);
         self.moves += 1;
         Ok(())
+    }
+
+    /// Clears the kept impulses of every joint with a link in one of these trees, and of the couplings on them, after
+    /// a split.
+    ///
+    /// A kept impulse is the answer of the rows for the system they were solved in, and it is held through the next
+    /// free motion as a force (`kn-constraint`, `held.rs`) and warm-starts the rows on the prediction that the system
+    /// is the same (Catto, "Iterative Dynamics with Temporal Coherence", GDC 2005: warm starting rests on temporal
+    /// coherence). A split breaks that prediction for both parts: each joint's articulated inertia changes with the
+    /// links cut away (Featherstone, *Rigid Body Dynamics Algorithms*, 2008, section 7.2), most for the cut part, whose
+    /// root goes from carried to free. A slider's stop struck at 2.5 m/s in the step its weld broke kept the impulse
+    /// that stopped a 25 kg cylinder against the rest of the chain; held whole on the freed part, it pushed its 10.7 g
+    /// root plate, threw the part at 840 m/s in one substep and gained 8 MJ (#43, fuzz seed 100012). Cleared, the rows
+    /// solve each part afresh from its next substep, as for a new joint.
+    fn forget_impulses_of(&mut self, trees: &[usize]) {
+        let in_trees = |b: usize, bodies: &[kn_body::BodyEntry]| matches!(bodies.get(b).map(|b| b.place), Some(Place::Link { tree, .. }) if trees.contains(&tree));
+        let mut touched = Vec::new();
+        for (ji, j) in self.joints.iter_mut().enumerate() {
+            if in_trees(j.parent, &self.bodies) || in_trees(j.child, &self.bodies) {
+                j.lambda = [0.0; 6];
+                j.before = [0.0; 6];
+                touched.push(ji);
+            }
+        }
+        for c in self.couplings.iter_mut().filter(|c| c.terms.iter().any(|(j, _)| touched.contains(j))) {
+            c.lambda = 0.0;
+        }
     }
 
     /// Clears every history involving these bodies.

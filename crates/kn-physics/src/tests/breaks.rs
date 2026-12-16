@@ -1,6 +1,6 @@
 //! Welds break one at a time, the worst first (`docs/research/prevalidate-damage-wear.md` §3.2).
 
-use kn_math::DVec3;
+use kn_math::{DQuat, DVec3};
 use kn_units::Meters;
 
 use crate::{BodyDesc, JointDesc, JointKind, Material, Member, Pose, Section, Settings, Shape, World};
@@ -386,4 +386,194 @@ fn a_broken_coupling_joins_no_load_paths() {
         w.step();
     }
     assert_eq!((w.is_broken(b), w.is_broken(weld)), (true, true));
+}
+
+/// A chain the stress gate's fuzzer drew (seed 100012; issue #43), its first five links, hung from a fixed block at
+/// 240 Hz and one substep: a 4.4 kg plate on a free ball; welded to it through a 17 mm steel member, a 10.7 g plate; on
+/// two sliders at their lower stops, a 0.13 kg capsule and a 0.43 kg box; on a free hinge, a 25 kg cylinder. The swing
+/// loads the member past its ultimate strength and it breaks at step 78, leaving the light plate and the 25 kg
+/// cylinder falling free. A chain swinging and falling under gravity gains no energy and nothing in it passes
+/// 200 m/s. The stop impulse the capsule's slider took that step, held whole on the freed part, once threw it at
+/// 837 m/s the step after (decisions §108).
+#[test]
+fn a_chain_freed_by_a_broken_weld_does_not_fly_apart() {
+    let settings = Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps: 1, ..Settings::default() };
+    let mut world = World::new(settings);
+    let ground = Pose::at(DVec3::new(0.0, -0.5, 0.0));
+    world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(200.0, 1.0, 200.0)), Material::CONCRETE, ground)).unwrap();
+    let bodies = seed_100012_chain(&mut world);
+    let g = 9.806_65;
+    let mass = |b| crate::MassProperties::of(&world.shape(b).unwrap(), &world.material(b).unwrap()).mass.value();
+    let masses: Vec<f64> = bodies.iter().map(|&b| mass(b)).collect();
+    let energy = |world: &World| -> f64 {
+        let pe: f64 = bodies.iter().zip(&masses).map(|(&b, m)| m * g * world.pose(b).unwrap().position.y).sum();
+        world.kinetic_energy().value() + pe
+    };
+    let e0 = energy(&world);
+    for n in 0..120 {
+        world.step();
+        let gained = energy(&world) - e0;
+        for &b in &bodies {
+            let (v, w) = world.velocity(b).unwrap();
+            let r = world.shape(b).unwrap().local_half_extents().length();
+            let speed = v.length() + w.length() * r;
+            assert!(speed < 200.0, "step {n}: body {b:?} at {speed:.1} m/s");
+        }
+        assert!(gained < 1.0 && world.faults() == 0, "step {n}: gained {gained:.3e} J");
+    }
+}
+
+/// Seed 100012's first five links as the fuzzer built them: each link's joint, its start, the direction it runs,
+/// its shape, length and mass, hung from a fixed block at the first link's start.
+fn seed_100012_chain(world: &mut World) -> Vec<crate::BodyId> {
+    let links = seed_100012_links();
+    let block = Shape::cuboid(DVec3::splat(0.1));
+    let start = links[0].1;
+    let mut prev = world.add_body(&BodyDesc::fixed(block, Material::STEEL, Pose::at(start))).unwrap();
+    let mut bodies = Vec::new();
+    for (desc, at, dir, shape, len, kg) in links {
+        let density = kn_units::KilogramsPerCubicMeter::new(kg / shape.volume().value());
+        let pose = Pose::new(at + dir * (len / 2.0), DQuat::from_rotation_arc(DVec3::X, dir));
+        let link = world.add_body(&BodyDesc::dynamic(shape, Material { density, ..Material::STEEL }, pose)).unwrap();
+        world.add_joint(prev, link, &desc).unwrap();
+        bodies.push(link);
+        prev = link;
+    }
+    bodies
+}
+
+/// A joint of seed 100012's chain: its kind, its parent's anchor and frame and its child's anchor, unsprung.
+fn seed_joint(kind: JointKind, (anchor_parent, frame_parent): (DVec3, DQuat), anchor_child: DVec3) -> JointDesc {
+    JointDesc {
+        kind,
+        anchor_parent,
+        frame_parent,
+        anchor_child,
+        frame_child: DQuat::IDENTITY,
+        compliance: crate::Compliance::default(),
+        friction: crate::JointFriction::default(),
+        member: None,
+    }
+}
+
+/// Seed 100012's links: joint, start, direction, shape, length (m) and mass (kg).
+fn seed_100012_links() -> [(JointDesc, DVec3, DVec3, Shape, f64, f64); 5] {
+    let v = DVec3::new;
+    let q = DQuat::from_xyzw;
+    let joint = seed_joint;
+    let slider = |hi: f64| JointKind::Slider { limits: Some([Meters::new(0.0), Meters::new(hi)]) };
+    let sprung = seed_sprung_slider();
+    let box_of = |x, y, z| Shape::Box { half_extents: v(x, y, z) };
+    [
+        (
+            joint(
+                JointKind::Ball,
+                (DVec3::ZERO, q(0.0, -0.402_267_936_002_100_8, -0.398_284_247_887_021_16, 0.824_348_327_801_833_6)),
+                v(-0.085_055_429_660_541_91, 0.0, 0.0),
+            ),
+            v(0.0, 3.302_360_507_451_171_5, 0.0),
+            v(0.359_100_331_099_359_07, -0.656_649_907_470_953_9, 0.663_217_800_743_253_8),
+            box_of(0.085_055_429_660_541_79, 0.149_786_645_263_184_7, 0.003_725_953_548_333_943),
+            0.170_110_859_321_083_58,
+            4.434_055_869_507_712,
+        ),
+        (
+            seed_weld(),
+            v(0.061_086_865_905_797_61, 3.190_657_227_418_177_5, 0.112_820_550_001_474_08),
+            v(-0.998_775_058_896_762_1, 0.033_120_910_870_285_3, 0.036_761_215_824_451_916),
+            box_of(0.280_944_178_403_919_66, 0.003_869_990_809_799_858, 0.052_457_659_582_632_81),
+            0.561_888_356_807_839_3,
+            0.010_658_175_094_865_755,
+        ),
+        (
+            sprung,
+            v(-0.500_113_210_758_357, 3.209_267_481_603_061, 0.133_476_249_155_333_7),
+            v(-0.759_193_706_749_591_7, -0.645_506_490_778_472, -0.083_344_381_902_304_09),
+            Shape::Capsule {
+                half_length: Meters::new(0.008_772_155_817_840_825),
+                radius: Meters::new(0.008_532_982_642_659_335),
+            },
+            0.034_610_276_921_000_32,
+            0.128_647_093_692_482_45,
+        ),
+        (
+            joint(
+                slider(0.180_286_857_212_985_24),
+                (
+                    v(0.017_305_138_460_500_08, 0.0, 0.0),
+                    q(
+                        0.414_345_298_520_385_65,
+                        -0.175_424_069_214_910_16,
+                        0.161_503_625_647_459_85,
+                        0.878_328_496_883_063,
+                    ),
+                ),
+                v(-0.008_639_102_431_592_16, 0.0, 0.0),
+            ),
+            v(-0.526_389_115_185_641_1, 3.186_926_323_202_915, 0.130_591_677_017_885_35),
+            v(-0.546_729_172_149_098_3, -0.771_883_310_038_447_3, 0.324_473_986_638_762_15),
+            box_of(0.008_639_102_431_591_713, 0.091_954_944_893_001_7, 0.009_658_583_620_942_912),
+            0.017_278_204_863_183_426,
+            0.429_876_740_952_781_4,
+        ),
+        (
+            joint(
+                JointKind::Hinge { limits: None },
+                (
+                    v(0.008_639_102_431_591_716, 0.0, 0.0),
+                    q(
+                        -0.523_895_102_608_613,
+                        0.250_335_718_015_155_25,
+                        -0.136_332_667_781_155_83,
+                        0.802_670_139_873_298_7,
+                    ),
+                ),
+                v(-0.202_966_237_846_826_88, 0.0, 0.0),
+            ),
+            v(-0.535_835_613_826_712, 3.173_589_565_241_598, 0.136_198_005_031_803_74),
+            v(-0.745_232_587_921_187_3, -0.638_267_967_905_082, -0.192_982_877_599_560_9),
+            Shape::Cylinder {
+                half_length: Meters::new(0.202_966_237_846_827_1),
+                radius: Meters::new(0.114_427_262_021_787_6),
+            },
+            0.405_932_475_693_654_2,
+            25.455_798_234_584_96,
+        ),
+    ]
+}
+
+/// Seed 100012's third joint: a slider with a spring and damper about its twist.
+fn seed_sprung_slider() -> JointDesc {
+    let (v, q) = (DVec3::new, DQuat::from_xyzw);
+    let slider = JointKind::Slider { limits: Some([Meters::new(0.0), Meters::new(0.160_627_884_572_614_54)]) };
+    let mut sprung = seed_joint(
+        slider,
+        (
+            v(0.280_944_178_403_919_66, 0.0, 0.0),
+            q(-0.610_463_286_372_618_7, 0.260_685_060_254_709_67, -0.255_212_130_692_536_45, -0.703_025_350_679_843_4),
+        ),
+        v(-0.017_305_138_460_500_524, 0.0, 0.0),
+    );
+    sprung.compliance.angular_stiffness = kn_units::NewtonMetersPerRadian::new(30_030.364_052_035_577);
+    sprung.compliance.angular_damping = kn_units::NewtonMeterSecondsPerRadian::new(0.076_724_281_546_584_8);
+    sprung
+}
+
+/// Seed 100012's second joint: a weld through a 17 mm square steel member.
+fn seed_weld() -> JointDesc {
+    let side = Meters::new(0.017_440_139_848_551_84);
+    let frame = DQuat::from_xyzw(
+        0.564_989_751_812_161_5,
+        -0.602_293_533_734_081_5,
+        0.561_477_338_427_127_2,
+        0.052_652_426_365_123_295,
+    );
+    JointDesc {
+        member: Some(Member { section: Section::Rectangle { y: side, z: side }, material: Material::STEEL }),
+        ..seed_joint(
+            JointKind::Fixed,
+            (DVec3::new(0.085_055_429_660_541_69, 0.0, 0.0), frame),
+            DVec3::new(-0.280_944_178_403_919_7, 0.0, 0.0),
+        )
+    }
 }
