@@ -7447,7 +7447,7 @@ on main and here; its reduced test (`an_unpowered_light_rotor_pumping_a_light_lo
 
 **Still open.** `HydraulicMotor` has the mirror fault: overrunning, it pumps against its outlet and takes `η D Δp` from
 its shaft where a pump takes `D Δp / η`, an energy source of the same size wherever a motor brakes a load; the same
-switch fits it.
+switch fits it. (Fixed by §119.)
 
 ## 111. A vehicle starts at rest: settled on the ground before its first step, its modes at their static response (#59, plan step 1g.0, part 3) (2026-12-16)
 
@@ -7697,3 +7697,49 @@ Pai, ACM TOG 27(5), 2008), against the four chain seeds still failing (100180, 1
 
 **Reverted.** The alternation does not converge on these chains (no seed improves steadily with more turns), so it
 is not the lever; the seeds' cause stays the stops' and the self-contacts' rows on one freedom (#43's notes).
+
+## 119. An overrun motor takes `D Δp / η` from its shaft: the pump's switch, shared (#106) (2026-12-16)
+
+**The fault.** `HydraulicMotor` gave its shaft `T = η D Δp` whichever way power flowed. While the oil drives the shaft
+that is right; when an overrunning load drives the motor (a winch lowering, a slewing mass braked by its counterbalance
+valves), it pumps against its outlet, and a pump's shaft torque is `D Δp / η` (Merritt, *Hydraulic Control Systems*,
+1967, §3.10). Taking only `η D Δp` gave the oil `1/η²` of what the shaft gave (`1/η` of the shaft's work): the mirror of
+§110's fault, an energy source of about a ninth at `η` = 0.9 wherever a motor brakes a load.
+
+**The torque.** §110's law, turned round: the motor is a pump whose rotation carries oil from A to B, raising `−Δp`
+(`Δp` = A over B), so its torque along the rotation is `−taken(−Δp)` = `D Δp · r(−Δp ω)`, with §110's
+`r(s) = 1 + k tanh(s / (k w))` and the same `k` on each side, the same width (`0.01 × rated pressure × rated speed`) and
+the same least efficiency (0.2, now taken by `HydraulicMotor::new` too; every motor in the tree is at 0.92). The function
+moved from `pump.rs` into `kn-net-fluid`'s `shaft.rs` (`efficiency`, `width`, `taken`, `short`), free functions that both
+elements call with their own `efficiency` and `width` fields, so §110's properties hold for the motor unchanged: the
+torque is C² across the switch, never rises with the rate (the drive line's damping stays `≥ 0`), is never a source of
+energy inside the switch (`(r − 1) s ≥ 0`), and rises with the pressure. Far from the switch a motor's motoring torque
+is `η D Δp` to rounding (its old product `η · D · Δp` is now `D · Δp · η`). The pump's torque is unchanged to the bit
+(checked over 200,000 random pumps, rates and pressures against §110's code), and so is its state text: the helper is
+free functions and not a field of its own because the stress hash (`kn-stress`, `hash.rs`) reads each element's `Debug`
+text, and a nested field moved the hashes of scenes with only pumps (E-hydraulics, I-vehicle) without moving a bit of
+their physics.
+
+**At standstill.** As §110's pump, a stalled motor under pressure gives its shaft the ideal `D Δp`, and the loss fades
+in over the switch (at 100 bar on the scenes' 250 bar, 20 rad/s motors, about ±0.04 rad/s). A real motor's starting
+torque is lower than its running torque (breakaway friction); this model does not give it, and its holding torque
+against a load is that much stiffer.
+
+**Tests.** `kn-net-fluid`, `tests/motor.rs`: `a_motor_overrun_by_its_load_gives_its_oil_no_more_than_the_shaft_gives`
+(10 cc/rev, `η` 0.9, A at the tank, B held at 150 bar, overrun forward at 100 rad/s: the oil got 2,312.4 W of the
+shaft's 2,148.6 W before; now the shaft gives `D Δp / η` = 26.5258 N·m to 1e-9, 2,652.6 W) and
+`the_switch_from_pump_to_motor_is_monotone_and_gives_no_energy` (§110's sweep, shared with the pump's test as
+`across_the_switch`: before, it failed at −150 bar and −157 rad/s, the oil getting 3,673.1 W of the shaft's 3,373.3 W).
+`tests/elements.rs`'s motor torque test now turns the motor at 10 rad/s, outside the switch, before it reads the torque.
+`kn-stress`, `couple/tests/motor.rs`:
+`a_flywheel_overrunning_a_motor_against_a_held_pressure_gives_its_oil_no_more_than_it_loses` (a 1 kg·m² flywheel at
+50 rad/s overrunning a 10 cc/rev motor against a 100 bar supply for 2 s: the oil got 1,129.4 J of the flywheel's
+1,016.5 J before, 1.111; now 1,021.0 J of 1,134.4 J, 0.900).
+
+**What it changes.** The stress scenes with a winch motor change their hashes (A-machine, A-monster, B-fleet,
+F-everything, 1,200 steps); the rest do not (B-pickups, C, D, E, G, H, I); each is the same on the pool and on one
+thread. At 600 steps the four have no faults, failed solves or unconverged steps (short-stepped 0, 0, 18 and 19, from
+1, 0, 21 and 23 on main); their network times are within run-to-run noise of main's. Fuzz (5 minutes from seed 400000):
+the same failures on main (458 seeds) and here (470): the chain case's 22, which have no network, and coupled seed
+400159 (§110's, #46's). The fuzzer builds no hydraulic motor, so it cannot reach this change; the tests above and the
+crane scenes are its check.

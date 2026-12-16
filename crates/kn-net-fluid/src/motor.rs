@@ -4,7 +4,7 @@
 //! Control Systems*, 1967, section 3.10; with `D` per revolution, `T = η_hm D_rev Δp / 2π`). The pump run backwards:
 //! the torque is its mechanical port's effort, along the rotation that its inlet's oil drives. Either port may be the
 //! inlet, so it turns both ways and brakes an overrunning load. Between motoring and pumping the switch is the pump's,
-//! smooth and monotone (`docs/decisions.md`, §116; `shaft.rs`).
+//! smooth and monotone (`docs/decisions.md`, §119; `shaft.rs`).
 
 use kn_units::{CubicMetersPerRadian, CubicMetersPerSecond, NewtonMeters, Pascals};
 

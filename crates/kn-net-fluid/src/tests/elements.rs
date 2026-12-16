@@ -10,7 +10,7 @@ const CTX: Ctx = Ctx { dt: Seconds::new(1.0), omega: RadiansPerSecond::ZERO };
 
 /// A 50 cc/rev motor (η_hm = 0.92, no slip) turning at 10 rad/s with 200 bar across it gives `η D_rev Δp / 2π`
 /// = 0.92 × 50e-6 × 200e5 / 2π = 146.4225 N·m (at 10 rad/s it is far outside the switch to pumping, `docs/decisions.md`
-/// §116), and it swallows `D ω` = 50e-6/2π × 10 = 79.577 mL/s. Tolerance 1e-9 (both are exact in its law).
+/// §119), and it swallows `D ω` = 50e-6/2π × 10 = 79.577 mL/s. Tolerance 1e-9 (both are exact in its law).
 #[test]
 fn a_hydraulic_motor_gives_its_torque_and_swallows_its_displacement() {
     let d = CubicMetersPerRadian::from_cc_per_rev(50.0);
