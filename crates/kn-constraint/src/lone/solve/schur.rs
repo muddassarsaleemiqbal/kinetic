@@ -44,18 +44,20 @@ fn try_one_sticks(
         return None;
     }
     let inv = 1.0 / det_st;
-    let inv_st = [c * inv, -b * inv, a * inv];
+    // `K_st⁻¹`, symmetric: `[inv00, inv01, inv11]`.
+    let (inv00, inv01, inv11) = (c * inv, -b * inv, a * inv);
     let [c00, c01, c10, c11] = k_cs;
-    let m00 = c00 * inv_st[0] + c01 * inv_st[1];
-    let m01 = c00 * inv_st[1] + c01 * inv_st[2];
-    let m10 = c10 * inv_st[0] + c11 * inv_st[1];
-    let m11 = c10 * inv_st[1] + c11 * inv_st[2];
+    let m00 = c00 * inv00 + c01 * inv01;
+    let m01 = c00 * inv01 + c01 * inv11;
+    let m10 = c10 * inv00 + c11 * inv01;
+    let m11 = c10 * inv01 + c11 * inv11;
 
-    let s00 = k_sl[0] - (m00 * c00 + m01 * c01);
-    let s01 = k_sl[1] - (m00 * c10 + m01 * c11);
-    let s11 = k_sl[2] - (m10 * c10 + m11 * c11);
-    let ut0 = u_sl[0] - (m00 * u_st[0] + m01 * u_st[1]);
-    let ut1 = u_sl[1] - (m10 * u_st[0] + m11 * u_st[1]);
+    let ([k_sl00, k_sl01, k_sl11], [u_sl0, u_sl1], [u_st0, u_st1]) = (k_sl, u_sl, u_st);
+    let s00 = k_sl00 - (m00 * c00 + m01 * c01);
+    let s01 = k_sl01 - (m00 * c10 + m01 * c11);
+    let s11 = k_sl11 - (m10 * c10 + m11 * c11);
+    let ut0 = u_sl0 - (m00 * u_st0 + m01 * u_st1);
+    let ut1 = u_sl1 - (m10 * u_st0 + m11 * u_st1);
 
     let tr_s = s00 + s11;
     if tr_s <= 1e-18 {
@@ -86,10 +88,10 @@ fn try_one_sticks(
         (alpha * qx, alpha * qy)
     };
 
-    let r0 = u_st[0] + c00 * tx + c10 * ty;
-    let r1 = u_st[1] + c01 * tx + c11 * ty;
-    let sx = -(inv_st[0] * r0 + inv_st[1] * r1);
-    let sy = -(inv_st[1] * r0 + inv_st[2] * r1);
+    let r0 = u_st0 + c00 * tx + c10 * ty;
+    let r1 = u_st1 + c01 * tx + c11 * ty;
+    let sx = -(inv00 * r0 + inv01 * r1);
+    let sy = -(inv01 * r0 + inv11 * r1);
     if sx * sx + sy * sy <= lim_st * lim_st * (1.0 + AT_LIMIT) { Some(([tx, ty], [sx, sy])) } else { None }
 }
 
@@ -131,7 +133,8 @@ pub(super) fn solve_two_point<const N: usize>(
             if !on.lane(lane) {
                 continue;
             }
-            let n = q.lambda[0].lane(lane);
+            let [lambda_n, lambda_t1, lambda_t2] = q.lambda;
+            let n = lambda_n.lane(lane);
             if n > 0.0 {
                 if count < 2
                     && let (Some(si), Some(sl)) = (idx.get_mut(count), lim.get_mut(count))
@@ -140,14 +143,14 @@ pub(super) fn solve_two_point<const N: usize>(
                     *sl = mu * n;
                 }
                 count += 1;
-            } else if q.lambda[1].lane(lane) != 0.0 || q.lambda[2].lane(lane) != 0.0 {
+            } else if lambda_t1.lane(lane) != 0.0 || lambda_t2.lane(lane) != 0.0 {
                 dirty_unloaded = true;
             }
         }
         if count != 2 || dirty_unloaded {
             continue;
         }
-        let [i0, i1] = idx;
+        let ([i0, i1], [lim0, lim1]) = (idx, lim);
         let (Some(q0), Some(q1)) = (points.get(i0), points.get(i1)) else { continue };
         let (Some((r1a, r2a, ka)), Some((r1b, r2b, kb))) = (rows_ref.get(i0), rows_ref.get(i1)) else { continue };
         let fl = fold_l.get(lane).copied().unwrap_or(0.0);
@@ -155,41 +158,42 @@ pub(super) fn solve_two_point<const N: usize>(
         let k00 = [ka.0.lane(lane), ka.1.lane(lane), ka.2.lane(lane)];
         let k11 = [kb.0.lane(lane), kb.1.lane(lane), kb.2.lane(lane)];
         let k01 = cross_block(ims, (r1a, r2a), (r1b, r2b), lane);
-        let t0 = [q0.lambda[1].lane(lane), q0.lambda[2].lane(lane)];
-        let t1 = [q1.lambda[1].lane(lane), q1.lambda[2].lane(lane)];
-        let v0 = [
-            e.row_velocity(r1a).lane(lane) + q0.drift[1].lane(lane) * fl,
-            e.row_velocity(r2a).lane(lane) + q0.drift[2].lane(lane) * fl,
-        ];
-        let v1 = [
-            e.row_velocity(r1b).lane(lane) + q1.drift[1].lane(lane) * fl,
-            e.row_velocity(r2b).lane(lane) + q1.drift[2].lane(lane) * fl,
-        ];
+        // Each point's friction impulses and drifts (the rows after the normal).
+        let ([_, l0_1, l0_2], [_, d0_1, d0_2]) = (q0.lambda, q0.drift);
+        let ([_, l1_1, l1_2], [_, d1_1, d1_2]) = (q1.lambda, q1.drift);
+        let (t0_1, t0_2) = (l0_1.lane(lane), l0_2.lane(lane));
+        let (t1_1, t1_2) = (l1_1.lane(lane), l1_2.lane(lane));
+        let v0_1 = e.row_velocity(r1a).lane(lane) + d0_1.lane(lane) * fl;
+        let v0_2 = e.row_velocity(r2a).lane(lane) + d0_2.lane(lane) * fl;
+        let v1_1 = e.row_velocity(r1b).lane(lane) + d1_1.lane(lane) * fl;
+        let v1_2 = e.row_velocity(r2b).lane(lane) + d1_2.lane(lane) * fl;
+        // Point 0's own block, point 1's, and the cross block between them (row-major).
+        let ([a00, a01, a11], [b00, b01, b11], [c00, c01, c10, c11]) = (k00, k11, k01);
         let u0 = [
-            v0[0] - (k00[0] * t0[0] + k00[1] * t0[1]) - (k01[0] * t1[0] + k01[1] * t1[1]),
-            v0[1] - (k00[1] * t0[0] + k00[2] * t0[1]) - (k01[2] * t1[0] + k01[3] * t1[1]),
+            v0_1 - (a00 * t0_1 + a01 * t0_2) - (c00 * t1_1 + c01 * t1_2),
+            v0_2 - (a01 * t0_1 + a11 * t0_2) - (c10 * t1_1 + c11 * t1_2),
         ];
         let u1 = [
-            v1[0] - (k01[0] * t0[0] + k01[2] * t0[1]) - (k11[0] * t1[0] + k11[1] * t1[1]),
-            v1[1] - (k01[1] * t0[0] + k01[3] * t0[1]) - (k11[1] * t1[0] + k11[2] * t1[1]),
+            v1_1 - (c00 * t0_1 + c10 * t0_2) - (b00 * t1_1 + b01 * t1_2),
+            v1_2 - (c01 * t0_1 + c11 * t0_2) - (b01 * t1_1 + b11 * t1_2),
         ];
-        let ans = try_one_sticks(k00, k11, k01, u0, u1, lim[0], lim[1]).or_else(|| {
-            let k10 = [k01[0], k01[2], k01[1], k01[3]];
-            try_one_sticks(k11, k00, k10, u1, u0, lim[1], lim[0]).map(|(b, a)| (a, b))
+        let ans = try_one_sticks(k00, k11, k01, u0, u1, lim0, lim1).or_else(|| {
+            let k10 = [c00, c10, c01, c11];
+            try_one_sticks(k11, k00, k10, u1, u0, lim1, lim0).map(|(b, a)| (a, b))
         });
-        if let Some((n0, n1)) = ans {
+        if let Some(([n0_1, n0_2], [n1_1, n1_2])) = ans {
             if let Some(s) = solved.get_mut(lane) {
                 *s = true;
             }
             if let (Some(a1), Some(a2)) =
                 (out1.get_mut(i0).and_then(|r| r.get_mut(lane)), out2.get_mut(i0).and_then(|r| r.get_mut(lane)))
             {
-                (*a1, *a2) = (n0[0], n0[1]);
+                (*a1, *a2) = (n0_1, n0_2);
             }
             if let (Some(b1), Some(b2)) =
                 (out1.get_mut(i1).and_then(|r| r.get_mut(lane)), out2.get_mut(i1).and_then(|r| r.get_mut(lane)))
             {
-                (*b1, *b2) = (n1[0], n1[1]);
+                (*b1, *b2) = (n1_1, n1_2);
             }
         }
     }

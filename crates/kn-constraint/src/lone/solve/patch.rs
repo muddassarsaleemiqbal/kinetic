@@ -31,11 +31,13 @@ pub(super) const AT_LIMIT: f64 = 1e-12;
 /// The rows along the friction directions at an anchor `(ra, rb)`, each with its responses.
 #[inline(always)]
 pub(super) fn rows(ra: &WVec, rb: &WVec, inv_inertia: &[WSym; 2]) -> (Row, Row) {
+    let [ka, kb] = inv_inertia;
     let row = |axes| {
         let (a, b) = (Arm::new(ra, axes), Arm::new(rb, axes));
-        Row { j: axes.0, a, b, ia: a.response(&inv_inertia[0]), ib: b.response(&inv_inertia[1]) }
+        Row { j: axes.0, a, b, ia: a.response(ka), ib: b.response(kb) }
     };
-    (row(AXES[1]), row(AXES[2]))
+    let [_, along_t1, along_t2] = AXES;
+    (row(along_t1), row(along_t2))
 }
 
 /// The 2 × 2 block of a pair of friction rows: `(k11, k12, k22)`.
@@ -65,7 +67,8 @@ impl<const N: usize> Patch<N> {
     pub(super) fn new(points: &[Point; N], has: &[Mask; N], used: usize) -> Self {
         let (mut load, mut ca, mut cb) = (Wide::ZERO, WVec::ZERO, WVec::ZERO);
         for (q, &on) in points.iter().zip(has).take(used) {
-            let n = Wide::select(on, q.lambda[0].max(Wide::ZERO), Wide::ZERO);
+            let [lambda_n, ..] = q.lambda;
+            let n = Wide::select(on, lambda_n.max(Wide::ZERO), Wide::ZERO);
             load = load + n;
             ca = ca + q.ra.scale(n);
             cb = cb + q.rb.scale(n);
@@ -75,7 +78,8 @@ impl<const N: usize> Patch<N> {
         let mut offsets = [(Wide::ZERO, Wide::ZERO); N];
         let mut spread = Wide::ZERO;
         for ((q, &on), off) in points.iter().zip(has).zip(&mut offsets).take(used) {
-            let n = Wide::select(on, q.lambda[0].max(Wide::ZERO), Wide::ZERO);
+            let [lambda_n, ..] = q.lambda;
+            let n = Wide::select(on, lambda_n.max(Wide::ZERO), Wide::ZERO);
             let (d1, d2) = (part(&q.ra, 1) - part(&ca, 1), part(&q.ra, 2) - part(&ca, 2));
             *off = (Wide::select(on, d1, Wide::ZERO), Wide::select(on, d2, Wide::ZERO));
             spread = spread + n * (d1 * d1 + d2 * d2);
@@ -168,15 +172,17 @@ pub(super) fn friction<const N: usize>(
     // The drifts' best fit at the centre of pressure (load-weighted).
     let (mut g1, mut g2) = (zero, zero);
     for (q, &on) in points.iter().zip(has).take(used) {
-        let n = Wide::select(on, q.lambda[0].max(zero), zero);
-        g1 = g1 + q.drift[1] * n;
-        g2 = g2 + q.drift[2] * n;
+        let ([lambda_n, ..], [_, drift1, drift2]) = (q.lambda, q.drift);
+        let n = Wide::select(on, lambda_n.max(zero), zero);
+        g1 = g1 + drift1 * n;
+        g2 = g2 + drift2 * n;
     }
     let (g1, g2) = (g1 * inv_load, g2 * inv_load);
     let mut turn = zero;
     for ((q, &on), &(d1, d2)) in points.iter().zip(has).zip(&p.offsets).take(used) {
-        let n = Wide::select(on, q.lambda[0].max(zero), zero);
-        turn = turn + n * (d1 * (q.drift[2] - g2) - d2 * (q.drift[1] - g1));
+        let ([lambda_n, ..], [_, drift1, drift2]) = (q.lambda, q.drift);
+        let n = Wide::select(on, lambda_n.max(zero), zero);
+        turn = turn + n * (d1 * (drift2 - g2) - d2 * (drift1 - g1));
     }
     let turn = turn * inv_spread;
 
@@ -211,9 +217,10 @@ pub(super) fn friction<const N: usize>(
     let mu2 = friction * friction * Wide::splat(1.0 + AT_LIMIT);
     let mut within = solvable;
     for ((q, &on), &(d1, d2)) in points.iter().zip(has).zip(&p.offsets).take(used) {
-        let n = q.lambda[0].max(zero);
+        let [lambda_n, lambda1, lambda2] = q.lambda;
+        let n = lambda_n.max(zero);
         let (a1, a2) = correction(d1, d2);
-        let (t1, t2) = (q.lambda[1] + n * a1, q.lambda[2] + n * a2);
+        let (t1, t2) = (lambda1 + n * a1, lambda2 + n * a2);
         within = within.and(Wide::select(on, t1 * t1 + t2 * t2, zero).gt(mu2 * n * n).not());
     }
     // Unloaded lanes hold no friction; sticking lanes take the spread; the rest slide point by point.
@@ -271,14 +278,13 @@ fn apply_sticking<const N: usize>(
 ) {
     let zero = Wide::ZERO;
     for ((q, &on), &(d1, d2)) in points.iter_mut().zip(has).zip(offsets).take(used) {
-        let n = q.lambda[0].max(zero);
-        let (old1, old2) = (q.lambda[1], q.lambda[2]);
+        let [lambda_n, old1, old2] = q.lambda;
+        let n = lambda_n.max(zero);
         let (a1, a2) = correction(d1, d2);
         let new1 = Wide::select(on, Wide::select(within, old1 + n * a1, zero), old1);
         let new2 = Wide::select(on, Wide::select(within, old2 + n * a2, zero), old2);
         let dropped = on.and(within.not()).and(old1.ne(zero).or(old2.ne(zero)));
-        q.lambda[1] = new1;
-        q.lambda[2] = new2;
+        q.lambda = [lambda_n, new1, new2];
         if dropped.any() {
             let (pr1, pr2) = rows(&q.ra, &q.rb, inv_inertia);
             e.push(&pr1, Wide::select(dropped, -old1, zero));
@@ -317,15 +323,16 @@ fn apply_sliding<const N: usize>(
     for ((((q, &on), &(d1, d2)), &(r1, r2, (k11, k12, k22))), (&s1, &s2)) in
         points.iter_mut().zip(has).zip(offsets).zip(rows_ref.iter()).zip(schur1.iter().zip(&schur2)).take(used)
     {
-        let n = q.lambda[0].max(zero);
-        let (old1, old2) = (q.lambda[1], q.lambda[2]);
+        let [lambda_n, old1, old2] = q.lambda;
+        let n = lambda_n.max(zero);
         let (a1, a2) = correction(d1, d2);
         let (stick1, stick2) = (Wide::select(within, old1 + n * a1, zero), Wide::select(within, old2 + n * a2, zero));
         // Sliding: two-point Schur lanes take their exact simultaneous answer; the rest solve point by point.
         let (mut new1, mut new2) = (Wide::select(solved_2pt, s1, stick1), Wide::select(solved_2pt, s2, stick2));
         if pgs_slides.and(on).any() {
-            let u1 = e.row_velocity(&r1) + q.drift[1] * fold;
-            let u2 = e.row_velocity(&r2) + q.drift[2] * fold;
+            let [_, drift1, drift2] = q.drift;
+            let u1 = e.row_velocity(&r1) + drift1 * fold;
+            let u2 = e.row_velocity(&r2) + drift2 * fold;
             let (lim, l1, l2) = ((friction * n).lanes(), old1.lanes(), old2.lanes());
             let (u1, u2, (k11, k12, k22)) = (u1.lanes(), u2.lanes(), (k11.lanes(), k12.lanes(), k22.lanes()));
             let (mut a, mut b) = (new1.lanes(), new2.lanes());
@@ -349,8 +356,7 @@ fn apply_sliding<const N: usize>(
         let (d1, d2) = (Wide::select(non_stick, new1 - old1, zero), Wide::select(non_stick, new2 - old2, zero));
         e.push(&r1, d1);
         e.push(&r2, d2);
-        q.lambda[1] = new1;
-        q.lambda[2] = new2;
+        q.lambda = [lambda_n, new1, new2];
     }
     if within.any() {
         e.push(cr1, Wide::select(within, -x1, zero));

@@ -470,13 +470,14 @@ pub(crate) fn row_trees(row: &Row) -> [Option<usize>; 3] {
             Side::Still => None,
         };
     }
-    if out[1] == out[0] {
-        out[1] = None;
+    let [first, mut second, mut third] = out;
+    if second == first {
+        second = None;
     }
-    if out[2] == out[0] || out[2] == out[1] {
-        out[2] = None;
+    if third == first || third == second {
+        third = None;
     }
-    out
+    [first, second, third]
 }
 
 /// The rotation vector taking frame a to frame b (world axes), small-angle exact.

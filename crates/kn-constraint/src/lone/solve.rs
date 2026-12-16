@@ -51,7 +51,8 @@ impl Row {
     #[inline(always)]
     fn new(q: &Point, axes: (usize, usize, usize), inv_inertia: &[WSym; 2]) -> Self {
         let (a, b) = (Arm::new(&q.ra, axes), Arm::new(&q.rb, axes));
-        Self { j: axes.0, a, b, ia: a.response(&inv_inertia[0]), ib: b.response(&inv_inertia[1]) }
+        let [ka, kb] = inv_inertia;
+        Self { j: axes.0, a, b, ia: a.response(ka), ib: b.response(kb) }
     }
 }
 
@@ -79,7 +80,8 @@ impl Ends {
     fn load(c: &Bundle, frame: &Frame, state: &[BodyState]) -> Self {
         let (va, vb) = (gather(&c.a, state, |s| s.v.get()), gather(&c.b, state, |s| s.v.get()));
         let (wa, wb) = (gather(&c.a, state, |s| s.w.get()), gather(&c.b, state, |s| s.w.get()));
-        let ims = c.inv_mass[0] + c.inv_mass[1];
+        let [ima, imb] = c.inv_mass;
+        let ims = ima + imb;
         Self { u: frame.to(vb - va), wa: frame.to(wa), wb: frame.to(wb), ims }
     }
 
@@ -181,13 +183,14 @@ impl Bundle {
         let frame = self.frame();
         let start = Ends::load(self, &frame, state);
         let mut e = start;
+        // Each axis written out, so that it is a constant and the vectors' parts stay in registers.
+        let [along_n, along_t1, along_t2] = AXES;
         for (k, q) in self.points.iter().enumerate().take(self.used()) {
             let on = self.has(k);
-            // Each axis written out, so that it is a constant and the vectors' parts stay in registers.
             let [n, t1, t2] = q.lambda;
-            e.push(&Row::new(q, AXES[0], &self.inv_inertia), Wide::select(on, n, Wide::ZERO));
-            e.push(&Row::new(q, AXES[1], &self.inv_inertia), Wide::select(on, t1, Wide::ZERO));
-            e.push(&Row::new(q, AXES[2], &self.inv_inertia), Wide::select(on, t2, Wide::ZERO));
+            e.push(&Row::new(q, along_n, &self.inv_inertia), Wide::select(on, n, Wide::ZERO));
+            e.push(&Row::new(q, along_t1, &self.inv_inertia), Wide::select(on, t1, Wide::ZERO));
+            e.push(&Row::new(q, along_t2, &self.inv_inertia), Wide::select(on, t2, Wide::ZERO));
         }
         let p = impulse(&self.points, &[[Wide::ZERO; 3]; MAX_POINTS], self.used());
         e.store(&start, p, self, &frame, state);
@@ -253,9 +256,10 @@ impl Bundle {
         // points loaded the first of them more each step, which leaned it (#82).
         // The coarse space is for the soft (pushing) rows in the biased pass, the rigid ones in the relaxing pass.
         let (_, ms, is) = speculative(Wide::splat(-1.0), h, BIAS, soft);
-        let unused = Row::new(&Point::default(), AXES[0], &inv_inertia);
+        let [along_n, ..] = AXES;
+        let unused = Row::new(&Point::default(), along_n, &inv_inertia);
         let normals: [Row; N] = core::array::from_fn(|i| match points.get(i) {
-            Some(q) if i < used => Row::new(q, AXES[0], &inv_inertia),
+            Some(q) if i < used => Row::new(q, along_n, &inv_inertia),
             _ => unused,
         });
         // Every sweep of either pass starts with the coarse step on the patch's rigid modes (`coarse.rs`), monotone so
@@ -294,11 +298,13 @@ impl Bundle {
         let (dp, tha, thb) = (frame.n.dot(dpb - dpa), frame.to(tha), frame.to(thb));
         let turn = |t: WVec, r: WVec, arm: Arm| arm.dot(&t) + Wide::splat(0.5) * (t.x * t.dot(r) - t.dot(t) * r.x);
         let mut out = [Wide::ZERO; N];
+        let [along_n, ..] = AXES;
         for (s, q) in out.iter_mut().zip(&self.points).take(used) {
             // A round side turns about its centre of curvature, `r ∓ ρ n` (`Point::round`; `n` the frame's first axis).
             let centre = |r: WVec, shift: Wide| WVec { x: Wide::select(shift.ne(Wide::ZERO), r.x + shift, r.x), ..r };
-            let (ca, cb) = (centre(q.ra, -q.round[0]), centre(q.rb, q.round[1]));
-            let (a, b) = (Arm::new(&ca, AXES[0]), Arm::new(&cb, AXES[0]));
+            let [round_a, round_b] = q.round;
+            let (ca, cb) = (centre(q.ra, -round_a), centre(q.rb, round_b));
+            let (a, b) = (Arm::new(&ca, along_n), Arm::new(&cb, along_n));
             *s = q.s0 + dp + turn(thb, cb, b) - turn(tha, ca, a);
         }
         out
@@ -536,11 +542,12 @@ fn split_sweep<const BIAS: bool, const N: usize>(
             continue;
         }
         let (bias_v, mass_scale, impulse_scale) = speculative(s, h, BIAS, soft);
-        let lambda = q.lambda[0];
-        let d = -q.mass * mass_scale * (e.row_velocity(r) + q.drift[0] * fold + bias_v) - impulse_scale * lambda;
+        let ([lambda_n, ..], [drift_n, ..]) = (&mut q.lambda, q.drift);
+        let lambda = *lambda_n;
+        let d = -q.mass * mass_scale * (e.row_velocity(r) + drift_n * fold + bias_v) - impulse_scale * lambda;
         let new = Wide::select(live, (lambda + d).max(Wide::ZERO), lambda);
         e.push(r, new - lambda);
-        q.lambda[0] = new;
+        *lambda_n = new;
     }
     patch::friction(e, (points, tangents), has, used, friction, fold, inv_inertia);
     if keep_mask.any() {

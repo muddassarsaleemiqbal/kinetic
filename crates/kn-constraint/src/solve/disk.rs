@@ -26,7 +26,7 @@ impl Part<'_> {
     /// `J_a M⁻¹ J_bᵀ`: row `a`'s velocity for a unit impulse along row `b`, two rows of one contact point, on the
     /// same sides.
     pub(super) fn cross_response(&mut self, a: &Row, b: &Row) -> f64 {
-        if b.fast[0].is_some() {
+        if matches!(b.fast, [Some(_), _]) {
             return a
                 .sides
                 .iter()
@@ -76,14 +76,14 @@ impl Part<'_> {
 /// A point's two friction impulses `lambda`, updated together for their rows' velocities `v` with the rows' effective
 /// inverse mass `[k₁₁, k₁₂, k₂₂]`, onto the disk of radius `limit`.
 pub(crate) fn disk_block(lambda: [f64; 2], v: [f64; 2], k: [f64; 3], limit: f64) -> (f64, f64) {
-    let [k11, k12, k22] = k;
+    let ([k11, k12, k22], [lambda1, lambda2], [v1, v2]) = (k, lambda, v);
     // K's eigenvectors (columns of a rotation) and eigenvalues, the larger first.
     let half = 0.5 * (k11 - k22);
     let d = kn_math::det::sqrt(half * half + k12 * k12);
     let mid = 0.5 * (k11 + k22);
     let (l1, l2) = (mid + d, mid - d);
     if l1 <= 0.0 {
-        return (lambda[0], lambda[1]);
+        return (lambda1, lambda2);
     }
     // The first eigenvector, from whichever of K − l₁ I's rows is the better conditioned. `l₁ − k₂₂ = half + d` and
     // `l₁ − k₁₁ = d − half`, each a sum of two terms of one sign: formed as differences they cancelled to zero for a
@@ -99,13 +99,13 @@ pub(crate) fn disk_block(lambda: [f64; 2], v: [f64; 2], k: [f64; 3], limit: f64)
     };
     let to = |x: f64, y: f64| (ex * x + ey * y, -ey * x + ex * y);
     let back = |p: f64, q: f64| (ex * p - ey * q, ey * p + ex * q);
-    let (lp, lq) = to(lambda[0], lambda[1]);
-    let (vp, vq) = to(v[0], v[1]);
-    let eig = [l1, if l2 > BLOCKED * l1 { l2 } else { 0.0 }];
+    let (lp, lq) = to(lambda1, lambda2);
+    let (vp, vq) = to(v1, v2);
+    // K's eigenvalues, a blocked second one as zero.
+    let (k1, k2) = (l1, if l2 > BLOCKED * l1 { l2 } else { 0.0 });
 
     // Sticking: each direction that moves anything stops; one that moves nothing keeps its impulse.
-    let target = [lp - vp / l1, if eig[1] > 0.0 { lq - vq / eig[1] } else { lq }];
-    let [tp, tq] = target;
+    let (tp, tq) = (lp - vp / l1, if k2 > 0.0 { lq - vq / k2 } else { lq });
     if tp * tp + tq * tq <= limit * limit {
         return back(tp, tq);
     }
@@ -115,7 +115,6 @@ pub(crate) fn disk_block(lambda: [f64; 2], v: [f64; 2], k: [f64; 3], limit: f64)
     // Sliding: the disk's point nearest the target in K's metric, `x_i = k_i t_i / (k_i + μ)` with `μ ≥ 0` putting it
     // on the circle. A direction that moves nothing goes to zero for any `μ > 0`; if the moving one alone fits, it
     // keeps its target and the other takes what is left of the disk.
-    let [k1, k2] = eig;
     if k2 == 0.0 && tp.abs() <= limit {
         let room = kn_math::det::sqrt(limit * limit - tp * tp);
         return back(tp, tq.signum() * room.min(tq.abs()));

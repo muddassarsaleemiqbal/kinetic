@@ -167,7 +167,8 @@ impl Bundle {
 
     /// The contact frame: the normal and the friction directions.
     pub(crate) fn frame(&self) -> Frame {
-        Frame { n: self.n, t1: self.t[0], t2: self.t[1] }
+        let [t1, t2] = self.t;
+        Frame { n: self.n, t1, t2 }
     }
 
     /// Writes each lane's head (or empties it); the points are filled in by [`Bundle::prepare`].
@@ -193,7 +194,7 @@ impl Bundle {
         let n = h.map(|h| h.n);
         let t = n.map(tangents);
         self.n = WVec::new(n);
-        self.t = [WVec::new(t.map(|t| t[0])), WVec::new(t.map(|t| t[1]))];
+        self.t = [WVec::new(t.map(|[t1, _]| t1)), WVec::new(t.map(|[_, t2]| t2))];
     }
 
     /// Lane `lane`'s bodies, still pose and points.
@@ -229,7 +230,8 @@ impl Bundle {
                 }
             }
             for (k, p) in kept.iter_mut().zip(found) {
-                for (row, v) in k.iter_mut().zip([p.lambda_n, p.lambda_t[0], p.lambda_t[1]]) {
+                let [lambda_t1, lambda_t2] = p.lambda_t;
+                for (row, v) in k.iter_mut().zip([p.lambda_n, lambda_t1, lambda_t2]) {
                     if let Some(x) = row.get_mut(lane) {
                         *x = v;
                     }
@@ -315,10 +317,12 @@ impl Bundle {
         // first substep's anchors, a body turned since read its rows' diagonals wrong, and a row whose diagonal had
         // grown past twice the kept one swung between its answer's overshoot and none from sweep to sweep (the round
         // 16 review, finding 9).
-        let (ims, threshold, one) = (self.inv_mass[0] + self.inv_mass[1], Wide::splat(NO_RESPONSE), Wide::splat(1.0));
+        let [im_a, im_b] = self.inv_mass;
+        let (ims, threshold, one) = (im_a + im_b, Wide::splat(NO_RESPONSE), Wide::splat(1.0));
         let [ka, kb] = self.inv_inertia;
+        let [normal, ..] = AXES;
         for q in self.points.iter_mut().take(used) {
-            let (a, b) = (Arm::new(&q.ra, AXES[0]), Arm::new(&q.rb, AXES[0]));
+            let (a, b) = (Arm::new(&q.ra, normal), Arm::new(&q.rb, normal));
             let k = ims + a.dot(&a.response(&ka)) + b.dot(&b.response(&kb));
             q.mass = Wide::select(k.gt(threshold), one.over(k), Wide::ZERO);
         }

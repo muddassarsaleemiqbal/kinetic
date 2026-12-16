@@ -244,17 +244,18 @@ pub(super) fn try_step<const N: usize>(
         .zip(dn.iter_mut().zip(dt1.iter_mut().zip(dt2.iter_mut())))
         .take(used)
     {
-        let w = Wide::select(on_a, q.lambda[0].max(zero), zero);
+        let [lambda_n, lambda_t1, lambda_t2] = q.lambda;
+        let w = Wide::select(on_a, lambda_n.max(zero), zero);
         let del_n = Wide::select(on_a, c0 * dx0 + c1 * dx1 + c2 * dx2, zero);
         let del_t1 = w * (dx3 * inv_load - dx_tw * d2 * inv_spread);
         let del_t2 = w * (dx4 * inv_load + dx_tw * d1 * inv_spread);
-        let new_n = q.lambda[0] + del_n;
-        let new_t1 = q.lambda[1] + del_t1;
-        let new_t2 = q.lambda[2] + del_t2;
+        let new_n = lambda_n + del_n;
+        let new_t1 = lambda_t1 + del_t1;
+        let new_t2 = lambda_t2 + del_t2;
         let non_neg = on_a.not().or(new_n.gt(Wide::splat(-1e-12)));
         let clamped_n = new_n.max(zero);
         let in_cone = Wide::select(on_a, new_t1 * new_t1 + new_t2 * new_t2, zero).gt(mu2 * clamped_n * clamped_n).not();
-        let idle_clean = on_h.and(on_a.not()).not().or(q.lambda[0].eq_zero_or_neg(q.lambda[1], q.lambda[2]));
+        let idle_clean = on_h.and(on_a.not()).not().or(lambda_n.eq_zero_or_neg(lambda_t1, lambda_t2));
         take = take.and(non_neg).and(in_cone).and(idle_clean);
         *sdn = del_n;
         *sdt1 = del_t1;
@@ -266,11 +267,12 @@ pub(super) fn try_step<const N: usize>(
     for ((q, nr), (&del_n, (&del_t1, &del_t2))) in
         points.iter_mut().zip(normals).zip(dn.iter().zip(dt1.iter().zip(&dt2))).take(used)
     {
-        let new_n = Wide::select(take, (q.lambda[0] + del_n).max(zero), q.lambda[0]);
-        e.push(nr, new_n - q.lambda[0]);
-        q.lambda[0] = new_n;
-        q.lambda[1] = Wide::select(take, q.lambda[1] + del_t1, q.lambda[1]);
-        q.lambda[2] = Wide::select(take, q.lambda[2] + del_t2, q.lambda[2]);
+        let [old_n, old_t1, old_t2] = q.lambda;
+        let new_n = Wide::select(take, (old_n + del_n).max(zero), old_n);
+        e.push(nr, new_n - old_n);
+        let new_t1 = Wide::select(take, old_t1 + del_t1, old_t1);
+        let new_t2 = Wide::select(take, old_t2 + del_t2, old_t2);
+        q.lambda = [new_n, new_t1, new_t2];
     }
     e.push(&sys.r1, Wide::select(take, dx3, zero));
     e.push(&sys.r2, Wide::select(take, dx4, zero));

@@ -42,16 +42,15 @@ pub(crate) trait View {
 
     /// A contact's separation, world normal and anchors now, from the bodies' current poses.
     fn separation(&self, kind: &Kind) -> (f64, DVec3, DVec3, DVec3) {
-        let Kind::Normal { a, b, local_a, local_b, n, round, centre } = *kind else {
+        let Kind::Normal { a, b, local_a, local_b, n, round: [round_a, round_b], centre: [centre_a, centre_b] } = *kind
+        else {
             return (0.0, DVec3::Y, DVec3::ZERO, DVec3::ZERO);
         };
         let (pa, pb) = (self.pose_of(a), self.pose_of(b));
         // A round side's contact is where the normal through its centre of curvature meets its surface, however the
         // body has turned since the point was found (`ContactPoint::round`).
-        let xa =
-            if round[0] > 0.0 { pa.transform_point(centre[0]) + n * round[0] } else { pa.transform_point(local_a) };
-        let xb =
-            if round[1] > 0.0 { pb.transform_point(centre[1]) - n * round[1] } else { pb.transform_point(local_b) };
+        let xa = if round_a > 0.0 { pa.transform_point(centre_a) + n * round_a } else { pa.transform_point(local_a) };
+        let xb = if round_b > 0.0 { pb.transform_point(centre_b) - n * round_b } else { pb.transform_point(local_b) };
         ((xb - xa).dot(n), n, xa, xb)
     }
 

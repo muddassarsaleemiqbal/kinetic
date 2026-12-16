@@ -71,7 +71,7 @@ impl Part<'_> {
 
     /// Applies an impulse `lambda` along a row.
     pub(super) fn apply_row(&mut self, row: &Row, lambda: f64) {
-        if row.fast[0].is_some() {
+        if matches!(row.fast, [Some(_), _]) {
             for &(tree, response) in row.fast.iter().flatten() {
                 if let Some(t) = self.trees.get_mut(tree) {
                     let d = response * lambda;
@@ -256,7 +256,7 @@ impl Part<'_> {
                 continue;
             }
             let holds = row.held != 0.0 && row_trees(row).into_iter().flatten().any(|t| self.holds(t));
-            if row.fast[0].is_some() && !holds {
+            if matches!(row.fast, [Some(_), _]) && !holds {
                 self.apply_row(row, row.lambda);
                 continue;
             }
@@ -316,8 +316,9 @@ impl Part<'_> {
             if row.mass == 0.0 && paired.is_none() {
                 continue;
             }
-            let single = if row.fast[0].is_none() { self.single_link(&row) } else { None };
-            let mut slot = self.join_cluster(&mut cl, single, row.fast[0].is_none());
+            let slow = matches!(row.fast, [None, _]);
+            let single = if slow { self.single_link(&row) } else { None };
+            let mut slot = self.join_cluster(&mut cl, single, slow);
             // The row's link's velocity, local to its cluster.
             let local: Option<Sv> = slot.and_then(|k| cl.as_ref().map(|c| self.cluster_velocity(c, k)));
             let read = |part: &mut Self, row: &Row| match (single, local) {

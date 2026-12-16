@@ -118,10 +118,11 @@ impl LoneRope {
             (link, body_pose, m.inv_mass(), m.inv_inertia())
         };
 
-        let (link_a, pose_a, im_a, ii_a) = side_pose(self.a, self.still[0], self.bodies[0]);
-        let (link_b, pose_b, im_b, ii_b) = side_pose(self.b, self.still[1], self.bodies[1]);
-        let pa = pose_a.transform_point(self.local[0]);
-        let pb = pose_b.transform_point(self.local[1]);
+        let ([still_a, still_b], [body_a, body_b], [local_a, local_b]) = (self.still, self.bodies, self.local);
+        let (link_a, pose_a, im_a, ii_a) = side_pose(self.a, still_a, body_a);
+        let (link_b, pose_b, im_b, ii_b) = side_pose(self.b, still_b, body_b);
+        let pa = pose_a.transform_point(local_a);
+        let pb = pose_b.transform_point(local_b);
         self.span = Span { a: pa, b: pb };
         self.u = self.span.direction();
         self.c = self.free - self.span.length();

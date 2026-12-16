@@ -285,8 +285,9 @@ impl<const N: usize> Coarse<N> {
         {
             let live = on.and(q.mass.ne(Wide::ZERO));
             let (bias_v, mass_scale, _) = speculative(s, h, bias, soft);
-            *ri = mass_scale * (e.row_velocity(r) + q.drift[0] * fold + bias_v);
-            *li = q.lambda[0];
+            let ([lambda_n, ..], [drift_n, ..]) = (q.lambda, q.drift);
+            *ri = mass_scale * (e.row_velocity(r) + drift_n * fold + bias_v);
+            *li = lambda_n;
             gaps = gaps.or(live.and(s.gt(Wide::splat(1e-12))));
         }
         // In the relaxing pass every row is rigid, a gap's only shifting its target speed, and the space holds the
@@ -295,7 +296,8 @@ impl<const N: usize> Coarse<N> {
         let stepped = self.step((&lambda, &residual), normals, is, one_mode, used);
         for ((q, r), (&new, &old)) in points.iter_mut().zip(normals).zip(stepped.iter().zip(&lambda)).take(used) {
             e.push(r, new - old);
-            q.lambda[0] = new;
+            let [lambda_n, ..] = &mut q.lambda;
+            *lambda_n = new;
         }
     }
 

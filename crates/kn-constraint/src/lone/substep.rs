@@ -476,8 +476,8 @@ impl Scene<'_> {
         // Also record packed ropes' last-substep impulses on composite and fixed-world riders.
         let rope_base = lone.bundles.len();
         for (ri, r) in lone.ropes.iter().enumerate() {
-            for (side_i, (packed, body, b_side)) in
-                [(r.a, r.bodies[0], false), (r.b, r.bodies[1], true)].into_iter().enumerate()
+            let [body_a, body_b] = r.bodies;
+            for (side_i, (packed, body, b_side)) in [(r.a, body_a, false), (r.b, body_b, true)].into_iter().enumerate()
             {
                 let Some((tree, rider, shift)) = resolve(packed, body) else { continue };
                 let imp = r.spatial_impulse(b_side);

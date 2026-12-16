@@ -130,7 +130,7 @@ impl Part<'_> {
 
     /// Moves the bodies by the response to a position impulse `y` along a row.
     fn displace_row(&mut self, row: &Row, y: f64) {
-        if row.fast[0].is_some() {
+        if matches!(row.fast, [Some(_), _]) {
             for &(tree, response) in row.fast.iter().flatten() {
                 if let Some(l) = self.trees.get_mut(tree).and_then(|t| t.links.first_mut()) {
                     let d = response * y;
@@ -299,7 +299,7 @@ impl Part<'_> {
     fn displace_block(&mut self, solved: &[(Row, f64)], mut replay: Option<&mut Replay>) {
         let mut per_tree: Vec<(usize, Vec<Source>)> = Vec::new();
         for &(ref row, yk) in solved {
-            if row.fast[0].is_some() {
+            if matches!(row.fast, [Some(_), _]) {
                 self.displace_row(row, yk);
                 continue;
             }

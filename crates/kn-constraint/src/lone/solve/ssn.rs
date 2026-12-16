@@ -122,7 +122,8 @@ impl<const P: usize, const D: usize> LaneProblem<P, D> {
         let dim = m * 3;
         let ims = e.ims.lane(lane);
         let mu = friction.lane(lane).max(0.0);
-        let (ia, ib) = (sym_lane(&inv_inertia[0], lane), sym_lane(&inv_inertia[1], lane));
+        let [ka, kb] = inv_inertia;
+        let (ia, ib) = (sym_lane(ka, lane), sym_lane(kb, lane));
         let (u_vel, wa, wb) = (vec_lane(&e.u, lane), vec_lane(&e.wa, lane), vec_lane(&e.wb, lane));
 
         let mut a_arm = [DVec3::ZERO; D];
