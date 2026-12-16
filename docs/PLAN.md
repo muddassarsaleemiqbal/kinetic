@@ -1170,20 +1170,21 @@ time is per rendered frame at 60 fps, all substeps included. It leaves the rende
 | The collapse | ≤ 12 ms (re-set from 60 Hz's 6 ms; decisions §65) | no frame over 33 ms |
 | 10,000 loose bodies settling (Phase 1a) | ≤ 4 ms a step | ≤ 8 ms |
 
-**Where the scenes stand** (decisions §58, 2026-12-16, under the background-load harness: `stress-load`, three runs
-under load, the average their mean and the worst the work's peak, each frame's least over the runs; 0 faults):
+**Where the scenes stand** (decisions §58, and for B, F and G §88's M4 run at commit `10e4e3d`; 2026-12-16, under the
+background-load harness: `stress-load`, three runs under load, the average their mean and the worst the work's peak,
+each frame's least over the runs; 0 faults). Eight of the eleven are met:
 
 | Scene | Average | Worst (work peak) | Met |
 |---|---|---|---|
 | A | 1.68 ms | 2.46 ms | yes |
 | A-monster | 5.28 ms | 7.74 ms | yes |
-| B fleet | 6.73 ms | 9.54 ms | no |
-| B pickups | 6.00 ms | 11.36 ms | no (worst) |
+| B fleet | 6.43 ms (budget 6) | 8.82 ms (9) | no (average) |
+| B pickups | 5.86 ms (6) | 11.42 ms (9) | no (worst) |
 | C harness | 0.253 ms a step | hitch 2.77 ms | yes |
 | D grid | 0.061 ms a step | hitch 3.00 ms | yes |
 | E hydraulics | 0.274 ms a step | — | yes |
-| F everything | 8.81 ms | 12.42 ms | no |
-| G collapse | 14.67 ms (budget 12, §65) | 35.6 ms (33); M4 re-measure pending (§66) | no |
+| F everything | 7.61 ms (8) | 11.39 ms (12) | yes |
+| G collapse | 13.25 ms (12, §65) | 25.03 ms (33) | no (average) |
 | H pile | 0.27–0.29 ms a step | 6.70–7.66 ms a step (§59) | yes |
 | I vehicle | 6.86 ms | 8.01 ms | yes |
 
@@ -1194,8 +1195,9 @@ The crane's solve has since been made cheaper in five steps (§73–§74, §77�
 bit for bit as it was and one (§74, the block Cholesky form) changing only the order of its sums: on one thread the fleet's frame is about 6 % less work, the pickups' about 2 % and F's about 8 %
 (§80). Two more (§85, §87) stop the crane's joints flipping on and off their stops: each step now starts its stops
 from where the last left them, and the fleet's crane solves fell from 10,480 to 6,440 for 4,800 crane steps, its crane
-solve about 10 % less work on the profiler. The fleet's and the pickups' averages and F's worst frame need the M4's
-`stress-load` to say whether they are now met; the table above stays the M4's until then.
+solve about 10 % less work on the profiler. The M4 measured B, F and G again at `10e4e3d`, after all of these
+(§88): F is now met, G's worst frame fell from 35.6 to 25.0 ms, and what is left is the fleet's average, the pickups'
+worst frame and G's average.
 
 **Scaling:** each scene is also measured at 1×, 2×, 4× and 8× its size. The cost must grow close to linearly, so a
 creation twice as big costs about twice as much, never four times.

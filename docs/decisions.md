@@ -6674,3 +6674,25 @@ machine). Pending the owner's M4.
 **Results.** Every workspace test passes. At 300 frames, no faults, the same on 1 and 4 threads. A 8d4a69638eb8fc13,
 A-monster 02ad441c5bc0e686, B-fleet b921c023c95f8986, F c0233c06026d14aa and I eeb690277980089d change; B-pickups, C, D,
 E, G and H are unchanged (§85).
+
+## 88. The M4 measures B, F and G at `10e4e3d`: F is met, eight of eleven (2026-12-16)
+
+**Measured** by the owner on the M4, `stress-load B-fleet,B-pickups,F-everything,G-collapse 1 600 180` at commit
+`10e4e3d` (after §73–§87), on a quiet machine (load 2.5 at the start, no other build), 0 faults in every run. An earlier
+run on the same Mac overlapped another project's build and is discarded.
+
+| Scene | Average (budget) | Worst, work peak (budget) | Met |
+|---|---|---|---|
+| B fleet | 6.431 ms (6) | 8.819 ms (9) | no: the average, about 7 % over |
+| B pickups | 5.855 ms (6) | 11.421 ms (9) | no: the worst, about 27 % over |
+| F everything | 7.610 ms (8) | 11.385 ms (12) | yes, by 2 to 5 %, one clean run |
+| G collapse | 13.254 ms (12) | 25.033 ms (33) | no: the average, about 10 % over; the worst fell from 35.6 |
+
+Single-run outlier frames, left out of the work peak as the harness does: G 41.9 and 34.2 ms, the fleet 26.3 ms.
+
+**What it changes.** PLAN §17.3's table takes these four rows; the other seven stand from §58. Eight of the eleven
+scenes are met (A, A-monster, C, D, E, F, H, I). The next work aims at what is left: the pickups' worst frame (their
+landing frames: on the cloud machine, one thread, the frames where the hundred rigs land cost 130 to 180 ms against
+about 92, nearly all of it the contact pairs, their narrow phase 17 to 24 ms and their solve 38 to 45 ms against 6.6 and
+3.5 in an ordinary frame), the fleet's average and
+G's average.
