@@ -6712,3 +6712,42 @@ bit for bit as before.
 
 **Results.** At 300 frames the fixed-frame hashes of A, A-monster, F, G and H are unchanged, the same on 1 and 4
 threads, no faults. A cost-only change with nothing to see on this machine's noise; not timed.
+
+## 90. What keeps scene G's rubble awake, measured (no change made) (2026-12-16)
+
+**The question.** G's average is about 10 % over its budget on the M4 (§88). On the cloud machine, one thread, its
+last 1,500 of 2,400 steps cost as much as the fall (20 to 25 ms a step), with 590 to 650 of its 2,022 bodies awake
+and about 13,500 contacts while the whole scene's kinetic energy is 2 to 8 J. Was the rubble kept awake by a defect?
+
+**What keeps it awake** (the sleep update's own reasons, `kn_math::profile`, and a temporary log of every tree read as
+moving, all taken out again):
+
+- The 80 buckets are still being filled at the end of the 10 s run (a bucket fills in 9 to 45 s at its seeded rate), so
+  each is changed every step and awake with its rope's other end, by design (§37, §38: a change faster than 1 % of its
+  mass a second wakes the tree). The sleep profile counted them as "group moving", not "moving or acted on", because
+  the update clears `poked` before it counts; a reporting slip only.
+- Two to six trees at a time read as moving in the settled pile: a bucket slowly tipping over the rubble it landed on
+  (real), a member hanging on its rope against its bucket's side and bouncing on it, members creeping 1 to 3 cm a
+  second (the creep §37 measured: 57 to 92 trees past 2 mm a second at 10 s), and short fragments rocking where they
+  lie, their turn rate growing from 0.2 to 2.6 rad/s and falling back.
+- About 180 trees a step are kept by the mass rule's "resting on an awake tree" (#95) and 70 by "lighter beside an
+  awake tree", stacked on those.
+
+**Measured levers, none kept** (2,400 steps, one thread; sweeps are the packed solver's per-step counts, a work
+measure; times on this machine vary by up to 1.5×):
+
+| Variant | Awake at the end | Biased / relaxing sweeps a step | Average step |
+|---|---|---|---|
+| As it is | 594 | 1,356 / 2,593 | 19.3 ms |
+| A bucket being filled is not a mover (its neighbours not held) | 570 | 1,329 / 2,530 | 19.4 ms |
+| No filling after 3 s (a measurement, not the scene) | 342 | 1,196 / 2,252 | 18.2 ms |
+| No "resting on an awake tree" rule (wrong: #95's see-saw) | 420 | 1,128 / 2,192 | 22.9 ms (noise) |
+
+Cut out with its neighbours (frozen, or free with their welds), a rocking fragment settles and sleeps within 0.75 to
+1.75 s: the rocking needs the whole pile, its warm-start impulses and its sticking anchors, and could not be reduced to
+a test. So no defect was found to fix, and even dropping a rule that #95 shows is needed would save at most about
+15 % of the solver's sweeps. A principled way to that 15 % would be to let a tree resting on an awake one sleep while
+its last contact impulses keep loading its support (the static assumption `reload.rs` already makes); it is recorded
+here, not built, as it changes how every sleeper meets an awake body.
+
+**Next.** G's average is left to the cost of each awake contact; the work turns to the pickups' worst frame.
