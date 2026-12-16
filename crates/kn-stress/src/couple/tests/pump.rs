@@ -1,10 +1,11 @@
 //! A light rotor turning a pump that feeds a cylinder under a light load (issue #46, fuzz seed 401583): two ports on
-//! one stiff chamber, each stiff against its own joint's inertia.
+//! one stiff chamber, each stiff against its own joint's inertia. And a flywheel spun up by a pump its oil back-drives
+//! (issue #103).
 
 use kn_math::{DQuat, DVec3};
 use kn_net::dc::{Battery, DcMotor, Switch};
 use kn_net::fluid::{Cylinder, DirectionalValve, HYDRAULIC_OIL, Pump, Relief, Tank};
-use kn_net::{Domain, Network, Node};
+use kn_net::{Ctx, Domain, Element, Network, Node};
 use kn_physics::{BodyDesc, BodyId, JointKind, MassProperties, Material, Pose, Settings, World};
 use kn_units::{
     Coulombs, CubicMeters, CubicMetersPerRadian, CubicMetersPerSecond, Henries, KilogramsPerCubicMeter, Meters, Ohms,
@@ -74,9 +75,8 @@ fn pumped() -> Pumped {
 /// (2.78e-4 m² a path), feeding the cap end of a 0.238 m cylinder of 0.272 m stroke that lifts a 1.46 m foam cube
 /// (3.5 kg) on a slider from the bottom of its travel. The supply opens at 0.5 s. From then on nothing drives the rig,
 /// so its mechanical energy (the rotor's spin, the load's motion and its height above where it stood then) can only
-/// fall, but for what the oil held then (a few bar in 0.6 L: under 0.1 J) and the pump's efficiency, counted against
-/// the rotation both ways (a ninth of what the oil gives back through it). Tolerance: a tenth of the energy at the
-/// opening.
+/// fall, but for what the oil held then (a few bar in 0.6 L: under 0.1 J). Tolerance: a tenth of the energy at the
+/// opening (it was there for the pump's efficiency, counted against the rotation both ways before §108).
 ///
 /// Reflected through the pump and the bore the rotor weighs about 11 t at the load, and the oil between them is a
 /// spring of `D² β / V` ≈ 13 N·m/rad at the shaft: `h² k / J` ≈ 5 at 1/240 s. Each port's drive line is the
@@ -111,4 +111,70 @@ fn an_unpowered_light_rotor_pumping_a_light_load_gains_no_energy() {
             assert!(e <= 1.1 * at_opening, "step {step}: {e:.2} J, from {at_opening:.2} J when the supply opened");
         }
     }
+}
+
+/// A pressure supply: `p_set` behind a conductance `g` (m³/(s·Pa)), a stiff source of oil at a node.
+#[derive(Clone, Debug)]
+struct Supply {
+    terminals: [Node; 1],
+    pressure: f64,
+    conductance: f64,
+}
+
+impl Element<f64> for Supply {
+    fn terminals(&self) -> &[Node] {
+        &self.terminals
+    }
+
+    fn eval(&self, _: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        if let (Some(f), Some(j), Some(p)) = (flows.first_mut(), jac.first_mut(), v.first()) {
+            *f = self.conductance * (p - self.pressure);
+            *j = self.conductance;
+        }
+    }
+}
+
+/// Issue #103: a 1 kg·m² steel flywheel (0.2 m radius, 0.05 m long, 49 kg) on a free hinge turns a 10 cc/rev pump
+/// (η_hm = 0.9, no slip) whose inlet a 100 bar supply (behind 1e-8 m³/(s·Pa): 1 bar lost at 6 L/s) feeds and whose
+/// outlet goes to the tank: the oil back-drives the pump as a motor and spins the flywheel up, at about
+/// `η D Δp / J` = 0.9 × 1.59 cc × 100 bar / 0.986 kg·m² = 14.5 rad/s² by hand. Over 2 s the flywheel's energy can be no more
+/// than the work the oil did through the pump, `Σ (p_in − p_out) q h` at each step's commit, and a motor keeps
+/// `η` of it (Merritt, *Hydraulic Control Systems*, 1967, §3.10). Before #103 the pump gave its shaft `D Δp / η`, and
+/// the flywheel gained a ninth more than the oil gave. Tolerances: no more than the work plus 0.1 % (the step's
+/// rounding), and at least 85 % of it (`η` but for the switch near standstill).
+#[test]
+fn a_flywheel_spun_up_by_a_back_driven_pump_gains_no_more_than_the_oil_gives() {
+    let mut world = World::new(Settings { step: Seconds::new(DT_COUPLED), substeps: 1, ..Settings::default() });
+    let mut rig = Rig::new(&mut world, 1);
+    let frame = rig
+        .world
+        .add_body(&BodyDesc::fixed(cuboid(0.3, 0.3, 0.3), Material::STEEL, Pose::at(DVec3::new(-0.6, 1.0, 0.0))))
+        .unwrap();
+    let wheel_shape = cylinder(0.2, 0.05);
+    let wheel = rig.part(wheel_shape, Material::STEEL, DVec3::Y, DQuat::IDENTITY).unwrap();
+    let shaft = rig.joint(JointKind::Hinge { limits: None }, frame, wheel, DVec3::Y, DVec3::X).unwrap();
+    let [spin, ..] = MassProperties::of(&wheel_shape, &Material::STEEL).inertia.map(|i| i.value());
+
+    let mut c = Coupled::new(Network::<f64>::default());
+    let [tank, supply] = [(); 2].map(|()| c.net.node(Domain::Hydraulic));
+    let oil = HYDRAULIC_OIL;
+    c.net.add(Tank::new(tank, SquareMeters::new(0.5), CubicMeters::new(0.5), CubicMeters::new(0.3), oil));
+    c.net.add(Supply { terminals: [supply], pressure: Pascals::from_bar(100.0).value(), conductance: 1e-8 });
+    let d = CubicMetersPerRadian::from_cc_per_rev(10.0);
+    let pump = c.net.add(Pump::new(supply, tank, d, 0.9, 0.0, Pascals::from_bar(250.0), 160.0));
+    c.link(shaft, pump);
+    let mut stage = Stage::new(world);
+    stage.nets.push(c);
+
+    let mut work = 0.0;
+    for _ in 0..480 {
+        stage.step();
+        let p = stage.nets[0].net.get(pump).unwrap();
+        work -= p.rise().value() * p.flow().value() * DT_COUPLED;
+    }
+    let omega = stage.world.velocity(wheel).unwrap().1.x;
+    let energy = 0.5 * spin * omega * omega;
+    assert!(omega > 20.0, "the oil spins the flywheel up: {omega} rad/s");
+    assert!(energy <= work * 1.001, "the flywheel holds {energy:.1} J of the {work:.1} J the oil gave");
+    assert!(energy >= 0.85 * work, "the flywheel holds {energy:.1} J of the {work:.1} J the oil gave");
 }
