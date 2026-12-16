@@ -104,3 +104,60 @@ fn a_heavy_ropes_tension_is_higher_at_the_drum_by_its_weight() {
     );
     assert!((at_hook / weight - 1.0).abs() < 1e-3, "the rope pulls the hook with {at_hook} N against its {weight} N");
 }
+
+/// #64: a 50 kg hook hung 3 m under a fixed 0.5 m sheave, from a rope made fast 10 m to the sheave's left level with
+/// its top, struck sideways at 11 m/s: it swings up past the sheave's tangent, where the rope runs straight from its
+/// fast end and the sheave leaves its path, then falls back and the sheave takes the rope again. The rope between its
+/// ends stays what it was to 1e-9 m at every step, and the hook gains no energy (its kinetic and potential, within
+/// 0.5 % of its start's kinetic: the rope's stretch holds a little).
+#[test]
+fn a_hook_swung_over_its_sheave_leaves_it_and_takes_it_back() {
+    let mut w = World::default();
+    let g = w.settings().g().value();
+    let anchor = fixed(&mut w, DVec3::new(-10.0, 0.5, 0.0));
+    let wheel = fixed(&mut w, DVec3::ZERO);
+    let kg = 50.0;
+    let side = (kg / Material::STEEL.density.value()).cbrt();
+    let mut desc =
+        BodyDesc::dynamic(Shape::cuboid(DVec3::splat(side)), Material::STEEL, Pose::at(DVec3::new(0.5, -3.0, 0.0)));
+    desc.velocity = DVec3::new(11.0, 0.0, 0.0);
+    let hook = w.add_body(&desc).unwrap();
+    let rim = crate::Sheave {
+        centre: DVec3::ZERO,
+        axis: DVec3::Z,
+        radius: Meters::new(0.5),
+        sense: Sense::Negative,
+        grip: crate::Grip::Turns,
+        turns: 0,
+    };
+    let rope = RopeDesc {
+        start: (anchor, Anchor::Point(DVec3::ZERO)),
+        sheaves: vec![(wheel, rim)],
+        end: (hook, DVec3::ZERO),
+        diameter: Meters::new(D),
+        mass: KilogramsPerMeter::new(0.0),
+        stiffness: Newtons::new(EA),
+        retardation: Seconds::new(0.002),
+        tension: Newtons::new(kg * g),
+    };
+    let id = w.add_rope(&rope).unwrap();
+    let length = w.rope_length(id).unwrap().value();
+    let energy = |w: &World| {
+        let (v, _) = w.velocity(hook).unwrap();
+        0.5 * kg * v.length_squared() + kg * g * w.pose(hook).unwrap().position.y
+    };
+    let start = energy(&w);
+    let (mut left, mut back, mut most) = (false, false, f64::MIN);
+    for _ in 0..240 {
+        sixtieth(&mut w);
+        let on = w.rope_on_sheave(id, 1).unwrap();
+        left |= !on;
+        back |= left && on;
+        let drift = w.rope_length(id).unwrap().value() - length;
+        assert!(drift.abs() < 1e-9, "the rope's length changed by {drift} m");
+        most = most.max(energy(&w) - start);
+    }
+    assert!(left && back, "the sheave left the path: {left}, and came back: {back}");
+    assert!(most < 0.005 * 0.5 * kg * 121.0, "the hook gained {most} J");
+    assert_eq!(w.faults(), 0);
+}

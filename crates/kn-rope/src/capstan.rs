@@ -22,8 +22,12 @@ impl<B: Copy> Rope<B> {
         // The rims' slipping as the solve saw it: a span both its rims slipped towards was tied to the first only.
         let solved: Vec<i8> = self.nodes.iter().map(|n| n.slip).collect();
         for i in 1..self.nodes.len().saturating_sub(1) {
-            let Some(Grip::Slides { friction }) = self.nodes.get(i).map(|n| n.grip) else { continue };
-            let (Some(before), Some(after)) = (self.segments.get(i - 1).copied(), self.segments.get(i).copied()) else {
+            let Some(Grip::Slides { friction }) = self.nodes.get(i).filter(|n| n.is_on()).map(|n| n.grip) else {
+                continue;
+            };
+            // The span arriving on it, from the last rim before it the rope lies on (`leave.rs`).
+            let Some(p) = self.arriving(i) else { continue };
+            let (Some(before), Some(after)) = (self.segments.get(p).copied(), self.segments.get(i).copied()) else {
                 continue;
             };
             let ratio = kn_math::det::exp(friction * self.wrap(i));
@@ -37,14 +41,14 @@ impl<B: Copy> Rope<B> {
                 } else {
                     0
                 }
-            } else if slip < 0 && solved.get(i - 1).copied() == Some(1) {
+            } else if slip < 0 && solved.get(p).copied() == Some(1) {
                 // Its tight span is the rim before's too, which the solve tied it to instead (`kn-constraint`,
                 // `block/tie.rs`): this rim held for the substep, and the slide on that span is the other's.
                 0
             } else {
                 // The rope slid into the tight span at the rate its tied solve left; it slipped that far. Only a
                 // rope in tension slides against friction: gone slack, it holds where it lies.
-                let (slack, tight) = if slip > 0 { (i - 1, i) } else { (i, i - 1) };
+                let (slack, tight) = if slip > 0 { (p, i) } else { (i, p) };
                 let slid = self.segments.get(tight).map_or(0.0, |s| s.slide * s.lambda_step);
                 let pulled = self.segments.get(tight).is_some_and(|s| s.lambda > 0.0);
                 if slid > 0.0 && slid.is_finite() && pulled {

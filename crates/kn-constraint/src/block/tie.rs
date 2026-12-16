@@ -40,11 +40,16 @@ impl Part<'_> {
         };
         for a in 0..block.rows.len() {
             let Some((rope, before)) = rope_of(a) else { continue };
-            let Some(node) = self.ropes.get(rope).and_then(|r| r.nodes.get(before + 1)) else { continue };
+            // The rim the span ends on, the next the rope lies on (`kn-rope`, `leave.rs`), and the span leaving it.
+            let Some((rim, node)) =
+                self.ropes.get(rope).and_then(|r| r.next_on(before).and_then(|i| Some((i, r.nodes.get(i)?))))
+            else {
+                continue;
+            };
             if node.slip == 0 || !matches!(node.grip, Grip::Slides { .. }) {
                 continue;
             }
-            let Some(b) = (0..block.rows.len()).find(|&b| rope_of(b) == Some((rope, before + 1))) else { continue };
+            let Some(b) = (0..block.rows.len()).find(|&b| rope_of(b) == Some((rope, rim))) else { continue };
             let (slack, tight) = if node.slip > 0 { (a, b) } else { (b, a) };
             // A span both its rims slip towards (tight in two ties) follows the first; the second rim holds for this
             // substep, its slide unrecorded, so it stops slipping and is tested again from its tensions.

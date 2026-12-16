@@ -22,6 +22,7 @@ use crate::spool::Spool;
 use crate::tangent::{Circle, common, signed_angle};
 
 mod clamp;
+mod leave;
 mod weight;
 
 pub use clamp::Clamp;
@@ -67,6 +68,17 @@ pub struct Node<B> {
     /// How far (rad) the tangent points have crossed past each other since the rope left the rim with no arc: rope
     /// that has lifted off the rim. A move that would grow the arc takes this back first, moving no rope.
     lift: f64,
+    /// Whether the rope has left this rim (`leave.rs`): it is not on the rope's path, and the span before it runs
+    /// straight on to the next rim the rope touches.
+    off: bool,
+}
+
+impl<B> Node<B> {
+    /// Whether the rope lies on it: always for its two ends; for a rim, until it leaves it (`leave.rs`).
+    #[must_use]
+    pub fn is_on(&self) -> bool {
+        !self.off
+    }
 }
 
 impl<B> Node<B> {
@@ -186,12 +198,14 @@ impl<B: Copy> Rope<B> {
             ratio: 1.0,
             wrap: 0.0,
             lift: 0.0,
+            off: false,
         });
         for &(body, s) in &desc.sheaves {
             let place = Place::Rim { centre: s.centre, axis: s.axis, radius: s.radius.value(), sense: s.sense.sign() };
             // The whole turns are added once the spans are read (below).
             let wrap = core::f64::consts::TAU * f64::from(s.turns);
-            nodes.push(Node { body, place, grip: s.grip, last: [None; 2], slip: 0, ratio: 1.0, wrap, lift: 0.0 });
+            let grip = s.grip;
+            nodes.push(Node { body, place, grip, last: [None; 2], slip: 0, ratio: 1.0, wrap, lift: 0.0, off: false });
         }
         nodes.push(Node {
             body: desc.end.0,
@@ -202,6 +216,7 @@ impl<B: Copy> Rope<B> {
             ratio: 1.0,
             wrap: 0.0,
             lift: 0.0,
+            off: false,
         });
         let stiffness = desc.stiffness.value();
         let mut rope = Self {
@@ -263,11 +278,31 @@ impl<B: Copy> Rope<B> {
         Some(pose(node.body).transform_point(p))
     }
 
-    /// Segment `k`'s span where the bodies stand now.
+    /// Whether segment `k` holds rope: it starts on a node the rope lies on. The segment after a rim the rope has
+    /// left holds none, and the one before runs on past that rim (`leave.rs`).
+    #[must_use]
+    pub fn live(&self, k: usize) -> bool {
+        k < self.segments.len() && self.nodes.get(k).is_some_and(Node::is_on)
+    }
+
+    /// The node live segment `k` ends on: the next the rope lies on.
+    #[must_use]
+    pub fn next_on(&self, k: usize) -> Option<usize> {
+        (k + 1..self.nodes.len()).find(|&j| self.nodes.get(j).is_some_and(Node::is_on))
+    }
+
+    /// The live segment that arrives on node `i`: the one from the last node before it the rope lies on.
+    #[must_use]
+    pub fn arriving(&self, i: usize) -> Option<usize> {
+        (0..i).rev().find(|&k| self.nodes.get(k).is_some_and(Node::is_on))
+    }
+
+    /// Segment `k`'s span where the bodies stand now (nothing for a segment that holds no rope).
     #[must_use]
     pub fn span(&self, k: usize, pose: &impl Fn(B) -> Pose) -> Span {
-        let (ca, cb) = (self.circle(k, pose), self.circle(k + 1, pose));
-        let (pa, pb) = (self.point(k, pose), self.point(k + 1, pose));
+        let Some(j) = self.next_on(k).filter(|_| self.live(k)) else { return Span::default() };
+        let (ca, cb) = (self.circle(k, pose), self.circle(j, pose));
+        let (pa, pb) = (self.point(k, pose), self.point(j, pose));
         match (ca, cb, pa, pb) {
             (Some(a), Some(b), ..) => {
                 let (a, b) = common(&a, &b);
@@ -289,10 +324,12 @@ impl<B: Copy> Rope<B> {
 
     /// Reads the spans where the bodies stand now and moves rope between them and the rims: each tangent point's
     /// move round its rim relative to the rim's material since the last reading takes rope from the span on one
-    /// side and gives it to the rim, or the drum's spool. Then the rims the rope slides on let it slip where its
-    /// tensions pass their friction (`capstan.rs`).
+    /// side and gives it to the rim, or the drum's spool. Then the rims it has lifted off leave its path and those a
+    /// span passes inside take it back (`leave.rs`), and the rims the rope slides on let it slip where its tensions
+    /// pass their friction (`capstan.rs`).
     pub fn advance(&mut self, pose: impl Fn(B) -> Pose) {
         self.read(&pose);
+        self.leave_and_return(&pose);
         self.slip();
     }
 
@@ -307,13 +344,14 @@ impl<B: Copy> Rope<B> {
         }
         for i in 0..self.nodes.len() {
             let Some(circle) = self.circle(i, pose) else { continue };
-            let Some(node) = self.nodes.get(i).copied() else { continue };
+            let Some(node) = self.nodes.get(i).copied().filter(Node::is_on) else { continue };
             let Place::Rim { axis, sense, .. } = node.place else { continue };
             let inverse = pose(node.body).rotation.inverse();
             // Arrival (the span before) and departure (the span after).
+            let before = self.arriving(i);
             let ends = [
-                i.checked_sub(1).and_then(|k| self.segments.get(k)).map(|s| s.span.b),
-                self.segments.get(i).map(|s| s.span.a),
+                before.and_then(|k| self.segments.get(k)).map(|s| s.span.b),
+                self.segments.get(i).filter(|_| self.live(i)).map(|s| s.span.a),
             ];
             let mut grew = 0.0;
             for (side, end) in ends.into_iter().enumerate() {
@@ -340,7 +378,7 @@ impl<B: Copy> Rope<B> {
                 };
                 if side == 0 {
                     let change = rim_arc(self);
-                    let taken = self.give(i.wrapping_sub(1), -circle.radius * change);
+                    let taken = self.give(before.unwrap_or(usize::MAX), -circle.radius * change);
                     grew -= arc(taken);
                 } else if i == 0
                     && let Some(spooled) = self.spool.map(|s| s.length)
@@ -436,16 +474,33 @@ impl<B: Copy> Rope<B> {
         self.nodes.iter().any(|n| n.body == b)
     }
 
-    /// The bodies at segment `k`'s two ends.
+    /// The bodies at segment `k`'s two ends (none for a segment that holds no rope, [`Rope::live`]).
     #[must_use]
     pub fn ends(&self, k: usize) -> Option<(B, B)> {
-        Some((self.nodes.get(k)?.body, self.nodes.get(k + 1)?.body))
+        if !self.live(k) {
+            return None;
+        }
+        Some((self.nodes.get(k)?.body, self.nodes.get(self.next_on(k)?)?.body))
     }
 
     /// The rope on the drum, m (0 for a rope made fast at its start).
     #[must_use]
     pub fn spooled(&self) -> f64 {
         self.spool.map_or(0.0, |s| s.length)
+    }
+
+    /// The rope between its ends, m, unstretched: the free lengths of the spans that hold rope and the arcs on the
+    /// rims it lies on (not the rope wound on a drum).
+    #[must_use]
+    pub fn length(&self) -> f64 {
+        let spans: f64 = self.segments.iter().enumerate().filter(|&(k, _)| self.live(k)).map(|(_, s)| s.free).sum();
+        let arcs: f64 = (1..self.nodes.len().saturating_sub(1))
+            .filter_map(|i| match self.nodes.get(i)?.place {
+                Place::Rim { radius, .. } => Some(radius * self.wrap(i)),
+                Place::Point(_) => None,
+            })
+            .sum();
+        spans + arcs
     }
 
     /// The angle (rad) the rope wraps node `i`'s rim, whole turns included, as of its last reading (never below 0:
@@ -459,7 +514,7 @@ impl<B: Copy> Rope<B> {
     /// last reading: its wrap less its whole turns.
     fn arc(&self, i: usize, pose: &impl Fn(B) -> Pose) -> f64 {
         let (Some(circle), Some(before), Some(after)) =
-            (self.circle(i, pose), i.checked_sub(1).and_then(|k| self.segments.get(k)), self.segments.get(i))
+            (self.circle(i, pose), self.arriving(i).and_then(|k| self.segments.get(k)), self.segments.get(i))
         else {
             return 0.0;
         };

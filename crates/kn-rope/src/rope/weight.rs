@@ -16,9 +16,13 @@ use kn_math::DVec3;
 use super::Rope;
 
 impl<B: Copy> Rope<B> {
-    /// Segment `k`'s mass, kg: its mass a metre times its free length.
+    /// Segment `k`'s mass, kg: its mass a metre times its free length (none for a segment that holds no rope, its rim
+    /// off the path, `leave.rs`).
     #[must_use]
     pub fn mass(&self, k: usize) -> f64 {
+        if !self.live(k) {
+            return 0.0;
+        }
         self.segments.get(k).map_or(0.0, |s| self.density * s.free)
     }
 

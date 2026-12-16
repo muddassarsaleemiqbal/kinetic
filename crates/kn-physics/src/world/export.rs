@@ -114,18 +114,21 @@ impl World {
             .ropes
             .iter()
             .map(|r| RopeExport {
-                nodes: r.nodes.iter().map(|n| (n.body, n.place)).collect(),
+                // The rims the rope lies on and the spans that hold rope: one it has left is not on its path
+                // (`kn-rope`, `leave.rs`).
+                nodes: r.nodes.iter().filter(|n| n.is_on()).map(|n| (n.body, n.place)).collect(),
                 slip_friction: r
                     .nodes
                     .iter()
+                    .filter(|n| n.is_on())
                     .map(|n| match n.grip {
                         kn_rope::Grip::Slides { friction } => Some(friction),
                         kn_rope::Grip::Turns => None,
                     })
                     .collect(),
                 spool: r.spool,
-                free: r.segments.iter().map(|s| s.free).collect(),
-                ends: r.segments.iter().map(|s| (s.span.a, s.span.b)).collect(),
+                free: live(r).map(|s| s.free).collect(),
+                ends: live(r).map(|s| (s.span.a, s.span.b)).collect(),
                 stiffness: r.stiffness,
                 density: r.density,
                 retardation: r.retardation,
@@ -163,4 +166,9 @@ impl World {
         let group = self.groups.get(i).copied().unwrap_or(0);
         BodyExport { mass, inertia, pose, shape: b.shape, friction: b.material.friction, group, fixed }
     }
+}
+
+/// A rope's segments that hold rope, in order.
+fn live(r: &kn_rope::Rope<usize>) -> impl Iterator<Item = &kn_rope::Segment> {
+    r.segments.iter().enumerate().filter(|&(k, _)| r.live(k)).map(|(_, s)| s)
 }

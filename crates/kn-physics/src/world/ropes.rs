@@ -108,6 +108,21 @@ impl World {
         (0..self.ropes.len()).map(RopeId)
     }
 
+    /// A rope's length between its ends, unstretched: its spans' free lengths and the arcs on the sheaves it lies on
+    /// (not the rope wound on its drum).
+    #[must_use]
+    pub fn rope_length(&self, rope: RopeId) -> Option<Meters> {
+        Some(Meters::new(self.ropes.get(rope.0)?.length()))
+    }
+
+    /// Whether a rope lies on its node `node` (0 its start, then its sheaves, then its end): a sheave it has lifted off
+    /// leaves its path until a span passes inside it again (`kn-rope`, `leave.rs`), and the span after it then holds
+    /// no rope, its tension and free length nothing.
+    #[must_use]
+    pub fn rope_on_sheave(&self, rope: RopeId, node: usize) -> Option<bool> {
+        Some(self.ropes.get(rope.0)?.nodes.get(node)?.is_on())
+    }
+
     /// The number of a rope's spans (0 once it is cut).
     #[must_use]
     pub fn rope_spans(&self, rope: RopeId) -> usize {

@@ -364,8 +364,9 @@ fn rope_arriving_onto_a_rim_from_a_short_span_is_not_made() {
 
 /// The round 11 review, finding 3: a rim gives up only the rope it has. A rope laid level over a fixed sheave's top
 /// wraps nothing; its end raised by steps lifts the departure point back past the arrival point, an arc below zero,
-/// and the span after took rope for it every step, rope from nowhere, while the reported wrap stayed at zero. Lowered
-/// back, the rope lies on the rim again with every span as it was.
+/// and the span after took rope for it every step, rope from nowhere, while the reported wrap stayed at zero. Raised,
+/// the rope now leaves the sheave (`leave.rs`), its two spans one; lowered back to level it grazes the top, still off;
+/// lowered under it, the sheave takes the rope back. None is made or lost either way.
 #[test]
 fn a_rim_with_no_arc_left_gives_no_rope() {
     let d = desc(Anchor::Point(DVec3::ZERO), vec![(1, sheave(0.5, Grip::Turns))], DVec3::ZERO);
@@ -379,14 +380,12 @@ fn a_rim_with_no_arc_left_gives_no_rope() {
     let mut rope = Rope::new(&d, pose(0.0));
     let total = |r: &Rope<usize>| r.segments.iter().map(|s| s.free).sum::<f64>() + 0.5 * r.wrap(1);
     let before = total(&rope);
-    let frees: Vec<f64> = rope.segments.iter().map(|s| s.free).collect();
-    // Raised by steps, then lowered back to level: none made either way, and every span as it was.
-    for k in (1..=20).chain((0..20).rev()) {
+    let on = |r: &Rope<usize>| r.nodes.get(1).is_some_and(crate::Node::is_on);
+    // Raised by steps, lowered back to level, then under it: none made either way.
+    for k in (1..=20).chain((0..20).rev()).chain((1..=5).map(|k| -k)) {
         rope.advance(pose(0.01 * f64::from(k)));
         assert!((total(&rope) - before).abs() < 1e-12, "at {k}: made {} m of rope", total(&rope) - before);
-    }
-    for (s, f) in rope.segments.iter().zip(&frees) {
-        assert!((s.free - f).abs() < 1e-12, "a span went from {f} to {} m", s.free);
+        assert_eq!(on(&rope), k < 0, "at {k} the sheave is on the path: {}", on(&rope));
     }
 }
 
