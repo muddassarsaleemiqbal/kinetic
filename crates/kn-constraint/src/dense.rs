@@ -13,7 +13,8 @@ pub(super) fn at(m: &[f64], n: usize, i: usize, j: usize) -> f64 {
 /// Solves `m x = rhs` in place for a symmetric positive semidefinite `m` (row-major; only its lower triangle is
 /// read) by the `L D Lᵀ` factorisation with symmetric pivoting (Golub & Van Loan, *Matrix Computations*, 4th ed.,
 /// algorithm 4.1.2 and section 4.2.8): half the work of Gaussian elimination, and stable without row exchanges for
-/// such a matrix. `m` is left as scratch.
+/// such a matrix. The factorisation is done in `m`'s own storage, whose lower triangle is left holding it: no copy of
+/// the matrix is made.
 ///
 /// A row that depends on those before it has its unknown set to zero and its equation dropped. Its pivot is what
 /// is left of its diagonal once the earlier rows are taken out. Measured against `reference`, the row's diagonal
@@ -48,13 +49,12 @@ pub(super) fn at(m: &[f64], n: usize, i: usize, j: usize) -> f64 {
 /// jumped from step to step. `false` only if the matrix is not finite.
 #[must_use]
 pub fn solve_symmetric(m: &mut [f64], rhs: &mut [f64], reference: &[f64], n: usize) -> bool {
-    match Factor::new(m, reference, n) {
-        Some(f) => {
-            f.solve(rhs);
-            true
-        }
-        None => false,
-    }
+    // A matrix too short for `n × n` reads its missing entries as zero, as a copy into a full one would hold them.
+    let factor = match m.get_mut(..n * n) {
+        Some(storage) => Factor::factorise(storage, reference, n).map(|f| f.solve(rhs)),
+        None => Factor::new(m, reference, n).map(|f| f.solve(rhs)),
+    };
+    factor.is_some()
 }
 
 /// A symmetric semidefinite matrix factorised once, as [`solve_symmetric`] factorises it, to solve for many
@@ -63,9 +63,9 @@ pub fn solve_symmetric(m: &mut [f64], rhs: &mut [f64], reference: &[f64], n: usi
 /// (for the least-norm answer, [`null_basis`]). Each solve is then two triangular substitutions and the projection,
 /// `O(n²)`, against the factorisation's `O(n³)`.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Factor {
+pub(crate) struct Factor<S = Vec<f64>> {
     n: usize,
-    s: Vec<f64>,
+    s: S,
     d: Vec<f64>,
     order: Vec<usize>,
     nulls: Vec<Vec<f64>>,
@@ -75,22 +75,33 @@ impl Factor {
     /// Factorises `m` (row-major; only its lower triangle is read), its rows measured against `reference` for
     /// dependence (see [`solve_symmetric`]); `None` if `m` is not finite.
     pub(super) fn new(m: &[f64], reference: &[f64], n: usize) -> Option<Self> {
-        let scale = (0..n).map(|i| at(m, n, i, i).abs()).fold(0.0, kn_math::det::max);
-        let tiny = kn_math::det::max(scale * 1e-12, f64::MIN_POSITIVE * 1e10);
-        // The lower triangle (the matrix is symmetric), permuted as the pivots are chosen: `order[k]` is the row in
-        // place `k`. The upper triangle is never read.
         let mut s = vec![0.0; n * n];
         for i in 0..n {
             for j in 0..=i {
-                let v = at(m, n, i, j);
-                if !v.is_finite() {
-                    return None;
-                }
                 if let Some(slot) = s.get_mut(i * n + j) {
-                    *slot = v;
+                    *slot = at(m, n, i, j);
                 }
             }
         }
+        Self::factorise(s, reference, n)
+    }
+}
+
+impl<S: AsRef<[f64]> + AsMut<[f64]>> Factor<S> {
+    /// Factorises the matrix held in `storage` (row-major, `n × n`; only its lower triangle is read) in place, as
+    /// [`Factor::new`] factorises a copy: its lower triangle becomes `L`, permuted, and its upper triangle is neither
+    /// read nor written. `None` if the lower triangle is not finite.
+    pub(super) fn factorise(mut storage: S, reference: &[f64], n: usize) -> Option<Self> {
+        let s = storage.as_mut();
+        for i in 0..n {
+            if (0..=i).any(|j| !at(s, n, i, j).is_finite()) {
+                return None;
+            }
+        }
+        let scale = (0..n).map(|i| at(s, n, i, i).abs()).fold(0.0, kn_math::det::max);
+        let tiny = kn_math::det::max(scale * 1e-12, f64::MIN_POSITIVE * 1e10);
+        // The lower triangle (the matrix is symmetric), permuted as the pivots are chosen: `order[k]` is the row in
+        // place `k`. The upper triangle is never read.
         let mut order: Vec<usize> = (0..n).collect();
         let share = |s: &[f64], order: &[usize], k: usize| {
             let r = order.get(k).and_then(|&o| reference.get(o)).copied().unwrap_or(0.0);
@@ -105,18 +116,18 @@ impl Factor {
             // found once (spike `blocks`: the same choice as finding the best's again at every comparison). Row `j`'s
             // own share starts the search, as it did then: a NaN share is never passed, and never replaces it (the
             // round 18 review, nit 3: started from −∞, a NaN at `j` gave way to the next finite share).
-            let (mut best, mut high) = (j, share(&s, &order, j));
+            let (mut best, mut high) = (j, share(s, &order, j));
             for k in j + 1..n {
-                let score = share(&s, &order, k);
+                let score = share(s, &order, k);
                 if score > high {
                     (best, high) = (k, score);
                 }
             }
             if best != j {
-                swap_lower(&mut s, n, j, best);
+                swap_lower(s, n, j, best);
                 order.swap(j, best);
             }
-            let dj = at(&s, n, j, j);
+            let dj = at(s, n, j, j);
             let r = order.get(j).and_then(|&o| reference.get(o)).copied().unwrap_or(0.0);
             if dj < tiny || dj < DEPENDENT * r {
                 // Every row left is dependent: none has a larger share, and eliminating more only lowers them.
@@ -143,14 +154,16 @@ impl Factor {
                 }
             }
         }
-        let nulls = null_basis(&s, &d, n);
-        Some(Self { n, s, d, order, nulls })
+        let nulls = null_basis(s, &d, n);
+        Some(Factor { n, s: storage, d, order, nulls })
     }
+}
 
+impl<S: AsRef<[f64]>> Factor<S> {
     /// [`Factor::solve`] where every row is kept: the same substitutions in the same order, without asking of each
     /// term whether its row was dropped.
     fn solve_full(&self, rhs: &mut [f64]) {
-        let (n, s) = (self.n, &self.s);
+        let (n, s) = (self.n, self.s.as_ref());
         let mut x: Vec<f64> = self.order.iter().map(|&o| rhs.get(o).copied().unwrap_or(0.0)).collect();
         for (i, row) in s.chunks_exact(n.max(1)).enumerate() {
             let (done, rest) = x.split_at_mut(i);
@@ -202,7 +215,7 @@ impl Factor {
             self.solve_full(rhs);
             return;
         }
-        let (n, s, d) = (self.n, &self.s, &self.d);
+        let (n, s, d) = (self.n, self.s.as_ref(), &self.d);
         // The right-hand side in the pivots' order; L z = b, then x = D⁻¹ z, then Lᵀ x; a dropped row's unknown is zero.
         let mut x: Vec<f64> = self.order.iter().map(|&o| rhs.get(o).copied().unwrap_or(0.0)).collect();
         let kept = |k: usize| d.get(k).is_some_and(|&dk| dk != 0.0);

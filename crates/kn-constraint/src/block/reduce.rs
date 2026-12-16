@@ -65,7 +65,7 @@ impl Reduced {
             }
         }
         let reference: Vec<f64> = eq.iter().map(|&k| free.get(k).copied().unwrap_or(0.0)).collect();
-        let factor = Factor::new(&aee, &reference, ne)?;
+        let factor = Factor::factorise(aee, &reference, ne)?;
         let w: Vec<Vec<f64>> = ineq
             .iter()
             .map(|&c| {

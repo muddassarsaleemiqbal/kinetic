@@ -6696,3 +6696,19 @@ landing frames: on the cloud machine, one thread, the frames where the hundred r
 about 92, nearly all of it the contact pairs, their narrow phase 17 to 24 ms and their solve 38 to 45 ms against 6.6 and
 3.5 in an ordinary frame), the fleet's average and
 G's average.
+
+## 89. The dense solve factorises in its matrix's own storage (#75, round 9 nit 12) (2026-12-16)
+
+**What was wrong.** `solve_symmetric` said it left its matrix "as scratch", but `Factor::new` copied the lower
+triangle into a new `n × n` vector on every call and left the matrix untouched: an allocation and a copy per block solve
+(the joint blocks, the projection's active rows and the reduction's inequality rows each build a fresh matrix for it).
+
+**The fix** (`kn-constraint`, `dense.rs`). `Factor` is generic over its storage. `Factor::factorise` checks the lower
+triangle is finite and factorises in place in whatever it is given, and `solve_symmetric` gives it the caller's matrix,
+whose lower triangle is left holding `L` (its doc now says so). The reduction's `A_EE`, built only to be factorised,
+is handed over by value; its Schur complement is kept for later and still copied. The arithmetic is the same
+operations in the same order (Golub and Van Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2), so every result is
+bit for bit as before.
+
+**Results.** At 300 frames the fixed-frame hashes of A, A-monster, F, G and H are unchanged, the same on 1 and 4
+threads, no faults. A cost-only change with nothing to see on this machine's noise; not timed.
