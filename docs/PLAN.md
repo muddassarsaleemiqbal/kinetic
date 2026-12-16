@@ -1190,8 +1190,10 @@ under load, the average their mean and the worst the work's peak, each frame's l
 Since then (decisions §66–§68, measured on a 4-core cloud machine, so the figures above stand until the M4 measures
 again): G's split steps now give the extra substeps only to the few fast-spinning bodies and those around them, which
 made a split step about 15 % cheaper on one thread (0.85); whether G's worst frame is now under 33 ms needs the M4.
-The fleet, the pickups and F are unchanged: no single place in the crane's or the rig's step holds the eighth they are
-over by (§63, §67).
+The crane's solve has since been made cheaper in five exact steps that leave every result bit for bit as it was
+(§73–§74, §77–§79): on one thread the fleet's frame is about 6 % less work, the pickups' about 2 % and F's about 8 %
+(§80). The fleet's and the pickups' averages and F's worst frame need the M4's `stress-load` to say whether they are
+now met; the table above stays the M4's until then.
 
 **Scaling:** each scene is also measured at 1×, 2×, 4× and 8× its size. The cost must grow close to linearly, so a
 creation twice as big costs about twice as much, never four times.

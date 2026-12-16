@@ -6378,7 +6378,25 @@ part); the check 0.012. Inside the first assembly the ~300 groups' fill is about
 
 **Effect (one thread, 600 frames, six alternated pairs, new against §78):**
 - B-fleet: frame 0.983, 0.902, 0.977, 0.992, 0.951, 0.973 (mean 0.963); physics 0.974, 0.894, 0.971, 0.990, 0.944,
-  0.967. The machine was noisier than earlier tonight (about 48–54 ms a frame against 26 before), so the true figure is
-  likely nearer the middle pairs' 2–3 %.
+  0.967. The machine was noisy (one pair moved 10 %), so the true figure is likely nearer the other pairs' 2–3 %.
 
 Pending the owner's M4.
+
+## 80. Tonight's crane work measured as a whole; the gate's table waits for the M4 (2026-12-16)
+
+**Measured.** The binary from before §73 (82a5af8) against §79's, one thread, 600 frames, three alternated pairs each,
+new against old:
+- B-fleet: frame 1.044, 0.943, 0.940; physics 1.016, 0.917, 0.915. The first pair ran while the machine's speed
+  swung by a sixth from run to run; the two clean pairs put the fleet's frame about 6 % and its bodies' solve about
+  8 % below where tonight began.
+- B-pickups: frame 0.990, 0.968, 0.990 (mean 0.983); physics 0.980, 0.959, 0.984 (mean 0.974).
+- F: frame 0.936, 0.921, 0.893 (mean 0.917); physics 0.904, 0.887, 0.861 (mean 0.884).
+
+§61 put the fleet's work 11 % over its allowance and the pickups' 11 %; F's work already fitted and its miss was its
+worst frame under load. So the fleet has about half its gap closed, the pickups a quarter, on this machine.
+
+**Decision: the gate's table is not re-measured here.** PLAN §17.3's figures are the owner's M4 under the background
+harness. This 4-core cloud machine's absolute times are about twice the M4's and moved by up to a sixth between runs
+tonight, so a `stress-load` table from it would not be comparable with the one it replaced. The table stays as the M4
+measured it, with a note of tonight's ratios beside it; the owner's next run of `stress-load` on the M4 decides whether
+the fleet, the pickups and F are met.
