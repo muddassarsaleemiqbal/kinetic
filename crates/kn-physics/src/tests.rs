@@ -29,6 +29,7 @@ mod slender;
 mod slopes;
 mod spin;
 mod split;
+mod spring;
 mod stops;
 mod welds;
 

@@ -6241,3 +6241,48 @@ kn-physics 162, kn-stress 37, kn-articulation 13, kn-constraint 26).
 
 About 2 % of the fleet's work and 1 % of the pickups'. Pending the owner's M4. The supernodal storage of §73 is still
 the larger step.
+
+## §75. Joint springs keep their energy (#71); a const-generic Cholesky tried and not kept
+
+**Finding (#71).** An undamped joint spring lost energy every step. A new test, `an_undamped_joint_spring_keeps_its_energy`
+(kn-physics `tests/spring.rs`), spins a steel disc on a sprung hinge (k = 50 N m/rad, no damping, no gravity, no contact)
+and asks that its kinetic plus spring energy stay within 1 % of the start for 480 steps. Before the fix it failed at the
+first step (87.57 of 88.78 J). Two causes, each measured by taking it out alone:
+- the spring's force carried a `−h k q̇` term, which is backward Euler's numerical damping on a spring (Hairer and Wanner,
+  *Solving Ordinary Differential Equations II*, 2nd ed., 1996, §IV.2): taken out alone, the disc still lost about 1 % a
+  second;
+- the armature that keeps a stiff spring inside RK4's stable step was sized to each RK step's length, which changes with
+  the step split (MAX_TURN): changing the added inertia part-way through a swing changes the quantity the integrator
+  keeps. With no armature at all the energy held to 6 × 10⁻⁶.
+
+**Change.** The joint's spring force is the spring alone, `−k x − d q̇`, with only the physical damping `d`. The armature
+is a constant `¼ H² k` on the joint's axis, `H` the physics substep (not the RK step), so it never changes inside a
+swing. This is selective mass scaling (Olovsson, Simonsson and Unosson, "Selective mass scaling for explicit
+finite element analyses", Int. J. Numer. Meth. Engng 63, 2005): the scaled frequency `ω' = ω / √(1 + ¼ (Hω)²)` keeps
+`H ω' < 2`, inside RK4's stable interval of 2√2 (Hairer and Wanner II, §IV.2), whatever the stiffness, and the energy
+it shifts is at most `¼ (Hω)²` of the swing (Newmark, "A method of computation for structural dynamics", J. Eng. Mech.
+Div. ASCE 85, 1959; Hughes, *The Finite Element Method*, 1987, §9.1). With the fix the test's worst change is 0.44 %.
+
+**One test fixture changed, and why.** `a_branch_step_is_the_serial_step_bit_for_bit` (kn-articulation) checks that a
+tree stepped branch by branch equals the serial step bit for bit over 24 steps. Its sprung joints had been quietly
+damped by the old `h k` term; without it they swung harder, an RK step split at MAX_TURN, and the branch path (which
+takes only whole steps) was correctly declined at step 5, so there was nothing to compare. The fixture's physical
+damping now includes that same `h k` (angular 3 + 400 H, linear 20 + 2000 H), so the tree moves as it did when the test
+was written. The check itself (bit-for-bit, every step branch by branch) is unchanged.
+
+**Hashes.** Only B-fleet's changes (its cranes have sprung joints): 475eed8fa67ebefb → f6d5b83adf4cfc18; its 1- and
+4-thread determinism hash c56b7abee8b03f36 is the same on both and unchanged. Every other scene's hash is unchanged
+(§74's list). No scene faults. Every test passes (kn-articulation 13, kn-physics 163 and 1 ignored, kn-implicit 31,
+kn-constraint 26, kn-stress 37 and 2 ignored).
+
+**Cost.** B-fleet, one thread, 600 frames, three alternated pairs against §74's build: within the machine's noise
+(frame ratios 0.95 to 1.03). No change to any budget.
+
+**Tried and not kept: a const-generic Cholesky.** Making the diagonal block's Cholesky a const-generic kernel cut a 3 × 3
+factor from 36 to 14 ns but left the 6 × 6 at about 55 ns (it is bound by its chain of square roots and divides, not by
+loop overhead), and B-fleet's frame on one thread moved 0.999 and 1.04: noise. Reverted.
+
+**Where the crane step's time goes now (one thread, B-fleet, per step).** The first pass assembles in 0.196 ms (of
+which the joint rows' fill is about 60 µs), factors in 0.193 ms and solves in 0.050 ms; later passes (1.18 a step on
+average) assemble in 0.014, factor in 0.007 and solve in 0.042 ms. The first pass's assembly and factor are the next
+targets; §73's compact storage addresses both.

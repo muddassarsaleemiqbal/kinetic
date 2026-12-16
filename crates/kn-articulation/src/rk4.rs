@@ -152,9 +152,9 @@ impl Tree {
         }
     }
 
-    /// One Runge-Kutta step of `h` from the current state, leaving the tree at the end state. Returns `false` if
-    /// the inertia was singular.
-    fn rk4_step(&mut self, statics: &[Pose], g: DVec3, h: f64) -> bool {
+    /// One Runge-Kutta step of `h` from the current state, leaving the tree at the end state, its springs' armature
+    /// sized to the substep `substep` (`dynamics.rs`, `compliance`). Returns `false` if the inertia was singular.
+    fn rk4_step(&mut self, statics: &[Pose], g: DVec3, h: f64, substep: f64) -> bool {
         for l in &mut self.links {
             l.rk.q0 = Some(l.q);
             l.rk.qd0 = l.qd;
@@ -173,7 +173,7 @@ impl Tree {
             if k > 0 {
                 self.stage_state(statics, c * h, &rates, root);
             }
-            if !self.articulated_body(statics, g, h) {
+            if !self.articulated_body_with(statics, g, (h, substep), super::dynamics::BALL_CONDITION) {
                 return false;
             }
             // A ball's rotation rate in its parent frame's axes: dR/dt = [R_p⁻¹ ω] R.
@@ -247,7 +247,7 @@ impl Tree {
             if branches && dt == h && self.links.len() >= BRANCH_LINKS && self.is_free() && self.branch_step(g, h) {
                 return true;
             }
-            if !self.rk4_step(statics, g, dt) || !self.links.iter().all(|l| l.qd.is_finite()) {
+            if !self.rk4_step(statics, g, dt, h) || !self.links.iter().all(|l| l.qd.is_finite()) {
                 return false;
             }
             left -= dt;

@@ -1,6 +1,7 @@
 //! The articulated-body algorithm (Featherstone, *Rigid Body Dynamics Algorithms*, table 7.1), in absolute
-//! coordinates about each link's centre of mass, with joint springs and dampers treated implicitly (backward Euler in joint
-//! space, as a joint "armature": the spring's and damper's next-step force moved onto the left-hand side).
+//! coordinates about each link's centre of mass, with joint dampers treated implicitly (backward Euler in joint space,
+//! as a joint "armature": the damper's next-step force moved onto the left-hand side) and joint springs given an
+//! armature that keeps the Runge-Kutta steps stable without damping them (`compliance`).
 
 use kn_math::{DMat3, DVec3};
 
@@ -44,8 +45,28 @@ pub fn u_mul(u: &[Sv; 3], x: DVec3) -> Sv {
     u[0] * x.x + u[1] * x.y + u[2] * x.z
 }
 
-/// A joint spring's and damper's explicit force for this substep and its implicit "armature" (`h c + h² k`).
-fn compliance(desc: &JointDesc, q: JointPos, qd: DVec3, h: f64, parent_frame_rot: kn_math::DQuat) -> (DVec3, f64) {
+/// The share of `h² k` a joint spring adds to its joint's inertia: Newmark's average-acceleration effective mass
+/// `M + β h² K` with `β = ¼` (Newmark, "A method of computation for structural dynamics", J. Eng. Mech. Div. ASCE
+/// 85(3), 1959; Hughes, *The Finite Element Method*, 1987, §9.1).
+const SPRING_ARMATURE: f64 = 0.25;
+
+/// A joint spring's and damper's explicit force and their implicit "armature". The damper is backward Euler: force
+/// `−c q̇`, armature `h c`. The spring's force is `−k x` alone, with the armature `¼ H² k` sized to the substep `H`
+/// (`spring`), the same for every Runge-Kutta step in it: an inertia added in proportion to the stiffness, as selective
+/// mass scaling adds it to raise an explicit method's stable step (Olovsson, Simonsson and Unosson, "Selective mass
+/// scaling for explicit finite element analyses", IJNME 63(10), 2005). The joint then rings at
+/// `ω' = ω / √(1 + ¼ (H ω)²)`, so a Runge-Kutta step `h ≤ H` has `h ω' < 2`, inside classical Runge-Kutta's stable
+/// interval `2√2` on the imaginary axis (Hairer and Wanner, *Solving Ordinary Differential Equations II*, section
+/// IV.2) for any stiffness, and the motion keeps `½ (I + ¼ H² k) q̇² + ½ k q²` to Runge-Kutta's accuracy. Backward
+/// Euler's `−h k q̇` (with armature `h² k`) was a damper of ratio `h ω / 2` that is not in the model, and an armature
+/// sized to each Runge-Kutta step changed that kept energy as the steps were split and joined (#71).
+fn compliance(
+    desc: &JointDesc,
+    q: JointPos,
+    qd: DVec3,
+    (h, spring): (f64, f64),
+    parent_frame_rot: kn_math::DQuat,
+) -> (DVec3, f64) {
     let c = desc.compliance;
     let (k, d) = match desc.kind {
         JointKind::Slider { .. } => (c.linear_stiffness.value(), c.linear_damping.value()),
@@ -58,27 +79,34 @@ fn compliance(desc: &JointDesc, q: JointPos, qd: DVec3, h: f64, parent_frame_rot
         JointPos::Rot(r) => parent_frame_rot * kn_math::rotation_vector(r),
         JointPos::None => DVec3::ZERO,
     };
-    (-x * k - qd * (d + h * k), h * d + h * h * k)
+    (-x * k - qd * d, h * d + SPRING_ARMATURE * spring * spring * k)
 }
 
 impl Tree {
     /// Runs the three passes for one substep with gravity `g` and step `h`, storing every link's articulated
     /// quantities and accelerations. Returns `false` if the tree's inertia was singular (it is then left still).
     pub fn articulated_body(&mut self, statics: &[Pose], g: DVec3, h: f64) -> bool {
-        self.articulated_body_with(statics, g, h, BALL_CONDITION)
+        self.articulated_body_with(statics, g, (h, h), BALL_CONDITION)
     }
 
     /// [`Tree::articulated_body`], each ball's conditioning floor `condition` of its subtree's mean inertia (zero: its
     /// own armature alone, for a solve refined to convergence, `momentum.rs`).
-    pub(crate) fn articulated_body_with(&mut self, statics: &[Pose], g: DVec3, h: f64, condition: f64) -> bool {
+    /// `steps` is the step `h` and the substep its springs' armature is sized to (`compliance`).
+    pub(crate) fn articulated_body_with(
+        &mut self,
+        statics: &[Pose],
+        g: DVec3,
+        steps: (f64, f64),
+        condition: f64,
+    ) -> bool {
         self.root_sv = Sv::new(self.root_w, self.root_v);
-        self.outward_velocities(statics, g, h);
+        self.outward_velocities(statics, g, steps);
         self.inward_inertias(condition);
         self.outward_accelerations()
     }
 
     /// Pass 1: velocities, velocity-product accelerations, rigid inertias and bias forces.
-    fn outward_velocities(&mut self, statics: &[Pose], g: DVec3, h: f64) {
+    fn outward_velocities(&mut self, statics: &[Pose], g: DVec3, steps: (f64, f64)) {
         // The held forces are sorted by link: a cursor walks them with the links.
         let mut held = 0;
         for i in 0..self.links.len() {
@@ -105,7 +133,7 @@ impl Tree {
                 held += 1;
             }
             let Some(l) = self.links.get_mut(i) else { continue };
-            velocity(l, (s, n), v_parent, pf, self.held.get(start..held).unwrap_or_default(), g, h);
+            velocity(l, (s, n), v_parent, pf, self.held.get(start..held).unwrap_or_default(), g, steps);
         }
     }
 
@@ -212,7 +240,7 @@ fn ball_projected(about_anchor: &Si, dinv: &DMat3, armature: f64) -> Si {
 /// orders above double precision's rounding; it adds inertia only to the link's own turning about its anchor, which a
 /// ball carries no moment about, so no load (as a rotor's armature adds to a joint's, Featherstone, *Rigid Body
 /// Dynamics Algorithms*, 2008, section 9.6, but in the world's frame, not the joint's).
-const BALL_CONDITION: f64 = 1e-8;
+pub(crate) const BALL_CONDITION: f64 = 1e-8;
 
 /// A matrix with element (row, col) set.
 fn set_el(m: DMat3, row: usize, col: usize, x: f64) -> DMat3 {
@@ -245,11 +273,11 @@ fn velocity(
     pf: kn_math::DQuat,
     held: &[crate::Held],
     g: DVec3,
-    h: f64,
+    (h, spring): (f64, f64),
 ) {
     let (tau, armature) = match link.joint {
         Some((_, desc)) => {
-            let (tau, armature) = compliance(&desc, link.q, link.qd, h, pf);
+            let (tau, armature) = compliance(&desc, link.q, link.qd, (h, spring), pf);
             // A drive's damping, like a damper's, is moved onto the left-hand side: one-axis joints only.
             let c = if desc.dofs() == 1 { link.dyn_.drive_damping } else { 0.0 };
             // The geometric stiffness's armature, constant (`stiff.rs`), in any stepped pass.

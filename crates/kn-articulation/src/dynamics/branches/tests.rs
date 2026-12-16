@@ -25,7 +25,9 @@ fn f(i: usize) -> f64 {
     f64::from(u32::try_from(i).unwrap_or(0))
 }
 
-/// Link `depth` of branch `b`: its joint, by turns a hinge, a slider, a ball, a sprung hinge and a weld.
+/// Link `depth` of branch `b`: its joint, by turns a hinge, a slider, a ball, a sprung hinge and a weld. A sprung
+/// joint's damping includes the `h k` that backward Euler on its spring used to add (#71): the tree then moves as it
+/// did when the test was written, its joints within `MAX_TURN` a step, so that every step is taken branch by branch.
 fn joint(b: usize, depth: usize, index: usize) -> (JointDesc, JointPos) {
     let axis = [DVec3::Z, DVec3::X, DVec3::new(1.0, 1.0, 0.0), DVec3::Y][(b + depth) % 4];
     let (kind, q) = match (b + 2 * depth) % 5 {
@@ -39,9 +41,9 @@ fn joint(b: usize, depth: usize, index: usize) -> (JointDesc, JointPos) {
     if (b + depth).is_multiple_of(3) {
         desc.compliance = Compliance {
             angular_stiffness: NewtonMetersPerRadian::new(400.0),
-            angular_damping: NewtonMeterSecondsPerRadian::new(3.0),
+            angular_damping: NewtonMeterSecondsPerRadian::new(3.0 + 400.0 * H),
             linear_stiffness: NewtonsPerMeter::new(2_000.0),
-            linear_damping: NewtonSecondsPerMeter::new(20.0),
+            linear_damping: NewtonSecondsPerMeter::new(20.0 + 2_000.0 * H),
         };
     }
     (desc, q)

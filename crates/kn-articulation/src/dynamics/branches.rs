@@ -215,7 +215,7 @@ impl Batch<'_> {
             }
             let s = subspace(n.desc.kind, frame, l.pose.position);
             let vp = parent.v.shift_motion(l.pose.position - parent.dyn_.at);
-            velocity(l, s, vp, base.rotation, n.held, g, h);
+            velocity(l, s, vp, base.rotation, n.held, g, (h, h));
             // A ball's rate in its parent joint frame's axes, corrected for the stage's displacement (`rk4_step`).
             n.rate =
                 if matches!(l.q, JointPos::Rot(_)) { dexp_inv(n.rate, base.rotation.inverse() * l.qd) } else { l.qd };
@@ -292,7 +292,7 @@ impl Tree {
         let mut theta = DVec3::ZERO;
         for k in 0..=STAGES.len() {
             self.root_sv = Sv::new(self.root_w, self.root_v);
-            velocity(root, ([Sv::ZERO; 3], 0), self.root_sv, DQuat::IDENTITY, root_forces, g, h);
+            velocity(root, ([Sv::ZERO; 3], 0), self.root_sv, DQuat::IDENTITY, root_forces, g, (h, h));
             profile::phase("branch.work", || {
                 batches
                     .par_iter_mut()
