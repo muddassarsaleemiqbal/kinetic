@@ -18,6 +18,10 @@ use kn_contact::ContactPoint;
 const PAIR_CHUNK: usize = 256;
 /// Colours tried before a constraint goes to the overflow colour, which is solved in order on one thread.
 const COLOURS: u32 = 48;
+/// Constraints of a colour sorted together by their last sweep counts. Scene G's rubble on one thread: 64 took
+/// 2,390 bundle sweeps a step down to 1,906 and its solve from 15.4 ms to 14.1; the whole colour (2,258 bundle
+/// sweeps) lost the pile's order and was no faster, 16 and 32 fell between (decisions §97).
+const SORT_RUN: usize = 64;
 
 /// What an awake tree is to the solvers, or that it is asleep or empty.
 #[derive(Clone, Copy)]
@@ -393,6 +397,9 @@ impl Lone {
         // Each colour's constraints four to a bundle, its last bundle part empty; the overflow colour's one to a
         // bundle, as its constraints may share bodies and are solved one after another.
         let last = counts.len().saturating_sub(1);
+        let last_sweeps = self.last_sweeps();
+        let mut took = Vec::with_capacity(heads.len());
+        heads.par_iter().with_min_len(PAIR_CHUNK).map(|h| swept(&last_sweeps, h.bodies)).collect_into_vec(&mut took);
         let mut lanes: Vec<[Option<usize>; LANES]> = Vec::new();
         self.colours.clear();
         for (colour, (&s, &n)) in starts.iter().zip(&counts).enumerate() {
@@ -401,6 +408,17 @@ impl Lone {
             }
             let first = lanes.len();
             let width = if colour == last { 1 } else { LANES };
+            // Within a colour the order changes no result (each constraint's lane is worked on alone, decisions
+            // §97), so the constraints that took the most relaxing sweeps last step go first in each run of
+            // `SORT_RUN`: they then share bundles, and a bundle sweeps until its slowest lane settles. Runs keep
+            // the pile's order between them, so a block of bundles still holds bodies near one another.
+            if colour != last
+                && let Some(o) = order.get_mut(s..s + n)
+            {
+                for w in o.chunks_mut(SORT_RUN) {
+                    w.sort_by_key(|&i| core::cmp::Reverse(took.get(i).copied().unwrap_or(0)));
+                }
+            }
             for chunk in order.get(s..s + n).unwrap_or(&[]).chunks(width) {
                 let mut bundle = [None; LANES];
                 for (slot, &i) in bundle.iter_mut().zip(chunk) {
@@ -438,6 +456,22 @@ impl Lone {
         self.layout = lanes;
     }
 
+    /// How many relaxing sweeps each placed constraint took last, by its two bodies, sorted by them (the largest
+    /// where a pair has more than one constraint).
+    fn last_sweeps(&self) -> Vec<([u32; 2], u8)> {
+        let mut took = Vec::with_capacity(self.layout.len() * LANES);
+        for ((placed, lanes), bundle) in self.layout.iter().zip(&self.lanes).zip(&self.bundles) {
+            for ((i, bodies), &n) in placed.iter().zip(&lanes.bodies).zip(&bundle.sweeps) {
+                if i.is_some() {
+                    took.push((*bodies, n));
+                }
+            }
+        }
+        took.par_sort_unstable_by_key(|&(bodies, n)| (bodies, core::cmp::Reverse(n)));
+        took.dedup_by_key(|&mut (bodies, _)| bodies);
+        took
+    }
+
     /// Each packed body's first and last constraint in solving order (colour by colour, the overflow's in order),
     /// and the bodies in none.
     fn ends(&mut self, heads: &[Head], lanes: &[[Option<usize>; LANES]]) {
@@ -467,4 +501,9 @@ impl Lone {
         self.loose =
             (0..n).filter(|&i| self.first.get(i) == Some(&STILL)).filter_map(|i| u32::try_from(i).ok()).collect();
     }
+}
+
+/// How many relaxing sweeps the constraint between `bodies` took last ([`Lone::last_sweeps`]), or none.
+fn swept(took: &[([u32; 2], u8)], bodies: [u32; 2]) -> u8 {
+    took.binary_search_by_key(&bodies, |&(b, _)| b).ok().and_then(|i| took.get(i)).map_or(0, |&(_, n)| n)
 }

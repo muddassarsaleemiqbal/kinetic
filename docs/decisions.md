@@ -6922,3 +6922,43 @@ the hashes of A, A-monster, B-fleet, B-pickups, F and I changed and every step n
 cube now never leaves the floor (its bottom at most 0.024 mm within it) and comes to rest 0.025 mm in. The extra
 solve ran on no step of any of the eleven scenes' first 300 frames, and their 300-frame hashes are unchanged, the
 same on 1 and 4 threads, with no faults. The kn-implicit tests and lints pass.
+
+## 97. Scene G: a colour's constraints that settle slowly share bundles; G's speed work paused (2026-12-16)
+
+**What changed** (`kn-constraint`, packed solver: `lone/solve.rs`, `lone/bundle.rs`, `lone/constraint.rs`; shared
+solver code, layout only). The relaxing pass now counts, for each lane of a bundle, the sweeps it was still moving in
+(`Bundle::sweeps`). When the constraints are laid out again, each one is given the count its two bodies' constraint
+took last, and within each colour but the overflow the constraints are sorted by that count, most first, in runs of
+64 (`SORT_RUN`) before they are cut into bundles of four.
+
+**Why.** A bundle sweeps until its slowest lane settles, so a lane that settles in two sweeps beside one that
+takes twenty does twenty. Counted on scene G's rubble (one thread, 2,400 steps): of 10,252 lane-sweeps a step only
+5,571 moved anything (54 %); an oracle that sorted each colour by the sweeps each lane would take cut bundle sweeps
+from 2,593 to 1,490 a step. Last step's count is the stand-in for the oracle. Placing the constraints of one colour
+differently changes no result: each lane's work is its own (the coupled-step tokens and the stopping tests are per
+lane), no body is twice in a colour, and the overflow colour, whose order matters, is left as it was. Reversing every
+colour's order before this change gave the same 2,400-step hash on 1 and 4 threads, and so does this change
+(`f465fc57b4c4fa5b`; 1,200 steps `d09074b61aa8d53d`). Sorting in runs rather than across the whole colour keeps the
+pile's order between runs, so a block of bundles still holds bodies near one another (cache, and the doacross
+dependencies between colours, §49).
+
+**Measured** (probe, G-collapse, 1,200 steps, shared 4-core cloud machine, alternated). One thread: bundle sweeps
+2,390 → 1,906 a step (−20 %), substeps 15.4–16.5 → 14.2–14.3 ms, the whole step about 5–7 % less. The whole colour
+sorted: 1,882 sweeps but no faster (the pile's order lost); runs of 8, 16 and 32 fell between. Two threads (G's half
+pool): two runs of three 10 % faster, one 3 % slower. Four threads on four cores: 12.52 ms against 12.23 (−2 %,
+within this machine's noise). Planning the layout costs some 0.05 ms more. What to expect on the M4 gate (G on four
+threads): little, perhaps 0–3 % of its 13.25 ms average; the four-thread solve here is bound by its longest chain
+of blocks (counted here: the longest chain 5.65 s of 13.3 s wall, 45.7 s of work) more than by its total work. This alone does not bring G under
+its 12 ms budget.
+
+**What is left for G's average** (for the optimisation phase, after the bugs and the rest of Phase 1; owner,
+2026-12-16). Measured here, one step on two threads: substeps 10.6 ms, narrow 2.65, finish 2.0 (lone 1.0, loads 0.45,
+anchors 0.27), broad 1.0, plan 0.52, sleep 0.38, wake 0.22; broad, finish, plan, sleep and wake run nearly on one
+thread. On one thread the largest self times are the relaxing passes (27 %), the biased passes (11 %), the friction
+disk solve (`disk_block`, 8.5 %: 23,000 calls a step, 8,400 sliding, about five Newton steps each), memory copies
+(6.75 %, spread: block buffers, the contact set's join, regrowth) and refresh (3 %). Ideas not yet tried, largest
+first: run broad, finish and sleep on more threads; give the four-thread solve shorter chains (blocks cut by cost,
+not count); start the disk solve from last step's answer; keep the contact set's buffers instead of growing them.
+Tried with no gain on this machine and not adopted: G on all eight of the gate's threads instead of half, and every
+thread on the solve's blocks (50.8 ms a frame against 49.9–52.6 under load; an M4 measurement could still show one).
+Pending the owner's M4 for this change.

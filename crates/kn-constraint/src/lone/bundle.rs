@@ -137,6 +137,8 @@ pub(crate) struct Bundle {
     pub(crate) n: WVec,
     pub(crate) t: [WVec; 2],
     pub(crate) points: [Point; MAX_POINTS],
+    /// How many sweeps of its last relaxing pass each lane took, for placing the lanes at the next layout.
+    pub(crate) sweeps: [u8; LANES],
 }
 
 impl Bundle {
@@ -161,6 +163,7 @@ impl Bundle {
             round: [Wide::ZERO; 2],
             lambda: [Wide::ZERO; 3],
         }; MAX_POINTS],
+        sweeps: [0; LANES],
     };
 
     /// The most points any lane has.

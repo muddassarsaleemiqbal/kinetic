@@ -271,7 +271,7 @@ impl Bundle {
         // direction 0.003 N s a sweep, for some 28 sweeps, until one reached zero (the truncated monotone correction:
         // Kornhuber, *Numer. Math.* 69, 1994, section 3).
         let k = coarse::entries(&normals, used, e.ims);
-        let open = run_sweeps::<BIAS, N>(
+        let (open, swept) = run_sweeps::<BIAS, N>(
             &mut e,
             points,
             &normals,
@@ -283,6 +283,9 @@ impl Bundle {
             (h, soft, ms, is),
         );
         e.store(&start, impulse(points, &was, used), self, &frame, state);
+        if !BIAS {
+            self.sweeps = swept;
+        }
         open.count()
     }
 
@@ -327,7 +330,7 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
     sweeps: usize,
     (friction, fold, inv_inertia): (Wide, Wide, &[WSym; 2]),
     (h, soft, ms, is): (f64, Soft, Wide, Wide),
-) -> Mask {
+) -> (Mask, [u8; LANES]) {
     let mut active = if BIAS { *has } else { settled(e, (points, normals), (has, separations), used, (h, soft)).1 };
     let mut next = active;
     let mut coarse = if BIAS {
@@ -339,7 +342,15 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
     let present = has.first().copied().unwrap_or_default();
     let mut stopped = present.not();
     let (mut try1, mut try2) = (present, present);
+    // How many sweeps each lane is still moving in: the layout groups lanes that take alike into a bundle.
+    let mut swept = [0_u8; LANES];
     for iter in 0..sweeps.max(1) {
+        let live = stopped.not().and(present);
+        for (i, n) in swept.iter_mut().enumerate() {
+            if live.lane(i) {
+                *n = n.saturating_add(1);
+            }
+        }
         let (mut prev_stopped, mut before, mut kept) = (stopped, *e, snapshot_lambda(points, used));
         if !BIAS {
             let changed = changed_lanes(&next, &active, used);
@@ -420,7 +431,7 @@ fn run_sweeps<const BIAS: bool, const N: usize>(
             break;
         }
     }
-    if BIAS { Mask::default() } else { stopped.not().and(present) }
+    (if BIAS { Mask::default() } else { stopped.not().and(present) }, swept)
 }
 
 #[inline(always)]
