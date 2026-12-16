@@ -1192,8 +1192,10 @@ again): G's split steps now give the extra substeps only to the few fast-spinnin
 made a split step about 15 % cheaper on one thread (0.85); whether G's worst frame is now under 33 ms needs the M4.
 The crane's solve has since been made cheaper in five steps (§73–§74, §77–§79), four of them leaving every result
 bit for bit as it was and one (§74, the block Cholesky form) changing only the order of its sums: on one thread the fleet's frame is about 6 % less work, the pickups' about 2 % and F's about 8 %
-(§80). The fleet's and the pickups' averages and F's worst frame need the M4's `stress-load` to say whether they are
-now met; the table above stays the M4's until then.
+(§80). Two more (§85, §87) stop the crane's joints flipping on and off their stops: each step now starts its stops
+from where the last left them, and the fleet's crane solves fell from 10,480 to 6,440 for 4,800 crane steps, its crane
+solve about 10 % less work on the profiler. The fleet's and the pickups' averages and F's worst frame need the M4's
+`stress-load` to say whether they are now met; the table above stays the M4's until then.
 
 **Scaling:** each scene is also measured at 1×, 2×, 4× and 8× its size. The cost must grow close to linearly, so a
 creation twice as big costs about twice as much, never four times.
