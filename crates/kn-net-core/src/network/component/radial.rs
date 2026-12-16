@@ -10,6 +10,7 @@
 //! scene C 7.9 to 8.8 times faster, within 1 µA and 0.12 µV of the general solver at every step, every fuse event
 //! the same).
 
+mod part;
 mod plan;
 mod solve;
 

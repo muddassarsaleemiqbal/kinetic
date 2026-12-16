@@ -6836,3 +6836,36 @@ low before and after any fix. The test reads the coupler's pose itself.
 B-pickups, C, D, E, F, H and I are unchanged, and the same on 1 and 4 threads: no gate scene has a rope on a loop the
 projection moves. (G's 300-frame hash is unchanged too; its longer one- against four-thread check runs as many
 steps as its timing allows, so its state hash differs from run to run, and it matched on 1 and 4 threads.) B-fleet at one thread, old against new, three alternated pairs: average 1.013, 0.990, 0.996, noise.
+
+## 94. The harness's radial solve reads compact element records; the pickups' worst frame paused with a plan (2026-12-16)
+
+**What changed** (`kn-net-core`, `network/component/radial/`). The radial solve's linear branches, evaluated once a
+solve, and its nonlinear ones, each iteration, now read a compact record per element (`plan::Lin`: the element, its
+up to four nodes, its terminal count, its branch shape worked out once when the plan is built, its branch count) and
+12-byte branch records (`plan::LinEdge`), in place of the 96-byte `Shape`, the 32-byte `Edge` and the terms'
+`Vec<Vec>`. A node's six sums live in one record (`part::Sums`), and the nonlinear sums are kept only for the nodes a
+nonlinear terminal reaches (`Plan::slot`; every other node reads zero, as it read before). An element's evaluation
+buffers are fixed arrays zeroed by stores, not a `memset` call each (about 330,000 a frame in scene B). Each node gets
+the same additions in the same order from the same values, so every result is bit for bit as before.
+
+**Why.** In scene B's worst frames the hundred rigs' harnesses are a quarter of the frame, and the physics has pushed
+their data out of cache by the time they solve: a cache simulation of the networks over 22 frames gave 45 % fewer
+first-level and last-level read misses (48.9M → 27.0M, 5.27M → 2.91M) and 13.5 % fewer instructions.
+
+**Measured** (one thread, the whole scene, frames 20–60, profile build, three alternated pairs on a shared 4-core cloud
+machine): networks 21.8/17.7, 20.5/18.6, 21.7/19.1 ms a frame (about −13 %); the radial linear branches 6.65 → 4.23 ms
+(−36 %). That is about 3 % of a worst frame (95 ms of work on this machine, one thread). The commits (4.5 ms, mostly the
+lamps' `pow`) are untouched. Tried and dropped: evaluating elements grouped by type (fewer instructions, slower: it
+loses their order in memory).
+
+**Results.** The 1,200-step hashes of A, B-pickups, C, D, E, F and I are unchanged and the same on 1 and 4
+threads. The network crates' tests and lints pass. Pending the owner's M4.
+
+**The pickups' worst frame, paused** (owner, 2026-12-16: bugs and the rest of Phase 1 first, optimisation last). What
+the worst frame is, measured this session (one thread, whole scene): it is not one landing spike but the plateau from
+frame 13 to about 85 while the crates are loose, 88–105 ms against 48 before landing, the peak frames (23, 25, 43–47)
+about a tenth above the plateau. At the plateau: pairs' solve 27.3 ms (sweeps 16.6, preparation 7.8), detection 15.1
+(narrow 9.6, broad 4.6), the rig's KKT 19.8 (13.0 before landing), integration 5.7 (2.6), networks 22.6 (the same
+before landing), contacts 2.6. The plateau's extra over a quiet frame is almost all the loose crates. The plan for
+closing the gap, with each idea's expected saving and risk, is kept with the project's files
+(`kinetic-pickups/worst-frame-plan.md`) for the optimisation phase.

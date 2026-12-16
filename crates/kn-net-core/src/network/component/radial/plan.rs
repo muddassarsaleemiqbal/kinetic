@@ -21,10 +21,42 @@ pub(super) enum Edge {
     Ground,
 }
 
-/// An element's declared branches as its evaluations are checked against them (`solve.rs`): the Jacobian entries that
+/// An element as its radial solve reads it, in one small record (`part.rs`): its index in the network and in the part,
+/// its terminals' local nodes, how its branches are checked, and how many of its kind's edges ([`Records::lin_edges`],
+/// [`Records::nl_edges`]) are its own.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Lin {
+    pub(super) element: u32,
+    pub(super) k: u32,
+    pub(super) nodes: [u32; MOST_TERMINALS],
+    pub(super) n: u8,
+    pub(super) kind: Kind,
+    pub(super) edges: u8,
+}
+
+/// An element's branch other than one to the reference alone, as its radial solve reads it: its terminals and the
+/// nodes it adds to.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum LinEdge {
+    Up { child: u32, parent: u32, parent_side: u8, child_side: u8 },
+    Shunt { node: u32, t: u8 },
+}
+
+/// The common shapes of declared branches, checked without reading the masks: one shunt, one pair, and a cable's pair
+/// with a shunt on its third terminal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    Shunt,
+    Pair,
+    Cable,
+    General,
+}
+
+/// An element's declared branches as its evaluations are checked against them (`part.rs`): the Jacobian entries that
 /// lie between two branches (bit `r · n + c`), each pair's terminals and each shunt's.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Shape {
+    pub(super) kind: Kind,
     pub(super) n: usize,
     pub(super) between: u16,
     pub(super) pairs: [(usize, usize); MOST_TERMINALS / 2],
@@ -36,6 +68,7 @@ pub(super) struct Shape {
 impl Shape {
     fn new(n: usize, group: &[u8; MOST_TERMINALS], declared: &[Branch]) -> Option<Self> {
         let mut shape = Self {
+            kind: Kind::General,
             n,
             between: 0,
             pairs: [(0, 0); MOST_TERMINALS / 2],
@@ -62,6 +95,12 @@ impl Shape {
                 }
             }
         }
+        shape.kind = match (n, shape.pair_count, shape.shunt_count) {
+            (1, 0, 1) => Kind::Shunt,
+            (2, 1, 0) => Kind::Pair,
+            (3, 1, 1) if shape.between == ((1 << 2) | (1 << 5) | (1 << 6) | (1 << 7)) => Kind::Cable,
+            _ => Kind::General,
+        };
         Some(shape)
     }
 }
@@ -83,15 +122,29 @@ pub(crate) struct Plan {
     /// Clean nodes in reverse `order` (roots first), for settling clean subtrees without scanning dirty nodes.
     pub(super) clean_settle: Vec<usize>,
     pub(super) dirty: Vec<bool>,
-    /// Each element's edges: element `k`'s are `edges[spans[k]..spans[k + 1]]`.
-    pub(super) edges: Vec<Edge>,
-    pub(super) spans: Vec<usize>,
     /// Each element's branches as its evaluations are checked against them.
     pub(super) shapes: Vec<Shape>,
-    /// The linear and nonlinear elements (by their index in the part), and the nodes nonlinear terminals are on.
-    pub(super) linear: Vec<usize>,
+    /// The nonlinear elements (by their index in the part).
     pub(super) nonlinear: Vec<usize>,
-    pub(super) touched: Vec<usize>,
+    /// Each local node's place among the nodes the nonlinear elements' terminals are on (in node order), `u32::MAX`
+    /// for the rest: their sums are kept for those nodes alone, so a pass over every node reads no more than it must.
+    pub(super) slot: Vec<u32>,
+    /// How many nodes have a place.
+    pub(super) touched: usize,
+    /// The elements as the solve reads them.
+    pub(super) records: Records,
+}
+
+/// A radial part's elements as its solve reads them (`part.rs`): the linear elements in their order and their branches
+/// in the same order (by local node), the nonlinear ones' the same way (by `Plan::slot`), and for each one more than
+/// the largest place its branches reach.
+pub(crate) struct Records {
+    pub(super) lins: Vec<Lin>,
+    pub(super) lin_edges: Vec<LinEdge>,
+    pub(super) lin_bound: usize,
+    pub(super) nls: Vec<Lin>,
+    pub(super) nl_edges: Vec<LinEdge>,
+    pub(super) nl_bound: usize,
 }
 
 /// The forest of a part of `count` local nodes, if every element declares its branches ([`Branch`]) on at most
@@ -188,9 +241,67 @@ pub(crate) fn plan<S: Scalar>(
             *dirty.get_mut(p)? = true;
         }
     }
+    let mut slot = vec![u32::MAX; count + 1];
+    for (i, &u) in touched.iter().enumerate() {
+        *slot.get_mut(u)? = u32::try_from(i).ok()?;
+    }
+    let (lins, lin_edges, lin_bound) = records(&linear, (elements, terms), &spans, &edges, (&parent, &shapes), Some)?;
+    let place = |u: usize| slot.get(u).and_then(|&s| usize::try_from(s).ok()).filter(|&s| s < touched.len());
+    let (nls, nl_edges, nl_bound) = records(&nonlinear, (elements, terms), &spans, &edges, (&parent, &shapes), place)?;
+    let records = Records { lins, lin_edges, lin_bound, nls, nl_edges, nl_bound };
     let dirty_order = order.iter().copied().filter(|&u| dirty.get(u).copied().unwrap_or(false)).collect();
     let clean_settle = order.iter().rev().copied().filter(|&u| !dirty.get(u).copied().unwrap_or(true)).collect();
-    Some(Plan { parent, order, dirty_order, clean_settle, dirty, edges, spans, shapes, linear, nonlinear, touched })
+    let touched = touched.len();
+    Some(Plan { parent, order, dirty_order, clean_settle, dirty, shapes, nonlinear, slot, touched, records })
+}
+
+/// The elements `list` (by their index in the part) as their radial solve reads them, their branches other than those
+/// to the reference alone in the same order, each at the place `place` gives its nodes, and one more than the largest
+/// place those reach; `None` if an index does not fit or a node has no place.
+fn records(
+    list: &[usize],
+    (elements, terms): (&[usize], &[Vec<usize>]),
+    spans: &[usize],
+    edges: &[Edge],
+    (parent, shapes): (&[usize], &[Shape]),
+    place: impl Fn(usize) -> Option<usize>,
+) -> Option<(Vec<Lin>, Vec<LinEdge>, usize)> {
+    let small = |u: usize| u32::try_from(u).ok();
+    let tiny = |u: usize| u8::try_from(u).ok();
+    let (mut lins, mut lin_edges, mut bound) = (Vec::with_capacity(list.len()), Vec::new(), 0);
+    for &k in list {
+        let t = terms.get(k)?;
+        let mut nodes = [0; MOST_TERMINALS];
+        for (slot, &u) in nodes.iter_mut().zip(t) {
+            *slot = small(u)?;
+        }
+        let before = lin_edges.len();
+        for edge in edges.get(*spans.get(k)?..*spans.get(k + 1)?)? {
+            match *edge {
+                Edge::Up { child, parent_side, child_side } => {
+                    let (child, p) = (place(child)?, place(*parent.get(child)?)?);
+                    bound = bound.max(child + 1).max(p + 1);
+                    let (parent_side, child_side) = (tiny(parent_side)?, tiny(child_side)?);
+                    lin_edges.push(LinEdge::Up { child: small(child)?, parent: small(p)?, parent_side, child_side });
+                }
+                Edge::Shunt { node, t } => {
+                    let node = place(node)?;
+                    bound = bound.max(node + 1);
+                    lin_edges.push(LinEdge::Shunt { node: small(node)?, t: tiny(t)? });
+                }
+                Edge::Ground => {}
+            }
+        }
+        lins.push(Lin {
+            element: small(*elements.get(k)?)?,
+            k: small(k)?,
+            nodes,
+            n: tiny(t.len())?,
+            kind: shapes.get(k)?.kind,
+            edges: tiny(lin_edges.len() - before)?,
+        });
+    }
+    Some((lins, lin_edges, bound))
 }
 
 /// Each node's parent and the reduction order of the forest `links` (pairs of local nodes, sorted and deduplicated
