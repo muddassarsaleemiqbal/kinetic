@@ -6962,3 +6962,32 @@ not count); start the disk solve from last step's answer; keep the contact set's
 Tried with no gain on this machine and not adopted: G on all eight of the gate's threads instead of half, and every
 thread on the solve's blocks (50.8 ms a frame against 49.9–52.6 under load; an M4 measurement could still show one).
 Pending the owner's M4 for this change.
+
+## 98. A body pressed far above its weight sinks into the soft contact (#67): one lever tried and reverted; the M4 slowdown question kept for the speed phase (2026-12-16)
+
+**#67.** A steel member of scene G's size (240 × 80 × 80 mm, 12 kg) lying on the ground and pressed at its centre
+by 5 kN sinks 1.8 mm and stays there (`a_member_pressed_by_five_kilonewtons_holds_its_place`, kn-physics, ignored
+under #67 until it passes); among G's pile the issue measured 7.4 mm and a ring at 1 m/s. Real steel on a rigid
+floor would give micrometres (a flat punch, Johnson, *Contact Mechanics*, 1985, eq. 3.45). The cause is the soft
+contact's design (Catto's soft step, `kn-constraint` `solve.rs`): its stiffness is the body's own mass times a fixed
+frequency squared, so the static sag under a held load is F/(m ω²), and a load four hundred times the weight sags
+four hundred times as far. The research note (`docs/research/contact-model.md` §3) proposes a stiffness from the
+material with a frequency ceiling; for steel the ceiling binds, so that alone does not change this case.
+
+**Tried and reverted: integral action on the soft row.** Keeping the soft step's impulse leak (`impulse_scale · λ`)
+off the part of the impulse carried in from the pass's start, so a held load is met in full the way an integral term
+removes a controller's steady error (Franklin, Powell & Emami-Naeini, *Feedback Control of Dynamic Systems*), and
+dropping the term in the general solver's biased sweep. It stopped the sinking (deepest 0) but the member rose
+1.05 mm above its rest and rocked in a two-step cycle (about 0.67 rad/s, still 0.21 m/s after five seconds). The
+likely cause is the biased pass's fold of the free motion's drift working against a warm start taken from the
+rigid relaxing pass. Not adopted. What is left to weigh, from the research note §3.5: move a contact under a load
+far above its body's weight into the direct solve, or give such a contact a stiffness from the load it carries
+rather than the body's mass alone (the second needs a cited model of how a soft step behaves with a load-scaled
+mass and must keep every scene's result within its tests).
+
+**Kept for the start of the speed phase (owner, 2026-12-16: the bugs and the rest of the plan come first).** On
+the owner's M4 at `6e5f519`, 6 of the 11 scenes met their budgets; B-fleet, F, G and H looked slower than at
+`10e4e3d`. On this 4-core cloud machine B-fleet was the other way round: three alternated pairs of 300 frames under
+load gave 27.7/32.1, 26.3/30.5 and 28.0/30.0 ms (new/old), about 10 % faster at `6e5f519`, idle about equal; F, G
+and H were not measured here. Suspects to time on the M4 first, one at a time: §95 (cranes as FIFO tasks), §91 (pair sweeps relax after pushing) and
+§97 (a colour's slow-settling constraints share bundles). Settle this before any new speed work.

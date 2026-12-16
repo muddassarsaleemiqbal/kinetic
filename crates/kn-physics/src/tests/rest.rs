@@ -403,3 +403,38 @@ fn a_knocked_tree_counting_towards_sleep_wakes_what_it_strikes() {
         w.is_asleep(still)
     );
 }
+
+/// One of scene G's members (240 × 80 × 80 mm steel, 12 kg) lying on the ground and pressed at its centre by a
+/// force far above its weight holds its place (#67). Steel on a rigid floor under 5 kN deflects by micrometres (a
+/// flat punch, Johnson, *Contact Mechanics*, 1985, eq. 3.45: about 1e10 N/m for this face); a contact whose stiffness
+/// is set by the member's own mass and a fixed frequency instead presses it 1.8 mm deep here (7.4 mm, ringing at
+/// 1 m/s, among scene G's pile). Ignored until #67 is fixed: a soft row's spring kept off its warm start was tried and
+/// left the member 1 mm off the ground, rocking (decisions §98).
+#[test]
+#[ignore = "#67: a body pressed far above its weight sinks into the soft contact"]
+fn a_member_pressed_by_five_kilonewtons_holds_its_place() {
+    let mut w = World::default();
+    ground(&mut w);
+    let size = DVec3::new(0.24, 0.08, 0.08);
+    let member = w
+        .add_body(&BodyDesc::dynamic(Shape::cuboid(size), Material::STEEL, Pose::at(DVec3::new(0.0, 0.04, 0.0))))
+        .unwrap();
+    for _ in 0..60 {
+        sixtieth(&mut w);
+    }
+    let rest = w.pose(member).unwrap().position.y;
+    let (mut deepest, mut late) = (0.0_f64, 0.0_f64);
+    for step in 0..600 {
+        let at = w.pose(member).unwrap().position;
+        w.apply_force(member, DVec3::new(0.0, -5000.0, 0.0), at);
+        sixtieth(&mut w);
+        let y = w.pose(member).unwrap().position.y;
+        deepest = deepest.max(rest - y);
+        if step >= 300 {
+            let (v, omega) = w.velocity(member).unwrap();
+            late = late.max(v.length() + omega.length() * 0.12);
+        }
+    }
+    assert!(deepest < 1e-4, "pressed {} mm deep", deepest * 1e3);
+    assert!(late < 1e-3, "moving at {} mm/s", late * 1e3);
+}
