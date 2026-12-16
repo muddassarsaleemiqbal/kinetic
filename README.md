@@ -24,6 +24,7 @@ place, and `just ci` fails on any edge that breaks it.
 | --- | --- | --- |
 | foundation | `kn-units` | Physical quantities as types. |
 | | `kn-math` | f64 vectors, quaternions, complex numbers, deterministic min and max. |
+| | `kn-limits` | The real-world ranges the simulation accepts (size, density, joint mass ratio). |
 | | `kn-sparse` | The sparse LU: fill-reducing order, symbolic and numeric factorisation. |
 | | `kn-geom` | Shapes and their parry colliders. |
 | | `kn-agent` | The agent player's wire format (no Bevy, so `kn-play` builds in seconds). |

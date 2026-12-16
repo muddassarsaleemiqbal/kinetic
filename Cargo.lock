@@ -3630,6 +3630,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-limits"
+version = "0.1.0"
+dependencies = [
+ "kn-units",
+]
+
+[[package]]
 name = "kn-loadbench"
 version = "0.1.0"
 dependencies = [
@@ -3731,6 +3738,7 @@ dependencies = [
  "kn-constraint",
  "kn-contact",
  "kn-geom",
+ "kn-limits",
  "kn-math",
  "kn-rope",
  "kn-structure",

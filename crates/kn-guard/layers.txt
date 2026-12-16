@@ -19,6 +19,7 @@ group tool uses foundation
 kn-units foundation 0
 kn-agent foundation 0
 kn-math foundation 1
+kn-limits foundation 1
 kn-sparse foundation 2
 kn-geom foundation 2
 
