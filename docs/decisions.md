@@ -7861,3 +7861,55 @@ fails only after its graft, a 63 kg cube on a chain of links under 1 kg. None is
 back to #43, and #108, filed on the mistaken comparison, is closed. A run at another rate is compared over the same
 time and with the graft at the same time, or not at all; the switch that ran the long-step worlds at 240 Hz
 (`KN_FZ_SUBSTEPS`, added with this fix) is removed.
+
+## 123. External solver rows: five kinds on a body's force or a joint's coordinates, solved with the joint rows (plan 1.06) (2026-12-16)
+
+**Context.** Plan 1.06 asks for `ExternalRow` (`consistency.md` §2): rows the network and vehicle crates put to the
+solver beside its own, so that a clutch, a freewheel, a viscous coupling, a strut's spring, a lash between gear teeth
+and a crush zone are solved in the same blocks as the joints, exactly and implicitly, and never as forces a substep
+late.
+
+**Decision.**
+- `World::add_external_row(&[RowSide], ExternalKind)`: one or two sides, each a body's force and moment at a world
+  point (`RowSide::Body`) or a joint's coordinates (`RowSide::Joint`), giving one scalar `J v`. `add_lash` makes the two
+  one-sided rows of a backlash. `set_external_row`, `remove_external_row` and the readouts `external_row_force`,
+  `external_row_rate` and `external_row_position` go with it. A bad kind or side is refused and counted.
+- Five kinds (`kn-articulation` `ExternalKind`), each the solver's own three terms, so the block solve is unchanged:
+  - **Bounded** (a clutch, dry friction): `J v = rate` while `|λ| ≤ h (cap + slope |J v|)` (Armstrong-Hélouvry,
+    Dupont and Canudas de Wit 1994).
+  - **OneWay** (a sprag freewheel, added beyond the plan's list): `λ ≥ 0`, `J v ≥ rate` (Shigley's *Mechanical
+    Engineering Design*, 10th ed. 2015, chapter 16).
+  - **Unilateral** (a lash stop, a speculative contact): `λ ≥ 0`, `J v ≥ −gap / h` (Catto, Solver2D, 2024).
+  - **Compliant** (a spring-damper): its force at the substep's end, `F = −k C₁ − c u₁` (Erleben 2005, chapter 6;
+    Catto, "Soft constraints", GDC 2011), its position moved by the mean of the start and end rates, Newmark's
+    `β = 1/2`, `γ = 1` (Newmark 1959), the way the free motion moves bodies under a steady force: the biased pass
+    moves the positions with half the substep's impulse and the relaxing pass gives the rest.
+  - **Crush** (a crush zone): one-sided, capped at `h cap` within the stroke, rigid at its end (Gibson and Ashby,
+    *Cellular Solids*, 2nd ed. 1997, §5.3); what it has crushed stays crushed, and its end is met as a speculative
+    contact, so the zone never seems to spring back.
+- The force is a generalized `f64`, N for a body's force, N·m for a joint's angle, as a coupling's is: a row's unit is
+  its `J`'s, and one type cannot name both.
+- A row's position is carried from substep to substep (`ExternalEntry::moved`): built at the substep's start for lone
+  bodies (with their free motion's drift) or where a holding tree's free motion left it (with that motion's travel,
+  `free_motion`), moved on to `c + h J v` after the biased pass, so it follows its sides as a joint's coordinate does.
+- A rate (Bounded's, OneWay's, a damper's) is the row's true rate while biased, `J v` and the free motion's travel
+  beyond `h J v`, and `J v` alone while relaxing, the velocity kept, as a contact that pushed keeps no closing rate.
+
+**What the first tries got wrong (so nobody repeats them).**
+- A spring read in both passes on `J v` alone held a 62.8 kg cube under gravity 3.2 mm short of `m g / k`, moving at
+  `−g h / 2` in a still position, its damper pushing 32 N for nothing: the free motion moves a body by the mean of its
+  rates, and `J v` is the end rate.
+- The rope's form, `(β C + (1 − β)(C − C_built)) / h`, gave no damping at all on a tree that holds forces, where
+  `C − C_built` is the drift `−h J v`.
+- A crush row capped through the substep that bottoms out carried the overlap past the stroke, and the push-out
+  lifted the cube back (stroke 0.2 m, step 29).
+
+**Tests** (`kn-physics` `tests/external.rs`, 7, against hand calculations, to 1e-9): a clutch slips at its cap and
+locks; a freewheel drives one way, overruns and takes the driver back with momentum kept; a viscous coupling closes
+`Δω / (1 + 2 h c / I)` a step with torque `−c Δω`; a cube on a 1 MN/m critically damped spring rests at `m g / k`
+with force `m g`, the row reading the cube's travel; a crush zone slows a cube by `F h / m` a step and stops it after
+0.5 m, or bottoms out at a 0.2 m stroke, never pushed back; a lash leaves two rotors free across its gap, then one
+stop takes them together; and the refusals. Every existing test is unchanged, bit for bit where no row is set.
+
+**Still to do.** `World::export` omits external rows, as it omits payloads, added inertias and damping (speed-phase
+list). A one-sided row's restitution is none; the network crates' rows will say if they need one.

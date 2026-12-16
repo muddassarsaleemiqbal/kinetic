@@ -217,6 +217,12 @@ impl BodyMass {
     /// How far the free motion over `h` takes the body beyond `h` times its end velocities, in translation and in
     /// rotation: `Δx − h v` (`½ g h²` under gravity alone, since the translation is exact) and `Δθ − h ω` (zero for
     /// a body spinning freely with equal principal inertias).
+    pub(crate) fn start_velocity(&self) -> Sv {
+        Sv::new(self.w_start.get(), self.v_start.get())
+    }
+
+    /// How far the free motion over `h` takes the body beyond `h` times its end velocities, in translation and in
+    /// rotation (`drift`).
     pub(crate) fn drift(&self, h: f64) -> (DVec3, DVec3) {
         (self.dx.get() - self.v_free.get() * h, self.dth.get() - self.w_free.get() * h)
     }

@@ -58,6 +58,19 @@ pub(crate) enum Kind {
         /// neither end.
         reached: Option<f64>,
     },
+    /// An external row (`external.rs`).
+    External {
+        /// What it does.
+        kind: kn_articulation::ExternalKind,
+        /// Its position at the substep's start, so `c - start` is how far the free motion and its drift move it beyond
+        /// `h J v` (0 where nothing but the solve acts): its true rate is `J v + (c - start) / h`.
+        start: f64,
+        /// Its rate `J v` at the substep's start.
+        was: f64,
+        /// Where the biased pass's move left it, `c + h J v` (`Scene::move_externals`): the position a spring's force
+        /// is read at while relaxing; `None` until then.
+        end: Option<f64>,
+    },
 }
 
 /// Where the row's impulse is kept between substeps and steps.
@@ -100,6 +113,8 @@ pub enum Owner {
         /// Its span.
         segment: usize,
     },
+    /// An external row, by index.
+    External(usize),
 }
 
 /// One constraint row: its sides, what it is, where its impulse is kept, and its impulse.
@@ -200,7 +215,11 @@ impl Scene<'_> {
             // the rows given only to islands with a coupling, a 60 m/s strike on a carriage carried its looped
             // neighbour 0.125 m through a stop 0.11 m ahead (the round 21 review, finding 6). Each such stop's row is
             // speculative: it pushes nothing until the stop is reached.
-            let coupled = !(m.couplings.is_empty() && m.loops.is_empty() && m.ropes.is_empty() && m.pairs.is_empty());
+            let coupled = !(m.couplings.is_empty()
+                && m.loops.is_empty()
+                && m.ropes.is_empty()
+                && m.externals.is_empty()
+                && m.pairs.is_empty());
             for &ji in &m.joints {
                 self.joint_rows(ji, rows, coupled);
             }
@@ -212,6 +231,9 @@ impl Scene<'_> {
             }
             for &ri in &m.ropes {
                 self.rope_rows(ri, rows);
+            }
+            for &ei in &m.externals {
+                self.external_rows(ei, rows);
             }
             for &pi in &m.pairs {
                 self.contact_rows(pi, rows);

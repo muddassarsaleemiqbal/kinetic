@@ -1,0 +1,260 @@
+//! External rows (`docs/design/consistency.md` §2, `ExternalRow`): rows a world's user puts to the solver beside the
+//! joints' own, for what the engine's joints do not model themselves: a clutch or a brake that sticks and slips, a
+//! freewheel or a pawl, a gear's lash, a torque converter's or a viscous coupling's damping, a soil's elastoplastic
+//! support, a crush zone. Each is one scalar velocity constraint `J v` on one or two sides, each a body (a force
+//! through a point and a moment) or a tree joint's coordinates, solved exactly with the joint rows of its island
+//! (`kn-constraint`, `external.rs`, where each kind's equation and its source are given).
+//!
+//! A row's force is its generalized force along `J`, as a coupling's is: newtons where its sides are forces on bodies
+//! or sliders' rates, newton-metres where they are hinges' rates, and so not one `kn-units` type
+//! (`docs/decisions.md` §123). A gap or a position is the row's when its kind is set, and the solver carries it on
+//! with the row's own motion.
+
+use kn_articulation::{ExternalEntry, ExternalKind, ExternalSide, JointPlace};
+use kn_body::Place;
+use kn_math::DVec3;
+
+use super::{BodyId, JointError, JointId, World};
+
+/// An external row in a [`World`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ExternalRowId(pub(crate) usize);
+
+/// One side of an external row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RowSide {
+    /// A body: the row's direction as a force `force` through the world point `point` (where the body is now; it is
+    /// kept in the body's own frame and moves with it) and a moment `moment`, both world axes. A unit `force` makes
+    /// the row's rate that point's speed along it, in m/s, and its force a force, in N.
+    Body {
+        /// The body.
+        body: BodyId,
+        /// The force's direction, world axes.
+        force: DVec3,
+        /// The point it acts through, world, as the body stands now.
+        point: DVec3,
+        /// The moment, world axes.
+        moment: DVec3,
+    },
+    /// A tree joint's coordinates: the row's direction as a generalized force on its degrees of freedom (its first
+    /// alone for a hinge or a slider).
+    Joint {
+        /// The joint.
+        joint: JointId,
+        /// The generalized force by degree of freedom.
+        j: DVec3,
+    },
+}
+
+impl RowSide {
+    /// The same side, its direction reversed.
+    #[must_use]
+    pub fn reversed(self) -> Self {
+        match self {
+            Self::Body { body, force, point, moment } => Self::Body { body, force: -force, point, moment: -moment },
+            Self::Joint { joint, j } => Self::Joint { joint, j: -j },
+        }
+    }
+}
+
+impl World {
+    /// Adds an external row of `kind` on `sides` (one, or two whose rates add), holding nothing yet.
+    ///
+    /// # Errors
+    ///
+    /// [`JointError::NoSuchBody`] for a body not in this world, [`JointError::NotCouplable`] for a joint that is not a
+    /// joint inside a tree, [`JointError::BothStatic`] when no side can move, and [`JointError::BadExternalRow`] for a
+    /// direction or a kind that is not finite, a compliant row that is neither spring nor damper or whose bounds are
+    /// crossed, or a negative cap or stroke.
+    pub fn add_external_row(&mut self, sides: &[RowSide], kind: ExternalKind) -> Result<ExternalRowId, JointError> {
+        let sides = self.external_sides(sides)?;
+        if !valid(kind) {
+            return Err(JointError::BadExternalRow);
+        }
+        self.externals.push(ExternalEntry::new(sides, kind));
+        self.wake_external(self.externals.len() - 1);
+        self.lone.resident = false;
+        self.edits += 1;
+        Ok(ExternalRowId(self.externals.len() - 1))
+    }
+
+    /// Adds a lash between `sides` (`J v` their relative rate, `x` their relative position): two one-sided stops
+    /// `half` either side of the middle of the deadband, `x` now `offset` from it, so the sides move freely within
+    /// `|x| ≤ half` and stop at either end, as a gear pair's backlash or a coupling's free play. Returns the lower
+    /// stop (pushing `x` up) and the upper (pushing it down); which one carries a load says which flank is in
+    /// contact.
+    ///
+    /// # Errors
+    ///
+    /// As [`World::add_external_row`]'s, and [`JointError::BadExternalRow`] for a `half` that is not finite and
+    /// positive or an `offset` that is not finite.
+    pub fn add_lash(&mut self, sides: &[RowSide], half: f64, offset: f64) -> Result<[ExternalRowId; 2], JointError> {
+        if !(half.is_finite() && half > 0.0 && offset.is_finite()) {
+            return Err(JointError::BadExternalRow);
+        }
+        let reversed: Vec<RowSide> = sides.iter().map(|s| s.reversed()).collect();
+        let lower = self.add_external_row(sides, ExternalKind::Unilateral { gap: half + offset })?;
+        let upper = self.add_external_row(&reversed, ExternalKind::Unilateral { gap: half - offset })?;
+        Ok([lower, upper])
+    }
+
+    /// Sets an external row's kind, its gap or position measured afresh from now; its kept impulse stays, to start
+    /// the next solve from. Returns `false`, changing nothing, for a row not in this world or a kind that is not valid
+    /// (as [`World::add_external_row`] takes it); that refusal is counted ([`World::refused`]).
+    pub fn set_external_row(&mut self, row: ExternalRowId, kind: ExternalKind) -> bool {
+        let live = self.externals.get(row.0).is_some_and(|e| e.sides.iter().any(Option::is_some));
+        if !live || !valid(kind) {
+            self.refused += 1;
+            return false;
+        }
+        if let Some(e) = self.externals.get_mut(row.0) {
+            e.kind = kind;
+            e.moved = 0.0;
+        }
+        self.wake_external(row.0);
+        true
+    }
+
+    /// Removes an external row; its id is not used again. Returns `false` for a row not in this world or removed.
+    pub fn remove_external_row(&mut self, row: ExternalRowId) -> bool {
+        let Some(e) = self.externals.get(row.0).filter(|e| e.sides.iter().any(Option::is_some)) else { return false };
+        let kind = e.kind;
+        self.wake_external(row.0);
+        if let Some(e) = self.externals.get_mut(row.0) {
+            *e = ExternalEntry::new([None, None], kind);
+        }
+        self.lone.resident = false;
+        self.edits += 1;
+        true
+    }
+
+    /// An external row's generalized force over the last substep (module documentation), positive along its
+    /// direction; `None` for a row not in this world.
+    #[must_use]
+    pub fn external_row_force(&self, row: ExternalRowId) -> Option<f64> {
+        self.externals.get(row.0).map(|e| e.load)
+    }
+
+    /// An external row's rate `J v` at the end of the last step; `None` for a row not in this world.
+    #[must_use]
+    pub fn external_row_rate(&self, row: ExternalRowId) -> Option<f64> {
+        self.externals.get(row.0).map(|e| e.rate)
+    }
+
+    /// Where an external row's gap or position stands now: as set, plus its motion since; `None` for a row not in
+    /// this world, or one that holds neither (a bounded or one-way row).
+    #[must_use]
+    pub fn external_row_position(&self, row: ExternalRowId) -> Option<f64> {
+        let e = self.externals.get(row.0)?;
+        let base = match e.kind {
+            ExternalKind::Unilateral { gap } | ExternalKind::Crush { gap, .. } => gap,
+            ExternalKind::Compliant { position, .. } => position,
+            ExternalKind::Bounded { .. } | ExternalKind::OneWay { .. } => return None,
+        };
+        Some(base + e.moved)
+    }
+
+    /// The engine's sides for the interface's, checked.
+    fn external_sides(&self, sides: &[RowSide]) -> Result<[Option<ExternalSide>; 2], JointError> {
+        if sides.is_empty() || sides.len() > 2 {
+            return Err(JointError::BadExternalRow);
+        }
+        let mut out = [None, None];
+        let mut moves = false;
+        for (slot, side) in out.iter_mut().zip(sides) {
+            *slot = Some(match *side {
+                RowSide::Body { body, force, point, moment } => {
+                    let place = self.bodies.get(body.0).map(|e| e.place);
+                    if matches!(place, None | Some(Place::Removed)) {
+                        return Err(JointError::NoSuchBody);
+                    }
+                    if !(force.is_finite() && point.is_finite() && moment.is_finite()) {
+                        return Err(JointError::BadExternalRow);
+                    }
+                    moves |= !matches!(place, Some(Place::Static(_)));
+                    let local = self.pose_of(body.0).inverse().transform_point(point);
+                    ExternalSide::Body { body: body.0, force, local, moment }
+                }
+                RowSide::Joint { joint, j } => {
+                    if !matches!(self.joints.get(joint.0).map(|e| e.place), Some(JointPlace::Tree { .. })) {
+                        return Err(JointError::NotCouplable);
+                    }
+                    if !j.is_finite() {
+                        return Err(JointError::BadExternalRow);
+                    }
+                    moves = true;
+                    ExternalSide::Dof { joint: joint.0, j }
+                }
+            });
+        }
+        if moves { Ok(out) } else { Err(JointError::BothStatic) }
+    }
+
+    /// Wakes the trees an external row's sides are on.
+    fn wake_external(&mut self, ei: usize) {
+        for tree in self.external_trees(ei) {
+            if let Some(t) = self.trees.get_mut(tree) {
+                t.asleep = false;
+                t.still_time = 0.0;
+                t.poked = true;
+            }
+        }
+    }
+
+    /// The trees an external row's sides are on.
+    pub(crate) fn external_trees(&self, ei: usize) -> Vec<usize> {
+        let Some(e) = self.externals.get(ei) else { return Vec::new() };
+        e.sides
+            .iter()
+            .flatten()
+            .filter_map(|side| match *side {
+                ExternalSide::Body { body, .. } => self.tree_of(body),
+                ExternalSide::Dof { joint, .. } => match self.joints.get(joint).map(|j| j.place) {
+                    Some(JointPlace::Tree { tree, .. }) => Some(tree),
+                    _ => None,
+                },
+            })
+            .collect()
+    }
+
+    /// Clears the kept impulse of every external row on one of `bodies` or one of the joints `joints`.
+    pub(crate) fn forget_externals(&mut self, bodies: &[usize], joints: &[usize]) {
+        for e in &mut self.externals {
+            let on = e.sides.iter().flatten().any(|s| match *s {
+                ExternalSide::Body { body, .. } => bodies.contains(&body),
+                ExternalSide::Dof { joint, .. } => joints.contains(&joint),
+            });
+            if on {
+                e.lambda = 0.0;
+                e.lambda_step = 0.0;
+                e.load = 0.0;
+            }
+        }
+    }
+}
+
+/// Whether a kind can be solved: every number finite, a compliant row a spring or a damper within uncrossed bounds,
+/// and no negative cap, stroke or stiffness.
+fn valid(kind: ExternalKind) -> bool {
+    match kind {
+        ExternalKind::Bounded { cap, slope, rate } => cap.is_finite() && slope.is_finite() && rate.is_finite(),
+        ExternalKind::OneWay { rate } => rate.is_finite(),
+        ExternalKind::Unilateral { gap } => gap.is_finite(),
+        ExternalKind::Compliant { stiffness, damping, position, least, most } => {
+            stiffness.is_finite()
+                && damping.is_finite()
+                && position.is_finite()
+                && stiffness >= 0.0
+                && damping >= 0.0
+                && stiffness + damping > 0.0
+                && !least.is_nan()
+                && !most.is_nan()
+                && least <= most
+                && least < f64::INFINITY
+                && most > f64::NEG_INFINITY
+        }
+        ExternalKind::Crush { gap, cap, stroke } => {
+            gap.is_finite() && cap.is_finite() && stroke.is_finite() && cap >= 0.0 && stroke >= 0.0
+        }
+    }
+}

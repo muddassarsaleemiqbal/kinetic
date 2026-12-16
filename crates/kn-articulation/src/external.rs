@@ -1,0 +1,116 @@
+//! A row the world's users put to the constraint solver (`consistency.md` §2, `ExternalRow`): a clutch or a brake, a
+//! freewheel or a lash stop, a viscous coupling or a soil's elastoplastic support, a crush zone. It is one scalar
+//! velocity constraint `J v` on up to two sides, each a body or a joint's coordinates, solved with the joint rows, block
+//! by block and exactly (`kn-constraint`). Its impulse `λ` pushes `J v` up: a positive `λ` on a side is a force along
+//! its direction. Its generalized force is in newtons where its sides are bodies' forces or sliders' rates and in
+//! newton-metres where they are hinges' rates (as a coupling's is); the world's interface (`kn-physics`) names it so.
+
+use kn_math::DVec3;
+
+/// One side of an external row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ExternalSide {
+    /// A body: the row's direction as a force `force` (world) through its point `local` (the body's own frame), and
+    /// a moment `moment` (world).
+    Body {
+        /// The body's index.
+        body: usize,
+        /// The force, world axes.
+        force: DVec3,
+        /// The point it acts through, in the body's frame.
+        local: DVec3,
+        /// The moment, world axes.
+        moment: DVec3,
+    },
+    /// A tree joint's coordinates: the row's direction as a generalized force on its degrees of freedom.
+    Dof {
+        /// The joint's index.
+        joint: usize,
+        /// The generalized force, by degree of freedom.
+        j: DVec3,
+    },
+}
+
+/// What an external row is: its bounds and the position or rate it holds. Forces are the row's generalized force
+/// (module documentation); each bound is taken over a substep `h` as an impulse `h F`. A gap or a position is the
+/// row's as the kind was set; the solver carries it on with the row's own motion, `Σ h J v` over every substep since
+/// ([`ExternalEntry::moved`]), so it need not be set again each step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ExternalKind {
+    /// Holds `J v` at `rate` while `|F| ≤ max(0, cap + slope |J v|)`: a dry clutch or a brake that sticks, then
+    /// slips at its cap. The cap is read from the row's velocity as the solve stands (its current iterate), so a
+    /// clutch whose friction changes with its slip is solved with the slip it ends with.
+    Bounded {
+        /// The cap at no slip.
+        cap: f64,
+        /// The cap's change per unit of `|J v|`.
+        slope: f64,
+        /// The rate held, `J v`.
+        rate: f64,
+    },
+    /// One-sided on the rate alone: `F ≥ 0`, `J v ≥ rate`, whatever the sides' positions: a sprag freewheel or an
+    /// overrunning clutch, which locks at any angle the moment one side would turn back past the other.
+    OneWay {
+        /// The least rate.
+        rate: f64,
+    },
+    /// One-sided: `F ≥ 0`, closing a gap `gap` at most to zero (`J v ≥ −gap / h`). A freewheel or a pawl at `gap` 0;
+    /// a lash stop across its deadband at the gap to it. An overlap (`gap` < 0) is pushed out while biased.
+    Unilateral {
+        /// The distance (along `J`) to closing, as set.
+        gap: f64,
+    },
+    /// A spring and a damper on the row's position `x` (along `J`): `F = −k (x + h J v) − c J v`, implicit
+    /// (backward Euler), within `[least, most]`. With `k` 0 it is a pure damper (a torque converter, a viscous
+    /// coupling); with `least` 0 and a cap `most` it is one-sided and yields (a soil's elastoplastic support).
+    Compliant {
+        /// `k`, per unit of position.
+        stiffness: f64,
+        /// `c`, per unit of rate.
+        damping: f64,
+        /// `x`, as set.
+        position: f64,
+        /// The least force.
+        least: f64,
+        /// The greatest force.
+        most: f64,
+    },
+    /// One-sided as [`ExternalKind::Unilateral`], capped at `cap` while `stroke` remains: a crush zone folding at
+    /// its plastic force, rigid once it bottoms out.
+    Crush {
+        /// The distance to touching, as set.
+        gap: f64,
+        /// The crushing force.
+        cap: f64,
+        /// The stroke left to crush.
+        stroke: f64,
+    },
+}
+
+/// An external row as a world keeps it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExternalEntry {
+    /// Its sides; a side that is gone (a removed body, a broken joint) stands still.
+    pub sides: [Option<ExternalSide>; 2],
+    /// What it is.
+    pub kind: ExternalKind,
+    /// Its impulse, kept across substeps and steps.
+    pub lambda: f64,
+    /// The substep `lambda` was taken over (0 for none).
+    pub lambda_step: f64,
+    /// How far its position has moved since its kind was set: `Σ h J v` over every substep since, at the velocity its
+    /// positions were moved with (the biased pass's).
+    pub moved: f64,
+    /// Its generalized force over the last substep, `λ / h`.
+    pub load: f64,
+    /// Its rate `J v` at the end of the last substep.
+    pub rate: f64,
+}
+
+impl ExternalEntry {
+    /// A row of `kind` on `sides`, holding nothing yet.
+    #[must_use]
+    pub const fn new(sides: [Option<ExternalSide>; 2], kind: ExternalKind) -> Self {
+        Self { sides, kind, lambda: 0.0, lambda_step: 0.0, moved: 0.0, load: 0.0, rate: 0.0 }
+    }
+}

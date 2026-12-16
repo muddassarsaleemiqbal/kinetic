@@ -165,6 +165,9 @@ impl World {
         for r in &self.ropes {
             sets.push(r.nodes.iter().filter_map(|n| self.tree_of(n.body)).collect());
         }
+        for ei in 0..self.externals.len() {
+            sets.push(self.external_trees(ei));
+        }
         for set in sets {
             if let Some((&first, rest)) = set.split_first() {
                 for &t in rest {

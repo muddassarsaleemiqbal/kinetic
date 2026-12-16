@@ -1,7 +1,7 @@
 //! What the constraint solvers read and change of a world, borrowed from it for a pass: its settings, bodies,
 //! statics, trees, joints, couplings and contacts, and the solvers' own kept state.
 
-use kn_articulation::{CouplingEntry, JointEntry, Tree};
+use kn_articulation::{CouplingEntry, ExternalEntry, JointEntry, Tree};
 use kn_body::{BodyEntry, Place, Pose};
 use kn_contact::ContactSet;
 
@@ -24,6 +24,8 @@ pub struct Scene<'a> {
     pub joints: &'a mut Vec<JointEntry>,
     /// The ratio couplings.
     pub couplings: &'a mut Vec<CouplingEntry>,
+    /// The external rows (`kn_articulation::ExternalEntry`).
+    pub externals: &'a mut Vec<ExternalEntry>,
     /// The step's contact points.
     pub contacts: &'a mut ContactSet,
     /// The ropes, their bodies by index.

@@ -210,6 +210,7 @@ impl Scene<'_> {
             }
         }
         self.plan_ropes(&mut lone);
+        self.plan_externals(&mut lone);
         lone.shared.sort_unstable();
         lone.shared.dedup();
         kn_body::profile::phase("plan.colour", || lone.colour(&heads, self.contacts.point_count()));
@@ -288,6 +289,18 @@ impl Scene<'_> {
                         lone.shared.push(i);
                     }
                 }
+            }
+        }
+    }
+
+    /// Gives every lone body on an external row's side to the general solver, which solves the row (`external.rs`).
+    fn plan_externals(&self, lone: &mut Lone) {
+        for side in self.externals.iter().flat_map(|e| e.sides.iter().flatten()) {
+            if let kn_articulation::ExternalSide::Body { body, .. } = *side
+                && let Role::Lone(i) = self.role(body, lone)
+                && let Ok(i) = usize::try_from(i)
+            {
+                lone.shared.push(i);
             }
         }
     }

@@ -47,12 +47,12 @@ enum State {
 
 /// A row's terms for one solve: `w = r + Σ A x + soft x`, and the bounds on its impulse `x`.
 #[derive(Clone, Copy, Debug)]
-struct Terms {
-    r: f64,
-    lo: f64,
-    hi: f64,
-    /// A rope span's compliance `γ`, added to its diagonal (0 for a rigid row).
-    soft: f64,
+pub(crate) struct Terms {
+    pub(crate) r: f64,
+    pub(crate) lo: f64,
+    pub(crate) hi: f64,
+    /// A rope span's or a compliant external row's compliance `γ`, added to its diagonal (0 for a rigid row).
+    pub(crate) soft: f64,
 }
 
 impl Part<'_> {
@@ -155,6 +155,10 @@ impl Part<'_> {
                 Some(pull) => rigid(v, pull, pull),
                 None => Terms { r: v + self.rope_target(row, beta) / h, lo: 0.0, hi: f64::INFINITY, soft: gamma },
             },
+            Kind::External { kind, start, was, end } => {
+                let at = crate::external::At { c: row.c, start, was, end: end.filter(|_| relaxing) };
+                crate::external::external_terms(kind, at, row.lambda, h, v, relaxing)
+            }
         }
     }
 
@@ -183,6 +187,7 @@ impl Part<'_> {
                         || row.kind == Kind::Limit
                             && (row.lambda > 0.0 || self.row_position(row).is_some_and(|p| p < 0.0))
                         || matches!(row.kind, Kind::Rope { reached: Some(_), .. })
+                        || matches!(row.kind, Kind::External { .. })
                 });
                 if !stale {
                     continue;

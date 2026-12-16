@@ -1,0 +1,260 @@
+//! External rows (`world/external.rs`, `kn-constraint`'s `external.rs`): a clutch, a freewheel, a viscous coupling, a
+//! spring, a crush zone and a lash, each against its hand calculation. Two equal steel rotors hinged about x on
+//! posts of their own, in no gravity, carry the rows on the joints; a free cube carries them on a body.
+
+use kn_math::DVec3;
+use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters};
+
+use crate::{
+    BodyDesc, BodyId, Drive, ExternalKind, JointError, JointId, JointKind, JointMotion, Material, Pose, RowSide,
+    Settings, Shape, World,
+};
+
+/// A world with no gravity and two equal 0.2 m steel cubes, each hinged about x through its centre to a post of its
+/// own, turning at `spins`: the world, the two joints and each cube's moment of inertia about x.
+fn rotors(spins: [f64; 2]) -> (World, [JointId; 2], f64) {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let shape = Shape::cuboid(DVec3::splat(0.2));
+    let inertia = crate::MassProperties::of(&shape, &Material::STEEL).inertia[0].value();
+    let mut joints = [JointId(0); 2];
+    for (k, (slot, spin)) in joints.iter_mut().zip(spins).enumerate() {
+        let at = DVec3::new(0.0, 2.0, 2.0 * f64::from(u8::try_from(k).unwrap()));
+        let post = BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(at - DVec3::X * 0.4));
+        let post = w.add_body(&post).unwrap();
+        let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(at));
+        desc.angular_velocity = DVec3::X * spin;
+        let body = w.add_body(&desc).unwrap();
+        let d = super::joint_here(&w, JointKind::Hinge { limits: None }, post, body, at, DVec3::X);
+        *slot = w.add_joint(post, body, &d).unwrap();
+    }
+    (w, joints, inertia)
+}
+
+/// A hinge's rate.
+fn rate(w: &World, j: JointId) -> f64 {
+    let Some(JointMotion::Turning { rate, .. }) = w.joint_motion(j) else { panic!("not a hinge") };
+    rate.value()
+}
+
+/// The first joint's rate less the second's, as a row's sides.
+fn relative([a, b]: [JointId; 2]) -> [RowSide; 2] {
+    [RowSide::Joint { joint: a, j: DVec3::X }, RowSide::Joint { joint: b, j: -DVec3::X }]
+}
+
+/// A dry clutch of `T` = 20 N·m between a rotor at 10 rad/s and one at rest slips at its cap, taking `T h / I` a step
+/// off the first and putting it on the second, its torque `−T` on the first's rate less the second's; once they meet
+/// at 5 rad/s (momentum kept) it sticks and carries nothing. To 1e-9.
+#[test]
+fn a_clutch_slips_at_its_cap_and_then_sticks() {
+    let (mut w, joints, i) = rotors([10.0, 0.0]);
+    let cap = 20.0;
+    let row = w.add_external_row(&relative(joints), ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 }).unwrap();
+    let h = w.settings().step.value();
+    let lock = 10.0 / (2.0 * cap / i);
+    for k in 1..=240 {
+        w.step();
+        let t = f64::from(k) * h;
+        let (a, b) = (rate(&w, joints[0]), rate(&w, joints[1]));
+        if t < lock {
+            assert!((a - (10.0 - cap * t / i)).abs() < 1e-9, "step {k}: {a}");
+            assert!((b - cap * t / i).abs() < 1e-9, "step {k}: {b}");
+            assert!((w.external_row_force(row).unwrap() + cap).abs() < 1e-9);
+        } else if t > lock + h {
+            assert!((a - 5.0).abs() < 1e-9 && (b - 5.0).abs() < 1e-9, "step {k}: {a}, {b}");
+            assert!(w.external_row_force(row).unwrap().abs() < 1e-9);
+        }
+    }
+    assert!(lock < 0.5, "the clutch should have locked within the run: {lock} s");
+}
+
+/// A freewheel (`J v ≥ 0` on the second rotor's rate less the first's): the first at 5 rad/s takes the second with it,
+/// both at 2.5 rad/s at once; driven forward, the second overruns and the first keeps its 2.5 rad/s; driven back by
+/// `τ`, the second slows onto the first and then takes it along, both together at `(L₀ − τ t) / 2I`. To 1e-9.
+#[test]
+fn a_freewheel_drives_one_way_and_overruns_the_other() {
+    let (mut w, joints, i) = rotors([5.0, 0.0]);
+    let [a, b] = joints;
+    w.add_external_row(&relative([b, a]), ExternalKind::OneWay { rate: 0.0 }).unwrap();
+    w.step();
+    assert!((rate(&w, a) - 2.5).abs() < 1e-9 && (rate(&w, b) - 2.5).abs() < 1e-9);
+    let h = w.settings().step.value();
+    let tau = 10.0;
+    let drive = |torque: f64| Drive::Torque {
+        torque: NewtonMeters::new(torque),
+        damping: NewtonMeterSecondsPerRadian::new(0.0),
+    };
+    w.set_joint_drive(b, drive(tau));
+    for k in 1..=120 {
+        w.step();
+        assert!((rate(&w, a) - 2.5).abs() < 1e-9, "step {k}: the driver moved, {}", rate(&w, a));
+        let want = 2.5 + tau * f64::from(k) * h / i;
+        assert!((rate(&w, b) - want).abs() < 1e-9, "step {k}: {} against {want}", rate(&w, b));
+    }
+    let momentum = i * (rate(&w, a) + rate(&w, b));
+    w.set_joint_drive(b, drive(-tau));
+    for _ in 0..1200 {
+        w.step();
+    }
+    let together = (momentum - tau * 1200.0 * h) / (2.0 * i);
+    assert!((rate(&w, a) - together).abs() < 1e-9, "{} against {together}", rate(&w, a));
+    assert!((rate(&w, b) - together).abs() < 1e-9, "{} against {together}", rate(&w, b));
+}
+
+/// A viscous coupling of `c` between the rotors (a compliant row of no stiffness) takes their difference down by
+/// `1 / (1 + 2 h c / I)` a step, backward Euler's, keeping their momentum, its torque `−c` times the difference left.
+/// With `2 h c / I` = 50, as stiff as a fluid coupling at a high slip, it never overshoots. To 1e-9.
+#[test]
+fn a_viscous_coupling_damps_the_rotors_together() {
+    let (mut w, joints, i) = rotors([8.0, -2.0]);
+    let h = w.settings().step.value();
+    let c = 25.0 * i / h;
+    let kind = ExternalKind::Compliant {
+        stiffness: 0.0,
+        damping: c,
+        position: 0.0,
+        least: f64::NEG_INFINITY,
+        most: f64::INFINITY,
+    };
+    let row = w.add_external_row(&relative(joints), kind).unwrap();
+    let mut gap = 10.0;
+    for k in 0..5 {
+        w.step();
+        gap /= 1.0 + 2.0 * h * c / i;
+        let (a, b) = (rate(&w, joints[0]), rate(&w, joints[1]));
+        assert!((a - b - gap).abs() < 1e-9 * 10.0, "step {k}: {} against {gap}", a - b);
+        assert!((a + b - 6.0).abs() < 1e-9, "step {k}: momentum {}", a + b);
+        let torque = w.external_row_force(row).unwrap();
+        assert!((torque + c * gap).abs() < 1e-9 * c * 10.0, "step {k}: {torque} against {}", -c * gap);
+    }
+}
+
+/// A free 0.2 m steel cube (62.8 kg) under gravity, on a spring of `k` = 1 MN/m and a critical damper along y through
+/// its centre (a compliant row on the body), settles where the spring takes its weight, `m g / k` = 0.616 mm down,
+/// the row's position following the cube's own travel and its force `m g`. After 2 s (250 time constants `√(m/k)`),
+/// to 1e-9: still, it sleeps there. (With 10 kN/m it fell asleep still settling, 14 µm short, its speed under the
+/// sleep speed for half a second: the sleep test, not the spring's.)
+#[test]
+fn a_spring_on_a_body_settles_under_its_weight() {
+    let mut w = World::new(Settings::default());
+    let g = -w.settings().gravity.y;
+    let shape = Shape::cuboid(DVec3::splat(0.2));
+    let m = crate::MassProperties::of(&shape, &Material::STEEL).mass.value();
+    let start = DVec3::Y * 5.0;
+    let cube = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(start))).unwrap();
+    let k = 1e6;
+    let kind = ExternalKind::Compliant {
+        stiffness: k,
+        damping: 2.0 * (k * m).sqrt(),
+        position: 0.0,
+        least: f64::NEG_INFINITY,
+        most: f64::INFINITY,
+    };
+    let side = RowSide::Body { body: cube, force: DVec3::Y, point: start, moment: DVec3::ZERO };
+    let row = w.add_external_row(&[side], kind).unwrap();
+    for _ in 0..480 {
+        w.step();
+    }
+    let travel = w.pose(cube).unwrap().position.y - start.y;
+    let want = -m * g / k;
+    assert!((travel - want).abs() < 1e-9, "{travel} against {want}");
+    let position = w.external_row_position(row).unwrap();
+    assert!((position - travel).abs() < 1e-9, "the row reads {position}, the cube moved {travel}");
+    assert!((w.external_row_force(row).unwrap() - m * g).abs() < 1e-6, "{:?}", w.external_row_force(row));
+}
+
+/// A free cube at 2 m/s into a crush zone of `F` = `4 m` N (a crush row on its centre, touching at once) slows by
+/// `F h / m` a step and stops after 0.5 m, pushed back by nothing, while the stroke is 1 m; with a 0.2 m stroke it
+/// slows the same way until the zone bottoms out at 0.2 m, where it stops dead. To 1e-9.
+#[test]
+fn a_crush_zone_folds_at_its_force_and_bottoms_out() {
+    for stroke in [1.0, 0.2] {
+        let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+        let shape = Shape::cuboid(DVec3::splat(0.2));
+        let m = crate::MassProperties::of(&shape, &Material::STEEL).mass.value();
+        let start = DVec3::Y * 5.0;
+        let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(start));
+        desc.velocity = DVec3::Y * -2.0;
+        let cube = w.add_body(&desc).unwrap();
+        let side = RowSide::Body { body: cube, force: DVec3::Y, point: start, moment: DVec3::ZERO };
+        let row = w.add_external_row(&[side], ExternalKind::Crush { gap: 0.0, cap: 4.0 * m, stroke }).unwrap();
+        let h = w.settings().step.value();
+        let mut was = start.y;
+        for k in 1..=480 {
+            w.step();
+            let v = w.velocity(cube).unwrap().0.y;
+            let y = w.pose(cube).unwrap().position.y;
+            let slowing = (-2.0 + 4.0 * f64::from(k) * h).min(0.0);
+            if start.y - y < stroke - 2.0 * h {
+                assert!((v - slowing).abs() < 1e-9, "stroke {stroke}, step {k}: {v} against {slowing}");
+            }
+            assert!(y <= was + 1e-12, "stroke {stroke}, step {k}: pushed back up");
+            was = y;
+        }
+        let travel = start.y - was;
+        let want = if stroke > 0.5 { 0.5 } else { stroke };
+        let (v, position) = (w.velocity(cube).unwrap().0.y, w.external_row_position(row).unwrap());
+        assert!(v.abs() < 1e-9, "stroke {stroke}: still moving at {v}");
+        assert!((travel - want).abs() < 1e-2, "stroke {stroke}: {travel} against {want}");
+        assert!((position + travel).abs() < 1e-9, "stroke {stroke}: the row reads {position}");
+        if stroke < 0.5 {
+            assert!((travel - stroke).abs() < 1e-9, "the zone bottomed out at {travel}");
+        }
+    }
+}
+
+/// A lash of ±0.1 rad between the rotors (the first at 1 rad/s, the second at rest, the play centred): the first
+/// turns freely until it has taken up the 0.1 rad, the second untouched, then strikes the stop and the two go on
+/// together at 0.5 rad/s, momentum kept; the lower stop took the blow, the upper none. To 1e-9.
+#[test]
+fn a_lash_lets_the_rotors_move_freely_then_takes_them_together() {
+    let (mut w, joints, _) = rotors([0.0, 1.0]);
+    let [lower, upper] = w.add_lash(&relative(joints), 0.1, 0.0).unwrap();
+    let h = w.settings().step.value();
+    let mut struck = false;
+    for k in 1..=72 {
+        w.step();
+        let (a, b) = (rate(&w, joints[0]), rate(&w, joints[1]));
+        if f64::from(k) * h < 0.1 - h {
+            assert!(a.abs() < 1e-12 && (b - 1.0).abs() < 1e-12, "step {k}: {a}, {b}");
+        }
+        struck |= w.external_row_force(lower).unwrap() > 0.0;
+        assert!(w.external_row_force(upper).unwrap().abs() < 1e-12, "step {k}: the upper stop pushed");
+    }
+    assert!(struck, "the lower stop never pushed");
+    let (a, b) = (rate(&w, joints[0]), rate(&w, joints[1]));
+    assert!((a - 0.5).abs() < 1e-9 && (b - 0.5).abs() < 1e-9, "{a}, {b}");
+    let x = w.external_row_position(lower).unwrap();
+    assert!(x.abs() < 1e-6, "the lower stop's gap {x}");
+}
+
+/// Rows that cannot be solved are refused: no side that moves, a joint that is not a tree joint, a body not in the
+/// world, a compliant row that is neither spring nor damper or whose bounds cross, a negative stroke. A removed row
+/// carries nothing and cannot be set again.
+#[test]
+fn bad_external_rows_are_refused_and_removed_rows_act_no_more() {
+    let (mut w, joints, _) = rotors([1.0, 0.0]);
+    let post = BodyId(0);
+    let still = RowSide::Body { body: post, force: DVec3::Y, point: DVec3::ZERO, moment: DVec3::ZERO };
+    let one_way = ExternalKind::OneWay { rate: 0.0 };
+    assert_eq!(w.add_external_row(&[still], one_way), Err(JointError::BothStatic));
+    let nobody = RowSide::Body { body: BodyId(99), force: DVec3::Y, point: DVec3::ZERO, moment: DVec3::ZERO };
+    assert_eq!(w.add_external_row(&[nobody], one_way), Err(JointError::NoSuchBody));
+    let sides = relative(joints);
+    let limp = ExternalKind::Compliant { stiffness: 0.0, damping: 0.0, position: 0.0, least: 0.0, most: 1.0 };
+    assert_eq!(w.add_external_row(&sides, limp), Err(JointError::BadExternalRow));
+    let crossed = ExternalKind::Compliant { stiffness: 1.0, damping: 0.0, position: 0.0, least: 1.0, most: 0.0 };
+    assert_eq!(w.add_external_row(&sides, crossed), Err(JointError::BadExternalRow));
+    let deep = ExternalKind::Crush { gap: 0.0, cap: 1.0, stroke: -1.0 };
+    assert_eq!(w.add_external_row(&sides, deep), Err(JointError::BadExternalRow));
+    assert_eq!(w.add_external_row(&[], one_way), Err(JointError::BadExternalRow));
+    let row = w.add_external_row(&relative([joints[1], joints[0]]), one_way).unwrap();
+    assert!(w.remove_external_row(row));
+    assert!(!w.remove_external_row(row));
+    let refused = w.refused();
+    assert!(!w.set_external_row(row, one_way));
+    assert_eq!(w.refused(), refused + 1);
+    for _ in 0..10 {
+        w.step();
+    }
+    assert!((rate(&w, joints[0]) - 1.0).abs() < 1e-12 && rate(&w, joints[1]).abs() < 1e-12);
+}

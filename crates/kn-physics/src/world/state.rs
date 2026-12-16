@@ -42,6 +42,8 @@ pub enum JointError {
     MassRatio,
     /// A rope or one of its rims has a size, stiffness, axis or tension that is not finite and positive.
     BadRope,
+    /// An external row's sides or kind are not valid (`World::add_external_row`).
+    BadExternalRow,
 }
 
 /// The world.
@@ -55,6 +57,8 @@ pub struct World {
     pub(crate) trees: Vec<Tree>,
     pub(crate) joints: Vec<JointEntry>,
     pub(crate) couplings: Vec<CouplingEntry>,
+    /// The external rows (`world/external.rs`); a removed one has no sides.
+    pub(crate) externals: Vec<kn_articulation::ExternalEntry>,
     /// The ropes, their bodies by index (`world/ropes.rs`).
     pub(crate) ropes: Vec<kn_rope::Rope<usize>>,
     /// Contact points by body pair (lower index first), from the last step.
@@ -159,8 +163,8 @@ impl World {
     pub fn write_state(&self, out: &mut impl core::fmt::Write) -> core::fmt::Result {
         write!(
             out,
-            "{:?}{:?}{:?}{:?}{:?}{:?}",
-            self.trees, self.joints, self.couplings, self.ropes, self.contacts, self.statics
+            "{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
+            self.trees, self.joints, self.couplings, self.externals, self.ropes, self.contacts, self.statics
         )?;
         write!(
             out,
@@ -190,6 +194,7 @@ impl World {
             trees: &mut self.trees,
             joints: &mut self.joints,
             couplings: &mut self.couplings,
+            externals: &mut self.externals,
             contacts: &mut self.contacts,
             ropes: &mut self.ropes,
             lone: &mut self.lone,

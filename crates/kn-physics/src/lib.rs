@@ -28,7 +28,7 @@
 pub mod limits;
 mod world;
 
-pub use kn_articulation::{Compliance, Drive, Effort, JointDesc, JointFriction, JointKind, JointMotion};
+pub use kn_articulation::{Compliance, Drive, Effort, ExternalKind, JointDesc, JointFriction, JointKind, JointMotion};
 pub use kn_body::{MassProperties, Material, Pose, profile};
 pub use kn_constraint::Settings;
 pub use kn_geom::Shape;
@@ -37,8 +37,8 @@ pub use kn_structure::{JointLoad, Member, Section, Stress};
 pub use limits::BodyError;
 pub use world::{
     AbsorbError, Absorbed, AddedInertia, BodyDamping, BodyDesc, BodyExport, BodyId, BodyKind, BodyLoad, Cargo,
-    CargoCounts, CouplingDesc, CouplingId, Export, Extent, JointError, JointExport, JointId, LoadIndex, Payload,
-    RopeDesc, RopeExport, RopeId, TeleportError, Touch, World, set_thread_start, wide,
+    CargoCounts, CouplingDesc, CouplingId, Export, Extent, ExternalRowId, JointError, JointExport, JointId, LoadIndex,
+    Payload, RopeDesc, RopeExport, RopeId, RowSide, TeleportError, Touch, World, set_thread_start, wide,
 };
 
 #[cfg(test)]

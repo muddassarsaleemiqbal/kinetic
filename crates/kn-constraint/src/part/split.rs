@@ -21,6 +21,8 @@ pub(crate) struct Members {
     pub(crate) couplings: Vec<usize>,
     /// Ropes.
     pub(crate) ropes: Vec<usize>,
+    /// External rows.
+    pub(crate) externals: Vec<usize>,
     /// Touching pairs left to the general solver, by index in the contact set.
     pub(crate) pairs: Vec<usize>,
     /// The number of trees in the island.
@@ -86,6 +88,21 @@ impl Scene<'_> {
                     out.extend(self.awake_tree(n.body));
                 }
             }
+            Member::External(ei) => {
+                for side in self.externals.get(ei).map_or(&[][..], |e| e.sides.as_slice()).iter().flatten() {
+                    match *side {
+                        kn_articulation::ExternalSide::Body { body, .. } => out.extend(self.awake_tree(body)),
+                        kn_articulation::ExternalSide::Dof { joint, .. } => {
+                            if let Some(JointPlace::Tree { tree, .. }) = self.joints.get(joint).map(|j| j.place)
+                                && self.trees.get(tree).is_some_and(|t| !t.asleep)
+                                && let Ok(t) = u32::try_from(tree)
+                            {
+                                out.push(t);
+                            }
+                        }
+                    }
+                }
+            }
             Member::Pair(pi) => {
                 if let Some(p) = self.contacts.pairs().get(pi) {
                     out.extend(self.awake_tree(p.a));
@@ -110,6 +127,7 @@ impl Scene<'_> {
         }
         out.extend((0..self.couplings.len()).map(Member::Coupling));
         out.extend(self.lone.general_ropes.iter().copied().map(Member::Rope));
+        out.extend((0..self.externals.len()).map(Member::External));
         out.extend(self.lone.general.iter().map(|&pi| Member::Pair(pi)));
         out
     }
@@ -171,6 +189,7 @@ impl Scene<'_> {
             m.loops.clear();
             m.couplings.clear();
             m.ropes.clear();
+            m.externals.clear();
             m.pairs.clear();
             m.trees = usize::try_from(c).unwrap_or(0);
         }
@@ -188,6 +207,7 @@ impl Scene<'_> {
                 Member::Loop(ji) => list.loops.push(ji),
                 Member::Coupling(ci) => list.couplings.push(ci),
                 Member::Rope(ri) => list.ropes.push(ri),
+                Member::External(ei) => list.externals.push(ei),
                 Member::Pair(pi) => list.pairs.push(pi),
             }
         }
@@ -263,5 +283,6 @@ enum Member {
     Loop(usize),
     Coupling(usize),
     Rope(usize),
+    External(usize),
     Pair(usize),
 }

@@ -10,6 +10,7 @@
 mod block;
 mod dense;
 mod drift;
+mod external;
 mod held;
 mod lone;
 mod part;

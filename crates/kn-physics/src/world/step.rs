@@ -308,6 +308,7 @@ impl World {
                 trees: &mut self.trees,
                 joints: &mut self.joints,
                 couplings: &mut self.couplings,
+                externals: &mut self.externals,
                 contacts: &mut self.contacts,
                 ropes: &mut self.ropes,
                 lone: &mut self.lone,

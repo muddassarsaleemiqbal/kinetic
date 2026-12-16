@@ -121,7 +121,9 @@ impl Part<'_> {
                     }
                 }
             }
-            Kind::Limit | Kind::Bounded { .. } | Kind::Equality | Kind::Rope { .. } => return 0.0,
+            Kind::Limit | Kind::Bounded { .. } | Kind::Equality | Kind::Rope { .. } | Kind::External { .. } => {
+                return 0.0;
+            }
         };
         let delta = new - row.lambda;
         match (slot, st.cl.as_mut(), single) {

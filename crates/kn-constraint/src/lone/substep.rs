@@ -105,6 +105,11 @@ impl Lone {
     pub(crate) fn body_drift(&self, i: u32, h: f64) -> Option<(DVec3, DVec3)> {
         self.mass.get(usize::try_from(i).ok()?).map(|m| m.drift(h))
     }
+
+    /// Lone body `i`'s velocity at the substep's start, `(ω, v)`.
+    pub(crate) fn body_start(&self, i: u32) -> Option<Sv> {
+        self.mass.get(usize::try_from(i).ok()?).map(super::state::BodyMass::start_velocity)
+    }
 }
 
 impl Scene<'_> {
@@ -244,6 +249,7 @@ impl Scene<'_> {
             && self.lone.general.is_empty()
             && self.lone.shared.is_empty()
             && self.lone.general_ropes.is_empty()
+            && self.externals.is_empty()
     }
 
     /// Every substep of a step the packed solver has to itself ([`Scene::lone_alone`]), in one broadcast on the

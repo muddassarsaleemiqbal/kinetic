@@ -445,6 +445,8 @@ impl World {
         for c in self.couplings.iter_mut().filter(|c| c.terms.iter().any(|(j, _)| touched.contains(j))) {
             c.lambda = 0.0;
         }
+        let bodies: Vec<usize> = (0..self.bodies.len()).filter(|&b| in_trees(b, &self.bodies)).collect();
+        self.forget_externals(&bodies, &touched);
     }
 
     /// Clears every history involving these bodies.
@@ -471,6 +473,7 @@ impl World {
                 r.forget();
             }
         }
+        self.forget_externals(bodies, &touched);
     }
 
     /// A body's centre-of-mass velocity and angular velocity.

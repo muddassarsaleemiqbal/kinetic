@@ -135,6 +135,9 @@ impl Scene<'_> {
             });
         });
         self.lone_take_back(true);
+        if !self.externals.is_empty() {
+            self.move_externals(&mut islands.rows, h);
+        }
         self.lone_push();
         phase("sub.positions", || self.integrate_positions(h));
         self.lone_hand_out(false);

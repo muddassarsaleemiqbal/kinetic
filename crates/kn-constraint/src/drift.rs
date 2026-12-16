@@ -31,7 +31,7 @@ impl Scene<'_> {
     }
 
     /// How much farther the row's sides move over the substep than `h J v` reads, beyond their positions when built.
-    fn row_drift(&self, row: &Row, h: f64) -> f64 {
+    pub(crate) fn row_drift(&self, row: &Row, h: f64) -> f64 {
         row.sides
             .iter()
             .map(|s| match *s {

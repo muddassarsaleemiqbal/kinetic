@@ -440,6 +440,7 @@ impl Scene<'_> {
                     c.lambda = row.lambda;
                 }
             }
+            Owner::External(ei) => self.store_external(ei, row, h),
         }
     }
 }

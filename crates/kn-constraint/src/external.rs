@@ -1,0 +1,297 @@
+//! External rows in the solve (`kn_articulation::ExternalEntry`, `consistency.md` §2): rows the world's users put to
+//! the solver beside its own, each one scalar `J v` on a body's force and moment or a joint's coordinates, solved
+//! with the joint rows block by block and exactly (`block.rs`).
+//!
+//! Each kind is a row of the same three terms as the solver's own (`Terms`: the residual `r`, the impulse's bounds and
+//! a compliance):
+//!
+//! - **Bounded**: `J v = rate` while `|λ| ≤ h max(0, cap + slope |J v|)`, as a joint's dry friction (`Kind::Bounded`),
+//!   its cap read at the iterate (Coulomb friction with a velocity-dependent coefficient, the Stribeck curve's
+//!   linear part: Armstrong-Hélouvry, Dupont and Canudas de Wit, "A survey of models, analysis tools and compensation
+//!   methods for the control of machines with friction", Automatica 30 (7), 1994).
+//! - **OneWay**: `λ ≥ 0`, `J v ≥ rate`, on the rate alone (a sprag clutch: Shigley's *Mechanical Engineering
+//!   Design*, 10th ed. 2015, chapter 16, on clutches).
+//! - **Unilateral**: `λ ≥ 0`, `J v ≥ −gap / h` (a speculative contact: Catto, "Solver2D", 2024), an overlap pushed out
+//!   while biased at no more than the contacts' `MAX_PUSH`.
+//! - **Compliant**: an implicit spring-damper, its force read at the substep's end, `F = −k C₁ − c u₁`, as a soft
+//!   constraint (constraint force mixing and error reduction: Erleben, "Stable, robust and versatile multibody dynamics
+//!   animation", PhD thesis, Copenhagen 2005, chapter 6; Catto, "Soft constraints", GDC 2011), and its position moved
+//!   as the free motion moves the bodies under a steady force, by the mean of the start and end rates,
+//!   `C₁ = C₀ + h (u₀ + u₁) / 2` (Newmark's family with `β = 1/2`, `γ = 1`: N. M. Newmark, "A method of computation
+//!   for structural dynamics", Journal of the Engineering Mechanics Division 85 (3), 1959; unconditionally stable).
+//!   The biased pass moves the positions with half the substep's impulse, the relaxing pass gives the rest (`At`), so
+//!   a cube on a spring under gravity rests at `m g / k`, still. With `k` 0, `λ = −h c u₁`, a damper's force on the
+//!   rate it leaves. Bounded to `[h least, h most]`.
+//! - **Crush**: one-sided as Unilateral, capped at `h cap` while the overlap is within the stroke: a crush zone
+//!   folding at its plateau force (Gibson and Ashby, "Cellular Solids", 2nd ed. 1997, §5.3: a honeycomb's or foam's
+//!   plateau stress, flat until densification). What it has crushed stays crushed: within the stroke the row pushes
+//!   nothing back out, and once it bottoms out it is rigid at the stroke's end, met as a speculative contact.
+//!
+//! A rate (Bounded's, OneWay's, a damper's) is the row's true rate while biased, `J v` and the free motion's travel
+//! beyond `h J v`, which is what moves the positions (a body held still under gravity reads still), and `J v` alone
+//! while relaxing, the velocity kept.
+
+use crate::Scene;
+use crate::block::Terms;
+use crate::lone::STILL;
+use crate::rows::{Kind, NO_FAST, Owner, Row, Side};
+use crate::solve::MAX_PUSH;
+use crate::view::View;
+use kn_articulation::{ExternalKind, ExternalSide, JointPlace, JointPos};
+
+impl Scene<'_> {
+    /// External row `ei`'s row, its kept impulse rescaled to this substep.
+    pub(crate) fn external_rows(&self, ei: usize, rows: &mut Vec<Row>) {
+        let Some(e) = self.externals.get(ei) else { return };
+        let h = self.substep();
+        let mut sides = [Side::Still; 3];
+        for (slot, side) in sides.iter_mut().zip(&e.sides) {
+            if let Some(side) = side {
+                *slot = self.external_side(side);
+            }
+        }
+        if sides.iter().all(|s| *s == Side::Still) {
+            return;
+        }
+        let c = base(e.kind) + e.moved;
+        let lambda = if e.lambda_step > 0.0 { e.lambda * h / e.lambda_step } else { 0.0 };
+        let mut row = Row {
+            sides,
+            kind: Kind::External { kind: e.kind, start: c, was: 0.0, end: None },
+            owner: Owner::External(ei),
+            c,
+            mass: 0.0,
+            fast: NO_FAST,
+            lambda,
+            held: 0.0,
+        };
+        let (travel, was) = self.free_motion(&row, h);
+        // Its position is kept from the substep's start, but a row on a tree that holds forces is built where that
+        // tree's free motion has already taken it (`drift.rs`), so its sides' free travel is added; the drift then takes
+        // it to `c + h J v` at the substep's end. A row on lone bodies alone is built at the substep's start, and gets
+        // no drift from `add_drift`, which adds it only to rows on a tree that holds forces; but a lone body handed to
+        // this solver moves by its free motion's drift (`lone/state.rs`) all the same, and the row must read it.
+        if crate::rows::row_trees(&row).into_iter().flatten().any(|t| self.holds(t)) {
+            row.c += travel;
+        } else {
+            row.c += self.row_drift(&row, h);
+        }
+        if let Kind::External { was: w, .. } = &mut row.kind {
+            *w = was;
+        }
+        rows.push(row);
+    }
+
+    /// A row's free motion this substep: how far its sides on trees that hold forces moved along it (the first), and
+    /// its rate at the substep's start (the second). A joint's travel is its change in coordinate from the substep's
+    /// start, exact for a hinge or a slider, and its start rate the one that travel and its free rate average to; a
+    /// body's travel is by the trapezoid rule on its velocities at the substep's start and the free motion's end
+    /// (exact under a steady push, as a round contact's slip is read, `rows.rs`); a ball joint's travel is by its
+    /// free rate. A lone body's travel is its drift instead, added apart (`external_rows`).
+    fn free_motion(&self, row: &Row, h: f64) -> (f64, f64) {
+        let link = |tree: usize, link: usize| self.trees.get(tree).and_then(|t| t.links.get(link));
+        let rate = if h > 0.0 { 1.0 / h } else { 0.0 };
+        row.sides.iter().fold((0.0, 0.0), |(travel, was), s| {
+            let (dx, u) = match *s {
+                Side::Body { tree, link: l, j, .. } if self.holds(tree) => link(tree, l).map_or((0.0, 0.0), |k| {
+                    let u = k.rk.v_start.dot(j);
+                    (0.5 * h * (u + k.v.dot(j)), u)
+                }),
+                Side::Body { tree, j, .. } => (
+                    0.0,
+                    self.lone
+                        .index
+                        .get(tree)
+                        .filter(|&&i| i != STILL)
+                        .and_then(|&i| self.lone.body_start(i))
+                        .map_or(0.0, |v| v.dot(j)),
+                ),
+                Side::Dof { tree, link: l, j } if self.holds(tree) => link(tree, l).map_or((0.0, 0.0), |k| {
+                    let free = k.rk.qd_free.dot(j);
+                    match (k.q, k.rk.start) {
+                        (JointPos::Angle(q), Some(JointPos::Angle(s)))
+                        | (JointPos::Travel(q), Some(JointPos::Travel(s))) => {
+                            let dq = (q - s) * j.x;
+                            (dq, 2.0 * dq * rate - free)
+                        }
+                        _ => (h * free, free),
+                    }
+                }),
+                Side::Dof { .. } | Side::Still => (0.0, 0.0),
+            };
+            (travel + dx, was + u)
+        })
+    }
+
+    /// A side of an external row: a body's (its point placed where the body is now) or a joint's coordinates.
+    fn external_side(&self, side: &ExternalSide) -> Side {
+        match *side {
+            ExternalSide::Body { body, force, local, moment } => {
+                let pose = crate::pose_of(self.bodies, self.statics, self.trees, body);
+                self.body_side(body, force, pose.transform_point(local), moment)
+            }
+            ExternalSide::Dof { joint, j } => match self.joints.get(joint).map(|e| e.place) {
+                Some(JointPlace::Tree { tree, link }) if self.trees.get(tree).is_some_and(|t| !t.asleep) => {
+                    Side::Dof { tree, link, j }
+                }
+                _ => Side::Still,
+            },
+        }
+    }
+
+    /// Keeps an external row's impulse, its force and its rate, `J v` at the velocities kept (`store_impulses`).
+    pub(crate) fn store_external(&mut self, ei: usize, row: &Row, h: f64) {
+        let rate = self.external_rate(row, None);
+        if let Some(e) = self.externals.get_mut(ei) {
+            e.lambda = row.lambda;
+            e.lambda_step = h;
+            e.load = if h > 0.0 { row.lambda / h } else { 0.0 };
+            e.rate = rate;
+        }
+    }
+
+    /// Moves each external row's gap or position on to where the substep leaves it, `c + h J v` at the velocities the
+    /// positions are about to be moved with (after the biased pass), with the free motion's drift in `c` (`drift.rs`),
+    /// so it follows its sides as the joints' coordinates do. Read from `h J v` alone, a free body's spring missed the
+    /// free motion's own travel and held a 62.8 kg cube 16 mm short of its `m g / k`.
+    /// The row keeps that end for the relaxing pass.
+    pub(crate) fn move_externals(&mut self, rows: &mut [Vec<Row>], h: f64) {
+        for row in rows.iter_mut().flatten() {
+            if let Owner::External(ei) = row.owner {
+                let rate = self.external_rate(row, Some(h));
+                if let Some(e) = self.externals.get_mut(ei) {
+                    e.moved += h * rate;
+                    if let Kind::External { end, .. } = &mut row.kind {
+                        *end = Some(base(e.kind) + e.moved);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A row's `J v` now, with every tree's pending impulses applied; over a substep `h`, its true rate, with the free
+    /// motion's travel beyond `h J v` (`Kind::External`).
+    fn external_rate(&mut self, row: &Row, h: Option<f64>) -> f64 {
+        let mut v = match (row.kind, h) {
+            (Kind::External { start, .. }, Some(h)) if h > 0.0 => (row.c - start) / h,
+            _ => 0.0,
+        };
+        for s in &row.sides {
+            v += match *s {
+                Side::Still => 0.0,
+                Side::Body { tree, link, j, .. } => {
+                    self.trees.get_mut(tree).map_or(0.0, |t| t.velocity_at(link).0.dot(j))
+                }
+                Side::Dof { tree, link, j } => self.trees.get_mut(tree).map_or(0.0, |t| t.velocity_at(link).1.dot(j)),
+            };
+        }
+        v
+    }
+}
+
+/// An external row's terms (`block.rs`, `Terms`) at its velocity `v`: of kind `kind`, at its position `c` (with the
+/// drift, `drift.rs`, so `c + h J v` is where the substep leaves it), its impulse `lambda` as it stands, over a substep
+/// `h`, biased or `relaxing`.
+pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v: f64, relaxing: bool) -> Terms {
+    let rigid = |r: f64, lo: f64, hi: f64| Terms { r, lo, hi, soft: 0.0 };
+    let c = at.c;
+    // While biased, a rate or a damper reads the row's true rate, `v` and the free motion's travel beyond `h J v`
+    // (`Kind::External`), which is what moves the positions: a body held still under gravity, its free motion's drift
+    // taken back, then stands still. While relaxing, the positions are moved, and the rate is the velocity kept, `v`
+    // alone, as a contact that pushed keeps no closing rate (`solve.rs`): read so in both passes, a spring holding a
+    // cube under gravity kept it moving at `−g h / 2` in a still position, its damper pushing 32 N for nothing.
+    let free = if relaxing { 0.0 } else { c - at.start };
+    let true_rate = v + free / h;
+    // Closing a gap `c` at most to zero; an overlap pushed out while biased, at no more than `MAX_PUSH`. Relaxing, a
+    // row that pushed has closed its gap already (the biased pass took it there), so it allows no closing rate at all:
+    // read as built, it kept the rate that closing had needed, as a joint stop did (`Part::stop_gap`).
+    let one_sided = |c: f64| {
+        if relaxing {
+            if lambda > 0.0 { 0.0 } else { kn_math::det::max(c, 0.0) / h }
+        } else if c > 0.0 {
+            c / h
+        } else {
+            kn_math::det::max(c / h, -MAX_PUSH)
+        }
+    };
+    match kind {
+        ExternalKind::Bounded { cap, slope, rate } => {
+            let most = h * kn_math::det::max(cap + slope * true_rate.abs(), 0.0);
+            rigid(true_rate - rate, -most, most)
+        }
+        ExternalKind::OneWay { rate } => rigid(true_rate - rate, 0.0, f64::INFINITY),
+        ExternalKind::Unilateral { .. } => rigid(v + one_sided(c), 0.0, f64::INFINITY),
+        ExternalKind::Crush { cap, stroke, .. } => {
+            let most = h * kn_math::det::max(cap, 0.0);
+            let bottom = c + stroke;
+            if bottom > 0.0 {
+                // Within the stroke: the overlap is crushed, so the row only stops it growing, at no more than the cap;
+                // but the zone bottoms out at the stroke's end, rigid there, as a speculative contact is at its surface:
+                // a move that would carry the overlap past it at the rate it has now, its last impulse applied (the
+                // cap's while it crushes), is stopped there instead, at whatever force that takes. Capped through that
+                // substep, the overlap went past the stroke and was pushed back out, the crushed zone seeming to spring
+                // back. Relaxing, a zone that took more than its cap has bottomed out and keeps no closing rate.
+                if relaxing {
+                    let close = if lambda > 0.0 { 0.0 } else { kn_math::det::max(c, 0.0) / h };
+                    return rigid(v + close, 0.0, if lambda > most { f64::INFINITY } else { most });
+                }
+                if bottom + h * v < 0.0 {
+                    return rigid(v + bottom / h, 0.0, f64::INFINITY);
+                }
+                rigid(v + kn_math::det::max(c, 0.0) / h, 0.0, most)
+            } else {
+                rigid(v + one_sided(c + stroke), 0.0, f64::INFINITY)
+            }
+        }
+        ExternalKind::Compliant { stiffness, damping, least, most, .. } => {
+            let s = h * stiffness + damping;
+            if s <= 0.0 {
+                // Neither a spring nor a damper (the world refuses one): no force.
+                return rigid(v, 0.0, 0.0);
+            }
+            if let Some(end) = at.end {
+                // Relaxing, where the move left it: `F = −k C₁ − c J v`, the spring's part known.
+                if damping > 0.0 {
+                    return Terms {
+                        r: v + stiffness * end / damping,
+                        lo: h * least,
+                        hi: h * most,
+                        soft: 1.0 / (h * damping),
+                    };
+                }
+                let push = (-h * stiffness * end).clamp(h * least, h * most);
+                return rigid(v, push, push);
+            }
+            // Biased, moving the positions as the free motion moves them under a steady force, by the mean of the start
+            // and end rates (`At`): `C₁ = C₀ + h u`, `u = (u₀ + u₁) / 2` the true rate, and half the substep's impulse
+            // of `F = −k C₁ − c u₁`, the other half the relaxing pass's. So `λ = −(h / 2)(k C₀ − c u₀ + (h k + 2 c) u)`.
+            let s = h * stiffness + 2.0 * damping;
+            Terms {
+                r: true_rate + (stiffness * at.start - damping * at.was) / s,
+                lo: 0.5 * h * least,
+                hi: 0.5 * h * most,
+                soft: 2.0 / (h * s),
+            }
+        }
+    }
+}
+
+/// Where an external row stands for its terms: its position with the drift, `c`; at the substep's start, `start`, and
+/// its rate then, `was`; and,
+/// relaxing, where the biased pass's move left it, `end` (`Kind::External`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct At {
+    pub(crate) c: f64,
+    pub(crate) start: f64,
+    pub(crate) was: f64,
+    pub(crate) end: Option<f64>,
+}
+
+/// A kind's gap or position as set (0 for one that holds neither).
+fn base(kind: ExternalKind) -> f64 {
+    match kind {
+        ExternalKind::Unilateral { gap } | ExternalKind::Crush { gap, .. } => gap,
+        ExternalKind::Compliant { position, .. } => position,
+        ExternalKind::Bounded { .. } | ExternalKind::OneWay { .. } => 0.0,
+    }
+}

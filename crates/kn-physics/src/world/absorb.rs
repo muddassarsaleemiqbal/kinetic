@@ -12,7 +12,7 @@ use kn_articulation::JointPlace;
 use kn_body::Place;
 use kn_math::DVec3;
 
-use super::{BodyId, CouplingId, JointId, RopeId, World};
+use super::{BodyId, CouplingId, ExternalRowId, JointId, RopeId, World};
 
 /// How a world taken in by another was renumbered ([`World::absorb`]): its ids' new values in the joined world.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -21,6 +21,7 @@ pub struct Absorbed {
     joints: usize,
     couplings: usize,
     ropes: usize,
+    externals: usize,
 }
 
 impl Absorbed {
@@ -46,6 +47,12 @@ impl Absorbed {
     #[must_use]
     pub const fn rope(&self, id: RopeId) -> RopeId {
         RopeId(id.0 + self.ropes)
+    }
+
+    /// An external row's id in the joined world.
+    #[must_use]
+    pub const fn external_row(&self, id: ExternalRowId) -> ExternalRowId {
+        ExternalRowId(id.0 + self.externals)
     }
 }
 
@@ -133,7 +140,7 @@ impl World {
         let at = |b: usize| map.get(b).copied();
         let contacts = self.contacts.merged(&other.contacts, at).ok_or(AbsorbError::Order)?;
         let (bodies, trees, joints) = (self.bodies.len(), self.trees.len(), self.joints.len());
-        let (couplings, ropes) = (self.couplings.len(), self.ropes.len());
+        let (couplings, ropes, externals) = (self.couplings.len(), self.ropes.len(), self.externals.len());
         let moving = |b: usize| other.bodies.get(b).is_some_and(|e| !matches!(e.place, Place::Static(_)));
         self.broad.absorb(bodies, &other.broad, moving);
         self.contacts = contacts;
@@ -144,7 +151,7 @@ impl World {
         if let (Some(mine), Some(theirs)) = (self.cargo.as_mut(), other.cargo.as_ref()) {
             mine.absorb(theirs, &map, bodies, joints);
         }
-        Ok(Absorbed { bodies: map, joints, couplings, ropes })
+        Ok(Absorbed { bodies: map, joints, couplings, ropes, externals })
     }
 
     /// Whether `other` can be taken in ([`World::absorb`]'s errors).
@@ -255,6 +262,16 @@ impl World {
                 term.0 += joints;
             }
             c
+        }));
+        self.externals.extend(other.externals.iter().map(|e| {
+            let mut e = *e;
+            for side in e.sides.iter_mut().flatten() {
+                match side {
+                    kn_articulation::ExternalSide::Body { body: b, .. } => *b = body(*b),
+                    kn_articulation::ExternalSide::Dof { joint, .. } => *joint += joints,
+                }
+            }
+            e
         }));
         self.ropes.extend(other.ropes.iter().map(|r| {
             let mut r = r.clone();

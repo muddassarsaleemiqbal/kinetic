@@ -45,6 +45,11 @@ impl World {
                 sets.join(a, b);
             }
         }
+        for ei in 0..self.externals.len() {
+            if let [a, b] = *self.external_trees(ei).as_slice() {
+                sets.join(a, b);
+            }
+        }
         // Only a contact that pushed joins its bodies: a speculative point across a gap carries no impulse and
         // couples nothing, as Box2D joins islands only through touching contacts. Joining through it made a grid
         // of crates 4 cm apart one island that slept only when every crate was still at once.

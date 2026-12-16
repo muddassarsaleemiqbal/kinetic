@@ -103,6 +103,7 @@ impl World {
             trees: Vec::new(),
             joints: Vec::new(),
             couplings: Vec::new(),
+            externals: Vec::new(),
             ropes: Vec::new(),
             contacts: kn_contact::ContactSet::default(),
             spare_contacts: kn_contact::ContactSet::default(),
