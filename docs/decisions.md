@@ -7173,3 +7173,41 @@ motor by its outlet's pressure it gives its shaft a ninth more than the oil give
 
 **Nothing else changed.** The fuzz seeds named in #46 (100079, 100087, 100103, 100107, 100163, 100187, 101235, 108747,
 112939, 200403, 200911, 201035, 201431, 201455) hold on main; 401583 fails as before. #46 stays open on this design.
+
+## 104. #43: a contact's projection turns a sprung joint with no spring force in it, so a jammed chain spins up (no fix landed) (2026-12-16)
+
+**The fault** (fuzz seed 100096; reduced to `a_falling_chain_jammed_on_a_sprung_ball_gains_no_energy`, `kn-physics`,
+`tests/spring.rs`, ignored until the change below). The fuzzer's `KN_FZ_KEEP` and `KN_FZ_FROM` switches (78e220f) cut
+the chain to three links that fail on their own: a 40 g capsule welded to a 2.8 g box, and on a ball sprung at 1.37e5
+N·m/rad (damped at 6.7 N·m·s/rad) a 0.17 kg plate that starts 0.6 mm inside the capsule's end, a few millimetres from
+the ball. Falling freely, nothing outside can give it energy, yet it gains 0.16 J in 40 steps at 240 Hz and 0.30 J at
+60 Hz with four substeps. Without the spring it gains 6 µJ, and without the damper 1 µJ at 240 Hz (0.02 J at 60 Hz).
+
+**Why.** Each step the contacts' position projection turns the ball about 5 mrad to push the plate out, through a lever
+of about 4 mm, so the overlap falls only 0.02 mm a step. The projection moves the joint as an inertia alone: the
+spring's force is in the free motion (`kn-articulation`, `dynamics.rs`, `compliance`), not in the rows. Traced with the
+spring at 1e4 N·m/rad: by step 7 the ball has turned 0.1 rad, the spring holds 1e3 N·m against the contact at that
+small lever, and the free motion releases what the projection stored in it as speed: the links spin up at about 120
+rad/s² while the overlap stays at 0.16 mm. The
+same split is behind the trace of the whole chain: the solve's velocity change moves a sprung joint by `h Δq̇` with
+no spring force (`Tree::integrate_positions`), storing `½ k h² Δq̇²`, four times the kinetic energy `½ (¼ h² k) Δq̇²`
+the solve gave it through the spring's armature; seed 100096's 22-link tree went from 1 J to 1e8 J that way and
+faulted at step 26.
+
+**Levers tried and reverted** (all measured on the fuzz run of 3 minutes from seed 100000 or on the reduced chain):
+- a cap on each contact's stiffness at the contacting material's own frequency (research note's clamped law, `K` = 1e9
+  N/m): seeds 100052 and 100132 passed, 100048 went to 35,945 m/s;
+- the spring's armature at `½ H² k` (`SPRING_ARMATURE`) instead of `¼ H² k`: seed 100096 failed sooner (step 10, 261
+  m/s), the energy the solve's drift stored larger at every step;
+- the damper read at the step's start rate, as a drive's is: no change on the reduced chain.
+
+With the fuzzer's springs off (`KN_FZ_SPRING=1`), 5 of the run's 12 failing chain seeds pass (100052, 100084, 100100,
+100104, 100132); the other 7 fail with or without springs and have other causes.
+
+**The real fix.** A joint's spring must be in the rows' solve and their projection, as the contacts' soft rows are,
+so that a row pushing a sprung joint meets its spring's force within the same solve (Catto, "Soft constraints:
+reinventing the spring", GDC 2011: a spring of `k` and `c` is a soft constraint of ERP `h k / (c + h k)` and CFM
+`1 / (h (c + h k))`). That treatment is backward Euler, whose damping of ratio `h ω / 2` was taken out of the free
+motion for #71 (`an_undamped_joint_spring_keeps_its_energy`), so the free motion keeps the spring's force and its
+armature; the rows add only the spring's response to their own impulses and displacements. It touches every sprung
+joint, so it comes with the scenes' hashes and the spring tests measured, and it is next on #43.

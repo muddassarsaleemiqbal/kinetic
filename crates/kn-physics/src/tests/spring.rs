@@ -1,9 +1,11 @@
-//! A joint's own spring, undamped: it should ring, not lose its energy to the integrator (#71).
+//! A joint's own spring, undamped: it should ring, not lose its energy to the integrator (#71). A sprung joint the
+//! contacts push on must not gain energy either (#43).
 
-use kn_math::DVec3;
+use kn_math::{DQuat, DVec3};
 
 use super::joint_here;
 use crate::{BodyDesc, Compliance, JointKind, Material, Pose, Settings, Shape, World};
+use kn_units::Meters;
 
 /// The issue's disc: a 0.1 m steel disc, 40 mm thick (I = ½ m r² ≈ 0.0493 kg m²), on an undamped 50 N·m/rad hinge
 /// spring to a fixed anchor (ω = 31.8 rad/s), no gravity, started at 60 rad/s at the spring's rest (89 J). An
@@ -47,4 +49,89 @@ fn an_undamped_joint_spring_keeps_its_energy() {
         assert!((energy / start - 1.0).abs() < 0.01, "step {step}: energy {energy:.3} J of {start:.3} J");
     }
     eprintln!("undamped spring: worst energy change {worst:.3e}");
+}
+
+/// A chain the stress gate's fuzzer drew (seed 100096; issue #43), cut to three of its links with `KN_FZ_FROM=26
+/// KN_FZ_KEEP=29`, falling freely: a 40 g, 0.98 m capsule (radius 76 mm), welded to a 2.8 g, 6 mm box, and on a ball
+/// sprung at 1.37e5 N·m/rad and damped at 6.7 N·m·s/rad a 0.17 kg plate, 3 cm along the chain and 31 cm across it.
+/// The plate starts 0.6 mm inside the capsule's end, within the 1 mm a built machine may overlap, a few millimetres
+/// from the ball, so the contact can push it out only by turning the ball against its spring. A chain falling in
+/// uniform gravity has no outside force to gain energy from: its kinetic and potential energy must stay within 1 mJ of
+/// their start through 40 steps, at 240 Hz with one substep and at 60 Hz with four. Each step the contacts' position
+/// projection turned the ball about 5 mrad against the spring, with no spring force in the projection; the free motion
+/// then released what the spring held as speed, and the chain spun up: 0.16 J gained at 240 Hz and 0.30 J at 60 Hz
+/// (decisions §104). Without the spring it gains 6 µJ. Ignored until the rows take the joint springs into their solve.
+#[test]
+#[ignore = "#43: a projection turns a sprung joint with no spring force in it (decisions §104)"]
+fn a_falling_chain_jammed_on_a_sprung_ball_gains_no_energy() {
+    let spring = Compliance {
+        angular_stiffness: kn_units::NewtonMetersPerRadian::new(136_552.960_586_887_9),
+        angular_damping: kn_units::NewtonMeterSecondsPerRadian::new(6.700_905_080_491_337),
+        ..Compliance::default()
+    };
+    let chain = [
+        (
+            DVec3::new(-0.356_114_682_261_418_8, -0.924_632_325_967_968_7, -0.135_045_899_059_959_48),
+            Shape::Capsule {
+                half_length: Meters::new(0.412_784_881_045_560_2),
+                radius: Meters::new(0.075_859_459_336_950_29),
+            },
+            0.040_061_288_163_496_17,
+            None,
+        ),
+        (
+            DVec3::new(0.513_700_850_024_782_2, -0.174_222_029_071_869_9, -0.840_094_114_531_161_7),
+            Shape::Box {
+                half_extents: DVec3::new(
+                    0.002_885_383_224_157_960_5,
+                    0.003_493_889_981_474_421,
+                    0.003_288_145_685_654_592_7,
+                ),
+            },
+            0.002_802_928_011_468_707_6,
+            Some(JointKind::Fixed),
+        ),
+        (
+            DVec3::new(-0.333_998_654_357_522_8, -0.932_533_532_536_283_9, 0.137_208_270_824_916_27),
+            Shape::Box {
+                half_extents: DVec3::new(0.014_859_304_087_677_066, 0.154_126_510_606_754_2, 0.004_248_702_504_241_605),
+            },
+            0.166_387_992_440_745_54,
+            Some(JointKind::Ball),
+        ),
+    ];
+    let steps = [(1.0 / 240.0, 1), (1.0 / 60.0, 4)];
+    for (step, substeps) in steps {
+        let settings = Settings { step: kn_units::Seconds::new(step), substeps, ..Settings::default() };
+        let mut w = World::new(settings);
+        let ground = Pose::at(DVec3::new(0.0, -0.5, 0.0));
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(100.0, 0.5, 100.0)), Material::CONCRETE, ground)).unwrap();
+        let (mut prev, mut at, mut links) =
+            (None, DVec3::new(-0.115_115_237_615_880_63, 1.636_431_265_948_940_6, 1.393_675_537_331_093_6), Vec::new());
+        for (dir, shape, kg, kind) in chain {
+            // A link's length along its own x axis, as the fuzzer laid it.
+            let len = 2.0 * shape.local_half_extents().x;
+            let density = kn_units::KilogramsPerCubicMeter::new(kg / shape.volume().value());
+            let pose = Pose::new(at + dir * (len / 2.0), DQuat::from_rotation_arc(DVec3::X, dir));
+            let link = w.add_body(&BodyDesc::dynamic(shape, Material { density, ..Material::STEEL }, pose)).unwrap();
+            if let (Some(p), Some(kind)) = (prev, kind) {
+                let joint = joint_here(&w, kind, p, link, at, dir);
+                let joint = if kind == JointKind::Ball { joint.with_compliance(spring) } else { joint };
+                w.add_joint(p, link, &joint).unwrap();
+            }
+            links.push((link, kg));
+            (prev, at) = (Some(link), at + dir * len);
+        }
+        let g = w.settings().g().value();
+        let energy = |w: &World| {
+            let height: f64 = links.iter().map(|&(b, kg)| kg * g * w.pose(b).unwrap().position.y).sum();
+            w.kinetic_energy().value() + height
+        };
+        let start = energy(&w);
+        for n in 0..40 {
+            w.step();
+            let gained = energy(&w) - start;
+            assert!(gained < 1e-3, "{substeps} substep(s) of {step:.4} s, step {n}: gained {gained:.3e} J");
+        }
+    }
 }
