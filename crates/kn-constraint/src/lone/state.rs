@@ -304,6 +304,20 @@ impl BodyState {
         Pose::new(start.position + self.dp.get(), (turn * start.rotation).normalize())
     }
 
+    /// Whether the solve left its velocity or displacement not finite; if so, stops it where its substep started
+    /// (no velocity, no displacement) and marks it frozen, so it sleeps and its state is read again from its tree.
+    pub(crate) fn stop_if_lost(&self, m: &BodyMass) -> bool {
+        let finite = [&self.v, &self.w, &self.dp, &self.dth].iter().all(|x| x.get().is_finite());
+        if finite {
+            return false;
+        }
+        for x in [&self.v, &self.w, &self.dp, &self.dth] {
+            x.set(DVec3::ZERO);
+        }
+        m.freeze();
+        true
+    }
+
     /// Writes the velocities into the tree, as the general solver keeps them.
     pub(crate) fn write_velocity(&self, t: &mut Tree) {
         let (v, w) = (self.v.get(), self.w.get());

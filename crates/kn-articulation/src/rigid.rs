@@ -68,7 +68,8 @@ pub struct FreeMotion {
 
 /// A lone body's free motion over `h`: the translation exactly (its acceleration is constant over the substep),
 /// the rotation by Runge-Kutta-Munthe-Kaas on Euler's equations, in steps of at most [`MAX_TURN`]. `None` for a
-/// body without mass or inertia, or one turning too fast to integrate.
+/// body without mass or inertia, one turning too fast to integrate, or one whose motion is no longer finite (a load
+/// so large its velocity overflows: issue #44).
 pub fn free_motion(body: &Rigid, g: DVec3, h: f64) -> Option<FreeMotion> {
     let (ib, tau, levers) = (body.inertia, body.torque, body.levers);
     if !(ib.min_element() > 0.0 && body.mass > 0.0) {
@@ -104,13 +105,14 @@ pub fn free_motion(body: &Rigid, g: DVec3, h: f64) -> Option<FreeMotion> {
         w += (k1.1 + (k2.1 + k3.1) * 2.0 + k4.1) * (dt / 6.0);
         left -= dt;
     }
-    if !w.is_finite() {
+    let (dx, v) = (v0 * h + a * (0.5 * h * h), v0 + a * h);
+    if !(w.is_finite() && v.is_finite() && dx.is_finite()) {
         return None;
     }
     Some(FreeMotion {
-        dx: v0 * h + a * (0.5 * h * h),
+        dx,
         dth: if still_spin { w * h } else { kn_math::rotation_vector(r * start.inverse()) },
-        v: v0 + a * h,
+        v,
         w,
         inv_inertia: world_inertia(start, DVec3::ONE / ib),
     })

@@ -315,6 +315,7 @@ impl Scene<'_> {
         let g = self.settings.gravity;
         let left = core::sync::atomic::AtomicBool::new(false);
         let all_kept = core::sync::atomic::AtomicBool::new(true);
+        let stopped = core::sync::atomic::AtomicU64::new(0);
         speeds.resize(self.trees.len(), (None, false));
         self.trees.par_iter_mut().zip(speeds.par_iter_mut()).enumerate().with_min_len(BODY_CHUNK).for_each(
             |(ti, (t, speed_out))| {
@@ -337,6 +338,11 @@ impl Scene<'_> {
                     *speed_out = (None, false);
                     return;
                 };
+                if s.stop_if_lost(m) || m.frozen() {
+                    // A body whose free motion could not be taken, or that the solve left not finite, stops where
+                    // its substep started, counted, as a general tree does (`substep.rs`, `keep_momenta`).
+                    stopped.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+                }
                 let motion = m.composite.then(|| m.link_motion((s.v.get(), s.w.get()), h));
                 s.finish(m, t);
                 if let (Some((vb, a)), Some(l)) = (motion, t.links.first_mut()) {
@@ -381,6 +387,7 @@ impl Scene<'_> {
                 *speed_out = if speeds_wanted { kn_articulation::speed(t) } else { (None, false) };
             },
         );
+        *self.faults += stopped.into_inner();
         let lone = &mut self.lone;
         lone.resident = all_kept.into_inner();
         lone.speeds = speeds;

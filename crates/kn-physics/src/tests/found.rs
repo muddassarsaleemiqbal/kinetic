@@ -522,3 +522,35 @@ fn a_bar_hinged_to_a_light_disc_at_its_stop_does_not_spin_up() {
         assert!(fastest < 50.0 && world.faults() == 0, "step {n}: fastest {fastest} m/s, faults {}", world.faults());
     }
 }
+
+/// A packed body whose state a step leaves not finite stops where its substep started, counted as a fault, as a
+/// general tree does (issue #44: the fuzzer's chains ended with NaN poses, likely on lone bodies). A 1 cm wooden cube,
+/// alone in the air and resting on a floor, is pushed by the largest finite force: its velocity overflows. Its pose
+/// and velocity must stay finite, and the world must count the fault.
+#[test]
+fn a_packed_body_whose_state_overflows_stops_and_is_counted() {
+    for on_floor in [false, true] {
+        let mut world = World::new(crate::Settings::default());
+        if on_floor {
+            let floor = Shape::cuboid(DVec3::new(5.0, 0.5, 5.0));
+            world.add_body(&BodyDesc::fixed(floor, Material::STEEL, Pose::at(DVec3::new(0.0, -0.5, 0.0)))).unwrap();
+        }
+        let start = DVec3::new(0.0, if on_floor { 0.005 } else { 2.0 }, 0.0);
+        let cube =
+            world.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.005)), Material::WOOD, Pose::at(start)));
+        let cube = cube.unwrap();
+        for _ in 0..30 {
+            world.step();
+        }
+        let before = world.faults();
+        world.apply_force(cube, DVec3::new(f64::MAX, 0.0, 0.0), world.pose(cube).unwrap().position);
+        for _ in 0..3 {
+            world.step();
+        }
+        let pose = world.pose(cube).unwrap();
+        let (v, w) = world.velocity(cube).unwrap();
+        assert!(pose.position.is_finite() && pose.rotation.is_finite(), "on floor {on_floor}: pose {pose:?}");
+        assert!(v.is_finite() && w.is_finite(), "on floor {on_floor}: velocity {v} {w}");
+        assert!(world.faults() > before, "on floor {on_floor}: no fault counted");
+    }
+}
