@@ -214,6 +214,41 @@ impl Scene<'_> {
         *self.lone = lone;
     }
 
+    /// A packing of only the constraints with a side among `fast` (each a body of `members`, the trees it packs, in
+    /// order): the fast bodies' own contacts, for their finer substeps (`multirate.rs`). Every other body of
+    /// `members` touches a fast one; the rest of the world is left out, as no fast body touches it.
+    pub(super) fn plan_fast(&self, members: &[usize], fast: &[bool]) -> Lone {
+        let mut lone = Lone { index: vec![STILL; self.trees.len()], ..Lone::default() };
+        for &t in members {
+            if let (Some(slot), Ok(i)) = (lone.index.get_mut(t), u32::try_from(lone.trees.len())) {
+                *slot = i;
+            }
+            lone.trees.push(t);
+        }
+        let is_fast = |r: Role| match r {
+            Role::Lone(i) => usize::try_from(i).ok().and_then(|i| fast.get(i)).copied().unwrap_or(false),
+            Role::Still(_) | Role::General => false,
+        };
+        let plan: Vec<(Side, Side, u32)> = self
+            .contacts
+            .pairs()
+            .iter()
+            .map(|pair| {
+                let (ra, rb) = (self.role(pair.a, &lone), self.role(pair.b, &lone));
+                let ours = (is_fast(ra) || is_fast(rb)) && packed(ra, rb).is_some();
+                let count = if ours { runs(self.contacts.points_of(pair)).count() } else { 0 };
+                (Side::from(ra), Side::from(rb), u32::try_from(count).unwrap_or(u32::MAX))
+            })
+            .collect();
+        let mut heads = Vec::new();
+        self.write_heads(&lone, &plan, &mut heads);
+        lone.colour(&heads, self.contacts.point_count());
+        lone.heads = heads;
+        lone.plan = plan;
+        lone.planned = true;
+        lone
+    }
+
     fn looped_trees(&self) -> Vec<bool> {
         let mut looped = vec![false; self.trees.len()];
         for j in self.joints.iter().filter(|j| j.place == JointPlace::Loop) {

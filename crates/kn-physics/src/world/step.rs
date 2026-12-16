@@ -186,6 +186,15 @@ impl World {
         phase("substeps", || {
             if self.scene().lone_alone() {
                 let n = self.substeps_now;
+                if let Some(set) = self.fast_set() {
+                    // Only the fast bodies and the neighbours they could fling take the finer substeps
+                    // (`kn-constraint`, `lone/multirate.rs`); the rest of the world steps once.
+                    let base = self.settings.substeps.max(1);
+                    self.substeps_now = base;
+                    self.rescale_impulses(self.settings.substep_length(base).value());
+                    self.scene().lone_multirate(&set, n);
+                    return;
+                }
                 self.rescale_impulses(self.settings.substep_length(n).value());
                 self.scene().lone_steps(n);
             } else {
@@ -356,6 +365,24 @@ impl World {
             .map(|t| turning(t, &read))
             .reduce(|| 0.0, kn_math::det::max);
         self.substeps_for(fastest)
+    }
+
+    /// When the step is split, the packed solver's fast bodies and their neighbours, if they can take the finer
+    /// substeps alone ([`kn_constraint::Scene::lone_fast_set`]): the awake trees that would split it themselves.
+    fn fast_set(&mut self) -> Option<kn_constraint::FastSet> {
+        let base = self.settings.substeps.max(1);
+        if self.substeps_now <= base {
+            return None;
+        }
+        let read = self.read_bodies();
+        let fast: Vec<usize> = self
+            .trees
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| !t.asleep && !t.links.is_empty() && self.substeps_for(turning(t, &read)) > base)
+            .map(|(i, _)| i)
+            .collect();
+        self.scene().lone_fast_set(&fast)
     }
 
     /// Hands the step's substeps to the profile, and when the step was split, the tree that split it.

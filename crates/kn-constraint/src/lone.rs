@@ -18,6 +18,7 @@
 
 mod bundle;
 mod constraint;
+mod multirate;
 mod order;
 mod ropes;
 mod solve;
@@ -26,6 +27,7 @@ mod state;
 mod substep;
 mod wide;
 
+pub use multirate::FastSet;
 pub use substep::Lone;
 
 /// No packed body: a still or static side, or a tree the packed solver does not take.

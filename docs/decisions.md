@@ -6014,3 +6014,41 @@ level-of-detail phase (plan §17.7) is where large debris piles get their own an
 on. The remaining work, in order: G's worst frame (per-body substeps, §64), the fleet's and B-pickups' work (each about
 an eighth over the plan's allowance, §61, §63), F (its work fits; about a tenth lost in the pool, §62), G's average.
 
+
+## 66. Per-body substeps: only the fast bodies and the bodies around them take the finer substeps (2026-12-16)
+
+**Decision.** A step the packed solver has to itself (`lone_alone`) and that a few fast-turning bodies would split
+(§64) is now taken in two parts (`kn-constraint`, `lone/multirate.rs`): the whole world in its one substep, then the
+fast bodies, their neighbours and the bodies beyond those again from the step's start, in as many substeps as the
+fast bodies' turn needs. The rest of the world steps once. `MAX_TURN` is unchanged. The fast bodies' neighbours take
+every constraint they have into the fine substeps, so a fast body always meets them at their own mass; the bodies
+beyond them take only their constraints with those neighbours, the rest held at what the first part found, as a
+steady force over the step (explicit coupling across the boundary, as staggered partitioned schemes couple their
+parts: Felippa, Park and Farhat 2001). No body is met as one that cannot move, so §48's "sleeper is a wall" cannot
+come back at the boundary, and the step keeps its momentum. Where those bodies come to half the packed bodies, or a
+rope or the general solver has a part in the step, the whole step is split as before.
+
+**The first version, not kept.** It met the fast bodies' neighbours as walls moving at the first part's velocities,
+with a closure rule from the effective mass a point impact meets (Stronge 2000, §2.2): a neighbour easier to move
+than the fast body at any point joined the fast bodies. In G that rule cascaded through the debris and took 460–640 of
+about 715 packed bodies, so every split step fell back to the full split. With the walls but without the rule, the
+100 kg plate in the landing test came out at 0.344 against the reference's 0.301 (14 % off): a wall of infinite mass
+takes the bar's impulse that a finite plate would have shared. Both were replaced by the design above.
+
+**Accuracy.** The landing test (§64's spinning steel bar, 12 phases, against 16 substeps) now also runs each case with
+four boxes resting far off, so that the bar (and plate) take their finer substeps alone: on the ground 0.295 against
+0.301, on the 100 kg plate 0.309 against 0.301, on the 0.5 kg plate 0.506 against 0.470, the same as with the whole
+step split. All 157 kn-physics tests pass. The fuzzer's piles, circuits and coupled cases pass (6 minutes, 886 runs);
+its chain cases fail at 76 of 295 seeds on the code before this change too, the same seeds with the same messages
+(phase 2).
+
+**Measured (cloud machine, 4 cores; M4 confirmation pending).** G's hash on 1 and 4 threads is the same,
+`f7b9b238865a8e1a` after 600 frames (it changes, as the split steps' results change). On one thread, over G's first
+140 frames, a split step's solver phase took 16.7 ms against 20.4 ms before (0.82), the whole split step 26.7 against
+31.2 ms (0.85), and every step together 7.77 against 8.08 s; the fine part itself costs 1–2.4 ms for its 26–64 bodies.
+The first part alone is most of a split step here: a substep's set-up (anchors, effective masses, colouring) costs
+more than a second substep's passes, so the floor is near 15 ms and the change takes most of what there is to take.
+On this machine the background-load harness gives work peaks of 344–516 ms for the same binary, as the load shares the
+four cores with the scene, so its pairs say nothing either way; its quiet half gave a worst frame of 77–91 ms for
+both. G's worst frame on the M4 (36.1 ms against 33, its four steps split two to four ways, §64) is what this change
+is for; whether it is now under 33 ms needs the M4.

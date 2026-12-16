@@ -185,6 +185,11 @@ impl BodyMass {
         self.frozen.load(Ordering::Relaxed)
     }
 
+    /// Marks it as one whose motion could not be integrated (see `frozen`).
+    pub(crate) fn freeze(&self) {
+        self.frozen.store(true, Ordering::Relaxed);
+    }
+
     /// The free motion's drift over `h` for the points on this body ([`Swing`]).
     pub(crate) fn swing(&self, h: f64) -> Swing {
         let (dx, dth) = (self.dx.get(), self.dth.get());

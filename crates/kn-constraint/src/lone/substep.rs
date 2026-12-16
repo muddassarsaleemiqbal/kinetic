@@ -81,6 +81,12 @@ pub struct Lone {
     pub planned: bool,
     /// The general solver's islands for the step, found at its first substep (`part.rs`).
     pub(crate) islands: crate::part::Islands,
+    /// A step whose fast bodies took finer substeps of their own (`multirate.rs`): their contact points' impulses,
+    /// as the step's coarse substep keeps them, `(point, normal, friction)`, written over the coarse solve's in
+    /// `lone_store`; and each composite's riders' impulses the fine substeps changed from the coarse solve's,
+    /// `(tree, rider, change)` sorted, added in `lone_finish`.
+    pub(crate) fine: Vec<(usize, f64, [f64; 2])>,
+    pub(crate) adjust: Vec<(usize, Option<usize>, Sv)>,
 }
 
 impl Clone for Lone {
@@ -243,35 +249,45 @@ impl Scene<'_> {
     /// Every substep of a step the packed solver has to itself ([`Scene::lone_alone`]), in one broadcast on the
     /// thread pool: each substep's free motion, rows and warm start, biased passes, positions and relaxing pass.
     pub fn lone_steps(&mut self, substeps: usize) {
-        let colours = self.colours();
-        let loose = !self.lone.loose.is_empty();
-        let has_ropes = !self.lone.ropes.is_empty();
         let mut stages = Vec::new();
         for k in 0..substeps {
-            if has_ropes {
-                stages.push(Stage::Free);
-                stages.push(Stage::RopeWarm { first: k == 0 });
-                stages.extend(colours.clone().map(|colour| Stage::Warm { colour, first: k == 0, free: false }));
-                for _ in 0..PUSHES {
-                    stages.push(Stage::RopeSolve);
-                    stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: true, place: false }));
-                }
-                stages.push(Stage::Integrate);
-                stages.push(Stage::RopeSolve);
-                stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: false, place: false }));
-            } else {
-                if loose {
-                    stages.push(Stage::Loose);
-                }
-                stages.extend(colours.clone().map(|colour| Stage::Warm { colour, first: k == 0, free: true }));
-                for pass in 0..PUSHES {
-                    let place = pass + 1 == PUSHES;
-                    stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: true, place }));
-                }
-                stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: false, place: false }));
-            }
+            self.push_substep(&mut stages, k == 0);
         }
         self.lone_run(&stages);
+    }
+
+    /// One substep of a step the packed solver has to itself, its first if `first`.
+    pub(crate) fn lone_substep(&mut self, first: bool) {
+        let mut stages = Vec::new();
+        self.push_substep(&mut stages, first);
+        self.lone_run(&stages);
+    }
+
+    /// A substep's stages: its free motion, rows and warm start, biased passes, positions and relaxing pass.
+    fn push_substep(&self, stages: &mut Vec<Stage>, first: bool) {
+        let colours = self.colours();
+        if !self.lone.ropes.is_empty() {
+            stages.push(Stage::Free);
+            stages.push(Stage::RopeWarm { first });
+            stages.extend(colours.clone().map(|colour| Stage::Warm { colour, first, free: false }));
+            for _ in 0..PUSHES {
+                stages.push(Stage::RopeSolve);
+                stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: true, place: false }));
+            }
+            stages.push(Stage::Integrate);
+            stages.push(Stage::RopeSolve);
+            stages.extend(colours.map(|colour| Stage::Solve { colour, bias: false, place: false }));
+        } else {
+            if !self.lone.loose.is_empty() {
+                stages.push(Stage::Loose);
+            }
+            stages.extend(colours.clone().map(|colour| Stage::Warm { colour, first, free: true }));
+            for pass in 0..PUSHES {
+                let place = pass + 1 == PUSHES;
+                stages.extend(colours.clone().map(|colour| Stage::Solve { colour, bias: true, place }));
+            }
+            stages.extend(colours.map(|colour| Stage::Solve { colour, bias: false, place: false }));
+        }
     }
 
     /// Writes every lone body's state into its tree at the step's end, leaving the packed state as the next step's
@@ -289,7 +305,12 @@ impl Scene<'_> {
     ) -> bool {
         let mut speeds = core::mem::take(&mut self.lone.speeds);
         let h = self.substep();
-        let pushed = self.rider_impulses();
+        let mut pushed = self.rider_impulses();
+        let adjust = core::mem::take(&mut self.lone.adjust);
+        if !adjust.is_empty() {
+            pushed.extend(adjust);
+            pushed.sort_by_key(|&(tree, rider, _)| (tree, rider));
+        }
         let lone = &self.lone;
         let g = self.settings.gravity;
         let left = core::sync::atomic::AtomicBool::new(false);
@@ -483,6 +504,12 @@ impl Scene<'_> {
                 }
             },
         );
+        for (p, n, t) in core::mem::take(&mut self.lone.fine) {
+            if let Some(point) = self.contacts.points_mut().get_mut(p) {
+                (point.lambda_n, point.lambda_t) = (n, t);
+            }
+        }
+        let lone = &self.lone;
         for r in &lone.ropes {
             if let Some(seg) = self.ropes.get_mut(r.rope_idx).and_then(|rope| rope.segments.first_mut()) {
                 seg.lambda = r.lambda;
