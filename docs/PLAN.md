@@ -1183,9 +1183,15 @@ under load, the average their mean and the worst the work's peak, each frame's l
 | D grid | 0.061 ms a step | hitch 3.00 ms | yes |
 | E hydraulics | 0.274 ms a step | — | yes |
 | F everything | 8.81 ms | 12.42 ms | no |
-| G collapse | 14.67 ms (budget 12, §65) | 35.6 ms (33) | no |
+| G collapse | 14.67 ms (budget 12, §65) | 35.6 ms (33); M4 re-measure pending (§66) | no |
 | H pile | 0.27–0.29 ms a step | 6.70–7.66 ms a step (§59) | yes |
 | I vehicle | 6.86 ms | 8.01 ms | yes |
+
+Since then (decisions §66–§68, measured on a 4-core cloud machine, so the figures above stand until the M4 measures
+again): G's split steps now give the extra substeps only to the few fast-spinning bodies and those around them, which
+made a split step about 15 % cheaper on one thread (0.85); whether G's worst frame is now under 33 ms needs the M4.
+The fleet, the pickups and F are unchanged: no single place in the crane's or the rig's step holds the eighth they are
+over by (§63, §67).
 
 **Scaling:** each scene is also measured at 1×, 2×, 4× and 8× its size. The cost must grow close to linearly, so a
 creation twice as big costs about twice as much, never four times.

@@ -6076,3 +6076,27 @@ is the structure: a supernodal factor that takes a crane's chain of 6×6 blocks 
 "Block sparse Cholesky algorithms on advanced uniprocessor computers", SIAM J. Sci. Comput. 14(5), 1993) and an
 assembly that keeps each joint's rows between steps and updates them for the bodies' motion. Each is a project of its
 own that changes the order of the sums, and so every hash; §63 came to the same place for the pickups' rigs.
+
+## 68. Phase 2 of the overnight run: three issues closed (2026-12-16)
+
+**#100 (latency changes the pickups' hash): no bug.** A new gate, `kn_stress::gate::pickup` (test
+`exact_latency_leaves_the_pickup_harness_bit_for_bit`), runs one pickup rig with exact latency (its check on) and
+without, side by side for 240 steps: every potential, every element's flows and state, and every body's pose and
+velocity are the same bit for bit, and the check finds no part changed. The rig toggles a circuit on its one bus every
+step, so latency skips nothing there. The state hash differs only because `Network::write_state` writes each part's
+latency bookkeeping when latency is on; its documentation now says so.
+
+**#89 (constant-index reads in `kn-constraint`).** Every one (about 100 sites in 14 files) now destructures its array,
+the arithmetic and its order unchanged: scenes A, H and G-collapse keep their hashes.
+
+**#44 (NaN poses in chains).** The seeds named in the issue pass on main, and two fuzz runs (632 chains) gave no
+non-finite pose, but the containment the issue asked for was missing: a packed body whose velocity overflowed (test
+`a_packed_body_whose_state_overflows_stops_and_is_counted`, a 1 cm cube under the largest finite force) went NaN. A
+lone body's free motion now refuses a translation that is not finite, as it refused a spin, and the packed
+write-back stops any body the solve left not finite and counts the fault, as the general solver does for a tree.
+Scenes A, E, H and G-collapse keep their hashes with no fault; the fuzzer's first 457 seeds fail exactly as before.
+
+**Still open from the brief.** #43's chains (about a fifth of the fuzzer's chains still fault, overspeed or gain
+energy; its reduced case, a bar hinged to a light disc, needs a free-motion step bounded by the fast modes a light
+link between heavy ones has, not by the joints' turns, decisions §46). The fleet's and the pickups' last eighth and F
+(§67). The M4's confirmation of §66.
