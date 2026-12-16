@@ -1190,8 +1190,8 @@ under load, the average their mean and the worst the work's peak, each frame's l
 Since then (decisions §66–§68, measured on a 4-core cloud machine, so the figures above stand until the M4 measures
 again): G's split steps now give the extra substeps only to the few fast-spinning bodies and those around them, which
 made a split step about 15 % cheaper on one thread (0.85); whether G's worst frame is now under 33 ms needs the M4.
-The crane's solve has since been made cheaper in five exact steps that leave every result bit for bit as it was
-(§73–§74, §77–§79): on one thread the fleet's frame is about 6 % less work, the pickups' about 2 % and F's about 8 %
+The crane's solve has since been made cheaper in five steps (§73–§74, §77–§79), four of them leaving every result
+bit for bit as it was and one (§74, the block Cholesky form) changing only the order of its sums: on one thread the fleet's frame is about 6 % less work, the pickups' about 2 % and F's about 8 %
 (§80). The fleet's and the pickups' averages and F's worst frame need the M4's `stress-load` to say whether they are
 now met; the table above stays the M4's until then.
 
