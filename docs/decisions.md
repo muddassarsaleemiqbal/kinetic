@@ -6752,3 +6752,38 @@ its last contact impulses keep loading its support (the static assumption `reloa
 here, not built, as it changes how every sleeper meets an awake body.
 
 **Next.** G's average is left to the cost of each awake contact; the work turns to the pickups' worst frame.
+
+## 91. The pair sweeps relax after pushing, so a crate keeps none of the push (2026-12-16)
+
+**What changed.** `kn-implicit`'s pair sweeps (`pair/face.rs`) now run as a soft step's two passes (Catto,
+"Solver2D", 2024; Box2D v3's solve and relax stages). The first half of the sweeps pushes overlapping points apart with
+the position bias; loose bodies' positions move by the velocities that pass leaves. The second half solves again with
+the push taken out (a speculative gap's allowance to close is kept), and those are the velocities the bodies keep. The
+sweep count is the same, 8, split 4 and 4. Before, the push stayed in the velocity: a 0.3 m crate pushed out of a 5 mm
+overlap went on at `0.25 × 4.5 mm × 240 Hz` = 0.27 m/s it never had, and in the pickups' piles that energy came back
+as crates creeping sideways at 3–10 cm/s, which kept them awake and solved.
+
+**Test first.** `a_box_pushed_out_of_the_floor_keeps_none_of_the_push_as_speed` (two cubes 5 mm into a floor, so the
+pair sweeps solve them) failed on the old code ("kept 0.270 m/s of the push") and passes now (0.0008 m/s). All 33
+`kn-implicit` tests pass.
+
+**Hashes (300 frames, no faults, 4 threads = 1 thread).** A, B-fleet, B-pickups, F and I change, as expected:
+A `9afeae3d5f0164af`, B-fleet `933a6919ab10bf9c`, B-pickups `f9e780b55fdf338f`, F `141aaadb65945087`,
+I `a25ec1b5af404f70`. A-monster, C, D, E and H are unchanged; G does not use these sweeps (`b5c312c2f5fa6553`).
+
+**Work (one thread, 600 frames, a count of face solves added for the measurement only).**
+
+| Scene | Face solves, before → after | Last frame with crate contacts | Peak face solves in a frame |
+| --- | --- | --- | --- |
+| B-pickups | 20.07M → 17.74M (−12 %) | 107 → 91 | 325k → 307k |
+| B-fleet | 0.04M → 0.09M (too small to matter) | 599 → 599 | 338 → 776 |
+
+**Time (stress-load, one thread, 600 frames, 3 alternated pairs; ratio after/before).** B-pickups average 0.980,
+0.956, 0.980 (about 3 % faster), worst frame 1.044, 0.843, 0.920. B-fleet average 1.117, 0.925, 1.030 and worst
+1.170, 0.872, 1.085: no change beyond this machine's noise. The pickups' worst frames are the landings, which this
+does not touch; the gain is in the frames after them, which now end sooner. The M4 confirmation is still pending.
+
+**Found along the way, not changed here.** A single loose cube on a floor never reaches the pair sweeps: with no two
+bodies able to collide, `pairs.active` is false and the cube is solved as an articulated body, by the contact rows of
+the articulated solve. There, the same cube 5 mm into the floor rises 8.7 mm clear of it before it settles. That path
+gets its own test and fix next.

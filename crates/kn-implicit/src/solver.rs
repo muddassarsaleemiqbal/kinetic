@@ -77,6 +77,9 @@ pub(crate) struct Scratch {
     pub x: Vec<f64>,
     pub dx: Vec<f64>,
     pub vel: Vec<(DVec3, DVec3)>,
+    /// The pair sweeps' biased-pass velocities, which loose bodies move by (`pair/face.rs`); empty when no pair
+    /// contact was solved this step.
+    pub moving: Vec<(DVec3, DVec3)>,
     pub before: Vec<(DVec3, DQuat)>,
     pub old_contacts: Vec<Contact>,
     pub old_kkt: Vec<(DVec3, DVec3)>,

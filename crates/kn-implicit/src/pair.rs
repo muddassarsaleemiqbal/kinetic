@@ -576,16 +576,19 @@ impl PairState {
         }
     }
 
-    /// Solves all loose-body and dynamic pair contacts by warm-started PGS, updating `vel` in place and recording net
-    /// pair impulses on articulated KKT bodies for bidirectional coupling.
+    /// Solves all loose-body and dynamic pair contacts by warm-started PGS, updating `vel` in place, leaving in `moving`
+    /// the velocities the bodies move by (the biased pass's, `face.rs`; empty if no contact was solved) and recording
+    /// net pair impulses on articulated KKT bodies for bidirectional coupling.
     pub(crate) fn solve(
         &mut self,
         bodies: &mut [Body],
         group_of: &[Option<usize>],
         vel: &mut [(DVec3, DVec3)],
+        moving: &mut Vec<(DVec3, DVec3)>,
         h: f64,
     ) {
         self.clear_kkt_impulses();
+        moving.clear();
         if self.contacts.is_empty() {
             return;
         }
@@ -624,7 +627,7 @@ impl PairState {
         let inv_h = 1.0 / h.max(1e-9);
         // What a contact's sweep reads that no sweep changes (its carriers, rows, effective masses and bias) is found
         // once a step (`face.rs`), which also applies loose-body warm starts directly to `vel`.
-        self.face_sweeps.run(&mut self.contacts, bodies, group_of, &self.inv_m, gen_id, inv_h, vel, PGS_ITERS);
+        self.face_sweeps.run(&mut self.contacts, bodies, group_of, &self.inv_m, gen_id, inv_h, vel, moving, PGS_ITERS);
         // Record net pair-contact impulses on articulated KKT bodies for bidirectional coupling.
         for c in &self.contacts {
             let imp = c.normal * c.impulse[0] + c.t1 * c.impulse[1] + c.t2 * c.impulse[2];

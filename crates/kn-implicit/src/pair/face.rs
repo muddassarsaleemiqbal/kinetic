@@ -113,6 +113,13 @@ impl FaceSweeps {
     /// Packs `contacts` into coloured [`Face`]s, applies loose-body warm starts, runs up to `max_iters` dirty-tracked
     /// Gauss-Seidel sweeps on `vel` directly (`vel[fixed_slot]` is a trailing zero velocity slot for static surfaces),
     /// and writes the final impulses back to `contacts`.
+    ///
+    /// The sweeps are a soft step's two passes (Catto, "Solver2D", 2024, as Box2D v3's solver stages solve and relax,
+    /// one of each a substep): the first half pushes overlapping points apart with the position bias, and the
+    /// velocities they leave, copied into `moving`, are what the bodies' positions move by; the second half relaxes,
+    /// the same sweeps with the bias taken out (a speculative gap's closing allowance kept), and its velocities are
+    /// the ones the bodies keep. Kept, the bias's push was velocity the step went on with: a crate pushed out of a
+    /// 5 mm overlap kept 0.27 m/s it never had, and in a pile that energy came back as crates creeping sideways.
     #[expect(clippy::too_many_arguments, reason = "pair sweep state passed without allocation")]
     pub(super) fn run(
         &mut self,
@@ -123,6 +130,7 @@ impl FaceSweeps {
         inv_m_gen: u32,
         inv_h: f64,
         vel: &mut [(DVec3, DVec3)],
+        moving: &mut Vec<(DVec3, DVec3)>,
         max_iters: usize,
     ) {
         let fixed_slot = vel.len().saturating_sub(1);
@@ -152,7 +160,14 @@ impl FaceSweeps {
             }
         });
         kn_math::profile::phase("pairs.sweeps", || {
-            run_sweeps(&mut self.faces, vel, fixed_slot, max_iters);
+            let biased = max_iters.div_ceil(2);
+            run_sweeps(&mut self.faces, vel, fixed_slot, biased);
+            moving.clear();
+            moving.extend_from_slice(vel);
+            for face in &mut self.faces {
+                face.relax();
+            }
+            run_sweeps(&mut self.faces, vel, fixed_slot, max_iters - biased);
         });
         for (cold, face) in self.cold.iter().zip(&self.faces) {
             cold.write_back(face, contacts);
@@ -440,6 +455,14 @@ impl Face {
         Some((face, cold))
     }
 
+    /// Takes the position bias out of the face's normal rows for the relaxing pass: an overlap's push (a positive
+    /// bias) goes, a speculative gap's allowance to close (a negative one) stays.
+    fn relax(&mut self) {
+        for pt in self.pts.iter_mut().take(self.count) {
+            pt.bias = pt.bias.min(0.0);
+        }
+    }
+
     /// One Gauss-Seidel update of all normal corners and the single CoP tangent + twist grip for this face.
     #[inline]
     fn solve_one(&mut self, vel: &mut [(DVec3, DVec3)]) -> bool {
@@ -592,67 +615,4 @@ fn run_sweeps(faces: &mut [Face], vel: &mut [(DVec3, DVec3)], fixed_slot: usize,
 }
 
 #[cfg(test)]
-mod tests {
-    use kn_geom::Shape;
-    use kn_math::{DQuat, DVec3};
-
-    use crate::{BodyDesc, Model, Settings, Solver};
-
-    use super::project_friction;
-
-    #[test]
-    fn friction_ellipsoid_keeps_sticking_and_projects_sliding_onto_boundary() {
-        // Strictly inside limit surface: unchanged.
-        let (f1, f2, tw) = project_friction(3.0, 4.0, 0.5, 10.0, 2.0, true);
-        assert_eq!((f1, f2, tw), (3.0, 4.0, 0.5));
-        // Outside limit surface: projected radially onto `(f1²+f2²)/fmax² + tw²/tmax² = 1`.
-        let (f1, f2, tw) = project_friction(12.0, 9.0, 3.0, 10.0, 2.0, true);
-        let q = (f1 * f1 + f2 * f2) / (10.0 * 10.0) + (tw * tw) / (2.0 * 2.0);
-        assert!((q - 1.0).abs() < 1e-12, "projected point not on ellipsoid: q={q}");
-        // Non-twisting face drops twist and clamps 2D disk.
-        let (f1, f2, tw) = project_friction(8.0, 6.0, 5.0, 5.0, 0.0, false);
-        assert_eq!(tw, 0.0);
-        assert!((f1.hypot(f2) - 5.0).abs() < 1e-12);
-    }
-
-    #[test]
-    fn spinning_cube_on_ground_is_stopped_by_face_twist_friction() {
-        let mut model = Model::default();
-        let half = DVec3::splat(0.15);
-        let mass = 18.9;
-        let inertia = DVec3::splat(mass * (0.3 * 0.3 + 0.3 * 0.3) / 6.0);
-        // Fixed floor box + loose spinning cube sitting on it.
-        model.bodies.push(BodyDesc {
-            mass: 0.0,
-            inertia: DVec3::ZERO,
-            position: DVec3::new(0.0, -0.5, 0.0),
-            rotation: DQuat::IDENTITY,
-            velocity: DVec3::ZERO,
-            angular_velocity: DVec3::ZERO,
-            shape: Shape::Box { half_extents: DVec3::new(10.0, 0.5, 10.0) },
-            friction: 0.6,
-            group: 0,
-            fixed: true,
-            collides: true,
-        });
-        model.bodies.push(BodyDesc {
-            mass,
-            inertia,
-            position: DVec3::new(0.0, 0.15, 0.0),
-            rotation: DQuat::IDENTITY,
-            velocity: DVec3::ZERO,
-            angular_velocity: DVec3::new(0.0, 4.0, 0.0),
-            shape: Shape::Box { half_extents: half },
-            friction: 0.6,
-            group: 0,
-            fixed: false,
-            collides: true,
-        });
-        let mut solver = Solver::new(&model, Settings::default());
-        for _ in 0..240 {
-            solver.step();
-        }
-        let (_, w) = solver.body_velocity(1);
-        assert!(w.y.abs() < 0.05, "twist friction should stop spinning cube, got wy={}", w.y);
-    }
-}
+mod tests;

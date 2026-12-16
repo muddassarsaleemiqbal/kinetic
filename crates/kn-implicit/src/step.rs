@@ -117,6 +117,7 @@ impl Solver {
                 free.get(i).copied().unwrap_or((DVec3::ZERO, DVec3::ZERO))
             }
         }));
+        self.scratch.moving.clear();
         if !self.pairs.contacts.is_empty() {
             // Append one zero velocity slot for static surfaces so pair sweeps read/write `vel` in place with no copy.
             vel.push((DVec3::ZERO, DVec3::ZERO));
@@ -138,7 +139,7 @@ impl Solver {
         old_kkt.clear();
         old_kkt.extend_from_slice(&self.pairs.kkt_impulses);
         kn_math::profile::phase("implicit: pairs.solve", || {
-            self.pairs.solve(&mut self.bodies, &self.group_of, vel, h);
+            self.pairs.solve(&mut self.bodies, &self.group_of, vel, &mut self.scratch.moving, h);
         });
         if self.pattern.unknowns > 0 {
             let mut dx = core::mem::take(&mut self.scratch.dx);
@@ -282,7 +283,10 @@ impl Solver {
                 }
             }
         }
-        for (b, &(v, w)) in self.bodies.iter_mut().zip(vel) {
+        // A loose body moves by the pair sweeps' biased pass and keeps their relaxed velocity (`pair/face.rs`); an
+        // articulated one's velocity is the system's, found again after the pair impulses, and it moves by that.
+        let moving = core::mem::take(&mut self.scratch.moving);
+        for (i, (b, &(v, w))) in self.bodies.iter_mut().zip(vel).enumerate() {
             b.prev_v = b.v;
             b.prev_w = b.w;
             b.ext_force = DVec3::ZERO;
@@ -290,11 +294,14 @@ impl Solver {
             if b.fixed || b.asleep || b.merged_into.is_some() {
                 continue;
             }
+            let loose = self.group_of.get(i).copied().flatten().is_none();
+            let (mv, mw) = moving.get(i).copied().filter(|_| loose).unwrap_or((v, w));
             b.v = v;
             b.w = w;
-            b.x += v * h;
-            b.q = turn(b.q, w * h);
+            b.x += mv * h;
+            b.q = turn(b.q, mw * h);
         }
+        self.scratch.moving = moving;
         let bodies = &self.bodies;
         for j in &mut self.joints {
             let (q, qd) = j.measure(bodies);
