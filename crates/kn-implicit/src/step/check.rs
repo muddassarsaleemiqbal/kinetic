@@ -8,6 +8,16 @@ use super::assemble::contact_rows;
 use crate::rows::{Rows, State, dot6};
 use crate::solver::{Owner, Solver};
 
+/// How far past its stop, in metres or radians, a free joint is let reach within a step before the check holds it
+/// there. A joint left resting on its stop by the last step is held as the step starts; where its stop then pulls,
+/// the check lets it go, and the free solve put it past the stop again by the solve's own residual, 1e-11 rad at the
+/// median and 1e-7 at the 90th percentile on the stress fleet's cranes: held again, let go again, so 1,340 of 4,800
+/// crane steps ran out of passes with their stops flipping together. An active-set method's tests take a tolerance
+/// for that (Nocedal and Wright, *Numerical Optimization*, 2nd ed., 2006, section 16.5); a micrometre or a
+/// microradian is far below what a stop's position means and above that residual, and a joint past it by more is
+/// held and brought back to its stop by the row (`rows/joint.rs`), so no joint creeps past.
+const STOP_SLOP: f64 = 1e-6;
+
 /// Row `r`'s rate at the new velocities `vel`.
 fn rate(rows: &Rows, r: usize, vel: &[(DVec3, DVec3)]) -> f64 {
     let Some(row) = rows.jac.get(r) else { return 0.0 };
@@ -179,7 +189,7 @@ impl Solver {
                             }
                         } else {
                             let next = j.q + h * rate(rows, r, vel);
-                            if next < lo || next > hi {
+                            if next < lo - STOP_SLOP || next > hi + STOP_SLOP {
                                 j.limit = if next < lo { -1 } else { 1 };
                             }
                         }

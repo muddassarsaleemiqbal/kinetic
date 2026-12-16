@@ -6592,3 +6592,36 @@ stops at gaps of 9 to 29 mm. Points that near are kept on purpose, because a fir
 changes, from fe36cc5f16aaa685 to b5c312c2f5fa6553; the other ten scenes are unchanged (§83's table). G's physics time,
 one thread, 600 frames, new against main in alternated pairs: 1.101, 1.042, 0.966, within this machine's noise. G's
 single-thread worst frame was 202 ms, inside the range main shows here. Pending the owner's M4.
+
+## 85. A free joint may sit a micrometre past its stop before the implicit step holds it (2026-12-16)
+
+**What was wrong.** On the stress fleet, 1,340 of the cranes' 4,800 implicit steps ran out of their four
+active-set passes. Joints resting on their lower stops flipped together, period two: held as the step starts, let go
+because the stop pulled, then held again because the free solve put them past the stop by the solve's own residual
+(median 2.6e-11, 90th percentile 9e-8, largest 1.5e-4 rad). The cap ended each such step with its active set unsettled.
+
+**The fix** (`kn-implicit`, `step/check.rs`, `STOP_SLOP`). The check that holds a free joint at its stop now lets it
+reach a micrometre or a microradian past before it does. An active-set method's tests take a tolerance for exactly this
+(Nocedal and Wright, *Numerical Optimization*, 2nd ed., 2006, §16.5). The amount is far below what a stop's position
+means and above the residual. A joint past it by more is held and brought back by the stop's row, so none creeps past.
+The same slop at the step's start (where the stops are first chosen) was tried and made it worse (11,660 solves against
+10,480); it is not landed.
+
+**Measured** (probe, fleet, one thread, 240 frames). Linear solves fell from 10,480 to 7,540, and no step reaches the
+cap: passes per step 1: 2,560, 2: 1,780, 3: 420, 4: 40. Time, one thread, 300 frames, physics new against old in
+alternated pairs: fleet 1.051, 0.959, 1.047, 0.907 (and 0.907, 0.881, 1.032, 0.877, 0.917, 0.911, 1.049 with the
+prototype); F 0.976, 0.937, 0.982, 1.009; A-monster 0.932, 1.128, 0.953, 0.981. The passes it removes were mostly cheap
+partial refactors, so the time saved is a few per cent at most and within this machine's noise. It is kept because each
+step's active set now settles. Pending the owner's M4.
+
+**An existing test changed scenario, not assertions.** `the_seed_16_crane_commits_its_fold_converged` (issue #99)
+needs a crane whose counterbalance valves snap (a "fold"). Seed 16's fold had already moved with each change to the
+crane's run (step 1762, 2257, 3365); with this change seed 16 no longer folds within 12,000 steps. Of seeds 1 to 48,
+37 fold within 5,000 steps, all with no failed and no unconverged solve. The test now takes seed 20, which folds
+earliest (step 1476) and most often, as `the_seed_20_crane_commits_its_fold_converged`; its two assertions are
+unchanged.
+
+**Results.** Every workspace test passes. At 300 frames, no faults, the same on 1 and 4 threads. Four crane scenes'
+results change: A e554bfe474aba453 (was 69b9ba664d3e6a49), A-monster 29d234b3a5cc980f (fa11d6be3d24c2ae), B-fleet
+6b3bf0db37baa7ba (8be3610cb427f1f7), F fae1122ef3f4f95d (b338661cb96d174b). B-pickups, C, D, E, G, H and I are
+unchanged (§84).
