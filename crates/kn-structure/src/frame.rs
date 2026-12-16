@@ -394,7 +394,9 @@ fn outer(a: DVec3, b: DVec3) -> DMat3 {
     DMat3::from_cols(a * b.x, a * b.y, a * b.z)
 }
 
+mod impact;
 mod solve;
+pub use impact::Impact;
 pub use solve::Scratch;
 #[cfg(test)]
 mod tests;

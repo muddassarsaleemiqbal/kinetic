@@ -35,9 +35,11 @@ mod rope;
 mod rows;
 mod solver;
 mod step;
+mod touches;
 
 pub use model::{BodyDesc, CouplingDesc, JointDesc, Kind, Model, RopeDesc, RopeNode, RopePlace, Settings, Spool};
 pub use solver::{ReactionIndex, ReactionLoad, Solver, Stats};
+pub use touches::Touch;
 
 #[cfg(test)]
 mod tests;

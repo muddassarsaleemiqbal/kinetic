@@ -11,6 +11,6 @@ mod influence;
 mod member;
 
 pub use check::{SIXTY_HERTZ, Schedule, Watch};
-pub use frame::{Beam, Frame, Load, Node, Relief, Scratch};
+pub use frame::{Beam, Frame, Impact, Load, Node, Relief, Scratch};
 pub use influence::{Check, Coefficients, Common, CutError, GUARD, Influence, InfluenceError, PointLoad, Verdict};
 pub use member::{JointLoad, Member, Section, Stress};

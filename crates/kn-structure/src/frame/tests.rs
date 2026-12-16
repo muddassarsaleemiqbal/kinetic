@@ -2,7 +2,7 @@ use kn_body::Material;
 use kn_math::DVec3;
 use kn_units::{KilogramMetersSquared, Kilograms, Meters};
 
-use super::{Beam, Frame, Load, Node, Scratch};
+use super::{Beam, Frame, Impact, Load, Node, Scratch};
 use crate::{Member, Section};
 
 const G: f64 = 9.806_65;
@@ -208,4 +208,58 @@ fn a_moment_spread_over_nodes_in_a_line_keeps_its_resultant() {
     let about: DVec3 = out.iter().map(|l| l.moment + (frame.node_at(l.node) - at).cross(l.force)).sum();
     assert!(total.length() < 1e-12, "a net force {total}");
     assert!((about - moment).length() < 1e-12 * moment.length(), "{about} against {moment}");
+}
+
+/// A simply supported row of welded cubes, `n` (odd) of them over a span `L`, struck at its middle: its local
+/// stiffness is `48 E I / L³` (Gere & Goodno, *Mechanics of Materials*, 8th ed., table H-2, case 4, exact at the nodes
+/// for beam elements), and its modal mass the Rayleigh sum `Σ m w(x)² / w(L/2)²` over the parts, with the deflection
+/// shape `w(x) = x (3 L² − 4 x²)` for `x ≤ L / 2` (the same case).
+#[test]
+fn a_simply_supported_beam_struck_at_its_middle_is_forty_eight_e_i_over_l_cubed() {
+    let n: usize = 21;
+    let nodes: Vec<Node> = (0..n).map(|i| part(DVec3::X * PITCH * real(i))).collect();
+    let beams: Vec<Beam> = (1..n).map(|i| weld(i - 1, i)).collect();
+    let frame = Frame::new(nodes, &beams).unwrap();
+    let l = PITCH * real(n - 1);
+    let supports = [(DVec3::ZERO, DVec3::Y), (DVec3::X * l, DVec3::Y)];
+    let mut scratch = Scratch::default();
+    let impact = frame.impact(DVec3::X * l / 2.0, DVec3::NEG_Y, &supports, &mut scratch).unwrap();
+    let ei = 210e9 * 0.06_f64.powi(4) / 12.0;
+    let k = 48.0 * ei / (l * l * l);
+    assert!((impact.stiffness - k).abs() < 1e-9 * k, "{impact:?} against {k}");
+    let shape = |x: f64| {
+        let x = x.min(l - x);
+        x * (3.0 * l * l - 4.0 * x * x)
+    };
+    let middle = shape(l / 2.0);
+    let mass: f64 = (0..n).map(|i| MASS * (shape(PITCH * real(i)) / middle).powi(2)).sum();
+    assert!((impact.mass - mass).abs() < 1e-9 * mass, "{impact:?} against {mass}");
+    // Near the continuous beam's 17/35 of its mass.
+    assert!((impact.mass / (MASS * real(n)) - 17.0 / 35.0).abs() < 0.05, "{impact:?}");
+    // Each support takes half the blow.
+    for r in &impact.reactions {
+        assert!((r - 0.5).abs() < 1e-9, "{impact:?}");
+    }
+}
+
+/// The same beam struck along its length, held only across it: nothing holds the blow, so there is no stiffness to
+/// give.
+#[test]
+fn a_blow_the_supports_cannot_hold_has_no_stiffness() {
+    let n: usize = 5;
+    let nodes: Vec<Node> = (0..n).map(|i| part(DVec3::X * PITCH * real(i))).collect();
+    let beams: Vec<Beam> = (1..n).map(|i| weld(i - 1, i)).collect();
+    let frame = Frame::new(nodes, &beams).unwrap();
+    let supports = [(DVec3::ZERO, DVec3::Y), (DVec3::X * 0.4, DVec3::Y)];
+    let mut scratch = Scratch::default();
+    assert_eq!(frame.impact(DVec3::X * 0.2, DVec3::X, &supports, &mut scratch), None);
+}
+
+/// The energy-equivalent load of a mass `m` closing at `v` on a spring `k` with no mass of its own is `v √(k m)`:
+/// all its kinetic energy `m v² / 2` stored as `F² / (2 k)` (Gere & Goodno, §2.8, eq. 2-55 with no drop height).
+#[test]
+fn an_impact_on_a_massless_spring_stores_all_its_energy() {
+    let (k, m, v) = (3.0e6, 400.0, 6.0);
+    let force = Impact { stiffness: k, ..Impact::default() }.load(m, v);
+    assert!((force * force / (2.0 * k) - m * v * v / 2.0).abs() < 1e-9 * m * v * v, "{force}");
 }

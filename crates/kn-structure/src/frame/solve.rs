@@ -13,7 +13,7 @@ const WIDTH: usize = 8;
 /// nothing once warm.
 #[derive(Clone, Debug, Default)]
 pub struct Scratch {
-    one: (Vec<[f64; 1]>, Vec<[f64; 1]>),
+    pub(super) one: (Vec<[f64; 1]>, Vec<[f64; 1]>),
     wide: (Vec<[f64; WIDTH]>, Vec<[f64; WIDTH]>),
 }
 
@@ -75,7 +75,7 @@ impl Frame {
 
     /// Side `j` of `rhs`: `loads` and the inertial loads of the rigid motion they give while the frame turns at
     /// `omega` under `g`; and that motion.
-    fn load<const K: usize>(
+    pub(super) fn load<const K: usize>(
         &self,
         loads: &[Load],
         (omega, g): (DVec3, DVec3),

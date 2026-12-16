@@ -26,7 +26,7 @@ enum Driver {
     Crane { machine: Machine, watch: (usize, usize) },
     Hydraulics(Rig240),
     Pickup(PickupOne),
-    Train(Train),
+    Train(Box<Train>),
 }
 
 /// One articulated mechanism stepped by `kn-implicit` with its coupled hydraulic network using P2 linear + secant
@@ -102,7 +102,7 @@ impl ImplicitIsland {
         let train = Train::add(&mut stage, k, origin)?;
         let counts = train.counts();
         let coupled = Coupled::new(kn_net::Network::default());
-        let mut imp = Self::from_world(&stage.world, coupled, Driver::Train(train), counts, shares);
+        let mut imp = Self::from_world(&stage.world, coupled, Driver::Train(Box::new(train)), counts, shares);
         imp.solver.set_track_reactions(true);
         Some(imp)
     }

@@ -7211,3 +7211,45 @@ reinventing the spring", GDC 2011: a spring of `k` and `c` is a soft constraint 
 motion for #71 (`an_undamped_joint_spring_keeps_its_energy`), so the free motion keeps the spring's force and its
 armature; the rows add only the spring's response to their own impulses and displacements. It touches every sprung
 joint, so it comes with the scenes' hashes and the spring tests measured, and it is next on #43.
+
+## 105. An impact is read as its energy-equivalent load, the same at any step (#59, plan step 1g.0, part 1) (2026-12-16)
+
+**What changed.** A weld check read each contact's force as its impulse over the step, `λ/h`. For a stiff impact the
+impulse is fixed by the momentum, so the reading grew as `1/h` and the cadence (§20, §28) found it late at the core's
+default step (`damage-wear-structure.md` §7.2; `prevalidate-damage-wear.md` §3.1). Now, on a step where a contact closes
+at more than 0.1 m/s, its pair's push is the energy-equivalent static load `F = m v √(k_s / (m + m_s))` (Gere & Goodno,
+*Mechanics of Materials*, 8th ed., §2.8, with the shared-momentum correction), and its body's other supports take its
+static reactions in place of their own impulses, which carry the same spike.
+- `kn-structure`: `Frame::impact(at, dir, supports)` gives the frame's local stiffness `k_s` and Rayleigh modal mass
+  `m_s` at the point (Clough & Penzien §8.2), held at the supports, and each support's reaction. Unit loads go through
+  `Frame::spread` and the held factor with inertia relief; the reactions and the supports' common rigid motion come from
+  balance and compatibility, a small dense solve with complete pivoting, the balance rows scaled as blocks so a normal
+  tilted a thousandth from its supports' is not given a row's weight. Up to 5 % of the load may be left unbalanced
+  (friction holds a tilt that small); more, and `None`: the supports cannot hold the blow.
+- `kn-physics` (`World::touches`) and `kn-implicit` (`Solver::indexed_touches`): each contact point on a body with its
+  normal, the body it touches and that body's mass at the point (its own link's, `1/(1/m + (r×n)ᵀI⁻¹(r×n))`).
+  `kn-implicit` also gives the closing speed from its bodies' velocities as the tick began; with `kn-physics` the
+  caller reads the velocities before the step.
+- `kn-stress` (`scenes/vehicle/impact.rs`): the rule, in both of scene I's weld checks and the impact test. The struck
+  pair is the closing pair pushing hardest; `m` is the other body's mass; `v` its fastest point's closing speed. Joints
+  hold along each axis, contacts along their normals; a contact whose reaction would pull is let go and the rest solved
+  again. The body's weight and steady loads are left out on that step, small beside an impact's.
+
+**Where the impulse still stands.** A body struck by a fixed body (a train hitting a wall: there the moving mass is the
+body's own, with no supports), or struck free of supports that could hold the blow. Those need the struck body's own
+mass as the impactor and its free-free stiffness under inertia relief; for part 2 or its own issue.
+
+**The test.** `a_sharp_impact_is_checked_on_the_step_it_comes_at_the_default_step`, ignored since round 12 for #59,
+runs and passes: the impact's step jumps, so the cadence checks it. The step after an impact, the body still closing
+on the impactor while the solver stops it (1.75 m/s of the ball's 6.2), reads a smaller impact of its own; the test
+accepts a step no worse than its last check found (3.0 against 10.65 of ultimate). New:
+`an_impact_reads_the_same_load_at_any_step` (STR-13's step and substep independence on this beam): 10.65, 10.72, 10.68
+and 10.71 of ultimate at 240 Hz with one and four substeps, 480 Hz and 960 Hz (0.7 % apart; on the impulse, the
+research's case went 5.6, 11.2 and 22.4). `kn-structure`'s frame tests: a simply supported beam struck at its middle
+gives `48 EI/L³` and the Rayleigh sum over its parts to 1e-9 (Gere & Goodno table H-2), each support half the blow; a
+blow along a line nothing holds gives `None`; the load on a massless spring stores all the impactor's energy.
+
+**What it changes.** Weld checks only: no scene's trajectory (they break nothing yet).
+
+**Still open for 1g.0.** STR-13 proper (SHS 100×5 fixed–fixed, 2 m, against the 4.45 two-mass reference) wants an SHS
+section; the modal response (part 2, STR-16); spawn at rest (part 3).

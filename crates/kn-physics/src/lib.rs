@@ -38,7 +38,7 @@ pub use limits::BodyError;
 pub use world::{
     AbsorbError, Absorbed, BodyDesc, BodyExport, BodyId, BodyKind, BodyLoad, Cargo, CargoCounts, CouplingDesc,
     CouplingId, Export, Extent, JointError, JointExport, JointId, LoadIndex, RopeDesc, RopeExport, RopeId,
-    TeleportError, World, set_thread_start, wide,
+    TeleportError, Touch, World, set_thread_start, wide,
 };
 
 #[cfg(test)]

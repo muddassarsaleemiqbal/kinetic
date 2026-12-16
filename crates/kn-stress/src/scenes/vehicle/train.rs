@@ -17,7 +17,8 @@ use kn_structure::{Common, PointLoad, SIXTY_HERTZ, Verdict, Watch};
 use kn_units::Newtons;
 use rayon::prelude::*;
 
-use super::groups::{Frames, Group, PartSpec, Ports, Weld, frame_parts, local_loads, mass_of, node_loads, split};
+use super::groups::{Frames, Group, PartSpec, Ports, Weld, frame_parts, mass_of, node_loads, split};
+use super::impact::{Before, before, check_loads, implicit_touches, world_touches};
 use crate::rig::{Rig, along, cuboid, cylinder};
 use crate::{Part, Stage};
 
@@ -100,6 +101,8 @@ pub(crate) struct Train {
     events: [bool; 2],
     /// The first wagon's chassis part deleted by the edit, and the eleventh wagon's chassis's first part.
     marks: (usize, usize),
+    /// Every body's velocity as the step about to run begins, for its impacts' closing speeds (`impact`).
+    before: Before,
 }
 
 /// `n` as a float.
@@ -219,6 +222,7 @@ impl Train {
             pieces: 0,
             events: [false; 2],
             marks: (5 * ROWS + 9, 10 * per_wagon),
+            before: Before::new(),
             checks: (0.0, 0),
             by: [0; 3],
         };
@@ -426,8 +430,8 @@ impl Train {
             .par_iter()
             .enumerate()
             .map_init(
-                || (Vec::new(), Vec::new()),
-                |(raw, read), (k, b)| {
+                || (Vec::new(), Vec::new(), Vec::new(), kn_structure::Scratch::default()),
+                |(raw, read, touched, scratch), (k, b)| {
                     let f = b.frame?;
                     if solver.is_asleep(b.implicit_id) {
                         return None;
@@ -438,16 +442,16 @@ impl Train {
                     solver.indexed_loads(&index, b.implicit_id, raw);
                     read.clear();
                     read.extend(raw.iter().map(|l| BodyLoad { at: l.at, force: l.force, moment: l.moment }));
-                    if is_lead(k, leads) {
-                        read.push(BodyLoad { at: pose.position, force: pull, moment: DVec3::ZERO });
-                    }
-                    let peak = Newtons::new(read.iter().map(|l| l.force.length()).fold(0.0, kn_math::det::max));
+                    let touches = implicit_touches(solver, &index, b.implicit_id, touched);
+                    let pulled =
+                        is_lead(k, leads).then_some(BodyLoad { at: pose.position, force: pull, moment: DVec3::ZERO });
+                    let (frame, table) = frames.frame(f)?;
+                    let loads = check_loads(frame, pose, (read, &touches), pulled, scratch);
+                    let peak = Newtons::new(loads.iter().map(|l| l.force.length()).fold(0.0, kn_math::det::max));
                     if !SIXTY_HERTZ.due(&b.watch, step, peak) {
                         return None;
                     }
                     let turn = pose.rotation.inverse();
-                    let (_, table) = frames.frame(f)?;
-                    let loads = local_loads(pose, read);
                     let Some(table) = table else {
                         return Some((k, peak, Due::Direct(1, (f, loads, turn * w, turn * g))));
                     };
@@ -555,7 +559,7 @@ impl Train {
         let started = Instant::now();
         let world = &stage.world;
         let g = world.settings().gravity;
-        let (frames, leads) = (&self.frames, self.leads);
+        let (frames, leads, before) = (&self.frames, self.leads, &self.before);
         let side = kn_units::Meters::new(WELD_SIDE);
         let section = kn_physics::Section::Rectangle { y: side, z: side };
         // Each body's joints and contact pairs found once, not by a pass over the world's for each body.
@@ -566,31 +570,36 @@ impl Train {
             .bodies
             .par_iter()
             .enumerate()
-            .map_init(Vec::new, |read, (k, b)| {
-                let (Some(f), Some(pose), Some((_, w))) = (b.frame, world.pose(b.id), world.velocity(b.id)) else {
-                    return None;
-                };
-                if world.is_asleep(b.id) {
-                    return None;
-                }
-                world.indexed_loads(&index, b.id, read);
-                if is_lead(k, leads) {
-                    read.push(BodyLoad { at: pose.position, force: pull, moment: DVec3::ZERO });
-                }
-                let peak = Newtons::new(read.iter().map(|l| l.force.length()).fold(0.0, kn_math::det::max));
-                if !SIXTY_HERTZ.due(&b.watch, step, peak) {
-                    return None;
-                }
-                let turn = pose.rotation.inverse();
-                let (_, table) = frames.frame(f)?;
-                let loads = local_loads(pose, read);
-                let Some(table) = table else { return Some((k, peak, Due::Direct(1, (f, loads, turn * w, turn * g)))) };
-                let loads = table.at_ports(&loads);
-                match table.coefficients(&loads, turn * w) {
-                    Some(c) => Some((k, peak, Due::Table(f, c, (f, loads, turn * w, turn * g)))),
-                    None => Some((k, peak, Due::Direct(1, (f, loads, turn * w, turn * g)))),
-                }
-            })
+            .map_init(
+                || (Vec::new(), Vec::new(), kn_structure::Scratch::default()),
+                |(read, touched, scratch), (k, b)| {
+                    let (Some(f), Some(pose), Some((_, w))) = (b.frame, world.pose(b.id), world.velocity(b.id)) else {
+                        return None;
+                    };
+                    if world.is_asleep(b.id) {
+                        return None;
+                    }
+                    world.indexed_loads(&index, b.id, read);
+                    let touches = world_touches(world, before, b.id, touched);
+                    let pulled =
+                        is_lead(k, leads).then_some(BodyLoad { at: pose.position, force: pull, moment: DVec3::ZERO });
+                    let (frame, table) = frames.frame(f)?;
+                    let loads = check_loads(frame, pose, (read, &touches), pulled, scratch);
+                    let peak = Newtons::new(loads.iter().map(|l| l.force.length()).fold(0.0, kn_math::det::max));
+                    if !SIXTY_HERTZ.due(&b.watch, step, peak) {
+                        return None;
+                    }
+                    let turn = pose.rotation.inverse();
+                    let Some(table) = table else {
+                        return Some((k, peak, Due::Direct(1, (f, loads, turn * w, turn * g))));
+                    };
+                    let loads = table.at_ports(&loads);
+                    match table.coefficients(&loads, turn * w) {
+                        Some(c) => Some((k, peak, Due::Table(f, c, (f, loads, turn * w, turn * g)))),
+                        None => Some((k, peak, Due::Direct(1, (f, loads, turn * w, turn * g)))),
+                    }
+                },
+            )
             .flatten()
             .collect();
         self.finish_weld_loads(due, section, step, started)
@@ -733,6 +742,7 @@ impl Part for Train {
                 stage.world.apply_force(lead, pull, p.position);
             }
         }
+        self.before = before(&stage.world, stage.world.bodies());
         false
     }
 

@@ -32,6 +32,7 @@ mod sleep;
 mod state;
 mod step;
 mod topology;
+mod touches;
 mod welded;
 
 pub use absorb::{AbsorbError, Absorbed, Extent};
@@ -45,3 +46,4 @@ pub use pool::{set_thread_start, wide};
 pub use ropes::RopeDesc;
 pub use state::{BodyId, CouplingId, JointError, JointId, RopeId, World};
 pub use topology::TeleportError;
+pub use touches::Touch;

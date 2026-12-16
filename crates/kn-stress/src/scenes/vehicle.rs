@@ -7,6 +7,7 @@
 //! parts taking the rest's mass.
 
 mod groups;
+mod impact;
 pub(crate) mod train;
 
 #[cfg(test)]

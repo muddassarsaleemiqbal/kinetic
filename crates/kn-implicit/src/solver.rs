@@ -26,9 +26,9 @@ pub struct ReactionLoad {
 /// Pre-built per-body adjacency index of joints, ground contacts, and pair contacts for O(degree) reaction queries.
 #[derive(Clone, Debug, Default)]
 pub struct ReactionIndex {
-    joints: Vec<Vec<usize>>,
-    ground: Vec<Vec<usize>>,
-    pairs: Vec<Vec<usize>>,
+    pub(crate) joints: Vec<Vec<usize>>,
+    pub(crate) ground: Vec<Vec<usize>>,
+    pub(crate) pairs: Vec<Vec<usize>>,
 }
 
 /// What a row group is.
