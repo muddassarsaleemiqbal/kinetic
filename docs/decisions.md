@@ -6052,3 +6052,27 @@ On this machine the background-load harness gives work peaks of 344–516 ms for
 four cores with the scene, so its pairs say nothing either way; its quiet half gave a worst frame of 77–91 ms for
 both. G's worst frame on the M4 (36.1 ms against 33, its four steps split two to four ways, §64) is what this change
 is for; whether it is now under 33 ms needs the M4.
+
+## 67. The crane step taken apart pass by pass: no single lever holds the eighth (2026-12-16)
+
+**Decision.** No change to the crane's step for now; Phase 2 (the open issues) goes ahead of the fleet's and the
+pickups' last eighth, as the overnight brief allows once the levers are exhausted and recorded.
+
+**Measured (cloud machine, one thread, `probe b-fleet 1 1200` with the `profile` feature and temporary phase marks
+that were not kept).** A step of the 20 cranes is 16.2 ms (the bodies' solve 12.1, the networks 3.7): about 0.81 ms a
+crane. Per crane step the KKT is 0.48 ms, and nearly all of it is the first pass: its assembly 0.18–0.20 ms, its full
+factorisation 0.20–0.21 ms, its solve 0.043. The second pass (in about 64 % of the steps) is cheap, because it refills
+only the row groups the check changed and refactors only their columns' paths: assembly 0.014,
+refactor 0.0065, solve 0.033; the check 0.007. Inside the first assembly the bodies' blocks take 0.016, the geometric
+stiffening 0.016, the contacts' folding 0.003, and the row groups' fill about 0.108 for about 300 groups (marks
+included). The networks' Newton solve is 0.116 ms and the ports' linearisation 0.033 a crane step.
+
+**Why no lever was taken.** An eighth of the crane step is about 0.10 ms. The factorisation already runs its 6×6 kernels
+as const-generic fixed-size loops, scales each column straight into `L` and copies the matrix once (about 17 KB, a
+microsecond or two); §60–§62's interleaved solves, inlined copies, explicit inverses and scheduling were measured
+and not kept. The row groups' fill is quaternion rotations, cross products and one velocity dot per row, with nothing
+computed twice that could be kept; making it cheaper still would save a few hundredths of a millisecond. What is left
+is the structure: a supernodal factor that takes a crane's chain of 6×6 blocks as a few dense panels (Ng and Peyton,
+"Block sparse Cholesky algorithms on advanced uniprocessor computers", SIAM J. Sci. Comput. 14(5), 1993) and an
+assembly that keeps each joint's rows between steps and updates them for the bodies' motion. Each is a project of its
+own that changes the order of the sums, and so every hash; §63 came to the same place for the pickups' rigs.
