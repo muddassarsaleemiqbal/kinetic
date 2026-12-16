@@ -6869,3 +6869,31 @@ about a tenth above the plateau. At the plateau: pairs' solve 27.3 ms (sweeps 16
 before landing), contacts 2.6. The plateau's extra over a quiet frame is almost all the loose crates. The plan for
 closing the gap, with each idea's expected saving and risk, is kept with the project's files
 (`kinetic-pickups/worst-frame-plan.md`) for the optimisation phase.
+
+## 95. Each crane's step is its own task: a free thread takes the step that has waited longest; the fleet's speed work paused (2026-12-16)
+
+**What changed** (`kn-stress`, `implicit/scene.rs`). The fleet scene ran its islands (one crane each) as one task per
+island for the whole frame: a thread took a crane and did all its steps. Now each step is its own task: an island's
+step, when it ends, queues that island's next step at the back of a first-in-first-out queue (`rayon::scope_fifo`), so
+a free thread always takes the step that has waited longest. An island's steps still run one after another, in order,
+on its own state, so every result is bit for bit as before.
+
+**Why.** At frame 300 the cranes' steps cost almost the same (mean 2.99 ms a frame on one thread, each island
+2.90–3.12), but the frame ends when the slowest thread does. With whole cranes as tasks, a thread that is slowed
+(by the stand-in load, or on the M4 an efficiency core) holds its crane's every step. List scheduling bounds the
+finish by the total work over the threads plus the longest single task (Graham, "Bounds on multiprocessing timing
+anomalies", SIAM J. Appl. Math. 17(2), 1969), so smaller tasks bring the finish nearer the ideal; a FIFO pool of
+short tasks is the work-sharing form of that (Blumofe & Leiserson, "Scheduling multithreaded computations by work
+stealing", J. ACM 46(5), 1999). A model of the M4's pool (3 fast threads, 5 at 0.35–0.5 of their speed) gave
+4.66 / 3.91 ms with steps as tasks against 6.03 / 4.40 with cranes as tasks (ideal 4.21 / 3.64).
+
+**Measured** (stress-load, under the stand-in load, alternated pairs on a shared 4-core cloud machine): B-fleet 0.904,
+0.892, 0.875 of the old frame (work peak 0.82–0.87), idle unchanged; B-pickups 0.898, 0.977; F 0.963, 1.066 (noise).
+The 300-frame hashes of A, B-fleet, B-pickups, F and I-vehicle are unchanged and the same on 1 and 4 threads. The
+kn-stress tests and lints pass. Pending the owner's M4, where the gain should be larger.
+
+**Tried and dropped.** Giving a crane's KKT factorisation a share of other threads (factor shares 2 against 1): slower
+(1.08, 1.12, 1.05); no shares against 1: noise (1.06, 0.97, 0.97). A barrier between rounds of steps: no gain in the
+model. Inside one crane's step no single part is large (KKT assembly 16 ms, factor 17, solve 7, networks' Newton
+10–14 over 80 steps on one thread), so the fleet's remaining gap is left for the optimisation phase, after the bugs
+and the rest of Phase 1 (owner, 2026-12-16).

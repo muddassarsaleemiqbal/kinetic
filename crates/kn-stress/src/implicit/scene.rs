@@ -4,8 +4,6 @@
 
 use std::time::Instant;
 
-use rayon::prelude::*;
-
 use kn_couple::Line;
 use kn_implicit::{Settings, Solver};
 use kn_math::DVec3;
@@ -360,31 +358,26 @@ impl ImplicitScene {
         }
     }
 
+    /// Every island's `steps` steps side by side, each step a task of its own: an island's next step is queued when
+    /// its last ends, first in first out, and whichever thread is free takes the step that has waited longest. Whole
+    /// islands as tasks left a frame's last islands on whatever threads took them, slow or fast, while the others
+    /// idled: list scheduling's anomaly (Graham, "Bounds on multiprocessing timing anomalies", SIAM J. Appl. Math.
+    /// 17(2), 1969), the frame's length set by its last island's run however short the queue behind it. In finer
+    /// pieces the last ones are shorter and move to the threads that free up first (Blumofe and Leiserson,
+    /// "Scheduling multithreaded computations by work stealing", J. ACM 46(5), 1999). Each island's steps run in their
+    /// order and touch only that island, so the results are the same bit for bit whichever thread runs them.
     fn run_parallel(&mut self, steps: u32) -> (f64, Split) {
         let start = Instant::now();
-        let sum = self
-            .islands
-            .par_iter_mut()
-            .map(|isl| {
-                let mut acc = Split::default();
-                for _ in 0..steps {
-                    let s = isl.step();
-                    acc.physics += s.physics;
-                    acc.networks += s.networks;
-                    acc.coupling += s.coupling;
-                    acc.control += s.control;
-                    acc.event |= s.event;
-                }
-                acc
-            })
-            .reduce(Split::default, |mut a, b| {
-                a.physics += b.physics;
-                a.networks += b.networks;
-                a.coupling += b.coupling;
-                a.control += b.control;
-                a.event |= b.event;
-                a
-            });
+        let mut accs = vec![Split::default(); self.islands.len()];
+        rayon::scope_fifo(|scope| {
+            for (isl, acc) in self.islands.iter_mut().zip(accs.iter_mut()) {
+                queue_step(scope, isl, acc, steps);
+            }
+        });
+        let sum = accs.iter().fold(Split::default(), |mut a, b| {
+            a.add(b);
+            a
+        });
         let wall = start.elapsed().as_secs_f64() * 1e3;
         let total = sum.total();
         let split = if total > 0.0 {
@@ -401,6 +394,17 @@ impl ImplicitScene {
         };
         (wall, split)
     }
+}
+
+/// Queues island `isl`'s next step of `left`, which queues the one after it when it ends.
+fn queue_step<'s>(scope: &rayon::ScopeFifo<'s>, isl: &'s mut FleetIsland, acc: &'s mut Split, left: u32) {
+    if left == 0 {
+        return;
+    }
+    scope.spawn_fifo(move |scope| {
+        acc.add(&isl.step());
+        queue_step(scope, isl, acc, left - 1);
+    });
 }
 
 impl Scene for ImplicitScene {
