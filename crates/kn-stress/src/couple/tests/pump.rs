@@ -82,11 +82,11 @@ fn pumped() -> Pumped {
 /// spring of `D² β / V` ≈ 13 N·m/rad at the shaft: `h² k / J` ≈ 5 at 1/240 s. Each port's drive line is the
 /// network's linearisation with the other port held at its rate (`kn-net-core`, `network/ports.rs`), so the two
 /// joints are coupled only from one step to the next, a block-Jacobi split of the step's implicit solve, which
-/// diverges where both ports are stiff against their joints (`docs/decisions.md`, §1XX). Measured at `55171dd`: 28 J
+/// diverges where both ports are stiff against their joints (`docs/decisions.md`, §103). Measured at `55171dd`: 28 J
 /// at the opening; eleven steps later the rotor turned backwards at 4,800 rad/s (530 J). The same rig with a rotor four
 /// times as dense holds.
 #[test]
-#[ignore = "issue #46: needs the ports' coupling solved implicitly in the multibody step (decisions §1XX)"]
+#[ignore = "issue #46: needs the ports' coupling solved implicitly in the multibody step (decisions §103)"]
 fn an_unpowered_light_rotor_pumping_a_light_load_gains_no_energy() {
     let Pumped { mut stage, supply, rotor: (rotor, spin), load: (load, mass) } = pumped();
     let g = stage.world.settings().g().value();
