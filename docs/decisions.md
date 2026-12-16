@@ -6468,3 +6468,34 @@ baseline, not the change. Pending the owner's M4.
 were found, so a sliding flat pair's normal impulse is a small couple of that slide × λn. Moving either point would
 move a push off where its body touches (the sliding box above). The anchors are found afresh each step, so the slide
 is one step's at most.
+
+## 82. The fuzzer's chains: the speed failures predate §81, and one of them traced to a contact against a hinge's stop (2026-12-16)
+
+**Question.** After §81, 49 of the fuzzer's 75 failing chains were a point passing 200 m/s (#43). Did §81 add them,
+and what is their cause?
+
+**Measured.** The fuzzer before and after §81, eight minutes each from seed 400000, compared on the seeds both
+reached (400000 to 401712): 71 chains failed before, 66 after; 37 against 36 by speed, 13 against 10 by energy,
+13 against 14 by faults. Fifteen seeds failed only before and ten only after. So §81 did not add the speed group; it
+moved which seeds fall into it.
+
+**One traced.** Seed 200168 fails after §81 and held before. Cut to four links and the ground (a 6.4 g plate, a 6.9 g
+cylinder on a hinge with stops at 0 and 0.516 rad, a 6.5 µg sphere welded to the cylinder, a 28 g box on a free
+hinge), it reaches 562 m/s at step 134. Ignoring the plate–sphere contact alone holds, as does removing the hinge's
+stops; ignoring any other pair does not. The sphere starts 0.87 mm into the plate. Its normal row's response is
+small but real, 1.2e-1 per kg against the sides' 8e2 as free bodies (an effective mass of about 8 kg on 6 g links):
+not rounding, so `BLOCKED` is not the lever. Off its stops the hinge carries a steady 304 N from that contact; once it
+reaches its upper stop at step 129 the only motion that would clear the overlap is through the stop, and the
+contact's soft push and the stop's exact block grow against each other (3.5 kN at step 130, 58 kN at 133) until the
+step after. More substeps do not fix it: two fail at step 130, four hold, eight fault at 150.
+
+**Not taken.** Leaving out contacts between a link and the parent of the link it is welded to (MuJoCo's
+`filterparent` over weld groups) would remove this pair, but in a builder it would let a hinged ramp fall through a
+plate welded to its own hinge's base. A softness floor from the free-body responses (MuJoCo's `diagApprox`
+regulariser) would make every tree contact softer, since a link's response in its tree is below its own. Neither is
+taken.
+
+**Next.** The infeasible pair (a contact whose overlap only a stop's violation would clear) needs a bounded answer:
+the soft contact's push against an exact block should reach the soft constraint's own fixed point,
+`mass_scale / impulse_scale × m b`, and not grow past it. The test is the four-link cut above, kept as a reproduction
+in the fuzzer's seed list. #43 stays open.
