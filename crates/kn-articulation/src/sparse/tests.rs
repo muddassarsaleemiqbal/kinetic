@@ -26,6 +26,7 @@ pub(crate) fn branched() -> Tree {
         pose: Pose::new(DVec3::new(0.0, 2.0, 0.0), DQuat::from_rotation_y(0.3)),
         mass: 1.0 + f(body),
         inertia: DVec3::new(0.1, 0.2, 0.3) * (1.0 + f(body)),
+        added: kn_body::Si::ZERO,
         force: DVec3::ZERO,
         torque: DVec3::ZERO,
         v: Sv::ZERO,

@@ -10,6 +10,7 @@
 
 mod absorb;
 mod active;
+mod added;
 mod anchors;
 mod api;
 mod breaks;
@@ -38,6 +39,7 @@ mod touches;
 mod welded;
 
 pub use absorb::{AbsorbError, Absorbed, Extent};
+pub use added::AddedInertia;
 pub use api::{BodyDesc, BodyKind, CouplingDesc};
 #[cfg(test)]
 pub(crate) use breaks::BREAKS_A_STEP;

@@ -6,7 +6,7 @@
 use kn_math::{DMat3, DVec3};
 
 use super::kinematics::{parent_frame, parent_pose};
-use super::{JointPos, Parent, Tree, world_inertia};
+use super::{JointPos, Parent, Tree};
 use crate::joint::{JointDesc, JointKind};
 use kn_body::Pose;
 use kn_body::{Si, Sv};
@@ -305,7 +305,7 @@ fn velocity(
         _ => v.cross_motion(joint_v),
     };
     let at = link.pose.position;
-    let inertia = Si::rigid(link.mass, DVec3::ZERO, world_inertia(link.pose.rotation, link.inertia));
+    let inertia = link.central_inertia(link.pose.rotation);
     let mut f_ext = Sv::new(link.torque, g * link.mass + link.force);
     let mut held_tau = DVec3::ZERO;
     for k in held {

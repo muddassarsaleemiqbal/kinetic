@@ -155,6 +155,14 @@ impl Si {
         }
     }
 
+    /// This inertia, given in a frame turned by `r` from world axes, in world axes: `R I Rᵀ` in each block.
+    #[inline]
+    #[must_use]
+    pub fn rotated(&self, r: DMat3) -> Self {
+        let rt = r.transpose();
+        Self { aa: r * self.aa * rt, al: r * self.al * rt, ll: r * self.ll * rt }
+    }
+
     /// `I v`: the force (momentum) for a motion.
     #[inline]
     pub fn mul_motion(&self, v: Sv) -> Sv {

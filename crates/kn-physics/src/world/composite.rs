@@ -120,6 +120,7 @@ impl World {
                     pose,
                     mass: r.mass,
                     inertia: r.inertia,
+                    added: self.added.get(&r.body).copied().unwrap_or(kn_body::Si::ZERO),
                     force: r.force,
                     torque: r.torque,
                     v,
@@ -165,7 +166,7 @@ impl World {
             return;
         }
         self.explode(tree);
-        let payloads = &self.payloads;
+        let (payloads, added) = (&self.payloads, &self.added);
         let Some(t) = self.trees.get_mut(tree) else { return };
         // Each link's group, named by its top: the first link up its path joined by anything but a weld.
         let mut top: Vec<usize> = Vec::with_capacity(t.links.len());
@@ -237,6 +238,11 @@ impl World {
                 pose: group.frame,
                 mass: group.mass,
                 inertia: group.inertia,
+                // Each member's added inertia, from its body's axes and centre to the composite's.
+                added: group.members.iter().zip(&group.offsets).fold(kn_body::Si::ZERO, |sum, (&m, o)| {
+                    let own = links.get(m).and_then(|k| added.get(&k.body)).copied().unwrap_or(kn_body::Si::ZERO);
+                    sum + own.rotated(kn_math::DMat3::from_quat(o.rotation)).shift(o.position)
+                }),
                 // The riders hold their own applied forces (`Rider::torque`).
                 force: DVec3::ZERO,
                 torque: DVec3::ZERO,

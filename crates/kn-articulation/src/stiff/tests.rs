@@ -24,6 +24,7 @@ fn chain(masses: &[f64]) -> Tree {
                 mass: m,
                 // A thin rod: m L² / 12 across, nothing about its axis.
                 inertia: DVec3::new(0.0, 1.0, 1.0) * (m * 0.26 * 0.26 / 12.0),
+                added: kn_body::Si::ZERO,
                 force: DVec3::ZERO,
                 torque: DVec3::ZERO,
                 v: Sv::ZERO,

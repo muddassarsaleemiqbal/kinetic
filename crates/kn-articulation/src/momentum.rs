@@ -45,11 +45,10 @@
 //! momentum turns with the link through it: its value in the link's own axes is kept, and a correction makes no
 //! gyroscopic exchange.
 
-use kn_body::{Pose, Si, Sv};
+use kn_body::{Pose, Sv};
 use kn_math::{DVec3, det};
 
 use super::response::Source;
-use super::tree::world_inertia;
 use super::{Link, Parent, Tree};
 
 impl Tree {
@@ -63,8 +62,9 @@ impl Tree {
             .links
             .iter()
             .map(|l| {
-                let at_free = world_inertia(l.rk.rot_free, l.inertia);
-                let p = Si::rigid(l.mass, DVec3::ZERO, at_free).mul_motion(l.v);
+                let inertia = l.central_inertia(l.rk.rot_free);
+                let at_free = inertia.aa;
+                let p = inertia.mul_motion(l.v);
                 // The half of the step's gyroscopic term that holding `L` through the solve's turn leaves out
                 // (module documentation).
                 let gyro = (at_free * (l.v.ang - l.rk.w_free)).cross(l.rk.w_free) * h;
@@ -191,6 +191,6 @@ impl Link {
     #[must_use]
     pub fn momentum(&self) -> Sv {
         let v = self.v.point_velocity(self.pose.position - self.dyn_.at);
-        Sv::new(world_inertia(self.pose.rotation, self.inertia) * self.v.ang, v * self.mass)
+        self.central_inertia(self.pose.rotation).mul_motion(Sv::new(self.v.ang, v))
     }
 }

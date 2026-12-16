@@ -7743,3 +7743,32 @@ thread. At 600 steps the four have no faults, failed solves or unconverged steps
 the same failures on main (458 seeds) and here (470): the chain case's 22, which have no network, and coupled seed
 400159 (§110's, #46's). The fuzzer builds no hydraulic motor, so it cannot reach this change; the tests above and the
 crane scenes are its check.
+
+## 120. A body's added inertia joins its link's spatial inertia, never its mass (plan 1.06) (2026-12-16)
+
+**What.** `World::set_added_inertia(body, AddedInertia { mass, coupling, inertia })` sets the inertia of the fluid a
+body moves with it (`consistency.md` §2), a general symmetric positive semidefinite 6 × 6 in the body's axes about its
+centre of mass, in the marine literature's block order (`A₁₁`, `A₁₂`, `A₂₂`; Fossen, *Handbook of Marine Craft
+Hydrodynamics and Motion Control*, 2011, eq. 6.7). It is held on the link as `Link::added` (in the link's axes about
+its centre; a composite's is its members' turned and shifted into its frame, Featherstone 2008 eq. 2.66) and added to
+the link's spatial inertia wherever the link's inertia is read (`Link::central_inertia`): the articulated pass, the
+momenta kept through a step's move and the kinetic energy. So every force, row and contact meets the heavier
+response, and the pass's bias force `v ×* (I v)` carries the Munk moment and the added Coriolis terms (Fossen 2011,
+eq. 6.43). It never enters `Link::mass`, so gravity weighs only the body. A body with added inertia is not a lone or
+packable tree (the packed solver holds diagonal inertias) and is stepped by the general solver. A matrix that is not
+finite, symmetric or positive semidefinite (its linear block and its angular block's Schur complement; Boyd and
+Vandenberghe 2004, A.5.5) is refused and counted: a fluid's kinetic energy is never negative.
+
+**Checked** (`tests/added.rs`) against `Δv = M⁻¹ F h` from rest: 40 kg added along x slows a pushed 62.8 kg cube to
+`F h / (m + a)` and leaves y at `F h / m`; 20 kg added along y makes it fall at `m g / (m + a)`; surge coupled to yaw
+turns a cube pushed straight at `α = −c F / D`. Measured 2.4e-9 against the hand values on the general solver's free
+root (bound 1e-8), 1e-6 for the coupled case. Every other test and the stress suite pass unchanged; the scenes use no
+added inertia, and with none the arithmetic is the same as before, so their hashes do not move.
+
+**Found on the way.** `Si::default()` is not zero: glam's `DMat3::default()` is the identity. Any code that needs a
+zero spatial inertia uses `Si::ZERO` (a first draft's `unwrap_or_default` gave every composite a unit added inertia and
+failed 16 tests).
+
+**Correction to §117.** A body with a payload rides a single-link composite, which the packed solver still takes
+whole as a rigid composite (`Tree::is_packable`); what a change costs is the tree's re-merge and the packed state's
+rebuild, not a move to the general solver.

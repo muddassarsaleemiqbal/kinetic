@@ -100,6 +100,8 @@ pub struct World {
     pub(crate) unmerged: Vec<usize>,
     /// What each body carries, by body (`world/payload.rs`).
     pub(crate) payloads: std::collections::BTreeMap<usize, kn_articulation::Load>,
+    /// Each body's added inertia, in its own axes about its centre of mass (`world/added.rs`).
+    pub(crate) added: std::collections::BTreeMap<usize, kn_body::Si>,
     /// Whether any link may have riders (set when a composite is merged, never cleared): a world with none skips the
     /// composites' passes.
     pub(crate) has_riders: bool,

@@ -49,6 +49,9 @@ pub struct Link {
     pub mass: f64,
     /// Principal central inertia in the body's axes.
     pub inertia: DVec3,
+    /// Inertia that moves with it but is not its mass (a fluid's added mass and inertia), about its centre of mass in
+    /// its own axes; zero for none. Never in [`Link::mass`], so gravity does not weigh it (`consistency.md` §2).
+    pub added: Si,
     /// External force (world, through the centre of mass) and moment, applied for one step.
     pub force: DVec3,
     /// External moment (world), applied for one step.
@@ -295,6 +298,14 @@ pub struct RootStage {
 }
 
 impl Link {
+    /// Its spatial inertia about its centre of mass in world axes, its body turned to `rotation`: its own and its
+    /// added inertia (`Link::added`).
+    #[must_use]
+    pub fn central_inertia(&self, rotation: DQuat) -> Si {
+        let own = Si::rigid(self.mass, DVec3::ZERO, world_inertia(rotation, self.inertia));
+        if self.added == Si::ZERO { own } else { own + self.added.rotated(DMat3::from_quat(rotation)) }
+    }
+
     /// Whether it turns on a hinge whose axis runs through its centre of mass along one of its principal axes, its
     /// inertia the same about the other two, with nothing that reads its angle: no stops, no spring about a rest angle
     /// (a drive's effort and its damping by rate are allowed). A shaft, a rotor, a flywheel, a wheel. If nothing hangs
@@ -452,6 +463,7 @@ impl Tree {
             pose,
             mass,
             inertia,
+            added: kn_body::Si::ZERO,
             force: DVec3::ZERO,
             torque: DVec3::ZERO,
             // Its velocities from the start, about its centre (`dyn_.at`), as a teleport sets them: zero here, a
@@ -479,8 +491,12 @@ impl Tree {
         self.links
             .iter()
             .map(|l| {
-                let ic = world_inertia(l.pose.rotation, l.inertia);
-                let i = Si::rigid(l.mass, l.pose.position - l.dyn_.at, ic);
+                let d = l.pose.position - l.dyn_.at;
+                let i = if l.added == Si::ZERO {
+                    Si::rigid(l.mass, d, world_inertia(l.pose.rotation, l.inertia))
+                } else {
+                    l.central_inertia(l.pose.rotation).shift(d)
+                };
                 0.5 * l.v.dot(i.mul_motion(l.v))
             })
             .sum()
