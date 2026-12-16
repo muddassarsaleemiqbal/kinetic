@@ -6286,3 +6286,30 @@ loop overhead), and B-fleet's frame on one thread moved 0.999 and 1.04: noise. R
 which the joint rows' fill is about 60 µs), factors in 0.193 ms and solves in 0.050 ms; later passes (1.18 a step on
 average) assemble in 0.014, factor in 0.007 and solve in 0.042 ms. The first pass's assembly and factor are the next
 targets; §73's compact storage addresses both.
+
+## §76. #90 measured to its cause; the remaining issues weighed against the crane rebuild
+
+**#90 (a sliding pair's sideways force depends on its speed).** Measured on the test's glider (two welded 1 kg cubes,
+friction 0.2, 240 steps at 3 and at 12 m/s), printing each step's velocities and the top cube's pose:
+- *The general solver* (composites off) leaves the pair turning at its first step, when it lands: roll 0.039, yaw
+  0.020 and pitch −0.006 rad/s, with the two cubes' sideways speeds ±2 mm/s. One relaxing sweep of projected
+  Gauss-Seidel takes the four contact points in turn, and a statically indeterminate four-point contact left short of
+  its answer is not symmetric (Erleben 2007, as in §31's `SETTLED`). The yaw is real: after one second at 3 m/s the
+  pair has turned 5.7 mrad about the vertical and drifted 2.9 mm sideways (0.7 mm at 12 m/s). Coulomb friction then
+  acts along the slip, which the yaw tilts by `ω r / v`, so the sideways force falls as the speed rises, as measured
+  (8.1e-3 against 3.7e-3 N). That part is physics; the defect is the yaw it acts on. The reported angular velocity also
+  holds a steady pitch of −0.087 rad/s and a roll of −0.029 rad/s that the pose never shows (its tilt stays at
+  0.4 mrad): the relaxing sweep ends each step with a velocity that the next biased sweep cancels.
+- *The packed solver* starts the same way a thousand times smaller (yaw 4e-6 rad/s); the sideways force (4.8e-6 against
+  1.0e-6 N) is that yaw's `ω r / v` and does not move with `SETTLED` (1e-7 in place of 1e-4 gave 4.1e-6 N).
+
+So the fix is a symmetric, converged first contact in the general solver's relaxing pass (and a symmetric order in the
+packed one), not the friction rows. Neither is a small change: the general solver's sweep order is the rows' order, and
+a settling loop there costs every scene's contacts. The test stays ignored with the issue, and this finding is on it.
+
+**The rest of the open issues.** Weighed tonight: #91 (a variational integrator for the tree), #93 (a parted frame's
+factors by Woodbury, or nested dissection), #97 (a quiet rig first), #83 (an articulated bound for drives), #74 (no
+failing test yet), #67 (a material-derived contact stiffness), #66 (zoned Newton), #64 (rope design), #59 and #46/#43
+(fuzzer families), #73 and #78 (ports), #88 and #40/#35 (speed). Each is a design step of its own, not a defect a night's
+test-first fix closes. The three red scenes (fleet, pickups, F) all wait on the crane step's cost (§67, §73), so that
+rebuild comes next, ahead of them; the issues stay open with what was measured.
