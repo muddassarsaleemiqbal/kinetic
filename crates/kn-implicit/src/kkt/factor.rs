@@ -22,7 +22,8 @@ pub(crate) struct Factor {
     /// The blocks assembly is about to write since the last factorisation, each as it was: the only blocks that can
     /// have changed.
     touched: Vec<(usize, Block)>,
-    /// Every slot's block of the factor: `L`'s for a column slot, the diagonal's Cholesky for a diagonal slot.
+    /// Every slot's block of the factor: `Y = W L_kk⁻ᵀ` for a column slot (`W` its block before scaling, `L_kk` its
+    /// column's diagonal Cholesky factor), the diagonal's Cholesky for a diagonal slot (§74).
     vals: Vec<Block>,
     /// The factorisation's working matrix: the assembled one, less the updates as they come, so that after it every
     /// slot holds its block just before its column was scaled (`W` for a column slot, the block a diagonal's Cholesky
@@ -98,13 +99,12 @@ impl Factor {
                 }
             }
             scale(p, &self.sign, &mut whole, k);
-            let d = p.dims[p.order[k]];
+            let (d, s) = (p.dims[p.order[k]], self.sign[p.order[k]]);
             for &(target, a, b) in &p.upd[p.upd_start[k]..p.upd_start[k + 1]] {
                 let (ja, sa) = p.col[a];
                 let (jb, sb) = p.col[b];
-                if let Some((t, w)) = pair(whole.pre, target, sb) {
-                    update(t, &whole.vals[sa], (a, p.dims[ja]), w, (b, p.dims[jb]), d);
-                }
+                let col = (&whole.vals[sa], &whole.vals[sb]);
+                update(&mut whole.pre[target], col, (a, p.dims[ja]), (b, p.dims[jb]), (d, s));
             }
         }
     }
@@ -148,10 +148,9 @@ impl Factor {
                     let (target, ea, eb) = p.upd[u];
                     let (ja, sa) = p.col[ea];
                     let (jb, sb) = p.col[eb];
-                    let d = p.dims[p.order[p.owner[sa]]];
-                    if let Some((t, w)) = pair(whole.pre, target, sb) {
-                        update(t, &whole.vals[sa], (ea, p.dims[ja]), w, (eb, p.dims[jb]), d);
-                    }
+                    let g = p.order[p.owner[sa]];
+                    let col = (&whole.vals[sa], &whole.vals[sb]);
+                    update(&mut whole.pre[target], col, (ea, p.dims[ja]), (eb, p.dims[jb]), (p.dims[g], sign[g]));
                 }
                 Late::Apply(u, at) => {
                     let (target, ea, eb) = p.upd[u];
@@ -161,28 +160,35 @@ impl Factor {
         }
     }
 
-    /// Solves the factorised system in place: `x` holds the right side, by each group's unknowns.
+    /// Solves the factorised system in place: `x` holds the right side, by each group's unknowns. The factor is
+    /// `M S Mᵀ`, `M` block lower with the diagonals' Cholesky factors `L_kk` and the column blocks `s_k Y_jk`, `S` each
+    /// group's sign: so forward `y_k = L_kk⁻¹ (b_k − Σ M_kc y_c)`, then back `x_k = L_kk⁻ᵀ s_k (y_k − Σ Y_jkᵀ x_j)`
+    /// (George and Liu, 1981, §5.2; the signs as for a quasi-definite matrix, Vanderbei, "Symmetric quasidefinite
+    /// matrices", SIAM J. Optim. 5(1), 1995).
     pub(crate) fn solve(&self, p: &Pattern, x: &mut [f64]) {
         let mut tmp = [0.0; 6];
         for (k, &g) in p.order.iter().enumerate() {
-            let (o, d) = (p.offset[g], p.dims[g]);
-            tmp[..d].copy_from_slice(&x[o..o + d]);
+            let (o, d, s) = (p.offset[g], p.dims[g], self.sign[g]);
+            dense::forward(&self.vals[p.diag[g]], d, &mut x[o..o + d]);
+            for (t, &v) in tmp[..d].iter_mut().zip(&x[o..o + d]) {
+                *t = s * v;
+            }
             for &(j, slot) in &p.col[p.col_start[k]..p.col_start[k + 1]] {
                 let (oj, dj) = (p.offset[j], p.dims[j]);
                 dense::sub_ax(&mut x[oj..oj + dj], &self.vals[slot], dj, d, &tmp[..d]);
             }
         }
-        for (g, &d) in p.dims.iter().enumerate() {
-            let o = p.offset[g];
-            dense::solve(&self.vals[p.diag[g]], d, self.sign[g], &mut x[o..o + d]);
-        }
         for (k, &g) in p.order.iter().enumerate().rev() {
-            let (o, d) = (p.offset[g], p.dims[g]);
+            let (o, d, s) = (p.offset[g], p.dims[g], self.sign[g]);
             tmp[..d].copy_from_slice(&x[o..o + d]);
             for &(j, slot) in &p.col[p.col_start[k]..p.col_start[k + 1]] {
                 let (oj, dj) = (p.offset[j], p.dims[j]);
                 dense::sub_atx(&mut tmp[..d], &self.vals[slot], dj, d, &x[oj..oj + dj]);
             }
+            for t in &mut tmp[..d] {
+                *t *= s;
+            }
+            dense::backward(&self.vals[p.diag[g]], d, &mut tmp[..d]);
             x[o..o + d].copy_from_slice(&tmp[..d]);
         }
     }
@@ -233,7 +239,7 @@ impl Factor {
 
 /// Slot `slot`'s block before its column is scaled: the matrix's, less every update into it in order. Every block
 /// it reads belongs to a descendant's column, so lies in the part that owns `slot`.
-fn gather(p: &Pattern, a: &[Block], part: &mut Part<'_>, slot: usize) {
+fn gather(p: &Pattern, a: &[Block], sign: &[f64], part: &mut Part<'_>, slot: usize) {
     let b = part.base;
     let (Some(t), Some(src)) = (part.pre.get_mut(slot - b), a.get(slot)) else { return };
     *t = *src;
@@ -241,9 +247,9 @@ fn gather(p: &Pattern, a: &[Block], part: &mut Part<'_>, slot: usize) {
         let (_, ea, eb) = p.upd[u];
         let (ja, sa) = p.col[ea];
         let (jb, sb) = p.col[eb];
-        if let Some((t, w)) = pair(part.pre, slot - b, sb - b) {
-            update(t, &part.vals[sa - b], (ea, p.dims[ja]), w, (eb, p.dims[jb]), p.dims[p.order[c]]);
-        }
+        let g = p.order[c];
+        let col = (&part.vals[sa - b], &part.vals[sb - b]);
+        update(&mut part.pre[slot - b], col, (ea, p.dims[ja]), (eb, p.dims[jb]), (p.dims[g], sign[g]));
     }
 }
 
@@ -254,30 +260,39 @@ fn share_work(p: &Pattern, a: &[Block], sign: &[f64], share: &Share, part: &mut 
     let mut next = 0;
     for &k in &share.columns {
         scale(p, sign, part, k);
-        let d = p.dims[p.order[k]];
+        let (d, s) = (p.dims[p.order[k]], sign[p.order[k]]);
         for &(target, ea, eb) in &p.upd[p.upd_start[k]..p.upd_start[k + 1]] {
             let (ja, sa) = p.col[ea];
             let (jb, sb) = p.col[eb];
+            let col = (&part.vals[sa - b], &part.vals[sb - b]);
             if target >= share.end {
                 if let Some(o) = out.get_mut(next) {
-                    dense::abt(o, &part.vals[sa - b], p.dims[ja], &part.pre[sb - b], p.dims[jb], d);
+                    dense::abt(o, col.0, p.dims[ja], col.1, p.dims[jb], d, s);
                 }
                 next += 1;
-            } else if let Some((t, w)) = pair(part.pre, target - b, sb - b) {
-                update(t, &part.vals[sa - b], (ea, p.dims[ja]), w, (eb, p.dims[jb]), d);
+            } else {
+                update(&mut part.pre[target - b], col, (ea, p.dims[ja]), (eb, p.dims[jb]), (d, s));
             }
         }
     }
 }
 
-/// `t −= L_a W_bᵀ`, the update of column blocks `ea` and `eb` (rows `ra` and `rb`, column width `d`) into their
-/// target: on and below the diagonal alone where the two are one block, so the target is a diagonal block.
+/// `t −= s Y_a Y_bᵀ`, the update of column blocks `ea` and `eb` (rows `ra` and `rb`, column width `d`, the
+/// column's sign `s`) into their target: on and below the diagonal alone where the two are one block, so the target
+/// is a diagonal block. With `Y = W L_kk⁻ᵀ` and the pivot block `D = s L_kk L_kkᵀ`, `s Y_a Y_bᵀ = W_a D⁻¹ W_bᵀ`, the
+/// Schur complement's update (George and Liu, 1981, §5.2).
 #[inline]
-fn update(t: &mut Block, l: &Block, (ea, ra): (usize, usize), w: &Block, (eb, rb): (usize, usize), d: usize) {
+fn update(
+    t: &mut Block,
+    (ya, yb): (&Block, &Block),
+    (ea, ra): (usize, usize),
+    (eb, rb): (usize, usize),
+    (d, s): (usize, f64),
+) {
     if ea == eb {
-        dense::sub_abt_lower(t, l, w, ra, d);
+        dense::sub_abt_lower(t, ya, yb, ra, d, s);
     } else {
-        dense::sub_abt(t, l, ra, w, rb, d);
+        dense::sub_abt(t, ya, ra, yb, rb, d, s);
     }
 }
 
@@ -291,16 +306,16 @@ fn scale(p: &Pattern, sign: &[f64], part: &mut Part<'_>, k: usize) {
     part.lifted[at] = dense::cholesky(&part.pre[at], d, s, FLOOR, &mut part.vals[at]);
     for &(j, slot) in &p.col[p.col_start[k]..p.col_start[k + 1]] {
         if let Some((out, l)) = pair(part.vals, slot - b, at) {
-            dense::right_inverse(&part.pre[slot - b], p.dims[j], l, d, s, out);
+            dense::right_solve(&part.pre[slot - b], p.dims[j], l, d, out);
         }
     }
 }
 
 /// Makes column `k` again from its blocks before scaling, gathered.
 fn redo(p: &Pattern, a: &[Block], sign: &[f64], part: &mut Part<'_>, k: usize) {
-    gather(p, a, part, p.diag[p.order[k]]);
+    gather(p, a, sign, part, p.diag[p.order[k]]);
     for &(_, slot) in &p.col[p.col_start[k]..p.col_start[k + 1]] {
-        gather(p, a, part, slot);
+        gather(p, a, sign, part, slot);
     }
     scale(p, sign, part, k);
 }

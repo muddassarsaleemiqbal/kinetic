@@ -23,7 +23,7 @@ pub(crate) struct Pattern {
     pub col: Vec<(usize, usize)>,
     /// By position: where its updates start in `upd`.
     pub upd_start: Vec<usize>,
-    /// Updates: (target slot, entry `a`, entry `b`) with `a` eliminated no earlier than `b`: `T −= L_a W_bᵀ`.
+    /// Updates: (target slot, entry `a`, entry `b`) with `a` eliminated no earlier than `b`: `T −= s Y_a Y_bᵀ`.
     pub upd: Vec<(usize, usize, usize)>,
     /// Slots in all.
     pub slots: usize,

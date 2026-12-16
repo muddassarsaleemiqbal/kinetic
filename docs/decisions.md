@@ -6209,3 +6209,35 @@ stored at their real sizes (a supernodal factor; Ng and Peyton, SIAM J. Sci. Com
 "Efficient sparse matrix factorization on high performance workstations", Supercomputing '91), which would cut the
 three arrays to about a quarter and let `a` be assembled straight into the working panels. It changes the order of
 the sums and so every hash, and is planned as its own step with A/B ratios.
+
+## 74. The crane's factor in Cholesky form: one triangular solve a row instead of two (2026-12-16)
+
+**Where the factor's time goes (cloud machine, one thread, B-fleet, a temporary timer, not kept).** Of a crane's
+factorisation, the column scaling (each diagonal block's Cholesky and each column block's solve) took about two
+thirds and the block updates one third. Timed alone, a 6 × 6 block's solve through the old `right_inverse` (a forward
+and a back triangular solve for each row) took 108 ns, twice a 6 × 6 × 6 update's 49 ns for half its arithmetic: the
+solves are chains, each step waiting on the one before. §61's attempt to take the rows side by side lost to the
+unrolled form, so the lever is to do fewer solves, not to overlap them.
+
+**Change.** The factor keeps each column block as `Y = W L_kk⁻ᵀ` (one forward solve a row with the diagonal's Cholesky
+factor) instead of `W D_k⁻¹` (two), and each update is `T −= s_k Y_a Y_bᵀ`, which equals `W_a D_k⁻¹ W_bᵀ` with
+`D_k = s_k L_kk L_kkᵀ`: the block Cholesky factorisation (George and Liu, *Computer Solution of Large Sparse Positive
+Definite Systems*, 1981, §5.2; Golub and Van Loan, *Matrix Computations*, 4th ed., 2013, §4.2.9), with each block's
+sign as for a quasi-definite matrix (Vanderbei, "Symmetric quasidefinite matrices", SIAM J. Optim. 5(1), 1995). The
+solve takes the diagonal's forward half on the way down and its back half on the way up, so it does the same work as
+before. Updates now read only the factor and write only the working matrix. The split factorisation and the partial
+re-factorisation follow the same form, and their bit-for-bit agreement with the whole one is kept (`kkt_solve_matches`).
+
+**Every hash changes** (the sums are taken in another order). After, each the same on 1 and 4 threads with no fault
+(the stress example, 60 frames; B-fleet 120): A 1328f3dd3abe2375 (determinism 496f0f21a3125db2), A-monster
+9e22d07f8cdd7d82, B-fleet 475eed8fa67ebefb (c56b7abee8b03f36), B-pickups 83542767bb5271a6 (833f98836090ccea), C
+a21f2bf46569edee, D 617c0b4d89510c6e, E 674d05e553516196, F 0a4007d144bde382 (fdc8f86c34975a75), G 4202bcad682da97b
+(no crane KKT, unchanged), H d2c1c1d1a184419d, I bb1b922ac8cea657. Every test passes as before (kn-implicit 31,
+kn-physics 162, kn-stress 37, kn-articulation 13, kn-constraint 26).
+
+**Effect (one thread, 600 frames, three alternated pairs, new against old):**
+- B-fleet: frame 0.973, 0.990, 0.978 (mean 0.980); physics 0.964, 0.980, 0.967.
+- B-pickups: frame 0.985, 0.997, 0.984 (mean 0.989); physics 0.978, 0.991, 0.978.
+
+About 2 % of the fleet's work and 1 % of the pickups'. Pending the owner's M4. The supernodal storage of §73 is still
+the larger step.
