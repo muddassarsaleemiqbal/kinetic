@@ -176,10 +176,13 @@ pub(super) fn frame_parts(
     (nodes, beams, key, of)
 }
 
-/// Steps after a group's re-split before its new frame is used: its factorisation runs on a thread of its own
-/// meanwhile (a chassis's took 1.2 s, and in the step it stalled the frame by that much). The frame is taken up at
-/// that step exactly, waited for only if still unfinished, so the results do not depend on how fast it was built.
-const FRAME_DELAY: u64 = 480;
+/// Steps after a group's re-split before its new frame is used: its factorisation runs on a thread of its own over
+/// the world's step, and the frame is taken up at the next step's checks, waited for if still unfinished, so the
+/// results do not depend on how fast it was built. It was 480 steps (2 s), when a chassis's frame took 1.2 s to
+/// build; the body's welds went unchecked meanwhile, right after a break, when a cascade is likeliest (#93). A
+/// chassis's frame now takes 0.13 s and its table 0.04 s on a 4-core cloud machine: the step after a break waits for
+/// that (decisions §99; an exact check from the intact frame's factors is the way to win it back).
+const FRAME_DELAY: u64 = 1;
 
 /// A frame and, for a body whose loads act at fixed places (a chassis's axles and drawbar eyes), its influence
 /// table ([`Influence`]): its checks then need no solve.

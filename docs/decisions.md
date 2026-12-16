@@ -6991,3 +6991,28 @@ the owner's M4 at `6e5f519`, 6 of the 11 scenes met their budgets; B-fleet, F, G
 load gave 27.7/32.1, 26.3/30.5 and 28.0/30.0 ms (new/old), about 10 % faster at `6e5f519`, idle about equal; F, G
 and H were not measured here. Suspects to time on the M4 first, one at a time: §95 (cranes as FIFO tasks), §91 (pair sweeps relax after pushing) and
 §97 (a colour's slow-settling constraints share bundles). Settle this before any new speed work.
+
+## 99. A body re-split by a break has its new frame at the next step: its welds checked at once (#93) (2026-12-16)
+
+**What changed** (`kn-stress`, `scenes/vehicle/groups.rs`). `FRAME_DELAY`, the steps between a group's re-split and
+the step its new frame is taken up at, is 1, not 480. The frame is still built on a thread of its own, over the
+world's step, and taken up at the next step's checks, waited for if unfinished, so no result depends on how fast it
+was built.
+
+**Why.** The 480 steps (2 s) hid a chassis's factorisation when it took 1.2 s (#57). Meanwhile the re-split body
+had no frame and its welds went unchecked, right after a break, when a cascade is likeliest (the round 18 review,
+risk 6). Measured now on the 4-core cloud machine, scene I's frames build in 87–139 ms for a chassis's 1,254–1,330
+nodes and 2,423–2,571 welds, and its influence table in a further 38–43 ms; the piece that comes away (76 nodes) in
+4 ms. The issue's exact alternative, the parted frame from the intact frame's factors by Woodbury, costs about as
+much here: scene I's break cuts a row of 19 welds, rank 6 × 19 + 6 = 120, so 120 solves on the intact factors.
+
+**The cost** (owner, 2026-12-16: bugs and the rest of Phase 1 first, speed last). Scene I's worst step on this
+machine is 117 ms (it was 22), at the steps after the edit at 2 s and the break at 3 s, which wait for the builds; on
+the M4 that is likely 35–50 ms against its 16.7 ms hitch budget. To win it back in the speed phase: a faster
+factorisation of plate-like frames (a supernodal or banded factor: a 70 × 19 plate's band is some 114 unknowns), or
+the Woodbury update where a break cuts few welds.
+
+**Test.** `a_body_re_split_by_a_break_is_checked_within_its_watchs_period`: both scripted events at step 4 re-split
+three bodies (the first wagon, the eleventh and its rear piece); each is checked within `SIXTY_HERTZ`'s four steps.
+It failed before (no check for 480 steps). Scene I's 1,500-step hash is unchanged (`a6f0a9256aa0963e`; the checks
+break nothing yet), no faults.

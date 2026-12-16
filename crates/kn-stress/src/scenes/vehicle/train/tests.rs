@@ -98,3 +98,33 @@ fn the_train_laid_at_rest_stays_at_rest() {
     let v = stage.world.velocity(train.bodies[body].id).unwrap();
     assert!(energy <= fall, "{energy:.0} J at step {step} against {fall:.0} J; body {body} at {v:?} now");
 }
+
+/// A body re-split by a break is checked within its watch's period after it (issue #93): the part deleted from the
+/// first wagon and the row of welds broken across the eleventh wagon's rear end, both at step 4, leave three new
+/// frames (the first wagon's, the eleventh's and the piece that came away), and each body on them is checked by step
+/// 4 + [`kn_structure::SIXTY_HERTZ`]'s period. Its new frame was taken up 480 steps later, its welds unchecked till
+/// then.
+#[test]
+fn a_body_re_split_by_a_break_is_checked_within_its_watchs_period() {
+    let mut stage = Stage::new(crate::scenes::machine::coupled_world());
+    let mut train = Train::add(&mut stage, 1, DVec3::new(0.0, 0.0, -10.0)).unwrap();
+    let every = kn_structure::SIXTY_HERTZ.every;
+    let mut before = Vec::new();
+    for step in 0..=4 + every {
+        // Both scripted events (2 s and 3 s) fire on step 4.
+        let t = if step == 4 { 3.0 } else { f64::from(u32::try_from(step).unwrap()) / 240.0 };
+        if step == 4 {
+            before = train.bodies.iter().map(|b| b.frame).collect();
+        }
+        crate::composite::Part::control(&mut train, &mut stage, t, step);
+        stage.step();
+    }
+    let split: Vec<usize> =
+        (0..train.bodies.len()).filter(|&k| before.get(k).is_none_or(|f| *f != train.bodies[k].frame)).collect();
+    assert_eq!(split.len(), 3, "the bodies re-split: {split:?}");
+    for k in split {
+        let b = &train.bodies[k];
+        assert!(!stage.world.is_asleep(b.id), "body {k} asleep");
+        assert_ne!(b.watch, kn_structure::Watch::default(), "body {k} unchecked {every} steps after its break");
+    }
+}
