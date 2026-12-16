@@ -267,3 +267,18 @@ fn a_cambered_disc_rolls_as_far_as_its_speed_says() {
     assert!((last - 10.0).abs() < 1e-3, "its speed went from 10 to {last} m/s");
     assert_eq!(substeps, 1, "its steps were split");
 }
+
+/// The round 10a review, finding 11 (#75): the position projection's friction reads material anchors on a rolling
+/// body, which could brake it. A 0.25 m steel sphere and a 0.35 m steel wheel rolling at 3 and 10 m/s for 2 s lose
+/// under 0.1 % of their energy, the review's bound (a body rolling without slip on a rigid floor loses none; measured:
+/// at most 4.2e-6, the sphere at 3 m/s).
+#[test]
+fn a_rolling_sphere_loses_almost_none_of_its_energy() {
+    for (r, wheel) in [(0.25, false), (0.35, true)] {
+        for speed in [3.0, 10.0] {
+            let (_, _, _, change) = roll(r, speed, 120, wheel);
+            let what = if wheel { "wheel" } else { "sphere" };
+            assert!(change > -1e-3, "the {what} at {speed} m/s lost {} of its energy", -change);
+        }
+    }
+}
