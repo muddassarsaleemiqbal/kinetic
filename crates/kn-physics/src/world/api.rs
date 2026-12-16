@@ -278,33 +278,37 @@ impl World {
         }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
-        let Some(b) = self.bodies.get(body.0) else { return };
-        if let Place::Link { tree, link } = b.place
-            && let Some(t) = self.trees.get_mut(tree)
-            && let Some(l) = t.links.get_mut(link)
-        {
+        if let Some(tree) = self.load_link(body.0, force, point) {
             // Kept for the contacts' path check and reach, which count what it can do over the coming step (round 14
             // review, finding 1: a leader pushed back within a step was passed by its follower, the search taking it
             // at the speed it had; `World::push_on`).
             self.pushes.push((body.0, point, force));
-            match b
-                .rider
-                .and_then(|rides| Some((l.pose.compose(&rides.offset).position, l.riders.get_mut(rides.index)?)))
-            {
-                // A rider's own, held at its centre of mass through the free motion (`Rider::torque`).
-                Some((centre, r)) => {
-                    r.force += force;
-                    r.torque += (point - centre).cross(force);
-                }
-                None => {
-                    l.force += force;
-                    l.torque += (point - l.pose.position).cross(force);
-                }
+            if let Some(t) = self.trees.get_mut(tree) {
+                t.asleep = false;
+                t.still_time = 0.0;
+                t.poked = true;
             }
-            t.asleep = false;
-            t.still_time = 0.0;
-            t.poked = true;
         }
+    }
+
+    /// Adds a force (world) at a world point to body `body`'s link for the coming step, as it moves through the free
+    /// motion, waking nothing; its tree, if it is a link's.
+    pub(super) fn load_link(&mut self, body: usize, force: DVec3, point: DVec3) -> Option<usize> {
+        let b = self.bodies.get(body)?;
+        let Place::Link { tree, link } = b.place else { return None };
+        let l = self.trees.get_mut(tree)?.links.get_mut(link)?;
+        match b.rider.and_then(|rides| Some((l.pose.compose(&rides.offset).position, l.riders.get_mut(rides.index)?))) {
+            // A rider's own, held at its centre of mass through the free motion (`Rider::torque`).
+            Some((centre, r)) => {
+                r.force += force;
+                r.torque += (point - centre).cross(force);
+            }
+            None => {
+                l.force += force;
+                l.torque += (point - l.pose.position).cross(force);
+            }
+        }
+        Some(tree)
     }
 
     /// Advances the world by one step.

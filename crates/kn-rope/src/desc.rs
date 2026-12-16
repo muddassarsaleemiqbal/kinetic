@@ -2,7 +2,7 @@
 //! rope itself.
 
 use kn_math::DVec3;
-use kn_units::{Meters, Newtons, Seconds};
+use kn_units::{KilogramsPerMeter, Meters, Newtons, Seconds};
 
 /// Which way the rope turns about a rim's axis as it travels from its start to its end.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,6 +92,10 @@ pub struct RopeDesc<B> {
     pub end: (B, DVec3),
     /// Its diameter.
     pub diameter: Meters,
+    /// Its mass a metre: a span carries its own weight, half on each of the bodies it hangs between (`weight.rs`).
+    /// A wire rope's is its metallic area times the steel's density, plus a few percent for the strands' lay (Feyrer,
+    /// *Wire Ropes*, 2nd ed., 2015, on the rope's weight): about 6 kg/m for 40 mm.
+    pub mass: KilogramsPerMeter,
     /// Its axial stiffness `E A`: its tension per unit strain (the metallic area times the rope's modulus, which is
     /// below the wire's own as its strands straighten; Feyrer, *Wire Ropes*, 2nd ed., 2015, on the rope's modulus).
     pub stiffness: Newtons,

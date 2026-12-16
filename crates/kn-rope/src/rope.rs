@@ -22,6 +22,7 @@ use crate::spool::Spool;
 use crate::tangent::{Circle, common, signed_angle};
 
 mod clamp;
+mod weight;
 
 pub use clamp::Clamp;
 
@@ -153,6 +154,8 @@ pub struct Rope<B> {
     pub stiffness: f64,
     /// The Kelvin-Voigt retardation time, s.
     pub retardation: f64,
+    /// Its mass a metre, kg/m.
+    pub density: f64,
 }
 
 impl<B: Copy> Rope<B> {
@@ -208,6 +211,7 @@ impl<B: Copy> Rope<B> {
             clamp: None,
             stiffness,
             retardation: desc.retardation.value(),
+            density: desc.mass.value(),
         };
         let strain = if stiffness > 0.0 { desc.tension.value() / stiffness } else { 0.0 };
         rope.read(&pose);

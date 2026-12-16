@@ -54,10 +54,40 @@ impl World {
         Ok(RopeId(self.ropes.len() - 1))
     }
 
+    /// Hangs each rope span's weight, half at each of its tangent points, on the awake bodies there for this step,
+    /// as gravity acts through the free motion (`kn-rope`, `weight.rs`). A sleeping body's rope hangs in balance and
+    /// wakes nothing: its weight is not added while it sleeps, and the rope's rows hold it as they hold its own.
+    pub(super) fn hang_rope_weights(&mut self) {
+        if self.ropes.iter().all(|r| r.density <= 0.0 || r.segments.is_empty()) {
+            return;
+        }
+        let g = self.settings.gravity;
+        let mut loads = Vec::new();
+        for r in &self.ropes {
+            r.weights(g, &mut loads);
+        }
+        for (body, point, force) in loads {
+            let awake = self.tree_of(body).and_then(|t| self.trees.get(t)).is_some_and(|t| !t.asleep);
+            if awake && self.load_link(body, force, point).is_some() {
+                // The packed bodies' state no longer matches the trees.
+                self.lone.resident = false;
+            }
+        }
+    }
+
     /// A rope span's tension over the last substep, from the start's span (0) to the end's.
     #[must_use]
     pub fn rope_tension(&self, rope: RopeId, span: usize) -> Option<Newtons> {
         Some(Newtons::new(self.ropes.get(rope.0)?.segments.get(span)?.tension()))
+    }
+
+    /// A rope span's tension at its two ends over the last substep, from its start's end to its end's: they differ by
+    /// the span's own weight, its mass a metre times the difference in height of its ends (`kn-rope`, `weight.rs`).
+    #[must_use]
+    pub fn rope_end_tensions(&self, rope: RopeId, span: usize) -> Option<[Newtons; 2]> {
+        let r = self.ropes.get(rope.0)?;
+        r.segments.get(span)?;
+        Some(r.end_tensions(span, self.settings.gravity).map(Newtons::new))
     }
 
     /// A rope span's ends (world) as last read: where it leaves one rim or point and meets the next.
@@ -134,6 +164,7 @@ impl From<&RopeDesc> for RopeDescIndex {
             sheaves: d.sheaves.iter().map(|&(b, s)| (b.0, s)).collect(),
             end: (d.end.0.0, d.end.1),
             diameter: d.diameter,
+            mass: d.mass,
             stiffness: d.stiffness,
             retardation: d.retardation,
             tension: d.tension,

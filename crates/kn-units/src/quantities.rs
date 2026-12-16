@@ -131,6 +131,10 @@ quantity!(
     DeltaKelvin, "K"
 );
 quantity!(
+    /// Linear density in kilograms per metre (kg/m): a rope's, a cable's or a chain's mass along its length.
+    KilogramsPerMeter, "kg/m"
+);
+quantity!(
     /// Stiffness in newtons per metre (N/m): a spring's or a tyre's rate.
     NewtonsPerMeter, "N/m"
 );

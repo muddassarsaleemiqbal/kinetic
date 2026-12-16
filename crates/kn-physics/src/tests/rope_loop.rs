@@ -54,6 +54,7 @@ fn worst_share(ea: f64) -> f64 {
         sheaves: vec![],
         end: (coupler, DVec3::ZERO),
         diameter: Meters::new(0.04),
+        mass: kn_units::KilogramsPerMeter::new(0.0),
         stiffness: Newtons::new(ea),
         retardation: Seconds::new(0.0),
         tension: Newtons::new(0.0),

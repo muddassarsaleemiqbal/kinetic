@@ -58,6 +58,8 @@ pub struct RopeExport {
     pub ends: Vec<(DVec3, DVec3)>,
     /// `E A`, N.
     pub stiffness: f64,
+    /// Its mass a metre, kg/m.
+    pub density: f64,
     /// The Kelvin-Voigt retardation time, s.
     pub retardation: f64,
 }
@@ -125,6 +127,7 @@ impl World {
                 free: r.segments.iter().map(|s| s.free).collect(),
                 ends: r.segments.iter().map(|s| (s.span.a, s.span.b)).collect(),
                 stiffness: r.stiffness,
+                density: r.density,
                 retardation: r.retardation,
             })
             .collect();

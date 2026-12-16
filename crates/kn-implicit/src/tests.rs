@@ -8,7 +8,7 @@ use kn_math::{DQuat, DVec3};
 
 use crate::{BodyDesc, JointDesc, Kind, Model, RopeDesc, RopeNode, RopePlace, Settings, Solver};
 
-fn body(mass: f64, at: DVec3, fixed: bool) -> BodyDesc {
+pub(crate) fn body(mass: f64, at: DVec3, fixed: bool) -> BodyDesc {
     BodyDesc {
         mass,
         inertia: DVec3::splat(mass * 1e-3),
@@ -217,6 +217,7 @@ fn rope_stretches_by_its_load() {
         ends: vec![(DVec3::ZERO, DVec3::new(0.0, -2.0, 0.0))],
         stiffness: 1e6,
         retardation: 0.05,
+        mass: 0.0,
     });
     let mut s = Solver::new(&m, Settings::default());
     run(&mut s, 3.0);
@@ -494,6 +495,7 @@ fn rope_capstan_holds_within_ratio_and_slips_past_it() {
             ],
             stiffness: 1e6,
             retardation: 0.02,
+            mass: 0.0,
         });
         let mut s = Solver::new(&m, Settings::default());
         run(&mut s, 0.5);
@@ -547,6 +549,7 @@ fn empty_drum_clamps_payout_and_holds_hook() {
         ends: vec![(DVec3::new(0.2, 0.0, 0.0), DVec3::new(0.2, -2.0, 0.0))],
         stiffness: 1e7,
         retardation: 0.02,
+        mass: 0.0,
     });
     let mut s = Solver::new(&m, Settings::default());
     // Drive drum to keep paying out past the 0.15 m on the spool.

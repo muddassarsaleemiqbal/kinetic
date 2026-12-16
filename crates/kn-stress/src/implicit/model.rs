@@ -106,6 +106,7 @@ pub fn model(export: &Export) -> (Model, Map) {
             ends: r.ends.clone(),
             stiffness: r.stiffness,
             retardation: r.retardation,
+            mass: r.density,
         })
         .collect();
     (Model { bodies, joints, ropes, couplings }, map)

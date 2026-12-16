@@ -55,6 +55,7 @@ fn rope(start: (BodyId, Anchor), sheaves: Vec<(BodyId, Sheave)>, end: BodyId, te
         sheaves,
         end: (end, DVec3::ZERO),
         diameter: Meters::new(D),
+        mass: kn_units::KilogramsPerMeter::new(0.0),
         stiffness: Newtons::new(EA),
         retardation: Seconds::new(tau),
         tension: Newtons::new(tension),

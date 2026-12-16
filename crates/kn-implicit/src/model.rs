@@ -149,6 +149,8 @@ pub struct RopeDesc {
     pub stiffness: f64,
     /// Kelvin-Voigt retardation time, s.
     pub retardation: f64,
+    /// Its mass a metre, kg/m: each span's weight hangs half on each of its two end bodies (`rope.rs`).
+    pub mass: f64,
 }
 
 /// A ratio coupling: `Σ ratio q` held at `rest`.

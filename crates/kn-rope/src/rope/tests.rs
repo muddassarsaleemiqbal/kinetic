@@ -3,7 +3,7 @@
 
 use kn_body::Pose;
 use kn_math::{DQuat, DVec3};
-use kn_units::{Meters, Newtons, Seconds};
+use kn_units::{KilogramsPerMeter, Meters, Newtons, Seconds};
 
 use crate::{Anchor, Drum, Grip, Rope, RopeDesc, Sense, Sheave};
 
@@ -14,6 +14,7 @@ fn desc(start: Anchor, sheaves: Vec<(usize, Sheave)>, end: DVec3) -> RopeDesc<us
         sheaves,
         end: (2, end),
         diameter: Meters::new(0.04),
+        mass: KilogramsPerMeter::new(0.0),
         stiffness: Newtons::new(1.9e7),
         retardation: Seconds::new(0.0),
         tension: Newtons::new(0.0),

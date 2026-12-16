@@ -43,6 +43,8 @@ const CONCRETE: f64 = 2400.0;
 /// A 12 mm wire rope's `E A`: about 58 % of its circle steel at a rope modulus of about 100 GPa (Feyrer, *Wire
 /// Ropes*, 2nd ed., 2015), N.
 const ROPE_EA: f64 = 0.58 * core::f64::consts::PI * 0.006 * 0.006 * 1.0e11;
+/// The rope's mass a metre, kg/m: the same steel area as its stiffness's at steel's density (`machine/winches.rs`).
+const ROPE_MASS: f64 = 0.58 * core::f64::consts::PI * 0.006 * 0.006 * 7850.0;
 
 /// The structure as a part: each bucket and how fast concrete is poured into it (N/s of its weight).
 struct Collapse {
@@ -81,6 +83,7 @@ fn hang(world: &mut World, tip: BodyId, end: DVec3, rate: f64, out: &mut Collaps
         sheaves: Vec::new(),
         end: (bucket, DVec3::Y * (h / 2.0)),
         diameter: Meters::new(0.012),
+        mass: kn_units::KilogramsPerMeter::new(ROPE_MASS),
         stiffness: Newtons::new(ROPE_EA),
         retardation: Seconds::new(0.0),
         tension: Newtons::new(EMPTY * g),

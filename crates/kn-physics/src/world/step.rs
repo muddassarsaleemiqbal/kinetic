@@ -149,6 +149,8 @@ impl World {
                 phase("wake.quiet", || self.wake_quiet());
             });
         }
+        // The ropes' own weight on the bodies awake now, read before the lone bodies are gathered.
+        phase("ropes.weight", || self.hang_rope_weights());
         // Who slept as the last step was solved, against who is awake now: woken by the wake above or from outside
         // (a force, a drive, a new mass) since.
         // Only a tree asleep then and awake now has walls to forget.

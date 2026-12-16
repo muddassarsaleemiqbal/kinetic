@@ -5,9 +5,9 @@
 
 use crate::{
     Amps, Coulombs, CubicMeters, CubicMetersPerSecond, Farads, Joules, KilogramMetersSquared, Kilograms,
-    KilogramsPerCubicMeter, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Newtons, NewtonsPerMeter,
-    Ohms, Pascals, PascalsPerMeter, Radians, RadiansPerSecond, RadiansPerSecondSquared, Seconds, Siemens, SquareMeters,
-    Volts, Watts,
+    KilogramsPerCubicMeter, KilogramsPerMeter, Meters, MetersPerSecond, MetersPerSecondSquared, NewtonMeters, Newtons,
+    NewtonsPerMeter, Ohms, Pascals, PascalsPerMeter, Radians, RadiansPerSecond, RadiansPerSecondSquared, Seconds,
+    Siemens, SquareMeters, Volts, Watts,
 };
 use crate::{
     CubicMetersPerRadian, DeltaKelvin, JoulesPerKelvin, JoulesPerKilogram, KilogramsPerSecond, VoltSecondsPerRadian,
@@ -91,6 +91,7 @@ square!(Meters * Meters = SquareMeters);
 product!(SquareMeters * Meters = CubicMeters);
 product!(CubicMetersPerSecond * Seconds = CubicMeters);
 product!(KilogramsPerCubicMeter * CubicMeters = Kilograms);
+product!(KilogramsPerMeter * Meters = Kilograms);
 
 // Heat
 product!(WattsPerKelvin * DeltaKelvin = Watts);

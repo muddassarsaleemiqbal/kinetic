@@ -68,6 +68,9 @@ impl Solver {
         let timed = self.stats.assemble + self.stats.factor;
         let h = self.settings.step;
         let g = self.settings.gravity;
+        for rope in &self.ropes {
+            rope.hang_weights(&mut self.bodies, g);
+        }
         let mut free = core::mem::take(&mut self.scratch.free);
         free.clear();
         free.extend(self.bodies.iter().map(|b| {

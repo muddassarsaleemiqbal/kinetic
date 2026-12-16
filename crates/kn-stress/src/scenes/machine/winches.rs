@@ -21,6 +21,13 @@ fn stiffness(d: f64) -> Newtons {
     Newtons::new(0.58 * core::f64::consts::FRAC_PI_4 * d * d * 1.0e11)
 }
 
+/// A wire rope's mass a metre for its diameter `d`: the same 58 % of its circle in steel as [`stiffness`], at steel's
+/// density (the strands' lay adds a few percent more, left out; Feyrer, *Wire Ropes*, 2nd ed., 2015): 5.7 kg/m for
+/// 40 mm, so the main hoist's free rope, 24 m, weighs about 140 kg against its 5 t block and load (#64).
+fn mass(d: f64) -> kn_units::KilogramsPerMeter {
+    kn_units::KilogramsPerMeter::new(0.58 * core::f64::consts::FRAC_PI_4 * d * d * Material::STEEL.density.value())
+}
+
 /// A wire rope's internal friction as a Kelvin-Voigt retardation time, s: its strands rubbing take a few percent of
 /// its strain energy a cycle (Feyrer, *Wire Ropes*, 2nd ed., 2015), a damping ratio `ω τ / 2` of about 1 % at the
 /// main hoist's bounce, some 10 rad/s.
@@ -118,6 +125,7 @@ fn hoist_rope(
         sheaves,
         end,
         diameter: Meters::new(HOIST_ROPE),
+        mass: mass(HOIST_ROPE),
         stiffness: stiffness(HOIST_ROPE),
         retardation: Seconds::new(RETARDATION),
         tension: Newtons::new(pull),

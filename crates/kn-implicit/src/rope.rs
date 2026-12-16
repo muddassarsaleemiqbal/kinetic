@@ -47,6 +47,8 @@ pub(crate) struct Rope {
     pub spool: Option<Spool>,
     pub stiffness: f64,
     pub retardation: f64,
+    /// Its mass a metre, kg/m.
+    pub density: f64,
 }
 
 /// A point of a rim (centre `c`, unit axis `k`, radius `r`) where a straight line to `other` leaves it tangent, the
@@ -94,6 +96,27 @@ impl Rope {
             if let Some(span) = self.spans.get_mut(i) {
                 span.a = a;
                 span.b = b;
+            }
+        }
+    }
+
+    /// Hangs each span's weight, its mass a metre times its free length, half at each of its ends on the bodies there
+    /// for this tick, as gravity acts on them: the span is its straight chord carrying its tension, its weight shared
+    /// by its ends, so their tensions differ by its weight a metre times their difference in height, to first order in
+    /// the sag (`kn-rope`, `weight.rs`; Irvine, *Cable Structures*, 1981, chapter 2).
+    pub(crate) fn hang_weights(&self, bodies: &mut [Body], g: DVec3) {
+        if self.density <= 0.0 {
+            return;
+        }
+        for (i, s) in self.spans.iter().enumerate() {
+            let half = g * (0.5 * self.density * s.free);
+            for (node, at) in [(i, s.a), (i + 1, s.b)] {
+                let Some(b) = self.nodes.get(node).and_then(|n| bodies.get_mut(n.body)) else { continue };
+                if b.fixed || b.asleep || b.merged_into.is_some() {
+                    continue;
+                }
+                b.ext_force += half;
+                b.ext_torque += (at - b.x).cross(half);
             }
         }
     }
@@ -268,3 +291,6 @@ impl Rope {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
