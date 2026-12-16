@@ -21,6 +21,7 @@ mod edit;
 mod export;
 mod grow;
 mod islands;
+mod kicks;
 mod loops;
 mod now;
 mod overlap;

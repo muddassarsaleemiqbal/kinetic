@@ -19,7 +19,9 @@ impl World {
                 let Some(l) = t.links.get(link) else { return Now::default() };
                 let pose = b.pose_in(l.pose);
                 let v = t.point_velocity(link, pose.position);
-                let push = self.push_on(tree, pose.position, reach) + self.drive_on(tree, link, pose.position, reach);
+                let own = self.push_on(tree, pose.position, reach) + self.drive_on(tree, link, pose.position, reach);
+                // The tree's response, where it has more than one link (#102): the larger counts.
+                let push = kn_math::det::max(own, self.kick_on(tree, link, pose.position, reach));
                 Now { pose: Some(pose), v, w: l.v.ang, reach, tree: Some(tree), awake: !t.asleep, push }
             }
             Place::Removed => Now::default(),
@@ -31,7 +33,8 @@ impl World {
     /// F| h / I_min` times the point's distance from the link's centre, from the link's mass and inertia as they are
     /// now, as the step will use them (the round 15 review, finding 3: found when the force was applied, a mass set
     /// after it left the search ten times short). Exact for a lone body; for a body on another link of a pushed tree
-    /// it is the pushed link's motion carried to the body's place as if the tree were rigid, an estimate (#83).
+    /// it is the pushed link's motion carried to the body's place as if the tree were rigid, an estimate (#83), and the
+    /// tree's own response (`kicks.rs`, #102) counts where it is larger.
     fn push_on(&self, tree: usize, at: kn_math::DVec3, reach: f64) -> f64 {
         let h = self.settings.step.value();
         self.pushes

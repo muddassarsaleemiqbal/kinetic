@@ -227,3 +227,53 @@ fn a_cylinder_placed_exactly_touching_rests_from_its_first_step() {
         assert_eq!(w.faults(), 0);
     }
 }
+
+/// A light steel arm, 1 m long, floats free in no gravity with a heavy flywheel (222 kg) hinged on it at its middle
+/// about z; two 5 mm fixed balls stand 30 mm either side of the arm near its tip. For one step the hinge's drive turns
+/// the flywheel with 2,500 N·m: the flywheel speeds up by 1 rad/s, and the arm, its drive's reaction, by 40 rad/s the
+/// other way, its tip by 20 m/s, 83 mm in that step. The drive's reaction on the rest of its tree is counted by the
+/// path check and the search's reach from the tree's articulated inertias (#102; Featherstone 2008, §7.3), so the arm
+/// stops on a ball, never more than 1 mm into it and never past it, contacts found every step or every fourth.
+/// Counted on the driven link and its outboard links alone (#83), the arm's reach stayed its rest's and it swept 15
+/// mm into the ball within the step.
+#[test]
+fn a_drives_reaction_on_the_rest_of_its_tree_is_not_passed_through() {
+    for every in [4, 1] {
+        let mut w = World::new(Settings { gravity: DVec3::ZERO, detect_steps: every, ..Settings::default() });
+        let (half, r) = (DVec3::new(0.5, 0.01, 0.01), 0.005);
+        let arm = w.add_body(&BodyDesc::dynamic(Shape::cuboid(half * 2.0), Material::STEEL, Pose::IDENTITY)).unwrap();
+        let disc = Shape::Cylinder { half_length: Meters::new(0.05), radius: Meters::new(0.3) };
+        let across = kn_math::DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+        let wheel = w.add_body(&BodyDesc::dynamic(disc, Material::STEEL, Pose::new(DVec3::Z * 0.2, across))).unwrap();
+        let ball = Shape::Sphere { radius: Meters::new(r) };
+        let balls = [DVec3::new(0.49, 0.045, 0.0), DVec3::new(0.49, -0.045, 0.0)];
+        for at in balls {
+            w.add_body(&BodyDesc::fixed(ball, Material::STEEL, Pose::at(at))).unwrap();
+        }
+        let d = super::joint_here(&w, crate::JointKind::Hinge { limits: None }, arm, wheel, DVec3::Z * 0.1, DVec3::Z);
+        let hinge = w.add_joint(arm, wheel, &d).unwrap();
+        w.step();
+        let torque = |t: f64| crate::Drive::Torque {
+            torque: kn_units::NewtonMeters::new(t),
+            damping: kn_units::NewtonMeterSecondsPerRadian::new(0.0),
+        };
+        w.set_joint_drive(hinge, torque(2500.0));
+        let mut deepest = f64::INFINITY;
+        for k in 0..20 {
+            w.step();
+            if k == 0 {
+                w.set_joint_drive(hinge, torque(0.0));
+            }
+            let pose = w.pose(arm).unwrap();
+            for at in balls {
+                // The ball's centre in the arm's axes: beside the arm, its gap to the arm's face, signed by the side
+                // it started on.
+                let local = pose.inverse().transform_point(at);
+                if local.x.abs() <= half.x {
+                    deepest = deepest.min(local.y * at.y.signum() - half.y - r);
+                }
+            }
+        }
+        assert!(deepest > -1e-3, "every {every}: the arm went {} mm into or past a ball", -deepest * 1e3);
+    }
+}

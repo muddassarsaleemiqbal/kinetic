@@ -7556,7 +7556,7 @@ contact stiffnesses share it evenly, as `kn-implicit`'s compliant contacts do (0
 choice of design for the shipping path, a stiffness for rigid contacts or the tyre's own (`tyres.md`, Phase 1d), not
 another change to the sweeps.
 
-## §114. A manifold found along a degenerate direction is found again along its face's normal (#107, part 3)
+## 114. A manifold found along a degenerate direction is found again along its face's normal (#107, part 3) (2026-12-16)
 
 **The fault.** Four of scene I's 288 wheels on `World` (bodies 135, 153, 169 and 199) touched the ground at points
 on their end face's circle, 0.5 and 1 m above it, besides their tread. Each wheel stands at exactly zero distance,
@@ -7622,3 +7622,33 @@ through a small inertia: 6.4 rad each for the 0.4 kg box), and turned in sequenc
 
 So #67 stays with a direct solve of a light body's contacts with their friction at the position level, together
 (§101, §112): the pieces above, the exact normals and the summed turn, are its parts, and the plank's wedge is its test.
+
+## 116. A tree's pushes and drives count on every link, from its articulated inertias (#102) (2026-12-16)
+
+**The fault.** The path check and the search's reach count what the forces applied for a step and the drives on a
+tree's joints can do to a body within the step (`now.rs`, `driven.rs`; round 14 review, finding 1; #83). A pushed
+link's own change came from its own mass and inertia, carried to the rest of the tree as if it were rigid, an estimate;
+a drive's came from its own link's, carried to its outboard links only, and its reaction on the rest of the tree was
+not counted at all (carried as if rigid, it claimed 30 to 97 m/s a step on scene A's 164-link machine, #83). A light
+arm with a heavy flywheel hinged on it, the hinge driven with 2,500 N·m for one step, spins the arm 40 rad/s, its tip
+20 m/s, and its reach stayed its rest's: it swept 15 mm into a ball beside it within the step.
+
+**The fix** (`kn-physics`, `world/kicks.rs`). As the step begins, each pushed or awake driven tree of more than one
+lone body has its links' velocity changes found as the tree's response to the step's impulses: the articulated-body
+algorithm run with the forces' `F h` on their links and the drives' `(τ − c q̇) h` on their joints as the only forces
+(Mirtich 1996, chapter 4; Featherstone, *Rigid Body Dynamics Algorithms*, 2008, §7.3), on a copy of the tree with its
+articulated inertias found afresh, the drives' implicit damping among them (`Tree::articulated_body`,
+`Tree::propagate`). It is exact for the free tree; joints' loops, constraints and contacts only take from it. A
+point's count is the larger of it (its link's change at the point, plus the turn's change times its reach) and the
+bounds from the links' own inertias, so nothing counted before goes uncounted.
+
+**Tests.** `a_drives_reaction_on_the_rest_of_its_tree_is_not_passed_through` (`kn-physics`, `tests/detect.rs`): the
+arm and flywheel above, contacts found every step and every fourth: the arm stops on the ball, never more than 1 mm
+into it. It went 15 mm in before the fix. Every test passes (424, 5 skipped); fmt and clippy are clean.
+
+**What it changes.** No scene's hash (every scene at 300 steps is as on `1e5b0f5`). Its cost is one copy and one
+articulated-body pass a step for each pushed or driven tree; scene A's machine steps as fast as before, within this
+machine's spread.
+
+**Not done.** The last step's measured acceleration carried forward, the issue's other option: the response is exact
+and costs one pass, so it was not needed.

@@ -112,6 +112,9 @@ pub struct World {
     /// (`World::apply_force`). What one can do to its tree's motion is found from the body's link as it is when read
     /// (`World::push_on`), so a mass or a merge changed after it was applied counts.
     pub(crate) pushes: Vec<(usize, DVec3, DVec3)>,
+    /// What those forces and the drives do to every link of their trees over the coming step (`World::find_kicks`),
+    /// found as the step begins and cleared with the forces.
+    pub(crate) kicks: super::kicks::Kicks,
     /// Each joint's loop weight share (`World::loop_weight_shares`) and the edits count it was found at.
     pub(crate) loop_shares: Option<(u64, Vec<f64>)>,
     /// Members past ultimate that were free to break but over the step's cap, with their utilisation: they break

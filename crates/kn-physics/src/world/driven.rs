@@ -8,9 +8,10 @@
 //! S`) is at least the link's own, its outboard links and the implicit damper's armature only adding to it, so the
 //! joint's rate changes by at most `|τ| h / m` (a slider) or `|τ| h / I` (a hinge, `I` its inertia about the axis).
 //! The link and its outboard links are carried by that change. The drive's reaction on the rest of the tree is not
-//! counted: carried as if the tree were rigid, as a pushed link's motion is, it claimed 30 to 97 m/s a step on every
-//! link of scene A's 164-link machine, its search's reach a fifth of a metre, and the machine's steering test ran over 30
-//! times as long and opened a loop past 1 mm. Its true size needs the tree's articulated inertias (#83, part 2).
+//! carried here: carried as if the tree were rigid, as a pushed link's motion is, it claimed 30 to 97 m/s a step on
+//! every link of scene A's 164-link machine, its search's reach a fifth of a metre, and the machine's steering test ran
+//! over 30 times as long and opened a loop past 1 mm. Its true size is the tree's response to the drive (`kicks.rs`,
+//! #102), from its articulated inertias.
 
 use super::World;
 use kn_articulation::{JointKind, Link, Parent, Tree};

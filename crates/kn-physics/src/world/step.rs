@@ -105,6 +105,7 @@ impl World {
         // else is still awake: else whether a world's sleepers kept the normals of the pose they were last searched
         // at depended on whether the rest of their world slept too, and two worlds stepped apart, then joined,
         // differed from one that held both (`tests/absorb.rs`).
+        phase("kicks", || self.find_kicks());
         let unchanged = self.planned.as_ref().is_some_and(|(_, e, _)| *e == self.edits) && !self.sleep_unsearched;
         if unchanged && !self.trees.par_iter().with_min_len(TREE_CHUNK).any(|t| !t.asleep && !t.links.is_empty()) {
             self.steps += 1;
@@ -234,6 +235,7 @@ impl World {
         self.slept.extend(self.trees.iter().map(|t| t.asleep));
         // The applied forces were this step's.
         self.pushes.clear();
+        self.kicks.clear();
         self.steps += 1;
     }
 

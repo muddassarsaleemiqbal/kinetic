@@ -129,6 +129,7 @@ impl World {
             escape_pending: false,
             sleep_unsearched: false,
             pushes: Vec::new(),
+            kicks: Default::default(),
             loop_shares: None,
             deferred_breaks: Vec::new(),
             sleep_steps: 0,
