@@ -80,6 +80,9 @@ pub(crate) struct Scratch {
     /// The pair sweeps' biased-pass velocities, which loose bodies move by (`pair/face.rs`); empty when no pair
     /// contact was solved this step.
     pub moving: Vec<(DVec3, DVec3)>,
+    /// What articulated bodies move by beyond the velocity they keep: the deep contacts' push (`step/relax.rs`);
+    /// empty when no contact was deeper than its slop this step.
+    pub push: Vec<(DVec3, DVec3)>,
     pub before: Vec<(DVec3, DQuat)>,
     pub old_contacts: Vec<Contact>,
     pub old_kkt: Vec<(DVec3, DVec3)>,

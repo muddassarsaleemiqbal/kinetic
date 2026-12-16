@@ -6897,3 +6897,28 @@ kn-stress tests and lints pass. Pending the owner's M4, where the gain should be
 model. Inside one crane's step no single part is large (KKT assembly 16 ms, factor 17, solve 7, networks' Newton
 10–14 over 80 steps on one thread), so the fleet's remaining gap is left for the optimisation phase, after the bugs
 and the rest of Phase 1 (owner, 2026-12-16).
+
+## 96. A deep contact in the articulated solve keeps no more of its push than would lift its body past the slop (#101) (2026-12-16)
+
+**The bug.** A body solved by the articulated (KKT) solve that starts well into a static surface was thrown clear of
+it: a lone 0.3 m, 18.9 kg cube 5 mm into a floor rose 8.7 mm clear before it settled. Its contact's SPOOK row
+restores an overlap at `4 / (h (1 + 4d))` (Lacoursière, 2007), 107 /s at 240 Hz, so the cube left the first step at
+0.53 m/s; once the overlap was gone the contact, being one-sided, let go, and the cube carried on as a ball would.
+The pair sweeps had the same fault (§91).
+
+**The fix** (`kn-implicit`, `step/relax.rs`). After the last pass, a contact deeper than the slop (0.5 mm, the pair
+sweeps' and the check's) whose body is separating from it faster than `√(2 g slop)` (0.099 m/s: a body leaving at
+`v` rises `v² / 2g`, so at most the slop) has the excess, up to its push beyond the slop, taken out of the velocity
+the body keeps. The body still moves by the full solve: the split impulse (Catto, "Solver2D", 2024, Box2D v3's
+solve and relax stages; Bullet's split impulse past a penetration threshold). The system is linear in its right side,
+so the kept velocity is one more solve with the factor the last pass left (`x' = x + A⁻¹ Δb`); no new factorisation.
+
+**Tried first and dropped.** Taking every contact deeper than the slop back to the slop in the kept velocity. Loaded
+contacts rest deeper than the slop in their own compliance (a wheel under a chassis: 640,055 such contacts in the
+fleet's first 300 frames, 689,472 in scene I's), and taking their push out of the kept velocity left them sinking:
+the hashes of A, A-monster, B-fleet, B-pickups, F and I changed and every step needed the extra solve.
+
+**Results.** Test `an_articulated_box_pushed_out_of_the_floor_is_not_thrown_clear` (failed at 8.70 mm before): the
+cube now never leaves the floor (its bottom at most 0.024 mm within it) and comes to rest 0.025 mm in. The extra
+solve ran on no step of any of the eleven scenes' first 300 frames, and their 300-frame hashes are unchanged, the
+same on 1 and 4 threads, with no faults. The kn-implicit tests and lints pass.

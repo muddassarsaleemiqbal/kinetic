@@ -4,6 +4,9 @@
 
 mod assemble;
 mod check;
+mod relax;
+#[cfg(test)]
+mod tests;
 
 use std::time::Instant;
 
@@ -108,6 +111,7 @@ impl Solver {
         if self.pattern.unknowns > 0 {
             kn_math::profile::phase("implicit: kkt", || self.run_kkt_passes(&free, &mut x));
         }
+        self.relax_deep_contacts(&mut x);
         let mut vel = core::mem::take(&mut self.scratch.vel);
         vel.clear();
         vel.extend((0..self.bodies.len()).map(|i| {
@@ -284,7 +288,8 @@ impl Solver {
             }
         }
         // A loose body moves by the pair sweeps' biased pass and keeps their relaxed velocity (`pair/face.rs`); an
-        // articulated one's velocity is the system's, found again after the pair impulses, and it moves by that.
+        // articulated one's velocity is the system's, found again after the pair impulses, and it moves by that and
+        // by any deep contact's push, which it does not keep (`relax.rs`).
         let moving = core::mem::take(&mut self.scratch.moving);
         for (i, (b, &(v, w))) in self.bodies.iter_mut().zip(vel).enumerate() {
             b.prev_v = b.v;
@@ -295,7 +300,11 @@ impl Solver {
                 continue;
             }
             let loose = self.group_of.get(i).copied().flatten().is_none();
-            let (mv, mw) = moving.get(i).copied().filter(|_| loose).unwrap_or((v, w));
+            let (mv, mw) = if loose {
+                moving.get(i).copied().unwrap_or((v, w))
+            } else {
+                self.scratch.push.get(i).map_or((v, w), |&(pv, pw)| (v + pv, w + pw))
+            };
             b.v = v;
             b.w = w;
             b.x += mv * h;
