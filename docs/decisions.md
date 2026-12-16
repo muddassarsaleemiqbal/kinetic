@@ -7253,3 +7253,29 @@ blow along a line nothing holds gives `None`; the load on a massless spring stor
 
 **Still open for 1g.0.** STR-13 proper (SHS 100×5 fixed–fixed, 2 m, against the 4.45 two-mass reference) wants an SHS
 section; the modal response (part 2, STR-16); spawn at rest (part 3).
+
+## 106. #43's jammed chain is #67's soft contact, not a spring missing from the rows (no fix landed) (2026-12-16)
+
+§104 read seed 100096's three-link chain (a plate on a ball sprung at 1.37e5 N·m/rad, starting 0.6 mm inside a
+capsule two links away) as a projection turning the ball with no spring force in it, and proposed putting the joint
+springs into the rows' solve and projection. Measured before building that, it is not the cause.
+
+**The rows' spring tried first, as its equivalent.** A soft spring row on a joint's own coordinate, to the ground, is
+the same to every other row as that much more armature on the joint (the joint's impulse is `−Δq̇ / γ`). So the rows'
+articulated inertias were given the whole backward-Euler armature `h² k + h c` in place of `¼ h² k + h c`, then 4, 20
+and 100 times the quarter, in the pass the rows solve with. The chain still gained 1.3e-3, 1.1e-3, 2.6e-3 and 1.2e-3 J
+(2.9e-3 J as it stands; the test asks under 1e-3). Reverted. With one degree of freedom between the two touching
+links, the projection moves the joint exactly as far as the overlap asks whatever its inertia.
+
+**What it is.** With the spring's energy counted too, the chain does not leak a little: its spring holds 550 J by step
+40 (0.09 rad), wound by the contact pushing the overlap out. The first step's push turns the ball 4.97 mrad at 1e3,
+1e4 and 1.37e5 N·m/rad alike: the contact wins whatever the spring. A soft contact row holds a steady force at
+`F / (m ω²)` (§98), with `m` its effective mass, and the sprung ball's armature `¼ h² k` (0.6 kg·m² at 240 Hz, against
+the plate's own 1.3e-3) is in that mass, so the contact's stiffness rises with the spring's. The jammed pair, both in
+one free tree, then leaks what the spring holds as speed: 0.19 J of kinetic and potential energy by step 40 at 240 Hz,
+0.15 J at 1e4 N·m/rad, 5 mJ at 1e3. That is #67's mass-scaled softness (a heavy load sinks; here a stiff spring is
+out-pushed), and it needs #67's fix: a contact whose stiffness is its material's, met in the direct solve (§101).
+
+**Decision.** No change to the solver. The test `a_falling_chain_jammed_on_a_sprung_ball_gains_no_energy` stays
+ignored, its reason now #67 and this decision; §104's proposed fix is withdrawn. #43's other failing seeds have other
+causes (§104) and come next; #67's direct solve stays design-sized, after the other bugs.
