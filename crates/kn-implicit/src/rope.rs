@@ -11,7 +11,7 @@ use crate::model::{RopePlace, Spool};
 use crate::rows::Rows;
 
 /// A rope node, in its body's frame.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Node {
     pub body: usize,
     pub place: RopePlace,
@@ -24,7 +24,7 @@ pub(crate) struct Node {
 }
 
 /// A span between nodes `i` and `i + 1`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Span {
     pub free: f64,
     /// Its ends this tick, world.
@@ -39,7 +39,7 @@ pub(crate) struct Span {
 }
 
 /// A rope.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Rope {
     pub nodes: Vec<Node>,
     pub spans: Vec<Span>,

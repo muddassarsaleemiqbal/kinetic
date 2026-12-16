@@ -8,7 +8,7 @@ use kn_units::{Henries, Ohms, Radians, RadiansPerSecond, Seconds, VoltSecondsPer
 use crate::{DcMotor, Resistor};
 
 /// A stateless 12 V source behind 10 mΩ (Thévenin): its stamp never changes, so a part of it can be latent.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Source {
     terminals: [Node; 1],
 }
@@ -66,7 +66,7 @@ fn a_skipped_part_the_commit_moves_commits_its_steady_elements() {
 }
 
 /// A conductance to the reference whose [`Element::stamp_key`] lies: the same key whatever its conductance.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Lying {
     terminals: [Node; 1],
     g: f64,

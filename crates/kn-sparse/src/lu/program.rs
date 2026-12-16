@@ -20,7 +20,7 @@ use crate::Scalar;
 const LARGEST: usize = 2_000_000;
 
 /// A pattern's recorded elimination.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Program {
     /// Each row's entries of `lower`: `rows[i]..rows[i + 1]`.
     rows: Vec<u32>,
@@ -34,7 +34,7 @@ pub(super) struct Program {
 }
 
 /// Whether a pattern's elimination is recorded.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) enum Recorded {
     /// Not yet looked at.
     #[default]

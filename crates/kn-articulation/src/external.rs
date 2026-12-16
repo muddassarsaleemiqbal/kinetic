@@ -8,7 +8,7 @@
 use kn_math::DVec3;
 
 /// One side of an external row.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ExternalSide {
     /// A body: the row's direction as a force `force` (world) through its point `local` (the body's own frame), and
     /// a moment `moment` (world).
@@ -35,7 +35,7 @@ pub enum ExternalSide {
 /// (module documentation); each bound is taken over a substep `h` as an impulse `h F`. A gap or a position is the
 /// row's as the kind was set; the solver carries it on with the row's own motion, `Σ h J v` over every substep since
 /// ([`ExternalEntry::moved`]), so it need not be set again each step.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ExternalKind {
     /// Holds `J v` at `rate` while `|F| ≤ max(0, cap + slope |J v|)`: a dry clutch or a brake that sticks, then
     /// slips at its cap. The cap is read from the row's velocity as the solve stands (its current iterate), so a
@@ -88,7 +88,7 @@ pub enum ExternalKind {
 }
 
 /// An external row as a world keeps it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExternalEntry {
     /// Its sides; a side that is gone (a removed body, a broken joint) stands still.
     pub sides: [Option<ExternalSide>; 2],

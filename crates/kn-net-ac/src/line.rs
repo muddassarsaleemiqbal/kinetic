@@ -14,7 +14,7 @@ use kn_net_core::{Ctx, Element, Node};
 const ALPHA: f64 = 0.003_93;
 
 /// A line of up to four conductors (A, B, C and the neutral). Terminals: each conductor's start, then each end.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Line {
     terminals: Vec<Node>,
     r20: Ohms,

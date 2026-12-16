@@ -16,7 +16,7 @@ const RHO_20: f64 = 1.7241e-8;
 const ALPHA: f64 = 0.003_93;
 
 /// A copper conductor between two electrical nodes, heating a heat node.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Cable {
     /// Electrical ends, then the heat node.
     terminals: [Node; 3],

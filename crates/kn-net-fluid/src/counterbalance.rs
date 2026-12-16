@@ -65,7 +65,7 @@ fn into_shut(x0: f64, x: f64) -> f64 {
 }
 
 /// A counterbalance valve. Terminals: V (valve side), L (load side), X (pilot).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Counterbalance {
     terminals: [Node; 3],
     setting: Pascals,

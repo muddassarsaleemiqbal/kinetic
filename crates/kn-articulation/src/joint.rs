@@ -9,7 +9,7 @@ use kn_units::{
 use kn_structure::Member;
 
 /// The kind of joint, with its motion limits.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum JointKind {
     /// No relative motion: a weld or a bolted flange.
     Fixed,
@@ -28,7 +28,7 @@ pub enum JointKind {
 }
 
 /// A joint's spring and damper about its rest position (zero angle or travel), for hinges, sliders and balls.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Compliance {
     /// Angular stiffness (hinge, ball).
     pub angular_stiffness: NewtonMetersPerRadian,
@@ -41,7 +41,7 @@ pub struct Compliance {
 }
 
 /// Dry (Coulomb) friction in a joint's free motion: the torque or force needed to move it.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct JointFriction {
     /// Breakaway torque for hinges and balls.
     pub torque: NewtonMeters,
@@ -54,7 +54,7 @@ pub struct JointFriction {
 /// Each body carries a joint frame, given in the body's own coordinates: the anchor point and an orientation whose
 /// x axis is the hinge axis, the slider's direction, or the member's long axis. In the rest position the two frames
 /// coincide in the world.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct JointDesc {
     /// What kind of joint.
     pub kind: JointKind,

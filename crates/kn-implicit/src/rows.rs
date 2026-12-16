@@ -21,7 +21,7 @@ pub(crate) const BODIES: usize = 6;
 pub(crate) const OFF: f64 = 1e30;
 
 /// A row group.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Rows {
     /// The bodies it joins, by body index (static bodies left out).
     pub bodies: [usize; BODIES],

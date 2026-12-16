@@ -8,7 +8,7 @@ use kn_net_core::stamp::{at, between};
 use kn_net_core::{Ctx, Element, Node};
 
 /// Which fault is applied.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum FaultKind {
     /// No fault.
     None,
@@ -19,7 +19,7 @@ pub enum FaultKind {
 }
 
 /// A fault point. Terminals: a, b, c and earth (or the protective conductor).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Fault {
     terminals: [Node; 4],
     /// The fault applied.

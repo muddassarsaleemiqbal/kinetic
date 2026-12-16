@@ -31,7 +31,7 @@ pub struct BodyDesc {
 }
 
 /// A joint's kind.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     /// No relative motion: merged into one rigid body before the solve.
     Fixed,
@@ -74,7 +74,7 @@ pub struct JointDesc {
 }
 
 /// Where a rope node holds the rope, in its body's frame.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum RopePlace {
     /// Made fast to a point.
     Point(DVec3),
@@ -102,7 +102,7 @@ pub struct RopeNode {
 
 /// A drum's rope, wound in layers across the drum's width, each `d √3 / 2` above the last (as `kn-rope`'s spool): the
 /// radius the rope leaves at grows with the rope wound on it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Spool {
     /// The rope's centreline radius in the first layer, m.
     pub root: f64,
@@ -163,7 +163,7 @@ pub struct CouplingDesc {
 }
 
 /// The solver's settings.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     /// The step, s.
     pub step: f64,

@@ -32,7 +32,7 @@ pub struct ReactionIndex {
 }
 
 /// What a row group is.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Owner {
     /// A joint, by solver joint.
     Joint(usize),
@@ -43,14 +43,14 @@ pub(crate) enum Owner {
 }
 
 /// A coupling: its terms (solver joint, ratio) and the value held.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Coupling {
     pub terms: Vec<(usize, f64)>,
     pub rest: f64,
 }
 
 /// Work and time of the steps so far.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Stats {
     /// Steps taken.
     pub steps: u64,
@@ -71,7 +71,7 @@ pub struct Stats {
 }
 
 /// Reusable per-step scratch buffers (zero heap allocations in the hot tick loop).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Scratch {
     pub free: Vec<(DVec3, DVec3)>,
     pub x: Vec<f64>,
@@ -88,6 +88,7 @@ pub(crate) struct Scratch {
     pub old_kkt: Vec<(DVec3, DVec3)>,
     pub stiffen_k: Vec<(f64, f64)>,
     /// Pass-0 body diagonal blocks (mass + inertia + stiffen) and momentum RHS, reused across active-set passes.
+    #[serde(with = "kn_save::array::vec")]
     pub base_diag: Vec<[f64; 36]>,
     pub base_rhs: Vec<[f64; 6]>,
     /// Per-body flag set by `check_contacts` when a body's folded contact matrix block changed since last pass.
@@ -98,7 +99,7 @@ pub(crate) struct Scratch {
 }
 
 /// The implicit machine solver.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Solver {
     pub(crate) settings: Settings,
     pub(crate) bodies: Vec<Body>,

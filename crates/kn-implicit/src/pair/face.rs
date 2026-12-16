@@ -23,7 +23,7 @@ const DIRTY_DV: f64 = 5e-5;
 const MIN_SPREAD: f64 = 1e-10;
 
 /// One normal contact corner inside a compact face (hot fields only).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 struct NormalPt {
     ja: DVec3,
     jb: DVec3,
@@ -36,7 +36,7 @@ struct NormalPt {
 }
 
 /// Cold write-back data for one [`Face`], read only once after sweeps finish.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 struct FaceCold {
     contact_start: usize,
     count: usize,
@@ -45,7 +45,7 @@ struct FaceCold {
 }
 
 /// One tangent row at the face centre of pressure.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 struct TanRow {
     ja: DVec3,
     jb: DVec3,
@@ -70,7 +70,7 @@ impl TanRow {
 }
 
 /// One packed contact face ready for Gauss-Seidel sweeps (hot fields + inline impulses).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 struct Face {
     sa: usize,
     sb: usize,
@@ -99,7 +99,7 @@ pub(super) fn slots(c: &PairContact, bodies: &[Body], fixed_slot: usize) -> (usi
 }
 
 /// Scratch buffers reused across steps for face-based sweeps.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct FaceSweeps {
     runs: Vec<(usize, usize)>,
     order: Vec<usize>,

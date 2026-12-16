@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde.workspace = true
+kn-save.workspace = true
 kn-articulation.workspace = true
 kn-body.workspace = true
 kn-constraint.workspace = true

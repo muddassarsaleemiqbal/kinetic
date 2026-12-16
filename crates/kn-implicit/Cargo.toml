@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde.workspace = true
+kn-save.workspace = true
 kn-geom.workspace = true
 kn-math.workspace = true
 kn-sparse.workspace = true

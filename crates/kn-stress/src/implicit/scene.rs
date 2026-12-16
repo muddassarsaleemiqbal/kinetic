@@ -2,6 +2,8 @@
 //! supporting single machines (`A-machine`, `A-monster`), whole-frame parallel fleets (`B-fleet`), and mixed worlds
 //! (`F-everything`).
 
+mod save;
+
 use std::time::Instant;
 
 use kn_couple::Line;
@@ -440,6 +442,14 @@ impl Scene for ImplicitScene {
                 FleetIsland::Implicit(_) => None,
             })
             .collect()
+    }
+
+    fn save(&self) -> Result<Vec<Vec<u8>>, String> {
+        self.save_islands()
+    }
+
+    fn load(&mut self, saves: &[Vec<u8>]) -> Result<(), String> {
+        self.load_islands(saves)
     }
 
     fn stages_mut(&mut self) -> Vec<&mut Stage> {

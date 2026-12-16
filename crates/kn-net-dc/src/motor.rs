@@ -11,7 +11,7 @@ use kn_net_core::stamp::{at, between};
 use kn_net_core::{Branch, Ctx, Element, Node, PortKind};
 
 /// A DC motor.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct DcMotor {
     terminals: [Node; 2],
     k: VoltSecondsPerRadian,

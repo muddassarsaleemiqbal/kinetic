@@ -1,0 +1,135 @@
+//! The save gate (plan 1.06): a scene's worlds and networks, saved part way through and read back, are bit for bit
+//! the ones they were saved from, and go on bit for bit as they would have.
+//!
+//! Two copies of a scene are built from one seed and stepped alike. The second is then read back from the first's
+//! save ([`Scene::save`], [`Scene::load`]): every world made afresh from its bytes ([`World::restore`]), every
+//! machine solver too (`kn_implicit::Solver::restore`), every network read back over its own elements
+//! ([`kn_net::Network::load`]). A save that lost anything the next steps read (a kept impulse, a
+//! sleep timer, an element's state) shows as the two copies' hashes parting.
+
+use kn_physics::World;
+
+use crate::{Kind, Scene, Stage, build};
+
+/// What the save gate found for one scene.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoundTrip {
+    /// Bytes saved over every stage.
+    pub bytes: usize,
+    /// The scene's hash when it was saved.
+    pub saved: u64,
+    /// The hashes of the scene stepped on and of its restored copy stepped on alike.
+    pub after: [u64; 2],
+}
+
+/// Steps a scene `steps` steps, by whole frames where it steps its islands in parallel, as the bench does.
+pub fn advance(scene: &mut dyn Scene, steps: u32) {
+    if scene.is_parallel_frame() {
+        let per = scene.info().steps_per_frame.max(1);
+        for _ in 0..(steps / per) {
+            scene.step_frame();
+        }
+        for _ in 0..(steps % per) {
+            scene.step();
+        }
+    } else {
+        for _ in 0..steps {
+            scene.step();
+        }
+    }
+}
+
+/// The saves read in turn by [`Scene::load`].
+pub type Reader<'a> = core::slice::Iter<'a, Vec<u8>>;
+
+/// A stage's saves: its world's, then each network's, then each AC network's.
+///
+/// # Errors
+///
+/// A part that cannot be written.
+pub fn save_stage(stage: &Stage, out: &mut Vec<Vec<u8>>) -> Result<(), String> {
+    out.push(stage.world.save().map_err(|e| format!("saving a world: {e}"))?);
+    for c in &stage.nets {
+        out.push(c.net.save().map_err(|e| format!("saving a network: {e}"))?);
+    }
+    for c in &stage.ac {
+        out.push(c.net.save().map_err(|e| format!("saving an AC network: {e}"))?);
+    }
+    Ok(())
+}
+
+/// Reads a stage back from [`save_stage`]'s saves: its world made afresh from its bytes, its networks read back over
+/// their own elements.
+///
+/// # Errors
+///
+/// Too few saves, or one that cannot be read.
+pub fn load_stage(stage: &mut Stage, saves: &mut Reader<'_>) -> Result<(), String> {
+    let bytes = saves.next().ok_or("too few saves")?;
+    stage.world = World::restore(bytes).map_err(|e| format!("reading a world: {e}"))?;
+    for c in &mut stage.nets {
+        load_network(&mut c.net, saves)?;
+    }
+    for c in &mut stage.ac {
+        load_network(&mut c.net, saves)?;
+    }
+    Ok(())
+}
+
+/// Reads the next save over `net`.
+///
+/// # Errors
+///
+/// Too few saves, or one that cannot be read.
+pub fn load_network<S>(net: &mut kn_net::Network<S>, saves: &mut Reader<'_>) -> Result<(), String>
+where
+    S: kn_net::Scalar + serde::Serialize + serde::de::DeserializeOwned,
+{
+    let bytes = saves.next().ok_or("too few saves")?;
+    net.load(bytes).map_err(|e| format!("reading a network: {e}"))
+}
+
+/// Builds the scene twice, steps both `before` steps, restores the second from the first's save, checks that saving
+/// the restored copy gives the same bytes, and steps both `after` more.
+///
+/// # Errors
+///
+/// A save that cannot be written or read, a restored copy whose save differs from the one it was read from, or a
+/// scene whose two copies differ before the save (a scene that is not deterministic).
+pub fn round_trip(kind: Kind, scale: u32, seed: u64, before: u32, after: u32) -> Result<RoundTrip, String> {
+    let mut a = build(kind, scale, seed);
+    let mut b = build(kind, scale, seed);
+    advance(a.as_mut(), before);
+    advance(b.as_mut(), before);
+    let saved = a.hash();
+    if b.hash() != saved {
+        return Err(format!("{kind:?}: its two copies differ before the save"));
+    }
+    let saves = a.save().map_err(|e| format!("{kind:?}: {e}"))?;
+    b.load(&saves).map_err(|e| format!("{kind:?}: {e}"))?;
+    if b.save().map_err(|e| format!("{kind:?}: {e}"))? != saves {
+        return Err(format!("{kind:?}: the restored copy saves differently"));
+    }
+    if b.hash() != saved {
+        return Err(format!("{kind:?}: the restored copy's hash differs from the saved scene's"));
+    }
+    advance(a.as_mut(), after);
+    advance(b.as_mut(), after);
+    Ok(RoundTrip { bytes: saves.iter().map(Vec::len).sum(), saved, after: [a.hash(), b.hash()] })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::round_trip;
+    use crate::Kind;
+
+    /// Scene A (the machine: joints, contacts, hydraulics coupled to its rams) saved after a few steps goes on bit for
+    /// bit as the scene it was saved from. Every scene is checked by `cargo run --example save` (`kn-stress`).
+    #[test]
+    fn machine_round_trips_bit_for_bit() {
+        let r = round_trip(Kind::Machine, 1, 1, 6, 6);
+        let r = r.unwrap();
+        assert_eq!(r.after[0], r.after[1], "{r:?}");
+        assert!(r.bytes > 0);
+    }
+}

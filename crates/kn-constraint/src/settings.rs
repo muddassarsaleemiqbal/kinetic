@@ -4,7 +4,7 @@ use kn_math::DVec3;
 use kn_units::{MetersPerSecondSquared, Seconds};
 
 /// How the world is stepped.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     /// Gravitational acceleration, world (y is up), in m/s².
     pub gravity: DVec3,

@@ -28,7 +28,7 @@ mod weight;
 pub use clamp::Clamp;
 
 /// Where a node holds the rope, in its body's frame.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Place {
     /// A point the rope is made fast to.
     Point(DVec3),
@@ -47,7 +47,7 @@ pub enum Place {
 
 /// A node: a body, where on it the rope is held, how it grips, and where the rope's tangent points lay on it in its
 /// frame when last read (`None` before the first reading).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Node<B> {
     /// The body.
     pub body: B,
@@ -101,7 +101,7 @@ impl<B> Node<B> {
 }
 
 /// A straight span's ends, world.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Span {
     /// Its end on the node before it.
     pub a: DVec3,
@@ -125,7 +125,7 @@ impl Span {
 
 /// A straight span: its free length, its tension's kept impulse and the substep it was solved over, and its ends
 /// when last read.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Segment {
     /// Its free (unstretched) length, m.
     pub free: f64,
@@ -154,7 +154,7 @@ impl Segment {
 const SHORTEST: f64 = 1e-3;
 
 /// A rope over its nodes.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Rope<B> {
     /// Start, rims, end.
     pub nodes: Vec<Node<B>>,

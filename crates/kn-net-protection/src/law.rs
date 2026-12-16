@@ -3,7 +3,7 @@
 use kn_units::Seconds;
 
 /// An inverse-time thermal law (see the module's notes).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct InverseTime {
     /// The exponent `a`: 2 for a resistively heated bimetal.
     pub exponent: f64,

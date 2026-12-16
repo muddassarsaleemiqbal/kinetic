@@ -47,7 +47,7 @@ pub enum JointError {
 }
 
 /// The world.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct World {
     pub(crate) settings: Settings,
     pub(crate) bodies: Vec<BodyEntry>,
@@ -74,7 +74,9 @@ pub struct World {
     pub(crate) broad: Broad,
     /// Bodies moved from outside (teleports), counted, so the still grid knows when to rebuild.
     pub(crate) moves: u64,
-    /// The packed solver for lone bodies.
+    /// The packed solver for lone bodies. A save leaves it out and a restored world starts it afresh, as a clone
+    /// does (`Lone`'s `Clone`): it holds one step's working state, rebuilt at every step's start.
+    #[serde(skip)]
     pub(crate) lone: Lone,
     /// Body pairs joined by a joint, which never collide (sorted).
     pub(crate) jointed: Vec<(usize, usize)>,

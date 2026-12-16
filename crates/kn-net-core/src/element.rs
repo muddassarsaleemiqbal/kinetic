@@ -20,7 +20,7 @@ use kn_units::{
 use crate::Scalar;
 
 /// A node of a network. [`Node::REFERENCE`] is the datum: earth, the tank's atmosphere, or absolute zero.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Node(pub(crate) usize);
 
 impl Node {
@@ -35,7 +35,7 @@ impl Node {
 }
 
 /// What flows through a node: it sets the node's units and the solver's tolerances there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Domain {
     /// Electricity: volts and amperes.
     Electric,
@@ -112,7 +112,7 @@ impl Domain {
 }
 
 /// What the elements see of the step being solved.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Ctx {
     /// The step's length (backward Euler for every stored quantity).
     pub dt: Seconds,
@@ -213,8 +213,37 @@ impl<S: Scalar, T: Element<S> + Clone> ElementClone<S> for T {
     }
 }
 
+/// An element's save (plan 1.06): every element is plain data that `serde` can write, so a saved network's
+/// elements are written with `kn-save` and read back into the same elements of a network built the same way
+/// ([`crate::Network::load`]), each into its own type.
+pub trait ElementSave {
+    /// Writes it.
+    ///
+    /// # Errors
+    ///
+    /// If one of its numbers cannot be written (a sequence of unknown length).
+    fn save(&self) -> Result<Vec<u8>, kn_save::Error>;
+    /// Reads it back from what [`ElementSave::save`] wrote, over itself.
+    ///
+    /// # Errors
+    ///
+    /// If `bytes` is not the save of an element of its type.
+    fn load(&mut self, bytes: &[u8]) -> Result<(), kn_save::Error>;
+}
+
+impl<T: serde::Serialize + serde::de::DeserializeOwned> ElementSave for T {
+    fn save(&self) -> Result<Vec<u8>, kn_save::Error> {
+        kn_save::to_bytes(self)
+    }
+
+    fn load(&mut self, bytes: &[u8]) -> Result<(), kn_save::Error> {
+        *self = kn_save::from_bytes(bytes)?;
+        Ok(())
+    }
+}
+
 /// A network element.
-pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + core::fmt::Debug {
+pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + ElementSave + core::fmt::Debug {
     /// The nodes it connects, in its own terminal order.
     fn terminals(&self) -> &[Node];
 
@@ -330,7 +359,7 @@ pub trait Element<S: Scalar>: Any + Send + Sync + ElementClone<S> + core::fmt::D
 /// tank's oil, each of its lines through a fitting of its own). Within a step each element reads the contents the
 /// last commit left, so elements on one store do not join their parts of the network into one: each part is solved
 /// on its own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Store(pub(crate) usize);
 
 /// A typed handle to an element in a network.

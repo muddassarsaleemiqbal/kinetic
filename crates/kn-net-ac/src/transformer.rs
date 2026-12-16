@@ -16,7 +16,7 @@ use kn_net_core::stamp::{add, at};
 use kn_net_core::{Ctx, Element, Node};
 
 /// A Dyn11 transformer. Terminals: high side A, B, C; low side a, b, c, n.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Transformer {
     terminals: [Node; 7],
     ratio: f64,

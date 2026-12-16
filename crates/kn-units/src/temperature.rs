@@ -9,7 +9,8 @@ const CELSIUS_OFFSET: f64 = 273.15;
 ///
 /// Absolute temperatures are affine: subtracting two gives a [`DeltaKelvin`], and adding a [`DeltaKelvin`] gives a
 /// new absolute temperature. Adding two absolute temperatures is meaningless and does not compile.
-#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 #[repr(transparent)]
 pub struct Kelvin(f64);
 

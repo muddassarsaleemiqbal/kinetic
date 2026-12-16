@@ -7,7 +7,7 @@ use kn_math::DVec3;
 /// The anchors move with their bodies, but the normal stays fixed in world axes for the step (Catto, "Solver2D",
 /// 2024, as in Box2D v3). A normal held in body a's axes turned with it: a shaft turning ten radians a step swung
 /// its normal round, and a contact two metres off read as touching.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ContactPoint {
     /// The anchor on body a, in a's coordinates.
     pub local_a: DVec3,

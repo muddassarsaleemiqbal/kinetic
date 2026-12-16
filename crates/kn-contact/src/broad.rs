@@ -31,7 +31,7 @@ const STRIDE: usize = 64;
 const CHUNK: usize = 256;
 
 /// A box in world axes.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Bounds {
     min: DVec3,
     max: DVec3,
@@ -97,7 +97,7 @@ fn hash(x: f64, y: f64, z: f64) -> u64 {
 }
 
 /// The broad phase's state, kept from step to step.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Broad {
     /// Each body's bounds when last computed (a still body's stay as they were), and its enlarged box.
     tight: Vec<Option<Bounds>>,

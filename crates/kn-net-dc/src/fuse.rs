@@ -7,7 +7,7 @@ use kn_net_core::{Branch, Ctx, Element, Node};
 use kn_net_protection::{BLADE_FUSE, InverseTime};
 
 /// A fuse.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Fuse {
     terminals: [Node; 2],
     rating: Amps,

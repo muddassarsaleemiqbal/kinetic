@@ -36,7 +36,7 @@ const STROKE: f64 = 0.06;
 const PATHS: [(usize, usize); 5] = [(0, 1), (2, 4), (5, 3), (2, 5), (4, 3)];
 
 /// One section of an open-centre bank valve with a motor spool. Terminals: C, N, P, T, A, B.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct SectionalValve {
     terminals: [Node; 6],
     area: SquareMeters,

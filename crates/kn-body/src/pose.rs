@@ -3,7 +3,7 @@
 use kn_math::{DQuat, DVec3};
 
 /// Where a body is: its origin (its centre of mass) in the world, in metres, and its orientation.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Pose {
     /// The position, in metres.
     pub position: DVec3,

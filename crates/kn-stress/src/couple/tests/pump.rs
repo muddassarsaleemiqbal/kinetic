@@ -114,7 +114,7 @@ fn an_unpowered_light_rotor_pumping_a_light_load_gains_no_energy() {
 }
 
 /// A pressure supply: `p_set` behind a conductance `g` (m³/(s·Pa)), a stiff source of oil at a node.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Supply {
     pub(super) terminals: [Node; 1],
     pub(super) pressure: f64,

@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use crate::ContactPoint;
 
 /// One touching pair: its bodies (lower index first), where its points are, and how its manifold was found.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PairEntry {
     /// The lower body.
     pub a: usize,
@@ -21,7 +21,7 @@ pub struct PairEntry {
 
 /// How a pair's manifold was found: b's pose in a's coordinates then, and the distance out to which its points
 /// were taken.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Found {
     /// b's pose in a's coordinates.
     pub relative: kn_body::Pose,
@@ -44,7 +44,7 @@ impl PairEntry {
 }
 
 /// Every touching pair, sorted by `(a, b)`, and their points.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct ContactSet {
     pairs: Vec<PairEntry>,
     points: Vec<ContactPoint>,

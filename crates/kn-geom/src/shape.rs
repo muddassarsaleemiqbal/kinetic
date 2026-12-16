@@ -4,7 +4,7 @@ use kn_math::DVec3;
 use kn_units::{CubicMeters, Meters};
 
 /// A body's collision and mass shape, centred on the body's origin.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Shape {
     /// A box with these half extents along its local x, y and z.
     Box {

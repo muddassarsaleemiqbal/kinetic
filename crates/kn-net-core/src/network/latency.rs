@@ -40,7 +40,7 @@ use crate::Scalar;
 use crate::element::{Ctx, Element};
 
 /// An element's stamp as kept for comparison: its key, or its flows and Jacobian.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Stamp<S: Scalar> {
     key: Option<u64>,
     flows: Vec<S>,
@@ -48,6 +48,7 @@ pub(crate) struct Stamp<S: Scalar> {
 }
 
 /// An element handed out to change, and its stamp before.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Touch<S: Scalar> {
     element: usize,
     before: Stamp<S>,

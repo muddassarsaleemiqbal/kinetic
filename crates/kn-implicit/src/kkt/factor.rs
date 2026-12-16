@@ -13,21 +13,25 @@ use super::dense::{self, Block};
 use super::split::{Late, Share};
 
 /// The factor's numbers: the assembled matrix, `L`'s blocks and each diagonal's Cholesky.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Factor {
     /// Every slot's block of the assembled matrix.
+    #[serde(with = "kn_save::array::vec")]
     pub a: Vec<Block>,
     /// Whether the last factorisation kept what a partial re-factorisation needs.
     saved: bool,
     /// The blocks assembly is about to write since the last factorisation, each as it was: the only blocks that can
     /// have changed.
+    #[serde(with = "kn_save::array::pairs")]
     touched: Vec<(usize, Block)>,
     /// Every slot's block of the factor: `Y = W L_kk⁻ᵀ` for a column slot (`W` its block before scaling, `L_kk` its
     /// column's diagonal Cholesky factor), the diagonal's Cholesky for a diagonal slot (§74). While the factorisation
     /// runs, a slot whose column is not yet scaled holds its working block instead: the assembled one less the updates
     /// so far, scaled in place when its column comes (§78).
+    #[serde(with = "kn_save::array::vec")]
     vals: Vec<Block>,
     /// The products of the shares' updates into the top, made side by side and subtracted in order after.
+    #[serde(with = "kn_save::array::vec")]
     cross: Vec<Block>,
     /// By position: whether a partial re-factorisation redoes it.
     mark: Vec<bool>,

@@ -26,7 +26,7 @@ const TRANSITION: [f64; 2] = [2_300.0, 4_000.0];
 const ITERATIONS: usize = 60;
 
 /// A hose or pipe.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Hose {
     terminals: [Node; 2],
     bore: Meters,

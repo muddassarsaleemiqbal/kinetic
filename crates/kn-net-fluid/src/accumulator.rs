@@ -20,7 +20,7 @@ const ADIABATIC: f64 = 1.4;
 const KNEE: f64 = 5e4;
 
 /// A gas-charged accumulator at a node.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Accumulator {
     terminals: [Node; 1],
     gas: f64,

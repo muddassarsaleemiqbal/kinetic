@@ -3,7 +3,7 @@
 use kn_units::{KilogramsPerCubicMeter, Pascals};
 
 /// A structural material.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Material {
     /// Density.
     pub density: KilogramsPerCubicMeter,

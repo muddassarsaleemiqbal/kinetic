@@ -18,7 +18,7 @@ use kn_math::{DMat3, DVec3};
 use crate::{Tree, world_inertia};
 
 /// A body welded into a composite link.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Rider {
     /// The body's index in the world.
     pub body: usize,
@@ -48,7 +48,7 @@ pub struct Rider {
 /// What a body carries: mass that rides it rigidly, at its own centre of mass with its own inertia, as soil in a
 /// bucket, fuel in a tank or water in a hull does over one step (`docs/design/consistency.md` §2,
 /// `set_body_payload`). Its weight acts at its own centre of mass, so a tank's fuel at one end tips its body.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Load {
     /// Its mass.
     pub mass: f64,

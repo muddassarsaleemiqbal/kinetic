@@ -4,6 +4,7 @@ mod component;
 mod latency;
 mod newton;
 mod ports;
+mod save;
 mod substep;
 
 use crate::Scalar;
@@ -17,7 +18,7 @@ use kn_units::{RadiansPerSecond, Seconds};
 const COMMITS_PER_TASK: usize = 128;
 
 /// How a network is solved.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     /// Newton iterations allowed per step.
     pub max_iterations: u32,
@@ -78,7 +79,7 @@ impl Default for Settings {
 }
 
 /// How a solve went.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Report {
     /// Newton iterations taken.
     pub iterations: u32,
@@ -105,7 +106,7 @@ pub struct Report {
 
 /// Compact storage for a port's linearisation right-hand side (`(local unknown, dI/drate)`): inline for up to four
 /// non-reference terminals (every hydraulic, DC and AC port in Kinetic), heap-backed only for larger custom elements.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum PortRhs<S: Scalar> {
     Inline { entries: [(usize, S); 4], len: u8 },
     Heap(Vec<(usize, S)>),
@@ -159,7 +160,7 @@ impl<S: Scalar> PortRhs<S> {
 }
 
 /// A port's linearisation, found by [`Network::solve`] and used by [`Network::commit`].
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PortLine<S: Scalar> {
     pub(crate) element: usize,
     /// The element's component (`usize::MAX` for none).
@@ -176,10 +177,14 @@ pub(crate) struct PortLine<S: Scalar> {
 }
 
 /// A network of one scalar kind: `f64` for DC, fluids and heat; [`kn_math::Complex`] for AC phasors.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Network<S: Scalar> {
     pub(crate) settings: Settings,
     /// Each node's domain; index 0 is the reference.
     pub(crate) domains: Vec<Domain>,
+    /// Its elements. A save writes each one on its own ([`Network::save`]), since only a network built the same way
+    /// knows their types to read them back into.
+    #[serde(skip)]
     pub(crate) elements: Vec<Box<dyn Element<S>>>,
     /// Each node's potential; `x[0]` is the reference's zero.
     pub(crate) x: Vec<S>,

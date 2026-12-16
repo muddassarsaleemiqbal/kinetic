@@ -3,7 +3,7 @@
 use kn_units::{JoulesPerKilogram, JoulesPerKilogramKelvin, KilogramsPerCubicMeter, PascalSeconds, Pascals};
 
 /// A liquid's properties.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Fluid {
     /// Density.
     pub density: KilogramsPerCubicMeter,

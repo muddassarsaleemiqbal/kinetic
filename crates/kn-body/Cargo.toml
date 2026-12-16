@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde.workspace = true
 kn-geom.workspace = true
 kn-math.workspace = true
 kn-units.workspace = true

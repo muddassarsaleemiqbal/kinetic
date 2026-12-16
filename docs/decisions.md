@@ -7913,3 +7913,49 @@ stop takes them together; and the refusals. Every existing test is unchanged, bi
 
 **Still to do.** `World::export` omits external rows, as it omits payloads, added inertias and damping (speed-phase
 list). A one-sided row's restitution is none; the network crates' rows will say if they need one.
+
+## 124. Full-state save and restore: every part written whole through `serde` in a fixed binary form (plan 1.06) (2026-12-16)
+
+**Decision.** A new foundation crate, `kn-save`, writes any `serde` value in a fixed binary form: a magic number and
+a version, then little-endian fixed-width numbers, floats as their exact bits (−0.0 and every NaN payload kept),
+lengths as `u64`, enum variants as `u32`, structs and tuples with no framing. It reads back only what it wrote (no
+self-description, no skipped fields, no trailing bytes) and refuses anything else with an error, never a panic.
+Every type the physics world, the machine solver (`kn-implicit`) and the networks carry derives `Serialize` and
+`Deserialize`, and the three get a save and a restore:
+
+- `World::save` / `World::restore`: the whole world, structure and state, read back as a new world.
+- `Solver::save` / `Solver::restore` (`kn-implicit`): the same for the machine solver, its factor included.
+- `Network::save` / `Network::load`: a network's own state and each element's state on its own (`ElementSave`,
+  given to every element that `serde` can write, as `ElementClone` is to every element that is `Clone`), read back
+  over a network the builder made from the same design.
+
+**Why whole, not a hand-picked list of state.** The determinism hash already showed how easily a hand-kept list
+misses a field (the audit of 2026-12-11 found the gate hashing positions alone). Writing every field leaves nothing
+to forget: a field added later is saved the day it is added, or the crate stops compiling. Only three things are
+left out, each because it is rebuilt exactly from what is saved: a body's collider (made again from its shape, as
+`World::add_body` makes it), the machine solver's pieces' colliders likewise, and two buffers that every use clears
+first (the packed solver's one step of working state, which a clone already starts afresh, and the narrow phase's
+manifold buffer).
+
+**Why a network's elements are read back into a built network.** Elements are parts that register themselves (R5):
+no list of their types exists to read a boxed element back by, and making one would be the central list R5 forbids.
+A vehicle's networks are always made by the builder from its design (R1), so a load rebuilds the design first and
+reads the state into it; a save whose element count differs is refused.
+
+**Why our own format rather than an existing one.** `serde` itself is already a dependency. A self-written binary
+writer and reader is a few hundred lines, holds every float exactly as its bits, has no new dependency to vet and no
+other project's format to track, and we decide when its layout changes. Arrays longer than `serde`'s own 32 (the machine solver's 6 × 6 blocks) go
+through `kn_save::array`.
+
+**Test and gate.** `kn-save`'s tests (4): every kind of value round-trips, NaN payloads and −0.0 included; long
+arrays round-trip; a short, trailing, foreign or wrong-version save is refused. `kn-stress`'s `save::round_trip`
+builds a scene twice from one seed, steps both, replaces the second's worlds, solvers and networks with reads of the
+first's saves, checks the restored copy saves the same bytes, then steps both on and compares hashes. In CI: scene A
+(`machine_round_trips_bit_for_bit`, 6 + 6 steps). By hand (`cargo run --release -p kn-stress --example save`), all
+11 stress scenes at full size, 240 steps saved and 240 more: **every scene bit for bit**. Saves run from 0.8 MB
+(hydraulics) to 95 MB (pickups, everything); size is a speed-phase item, not a correctness one. Every existing test
+is unchanged, bit for bit: the derives change no behaviour.
+
+**Still to do.** A save's size (the speed phase may skip pure caches such as the factor where a rebuild gives the
+same bits, each checked by the gate). Versioning beyond refusing another version comes with the first save a player
+keeps (Phase 3's career save).

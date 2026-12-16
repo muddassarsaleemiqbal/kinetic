@@ -31,7 +31,7 @@ const RISE: f64 = 0.01;
 const STIFF: f64 = 0.5;
 
 /// An incandescent lamp.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Lamp {
     terminals: [Node; 2],
     rated_power: Watts,

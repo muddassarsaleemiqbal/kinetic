@@ -15,7 +15,7 @@ const CELL_FULL: f64 = 2.12;
 const CELL_EMPTY: f64 = 1.94;
 
 /// A lead-acid battery.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Battery {
     terminals: [Node; 2],
     cells: f64,

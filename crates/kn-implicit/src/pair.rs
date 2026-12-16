@@ -36,7 +36,7 @@ const SLEEP_W: f64 = 0.05;
 const SLEEP_TIME: f64 = 0.5;
 
 /// One dynamic contact point between two moving bodies (or a loose body and a static surface when `body_a == usize::MAX`).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PairContact {
     /// First body index (`usize::MAX` for static surface).
     pub body_a: usize,
@@ -60,13 +60,15 @@ pub(crate) struct PairContact {
 }
 
 /// Persistent state for moving-body contacts and loose bodies.
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct PairState {
     /// Whether any dynamic pair can ever collide (false on crane-only scenes -> zero overhead).
     pub active: bool,
     /// When every non-zero-group moving body shares one group, two non-zero bodies can never collide.
     single_group: bool,
-    /// Pre-built parry colliders per `[body][piece]`.
+    /// Pre-built parry colliders per `[body][piece]`. A save leaves them out; a restored solver makes them again from
+    /// its bodies' pieces ([`PairState::rebuild_colliders`]), as [`PairState::new`] made them.
+    #[serde(skip)]
     colliders: Vec<Vec<SharedShape>>,
     /// Sorted body pairs connected by a joint (never collide).
     jointed: Vec<(usize, usize)>,
@@ -90,7 +92,8 @@ pub(crate) struct PairState {
     inv_m_gen: u32,
     /// Reusable compact face-based PGS scratch buffers.
     face_sweeps: face::FaceSweeps,
-    /// Reusable narrow-phase manifold scratch buffer.
+    /// Reusable narrow-phase manifold scratch buffer, cleared before each use (left out of a save).
+    #[serde(skip)]
     manifolds: Vec<ContactManifold<(), ()>>,
     /// One patch's points within the margin (on each body and their distance), and their positions and depths, from
     /// which [`reduce::keep`] picks the ones a patch keeps.
@@ -137,15 +140,24 @@ fn body_aabb(b: &Body, r: &DMat3, grow: f64) -> Option<(DVec3, DVec3)> {
     Some((c - ext, c + ext))
 }
 
+/// Each body's pieces' colliders.
+fn colliders_of(bodies: &[Body]) -> Vec<Vec<SharedShape>> {
+    bodies.iter().map(|b| b.pieces.iter().map(|p| collider(&p.shape)).collect()).collect()
+}
+
 impl PairState {
+    /// Makes the colliders again from the bodies' pieces, after a restore.
+    pub(crate) fn rebuild_colliders(&mut self, bodies: &[Body]) {
+        self.colliders = colliders_of(bodies);
+    }
+
     /// Builds collider cache and detects whether any moving pair can collide.
     pub(crate) fn new(bodies: &[Body], jointed_pairs: &[(usize, usize)]) -> Self {
         let mut jointed: Vec<(usize, usize)> =
             jointed_pairs.iter().map(|&(a, b)| if a <= b { (a, b) } else { (b, a) }).collect();
         jointed.sort_unstable();
         jointed.dedup();
-        let colliders: Vec<Vec<SharedShape>> =
-            bodies.iter().map(|b| b.pieces.iter().map(|p| collider(&p.shape)).collect()).collect();
+        let colliders = colliders_of(bodies);
         let mut active = false;
         'outer: for (i, a) in bodies.iter().enumerate() {
             if a.fixed || a.pieces.is_empty() {

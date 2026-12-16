@@ -36,7 +36,7 @@ use crate::element::Limit;
 use crate::network::Report;
 
 /// What the radial solve keeps between its iterations and its steps; every vector by local node.
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Work<S: Scalar> {
     /// The linear branches, evaluated once at the solve's start, and the nonlinear ones at each iteration.
     lin: Part<S>,

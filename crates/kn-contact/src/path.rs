@@ -20,7 +20,7 @@ use crate::narrow::MARGIN;
 pub(crate) const DEVIATION: f64 = 0.25 * MARGIN;
 
 /// A body's pose and motion when contacts were last found.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Path {
     pose: Pose,
     v: DVec3,

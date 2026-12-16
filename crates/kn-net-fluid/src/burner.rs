@@ -13,7 +13,7 @@ use kn_net_core::{Ctx, Element, Node};
 const EFFICIENCY: f64 = 0.92;
 
 /// A burner on a fuel node.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Burner {
     terminals: [Node; 1],
     area: SquareMeters,

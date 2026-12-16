@@ -20,7 +20,7 @@ use super::{Place, Rope};
 use crate::tangent::signed_angle;
 
 /// The rope's end made fast to its drum (see the module).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Clamp {
     /// Where, in the drum's frame.
     pub at: DVec3,

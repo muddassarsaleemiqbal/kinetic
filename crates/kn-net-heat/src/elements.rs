@@ -6,7 +6,7 @@ use kn_net_core::stamp::{add, at, between, shunt};
 use kn_net_core::{Branch, Ctx, Element, Node};
 
 /// A body's heat capacity at a node, `C dT/dt`, by backward Euler.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct HeatCapacity {
     terminals: [Node; 1],
     capacity: JoulesPerKelvin,
@@ -51,7 +51,7 @@ impl Element<f64> for HeatCapacity {
 }
 
 /// A thermal conductance between two nodes (conduction `k A / L`, or contact).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Conductance {
     terminals: [Node; 2],
     g: WattsPerKelvin,
@@ -96,7 +96,7 @@ impl Element<f64> for Conductance {
 }
 
 /// Heat lost to the surrounding air, `UA (T − T_air)` (Newton's law of cooling; a radiator's `UA`).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Convection {
     terminals: [Node; 1],
     /// The surface's `h A` or `UA`; a fan or the air's speed changes it.
@@ -143,7 +143,7 @@ impl Element<f64> for Convection {
 }
 
 /// Heat put in at a node: a flame, set each step from the element that makes it (a burner's fuel flow).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct HeatSource {
     terminals: [Node; 1],
     /// The heat it gives.
@@ -175,7 +175,7 @@ impl Element<f64> for HeatSource {
 /// Heat carried by a flowing liquid from one node to the next: `ṁ c_p T` of the upstream node (the upwind
 /// scheme, which keeps temperatures bounded; Patankar, *Numerical Heat Transfer and Fluid Flow*, section 5.2).
 /// The mass flow is set each step from the fluid network's own flow through that path.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Transport {
     terminals: [Node; 2],
     /// The mass flow from the first node to the second (negative: the other way).

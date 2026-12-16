@@ -18,7 +18,7 @@ use kn_net_core::stamp::{at, between};
 use kn_net_core::{Branch, Ctx, Element, Node};
 
 /// A relay. Terminals: coil +, coil −, contact a, contact b (normally open).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Relay {
     terminals: [Node; 4],
     coil: Ohms,

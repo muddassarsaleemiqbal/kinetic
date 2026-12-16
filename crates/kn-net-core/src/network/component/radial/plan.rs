@@ -24,7 +24,7 @@ pub(super) enum Edge {
 /// An element as its radial solve reads it, in one small record (`part.rs`): its index in the network and in the part,
 /// its terminals' local nodes, how its branches are checked, and how many of its kind's edges ([`Records::lin_edges`],
 /// [`Records::nl_edges`]) are its own.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Lin {
     pub(super) element: u32,
     pub(super) k: u32,
@@ -36,7 +36,7 @@ pub(super) struct Lin {
 
 /// An element's branch other than one to the reference alone, as its radial solve reads it: its terminals and the
 /// nodes it adds to.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum LinEdge {
     Up { child: u32, parent: u32, parent_side: u8, child_side: u8 },
     Shunt { node: u32, t: u8 },
@@ -44,7 +44,7 @@ pub(super) enum LinEdge {
 
 /// The common shapes of declared branches, checked without reading the masks: one shunt, one pair, and a cable's pair
 /// with a shunt on its third terminal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) enum Kind {
     Shunt,
     Pair,
@@ -54,7 +54,7 @@ pub(super) enum Kind {
 
 /// An element's declared branches as its evaluations are checked against them (`part.rs`): the Jacobian entries that
 /// lie between two branches (bit `r · n + c`), each pair's terminals and each shunt's.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Shape {
     pub(super) kind: Kind,
     pub(super) n: usize,
@@ -112,6 +112,7 @@ enum Raw {
 }
 
 /// A radial part's forest.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Plan {
     /// Each local node's parent, 0 for a tree's root; index 0 (the reference) unused.
     pub(super) parent: Vec<usize>,
@@ -138,6 +139,7 @@ pub(crate) struct Plan {
 /// A radial part's elements as its solve reads them (`part.rs`): the linear elements in their order and their branches
 /// in the same order (by local node), the nonlinear ones' the same way (by `Plan::slot`), and for each one more than
 /// the largest place its branches reach.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Records {
     pub(super) lins: Vec<Lin>,
     pub(super) lin_edges: Vec<LinEdge>,

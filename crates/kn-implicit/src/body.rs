@@ -6,7 +6,7 @@ use kn_math::{DMat3, DQuat, DVec3, UnionFind};
 use crate::model::{BodyDesc, Kind, Model};
 
 /// One of a body's shapes, for contacts: the shape, its pose in the body's frame, bounding radius, friction and group.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Piece {
     pub shape: Shape,
     pub at: DVec3,
@@ -27,7 +27,7 @@ pub(crate) fn shape_radius(shape: Shape) -> f64 {
 }
 
 /// A rigid body.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Body {
     pub mass: f64,
     /// Central inertia in the body's frame.
@@ -63,7 +63,7 @@ pub(crate) struct Body {
 
 /// Compact representation of a body's inverse world inertia tensor so isotropic bodies (cubes, spheres) avoid full 3×3
 /// matrix multiplies during contact preparation.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum InvInertia {
     Zero,
     Scalar(f64),
@@ -150,7 +150,7 @@ impl Body {
 }
 
 /// Where a model body lives: its group and its pose in the group's frame.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Member {
     pub group: usize,
     pub at: DVec3,

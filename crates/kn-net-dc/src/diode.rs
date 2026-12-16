@@ -14,7 +14,7 @@ const THERMAL: f64 = 1.380_649e-23 * 300.0 / 1.602_176_634e-19;
 const LINEAR_ABOVE: f64 = 1e4;
 
 /// A diode. Terminals: anode, cathode.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Diode {
     terminals: [Node; 2],
     saturation: f64,

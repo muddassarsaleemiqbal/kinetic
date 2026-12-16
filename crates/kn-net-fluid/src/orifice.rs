@@ -26,7 +26,7 @@ pub(crate) fn orifice_flow(area: f64, dp: f64, density: f64) -> (f64, f64) {
 }
 
 /// A fixed orifice between two nodes.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Orifice {
     terminals: [Node; 2],
     area: SquareMeters,

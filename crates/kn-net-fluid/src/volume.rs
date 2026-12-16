@@ -9,7 +9,7 @@ use kn_net_core::stamp::{at, shunt};
 use kn_net_core::{Ctx, Element, Node};
 
 /// A compressible volume at a node.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Volume {
     terminals: [Node; 1],
     capacitance: f64,

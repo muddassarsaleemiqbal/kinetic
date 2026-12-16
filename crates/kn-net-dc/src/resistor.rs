@@ -6,7 +6,7 @@ use kn_net_core::stamp::{at, between};
 use kn_net_core::{Branch, Ctx, Element, Node};
 
 /// A fixed resistance (Ohm's law).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Resistor {
     terminals: [Node; 2],
     resistance: Ohms,
@@ -59,7 +59,7 @@ impl Element<f64> for Resistor {
 }
 
 /// A switch: its contact resistance when closed, open circuit when open.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Switch {
     terminals: [Node; 2],
     /// Whether it is closed.

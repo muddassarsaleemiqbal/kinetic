@@ -65,7 +65,8 @@ pub(crate) const fn det_max(a: f64, b: f64) -> f64 {
 macro_rules! quantity {
     ($(#[$meta:meta])* $name:ident, $symbol:literal) => {
         $(#[$meta])*
-        #[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+        #[serde(transparent)]
         #[repr(transparent)]
         pub struct $name(f64);
 

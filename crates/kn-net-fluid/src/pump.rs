@@ -12,7 +12,7 @@ use kn_net_core::{Ctx, Element, Node, PortKind};
 use crate::shaft;
 
 /// A fixed-displacement pump. Terminals: inlet, outlet.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Pump {
     terminals: [Node; 2],
     displacement: CubicMetersPerRadian,

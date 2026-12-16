@@ -119,7 +119,7 @@ fn a_counterbalance_valves_jacobian_matches_its_flows() {
 }
 
 /// A pressure held at a node through a conductance: a stiff line to the rest of a circuit.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Held {
     node: [Node; 1],
     pressure: f64,
@@ -342,7 +342,7 @@ fn counterbalance_valves_on_shut_lines_converge_every_step() {
 }
 
 /// A flow pushed into a node: an actuator's chamber discharging.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Push {
     node: [Node; 1],
     flow: f64,

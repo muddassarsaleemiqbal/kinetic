@@ -19,7 +19,7 @@ const KNEE: f64 = 2e4;
 const LEAKAGE: f64 = 1e-14;
 
 /// A pressure relief valve from its inlet to its outlet (usually the tank).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Relief {
     terminals: [Node; 2],
     cracking: Pascals,
@@ -80,7 +80,7 @@ impl Element<f64> for Relief {
 }
 
 /// A check valve: it opens past its cracking pressure from inlet to outlet and holds the other way.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Check {
     terminals: [Node; 2],
     cracking: Pascals,
@@ -127,7 +127,7 @@ impl Element<f64> for Check {
 }
 
 /// A wax thermostat: an orifice whose area follows its wax element's temperature.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Thermostat {
     terminals: [Node; 2],
     area: SquareMeters,

@@ -16,7 +16,7 @@ use kn_net_core::{Ctx, Element, Node};
 use kn_net_protection::{InverseTime, MCCB_THERMAL};
 
 /// What opened a breaker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Trip {
     /// The thermal (overload) release.
     Thermal,
@@ -25,7 +25,7 @@ pub enum Trip {
 }
 
 /// A breaker. Terminals: line A, B, C, then load a, b, c.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Breaker {
     terminals: [Node; 6],
     rating: Amps,

@@ -17,7 +17,7 @@ use kn_net_core::stamp::{at, shunt};
 use kn_net_core::{Ctx, Element, Node, PortKind};
 
 /// A double-acting cylinder. Terminals: the cap end (A, extends) and the rod end (B).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Cylinder {
     terminals: [Node; 2],
     cap_area: f64,

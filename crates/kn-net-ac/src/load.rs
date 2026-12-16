@@ -8,7 +8,7 @@ use kn_net_core::stamp::{at, between};
 use kn_net_core::{Ctx, Element, Node};
 
 /// A star-connected load. Terminals: a, b, c, n.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Load {
     terminals: [Node; 4],
     resistance: [f64; 3],

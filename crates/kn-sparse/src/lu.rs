@@ -20,7 +20,7 @@ pub enum SolveError {
 /// A sparse matrix with its fill-in, and its factorisation. A matrix stamped the same as the one last factorised
 /// (bit for bit: a linear network between switchings) keeps its factorisation, so a step costs the stamp and the
 /// solves alone.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Lu<S: Scalar> {
     /// `perm[k]` is the original unknown at position `k`.
     perm: Vec<usize>,

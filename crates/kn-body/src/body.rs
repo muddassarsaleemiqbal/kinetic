@@ -5,7 +5,7 @@ use kn_geom::{Shape, SharedShape};
 use crate::{Material, Pose};
 
 /// Where a body lives.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Place {
     /// A static body, by its index among the world's statics.
     Static(usize),
@@ -21,7 +21,11 @@ pub enum Place {
 }
 
 /// A body: its shape, material and collider, and where it lives.
-#[derive(Clone)]
+///
+/// A save keeps everything but the collider, which is rebuilt from the shape on load exactly as
+/// `kn-physics` builds it when the body is added (`kn_geom::collider`), so a restored body collides as before.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(from = "BodyRecord", into = "BodyRecord")]
 pub struct BodyEntry {
     /// Its shape, centred on its centre of mass.
     pub shape: Shape,
@@ -36,8 +40,35 @@ pub struct BodyEntry {
     pub rider: Option<Rides>,
 }
 
+/// A body as a save keeps it: a [`BodyEntry`] without its collider.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct BodyRecord {
+    shape: Shape,
+    material: Material,
+    place: Place,
+    rider: Option<Rides>,
+}
+
+impl From<BodyRecord> for BodyEntry {
+    fn from(r: BodyRecord) -> Self {
+        Self {
+            collider: kn_geom::collider(&r.shape),
+            shape: r.shape,
+            material: r.material,
+            place: r.place,
+            rider: r.rider,
+        }
+    }
+}
+
+impl From<BodyEntry> for BodyRecord {
+    fn from(e: BodyEntry) -> Self {
+        Self { shape: e.shape, material: e.material, place: e.place, rider: e.rider }
+    }
+}
+
 /// Where a body welded into a composite link sits in it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Rides {
     /// Its index among the link's riders.
     pub index: usize,

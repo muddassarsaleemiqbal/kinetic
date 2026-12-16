@@ -9,7 +9,7 @@ use crate::body::Body;
 use crate::model::{Kind, Settings};
 
 /// A joint between two bodies (static ones included: their rows are left out of the group).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Joint {
     pub a: usize,
     pub b: usize,

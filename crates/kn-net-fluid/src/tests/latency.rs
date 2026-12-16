@@ -8,7 +8,7 @@ use super::hydraulic::DT;
 use crate::{HYDRAULIC_OIL, Tank, Volume};
 
 /// A linear restriction between two nodes, `q = G (p_a − p_b)`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Leak {
     terminals: [Node; 2],
     g: f64,
@@ -26,7 +26,7 @@ impl Element<f64> for Leak {
 }
 
 /// A set draw out of a node, `q` m³/s.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Draw {
     terminals: [Node; 1],
     q: f64,

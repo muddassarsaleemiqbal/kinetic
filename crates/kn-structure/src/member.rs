@@ -13,7 +13,7 @@ use kn_units::{Meters, MetersToFourth, NewtonMeters, Newtons, Pascals, SquareMet
 use kn_body::Material;
 
 /// A member's cross-section, normal to its long (local x) axis.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Section {
     /// A solid rectangle, sized along the joint frame's local y and z (for a beam whose frame is the world's,
     /// `y` is its depth and `z` its width).
@@ -39,7 +39,7 @@ pub enum Section {
 
 /// The structural member a joint holds: the section and material of the part that carries the joint's load into
 /// the child body. With one, the joint reports stresses and breaks at the material's ultimate strength.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Member {
     /// The cross-section at the joint, normal to the joint frame's x axis.
     pub section: Section,
@@ -48,7 +48,7 @@ pub struct Member {
 }
 
 /// The forces and moments a joint transmits into its child body, in the joint frame at the anchor.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct JointLoad {
     /// Force along the joint frame's x, y and z, in newtons (x is axial for a member).
     pub force: DVec3,
@@ -83,7 +83,7 @@ impl JointLoad {
 }
 
 /// The stresses at a member's critical section.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stress {
     /// Axial stress, `N / A` (positive is tension).
     pub axial: Pascals,

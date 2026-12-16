@@ -206,6 +206,30 @@ pub trait Scene: Send + Sync {
     fn stages(&self) -> Vec<&Stage>;
     /// Its worlds and networks, to change (a gate's reference settings).
     fn stages_mut(&mut self) -> Vec<&mut Stage>;
+    /// Its worlds', solvers' and networks' saves, in order (plan 1.06, `save.rs`).
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    fn save(&self) -> Result<Vec<Vec<u8>>, String> {
+        let mut out = Vec::new();
+        for stage in self.stages() {
+            crate::save::save_stage(stage, &mut out)?;
+        }
+        Ok(out)
+    }
+    /// Reads [`Scene::save`]'s saves back into a scene built the same way.
+    ///
+    /// # Errors
+    ///
+    /// Saves that are not this scene's.
+    fn load(&mut self, saves: &[Vec<u8>]) -> Result<(), String> {
+        let mut reader = saves.iter();
+        for stage in self.stages_mut() {
+            crate::save::load_stage(stage, &mut reader)?;
+        }
+        if reader.next().is_some() { Err("too many saves".to_owned()) } else { Ok(()) }
+    }
     /// Its size.
     fn info(&self) -> Info;
     /// Runtime metrics aggregated across every island.

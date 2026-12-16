@@ -6,6 +6,7 @@
 //! - [`Stage`]: a world and the networks coupled to it through their mechanical ports, stepped together.
 //! - [`bench`]: a scene measured against its budget, its memory and its hashes (`just stress`).
 //! - [`fuzz`]: seeded random cases and their invariants (`just fuzz`).
+//! - [`save`]: a scene saved part way through and read back goes on bit for bit (plan 1.06).
 //!
 //! A layer of its own above the coupling (plan, section 19.2): it uses the physics and networks layers and
 //! `kn-couple`, and no Bevy, so the bench, the fuzzer and the game's stress lab share it.
@@ -22,6 +23,7 @@ pub mod islands;
 pub mod lattice;
 pub mod rig;
 mod rng;
+pub mod save;
 mod scene;
 mod scenes;
 mod stage;

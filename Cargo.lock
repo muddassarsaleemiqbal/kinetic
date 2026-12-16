@@ -3508,6 +3508,7 @@ dependencies = [
  "kn-structure",
  "kn-units",
  "rayon",
+ "serde",
 ]
 
 [[package]]
@@ -3517,6 +3518,7 @@ dependencies = [
  "kn-geom",
  "kn-math",
  "kn-units",
+ "serde",
 ]
 
 [[package]]
@@ -3530,6 +3532,7 @@ dependencies = [
  "kn-rope",
  "kn-units",
  "rayon",
+ "serde",
  "wide",
 ]
 
@@ -3543,6 +3546,7 @@ dependencies = [
  "kn-units",
  "parry3d-f64",
  "rayon",
+ "serde",
 ]
 
 [[package]]
@@ -3571,6 +3575,7 @@ dependencies = [
  "kn-math",
  "kn-units",
  "parry3d-f64",
+ "serde",
 ]
 
 [[package]]
@@ -3586,9 +3591,11 @@ version = "0.1.0"
 dependencies = [
  "kn-geom",
  "kn-math",
+ "kn-save",
  "kn-sparse",
  "parry3d-f64",
  "rayon",
+ "serde",
  "wide",
 ]
 
@@ -3654,6 +3661,7 @@ dependencies = [
  "glam",
  "kn-units",
  "libm",
+ "serde",
 ]
 
 [[package]]
@@ -3678,6 +3686,7 @@ dependencies = [
  "kn-net-protection",
  "kn-units",
  "libm",
+ "serde",
 ]
 
 [[package]]
@@ -3685,10 +3694,12 @@ name = "kn-net-core"
 version = "0.1.0"
 dependencies = [
  "kn-math",
+ "kn-save",
  "kn-sparse",
  "kn-units",
  "libm",
  "rayon",
+ "serde",
 ]
 
 [[package]]
@@ -3700,6 +3711,7 @@ dependencies = [
  "kn-net-protection",
  "kn-units",
  "libm",
+ "serde",
 ]
 
 [[package]]
@@ -3710,6 +3722,7 @@ dependencies = [
  "kn-net-core",
  "kn-units",
  "libm",
+ "serde",
 ]
 
 [[package]]
@@ -3718,6 +3731,7 @@ version = "0.1.0"
 dependencies = [
  "kn-net-core",
  "kn-units",
+ "serde",
 ]
 
 [[package]]
@@ -3727,6 +3741,7 @@ dependencies = [
  "kn-math",
  "kn-units",
  "libm",
+ "serde",
 ]
 
 [[package]]
@@ -3741,9 +3756,11 @@ dependencies = [
  "kn-limits",
  "kn-math",
  "kn-rope",
+ "kn-save",
  "kn-structure",
  "kn-units",
  "rayon",
+ "serde",
 ]
 
 [[package]]
@@ -3765,6 +3782,14 @@ dependencies = [
  "kn-body",
  "kn-math",
  "kn-units",
+ "serde",
+]
+
+[[package]]
+name = "kn-save"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -3781,6 +3806,7 @@ name = "kn-sparse"
 version = "0.1.0"
 dependencies = [
  "kn-math",
+ "serde",
 ]
 
 [[package]]
@@ -3792,6 +3818,7 @@ dependencies = [
  "kn-math",
  "kn-net",
  "kn-physics",
+ "kn-save",
  "kn-structure",
  "kn-units",
  "libm",
@@ -3810,11 +3837,15 @@ dependencies = [
  "kn-sparse",
  "kn-units",
  "libm",
+ "serde",
 ]
 
 [[package]]
 name = "kn-units"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "ktx2"

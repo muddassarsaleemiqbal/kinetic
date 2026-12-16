@@ -30,7 +30,7 @@ const SECANT_POINTS: usize = 3;
 
 /// A moved port's last points at its solves (rate, effort, own damping), newest first, for
 /// [`super::Settings::secant`].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Point {
     element: usize,
     points: [(f64, f64, f64); SECANT_POINTS],

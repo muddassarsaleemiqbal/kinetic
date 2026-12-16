@@ -272,19 +272,7 @@ pub fn verdict(kind: Kind, m: &Measure) -> Vec<Line> {
 pub fn determinism(kind: Kind, scale: u32, seed: u64, steps: u32) -> (String, Option<String>) {
     let run = || {
         let mut scene = build(kind, scale, seed);
-        if scene.is_parallel_frame() {
-            let per = scene.info().steps_per_frame.max(1);
-            for _ in 0..(steps / per) {
-                scene.step_frame();
-            }
-            for _ in 0..(steps % per) {
-                scene.step();
-            }
-        } else {
-            for _ in 0..steps {
-                scene.step();
-            }
-        }
+        crate::save::advance(scene.as_mut(), steps);
         format!("{:016x}", scene.hash())
     };
     let wide = run();

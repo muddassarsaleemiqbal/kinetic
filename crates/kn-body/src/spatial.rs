@@ -12,7 +12,7 @@ use core::ops::{Add, AddAssign, Mul, Neg, Sub, SubAssign};
 use kn_math::{DMat3, DVec3};
 
 /// A spatial motion or force vector: angular part first.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Sv {
     /// Angular part: ω for motion, the moment n for force.
     pub ang: DVec3,
@@ -121,7 +121,7 @@ pub fn skew(a: DVec3) -> DMat3 {
 }
 
 /// A symmetric spatial inertia `[[aa, al], [alᵀ, ll]]`, mapping motion to force (rigid or articulated).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Si {
     /// The angular-angular block.
     pub aa: DMat3,

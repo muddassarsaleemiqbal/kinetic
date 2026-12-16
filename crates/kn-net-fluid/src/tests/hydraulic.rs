@@ -195,7 +195,7 @@ fn a_sealed_cylinder_worked_back_and_forth_makes_no_oil() {
 }
 
 /// A node fed from a held pressure through a conductance: a line from a pump, or a starving draw.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Feed {
     node: [kn_net_core::Node; 1],
     pressure: f64,
@@ -281,7 +281,7 @@ fn a_step_of_no_length_is_refused_and_changes_nothing() {
 }
 
 /// A flow pushed into a node: a line returning to the tank.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Return {
     node: [kn_net_core::Node; 1],
     flow: f64,

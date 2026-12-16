@@ -7,7 +7,7 @@ use kn_body::Pose;
 use kn_math::DVec3;
 
 /// A body at the step's start.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Now {
     /// Its pose (`None` for a removed body).
     pub pose: Option<Pose>,

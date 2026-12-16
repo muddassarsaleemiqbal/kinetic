@@ -61,7 +61,7 @@ const STALL_GAIN: f64 = 0.9;
 const FRACTIONS: [f64; 6] = [1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125];
 
 /// The work a component's solves did since the profile last took it (`kn_math::profile`).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Counts {
     pub(crate) solves: u64,
     pub(crate) iterations: u64,
@@ -114,6 +114,7 @@ impl<'a, S: Scalar> Around<'a, S> {
 }
 
 /// A connected part of a network.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Component<S: Scalar> {
     /// Each unknown's node in the network: local unknown `k` is node `nodes[k]`.
     pub(crate) nodes: Vec<usize>,
@@ -215,7 +216,7 @@ pub(crate) struct Component<S: Scalar> {
 }
 
 /// A component's reused buffers.
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Work<S: Scalar> {
     /// The diagonal and the flows into each node, summed by a stamp.
     diag: Vec<S>,
@@ -251,7 +252,7 @@ struct Work<S: Scalar> {
 /// the floating nodes' gigohm paths that moved its Newton steps 80 to 400 times their tolerance, and it ran out its
 /// iterations. So a solve whose residual is within tolerance while its step is not stamps its linear elements again,
 /// from where it is.
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Linear<S: Scalar> {
     /// Their summed matrix entries, as [`Lu::values`] stores them.
     values: Vec<S>,

@@ -18,7 +18,7 @@ use crate::body::Body;
 pub(super) const KEEP_SLACK: f64 = 0.002;
 
 /// A kept pair: its bodies, the second's pose in the first's axes when its manifold was found, and its patches.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 struct Pair {
     a: usize,
     b: usize,
@@ -27,7 +27,7 @@ struct Pair {
 }
 
 /// A kept patch: its normal in the first body's axes, its friction coefficient and its points.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Patch {
     pub(super) n: DVec3,
     pub(super) friction: f64,
@@ -35,7 +35,7 @@ pub(super) struct Patch {
 }
 
 /// The step's kept manifolds, pair by pair in the order they were found (sorted, as the broad phase's pairs are).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Kept {
     pairs: Vec<Pair>,
     patches: Vec<Patch>,

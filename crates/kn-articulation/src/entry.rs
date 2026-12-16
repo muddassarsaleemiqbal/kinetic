@@ -9,7 +9,7 @@ use kn_structure::{JointLoad, Stress};
 use crate::JointDesc;
 
 /// Where a joint lives.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum JointPlace {
     /// A tree joint: the joint of this link.
     Tree {
@@ -33,7 +33,7 @@ pub enum JointPlace {
 }
 
 /// A joint.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct JointEntry {
     /// How it was described.
     pub desc: JointDesc,
@@ -65,7 +65,7 @@ pub struct JointEntry {
 }
 
 /// A ratio coupling between joints.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct CouplingEntry {
     /// (joint index, coefficient) terms: `Σ cₖ qₖ` is held at its value when the coupling was made.
     pub terms: Vec<(usize, f64)>,

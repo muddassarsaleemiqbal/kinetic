@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::split::{Late, Share};
 
 /// Where every block of the factor lives, and what each column updates.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Pattern {
     /// Each group's size (6 for a body, its rows for a row group), by group.
     pub dims: Vec<usize>,

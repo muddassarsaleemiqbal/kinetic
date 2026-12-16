@@ -12,7 +12,7 @@ use crate::element::{Ctx, Element};
 /// One node's branches of one kind: those to its parent (the flow from the parent into them, `g (x_p − x) + c`), its
 /// shunts (the flow out, `g x + b`), its share of the Jacobian's diagonal, and the flows out of it where they were
 /// evaluated.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub(super) struct Sums<S: Scalar> {
     pub(super) up_g: S,
     pub(super) up_c: S,
@@ -28,7 +28,7 @@ impl<S: Scalar> Sums<S> {
 }
 
 /// The branches of one kind (the linear or the nonlinear elements'), by local node.
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Part<S: Scalar> {
     pub(super) at: Vec<Sums<S>>,
 }

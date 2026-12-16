@@ -5,7 +5,7 @@ use kn_units::{MetersPerSecond, RadiansPerSecond, Seconds};
 use crate::World;
 
 /// How loose bodies merge into the machines they rest on ([`World::set_cargo`]).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Cargo {
     /// Steps between looks for bodies to merge (splits are checked every step).
     pub every: u32,
@@ -53,7 +53,7 @@ pub struct CargoCounts {
 
 /// A merged body's weld: the joint, the body and what it rests on, the contact's friction and the half-width of its
 /// patch, and the step it was made in (its load is read from the next step's end on).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Weld {
     pub(crate) joint: usize,
     pub(crate) body: usize,
@@ -69,7 +69,7 @@ pub(crate) struct Weld {
 }
 
 /// Cargo merging's state: its settings, each body's time sitting still on a support, the welds, and the counts.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct CargoState {
     pub(crate) settings: Cargo,
     pub(crate) still: Vec<f64>,

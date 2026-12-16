@@ -14,7 +14,7 @@ use kn_net_core::{Ctx, Element, Node, PortKind};
 use crate::shaft;
 
 /// A fixed-displacement motor. Terminals: A (its inlet when turning forward), B.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct HydraulicMotor {
     terminals: [Node; 2],
     displacement: CubicMetersPerRadian,

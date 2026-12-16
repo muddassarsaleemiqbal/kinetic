@@ -26,7 +26,7 @@ const DENSE_PAIRS: usize = 1000;
 pub(crate) type WeldedCache = (u64, Vec<Option<(usize, usize)>>);
 
 /// The search's schedule (module documentation).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Active {
     /// Whether the schedule holds for the set as it stands.
     valid: bool,

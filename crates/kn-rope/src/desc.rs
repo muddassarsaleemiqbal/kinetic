@@ -25,7 +25,7 @@ impl Sense {
 }
 
 /// How the rope holds to a rim.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Grip {
     /// It moves with the rim: a sheave turning on its bearing, which the rope turns rather than slides over.
     Turns,

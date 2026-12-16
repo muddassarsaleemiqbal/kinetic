@@ -31,7 +31,7 @@ const MIN_UP_COS: f64 = 0.866;
 const NARROWEST: f64 = 0.01;
 
 /// One merged cargo body riding rigidly on `carrier`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct MergedCargo {
     pub body: usize,
     pub carrier: usize,
@@ -67,7 +67,7 @@ struct SupportCandidate {
 }
 
 /// Persistent P5 cargo-merging state inside `Solver`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct CargoState {
     still: Vec<f64>,
     pub merged: Vec<MergedCargo>,

@@ -18,6 +18,7 @@ group tool uses foundation
 # crate GROUP RANK
 kn-units foundation 0
 kn-agent foundation 0
+kn-save foundation 0
 kn-math foundation 1
 kn-limits foundation 1
 kn-sparse foundation 2

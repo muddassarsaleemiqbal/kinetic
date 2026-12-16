@@ -39,7 +39,7 @@ const FRICTION_NEAR: f64 = 0.9;
 const CAP: f64 = 0.05;
 
 /// A link's mass changed while its tree sleeps.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Reload {
     tree: usize,
     link: usize,

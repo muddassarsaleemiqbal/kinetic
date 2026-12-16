@@ -19,7 +19,7 @@ const LEAK: f64 = 1e-3;
 const STROKE: f64 = 0.06;
 
 /// A 4/3 tandem-centre valve. Terminals: P, T, A, B.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct DirectionalValve {
     terminals: [Node; 4],
     area: SquareMeters,

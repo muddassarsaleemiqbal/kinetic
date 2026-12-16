@@ -20,7 +20,7 @@ const G: f64 = 9.806_65;
 const OUTLET: f64 = 1e-7;
 
 /// A vented tank with one outlet, or one fitting on a tank the network keeps as a store.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Tank {
     terminals: [Node; 1],
     floor: SquareMeters,

@@ -10,7 +10,7 @@ use kn_net_core::stamp::{add, at};
 use kn_net_core::{Ctx, Element, Node};
 
 /// A chopper: terminals input +, input −, output +, output −.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Chopper {
     terminals: [Node; 4],
     duty: f64,

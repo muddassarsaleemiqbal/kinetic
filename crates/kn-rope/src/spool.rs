@@ -8,7 +8,7 @@
 //! steady drum speed rises faster as the drum fills.
 
 /// A drum's rope: its root radius, the drum's width, the rope's diameter (m) and the length wound on it now.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Spool {
     /// The rope's centreline radius in the first layer: the drum's barrel plus half the rope.
     pub root: f64,

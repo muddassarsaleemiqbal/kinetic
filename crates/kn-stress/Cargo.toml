@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+kn-save.workspace = true
 kn-couple.workspace = true
 kn-implicit.workspace = true
 kn-math.workspace = true

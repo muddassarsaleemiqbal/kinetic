@@ -327,7 +327,7 @@ fn a_floating_circuit_with_a_lamp_across_its_cells_converges_every_step() {
 
 /// An element whose conductance is not a number (a fault upstream of it): its part's matrix has a pivot that is not
 /// finite and cannot be factorised.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Broken([Node; 1]);
 
 impl kn_net_core::Element<f64> for Broken {
@@ -362,7 +362,7 @@ fn a_part_that_cannot_be_factorised_does_not_stop_the_others() {
 
 /// A conductance that is not a number unless the step is shorter than a 2,048th of `DT`: Newton's method fails at
 /// every short step longer than that and succeeds at the shortest.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Fussy([Node; 2]);
 
 impl kn_net_core::Element<f64> for Fussy {

@@ -9,7 +9,7 @@ use kn_math::DVec3;
 use crate::body::{Body, Piece};
 
 /// An upward face: its height, its extent in x and z, and its friction.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Surface {
     pub top: f64,
     pub min: [f64; 2],
@@ -18,7 +18,7 @@ pub(crate) struct Surface {
 }
 
 /// What a contact does this tick.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum State {
     /// Not pressing: no rows.
     Off,
@@ -29,7 +29,7 @@ pub(crate) enum State {
 }
 
 /// A contact point.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Contact {
     pub body: usize,
     pub piece: usize,

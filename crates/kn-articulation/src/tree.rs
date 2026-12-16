@@ -7,7 +7,7 @@ use kn_body::{Pose, Si, Sv};
 use crate::JointDesc;
 
 /// What a link hangs from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Parent {
     /// Nothing: the tree's free-floating root.
     Free,
@@ -18,7 +18,7 @@ pub enum Parent {
 }
 
 /// A joint's position.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum JointPos {
     /// No joint coordinate (fixed joint, or a free root).
     None,
@@ -31,7 +31,7 @@ pub enum JointPos {
 }
 
 /// One link: a body in a tree, with its joint to its parent.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Link {
     /// The body's index in the world.
     pub body: usize,
@@ -72,7 +72,7 @@ pub struct Link {
 }
 
 /// A link's Runge-Kutta bookkeeping for one substep.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Stage {
     /// The joint position at the substep's start.
     pub start: Option<JointPos>,
@@ -105,7 +105,7 @@ pub struct Stage {
 }
 
 /// A link's articulated-body quantities for the current substep (RBDA table 7.1).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub struct LinkDynamics {
     /// The link's reference point (its centre of mass when last computed), about which its spatial quantities are.
     pub at: DVec3,
@@ -211,7 +211,7 @@ impl Default for LinkDynamics {
 }
 
 /// A tree of links.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Tree {
     /// Links in topological order: every parent before its children. Empty when the tree has been dissolved.
     pub links: Vec<Link>,
@@ -259,7 +259,7 @@ pub struct Tree {
 /// A force on a link held through a substep's free motion (see `held.rs` in `kn-constraint`): a loop joint's at a
 /// point fixed in the link, so its moment turns with the link as a pin's does; a contact's through the link's centre
 /// of mass with its moment fixed in the world; a joint stop's or a gear mesh's on the link's joint coordinates.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Held {
     /// The link.
     pub link: usize,
@@ -275,7 +275,7 @@ pub struct Held {
 
 /// The free root's Runge-Kutta bookkeeping for one substep (centre-of-mass position and velocity, rotation and
 /// angular velocity).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct RootStage {
     /// The pose at the substep's start.
     pub start: Pose,

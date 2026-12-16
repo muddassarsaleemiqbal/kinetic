@@ -12,7 +12,7 @@
 use super::Pattern;
 
 /// A step of the top's factorisation, in elimination order.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Late {
     /// Scale out the top column at this position.
     Scale(usize),
@@ -24,7 +24,7 @@ pub(crate) enum Late {
 
 /// Work a thread can do alone: whole subtrees, their columns in elimination order, their slots ending at `end`
 /// and the products of their updates into the top ending at `cross_end` (each starting at the share before's end).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Share {
     pub columns: Vec<usize>,
     pub end: usize,

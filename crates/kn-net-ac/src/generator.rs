@@ -15,7 +15,7 @@ use kn_net_core::stamp::{add, at, between};
 use kn_net_core::{Ctx, Element, Node, PortKind};
 
 /// A three-phase generator: terminals A, B, C and its star point.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Generator {
     terminals: [Node; 4],
     /// EMF per phase per rad/s of shaft speed, V·s/rad.

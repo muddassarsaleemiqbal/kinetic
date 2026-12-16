@@ -28,6 +28,7 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-sparse` | The sparse LU: fill-reducing order, symbolic and numeric factorisation. |
 | | `kn-geom` | Shapes and their parry colliders. |
 | | `kn-agent` | The agent player's wire format (no Bevy, so `kn-play` builds in seconds). |
+| | `kn-save` | The save format: any `serde` value as exact, versioned bytes (full-state save and restore). |
 | physics | `kn-body` | Poses, spatial algebra, materials, mass properties, the body record, the step profiler. |
 | | `kn-structure` | Members, sections, joint loads and stress. |
 | | `kn-contact` | Broad and narrow phase, the contact set. |
