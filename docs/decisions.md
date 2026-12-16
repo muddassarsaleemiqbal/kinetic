@@ -7815,3 +7815,42 @@ damped axis (`1 / cos² θ`). That is the body's physics, not an error; the test
 **Effect.** Nothing that sets no damping changes: every existing test passes as before (`kn-physics` 185 passed, 3
 ignored; `kn-articulation`, `kn-constraint`, `kn-stress`, `kn-implicit` all pass). `World::export` for `kn-implicit`
 still omits damping, payloads and added inertia (speed-phase note).
+
+## 122. A fast-turning step finds its contacts again at each substep, and a kept manifold's turn is held to the slack (#105) (2026-12-16)
+
+**Problem.** At 60 Hz × 4 a part turning fast on a joint went into, or through, a thin plate that 240 Hz stops it on.
+A rig spun a rod (a cylinder, a box or a capsule, 0.78 m) on a hinge at 20 to 90 rad/s into a fixed plate: in 47 of
+168 cases it passed further at 60 Hz × 4 than at 240 Hz. Two causes, each enough alone:
+- `Narrow::keeps` kept last step's manifold while `moved ≤ reach − prediction`, and a pair found as a drive spun its
+  rod up had a reach that push widened: the rod kept that manifold while it turned 0.4 rad, its points still where
+  the plate had stood from it then.
+- The general solver holds each point's normal fixed in the world through the step (`kn-constraint`, `rows.rs`), with
+  each side's anchor a material point. A box rod found 0.67 rad short of the plate had its point under the plate's
+  corner a fifth nearer the hinge than where the corner meets it, and the fixed plane let it turn the whole step
+  into the plate; found again there, its deepest side faced the other way and it went on through.
+
+**Decision** (owner: "make the decisions yourself", 2026-12-16).
+- `keeps` holds the turn alone to `KEEP_SLACK`: `π θ max(reach_a, reach_b) ≤ KEEP_SLACK`, `θ` the turn since the
+  manifold was found. A widened reach still keeps a manifold through a fast slide, not through a turn.
+- `World::substeps_needed` also says whether anything turns further than `MAX_TURN` (0.25 rad) in the step, read as
+  the split reads it (`turning`: a shaft spinning untouched on its own axis left out). Then the general solver's
+  substeps after the first each find the contacts again at their start (`World::general_substeps`), and start their
+  islands afresh, as the first does.
+
+**Tried and dropped.** Points sampled at the substeps' poses along the free and screw paths, added to the step's
+manifold (an idea from conservative advancement): the samples met the same features as the first search and were
+dropped as duplicates, so nothing changed, in the rig or in the fuzzer.
+
+**Test** (`kn-physics` `tests/detect.rs`, `a_part_turning_fast_on_a_hinge_stops_on_a_thin_plate_at_a_long_step`): a
+box rod spun to 40 rad/s stops where its face meets the plate's corner, at 0.4850 rad by hand, within 5 mrad, at
+60 Hz × 4 and at 240 Hz. Before: 0.600 at 60 Hz, in the plate, then through it. After: 0.4852 at 60 Hz × 4, 0.4877
+at 240 Hz. In the rig, no case passes further at 60 Hz × 4 than at 240 Hz; the 10 that still differ are the rig's own
+spin-up, which at 90 rad/s meets the plate within the spin-up step at 60 Hz.
+
+**Effect.** Scenes A to F, H and I hash as before. G (the collapse) differs, with no faults (589 then 610 of 1,940
+welds broken in 600 frames) and a frame average of 155.9 then 161.8 ms on four threads: about 4 % slower, from finding
+the tumbling pieces' contacts again. At 240 Hz × 1 the search runs again only in a step that is split. Of the fuzzer's
+seeds that failed at 60 Hz × 4 when #105 was filed, 100072 now holds. 100024, 100124, 100132 and 100156 still fail
+there and hold at 240 Hz (100060 fails at both), and they still fail with every substep's contacts found again, so
+their long-step error is elsewhere: a new issue. `KN_FZ_SUBSTEPS` runs the fuzzer's long-step worlds at 240 Hz to tell
+the two apart.

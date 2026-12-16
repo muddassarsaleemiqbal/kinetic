@@ -181,7 +181,8 @@ impl World {
             phase("loops.clear", || self.scene().clear_rigid_loops());
             self.raise_loop_design();
         });
-        self.substeps_now = self.substeps_needed();
+        let (substeps, refind) = self.substeps_needed();
+        self.substeps_now = substeps;
         if kn_math::profile::ENABLED {
             self.profile_split();
         }
@@ -201,7 +202,7 @@ impl World {
                 self.rescale_impulses(self.settings.substep_length(n).value());
                 self.scene().lone_steps(n);
             } else {
-                self.general_substeps();
+                self.general_substeps(refind);
             }
         });
         true
@@ -245,12 +246,23 @@ impl World {
     /// faster than `MAX_TURN` a substep, and scene A ran 10 to 13 substeps a step for its slings and pinned rods; that
     /// tension also counted the slings' self-stress, which split a 4.6 t load's steps fourfold where the armature
     /// alone held it within 1 mJ.
-    fn general_substeps(&mut self) {
+    ///
+    /// With `refind`, every substep after the first finds the contacts again at its start. The general solver holds
+    /// each point's normal fixed in the world through the step (`kn-constraint`, `rows.rs`), and a part that turns
+    /// further than [`MAX_TURN`] in the step carries its own side of the contact round with it: a box rod spun at
+    /// 40 rad/s on a hinge at 60 Hz × 4 was found 0.67 rad short of a thin plate, its point under the plate's corner a
+    /// fifth nearer the hinge than where the corner meets it, and it turned the whole step into the plate, then
+    /// through it, where 240 Hz stops it on the plate's face (#105).
+    fn general_substeps(&mut self, refind: bool) {
         let n = self.substeps_now;
         let h = self.settings.substep_length(n).value();
         for done in 0..n {
             self.rescale_impulses(h);
-            self.scene().substep_once(h, done == 0, done + 1 == n);
+            let again = refind && done > 0;
+            if again {
+                phase("refind", || self.detect_contacts());
+            }
+            self.scene().substep_once(h, done == 0 || again, done + 1 == n);
         }
     }
 
@@ -346,7 +358,10 @@ impl World {
     ///
     /// A shaft spinning on its own axis that nothing touches is left out (see [`turning`]): scene A's two pump
     /// rotors, 150 rad/s on their hinges, split every step of the whole machine three ways.
-    fn substeps_needed(&self) -> usize {
+    ///
+    /// Also whether the step turns something further than [`MAX_TURN`], which finds its contacts again at each later
+    /// substep ([`World::general_substeps`]).
+    fn substeps_needed(&self) -> (usize, bool) {
         let base = self.settings.substeps.max(1);
         let plain = self
             .trees
@@ -355,11 +370,12 @@ impl World {
             .filter(|t| !t.asleep && !t.links.is_empty())
             .map(|t| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max))
             .reduce(|| 0.0, kn_math::det::max);
-        if self.substeps_for(plain) == base {
-            return base;
+        let step = self.settings.step.value();
+        if self.substeps_for(plain) == base && plain * step <= MAX_TURN {
+            return (base, false);
         }
-        // Something turns fast enough to split the step: unless it is a shaft spinning on its own axis that nothing
-        // touches. Found only then, so a pile of 80,000 boxes pays nothing for it.
+        // Something turns fast enough to split the step or to outrun its contacts: unless it is a shaft spinning on
+        // its own axis that nothing touches. Found only then, so a pile of 80,000 boxes pays nothing for it.
         let read = self.read_bodies();
         let fastest = self
             .trees
@@ -368,7 +384,8 @@ impl World {
             .filter(|t| !t.asleep && !t.links.is_empty())
             .map(|t| turning(t, &read))
             .reduce(|| 0.0, kn_math::det::max);
-        self.substeps_for(fastest)
+        let split = if self.substeps_for(plain) == base { base } else { self.substeps_for(fastest) };
+        (split, fastest * step > MAX_TURN)
     }
 
     /// When the step is split, the packed solver's fast bodies and their neighbours, if they can take the finer

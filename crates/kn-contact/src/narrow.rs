@@ -136,8 +136,12 @@ impl Narrow<'_> {
         }
         let turn = (relative.rotation * found.relative.rotation.conjugate()).xyz().length();
         // `θ ≤ π sin(θ/2)` on [0, π], and `sin(θ/2)` is the turn's quaternion's vector part.
+        // A turn is held to the slack alone, not to a reach a push widened: found as its drive spun it up, a hinged
+        // rod kept that step's manifold while it turned 0.4 rad, its points still where the plate had stood from it
+        // then, and crossed the plate (#105).
+        let swung = core::f64::consts::PI * turn * kn_math::det::max(na.reach, nb.reach);
         let moved = (relative.position - found.relative.position).length() + core::f64::consts::PI * turn * nb.reach;
-        moved <= found.reach - prediction
+        moved <= found.reach - prediction && swung <= KEEP_SLACK
     }
 
     /// A body as it was at the step's start.

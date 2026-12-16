@@ -277,3 +277,52 @@ fn a_drives_reaction_on_the_rest_of_its_tree_is_not_passed_through() {
         assert!(deepest > -1e-3, "every {every}: the arm went {} mm into or past a ball", -deepest * 1e3);
     }
 }
+
+/// An aluminium box rod 0.78 m long and 50 mm square, hinged at one end about z on a fixed anchor, is spun by one
+/// step of its drive to 40 rad/s toward a fixed steel plate, 19 mm thick and 0.7 m long, laid along the line from
+/// the hinge at 0.6 rad with its near end 0.3 m out. The rod's face, 25 mm from its axis, meets the plate's near
+/// corner, at 0.300 m and −0.0317 rad from the plate's line, when `0.300 sin Δ = 0.025`: at Δ = 0.0834 rad, so with the
+/// rod at 0.6 − 0.0317 − 0.0834 = 0.4850 rad. At 60 Hz × 4 the rod turns 0.67 rad a step, and with its contacts found
+/// once a step it crossed the plate and went on round (#105); it must stop on the plate's face, within 5 mrad (1.5
+/// mm at the corner) of that angle, as at 240 Hz.
+#[test]
+fn a_part_turning_fast_on_a_hinge_stops_on_a_thin_plate_at_a_long_step() {
+    for (hz, substeps, half_second) in [(60.0, 4, 30), (240.0, 1, 120)] {
+        let settings =
+            Settings { gravity: DVec3::ZERO, step: kn_units::Seconds::new(1.0 / hz), substeps, ..Settings::default() };
+        let mut w = World::new(settings);
+        let anchor = Shape::Sphere { radius: Meters::new(0.01) };
+        let anchor = w.add_body(&BodyDesc::fixed(anchor, Material::STEEL, Pose::IDENTITY)).unwrap();
+        let (len, side, start) = (0.78, 0.05, -0.4_f64);
+        let along = DVec3::new(start.cos(), start.sin(), 0.0);
+        let turned = kn_math::DQuat::from_rotation_z(start);
+        let rod = Shape::cuboid(DVec3::new(len, side, side));
+        let rod =
+            w.add_body(&BodyDesc::dynamic(rod, Material::ALUMINIUM, Pose::new(along * (len / 2.0), turned))).unwrap();
+        w.ignore_contacts(anchor, rod);
+        let line = 0.6_f64;
+        let plate_at = Pose::new(DVec3::new(line.cos(), line.sin(), 0.0) * 0.65, kn_math::DQuat::from_rotation_z(line));
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(0.7, 0.019, 0.4)), Material::STEEL, plate_at)).unwrap();
+        let d = super::joint_here(&w, crate::JointKind::Hinge { limits: None }, anchor, rod, DVec3::ZERO, DVec3::Z);
+        let hinge = w.add_joint(anchor, rod, &d).unwrap();
+        // The rod's moment about its end: `m (L²/3 + a²/12)` for a bar of side `a`.
+        let mass = Material::ALUMINIUM.density.value() * len * side * side;
+        let inertia = mass * (len * len / 3.0 + side * side / 12.0);
+        let torque = |t: f64| crate::Drive::Torque {
+            torque: kn_units::NewtonMeters::new(t),
+            damping: kn_units::NewtonMeterSecondsPerRadian::new(0.0),
+        };
+        w.set_joint_drive(hinge, torque(inertia * 40.0 * hz));
+        w.step();
+        w.set_joint_drive(hinge, torque(0.0));
+        let spin = w.velocity(rod).unwrap().1.z;
+        assert!((spin - 40.0).abs() < 1e-6, "{hz} Hz: the rod was spun to {spin} rad/s");
+        let mut most = f64::NEG_INFINITY;
+        for _ in 0..half_second {
+            w.step();
+            let at = w.pose(rod).unwrap().position;
+            most = most.max(at.y.atan2(at.x));
+        }
+        assert!(most < 0.4850 + 5e-3, "{hz} Hz: the rod turned to {most} rad, its face meeting the plate at 0.4850");
+    }
+}
