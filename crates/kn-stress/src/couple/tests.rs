@@ -11,6 +11,8 @@ use kn_units::{CubicMeters, Meters, Newtons, Pascals, Seconds, SquareMeters};
 use crate::rig::{Rig, along, cuboid, cylinder};
 use crate::{Coupled, DT_COUPLED, Stage};
 
+mod pump;
+
 /// A strut's bore, rod and stroke, m.
 const STRUT: (f64, f64, f64) = (0.12, 0.08, 0.3);
 
