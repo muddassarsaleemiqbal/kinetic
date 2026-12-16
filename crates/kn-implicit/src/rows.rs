@@ -56,15 +56,17 @@ impl Rows {
 
     /// Every row back to empty and off, its bodies kept.
     pub(crate) fn clear(&mut self) {
-        // Only the slots of the bodies it joins: nothing writes the others (`add` finds a slot among them), so they
-        // stay zero from `new`.
-        for row in &mut self.jac {
+        // Only its own rows' slots of the bodies it joins: nothing writes the other slots (`add` finds a slot among
+        // them) or the rows past `n` (every feature fills the rows it was made with), so they stay as `new` left them.
+        for row in self.jac.iter_mut().take(self.n) {
             for j in row.iter_mut().take(self.nb) {
                 *j = [0.0; 6];
             }
         }
-        self.sigma = [OFF; ROWS];
-        self.rhs = [0.0; ROWS];
+        for (s, b) in self.sigma.iter_mut().zip(self.rhs.iter_mut()).take(self.n) {
+            *s = OFF;
+            *b = 0.0;
+        }
     }
 
     /// The body slot of body `i`, if the group joins it.

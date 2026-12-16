@@ -6358,3 +6358,27 @@ the fleet's twenty.
 
 Together with §74 and §77, the fleet's work on one thread is about 8 % below where tonight began. Pending the owner's
 M4, whose larger caches may make the memory saving count for less there.
+
+## 79. A row group clears only its own rows each step (2026-12-16)
+
+**Change.** Every row group (a joint's, a coupling's, a rope span's) is refilled on each step's first pass, and its
+`clear` zeroed the Jacobian slots of all six rows and reset all six `Σ` and right sides, whatever its row count. A rope
+span or a coupling has one row and a ball without spring three; nothing writes or reads a row past a group's count (the
+assembly, the check and the joints' reactions all loop over `0..n`, and each feature fills the rows it was made with),
+so those rows stay as `new` left them and need no clearing. `clear` now touches only the group's own rows. A crane has
+about 300 row groups, most of them its ropes' single-row spans, so this is about five sixths less memory written per
+span each step. The arithmetic is unchanged, so every hash is too (B-fleet c56b7abee8b03f36, B-pickups
+833f98836090ccea, F fdc8f86c34975a75, A 496f0f21a3125db2, each the same on 1 and 4 threads, no faults). Every test
+passes.
+
+**Measured first (probe, one thread, `b-fleet`, 240 frames, with temporary marks not kept).** A crane step's KKT is
+0.325 ms: the first pass's assembly 0.101, its factorisation 0.113 and its solve 0.042; a later pass (1.18 a step) costs
+0.010 to assemble, 0.006 to refactor and 0.030 to solve (the back substitution is whole, §77 kept only the forward
+part); the check 0.012. Inside the first assembly the ~300 groups' fill is about 0.04–0.05 ms.
+
+**Effect (one thread, 600 frames, six alternated pairs, new against §78):**
+- B-fleet: frame 0.983, 0.902, 0.977, 0.992, 0.951, 0.973 (mean 0.963); physics 0.974, 0.894, 0.971, 0.990, 0.944,
+  0.967. The machine was noisier than earlier tonight (about 48–54 ms a frame against 26 before), so the true figure is
+  likely nearer the middle pairs' 2–3 %.
+
+Pending the owner's M4.
