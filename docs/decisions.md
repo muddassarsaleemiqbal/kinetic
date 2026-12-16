@@ -7492,3 +7492,26 @@ still break nothing on their own: letting them (§20) is a change of its own, to
   0.175 on `kn-implicit`: #59's rim questions, on the shipping path, are issue #107.
 - The real tyre's compliance (§7.2 (3)): scene I's wheels are 15-part steel rims, not tyres, so their contact is
   the solver's rigid contact. It belongs with the tyre model (`prevalidate-tyres-tracks.md`).
+
+## 112. #67: a position projection for lone bodies' contacts tried and reverted (2026-12-16)
+
+Measured after §111 on `a_member_pressed_by_five_kilonewtons_holds_its_place` (5 kN on a 12 kg steel bar; it asks
+for under 0.1 mm and 1 mm/s and reads 1.8 mm) and the `kn-physics` tests with the ignored ones run. Reverted.
+
+**Projecting every pushing contact to zero overlap.** After the packed solver's relaxing pass, three passes of
+nonlinear Gauss-Seidel moved each pushing point that still overlapped apart along its normal by its effective mass,
+changing the bodies' displacements and not their velocities: post-stabilization to `C = 0` (Cline and Pai, ICRA
+2003), the general solver's contact projection with its target `max(c + h v, 0)` in place of `c + h v`. The bar held
+(it passes), and in the general solver alone the change was neutral (every test as before, and the 200 fuzz seeds of
+the #43 triage line for line the same). In the packed solver five tests failed: a ladder's foot crept 1.1 mm in 4 s
+(the projection moves a body along one contact's normal and so slides its other, sticking contacts: it is
+frictionless), a 1.3 g foam box under a 785 kg plank was flung at 1.17 m/s and a winch's drum was thrown back at
+0.32 rad/s (between a still side and a far heavier body, Gauss-Seidel moves the light body back and forth and three
+passes leave the overlap moved from one contact to the other, which the next biased pass then pushes out), a
+spinning bar's landing kept 0.493 of its speed against 0.415 at sixteen substeps, and a sliding weld's load moved
+with its speed.
+
+So a projection has the same two faults as the stiffer springs of §101, for the same reasons: the soft spring's give is
+what lets a light body between heavy ones and friction agree. #67 stays with the direct solve (§101), after the plan's
+other bugs; a projection there would need friction at the position level and an exact solve of the light body's
+contacts together, which is the direct solve again.
