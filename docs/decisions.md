@@ -7515,3 +7515,43 @@ So a projection has the same two faults as the stiffer springs of §101, for the
 what lets a light body between heavy ones and friction agree. #67 stays with the direct solve (§101), after the plan's
 other bugs; a projection there would need friction at the position level and an exact solve of the light body's
 contacts together, which is the direct solve again.
+
+## 113. The articulated solve settles its contacts' normals before their friction (#107, part 1) (2026-12-16)
+
+**The fault.** Scene I's train on `World` (`scene_lifted`, the shipping path) read its rims at 0.70 of ultimate from
+its first check, against 0.069 for the same rim on `kn-implicit`. Each rim's loads, read in its own frame, showed why:
+the ground pushed every wheel along its axle, toward its wagon's middle, by 0.3 to 0.6 of its load on the ground
+(mean 15 kN on 27 kN), and its hub held the moment of that push 0.5 m below it, 16 kN·m on the worst rim. No load
+pushes the train sideways: the pushes came in equal and opposite pairs across each wagon. A rigid wagon on its eight
+tread points admits any such pair, and the general solver's sweeps chose one: a point's friction row took up the slip
+that the normal rows solved before it had left at the other points (the chassis rolled under one wheel's push, which
+moved the other wheels' treads sideways) before their own pushes took it back, and, warm started, it stayed. One
+wagon laid on the ground alone shows it: 16 kN sideways on each wheel from the first step (`kn-physics`
+`tests::spawn`). The packed solver, which solves a face's points together, kept none on a lone plate.
+
+**The fix** (`kn-constraint`, `solve.rs`, `Part::sweep`). Each pass sweeps the normal rows alone until they settle,
+the friction held as it stands (the last step's, or none), and only then the normals and the friction together, each
+to `SETTLED` as before: one stagger of a staggered projection (Kaufman, Sueda, James and Pai, "Staggered projections
+for frictional contact in multibody systems", *ACM TOG* 27(5), 2008), which solves the normal problem with the friction
+fixed and then the friction with the normals fixed. A point's friction then meets only the slip the settled pushes
+leave, and a body at rest with nothing pushing it sideways leaves none.
+
+**Tests.** `a_wagon_laid_on_the_ground_takes_no_sideways_friction` (`kn-physics`): the wagon above, 24 steps at 240 Hz;
+each wheel's sideways friction under 1e-6 of the wagon's weight and the ground carrying its weight within 0.5 %. It
+read 16,213 N sideways on its first wheel at step 0 before the fix. Every test passes (422, 5 skipped); fmt and
+clippy are clean.
+
+**What it changes.** No scene's hash (every scene at 300 steps is as on `eb54ffb`, pool and one thread alike): the
+hashed scenes' vehicles run on `kn-implicit`, and their `World` bodies are lone ones. On `World`, scene I's train's
+worst weld reads 0.536 at its first check (0.70 before), 0.614 at step 128 (0.783) and 0.702 at most by step 333
+(0.800), and its 334 steps take 7.3 to 7.9 s against 9.6 to 9.7 s before: the friction no longer fights the pushes,
+so the sweeps settle sooner.
+
+**Still open (#107, part 2).** What is left on the rims is how the rigid solve shares a wagon's weight: each wheel's
+load sits almost wholly on one edge of its tread (36,340 N on one, 62 N on the other, on the worst rim), and the
+wheels on one side of a wagon carry more than the other's (49.7 kN against 37.8 kN on the lone wagon). Both are
+choices the rigid problem leaves open, as the sideways pairs were: by statics alone a rigid chassis on eight points
+can share its weight any way that balances, and the sweeps' order picks one. Only stiffness decides it: equal
+contact stiffnesses share it evenly, as `kn-implicit`'s compliant contacts do (0.069 on the same rim). So it needs a
+choice of design for the shipping path, a stiffness for rigid contacts or the tyre's own (`tyres.md`, Phase 1d), not
+another change to the sweeps.

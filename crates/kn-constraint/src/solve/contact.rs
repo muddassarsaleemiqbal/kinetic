@@ -26,12 +26,18 @@ pub(super) struct Sweep {
     /// A point's second friction row's impulse, decided with its first.
     pub(super) second: Option<f64>,
     pub(super) touched: Vec<bool>,
+    /// Whether the friction rows are swept too: the normals settle first with the friction as it stands
+    /// (`Part::sweep`).
+    pub(super) friction: bool,
 }
 
 impl Part<'_> {
     /// Updates contact row `i` and returns its velocity's change.
     pub(super) fn contact_row(&mut self, rows: &mut [Row], i: usize, st: &mut Sweep) -> f64 {
         let Some(row) = rows.get(i).copied() else { return 0.0 };
+        if !st.friction && matches!(row.kind, Kind::Friction { .. }) {
+            return 0.0;
+        }
         let paired = st.second.take();
         if row.mass == 0.0 && paired.is_none() {
             return 0.0;

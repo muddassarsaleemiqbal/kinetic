@@ -311,19 +311,17 @@ impl Part<'_> {
         // the same, to rounding: a push and a read along the path to the root each row cost the solve nine tenths of
         // a 100,000-part vehicle's physics (decisions §26); the clusters and the chain took the train's physics from
         // 3.26 to 1.22 ms a step (spike `train`, decisions §34).
-        let mut st = Sweep { h, contact, bias, cl: None, second: None, touched };
-        // The contact rows are swept over again until no velocity changes by more than `SETTLED` (at most
-        // `contact_sweeps` times), a Gauss-Seidel solve run to its residual rather than a fixed count: one sweep left a
-        // sliding pair leaning and a wheel's load short through the tree it shares with its neighbours (#90).
-        for _ in 0..self.contact_sweeps.max(1) {
-            let mut most = 0.0_f64;
-            for k in first_contact..rows.len() {
-                most = max(most, self.contact_row(rows, k, &mut st));
-            }
-            if most <= SETTLED {
-                break;
-            }
-        }
+        let mut st = Sweep { h, contact, bias, cl: None, second: None, touched, friction: false };
+        // The normals settle first, the friction held as it stands (last step's, or none), and then the normals and
+        // the friction together: one stagger of a staggered projection (Kaufman, Sueda, James and Pai, "Staggered
+        // projections for frictional contact in multibody systems", ACM TOG 27(5), 2008), which solves the normal
+        // problem with the friction fixed, then the friction with the normals fixed. Swept together from the start,
+        // a point's friction took up the slip the points solved before it left in the others before their pushes
+        // took it back, and kept it: a rigid wagon laid on its eight tread points held each wheel toward its middle
+        // by 0.37 of its weight, a pair of pushes nothing applied, and its rims read it as a sideways bend (#107).
+        self.sweep_contacts(rows, first_contact, &mut st);
+        st.friction = true;
+        self.sweep_contacts(rows, first_contact, &mut st);
         let Sweep { mut cl, mut touched, .. } = st;
         self.end_cluster(&mut cl);
         self.chain_commit();
@@ -333,6 +331,22 @@ impl Part<'_> {
 }
 
 impl Part<'_> {
+    /// Sweeps the contact rows from `first` (the friction rows too if `st.friction`) until no velocity changes by more
+    /// than `SETTLED`, at most `contact_sweeps` times: a Gauss-Seidel solve run to its residual rather than a fixed
+    /// count, as one sweep left a sliding pair leaning and a wheel's load short through the tree it shares with its
+    /// neighbours (#90).
+    fn sweep_contacts(&mut self, rows: &mut [Row], first: usize, st: &mut Sweep) {
+        for _ in 0..self.contact_sweeps.max(1) {
+            let mut most = 0.0_f64;
+            for k in first..rows.len() {
+                most = max(most, self.contact_row(rows, k, st));
+            }
+            if most <= SETTLED {
+                break;
+            }
+        }
+    }
+
     /// Applies an impulse `delta` along a row up its trees, and marks them touched.
     fn push(&mut self, row: &Row, delta: f64, touched: &mut [bool]) {
         if delta == 0.0 {
