@@ -450,19 +450,19 @@ fn a_chain_over_a_bar_holds_a_stepped_load_without_gaining_energy() {
 /// A chain the stress gate's fuzzer drew (seed 300720; issue #43), cut to its first three links, from a fixed anchor:
 /// a 24 mg plate on a free hinge sprung at 4.3e6 N·m/rad, a 0.4 g disc on a hinge at its lower stop, and a 0.65 kg,
 /// 0.94 m bar on another hinge at its stop, each hinge about its child's long axis. Every mass ratio across a joint is
-/// within `limits` (17 and 1,634). At 240 Hz the bar spun about its own axis at 6,400 rad/s in the first step. Every
-/// link's fastest point must stay below 50 m/s through a second, with no fault. It holds at 64 substeps, and with no
-/// spring at 64 or 16 (at one substep it then reaches 125 m/s in 6 steps): the free motion's Runge-Kutta steps are
-/// bounded by the joints' turns, not by the fast modes a light link between heavy ones has (decisions §46).
+/// within `limits` (17 and 1,634). As drawn, the disc folded back into the 5 cm block the chain hung from: the
+/// contact pushed it out against the spring and the stops, and at 240 Hz the bar spun about its own axis at 6,400
+/// rad/s in the first step (the fuzzer now draws no link inside its anchor, decisions §69). With the block clear of
+/// every link, every link's fastest point must stay below 50 m/s through a second, with no fault, at one substep.
 #[test]
-#[ignore = "open: a light link between heavy ones outruns the free motion's step (issue #43)"]
 fn a_bar_hinged_to_a_light_disc_at_its_stop_does_not_spin_up() {
     let settings =
         crate::Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps: 1, ..crate::Settings::default() };
     let mut world = World::new(settings);
     let start = DVec3::new(0.0, 11.891405044056386, 0.0);
-    let anchor =
-        world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.05)), Material::STEEL, Pose::at(start))).unwrap();
+    // The block stands a little above the joint it holds, clear of the chain, which folds back below it.
+    let block = Pose::at(start + DVec3::new(0.0, 0.1, 0.0));
+    let anchor = world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.05)), Material::STEEL, block)).unwrap();
     let stop = |hi: f64| JointKind::Hinge { limits: Some([kn_units::Radians::new(0.0), kn_units::Radians::new(hi)]) };
     let block = |x: f64, y: f64, z: f64| Shape::Box { half_extents: DVec3::new(x, y, z) };
     let spring = crate::Compliance {
@@ -516,6 +516,8 @@ fn a_bar_hinged_to_a_light_disc_at_its_stop_does_not_spin_up() {
         let reach = world.shape(b).map_or(0.0, |s| s.local_half_extents().length());
         world.velocity(b).map_or(f64::NAN, |(v, w)| v.length() + w.length() * reach)
     };
+    let all = [anchor, links[0], links[1], links[2]];
+    assert_eq!(world.overlaps_among(&all, Meters::new(1e-3)), Vec::new(), "the chain is built inside its anchor");
     for n in 0..240 {
         world.step();
         let fastest = links.iter().map(|&b| fastest_point(&world, b)).fold(0.0, f64::max);

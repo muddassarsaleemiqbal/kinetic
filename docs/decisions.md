@@ -6100,3 +6100,28 @@ Scenes A, E, H and G-collapse keep their hashes with no fault; the fuzzer's firs
 energy; its reduced case, a bar hinged to a light disc, needs a free-motion step bounded by the fast modes a light
 link between heavy ones has, not by the joints' turns, decisions §46). The fleet's and the pickups' last eighth and F
 (§67). The M4's confirmation of §66.
+
+## 69. #43's reduced chain: the fuzzer built a link inside its anchor (2026-12-16)
+
+§68 read the reduced case of #43 (seed 300720: a 24 mg plate on a hinge sprung at 4.3e6 N·m/rad, a 0.4 g disc and a
+0.65 kg bar) as a free-motion step too long for a light link between heavy ones. It is not. Switching the case's parts
+off one at a time: with every contact ignored it holds at one substep, with or without the spring and the stops; with
+only the contact between the anchor block and the disc it fails as before. The chain folds back, and its disc was
+drawn inside the 10 cm block it hangs from. At the second step's start the joint angles had jumped by 0.74 rad: the
+contact's position projection pushed the disc out, and the 4.3e6 N·m/rad spring (and the stops) took that turn as a
+stretch of about a megajoule.
+
+The fuzzer's drawing (`laid_out`, §46) checked each link against the links before it, not against the anchor. It now
+lays the anchor out first, at the chain's start, so every link after the first must clear it too, as a built machine
+is checked (`World::overlaps_among`, 1 mm). This is the fuzzer's fault, not the core's: the builder refuses such a
+machine, and a part no one could build pushed out against a joint that cannot let it go has no right answer.
+
+- Test `no_chain_is_drawn_inside_its_anchor` (`kn-stress`): 100 chain seeds and 300720, each built with nothing inside
+  anything by more than 1 mm. It failed before the fix (seed 300004: the anchor 2.8 cm into the second link).
+- Test `a_bar_hinged_to_a_light_disc_at_its_stop_does_not_spin_up` (`kn-physics`), no longer ignored: the same chain
+  with its block 10 cm above the joint, clear of every link, holds below 50 m/s for a second at one substep.
+- The fuzzer over seeds 200000 to 200457: 13 chains of 115 fail, against 24 before; piles, circuits and coupled
+  rigs still none. Every scene's state is untouched (only the fuzzer's drawing changed).
+
+#43 stays open for the chains still failing (about one in nine), each to be reduced the same way: first by turning its
+parts off one at a time, before reading it as a step-length fault.

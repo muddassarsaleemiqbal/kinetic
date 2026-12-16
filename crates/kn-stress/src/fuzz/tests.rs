@@ -146,3 +146,21 @@ fn pile_300925_holds() {
 fn pile_301553_holds() {
     pile_holds(301_553);
 }
+
+/// Issue #43: chain 300720 hung its 0.4 g disc inside the 10 cm block it was anchored to. The drawing checked each link
+/// against the links before it, not against the anchor; the contact then pushed the disc out against a hinge sprung at
+/// 4.3e6 N·m/rad and its stops, and the bar beyond spun to 6,400 rad/s in a step (decisions §69). Every chain drawn,
+/// anchored or free, must be built with no body inside another by more than the stress scenes' 1 mm, as a built
+/// machine is checked (`World::overlaps_among`).
+#[test]
+fn no_chain_is_drawn_inside_its_anchor() {
+    let mut drawn = 0;
+    for seed in (300_000..300_400).filter(|&s| super::Case::of(s) == super::Case::Chain).chain([300_720]) {
+        let Ok(mut t) = super::physics::chain(&mut crate::Rng::new(seed)) else { continue };
+        let all: Vec<kn_physics::BodyId> = t.world.bodies().collect();
+        let inside = t.world.overlaps_among(&all, kn_units::Meters::new(1e-3));
+        assert!(inside.is_empty(), "seed {seed}: {inside:?}");
+        drawn += 1;
+    }
+    assert!(drawn > 80, "only {drawn} chains drawn");
+}

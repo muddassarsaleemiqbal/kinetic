@@ -269,16 +269,26 @@ fn clear_of(world: &mut World, links: &[BodyId], b: BodyId) -> bool {
 }
 
 /// Each link's direction from the end of the one before, drawn at random and drawn again, up to [`TRIES`] times, while
-/// the link would lie inside one before it: a part no one could build (decisions §46). The chain ends at a link no
-/// draw clears is left out, and so is one past the mass ratio to the link it would then follow
-/// ([`LARGEST_MASS_RATIO`]). Laid out in a world of its own, from the origin, on the chain's own shapes.
+/// the link would lie inside one before it or inside the chain's anchor (`anchor`, the block it hangs from, if any): a
+/// part no one could build (decisions §46, §69). The chain ends at a link no draw clears is left out, and so is one
+/// past the mass ratio to the link it would then follow ([`LARGEST_MASS_RATIO`]). Laid out in a world of its own,
+/// from the origin, on the chain's own shapes.
 ///
 /// # Errors
 ///
 /// A body the core refuses (the fuzzer's fault).
-fn laid_out(rng: &mut Rng, links: Vec<(Shape, f64, f64)>) -> Result<Vec<(DVec3, Shape, f64, f64)>, String> {
+fn laid_out(
+    rng: &mut Rng,
+    links: Vec<(Shape, f64, f64)>,
+    anchor: Option<&BodyDesc>,
+) -> Result<Vec<(DVec3, Shape, f64, f64)>, String> {
     let mut scratch = World::new(Settings::default());
     let (mut placed, mut out, mut at) = (Vec::new(), Vec::new(), DVec3::ZERO);
+    // The anchor stands where the chain starts: the first link hangs on it, so only the links after it are checked
+    // against it (`clear_of` skips the body a link hangs on).
+    if let Some(desc) = anchor {
+        placed.push(built(&mut scratch, &BodyDesc { pose: Pose::at(DVec3::ZERO), ..*desc })?);
+    }
     for (shape, len, kg) in links {
         let mut kept = None;
         for _ in 0..TRIES {
@@ -333,7 +343,8 @@ pub(crate) fn chain(rng: &mut Rng) -> Result<WorldTrial, String> {
             (shape, len, kg)
         })
         .collect();
-    let drawn = laid_out(rng, links)?;
+    let block = BodyDesc::fixed(cuboid(0.1, 0.1, 0.1), Material::STEEL, Pose::at(DVec3::ZERO));
+    let drawn = laid_out(rng, links, anchored.then_some(&block))?;
     // The lowest any link reaches, from the chain's start: each link's centre less its bounding radius.
     let (mut lowest, mut y) = (0.0_f64, 0.0);
     for (dir, shape, len, _) in &drawn {
@@ -341,11 +352,7 @@ pub(crate) fn chain(rng: &mut Rng) -> Result<WorldTrial, String> {
         y += dir.y * len;
     }
     at.y = kn_math::det::max(at.y, CLEARANCE - lowest);
-    let mut prev = if anchored {
-        Some(built(&mut world, &BodyDesc::fixed(cuboid(0.1, 0.1, 0.1), Material::STEEL, Pose::at(at)))?)
-    } else {
-        None
-    };
+    let mut prev = if anchored { Some(built(&mut world, &BodyDesc { pose: Pose::at(at), ..block })?) } else { None };
     let mut links = Vec::new();
     for (dir, shape, len, kg) in drawn {
         let material = of_density(kg / shape.volume().value());
