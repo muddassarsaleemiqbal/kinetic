@@ -19,7 +19,7 @@ impl World {
                 let Some(l) = t.links.get(link) else { return Now::default() };
                 let pose = b.pose_in(l.pose);
                 let v = t.point_velocity(link, pose.position);
-                let push = self.push_on(tree, pose.position, reach);
+                let push = self.push_on(tree, pose.position, reach) + self.drive_on(tree, link, pose.position, reach);
                 Now { pose: Some(pose), v, w: l.v.ang, reach, tree: Some(tree), awake: !t.asleep, push }
             }
             Place::Removed => Now::default(),
@@ -56,15 +56,14 @@ impl World {
         Some((tree, self.trees.get(tree)?.links.get(link)?))
     }
 
-    /// Whether a body of a tree a force was applied to for the coming step will stray from the path its contacts were
-    /// found for, or leave its bounds, by that force: those bodies are looked at before the step, as every body is
-    /// after one (round 14 review, finding 1).
+    /// Whether a body of a tree a force was applied to for the coming step, or of an awake tree with a driven joint,
+    /// will stray from the path its contacts were found for, or leave its bounds, by that force or drive: those bodies
+    /// are looked at before the step, as every body is after one (round 14 review, finding 1; #83).
     pub(super) fn pushed_escaped(&self) -> bool {
-        if self.pushes.is_empty() {
-            return false;
-        }
+        let driven = self.trees.iter().filter(|t| !t.asleep && self.driven(t));
+        let pushed = self.pushes.iter().filter_map(|p| self.pushed(p.0)).filter_map(|(t, _)| self.trees.get(t));
         let (elapsed, step) = self.since_found();
-        self.pushes.iter().filter_map(|p| self.pushed(p.0)).filter_map(|(t, _)| self.trees.get(t)).any(|t| {
+        pushed.chain(driven).any(|t| {
             t.links.iter().any(|l| {
                 core::iter::once(l.body).chain(l.riders.iter().map(|r| r.body)).any(|b| {
                     self.bodies.get(b).is_none_or(|e| self.broad.escaped(b, e, &self.now_of(b), elapsed, step))

@@ -7076,3 +7076,35 @@ So the soft step's spring cannot carry a load hundreds of times its body's weigh
 throwing what lies under a heavy neighbour. What is left is the research note's other branch (§3.5): solve such a
 contact in the direct solve, where a held load is met exactly. That is design-sized; #67 stays open with it, after
 the plan's other bugs.
+
+## 102. A drive's velocity change within a step is in the contact path check (#83, part 1) (2026-12-16)
+
+**What changed.** The path check, the search's reach and the pre-step look at pushed trees count what a joint drive
+does within a step, as round 15 made them count an applied force (`kn-physics`, `world/driven.rs`). A driven hinge's or
+slider's rate changes by at most `(|τ| + c |q̇|) h / (I + h c)`: `I` its own link's mass (a slider) or inertia about the
+axis (a hinge), `c` the drive's damping, `h c` its armature. The articulated inertia the drive works against, `D = Sᵀ
+Iᴬ S` (Featherstone, *Rigid Body Dynamics Algorithms*, 2008, §7.3), is at least that, so the bound holds before a
+tree's first step and after a re-split, when the last step's `D` is unset or stale. The change carries to the driven
+link and its outboard links (a hinge's by the point's distance from the joint). Awake trees with a driven joint are
+looked at before each step.
+
+**The reaction is not counted.** A first version also carried each drive's reaction on its parent link to the tree's
+other links as if the tree were rigid, as a pushed link's motion is. On scene A's machine, one tree of 164 links, that
+claimed 30 to 97 m/s a step on every link (every cylinder's and motor's reaction summed, each over its parent's least
+inertia and its distance), a search reach of about 0.2 m a step: the steering-slam test ran over 30 times as long and
+opened a loop 1.28 mm, past its 1 mm. Without it the largest bound there is about 3 m/s, and both machine tests pass
+in 9 and 12 s (release) as before. The reaction's true size needs the tree's articulated inertias; it joins part 2.
+
+**What it changes.** Every stress scene's state hash over 300 steps is unchanged, bit for bit, on the pool and on one
+thread (A to I): a reach that finds no new pair changes nothing.
+
+**Test.** `a_body_driven_back_within_a_step_is_not_passed_by_its_follower`: two 5 mm balls at 12 m/s, the leader on a
+slider from a post to its side, driven for one step by a force that turns it back at −26 m/s. Before: the follower went
+2.08 m into and past it with contacts found every fourth step; now it stays within 1 mm, found every step or every
+fourth. `a_rope_on_a_driven_loop_carries_its_stretch` (a 2 MN·m drive on a thin bar) failed with a version that used the
+link's least moment of inertia in place of its inertia about the hinge's axis and left out the armature (the rope's
+tension 1.06 % off its stretch's force); with both it passes.
+
+**Still open (#83, part 2, its own issue).** For a body on another link of a pushed tree, the pushed link's motion is
+carried as if the tree were rigid, an estimate: a joint between them can give the body more. A drive's reaction on the
+rest of its tree is not counted at all.

@@ -16,6 +16,7 @@ mod breaks;
 mod cargo;
 mod composite;
 mod detect;
+mod driven;
 mod edit;
 mod export;
 mod grow;

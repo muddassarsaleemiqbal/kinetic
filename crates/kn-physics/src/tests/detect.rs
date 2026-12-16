@@ -2,7 +2,7 @@
 //! and sooner when a body leaves the bounds that margin gave it.
 
 use kn_math::DVec3;
-use kn_units::Meters;
+use kn_units::{Meters, Newtons};
 
 use crate::{BodyDesc, Material, Pose, Settings, Shape, World};
 
@@ -88,6 +88,44 @@ fn a_body_pushed_back_within_a_step_is_not_passed_by_its_follower() {
             w.step();
             let gap = w.pose(front).unwrap().position.x - w.pose(rear).unwrap().position.x - 2.0 * r;
             closest = closest.min(gap);
+        }
+        assert!(closest > -1e-3, "every {every}: the follower went {} mm into or past the leader", -closest * 1e3);
+    }
+}
+
+/// The same two balls, the leader on a slider along x from a fixed post far to its side, its drive set for the second
+/// step alone to a force that changes its velocity by −26 m/s over it (#83: a drive changes a link's velocity within
+/// a step as an applied force does). The drive is counted by the path check and the search's reach, from the joint's
+/// articulated inertia: the follower never more than 1 mm into the leader, never past it, contacts found every step
+/// or every fourth.
+#[test]
+fn a_body_driven_back_within_a_step_is_not_passed_by_its_follower() {
+    for every in [4, 1] {
+        let mut w = World::new(Settings { gravity: DVec3::ZERO, detect_steps: every, ..Settings::default() });
+        let r = 0.005;
+        let ball = Shape::Sphere { radius: Meters::new(r) };
+        let post = Shape::cuboid(DVec3::splat(0.05));
+        let post = w.add_body(&BodyDesc::fixed(post, Material::STEEL, Pose::at(DVec3::new(0.04, 0.5, 0.0)))).unwrap();
+        let mut desc = BodyDesc::dynamic(ball, Material::STEEL, Pose::at(DVec3::ZERO));
+        desc.velocity = DVec3::X * 12.0;
+        let rear = w.add_body(&desc).unwrap();
+        desc.pose = Pose::at(DVec3::X * 0.04);
+        let front = w.add_body(&desc).unwrap();
+        let d =
+            super::joint_here(&w, crate::JointKind::Slider { limits: None }, post, front, DVec3::X * 0.04, DVec3::X);
+        let slider = w.add_joint(post, front, &d).unwrap();
+        w.step();
+        let mass = Material::STEEL.density.value() * 4.0 / 3.0 * core::f64::consts::PI * r.powi(3);
+        let h = w.settings().step.value();
+        let drive = |force: f64| crate::Drive::Force { force: Newtons::new(force), damping: Default::default() };
+        w.set_joint_drive(slider, drive(-26.0 * mass / h));
+        w.step();
+        w.set_joint_drive(slider, drive(0.0));
+        let mut closest = f64::INFINITY;
+        for _ in 0..20 {
+            let gap = w.pose(front).unwrap().position.x - w.pose(rear).unwrap().position.x - 2.0 * r;
+            closest = closest.min(gap);
+            w.step();
         }
         assert!(closest > -1e-3, "every {every}: the follower went {} mm into or past the leader", -closest * 1e3);
     }
