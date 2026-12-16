@@ -29,6 +29,7 @@ mod ropes;
 mod settle;
 mod slender;
 mod slopes;
+mod spawn;
 mod spin;
 mod split;
 mod spring;

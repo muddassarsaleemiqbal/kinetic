@@ -7485,7 +7485,10 @@ is 0.175 of ultimate at any check and at the last (0.342 and 0.271 before), with
 still break nothing on their own: letting them (§20) is a change of its own, to be made and measured as one.
 
 **Still open.**
-- `kn-physics`'s `World` (the train on the shipping path in scene F and `scene_lifted`, and every other scene's
-  vehicles) has no settle yet; each is still laid and dropped.
+- `kn-physics`'s `World` needs no settle: its rows solve a laid body's rest in the step itself. A cart laid on the
+  ground reads its weight on the ground and its chassis's on the axles from its first step, within 0.5 %, and holds
+  them (`kn-physics` `tests::spawn`; a settle written for it changed nothing and was not kept). But scene I's train on
+  `World` (`scene_lifted`) reads its rims at 0.70 of ultimate from its first check and 0.80 by step 333, against
+  0.175 on `kn-implicit`: #59's rim questions, on the shipping path, are issue #107.
 - The real tyre's compliance (§7.2 (3)): scene I's wheels are 15-part steel rims, not tyres, so their contact is
   the solver's rigid contact. It belongs with the tyre model (`prevalidate-tyres-tracks.md`).
