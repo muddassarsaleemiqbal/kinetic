@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use kn_math::DVec3;
 use kn_physics::{BodyLoad, MassProperties, Material, Member, Pose, Section};
-use kn_structure::{Beam, Common, Frame, Influence, Load, Node, PointLoad};
+use kn_structure::{Beam, Common, Frame, Influence, Load, Mode, Node, PointLoad, Scratch};
 use kn_units::{CubicMeters, KilogramMetersSquared, Kilograms, Meters};
 
 /// A part: its centre in its group's body frame (m) and its mass (kg).
@@ -184,9 +184,12 @@ pub(super) fn frame_parts(
 /// that (decisions §99; an exact check from the intact frame's factors is the way to win it back).
 const FRAME_DELAY: u64 = 1;
 
-/// A frame and, for a body whose loads act at fixed places (a chassis's axles and drawbar eyes), its influence
-/// table ([`Influence`]): its checks then need no solve.
-pub(super) type Built = (Frame, Option<Influence>);
+/// A frame; for a body whose loads act at fixed places (a chassis's axles and drawbar eyes), its influence table
+/// ([`Influence`]), so its checks need no solve; and its lowest elastic modes, which the table carries too.
+pub(super) type Built = (Frame, Option<Influence>, Vec<Mode>);
+
+/// The elastic modes a frame's checks follow: the design's one to three (`damage-wear-structure.md` §7.2 (2)).
+const MODES: usize = 3;
 
 /// The places a body's loads act at, frame coordinates, and the modes they share ([`Influence::new`]), with the
 /// loads that order the table's beams.
@@ -200,8 +203,12 @@ pub(super) struct Ports {
 /// The frame of `nodes` and `beams`, and its table at `ports` if given (one the table refuses is left without).
 fn build(nodes: Vec<Node>, beams: &[Beam], ports: Option<Ports>) -> Option<Built> {
     let frame = Frame::new(nodes, beams).ok()?;
-    let table = ports.and_then(|p| Influence::new(&frame, &p.at, p.common, &p.reference).ok());
-    Some((frame, table))
+    let modes = frame.modes(MODES, &mut Scratch::default());
+    let mut table = ports.and_then(|p| Influence::new(&frame, &p.at, p.common, &p.reference).ok());
+    if let Some(t) = &mut table {
+        t.vibrate(&frame, &modes);
+    }
+    Some((frame, table, modes))
 }
 
 /// The frames built so far, by key: groups of the same parts and welds, with the same ports, share one. A slot is
@@ -257,7 +264,12 @@ impl Frames {
 
     /// The frame in slot `i` and its table, if it is built and taken up.
     pub(super) fn frame(&self, i: usize) -> Option<(&Frame, Option<&Influence>)> {
-        self.frames.get(i).and_then(Option::as_ref).map(|(f, t)| (f, t.as_ref()))
+        self.frames.get(i).and_then(Option::as_ref).map(|(f, t, _)| (f, t.as_ref()))
+    }
+
+    /// The elastic modes of the frame in slot `i`, none if it is not built and taken up.
+    pub(super) fn modes(&self, i: usize) -> &[Mode] {
+        self.frames.get(i).and_then(Option::as_ref).map_or(&[], |(_, _, m)| m.as_slice())
     }
 }
 

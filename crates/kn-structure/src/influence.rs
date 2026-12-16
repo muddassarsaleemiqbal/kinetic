@@ -32,6 +32,7 @@ mod cut;
 mod ports;
 mod screen;
 mod table;
+mod vibrate;
 
 pub use cut::CutError;
 pub use ports::{Common, PointLoad};

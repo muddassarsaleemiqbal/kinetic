@@ -69,7 +69,7 @@ fn apply(a: &[[f64; 6]; 6], x: &[f64; 6]) -> [f64; 6] {
 
 impl Cut {
     /// Corrects loads found on the intact frame (and the breaks before this one) for this break.
-    fn correct(&self, loads: &mut [JointLoad]) {
+    pub(super) fn correct(&self, loads: &mut [JointLoad]) {
         let Some(&carried) = loads.get(self.beam) else { return };
         let q = apply(&self.inverse, &six(carried));
         for (l, r) in loads.iter_mut().zip(&self.response) {

@@ -387,3 +387,65 @@ fn utilisation_is_homogeneous_and_subadditive() {
         }
     }
 }
+
+/// With the plate's three lowest elastic modes added, the table gives the direct loads plus each mode's motion times
+/// its member loads, and the modes' forces follow from the coefficients; and after a break, a mode's column is the broken frame's static response to the mode's inertial
+/// load `ω² M φ`, which its member loads are on the intact frame (`K φ = ω² M φ`).
+#[test]
+fn a_tables_elastic_modes_add_their_motion_and_take_breaks_as_loads() {
+    let (nodes, beams) = plate();
+    let frame = Frame::new(nodes.clone(), &beams).unwrap();
+    let modes = frame.modes(3, &mut Scratch::default());
+    assert_eq!(modes.len(), 3);
+    let mut t = table(&frame);
+    t.vibrate(&frame, &modes);
+    let mut rng = Rng(23);
+    for _ in 0..10 {
+        let (loads, omega) = case(&mut rng, 0.5);
+        let excess = [rng.next(), rng.next(), rng.next()].map(|x| x * 1e-3);
+        let mut c = t.coefficients(&loads, omega).unwrap();
+        t.excite(&mut c, &excess);
+        let mut want = direct(&frame, &t.at_ports(&loads), omega);
+        for (mode, x) in modes.iter().zip(excess) {
+            for (w, m) in want.iter_mut().zip(mode.members()) {
+                w.force += m.force * x;
+                w.moment += m.moment * x;
+            }
+        }
+        let (f, m) = relative(&t.loads(&c), &want);
+        assert!(f < 1e-9 && m < 1e-9, "force {f:.2e}, moment {m:.2e}");
+        // The modal forces from the coefficients are the spread loads' own.
+        let mut spread = Vec::new();
+        for l in t.at_ports(&loads) {
+            frame.spread(l.at, l.force, l.moment, &mut spread);
+        }
+        for (mode, p) in modes.iter().zip(t.modal_forces(&c, &modes, omega)) {
+            let want = mode.force(&spread, omega);
+            assert!((p - want).abs() <= 1e-9 * want.abs().max(1.0), "{p} against {want}");
+        }
+    }
+    let cut = beams.len() / 2;
+    t.cut(&frame, cut).unwrap();
+    let kept: Vec<Beam> = (0..beams.len()).filter(|&i| i != cut).map(|i| beams[i]).collect();
+    let fresh = Frame::new(nodes.clone(), &kept).unwrap();
+    for (k, mode) in modes.iter().enumerate() {
+        let w2 = mode.omega().value().powi(2);
+        let inertial: Vec<Load> = (0..nodes.len())
+            .map(|i| {
+                let (u, r) = mode.shape(i);
+                let own =
+                    DVec3::new(nodes[i].inertia[0].value(), nodes[i].inertia[1].value(), nodes[i].inertia[2].value());
+                Load { node: i, force: u * MASS * w2, moment: own * r * w2 }
+            })
+            .collect();
+        let reference = fresh.member_loads(&inertial, (DVec3::ZERO, DVec3::ZERO), &mut Scratch::default()).0;
+        let mut excess = [0.0; 3];
+        excess[k] = 1.0;
+        let mut c = t.coefficients(&[], DVec3::ZERO).unwrap();
+        t.excite(&mut c, &excess);
+        let all = t.loads(&c);
+        let column: Vec<JointLoad> = (0..beams.len()).filter(|&i| i != cut).map(|i| all[i]).collect();
+        let (f, m) = relative(&column, &reference);
+        assert!(f < 1e-7 && m < 1e-7, "mode {k}: force {f:.2e}, moment {m:.2e}");
+    }
+}

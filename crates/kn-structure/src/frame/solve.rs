@@ -7,14 +7,14 @@ use super::{Element, Frame, Load, Relief, first, own_inertia};
 use crate::JointLoad;
 
 /// Cases solved together ([`Frame::member_loads_many`]): eight sides make a 64-byte line of each unknown's values.
-const WIDTH: usize = 8;
+pub(super) const WIDTH: usize = 8;
 
 /// Scratch for [`Frame::member_loads`] and [`Frame::member_loads_many`], reused between calls so solves allocate
 /// nothing once warm.
 #[derive(Clone, Debug, Default)]
 pub struct Scratch {
     pub(super) one: (Vec<[f64; 1]>, Vec<[f64; 1]>),
-    wide: (Vec<[f64; WIDTH]>, Vec<[f64; WIDTH]>),
+    pub(super) wide: (Vec<[f64; WIDTH]>, Vec<[f64; WIDTH]>),
 }
 
 impl Frame {
@@ -106,7 +106,7 @@ impl Frame {
 
 impl Element {
     /// The beam's load at its middle, its own frame, from its ends' displacements and rotations (group frame).
-    fn middle(&self, (ua, ta): (DVec3, DVec3), (ub, tb): (DVec3, DVec3)) -> JointLoad {
+    pub(super) fn middle(&self, (ua, ta): (DVec3, DVec3), (ub, tb): (DVec3, DVec3)) -> JointLoad {
         let turn = self.rotation.transpose();
         let (ua, ta, ub, tb) = (turn * ua, turn * ta, turn * ub, turn * tb);
         let [[aff, afm], [amf, amm]] = self.ba;

@@ -34,8 +34,8 @@ pub struct Coefficients(pub(super) Vec<f64>);
 #[derive(Clone, Debug)]
 pub struct Influence {
     pub(super) ports: Vec<Port>,
-    common: Vec<Common>,
-    /// Modes a beam: six a port and six for the turning rate.
+    pub(super) common: Vec<Common>,
+    /// Modes a beam: six a port, six for the turning rate, and one for each elastic mode's motion.
     pub(super) modes: usize,
     /// Each beam's load for a unit of each mode, beam by beam.
     pub(super) rows: Vec<JointLoad>,
@@ -53,7 +53,11 @@ pub struct Influence {
     pub(super) ordered_rows: Vec<JointLoad>,
     pub(super) ordered_members: Vec<Member>,
     /// The reference case's coefficients, which order the beams.
-    reference: Coefficients,
+    pub(super) reference: Coefficients,
+    /// How many of the modes, the last, are the frame's elastic modes' motion ([`Influence::vibrate`]), not loads.
+    pub(super) vibration: usize,
+    /// Each elastic mode's force under a unit of each of the modes before the turning rate's, mode by mode.
+    pub(super) forcing: Vec<f64>,
     /// The breaks applied so far, in order.
     pub(super) cuts: Vec<Cut>,
     /// The fingerprint of the frame it was built on ([`Frame::fingerprint`]).
@@ -87,25 +91,8 @@ impl Influence {
             .collect::<Result<_, _>>()?;
         check_common(&common, ports.len())?;
         let modes = PER_PORT * ports.len() + SPIN.len();
-        // A unit of each port's each component, or of a common group's components at all its ports at once.
-        let mut cases: Vec<(Vec<Load>, DVec3)> = Vec::with_capacity(modes);
-        for (p, port) in ports.iter().enumerate() {
-            for k in 0..PER_PORT {
-                let (force, moment) = unit(k);
-                let mut loads = Vec::new();
-                match common.iter().find(|g| g.component == k && g.ports.last() == Some(&p)) {
-                    Some(g) => {
-                        for (idx, &q) in g.ports.iter().enumerate() {
-                            let s = g.sign(idx);
-                            let at = ports.get(q).map_or(port.at, |o| o.at);
-                            frame.spread(at, force * s, moment * s, &mut loads);
-                        }
-                    }
-                    None => frame.spread(port.at, force, moment, &mut loads),
-                }
-                cases.push((loads, DVec3::ZERO));
-            }
-        }
+        let mut cases: Vec<(Vec<Load>, DVec3)> =
+            unit_loads(frame, &ports, &common).into_iter().map(|l| (l, DVec3::ZERO)).collect();
         cases.extend(SPIN.iter().map(|&w| (Vec::new(), w)));
         let solve: Vec<(&[Load], DVec3, DVec3)> =
             cases.iter().map(|(loads, w)| (loads.as_slice(), *w, DVec3::ZERO)).collect();
@@ -131,6 +118,8 @@ impl Influence {
             ordered_rows: Vec::new(),
             ordered_members: Vec::new(),
             reference: Coefficients::default(),
+            vibration: 0,
+            forcing: Vec::new(),
             cuts: Vec::new(),
             frame: frame.fingerprint(),
         };
@@ -238,6 +227,30 @@ impl Influence {
         self.ordered_rows = ordered_rows;
         self.ordered_members = ordered_members;
     }
+}
+
+/// A unit of each port's each component, or of a common group's components at all its ports at once: the loads of
+/// the table's modes before the turning rate's, in order.
+pub(super) fn unit_loads(frame: &Frame, ports: &[Port], common: &[Common]) -> Vec<Vec<Load>> {
+    let mut cases = Vec::with_capacity(PER_PORT * ports.len());
+    for (p, port) in ports.iter().enumerate() {
+        for k in 0..PER_PORT {
+            let (force, moment) = unit(k);
+            let mut loads = Vec::new();
+            match common.iter().find(|g| g.component == k && g.ports.last() == Some(&p)) {
+                Some(g) => {
+                    for (idx, &q) in g.ports.iter().enumerate() {
+                        let s = g.sign(idx);
+                        let at = ports.get(q).map_or(port.at, |o| o.at);
+                        frame.spread(at, force * s, moment * s, &mut loads);
+                    }
+                }
+                None => frame.spread(port.at, force, moment, &mut loads),
+            }
+            cases.push(loads);
+        }
+    }
+    cases
 }
 
 /// The table's mixed spin columns, solved at the sum of two axes, less the two axes' own: `Q(eᵢ + eⱼ) − Q(eᵢ) −

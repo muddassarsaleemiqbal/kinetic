@@ -162,21 +162,21 @@ pub(super) fn impact_loads<K: Copy + PartialEq>(
 
 /// A body's loads for a weld check, in its frame's coordinates: `read` as the world gives them (its joints' first,
 /// then a load for each of `touches`), its impact's by the energy-equivalent rule where it has one ([`impact_loads`]),
-/// and `extra` (a pull on it) besides.
+/// and `extra` (a pull on it) besides; and whether it took an impact's.
 pub(super) fn check_loads<K: Copy + PartialEq>(
     frame: &Frame,
     pose: Pose,
     (read, touches): (&[BodyLoad], &[Touch<K>]),
     extra: Option<BodyLoad>,
     scratch: &mut Scratch,
-) -> Vec<PointLoad> {
+) -> (Vec<PointLoad>, bool) {
     let joints: Vec<DVec3> = read.iter().take(read.len().saturating_sub(touches.len())).map(|l| l.at).collect();
-    let mut loads = match impact_loads(frame, pose, (&joints, touches), scratch) {
-        Some(loads) => loads,
-        None => local_loads(pose, read),
+    let (mut loads, impact) = match impact_loads(frame, pose, (&joints, touches), scratch) {
+        Some(loads) => (loads, true),
+        None => (local_loads(pose, read), false),
     };
     if let Some(l) = extra {
         loads.extend(local_loads(pose, &[l]));
     }
-    loads
+    (loads, impact)
 }

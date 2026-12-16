@@ -7355,3 +7355,37 @@ new joint. Loads and stresses are kept: they report the last step.
 seed 100000: chain failures 16 of 67 runs before, 14 of 64 after; seeds 100012 and 100252 now hold, none newly fails.
 Four still-failing seeds fail differently (100052, 100100, 100156, 100180); 100100 fails sooner, at step 23 instead
 of 32. `kn-physics`, `kn-constraint` and `kn-articulation` tests all pass.
+
+## 109. A weld check adds the group's three lowest elastic modes' motion (#59, plan step 1g.0, part 2) (2026-12-16)
+
+**What changed.** A rigid group's frame was quasi-static: inertia relief, no elastic motion, so a load that rings the
+structure (a sharp blow, a settling start, contact chatter) was read as its instant's static value
+(`damage-wear-structure.md` §7.2 (2); `prevalidate-damage-wear.md` §2.3, gap 1). Now each frame finds its three lowest
+free-free elastic modes when it is built (`Frame::modes`: subspace iteration on the inertia-relief flexibility, Bathe
+§11.6, with the projected eigenproblem by Cholesky and cyclic Jacobi). Each body steps them every physics step as
+damped oscillators on their modal force, exactly for a force held over the step (`Response`, Chopra §5.2), at 2 %
+damping (welded steel at working stress, Chopra table 11.2.1 after Newmark & Hall). The modal force includes the
+turning's centrifugal and gyroscopic loads, which are mass-proportional but not rigid. A check adds each mode's motion
+above its static response, `q − p/ω²`, times its member loads to the static loads. In an influence table the modes are
+three more columns (`Influence::vibrate`) whose coefficients are those excesses (`Influence::excite`), and a chassis's
+modal forces follow from its port coefficients (`Influence::modal_forces`), unspread. A mode's member loads are the
+static response to its inertial load `ω² M φ`, so a break corrects its column as it does any load's.
+
+**The impact step.** The modes are fed the step's loads as the solver gave them, an impact's impulse included: its
+momentum is what sets them ringing, and that does not depend on the step. The impact step itself is checked by the
+energy-equivalent load alone (§105), which stands for the whole response to it; the steps after carry the ringing.
+
+**Tests.** STR-16 (`a_harmonic_load_on_the_first_mode_takes_the_dynamic_load_factor`): a harmonic force on a free
+row of 41 welded cubes' first mode settles to `1/√((1−r²)² + (2ζr)²)` of its static response within 1 % at r = 0.5,
+0.9, 1.0, 1.1 and 2.0 (worst 0.7 %, at resonance at the core's 1/240 s step; 0.05 % at 1/960 s). The row's first two
+modes bend at the free-free beam's `(4.730)² √(EI/μL⁴)` (Blevins table 8-1) within 0.15 %. A turning frame's modal
+force matches its parts' centrifugal and gyroscopic loads' work part by part; a table with the modes matches the
+direct solve plus the modes' motion and gives the same modal forces as the spread loads; after a break a mode's
+column is the broken frame's static response to `ω² M φ`.
+
+**What it changes.** Weld checks only: welds break nothing on their own yet (§20), so every scene's hash is unchanged.
+Scene I's worst weld over 760 steps reads 0.342 of ultimate (0.214 before) and 0.271 at the last check. Its weld checks
+cost about 0.7 ms a step more (1.1 to 1.8 ms), and a broken chassis's frame takes some 50 ms longer to build (its
+modes), on the step after a break that already waits for it (§99). Both are for the speed pass.
+
+**Still open.** Part 3 of #59, spawning at rest, so loading a scene is not a drop that sets every mode ringing.

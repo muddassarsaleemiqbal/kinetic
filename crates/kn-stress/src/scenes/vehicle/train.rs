@@ -13,14 +13,15 @@ use std::time::Instant;
 
 use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, BodyLoad, JointKind, Material, Pose};
-use kn_structure::{Common, PointLoad, SIXTY_HERTZ, Verdict, Watch};
-use kn_units::Newtons;
+use kn_structure::{Common, PointLoad, Verdict, Watch};
+use kn_units::{Newtons, Seconds};
 use rayon::prelude::*;
 
 use super::groups::{Frames, Group, PartSpec, Ports, Weld, frame_parts, mass_of, node_loads, split};
-use super::impact::{Before, before, check_loads, implicit_touches, world_touches};
+use super::impact::{Before, before, implicit_touches, world_touches};
 use crate::rig::{Rig, along, cuboid, cylinder};
 use crate::{Part, Stage};
+use check::{Case, Due, Motion, Read, add_motion, assess};
 
 /// Wagons at scale 1, a chassis's columns and rows of parts, the parts' pitch (m) and a wheel's rim parts.
 const WAGONS: usize = 72;
@@ -46,15 +47,6 @@ const BATCH: usize = 8;
 /// Bodies a wagon is made of: its chassis and four wheels.
 const PER_WAGON: usize = 5;
 
-/// A body's welds to solve directly: its frame, the loads on it, its turning rate and gravity, body frame.
-type Case = (usize, Vec<PointLoad>, DVec3, DVec3);
-
-/// A due body's check: a table case (batched per shared frame) or a direct solve.
-enum Due {
-    Table(usize, kn_structure::Coefficients, Case),
-    Direct(usize, Case),
-}
-
 /// A body of the train: its world body, its group, where the body's origin is in its parts' frame, and its frame
 /// (an index into `Train::frames`).
 struct Body {
@@ -71,6 +63,8 @@ struct Body {
     worst: f64,
     /// Whether it is a chassis, whose loads act at its axles, its drawbar eyes and its centre (the lead's pull).
     chassis: bool,
+    /// Its elastic modes' response (`check`).
+    motion: Motion,
 }
 
 /// The train as a scene part.
@@ -103,6 +97,8 @@ pub(crate) struct Train {
     marks: (usize, usize),
     /// Every body's velocity as the step about to run begins, for its impacts' closing speeds (`impact`).
     before: Before,
+    /// The world's step, which its bodies' elastic modes are stepped by.
+    step: Seconds,
 }
 
 /// `n` as a float.
@@ -223,6 +219,7 @@ impl Train {
             events: [false; 2],
             marks: (5 * ROWS + 9, 10 * per_wagon),
             before: Before::new(),
+            step: stage.world.settings().step,
             checks: (0.0, 0),
             by: [0; 3],
         };
@@ -242,7 +239,8 @@ impl Train {
         let (nodes, beams, key, welds) = frame_parts(&group, tables, (origin, PITCH), &mut self.local);
         let ports = chassis.then(|| chassis_ports(origin, group.mass));
         let frame = self.frames.get(key, (nodes, beams), ports, now);
-        Body { id, implicit_id: id.index(), group, origin, frame, welds, watch: Watch::default(), worst: 0.0, chassis }
+        let (watch, motion) = (Watch::default(), Motion::default());
+        Body { id, implicit_id: id.index(), group, origin, frame, welds, watch, worst: 0.0, chassis, motion }
     }
 
     /// Re-splits body `b`'s group after welds broke or a part went; any piece that comes away becomes a body with
@@ -421,45 +419,34 @@ impl Train {
     ) -> Vec<(usize, Vec<usize>)> {
         let started = Instant::now();
         let g = solver.gravity();
-        let (frames, leads) = (&self.frames, self.leads);
+        let (frames, leads, h) = (&self.frames, self.leads, self.step);
         let side = kn_units::Meters::new(WELD_SIDE);
         let section = kn_physics::Section::Rectangle { y: side, z: side };
         let index = solver.reaction_index();
         let due: Vec<(usize, Newtons, Due)> = self
             .bodies
-            .par_iter()
+            .par_iter_mut()
             .enumerate()
             .map_init(
                 || (Vec::new(), Vec::new(), Vec::new(), kn_structure::Scratch::default()),
                 |(raw, read, touched, scratch), (k, b)| {
                     let f = b.frame?;
                     if solver.is_asleep(b.implicit_id) {
+                        b.motion = Motion::default();
                         return None;
                     }
                     let (pos, rot) = solver.body_pose(b.implicit_id);
                     let pose = Pose::new(pos, rot);
-                    let (_, w) = solver.body_velocity(b.implicit_id);
+                    let (_, omega) = solver.body_velocity(b.implicit_id);
                     solver.indexed_loads(&index, b.implicit_id, raw);
                     read.clear();
                     read.extend(raw.iter().map(|l| BodyLoad { at: l.at, force: l.force, moment: l.moment }));
                     let touches = implicit_touches(solver, &index, b.implicit_id, touched);
                     let pulled =
                         is_lead(k, leads).then_some(BodyLoad { at: pose.position, force: pull, moment: DVec3::ZERO });
-                    let (frame, table) = frames.frame(f)?;
-                    let loads = check_loads(frame, pose, (read, &touches), pulled, scratch);
-                    let peak = Newtons::new(loads.iter().map(|l| l.force.length()).fold(0.0, kn_math::det::max));
-                    if !SIXTY_HERTZ.due(&b.watch, step, peak) {
-                        return None;
-                    }
-                    let turn = pose.rotation.inverse();
-                    let Some(table) = table else {
-                        return Some((k, peak, Due::Direct(1, (f, loads, turn * w, turn * g))));
-                    };
-                    let loads = table.at_ports(&loads);
-                    match table.coefficients(&loads, turn * w) {
-                        Some(c) => Some((k, peak, Due::Table(f, c, (f, loads, turn * w, turn * g)))),
-                        None => Some((k, peak, Due::Direct(1, (f, loads, turn * w, turn * g)))),
-                    }
+                    let body = Read { pose, read, touches: &touches, pulled, omega, g };
+                    let (peak, due) = assess((frames, f), &mut b.motion, &body, (&b.watch, step, h), scratch)?;
+                    Some((k, peak, due))
                 },
             )
             .flatten()
@@ -559,7 +546,7 @@ impl Train {
         let started = Instant::now();
         let world = &stage.world;
         let g = world.settings().gravity;
-        let (frames, leads, before) = (&self.frames, self.leads, &self.before);
+        let (frames, leads, before, h) = (&self.frames, self.leads, &self.before, self.step);
         let side = kn_units::Meters::new(WELD_SIDE);
         let section = kn_physics::Section::Rectangle { y: side, z: side };
         // Each body's joints and contact pairs found once, not by a pass over the world's for each body.
@@ -568,36 +555,26 @@ impl Train {
         // the direct solve: its loads moved to their ports as the table takes them, so both answer the same loads.
         let due: Vec<(usize, Newtons, Due)> = self
             .bodies
-            .par_iter()
+            .par_iter_mut()
             .enumerate()
             .map_init(
                 || (Vec::new(), Vec::new(), kn_structure::Scratch::default()),
                 |(read, touched, scratch), (k, b)| {
-                    let (Some(f), Some(pose), Some((_, w))) = (b.frame, world.pose(b.id), world.velocity(b.id)) else {
+                    let (Some(f), Some(pose), Some((_, omega))) = (b.frame, world.pose(b.id), world.velocity(b.id))
+                    else {
                         return None;
                     };
                     if world.is_asleep(b.id) {
+                        b.motion = Motion::default();
                         return None;
                     }
                     world.indexed_loads(&index, b.id, read);
                     let touches = world_touches(world, before, b.id, touched);
                     let pulled =
                         is_lead(k, leads).then_some(BodyLoad { at: pose.position, force: pull, moment: DVec3::ZERO });
-                    let (frame, table) = frames.frame(f)?;
-                    let loads = check_loads(frame, pose, (read, &touches), pulled, scratch);
-                    let peak = Newtons::new(loads.iter().map(|l| l.force.length()).fold(0.0, kn_math::det::max));
-                    if !SIXTY_HERTZ.due(&b.watch, step, peak) {
-                        return None;
-                    }
-                    let turn = pose.rotation.inverse();
-                    let Some(table) = table else {
-                        return Some((k, peak, Due::Direct(1, (f, loads, turn * w, turn * g))));
-                    };
-                    let loads = table.at_ports(&loads);
-                    match table.coefficients(&loads, turn * w) {
-                        Some(c) => Some((k, peak, Due::Table(f, c, (f, loads, turn * w, turn * g)))),
-                        None => Some((k, peak, Due::Direct(1, (f, loads, turn * w, turn * g)))),
-                    }
+                    let body = Read { pose, read, touches: &touches, pulled, omega, g };
+                    let (peak, due) = assess((frames, f), &mut b.motion, &body, (&b.watch, step, h), scratch)?;
+                    Some((k, peak, due))
                 },
             )
             .flatten()
@@ -646,17 +623,18 @@ fn solve_direct(
         .par_iter()
         .map_init(kn_structure::Scratch::default, |scratch, batch| {
             let Some((frame, _)) = batch.first().and_then(|w| frames.frame(w.1.0)) else { return Vec::new() };
-            let spread: Vec<_> = batch.iter().map(|(_, (_, loads, _, _))| node_loads(frame, loads)).collect();
+            let spread: Vec<_> = batch.iter().map(|(_, (_, loads, ..))| node_loads(frame, loads)).collect();
             let cases: Vec<(&[kn_structure::Load], DVec3, DVec3)> = batch
                 .iter()
                 .zip(&spread)
-                .map(|((_, (_, _, omega, g)), loads)| (loads.as_slice(), *omega, *g))
+                .map(|((_, (_, _, omega, g, _)), loads)| (loads.as_slice(), *omega, *g))
                 .collect();
             let solved = frame.member_loads_many(&cases, scratch);
             batch
                 .iter()
                 .zip(solved)
-                .map(|((k, _), (members, _))| {
+                .map(|((k, (f, _, _, _, excess)), (mut members, _))| {
+                    add_motion(frames, *f, excess, &mut members);
                     let shares: Vec<f64> =
                         members.iter().map(|m| section.stress(m, &Material::STEEL).utilisation).collect();
                     let past = shares.iter().enumerate().filter(|&(_, &u)| u >= 1.0).map(|(i, _)| i).collect();
@@ -685,6 +663,7 @@ fn chassis_ports(origin: DVec3, mass: f64) -> Ports {
     Ports { at, common: vec![Common::same(1, vec![0, 1, 2, 3]), Common::opposed(0, 4, 5)], reference }
 }
 
+mod check;
 #[cfg(test)]
 mod tests;
 

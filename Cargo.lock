@@ -3801,6 +3801,7 @@ dependencies = [
  "kn-math",
  "kn-sparse",
  "kn-units",
+ "libm",
 ]
 
 [[package]]
