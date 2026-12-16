@@ -6787,3 +6787,29 @@ does not touch; the gain is in the frames after them, which now end sooner. The 
 bodies able to collide, `pairs.active` is false and the cube is solved as an articulated body, by the contact rows of
 the articulated solve. There, the same cube 5 mm into the floor rises 8.7 mm clear of it before it settles. That path
 gets its own test and fix next.
+
+## 92. The pickups' landing frames and the fleet's step, counted after §91 (no change made) (2026-12-16)
+
+**The lone cube's hop is issue #101, not a change here.** §91 said the articulated solve's hop would get its own fix
+next. Traced, it is SPOOK's restoring rate (`4 / (h (1 + 4d))`, 107 /s at `d` = 2) left in a body whose contact then
+drops out because it may not pull: from a 5 mm start the cube leaves at 0.53 m/s. Stepping does not make overlaps that
+deep (the contacts are found ahead, within the margin and the step's closing distance), so no stress scene is known to
+show it; a fix that keeps the KKT solve one factorisation needs its own design. Filed as #101 with the hand
+calculation and the rig.
+
+**The pickups' landing frames (one thread, temporary counts not kept).** At the landings (frames 15, 35 and 45) each
+frame has 60,800–70,500 body pairs within reach, of which 3,000–14,000 are collided again and the rest carried by their
+kept manifolds (`kept.rs`); of those collided, 2,700–8,100 are found apart. The pairs' work is broad phase 5–7 ms,
+narrow 11–15 ms, preparation 8–12 ms and sweeps 18–23 ms of a 100–175 ms frame, against about 2 ms once the cargo has
+merged (frame 100). It is volume (100 rigs, 4 steps a frame, about 150 pairs a rig a step) at 0.2–0.3 µs a carried pair
+and 60 ns a face solve, with no single phase that a principled change would halve. Bringing the M4's worst frame from
+11.4 to 9 ms needs about a fifth of the landing frame, more than half of the pairs' share.
+
+**The fleet's step (one thread, frame 300).** The KKT solve is about 60 % of a frame (assembly 14 ms, factorisation
+15 ms, solve 6 ms over 114 passes for 80 crane steps), the networks' Newton solve 9–12 ms (34 of the 80 linear steps
+finish by Newton where a valve switched) and the ports' linearisation 2.5–3.5 ms. Fixed joints are already merged
+before the solve (`Kind::Fixed`), so the crane's 543 groups (§83) hold no rigid pair left to fold. The 20 cranes run as
+whole-frame islands side by side (`run_parallel`); how the M4's mixed cores share them cannot be measured on this
+machine's four equal cores, so a change to that sharing waits for a measurement there.
+
+**Next.** The open issues, each with a failing test first, while the gate's three misses wait for a larger design.
