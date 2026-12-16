@@ -32,7 +32,7 @@ pub use kn_articulation::{Compliance, Drive, Effort, JointDesc, JointFriction, J
 pub use kn_body::{MassProperties, Material, Pose, profile};
 pub use kn_constraint::Settings;
 pub use kn_geom::Shape;
-pub use kn_rope::{Anchor, Drum, Grip, Place as RopePlace, Sense, Sheave, Spool as RopeSpool};
+pub use kn_rope::{Anchor, Drum, Grip, Place as RopePlace, Sense, Sheave, Spool as RopeSpool, TwoBlock};
 pub use kn_structure::{JointLoad, Member, Section, Stress};
 pub use limits::BodyError;
 pub use world::{

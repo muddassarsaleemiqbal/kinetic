@@ -97,6 +97,14 @@ impl World {
         Some((s.a, s.b))
     }
 
+    /// A rope span's length between its ends as last read, stretched: what an anti-two-block switch on the span
+    /// reads ([`TwoBlock`](crate::TwoBlock)). `None` for a span that is not on the rope's path (`rope_on_sheave`).
+    #[must_use]
+    pub fn rope_span_length(&self, rope: RopeId, span: usize) -> Option<Meters> {
+        let r = self.ropes.get(rope.0)?;
+        r.live(span).then(|| Meters::new(r.segments.get(span).map_or(0.0, |s| s.span.length())))
+    }
+
     /// A rope span's free (unstretched) length.
     #[must_use]
     pub fn rope_free_length(&self, rope: RopeId, span: usize) -> Option<Meters> {

@@ -161,3 +161,158 @@ fn a_hook_swung_over_its_sheave_leaves_it_and_takes_it_back() {
     assert!(most < 0.005 * 0.5 * kg * 121.0, "the hook gained {most} J");
     assert_eq!(w.faults(), 0);
 }
+
+/// The two-blocking rig: a drum at 10 m with its rope hanging from the drum's side to a 200 kg block 0.4 m under a
+/// fixed head plate (its underside at 9 m; the rope passes through it, as through a boom head's sheave), the drum
+/// turned by a motor of stall torque `stall` falling by its damping 1.5 kN·m a rad/s (a hydraulic motor at its relief
+/// pressure), the rope's retardation `tau`, at 4 substeps. Returns the world, the drum's hinge, the block, the rope,
+/// the head's underside, the drum's radius and the block's side.
+fn two_block_rig(stall: f64, tau: f64) -> (World, JointId, BodyId, crate::RopeId, f64, f64, f64) {
+    let mut w = World::new(crate::Settings { substeps: 4, ..crate::Settings::default() });
+    let g = w.settings().g().value();
+    let (drum, hinge, r) = winch(&mut w, DVec3::new(0.0, 10.0, 0.0));
+    let under = 9.0;
+    let head = Shape::cuboid(DVec3::new(1.0, 0.2, 1.0));
+    w.add_body(&BodyDesc::fixed(head, Material::STEEL, Pose::at(DVec3::new(r, under + 0.1, 0.0)))).unwrap();
+    let kg = 200.0;
+    let side = (kg / Material::STEEL.density.value()).cbrt();
+    let block = block(&mut w, DVec3::new(r, under - 0.4 - side / 2.0, 0.0), kg);
+    let rope = w.add_rope(&wound(drum, 30.0, block, 0.0, kg * g, tau)).unwrap();
+    // Winding in turns the drum positively about z (the rope leaves clockwise).
+    w.set_joint_drive(
+        hinge,
+        Drive::Torque { torque: NewtonMeters::new(stall), damping: NewtonMeterSecondsPerRadian::new(1500.0) },
+    );
+    (w, hinge, block, rope, under, r, side)
+}
+
+/// A hinge's rate, rad/s.
+fn rate(w: &World, hinge: JointId) -> f64 {
+    match w.joint_motion(hinge) {
+        Some(crate::JointMotion::Turning { rate, .. }) => rate.value(),
+        Some(crate::JointMotion::Sliding { rate, .. }) => rate.value(),
+        None => 0.0,
+    }
+}
+
+/// What the two-blocking rig showed after the block reached the head: the rope's peak tension and its bound, the
+/// drum's rate at contact and its most negative after, how far the block fell from the head and went into it, and
+/// the rope's mean tension over the last second as a share of the motor's stall pull.
+struct Blocked {
+    peak: f64,
+    bound: f64,
+    came: f64,
+    back: f64,
+    fell: f64,
+    into: f64,
+    stalled: f64,
+    faults: u64,
+}
+
+/// Runs the two-blocking rig with a stall torque of 1.5 kN·m for six seconds (the block meets the head at about 2.3).
+/// The bound on the peak is the motor's stall pull plus all the kinetic energy at contact taken into the rope's
+/// spring, `√(2 E k)` (`k = E A / L₀`).
+fn two_block(tau: f64) -> Blocked {
+    let stall = 1500.0;
+    let (mut w, hinge, block, rope, under, r, side) = two_block_rig(stall, tau);
+    let drum_inertia = 0.5 * Material::STEEL.density.value() * core::f64::consts::PI * 0.35_f64.powi(4) * 0.8;
+    let mut out =
+        Blocked { peak: 0.0, bound: 0.0, came: 0.0, back: 0.0, fell: 0.0, into: f64::MIN, stalled: 0.0, faults: 0 };
+    let mut contact = false;
+    for n in 0..360 {
+        sixtieth(&mut w);
+        let y = w.pose(block).unwrap().position.y + side / 2.0;
+        let t = w.rope_tension(rope, 0).unwrap().value();
+        if !contact && y > under - 2e-3 {
+            contact = true;
+            let v = w.velocity(block).unwrap().0.length();
+            out.came = rate(&w, hinge);
+            let energy = 0.5 * 200.0 * v * v + 0.5 * drum_inertia * out.came * out.came;
+            out.bound = stall / r + (2.0 * energy * EA / w.rope_free_length(rope, 0).unwrap().value()).sqrt();
+        }
+        if contact {
+            out.peak = out.peak.max(t);
+            out.into = out.into.max(y - under);
+            out.fell = out.fell.max(under - y);
+            out.back = out.back.min(rate(&w, hinge));
+        }
+        if n >= 300 {
+            out.stalled += t / 60.0 / (stall / r);
+        }
+    }
+    assert!(contact, "the block never reached the head");
+    out.faults = w.faults();
+    out
+}
+
+/// #64: a winch hoisting its block into the head (two-blocking) stops at the block's contact. The contact carries the
+/// rope's pull: the drum stalls and the rope's tension settles at the motor's stall torque over the drum's radius,
+/// within 1 % (0.5 % low: the contact's soft push-out, read by the motor's damper); its peak as the drum is stopped
+/// stays under the energy bound ([`two_block`]). The rope's spring gives the drum back no more than an underdamped
+/// spring's restitution, `exp(−π ζ / √(1 − ζ²))` with `ζ = ω τ / 2` at the drum's frequency on the span,
+/// `ω = √(k r² / I)` (0.46 here); the block bounces off the head by under 3 mm and goes into it by under 2 mm.
+#[test]
+fn a_winch_hoisting_into_two_block_stops_at_the_contact_with_its_tension_bounded() {
+    let tau = 0.002;
+    let b = two_block(tau);
+    let inertia = 0.5 * Material::STEEL.density.value() * core::f64::consts::PI * 0.35_f64.powi(4) * 0.8;
+    let r = 0.35 + D / 2.0;
+    let zeta = 0.5 * tau * (EA / 1.14 * r * r / inertia).sqrt();
+    let restitution = (-core::f64::consts::PI * zeta / (1.0 - zeta * zeta).sqrt()).exp();
+    assert!(b.peak <= b.bound, "the rope's tension peaked at {} N, over the bound {} N", b.peak, b.bound);
+    assert!(b.back > -restitution * b.came, "the drum came in at {} rad/s and was thrown back at {}", b.came, b.back);
+    assert!(b.fell < 3e-3, "the block fell {} m from the head", b.fell);
+    assert!(b.into < 2e-3, "the block went {} m into the head", b.into);
+    assert!((b.stalled - 1.0).abs() < 0.01, "the stalled rope holds {} of the motor's stall pull", b.stalled);
+    assert_eq!(b.faults, 0);
+}
+
+/// A defect #64's test found and left open: a heavily damped rope (`τ` = 50 ms, its damper 3 MN·s/m on this span)
+/// hauled into two-block throws its drum back faster than it came in (0.52 rad/s in, −2.7 out at 4 substeps; −4.1
+/// at 16), and the block falls 6 cm from the head and strikes again. The block is a packed (lone) body: its contact
+/// is solved in the packed solver's passes, its rope in the general solver's, its state handed across once a pass
+/// (`kn-constraint`, `lone.rs`), so the contact's push and the rope's damper meet a pass apart. Put in the general
+/// solver (planned there because its rope holds it), the contact and the rope swept together stop the drum (−0.06
+/// rad/s), but a free body in the general solver broke other rope tests (a swung hook gained 3.4 kJ), so the fix is
+/// a solver design change of its own. At a wire rope's own damping (2 ms, the test above) the drum's rebound is the
+/// spring's.
+#[test]
+#[ignore = "defect: a packed body's contact and its general rope's damper fight a pass apart (#64)"]
+fn a_heavily_damped_rope_into_two_block_does_not_throw_its_drum_back() {
+    let b = two_block(0.05);
+    assert!(b.back > -0.1 * b.came, "the drum came in at {} rad/s and was thrown back at {}", b.came, b.back);
+    assert!(b.fell < 3e-3, "the block fell {} m from the head", b.fell);
+}
+
+/// #64: an anti-two-block switch (EN 13000) on the span from the head to the block, read each sixtieth after the
+/// step, trips as the block comes within a quarter metre of the head, and the controls hold the drum there (its
+/// motor at the load's torque, braked): the block stops short of the head and the rope holds its weight. The switch
+/// is the controls' sensor; the rope's rows are the same with it or without.
+#[test]
+fn a_two_block_switch_stops_the_hoist_short_of_the_head() {
+    let (mut w, hinge, block, rope, under, r, side) = two_block_rig(1500.0, 0.002);
+    let g = w.settings().g().value();
+    let at_contact = 10.0 - (under - side / 2.0);
+    let mut switch = crate::TwoBlock::new(0, Meters::new(at_contact + 0.25), Meters::new(at_contact + 0.3));
+    let (mut tripped, mut top, mut tension) = (None, f64::MIN, 0.0);
+    for n in 0..240 {
+        sixtieth(&mut w);
+        top = top.max(w.pose(block).unwrap().position.y + side / 2.0);
+        tension = w.rope_tension(rope, 0).unwrap().value();
+        if switch.update(w.rope_span_length(rope, 0).unwrap()) && tripped.is_none() {
+            tripped = Some(n);
+            w.set_joint_drive(
+                hinge,
+                Drive::Torque {
+                    torque: NewtonMeters::new(200.0 * g * r),
+                    damping: NewtonMeterSecondsPerRadian::new(1e6),
+                },
+            );
+        }
+    }
+    assert!(tripped.is_some(), "the switch never tripped");
+    assert!(switch.tripped(), "the switch reset with the block held under it");
+    assert!(under - top > 0.2, "the block came within {} m of the head", under - top);
+    assert!((tension / (200.0 * g) - 1.0).abs() < 0.01, "the rope holds {tension} N of the block's {} N", 200.0 * g);
+    assert_eq!(w.faults(), 0);
+}
