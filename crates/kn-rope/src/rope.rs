@@ -148,7 +148,9 @@ impl Segment {
     }
 }
 
-/// The shortest a span's free length may become, m: a hook hauled into its sheave stops winding there.
+/// The shortest a span's free length may become, m: a numerical guard that keeps the span's stiffness `E A / L₀`
+/// finite, not a stop. A hook block hauled into its boom head is stopped by its contact with the head, and an
+/// anti-two-block switch ([`TwoBlock`](crate::TwoBlock)) reads the span's length for the controls (#64).
 const SHORTEST: f64 = 1e-3;
 
 /// A rope over its nodes.
