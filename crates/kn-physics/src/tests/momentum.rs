@@ -25,13 +25,19 @@ fn rod(w: &mut World, (a, b): (DVec3, DVec3), (spin, about, carry): (DVec3, DVec
 
 /// The total angular momentum of `rods` about their centre of mass.
 fn momentum(w: &World, rods: &[BodyId]) -> DVec3 {
+    let poses: Vec<Pose> = rods.iter().map(|&r| w.pose(r).unwrap()).collect();
+    momentum_at(w, rods, &poses)
+}
+
+/// The total angular momentum of `rods` at `poses` with their velocities now, about their centre of mass there.
+fn momentum_at(w: &World, rods: &[BodyId], poses: &[Pose]) -> DVec3 {
     let m = Material::STEEL.density.value() * LENGTH * SIDE * SIDE;
     let own = DMat3::from_diagonal(DVec3::new(
         2.0 * SIDE * SIDE,
         LENGTH * LENGTH + SIDE * SIDE,
         LENGTH * LENGTH + SIDE * SIDE,
     )) * (m / 12.0);
-    let states: Vec<_> = rods.iter().map(|&r| (w.pose(r).unwrap(), w.velocity(r).unwrap())).collect();
+    let states: Vec<_> = rods.iter().zip(poses).map(|(&r, p)| (*p, w.velocity(r).unwrap())).collect();
     let n = f64::from(u32::try_from(rods.len()).unwrap());
     let centre = states.iter().map(|(p, _)| p.position).sum::<DVec3>() / n;
     let carry = states.iter().map(|(_, (v, _))| *v).sum::<DVec3>() / n;
@@ -109,4 +115,31 @@ fn a_hinge_striking_its_stop_loses_angular_momentum_only_with_its_substep() {
     }
     let [one, four] = lost;
     assert!(one <= 3.4e-4 && four <= one / 8.0, "a step lost {one:.2e} of it at one substep, {four:.2e} at four");
+}
+
+/// Two free rods, crossed and 1 mm into each other, the upper sliding over the lower at 2 m/s and striking it at 1
+/// m/s in no gravity, one step at one substep: the contact stops the strike, starts pushing them apart and its
+/// friction slows the slide. Its impulses act on the two rods equally and oppositely along one line, so they change
+/// the rods' angular momentum about their centre of mass by nothing (Goldstein, *Classical Mechanics*, 3rd ed.,
+/// section 1.2): read at the poses the step started from, with the velocities it ended with, it holds to rounding
+/// (measured 2.7e-16 of it). (Read at the step's end it does not: moving the rods apart with no velocity, as the
+/// contact's depth is taken out, moves their momentum's arms.) At each rod's own anchor, the depth apart along the
+/// normal, the friction impulses were a couple that turned the pair from nothing (issue #43): the step changed it by
+/// 6.1e-3 of it.
+#[test]
+fn free_rods_striking_each_other_get_no_turn_from_their_contact() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, substeps: 1, ..Settings::default() });
+    let still = (DVec3::ZERO, DVec3::ZERO, DVec3::ZERO);
+    let lower = rod(&mut w, (DVec3::new(-0.5, 0.0, 0.0), DVec3::new(0.5, 0.0, 0.0)), still);
+    let y = SIDE - 0.001;
+    let carry = DVec3::new(2.0, -1.0, 0.0);
+    let upper = rod(&mut w, (DVec3::new(0.0, y, -0.5), DVec3::new(0.0, y, 0.5)), (DVec3::ZERO, DVec3::ZERO, carry));
+    let rods = [lower, upper];
+    let poses: Vec<Pose> = rods.iter().map(|&r| w.pose(r).unwrap()).collect();
+    let before = momentum_at(&w, &rods, &poses);
+    w.step();
+    let most = (momentum_at(&w, &rods, &poses) - before).length() / before.length();
+    let slowed = w.velocity(upper).unwrap().0.x;
+    assert!(slowed < 1.99, "friction never acted: the upper rod still slides at {slowed} m/s");
+    assert!(most < 1e-12, "a step's contact changed the angular momentum by {most:.2e} of it");
 }

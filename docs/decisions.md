@@ -6400,3 +6400,71 @@ harness. This 4-core cloud machine's absolute times are about twice the M4's and
 tonight, so a `stress-load` table from it would not be comparable with the one it replaced. The table stays as the M4
 measured it, with a note of tonight's ratios beside it; the owner's next run of `stress-load` on the M4 decides whether
 the fleet, the pickups and F are met.
+
+## 81. A contact's two sides act at one point: friction no longer turns a pair from nothing (2026-12-16)
+
+**The bug (issue #43).** A chain the stress gate's fuzzer drew (seed 200168) gained 1.15 J of its 11.9 J in 43 steps,
+falling freely with no drive. Two of its links two apart, a plate and a sphere, start 0.95 mm into each other, under
+the builder's 1 mm. The new test `a_chain_whose_links_two_apart_start_touching_keeps_its_energy` (`kn-physics`, tests
+`found.rs`) rebuilds its first five links and fails on main at step 43.
+
+**The cause.** Each side's contact rows acted at that side's own anchor. The anchors are the contact's depth apart
+along the normal, so a friction impulse, equal and opposite on the two sides, was a couple of depth × λt; and a pair
+turning together read as slipping, because its two anchors move differently when they are apart. Measured in the
+chain, the links' angular momentum about their centre of mass grew from 1.3e-4 to 1e-2 in 20 steps (λt about
+0.26 N·s a step on a 0.95 mm depth); with the contact left out it held to 1e-15. Equal and opposite impulses change a
+system's angular momentum only if they act along one line (Goldstein, *Classical Mechanics*, 3rd ed., section 1.2).
+A second test, `free_rods_striking_each_other_get_no_turn_from_their_contact` (tests `momentum.rs`), strikes two free
+crossed rods 1 mm into each other: on main one step changes their angular momentum by 6.1e-3 of it.
+
+**Decision: both sides' rows act at one point** (`kn_contact::shared_point`, in the tree rows and the packed solver
+alike), as Box2D's rows act at one manifold point for both bodies (Catto, Box2D v3, `contact_solver.c`,
+`b2PrepareContactsTask`):
+- toward a round side the point is that side's: its anchor is where it touches now, below its centre of curvature
+  (`ContactPoint::arms`); two round sides share the way between them by curvature, `ρa / (ρa + ρb)`;
+- between two flat sides the points move only along the normal, to the midpoint of the depth; each keeps its anchor's
+  place across the normal, which is where its body touches.
+The rows' targets stay the anchors' own separation and slip, and the normal rows read no part of their points along
+the normal, so a normal row is unchanged.
+
+**Tried and not kept:**
+- Leaving out contacts between parts joined through rigid joints, as MuJoCo filters a body's contacts with its
+  parent's welded part (`engine_collision_driver.c`, `filterBodyPair`). It passed #43's test, but it is broader than the
+  fault and real machines lose real contacts: `light_branches_solved_apart_move_as_the_whole_tree_solved_at_once` went
+  to 6.3 µm against its 5 µm bound (its load starts 9.7 cm inside the beam, and the rule took that contact away), and
+  seven scenes' results changed.
+- One shared point for every pair, the midpoint (8 tests broke: a weld's load at speed, a braked wheel, a round side on
+  a slope, a landing, four rolling tests), then the round side's point with flat pairs at the midpoint across the normal
+  too (2 broke: `a_welds_load_does_not_depend_on_its_speed_of_travel`, where a box sliding at 12 m/s on a frictionless
+  floor had the floor's push moved 5–20 cm back toward the mark its corner left, and `a_spinning_bar_lands_as_with_sixteen_substeps`,
+  0.160 off against 0.1).
+- The normal-only move for every pair: the chain still gained 0.67 J by step 28, because a sphere's point and the
+  plate's mark drift apart across the normal as the chain turns.
+
+**Effect.** Every test passes: `kn-physics` 165 (1 ignored), `kn-constraint` 26, `kn-contact` 11, `kn-implicit` 31,
+`kn-articulation` 13, `kn-stress` 37 (2 ignored). Against a fresh build of main at 300 frames, nine scenes' results are
+the same bit for bit; only G and H change. Every scene has no faults and the same result on 1 and 4 threads:
+
+| Scene | Hash | State on 1 and 4 threads |
+| --- | --- | --- |
+| A | 996ab72266c43cff | 8b07d785279542d3 |
+| A-monster | 221388ba791d6a9c | 285fb07ab8a2434d |
+| B-fleet | 60cc76084be6e893 | 867a50810d10dc4d |
+| B-pickups | 37f564abb9a0b366 | 080c8aa08c2978df |
+| C | 340c1ca6defb9682 | be07ed3deeac3361 |
+| D | b1529e66c50189ad | 206f53be8ee25b29 |
+| E | 09010545f698d536 | 544fd0f617319336 |
+| F | d8d5ee153b3f3d12 | 14fc9b0b760be953 |
+| G | fe36cc5f16aaa685 | a800b1968f8498ad |
+| H | e892e8b25dc5e2e2 | 9ced3b592ca9fa31 |
+| I | 1137316f353e3c97 | 5e305066df3e705a |
+
+Time, new against main, one thread, 600 frames, alternated pairs: G's physics 1.000, 0.930, 0.986; H's 0.915, 0.984.
+A first comparison against an older binary kept from earlier tonight showed the fleet 8 % slower; that binary was not
+main (its fleet result differs from main's), and the fleet's result is unchanged by this decision, so it was the
+baseline, not the change. Pending the owner's M4.
+
+**Left as it is.** Between flat sides the points still lie apart across the normal by any slide since the anchors
+were found, so a sliding flat pair's normal impulse is a small couple of that slide × λn. Moving either point would
+move a push off where its body touches (the sliding box above). The anchors are found afresh each step, so the slide
+is one step's at most.

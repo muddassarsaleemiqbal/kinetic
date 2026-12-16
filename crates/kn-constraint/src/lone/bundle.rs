@@ -31,12 +31,18 @@ const NO_RESPONSE: f64 = 1e-12;
 /// One contact point in each lane.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Point {
-    /// The anchors relative to each body's centre of mass at the substep's start, as parts along the contact
-    /// frame's axes.
+    /// The anchors relative to each body's centre of mass at the substep's start, as parts along the contact frame's
+    /// axes, their parts along the normal moved to the level both sides' rows act at (`kn_contact::shared_point`,
+    /// `Bundle::refresh`).
     pub(crate) ra: WVec,
     pub(crate) rb: WVec,
-    /// The separation at the substep's start.
+    /// The separation at the substep's start, ...
     pub(crate) s0: Wide,
+    /// ... the anchors' gap along the two friction directions where a side is round (zero between flat sides) ...
+    pub(crate) gap: [Wide; 2],
+    /// ... and the share of the gap from a's anchor to the point both sides' rows act at: the arms less their shares
+    /// of it are the anchors' own (`Bundle::separations`).
+    pub(crate) share: Wide,
     /// Each side's radius of curvature at the point (`ContactPoint::round`): a round side's separation moves with its
     /// centre of curvature, `r ∓ ρ n`, not with its anchor.
     pub(crate) round: [Wide; 2],
@@ -148,6 +154,8 @@ impl Bundle {
             ra: WVec::ZERO,
             rb: WVec::ZERO,
             s0: Wide::ZERO,
+            gap: [Wide::ZERO; 2],
+            share: Wide::ZERO,
             mass: Wide::ZERO,
             drift: [Wide::ZERO; 3],
             round: [Wide::ZERO; 2],
@@ -281,6 +289,7 @@ impl Bundle {
         let used = self.used();
         for (k, q) in self.points.iter_mut().enumerate().take(used) {
             let (mut ras, mut rbs, mut drifts) = ([DVec3::ZERO; LANES], [DVec3::ZERO; LANES], [DVec3::ZERO; LANES]);
+            let mut gaps = [DVec3::ZERO; LANES];
             let (mut s0, mut oa, mut ob) = ([0.0; LANES], [0.0; LANES], [0.0; LANES]);
             for (lane, ((pa, pb, qa, qb, sa, sb, found), n)) in sides.iter().zip(normals).enumerate() {
                 let Some(p) = found.get(k) else { continue };
@@ -292,15 +301,18 @@ impl Bundle {
                     if rho == 0.0 { s.at(r) } else { s.round_at(r + out * rho, r) }
                 };
                 let [rho_a, rho_b] = p.round;
-                if let (Some(x), Some(y), Some(z), Some(e), Some(u), Some(w)) = (
+                if let (Some(x), Some(y), Some(z), Some(e), Some(u), Some(w), Some(g)) = (
                     ras.get_mut(lane),
                     rbs.get_mut(lane),
                     s0.get_mut(lane),
                     drifts.get_mut(lane),
                     oa.get_mut(lane),
                     ob.get_mut(lane),
+                    gaps.get_mut(lane),
                 ) {
-                    (*x, *y, *z) = (ra, rb, (pb.position + rb - pa.position - ra).dot(n));
+                    let gap = pb.position + rb - pa.position - ra;
+                    (*x, *y, *z) = (ra, rb, gap.dot(n));
+                    *g = if p.round == [0.0; 2] { DVec3::ZERO } else { gap };
                     *e = drift(sb, rb, rho_b, n) - drift(sa, ra, rho_a, -n);
                     if p.anchored {
                         *e += anchor_pull(p, qa, qb, n);
@@ -308,7 +320,20 @@ impl Bundle {
                     (*u, *w) = (rho_a, rho_b);
                 }
             }
-            (q.ra, q.rb, q.s0) = (frame.to(WVec::new(ras)), frame.to(WVec::new(rbs)), Wide::new(s0));
+            // Both sides' rows act at one point (`kn_contact::shared_point`): at each side's own anchor, the contact's
+            // depth apart, a friction impulse was a couple that turned the pair from nothing (issue #43). Between flat
+            // sides it is only along the normal, each keeping its anchor's place across it; a round side's anchor is
+            // where it touches now (`ContactPoint::arms`), so toward one it is that point. The normal rows read no
+            // part of the arms along the normal (`Arm`); the separations are the anchors' own (`Bundle::separations`).
+            let shares = core::array::from_fn(|lane| {
+                sides.get(lane).and_then(|x| x.6.get(k)).map_or(0.5, |p| kn_contact::shared_point(p.round))
+            });
+            let (share, s0, g) = (Wide::new(shares), Wide::new(s0), frame.to(WVec::new(gaps)));
+            let rest = Wide::splat(1.0) - share;
+            (q.ra, q.rb, q.s0, q.share, q.gap) =
+                (frame.to(WVec::new(ras)), frame.to(WVec::new(rbs)), s0, share, [g.y, g.z]);
+            q.ra = WVec { x: q.ra.x + s0 * share, y: q.ra.y + g.y * share, z: q.ra.z + g.z * share };
+            q.rb = WVec { x: q.rb.x - s0 * rest, y: q.rb.y - g.y * rest, z: q.rb.z - g.z * rest };
             q.round = [Wide::new(oa), Wide::new(ob)];
             let d = frame.to(WVec::new(drifts));
             q.drift = [d.x, d.y, d.z];

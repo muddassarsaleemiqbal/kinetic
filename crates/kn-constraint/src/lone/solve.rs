@@ -300,10 +300,14 @@ impl Bundle {
         let mut out = [Wide::ZERO; N];
         let [along_n, ..] = AXES;
         for (s, q) in out.iter_mut().zip(&self.points).take(used) {
-            // A round side turns about its centre of curvature, `r ∓ ρ n` (`Point::round`; `n` the frame's first axis).
-            let centre = |r: WVec, shift: Wide| WVec { x: Wide::select(shift.ne(Wide::ZERO), r.x + shift, r.x), ..r };
+            // Each side turns about its anchor, its share of the anchors' gap from the arms' shared point
+            // (`Point::share`, `Point::gap`), or a round side about its centre of curvature, `r ∓ ρ n` from it
+            // (`Point::round`; `n` the frame's first axis).
             let [round_a, round_b] = q.round;
-            let (ca, cb) = (centre(q.ra, -round_a), centre(q.rb, round_b));
+            let (w, v) = (q.share, Wide::splat(1.0) - q.share);
+            let [gy, gz] = q.gap;
+            let ca = WVec { x: q.ra.x - q.s0 * w - round_a, y: q.ra.y - gy * w, z: q.ra.z - gz * w };
+            let cb = WVec { x: q.rb.x + q.s0 * v + round_b, y: q.rb.y + gy * v, z: q.rb.z + gz * v };
             let (a, b) = (Arm::new(&ca, along_n), Arm::new(&cb, along_n));
             *s = q.s0 + dp + turn(thb, cb, b) - turn(tha, ca, a);
         }

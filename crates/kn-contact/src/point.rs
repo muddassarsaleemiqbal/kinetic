@@ -46,6 +46,31 @@ pub struct ContactPoint {
     pub anchored: bool,
 }
 
+/// Where between a contact's two anchors both sides' rows act, as the share of the way from a's anchor to b's, for the
+/// sides' radii of curvature `round` (`ContactPoint::round`, zero on a flat side). Between two flat sides the share is
+/// of the depth alone: each keeps its anchor's place across the normal, where its body touches.
+///
+/// Equal and opposite impulses at two points must act along one line, or they are a couple (Goldstein, *Classical
+/// Mechanics*, 3rd ed., section 1.2, the strong law of action and reaction). A friction impulse at each side's own
+/// anchor, the contact's depth apart along the normal, was such a couple: it turned a pair from nothing, and a pair
+/// turning together read as slipping (issue #43). Box2D's rows act at one manifold point for both bodies (Catto,
+/// Box2D v3, `contact_solver.c`, `b2PrepareContactsTask`). A round side's own anchor is where it rolls (the rolling
+/// model, `ContactPoint::round`), and a flat side has none that rolls, so against a flat side the level is the round
+/// side's (a share of 1 toward a round b, 0 toward a round a). Two round sides share the depth by their curvatures
+/// `1/ρ`, the more curved side's level the nearer (`ρa / (ρa + ρb)`): the midpoint for equal radii, and a small ball on
+/// a large drum rolls at its own surface. Two flat sides meet midway along the normal. The normal rows read no part of
+/// their points along the normal.
+#[must_use]
+#[inline]
+pub fn shared_point([ra, rb]: [f64; 2]) -> f64 {
+    match (ra > 0.0, rb > 0.0) {
+        (false, false) => 0.5,
+        (false, true) => 1.0,
+        (true, false) => 0.0,
+        (true, true) => ra / (ra + rb),
+    }
+}
+
 /// The friction directions of a contact normal: two unit vectors square to it and to each other, the same for the
 /// same normal (Duff et al., "Building an orthonormal basis, revisited", *JCGT* 6(1), 2017, as glam's
 /// `any_orthonormal_vector`). Every solver and readout takes a point's two friction impulses along these. The basis

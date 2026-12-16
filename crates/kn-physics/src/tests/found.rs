@@ -556,3 +556,101 @@ fn a_packed_body_whose_state_overflows_stops_and_is_counted() {
         assert!(world.faults() > before, "on floor {on_floor}: no fault counted");
     }
 }
+
+/// A chain the stress gate's fuzzer drew (seed 200168; issue #43), cut to its first five links, free in the air at
+/// 240 Hz and one substep: a 6.4 g, 1.18 m plate; on a hinge at its lower stop, a 6.9 g cylinder; welded to it, a
+/// 6.5 µg sphere; on a free hinge, a 28 g box; on a sprung ball, a 0.76 kg bar. Every mass ratio across a joint is
+/// within `limits`. As built, the plate and the sphere, two links apart, overlap by 0.95 mm, under the builder's 1 mm
+/// (`World::overlaps_among`). The five links gained 0.9 J of their 11.9 J by step 30. A chain falling freely with no
+/// drive keeps its energy; its contacts and joints may only take energy out, so the five links' kinetic and potential
+/// energy must never rise by more than the fuzzer's 5 % of its scale.
+#[test]
+fn a_chain_whose_links_two_apart_start_touching_keeps_its_energy() {
+    let settings =
+        crate::Settings { step: kn_units::Seconds::new(1.0 / 240.0), substeps: 1, ..crate::Settings::default() };
+    let mut world = World::new(settings);
+    let hinge = |hi: Option<f64>| JointKind::Hinge {
+        limits: hi.map(|hi| [kn_units::Radians::new(0.0), kn_units::Radians::new(hi)]),
+    };
+    let ball_spring = crate::Compliance {
+        angular_stiffness: kn_units::NewtonMetersPerRadian::new(6_038.478_126_217_928),
+        angular_damping: kn_units::NewtonMeterSecondsPerRadian::new(0.023_700_923_637_067_37),
+        ..crate::Compliance::default()
+    };
+    let block = |x: f64, y: f64, z: f64| Shape::Box { half_extents: DVec3::new(x, y, z) };
+    let chain = [
+        (
+            DVec3::new(0.490_794_313_466_116_35, -0.369_474_417_449_182_9, -0.789_056_142_945_424_8),
+            block(0.590_690_894_080_598_5, 0.007_144_723_747_762_185, 0.050_820_318_321_586_296),
+            1.181_381_788_161_197,
+            0.006_404_404_047_613_649,
+            None,
+        ),
+        (
+            DVec3::new(-0.865_603_547_195_111_1, -0.499_531_371_428_637_3, 0.034_625_251_506_177_27),
+            Shape::Cylinder {
+                half_length: Meters::new(0.004_252_554_903_668_55),
+                radius: Meters::new(0.005_530_727_887_799_499),
+            },
+            0.008_505_109_807_337_1,
+            0.006_939_556_600_184_492,
+            Some((hinge(Some(0.516_142_178_702_551_2)), None)),
+        ),
+        (
+            DVec3::new(0.013_268_083_732_468_057, -0.992_386_358_159_614_4, -0.122_447_025_659_122_73),
+            Shape::Capsule { half_length: Meters::new(0.0), radius: Meters::new(0.003_490_938_052_009_802_6) },
+            0.006_981_876_104_019_605,
+            6.495_590_921_385_932_5e-6,
+            Some((JointKind::Fixed, None)),
+        ),
+        (
+            DVec3::new(-0.198_778_893_507_167_88, -0.936_386_733_801_136_9, -0.289_252_201_819_285_74),
+            block(0.006_795_194_548_151_958, 0.058_454_705_260_519_914, 0.013_688_774_713_865_542),
+            0.013_590_389_096_303_916,
+            0.028_550_238_947_628_568,
+            Some((hinge(None), None)),
+        ),
+        (
+            DVec3::new(-0.087_732_790_054_632_4, -0.584_645_601_404_052_1, -0.806_531_139_081_513_7),
+            block(0.013_553_936_079_117_281, 0.006_749_676_231_479_072_5, 0.129_297_941_182_208_58),
+            0.027_107_872_158_234_562,
+            0.761_341_265_150_413_6,
+            Some((JointKind::Ball, Some(ball_spring))),
+        ),
+    ];
+    let (mut prev, mut at, mut links) = (None, DVec3::new(0.0, 1.848_461_507_397_824, 0.0), Vec::new());
+    for (dir, shape, len, kg, joint) in chain {
+        let density = kn_units::KilogramsPerCubicMeter::new(kg / shape.volume().value());
+        let pose = Pose::new(at + dir * (len / 2.0), DQuat::from_rotation_arc(DVec3::X, dir.normalize()));
+        let link = world.add_body(&BodyDesc::dynamic(shape, Material { density, ..Material::STEEL }, pose)).unwrap();
+        if let (Some(p), Some((kind, spring))) = (prev, joint) {
+            let mut desc = desc_at(&world, kind, p, link, at, dir);
+            if let Some(c) = spring {
+                desc = desc.with_compliance(c);
+            }
+            world.add_joint(p, link, &desc).unwrap();
+        }
+        (prev, at) = (Some(link), at + dir * len);
+        links.push(link);
+    }
+    let overlaps = world.overlaps_among(&links, Meters::new(0.0));
+    assert!(
+        overlaps.iter().any(|&(a, b, d)| (a, b) == (links[0], links[2]) && d.value() > 9e-4 && d.value() < 1e-3),
+        "the plate and the sphere start 0.95 mm into each other: {overlaps:?}"
+    );
+    let g = 9.80665;
+    let mass = |b| crate::MassProperties::of(&world.shape(b).unwrap(), &world.material(b).unwrap()).mass.value();
+    let masses: Vec<f64> = links.iter().map(|&b| mass(b)).collect();
+    let energy = |world: &World| -> f64 {
+        let pe: f64 = links.iter().zip(&masses).map(|(&b, m)| m * g * world.pose(b).unwrap().position.y).sum();
+        world.kinetic_energy().value() + pe
+    };
+    let scale: f64 =
+        links.iter().zip(&masses).map(|(&b, m)| m * g * world.pose(b).unwrap().position.y.abs()).sum::<f64>() + 1.0;
+    let e0 = energy(&world);
+    for n in 0..240 {
+        world.step();
+        let gained = energy(&world) - e0;
+        assert!(gained < 0.05 * scale && world.faults() == 0, "step {n}: gained {gained} J of a scale {scale} J");
+    }
+}

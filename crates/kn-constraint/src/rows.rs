@@ -227,14 +227,32 @@ impl Scene<'_> {
                 let kind = Kind::Normal { a, b, local_a, local_b, n, round, centre: [p.centre_a, p.centre_b] };
                 let (s, n, xa, xb) = self.separation(&kind);
                 let normal = rows.len();
+                // Both sides' rows act at one point (`kn_contact::shared_point`): at each side's own anchor, the
+                // contact's depth apart along the normal, a friction impulse was a couple that turned the pair from
+                // nothing, and a pair turning together read as slipping. A plate and a sphere welded to the cylinder
+                // hinged to it, 0.95 mm into each other, spun up their free chain and gained 1.2 J of its 12 J in 43
+                // steps (issue #43; `kn-physics` tests `a_chain_whose_links_two_apart_start_touching_keeps_its_energy`,
+                // `free_rods_striking_each_other_get_no_turn_from_their_contact`). A round side's anchor is where it
+                // touches now (`View::separation`), so toward one the point is that one. Between flat sides it moves
+                // only along the normal: each keeps its anchor's place across it, the place its body touches (a point
+                // midway between a sliding box's corner and the floor's mark left behind moved the floor's push on the
+                // box). The normal rows read no part of their points along the normal; the rows' targets are the
+                // anchors' own separation and slip.
+                let share = kn_contact::shared_point(round);
+                let (pa, pb) = if round == [0.0; 2] {
+                    (xa + n * (s * share), xb - n * (s * (1.0 - share)))
+                } else {
+                    let p = xa + (xb - xa) * share;
+                    (p, p)
+                };
                 let sides =
-                    [self.body_side(a, -n, xa, DVec3::ZERO), self.body_side(b, n, xb, DVec3::ZERO), Side::Still];
+                    [self.body_side(a, -n, pa, DVec3::ZERO), self.body_side(b, n, pb, DVec3::ZERO), Side::Still];
                 let owner = Owner::Contact { point, axis: 0 };
                 let lambda = p.lambda_n;
                 rows.push(Row { sides, kind, owner, c: s, mass: 0.0, fast: NO_FAST, lambda, held: 0.0 });
                 for (axis, t) in kn_contact::tangents(n).into_iter().enumerate() {
                     let sides =
-                        [self.body_side(a, -t, xa, DVec3::ZERO), self.body_side(b, t, xb, DVec3::ZERO), Side::Still];
+                        [self.body_side(a, -t, pa, DVec3::ZERO), self.body_side(b, t, pb, DVec3::ZERO), Side::Still];
                     let c = if round == [0.0; 2] { (xb - xa).dot(t) } else { self.round_slip(&sides) };
                     let owner = Owner::Contact { point, axis: axis + 1 };
                     let lambda = p.lambda_t.get(axis).copied().unwrap_or(0.0);
