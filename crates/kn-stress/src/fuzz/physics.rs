@@ -391,9 +391,32 @@ pub(crate) fn chain(rng: &mut Rng) -> Result<WorldTrial, String> {
         .then(|| links.get(rng.below(links.len())).copied())
         .flatten()
         .map(|b| (super::STEPS / 2, b));
+    let (links, graft) = kept(&mut world, links, graft);
     let mut t = WorldTrial::new(world, links);
     t.graft = graft;
     Ok(t)
+}
+
+/// For diagnosis, `KN_FZ_KEEP=<k>` keeps a chain's first `k` links and `KN_FZ_FROM=<f>` drops its first `f`, once
+/// every draw is made, so the links kept are built and joined as in the whole chain.
+fn kept(
+    world: &mut World,
+    mut links: Vec<BodyId>,
+    graft: Option<(u32, BodyId)>,
+) -> (Vec<BodyId>, Option<(u32, BodyId)>) {
+    let read = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<usize>().ok());
+    let (keep, from) = (read("KN_FZ_KEEP"), read("KN_FZ_FROM"));
+    if keep.is_none() && from.is_none() {
+        return (links, graft);
+    }
+    for b in links.split_off(keep.unwrap_or(usize::MAX).min(links.len())) {
+        world.remove_body(b);
+    }
+    for b in links.drain(..from.unwrap_or(0).min(links.len())) {
+        world.remove_body(b);
+    }
+    let graft = graft.filter(|&(_, b)| links.contains(&b));
+    (links, graft)
 }
 
 /// A pile of 5 to 125 boxes from 5 cm to 2 m of real materials (foam to osmium: 0.04 g to 180 t), in columns with
