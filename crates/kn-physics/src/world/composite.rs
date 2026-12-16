@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use kn_articulation::{JointDesc, JointKind, JointPos, Link, LinkDynamics, Parent, Rider, Stage, world_inertia};
+use kn_articulation::{JointDesc, JointKind, JointPos, Link, LinkDynamics, Load, Parent, Rider, Stage, world_inertia};
 use kn_body::{Pose, Rides};
 use kn_math::{DMat3, DQuat, DVec3};
 
@@ -38,12 +38,16 @@ impl World {
         }
         if !on {
             self.unmerged.clear();
+            // A body that carries a load still rides its link (`set_body_payload`).
+            for tree in self.payloads.keys().filter_map(|&b| self.tree_of(b)).collect::<Vec<_>>() {
+                self.mark_unmerged(tree);
+            }
         }
     }
 
     /// Marks a tree to be merged before the next step.
     pub(crate) fn mark_unmerged(&mut self, tree: usize) {
-        if self.composites
+        if (self.composites || !self.payloads.is_empty())
             && let Err(at) = self.unmerged.binary_search(&tree)
         {
             self.unmerged.insert(at, tree);
@@ -153,22 +157,29 @@ impl World {
     }
 
     /// Merges each group of `tree`'s links joined to one another by welds into one composite link.
+    /// A body that carries a load (`set_body_payload`) rides a link of its own, merged or not, so the link's frame is
+    /// the body and its load's centre of mass and principal axes while the body's pose stays its own.
     fn merge(&mut self, tree: usize) {
-        if !self.composites {
+        let welds = self.composites;
+        if !welds && self.payloads.is_empty() {
             return;
         }
         self.explode(tree);
+        let payloads = &self.payloads;
         let Some(t) = self.trees.get_mut(tree) else { return };
         // Each link's group, named by its top: the first link up its path joined by anything but a weld.
         let mut top: Vec<usize> = Vec::with_capacity(t.links.len());
         for (i, l) in t.links.iter().enumerate() {
             let up = match (l.parent, l.joint) {
-                (Parent::Link(p), Some((_, d))) if d.kind == JointKind::Fixed => top.get(p).copied().unwrap_or(i),
+                (Parent::Link(p), Some((_, d))) if welds && d.kind == JointKind::Fixed => {
+                    top.get(p).copied().unwrap_or(i)
+                }
                 _ => i,
             };
             top.push(up);
         }
-        if top.iter().enumerate().all(|(i, &g)| g == i) {
+        let carries = |l: &Link| payloads.contains_key(&l.body);
+        if top.iter().enumerate().all(|(i, &g)| g == i) && !t.links.iter().any(carries) {
             return;
         }
         // The packed bodies' state no longer matches the trees.
@@ -179,10 +190,12 @@ impl World {
         for (i, &g) in top.iter().enumerate() {
             if g != i {
                 groups.entry(g).or_insert_with(|| Group::empty(g)).members.push(i);
+            } else if links.get(i).is_some_and(carries) {
+                groups.entry(i).or_insert_with(|| Group::empty(i));
             }
         }
         for group in groups.values_mut() {
-            group.combine(&links);
+            group.combine(&links, payloads);
         }
         let (new_index, rider_of, next) = numbering(&top, &groups);
         let offset_of = |link: usize| -> Option<Pose> {
@@ -210,7 +223,7 @@ impl World {
                 out.push(Link { parent, joint, ..l.clone() });
                 continue;
             };
-            let riders = group.riders(&links, &rider_of);
+            let riders = group.riders(&links, &rider_of, payloads);
             let v = l.v.shift_motion(group.frame.position - l.dyn_.at);
             if i == 0 && l.parent == Parent::Free {
                 root = Some(v.lin);
@@ -284,16 +297,28 @@ impl Group {
         Self { members: vec![top], frame: Pose::IDENTITY, mass: 0.0, inertia: DVec3::ZERO, offsets: Vec::new() }
     }
 
-    /// The members' mass, centre of mass, principal inertia and axes combined, and each member's pose in them.
-    fn combine(&mut self, links: &[Link]) {
+    /// The members' mass, centre of mass, principal inertia and axes combined, with the loads they carry, and each
+    /// member's pose in them.
+    fn combine(&mut self, links: &[Link], payloads: &BTreeMap<usize, Load>) {
         let members = || self.members.iter().filter_map(|&m| links.get(m));
-        let mass: f64 = members().map(|l| l.mass).sum();
-        let centre = members().fold(DVec3::ZERO, |c, l| c + l.pose.position * l.mass) / mass;
-        let inertia = members().fold(DMat3::ZERO, |sum, l| {
-            let d = l.pose.position - centre;
-            // The parallel-axis theorem: `m (|d|² E − d dᵀ)`.
-            let shift = (DMat3::IDENTITY * d.length_squared() - kn_body::spatial::outer(d, d)) * l.mass;
-            sum + world_inertia(l.pose.rotation, l.inertia) + shift
+        // Each member and its load as masses at world points with world-axes central inertias.
+        let parts = || {
+            members().flat_map(|l| {
+                let own = (l.mass, l.pose.position, world_inertia(l.pose.rotation, l.inertia));
+                let load = payloads.get(&l.body).map(|p| {
+                    let r = DMat3::from_quat(l.pose.rotation);
+                    (p.mass, l.pose.transform_point(p.centre), r * p.inertia * r.transpose())
+                });
+                core::iter::once(own).chain(load)
+            })
+        };
+        let mass: f64 = parts().map(|(m, _, _)| m).sum();
+        let centre = parts().fold(DVec3::ZERO, |c, (m, at, _)| c + at * m) / mass;
+        let inertia = parts().fold(DMat3::ZERO, |sum, (m, at, own)| {
+            let d = at - centre;
+            // The parallel-axis theorem: `m (|d|² E − d dᵀ)` (Meriam and Kraige, section 7/7).
+            let shift = (DMat3::IDENTITY * d.length_squared() - kn_body::spatial::outer(d, d)) * m;
+            sum + own + shift
         });
         let (principal, axes) = kn_math::symmetric_eigen(inertia);
         let frame = Pose::new(centre, DQuat::from_mat3(&axes).normalize());
@@ -310,7 +335,7 @@ impl Group {
     }
 
     /// The riders, each hanging from its weld to the rider of its link's parent.
-    fn riders(&self, links: &[Link], rider_of: &[Option<usize>]) -> Vec<Rider> {
+    fn riders(&self, links: &[Link], rider_of: &[Option<usize>], payloads: &BTreeMap<usize, Load>) -> Vec<Rider> {
         self.members
             .iter()
             .zip(&self.offsets)
@@ -325,6 +350,7 @@ impl Group {
                 let mut r = Rider::new(l.body, offset, l.mass, l.inertia, weld);
                 r.force = l.force;
                 r.torque = l.torque;
+                r.load = payloads.get(&l.body).copied();
                 Some(r)
             })
             .collect()

@@ -13,7 +13,7 @@
 //! readout (`f = Iᴬ a + pᴬ`, section 7.3), with nothing solved twice.
 
 use kn_body::{Pose, Si, Sv};
-use kn_math::DVec3;
+use kn_math::{DMat3, DVec3};
 
 use crate::{Tree, world_inertia};
 
@@ -41,13 +41,48 @@ pub struct Rider {
     pub torque: DVec3,
     /// The rows' impulses on it over the last substep, a spatial force about the link's reference point.
     pub impulse: Sv,
+    /// What it carries (a bucket's soil, a tank's fuel), riding it rigidly; `None` for nothing.
+    pub load: Option<Load>,
+}
+
+/// What a body carries: mass that rides it rigidly, at its own centre of mass with its own inertia, as soil in a
+/// bucket, fuel in a tank or water in a hull does over one step (`docs/design/consistency.md` §2,
+/// `set_body_payload`). Its weight acts at its own centre of mass, so a tank's fuel at one end tips its body.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Load {
+    /// Its mass.
+    pub mass: f64,
+    /// Its centre of mass in the body's frame (from the body's own centre of mass, along its axes).
+    pub centre: DVec3,
+    /// Its inertia about its own centre of mass, along the body's axes: symmetric and positive semidefinite.
+    pub inertia: DMat3,
+}
+
+impl Load {
+    /// Its spatial inertia about the point `at`, for a body at `pose`: a rigid body's (Featherstone, *Rigid Body
+    /// Dynamics Algorithms*, Springer 2008, eq. 2.63).
+    #[must_use]
+    pub fn about(&self, pose: Pose, at: DVec3) -> Si {
+        let r = DMat3::from_quat(pose.rotation);
+        Si::rigid(self.mass, pose.transform_point(self.centre) - at, r * self.inertia * r.transpose())
+    }
 }
 
 impl Rider {
     /// A rider at `offset` in its link of `mass` and principal `inertia`, hanging from `weld`, with no loads yet.
     #[must_use]
     pub fn new(body: usize, offset: Pose, mass: f64, inertia: DVec3, weld: Option<(usize, usize)>) -> Self {
-        Self { body, offset, mass, inertia, weld, force: DVec3::ZERO, torque: DVec3::ZERO, impulse: Sv::ZERO }
+        Self {
+            body,
+            offset,
+            mass,
+            inertia,
+            weld,
+            force: DVec3::ZERO,
+            torque: DVec3::ZERO,
+            impulse: Sv::ZERO,
+            load: None,
+        }
     }
 }
 
@@ -73,10 +108,17 @@ impl Tree {
             .map(|r| {
                 let pose = l.pose.compose(&r.offset);
                 let c = pose.position - at;
-                let inertia = Si::rigid(r.mass, c, world_inertia(pose.rotation, r.inertia));
-                let need = inertia.mul_motion(a) + v.cross_force(inertia.mul_motion(v));
+                let mut inertia = Si::rigid(r.mass, c, world_inertia(pose.rotation, r.inertia));
                 let f = g * r.mass + r.force;
-                need - Sv::new(r.torque + c.cross(f), f) - r.impulse * (1.0 / h)
+                let mut acting = Sv::new(r.torque + c.cross(f), f);
+                // Its load rides it: its inertia is the rider's, and its weight acts at its own centre of mass.
+                if let Some(load) = r.load {
+                    inertia += load.about(pose, at);
+                    let w = g * load.mass;
+                    acting += Sv::new((pose.transform_point(load.centre) - at).cross(w), w);
+                }
+                let need = inertia.mul_motion(a) + v.cross_force(inertia.mul_motion(v));
+                need - acting - r.impulse * (1.0 / h)
             })
             .collect();
         // A link hanging from a rider pulls on it with the opposite of what its joint passes into it.

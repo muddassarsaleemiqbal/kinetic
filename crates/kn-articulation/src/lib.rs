@@ -29,7 +29,7 @@ mod stiff;
 mod transmitted;
 mod tree;
 
-pub use composite::Rider;
+pub use composite::{Load, Rider};
 pub use dynamics::{u_mul, ut};
 pub use entry::{CouplingEntry, JointEntry, JointPlace, drives};
 pub use joint::{Compliance, Drive, Effort, JointDesc, JointFriction, JointKind, JointMotion};

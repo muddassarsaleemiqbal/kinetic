@@ -275,6 +275,7 @@ impl World {
         self.reloads.extend(other.reloads.iter().map(|r| r.shifted(trees)));
         self.unmerged.extend(other.unmerged.iter().map(|t| t + trees));
         self.unmerged.sort_unstable();
+        self.payloads.extend(other.payloads.iter().map(|(&b, &p)| (body(b), p)));
         self.has_riders |= other.has_riders;
     }
 

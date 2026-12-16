@@ -24,7 +24,19 @@ fn link_reach(l: &crate::Link) -> f64 {
     if l.riders.is_empty() {
         return reach(l.mass, l.inertia);
     }
-    l.riders.iter().map(|r| r.offset.position.length() + reach(r.mass, r.inertia)).fold(0.0, kn_math::det::max)
+    l.riders
+        .iter()
+        .map(|r| {
+            let own = r.offset.position.length() + reach(r.mass, r.inertia);
+            // A load's own reach out from its centre, read from its inertia's trace as a body's is.
+            let load = r.load.map_or(0.0, |load| {
+                let trace = load.inertia.x_axis.x + load.inertia.y_axis.y + load.inertia.z_axis.z;
+                let centre = r.offset.transform_point(load.centre).length();
+                centre + if load.mass > 0.0 { kn_math::det::sqrt(1.5 * trace / load.mass) } else { 0.0 }
+            });
+            kn_math::det::max(own, load)
+        })
+        .fold(0.0, kn_math::det::max)
 }
 
 /// Whether a tree is awake and its fastest point moves at [`SLEEP_SPEED`] or more (`None` if it is asleep or has no

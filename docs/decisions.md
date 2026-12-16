@@ -7652,3 +7652,31 @@ machine's spread.
 
 **Not done.** The last step's measured acceleration carried forward, the issue's other option: the response is exact
 and costs one pass, so it was not needed.
+
+## 117. A body's carried load rides its link, and the real-world ranges move to `kn-limits` (plan 1.06) (2026-12-16)
+
+**What.** The first two of plan 1.06's core hooks (`consistency.md` §2):
+
+- `kn-limits` (foundation 1) holds the real-world ranges (smallest part, densities, joint mass ratio) and their checks;
+  `kn_physics::limits` re-exports it and keeps the check of a whole body. No change in behaviour.
+- `World::set_body_payload(body, Payload { mass, centre, inertia }, entry)` sets what a body carries: soil, fuel,
+  floodwater, a carried load, ice. The load is a `kn_articulation::Load` on the body's rider: a body that carries one
+  rides a composite link of its own (`world/composite.rs`), merged or not, whose frame is the body and its load's
+  centre of mass and principal axes combined (the parallel-axis theorem), while the body's pose and own mass stay as
+  they were. Its weight acts at its own centre of mass, in the link's dynamics and in the welds' loads
+  (`Rider::load`, `Tree::weld_forces`). Mass that comes or goes at a velocity of its own exchanges `Δm (v_in − v)`
+  with the body at the load's centre (the variable-mass momentum balance; Meriam and Kraige, section 4/7), applied as
+  a force over the coming step.
+
+**Checked against hand calculations** (`tests/payload.rs`): a 2 kg load caught at 6 m/s on a cube's face in no
+gravity gives the pair the load's momentum to 1e-9 and its angular momentum about their centre to 1.2e-7 (the
+exchange is spread over the step while the body turns 4 mrad; bound 1e-6), and dropped at the body's own velocity it
+leaves the body's velocity unchanged to 1e-12; a cube hinged at its centre turns under a 3 kg load 0.5 m out at
+`m g r / (I + m r²)` to 1e-3 over its first step. Every other test passes unchanged; no scene uses a payload, so the
+scenes' hashes are unchanged by construction.
+
+**Left for the speed phase and later steps.** A body with a payload leaves the packed (lone) solver for the general
+one, and a change re-merges its tree: the design asks that a payload changing every step leave the packed solver
+resident, which needs the packed solver to hold a centre-of-mass offset. `World::export` (for `kn-implicit`) gives the
+body's own mass without its load. Both are noted on the speed list; neither changes a result today.
+
