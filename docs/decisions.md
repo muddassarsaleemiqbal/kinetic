@@ -7108,3 +7108,68 @@ tension 1.06 % off its stretch's force); with both it passes.
 **Still open (#83, part 2, its own issue).** For a body on another link of a pushed tree, the pushed link's motion is
 carried as if the tree were rigid, an estimate: a joint between them can give the body more. A drive's reaction on the
 rest of its tree is not counted at all.
+
+## 103. Two stiff ports on one chamber are coupled a step late: #46's last seed needs the coupling in the multibody step (no fix landed) (2026-12-16)
+
+**The fault** (fuzz seed 401583; reduced to `an_unpowered_light_rotor_pumping_a_light_load_gains_no_energy`,
+`kn-stress`, `couple/tests/pump.rs`, ignored until the change below). A 59 g wooden rotor (4.6e-5 kg·m²) turns a 17.7
+cc/rev pump feeding, through a wide-open valve, the cap end of a 0.238 m cylinder whose 3.5 kg foam load sits at the
+bottom of its slider. The chamber holds 0.6 L, a spring of `D² β / V` ≈ 13 N·m/rad at the shaft and `A² β / V` ≈ 3e9 N/m
+at the rod. Each port's drive line is its effort's fall with its own rate, every other port held at its rate (§4;
+`kn-net-core`, `network/ports.rs`): the diagonal of the part's port matrix `C_ij = −∂effort_i/∂rate_j`. The multibody
+solver takes each line on its own joint, so the pump and the cylinder feel each other only from one step to the next: a
+block-Jacobi split of the step's implicit solve (Felippa, Park and Farhat, "Partitioned analysis of coupled mechanical
+systems", *CMAME* 190, 2001, §4).
+
+**Why it diverges.** For two bodies on one stiff spring, the split's step matrix (the multibody solver's implicit
+damping per joint, the network's effort at the step's start) has a spectral radius above one wherever both ends are
+stiff against their own inertia. With the load's end far stiffer than its 3.5 kg (`h² k / m` ≈ 1.6e4 here), it diverges
+once the rotor's `h² k / J` passes ½ (found by bisection on the linear model; with a load stiff only to `h² k / m` = 1.6
+the limit is 2.6). Here it is about 5 once the chamber is above a few bar (near zero gauge the softplus cavitation floor
+makes it softer, which is why the rig runs smoothly until then). The same rig with a rotor four times as dense holds. In
+the trace at `55171dd` (the issue's, at `f10a1a7`, is the same): with the supply off from step 120 the rotor slows by
+28–52 rad/s a step; the load's line, holding the pump at its start speed, carries the load `D Δω / A` faster than the
+pump then delivers (1.8 mm/s at step 125, 4.7 bar a step in 0.6 L). From step 123 the split rings: the solve's pressures
+go 2.2, 2.9, 5.2 bar and the cylinder's line at zero rate 83, 171, 560 kN; at step 126 the solve, at the rates sensed,
+finds the chamber cavitating, and the cylinder's line, taken on the soft side of the cavitation floor, stops the load
+while the pump keeps pumping: the commit finds 65 bar. At step 127 the solve finds the pump deadheaded at the relief
+(116 bar), and the rotor's line, the relief's open slope extended to any speed, gives −34 N·m at 0 rad/s: the rotor
+turns from +804 to −1,806 rad/s in one step (15 J to 75 J), the load is shot up, and six steps later leaves at 59 m/s.
+The reduced rig: 28 J at the opening, 86 J at step 128, the rotor at −4,800 rad/s (530 J) by step 131.
+
+**The real fix: the port matrix in the multibody step.** The coupling between joints must be solved in the same implicit
+solve as the joints. A design change across five crates, so not made here:
+- `kn-net-core`: for a part with two or more moved ports, the whole port matrix, each port's nudge solved at every
+  port's terminals of the part (`Lu::solve_at` over the union of their paths: `k` solves and `k²` effort evaluations).
+- `kn-couple`: besides each port's line (its effort at its rate and `C_ii`), the off-diagonal part as soft couplings
+  between the ports' joints. A passive part's `C` is symmetric but for a pump's efficiency (`C_pc = C_cp / η`; take the
+  geometric mean and leave the rest explicit). Where one chamber dominates, `C` is rank one, `u uᵀ / g`: one soft
+  coupling over the part's joints, with Jacobian `u` (a pump's `D`, a cylinder's `−A`), compliance `g` and the sensed
+  rates' `u·r₀` as its target, and no diagonal left. In general, a soft coupling for each stiffly coupled pair, with the
+  diagonal remainder raised to stay non-negative (more damping is stable).
+- `kn-physics`, `kn-articulation`, `kn-constraint`: a ratio coupling given a compliance `γ` and a target rate `b`, set
+  each step (`J v − b + γ λ = 0`, bilateral, solved in the blocks' `Terms { soft }` as a rope span is), not projected at
+  the position level (`project.rs`), not reduced as an equality (`block/reduce.rs`), its impulse not held through the
+  free motion (`held.rs`) and read as a drive's, not a mesh's, in the joint loads. Made once per pair of ports linked to
+  one network, so their joints' trees share an island (a machine's hydraulics mostly do already); a pair whose part has
+  split leaves its coupling at zero.
+- `kn-implicit` (owned by the crane's KKT work) must leave such couplings out of its export or take them as soft.
+- §4's step 3 then reads "the part's port matrix on its joints", and the plan's coupling section with it.
+
+**Tried here, not kept** (both measured on the seed; the patch of the first is not on the branch):
+- *Each port's damping raised to its scaled row sum*, `C_ii Σ_j |Ĉ_ij|` in the unit-free scaling `Ĉ = S⁻¹ C S⁻¹`,
+  `S = diag(√C_ii)`: a Jacobi split converges where its diagonal dominates (Saad, *Iterative Methods for Sparse Linear
+  Systems*, 2nd ed., 2003, §4.2), and on the linear model it held for random port matrices of two to six ports over nine
+  decades of inertia. But the extra damping also resists the ports' joint motion, which `C` itself does not: on the
+  linear model of this rig the rotor under a steady torque gains 5 % of the speed it should (the present split already
+  gives 70 % where `h² k / J` = 0.22). And on the seed it fails anyway: the one-step lag still cavitates the chamber
+  (step 127), the rotor reverses at step 128 and the load is flung at step 233.
+- *The secant line* (`Settings::secant`): the seed keeps within the fuzzer's bounds, but the rotor still turns from +805
+  to −1,446 rad/s in one step at step 130 (15 J to 48 J). It passes by chance.
+
+**Seen on the way, not the fault here:** the pump's torque is `D Δp / η` whichever way power flows. Back-driven as a
+motor by its outlet's pressure it gives its shaft a ninth more than the oil gives it; a motor's torque is `η D Δp`
+(Merritt, *Hydraulic Control Systems*, §3.10). An energy source wherever a pump is back-driven; for its own issue.
+
+**Nothing else changed.** The fuzz seeds named in #46 (100079, 100087, 100103, 100107, 100163, 100187, 101235, 108747,
+112939, 200403, 200911, 201035, 201431, 201455) hold on main; 401583 fails as before. #46 stays open on this design.
