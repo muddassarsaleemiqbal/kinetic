@@ -4,10 +4,11 @@
 //! welds' loads are solved as a frame from the loads on its body (`groups`) on the steps
 //! [`kn_structure::SIXTY_HERTZ`] calls for (every fourth, and at once on a sharp load), and every weld that passes
 //! steel's ultimate strength at any check is counted. They break nothing yet: a weld past its ultimate is to break
-//! (decisions §20), but the wheels' rims pass it in the first steps under a sideways load not yet explained (issue
-//! #59), so the scene's stresses are not yet valid. At 2 s a part is deleted from the first wagon (an edit); at 3 s
-//! the welds across the eleventh wagon's rear end break, so its last four columns come away as a body of their own.
-//! Each re-splits its group, and the body that lost them its mass.
+//! (decisions §20), and is not yet let to. The wheels' rims passed it in the first steps (issue #59), read on one
+//! step's impulse and dropped onto the ground as laid; read as physical loads and settled at rest before the first
+//! step (decisions §105, §109, §111), none comes near it. At 2 s a part is deleted from the first wagon (an edit);
+//! at 3 s the welds across the eleventh wagon's rear end break, so its last four columns come away as a body of
+//! their own. Each re-splits its group, and the body that lost them its mass.
 
 use std::time::Instant;
 
@@ -671,7 +672,7 @@ impl Part for Train {
     fn control(&mut self, stage: &mut Stage, t: f64, step: u64) -> bool {
         self.frames.take_up(step);
         // The welds' loads are solved on the steps their watches call for, and those past steel's ultimate strength
-        // counted. They break nothing yet: the wheels' rims pass it under a sideways load not yet explained (#59).
+        // counted. They break nothing yet (decisions §20, §111).
         let pull = DVec3::new(PULL * kn_math::det::min(t / 2.0, 1.0), 0.0, 0.0);
         let past = self.weld_loads(stage, pull, step);
         self.past.extend(past.into_iter().flat_map(|(_, welds)| welds));

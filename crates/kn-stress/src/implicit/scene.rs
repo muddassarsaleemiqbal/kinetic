@@ -104,6 +104,9 @@ impl ImplicitIsland {
         let coupled = Coupled::new(kn_net::Network::default());
         let mut imp = Self::from_world(&stage.world, coupled, Driver::Train(Box::new(train)), counts, shares);
         imp.solver.set_track_reactions(true);
+        // Laid touching the ground, the train is settled on it before its first step, so the scene starts at rest,
+        // not dropped onto its wheels (`damage-wear-structure.md` §7.2 (3), #59).
+        imp.solver.settle(Solver::SETTLE_STEPS, Solver::STILL);
         Some(imp)
     }
 

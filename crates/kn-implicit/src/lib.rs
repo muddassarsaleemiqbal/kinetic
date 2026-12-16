@@ -33,6 +33,7 @@ mod model;
 mod pair;
 mod rope;
 mod rows;
+mod settle;
 mod solver;
 mod step;
 mod touches;

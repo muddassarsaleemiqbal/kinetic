@@ -2,7 +2,8 @@
 //! calls for a check, the case to check: the static loads, each mode's motion above its static response added
 //! (`damage-wear-structure.md` §7.2 (2), #59). The modes are fed the step's loads as the solver gave them, an impact's
 //! impulse included, as its momentum is what sets them ringing; the step of an impact is checked by its
-//! energy-equivalent load alone (§7.2 (1)), which stands for the whole response to it.
+//! energy-equivalent load alone (§7.2 (1)), which stands for the whole response to it. A body's motion starts at
+//! rest under its loads (§7.2 (3)).
 
 use kn_math::DVec3;
 use kn_physics::{BodyLoad, Pose};
@@ -52,9 +53,9 @@ pub(super) fn assess<K: Copy + PartialEq>(
     let (frame, table) = frames.frame(f)?;
     let modes = frames.modes(f);
     let (loads, impact) = check_loads(frame, body.pose, (body.read, body.touches), body.pulled, scratch);
-    if motion.frame != Some(f) {
-        *motion = Motion { frame: Some(f), response: Response::new(modes) };
-    }
+    // A body starts its motion (spawned, woken, or on a new frame) at rest under its loads: still, at its static
+    // response, not undeformed, which would ring as if they had been dropped on it (§7.2 (3)).
+    let fresh = motion.frame != Some(f);
     let turn = body.pose.rotation.inverse();
     let (omega, g) = (turn * body.omega, turn * body.g);
     if !modes.is_empty() {
@@ -65,10 +66,19 @@ pub(super) fn assess<K: Copy + PartialEq>(
         });
         let fed = raw.as_deref().unwrap_or(&loads);
         // A table's ports carry its body's loads, so their modal forces follow from the coefficients, unspread.
-        match table.and_then(|t| t.coefficients(fed, omega).map(|c| t.modal_forces(&c, modes, omega))) {
-            Some(forces) => motion.response.drive(modes, &forces, h, DAMPING),
-            None => motion.response.step(modes, (&node_loads(frame, fed), omega), h, DAMPING),
+        let forces = match table.and_then(|t| t.coefficients(fed, omega).map(|c| t.modal_forces(&c, modes, omega))) {
+            Some(forces) => forces,
+            None => {
+                let spread = node_loads(frame, fed);
+                modes.iter().map(|m| m.force(&spread, omega)).collect()
+            }
+        };
+        if fresh {
+            *motion = Motion { frame: Some(f), response: Response::resting_on(modes, &forces) };
         }
+        motion.response.drive(modes, &forces, h, DAMPING);
+    } else if fresh {
+        *motion = Motion { frame: Some(f), response: Response::new(modes) };
     }
     let peak = Newtons::new(loads.iter().map(|l| l.force.length()).fold(0.0, kn_math::det::max));
     if !SIXTY_HERTZ.due(watch, step, peak) {

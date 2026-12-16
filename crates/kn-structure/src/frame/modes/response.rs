@@ -40,6 +40,26 @@ impl Response {
         Self { state: vec![(0.0, 0.0, 0.0); modes.len()] }
     }
 
+    /// At rest under `loads` on the frame turning at `omega` (group frame), as a group starts when it spawns or wakes
+    /// (`damage-wear-structure.md` §7.2 (3)): each mode at its static response `p / ω²`, still. Started undeformed
+    /// instead, it would ring as if its loads had been dropped on it.
+    #[must_use]
+    pub fn resting(modes: &[Mode], (loads, omega): (&[Load], DVec3)) -> Self {
+        let forces: Vec<f64> = modes.iter().map(|m| m.force(loads, omega)).collect();
+        Self::resting_on(modes, &forces)
+    }
+
+    /// At rest with each mode's force at `forces` ([`Mode::force`]): [`Response::resting`] from modal forces.
+    #[must_use]
+    pub fn resting_on(modes: &[Mode], forces: &[f64]) -> Self {
+        let state = modes
+            .iter()
+            .zip(forces)
+            .map(|(m, &p)| (if m.omega > 0.0 { p / (m.omega * m.omega) } else { 0.0 }, 0.0, p))
+            .collect();
+        Self { state }
+    }
+
     /// One step of `h` with `loads` held over it (group frame) on the frame turning at `omega` (rad/s, group frame),
     /// damping ratio `zeta` (clamped to `[0, 0.99]`).
     pub fn step(&mut self, modes: &[Mode], (loads, omega): (&[Load], DVec3), h: Seconds, zeta: f64) {

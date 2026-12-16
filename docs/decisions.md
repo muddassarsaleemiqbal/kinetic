@@ -7448,3 +7448,44 @@ on main and here; its reduced test (`an_unpowered_light_rotor_pumping_a_light_lo
 **Still open.** `HydraulicMotor` has the mirror fault: overrunning, it pumps against its outlet and takes `η D Δp` from
 its shaft where a pump takes `D Δp / η`, an energy source of the same size wherever a motor brakes a load; the same
 switch fits it.
+
+## 111. A vehicle starts at rest: settled on the ground before its first step, its modes at their static response (#59, plan step 1g.0, part 3) (2026-12-16)
+
+**The fault.** Scene I's train is laid as built: its wheels touching the ground, its contacts and rows holding none of
+its weight. Stepped as laid, it sank into its compliant contacts over its first steps: a lead chassis's axle loads
+climbed from 0 to 32 kN in six steps and rang about their 25.5 kN weight, and the chassis's first mode rang with them.
+Its worst weld read 0.342 of ultimate at step 30, 1.26 times its settled 0.271, both inflated by a drop that no real
+train makes (`damage-wear-structure.md` §7.2 (3)). The weld checks' modes also started undeformed, so even a body laid
+already loaded would ring as if its loads had been dropped on it.
+
+**What changed.**
+- `kn_implicit::Solver::settle` (`settle.rs`): a static pre-solve. It steps the system with every step's motion taken
+  out (each body's velocity and each joint's rate zeroed after the step, contacts and rows keeping their impulses), the
+  overdamped limit of dynamic relaxation (Underwood 1983), until no body moved faster than `STILL` (1e-4 m/s or rad/s)
+  or `SETTLE_STEPS` (2,000) have run, and puts the clock back. Scene I's train (`ImplicitIsland::build_train`) is
+  settled when it is built: 50 steps, about 30 ms at load.
+- `kn_structure::Response::resting` and `resting_on`: modes at rest under loads, each at its static response `p/ω²`
+  and still. A body's weld-check motion starts so whenever it starts: spawned, woken, or on a new frame.
+
+**Tests.**
+- `a_cart_settled_before_its_first_step_starts_at_rest` (`kn-implicit`): a 100 kg chassis on two 20 kg wheel blocks,
+  laid touching the ground and settled, reads the ground's 140 kg × g and the axles' 100 kg × g within 0.5 % on its
+  first step, stands still (under 1e-3 m/s) and starts at time zero. Laid and stepped, its first step's ground reaction
+  is 81 % of its weight.
+- `a_group_spawned_under_a_steady_load_starts_at_rest` (`kn-structure`): a mode started at rest under a steady load
+  stays at `p/ω²` within 1e-12; started undeformed it peaks at `1 + e^(−πζ/√(1−ζ²))` (Chopra §4.3) within 1 %.
+
+**What it changes.** Scene I's hash (b5e262fee9a14bcf at 300 steps, 505537ee0295a9c2 at 760, now 664a21fdb891e58a and
+77e54ad290a9ca7e; one thread and the pool the same); every other scene's is unchanged. Its first step's axle load is
+already the weight (25.5 kN), and the modes' excess stays under 0.005 where it rang ±2. Its worst weld over 760 steps
+is 0.175 of ultimate at any check and at the last (0.342 and 0.271 before), with 0 past ultimate. Its weld checks cost
+1.3 ms a step (1.8 before), fewer sharp loads sending bodies to their checks.
+
+**Plan step 1g.0.** Its three hooks are in (§105, §109, this) and its exit tests, `STR-13` and `STR-16`, pass. Welds
+still break nothing on their own: letting them (§20) is a change of its own, to be made and measured as one.
+
+**Still open.**
+- `kn-physics`'s `World` (the train on the shipping path in scene F and `scene_lifted`, and every other scene's
+  vehicles) has no settle yet; each is still laid and dropped.
+- The real tyre's compliance (§7.2 (3)): scene I's wheels are 15-part steel rims, not tyres, so their contact is
+  the solver's rigid contact. It belongs with the tyre model (`prevalidate-tyres-tracks.md`).

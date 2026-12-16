@@ -143,3 +143,33 @@ fn a_modes_force_from_turning_is_its_parts_inertial_loads_work() {
         assert!((got - want).abs() <= 1e-12 * want.abs().max(1.0), "{got} against {want}");
     }
 }
+
+/// Spawn at rest (`damage-wear-structure.md` §7.2 (3), #59): a group that starts under a steady load starts at its
+/// static response `p / ω²` (a damped oscillator's equilibrium, by hand) and stays there, where one started
+/// undeformed rings to `1 + e^(−πζ/√(1 − ζ²))` times it (the step load's first peak: Chopra, *Dynamics of
+/// Structures*, 4th ed., 2012, §4.3, with damping), as if the load had been dropped on it.
+#[test]
+fn a_group_spawned_under_a_steady_load_starts_at_rest() {
+    let n = 41;
+    let frame = row(n);
+    let modes = frame.modes(1, &mut Scratch::default());
+    let mode = modes.first().unwrap();
+    let w = mode.omega().value();
+    let end = n - 1;
+    let load = Load { node: end, force: mode.shape(end).0.normalize() * 1000.0, moment: DVec3::ZERO };
+    let stat = mode.force(&[load], DVec3::ZERO) / (w * w);
+    let h = Seconds::new(1.0 / 960.0);
+    let mut dropped = Response::new(&modes);
+    let mut rested = Response::resting(&modes, (&[load], DVec3::ZERO));
+    let (mut peak, mut most) = (0.0_f64, 0.0_f64);
+    for _ in 0..2000 {
+        dropped.step(&modes, (&[load], DVec3::ZERO), h, DAMPING);
+        rested.step(&modes, (&[load], DVec3::ZERO), h, DAMPING);
+        peak = peak.max(dropped.displacement(0) / stat);
+        most = most.max((rested.displacement(0) / stat - 1.0).abs());
+        assert!(rested.excess(&modes).all(|x| x.abs() < 1e-9 * stat.abs()));
+    }
+    let first = 1.0 + libm::exp(-PI * DAMPING / (1.0 - DAMPING * DAMPING).sqrt());
+    assert!((peak / first - 1.0).abs() < 0.01, "{peak} against {first}");
+    assert!(most < 1e-12, "{most}");
+}
