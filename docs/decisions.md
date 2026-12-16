@@ -7555,3 +7555,33 @@ can share its weight any way that balances, and the sweeps' order picks one. Onl
 contact stiffnesses share it evenly, as `kn-implicit`'s compliant contacts do (0.069 on the same rim). So it needs a
 choice of design for the shipping path, a stiffness for rigid contacts or the tyre's own (`tyres.md`, Phase 1d), not
 another change to the sweeps.
+
+## §114. A manifold found along a degenerate direction is found again along its face's normal (#107, part 3)
+
+**The fault.** Four of scene I's 288 wheels on `World` (bodies 135, 153, 169 and 199) touched the ground at points
+on their end face's circle, 0.5 and 1 m above it, besides their tread. Each wheel stands at exactly zero distance,
+where parry's polygonal-feature search ends on a degenerate direction: (−0.541, 0.644, 0.541) in the ground's axes for
+the wheel under wagon 38. parry takes each shape's support feature along that direction, and the wheel's was its end
+face. `face_normal` put the normal right, the ground's top face (the round 18 review, finding 3), but the points stayed the
+end face's; read as round (`curvature`, `centre`), each became the tread's lowest point at that end, so the wheel stood
+on one edge of its tread, 42 kN on it on body 135.
+
+**The fix** (`kn-contact`, `narrow/refound.rs`). Where the corrected normal differs from parry's found one by more
+than about 1° (parry's own `COS_1_DEGREES`), the pair's manifold is found again with parry's search started along the
+corrected normal (its `init_dir`, the manifold's normal), so the features taken are the ones facing it: the tread's
+lowest line. Where that search does not end on the normal, the first manifold stands. The microradian tilts that
+`face_normal` puts right (the round 14 review, risk 6) pick the same features and are left alone.
+
+**Tests.** `a_wheel_on_the_ground_touches_along_its_treads_lowest_line` (`kn-contact`): a wheel laid on the ground at
+four of the train's places, a nanometre either side of touching and at it, under the train's turn and the arc's;
+every point on the ground and the points spanning the tread's width. It read a point 0.5 m above the ground before the
+fix. Every test passes (423, 5 skipped); fmt and clippy are clean.
+
+**What it changes.** No scene's hash (every scene at 300 steps is as on `5b07064`, pool and one thread alike). On
+`World`, scene I's train has no point above the ground, and its worst weld reads 0.542 at its first check and at most
+0.542 through step 334 (0.536, 0.614 and 0.702 after §113): the rims no longer climb. Its 334 steps take 7.9 to 8.1 s
+(7.3 to 7.9 s after §113), within this machine's spread.
+
+**Still open (#107, part 2)** is as §113 says: the rigid solve still puts 0.965 of a wheel's load on the larger of its
+tread's two edges on average across the train, a split statics leaves open, which only a contact stiffness or the
+tyre model decides.

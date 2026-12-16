@@ -280,3 +280,43 @@ fn a_capsule_of_zero_length_meets_a_rods_end_at_finite_points() {
         assert!(p.local_a.is_finite() && p.local_b.is_finite() && p.centre_b.is_finite(), "{p:?}");
     }
 }
+
+/// A wheel lying on the ground touches it along its tread's lowest line, so every point stands on that line, at the
+/// ground's height, and the points span the tread's width (#107). At scene I's wheel under wagon 38, at exactly zero
+/// distance, parry's search found a degenerate direction, (−0.541, 0.644, 0.541) in the ground's axes, and took the
+/// wheel's end face as its feature: points on the end's circle, 0.5 and 1 m above the ground, which the face normal
+/// put right (`face_normal`) but whose points were read as the tread's at that end. The wheel stood on one edge of its
+/// tread, its load 42 kN against nothing at the other.
+#[test]
+fn a_wheel_on_the_ground_touches_along_its_treads_lowest_line() {
+    let ground = Shape::cuboid(DVec3::new(2000.0, 1.0, 2000.0));
+    let (half, radius) = (0.15, 0.5);
+    let wheel = Shape::Cylinder { half_length: kn_units::Meters::new(half), radius: kn_units::Meters::new(radius) };
+    let bodies = [body(ground), body(wheel)];
+    // The wheel's turn as the train builds it, its axis across the track, and as the arc from x to z rounds it.
+    let s = core::f64::consts::FRAC_1_SQRT_2;
+    for axle in [DQuat::from_xyzw(0.0, -s, 0.0, s), DQuat::from_rotation_arc(DVec3::X, DVec3::Z)] {
+        for (x, z) in [(-222.2, -11.1), (-197.8, -11.1), (2.8, -8.9), (-522.2, -11.1)] {
+            for lift in [-1e-9, 0.0, 1e-9] {
+                let pa = Pose::at(DVec3::new(0.0, -0.5, 0.0));
+                let pb = Pose::new(DVec3::new(x, radius + lift, z), axle);
+                let now = [now(pa, &ground), now(pb, &wheel)];
+                let (mut contacts, mut spare) = (ContactSet::default(), ContactSet::default());
+                narrow_phase(&mut contacts, &mut spare, &[(0, 1)], &now, &bodies, 1.0 / 240.0);
+                let points = contacts.points();
+                assert!(points.len() >= 2, "{} points at x {x}, z {z}, lift {lift}", points.len());
+                let at: Vec<DVec3> = points.iter().map(|p| pb.transform_point(p.local_b)).collect();
+                for p in &at {
+                    assert!(p.y.abs() < 1e-6, "a point {p:?} off the ground at x {x}, z {z}, lift {lift}");
+                }
+                let (lo, hi) = at.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), p| (l.min(p.z), h.max(p.z)));
+                assert!(
+                    (lo - (z - half)).abs() < 1e-6 && (hi - (z + half)).abs() < 1e-6,
+                    "points span z {lo}..{hi}, not the tread's {}..{} at x {x}, lift {lift}",
+                    z - half,
+                    z + half
+                );
+            }
+        }
+    }
+}

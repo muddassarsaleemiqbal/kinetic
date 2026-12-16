@@ -210,9 +210,12 @@ impl Narrow<'_> {
         let mut taken = 0_u64;
         for m in manifolds.iter() {
             // A composite shape's manifold is given in its sub-shape's frame; bring it into the body's.
-            let (sub_a, sub_b) = (m.subshape_pos1().copied(), m.subshape_pos2().copied());
-            let found_n = sub_a.map_or(m.local_n1, |s| s.transform_vector(m.local_n1));
+            let found_n = m.subshape_pos1().map_or(m.local_n1, |s| s.transform_vector(m.local_n1));
             let local_n = face_normal(m, (&ea.shape, &eb.shape), relative.rotation, found_n);
+            // Found again along that normal where parry's search direction was degenerate (#107).
+            let again = refound::refound(m, (shape_a, shape_b), &pos12, local_n, found_n, reach);
+            let m = again.as_ref().unwrap_or(m);
+            let (sub_a, sub_b) = (m.subshape_pos1().copied(), m.subshape_pos2().copied());
             let normal = pa.rotation * local_n;
             // Each side's outward normal in its own body's axes, and its radius of curvature there. The points and
             // the normal are in the bodies' axes already (a cylinder's collider is its parry cylinder turned to lie
@@ -561,6 +564,7 @@ fn kept<'a>(
 
 mod active;
 mod advance;
+mod refound;
 #[cfg(test)]
 mod tests;
 
