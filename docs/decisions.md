@@ -6125,3 +6125,21 @@ machine, and a part no one could build pushed out against a joint that cannot le
 
 #43 stays open for the chains still failing (about one in nine), each to be reduced the same way: first by turning its
 parts off one at a time, before reading it as a step-length fault.
+
+## 70. Issues checked against the fuzzer: two closed, #43 and #46 narrowed (2026-12-16)
+
+Three fuzz runs on main since §69 (seeds 200000..200522; 8 minutes from 200000; 8 minutes from 400000, fresh seeds):
+circuits 0 of 130, 336 and 486; coupled rigs 0, 1 and 1; piles none.
+
+- **#45 (random circuits fail to converge): closed.** Every seed named in it converges and no circuit has failed since.
+- **#72 (coupled seed 300511's commit folds past its shortest step): closed.** The seed holds and no coupled trial has
+  failed to converge since.
+- **#46 (coupled pump and cylinder):** every named seed holds. One fresh failure, 401583: a 1.46 m foam cube (3.5 kg)
+  on a 0.24 m bore at the bottom of its slider, whose velocity jumps between steps and which leaves at 98 km/s at step
+  136. Left open for its reduction.
+- **#43 (random chains):** 82 of 487 fresh chains fail (17 %). About a third are contacts between two links of one
+  chain that begin inside each other by less than the builder's 1 mm, links two apart with a light link between: of
+  the 17 failures from seed 200000, ignoring only those starting overlaps makes six hold. Chain 200168 cut to five
+  links (a 6.4 g, 1.18 m plate 0.95 mm into a 6.5 µg sphere two links on, in the air) gains 0.9 J of 11.9 J by step
+  30 at one substep, holds at four, and holds with that one contact ignored. The rest fail with no overlap and need
+  their own reductions. Not fixed tonight; the triage is on the issue.
