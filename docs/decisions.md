@@ -6813,3 +6813,26 @@ whole-frame islands side by side (`run_parallel`); how the M4's mixed cores shar
 machine's four equal cores, so a change to that sharing waits for a measurement there.
 
 **Next.** The open issues, each with a failing test first, while the gate's three misses wait for a larger design.
+
+## 93. A rope span the loop joints' projection moved pulls by its stretch where it now stands (#97) (2026-12-16)
+
+**What changed.** A rope span's row now records where its `C` stands after the substep's projection of the loop joints
+has moved either end (`kn-constraint`, `ropes.rs`: `Part::rope_ends` before the projection, `Part::rope_moves` after
+it, each end carried as a point of its body, so rope a rim pays out is not counted). In the relaxing pass such a span
+takes its impulse explicitly at that position, `h (k u₁ + c (u₁ − u₀) / h)` within its bound, as the soil spike's
+defect 2 prescribes (`spikes/soil/RESULTS.md`), and its block is solved again. A span neither end of which the
+projection moved keeps its one implicit equation in both passes (§ on `Part::rope_target`), bit for bit.
+
+**Why.** The relaxing pass's `C + h J v` cannot see a move made after the free motion. A rope of 20 MN EA (about a
+25 mm wire rope) from a driven parallelogram four-bar's coupler, its loop projected every substep, carried 0.4 to
+0.9 % less than `k u` at the positions reached, 1.76 % at worst over steps 240 to 720; it now carries `k u` to
+rounding (`kn-physics` test `a_rope_on_a_driven_loop_carries_its_stretch`, below 0.05 %, which failed before).
+
+**A trap in the measurement.** `World::rope_span` reports the span the rope was last brought up to, at the free
+motion's end of the last substep, not where the bodies stand after it; read there, the same rig seemed 1.6 to 2.6 %
+low before and after any fix. The test reads the coupler's pose itself.
+
+**Effect.** Every solver, physics and rope test passes (210). The fixed-frame hashes of A, A-monster, B-fleet,
+B-pickups, C, D, E, F, H and I are unchanged, and the same on 1 and 4 threads: no gate scene has a rope on a loop the
+projection moves. (G's 300-frame hash is unchanged too; its longer one- against four-thread check runs as many
+steps as its timing allows, so its state hash differs from run to run, and it matched on 1 and 4 threads.) B-fleet at one thread, old against new, three alternated pairs: average 1.013, 0.990, 0.996, noise.

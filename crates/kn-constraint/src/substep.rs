@@ -138,7 +138,13 @@ impl Scene<'_> {
         self.lone_push();
         phase("sub.positions", || self.integrate_positions(h));
         self.lone_hand_out(false);
-        phase("sub.project", || self.run_parts(&mut islands, |p, rows, blocks| p.project(rows, blocks, h)));
+        phase("sub.project", || {
+            self.run_parts(&mut islands, |p, rows, blocks| {
+                let ends = p.rope_ends(rows);
+                p.project(rows, blocks, h);
+                p.rope_moves(rows, &ends);
+            });
+        });
         self.lone_take_back(false);
         self.lone_settle();
         self.lone_hand_out(true);

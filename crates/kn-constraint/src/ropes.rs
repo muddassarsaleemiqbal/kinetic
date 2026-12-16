@@ -9,11 +9,12 @@
 //! and B towards A at `b`. The machine's tree sees only the rows at the rims and the hook, whatever the rope's
 //! length, instead of every link of a chain whose impulses each ran up the tree to its root.
 
+use kn_body::Pose;
 use kn_math::DVec3;
 
 use crate::Scene;
 use crate::part::Part;
-use crate::rows::{Kind, NO_FAST, Owner, Row};
+use crate::rows::{Kind, NO_FAST, Owner, Row, Side};
 use crate::view::View;
 
 impl Scene<'_> {
@@ -47,7 +48,7 @@ impl Scene<'_> {
             let lambda = if s.lambda_step > 0.0 { s.lambda * h / s.lambda_step } else { 0.0 };
             rows.push(Row {
                 sides,
-                kind: Kind::Rope { beta, gamma, slide: 0.0 },
+                kind: Kind::Rope { beta, gamma, slide: 0.0, reached: None },
                 owner: Owner::Rope { rope: ri, segment: k },
                 c: s.free - s.span.length(),
                 mass: 0.0,
@@ -75,9 +76,86 @@ impl Part<'_> {
     /// rest rings once about its stretch, by `g h / (2 ω)` at the rope's frequency `ω` (60 µm, 4 % of the tension, for
     /// 5 t on 4 m of 40 mm rope at 960 Hz).
     pub(crate) fn rope_target(&self, row: &Row, beta: f64) -> f64 {
-        let Owner::Rope { rope, segment } = row.owner else { return beta * row.c };
-        let built =
-            self.ropes.get(rope).and_then(|r| r.segments.get(segment)).map_or(row.c, |s| s.free - s.span.length());
-        beta * row.c + (1.0 - beta) * (row.c - built)
+        beta * row.c + (1.0 - beta) * (row.c - self.rope_built(row))
+    }
+
+    /// Where a rope span's `C` stood as its rope was brought up to the bodies (`Scene::advance_ropes`).
+    fn rope_built(&self, row: &Row) -> f64 {
+        let Owner::Rope { rope, segment } = row.owner else { return row.c };
+        self.ropes.get(rope).and_then(|r| r.segments.get(segment)).map_or(row.c, |s| s.free - s.span.length())
+    }
+
+    /// A rope span's impulse in the relaxing pass once the loop joints' projection has moved its ends, to `C₁`
+    /// (`reached`): the spring and damper read where the bodies now stand, `h (k u₁ + c (u₁ − u₀) / h)` with
+    /// `u = −C`, `u₀` as built, taken as it stands within the rope's bound (it only pulls), with no second implicit
+    /// solve (`spikes/soil/RESULTS.md`, defect 2; #97). The relaxing pass's `C + h J v` (`rope_target`) cannot see a
+    /// move made after it: a stiff rope (EA 20 MN) from a driven four-bar's coupler, its loop projected every substep,
+    /// carried 0.4 to 0.9 % less than `k u` at the positions reached; read here it carries `k u` to rounding
+    /// (`kn-physics` test `a_rope_on_a_driven_loop_carries_its_stretch`).
+    /// With `β = h k / (h k + c)` and `γ = 1 / (h (h k + c))` (`kn-rope`, `Rope::soft`) this is
+    /// `−(β C₁ + (1 − β)(C₁ − C₀)) / (h γ)`. `None` for a rigid rope (`γ = 0`), which keeps its equation.
+    pub(crate) fn rope_reached(&self, row: &Row, h: f64) -> Option<f64> {
+        let Kind::Rope { beta, gamma, reached: Some(c1), .. } = row.kind else { return None };
+        if gamma <= 0.0 || h <= 0.0 {
+            return None;
+        }
+        let pull = -(beta * c1 + (1.0 - beta) * (c1 - self.rope_built(row))) / (h * gamma);
+        Some(kn_math::det::max(pull, 0.0))
+    }
+
+    /// Each rope span's two end bodies' poses before the loop joints are projected, by row (`None` for a still end).
+    pub(crate) fn rope_ends(&mut self, rows: &[Row]) -> Vec<(usize, [Option<Pose>; 2])> {
+        let statics = self.statics;
+        let mut out = Vec::new();
+        for (i, row) in rows.iter().enumerate() {
+            if !matches!(row.kind, Kind::Rope { .. }) {
+                continue;
+            }
+            let mut poses = [None; 2];
+            for (slot, side) in poses.iter_mut().zip(&row.sides) {
+                if let Side::Body { tree, link, body, .. } = *side {
+                    if let Some(t) = self.trees.get_mut(tree) {
+                        t.fresh_path(statics, link);
+                    }
+                    *slot = Some(self.pose_of(body));
+                }
+            }
+            out.push((i, poses));
+        }
+        out
+    }
+
+    /// Writes into each rope span's row where its `C` stands once the projection has moved its ends, from their poses
+    /// `before` it ([`Part::rope_ends`]) and as they stand now: each end is a point of its body (where the span met it
+    /// when the row was built), carried by its body's move, so rope a rim pays out is not counted, only the bodies'
+    /// move. The span's end points stand where the row's `C` was built; the free motion's move since is in `C + h J v`
+    /// (`rope_target`), so `C₁ = C + h J v − u · (Δb − Δa)` to first order, `u` the span's direction.
+    pub(crate) fn rope_moves(&mut self, rows: &mut [Row], before: &[(usize, [Option<Pose>; 2])]) {
+        let h = self.substep();
+        for &(i, poses) in before {
+            let Some(&row) = rows.get(i) else { continue };
+            let Owner::Rope { rope, segment } = row.owner else { continue };
+            let Some(span) = self.ropes.get(rope).and_then(|r| r.segments.get(segment)).map(|s| s.span) else {
+                continue;
+            };
+            let mut shift = [DVec3::ZERO; 2];
+            for ((d, (side, was)), at) in shift.iter_mut().zip(row.sides.iter().zip(poses)).zip([span.a, span.b]) {
+                if let (Side::Body { body, .. }, Some(was)) = (*side, was) {
+                    // A body the projection left where it was moves its end by exactly nothing, not by rounding.
+                    let now = self.pose_of(body);
+                    if now != was {
+                        *d = now.transform_point(was.inverse().transform_point(at)) - at;
+                    }
+                }
+            }
+            if shift == [DVec3::ZERO; 2] {
+                continue;
+            }
+            let [da, db] = shift;
+            let c1 = row.c + h * self.row_velocity(&row) - span.direction().dot(db - da);
+            if let Some(Row { kind: Kind::Rope { reached, .. }, .. }) = rows.get_mut(i) {
+                *reached = Some(c1);
+            }
+        }
     }
 }

@@ -53,6 +53,10 @@ pub(crate) enum Kind {
         /// While the rope slips into this span over the rim at one of its ends (this span the tight side): the
         /// rate (m/s) it slides in, from the last tied solve (`block/tie.rs`); else 0.
         slide: f64,
+        /// Where `C` stands (m) once the substep's projection of the loop joints has moved the span's ends, measured at
+        /// them as points of their bodies (`ropes.rs`, `Part::rope_moves`); `None` until it has run, or where it moved
+        /// neither end.
+        reached: Option<f64>,
     },
 }
 

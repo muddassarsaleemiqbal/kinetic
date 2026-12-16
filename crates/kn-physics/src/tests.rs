@@ -23,6 +23,7 @@ mod momentum;
 mod pour;
 mod rest;
 mod rolling;
+mod rope_loop;
 mod ropes;
 mod settle;
 mod slender;

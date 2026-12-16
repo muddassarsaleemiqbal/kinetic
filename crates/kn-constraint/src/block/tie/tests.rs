@@ -33,7 +33,7 @@ fn a_chain_of_ties_carries_every_offset_to_its_first_span() {
 fn rope_row(segment: usize) -> Row {
     Row {
         sides: [Side::Still; 3],
-        kind: Kind::Rope { beta: 1.0, gamma: 0.0, slide: 0.0 },
+        kind: Kind::Rope { beta: 1.0, gamma: 0.0, slide: 0.0, reached: None },
         owner: Owner::Rope { rope: 0, segment },
         c: 0.0,
         mass: 0.0,

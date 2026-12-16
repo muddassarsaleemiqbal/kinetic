@@ -149,10 +149,12 @@ impl Part<'_> {
             Kind::Limit => rigid(v + kn_math::det::max(self.stop_gap(row, relaxing), 0.0) / h, 0.0, f64::INFINITY),
             Kind::Bounded { max } => rigid(v, -max, max),
             Kind::Normal { .. } | Kind::Friction { .. } => rigid(v, 0.0, 0.0),
-            // A spring-damper, the same in both passes (`ropes.rs`, `Part::rope_target`).
-            Kind::Rope { beta, gamma, .. } => {
-                Terms { r: v + self.rope_target(row, beta) / h, lo: 0.0, hi: f64::INFINITY, soft: gamma }
-            }
+            // A spring-damper, the same in both passes (`ropes.rs`, `Part::rope_target`), but for a span the loop
+            // joints' projection moved, which takes its pull where it now stands while relaxing (`Part::rope_reached`).
+            Kind::Rope { beta, gamma, .. } => match self.rope_reached(row, h).filter(|_| relaxing) {
+                Some(pull) => rigid(v, pull, pull),
+                None => Terms { r: v + self.rope_target(row, beta) / h, lo: 0.0, hi: f64::INFINITY, soft: gamma },
+            },
         }
     }
 
@@ -172,6 +174,7 @@ impl Part<'_> {
             if let Some(touched) = touched.as_deref() {
                 // A block with a stop that pushes or now overlaps is solved again too: its biased answer read the gap
                 // as built (`Part::stop_gap`). A stop that does not push and stands clear still holds that answer.
+                // So is a rope span the projection moved: its spring reads where it now stands (`Part::rope_reached`, #97).
                 let stale = block.rows.iter().filter_map(|&i| rows.get(i)).any(|row| {
                     row_trees(row)
                         .into_iter()
@@ -179,6 +182,7 @@ impl Part<'_> {
                         .any(|t| self.trees.slot(t).and_then(|s| touched.get(s)).copied().unwrap_or(true))
                         || row.kind == Kind::Limit
                             && (row.lambda > 0.0 || self.row_position(row).is_some_and(|p| p < 0.0))
+                        || matches!(row.kind, Kind::Rope { reached: Some(_), .. })
                 });
                 if !stale {
                     continue;
