@@ -6158,3 +6158,26 @@ split. Nothing is carried between the two, so the comparison cannot ride on chao
 solves can take a rounding apart, worth at most one step's friction impulse (300 N × h on a 1.8 kg rod, 0.7 m/s; seen
 once in 2 s at 0.28 m/s with the booms free of contacts, and as a 54 µm position step while a boom brushed the beam).
 The old test stays as it was and covers the seal's decision. No physics changed; #76 closed.
+
+## 72. The old review findings in #75, checked one by one (2026-12-16)
+
+Most of #75's list had been fixed by later rounds without the issue being told; three items got their tests now.
+
+- **Already fixed:** r9-5, a heavy rotor on a light gimbal (the wobble bound and the gimbal's precession test, §40s);
+  r10a-2, cambered wheels (the camber tests); r10a-4, the loop design force (it reads the drive's force at rest);
+  the touch wake reading `|v| + |ω|` (`wake_touched` reads the toucher's speed at its contact points); r9 nit 13
+  (no constant indexing is left in the rope crates).
+- **r10a-11, a rolling body braked by the projection's friction anchors: holds.** New test
+  `a_rolling_sphere_loses_almost_none_of_its_energy`: a 0.25 m sphere and a 0.35 m wheel at 3 and 10 m/s for 2 s
+  lose at most 4.2e-6 of their energy, against the review's 0.1 %.
+- **r9-6, the cliff at `DEPENDENT` near a real dependency: holds for a four-bar.** New test
+  `a_parallelogram_passes_its_change_points_without_a_jump`: a parallelogram four-bar at 2 rad/s, no gravity, passes
+  both change points (all bars on one line, the loop's in-plane rows losing a rank) in 2.5 s. Both cranks' rates stay
+  within 1e-3 of their own (6e-4 for one step at each change point, 3e-5 elsewhere) and parallel within 1 mrad: the
+  rank-revealing pivoting (#61) drops the dependent direction smoothly enough here.
+- **r9 nit 14, `SectionalValve::centre_for` with an unchecked drop: fixed.** A negative drop gave a NaN area; the
+  orifice law reads the drop's size alone (Merritt, section 3.2). Test
+  `an_open_centre_passage_sized_for_a_drop_read_either_way_is_the_same` failed before (NaN), passes after. No scene
+  changes (their drops are positive).
+- **Left in #75:** r10a-8 (a component without ports repeats its short steps in the commit; cost only) and the
+  dense solve's per-call copy (r9 nit 12).
