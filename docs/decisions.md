@@ -7850,7 +7850,14 @@ spin-up, which at 90 rad/s meets the plate within the spin-up step at 60 Hz.
 **Effect.** Scenes A to F, H and I hash as before. G (the collapse) differs, with no faults (589 then 610 of 1,940
 welds broken in 600 frames) and a frame average of 155.9 then 161.8 ms on four threads: about 4 % slower, from finding
 the tumbling pieces' contacts again. At 240 Hz × 1 the search runs again only in a step that is split. Of the fuzzer's
-seeds that failed at 60 Hz × 4 when #105 was filed, 100072 now holds. 100024, 100124, 100132 and 100156 still fail
-there and hold at 240 Hz (100060 fails at both), and they still fail with every substep's contacts found again, so
-their long-step error is elsewhere: a new issue. `KN_FZ_SUBSTEPS` runs the fuzzer's long-step worlds at 240 Hz to tell
-the two apart.
+seeds that failed at 60 Hz × 4 when #105 was filed, 100072 now holds; 100024, 100060, 100124, 100132 and 100156 still
+fail, and still fail with every substep's contacts found again.
+
+**Correction** (same day). These seeds were called 60 Hz-only because they held when the same world ran at 240 Hz. But
+a fuzz case runs a set number of steps (`fuzz::STEPS`, 240) and grafts its body at a set step (120), so at 240 Hz it
+ran 1 s, not 4, and grafted at 0.5 s, not 2. Run for the same 4 s, 100060, 100124, 100132 and 100156 fail at 240 Hz
+too (100156: a free two-link chain falling 9 m meets the ground at 13 m/s and its light link's fastest point reads 385 m/s). 100024
+fails only after its graft, a 63 kg cube on a chain of links under 1 kg. None is shown to be the long step's: they go
+back to #43, and #108, filed on the mistaken comparison, is closed. A run at another rate is compared over the same
+time and with the graft at the same time, or not at all; the switch that ran the long-step worlds at 240 Hz
+(`KN_FZ_SUBSTEPS`, added with this fix) is removed.

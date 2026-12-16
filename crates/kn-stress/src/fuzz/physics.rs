@@ -167,9 +167,6 @@ fn off(name: &str) -> bool {
 fn settings(rng: &mut Rng) -> Settings {
     if rng.chance(0.5) {
         Settings { step: Seconds::new(1.0 / 240.0), substeps: 1, ..Settings::default() }
-    } else if off("SUBSTEPS") {
-        // The long-step worlds at 240 Hz too, to tell a long step's fault from the world's (#105).
-        Settings { step: Seconds::new(1.0 / 240.0), substeps: 1, ..Settings::default() }
     } else {
         Settings { step: Seconds::new(1.0 / 60.0), substeps: 4, ..Settings::default() }
     }
