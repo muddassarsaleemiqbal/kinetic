@@ -7585,3 +7585,40 @@ fix. Every test passes (423, 5 skipped); fmt and clippy are clean.
 **Still open (#107, part 2)** is as §113 says: the rigid solve still puts 0.965 of a wheel's load on the larger of its
 tread's two edges on average across the train, a split statics leaves open, which only a contact stiffness or the
 tyre model decides.
+
+## 115. #67: heavily loaded contacts met exactly by the general solver, tried and reverted (2026-12-16)
+
+Tried after §112, behind a switch, on `kn-physics`'s tests with the ignored ones run and a new case: a 0.4 kg box
+under a 212 kg steel block (530 to 1), which today's soft contact crushes 5 cm into the ground, the block ending on the
+floor. Reverted; the measurements are kept here so nobody repeats them.
+
+**The design.** A pair whose points carried more than 20 times its lighter body's standard weight (the mass ratio past
+which `contact-model.md` §3.5 says the soft contact needs the direct solve, read as a load ratio) became exact: its
+trees went to the general solver, its normals joined the joint rows' dense blocks as hard stops (active set, then
+projected to touching with the blocks), and its friction stayed in the sweep, bounded by the normals' impulses
+(staggered projections of normal and friction, Kaufman, Sueda, James and Pai, *ACM TOG* 27(5), 2008). Only lone bodies'
+pairs, marked when contacts are found and kept with them, so a copy of the world met the same pairs. What held: the
+5 kN bar (under 0.1 mm), and the box under the block (at rest, to 1e-9 m/s, in its place).
+
+**What failed.**
+- A 1.3 g foam box under a 785 kg plank tilted 3.9° was shot out sideways. With its friction swept once before the
+  normals were solved, the box rolled between plank and ground at 3,000 rad/s inside the sweep and kept a spin about
+  the normals (687 rad/s) that no normal can take. With the friction inside the block as a box bounded by the normals'
+  impulses (staggered four times) the block's active set did not settle on the box's 24 dependent rows (normals rising
+  0.02 to 20 N·s over the staggers, spins of 800 to 25,000 rad/s). With the sweep and the blocks taking four turns,
+  the box left at 4.4 m/s: each block solve pushed it 5 m/s sideways through the tilted face's normals and each sweep's
+  friction took it back, never converging.
+- A 23.6 kg bar landing spinning on a 0.5 kg plate kept 0.436 of its energy against 0.366 at sixteen substeps (the
+  blow made the pair exact for the following steps).
+- A winch hoisting into two-block threw its drum back at 0.31 rad/s.
+- Marking pairs only after two searches running (a steady load, not a blow) let the 5 kN bar sink 1.8 mm before it
+  became exact.
+
+**Found on the way.** The general solver's block projection turned a lone body once for each of its rows, one finite
+rotation after another. For a body pressed from both sides the rows' turns are large and opposed (each row's lever
+through a small inertia: 6.4 rad each for the 0.4 kg box), and turned in sequence they do not cancel: the box tipped
+0.15 rad in one substep. Summing the displacements and turning once fixed it; no existing test reaches it today
+(contacts are projected one row at a time), so it was not kept without one.
+
+So #67 stays with a direct solve of a light body's contacts with their friction at the position level, together
+(§101, §112): the pieces above, the exact normals and the summed turn, are its parts, and the plank's wedge is its test.
