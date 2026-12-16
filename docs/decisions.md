@@ -6497,5 +6497,5 @@ taken.
 
 **Next.** The infeasible pair (a contact whose overlap only a stop's violation would clear) needs a bounded answer:
 the soft contact's push against an exact block should reach the soft constraint's own fixed point,
-`mass_scale / impulse_scale × m b`, and not grow past it. The test is the four-link cut above, kept as a reproduction
-in the fuzzer's seed list. #43 stays open.
+`mass_scale / impulse_scale × m b`, and not grow past it. The test is the four-link cut above (seed 200168, its links 0
+to 3, with the ground), to be written with that fix. #43 stays open.
