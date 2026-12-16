@@ -7279,3 +7279,54 @@ out-pushed), and it needs #67's fix: a contact whose stiffness is its material's
 **Decision.** No change to the solver. The test `a_falling_chain_jammed_on_a_sprung_ball_gains_no_energy` stays
 ignored, its reason now #67 and this decision; §104's proposed fix is withdrawn. #43's other failing seeds have other
 causes (§104) and come next; #67's direct solve stays design-sized, after the other bugs.
+
+## 107. A rope's weight hangs on its spans' ends; a rim the rope leaves drops from its path; two-blocking is the contact's, the switch a sensor (#64) (2026-12-16)
+
+**Part 1: the rope's weight.** A rope was massless: a 130 kg rope on 26 m read the same tension at the drum as at
+the hook. Each span now carries its weight `w L` (`RopeDesc::mass`, kg/m; 5.7 kg/m for the cranes' 40 mm hoist
+rope, 0.58 of the bounding circle's steel, Feyrer, *Wire Ropes*, 2nd ed., 2015), split half to each body at its
+ends, at the tangent points, so the tension along a straight span differs by its weight times the height between
+its ends (`w Δh`), as a taut cable's does (Irvine, *Cable Structures*, 1981, chapter 2). In the world the halves are
+link forces laid before each step's substeps (`hang_rope_weights`, phase `ropes.weight`); in `kn-implicit` they are
+added to the end bodies' external forces in `Solver::step`, before its free velocities (`Rope::hang_weights`). The
+13 t hook under 26 m of 5 kg/m rope reads 1.00998 at the drum against 1.0100. Not done: the sag of a slack span and
+its mass's own motion, which want mass nodes along the span (Servin et al., IEEE TVCG 17(7), 2011); a span's weight
+is applied as if it were taut and moving with its ends.
+
+**Part 2: a rim the rope leaves.** A sheave whose wrap reached zero stayed on the path with a negative arc. Now a rim
+whose rope has lifted off and whose wrap is at or under zero leaves the path (`leave.rs`): its two spans join, their
+free lengths and the arc's rope added, the segment kept dead so span indices do not move. A straight span passing
+inside an off rim's radius (on its wrapping side, its foot between the ends) takes the rim back, split at the
+tangent points, the free length shared by the two new spans' lengths and the arc's rope taken from it exactly, so the
+rope's length (`Rope::length`, free lengths and arcs) is kept: to 1e-9 m through a hook swung 2 rad past its
+sheave's tangent and back (kn-rope), and each sixtieth in the world (kn-physics). The capstan's slip and the
+capstan ties read the span arriving at a rim as the last one on the path (`Rope::arriving`, `next_on`). Not done in
+`kn-implicit`, whose crane ropes are exported once with the rims on their path then.
+
+**Part 3: two-blocking.** A winch hauling its block into the head is stopped by the block's contact with the head:
+the rope's rows do not change, the span stays one-sided, and its free length's floor (`SHORTEST`, 1 mm) is a
+numerical guard that keeps `E A / L₀` finite, not a stop. At a wire rope's own damping (2 ms) and 4 substeps the
+peak stays under the stall pull plus the energy at contact taken into the span's spring, `√(2 E k)`; the drum's
+rebound is under an underdamped spring's restitution; and the stalled tension is 0.5 % under the motor's stall pull
+over the radius (the soft contact's push-out read by the motor's damper: 2.6 % at one substep, 0.17 % at 16; the
+contact's sag under a load far above its body's weight is §98's). An anti-two-block switch (`TwoBlock`, kn-rope; the
+hoist limiter a mobile crane carries by EN 13000:2010+A1:2014) reads a span's length (`World::rope_span_length`)
+with a trip and a reset band, and trips on no reading; it is the controls' sensor, never a fallback in the solve. A
+test has the controls hold the drum on its trip and the block stops 0.25 m short of the head.
+
+**Found and left open.** A heavily damped rope (50 ms) into two-block throws its drum back faster than it came in
+(0.52 rad/s in, −2.7 out at 4 substeps), and the block falls 6 cm and strikes again
+(`a_heavily_damped_rope_into_two_block_does_not_throw_its_drum_back`, ignored). The block is a packed body: its
+contact is solved in the packed solver's passes and its rope in the general solver's, handed across once a pass, so
+the contact's push and the rope's damper meet a pass apart. Planning a body that a general rope holds into the
+general solver (as its rope's) stopped it (−0.06 rad/s), but a free single body in the general solver broke the
+other rope tests (the swung hook gained 3.4 kJ), so it was reverted: a design change for the solver's owner.
+
+**Scenes (1200 steps, 4 threads, against `origin/main` before the change).** Unchanged bit for bit: B-pickups,
+C, D, E, H and I. Changed by the rope's weight: A-machine (`9afeae3d…` to `86c27c5f…`), A-monster, B-fleet and F
+(their hoist ropes, 138 kg of free rope on the main hoist, through `kn-implicit`), and G (its buckets' ropes). G's
+hash moves again with the rims leaving (`d3b27fc0…`) only because the world's state text carries the rope's new
+`off` flag: with the ropes left out of the state, its bodies and contacts are the same bit for bit before and after
+part 2. Every scene: no faults, and the same on one thread as on four. Alternated pairs of 1200 steps under load:
+A-machine 0.75 to 0.90 ms a step before, 0.71 to 0.80 after; B-fleet 3.47 to 3.76 before, 3.30 to 3.56 after; G
+13.4 to 13.5 before, 11.9 to 12.8 after: no slowdown to be seen.
