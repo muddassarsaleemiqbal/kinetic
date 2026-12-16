@@ -6650,3 +6650,27 @@ needs a rope much stiffer than the light links it pulls.
 
 **Next.** The projection's own move along each span, read in `Scene::project` before and after it moves the bodies,
 would exclude rope carried round a rim. It needs a place on the row or the span to keep it. #97 stays open with this.
+
+## 87. Each implicit step starts its stops from where the last step left them (2026-12-16)
+
+**What was wrong.** After §85, the stress fleet's cranes still ran a second pass in 2,204 of 7,540 solves for a row that
+changed, and 3,125 of those changes were a stop let go. Each step chose its stops afresh from `q + h q̇` at or past the
+stop, so a joint left resting on its stop by the last solve's residual was held at the start and let go by the check,
+one pass later.
+
+**The fix** (`kn-implicit`, `step.rs`, `prepare_constraints`). Each stop starts from the last step's answer, as an
+active-set method warm-starts a problem near the last one from that solution's working set (Nocedal and Wright,
+*Numerical Optimization*, 2nd ed., 2006, §16.5), with §85's tolerance either way: a stop the last step held is held
+again unless the joint is predicted off it by more than a micrometre or microradian, and a stop it left free is held
+only if the joint is predicted past it by more. The check is unchanged, so a wrong start costs a pass, as before.
+
+**Measured** (probe, fleet, one thread, 240 frames, with temporary counters that were not kept). Stops let go 3,125 →
+280, stops held 337 → 560, rows changed 2,204 → 840, solves 7,540 → 6,440, and the crane step's KKT 0.396 → 0.357 ms
+(−10 %). Physics, one thread, 300 frames, new against §85 in alternated pairs, on a machine much noisier than earlier
+tonight (its averages up to half again higher): fleet 1.054, 0.868, 0.985, 0.874; F 0.944, 0.911, 0.904, 1.035;
+A-monster 0.985, 1.045, 1.158, 0.809; I 1.061, 0.936, 1.170, 0.942 (I's networks moved by the same ratios, so that is the
+machine). Pending the owner's M4.
+
+**Results.** Every workspace test passes. At 300 frames, no faults, the same on 1 and 4 threads. A 8d4a69638eb8fc13,
+A-monster 02ad441c5bc0e686, B-fleet b921c023c95f8986, F c0233c06026d14aa and I eeb690277980089d change; B-pickups, C, D,
+E, G and H are unchanged (§85).

@@ -16,7 +16,7 @@ use crate::solver::{Owner, Solver};
 /// for that (Nocedal and Wright, *Numerical Optimization*, 2nd ed., 2006, section 16.5); a micrometre or a
 /// microradian is far below what a stop's position means and above that residual, and a joint past it by more is
 /// held and brought back to its stop by the row (`rows/joint.rs`), so no joint creeps past.
-const STOP_SLOP: f64 = 1e-6;
+pub(super) const STOP_SLOP: f64 = 1e-6;
 
 /// Row `r`'s rate at the new velocities `vel`.
 fn rate(rows: &Rows, r: usize, vel: &[(DVec3, DVec3)]) -> f64 {

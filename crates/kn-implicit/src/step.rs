@@ -179,11 +179,19 @@ impl Solver {
                 s.taut = (s.b - s.a).length() > s.free - self.settings.margin;
             }
         }
+        // Each stop starts from where the last step left it, as an active-set method starts a problem near the last
+        // one's solution from that solution's working set (Nocedal and Wright, *Numerical Optimization*, 2nd ed.,
+        // 2006, section 16.5), with the check's tolerance (`check::STOP_SLOP`) either way: a stop the last step held is
+        // held again unless the joint is bound off it by more, and a free joint is held only if bound past it by more.
+        // Held at the start whenever the joint was predicted at or past its stop, a joint left resting on its stop by
+        // the solve's residual was held, then let go by the check: of the stress fleet's 2,204 passes run again in
+        // 4,800 crane steps for a row that changed, 3,125 releases were these; now 840 rows change.
         for j in &mut self.joints {
             let next = j.q + h * j.qd;
+            let slop = |held: bool| if held { check::STOP_SLOP } else { -check::STOP_SLOP };
             j.limit = match j.limits {
-                Some([lo, _]) if next <= lo => -1,
-                Some([_, hi]) if next >= hi => 1,
+                Some([lo, _]) if next <= lo + slop(j.limit < 0) => -1,
+                Some([_, hi]) if next >= hi - slop(j.limit > 0) => 1,
                 _ => 0,
             };
         }
