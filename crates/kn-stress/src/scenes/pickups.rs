@@ -9,7 +9,7 @@
 
 use kn_math::{DQuat, DVec3};
 use kn_net::dc::{Battery, DcMotor, Fuse, Switch};
-use kn_net::{Domain, Handle, Network, Node};
+use kn_net::{Domain, Handle, Network, Node, Settings};
 use kn_physics::{Compliance, JointKind, Material};
 use kn_units::{
     Amps, Coulombs, Henries, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Ohms, VoltSecondsPerRadian,
@@ -81,8 +81,12 @@ fn body(rig: &mut Rig<'_>, o: DVec3) -> Option<Vec<kn_physics::JointId>> {
 }
 
 /// The rig's harness, its motors linked to `wheels`.
-fn harness(rng: &mut Rng, wheels: &[kn_physics::JointId]) -> (Coupled<f64>, Vec<Handle<Switch>>, Handle<Switch>) {
-    let mut c = Coupled::new(Network::<f64>::default());
+fn harness(
+    rng: &mut Rng,
+    wheels: &[kn_physics::JointId],
+    settings: Settings,
+) -> (Coupled<f64>, Vec<Handle<Switch>>, Handle<Switch>) {
+    let mut c = Coupled::new(Network::<f64>::new(settings));
     let net = &mut c.net;
     let [pos, fed, bus] = [(); 3].map(|()| net.node(Domain::Electric));
     net.add(Battery::lead_acid(pos, Node::REFERENCE, 6, Ohms::new(0.005), Coulombs::from_amp_hours(80.0)));
@@ -163,12 +167,21 @@ pub(crate) struct One {
 impl One {
     /// Rig `r` of scale `k`'s rigs `spacing` apart, from `seed`, added to `stage`.
     pub(crate) fn add(stage: &mut Stage, r: u32, k: u32, seed: u64, spacing: f64) -> Option<Self> {
+        Self::add_with(stage, (r, k, seed, spacing), Settings::default())
+    }
+
+    /// As [`One::add`], its harness solved with `settings` (a gate's comparison, `gate::pickup`).
+    pub(crate) fn add_with(
+        stage: &mut Stage,
+        (r, k, seed, spacing): (u32, u32, u64, f64),
+        settings: Settings,
+    ) -> Option<Self> {
         let before = stage.world.bodies().count();
         let mut rng = Rng::new((seed ^ 0xB0B0).wrapping_add(u64::from(r).wrapping_mul(0x9E37_79B9_7F4A_7C15)));
         let mut rig = Rig::new(&mut stage.world, r + 1);
         let wheels = body(&mut rig, origin(r, rigs(k), spacing))?;
         let joints = rig.joints;
-        let (c, switches, drive) = harness(&mut rng, &wheels);
+        let (c, switches, drive) = harness(&mut rng, &wheels, settings);
         stage.nets.push(c);
         let bodies = stage.world.bodies().count() - before;
         Some(Self { rig: Pickup { net: stage.nets.len() - 1, switches, drive }, rng, counts: (bodies, joints, 0, 0) })

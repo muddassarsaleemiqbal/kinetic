@@ -83,8 +83,14 @@ impl ImplicitIsland {
     /// exact radial DC harness).
     #[must_use]
     pub fn build_pickup(r: u32, k: u32, seed: u64, spacing: f64) -> Option<Self> {
+        Self::build_pickup_with(r, (k, seed, spacing), NetSettings::default())
+    }
+
+    /// As [`ImplicitIsland::build_pickup`], its harness solved with `net` (a gate's comparison, `gate::pickup`).
+    #[must_use]
+    pub fn build_pickup_with(r: u32, (k, seed, spacing): (u32, u64, f64), net: NetSettings) -> Option<Self> {
         let mut stage = Stage::new(coupled_world());
-        let one = PickupOne::add(&mut stage, r, k, seed, spacing)?;
+        let one = PickupOne::add_with(&mut stage, (r, k, seed, spacing), net)?;
         let counts = one.rig_counts();
         let coupled = stage.nets.pop()?;
         Some(Self::from_world(&stage.world, coupled, Driver::Pickup(one), counts, 1))
@@ -229,7 +235,20 @@ impl ImplicitIsland {
         }
     }
 
+    /// A hash of its bodies' poses and velocities alone, its network left out (a gate's comparison, `gate::pickup`).
+    #[must_use]
+    pub fn bodies_hash(&self) -> u64 {
+        let mut h = Hasher::default();
+        self.hash_bodies(&mut h);
+        h.finish()
+    }
+
     fn hash_into(&self, h: &mut Hasher) {
+        self.hash_bodies(h);
+        h.network(&self.coupled.net);
+    }
+
+    fn hash_bodies(&self, h: &mut Hasher) {
         for i in 0..self.shapes.len() {
             let (x, q) = self.solver.body_pose(i);
             let (v, w) = self.solver.body_velocity(i);
@@ -241,7 +260,6 @@ impl ImplicitIsland {
             h.vec(v);
             h.vec(w);
         }
-        h.network(&self.coupled.net);
     }
 }
 

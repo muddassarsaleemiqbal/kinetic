@@ -4,6 +4,7 @@
 //! (`Network::element_flows`), so a floating common mode no element reads (a generator's unearthed star point, tied
 //! to earth by its shunt alone) does not count.
 
+mod pickup;
 mod radial;
 
 use kn_math::Complex;
@@ -17,6 +18,7 @@ use crate::scenes::harness::Harness;
 use crate::scenes::machine::coupled_world;
 use crate::{Stage, time_of};
 
+pub use pickup::{PickupGate, pickup};
 pub use radial::{RadialGate, radial_circuits, radial_harness};
 
 /// Scene D with exact latency against without, over a run.

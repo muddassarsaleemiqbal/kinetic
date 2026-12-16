@@ -86,3 +86,16 @@ fn the_radial_path_solves_random_circuits_as_the_general_solver_does() {
         assert!(g.radial.0 > 0 && g.imbalance[1] <= 1.0, "{g:?}");
     }
 }
+
+/// Scene B's pickup harness over 240 steps (issue #100): with exact latency every node's potential, every element's
+/// flows and its committed state and every body are the same bit for bit as without, step by step, and the latency
+/// check finds no part changed. (The rig toggles a circuit on its one bus every step, so latency skips nothing here;
+/// the scene's state hash differs with latency only because the network's state then carries latency's bookkeeping.)
+#[test]
+fn exact_latency_leaves_the_pickup_harness_bit_for_bit() {
+    let g = super::pickup(240);
+    assert_eq!(g.steps, 240, "{g:?}");
+    assert_eq!(g.first, None, "{g:?}");
+    assert_eq!(g.bodies, None, "{g:?}");
+    assert_eq!(g.misses, 0, "{g:?}");
+}

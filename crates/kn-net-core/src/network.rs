@@ -350,7 +350,10 @@ impl<S: Scalar> Network<S> {
 
     /// Writes everything the network carries from one step to the next, every number exactly (see
     /// `kn_physics::World::write_state`): each element's state, as its `Debug` shows it, each node's potential, the
-    /// stores, the ports' motion flags and each part's kept linearisation points.
+    /// stores, the ports' motion flags and each part's kept linearisation points; with [`Settings::latency`], also
+    /// each part's latency bookkeeping, which decides its next skip. So a network with latency and one without write
+    /// different states (and a state hash differs) even where every potential, flow and element state is the same bit
+    /// for bit (issue #100, `kn-stress`'s `gate::pickup`).
     ///
     /// # Errors
     ///
