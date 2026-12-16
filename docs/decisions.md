@@ -7680,3 +7680,20 @@ one, and a change re-merges its tree: the design asks that a payload changing ev
 resident, which needs the packed solver to hold a centre-of-mass offset. `World::export` (for `kn-implicit`) gives the
 body's own mass without its load. Both are noted on the speed list; neither changes a result today.
 
+## 118. #43: alternating the contact sweep and the joint blocks tried and reverted (2026-12-16)
+
+**Tried.** In islands with both contact rows and joint blocks, the contact sweep (normals, then with friction) and
+the blocks' solve taken in turn `n` times a substep, in the manner of a staggered projection (Kaufman, Sueda, James and
+Pai, ACM TOG 27(5), 2008), against the four chain seeds still failing (100180, 100104, 100100, 100156).
+
+**Measured** (fastest point when the run faults; "held" is every invariant held):
+
+| Turns | 100180 | 100104 | 100100 | 100156 |
+| --- | --- | --- | --- | --- |
+| 1 (as built) | 745 m/s, step 59 | tree fault, step 140 | 615 m/s, step 37 | 7,810 m/s, step 82 |
+| 2 | held | 325 m/s, step 140 | 635 m/s, step 31 | 251 m/s, step 83 |
+| 4 | 621 m/s, step 59 | 3,726 m/s, step 140 | 9,031 m/s, step 60 | 217 m/s, step 84 |
+| 8 | 289 m/s, step 58 | 647,196 m/s, step 140 | 444 m/s, step 15 | 965 m/s, step 83 |
+
+**Reverted.** The alternation does not converge on these chains (no seed improves steadily with more turns), so it
+is not the lever; the seeds' cause stays the stops' and the self-contacts' rows on one freedom (#43's notes).
