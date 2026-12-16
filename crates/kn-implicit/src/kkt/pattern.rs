@@ -55,6 +55,11 @@ pub(crate) struct Pattern {
     pub late: Vec<Late>,
     /// Products the shares make for the top, in all.
     pub cross: usize,
+    /// By position: where the blocks in its row start in `row`.
+    pub row_start: Vec<usize>,
+    /// The column blocks by the position of their row, each as (position of its column, its slot), the columns in
+    /// elimination order: the order in which a forward solve subtracts them from that row's unknowns.
+    pub row: Vec<(usize, usize)>,
     /// Off-diagonal slots by (later position, earlier position), before any split renumbers them.
     slot_of: BTreeMap<(usize, usize), usize>,
 }
@@ -196,6 +201,39 @@ impl Pattern {
             }
         }
         self.index_fresh();
+        self.index_rows();
+    }
+
+    /// The column blocks by their row's position ([`Pattern::row`]).
+    fn index_rows(&mut self) {
+        let n = self.order.len();
+        let row_of = |j: usize| self.diag.get(j).and_then(|&d| self.owner.get(d)).copied().unwrap_or(0);
+        let mut count = vec![0_usize; n + 1];
+        for &(j, _) in &self.col {
+            if let Some(c) = count.get_mut(row_of(j) + 1) {
+                *c += 1;
+            }
+        }
+        for i in 1..count.len() {
+            let before = count.get(i - 1).copied().unwrap_or(0);
+            if let Some(c) = count.get_mut(i) {
+                *c += before;
+            }
+        }
+        self.row_start.clone_from(&count);
+        let mut row = vec![(0, 0); self.col.len()];
+        for k in 0..n {
+            let (c0, c1) =
+                (self.col_start.get(k).copied().unwrap_or(0), self.col_start.get(k + 1).copied().unwrap_or(0));
+            for &(j, slot) in self.col.get(c0..c1).unwrap_or_default() {
+                let Some(next) = count.get_mut(row_of(j)) else { continue };
+                if let Some(e) = row.get_mut(*next) {
+                    *e = (k, slot);
+                }
+                *next += 1;
+            }
+        }
+        self.row = row;
     }
 
     /// Each slot by the position whose step first uses it ([`Pattern::fresh`]).

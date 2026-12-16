@@ -209,7 +209,7 @@ impl Solver {
                 }
             });
             let t2 = Instant::now();
-            kn_math::profile::phase("kkt.solve", || self.factor.solve(&self.pattern, x));
+            kn_math::profile::phase("kkt.solve", || self.factor.solve_kept(&self.pattern, x));
             self.stats.assemble += (t1 - t0).as_secs_f64();
             self.stats.factor += (t2 - t1).as_secs_f64();
             self.stats.factorisations += 1;

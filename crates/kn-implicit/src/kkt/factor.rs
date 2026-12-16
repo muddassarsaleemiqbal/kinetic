@@ -39,6 +39,13 @@ pub(crate) struct Factor {
     pub sign: Vec<f64>,
     /// Pivots raised to the floor in the last factorisation.
     pub raised: usize,
+    /// The last kept solve's right side and its forward half (`y`), by unknown ([`Factor::solve_kept`]).
+    kept_rhs: Vec<f64>,
+    kept_fwd: Vec<f64>,
+    /// By position: whether its kept forward value is out of date, its column redone since the last kept solve.
+    stale: Vec<bool>,
+    /// Whether `kept_rhs` and `kept_fwd` belong to the factor as it stands, but for the columns `stale` holds.
+    kept: bool,
 }
 
 /// The smallest pivot a diagonal block's Cholesky keeps.
@@ -66,6 +73,10 @@ impl Factor {
             lifted: vec![false; p.slots],
             sign,
             raised: 0,
+            kept_rhs: Vec::new(),
+            kept_fwd: Vec::new(),
+            stale: vec![false; p.order.len()],
+            kept: false,
         }
     }
 
@@ -79,6 +90,7 @@ impl Factor {
             self.split(p);
         }
         self.saved = save;
+        self.kept = false;
         self.touched.clear();
         self.raised = self.lifted.iter().filter(|&&r| r).count();
     }
@@ -166,6 +178,38 @@ impl Factor {
     /// (George and Liu, 1981, §5.2; the signs as for a quasi-definite matrix, Vanderbei, "Symmetric quasidefinite
     /// matrices", SIAM J. Optim. 5(1), 1995).
     pub(crate) fn solve(&self, p: &Pattern, x: &mut [f64]) {
+        self.forward_all(p, x);
+        self.backward_all(p, x);
+    }
+
+    /// [`Factor::solve`], keeping its right side and forward half for the next pass. After a partial
+    /// re-factorisation, a column whose path to the root nothing changed, neither its blocks (`stale`, from
+    /// [`Factor::refactor`]) nor the right side below it, has the same forward value as before: its subtree alone
+    /// decides it (Liu 1990). Only the other columns are made again, each from its right side less its row's blocks
+    /// times their columns' values in elimination order, the same subtractions in the same order as the whole
+    /// forward solve makes them, so the result is the whole solve's bit for bit. The back half is always whole.
+    pub(crate) fn solve_kept(&mut self, p: &Pattern, x: &mut [f64]) {
+        let reuse = self.kept
+            && self.kept_rhs.len() == x.len()
+            && self.kept_fwd.len() == x.len()
+            && self.stale.len() == p.order.len();
+        if reuse {
+            self.forward_again(p, x);
+        } else {
+            self.kept_rhs.clear();
+            self.kept_rhs.extend_from_slice(x);
+            self.forward_all(p, x);
+            self.kept_fwd.clear();
+            self.kept_fwd.extend_from_slice(x);
+            self.kept = true;
+        }
+        self.stale.fill(false);
+        self.backward_all(p, x);
+    }
+
+    /// The forward half over every column: `y_k = L_kk⁻¹ (b_k − Σ M_kc y_c)`, each column's values pushed down
+    /// into the later rows as it is done.
+    fn forward_all(&self, p: &Pattern, x: &mut [f64]) {
         let mut tmp = [0.0; 6];
         for (k, &g) in p.order.iter().enumerate() {
             let (o, d, s) = (p.offset[g], p.dims[g], self.sign[g]);
@@ -178,6 +222,45 @@ impl Factor {
                 dense::sub_ax(&mut x[oj..oj + dj], &self.vals[slot], dj, d, &tmp[..d]);
             }
         }
+    }
+
+    /// The forward half from the kept one: the redone columns, and every column on the path from a row whose right
+    /// side changed, made again row by row; the rest copied.
+    fn forward_again(&mut self, p: &Pattern, x: &mut [f64]) {
+        for (k, &g) in p.order.iter().enumerate() {
+            let (o, d) = (p.offset[g], p.dims[g]);
+            if self.kept_rhs[o..o + d].iter().zip(&x[o..o + d]).any(|(a, b)| a.to_bits() != b.to_bits()) {
+                let mut at = k;
+                while at != usize::MAX && !self.stale[at] {
+                    self.stale[at] = true;
+                    at = p.parent[at];
+                }
+            }
+        }
+        self.kept_rhs.copy_from_slice(x);
+        let mut tmp = [0.0; 6];
+        for (k, &g) in p.order.iter().enumerate() {
+            let (o, d) = (p.offset[g], p.dims[g]);
+            if !self.stale[k] {
+                x[o..o + d].copy_from_slice(&self.kept_fwd[o..o + d]);
+                continue;
+            }
+            for &(c, slot) in &p.row[p.row_start[k]..p.row_start[k + 1]] {
+                let gc = p.order[c];
+                let (oc, dc, sc) = (p.offset[gc], p.dims[gc], self.sign[gc]);
+                for (t, &v) in tmp[..dc].iter_mut().zip(&self.kept_fwd[oc..oc + dc]) {
+                    *t = sc * v;
+                }
+                dense::sub_ax(&mut x[o..o + d], &self.vals[slot], d, dc, &tmp[..dc]);
+            }
+            dense::forward(&self.vals[p.diag[g]], d, &mut x[o..o + d]);
+            self.kept_fwd[o..o + d].copy_from_slice(&x[o..o + d]);
+        }
+    }
+
+    /// The back half over every column: `x_k = L_kk⁻ᵀ s_k (y_k − Σ Y_jkᵀ x_j)`.
+    fn backward_all(&self, p: &Pattern, x: &mut [f64]) {
+        let mut tmp = [0.0; 6];
         for (k, &g) in p.order.iter().enumerate().rev() {
             let (o, d, s) = (p.offset[g], p.dims[g], self.sign[g]);
             tmp[..d].copy_from_slice(&x[o..o + d]);
@@ -229,6 +312,9 @@ impl Factor {
             if self.mark[k] {
                 redo(p, &self.a, &self.sign, &mut whole, k);
                 redone += 1;
+                if let Some(s) = self.stale.get_mut(k) {
+                    *s = true;
+                }
             }
         }
         self.touched.clear();

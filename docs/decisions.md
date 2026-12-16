@@ -6242,7 +6242,7 @@ kn-physics 162, kn-stress 37, kn-articulation 13, kn-constraint 26).
 About 2 % of the fleet's work and 1 % of the pickups'. Pending the owner's M4. The supernodal storage of §73 is still
 the larger step.
 
-## §75. Joint springs keep their energy (#71); a const-generic Cholesky tried and not kept
+## 75. Joint springs keep their energy (#71); a const-generic Cholesky tried and not kept (2026-12-16)
 
 **Finding (#71).** An undamped joint spring lost energy every step. A new test, `an_undamped_joint_spring_keeps_its_energy`
 (kn-physics `tests/spring.rs`), spins a steel disc on a sprung hinge (k = 50 N m/rad, no damping, no gravity, no contact)
@@ -6287,7 +6287,7 @@ which the joint rows' fill is about 60 µs), factors in 0.193 ms and solves in 0
 average) assemble in 0.014, factor in 0.007 and solve in 0.042 ms. The first pass's assembly and factor are the next
 targets; §73's compact storage addresses both.
 
-## §76. #90 measured to its cause; the remaining issues weighed against the crane rebuild
+## 76. #90 measured to its cause; the remaining issues weighed against the crane rebuild (2026-12-16)
 
 **#90 (a sliding pair's sideways force depends on its speed).** Measured on the test's glider (two welded 1 kg cubes,
 friction 0.2, 240 steps at 3 and at 12 m/s), printing each step's velocities and the top cube's pose:
@@ -6313,3 +6313,28 @@ failing test yet), #67 (a material-derived contact stiffness), #66 (zoned Newton
 (fuzzer families), #73 and #78 (ports), #88 and #40/#35 (speed). Each is a design step of its own, not a defect a night's
 test-first fix closes. The three red scenes (fleet, pickups, F) all wait on the crane step's cost (§67, §73), so that
 rebuild comes next, ahead of them; the issues stay open with what was measured.
+
+## 77. A later pass's solve redoes only the forward values that changed (2026-12-16)
+
+**Change.** After a pass the check changed, the crane's KKT is re-factorised only on the changed blocks' paths to the
+root (§67, Davis and Hager 2001), but its solve was whole. A column's forward value `y_k` depends only on its subtree
+(Liu, "The role of elimination trees in sparse factorization", SIAM J. Matrix Anal. Appl. 11(1), 1990), so a column
+whose path nothing changed, neither a redone column nor a right side that differs (to the bit) below it, keeps its
+value. `Factor::solve_kept` keeps the right side and the forward half of the last solve; on a later pass it copies the
+unchanged columns' values and makes each other column again from its right side less its row's blocks times their
+columns' values, taken in elimination order (`Pattern::row`), which are the same subtractions in the same order as the
+whole forward solve, so the answer is the whole solve's bit for bit. The back half stays whole.
+`Factor::refactor` records the columns it redid in `stale` until the next kept solve, so two re-factorisations between
+solves cannot lose one.
+
+**Checked.** `kkt_solve_matches` now compares the kept solve with a whole factorisation's solve to the bit after each
+partial re-factorisation, and after a pass that changes only a right side (a deliberately broken version fails it).
+Every hash is unchanged (B-fleet f6d5b83adf4cfc18, B-pickups 83542767bb5271a6, F 0a4007d144bde382, A 1328f3dd3abe2375,
+each the same on 1 and 4 threads, no faults). Every test passes.
+
+**Effect (one thread, 600 frames, three alternated pairs, new against old):**
+- B-fleet: frame 0.985, 0.981, 0.964 (mean 0.977); physics 0.985, 0.981, 0.962.
+- B-pickups: frame 1.04 and 0.98 in the two pairs that ran cleanly, within the machine's noise (the networks, which
+  this does not touch, moved as much).
+
+About 2 % of the fleet's work. Pending the owner's M4.

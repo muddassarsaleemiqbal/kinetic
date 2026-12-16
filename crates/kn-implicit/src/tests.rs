@@ -279,15 +279,18 @@ fn kkt_solve_matches() {
     let rhs: Vec<f64> = (0..n).map(|_| rnd()).collect();
     let mut x = rhs.clone();
     f.factor(&p, true);
-    f.solve(&p, &mut x);
+    f.solve_kept(&p, &mut x);
     let res: f64 = (0..n).map(|i| ((0..n).map(|j| dense[i][j] * x[j]).sum::<f64>() - rhs[i]).abs()).fold(0.0, f64::max);
     let size: f64 = x.iter().map(|v| v.abs()).fold(0.0, f64::max);
     eprintln!("kkt residual {res:.3e} (x up to {size:.3e}) order {:?}", p.order);
     assert!(res < 1e-6 * size.max(1.0));
     // Passes that change a body's block and a row group's: redoing only their columns' paths to the root gives a
-    // full factorisation's answer bit for bit, pass after pass, and redoes fewer than every column.
+    // full factorisation's answer bit for bit, pass after pass, and redoes fewer than every column; and the kept
+    // solve, which makes again only the forward values on the changed paths and below a changed right side (§77),
+    // gives the whole solve's bit for bit.
     let mut changes = [(2, 7, 0.25), (nb + 3, 0, -1e-6), (0, 0, 5.0)].into_iter();
-    for _ in 0..2 {
+    let mut moved = rhs.clone();
+    for pass in 0..2 {
         for (g, at, by) in changes.by_ref().take(2) {
             f.touch(p.diag[g]);
             f.a[p.diag[g]][at] += by;
@@ -302,6 +305,17 @@ fn kkt_solve_matches() {
         eprintln!("partial redid {redone:?} of {} columns", p.order.len());
         assert!(redone.is_some_and(|r| r < p.order.len()));
         assert_eq!(part, full);
+        if pass == 1 {
+            // A pass that changes no block, only a right side: only that row's path is made again.
+            assert_eq!(f.refactor(&p), Some(0));
+            moved[p.offset[p.order[0]] + 2] += 0.5;
+        }
+        let mut kept = moved.clone();
+        f.solve_kept(&p, &mut kept);
+        let mut again = moved.clone();
+        whole.solve(&p, &mut again);
+        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&kept), bits(&again), "pass {pass}: the kept solve differs from the whole one");
     }
     // Split across three threads' shares, slots renumbered: the same factorisation bit for bit.
     let mut q = p.clone();
