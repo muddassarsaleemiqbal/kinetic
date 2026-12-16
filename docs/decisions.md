@@ -7389,3 +7389,62 @@ cost about 0.7 ms a step more (1.1 to 1.8 ms), and a broken chassis's frame take
 modes), on the step after a break that already waits for it (§99). Both are for the speed pass.
 
 **Still open.** Part 3 of #59, spawning at rest, so loading a scene is not a drop that sets every mode ringing.
+
+## 110. A pump's shaft torque follows the power's direction: `D Δp / η` pumping, `η D Δp` back-driven, switched smoothly (#103) (2026-12-16)
+
+**The fault.** `kn-net-fluid`'s pump took `T = D Δp / η` from its shaft whichever way power flowed. While the shaft
+drives the oil that is right; when the oil back-drives the pump as a motor (a load or a relief driving it, an
+accumulator's oil spinning it), a motor's shaft torque is `η D Δp` (Merritt, *Hydraulic Control Systems*, 1967, §3.10).
+Dividing by `η` gave the shaft `1/η²` of what it should get, `1/η` of what the oil gave: an energy source of a ninth at
+`η` = 0.9 (seen on the way in §103).
+
+**The torque.** `T = D Δp · r(s)`, `s = Δp ω` (the sign of the ideal hydraulic power), with
+`r(s) = 1 + k tanh(s / (k w))`, `k = 1/η − 1` for `s ≥ 0` (pumping) and `1 − η` for `s < 0` (motoring), and `w` the
+switch's width, `0.01 × rated pressure × rated speed` (`pump.rs`, `SWITCH`; at rated pressure the switch spans about
+`±(1 − η)` hundredths of rated speed). Far from the switch `r` is exactly `1/η` or `η`; it is written as
+`D Δp / η − D Δp · short` so a pump that only pumps gives the old torque to the bit. Why this form:
+- *Smooth.* Both sides are 1 with slope `1/w` and no curvature at `s = 0` (`tanh''(0) = 0`), so the torque is C² in
+  rate and pressure: the drive line's slope is defined everywhere, and the port's nudge (`kn-net-core`,
+  `network/ports.rs`) sees no kink. A hard switch on the sign of `Δp ω` would have put a jump of `D Δp (1/η − η)` at
+  `ω = 0` under pressure, the kind of kink §4's line and the secant line struggle with.
+- *Never a source.* `r ≥ 1` pumping and `r ≤ 1` motoring, so the loss `(r − 1) D Δp ω ≥ 0` everywhere, the switch
+  included (a blend through `r(0) = (1/η + η)/2`, or a `tanh(ω)` friction on a smoothed `|Δp|`, would give a small
+  source near zero).
+- *Monotone.* `r` rises with `s`, so the torque never rises with the rate: the explicit term adds `D Δp² r'(s) ≥ 0` to
+  the line's damping (at most `D Δp² / w` at `s = 0`, a stall under pressure acting as a stiff, implicitly applied
+  brake). `s r(s)` rises with `s` while `1 − 1.2 k > 0` (the least of `tanh y + y sech² y` is −1.1997), so the torque
+  rises with the pressure and the oil's side of the line keeps its sign for `η > 0.17`; `Pump::new` takes the
+  efficiency between 0.2 and 1.
+- *The loss as a model.* It is a pressure-proportional loss torque opposing the rotation, Wilson's friction term
+  (Wilson, "Performance criteria for positive-displacement pumps and fluid motors", *Trans. ASME* 71, 1949), with `η`
+  on both sides as Merritt gives it rather than Wilson's `1 + C_f` and `1 − C_f`; near standstill it fades to no loss
+  over the switch's width, where real breakaway friction is larger, which this model does not try to give. The width is
+  in `Δp ω`, so a pump idling at a fraction of a bar runs inside it: fuzz seed 400159's, at 0.4 bar and 135 rad/s, takes
+  `r` = 1.094 for 1.111, a loss torque 15 % short of `(1/η − 1) D Δp` (0.02 N·m).
+
+**The port matrix (§103).** The pump's cross term was `C_pc = C_cp / η`; back-driven it is `C_cp · η`, and in the
+switch `C_cp · d(s r)/ds`. The coupling §103 proposes must take the pump's ratio from this function, not a fixed `1/η`.
+
+**Tests.** `kn-net-fluid`, `tests/pump.rs`: `a_pump_back_driven_by_its_inlets_pressure_gives_its_shaft_no_more_than_the_oil_gives`
+(150 bar, 100 rad/s: the shaft got 2,652.6 W of the oil's 2,462.3 W before, now 2,148.6 W, `η D Δp` = 21.4859 N·m to
+1e-9) and `the_switch_from_motor_to_pump_is_monotone_and_gives_no_energy` (±150 bar across −2 to 2 rad/s and ±157 rad/s:
+no source, the torque never rising with the rate nor stepping past `D Δp² / w`; across ±200 bar at ±1 and ±0.05 rad/s
+falling with the pressure). `kn-stress`, `couple/tests/pump.rs`:
+`a_flywheel_spun_up_by_a_back_driven_pump_gains_no_more_than_the_oil_gives` (a 1 kg·m² flywheel spun by a 10 cc/rev
+pump from a 100 bar supply for 2 s: 633.0 J from 569.7 J of the oil's work before, 416.1 J from 462.3 J now, `η` =
+0.900).
+
+**What it changes.** The stress scenes with a pump change their hashes (A-machine, A-monster, B-fleet, E-hydraulics,
+F-everything, I-vehicle, 1,200 steps); the rest do not (B-pickups, C, D, G, H); each is the same on the pool and on one
+thread. No slowdown measured (one `tanh` a pump evaluation). Fuzz (5 minutes from seed 400000, 458 seeds): the
+chain case's 25 failures have no network, so this change cannot touch them; one coupled seed, 400159, now fails at step 139 (a
+load at 40,772 m/s) and held on main. Traced on both: at step 126 the same #46 event (§103) on both, within 0.1 %
+(the commit finds 72 bar and the rotor turns from +123 to −120 rad/s in two steps); after it main's unpowered
+rotor spun up from −110 to −373 rad/s within the fuzzer's bounds, this branch's rang and shot its load. It is #46's,
+not this change's. The #46 seeds (100079, 100103, 101235, 112939, 200403, 201455) hold, and 401583 holds as a fuzz seed
+on main and here; its reduced test (`an_unpowered_light_rotor_pumping_a_light_load_gains_no_energy`) still fails
+(79.6 J at step 128 from 28.4 J).
+
+**Still open.** `HydraulicMotor` has the mirror fault: overrunning, it pumps against its outlet and takes `η D Δp` from
+its shaft where a pump takes `D Δp / η`, an energy source of the same size wherever a motor brakes a load; the same
+switch fits it.

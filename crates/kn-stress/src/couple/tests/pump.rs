@@ -76,7 +76,7 @@ fn pumped() -> Pumped {
 /// (3.5 kg) on a slider from the bottom of its travel. The supply opens at 0.5 s. From then on nothing drives the rig,
 /// so its mechanical energy (the rotor's spin, the load's motion and its height above where it stood then) can only
 /// fall, but for what the oil held then (a few bar in 0.6 L: under 0.1 J). Tolerance: a tenth of the energy at the
-/// opening (it was there for the pump's efficiency, counted against the rotation both ways before §108).
+/// opening (it was there for the pump's efficiency, counted against the rotation both ways before §110).
 ///
 /// Reflected through the pump and the bore the rotor weighs about 11 t at the load, and the oil between them is a
 /// spring of `D² β / V` ≈ 13 N·m/rad at the shaft: `h² k / J` ≈ 5 at 1/240 s. Each port's drive line is the

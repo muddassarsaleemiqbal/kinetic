@@ -2,7 +2,7 @@
 //! `T = D Δp / η_hm` while the shaft drives the oil; back-driven by its oil as a motor, it gives its shaft
 //! `T = η_hm D Δp` (Merritt, *Hydraulic Control Systems*, 1967, section 3.10; with `D` per radian,
 //! `T = D_rev Δp / (2π η_hm)`). The torque is its mechanical port's effort, against the rotation while it pumps.
-//! Between the two the switch is smooth (`docs/decisions.md`, §108): see [`Pump::short`].
+//! Between the two the switch is smooth (`docs/decisions.md`, §110): see [`Pump::short`].
 
 use kn_units::{CubicMetersPerRadian, CubicMetersPerSecond, NewtonMeters, Pascals};
 
