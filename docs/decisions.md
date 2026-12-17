@@ -11246,3 +11246,43 @@ not carry; (2) the 50 mm single at 3,300–5,500 rpm does not reach Wolfer's ign
 can advance (the delay of about 1.3 ms is 25–40° at these speeds, while the charge cools in the expansion), as a
 50 mm direct-injection diesel would not in practice either (the smallest are about 65 mm, or indirect injection). A
 fair ENG-01 needs a stated air path, friction class and combustion system per size; I have left the case open.
+
+## 223. MECH-06: a 3.6 L, 19 bar set; the first step and the rejection pass G2, the 40 → 100 % second step does not (plan 1.18, part 8c) (2026-12-17)
+
+**The set.** A 100 kVA (80 kW at 0.8 pf), 1,500 rpm genset on a 3.6 L turbocharged, charge-cooled four (98 × 120 mm,
+`r_c` 17): 548 N·m of shaft load at rated through a 93 % alternator is 19 bar BMEP, inside the case's 18–20 bar. Engine,
+flywheel and rotor are 2.43 kg·m², `H` = 0.30 s, the middle of the case's 0.25–0.35 s. Steady at 100 % the engine runs
+at λ 1.8 on 3.0 bar of boost (the boost limit), the governor isochronous. The load is the alternator's shaft torque with
+the AVR holding voltage (constant power) above 48 Hz and rolling it off as `(f/48)²` below; the AVR and voltage dip
+themselves are `kn-net-ac`'s and plan 1.19's. The engine's specification (bore, turbo sizes, η_v, the aimed start of
+combustion of 4° ATDC) is an estimate of a set in this class, not a maker's data sheet.
+
+**The governor** is the PI placed in part 6 (`Governor::placed`) at a = 10 rad/s, isochronous, with the smoke limiter at
+λ 1.4. a = 6 gave a 100 → 0 % rejection rise of 12.7 %, outside G2; the proportional gain sets that rise (the rack
+reaches zero when `kp·e` cancels the integral), so the governor is tuned on the rejection, as a set's governor is. At
+a = 10 the 240 Hz and 24 kHz runs agree within 0.1 points and 0.01 s.
+
+**The results** (G2: dip ≤ 10 %, rise ≤ 12 %, into ±2 % within 5 s; settled inside ±1.5 % 10 s on):
+
+| Step | Dip or rise | Into ±2 % | G2 |
+|---|---|---|---|
+| 0 → 40 % | −4.5 % | 0.69 s | inside (asserted) |
+| 40 → 60 % | −2.8 % | 0.53 s | inside |
+| 40 → 70 % | −6.9 % | 1.13 s | inside |
+| 0 → 60 % | −12.8 % | 1.87 s | outside |
+| 40 → 100 % | −60.6 % | does not recover | outside |
+| 100 → 0 % | +10.5 % | 0.87 s | inside (asserted) |
+| 0 → 100 % | −60.7 % | does not recover | outside (asserted to fail) |
+
+λ never falls below the limiter's 1.4 (asserted).
+
+**The 40 → 100 % second step is not met.** At 40 % the set sits at λ 2.2 on 1.43 bar of boost. The limiter lets the
+rack reach only about 70 % of rated fuel on that air, so the shaft falls at once (−19 % in 0.4 s); the falling speed
+then takes the turbo's air flow with it faster than the exhaust can spool it, and the set settles at 42 % speed where
+the smoke-limited torque meets the AVR's rolled-off load. A real set would trip on underfrequency there. The case
+expected this step inside G2; ISO 8528-5's Fig. 6 guide (which I could not read; the case gives it as "confirmed
+approximately") puts the first step at 35–45 % at 19 bar, and this model agrees with that part: 0 → 40 % passes and
+0 → 60 % fails. The guide's second step at 19 bar is, as far as I recall it, well under 60 points, and here the largest
+second step from 40 % that passes is between 30 and 60 points; I did not search for it more finely. Passing 40 → 100 %
+would need the limiter set nearer λ 1.1–1.2 during the step (black smoke), or a faster turbo, and I have not tuned
+either to the case. The test characterises 0 → 60 %, 40 → 60 %, 40 → 70 % and 40 → 100 % and asserts none of them.

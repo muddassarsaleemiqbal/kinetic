@@ -11,6 +11,8 @@
 mod cases;
 mod cylinder;
 mod fuel;
+#[cfg(test)]
+mod genset;
 mod io;
 #[cfg(test)]
 pub(crate) mod rig;
