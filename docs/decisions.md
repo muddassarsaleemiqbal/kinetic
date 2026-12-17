@@ -11064,3 +11064,30 @@ they run in boundary friction at 4× and cool only by conduction, and seize at 2
 over 50 K. Every number here is an estimate with no public source in hand: share 0.3, boundary 4×, capacity 0.4 kJ/K
 and dry conductance 30 W/K per litre, fed 2 kW/K per litre, 250 °C. They are set so a 4.5 L diesel at rated load
 seizes in 30 s with its oil line cut, the middle of ENG-05's 15–45 s.
+
+## 217. The air path: a compiled fixed topology, a similarity map, and surge in Greitzer's large-`B` limit (plan 1.18, part 4) (2026-12-17)
+
+The placed filter, turbocharger, charge cooler, throttle, manifolds and EGR valve compile into one fixed-topology
+mean-value path inside `kn-engine` (`machines-engines.md` §1), stepped once a 240 Hz step with each pressure linearly
+implicit. Without a throttle the boost plenum and the manifold are one volume.
+
+**Surge.** The design asks for the compressor plenum as a state so surge is resolvable at 240 Hz. A duct-inertia state
+as well (Greitzer's full model) is not: on a car-sized plenum the duct's Helmholtz mode is 50–100 Hz and its growth
+left of the surge line several thousand per second, and the first build of it, linearly implicit with substeps,
+diverged in deep surge. So the compressor runs in Greitzer's large-`B` limit: its flow sits on the forward branch
+right of the speed line's peak or on the reversed-flow branch, and jumps between them at the peak's and the
+shut-off's pressures; the plenum's emptying and filling between jumps is the surge cycle. A shut throttle on a petrol
+turbo at 150,000 rpm surges at 14 Hz, flow reversing, inside the design's 5–15 Hz. The unstable left branch is crossed
+in a jump, so mild surge (a small-`B` compressor dwelling left of the peak) is not modelled.
+
+**The map** is one non-dimensional speed line (`Ψ(Φ)`: a parabola from the surge line's peak to choke, Moore and
+Greitzer's cubic from zero flow to the peak, a quadratic resistance for reversed flow) scaled by the exducer diameter,
+with a parabolic efficiency island. Its shape numbers (`Ψ_p` 1.30, `Ψ₀` 0.90, `Φ_s` 0.09, `Φ_ch` 0.30, `Φ_opt` 0.17,
+`η_max` 0.76) are estimates of a typical automotive stage, not a published map; no Mach-number effect on the line yet.
+The turbine is a nozzle with a blade-speed-ratio efficiency parabola (Watson & Janota's typical `BSR_opt` 0.7 and
+`η_max` 0.72, from memory). The rotor's inertia, `4.5 × 10⁻⁵ (D/60 mm)⁵` kg·m², and its bearing loss, 0.5 kW at
+100,000 rpm for a 60 mm wheel scaling as `D³`, are estimates.
+
+**Left out for now:** the intake runners' Helmholtz tuning and variable cam timing in `η_v`; the manifold's own
+thermal lag (its temperature is the quasi-steady mix of charge and EGR); the charge cooler's pressure loss on a
+throttled engine.
