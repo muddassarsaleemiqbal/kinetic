@@ -16,6 +16,7 @@ pub mod patch;
 #[cfg(test)]
 mod reference;
 pub mod relax;
+pub mod size;
 pub mod soft;
 pub mod thermal;
 pub mod wet;

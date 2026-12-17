@@ -10016,3 +10016,32 @@ falling to 0.70 (sand) and 0.41 (loam) and its compaction drag to 0.48 and 0.22.
 formulas, so the 3 % gate holds exactly: what the test checks is the mode the tyre picks, the deflection that carries
 the load, and continuity across the switch. Four passes on loam pay 587 N, then 151 N each (Holm's re-yield); Holm's
 rig data are not in hand (#109), so the 15 % half is data-blocked.
+
+## 176. Sizes: the load index from 80 mantissas, the rest from class constants set to the design's own table (plan 1.11, part 10) (2026-12-17)
+
+**Standard-exact** (`size`): the dimensions the designation states (section width, series, rim, an aircraft's overall
+diameter); the rated load from the load index, LI 0–279; the speed from the speed symbol. ISO 4000-1's load-index
+table repeats tenfold every 80 indices (LI 11 is 61.5 kg, LI 91 615, LI 171 6,150), so it is held as the 80 whole
+kilogram figures of LI 80–159 and scaled; LI 91, 104, 123, 157, 160 and 174 give the design table's 6.03, 8.83, 15.2,
+40.5, 44.1 and 65.7 kN. The table was written from memory of the standard and checked for monotonicity and the
+series' ratio (`10^(1/80)`); it wants one look against the ISO text.
+
+**From the design's laws, with per-class constants** (estimates, none from a standard): `F_z0 = 0.65 F_max`;
+Rhyne's `K_z` (radial 2.346 with `f_c` 0.12, bias 2.10 with 0.22); `C_α/F_z0` and `C_κ/F_z0` as the design's
+aspect, construction and void factors times a class constant (`C_α`: 15.0 passenger and light truck, 10.8 truck,
+10.0 earthmover, 8.7 agricultural, 17.5 aircraft; `C_κ`: 21.7, 15.4, 13.9, 13.65, 17.1), set so each row of the
+design's table falls inside its own ranges (the 305/30R21's `C_α` 113 kN/rad is 1.7 % under its 115); the class's
+`μ`, `f_rr0`, lug height, placard pressure and `λ_μ` (the design's range middles). A generated 205/55R16 corners
+within 2.4 % of Bakker 1987 from 2 to 6 kN. Aspect where unwritten: 0.82 (`185R14C`), 0.825 for an earthmover's
+.5-inch series and 0.95 for its .00 series, 0.96 for an aircraft's (Type III); a ply rating sets an aircraft's
+placard at 2.9/6 bar a ply; `IF` and `VF` take 20 % and 40 % less pressure for the same load.
+
+**Sizes rated by plies or stars**: TRA's tables are not in hand. Two entries are held: the 6.00-6 6PR's 1,750 lb (the
+design's TY figure) and the 23.5R25 **'s 10,900 kg (the design table's 107 kN, unchecked). Any other such size is
+estimated as the load at 0.21 of its section height's deflection at the placard (the ratio the LI-rated rows give,
+0.19–0.23) and marked `rated_exact: false`.
+
+**Where the design's table disagrees with its own laws**: its `K_z` column is not Rhyne's law at its own pressures for
+two rows: the 385/65R22.5 at 9 bar gives 1,541 kN/m (table 1,420, +8.5 %) and the bias 6.00-6 at 2.9 bar 203 kN/m
+(table 235, −13.5 %). The law is kept. The design's aircraft section width (0.160 m) is not the nominal 6.00 in
+(0.152 m), which is used.
