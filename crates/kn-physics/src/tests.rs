@@ -22,6 +22,7 @@ mod external;
 mod found;
 mod fourbar;
 mod friction;
+mod fuzzed;
 mod landing;
 mod limits;
 mod momentum;

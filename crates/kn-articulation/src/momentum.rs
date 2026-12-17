@@ -38,12 +38,23 @@
 //! momentum `L` reads in its own axes as `L + L × δ`: Euler's gyroscopic term `L × ω` (Goldstein, *Classical
 //! Mechanics*, 3rd ed., section 5.6) for the part of the turn the solve's change of velocity made, `δ = h Δω`, which is
 //! right, but only half of it. The step's term is `h (L × ω − L_free × ω_free) = h (L × Δω + ΔL × ω_free)`, and the
-//! free motion took neither part; the missing `h ΔL × ω_free` is added here. Without it a round body (`I₁ = I₂`)
-//! loaded only through its axis gained spin about it at `h I₁ Δω · (a × ω_free)` a substep, where it must keep its
-//! spin exactly (`I₃ ω̇₃ = 0`); a ball-eyed cylinder in a steering loop reached 2.1e-6 rad/s in 10 s, and scene A's
-//! slender cylinders 0.08 rad/s. The position projection's turn is no motion at all, only a correction, so the
-//! momentum turns with the link through it: its value in the link's own axes is kept, and a correction makes no
-//! gyroscopic exchange.
+//! free motion took neither part; the missing `h ΔL × ω_free`, `ΔL` turned back through the free motion's turn, is
+//! added here. Without it a round body (`I₁ = I₂`) loaded only through its axis gained spin about it at
+//! `h I₁ Δω · (a × ω_free)` a substep, where it must keep its spin exactly (`I₃ ω̇₃ = 0`); a ball-eyed cylinder in a
+//! steering loop reached 2.1e-6 rad/s in 10 s, and scene A's slender cylinders 0.08 rad/s. It is added as that turn
+//! itself, by Rodrigues' formula, not its first order, and so keeps `|ΔL|`: a shaft spinning on its own axis splits no
+//! step (`kn-physics`, `step.rs`, `turning`), so its free turn can be several radians a substep, and the first order's
+//! `|ΔL| ω h` multiplied each change of its other rates by `ω h`; a 0.33 kg rod rolling at 2,000 rad/s (8 rad a
+//! substep) under a 6 g block gained 100 J at a bounce and 1.6e5 J at the next (#43). The position projection's turn is
+//! no motion at all, only a correction, so the momentum turns with the link through it: its value in the link's own
+//! axes is kept, and a correction makes no gyroscopic exchange.
+//!
+//! **The springs' armature** (#43). The free motion moves a sprung joint with its armature `A = ¼ H² k` on its
+//! coordinates (`dynamics.rs`, `compliance`): its rate carries momentum `A q̇` the links' momenta do not hold. Held in
+//! the bare metric, the solve was free to change that rate at no cost, and a 0.25 g pin on a ball sprung at 4e8 N·m/rad
+//! under a tumbling plate had its rate set afresh each substep, its spin pumped from 7e3 to 1e7 rad/s in four substeps
+//! until the tree faulted. So the solve is of `(M + A) q̇ = Jᵀ p + A q̇₀` ([`Tree::move_to`]): the momenta held in the
+//! mass the free motion moved them with, the springs' share too; a joint with no spring is as before.
 
 use kn_body::{Pose, Sv};
 use kn_math::{DVec3, det};
@@ -65,21 +76,30 @@ impl Tree {
                 let inertia = l.central_inertia(l.rk.rot_free);
                 let at_free = inertia.aa;
                 let p = inertia.mul_motion(l.v);
-                // The half of the step's gyroscopic term that holding `L` through the solve's turn leaves out
-                // (module documentation).
-                let gyro = (at_free * (l.v.ang - l.rk.w_free)).cross(l.rk.w_free) * h;
+                // The half of the step's gyroscopic term that holding `L` through the solve's turn leaves out: the
+                // solve's change `ΔL` turned back through the free motion's turn (module documentation).
+                let dl = at_free * (l.v.ang - l.rk.w_free);
+                let gyro = turned(dl, l.rk.w_free * -h) - dl;
                 // Through the projection's turn, `L` turns with the link.
                 let turn = l.pose.rotation * l.rk.rot_moved.inverse();
                 Sv::new(turn * (p.ang + gyro), p.lin)
             })
             .collect();
-        // The articulated inertias of the new configuration, bare: with no step the joints' springs, dampers and
-        // drives add no implicit armature (`h c + h² k`), which would take their damping out of the motion again
-        // (its bias terms are not used). Its pass also reads the links' velocities there at the rates as they stand.
-        if !self.articulated_body_with(statics, g, (0.0, 0.0), 0.0) {
+        // Each sprung joint's armature and its rates before the move: the free motion's mass carries it (`¼ h² k`,
+        // `dynamics.rs`, `compliance`), so its share of the momenta is held too.
+        let held: Vec<(f64, DVec3)> = self
+            .links
+            .iter()
+            .map(|l| (l.joint.map_or(0.0, |(_, desc)| super::dynamics::spring_armature(&desc, h)), l.qd))
+            .collect();
+        // The articulated inertias of the new configuration with the springs' armature and nothing else: with no step
+        // the dampers and drives add no implicit armature (`h c`), which would take their damping out of the motion
+        // again (its bias terms are not used). Its pass also reads the links' velocities there at the rates as they
+        // stand.
+        if !self.articulated_body_with(statics, g, (0.0, h), 0.0) {
             return;
         }
-        self.move_to(&momenta);
+        self.move_to(&momenta, &held);
     }
 
     /// Moves its rates and free root's velocity, from where they stand, to the motion its joints allow closest, in its
@@ -93,7 +113,7 @@ impl Tree {
             return;
         }
         if self.articulated_body_with(statics, DVec3::ZERO, (0.0, 0.0), 0.0) {
-            self.move_to(p);
+            self.move_to(p, &[]);
         }
     }
 
@@ -109,7 +129,11 @@ impl Tree {
     /// 5 mm rod under a tonne), so three solves left 4 % to 81 % of each change of its carrier's spin in its own (the
     /// round 20 review, finding 4). Without it each solve's error is its rounding, `κ ε` for the ball's inertia's
     /// condition `κ`: a 5 mm rod under a tonne has `κ ≈ 2e9`, a solve leaving 1e-7 of what was left.
-    fn move_to(&mut self, p: &[Sv]) {
+    ///
+    /// `held` gives each joint's armature `A` and its rates `q̇₀` before the move, or is empty: the solve is then of
+    /// `(M + A) q̇ = Jᵀ p + A q̇₀`, the momenta held in the mass the free motion moved them with, each spring's share
+    /// of its joint's rate kept.
+    fn move_to(&mut self, p: &[Sv], held: &[(f64, DVec3)]) {
         let mut last = f64::INFINITY;
         // The rates before the last solve: the joints', the free root's, and the bushings' slides' in link order.
         let mut kept: (Vec<DVec3>, Sv, Vec<DVec3>) = (Vec::new(), Sv::ZERO, Vec::new());
@@ -117,7 +141,8 @@ impl Tree {
         // solve was applied unchecked).
         for solve in 0..=REFINE + 1 {
             let lack: Vec<Sv> = self.links.iter().zip(p).map(|(l, &m)| m - l.momentum()).collect();
-            let left = self.generalized(&lack);
+            let springs: Vec<DVec3> = self.links.iter().zip(held).map(|(l, &(a, qd))| (qd - l.qd) * a).collect();
+            let left = self.generalized(&lack, &springs);
             if solve > 0 && left > last {
                 // The last solve made it worse: its rounding passed what it corrected. Back to before it.
                 for (l, &qd) in self.links.iter_mut().zip(&kept.0) {
@@ -143,7 +168,18 @@ impl Tree {
             kept.1 = self.root_sv;
             kept.2.clear();
             kept.2.extend(self.links.iter().filter_map(|l| l.slide.as_ref().map(|s| s.rate)));
-            let lack: Vec<Source> = lack.into_iter().enumerate().map(|(i, m)| Source::Link(i, m)).collect();
+            let lack: Vec<Source> = lack
+                .into_iter()
+                .enumerate()
+                .map(|(i, m)| Source::Link(i, m))
+                .chain(
+                    springs
+                        .into_iter()
+                        .enumerate()
+                        .filter(|(_, u)| *u != DVec3::ZERO)
+                        .map(|(i, u)| Source::Joint(i, u)),
+                )
+                .collect();
             let d_root = self.propagate(&lack);
             if self.is_free() {
                 self.root_sv += d_root;
@@ -165,7 +201,10 @@ impl Tree {
     /// The largest component of `Jᵀ f`, the generalized impulse the links' impulses `f` (each about its link's centre
     /// of mass) put on the joints and the free root: what a solve of the momenta has left to move. A link's momentum
     /// the joints do not allow (across a hinge's axis) is no part of it.
-    fn generalized(&self, f: &[Sv]) -> f64 {
+    ///
+    /// `joint` adds generalized impulses on the joints' own coordinates (the springs' share, [`Tree::move_to`]), by
+    /// link, or is empty.
+    fn generalized(&self, f: &[Sv], joint: &[DVec3]) -> f64 {
         let mut sum: Vec<Sv> = f.to_vec();
         let mut most: f64 = 0.0;
         for i in (0..self.links.len()).rev() {
@@ -174,7 +213,7 @@ impl Tree {
             match l.parent {
                 Parent::Free => most = det::max(det::max(most, fi.ang.length()), fi.lin.length()),
                 Parent::World(_) | Parent::Link(_) => {
-                    let u = super::dynamics::ut(&dy.s, fi);
+                    let u = super::dynamics::ut(&dy.s, fi) + joint.get(i).copied().unwrap_or(DVec3::ZERO);
                     for k in [u.x, u.y, u.z].iter().take(dy.n) {
                         most = det::max(most, k.abs());
                     }
@@ -207,4 +246,16 @@ impl Link {
         let v = self.v.point_velocity(self.pose.position - self.dyn_.at);
         self.central_inertia(self.pose.rotation).mul_motion(Sv::new(self.v.ang, v))
     }
+}
+
+/// `x` turned by the rotation vector `theta`, by Rodrigues' formula (Goldstein, *Classical Mechanics*, 3rd ed., section
+/// 4.7); `x + theta × x` to first order.
+fn turned(x: DVec3, theta: DVec3) -> DVec3 {
+    let t = theta.length();
+    if t < 1e-9 {
+        return x + theta.cross(x);
+    }
+    let k = theta / t;
+    let (sin, cos) = det::sin_cos(t);
+    x * cos + k.cross(x) * sin + k * (k.dot(x) * (1.0 - cos))
 }

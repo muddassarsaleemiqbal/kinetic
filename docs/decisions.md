@@ -9282,3 +9282,45 @@ as the one kept (with its catch-up switched off, the test fails).
 
 **Effect.** No scene streams yet (T5 will), so nothing they do changes; their hashes change because a terrain save now
 holds the weather tick count and the regions away (none).
+
+## 154. A link's momenta are held in the springs' mass too, and carried through a fast turn exactly (#43) (2026-12-17)
+
+**What failed.** Two of the fuzzer's chains, cut down from seed 100136 to the fewest links that still failed:
+
+- **A light pin on a stiff sprung ball.** An 86 g plate, on a ball sprung at 4.1e8 N·m/rad a 0.25 g pin, and on a
+  slider at its stop a 32 mg disc, flung at the ground at 90 m/s. After the landing the pin's spin went 7e3, 2e4, 7e5,
+  1e7 rad/s in four substeps and the tree faulted 30 steps in. Each substep's momentum hold (`kn-articulation`,
+  `momentum.rs`) solved `M q̇ = Jᵀ p` in the bare metric, but the free motion moves a sprung joint with its armature
+  `A = ¼ H² k` (#71): the rate's share of momentum `A q̇` was held by nothing, so the hold set the stiff joint's rate
+  afresh each substep at no cost in its metric.
+- **A rod rolling fast on its own axis.** A 6 g block and, on a free hinge along its own axis, a 0.33 kg rod 3.3 cm
+  across, flung at the ground. It rolls off at 2,000 rad/s; a shaft spinning on its own axis splits no step
+  (`kn-physics`, `step.rs`, `turning`), so it turns 8 rad a substep. The hold adds the solve's change `ΔL` turned back
+  through the free motion's turn (#86) as its first order, `h ΔL × ω_free`, of size `|ΔL| ω h`: each substep's change
+  of the rod's other rates was multiplied by 8. It gained 100 J at a bounce 49 steps in and 1.6e5 J at the next.
+
+**Decided.**
+
+- **The hold is of `(M + A) q̇ = Jᵀ p + A q̇₀`**, `q̇₀` the rates the solve left: the momenta held in the mass the free
+  motion moved them with. Its refinement adds `A (q̇₀ − q̇)` on each sprung joint's coordinates to what is left
+  (`Tree::move_to`); its articulated pass takes the springs' armature and nothing else (no damper's `h c`). A tree with
+  no spring is solved bit for bit as before; `take_momenta` (a join's) keeps the bare metric.
+- **The turn is Rodrigues' rotation of `ΔL` by `−ω_free h`**, not its first order: the same to first order, and
+  `|ΔL|` kept at any turn. Considered: splitting the step for a shaft spinning on its own axis again (it holds the
+  rod, at 64 substeps a step while it rolls, and scene A's pump rotors split every step three ways, which `turning`
+  was written to stop); dropping the term (it breaks #86's round body).
+- **The fuzzer's point speed bounds `|ω × c|` over its bounds' corners in the body's own axes**, not `|ω|` times the
+  half-diagonal: that read a rod rolling on its side at 30 m/s as a point at 560 m/s, where its rim moves at 60. And
+  a switch turned off for diagnosis (`KN_FZ_<NAME>`) still takes its random draws, so it changes only its own feature:
+  each skipped its draws and redrew the rest of the case, so a seed's switched run was another case.
+
+**Measured.** Both reduced chains gain under 1e-12 J of 360 J and 1,400 J (the tests ask under 1e-9 of it) and do not
+fault. The 200-seed sweep (seeds 100000 to 100796 by 4): 35 failed before, 20 after. Fifteen of the old ones pass;
+three that passed fail now (100052 by two tree faults at step 161, 100080 by 9 J gained at its graft at step 120,
+100292 at 258 m/s at step 53), their runs changed by the turn's second order; their causes were not traced. The
+other seventeen fail as before or a few steps away. Every scene's hash after 300 steps is bit for bit what it was (A
+to I, on the pool and one thread alike: none steps a general tree in that time), and all eleven save round-trips hold.
+
+**Tests.** `a_light_pin_on_a_stiff_sprung_ball_flung_at_the_ground_gains_no_energy` (it faults without the armature)
+and `a_rod_rolling_fast_on_its_own_axis_gains_no_energy_at_its_bounces` (1.6e5 J gained with the first order), in
+`kn-physics`'s `tests/fuzzed.rs`.
