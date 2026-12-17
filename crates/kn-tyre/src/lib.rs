@@ -12,3 +12,4 @@ pub mod brush;
 pub mod patch;
 #[cfg(test)]
 mod reference;
+pub mod relax;

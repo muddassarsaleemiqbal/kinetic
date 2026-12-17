@@ -9777,3 +9777,91 @@ peaks at 8.2°, 10.7° and 14.4° against 9.3°, 9.4° and 10.8°. The longitudi
 gated: the shortfall `tyres.md` §2.3 already records). The design's remedy for both the knee and the trail, the
 flatter `m = 2` pressure profile (`η_p`), is not built: its breakaway point has no closed form in the brush's
 present terms and it needs measured profiles to set.
+
+## 166. Savkoor's residual friction is taken at 0.70 of static until locked-wheel data is in hand (plan 1.11) (2026-12-17)
+
+`tyres.md` §2.3 asks that `μ_∞ / μ_0` be calibrated from published locked-wheel data, expected at 0.65–0.75 on dry
+asphalt (the first design's 0.78–0.84 traced to no Savkoor table). No such data set is in the repository or was
+reachable here, so `Savkoor::DRY` takes the middle of the expected range, 0.70, with the design's `v_m = 3 m/s` and
+`h_v = 0.75`, as `docs/decisions.md` §129 takes the middle of every ranged value. The sliding friction enters only
+the bound of the series rows (the ellipse), lagged one step; the tread's inverse uses `μ_0`, as Spike T did. It is
+re-set when a cited locked-to-peak ratio is found, and VH-03 ("ABS 12–18 % shorter than locked", plan 1.14) is the
+first place it shows.
+
+## 167. Issue #107 part 2: the tyre's crown spreads a wheel's load across its tread; 1.14 applies the patch's normal at its centroid (plan 1.11) (2026-12-17)
+
+**The question.** On `kn-physics`'s `World`, scene I's road-train wheels are rigid cylinders: the solve puts on average
+0.965 of each wheel's load on one edge of its tread, and the 15-part rims' welds read 0.70–0.80 (now 0.54) of
+ultimate against 0.069–0.175 on `kn-implicit`'s compliant contacts. Statics leaves the split across the tread open;
+only stiffness decides it. The owner deferred it to the tyre model (2026-12-16).
+
+**How the tyre settles it.** A tyre's contact is its patch, not the cylinder's two end circles. Across the tread the
+patch's pressure follows the crown's interference with the road (`patch::Crown::lateral_load`, §165): its centroid is
+the tread's middle upright and moves `r_b γ` toward the lean under camber, and each half carries half the load
+upright, 0.5 ± 0.01 at the 1 mrad camber where the core's round-contact fix ends (test
+`the_load_spreads_across_the_tread_and_follows_the_camber`). The statically open split is closed by the tyre's own
+crown stiffness, as `kn-implicit` closes it with its compliant contacts.
+
+**Not fixed in 1.11.** Closing #107 needs the wheel's contact to be the tyre's rows, which is the coupling (plan 1.14),
+not a change in the world's rigid contacts now. What 1.14 must wire in:
+1. A tyred wheel's collider never pairs with terrain or decks (`tyres-tracks-rail.md` §4.2 item 4): the patch query
+   replaces the cylinder contact there, so the rigid solve never sees the two edge circles.
+2. The normal row (compliant, `K_z(p)`, `tyres.md` §3.1) acts at the patch's load centroid: the contact centre from
+   `Crown::cambered` moved across the tread by `Crown::lateral_load().centre`, on the wheel body, so the moment it
+   puts on the rim about the wheel's heading is the load times that offset and nothing more.
+3. The rim's welds read that one load through the hub: for scene I's 15-part rim the load enters at the tread's
+   middle, each flange's share `LateralLoad::shares`. Re-run issue #107's trace (`kn-stress --example trace -- 400`)
+   and expect the rims near `kn-implicit`'s 0.069 on the same rim; the issue closes on that reading.
+
+## 168. The turn row's two stiffnesses are estimates: a rectangular brush's spin stiffness and the carcass spread over the patch (plan 1.11) (2026-12-17)
+
+The turn row (`relax::TurnRow`, `tyres.md` §2.4) needs the tread's spin stiffness `C_Mφ` and the carcass's torsional
+spring; the design gives neither, and Spike T used `C_α a² / 3` and `k_c a² / 3`, marked as estimates. Chosen:
+- **`C_Mφ = C_κ b² / 12`**: under pure turn slip `φ` the longitudinal bristles at `y` across the width deflect
+  `−y φ (a − x)`, which gives a moment `C_κ b² / 12 · φ`; the lateral bristles' deflection is even in `x`, so their
+  moment cancels on a symmetric patch. A parabolic pressure along `x` does not change the longitudinal integral's
+  share at small slip.
+- **`k_t = (k_cx b² + k_cy (2a)²) / 12`**: the two carcass springs spread uniformly over a `2a × b` patch, its polar
+  second moment over its area. About 1.5 kN·m/rad for a 205/55R16 at 4 kN, so the bore torque (190–205 N·m,
+  Johnson's `(3π/16) μ F_z a_eq`) is reached at 7–8°.
+Both are checked only for what follows from them (L6: the twist, then exactly the bore torque, held while the wheel
+stands, relaxed once it rolls); they wait for measured turn-slip or parking-torque data, which 1.14's L6 on a steered
+car also needs.
+
+## 169. The series rows' coefficients live in `kn-tyre`; L1–L6 and TY-R1 run on a one-tyre rig, not the vehicle (plan 1.11, part 3) (2026-12-17)
+
+**The split.** `tyres.md` §2.4 says the relaxation ODE *is* a solver row. Its tyre side (the compliance `R`, bias `b`
+and ellipse bound from the last solved state, the zero-order-hold step, the transport gate, and the carcass's update
+from the solved force) is the tyre's physics and is built here (`relax`). The rows' Jacobians on a wheel, the wheel's
+exact block with the hub brake, warm starting and the narrow-phase exclusion are the coupling's
+(`tyres-tracks-rail.md` §4.2 steps 1–5, plan 1.14), and are not built.
+
+**Chosen.**
+- **Force form.** The rows are `v_sr + R F + b = 0` in the force on the wheel; a solver in impulses divides `R` by `h`.
+- **The tread linearised by the inverse brush's slope** at the last force (§165), as Spike T found it must be.
+- **The zero-order hold per axis with the carcass's damper in it**: `τ = (c + 1 / (V_r S)) / k`, `h_e = τ (e^{h/τ} − 1)`
+  in every carcass term. The design gives `e^{−h V_r / σ}` for `c = 0`; with the damper the same substitution is
+  exact for a constant slip velocity (derived in `relax/row.rs`), so the carcass damper does not cost the hold.
+- **A tyre on a rolling wheel starts with its gate open** (`Carcass::on`), Spike T's third defect.
+
+**The low-speed cases on a rig.** L1–L6 need a wheel, a brake and a body. A test-only rig (`relax/rig.rs`): a 400 kg
+quarter vehicle along a slope, a 1.2 kg·m² wheel, a hub brake held at position (the core's convention, Spike T's
+second defect), the tyre's along row, the two solved together exactly. On it, at 240 Hz:
+
+| Case | Result | Gate |
+|---|---|---|
+| L1 stop from 10 and 1 m/s at 0.6 of the grip | +0.116 % and +0.184 % against `v₀²/2a − v₀h/2` | 1 % |
+| L1 after the stop | the hub's swing decays 0.4538 a period against the discrete carcass mode's 0.4536, period 42 steps against 41.98 | 5 %, 1 step |
+| L2 hold on 20°, 60 s | 2.5164 mm against `F/k` 2.5164 mm; position rate 1.0e-16 m/s | 0.5 mm, 1e-9 m/s |
+| L3 rocked on 20° (800 N at 2.1 Hz, 8 mrad pitch at 1.3 Hz) | creep 0.0045 mm/min (relaxed at the plain rolling speed: 15.3 mm/min) | 0.05 mm/min |
+| L4 stop on 20° from 2 m/s | tread step at the lock 20.3 N, largest jump anywhere 20.3 N, against the brake's step 38.6 N | ≤ the brake's |
+| L5 hill start, brake ramped off as 1.2× hold of drive ramps on | rollback 0.000 mm, no direction change | 5 mm |
+| L6 parking steer | the twist, then exactly the bore torque (205.1 N·m), held 10 s unchanged; rolled 2 m, under 5 % | 15 % |
+| TY-R1 step, 2–40 m/s | worst 5.3e-4 of the final force (the brush's curvature at 1e-4 rad) | 1 % |
+| TY-R1 sine, 2–40 m/s, 0.5–5 Hz | gain within 0.0004, phase within 0.26° | 2 %, 2° |
+
+L1's, L2's, L4's and L5's criteria are Spike T's corrected forms (`tyre-RESULTS.md`): the stop at the step, the
+after-stop carcass mode in place of "no sign flip", the position's rate in place of `|v| < 1e-9`, and a stated drive
+level. L4's step is measured as a jump (the force's second difference), since the carcass's swing after the stop moves
+the force up to 83 N a step without any step in it. L3 is reduced to one tyre, the body's pitch imposed on the locked
+wheel; the planar car of `tyres.md` §7 and P1's cost in the stress bench wait for the vehicle (plan 1.14).
