@@ -9,11 +9,22 @@
 //! The coefficients are `machines-engines.md` §3.3's (`C_0` 0.45 bar petrol, 0.65 bar diesel; `C_p` 0.005; `C_v1` 0.09
 //! bar·s/m; `C_v2` 0.0009 bar·s²/m²). The Stribeck factor's form and its 1 m/s scale are an estimate that gives the
 //! design's "about 1.3×" at cranking and under 1 % above 10 m/s.
+//!
+//! **A friction class by bore** ([`ChenFlynn::at_bore`]). Chen–Flynn's coefficients carry no size: they stand for an
+//! engine of automotive bore, taken here as 85 mm (an estimate; the design's coefficients cite no bore). Patton,
+//! Nitschke and Heywood's component model (1989, SAE 890836; Heywood 2018, §13.6, **recalled, not checked**) writes
+//! the rubbing terms per unit of displacement with the bore below them: the piston skirt as `S̄_p / B`, the rings'
+//! tension and the bearings' seals as `1 / B²`, the bearings' hydrodynamic term as about `B^-1.5` for geometrically
+//! similar engines at equal `S̄_p`. So a bore-scaled class multiplies the constant and the linear speed terms (the
+//! rubbing and hydrodynamic friction) by `B_ref / B`, the slowest of those laws, and leaves the gas-loading term `C_p`
+//! and the quadratic term alone.
 
 use kn_math::det;
 
 /// The viscosity exponent (Shayler et al. 2005).
 const VISCOSITY_EXPONENT: f64 = 0.30;
+/// The bore Chen–Flynn's unscaled coefficients stand for, m (an estimate: a passenger-car or light-truck bore).
+pub const REFERENCE_BORE: f64 = 0.085;
 
 /// Chen–Flynn's coefficients, in SI.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,6 +50,13 @@ impl ChenFlynn {
     #[must_use]
     pub const fn petrol() -> Self {
         Self { c0: 0.45e5, cp: 0.005, cv1: 0.09e5, cv2: 0.0009e5 }
+    }
+
+    /// This class moved to `bore` (m): the constant and linear terms scaled by `REFERENCE_BORE / bore`.
+    #[must_use]
+    pub fn at_bore(self, bore: f64) -> Self {
+        let k = REFERENCE_BORE / bore.max(1e-3);
+        Self { c0: self.c0 * k, cv1: self.cv1 * k, ..self }
     }
 
     /// The warm curve, Pa, at peak pressure `p_max` (Pa) and mean piston speed `sp` (m/s).

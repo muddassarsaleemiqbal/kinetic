@@ -11807,3 +11807,48 @@ through all three: the substep's projection (`project.rs`, Cline and Pai's post-
 - **Scenes and fuzz.** Every scene's hash at 1200 steps is unchanged (the scenes' external rows all have a body side),
   pool and one thread the same; the five-minute fuzz from seed 100000 failed none of 50 runs on main and none of 49
   with the fix.
+
+## 243. ENG-01 by class: a carburetted garden single, a VGT pickup six and a turbocharged genset V12, with friction moved to the bore (issue #115) (2026-12-17)
+
+§222 left ENG-01 open: at equal `S̄_p`, `r_c` and air path, Woschni's `B^-0.2` alone moves the wall-heat fraction from
+13 % to 11 %, and a 50 mm diesel does not ignite. `machines-engines.md` §3.2 names what the case's numbers are: a 50 mm
+*garden engine* (`η_b` 22–26 %), an 84 mm *pickup diesel* (39–41 %) and a 170 mm *genset V12* (43–45 %). Each is now
+built as its class is (`kn-engine/src/engine/scaling.rs`; every number an estimate of the class, none a maker's data):
+
+- **Garden single** (50 × 55 mm): spark-ignited on 87 RON, carburetted rich at full throttle (`λ` 0.87, so 14 % of
+  the fuel leaves unburnt by the model's `0.985 min(1, λ)`), a 16 mm throat and `η_v` 0.80, a fixed magneto spark at
+  25° before TDC, a 70° burn (a quiescent chamber), no knock control. **Its `r_c` is 8.5, not 17**: a spark engine at
+  17 cannot run on pump petrol, so the case's "equal `r_c`" can hold only across the two diesels; the row in
+  `machines-engines.md` says so now. A 50 mm diesel, the only way to keep `r_c` 17, is not a garden engine (the smallest
+  production diesels I know of are about 65–70 mm, recalled) and in this model does not ignite (§222).
+- **Pickup six** (84 × 90 mm, `r_c` 17): direct injection, a VGT at 2.6 bar and a charge cooler, full rack at `λ` 1.7.
+- **Genset V12** (170 × 190 mm at 60°, `r_c` 17; the bore of the large high-speed genset diesels): direct injection,
+  a wastegated turbocharger at 3.0 bar and a charge cooler, full rack at `λ` 1.8.
+- The two turbochargers are MECH-05's scaled by the rated air flow at 8 m/s (diameters as its square root, areas as
+  it); the dynamometer brings each engine up from 75 % of the test speed over 10 s so a turbocharger spools on the way
+  (started at the full speed, the six at 10 m/s never fired: before boost, the whole spray's cooling at the smoke
+  limit, §221's upper bound, holds Wolfer's delay past the ECU's 40°).
+- **A friction class by bore** (`ChenFlynn::at_bore`): Chen–Flynn's coefficients carry no size. Patton, Nitschke and
+  Heywood's component model (SAE 890836; Heywood 2018 §13.6; recalled, not checked) puts the bore under every rubbing
+  term per unit displacement (skirt `S̄_p/B`, rings and seals `1/B²`, bearings about `B^-1.5` at equal `S̄_p`). So the
+  constant and linear terms are scaled by `B_ref/B`, the slowest of those laws, with `B_ref` 85 mm (an estimate: the
+  design's coefficients cite no bore); `C_p` and the quadratic term are left. It is a constructor a build chooses; the
+  calibrated cases (MECH-05, MECH-06, ENG-03 and the rest) keep the unscaled class they were calibrated with, so none
+  of them moves.
+
+**Result** (asserted: each within ± 3 points of 24 / 40 / 44 % and rising with bore at every speed; the first law within
+0.5 %, here at most 0.04 %):
+
+| `S̄_p` | 50 mm garden | 84 mm pickup | 170 mm genset |
+|---|---|---|---|
+| 6 m/s | 26.1 % (8.5 bar) | 41.1 % (18.5 bar) | 41.8 % (11.8 bar) |
+| 8 m/s | 26.0 % (8.5 bar) | 42.5 % (19.1 bar) | 44.4 % (21.8 bar) |
+| 10 m/s | 25.4 % (8.3 bar) | 41.7 % (18.7 bar) | 44.4 % (21.8 bar) |
+
+(BMEP in brackets; the V12's turbocharger, matched at 8 m/s, gives little boost at 6 m/s.) What moves the spread, at
+8 m/s: the wall heat falls 13.1 → 10.4 → 9.7 % of the fuel; friction 7.0 → 4.7 → 2.8 %; the garden engine's rich charge
+loses 14 % unburnt against 1.5 %. Without the bore law the three read 28.5, 42.5 and 43.0 % at 8 m/s, and at 6 m/s the
+V12 (39.7 %) falls below the six (41.1 %): the friction class is worth about 1.5–2.5 points at each end. The garden engine's BMEP of 8.5 bar is a little above what small utility engines
+are rated at (about 7.5–8 bar, recalled), and Douaud–Eyzat (uncalibrated until §246) marks its cycles as knocking; with
+no knock control that changes nothing here. Not modelled: an air-cooled engine's fan, the turbochargers' better
+efficiency at large size.
