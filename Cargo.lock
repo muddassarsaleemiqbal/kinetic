@@ -3875,7 +3875,9 @@ dependencies = [
 name = "kn-terrain"
 version = "0.1.0"
 dependencies = [
+ "kn-math",
  "kn-save",
+ "kn-terrain-contact",
  "kn-terrain-soil",
  "kn-terrain-world",
  "kn-units",

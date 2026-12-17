@@ -1,0 +1,134 @@
+use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery};
+use kn_terrain_soil::{SoilKind, wetted};
+use kn_terrain_world::{CellPos, GRAVITY, MacroMap, Strata, World};
+use kn_units::{Meters, Pascals, Seconds};
+
+use crate::{Commit, Terrain, Weather, rut_edits, sample};
+
+/// Units in a metre: 1 m / 40 µm.
+const PER_METER: i64 = 25_000;
+const DT: Seconds = Seconds::new(1.0 / 240.0);
+
+fn loam() -> MacroMap {
+    MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 5 * PER_METER)]))
+}
+
+/// A 0.5 m square patch centred at (0.5, y, 0.5), heading east, sampled at the centres of four cells 3 apart.
+fn query(y: f64) -> PatchQuery {
+    let mut sample_offsets = [(Meters::new(0.0), Meters::new(0.0)); MAX_SAMPLES];
+    for (o, (f, r)) in
+        sample_offsets.iter_mut().zip([(-0.1875, -0.1875), (0.1875, -0.1875), (-0.1875, 0.1875), (0.1875, 0.1875)])
+    {
+        *o = (Meters::new(f), Meters::new(r));
+    }
+    PatchQuery {
+        owner: ContactOwner(1),
+        sub_id: 0,
+        centre: [Meters::new(0.5), Meters::new(y), Meters::new(0.5)],
+        forward: [1.0, 0.0, 0.0],
+        right: [0.0, 0.0, 1.0],
+        length: Meters::new(0.5),
+        width: Meters::new(0.5),
+        grouser_height: Meters::new(0.0),
+        sample_offsets,
+        sample_count: 4,
+    }
+}
+
+fn commit(y: f64, pressure: f64) -> PatchCommit {
+    let q = query(y);
+    PatchCommit {
+        owner: q.owner,
+        sub_id: q.sub_id,
+        centre: q.centre,
+        forward: q.forward,
+        right: q.right,
+        length: q.length,
+        width: q.width,
+        peak_pressure: Pascals::new(pressure),
+        plastic_sinkage: Meters::new(0.0),
+        slip_displacement: [Meters::new(0.0); 2],
+        lateral_berm_bias: 0.0,
+    }
+}
+
+#[test]
+fn a_patch_reads_the_plane_under_it_and_the_soil_there() {
+    // A ramp falling 400 units (16 mm) a cell eastward: 16 mm in 125 mm, a slope of -0.128.
+    let mut world = World::new(loam());
+    for z in -8..8 {
+        for x in -8..8 {
+            world.set_bank(CellPos::new(x, z), i32::try_from(-400 * (x + 8)).unwrap());
+        }
+    }
+    let s = sample(&world, &query(0.0));
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
+    // The samples sit on cells 2 and 5 (x = 0.3125 m, 0.6875 m); their mean is cell 3.5's height, -0.016 * 11.5.
+    assert!(close(s.surface_height.value(), -0.184), "{:?}", s.surface_height);
+    let len = 0.128f64.hypot(1.0);
+    for (got, want) in s.surface_normal.iter().zip([0.128 / len, 1.0 / len, 0.0]) {
+        assert!(close(*got, want), "{:?}", s.surface_normal);
+    }
+    // Half a cell past the front edge is cell 6, 40 mm under the mean; beside it, cell 4 at the centre, 8 mm.
+    assert!(close(s.ahead_step.value(), -0.04), "{:?}", s.ahead_step);
+    assert!(close(s.side_rut_left.value(), -0.008) && close(s.side_rut_right.value(), -0.008));
+    // Dry loam's laws, its bank's weight (1750 kg/m³ under g) and the whole 5 m less the ramp's cut over bedrock.
+    assert_eq!(s.bekker.law, wetted(SoilKind::Loam, 0.0));
+    assert!(close(s.bearing.unit_weight.value(), 1750.0 * GRAVITY));
+    assert!(close(s.bedrock_clearance.value(), 5.0 - 0.016 * 12.0));
+    // Unpressed ground remembers nothing, so it has no settled depth.
+    assert_eq!((s.bekker.preconsolidation.value(), s.bekker.deepest.value()), (0.0, 0.0));
+}
+
+#[test]
+fn a_rut_pushes_its_soil_to_the_berms_to_the_tick_and_remembers_the_load() {
+    let pressure = 120e3;
+    let run = |reversed: bool| {
+        let mut terrain = Terrain::new(loam());
+        let mut commits: Vec<Commit> = rut_edits(&commit(-0.05, pressure))
+            .into_iter()
+            .zip(0u32..)
+            .map(|(edit, sub)| Commit { body: 1, sub, edit })
+            .collect();
+        assert_eq!(commits.len(), 16);
+        if reversed {
+            commits.reverse();
+        }
+        let _ = terrain.step(commits, &Weather::default(), DT);
+        terrain
+    };
+    let terrain = run(false);
+    assert_eq!(terrain, run(true));
+    let world = terrain.world();
+    // Sixteen cells (x, z in 2..=5) pressed 50 mm (1250 units) into bank loam of 1750 ticks a unit.
+    let dug = world.dug().unwrap();
+    assert_eq!(dug.ticks(SoilKind::Loam), 16 * 1250 * 1750);
+    assert_eq!(world.total(), dug);
+    for z in 2..=5 {
+        for x in 2..=5 {
+            let cell = CellPos::new(x, z);
+            assert_eq!(world.solid_units(cell), -1250);
+            let p = world.preconsolidation(cell).value();
+            assert!(p >= pressure && p < pressure * 1.000_25, "{p}");
+        }
+    }
+    // The next pass reads that memory as the depth the ground has settled to under the virgin law (Bekker 1969).
+    let s = sample(world, &query(-0.05));
+    let law = wetted(SoilKind::Loam, 0.0);
+    let want = libm::pow(pressure / (law.k_c / 0.5 + law.k_phi), 1.0 / law.n);
+    let got = s.bekker.deepest.value();
+    assert!(got >= want && got < want * (1.0 + 0.000_25 / law.n), "{got} {want}");
+}
+
+#[test]
+fn a_rut_splits_its_soil_by_the_berm_bias() {
+    let mut c = commit(-0.01, 50e3);
+    c.lateral_berm_bias = 1.0;
+    for edit in rut_edits(&c) {
+        if let crate::Edit::Press { berms: [left, right], right: share, .. } = edit {
+            assert_eq!((left.z, right.z, share), (1, 6, u16::MAX));
+        } else {
+            panic!("{edit:?}");
+        }
+    }
+}

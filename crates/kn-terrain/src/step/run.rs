@@ -2,7 +2,7 @@
 
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{CellPos, MacroMap, PatchKey, SaveError, World, advance_parcels, cave_pass, relax_pass};
-use kn_units::{Meters, MetersPerSecond, Seconds};
+use kn_units::{Meters, MetersPerSecond, Pascals, Seconds};
 
 use crate::weather::{Weather, weather_tick};
 
@@ -40,6 +40,21 @@ pub enum Edit {
         /// The cell it goes to.
         to: CellPos,
     },
+    /// Presses `cell` down to `floor` (40 µm units) under `pressure` (a wheel's, track shoe's, pad's or foot's rut,
+    /// `terrain.md` §3.3): what stands above the floor goes to the two berm cells, `right` of 65,535 parts to the
+    /// second and the rest to the first, and the cell remembers the pressure.
+    Press {
+        /// The cell.
+        cell: CellPos,
+        /// The rut's floor.
+        floor: i64,
+        /// The pressure on it.
+        pressure: Pascals,
+        /// The berm cells: left, then right.
+        berms: [CellPos; 2],
+        /// The right berm's share, of 65,535.
+        right: u16,
+    },
     /// Drops loose soil on `cell`.
     Deposit {
         /// The cell.
@@ -69,6 +84,7 @@ impl Edit {
             Self::Bank { cell, .. }
             | Self::Cut { cell, .. }
             | Self::Shift { cell, .. }
+            | Self::Press { cell, .. }
             | Self::Deposit { cell, .. } => *cell,
             Self::Launch { position: [x, _, z], .. } => CellPos::under(*x, *z),
         }
@@ -183,6 +199,14 @@ impl Terrain {
                 let moved = self.world.lift_loose(cell);
                 for (kind, ticks) in SoilKind::ALL.into_iter().zip(moved) {
                     self.world.deposit_wide(to, kind, u64::from(ticks));
+                }
+            }
+            Edit::Press { cell, floor, pressure, berms: [left, right], right: share } => {
+                let out = self.world.press(cell, floor, pressure);
+                for (kind, ticks) in SoilKind::ALL.into_iter().zip(out) {
+                    let to_right = u64::try_from(u128::from(ticks) * u128::from(share) / 65_535).unwrap_or(ticks);
+                    self.world.deposit_wide(right, kind, to_right.min(ticks));
+                    self.world.deposit_wide(left, kind, ticks - to_right.min(ticks));
                 }
             }
             Edit::Deposit { cell, kind, ticks } => self.world.deposit_wide(cell, kind, u64::from(ticks)),

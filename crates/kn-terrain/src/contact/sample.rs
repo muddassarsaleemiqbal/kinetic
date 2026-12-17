@@ -1,0 +1,155 @@
+//! What the ground under a patch is (`terrain.md` §5.1): its heights at the patch's own sample points, the plane
+//! through them, the steps ahead and beside it, and the soil's laws there, with its memory of earlier passes.
+
+use kn_math::DVec3;
+use kn_terrain_contact::{
+    BearingLocal, BekkerLocal, MAX_SAMPLES, PatchQuery, PatchSample, ShearLocal, SurfaceClass, SurfaceTexture,
+    slip_sinkage_k,
+};
+use kn_terrain_soil::{Footing, SoilKind, capacity, wetted};
+use kn_terrain_world::{CELL, CellPos, GRAVITY, PatchKey, UNIT, World};
+use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, PascalsPerMeter};
+
+/// The surface's temperature until the weather carries one: the ISA's sea-level 15 °C (ISO 2533:1975).
+pub const SURFACE_TEMPERATURE: Kelvin = match Kelvin::new(288.15) {
+    Some(t) => t,
+    None => Kelvin::STANDARD_AMBIENT,
+};
+
+/// The ground's answer to `q`.
+#[must_use]
+pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
+    let centre = DVec3::new(q.centre[0].value(), q.centre[1].value(), q.centre[2].value());
+    let forward = level(q.forward);
+    let right = level(q.right);
+    let at = |p: DVec3| CellPos::under(Meters::new(p.x), Meters::new(p.z));
+    let mut heights = [Meters::new(0.0); MAX_SAMPLES];
+    let mut loose = [Meters::new(0.0); MAX_SAMPLES];
+    let mut points: Vec<(f64, f64, f64)> = Vec::with_capacity(MAX_SAMPLES);
+    let mut pressed = 0.0;
+    let count = usize::from(q.sample_count).min(MAX_SAMPLES);
+    for ((&(f, r), h), l) in q.sample_offsets.iter().take(count).zip(&mut heights).zip(&mut loose) {
+        let cell = at(centre + forward * f.value() + right * r.value());
+        let surface = world.surface(cell);
+        *h = Meters::new(surface);
+        *l = Meters::new((surface - units_m(world.solid_units(cell))).max(0.0));
+        points.push((f.value(), r.value(), surface));
+        pressed += world.preconsolidation(cell).value();
+    }
+    let middle = at(centre);
+    if points.is_empty() {
+        let s = world.surface(middle);
+        points.push((0.0, 0.0, s));
+        pressed = world.preconsolidation(middle).value();
+    }
+    let n = f64::from(u32::try_from(points.len()).unwrap_or(1));
+    let floor = points.iter().map(|p| p.2).sum::<f64>() / n;
+    let (b, c) = slopes(&points);
+    let normal = (DVec3::Y - forward * b - right * c).normalize_or(DVec3::Y);
+    let edge = |p: DVec3| Meters::new(world.surface(at(p)) - floor);
+    let half = 0.5 * CELL.value();
+    let kind = kind_under(world, middle);
+    let soil = kind.params();
+    let patch = world.patch(PatchKey::of(middle));
+    let saturation = patch.and_then(|p| p.moisture_frost(middle)).map_or(0.0, |(m, _)| f64::from(m) / 255.0);
+    let law = wetted(kind, saturation);
+    let preconsolidation = Pascals::new(pressed / n);
+    let width = q.width.min(q.length);
+    let unit_weight = PascalsPerMeter::new(soil.bank_density.value() * GRAVITY);
+    let footing = Footing::new(q.width, q.length);
+    let clearance = world
+        .strata(middle)
+        .map_or(0, |s| s.soil_depth() - (world.original_units(middle) - world.solid_units(middle)).max(0));
+    let water = patch.and_then(|p| p.puddle_nm(middle)).map_or(0.0, |nm| f64::from(nm) * 1e-9);
+    let snow = patch.and_then(|p| p.snow_mm(middle)).map_or(0.0, |mm| f64::from(mm) * 1e-3);
+    let class = if clearance <= 0 {
+        SurfaceClass::Rigid
+    } else if snow > 0.0 {
+        SurfaceClass::SnowOverSoil
+    } else {
+        SurfaceClass::Deformable
+    };
+    PatchSample {
+        surface_height: Meters::new(floor),
+        surface_normal: normal.to_array(),
+        point_heights: heights,
+        point_loose: loose,
+        ahead_step: edge(centre + forward * (0.5 * q.length.value() + half)),
+        side_rut_left: edge(centre - right * (0.5 * q.width.value() + half)),
+        side_rut_right: edge(centre + right * (0.5 * q.width.value() + half)),
+        bedrock_clearance: Meters::new(units_m(clearance.max(0))),
+        water_depth: Meters::new(water),
+        snow_depth: Meters::new(snow),
+        surface_temp: SURFACE_TEMPERATURE,
+        deck_velocity: [MetersPerSecond::new(0.0); 3],
+        surface_class: class,
+        texture: SurfaceTexture::default(),
+        ice_film: Meters::new(0.0),
+        bekker: BekkerLocal {
+            law,
+            reload: soil.reload,
+            deepest: law.sinkage(width, preconsolidation),
+            preconsolidation,
+        },
+        shear: ShearLocal {
+            cohesion: soil.cohesion,
+            friction: soil.friction,
+            modulus: soil.shear_modulus,
+            residual: soil.residual_ratio,
+            adhesion: soil.adhesion,
+        },
+        bearing: BearingLocal {
+            ultimate: capacity(&footing, Meters::new(0.0), soil.cohesion, soil.friction, unit_weight),
+            unit_weight,
+        },
+        slip_sinkage_k: slip_sinkage_k(kind).unwrap_or(0.0),
+    }
+}
+
+/// The soil a contact meets at `cell`: the loose kind it holds most of, or the bank's kind at its surface.
+fn kind_under(world: &World, cell: CellPos) -> SoilKind {
+    let loose = world.loose_ticks(cell);
+    if let Some((kind, _)) = SoilKind::ALL.into_iter().zip(loose).filter(|&(_, n)| n > 0).max_by_key(|&(_, n)| n) {
+        return kind;
+    }
+    let depth = (world.original_units(cell) - world.solid_units(cell)).max(0);
+    world
+        .strata(cell)
+        .and_then(|s| s.kind_at(depth).or_else(|| s.layers().last().map(|l| l.0)))
+        .unwrap_or(SoilKind::Loam)
+}
+
+/// The least-squares plane `h = a + b f + c r` through the points' heights: its slopes `b`, `c` along the patch's
+/// two axes (none where the points do not span a plane).
+fn slopes(points: &[(f64, f64, f64)]) -> (f64, f64) {
+    let n = f64::from(u32::try_from(points.len()).unwrap_or(0));
+    if n < 3.0 {
+        return (0.0, 0.0);
+    }
+    let mean = |g: &dyn Fn(&(f64, f64, f64)) -> f64| points.iter().map(g).sum::<f64>() / n;
+    let (mf, mr, mh) = (mean(&|p| p.0), mean(&|p| p.1), mean(&|p| p.2));
+    let (mut ff, mut rr, mut fr, mut fh, mut rh) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for &(f, r, h) in points {
+        let (f, r, h) = (f - mf, r - mr, h - mh);
+        ff += f * f;
+        rr += r * r;
+        fr += f * r;
+        fh += f * h;
+        rh += r * h;
+    }
+    let det = ff * rr - fr * fr;
+    if det.abs() < 1e-12 {
+        return (0.0, 0.0);
+    }
+    ((fh * rr - rh * fr) / det, (rh * ff - fh * fr) / det)
+}
+
+/// A direction along the ground, level and of unit length.
+fn level(v: [f64; 3]) -> DVec3 {
+    DVec3::new(v[0], 0.0, v[2]).normalize_or_zero()
+}
+
+/// Whole 40 µm units as metres.
+fn units_m(n: i64) -> f64 {
+    i32::try_from(n).map_or(0.0, f64::from) * UNIT.value()
+}

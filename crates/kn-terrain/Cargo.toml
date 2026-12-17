@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 kn-units.workspace = true
+kn-math.workspace = true
+kn-terrain-contact.workspace = true
 libm.workspace = true
 kn-save.workspace = true
 kn-terrain-soil.workspace = true

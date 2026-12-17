@@ -110,6 +110,25 @@ impl FinePatch {
         }
     }
 
+    /// The snowpack's depth at `cell`, in millimetres.
+    #[must_use]
+    pub fn snow_mm(&self, cell: CellPos) -> Option<u16> {
+        self.snow_mm.get(cell.in_patch()).copied()
+    }
+
+    /// The compaction word at `cell`: its pre-consolidation pressure on the log scale of `terrain.md` §2.4.
+    #[must_use]
+    pub fn compaction(&self, cell: CellPos) -> Option<u16> {
+        self.compaction.get(cell.in_patch()).copied()
+    }
+
+    /// Sets the compaction word at `cell`.
+    pub fn set_compaction(&mut self, cell: CellPos, word: u16) {
+        if let Some(v) = self.compaction.get_mut(cell.in_patch()) {
+            *v = word;
+        }
+    }
+
     /// The standing water at `cell`, in nanometres.
     #[must_use]
     pub fn puddle_nm(&self, cell: CellPos) -> Option<u32> {

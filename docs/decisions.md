@@ -8683,3 +8683,47 @@ the layer by hand to 1e-9; it cuts no bank; the sand's ticks are exactly those l
 face along its width. `kn-terrain`, `kn-terrain-world`, `kn-couple-terrain` and `kn-stress` pass unchanged.
 
 **Next.** Scene T3: a 40 t dozer on uneven ground with a 50 m³ pile.
+
+## 140. The ground's answer under a contact patch, the rut it leaves, and its memory of the load (plan 1.10) (2026-12-17)
+
+**Why now.** Scene T3's first run stood the 40 t dozer's hull on a `Rest` (§135) and drove it with ideal drives. The
+hull climbed its own windrows and the heap's slumping columns and was thrown 15 m up, while the ledger stayed exact.
+`Rest` treats every soil column as a rigid prism, which `terrain.md` §6.2 item 2 keeps for belly pans and rocks;
+tracks and tyres belong on soil that gives way under them. So the contact seam's terrain side (`terrain.md` §5) comes
+first, and T3 will stand on track shoes (part 9) that T2's vehicles in mud need as well.
+
+**Chosen.**
+- `kn_terrain::sample(world, &PatchQuery) -> PatchSample` (`contact/sample.rs`). The heights at the patch's own sample
+  points (solid plus loose) and their loose share; the mean as the patch's height; the least-squares plane through
+  the points for its normal; the steps half a cell past its front and its two sides; the soil it meets (the loose
+  kind it holds most of, else the bank's kind at that depth); that soil's Bekker law wetted to the cell's moisture;
+  its shear parameters; the bearing capacity of a footing of the patch's size under the bank's weight (Terzaghi with
+  De Beer's shape factors, `kn-terrain-soil`); the clearance to bedrock, rigid where none is left; snow over soil where
+  snow lies. The surface temperature is the ISA's sea-level 15 °C (ISO 2533:1975) until the weather carries one.
+- `kn_terrain::rut_edits(&PatchCommit) -> Vec<Edit>` (`contact/rut.rs`) and `Edit::Press` (`step/run.rs`). Every cell
+  whose centre lies inside the patch is pressed to the patch centre's height: loose soil above the floor is lifted in
+  proportion to its height, then the bank is cut to the floor, never below bedrock (`World::press`,
+  `kn-terrain-world/press/rut.rs`). Everything pushed out goes to the two berm cells half a cell beyond the patch's
+  width at that cell's place along it, split by the commit's lateral bias in whole 1/65,535 shares. The edits go
+  through the terrain step's one sorted order (§136), so the ledger stays exact and arrival order changes nothing.
+- **Every tick to the berms.** §3.3 compacts a share `ε_comp_max` of the rut's volume in place. Soil compacted in place
+  keeps its mass in the cell, which needs the fill layer (§2.4) that does not exist yet. Until it does, the rut pushes
+  all of it aside, so berms stand higher than the design's by that share (at most 8 % of the rut's volume on bank sand
+  and gravel, 3 % on wet clay, 22 % on loose loam), and no tick is lost or invented.
+- **The ground's memory of the load** (`press/memory.rs`). Each cell's `compaction` word holds the greatest pressure it
+  has carried, its pre-consolidation pressure `p_u` (`terrain.md` §2.4), on a log scale from 10 Pa to 10 MPa in 65,535
+  steps (0.021 % a step), rounded up so a recorded pressure is never under the one applied, and never lowered. The
+  sample reads it back as the depth the virgin law reaches at that pressure under the patch's width (Bekker 1969), so a
+  second pass in the same rut reloads the ground instead of meeting it fresh (Holm 1969; the reload rule of §132).
+
+**Not done.** Compaction in place (waits for the fill layer). A berm lip shaped by the soil's repose angle rather than
+by the relaxation alone: the two relaxation passes a tick spread a too-tall berm cell within a step or two (§4.3).
+
+**Tests** (`kn-terrain`, `contact/tests.rs`; `kn-terrain-world`, `press/tests.rs`).
+- A ramp falling 16 mm a cell: the sample's height, normal, steps ahead and beside, law, unit weight and bedrock
+  clearance equal a hand calculation to 1e-12; unpressed ground remembers nothing.
+- A 0.5 m square patch pressed 50 mm into loam: 16 cells, `16 × 1250 × 1750` loam ticks dug, exactly what lies loose,
+  the same whichever order the edits arrive; each cell's floor is −1250 units and its memory within 0.025 % above the
+  load; the next sample's settled depth is `(p / (k_c/b + k_φ))^(1/n)` by hand within the scale's step.
+- A bias of +1 sends every share right, to the cells half a cell beyond each side.
+- The world crate's press: exact bank ticks through loam into clay, a partial loose lift, a memory that never falls.

@@ -1,0 +1,58 @@
+//! The ground's memory of the greatest pressure on it, its pre-consolidation pressure `p_u` (`terrain.md` §2.4,
+//! §3.3): a cell's `compaction` word holds it on a log scale, so a second wheel or road wheel in the rut reloads the
+//! ground rather than meeting it fresh (Holm 1969).
+
+use kn_units::Pascals;
+
+use crate::coord::{CellPos, PatchKey};
+use crate::relax::floor_u64;
+use crate::world::World;
+
+/// The scale's low end: the pressure of the least word above zero. The scale runs six decades to
+/// [`PRESSURE_HIGH`] (`terrain.md` §2.4) in 65,535 steps, 0.021 % a step.
+pub const PRESSURE_LOW: Pascals = Pascals::new(10.0);
+/// The scale's high end, 10 MPa (`terrain.md` §2.4): a greater pressure is remembered as this.
+pub const PRESSURE_HIGH: Pascals = Pascals::new(10e6);
+
+/// Steps in the scale.
+const STEPS: f64 = 65_535.0;
+/// Decades in the scale.
+const DECADES: f64 = 6.0;
+
+/// The pressure a word stands for: none for zero.
+fn decode(word: u16) -> Pascals {
+    if word == 0 {
+        return Pascals::new(0.0);
+    }
+    Pascals::new(PRESSURE_LOW.value() * libm::pow(10.0, DECADES * (f64::from(word) - 1.0) / (STEPS - 1.0)))
+}
+
+/// The least word whose pressure is at or above `p` (so a recorded pressure is never under the one applied), within
+/// the scale's ends; zero for no pressure.
+fn encode(p: Pascals) -> u16 {
+    let v = p.value();
+    if v.is_nan() || v <= 0.0 {
+        return 0;
+    }
+    let step = libm::ceil(libm::log10(v / PRESSURE_LOW.value()) * (STEPS - 1.0) / DECADES).clamp(0.0, STEPS - 1.0);
+    floor_u64(step).and_then(|s| u16::try_from(s + 1).ok()).unwrap_or(u16::MAX)
+}
+
+impl World {
+    /// The greatest pressure `cell` has carried, its pre-consolidation pressure: none on ground nothing has pressed.
+    #[must_use]
+    pub fn preconsolidation(&self, cell: CellPos) -> Pascals {
+        self.patches.get(PatchKey::of(cell)).and_then(|p| p.compaction(cell)).map_or(Pascals::new(0.0), decode)
+    }
+
+    /// Records that `cell` carried `pressure`: its memory rises where the pressure passes it, never falls.
+    pub(crate) fn remember(&mut self, cell: CellPos, pressure: Pascals) {
+        let word = encode(pressure);
+        self.make_near(cell);
+        if let Some(p) = self.patches.get_mut(PatchKey::of(cell))
+            && p.compaction(cell).is_some_and(|w| w < word)
+        {
+            p.set_compaction(cell, word);
+        }
+    }
+}
