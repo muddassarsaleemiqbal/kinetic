@@ -10070,3 +10070,28 @@ the piece under its centre first, skips any piece no higher than its best (the c
 a concave piece's top at its foot or its nearer end alone. It is still 3–8 times the design's estimate of 0.04–0.08 µs,
 held for the speed work. Soft ground is not in the figure: its bisection costs about 60 × 33 Bekker `pow` calls, which
 the design's per-material `z(p)` table is meant to remove.
+
+## 178. The chain fuzzer grafts its cube where both parts are, and weighs it in the energy scale (#43) (2026-12-17)
+
+**Decision.** The 20 cm steel cube the chain fuzzer grafts onto a link mid-run now stands on the point of the link's
+bounds nearest 30 cm above its centre, with the ball joint at that point and at the middle of the cube's underside
+(`kn-stress`, `fuzz/physics.rs`, `grafted`). The cube's weight times its height is added to the case's energy scale
+when it is grafted, as every body's is at the start. A joint the world refuses (a link under 6.3 g is past the largest
+mass ratio from the 62.8 kg cube) still leaves the cube loose, as before: a body added mid-run is the change tested.
+
+**Why.** The joint was anchored 10 cm up in the link's own frame and 10 cm under a cube placed 20 cm straight up, so
+on a turned link the two anchors began up to 20 cm apart. The joint's first pull closed that gap and threw seed
+100692's 0.4 kg link and its cube about with 42 J; no one builds a joint whose halves start apart, so the fuzzer must
+not. With the cube moved, eleven other seeds failed within two steps of the graft, gaining 0.4 to 6 J against a
+scale of 1 to 32 J set before the graft from the links alone: seven with the cube loose (their links too light to join
+it), four with it joined. Beside the cube's own energy that is small: 0.01 % of seed 100040's 9.86 kJ at 16 m.
+
+- Tried and dropped: taking the cube away when its joint is refused (the loose cube is a deliberate topology change);
+  sizing the cube to the link's mass (it changes what every graft tests).
+- Tests (`kn-stress`, `fuzz/tests.rs`): `a_graft_is_anchored_on_both_its_parts`, over the chain seeds 100000 to
+  100200 and 100692, grafts onto every link and requires the joint within both bodies' bounds and 5 mm; before,
+  seed 100000's was 20 cm from its cube's centre. `chain_100040_weighs_its_graft_against_the_cube` failed at the
+  graft step (0.94 J on a 1.01 J scale) and holds every invariant now.
+
+**What it changes.** Only the fuzzer: no scene, save or hash. Of the 200 seeds, eight still fail (100096, 100104, 100308, 100376,
+100380, 100468, 100484 and 100696); 100120 and 100692 now hold every invariant.

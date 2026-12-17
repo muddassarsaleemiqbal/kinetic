@@ -82,15 +82,16 @@ impl WorldTrial {
 
     /// Takes the present state as the baseline: energy, its scale and the fastest body.
     fn rebase(&mut self) {
-        let g = self.world.settings().g().value();
-        let height: f64 = self
-            .bodies
-            .iter()
-            .filter_map(|&b| Some(mass(&self.world, b) * g * self.world.pose(b)?.position.y.abs()))
-            .sum();
+        let height: f64 = self.bodies.iter().map(|&b| self.height(b)).sum();
         self.e0 = self.energy();
         self.scale = self.world.kinetic_energy().value() + height + 1.0;
         self.fastest = self.bodies.iter().map(|&b| point_speed(&self.world, b)).fold(0.0, kn_math::det::max);
+    }
+
+    /// `body`'s weight times its height off the ground either way, J: its share of the energy scale.
+    fn height(&self, body: BodyId) -> f64 {
+        let g = self.world.settings().g().value();
+        self.world.pose(body).map_or(0.0, |p| mass(&self.world, body) * g * p.position.y.abs())
     }
 
     /// The invariants after a step.
@@ -108,16 +109,11 @@ impl Trial for WorldTrial {
     fn step(&mut self, step: u32) -> Result<(), String> {
         if let Some((at, onto)) = self.graft.filter(|&(at, _)| at == step) {
             let before = self.energy();
-            if let Some(p) = self.world.pose(onto) {
-                let shape = cuboid(0.2, 0.2, 0.2);
-                let b = built(
-                    &mut self.world,
-                    &BodyDesc::dynamic(shape, Material::STEEL, Pose::at(p.position + DVec3::Y * 0.3)),
-                )?;
-                let desc = JointDesc::new(JointKind::Ball, DVec3::Y * 0.1, DVec3::NEG_Y * 0.2, DVec3::X);
-                // A refused joint leaves the body loose: still a topology change.
-                let _ = self.world.add_joint(onto, b, &desc);
+            if let Some(b) = grafted(&mut self.world, onto)? {
                 self.bodies.push(b);
+                // The scale counts the body grafted on, as it counts those there from the start: a 63 kg cube is
+                // weighed against its own energy, not a 0.4 kg link's (decision 178).
+                self.scale += self.height(b);
             }
             self.e0 += self.energy() - before;
             let _ = at;
@@ -129,6 +125,27 @@ impl Trial for WorldTrial {
     fn hash(&self, h: &mut Hasher) {
         h.world(&self.world);
     }
+}
+
+/// A 20 cm steel cube grafted onto `onto` mid-run by a ball joint at the point of `onto`'s bounds nearest 30 cm above
+/// its centre, the cube standing on that point with the joint at the middle of its underside: a joint where both
+/// parts are. It was anchored 10 cm up in `onto`'s own frame and 10 cm under the cube, so on a turned link the two
+/// anchors began up to 20 cm apart, and the joint's pull closing them threw a 0.4 kg link and its 63 kg cube about
+/// with 42 J (seed 100692; decision 178, #43). `None` when `onto` is gone.
+///
+/// # Errors
+///
+/// A body the core refuses (the fuzzer's fault).
+pub(crate) fn grafted(world: &mut World, onto: BodyId) -> Result<Option<BodyId>, String> {
+    let (Some(p), Some(shape)) = (world.pose(onto), world.shape(onto)) else { return Ok(None) };
+    let e = shape.local_half_extents();
+    let q = p.transform_point(p.inverse().transform_point(p.position + DVec3::Y * 0.3).clamp(-e, e));
+    let cube = BodyDesc::dynamic(cuboid(0.2, 0.2, 0.2), Material::STEEL, Pose::at(q + DVec3::Y * 0.1));
+    let b = built(world, &cube)?;
+    let desc = JointDesc::new(JointKind::Ball, p.inverse().transform_point(q), DVec3::NEG_Y * 0.1, DVec3::X);
+    // A refused joint leaves the body loose: still a topology change.
+    let _ = world.add_joint(onto, b, &desc);
+    Ok(Some(b))
 }
 
 /// Every body finite and no faster than ten times `fastest` at the start (and 200 m/s); no tree fault.

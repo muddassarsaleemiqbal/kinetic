@@ -190,3 +190,42 @@ fn every_loop_a_chain_closes_is_anchored_on_both_its_links() {
     }
     assert!(loops >= 5, "only {loops} loops drawn");
 }
+
+/// Issue #43: the cube a chain grafts on mid-run was anchored 10 cm up in its link's own frame and 10 cm under the
+/// cube, so on a turned link the two anchors began up to 20 cm apart, and the joint's pull closing them threw seed
+/// 100692's 0.4 kg link and its 63 kg cube about with 42 J (decision 178). A graft onto any link of a chain must be
+/// anchored on both, within their bounds grown by the smallest real part (5 mm).
+#[test]
+fn a_graft_is_anchored_on_both_its_parts() {
+    let reach = kn_physics::limits::SMALLEST_PART.value();
+    let mut grafts = 0;
+    let seeds = (100_000..100_200).filter(|&s| super::Case::of(s) == super::Case::Chain);
+    for seed in seeds.chain([100_692]) {
+        let Ok(mut t) = super::physics::chain(&mut crate::Rng::new(seed)) else { continue };
+        let links: Vec<kn_physics::BodyId> = t.world.bodies().collect();
+        for onto in links {
+            let Ok(Some(cube)) = super::physics::grafted(&mut t.world, onto) else { continue };
+            let w = &t.world;
+            let Some(j) = w.joints().find(|&j| w.joint_bodies(j) == Some((onto, cube))) else { continue };
+            let Some(at) = w.joint_frame(j) else { continue };
+            for body in [onto, cube] {
+                let (Some(shape), Some(pose)) = (w.shape(body), w.pose(body)) else { continue };
+                let local = pose.inverse().transform_point(at.position).abs();
+                let bounds = shape.local_half_extents() + kn_math::DVec3::splat(reach);
+                assert!(local.cmple(bounds).all(), "seed {seed}: graft anchored {local} from {body:?}'s centre");
+            }
+            grafts += 1;
+        }
+    }
+    assert!(grafts >= 100, "only {grafts} grafts made");
+}
+
+/// Issue #43: a graft's cube was left out of the energy scale fixed at the start, so a 63 kg steel cube was weighed
+/// against seed 100040's single 1 J link. Its joint refused (the link is past the largest mass ratio from it), the cube
+/// stays loose where it was placed, touching the link, and its first step after the graft gained 0.94 J: 0.01 % of its
+/// own 62.8 kg × 9.81 m/s² × 16 m = 9.86 kJ, but 19 times the 5 % of 1 J the check allowed (decision 178).
+#[test]
+fn chain_100040_weighs_its_graft_against_the_cube() {
+    let outcome = super::run(100_040, false);
+    assert!(outcome.is_ok(), "{:?}", outcome.err());
+}
