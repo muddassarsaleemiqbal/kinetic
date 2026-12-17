@@ -164,3 +164,29 @@ fn no_chain_is_drawn_inside_its_anchor() {
     }
     assert!(drawn > 80, "only {drawn} chains drawn");
 }
+
+/// Issue #43: chains 100484, 100520, 100616 and 100756 closed a loop at one link's centre from a thin link far from it,
+/// its anchor out in the air: 8.5 cm off the axis of 100756's 3 mm rod, whose spin about that axis (2.3e-10 kg·m²) the
+/// loop then drove to 47,000 rad/s in a step (decision 163). Every loop a chain closes must be anchored on both its
+/// links, within their bounds grown by the smallest real part (5 mm), and loops must still be drawn.
+#[test]
+fn every_loop_a_chain_closes_is_anchored_on_both_its_links() {
+    let reach = kn_physics::limits::SMALLEST_PART.value();
+    let mut loops = 0;
+    let seeds = (100_000..100_800).filter(|&s| super::Case::of(s) == super::Case::Chain);
+    for seed in seeds.chain([100_484, 100_520, 100_616, 100_756]) {
+        let Ok(t) = super::physics::chain(&mut crate::Rng::new(seed)) else { continue };
+        let w = &t.world;
+        for j in w.joints().filter(|&j| w.is_loop(j)) {
+            let (Some(at), Some((a, b))) = (w.joint_frame(j), w.joint_bodies(j)) else { continue };
+            for body in [a, b] {
+                let (Some(shape), Some(pose)) = (w.shape(body), w.pose(body)) else { continue };
+                let local = pose.inverse().transform_point(at.position).abs();
+                let bounds = shape.local_half_extents() + kn_math::DVec3::splat(reach);
+                assert!(local.cmple(bounds).all(), "seed {seed}: loop {j:?} anchored {local} from {body:?}'s centre");
+            }
+            loops += 1;
+        }
+    }
+    assert!(loops >= 5, "only {loops} loops drawn");
+}

@@ -9638,3 +9638,32 @@ commonly drop it (Catto, "Numerical Methods", GDC 2015).
 other paths. Without and with the rule it has no faults, its fastest piece (read every 100 steps) peaks at 165 and
 81 rad/s, it settles to under 10 J by step 1,200, and 300 steps take 34.8 and 33.2 s. The eleven saves round-trip
 bit for bit.
+
+## 163. The fuzzer closes a chain's loop only on its parts, through a bar where its links do not meet (#43) (2026-12-17)
+
+**Decision.** The chain fuzzer's loop (a ball joint from a link of the chain's first half at the centre of a link of
+its second) is now made straight only where the first link's bounds, grown by the smallest part (5 mm), reach that
+centre. Elsewhere it is built as a linkage would be: a bar 1 cm across, of a real density, its mass the geometric
+mean of the two links' within the real mass ratios, from the point of the first link's bounds nearest that centre to
+the centre, ball-jointed at both ends (`kn-stress`, `fuzz/physics.rs`, `close_loop`, `closing_bar`). The second link
+is the one drawn or the next round the second half that can be joined; no bar is built inside another link, below the
+ground or shorter than 5 mm. The draws are unchanged, so every case without a loop is as before.
+
+**Why.** The loop was anchored at the second link's centre in the first link's frame wherever that was: 8.5 cm off
+the axis of seed 100756's 3 mm rod and past its end, 0.9 m off seed 100484's 9 mm one. That anchor is a lever made of
+nothing on the rod's spin about its axis (2.3e-10 kg·m² for 100756's), and the closing joint loaded it at that
+lever: the rod spun to 47,000 rad/s in a step. No one can build a joint out in the air, so the fuzzer must not; what
+it should test is the core on a linkage someone could build. Four of the ten failing seeds (100484, 100520, 100616 and
+100756) failed only through such loops.
+
+- Tried and dropped: a bar that may pass through the other links (it brought back 100520 and 100756, and a bar
+  through a link is again a part no one could build).
+- Test `every_loop_a_chain_closes_is_anchored_on_both_its_links` (`kn-stress`, `fuzz/tests.rs`): over the chain
+  seeds 100000 to 100800 and those four, every loop joint lies within both its bodies' bounds and 5 mm, and at least
+  five loops are drawn (ten are); before, seed 100080's loop was anchored 2.2 m from its body's centre.
+
+**What it changes.** With §162, the fuzzer's 200 seeds still have ten that fail, but not the same ten. 100520,
+100616 and 100756 now hold every invariant. 100380, 100468 and 100692 are new: each now closes its loop through a
+bar, and each holds with loops off. 100692's failure is one of its links alone, which gains 42 J on its 47 J scale on
+main too; 100484 now fails through its bar loop and its ninth link alone (0.4 J on 1.4 J, 0.07 J on main). Those
+single bodies are the next to cut.

@@ -1,7 +1,7 @@
 //! The fuzzer's mechanical cases: random chains, piles and a coupled actuator, and their checks.
 
 use kn_math::{DQuat, DVec3};
-use kn_physics::limits::{DENSEST_DENSITY, LARGEST_MASS_RATIO, LIGHTEST_DENSITY, SMALLEST_PART};
+use kn_physics::limits::{DENSEST_DENSITY, LARGEST_MASS_RATIO, LIGHTEST_DENSITY, SMALLEST_PART, ratio_allowed};
 use kn_physics::{
     BodyDesc, BodyId, Compliance, JointDesc, JointKind, MassProperties, Material, Member, Pose, Section, Settings,
     Shape, World,
@@ -332,13 +332,116 @@ fn laid_out(
     Ok(out)
 }
 
+/// Whether the world point `p` lies within `b`'s bounds grown by the smallest real part ([`SMALLEST_PART`]): where a
+/// joint could be fixed to it. A loop the fuzzer closed at one link's centre from another far from it hung its anchor
+/// in the air: 8.5 cm off a 3 mm rod's axis (seed 100756), 0.9 m off a 9 mm one (100484). Such an anchor is a lever
+/// of nothing on the rod's own spin, whose inertia about its axis (`m r² / 2`, 2.3e-10 kg·m² for the first) then
+/// carries a load's moment at that lever: the loop drove the rod to 47,000 rad/s in a step. An anchor on the part
+/// itself is no further off its axis than its own section, so its spin is loaded no harder than its mass (decision
+/// 163, #43).
+fn reaches(world: &World, b: BodyId, p: DVec3) -> bool {
+    let (Some(shape), Some(pose)) = (world.shape(b), world.pose(b)) else { return false };
+    let local = pose.inverse().transform_point(p).abs();
+    local.cmple(shape.local_half_extents() + DVec3::splat(SMALLEST_PART.value())).all()
+}
+
+/// A loop closed between a link of the chain's first half and one of its second (`n` links drawn), a ball joint at
+/// the second's centre: straight from the first where it reaches that centre (`reaches`), else through a bar from it
+/// (`closing_bar`), as a linkage is built; a loop's anchor out in the air past a link is no part anyone could build.
+/// The second link is the one drawn, or the next on from it (round the second half) that either way can join. The
+/// bar, if one is built, with the two links it joins.
+///
+/// # Errors
+///
+/// A body the core refuses (the fuzzer's fault).
+fn close_loop(
+    rng: &mut Rng,
+    world: &mut World,
+    links: &[BodyId],
+    n: usize,
+) -> Result<Option<(BodyId, BodyId, BodyId)>, String> {
+    let (i, k) = (rng.below(n / 2), rng.below(n / 2));
+    let j = n / 2 + k;
+    let (Some(&a), Some(&b)) = (links.get(i), links.get(j)) else { return Ok(None) };
+    let p = world.pose(b).map_or(DVec3::ZERO, |p| p.position);
+    let Some(mut d) = link_joint(rng, world, a, b, p, DVec3::X) else { return Ok(None) };
+    if off("LOOP") {
+        return Ok(None);
+    }
+    d.kind = JointKind::Ball;
+    let half = links.get(n / 2..).unwrap_or_default();
+    let order = half.iter().skip(k).chain(half.iter().take(k));
+    for &c in order {
+        let p = world.pose(c).map_or(DVec3::ZERO, |p| p.position);
+        if reaches(world, a, p) {
+            let _ = world.add_joint(a, c, &joined_at(d, world, a, c, p));
+            return Ok(None);
+        }
+        if let Some(bar) = closing_bar(world, links, a, c)? {
+            let _ = world.add_joint(bar, c, &joined_at(d, world, bar, c, p));
+            return Ok(Some((bar, a, c)));
+        }
+    }
+    Ok(None)
+}
+
+/// `d` anchored at the world point `p` on `parent` and `child`, its frame the world's axes.
+fn joined_at(mut d: JointDesc, world: &World, parent: BodyId, child: BodyId, p: DVec3) -> JointDesc {
+    let (pp, pc) = (world.pose(parent).unwrap_or_default(), world.pose(child).unwrap_or_default());
+    let frame = along(DVec3::X);
+    d.anchor_parent = pp.inverse().transform_point(p);
+    d.frame_parent = pp.rotation.inverse() * frame;
+    d.anchor_child = pc.inverse().transform_point(p);
+    d.frame_child = pc.rotation.inverse() * frame;
+    d
+}
+
+/// A bar closing a loop from link `a` to link `b`'s centre, as a linkage is built: from the point of `a`'s bounds
+/// nearest that centre, 1 cm across, its mass the geometric mean of theirs (within real densities and mass ratios), and
+/// ball-jointed to `a`. `None`, and no bar, where it would lie inside another link, reach below the ground, or be
+/// shorter than the smallest part. Built with no draw, so the rest of the case is drawn as before.
+///
+/// # Errors
+///
+/// A body the core refuses (the fuzzer's fault).
+fn closing_bar(world: &mut World, links: &[BodyId], a: BodyId, b: BodyId) -> Result<Option<BodyId>, String> {
+    let (Some(pa), Some(pb), Some(shape)) = (world.pose(a), world.pose(b), world.shape(a)) else { return Ok(None) };
+    let e = shape.local_half_extents();
+    let from = pa.transform_point(pa.inverse().transform_point(pb.position).clamp(-e, e));
+    let (span, r) = (pb.position - from, SMALLEST_PART.value());
+    let lowest = kn_math::det::min(from.y, pb.position.y) - r;
+    if span.length() < SMALLEST_PART.value() || lowest < CLEARANCE {
+        return Ok(None);
+    }
+    let shape = capsule(r, span.length());
+    let kg = (mass(world, a) * mass(world, b)).sqrt();
+    let (lo, hi) = (LIGHTEST_DENSITY.value(), DENSEST_DENSITY.value());
+    let density = (kg / shape.volume().value()).clamp(lo, hi);
+    let kg = density * shape.volume().value();
+    if !(ratio_allowed(kg, mass(world, a)) && ratio_allowed(kg, mass(world, b))) {
+        return Ok(None);
+    }
+    let pose = Pose::new(from + span / 2.0, along(span));
+    let bar = built(world, &BodyDesc::dynamic(shape, of_density(density), pose))?;
+    let mut others: Vec<BodyId> = links.iter().copied().filter(|&l| l != a && l != b).collect();
+    others.push(bar);
+    let clear = !world.overlaps_among(&others, Meters::new(1e-3)).iter().any(|&(x, y, _)| x == bar || y == bar);
+    let at_a = pa.inverse().transform_point(from);
+    let joint = JointDesc::new(JointKind::Ball, at_a, pose.inverse().transform_point(from), DVec3::X);
+    if !(clear && world.add_joint(a, bar, &joint).is_ok()) {
+        world.remove_body(bar);
+        return Ok(None);
+    }
+    Ok(Some(bar))
+}
+
 /// How many directions a link is drawn in before its chain ends there (`laid_out`).
 const TRIES: usize = 16;
 
 /// A chain of 2 to 61 random links of real sizes, materials and mass ratios (`kn_physics::limits`), held at one end
-/// or free, with no link drawn inside another (a part no one could build), sometimes closed by a loop (some mismatched), some links flung at up to 100 m/s, and a body grafted on
-/// mid-run. It starts clear of the ground: a link begun inside it is pushed out, and that work is the contact's, not
-/// an energy the solver made.
+/// or free, with no link drawn inside another (a part no one could build), sometimes closed by a loop where its links
+/// reach each other, some links flung at up to 100 m/s, and a body grafted on mid-run. It starts clear of the ground: a
+/// link begun inside it is pushed out, and that work is the contact's, not an energy the solver made.
 ///
 /// # Errors
 ///
@@ -382,18 +485,9 @@ pub(crate) fn chain(rng: &mut Rng) -> Result<WorldTrial, String> {
         prev = Some(b);
         at += dir * len;
     }
+    let mut bars = Vec::new();
     if n > 3 && rng.chance(0.3) {
-        let (i, j) = (rng.below(n / 2), n / 2 + rng.below(n / 2));
-        if let (Some(&a), Some(&b)) = (links.get(i), links.get(j)) {
-            // Closed at b's centre, from a: mismatched unless they happen to meet.
-            let p = world.pose(b).map_or(DVec3::ZERO, |p| p.position);
-            if let Some(mut d) = link_joint(rng, &world, a, b, p, DVec3::X)
-                && !off("LOOP")
-            {
-                d.kind = JointKind::Ball;
-                let _ = world.add_joint(a, b, &d);
-            }
-        }
+        bars.extend(close_loop(rng, &mut world, &links, n)?);
     }
     if !anchored
         && rng.chance(0.3)
@@ -412,7 +506,15 @@ pub(crate) fn chain(rng: &mut Rng) -> Result<WorldTrial, String> {
         .flatten()
         .filter(|_| !off("GRAFT"))
         .map(|b| (super::STEPS / 2, b));
-    let (links, graft) = kept(&mut world, links, graft);
+    let (mut links, graft) = kept(&mut world, links, graft);
+    // A closing bar is checked with the links while both its ends are kept (`kept`), and goes with either.
+    for (bar, a, b) in bars {
+        if world.pose(a).is_some() && world.pose(b).is_some() {
+            links.push(bar);
+        } else {
+            world.remove_body(bar);
+        }
+    }
     let mut t = WorldTrial::new(world, links);
     t.graft = graft;
     Ok(t)
