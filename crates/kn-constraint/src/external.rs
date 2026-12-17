@@ -90,7 +90,7 @@ impl Scene<'_> {
     /// body's travel is by the trapezoid rule on its velocities at the substep's start and the free motion's end
     /// (exact under a steady push, as a round contact's slip is read, `rows.rs`); a ball joint's travel is by its
     /// free rate. A lone body's travel is its drift instead, added apart (`external_rows`).
-    fn free_motion(&self, row: &Row, h: f64) -> (f64, f64) {
+    pub(crate) fn free_motion(&self, row: &Row, h: f64) -> (f64, f64) {
         let link = |tree: usize, link: usize| self.trees.get(tree).and_then(|t| t.links.get(link));
         let rate = if h > 0.0 { 1.0 / h } else { 0.0 };
         row.sides.iter().fold((0.0, 0.0), |(travel, was), s| {

@@ -11,19 +11,19 @@ use crate::{Anchor, BodyDesc, BodyId, Drive, Drum, JointId, JointKind, Material,
 const EA: f64 = 7.3e7;
 const D: f64 = 0.04;
 
-fn fixed(w: &mut World, at: DVec3) -> BodyId {
+pub(super) fn fixed(w: &mut World, at: DVec3) -> BodyId {
     w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(at))).unwrap()
 }
 
 /// A steel block of `kg`.
-fn block(w: &mut World, at: DVec3, kg: f64) -> BodyId {
+pub(super) fn block(w: &mut World, at: DVec3, kg: f64) -> BodyId {
     let side = (kg / Material::STEEL.density.value()).cbrt();
     w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(side)), Material::STEEL, Pose::at(at))).unwrap()
 }
 
 /// A winch drum, a 0.8 m steel cylinder of 0.35 m about z at `at` on a hinge to a fixed base: the drum, its hinge and
 /// its rope's centreline radius.
-fn winch(w: &mut World, at: DVec3) -> (BodyId, JointId, f64) {
+pub(super) fn winch(w: &mut World, at: DVec3) -> (BodyId, JointId, f64) {
     let base = fixed(w, at + DVec3::new(0.0, 0.0, 0.6));
     let shape = Shape::Cylinder { half_length: Meters::new(0.4), radius: Meters::new(0.35) };
     let turn = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
@@ -39,7 +39,7 @@ fn winch(w: &mut World, at: DVec3) -> (BodyId, JointId, f64) {
 
 /// A rope wound on `drum` (its body turned from x to z, as [`winch`] lays it) to `end`, with `spooled` metres on the
 /// drum, `kg_m` a metre, laid at `tension`, its retardation `tau`.
-fn wound(drum: BodyId, spooled: f64, end: BodyId, kg_m: f64, tension: f64, tau: f64) -> RopeDesc {
+pub(super) fn wound(drum: BodyId, spooled: f64, end: BodyId, kg_m: f64, tension: f64, tau: f64) -> RopeDesc {
     let turn = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
     let rim = Drum {
         centre: DVec3::ZERO,
@@ -187,7 +187,7 @@ fn two_block_rig(stall: f64, tau: f64) -> (World, JointId, BodyId, crate::RopeId
 }
 
 /// A hinge's rate, rad/s.
-fn rate(w: &World, hinge: JointId) -> f64 {
+pub(super) fn rate(w: &World, hinge: JointId) -> f64 {
     match w.joint_motion(hinge) {
         Some(crate::JointMotion::Turning { rate, .. }) => rate.value(),
         Some(crate::JointMotion::Sliding { rate, .. }) => rate.value(),

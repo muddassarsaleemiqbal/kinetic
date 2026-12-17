@@ -29,6 +29,7 @@ mod payload;
 mod pour;
 mod rest;
 mod rolling;
+mod rope_damping;
 mod rope_limits;
 mod rope_loop;
 mod ropes;

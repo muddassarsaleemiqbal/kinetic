@@ -57,6 +57,10 @@ pub(crate) enum Kind {
         /// them as points of their bodies (`ropes.rs`, `Part::rope_moves`); `None` until it has run, or where it moved
         /// neither end.
         reached: Option<f64>,
+        /// Where `C` stood (m) at the substep's start: as built, less how far its sides on trees that hold forces had
+        /// already moved along it in their free motion (`ropes.rs`, `Part::rope_target`); its damper reads its rate
+        /// from here.
+        start: f64,
     },
     /// An external row (`external.rs`).
     External {

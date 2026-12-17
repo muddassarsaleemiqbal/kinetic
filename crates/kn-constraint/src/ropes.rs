@@ -46,16 +46,30 @@ impl Scene<'_> {
             // Its tension is not held through the free motion (`held.rs`): held, a sheave between two spans was spun
             // up by the last substep's tensions and its rows fought it, and a 5 t load fell through its rope.
             let lambda = if s.lambda_step > 0.0 { s.lambda * h / s.lambda_step } else { 0.0 };
-            rows.push(Row {
+            let c = s.free - s.span.length();
+            let mut row = Row {
                 sides,
-                kind: Kind::Rope { beta, gamma, slide: 0.0, reached: None },
+                kind: Kind::Rope { beta, gamma, slide: 0.0, reached: None, start: c },
                 owner: Owner::Rope { rope: ri, segment: k },
-                c: s.free - s.span.length(),
+                c,
                 mass: 0.0,
                 fast: NO_FAST,
                 lambda,
                 held: 0.0,
-            });
+            };
+            // Where `C` stood at the substep's start: a side on a tree that holds forces is built where its free motion
+            // has already taken it (`drift.rs`), so that motion's travel along the span is taken back, as an external
+            // row's is (`external.rs`, `free_motion`). A lone side is built at the substep's start.
+            let (travel, _) = self.free_motion(&row, h);
+            if let Kind::Rope { start, .. } = &mut row.kind {
+                *start = c - travel;
+            }
+            // A row on lone bodies alone gets no drift from `add_drift`, which adds it only to rows on a tree that holds
+            // forces; but the packed solver moves a lone body by its free motion's drift all the same.
+            if !crate::rows::row_trees(&row).into_iter().flatten().any(|t| self.holds(t)) {
+                row.c += self.row_drift(&row, h);
+            }
+            rows.push(row);
         }
     }
 }
@@ -63,11 +77,16 @@ impl Scene<'_> {
 impl Part<'_> {
     /// The position term of a rope span's row, `β c + (1 − β) δ`, read the same in both passes.
     ///
-    /// The drift `δ` (`drift.rs`) is how far the bodies move over the substep beyond `h J v` reads: a body hanging at
-    /// rest is moved from its start by `h v` plus its free motion's drift, so its rate `J v` reads `−g h / 2`. Its
-    /// position after the substep is `c + h J v`, `c` holding the drift, which the spring reads; its true rate of
-    /// stretch is `J v + δ / h`, which the damper reads: on `J v` alone a 5 t load hanging at rest carried 35 kN of
-    /// its 49 kN in the damper, and its rope stretched a quarter of what it should.
+    /// Its position after the substep is `c + h J v` (`c` holding the drift, `drift.rs`), which the spring reads; its
+    /// true rate of stretch is `(c + h J v − C₀) / h = J v + δ / h` with `δ = c − C₀`, `C₀` where it stood at the
+    /// substep's start (`Kind::Rope`'s `start`), which the damper reads. On a lone body `δ` is its free motion's drift
+    /// beyond `h v`: a body hanging at rest is moved from its start by `h v` plus that drift, so its rate `J v` reads
+    /// `−g h / 2`, and on `J v` alone a 5 t load hanging at rest carried 35 kN of its 49 kN in the damper, its rope
+    /// stretched a quarter of what it should. On a tree that holds forces, built at its free motion's end, `δ` is that
+    /// motion's travel less `h J v_free`: taken from the free motion's end instead (#104), a turning drum's damper read
+    /// only the change the solve made to the drum's rate, as if the rope were made fast to the drum's free motion; a
+    /// drum winding against a made-fast end pulled with its spring alone, and a heavily damped rope two-blocked
+    /// threw its drum back at five times the rate it came in.
     ///
     /// The relaxing pass reads the same, not the positions as they now stand (as a soft joint's spring is read in
     /// Box2D's relaxing pass; Catto, "Solver2D", 2024). Read there, the biased impulse, half the load's, was the
@@ -76,18 +95,12 @@ impl Part<'_> {
     /// rest rings once about its stretch, by `g h / (2 ω)` at the rope's frequency `ω` (60 µm, 4 % of the tension, for
     /// 5 t on 4 m of 40 mm rope at 960 Hz).
     pub(crate) fn rope_target(&self, row: &Row, beta: f64) -> f64 {
-        beta * row.c + (1.0 - beta) * (row.c - self.rope_built(row))
-    }
-
-    /// Where a rope span's `C` stood as its rope was brought up to the bodies (`Scene::advance_ropes`).
-    fn rope_built(&self, row: &Row) -> f64 {
-        let Owner::Rope { rope, segment } = row.owner else { return row.c };
-        self.ropes.get(rope).and_then(|r| r.segments.get(segment)).map_or(row.c, |s| s.free - s.span.length())
+        beta * row.c + (1.0 - beta) * (row.c - rope_start(row))
     }
 
     /// A rope span's impulse in the relaxing pass once the loop joints' projection has moved its ends, to `C₁`
     /// (`reached`): the spring and damper read where the bodies now stand, `h (k u₁ + c (u₁ − u₀) / h)` with
-    /// `u = −C`, `u₀` as built, taken as it stands within the rope's bound (it only pulls), with no second implicit
+    /// `u = −C`, `u₀` at the substep's start, taken as it stands within the rope's bound (it only pulls), with no second implicit
     /// solve (`spikes/soil/RESULTS.md`, defect 2; #97). The relaxing pass's `C + h J v` (`rope_target`) cannot see a
     /// move made after it: a stiff rope (EA 20 MN) from a driven four-bar's coupler, its loop projected every substep,
     /// carried 0.4 to 0.9 % less than `k u` at the positions reached; read here it carries `k u` to rounding
@@ -99,7 +112,7 @@ impl Part<'_> {
         if gamma <= 0.0 || h <= 0.0 {
             return None;
         }
-        let pull = -(beta * c1 + (1.0 - beta) * (c1 - self.rope_built(row))) / (h * gamma);
+        let pull = -(beta * c1 + (1.0 - beta) * (c1 - rope_start(row))) / (h * gamma);
         Some(kn_math::det::max(pull, 0.0))
     }
 
@@ -157,5 +170,13 @@ impl Part<'_> {
                 *reached = Some(c1);
             }
         }
+    }
+}
+
+/// Where a rope span's `C` stood at the substep's start (`Kind::Rope`'s `start`).
+fn rope_start(row: &Row) -> f64 {
+    match row.kind {
+        Kind::Rope { start, .. } => start,
+        _ => row.c,
     }
 }
