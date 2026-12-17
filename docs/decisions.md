@@ -11438,3 +11438,26 @@ the crate is the physics alone, and the rows on a machine's bodies are `kn-coupl
 **Next parts.** Ground pressure under the road wheels (the flexible belt between rollers, TR-02); per-shoe shear with
 grousers and the shoe-sum thrust against Wong's closed form (TR-01); skid steering (TR-03); the de-tracking criterion
 and rubber tracks (TR-05's analytic form).
+
+## 230. The shoe belt: Dahl bristles on discrete shoes, exact at any step; TR-01 green (plan 1.12, part 2) (2026-12-17)
+
+**Why.** `tracks.md` §4.2 and TR-01: the analytic belt's thrust comes from discrete shoes, each with its own shear
+state, and must match Wong's closed forms.
+
+**Chosen** (`kn-track`, `shoe/`).
+- **The bristle.** Each shoe carries Dahl's `dz/dt = a − |a| z / K` with `a = w u`, stepped by its exact solution
+  for a held slip, `z₀ e^(−x) + a h φ(x)` (Dahl 1968; Canudas de Wit et al. 1995). Sheared one way it is Janosi and
+  Hanamoto's law exactly; with Wong and Preston-Thomas's hump `η(j)` on its share it is their brittle law exactly.
+  Both are checked to 1e-12 at steps from 1/240 s to 0.4 s.
+- **The run.** `⌈L/p⌉ + 2` slots a pitch apart; a slot's contact fraction is its overlap with the run, so the slots
+  carry the whole load at any phase. A shoe is stepped at the exact mean of its fraction over the stretch it travels
+  (from the fraction's piecewise-quadratic integral), and the belt advances in pieces of at most a quarter pitch, so
+  a slot wraps where it has no contact. The result is exact for a held slip: TR-01's shoe-sum gate (1e-6) holds on
+  sandy loam and snow from 2 % to 80 % slip.
+- **Against Wong's continuous form** (ductile, flat shoes): within 0.5 % at every slip, against the prototype's
+  +1.2–4.4 %. The difference is that here a shoe's shear builds with its contact as it rolls on (`w` in the bristle,
+  as the design writes it), where the prototype sheared each shoe as one unit from touchdown.
+- **On rigid ground** a shoe holds `μ N`, with `μ` the part's own (steel or rubber pad on rock or paving); the crate
+  keeps no table of it, since the design's ranges have no source.
+
+**Next.** Ground pressure under the road wheels (TR-02), then skid steering with the lateral bulldozing (TR-03).

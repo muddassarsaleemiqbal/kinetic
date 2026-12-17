@@ -10,3 +10,4 @@
 //! validation cases are tests beside the models they check.
 
 pub mod running;
+pub mod shoe;
