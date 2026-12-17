@@ -1,7 +1,7 @@
 //! A rope's damper reads its span's true rate of stretch, whichever solver moves its ends (#104): a drum turning
 //! against a made-fast end, and a load hung at rest over a fixed sheave.
 
-use super::rope_limits::{block, fixed, winch, wound};
+use super::rope_limits::{block, fixed, rate, two_block_rig, winch, wound};
 use super::sixtieth;
 use kn_math::DVec3;
 use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMeters, Newtons, Seconds};
@@ -99,5 +99,29 @@ fn a_damped_rope_holding_a_load_at_rest_stretches_by_its_weight() {
         }
     }
     assert!((stretch / expected - 1.0).abs() < 5e-3, "the rope stretched {stretch} m against {expected} m");
+    assert_eq!(w.faults(), 0);
+}
+
+/// A heavily damped rope's block held against its head, saved and restored, goes on as the world it was saved from, to
+/// the bit (decisions §124): the block's contacts solved in its rope's block and the damper's rate read from the
+/// substep's start are rebuilt each substep from the saved state, with nothing of their own to save.
+#[test]
+fn a_damped_two_blocked_rope_restores_bit_for_bit() {
+    let (mut w, hinge, block, rope, ..) = two_block_rig(1500.0, 0.05);
+    // The block meets the head at about 2.3 s.
+    for _ in 0..180 {
+        sixtieth(&mut w);
+    }
+    let mut back = World::restore(&w.save().unwrap()).unwrap();
+    for n in 0..120 {
+        sixtieth(&mut w);
+        sixtieth(&mut back);
+        let (a, b) = (w.pose(block).unwrap(), back.pose(block).unwrap());
+        assert!(a.position.to_array() == b.position.to_array(), "sixtieth {n}: {a:?} and {b:?}");
+        assert!(a.rotation.to_array() == b.rotation.to_array(), "sixtieth {n}: {a:?} and {b:?}");
+        assert!(rate(&w, hinge).to_bits() == rate(&back, hinge).to_bits(), "sixtieth {n}");
+        let (ta, tb) = (w.rope_tension(rope, 0).unwrap().value(), back.rope_tension(rope, 0).unwrap().value());
+        assert!(ta.to_bits() == tb.to_bits(), "sixtieth {n}: {ta} N and {tb} N");
+    }
     assert_eq!(w.faults(), 0);
 }

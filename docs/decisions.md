@@ -8846,3 +8846,69 @@ resistance at that depth to 1e-9, and a second wheel 1.5 m behind under the same
 meets 0.1 % of the leader's resistance (under 2 %). The ledger is exact. (Loaded by a straight ramp ending at full
 rate, the wheel came to rest 1.2 % deeper: its momentum at the ramp's end, pressed into soil that does not spring
 back.) The shoe's tests pass unchanged.
+
+## 145. A heavily damped rope into two-block: its damper reads the true rate, and its block solves the held body's contacts (#104) (2026-12-17)
+
+**The fault** is §107's left open: a rope with a 50 ms damper hauled into two-block threw its drum back at −2.7 rad/s
+from 0.52 rad/s in, and the block fell 6 cm and struck again
+(`a_heavily_damped_rope_into_two_block_does_not_throw_its_drum_back`, ignored). Three causes, found in turn, each fixed
+without clamping, a looser tolerance or added damping.
+
+**1. The damper read the wrong rate** (`kn-constraint`, `ropes.rs`). A rope row on a tree that holds forces is built
+after that tree's free motion, its `c` the span where the free motion leaves it, `c = C + h J v_free` (§22, `drift.rs`).
+The damper read its rate as `(c − c_built) / h` from there, so it saw only what the solve changed of the span's rate,
+not a turning drum's own turning. A drum wound against a made-fast end showed it plainly: the tension was half the
+Kelvin-Voigt `k u (t + τ)` (Flügge, *Viscoelasticity*, 2nd ed., 1975, chapter 1). The row now keeps `start`, where its
+span stood at the substep's start (its `c` less what its sides' free motion moved along it, `Part::free_motion`), and
+the damper reads its rate from there (`Part::rope_target`, `rope_start`). A rope on lone bodies alone keeps the lone
+drift as before. Two tests pin it: the drum against a fixed end to 0.1 % of `k u (t − h/2 + τ)` (52 % off before), and a
+damped rope holding 5 t at rest over a fixed sheave stretching `m g L₀ / E A` to 0.5 % (1.58 mm against 2.69 before).
+With this alone the drum was thrown back at −0.15 rad/s.
+
+**2. The contact and the rope were solved in turn.** The block is a packed body; its contact with the head was the
+packed solver's and its rope the general solver's, handed across once a pass (§107). Routing the block's contacts to the
+general solver alone, swept beside the rope's block, still threw it back (−0.25 rad/s): the sweep and the block still
+meet in turn. Now a packed body a general rope holds is marked (`Lone::tied`, by `plan_ropes`, which runs before the
+pairs are planned); its pairs go to the general solver; and the normals of its contacts against a static or packed body
+are rows of the rope's block (`Kind::Normal`'s `tied`; `joint_blocks` takes them after the joint rows). In the block a
+tied normal is the swept contact's soft step as a compliance, `γ = A_ii i / m` (the fixed point of Catto's soft update
+`Δλ = −m (J v + b) / A_ii − i λ` is `J v + b + γ λ = 0`; Catto, "Solver2D", 2024), with `λ ≥ 0`; its friction stays
+swept, bounded by the normal's impulse from the block. Unlike §107's tried plan, the block stays a packed body for
+everything else (its integration, its other ropes), so the swung hook is unchanged.
+
+**3. The damper read the contact's projection.** With the contact in the block, the stall chattered at five times the
+load: the projection moved the block out of the head by micrometres a substep, `rope_moves` read that as the span's move
+(§97), and a 3 MN·s/m damper answered it. The projection is now split: the blocks' joint rows (`project_blocks`, which
+leaves Normal rows out), then `rope_moves`, then the contacts (`project_contacts`, tied normals with them), so a rope
+reads where the loop joints moved its ends, not the contacts' corrections. Unchanged for every scene without a tied
+normal: the two passes run in the same order as before, `rope_moves` between them.
+
+**Not tied: a contact against a general tree.** On scene A the hook rests on its jib head's sheaves, which are pinned by
+loop joints. Tied, its normals were dependent across the block's loop equalities, the block could not be reduced (§31's
+`Reduced::new` found 24 to 27 null directions crossing it) and was solved whole, and it held a self-stress of about 600
+N·s across three sheave pins; a later jolt then left a loop open 2.4 mm after the projection
+(`the_machine_works_ten_seconds_with_no_fault_and_its_loops_shut`). Such a contact is swept in the general solver, as on
+main; the in-turn solve stays for a heavily damped hoist into a head that is a general tree. Closing that wants the
+block's dense solve to take dependent contact rows across its equalities without a self-stress, a change to
+`block/reduce.rs` for the solver's owner.
+
+**Tests.** The damped two-block test passes un-ignored: the drum never turns back (0.0 rad/s against −2.7), the block at
+most 1.03 mm from the head, the stalled rope at 0.995 of the motor's stall pull. The light (2 ms) two-block test keeps
+its bounds: thrown back −0.11 rad/s, the peak 8.1 kN under its 58.3 kN bound, 0.995 stalled. The 18 `kn-physics` rope
+tests pass. A damped two-blocked world saved against its head restores bit for bit (§124): the tied flags and the rows'
+`start` are rebuilt each substep from the saved state, with nothing of their own to save.
+
+**Scenes** (`hash all 1 1200`, against `origin/main` at `152ba1b`). All eleven, A-machine to I-vehicle, the same bit for
+bit, on one thread as on the pool: no scene has a packed body that a general rope holds touching a static or packed
+body. The damper's change moved none either (not traced scene by scene). No stress run is due, as none changed. Times
+under other sessions' load were within their noise: A-machine 1.9 s against 2.0, F 50.1 against 57.9, G 381.7 against
+417.9, the branch's run under the heavier load; on a scene without a tied normal the change adds only the flags' plan
+and the projection's split, which runs the same steps.
+
+**Not done: mass nodes on slack spans** (part 1 of #104; Servin et al., "Hybrid, multiresolution wires with massless
+frictional contacts", IEEE TVCG 17(7), 2011). Left out of this change, not started: the session went to the three causes
+above. What it needs, for whoever takes it: a node is a body the rope owns, neither a tree link nor a static side, so a
+rope row has no side for it today (`rows.rs`, `Side`); inserting and removing nodes mid-run changes the rope's spans and
+the islands' bodies, which the save (§124), the replay of a large tree's projection and `kn-implicit`'s export of crane
+ropes all read; and the insertion test (by `w L / T` against a stated tolerance) has to split a span's free length and
+its momentum exactly. §107's weight on the spans' ends stays the model of a span's mass meanwhile.

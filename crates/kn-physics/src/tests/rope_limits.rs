@@ -167,7 +167,7 @@ fn a_hook_swung_over_its_sheave_leaves_it_and_takes_it_back() {
 /// turned by a motor of stall torque `stall` falling by its damping 1.5 kN·m a rad/s (a hydraulic motor at its relief
 /// pressure), the rope's retardation `tau`, at 4 substeps. Returns the world, the drum's hinge, the block, the rope,
 /// the head's underside, the drum's radius and the block's side.
-fn two_block_rig(stall: f64, tau: f64) -> (World, JointId, BodyId, crate::RopeId, f64, f64, f64) {
+pub(super) fn two_block_rig(stall: f64, tau: f64) -> (World, JointId, BodyId, crate::RopeId, f64, f64, f64) {
     let mut w = World::new(crate::Settings { substeps: 4, ..crate::Settings::default() });
     let g = w.settings().g().value();
     let (drum, hinge, r) = winch(&mut w, DVec3::new(0.0, 10.0, 0.0));
