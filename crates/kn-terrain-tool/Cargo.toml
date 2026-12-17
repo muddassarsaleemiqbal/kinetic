@@ -1,7 +1,7 @@
 [package]
 name = "kn-terrain-tool"
 version = "0.1.0"
-description = "Tools in soil: Reece's earthmoving equation with McKyes's wedge, the bucket's ISO 7451 capacity and Beverloo discharge."
+description = "Tools in soil: Reece's earthmoving equation with McKyes's wedge, the swept cut, bucket capacity, Beverloo discharge, blade and plough."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

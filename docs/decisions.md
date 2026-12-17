@@ -8174,3 +8174,48 @@ restored goes on step for step as the original; a sand trench caves and a clay o
 **For the speed phase.** No `height_cache` yet (each query sums the kinds); halo lookups binary-search the directory;
 phase 3 applies edits on one thread; the 1 Hz tick bakes every made patch rather than only changed ones. None of these
 changes a result.
+
+## 131. Contact patches and tools, `kn-terrain-contact` and `kn-terrain-tool`: what was built, where it leaves the design, and what waits for data (plan 1.09) (2026-12-17)
+
+**What was built.** `kn-terrain-tool`: Reece's equation over McKyes's wedge with McKyes–Ali crescents and Swick–
+Perumpral's speed term, its failure plane found by a 16-point bracket and 16 golden-section steps (within 1e-4 of a
+20,000-point scan over more than 300 cases, §8 test 14); a bucket's ISO 7451 heap; Beverloo's discharge; the
+swept-volume cut (§8 test 15: within 1 % from 2 mm/s to 2 m/s, the same at every step size); a blade's pile and
+mouldboard; a plough body's share, mouldboard and landside. `kn-terrain-contact`: the `PatchQuery`, `PatchSample`
+and `PatchCommit` seam; Hegedus–Bekker bulldozing; Holm's multi-pass reloading; Lyasko's slip-sinkage and grouser
+side shear. Each piece is checked against a hand calculation or a closed form.
+
+**Where it leaves the design, and why.**
+- **Bulldozing uses Vesić's closed-form bearing factors**, as `kn-terrain-soil` does: Wong reads Terzaghi's from a
+  chart that has no closed form.
+- **Middle-of-range values where the source gives a range:** Holm's reload factor 0.885; Lyasko's slip-sinkage `k_s`
+  0.40 for sand, loam and clay and 0.25 for snow, none for the other kinds until cited; the excavation rate 0.115;
+  Beverloo's `C` 0.60 (0.55–0.65, Mankoc et al. 2007) with `k` 1.4 (Choi, Kudrolli & Bazant 2005, eq. 13). The slot
+  form's constant is not given there, so the caller passes it.
+- **`PatchSample` leaves out viscous drag and abrasiveness**: no soil row has a cited number for either yet.
+  Positions are `[Meters; 3]` and directions `[f64; 3]` rather than a vector type, so the seam needs no maths crate.
+- **The swept cut removes the whole units of `F · D₀`**, where `F` is the fraction of the cell swept so far and `D₀`
+  the cut's depth at first contact, instead of cutting `f_area ×` the depth left each step: that rule leaves `e⁻¹` of
+  a cell behind at fine steps.
+- **A blade is its edge's cut (with the loose cells over the wedge as surcharge), the pile's Coulomb sliding
+  `m g tan φ + c A`, and the mouldboard lifted by `tan δ` of that push.** The capacity `k_blade · w · h² / (2 tan θ)`
+  is an outcome to check, as §4.2 B says, so it is not coded.
+- **A plough body adds the slice's turning on the mouldboard as a jet on a curved vane, Coulomb friction along the
+  face, and the landside's friction against the lateral force.** It leaves out the slowing of the slice by its own
+  friction and the work of lifting it over: no public model found gives either for a mouldboard.
+- **A ripper is a crescent cut over its whole depth for now**: Godwin and Spoor's lower-zone factors and critical
+  depth are not reachable as public text, so the two-zone split waits for them.
+
+**Measured, not tuned (§8 test 10).** In the design's loam (c 2–10 kPa, φ 28°, δ 15°), a 0.35 m × 0.2 m share at
+rake 25° with a 40° mouldboard gives 0.27–0.59 of ASABE D497.5's medium-soil plough draft alone and 0.36–0.63 with
+the mouldboard and landside, at 5–10 km/h. That is below the standard's −40 % edge at low cohesion. No factor was
+raised to close it; the check waits for a cited mouldboard pressure model (the slice's weight on the face and the
+lift work), listed in #109.
+
+**What waits for data, listed in #109.** §8 test 5 (Holm's rig data), test 7's measured half (McKyes & Ali's
+tables), test 8 (Godwin & Spoor), test 9 (Blouin, Hemami & Lipsett's instrumented cuts), test 10's plough half, and
+test 22 (an excavator's rated forces, with machines in 1e). Tests 3, 4, 19 and 20 need a wheel, a track, hydraulics
+or an outrigger and run in 1.10's lab or with 1d and 1e.
+
+**For the speed phase.** The swept cut clips every cell under the lip's quad each step, and converts to whole units
+by bits; the cut solves its plane from cold each call (no warm start yet).
