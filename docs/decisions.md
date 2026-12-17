@@ -11045,3 +11045,22 @@ for it to be fitted to cold-start data, ENG-08) with the spray's evaporative coo
 the delay's temperature; no cetane term yet. Wiebe with `a` = 5, `m` = 2 from the spark and `m` = 1 from a diesel's
 ignition. Douaud–Eyzat's end gas compressed isentropically (`γ` 1.35) from IVC while under 95 % burned. Blow-by is
 orifice flow past the rings at the cylinder's state.
+
+## 216. Friction, oil and bearings: Walther fits to typical grades, a laminar gallery, and estimated bearing seizure (plan 1.18, part 3) (2026-12-17)
+
+**Viscosity** is ASTM D341's Walther line through a grade's 40 °C and 100 °C kinematic viscosities. No product data
+sheet is in hand, so the grades are "typical" values set inside SAE J300's 100 °C bands (15W-40: 110 and
+14.8 mm²/s; 5W-30: 68 and 11.5): estimates. The 15W-40 fit gives 7.7 Pa·s at −20 °C, near J300's 7.0 Pa·s cranking
+limit for a 15W oil (from memory). Friction's reference viscosity is warm oil at 90 °C; the cold-cranking friction
+ratio at −20 °C comes out 6.4× (ENG-02 expects 6–9×).
+
+**Chen–Flynn** with the design's coefficients, `(μ/μ_ref)^0.30` and a Stribeck factor `1 + 0.3/(1 + S̄_p²)` (its form
+and its 1 m/s scale are estimates giving the design's "about 1.3×" at cranking). **The oil pump** is a gear pump into
+laminar clearances, `p = D ω μ / G` capped by its relief valve and scaled by the network's supply (1 full, 0 cut), sized
+so warm oil at rated speed sits just under relief.
+
+**Bearings** are one lumped thermal mass. Fed, the oil carries their share of friction away; starved (under 0.5 bar)
+they run in boundary friction at 4× and cool only by conduction, and seize at 250 °C, where `FMEP_seize` rises to 40 bar
+over 50 K. Every number here is an estimate with no public source in hand: share 0.3, boundary 4×, capacity 0.4 kJ/K
+and dry conductance 30 W/K per litre, fed 2 kW/K per litre, 250 °C. They are set so a 4.5 L diesel at rated load
+seizes in 30 s with its oil line cut, the middle of ENG-05's 15–45 s.
