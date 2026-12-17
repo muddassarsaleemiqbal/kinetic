@@ -23,6 +23,12 @@ pub struct World {
     pub(crate) active: Vec<BlockKey>,
     /// The patches whose faces to check for caving on the next pass, in key order.
     pub(crate) unstable: Vec<PatchKey>,
+    /// Soil in the air, in number order.
+    pub(crate) parcels: Vec<crate::parcel::Parcel>,
+    /// The next parcel's number.
+    pub(crate) next_parcel: u64,
+    /// Mean ground changes baked onto macro cells, for the far view.
+    pub(crate) baked: crate::bake::BakedLayer,
     /// Ticks a cell could not hold (a cell holds 2,684 kg of one kind at most, 89.5 m of loose gravel on one
     /// column): kept here so the total never changes; zero on any real site.
     pub(crate) overflow: Ledger,
@@ -38,6 +44,9 @@ impl World {
             loose: Directory::new(),
             active: Vec::new(),
             unstable: Vec::new(),
+            parcels: Vec::new(),
+            next_parcel: 0,
+            baked: crate::bake::BakedLayer::default(),
             overflow: Ledger::new(),
         }
     }
@@ -131,10 +140,13 @@ impl World {
         self.loose.get(BlockKey::of(cell)).map_or([0; 8], |b| b.cell(cell.in_block()))
     }
 
-    /// All the loose soil, with any that could not be stored.
+    /// All the loose soil, on the ground and in the air, with any that could not be stored.
     #[must_use]
     pub fn total(&self) -> Ledger {
         let mut sum = self.overflow;
+        for p in &self.parcels {
+            let _ = sum.add(p.kind, u64::from(p.ticks));
+        }
         for (_, b) in self.loose.iter() {
             for i in 0..crate::loose::BLOCK_AREA {
                 for (k, n) in SoilKind::ALL.iter().zip(b.cell(i)) {

@@ -10,22 +10,22 @@ pub const PATCH_AREA: usize = 1024;
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FinePatch {
     /// The ground as the macro map gave it, in 40 µm units: cached, never saved (it is the macro map's).
-    original: Vec<i32>,
+    pub(crate) original: Vec<i32>,
     /// The ground in place now, in 40 µm units.
-    bank: Vec<i32>,
+    pub(crate) bank: Vec<i32>,
     /// Pre-consolidation state, on the log scale of `terrain.md` §2.4.
-    compaction: Vec<u16>,
+    pub(crate) compaction: Vec<u16>,
     /// Moisture in the high byte, frozen depth in centimetres in the low byte.
-    moisture_frost: Vec<u16>,
+    pub(crate) moisture_frost: Vec<u16>,
     /// Snow depth, in millimetres.
-    snow_mm: Vec<u16>,
+    pub(crate) snow_mm: Vec<u16>,
     /// Snow density, `0..=255` for 50..=900 kg/m³.
-    snow_density: Vec<u8>,
+    pub(crate) snow_density: Vec<u8>,
     /// Standing water, in millimetres.
-    puddle_mm: Vec<u8>,
+    pub(crate) puddle_mm: Vec<u8>,
     /// The strata profile of each cell, in the macro map's palette (a `u16` rather than the design's `u8` into a
     /// per-tile palette: one palette for the map, 1 KiB more a patch).
-    strata: Vec<u16>,
+    pub(crate) strata: Vec<u16>,
 }
 
 impl FinePatch {
@@ -72,6 +72,15 @@ impl FinePatch {
     #[must_use]
     pub fn original(&self, cell: CellPos) -> Option<i32> {
         self.original.get(cell.in_patch()).copied()
+    }
+
+    /// Whether nothing in it differs from the macro ground it was made from (`strata` given per cell, as made).
+    #[must_use]
+    pub fn untouched(&self, strata: &[u16]) -> bool {
+        self.bank == self.original
+            && self.strata == strata
+            && [&self.compaction, &self.moisture_frost, &self.snow_mm].iter().all(|v| v.iter().all(|&x| x == 0))
+            && [&self.snow_density, &self.puddle_mm].iter().all(|v| v.iter().all(|&x| x == 0))
     }
 
     /// The strata profile at `cell`, in the macro map's palette.

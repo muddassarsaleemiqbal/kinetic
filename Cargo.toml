@@ -49,6 +49,8 @@ kn-lab-networks = { path = "crates/kn-lab-networks" }
 kn-lab-stress = { path = "crates/kn-lab-stress" }
 glam = { version = "0.33", default-features = false, features = ["std", "f64", "libm", "serde"] }
 libm = "0.2"
+# Pure-Rust Zstandard (MIT), already in the tree through Bevy; terrain region saves (`terrain.md` §2.5).
+ruzstd = "0.9"
 memory-stats = "=1.2.0"
 rayon = "1.12"
 parry3d-f64 = { version = "=0.31.1", features = ["enhanced-determinism"] }

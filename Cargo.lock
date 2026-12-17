@@ -3863,10 +3863,12 @@ dependencies = [
 name = "kn-terrain-world"
 version = "0.1.0"
 dependencies = [
+ "kn-save",
  "kn-terrain-soil",
  "kn-units",
  "libm",
  "rayon",
+ "ruzstd",
  "serde",
 ]
 

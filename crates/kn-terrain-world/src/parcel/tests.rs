@@ -1,0 +1,28 @@
+use kn_terrain_soil::SoilKind;
+use kn_units::{Meters, MetersPerSecond, Seconds};
+
+use crate::coord::CellPos;
+use crate::macro_tile::MacroMap;
+use crate::parcel::advance_parcels;
+use crate::strata::Strata;
+use crate::world::World;
+
+#[test]
+fn a_parcel_thrown_level_lands_where_its_flight_time_says_with_every_tick() {
+    // From 2 m up at 3 m/s east: t = √(2h/g) = 0.6386 s, so it lands about 1.916 m east (cell 15).
+    let mut w = World::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 50_000)])));
+    let m = Meters::new;
+    w.launch(SoilKind::Loam, 1_000_000, [m(0.01), m(2.0), m(0.01)], [3.0, 0.0, 0.0].map(MetersPerSecond::new));
+    let mut steps = 0;
+    while advance_parcels(&mut w, Seconds::new(1.0 / 240.0)) == 0 {
+        steps += 1;
+        assert!(steps < 1000, "never landed");
+    }
+    // Semi-implicit Euler drops n(n + 1)·g·h²/2 after n steps of h; the first n with n(n + 1) ≥ 2·2 m/(g h²) =
+    // 23,494.5 is 153 (153 × 154 = 23,562), 0.6375 s, against the exact 0.6386 s.
+    assert_eq!(steps + 1, 153);
+    let cell = CellPos::new(15, 0);
+    assert_eq!(w.loose_ticks(cell)[SoilKind::Loam.index()], 1_000_000);
+    assert_eq!(w.total().total(), 1_000_000);
+    assert!(w.parcels().is_empty());
+}

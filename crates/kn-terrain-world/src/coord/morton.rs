@@ -12,6 +12,12 @@ pub struct BlockKey(pub u64);
 pub struct PatchKey(pub u64);
 
 impl BlockKey {
+    /// The block at block coordinates `bx`, `bz`.
+    #[must_use]
+    pub fn at(bx: i64, bz: i64) -> Self {
+        Self(key(bx, bz))
+    }
+
     /// The block holding `cell`.
     #[must_use]
     pub fn of(cell: CellPos) -> Self {

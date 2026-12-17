@@ -3,7 +3,7 @@
 use rayon::prelude::*;
 
 /// Values by key, in ascending key order.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Directory<K, V> {
     entries: Vec<(K, V)>,
 }
