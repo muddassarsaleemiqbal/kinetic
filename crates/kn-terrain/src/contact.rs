@@ -8,5 +8,5 @@ mod sample;
 #[cfg(test)]
 mod tests;
 
-pub use rut::rut_edits;
+pub use rut::{rut_edits, rut_floor};
 pub use sample::{SURFACE_TEMPERATURE, sample};

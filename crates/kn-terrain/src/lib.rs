@@ -5,7 +5,7 @@ mod contact;
 mod step;
 mod weather;
 
-pub use contact::{SURFACE_TEMPERATURE, rut_edits, sample};
+pub use contact::{SURFACE_TEMPERATURE, rut_edits, rut_floor, sample};
 pub use kn_terrain_soil as soil;
 pub use kn_terrain_world as world;
 pub use step::{Commit, Edit, RELAX_EVERY, RELAX_PASSES, StepReport, Terrain, WEATHER_EVERY};

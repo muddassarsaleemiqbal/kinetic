@@ -8753,3 +8753,45 @@ Bottomed out, the zone stays rigid as before.
 moves `(P − F) t² / 2m` and reaches `(P − F) t / m`, to 1e-6. It failed before the change and passes after it, exactly.
 Every other test of `kn-constraint`, `kn-physics` and `kn-articulation`, the only crates with crush rows, passes
 unchanged.
+
+## 142. A track shoe sinks on Bekker's curve, holds to Coulomb's strength and leaves its rut (plan 1.10, part 9) (2026-12-17)
+
+**Why.** T3's dozer and T2's vehicles in mud need to stand on soil that gives way under them (`terrain.md` §6.2 item
+2), not on the rigid columns of `Rest` (§140). A `Shoe` (`kn-couple-terrain`, `shoe/`) is one patch of track or tyre
+on a body; a vehicle stands on several.
+
+**Chosen.**
+- **Support:** a vertical crush row through the patch's centre. Its gap is the patch's height over the sampled surface
+  (never below zero: under the surface the shoe has pressed in, and the soil pushes nothing back out). Its cap is
+  `A · min(p_virgin(z), q_u)`, `z` the patch's depth under the ground's virgin datum and `q_u` the bearing capacity
+  under a footing of its size (Bekker 1969; Wong, *Theory of Ground Vehicles*, 2008, §2.2, §2.4). Its stroke is the
+  soil left over bedrock.
+- **The virgin datum** is the bank's height plus the depth `s_eq` the ground's memory stands for, read when the shoe
+  comes onto its cells and kept while it stays on them. Read afresh every step, it carried the memory's rounding up
+  (at most 0.021 % of the pressure, so a recorded pressure is never under the one applied) into the next step's
+  depth each time the rut deepened: the shoe stalled 1 % short at 1.5 cm, and the share grows with depth.
+- **Unloading is rigid:** no rebound, Wong's unloading line in its plastic limit `k_u → ∞`, until a soil has a cited
+  unloading stiffness (issue #109).
+- **Shear:** a level row across the shoe, holding its sideways slip at zero up to `A c + N tan φ` (Coulomb 1776; Wong
+  2008, §2.5), `N` the support's force the step before.
+- **The rut:** after each step that carried a load, the patch's cells are pressed to the shoe's height and the ground
+  remembers the virgin pressure at the rut floor's depth under the datum (capped by `q_u`). Not the step's mean
+  force, which met the soil at the step's start and kept the memory a step behind the rut.
+- **Rut floors are rounded up** to a whole 40 µm unit (`kn_terrain::rut_floor`): rounded down, they left the shoe a
+  gap to fall through every step. Depths are measured to that floor, not to the shoe, or the fraction would be counted
+  again each step.
+- **The memory reads back what it wrote** (`kn-terrain-world`, `press/memory.rs`): a pressure decoded from a word
+  encodes to the same word, allowing 2·10⁻⁷ of the pressure for the logarithm's rounding. Without it a load held on
+  its own memory lifted it a step at a time.
+
+**Not done.** Longitudinal traction and the motion resistance of the rut: the body that carries the shoe drives it
+(T3's rig, §135). One row through the centre carries no moment: a body stands on several shoes. Grousers, slip
+sinkage and the shear-displacement curve (Janosi–Hanamoto) come with the drive that needs them.
+
+**Tests** (`kn-couple-terrain`, `shoe/tests.rs`; `kn-terrain-world`, `press/tests.rs`).
+- A light 0.5 m square block pressed by a load ramped over 2 s to the pressure that sinks it 5 cm (or a third of
+  `q_u` if less, Das 2010, ch. 3; 81.9 kPa here) settles at Bekker's sinkage, 15.32 mm, within 2 % (it reaches it to
+  0.05 %). Unloaded it does not move (1e-6 m); loaded again it sinks no further than the memory's step; every tick of
+  the rut lies in the berms.
+- Resting under its own weight, it holds still sideways against 0.9 of `A c + W tan φ` and slides under 1.1.
+- The ground pressed 100 times at what it remembers keeps the same memory.

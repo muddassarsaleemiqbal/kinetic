@@ -18,6 +18,10 @@ pub const PRESSURE_HIGH: Pascals = Pascals::new(10e6);
 const STEPS: f64 = 65_535.0;
 /// Decades in the scale.
 const DECADES: f64 = 6.0;
+/// The share of a step by which a pressure may sit over its word and still be read as it: 2·10⁻⁷ of the pressure,
+/// far under the scale's step and over both the logarithm's rounding and the pressure a contact reads back from its
+/// memory through the virgin curve and its own position (a picometre in depth is 10⁻⁹ of the pressure).
+const ROUNDING: f64 = 1e-3;
 
 /// The pressure a word stands for: none for zero.
 fn decode(word: u16) -> Pascals {
@@ -27,14 +31,17 @@ fn decode(word: u16) -> Pascals {
     Pascals::new(PRESSURE_LOW.value() * libm::pow(10.0, DECADES * (f64::from(word) - 1.0) / (STEPS - 1.0)))
 }
 
-/// The least word whose pressure is at or above `p` (so a recorded pressure is never under the one applied), within
-/// the scale's ends; zero for no pressure.
+/// The least word whose pressure is at or above `p` (so a recorded pressure is never under the one applied, to within
+/// [`ROUNDING`]), within the scale's ends; zero for no pressure.
 fn encode(p: Pascals) -> u16 {
     let v = p.value();
     if v.is_nan() || v <= 0.0 {
         return 0;
     }
-    let step = libm::ceil(libm::log10(v / PRESSURE_LOW.value()) * (STEPS - 1.0) / DECADES).clamp(0.0, STEPS - 1.0);
+    // A pressure read back from a word encodes to that word again: without the allowance, the logarithm's rounding
+    // lifts it a step, and a load held on its own memory would ratchet the memory up step by step.
+    let exact = libm::log10(v / PRESSURE_LOW.value()) * (STEPS - 1.0) / DECADES;
+    let step = libm::ceil(exact - ROUNDING).clamp(0.0, STEPS - 1.0);
     floor_u64(step).and_then(|s| u16::try_from(s + 1).ok()).unwrap_or(u16::MAX)
 }
 

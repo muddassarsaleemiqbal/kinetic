@@ -57,7 +57,12 @@ fn the_ground_remembers_the_greatest_pressure_to_two_parts_in_ten_thousand_and_n
     for p in [12.0, 1.0e3, 47.3e3, 210e3, 3.3e6] {
         let _ = w.press(cell, 0, Pascals::new(p));
         let got = w.preconsolidation(cell).value();
-        assert!(got >= p && got <= p * 1.000_22, "{p} remembered as {got}");
+        assert!(got >= p * (1.0 - 1e-6) && got <= p * 1.000_22, "{p} remembered as {got}");
+        // Pressed again at what it remembers, the memory stays as it is.
+        for _ in 0..100 {
+            let _ = w.press(cell, 0, w.preconsolidation(cell));
+        }
+        assert_eq!(w.preconsolidation(cell).value(), got, "{p}: the memory crept");
     }
     let _ = w.press(cell, 0, Pascals::new(1e3));
     assert!(w.preconsolidation(cell).value() >= 3.3e6, "a lighter load never lowers the memory");

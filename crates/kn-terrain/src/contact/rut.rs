@@ -1,5 +1,5 @@
 //! The rut a contact leaves (`terrain.md` §3.3, §5.2): every cell whose centre lies under the patch is pressed to the
-//! patch's floor, its centre's height, and what stood above goes into the berms just outside the patch's width,
+//! patch's floor, its centre's height rounded up to a whole 40 µm unit, and what stood above goes into the berms just outside the patch's width,
 //! split by the commit's lateral bias. Each cell is one [`Edit::Press`], so ruts go through the terrain step in the
 //! same sorted order as every other change and land the same whichever order they arrive in.
 
@@ -20,7 +20,7 @@ pub fn rut_edits(commit: &PatchCommit) -> Vec<Edit> {
     let reach = half_l.hypot(half_w);
     let under = |p: DVec3| CellPos::under(Meters::new(p.x), Meters::new(p.z));
     let (lo, hi) = (under(centre - DVec3::new(reach, 0.0, reach)), under(centre + DVec3::new(reach, 0.0, reach)));
-    let floor = whole(centre.y / UNIT.value());
+    let floor = floor_units(centre.y);
     let share = ((commit.lateral_berm_bias.clamp(-1.0, 1.0) + 1.0) * 0.5 * 65_535.0).clamp(0.0, 65_535.0);
     let right_share = (0u16..=u16::MAX).find(|&k| f64::from(k) >= libm::floor(share)).unwrap_or(u16::MAX);
     let side = half_w + 0.5 * CELL.value();
@@ -44,6 +44,20 @@ pub fn rut_edits(commit: &PatchCommit) -> Vec<Edit> {
         }
     }
     out
+}
+
+/// The height a rut pressed by a contact at `height` is cut to: `height` rounded up to a whole 40 µm unit. Rounded
+/// up, because a floor a fraction of a unit under the contact would leave it a gap to fall through each step; a
+/// contact that measures how deep it has pressed measures to this floor, not to itself, or the fraction is counted
+/// again every step.
+#[must_use]
+pub fn rut_floor(height: Meters) -> Meters {
+    Meters::new(f64_of(floor_units(height.value())) * UNIT.value())
+}
+
+/// [`rut_floor`] in whole units.
+fn floor_units(height: f64) -> i64 {
+    whole(libm::ceil(height / UNIT.value()))
 }
 
 /// The floor of `v` as a whole number, saturating near ±2³¹ (±86 km of 40 µm units, past any ground).
