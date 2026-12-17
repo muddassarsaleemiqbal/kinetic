@@ -32,8 +32,18 @@ pub(crate) enum Side {
 pub(crate) enum Kind {
     /// A contact's normal: `λ ≥ 0`, its separation from the anchors' current places along the step's fixed
     /// world normal (see `ContactPoint`): a round side's from its centre of curvature (`centre`, its body's
-    /// coordinates) less its radius (`round`), a flat side's from its anchor.
-    Normal { a: usize, b: usize, local_a: DVec3, local_b: DVec3, n: DVec3, round: [f64; 2], centre: [DVec3; 2] },
+    /// coordinates) less its radius (`round`), a flat side's from its anchor. A normal on a lone body a rope holds,
+    /// against a static or lone body (`tied`), is solved in its rope's block, not swept (`block.rs`).
+    Normal {
+        a: usize,
+        b: usize,
+        local_a: DVec3,
+        local_b: DVec3,
+        n: DVec3,
+        round: [f64; 2],
+        centre: [DVec3; 2],
+        tied: bool,
+    },
     /// A contact's friction along the world direction `t`, bounded by `μ` times the normal row's impulse.
     Friction { normal: usize, mu: f64, t: DVec3 },
     /// A one-sided joint limit, `C ≥ 0`.
@@ -271,10 +281,22 @@ impl Scene<'_> {
     fn contact_rows(&self, pi: usize, rows: &mut Vec<Row>) {
         if let Some(pair) = self.contacts.pairs().get(pi) {
             let (a, b) = (pair.a, pair.b);
+            // A contact of a packed body a general rope holds, against a static or packed body, is solved in the rope's
+            // block (`Kind::Normal`'s `tied`); one against a general tree is swept, as before #104: the general tree's
+            // loop joints can make it dependent across the block's equalities, which then cannot be reduced, and on
+            // scene A's hook resting on its jib head's sheaves (pinned by loop joints) the block solved whole held a
+            // self-stress across the sheaves' pins that opened a loop 2.4 mm.
+            let tree_of = |body: usize| match self.bodies.get(body).map(|e| e.place) {
+                Some(Place::Link { tree, .. }) => Some(tree),
+                _ => None,
+            };
+            let held = |body: usize| tree_of(body).is_some_and(|t| self.lone.tree_tied(t));
+            let general = |body: usize| tree_of(body).is_some_and(|t| !self.lone.tree_packed(t));
+            let tied = held(a) && !general(b) || held(b) && !general(a);
             for (k, p) in self.contacts.points_of(pair).iter().enumerate() {
                 let point = pair.start() + k;
                 let (local_a, local_b, n, round) = (p.local_a, p.local_b, p.normal, p.round);
-                let kind = Kind::Normal { a, b, local_a, local_b, n, round, centre: [p.centre_a, p.centre_b] };
+                let kind = Kind::Normal { a, b, local_a, local_b, n, round, centre: [p.centre_a, p.centre_b], tied };
                 let (s, n, xa, xb) = self.separation(&kind);
                 let normal = rows.len();
                 // Both sides' rows act at one point (`kn_contact::shared_point`): at each side's own anchor, the

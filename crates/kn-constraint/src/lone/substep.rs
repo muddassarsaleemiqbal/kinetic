@@ -60,6 +60,9 @@ pub struct Lone {
     pub(crate) ropes: Vec<super::ropes::LoneRope>,
     /// Ropes left to the general solver (multi-span, drums/sheaves, or touching general trees).
     pub(crate) general_ropes: Vec<usize>,
+    /// Each packed body, whether a rope the general solver takes holds it: its contacts are the general solver's, their
+    /// normals against static or packed bodies solved in the rope's block (`rows.rs`, `Kind::Normal`'s `tied`).
+    pub(crate) tied: Vec<bool>,
     /// Each packed body's first and last constraint in solving order (`bundle × LANES + lane`, or [`STILL`]), and
     /// the packed bodies in none, as last laid out.
     pub(crate) first: Vec<u32>,
@@ -97,6 +100,21 @@ impl Clone for Lone {
 }
 
 impl Lone {
+    /// Whether packed body `i` is held by a rope the general solver takes ([`Lone::tied`]).
+    pub(crate) fn is_tied(&self, i: u32) -> bool {
+        usize::try_from(i).ok().and_then(|i| self.tied.get(i)).copied().unwrap_or(false)
+    }
+
+    /// Whether tree `t` is a packed body.
+    pub(crate) fn tree_packed(&self, t: usize) -> bool {
+        self.index.get(t).is_some_and(|&i| i != STILL)
+    }
+
+    /// Whether tree `t` is a packed body a general rope holds.
+    pub(crate) fn tree_tied(&self, t: usize) -> bool {
+        self.index.get(t).is_some_and(|&i| i != STILL && self.is_tied(i))
+    }
+
     fn body(&self, i: usize) -> Option<(&BodyState, &BodyMass, usize)> {
         Some((self.state.get(i)?, self.mass.get(i)?, *self.trees.get(i)?))
     }

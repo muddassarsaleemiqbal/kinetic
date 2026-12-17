@@ -44,7 +44,8 @@ pub(crate) trait View {
 
     /// A contact's separation, world normal and anchors now, from the bodies' current poses.
     fn separation(&self, kind: &Kind) -> (f64, DVec3, DVec3, DVec3) {
-        let Kind::Normal { a, b, local_a, local_b, n, round: [round_a, round_b], centre: [centre_a, centre_b] } = *kind
+        let Kind::Normal { a, b, local_a, local_b, n, round: [round_a, round_b], centre: [centre_a, centre_b], .. } =
+            *kind
         else {
             return (0.0, DVec3::Y, DVec3::ZERO, DVec3::ZERO);
         };

@@ -8,8 +8,10 @@
 //! Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2).
 
 use super::dense::{SOFT, at, solve_symmetric};
-use super::rows::{Kind, Owner, Row, Side, row_trees};
+use super::rows::{CONTACT_DAMPING, Kind, Owner, Row, Side, contact_hertz, row_trees};
 use crate::part::Part;
+use crate::solve::{Soft, speculative};
+use crate::view::View;
 
 mod branch;
 mod path;
@@ -63,22 +65,26 @@ pub(crate) struct Terms {
 
 impl Part<'_> {
     /// Groups the joint rows (the first `count`) into blocks joined by the trees' branches they share
-    /// (`branch.rs`) and builds each block's `A`.
+    /// (`branch.rs`) and builds each block's `A`. A contact's normal on a lone body a rope holds (`Kind::Normal`'s
+    /// `tied`) joins the rows on that body, so the rope and the contacts it pulls against are solved together.
     pub(crate) fn joint_blocks(&mut self, rows: &[Row], count: usize) -> Vec<Block> {
+        // The rows that form blocks: the joint rows, then the tied normals, by their places in `rows`.
+        let members: Vec<usize> =
+            (0..count).chain(rows.iter().enumerate().skip(count).filter(|(_, r)| is_tied(r)).map(|(i, _)| i)).collect();
         // No joint row, or one: no sets to find. Scene I's sixteen hydraulic rigs are 640 islands of one cylinder's
         // row a substep, and each paid for the maps below and a parallel pass over one block.
-        if count <= 1 {
-            let blocks: Vec<Block> = (0..count).map(|i| self.immutable_matrix(rows, vec![i])).collect();
+        if members.len() <= 1 {
+            let blocks: Vec<Block> = members.iter().map(|&i| self.immutable_matrix(rows, vec![i])).collect();
             if kn_body::profile::ENABLED {
                 count_blocks(&blocks, rows.len().saturating_sub(count));
             }
             return blocks;
         }
-        // Sets of rows through the keys they stand on.
-        let mut owner = kn_math::UnionFind::new(count);
+        // Sets of rows through the keys they stand on, by their places in `members`.
+        let mut owner = kn_math::UnionFind::new(members.len());
         let mut cache = std::collections::BTreeMap::new();
         let mut first_row_of_key = std::collections::BTreeMap::new();
-        for (i, row) in rows.iter().take(count).enumerate() {
+        for (i, row) in members.iter().enumerate().filter_map(|(i, &r)| rows.get(r).map(|row| (i, row))) {
             for key in self.row_keys(row, self.branches, &mut cache) {
                 match first_row_of_key.get(&key).copied() {
                     None => {
@@ -91,10 +97,10 @@ impl Part<'_> {
             }
         }
         // The blocks the rows form alone, for the projection of a block a compliant coupling joins (`Block::parts`).
-        let alone: Vec<usize> = (0..count).map(|i| owner.find(i)).collect();
+        let alone: Vec<usize> = (0..members.len()).map(|i| owner.find(i)).collect();
         // A compliant coupling's rows are one block, whatever trees they stand on: its compliance joins them.
         let mut first_row_of_coupling = std::collections::BTreeMap::new();
-        for (i, row) in rows.iter().take(count).enumerate() {
+        for (i, row) in members.iter().enumerate().filter_map(|(i, &r)| rows.get(r).map(|row| (i, row))) {
             if let (Kind::Compliant { .. }, Owner::Coupling(ci)) = (row.kind, row.owner) {
                 match first_row_of_coupling.get(&ci).copied() {
                     None => {
@@ -107,8 +113,8 @@ impl Part<'_> {
             }
         }
         let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
-        for i in 0..count {
-            groups.entry(owner.find(i)).or_default().push(i);
+        for (i, &r) in members.iter().enumerate() {
+            groups.entry(owner.find(i)).or_default().push(r);
         }
         let mut blocks = self.prepare_all(rows, groups.into_values().collect());
         if !first_row_of_coupling.is_empty() {
@@ -119,7 +125,8 @@ impl Part<'_> {
                 }
                 let mut parts: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
                 for &r in block.rows.iter().filter(|&&r| !compliant(r)) {
-                    parts.entry(alone.get(r).copied().unwrap_or(r)).or_default().push(r);
+                    let place = members.iter().position(|&m| m == r);
+                    parts.entry(place.and_then(|k| alone.get(k)).copied().unwrap_or(r)).or_default().push(r);
                 }
                 block.parts = self.prepare_all(rows, parts.into_values().collect());
             }
@@ -183,6 +190,16 @@ impl Part<'_> {
             // A hard stop: rigid, closing a gap at most to zero; an overlap is projected out (`Scene::project`).
             Kind::Limit => rigid(v + kn_math::det::max(self.stop_gap(row, relaxing), 0.0) / h, 0.0, f64::INFINITY),
             Kind::Bounded { max } => rigid(v, -max, max),
+            // A contact's normal on a lone body a rope holds: its soft step (`solve/contact.rs`) as a compliance, `γ =
+            // A_ii i / m` with `m` and `i` its mass and impulse scales (the fixed point of Catto's update, `Δλ = −m (J v
+            // + b) / A_ii − i λ`, is `J v + b + γ λ = 0`), here relative to its diagonal, which `solve_blocks` scales.
+            Kind::Normal { tied: true, .. } => {
+                let s = if relaxing { self.separation(&row.kind).0 } else { row.c };
+                let soft = Soft::new(contact_hertz(h, self.contact_scale()), CONTACT_DAMPING, h);
+                let (b, soft) = speculative(s, h, !relaxing, soft);
+                let relative = if soft.mass_scale > 0.0 { soft.impulse_scale / soft.mass_scale } else { 0.0 };
+                Terms { r: v + b, lo: 0.0, hi: f64::INFINITY, soft: relative }
+            }
             Kind::Normal { .. } | Kind::Friction { .. } => rigid(v, 0.0, 0.0),
             // A spring-damper, the same in both passes (`ropes.rs`, `Part::rope_target`), but for a span the loop
             // joints' projection moved, which takes its pull where it now stands while relaxing (`Part::rope_reached`).
@@ -200,6 +217,23 @@ impl Part<'_> {
                 Terms { r: v - target, lo: f64::NEG_INFINITY, hi: f64::INFINITY, soft: compliance }
             }
         }
+    }
+
+    /// A block's rows' terms, in its order. A tied normal's compliance is relative to its diagonal (`terms_at`).
+    fn block_terms(&mut self, rows: &[Row], block: &Block, h: f64, relaxing: bool) -> Vec<Terms> {
+        let mut terms = if block.spans.is_empty() {
+            let none = Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 };
+            block.rows.iter().map(|&i| rows.get(i).map_or(none, |row| self.terms(row, h, relaxing))).collect()
+        } else {
+            self.span_terms(rows, block, h, relaxing)
+        };
+        let n = block.rows.len();
+        for ((k, &ri), t) in block.rows.iter().enumerate().zip(terms.iter_mut()) {
+            if rows.get(ri).is_some_and(is_tied) {
+                t.soft *= at(&block.a, n, k, k);
+            }
+        }
+        terms
     }
 
     /// Solves each block exactly and applies the change in its rows' impulses. With `touched` (each tree, whether
@@ -228,6 +262,7 @@ impl Part<'_> {
                             && (row.lambda > 0.0 || self.row_position(row).is_some_and(|p| p < 0.0))
                         || matches!(row.kind, Kind::Rope { reached: Some(_), .. })
                         || matches!(row.kind, Kind::External { .. })
+                        || is_tied(row)
                 });
                 if !stale {
                     continue;
@@ -241,19 +276,7 @@ impl Part<'_> {
                 );
                 kn_body::profile::count("blocks: solved rows", u64::try_from(n).unwrap_or(u64::MAX));
             }
-            let terms: Vec<Terms> = kn_body::profile::phase("blk.terms", || {
-                if !block.spans.is_empty() {
-                    return self.span_terms(rows, block, h, relaxing);
-                }
-                block
-                    .rows
-                    .iter()
-                    .map(|&i| {
-                        rows.get(i)
-                            .map_or(Terms { r: 0.0, lo: 0.0, hi: 0.0, soft: 0.0 }, |row| self.terms(row, h, relaxing))
-                    })
-                    .collect()
-            });
+            let terms = kn_body::profile::phase("blk.terms", || self.block_terms(rows, block, h, relaxing));
             let previous: Vec<f64> = block.rows.iter().map(|&i| rows.get(i).map_or(0.0, |r| r.lambda)).collect();
             // With x the new impulses: w = r + A (x − previous) = (r − A previous) + M x, M = A regularised (not
             // needed where the reduction solves the block).
@@ -321,6 +344,11 @@ impl Part<'_> {
             }
         }
     }
+}
+
+/// Whether a row is a contact's normal on a lone body a rope holds, solved in its rope's block.
+pub(crate) fn is_tied(row: &Row) -> bool {
+    matches!(row.kind, Kind::Normal { tied: true, .. })
 }
 
 /// A block's compliant rows: their places in it, marked soft for its dense solves, and their compliance across one

@@ -267,17 +267,15 @@ fn a_winch_hoisting_into_two_block_stops_at_the_contact_with_its_tension_bounded
     assert_eq!(b.faults, 0);
 }
 
-/// A defect #64's test found and left open: a heavily damped rope (`τ` = 50 ms, its damper 3 MN·s/m on this span)
-/// hauled into two-block throws its drum back faster than it came in (0.52 rad/s in, −2.7 out at 4 substeps; −4.1
-/// at 16), and the block falls 6 cm from the head and strikes again. The block is a packed (lone) body: its contact
-/// is solved in the packed solver's passes, its rope in the general solver's, its state handed across once a pass
-/// (`kn-constraint`, `lone.rs`), so the contact's push and the rope's damper meet a pass apart. Put in the general
-/// solver (planned there because its rope holds it), the contact and the rope swept together stop the drum (−0.06
-/// rad/s), but a free body in the general solver broke other rope tests (a swung hook gained 3.4 kJ), so the fix is
-/// a solver design change of its own. At a wire rope's own damping (2 ms, the test above) the drum's rebound is the
-/// spring's.
+/// #104: a heavily damped rope (`τ` = 50 ms, its damper 3 MN·s/m on this span) hauled into two-block stops its drum
+/// without throwing it back: overdamped (`ζ` = 6 at the drum's frequency on the span), the drum creeps to its stall and
+/// never turns back, so it may leave the head at no more than a tenth of the rate it came in, and the block stays within
+/// 3 mm of the head. It threw the drum back at −2.7 rad/s from 0.52 in (the block falling 6 cm and striking again) while
+/// the damper read a turning drum's rate from its free motion's end (`kn-constraint`, `ropes.rs`), and at −0.15 rad/s
+/// while the block's contact and its rope were solved in turn, the contact in the packed solver and the rope in the
+/// general one; they are now solved in one block (`kn-constraint`, `block.rs`, a tied normal). Measured: the drum never
+/// turns back, the block 1.0 mm from the head at most, the stalled rope at 0.995 of the motor's stall pull.
 #[test]
-#[ignore = "defect: a packed body's contact and its general rope's damper fight a pass apart (#64)"]
 fn a_heavily_damped_rope_into_two_block_does_not_throw_its_drum_back() {
     let b = two_block(0.05);
     assert!(b.back > -0.1 * b.came, "the drum came in at {} rad/s and was thrown back at {}", b.came, b.back);

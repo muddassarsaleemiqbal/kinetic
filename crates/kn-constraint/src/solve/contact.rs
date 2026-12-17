@@ -35,7 +35,8 @@ impl Part<'_> {
     /// Updates contact row `i` and returns its velocity's change.
     pub(super) fn contact_row(&mut self, rows: &mut [Row], i: usize, st: &mut Sweep) -> f64 {
         let Some(row) = rows.get(i).copied() else { return 0.0 };
-        if !st.friction && matches!(row.kind, Kind::Friction { .. }) {
+        // A tied normal is solved in its rope's block (`block.rs`); its friction is swept here.
+        if !st.friction && matches!(row.kind, Kind::Friction { .. }) || crate::block::is_tied(&row) {
             return 0.0;
         }
         let paired = st.second.take();

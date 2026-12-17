@@ -169,15 +169,21 @@ impl Scene<'_> {
             }
         }
         lone.general.clear();
+        self.plan_ropes(&mut lone);
         // Each pair's sides' roles and its number of constraints, found on the thread pool: each is a look into a
-        // body's tree, scattered in memory.
+        // body's tree, scattered in memory. A packed body a general rope holds has its contacts in the general solver,
+        // solved in its rope's block (`Lone::tied`).
         let pairs = self.contacts.pairs();
         let mut plan = core::mem::take(&mut lone.plan);
+        let pair_role = |body: usize| match self.role(body, &lone) {
+            Role::Lone(i) if lone.is_tied(i) => Role::General,
+            r => r,
+        };
         pairs
             .par_iter()
             .with_min_len(PAIR_CHUNK)
             .map(|pair| {
-                let (ra, rb) = (self.role(pair.a, &lone), self.role(pair.b, &lone));
+                let (ra, rb) = (pair_role(pair.a), pair_role(pair.b));
                 let count = packed(ra, rb).map_or(0, |_| runs(self.contacts.points_of(pair)).count());
                 (Side::from(ra), Side::from(rb), u32::try_from(count).unwrap_or(u32::MAX))
             })
@@ -209,7 +215,6 @@ impl Scene<'_> {
                 }
             }
         }
-        self.plan_ropes(&mut lone);
         self.plan_externals(&mut lone);
         lone.shared.sort_unstable();
         lone.shared.dedup();
@@ -268,10 +273,13 @@ impl Scene<'_> {
         looped
     }
 
-    /// Splits ropes between simple 2-body point-to-point lone/still ropes (packed) and general-solver ropes.
+    /// Splits ropes between simple 2-body point-to-point lone/still ropes (packed) and general-solver ropes, and marks
+    /// the packed bodies a general rope holds (`Lone::tied`).
     fn plan_ropes(&self, lone: &mut Lone) {
         lone.ropes.clear();
         lone.general_ropes.clear();
+        lone.tied.clear();
+        lone.tied.resize(lone.trees.len(), false);
         for (ri, r) in self.ropes.iter().enumerate() {
             let role_of = |body: usize| match self.role(body, lone) {
                 Role::Lone(i) => Some((i, Pose::IDENTITY)),
@@ -287,6 +295,9 @@ impl Scene<'_> {
                         && let Ok(i) = usize::try_from(i)
                     {
                         lone.shared.push(i);
+                        if let Some(slot) = lone.tied.get_mut(i) {
+                            *slot = true;
+                        }
                     }
                 }
             }

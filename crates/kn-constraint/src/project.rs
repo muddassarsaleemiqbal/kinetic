@@ -153,8 +153,9 @@ impl Part<'_> {
         }
     }
 
-    /// Projects every active row back to its target position (see the module documentation).
-    pub(crate) fn project(&mut self, rows: &[Row], blocks: &[Block], h: f64) {
+    /// Projects every active joint row back to its target position, block by block (see the module documentation);
+    /// the contacts follow ([`Part::project_contacts`]).
+    pub(crate) fn project_blocks(&mut self, rows: &[Row], blocks: &[Block], h: f64) {
         // A block a compliant coupling joined is projected by its parts (`Block::parts`).
         let blocks: std::borrow::Cow<'_, [Block]> = if blocks.iter().any(|b| !b.parts.is_empty()) {
             std::borrow::Cow::Owned(
@@ -186,11 +187,15 @@ impl Part<'_> {
                 r.finish(self);
             }
         });
-        // The blocks left their trees' poses behind their joints (`displace_block`); the contacts read them all.
+        // The blocks left their trees' poses behind their joints (`displace_block`); the ropes and the contacts read them all.
         let statics = self.statics;
         for (_, t) in self.trees.mine_mut() {
             t.refresh_poses(statics);
         }
+    }
+
+    /// Projects every active contact row back to its target position, after the blocks ([`Part::project_blocks`]).
+    pub(crate) fn project_contacts(&mut self, rows: &[Row], h: f64) {
         let first = super::solve::first_contact(rows);
         let mut targets: Vec<(usize, f64)> = Vec::new();
         for (i, r) in rows.iter().enumerate().skip(first) {
@@ -250,6 +255,10 @@ impl Part<'_> {
             .enumerate()
             .filter_map(|(k, &ri)| {
                 let row = rows.get(ri).copied()?;
+                // A tied contact's normal (`Kind::Normal`'s `tied`) is projected with the other contacts, below.
+                if matches!(row.kind, Kind::Normal { .. }) {
+                    return None;
+                }
                 let target = self.row_target(&row, h)?;
                 Some((k, row, target))
             })

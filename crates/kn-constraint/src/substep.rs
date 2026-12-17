@@ -144,9 +144,14 @@ impl Scene<'_> {
         self.lone_hand_out(false);
         phase("sub.project", || {
             self.run_parts(&mut islands, |p, rows, blocks| {
+                // A rope reads where the loop joints' projection moved its ends (`ropes.rs`, `Part::rope_moves`), not
+                // where the contacts' projection did: that projection corrects a few micrometres of overlap a
+                // substep, which a heavily damped rope's damper read as a rate of stretch and answered with up to five
+                // times its load (#104).
                 let ends = p.rope_ends(rows);
-                p.project(rows, blocks, h);
+                p.project_blocks(rows, blocks, h);
                 p.rope_moves(rows, &ends);
+                p.project_contacts(rows, h);
             });
         });
         self.lone_take_back(false);
