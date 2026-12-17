@@ -24,13 +24,13 @@ struct Pumped {
     load: (BodyId, f64),
 }
 
-/// Builds the rig with the seed's parameters (see the test).
-fn pumped() -> Pumped {
+/// Builds the rig with the seed's parameters (see the test), its rotor's wood `dense` times as dense.
+fn pumped(dense: f64) -> Pumped {
     let mut world = World::new(Settings { step: Seconds::new(DT_COUPLED), substeps: 1, ..Settings::default() });
     let mut rig = Rig::new(&mut world, 1);
     let fixed = |at: DVec3, size: DVec3| BodyDesc::fixed(cuboid(size.x, size.y, size.z), Material::STEEL, Pose::at(at));
     let frame = rig.world.add_body(&fixed(DVec3::new(-0.6, 1.0, 0.0), DVec3::splat(0.3))).unwrap();
-    let wood = Material { density: KilogramsPerCubicMeter::new(508.6), ..Material::STEEL };
+    let wood = Material { density: KilogramsPerCubicMeter::new(508.6 * dense), ..Material::STEEL };
     let rotor_shape = cylinder(0.039_71, 0.023_32);
     let rotor = rig.part(rotor_shape, wood, DVec3::Y, DQuat::IDENTITY).unwrap();
     let shaft = rig.joint(JointKind::Hinge { limits: None }, frame, rotor, DVec3::Y, DVec3::X).unwrap();
@@ -69,6 +69,35 @@ fn pumped() -> Pumped {
     Pumped { stage, supply, rotor: (rotor, spin), load: (load, mass) }
 }
 
+/// The rig with its rotor `dense` times as dense (see [`pumped`]) driven as the seed was, its supply opened at 0.5 s:
+/// its mechanical energy at the opening (J) and the most it held at any step of the half second after, as a share of
+/// that.
+fn gain(dense: f64) -> (f64, f64) {
+    let Pumped { mut stage, supply, rotor: (rotor, spin), load: (load, mass) } = pumped(dense);
+    let g = stage.world.settings().g().value();
+    let energy = |w: &World, floor: f64| {
+        let omega = w.velocity(rotor).unwrap().1.x;
+        let v = w.velocity(load).unwrap().0;
+        let height = w.pose(load).unwrap().position.y - floor;
+        0.5 * spin * omega * omega + 0.5 * mass * v.length_squared() + mass * g * height
+    };
+    let opening = 120;
+    let (mut floor, mut at_opening, mut most) = (0.0, f64::NAN, 0.0_f64);
+    for step in 0..240 {
+        let t = f64::from(step) * DT_COUPLED;
+        stage.nets[0].net.get_mut(supply).unwrap().closed = t < 0.5;
+        stage.step();
+        if step + 1 == opening {
+            floor = stage.world.pose(load).unwrap().position.y;
+            at_opening = energy(&stage.world, floor);
+        }
+        if step + 1 > opening {
+            most = most.max(energy(&stage.world, floor) / at_opening);
+        }
+    }
+    (at_opening, most)
+}
+
 /// Issue #46, fuzz seed 401583 reduced to its rig, with the seed's parameters: a 59 g wooden rotor (8 cm across,
 /// 2.3 cm long; 4.6e-5 kg·m² about its axis) on a hinge, turned by a DC motor (0.0204 V·s/rad, 4.84 Ω) from 97
 /// lead-acid cells and turning a 17.7 cc/rev pump; its outlet relieved at 111 bar and, through a valve held open
@@ -84,32 +113,24 @@ fn pumped() -> Pumped {
 /// joints are coupled only from one step to the next, a block-Jacobi split of the step's implicit solve, which
 /// diverges where both ports are stiff against their joints (`docs/decisions.md`, §103). Measured at `55171dd`: 28 J
 /// at the opening; eleven steps later the rotor turned backwards at 4,800 rad/s (530 J). The same rig with a rotor four
-/// times as dense holds.
+/// times as dense held. The pump and the cylinder are now one group, solved in the multibody step through the oil's
+/// impedance (`kn-couple`, `group.rs`; §1XX): 32.5 J at the opening, and at most 90 % of it after.
 #[test]
-#[ignore = "issue #46: needs the ports' coupling solved implicitly in the multibody step (decisions §103)"]
 fn an_unpowered_light_rotor_pumping_a_light_load_gains_no_energy() {
-    let Pumped { mut stage, supply, rotor: (rotor, spin), load: (load, mass) } = pumped();
-    let g = stage.world.settings().g().value();
-    let energy = |w: &World, floor: f64| {
-        let omega = w.velocity(rotor).unwrap().1.x;
-        let v = w.velocity(load).unwrap().0;
-        let height = w.pose(load).unwrap().position.y - floor;
-        0.5 * spin * omega * omega + 0.5 * mass * v.length_squared() + mass * g * height
-    };
-    let opening = 120;
-    let (mut floor, mut at_opening) = (0.0, f64::NAN);
-    for step in 0..240 {
-        let t = f64::from(step) * DT_COUPLED;
-        stage.nets[0].net.get_mut(supply).unwrap().closed = t < 0.5;
-        stage.step();
-        if step + 1 == opening {
-            floor = stage.world.pose(load).unwrap().position.y;
-            at_opening = energy(&stage.world, floor);
-        }
-        if step + 1 > opening {
-            let e = energy(&stage.world, floor);
-            assert!(e <= 1.1 * at_opening, "step {step}: {e:.2} J, from {at_opening:.2} J when the supply opened");
-        }
+    let (at_opening, most) = gain(1.0);
+    assert!(most <= 1.1, "{:.2} J at most, from {at_opening:.2} J when the supply opened", most * at_opening);
+}
+
+/// The same rig with its rotor's inertia from 1.4e-7 to 1.4e-3 kg·m² (its wood from 1.5 to 15,000 kg/m³), four
+/// decades about the seed's: `h² k / J` from 1,700 to 0.2, from a rotor all but massless against the oil to one the oil
+/// barely turns. None may gain energy once its supply opens. Before #46 every rotor up to the seed's did, up to 2,000
+/// times what it held at the opening, and the denser ones held. Tolerance: 1 % of the energy at the opening (each holds
+/// from 28 % to 99.8 % of it at most).
+#[test]
+fn rotors_over_four_decades_of_inertia_pumping_a_light_load_gain_no_energy() {
+    for dense in [0.003, 0.03, 0.3, 3.0, 30.0] {
+        let (at_opening, most) = gain(dense);
+        assert!(most <= 1.01, "wood {dense}x as dense: {:.3} J at most, from {at_opening:.3} J", most * at_opening);
     }
 }
 

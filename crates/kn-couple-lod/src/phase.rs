@@ -12,7 +12,8 @@ pub enum Phase {
     /// The machines step their own state (engines, electric machines, drivetrains, storage) and set their network
     /// elements' parameters. No domain has a part here yet.
     Machines,
-    /// The networks solve, and their ports give their joints implicit drive lines.
+    /// The networks solve, and their ports give their joints implicit drive lines; ports that push each other through
+    /// a part's nodes are coupled as compliant rows the world solves with its joints (`kn-couple`, `Groups`).
     Networks,
     /// The multibody world steps under those drives.
     Physics,

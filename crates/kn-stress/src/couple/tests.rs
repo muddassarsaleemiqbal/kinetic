@@ -11,6 +11,7 @@ use kn_units::{CubicMeters, Meters, Newtons, Pascals, Seconds, SquareMeters};
 use crate::rig::{Rig, along, cuboid, cylinder};
 use crate::{Coupled, DT_COUPLED, Stage};
 
+mod lift;
 mod motor;
 mod pump;
 

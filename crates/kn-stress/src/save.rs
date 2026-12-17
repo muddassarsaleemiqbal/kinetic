@@ -42,7 +42,8 @@ pub fn advance(scene: &mut dyn Scene, steps: u32) {
 /// The saves read in turn by [`Scene::load`].
 pub type Reader<'a> = core::slice::Iter<'a, Vec<u8>>;
 
-/// A stage's saves: its world's, then each network's, then each AC network's.
+/// A stage's saves: its world's, then each network's and its port groups' couplings' (`Coupled::save_groups`), then
+/// each AC network's.
 ///
 /// # Errors
 ///
@@ -51,6 +52,7 @@ pub fn save_stage(stage: &Stage, out: &mut Vec<Vec<u8>>) -> Result<(), String> {
     out.push(stage.world.save().map_err(|e| format!("saving a world: {e}"))?);
     for c in &stage.nets {
         out.push(c.net.save().map_err(|e| format!("saving a network: {e}"))?);
+        out.push(c.save_groups().map_err(|e| format!("saving a network's port groups: {e}"))?);
     }
     for c in &stage.ac {
         out.push(c.net.save().map_err(|e| format!("saving an AC network: {e}"))?);
@@ -69,6 +71,8 @@ pub fn load_stage(stage: &mut Stage, saves: &mut Reader<'_>) -> Result<(), Strin
     stage.world = World::restore(bytes).map_err(|e| format!("reading a world: {e}"))?;
     for c in &mut stage.nets {
         load_network(&mut c.net, saves)?;
+        let bytes = saves.next().ok_or("too few saves")?;
+        c.load_groups(bytes).map_err(|e| format!("reading a network's port groups: {e}"))?;
     }
     for c in &mut stage.ac {
         load_network(&mut c.net, saves)?;
@@ -131,5 +135,16 @@ mod tests {
         let r = r.unwrap();
         assert_eq!(r.after[0], r.after[1], "{r:?}");
         assert!(r.bytes > 0);
+    }
+
+    /// Scene E (the hydraulics: each machine's pump and cylinders coupled through their oil, as compliant couplings
+    /// the world solves with their joints, decisions §1XX) saved after its couplings were made goes on bit for bit:
+    /// the couplings' rows and held impulses are the world's save, and which couplings its port groups made is the
+    /// stage's (`Coupled::save_groups`). Read back without the latter, the copy made its couplings again and parted.
+    #[test]
+    fn hydraulics_round_trips_bit_for_bit_with_its_couplings() {
+        let r = round_trip(Kind::Hydraulics, 1, 1, 12, 12);
+        let r = r.unwrap();
+        assert_eq!(r.after[0], r.after[1], "{r:?}");
     }
 }

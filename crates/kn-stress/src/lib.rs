@@ -29,7 +29,7 @@ mod scenes;
 mod stage;
 
 pub use composite::{Composite, Part};
-pub use couple::Coupled;
+pub use couple::{Coupled, Grouped};
 pub use hash::Hasher;
 pub use rng::Rng;
 pub use scene::{Budget, Info, Kind, Metrics, Per, Scene, build};

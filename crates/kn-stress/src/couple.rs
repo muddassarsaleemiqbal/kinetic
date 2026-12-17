@@ -2,7 +2,7 @@
 //! joint, the network solves, every port's drive line goes to its joint, the world steps, every port settles and
 //! the network commits (`docs/decisions.md`, entry 4).
 
-use kn_couple::{Joints, Line, Port};
+use kn_couple::{Groups, Joints, Line, Port};
 use kn_net::{Element, Handle, Network, Report, Scalar};
 use kn_physics::{Absorbed, JointId, World};
 use kn_units::Seconds;
@@ -11,6 +11,8 @@ use kn_units::Seconds;
 trait Link<S: Scalar>: Send + Sync {
     /// The joint it drives.
     fn joint(&self) -> JointId;
+    /// Its element's index in its network.
+    fn element(&self) -> usize;
     fn sense(&mut self, world: &dyn Joints, net: &mut Network<S>);
     fn drive(&self, net: &Network<S>, lines: &mut Vec<Line>);
     fn settle(&self, world: &dyn Joints, net: &mut Network<S>, dt: f64);
@@ -27,6 +29,10 @@ struct Linked<T> {
 impl<S: Scalar, T: Element<S>> Link<S> for Linked<T> {
     fn joint(&self) -> JointId {
         self.port.joint
+    }
+
+    fn element(&self) -> usize {
+        self.handle.index()
     }
 
     fn sense(&mut self, world: &dyn Joints, net: &mut Network<S>) {
@@ -62,6 +68,8 @@ pub struct Coupled<S: Scalar> {
     pub singular: u32,
     /// The last solve's report.
     pub last: Report,
+    /// Its ports coupled through its nodes, as the world's compliant couplings (`kn-couple`, `group.rs`).
+    groups: Groups,
 }
 
 impl<S: Scalar> Coupled<S> {
@@ -76,6 +84,7 @@ impl<S: Scalar> Coupled<S> {
             short_stepped: 0,
             singular: 0,
             last: Report::default(),
+            groups: Groups::new(),
         }
     }
 
@@ -89,6 +98,7 @@ impl<S: Scalar> Coupled<S> {
         for l in &mut self.links {
             l.renumber(ids);
         }
+        self.groups.renumber(ids);
     }
 
     /// Ports.
@@ -135,6 +145,50 @@ impl<S: Scalar> Coupled<S> {
         }
     }
 
+    /// Before the step: has the network find its port groups from now on (`Network::find_port_groups`) and adds the
+    /// couplings they need (`kn_couple::Groups::prepare`). A real-valued network's alone ([`Grouped`]).
+    pub fn prepare(&mut self, world: &mut World)
+    where
+        S: Grouped,
+    {
+        if S::GROUPED {
+            self.net.find_port_groups(true);
+            self.groups.prepare(world);
+        }
+    }
+
+    /// After a solve and its drive lines (`lines`, its own): its port groups on their couplings, the lines on their
+    /// joints given up what the couplings carry (`kn_couple::Groups::couple`).
+    pub fn couple(&mut self, world: &mut World, lines: &mut [Line])
+    where
+        S: Grouped,
+    {
+        if S::GROUPED {
+            let ports: Vec<(usize, JointId)> = self.links.iter().map(|l| (l.element(), l.joint())).collect();
+            self.groups.couple(world, self.net.port_groups(), &ports, lines);
+        }
+    }
+
+    /// Which compliant couplings its groups made, and which the world refused, as bytes (decisions §124): a network's
+    /// own save does not hold them, as they are the coupling's, not the network's.
+    ///
+    /// # Errors
+    ///
+    /// If they cannot be written ([`kn_save::Error`]).
+    pub fn save_groups(&self) -> Result<Vec<u8>, kn_save::Error> {
+        kn_save::to_bytes(&self.groups)
+    }
+
+    /// Reads [`Coupled::save_groups`]'s bytes back. Nothing changes if they cannot be read.
+    ///
+    /// # Errors
+    ///
+    /// If `bytes` is not a whole save of them ([`kn_save::Error`]).
+    pub fn load_groups(&mut self, bytes: &[u8]) -> Result<(), kn_save::Error> {
+        self.groups = kn_save::from_bytes(bytes)?;
+        Ok(())
+    }
+
     /// After the world's step: every port settles.
     pub fn settle(&mut self, world: &dyn Joints, dt: f64) {
         for l in &self.links {
@@ -158,7 +212,23 @@ impl<S: Scalar> Coupled<S> {
 #[cfg(test)]
 mod tests;
 
-impl<S: Scalar> kn_couple_lod::Domain for Coupled<S>
+/// Whether a network's scalar lets it couple its port groups in the multibody step: a real one's potentials are
+/// pressures and voltages, an AC network's are phasors, which a joint's rows cannot carry (`kn-net-core`,
+/// `network/group.rs`); finding them there would cost its every solve for nothing.
+pub trait Grouped: Scalar {
+    /// Whether it couples its port groups.
+    const GROUPED: bool;
+}
+
+impl Grouped for f64 {
+    const GROUPED: bool = true;
+}
+
+impl Grouped for kn_math::Complex {
+    const GROUPED: bool = false;
+}
+
+impl<S: Grouped> kn_couple_lod::Domain for Coupled<S>
 where
     Self: Send,
 {
@@ -179,8 +249,16 @@ where
         let _ = Self::solve(self, dt);
     }
 
+    fn prepare(&mut self, world: &mut World) {
+        Self::prepare(self, world);
+    }
+
     fn drive(&self, lines: &mut Vec<Line>) {
         Self::drive(self, lines);
+    }
+
+    fn couple(&mut self, world: &mut World, lines: &mut [Line]) {
+        Self::couple(self, world, lines);
     }
 
     fn settle(&mut self, world: &World, dt: f64) {
