@@ -3553,9 +3553,11 @@ dependencies = [
 name = "kn-couple"
 version = "0.1.0"
 dependencies = [
+ "kn-math",
  "kn-net-core",
  "kn-physics",
  "kn-units",
+ "serde",
 ]
 
 [[package]]

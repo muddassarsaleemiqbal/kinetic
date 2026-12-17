@@ -11,7 +11,7 @@ use kn_math::DVec3;
 pub struct BodyId(pub(crate) usize);
 
 /// A joint in a [`World`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct JointId(pub(crate) usize);
 
 /// A rope in a [`World`].
@@ -19,7 +19,7 @@ pub struct JointId(pub(crate) usize);
 pub struct RopeId(pub(crate) usize);
 
 /// A ratio coupling (gears, belt, chain, rack, differential) in a [`World`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
 pub struct CouplingId(pub(crate) usize);
 
 /// Why a joint or coupling could not be made.
