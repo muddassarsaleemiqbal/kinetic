@@ -12349,3 +12349,21 @@ quarter; 20 m cells cut the small eddies instead. Tried before choosing, each me
   over-statement stays as EN's figure, with a note.
 - The field has unit variance per component and is scaled by §4.1's intensities (`σ_u` on both horizontal axes, equal
   under MIL-F-8785C, `σ_w` vertically), so it needs no rotation into the wind; the region chooses its integral scale.
+
+## 259. One air query: fixed summing order, no per-body Dryden slot, the rotation rate from the field's curl (plan 1.20, part 7) (2026-12-17)
+
+`sample_atmo(&Air, &AtmoQuery, now)` composes the parts built in §252–§258 (`air-water-atmosphere.md` §6.1).
+- **The region's state is a borrowed `Air`**: the weather offsets, humidity, 10 m wind and roughness, the intensity
+  aloft, the cloud's water, and slices of shelters, gusts, rotors and vortex segments plus the frozen field and its
+  drift. A query allocates nothing and reads only these, so queries run in parallel.
+- **The wind is summed in one fixed order**: mean wind (with terrain and shelter), gusts, frozen turbulence, rotors
+  (skipping the excluded one), vortex segments, each list in its stored order. The test checks it bit for bit against
+  the models called one by one. A spatial index for long lists is left to the speed work.
+- **No `turb_slot` or `body_vel` in the query.** The frozen field is the default (§258); a caller that wants the
+  Dryden engineering option steps its own `DrydenState` and adds it, so the query stays stateless.
+- **The rotation rate is half the frozen field's curl** by central differences across `char_span`, the local rotation
+  of the air a body of that size feels; zero with no span. MIL-F-8785C's `p_g, q_g, r_g` filters belong with Dryden.
+- **Icing water** passes from the weather's cloud to the sample only between 233.15 K and 273.15 K (§2.2); the
+  weather (1.30) will fill the cloud.
+- **`W₂₀` for the intensities** is the open-terrain wind at 6.096 m from the 10 m wind by the log profile, before
+  terrain and shelter, as MIL-F-8785C defines it.

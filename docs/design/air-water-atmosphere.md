@@ -324,33 +324,31 @@ through a heavy aircraft's wake encounters genuine rolling moments from the coun
 ### 6.1 `AtmoQuery` and `AtmoSample` (allocation-free, parallel-safe)
 
 ```rust
-/// Point query into the atmosphere & wind field (read-only, parallel).
-#[derive(Clone, Copy, Debug)]
+/// A region's air, read by every query: the weather, the gusts, the frozen field and its drift, rotors and vortices.
+pub struct Air<'a> { weather, humidity, wind10, roughness, high_sigma, cloud, shelters, gusts, field, emitters, vortices }
+
+/// Point query (read-only, parallel). The caller's coupler fills the terrain; kn-atmo never reads it.
 pub struct AtmoQuery {
-    pub pos: DVec3,                   // 64-bit world metres (y up, MSL = 0)
-    pub body_vel: DVec3,              // body world velocity (for turbulence advection speed)
-    pub terrain_y: Meters,            // local ground elevation, always filled by the caller's coupler from kn-terrain Macro LOD (kn-atmo never reads terrain)
-    pub char_span: Meters,            // characteristic span for angular gust filtering
-    pub turb_slot: Option<u32>,       // index into deterministic per-body DrydenState array
-    pub exclude_emitter: Option<u32>, // prevents a rotor from querying its own far-field wake
+    pub pos: DVec3,                     // world metres (y up, MSL = 0)
+    pub terrain_y: Meters,              // ground elevation under the point
+    pub orography: Orography,           // the terrain's shape for the wind (slope, hill, lee)
+    pub char_span: Meters,              // span over which the turbulence's rotation rate is read
+    pub exclude_emitter: Option<usize>, // a rotor that must not feel its own downwash
 }
 
-/// Complete atmospheric state at a world point (112 bytes, stack-allocated).
-#[derive(Clone, Copy, Debug)]
+/// The air at a point.
 pub struct AtmoSample {
-    pub temperature: Kelvin,              // static air temperature T
-    pub pressure: Pascals,                // static air pressure p
-    pub density: KilogramsPerCubicMeter,  // moist air density ρ
-    pub speed_of_sound: MetersPerSecond,  // a = sqrt(γ R_mix T)
-    pub dynamic_viscosity: PascalSeconds, // Sutherland μ(T)
-    pub relative_humidity: f64,           // [0, 1]
-    pub dew_point: Kelvin,                // T_d
-    pub lwc: KilogramsPerCubicMeter,      // supercooled liquid water content (icing)
-    pub mvd_um: f64,                      // median volumetric droplet diameter (µm)
-    pub wind_vel: DVec3,                  // total air velocity (mean + orographic + gust + turb + wake)
-    pub wind_ang_rate: DVec3,             // angular gust rates (p_g, q_g, r_g) in world axes
+    pub temperature: Kelvin, pub pressure: Pascals, pub density: KilogramsPerCubicMeter,
+    pub speed_of_sound: MetersPerSecond, pub dynamic_viscosity: PascalSeconds,
+    pub relative_humidity: f64, pub dew_point: Kelvin,
+    pub water: KilogramsPerCubicMeter,  // supercooled liquid water, zero outside −40 °C to 0 °C
+    pub droplet: Meters,                // median volumetric droplet diameter
+    pub wind_vel: DVec3,                // mean + orographic + gust + turbulence + downwash + wake, in that order
+    pub wind_ang_rate: [RadiansPerSecond; 3], // half the turbulence's curl over char_span
 }
 ```
+(As built, decision §259: the Dryden state is an engineering option a caller steps itself, so the query carries no
+`turb_slot` or `body_vel`; the rotation rate is half the frozen field's curl across `char_span`.)
 
 ### 6.2 Coupling rates and memory footprint
 

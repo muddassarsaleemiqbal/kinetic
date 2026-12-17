@@ -14,6 +14,7 @@
 mod grid;
 mod spectrum;
 
+use kn_math::DVec3;
 use kn_units::{Meters, MetersPerSecond, Seconds};
 
 use super::Scales;
@@ -51,34 +52,25 @@ impl FrozenField {
 
     /// The unit-variance velocity at world point `p` (x, y up, z) in the field's own frame, world axes.
     #[must_use]
-    pub fn sample(&self, p: [f64; 3]) -> [f64; 3] {
-        let [x, y, z] = p;
-        let mut sum = [0.0; 3];
+    pub fn sample(&self, p: DVec3) -> DVec3 {
+        let DVec3 { x, y, z } = p;
+        let mut sum = DVec3::ZERO;
         for b in &self.boxes {
             let [u, v, w] = b.sample([x, z, y]);
-            sum = [sum[0] + u, sum[1] + w, sum[2] + v];
+            sum += DVec3::new(u, w, v);
         }
         sum
     }
 }
 
 /// The turbulent velocity at world point `p` (x, y up, z) at time `t`: the field carried by `drift` (the region's
-/// mean wind at its reference height) and scaled by `scales`' intensities, along- and across-wind (equal under
+/// mean wind at its reference height, m/s) and scaled by `scales`' intensities, along- and across-wind (equal under
 /// MIL-F-8785C at every height) on the horizontal axes and vertical on y.
 #[must_use]
-pub fn turbulence(
-    field: &FrozenField,
-    p: [f64; 3],
-    t: Seconds,
-    drift: [MetersPerSecond; 3],
-    scales: &Scales,
-) -> [f64; 3] {
-    let t = t.value();
-    let [x, y, z] = p;
-    let [dx, dy, dz] = drift.map(MetersPerSecond::value);
-    let [u, w, v] = field.sample([x - dx * t, y - dy * t, z - dz * t]);
+pub fn turbulence(field: &FrozenField, p: DVec3, t: Seconds, drift: DVec3, scales: &Scales) -> DVec3 {
+    let unit = field.sample(p - drift * t.value());
     let [su, _, sw] = scales.sigma.map(MetersPerSecond::value);
-    [u * su, w * sw, v * su]
+    DVec3::new(unit.x * su, unit.y * sw, unit.z * su)
 }
 
 #[cfg(test)]
