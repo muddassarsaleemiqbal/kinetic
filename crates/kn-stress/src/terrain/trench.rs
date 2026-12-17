@@ -42,6 +42,8 @@ const DRAG: f64 = 1.0;
 const SWING: f64 = 1.5;
 /// The spoil line's distance from the trench's middle, m.
 const SPOIL: f64 = 3.5;
+/// The height the bucket tips into a truck from, m: its bottom clear of a loaded truck's sides (scene T6).
+const HIGH: f64 = 3.0;
 /// Trenches apart at scale `k`, m.
 const SPACING: f64 = 12.0;
 /// The bucket's mouth as a circular opening for Beverloo's law: 0.8 m across (`docs/decisions.md` §137).
@@ -54,7 +56,7 @@ const BUCKET: DVec3 = DVec3::new(1.0, 0.6, 1.0);
 const LIP: DVec3 = DVec3::new(0.5, -0.3, 0.0);
 
 /// One excavator.
-struct Excavator {
+pub(super) struct Excavator {
     /// Its trench's middle line, z.
     line: f64,
     bucket: Bucket,
@@ -69,6 +71,11 @@ struct Excavator {
     leg: u32,
     /// Mass to pour this step left over from whole ticks.
     spare: f64,
+    /// Whether a truck stands under its chute (set by its crew each step), whether this pass's load goes into it,
+    /// and what it tipped in this step, for the crew to hand on.
+    pub(super) ready: bool,
+    into: bool,
+    tipped: Ledger,
 }
 
 impl Excavator {
@@ -88,8 +95,31 @@ impl Excavator {
             1 => (DVec3::new(start, floor, z), AIR),
             2 => (DVec3::new(end, floor, z), DRAG),
             3 => (DVec3::new(end, SWING, z), AIR),
+            _ if self.into => (DVec3::new(SEGMENT * (s + 0.5), HIGH, self.line - SPOIL), AIR),
             _ => (DVec3::new(SEGMENT * (s + 0.5), SWING, self.line + SPOIL), AIR),
         })
+    }
+
+    /// Where a truck stands to be loaded, (x, z): under the chute, across the trench from the spoil line, beside the
+    /// segment being dug.
+    pub(super) fn chute(&self) -> (f64, f64) {
+        let s = f64::from(self.pass.min(SEGMENTS * LEVELS * LANES - 1) / (LEVELS * LANES));
+        (SEGMENT * (s + 0.5), self.line - SPOIL)
+    }
+
+    /// Whether this pass's load is going into the truck: the truck must not leave yet.
+    pub(super) const fn loading(&self) -> bool {
+        self.into
+    }
+
+    /// Takes what it tipped into the truck this step.
+    pub(super) fn take_tipped(&mut self) -> Ledger {
+        core::mem::take(&mut self.tipped)
+    }
+
+    /// Gives back soil it tipped that the truck could not take, to keep in its own account.
+    pub(super) fn keep_tipped(&mut self, mut soil: Ledger) {
+        let _ = self.tipped.absorb(&mut soil);
     }
 
     /// The face's x: where the passes under way end.
@@ -146,6 +176,9 @@ impl Machine for Excavator {
             let pouring = self.leg >= 5;
             if !pouring && (target - lip).length() < 1e-6 {
                 self.leg += 1;
+                if self.leg == 4 {
+                    self.into = self.ready;
+                }
             }
             let (target, speed) = self.target().unwrap_or((target, speed));
             let _ = self.drive(world, target, speed);
@@ -166,11 +199,17 @@ impl Machine for Excavator {
         if self.leg >= 4 && (self.leg > 4 || reached) {
             self.leg = 5;
             let ticks = self.pour_ticks(world);
-            out.extend(self.bucket.pour(world, ticks));
+            if self.into {
+                let mut soil = self.bucket.tip(world, ticks);
+                let _ = self.tipped.absorb(&mut soil);
+            } else {
+                out.extend(self.bucket.pour(world, ticks));
+            }
             if self.bucket.load().soil().total() == 0 {
                 self.pass += 1;
                 self.leg = 0;
                 self.spare = 0.0;
+                self.into = false;
             }
         }
     }
@@ -180,7 +219,9 @@ impl Machine for Excavator {
     }
 
     fn carried(&self) -> Ledger {
-        *self.bucket.load().soil()
+        let mut soil = *self.bucket.load().soil();
+        let _ = soil.absorb(&mut self.tipped.clone());
+        soil
     }
 
     fn describe(&self) -> String {
@@ -191,17 +232,18 @@ impl Machine for Excavator {
         h.u64(u64::from(self.pass));
         h.u64(u64::from(self.leg));
         h.f64(self.spare);
+        h.u64(u64::from(self.into));
     }
 }
 
 /// The ground: 0.5 m of loam over 1 m of clay over 1 m of sand on bedrock.
-fn ground() -> MacroMap {
+pub(super) fn ground() -> MacroMap {
     let m = |x: i64| x * PER_METER;
     MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, m(1) / 2), (SoilKind::Clay, m(1)), (SoilKind::Sand, m(1))]))
 }
 
 /// One excavator on the trench along `line`, numbered `id`.
-fn excavator(world: &mut World, id: u32, line: f64) -> Option<Excavator> {
+pub(super) fn excavator(world: &mut World, id: u32, line: f64) -> Option<Excavator> {
     let lip = DVec3::new(-0.5, SWING, line - 0.5);
     let shape = Shape::cuboid(BUCKET);
     let body = world.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(lip - LIP))).ok()?;
@@ -222,7 +264,22 @@ fn excavator(world: &mut World, id: u32, line: f64) -> Option<Excavator> {
     let carrier = world.add_body(&BodyDesc::dynamic(hull, Material::STEEL, Pose::at(stand))).ok()?;
     let travel = row(world, carrier, stand, DVec3::X, DVec3::ZERO)?;
     let rest = Rest::new(carrier, hull, 0.6)?;
-    Some(Excavator { line, bucket, body, drive, carrier, rest, travel, pass: 0, leg: 0, spare: 0.0 })
+    let (ready, into, tipped) = (false, false, Ledger::default());
+    Some(Excavator {
+        line,
+        bucket,
+        body,
+        drive,
+        carrier,
+        rest,
+        travel,
+        pass: 0,
+        leg: 0,
+        spare: 0.0,
+        ready,
+        into,
+        tipped,
+    })
 }
 
 /// An ideal drive's row on `body` through `at`: a force along `force` or a moment about `moment`, held still for now.
@@ -232,7 +289,7 @@ fn row(world: &mut World, body: BodyId, at: DVec3, force: DVec3, moment: DVec3) 
 }
 
 /// The starting pit behind each trench, to bedrock, and its soil spread along the spoil line beside it.
-fn pit(terrain: &mut Terrain, lines: &[f64]) {
+pub(super) fn pit(terrain: &mut Terrain, lines: &[f64]) {
     let cell = |m: f64| (0i64..).take(4096).find(|&i| f64_of(i) * 0.125 >= m).unwrap_or(0);
     let mut cuts = Vec::new();
     for (body, line) in (0u32..).zip(lines) {

@@ -28,11 +28,13 @@ pub enum TerrainKind {
     Tillage,
     /// T5: ten vehicles at 40 m/s crossing a 128 × 128 km world rutted in 200 regions, under a sweeping rain front.
     Streaming,
+    /// T6: a construction site with every machine at once, under a passing band of rain.
+    Everything,
 }
 
 impl TerrainKind {
     /// Every scene built so far, in the design's order.
-    pub const ALL: [Self; 5] = [Self::Trench, Self::Mud, Self::Dozer, Self::Tillage, Self::Streaming];
+    pub const ALL: [Self; 6] = [Self::Trench, Self::Mud, Self::Dozer, Self::Tillage, Self::Streaming, Self::Everything];
 
     /// Its short name.
     #[must_use]
@@ -43,6 +45,7 @@ impl TerrainKind {
             Self::Dozer => "T3-dozer",
             Self::Tillage => "T4-tillage",
             Self::Streaming => "T5-streaming",
+            Self::Everything => "T6-everything",
         }
     }
 
@@ -65,6 +68,7 @@ impl TerrainKind {
             Self::Dozer => TerrainBudget { average: 0.8, worst: 1.8, scaled: [1.6, 3.3, 7.0], ratio: 8.8 },
             Self::Tillage => TerrainBudget { average: 1.0, worst: 2.2, scaled: [2.1, 4.3, 9.0], ratio: 9.0 },
             Self::Streaming => TerrainBudget { average: 0.5, worst: 2.0, scaled: [1.0, 2.1, 4.5], ratio: 9.0 },
+            Self::Everything => TerrainBudget { average: 3.0, worst: 5.0, scaled: [6.2, 12.8, 26.0], ratio: 8.7 },
         }
     }
 
@@ -77,6 +81,7 @@ impl TerrainKind {
             Self::Dozer => super::dozer::scene(scale),
             Self::Tillage => super::tillage::scene(scale),
             Self::Streaming => super::roads::scene(scale),
+            Self::Everything => super::everything::scene(scale),
         }
     }
 }

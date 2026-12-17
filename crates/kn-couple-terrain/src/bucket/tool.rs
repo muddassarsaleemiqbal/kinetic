@@ -165,6 +165,13 @@ impl Bucket {
         self.load.fill(world, soil)
     }
 
+    /// Phase 5: tips `ticks` of the load (or all it has) straight into another carrier held under the bucket, and
+    /// returns them, for that carrier's [`Load::fill`]: no parcels fly, so the soil's fall to the carrier's floor is
+    /// not followed, and it leaves at the bucket's own velocity at the load's centre, as [`Load::pour`] has it.
+    pub fn tip(&mut self, world: &mut World, ticks: u64) -> Ledger {
+        self.load.pour(world, ticks)
+    }
+
     /// Phase 5: pours `ticks` of the load (or all it has) from the lip's middle at the lip's velocity, as parcels in
     /// flight, one commit a kind.
     pub fn pour(&mut self, world: &mut World, ticks: u64) -> Vec<Commit> {

@@ -61,7 +61,7 @@ const HEAP_VOLUME: f64 = 50.0;
 const DRIVE: f64 = 1e8;
 
 /// One dozer.
-struct Dozer {
+pub(super) struct Dozer {
     /// Its lane's middle line, z.
     line: f64,
     body: BodyId,
@@ -197,7 +197,7 @@ fn cell(x: f64) -> i64 {
 }
 
 /// The heap in front of each lane's dozer, as the terrain's deposits; the soil laid.
-fn heap(terrain: &mut Terrain, lines: &[f64]) -> Ledger {
+pub(super) fn heap(terrain: &mut Terrain, lines: &[f64]) -> Ledger {
     let c = CELL.value();
     let height = HEAP_VOLUME / ((HEAP[1] - HEAP[0]) * HEAP_WIDTH);
     let per_kind = |kind: SoilKind| {
@@ -230,7 +230,7 @@ fn heap(terrain: &mut Terrain, lines: &[f64]) -> Ledger {
 
 /// One dozer in the lane along `line`, numbered `id`, its hull's centre at x = 0 and its bottom just above `map`'s
 /// ground under its footprint.
-fn dozer(world: &mut World, map: &MacroMap, id: u32, line: f64) -> Option<Dozer> {
+pub(super) fn dozer(world: &mut World, map: &MacroMap, id: u32, line: f64) -> Option<Dozer> {
     let mut top = f64::NEG_INFINITY;
     for x in cell(-0.5 * HULL.x)..=cell(0.5 * HULL.x) {
         for z in cell(line - 0.5 * HULL.z)..=cell(line + 0.5 * HULL.z) {

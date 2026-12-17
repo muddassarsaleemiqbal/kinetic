@@ -62,7 +62,7 @@ struct TineAt {
 
 /// A rig: its body's size and mass; its wheels (axle in the body's frame, radius and width) or track shoes (middle,
 /// length and width); its tines; and its swath, how far apart its passes lie.
-struct Kind {
+pub(super) struct Kind {
     size: DVec3,
     mass: f64,
     wheels: Vec<(DVec3, [f64; 2])>,
@@ -77,7 +77,7 @@ struct Kind {
 /// 0.6 m and 0.4 m, 2.6 m apart along and 1.9 m across; six bodies 0.35 m wide, 0.2 m deep, the share at a 25° rake
 /// and the mouldboard turning 40° (`terrain.md` §4.2 D), 0.8 m apart along and stepped a furrow across, the front one
 /// on the open furrow's side, each throwing its slice a furrow over.
-fn tractor() -> Kind {
+pub(super) fn tractor() -> Kind {
     let size = DVec3::new(4.4, 1.6, 2.4);
     let bottom = -0.5 * size.y;
     let (rear, front) = ([0.85, 0.6], [0.6, 0.4]);
@@ -163,7 +163,7 @@ impl Path {
 }
 
 /// One machine.
-struct Rig {
+pub(super) struct Rig {
     path: Path,
     body: BodyId,
     mass: f64,
@@ -412,12 +412,17 @@ fn row(world: &mut World, body: BodyId, at: DVec3, force: DVec3, moment: DVec3) 
 /// The fields' traffic before the scene: every cell of `fields` fields pressed at `PRESSED`, which it remembers,
 /// then the terrain left a few steps to settle.
 fn press(terrain: &mut Terrain, fields: u32) {
+    let all: Vec<(f64, f64)> = (0..fields).map(|f| (FIELD * f64::from(f), FIELD)).collect();
+    press_fields(terrain, &all);
+}
+
+/// Each field `(z, width)`, 100 m along x from x = 0 and `width` across from `z`, pressed as [`press`] does.
+pub(super) fn press_fields(terrain: &mut Terrain, fields: &[(f64, f64)]) {
     let cells = |metres: f64| CellPos::under(Meters::new(metres), Meters::new(0.0)).x;
     let dt = Seconds::new(1.0 / 240.0);
-    for field in 0..fields {
-        let z0 = FIELD * f64::from(field);
+    for &(z0, width) in fields {
         let mut commits = Vec::new();
-        for z in cells(z0)..cells(z0 + FIELD) {
+        for z in cells(z0)..cells(z0 + width) {
             for x in cells(0.0)..cells(FIELD) {
                 let cell = CellPos::new(x, z);
                 let floor = terrain.world().solid_units(cell);
@@ -433,6 +438,17 @@ fn press(terrain: &mut Terrain, fields: u32) {
     }
 }
 
+/// A strip `strip` m wide about `middle` worked by the rig of `kind` numbered `id`, as scene T4 lays its strips.
+pub(super) fn strip(world: &mut World, id: u32, kind: &Kind, middle: f64, strip: f64) -> Option<Rig> {
+    let reach = kind.tines.iter().map(|t| -t.at.x).fold(0.0, f64::max);
+    let fits = |n: &u32| INNER + kind.swath * (f64::from(*n) + 0.5) <= 0.5 * strip;
+    let laps = 1 + (1u32..64).take_while(fits).fold(0, |c, _| c + 1);
+    rig(world, id, kind, Path { middle, reach, swath: kind.swath, laps })
+}
+
+/// The width of one of scene T4's strips, m.
+pub(super) const STRIP: f64 = FIELD / 6.0;
+
 /// Scene T4 at scale `k`.
 #[must_use]
 pub fn scene(k: u32) -> Site {
@@ -446,12 +462,8 @@ pub fn scene(k: u32) -> Site {
     for field in 0..fields {
         for j in 0..STRIPS {
             let kind = if j % 3 == 1 { dozer() } else { tractor() };
-            let reach = kind.tines.iter().map(|t| -t.at.x).fold(0.0, f64::max);
-            let fits = |n: &u32| INNER + kind.swath * (f64::from(*n) + 0.5) <= 0.5 * strip;
-            let laps = 1 + (1u32..64).take_while(fits).fold(0, |c, _| c + 1);
             let middle = FIELD * f64::from(field) + strip * (f64::from(j) + 0.5);
-            let path = Path { middle, reach, swath: kind.swath, laps };
-            if let Some(r) = rig(&mut world, id, &kind, path) {
+            if let Some(r) = self::strip(&mut world, id, &kind, middle, strip) {
                 machines.push(Box::new(r));
             }
             id += 1;

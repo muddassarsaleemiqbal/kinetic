@@ -89,6 +89,12 @@ impl Site {
         Self { streams: true, drift, ..self }
     }
 
+    /// The same site, its weather's front moving east at `drift` m/s.
+    #[must_use]
+    pub fn drifting(self, drift: f64) -> Self {
+        Self { drift, ..self }
+    }
+
     /// What streaming has done so far: the regions brought back and put away.
     #[must_use]
     pub const fn streamed(&self) -> Streamed {

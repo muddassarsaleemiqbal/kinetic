@@ -55,7 +55,7 @@ const PER_LANE: u32 = 10;
 const RADIUS: f64 = 8.0;
 const ENDS: [f64; 2] = [18.0, 182.0];
 /// The mud: the macro ground's moisture byte, saturation 0.88.
-const MUD: u8 = 225;
+pub(super) const MUD: u8 = 225;
 /// The rows' caps: far above any drive, so the drives are ideal.
 const DRIVE: f64 = 1e8;
 
@@ -93,7 +93,7 @@ impl Lane {
 }
 
 /// One vehicle.
-struct Vehicle {
+pub(super) struct Vehicle {
     lane: Lane,
     body: BodyId,
     /// Its wheels: rear left, rear right, front left, front right.
@@ -238,6 +238,14 @@ fn vehicle(world: &mut World, id: u32, lane: Lane, s: f64) -> Option<Vehicle> {
 fn row(world: &mut World, body: BodyId, at: DVec3, force: DVec3, moment: DVec3) -> Option<ExternalRowId> {
     let side = [RowSide::Body { body, force, point: at, moment }];
     world.add_external_row(&side, ExternalKind::Bounded { cap: DRIVE, slope: 0.0, rate: 0.0 }).ok()
+}
+
+/// The `PER_LANE` vehicles of a lane along `z`, spaced evenly round it, numbered from `first`.
+pub(super) fn lane(world: &mut World, first: u32, z: f64) -> Vec<Vehicle> {
+    let lane = Lane { z };
+    (0..PER_LANE)
+        .filter_map(|v| vehicle(world, first + v, lane, Lane::length() * f64::from(v) / f64::from(PER_LANE)))
+        .collect()
 }
 
 /// Scene T2 at scale `k`.

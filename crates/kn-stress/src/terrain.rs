@@ -7,6 +7,8 @@
 pub mod bench;
 mod budget;
 mod dozer;
+mod everything;
+mod hauler;
 mod mud;
 mod roads;
 mod site;

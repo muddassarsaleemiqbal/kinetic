@@ -10095,3 +10095,48 @@ it), four with it joined. Beside the cube's own energy that is small: 0.01 % of 
 
 **What it changes.** Only the fuzzer: no scene, save or hash. Of the 200 seeds, eight still fail (100096, 100104, 100308, 100376,
 100380, 100468, 100484 and 100696); 100120 and 100692 now hold every invariant.
+
+## 179. Scene T6: every machine at once on one site, the excavators loading dump trucks, under a passing band of rain (plan 1.10, part 18) (2026-12-17)
+
+**The scene** (`kn_stress::terrain`, `everything.rs`, `hauler.rs`; `terrain.md` §7.1). One site 320 m deep on T1's
+ground (0.5 m of loam over 1 m of clay over 1 m of sand on bedrock), every machine the earlier scenes built, each the
+rig its own scene made, in bands across it: four excavators digging T1's 100 m trenches 12 m apart, each loading its own
+dump truck; four dozers pushing T3's 50 m³ heap 40 m and back in lanes 24 m apart; four tractors ploughing T4's strips
+of a field pressed by earlier traffic; twenty of T2's 2 t vehicles round two of T2's loops on ground as wet as T2's
+(saturation 0.88). That is the 4 + 4 + 4 + 4 + 20 machines `terrain.md` §7.1 names, 32 rigs (each excavator and its
+truck are one crew). A band of rain 60 m wide moves east over it at 1 m/s, raining 7.6 mm/h (the American Meteorological
+Society's *Glossary of Meteorology*, "rain": the boundary of heavy rain, as T5's front). `k` sites side by side at scale
+`k`.
+
+**The dump trucks.** A truck is a 12 t rig with ideal drives, as plan 1.10 has its machines until 1e: four rigid test
+wheels (`Shoe::wheel`, 0.55 m radius and 0.4 m wide, inside Bekker's range for a loaded truck, §161), held to its lane
+and heading by rows, let down onto the ground over its first 2 s as T2's vehicles are (§137). Its bed carries its load
+as a payload on its body (`Load`), so a loaded truck sinks deeper. It stands across the trench from the spoil line; each
+pass's bucket is tipped into the bed from 3 m up at Beverloo's rate through the bucket's mouth (`Bucket::tip`, the
+soil's fall into the bed not followed, as T1 pours on the ground). Once it holds 10 t and no pass is going into it, it
+backs to a tip past the trench's end (112–128 m) and tips there through its tailgate, taken as a 1 m circular opening
+for Beverloo's law as the bucket's mouth is (§137), the soil leaving at the tailgate's velocity as parcels in flight;
+then it comes back. While it is away the excavator pours on its spoil line as in T1, so the digging never waits. Its
+speed changes at no more than 1 m/s² and is held to what it can stop from at that rate, `v = sqrt(2 a d)` (constant
+deceleration): without the second limit a truck backing 5 m ran 2 m past its mark and back.
+
+**What the rain does.** Rain the ground cannot take in stands as water (§130): on the clay once a trench is down to it,
+not on loam. It cannot yet turn loam to mud, as `terrain.md` §7.1 asks: soaked-in water raises a cell's saturation only
+once the soils' porosity and wetting depth have cited numbers (#109). So the mud is the ground's own, as in T2, and T6
+is run again when #109 lands.
+
+**What it does** (probe at ×1, 900 frames, 15 s). Built in 0.4 s. Every machine works steadily all through: the
+excavators make their first passes, filling their trucks (0.3 to 1.2 t on the first pass), the dozers push 350 kN at
+first and 75 kN by 12 s, the tractors plough at 2–3 cm of sinkage and 19–20 kN of draft, and the twenty mud vehicles run
+at 16 cm with their leaders' ruts easing the followers. 416 t dug; the ledger exact at every check. A truck's whole
+round was checked with a 1 t load and a tip 6 m off (the scene's 10 t take about 3 minutes of digging): it backs off
+loaded, stops 0.2 m past its mark, tips its 1.2 t through the tailgate in under 0.5 s and drives back, the ledger exact
+throughout.
+
+**Bench** (`terrain T6-everything 1 30 60`): terrain 692 ms a frame on average and 803 ms at worst, against the budget's
+3.0 and 5.0 ms; physics 10 ms; 115 t dug, the ledger exact; one thread and ten give the same hash (0321d24b4ec0155c, 30
+frames after 60). The terrain time is far over its budget, as T2's to T5's are, and joins the speed phase: most of it is
+the excavators' cuts and the berms settling under every machine at once.
+
+**Left for later.** Real engines and hydraulics in 1.19 (plan 1.10's seam), loam turned to mud by the rain (#109), and
+the 4-hour soak, which waits for the speed phase (at today's cost an hour of T6 takes about three days of wall).
