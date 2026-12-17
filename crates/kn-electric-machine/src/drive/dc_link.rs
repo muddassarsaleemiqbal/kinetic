@@ -1,7 +1,8 @@
 //! A drive's DC link: its capacitor, what feeds it, a braking chopper and the overvoltage trip.
 //!
 //! The capacitor (`C dV/dt = I_in − I_inverter − I_chopper`) is stepped by backward Euler with the inverter's current
-//! `P / V` taken at the step's start, its feed and chopper implicit (solved by bisection: its residual is monotone). Its feed is one of:
+//! `P / V` taken at the step's start, its feed and chopper implicit (solved by bisection: its residual is monotone).
+//! Its feed is one of:
 //! - a six-pulse diode rectifier from the supply, whose no-load output is `3√2/π V_LL` = 1.3505 `V_LL` (Mohan, Undeland
 //!   & Robbins, *Power Electronics*, 3rd ed., §5.6), behind a resistance standing for its commutation and source drop;
 //!   it conducts only forward, so power the motor returns charges the capacitor;
@@ -9,8 +10,8 @@
 //! - nothing (the battery's contactor open).
 //!
 //! The chopper switches a braking resistor across the link between its off- and on-voltages far faster than a step,
-//! so over a step it is its resistor at a duty rising across that band. Past the trip voltage the inverter trips: it
-//! stops drawing or returning power until reset.
+//! so over a step it is its resistor at a duty rising across that band. At the trip voltage the inverter trips: it
+//! stops drawing or returning power until reset, and on the step it trips it returns only what brought the link there.
 
 use kn_units::{Farads, Ohms, Seconds, Volts, Watts};
 
@@ -48,6 +49,7 @@ pub struct DcLink {
     voltage: f64,
     fed: f64,
     braked: f64,
+    accepted: f64,
 }
 
 /// The no-load output of a six-pulse diode rectifier per volt of line-to-line supply, `3√2/π`.
@@ -57,7 +59,17 @@ impl DcLink {
     /// A link of `capacitance` fed by `feed`, tripping above `trip`, charged to `voltage`.
     #[must_use]
     pub fn new(capacitance: Farads, feed: Feed, trip: Volts, voltage: Volts) -> Self {
-        Self { capacitance, feed, chopper: None, trip, tripped: false, voltage: voltage.value(), fed: 0.0, braked: 0.0 }
+        Self {
+            capacitance,
+            feed,
+            chopper: None,
+            trip,
+            tripped: false,
+            voltage: voltage.value(),
+            fed: 0.0,
+            braked: 0.0,
+            accepted: 1.0,
+        }
     }
 
     /// The same with a braking chopper.
@@ -88,6 +100,13 @@ impl DcLink {
     #[must_use]
     pub fn fed(&self) -> Watts {
         Watts::new(self.fed)
+    }
+
+    /// The share of the inverter's power for the last step that the link took: 1, or less on the step it tripped,
+    /// when the inverter stopped as the link reached its trip voltage.
+    #[must_use]
+    pub fn accepted(&self) -> f64 {
+        self.accepted
     }
 
     /// The power its chopper burnt over the last step.
@@ -123,15 +142,11 @@ impl DcLink {
         })
     }
 
-    /// Steps the link over `dt` with the inverter drawing `power` from it (negative: returning it). A tripped inverter
-    /// draws nothing.
-    pub fn step(&mut self, power: Watts, dt: Seconds) {
-        let h = kn_math::det::max(dt.value(), 1e-12);
+    /// The link's voltage at the end of a step of `h` from `v0` with the inverter drawing current `drawn`: backward
+    /// Euler, `C (v − v0)/h = I_feed(v) − drawn − I_chopper(v)`, whose residual rises with `v` (the feed's current
+    /// falls, the chopper's rises), so bisection finds its one root, to the last bit in 64 halvings.
+    fn solve(&self, drawn: f64, h: f64, v0: f64) -> f64 {
         let c = self.capacitance.value() / h;
-        let v0 = self.voltage;
-        let drawn = if self.tripped { 0.0 } else { power.value() / kn_math::det::max(v0, 1.0) };
-        // Backward Euler, `c (v − v0) = I_feed(v) − drawn − I_chopper(v)`: its residual rises with `v` (the feed's
-        // current falls, the chopper's rises), so bisection finds its one root, to the last bit in 64 halvings.
         let residual = |v: f64| c * (v - v0) - self.feed_current(v) + drawn + self.chopper_current(v);
         let mut hi = kn_math::det::max(v0, 1.0);
         let mut grow = 0;
@@ -151,11 +166,44 @@ impl DcLink {
                 hi = mid;
             }
         }
-        let v = 0.5 * (lo + hi);
+        0.5 * (lo + hi)
+    }
+
+    /// Steps the link over `dt` with the inverter drawing `power` from it (negative: returning it), its current
+    /// `P / V` at the step's start. A tripped inverter draws nothing. One that would charge the link past its trip
+    /// voltage within the step trips there: the link takes the share of its power that brings it to the trip voltage
+    /// (`accepted`), since a step is far longer than a link's rise under full regeneration.
+    pub fn step(&mut self, power: Watts, dt: Seconds) {
+        let h = kn_math::det::max(dt.value(), 1e-12);
+        let v0 = self.voltage;
+        let trip = self.trip.value();
+        let drawn = if self.tripped { 0.0 } else { power.value() / kn_math::det::max(v0, 1.0) };
+        let mut v = self.solve(drawn, h, v0);
+        self.accepted = if self.tripped { 0.0 } else { 1.0 };
+        if !self.tripped && v >= trip && drawn < 0.0 {
+            let alone = self.solve(0.0, h, v0);
+            if alone >= trip {
+                self.accepted = 0.0;
+                v = alone;
+            } else {
+                // The link's end voltage rises with the share taken; bisect for the share that ends it at the trip.
+                let (mut lo, mut hi) = (0.0, 1.0);
+                for _ in 0..64 {
+                    let mid = 0.5 * (lo + hi);
+                    if self.solve(mid * drawn, h, v0) < trip {
+                        lo = mid;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                self.accepted = hi;
+                v = self.solve(hi * drawn, h, v0);
+            }
+        }
         self.fed = self.feed_current(v) * v;
         self.braked = self.chopper_current(v) * v;
         self.voltage = v;
-        if v > self.trip.value() {
+        if v >= trip {
             self.tripped = true;
         }
     }

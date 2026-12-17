@@ -10649,3 +10649,44 @@ is 13.2 pu, over a generator breaker's 10 `I_n` instantaneous setting (an estima
 quotes `2E/X″` for this case, which is the current at 180° with no resistance; the torque reference here is the
 same phasor sum at the actual angle with the resistance, which is 22 % above the lossless `E V sin Δθ / X`: at 13 pu
 the stator's copper loss, 3.1 pu, is drawn from the shaft.
+
+## 200. The PMSM's current is the steady optimal locus each step, solved in closed form and by fixed bisections; the DC link trips within a step (plan 1.16, part 8) (2026-12-17)
+
+**Chosen** (`kn_electric_machine::pmsm`):
+- **The machine** is its steady `d–q` equations (`machines-electric.md` §5.1), the magnet's flux falling with its
+  temperature. The current loop (0.5–2 kHz) settles far inside a step, so the inverter sets each step's current
+  from the steady locus under the current circle and the voltage ellipse (the stator's resistance neglected in the
+  limit, as the design's ellipse has it; its loss is still drawn from the link).
+- **The locus** (`foc`): MTPA in closed form; above base speed the most torque is the ellipse's own maximum (MTPV,
+  closed form: the torque on the ellipse goes as `sin φ (B − C cos φ)`, stationary at a root of a quadratic in
+  `cos φ`) where that is inside the current limit, else the circle's crossing with the ellipse; a lesser demand
+  takes its MTPA current inside the ellipse, else its constant-torque curve's crossing with the ellipse. The
+  crossings are fixed counts of bisection (60 halvings) along curves on which the bisected quantity is monotone,
+  not the design's guarded Newton: the same answer on every machine, and robust where Newton's start is poor.
+  Cost is measured with the rest in part 9.
+- **The design's MTPA formula has its sign wrong.** `machines-electric.md` §5.2 writes
+  `(ψ_f − √(ψ_f² + 8 (L_d − L_q)² I_s²)) / (4 (L_d − L_q))`, which for an interior PM (`L_q > L_d`) gives a positive,
+  magnetising `i_d` (+231 A for EM-05's machine at 400 A). The denominator is `4 (L_q − L_d)` (Morimoto et al.
+  1994), giving −231 A; the test checks it against a sweep of the current angle.
+- **The inverter** (`inverter`) draws `τ ω_m + P_cu + P_inv` from its link, its losses as §5.2 has them with each
+  phase's conduction taken through one device at a time; its loss data in the tests are estimates.
+- **The DC link trips within the step** (revises §197). A 1 mF traction link under 110 kW of regeneration rises past
+  its trip in under a millisecond; taking the whole step's power, it reached 1558 V. On the step it would cross its
+  trip voltage while the inverter returns power, the link takes the share of that power that brings it exactly to
+  the trip voltage (bisected; its end voltage rises with the share), `accepted` reports that share, and the drive
+  scales the step's torque, power and losses by it — the step's mean, the inverter stopping mid-step. The trip test
+  with a rectifier (§197) is unchanged.
+- Not built: a stopped inverter's diodes rectifying a spinning machine's back-EMF into the link when its line peak
+  exceeds `V_dc` (§5.1's towing hazard), the magnet's irreversible demagnetisation, the stator's iron loss, and the
+  link as a `kn-net-dc` element with its Norton stamp, which is 1.19's.
+
+**EM-05** (CI; 1 %, no NaN): `L_d` 0.25 mH and `L_q` 0.60 mH from the case; 4 pole pairs, 0.08 Wb, 10 mΩ and 400 A
+are estimates, with a 400 V link. MTPA at 50, 200 and 400 A matches a 200 000-point sweep of the current angle to
+10⁻⁹. Base speed is 2798 rpm at 315.16 N·m. From half to three times base the envelope is within 0.17 % above a
+1.8-million-point brute-force search of the same limits and never below it (at 3× base, 136.70 N·m against 136.68);
+its power rises from 92.4 kW at base to 120 kW at 2× and holds there to 3×, the current limit binding throughout. At
+5× and 8× base it is the ellipse's MTPV point, below the current limit, again within 1 % of the search. Demands of
+40–90 % of the envelope at 0.5–3× base take the least current to within the search's grid (at most 0.28 %), their
+torque exact to 10⁻⁹; regeneration mirrors them. Regenerating 113.6 kW into the battery's link, with the battery's
+contactor then opened, the link trips on the first step at exactly 500 V having taken `C (V_trip − V₀)` of charge
+(10⁻⁹), the step's mean torque a fraction of the demand, then zero torque and zero power, nothing NaN.

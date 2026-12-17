@@ -10,5 +10,6 @@
 //! Every model cites its published source in its module's doc comment; nothing is taken from any game.
 
 pub mod drive;
+pub mod pmsm;
 pub mod synchronous;
 pub mod thermal;
