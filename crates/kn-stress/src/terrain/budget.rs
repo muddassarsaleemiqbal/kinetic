@@ -20,17 +20,20 @@ pub struct TerrainBudget {
 pub enum TerrainKind {
     /// T1: an excavator digging a 100 m trench to bedrock through three layers and pouring a spoil heap beside it.
     Trench,
+    /// T3: a dozer pushing a 50 m³ heap 40 m across uneven ground, going round it and pushing it back.
+    Dozer,
 }
 
 impl TerrainKind {
     /// Every scene built so far, in the design's order.
-    pub const ALL: [Self; 1] = [Self::Trench];
+    pub const ALL: [Self; 2] = [Self::Trench, Self::Dozer];
 
     /// Its short name.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::Trench => "T1-trench",
+            Self::Dozer => "T3-dozer",
         }
     }
 
@@ -49,6 +52,7 @@ impl TerrainKind {
     pub const fn budget(self) -> TerrainBudget {
         match self {
             Self::Trench => TerrainBudget { average: 0.6, worst: 1.5, scaled: [1.2, 2.5, 5.5], ratio: 9.2 },
+            Self::Dozer => TerrainBudget { average: 0.8, worst: 1.8, scaled: [1.6, 3.3, 7.0], ratio: 8.8 },
         }
     }
 
@@ -57,6 +61,7 @@ impl TerrainKind {
     pub fn build(self, scale: u32) -> Site {
         match self {
             Self::Trench => super::trench::scene(scale),
+            Self::Dozer => super::dozer::scene(scale),
         }
     }
 }

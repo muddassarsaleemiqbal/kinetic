@@ -48,6 +48,8 @@ pub struct Site {
     machines: Vec<Box<dyn Machine>>,
     /// Cut soil no machine took (none should be), kept so no tick is lost.
     held: Ledger,
+    /// Loose soil laid on the ground when the scene was built, from no bank.
+    placed: Ledger,
     commits: Vec<Commit>,
 }
 
@@ -55,7 +57,21 @@ impl Site {
     /// A site of `world` and `terrain` under `weather`, worked by `machines`.
     #[must_use]
     pub fn new(world: World, terrain: Terrain, weather: Weather, machines: Vec<Box<dyn Machine>>) -> Self {
-        Self { world, terrain, weather, machines, held: Ledger::default(), commits: Vec::new() }
+        Self {
+            world,
+            terrain,
+            weather,
+            machines,
+            held: Ledger::default(),
+            placed: Ledger::default(),
+            commits: Vec::new(),
+        }
+    }
+
+    /// The same site, `placed` loose soil having been laid on its ground from no bank when it was built.
+    #[must_use]
+    pub fn with_placed(self, placed: Ledger) -> Self {
+        Self { placed, ..self }
     }
 
     /// The terrain.
@@ -122,7 +138,7 @@ impl Site {
 
     /// Whether every tick is where it should be: the loose soil on the ground and in the air, the soil cut and not
     /// yet taken, what no machine took and what every machine carries, together, are exactly what the bank has lost
-    /// (`World::dug`, worked out from the ground itself).
+    /// (`World::dug`, worked out from the ground itself) and what was laid on the ground when the scene was built.
     #[must_use]
     pub fn balanced(&self) -> bool {
         let mut sum = self.terrain.world().total();
@@ -133,7 +149,9 @@ impl Site {
         for m in &self.machines {
             ok &= sum.absorb(&mut m.carried());
         }
-        ok && Some(sum) == self.terrain.world().dug()
+        let Some(mut want) = self.terrain.world().dug() else { return false };
+        ok &= want.absorb(&mut self.placed.clone());
+        ok && sum == want
     }
 
     /// Each machine's own account of where it is in its work.

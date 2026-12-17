@@ -8795,3 +8795,25 @@ sinkage and the shear-displacement curve (Janosi–Hanamoto) come with the drive
   the rut lies in the berms.
 - Resting under its own weight, it holds still sideways against 0.9 of `A c + W tan φ` and slides under 1.1.
 - The ground pressed 100 times at what it remembers keeps the same memory.
+
+## 143. Scene T3, a dozer on track shoes pushing a heap, and where it stands against its budget (plan 1.10, part 10) (2026-12-17)
+
+**The scene** (`kn_stress::terrain`, `dozer.rs`; `terrain.md` §7.1). A 40 t crawler dozer with a 4 m blade (§139)
+pushes a 50 m³ heap of loose loam and gravel, about 83 t, 40 m across rolling ground (0.5 m of loam over clay, two
+crossing slopes of a few per cent), backs off, goes round the heap with its blade raised and pushes it back; `k`
+dozers in lanes 24 m apart at scale `k`. The heap is laid as loose soil when the scene is built, so the site's ledger
+counts that soil as placed (`Site::with_placed`) beside what the bank lost.
+
+**On track shoes, not on `Rest`.** T3's first run stood the hull on `Rest` and was thrown 15 m up by its own windrows
+(§140). Now it stands on two tracks of seven shoes, 0.46 × 0.6 m each, 1.4 m either side of its middle (§142): about
+100 kPa under 40 t, inside the 60–110 kPa of crawlers this size (Wong 2008, ch. 5). Ideal drive rows still hold its
+velocity and heading until the crawler of 1e brings grouser thrust; the shoes carry its weight, its pitch and roll,
+hold it sideways to the soil's strength and leave its ruts.
+
+**Where T3 stands (4-core development VM, ×1, 600 frames after 60).** The hull rides the ground smoothly through the
+whole cycle, never leaves it, and pushes 50–400 kN. Ledger exact on every frame; hashes on one and ten threads
+identical. Terrain-only 43 ms a frame on average, worst 63 ms, against 0.8 and 1.8 ms: it misses by fifty times. The
+time is the terrain step (41 of the 43 ms): each step the fourteen shoes press about 220 cells and the blade cuts and
+shoves, and every changed cell marks its 3 × 3 patches for the caving and relaxation passes, the same cost as T1's
+(§137). With the blade raised and the shoes alone it is 14–27 ms. The owner's order is to finish the plan's work
+first and make it fast at the end, so this goes to the speed phase with T1's, this measurement its starting point.

@@ -6,6 +6,7 @@
 
 pub mod bench;
 mod budget;
+mod dozer;
 mod site;
 mod trench;
 
