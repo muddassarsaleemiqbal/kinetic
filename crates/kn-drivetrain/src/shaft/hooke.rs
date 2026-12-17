@@ -20,6 +20,7 @@ pub struct HookeJoint {
     output: Shaft,
     row: RowId,
     angle: f64,
+    phase: f64,
     rest: Option<f64>,
     torque: f64,
 }
@@ -28,7 +29,15 @@ impl HookeJoint {
     /// A joint at articulation `angle`, the input's yoke at `θ₁ = 0` where the shafts stand at the first step.
     pub fn new(line: &mut Driveline, input: Shaft, output: Shaft, angle: Radians) -> Self {
         let row = line.row((output, 1.0), Some((input, -1.0)), RowKind::friction(RIGID));
-        Self { input, output, row, angle: angle.value(), rest: None, torque: 0.0 }
+        Self { input, output, row, angle: angle.value(), phase: 0.0, rest: None, torque: 0.0 }
+    }
+
+    /// The same joint with its input yoke `phase` ahead of where it stands at the first step (a second joint on a
+    /// shaft whose yokes lie in one plane is a quarter turn on from the first).
+    #[must_use]
+    pub const fn phased(mut self, phase: Radians) -> Self {
+        self.phase = phase.value();
+        self
     }
 
     /// Sets the articulation (from the suspension's pose).
@@ -39,7 +48,7 @@ impl HookeJoint {
     /// The output's speed over the input's at input angle `theta`, `cos β / (1 − sin²β sin²θ)`.
     #[must_use]
     pub fn ratio(&self, theta: f64) -> f64 {
-        let (sb, st) = (libm::sin(self.angle), libm::sin(theta));
+        let (sb, st) = (libm::sin(self.angle), libm::sin(theta + self.phase));
         libm::cos(self.angle) / (1.0 - sb * sb * st * st)
     }
 
@@ -49,9 +58,11 @@ impl HookeJoint {
         NewtonMeters::new(self.torque)
     }
 
-    /// The output's angle less the input's for input angle `theta`: `atan2(cos β sin θ, cos θ) − θ`, wrapped.
+    /// The output's angle less the input's for input angle `theta`: `atan2(cos β sin t, cos t) − t`, wrapped, `t` the
+    /// yoke's angle `θ + phase`.
     fn lag(&self, theta: f64) -> f64 {
-        let d = libm::atan2(libm::cos(self.angle) * libm::sin(theta), libm::cos(theta)) - theta;
+        let t = theta + self.phase;
+        let d = libm::atan2(libm::cos(self.angle) * libm::sin(t), libm::cos(t)) - t;
         let turns = libm::floor((d + PI) / (2.0 * PI));
         d - 2.0 * PI * turns
     }
@@ -60,11 +71,12 @@ impl HookeJoint {
 impl Part for HookeJoint {
     fn prepare(&mut self, motion: &Motion<'_>, plan: &mut Plan<'_>) {
         let (t1, t2) = (motion.angle(self.input), motion.angle(self.output));
-        let rest = *self.rest.get_or_insert(t2 - t1);
+        let lag = self.lag(t1);
+        let rest = *self.rest.get_or_insert(t2 - t1 - lag);
         let h = motion.step();
         let mid = t1 + 0.5 * h * motion.rate(self.input);
         // Where the output should be at the step's end, and the ratio at the step's middle.
-        let error = t2 - (t1 + self.lag(t1) + rest);
+        let error = t2 - (t1 + lag + rest);
         plan.set_ratios(self.row, 1.0, -self.ratio(mid));
         let rate = if h > 0.0 { -error / h } else { 0.0 };
         plan.set(self.row, RowKind::Bounded { cap: RIGID, slope: 0.0, rate });

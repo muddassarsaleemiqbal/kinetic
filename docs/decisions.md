@@ -10783,3 +10783,15 @@ and the slip energy equal to the lost kinetic energy to 1e-9, one flip. **No cha
 lash, 318 kg·m² at the wheel) locks at 0.996 s and never slips again in 3 s (one flip; slip 5e-9 rad/s at 380 rad/s),
 no shaft splits the step; the same launch with an explicit `−τ sign(Δω)` clutch flips its slip's sign more than 50
 times.
+
+## 205. A Hooke joint is a rigid row at the middle angle's ratio, its phase held by the row's rate (plan 1.17, part 2) (2026-12-17)
+
+`machines-drivetrain.md` §5.1 asks for a variable-ratio coupling row; a `CouplingDesc` cannot change its ratio, so the
+joint is a Bounded row at `RIGID` (§203) whose sides' ratios are set each step (`set_external_row_sides`):
+`ω₂ − g ω₁ = −e / h`, `g = cos β / (1 − sin²β sin²θ)` at the input's angle half a step on, and `e` the output's
+departure from the exact angle relation `tan θ₂ = cos β tan θ₁`. The ratio alone, piecewise constant a step, lets the
+phase wander; the rate term takes it back each step, as a stop takes back its gap. A joint's input yoke starts at
+`θ₁ = 0` where the shafts stand, `phased` turns it (a second joint on a shaft whose yokes are in one plane is a
+quarter turn on). DT-06 (`tests/shaft.rs`): the shaft rings at 0.2004 s against 0.2000 s (0.2 %); the lash takes up
+within the step of `√(δ J / τ)` and both go on at `τ t / ΣJ` to 1e-9; the 20° joint ripples 0.124447 peak to peak
+against 0.124485 (0.03 %), twice a turn; a phased pair holds the output to the input within 9e-7.
