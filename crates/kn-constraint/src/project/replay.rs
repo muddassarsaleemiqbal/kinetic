@@ -127,7 +127,8 @@ impl Replay {
         let (tree, t) = part
             .trees
             .mine_mut()
-            .filter(|(_, t)| t.is_free() && t.links.len() >= LINKS)
+            // A bushing's slide is the serial projection's alone (`kn-articulation`, `slide.rs`).
+            .filter(|(_, t)| t.is_free() && t.links.len() >= LINKS && !t.has_slides())
             .max_by_key(|(_, t)| t.links.len())?;
         if blocks.iter().filter(|b| b.spans.iter().any(|(k, _)| *k == tree)).count() < BLOCKS {
             return None;

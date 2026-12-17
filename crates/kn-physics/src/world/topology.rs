@@ -30,6 +30,8 @@ fn joint_position(kind: JointKind, fp: &Pose, fc: &Pose) -> JointPos {
         // Normalised: a link's pose is its parent's composed with this, so any rounding left in it would be squared
         // at every link down a chain (a 200-link rope's frames stopped meeting at the 23rd link).
         JointKind::Ball => JointPos::Rot(rel.rotation.normalize()),
+        // Wherever the frames stand: a bushing holds them apart by its springs (`kn-articulation`, `slide.rs`).
+        JointKind::Bushing(_) => JointPos::Bushing { travel: rel.position, rot: rel.rotation.normalize() },
     }
 }
 
@@ -88,7 +90,10 @@ impl World {
         };
         let place = match graft {
             Some(tree) => self.graft(parent, tree, id, &desc),
-            None if matches!(desc.kind, JointKind::Slider { .. }) => return Err(JointError::LoopKindUnsupported),
+            // A bushing closing a loop would be six soft rows, the loop its joint is made to replace (`slide.rs`).
+            None if matches!(desc.kind, JointKind::Slider { .. } | JointKind::Bushing(_)) => {
+                return Err(JointError::LoopKindUnsupported);
+            }
             None => JointPlace::Loop,
         };
         let entry = JointEntry {
@@ -127,6 +132,8 @@ impl World {
         let turn = kn_math::rotation_vector(fp.rotation.inverse() * fc.rotation);
         match desc.kind {
             JointKind::Ball => gap.length() <= GAP,
+            // A bushing's springs take any offset: joined apart, it starts loaded.
+            JointKind::Bushing(_) => true,
             JointKind::Hinge { .. } => gap.length() <= GAP && axis_turn.length() <= TURN,
             JointKind::Fixed => gap.length() <= GAP && turn.length() <= TURN,
             JointKind::Slider { .. } => (gap - axis * gap.dot(axis)).length() <= GAP && turn.length() <= TURN,
@@ -177,8 +184,11 @@ impl World {
                 JointKind::Fixed => DVec3::ZERO,
                 JointKind::Hinge { .. } => DVec3::new(rel_w.dot(axis), 0.0, 0.0),
                 JointKind::Slider { .. } => DVec3::new(rel_v.dot(axis), 0.0, 0.0),
-                JointKind::Ball => rel_w,
+                JointKind::Ball | JointKind::Bushing(_) => rel_w,
             };
+            // A bushing's slide moves its frame with the child's point there relative to the parent's.
+            root.slide =
+                matches!(desc.kind, JointKind::Bushing(_)).then(|| Box::new(kn_articulation::Slide::moving(rel_v)));
             root.joint = Some((id, *desc));
             root.parent = match (target, self.bodies.get(parent).map(|b| b.place)) {
                 (Some((_, link)), _) => Parent::Link(link),
@@ -329,6 +339,7 @@ impl World {
             root.joint = None;
             root.q = JointPos::None;
             root.qd = DVec3::ZERO;
+            root.slide = None;
         }
         t.links = keep;
         let mut fresh = Tree { links: out, root_w: w, root_v: v, ..Tree::default() };

@@ -34,6 +34,10 @@ pub(crate) fn moved(q: JointPos, d: DVec3) -> JointPos {
         JointPos::Angle(a) => JointPos::Angle(a + d.x),
         JointPos::Travel(t) => JointPos::Travel(t + d.x),
         JointPos::Rot(r) => JointPos::Rot((DQuat::from_scaled_axis(d) * r).normalize()),
+        // Its ball's turn: the slide's travel moves on its own (`slide.rs`).
+        JointPos::Bushing { travel, rot } => {
+            JointPos::Bushing { travel, rot: (DQuat::from_scaled_axis(d) * rot).normalize() }
+        }
     }
 }
 
@@ -68,7 +72,7 @@ impl Tree {
         (0..self.links.len())
             .map(|i| {
                 let Some(l) = self.links.get(i) else { return DQuat::IDENTITY };
-                if !matches!(l.q, JointPos::Rot(_)) {
+                if !l.q.turns_freely() {
                     return DQuat::IDENTITY;
                 }
                 if let super::Parent::Link(p) = l.parent {
@@ -90,6 +94,9 @@ impl Tree {
                 l.q = moved(q0, qd * t);
             }
             l.qd = l.rk.qd0 + qdd * t;
+            if let Some(s) = l.slide.as_deref_mut() {
+                l.q = s.at_stage(l.q, l.rk.q0, t);
+            }
         }
         if self.is_free() {
             let (v, w, a, alpha) = root;
@@ -123,7 +130,11 @@ impl Tree {
             .zip(leaves.iter().copied().chain(core::iter::repeat(false)))
             .map(|(l, leaf)| {
                 if !(leaf && l.spins_on_its_axis()) {
-                    return longest(l.qd.length(), l.dyn_.qdd.length());
+                    let dt = longest(l.qd.length(), l.dyn_.qdd.length());
+                    return l
+                        .slide
+                        .as_ref()
+                        .map_or(dt, |s| kn_math::det::min(dt, longest(s.rate.length(), s.acc.length())));
                 }
                 let carrier = match l.parent {
                     super::Parent::Link(p) => self.links.get(p).map(|c| (c, children.get(p).copied().unwrap_or(1))),
@@ -161,6 +172,9 @@ impl Tree {
             l.rk.v_damp = None;
             l.rk.sum_qd = DVec3::ZERO;
             l.rk.sum_qdd = DVec3::ZERO;
+            if let Some(s) = l.slide.as_deref_mut() {
+                s.begin_step();
+            }
         }
         let pose0 = self.links.first().map_or(Pose::IDENTITY, |l| l.pose);
         self.root_rk =
@@ -180,10 +194,13 @@ impl Tree {
             // A ball's rotation rate in its parent frame's axes: dR/dt = [R_p⁻¹ ω] R.
             let rot = self.parent_rotations(statics);
             for (((l, rate), r), th) in self.links.iter_mut().zip(rates.iter_mut()).zip(&rot).zip(&theta) {
-                let qd = if matches!(l.q, JointPos::Rot(_)) { dexp_inv(*th, r.inverse() * l.qd) } else { l.qd };
+                let qd = if l.q.turns_freely() { dexp_inv(*th, r.inverse() * l.qd) } else { l.qd };
                 *rate = (qd, l.dyn_.qdd);
                 l.rk.sum_qd += qd * weight;
                 l.rk.sum_qdd += l.dyn_.qdd * weight;
+                if let Some(s) = l.slide.as_deref_mut() {
+                    s.record(*r, weight);
+                }
             }
             let a = self.links.first().map_or(Sv::ZERO, |l| l.dyn_.a);
             // The origin is the root's centre of mass: its acceleration is a.lin + ω × v (RBDA eq. 2.40).
@@ -199,6 +216,9 @@ impl Tree {
                 l.q = moved(q0, l.rk.sum_qd * h);
             }
             l.qd = l.rk.qd0 + l.rk.sum_qdd * h;
+            if let Some(s) = l.slide.as_deref_mut() {
+                l.q = s.finish_step(l.q, l.rk.q0, h);
+            }
         }
         let rs = self.root_rk;
         if self.is_free() {
@@ -229,6 +249,9 @@ impl Tree {
             l.rk.start = Some(l.q);
             l.rk.v_start = l.v;
             l.rk.start_at = l.dyn_.at;
+            if let Some(s) = l.slide.as_deref_mut() {
+                s.rate_start = s.rate;
+            }
         }
         self.root_rk.start = self.links.first().map_or(Pose::IDENTITY, |l| l.pose);
         let leaves = self.leaves();
@@ -245,10 +268,19 @@ impl Tree {
             let dt = self.step_length(h, left, (&leaves, &children));
             // A large free tree's single step runs branch by branch, bit for bit the same (`dynamics/branches.rs`).
             // A step it declines or that fails is left at its start for the serial path, with the same `dt`.
-            if branches && dt == h && self.links.len() >= BRANCH_LINKS && self.is_free() && self.branch_step(g, h) {
+            // A bushing's slide is the serial path's alone.
+            if branches
+                && dt == h
+                && self.links.len() >= BRANCH_LINKS
+                && self.is_free()
+                && !self.has_slides()
+                && self.branch_step(g, h)
+            {
                 return true;
             }
-            if !self.rk4_step(statics, g, dt, h) || !self.links.iter().all(|l| l.qd.is_finite()) {
+            if !self.rk4_step(statics, g, dt, h)
+                || !self.links.iter().all(|l| l.qd.is_finite() && l.slide.as_ref().is_none_or(|s| s.rate.is_finite()))
+            {
                 return false;
             }
             left -= dt;
@@ -256,6 +288,9 @@ impl Tree {
         for l in &mut self.links {
             l.rk.qd_free = l.qd;
             l.rk.rot_free = l.pose.rotation;
+            if let Some(s) = l.slide.as_deref_mut() {
+                s.rate_free = s.rate;
+            }
         }
         self.root_rk.w_free = self.root_w;
         self.root_rk.v_free = self.root_v;
@@ -277,6 +312,9 @@ impl Tree {
         for l in &mut self.links {
             if let Some(s) = l.rk.start {
                 l.q = s;
+            }
+            if let Some(s) = l.slide.as_deref_mut() {
+                s.rate = s.rate_start;
             }
         }
         let start = self.root_rk.start;
@@ -313,8 +351,11 @@ impl Tree {
         for (l, r) in self.links.iter_mut().zip(&rot) {
             if l.rk.start.is_some() {
                 let fix = (l.qd - l.rk.qd_free) * h;
-                let fix = if matches!(l.q, JointPos::Rot(_)) { r.inverse() * fix } else { fix };
+                let fix = if l.q.turns_freely() { r.inverse() * fix } else { fix };
                 l.q = moved(l.q, fix);
+                if let Some(s) = l.slide.as_deref() {
+                    l.q = crate::slide::slid(l.q, r.inverse() * ((s.rate - s.rate_free) * h));
+                }
             }
         }
         self.forward_kinematics(statics);
@@ -341,8 +382,11 @@ impl Tree {
             root.pose.rotation = (DQuat::from_scaled_axis(d_root.ang) * root.pose.rotation).normalize();
         }
         for (l, r) in self.links.iter_mut().zip(&rot) {
-            let d = if matches!(l.q, JointPos::Rot(_)) { r.inverse() * l.dyn_.dqd } else { l.dyn_.dqd };
+            let d = if l.q.turns_freely() { r.inverse() * l.dyn_.dqd } else { l.dyn_.dqd };
             l.q = moved(l.q, d);
+            if let Some(s) = l.slide.as_deref() {
+                l.q = crate::slide::slid(l.q, r.inverse() * s.dqd);
+            }
         }
         let free = self.is_free();
         self.stale.clear();
@@ -373,8 +417,11 @@ impl Tree {
             root.pose.rotation = (DQuat::from_scaled_axis(d_root.ang) * root.pose.rotation).normalize();
         }
         for (l, r) in self.links.iter_mut().zip(&rot) {
-            let d = if matches!(l.q, JointPos::Rot(_)) { r.inverse() * l.dyn_.dqd } else { l.dyn_.dqd };
+            let d = if l.q.turns_freely() { r.inverse() * l.dyn_.dqd } else { l.dyn_.dqd };
             l.q = moved(l.q, d);
+            if let Some(s) = l.slide.as_deref() {
+                l.q = crate::slide::slid(l.q, r.inverse() * s.dqd);
+            }
         }
         self.forward_kinematics(statics);
     }

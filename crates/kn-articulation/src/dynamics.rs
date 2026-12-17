@@ -70,14 +70,15 @@ fn compliance(
     let c = desc.compliance;
     let (k, d) = match desc.kind {
         JointKind::Slider { .. } => (c.linear_stiffness.value(), c.linear_damping.value()),
-        JointKind::Fixed => (0.0, 0.0),
+        // A bushing's springs are its own (`slide.rs`, `forces`).
+        JointKind::Fixed | JointKind::Bushing(_) => (0.0, 0.0),
         JointKind::Hinge { .. } | JointKind::Ball => (c.angular_stiffness.value(), c.angular_damping.value()),
     };
     let x = match q {
         JointPos::Angle(a) => DVec3::new(a, 0.0, 0.0),
         JointPos::Travel(t) => DVec3::new(t, 0.0, 0.0),
         JointPos::Rot(r) => parent_frame_rot * kn_math::rotation_vector(r),
-        JointPos::None => DVec3::ZERO,
+        JointPos::None | JointPos::Bushing { .. } => DVec3::ZERO,
     };
     (-x * k - qd * d, h * d + SPRING_ARMATURE * spring * spring * k)
 }
@@ -178,6 +179,11 @@ impl Tree {
                 }
             };
             let Some(l) = self.links.get_mut(i) else { continue };
+            // A bushing's slide first, then its ball from the frame between them (`slide.rs`).
+            let a_parent = match l.slide.as_deref_mut() {
+                Some(slide) => slide.accelerate(a_parent),
+                None => a_parent,
+            };
             let dy = &mut l.dyn_;
             if l.parent == Parent::Free {
                 dy.a = a_root;
@@ -195,12 +201,14 @@ impl Tree {
     pub fn refresh_velocities(&mut self) {
         for i in 0..self.links.len() {
             let Some(link) = self.links.get(i) else { continue };
-            let v = match link.parent {
-                Parent::Free => self.root_sv,
-                Parent::World(_) => u_mul(&link.dyn_.s, link.qd),
-                Parent::Link(p) => {
-                    self.links.get(p).map_or(Sv::ZERO, |l| l.v.shift_motion(link.dyn_.at - l.dyn_.at))
-                        + u_mul(&link.dyn_.s, link.qd)
+            let v = match (link.parent, &link.slide) {
+                (Parent::Free, _) => self.root_sv,
+                (Parent::World(_), None) => u_mul(&link.dyn_.s, link.qd),
+                (Parent::World(_), Some(slide)) => Sv::new(DVec3::ZERO, slide.rate) + u_mul(&link.dyn_.s, link.qd),
+                (Parent::Link(p), slide) => {
+                    let base = self.links.get(p).map_or(Sv::ZERO, |l| l.v.shift_motion(link.dyn_.at - l.dyn_.at));
+                    let base = slide.as_ref().map_or(base, |s| base + Sv::new(DVec3::ZERO, s.rate));
+                    base + u_mul(&link.dyn_.s, link.qd)
                 }
             };
             if let Some(l) = self.links.get_mut(i) {
@@ -229,6 +237,15 @@ fn ball_projected(about_anchor: &Si, dinv: &DMat3, armature: f64) -> Si {
         return Si { aa: DMat3::ZERO, al: DMat3::ZERO, ll: sym(ll) };
     }
     Si { aa: sym(a * *dinv * armature), al: *dinv * b * armature, ll: sym(ll) }
+}
+
+/// [`ball_projected`] for an armature that differs by axis, a matrix `K` in world axes (a bushing's: `slide.rs`):
+/// since `I − A D⁻¹ = K D⁻¹` with `D = A + K`, `[[K D⁻¹ A, K D⁻¹ B], [·, C − Bᵀ D⁻¹ B]]`.
+fn ball_projected_by(about_anchor: &Si, dinv: &DMat3, armature: DMat3) -> Si {
+    let (a, b, c) = (about_anchor.aa, about_anchor.al, about_anchor.ll);
+    let sym = |m: DMat3| (m + m.transpose()) * 0.5;
+    let kd = armature * *dinv;
+    Si { aa: sym(kd * a), al: kd * b, ll: sym(c - b.transpose() * *dinv * b) }
 }
 
 /// The least inertia a ball-jointed link carries about its anchor beyond its articulated inertia, as a fraction of
@@ -292,13 +309,19 @@ fn velocity(
         }
         None => (DVec3::ZERO, 0.0),
     };
+    let (tau, armature) = bushing(link, (tau, armature), pf, (h, spring));
+    // A bushing's ball hangs from the frame its slide carries (`slide.rs`).
+    let v_parent = match &link.slide {
+        Some(slide) => v_parent + Sv::new(DVec3::ZERO, slide.rate),
+        None => v_parent,
+    };
     let joint_v = u_mul(&s, link.qd);
     let v = if link.parent == Parent::Free { v_parent } else { v_parent + joint_v };
     let c = match link.joint.map(|(_, d)| d.kind) {
         // A ball's subspace has world-fixed axes and moves only with its anchor: Ṡ q̇ = (0, ṗ × q̇), with ṗ
         // the anchor's velocity as a point of the parent. Axes fixed in the bodies give Ṡ q̇ = v × S q̇
         // (RBDA eq. 3.39).
-        Some(JointKind::Ball) => {
+        Some(JointKind::Ball | JointKind::Bushing(_)) => {
             let anchor = ball_anchor(&s);
             Sv::new(DVec3::ZERO, v_parent.point_velocity(anchor).cross(link.qd))
         }
@@ -381,11 +404,17 @@ fn reduce(link: &mut crate::Link, condition: f64) -> (Si, Sv) {
     if let Some((_, about_anchor)) = about {
         // The same D, from the inertia about the anchor (where S = (I, 0)): better conditioned.
         d = about_anchor.aa + DMat3::IDENTITY * armature;
+        if let Some(slide) = &link.slide {
+            d += slide.turn_armature;
+        }
     }
     dy.dinv = kn_body::spatial::inverse(d).unwrap_or(DMat3::ZERO);
     dy.uu = dy.tau - ut(&dy.s, dy.pa);
     let ia = if let Some((anchor, about_anchor)) = about {
-        ball_projected(&about_anchor, &dy.dinv, armature).shift(anchor)
+        match &link.slide {
+            Some(slide) => ball_projected_by(&about_anchor, &dy.dinv, slide.turn_armature).shift(anchor),
+            None => ball_projected(&about_anchor, &dy.dinv, armature).shift(anchor),
+        }
     } else {
         let mut ia = dy.ia;
         for (row, ur) in dy.u.iter().enumerate().take(dy.n) {
@@ -396,7 +425,32 @@ fn reduce(link: &mut crate::Link, condition: f64) -> (Si, Sv) {
         ia
     };
     let pa = dy.pa + ia.mul_motion(dy.c) + u_mul(&dy.u, dy.dinv * dy.uu);
-    (ia, pa)
+    match link.slide.as_deref_mut() {
+        Some(slide) => slide.reduce(ia, pa),
+        None => (ia, pa),
+    }
+}
+
+/// A bushing's springs and dampers (`slide.rs`, `forces`) on its link: the ball's generalized force and armature
+/// joined to the link's `(tau, armature)` (zero for a bushing: `compliance`), the slide's kept on it.
+fn bushing(
+    link: &mut crate::Link,
+    (tau, armature): (DVec3, f64),
+    pf: kn_math::DQuat,
+    steps: (f64, f64),
+) -> (DVec3, f64) {
+    let (Some((_, desc)), JointPos::Bushing { travel, rot }, Some(slide)) =
+        (link.joint, link.q, link.slide.as_deref_mut())
+    else {
+        return (tau, armature);
+    };
+    let JointKind::Bushing(b) = desc.kind else { return (tau, armature) };
+    let rates = if steps.0 > 0.0 { (slide.rate0, link.rk.qd0) } else { (slide.rate, link.qd) };
+    let ((slide_tau, slide_arm), (turn_tau, turn_arm)) = crate::slide::forces(&b, (travel, rot), rates, pf, steps);
+    slide.tau = slide_tau;
+    slide.armature = slide_arm;
+    slide.turn_armature = turn_arm;
+    (tau + turn_tau, armature)
 }
 
 mod branches;

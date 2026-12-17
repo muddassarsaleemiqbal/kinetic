@@ -69,6 +69,7 @@ fn crane() -> Tree {
         dyn_: LinkDynamics { drive: 0.4 * f(body % 3), drive_damping: 0.1 * f(body % 2), ..LinkDynamics::default() },
         rk: Stage::default(),
         riders: Vec::new(),
+        slide: None,
     };
     let mut links = vec![link(0, Parent::Free, None, JointPos::None)];
     let mut index = vec![[0_usize; DEPTH]; BRANCHES];

@@ -50,15 +50,31 @@ impl Tree {
             let dy = link.dyn_;
             // The link's own joint's answer, `S D⁻¹ Sᵀ f`.
             let own = |f: Sv| u_mul(&dy.s, dy.dinv * ut(&dy.s, f));
-            let columns = match link.parent {
-                Parent::Free => units().map(|f| root.mul_motion(f)),
-                Parent::World(_) => units().map(own),
-                Parent::Link(p) => {
+            // A bushing's slide, between its ball and the parent (`slide.rs`): the frame between them has `Ω` of its own,
+            // `Q_t Xᵀ Ω_p X P_t + S_t D_t⁻¹ S_tᵀ` (none behind it to the world but its own), and the ball's recursion
+            // runs from that frame's.
+            let slide = link.slide.as_deref();
+            let columns = match (link.parent, slide) {
+                (Parent::Free, _) => units().map(|f| root.mul_motion(f)),
+                (Parent::World(_), None) => units().map(own),
+                (Parent::World(_), Some(sl)) => units().map(|f| {
+                    let mid = sl.own(f - u_mul(&dy.u, dy.dinv * ut(&dy.s, f)));
+                    mid - u_mul(&dy.s, dy.dinv * ut(&dy.u, mid)) + own(f)
+                }),
+                (Parent::Link(p), _) => {
                     let Some(parent) = self.links.get(p) else { continue };
                     let (omega, d) = (parent.dyn_.omega, dy.at - parent.dyn_.at);
                     units().map(|f| {
                         let up = f - u_mul(&dy.u, dy.dinv * ut(&dy.s, f));
+                        let (up, own_slide) = match slide {
+                            Some(sl) => (sl.pass_in(up, DVec3::ZERO).0, Some(sl.own(up))),
+                            None => (up, None),
+                        };
                         let back = product(&omega, up.shift_force(d)).shift_motion(d);
+                        let back = match (slide, own_slide) {
+                            (Some(sl), Some(o)) => sl.pass_out(back, DVec3::ZERO).0 + o,
+                            _ => back,
+                        };
                         back - u_mul(&dy.s, dy.dinv * ut(&dy.u, back)) + own(f)
                     })
                 }

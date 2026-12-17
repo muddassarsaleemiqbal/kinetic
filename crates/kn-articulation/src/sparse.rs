@@ -22,7 +22,7 @@
 use kn_body::Sv;
 use kn_math::DVec3;
 
-use super::dynamics::{u_mul, ut};
+use super::dynamics::ut;
 use super::response::Source;
 use super::{Parent, Tree};
 
@@ -77,9 +77,12 @@ impl Tree {
                 }
             };
             let Some(l) = self.links.get_mut(i) else { continue };
-            let dy = &mut l.dyn_;
-            dy.dqd = dy.dinv * (dy.su - ut(&dy.u, dv_parent));
-            dy.dv = dv_parent + u_mul(&dy.s, dy.dqd);
+            let u_slide = l.slide.as_ref().map_or(DVec3::ZERO, |s| s.su);
+            let (dv, dqd, dq_slide) = l.changed(dv_parent, (l.dyn_.su, u_slide));
+            (l.dyn_.dv, l.dyn_.dqd) = (dv, dqd);
+            if let Some(s) = l.slide.as_deref_mut() {
+                s.dqd = dq_slide;
+            }
         }
         d_root
     }
@@ -103,6 +106,9 @@ impl Tree {
         for &i in &path {
             if let Some(l) = self.links.get_mut(i) {
                 l.dyn_.pending_u += l.dyn_.su;
+                if let Some(s) = l.slide.as_deref_mut() {
+                    s.pending_u += s.su;
+                }
                 if l.parent == Parent::Free {
                     self.pending_root += l.dyn_.sp;
                 }
@@ -154,10 +160,19 @@ impl Tree {
             dy.sp = sp;
             dy.su = su;
             dy.pending_u += su;
+            // A bushing's slide keeps its own term, whatever it hangs from (`slide.rs`).
+            let passed = link.slide.is_some().then(|| link.passed_on(sp, su));
+            if let (Some(s), Some((_, u))) = (link.slide.as_deref_mut(), passed) {
+                s.su = u;
+                s.pending_u += u;
+            }
             match link.parent {
                 Parent::Link(p) => {
-                    let up = sp + u_mul(&dy.u, dy.dinv * su);
-                    let at = dy.at;
+                    let up = match passed {
+                        Some((up, _)) => up,
+                        None => link.passed_on(sp, su).0,
+                    };
+                    let at = link.dyn_.at;
                     let Some(parent) = self.links.get(p) else { break };
                     let impulse = up.shift_force(at - parent.dyn_.at);
                     a = p;
@@ -215,8 +230,8 @@ impl Tree {
                 Parent::World(_) => Sv::ZERO,
                 Parent::Link(_) => dv.shift_motion(dy.at - at),
             };
-            dqd = dy.dinv * (dy.pending_u - ut(&dy.u, dv_parent));
-            dv = dv_parent + u_mul(&dy.s, dqd);
+            let u_slide = l.slide.as_ref().map_or(DVec3::ZERO, |s| s.pending_u);
+            (dv, dqd, _) = l.changed(dv_parent, (dy.pending_u, u_slide));
             at = dy.at;
         }
         self.path = path;
@@ -260,12 +275,18 @@ impl Tree {
                 }
             };
             let Some(l) = self.links.get_mut(i) else { continue };
+            let u_slide = l.slide.as_ref().map_or(DVec3::ZERO, |s| s.pending_u);
+            let (dv, dqd, dq_slide) = l.changed(dv_parent, (l.dyn_.pending_u, u_slide));
             let dy = &mut l.dyn_;
-            dy.dqd = dy.dinv * (dy.pending_u - ut(&dy.u, dv_parent));
-            dy.dv = dv_parent + u_mul(&dy.s, dy.dqd);
+            (dy.dv, dy.dqd) = (dv, dqd);
             dy.pending_u = DVec3::ZERO;
             l.v += dy.dv;
             l.qd += dy.dqd;
+            if let Some(s) = l.slide.as_deref_mut() {
+                s.dqd = dq_slide;
+                s.rate += dq_slide;
+                s.pending_u = DVec3::ZERO;
+            }
         }
         self.pending_root = Sv::ZERO;
         self.pending = false;
@@ -304,7 +325,10 @@ impl Tree {
             let (parent, at) = (link.parent, link.dyn_.at);
             let dy = &mut link.dyn_;
             dy.su -= ut(&dy.s, dy.sp);
-            let up = dy.sp + u_mul(&dy.u, dy.dinv * dy.su);
+            let (up, su_slide) = link.passed_on(link.dyn_.sp, link.dyn_.su);
+            if let Some(s) = link.slide.as_deref_mut() {
+                s.su = su_slide;
+            }
             if let Parent::Link(p) = parent
                 && let Some(pl) = self.links.get_mut(p)
             {

@@ -29,21 +29,29 @@ impl Tree {
         }
     }
 
-    /// Child `k`'s velocity change for its parent's change `dv_parent` and a joint-space impulse `su` on its own
-    /// joint: the outward pass's step, `X dv_p + S D⁻¹ (su − Uᵀ X dv_p)`.
+    /// Child `k`'s velocity change for its parent's change `dv_parent` and joint-space impulses `su` on its own joint
+    /// and a bushing's slide ([`Tree::joint_share`]): the outward pass's step, `X dv_p + S D⁻¹ (su − Uᵀ X dv_p)`.
     #[must_use]
-    pub fn child_change(&self, k: usize, dv_parent: Sv, su: DVec3) -> Sv {
+    pub fn child_change(&self, k: usize, dv_parent: Sv, su: (DVec3, DVec3)) -> Sv {
         let Some(l) = self.links.get(k) else { return Sv::ZERO };
         let at_parent = self.parent_link(k).and_then(|p| self.links.get(p)).map_or(l.dyn_.at, |p| p.dyn_.at);
         let dy = &l.dyn_;
         let back = dv_parent.shift_motion(dy.at - at_parent);
-        back + u_mul(&dy.s, dy.dinv * (su - ut(&dy.u, back)))
+        if l.slide.is_some() {
+            return l.changed(back, su).0;
+        }
+        back + u_mul(&dy.s, dy.dinv * (su.0 - ut(&dy.u, back)))
     }
 
-    /// The joint-space impulse `Sᵀ f` a spatial impulse `f` on link `k` puts on its own joint.
+    /// The joint-space impulse `Sᵀ f` a spatial impulse `f` on link `k` puts on its own joint, and on a bushing's slide
+    /// (zero for any other joint).
     #[must_use]
-    pub fn joint_share(&self, k: usize, f: Sv) -> DVec3 {
-        self.links.get(k).map_or(DVec3::ZERO, |l| ut(&l.dyn_.s, f))
+    pub fn joint_share(&self, k: usize, f: Sv) -> (DVec3, DVec3) {
+        let Some(l) = self.links.get(k) else { return (DVec3::ZERO, DVec3::ZERO) };
+        let su = ut(&l.dyn_.s, f);
+        // A bushing's slide's: `−S_tᵀ` of what its ball passes on for the impulse `f` (`slide.rs`).
+        let slide = if l.slide.is_some() { l.passed_on(-f, su).1 } else { DVec3::ZERO };
+        (su, slide)
     }
 
     /// The spatial impulse `X P_k f` that an impulse `f` on child `k` passes to its parent.
@@ -52,13 +60,17 @@ impl Tree {
         let Some(l) = self.links.get(k) else { return Sv::ZERO };
         let at_parent = self.parent_link(k).and_then(|p| self.links.get(p)).map_or(l.dyn_.at, |p| p.dyn_.at);
         let dy = &l.dyn_;
-        (f - u_mul(&dy.u, dy.dinv * ut(&dy.s, f))).shift_force(dy.at - at_parent)
+        let up = f - u_mul(&dy.u, dy.dinv * ut(&dy.s, f));
+        let up = l.slide.as_ref().map_or(up, |s| s.pass_in(up, DVec3::ZERO).0);
+        up.shift_force(dy.at - at_parent)
     }
 
-    /// Link `k`'s pending joint-space impulse (`sparse.rs`).
+    /// Link `k`'s pending joint-space impulses, its joint's and a bushing's slide's (`sparse.rs`).
     #[must_use]
-    pub fn pending_u_of(&self, k: usize) -> DVec3 {
-        self.links.get(k).map_or(DVec3::ZERO, |l| l.dyn_.pending_u)
+    pub fn pending_u_of(&self, k: usize) -> (DVec3, DVec3) {
+        self.links.get(k).map_or((DVec3::ZERO, DVec3::ZERO), |l| {
+            (l.dyn_.pending_u, l.slide.as_ref().map_or(DVec3::ZERO, |s| s.pending_u))
+        })
     }
 
     /// Link `k`'s velocity before the pending impulses.
@@ -98,8 +110,8 @@ impl Tree {
                 Parent::World(_) => Sv::ZERO,
                 Parent::Link(_) => dv.shift_motion(dy.at - at),
             };
-            let dqd = dy.dinv * (dy.pending_u - ut(&dy.u, dv_parent));
-            dv = dv_parent + u_mul(&dy.s, dqd);
+            let u_slide = l.slide.as_ref().map_or(DVec3::ZERO, |s| s.pending_u);
+            dv = l.changed(dv_parent, (dy.pending_u, u_slide)).0;
             at = dy.at;
             entry.1 = dv;
         }

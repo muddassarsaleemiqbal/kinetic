@@ -53,6 +53,8 @@ pub fn model(export: &Export) -> (Model, Map) {
                 false,
             ),
             JointKind::Ball => (Kind::Ball, None, c.angular_stiffness.value(), c.angular_damping.value(), 0.0, true),
+            // The spike has no six-axis spring row: a bushing's bodies go apart there (no stress scene has one).
+            JointKind::Bushing(_) => continue,
         };
         if let Some(slot) = map.get_mut(id.index()) {
             *slot = Some((joints.len(), rotary));

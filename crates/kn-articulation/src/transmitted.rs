@@ -20,6 +20,15 @@ impl Tree {
             dy.su = dy.tau + dy.joint_impulse * (1.0 / h) - ut(&dy.s, dy.sp);
             let projected_c = dy.ia.mul_motion(dy.c) - u_mul(&dy.u, dy.dinv * ut(&dy.u, dy.c));
             let up = dy.sp + projected_c + u_mul(&dy.u, dy.dinv * dy.su);
+            // A bushing's slide, with its springs' and dampers' force (`slide.rs`).
+            let up = match link.slide.as_deref_mut() {
+                Some(slide) => {
+                    let (up, u) = slide.pass_in(up, slide.tau);
+                    slide.su = u;
+                    up
+                }
+                None => up,
+            };
             if let Parent::Link(p) = parent
                 && let Some(pl) = self.links.get_mut(p)
             {
@@ -40,6 +49,7 @@ impl Tree {
                 }
             };
             let Some(l) = self.links.get_mut(i) else { continue };
+            let a_parent = l.slide.as_ref().map_or(a_parent, |s| s.pass_out(a_parent, s.su).0);
             let dy = &mut l.dyn_;
             if l.parent == Parent::Free {
                 dy.a = a_root;

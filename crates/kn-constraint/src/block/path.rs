@@ -25,6 +25,8 @@ use crate::rows::{Row, Side, row_trees};
 struct Work {
     sp: Sv,
     su: DVec3,
+    /// A bushing's slide's joint-space term (`kn-articulation`, `slide.rs`).
+    su_slide: DVec3,
     dv: Sv,
     dq: DVec3,
     dirty: bool,
@@ -128,8 +130,8 @@ impl Part<'_> {
                     Parent::World(_) => Sv::ZERO,
                     Parent::Link(k) => t.links.get(k).map_or(Sv::ZERO, |p| p.dyn_.dv.shift_motion(dy.at - p.dyn_.at)),
                 };
-                let q = dy.dinv * (dy.pending_u - ut(&dy.u, parent));
-                let v = parent + u_mul(&dy.s, q);
+                let u_slide = link.slide.as_ref().map_or(DVec3::ZERO, |s| s.pending_u);
+                let (v, q, _) = link.changed(parent, (dy.pending_u, u_slide));
                 if let Some(link) = t.links.get_mut(l) {
                     link.dyn_.dqd = q;
                     link.dyn_.dv = v;
@@ -288,12 +290,21 @@ fn respond(t: &Tree, span: &[usize], map: &[usize], src: &[Term], w: &mut [Work]
                 && let Some(x) = w.get_mut(i)
             {
                 x.su -= ut(&dy.s, x.sp);
+                if link.slide.is_some() {
+                    x.su_slide = link.passed_on(x.sp, x.su).1;
+                }
             }
             continue;
         };
         let mut su = x.su;
+        let mut su_slide = DVec3::ZERO;
         let ([s0, ..], [u0, ..]) = (dy.s, dy.u);
-        let up = if dy.n == 1 {
+        let up = if link.slide.is_some() {
+            su -= ut(&dy.s, x.sp);
+            let up;
+            (up, su_slide) = link.passed_on(x.sp, su);
+            up
+        } else if dy.n == 1 {
             su.x -= s0.dot(x.sp);
             x.sp + u0 * (dy.dinv.x_axis.x * su.x)
         } else {
@@ -302,6 +313,7 @@ fn respond(t: &Tree, span: &[usize], map: &[usize], src: &[Term], w: &mut [Work]
         };
         if let Some(x) = w.get_mut(i) {
             x.su = su;
+            x.su_slide = su_slide;
         }
         let shift = t.links.get(p).map_or(DVec3::ZERO, |q| dy.at - q.dyn_.at);
         if let Some(parent) = w.get_mut(place(p)) {
@@ -328,7 +340,9 @@ fn respond(t: &Tree, span: &[usize], map: &[usize], src: &[Term], w: &mut [Work]
         };
         let Some(x) = w.get_mut(i) else { continue };
         let ([s0, ..], [u0, ..]) = (dy.s, dy.u);
-        if dy.n == 1 {
+        if link.slide.is_some() {
+            (x.dv, x.dq, _) = link.changed(parent, (x.su, x.su_slide));
+        } else if dy.n == 1 {
             let q = dy.dinv.x_axis.x * (x.su.x - u0.dot(parent));
             x.dq.x = q;
             x.dv = parent + s0 * q;

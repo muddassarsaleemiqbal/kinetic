@@ -128,6 +128,8 @@ impl World {
                     dyn_,
                     rk: Stage::default(),
                     riders: Vec::new(),
+                    // The composite's joint, a bushing's slide with it, goes to the rider that held it.
+                    slide: if r.weld.is_none() { l.slide.clone() } else { None },
                 });
             }
         }
@@ -250,6 +252,7 @@ impl World {
                 dyn_: LinkDynamics { at: group.frame.position, ..l.dyn_ },
                 rk: Stage::default(),
                 riders,
+                slide: l.slide.clone(),
             });
         }
         self.has_riders = true;

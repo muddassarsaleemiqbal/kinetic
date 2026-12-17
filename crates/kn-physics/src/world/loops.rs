@@ -205,7 +205,7 @@ fn lever(l: &kn_articulation::Link, at: DVec3) -> f64 {
             let axis = l.pose.rotation * (desc.frame_child * DVec3::X);
             (d - axis * d.dot(axis)).length()
         }
-        JointKind::Ball => d.length(),
+        JointKind::Ball | JointKind::Bushing(_) => d.length(),
         JointKind::Slider { .. } | JointKind::Fixed => 0.0,
     }
 }

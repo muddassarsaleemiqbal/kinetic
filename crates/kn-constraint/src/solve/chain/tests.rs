@@ -32,6 +32,7 @@ fn link(body: usize, parent: Parent, joint: Option<(usize, JointDesc)>, q: Joint
         dyn_: LinkDynamics::default(),
         rk: Stage::default(),
         riders: Vec::new(),
+        slide: None,
     }
 }
 

@@ -28,7 +28,9 @@
 pub mod limits;
 mod world;
 
-pub use kn_articulation::{Compliance, Drive, Effort, ExternalKind, JointDesc, JointFriction, JointKind, JointMotion};
+pub use kn_articulation::{
+    Bushing, Compliance, Drive, Effort, ExternalKind, JointDesc, JointFriction, JointKind, JointMotion, Snubber,
+};
 pub use kn_body::{MassProperties, Material, Pose, profile};
 pub use kn_constraint::Settings;
 pub use kn_geom::Shape;

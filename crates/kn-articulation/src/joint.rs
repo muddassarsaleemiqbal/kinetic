@@ -25,6 +25,44 @@ pub enum JointKind {
     },
     /// Free rotation about the anchor point.
     Ball,
+    /// All six motions, each held by its own spring and damper: a rubber or hydraulic mount, a suspension bush
+    /// ([`Bushing`]).
+    Bushing(Bushing),
+}
+
+/// A bushing's springs and dampers on its six motions, along and about the joint frame's axes: an elastomeric
+/// mount's Kelvin-Voigt model, a spring and a viscous damper in parallel on each axis (Yu, Naganathan and
+/// Dukkipati, "A literature review of automotive vehicle engine mounting systems", *Mechanism and Machine Theory*
+/// 36(1), 2001, section 3), with a snubber beyond each axis's free travel. A body on several mounts hangs from one
+/// bushing at their elastic centre, its stiffnesses their sums there (Rivin, *Passive Vibration Isolation*, ASME
+/// Press 2003, on mounting systems and their decoupled modes).
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Bushing {
+    /// Stiffness along the joint frame's x, y and z axes.
+    pub linear: [NewtonsPerMeter; 3],
+    /// Damping along them.
+    pub linear_damping: [NewtonSecondsPerMeter; 3],
+    /// Stiffness about the joint frame's x, y and z axes (on the rotation vector's parts).
+    pub angular: [NewtonMetersPerRadian; 3],
+    /// Damping about them.
+    pub angular_damping: [NewtonMeterSecondsPerRadian; 3],
+    /// The snubbers beyond each axis's free travel (none by default).
+    pub snubber: Snubber,
+}
+
+/// A bushing's snubbers: past its free travel on an axis the mount meets a stop of rubber, and its stiffness rises by
+/// the snubber's (a piecewise-linear spring, as an isolator's snubber is modelled: Rivin, *Passive Vibration
+/// Isolation*, ASME Press 2003). A zero stiffness is no snubber on that axis.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Snubber {
+    /// The free travel along each axis, either way, before its snubber is met.
+    pub travel: [Meters; 3],
+    /// The free turn about each axis, either way.
+    pub turn: [Radians; 3],
+    /// The stiffness each axis's snubber adds past its travel.
+    pub linear: [NewtonsPerMeter; 3],
+    /// The stiffness each axis's snubber adds past its turn.
+    pub angular: [NewtonMetersPerRadian; 3],
 }
 
 /// A joint's spring and damper about its rest position (zero angle or travel), for hinges, sliders and balls.
@@ -137,6 +175,7 @@ impl JointDesc {
             JointKind::Fixed => 0,
             JointKind::Hinge { .. } | JointKind::Slider { .. } => 1,
             JointKind::Ball => 3,
+            JointKind::Bushing(_) => 6,
         }
     }
 }

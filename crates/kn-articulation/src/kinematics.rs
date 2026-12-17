@@ -7,13 +7,16 @@ use crate::joint::{JointDesc, JointKind};
 use kn_body::Pose;
 use kn_body::Sv;
 
-/// The joint's own transform for its position: rotation about x, travel along x, or a free rotation.
+/// The joint's own transform for its position: rotation about x, travel along x, a free rotation, or a bushing's travel
+/// and rotation.
 pub fn joint_transform(q: JointPos) -> Pose {
     match q {
         JointPos::None => Pose::IDENTITY,
         JointPos::Angle(a) => Pose::new(DVec3::ZERO, DQuat::from_rotation_x(a)),
         JointPos::Travel(d) => Pose::at(DVec3::new(d, 0.0, 0.0)),
         JointPos::Rot(r) => Pose::new(DVec3::ZERO, r),
+        // The slide's travel, then the ball's turn about the frame it carries (`slide.rs`).
+        JointPos::Bushing { travel, rot } => Pose::new(travel, rot),
     }
 }
 
@@ -139,7 +142,9 @@ pub(crate) fn subspace(kind: JointKind, frame: Pose, position: DVec3) -> ([Sv; 3
             s[0] = Sv::new(DVec3::ZERO, axis);
             1
         }
-        JointKind::Ball => {
+        // A bushing's subspace here is its ball's, at the frame its slide carries; the slide's is its own
+        // (`slide.rs`).
+        JointKind::Ball | JointKind::Bushing(_) => {
             for (col, e) in s.iter_mut().zip([DVec3::X, DVec3::Y, DVec3::Z]) {
                 *col = Sv::new(e, p.cross(e));
             }

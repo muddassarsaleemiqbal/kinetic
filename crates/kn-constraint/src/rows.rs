@@ -364,6 +364,8 @@ impl Scene<'_> {
             }
             let max = match j.desc.kind {
                 JointKind::Slider { .. } => j.desc.friction.force.value(),
+                // A bushing's losses are its dampers (`kn-articulation`, `Bushing`).
+                JointKind::Bushing(_) => 0.0,
                 _ => j.desc.friction.torque.value(),
             } * h;
             if max > 0.0 {

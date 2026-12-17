@@ -7,12 +7,36 @@ use crate::{JointDesc, JointKind, JointPos, Link, LinkDynamics, Parent, Source, 
 
 /// A free root with two branches: hinges, a slider and ball joints, at various angles.
 pub(crate) fn branched() -> Tree {
+    branched_with(None)
+}
+
+/// [`branched`] with its second branch hung from the root by a bushing, not a ball (`slide.rs`), its slide moving.
+pub(crate) fn bushed() -> Tree {
+    use kn_units::{NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, NewtonSecondsPerMeter, NewtonsPerMeter};
+    let b = crate::Bushing {
+        linear: [2e3, 5e3, 1e4].map(NewtonsPerMeter::new),
+        linear_damping: [30.0, 40.0, 50.0].map(NewtonSecondsPerMeter::new),
+        angular: [100.0, 200.0, 300.0].map(NewtonMetersPerRadian::new),
+        angular_damping: [1.0, 2.0, 3.0].map(NewtonMeterSecondsPerRadian::new),
+        snubber: crate::Snubber::default(),
+    };
+    branched_with(Some(b))
+}
+
+/// [`branched`], its second branch's root joint a bushing `bushing` if given.
+fn branched_with(bushing: Option<crate::Bushing>) -> Tree {
     // (parent, kind, anchor in parent, anchor in child, axis)
     let joints: [(usize, JointKind, DVec3, DVec3, DVec3); 7] = [
         (0, JointKind::Hinge { limits: None }, DVec3::new(0.5, 0.0, 0.0), DVec3::new(-0.4, 0.0, 0.0), DVec3::Z),
         (1, JointKind::Ball, DVec3::new(0.4, 0.0, 0.0), DVec3::new(-0.3, 0.0, 0.0), DVec3::X),
         (2, JointKind::Slider { limits: None }, DVec3::new(0.3, 0.1, 0.0), DVec3::ZERO, DVec3::new(1.0, 1.0, 0.0)),
-        (0, JointKind::Ball, DVec3::new(-0.5, 0.0, 0.2), DVec3::new(0.0, 0.3, 0.0), DVec3::Y),
+        (
+            0,
+            bushing.map_or(JointKind::Ball, JointKind::Bushing),
+            DVec3::new(-0.5, 0.0, 0.2),
+            DVec3::new(0.0, 0.3, 0.0),
+            DVec3::Y,
+        ),
         (4, JointKind::Hinge { limits: None }, DVec3::new(0.0, -0.3, 0.0), DVec3::new(0.0, 0.2, 0.0), DVec3::X),
         (5, JointKind::Fixed, DVec3::new(0.0, -0.2, 0.0), DVec3::new(0.0, 0.1, 0.0), DVec3::Y),
         (4, JointKind::Hinge { limits: None }, DVec3::new(0.1, 0.0, 0.0), DVec3::new(-0.2, 0.0, 0.0), DVec3::Y),
@@ -34,6 +58,7 @@ pub(crate) fn branched() -> Tree {
         dyn_: LinkDynamics::default(),
         rk: Stage::default(),
         riders: Vec::new(),
+        slide: None,
     };
     let mut links = vec![link(0, Parent::Free, None, JointPos::None)];
     for (k, (parent, kind, a, b, axis)) in joints.into_iter().enumerate() {
@@ -42,8 +67,16 @@ pub(crate) fn branched() -> Tree {
             JointKind::Slider { .. } => JointPos::Travel(0.05),
             JointKind::Ball => JointPos::Rot(DQuat::from_rotation_z(0.3)),
             JointKind::Fixed => JointPos::None,
+            JointKind::Bushing(_) => {
+                JointPos::Bushing { travel: DVec3::new(0.01, -0.02, 0.03), rot: DQuat::from_rotation_z(0.3) }
+            }
         };
-        links.push(link(k + 1, Parent::Link(parent), Some((k, JointDesc::new(kind, a, b, axis))), q));
+        let mut l = link(k + 1, Parent::Link(parent), Some((k, JointDesc::new(kind, a, b, axis))), q);
+        if matches!(kind, JointKind::Bushing(_)) {
+            l.slide = Some(Box::new(crate::Slide::moving(DVec3::new(0.2, -0.1, 0.3))));
+            l.qd = DVec3::new(0.3, 0.1, -0.2);
+        }
+        links.push(l);
     }
     let mut t =
         Tree { links, root_w: DVec3::new(0.1, 0.2, -0.3), root_v: DVec3::new(1.0, 0.0, 0.5), ..Tree::default() };
@@ -76,7 +109,13 @@ fn close(a: Sv, b: Sv) -> bool {
 
 #[test]
 fn pushed_impulses_give_the_whole_trees_response() {
-    let mut whole = branched();
+    for tree in [branched(), bushed()] {
+        pushed_impulses_give_the_whole_trees_response_on(tree);
+    }
+}
+
+fn pushed_impulses_give_the_whole_trees_response_on(tree: Tree) {
+    let mut whole = tree;
     let mut lazy = whole.clone();
     for s in sources() {
         whole.apply(&[s]);
@@ -93,12 +132,21 @@ fn pushed_impulses_give_the_whole_trees_response() {
     assert!(close(lazy.root_sv, whole.root_sv));
     for (a, b) in lazy.links.iter().zip(&whole.links) {
         assert!(close(a.v, b.v) && (a.qd - b.qd).length() <= 1e-12 * (1.0 + a.qd.length()));
+        if let (Some(x), Some(y)) = (&a.slide, &b.slide) {
+            assert!((x.rate - y.rate).length() <= 1e-12 * (1.0 + x.rate.length()), "a slide's rate");
+        }
     }
 }
 
 #[test]
 fn a_response_over_a_span_matches_the_whole_trees_at_its_links() {
-    let mut whole = branched();
+    for tree in [branched(), bushed()] {
+        a_response_over_a_span_matches_the_whole_trees_at_its_links_on(tree);
+    }
+}
+
+fn a_response_over_a_span_matches_the_whole_trees_at_its_links_on(tree: Tree) {
+    let mut whole = tree;
     let mut part = whole.clone();
     let src =
         [Source::Link(3, Sv::new(DVec3::new(0.0, 1.0, 0.0), DVec3::new(0.0, 0.0, 2.0))), Source::Joint(5, DVec3::X)];
@@ -117,7 +165,12 @@ fn a_response_over_a_span_matches_the_whole_trees_at_its_links() {
 /// change from `Ω f` matches the response along its path to 1e-12 of its size.
 #[test]
 fn omega_answers_an_impulse_at_its_link_as_the_response_does() {
-    let mut t = branched();
+    for tree in [branched(), bushed()] {
+        omega_answers_an_impulse_at_its_link_as_the_response_does_on(tree);
+    }
+}
+
+fn omega_answers_an_impulse_at_its_link_as_the_response_does_on(mut t: Tree) {
     t.compute_omega();
     let impulses = [
         Sv::new(DVec3::new(0.3, -0.1, 0.2), DVec3::new(1.0, 2.0, -0.5)),

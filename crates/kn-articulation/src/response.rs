@@ -5,7 +5,7 @@
 
 use kn_math::DVec3;
 
-use super::dynamics::{u_mul, ut};
+use super::dynamics::ut;
 use super::{Parent, Tree};
 use kn_body::Sv;
 
@@ -53,7 +53,10 @@ impl Tree {
             let (parent, at) = (link.parent, link.dyn_.at);
             let dy = &mut link.dyn_;
             dy.su -= ut(&dy.s, dy.sp);
-            let up = dy.sp + u_mul(&dy.u, dy.dinv * dy.su);
+            let (up, su_slide) = link.passed_on(link.dyn_.sp, link.dyn_.su);
+            if let Some(s) = link.slide.as_deref_mut() {
+                s.su = su_slide;
+            }
             if let Parent::Link(p) = parent
                 && let Some(pl) = self.links.get_mut(p)
             {
@@ -78,15 +81,22 @@ impl Tree {
                 }
             };
             let Some(l) = self.links.get_mut(i) else { continue };
-            let dy = &mut l.dyn_;
             if l.parent == Parent::Free {
-                dy.dv = d_root;
-                dy.dqd = DVec3::ZERO;
+                l.dyn_.dv = d_root;
+                l.dyn_.dqd = DVec3::ZERO;
                 continue;
             }
-            let u = if dy.dirty { dy.su } else { DVec3::ZERO };
-            dy.dqd = dy.dinv * (u - ut(&dy.u, dv_parent));
-            dy.dv = dv_parent + u_mul(&dy.s, dy.dqd);
+            let dirty = l.dyn_.dirty;
+            let u = if dirty { l.dyn_.su } else { DVec3::ZERO };
+            let u_slide = match (&l.slide, dirty) {
+                (Some(s), true) => s.su,
+                _ => DVec3::ZERO,
+            };
+            let (dv, dqd, dq_slide) = l.changed(dv_parent, (u, u_slide));
+            (l.dyn_.dv, l.dyn_.dqd) = (dv, dqd);
+            if let Some(s) = l.slide.as_deref_mut() {
+                s.dqd = dq_slide;
+            }
         }
         d_root
     }
@@ -100,6 +110,9 @@ impl Tree {
         for l in &mut self.links {
             l.v += l.dyn_.dv;
             l.qd += l.dyn_.dqd;
+            if let Some(s) = l.slide.as_deref_mut() {
+                s.rate += s.dqd;
+            }
         }
     }
 }

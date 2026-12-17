@@ -111,7 +111,8 @@ impl Tree {
     /// condition `κ`: a 5 mm rod under a tonne has `κ ≈ 2e9`, a solve leaving 1e-7 of what was left.
     fn move_to(&mut self, p: &[Sv]) {
         let mut last = f64::INFINITY;
-        let mut kept: (Vec<DVec3>, Sv) = (Vec::new(), Sv::ZERO);
+        // The rates before the last solve: the joints', the free root's, and the bushings' slides' in link order.
+        let mut kept: (Vec<DVec3>, Sv, Vec<DVec3>) = (Vec::new(), Sv::ZERO, Vec::new());
         // Each solve is checked by the next pass's residual, the last one too (the round 21 review, nit: the last
         // solve was applied unchecked).
         for solve in 0..=REFINE + 1 {
@@ -121,6 +122,9 @@ impl Tree {
                 // The last solve made it worse: its rounding passed what it corrected. Back to before it.
                 for (l, &qd) in self.links.iter_mut().zip(&kept.0) {
                     l.qd = qd;
+                }
+                for (s, &rate) in self.links.iter_mut().filter_map(|l| l.slide.as_deref_mut()).zip(&kept.2) {
+                    s.rate = rate;
                 }
                 if self.is_free() {
                     self.root_sv = kept.1;
@@ -137,6 +141,8 @@ impl Tree {
             kept.0.clear();
             kept.0.extend(self.links.iter().map(|l| l.qd));
             kept.1 = self.root_sv;
+            kept.2.clear();
+            kept.2.extend(self.links.iter().filter_map(|l| l.slide.as_ref().map(|s| s.rate)));
             let lack: Vec<Source> = lack.into_iter().enumerate().map(|(i, m)| Source::Link(i, m)).collect();
             let d_root = self.propagate(&lack);
             if self.is_free() {
@@ -146,6 +152,9 @@ impl Tree {
             }
             for l in &mut self.links {
                 l.qd += l.dyn_.dqd;
+                if let Some(s) = l.slide.as_deref_mut() {
+                    s.rate += s.dqd;
+                }
             }
             self.refresh_velocities();
         }
@@ -168,6 +177,11 @@ impl Tree {
                     let u = super::dynamics::ut(&dy.s, fi);
                     for k in [u.x, u.y, u.z].iter().take(dy.n) {
                         most = det::max(most, k.abs());
+                    }
+                    // A bushing's slide's share, `S_tᵀ f`: the force along its three axes (`slide.rs`).
+                    if l.slide.is_some() {
+                        let t = fi.lin;
+                        most = det::max(det::max(det::max(most, t.x.abs()), t.y.abs()), t.z.abs());
                     }
                 }
             }

@@ -28,6 +28,23 @@ pub enum JointPos {
     Travel(f64),
     /// A ball joint's rotation of the child frame relative to the parent frame.
     Rot(DQuat),
+    /// A bushing's travel of its child frame from the parent frame (in the parent frame's axes) and its rotation
+    /// relative to it: a slide then a ball (`slide.rs`).
+    Bushing {
+        /// The travel, in metres.
+        travel: DVec3,
+        /// The rotation.
+        rot: DQuat,
+    },
+}
+
+impl JointPos {
+    /// Whether its rate is a relative angular velocity in world axes, its position a rotation (a ball's, a
+    /// bushing's).
+    #[must_use]
+    pub fn turns_freely(&self) -> bool {
+        matches!(self, Self::Rot(_) | Self::Bushing { .. })
+    }
 }
 
 /// One link: a body in a tree, with its joint to its parent.
@@ -69,6 +86,8 @@ pub struct Link {
     /// are theirs combined, its pose at their centre of mass along their principal axes, and `body` is the first
     /// rider's. Empty for a link that is one body.
     pub riders: Vec<crate::Rider>,
+    /// A bushing's slide, the first of its joint's two parts (`slide.rs`); `None` for every other joint.
+    pub slide: Option<Box<crate::Slide>>,
 }
 
 /// A link's Runge-Kutta bookkeeping for one substep.
@@ -486,6 +505,7 @@ impl Tree {
             dyn_: LinkDynamics { at: pose.position, ..LinkDynamics::default() },
             rk: Stage::default(),
             riders: Vec::new(),
+            slide: None,
         };
         Self { links: vec![link], root_w: w, root_v: v, root_sv: Sv::new(w, v), ..Self::default() }
     }
@@ -493,6 +513,12 @@ impl Tree {
     /// Whether the root floats free (no joint to the world).
     pub fn is_free(&self) -> bool {
         self.links.first().is_some_and(|l| l.parent == Parent::Free)
+    }
+
+    /// Whether any link hangs from a bushing (`slide.rs`).
+    #[must_use]
+    pub fn has_slides(&self) -> bool {
+        self.links.iter().any(|l| l.slide.is_some())
     }
 
     /// The world velocity of a body point at `p` on link `i`, from the current substep's spatial velocities.
