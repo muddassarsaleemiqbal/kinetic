@@ -9887,3 +9887,30 @@ wheel; the planar car of `tyres.md` §7 and P1's cost in the stress bench wait f
 
 TY-04's rolling-resistance half and TY-C1's camber-thrust half pass: `(p / p₀)^−0.4` and the load law within 1e-4,
 `k_γ` inside 0.08–0.14 (radial) and 0.25–0.38 (bias) from 1 to 15°.
+
+## 171. The gas spring: Rhyne's carcass share at the placard, a bead's friction length, and the design's blowdown estimates left as estimates (plan 1.11, part 5) (2026-12-17)
+
+**Chosen** (`gas`, `tyres.md` §3):
+- **Rhyne's carcass term** `K_c = f_c K_z,ref` is read as the share `f_c` of the whole stiffness at the placard
+  pressure, so `K_c = f_c / (1 − f_c) · a_R p₀ √(W · 2 r₀)`. It is the reading that reproduces both numbers on
+  record: 205/60R15 at 2.2 bar 210.3 kN/m (TY-03's 210, +0.13 %) and 205/55R16 211.1 kN/m (Spike T's). It stays
+  when the air is gone, so a flat tyre still carries some load before the rim bottoms.
+- **The bead's `k_bead ≈ 0.35`** has no unit in the design, and `k_bead (p + p_fit) 2a` is a force only if `k_bead`
+  is a length. It is taken as 0.35 m: the design's numbers unchanged, a 50 kPa car tyre with a 0.14 m patch holding
+  about 3.2 kN of side load.
+- **A "6 mm puncture"** is taken as a hole 6 mm across (28.3 mm²).
+- **The leak's step** decays the air above the atmosphere's share at the rate frozen at the step's start: stable at
+  any step, never below the atmosphere, exact for permeation. Through the 6 mm hole at 60 Hz it stays within 4e-4 of
+  the analytic choked blowdown (TY-03's gate, 1 %). The subsonic phase uses ISO 6358-1's elliptic law with
+  `b = 0.5283`, continuous with the choked flow.
+
+**Left as estimates**: the design's other figures in §3 are its own estimates, not references, and the model does
+not meet three of them. With its stated formulas, a 205/55R16 at 2.2 bar drops to 5 kPa gauge through a 0.2 mm² nail
+in 22.6 min (design: ~15 min), and through the 400 mm² bead gap in 0.70 s (design: ~0.3 s); the 6 mm hole's 9.6 s
+matches its ~10 s. The 650/65R38's torus is 838 L by §3.1's formula, so 75 % ballast weighs 691–805 kg at
+1,100–1,280 kg/m³, not the design's ~520 kg. The formulas are kept: the figures were never derived from them, and
+none is gated. TY-03's gas-law case, 2.20 bar at 20 °C to 2.53 at 50 °C, is the ideal gas law exactly (2.5288 bar).
+
+**Not built here**: rim bottoming's grip of 0.50 and four times the rolling resistance are the caller's to apply when
+`VerticalSpring::bottomed`; the rim row itself, and rim slip on a loose bead as a scalar spin state, are the
+vehicle's (plan 1.14).
