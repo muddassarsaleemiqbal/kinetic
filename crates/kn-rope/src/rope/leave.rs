@@ -17,14 +17,72 @@
 
 use kn_body::Pose;
 
-use super::{Node, Rope, SHORTEST, Segment};
-use crate::tangent::GRAZE;
+use super::{Node, Rope, SHORTEST, Segment, Span};
+use crate::tangent::{Circle, GRAZE};
+
+/// Whether the rope has lifted off a rim it wrapped `wrap` rad, its tangent points having crossed past each other by
+/// `lift` rad since its arc ran out: crossed by more than a grazing touch, with no more than a grazing arc left. Such a
+/// rim leaves the rope's path. Shared with `kn-implicit`, which follows its crane ropes' rims by it.
+#[must_use]
+pub fn lifted(wrap: f64, lift: f64) -> bool {
+    lift > GRAZE && wrap <= GRAZE
+}
+
+/// Whether straight `span` passes inside `circle`, a rim the rope has left, on the side the rope turns round it,
+/// between its ends: the line's distance from the rim's centre (in its plane, towards where the rope would touch) under
+/// its radius by more than a grazing touch. Such a rim takes the rope back. Shared with `kn-implicit`.
+#[must_use]
+pub fn passes_inside(circle: &Circle, span: &Span) -> bool {
+    let along = span.b - span.a;
+    let along = along - circle.axis * along.dot(circle.axis);
+    let length = along.length();
+    if length <= 0.0 {
+        return false;
+    }
+    let travel = along / length;
+    // Where the rope would touch the rim, travelling along the span in the rope's sense round it.
+    let radial = travel.cross(circle.axis * circle.sense);
+    let from = span.a - circle.centre;
+    let distance = from.dot(radial);
+    let foot = -from.dot(travel) / length;
+    distance < circle.radius * (1.0 - GRAZE) && distance > -circle.radius && foot > 0.0 && foot < 1.0
+}
+
+/// A span of free length `free` taken back onto a rim, split at its tangent points into `before` and `after`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shared {
+    /// The free length of the span before the rim, m.
+    pub first: f64,
+    /// The free length of the span after it, m.
+    pub second: f64,
+    /// The angle the rope wraps the rim, rad: the rope the spans did not take, to the last bit.
+    pub wrap: f64,
+}
+
+/// How a span of free length `free` is shared when `circle` takes it back, split into `before` (arriving on the rim)
+/// and `after` (leaving it): the rope wrapped on the arc between the tangent points comes out of the span, and the rest
+/// is shared between the two by their lengths, so both are stretched alike. `None` when there is too little rope to
+/// share or the wrap is no touch (more than half a turn): the rim stays off. Shared with `kn-implicit`.
+#[must_use]
+pub fn share(free: f64, circle: &Circle, before: &Span, after: &Span) -> Option<Shared> {
+    let arc = circle.wrap(circle.radial(before.b), circle.radial(after.a));
+    let (l1, l2) = (before.length(), after.length());
+    let rest = free - circle.radius * arc;
+    if l1 + l2 <= 0.0 || rest < 2.0 * SHORTEST || arc > core::f64::consts::PI {
+        return None;
+    }
+    let first = kn_math::det::max(rest * l1 / (l1 + l2), SHORTEST);
+    let second = kn_math::det::max(rest - first, SHORTEST);
+    // The rope on the rim is what the spans did not take, to the last bit.
+    let wrap = if circle.radius > 0.0 { (free - first - second) / circle.radius } else { 0.0 };
+    Some(Shared { first, second, wrap })
+}
 
 impl<B: Copy> Rope<B> {
     /// Takes off the path every rim the rope has lifted off, then back every rim a span now passes inside.
     pub(super) fn leave_and_return(&mut self, pose: &impl Fn(B) -> Pose) {
         for i in 1..self.nodes.len().saturating_sub(1) {
-            let lifted = self.nodes.get(i).is_some_and(|n| n.is_on() && n.lift > GRAZE && n.wrap <= GRAZE);
+            let lifted = self.nodes.get(i).is_some_and(|n| n.is_on() && lifted(n.wrap, n.lift));
             if lifted {
                 self.leave(i, pose);
             }
@@ -59,25 +117,10 @@ impl<B: Copy> Rope<B> {
         }
     }
 
-    /// Whether the span past off-path rim `i` passes inside it, on the side the rope turns round it, between its
-    /// ends: the line's distance from the rim's centre (in its plane, towards where the rope would touch) under its
-    /// radius by more than a grazing touch.
+    /// Whether the span past off-path rim `i` passes inside it ([`passes_inside`]).
     fn passes_inside(&self, i: usize, pose: &impl Fn(B) -> Pose) -> bool {
         let (Some(p), Some(circle)) = (self.arriving(i), self.rim(i, pose)) else { return false };
-        let Some(span) = self.segments.get(p).map(|s| s.span) else { return false };
-        let along = span.b - span.a;
-        let along = along - circle.axis * along.dot(circle.axis);
-        let length = along.length();
-        if length <= 0.0 {
-            return false;
-        }
-        let travel = along / length;
-        // Where the rope would touch the rim, travelling along the span in the rope's sense round it.
-        let radial = travel.cross(circle.axis * circle.sense);
-        let from = span.a - circle.centre;
-        let distance = from.dot(radial);
-        let foot = -from.dot(travel) / length;
-        distance < circle.radius * (1.0 - GRAZE) && distance > -circle.radius && foot > 0.0 && foot < 1.0
+        self.segments.get(p).is_some_and(|s| passes_inside(&circle, &s.span))
     }
 
     /// Rim `i` comes back onto the path, splitting the span past it at its tangent points.
@@ -90,18 +133,11 @@ impl<B: Copy> Rope<B> {
         let Some(whole) = self.segments.get(p).copied() else { return };
         self.set_off(i, false);
         let (before, after) = (self.span(p, pose), self.span(i, pose));
-        let arc = circle.wrap(circle.radial(before.b), circle.radial(after.a));
-        let (l1, l2) = (before.length(), after.length());
-        let rest = whole.free - circle.radius * arc;
-        if l1 + l2 <= 0.0 || rest < 2.0 * SHORTEST || arc > core::f64::consts::PI {
+        let Some(Shared { first, second, wrap }) = share(whole.free, &circle, &before, &after) else {
             // Too little rope to share, or a wrap that is no touch: it stays off.
             self.set_off(i, true);
             return;
-        }
-        let first = kn_math::det::max(rest * l1 / (l1 + l2), SHORTEST);
-        let second = kn_math::det::max(rest - first, SHORTEST);
-        // The rope on the rim is what the spans did not take, to the last bit.
-        let wrap = if circle.radius > 0.0 { (whole.free - first - second) / circle.radius } else { 0.0 };
+        };
         let inverse = pose(body).rotation.inverse();
         if let Some(n) = self.nodes.get_mut(i) {
             n.wrap = wrap;

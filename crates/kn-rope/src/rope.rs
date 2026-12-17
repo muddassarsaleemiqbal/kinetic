@@ -27,6 +27,7 @@ mod nodes;
 mod weight;
 
 pub use clamp::Clamp;
+pub use leave::{Shared, lifted, passes_inside, share};
 pub use nodes::{
     FORCED_FREE, Lump, MERGE_BEND, MERGE_RATIO, MOST_NODES, SPLIT_FREE, SPLIT_RATIO, accrete, given_back, merge_change,
     merge_parts, restore,
