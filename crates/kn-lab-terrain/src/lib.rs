@@ -16,8 +16,9 @@
 //!   against a monster scene's terrain budget (§7.2) in green or red; whether the soil's ledger balances; and each
 //!   machine's own account of its work.
 //! - **Drawing:** every body from the shape the solver collides and weighs; the ground as a height field read from the
-//!   terrain's own surface (solid and loose) round the bodies and the ground they have made, made again twice a second;
-//!   and the soil in flight as small cubes. Colours are picked in sRGB and the camera exposed for the sun (`palette`).
+//!   terrain's own surface (solid and loose) round the bodies and the ground they have made, or round the machine
+//!   followed where that is wider than is drawn, made again twice a second; and the soil in flight as small cubes.
+//!   Colours are picked in sRGB and the camera exposed for the sun (`palette`).
 //!
 //! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, `kn-physics`, the
 //! terrain's soil and world crates, `kn-units` and `kn-math`.

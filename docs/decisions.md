@@ -12755,3 +12755,27 @@ the camera's position is carried, not the machine's pitch and roll, so the view 
 **Why carried, not locked.** A camera locked to the machine could not be flown round it to look at the blade or
 the windrows; carrying it by the machine's motion keeps the fly camera as it is in every lab. Benches 1–5 open as
 before (their machines stay inside their ground), with `F` there to follow one.
+
+
+## 271. T5 in the terrain lab: the camera follows one vehicle and the ground is drawn round it (issue #119) (2026-12-17)
+
+**Cause.** T5's ten vehicles drive east at 40 m/s in lanes 12.8 km apart, staggered 1 km. The lab drew at most a
+256 m square of ground, round the middle of the box all the vehicles span, which lies between lanes with no vehicle
+in it; the camera was framed on that middle too. By 10 s the view was sky.
+
+**What was done.** The honest view of T5 is one vehicle at a time on the ground it is actually driving over: the
+ground is the terrain's own surface, ruts and all, and ten vehicles kilometres apart cannot share one view without
+drawing a 128 km world at a resolution that shows nothing (a 256 m square already has 1.6 m quads). So, with §270's
+camera following the first vehicle, the ground is drawn the most it can be (about 260 m a side) round the vehicle
+followed whenever what the bench shows is wider than that; `F` steps to the other vehicles, each shown on its own
+ground. With a free camera the square is drawn round the ground the camera looks at (where its view meets the
+ground, at most 64 m ahead), so flying about T5 still shows ground. Benches whose bodies and made ground fit in
+256 m are drawn as §269 has it, wherever the camera is.
+
+**Considered and not done.** Drawing ten squares, one round each vehicle, would show them all only from 12 km up,
+where nothing can be seen; scaling the world down to fit would draw ground that is not the terrain's. The ground is
+made again every half second, in which a vehicle goes 20 m of the square's 130 m half-side, so it never reaches the
+edge.
+
+**Not verified here** (no screen): the vehicle in view through T5's 20 s, and the ground under it, wants a look on
+the Mac.

@@ -6,6 +6,8 @@ use bevy::prelude::*;
 use kn_physics::BodyId;
 use kn_shell::camera::Flyer;
 
+use crate::extent;
+use crate::ground::GroundLook;
 use crate::sim::Lab;
 
 #[cfg(test)]
@@ -71,11 +73,13 @@ pub(crate) fn eye(target: Vec3, size: f32) -> Vec3 {
 }
 
 /// `F` steps the subject; the camera is carried by as far as its subject moved since the last frame, so the machine
-/// stays where it was in the view however far it drives.
+/// stays where it was in the view however far it drives; and the ground's focus is set to the subject, or to the
+/// ground ahead of a free camera.
 pub(crate) fn carry(
     keys: Res<ButtonInput<KeyCode>>,
     lab: Res<Lab>,
     mut follow: ResMut<Follow>,
+    mut look: ResMut<GroundLook>,
     mut camera: Query<(&mut Flyer, &mut Transform)>,
 ) {
     if !lab.drawn {
@@ -93,6 +97,8 @@ pub(crate) fn carry(
     let now = follow.subject().and_then(at);
     t.translation = carried(t.translation, follow.last, now);
     follow.last = now;
+    let subject = follow.subject().and_then(|b| lab.site.world.pose(b)).map(|p| [p.position.x, p.position.z]);
+    look.focus = subject.unwrap_or_else(|| extent::ahead(t.translation, *t.forward()));
 }
 
 /// The camera at `camera`, carried by as far as its subject moved from `last` to `now`; left where it is when either

@@ -52,10 +52,14 @@ impl Shade {
     }
 }
 
-/// The ground's look: its shading, its material, the parcels' mesh and material, and the frames to the next field.
+/// The ground's look: its shading, the point it is drawn round, its material, the parcels' mesh and material, and
+/// the frames to the next field.
 #[derive(Resource, Default)]
 pub(crate) struct GroundLook {
     pub(crate) shade: Shade,
+    /// The point the ground is drawn round where the bench spans more than is drawn: the machine the camera follows,
+    /// or the ground the camera looks at (`follow::carry`).
+    pub(crate) focus: [f64; 2],
     material: Option<Handle<StandardMaterial>>,
     parcel: Option<(Handle<Mesh>, Handle<StandardMaterial>)>,
     wait: u32,
@@ -81,10 +85,11 @@ fn top_soil(ground: &Ground, cell: CellPos) -> Option<SoilKind> {
     ground.strata(cell).and_then(|s| s.kind_at(cut))
 }
 
-/// The height field over the square, shaded by `shade`.
-fn field(lab: &Lab, shade: Shade) -> Mesh {
+/// The height field over the square, shaded by `shade`; round `focus` where what the bench shows is wider than the
+/// most drawn.
+fn field(lab: &Lab, shade: Shade, focus: [f64; 2]) -> Mesh {
     let ground = lab.site.terrain().world();
-    let (west, north, quad) = extent::square(extent::shown(&lab.site));
+    let (west, north, quad) = extent::square(extent::shown(&lab.site), focus);
     let n = QUADS + 1;
     let mut cells = Vec::new();
     for i in 0..n {
@@ -123,7 +128,9 @@ fn field(lab: &Lab, shade: Shade) -> Mesh {
     mesh
 }
 
-/// Makes the ground again every half second, or at once when the bench was built again or `V` changed its shading.
+/// Makes the ground again every half second, or at once when the bench was built again or `V` changed its shading;
+/// where the bench spans more than is drawn (T5's vehicles, kilometres apart), round the machine the camera follows,
+/// or else the ground ahead of the camera.
 pub(crate) fn draw(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
@@ -156,7 +163,7 @@ pub(crate) fn draw(
             materials.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.95, ..default() })
         })
         .clone();
-    let mesh = meshes.add(field(&lab, look.shade));
+    let mesh = meshes.add(field(&lab, look.shade, look.focus));
     commands.spawn((Drawn::other(), Field(mesh.clone()), Mesh3d(mesh), MeshMaterial3d(material)));
 }
 

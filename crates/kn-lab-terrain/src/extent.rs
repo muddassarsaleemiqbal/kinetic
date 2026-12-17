@@ -1,6 +1,8 @@
 //! Where the ground is drawn: the square round everything the bench has on its ground, its bodies and the ground it
-//! has made (dug, cut, rutted or heaped), as far as [`MOST`] (`docs/decisions.md` §269).
+//! has made (dug, cut, rutted or heaped), when that fits in [`MOST`]; otherwise the most that is drawn, round the
+//! camera's subject or the ground ahead of the camera (`docs/decisions.md` §269, §271).
 
+use bevy::prelude::*;
 use kn_stress::terrain::Site;
 use kn_terrain_world::{CELL, PATCH_CELLS};
 
@@ -13,6 +15,8 @@ pub(crate) const QUADS: u32 = 160;
 const MARGIN: f64 = 6.0;
 const LEAST: f64 = 16.0;
 pub(crate) const MOST: f64 = 256.0;
+/// How far ahead of the camera the drawn square's middle lies at most when nothing is followed, m.
+const REACH: f64 = 0.25 * MOST;
 
 /// A box on the ground: its least and greatest x and z, m.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,14 +76,27 @@ fn metres(cells: i64) -> f64 {
     i32::try_from(cells).map_or(0.0, |c| f64::from(c) * CELL.value())
 }
 
-/// The square to draw: its west and north edges and its quad's side, m. The box `shown` with a margin, its side
-/// between [`LEAST`] and [`MOST`]; round the origin where nothing is shown.
-pub(crate) fn square(shown: Option<Span>) -> (f64, f64, f64) {
-    let s = shown.unwrap_or(Span::new([0.0; 2], [0.0; 2]));
-    let (mid, side) = (s.middle(), (s.side() + 2.0 * MARGIN).clamp(LEAST, MOST));
+/// The square to draw: its west and north edges and its quad's side, m. The box `shown`, with a margin, where it
+/// fits in [`MOST`]; otherwise [`MOST`] round `focus`, the point the camera is on.
+pub(crate) fn square(shown: Option<Span>, focus: [f64; 2]) -> (f64, f64, f64) {
+    let (mid, side) = match shown {
+        Some(s) if s.side() + 2.0 * MARGIN <= MOST => (s.middle(), (s.side() + 2.0 * MARGIN).max(LEAST)),
+        _ => (focus, MOST),
+    };
     let cell = CELL.value();
     let quad = cell * libm::ceil(side / f64::from(QUADS) / cell);
     let whole = quad * f64::from(QUADS);
     let [x, z] = mid;
     (x - 0.5 * whole, z - 0.5 * whole, quad)
+}
+
+/// The point on the ground the camera at `eye` looking along `forward` is on: where its view meets the ground at
+/// `y = 0`, but no further than [`REACH`] ahead; straight ahead [`REACH`] when it looks level or up.
+pub(crate) fn ahead(eye: Vec3, forward: Vec3) -> [f64; 2] {
+    let level = Vec2::new(forward.x, forward.z);
+    let run = level.length();
+    let way = level.normalize_or(Vec2::new(0.0, -1.0));
+    let reach = if forward.y < 0.0 { f64::from(eye.y.max(0.0) * run / -forward.y).min(REACH) } else { REACH };
+    let [x, z] = [eye.x, eye.z].map(f64::from);
+    [x + reach * f64::from(way.x), z + reach * f64::from(way.y)]
 }
