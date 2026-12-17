@@ -1,0 +1,17 @@
+[package]
+name = "kn-rail-network"
+version = "0.1.0"
+description = "The track as a network: edges on exact alignments with grade, cant and gauge, joined at plain joints, buffer stops and turnouts with switch blades and check rails, and a wheel's place on it moved across the nodes."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-align.workspace = true
+libm.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

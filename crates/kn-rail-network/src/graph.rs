@@ -1,0 +1,13 @@
+//! The network's edges, nodes and switches, and the track's frame at any station.
+//!
+//! The frame follows the alignment (`kn-align`): the tangent climbs at the profile's grade, and the cant rolls the
+//! frame about it so the running plane tilts towards the curve's centre (EN 13803:2017 §6.2; Esveld, *Modern Railway
+//! Track*, 2nd ed., 2001, §2.4).
+
+mod edge;
+mod network;
+#[cfg(test)]
+pub(crate) mod tests;
+
+pub use edge::{Edge, Frame};
+pub use network::{CheckRail, EdgeEnd, EdgeId, End, Fault, Leg, Link, Network, Side, Switch, SwitchId, SwitchState};

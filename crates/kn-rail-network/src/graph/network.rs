@@ -1,0 +1,290 @@
+//! The graph: edges, what each of their ends meets, the turnouts and the check rails.
+
+use kn_units::Meters;
+use serde::{Deserialize, Serialize};
+
+use super::edge::{Edge, Frame};
+
+/// An edge's number in its network.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct EdgeId(pub u32);
+
+/// A switch's number in its network.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct SwitchId(pub u32);
+
+/// Which end of an edge: where its station is zero, or where it is the edge's length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum End {
+    /// Station zero.
+    Start,
+    /// Station at the edge's length.
+    Finish,
+}
+
+/// One end of one edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EdgeEnd {
+    /// The edge.
+    pub edge: EdgeId,
+    /// Which end.
+    pub end: End,
+}
+
+/// A turnout's three legs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Leg {
+    /// The single end, where facing traffic meets the blades' tips.
+    Toe,
+    /// The straight or main route.
+    Normal,
+    /// The diverging route.
+    Reverse,
+}
+
+/// Where a switch's blades are.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum SwitchState {
+    /// Set for the normal route.
+    Normal,
+    /// Set for the reverse route.
+    Reverse,
+    /// Between the two, this fraction of the way from normal to reverse.
+    Moving(f64),
+    /// Bent by a wheel run through it against its blades.
+    Damaged,
+}
+
+/// A turnout.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Switch {
+    /// The edge end at the toe.
+    pub toe: EdgeEnd,
+    /// The edge end on the normal route.
+    pub normal: EdgeEnd,
+    /// The edge end on the reverse route.
+    pub reverse: EdgeEnd,
+    /// Its blades.
+    pub state: SwitchState,
+}
+
+impl Switch {
+    /// The edge end of leg `leg`.
+    #[must_use]
+    pub fn leg(&self, leg: Leg) -> EdgeEnd {
+        match leg {
+            Leg::Toe => self.toe,
+            Leg::Normal => self.normal,
+            Leg::Reverse => self.reverse,
+        }
+    }
+}
+
+/// What an edge's end meets.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Link {
+    /// Nothing yet: a network still being built.
+    Open,
+    /// A buffer stop.
+    Buffer,
+    /// Another edge's end, at a plain joint.
+    Joint(EdgeEnd),
+    /// A turnout, at this leg.
+    Turnout(SwitchId, Leg),
+}
+
+/// Which rail of a track, looking along its stations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Side {
+    /// On the side positive curvature turns to.
+    Inner,
+    /// On the other.
+    Outer,
+}
+
+/// A check rail beside a running rail across a crossing's gap, guiding the back of the opposite wheel's flange.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CheckRail {
+    /// The edge it lies along.
+    pub edge: EdgeId,
+    /// Where it begins.
+    pub from: Meters,
+    /// Where it ends.
+    pub to: Meters,
+    /// The running rail it guards.
+    pub side: Side,
+    /// The gap between its face and the running rail's gauge face.
+    pub gap: Meters,
+}
+
+/// A fault the network's check finds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fault {
+    /// An edge end meets nothing.
+    Open(EdgeEnd),
+    /// Two ends that meet are this far apart.
+    Gap(EdgeEnd, EdgeEnd, Meters),
+    /// Two ends that meet differ in heading by this much (radians, after turning one round).
+    Kink(EdgeEnd, EdgeEnd, f64),
+}
+
+/// A track network.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Network {
+    edges: Vec<Edge>,
+    links: Vec<[Link; 2]>,
+    switches: Vec<Switch>,
+    checks: Vec<CheckRail>,
+}
+
+fn slot(end: End) -> usize {
+    match end {
+        End::Start => 0,
+        End::Finish => 1,
+    }
+}
+
+impl Network {
+    /// An empty network.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds an edge, both its ends open.
+    pub fn add(&mut self, edge: Edge) -> EdgeId {
+        let id = EdgeId(u32::try_from(self.edges.len()).unwrap_or(u32::MAX));
+        self.edges.push(edge);
+        self.links.push([Link::Open, Link::Open]);
+        id
+    }
+
+    /// The edge `id`.
+    #[must_use]
+    pub fn edge(&self, id: EdgeId) -> Option<&Edge> {
+        self.edges.get(usize::try_from(id.0).ok()?)
+    }
+
+    /// What edge end `at` meets.
+    #[must_use]
+    pub fn link(&self, at: EdgeEnd) -> Link {
+        let Some(pair) = usize::try_from(at.edge.0).ok().and_then(|i| self.links.get(i)) else { return Link::Open };
+        pair.get(slot(at.end)).copied().unwrap_or(Link::Open)
+    }
+
+    fn set(&mut self, at: EdgeEnd, link: Link) {
+        if let Some(pair) = usize::try_from(at.edge.0).ok().and_then(|i| self.links.get_mut(i))
+            && let Some(l) = pair.get_mut(slot(at.end))
+        {
+            *l = link;
+        }
+    }
+
+    /// Joins two edge ends at a plain joint.
+    pub fn join(&mut self, a: EdgeEnd, b: EdgeEnd) {
+        self.set(a, Link::Joint(b));
+        self.set(b, Link::Joint(a));
+    }
+
+    /// Ends an edge at a buffer stop.
+    pub fn buffer(&mut self, at: EdgeEnd) {
+        self.set(at, Link::Buffer);
+    }
+
+    /// Lays a turnout, its blades set normal.
+    pub fn turnout(&mut self, toe: EdgeEnd, normal: EdgeEnd, reverse: EdgeEnd) -> SwitchId {
+        let id = SwitchId(u32::try_from(self.switches.len()).unwrap_or(u32::MAX));
+        self.switches.push(Switch { toe, normal, reverse, state: SwitchState::Normal });
+        self.set(toe, Link::Turnout(id, Leg::Toe));
+        self.set(normal, Link::Turnout(id, Leg::Normal));
+        self.set(reverse, Link::Turnout(id, Leg::Reverse));
+        id
+    }
+
+    /// The switch `id`.
+    #[must_use]
+    pub fn switch(&self, id: SwitchId) -> Option<&Switch> {
+        self.switches.get(usize::try_from(id.0).ok()?)
+    }
+
+    /// Sets switch `id`'s blades; a damaged switch stays damaged.
+    pub fn throw(&mut self, id: SwitchId, state: SwitchState) {
+        if let Some(sw) = usize::try_from(id.0).ok().and_then(|i| self.switches.get_mut(i))
+            && sw.state != SwitchState::Damaged
+        {
+            sw.state = state;
+        }
+    }
+
+    /// Marks switch `id` damaged, as a wheel run through it against its blades leaves it.
+    pub fn damage(&mut self, id: SwitchId) {
+        if let Some(sw) = usize::try_from(id.0).ok().and_then(|i| self.switches.get_mut(i)) {
+            sw.state = SwitchState::Damaged;
+        }
+    }
+
+    /// Adds a check rail.
+    pub fn check_rail(&mut self, check: CheckRail) {
+        self.checks.push(check);
+    }
+
+    /// The check rails along edge `edge` at station `station`.
+    pub fn checks_at(&self, edge: EdgeId, station: Meters) -> impl Iterator<Item = &CheckRail> {
+        self.checks.iter().filter(move |c| c.edge == edge && c.from <= station && station <= c.to)
+    }
+
+    /// The frame at an edge end, its tangent pointing out of the edge.
+    fn outward(&self, at: EdgeEnd) -> Option<Frame> {
+        let edge = self.edge(at.edge)?;
+        let mut frame = edge.frame(match at.end {
+            End::Start => Meters::new(0.0),
+            End::Finish => edge.length(),
+        });
+        if at.end == End::Start {
+            frame.tangent = frame.tangent.map(|t| -t);
+        }
+        Some(frame)
+    }
+
+    /// Every end left open, and every pair of ends that meet more than `gap` apart or out of line by more than
+    /// `kink` radians.
+    #[must_use]
+    pub fn check(&self, gap: Meters, kink: f64) -> Vec<Fault> {
+        let mut faults = Vec::new();
+        let mut pairs: Vec<(EdgeEnd, EdgeEnd)> = Vec::new();
+        for (i, pair) in self.links.iter().enumerate() {
+            let edge = EdgeId(u32::try_from(i).unwrap_or(u32::MAX));
+            for (end, link) in [End::Start, End::Finish].into_iter().zip(pair.iter()) {
+                let here = EdgeEnd { edge, end };
+                match *link {
+                    Link::Open => faults.push(Fault::Open(here)),
+                    // Each joint once, from the end that sorts first.
+                    Link::Joint(other) if (other.edge, slot(other.end)) > (edge, slot(end)) => {
+                        pairs.push((here, other))
+                    }
+                    Link::Joint(_) => {}
+                    Link::Turnout(id, Leg::Normal | Leg::Reverse) => {
+                        if let Some(sw) = self.switch(id) {
+                            pairs.push((here, sw.toe));
+                        }
+                    }
+                    Link::Buffer | Link::Turnout(_, Leg::Toe) => {}
+                }
+            }
+        }
+        for (a, b) in pairs {
+            let (Some(fa), Some(fb)) = (self.outward(a), self.outward(b)) else { continue };
+            let d: f64 = fa.position.iter().zip(fb.position.iter()).map(|(p, q)| (*p - *q).value().powi(2)).sum();
+            if d.sqrt() > gap.value() {
+                faults.push(Fault::Gap(a, b, Meters::new(d.sqrt())));
+            }
+            // Ends that meet point opposite ways: their outward tangents sum to nothing.
+            let s: f64 = fa.tangent.iter().zip(fb.tangent.iter()).map(|(p, q)| (p + q).powi(2)).sum();
+            let off = 2.0 * libm::asin((s.sqrt() / 2.0).min(1.0));
+            if off > kink {
+                faults.push(Fault::Kink(a, b, off));
+            }
+        }
+        faults
+    }
+}

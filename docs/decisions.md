@@ -11567,3 +11567,22 @@ primitives in Phase 3 (`world-roads.md` §2.2). `consistency.md` §1.2 puts them
 - `Profile`: tangent grades joined by parabolic vertical curves (AASHTO 2018 §3.4.6). `Ramp<Q>`: any quantity linear
   between stations, for cant (EN 13803) and superelevation.
 - `kn-units` gains `RadiansPerMeter` for curvature, with `RadiansPerMeter * Meters = Radians`.
+
+## 235. The track network: edges, turnouts and a wheel's cursor (plan 1.13, part 2) (2026-12-17)
+
+**Why.** `rail.md` §6: track is a graph of edges on exact alignments, with turnouts whose blades route facing wheels
+and are forced by trailing ones, so that a split switch or a run-through comes out of the network, not a script.
+
+**Chosen** (`kn-rail-network`, traction rank 10, on `kn-align`).
+- An `Edge` holds a `Plan`, a `Profile`, a cant ramp (as an angle, so the builder converts a cant height over its own
+  gauge), a nominal gauge with a widening ramp, and a rail profile number. Its frame at a station climbs at the grade
+  and rolls with the cant about the tangent, towards the curve's centre for positive cant (EN 13803 §6.2).
+- Each edge end meets one `Link`: open while building, a buffer stop, a plain joint, or one leg of a turnout. A
+  turnout's `SwitchState` is normal, reverse, moving or damaged; a damaged switch cannot be thrown back. Check rails
+  are data on an edge's stations, for `kn-rail` to guide the back of a flange across a crossing.
+- A `Cursor` `(edge, station, heading)` rolls a distance and reports what it met: a buffer stop, an open end, a
+  facing switch half thrown or damaged (a split, where it stops at the toe), or a trailing switch set for the other leg
+  (a run-through, after which it carries on and the caller damages the switch). The run-through's blade-forcing
+  impulse (`rail.md` §6.2) is `kn-rail`'s, since it is a contact force.
+- `Network::check` finds open ends, and joints whose ends lie apart or out of line, for the world builder and the
+  validator.
