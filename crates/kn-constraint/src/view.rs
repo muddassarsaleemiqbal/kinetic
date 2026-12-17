@@ -10,6 +10,15 @@ use kn_math::DVec3;
 use crate::Scene;
 use crate::rows::{Kind, Row};
 
+/// How far two links of one tree may sit in each other before their contact pushes them apart, in metres: a
+/// machine's own fit. The builder takes a machine whose parts overlap by up to 1 mm (decisions §29 finding 9, §69:
+/// `World::overlaps_among`, the stress scenes' check; the fuzzer builds to the same), so its parts start where they
+/// were built and the contact holds them there: pushed out of a built overlap between the stops of the hinges that
+/// join them, the push and the stops fought and spun a chain up (issue #43, decisions §156). A contact's allowed
+/// penetration is Box2D's linear slop (Catto, Box2D v2.4, `b2_common.h`, `b2_linearSlop`); here it is kept to a
+/// machine's own parts, so a body still rests on the ground and on another machine where it touches.
+pub(crate) const SELF_FIT: f64 = 1e-3;
+
 /// A world's parts as a row's passes read them.
 pub(crate) trait View {
     /// Tree `i`, if it can be read here.
@@ -55,6 +64,25 @@ pub(crate) trait View {
         let xa = if round_a > 0.0 { pa.transform_point(centre_a) + n * round_a } else { pa.transform_point(local_a) };
         let xb = if round_b > 0.0 { pb.transform_point(centre_b) - n * round_b } else { pb.transform_point(local_b) };
         ((xb - xa).dot(n), n, xa, xb)
+    }
+
+    /// A contact's separation now ([`View::separation`]), plus how far its two bodies may sit in each other
+    /// ([`View::fit`]): what the contact rows hold at zero or more.
+    fn gap(&self, kind: &Kind) -> f64 {
+        let Kind::Normal { a, b, .. } = *kind else { return 0.0 };
+        self.separation(kind).0 + self.fit(a, b)
+    }
+
+    /// How far bodies `a` and `b` may sit in each other: [`SELF_FIT`] for two links of one tree, else nothing.
+    fn fit(&self, a: usize, b: usize) -> f64 {
+        let tree = |body: usize| match self.bodies().get(body).map(|e| e.place) {
+            Some(Place::Link { tree, .. }) => Some(tree),
+            _ => None,
+        };
+        match (tree(a), tree(b)) {
+            (Some(x), Some(y)) if x == y => SELF_FIT,
+            _ => 0.0,
+        }
     }
 
     /// How far a contact's anchors are apart now along the world direction `t` (`normal` is the contact's

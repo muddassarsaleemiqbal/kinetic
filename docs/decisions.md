@@ -9347,3 +9347,30 @@ the boom swings free and the split's parting of at most 3.2e-5 m/s a step is car
 is now 160 µm, summed by hand from the per-step bound (measured: 23 µm). A builder who wants a part to stop against the
 part it hangs from gives the joint a limit.
 
+
+## 156. Parts of one machine may sit up to 1 mm in each other, as built (#43) (2026-12-17)
+
+**Decision.** A contact between two links of one tree is held at a separation of −1 mm or more, not 0
+(`kn-constraint`, `view.rs`, `SELF_FIT` and `View::gap`, read by every contact row: built, biased, projected and
+relaxed). The builder takes a machine whose own parts overlap by up to 1 mm (§29 finding 9 and §69:
+`World::overlaps_among`, the stress scenes' check, to which the fuzzer also builds), so its parts start where they were
+built and stay there. A contact's allowed penetration is Box2D's linear slop (Catto, Box2D v2.4, `b2_common.h`,
+`b2_linearSlop`); here it is kept to a machine's own parts, so a body still rests at zero on the ground and on another
+machine.
+
+**Why.** Four of the 13 seeds §155 left fail on contacts between a chain's own links, and with every such contact off
+they pass. Reduced, seed 100584 is a 0.76 kg drum, a 6.5 mm disc on a hinge at its lower stop, and a 13 g pin on a
+hinge at its lower stop lying 0.85 mm into the drum beside both hinges. Pushed out between the stops, the contact and
+the stops fought: the contact's mass swung between 7e4 and 1e3 kg, the stops were passed by 0.1 rad, and the relaxing
+pass did not settle. Allowing the built millimetre is the builder's own rule, not a guess: such a machine is legal, so
+it must stand.
+
+- Test `a_pin_built_into_its_drum_between_two_stopped_hinges_gains_no_energy` (`kn-physics`, `tests/fuzzed.rs`):
+  the four links falling free at 240 Hz in one substep gained 2.7 J of 17 J in a quarter of a second with the fit at
+  zero; now none, to rounding.
+
+**What it changes.** Scenes A to I and the eleven saves are bit for bit as before (none holds a contact between links
+of one tree within 1 mm). The fuzzer's 200 seeds fail 9, not 13: 100060, 100080, 100100, 100376 and 100584 now pass.
+One that passed now fails, 100380: on landing, a sprung weld with a member breaks, and its two pieces, built 14 mm into
+each other (a weld's two bodies are not checked for overlap), start pushed apart, and the chain faults. That is a cause
+of its own, left to the next fix: the same chain with no members passes either way.

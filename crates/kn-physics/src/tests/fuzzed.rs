@@ -346,3 +346,69 @@ fn a_plate_hinged_on_a_weld_beside_a_rod_does_not_collide_with_the_rod() {
     assert_eq!(world.faults(), 0);
     assert!(gained <= 1e-9 * e0, "gained {gained:.3e} J of {e0:.3e} J");
 }
+
+/// Seed 100584's links 4 to 7: a 0.76 kg drum, on a hinge at its lower stop a 0.55 kg disc 6.5 mm thick, on a hinge
+/// at its lower stop a 13 g pin, and a 14 mg tab welded to the pin's end. The pin lies 0.85 mm into the drum beside
+/// both hinges, as the fuzzer built it (it builds, as the stress scenes are checked, to 1 mm).
+fn seed_100584() -> ([Link; 4], [(JointKind, Compliance); 3]) {
+    let links = [
+        link(
+            [-0.06302830480527104, 1.4181872748576083, -0.20965142490725033],
+            [-0.6122286944020889, -0.7485488955103575, -0.25465776403034984],
+            cylinder(0.11079153982784015, 0.11620547348903626),
+            0.2215830796556803,
+            0.7642636866794732,
+        ),
+        link(
+            [-0.19868782436446225, 1.2523215053175654, -0.2660792765193248],
+            [-0.7841322279188443, -0.17306724686874325, 0.5959734702151624],
+            cylinder(0.0032529760168581987, 0.11697955401649868),
+            0.0065059520337163975,
+            0.5505322175966296,
+        ),
+        link(
+            [-0.20378935102739343, 1.25119553811083, -0.2622019017087374],
+            [-0.34899750644410077, -0.7709579032192235, -0.5327519610096413],
+            cylinder(0.044320049208563715, 0.010181321669091211),
+            0.08864009841712743,
+            0.013002602552436703,
+        ),
+        link(
+            [-0.23472452434593058, 1.1828577536940157, -0.30942508796454965],
+            [-0.6711585012790425, -0.5896815478398465, -0.4492459663681712],
+            block([0.0036657784236944955, 0.0033204541635127325, 0.21506205607618697]),
+            0.007331556847388991,
+            0.013563460920988275,
+        ),
+    ];
+    let hinge = |upper: f64| JointKind::Hinge { limits: Some([Radians::new(0.0), Radians::new(upper)]) };
+    let joints = [
+        (hinge(0.7077200208929544), Compliance::default()),
+        (hinge(1.7094727136571137), Compliance::default()),
+        (JointKind::Fixed, Compliance::default()),
+    ];
+    (links, joints)
+}
+
+/// Seed 100584's chain (`seed_100584`) falling free above the ground at 240 Hz in one substep: nothing gives it energy,
+/// so it never holds more than it started with (to rounding, 1e-9 of it). Its pin starts 0.85 mm into its drum, as
+/// built, and stays there: parts of one machine may sit up to 1 mm in each other. Pushed out between the stops of the
+/// hinges that join them, the contact and the stops fought (the contact's mass swung between 7e4 and 1e3 kg, the stops
+/// were passed by 0.1 rad), and the chain gained 2.7 J of its 17 J in a quarter of a second (#43).
+#[test]
+fn a_pin_built_into_its_drum_between_two_stopped_hinges_gains_no_energy() {
+    let (links, joints) = seed_100584();
+    let mut world = World::new(Settings { step: Seconds::new(1.0 / 240.0), substeps: 1, ..Settings::default() });
+    let ground = Pose::at(DVec3::new(0.0, -0.5, 0.0));
+    world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(200.0, 1.0, 200.0)), Material::CONCRETE, ground)).unwrap();
+    let bodies = built(&mut world, &links, &joints);
+    let e0 = energy(&world, &bodies);
+    let mut gained = f64::NEG_INFINITY;
+    for _ in 0..60 {
+        world.step();
+        gained = gained.max(energy(&world, &bodies) - e0);
+    }
+    println!("drum: gained {gained:.3e} J of {e0:.3e} J, {} faults", world.faults());
+    assert_eq!(world.faults(), 0);
+    assert!(gained <= 1e-9 * e0, "gained {gained:.3e} J of {e0:.3e} J");
+}

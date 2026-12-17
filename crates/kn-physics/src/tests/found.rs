@@ -561,9 +561,11 @@ fn a_packed_body_whose_state_overflows_stops_and_is_counted() {
 /// 240 Hz and one substep: a 6.4 g, 1.18 m plate; on a hinge at its lower stop, a 6.9 g cylinder; welded to it, a
 /// 6.5 µg sphere; on a free hinge, a 28 g box; on a sprung ball, a 0.76 kg bar. Every mass ratio across a joint is
 /// within `limits`. As built, the plate and the sphere, two links apart, overlap by 0.95 mm, under the builder's 1 mm
-/// (`World::overlaps_among`). The five links gained 0.9 J of their 11.9 J by step 30. A chain falling freely with no
-/// drive keeps its energy; its contacts and joints may only take energy out, so the five links' kinetic and potential
-/// energy must never rise by more than the fuzzer's 5 % of its scale.
+/// (`World::overlaps_among`). The five links gained 0.9 J of their 11.9 J by step 30, until both sides' rows acted at one
+/// point (`kn-constraint`, `rows.rs`; now tested by `free_rods_striking_each_other_get_no_turn_from_their_contact`).
+/// The sphere is welded to the cylinder that hangs from the plate, so the two no longer touch at all (decisions §155).
+/// A chain falling freely with no drive keeps its energy; its contacts and joints may only take energy out, so the five
+/// links' kinetic and potential energy must never rise by more than the fuzzer's 5 % of its scale.
 #[test]
 fn a_chain_whose_links_two_apart_start_touching_keeps_its_energy() {
     let settings =

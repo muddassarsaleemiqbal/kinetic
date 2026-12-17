@@ -324,7 +324,8 @@ impl Scene<'_> {
                     [self.body_side(a, -n, pa, DVec3::ZERO), self.body_side(b, n, pb, DVec3::ZERO), Side::Still];
                 let owner = Owner::Contact { point, axis: 0 };
                 let lambda = p.lambda_n;
-                rows.push(Row { sides, kind, owner, c: s, mass: 0.0, share: 1.0, fast: NO_FAST, lambda, held: 0.0 });
+                let c = s + self.fit(a, b);
+                rows.push(Row { sides, kind, owner, c, mass: 0.0, share: 1.0, fast: NO_FAST, lambda, held: 0.0 });
                 for (axis, t) in kn_contact::tangents(n).into_iter().enumerate() {
                     let sides =
                         [self.body_side(a, -t, pa, DVec3::ZERO), self.body_side(b, t, pb, DVec3::ZERO), Side::Still];

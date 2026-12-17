@@ -194,7 +194,7 @@ impl Part<'_> {
             // A_ii i / m` with `m` and `i` its mass and impulse scales (the fixed point of Catto's update, `Δλ = −m (J v
             // + b) / A_ii − i λ`, is `J v + b + γ λ = 0`), here relative to its diagonal, which `solve_blocks` scales.
             Kind::Normal { tied: true, .. } => {
-                let s = if relaxing { self.separation(&row.kind).0 } else { row.c };
+                let s = if relaxing { self.gap(&row.kind) } else { row.c };
                 let soft = Soft::new(contact_hertz(h, self.contact_scale()), CONTACT_DAMPING, h);
                 let (b, soft) = speculative(s, h, !relaxing, soft);
                 let relative = if soft.mass_scale > 0.0 { soft.impulse_scale / soft.mass_scale } else { 0.0 };

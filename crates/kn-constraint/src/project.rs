@@ -37,7 +37,7 @@ impl Part<'_> {
     /// A row's position now: a contact's separation, a limit's distance from its stop, a coupling's error.
     pub(crate) fn row_position(&self, row: &Row) -> Option<f64> {
         match (row.kind, row.owner) {
-            (Kind::Normal { .. }, _) => Some(self.separation(&row.kind).0),
+            (Kind::Normal { .. }, _) => Some(self.gap(&row.kind)),
             // A compliant coupling's row is a damper's: it has no position to hold.
             (Kind::Compliant { .. }, _) => None,
             (_, Owner::Coupling(ci)) => self.coupling_error(ci),

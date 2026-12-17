@@ -58,7 +58,7 @@ impl Part<'_> {
                 let v = read(self, &row);
                 // The biased pass reads where the row was built, with its drift; the relaxing one reads the
                 // positions already moved.
-                let s = if st.bias { row.c } else { self.separation(&row.kind).0 };
+                let s = if st.bias { row.c } else { self.gap(&row.kind) };
                 let (b, soft) = speculative(s, st.h, st.bias, st.contact);
                 // A row with no impulse that its velocity does not close stays at none, whatever its mass.
                 if idle && v + b >= 0.0 {
