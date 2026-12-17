@@ -55,8 +55,13 @@ pub struct WetClutch {
 impl WetClutch {
     /// A wet clutch between `input` and `output`, or a brake on `input`, with no pressure on its piston.
     pub fn new(line: &mut Driveline, input: Shaft, output: Option<Shaft>, spec: WetSpec) -> Self {
-        let plates = Clutch::new(line, input, output, spec.plates);
-        let drag = line.row((input, 1.0), output.map(|o| (o, -1.0)), RowKind::OPEN);
+        Self::geared(line, input, output.map(|o| (o, 1.0)), spec)
+    }
+
+    /// A wet pack on `input` driving `output` through a gear of ratio `ω_in / ω_out` ([`Clutch::geared`]).
+    pub fn geared(line: &mut Driveline, input: Shaft, output: Option<(Shaft, f64)>, spec: WetSpec) -> Self {
+        let plates = Clutch::geared(line, input, output, spec.plates);
+        let drag = line.row((input, 1.0), output.map(|(o, i)| (o, -i)), RowKind::OPEN);
         Self { spec, plates, drag, pressure: 0.0, drag_start: 0.0, drag_heat: 0.0 }
     }
 

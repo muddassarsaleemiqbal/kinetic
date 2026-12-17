@@ -46,6 +46,12 @@ impl Motion<'_> {
     pub const fn step(&self) -> f64 {
         self.step
     }
+
+    /// The fastest shaft's speed, rad/s: the scale of the solver's rounding in the rates it solves together.
+    #[must_use]
+    pub fn fastest(&self) -> f64 {
+        self.rate.iter().fold(0.0, |m: f64, r| m.max(r.abs()))
+    }
 }
 
 /// A shaft's drive for a step: a torque that falls straight with its rate, `τ = effort − damping ω`, solved

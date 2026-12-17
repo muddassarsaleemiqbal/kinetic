@@ -10859,3 +10859,27 @@ run at 2.4 kHz at every eighth of the run.
   relative), held 270.000 N·m (5e-14 relative) with the output at −0.500 rad; DT-03's kinematic half: the Willis
   equation to 1e-9 of the speeds with all three members driven, and a held ring giving 4.000000 (k = 3). Estimates:
   none for MECH-03; the 98 % stage in the loss test is a value inside the design's range, not a measured gear.
+
+## 208. A gear's clutch drives through its ratio; stuck is judged against the line's fastest shaft; DT-03's shift is timed against the input torque (plan 1.17, part 5) (2026-12-17)
+
+- **Geared clutches** (`Clutch::geared`, `WetClutch::geared`): a pack on one shaft that drives another through a
+  fixed gear when it holds, one bounded row `ω_in − i ω_out`. A powershift's pack or a synchroniser on its gear is
+  this; no extra shaft for the loose gear (the design's §1.1 keeps hinges for what turns at its own speed, and a loose
+  gear's inertia is small against its shaft's). `new` is `geared` at 1.
+- **Stuck against the fastest shaft** (supersedes §204's scale of the clutch's own two speeds): a brake holding a
+  planetary ring at rest read a slip of −3.3e-9 rad/s, the block's rounding at the sun's 60 rad/s, and was judged
+  slipping because its own two speeds were 0. The threshold is now `2e-9 (1 + max |ω|)` over every shaft on the line
+  (`Motion::fastest`), the same order as before on DT-01 and the 240 Hz launch, whose results are unchanged.
+- **DT-03's upshift** (`tests/shift.rs`): a two-speed on one set (sun in, carrier out, `k = 2`; first holds the ring
+  with a wet brake, 3:1; second locks sun to carrier with a wet clutch, 1:1; Naunheimer ch. 5). The clutch's capacity
+  rises to the input torque over 0.12 s (the torque phase), then to 1.4 times it over 0.1 s (the inertia phase); the
+  brake's capacity is `1.2 k (T_e − c)`, floored at `0.2 k 1.2 T_e`, and let go when the clutch's capacity reaches the
+  input torque. These are the test's TCU, not the model's: the shift's control belongs to the gearbox controller of
+  1.19 and later, and they are **estimates** (the 0.12 s and 0.1 s ramps, the 1.2 margin, the floor, the pack's flat
+  `μ = 0.12`), as is the 200 kg·m² vehicle at the carrier. Result: through the 29 overlap steps the output torque falls
+  monotonically from 585.2 N·m (first gear, under the engine's own acceleration) to 209.2 N·m, its least 200.5 N·m
+  over the whole shift (second gear's level 200: no tie-up), the ring's least rate −3.3e-9 rad/s (no flare); the
+  clutch locks 74 steps (0.31 s) after the shift starts, 1.000000:1 after; the brake lets go once and the clutch takes
+  hold once. Held on to 1.4 times the input torque, the same shift ties up (the output dips to 104.6 N·m); let go at
+  half, it flares (the ring runs backwards to −5.57 rad/s). The design's "monotonic output torque during overlap" is
+  read as the torque phase's output: the inertia phase lifts it to the clutch's capacity, as a real upshift does.

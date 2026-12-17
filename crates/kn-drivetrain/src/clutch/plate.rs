@@ -14,14 +14,15 @@ use kn_units::{Joules, KilogramMetersSquared, Meters, NewtonMeters, Newtons};
 use super::friction::Stribeck;
 use crate::line::{Driveline, Motion, Part, Plan, RowId, RowKind, Shaft, Solved};
 
-/// A slip this small against the shafts' own speeds is no slip: the solver's lock-up leaves the row's rate at its
-/// block solve's rounding, which grows with the speeds and the rows the block holds (2e-9 rad/s at 150 rad/s through
-/// a gearbox and a compliant half-shaft).
+/// A slip this small against the line's speeds is no slip: the solver's lock-up leaves the row's rate at its block
+/// solve's rounding, which grows with the speeds and the rows the block holds (2e-9 rad/s at 150 rad/s through a
+/// gearbox and a compliant half-shaft; 3e-9 rad/s on a held ring while its sun turned at 60 rad/s, so the scale is the
+/// fastest shaft's, not the clutch's own two).
 pub(crate) const STUCK: f64 = 1e-9;
 
-/// Whether a slip `slip` between shafts turning at `a` and `b` is no slip.
-pub(crate) fn stuck(slip: f64, a: f64, b: f64) -> bool {
-    slip.abs() <= STUCK * (1.0 + a.abs() + b.abs())
+/// Whether a slip `slip` is no slip on a line whose fastest shaft turns at `fastest` ([`Motion::fastest`]).
+pub(crate) fn stuck(slip: f64, fastest: f64) -> bool {
+    slip.abs() <= STUCK * 2.0 * (1.0 + fastest)
 }
 
 /// A friction clutch's make.
@@ -54,7 +55,7 @@ impl ClutchSpec {
 pub struct Clutch {
     spec: ClutchSpec,
     input: Shaft,
-    output: Option<Shaft>,
+    output: Option<(Shaft, f64)>,
     row: RowId,
     clamp: f64,
     sticking: bool,
@@ -68,7 +69,14 @@ impl Clutch {
     /// A clutch between `input` and `output` (its slip `ω_in − ω_out`), or a brake on `input` against its housing,
     /// open until clamped.
     pub fn new(line: &mut Driveline, input: Shaft, output: Option<Shaft>, spec: ClutchSpec) -> Self {
-        let row = line.row((input, 1.0), output.map(|o| (o, -1.0)), RowKind::OPEN);
+        Self::geared(line, input, output.map(|o| (o, 1.0)), spec)
+    }
+
+    /// A clutch on `input` that drives `output` through a fixed gear of ratio `ratio = ω_in / ω_out` when it holds
+    /// (a powershift pack or a gear's synchroniser on its shaft, `machines-drivetrain.md` §4.1, §4.4): its slip is
+    /// `ω_in − i ω_out`, and the torque it puts on the output is `−i` times that on its input.
+    pub fn geared(line: &mut Driveline, input: Shaft, output: Option<(Shaft, f64)>, spec: ClutchSpec) -> Self {
+        let row = line.row((input, 1.0), output.map(|(o, i)| (o, -i)), RowKind::OPEN);
         Self {
             spec,
             input,
@@ -147,9 +155,9 @@ impl Clutch {
         self.spec.faces * self.clamp * self.spec.radius()
     }
 
-    /// The slip `ω_in − ω_out`.
+    /// The slip `ω_in − i ω_out`.
     fn slip(&self, motion: &Motion<'_>) -> f64 {
-        motion.rate(self.input) - self.output.map_or(0.0, |o| motion.rate(o))
+        motion.rate(self.input) - self.output.map_or(0.0, |(o, i)| i * motion.rate(o))
     }
 
     /// The bounded row's kind for a step from a slip of `slip`: the cap's tangent there, its fall held to what the
@@ -176,8 +184,7 @@ impl Part for Clutch {
         self.torque = force;
         // The trapezoid rule on the slip, exact for the work of a steady torque between rigid inertias.
         self.heat += (-force * 0.5 * (self.start_slip + end) * motion.step()).max(0.0);
-        let (a, b) = (motion.rate(self.input), self.output.map_or(0.0, |o| motion.rate(o)));
-        let sticking = stuck(end, a, b) && self.clamp > 0.0;
+        let sticking = stuck(end, motion.fastest()) && self.clamp > 0.0;
         if sticking != self.sticking {
             self.flips += 1;
         }

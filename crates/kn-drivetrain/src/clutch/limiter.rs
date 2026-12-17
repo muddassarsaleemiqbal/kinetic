@@ -15,7 +15,6 @@ use crate::line::{Driveline, Motion, Part, Plan, RowId, RowKind, Shaft, Solved};
 #[derive(Clone, Debug)]
 pub struct ShearBolt {
     row: RowId,
-    shafts: (Shaft, Shaft),
     strength: f64,
     sheared: bool,
     peak: f64,
@@ -34,7 +33,7 @@ impl ShearBolt {
     ) -> Self {
         let strength = bolts * shear.value() * area.value() * radius.value();
         let row = line.row((input, 1.0), Some((output, -1.0)), RowKind::friction(strength));
-        Self { row, shafts: (input, output), strength, sheared: false, peak: 0.0 }
+        Self { row, strength, sheared: false, peak: 0.0 }
     }
 
     /// The torque that shears it, `n τ_u A_s r`.
@@ -68,10 +67,9 @@ impl Part for ShearBolt {
 
     fn settle(&mut self, motion: &Motion<'_>, solved: &Solved<'_>) {
         let f = solved.force(self.row).abs();
-        let (a, b) = (motion.rate(self.shafts.0), motion.rate(self.shafts.1));
         self.peak = self.peak.max(f);
         // Slipping at its cap: the torque asked for was more than the bolt holds.
-        if !self.sheared && !stuck(solved.rate(self.row), a, b) && f >= self.strength * (1.0 - 1e-9) {
+        if !self.sheared && !stuck(solved.rate(self.row), motion.fastest()) && f >= self.strength * (1.0 - 1e-9) {
             self.sheared = true;
         }
     }
