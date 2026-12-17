@@ -5,6 +5,7 @@ mod clutch;
 mod converter;
 mod diff;
 mod gear;
+mod gearbox;
 mod pto;
 mod rig;
 mod shaft;

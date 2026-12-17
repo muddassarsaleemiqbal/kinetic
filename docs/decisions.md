@@ -10929,3 +10929,34 @@ run at 2.4 kHz at every eighth of the run.
   cap exactly), the PTO clutch never slips and the engine stays governed. Braked, the stub stops in two steps while
   the rotor overruns its freewheel, which carries nothing, and runs down on its drag alone, to 1e-9 of the implicit
   step's `ω₀ / (1 + c h / J)ⁿ`.
+
+## 211. The compound box is one geared rigid row with pneumatic sections and dogs that need synchronising; the powershift is eleven geared packs stepped clutch-to-clutch; DT-04 (plan 1.17, part 8) (2026-12-17)
+
+- **Compound** (`gearbox/compound.rs`): one geared row from input to output, rigid at the product of the splitter's,
+  main gear's and range's ratios while a main gear is in, open in neutral; no shafts for the countershafts (their
+  inertia would matter to a shift's synchronisation, which here is the dog window's test against the two shafts'
+  speeds). A main dog goes in only within `ω_dog` of synchronous; outside it, each step it is asked it clashes (counted)
+  and stays out: the design's non-synchronised main section, the driver or AMT matching revs. Splitter and range are
+  preselected and move only in neutral (the clutch dip) with air at or above 5.5 bar; with a main gear in, the range
+  waits (the neutral interlock). The design lets the splitter move under a torque dip with a gear in; that is left to
+  the AMT of 1.19 (it needs the engine's torque cut), and here the splitter moves in neutral like the range.
+  `ω_dog` = 3 rad/s and the ratios (splitter 1.2/1.0, main 3.38/2.25/1.5/1.0, range 1.0/4.0) are **estimates** of the
+  class, not a make.
+- **Powershift** (`gearbox/powershift.rs`): the 18F/6R as eleven geared wet packs (§208) on four shafts (engine,
+  input, intermediate, output): shuttle F/R, six groups, three ranges; reverse only in the first range, so 6R (the
+  design names 18F/6R, not the layout; which range reverse runs in is an **estimate**). A group step under load is
+  DT-03's overlap (§208) between two parallel packs: oncoming capacity to the known input torque over the torque phase,
+  to `margin` times it over the inertia phase, the offgoing holding `margin` times the remainder (floored at a tenth)
+  until the oncoming holds `release` times the input torque. Unlike DT-03 this schedule is in the part, as the
+  gearbox's own controller with its times as parameters (0.15 s and 0.15 s, margin 1.3: **estimates**), since the
+  18F/6R's shifts are the box's job; ranges and the shuttle swap packs at once.
+- **Results** (`tests/gearbox.rs`): the compound has 16 distinct ratios, a dog within 2 rad/s of synchronous goes in
+  and holds 2.7000000000:1, one 20 rad/s off clashes every step and stays out; the range preselected in gear stays,
+  goes over in neutral; at 5.0 bar neither section moves, at 6.0 bar both do. The powershift has 18 forward and 6
+  reverse ratios. Ploughing in group 3, range 2 (3.62:1; tractor 13 kg·m² at the box's output under 1,740 N·m,
+  engine as DT-07's, all **estimates**), stepping to group 4 under load keeps the output torque at no less than 96.3 %
+  of the 0.1 s before (DT-04 asks 70 %), the engine at no less than 0.955 of rated, and ends at 3.144000:1 after 79
+  steps; let go at half the input torque, the same step opens a torque hole to 53.3 %. The open packs' Petroff drag
+  with 0.15 mm films of 0.02 Pa·s oil (by hand about 150 N·m from the engine at 200 rad/s) lugged it below rated
+  before the shift; 0.5 mm and 0.01 Pa·s (**estimates**) give about 7 kW by hand, nearer what a powershift loses to
+  open packs.
