@@ -8465,4 +8465,41 @@ held on a row, the body puts `(M + m) g` on it. Choices: the load sits on a flat
 curved floor, its heap and its spill past the heaped capacity come with the bucket in 1e); a load that would not fit
 the ledger is refused whole.
 
-**Next in 1.10.** Rigid bodies on the height field, then the lab and scenes T1–T6.
+**Next in 1.10.** Rigid bodies on the height field (§135), then the lab and scenes T1–T6.
+
+## 135. Rigid bodies on the ground's columns, through external rows (plan 1.10) (2026-12-17)
+
+**What was built.** `kn_couple_terrain::Rest`: a body that has no soft-ground row of its own (a belly pan, a rock, a
+mat) rests on the height field. Each cell is a solid prism from its surface down, never a sheet, and only a prism's
+exposed faces count (its top, and a side whose neighbour is lower), so a body sliding across flush cells meets no
+"ghost" edge (the internal-edge problem of meshes and height fields). A box is tested both ways: points along its edges at most half a cell apart
+against the prisms, and the prisms' exposed top corners against the box, each separated along the exposed face that
+frees it soonest. A sphere is tested exactly, by its closest point on each prism. The touches along each normal are cut
+to four (deepest, farthest, largest triangle, largest quad: Gregorius, GDC 2015). Each touch is a `Unilateral` row and
+two `Bounded` friction rows held at no slip, all solved with the bodies; the rows are kept and moved onto each step's
+touches with `set_external_row_sides`.
+
+**Choices.**
+- **Rows, not contacts.** The roadmap names "rigid height-field rows" for 1.10, and rows keep `kn-physics` free of
+  any terrain: the contact pipeline (found every few steps, kept manifolds, sticking anchors) has no way in for points
+  that are not between two of its own bodies, and opening one is a change to the core's contact solver.
+- **Friction's cap is one step behind.** No row's cap can follow another row's force inside the solve, so `μ N` uses
+  the normal force the same touch carried the step before (named by its feature and place to the millimetre), and a
+  touch new this step has no friction for that step. The cap is split between the two rows along the way friction
+  acts: against the slip where the touch slides, where it last pushed where it sticks, `μ N / √2` each with neither.
+  The first version split it by the last force alone; a box pushed at an angle then slid with its friction stuck at
+  the tangent square's corner, 6 % too fast. A friction row tied to its normal row inside the solve is noted for the
+  speed phase's solver work, with the cutter's vertical (§134).
+- **The surface is solid and loose soil together** (`World::surface`): a rock set on a spoil heap rests on the heap.
+  Soft ground under wheels, tracks, pads and feet stays the elastoplastic row of §132.
+- **Boxes and spheres only.** A capsule's and a cylinder's touches are not built yet; `Rest::new` refuses them. They
+  come when a part needs them (wheels and rollers use their own rows).
+- **A resting body never sleeps yet,** because its rows are set every step. That is a cost, left for the speed phase.
+
+**Tests, against hand calculations.** A dropped box rests with its bottom within 1 mm of the surface and the ground
+carries exactly `m g`; pushed at half of `μ m g` it stays still, at one and a half it slides along the push at
+`(F − μ m g) / m` within 1 %; a 10 mm plate falling edge first at 20 m/s (83 mm a step) never goes 10 mm into the
+ground; a box wider than a raised 0.375 m block rests level on its top; a ball rolling across flush cells never
+bumps (vertical speed under 0.01 m/s) and rolls without slipping.
+
+**Next in 1.10.** The terrain lab (`kn-lab-terrain`, benches 1–6) and scenes T1–T6 in `kn-stress`.
