@@ -14,6 +14,7 @@ use crate::{Coupled, DT_COUPLED, Stage};
 mod lift;
 mod motor;
 mod pump;
+mod relief;
 
 /// A strut's bore, rod and stroke, m.
 const STRUT: (f64, f64, f64) = (0.12, 0.08, 0.3);

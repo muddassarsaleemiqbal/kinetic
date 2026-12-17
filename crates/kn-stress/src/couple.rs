@@ -2,9 +2,9 @@
 //! joint, the network solves, every port's drive line goes to its joint, the world steps, every port settles and
 //! the network commits (`docs/decisions.md`, entry 4).
 
-use kn_couple::{Groups, Joints, Line, Port};
-use kn_net::{Element, Handle, Network, Report, Scalar};
-use kn_physics::{Absorbed, JointId, World};
+use kn_couple::{Groups, Joints, Line, Port, Search};
+use kn_net::{Element, Handle, Network, PortDrive, Report, Scalar};
+use kn_physics::{Absorbed, JointId, JointMotion, World};
 use kn_units::Seconds;
 
 /// One port's link between an element and its joint.
@@ -14,16 +14,24 @@ trait Link<S: Scalar>: Send + Sync {
     /// Its element's index in its network.
     fn element(&self) -> usize;
     fn sense(&mut self, world: &dyn Joints, net: &mut Network<S>);
+    /// Senses as [`Link::sense`] does, but at `rate` (a step taken again, `Coupled::retry`).
+    fn sense_at(&mut self, world: &dyn Joints, net: &mut Network<S>, rate: f64);
     fn drive(&self, net: &Network<S>, lines: &mut Vec<Line>);
-    fn settle(&self, world: &dyn Joints, net: &mut Network<S>, dt: f64);
+    fn settle(&mut self, world: &dyn Joints, net: &mut Network<S>, dt: f64);
+    /// The rate it last sensed at, and the mean rate it last settled at.
+    fn rates(&self) -> (f64, Option<f64>);
+    /// Its line's fall with its rate, from the network's last solve.
+    fn fall(&self, net: &Network<S>) -> f64;
     /// Its joint renumbered, its world taken into another (`World::absorb`).
     fn renumber(&mut self, ids: &Absorbed);
 }
 
-/// A port on a typed element.
+/// A port on a typed element, the rate it last sensed at, and its joint's mean rate over the step as last settled.
 struct Linked<T> {
     port: Port,
     handle: Handle<T>,
+    rate: f64,
+    mean: Option<f64>,
 }
 
 impl<S: Scalar, T: Element<S>> Link<S> for Linked<T> {
@@ -36,15 +44,38 @@ impl<S: Scalar, T: Element<S>> Link<S> for Linked<T> {
     }
 
     fn sense(&mut self, world: &dyn Joints, net: &mut Network<S>) {
+        self.rate = match world.motion(self.port.joint) {
+            Some(JointMotion::Turning { rate, .. }) => rate.value(),
+            Some(JointMotion::Sliding { rate, .. }) => rate.value(),
+            None => 0.0,
+        };
         self.port.sense(world, net, self.handle);
+    }
+
+    fn sense_at(&mut self, world: &dyn Joints, net: &mut Network<S>, rate: f64) {
+        self.rate = rate;
+        self.port.sense_at(world, net, self.handle, rate);
     }
 
     fn drive(&self, net: &Network<S>, lines: &mut Vec<Line>) {
         self.port.drive(net, self.handle, lines);
     }
 
-    fn settle(&self, world: &dyn Joints, net: &mut Network<S>, dt: f64) {
+    fn settle(&mut self, world: &dyn Joints, net: &mut Network<S>, dt: f64) {
+        self.mean = self.port.mean_rate(world, dt);
         self.port.settle(world, net, self.handle, dt);
+    }
+
+    fn rates(&self) -> (f64, Option<f64>) {
+        (self.rate, self.mean)
+    }
+
+    fn fall(&self, net: &Network<S>) -> f64 {
+        match net.drive(self.handle) {
+            Some(PortDrive::Torque { damping, .. }) => damping.value(),
+            Some(PortDrive::Force { damping, .. }) => damping.value(),
+            None => 0.0,
+        }
     }
 
     fn renumber(&mut self, ids: &Absorbed) {
@@ -70,6 +101,20 @@ pub struct Coupled<S: Scalar> {
     pub last: Report,
     /// Its ports coupled through its nodes, as the world's compliant couplings (`kn-couple`, `group.rs`).
     groups: Groups,
+    /// What a step taken again goes back to, kept at the step's start while its groups are coupled ([`Coupled::keep`]).
+    kept: Option<Kept>,
+    /// The rates each try of the step is linearised at (`kn_couple::Search`), from its first solve's lines.
+    search: Option<Search>,
+    /// Its solve's report, kept when its commit was finished ahead of it ([`Coupled::finish`]).
+    solved: Option<Report>,
+}
+
+/// A network's step's start, as [`Coupled::keep`] keeps it: its groups' couplings and its counts (the network itself
+/// goes back by `Network::rewind`).
+struct Kept {
+    groups: Groups,
+    counts: [u32; 4],
+    last: Report,
 }
 
 impl<S: Scalar> Coupled<S> {
@@ -85,12 +130,15 @@ impl<S: Scalar> Coupled<S> {
             singular: 0,
             last: Report::default(),
             groups: Groups::new(),
+            kept: None,
+            search: None,
+            solved: None,
         }
     }
 
     /// Links an element's port to a joint.
     pub fn link<T: Element<S>>(&mut self, joint: JointId, handle: Handle<T>) {
-        self.links.push(Box::new(Linked { port: Port::new(joint), handle }));
+        self.links.push(Box::new(Linked { port: Port::new(joint), handle, rate: 0.0, mean: None }));
     }
 
     /// Every port's joint renumbered, its world taken into another (`World::absorb`).
@@ -166,6 +214,9 @@ impl<S: Scalar> Coupled<S> {
         if S::GROUPED {
             let ports: Vec<(usize, JointId)> = self.links.iter().map(|l| (l.element(), l.joint())).collect();
             self.groups.couple(world, self.net.port_groups(), &ports, lines);
+            if self.kept.is_some() && self.search.is_none() {
+                self.search = Some(Search::new(self.links.iter().map(|l| l.fall(&self.net)).collect()));
+            }
         }
     }
 
@@ -189,17 +240,77 @@ impl<S: Scalar> Coupled<S> {
         Ok(())
     }
 
+    /// Before it senses, once a step: keeps its state if its groups are coupled in the world (a commit can then depart
+    /// from the line the world's step took them on, and the step be taken again: `docs/decisions.md` §1XX); whether it
+    /// kept. A real-valued network's alone ([`Grouped`]).
+    pub fn keep(&mut self) -> bool
+    where
+        S: Grouped,
+    {
+        self.kept = None;
+        self.search = None;
+        if !S::GROUPED || !self.groups.coupled() {
+            return false;
+        }
+        let counts = [self.failures, self.unconverged, self.short_stepped, self.singular];
+        self.kept = Some(Kept { groups: self.groups.clone(), counts, last: self.last });
+        true
+    }
+
+    /// After [`Coupled::finish`]: whether the commit departed from its groups' line by more than [`DEPARTED`]
+    /// (`Network::departure`).
+    #[must_use]
+    pub fn departed(&self) -> bool {
+        self.kept.is_some() && self.net.departure() > DEPARTED
+    }
+
+    /// The step taken again: the network back to its solve's start (`Network::rewind`), its couplings and counts to
+    /// what [`Coupled::keep`] kept, every port sensed on `world` (the world as it was at
+    /// the step's start) and solved again over `dt`, s. If `at_end` (its commit departed) each port's rate is the
+    /// next its search gives from the try undone (`kn_couple::Search`: Newton's method, the rates that try ended at,
+    /// safeguarded where tries turn back); else the rate the try undone was linearised at. Nothing if it kept
+    /// nothing.
+    pub fn retry(&mut self, world: &dyn Joints, at_end: bool, dt: f64)
+    where
+        S: Grouped,
+    {
+        let Some(kept) = self.kept.as_ref() else { return };
+        self.net.rewind();
+        self.solved = None;
+        self.groups.clone_from(&kept.groups);
+        [self.failures, self.unconverged, self.short_stepped, self.singular] = kept.counts;
+        self.last = kept.last;
+        let tried: Vec<(f64, Option<f64>)> = self.links.iter().map(|l| l.rates()).collect();
+        let ended: Option<Vec<f64>> = tried.iter().map(|t| t.1).collect();
+        let at: Vec<f64> = tried.iter().map(|t| t.0).collect();
+        let rates = match (at_end, ended, self.search.as_mut()) {
+            (true, Some(ended), Some(search)) => search.next(&at, &ended),
+            _ => at,
+        };
+        for (l, rate) in self.links.iter_mut().zip(rates) {
+            l.sense_at(world, &mut self.net, rate);
+        }
+        let _ = self.solve(dt);
+    }
+
     /// After the world's step: every port settles.
     pub fn settle(&mut self, world: &dyn Joints, dt: f64) {
-        for l in &self.links {
+        for l in &mut self.links {
             l.settle(world, &mut self.net, dt);
         }
+    }
+
+    /// After it settles, for a network that kept ([`Coupled::keep`]): its commit's finish (`Network::finish`), which
+    /// [`Coupled::departed`] reads; [`Coupled::commit`] then advances it.
+    pub fn finish(&mut self) {
+        self.solved = Some(self.net.report());
+        self.net.finish();
     }
 
     /// The commit, its outcome counted as the solve's is: its Newton finish can fold, or fail to converge, where the
     /// solve did not.
     pub fn commit(&mut self) {
-        let before = self.net.report();
+        let before = self.solved.take().unwrap_or_else(|| self.net.report());
         self.net.commit();
         let after = self.net.report();
         if before.converged && !after.converged {
@@ -208,6 +319,10 @@ impl<S: Scalar> Coupled<S> {
         self.short_stepped += u32::from(after.substeps > before.substeps);
     }
 }
+
+/// The departure from its groups' line (`Network::departure`, a multiple of the move the step's linearisation made)
+/// past which a commit takes the step again.
+pub const DEPARTED: f64 = 0.5;
 
 #[cfg(test)]
 mod tests;
@@ -259,6 +374,22 @@ where
 
     fn couple(&mut self, world: &mut World, lines: &mut [Line]) {
         Self::couple(self, world, lines);
+    }
+
+    fn keep(&mut self, _world: &World) -> bool {
+        Self::keep(self)
+    }
+
+    fn finish(&mut self) {
+        Self::finish(self);
+    }
+
+    fn departed(&self) -> bool {
+        Self::departed(self)
+    }
+
+    fn retry(&mut self, world: &World, at_end: bool, dt: f64) {
+        Self::retry(self, world, at_end, dt);
     }
 
     fn settle(&mut self, world: &World, dt: f64) {
