@@ -10485,3 +10485,30 @@ helper the motor element reads.
 each at `t = τ` (2 %); the overload reads as a warning (past the class B rise it was designed to, short of class F's
 155 °C). The 30 K margin past the class temperature at which a winding fails is the design's figure, with no public
 source.
+
+## 194. The induction motor: three winding branches, Steinmetz per sequence, the rotor as an admittance (plan 1.16, part 2) (2026-12-17)
+
+**Chosen** (`kn_net_ac::InductionMotor`, `machines-electric.md` §3.1):
+- **Six terminals, three windings.** Each winding is a branch from its start to its end, so star, delta and the switch
+  between them are wiring (`star` joins the ends), not modes of the motor. The windings' admittance is the circulant
+  `A diag(Y₀, Y₊, Y₋) A⁻¹` with `s₋ = 2 − s₊`; a balanced supply gives the single-phase circuit exactly, an open phase
+  the equal fields of single-phasing.
+- **The zero sequence is the stator's own `R₁ + j X₁`** (Krause et al. §6.10: no air-gap field), not the design's
+  `Y₀ = 0`: a star with an isolated point carries no zero-sequence current either way, a delta carries its circulating
+  current through the leakage it really has, and a zero admittance would leave a floating star point to `GMIN` alone.
+- **The rotor branch is taken as its admittance `s / (R₂' + j s X₂')`**, which is exact and smooth through `s = 0`, so
+  the design's `s_eff` clamp is not needed; torque is `3p/ω_e (|E₊|² Re Y_r(s₊) − |E₋|² Re Y_r(s₋))`, never divided by
+  the slip. The slip's electrical frequency floors at 10⁻³ rad/s (§4.2's dead island).
+- **Damping from the network.** The motor is linear at a fixed slip and reports its rate as its stamp key, so the
+  network's port linearisation (nudge, solve, read) gives `−∂τ/∂ω` with the supply's impedance in it; the design's
+  analytic `∂Y₊/∂s₊` would hold the terminal voltage stiff.
+- **The stator's resistance follows its winding temperature** (`set_winding_temperature`, IEC 60028's 0.00393 /K);
+  the rotor's stays at its given value.
+- **Not built here:** deep-bar and double-cage rotors (AC-04's circuit has fixed `R₂'`, `X₂'`), and the third-order
+  rotor-flux transient above 5 kW (§3.1, EM-06, not in 1.16's list).
+- **`kn_net_ac::Source`**, an EMF phasor per phase behind a fixed `R + j ω L`, is the stiff bus the cases run on, a
+  VFD's output stage, and the synchronous machine's stamp (§192).
+
+**AC-04** (0.5 %): locked rotor 128.79 A and 89.51 N·m, breakdown 235.05 N·m at `s` = 0.1753 (and less either side),
+full load 22.05 A, 82.37 N·m, 12.58 kW at power factor 0.880, the bus's power equal to the motor's to 10⁻⁶.
+**EM-02's locked half**: one phase open, `|τ|` < 10⁻³ N·m and the live lines at `√3/2` of the DOL current (0.5 %).

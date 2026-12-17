@@ -12,7 +12,9 @@ mod fault;
 mod generator;
 mod line;
 mod load;
+mod motor;
 mod phase;
+mod source;
 mod transformer;
 
 pub use breaker::{Breaker, Trip};
@@ -20,8 +22,12 @@ pub use fault::{Fault, FaultKind};
 pub use generator::Generator;
 pub use line::Line;
 pub use load::Load;
+pub use motor::{InductionMotor, MotorCircuit};
 use phase::phase;
+pub use source::Source;
 pub use transformer::Transformer;
 
+#[cfg(test)]
+mod motor_tests;
 #[cfg(test)]
 mod tests;
