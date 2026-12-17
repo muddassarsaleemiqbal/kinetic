@@ -10161,3 +10161,37 @@ hashes parting.
 
 **What it found** (×1, saved after 30 frames, stepped 30 more): all six scenes go on bit for bit. Saves: T1 31 KB, T2
 661 KB, T3 57 KB, T4 54 KB, T5 888 KB (230 regions away and their missed weather), T6 435 KB.
+
+## 181. A step is split for the turn the impacts it can meet would give, not only the turn at its start (#43) (2026-12-17)
+
+**Decision.** Before each step, every contact point whose two sides close on each other fast enough to touch within
+the step is struck as a perfectly inelastic impact would strike it: the normal impulse that stops the closing, and
+friction up to the pair's coefficient and no more than stops the point's slip, each side taken as a free body. The
+turn that impulse adds to a side counts as that body's turn when the step's substeps are set and when it is decided
+whether contacts are found again within the step (`kn-physics`, `world/impact.rs`, `World::impact_turn`, read in
+`substeps_needed`). Only the added turn counts: a wheel spinning on its own axis is still left out of the split, and
+its rolling contact, closing by a hair, adds next to nothing.
+
+**Why.** The substeps were set from how fast each body turned at the step's start. A body that strikes something
+mid-step starts slow and leaves the impact fast, and the step's later substeps then read its contact rows at a start
+far from where they end. Fuzzer seed 100484's 2.5 g capsule, 7 mm across and 56 cm long, landing at 18.5 m/s at
+60 Hz × 4, left its first substep's impact turning at 150 rad/s across its axis and 350 rad/s about it; the step's
+three later substeps' friction rows threw it back up with 1.9 J where it had 0.45 J. Without friction it gained
+nothing; at 240 Hz, or 60 Hz × 8, 12 or 16, nothing. The impact's estimate for it is 475 rad/s, which splits its
+landing step 32 ways, and it then loses energy as a landing should.
+
+- Tried and dropped: sending such a step through the general substeps, which find contacts again in each (§122); the
+  capsule then gained 5.1 J, since the contacts found again do not undo the turn read at each substep's start.
+- Tried and dropped: counting the body's whole turn after the impact; it split a fast wheel's steps on its rolling
+  contact (test `a_fast_axle_on_a_crowned_road_does_not_split_its_steps`).
+- The points are read on the thread pool: one after another, scene H's 10,000 boxes took 12 % longer a step; in
+  chunks, no measurable cost (3.3 s for 300 steps either way).
+- Test `a_thin_capsule_landing_fast_gains_no_energy` (`kn-physics`, `tests/landing.rs`): the capsule's kinetic and
+  height energy never rises above its start, to 1e-9; before, it rose 1.9 J on 0.45 J.
+
+**What it changes.** Of the eleven scenes, only G's hash changes: no faults, settled under 3 J by step 1,200, its
+steps 2 min 15 s for 1,200 against 2 min 34 s before. Saves round-trip, 11 of 11. Of the fuzzer's 200 chain seeds, six
+fail now: 100096, 100308 and 100376 hold every invariant, and 100484's ninth link alone does. 100756, which held,
+now lands its chain's first impact differently (173 J lost at step 59 instead of 773 J) and later fails as its 1 g
+end capsule, jointed on a spring to a 79 g cylinder, spins up with its spin flipping each step, from 77 to
+3,000 rad/s in 14 steps, the impact estimate under 1 rad/s until it passed 500: a defect of its own, the next to cut.

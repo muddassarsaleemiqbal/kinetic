@@ -370,6 +370,9 @@ impl World {
     /// A shaft spinning on its own axis that nothing touches is left out (see [`turning`]): scene A's two pump
     /// rotors, 150 rad/s on their hinges, split every step of the whole machine three ways.
     ///
+    /// A body that strikes something within the step counts as turning as fast as the impact would turn it
+    /// ([`World::impact_turn`]): it starts the step slow and leaves the impact fast.
+    ///
     /// Also whether the step turns something further than [`MAX_TURN`], which finds its contacts again at each later
     /// substep ([`World::general_substeps`]).
     fn substeps_needed(&self) -> (usize, bool) {
@@ -381,6 +384,9 @@ impl World {
             .filter(|t| !t.asleep && !t.links.is_empty())
             .map(|t| t.links.iter().map(|l| l.qd.length()).chain([t.root_w.length()]).fold(0.0, kn_math::det::max))
             .reduce(|| 0.0, kn_math::det::max);
+        // A body that strikes something in the step may leave the impact turning as it did not at the step's start.
+        let impact = self.impact_turn();
+        let plain = kn_math::det::max(plain, impact);
         let step = self.settings.step.value();
         if self.substeps_for(plain) == base && plain * step <= MAX_TURN {
             return (base, false);
@@ -395,6 +401,7 @@ impl World {
             .filter(|t| !t.asleep && !t.links.is_empty())
             .map(|t| turning(t, &read))
             .reduce(|| 0.0, kn_math::det::max);
+        let fastest = kn_math::det::max(fastest, impact);
         let split = if self.substeps_for(plain) == base { base } else { self.substeps_for(fastest) };
         (split, fastest * step > MAX_TURN)
     }

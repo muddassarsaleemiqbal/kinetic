@@ -7,7 +7,7 @@
 //! `lone/multirate.rs`).
 
 use kn_math::{DQuat, DVec3};
-use kn_units::KilogramsPerCubicMeter;
+use kn_units::{KilogramsPerCubicMeter, Meters, Seconds};
 
 use super::ground;
 use crate::{BodyDesc, Material, Pose, Settings, Shape, World};
@@ -74,4 +74,34 @@ fn a_spinning_bar_lands_as_with_sixteen_substeps() {
             );
         }
     }
+}
+
+/// Issue #43 (fuzzer seed 100484): a 2.5 g capsule 7 mm across and 56 cm long, its axis 51° below the level, lands
+/// at 18.5 m/s at 60 Hz × 4. Its step's substeps were set from how fast it turned at the step's start, not at all:
+/// its first substep's impact left it turning at 150 rad/s across its axis and 350 rad/s about it, and the step's
+/// later substeps' friction rows, read at each substep's start, threw it back up with 1.9 J where it had 0.45 J.
+/// A landing with no restitution can only lose energy: the energy it has, kinetic and in height, never rises above
+/// where it started, to rounding (1e-9). At 240 Hz, or at 60 Hz × 16, it never rose before either.
+#[test]
+fn a_thin_capsule_landing_fast_gains_no_energy() {
+    let mut w = World::new(Settings { step: Seconds::new(1.0 / 60.0), substeps: 4, ..Settings::default() });
+    ground(&mut w);
+    let shape =
+        Shape::Capsule { half_length: Meters::new(0.276_266_960_283_022_7), radius: Meters::new(0.003_587_632_5) };
+    let material = Material { density: KilogramsPerCubicMeter::new(113.631_273_292_7), ..Material::STEEL };
+    let rotation = DQuat::from_xyzw(0.0, -0.211_539_604_621_709_8, -0.870_315_028_339_615_5, 0.444_750_207_557_798_7);
+    let mut rod =
+        BodyDesc::dynamic(shape, material, Pose::new(DVec3::new(0.0, 1.966_888_554_661_710_3, 0.0), rotation));
+    rod.velocity = DVec3::new(-2.424_014_608_379_16, -16.191_738_966_279_345, 6.440_021_266_929_454);
+    let rod = w.add_body(&rod).unwrap();
+    let mass = crate::MassProperties::of(&shape, &material).mass.value();
+    let energy = |w: &World| w.kinetic_energy().value() + mass * 9.806_65 * w.pose(rod).unwrap().position.y;
+    let start = energy(&w);
+    let mut most = f64::NEG_INFINITY;
+    for _ in 0..15 {
+        w.step();
+        most = most.max(energy(&w) - start);
+    }
+    assert_eq!(w.faults(), 0);
+    assert!(most <= 1e-9 * start, "gained {most:.3e} J of {start:.3e} J");
 }
