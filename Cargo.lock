@@ -3585,6 +3585,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-electric-machine"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-units",
+ "libm",
+ "serde",
+]
+
+[[package]]
 name = "kn-flowview"
 version = "0.1.0"
 dependencies = [

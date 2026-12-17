@@ -1,0 +1,17 @@
+[package]
+name = "kn-electric-machine"
+version = "0.1.0"
+description = "Electric machines and drives as pure physics: synchronous machines with their flux states, rotor angle, exciters and AVRs, droop and synchronising; PMSM with field-oriented control; IEC 60034 machine heat and insulation ageing."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+kn-math.workspace = true
+kn-units.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

@@ -10441,3 +10441,47 @@ OCV table directly instead of bisecting; cache the Arrhenius factor per cell unt
 reactions while `A e^(−E/RT) Δt` is below rounding (below about 60 °C); compute the pack's companion once a step;
 fold self-discharge into the ageing period; and lay the cells out as structure-of-arrays (`StorageBank`, the design's
 §6.1, not built). The prevalidation's 30 ns a cell looks reachable only with all of these.
+
+## 192. AC machines: `kn-electric-machine` holds what carries state between steps; the induction motor is a `kn-net-ac` element (plan 1.16, part 1) (2026-12-17)
+
+**Question.** `machines-electric.md` §7.2 puts the electromagnetic math in `kn-electric-machine` (group `machines`,
+rank 12) and "thin adapters" in `kn-net-ac` (group `networks`, rank 12), and `machines.md` §9.2 question 2 (taken as
+recommended) keeps linear machines as elements of `kn-net-*` and has nonlinear ones hand the grid a per-step Norton
+equivalent through `kn-couple-machines`. The two groups may not use each other (`layers.txt`), so neither crate's
+tests can see the other's types, and the Norton handoff is plan 1.19's.
+
+**Chosen.**
+- **The induction motor is a `kn-net-ac` element, its Steinmetz circuit with it.** At a fixed slip it is linear in its
+  terminal voltages, so it stamps exactly and the network's own port linearisation gives its shaft damping with the
+  grid's answer in it (a genset sagging under a DOL start). Its starters are network parts too: star–delta is three
+  contactors, a soft starter a series element, a VFD's output a source on a network of its own frequency. AC-04 to
+  AC-07 and EM-02 run on the real network solver, phase by phase.
+- **The synchronous machine, its exciter and AVR, the governor's droop, the synchroscope, the PMSM with its inverter and
+  the machine's heat are in `kn-electric-machine`**: each carries state across steps (flux, rotor angle, integrators,
+  temperatures) and is driven by controllers, which is Q2's "nonlinear device". The synchronous machine's face to the
+  grid is an EMF behind its sub-transient impedance (`machines-electric.md` §4.1's own stamp), so the grid needs only a
+  source element; the tests of AC-08, AC-09, EM-03 and EM-04 put the machine on a balanced bus solved by hand in the
+  test (one node: `V = Σ E″/Z″ / (Σ 1/Z″ + Y_load)`), which is the whole network those cases have.
+- **No math is written twice.** Nothing here duplicates the other crate; the one seam is the source element
+  (part 9). `kn-couple-machines` joins the two in 1.19.
+- `kn-electric-machine` depends on `kn-units`, `kn-math`, `libm` and `serde` alone, rank 12 in `machines`, as
+  `machines.md` §6.1 gives it.
+
+## 193. A machine's heat is its own lumped network, stepped by backward Euler; IEC 60034-1's limits and Montsinger's ageing (plan 1.16, part 1) (2026-12-17)
+
+**Question.** `machines-electric.md` §6 couples a machine's losses into `kn-net-heat` as a 2- or 3-node network.
+`kn-electric-machine` may not use `kn-net-heat` (another group), and a machine's heat is three bodies whose parameters
+are the machine's.
+
+**Chosen.** `thermal::MachineHeat`: one to three bodies (winding; frame and core; rotor or magnets), backward Euler on
+them together (the heat network's rule: stable at any step, exact in the steady state), cooled by
+`G_nat + G_fan (|ω|/ω_rated)^0.8` (the `Re^0.8` of turbulent forced convection; a TEFC motor on a VFD at 10 Hz keeps
+about a quarter of its fan's share), with IEC 60034-1 Table 7's rises and IEC 60085's class temperatures and
+Montsinger's 10 K halving for ageing. A liquid-cooled frame takes its coolant's temperature as its `ambient` from
+whoever runs the coolant circuit (1.19). The winding's resistance factor `1 + 0.00393 (T − 20 °C)` (IEC 60028) is a
+helper the motor element reads.
+
+**THM-04** (`validation.md` §2.5) passes on one body: 79.77 K at rated and 106.70 K at 125 % (1 %), and `1 − e⁻¹` of
+each at `t = τ` (2 %); the overload reads as a warning (past the class B rise it was designed to, short of class F's
+155 °C). The 30 K margin past the class temperature at which a winding fails is the design's figure, with no public
+source.
