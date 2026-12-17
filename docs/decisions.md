@@ -10553,3 +10553,22 @@ estimated `V_T0` = 1.0 V, is reported, not stamped. Kick start and soft stop are
 the top and the motor settles at full load. **AC-07** (1 %): AC-04's motor on a source at 25 Hz and 200 V (the
 network's frequency scales its reactances) at 708 rpm: 21.42 A, 77.71 N·m, 5.761 kW. The drive's `V/f` law that gives
 200 V at 25 Hz is `kn-electric-machine`'s (§197); joining the two is 1.19's.
+
+## 197. A drive's `V/f` law and DC link; the chopper is its mean over a step (plan 1.16, part 5) (2026-12-17)
+
+**Chosen** (`kn_electric_machine::drive`):
+- **`VfLaw`**: `V = V_boost + (V_rated − V_boost) min(f/f_base, 1)` (`machines-electric.md` §3.2). Slip compensation,
+  flux-vector control and the 150 %-for-60 s overload are not built; AC-07 needs none.
+- **`DcLink`**: the capacitor by backward Euler, the inverter's `P/V` from the step's start, fed by a six-pulse diode
+  rectifier (`3√2/π V_LL` behind a resistance, forward only), a battery (both ways) or nothing. Past its trip voltage
+  the inverter stops drawing or returning power. One link serves a VFD and a traction inverter (EM-05).
+- **The braking chopper is its mean over a step**: a hysteresis chopper switches at kilohertz, so over 4.2 ms it is its
+  resistor at a duty rising linearly across its band. Switched whole at step boundaries, it discharged 30 V in under a
+  step and backward Euler's numerical loss, `½ C Δv²` a step, hid 3.7 % of the braking power. The step's equation is
+  monotone in the link's voltage, so it is solved by 64 bisections, exact to the last bit, with any feed and chopper.
+- Supply-side power factor and harmonics (§3.2's 0.95 and `THD_I`) are for the supply element 1.19 builds.
+
+Checked by hand: a rectifier's settled voltage under load, `(E + √(E² − 4P/g))/2` (10⁻⁶ V); 5 kW of regen into a
+diode front end trips a 2 mF link at 700 V at `C (V_trip² − V₀²)/2P` within a step and the link then holds; a
+20 Ω chopper burns exactly the 5 kW returned (10⁻⁶); a battery link takes regen back and trips with a finite voltage
+once its contactor opens.
