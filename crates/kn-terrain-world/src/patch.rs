@@ -2,4 +2,4 @@
 
 mod fine;
 
-pub use fine::{FinePatch, PATCH_AREA};
+pub use fine::{FinePatch, PATCH_AREA, PUDDLE_MAX_NM};

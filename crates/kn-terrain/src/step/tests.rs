@@ -1,0 +1,134 @@
+use kn_terrain_soil::SoilKind;
+use kn_terrain_world::{CellPos, MacroMap, PatchKey, Strata};
+use kn_units::{Meters, MetersPerSecond, Seconds};
+
+use crate::{Commit, Edit, Terrain, Weather};
+
+/// Units in a metre: 1 m / 40 µm.
+const PER_METER: i64 = 25_000;
+const DT: Seconds = Seconds::new(1.0 / 240.0);
+
+fn ground(kind: SoilKind) -> MacroMap {
+    MacroMap::flat(0, Strata::new(&[(kind, 5 * PER_METER)]))
+}
+
+/// A trench 1.5 m deep, two bodies dropping soil beside it and one throwing some, every edit numbered.
+fn work(step: u64) -> Vec<Commit> {
+    let mut out = Vec::new();
+    if step == 0 {
+        for z in -12..12 {
+            for x in 0..6 {
+                let units = i32::try_from(-3 * PER_METER / 2).unwrap();
+                out.push(Commit {
+                    body: 1,
+                    sub: u32::try_from(x + 6 * (z + 12)).unwrap(),
+                    edit: Edit::Bank { cell: CellPos::new(x, z), units },
+                });
+            }
+        }
+    }
+    if step < 40 {
+        let s = u32::try_from(step).unwrap();
+        out.push(Commit {
+            body: 2,
+            sub: s,
+            edit: Edit::Deposit { cell: CellPos::new(-3, 0), kind: SoilKind::Sand, ticks: 190_000 },
+        });
+        out.push(Commit {
+            body: 3,
+            sub: s,
+            edit: Edit::Deposit { cell: CellPos::new(-3, 0), kind: SoilKind::Clay, ticks: 170_000 },
+        });
+    }
+    if step.is_multiple_of(10) && step < 100 {
+        out.push(Commit {
+            body: 4,
+            sub: 0,
+            edit: Edit::Launch {
+                kind: SoilKind::Loam,
+                ticks: 50_000,
+                position: [Meters::new(-1.0), Meters::new(1.0), Meters::new(0.5)],
+                velocity: [MetersPerSecond::new(-2.0), MetersPerSecond::new(1.0), MetersPerSecond::new(0.0)],
+            },
+        });
+    }
+    out
+}
+
+/// Runs steps `from..to`; returns the bank ticks caved.
+fn run(terrain: &mut Terrain, from: u64, to: u64, reversed: bool) -> u64 {
+    let weather = Weather { rain: MetersPerSecond::new(2e-6), ..Weather::default() };
+    let mut caved = 0;
+    for step in from..to {
+        let mut commits = work(step);
+        if reversed {
+            commits.reverse();
+        }
+        caved += terrain.step(commits, &weather, DT).caved;
+    }
+    caved
+}
+
+#[test]
+fn edits_apply_in_one_order_however_they_arrive() {
+    let mut a = Terrain::new(ground(SoilKind::Sand));
+    let mut b = Terrain::new(ground(SoilKind::Sand));
+    let caved = run(&mut a, 0, 300, false);
+    let _ = run(&mut b, 0, 300, true);
+    assert_eq!(a, b);
+    // Every tick dropped, thrown or caved off the trench's sand walls is on the ground, in the air or held.
+    let total = a.world().total();
+    assert!(caved > 0);
+    assert_eq!(total.ticks(SoilKind::Sand), 40 * 190_000 + caved);
+    assert_eq!(total.ticks(SoilKind::Clay), 40 * 170_000);
+    assert_eq!(total.ticks(SoilKind::Loam), 10 * 50_000);
+}
+
+#[test]
+fn one_and_ten_threads_step_the_same() {
+    let go = |threads| {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+        pool.install(|| {
+            let mut t = Terrain::new(ground(SoilKind::Sand));
+            let _ = run(&mut t, 0, 500, false);
+            t
+        })
+    };
+    assert_eq!(go(1), go(10));
+}
+
+#[test]
+fn a_restored_terrain_goes_on_as_the_saved_one() {
+    let mut a = Terrain::new(ground(SoilKind::Sand));
+    let _ = run(&mut a, 0, 250, false);
+    let mut b = Terrain::restore(ground(SoilKind::Sand), &a.save().unwrap()).unwrap();
+    assert_eq!(a, b);
+    let _ = run(&mut a, 250, 600, false);
+    let _ = run(&mut b, 250, 600, false);
+    assert_eq!(a, b);
+    assert_eq!(a.steps(), 600);
+}
+
+/// One weather tick over a dug cell of `kind`, under `weather`: the moisture byte and the standing water in nm.
+fn one_tick(kind: SoilKind, weather: Weather) -> (u8, u32) {
+    let mut t = Terrain::new(ground(kind));
+    let cell = CellPos::new(5, 5);
+    let units = i32::try_from(-PER_METER / 10).unwrap();
+    let _ = t.step(vec![Commit { body: 0, sub: 0, edit: Edit::Bank { cell, units } }], &weather, DT);
+    let p = t.world().patch(PatchKey::of(cell)).unwrap();
+    (p.moisture_frost(cell).unwrap().0, p.puddle_nm(cell).unwrap())
+}
+
+#[test]
+fn rain_the_soil_cannot_take_in_stands_as_water() {
+    // 36 mm/h (1e-5 m/s) for one second: 10,000 nm. Clay takes in 1e-7 m/s, 100 nm (terrain.md §3.6); sand takes
+    // in 1e-4 m/s, so all of it, and evaporation of 1e-6 m/s takes 1,000 nm more off the clay.
+    let rain = Weather { rain: MetersPerSecond::new(1e-5), ..Weather::default() };
+    assert_eq!(one_tick(SoilKind::Clay, rain), (0, 9_900));
+    assert_eq!(one_tick(SoilKind::Sand, rain), (0, 0));
+    let drying = Weather { evaporation: MetersPerSecond::new(1e-6), ..rain };
+    assert_eq!(one_tick(SoilKind::Clay, drying), (0, 8_900));
+    // Under the water table the ground saturates and takes in nothing.
+    let wet = Weather { water_table: Some(Meters::new(0.5)), ..rain };
+    assert_eq!(one_tick(SoilKind::Sand, wet), (255, 10_000));
+}

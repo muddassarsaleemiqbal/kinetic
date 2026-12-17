@@ -34,6 +34,20 @@ impl CellPos {
         Self { x, z }
     }
 
+    /// The cell under the point `x` east, `z` south; past ±2⁶³ cells, which do not exist, the edge.
+    #[must_use]
+    pub fn under(x: Meters, z: Meters) -> Self {
+        let c = |m: f64| {
+            let f = libm::floor(m / CELL.value());
+            if f >= 0.0 {
+                crate::relax::floor_u64(f).and_then(|n| i64::try_from(n).ok()).unwrap_or(i64::MAX)
+            } else {
+                crate::relax::floor_u64(-f).and_then(|n| i64::try_from(n).ok()).map_or(i64::MIN, |n| -n)
+            }
+        };
+        Self::new(c(x.value()), c(z.value()))
+    }
+
     /// The cell one step in `dir`.
     #[must_use]
     pub const fn step(self, dir: Dir) -> Self {

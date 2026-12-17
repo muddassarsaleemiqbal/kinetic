@@ -127,6 +127,8 @@ Phase 1 total: **about 105–215 agent-days** (3.5 to 7 months at the current pa
 - **Implements:** `terrain.md` §2, §4.3, §6.5. **Done when:** relaxation conserves the ledger exactly; a region saves
   and reloads bit-identically; 1 and 10 threads agree.
 - **Size:** M, **2–4 agent-days**. **Owner can try:** nothing on screen yet.
+- **Status:** done (`decisions.md` §130): the ledger stays exact, saves restore exactly, and 1 and 10 threads agree;
+  the moisture tick does only its cited parts, and the rest waits with the soil numbers in issue #109.
 
 ### 1.09 [1c.3] Contact patches and tools
 

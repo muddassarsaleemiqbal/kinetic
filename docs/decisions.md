@@ -8133,3 +8133,44 @@ Ladanyi 2004, Ladanyi 1988), frozen soils' thermal conductivity, the compaction 
 cohesion, Proctor optimum moisture and density per soil, moisture rows for sand, gravel, peat, silt, snow and crushed
 rock, cohesion and friction against moisture, the peat mat's drop in moduli once torn, and Culmann's `H*(L)` for a
 finite crest. The general-to-local shear blend by compaction is left to the caller.
+
+## 130. The terrain world and its step, `kn-terrain-world` and `kn-terrain`: what was built and where it leaves the design (plan 1.08) (2026-12-17)
+
+**Decision.** `kn-terrain-world` (terrain 12) holds `terrain.md` §2's store: the macro ground everywhere, 4 m fine
+patches made only where the ground changes, loose soil in 625 µg ticks in 2 m blocks with a four-kind palette that
+widens to eight, a sorted Morton directory, Jacobi relaxation at the angle of repose, Culmann caving, soil parcels in
+flight, zstd region deltas and baking of dug ground into the macro layer. `kn-terrain` (terrain 13) is the facade: one
+`Terrain` that runs §6.5's step (edits sorted by patch, body and sub-step and applied; caving and two relaxation passes
+every fourth step; parcels every step; the weather tick and baking once a second) and saves with its step count.
+Twenty tests: the ledger exact through dumps, caving, flight and the whole step; 1 and 10 threads equal; a save
+restored goes on step for step as the original; a sand trench caves and a clay one stands, at Culmann's height.
+
+**Where it leaves the design, and why.**
+- **Every changed patch is saved**, not only those past §2.5's 3 mm: a patch under the threshold would reload as
+  untouched and the restore would not be exact, which 1.08's "bit-identical" test needs. Untouched ground still
+  saves as nothing (0 bytes), and a 100 m trench as 172 bytes.
+- **zstd at its fastest level** (`ruzstd` 0.9, MIT, already in the tree through Bevy's image crate) instead of level
+  3: it is the only level `ruzstd` implements, and it is about zstd's level 1. Sizes are a little larger; a pure-Rust
+  permissive encoder of level 3 is a speed-phase question, not a correctness one.
+- **A relaxing cell starts to flow 2° past its angle of repose** and stops at it: the gap between the angle a heap
+  starts to slide at and the angle it rests at (Jaeger, Liu & Nagel, *Phys. Rev. Lett.* 62:40, 1989), so a settled
+  heap does not creep forever. Moving cells stop once within 1 mm.
+- **A face's stable height `H*(run)` is Culmann's planar law solved for its own slope** (`β = atan(H / run)`), found
+  by doubling then bisection; the soil crate's `1 − cos(β − φ)` became `2 sin²((β − φ) / 2)`, the same quantity
+  without cancellation, so a cohesionless face holds exactly `run · tan φ`.
+- **Strata are a `u16` into one map-wide palette**, not a `u8` into a per-tile one: 1 KiB more a patch, no palette
+  seams between tiles.
+- **Standing water is kept in nanometres (`u32`, capped at the design's 255 mm)**, not whole millimetres: a 1 Hz tick
+  adds 28 nm of drizzle (0.1 mm/h) or 100 nm of soak into clay, which whole millimetres would round away for ever.
+- **Baked means are truncated toward zero**, as each cell's rounding is, so a mean of minus 62.6 mm reads −62.
+- **Parcels fly without air drag**: over a pour of a few metres a clod's drag moves its landing by less than a cell.
+- **The weather tick does only what has cited numbers**: ground under the water table saturates; rain beyond the
+  soil's saturated conductivity stands as water (§3.6's `K_sat`: sand and gravel `10⁻⁴`, loam `10⁻⁵`, clay `10⁻⁷`
+  m/s, inside Freeze & Cherry 1979's Table 2.2 ranges; gravel at the design's sand value); standing water soaks away at
+  that rate and evaporates. The soaked water's effect on saturation needs porosity and wetting depth per soil, the
+  frost front needs frozen soils' conductivity, and the other kinds need a cited `K_sat`: all three are added to #109
+  and left out until cited.
+
+**For the speed phase.** No `height_cache` yet (each query sums the kinds); halo lookups binary-search the directory;
+phase 3 applies edits on one thread; the 1 Hz tick bakes every made patch rather than only changed ones. None of these
+changes a result.

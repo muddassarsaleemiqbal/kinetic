@@ -1,0 +1,172 @@
+//! The five phases of a terrain step (`terrain.md` §6.5).
+
+use kn_terrain_soil::SoilKind;
+use kn_terrain_world::{CellPos, MacroMap, PatchKey, SaveError, World, advance_parcels, cave_pass, relax_pass};
+use kn_units::{Meters, MetersPerSecond, Seconds};
+
+use crate::weather::{Weather, weather_tick};
+
+/// Physics steps between two relaxation and caving ticks: 240 Hz to 60 Hz (`terrain.md` §4.3).
+pub const RELAX_EVERY: u64 = 4;
+
+/// Relaxation passes in each such tick (`terrain.md` §4.3).
+pub const RELAX_PASSES: usize = 2;
+
+/// Physics steps between two weather ticks: 240 Hz to 1 Hz (`terrain.md` §3.6).
+pub const WEATHER_EVERY: u64 = 240;
+
+/// One change a body makes to the ground.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Edit {
+    /// Sets the bank at `cell` to `units` (40 µm units): a tool's cut or a fill.
+    Bank {
+        /// The cell.
+        cell: CellPos,
+        /// The bank's new height.
+        units: i32,
+    },
+    /// Drops loose soil on `cell`.
+    Deposit {
+        /// The cell.
+        cell: CellPos,
+        /// Its soil.
+        kind: SoilKind,
+        /// Its ticks.
+        ticks: u32,
+    },
+    /// Throws loose soil into the air.
+    Launch {
+        /// Its soil.
+        kind: SoilKind,
+        /// Its ticks.
+        ticks: u32,
+        /// Where it starts: east, up, south.
+        position: [Meters; 3],
+        /// How fast it goes: east, up, south.
+        velocity: [MetersPerSecond; 3],
+    },
+}
+
+impl Edit {
+    /// The cell the edit is about: a launch's is the cell under its start.
+    fn cell(&self) -> CellPos {
+        match self {
+            Self::Bank { cell, .. } | Self::Deposit { cell, .. } => *cell,
+            Self::Launch { position: [x, _, z], .. } => CellPos::under(*x, *z),
+        }
+    }
+}
+
+/// One body's edit, with the numbers that put it in order (`terrain.md` §6.5 phase 3: by patch, then body, then the
+/// body's own sub-step or tooth).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Commit {
+    /// The body that made it.
+    pub body: u32,
+    /// Its order within the body.
+    pub sub: u32,
+    /// What it does.
+    pub edit: Edit,
+}
+
+/// What one step did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StepReport {
+    /// Ticks of bank that caved off faces.
+    pub caved: u64,
+    /// Loose blocks still settling after the step.
+    pub settling: usize,
+    /// Parcels that landed.
+    pub landed: usize,
+    /// Whether the weather ticked.
+    pub weathered: bool,
+}
+
+/// The terrain: its world and the count of steps run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Terrain {
+    world: World,
+    step: u64,
+}
+
+impl Terrain {
+    /// Fresh terrain over `ground`.
+    #[must_use]
+    pub fn new(ground: MacroMap) -> Self {
+        Self { world: World::new(ground), step: 0 }
+    }
+
+    /// The world.
+    #[must_use]
+    pub const fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// Steps run so far.
+    #[must_use]
+    pub const fn steps(&self) -> u64 {
+        self.step
+    }
+
+    /// Runs one 240 Hz step of length `dt`. Phases 1 and 2 (reading patches and solving the bodies) belong to the
+    /// coupling (plan 1.10), which hands their result here as `commits`:
+    /// 3. the commits are put in order, by patch, body and sub-step, and applied;
+    /// 4. every fourth step, faces cave and loose soil relaxes (two passes);
+    /// 5. parcels fly and land, and once a second the weather ticks over every patch in patch order and the dug
+    ///    ground is baked into the macro layer.
+    ///
+    /// The result is the same however `commits` arrives and on any number of threads.
+    pub fn step(&mut self, mut commits: Vec<Commit>, weather: &Weather, dt: Seconds) -> StepReport {
+        commits.sort_by(|a, b| {
+            (PatchKey::of(a.edit.cell()), a.body, a.sub).cmp(&(PatchKey::of(b.edit.cell()), b.body, b.sub))
+        });
+        for c in commits {
+            self.apply(c.edit);
+        }
+        let mut report = StepReport::default();
+        if self.step.is_multiple_of(RELAX_EVERY) {
+            report.caved = cave_pass(&mut self.world);
+            for _ in 0..RELAX_PASSES {
+                report.settling = relax_pass(&mut self.world);
+            }
+        }
+        report.landed = advance_parcels(&mut self.world, dt);
+        if self.step.is_multiple_of(WEATHER_EVERY) {
+            // The weather tick stands for every step since the last one.
+            weather_tick(&mut self.world, weather, Seconds::new(dt.value() * 240.0));
+            for key in self.world.patch_keys() {
+                self.world.bake(key);
+            }
+            report.weathered = true;
+        }
+        self.step = self.step.wrapping_add(1);
+        report
+    }
+
+    fn apply(&mut self, edit: Edit) {
+        match edit {
+            Edit::Bank { cell, units } => self.world.set_bank(cell, units),
+            Edit::Deposit { cell, kind, ticks } => self.world.deposit_wide(cell, kind, u64::from(ticks)),
+            Edit::Launch { kind, ticks, position, velocity } => {
+                let _ = self.world.launch(kind, ticks, position, velocity);
+            }
+        }
+    }
+
+    /// The whole terrain, with its step count.
+    ///
+    /// # Errors
+    /// Where the binary form fails.
+    pub fn save(&self) -> Result<Vec<u8>, SaveError> {
+        kn_save::to_bytes(&(self.step, self.world.save()?)).map_err(SaveError::Form)
+    }
+
+    /// The terrain saved in `bytes`, over `ground`.
+    ///
+    /// # Errors
+    /// Where the bytes are not a terrain save.
+    pub fn restore(ground: MacroMap, bytes: &[u8]) -> Result<Self, SaveError> {
+        let (step, world): (u64, Vec<u8>) = kn_save::from_bytes(bytes).map_err(SaveError::Form)?;
+        Ok(Self { world: World::restore(ground, &world)?, step })
+    }
+}

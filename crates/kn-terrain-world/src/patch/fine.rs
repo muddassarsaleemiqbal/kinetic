@@ -3,6 +3,9 @@
 use crate::coord::{CellPos, PATCH_CELLS, PatchKey};
 use crate::macro_tile::MacroMap;
 
+/// The deepest standing water a cell holds: 255 mm (`terrain.md` §2.4's range), in nanometres.
+pub const PUDDLE_MAX_NM: u32 = 255_000_000;
+
 /// Cells in a patch: 32 × 32.
 pub const PATCH_AREA: usize = 1024;
 
@@ -21,8 +24,9 @@ pub struct FinePatch {
     pub(crate) snow_mm: Vec<u16>,
     /// Snow density, `0..=255` for 50..=900 kg/m³.
     pub(crate) snow_density: Vec<u8>,
-    /// Standing water, in millimetres.
-    pub(crate) puddle_mm: Vec<u8>,
+    /// Standing water, in nanometres, up to [`PUDDLE_MAX_NM`] (the design's `u8` millimetres cannot hold the
+    /// 28 nm that a second of drizzle at 0.1 mm/h adds, so light rain would never pool; `decisions.md` §130).
+    pub(crate) puddle_nm: Vec<u32>,
     /// The strata profile of each cell, in the macro map's palette (a `u16` rather than the design's `u8` into a
     /// per-tile palette: one palette for the map, 1 KiB more a patch).
     pub(crate) strata: Vec<u16>,
@@ -50,7 +54,7 @@ impl FinePatch {
             moisture_frost: vec![0; PATCH_AREA],
             snow_mm: vec![0; PATCH_AREA],
             snow_density: vec![0; PATCH_AREA],
-            puddle_mm: vec![0; PATCH_AREA],
+            puddle_nm: vec![0; PATCH_AREA],
             strata,
         }
     }
@@ -80,13 +84,43 @@ impl FinePatch {
         self.bank == self.original
             && self.strata == strata
             && [&self.compaction, &self.moisture_frost, &self.snow_mm].iter().all(|v| v.iter().all(|&x| x == 0))
-            && [&self.snow_density, &self.puddle_mm].iter().all(|v| v.iter().all(|&x| x == 0))
+            && self.snow_density.iter().all(|&x| x == 0)
+            && self.puddle_nm.iter().all(|&x| x == 0)
     }
 
     /// The strata profile at `cell`, in the macro map's palette.
     #[must_use]
     pub fn strata(&self, cell: CellPos) -> Option<u16> {
         self.strata.get(cell.in_patch()).copied()
+    }
+
+    /// The moisture byte (`0..=255` for saturation `0..=1`) and the frozen depth in centimetres at `cell`.
+    #[must_use]
+    pub fn moisture_frost(&self, cell: CellPos) -> Option<(u8, u8)> {
+        self.moisture_frost.get(cell.in_patch()).map(|&v| {
+            let [hi, lo] = v.to_be_bytes();
+            (hi, lo)
+        })
+    }
+
+    /// Sets the moisture byte and the frozen depth at `cell`.
+    pub fn set_moisture_frost(&mut self, cell: CellPos, moisture: u8, frost_cm: u8) {
+        if let Some(v) = self.moisture_frost.get_mut(cell.in_patch()) {
+            *v = u16::from_be_bytes([moisture, frost_cm]);
+        }
+    }
+
+    /// The standing water at `cell`, in nanometres.
+    #[must_use]
+    pub fn puddle_nm(&self, cell: CellPos) -> Option<u32> {
+        self.puddle_nm.get(cell.in_patch()).copied()
+    }
+
+    /// Sets the standing water at `cell`, in nanometres, up to [`PUDDLE_MAX_NM`].
+    pub fn set_puddle_nm(&mut self, cell: CellPos, nm: u32) {
+        if let Some(v) = self.puddle_nm.get_mut(cell.in_patch()) {
+            *v = nm.min(PUDDLE_MAX_NM);
+        }
     }
 
     /// Every cell's bank, row by row.

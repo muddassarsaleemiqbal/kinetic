@@ -4,8 +4,8 @@ use kn_terrain_soil::SoilKind;
 use kn_units::{Meters, MetersPerSecond, Seconds};
 
 use crate::cave::GRAVITY;
-use crate::coord::{CELL, CellPos, UNIT};
-use crate::relax::{floor_u64, loose_units};
+use crate::coord::{CellPos, UNIT};
+use crate::relax::loose_units;
 use crate::world::World;
 
 /// A parcel's number: parcels advance and land in this order.
@@ -65,7 +65,7 @@ pub fn advance_parcels(world: &mut World, dt: Seconds) -> usize {
         let (x, y, z) = (x + vx * h, y + vy * h, z + vz * h);
         p.velocity = [vx, vy, vz].map(MetersPerSecond::new);
         p.position = [x, y, z].map(Meters::new);
-        let cell = cell_at(x, z);
+        let cell = CellPos::under(Meters::new(x), Meters::new(z));
         let surface = world.surface(cell);
         if y <= surface {
             landed.push((cell, p.kind, p.ticks));
@@ -79,20 +79,6 @@ pub fn advance_parcels(world: &mut World, dt: Seconds) -> usize {
         world.deposit_wide(cell, kind, u64::from(ticks));
     }
     count
-}
-
-/// The cell under `x`, `z` metres.
-fn cell_at(x: f64, z: f64) -> CellPos {
-    let c = |m: f64| {
-        let f = libm::floor(m / CELL.value());
-        // Cells past ±2⁶³ do not exist; a parcel that far away lands at the edge.
-        if f >= 0.0 {
-            floor_u64(f).and_then(|n| i64::try_from(n).ok()).unwrap_or(i64::MAX)
-        } else {
-            floor_u64(-f).and_then(|n| i64::try_from(n).ok()).map_or(i64::MIN, |n| -n)
-        }
-    };
-    CellPos::new(c(x), c(z))
 }
 
 impl World {

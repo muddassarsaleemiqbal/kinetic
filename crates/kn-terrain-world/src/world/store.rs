@@ -101,6 +101,24 @@ impl World {
         self.ground.strata(index.unwrap_or_else(|| self.ground.strata_index(cell)))
     }
 
+    /// Every made patch, in key order.
+    #[must_use]
+    pub fn patch_keys(&self) -> Vec<PatchKey> {
+        self.patches.keys().collect()
+    }
+
+    /// The patch `key`, where it is made.
+    #[must_use]
+    pub fn patch(&self, key: PatchKey) -> Option<&FinePatch> {
+        self.patches.get(key)
+    }
+
+    /// The patch `key`, to change its cell state (moisture, frost), where it is made. A bank change goes through
+    /// [`Self::set_bank`], which wakes what it touches.
+    pub fn patch_mut(&mut self, key: PatchKey) -> Option<&mut FinePatch> {
+        self.patches.get_mut(key)
+    }
+
     /// The patches waiting for a caving check.
     #[must_use]
     pub fn unstable_count(&self) -> usize {
@@ -180,7 +198,7 @@ impl World {
 
     /// Drops `ticks` of loose `kind` on `cell`, as much as the cell holds; the rest is kept in the overflow ledger,
     /// so no tick is lost.
-    pub(crate) fn deposit_wide(&mut self, cell: CellPos, kind: SoilKind, ticks: u64) {
+    pub fn deposit_wide(&mut self, cell: CellPos, kind: SoilKind, ticks: u64) {
         if ticks == 0 {
             return;
         }

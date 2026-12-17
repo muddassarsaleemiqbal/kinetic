@@ -43,7 +43,7 @@ struct PatchDelta {
     moisture_frost: Vec<(u16, u16)>,
     snow_mm: Vec<(u16, u16)>,
     snow_density: Vec<(u16, u8)>,
-    puddle_mm: Vec<(u16, u8)>,
+    puddle_nm: Vec<(u16, u32)>,
     strata: Vec<(u16, u16)>,
 }
 
@@ -96,7 +96,7 @@ impl World {
                     moisture_frost: encode(&patch.moisture_frost),
                     snow_mm: encode(&patch.snow_mm),
                     snow_density: encode(&patch.snow_density),
-                    puddle_mm: encode(&patch.puddle_mm),
+                    puddle_nm: encode(&patch.puddle_nm),
                     strata: encode(&patch.strata),
                 });
             }
@@ -137,7 +137,7 @@ impl World {
             p.moisture_frost = decode(&d.moisture_frost, PATCH_AREA).ok_or(SaveError::Patch)?;
             p.snow_mm = decode(&d.snow_mm, PATCH_AREA).ok_or(SaveError::Patch)?;
             p.snow_density = decode(&d.snow_density, PATCH_AREA).ok_or(SaveError::Patch)?;
-            p.puddle_mm = decode(&d.puddle_mm, PATCH_AREA).ok_or(SaveError::Patch)?;
+            p.puddle_nm = decode(&d.puddle_nm, PATCH_AREA).ok_or(SaveError::Patch)?;
             p.strata = decode(&d.strata, PATCH_AREA).ok_or(SaveError::Patch)?;
             patches.push((key, p));
         }

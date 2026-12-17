@@ -1,0 +1,22 @@
+[package]
+name = "kn-terrain"
+version = "0.1.0"
+description = "The terrain facade: the five-phase deterministic terrain step and the 1 Hz weather tick."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+libm.workspace = true
+kn-save.workspace = true
+kn-terrain-soil.workspace = true
+kn-terrain-world.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+rayon.workspace = true

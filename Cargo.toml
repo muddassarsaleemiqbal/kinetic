@@ -40,6 +40,7 @@ kn-couple = { path = "crates/kn-couple" }
 kn-couple-lod = { path = "crates/kn-couple-lod" }
 kn-terrain-soil = { path = "crates/kn-terrain-soil" }
 kn-terrain-world = { path = "crates/kn-terrain-world" }
+kn-terrain = { path = "crates/kn-terrain" }
 kn-stress = { path = "crates/kn-stress" }
 kn-shell = { path = "crates/kn-shell" }
 kn-agent-host = { path = "crates/kn-agent-host" }
