@@ -105,8 +105,8 @@ Slip velocity:              w = V · √(ξ_x² + ξ_y²)
 Falling friction (2005):    μ(w) = μ_0 · [(1 − A_μ) · exp(−B_μ · w) + A_μ]
                             (dry: A_μ = 0.40, B_μ = 0.60 s/m; wet: A_μ = 0.40, B_μ = 0.20 s/m)
 
-Modified lateral creepage (spin coupling, Polach 1999 eqs. 16–20):
-    ξ_y,C = ξ_y + φ · a · (C₂₃ / C₂₂)     (capped so spin acts physically at flange angles)
+Modified lateral creepage (spin through Kalker's own linear coupling; decisions §238):
+    ξ_y,C = ξ_y + φ · √(a b) · (C₂₃ / C₂₂)
     ξ_C   = √(ξ_x² + ξ_y,C²)
 
 Tangential stress gradient (Kalker coefficients C₁₁, C₂₂):
@@ -117,9 +117,9 @@ Tangential stress gradient (Kalker coefficients C₁₁, C₂₂):
 Polach (2005) combined adhesion/slip force magnitude (eq. 9):
     F     = −(2 μ N / π) · [ (k_A · ε) / (1 + (k_A · ε)²) + atan(k_S · ε) ]
 
-Resolved components + pure spin contribution F_y,S (Polach 1999 eqs. 21–24):
-    F_x   = F · (ξ_x / ξ_C)
-    F_y   = F · (ξ_y,C / ξ_C) + F_y,S(φ, ε_S)
+Resolved components (along ε, so each keeps its own Kalker slope; decisions §238):
+    F_x   = F · (ε_x / ε)
+    F_y   = F · (ε_y / ε)
 ```
 
 *(Note: At small creepage `ε → 0` with `k_A = k_S = 1`, `F → −(4 μ N / π) ε = −G a b C · ξ` — recovering Kalker's exact
@@ -143,7 +143,7 @@ Per-segment rail-head surface condition (updated by weather & seasonal leaf-fall
 2005; Arias-Cuevas et al., *Proc. IMechE Part F* 224(3), 2010, DOI `10.1243/09544097JRRT308`; Lewis, Lewis & Olofsson,
 *Wear* 271(1–2), 2011, DOI `10.1016/j.wear.2010.10.035`):
 
-| Rail-head condition | Peak `μ_0` | Polach `A_μ` | Polach `B_μ` (s/m) | `k_A / k_S` | Operational effect |
+| Rail-head condition | Peak adhesion (not Polach's `μ_0`; decisions §238) | Polach `A_μ` | Polach `B_μ` (s/m) | `k_A / k_S` | Operational effect |
 | --- | --- | --- | --- | --- | --- |
 | **Dry clean rail** | `0.35–0.42` | `0.40` | `0.60` | `1.0 / 0.4` | Full locomotive tractive effort (`~33–38%` adhesive weight) |
 | **Wet rail (rain / dew)** | `0.18–0.24` | `0.40` | `0.20` | `0.3 / 0.1` | Wheel-slip protection / throttle feathering needed on grades |

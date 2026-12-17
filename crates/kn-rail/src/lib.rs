@@ -6,10 +6,12 @@
 //!   pair of profiles: where each wheel touches, at what angle, on what rolling radius, and whether a second point
 //!   touches at the flange; and the equivalent conicity from it.
 //! - [`hertz`]: the elastic ellipse and its approach under a normal load.
+//! - [`creep`]: the tangential creep force, Polach on Kalker, and the rail head's friction: dry, wet, leaves, sanded.
 //!
 //! Every model cites its published source; nothing is taken from any game. The `rail.md` §8 cases are tests beside
 //! the models they check.
 
+pub mod creep;
 pub mod hertz;
 pub mod section;
 pub mod table;

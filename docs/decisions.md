@@ -11635,3 +11635,30 @@ reference (it was 8.6 % off). Scene hashes are unchanged and 11 of 11 saves roun
 **Left open.** The fuzz sweep holds 193 of 200. The change exposes a separate family in seeds 100084 and 100416 (and
 behind 100380, 100468, 100484): the fuzzer's thin loop rods, a 5 mm capsule between two balls closing a loop, whose
 spin about their own axis runs away, the mode of issue #86. That is next on #43, then seeds 100104 and 100696.
+
+## 238. Creep by Polach on Kalker; rail-head friction from Polach's published sets (plan 1.13, part 4) (2026-12-17)
+
+`kn_rail::creep` gives a contact's tangential force from its creepages, Polach's model (*Wear* 258, 2005, eqs. 1–12,
+read in the paper itself) on Kalker's linear theory.
+
+- **Kalker's coefficients** are Ayasse and Chollet's polynomial fits of Kalker's tables (Iwnicki 2006, ch. 4), valid for
+  semi-axis ratios 1/25 to 25. Their variable is quoted as `b/a`; it is read as the rolling semi-axis over the cross
+  one because there the fit meets Kalker's exact strip limits, `C₁₁ → π²/(4(1 − ν))` (3.2893 against 3.2899 at
+  `ν = 0.25`) and `C₂₂ → π²/4`. A full table of Kalker's coefficients could not be read from a public copy.
+- **Two departures from `rail.md` §2.3, both to keep Kalker's linear limit exact:** spin enters as Kalker's own coupling,
+  `ξ_y + √(ab)(C₂₃/C₂₂)φ` (the design's `φ a C₂₃/C₂₂` is not Kalker's at small creep), with no separate pure-spin term,
+  since the design adds a spin row only at the flange; and the components follow `ε_x/ε`, `ε_y/ε`, not `ξ_x/ξ_C`,
+  which would give the lateral force the longitudinal slope whenever `C₁₁ ≠ C₂₂`. The design is updated.
+- **RL-02 measured.** With `k_A = k_S = 1` the force is Kalker's to 0.5 % longitudinally and laterally with spin. On
+  dry rail the adhesion of a 100 kN wheel on the RL-01 contact peaks at 4.1 % creep at 30 km/h (0.442), 3.5 % at 40
+  (0.428) and 2.5 % at 80 (0.391): within 2–5 %.
+- **The design's "peak μ₀" is the peak adhesion, not Polach's μ₀.** Polach's typical sets (2005, Table 2) are dry
+  `μ₀` 0.55, `A` 0.40, `B` 0.60 s/m, `k_A/k_S` 1.0/0.4, and wet 0.30, 0.40, 0.20, 0.3/0.1; the design's `A`, `B`,
+  `k_A`, `k_S` are exactly these, its `μ₀` column what they deliver. Dry and wet use Polach's sets unchanged. Leaves and
+  sanded have no published Polach set: their shape is the design's, and their `μ₀` (0.0544, 0.2970) is identified
+  once so the peak at 40 km/h is the published adhesion, 0.05 and 0.25; a test recomputes it.
+- **RL-05 without a body, measured:** braked at the adhesion peak from 80 km/h to rest, the mean adhesion is dry 0.415,
+  wet 0.232, leaves 0.049 and sanded 0.245, each inside `rail.md` §3.1's published range. RL-05's single dry figure,
+  0.35, is the bottom of that range and 16 % under what Polach's own dry set delivers; it is not met by changing
+  Polach's published parameters. The deceleration of a braked vehicle against `μ g` is checked in 1.14, where there is
+  a body and a brake, with the model's own peak as `μ`.
