@@ -16,6 +16,9 @@
 //!   `h = 3.26 B^-0.2 p^0.8 T^-0.55 w^0.8` (W/(m²·K), `B` m, `p` kPa), `w = 2.28 S̄_p + C_2 V_d T_r (p − p_mot) / (p_r
 //!   V_r)` with `C_2` = 0 before ignition and 3.24 × 10⁻³ m/(s·K) after, taken semi-implicitly over each step.
 //! - **Blow-by**: orifice flow past the rings to the crankcase through `A_bb`, at the cylinder's state.
+//! - **The end gas** (spark knock): the charge's temperature until the burn starts; then its own zone, compressed
+//!   isentropically at its own `γ(T)` by the cylinder's pressure and cooled to the walls at the charge's Woschni rate
+//!   per unit mass, `h A Δt / m` (its share of the wall in proportion to its share of the mass).
 
 use kn_math::det;
 
@@ -29,8 +32,6 @@ const SLOWEST: f64 = 5.0;
 const C1: f64 = 2.28;
 /// Woschni's combustion term, m/(s·K).
 const C2: f64 = 3.24e-3;
-/// The end gas's `γ` for its isentropic compression.
-const GAMMA_END_GAS: f64 = 1.35;
 
 /// Reads `v[i]`, or 0 past the end.
 fn at(v: &[f64], i: usize) -> f64 {
@@ -122,6 +123,9 @@ pub struct Closed {
     pub delay: f64,
     /// Knock integral (spark) so far.
     pub knock: f64,
+    /// The end gas's temperature, K: the charge's own until it starts to burn, then compressed on by the burned gas
+    /// and losing heat to the walls on its own.
+    pub t_end: f64,
     /// Start of combustion, rad from TDC, once ignited.
     pub ignition: Option<f64>,
     /// Peak pressure, Pa.
@@ -146,6 +150,7 @@ impl Closed {
             m_ivc: mass,
             p_max: p0,
             t_max: temperature,
+            t_end: temperature,
             ..Self::default()
         }
     }
@@ -213,6 +218,7 @@ impl Closed {
         let p1 = m1 * gas::R * t1 / v1;
         let dw = 0.5 * (p0 + p1) * dv + curve;
         self.knock_step(burn, th0, p0, dt);
+        self.end_gas(burn, th1, (p0, p1), t1, h * at(&table.area, i) * dt / m.max(1e-12), env.wall);
         self.mass = m1;
         self.temperature = t1;
         self.released += dq;
@@ -250,9 +256,23 @@ impl Closed {
             && self.burned(burn, th0) < 0.95
             && p > self.p_ivc
         {
-            let t_u = self.t_ivc * det::pow(p / self.p_ivc, (GAMMA_END_GAS - 1.0) / GAMMA_END_GAS);
-            self.knock += dt / end_gas_delay(p, t_u, ron);
+            self.knock += dt / end_gas_delay(p, self.t_end, ron);
         }
+    }
+
+    /// Carries the end gas to the step's end at `th1`: the charge's temperature `t1` while nothing has burned; once
+    /// burning, compressed isentropically from `p0` to `p1` at its own `γ` and cooled to the walls (at `wall`) at the
+    /// charge's Woschni rate per unit mass, `hAΔt/m` (`loss`), semi-implicitly.
+    fn end_gas(&mut self, burn: Burn, th1: f64, (p0, p1): (f64, f64), t1: f64, loss: f64, wall: f64) {
+        if self.burned(burn, th1) <= 0.0 || p0 <= 0.0 {
+            self.t_end = t1;
+            return;
+        }
+        let t = self.t_end;
+        let g = gas::gamma(t);
+        let squeezed = t * det::pow(p1 / p0, (g - 1.0) / g);
+        let k = loss / (gas::cv(t) + gas::R);
+        self.t_end = (squeezed + k * wall) / (1.0 + k);
     }
 
     /// The gas's sensible energy now, J.

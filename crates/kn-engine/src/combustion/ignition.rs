@@ -10,8 +10,10 @@
 //! - **Burn rate** (Wiebe; Heywood 2018, §9.2.4 eq. 9.25): `x_b = 1 − exp(−a ((θ − θ_0)/Δθ)^(m+1))`, `a` = 5. Spark
 //!   ignition uses `m` = 2 from the spark; a diesel `m` = 1 from its ignition.
 //! - **Knock** (Douaud & Eyzat 1978, SAE 780080; Livengood & Wu 1955): `I = ∫ dt / τ`, `τ = 17.68 ms ·
-//!   (ON/100)^3.402 · p^-1.7 · exp(3800 / T_u)` with `p` in atm and the end gas compressed isentropically from IVC.
-//!   The end gas autoignites when `I` reaches 1 before it is burned.
+//!   (ON/100)^3.402 · p^-1.7 · exp(3800 / T_u)` with `p` in atm, integrated from IVC. The end gas is the charge
+//!   itself until it starts to burn, then a zone of its own compressed isentropically by the burned gas and losing heat
+//!   to the walls at the charge's Woschni rate (`closed`). It autoignites when `I` reaches 1 before it is burned. The
+//!   prefactor is as published, not calibrated (decisions §245).
 
 use kn_math::det;
 

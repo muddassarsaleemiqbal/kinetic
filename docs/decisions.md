@@ -11849,7 +11849,7 @@ built as its class is (`kn-engine/src/engine/scaling.rs`; every number an estima
 8 m/s: the wall heat falls 13.1 → 10.4 → 9.7 % of the fuel; friction 7.0 → 4.7 → 2.8 %; the garden engine's rich charge
 loses 14 % unburnt against 1.5 %. Without the bore law the three read 28.5, 42.5 and 43.0 % at 8 m/s, and at 6 m/s the
 V12 (39.7 %) falls below the six (41.1 %): the friction class is worth about 1.5–2.5 points at each end. The garden engine's BMEP of 8.5 bar is a little above what small utility engines
-are rated at (about 7.5–8 bar, recalled), and Douaud–Eyzat (uncalibrated until §246) marks its cycles as knocking; with
+are rated at (about 7.5–8 bar, recalled), and Douaud–Eyzat (uncalibrated, §245) marks its cycles as knocking; with
 no knock control that changes nothing here. Not modelled: an air-cooled engine's fan, the turbochargers' better
 efficiency at large size.
 
@@ -11910,3 +11910,42 @@ rejection inside +12 %; the one step failing on its dip; `λ` never below 1.2):
 240 Hz and 24 kHz agree within 0.09 points and 0.01 s on 0 → 60 %. The 40 → 100 % step passes only at the corner of
 both choices; at a limiter of 1.25 it sits on the limit (−10.0 %). So the case is met, by a set better than ISO's
 guide, and I would not call any looser value defensible.
+
+## 245. ENG-03: the end gas gets its own heat loss; Douaud and Eyzat stay as published, since the limit they would be calibrated to is only recalled (issue #115) (2026-12-17)
+
+**The end gas** (`combustion/closed.rs`) was compressed isentropically at a fixed `γ` 1.35 from IVC with no heat loss
+(§215). It is now the charge itself until the burn starts (so its compression carries the charge's Woschni wall heat),
+then a zone of its own: compressed isentropically by the cylinder's pressure at its own `γ(T)` and cooled to the walls
+at the charge's Woschni rate per unit mass, `h A Δt / m`, taken semi-implicitly (the end gas's share of the wall in
+proportion to its share of the mass). It is the physics the case asked for; it moves the limits by only half a degree:
+87 RON 5.5° after TDC (was 5.0°), 98 RON 2.0° before (was 2.5°), the gap still 7.5° (asserted ≥ 6°); the ECU settles
+at 5.7° after TDC against the limit's 5.5° and knocks on 6.0 % of cycles in its steady seconds (asserted under 10 %).
+So the late limits are not the end gas's missing heat loss.
+
+**The prefactor is not calibrated.** Multiplying Douaud and Eyzat's delay by 2 puts the limits at 13.5° (98 RON) and
+6.5° (87 RON) before TDC, the gap 7°; by 3, at 21° and 13.5°. A factor of about 2 would match the 10–15° before TDC I
+recall for such an engine on 98 RON at this load (§224), but that figure is my memory, not a measurement of this
+engine, and fitting a constant to it would only move an unsourced number into the code. What it needs: a measured
+knock-limited spark advance for a boosted 2.0 L port-injected four (its boost, speed, charge temperature and `r_c`
+stated), or Douaud and Eyzat's own CFR calibration conditions to rerun the correlation against. The case as written
+(the gap between the octanes and the ECU's retard) is green and does not depend on the prefactor.
+
+## 246. ENG-02's glow-plug half stays open: the model's cranking compression is about 80 K hotter than the prototype's, and which is right needs cold-start data (issue #115) (2026-12-17)
+
+§221 found the plugs decisive at −30 °C and not at −20 °C on the 4.5 L (`r_c` 17, direct injection). I looked at why
+and have not changed it:
+- At −20 °C the charge reaches about 720 K and 42 bar at the cranking TDC (§221): an effective polytropic exponent of
+  about 1.34 from the IVC temperature of about 275 K. The pre-validation's prototype read 630–648 K at 100–200 rpm
+  (`prevalidate-machines.md` §3.3), an exponent of about 1.30, and with Wolfer's delay it did not start without plugs.
+  Wolfer's delay at 640 K is `exp(4650/640 − 4650/720)` = 2.2 times its value at 720 K, which is the difference
+  between firing and not.
+- The model's charge loses little at cranking: Woschni's gas velocity is `2.28 S̄_p`, about 1.4 m/s at 150 rpm, and
+  quadrupling the rings' leak area moved the cranking peak pressure by only about 4 bar. Woschni's own swirl term
+  (`C₁ = 2.28 + 0.308 c_u / c_m`, recalled; about 3.1 at a swirl ratio of 2 on this engine) would raise the heat loss
+  about 25 % at every speed and move every calibrated diesel case (MECH-05, MECH-06, ENG-04, ENG-05), so it is not a
+  cold-start fix to slip in.
+- Which compression temperature is right is a measurement, not a choice: a cranking compression pressure or
+  temperature for a direct-injection engine of this size at −20 °C, or a maker's lowest no-aid starting temperature
+  for one. With either, the cranking heat loss (or the delay's cold law, ENG-08's fit) can be set to it, and the plugs
+  will decide at −20 °C or they will not. Until then ENG-02's start is green as §221 states it ("only with sufficient
+  CCA" at −20 °C, "only with glow plugs" at −30 °C).
