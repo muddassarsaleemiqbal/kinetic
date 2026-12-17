@@ -6,9 +6,9 @@
 //!   a plough and a ripper side by side; an outrigger and a mat under one load, and cut faces in sand and clay; and one
 //!   of the monster scenes T1–T6.
 //! - **Keys:** `Tab` steps bench 6 through T1–T6 and `[` and `]` halve and double its scale (1 to 8 times, T5 to 2);
-//!   `M` makes a bench's own ground dry, moist or saturated; `V` colours the ground by its soil, its wetness or its
-//!   height; `R` builds the bench again. The camera flies as in the other labs (WASD, the right mouse button held to
-//!   look, Q and E, Shift).
+//!   `M` makes a bench's own ground dry, moist or saturated (benches 1, 2 and 5; the others keep their scene's); `V`
+//!   colours the ground by its soil, its wetness or its height; `R` builds the bench again. The camera flies as in the
+//!   other labs (WASD, the right mouse button held to look, Q and E, Shift).
 //! - **Stepping:** every frame runs the site's four 240 Hz steps for one 60 fps frame in full, so the frame rate shows
 //!   what the bench costs; nothing is skipped to keep up.
 //! - **Panel** (F3): the frame's time by side (the multibody solve, the terrain's phases, the ground's own step),

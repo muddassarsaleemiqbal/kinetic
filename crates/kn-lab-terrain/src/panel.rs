@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 use bevy::text::FontSize;
 use kn_stress::terrain::TerrainKind;
-use kn_stress::terrain::benches::Bench;
+use kn_stress::terrain::benches::{Bench, Wetness};
 
 use crate::ground::GroundLook;
 use crate::sim::Lab;
@@ -16,6 +16,9 @@ const MACHINES: usize = 9;
 const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
 const RED: Color = Color::srgb(1.0, 0.4, 0.35);
 const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
+
+#[cfg(test)]
+mod tests;
 
 /// The panel.
 #[derive(Component)]
@@ -84,6 +87,13 @@ fn budget_lines(lab: &Lab, terrain: [f64; 2]) -> Vec<(String, Color)> {
     out
 }
 
+/// The panel's word on the ground's wetness: the wetness `M` set, on a bench that builds its ground that wet, and
+/// otherwise that `M` does not apply, since the bench's ground is wetted as its scene sets it (`docs/decisions.md`
+/// §268).
+fn wetness(bench: Bench, wet: Wetness) -> String {
+    if bench.wets() { format!("{} ground", wet.name()) } else { "its own wetness (M does not apply)".to_owned() }
+}
+
 /// Rewrites the panel from the last frames; F3 shows and hides it.
 pub(crate) fn refresh(
     keys: Res<ButtonInput<KeyCode>>,
@@ -105,9 +115,9 @@ pub(crate) fn refresh(
     let mut out: Vec<(String, Color)> = vec![
         (
             format!(
-                "{}, {} ground, shaded by {} ({} frames)\n",
+                "{}, {}, shaded by {} ({} frames)\n",
                 lab.bench.title(),
-                lab.wet.name(),
+                wetness(lab.bench, lab.wet),
                 look.shade.name(),
                 frames.len()
             ),

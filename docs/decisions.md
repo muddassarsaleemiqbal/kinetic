@@ -12706,3 +12706,17 @@ materials, which were washed out too, right with it. The other labs light their 
 
 **Not verified here.** No screen on the development machine: the arithmetic is tested, the picture is not. The
 tonemapper (Bevy's default, TonyMcMapface) still bends the brightest colours; snow in full sun is the one to look at.
+
+
+## 268. The terrain lab's wetness label says where `M` does not apply (issue #122) (2026-12-17)
+
+**Cause.** The panel printed the lab's wetness setting (`Wetness::name`, "dry", "moist" or "saturated") on every
+bench, but only benches 1, 2 and 5 build their ground at that wetness; bench 3 (T1's scene), bench 4 and the monster
+scenes T1–T6 build theirs as their scenes set it (`Bench::build` passes no wetness to them). So the label named a
+wetness the ground did not have, and `M` rebuilt those benches for nothing.
+
+**Fix.** `Bench::wets` (`kn-stress`, beside `Bench::build`, an exhaustive match so a new bench has to say) tells the
+lab which benches take a wetness. On those the panel reads "dry ground" and so on as before; on the rest it reads
+"its own wetness (M does not apply)", and `M` does nothing there. The wetness view (`V`) still shows those benches'
+real moisture, cell by cell, which is what they hold. The label is tested for every bench in `panel/tests.rs`.
+Display only: no site is built or stepped differently.

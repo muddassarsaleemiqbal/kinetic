@@ -112,7 +112,7 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
             lab.rebuild = true;
         }
     }
-    if keys.just_pressed(KeyCode::KeyM) {
+    if keys.just_pressed(KeyCode::KeyM) && lab.bench.wets() {
         lab.wet = lab.wet.next();
         lab.rebuild = true;
     }

@@ -92,6 +92,16 @@ impl Bench {
         }
     }
 
+    /// Whether [`Self::build`] wets its ground as asked: benches 1, 2 and 5 build their own ground at that wetness;
+    /// benches 3 and 4 and the monster scenes build theirs as their scenes set it, and take no wetness.
+    #[must_use]
+    pub const fn wets(self) -> bool {
+        match self {
+            Self::Plates | Self::Wheels | Self::Slopes => true,
+            Self::Trench | Self::Blades | Self::Monster(..) => false,
+        }
+    }
+
     /// Its site, its own ground as wet as `wet` where it has its own.
     #[must_use]
     pub fn build(self, wet: Wetness) -> Site {
