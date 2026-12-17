@@ -8684,6 +8684,10 @@ face along its width. `kn-terrain`, `kn-terrain-world`, `kn-couple-terrain` and 
 
 **Next.** Scene T3: a 40 t dozer on uneven ground with a 50 m³ pile.
 
+**Added later.** A blade backing away shoves nothing (only a face moving ahead holds its pile), and `Blade::raise`
+lifts it clear for a step: its row resists nothing and it shoves nothing. The test backs the blade 1 m after its push
+and finds no shift and no push.
+
 ## 140. The ground's answer under a contact patch, the rut it leaves, and its memory of the load (plan 1.10) (2026-12-17)
 
 **Why now.** Scene T3's first run stood the 40 t dozer's hull on a `Rest` (§135) and drove it with ideal drives. The

@@ -6,7 +6,8 @@
 //! the same place along the blade ([`kn_terrain::Edit::Shift`]); bank the edge cuts is dropped there too, a step later.
 //! The relaxation does not know the mouldboard is a wall, and a tall pile against it slumps both ways; so the soil on
 //! the two cells behind the face, along its width, is shoved ahead too, as the mouldboard holds it in life (two cells:
-//! a 60 Hz tick's two relaxation passes move soil at most a cell each).
+//! a 60 Hz tick's two relaxation passes move soil at most a cell each). A blade backing away shoves nothing, and a
+//! raised one ([`Blade::raise`]) neither resists nor shoves.
 //!
 //! The blade's resistance is one row capped at `kn_terrain_tool::blade`'s draft: Reece's cut at the edge, with the
 //! loose soil over its wedge as surcharge, plus Coulomb's sliding friction of the pile on its base, `m g tan φ + c A`,
@@ -189,13 +190,15 @@ impl Blade {
         let ahead = forward(to);
         let along = (to[1] - to[0]).normalize_or_zero();
         let mid = (to[0] + to[1]) * 0.5;
+        // Backing away, the face leaves its pile where it stands.
+        let advanced = (mid - (from[0] + from[1]) * 0.5).dot(ahead) > 0.0;
         let front = |p: DVec3| {
             let t = (p - mid).dot(along);
             let q = mid + along * t + ahead * (0.75 * CELL.value());
             CellPos::under(Meters::new(q.x), Meters::new(q.z))
         };
-        let mut shoved = swept(from, to);
-        for cell in behind(to, 2.0 * CELL.value()) {
+        let mut shoved = if advanced { swept(from, to) } else { Vec::new() };
+        for cell in if advanced { behind(to, 2.0 * CELL.value()) } else { Vec::new() } {
             if let Err(at) = shoved.binary_search_by_key(&(cell.z, cell.x), |c| (c.z, c.x)) {
                 shoved.insert(at, cell);
             }
@@ -243,6 +246,15 @@ impl Blade {
             }
         }
         out
+    }
+
+    /// Raises the blade clear of the ground for the coming step: its row resists nothing and it shoves nothing.
+    /// False where the world refused the row.
+    pub fn raise(&mut self, world: &mut World) -> bool {
+        self.before = None;
+        self.push = 0.0;
+        let ahead = self.ends_now(world).map_or(DVec3::X, forward);
+        self.cutter.prepare(world, ahead, None)
     }
 
     /// Phase 4: takes in `soil` the terrain cut for this blade, to drop ahead of it next step.

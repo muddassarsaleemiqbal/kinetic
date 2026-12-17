@@ -91,4 +91,14 @@ fn a_blade_pushes_its_pile_by_coulomb_and_leaves_nothing_behind_it() {
             assert!(!behind || terrain.world().loose_ticks(cell).iter().all(|&n| n == 0), "soil left at {cell:?}");
         }
     }
+    // Backing away 1 m, it shoves nothing.
+    assert!(w.set_external_row(drive, ExternalKind::Bounded { cap: 1e9, slope: 0.0, rate: -1.0 }));
+    for _ in 0..240 {
+        w.step();
+        let commits = b.commits(&w, terrain.world());
+        assert!(commits.iter().all(|c| !matches!(c.edit, Edit::Shift { .. })), "shoved while backing");
+        let _ = terrain.step(commits, &Weather::default(), DT);
+        assert!(b.prepare(&mut w, terrain.world()));
+        assert_eq!(b.push(), 0.0);
+    }
 }
