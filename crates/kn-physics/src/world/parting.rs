@@ -84,6 +84,7 @@ impl World {
         (group(a) == 0 || group(a) != group(b))
             && self.jointed.binary_search(&(a, b)).is_err()
             && self.ignored.binary_search(&(a, b)).is_err()
+            && self.layers_allow(a, b)
             && self.may_touch(self.welded_to(a), self.welded_to(b))
     }
 }

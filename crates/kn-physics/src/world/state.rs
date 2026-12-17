@@ -90,6 +90,9 @@ pub struct World {
     /// Each body's collision group (0 for none): bodies in the same group never collide. Shorter than `bodies`
     /// when the last ones have none.
     pub(crate) groups: Vec<u32>,
+    /// Each body's contact layers (`layers.rs`). Shorter than `bodies` when the last ones have the default.
+    #[serde(default)]
+    pub(crate) layers: Vec<super::ContactLayers>,
     /// Steps taken.
     pub(crate) steps: u64,
     /// Substeps in the current step: the settings' count, or more while something turns fast.

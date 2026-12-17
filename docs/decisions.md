@@ -12163,3 +12163,26 @@ per wheel with the hub's brake moved into it. A wheel solved apart from its chas
 through the hub's joint, so it is the fault above. A wheel's tyre rows and its brake are now solved exactly with the
 rest of its tree. Its cost (a vehicle's tree in one dense block) is for the speed phase, where each wheel's block can
 be reduced onto the chassis exactly (a Schur complement) instead of iterated.
+
+## 251. Contact layers keep a tyred wheel's shape off the ground; the series rows' warm start is already there (plan 1.14, parts 3 and 4) (2026-12-17)
+
+**Step 3, warm start with frozen coefficients (`tyres-tracks-rail.md` §4.2): already in the core.** Every external row
+carries its last substep's impulse into the next, rescaled to the substep's length (`external_rows`, from
+`store_external`), as contacts and joints do. A series row's coefficients (`stiffness`, `damping`, `tread`, `cap`) are
+the ones its owner set for the step, so they are frozen through the step's substeps, and its carcass deflection is
+updated from the force solved (§241). Its block is solved exactly (§250), so the warm start only seeds the active
+set. Nothing to build; recorded so nobody builds it twice.
+
+**Step 4, narrow-phase exclusion: contact layers.** A tyred wheel is carried on the ground and on a deck by its tyre's
+rows, so its collider must not also touch them, decided by the pair's kinds and never by timing. Each body now has
+contact layers, the layers it is a member of and the layers it touches, and two bodies collide only when each is a
+member of a layer the other touches: Box2D's category and mask filter (Catto, Box2D documentation, "Filtering"; Bullet
+has the same rule as its filter group and mask). `World::set_contact_layers` sets them; the default is a member of
+the first layer touching all, so every existing world is unchanged (no scene sets them, and the filter is skipped
+while none is set). The broad phase's pairs, a break's parting pieces and the touch wake all read it; a merged world
+keeps its bodies' layers. A body's collision group (same group, no contact) stays as it was for a machine's nested
+parts. `kn-couple-traction` will put the ground and decks in a layer a tyred wheel does not touch.
+
+Test (`kn-physics`, `tests/layers.rs`): a 0.4 m steel wheel kept off the ground's layer falls through it as in free
+fall (`y₀ − g t² / 2` after 0.5 s, within 2 cm), with a box dropped on it still landing on it; in the default layers it
+rests on the ground and the box on it.

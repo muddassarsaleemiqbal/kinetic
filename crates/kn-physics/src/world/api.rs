@@ -118,6 +118,7 @@ impl World {
             ignored: Vec::new(),
             parting: Vec::new(),
             groups: Vec::new(),
+            layers: Vec::new(),
             steps: 0,
             substeps_now,
             contact_scale: 1.0,

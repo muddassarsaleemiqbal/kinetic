@@ -214,6 +214,12 @@ impl World {
                 Place::Removed => Place::Removed,
             };
             self.bodies.push(kn_body::BodyEntry { place, ..e.clone() });
+            if let Some(&l) = other.layers.get(b).filter(|&&l| l != super::ContactLayers::DEFAULT) {
+                self.layers.resize(self.bodies.len(), super::ContactLayers::DEFAULT);
+                if let Some(slot) = self.layers.last_mut() {
+                    *slot = l;
+                }
+            }
             if let Some(&g) = other.groups.get(b).filter(|&&g| g != 0) {
                 self.groups.resize(self.bodies.len(), 0);
                 if let Some(slot) = self.groups.last_mut() {

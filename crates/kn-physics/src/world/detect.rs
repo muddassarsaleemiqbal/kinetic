@@ -20,6 +20,10 @@ impl World {
         self.now = now;
         let mut pairs = broad.pairs(&self.now, &self.jointed, &self.ignored, &self.groups);
         self.broad = broad;
+        // Bodies whose layers keep them apart (`layers.rs`).
+        if !self.layers.is_empty() {
+            pairs.retain(|&(a, b)| self.layers_allow(a, b));
+        }
         // Pieces a break left inside each other collide once they are apart (`parting.rs`).
         self.part();
         if !self.parting.is_empty() {

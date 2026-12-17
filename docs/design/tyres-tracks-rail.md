@@ -198,10 +198,14 @@ in the tree's joint blocks.
    chassis a steady false rate at rest (#125), on which a braked car crept. A cheaper exact form (each wheel's
    block reduced onto the chassis) is for the speed phase.
 3. **Warm start** of these rows (the core already warm-starts contacts and joints), with coefficients frozen from the
-   last solved state.
+   last solved state. *Already in the core* (`decisions.md` §251): every external row carries its last impulse,
+   rescaled to the substep, and a series row's coefficients are what its owner set for the step, with its carcass
+   deflection updated from the solved force.
 4. **Narrow-phase exclusion:** a tyre-bearing wheel's collider never pairs with terrain or decks (those go through the
    patch query and the `DeckSurface` adapter), decided by the pair's kinds, never by timing; it still pairs with
-   everything else through the torus collider (`tyres.md` §2.2).
+   everything else through the torus collider (`tyres.md` §2.2). *Built:* contact layers, Box2D's category and mask
+   filter (`World::set_contact_layers`, `decisions.md` §251); `kn-couple-traction` puts the ground and decks in a
+   layer a tyred wheel does not touch.
 5. **K5:** the axisymmetric wheel's spin must not split substeps or Runge-Kutta microsteps. Extend `step.rs`'s rule
    from "a shaft spinning on its own axis that nothing touches" to "touched only by patch rows"; the rows are written
    in the hub's frame, so they are valid at any spin. This is the biggest win for vehicles: 3–5× on a moving vehicle's
