@@ -23,8 +23,9 @@ pub struct FinePatch {
     snow_density: Vec<u8>,
     /// Standing water, in millimetres.
     puddle_mm: Vec<u8>,
-    /// The strata profile of each cell, in the macro tile's palette.
-    strata: Vec<u8>,
+    /// The strata profile of each cell, in the macro map's palette (a `u16` rather than the design's `u8` into a
+    /// per-tile palette: one palette for the map, 1 KiB more a patch).
+    strata: Vec<u16>,
 }
 
 impl FinePatch {
@@ -33,10 +34,13 @@ impl FinePatch {
     pub fn from_macro(key: PatchKey, ground: &MacroMap) -> Self {
         let o = key.origin();
         let mut original = Vec::with_capacity(PATCH_AREA);
+        let mut strata = Vec::with_capacity(PATCH_AREA);
         for z in 0..PATCH_CELLS {
             for x in 0..PATCH_CELLS {
-                let h = ground.height_units(CellPos::new(o.x + x, o.z + z));
+                let cell = CellPos::new(o.x + x, o.z + z);
+                let h = ground.height_units(cell);
                 original.push(i32::try_from(h).unwrap_or(if h < 0 { i32::MIN } else { i32::MAX }));
+                strata.push(ground.strata_index(cell));
             }
         }
         Self {
@@ -47,7 +51,7 @@ impl FinePatch {
             snow_mm: vec![0; PATCH_AREA],
             snow_density: vec![0; PATCH_AREA],
             puddle_mm: vec![0; PATCH_AREA],
-            strata: vec![0; PATCH_AREA],
+            strata,
         }
     }
 
@@ -68,6 +72,12 @@ impl FinePatch {
     #[must_use]
     pub fn original(&self, cell: CellPos) -> Option<i32> {
         self.original.get(cell.in_patch()).copied()
+    }
+
+    /// The strata profile at `cell`, in the macro map's palette.
+    #[must_use]
+    pub fn strata(&self, cell: CellPos) -> Option<u16> {
+        self.strata.get(cell.in_patch()).copied()
     }
 
     /// Every cell's bank, row by row.

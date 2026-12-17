@@ -8,7 +8,7 @@ use crate::world::World;
 
 /// A loose-sand dump of `cubic_meters` spread on the 4 × 4 cells at the origin (a bucket's mouth).
 fn dump(kind: SoilKind, cubic_meters: f64) -> World {
-    let mut w = World::new(MacroMap::flat(100_000));
+    let mut w = World::new(MacroMap::flat(100_000, crate::strata::Strata::new(&[])));
     // One cell's 0.015625 m² times 40 µm is 625 mm³; a unit of loose soil weighs its loose density in ticks.
     let rho = kind.params().loose_density.value();
     let units_per_cell = cubic_meters / 16.0 / 0.015625 / 40e-6;
@@ -85,7 +85,7 @@ fn the_same_result_on_one_thread_and_on_ten() {
 
 #[test]
 fn five_kinds_in_one_block_widen_it_and_keep_every_tick() {
-    let mut w = World::new(MacroMap::flat(0));
+    let mut w = World::new(MacroMap::flat(0, crate::strata::Strata::new(&[])));
     let kinds = [SoilKind::Sand, SoilKind::Loam, SoilKind::Clay, SoilKind::Gravel, SoilKind::Snow];
     for (i, k) in (0i64..).zip(kinds.iter()) {
         assert!(w.deposit(CellPos::new(i, 0), *k, 400_000_000));

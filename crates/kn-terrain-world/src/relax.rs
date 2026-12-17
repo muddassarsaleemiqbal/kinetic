@@ -14,3 +14,5 @@ mod tests;
 
 pub use gather::relax_pass;
 pub use plan::{SETTLE, START_MARGIN};
+pub(crate) use share::floor_u64;
+pub(crate) use window::loose_units;

@@ -2,14 +2,17 @@
 //! made only where the ground changes, loose soil in whole 625 µg ticks, and the repose relaxation that settles it,
 //! exact in mass and the same on any number of threads.
 
+mod cave;
 mod coord;
 mod directory;
 mod loose;
 mod macro_tile;
 mod patch;
 mod relax;
+mod strata;
 mod world;
 
+pub use cave::{GRAVITY, MARCH, cave_pass, stable_height};
 pub use coord::{
     BLOCK_CELLS, BlockKey, CELL, CellPos, DIRS, Dir, PATCH_CELLS, PatchKey, TileKey, UNIT, UNITS_PER_CELL,
 };
@@ -18,4 +21,5 @@ pub use loose::{BLOCK_AREA, LooseBlock};
 pub use macro_tile::{MACRO_CELLS_PER_TILE, MacroCell, MacroMap, MacroTile};
 pub use patch::{FinePatch, PATCH_AREA};
 pub use relax::{SETTLE, START_MARGIN, relax_pass};
+pub use strata::Strata;
 pub use world::World;

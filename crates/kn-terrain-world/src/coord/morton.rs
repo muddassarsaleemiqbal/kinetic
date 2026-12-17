@@ -40,6 +40,12 @@ impl BlockKey {
 }
 
 impl PatchKey {
+    /// The patch at patch coordinates `px`, `pz`.
+    #[must_use]
+    pub fn at(px: i64, pz: i64) -> Self {
+        Self(key(px, pz))
+    }
+
     /// The patch holding `cell`.
     #[must_use]
     pub fn of(cell: CellPos) -> Self {

@@ -3,6 +3,7 @@
 use crate::coord::{CellPos, TileKey};
 use crate::directory::Directory;
 use crate::macro_tile::{MACRO_CELLS_PER_TILE, MacroCell, MacroTile};
+use crate::strata::Strata;
 
 /// Height units (40 µm) in a millimetre.
 const UNITS_PER_MM: i64 = 25;
@@ -12,13 +13,37 @@ const UNITS_PER_MM: i64 = 25;
 pub struct MacroMap {
     base: MacroCell,
     tiles: Directory<TileKey, MacroTile>,
+    /// The strata profiles the cells name, by index.
+    palette: Vec<Strata>,
 }
 
 impl MacroMap {
-    /// Flat ground at `elevation_mm` everywhere, until tiles are set.
+    /// Flat ground at `elevation_mm` everywhere over `strata` (profile 0), until tiles are set.
     #[must_use]
-    pub fn flat(elevation_mm: i32) -> Self {
-        Self { base: MacroCell { elevation_mm, ..MacroCell::default() }, tiles: Directory::new() }
+    pub fn flat(elevation_mm: i32, strata: Strata) -> Self {
+        Self {
+            base: MacroCell { elevation_mm, ..MacroCell::default() },
+            tiles: Directory::new(),
+            palette: vec![strata],
+        }
+    }
+
+    /// Adds a strata profile and returns its index for [`MacroCell::strata`].
+    pub fn add_strata(&mut self, strata: Strata) -> u16 {
+        self.palette.push(strata);
+        u16::try_from(self.palette.len().saturating_sub(1)).unwrap_or(u16::MAX)
+    }
+
+    /// The strata profile `index`; profile 0 where there is no such profile.
+    #[must_use]
+    pub fn strata(&self, index: u16) -> Option<&Strata> {
+        self.palette.get(usize::from(index)).or_else(|| self.palette.first())
+    }
+
+    /// The strata profile under a fine cell: its macro cell's (the node north-west of its centre).
+    #[must_use]
+    pub fn strata_index(&self, cell: CellPos) -> u16 {
+        self.node((2 * cell.x + 1).div_euclid(32), (2 * cell.z + 1).div_euclid(32)).strata
     }
 
     /// Sets the tile at tile coordinates `tx`, `tz`.

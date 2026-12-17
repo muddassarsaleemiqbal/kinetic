@@ -4,7 +4,7 @@ use crate::macro_tile::{MacroCell, MacroMap, MacroTile};
 #[test]
 fn a_plane_interpolates_exactly_at_every_fine_cell() {
     // A plane rising 1 mm a metre east and 2 mm a metre south: 2 mm and 4 mm a 2 m node.
-    let mut map = MacroMap::flat(0);
+    let mut map = MacroMap::flat(0, crate::strata::Strata::new(&[]));
     let mut tile = MacroTile::filled(MacroCell::default());
     for j in 0..128 {
         for i in 0..128 {
@@ -21,6 +21,6 @@ fn a_plane_interpolates_exactly_at_every_fine_cell() {
 
 #[test]
 fn ground_no_tile_covers_is_the_base_height() {
-    let map = MacroMap::flat(-1234);
+    let map = MacroMap::flat(-1234, crate::strata::Strata::new(&[]));
     assert_eq!(map.height_units(CellPos::new(-5_000_000, 9)), -1234 * 25);
 }

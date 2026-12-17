@@ -23,7 +23,10 @@ pub fn culmann_height(
     if g <= 0.0 || beta <= phi {
         return None;
     }
-    let below = 1.0 - libm::cos(beta - phi);
+    // 1 − cos x written as 2 sin²(x/2), which keeps its digits as x nears zero (1 − cos x rounds to zero below
+    // x ≈ 1e-8, which would read a face just past φ as standing at any height).
+    let half = libm::sin(0.5 * (beta - phi));
+    let below = 2.0 * half * half;
     (below > 0.0).then(|| Meters::new(4.0 * c / g * libm::sin(beta) * libm::cos(phi) / below))
 }
 

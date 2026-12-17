@@ -7,6 +7,7 @@ use crate::directory::Directory;
 use crate::loose::LooseBlock;
 use crate::macro_tile::MacroMap;
 use crate::patch::FinePatch;
+use crate::strata::Strata;
 
 /// How far around a change the neighbouring patches are made: 0.5 m, four cells, so a patch's edge never meets
 /// unmade ground mid-change and the surface never cracks (`terrain.md` §2.5, seam-free stitching).
@@ -20,6 +21,8 @@ pub struct World {
     pub(crate) loose: Directory<BlockKey, LooseBlock>,
     /// The blocks to relax on the next pass, in key order.
     pub(crate) active: Vec<BlockKey>,
+    /// The patches whose faces to check for caving on the next pass, in key order.
+    pub(crate) unstable: Vec<PatchKey>,
     /// Ticks a cell could not hold (a cell holds 2,684 kg of one kind at most, 89.5 m of loose gravel on one
     /// column): kept here so the total never changes; zero on any real site.
     pub(crate) overflow: Ledger,
@@ -29,7 +32,14 @@ impl World {
     /// Terrain over `ground`, untouched.
     #[must_use]
     pub fn new(ground: MacroMap) -> Self {
-        Self { ground, patches: Directory::new(), loose: Directory::new(), active: Vec::new(), overflow: Ledger::new() }
+        Self {
+            ground,
+            patches: Directory::new(),
+            loose: Directory::new(),
+            active: Vec::new(),
+            unstable: Vec::new(),
+            overflow: Ledger::new(),
+        }
     }
 
     /// The macro ground.
@@ -64,6 +74,55 @@ impl World {
             .get(PatchKey::of(cell))
             .and_then(|p| p.bank(cell))
             .map_or_else(|| self.ground.height_units(cell), i64::from)
+    }
+
+    /// The macro ground's height at `cell`, in 40 µm units (where the strata are measured from).
+    #[must_use]
+    pub fn original_units(&self, cell: CellPos) -> i64 {
+        self.patches
+            .get(PatchKey::of(cell))
+            .and_then(|p| p.original(cell))
+            .map_or_else(|| self.ground.height_units(cell), i64::from)
+    }
+
+    /// The strata under `cell`.
+    #[must_use]
+    pub fn strata(&self, cell: CellPos) -> Option<&Strata> {
+        let index = self.patches.get(PatchKey::of(cell)).and_then(|p| p.strata(cell));
+        self.ground.strata(index.unwrap_or_else(|| self.ground.strata_index(cell)))
+    }
+
+    /// The patches waiting for a caving check.
+    #[must_use]
+    pub fn unstable_count(&self) -> usize {
+        self.unstable.len()
+    }
+
+    /// Sets the bank at `cell` to `units` (a tool's cut or fill; the tool keeps the soil's mass), and marks the
+    /// faces around it for a caving check and the loose soil on it to settle.
+    pub fn set_bank(&mut self, cell: CellPos, units: i32) {
+        self.make_near(cell);
+        if let Some(p) = self.patches.get_mut(PatchKey::of(cell)) {
+            p.set_bank(cell, units);
+        }
+        self.shaken(cell);
+    }
+
+    /// Marks the patches whose faces `cell` can reach for a caving check, and wakes the loose soil around it.
+    pub(crate) fn shaken(&mut self, cell: CellPos) {
+        let key = PatchKey::of(cell);
+        let (px, pz) = key.coords();
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                let k = PatchKey::at(px + dx, pz + dz);
+                if self.patches.contains(k)
+                    && let Err(at) = self.unstable.binary_search(&k)
+                {
+                    self.unstable.insert(at, k);
+                }
+            }
+        }
+        self.wake(BlockKey::of(cell));
     }
 
     /// The loose soil at `cell`, in ticks per kind.
@@ -105,6 +164,18 @@ impl World {
         block.set_cell(i, value);
         self.wake(key);
         true
+    }
+
+    /// Drops `ticks` of loose `kind` on `cell`, as much as the cell holds; the rest is kept in the overflow ledger,
+    /// so no tick is lost.
+    pub(crate) fn deposit_wide(&mut self, cell: CellPos, kind: SoilKind, ticks: u64) {
+        if ticks == 0 {
+            return;
+        }
+        let room = u64::from(u32::MAX - self.loose_ticks(cell).get(kind.index()).copied().unwrap_or(u32::MAX));
+        let fits = ticks.min(room);
+        let stored = u32::try_from(fits).is_ok_and(|n| self.deposit(cell, kind, n));
+        let _ = self.overflow.add(kind, if stored { ticks - fits } else { ticks });
     }
 
     /// Makes the fine patches within the seam distance of `cell`.
