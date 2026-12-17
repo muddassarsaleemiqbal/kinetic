@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use kn_shell::camera;
 
-use crate::{ground, look, panel, sim};
+use crate::{follow, ground, look, panel, sim};
 
 /// The terrain lab.
 pub struct TerrainLabPlugin;
@@ -13,6 +13,7 @@ impl Plugin for TerrainLabPlugin {
         app.insert_resource(sim::Lab::new())
             .init_resource::<look::Looks>()
             .init_resource::<ground::GroundLook>()
+            .init_resource::<follow::Follow>()
             .add_systems(Startup, ((camera::spawn, sim::expose).chain(), panel::spawn, sim::spawn_light))
             .add_systems(
                 Update,
@@ -23,6 +24,7 @@ impl Plugin for TerrainLabPlugin {
                     look::draw,
                     sim::step,
                     look::sync,
+                    follow::carry,
                     ground::draw,
                     ground::parcels,
                     panel::refresh,

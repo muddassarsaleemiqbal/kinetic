@@ -12737,3 +12737,21 @@ square has coarser quads (bench 5: 0.375 m, a pit 11 quads across).
 **Why patches, not a list of the bench's places.** A bench could declare where it wants drawing, but that is one
 more thing each bench must keep right; the made patches are the terrain's own record of where it changed and need
 nothing from the bench.
+
+
+## 270. The terrain lab's camera follows a machine on bench 6 (issue #121) (2026-12-17)
+
+**Cause.** The camera was placed once, when the bench was built, over the box its bodies spanned. T3's dozer pushes
+its heap 40 m east and back, so it drove out of a view that stayed put.
+
+**Fix** (`follow.rs`). The bench's machines are its heavy bodies: those weighing at least half the heaviest (mass
+from the shape's volume and the material's density). In T3 that is the 40 t hull (one a lane at scale `k`; tested
+against the built scene), in T5 the 2 t vehicle bodies, the wheels and tracks being rows on them. On bench 6 the
+camera starts framed on the first machine, 16 m back and 8 m up, and is carried each frame by as far as the machine
+moved, so it keeps its place and its look relative to the machine while it can still be flown about it. `F` steps
+to the next machine and, after the last, to a free camera; the panel says which ("camera on machine 1 of 4"). Only
+the camera's position is carried, not the machine's pitch and roll, so the view does not rock with the ground.
+
+**Why carried, not locked.** A camera locked to the machine could not be flown round it to look at the blade or
+the windrows; carrying it by the machine's motion keeps the fly camera as it is in every lab. Benches 1–5 open as
+before (their machines stay inside their ground), with `F` there to follow one.

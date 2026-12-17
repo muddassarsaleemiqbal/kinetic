@@ -6,11 +6,12 @@ use bevy::text::FontSize;
 use kn_stress::terrain::TerrainKind;
 use kn_stress::terrain::benches::{Bench, Wetness};
 
+use crate::follow::Follow;
 use crate::ground::GroundLook;
 use crate::sim::Lab;
 
 /// Lines the panel holds.
-const LINES: usize = 16;
+const LINES: usize = 17;
 /// Machines listed at most.
 const MACHINES: usize = 9;
 const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
@@ -99,6 +100,7 @@ pub(crate) fn refresh(
     keys: Res<ButtonInput<KeyCode>>,
     lab: Res<Lab>,
     look: Res<GroundLook>,
+    follow: Res<Follow>,
     mut panel: Query<&mut Visibility, With<Panel>>,
     mut lines: Query<(&PanelLine, &mut TextSpan, &mut TextColor)>,
 ) {
@@ -133,6 +135,7 @@ pub(crate) fn refresh(
         ),
     ];
     out.extend(budget_lines(&lab, terrain));
+    out.push((format!("{}\n", follow.describe()), PLAIN));
     let balanced = lab.site.balanced();
     out.push((
         format!(
@@ -145,7 +148,10 @@ pub(crate) fn refresh(
     for line in lab.site.describe().into_iter().take(MACHINES) {
         out.push((format!("{line}\n"), PLAIN));
     }
-    out.push(("1-6 bench  Tab T1-T6  [ ] scale  M wetness  V shading  R rebuild  F3 panel".to_owned(), PLAIN));
+    out.push((
+        "1-6 bench  Tab T1-T6  [ ] scale  M wetness  V shading  F follow  R rebuild  F3 panel".to_owned(),
+        PLAIN,
+    ));
     for (line, mut span, mut colour) in &mut lines {
         let (text, c) = out.get(line.0).cloned().unwrap_or_default();
         span.0 = text;
