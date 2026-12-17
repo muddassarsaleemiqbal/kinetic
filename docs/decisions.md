@@ -11020,3 +11020,28 @@ engine on small rigs inside the crate (a one-inertia shaft stepped as `Drive::To
 The working gas is one ideal gas with `c_v` linear in temperature, so the closed cycle's energy update is exact
 (§215). The cylinders are numbered left bank first; the 60° V12's firing order is derived from an inline six's on
 each bank with each right cylinder 300° after its partner on the shared throw, which a test checks pairs the throws.
+
+## 215. The event cycle: an energy-exact step over a graded table, fuel read at the injection, Wolfer's delay (plan 1.18, part 2) (2026-12-17)
+
+**The table.** 28 compression points graded toward TDC (`θ_IVC (1 − u)^1.5`), 36 expansion points graded away from
+it, 14 gas-exchange points; volumes, wall areas and the motored ratio are tabulated once per engine, so an event has
+no trigonometry (`prevalidate-machines.md` §2.1 asks for at least 24 compression points).
+
+**The step.** Each table step solves `m' u(T') + ½ m' R T' ΔV/V' = m u(T) + ΔQ − ΔQ_w − Δm h − ½ p ΔV − c`, a
+quadratic in `T'` because `c_v` is linear in `T` (§214), with `c` the trapezoid's own error on a polytrope
+(`−γ(γ+1) p ΔV³ / (12 V²)`). The work written to the trace is the same trapezoid less `c`, so the cycle's books close to
+round-off (a test: 1e-12 of the heat released) and the kernel's work is the cycle's work. Without `c` the 28 points
+read the motored TDC temperature 4.7 K high; with it, within 1 K of the exact isentrope, and EVO's too.
+
+**Two stages.** An event traps the charge at IVC and integrates compression; the fuel is read at the cylinder's fuel
+decision (its start of injection, or its spark) and the cycle integrated on to EVO. So the fuel path's delay is the
+cylinder's own: the wait for its next injection (half a firing interval on average), its ignition delay and burn,
+and the rack actuator's lag (part 6), rather than a FIFO (`machines-engines.md` §3.5 asks for "a FIFO with fractional
+interpolation"; this is the same delay carried as each cylinder's phase).
+
+**Models and their numbers.** Woschni's `h` with `C₁` 2.28 and `C₂` 3.24 × 10⁻³ (from memory, to verify against
+Heywood eq. 12.19–12.20), taken semi-implicitly over each step. Wolfer's delay (from memory, to verify; the design asks
+for it to be fitted to cold-start data, ENG-08) with the spray's evaporative cooling and a starting aid as offsets on
+the delay's temperature; no cetane term yet. Wiebe with `a` = 5, `m` = 2 from the spark and `m` = 1 from a diesel's
+ignition. Douaud–Eyzat's end gas compressed isentropically (`γ` 1.35) from IVC while under 95 % burned. Blow-by is
+orifice flow past the rings at the cylinder's state.
