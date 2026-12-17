@@ -16,6 +16,10 @@ use kn_math::det;
 
 use crate::gas::{self, CP_EXHAUST, GAMMA_EXHAUST};
 
+/// The slowest shaft speed power is read at, rad/s: below it the turbine's torque, not its power, is held, so a
+/// stopped rotor starts (`η ∝ BSR` near rest, so `P/ω` stays finite).
+const SPIN: f64 = 50.0;
+
 /// A turbine stage.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Turbine {
@@ -59,7 +63,7 @@ impl Turbine {
         let expansion = if p3 > p4 { 1.0 - det::pow(p4 / p3, (GAMMA_EXHAUST - 1.0) / GAMMA_EXHAUST) } else { 0.0 };
         let spouting = det::sqrt(2.0 * CP_EXHAUST * t3 * expansion);
         let power = if spouting > 1.0 {
-            let bsr = 0.5 * omega.max(0.0) * self.diameter / spouting;
+            let bsr = 0.5 * omega.max(SPIN) * self.diameter / spouting;
             let y = (bsr - self.bsr_best) / self.bsr_best;
             let eta = (self.eta_max * (1.0 - y * y)).max(0.0);
             wheel * CP_EXHAUST * t3 * eta * expansion
@@ -94,7 +98,7 @@ impl Rotor {
     /// `bearing` (the oil's viscosity ratio to the 0.3, and a starvation rise). Implicit in the loss; never below zero.
     #[must_use]
     pub fn step(&self, omega: f64, dt: f64, p_t: f64, p_c: f64, bearing: f64) -> f64 {
-        let w = omega.max(50.0);
+        let w = omega.max(SPIN);
         let accel = (p_t - p_c) / (self.inertia * w);
         let damping = self.loss * bearing / self.inertia;
         ((omega + dt * accel) / (1.0 + dt * damping)).max(0.0)

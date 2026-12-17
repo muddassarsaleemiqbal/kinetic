@@ -68,12 +68,18 @@ impl Bearings {
         if oil_pressure < STARVED { 1.0 + SHARE * (BOUNDARY - 1.0) } else { 1.0 }
     }
 
+    /// The share of the friction power (the boundary rise already in it) dissipated in the bearings now.
+    #[must_use]
+    pub fn share(oil_pressure: f64) -> f64 {
+        if oil_pressure < STARVED { SHARE * BOUNDARY / (1.0 + SHARE * (BOUNDARY - 1.0)) } else { SHARE }
+    }
+
     /// Steps over `dt` with friction power `p_fric` (W, the boundary rise already in it), the gallery at `oil_pressure`
     /// and the oil at `t_oil`, for an engine of `litres`. Implicit in the conductance; returns the heat given to the oil
     /// or block, W.
     pub fn step(&mut self, dt: f64, p_fric: f64, oil_pressure: f64, t_oil: f64, litres: f64) -> f64 {
         let starved = oil_pressure < STARVED;
-        let heat = SHARE * p_fric.max(0.0) * if starved { BOUNDARY / (1.0 + SHARE * (BOUNDARY - 1.0)) } else { 1.0 };
+        let heat = Self::share(oil_pressure) * p_fric.max(0.0);
         let g = litres * if starved { DRY } else { FED };
         let c = CAPACITY * litres.max(1e-3);
         let t = (c * self.temperature + dt * (heat + g * t_oil)) / (c + dt * g);

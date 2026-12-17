@@ -11111,3 +11111,40 @@ spectrum and the I4's vertical force only. ENG-06 is green on the kernel with a 
 
 **The governor's speed** is a tooth-period sensor with one edge per firing interval, each edge's time interpolated
 within the step.
+
+## 219. The assembled engine: events by lookahead, the drive's form, the ECU's timing, the books (plan 1.18, part 6) (2026-12-17)
+
+**Events.** Each step looks ahead from the committed `(θ, ω)` to `θ + 1.5 ω Δt`. A cylinder whose next IVC falls in
+that window traps its charge from the manifold (`m = k_cyl · period / N · p_m / T_m`, the same breathing the air path
+draws, so mass is booked once) and integrates it motored to its fuel decision, fixed at 45° before TDC so it is ahead
+of every injection and spark; a cylinder whose fuel decision falls in the window reads the rack, integrates to EVO and
+fills the gas exchange at the manifolds' pressures then. The fuel is therefore read about 45° before TDC, which is
+the injection's real latency, and the governor acts through it and the rack's 20 ms actuator only.
+
+**The drive's form.** The step returns `τ₀ = τ_gas + τ_recip − τ_f(ω) + c ω` with `c = ∂τ_f/∂ω` (friction's own slope;
+the pumping is in the cycles, the governor in the fuel), so the shaft feels `τ₀ − c ω₁` with friction implicit. Below
+2 rad/s friction is a stiff ramp through zero and the engine reports a hold, its breakaway friction, inside which the
+shaft's integrator stops it (`Drive::Torque` carries no static friction of its own).
+
+**The diesel ECU aims combustion, not injection:** `Injection.soc` is the start of combustion it wants; it injects
+earlier by Wolfer's delay at the motored TDC state of the trapped charge (with the glow aid and the spray's cooling),
+at most 30° before TDC. Fixed injection timing would not ignite at all at speed with late timing (the delay runs past
+TDC into the expansion), which no real ECU allows. Burn duration is `25° + 35° √φ`, combustion efficiency
+`0.985 · min(1, λ)` (Heywood 2018, Fig. 3.9), the spray's evaporative cooling `m_f · 300 kJ/kg / (m c_v)`.
+
+**The books** are kept per cycle at its fuel decision: fuel heat, released, indicated work, wall heat, blow-by and the
+exhaust's enthalpy over the charge's, `Q − W − Q_wall − H_bb` (the cycle's open-system first law; the gas-exchange
+model has no gas state of its own to compute it independently), from which the exhaust temperature the turbine sees is
+taken. MECH-05's first-law check therefore tests the shaft side: the dyno's brake work plus friction plus the cycle
+books meet the fuel's heat within 1 % only if the angle-averaged torque delivers the cycles' work to the shaft.
+
+**Calibration.** MECH-05's reference (4.5 L, 2,200 rpm, 450 N·m, 215 g/kWh) was met by one knob, the aimed start of
+combustion: 6° after TDC (a NOx-retarded Tier 3 calibration; at TDC the model gives 204 g/kWh, at 3° 208). Every other
+number (turbo sizing from the rated air flow, η_v 0.92, the charge's 15 K heating at IVC, the wall paths) was set
+before the run and is listed as an estimate. The model gives 213.6 g/kWh, 452 N·m, boost 2.6 bar at Φ 0.185 (the
+surge line is 0.09), and boost rising 1.02 → 1.59 → 2.62 bar from idle to 1,400 to 2,200 rpm.
+
+**The thermal seam** is plain data: the step reads coolant and oil temperatures and the oil supply, and returns heat
+to each. Each cylinder has one wall temperature (1.5 kJ/K per litre; 75 W/K per litre to the coolant, 25 to the oil
+through the piston), lumped the cycle's wall heat at its fuel decision; the bearings' share of friction goes to the oil
+(§216), the rest of friction half to each. All of these are estimates.

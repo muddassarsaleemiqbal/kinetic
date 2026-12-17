@@ -1,0 +1,20 @@
+//! The assembled engine (`machines-engines.md` §1 and §3): the spec's parts compiled into one stepped unit.
+//!
+//! Each step reads the committed crank angle and speed and the plain seams (ambient, coolant, oil), and returns the
+//! crank torque in the drive's form `τ = τ₀ − c ω` with a zero-speed hold, the heat to each sink and the block's
+//! reaction. Events are found with a lookahead from the committed `(θ, ω)` to `θ + ω Δt`: a cylinder's IVC traps
+//! its charge from the manifold, its fuel decision (45° before TDC, ahead of every injection or spark) reads the rack
+//! and integrates the cycle on to EVO and through its gas exchange, and the crank-angle kernel then reads the work
+//! table at the true angle.
+
+mod cylinder;
+mod fuel;
+#[cfg(test)]
+mod rig;
+mod spec;
+mod step;
+#[cfg(test)]
+mod tests;
+
+pub use spec::{Boost, EngineSpec, Injection, Spark, Thermal};
+pub use step::{Books, Engine, Inputs, Outputs};

@@ -1,0 +1,86 @@
+//! The fuel decision and the books of a finished cycle.
+
+use core::f64::consts::PI;
+
+use kn_math::det;
+
+use super::cylinder::{Cylinder, Finished};
+use super::step::{EARLIEST, Engine, Inputs};
+use crate::combustion::{Burn, TDC, diesel_delay};
+use crate::gas::{self, CP_AIR, CP_EXHAUST};
+use crate::spec::Ignition;
+
+/// Combustion efficiency of a lean or stoichiometric charge (Heywood 2018, Fig. 3.9: 95–98 %).
+const COMBUSTION: f64 = 0.985;
+/// The fuel's heat of vaporisation and its heating to the charge, J/kg (diesel `h_fg` about 250 kJ/kg, Heywood 2018,
+/// Table D.4; the rest an estimate).
+const VAPORISATION: f64 = 300e3;
+
+impl Engine {
+    /// The fuel decision for cylinder `c`: the charge's fuel and burn, then the cycle's integration.
+    pub(super) fn fuel(&mut self, c: &mut Cylinder, i: &Inputs) -> Finished {
+        let s = &self.spec;
+        let air = c.closed.m_ivc * (1.0 - self.air.x_egr);
+        let (mass, burn) = match s.fuel.ignition {
+            Ignition::Compression { .. } => {
+                let limit = air / (s.fuel.stoich * s.injection.smoke_lambda);
+                let m = if i.fuel_on { (self.rack * s.injection.full).min(limit).max(0.0) } else { 0.0 };
+                let phi = m * s.fuel.stoich / air.max(1e-12);
+                let duration = (25.0 + 35.0 * det::sqrt(phi)) * PI / 180.0;
+                let cooling = m * VAPORISATION / (c.closed.m_ivc * gas::cv(800.0)).max(1e-12);
+                let aid = if i.glow { s.injection.glow } else { 0.0 };
+                let soi = self.injection_timing(c, aid - cooling, i.omega);
+                (m, if m > 0.0 { Burn::Diesel { soi, duration, aid, cooling } } else { Burn::None })
+            }
+            Ignition::Spark { ron } => {
+                let m = if i.fuel_on { air / (s.fuel.stoich * s.spark.lambda) } else { 0.0 };
+                let spark = -(s.spark.advance - self.retard);
+                (m, if m > 0.0 { Burn::Spark { spark, duration: s.spark.duration, ron } } else { Burn::None })
+            }
+        };
+        let lambda = if mass > 0.0 { air / (mass * s.fuel.stoich) } else { 100.0 };
+        let chemical = mass * s.fuel.lhv;
+        let available = chemical * COMBUSTION * lambda.min(1.0);
+        let env = self.surroundings(i.omega, c.wall, i.p_ambient);
+        let cycle = s.geometry.cycle;
+        let f =
+            c.fuel(&self.table, cycle, burn, (mass, chemical, available), &env, self.air.p_exhaust, self.air.p_intake);
+        self.lambda = lambda;
+        self.last_fuel = mass;
+        f
+    }
+
+    /// The ECU's start of injection: its aimed start of combustion less the delay it estimates at the motored TDC
+    /// state (Wolfer's correlation, `combustion::diesel_delay`), with `lift` (K) the glow aid less the spray's cooling.
+    fn injection_timing(&self, c: &Cylinder, lift: f64, omega: f64) -> f64 {
+        let ratio =
+            self.table.volume.first().copied().unwrap_or(1.0) / self.table.volume.get(TDC).copied().unwrap_or(1.0);
+        let p = c.closed.p_ivc * det::pow(ratio, 1.35);
+        let t = c.closed.t_ivc * det::pow(ratio, 0.35) + lift;
+        let delay = diesel_delay(p, t.max(300.0));
+        (self.spec.injection.soc - omega.max(0.0) * delay).max(-EARLIEST)
+    }
+
+    /// Books a finished cycle, and the ECU's knock control learns from it.
+    pub(super) fn book(&mut self, f: &Finished, c: &mut Cylinder) {
+        let b = &mut self.books;
+        b.fuel += f.fuel;
+        b.chemical += f.chemical;
+        b.released += f.released;
+        b.indicated += f.work;
+        b.wall += f.wall;
+        b.blowby += f.blowby;
+        b.exhaust += f.exhaust;
+        b.cycles += 1;
+        b.knocks += u64::from(f.knock);
+        let n = self.spec.geometry.count();
+        self.p_max += (f.p_max - self.p_max) / n;
+        let charge = f.air * CP_AIR * self.air.t_intake;
+        self.t_cycle = ((charge + f.exhaust) / (f.exhaust_mass.max(1e-12) * CP_EXHAUST)).max(200.0);
+        c.wall += f.wall / self.wall_capacity();
+        let s = self.spec.spark;
+        if !self.spec.fuel.is_diesel() && s.knock_control {
+            self.retard = if f.knock { self.retard + s.retard_step } else { (self.retard - s.recover_step).max(0.0) };
+        }
+    }
+}

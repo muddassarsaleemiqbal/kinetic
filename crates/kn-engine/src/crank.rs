@@ -10,5 +10,5 @@ mod sensor;
 mod tests;
 
 pub use balance::{Balance, Wrench};
-pub use kernel::{Trace, Traces};
+pub use kernel::{Trace, Traces, i64_to_f64};
 pub use sensor::ToothSensor;
