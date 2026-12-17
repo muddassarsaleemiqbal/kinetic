@@ -2,7 +2,7 @@
 //! 40 µm units.
 
 use kn_math::DVec3;
-use kn_terrain_world::{CellPos, UNIT};
+use kn_terrain_world::{CELL, CellPos, UNIT};
 use kn_units::Meters;
 
 /// A lip's forward direction from its ends: `+y × (ends[1] − ends[0])`, level, a unit vector (zero for a lip
@@ -18,6 +18,12 @@ pub(crate) fn under_bank(ground: &kn_terrain_world::World, ends: &[DVec3; 2]) ->
         let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
         f64_of(ground.solid_units(cell)) * UNIT.value() > p.y
     })
+}
+
+/// The centre of `cell`, at height zero.
+pub(crate) fn centre(cell: CellPos) -> DVec3 {
+    let c = CELL.value();
+    DVec3::new((f64_of(cell.x) + 0.5) * c, 0.0, (f64_of(cell.z) + 0.5) * c)
 }
 
 /// `n` as an `f64` (exact below 2⁵³; the ground's heights are far inside it).

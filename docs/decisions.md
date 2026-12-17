@@ -8975,3 +8975,39 @@ deep) is all crescent and its forces are the cut's; a narrow deep shank (0.08 m 
 20 kPa and 20°) splits at `d_c = 0.256 m`, its draft (40.1 kN, of which `Q` 28.9 kN) is the cut to `d_c` plus `Q` by
 hand to 1e-9, no split on a 5 mm grid is less, and it is less than one crescent all the way down (58.2 kN). Its
 `d_c / w` of 3.2 is not yet checked against measurement: that waits for the soil-bin tables above.
+
+## 148. A tine for rippers and ploughs: it breaks the ground it passes, forgets its load and lays it back loose (plan 1.10, part 14) (2026-12-17)
+
+**What.** `kn-couple-terrain` has a `Tine`: a narrow lip deep in the bank, generic, for a ripper's shank or a plough's
+body (R1: no part is named after a machine). Its resistance is one row through the lip capped at the soil's failure
+load, as the bucket's and the blade's are (`Cutter`, §134): Godwin and Spoor's for a shank (§147), the share's cut
+with the mouldboard and landside for a plough's body (§131). Each step the cells its lip swept are cut by the share of
+their area swept (`Stroke`), so a 0.1 m shank in 0.125 m cells takes that share of each column and never a sawtooth
+(`terrain.md` §9 risk 3). They forget the pressure they carried: a new edit, `Edit::Loosen`, clears the cell's
+compaction word, `κ → 0` (§3.7). The soil cut is laid back the step after, every tick, on the cells it came from in
+proportion to what each gave: in place for a shank, a set distance along the lip for a plough's turned slice.
+
+**Two choices.**
+1. *The depth the load is found at is the bank's before this stroke.* The cell the lip is in is lowered as the lip
+   crosses it, so its height now makes the load fall to nothing and rise again at every cell (the test measured 228 N
+   against 2,910 N for a shank). The stroke already records what it took from each cell, so `Stroke::removed` gives the
+   bank as it stood, exactly.
+2. *The broken ground lies as loose soil, not as swelled bank.* The design keeps it as bank at `κ = 0` with its
+   swelled height, because loose soil costs more memory over a whole farm (`terrain.md` §3.7: 2.9 against
+   1.16 GiB/km²). That form needs the fill layer (§2.4), which the terrain does not have yet. Loose soil keeps the mass
+   exact and swells by the ratio of bank to loose density, which is the fractured soil's swell; on T4's 100 × 100 m
+   field it is about 10 MB, inside the scene's 45 MB. Moving it to the fill layer is a memory step and goes with the
+   speed and memory work at the end.
+
+**The plough's lateral force.** The turned slice presses the body toward the land and the landside carries it against
+the furrow wall: both act on the one body, equal and opposite, so neither enters the solve, and the landside's
+friction is in the draft already (§131).
+
+**Left open.** The cutting strength does not yet grow with the ground's compaction or its moisture (the bucket and the
+blade use the dry kind's figures too), so ripping compacted clay resists as uncompacted clay does; frost's halved
+cohesion along a ripped groove (§4.2 C) waits on frozen ground.
+
+**Test.** A block driven at 1 m/s through loam pressed at 200 kPa carries `rip`'s draft for a 0.3 m deep, 0.1 m shank
+and `plough`'s for a 0.2 m by 0.35 m body, to 1e-6; the soil laid equals the bank's loss to the tick; it lies on the
+lip's line for the shank and 0.35 m over for the plough, to half a cell; and the broken cells remember no pressure where
+the pressed strip beside them still does. Without the stroke's record, or without `Edit::Loosen`, the test fails.

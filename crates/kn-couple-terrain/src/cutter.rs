@@ -5,5 +5,5 @@ mod row;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use lip::{f64_of, forward, under_bank, whole};
+pub(crate) use lip::{centre, f64_of, forward, under_bank, whole};
 pub use row::Cutter;

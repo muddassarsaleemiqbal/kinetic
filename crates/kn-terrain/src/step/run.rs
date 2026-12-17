@@ -55,6 +55,12 @@ pub enum Edit {
         /// The right berm's share, of 65,535.
         right: u16,
     },
+    /// Forgets the pressure `cell` has carried (its pre-consolidation, `terrain.md` §3.7): a ripper's shank or a
+    /// plough's share broke the ground up.
+    Loosen {
+        /// The cell.
+        cell: CellPos,
+    },
     /// Drops loose soil on `cell`.
     Deposit {
         /// The cell.
@@ -85,6 +91,7 @@ impl Edit {
             | Self::Cut { cell, .. }
             | Self::Shift { cell, .. }
             | Self::Press { cell, .. }
+            | Self::Loosen { cell }
             | Self::Deposit { cell, .. } => *cell,
             Self::Launch { position: [x, _, z], .. } => CellPos::under(*x, *z),
         }
@@ -209,6 +216,7 @@ impl Terrain {
                     self.world.deposit_wide(left, kind, ticks - to_right.min(ticks));
                 }
             }
+            Edit::Loosen { cell } => self.world.forget(cell),
             Edit::Deposit { cell, kind, ticks } => self.world.deposit_wide(cell, kind, u64::from(ticks)),
             Edit::Launch { kind, ticks, position, velocity } => {
                 let _ = self.world.launch(kind, ticks, position, velocity);

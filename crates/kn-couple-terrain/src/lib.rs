@@ -5,7 +5,8 @@
 //! comes out of the bank into a ledger at its exact mass, and rides on its body as a payload;
 //! a rigid body rests on the ground's columns through one-sided rows and Coulomb's friction; a track's road wheel
 //! sinks rigid-plastically on Bekker's curve and leaves its rut, the ground remembering its load; and a bucket hands its
-//! cuts to the terrain step as sorted commits, carries what the terrain took for it and pours it as parcels.
+//! cuts to the terrain step as sorted commits, carries what the terrain took for it and pours it as parcels; and a
+//! ripper's shank or a plough's body breaks the ground it passes through and lays it back loose, in place or turned.
 
 mod blade;
 mod bucket;
@@ -15,6 +16,7 @@ mod pad;
 mod rest;
 mod shoe;
 mod take;
+mod tine;
 
 pub use blade::Blade;
 pub use bucket::Bucket;
@@ -24,3 +26,4 @@ pub use pad::{Ground, Pad};
 pub use rest::Rest;
 pub use shoe::Shoe;
 pub use take::{Taken, take};
+pub use tine::{Throw, Tine};

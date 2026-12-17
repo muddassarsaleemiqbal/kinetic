@@ -1,0 +1,9 @@
+//! A ripper's shank or a plough's body: a narrow lip deep in the bank that breaks the ground it passes through and
+//! lays it back loose, where it was or turned over to one side (`terrain.md` §4.2 C and D).
+
+mod slot;
+
+#[cfg(test)]
+mod tests;
+
+pub use slot::{Throw, Tine};

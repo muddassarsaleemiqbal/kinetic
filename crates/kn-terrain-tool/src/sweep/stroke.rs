@@ -87,6 +87,16 @@ impl Stroke {
         out.sort_by_key(|(k, _)| *k);
         out
     }
+
+    /// The height units this stroke has taken from `at` so far: the bank stood that much higher there before it.
+    #[must_use]
+    pub fn removed(&self, at: CellIndex) -> i64 {
+        self.touched
+            .binary_search_by_key(&at, |(k, _)| *k)
+            .ok()
+            .and_then(|i| self.touched.get(i))
+            .map_or(0, |(_, s)| s.removed)
+    }
 }
 
 fn bounds(poly: &[[f64; 2]; 4]) -> ([f64; 2], [f64; 2]) {

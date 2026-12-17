@@ -27,7 +27,7 @@ use kn_units::{
 };
 
 use crate::Cutter;
-use crate::cutter::{f64_of, forward, whole};
+use crate::cutter::{centre, f64_of, forward, whole};
 
 /// Below this speed the blade is taken as still.
 const STILL: f64 = 1e-6;
@@ -303,12 +303,6 @@ fn pile(ground: &Ground, [a, b]: [DVec3; 2], reach: f64, _g: f64) -> Pile {
         friction: Radians::new(libm::atan(tan)),
         cohesion: Pascals::new(0.0),
     }
-}
-
-/// The centre of `cell`, at height zero.
-fn centre(cell: CellPos) -> DVec3 {
-    let c = CELL.value();
-    DVec3::new((f64_of(cell.x) + 0.5) * c, 0.0, (f64_of(cell.z) + 0.5) * c)
 }
 
 /// The cells whose centres lie in the quad an edge swept from `from` to `to`, in cell order.

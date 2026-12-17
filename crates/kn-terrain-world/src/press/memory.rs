@@ -62,4 +62,13 @@ impl World {
             p.set_compaction(cell, word);
         }
     }
+
+    /// Forgets the pressure `cell` has carried: ground a ripper's shank or a plough's share has broken up, which no
+    /// longer remembers the loads that pressed it (`terrain.md` §3.7, §4.2 C and D). Ground nothing has made a patch
+    /// for remembers nothing already.
+    pub fn forget(&mut self, cell: CellPos) {
+        if let Some(p) = self.patches.get_mut(PatchKey::of(cell)) {
+            p.set_compaction(cell, 0);
+        }
+    }
 }
