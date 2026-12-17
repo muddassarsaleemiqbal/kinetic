@@ -4,7 +4,7 @@
 //! method ([`Network::finish`]), then advances every element's state ([`Network::commit`]). Between the two the
 //! elements are as they were at the step's start, so a caller that finds the finish far from the line it coupled the
 //! ports on (its groups' departure, [`Network::departure`]) can take the network back to its solve's start
-//! ([`Network::rewind`]) and solve the step again at other rates (`docs/decisions.md` §1XX).
+//! ([`Network::rewind`]) and solve the step again at other rates (`docs/decisions.md` §138).
 
 use super::Network;
 use super::component::Around;

@@ -24,7 +24,7 @@ fn ms(t: Instant) -> f64 {
 /// A domain that keeps its step's start ([`Domain::keep`]) finishes its commit first ([`Domain::finish`]), and if its
 /// commit departed from the line it coupled the world's step on ([`Domain::departed`]) the step is taken again from
 /// the world kept as it was handed to its step, that domain linearised where its try ended ([`Domain::retry`]), at
-/// most [`MOST_RETRIES`] times (`docs/decisions.md` §1XX); every domain commits once, after the last try.
+/// most [`MOST_RETRIES`] times (`docs/decisions.md` §138); every domain commits once, after the last try.
 ///
 /// One domain alone, with ports, is solved beside the world's contact search and committed (if it kept, finished, and
 /// committed unless it departed) beside its readout (`World::step_coupled`), bit for bit as in turn. Returns where the

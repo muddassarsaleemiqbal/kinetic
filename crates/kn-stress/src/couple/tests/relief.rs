@@ -79,7 +79,7 @@ fn deadheaded() -> Deadheaded {
 /// standstill to −576 rad/s, and the commit at that rate found the outlet at −204 bar. Linearised there, the next step
 /// ended at 7 rad/s, the one after at 2,335 rad/s and the relief, and so on with period three until a commit did not
 /// converge (step 26 here, 38 in the seed). The step is now taken again where a commit departs from its rows' line
-/// (`kn-couple-lod`, `step.rs`; `docs/decisions.md` §1XX): the rotor never turns backwards, every solve and commit
+/// (`kn-couple-lod`, `step.rs`; `docs/decisions.md` §138): the rotor never turns backwards, every solve and commit
 /// converges, and it settles where the motor's torque meets the pump's. Tolerances: the torques to 0.1 %, the speed
 /// steady to 0.1 % over the last quarter second.
 #[test]

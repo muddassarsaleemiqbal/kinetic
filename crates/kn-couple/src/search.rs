@@ -1,4 +1,4 @@
-//! The rates a coupled step is linearised at when it is taken again (`docs/decisions.md`, §1XX).
+//! The rates a coupled step is linearised at when it is taken again (`docs/decisions.md`, §138).
 //!
 //! A network's ports are coupled to the world's step through lines and rows linearised at the rates they were sensed
 //! at (§4, §133). Where its commit departs from that line (a relief or a valve crossed between the rate the step was

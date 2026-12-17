@@ -8569,3 +8569,87 @@ them); and the machines' reads and rows, about 2 ms a frame whatever they do, mo
 over its 4 m × 3 m footprint and the bucket's sweep. The owner's order is to finish the plan's work first and make it
 fast at the end, so both go to the speed phase, with this measurement as its starting point. The excavator digs a
 pass of about 1 t every 9 s.
+
+## 138. A coupled step whose commit departs from its rows' line is taken again (#110) (2026-12-17)
+
+**The fault** is the one §133 left: coupled seeds 400267, 101503 and 102427 fail on main since #46. A rotor of 1e-5 to
+2.6e-5 kg·m² is driven hard from rest into a pump. §133's rows, and the ports' lines, are linearised once a step at
+the rates the joints start the step with. At those rates the relief is open, so the outlet's impedance is 7e8 Pa·s/m³
+against 3.5e10 shut. The world's step solves exactly on that line and carries the rotor through standstill. The commit
+at the end rate then puts the outlet hundreds of bar below zero, and the next step, linearised there, throws the rotor
+back over the relief: 1,376, −576, 7, 2,335 rad/s, until a commit finds no root (400267: step 38). The issue calls the
+pump deadheaded behind a closed valve. The rig's `DirectionalValve` is tandem-centred (P to T open at zero command),
+so its steady state is the rotor at 507.8 rad/s with 158.8 bar through the valve's centre, under the relief.
+
+**What is done.** The world's step solves the coupled step's equations exactly on the line it is given. So a step taken
+again, linearised at the rates the last try ended at, is one Newton iteration on the coupled implicit step: rates
+`r ← m(r)`, `m` the mean rates the world's step gives from rows linearised at `r`. The step is taken again only where
+the linearisation was wrong, and nothing is clamped, damped or loosened:
+- *Departure* (`kn-net-core`, `network/group.rs`, `Network::departure`). At the commit, after the potentials are moved
+  along the step's linearisation to the ports' motion (the potentials the rows put the world's joints against) and
+  before the Newton finish, the potential at each group's node is read. After the finish it is read again. The
+  departure is the largest move of the finish there, as a multiple of the move the linearisation itself made from the
+  solve. That move is counted as at least 1e5 potential tolerances (1e3 Pa in oil, 1e-4 V), below which the finish's
+  move is its own convergence. Near 0 the part is linear over the ports' motion. Near 1 or more the motion crossed an
+  opening (a relief, a valve, a check) the rows did not see. `PortGroup` gains `nodes`, each row's network node.
+- *The tolerance* (`kn-stress`, `couple.rs`, `DEPARTED` = 0.5). Past half the linearisation's own move, the rows
+  pushed the joints with a pressure wrong by more than half of what the motion changed it by. On scene E the
+  departures are below 0.01 at nearly every commit. 14 of 2,398 were past 0.5 (at most 1.6), each settled by one try
+  more. On 400267's rig the try it accepted departed 0.47.
+- *The tries* (`kn-couple`, `search.rs`, `Search`). Plain Newton cycles on 400267's rig with period three (1,376,
+  −576, −34, 1,406, −576 rad/s), and hit any cap. So once a try's residual `F = m − r` turns back against the last
+  try's, the two bracket a root, and the tries go on along the segment between their rates by the Illinois form of
+  regula falsi (Dowell and Jarratt, *BIT* 11, 1971), on the residual's component along it, `f(θ) = F · W d`. `W` is
+  each port's line's fall with its rate at the step's first solve, so `f` is a power in every port's units. Tries that
+  do not turn back are Newton's own (test: `tries_that_do_not_turn_back_are_newtons`, bit for bit; and
+  `tries_that_turn_back_are_bracketed_and_converge`, `atan` from 2, which Newton throws past 100 in three tries). On
+  400267's step 1: the try from 1,376 ends at −576. Bracketed, the tries go to −152 (departure 0.65) and 271 (0.47).
+  The step ends at 529 rad/s, and the rotor settles at 507.77.
+- *The step* (`kn-couple-lod`, `step.rs`; `Domain::keep`, `finish`, `departed`, `retry`). A domain whose groups are
+  coupled in the world keeps (`Coupled::keep`: its couplings' record and its counts). The world is cloned as the step
+  is handed to it. The domain finishes its commit after the world's step, and if it departed, the world is put back,
+  the domain retakes the step at its search's next rates, and the world steps again. At most `MOST_RETRIES` (8) tries
+  more, the last standing whether or not it departed. Every domain commits once, after the last try. A domain that
+  kept but did not depart is solved again at the rates its last try was linearised at, giving the same lines. One
+  domain alone (scene E) keeps `World::step_coupled`'s overlap: it is solved beside the contact search and finished
+  beside the readout, and commits there unless it departed.
+- *The network goes back without a copy* (`network/finish.rs`). `Network::commit` is split into `finish` (motion,
+  Newton finish, imbalance, departure) and the advance of every element's state. Between them the elements are as at
+  the step's start, except a part whose finish committed over short steps (`substep.rs`), whose copies at the start
+  are kept. `Network::rewind` puts back those elements, every potential and each port's secant point as at the
+  solve's start (kept by the solve while groups are found). The skipped parts' lines stay kept for the next solve to
+  serve again. A part the solve did solve is marked not ready to be skipped, as its latency's count of quiet solves
+  would otherwise count the step twice: conservative, it may solve a part once more than needed. A copy of the whole
+  network a step cost 1.1 ms by its save and 310 µs by a derived clone on scene E (its step about 0.9 ms). The rewind
+  copies its potentials (648) and secant points alone.
+
+**Not done.** Clamping the rates or damping the rows: either stops real motion. The rotor does turn through
+standstill when the relief flow reverses. Loosening the commit's tolerance: the cycle has no fixed point to loosen
+toward. Linearising at the end rate without retaking the world's step: that is the period-3 cycle itself.
+
+**Test** (`kn-stress`, `couple/tests/relief.rs`,
+`a_light_rotor_driven_hard_into_its_pumps_relief_settles_without_ringing`). Seed 400267's rig with its parameters
+written out, 240 steps. Every step's solve and commit converge and the rotor turns forward. At the end the motor's and
+the pump's torques agree to 1e-3, and the last 60 steps' speed spreads less than 0.1 %. Main: the rotor turns back at
+step 1 (−576.3 rad/s), and the commit goes unconverged at step 26. Here: 1,376, 529, 487, 499 ... 507.77 rad/s,
+158.8 bar, both torques 35.2228 N·m. §133's rigs (`pump.rs`, `lift.rs`) pass unchanged.
+
+**Seeds.** 400267, 101503 and 102427 hold. 400159, 401655, 100727, 102735, 401583, 100079, 100087, 100103, 100107,
+100163, 100187, 101235, 108747, 112939, 200403, 200911, 201035, 201431 and 201455 hold. Every coupled seed from 400003
+to 402999 (750, `fuzz seed`): main 749 hold, 400267 fails (step 38, unconverged); here all 750 hold.
+
+**Scenes** (`hash` example, all scenes, 1,200 steps, on main at 62237cc and here). Every line is "same" on the pool
+and on one thread. Only E-hydraulics changes (ce9174488d11ef87 to 38a28bb600ea577a). With the tolerance set out of
+reach, E's hash is main's, so keeping, finishing apart and the general path change nothing until a step is retaken.
+`stress e-hydraulics 1 600 120`: no faults, failed solves or unconverged steps; determinism the same.
+
+**Cost** (scene E, `probe e 1 1200` with the profile, interleaved, three runs each, this 4-core machine). Main 2.47 ms
+a step, here 2.53 (+2.3 %). The world's clone is 34 µs a step, the keep about 1 µs. 7 of 1,200 steps are taken
+again, each costing about a step more (its worst step 6 to 11 ms against main's 4 to 7). `stress e-hydraulics 1 600
+120`, interleaved, two runs each: 9.4 ms a frame against 10.0 (+6.5 %): physics 5.85 to 6.01, networks 2.85 to 3.00,
+coupling 0.78 to 0.99; the network step 0.91 ms against 1.00. The world's clone is the place to look: only what its
+step writes needs keeping.
+
+**Save (§124).** The departure is the network's and its save holds it. `finished`, the unwound copies and the solve's
+start are within a step, never across one, and are not saved. `hydraulics_round_trips_bit_for_bit_with_its_couplings`
+passes.

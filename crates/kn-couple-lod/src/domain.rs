@@ -17,7 +17,7 @@ pub trait Domain: Send {
     fn prepare(&mut self, _world: &mut World) {}
     /// [`crate::Phase::Read`], after [`Domain::prepare`], once a step: whether the step may have to be taken again for
     /// it (it couples something inside the world's step, `Domain::couple`, from a linearisation its commit can depart
-    /// far from: `docs/decisions.md` §1XX), keeping what [`Domain::retry`] goes back to if so. `false` by default.
+    /// far from: `docs/decisions.md` §138), keeping what [`Domain::retry`] goes back to if so. `false` by default.
     fn keep(&mut self, _world: &World) -> bool {
         false
     }

@@ -241,7 +241,7 @@ impl<S: Scalar> Coupled<S> {
     }
 
     /// Before it senses, once a step: keeps its state if its groups are coupled in the world (a commit can then depart
-    /// from the line the world's step took them on, and the step be taken again: `docs/decisions.md` §1XX); whether it
+    /// from the line the world's step took them on, and the step be taken again: `docs/decisions.md` §138); whether it
     /// kept. A real-valued network's alone ([`Grouped`]).
     pub fn keep(&mut self) -> bool
     where

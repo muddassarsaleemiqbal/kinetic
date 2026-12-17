@@ -72,7 +72,7 @@ impl Port {
     }
 
     /// Before a solve that takes the step again from its start (a coupled step whose commit departed from its rows'
-    /// line, `docs/decisions.md` §1XX): tells the network where the joint is, as [`Port::sense`] does, but with `rate`
+    /// line, `docs/decisions.md` §138): tells the network where the joint is, as [`Port::sense`] does, but with `rate`
     /// as its rate (the mean rate it moved at over the try undone, [`Port::mean_rate`]), so the step is linearised
     /// where that try ended.
     pub fn sense_at<S: Scalar, T: Element<S>, W: Joints + ?Sized>(
