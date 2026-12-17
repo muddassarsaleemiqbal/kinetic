@@ -11,3 +11,4 @@ mod pto;
 mod rig;
 mod shaft;
 mod shift;
+mod winch;

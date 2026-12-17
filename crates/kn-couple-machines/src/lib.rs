@@ -3,7 +3,8 @@
 //! hinges ([`DrivelineLink`]). The five-phase step, the engines', machines' and stores' links and the networks' ports
 //! are plan 1.19's.
 //!
-//! It depends only on `kn-drivetrain`, `kn-physics`, `kn-math` and `kn-units`. No Bevy.
+//! It depends only on `kn-drivetrain`, `kn-physics`, `kn-math` and `kn-units`; its tests also on `kn-net-fluid`,
+//! `kn-net-core` and `kn-couple`, for MECH-07's winch. No Bevy.
 
 mod drivetrain_link;
 

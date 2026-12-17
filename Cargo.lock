@@ -3583,8 +3583,11 @@ dependencies = [
 name = "kn-couple-machines"
 version = "0.1.0"
 dependencies = [
+ "kn-couple",
  "kn-drivetrain",
  "kn-math",
+ "kn-net-core",
+ "kn-net-fluid",
  "kn-physics",
  "kn-units",
 ]

@@ -11949,3 +11949,79 @@ and have not changed it:
   for one. With either, the cranking heat loss (or the delay's cold law, ENG-08's fit) can be set to it, and the plugs
   will decide at −20 °C or they will not. Until then ENG-02's start is green as §221 states it ("only with sufficient
   CCA" at −20 °C, "only with glow plugs" at −30 °C).
+
+## 247. MECH-07: the winch on a world, its ports' drives joined with the driveline's, a spring-applied brake to hold the load, the ports settled at the joints' rates (issue #115) (2026-12-17)
+
+`kn-couple-machines/src/tests/winch/bench.rs` builds the winch §213 left: the oil network of `kn-net-fluid` and the
+driveline of `kn-drivetrain` on the same hinges, the motor's and pump's mechanical ports coupled to their joints with
+`kn-couple`'s `Port`, `Line` and `apply`. `kn-net-fluid`, `kn-net-core` and `kn-couple` are dev-dependencies only:
+the bench is a test, as every other MECH and DT case of the crate is, and plan 1.19's five-phase step and network
+links are not built ahead of it.
+
+**The step.** The brake is set from the lines' pressures at the last commit; the ports are sensed and the network
+solved; each port's drive line is collected, and the pump's prime mover adds `c (ω_set − ω)` (1,500 rpm,
+`c` = 4,000 N·m·s/rad, so the pump's 120 N·m moves it 0.02 %); the link's `before` sets every shaft's drive; the ported
+joints then take their lines, with the driveline's own drive on those shafts added in (zero on this winch, but a
+torque `line.apply`'d to the motor's shaft would otherwise be lost), and `apply` puts them on, last, so the port's
+drive wins; the world steps, the link's `after` and the ports read it, and the network commits.
+
+**The ports are settled at the joints' end-of-step rates, not at their angles' mean.** `Port::settle` tells the
+network the mean rate `(θ₁ − θ₀)/h`, which equals the end rate when the world steps `θ₁ = θ₀ + h ω₁` (no step split
+into substeps; the bench counts any and the case asserts none). On this tree the two disagree: while the brake holds,
+the hinges' angles move up to 9.6 rad/s a step against rates of 1e-9, and while lifting, with the planetary's mesh-loss
+row slipping, by 0.2 rad/s. That is issue #114's item 3 (a loaded rigid bounded row lets the angles drift; §212).
+Settled from the angles, the network read the drift as the motor turning: it pumped oil for it, the held motor port sat
+at 66 bar instead of venting, and the angle-measured creep was 9.6 mm/s on a stuck brake. The bench's `settle` reads
+the joint's angle and rate; when #114 is fixed, `Port::settle` and it agree and the bench can go back to it.
+
+**The circuit** (each part an estimate where the case names none): the case's 40 L/min is the pump's delivery (no
+slip; 26.7 cc/rev at 1,500 rpm); a 300 bar relief; one open-centre section with a motor spool, its A and B lines open
+to the tank in neutral as a counterbalance valve needs (`kn-net-fluid`'s `SectionalValve`, Sun Hydraulics' advice),
+2e-5 m² a work path (13 bar at 40 L/min) and its centre passage sized for 10 bar; 13 mm hoses of 5 m to the winch; the
+counterbalance valve at the case's 280 bar and 3:1 on the motor's lifting port, piloted from the other line, its check
+rated 40 L/min; the motor at the case's 50 cc, `η_hm` 0.92, and a leakage `G` that makes `η_v` 0.95 exactly at the
+case's lifting point (the constructor's `slip` is a fraction of `D ω`, so `(1 − 0.95)/0.95`). The driveline: the
+motor's shaft (0.006 kg·m², rotor and brake discs, estimated), a spring-applied brake on it, one planetary stage of
+`1 + k` = 20 with its ring held and the case's 92 % on its sun (a winch's two or three stages folded into one, §213),
+and the drum's shaft carrying `m r²` + 1.5 kg·m² and the load's weight as a torque.
+
+**The brake.** The case asks the centred winch to hold its load with under 1 mm/s of creep. No counterbalance valve
+can do that in front of a motor of `η_v` 0.95: the valve seats tight (0.3 mL/min at 100 bar), but the motor leaks
+from its loaded port to its vented one, and the load creeps at `G Δp / D`. The bench measures it, without the brake:
+22.5 mm/s at 156.5 bar across the motor, the leakage's prediction to 0.1 %. Winch drives hold on a spring-applied,
+pressure-released multi-disc brake between the motor and the gearbox, and use the counterbalance valve to lower
+(recalled from makers' winch-drive literature, not checked). So the bench has one: a `Clutch` against the housing on
+the motor's shaft, 240 N·m (1.5 times the lifting torque, estimated), lifted by the higher of the valve's A and B lines
+through a shuttle between 10 and 25 bar (estimated), set from the last commit's pressures. `validation.md`'s row now
+says the load holds on the brake.
+
+**Lowering.** The case asks it smooth and free of cavitation. Two choices made it so, each found by running it:
+- The counterbalance valve's poppet opens to 1e-5 m² (passing 40 L/min at about a fifth open, its excess about 5 bar
+  above the 280). At 2.5e-5 m² (`kn-net-fluid`'s own 40 L/min tests' size) a full step of the lever into lowering set
+  up a sustained 2 Hz cycle: the load overran the pump, the B line cavitated to −0.9 bar, the pilot collapsed and the
+  poppet shut on its 60 ms lag, and the brake set and lifted each cycle. The smaller poppet's gain is about a seventh;
+  the same step then rings down within a second, though its first swing still cavitates the B line and sets the brake
+  once.
+- The lever is eased from centre to full lowering over one second, as an operator does. With that, the brake lifts
+  once and stays off, the load never rises, the B line's lowest is 0.01 bar gauge, and the speed settles within a
+  second. (With the ramp the 2.5e-5 m² poppet passes too; the smaller one is kept for its margin to a step.)
+
+**Results** (240 Hz; every step converges, none is split):
+
+| | Case | Bench | Error |
+|---|---|---|---|
+| Drum torque, lifting | 2,942 N·m | 2,942 N·m | 0.0 % |
+| Motor torque | 159.9 N·m | 159.9 N·m | 0.0 % |
+| Motor Δp | 218.4 bar | 218.4 bar | 0.0 % |
+| Motor speed | 760 rpm | 749 rpm | −1.5 % |
+| Line speed | 0.597 m/s | 0.588 m/s | −1.5 % |
+| Hold creep (brake) | < 1 mm/s | 4e-8 mm/s | |
+| Lowering | smooth, no cavitation | −0.647 m/s ± 0.00 % over 2 s; pilot 36.7 bar; motor port 193 bar; lowest node 0.01 bar | |
+
+The speeds are 1.5 % low because the valve's closed lands leak (`kn-net-fluid` takes 0.1 % of a path's full area): of
+the pump's 39.99 L/min the motor gets 39.44. A bigger valve leaks more (the leak scales with the area, the path's drop
+with its inverse square), so the work area was chosen for a leak under 1.5 % and a path drop of 13 bar. The pump
+works at 248 bar. Lowering is 8 % faster than lifting: the motor, overrun as a pump, takes the pump's flow plus its own
+leakage back from the loaded port. The pressures settle where the hand balance puts them: the overrun motor raises
+`η_hm T/D` = 156 bar, so the valve opens at a pilot of `(280 − 156)/4` = 31 bar plus its 5 bar of opening, 36 bar, with
+the motor port 156 bar above it.
