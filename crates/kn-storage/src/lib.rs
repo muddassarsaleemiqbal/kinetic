@@ -14,3 +14,4 @@ pub mod lead_acid;
 pub mod lithium;
 pub mod pack;
 pub mod supercap;
+pub mod tank;

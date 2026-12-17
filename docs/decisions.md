@@ -10353,3 +10353,36 @@ checked.
 ST-05: charging from empty at 100 A to 2.7 V and discharging at 200 A for 25 s, every step's voltage and the terminal
 energy (60.7 kJ in, 52.79 kJ out for six cells) match the closed forms well inside 0.2 %; 72 hours' self-discharge
 leaves 2.2704 V.
+
+## 189. Tanks: the whole liquid as a rigid payload plus each mode's lag as a force, an exact free surface in a box, and the baffled damping (plan 1.15, part 5) (2026-12-17)
+
+The design's §5.2 splits the liquid into a rigid `m₀` (the payload) and a sloshing `m₁` whose spring force goes to
+`apply_force`. That leaves `m₁`'s weight off the body unless the spring carries it too. Instead the whole liquid is
+the payload, rigid at its level centre, and the force added each step is the mode's lag, `−m₁ q̈ = m₁ (ω² q + 2ζω q̇ +
+f)`, at the mode's height `h₁`. The two are the same model (the payload's `m a` plus `−m₁ q̈` is `m₀ a + m₁ (a + q̈)`),
+but this way standing still on a slope adds nothing, so a tank costs nothing at rest and its weight is right. The
+force uses the specific force of the step before (the coupling's lag); its loop gain is `m₁ / (M + m₁) < 1`, so it is
+stable whatever the tank's share of the body. Each step solves the damped oscillator exactly for the step's force.
+
+`h₁ = h − (L/π) tanh(π h / 2L)` above the floor is the resultant height of the first mode's wall pressure
+(`∝ cosh(k y)`), worked here from potential flow and **not checked against Abramson's or Dodge's text**. The wave's
+swing is bounded at half its compartment's span from where the steady force holds it (it breaks there, losing its
+speed). Near full the roof stops the slosh: `m₁` fades to nothing by a smoothstep from 95 % full (an estimate).
+Vertical specific forces under 0.5 m/s² (falling, upside down) work the frequency from 0.5 (an estimate).
+
+The free surface is the plane normal to the specific force holding the volume exactly, found in closed form for a box
+(see `tank/surface.rs`), including where it cuts the floor or roof and upside down; the pick-up's depth is its
+distance below that plane plus the mode's wave there (its departure from steady, as the tilt that moves the liquid's
+centre as the mode does). The rigid payload's inertia is the liquid block's, as if it turned with the tank (it does
+not, in yaw: an overestimate left for later). Only box tanks are built; cylinders and lofted shapes, the vapour
+headspace, freezing and lateral baffles are left for later.
+
+Damping: 0.015 bare (the design's), 0.35 with any transverse baffles. The design gives 0.18–0.35 for perforated
+baffles; **0.35 is chosen at the top of that range because at 0.30 three baffles cut the surge only 2.92×, short of
+ST-06's threefold target** (shorter compartments reduce `m₁` only from 79 % to 57 % at half full; the cut comes
+mostly from the damping). The target and the chosen damping are therefore not independent; a sourced damping for a
+given baffle (Abramson ch. 4's ring-baffle results) should replace it.
+
+ST-06 (14 × 2.6 × 2.6 m wagon of diesel, half full): ω 0.7903 rad/s bare and 2.6924 with 3 baffles, `m₁` 31 336 and
+22 733 kg, all within 0.01 % of the closed forms; braking at 1.5 m/s² the surge above `m a` is 44.9 kN bare and 13.8 kN
+baffled (3.26×); a pick-up on a slope matches the exact depth to 1e-9 m from level to 17°, starving where it should.
