@@ -42,6 +42,7 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-net-dc`, `kn-net-ac`, `kn-net-fluid` | One crate per flow domain. |
 | | `kn-net` | The facade: the core at its root, each domain as a module. |
 | coupling | `kn-couple` | A network's mechanical port on a multibody joint. |
+| | `kn-couple-lod` | The one 240 Hz step driver: the world and its coupled domains in their fixed phases. |
 | stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`). |
 | game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers. |
 | | `kn-agent-host` | The agent player's link, offscreen picture and input injection. |

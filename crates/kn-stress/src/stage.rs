@@ -1,52 +1,12 @@
 //! A scene's simulation: one world and the networks coupled to it, stepped together, each phase timed.
 
-use std::time::Instant;
-
-use rayon::prelude::*;
-
 use kn_couple::Line;
+pub use kn_couple_lod::Split;
 use kn_math::Complex;
 use kn_physics::{Absorbed, World};
 
 use crate::Coupled;
 use crate::hash::Hasher;
-
-/// Where one step's time went, wall clock, ms.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Split {
-    /// The multibody world's step.
-    pub physics: f64,
-    /// The networks' solves and commits.
-    pub networks: f64,
-    /// The ports: sensing, drive lines, settling.
-    pub coupling: f64,
-    /// The scene's own work before the step: its controls, and scene I's weld solves.
-    pub control: f64,
-    /// Whether a switch, fuse, relay, breaker or fault changed the networks' topology this step.
-    pub event: bool,
-}
-
-impl Split {
-    /// The step's whole time.
-    #[must_use]
-    pub fn total(&self) -> f64 {
-        self.physics + self.networks + self.coupling + self.control
-    }
-
-    /// Adds another step's.
-    pub fn add(&mut self, other: &Self) {
-        self.physics += other.physics;
-        self.networks += other.networks;
-        self.coupling += other.coupling;
-        self.control += other.control;
-        self.event |= other.event;
-    }
-}
-
-/// Milliseconds since `t`.
-fn ms(t: Instant) -> f64 {
-    t.elapsed().as_secs_f64() * 1e3
-}
 
 /// A world and its coupled networks.
 pub struct Stage {
@@ -72,95 +32,10 @@ impl Stage {
         Self { world, nets: Vec::new(), ac: Vec::new(), dt, lines: Vec::new() }
     }
 
-    /// One coupled step. Independent networks are solved in parallel; each is deterministic on its own, so the
-    /// results never depend on the threads.
+    /// One coupled step, in the one step driver's order (`kn_couple_lod::step`): the networks sense, solve and
+    /// drive their joints, the world steps, and the networks settle and commit.
     pub fn step(&mut self) -> Split {
-        let mut split = Split::default();
-        let dt = self.dt;
-        // One network and no AC: solved beside the contact search and committed beside the readout, on the world's
-        // pool (`World::step_coupled`), bit for bit as the steps below in turn.
-        if self.ac.is_empty()
-            && let [net] = self.nets.as_mut_slice()
-            && net.ports() > 0
-        {
-            let start = Instant::now();
-            net.sense(&self.world);
-            let awake = net.drives_awake(&self.world);
-            split.coupling = ms(start);
-            let lines = &mut self.lines;
-            let networks = &mut split.networks;
-            let coupling = &mut split.coupling;
-            self.world.step_coupled(
-                awake,
-                || {
-                    let t = Instant::now();
-                    net.solve(dt);
-                    *networks += ms(t);
-                    (net, networks, coupling)
-                },
-                |world, (net, _, c)| {
-                    let t = Instant::now();
-                    lines.clear();
-                    net.drive(lines);
-                    kn_couple::apply(world, lines);
-                    **c += ms(t);
-                },
-                |world, (net, _, c)| {
-                    let t = Instant::now();
-                    net.settle(world, dt);
-                    **c += ms(t);
-                },
-                |(net, networks, _)| {
-                    let t = Instant::now();
-                    net.commit();
-                    *networks += ms(t);
-                },
-            );
-            // The overlapped time is charged to the networks once; physics is the rest of the wall time.
-            split.physics = ms(start) - split.networks - split.coupling;
-            return split;
-        }
-        // The networks run on every thread, whatever pool the world's step left this thread in (`kn_physics::wide`).
-        let (nets, ac, world) = (&mut self.nets, &mut self.ac, &self.world);
-        kn_physics::wide(|| {
-            let t = Instant::now();
-            nets.par_iter_mut().for_each(|c| c.sense(world));
-            ac.par_iter_mut().for_each(|c| c.sense(world));
-            split.coupling += ms(t);
-            let t = Instant::now();
-            nets.par_iter_mut().for_each(|c| {
-                kn_physics::profile::phase("task: network solve", || c.solve(dt));
-            });
-            ac.par_iter_mut().for_each(|c| {
-                kn_physics::profile::phase("task: network solve", || c.solve(dt));
-            });
-            split.networks += ms(t);
-        });
-        let t = Instant::now();
-        self.lines.clear();
-        for c in &self.nets {
-            c.drive(&mut self.lines);
-        }
-        for c in &self.ac {
-            c.drive(&mut self.lines);
-        }
-        kn_couple::apply(&mut self.world, &self.lines);
-        split.coupling += ms(t);
-        let t = Instant::now();
-        self.world.step();
-        split.physics += ms(t);
-        let (nets, ac, world) = (&mut self.nets, &mut self.ac, &self.world);
-        kn_physics::wide(|| {
-            let t = Instant::now();
-            nets.par_iter_mut().for_each(|c| c.settle(world, dt));
-            ac.par_iter_mut().for_each(|c| c.settle(world, dt));
-            split.coupling += ms(t);
-            let t = Instant::now();
-            nets.par_iter_mut().for_each(|c| kn_physics::profile::phase("task: network commit", || c.commit()));
-            ac.par_iter_mut().for_each(|c| kn_physics::profile::phase("task: network commit", || c.commit()));
-            split.networks += ms(t);
-        });
-        split
+        kn_couple_lod::step(&mut self.world, (&mut self.nets, &mut self.ac), &mut self.lines, self.dt)
     }
 
     /// Takes in `other`, a stage stepped apart from this one until now (`World::absorb`): its world joins this one's

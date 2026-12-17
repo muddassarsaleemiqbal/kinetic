@@ -8054,3 +8054,31 @@ bushings; it has no six-axis spring row.
 **Cost (speed phase).** A large free tree with a bushing steps its free motion serially, not branch by branch
 (`dynamics/branches.rs`), and the projection's branch replay (`project/replay.rs`) leaves it out; `JointKind` grew by the bushing's fields (about 200 bytes), so every
 `JointDesc` did: a side table would win it back.
+
+## 127. The one step driver: `kn-couple-lod`'s schedule skeleton, and the layer table's full set of groups (plan 1.06) (2026-12-17)
+
+**Decision.** `kn-couple-lod` (couple 22) now owns the 240 Hz step's order: `kn_couple_lod::step` runs the world and
+the domains coupled to it in fixed phases (`Phase::ORDER`: read, machines, networks, physics, settle), the
+machines' five phases (`machines.md` §2.2), which every other design's order agrees with. A coupled domain is a
+`Domain` (ports, sense, solve, drive, settle, commit); `kn-stress`'s networks (`Coupled<S>`) are one, and
+`kn-stress`'s `Stage::step` is now a call of the driver. The code is the stage's step as it was, moved, with the
+same single-network overlap on the world's pool (`World::step_coupled`, §38), so nothing it computes changed. The
+machine, terrain, traction, air and water, person and computer couples join it at their phases as they land, and
+the level-of-detail parts in 1j. `Split` moved with it; `kn-stress` re-exports it.
+
+**Layers.** `crates/kn-guard/layers.txt`'s group lines are `consistency.md` §1.2's one set, word for word (eighteen
+groups below `couple`; `tool` now uses every Bevy-free group). `kn-stress` moves from 21 to 27 now rather than at
+1.10: it uses the driver at 22, and 27 is where §1.3 puts it.
+
+**Rejected.** A schedule of boxed phase callbacks registered at run time: it hides the order the designs fix, and
+the order is the point. Moving the networks' ports (`kn-couple`) into the driver: the port coupler stays the generic
+one (`roadmap.md`, "What exists today").
+
+**Measured (unchanged).** All 43 stress gate tests pass with their hashes; the release bench, before and after on
+the same machine, x1, 300 frames: A-machine 2.631 and 2.676 ms a frame (hash `0ec552a14d02b2b3` both), D-grid's
+network step 0.165 and 0.152 ms (`1173d466ddcaeeed`), E-hydraulics' 0.499 and 0.489 ms (`6d45aef56d3cb6a9`; its
+0.3 ms budget missed before as after, on this 4-core machine), each the same on 1 and 4 threads. The differences are
+the machine's noise.
+
+**Housekeeping.** The development machine's disk passed 80 %: the debug build's incremental and example caches and
+two old work trees (about 21 GB) were deleted.

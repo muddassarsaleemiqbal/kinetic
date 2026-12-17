@@ -3559,6 +3559,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-couple-lod"
+version = "0.1.0"
+dependencies = [
+ "kn-couple",
+ "kn-physics",
+ "rayon",
+]
+
+[[package]]
 name = "kn-flowview"
 version = "0.1.0"
 dependencies = [

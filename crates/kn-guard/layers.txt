@@ -6,14 +6,30 @@
 # not a table edit.
 #
 # group NAME uses GROUP... [bevy]
+# The group lines are `docs/design/consistency.md` §1.2's one set, word for word (plan 1.06).
 group foundation uses
 group physics uses foundation
 group networks uses foundation
-group couple uses foundation physics networks
-group stress uses foundation physics networks couple
-group game uses foundation physics networks couple stress bevy
-group app uses foundation physics networks couple stress game bevy
-group tool uses foundation
+group terrain uses foundation
+group traction uses foundation terrain
+group machines uses foundation
+group airwater uses foundation
+group damage uses foundation physics
+group weather uses foundation
+group person uses foundation
+group lod uses foundation physics networks
+group view uses foundation
+group build uses foundation view
+group world uses foundation terrain traction build
+group script uses foundation
+group computers uses foundation script
+group career uses foundation
+group sound uses foundation
+group couple uses foundation physics networks terrain traction machines airwater damage weather person lod view build world script computers career
+group stress uses foundation physics networks terrain traction machines airwater damage weather person lod view build world script computers career couple
+group game uses foundation physics networks terrain traction machines airwater damage weather person lod view build world script computers career sound couple stress bevy
+group app uses foundation physics networks terrain traction machines airwater damage weather person lod view build world script computers career sound couple stress game bevy
+group tool uses foundation physics networks terrain traction machines airwater damage weather person lod view build world script computers career sound couple stress
 
 # crate GROUP RANK
 kn-units foundation 0
@@ -42,8 +58,9 @@ kn-net-fluid networks 12
 kn-net networks 13
 
 kn-couple couple 20
+kn-couple-lod couple 22
 
-kn-stress stress 21
+kn-stress stress 27
 
 kn-shell game 30
 kn-agent-host game 30

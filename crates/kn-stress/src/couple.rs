@@ -157,3 +157,37 @@ impl<S: Scalar> Coupled<S> {
 
 #[cfg(test)]
 mod tests;
+
+impl<S: Scalar> kn_couple_lod::Domain for Coupled<S>
+where
+    Self: Send,
+{
+    fn ports(&self) -> usize {
+        Self::ports(self)
+    }
+
+    fn drives_awake(&self, world: &World) -> bool {
+        Self::drives_awake(self, world)
+    }
+
+    fn sense(&mut self, world: &World) {
+        Self::sense(self, world);
+    }
+
+    fn solve(&mut self, dt: f64) {
+        // A failed solve is counted on the network (`failures`); the step goes on, as it always has.
+        let _ = Self::solve(self, dt);
+    }
+
+    fn drive(&self, lines: &mut Vec<Line>) {
+        Self::drive(self, lines);
+    }
+
+    fn settle(&mut self, world: &World, dt: f64) {
+        Self::settle(self, world, dt);
+    }
+
+    fn commit(&mut self) {
+        Self::commit(self);
+    }
+}

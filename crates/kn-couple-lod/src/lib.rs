@@ -1,0 +1,21 @@
+//! The one step driver (plan 1.06; `docs/design/consistency.md` §1.3, couple rank 22): each 240 Hz step runs the
+//! multibody world and the domains coupled to it in one fixed order ([`Phase`]), which every design had drawn for
+//! itself (machines §2.2, air and water §4, terrain §6, traction §5, person §4, computers §5). The domain couples
+//! (rank 21) never call each other: what one domain gives another passes through this schedule.
+//!
+//! This is its skeleton. Today's domains are the networks, coupled through their mechanical ports (`kn-couple`), so
+//! [`step`] runs [`Phase::Read`], [`Phase::Networks`], [`Phase::Physics`] and [`Phase::Settle`]; the machines,
+//! terrain, traction, air and water, person and computer couples join it at their phases as they land, and the
+//! level-of-detail parts (which rate each island and network steps at) in 1j (`docs/design/lod.md` §7).
+//!
+//! It depends on `kn-couple` and `kn-physics`, and no Bevy.
+
+mod domain;
+mod phase;
+mod split;
+mod step;
+
+pub use domain::Domain;
+pub use phase::Phase;
+pub use split::Split;
+pub use step::step;
