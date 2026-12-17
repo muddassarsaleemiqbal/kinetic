@@ -9914,3 +9914,32 @@ none is gated. TY-03's gas-law case, 2.20 bar at 20 °C to 2.53 at 50 °C, is th
 **Not built here**: rim bottoming's grip of 0.50 and four times the rolling resistance are the caller's to apply when
 `VerticalSpring::bottomed`; the rim row itself, and rim slip on a loose bead as a scalar spin state, are the
 vehicle's (plan 1.14).
+
+## 172. The thermal network's numbers come from the tyre's size and rubber's properties; the grip window's fall is an estimate (plan 1.11, part 6) (2026-12-17)
+
+`tyres.md` §4.1 gives the network's equations, its convection `h(v)` and road conduction forms, but no capacities or
+conductances. **Chosen** (`thermal`): they come from the size and from rubber's textbook properties (density
+1,150 kg/m³, specific heat 1,900 J/(kg·K), conductivity 0.25 W/(m·K)); the surface node is the design's 1.5 mm over
+the crown, the carcass 10 mm over crown and sidewalls (8.1 kg for a 205/55R16, a car tyre's mass), the gas `m c_v`;
+the cavity's inner convection 30 W/(m²·K); the road's `k_eff` is `2/√π` times rubber's and asphalt's effusivities in
+series, 526 W·s^½/(m²·K), so `G_sr` is the mean flux of a sliding contact over its dwell `2a/v`. The step is backward
+Euler, a 3×3 tridiagonal solve by Cramer's rule, at 60 Hz: within 7e-4 K of a 6 kHz run over a hard 20 s stint, and
+exact at the steady state (the heat in balances the heat out to 1e-7).
+
+**What it gives, against the design's estimates**: at 20 m/s the surface answers in 5 s (design: 1–2 s; a 1.5 mm
+rubber layer's own diffusion time is 20 s, so 1–2 s needs a thinner node) and the carcass in about 160 s (design:
+30–120 s). An hour at 30 m/s with 1.2 kW of rolling loss settles the carcass at 32 °C and the gas at 29 °C, raising
+2.2 bar by 0.1 bar: cooler than the common rule of thumb of a 0.2–0.3 bar rise, because the design's `h(v)` over the
+whole sidewall and the patch's conduction carry most of the heat away. The forms are the design's and the numbers
+physical; calibrating them needs a measured warm-up (Farroni et al. 2014's data, or a manufacturer's), which is not in
+hand. The tests gate the order of magnitude (surface 1–10 s, carcass 30–300 s).
+
+**The grip window**: the design gives each compound's window and cites Grosch (1963), whose master curve makes friction
+at a fixed speed a bell in temperature. Outside the window `λ_T` falls as a Gaussian over 30 K to a floor of 0.55;
+both numbers are estimates. TY-05's thermal half, cold against warm slick grip within 10 % of a published ratio, is
+data-blocked: no measured ratio is in hand. The model gives a slick 0.60 of its warm grip at 30 °C and 0.78 at 50 °C.
+
+**Wear**: `k_w = 2.1e-11 m³/J` as designed; its 6.4 mm over 50,000 km asks 2.1 J of sliding work a metre, a plausible
+average. Blistering past the window's top + 20 K doubles the wear every 10 K (the design says only "rises sharply").
+The shoulder's share of heat and wear under camber (`Crown::lateral_load`) is not split into the single surface node;
+a per-shoulder node waits for a test that needs it.

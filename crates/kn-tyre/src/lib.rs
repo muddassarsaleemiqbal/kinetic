@@ -15,3 +15,4 @@ pub mod patch;
 #[cfg(test)]
 mod reference;
 pub mod relax;
+pub mod thermal;
