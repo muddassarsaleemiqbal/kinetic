@@ -110,6 +110,9 @@ pub struct Commit {
     pub edit: Edit,
 }
 
+/// A terrain save: the step count, the world's save, the cut soil, the weather ticks run and their remembered weather.
+type Saved = (u64, Vec<u8>, Vec<(u32, Ledger)>, u64, Vec<(Weather, Seconds)>);
+
 /// What one step did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StepReport {
@@ -126,17 +129,22 @@ pub struct StepReport {
 /// The terrain: its world, the count of steps run, and the soil cut for each body not yet taken away.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Terrain {
-    world: World,
+    pub(super) world: World,
     step: u64,
     /// Each body's cut soil, by body.
     cut: Vec<(u32, Ledger)>,
+    /// Weather ticks run so far.
+    pub(super) ticks: u64,
+    /// The weather of the last ticks, oldest first, back to the earliest a region put away has missed (streaming's
+    /// catch-up, `terrain.md` §2.5); empty while no region is away.
+    pub(super) history: Vec<(Weather, Seconds)>,
 }
 
 impl Terrain {
     /// Fresh terrain over `ground`.
     #[must_use]
     pub fn new(ground: MacroMap) -> Self {
-        Self { world: World::new(ground), step: 0, cut: Vec::new() }
+        Self { world: World::new(ground), step: 0, cut: Vec::new(), ticks: 0, history: Vec::new() }
     }
 
     /// The world.
@@ -174,9 +182,12 @@ impl Terrain {
             }
         }
         report.landed = advance_parcels(&mut self.world, dt);
+        self.catch_up_strays();
         if self.step.is_multiple_of(WEATHER_EVERY) {
             // The weather tick stands for every step since the last one.
-            weather_tick(&mut self.world, weather, Seconds::new(dt.value() * 240.0));
+            let tick = Seconds::new(dt.value() * 240.0);
+            weather_tick(&mut self.world, weather, tick);
+            self.remember(*weather, tick);
             for key in self.world.patch_keys() {
                 self.world.bake(key);
             }
@@ -244,12 +255,13 @@ impl Terrain {
         }
     }
 
-    /// The whole terrain, with its step count.
+    /// The whole terrain, with its step count and the weather the regions put away have missed.
     ///
     /// # Errors
     /// Where the binary form fails.
     pub fn save(&self) -> Result<Vec<u8>, SaveError> {
-        kn_save::to_bytes(&(self.step, self.world.save()?, &self.cut)).map_err(SaveError::Form)
+        kn_save::to_bytes(&(self.step, self.world.save()?, &self.cut, self.ticks, &self.history))
+            .map_err(SaveError::Form)
     }
 
     /// The terrain saved in `bytes`, over `ground`.
@@ -257,8 +269,7 @@ impl Terrain {
     /// # Errors
     /// Where the bytes are not a terrain save.
     pub fn restore(ground: MacroMap, bytes: &[u8]) -> Result<Self, SaveError> {
-        let (step, world, cut): (u64, Vec<u8>, Vec<(u32, Ledger)>) =
-            kn_save::from_bytes(bytes).map_err(SaveError::Form)?;
-        Ok(Self { world: World::restore(ground, &world)?, step, cut })
+        let (step, world, cut, ticks, history): Saved = kn_save::from_bytes(bytes).map_err(SaveError::Form)?;
+        Ok(Self { world: World::restore(ground, &world)?, step, cut, ticks, history })
     }
 }

@@ -1,8 +1,10 @@
 //! The 240 Hz step.
 
 mod run;
+mod stream;
 
 #[cfg(test)]
 mod tests;
 
 pub use run::{Commit, Edit, RELAX_EVERY, RELAX_PASSES, StepReport, Terrain, WEATHER_EVERY};
+pub use stream::{BRING, STOW, Streamed};

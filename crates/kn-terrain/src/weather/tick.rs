@@ -7,11 +7,11 @@
 //! (issue #109, `decisions.md` §130) rather than being guessed.
 
 use kn_terrain_soil::SoilKind;
-use kn_terrain_world::{CellPos, PATCH_CELLS, PUDDLE_MAX_NM, World};
+use kn_terrain_world::{CELL, CellPos, PATCH_CELLS, PUDDLE_MAX_NM, PatchKey, World};
 use kn_units::{Meters, MetersPerSecond, Seconds};
 
 /// The weather over the terrain, as the weather systems (plan 1.30, 1.31) will pass it; for now the caller's.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Weather {
     /// Rain falling, as a depth of water per second.
     pub rain: MetersPerSecond,
@@ -19,6 +19,20 @@ pub struct Weather {
     pub evaporation: MetersPerSecond,
     /// The water table's height, where there is one.
     pub water_table: Option<Meters>,
+    /// A band of rain passing over, where there is one: its rain falls on top of [`Self::rain`].
+    pub front: Option<Front>,
+}
+
+/// A band of rain moving east, as a front passes (`terrain.md` §7.1, T5): its rain falls on every cell whose centre
+/// lies from `lead - width` to `lead` east. The caller moves `lead` as the front goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Front {
+    /// Its leading edge, east.
+    pub lead: Meters,
+    /// How wide it is, east to west.
+    pub width: Meters,
+    /// The rain falling under it, as a depth of water per second.
+    pub rain: MetersPerSecond,
 }
 
 /// A saturation byte for saturated ground.
@@ -71,21 +85,31 @@ fn nanometres(rate: MetersPerSecond, dt: Seconds) -> u32 {
 
 /// Runs the weather over every made patch, in patch order, for a tick of `dt`.
 pub(crate) fn weather_tick(world: &mut World, weather: &Weather, dt: Seconds) {
-    let rain = nanometres(weather.rain, dt);
+    let keys = world.patch_keys();
+    weather_over(world, weather, dt, &keys);
+}
+
+/// Runs the weather over the patches `keys`, in their order, for a tick of `dt`. Each cell's tick reads only that
+/// cell, so a patch ticked alone, later, gets what it would have got with the rest (streaming's catch-up, §2.5).
+pub(crate) fn weather_over(world: &mut World, weather: &Weather, dt: Seconds, keys: &[PatchKey]) {
+    let base = nanometres(weather.rain, dt);
+    let under =
+        weather.front.map_or(base, |f| nanometres(MetersPerSecond::new(weather.rain.value() + f.rain.value()), dt));
     let evaporation = nanometres(weather.evaporation, dt);
-    for key in world.patch_keys() {
+    for &key in keys {
         let origin = key.origin();
         let mut cells = Vec::with_capacity(1024);
         for z in 0..PATCH_CELLS {
             for x in 0..PATCH_CELLS {
                 let cell = CellPos::new(origin.x + x, origin.z + z);
-                let under = weather.water_table.is_some_and(|t| world.surface(cell) <= t.value());
+                let under_table = weather.water_table.is_some_and(|t| world.surface(cell) <= t.value());
                 let soak = conductivity_for(world, cell, dt);
-                cells.push((cell, under, soak));
+                let rain = if weather.front.is_some_and(|f| f.covers(cell)) { under } else { base };
+                cells.push((cell, under_table, soak, rain));
             }
         }
         let Some(patch) = world.patch_mut(key) else { continue };
-        for (cell, under, soak) in cells {
+        for (cell, under, soak, rain) in cells {
             let Some((moisture, frost)) = patch.moisture_frost(cell) else { continue };
             let Some(water) = patch.puddle_nm(cell) else { continue };
             let moisture = if under { SATURATED } else { moisture };
@@ -100,6 +124,14 @@ pub(crate) fn weather_tick(world: &mut World, weather: &Weather, dt: Seconds) {
             patch.set_moisture_frost(cell, moisture, frost);
             patch.set_puddle_nm(cell, standing);
         }
+    }
+}
+
+impl Front {
+    /// Whether its rain falls on `cell`: the cell's centre lies under the band.
+    fn covers(self, cell: CellPos) -> bool {
+        let x = (f64::from(i32::try_from(cell.x).unwrap_or(i32::MAX)) + 0.5) * CELL.value();
+        (self.lead.value() - self.width.value()..=self.lead.value()).contains(&x)
     }
 }
 

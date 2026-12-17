@@ -2,7 +2,7 @@ use kn_terrain_soil::SoilKind;
 use kn_terrain_world::{CellPos, MacroMap, PatchKey, Strata};
 use kn_units::{Meters, MetersPerSecond, Seconds};
 
-use crate::{Commit, Edit, Terrain, Weather};
+use crate::{Commit, Edit, Front, Terrain, Weather};
 
 /// Units in a metre: 1 m / 40 µm.
 const PER_METER: i64 = 25_000;
@@ -199,4 +199,54 @@ fn a_cut_carries_the_bank_to_the_tick_whichever_way_its_commits_arrive() {
     assert_eq!(a.cut().len(), 1);
     let restored = Terrain::restore(layered(), &a.save().unwrap()).unwrap();
     assert_eq!(restored, a);
+}
+
+#[test]
+fn a_front_rains_only_on_the_cells_under_it() {
+    // A band from 0.5 m to 1.5 m east raining 36 mm/h (1e-5 m/s): cell 5's centre, 0.6875 m east, is under it and
+    // its clay keeps 10,000 - 100 nm (as above); with the band moved to end at 0.5 m, the cell gets nothing.
+    let front = |lead| Weather {
+        front: Some(Front { lead: Meters::new(lead), width: Meters::new(1.0), rain: MetersPerSecond::new(1e-5) }),
+        ..Weather::default()
+    };
+    assert_eq!(one_tick(SoilKind::Clay, front(1.5)), (0, 9_900));
+    assert_eq!(one_tick(SoilKind::Clay, front(0.5)), (0, 0));
+}
+
+#[test]
+fn ground_put_away_and_brought_back_ends_as_ground_kept() {
+    // A dug patch on clay under a front that moves on across it at 1 m/s; one terrain keeps it made, the other puts
+    // it away while every machine is far, runs on, and brings it back: the weather it missed is run on it then.
+    let ground = || MacroMap::flat(0, Strata::new(&[(SoilKind::Clay, 5 * PER_METER)]));
+    let (mut kept, mut away) = (Terrain::new(ground()), Terrain::new(ground()));
+    let cell = CellPos::new(5, 5);
+    let units = i32::try_from(-PER_METER / 10).unwrap();
+    let dig = || vec![Commit { body: 0, sub: 0, edit: Edit::Bank { cell, units } }];
+    let far = [(Meters::new(9_000.0), Meters::new(0.0))];
+    let here = [(Meters::new(0.0), Meters::new(0.0))];
+    let mut stowed = false;
+    for step in 0..240 * 12 {
+        let seconds = f64::from(u32::try_from(step).unwrap()) / 240.0;
+        let weather = Weather {
+            rain: MetersPerSecond::new(2e-6),
+            front: Some(Front {
+                lead: Meters::new(seconds - 2.0),
+                width: Meters::new(3.0),
+                rain: MetersPerSecond::new(1e-5),
+            }),
+            ..Weather::default()
+        };
+        let work = if step == 0 { dig() } else { Vec::new() };
+        let _ = kept.step(work.clone(), &weather, DT);
+        let _ = away.step(work, &weather, DT);
+        let at = if (240..240 * 9).contains(&step) { &far } else { &here };
+        let done = away.stream(at).unwrap();
+        stowed |= done.stowed > 0;
+    }
+    assert!(stowed, "the patch never went away");
+    assert_eq!(away.world().stowed_regions(), Vec::new());
+    assert_eq!(away, kept);
+    // The front crossed the cell while it was away: more stands than the plain rain left.
+    let p = kept.world().patch(PatchKey::of(cell)).unwrap();
+    assert!(p.puddle_nm(cell).unwrap() > 12 * 1_900);
 }

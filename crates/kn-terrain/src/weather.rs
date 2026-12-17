@@ -2,5 +2,5 @@
 
 mod tick;
 
-pub use tick::Weather;
-pub(crate) use tick::weather_tick;
+pub use tick::{Front, Weather};
+pub(crate) use tick::{weather_over, weather_tick};

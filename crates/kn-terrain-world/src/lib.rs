@@ -13,6 +13,7 @@ mod patch;
 mod press;
 mod relax;
 mod save;
+mod stow;
 mod strata;
 mod world;
 
@@ -29,5 +30,6 @@ pub use patch::{FinePatch, PATCH_AREA, PUDDLE_MAX_NM};
 pub use press::{PRESSURE_HIGH, PRESSURE_LOW};
 pub use relax::{SETTLE, START_MARGIN, relax_pass};
 pub use save::{REGION_PATCHES, RegionKey, SaveError};
+pub use stow::Stowed;
 pub use strata::Strata;
 pub use world::World;

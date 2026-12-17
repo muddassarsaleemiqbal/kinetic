@@ -9235,3 +9235,50 @@ and T3's are; the owner has put speed after the rest of the plan, and T4 joins t
 can still tip: each wheel's and shoe's sideways grip is capped by its load of the step before, not by its load as the
 step is solved. The solver has no friction row whose cap follows another row's force within the step; issue #112 asks
 for one. T4's machines start outside the worked ground, let down before they turn or plough, so its runs do not meet it.
+
+## 153. Streaming: regions far from every machine are put away and brought back exactly, and run the weather they missed (plan 1.10, part 16) (2026-12-17)
+
+**What.** `terrain.md` §2.5's streaming, for scene T5. `World::stow` puts a region away: its fine patches and loose
+blocks become its Zstandard delta (`save_region`, §2.5's per-region file, kept in memory as the design's region
+cache) and their buffers are freed; `World::unstow` loads it back bit for bit. `Terrain::stream` takes the machines'
+places each step: a region is brought back once a machine is within 512 m of it (`BRING`, the design's prefetch
+ring) and put away once every machine is beyond 768 m (`STOW`); the gap keeps a machine on a region's edge from
+loading and dropping it over and over. A region comes back in the call that finds it near, before any step can
+reach it, so a step never waits and never reads the macro ground in its place, and what is resident depends only on
+where the machines are, never on how long a load takes. That is the design's rule "streaming must never change
+results" kept by construction; the randomised-delay test it asks for belongs to the asynchronous loader of the speed
+phase, which is not built: loads are synchronous for now.
+
+**Whole regions, not 256 m of patches.** The design keeps fine patches resident within 256 m and flushes the rest
+patch by patch. A delta is saved per 1,024 m region, so the rings here are whole regions: a region within 512 m of a
+machine is resident, all of it. It holds more patches than the design's rings would at the edge of a busy region, and
+nothing changes in what the simulation does. Patch-by-patch eviction inside a region is left for the speed phase,
+where memory, not correctness, decides it.
+
+**Only a quiet region goes.** A region goes only when nothing in it or its eight neighbours is settling, due a caving
+check or in the air, so no relaxation, caving or landing parcel can reach into it while it is away. Should a change
+reach a region away all the same (`make_near`, through which every patch and block is made), the region is brought
+back first and its missed weather is run at the end of that step (`take_strays`); on a working site this never
+happens, and a test shows the result is the same as had it stayed.
+
+**The ledger counts the soil away.** A region away keeps, to the tick, what its bank had lost and its loose soil, as
+it held them when it went; `World::dug` and `World::total` add them, so `Site::balanced` holds with any part of the
+world away. A full save keeps the regions away, away.
+
+**The weather it missed.** The 1 Hz tick reads and writes each cell alone (its surface soil, its water, the water
+table), so a patch ticked later with the same weather gets exactly what it would have got with the rest.
+`Terrain` remembers each tick's weather from the oldest tick a region away has missed (nothing while no region is
+away), and a region brought back runs those ticks on its patches, in order, then bakes them (§2.5 healing catch-up,
+for the weather that exists; rut healing waits for its model).
+
+**A rain front.** `Weather::front`: a band of rain moving east, its rain on every cell whose centre is under it, on
+top of the steady rain. The caller moves it. (Freezing waits for frozen soil's conductivity, issue #109.)
+
+**Tests.** A region put away keeps its soil in the ledger and comes back bit for bit, a full save keeping it away;
+a busy region and its neighbours stay; a change reaching into a region away brings it back first and ends as had it
+stayed (`kn-terrain-world`). A front rains only on the cells under it, by hand: 10,000 nm in a second at 1e-5 m/s,
+less clay's 100 nm (`kn-terrain`). A dug clay patch put away while a front crosses it and brought back ends exactly
+as the one kept (with its catch-up switched off, the test fails).
+
+**Effect.** No scene streams yet (T5 will), so nothing they do changes; their hashes change because a terrain save now
+holds the weather tick count and the regions away (none).

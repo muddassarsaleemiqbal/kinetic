@@ -1,4 +1,4 @@
-//! The whole terrain state: every region's delta and what is in motion (the awake blocks, the faces to check, the
+//! The whole terrain state: every region's delta, the regions put away, and what is in motion (the awake blocks, the faces to check, the
 //! parcels in the air), so a restored world goes on exactly as the saved one would have.
 
 use kn_terrain_soil::Ledger;
@@ -8,6 +8,7 @@ use crate::coord::{BlockKey, PatchKey};
 use crate::macro_tile::MacroMap;
 use crate::parcel::Parcel;
 use crate::save::{RegionKey, SaveError};
+use crate::stow::Stowed;
 use crate::world::World;
 
 /// The saved state.
@@ -20,6 +21,7 @@ struct Saved {
     next_parcel: u64,
     overflow: Ledger,
     baked: BakedLayer,
+    stowed: Vec<(RegionKey, Stowed)>,
 }
 
 impl World {
@@ -40,6 +42,7 @@ impl World {
             next_parcel: self.next_parcel,
             overflow: self.overflow,
             baked: self.baked.clone(),
+            stowed: self.stowed.iter().map(|(k, s)| (k, s.clone())).collect(),
         };
         kn_save::to_bytes(&saved).map_err(SaveError::Form)
     }
@@ -60,6 +63,9 @@ impl World {
         world.next_parcel = saved.next_parcel;
         world.overflow = saved.overflow;
         world.baked = saved.baked;
+        for (k, s) in saved.stowed {
+            let _ = world.stowed.get_or_insert_with(k, || s);
+        }
         Ok(world)
     }
 }

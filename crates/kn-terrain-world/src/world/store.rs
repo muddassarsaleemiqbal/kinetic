@@ -2,7 +2,7 @@
 
 use kn_terrain_soil::{Ledger, SoilKind};
 
-use crate::coord::{BlockKey, CellPos, PATCH_CELLS, PatchKey};
+use crate::coord::{BlockKey, CellPos, PatchKey};
 use crate::directory::Directory;
 use crate::loose::LooseBlock;
 use crate::macro_tile::MacroMap;
@@ -32,6 +32,10 @@ pub struct World {
     /// Ticks a cell could not hold (a cell holds 2,684 kg of one kind at most, 89.5 m of loose gravel on one
     /// column): kept here so the total never changes; zero on any real site.
     pub(crate) overflow: Ledger,
+    /// The regions put away (`terrain.md` §2.5, streaming).
+    pub(crate) stowed: Directory<crate::save::RegionKey, crate::stow::Stowed>,
+    /// Regions brought back because a change reached into them while away, for the caller's weather catch-up.
+    pub(crate) strays: Vec<(crate::save::RegionKey, u64)>,
 }
 
 impl World {
@@ -48,6 +52,8 @@ impl World {
             next_parcel: 0,
             baked: crate::bake::BakedLayer::default(),
             overflow: Ledger::new(),
+            stowed: Directory::new(),
+            strays: Vec::new(),
         }
     }
 
@@ -159,30 +165,15 @@ impl World {
         Some((lower, strata.ticks(depth, lower)?))
     }
 
-    /// The bank dug out below the macro ground, over every made patch, by kind, to the tick: what the ground has lost
-    /// to cuts and caving, worked out from the ground itself. A cell raised above the macro ground counts nothing.
+    /// The bank dug out below the macro ground, over every made patch and every region put away, by kind, to the
+    /// tick: what the ground has lost to cuts and caving, worked out from the ground itself. A cell raised above the
+    /// macro ground counts nothing.
     /// `None` where a count passes an integer.
     #[must_use]
     pub fn dug(&self) -> Option<Ledger> {
-        let mut sum = Ledger::default();
-        for (key, patch) in self.patches.iter() {
-            let origin = key.origin();
-            for z in 0..PATCH_CELLS {
-                for x in 0..PATCH_CELLS {
-                    let cell = CellPos::new(origin.x + x, origin.z + z);
-                    let (Some(bank), Some(original)) = (patch.bank(cell), patch.original(cell)) else { continue };
-                    let depth = i64::from(original) - i64::from(bank);
-                    if depth <= 0 {
-                        continue;
-                    }
-                    let ticks = self.strata(cell)?.ticks(0, depth)?;
-                    if !SoilKind::ALL.iter().zip(ticks).all(|(&k, n)| sum.add(k, n)) {
-                        return None;
-                    }
-                }
-            }
-        }
-        Some(sum)
+        let mut sum = self.dug_in(None)?;
+        let (mut away, _) = self.stowed_soil();
+        sum.absorb(&mut away).then_some(sum)
     }
 
     /// Marks the patches whose faces `cell` can reach for a caving check, and wakes the loose soil around it.
@@ -208,20 +199,17 @@ impl World {
         self.loose.get(BlockKey::of(cell)).map_or([0; 8], |b| b.cell(cell.in_block()))
     }
 
-    /// All the loose soil, on the ground and in the air, with any that could not be stored.
+    /// All the loose soil, on the ground (in the regions put away too) and in the air, with any that could not be
+    /// stored.
     #[must_use]
     pub fn total(&self) -> Ledger {
         let mut sum = self.overflow;
         for p in &self.parcels {
             let _ = sum.add(p.kind, u64::from(p.ticks));
         }
-        for (_, b) in self.loose.iter() {
-            for i in 0..crate::loose::BLOCK_AREA {
-                for (k, n) in SoilKind::ALL.iter().zip(b.cell(i)) {
-                    let _ = sum.add(*k, u64::from(n));
-                }
-            }
-        }
+        let _ = sum.absorb(&mut self.loose_in(None));
+        let (_, mut away) = self.stowed_soil();
+        let _ = sum.absorb(&mut away);
         sum
     }
 
@@ -275,6 +263,9 @@ impl World {
         for dz in [-SEAM, 0, SEAM] {
             for dx in [-SEAM, 0, SEAM] {
                 let key = PatchKey::of(CellPos::new(cell.x + dx, cell.z + dz));
+                if !self.stowed.is_empty() {
+                    self.fetch(key);
+                }
                 let ground = &self.ground;
                 let _ = self.patches.get_or_insert_with(key, || FinePatch::from_macro(key, ground));
             }
