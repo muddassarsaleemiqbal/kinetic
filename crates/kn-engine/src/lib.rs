@@ -11,6 +11,7 @@ pub mod air;
 pub mod combustion;
 pub mod crank;
 pub mod engine;
+pub mod exhaust;
 pub mod friction;
 pub mod gas;
 pub mod governor;

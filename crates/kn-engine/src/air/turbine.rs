@@ -84,14 +84,14 @@ pub struct Rotor {
 }
 
 impl Rotor {
-    /// A rotor scaled from the compressor wheel `diameter` (m), with a wheel and shaft's inertia as `4.5 × 10⁻⁵
+    /// A rotor scaled from the compressor wheel `diameter` (m), with a wheel and shaft's inertia as `8 × 10⁻⁵
     /// (D / 60 mm)⁵` kg·m² and a bearing loss of 0.5 kW at 100,000 rpm for a 60 mm wheel, scaling as `D³`: both
     /// estimates (typical heavy-duty turbochargers; no published table in hand).
     #[must_use]
     pub fn scaled(diameter: f64) -> Self {
         let s = diameter / 0.060;
         let w = 100_000.0 * core::f64::consts::PI / 30.0;
-        Self { inertia: 4.5e-5 * s * s * s * s * s, loss: 500.0 * s * s * s / (w * w) }
+        Self { inertia: 8e-5 * s * s * s * s * s, loss: 500.0 * s * s * s / (w * w) }
     }
 
     /// Steps `omega` over `dt` with turbine power `p_t`, compressor power `p_c` and the bearing loss multiplied by

@@ -7,6 +7,8 @@ use kn_math::det;
 use super::cylinder::{Cylinder, Finished};
 use super::step::{EARLIEST, Engine, Inputs};
 use crate::combustion::{Burn, TDC, diesel_delay};
+use crate::exhaust::formation::OIL_MIST;
+use crate::exhaust::{nox_index, soot_index};
 use crate::gas::{self, CP_AIR, CP_EXHAUST};
 use crate::spec::Ignition;
 
@@ -78,6 +80,12 @@ impl Engine {
         let charge = f.air * CP_AIR * self.air.t_intake;
         self.t_cycle = ((charge + f.exhaust) / (f.exhaust_mass.max(1e-12) * CP_EXHAUST)).max(200.0);
         c.wall += f.wall / self.wall_capacity();
+        let lhv = self.spec.fuel.lhv;
+        let made = &mut self.made;
+        made.soot += f.fuel * soot_index(self.lambda);
+        made.unburnt += (f.chemical - f.released) / lhv;
+        made.nox += if f.fuel > 0.0 { f.fuel * nox_index(f.t_max) } else { 0.0 };
+        made.blue += OIL_MIST * f.blowby_mass;
         let s = self.spec.spark;
         if !self.spec.fuel.is_diesel() && s.knock_control {
             self.retard = if f.knock { self.retard + s.retard_step } else { (self.retard - s.recover_step).max(0.0) };

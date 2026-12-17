@@ -10,7 +10,7 @@
 mod cylinder;
 mod fuel;
 #[cfg(test)]
-mod rig;
+pub(crate) mod rig;
 mod spec;
 mod step;
 #[cfg(test)]

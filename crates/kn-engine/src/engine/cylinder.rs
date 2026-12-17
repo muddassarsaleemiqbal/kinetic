@@ -38,6 +38,8 @@ pub(super) struct Finished {
     pub exhaust_mass: f64,
     /// Peak pressure, Pa.
     pub p_max: f64,
+    /// Peak temperature, K.
+    pub t_max: f64,
     /// True if the end gas auto-ignited.
     pub knock: bool,
 }
@@ -134,6 +136,7 @@ impl Cylinder {
             exhaust: c.released - work - c.wall - c.blowby,
             exhaust_mass: c.m_ivc - c.blowby_mass + mass,
             p_max: c.p_max,
+            t_max: c.t_max,
             knock: c.knock >= 1.0,
         }
     }

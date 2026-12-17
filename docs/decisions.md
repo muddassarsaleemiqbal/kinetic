@@ -11085,7 +11085,7 @@ Greitzer's cubic from zero flow to the peak, a quadratic resistance for reversed
 with a parabolic efficiency island. Its shape numbers (`Ψ_p` 1.30, `Ψ₀` 0.90, `Φ_s` 0.09, `Φ_ch` 0.30, `Φ_opt` 0.17,
 `η_max` 0.76) are estimates of a typical automotive stage, not a published map; no Mach-number effect on the line yet.
 The turbine is a nozzle with a blade-speed-ratio efficiency parabola (Watson & Janota's typical `BSR_opt` 0.7 and
-`η_max` 0.72, from memory). The rotor's inertia, `4.5 × 10⁻⁵ (D/60 mm)⁵` kg·m², and its bearing loss, 0.5 kW at
+`η_max` 0.72, from memory). The rotor's inertia, `8 × 10⁻⁵ (D/60 mm)⁵` kg·m² (raised from `4.5 × 10⁻⁵` in §220), and its bearing loss, 0.5 kW at
 100,000 rpm for a 60 mm wheel scaling as `D³`, are estimates.
 
 **Left out for now:** the intake runners' Helmholtz tuning and variable cam timing in `η_v`; the manifold's own
@@ -11148,3 +11148,36 @@ surge line is 0.09), and boost rising 1.02 → 1.59 → 2.62 bar from idle to 1,
 to each. Each cylinder has one wall temperature (1.5 kJ/K per litre; 75 W/K per litre to the coolant, 25 to the oil
 through the piston), lumped the cycle's wall heat at its fuel decision; the bearings' share of friction goes to the oil
 (§216), the rest of friction half to each. All of these are estimates.
+
+## 220. The exhaust: formation indices, a lumped aftertreatment line, and the boost actuator (plan 1.18, part 7) (2026-12-17)
+
+**What the cycles make** is booked per finished cycle from per-fuel indices: soot `s₀ (1 + k_s max(0, 1.4 − λ)² /
+max(λ, 0.35)²)`, NOx `e₀ exp((T_max − 2,400 K)/250 K)`, the unburnt fuel from the cycle's own books, oil mist as 1 % of
+the blow-by. The shapes follow Heywood 2018 §11.5 and §11.2; the coefficients (`s₀` 1 g/kg, `k_s` 400, `e₀` 30 g/kg,
+1 % oil, white smoke below 500 K) are estimates. A Hiroyasu-type two-step soot model needs the spray's local
+equivalence ratio, which the single-zone cycle does not have; the index is what a single zone can honestly carry.
+
+**The aftertreatment** is its own stepped part outside the engine, reading the engine's `Emissions` and returning the
+back pressure the engine reads next step, so a loading filter raises the pumping. Each brick is one lumped substrate:
+the DOC's logistic light-off at 200 °C with its exotherm; the DPF's 97 % trap (the design's), Darcy–Forchheimer drop
+with the soot cake (Konstandopoulos & Johnson 1989's form), O₂ regeneration at `E/R` 18,000 K and NO₂ (passive)
+regeneration held to the NO₂ half the NOx can supply (C + 2 NO₂ → CO₂ + 2 NO); the SCR's 250–500 °C window and no
+dosing once the DEF freezes at −11 °C (ISO 22241-1). The rate constants, pressure drops, heat capacities and the SCR
+window are estimates.
+
+**The boost actuator.** The controller opens the wastegate or the VGT's vanes in proportion to boost over its limit or
+to the exhaust manifold over the boost past a drive limit (0.5 bar), through a 0.2 s actuator. Without the drive limit
+a VGT held shut at part load ran the manifold to 5 bar and turned the brake torque negative with pumping; without the
+lag the vanes and the boost oscillated at full load.
+
+**Two corrections to part 4.** The turbine's power is read at no less than 50 rad/s, as the rotor's step already was:
+`η ∝ BSR` near rest, so the power read at zero speed was zero and a stopped rotor never started (MECH-05's first run
+had no boost at all). The rotor inertia's scale is raised from `4.5 × 10⁻⁵` to `8 × 10⁻⁵` kg·m² at 60 mm, which agrees
+better with the passenger-car rotor inertias of about `2.5 × 10⁻⁵` at 45–50 mm I recall from the literature scaled by
+`D⁵` (still an estimate, from memory); with the smaller value ENG-04's spool took 0.5–0.9 s, faster than any real 6.7 L.
+
+**ENG-04** runs the 6.7 L six governed at 1,600 rpm on a dynamometer of 3 kg·m² whose load rises with speed (so a sag
+cannot run away into a stall), 0 → 1,000 N·m at the set speed. With the filter: boost 1.25 → 2.99 bar, 10→90 % in
+1.78 s, the speed sagging to 1,223 rpm; soot peaks at the limiter's λ 1.15 and ends at 4 % of its peak at λ 1.88; the
+filter catches 97 % and its drop rises from 0.8 to 2.8 kPa. Without it, 1.64 s. The "with and without DPF" of the
+case is both runs; the transient is the governed load step, the reading of "0 → 100 % load" a genset or a tractor sees.

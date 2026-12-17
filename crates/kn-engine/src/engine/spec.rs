@@ -67,13 +67,18 @@ impl Spark {
     }
 }
 
-/// The boost controller: a wastegate (or VGT vanes) opened in proportion to boost over its limit.
+/// The boost controller: a wastegate (or VGT vanes) opened in proportion to boost over its limit, or to the exhaust
+/// manifold's pressure over the boost past `drive` (a VGT's vanes are never held shut against a choking turbine).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Boost {
     /// The boost limit, Pa absolute.
     pub limit: f64,
-    /// The pressure over the limit that opens the wastegate fully (or closes nothing more on the vanes), Pa.
+    /// The pressure over either limit that opens fully, Pa.
     pub band: f64,
+    /// The most the exhaust manifold may stand over the boost, Pa.
+    pub drive: f64,
+    /// The actuator's first-order time constant, s.
+    pub lag: f64,
 }
 
 /// The walls' thermal masses and their paths to the coolant and the oil.

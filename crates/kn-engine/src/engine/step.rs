@@ -9,8 +9,10 @@ use super::spec::EngineSpec;
 use crate::air::{AirInputs, AirState};
 use crate::combustion::{Burn, Surroundings, Table};
 use crate::crank::{Balance, ToothSensor, Wrench};
+use crate::exhaust::Emissions;
+use crate::exhaust::formation::WHITE;
 use crate::friction::{Bearings, WARM};
-use crate::gas::R;
+use crate::gas::{CP_EXHAUST, R};
 use crate::governor::Governor;
 use crate::spec::{SpecError, cylinders};
 
@@ -107,6 +109,8 @@ pub struct Outputs {
     pub reaction: Wrench,
     /// True if a cycle finished this step knocked.
     pub knock: bool,
+    /// The exhaust after the turbine.
+    pub emissions: Emissions,
 }
 
 /// The engine's energy books since it was built, J (and kg of fuel).
@@ -162,6 +166,8 @@ pub struct Engine {
     pub governor: Option<Governor>,
     /// The rack (or throttle) after its actuator.
     pub rack: f64,
+    /// The wastegate's or vanes' opening after its actuator.
+    pub actuator: f64,
     /// The bearings.
     pub bearings: Bearings,
     /// The energy books.
@@ -177,6 +183,10 @@ pub struct Engine {
     /// Mean-value exhaust temperature, K.
     pub t_exhaust: f64,
     pub(super) t_cycle: f64,
+    /// What this step's finished cycles made, kg (in `Emissions`' fields).
+    pub(super) made: Emissions,
+    /// Smoke, smoothed.
+    smoke: Emissions,
     fuel_rate: f64,
     time: f64,
     last_theta: f64,
@@ -204,6 +214,7 @@ impl Engine {
             cylinders: Vec::with_capacity(g.cylinders),
             balance,
             rack: 0.0,
+            actuator: 1.0,
             bearings: Bearings::at(t_block),
             books: Books::default(),
             retard: 0.0,
@@ -212,6 +223,8 @@ impl Engine {
             p_max: p,
             t_exhaust: t,
             t_cycle: t,
+            made: Emissions::default(),
+            smoke: Emissions::default(),
             fuel_rate: 0.0,
             time: 0.0,
             last_theta: theta,
@@ -271,6 +284,7 @@ impl Engine {
         let mu = self.viscosity(i.t_oil);
         self.step_air(i, mu);
         let ahead = theta + 1.5 * w.max(0.0) * dt + 1e-9;
+        self.made = Emissions::default();
         let knock = self.events(i, ahead);
         // The angle average over the step's predicted span (a small centred span at rest).
         let span = w * dt;
@@ -291,6 +305,7 @@ impl Engine {
         self.t_exhaust += (self.t_cycle - self.t_exhaust) * ex;
         let rate = self.spec.geometry.count() * self.last_fuel * w.max(0.0) / self.table.period;
         self.fuel_rate += (rate - self.fuel_rate) * ex;
+        let emissions = self.emissions(dt, ex);
         Outputs {
             torque: gas + inertia - friction + damping * w,
             damping,
@@ -305,6 +320,32 @@ impl Engine {
             oil_pressure,
             reaction: self.balance.reaction(theta, w, gas),
             knock,
+            emissions,
+        }
+    }
+
+    /// The step's exhaust after the turbine, with the smoke smoothed by `ex`.
+    fn emissions(&mut self, dt: f64, ex: f64) -> Emissions {
+        let m = self.made;
+        let a = &self.air;
+        let flow = a.flow_out.max(0.0);
+        let drop = if flow > 1e-6 { a.power_turbine / (flow * CP_EXHAUST) } else { 0.0 };
+        let temperature = (self.t_exhaust - drop).max(200.0);
+        let rate = |kg: f64| kg / dt.max(1e-9);
+        let white = if temperature < WHITE { rate(m.unburnt) } else { 0.0 };
+        self.smoke.black += (rate(m.soot) - self.smoke.black) * ex;
+        self.smoke.white += (white - self.smoke.white) * ex;
+        self.smoke.blue += (rate(m.blue) - self.smoke.blue) * ex;
+        Emissions {
+            flow,
+            temperature,
+            oxygen: (0.232 * (1.0 - 1.0 / self.lambda.max(1.0))).max(0.0),
+            soot: rate(m.soot),
+            unburnt: rate(m.unburnt),
+            nox: rate(m.nox),
+            black: self.smoke.black,
+            white: self.smoke.white,
+            blue: self.smoke.blue,
         }
     }
 
@@ -332,8 +373,11 @@ impl Engine {
         let path = self.spec.air;
         let (vanes, wastegate) = match (self.spec.boost, path.turbo) {
             (Some(b), Some(t)) => {
-                let open = ((self.air.p_boost - b.limit) / b.band.max(1.0)).clamp(0.0, 1.0);
-                if t.turbine.variable { (open, 0.0) } else { (1.0, open) }
+                let a = &self.air;
+                let over = (a.p_boost - b.limit).max(a.p_exhaust - a.p_boost - b.drive);
+                let open = (over / b.band.max(1.0)).clamp(0.0, 1.0);
+                self.actuator += (open - self.actuator) * i.dt / (b.lag + i.dt);
+                if t.turbine.variable { (self.actuator, 0.0) } else { (1.0, self.actuator) }
             }
             _ => (1.0, 0.0),
         };
