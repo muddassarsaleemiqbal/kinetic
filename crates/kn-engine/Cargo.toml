@@ -1,0 +1,15 @@
+[package]
+name = "kn-engine"
+version = "0.1.0"
+description = "Piston combustion engines: the mean-value air path with turbocharger maps, surge and lag, the event-resolved per-cylinder cycle and its crank-angle kernel, knock, Woschni heat loss, Chen–Flynn friction, the governor, smoke and aftertreatment, and the heat it gives its coolant and oil."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-math.workspace = true
+
+[lints]
+workspace = true

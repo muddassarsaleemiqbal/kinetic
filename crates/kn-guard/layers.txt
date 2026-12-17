@@ -69,6 +69,8 @@ kn-drivetrain machines 12
 kn-storage machines 12
 kn-electric-machine machines 12
 
+kn-engine machines 12
+
 kn-couple couple 20
 kn-couple-terrain couple 21
 kn-couple-machines couple 21

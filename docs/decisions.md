@@ -11007,3 +11007,16 @@ run at 2.4 kHz at every eighth of the run.
   What remains is the network (pump, relief, directional valve, counterbalance, motor, tank, hose volumes) and the
   step's order (`sense`, solve, `drive`, the link's `before`, `apply`, the world's step, the link's `after`,
   `settle`), in `kn-couple-machines` with `kn-net-fluid` and `kn-couple` as dependencies (both rank below it).
+
+## 214. `kn-engine` is the engine's physics alone; its seams to the world are plain data (plan 1.18, part 1) (2026-12-17)
+
+`kn-engine` joins `group machines` at rank 12 (`machines.md` §6.1) and depends on `kn-units` and `kn-math` only. The
+layer table forbids it `kn-net-*` and `kn-physics`, so "cooling and oil coupling" and "mounts" are seams of plain
+data: the engine reads its coolant and oil temperatures and oil supply as inputs and gives the heat it rejects to
+each, its crank drive (`τ − c ω`, with a zero-speed hold), and the reaction wrench on its block. `kn-couple-machines`
+(plan 1.19) connects them to `kn-net-heat`'s `HeatSource`s, the crank hinge and the mount joints. Tests drive the
+engine on small rigs inside the crate (a one-inertia shaft stepped as `Drive::Torque` is, a dyno, a resistive set).
+
+The working gas is one ideal gas with `c_v` linear in temperature, so the closed cycle's energy update is exact
+(§215). The cylinders are numbered left bank first; the 60° V12's firing order is derived from an inline six's on
+each bank with each right cylinder 300° after its partner on the shared throw, which a test checks pairs the throws.

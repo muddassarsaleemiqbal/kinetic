@@ -3613,6 +3613,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-engine"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-units",
+]
+
+[[package]]
 name = "kn-flowview"
 version = "0.1.0"
 dependencies = [
