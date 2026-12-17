@@ -3576,6 +3576,8 @@ dependencies = [
  "kn-math",
  "kn-physics",
  "kn-terrain-soil",
+ "kn-terrain-tool",
+ "kn-terrain-world",
  "kn-units",
  "libm",
 ]

@@ -112,13 +112,7 @@ fn plan_cell(world: &World, cell: CellPos, holds: &Holds) -> Option<Cave> {
     if units <= 0 {
         return None;
     }
-    let per_kind = strata.split(depth, units);
-    let mut ticks = [0u64; 8];
-    for ((t, &n), k) in ticks.iter_mut().zip(&per_kind).zip(SoilKind::ALL) {
-        // One unit of bank at a whole density ρ kg/m³ weighs exactly ρ ticks (`terrain.md` §2.4).
-        let rho = floor_u64(k.params().bank_density.value())?;
-        *t = u64::try_from(n).ok()?.checked_mul(rho)?;
-    }
+    let ticks = strata.ticks(depth, units)?;
     Some(Cave { cell, bank: i32::try_from(bank - units).ok()?, ticks })
 }
 

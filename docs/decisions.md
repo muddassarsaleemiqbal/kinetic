@@ -8413,3 +8413,56 @@ the step's start: left for its own issue. The seeds named in #46 and §103 (1000
 fuzz from 400000, main 220 coupled runs, 1 failed (400159), the branch 195, 1 failed (400267); from 100000, 159 and
 138, none failed. With the joints' free motion not ended at the end rate 400267 holds, but the rotors of `pump.rs` gain
 up to 94× their energy: the end rate stays.
+
+## 134. The cutting row, a solver fix for rows that depend on each other, a row's sides moved each step, and soil from the bank into a carried load (plan 1.10) (2026-12-17)
+
+**A bug in the core solver, fixed first.** A drive holding a speed and a resisting row along the same line against
+it (a cylinder pushing a tool into a bank) are two rows that depend on each other, and with both free they ask for
+different speeds. The block's active-set solve dropped one of them as dependent and kept the least-norm answer; the
+resisting row came out below its lower bound, went back to it, was freed again, and after 32 rounds the solve
+ended on a compromise: a cube driven at 0.6 m/s against a 5 kN bank kept 0.6 m/s with the bank carrying nothing,
+and a cube driven from rest reached only half the drive's speed each step. Now a free row the solve leaves unmet
+goes to the bound it pushes towards, before the bounds are checked (a principal pivot on a singular block moves the
+dependent variable to a bound: Cottle, Pang and Stone, *The Linear Complementarity Problem*, 1992, §4.1). A row with
+no finite bound that way stays free, as before, and a dependent row that is met is untouched. The failing test
+came first (`a_drive_against_a_resisting_row_meets_the_weaker_cap`, three cases), and the whole workspace's tests
+were run after the change.
+
+**`World::set_external_row_sides`.** A row's force direction is world-fixed when it is added, but a lip's row must
+point along the way the lip moves, which turns as a bucket curls. The new call moves a row onto new directions or
+points on the same bodies or joints, keeping its kind and kept impulse; it refuses other bodies.
+
+**The cutter (`kn-couple-terrain`, `Cutter`).** One `Resist` row through the lip, against the way it moves, capped at
+Reece's draft from `kn_terrain_tool::cut`. Two choices:
+- **The vertical force is one step behind.** The design asks for `V` as a row dependent on the cutting row inside
+  the sweep; the solver has no such row. `V / H` is fixed by the face's rake and the soil–tool friction, so `V` is
+  the last step's row force times the ratio of the cut that step held, applied for the coming step. A stalled lip is
+  pulled down by what the bank really carried, never by the failure load's `V`; the cost is a 4 ms lag. A true
+  dependent row is noted for the speed phase's solver work, where it belongs with friction's.
+- **The cut is found at the middle of the step's travel** (`Cutter::ahead`, the midpoint rule for `∫ H dt`). A
+  second-order predictor of the step's end velocity was tried and made no measurable difference (1.11 against 1.13
+  mm), so it was taken out.
+
+**Test 19, measured.** The design's prototype cylinder (120 mm bore, 180 L/min, 343 bar relief) as an ideal drive,
+against a 2 m lip cutting firm clay whose depth grows with travel, stops 0.48 mm short of a reference run (flow
+speed until the draft meets the relief force, then `m ẍ = F − H(x, ẋ)` by RK4 at 10 µs); never moves back; and
+holds exactly the relief force on the bank. The shortfall is the world's own step: a body moves by its velocity at
+each step's end, so a slowing body falls short by about `h v₀ / 2`, which halves with the step (0.48, 0.25, 0.12 mm
+at 240, 480, 960 Hz). With an 80 mm bore (0.6 m/s) the same shortfall is 1.13 mm, over the design's 1 mm, for that
+reason alone; the design's tolerance holds at its own prototype's speed. The test's pressure and relief-heat rows
+wait for 1e's hydraulic cylinder.
+
+**Soil out of the bank (`take`) and a carried load (`Load`).** A swept cut lowers each cell's bank by what the
+sweep asked for, no deeper than bedrock, and the soil comes into a ledger by kind from the cell's strata: one unit of
+bank at a whole density `ρ` weighs exactly `ρ` ticks (`terrain.md` §2.4), now one function on `Strata` that the cave
+pass also uses. Test 16 checks a cut through loam into clay against `ρ V` by kind to the tick, and every tick back on
+the ground when it is tipped out. A load keeps its soil as a ledger and puts it on its body through
+`set_body_payload` (§6.3): a level block of its loose volume on the body's floor, the solid cuboid's inertia about
+its centre (Meriam and Kraige). Soil from the bank comes at rest; soil poured leaves at the body's own velocity at the
+load's centre, so pouring gives no kick. Three tests: a body scooping a tonne of clay slows to `M v / (M + m)` and
+keeps that speed while it pours; scooped off the line of its motion, the body turns and the momentum `M v` is kept;
+held on a row, the body puts `(M + m) g` on it. Choices: the load sits on a flat floor the caller gives (a bucket's
+curved floor, its heap and its spill past the heaped capacity come with the bucket in 1e); a load that would not fit
+the ledger is refused whole.
+
+**Next in 1.10.** Rigid bodies on the height field, then the lab and scenes T1–T6.

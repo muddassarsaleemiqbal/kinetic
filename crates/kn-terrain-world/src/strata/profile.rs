@@ -63,4 +63,17 @@ impl Strata {
         }
         out
     }
+
+    /// The ticks of each kind in the bank between `depth` and `depth + thick` under the macro ground: one unit of bank
+    /// at a whole density `ρ` kg/m³ weighs exactly `ρ` ticks (`terrain.md` §2.4: a unit is 0.125² m × 40 µm, a tick
+    /// 625 µg). `None` where a count would not fit.
+    #[must_use]
+    pub fn ticks(&self, depth: i64, thick: i64) -> Option<[u64; 8]> {
+        let mut ticks = [0u64; 8];
+        for ((t, &n), k) in ticks.iter_mut().zip(&self.split(depth, thick)).zip(SoilKind::ALL) {
+            let rho = crate::relax::floor_u64(k.params().bank_density.value())?;
+            *t = u64::try_from(n).ok()?.checked_mul(rho)?;
+        }
+        Some(ticks)
+    }
 }

@@ -1,0 +1,118 @@
+//! A carried load: an exact ledger of soil, and the payload it puts on its body.
+//!
+//! The soil sits on the body's floor as a level block of its loose volume: `V = Σ mₖ / ρ_loose,k` over the kinds
+//! (loose density, §3.5), as deep as `V` over the floor's area. Its centre is half that depth above the floor's centre,
+//! and its inertia about that centre is the solid cuboid's, `m (b² + c²) / 12` about each axis for the two sides across
+//! it (Meriam & Kraige, *Engineering Mechanics: Dynamics*, 7th ed., 2012, Appendix D). The payload goes on the body
+//! through `World::set_body_payload` (§6.3), never `set_mass`, so the packed solver is left alone. Soil that comes in
+//! from the bank comes at rest, so the body pays the momentum to bring it to its own speed; soil poured out leaves at
+//! the body's own velocity at the load's centre, so pouring gives no kick.
+
+use kn_math::{DMat3, DVec3};
+use kn_physics::{BodyId, Payload, World};
+use kn_terrain_soil::{Ledger, SoilKind};
+use kn_units::{Kilograms, Meters};
+
+/// The soil a body carries on a floor of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Load {
+    body: BodyId,
+    floor: DVec3,
+    width: f64,
+    length: f64,
+    soil: Ledger,
+}
+
+impl Load {
+    /// An empty load on `body`'s floor: its centre at `floor` in the body's frame (metres from its centre of mass
+    /// along its axes), the body's `+y` up through it, `width` along the body's `x` and `length` along its `z`.
+    /// `None` for a floor that is not finite or has no area.
+    #[must_use]
+    pub fn new(body: BodyId, floor: DVec3, width: Meters, length: Meters) -> Option<Self> {
+        let (width, length) = (width.value(), length.value());
+        let real = floor.is_finite() && width.is_finite() && length.is_finite() && width > 0.0 && length > 0.0;
+        real.then_some(Self { body, floor, width, length, soil: Ledger::new() })
+    }
+
+    /// The soil carried, by kind.
+    #[must_use]
+    pub const fn soil(&self) -> &Ledger {
+        &self.soil
+    }
+
+    /// The body it rides on.
+    #[must_use]
+    pub const fn body(&self) -> BodyId {
+        self.body
+    }
+
+    /// Takes in all of `soil` from the bank, where it was at rest, and puts the new load on the body. False, and
+    /// nothing moved, where a count would overflow or the body takes no payload.
+    pub fn fill(&mut self, world: &mut World, soil: &mut Ledger) -> bool {
+        let mut next = self.soil;
+        let mut from = *soil;
+        if !next.absorb(&mut from) || !world.set_body_payload(self.body, self.payload_of(&next), DVec3::ZERO) {
+            return false;
+        }
+        self.soil = next;
+        *soil = from;
+        true
+    }
+
+    /// Pours `ticks` (at most all it holds) out, shared among the kinds as `Ledger::take` shares them, leaving at the
+    /// body's own velocity at the load's centre, and returns them. Nothing pours where the body takes no payload.
+    pub fn pour(&mut self, world: &mut World, ticks: u64) -> Ledger {
+        let mut next = self.soil;
+        let out = next.take(ticks);
+        let after = self.payload_of(&next);
+        // Where the body's own point leaves: the remaining load's centre, or the whole load's when it all goes
+        // (`set_body_payload` measures the exchange there).
+        let at = if after.mass.value() > 0.0 { after.centre } else { self.payload().centre };
+        let Some(entry) = velocity_at(world, self.body, at) else { return Ledger::new() };
+        if !world.set_body_payload(self.body, after, entry) {
+            return Ledger::new();
+        }
+        self.soil = next;
+        out
+    }
+
+    /// The payload the load puts on its body.
+    #[must_use]
+    pub fn payload(&self) -> Payload {
+        self.payload_of(&self.soil)
+    }
+
+    /// Its loose volume, m³.
+    #[must_use]
+    pub fn volume(&self) -> f64 {
+        volume(&self.soil)
+    }
+
+    fn payload_of(&self, soil: &Ledger) -> Payload {
+        let mass = soil.mass().value();
+        if mass <= 0.0 {
+            return Payload::NONE;
+        }
+        let (b, c) = (self.width, self.length);
+        let h = volume(soil) / (b * c);
+        let k = mass / 12.0;
+        let inertia = DMat3::from_diagonal(DVec3::new(k * (h * h + c * c), k * (b * b + c * c), k * (b * b + h * h)));
+        Payload { mass: Kilograms::new(mass), centre: self.floor + DVec3::Y * (0.5 * h), inertia }
+    }
+}
+
+/// The loose volume of `soil`, m³: each kind's mass over its loose density.
+fn volume(soil: &Ledger) -> f64 {
+    SoilKind::ALL.iter().fold(0.0, |sum, &k| {
+        let mut one = Ledger::new();
+        let mass = if one.add(k, soil.ticks(k)) { one.mass().value() } else { 0.0 };
+        sum + mass / k.params().loose_density.value()
+    })
+}
+
+/// The world velocity of the point `at` (in `body`'s frame) of `body`.
+fn velocity_at(world: &World, body: BodyId, at: DVec3) -> Option<DVec3> {
+    let pose = world.pose(body)?;
+    let (v, w) = world.velocity(body)?;
+    Some(v + w.cross(pose.rotation * at))
+}

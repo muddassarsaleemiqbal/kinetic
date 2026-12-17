@@ -11,6 +11,8 @@ publish.workspace = true
 kn-math.workspace = true
 kn-physics.workspace = true
 kn-terrain-soil.workspace = true
+kn-terrain-tool.workspace = true
+kn-terrain-world.workspace = true
 kn-units.workspace = true
 libm.workspace = true
 
