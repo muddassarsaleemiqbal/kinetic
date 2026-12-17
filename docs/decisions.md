@@ -8102,3 +8102,34 @@ being the last one. The power into an element is not its heat (a capacitor or an
 `dissipated` is the element's own, not the network's.
 
 **Also.** The lock file of §127's commit missed `kn-stress`'s new dependency on `kn-couple-lod`; it is in this commit.
+
+## 129. Soil laws, `kn-terrain-soil`: what is built from cited data, and what waits for data (plan 1.07) (2026-12-17)
+
+**Decision.** `kn-terrain-soil` (terrain 10) holds `terrain.md` §3's laws as pure functions and data: the eight soil
+kinds with §3.5's parameters, Wong's Table 2.3 rows as published (checked against NASA/TM-20250006958 Table 1), the
+ledger in 625 µg ticks with an exact largest-remainder split, Bekker's pressure–sinkage with Reece's width correction
+below 0.25 m, Wong's unloading and reloading line and the plastic rut, compaction resistance over virgin and
+rutted ground, Janosi–Hanamoto and Wong–Preston-Thomas shear, Terzaghi–Vesić bearing capacity with De Beer's shape
+factors and Terzaghi's local-shear reduction, Culmann's face height and Rankine's tension crack, the wet states of
+clay and loam, Stefan's frost step, and the peat mat's capacity. Fifteen tests check them against hand calculations
+and Vesić's published factor table (`terrain.md` §8 cases 1, 2, 6, 11 and 12).
+
+**Corrections to the design, found while building it.**
+- Wong–Preston-Thomas's law passes `τ_max` at `K_w`, but its own maximum is there only for `K_r ≈ 0.661`: at 0.75 it
+  peaks 0.3 % higher a little later, at 0.85 1.3 %, at 0.95 3.6 % (measured on the law). At `K_r = 1` it is not
+  Janosi–Hanamoto's (it overshoots by 5.4 %), so `K_r = 1` uses Janosi–Hanamoto's law, as §3.2 intends.
+- One moisture exponential `exp(−α_w (S_r − 0.55))` cannot meet both of Wong's soil pairs: the clay's rows need
+  `α_w = 8.2`, the loam's (both sides of 0.55) about 36. The wet states are instead the published rows themselves,
+  joined geometrically in the moduli and straight in `n`, as changes from each kind's reference state, with nothing
+  extrapolated past the wettest row.
+- §3.1 gives Reece's width correction "where b < 0.15 m" and the formula with `b_ref = 0.25 m`; the formula's
+  0.25 m is used, since only it joins Bekker's form without a step.
+- Dividing a mass by 625e-9 gave 1 kg as 1,599,999 ticks; the ledger multiplies by the exact 1,600,000 per kilogram.
+
+**What waits for data (issue to follow).** Each is a law with no cited per-soil numbers yet, so the crate leaves it
+out or takes the number as an argument rather than inventing one: `k_0` and `A_u` per soil (Wong 2008 §2.4's
+repetitive-loading data; `SoilParams::reload` is `None`), the frozen strength `σ_c0` and `k` per soil (Andersland &
+Ladanyi 2004, Ladanyi 1988), frozen soils' thermal conductivity, the compaction index's effect on the moduli and on
+cohesion, Proctor optimum moisture and density per soil, moisture rows for sand, gravel, peat, silt, snow and crushed
+rock, cohesion and friction against moisture, the peat mat's drop in moduli once torn, and Culmann's `H*(L)` for a
+finite crest. The general-to-local shear blend by compaction is left to the caller.

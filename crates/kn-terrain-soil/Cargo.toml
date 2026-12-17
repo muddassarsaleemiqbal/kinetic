@@ -1,0 +1,16 @@
+[package]
+name = "kn-terrain-soil"
+version = "0.1.0"
+description = "Soil: its kinds, the exact mass ledger, sinkage with unloading, shear, bearing capacity, slope stability, moisture and frost."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+libm.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,61 @@
+//! Mud: the wet state of clay and loam (`terrain.md` §3.5, "Mud by moisture content"), anchored to Wong's Table 2.3
+//! rows for one soil at two moistures: heavy clay (WES) at 25 % and 40 %, sandy loam at 15 % and 22 %
+//! (Wong, *Theory of Ground Vehicles*, 4th ed., 2008). Their saturations are the design table's: 0.55 and 0.88 for
+//! the clay, 0.35 and 0.65 for the loam.
+//!
+//! Between its two anchors a soil's sinkage exponent moves in a straight line with saturation and its moduli
+//! geometrically (a straight line in their logarithms, since Wong's moduli fall by factors: the clay's `k_φ` 15 times,
+//! the loam's 35), each taken as a change from the kind's reference state, so the reference state is kept exactly at
+//! the lower anchor. Below the lower anchor a soil is as at its reference state; above the upper one, as at the
+//! upper: nothing past the published rows is guessed. A kind without two published rows (sand, gravel, peat, silt,
+//! snow, crushed rock) keeps its reference sinkage at every saturation until rows are cited (`docs/decisions.md`
+//! §129). The design's single exponential `exp(−α_w (S_r − 0.55))` cannot meet both soils' rows (the clay's needs
+//! `α_w = 8.2`, the loam's, with its rows either side of 0.55, 36), so it is replaced by the anchors themselves.
+
+use crate::soil::TABLE_2_3;
+use crate::{Bekker, SoilKind};
+
+/// One soil's two published moisture states and their saturations.
+struct Anchors {
+    dry: (&'static str, &'static str, f64),
+    wet: (&'static str, &'static str, f64),
+}
+
+const CLAY: Anchors = Anchors { dry: ("Heavy clay", "25 %", 0.55), wet: ("Heavy clay", "40 %", 0.88) };
+const LOAM: Anchors = Anchors { dry: ("Sandy loam", "15 %", 0.35), wet: ("Sandy loam", "22 %", 0.65) };
+
+fn row(name: &str, moisture: &str) -> Option<Bekker> {
+    TABLE_2_3.iter().find(|r| r.name == name && r.moisture == moisture).map(|r| r.sinkage)
+}
+
+/// The geometric step from `a` to `b` a fraction `t` of the way; the straight one where either is not positive.
+fn between(a: f64, b: f64, t: f64) -> f64 {
+    if a > 0.0 && b > 0.0 { a * libm::pow(b / a, t) } else { a + (b - a) * t }
+}
+
+/// The sinkage law of `kind` at saturation `saturation` (`S_r`, 0 dry to 1 saturated).
+#[must_use]
+pub fn wetted(kind: SoilKind, saturation: f64) -> Bekker {
+    let reference = kind.params().sinkage;
+    let anchors = match kind {
+        SoilKind::Clay => CLAY,
+        SoilKind::Loam => LOAM,
+        _ => return reference,
+    };
+    let (Some(dry), Some(wet)) = (row(anchors.dry.0, anchors.dry.1), row(anchors.wet.0, anchors.wet.1)) else {
+        return reference;
+    };
+    let (s0, s1) = (anchors.dry.2, anchors.wet.2);
+    let t = if saturation.is_finite() { ((saturation - s0) / (s1 - s0)).clamp(0.0, 1.0) } else { 0.0 };
+    let at = Bekker {
+        n: dry.n + (wet.n - dry.n) * t,
+        k_c: between(dry.k_c, wet.k_c, t),
+        k_phi: between(dry.k_phi, wet.k_phi, t),
+    };
+    let ratio = |now: f64, base: f64, own: f64| if base != 0.0 { own * now / base } else { own };
+    Bekker {
+        n: reference.n + (at.n - dry.n),
+        k_c: ratio(at.k_c, dry.k_c, reference.k_c),
+        k_phi: ratio(at.k_phi, dry.k_phi, reference.k_phi),
+    }
+}

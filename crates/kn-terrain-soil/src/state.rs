@@ -1,0 +1,10 @@
+//! What changes a soil from its reference state (`terrain.md` §3.6): moisture, frost, and the peat mat.
+
+mod frost;
+mod moisture;
+
+#[cfg(test)]
+mod tests;
+
+pub use frost::{LATENT_HEAT_OF_FUSION, MELTING_POINT, WATER_DENSITY, frost_advance, mat_capacity};
+pub use moisture::wetted;
