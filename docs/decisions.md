@@ -9667,3 +9667,78 @@ it should test is the core on a linkage someone could build. Four of the ten fai
 bar, and each holds with loops off. 100692's failure is one of its links alone, which gains 42 J on its 47 J scale on
 main too; 100484 now fails through its bar loop and its ninth link alone (0.4 J on 1.4 J, 0.07 J on main). Those
 single bodies are the next to cut.
+
+## 164. The machine solver's crane ropes leave their rims and take them back as the world's do (#104, part 3) (2026-12-17)
+
+`kn-implicit` built its ropes once from `World::export` with the rims on their path at that moment and kept them there
+(§107, part 2, left it so): a hook swung past a sheave's tangent had its rope wrap the sheave backwards, pushing on it,
+and a rim the world had left before the export was not in the solver at all. On the world's own #64 rig (a 50 kg hook 3 m
+under a fixed 0.5 m sheave, struck at 11 m/s) the solver's hook ended 2.13 m from the world's. Now the solver follows
+the world's rules. Choices, each with its reason:
+
+**The export carries every rim.** `RopeExport::nodes` holds the rims the rope has left too, and the new `on` says which
+it lies on (its spans are still those between the nodes it lies on, mass nodes joined as §149 has them). `kn-stress`'s
+model passes each rim's sense (new `RopePlace::Rim::sense`) and whether it is off (new `RopeNode::off`). A rim with sense
+`0.0` never leaves: a hand-built model that does not care keeps its old behaviour.
+
+**One set of rules, in `kn-rope`.** `leave.rs`'s tests are now public functions the world calls as before, the same
+arithmetic (every scene hash unchanged): `lifted` (crossed past by more than a grazing touch, no more than a grazing arc
+left), `passes_inside` (a span on the rim's wrapping side, inside its radius by more than a grazing touch, its foot
+between its ends) and `share` (the rope on the arc out of the span, the rest shared by the two new spans' lengths, the
+wrap what they did not take). `kn-implicit` (rank 12) may depend on `kn-rope` (11) and now does. Its own geometry is
+kept: its tangent points are still found from their last place (`rope.rs`), only a rim taken back is entered from
+`kn-rope`'s `Circle::tangent` by its sense, so a crane that never leaves a rim steps bit for bit as before.
+
+**The wrap is read from the tangent points, not carried.** The world follows a rim's wrap through each move of its two
+tangent points against the rim's material, and once it runs out keeps the crossing as a lift that moves no rope. The
+solver carries rope round a rim by its own first-order measure (`carry`), so its wrap is read where it stands: the arc
+from where the rope arrives to where it leaves, in its sense, kept continuous with the last tick's by whole turns (a
+signed angle per interior rim a tick, `rope/path.rs`). Below zero it is the world's lift: the rim leaves when
+`lifted(max(w, 0), max(-w, 0))`. The rim's material turn cancels from the arc, so the two readings agree.
+
+**What a change keeps.** Leaving, the two spans join with their free lengths and the arc's rope `r w`: past the crossing
+`w` is below zero, rope the carry moved out of a rim that held none, taken back. Taken back, `share` keeps the span's
+rope to the last bit. A neighbouring rim's end moves when its span's far end changes: rope between that rim and the span,
+taken as the carry takes a move (`Rope::take`; at a drum, from its spool). The joined span is taut if either was, its
+warm start their impulses met halfway, as the world's. A rim off the path stays with its rope's bodies in the system
+(as the world keeps it in the rope's islands), so taking it back joins no new body.
+
+**The KKT side: rows laid out again, nothing else.** The solver's row groups are fixed when it is built, one a span over
+that span's bodies. Giving each span every body it might come to reach would add fill, change the elimination order and
+so every crane's bits even when no rim moves. Instead, at the end of a tick in which a rope's path changed, the row
+groups and the factor's pattern are laid out again (`Solver::lay_out_rows`, split out of `lay_out`, the bodies' groups
+kept): the next tick's first pass factorises in full anyway, so nothing a pass keeps is lost. The rows, the active-set
+check, the capstan, the stiffening and the assembly are untouched: they read the path, which is what changed. Shared
+solver files touched: `solver.rs` (the split, the build of off rims, two reads) and `step.rs` (the call after the
+carry). The cost is one minimum-degree ordering and a new factor a change; a rope that chattered on a rim's edge would
+pay it each tick (`GRAZE`'s band, as in the world, keeps a rim just left from being taken straight back).
+
+**Tests** (`kn-implicit` `rope/path/tests.rs`, `kn-stress` `implicit/model/tests.rs`). In the solver alone, on the #64
+rig: the sheave is on the path at every tick exactly while the line from the fast end to the hook passes inside it
+(within a micrometre's graze), so it leaves at the tick the hook rises past the tangent and comes back at the tick it
+falls past it; over the 2.5 s the rope between its ends stays within 3e-5 m (the carry's own drift, 2e-5 m before the
+sheave first leaves; leaving and taking back change it by nothing), and the hook gains under 0.5 % of its start's
+kinetic energy (the world's bound; 7.9 J of 3,025 J, before any leaving). A rope laid past the sheave, off it from the
+start, falls onto it and takes it back at the tick the line crosses the rim, the rope within 3e-5 m. Against the world,
+the solver built from its export: struck at 11 m/s, the sheave leaves and comes back within a tick of the world's
+(ticks 133 and 486 against 134 and 487: the solver reads the rope after its move, the world before its next), the hooks
+within 1 mm through both until the rope snatches taut under the sheave, and within 2 cm over the 2.5 s (16 mm at the
+snatch, which the two solvers take apart; 3 mm after it). Exported 0.75 s in with the world's sheave off, the solver's is
+off too and comes back within a tick (306 against 307), the hooks 0.03 mm apart until then. Without the change both
+comparisons fail (the solver's sheave never leaves or comes back), and the hooks end 2.13 m apart.
+
+**Scenes** (`hash all 1 1200`, against this branch's base `6e429b8`). All eleven, A-machine to I-vehicle, the same bit
+for bit, on one thread as on the pool: no crane rope in A, B-fleet or F lifts off a sheave in 1,200 steps, and following
+the wraps feeds nothing back until one does. No stress run was due; A-machine, A-monster and F were run anyway (600
+frames, 120 s cap): faults 0, failed solves 0, unconverged 0 on both, their stress hashes equal. Frame averages on this
+shared machine: A-machine 4.76 ms before, 4.65 after; A-monster 13.9 and 14.5; F 28.1, 23.0 and 28.6 before, 34.4, 26.4
+and 26.0 after, alternated (its networks, which this does not touch, swing as much): no slowdown shows above the noise.
+The added work is a signed angle per interior rim a tick, and one lay-out of the rows a change of a path.
+
+**Found.** The world reports a tick's end velocity but moves a body by the tick's mean (in free flight they differ by
+`g h / 2`, 0.020 m/s at 240 Hz), while the solver moves by its end velocity: a solver started from the world's velocity
+falls `g h² / 2` a tick behind it. The comparison starts the solver at the world's move over its last tick.
+
+**Not done.** The solver still finds its tangent points from their last place, not by the rim's sense, and counts no
+whole turns on an interior rim (a sheave's `turns`); a hook that passes through its sheave (no contact between them in
+the solver) leaves the wrap meaningless, as anything inside a rim does.

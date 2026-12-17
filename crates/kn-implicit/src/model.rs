@@ -88,6 +88,10 @@ pub enum RopePlace {
         radius: f64,
         /// Sliding capstan friction `μ` when the rope slides over a fixed rim (`None` for a turning sheave/drum).
         slip_friction: Option<f64>,
+        /// `1.0` or `-1.0`: which way the rope turns about the axis as it travels from its start to its end (as
+        /// `kn-rope`'s). An interior rim with a sense leaves the rope's path when the rope lifts off it and takes it
+        /// back when a span passes inside it (`rope/path.rs`); `0.0` keeps the rim on the path whatever it wraps.
+        sense: f64,
     },
 }
 
@@ -98,6 +102,9 @@ pub struct RopeNode {
     pub body: usize,
     /// Where on it.
     pub place: RopePlace,
+    /// Whether the rope has left this rim (an interior rim with a sense): it is not on the rope's path, and the span
+    /// arriving on the last node before it runs straight on to the next node the rope lies on.
+    pub off: bool,
 }
 
 /// A drum's rope, wound in layers across the drum's width, each `d √3 / 2` above the last (as `kn-rope`'s spool): the
@@ -137,11 +144,11 @@ impl Spool {
 /// A rope of straight spans between its nodes, each a one-sided row.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RopeDesc {
-    /// Start, rims, end.
+    /// Start, rims, end: every rim it was made over, those it has left among them.
     pub nodes: Vec<RopeNode>,
     /// When it starts on a drum (its first node a rim), the rope wound there: the drum's radius follows it.
     pub spool: Option<Spool>,
-    /// Each span's free length, m (one fewer than the nodes).
+    /// Each span's free length, m: a span between each two nodes the rope lies on, one fewer than they.
     pub free: Vec<f64>,
     /// Each span's ends at the start, world (to pick each rim's tangent side).
     pub ends: Vec<(DVec3, DVec3)>,

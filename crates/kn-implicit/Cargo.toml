@@ -12,6 +12,7 @@ serde.workspace = true
 kn-save.workspace = true
 kn-geom.workspace = true
 kn-math.workspace = true
+kn-rope.workspace = true
 kn-sparse.workspace = true
 parry3d-f64.workspace = true
 rayon.workspace = true

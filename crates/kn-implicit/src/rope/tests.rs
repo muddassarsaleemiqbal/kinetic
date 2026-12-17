@@ -17,8 +17,8 @@ fn a_heavy_rope_stretches_by_its_mean_tension() {
     m.ropes.push(RopeDesc {
         spool: None,
         nodes: vec![
-            RopeNode { body: 0, place: RopePlace::Point(DVec3::ZERO) },
-            RopeNode { body: 1, place: RopePlace::Point(DVec3::ZERO) },
+            RopeNode { body: 0, place: RopePlace::Point(DVec3::ZERO), off: false },
+            RopeNode { body: 1, place: RopePlace::Point(DVec3::ZERO), off: false },
         ],
         free: vec![2.0],
         ends: vec![(DVec3::ZERO, DVec3::new(0.0, -2.0, 0.0))],

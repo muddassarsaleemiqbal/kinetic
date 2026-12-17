@@ -2,7 +2,8 @@
 //! tangent points on its rims (or its fast points), found again each tick. A span's row uses its rims' material
 //! velocities at those points, so a turning drum or sheave carries rope in and out; after the move, the rope that
 //! went past a tangent point (the material point's distance from the new tangent point along the span) is added to
-//! or taken from that span's free length.
+//! or taken from that span's free length. A rim the rope lifts off leaves its path, and one a span comes to pass
+//! inside takes it back, as in the world (`path.rs`).
 
 use kn_math::{DQuat, DVec3};
 
@@ -21,6 +22,11 @@ pub(crate) struct Node {
     pub ratio: f64,
     /// Slack-side tension estimate, N, when slipping.
     pub t_slack: f64,
+    /// Its place among the nodes the rope was made over (start, rims, end), which a rim off the path keeps.
+    pub design: usize,
+    /// On an interior rim with a sense: the angle the rope wraps it, rad, followed through each move of its tangent
+    /// points, below zero once they have crossed (`path.rs`).
+    pub wrap: f64,
 }
 
 /// A span between nodes `i` and `i + 1`.
@@ -41,7 +47,10 @@ pub(crate) struct Span {
 /// A rope.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Rope {
+    /// The nodes the rope lies on, its path: a span between each two.
     pub nodes: Vec<Node>,
+    /// The rims it has left, in the order it was made over them (`path.rs`).
+    pub off: Vec<Node>,
     pub spans: Vec<Span>,
     /// The rope on its drum (node 0), when it starts on one.
     pub spool: Option<Spool>,
@@ -233,33 +242,36 @@ impl Rope {
     pub(crate) fn carry(&mut self, before: &[(DVec3, DQuat)], after: &[Body], h: f64) {
         let old: Vec<Span> = self.spans.clone();
         self.locate(after);
-        for (i, (o, s)) in old.iter().zip(self.spans.iter_mut()).enumerate() {
+        for (i, o) in old.iter().enumerate() {
+            let Some(s) = self.spans.get(i).copied() else { continue };
             let out = (s.b - s.a).normalize_or_zero();
             for (node, then, now, u) in [(i, o.a, s.a, out), (i + 1, o.b, s.b, -out)] {
-                let Some(n) = self.nodes.get(node) else { continue };
-                let RopePlace::Rim { slip_friction, .. } = n.place else { continue };
-                // A sliding bar does not carry rope by turning; capstan slip below handles its rope transfer.
-                if slip_friction.is_some() {
-                    continue;
-                }
+                let Some(n) = self.nodes.get(node).filter(|n| turns(n)) else { continue };
                 let (Some(&(x0, q0)), Some(b1)) = (before.get(n.body), after.get(n.body)) else { continue };
                 let local = q0.inverse() * (then - x0);
                 let moved = b1.x + b1.q * local;
-                let carried = (moved - now).dot(u);
-                // Rope paid off the drum leaves its spool; once empty, the clamp stops further payout.
-                if node == 0
-                    && let Some(sp) = self.spool.as_mut()
-                {
-                    let paid = if carried > 0.0 { carried.min(sp.length) } else { carried };
-                    s.free += paid;
-                    sp.length = (sp.length - paid).max(0.0);
-                } else {
-                    s.free += carried;
-                }
+                self.take(i, node, (moved - now).dot(u));
             }
-            s.free = s.free.max(1e-3);
+            if let Some(s) = self.spans.get_mut(i) {
+                s.free = s.free.max(1e-3);
+            }
         }
         self.capstan_slip(h, &old);
+    }
+
+    /// Adds `carried`, rope a turning rim at `node` carried into span `k` (negative: out of it), to the span's free
+    /// length: from the drum's spool at a drum, and once the spool is empty the clamp stops further payout.
+    pub(crate) fn take(&mut self, k: usize, node: usize, carried: f64) {
+        let Some(s) = self.spans.get_mut(k) else { return };
+        if node == 0
+            && let Some(sp) = self.spool.as_mut()
+        {
+            let paid = if carried > 0.0 { carried.min(sp.length) } else { carried };
+            s.free += paid;
+            sp.length = (sp.length - paid).max(0.0);
+        } else {
+            s.free += carried;
+        }
     }
 
     /// Moves rope between spans for every slipping interior rim, matching the geometric lengthening of the tight span.
@@ -292,5 +304,12 @@ impl Rope {
     }
 }
 
+/// Whether node `n` is a rim the rope turns with (a drum or a sheave on its bearing), which carries rope in and out
+/// of its spans as it turns; a sliding bar does not (its capstan slip moves rope over it), nor does a point.
+pub(crate) fn turns(n: &Node) -> bool {
+    matches!(n.place, RopePlace::Rim { slip_friction: None, .. })
+}
+
+mod path;
 #[cfg(test)]
 mod tests;

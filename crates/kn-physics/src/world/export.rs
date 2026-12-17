@@ -46,13 +46,15 @@ pub struct JointExport {
 /// retardation time.
 #[derive(Clone, Debug)]
 pub struct RopeExport {
-    /// Its nodes.
+    /// Its nodes as it was made (start, rims, end), the rims it has left among them.
     pub nodes: Vec<(usize, kn_rope::Place)>,
+    /// Whether it lies on each node: false for a rim it has left (`kn-rope`, `leave.rs`), which is not on its path.
+    pub on: Vec<bool>,
     /// Sliding capstan friction `μ` per node (`None` when the rope turns with the rim or is pinned).
     pub slip_friction: Vec<Option<f64>>,
     /// The rope wound on its drum, when it starts on one: its layers set the radius it leaves at.
     pub spool: Option<kn_rope::Spool>,
-    /// Each span's free length, m.
+    /// Each span's free length, m: a span between each two nodes it lies on.
     pub free: Vec<f64>,
     /// Each span's ends, world.
     pub ends: Vec<(DVec3, DVec3)>,
@@ -116,21 +118,17 @@ impl World {
             .ropes
             .iter()
             .map(|r| RopeExport {
-                // The rims the rope lies on and the spans that hold rope: one it has left is not on its path
-                // (`kn-rope`, `leave.rs`).
+                // Every rim, those the rope has left marked off its path (`kn-rope`, `leave.rs`), and the spans that
+                // hold rope: another solver follows the rims leaving and taking the rope back.
                 // A span hanging on mass nodes (`rope_nodes.rs`) is exported as the one span it was made as, its parts'
                 // free lengths added and its ends its first part's start and its last part's end: the machine solver
                 // has no mass nodes, and the nodes' bodies are exported as a removed body is.
-                nodes: r
-                    .nodes
-                    .iter()
-                    .filter(|n| n.is_on() && n.place != kn_rope::Place::Mass)
-                    .map(|n| (n.body, n.place))
-                    .collect(),
+                nodes: r.nodes.iter().filter(|n| n.place != kn_rope::Place::Mass).map(|n| (n.body, n.place)).collect(),
+                on: r.nodes.iter().filter(|n| n.place != kn_rope::Place::Mass).map(kn_rope::Node::is_on).collect(),
                 slip_friction: r
                     .nodes
                     .iter()
-                    .filter(|n| n.is_on() && n.place != kn_rope::Place::Mass)
+                    .filter(|n| n.place != kn_rope::Place::Mass)
                     .map(|n| match n.grip {
                         kn_rope::Grip::Slides { friction } => Some(friction),
                         kn_rope::Grip::Turns => None,

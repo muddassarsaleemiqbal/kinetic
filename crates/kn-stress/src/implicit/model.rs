@@ -100,13 +100,16 @@ fn rope(r: &kn_physics::RopeExport) -> RopeDesc {
                     kn_physics::RopePlace::Point(p) => RopePlace::Point(p),
                     // `World::export` leaves a rope's mass nodes out; were one there, it is a point at its centre.
                     kn_physics::RopePlace::Mass => RopePlace::Point(kn_math::DVec3::ZERO),
-                    kn_physics::RopePlace::Rim { centre, axis, radius, .. } => RopePlace::Rim {
+                    kn_physics::RopePlace::Rim { centre, axis, radius, sense } => RopePlace::Rim {
                         centre,
                         axis,
                         radius,
                         slip_friction: r.slip_friction.get(ni).copied().flatten(),
+                        sense,
                     },
                 },
+                // A rim the rope has left in the world is off its path here too, and both take it back alike.
+                off: !r.on.get(ni).copied().unwrap_or(true),
             })
             .collect(),
         free: r.free.clone(),
@@ -136,3 +139,6 @@ impl Joints for View<'_> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

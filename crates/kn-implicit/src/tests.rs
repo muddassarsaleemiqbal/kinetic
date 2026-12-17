@@ -210,8 +210,8 @@ fn rope_stretches_by_its_load() {
     m.ropes.push(RopeDesc {
         spool: None,
         nodes: vec![
-            RopeNode { body: 0, place: RopePlace::Point(DVec3::ZERO) },
-            RopeNode { body: 1, place: RopePlace::Point(DVec3::ZERO) },
+            RopeNode { body: 0, place: RopePlace::Point(DVec3::ZERO), off: false },
+            RopeNode { body: 1, place: RopePlace::Point(DVec3::ZERO), off: false },
         ],
         free: vec![2.0],
         ends: vec![(DVec3::ZERO, DVec3::new(0.0, -2.0, 0.0))],
@@ -476,7 +476,7 @@ fn rope_capstan_holds_within_ratio_and_slips_past_it() {
         m.ropes.push(RopeDesc {
             spool: None,
             nodes: vec![
-                RopeNode { body: 1, place: RopePlace::Point(DVec3::ZERO) },
+                RopeNode { body: 1, place: RopePlace::Point(DVec3::ZERO), off: false },
                 RopeNode {
                     body: 0,
                     place: RopePlace::Rim {
@@ -484,9 +484,11 @@ fn rope_capstan_holds_within_ratio_and_slips_past_it() {
                         axis: DVec3::Z,
                         radius: 0.2,
                         slip_friction: Some(0.2),
+                        sense: -1.0,
                     },
+                    off: false,
                 },
-                RopeNode { body: 2, place: RopePlace::Point(DVec3::ZERO) },
+                RopeNode { body: 2, place: RopePlace::Point(DVec3::ZERO), off: false },
             ],
             free: vec![2.0, 2.0],
             ends: vec![
@@ -541,9 +543,16 @@ fn empty_drum_clamps_payout_and_holds_hook() {
         nodes: vec![
             RopeNode {
                 body: 1,
-                place: RopePlace::Rim { centre: DVec3::ZERO, axis: DVec3::Z, radius: 0.2, slip_friction: None },
+                place: RopePlace::Rim {
+                    centre: DVec3::ZERO,
+                    axis: DVec3::Z,
+                    radius: 0.2,
+                    slip_friction: None,
+                    sense: -1.0,
+                },
+                off: false,
             },
-            RopeNode { body: 2, place: RopePlace::Point(DVec3::ZERO) },
+            RopeNode { body: 2, place: RopePlace::Point(DVec3::ZERO), off: false },
         ],
         free: vec![2.0],
         ends: vec![(DVec3::new(0.2, 0.0, 0.0), DVec3::new(0.2, -2.0, 0.0))],

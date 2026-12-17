@@ -324,8 +324,14 @@ impl Solver {
             }
         }
         if has_ropes {
+            let mut moved = false;
             for rope in &mut self.ropes {
                 rope.carry(&before, bodies, h);
+                moved |= rope.follow(bodies);
+            }
+            // A rope that left a rim or took one back has other spans: their rows are laid out again.
+            if moved {
+                self.lay_out_rows(self.body_groups());
             }
         }
         self.scratch.before = before;

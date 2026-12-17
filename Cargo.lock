@@ -3617,6 +3617,7 @@ version = "0.1.0"
 dependencies = [
  "kn-geom",
  "kn-math",
+ "kn-rope",
  "kn-save",
  "kn-sparse",
  "parry3d-f64",

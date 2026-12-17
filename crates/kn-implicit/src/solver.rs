@@ -247,14 +247,15 @@ impl Solver {
                 *c = true;
             }
         }
+        // A rim the rope has left stays with its rope's bodies, so taking it back joins no new body to the system.
         for rope in &self.ropes {
-            for n in &rope.nodes {
+            for n in rope.nodes.iter().chain(&rope.off) {
                 if let Some(c) = connected.get_mut(n.body) {
                     *c = true;
                 }
             }
         }
-        let mut dims = Vec::new();
+        let mut groups = 0;
         let keep_loose = !self.pairs.active;
         self.group_of = self
             .bodies
@@ -263,11 +264,18 @@ impl Solver {
             .map(|(i, b)| {
                 let in_kkt = !b.fixed && (keep_loose || connected.get(i).copied().unwrap_or(false));
                 in_kkt.then(|| {
-                    dims.push(6);
-                    dims.len() - 1
+                    groups += 1;
+                    groups - 1
                 })
             })
             .collect();
+        self.lay_out_rows(groups);
+    }
+
+    /// The row groups (joints, couplings, the ropes' spans as their paths stand) after the `groups` moving bodies, and
+    /// the factor's pattern; laid out again when a rope's path changes (`rope/path.rs`), its bodies' groups kept.
+    pub(crate) fn lay_out_rows(&mut self, groups: usize) {
+        let mut dims = vec![6; groups];
         let mut rows = Vec::new();
         for (ji, j) in self.joints.iter_mut().enumerate() {
             let list = moving(&[j.a, j.b], &self.bodies);
@@ -398,13 +406,33 @@ impl Solver {
             .sum()
     }
 
-    /// Rope `rope`'s span `span`'s tension, N.
+    /// The moving bodies' groups in the system.
+    pub(crate) fn body_groups(&self) -> usize {
+        self.pattern.dims.len() - self.rows.len()
+    }
+
+    /// Rope `rope` between its ends, m, unstretched: the free lengths of the spans on its path and the arcs on its
+    /// interior rims, each its radius times its wrap (followed for a rim with a sense, `rope/path.rs`; else the angle
+    /// between its spans). The rope wound on a drum is not counted.
+    #[must_use]
+    pub fn rope_length(&self, rope: usize) -> f64 {
+        self.ropes.get(rope).map_or(0.0, crate::rope::Rope::length)
+    }
+
+    /// Whether rope `rope` lies on its node `node` (as made: start, rims, end): false for a rim it has left.
+    #[must_use]
+    pub fn rope_on(&self, rope: usize, node: usize) -> bool {
+        self.ropes.get(rope).is_some_and(|r| r.nodes.iter().any(|n| n.design == node))
+    }
+
+    /// The tension of rope `rope`'s span `span`, N, its spans counted along its path as it stands (none past a rim it
+    /// has left).
     #[must_use]
     pub fn rope_tension(&self, rope: usize, span: usize) -> f64 {
         self.ropes.get(rope).and_then(|r| r.spans.get(span)).map_or(0.0, |s| -s.impulse / self.settings.step)
     }
 
-    /// Rope `rope`'s span `span`'s free length, m.
+    /// The free length of rope `rope`'s span `span`, m, its spans counted along its path as it stands.
     #[must_use]
     pub fn rope_free(&self, rope: usize, span: usize) -> f64 {
         self.ropes.get(rope).and_then(|r| r.spans.get(span)).map_or(0.0, |s| s.free)
@@ -581,25 +609,31 @@ fn build_ropes(model: &Model, members: &[Member], bodies: &[Body]) -> Vec<Rope> 
         .ropes
         .iter()
         .map(|d| {
-            let nodes: Vec<Node> = d
+            let all: Vec<(bool, Node)> = d
                 .nodes
                 .iter()
-                .filter_map(|n| {
+                .enumerate()
+                .filter_map(|(design, n)| {
                     let m = members.get(n.body)?;
                     let place = match n.place {
                         crate::model::RopePlace::Point(p) => crate::model::RopePlace::Point(m.at + m.rot * p),
-                        crate::model::RopePlace::Rim { centre, axis, radius, slip_friction } => {
+                        crate::model::RopePlace::Rim { centre, axis, radius, slip_friction, sense } => {
                             crate::model::RopePlace::Rim {
                                 centre: m.at + m.rot * centre,
                                 axis: m.rot * axis,
                                 radius,
                                 slip_friction,
+                                sense,
                             }
                         }
                     };
-                    Some(Node { body: m.group, place, slip: 0, ratio: 1.0, t_slack: 0.0 })
+                    let node = Node { body: m.group, place, slip: 0, ratio: 1.0, t_slack: 0.0, design, wrap: 0.0 };
+                    Some((n.off, node))
                 })
                 .collect();
+            // The rims the rope has left are kept aside; the rest are its path.
+            let off = all.iter().filter(|(off, _)| *off).map(|&(_, n)| n).collect();
+            let nodes = all.iter().filter(|(off, _)| !*off).map(|&(_, n)| n).collect();
             let spans = d
                 .free
                 .iter()
@@ -608,6 +642,7 @@ fn build_ropes(model: &Model, members: &[Member], bodies: &[Body]) -> Vec<Rope> 
                 .collect();
             let mut rope = Rope {
                 nodes,
+                off,
                 spans,
                 spool: d.spool,
                 stiffness: d.stiffness.max(1.0),
@@ -615,6 +650,7 @@ fn build_ropes(model: &Model, members: &[Member], bodies: &[Body]) -> Vec<Rope> 
                 density: d.mass.max(0.0),
             };
             rope.locate(bodies);
+            rope.start_wraps(bodies);
             rope
         })
         .collect()
