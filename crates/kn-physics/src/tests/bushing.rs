@@ -182,3 +182,27 @@ fn a_bushings_snubber_takes_the_load_past_its_gap() {
     let want = gap + (mass * g - k * gap) / (k + ks);
     assert!((sag - want).abs() < 1e-5, "sag {sag:.6e} m, hand {want:.6e} m");
 }
+
+/// A world with a bushing, saved partway and restored, goes on as the one it was saved from, to the bit: the slide's
+/// rates and its step's state are part of the save (decisions §124).
+#[test]
+fn a_world_with_a_bushing_restores_bit_for_bit() {
+    let mut b = bushing([2e3, 5e3, 1e4], 40.0, [100.0, 200.0, 300.0], 1.0);
+    b.snubber.travel = [Meters::new(0.005); 3];
+    b.snubber.linear = [NewtonsPerMeter::new(5e4); 3];
+    let g = DVec3::new(0.0, -9.806_65, 0.0);
+    let (mut w, cube, _, _) =
+        cube_on(b, g, DVec3::new(0.2, 1.0, 0.4), (DVec3::new(0.3, 0.1, -0.2), DVec3::new(1.0, -0.5, 2.0)));
+    for _ in 0..60 {
+        w.step();
+    }
+    let mut back = World::restore(&w.save().unwrap()).unwrap();
+    for step in 0..120 {
+        w.step();
+        back.step();
+        let (a, b) = (w.pose(cube).unwrap(), back.pose(cube).unwrap());
+        assert!(a.position.to_array() == b.position.to_array(), "step {step}: {a:?} and {b:?}");
+        assert!(a.rotation.to_array() == b.rotation.to_array(), "step {step}: {a:?} and {b:?}");
+        assert!(w.velocity(cube) == back.velocity(cube), "step {step}");
+    }
+}

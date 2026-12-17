@@ -8007,3 +8007,50 @@ pinned cylinder and a rotor split the step their tests keep whole, two welds' lo
 moved). Splitting a stack of two (`R / k² ≤ 2`): a sleeping stack woken from above rose 0.1 mm as its contacts
 stiffened, past its test's bound. An onset (no split under 6, 10 or 16 weights) left G's mean split about two: its
 loads are well past those.
+
+## 126. A six-axis bushing joint: a slide in series with a ball, one link (plan 1.06) (2026-12-17)
+
+**Decision.** `JointKind::Bushing` is a joint free along and about all three axes, each sprung and damped: an engine
+mount, a cab mount, a rubber suspension bush. It is one tree link whose joint is two in series through a massless
+frame: a three-axis slide (subspace `(0, eₖ)` in world axes), then the ball the engine already has. Featherstone
+treats a joint of several parts as joints through massless bodies (*Rigid Body Dynamics Algorithms*, 2008,
+sections 4.4 and 7.2): the slide reduces the ball's articulated inertia once more, `Iᴬ − U D⁻¹ Uᵀ` with `U = Iᴬ S`
+and `D = Sᵀ Iᴬ S + K` (closed form in `slide.rs`), and its rate is a relative velocity in world axes, so `Ṡ = 0` and
+it adds no velocity-product term. Each axis is a Kelvin-Voigt spring and damper in the parent's joint frame (Yu,
+Naganathan and Dukkipati, *Mechanism and Machine Theory* 36(1), 2001; Rivin, *Passive Vibration Isolation*, 2003),
+with a snubber: extra stiffness past a free travel, as a mount's rubber stop. The springs and dampers are taken as
+the sprung joints' are: the damper backward Euler at the step's start rate (armature `h c`), the spring's armature
+`¼ h² k` at its tangent stiffness (Newmark's average acceleration).
+
+**Rejected.** Widening every joint's rate, subspace and `D⁻¹` to six: every joint's arithmetic and memory would
+change, with a speed risk on every scene. A hidden real link between the two parts: about a dozen places map a link
+to its body, and composites and breakage would have to skip it. A force element between two trees: its armature
+would add mass to their absolute motion, which is wrong physics. Compliant external rows (§123): the plan rejects them
+as costly, and a block on mounts would be a loop of nine to twelve soft rows.
+
+**Unchanged.** All new arithmetic runs only for a link with a slide; every other joint's is the same operations as
+before, to the bit: the eleven stress scenes' hashes and the stress gate (43 passed, 2 ignored) are as they were.
+
+**Tests.** `kn-physics` `tests/bushing.rs`: a 7.85 kg cube on a bushing with turned axes sags `m (g · eᵢ) / kᵢ` on each
+(within 1e-3 of the largest; each axis critically damped, since a cube creeping in overdamped falls asleep short: at
+one damping for all three axes the softest slept 76 µm, 0.34 %, short); rings at `√(k / m)` and `√(k / I)` within
+0.3 % and keeps its energy within 1 %; hangs on its snubber at `gap + (m g − k gap) / (k + kₛ)` within 10 µm (it
+sleeps about 5 µm short); two free cubes on a bushing keep their momentum; a world with a bushing saved partway goes on
+bit for bit once restored. `kn-articulation`: the sparse, span and
+Ω checks also run on a tree with a bushing branch (slide moving, deflected and turned), and
+`a_bushings_springs_move_no_momentum_into_its_tree` checks that the springs' forces sum to none at a stage, with and
+without their armature.
+
+**Measured: momentum and the step.** Two free cubes on a bushing keep their momentum only to the Runge-Kutta step's
+truncation error, `h⁵` a step: 7.6e-9 in the first step at 240 Hz, 2.4e-10 at 480 Hz, 7.5e-12 at 960 Hz, and 3.2e-6
+over 2 s. A plain ball with a 300 N·m/rad spring between the same cubes moves 2.7e-5 in its first step, and the same
+bushing with its 200 to 400 N·m/rad turn springs alone 4.3e-5: stiff springs on light bodies are the step's to resolve, not a leak
+of the joint's (its forces sum to none exactly).
+
+**Not yet, refused plainly.** A loop closed through a bushing (`LoopKindUnsupported`), a drive on one, joint friction
+on one: none is needed by the plan's machines yet. The implicit-network spike (`kn-stress` `implicit/model.rs`) skips
+bushings; it has no six-axis spring row.
+
+**Cost (speed phase).** A large free tree with a bushing steps its free motion serially, not branch by branch
+(`dynamics/branches.rs`), and the projection's branch replay (`project/replay.rs`) leaves it out; `JointKind` grew by the bushing's fields (about 200 bytes), so every
+`JointDesc` did: a side table would win it back.
