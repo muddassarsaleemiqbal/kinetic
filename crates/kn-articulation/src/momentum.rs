@@ -49,6 +49,17 @@
 //! no motion at all, only a correction, so the momentum turns with the link through it: its value in the link's own
 //! axes is kept, and a correction makes no gyroscopic exchange.
 //!
+//! **A round link's spin about its own axis is kept exactly** (#43). The two halves of the step's term are each first
+//! order in the turn, and their sum keeps a round link's spin about its axis only to that order: at `h |ω| ≈ 0.7` rad a
+//! substep, `ΔL` turned back about a free turn that leans off the axis leaks a share of the solve's change across the
+//! axis into the spin about it, and a 5 mm rod's moment about its axis is 500 times smaller than across it. Fuzz seed
+//! 100416's 0.125 kg loop rod went from 98 to 1,310 rad/s about its axis in one substep, and seed 100084's reached
+//! 9,000 rad/s. A round link (two principal moments the same) has `I₃ ω̇₃ = (I₁ − I₂) ω₁ ω₂ = 0` (Goldstein, *Classical
+//! Mechanics*, 3rd ed., section 5.6), and `L · a` along its axis `a` is constant while nothing applies a moment about
+//! it, whatever it turns through: `d(L · a)/dt = a · (L × ω) = 0`. So its momentum's component along its axis after
+//! the turn is set to the one the solve left along its axis at the free motion's end, the solve's own moments about
+//! it included. A link with added inertia is left as it is: its momentum is not its own.
+//!
 //! **The springs' armature** (#43). The free motion moves a sprung joint with its armature `A = ¼ H² k` on its
 //! coordinates (`dynamics.rs`, `compliance`): its rate carries momentum `A q̇` the links' momenta do not hold. Held in
 //! the bare metric, the solve was free to change that rate at no cost, and a 0.25 g pin on a ball sprung at 4e8 N·m/rad
@@ -56,7 +67,7 @@
 //! until the tree faulted. So the solve is of `(M + A) q̇ = Jᵀ p + A q̇₀` ([`Tree::move_to`]): the momenta held in the
 //! mass the free motion moved them with, the springs' share too; a joint with no spring is as before.
 
-use kn_body::{Pose, Sv};
+use kn_body::{Pose, Si, Sv};
 use kn_math::{DVec3, det};
 
 use super::response::Source;
@@ -80,9 +91,15 @@ impl Tree {
                 // solve's change `ΔL` turned back through the free motion's turn (module documentation).
                 let dl = at_free * (l.v.ang - l.rk.w_free);
                 let gyro = turned(dl, l.rk.w_free * -h) - dl;
+                let mut held = p.ang + gyro;
+                // A round link keeps its spin about its own axis through the turn exactly (module documentation).
+                if let Some(axis) = round_axis(l) {
+                    let (free, moved) = (l.rk.rot_free * axis, l.rk.rot_moved * axis);
+                    held += moved * (p.ang.dot(free) - held.dot(moved));
+                }
                 // Through the projection's turn, `L` turns with the link.
                 let turn = l.pose.rotation * l.rk.rot_moved.inverse();
-                Sv::new(turn * (p.ang + gyro), p.lin)
+                Sv::new(turn * held, p.lin)
             })
             .collect();
         // A closed tree's centre and totals, from the substep's start (`closed.rs`).
@@ -247,6 +264,26 @@ impl Link {
     pub fn momentum(&self) -> Sv {
         let v = self.v.point_velocity(self.pose.position - self.dyn_.at);
         self.central_inertia(self.pose.rotation).mul_motion(Sv::new(self.v.ang, v))
+    }
+}
+
+/// The axis of a round link in its own axes, the principal axis whose other two moments are the same (not all three):
+/// `None` for any other, and for one with added inertia, whose momentum is not its own.
+fn round_axis(l: &Link) -> Option<DVec3> {
+    let i = l.inertia;
+    let scale = det::max(i.x, det::max(i.y, i.z));
+    let same = |a: f64, b: f64| (a - b).abs() <= 1e-9 * scale;
+    if l.added != Si::ZERO || (same(i.x, i.y) && same(i.y, i.z)) {
+        return None;
+    }
+    if same(i.y, i.z) {
+        Some(DVec3::X)
+    } else if same(i.x, i.z) {
+        Some(DVec3::Y)
+    } else if same(i.x, i.y) {
+        Some(DVec3::Z)
+    } else {
+        None
     }
 }
 

@@ -122,3 +122,39 @@ fn joining_a_slender_subtree_keeps_its_momentum_and_raises_no_energy() {
         w.step();
     }
 }
+
+/// A 5 mm steel capsule 0.5 m long (0.31 kg) closes a loop: ball-jointed at one end to the world and at the other to
+/// a 0.2 m steel block (62.8 kg) that swings from the world on a hinge, at 60 Hz in four substeps. The rod spins at
+/// 50 rad/s about its own axis and the block swings at 3 rad/s. The balls carry no moment about the rod's axis and
+/// gravity acts at its centre, on the axis, and its two moments across the axis are the same, so its spin about the
+/// axis is cyclic (`I₃ ω̇₃ = (I₁ − I₂) ω₁ ω₂ = 0`; Goldstein, *Classical Mechanics*, 3rd ed., section 5.6) and must
+/// stay at 50 rad/s, within 1e-9 of it, at every step (#43: fuzz seed 100084's loop rod reached 9,000 rad/s).
+#[test]
+fn a_round_rod_closing_a_loop_keeps_its_own_spin() {
+    let mut w = World::new(Settings::default());
+    let base =
+        w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.1)), Material::STEEL, Pose::at(DVec3::Y * 3.0)));
+    let base = base.unwrap();
+    let mut block =
+        BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(DVec3::new(0.5, 1.5, 0.0)));
+    block.velocity = DVec3::X * 1.5;
+    block.angular_velocity = DVec3::Z * 3.0;
+    let block = w.add_body(&block).unwrap();
+    let hinge = joint_here(&w, JointKind::Hinge { limits: None }, base, block, DVec3::new(0.5, 2.0, 0.0), DVec3::Z);
+    w.add_joint(base, block, &hinge).unwrap();
+    let shape = Shape::Capsule { half_length: Meters::new(0.245), radius: Meters::new(0.005) };
+    let mut rod = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.25, 1.5, 0.0)));
+    rod.velocity = DVec3::X * 0.75;
+    rod.angular_velocity = DVec3::new(50.0, 0.0, 3.0);
+    let rod = w.add_body(&rod).unwrap();
+    let foot = joint_here(&w, JointKind::Ball, base, rod, DVec3::Y * 1.5, DVec3::X);
+    w.add_joint(base, rod, &foot).unwrap();
+    let eye = joint_here(&w, JointKind::Ball, rod, block, DVec3::new(0.5, 1.5, 0.0), DVec3::X);
+    w.add_joint(rod, block, &eye).unwrap();
+    for step in 0..240 {
+        w.step();
+        let axis = w.pose(rod).unwrap().rotation * DVec3::X;
+        let spin = w.velocity(rod).unwrap().1.dot(axis);
+        assert!((spin - 50.0).abs() <= 50.0 * 1e-9, "step {step}: the rod turns at {spin} rad/s about its own axis");
+    }
+}

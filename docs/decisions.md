@@ -11691,3 +11691,31 @@ read in the paper itself) on Kalker's linear theory.
   (issue #117); RL-05's braked stop of a vehicle, RL-06 (the 40-wagon consist), RL-L1 (braked and held on a grade) and
   RL-C3 (the train's cost on the Ω core), which need bodies, the solver's rows and the bench, and are 1.14's. 1.13's
   crates are built; its remaining cases move to 1.14 with the coupling that makes them runnable.
+
+## 240. A round link keeps its spin about its own axis exactly through the momentum hold (issue #43) (2026-12-17)
+
+**Why.** Five fuzz seeds (100084, 100380, 100416, 100468, 100484) share the fuzzer's loop rods: a 5 mm capsule
+ball-jointed between two links to close a loop, whose spin about its own axis ran away. The momentum hold
+(`kn-articulation` `momentum.rs`, decision 154) adds the half of the step's gyroscopic term the solve's turn leaves
+out, `ΔL` turned back through the free motion's turn. Each half is first order in the turn, so their sum keeps a round
+link's spin about its axis only to that order. At about 0.7 rad a substep, about a free turn that leans off the axis,
+it leaked a share of the solve's change across the axis into the spin about it, and a 5 mm rod's moment about its axis
+is 500 times smaller than across it: seed 100416's 0.125 kg rod went from 98 to 1,310 rad/s in one substep, seed
+100084's reached 9,000 rad/s.
+
+**Chosen.** A round link (two principal moments the same, no added inertia) has `I₃ ω̇₃ = 0`, and `L · a` along its
+axis is constant while nothing applies a moment about it: `d(L · a)/dt = a · (L × ω) = 0` (Goldstein §5.6). So after
+the turn its momentum's component along its axis is set to what the solve left along its axis at the free motion's
+end; the solve's own moments about the axis (a contact's friction) stay in it. Other links are as before. The guards
+on the gyroscopic term tried earlier (an energy cap, scaling it, keeping only its axial part, gating it by size) each
+pumped or broke another seed; this one is exact, not a guard.
+
+**Measured.** Test `a_round_rod_closing_a_loop_keeps_its_own_spin` (`kn-physics`, `slender.rs`): a 5 mm steel rod
+closing a loop with a swinging 63 kg block, spinning at 50 rad/s about its axis, kept it within 1e-9 for 240 steps;
+before, it was at 50.36 after the first step. The sweep holds 196 of 200 (084, 468 and 484 pass; 100380, 100416,
+100104 and 100696 fail). Scene E's fingerprint changes (its hydraulic cylinders are round links); every other scene's
+is the same, all 815 tests pass, and 11 of 11 saves round-trip.
+
+**Left open.** 100380 and 100416 now fail in the free motion itself: a 0.17 g cylinder on a hinge along its own axis,
+carrying a 1.6 kg link and a loop rod on balls, goes from 5 to 35,000 rad/s in one Runge-Kutta step. That is next on
+#43, then 100104 and 100696.
