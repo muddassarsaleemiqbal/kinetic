@@ -115,12 +115,16 @@ pub struct ExternalEntry {
     pub load: f64,
     /// Its rate `J v` at the end of the last substep.
     pub rate: f64,
+    /// Whether, a bounded or a resisting row, it was held at its cap over the last substep: a steady force on its
+    /// sides, which moves the positions with half its impulse while biased (`kn-constraint`, `external.rs`).
+    #[serde(default)]
+    pub saturated: bool,
 }
 
 impl ExternalEntry {
     /// A row of `kind` on `sides`, holding nothing yet.
     #[must_use]
     pub const fn new(sides: [Option<ExternalSide>; 2], kind: ExternalKind) -> Self {
-        Self { sides, kind, lambda: 0.0, lambda_step: 0.0, moved: 0.0, load: 0.0, rate: 0.0 }
+        Self { sides, kind, lambda: 0.0, lambda_step: 0.0, moved: 0.0, load: 0.0, rate: 0.0, saturated: false }
     }
 }

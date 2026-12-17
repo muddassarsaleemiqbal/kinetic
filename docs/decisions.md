@@ -11350,3 +11350,32 @@ it out as a rigid contact does.
 **Test** (`kn-couple-terrain`, `a_shoe_punched_through_its_soil_stops_on_the_bedrock`): a 1.96 t steel block on 0.2 m
 of loam pushed at 1.5 times the soil's bearing capacity sinks past 0.15 m, stops by 0.201 m and stays there to 1e-6.
 Without the fix it sank 0.287 m and kept going.
+
+## 227. A drive held at its cap is a steady force while biased, as a folding crush zone is (2026-12-17)
+
+**Found by** the terrain benches (plan 1.10): a 0.3 m plate driven into dry loam by a ram (a `Bounded` row, its cap
+the load) sank 1.5 to 2 times Bekker's sinkage and kept sinking, and a 0.5 m outrigger on moist clay at 600 kPa sank
+46 cm under the ram where an applied force of the same size sank it 1.2 cm, as Bekker says.
+
+**Cause.** §141 gave a crush zone folding at its force half its impulse in the biased pass, the relaxing pass giving
+the rest: the free motion moves the positions by the trapezoid rule, `C₁ = C₀ + h (u₀ + u₁)/2`, so a steady force
+moves them with half its impulse. A `Bounded` or `Resist` row held at its cap is a steady force too, but it still gave
+its whole impulse while biased. Against a crush zone the zone held back half its force where the drive pushed with all
+of its own, and the zone folded under any drive past half its force.
+
+**Tried first, and dropped:** giving the zone its whole force while it holds (half only while it folds). That held
+the drive but broke a rolling wheel under an applied load (`a_rigid_wheel_sinks…`: 4.6 cm for Bekker's 3): against a
+force from the free motion, half is right whether the zone holds or folds, and the whole gave the wheel a velocity of
+`−a h / 2` it never moved by, which it then fell through in one step. The fault is in the drive, not the zone.
+
+**Decision.** A `Bounded` row (with no slope) or a `Resist` row that was held at its cap over the last substep, or is
+new with no substep behind it, has half its cap while biased and the whole while relaxing. Whether it was at its cap
+is kept when its impulse is stored (`ExternalEntry::saturated`, serde default `false`), against the cap it was solved
+with, because the next substep's kind may move the cap (a cutter's bank deepens as it cuts; read against the new cap,
+the bank read as short of it, took its whole cap while biased, and a driven lip stalled 6.6 mm short of the reference).
+Short of its cap a row is rigid up to the whole of it in both passes.
+
+**Test** (`kn-physics`, `a_crush_zone_holds_a_drive_under_its_force`): a drive of 1 kN against a zone of 1.5 kN
+(gravity off) leaves the cube still to 1e-9 over 240 steps and the zone carrying 1 kN to 1e-6. It failed before
+(folded 8.4 mm). Every other test of `kn-physics`, `kn-constraint`, `kn-articulation` and `kn-couple-terrain` passes
+unchanged, §141's zone test and the clutch, drive-against-bank and driven-lip tests among them.

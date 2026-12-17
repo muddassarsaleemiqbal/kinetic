@@ -395,3 +395,26 @@ fn a_crush_zone_pushed_past_its_force_gives_way_by_the_difference() {
         }
     }
 }
+
+/// A drive pushing a cube down with no more than `F` into a crush zone that folds only at 1.5 `F` (gravity off) does
+/// not crush it: the zone holds and the cube stands still, the zone carrying the drive's `F`. To 1e-9. Given half its
+/// force in the biased pass while the drive gave all of its own there, the zone moved the positions as if it held only
+/// half, and folded under any drive past half its force.
+#[test]
+fn a_crush_zone_holds_a_drive_under_its_force() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let shape = Shape::cuboid(DVec3::splat(0.2));
+    let start = DVec3::Y * 5.0;
+    let cube = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(start))).unwrap();
+    let side = RowSide::Body { body: cube, force: DVec3::Y, point: start, moment: DVec3::ZERO };
+    let f = 1000.0;
+    let crush = w.add_external_row(&[side], ExternalKind::Crush { gap: 0.0, cap: 1.5 * f, stroke: 1.0 }).unwrap();
+    let _drive = w.add_external_row(&[side], ExternalKind::Bounded { cap: f, slope: 0.0, rate: -0.05 }).unwrap();
+    for _ in 0..240 {
+        w.step();
+    }
+    let moved = start.y - w.pose(cube).unwrap().position.y;
+    assert!(moved.abs() < 1e-9, "the zone folded by {moved} m");
+    let load = w.external_row_force(crush).unwrap();
+    assert!((load - f).abs() < 1e-6, "the zone carried {load} N");
+}

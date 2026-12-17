@@ -57,9 +57,12 @@ impl Scene<'_> {
         }
         let c = base(e.kind) + e.moved;
         let lambda = if e.lambda_step > 0.0 { e.lambda * h / e.lambda_step } else { 0.0 };
+        // Held at its cap over the last substep (`store_external`), or new, with no substep yet to say.
+        let saturated = matches!(e.kind, ExternalKind::Bounded { .. } | ExternalKind::Resist { .. })
+            && (e.lambda_step <= 0.0 || e.saturated);
         let mut row = Row {
             sides,
-            kind: Kind::External { kind: e.kind, start: c, was: 0.0, end: None },
+            kind: Kind::External { kind: e.kind, start: c, was: 0.0, end: None, saturated },
             owner: Owner::External(ei),
             c,
             mass: 0.0,
@@ -150,6 +153,14 @@ impl Scene<'_> {
             e.lambda_step = h;
             e.load = if h > 0.0 { row.lambda / h } else { 0.0 };
             e.rate = rate;
+            // At its cap, to the rounding of the impulses: the cap it was solved with, before the next substep's kind
+            // may move it (a cutter's bank deepening as it cuts).
+            let most = match e.kind {
+                ExternalKind::Bounded { cap, slope: 0.0, .. } => h * cap,
+                ExternalKind::Resist { cap, .. } => h * cap,
+                _ => 0.0,
+            };
+            e.saturated = most > 0.0 && row.lambda.abs() >= most * (1.0 - 1e-9);
         }
     }
 
@@ -220,10 +231,21 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
     match kind {
         ExternalKind::Bounded { cap, slope, rate } => {
             let most = h * kn_math::det::max(cap + slope * true_rate.abs(), 0.0);
-            rigid(true_rate - rate, -most, most)
+            // Held at its cap, the row is a steady force on its sides, as a crush zone folding at its force is, and
+            // moves the positions with half the substep's impulse while biased, the relaxing pass giving the rest (the
+            // trapezoid rule, as for `Crush` below). Given whole while biased, a drive at its cap moved its sides as if
+            // it had pushed for twice the substep, and a drive of 1 kN folded a crush zone of 1.5 kN, whose half held
+            // it back. Short of its cap, it is rigid up to the whole of it in both passes. Saturated is read from the
+            // last substep (`At::saturated`).
+            let hi = if at.saturated && !relaxing { 0.5 * most } else { most };
+            rigid(true_rate - rate, -hi, hi)
         }
         ExternalKind::OneWay { rate } => rigid(true_rate - rate, 0.0, f64::INFINITY),
-        ExternalKind::Resist { cap, rate } => rigid(true_rate - rate, 0.0, h * kn_math::det::max(cap, 0.0)),
+        // As a bounded row, held at its cap.
+        ExternalKind::Resist { cap, rate } => {
+            let most = h * kn_math::det::max(cap, 0.0);
+            rigid(true_rate - rate, 0.0, if at.saturated && !relaxing { 0.5 * most } else { most })
+        }
         ExternalKind::Unilateral { .. } => rigid(v + one_sided(c), 0.0, f64::INFINITY),
         ExternalKind::Crush { cap, stroke, .. } => {
             let most = h * kn_math::det::max(cap, 0.0);
@@ -286,14 +308,15 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
 }
 
 /// Where an external row stands for its terms: its position with the drift, `c`; at the substep's start, `start`, and
-/// its rate then, `was`; and,
-/// relaxing, where the biased pass's move left it, `end` (`Kind::External`).
+/// its rate then, `was`; relaxing, where the biased pass's move left it, `end`; and whether a bounded or a resisting
+/// row was held at its cap over the last substep, or is new, `saturated` (`Kind::External`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct At {
     pub(crate) c: f64,
     pub(crate) start: f64,
     pub(crate) was: f64,
     pub(crate) end: Option<f64>,
+    pub(crate) saturated: bool,
 }
 
 /// A kind's gap or position as set (0 for one that holds neither).

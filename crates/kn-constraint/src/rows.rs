@@ -84,6 +84,9 @@ pub(crate) enum Kind {
         /// Where the biased pass's move left it, `c + h J v` (`Scene::move_externals`): the position a spring's force
         /// is read at while relaxing; `None` until then.
         end: Option<f64>,
+        /// A bounded row held at its cap over the last substep (its load then its cap's), and so taken to be a steady
+        /// force through this one (`external.rs`, `external_terms`).
+        saturated: bool,
     },
     /// A compliant coupling's row (`kn-articulation`, `Compliant`): `J v − target + Σ_s Γ_ts λ_s = 0`, always free,
     /// with the coupling's compliance `Γ = Y / h` over its rows (`compliance` is this row's own, `Γ_tt`; the others
