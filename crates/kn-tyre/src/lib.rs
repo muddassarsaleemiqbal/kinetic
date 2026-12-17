@@ -9,6 +9,7 @@
 //! Every model cites its published source in its module's doc comment; nothing is taken from any game.
 
 pub mod brush;
+pub mod envelope;
 pub mod gas;
 pub mod load;
 pub mod patch;

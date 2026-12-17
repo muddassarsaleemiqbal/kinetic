@@ -9959,3 +9959,29 @@ a per-shoulder node waits for a test that needs it.
   checks that the composition (wear share, water ramp from 0.5 to 1.0 mm, hydroplaning in a stop integrated over
   speed) keeps it: 1.500 at 1 mm of water, 1.522 at 1.5 mm, against ~1.5 within 10 %. The absolute distances (47.6 m
   new at a peak of 0.8) depend on the surface's own wet friction, which is the terrain's.
+
+## 174. Enveloping: tandem cams over the sample rows, road edges as line features in `kn-tyre`, the cams' constants unverified (plan 1.11, part 8) (2026-12-17)
+
+**Chosen** (`envelope`, `tyres.md` §5.1):
+- **The cams** are super-ellipses with MF-Swift's usual car-tyre constants as recalled, `a_e = 1.0275 r₀`,
+  `b_e = r₀`, `c_e = 1.8`, `l_s = 0.8 · 2a` at the nominal load (Schmeitz 2004; Pacejka 2012 §10.1.3). They were not
+  checked against either text, which were not reachable; they want verifying before a vehicle test leans on them.
+  TY-07's reference is the same cams over the exact profile, so it gates the sampling and the edges, not the
+  constants.
+- **The cam's lift is exact over a piecewise-linear profile**: on each straight piece `road − z` is concave, so its top
+  is an end or where the contour's slope equals the piece's, which inverts in closed form. It agrees with a dense sweep
+  within 1e-6 m and costs no iterations.
+- **The grid spans the cams' reach**, `±(l_s/2 + a_e)` forward, not the design's `±a_max`: the cams must see a kerb
+  before the patch reaches it. 3 × 3, or 4 × 4 past 0.45 m wide, row by row; each lateral row runs its own tandem pair;
+  height and slope are the rows' means and the cross slope the outer rows' difference.
+- **Road edges are a seam in `kn-tyre`** (`RoadEdge`: a point, a normal to the high side and the rise, in the patch's
+  frame), up to four a patch. `PatchSample` has no road geometry and `kn-terrain-contact` belongs to another session,
+  so it was not changed; the coupling (plan 1.14) will read the world's road meshes (`world-roads.md`) and hand the
+  edges in. Each edge adds its two corners to every row where the row crosses it, so a kerb's face is exact at any
+  sample spacing.
+
+**TY-07**: a 390 kg quarter car crossing a 10 cm kerb at 15 km/h. The cams over the exact step at 100 kHz peak at
+13.28 kN; the tyre at 240 Hz with nine samples of flat terrain and the kerb as an edge peaks at 13.04 kN (−1.8 %,
+gate 15 %), its load changing at most 2.53 kN a step against the reference's 2.44. A single ray under the hub peaks at
+27.2 kN with a 23.4 kN step. The longitudinal kerb force (−8.2 kN against −8.9) comes from the normal tilting with the
+effective slope.
