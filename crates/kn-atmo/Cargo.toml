@@ -1,0 +1,15 @@
+[package]
+name = "kn-atmo"
+version = "0.1.0"
+description = "The atmosphere: ISO 2533's standard atmosphere with weather offsets, moist air, viscosity and the speed of sound, the wind's boundary layer over terrain and behind shelter, discrete gusts, continuous turbulence, rotor downwash and wake vortices."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-math.workspace = true
+
+[lints]
+workspace = true

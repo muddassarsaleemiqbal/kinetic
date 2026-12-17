@@ -12186,3 +12186,24 @@ parts. `kn-couple-traction` will put the ground and decks in a layer a tyred whe
 Test (`kn-physics`, `tests/layers.rs`): a 0.4 m steel wheel kept off the ground's layer falls through it as in free
 fall (`y₀ − g t² / 2` after 0.5 s, within 2 cm), with a box dropped on it still landing on it; in the default layers it
 rests on the ground and the box on it.
+
+## 252. The air is its own crate, kn-atmo, built first from ISO 2533 (plan 1.20, part 1) (2026-12-17)
+
+Plan 1.20 (air and open water) is the next Phase 1 step that needs nothing from 1.14 or 1.19 and touches no file another
+session is changing, so it starts now while those land. The atmosphere goes in a new solver-layer crate, `kn-atmo`
+(group airwater, rank 10, kn-units and kn-math only, no Bevy), as `air-water-atmosphere.md` lays out.
+
+- **Standard atmosphere.** ISO 2533:1975 to 32 km, on geopotential height `H = r_E h / (r_E + h)`, with the day's
+  weather as two offsets: a QNH that sets the sea-level pressure, and a temperature offset that tapers to zero at the
+  tropopause, so the stratosphere stays standard. The profile goes on below sea level and thins above 32 km to a
+  density floor of 1e-6 kg/m³, never zero or NaN.
+- **Moist air.** Alduchov and Eskridge's (1996) Magnus coefficients, over water at and above 0 °C and over ice below,
+  and their exact inverse for the dew point; the density of the ideal mixture, `ρ = p/(R_d T)·(1 − (1 − ε) e/p)`.
+  Vapour is capped at 99 % of the pressure so the dry air's share never reaches zero.
+- **Transport.** Sutherland's law with ISO 2533's own constants (β = 1.458e-6, S = 110.4 K), which gives the table's
+  1.7894e-5 Pa·s at 288.15 K; White's 1.716e-5/273.15 K form agrees within 0.01 % there. Speed of sound `√(γ R T)` with
+  the mixture's gas constant.
+- **Tests:** ATMO-01 (the ISO table at 0, 5, 11 and 15 km within 0.01 %), ATMO-02 (30 °C, 80 %: 1.1497 kg/m³, dew
+  point 26.17 °C), ATMO-03 (viscosity at 220, 288.15 and 320 K within 0.1 %), plus the QNH altimeter height by hand,
+  the dew point's exact inverse and the profile's ends. Nothing else reads the crate yet, so every fingerprint stands.
+
