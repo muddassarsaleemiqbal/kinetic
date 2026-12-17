@@ -9409,3 +9409,27 @@ frame that brings ten regions back at once (each decoded and caught up in the st
 **Left for later.** The loads are synchronous: the design's asynchronous prefetch, which would take the bringing back
 off the frame, and its randomised-delay determinism test, come with the speed phase. Freezing under the front waits
 for #109.
+
+## 158. Pieces of a broken member that lie inside each other part without a push (#43) (2026-12-17)
+
+**Decision.** When a member breaks, the bodies welded to its joint's two sides that the joint kept from colliding,
+and that the break leaves more than 1 mm inside each other, do not collide until they are apart (`kn-physics`,
+`world/parting.rs`, `break_member`; the pairs are kept in the world's `parting` list, saved with it). Shallower than
+the builder's 1 mm (§156), they touch as any two parts may, so pieces welded face to face still rest on each other.
+A cargo weld is cut as before: its load rested on its bed and rests on it again.
+
+**Why.** A weld's bodies, and a joint's two sides, are never checked against each other for overlap, so a machine may
+be built with them deep inside each other: a weld's bodies stand for one part. Fuzz seed 100380, newly failing after
+§156, lands and breaks a sprung weld whose two pieces were built 14 mm into each other; their contact pushed them out
+at once, a push nothing in the machine had stored, and a 0.2 g link faulted two steps later. The first version parted
+pieces after any joint's break at any depth; the cargo test `a_merged_box_on_a_bed_pushed_ever_harder_slides_when_full_detail_does`
+caught it: a cargo box cut loose from its bed, resting a few micrometres in it, fell through and slid 59 steps early.
+
+- Test `pieces_a_weld_held_inside_each_other_part_without_a_push` (`kn-physics`, `tests/parting.rs`): a 10 cm steel
+  cube welded 14 mm up into a fixed block by a weld its weight breaks falls free, each step's speed and fall exact to
+  1e-9 of g h's; without the rule the contact pushed it out 0.42 mm a step faster than it fell.
+
+**What it changes.** Scenes A to I and the eleven saves are bit for bit as before. In the fuzzer's 200 seeds 100380
+passes and 100096 now fails (9 still): it breaks two welds early and later, at step 29, two of its links spinning at
+thousands of rad/s meet 14 mm deep in each other, the class of the seeds still open, not the parting (its parted pairs
+were apart before that step).

@@ -116,6 +116,7 @@ impl World {
             moves: 0,
             jointed: Vec::new(),
             ignored: Vec::new(),
+            parting: Vec::new(),
             groups: Vec::new(),
             steps: 0,
             substeps_now,

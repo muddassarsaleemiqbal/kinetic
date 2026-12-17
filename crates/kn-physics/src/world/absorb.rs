@@ -290,6 +290,7 @@ impl World {
         };
         pairs(&mut self.jointed, &other.jointed);
         pairs(&mut self.ignored, &other.ignored);
+        pairs(&mut self.parting, &other.parting);
         self.pushes.extend(other.pushes.iter().map(|&(b, at, f)| (body(b), at, f)));
         self.deferred_breaks.extend(other.deferred_breaks.iter().map(|&(u, j)| (u, j + joints)));
         self.reloads.extend(other.reloads.iter().map(|r| r.shifted(trees)));

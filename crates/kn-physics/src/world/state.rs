@@ -84,6 +84,9 @@ pub struct World {
     pub(crate) jointed: Vec<(usize, usize)>,
     /// Body pairs whose touching is modelled another way (a gear mesh's coupling), sorted.
     pub(crate) ignored: Vec<(usize, usize)>,
+    /// Body pairs a member's break left inside each other, which do not collide until they come apart (`parting.rs`),
+    /// sorted.
+    pub(crate) parting: Vec<(usize, usize)>,
     /// Each body's collision group (0 for none): bodies in the same group never collide. Shorter than `bodies`
     /// when the last ones have none.
     pub(crate) groups: Vec<u32>,

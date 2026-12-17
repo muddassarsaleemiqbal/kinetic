@@ -26,6 +26,7 @@ mod fuzzed;
 mod landing;
 mod limits;
 mod momentum;
+mod parting;
 mod payload;
 mod pour;
 mod rest;

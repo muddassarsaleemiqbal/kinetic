@@ -106,7 +106,7 @@ impl World {
         }
         self.deferred_breaks = deferred;
         for ji in breaking {
-            self.break_joint(ji);
+            self.break_member(ji);
         }
     }
 

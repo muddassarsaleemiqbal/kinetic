@@ -9,8 +9,8 @@ use super::World;
 
 impl World {
     /// Candidate pairs (lower body first), sorted: their bounds overlap, at least one side is a link, no joint joins
-    /// them or their welds (`may_touch`), they are not welded to each other through other links, and they are not
-    /// told to ignore each other.
+    /// them or their welds (`may_touch`), they are not welded to each other through other links, they are not told to
+    /// ignore each other, and a break did not leave them inside each other (`parting`).
     pub(crate) fn broad_phase(&mut self) -> Vec<(usize, usize)> {
         let mut broad = core::mem::take(&mut self.broad);
         let mut now = core::mem::take(&mut self.now);
@@ -20,6 +20,11 @@ impl World {
         self.now = now;
         let mut pairs = broad.pairs(&self.now, &self.jointed, &self.ignored, &self.groups);
         self.broad = broad;
+        // Pieces a break left inside each other collide once they are apart (`parting.rs`).
+        self.part();
+        if !self.parting.is_empty() {
+            pairs.retain(|pair| self.parting.binary_search(pair).is_err());
+        }
         // A rope's mass nodes touch nothing (`rope_nodes.rs`).
         if !self.rope_nodes.made.is_empty() {
             pairs.retain(|&(a, b)| !self.rope_nodes.has(a) && !self.rope_nodes.has(b));
@@ -60,7 +65,7 @@ impl World {
     }
 
     /// The link `link` of tree `tree` is welded to (`welded_to`).
-    fn weld_of(&self, tree: usize, mut link: usize) -> Option<usize> {
+    pub(super) fn weld_of(&self, tree: usize, mut link: usize) -> Option<usize> {
         let t = self.trees.get(tree)?;
         while let Some(l) = t.links.get(link) {
             match (l.parent, l.joint) {

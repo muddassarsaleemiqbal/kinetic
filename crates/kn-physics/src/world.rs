@@ -30,6 +30,7 @@ mod loaded;
 mod loops;
 mod now;
 mod overlap;
+mod parting;
 mod payload;
 mod pool;
 mod readout;
