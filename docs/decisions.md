@@ -9865,3 +9865,25 @@ after-stop carcass mode in place of "no sign flip", the position's rate in place
 level. L4's step is measured as a jump (the force's second difference), since the carcass's swing after the stop moves
 the force up to 83 N a step without any step in it. L3 is reduced to one tyre, the body's pitch imposed on the locked
 wheel; the planar car of `tyres.md` §7 and P1's cost in the stress bench wait for the vehicle (plan 1.14).
+
+## 170. Load, pressure, camber and rolling resistance: the design's laws, with the values the design leaves open (plan 1.11, part 4) (2026-12-17)
+
+**Chosen** (`load`, `tyres.md` §2.5), where the design gives a law but no value or a range:
+- **Friction's fall with load**: the power law. `λ_μ = 0.088` fits Bakker 1987's `D / F_z` from 2 to 6 kN within
+  2 % (the design's passenger range is 0.09–0.12); the generator uses the class ranges' middles.
+- **Cornering stiffness's peak load** `c_α2`: the design's 1.8–2.2 puts the peak far past Bakker 1987's (its
+  `sin(1.82 atan(0.208 F_z))` peaks at 5.6 kN); `c_α2 = 1.43` matches the reference's shape from 2 to 6 kN within 4 %
+  once scaled at 4 kN. A passenger radial is generated with 1.43; other classes keep the design's 2.0 until a
+  reference for them is in hand.
+- **Pressure in the stiffnesses** (`q_pκ`, `q_pα`): zero. No cited value was found (the design's form follows
+  Besselink, Schmeitz & Pacejka 2010, whose fitted coefficients are for one tyre and were not reachable). Pressure
+  still acts through the deflection (half-length, rolling radius), the gas spring's stiffness, the rolling
+  resistance and the hydroplaning speed.
+- **Rolling resistance's speed term**: Gillespie's `1 + V / 160 mph` (1992, eq. 10-3), `k_v2 = 0`; its temperature
+  factor `exp(−k_T (T_c − 50 °C))` with 30 % more at 0 °C, the middle of the design's 25–35 %.
+- **Camber, ply-steer and conicity enter the series rows as a slip offset** (`SeriesRows::offset`): the tread carries
+  `B(σ + σ_γ)`, so the bias falls by `V_r σ_γ`; at rest it does nothing, as camber thrust needs rolling. A cambered
+  tyre rolling straight at 20 m/s settles at the brush's force for `k_γ sin γ` within 1e-6 in 2 s.
+
+TY-04's rolling-resistance half and TY-C1's camber-thrust half pass: `(p / p₀)^−0.4` and the load law within 1e-4,
+`k_γ` inside 0.08–0.14 (radial) and 0.25–0.38 (bias) from 1 to 15°.

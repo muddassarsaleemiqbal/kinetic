@@ -308,3 +308,25 @@ fn l6_parking_steer_meets_the_twist_then_the_bore_torque_and_the_patch_stays() {
     assert!((at(10.99) - at(1.01)).abs() < 1e-9 * hand);
     assert!(at(12.99).abs() < 0.05 * hand);
 }
+
+#[test]
+fn a_cambered_tyre_rolling_straight_settles_at_its_camber_thrust() {
+    // Camber 3° on a radial (k_γ 0.11) at 20 m/s: F_y → the brush's force at σ_y = k_γ sin γ.
+    let brush = car_brush();
+    let stiffness =
+        CarcassStiffness { spring: [80e3 / 0.15, 60e3 / 0.4], damper: [0.0; 2], torsion: 0.0, torsion_damper: 0.0 };
+    let load = Newtons::new(4000.0);
+    let offset = crate::load::Camber::RADIAL.slip(kn_units::Radians::new(3f64.to_radians()));
+    let mut c = Carcass::on(MetersPerSecond::new(20.0), brush.half_length);
+    let mut f = [Newtons::new(0.0); 2];
+    for _ in 0..480 {
+        let (v, s) = transport(c.transport, MetersPerSecond::new(20.0), brush.half_length, Seconds::new(H));
+        let mut rows = SeriesRows::build(&c, &stiffness, (&brush, load), &Savkoor::NONE, v, Seconds::new(H));
+        rows.offset(crate::brush::Slip { x: 0.0, y: offset });
+        f = rows.force_at([MetersPerSecond::new(0.0); 2]);
+        rows.finish(&mut c, &stiffness, f, MetersPerSecond::new(0.0));
+        c.transport = s;
+    }
+    let hand = brush.force(crate::brush::Slip { x: 0.0, y: offset }, load, 1.0).force[1].value();
+    assert!((f[1].value() / hand - 1.0).abs() < 1e-6, "{} against {hand}", f[1]);
+}

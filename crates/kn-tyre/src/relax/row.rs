@@ -22,7 +22,7 @@
 use kn_units::{MetersPerSecond, Newtons, Seconds};
 
 use super::{Carcass, CarcassStiffness};
-use crate::brush::{Brush, Savkoor};
+use crate::brush::{Brush, Savkoor, Slip};
 
 /// The friction ellipse bounding the tangential force: its semi-axes along and across.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -113,6 +113,14 @@ impl SeriesRows {
         let fz = load.value().max(0.0);
         let bound = Ellipse { semi: brush.friction.map(|m| Newtons::new(ratio * m * fz)) };
         Self { compliance: r, bias, bound, held, speed: MetersPerSecond::new(v) }
+    }
+
+    /// Gives the tread its own slip `slip` (camber, ply-steer and conicity as equivalent slip, `crate::load`): it
+    /// then carries `B(σ + slip)`, so its slip velocity is `−V_r (σ(F) − slip)` and the bias falls by `V_r slip`. At
+    /// rest it does nothing: camber thrust needs rolling.
+    pub fn offset(&mut self, slip: Slip) {
+        let v = self.speed.value();
+        self.bias = [self.bias[0] - MetersPerSecond::new(v * slip.x), self.bias[1] - MetersPerSecond::new(v * slip.y)];
     }
 
     /// The force these rows give for the rim's slip velocity `slip` with no other row coupled to them, held to the
