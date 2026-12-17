@@ -3479,6 +3479,7 @@ dependencies = [
  "kn-lab-networks",
  "kn-lab-physics",
  "kn-lab-stress",
+ "kn-lab-terrain",
  "kn-shell",
 ]
 
@@ -3697,6 +3698,21 @@ dependencies = [
  "kn-physics",
  "kn-shell",
  "kn-stress",
+]
+
+[[package]]
+name = "kn-lab-terrain"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "kn-math",
+ "kn-physics",
+ "kn-shell",
+ "kn-stress",
+ "kn-terrain-soil",
+ "kn-terrain-world",
+ "kn-units",
+ "libm",
 ]
 
 [[package]]

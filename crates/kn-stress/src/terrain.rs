@@ -5,6 +5,7 @@
 //! the multibody solve), keeps the soil's ledger exact, and steps the same on one thread or ten.
 
 pub mod bench;
+pub mod benches;
 mod budget;
 mod dozer;
 mod everything;

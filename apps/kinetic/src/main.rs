@@ -17,6 +17,8 @@ enum Lab {
     Networks,
     /// The core stress gate's monster scenes, each against its budget live.
     Stress,
+    /// The deformable ground's benches and its monster scenes T1–T6.
+    Terrain,
 }
 
 impl Lab {
@@ -28,6 +30,7 @@ impl Lab {
                     Some("physics") => Some(Self::Physics),
                     Some("networks") => Some(Self::Networks),
                     Some("stress") => Some(Self::Stress),
+                    Some("terrain") => Some(Self::Terrain),
                     _ => None,
                 };
             }
@@ -52,6 +55,7 @@ fn main() -> AppExit {
         Some(Lab::Physics) => app.add_plugins(kn_lab_physics::PhysicsLabPlugin),
         Some(Lab::Networks) => app.add_plugins(kn_lab_networks::NetworksLabPlugin),
         Some(Lab::Stress) => app.add_plugins(kn_lab_stress::StressLabPlugin),
+        Some(Lab::Terrain) => app.add_plugins(kn_lab_terrain::TerrainLabPlugin),
         None => app.add_plugins(kn_shell::ScenePlugin),
     };
     if let Some(link) = agent {

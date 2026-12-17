@@ -11379,3 +11379,36 @@ Short of its cap a row is rigid up to the whole of it in both passes.
 (gravity off) leaves the cube still to 1e-9 over 240 steps and the zone carrying 1 kN to 1e-6. It failed before
 (folded 8.4 mm). Every other test of `kn-physics`, `kn-constraint`, `kn-articulation` and `kn-couple-terrain` passes
 unchanged, §141's zone test and the clutch, drive-against-bank and driven-lip tests among them.
+
+## 228. The terrain lab, first version: six benches, the ground drawn from its own surface (plan 1.10, part 20) (2026-12-17)
+
+**Built.** `kn-lab-terrain` (`--lab terrain`, game layer, rank 32) and its benches in `kn-stress`
+(`terrain::benches`): bench 1, eight 0.3 m plates on the eight soils driven at a set depth (loaded to 5 cm, unloaded
+to 3, reloaded to 10: the Bevameter's rate-controlled penetration test, Wong 2008 §2.2, §2.4), each reading its
+pressure beside Bekker's; bench 2, the test-wheel vehicle round a loop on sand, loam, clay mud, peat and snow; bench 3,
+T1's excavator; bench 4, a dozer, a plough and a ripper side by side; bench 5, a 0.5 m outrigger and a 2.4 m mat under
+one ram's load on clay, and two pits cut into sand and clay; bench 6, any of T1–T6 at ×1 to ×8 (T5 to ×2). Keys:
+`1`–`6`, `Tab` (T1–T6), `[` `]`, `M` (dry, moist, saturated), `V` (the ground by soil, wetness or height), `R`, `F3`.
+
+**Drawing.** The ground is a 160 × 160 height field read from `World::surface` (solid and loose) over the square the
+bench's bodies span, made again every half second, so ruts, cuts and heaps show as the terrain holds them. The
+parcels in flight are drawn as small cubes (the first 400). Bodies are drawn from the shapes the solver collides, as
+in the stress lab.
+
+**What the benches showed**, run headless with the two fixes of §226 and §227: every plate's pressure matches Bekker's
+within 0.3 % at 10 cm (sand, gravel, silt and crushed rock flattening at their bearing capacity); the outrigger on
+moist clay sinks 1.2 cm under 600 kPa, as Bekker says, and the mat 0.0 cm under 26 kPa; on saturated clay the
+outrigger sinks on (47.5 cm at 10 s). The soil's ledger balances on every bench. Before §227 the ram-driven outrigger
+sank 46 cm on moist clay; before §226 a pad on saturated clay fell through its bedrock.
+
+**Decisions.**
+- `Machine` is now `Send + Sync`, so a `Site` can be a Bevy resource. Every machine already was.
+- Bench 1 is driven by depth, not load: a plate test is a penetration at a set rate (Wong §2.2), and a depth schedule
+  reads unloading and reloading directly.
+- Left for later, on an issue (not this step's gate, and none of it physics): §9.2's shear rings and `τ(j)` plots, the
+  hover readout, the freeze toggle, manual excavator controls, the compaction and tool-force overlays, and the GPU
+  displacement atlas for dirty patches (the speed phase, with the rest of the speed work). The cohesion of a wetted
+  soil is not yet lowered with its wetness (saturated clay still reads a bearing capacity of 838 kPa): noted on #109.
+- No tests: a lab is content, checked by playing (`CLAUDE.md`). It compiles and is lint-clean here; it has not been
+  run on a screen (no GPU on this machine), so "lab played clean" waits for the owner's Mac or the agent player.
+- Bench 2's frame grows with its laps (75 ms at 5 s, 218 ms at 10 s): left for the speed phase.

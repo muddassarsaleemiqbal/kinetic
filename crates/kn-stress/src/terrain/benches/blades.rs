@@ -1,0 +1,33 @@
+//! Bench 4 (`terrain.md` §9.2): three lanes side by side on T1's ground: T3's 40 t dozer pushing its 50 m³ heap 40 m
+//! and back, and on a strip of field pressed by earlier traffic, T4's tractor ploughing and T4's dozer ripping, each the
+//! rig its own scene built (§143, §152), with the ideal drives plan 1.10 gives them until 1e.
+
+use kn_physics::{Settings, World};
+use kn_terrain::{Terrain, Weather};
+
+use super::super::{Machine, Site, dozer, tillage, trench};
+
+/// The dozer's lane along z, m, and the field's first strip's edge.
+const LANE: f64 = 0.0;
+const FIELD: f64 = 24.0;
+
+/// Bench 4.
+pub(super) fn bench() -> Site {
+    let mut world = World::new(Settings::default());
+    let map = trench::ground();
+    let mut machines: Vec<Box<dyn Machine>> = Vec::new();
+    if let Some(d) = dozer::dozer(&mut world, &map, 1, LANE) {
+        machines.push(Box::new(d));
+    }
+    let strip = tillage::STRIP;
+    for (j, kind) in (0u32..).zip([tillage::tractor(), tillage::dozer()]) {
+        let middle = FIELD + strip * (f64::from(j) + 0.5);
+        if let Some(r) = tillage::strip(&mut world, 2 + j, &kind, middle, strip) {
+            machines.push(Box::new(r));
+        }
+    }
+    let mut terrain = Terrain::new(map);
+    let placed = dozer::heap(&mut terrain, &[LANE]);
+    tillage::press_fields(&mut terrain, &[(FIELD, 2.0 * strip)]);
+    Site::new(world, terrain, Weather::default(), machines).with_placed(placed)
+}

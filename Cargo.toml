@@ -57,6 +57,7 @@ kn-flowview = { path = "crates/kn-flowview" }
 kn-lab-physics = { path = "crates/kn-lab-physics" }
 kn-lab-networks = { path = "crates/kn-lab-networks" }
 kn-lab-stress = { path = "crates/kn-lab-stress" }
+kn-lab-terrain = { path = "crates/kn-lab-terrain" }
 glam = { version = "0.33", default-features = false, features = ["std", "f64", "libm", "serde"] }
 libm = "0.2"
 # Pure-Rust Zstandard (MIT), already in the tree through Bevy; terrain region saves (`terrain.md` §2.5).

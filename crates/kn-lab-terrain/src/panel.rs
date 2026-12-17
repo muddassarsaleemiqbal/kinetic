@@ -1,0 +1,144 @@
+//! The panel (F3): the bench, the frame's time by side over the last frames, a monster scene's terrain budget in
+//! green or red, whether the soil's ledger balances, and each machine's own account of its work.
+
+use bevy::prelude::*;
+use bevy::text::FontSize;
+use kn_stress::terrain::TerrainKind;
+use kn_stress::terrain::benches::Bench;
+
+use crate::ground::GroundLook;
+use crate::sim::Lab;
+
+/// Lines the panel holds.
+const LINES: usize = 16;
+/// Machines listed at most.
+const MACHINES: usize = 9;
+const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
+const RED: Color = Color::srgb(1.0, 0.4, 0.35);
+const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
+
+/// The panel.
+#[derive(Component)]
+pub(crate) struct Panel;
+
+/// One of its lines.
+#[derive(Component)]
+pub(crate) struct PanelLine(usize);
+
+pub(crate) fn spawn(mut commands: Commands) {
+    commands
+        .spawn((
+            Panel,
+            Text::new(""),
+            TextFont { font_size: FontSize::Px(14.0), ..default() },
+            TextColor(PLAIN),
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.88)),
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(8.0),
+                right: px(8.0),
+                padding: UiRect::all(px(6.0)),
+                ..default()
+            },
+        ))
+        .with_children(|p| {
+            for i in 0..LINES {
+                p.spawn((
+                    PanelLine(i),
+                    TextSpan::new(""),
+                    TextFont { font_size: FontSize::Px(14.0), ..default() },
+                    TextColor(PLAIN),
+                ));
+            }
+        });
+}
+
+/// Average and worst of `xs`.
+fn avg_worst(xs: impl Iterator<Item = f64> + Clone) -> [f64; 2] {
+    let n = xs.clone().count().max(1);
+    let sum: f64 = xs.clone().sum();
+    [sum / f64::from(u32::try_from(n).unwrap_or(u32::MAX)), xs.fold(0.0, kn_math::det::max)]
+}
+
+/// A monster scene's terrain budget at scale `k`, ms: the average, and the worst frame where §7.2 sets one (×1).
+fn budget(kind: TerrainKind, k: u32) -> (f64, Option<f64>) {
+    let b = kind.budget();
+    match k {
+        1 => (b.average, Some(b.worst)),
+        2 => (b.scaled[0], None),
+        4 => (b.scaled[1], None),
+        _ => (b.scaled[2], None),
+    }
+}
+
+/// The budget lines of bench 6 against the terrain's time, each green within it and red past it.
+fn budget_lines(lab: &Lab, terrain: [f64; 2]) -> Vec<(String, Color)> {
+    let Bench::Monster(kind, k) = lab.bench else { return Vec::new() };
+    let (average, worst) = budget(kind, k);
+    let pass = |ok: bool| if ok { GREEN } else { RED };
+    let mut out =
+        vec![(format!("terrain average {:.2} ms of {average:.2}\n", terrain[0]), pass(terrain[0] <= average))];
+    if let Some(worst) = worst {
+        out.push((format!("terrain worst   {:.2} ms of {worst:.2}\n", terrain[1]), pass(terrain[1] <= worst)));
+    }
+    out
+}
+
+/// Rewrites the panel from the last frames; F3 shows and hides it.
+pub(crate) fn refresh(
+    keys: Res<ButtonInput<KeyCode>>,
+    lab: Res<Lab>,
+    look: Res<GroundLook>,
+    mut panel: Query<&mut Visibility, With<Panel>>,
+    mut lines: Query<(&PanelLine, &mut TextSpan, &mut TextColor)>,
+) {
+    if keys.just_pressed(KeyCode::F3) {
+        for mut v in &mut panel {
+            *v = if *v == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
+        }
+    }
+    let frames = &lab.frames;
+    let total = avg_worst(frames.iter().map(|f| f.total));
+    let terrain = avg_worst(frames.iter().map(|f| f.terrain));
+    let [physics, ground] =
+        [avg_worst(frames.iter().map(|f| f.physics))[0], avg_worst(frames.iter().map(|f| f.ground))[0]];
+    let mut out: Vec<(String, Color)> = vec![
+        (
+            format!(
+                "{}, {} ground, shaded by {} ({} frames)\n",
+                lab.bench.title(),
+                lab.wet.name(),
+                look.shade.name(),
+                frames.len()
+            ),
+            PLAIN,
+        ),
+        (format!("frame {:.2} ms, worst {:.2}\n", total[0], total[1]), PLAIN),
+        (
+            format!(
+                "by side: physics {physics:.2}, terrain {:.2} (the ground's own step {ground:.2}) ms\n",
+                terrain[0]
+            ),
+            PLAIN,
+        ),
+    ];
+    out.extend(budget_lines(&lab, terrain));
+    let balanced = lab.site.balanced();
+    out.push((
+        format!(
+            "soil ledger {}, {} ticks dug\n",
+            if balanced { "balances" } else { "does not balance" },
+            lab.site.dug()
+        ),
+        if balanced { PLAIN } else { RED },
+    ));
+    for line in lab.site.describe().into_iter().take(MACHINES) {
+        out.push((format!("{line}\n"), PLAIN));
+    }
+    out.push(("1-6 bench  Tab T1-T6  [ ] scale  M wetness  V shading  R rebuild  F3 panel".to_owned(), PLAIN));
+    for (line, mut span, mut colour) in &mut lines {
+        let (text, c) = out.get(line.0).cloned().unwrap_or_default();
+        span.0 = text;
+        colour.0 = c;
+    }
+}

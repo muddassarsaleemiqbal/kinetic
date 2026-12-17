@@ -1,0 +1,30 @@
+//! The terrain lab (`--lab terrain`, `terrain.md` §9.2; plan 1.10): the six benches of the deformable ground in the
+//! game, to watch the soil and to time it.
+//!
+//! - **Benches** (`1` to `6`): plates on the eight soils, loaded, unloaded and reloaded beside Bekker's sinkage; the
+//!   test-wheel vehicle round a loop on sand, loam, mud, peat and snow; the excavator's trench and spoil heap; a dozer,
+//!   a plough and a ripper side by side; an outrigger and a mat under one load, and cut faces in sand and clay; and one
+//!   of the monster scenes T1–T6.
+//! - **Keys:** `Tab` steps bench 6 through T1–T6 and `[` and `]` halve and double its scale (1 to 8 times, T5 to 2);
+//!   `M` makes a bench's own ground dry, moist or saturated; `V` colours the ground by its soil, its wetness or its
+//!   height; `R` builds the bench again. The camera flies as in the other labs (WASD, the right mouse button held to
+//!   look, Q and E, Shift).
+//! - **Stepping:** every frame runs the site's four 240 Hz steps for one 60 fps frame in full, so the frame rate shows
+//!   what the bench costs; nothing is skipped to keep up.
+//! - **Panel** (F3): the frame's time by side (the multibody solve, the terrain's phases, the ground's own step),
+//!   against a monster scene's terrain budget (§7.2) in green or red; whether the soil's ledger balances; and each
+//!   machine's own account of its work.
+//! - **Drawing:** every body from the shape the solver collides and weighs; the ground as a height field read from the
+//!   terrain's own surface (solid and loose) around the machines, made again twice a second; and the soil in flight
+//!   as small cubes.
+//!
+//! Part of the game layer (plan, section 19.2). It depends only on Bevy, `kn-shell`, `kn-stress`, `kn-physics`, the
+//! terrain's soil and world crates, `kn-units` and `kn-math`.
+
+mod ground;
+mod look;
+mod panel;
+mod plugin;
+mod sim;
+
+pub use plugin::TerrainLabPlugin;

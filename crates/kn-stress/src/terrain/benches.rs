@@ -1,0 +1,13 @@
+//! The terrain lab's benches (`terrain.md` §9.2, plan 1.10): small sites built to be watched and played with in
+//! `--lab terrain`, each a [`Site`](super::Site) like the monster scenes, so the lab steps, saves and checks them the
+//! same way. The lab itself (`kn-lab-terrain`) draws them; nothing here knows of Bevy.
+
+mod blades;
+mod ground;
+mod pick;
+mod plates;
+mod press;
+mod slopes;
+mod strips;
+
+pub use pick::{Bench, Wetness};

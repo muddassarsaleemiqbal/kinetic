@@ -1,0 +1,107 @@
+//! Which bench, and how wet its own ground is.
+
+use super::super::{Site, TerrainKind, trench};
+use super::{blades, plates, slopes, strips};
+
+/// How wet a bench's own ground is (`terrain.md` §9.2, the lab's `M` key): its saturation before weather.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wetness {
+    /// Saturation 0.25.
+    Dry,
+    /// Saturation 0.6.
+    #[default]
+    Moist,
+    /// Saturation 0.95.
+    Saturated,
+}
+
+impl Wetness {
+    /// The next, round from saturated to dry.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Dry => Self::Moist,
+            Self::Moist => Self::Saturated,
+            Self::Saturated => Self::Dry,
+        }
+    }
+
+    /// The ground's moisture byte, saturation × 255.
+    #[must_use]
+    pub const fn byte(self) -> u8 {
+        match self {
+            Self::Dry => 64,
+            Self::Moist => 153,
+            Self::Saturated => 242,
+        }
+    }
+
+    /// Its name.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Dry => "dry",
+            Self::Moist => "moist",
+            Self::Saturated => "saturated",
+        }
+    }
+}
+
+/// One of the lab's six benches (`terrain.md` §9.2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bench {
+    /// Bench 1: a plate on each of the eight soils, loaded, unloaded and reloaded, its sinkage beside Bekker's.
+    Plates,
+    /// Bench 2: the test-wheel vehicle round a loop on each of sand, loam, heavy-clay mud, peat and snow.
+    Wheels,
+    /// Bench 3: T1's excavator digging its trench through loam, clay and sand to bedrock.
+    Trench,
+    /// Bench 4: a dozer pushing T3's heap, a tractor ploughing and a dozer ripping, side by side.
+    Blades,
+    /// Bench 5: a narrow outrigger and a wide mat under one load on soft clay, and cut faces in sand and clay.
+    Slopes,
+    /// Bench 6: one of the monster scenes T1–T6, at a scale.
+    Monster(TerrainKind, u32),
+}
+
+impl Bench {
+    /// The bench numbered `n` from 1, as its key; bench 6 opens on T1 at ×1.
+    #[must_use]
+    pub const fn numbered(n: u32) -> Option<Self> {
+        match n {
+            1 => Some(Self::Plates),
+            2 => Some(Self::Wheels),
+            3 => Some(Self::Trench),
+            4 => Some(Self::Blades),
+            5 => Some(Self::Slopes),
+            6 => Some(Self::Monster(TerrainKind::Trench, 1)),
+            _ => None,
+        }
+    }
+
+    /// Its title.
+    #[must_use]
+    pub fn title(self) -> String {
+        match self {
+            Self::Plates => "1  Plates on the eight soils".to_owned(),
+            Self::Wheels => "2  Test wheels on sand, loam, mud, peat and snow".to_owned(),
+            Self::Trench => "3  Excavator trench and spoil heap".to_owned(),
+            Self::Blades => "4  Dozer, plough and ripper".to_owned(),
+            Self::Slopes => "5  Outrigger and mat; sand and clay faces".to_owned(),
+            Self::Monster(kind, k) => format!("6  {} at x{k}", kind.name()),
+        }
+    }
+
+    /// Its site, its own ground as wet as `wet` where it has its own.
+    #[must_use]
+    pub fn build(self, wet: Wetness) -> Site {
+        match self {
+            Self::Plates => plates::bench(wet),
+            Self::Wheels => strips::bench(wet),
+            Self::Trench => trench::scene(1),
+            Self::Blades => blades::bench(),
+            Self::Slopes => slopes::bench(wet),
+            Self::Monster(kind, k) => kind.build(k),
+        }
+    }
+}

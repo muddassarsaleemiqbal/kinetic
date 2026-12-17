@@ -15,8 +15,9 @@ use crate::Hasher;
 /// A site's save as read back: its world's bytes, its terrain's, its weather and the soil no machine took.
 type Kept = (Vec<u8>, Vec<u8>, Weather, Ledger);
 
-/// A machine working the ground: a rig's bodies, rows and controls.
-pub trait Machine: Send {
+/// A machine working the ground: a rig's bodies, rows and controls. Shared between threads (`Sync`) so a site can be
+/// a resource of the terrain lab (`kn-lab-terrain`).
+pub trait Machine: Send + Sync {
     /// Phase 1: its controls for the coming step, and its rows set from the ground.
     fn prepare(&mut self, world: &mut World, ground: &Ground);
     /// Phase 3: what it did to the ground over the step, as the terrain's commits.

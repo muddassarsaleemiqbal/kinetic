@@ -99,7 +99,7 @@ pub(super) fn tractor() -> Kind {
 
 /// A 40 t crawler dozer, as T3's (§143), with a rear ripper of three shanks 0.1 m wide and 1 m apart, 0.6 m deep
 /// (`terrain.md` §4.2 C), their faces at a 60° rake, 1.2 m behind its hull.
-fn dozer() -> Kind {
+pub(super) fn dozer() -> Kind {
     let size = DVec3::new(5.0, 1.5, 3.4);
     let bottom = -0.5 * size.y;
     let mut shoes = Vec::new();

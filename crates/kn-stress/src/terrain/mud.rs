@@ -59,25 +59,28 @@ pub(super) const MUD: u8 = 225;
 /// The rows' caps: far above any drive, so the drives are ideal.
 const DRIVE: f64 = 1e8;
 
-/// A closed loop: two straights along x at `z ± RADIUS` from `ENDS[0]` to `ENDS[1]`, joined by half circles.
+/// A closed loop: two straights along x at `z ± radius` from `ends[0]` to `ends[1]`, joined by half circles. T2's
+/// run from `ENDS[0]` to `ENDS[1]` round `RADIUS`.
 #[derive(Clone, Copy)]
 struct Lane {
     z: f64,
+    ends: [f64; 2],
+    radius: f64,
 }
 
 impl Lane {
     /// Its length, m.
-    fn length() -> f64 {
-        2.0 * (ENDS[1] - ENDS[0]) + core::f64::consts::TAU * RADIUS
+    fn length(self) -> f64 {
+        2.0 * (self.ends[1] - self.ends[0]) + core::f64::consts::TAU * self.radius
     }
 
     /// The point `s` metres round it (x, z), its heading there (forward is `(cos θ, 0, -sin θ)`), and the heading's
     /// rate per metre.
     fn at(self, s: f64) -> (f64, f64, f64, f64) {
         let pi = core::f64::consts::PI;
-        let (a, b, r, z) = (ENDS[0], ENDS[1], RADIUS, self.z);
+        let ([a, b], r, z) = (self.ends, self.radius, self.z);
         let straight = b - a;
-        let s = s.rem_euclid(Self::length());
+        let s = s.rem_euclid(self.length());
         if s < straight {
             (a + s, z - r, 0.0, 0.0)
         } else if s < straight + pi * r {
@@ -94,6 +97,8 @@ impl Lane {
 
 /// One vehicle.
 pub(super) struct Vehicle {
+    /// What it is called on a bench, if anything.
+    label: String,
     lane: Lane,
     body: BodyId,
     /// Its wheels: rear left, rear right, front left, front right.
@@ -166,8 +171,8 @@ impl Machine for Vehicle {
     }
 
     fn describe(&self) -> String {
-        let (lap, sunk, kn) = (self.s / Lane::length(), self.sunk * 100.0, self.resisted / 1e3);
-        format!("lap {lap:.2} sunk {sunk:.1} cm resisted {kn:.2} kN")
+        let (lap, sunk, kn) = (self.s / self.lane.length(), self.sunk * 100.0, self.resisted / 1e3);
+        format!("{}lap {lap:.2} sunk {sunk:.1} cm resisted {kn:.2} kN", self.label)
     }
 
     fn hash(&self, h: &mut Hasher) {
@@ -231,7 +236,7 @@ fn vehicle(world: &mut World, id: u32, lane: Lane, s: f64) -> Option<Vehicle> {
         row(world, body, at, DVec3::ZERO, DVec3::Y)?,
         row(world, body, at, DVec3::Y, DVec3::ZERO)?,
     ];
-    Some(Vehicle { lane, body, wheels, drive, s, time: 0.0, resisted: 0.0, sunk: 0.0 })
+    Some(Vehicle { label: String::new(), lane, body, wheels, drive, s, time: 0.0, resisted: 0.0, sunk: 0.0 })
 }
 
 /// An ideal drive's row on `body` through `at`: a force along `force` or a moment about `moment`, held still for now.
@@ -242,10 +247,25 @@ fn row(world: &mut World, body: BodyId, at: DVec3, force: DVec3, moment: DVec3) 
 
 /// The `PER_LANE` vehicles of a lane along `z`, spaced evenly round it, numbered from `first`.
 pub(super) fn lane(world: &mut World, first: u32, z: f64) -> Vec<Vehicle> {
-    let lane = Lane { z };
+    let lane = Lane { z, ends: ENDS, radius: RADIUS };
     (0..PER_LANE)
-        .filter_map(|v| vehicle(world, first + v, lane, Lane::length() * f64::from(v) / f64::from(PER_LANE)))
+        .filter_map(|v| vehicle(world, first + v, lane, lane.length() * f64::from(v) / f64::from(PER_LANE)))
         .collect()
+}
+
+/// One vehicle numbered `id`, called `label`, round a loop along `z` with straights from `ends[0]` to `ends[1]` joined
+/// by half circles of `radius`, starting at the loop's first straight.
+pub(super) fn looping(
+    world: &mut World,
+    id: u32,
+    label: String,
+    z: f64,
+    ends: [f64; 2],
+    radius: f64,
+) -> Option<Vehicle> {
+    let mut v = vehicle(world, id, Lane { z, ends, radius }, 0.0)?;
+    v.label = label;
+    Some(v)
 }
 
 /// Scene T2 at scale `k`.
@@ -257,9 +277,10 @@ pub fn scene(k: u32) -> Site {
     let mut id = 1u32;
     for field in 0..fields {
         for l in 0..LANES {
-            let lane = Lane { z: FIELD * f64::from(field) + FIELD / f64::from(LANES) * (f64::from(l) + 0.5) };
+            let z = FIELD * f64::from(field) + FIELD / f64::from(LANES) * (f64::from(l) + 0.5);
+            let lane = Lane { z, ends: ENDS, radius: RADIUS };
             for v in 0..PER_LANE {
-                let s = Lane::length() * f64::from(v) / f64::from(PER_LANE);
+                let s = lane.length() * f64::from(v) / f64::from(PER_LANE);
                 if let Some(vehicle) = vehicle(&mut world, id, lane, s) {
                     machines.push(Box::new(vehicle));
                 }
