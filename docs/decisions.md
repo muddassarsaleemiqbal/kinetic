@@ -12253,3 +12253,27 @@ session is changing, so it starts now while those land. The atmosphere goes in a
 - **Tests:** ATMO-06 (15.915 m/s at the core's edge; downwash toward `2 v_i`) within 0.5 %, the mass flow, the wall
   jet's speed and direction against hand values. Nothing outside the crate reads it, so the fingerprints stand.
 
+## 255. Dryden turbulence: Tustin filters on a stateless counter noise, ATMO-04 read over 64 bodies (plan 1.20, part 4) (2026-12-17)
+
+`kn-atmo::turbulence` builds §4.1 and §4.2 of `air-water-atmosphere.md`: MIL-F-8785C's scales, its Dryden linear and
+angular forming filters, and the noise that drives them. The frozen von Kármán field, the design's default for bodies,
+is the next part; the Dryden filters stay as the engineering option §4 keeps.
+
+- **Scales.** MIL-F-8785C's low-altitude law in metres (`0.000823/ft` = `0.0027/m`), read at no less than 10 ft so the
+  lengths never reach zero; 533.4 m and the weather's intensity from 2 000 ft; a C¹ Hermite blend between, as §4.1
+  asks. The high-altitude intensity is the caller's (§4.1's chart values stay marked "verify").
+- **Filters.** Each transfer function is turned into one second-order section by the bilinear transform every step
+  (so a changing airspeed or height is followed exactly), in transposed direct form II: two numbers a filter, twelve a
+  body, as §4.2 says. `q` and `r` filter the `w` and `v` outputs, as their transfer functions are written.
+- **Noise scaling.** §4.2's "white noise scaled by `1/√Δt`" left the constant out. With the spectra normalised
+  one-sided in ω (they integrate to `σ²`), the driving noise has one-sided PSD 1, which sampled is variance `π/Δt`:
+  samples are unit Gaussians times `√(π/Δt)`. A test checks each filter then passes exactly `σ²` (within 1 %).
+- **Noise.** SplitMix64 nested over `(seed, body, step, channel)`, 53 bits to (0, 1], Box–Muller with
+  `kn_math::det`. Stateless, so a body's turbulence is the same on any thread count and after a save.
+- **ATMO-04's tolerance.** One 120 s record at 100 m holds about 23 of `u`'s correlation times (`L_u/V` = 5.3 s), so
+  its sample variance scatters by about 30 %, not the 8 % §7.1 asks. The case is read over 64 bodies' records, each
+  after 32 s to settle from rest, which puts the expected scatter near 4 %; on the fixed seed the three components
+  read −3.1 %, −1.6 % and +0.7 %. The PSD half is checked on the discrete filters' exact frequency response against
+  the Dryden spectra (within 0.1 dB at `0.1/τ`, `1/τ` and `10/τ`) rather than by a Welch estimate, which would only
+  approximate the same thing with more scatter.
+

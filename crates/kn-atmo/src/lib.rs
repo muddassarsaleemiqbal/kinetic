@@ -10,6 +10,7 @@
 pub mod isa;
 pub mod moist;
 pub mod transport;
+pub mod turbulence;
 pub mod wake;
 pub mod wind;
 
