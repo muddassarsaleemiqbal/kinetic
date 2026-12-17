@@ -9985,3 +9985,34 @@ a per-shoulder node waits for a test that needs it.
 gate 15 %), its load changing at most 2.53 kN a step against the reference's 2.44. A single ray under the hub peaks at
 27.2 kN with a 23.4 kN step. The longitudinal kerb force (−8.2 kN against −8.9) comes from the normal tilting with the
 effective slope.
+
+## 175. Soft ground: Bekker's closed-form rigid wheel, an elastic tyre solved on its deflection, Holm's memory, no soil row in `kn-tyre` (plan 1.11, part 9) (2026-12-17)
+
+**Chosen** (`soft`, `tyres.md` §5.2):
+- **Rigid mode uses Bekker's closed form** (Wong 2008, eq. 2.54), as `kn-couple-terrain`'s rigid wheel does (§144), not
+  a quadrature over the exact circle. The closed form carries two approximations (the arc as a parabola, and
+  `(3 − n)/3` for the integral of `(1 − u²)^n`); against the exact circle a 6 kN light-truck tyre at 2.2 bar sinks
+  6.1 % deeper on loam (`n` 0.7) and 1.2 % on sand (`n` 1.1). Keeping one rigid wheel across the engine matters more
+  than either, and TY-06 names Wong's model as its reference.
+- **Elastic mode**: `z₀ = (p_g / k)^(1/n)`, and the tyre's deflection is found by bisection so the flat at `p_g` and
+  the front arc (Simpson over the exact contour) carry the load; that gives the contact's length for shear and the
+  samples. At the switch the sinkage is continuous; the deflection steps from zero to the few millimetres the exact
+  arc needs.
+- **Ground pressure** `p_g = p_gauge + K_c δ_nom / A_nom`, the carcass's term from the caller's numbers.
+- **Memory**: a rut pressed to `z_u` at `p_u` re-yields at Holm's `0.885 p_u` (`kn-terrain-contact`), so it holds to
+  `z(0.885 p_u)` without work and the compaction resistance pays only below that. With no soil's unloading stiffness
+  cited (#109), the unloading is rigid, as in `kn-couple-terrain`.
+- **Thrust**: Janosi–Hanamoto (or Wong's peak-and-residual law where the soil has one) under the contact's mean
+  pressure along its length from the entry, by Simpson's rule; within 1e-5 of the closed form for a ductile soil. Lugs
+  add `kn-terrain-contact`'s side shear. Bulldozing and slip-sinkage are `kn-terrain-contact`'s functions, which the
+  coupling calls with the sinkage and entry given here.
+- **The normal support is not a row here**: `tyres.md` §5.2 puts it in terrain's elastoplastic ground row. `kn-tyre`
+  gives the sinkage, the contact, the peak pressure, the samples along the sunk contour (`sunk_layout`) and the
+  `PatchCommit`; wiring them to the row and to terrain is the coupling's (plan 1.14). The per-material `z(p)` table
+  is left for the speed work: each soft-ground step here costs a 60-halving bisection over 33-point Simpson.
+
+**TY-06**: a 265/75R16 at 6 kN aired from 2.2 to 0.8 bar goes from rigid to elastic mode on both soils, its sinkage
+falling to 0.70 (sand) and 0.41 (loam) and its compaction drag to 0.48 and 0.22. Sinkage and drag are Wong's own
+formulas, so the 3 % gate holds exactly: what the test checks is the mode the tyre picks, the deflection that carries
+the load, and continuity across the switch. Four passes on loam pay 587 N, then 151 N each (Holm's re-yield); Holm's
+rig data are not in hand (#109), so the 15 % half is data-blocked.
