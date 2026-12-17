@@ -24,6 +24,7 @@ mod fourbar;
 mod friction;
 mod fuzzed;
 mod landing;
+mod light_root;
 mod limits;
 mod momentum;
 mod parting;

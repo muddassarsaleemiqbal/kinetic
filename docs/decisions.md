@@ -11615,3 +11615,23 @@ and are forced by trailing ones, so that a split switch or a run-through comes o
   contact sits at the tread's 1.43°; the table mirrors itself to 10⁻⁹; the flangeway closes at 7.4 mm, where the
   contact leaps to the flange at 70.2° on a 0.475 m radius. Equivalent conicity at 3 mm is 0.0256.
 - Curvatures in the public API are bare `f64` in 1/m, as in `hertz::patch`, until `kn-units` has a curvature type.
+
+## 237. A free tree's light-link armature takes the lighter side's weight (issue #43) (2026-12-17)
+
+**Why.** Fuzz seed 100756, a free-falling chain of a 1 g capsule, an 80 g cylinder and a 7.6 kg box on two balls at
+60 Hz × 4, gained energy until it blew up, but only when the tree was rooted at the capsule. Rooted at the cylinder,
+or at 16 substeps or more, it was correct. The light-link armature (`kn-articulation` `stiff.rs`, issues #42/#86) took
+the weight each joint carries as the mass of the subtree beyond it, which assumes the tree hangs from its root. In a
+free tree it gave the 1 g root an armature 20 times its own inertia, pulled as if by the box's 74 N; with nothing
+holding it, the capsule turned 8.6 % fast within a quarter second and its spin reached 3,700 rad/s.
+
+**Chosen.** In a free tree, a joint's pull is the smaller of the two sides' masses (the subtree beyond the child's
+joint, or everything else), since either side may be the one at rest. A tree hung from the world keeps the subtree
+beyond, as before. The armature stays constant, so it still cannot pump. Tests: two `stiff` tests (a free `[1 g, 1 g,
+100 t]` chain from either end gets no armature; one pulled from both sides keeps `h² K − I`), and a `kn-physics` test
+that the same three-body chain turns the same, within 5e-3, rooted at the capsule or the cylinder, against a 64-substep
+reference (it was 8.6 % off). Scene hashes are unchanged and 11 of 11 saves round-trip.
+
+**Left open.** The fuzz sweep holds 193 of 200. The change exposes a separate family in seeds 100084 and 100416 (and
+behind 100380, 100468, 100484): the fuzzer's thin loop rods, a 5 mm capsule between two balls closing a loop, whose
+spin about their own axis runs away, the mode of issue #86. That is next on #43, then seeds 100104 and 100696.

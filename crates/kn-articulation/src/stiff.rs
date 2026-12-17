@@ -16,14 +16,23 @@
 //! armature is 1e-4 or less.
 //!
 //! **Constant, so it cannot pump.** `K` is taken from the weight each joint carries, `F = m g` for the mass of the
-//! subtree beyond each child's joint, at that joint's fixed lever in the link, and `h` is the world's set substep,
-//! not the substep or Runge-Kutta step of the moment. So a tree's armature never changes, and its free motion is
-//! the exact flow of one system with a little more inertia, which conserves that system's energy (the Runge-Kutta
-//! steps lose a little of it at `h ω ≈ 1`). Two earlier forms gained energy:
+//! subtree beyond each child's joint (in a free tree, see below), at that joint's fixed lever in the link, and `h` is
+//! the world's set substep, not the substep or Runge-Kutta step of the moment. So a tree's armature never changes,
+//! and its free motion is the exact flow of one system with a little more inertia, which conserves that system's
+//! energy (the Runge-Kutta steps lose a little of it at `h ω ≈ 1`). Two earlier forms gained energy:
 //! - an armature changed within a substep's stages made the stages integrate different systems (issue #42);
 //! - one taken from each substep's transmitted force rose and fell twice a swing, a pendulum's tension peaking as its
 //!   swing is fastest: each rise lent the armature `½ ΔA q̇²` of energy the bodies then took back, a parametric pump
 //!   that gained 1 % of a 100 t pendulum's fall in 2.3 s.
+//!
+//! **A free tree hangs from nothing.** Hung from the world, a tree's joints carry what is beyond them. A free tree
+//! rests on whatever touches it, and its root is only where its coordinates start: taking the root to carry the rest
+//! gave seed 100756's 1 g capsule, as root, a ball to a 79 g cylinder with an armature 20 times its own inertia, for
+//! the 7.6 kg block beyond, and the capsule turned 8.6 % fast in a quarter second's free fall; lying on the block, it
+//! pressed on it at 1.8 N where 0.1 N held it, until its spin pumped to 3,700 rad/s (#43). Rooted at the cylinder,
+//! nothing was added. So a free tree's joint pulls its parent with the lighter of the two sides' weights: the
+//! child's subtree, or everything beyond the parent's own joint. A light link between two heavy ones keeps its
+//! armature wherever the root is; one at a light end carries only that end.
 //!
 //! A pull above the weight (a pendulum's three times at the bottom of its swing, a snatch) gives `h ω` of √3 and
 //! more, which the Runge-Kutta steps still hold to 2.8 and shorten their steps for.
@@ -58,20 +67,20 @@ impl Tree {
     pub fn set_stiffness_armature(&mut self, g: DVec3, h: f64) {
         let n = self.links.len();
         let weight = g.length();
-        let mut subtree: Vec<f64> = self.links.iter().map(|l| l.mass).collect();
+        let subtree = self.subtree_masses();
+        let total: f64 = self.links.iter().map(|l| l.mass).sum();
+        let free = self.is_free();
         let mut stiffness = vec![0.0; n];
-        for j in (0..n).rev() {
-            let Some(link) = self.links.get(j) else { continue };
+        for (link, &m) in self.links.iter().zip(&subtree) {
             let (Parent::Link(p), Some((_, desc))) = (link.parent, link.joint) else { continue };
-            let m = subtree.get(j).copied().unwrap_or(0.0);
+            // A free tree may rest on either side of the parent: the pull is no more than the lighter side's weight,
+            // the child's subtree or all that is beyond the parent's own joint (module documentation).
+            let pull = if free { kn_math::det::min(m, total - subtree.get(p).copied().unwrap_or(0.0)) } else { m };
             // The child's joint in its parent's body frame, against the parent's own joint there.
             let own = self.links.get(p).and_then(|l| l.joint).map_or(DVec3::ZERO, |(_, d)| d.anchor_child);
             let lever = (desc.anchor_parent - own).length();
-            if let Some(s) = subtree.get_mut(p) {
-                *s += m;
-            }
             if let Some(s) = stiffness.get_mut(p) {
-                *s += m * weight * lever;
+                *s += pull * weight * lever;
             }
         }
         for (l, k) in self.links.iter_mut().zip(stiffness) {
@@ -85,6 +94,22 @@ impl Tree {
                 _ => 0.0,
             };
         }
+    }
+}
+
+impl Tree {
+    /// Each link's mass with all its descendants'.
+    fn subtree_masses(&self) -> Vec<f64> {
+        let mut subtree: Vec<f64> = self.links.iter().map(|l| l.mass).collect();
+        for j in (0..self.links.len()).rev() {
+            let (Some(Parent::Link(p)), Some(&m)) = (self.links.get(j).map(|l| l.parent), subtree.get(j)) else {
+                continue;
+            };
+            if let Some(s) = subtree.get_mut(p) {
+                *s += m;
+            }
+        }
+        subtree
     }
 }
 
