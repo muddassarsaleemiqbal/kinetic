@@ -9,6 +9,7 @@
 //! Every model cites its published source in its module's doc comment; nothing is taken from any game.
 
 pub mod clutch;
+pub mod converter;
 pub mod line;
 pub mod shaft;
 

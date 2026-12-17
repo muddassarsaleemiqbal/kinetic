@@ -2,5 +2,6 @@
 //! reference (`machines-drivetrain.md` §6.2, `validation.md` §2.6).
 
 mod clutch;
+mod converter;
 mod rig;
 mod shaft;

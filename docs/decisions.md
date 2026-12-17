@@ -10795,3 +10795,29 @@ phase wander; the rate term takes it back each step, as a stop takes back its ga
 quarter turn on). DT-06 (`tests/shaft.rs`): the shaft rings at 0.2004 s against 0.2000 s (0.2 %); the lash takes up
 within the step of `√(δ J / τ)` and both go on at `τ t / ΣJ` to 1e-9; the 20° joint ripples 0.124447 peak to peak
 against 0.124485 (0.03 %), twice a turn; a phased pair holds the output to the input within 9e-7.
+
+## 206. The converter: straight torque-ratio line, flat capacity to the coupling point, slopes by differences, split as the pre-validation says (plan 1.17, part 3) (2026-12-17)
+
+- **The law** (`converter/law.rs`): `τ_p = −ρ λ(SR) D⁵ ω_p |ω_p|`, `τ_t = TR(SR)(−τ_p)` (Kotwicki 1982; Naunheimer ch.
+  4), `TR` straight from `TR₀` at stall to 1 at `SR_c`, `λ` flat at `λ₀` to `SR_c` then straight to zero at `SR = 1`
+  and below zero past it (a coasting turbine drives the pump). The design names the curves' two parameters, not their
+  shape; the flat capacity and the straight lines are **estimates**, to be replaced by a published curve pair when one
+  is in hand. `λ₀` is given directly or from a SAE J643 K-factor (`capacity_for`). Curves whose efficiency `SR TR`
+  would pass 1 are refused, as they would make energy. Below `ω_floor` = 1 rad/s of pump speed `|ω_p|` is taken as the
+  floor, so the stalled pump's torque is linear, not quadratic, through zero.
+- **The slopes** `∂(τ_p, τ_t)/∂(ω_p, ω_t)` are central differences a millionth of the speeds wide: deterministic, and
+  right for any curve given later; the curves' kinks (at `SR_c`, the floor) are met only within that width.
+- **The split** is pre-validation §3.4's: a symmetric damper row `c (ω_p − ω_t)` with `c` the cross terms' symmetric
+  part (none if negative), the diagonal's rest as drive damping (none if negative), the remainder explicit, each
+  drive's effort set so the three give the law's torques exactly at the step's start. The torques reported are what
+  the solver applied (each drive at the end rate plus the row's force), the stator's reaction minus their sum, and the
+  heat `−(τ_p ω_p + τ_t ω_t)` at the end rates, so `P_p = P_t + P_heat` and `τ_p + τ_t + τ_st = 0` hold by
+  construction, to rounding (DT-02's 1e-12, DT-09's 1e-9).
+- The stator's reaction is reported, not applied: the test housing is fixed, and putting it on a moving housing body
+  is the 1.19 seam's (as the engine's reaction is).
+
+**Cases** (`tests/converter.rs`): DT-02 held at 200 rad/s, stall ratio 2.2000, pump 367.80 N·m (= `ρ λ₀ D⁵ ω²`),
+coupling-point ratio 1.000, `D⁵` 32.000; the motors' torques and power match the converter's to the solve's 1e-9.
+DT-09: a pump on a governor's line driving a 0.06 kg·m² turbine to 300 kg·m² through 10:1, from stall past the coupling
+point in 4 s: imbalance under 1e-9 every step, heat never negative, the turbine within 0.3 rad/s (0.15 %) of the same
+run at 2.4 kHz at every eighth of the run.

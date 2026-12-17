@@ -21,7 +21,13 @@ pub struct Rig {
 impl Rig {
     /// An empty bench at 240 Hz.
     pub fn new() -> Self {
-        let mut world = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+        Self::at(1.0 / 240.0)
+    }
+
+    /// An empty bench stepping `step` seconds.
+    pub fn at(step: f64) -> Self {
+        let settings = Settings { gravity: DVec3::ZERO, step: kn_units::Seconds::new(step), ..Settings::default() };
+        let mut world = World::new(settings);
         let housing = BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::at(DVec3::ZERO));
         let housing = world.add_body(&housing).unwrap();
         Self { world, line: Driveline::new(), link: None, joints: Vec::new(), housing }
