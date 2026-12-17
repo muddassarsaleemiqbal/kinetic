@@ -1,0 +1,81 @@
+//! What the soil under a contact carries and resists, from the ground's own cells (`docs/decisions.md` §142, §144).
+
+use kn_math::DVec3;
+use kn_terrain_contact::{MAX_SAMPLES, PatchSample};
+use kn_terrain_soil::Bekker;
+use kn_terrain_world::{CellPos, UNIT, World as Ground};
+use kn_units::Meters;
+
+/// The ground patch a contact asks about for one step: its centre on the ground and its length along the contact.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Patch {
+    pub centre: DVec3,
+    pub length: f64,
+}
+
+/// The height of the ground's virgin datum under the patch: the mean over its sample points of the bank's height
+/// (the surface less its loose soil) plus the depth Bekker's virgin curve reaches at the pressure that cell remembers
+/// carrying, at the contact's `width`. On ground nothing has pressed it is the bank; in a rut it is where the bank stood
+/// before the rut was pressed. Averaged point by point, not from the patch's mean memory, which a patch half on its own
+/// rut and half on fresh ground would read too shallow (the depth grows faster than the pressure).
+pub(super) fn datum_of(ground: &Ground, found: &PatchSample, cells: &[CellPos; MAX_SAMPLES], width: f64) -> f64 {
+    let law = &found.bekker.law;
+    let points = found.point_heights.iter().zip(&found.point_loose).zip(cells);
+    let sum: f64 = points
+        .map(|((h, l), &cell)| {
+            h.value() - l.value() + law.sinkage(Meters::new(width), ground.preconsolidation(cell)).value()
+        })
+        .sum();
+    sum / f64::from(u32::try_from(MAX_SAMPLES).unwrap_or(1))
+}
+
+/// The load the soil carries at depth `z` under the datum, and the area it bears on. On a flat patch `length × width`,
+/// `A · min(p_virgin(z), q_u)` (Bekker 1969; Wong 2008, §2.2). Under a rigid wheel of radius `r` and width `b`, rolling,
+/// Bekker's `W = b √(2 r z) (3 − n) p_virgin(z) / 3` over the chord `√(2 r z)`, its pressure integrated round the front
+/// arc (Bekker, *Theory of Land Locomotion*, 1956; Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §4.1, eq. 4.4),
+/// its mean pressure no more than `q_u`.
+pub(super) fn carried_load(found: &PatchSample, radius: Option<f64>, length: f64, width: f64, z: f64) -> (f64, f64) {
+    let law = &found.bekker.law;
+    let most = found.bearing.ultimate.value();
+    let (area, mean) = match radius {
+        Some(r) => {
+            let chord = libm::sqrt(2.0 * r * z.max(0.0));
+            let p = law.pressure(Meters::new(width), Meters::new(z)).value();
+            (width * chord, (3.0 - law.n) / 3.0 * p)
+        }
+        None => (length * width, law.pressure(Meters::new(length.min(width)), Meters::new(z)).value()),
+    };
+    ((area * mean.min(most)).max(0.0), area)
+}
+
+/// The compaction resistance of the ground ahead, at `ahead` and across `right`: the mean over four points across the
+/// contact's `width` of `b k (z^(n+1) − s^(n+1)) / (n + 1)` (Bekker 1956; Wong 2008, eq. 2.49), `z` the contact's lowest
+/// point `low` under that point's virgin datum and `s` the depth that point's ground has already yielded. With rigid
+/// unloading (issue #109), the ground above `s` reloads without work and only what passes it yields along the virgin
+/// curve, so a wheel in its leader's rut pays for nothing it does not press deeper.
+pub(super) fn resistance(ground: &Ground, law: &Bekker, (ahead, right): (DVec3, DVec3), width: f64, low: f64) -> f64 {
+    let b = Meters::new(width);
+    let (k, n1) = (law.modulus(b), law.n + 1.0);
+    let across = [-0.375, -0.125, 0.125, 0.375];
+    let sum: f64 = across
+        .iter()
+        .map(|&r| {
+            let p = ahead + right * (r * width);
+            let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
+            let s = law.sinkage(b, ground.preconsolidation(cell)).value();
+            let z = (units_m(ground.solid_units(cell)) + s - low).max(0.0);
+            k * (libm::pow(z, n1) - libm::pow(s.min(z), n1)) / n1
+        })
+        .sum();
+    width * sum / 4.0
+}
+
+/// A direction along the ground, level and of unit length.
+pub(super) fn level(v: DVec3) -> DVec3 {
+    DVec3::new(v.x, 0.0, v.z).normalize_or_zero()
+}
+
+/// `n` units as metres.
+fn units_m(n: i64) -> f64 {
+    i32::try_from(n).map_or(0.0, f64::from) * UNIT.value()
+}

@@ -8817,3 +8817,32 @@ time is the terrain step (41 of the 43 ms): each step the fourteen shoes press a
 shoves, and every changed cell marks its 3 × 3 patches for the caving and relaxation passes, the same cost as T1's
 (§137). With the blade raised and the shoes alone it is 14–27 ms. The owner's order is to finish the plan's work
 first and make it fast at the end, so this goes to the speed phase with T1's, this measurement its starting point.
+
+## 144. The lab's rigid Bekker test wheel, and every contact pays the compaction resistance (plan 1.10, part 11) (2026-12-17)
+
+**Why.** Plan 1.10 runs T2's hundred vehicles in mud on "the lab's rigid Bekker test wheel" until the brush tyre of 1d.
+It is the track shoe of §142 with a rigid wheel's geometry (`Shoe::wheel`, `kn-couple-terrain`).
+
+**Chosen.**
+- **Load.** A rolling rigid wheel of radius `r` and width `b` sunk `z` under the ground's virgin datum carries
+  Bekker's `W = b √(2 r z) (3 − n) p_virgin(z) / 3`, the virgin pressure integrated round its front arc (Bekker 1956;
+  Wong, *Theory of Ground Vehicles*, 2008, §4.1, eq. 4.4), its mean pressure over the chord `√(2 r z)` no more than
+  `q_u`. Its support and resistance act at its axle, through which a free-rolling rigid wheel's ground force passes;
+  its sideways shear at its lowest point.
+- **Its patch** runs from its lowest point along its travel for the chord, sampled and rutted over at least a cell (the
+  ground's own resolution).
+- **Compaction resistance, on every contact.** A third row along each shoe and wheel holds its travel up to
+  `b k (z^(n+1) − s^(n+1)) / (n + 1)` for the ground just ahead of its patch (Bekker 1956; Wong 2008, eq. 2.49), `z`
+  its lowest point under that ground's datum, `s` the depth that ground has already yielded. Rigid unloading (#109)
+  makes the reload above `s` free, so a wheel in its leader's rut pays only for what it presses deeper, and a track's
+  first shoe pays for the track (Wong 2008, ch. 5). T3's dozer now meets this resistance through its ideal drives.
+- **The datum, point by point.** The virgin datum is the mean over the patch's sample points of each one's bank plus
+  the depth its own memory stands for, not the bank's mean plus the depth of the patch's mean memory: a patch half on
+  its own rut and half on fresh ground read the latter too shallow, since the depth grows faster than the pressure.
+
+**Test** (`kn-couple-terrain`, `shoe/rolling.rs`). A 0.5 m × 0.3 m wheel rolling at 1 m/s on loam under Bekker's load
+for 3 cm, eased on by a half cosine: it settles at 3.0017 cm (within 2 %; 0.06 %), its drive meets Bekker's compaction
+resistance at that depth to 1e-9, and a second wheel 1.5 m behind under the same load rides at the same depth and
+meets 0.1 % of the leader's resistance (under 2 %). The ledger is exact. (Loaded by a straight ramp ending at full
+rate, the wheel came to rest 1.2 % deeper: its momentum at the ramp's end, pressed into soil that does not spring
+back.) The shoe's tests pass unchanged.
