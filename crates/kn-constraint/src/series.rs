@@ -1,0 +1,139 @@
+//! A tangential contact's series row (`kn_articulation::ExternalKind::Series`; `tyres-tracks-rail.md` §4.2): a
+//! carcass spring `k` and damper `c` in series with the tread's damper `c_s`, bounded by a cap, and two such rows
+//! sharing one friction ellipse.
+//!
+//! **The row.** The carcass deflects by `u` while the tread slips at `w`, so the rim point's rate is `J v = u̇ + w`;
+//! the force `F` along `J` is the carcass's, `F = −k u − c u̇`, and the tread's, `F = −c_s w`. Backward Euler on the
+//! carcass over a substep `h` (`u̇ = (u₁ − u₀) / h`) gives `u₁ = (c u₀ − h F) / (h k + c)`, and with `λ = h F`,
+//!
+//! ```text
+//! J v + γ λ + b = 0,      γ = 1 / (h (h k + c)) + 1 / (h c_s),      b = k u₀ / (h k + c)
+//! ```
+//!
+//! the series form of a tyre's carcass and brush (Pacejka, *Tire and Vehicle Dynamics*, 3rd ed. 2012, §7.2, the
+//! relaxation length `σ = C / k` of a carcass spring in series with the slip's damper). `γ` is positive whatever the
+//! coefficients, so the row is unconditionally stable. With `1 / c_s` zero the tread sticks and the carcass alone
+//! holds: compliant, so a vehicle's wheels share its weight uniquely and none fights another (§3.2). With no carcass
+//! (`k` and `c` both zero) the carcass is rigid and the row is the tread's damper alone, a rail wheel's creep
+//! (`c_s = G a b C₁₁ / V`). The rate the solve reads is the row's true rate while biased and `J v` while relaxing, as
+//! every external row's (`external.rs`); while biased the row gives half its impulse, the end force's, so that the
+//! positions move as under a steady force by the mean of the substep's start and end rates (Newmark's `β = 1/2`,
+//! `γ = 1`, as a compliant row's), and the relaxing pass gives the rest.
+//!
+//! **The ellipse.** A paired longitudinal and lateral row share one friction ellipse, `(F_x / a)² + (F_y / b)² ≤ 1`,
+//! its semi-axes their caps. It is met by a return mapping (Simo and Hughes, *Computational Inelasticity*, 1998,
+//! §1.2 and §2.4; for friction regularised by an elastic tangential spring, as the carcass is here: Wriggers,
+//! *Computational Contact Mechanics*, 2nd ed. 2006, §5.2): the pair is first solved as if it stuck, with no bound, and
+//! a trial force outside the ellipse is returned onto it along the ray from its centre, then held there while the
+//! rest of the block is solved again.
+
+use crate::block::Terms;
+use crate::external::At;
+use crate::rows::{Kind, Owner, Row};
+
+/// How many times a block's pairs are returned onto their ellipses before its answer is kept: one return a pair is
+/// enough unless returning one pair changes another's trial.
+const MAX_RETURNS: usize = 4;
+
+/// A series row's coefficients (`ExternalKind::Series`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Carcass {
+    pub(crate) stiffness: f64,
+    pub(crate) damping: f64,
+    pub(crate) deflection: f64,
+    pub(crate) tread: f64,
+    pub(crate) cap: f64,
+}
+
+/// A series row's terms (`block.rs`, `Terms`) at its velocity `v`, over a substep `h`, biased or `relaxing`.
+pub(crate) fn terms(carcass: Carcass, at: At, h: f64, v: f64, relaxing: bool) -> Terms {
+    let Carcass { stiffness, damping, deflection, tread, cap } = carcass;
+    let most = h * kn_math::det::max(cap, 0.0);
+    if h <= 0.0 {
+        return Terms { r: v, lo: 0.0, hi: 0.0, soft: 0.0 };
+    }
+    let s = h * stiffness + damping;
+    let (carcass_soft, b) = if s > 0.0 { (1.0 / (h * s), stiffness * deflection / s) } else { (0.0, 0.0) };
+    let soft = carcass_soft + kn_math::det::max(tread, 0.0) / h;
+    if relaxing {
+        return Terms { r: v + b, lo: -most, hi: most, soft };
+    }
+    // Biased: half the substep's impulse of the end force `F₁`, with the end rate `u₁ = 2 u − u₀`, `u` the true (mean)
+    // rate and `u₀` the rate at the substep's start: `(2 u − u₀) + 2 γ λ_b + b = 0`, halved.
+    let true_rate = v + (at.c - at.start) / h;
+    Terms { r: true_rate + 0.5 * (b - at.was), lo: -0.5 * most, hi: 0.5 * most, soft }
+}
+
+/// A carcass's deflection after a substep `h` that carried the impulse `lambda`: `u₁ = (c u₀ − λ) / (h k + c)`; 0 for
+/// a rigid carcass.
+pub(crate) fn deflected(stiffness: f64, damping: f64, deflection: f64, lambda: f64, h: f64) -> f64 {
+    let s = h * stiffness + damping;
+    if s > 0.0 { (damping * deflection - lambda) / s } else { 0.0 }
+}
+
+/// A block's paired series rows, by their places in it, each pair once.
+pub(crate) fn pairs(rows: &[Row], block_rows: &[usize]) -> Vec<(usize, usize)> {
+    let series = |r: &Row| matches!(r.kind, Kind::External { kind: kn_articulation::ExternalKind::Series { .. }, .. });
+    let mut out = Vec::new();
+    for (k, row) in block_rows.iter().enumerate().filter_map(|(k, &r)| rows.get(r).map(|row| (k, row))) {
+        let (Kind::External { partner: Some(p), .. }, Owner::External(me)) = (row.kind, row.owner) else { continue };
+        if p <= me || !series(row) {
+            continue;
+        }
+        let other = block_rows
+            .iter()
+            .position(|&r| rows.get(r).is_some_and(|o| series(o) && matches!(o.owner, Owner::External(e) if e == p)));
+        if let Some(l) = other {
+            out.push((k, l));
+        }
+    }
+    out
+}
+
+/// Solves a block with `solve` (its impulses for its rows' terms), each pair of `pairs` within its friction ellipse,
+/// the semi-axes the pair's bounds in `terms` (module documentation). A pair with a zero semi-axis keeps its box.
+pub(crate) fn within_ellipses(
+    terms: &[Terms],
+    pairs: &[(usize, usize)],
+    mut solve: impl FnMut(&[Terms]) -> Vec<f64>,
+) -> Vec<f64> {
+    let axis = |k: usize| terms.get(k).map_or(0.0, |t| t.hi);
+    let round: Vec<(usize, usize, f64, f64)> =
+        pairs.iter().map(|&(i, j)| (i, j, axis(i), axis(j))).filter(|&(_, _, a, b)| a > 0.0 && b > 0.0).collect();
+    if round.is_empty() {
+        return solve(terms);
+    }
+    let mut trial = terms.to_vec();
+    for &(i, j, _, _) in &round {
+        for k in [i, j] {
+            if let Some(t) = trial.get_mut(k) {
+                t.lo = f64::NEG_INFINITY;
+                t.hi = f64::INFINITY;
+            }
+        }
+    }
+    let mut x = solve(&trial);
+    for _ in 0..MAX_RETURNS {
+        let mut returned = false;
+        for &(i, j, a, b) in &round {
+            let held = trial.get(i).is_some_and(|t| t.lo == t.hi);
+            let (xi, xj) = (x.get(i).copied().unwrap_or(0.0), x.get(j).copied().unwrap_or(0.0));
+            let n = kn_math::det::hypot(xi / a, xj / b);
+            if held || n <= 1.0 {
+                continue;
+            }
+            for (k, value) in [(i, xi / n), (j, xj / n)] {
+                if let Some(t) = trial.get_mut(k) {
+                    t.lo = value;
+                    t.hi = value;
+                }
+            }
+            returned = true;
+        }
+        if !returned {
+            break;
+        }
+        x = solve(&trial);
+    }
+    x
+}

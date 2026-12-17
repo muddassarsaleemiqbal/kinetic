@@ -11719,3 +11719,30 @@ is the same, all 815 tests pass, and 11 of 11 saves round-trip.
 **Left open.** 100380 and 100416 now fail in the free motion itself: a 0.17 g cylinder on a hinge along its own axis,
 carrying a 1.6 kg link and a loop rod on balls, goes from 5 to 35,000 rad/s in one Runge-Kutta step. That is next on
 #43, then 100104 and 100696.
+
+## 241. The series friction row in the core (plan 1.14, part 1) (2026-12-17)
+
+`tyres-tracks-rail.md` §4.2's first core addition: `ExternalKind::Series`, a tangential contact's carcass spring and
+damper in series with the tread's damper, `J v + γ λ + b = 0`, `γ = 1/(h(hk+c)) + τ/h`, `b = k u₀/(hk+c)`, `τ = 1/c_s`
+the tread's compliance, bounded by `±cap` (Pacejka 2012 §7.2). The solver carries the carcass deflection on itself,
+`u₁ = (c u₀ − λ)/(hk + c)`, so a coupler that sets new frozen coefficients each step reads it back
+(`World::external_row_position`) and passes it in again. Choices:
+- **No carcass is a rigid carcass.** With `k` and `c` both zero the row is the tread damper alone, rail creep
+  (`c_s = G a b C₁₁ / V`); a compliant row of neither is "no force", but in series the carcass carries the force, so
+  none means rigid. `τ` 0 is a stuck tread: the row holds by the carcass alone.
+- **Biased pass:** half the impulse of the end force with the end rate `2u − u₀`, as `Compliant` does (Newmark
+  `β = 1/2`, `γ = 1`), bounds halved, the relaxing pass the rest; the carcass itself steps by backward Euler. So a
+  held body moves its positions as under a steady force and stands still.
+- **The ellipse** is a return mapping (Simo and Hughes 1998 §1.2; Wriggers 2006 §5.2): a pair (`World::pair_external_rows`,
+  kept as `ExternalEntry::partner`, serde default) is solved unbounded inside its block, and a trial outside
+  `(F_x/a)² + (F_y/b)² ≤ 1` is returned radially onto it and held while the rest of the block is solved again (at most
+  4 rounds). Rejected: reading each row's cap from its partner's last impulse, which lets the first row to saturate
+  take its whole cap and starve the other; and capping by the last step's force direction, which can never turn.
+- Blocks with no pair solve exactly as before (one solve), so no scene changes: kn-physics 235, kn-constraint and
+  kn-articulation tests all pass unchanged.
+
+Tests against hand sums (to 1e-9): the tread damper alone slows by backward Euler `v₀/(1+hc/m)ⁿ`; the carcass holds
+a cube at `−mg/k` with no creep over 1 s, and with `τ` 1e-4 the hold creeps at exactly `−m g τ`; pushed at `2C` the row
+carries `−C` and the cube gains `h(P−C)/m` a step; a pair lies on its ellipse (the box corner would read 2) and, equal
+caps pushed on the diagonal, each carries `−a/√2`. Measured on the way: with `τ` 1e-6 the cube fell asleep creeping
+0.6 mm/s, under the sleep speed; the drive-awake fix (§4.2 step 6) is where that belongs, not this row.

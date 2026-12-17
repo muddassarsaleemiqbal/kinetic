@@ -37,6 +37,7 @@ mod rope_limits;
 mod rope_loop;
 mod rope_nodes;
 mod ropes;
+mod series;
 mod settle;
 mod slender;
 mod slopes;

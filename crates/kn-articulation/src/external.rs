@@ -95,6 +95,26 @@ pub enum ExternalKind {
         /// The least rate held.
         rate: f64,
     },
+    /// A tangential contact's series row (`tyres-tracks-rail.md` §4.2): a carcass spring `k` and damper `c` in
+    /// series with the tread's damper `c_s`, whose compliance `1 / c_s` is `tread` (a brush tyre's `V_r / C_sec`,
+    /// a rail wheel's `V / (G a b C₁₁)`), the force bounded by `±cap`. Over a substep `h`, by backward Euler on the
+    /// carcass, `J v + γ λ + b = 0` with `γ = 1 / (h (h k + c)) + tread / h` and `b = k u₀ / (h k + c)`, `u₀` the
+    /// carcass's deflection, which the solver carries on from the force it solves, `u₁ = (c u₀ − λ) / (h k + c)`. With
+    /// neither spring nor damper the carcass is rigid and the row is the tread's damper alone (rail creep); with
+    /// `tread` 0 the tread sticks, and the row holds by the carcass alone, without creep. Two series rows may be paired
+    /// ([`ExternalEntry::partner`]), and their forces then share one friction ellipse of semi-axes their caps.
+    Series {
+        /// The carcass's `k`, per unit of position.
+        stiffness: f64,
+        /// The carcass's `c`, per unit of rate.
+        damping: f64,
+        /// The carcass's deflection `u` along `J`, as set; the solver carries it on.
+        deflection: f64,
+        /// The tread damper's compliance `1 / c_s`, per unit of force and rate.
+        tread: f64,
+        /// The greatest force either way.
+        cap: f64,
+    },
 }
 
 /// An external row as a world keeps it.
@@ -119,12 +139,26 @@ pub struct ExternalEntry {
     /// sides, which moves the positions with half its impulse while biased (`kn-constraint`, `external.rs`).
     #[serde(default)]
     pub saturated: bool,
+    /// A series row's partner ([`ExternalKind::Series`]): the other row whose force shares its friction ellipse, by
+    /// index; `None` for an unpaired row.
+    #[serde(default)]
+    pub partner: Option<usize>,
 }
 
 impl ExternalEntry {
     /// A row of `kind` on `sides`, holding nothing yet.
     #[must_use]
     pub const fn new(sides: [Option<ExternalSide>; 2], kind: ExternalKind) -> Self {
-        Self { sides, kind, lambda: 0.0, lambda_step: 0.0, moved: 0.0, load: 0.0, rate: 0.0, saturated: false }
+        Self {
+            sides,
+            kind,
+            lambda: 0.0,
+            lambda_step: 0.0,
+            moved: 0.0,
+            load: 0.0,
+            rate: 0.0,
+            saturated: false,
+            partner: None,
+        }
     }
 }

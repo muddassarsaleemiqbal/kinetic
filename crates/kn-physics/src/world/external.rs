@@ -148,6 +148,29 @@ impl World {
         true
     }
 
+    /// Pairs two series rows ([`ExternalKind::Series`]) of this world on one friction ellipse, their caps its
+    /// semi-axes: a tyre's longitudinal and lateral rows, whose forces together are bounded by the friction ellipse
+    /// (`kn-constraint`, `series.rs`). Returns `false`, changing nothing, for a row not in this world, one that is not
+    /// a series row, or a row paired with itself; that refusal is counted ([`World::refused`]).
+    pub fn pair_external_rows(&mut self, a: ExternalRowId, b: ExternalRowId) -> bool {
+        let series = |r: ExternalRowId| {
+            self.externals
+                .get(r.0)
+                .is_some_and(|e| e.sides.iter().any(Option::is_some) && matches!(e.kind, ExternalKind::Series { .. }))
+        };
+        if a == b || !series(a) || !series(b) {
+            self.refused += 1;
+            return false;
+        }
+        for (me, other) in [(a, b), (b, a)] {
+            if let Some(e) = self.externals.get_mut(me.0) {
+                e.partner = Some(other.0);
+            }
+        }
+        self.wake_external(a.0);
+        true
+    }
+
     /// Removes an external row; its id is not used again. Returns `false` for a row not in this world or removed.
     pub fn remove_external_row(&mut self, row: ExternalRowId) -> bool {
         let Some(e) = self.externals.get(row.0).filter(|e| e.sides.iter().any(Option::is_some)) else { return false };
@@ -174,14 +197,16 @@ impl World {
         self.externals.get(row.0).map(|e| e.rate)
     }
 
-    /// Where an external row's gap or position stands now: as set, plus its motion since; `None` for a row not in
-    /// this world, or one that holds neither (a bounded, one-way or resisting row).
+    /// Where an external row's gap or position stands now: as set, plus its motion since; a series row's carcass
+    /// deflection as the solver has carried it on (what to set its kind with again, so the carcass keeps its load);
+    /// `None` for a row not in this world, or one that holds neither (a bounded, one-way or resisting row).
     #[must_use]
     pub fn external_row_position(&self, row: ExternalRowId) -> Option<f64> {
         let e = self.externals.get(row.0)?;
         let base = match e.kind {
             ExternalKind::Unilateral { gap } | ExternalKind::Crush { gap, .. } => gap,
             ExternalKind::Compliant { position, .. } => position,
+            ExternalKind::Series { deflection, .. } => return Some(deflection),
             ExternalKind::Bounded { .. } | ExternalKind::OneWay { .. } | ExternalKind::Resist { .. } => return None,
         };
         Some(base + e.moved)
@@ -289,6 +314,9 @@ fn valid(kind: ExternalKind) -> bool {
         }
         ExternalKind::Crush { gap, cap, stroke } => {
             gap.is_finite() && cap.is_finite() && stroke.is_finite() && cap >= 0.0 && stroke >= 0.0
+        }
+        ExternalKind::Series { stiffness, damping, deflection, tread, cap } => {
+            [stiffness, damping, tread, cap].iter().all(|x| x.is_finite() && *x >= 0.0) && deflection.is_finite()
         }
     }
 }

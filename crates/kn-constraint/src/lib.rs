@@ -19,6 +19,7 @@ mod project;
 mod ropes;
 mod rows;
 mod scene;
+mod series;
 mod settings;
 mod solve;
 mod substep;

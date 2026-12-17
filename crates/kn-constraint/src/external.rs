@@ -29,6 +29,9 @@
 //!   plateau stress, flat until densification). What it has crushed stays crushed: within the stroke the row pushes
 //!   nothing back out, and once it bottoms out it is rigid at the stroke's end, met as a speculative contact.
 //!
+//! - **Series**: a tangential contact's carcass spring and damper in series with its tread's damper, bounded, and
+//!   two of them sharing one friction ellipse (`series.rs`).
+//!
 //! A rate (Bounded's, OneWay's, a damper's) is the row's true rate while biased, `J v` and the free motion's travel
 //! beyond `h J v`, which is what moves the positions (a body held still under gravity reads still), and `J v` alone
 //! while relaxing, the velocity kept.
@@ -62,7 +65,7 @@ impl Scene<'_> {
             && (e.lambda_step <= 0.0 || e.saturated);
         let mut row = Row {
             sides,
-            kind: Kind::External { kind: e.kind, start: c, was: 0.0, end: None, saturated },
+            kind: Kind::External { kind: e.kind, start: c, was: 0.0, end: None, saturated, partner: e.partner },
             owner: Owner::External(ei),
             c,
             mass: 0.0,
@@ -161,6 +164,10 @@ impl Scene<'_> {
                 _ => 0.0,
             };
             e.saturated = most > 0.0 && row.lambda.abs() >= most * (1.0 - 1e-9);
+            // A series row's carcass follows the force it carried (`series.rs`).
+            if let ExternalKind::Series { stiffness, damping, deflection, .. } = &mut e.kind {
+                *deflection = crate::series::deflected(*stiffness, *damping, *deflection, row.lambda, h);
+            }
         }
     }
 
@@ -274,6 +281,13 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
                 rigid(v + one_sided(c + stroke), 0.0, f64::INFINITY)
             }
         }
+        ExternalKind::Series { stiffness, damping, deflection, tread, cap } => crate::series::terms(
+            crate::series::Carcass { stiffness, damping, deflection, tread, cap },
+            at,
+            h,
+            v,
+            relaxing,
+        ),
         ExternalKind::Compliant { stiffness, damping, least, most, .. } => {
             let s = h * stiffness + damping;
             if s <= 0.0 {
@@ -324,6 +338,9 @@ fn base(kind: ExternalKind) -> f64 {
     match kind {
         ExternalKind::Unilateral { gap } | ExternalKind::Crush { gap, .. } => gap,
         ExternalKind::Compliant { position, .. } => position,
-        ExternalKind::Bounded { .. } | ExternalKind::OneWay { .. } | ExternalKind::Resist { .. } => 0.0,
+        ExternalKind::Bounded { .. }
+        | ExternalKind::OneWay { .. }
+        | ExternalKind::Resist { .. }
+        | ExternalKind::Series { .. } => 0.0,
     }
 }

@@ -207,7 +207,7 @@ impl Part<'_> {
                 Some(pull) => rigid(v, pull, pull),
                 None => Terms { r: v + self.rope_target(row, beta) / h, lo: 0.0, hi: f64::INFINITY, soft: gamma },
             },
-            Kind::External { kind, start, was, end, saturated } => {
+            Kind::External { kind, start, was, end, saturated, .. } => {
                 let at = crate::external::At { c: row.c, start, was, end: end.filter(|_| relaxing), saturated };
                 crate::external::external_terms(kind, at, row.lambda, h, v, relaxing)
             }
@@ -314,16 +314,20 @@ impl Part<'_> {
                     *slot = t.map_or(0.0, |t| t.r) - ap;
                 }
             }
+            // Its paired series rows each within their friction ellipse (`series.rs`); a block with none is solved once.
+            let pairs = crate::series::pairs(rows, &block.rows);
             let x = kn_body::profile::phase("blk.dense", || {
-                if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
-                    r.solve(&block.a, &base, (&terms, &alone), &previous)
-                } else if ties.is_empty() {
-                    active_set(&m, &base, (&terms, &alone), &previous, n)
-                } else {
-                    let tied = tie::tied(&m, &base, (&terms, &alone), &previous, n, &ties);
-                    tie::record_slides(rows, block, (&m, &base), &tied, &ties);
-                    tied.x
-                }
+                crate::series::within_ellipses(&terms, &pairs, |terms| {
+                    if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
+                        r.solve(&block.a, &base, (terms, &alone), &previous)
+                    } else if ties.is_empty() {
+                        active_set(&m, &base, (terms, &alone), &previous, n)
+                    } else {
+                        let tied = tie::tied(&m, &base, (terms, &alone), &previous, n, &ties);
+                        tie::record_slides(rows, block, (&m, &base), &tied, &ties);
+                        tied.x
+                    }
+                })
             });
             for (k, &ri) in block.rows.iter().enumerate() {
                 let new = x.get(k).copied().unwrap_or(0.0);

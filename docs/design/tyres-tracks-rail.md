@@ -190,7 +190,8 @@ in the tree's joint blocks.
 
 **What the core must add first, in this order** (each measured in the stress bench):
 1. **A series friction row kind:** `Rope`'s `(β, γ)` form on friction rows, with a coupled x–y ellipse bound. It
-   replaces the planned `BodyDamping` hook, which is **removed from the plan**.
+   replaces the planned `BodyDamping` hook, which is **removed from the plan**. *Built:* `ExternalKind::Series`, the
+   ellipse by return mapping over a paired row (`decisions.md` §241).
 2. **The wheel block,** with the hub's `Bounded` row moved into it.
 3. **Warm start** of these rows (the core already warm-starts contacts and joints), with coefficients frozen from the
    last solved state.

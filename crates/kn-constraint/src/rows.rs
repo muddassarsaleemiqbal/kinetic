@@ -87,6 +87,8 @@ pub(crate) enum Kind {
         /// A bounded row held at its cap over the last substep (its load then its cap's), and so taken to be a steady
         /// force through this one (`external.rs`, `external_terms`).
         saturated: bool,
+        /// A series row's partner, by external index, whose force shares its friction ellipse (`series.rs`).
+        partner: Option<usize>,
     },
     /// A compliant coupling's row (`kn-articulation`, `Compliant`): `J v − target + Σ_s Γ_ts λ_s = 0`, always free,
     /// with the coupling's compliance `Γ = Y / h` over its rows (`compliance` is this row's own, `Γ_tt`; the others
