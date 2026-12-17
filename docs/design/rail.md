@@ -196,6 +196,10 @@ face) or `z_climb ≥ h_flange`, the wheelset transitions cleanly:
 WheelsetState::RailBound  →  WheelsetState::Derailed
 ```
 
+*(Decisions §239: the climb is measured in the wheelset's lateral approach, `h/(ψ tan δ)` of travel at angle of
+attack `ψ`, about 2 m at 5 mrad for this flange, in place of a fixed 0.08–0.15 m; flange-climb distance criteria fall with
+the angle of attack in the same way, Wu and Elkins 1999.)*
+
 A `Derailed` wheelset switches off its rail contact rows and activates its rigid-body collider against the sleepers,
 ballast and terrain heightfield (`kn-physics` + `kn-terrain`), dragging ties, kicking up ballast, and transmitting real
 crash/coupler loads down the train!

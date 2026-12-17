@@ -11662,3 +11662,32 @@ read in the paper itself) on Kalker's linear theory.
   0.35, is the bottom of that range and 16 % under what Polach's own dry set delivers; it is not met by changing
   Polach's published parameters. The deceleration of a braked vehicle against `μ g` is checked in 1.14, where there is
   a body and a brake, with the model's own peak as `μ`.
+
+## 239. Derailment, wheel flats and couplers; where 1.13 stands (plan 1.13, part 5) (2026-12-17)
+
+`kn-rail` gains its last parts, each a law the solver's rows will carry in 1.14.
+
+- **Flange climb (RL-04).** Nadal's limit (Nadal 1908; Iwnicki 2006, ch. 10), and the climb past it as the geometry of
+  the slide: at angle of attack `ψ` a wheelset approaches its rail by `ψ` per metre; past the limit the approach goes up
+  the flange face, so the flange tops the rail after `h/(ψ tan δ)` of travel and slides back below it. This replaces the
+  design's fixed 0.08–0.15 m (no source), and falls with the angle of attack as the measured flange-climb distance
+  criteria do (Wu and Elkins 1999; AAR Chapter XI). Measured: the limit for 70° and 0.35 is 1.2222; pushed at 1.10 for
+  50 m the wheelset holds, at 1.30 it derails after 2.038 m at 5 mrad (2.038 by hand), and bisection finds the onset at
+  Nadal's ratio. `rail.md` §4.1 is updated.
+- **Gauge spread** is an elastic–perfectly plastic fastening by the one-dimensional return mapping (Simo and Hughes
+  1998, §1.2): a 60 kN, 20 MN/m fastening taken to 6 mm keeps a 3 mm set, as by hand. The wheel drops at 35 mm.
+- **Wheel flats** grow by Archard's wear law (Archard 1953) as the circular segment their chord cuts off: an 80 mm flat
+  on a 0.46 m wheel is 1.74243 mm deep, by hand. The wear coefficient is a parameter with no default; it is content.
+- **Couplers.** A preloaded friction spring with a closing curve and a returned share serves as an EN 15551 buffer
+  (0 to 1,000 kN over 105 mm, 35 % returned) and as AAR draft gear (100 to 2,000 kN over 82 mm, 30 % returned), the
+  loading and unloading description of longitudinal train dynamics (Cole, in Iwnicki 2006, ch. 9). The screw coupling
+  pulls past its slack and breaks at 1.25 times proof; the knuckle pair is free in its slack, then its gear either way,
+  and shears at 2.2 or 3.8 MN; two open knuckles latch above 0.25 m/s within 80 mm. The design's straight draft-gear
+  curve closes on 86.1 kJ, against its own estimate of 40–60 kJ for an M-901E gear: a real gear stiffens towards its
+  stop. The curve's shape is left straight until a published force–stroke curve is drawn in; the share dissipated is
+  as specified.
+- **Where 1.13 stands against `rail.md` §8.** Green here: RL-01's Hertz half (§236), RL-02 (§238), RL-03 (§236), RL-04,
+  and RL-05 in its form without a body (§238). Not yet: RL-01's S1002 conicity, which waits on clean-room profile data
+  (issue #117); RL-05's braked stop of a vehicle, RL-06 (the 40-wagon consist), RL-L1 (braked and held on a grade) and
+  RL-C3 (the train's cost on the Ω core), which need bodies, the solver's rows and the bench, and are 1.14's. 1.13's
+  crates are built; its remaining cases move to 1.14 with the coupling that makes them runnable.

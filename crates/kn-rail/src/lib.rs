@@ -7,11 +7,17 @@
 //!   touches at the flange; and the equivalent conicity from it.
 //! - [`hertz`]: the elastic ellipse and its approach under a normal load.
 //! - [`creep`]: the tangential creep force, Polach on Kalker, and the rail head's friction: dry, wet, leaves, sanded.
+//! - [`derail`]: Nadal's limit and the flange's climb past it, and the fastening's set that widens the gauge.
+//! - [`flat`]: wheel flats worn by locked slides, and the dip they put in the contact.
+//! - [`coupler`]: buffers, screw couplings and AAR knuckles with their draft gear, as force laws.
 //!
 //! Every model cites its published source; nothing is taken from any game. The `rail.md` §8 cases are tests beside
 //! the models they check.
 
+pub mod coupler;
 pub mod creep;
+pub mod derail;
+pub mod flat;
 pub mod hertz;
 pub mod section;
 pub mod table;
