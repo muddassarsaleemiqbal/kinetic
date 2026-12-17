@@ -11586,3 +11586,32 @@ and are forced by trailing ones, so that a split switch or a run-through comes o
   impulse (`rail.md` §6.2) is `kn-rail`'s, since it is a contact force.
 - `Network::check` finds open ends, and joints whose ends lie apart or out of line, for the world builder and the
   validator.
+
+## 236. Wheel–rail contact: Hertz by the AGM, and a rigid contact table built from drawn profiles (plan 1.13, part 3) (2026-12-17)
+
+`kn-rail` (traction, rank 12) starts with the contact geometry of `rail.md` §1.
+
+- **Hertz.** Johnson's equations (*Contact Mechanics*, 1985, §4.2) with the complete elliptic integrals by the
+  arithmetic–geometric mean (Abramowitz & Stegun §17.6). Johnson's `B/A = (E/g² − K)/(K − E)` loses every digit as the
+  ellipse becomes a circle, so it is rewritten with `D = (K − E)/e²` (a series below `e² = 10⁻⁴`) as
+  `(K − D)/(g² D)`; the circle then matches `a³ = 3NR/(4E*)` to 10⁻¹². RL-01's axes for 100 kN satisfy Johnson's
+  equations to 10⁻⁴.
+- **Profiles are drawn, not shipped.** A wheel or rail section is a `kn-align` plan of lines and arcs, as the standards
+  draw them, sampled every 0.05 mm. The S1002 wheel and 60E1 rail coordinates are in paid standards (EN 13715,
+  EN 13674-1), so they are not in the repository; the half of RL-01 that checks S1002's conicity on 60E1 waits for a
+  clean-room drawing of those profiles from published radii, filed as an issue. The tests use a cone and a drawn
+  flanged wheel on a drawn crowned rail instead.
+- **The table.** For each of 128 shifts over ±15 mm the wheelset's lift and roll are found so both wheels touch
+  (Wickens 2003 §2.3; Iwnicki 2006 ch. 4): the left wheel's lift for a roll is its least gap, and the roll is
+  bisected until the right wheel's gap is zero. The contact is the nearest place, refined to the vertex of the parabola
+  through the gaps either side (a bare minimum over samples leaves the radius one step out, 2.5 µm on a 1:20 cone,
+  which is 1.7 % of `Δr` at 3 mm). A second, separate near place is kept with its gap, so the flange's approach shows.
+- **Linear lookup, not cubic:** a cubic overshoots where the contact leaps from tread to flange.
+- **RL-03 measured.** The rigid table of a 1:20 cone on a narrow head gives `Δr = 2λ(y + r₀φ)`: the axle's roll tilts
+  each cone, so its conicity is `λ/(1 − λr₀/s₀)` = 0.0516, 3 % above 0.05 (checked by hand to 0.5 %). The kinematic
+  wheelset it drives runs at 16.24 m, 1.6 % under Klingel's 16.51 m (RL-03 asks for 2 %) and on the wavelength with the
+  roll's conicity to 0.5 %. This is the geometry, not an error: Klingel's formula linearises the roll away.
+- **The flanged pair:** 1:40 tread, 15 mm root and 70° flange on a 300/13 mm crowned rail inclined 1:40. Centred, the
+  contact sits at the tread's 1.43°; the table mirrors itself to 10⁻⁹; the flangeway closes at 7.4 mm, where the
+  contact leaps to the flange at 70.2° on a 0.475 m radius. Equivalent conicity at 3 mm is 0.0256.
+- Curvatures in the public API are bare `f64` in 1/m, as in `hertz::patch`, until `kn-units` has a curvature type.

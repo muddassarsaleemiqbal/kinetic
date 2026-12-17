@@ -3864,6 +3864,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-rail"
+version = "0.1.0"
+dependencies = [
+ "kn-align",
+ "kn-rail-network",
+ "kn-units",
+ "libm",
+ "serde",
+]
+
+[[package]]
 name = "kn-rail-network"
 version = "0.1.0"
 dependencies = [

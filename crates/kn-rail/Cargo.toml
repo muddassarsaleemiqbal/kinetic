@@ -1,0 +1,18 @@
+[package]
+name = "kn-rail"
+version = "0.1.0"
+description = "Wheel on rail: the rigid contact geometry table from the wheel's and rail's profiles, Hertz's ellipse, Polach's creep forces with falling adhesion and sanding, wheel flats, Nadal's flange climb, and screw couplings with buffers and knuckle couplers with draft gear."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-align.workspace = true
+kn-rail-network.workspace = true
+libm.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true
