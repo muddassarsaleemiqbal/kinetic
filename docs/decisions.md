@@ -10463,7 +10463,7 @@ tests can see the other's types, and the Norton handoff is plan 1.19's.
   source element; the tests of AC-08, AC-09, EM-03 and EM-04 put the machine on a balanced bus solved by hand in the
   test (one node: `V = Σ E″/Z″ / (Σ 1/Z″ + Y_load)`), which is the whole network those cases have.
 - **No math is written twice.** Nothing here duplicates the other crate; the one seam is the source element
-  (part 9). `kn-couple-machines` joins the two in 1.19.
+  (part 2). `kn-couple-machines` joins the two in 1.19.
 - `kn-electric-machine` depends on `kn-units`, `kn-math`, `libm` and `serde` alone, rank 12 in `machines`, as
   `machines.md` §6.1 gives it.
 
@@ -10572,3 +10572,39 @@ Checked by hand: a rectifier's settled voltage under load, `(E + √(E² − 4P/
 diode front end trips a 2 mF link at 700 V at `C (V_trip² − V₀²)/2P` within a step and the link then holds; a
 20 Ω chopper burns exactly the 5 kW returned (10⁻⁶); a battery link takes regen back and trips with a finite voltage
 once its contactor opens.
+
+## 198. The synchronous machine: three flux states behind one sub-transient impedance, a PI regulator whose ceiling follows its supply (plan 1.16, part 6) (2026-12-17)
+
+**Chosen** (`kn_electric_machine::synchronous`):
+- **The machine** is `machines-electric.md` §4.1's model: `E′q`, `E″q`, `E″d` (Kundur 1994, §5.1), behind
+  `R_a + j X″` with `X″_q = X″_d`, so the network sees one balanced EMF behind one impedance per phase — what
+  `kn_net_ac::Source` stamps (§194's seam). The states step by their exact solution with the step's currents held
+  (`E′q` and `E″q` a two-lag cascade in closed form); the EMFs scale with speed, the reactances with the network's
+  frequency. The rotor angle is `δ = p θ_m − θ_ref`, and the torque is the air-gap power per unit of speed, so it is
+  finite at standstill; the amortisseur's damping toward the island's frequency is handed to the shaft as a damping,
+  which its solver takes implicitly.
+- **Holding the step's current is explicit in the stator–rotor coupling.** A bolted fault's current follows the model's
+  own exact solution (its matrix exponential) within 1.4 % at 240 Hz, the error all in the first sub-transient cycles.
+  The classical envelope (`T′_d = T′d0 X′_d / X_d`) is that solution's approximation: for EM-03's set its transient
+  mode is 0.222 s against the classical 0.240 s, a property of the model, not of the stepping. Parameters entered from
+  short-circuit time constants should be converted with the exact relation; the scene data in 1.19 does.
+- **The regulator** (`excitation`): IEEE 421.5's ST1A/AC1A reduced to a PI on the sensed voltage (conditional
+  integration), one exciter lag and a ceiling proportional to its supply: the terminal voltage for a shunt regulator,
+  the speed for a PMG. Its reference has the reactive droop `V_set − k_Q Q` and the V/Hz roll-off below a knee.
+  Gains are per set, not from a source (estimates in every test).
+- **Sharing** (`sharing`): speed droop `f = f₀ − R f_n P/P_rated` (Kundur §11.1.2) and an isochronous load-share bias.
+  **The island's reference frequency corrects the design.** `machines-electric.md` §4.2 weights `ω_ref` by
+  `Σ J p ω_m / Σ J p²`, which for one machine gives `ω_m / p`, not its electrical speed `p ω_m`. The centre of
+  inertia (Kundur §13.1) weights each machine by its kinetic energy in electrical terms, `J/p²`:
+  `ω_ref = Σ (J/p²) p ω_m / Σ (J/p²)`.
+- **The synchroscope** compares absolute angles (`arg V + θ_ref` on each side), so the two sides may sit on different
+  islands' frames; the sync-check relay's defaults are IEEE 1547-2018's for the largest class (3 %, 0.1 Hz, 10°).
+- Not modelled, as `validation.md` §5 states: saturation, the negative sequence's double-frequency torque, the DC
+  offset.
+
+**AC-08** (0.5 %, 0.5°): 100 kVA, 400 V, `X_d = X_q = 1.2`, `R_a = 0.03`, speed held, the regulator holding 1 pu: into
+1 pu at 0.8 PF lag the field settles at 457.757 V (457.76 by hand) and the power angle at 28.375° (28.375°); at unity,
+365.214 V (365.22) and 49.359° (49.36°). The shaft's power equals the load's plus the stator's copper loss to 10⁻⁹.
+**EM-03** (0.5 %, 5 %): 250 kVA, 690 V, `x″_d = 0.12`, `R = 0.15 X″_d`, bolted fault from no load: the first current
+is `E″/|Z″|` = 8.241 pu exactly; a PMG regulator with ceiling `3 |R_a + j X_d|` holds 3.000 pu from 5 s to 10 s; a
+shunt regulator's field collapses with the voltage and the current with it (below 10⁻⁸ pu).
