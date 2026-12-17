@@ -5,7 +5,8 @@ use core::f64::consts::PI;
 use kn_math::det;
 
 use super::cylinder::{Cylinder, Finished};
-use super::step::{EARLIEST, Engine, Inputs};
+use super::io::Inputs;
+use super::step::{EARLIEST, Engine};
 use crate::combustion::{Burn, TDC, diesel_delay};
 use crate::exhaust::formation::OIL_MIST;
 use crate::exhaust::{nox_index, soot_index};
@@ -14,28 +15,38 @@ use crate::spec::Ignition;
 
 /// Combustion efficiency of a lean or stoichiometric charge (Heywood 2018, Fig. 3.9: 95–98 %).
 const COMBUSTION: f64 = 0.985;
-/// The fuel's heat of vaporisation and its heating to the charge, J/kg (diesel `h_fg` about 250 kJ/kg, Heywood 2018,
-/// Table D.4; the rest an estimate).
-const VAPORISATION: f64 = 300e3;
+/// The least crank speed the ECU injects at, rad/s (60 rpm).
+const CRANKING: f64 = 60.0 * PI / 30.0;
+/// Diesel's heat of vaporisation, J/kg (about 250 kJ/kg; Heywood 2018, Table D.4).
+const LATENT: f64 = 250e3;
+/// Liquid diesel's specific heat, J/(kg·K) (about 2.1 kJ/(kg·K)), and the mid-boiling point it is heated to, K
+/// (T50 of about 270 °C): the spray's sensible heating from the tank's temperature (an estimate of the whole spray
+/// evaporating into the charge it ignites in).
+const LIQUID: f64 = 2100.0;
+/// See [`LIQUID`].
+const BOILING: f64 = 545.0;
 
 impl Engine {
     /// The fuel decision for cylinder `c`: the charge's fuel and burn, then the cycle's integration.
     pub(super) fn fuel(&mut self, c: &mut Cylinder, i: &Inputs) -> Finished {
         let s = &self.spec;
         let air = c.closed.m_ivc * (1.0 - self.air.x_egr);
+        // The ECU injects only once the crank turns at cranking speed and the cam is read.
+        let on = i.fuel_on && i.omega > CRANKING;
         let (mass, burn) = match s.fuel.ignition {
             Ignition::Compression { .. } => {
                 let limit = air / (s.fuel.stoich * s.injection.smoke_lambda);
-                let m = if i.fuel_on { (self.rack * s.injection.full).min(limit).max(0.0) } else { 0.0 };
+                let m = if on { (self.rack * s.injection.full).min(limit).max(0.0) } else { 0.0 };
                 let phi = m * s.fuel.stoich / air.max(1e-12);
                 let duration = (25.0 + 35.0 * det::sqrt(phi)) * PI / 180.0;
-                let cooling = m * VAPORISATION / (c.closed.m_ivc * gas::cv(800.0)).max(1e-12);
+                let heat = LATENT + LIQUID * (BOILING - i.t_ambient).max(0.0);
+                let cooling = m * heat / (c.closed.m_ivc * gas::cv(800.0)).max(1e-12);
                 let aid = if i.glow { s.injection.glow } else { 0.0 };
                 let soi = self.injection_timing(c, aid - cooling, i.omega);
                 (m, if m > 0.0 { Burn::Diesel { soi, duration, aid, cooling } } else { Burn::None })
             }
             Ignition::Spark { ron } => {
-                let m = if i.fuel_on { air / (s.fuel.stoich * s.spark.lambda) } else { 0.0 };
+                let m = if on { air / (s.fuel.stoich * s.spark.lambda) } else { 0.0 };
                 let spark = -(s.spark.advance - self.retard);
                 (m, if m > 0.0 { Burn::Spark { spark, duration: s.spark.duration, ron } } else { Burn::None })
             }

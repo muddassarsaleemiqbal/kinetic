@@ -1,0 +1,126 @@
+//! What the engine reads and gives back each step, and its energy books.
+
+use crate::crank::Wrench;
+use crate::exhaust::Emissions;
+use crate::friction::WARM;
+
+/// What the engine reads each step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Inputs {
+    /// Committed crank angle, rad.
+    pub theta: f64,
+    /// Committed crank speed, rad/s.
+    pub omega: f64,
+    /// Step, s.
+    pub dt: f64,
+    /// Ambient pressure, Pa.
+    pub p_ambient: f64,
+    /// Ambient temperature, K.
+    pub t_ambient: f64,
+    /// Coolant at the block, K.
+    pub t_coolant: f64,
+    /// Oil in the sump, K.
+    pub t_oil: f64,
+    /// Oil supply to the pump, `[0, 1]` (0 a cut line).
+    pub oil_supply: f64,
+    /// Rack (diesel) or throttle (spark), `[0, 1]`, when no governor is fitted.
+    pub demand: f64,
+    /// EGR valve, `[0, 1]`.
+    pub egr: f64,
+    /// False cuts the fuel (the key off).
+    pub fuel_on: bool,
+    /// True while the glow plugs are on.
+    pub glow: bool,
+    /// Back pressure of the aftertreatment and silencer over ambient, Pa.
+    pub back_pressure: f64,
+}
+
+impl Inputs {
+    /// A warm engine at sea level at `(theta, omega)` over `dt`, rack at `demand`.
+    #[must_use]
+    pub fn warm(theta: f64, omega: f64, dt: f64, demand: f64) -> Self {
+        Self {
+            theta,
+            omega,
+            dt,
+            p_ambient: 101_325.0,
+            t_ambient: 293.15,
+            t_coolant: WARM,
+            t_oil: WARM,
+            oil_supply: 1.0,
+            demand,
+            egr: 0.0,
+            fuel_on: true,
+            glow: false,
+            back_pressure: 0.0,
+        }
+    }
+}
+
+/// What the engine gives back each step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Outputs {
+    /// The drive's torque `τ₀`, N·m: the shaft feels `τ₀ − c ω` at its new speed.
+    pub torque: f64,
+    /// The drive's damping `c`, N·m·s/rad (friction's slope; never the governor's).
+    pub damping: f64,
+    /// The torque the engine holds at rest, N·m (breakaway friction).
+    pub hold: f64,
+    /// Gas torque over the step, N·m.
+    pub gas: f64,
+    /// Reciprocating inertia torque over the step, N·m.
+    pub inertia: f64,
+    /// Friction torque at the committed speed, N·m.
+    pub friction: f64,
+    /// Heat to the coolant, W.
+    pub q_coolant: f64,
+    /// Heat to the oil, W.
+    pub q_oil: f64,
+    /// Heat out of the charge cooler, W.
+    pub q_intercooler: f64,
+    /// Heat out of the EGR cooler, W.
+    pub q_egr: f64,
+    /// Oil gallery pressure, Pa gauge.
+    pub oil_pressure: f64,
+    /// The block's reaction.
+    pub reaction: Wrench,
+    /// True if a cycle finished this step knocked.
+    pub knock: bool,
+    /// The exhaust after the turbine.
+    pub emissions: Emissions,
+}
+
+/// The engine's energy books since it was built, J (and kg of fuel).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Books {
+    /// Fuel injected, kg.
+    pub fuel: f64,
+    /// Its heat, `m_f · LHV`.
+    pub chemical: f64,
+    /// Heat released.
+    pub released: f64,
+    /// The finished cycles' indicated work.
+    pub indicated: f64,
+    /// The gas torque's work on the shaft, at the committed speed.
+    pub shaft: f64,
+    /// Friction's work, at the committed speed.
+    pub friction: f64,
+    /// Wall heat.
+    pub wall: f64,
+    /// Blow-by enthalpy.
+    pub blowby: f64,
+    /// Exhaust enthalpy over the charge's.
+    pub exhaust: f64,
+    /// Cycles finished.
+    pub cycles: u64,
+    /// Of which knocked.
+    pub knocks: u64,
+}
+
+impl Books {
+    /// The fuel's heat not released (incomplete combustion), J.
+    #[must_use]
+    pub fn unburnt(&self) -> f64 {
+        self.chemical - self.released
+    }
+}

@@ -28,10 +28,10 @@ pub struct Injection {
 }
 
 impl Injection {
-    /// A common-rail system: combustion aimed at TDC, a 1.4 smoke limit, a 20 ms actuator, 60 K of glow-plug assist.
+    /// A common-rail system: combustion aimed at TDC, a 1.4 smoke limit, a 20 ms actuator, 150 K of glow-plug assist.
     #[must_use]
     pub fn common_rail(full: f64) -> Self {
-        Self { full, soc: 0.0, smoke_lambda: 1.4, lag: 0.02, glow: 60.0 }
+        Self { full, soc: 0.0, smoke_lambda: 1.4, lag: 0.02, glow: 150.0 }
     }
 }
 

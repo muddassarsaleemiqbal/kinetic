@@ -11181,3 +11181,41 @@ cannot run away into a stall), 0 → 1,000 N·m at the set speed. With the filte
 1.78 s, the speed sagging to 1,223 rpm; soot peaks at the limiter's λ 1.15 and ends at 4 % of its peak at λ 1.88; the
 filter catches 97 % and its drop rises from 0.8 to 2.8 kPa. Without it, 1.64 s. The "with and without DPF" of the
 case is both runs; the transient is the governed load step, the reading of "0 → 100 % load" a genset or a tractor sees.
+
+## 221. Stall, hold, leak-down, seizure and the cold start (plan 1.18, part 8a) (2026-12-17)
+
+**Leak-down at rest.** A cycle's table is integrated at the speed of its events, so a crank stopped in a power or
+compression stroke would keep that stroke's pressure in angle for ever (the first stall run crept forward at 2 rpm on
+a burnt charge, and a weak starter stuck on a compression could never move). While the crank stands below 5 rad/s
+each cylinder's torque over ambient now decays with the time it has stood, `e^(−t/0.5 s)` (a compressed cylinder's
+leak past the rings and cooling to the walls; the time constant is an estimate), reset when it traps a fresh charge;
+the lost work is booked as wall heat. At running speed it is exactly the table.
+
+**The ECU injects only above 60 rpm** (cranking speed and cam sync), and **the bearings are starved only when the oil
+is cut**: below 50 rad/s with the oil supplied they count as filmed, so the pump turning too slowly at cranking speed
+does not double the breakaway friction (it did, and no cold start could crank).
+
+**The spray's cooling** is now its whole latent and sensible heat from the tank's temperature, `250 kJ/kg + 2.1
+kJ/(kg·K) (545 K − T_fuel)` (diesel's `h_fg` and liquid heat, T50 about 270 °C; the whole spray counted is an upper
+bound), so cold fuel cools its charge more. MECH-05 moved by 0.2 g/kWh.
+
+**The glow plugs' lift is raised to 150 K** (60 K made no difference anywhere): it stands for a hot spot the single
+zone cannot hold, an estimate.
+
+**The bearings' dry conductance is halved to 15 W/K per litre** (an estimate): at 30 W/K the 4.5 L's bearings settled
+at 511 K under rated load with the oil cut and never seized; at 15 they seize in 20 s (ENG-05's 15–45 s). The bearing
+test of §216 now seizes sooner too.
+
+**ENG-05** is green: governed at 1,400 rpm under 300 N·m, a 900 N·m brake stalls the four in 0.48 s; it rocks back
+10° (the compression interval is 180°) and is then held at exactly zero; the oil cut at rated load seizes the bearings
+in 20.0 s. The rig holds the shaft once its speed reaches zero (or creeps under 0.05 rad/s) with the engine's gas and
+inertia torque and the load inside the hold.
+
+**ENG-02's start is green only in part, and differently from its words.** The 4.5 L (108 mm bore, direct injection,
+`r_c` 17) at −20 °C starts with a sound starter (450 N·m at the crank from a cold battery) with or without its glow
+plugs: Wolfer's delay at the cranking TDC state (about 720 K, 42 bar) is a few milliseconds, so it ignites. A weak
+starter (300 N·m) cannot carry the cold oil past a compression, plugs or not. At −30 °C it holds its idle only with
+the plugs (821 rpm; without, 642 rpm, misfiring). So "starts only with glow plugs / sufficient CCA" holds as "only with
+sufficient CCA" at −20 °C and "only with glow plugs" at −30 °C. Making the plugs decisive at −20 °C would take a
+spray-wetting or ignition-temperature threshold the single zone does not have, set to give the answer; I did not add
+one. The case's friction half (hot FMEP, the 6.4× cold cranking ratio) was green in part 3.

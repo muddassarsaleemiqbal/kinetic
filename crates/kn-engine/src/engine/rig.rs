@@ -21,7 +21,7 @@ impl Shaft {
         let (j, w0) = (self.inertia, self.omega);
         let mut w1 = (j * w0 + dt * (out.torque + l0)) / (j + dt * (out.damping - l1));
         // The hold: at or through rest, the engine's own torque and the load inside breakaway friction stop the shaft.
-        if w0 * w1 <= 0.0 && w1.abs() < 1.0 && (out.gas + out.inertia + l0).abs() <= out.hold {
+        if (w0 * w1 <= 0.0 || w1.abs() < 0.05) && w1.abs() < 1.0 && (out.gas + out.inertia + l0).abs() <= out.hold {
             w1 = 0.0;
         }
         self.omega = w1;

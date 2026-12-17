@@ -5,13 +5,14 @@ use core::f64::consts::PI;
 use kn_math::det;
 
 use super::cylinder::{Cylinder, Event};
+use super::io::{Books, Inputs, Outputs};
 use super::spec::EngineSpec;
 use crate::air::{AirInputs, AirState};
 use crate::combustion::{Burn, Surroundings, Table};
-use crate::crank::{Balance, ToothSensor, Wrench};
+use crate::crank::{Balance, ToothSensor};
 use crate::exhaust::Emissions;
 use crate::exhaust::formation::WHITE;
-use crate::friction::{Bearings, WARM};
+use crate::friction::{Bearings, STARVED, WARM};
 use crate::gas::{CP_EXHAUST, R};
 use crate::governor::Governor;
 use crate::spec::{SpecError, cylinders};
@@ -24,129 +25,15 @@ pub(super) const EARLIEST: f64 = 30.0 * PI / 180.0;
 const HEATING: f64 = 15.0;
 /// Below this speed friction is a stiff ramp through zero, rad/s; the hold covers rest.
 const STICK: f64 = 2.0;
+/// Below this crank speed the bearings count as filmed while the oil is supplied, rad/s (about 500 rpm).
+const FILMED: f64 = 50.0;
+/// Below this crank speed the cylinders leak down in time, rad/s.
+const REST: f64 = 5.0;
+/// The time constant of a cylinder's leak-down at rest, s (an estimate: a warm engine's compression leaks away over
+/// about a second).
+const LEAK_DOWN: f64 = 0.5;
 /// The time constant the exhaust's mean-value flow and temperature follow the cycles with, s.
 const EXHAUST_LAG: f64 = 0.03;
-
-/// What the engine reads each step.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Inputs {
-    /// Committed crank angle, rad.
-    pub theta: f64,
-    /// Committed crank speed, rad/s.
-    pub omega: f64,
-    /// Step, s.
-    pub dt: f64,
-    /// Ambient pressure, Pa.
-    pub p_ambient: f64,
-    /// Ambient temperature, K.
-    pub t_ambient: f64,
-    /// Coolant at the block, K.
-    pub t_coolant: f64,
-    /// Oil in the sump, K.
-    pub t_oil: f64,
-    /// Oil supply to the pump, `[0, 1]` (0 a cut line).
-    pub oil_supply: f64,
-    /// Rack (diesel) or throttle (spark), `[0, 1]`, when no governor is fitted.
-    pub demand: f64,
-    /// EGR valve, `[0, 1]`.
-    pub egr: f64,
-    /// False cuts the fuel (the key off).
-    pub fuel_on: bool,
-    /// True while the glow plugs are on.
-    pub glow: bool,
-    /// Back pressure of the aftertreatment and silencer over ambient, Pa.
-    pub back_pressure: f64,
-}
-
-impl Inputs {
-    /// A warm engine at sea level at `(theta, omega)` over `dt`, rack at `demand`.
-    #[must_use]
-    pub fn warm(theta: f64, omega: f64, dt: f64, demand: f64) -> Self {
-        Self {
-            theta,
-            omega,
-            dt,
-            p_ambient: 101_325.0,
-            t_ambient: 293.15,
-            t_coolant: WARM,
-            t_oil: WARM,
-            oil_supply: 1.0,
-            demand,
-            egr: 0.0,
-            fuel_on: true,
-            glow: false,
-            back_pressure: 0.0,
-        }
-    }
-}
-
-/// What the engine gives back each step.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Outputs {
-    /// The drive's torque `τ₀`, N·m: the shaft feels `τ₀ − c ω` at its new speed.
-    pub torque: f64,
-    /// The drive's damping `c`, N·m·s/rad (friction's slope; never the governor's).
-    pub damping: f64,
-    /// The torque the engine holds at rest, N·m (breakaway friction).
-    pub hold: f64,
-    /// Gas torque over the step, N·m.
-    pub gas: f64,
-    /// Reciprocating inertia torque over the step, N·m.
-    pub inertia: f64,
-    /// Friction torque at the committed speed, N·m.
-    pub friction: f64,
-    /// Heat to the coolant, W.
-    pub q_coolant: f64,
-    /// Heat to the oil, W.
-    pub q_oil: f64,
-    /// Heat out of the charge cooler, W.
-    pub q_intercooler: f64,
-    /// Heat out of the EGR cooler, W.
-    pub q_egr: f64,
-    /// Oil gallery pressure, Pa gauge.
-    pub oil_pressure: f64,
-    /// The block's reaction.
-    pub reaction: Wrench,
-    /// True if a cycle finished this step knocked.
-    pub knock: bool,
-    /// The exhaust after the turbine.
-    pub emissions: Emissions,
-}
-
-/// The engine's energy books since it was built, J (and kg of fuel).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Books {
-    /// Fuel injected, kg.
-    pub fuel: f64,
-    /// Its heat, `m_f · LHV`.
-    pub chemical: f64,
-    /// Heat released.
-    pub released: f64,
-    /// The finished cycles' indicated work.
-    pub indicated: f64,
-    /// The gas torque's work on the shaft, at the committed speed.
-    pub shaft: f64,
-    /// Friction's work, at the committed speed.
-    pub friction: f64,
-    /// Wall heat.
-    pub wall: f64,
-    /// Blow-by enthalpy.
-    pub blowby: f64,
-    /// Exhaust enthalpy over the charge's.
-    pub exhaust: f64,
-    /// Cycles finished.
-    pub cycles: u64,
-    /// Of which knocked.
-    pub knocks: u64,
-}
-
-impl Books {
-    /// The fuel's heat not released (incomplete combustion), J.
-    #[must_use]
-    pub fn unburnt(&self) -> f64 {
-        self.chemical - self.released
-    }
-}
 
 /// A running engine.
 #[derive(Clone, Debug, PartialEq)]
@@ -289,15 +176,18 @@ impl Engine {
         // The angle average over the step's predicted span (a small centred span at rest).
         let span = w * dt;
         let (a, b) = if span.abs() > 1e-6 { (theta, theta + span) } else { (theta - 1e-4, theta + 1e-4) };
-        let gas = self.work(b) - self.work(a);
-        let gas = gas / (b - a);
+        let (gas, stale) = self.gas(a, b, i.p_ambient, if w.abs() < REST { dt } else { 0.0 });
+        self.books.wall += stale * span.abs();
         let inertia = self.balance.torque(a, b, w);
         let oil_pressure = self.spec.pump.pressure(w.abs(), mu, i.oil_supply);
-        let fric = |s: &Self, omega: f64| s.friction(omega, mu, oil_pressure);
+        // Below a fast idle the shells run on the films the last run left and the cranking squeeze: they are starved
+        // only when the oil itself is cut, not because the pump turns too slowly to make its pressure.
+        let film = if i.oil_supply > 0.0 && w.abs() < FILMED { oil_pressure.max(STARVED) } else { oil_pressure };
+        let fric = |s: &Self, omega: f64| s.friction(omega, mu, film);
         let friction = fric(self, w);
         let damping = ((fric(self, w + 0.1) - fric(self, w - 0.1)) / 0.2).max(0.0);
-        let hold = self.friction_magnitude(0.0, mu, oil_pressure);
-        let (q_coolant, q_oil) = self.step_heat(i, friction * w, oil_pressure);
+        let hold = self.friction_magnitude(0.0, mu, film);
+        let (q_coolant, q_oil) = self.step_heat(i, friction * w, film);
         self.books.shaft += gas * span;
         self.books.friction += friction * span;
         self.time += dt;
@@ -349,9 +239,24 @@ impl Engine {
         }
     }
 
-    /// The cylinders' summed work at absolute angle `theta`, J.
-    fn work(&self, theta: f64) -> f64 {
-        self.cylinders.iter().map(|c| c.traces.work(&self.table, c.start, theta)).sum()
+    /// The cylinders' gas torque over `[a, b]`, N·m, and the part of it lost to leak-down at rest. A cycle's table is
+    /// integrated at the speed of its events; while the crank stands near rest its charge leaks past the rings and
+    /// cools to the walls in time, not in angle, so each cylinder's torque over ambient decays with the time it has
+    /// stood (`rest` grows by `still`).
+    fn gas(&mut self, a: f64, b: f64, p_ambient: f64, still: f64) -> (f64, f64) {
+        let g = self.spec.geometry;
+        let ivc = self.table.ivc();
+        let (mut total, mut stale) = (0.0, 0.0);
+        for c in &mut self.cylinders {
+            c.rest += still;
+            let fired = (c.traces.work(&self.table, c.start, b) - c.traces.work(&self.table, c.start, a)) / (b - a);
+            let tdc = c.start - ivc;
+            let ambient = p_ambient * (g.volume(b - tdc) - g.volume(a - tdc)) / (b - a);
+            let kept = ambient + (fired - ambient) * det::exp(-c.rest / LEAK_DOWN);
+            total += kept;
+            stale += fired - kept;
+        }
+        (total, stale)
     }
 
     /// Friction torque's magnitude at `omega`, N·m.

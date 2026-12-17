@@ -13,7 +13,7 @@
 //!
 //! **All of these numbers are estimates** (no public source in hand): the bearings' share of friction 0.3 (Heywood
 //! 2018, Fig. 13.13 puts crankshaft bearings at roughly a quarter to a third of mechanical friction), boundary
-//! friction 4× hydrodynamic, a heat capacity of 0.4 kJ/K per litre of displacement, conduction 30 W/K per litre dry,
+//! friction 4× hydrodynamic, a heat capacity of 0.4 kJ/K per litre of displacement, conduction 15 W/K per litre dry,
 //! 2 kW/K per litre fed, seizure at 250 °C (tin–aluminium and babbitt overlays soften near 200–230 °C). They put a
 //! 4.5 L diesel at rated load to seizure in about half a minute, the middle of the design's range.
 
@@ -28,7 +28,7 @@ const CAPACITY: f64 = 400.0;
 /// Conductance to the oil when fed, W/K per litre.
 const FED: f64 = 2000.0;
 /// Conductance to the block when dry, W/K per litre.
-const DRY: f64 = 30.0;
+const DRY: f64 = 15.0;
 /// Seizure temperature, K.
 const SEIZE: f64 = 523.15;
 /// The FMEP of a seized crank, Pa.

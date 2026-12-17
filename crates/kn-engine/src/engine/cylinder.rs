@@ -59,12 +59,14 @@ pub(super) struct Cylinder {
     pub fueled: bool,
     /// The wall's temperature, K.
     pub wall: f64,
+    /// Time the crank has stood near rest since this cylinder trapped its charge, s.
+    pub rest: f64,
 }
 
 impl Cylinder {
     /// A cylinder whose cycle 0 starts at `start`, its walls at `wall`.
     pub fn new(start: f64, wall: f64) -> Self {
-        Self { start, traces: Traces::new(0), closed: Closed::default(), built: 0, fueled: false, wall }
+        Self { start, traces: Traces::new(0), closed: Closed::default(), built: 0, fueled: false, wall, rest: 0.0 }
     }
 
     /// The absolute angle of cycle `n`'s IVC.
@@ -100,6 +102,7 @@ impl Cylinder {
         self.closed = closed;
         self.built = n;
         self.fueled = false;
+        self.rest = 0.0;
     }
 
     /// Burns `burn` with `fuel` kg (of which `available` J is released at most) on to EVO, then fills the gas exchange

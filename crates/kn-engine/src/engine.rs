@@ -7,8 +7,11 @@
 //! and integrates the cycle on to EVO and through its gas exchange, and the crank-angle kernel then reads the work
 //! table at the true angle.
 
+#[cfg(test)]
+mod cases;
 mod cylinder;
 mod fuel;
+mod io;
 #[cfg(test)]
 pub(crate) mod rig;
 mod spec;
@@ -16,5 +19,6 @@ mod step;
 #[cfg(test)]
 mod tests;
 
+pub use io::{Books, Inputs, Outputs};
 pub use spec::{Boost, EngineSpec, Injection, Spark, Thermal};
-pub use step::{Books, Engine, Inputs, Outputs};
+pub use step::Engine;

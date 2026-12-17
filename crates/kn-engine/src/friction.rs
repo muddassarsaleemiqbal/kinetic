@@ -7,6 +7,6 @@ mod oil;
 #[cfg(test)]
 mod tests;
 
-pub use bearings::Bearings;
+pub use bearings::{Bearings, STARVED};
 pub use chen_flynn::ChenFlynn;
 pub use oil::{OilGrade, OilPump, WARM};
