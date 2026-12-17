@@ -11461,3 +11461,31 @@ state, and must match Wong's closed forms.
   keeps no table of it, since the design's ranges have no source.
 
 **Next.** Ground pressure under the road wheels (TR-02), then skid steering with the lateral bulldozing (TR-03).
+
+## 231. Ground pressure under the road wheels from the belt's own tension, on rigid links (plan 1.12, part 3) (2026-12-17)
+
+**Why.** TR-02: the pressure under a crawler peaks under its road wheels, and how much depends on the ground run's
+tension (`tracks.md` §4.1). The design's `f_bridge = clamp(T / (b l p_mean), 0.10, 0.45)` has no source.
+
+**Chosen** (`kn-track`, `pressure/`). The belt between two wheels is a weightless membrane on Bekker soil,
+`T z'' = b p(z)` (Garber & Wong, *J. Terramechanics* 18(1), 1981; the NTVPM, Wong & Preston-Thomas 1988; Wong 2008
+§4.3), and each wheel stands on one rigid shoe a pitch long, the belt leaving the shoe's ends with a kink at the pins
+(the NTVPM's chain of rigid links). The run is taken as equal cells, a wheel in each, on a level frame; half a cell is
+stepped by RK4 from the span's middle to the shoe, the middle's sinkage found so the belt meets the shoe and the
+wheels' sinkage so the cells carry the load (both by the Illinois method). The line load along the run feeds the shoe
+belt's normal loads.
+
+**First try, dropped.** The belt following each wheel's rim (a continuous band) gave peak-to-mean 2.4–2.9 on sandy
+loam at 5–20 kN and 15 on firm clay, where the rim's contact is a few centimetres long. A steel chain cannot bend
+under a wheel inside one link, so the rigid shoe is the physical case; the rim case is a rubber band's (part 5).
+
+**Measured.** Sandy loam, 20 t on 0.6 × 3.6 m runs, seven wheels, 0.19 m links: peak-to-mean 1.86 at 5 kN, 1.66 at
+10, 1.46 at 20, 1.41 at 25, 1.21 at 60 and 1.05 at 300 kN, inside TR-02's 1.4–2.2 (±10 %) over the static tensions
+such a machine is set to (12–25 kN). Limits by hand: no tension gives each wheel its own shoe (`S / p`, to 1e-3), and a
+belt too tight to bow sinks as Bekker's uniform track (to 1e-3). Firm clay (`n = 0.13`) sinks nanometres at these
+pressures and sits at the rigid limit `S / p` at every tension; snow (`n = 1.5`) sinks half a metre and stiffens as it
+goes, so it stays within 9 % of uniform. Neither is gated against the envelope, which is a soft-soil statement.
+
+**Left.** The run's ends where the belt climbs to the idler and sprocket, the frame's pitch, and the multi-pass
+reloading behind the first wheel belong to the full-detail links. A solve is a few milliseconds in a debug build:
+it is for when the tension changes, and its cost goes to C2 with the rest.
