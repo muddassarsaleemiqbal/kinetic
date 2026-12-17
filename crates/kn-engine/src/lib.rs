@@ -9,6 +9,7 @@
 
 pub mod air;
 pub mod combustion;
+pub mod crank;
 pub mod friction;
 pub mod gas;
 pub mod spec;

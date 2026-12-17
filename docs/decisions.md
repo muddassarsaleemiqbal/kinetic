@@ -11091,3 +11091,23 @@ The turbine is a nozzle with a blade-speed-ratio efficiency parabola (Watson & J
 **Left out for now:** the intake runners' Helmholtz tuning and variable cam timing in `η_v`; the manifold's own
 thermal lag (its temperature is the quasi-steady mix of charge and EGR); the charge cooler's pressure loss on a
 throttled engine.
+
+## 218. The crank kernel reads each cylinder's work table; the pistons' inertia is their kinetic energy; the block's balance is generic (plan 1.18, part 5) (2026-12-17)
+
+**Gas torque.** Each cylinder holds two cycles' work tables (current and next); the step's torque is
+`(W(θ₁) − W(θ₀))/(θ₁ − θ₀)` summed over cylinders, so the shaft receives exactly the cycles' work at every speed
+(a test sums uneven steps over a cycle to the table's total within 1e-9). Within a table segment the torque is the
+segment's slope. Turning back past the current cycle's IVC reads that cycle's own gas-exchange tail (the previous
+intake stroke at today's pressures); no further back than its exhaust stroke.
+
+**Reciprocating inertia** is `−d(KE)/dθ` of the pistons with the two-term slider-crank, averaged over the step as the
+change of their kinetic energy over its angle: exact in work at constant speed and zero over a cycle.
+
+**The block** takes `−(τ_gas + τ_recip)` and the shaking forces along each cylinder's axis. The primary's part turning
+with the crank is taken by the counterweights and balance shafts cancel the second order whole (idealised; real
+shafts are sized to the two-term `4 m r λ ω²`, which they then cancel exactly). Rocking couples are not computed: the
+6-DOF bushing joint the mounts need is a physics hook not yet built (`machines.md` §2.1), and ENG-06 asks for the roll
+spectrum and the I4's vertical force only. ENG-06 is green on the kernel with a fired cycle in every cylinder.
+
+**The governor's speed** is a tooth-period sensor with one edge per firing interval, each edge's time interpolated
+within the step.
