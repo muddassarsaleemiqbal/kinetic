@@ -16,3 +16,4 @@ pub mod patch;
 mod reference;
 pub mod relax;
 pub mod thermal;
+pub mod wet;

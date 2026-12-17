@@ -9943,3 +9943,19 @@ data-blocked: no measured ratio is in hand. The model gives a slick 0.60 of its 
 average. Blistering past the window's top + 20 K doubles the wear every 10 K (the design says only "rises sharply").
 The shoulder's share of heat and wear under camber (`Crown::lateral_load`) is not split into the single surface node;
 a per-shoulder node waits for a test that needs it.
+
+## 173. Wet grip: the new tread's loss is set from ADAC's ratio, drainage is the tread's depth share (plan 1.11, part 7) (2026-12-17)
+
+**Chosen** (`wet`, `tyres.md` §4.2):
+- **Hydroplaning** is the design's `V_H` as written: 94.334 km/h at 220 kPa in 2 mm of water (TY-04, within 1e-4 of
+  the law), 0.19 % above Horne and Dreher's own `9 √p_psi` knots. Past `V_H` the grip falls by a smoothstep to 10 %
+  at `1.35 V_H`.
+- **Drainage** is the tread's depth over its new depth, at least 0.1, so a new tyre meets Horne and Dreher at 2 mm and
+  a worn one hydroplanes sooner (`0.2^0.2`: 78.5 km/h at 1.6 mm of 8 mm in 1 mm of water). The design names the factor
+  but not what sets it; the floor keeps a bald tyre's onset finite.
+- **Wet grip as the tread wears**: the design says the loss at 1.6 mm is 1.65 times the new tyre's and that this
+  matches ADAC's ~32 m against ~48 m from 80 km/h. Those two together fix the new tread's loss at 0.339 of the peak
+  (`(1 − L)/(1 − 1.65 L) = 1.5`), and that is the value used. So TY-05's ratio is calibrated, not predicted: the test
+  checks that the composition (wear share, water ramp from 0.5 to 1.0 mm, hydroplaning in a stop integrated over
+  speed) keeps it: 1.500 at 1 mm of water, 1.522 at 1.5 mm, against ~1.5 within 10 %. The absolute distances (47.6 m
+  new at a peak of 0.8) depend on the surface's own wet friction, which is the terrain's.
