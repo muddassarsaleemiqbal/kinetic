@@ -1,7 +1,7 @@
-//! Stateless counter noise (§4.2): SplitMix64 (Steele, Lea and Flood, "Fast splittable pseudorandom number
-//! generators", OOPSLA 2014) over the key `(seed, body, step, channel)`, and a unit Gaussian by Box–Muller (Box and
-//! Muller, "A note on the generation of random normal deviates", Ann. Math. Stat. 29, 1958) with `kn_math::det`'s
-//! functions, so the same key gives the same bits everywhere.
+//! Stateless counter noise for the simulation's turbulence and waves: SplitMix64 (Steele, Lea and Flood, "Fast
+//! splittable pseudorandom number generators", OOPSLA 2014) over the key `(seed, object, step, channel)`, and a unit
+//! Gaussian by Box–Muller (Box and Muller, "A note on the generation of random normal deviates", Ann. Math. Stat. 29,
+//! 1958) with [`det`](crate::det)'s functions, so the same key gives the same bits everywhere.
 
 /// SplitMix64's golden-ratio increment.
 const GOLDEN: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -28,5 +28,8 @@ pub fn uniform(seed: u64, body: u64, step: u64, channel: u64) -> f64 {
 pub fn gaussian(seed: u64, body: u64, step: u64, channel: u64) -> f64 {
     let a = uniform(seed, body, step, channel.wrapping_mul(2));
     let b = uniform(seed, body, step, channel.wrapping_mul(2).wrapping_add(1));
-    kn_math::det::sqrt(-2.0 * kn_math::det::ln(a)) * kn_math::det::cos(2.0 * core::f64::consts::PI * b)
+    crate::det::sqrt(-2.0 * crate::det::ln(a)) * crate::det::cos(2.0 * core::f64::consts::PI * b)
 }
+
+#[cfg(test)]
+mod tests;

@@ -4,6 +4,8 @@
 //!   so every trigonometric call inside glam goes through pure-Rust `libm` and gives the same bits on every platform.
 //! - [`rotation_vector`], [`angle_about`]: quaternion logarithms that stay finite near the identity.
 //! - [`Complex`]: complex numbers for AC phasors.
+//! - [`fft`], [`fft_grid`]: a deterministic radix-2 fast Fourier transform, of a line or a grid.
+//! - [`noise`]: stateless counter noise, uniform and Gaussian, keyed by seed, object, step and channel.
 //! - [`symmetric_eigen`]: a symmetric 3×3 matrix's eigenvalues and eigenvectors (a composite body's principal axes).
 //! - [`UnionFind`]: disjoint sets named by their lowest member, for islands, groups and components.
 //! - [`profile`]: the phase timer and work counts, compiled in only with the `profile` feature.
@@ -15,12 +17,15 @@
 mod complex;
 pub mod det;
 mod eigen;
+mod fft;
+pub mod noise;
 pub mod profile;
 mod rotation;
 mod sets;
 
 pub use complex::Complex;
 pub use eigen::symmetric_eigen;
+pub use fft::{fft, fft_grid};
 pub use rotation::{angle_about, rotation_vector};
 pub use sets::UnionFind;
 

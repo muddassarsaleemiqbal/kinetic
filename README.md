@@ -23,7 +23,7 @@ place, and `just ci` fails on any edge that breaks it.
 | Layer | Crate | What it is |
 | --- | --- | --- |
 | foundation | `kn-units` | Physical quantities as types. |
-| | `kn-math` | f64 vectors, quaternions, complex numbers, deterministic min and max. |
+| | `kn-math` | f64 vectors, quaternions, complex numbers, deterministic min and max, a deterministic radix-2 FFT and the stateless counter noise. |
 | | `kn-limits` | The real-world ranges the simulation accepts (size, density, joint mass ratio). |
 | | `kn-sparse` | The sparse LU: fill-reducing order, symbolic and numeric factorisation. |
 | | `kn-geom` | Shapes and their parry colliders. |
@@ -56,6 +56,7 @@ place, and `just ci` fails on any edge that breaks it.
 | machines | `kn-drivetrain` | Mechanical power transmission: chatter-free clutches, torque converters, stepped gearboxes, CVT and power split, compliant shafts and U-joints, differentials and PTOs, as rows the multibody solver holds. |
 | machines | `kn-engine` | Piston combustion engines: the mean-value air path with turbocharger maps, surge and lag, the event-resolved per-cylinder cycle and its crank-angle kernel, knock, Woschni heat loss, Chen–Flynn friction, the governor, smoke and aftertreatment. |
 | airwater | `kn-atmo` | The air: the ISO 2533 standard atmosphere with the day's pressure and temperature offsets, moist air (density, dew point, humidity), Sutherland viscosity and the speed of sound; the mean wind near the ground with its log profile, terrain speedup, updraft and lee, windbreak shelter behind walls and buildings, and advecting "1 − cos" gusts; rotor downwash with its wall jet, and wake vortices by Burnham–Hallock; MIL-F-8785C turbulence scales and Dryden filters on a stateless counter noise. |
+| airwater | `kn-water-surface` | Open water: linear dispersion at any depth (wavenumber, phase and group speed), the Pierson–Moskowitz and JONSWAP spectra with cos-2s spreading, and the two-band Tessendorf FFT ocean with its depth-limited height. |
 | coupling | `kn-couple` | A network's mechanical port on a multibody joint. |
 | | `kn-couple-terrain` | Soft ground under the multibody world: elastoplastic support rows that sink a load onto Bekker's curve and spring back. |
 | | `kn-couple-machines` | The machines on the multibody world: for now a driveline's rows, couplings and shaft drives on a world's hinges. |

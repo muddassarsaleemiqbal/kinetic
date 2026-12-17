@@ -12277,3 +12277,21 @@ is the next part; the Dryden filters stay as the engineering option §4 keeps.
   the Dryden spectra (within 0.1 dB at `0.1/τ`, `1/τ` and `10/τ`) rather than by a Welch estimate, which would only
   approximate the same thing with more scatter.
 
+
+## 256. The ocean is two Tessendorf bands on a deterministic FFT in kn-math; the counter noise moves there too (plan 1.20, part 5) (2026-12-17)
+
+`kn-water-surface` is a new crate (airwater, rank 10) holding HYDW-02's open water: linear dispersion solved by Newton
+at any depth, the Pierson–Moskowitz and JONSWAP spectra (Hasselmann et al. 1973; α and ω_p from the fetch law in
+DNV-RP-C205 §3.5) with cos-2s spreading (default s = 10), and the FFT ocean of Tessendorf (2001).
+- **FFT in `kn-math`.** A plain radix-2 Cooley–Tukey (`fft`, `fft_grid`) with fixed operation order, so the sea is the
+  same on every machine; no FFT crate is pulled in. The inverse is scaled by 1/N.
+- **Counter noise in `kn-math::noise`.** The SplitMix64 counter noise with Box–Muller that the Dryden filters use moved
+  from `kn-atmo` so the ocean draws its amplitudes from the same stateless source; Philox, named in the design, would
+  add a dependency for no gain at these sample counts.
+- **Two bands, 64 × 64 each:** a 256 m swell patch and a 32 m chop patch, split at k = π/4 rad/m so no bin is counted
+  twice. The Nyquist row and column are zeroed so the realised surface is exactly real and Parseval holds bin for bin.
+- **The discrete sum runs 2.4 % over the continuous m₀** for HYDW-02's sea (0.601 against 0.587 m²): the swell patch
+  samples the 79 m peak with few bins. The test holds the bands' sum within 3 % of m₀; a finer swell grid is a later
+  cost question, not a correctness one.
+- **Depth-limited height:** where `H_s` would pass McCowan's 0.78 h, every amplitude is scaled so `H_s` = 0.78 h
+  exactly, a simple stand-in for depth-induced breaking until the shore model (HYDW-05) brings dissipation.

@@ -9,9 +9,9 @@
 //! Sampled white noise of one-sided PSD 1 has variance `π / Δt` a sample, so its samples are unit Gaussians times
 //! `√(π / Δt)`. The state is twelve numbers; with the step index it is all a save needs.
 
+use kn_math::noise::gaussian;
 use kn_units::{Meters, MetersPerSecond, Seconds};
 
-use super::noise::gaussian;
 use super::scales::Scales;
 
 /// The slowest advection the filters take (§4.2), m/s, so a hovering or parked body still sees turbulence.

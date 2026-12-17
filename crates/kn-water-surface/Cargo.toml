@@ -1,0 +1,16 @@
+[package]
+name = "kn-water-surface"
+version = "0.1.0"
+description = "The open sea's surface: JONSWAP and Pierson-Moskowitz wave spectra with directional spreading, the linear dispersion relation at any depth, and the deterministic two-band FFT ocean the simulation and the renderer share."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-math.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true
