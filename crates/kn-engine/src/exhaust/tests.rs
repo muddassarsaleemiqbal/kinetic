@@ -63,7 +63,7 @@ pub fn six_seven() -> EngineSpec {
             ..Injection::common_rail(0.0)
         },
         spark: Spark::typical(25.0),
-        boost: Some(Boost { limit: 2.9e5, band: 0.3e5, drive: 0.5e5, lag: 0.2 }),
+        boost: Some(Boost { limit: 2.9e5, band: 0.3e5, drive: 0.5e5, lag: 0.2, reset: 0.0 }),
         thermal: Thermal::default(),
         governor: None,
     }

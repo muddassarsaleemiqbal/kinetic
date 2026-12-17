@@ -60,7 +60,7 @@ fn petrol(ron: f64, advance: f64, control: bool, limit: f64) -> EngineSpec {
         leak: 2e-6,
         injection: Injection::common_rail(0.0),
         spark: Spark { knock_control: control, ..Spark::typical(advance) },
-        boost: Some(Boost { limit, band: 0.1e5, drive: 1.0e5, lag: 0.2 }),
+        boost: Some(Boost { limit, band: 0.1e5, drive: 1.0e5, lag: 0.2, reset: 0.0 }),
         thermal: Thermal::default(),
         governor: None,
     }

@@ -12025,3 +12025,70 @@ works at 248 bar. Lowering is 8 % faster than lifting: the motor, overrun as a p
 leakage back from the loaded port. The pressures settle where the hand balance puts them: the overrun motor raises
 `η_hm T/D` = 156 bar, so the valve opens at a pilot of `(280 − 156)/4` = 31 bar plus its 5 bar of opening, 36 bar, with
 the motor port 156 bar above it.
+
+## 248. The boost controller gets an integral with anti-windup; MECH-06's set holds its 3.0 bar limit at rated within ±0.001 bar, and its actuator is 0.2 s again (issue #115) (2026-12-17)
+
+§244 left a limit cycle at MECH-06's rated load: boost 2.97–3.10 bar, the wastegate 0.155–0.227, about a mean of
+3.03 bar (the proportional law's offset, `band · u`). `genset.rs`'s new test runs the set to rated through the guide's
+15-point steps and holds it 20 s, and reads the last 10 s.
+
+**The cause is the proportional gain, not the switch between the two errors.** At rated the exhaust stands about
+0.3 bar over the boost, under the 0.5 bar drive limit, so only the boost error acts. A sweep at rated (boost's range
+over the last 10 s, bar):
+
+| Band | Actuator | No integral | `T_i` 0.5 s | 1 s | 2 s |
+|---|---|---|---|---|---|
+| 0.2 bar | 0.2 s | 2.77–3.17 | 2.67–3.17 | 2.72–3.17 | 2.75–3.17 |
+| 0.2 bar | 1 s (§244) | 2.97–3.10 | 2.85–3.11 | 2.91–3.11 | 2.92–3.08 |
+| 0.5 bar | 0.2 s | 2.93–3.23 | 2.78–3.24 | 2.82–3.20 | 2.84–3.18 |
+| 0.5 bar | 1 s | 3.087–3.089 | 2.98–3.01 | 2.999–3.001 | 2.999–3.001 |
+| 1 bar | 0.2 s | 3.158–3.160 | 2.998–3.002 | 2.999–3.001 | 2.999–3.002 |
+| 1 bar | 1 s | 3.158–3.160 | 2.999–3.001 | 2.999–3.001 | 2.999–3.001 |
+
+A 0.2 bar band (full open for 0.2 bar over) cycles at either actuator lag with or without an integral; widening the
+band stops the cycle but leaves the boost standing over the limit by `band · u` (0.16 bar at 1 bar); the integral
+takes that offset away.
+
+**The choices.**
+- **The law** (`engine/boost.rs`, where `Boost` now lives): `u = max(clamp(e + I, 0, 1), clamp(d, 0, 1))` with
+  `e` the boost over its limit and `d` the exhaust's drive over its limit, each over the band, and
+  `I += e Δt / T_i` clamped to `[0, 1]`. Anti-windup is conditional integration, held only while the boost is over
+  its limit and `e + I` already opens fully; below the limit the integral winds down freely to a shut gate, so an
+  engine brought off its limit (the 100 → 0 % rejection, or a part-load set) carries no stored opening into its next
+  load step and its part-load boost is the proportional law's. The drive override stays proportional and outside the
+  integral: it is a protection, and while it acts the boost is below its limit and the integral winds down.
+- **The integral is an option, `reset` 0 for none**, and with none the law is §220's to the bit (`max(a, b)/c` and
+  `max(a/c, b/c)` round alike), so every other engine's run is unchanged: MECH-05, ENG-01, ENG-02, ENG-03, ENG-04,
+  ENG-05 and the governor's test print exactly what they did. **Moving them to PI** (their own bands, `T_i` 1 s), all
+  still pass but their calibrated numbers move: ENG-03 runs at its 1.30 bar limit instead of 1.39, and its knock
+  limits move to 4.5° after TDC (87 RON) and 3.5° before (98 RON), the gap 8° (was 5.5° after and 2.0° before, 7.5°),
+  the ECU settling at 4.1° after; ENG-04's end boost falls from 2.95 / 2.99 bar to 2.82 / 2.78 (with / without the
+  filter) and its 10→90 % from 1.76 / 1.70 s to 1.65 / 1.56 s; MECH-05's 2,200 rpm boost from 2.62 to 2.60 bar, its
+  BSFC the same. That is a recalibration of three cases, not a fix, so it is left for the owner; each would need its
+  band widened to about 1 bar too, since PI on a 0.1–0.3 bar band is the setting that cycled here.
+- **MECH-06's set: a 1 bar band, `T_i` 1 s, and the actuator back to 0.2 s.** The 1 bar band is the one that holds
+  across every reset from 0.5 to 2 s and both actuator lags, a margin on both sides; the reset of 1 s is the middle of
+  that range. §244 slowed the actuator to 1 s only to damp the cycle; with the cycle's cause gone it goes back to
+  §220's 0.2 s, the lag every other engine has. These are estimates of a reasonable tuning, not a maker's.
+
+**Result** (asserted: §244's proportional controller swings over 0.1 bar; the PI holds 3.0 ± 0.01 bar and moves its
+actuator by under 0.01): proportional 2.967–3.098 bar, wastegate 0.155–0.227, 210.9 g/kWh; PI 2.999–3.001 bar,
+wastegate 0.198 still, 211.0 g/kWh.
+
+**MECH-06 before → after** (every step still inside G2 and not within 0.5 points of its dip; 0 → 100 % still fails):
+
+| Step | §244 | Now |
+|---|---|---|
+| 0 → 40 % | −4.38 % / 0.22 s | −4.35 % / 0.22 s |
+| 0 → 60 % | −7.71 / 0.75 | −7.65 / 0.73 |
+| 40 → 60 % | −2.79 / 0.16 | −2.74 / 0.16 |
+| 40 → 70 % | −3.98 / 0.20 | −4.03 / 0.18 |
+| 40 → 100 % | −9.29 / 0.93 | −9.20 / 0.93 |
+| 100 → 0 % | +10.28 / 0.79 | +10.31 / 0.79 |
+| 0 → 100 % | −28.48 / 2.55 | −28.09 / 2.47 |
+
+The transients barely move: at part load the boost is under its limit and the gate shut under either law. The
+240 Hz against 24 kHz check moves more (−8.79 against −8.70 % before, −7.81 against −7.68 % now), because that run
+starts from a cold engine whose actuator starts fully open, and the 0.2 s actuator shuts it sooner; it still agrees
+within 0.13 points and 0.01 s. `λ` never falls below 1.2. On the 1 s actuator the same PI gives the transients within
+0.05 points of §244's; the 0.2 s actuator was chosen for the reason above, not for these numbers.

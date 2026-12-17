@@ -104,7 +104,7 @@ fn charged(geometry: (f64, f64, usize, Layout), boost: f64, sp: f64, lambda: f64
     (s.air.intercooler, s.air.intercooler_loss, s.air.tailpipe) = (0.75, 8e3 / (flow * flow), 0.0);
     (s.air.boost_volume, s.air.intake_volume, s.air.exhaust_volume) =
         (1.3e-3 * litres, 0.5e-3 * litres, 0.7e-3 * litres);
-    s.boost = Some(Boost { limit: boost, band: 0.2e5, drive: 0.5e5, lag: 0.2 });
+    s.boost = Some(Boost { limit: boost, band: 0.2e5, drive: 0.5e5, lag: 0.2, reset: 0.0 });
     s.injection.full = 0.92 * rho * swept / (14.5 * lambda);
     s
 }

@@ -53,6 +53,8 @@ pub struct Engine {
     pub rack: f64,
     /// The wastegate's or vanes' opening after its actuator.
     pub actuator: f64,
+    /// The boost controller's integral, actuator opening.
+    pub boost_integral: f64,
     /// The bearings.
     pub bearings: Bearings,
     /// The energy books.
@@ -100,6 +102,7 @@ impl Engine {
             balance,
             rack: 0.0,
             actuator: 1.0,
+            boost_integral: 0.0,
             bearings: Bearings::at(t_block),
             books: Books::default(),
             retard: 0.0,
@@ -276,9 +279,7 @@ impl Engine {
         let path = self.spec.air;
         let (vanes, wastegate) = match (self.spec.boost, path.turbo) {
             (Some(b), Some(t)) => {
-                let a = &self.air;
-                let over = (a.p_boost - b.limit).max(a.p_exhaust - a.p_boost - b.drive);
-                let open = (over / b.band.max(1.0)).clamp(0.0, 1.0);
+                let open = b.command(&mut self.boost_integral, self.air.p_boost, self.air.p_exhaust, i.dt);
                 self.actuator += (open - self.actuator) * i.dt / (b.lag + i.dt);
                 if t.turbine.variable { (self.actuator, 0.0) } else { (1.0, self.actuator) }
             }

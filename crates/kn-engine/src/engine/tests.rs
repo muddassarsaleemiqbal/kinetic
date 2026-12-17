@@ -57,7 +57,7 @@ pub fn four_five() -> EngineSpec {
         leak: 3e-6,
         injection: Injection { soc: 6.0 * PI / 180.0, ..Injection::common_rail(0.100e-3) },
         spark: Spark::typical(25.0),
-        boost: Some(Boost { limit: 2.6e5, band: 0.2e5, drive: 0.5e5, lag: 0.2 }),
+        boost: Some(Boost { limit: 2.6e5, band: 0.2e5, drive: 0.5e5, lag: 0.2, reset: 0.0 }),
         thermal: Thermal::default(),
         governor: None,
     }
