@@ -3,6 +3,7 @@
 
 mod clutch;
 mod converter;
+mod cvt;
 mod diff;
 mod gear;
 mod gearbox;

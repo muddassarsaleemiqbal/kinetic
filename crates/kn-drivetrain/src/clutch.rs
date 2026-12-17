@@ -10,5 +10,6 @@ mod wet;
 pub use freewheel::Freewheel;
 pub use friction::Stribeck;
 pub use limiter::ShearBolt;
+pub(crate) use plate::stuck;
 pub use plate::{Clutch, ClutchSpec};
 pub use wet::{WetClutch, WetSpec};

@@ -10960,3 +10960,32 @@ run at 2.4 kHz at every eighth of the run.
   with 0.15 mm films of 0.02 Pa·s oil (by hand about 150 N·m from the engine at 200 rad/s) lugged it below rated
   before the shift; 0.5 mm and 0.01 Pa·s (**estimates**) give about 7 kW by hand, nearer what a powershift loses to
   open packs.
+
+## 212. The CVT is a geared friction row whose ratio is set each step; the power split is a planetary set and one variable leg row with a loss row; loaded rigid rows let angles drift (plan 1.17, part 9) (2026-12-17)
+
+- **CVT** (`gearbox/cvt.rs`): the design's continuously updated ratio, but as a geared bounded row, not a coupling:
+  couplings are permanent equalities in `kn-physics` and their ratio can't be changed, while a row's ratios can
+  (`Plan::set_ratios`), and the row's cap is the design's clamping limit `2 μ F r_p / cos α`, so an overloaded belt
+  slips at exactly that. The input pulley's pitch radius is `S / (1 + i)`, the two radii's sum held (the belt length
+  to first order; an **estimate** of the geometry, exact enough for the cap's scale). Belt friction 0.1, sheave
+  half-angle 11° and the 0.2 m radii sum are **estimates** of a push-belt unit. Result: swept from 2.5 to 0.5 in 2 s
+  under load at 30 kN clamp, the speeds follow the ratio to 1e-9 every step with no slip; at 400 N clamp it slips with
+  10.8663 N·m on the input pulley against the capacity 10.8663 (1e-9).
+- **Power split** (`gearbox/split.rs`): the engine on the carrier, the hydrostatic leg turning the sun at `r_h` times
+  the engine (one rigid geared row whose first ratio is `r_h`, set each step), the ring out; the leg's loss a friction
+  row on the sun at the leg's efficiency, as §207's mesh loss. The pump and motor as `kn-net-fluid` machines are left
+  to 1.19's coupling, so the leg's efficiency is one number (0.8, an **estimate**; the design's 82–93 % signature is
+  the real units' and is not asserted). Result (`tests/cvt.rs`, `k = 2`): the ring turns at `((1 + k) − r_h) / k` of
+  the engine to 1e-9 for `r_h` from −1.5 to 1.5; the efficiency is 1.0000 at `r_h = 0` and falls either way (0.9231,
+  0.9524, 1.0000, 0.9375, 0.8333 at −1.5, −0.75, 0, 0.75, 1.5): the peak where the leg carries no power, the
+  design's shape. At `r_h = 1 + k` the ring stands still under 500 N·m (2.2e-9 rad/s, with the sun at 600 rad/s) with
+  the engine turning, the leg carrying 200 N·m of the sun's 250 and its loss row the rest.
+- **A third solver finding, for the owner**: a rigid bounded row between two shafts **under a steady load** keeps
+  their rates exactly but lets their angles drift apart by about the free motion's travel each step. In the power
+  split under 500 N·m the sun's angle less `r_h` times the engine's grew 12.5 rad in 1 s with their rates matched to
+  1e-9 (none with no load); the Willis coupling, projected on angles, then carried the drift into the ring, whose
+  angle crept 11.5 rad in 2 s at a rate of 2e-9 rad/s. The size, about `a_free h² / 2` a step on the 0.05 kg·m² sun,
+  points at the same free-travel accounting as §203 and §207 (`kn-constraint` `external.rs`). The drivetrain's parts
+  use rates, or re-measure what they need from angles each step (§203), and the Hooke joint corrects its own phase;
+  but a torsion spring measured across a locked clutch or a geared row under load would read this drift as twist.
+  Not fixed here, as §207 says why.
