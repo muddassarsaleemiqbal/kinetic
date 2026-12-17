@@ -48,22 +48,32 @@ pub(super) fn carried_load(found: &PatchSample, radius: Option<f64>, length: f64
     ((area * mean.min(most)).max(0.0), area)
 }
 
-/// The compaction resistance of the ground ahead, at `ahead` and across `right`: the mean over four points across the
-/// contact's `width` of `b k (z^(n+1) − s^(n+1)) / (n + 1)` (Bekker 1956; Wong 2008, eq. 2.49), `z` the contact's lowest
-/// point `low` under that point's virgin datum and `s` the depth that point's ground has already yielded. With rigid
-/// unloading (issue #109), the ground above `s` reloads without work and only what passes it yields along the virgin
-/// curve, so a wheel in its leader's rut pays for nothing it does not press deeper.
-pub(super) fn resistance(ground: &Ground, law: &Bekker, (ahead, right): (DVec3, DVec3), width: f64, low: f64) -> f64 {
+/// The ground a rolling wheel rolls onto: the cells at four points across the contact's `width` at `ahead`, and each
+/// point's virgin datum, the bank's height plus the depth Bekker's virgin curve reaches at the pressure that cell
+/// remembers. Bekker's sinkage `z` and compaction resistance are measured from this ground, the surface the wheel's
+/// front arc first meets (Bekker 1956; Wong 2008, §4.1, fig. 4.1); the wheel's own rut lies behind it.
+pub(super) fn entry(ground: &Ground, law: &Bekker, (ahead, right): (DVec3, DVec3), width: f64) -> [(CellPos, f64); 4] {
+    let b = Meters::new(width);
+    [-0.375, -0.125, 0.125, 0.375].map(|r| {
+        let p = ahead + right * (r * width);
+        let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
+        (cell, units_m(ground.solid_units(cell)) + law.sinkage(b, ground.preconsolidation(cell)).value())
+    })
+}
+
+/// The compaction resistance of the ground ahead, its points' datums `entry` ([`entry`]): the mean over them of
+/// `b k (z^(n+1) − s^(n+1)) / (n + 1)` (Bekker 1956; Wong 2008, eq. 2.49), `z` the contact's lowest point `low` under
+/// that point's virgin datum and `s` the depth that point's ground has already yielded. With rigid unloading (issue
+/// #109), the ground above `s` reloads without work and only what passes it yields along the virgin curve, so a wheel
+/// in its leader's rut pays for nothing it does not press deeper.
+pub(super) fn resistance(ground: &Ground, law: &Bekker, entry: &[(CellPos, f64); 4], width: f64, low: f64) -> f64 {
     let b = Meters::new(width);
     let (k, n1) = (law.modulus(b), law.n + 1.0);
-    let across = [-0.375, -0.125, 0.125, 0.375];
-    let sum: f64 = across
+    let sum: f64 = entry
         .iter()
-        .map(|&r| {
-            let p = ahead + right * (r * width);
-            let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
+        .map(|&(cell, datum)| {
             let s = law.sinkage(b, ground.preconsolidation(cell)).value();
-            let z = (units_m(ground.solid_units(cell)) + s - low).max(0.0);
+            let z = (datum - low).max(0.0);
             k * (libm::pow(z, n1) - libm::pow(s.min(z), n1)) / n1
         })
         .sum();

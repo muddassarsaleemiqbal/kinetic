@@ -33,7 +33,7 @@ use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, Pat
 use kn_terrain_world::{CELL, CellPos, World as Ground};
 use kn_units::{Meters, Newtons, Pascals};
 
-use super::soil::{Patch, carried_load, datum_of, level, resistance};
+use super::soil::{Patch, carried_load, datum_of, entry, level, resistance};
 
 /// A support row's gap when it has nothing under it: far past any step's motion.
 const IDLE: f64 = 1e6;
@@ -58,6 +58,8 @@ pub struct Shoe {
     /// The ground the patch stands on, its sample points' cells, and the height of that ground's virgin datum. See
     /// [`super::soil::datum_of`].
     ground: Option<([CellPos; MAX_SAMPLES], f64)>,
+    /// The height of the datum the contact's depth was measured from this step.
+    datum: f64,
     /// The depth the contact stood at under the datum last step.
     depth: f64,
     sub: u32,
@@ -114,7 +116,20 @@ impl Shoe {
         let shear = world.add_external_row(&[side(level(pose.rotation * DVec3::Z))], held)?;
         let resist = world.add_external_row(&[side(level(pose.rotation * DVec3::X))], held)?;
         let rows = [support, shear, resist];
-        Ok(Self { id, body, local, length, width, wheel, rows, found: None, ground: None, depth: 0.0, sub: 0 })
+        Ok(Self {
+            id,
+            body,
+            local,
+            length,
+            width,
+            wheel,
+            rows,
+            found: None,
+            ground: None,
+            datum: 0.0,
+            depth: 0.0,
+            sub: 0,
+        })
     }
 
     /// Its number in the terrain's commits.
@@ -219,25 +234,37 @@ impl Shoe {
         // Under the surface the contact has pressed in (the rut's floor is rounded up to a whole unit over it): the soil
         // yielded to where it stands and pushes nothing back out, so it meets it there, not at the surface.
         let gap = (low.y - found.surface_height.value()).max(0.0);
-        // The datum is read from the ground when the contact comes onto it and kept while it stays on the same cells.
-        // Read afresh every step, it would carry the memory's rounding (up to 0.021 % of the pressure, the remembered
-        // pressure never under the one applied) into the next step's depth each time the rut deepened, and a shoe
-        // standing on one spot would stall short of its sinkage by a share that grows with depth.
-        let cells = Self::cells(&query);
-        let datum = match self.ground {
-            Some((under, datum)) if under == cells => datum,
-            _ => datum_of(ground, &found, &cells, self.contact_width(patch)),
+        let way = if self.travel(world, low, forward) < 0.0 { -1.0 } else { 1.0 };
+        let ahead = patch.centre + forward * (way * (0.5 * patch.length + 0.5 * CELL.value()));
+        let onto = entry(ground, &found.bekker.law, (ahead, right), self.width);
+        let datum = if self.wheel {
+            // A rolling wheel's depth is Bekker's sinkage under the ground its front arc meets, ahead of the rut it
+            // presses. Read over its own rut, the datum is the rut's floor plus the depth the remembered pressure
+            // reaches, and where the soil failed (the pressure capped at `q_u`) that falls short of the depth the
+            // wheel reached: each time the patch came onto cells it had pressed, the depth was read too shallow, the
+            // load too light, and the wheel sank on to bedrock (issue #111).
+            onto.iter().map(|&(_, d)| d).sum::<f64>() / 4.0
+        } else {
+            // A shoe's datum is read from the ground under it when it comes onto it and kept while it stays on the same
+            // cells. Read afresh every step, it would carry the memory's rounding (up to 0.021 % of the pressure, the
+            // remembered pressure never under the one applied) into the next step's depth each time the rut deepened,
+            // and a shoe standing on one spot would stall short of its sinkage by a share that grows with depth.
+            let cells = Self::cells(&query);
+            let datum = match self.ground {
+                Some((under, datum)) if under == cells => datum,
+                _ => datum_of(ground, &found, &cells, self.contact_width(patch)),
+            };
+            self.ground = Some((cells, datum));
+            datum
         };
-        self.ground = Some((cells, datum));
+        self.datum = datum;
         let z = (datum - low.y).max(0.0);
         self.depth = z;
         let (load, area) = carried_load(&found, self.wheel.then_some(self.length), patch.length, self.width, z);
         let stroke = found.bedrock_clearance.value().max(0.0);
         let shear = &found.shear;
         let strength = area * shear.cohesion.value() + carried * libm::tan(shear.friction.value());
-        let way = if self.travel(world, low, forward) < 0.0 { -1.0 } else { 1.0 };
-        let ahead = patch.centre + forward * (way * (0.5 * patch.length + 0.5 * CELL.value()));
-        let resist = resistance(ground, &found.bekker.law, (ahead, right), self.width, low.y);
+        let resist = resistance(ground, &found.bekker.law, &onto, self.width, low.y);
         self.found = Some((found, patch));
         let side = |force: DVec3, point: DVec3| [RowSide::Body { body: self.body, force, point, moment: DVec3::ZERO }];
         let [support, sideways, along] = self.rows;
@@ -269,7 +296,7 @@ impl Shoe {
         // leave the memory a step's travel behind the rut. The depth is the rut's floor, as cut, under the datum:
         // measured to the contact itself, the fraction of a unit the floor is rounded up would be counted again every
         // step, and the memory would run ahead of the rut.
-        let Some((_, datum)) = self.ground else { return Vec::new() };
+        let datum = self.datum;
         let floor = rut_floor(Meters::new(low.y)).value();
         let reached = Meters::new((datum - floor).max(0.0));
         let width = Meters::new(self.contact_width(*patch));

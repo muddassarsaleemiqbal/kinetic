@@ -9092,3 +9092,34 @@ were within their noise (A-machine 2.1 s against 1.9, F 59.5 against 52.7, G 254
 **Not done.** Nodes have no contacts and no air drag; a noded rope cannot lie on the ground or on a jib. Nodes over a
 rim (a sheave between two nodes) are not modelled: a node is only ever inserted on a straight span, but a rope that
 then slides over a rim keeps its nodes where they are. `kn-implicit` sees a noded span straight.
+
+## 150. A rolling wheel measures its sinkage from the ground ahead of its rut (issue #111) (2026-12-17)
+
+**What went wrong.** A rigid test wheel loaded past what the soil carries at Bekker's sinkage sank to bedrock. On
+dry loam a 0.5 m by 0.3 m wheel under Bekker's load for 10 cm (22.2 kN) went 5.1 m down. The heavy tractors of the
+T4 tillage scene tumbled on their wheels because of it.
+
+**Why.** The wheel read the height its depth is measured from (the virgin datum) from the cells under its own patch.
+It presses those cells itself each step. Past about 6 cm the virgin pressure passes the soil's bearing capacity
+`q_u` (about 220 kPa), so the rut remembers only `q_u`, and the floor plus the depth that pressure reaches lies short
+of where the ground stood. Each time the patch came onto cells it had pressed, the depth came out too shallow, the
+load the soil carries too light, and the wheel sank further.
+
+**Decision.** A rolling wheel measures its sinkage from the ground its front arc meets, half a cell ahead of its
+chord, where its own rut has not reached: Bekker's `z` is the depth under the undisturbed surface the wheel rolls
+onto (Bekker, *Theory of Land Locomotion*, 1956; Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §4.1, fig. 4.1).
+Its compaction resistance already read that ground, so the two rows now use the same four points. A flat shoe keeps
+its datum from the ground under it, held while it stays on the same cells (§142): its area does not grow with depth,
+so the same shortfall cannot trap it short of a load it would carry deeper.
+
+**Test.** `a_rigid_wheel_past_the_bearing_capacity_sinks_until_its_chord_carries_the_load`: under the 10 cm load,
+on fresh ground and on ground pressed at 200 kPa, the wheel stops (steady to a 40 µm unit over 60 steps) where
+`b √(2 r z) q_u` equals the load within 2 %, with `q_u` read from the soil under it. It settled at 11.07 cm, and
+before the fix sank 5.14 m. Every earlier test still passes unchanged (the 3 cm wheel and its follower in the rut
+included), since below `q_u` the two datums are the same height.
+
+**Effect.** Scene T2 runs on test wheels, and its result moves: a wheel now reads its depth from the four points
+ahead (the bank's height plus the memory's depth) where it read the sixteen under its patch, so the same ground gives
+a slightly different datum. After 60 frames its hash is 81ad8a3405df4214 where §146 gave 6b503e160076d5da. Its ledger
+is still exact, one thread and ten still agree, and its terrain cost is unchanged (1312 ms a frame, 60 frames after 30;
+§146 measured 1557 ms). Scene T3 runs on flat shoes, which keep their datum as before.
