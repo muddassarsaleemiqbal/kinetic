@@ -24,11 +24,13 @@ pub enum TerrainKind {
     Mud,
     /// T3: a dozer pushing a 50 m³ heap 40 m across uneven ground, going round it and pushing it back.
     Dozer,
+    /// T4: four tractors ploughing and two dozers ripping a 100 × 100 m field of compacted loam over clay.
+    Tillage,
 }
 
 impl TerrainKind {
     /// Every scene built so far, in the design's order.
-    pub const ALL: [Self; 3] = [Self::Trench, Self::Mud, Self::Dozer];
+    pub const ALL: [Self; 4] = [Self::Trench, Self::Mud, Self::Dozer, Self::Tillage];
 
     /// Its short name.
     #[must_use]
@@ -37,6 +39,7 @@ impl TerrainKind {
             Self::Trench => "T1-trench",
             Self::Mud => "T2-mud",
             Self::Dozer => "T3-dozer",
+            Self::Tillage => "T4-tillage",
         }
     }
 
@@ -57,6 +60,7 @@ impl TerrainKind {
             Self::Trench => TerrainBudget { average: 0.6, worst: 1.5, scaled: [1.2, 2.5, 5.5], ratio: 9.2 },
             Self::Mud => TerrainBudget { average: 2.0, worst: 3.5, scaled: [4.2, 8.5, 17.5], ratio: 8.8 },
             Self::Dozer => TerrainBudget { average: 0.8, worst: 1.8, scaled: [1.6, 3.3, 7.0], ratio: 8.8 },
+            Self::Tillage => TerrainBudget { average: 1.0, worst: 2.2, scaled: [2.1, 4.3, 9.0], ratio: 9.0 },
         }
     }
 
@@ -67,6 +71,7 @@ impl TerrainKind {
             Self::Trench => super::trench::scene(scale),
             Self::Mud => super::mud::scene(scale),
             Self::Dozer => super::dozer::scene(scale),
+            Self::Tillage => super::tillage::scene(scale),
         }
     }
 }

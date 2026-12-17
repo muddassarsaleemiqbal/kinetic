@@ -9,6 +9,7 @@ mod budget;
 mod dozer;
 mod mud;
 mod site;
+mod tillage;
 mod trench;
 
 pub use budget::{TerrainBudget, TerrainKind};

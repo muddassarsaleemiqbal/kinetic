@@ -242,10 +242,12 @@ impl Tine {
         out
     }
 
-    /// Lifts the tine clear of the ground for the coming step: its row resists nothing and it cuts nothing. False
-    /// where the world refused the row.
+    /// Lifts the tine clear of the ground for the coming step, ending its pass: its row resists nothing and it cuts
+    /// nothing. False where the world refused the row.
     pub fn raise(&mut self, world: &mut World) -> bool {
         self.before = None;
+        // A pass ends: the next one, over ground this one broke, is a stroke of its own.
+        self.stroke = Stroke::new(CELL);
         let ahead = self.ends_now(world).map_or(DVec3::X, forward);
         self.cutter.prepare(world, ahead, None)
     }

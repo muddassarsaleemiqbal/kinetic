@@ -9183,3 +9183,55 @@ measured.
 gained by step 16). New: `a_sprung_hinges_armature_holds_its_share_of_a_response` (`kn-articulation`, the share
 against `I / (I + A)` to 1e-12) and `a_soft_step_on_a_share_of_its_mass_is_cattos_spring_on_that_share`
 (`kn-constraint`, `Soft::shared` against Catto's `γ` and `β` for `k = s m ω²`, `c = 2 ζ s m ω`).
+
+## 152. Scene T4: tractors plough and dozers rip a pressed field, the tractors on steered wheels (plan 1.10, part 15) (2026-12-17)
+
+**The scene** (`kn_stress::terrain`, `tillage.rs`; `terrain.md` §7.1). A 100 × 100 m field of 0.3 m of loam over clay,
+pressed at 200 kPa all over before the scene (field traffic carries 100–250 kPa; Soane and van Ouwerkerk, 1994), in
+six strips. Four 10 t tractors each carry a six-body mouldboard plough (§148: 0.35 m bodies, 0.2 m deep, a 25° share,
+the mouldboard turning 40°) and two 40 t dozers each a three-shank ripper (0.1 m shanks, 0.6 m deep, a 60° rake), at
+2.5 m/s. Each works its strip from the middle out in laps, its tines in the ground on the straights from x = 15 to
+85 m and raised round the headlands, each lap a swath wider (2.1 m for a plough, 3 m for a ripper). `k` fields side
+by side at scale `k`. Budgets as `terrain.md` §7.2 gives them.
+
+**Tractors steer their front wheels.** The first runs drove the tractors as T2's vehicles and T3's dozer are driven,
+with ideal rows holding the body's velocity and heading to its path. On the pressed field they tipped over within
+seconds. A wheel there stands below the load its ground yields at, so its support is rigid, and four rigid supports
+under one rigid body share its weight any way that balances, so the solver's choice can change from step to step. The
+heading row turned the body against the sideways grip of four wheels fixed along it; each wheel's grip is capped by its
+load of the step before, and the load and the grip drove each other step by step until one front wheel lost the
+ground. With the heading row off, the same tractor rode steadily. A tractor does not turn by being twisted: it steers.
+So `Shoe::steer` turns a wheel about its body's `y`, and it rolls, resists and grips along and across its new heading
+(test: a wheel steered 30° and driven along its heading sinks and resists as Bekker says, within 2 %, with no
+sideways shear; unsteered, it fails). The tractor's front wheels are steered by the Stanley rule (Hoffmann, Tomlin,
+Montemerlo and Thrun, American Control Conference 2007: the heading's miss plus `atan(k e / (v + v_s))` for the front
+axle's miss `e` across the path, with `k` 2 /s, `v_s` 1 m/s, plus the path's own turn `atan(L κ)`), each wheel turned
+about the one centre (Ackermann), within a 50° lock. A drive row pushes the body along its own heading only, and the
+wheels hold it across.
+
+**Dozers turn on their tracks.** A crawler cannot steer a wheel, so its heading row stays, standing for its tracks'
+different speeds; but it now aims the yaw at its path by the same rule turned to a rate (the heading's miss plus
+`atan(k e / (v + v_s))`, times `k`, plus the path's own turn times the speed), and no row pushes it sideways any more.
+Pushed sideways back onto its line after the turn, every shoe's grip was saturated across it, 16–22 kN a shoe, on a
+straight.
+
+**The drive acts at the wheels' height.** It stands for the wheels' and tracks' thrust, so it acts at the mean height
+their rows act at, under the body's middle. Through the middle, its couple with their resistance pitched the
+tractor nose down; at the ground, nose up.
+
+**A tine's pass ends when it is raised.** Lowered again in the next lap, over ground the last pass broke, it is a new
+stroke: the old one, kept, held that its cells were already cut and the plough cut nothing on its second pass.
+
+**What it does** (×1, 4 threads, 12 000 steps, 50 s, through the first headland turn and back). The tractors let
+down over the first 2 s, sinking 1 cm, plough at 20.0 kN each (six bodies) sunk 2.9 cm, turn at the headland at
+35–40 s and plough the next swath at 18.0–18.3 kN, sunk 3.3–3.5 cm; the dozers rip at 107.2 kN each (three shanks)
+and do not sink on the pressed field, turn and rip back at the same draft. All six stay upright and on their lines.
+Bench (`terrain T4-tillage 1 60 1500`, 60 frames while ploughing): terrain 524 ms a frame on average, 932 ms at
+worst, against the budget's 1.0 and 2.2 ms; physics 4.7 ms; 231.5 t of soil moved; the ledger exact. 1 and 10
+threads give the same hash (1da073203cad25d4, the first 60 frames). The terrain time is far over its budget, as T2's
+and T3's are; the owner has put speed after the rest of the plan, and T4 joins that list.
+
+**Left open.** A dozer lowered while it already turns, or a tractor lowered with its plough already in the ground,
+can still tip: each wheel's and shoe's sideways grip is capped by its load of the step before, not by its load as the
+step is solved. The solver has no friction row whose cap follows another row's force within the step; issue #112 asks
+for one. T4's machines start outside the worked ground, let down before they turn or plough, so its runs do not meet it.

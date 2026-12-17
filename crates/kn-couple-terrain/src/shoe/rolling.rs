@@ -5,7 +5,7 @@ use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, 
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{SoilKind, wetted};
 use kn_terrain_world::{CellPos, MacroMap, Strata};
-use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, Seconds};
+use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, Radians, Seconds};
 
 use super::Shoe;
 
@@ -26,11 +26,16 @@ struct Rig {
 }
 
 fn rig(w: &mut World, x: f64, id: u32) -> Rig {
+    rig_along(w, x, id, DVec3::X)
+}
+
+/// [`rig`] driven along `heading`, level.
+fn rig_along(w: &mut World, x: f64, id: u32, heading: DVec3) -> Rig {
     let material = Material { density: KilogramsPerCubicMeter::new(100.0), ..Material::STEEL };
     let at = DVec3::new(x, RADIUS, LANE);
     let body = w.add_body(&BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.3)), material, Pose::at(at))).unwrap();
     let wheel = Shoe::wheel(w, (body, id), DVec3::ZERO, [Meters::new(RADIUS), Meters::new(WIDTH)]).unwrap();
-    let side = [RowSide::Body { body, force: DVec3::X, point: at, moment: DVec3::ZERO }];
+    let side = [RowSide::Body { body, force: heading, point: at, moment: DVec3::ZERO }];
     let drive = w.add_external_row(&side, ExternalKind::Bounded { cap: 1e7, slope: 0.0, rate: SPEED }).unwrap();
     Rig { body, wheel, drive }
 }
@@ -93,6 +98,26 @@ fn a_rigid_wheel_sinks_and_resists_as_bekker_says_and_its_follower_rides_in_the_
     assert!(follower.abs() < 0.02 * drive, "follower's drive {follower} against {drive}");
     let world = terrain.world();
     assert_eq!(Some(world.total()), world.dug());
+}
+
+/// A wheel steered 30° off its body's heading and driven along its steered heading rolls as one unsteered and driven
+/// along its body's: it sinks to Bekker's 3 cm within 2 %, its drive meets Bekker's compaction resistance within 2 %,
+/// and its sideways shear holds nothing, under 1 % of the drive (Wong 2008, §4.1: the wheel's own plane is the one its
+/// resistance acts in).
+#[test]
+fn a_steered_wheel_rolls_along_its_own_heading() {
+    let mut w = World::new(Settings::default());
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
+    let angle = 30f64.to_radians();
+    let heading = DVec3::new(libm::cos(angle), 0.0, -libm::sin(angle));
+    let mut rigs = [rig_along(&mut w, 0.0, 1, heading)];
+    rigs[0].wheel.steer(Radians::new(angle));
+    let [(drive, sunk)] = run(&mut w, &mut terrain, &mut rigs, 960)[..] else { panic!() };
+    assert!((sunk - SINK).abs() < 0.02 * SINK, "sank {sunk}");
+    let want = compaction(sunk);
+    assert!((drive - want).abs() < 0.02 * want, "drive {drive} against {want}");
+    let shear = rigs[0].wheel.shear(&w).unwrap().value();
+    assert!(shear.abs() < 0.01 * drive, "shear {shear} against {drive}");
 }
 
 /// A rigid wheel loaded past what the soil carries at Bekker's sinkage, where the virgin pressure `(3 − n) p(z) / 3`

@@ -30,8 +30,8 @@ use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
 use kn_terrain::{Commit, rut_edits, rut_floor, sample};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, PatchSample};
-use kn_terrain_world::{CELL, CellPos, World as Ground};
-use kn_units::{Meters, Newtons, Pascals};
+use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
+use kn_units::{Meters, Newtons, Pascals, Radians};
 
 use super::soil::{Patch, carried_load, datum_of, entry, level, resistance};
 
@@ -62,6 +62,10 @@ pub struct Shoe {
     datum: f64,
     /// The depth the contact stood at under the datum last step.
     depth: f64,
+    /// Which way along its heading it rolls: `1` or `-1`.
+    way: f64,
+    /// A wheel's steering angle about the body's `y`, from the body's `x`, radians.
+    steer: f64,
     sub: u32,
 }
 
@@ -81,8 +85,8 @@ impl Shoe {
         Self::make(world, (body, id), local, size, false)
     }
 
-    /// A rigid wheel on `body`, numbered `id`: its axle at `local` in the body's frame, rolling along the body's `x`,
-    /// `radius` and `width` across. Its rows are added to `world`, holding nothing yet.
+    /// A rigid wheel on `body`, numbered `id`: its axle at `local` in the body's frame, rolling along the body's `x`
+    /// until steered ([`Self::steer`]), `radius` and `width` across. Its rows are added to `world`, holding nothing yet.
     ///
     /// # Errors
     ///
@@ -128,6 +132,8 @@ impl Shoe {
             ground: None,
             datum: 0.0,
             depth: 0.0,
+            way: 1.0,
+            steer: 0.0,
             sub: 0,
         })
     }
@@ -168,18 +174,39 @@ impl Shoe {
         let pose = world.pose(self.body)?;
         let at = pose.transform_point(self.local);
         let low = if self.wheel { at - DVec3::Y * self.length } else { at };
-        Some([low, at, level(pose.rotation * DVec3::X), level(pose.rotation * DVec3::Z)])
+        let (sin, cos) = (libm::sin(self.steer), libm::cos(self.steer));
+        let (forward, right) = (DVec3::new(cos, 0.0, -sin), DVec3::new(sin, 0.0, cos));
+        Some([low, at, level(pose.rotation * forward), level(pose.rotation * right)])
+    }
+
+    /// Turns a wheel about the body's `y` by `angle` from the body's `x`, as a steering axle turns it: it rolls, and
+    /// meets its resistance and its sideways shear, along and across its new heading. Its axle stays where it was. A
+    /// flat shoe does not turn.
+    pub fn steer(&mut self, angle: Radians) {
+        if self.wheel && angle.value().is_finite() {
+            self.steer = angle.value();
+        }
     }
 
     /// The patch for the coming step: a shoe's own; a wheel's chord `√(2 r z)` from its lowest point toward its travel
     /// at last step's depth `z`, sampled and rutted over at least a cell (the ground's own resolution).
-    fn patch(&self, world: &World, [low, _, forward, _]: [DVec3; 4]) -> Patch {
+    fn patch(&self, [low, _, forward, _]: [DVec3; 4]) -> Patch {
         if !self.wheel {
             return Patch { centre: low, length: self.length };
         }
         let chord = libm::sqrt(2.0 * self.length * self.depth.max(0.0));
-        let way = if self.travel(world, low, forward) < 0.0 { -1.0 } else { 1.0 };
-        Patch { centre: low + forward * (0.5 * way * chord), length: chord.max(CELL.value()) }
+        Patch { centre: low + forward * (0.5 * self.way * chord), length: chord.max(CELL.value()) }
+    }
+
+    /// Which way along `forward` the contact rolls: it turns about only when its lowest point moves at least a 40 µm
+    /// unit back the other way in a step. Slower than that the ground cannot tell it has moved, and a wheel standing
+    /// still, its velocity only the solver's noise about zero, would turn its front arc onto its own rut and back
+    /// each step, and read its depth from the rut.
+    fn roll(&mut self, world: &World, low: DVec3, forward: DVec3) {
+        let moved = self.travel(world, low, forward) * world.settings().step.value();
+        if moved * self.way <= -UNIT.value() {
+            self.way = -self.way;
+        }
     }
 
     /// The body's velocity along `forward` at `point`.
@@ -228,14 +255,14 @@ impl Shoe {
         let carried = self.force(world).map_or(0.0, |f| f.value().max(0.0));
         let Some(frame) = self.frame(world) else { return false };
         let [low, at, forward, right] = frame;
-        let patch = self.patch(world, frame);
+        self.roll(world, low, forward);
+        let patch = self.patch(frame);
         let query = self.query(patch, forward, right);
         let found = sample(ground, &query);
         // Under the surface the contact has pressed in (the rut's floor is rounded up to a whole unit over it): the soil
         // yielded to where it stands and pushes nothing back out, so it meets it there, not at the surface.
         let gap = (low.y - found.surface_height.value()).max(0.0);
-        let way = if self.travel(world, low, forward) < 0.0 { -1.0 } else { 1.0 };
-        let ahead = patch.centre + forward * (way * (0.5 * patch.length + 0.5 * CELL.value()));
+        let ahead = patch.centre + forward * (self.way * (0.5 * patch.length + 0.5 * CELL.value()));
         let onto = entry(ground, &found.bekker.law, (ahead, right), self.width);
         let datum = if self.wheel {
             // A rolling wheel's depth is Bekker's sinkage under the ground its front arc meets, ahead of the rut it
