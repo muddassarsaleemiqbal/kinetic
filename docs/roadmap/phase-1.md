@@ -99,10 +99,11 @@ Phase 1 total: **about 105–215 agent-days** (3.5 to 7 months at the current pa
     bit-identical round-trip test; every later domain adds its state to it, and every later gate checks it;
   - **the `kn-couple-lod` schedule skeleton** (couple 22): the one 240 Hz step driver that runs the domain couples in
     their fixed order (`consistency.md` §1.3); the level-of-detail parts join it in 1j;
-  - `layers.txt` rewritten to `consistency.md` §1.2's group lines; `kn-stress` moves to rank 27 when the first rank-21
-    couple lands (1.10);
+  - `layers.txt` rewritten to `consistency.md` §1.2's group lines; `kn-stress` moves to rank 27 (done here, since it
+    uses the step driver at 22: `decisions.md` §127);
   - flow-view step **F-core**: `throughput()` and `dissipated()` counters in `kn-net-core` elements (`flow-view.md` §8),
-    only if it costs nothing measurable.
+    only if it costs nothing measurable (it did not: moved into F1, `decisions.md` §128).
+- **Status:** done (`decisions.md` §117, §120, §121, §123, §124, §126, §127, §128).
 - **Done when:** a test per hook (a bounded row slips at its bound; a payload moves the centre of mass; added inertia
   passes the heavy-added-mass stability test); save and restore bit-identical on every stress scene; the stress scenes'
   times and hashes unchanged; the counters equal `Σ flow Δt` to 1e-12 over an hour.
