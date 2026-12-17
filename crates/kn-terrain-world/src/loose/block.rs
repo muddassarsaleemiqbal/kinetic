@@ -1,0 +1,130 @@
+//! One loose block: up to four kinds in a palette, or all eight where a fifth arrives.
+
+use kn_terrain_soil::SoilKind;
+
+/// Cells in a block: 16 × 16.
+pub const BLOCK_AREA: usize = 256;
+
+/// How a block keeps its ticks.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum Store {
+    /// Up to four kinds, each cell holding a tick count for each (16 bytes a cell).
+    Palette { kinds: Vec<SoilKind>, ticks: Vec<[u32; 4]> },
+    /// All eight kinds (32 bytes a cell), where a fifth kind arrived (rare).
+    Full { ticks: Vec<[u32; 8]> },
+}
+
+/// Loose soil on 16 × 16 cells.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LooseBlock {
+    store: Store,
+    /// The cells that were flowing after the last relaxation pass, one bit each: a flowing cell keeps flowing down to
+    /// the stopping angle, a resting one starts only past the starting angle (`terrain.md` §4.3).
+    moving: [u64; 4],
+}
+
+impl Default for LooseBlock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LooseBlock {
+    /// An empty block.
+    #[must_use]
+    pub fn new() -> Self {
+        Self { store: Store::Palette { kinds: Vec::new(), ticks: vec![[0; 4]; BLOCK_AREA] }, moving: [0; 4] }
+    }
+
+    /// The ticks of every kind at cell `i`, in [`SoilKind::ALL`]'s order.
+    #[must_use]
+    pub fn cell(&self, i: usize) -> [u32; 8] {
+        let mut out = [0u32; 8];
+        match &self.store {
+            Store::Palette { kinds, ticks } => {
+                if let Some(t) = ticks.get(i) {
+                    for (k, &n) in kinds.iter().zip(t) {
+                        if let Some(o) = out.get_mut(k.index()) {
+                            *o = n;
+                        }
+                    }
+                }
+            }
+            Store::Full { ticks } => {
+                if let Some(t) = ticks.get(i) {
+                    out = *t;
+                }
+            }
+        }
+        out
+    }
+
+    /// Sets the ticks of every kind at cell `i`, moving to the eight-kind form where a fifth kind arrives.
+    pub fn set_cell(&mut self, i: usize, value: [u32; 8]) {
+        if let Store::Palette { kinds, .. } = &self.store {
+            let new = SoilKind::ALL.iter().zip(value).filter(|&(k, n)| n > 0 && !kinds.contains(k)).count();
+            if kinds.len() + new > 4 {
+                self.widen();
+            }
+        }
+        match &mut self.store {
+            Store::Palette { kinds, ticks } => {
+                for (k, n) in SoilKind::ALL.iter().zip(value) {
+                    if n > 0 && !kinds.contains(k) {
+                        kinds.push(*k);
+                    }
+                }
+                if let Some(t) = ticks.get_mut(i) {
+                    for (slot, k) in t.iter_mut().zip(kinds.iter()) {
+                        *slot = value.get(k.index()).copied().unwrap_or(0);
+                    }
+                }
+            }
+            Store::Full { ticks } => {
+                if let Some(t) = ticks.get_mut(i) {
+                    *t = value;
+                }
+            }
+        }
+    }
+
+    /// Whether no cell holds any soil and none is flowing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        let empty = match &self.store {
+            Store::Palette { ticks, .. } => ticks.iter().all(|t| t.iter().all(|&n| n == 0)),
+            Store::Full { ticks } => ticks.iter().all(|t| t.iter().all(|&n| n == 0)),
+        };
+        empty && self.moving == [0; 4]
+    }
+
+    /// Whether cell `i` was flowing after the last pass.
+    #[must_use]
+    pub fn moving(&self, i: usize) -> bool {
+        self.moving.get(i / 64).is_some_and(|w| (w >> (i % 64)) & 1 == 1)
+    }
+
+    /// Marks cell `i` as flowing or resting.
+    pub fn set_moving(&mut self, i: usize, on: bool) {
+        if let Some(w) = self.moving.get_mut(i / 64) {
+            let bit = 1u64 << (i % 64);
+            if on {
+                *w |= bit;
+            } else {
+                *w &= !bit;
+            }
+        }
+    }
+
+    /// Whether it keeps all eight kinds (a fifth kind arrived).
+    #[must_use]
+    pub const fn is_wide(&self) -> bool {
+        matches!(self.store, Store::Full { .. })
+    }
+
+    /// Moves to the eight-kind form.
+    fn widen(&mut self) {
+        let ticks = (0..BLOCK_AREA).map(|i| self.cell(i)).collect();
+        self.store = Store::Full { ticks };
+    }
+}

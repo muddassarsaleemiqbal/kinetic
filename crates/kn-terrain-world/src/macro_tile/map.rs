@@ -1,0 +1,52 @@
+//! The macro map: every tile, and one cell value for the ground no tile covers.
+
+use crate::coord::{CellPos, TileKey};
+use crate::directory::Directory;
+use crate::macro_tile::{MACRO_CELLS_PER_TILE, MacroCell, MacroTile};
+
+/// Height units (40 µm) in a millimetre.
+const UNITS_PER_MM: i64 = 25;
+
+/// The macro ground.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct MacroMap {
+    base: MacroCell,
+    tiles: Directory<TileKey, MacroTile>,
+}
+
+impl MacroMap {
+    /// Flat ground at `elevation_mm` everywhere, until tiles are set.
+    #[must_use]
+    pub fn flat(elevation_mm: i32) -> Self {
+        Self { base: MacroCell { elevation_mm, ..MacroCell::default() }, tiles: Directory::new() }
+    }
+
+    /// Sets the tile at tile coordinates `tx`, `tz`.
+    pub fn set_tile(&mut self, tx: i64, tz: i64, tile: MacroTile) {
+        let key = TileKey::at(tx, tz);
+        let _ = self.tiles.remove(key);
+        let _ = self.tiles.get_or_insert_with(key, || tile);
+    }
+
+    /// The macro cell whose north-west node is at macro node `i`, `j` (2 m apart).
+    #[must_use]
+    pub fn node(&self, i: i64, j: i64) -> MacroCell {
+        let side = MACRO_CELLS_PER_TILE;
+        let key = TileKey::at(i.div_euclid(side), j.div_euclid(side));
+        self.tiles.get(key).and_then(|t| t.cell(i.rem_euclid(side), j.rem_euclid(side))).copied().unwrap_or(self.base)
+    }
+
+    /// The ground's height at a fine cell's centre, in 40 µm units: the four surrounding nodes interpolated
+    /// bilinearly in exact integers and rounded down, so every machine gives the same number.
+    #[must_use]
+    pub fn height_units(&self, cell: CellPos) -> i64 {
+        // A fine cell's centre is (2x + 1)/16 m east, which is (2x + 1)/32 of the 2 m node spacing.
+        let (ux, uz) = (2 * cell.x + 1, 2 * cell.z + 1);
+        let (i, fx) = (ux.div_euclid(32), ux.rem_euclid(32));
+        let (j, fz) = (uz.div_euclid(32), uz.rem_euclid(32));
+        let e = |di: i64, dj: i64| i64::from(self.node(i + di, j + dj).elevation_mm);
+        let sum =
+            (32 - fx) * (32 - fz) * e(0, 0) + fx * (32 - fz) * e(1, 0) + (32 - fx) * fz * e(0, 1) + fx * fz * e(1, 1);
+        (sum * UNITS_PER_MM).div_euclid(1024)
+    }
+}

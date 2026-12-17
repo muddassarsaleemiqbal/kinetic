@@ -42,6 +42,7 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-net-dc`, `kn-net-ac`, `kn-net-fluid` | One crate per flow domain. |
 | | `kn-net` | The facade: the core at its root, each domain as a module. |
 | terrain | `kn-terrain-soil` | Soil kinds, the exact mass ledger, sinkage with unloading, shear, bearing capacity, cut-face heights, mud and frost. |
+| terrain | `kn-terrain-world` | The terrain world: macro tiles, fine patches made where the ground changes, loose soil in exact ticks, repose relaxation, caving, soil parcels and region saves. |
 | coupling | `kn-couple` | A network's mechanical port on a multibody joint. |
 | | `kn-couple-lod` | The one 240 Hz step driver: the world and its coupled domains in their fixed phases. |
 | stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`). |

@@ -58,6 +58,7 @@ kn-net-fluid networks 12
 kn-net networks 13
 
 kn-terrain-soil terrain 10
+kn-terrain-world terrain 12
 
 kn-couple couple 20
 kn-couple-lod couple 22

@@ -1,0 +1,99 @@
+use kn_terrain_soil::SoilKind;
+
+use crate::coord::{CellPos, DIRS, UNITS_PER_CELL};
+use crate::macro_tile::MacroMap;
+use crate::relax::window::loose_units;
+use crate::relax::{SETTLE, START_MARGIN, relax_pass};
+use crate::world::World;
+
+/// A loose-sand dump of `cubic_meters` spread on the 4 × 4 cells at the origin (a bucket's mouth).
+fn dump(kind: SoilKind, cubic_meters: f64) -> World {
+    let mut w = World::new(MacroMap::flat(100_000));
+    // One cell's 0.015625 m² times 40 µm is 625 mm³; a unit of loose soil weighs its loose density in ticks.
+    let rho = kind.params().loose_density.value();
+    let units_per_cell = cubic_meters / 16.0 / 0.015625 / 40e-6;
+    let ticks = crate::relax::share::floor_u64(libm::round(units_per_cell * rho)).unwrap().try_into().unwrap();
+    for z in 0..4 {
+        for x in 0..4 {
+            assert!(w.deposit(CellPos::new(x, z), kind, ticks));
+        }
+    }
+    w
+}
+
+/// Passes until nothing flows, at most `cap`.
+fn settle(w: &mut World, cap: usize) -> usize {
+    for pass in 1..=cap {
+        if relax_pass(w) == 0 {
+            return pass;
+        }
+    }
+    cap
+}
+
+/// The surface at `cell` in units.
+fn surface(w: &World, cell: CellPos) -> f64 {
+    f64::from(i32::try_from(w.solid_units(cell)).unwrap()) + loose_units(w.loose_ticks(cell))
+}
+
+#[test]
+fn a_dump_settles_with_its_mass_exact_and_no_slope_past_the_starting_angle() {
+    let mut w = dump(SoilKind::Sand, 1.2);
+    let before = w.total();
+    let passes = settle(&mut w, 5000);
+    assert!(passes < 5000, "did not settle");
+    assert_eq!(w.total(), before, "mass changed");
+    assert_eq!(w.active_count(), 0, "a settled heap stays awake");
+    let start = libm::tan(SoilKind::Sand.params().repose.value() + START_MARGIN);
+    let mut steepest = 0.0f64;
+    for z in -40..44 {
+        for x in -40..44 {
+            let c = CellPos::new(x, z);
+            if w.loose_ticks(c).iter().all(|&n| n == 0) {
+                continue;
+            }
+            for d in &DIRS {
+                let run =
+                    f64::from(i32::try_from(UNITS_PER_CELL).unwrap()) * if d.diagonal { 2f64.sqrt() } else { 1.0 };
+                let drop = surface(&w, c) - surface(&w, c.step(*d));
+                assert!(drop <= start * run + SETTLE + 1e-6, "slope past start at {c:?} {d:?}: {drop}");
+                steepest = steepest.max(drop / run);
+            }
+        }
+    }
+    // It stands between its stopping and starting angles: settled, not slumped flat.
+    let stop = libm::tan(SoilKind::Sand.params().repose.value());
+    assert!(steepest >= stop, "heap slumped below its angle of repose: {steepest}");
+    eprintln!("sand dump: {passes} passes, steepest link {:.2}°", libm::atan(steepest).to_degrees());
+}
+
+#[test]
+fn the_same_result_on_one_thread_and_on_ten() {
+    let run = |threads: usize| {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
+        pool.install(|| {
+            let mut w = dump(SoilKind::Clay, 0.8);
+            assert!(w.deposit(CellPos::new(20, 3), SoilKind::Gravel, 900_000_000));
+            for _ in 0..60 {
+                relax_pass(&mut w);
+            }
+            w
+        })
+    };
+    assert_eq!(run(1), run(10));
+}
+
+#[test]
+fn five_kinds_in_one_block_widen_it_and_keep_every_tick() {
+    let mut w = World::new(MacroMap::flat(0));
+    let kinds = [SoilKind::Sand, SoilKind::Loam, SoilKind::Clay, SoilKind::Gravel, SoilKind::Snow];
+    for (i, k) in (0i64..).zip(kinds.iter()) {
+        assert!(w.deposit(CellPos::new(i, 0), *k, 400_000_000));
+    }
+    let before = w.total();
+    settle(&mut w, 5000);
+    assert_eq!(w.total(), before);
+    for k in kinds {
+        assert_eq!(w.total().ticks(k), 400_000_000);
+    }
+}

@@ -1,0 +1,18 @@
+[package]
+name = "kn-terrain-world"
+version = "0.1.0"
+description = "The terrain world: macro tiles, sparse fine patches, loose soil blocks, repose relaxation, caving, soil parcels and region saves."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-terrain-soil.workspace = true
+libm.workspace = true
+rayon.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

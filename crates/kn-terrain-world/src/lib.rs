@@ -1,0 +1,21 @@
+//! The terrain world (`terrain.md` §2, §4.3, §6.5; plan 1.08): the macro ground everywhere, fine 0.125 m patches
+//! made only where the ground changes, loose soil in whole 625 µg ticks, and the repose relaxation that settles it,
+//! exact in mass and the same on any number of threads.
+
+mod coord;
+mod directory;
+mod loose;
+mod macro_tile;
+mod patch;
+mod relax;
+mod world;
+
+pub use coord::{
+    BLOCK_CELLS, BlockKey, CELL, CellPos, DIRS, Dir, PATCH_CELLS, PatchKey, TileKey, UNIT, UNITS_PER_CELL,
+};
+pub use directory::Directory;
+pub use loose::{BLOCK_AREA, LooseBlock};
+pub use macro_tile::{MACRO_CELLS_PER_TILE, MacroCell, MacroMap, MacroTile};
+pub use patch::{FinePatch, PATCH_AREA};
+pub use relax::{SETTLE, START_MARGIN, relax_pass};
+pub use world::World;
