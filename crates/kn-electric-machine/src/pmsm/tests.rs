@@ -190,3 +190,23 @@ fn em05_regeneration_with_the_battery_disconnected_trips() {
     }
     assert!(drive.point() == Point::default() && (link.voltage().value() - 500.0).abs() < 1e-9);
 }
+
+/// What the locus costs a step (`machines-electric.md` §5.2 estimates 0.15 µs for its Newton iterations): printed, not
+/// gated, below base speed (MTPA's bisection) and in field weakening (two bisections).
+#[test]
+fn the_locus_a_step() {
+    let foc = Foc::new(em05());
+    let base = foc.base_speed(VMAX, PSI);
+    for (name, k) in [("MTPA", 0.5), ("field weakening", 2.0)] {
+        let n = 100_000_u32;
+        let start = std::time::Instant::now();
+        let mut sink = 0.0;
+        for i in 0..n {
+            let want = 50.0 + 1e-3 * f64::from(i % 1000);
+            sink += foc.command(std::hint::black_box(want), base * k, VMAX, PSI).id;
+        }
+        std::hint::black_box(sink);
+        let ns = start.elapsed().as_secs_f64() / f64::from(n) * 1e9;
+        println!("PMSM locus, {name}: {ns:.0} ns a step");
+    }
+}

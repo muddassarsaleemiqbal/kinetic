@@ -32,6 +32,8 @@ pub use source::Source;
 pub use transformer::Transformer;
 
 #[cfg(test)]
+mod cost_tests;
+#[cfg(test)]
 mod motor_tests;
 #[cfg(test)]
 mod starter_tests;

@@ -293,3 +293,24 @@ fn em04_out_of_phase_closing() {
     assert!(peak > 4.0 * 0.8, "peak {peak:.2} pu");
     assert!(current > 10.0, "current {current:.2} pu");
 }
+
+/// M3's machines' side (plan 1.16, part 9; `docs/decisions.md` §201): twenty sets in parallel, each step its machine's
+/// motion, EMF, commit and drive, its regulator, its governor and its shaft, on this file's hand-solved bus (whose own
+/// arithmetic is a few complex divisions a set). Printed, not gated: the budget (`machines.md` §8) is 0.4 ms a frame
+/// of four steps for all twenty, 5 µs a set-step of wall time with the network's side; `kn-net-ac`'s cost test
+/// measures that side.
+#[test]
+fn m3_twenty_sets_a_step() {
+    let y = Complex::real(2e6 / (3.0 * (400.0 / kn_math::det::sqrt(3.0)) * (400.0 / kn_math::det::sqrt(3.0))));
+    let sets = (0..20).map(|k| ac09(if k % 2 == 0 { 125e3 } else { 250e3 }, 100e3, 52.0, 0.04, 0.03)).collect();
+    let mut isl = island(sets);
+    run(&mut isl, Load::Admittance(y), 5.0);
+    let n = 2400_u32;
+    let start = std::time::Instant::now();
+    for _ in 0..n {
+        std::hint::black_box(isl.step(Load::Admittance(y)));
+    }
+    let per_set = start.elapsed().as_secs_f64() / f64::from(n) / 20.0 * 1e9;
+    println!("M3 machines: 20 sets, {per_set:.0} ns a set-step, one thread (budget 5,000 with the network)");
+    assert!(isl.frequency.is_finite());
+}

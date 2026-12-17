@@ -10690,3 +10690,27 @@ its power rises from 92.4 kW at base to 120 kW at 2× and holds there to 3×, th
 torque exact to 10⁻⁹; regeneration mirrors them. Regenerating 113.6 kW into the battery's link, with the battery's
 contactor then opened, the link trips on the first step at exactly 500 V having taken `C (V_trip − V₀)` of charge
 (10⁻⁹), the step's mean torque a fraction of the demand, then zero torque and zero power, nothing NaN.
+
+## 201. What the machines cost a step: M2 is about ten times over its budget, the network's solve and commit; M3 fits (plan 1.16, part 9) (2026-12-17)
+
+Measured, not optimised (speed work is held for the end of phase 1). The scenes are 1.19's; these are the per-unit
+costs their budgets imply (`machines.md` §8), on this 4-core machine shared with three other agents' builds (load
+average about 4), so each figure is the range of four runs. Printed by release tests, not gated:
+`kn-net-ac`'s `cost_tests` and `kn-electric-machine`'s `m3_twenty_sets_a_step` and `the_locus_a_step`.
+
+- **M2 (10,000 motors; 1.8 ms a frame of four steps: 45 ns a motor-step of wall time).** AC-04's motors in star on
+  100 motor control centres of 100, each on its fan's shaft by the coupled protocol (motions, solve, each port's
+  line, mean motions, commit), the network solving on 4 threads: **471–1,228 ns a motor-step** (a 4.7–12.3 ms step),
+  10 to 27 times the budget, as the pre-validation's estimate of about 10 times had it. The solve is half of it and the
+  commit 35–43 %; the motors' own arithmetic is small. The motor's stamp key holds its rate, so a step whose rates
+  moved refactors the network: every step while the motors run. The worst single steps (48–103 ms) were not examined.
+  Where to look at the end: a motor whose rate has moved less than its slip can see could keep its
+  stamp (its admittance changes by `Δs/s`), and the commit's cost is the network's, not the motor's.
+- **M3 (20 sets in parallel; 0.4 ms a frame: 5 µs a set-step of wall time).** The machine's side — its motion, EMF,
+  commit with the implicit current, drive, regulator, governor stand-in and shaft — is **318–705 ns a set-step** on
+  one thread; the network's side, twenty `Source`s on one bus with their load, set and solved each step, **322–1,263
+  ns**. Together 0.6–2.0 µs: **within budget**, with the port linearisation of each source's EMF (§199's `k`, 1.19's)
+  still to add, one more back-substitution a set.
+- **The PMSM's locus** costs 2.1 µs a step at MTPA and 4.0 µs in field weakening, against §5.2's estimate of 0.15 µs:
+  its fixed 60-halving bisections take about 200 transcendental calls. No budget names it; for a fleet of electric
+  vehicles it would matter, and the bisections' brackets are where to start.
