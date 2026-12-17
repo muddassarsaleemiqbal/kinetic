@@ -9,6 +9,7 @@ fn row(kind: Kind) -> Row {
         owner: Owner::Coupling(0),
         c: 0.0,
         mass: 0.0,
+        share: 1.0,
         fast: NO_FAST,
         lambda: 0.0,
         held: 0.0,

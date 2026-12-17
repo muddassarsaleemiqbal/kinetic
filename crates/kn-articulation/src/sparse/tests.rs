@@ -222,3 +222,49 @@ fn merged_paths_preserve_pending_bits() {
         }
     }
 }
+
+/// A link on a sprung hinge to the world, turned about its own centre: a unit torque impulse about the hinge turns it
+/// at `1 / (I + A)`, the spring's armature `A = ¼ h² k` (`dynamics.rs`, `compliance`) holding `A / (I + A)` of the
+/// response's `Δq̇ᵀ M Δq̇` and the body its own `I / (I + A)` (`kn-constraint` reads the body's share for a contact's
+/// stiffness, decisions §151).
+#[test]
+fn a_sprung_hinges_armature_holds_its_share_of_a_response() {
+    use kn_units::NewtonMetersPerRadian;
+    let (k, h, inertia) = (2.0e4, 1.0 / 240.0, 0.3);
+    let compliance = crate::Compliance { angular_stiffness: NewtonMetersPerRadian::new(k), ..Default::default() };
+    let desc = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::Z)
+        .with_compliance(compliance);
+    let link = Link {
+        body: 0,
+        parent: Parent::World(0),
+        joint: Some((0, desc)),
+        q: JointPos::Angle(0.0),
+        qd: DVec3::ZERO,
+        pose: Pose::IDENTITY,
+        mass: 2.0,
+        inertia: DVec3::new(0.1, 0.2, inertia),
+        added: kn_body::Si::ZERO,
+        damping: kn_body::Si::ZERO,
+        force: DVec3::ZERO,
+        torque: DVec3::ZERO,
+        v: Sv::ZERO,
+        dyn_: LinkDynamics::default(),
+        rk: Stage::default(),
+        riders: Vec::new(),
+        slide: None,
+    };
+    let statics = [Pose::IDENTITY];
+    let mut t = Tree { links: vec![link], ..Tree::default() };
+    t.forward_kinematics(&statics);
+    assert!(t.articulated_body(&statics, DVec3::ZERO, h));
+    let mut span = Vec::new();
+    t.span([0], &mut span);
+    assert!(t.springs_on(&span));
+    let j = Sv::new(DVec3::Z, DVec3::ZERO);
+    t.respond(&span, &[Source::Link(0, j)]);
+    let response = t.links[0].dyn_.dv.dot(j);
+    let armature = 0.25 * h * h * k;
+    assert!((response * (inertia + armature) - 1.0).abs() < 1e-12, "response {response}");
+    let held = t.spring_energy(&span, h) / response;
+    assert!((held - armature / (inertia + armature)).abs() < 1e-12, "the armature's share {held}");
+}

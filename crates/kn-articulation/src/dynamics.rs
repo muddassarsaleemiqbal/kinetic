@@ -67,20 +67,30 @@ fn compliance(
     (h, spring): (f64, f64),
     parent_frame_rot: kn_math::DQuat,
 ) -> (DVec3, f64) {
-    let c = desc.compliance;
-    let (k, d) = match desc.kind {
-        JointKind::Slider { .. } => (c.linear_stiffness.value(), c.linear_damping.value()),
-        // A bushing's springs are its own (`slide.rs`, `forces`).
-        JointKind::Fixed | JointKind::Bushing(_) => (0.0, 0.0),
-        JointKind::Hinge { .. } | JointKind::Ball => (c.angular_stiffness.value(), c.angular_damping.value()),
-    };
+    let (k, d) = spring_and_damper(desc);
     let x = match q {
         JointPos::Angle(a) => DVec3::new(a, 0.0, 0.0),
         JointPos::Travel(t) => DVec3::new(t, 0.0, 0.0),
         JointPos::Rot(r) => parent_frame_rot * kn_math::rotation_vector(r),
         JointPos::None | JointPos::Bushing { .. } => DVec3::ZERO,
     };
-    (-x * k - qd * d, h * d + SPRING_ARMATURE * spring * spring * k)
+    (-x * k - qd * d, h * d + spring_armature(desc, spring))
+}
+
+/// A joint's spring stiffness and damping on its own coordinates: a slider's linear pair, a hinge's or a ball's
+/// angular one; none on a fixed joint, and none here on a bushing, whose springs are its own (`slide.rs`, `forces`).
+fn spring_and_damper(desc: &JointDesc) -> (f64, f64) {
+    let c = desc.compliance;
+    match desc.kind {
+        JointKind::Slider { .. } => (c.linear_stiffness.value(), c.linear_damping.value()),
+        JointKind::Fixed | JointKind::Bushing(_) => (0.0, 0.0),
+        JointKind::Hinge { .. } | JointKind::Ball => (c.angular_stiffness.value(), c.angular_damping.value()),
+    }
+}
+
+/// The armature a joint's spring adds to its joint's inertia for the substep `spring`, `¼ H² k` ([`compliance`]).
+pub(crate) fn spring_armature(desc: &JointDesc, spring: f64) -> f64 {
+    SPRING_ARMATURE * spring * spring * spring_and_damper(desc).0
 }
 
 impl Tree {

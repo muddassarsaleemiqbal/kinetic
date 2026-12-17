@@ -17,6 +17,8 @@ mod chain;
 mod cluster;
 mod contact;
 mod disk;
+#[cfg(test)]
+mod tests;
 pub(crate) use chain::Chain;
 use contact::{SETTLED, Sweep};
 pub(crate) use disk::disk_block;
@@ -52,6 +54,23 @@ impl Soft {
     }
 
     pub(super) const RIGID: Self = Self { bias_rate: 0.0, mass_scale: 1.0, impulse_scale: 0.0 };
+
+    /// The soft step for a row of which only the share `s` of its effective mass `m` is its bodies' own inertia, the
+    /// rest the joint springs' armature (`Row::share`): the spring and damper of a contact on the inertia `s m` alone,
+    /// `k = s m ω²` and `c = 2 ζ s m ω`, met by the row's whole mass `m`. In Catto's terms for a spring of `k` and `c`
+    /// ("Soft constraints: reinventing the spring", GDC 2011), the bias rate `k / (c + h k)` is as it was and
+    /// `h (c + h k) / m` is `s` times what it was, so the softness's `h ω (2 ζ + h ω)` is scaled by `s`. A spring's
+    /// armature `¼ H² k_j` stands for the spring within the step (`kn-articulation`, `compliance`), not for inertia:
+    /// counted in the contact's stiffness, the contact grew as stiff as the spring and pushed an overlap out at its
+    /// own rate whatever the spring held, winding it (decisions §106, §151).
+    pub(crate) fn shared(self, s: f64) -> Self {
+        if s >= 1.0 || self.impulse_scale <= 0.0 {
+            return self;
+        }
+        let a2 = max(s, 0.0) * self.mass_scale / self.impulse_scale;
+        let a3 = 1.0 / (1.0 + a2);
+        Self { bias_rate: self.bias_rate, mass_scale: a2 * a3, impulse_scale: a3 }
+    }
 }
 
 impl Part<'_> {
@@ -134,6 +153,7 @@ impl Part<'_> {
                 })
                 .sum();
             row.mass = if k > 1e-12 { 1.0 / k } else { 0.0 };
+            row.share = 1.0;
             row.fast = fast;
         } else {
             row.fast = NO_FAST;
@@ -142,10 +162,10 @@ impl Part<'_> {
             // A joint row has none: its block's matrix holds its response (`block.rs`), and nothing reads its own (scene
             // A's 280 joint rows paid 0.03 ms a step for it).
             let contact = matches!(row.kind, Kind::Normal { .. } | Kind::Friction { .. });
-            row.mass = if !contact {
-                0.0
+            (row.mass, row.share) = if !contact {
+                (0.0, 1.0)
             } else if row.lambda == 0.0 {
-                f64::NAN
+                (f64::NAN, 1.0)
             } else {
                 self.row_mass(row)
             };
@@ -164,9 +184,9 @@ impl Part<'_> {
         if !row.mass.is_nan() {
             return row.mass;
         }
-        let mass = self.row_mass(&row);
+        let (mass, share) = self.row_mass(&row);
         if let Some(r) = rows.get_mut(i) {
-            r.mass = mass;
+            (r.mass, r.share) = (mass, share);
         }
         mass
     }
@@ -190,16 +210,28 @@ impl Part<'_> {
         found.filter(|&(tree, ..)| self.trees.get(tree).is_some_and(|t| !t.is_lone()))
     }
 
-    pub(crate) fn row_mass(&mut self, row: &Row) -> f64 {
+    /// A row's effective mass `1 / (J M⁻¹ Jᵀ)` (0 if nothing can move) and, for a contact's normal, the share of it
+    /// that is its bodies' own inertia rather than the joint springs' armature (`Row::share`; 1 for any other row).
+    /// The response to a unit impulse along the row, `Δq̇ = M⁻¹ Jᵀ`, has `Δq̇ᵀ M Δq̇ = J M⁻¹ Jᵀ`, of which the springs'
+    /// armature holds `Σ Aᵢ |Δq̇ᵢ|²` (`kn-articulation`, `spring_energy`); the rest, over the whole, is the bodies'
+    /// share. As `1 / (J M⁻¹ Jᵀ)` is the least `q̇ᵀ M q̇` with `J q̇ = 1`, the bodies' inertia so found is at least the
+    /// row's mass with the armature taken out of the tree and at most the mass with it in (minimum principles: Strang,
+    /// *Linear Algebra and Its Applications*, 4th ed., §6.4): it is the inertia the row's push sets moving, less what
+    /// moves only as the spring's stand-in.
+    pub(crate) fn row_mass(&mut self, row: &Row) -> (f64, f64) {
+        let normal = matches!(row.kind, Kind::Normal { .. });
         // A row on one link alone: `1 / (Jᵀ Ω J)` from the link's operational-space inverse inertia (`kn-articulation`,
         // `omega.rs`), the same as the response along its path to the root, to rounding.
         if let Some((tree, link, j)) = self.single_link(row) {
             let (k, free) =
                 self.trees.get(tree).map_or((0.0, 0.0), |t| (j.dot(t.omega_mul(link, j)), t.free_response(link, j)));
-            return if k > 0.0 && k > BLOCKED * free { 1.0 / k } else { 0.0 };
+            let mass = if k > 0.0 && k > BLOCKED * free { 1.0 / k } else { 0.0 };
+            let share = if normal && mass > 0.0 { self.link_share(tree, link, j) } else { 1.0 };
+            return (mass, share);
         }
+        let h = self.substep();
         let free = self.free_scale(row);
-        let mut k = 0.0;
+        let (mut k, mut springs) = (0.0, 0.0);
         for tree in row_trees(row).into_iter().flatten() {
             let (sources, n) = sources(&row.sides, tree, 1.0);
             let Some(t) = self.trees.get_mut(tree) else { continue };
@@ -213,6 +245,9 @@ impl Part<'_> {
                 &mut span,
             );
             t.respond(&span, src);
+            if normal {
+                springs += t.spring_energy(&span, h);
+            }
             t.path = span;
             for s in &row.sides {
                 k += match *s {
@@ -227,7 +262,25 @@ impl Part<'_> {
             }
         }
         let floor = free.map_or(1e-12, |f| BLOCKED * f);
-        if k > 0.0 && k > floor { 1.0 / k } else { 0.0 }
+        if k > 0.0 && k > floor { (1.0 / k, bodies_share(springs, k)) } else { (0.0, 1.0) }
+    }
+
+    /// The bodies' share of a contact's normal on one link of `tree` along `j` ([`Self::row_mass`]), from its response
+    /// along the link's path to the root, found only where a spring on that path can hold some of it.
+    fn link_share(&mut self, tree: usize, link: usize, j: Sv) -> f64 {
+        let h = self.substep();
+        let Some(t) = self.trees.get_mut(tree) else { return 1.0 };
+        let mut span = core::mem::take(&mut t.path);
+        t.span([link], &mut span);
+        let share = if t.springs_on(&span) {
+            t.respond(&span, &[Source::Link(link, j)]);
+            let k = t.links.get(link).map_or(0.0, |l| l.dyn_.dv.dot(j));
+            bodies_share(t.spring_energy(&span, h), k)
+        } else {
+            1.0
+        };
+        t.path = span;
+        share
     }
 
     /// The sum of a row's body sides' responses as free bodies ([`Tree::free_response`]), or `None` if a side is a
@@ -461,6 +514,12 @@ pub(crate) fn speculative(c: f64, h: f64, bias: bool, soft: Soft) -> (f64, Soft)
     } else {
         (0.0, Soft::RIGID)
     }
+}
+
+/// The bodies' share of a row's response `k = J M⁻¹ Jᵀ` of which the joint springs' armature holds `springs`
+/// ([`Part::row_mass`]), between 0 and 1.
+fn bodies_share(springs: f64, k: f64) -> f64 {
+    if k > 0.0 && springs > 0.0 { kn_math::det::clamp(1.0 - springs / k, 0.0, 1.0) } else { 1.0 }
 }
 
 /// The index of the first contact row: the joint rows come first.

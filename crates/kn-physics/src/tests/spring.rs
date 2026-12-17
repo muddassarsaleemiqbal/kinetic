@@ -57,15 +57,14 @@ fn an_undamped_joint_spring_keeps_its_energy() {
 /// The plate starts 0.6 mm inside the capsule's end, within the 1 mm a built machine may overlap, a few millimetres
 /// from the ball, so the contact can push it out only by turning the ball against its spring. A chain falling in
 /// uniform gravity has no outside force to gain energy from: its kinetic and potential energy must stay within 1 mJ of
-/// their start through 40 steps, at 240 Hz with one substep and at 60 Hz with four. The contact pushes the overlap out
-/// at its soft step's rate whatever the spring (5.0 mrad of turn in the first step at 1e3, 1e4 and 1.37e5 N·m/rad),
-/// because a soft row's stiffness is its effective mass times `ω²` and the spring's armature is in that mass: the push
-/// winds the spring to 0.09 rad (550 J held), and the jammed pair leaks it as speed, 0.19 J by step 40 at 240 Hz and
-/// 0.30 J at 60 Hz (decisions §104, §106). Without the spring it gains 6 µJ. Ignored until a contact's stiffness is
-/// its material's rather than its mass's (#67): the split for a pressed body (decisions §125) makes a lone body's
-/// contacts stiffer, and this one is too stiff already, on a link.
+/// their start through 40 steps, at 240 Hz with one substep and at 60 Hz with four. The contact pushed the overlap
+/// out at its soft step's rate whatever the spring (5.0 mrad of turn in the first step at 1e3, 1e4 and 1.37e5
+/// N·m/rad), because a soft row's stiffness was its effective mass times `ω²` and the spring's armature is in that
+/// mass: the push wound the spring to 0.09 rad (550 J held), and the jammed pair leaked it as speed, 2.8 mJ by step 16
+/// at 240 Hz (decisions §104, §106). Without the spring it gains 6 µJ. A contact's spring and damper are now on its
+/// bodies' share of the row's inertia alone (decisions §151): the ball holds 2.9 mrad (0.56 J) and the chain gains
+/// under a microjoule.
 #[test]
-#[ignore = "#43, #67: a soft contact's stiffness scales with the sprung joint's armature, so it winds the spring (decisions §106)"]
 fn a_falling_chain_jammed_on_a_sprung_ball_gains_no_energy() {
     let spring = Compliance {
         angular_stiffness: kn_units::NewtonMetersPerRadian::new(136_552.960_586_887_9),

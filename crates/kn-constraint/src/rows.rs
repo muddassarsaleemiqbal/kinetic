@@ -155,6 +155,9 @@ pub struct Row {
     pub(crate) c: f64,
     /// The effective mass `1 / (J M⁻¹ Jᵀ)` (0 if nothing can move; `NaN` until a pass needs it, `prepare_row`).
     pub(crate) mass: f64,
+    /// The share of `mass` that is its bodies' own inertia, not the joint springs' armature (1 where no spring moves
+    /// with the row): a contact's softness is reckoned from it (`solve.rs`, `Soft::shared`).
+    pub(crate) share: f64,
     /// For a row whose moving sides are all lone bodies (most contacts): each side's tree and its response to a
     /// unit impulse, `M⁻¹ Jᵀ`, so an impulse is applied without the tree's general propagation.
     pub(crate) fast: [Option<(usize, Sv)>; 2],
@@ -321,7 +324,7 @@ impl Scene<'_> {
                     [self.body_side(a, -n, pa, DVec3::ZERO), self.body_side(b, n, pb, DVec3::ZERO), Side::Still];
                 let owner = Owner::Contact { point, axis: 0 };
                 let lambda = p.lambda_n;
-                rows.push(Row { sides, kind, owner, c: s, mass: 0.0, fast: NO_FAST, lambda, held: 0.0 });
+                rows.push(Row { sides, kind, owner, c: s, mass: 0.0, share: 1.0, fast: NO_FAST, lambda, held: 0.0 });
                 for (axis, t) in kn_contact::tangents(n).into_iter().enumerate() {
                     let sides =
                         [self.body_side(a, -t, pa, DVec3::ZERO), self.body_side(b, t, pb, DVec3::ZERO), Side::Still];
@@ -334,6 +337,7 @@ impl Scene<'_> {
                         owner,
                         c,
                         mass: 0.0,
+                        share: 1.0,
                         fast: NO_FAST,
                         lambda,
                         held: 0.0,
@@ -416,6 +420,7 @@ impl Scene<'_> {
                         owner,
                         c: 0.0,
                         mass: 0.0,
+                        share: 1.0,
                         fast: NO_FAST,
                         lambda: 0.0,
                         held: 0.0,
@@ -452,6 +457,7 @@ impl Scene<'_> {
                     owner,
                     c: (xb - xa).dot(e),
                     mass: 0.0,
+                    share: 1.0,
                     fast: NO_FAST,
                     lambda,
                     held: lambda,
@@ -478,7 +484,17 @@ impl Scene<'_> {
                 ];
                 let lambda = j.lambda.get(3 + k).copied().unwrap_or(0.0);
                 let owner = Owner::Loop { joint: ji, row: 3 + k };
-                rows.push(Row { sides, kind: Kind::Equality, owner, c, mass: 0.0, fast: NO_FAST, lambda, held: 0.0 });
+                rows.push(Row {
+                    sides,
+                    kind: Kind::Equality,
+                    owner,
+                    c,
+                    mass: 0.0,
+                    share: 1.0,
+                    fast: NO_FAST,
+                    lambda,
+                    held: 0.0,
+                });
             }
         }
     }
@@ -505,6 +521,7 @@ impl Scene<'_> {
                     owner,
                     c: error,
                     mass: 0.0,
+                    share: 1.0,
                     fast: NO_FAST,
                     lambda: c.lambda,
                     held: c.lambda,
@@ -547,6 +564,7 @@ impl Scene<'_> {
                 owner: Owner::Coupling(ci),
                 c: 0.0,
                 mass: 0.0,
+                share: 1.0,
                 fast: NO_FAST,
                 lambda,
                 held: lambda,
@@ -565,6 +583,7 @@ pub(crate) fn stop_row(ji: usize, (tree, link): (usize, usize), upper: bool, c: 
         owner: Owner::Limit { joint: ji, upper },
         c,
         mass: 0.0,
+        share: 1.0,
         fast: NO_FAST,
         lambda,
         held: lambda,

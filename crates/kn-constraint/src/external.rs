@@ -63,6 +63,7 @@ impl Scene<'_> {
             owner: Owner::External(ei),
             c,
             mass: 0.0,
+            share: 1.0,
             fast: NO_FAST,
             lambda,
             held: 0.0,

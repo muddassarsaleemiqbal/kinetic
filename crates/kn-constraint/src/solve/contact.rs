@@ -65,6 +65,9 @@ impl Part<'_> {
                     return 0.0;
                 }
                 let mass = self.mass_of(rows, i);
+                // Its spring and damper on its bodies' own inertia, not the joint springs' armature (`Soft::shared`):
+                // the bias rate is the same either way, so `b` stands. Read after the mass, found with it.
+                let soft = soft.shared(rows.get(i).map_or(1.0, |r| r.share));
                 let d = -mass * soft.mass_scale * (v + b) - soft.impulse_scale * row.lambda;
                 max(row.lambda + d, 0.0)
             }

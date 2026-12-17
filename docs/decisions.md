@@ -9123,3 +9123,63 @@ ahead (the bank's height plus the memory's depth) where it read the sixteen unde
 a slightly different datum. After 60 frames its hash is 81ad8a3405df4214 where §146 gave 6b503e160076d5da. Its ledger
 is still exact, one thread and ten still agree, and its terrain cost is unchanged (1312 ms a frame, 60 frames after 30;
 §146 measured 1557 ms). Scene T3 runs on flat shoes, which keep their datum as before.
+
+## 151. A contact's softness is on its bodies' share of the row's inertia, not a joint spring's armature (#67) (2026-12-17)
+
+**The fault** (§106; `a_falling_chain_jammed_on_a_sprung_ball_gains_no_energy`, `kn-physics` `tests/spring.rs`,
+ignored since §104). A plate on a ball sprung at 1.37e5 N·m/rad starts inside a capsule two links away. A soft
+contact row holds a steady force at `F / (m ω²)` (§98), `m` its effective mass `1 / (J M⁻¹ Jᵀ)`, and a sprung
+joint's armature `¼ H² k` (`kn-articulation`, `compliance`) is in `M`: 0.6 kg·m² at 240 Hz against the plate's
+own 1.3e-3. So the contact's stiffness rose with the spring's, it pushed the overlap out at its own rate whatever
+the spring (§106), wound the spring to 550 J, and the jammed pair leaked it as speed: 2.8 mJ by step 16 at 240 Hz.
+§125's split for a pressed body reaches lone bodies only, and stiffens; this contact was too stiff already.
+
+**What changed.** A contact normal's soft step is the spring `k = s m ω²` and damper `c = 2 ζ s m ω` on the share
+`s` of the row's mass that is its bodies' own inertia, met by the whole `m` (`kn-constraint` `solve.rs`,
+`Soft::shared`). In Catto's form for a spring of `k` and `c` ("Soft constraints: reinventing the spring", GDC 2011)
+the bias rate `k / (c + h k)` is the same as before and `h (c + h k) / m` is `s` times it, so the soft step's
+`h ω (2 ζ + h ω)` is scaled by `s` and nothing else changes. The share comes from the response the row's mass is
+found from (`row_mass`): a unit impulse along the row moves the joints by `Δq̇ = M⁻¹ Jᵀ`, whose `Δq̇ᵀ M Δq̇` is
+`J M⁻¹ Jᵀ`, and the springs' armature holds `Σ Aᵢ |Δq̇ᵢ|²` of it (`Tree::spring_energy`); `s` is the rest over the
+whole. As `1 / (J M⁻¹ Jᵀ)` is the least `q̇ᵀ M q̇` with `J q̇ = 1` (minimum principles: Strang, *Linear Algebra and
+Its Applications*, 4th ed., §6.4), the inertia `s m` lies between the row's mass with the springs' armature taken out
+of the tree and its mass with it in: it is the inertia the push sets moving, less what moves only as the spring's
+stand-in. For a row across one sprung hinge it is
+exactly the body's `I / (I + A)` (`a_sprung_hinges_armature_holds_its_share_of_a_response`, `kn-articulation`).
+Choices, each with its reason:
+- **Only a spring's armature is taken out.** The armature `¼ H² k` stands for the spring within the step (Newmark's
+  effective mass), and a spring stores what the contact pushes into it: that is the leak. A damper's `h c` dissipates
+  what the contact pushes into it, and the geometric and the loops' armatures (`stiff.rs`, `loops.rs`) are each sized
+  to a carried load, where a contact holding that load needs the stiffness (a link's own mass reading a load its tree
+  carried is what broke §125's first version). A bushing's springs (a matrix, `slide.rs`) are not counted yet; a
+  bushing-sprung link could show the same winding, and would need its armature's share by axis.
+- **Only the joints on the row's paths are read.** Their responses are what `respond` finds; a sprung joint off the
+  path leaves its share in, so `s m` stays at or above the bound above. A row on one link (found from `Ω`, `omega.rs`)
+  takes a response along its path only where a spring on that path has stiffness (`Tree::springs_on`): a tree
+  without springs, and every lone body, is solved bit for bit as before.
+- **Only the normal's biased pass changes.** The relaxing pass is rigid and friction is rigid; the projection moves
+  a pushing contact to where its velocity takes it, so it follows.
+- **Not a stiffness from the material.** §104 capped the contact at its material's frequency (steel, 1e9 N/m) and a
+  fuzz seed went to 35,945 m/s; §101's stiffer contacts threw light bodies. This lowers no contact's stiffness below
+  its bodies' inertia times `ω²` and raises none: it takes out only what a joint spring lent it.
+
+**Measured.** The chain: the ball holds 2.9 mrad (0.56 J, against 0.09 rad and 550 J), and its kinetic and potential
+energy gain under 2e-7 J at 240 Hz and none at 60 Hz with four substeps (the test asks under 1e-3 J). The row's share
+is 0.045: the contact's spring is 1.6e6 N/m on its 44 kg of bodies' inertia instead of 3.4e7 N/m on 970 kg.
+
+**Everything else.** The `kn-physics`, `kn-constraint`, `kn-articulation`, `kn-implicit`, `kn-save`, `kn-rope` and
+`kn-stress` tests pass, `kn-physics`'s with nothing ignored. Every scene's hash after 1,200 steps is bit for bit what
+it was (A to I, on the pool and one thread alike): no scene has a contact whose path crosses a joint spring, so no
+scene's speed or faults change. The fuzzer's five minutes from seed 100000 (this machine reaches 100046) fail the
+same one seed before and after (100024, chain, 9.1 J gained at step 126). #43's seeds replayed (`fuzz seed <n>`):
+none passes and none newly fails; 100024, 100104, 100124 and 100156 fail as before, 100132 as before to 0.1 %,
+100060 and 100100 a few steps later (100060 by its energy rather than its speed), 100180 at 347 m/s instead of
+1,384, and 100096 at step 22 by speed instead of a tree fault at step 20. So the reduced chain passes and seed
+100096's whole 22-link tree still fails. §104 traced that tree's growth to the solve's velocity change moving sprung
+joints by `h Δq̇` with no spring force in it, which this change does not touch; that this is what fails it now was not
+measured.
+
+**Tests.** `a_falling_chain_jammed_on_a_sprung_ball_gains_no_energy` un-ignored (it fails without the change: 2.8 mJ
+gained by step 16). New: `a_sprung_hinges_armature_holds_its_share_of_a_response` (`kn-articulation`, the share
+against `I / (I + A)` to 1e-12) and `a_soft_step_on_a_share_of_its_mass_is_cattos_spring_on_that_share`
+(`kn-constraint`, `Soft::shared` against Catto's `γ` and `β` for `k = s m ω²`, `c = 2 ζ s m ω`).

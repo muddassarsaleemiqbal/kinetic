@@ -87,6 +87,32 @@ impl Tree {
         d_root
     }
 
+    /// Whether a joint on `span` has a spring on its own coordinates, whose armature [`Tree::spring_energy`] reads.
+    #[must_use]
+    pub fn springs_on(&self, span: &[usize]) -> bool {
+        span.iter().any(|&i| {
+            self.links
+                .get(i)
+                .and_then(|l| l.joint)
+                .is_some_and(|(_, desc)| crate::dynamics::spring_armature(&desc, 1.0) > 0.0)
+        })
+    }
+
+    /// Twice the kinetic energy the joint springs' armature holds of the response [`Tree::respond`] last found along
+    /// `span`: `Σ Aᵢ |Δq̇ᵢ|²`, with `Aᵢ = ¼ h² kᵢ` each spring's armature for the substep `h` the tree's articulated
+    /// inertias were last found at (`dynamics.rs`, `compliance`). With the whole response's `Δq̇ᵀ M Δq̇`, which is
+    /// `J M⁻¹ Jᵀ` for a unit impulse, it splits a row's inertia into the bodies' and the springs' (`kn-constraint`,
+    /// `solve.rs`, `row_mass`). The joints off `span` are not read: their responses are not found.
+    #[must_use]
+    pub fn spring_energy(&self, span: &[usize], h: f64) -> f64 {
+        span.iter()
+            .filter_map(|&i| self.links.get(i))
+            .filter_map(|l| {
+                l.joint.map(|(_, desc)| crate::dynamics::spring_armature(&desc, h) * l.dyn_.dqd.length_squared())
+            })
+            .sum()
+    }
+
     /// Adds `sources`' impulses to the tree's pending ones, along their paths to the root alone. A lone body takes
     /// them at once (its response is one product).
     pub fn push_impulse(&mut self, sources: &[Source]) {

@@ -37,6 +37,7 @@ fn rope_row(segment: usize) -> Row {
         owner: Owner::Rope { rope: 0, segment },
         c: 0.0,
         mass: 0.0,
+        share: 1.0,
         fast: NO_FAST,
         lambda: 0.0,
         held: 0.0,
