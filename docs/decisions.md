@@ -8219,3 +8219,37 @@ or an outrigger and run in 1.10's lab or with 1d and 1e.
 
 **For the speed phase.** The swept cut clips every cell under the lip's quad each step, and converts to whole units
 by bits; the cut solves its plane from cold each call (no warm start yet).
+
+## 132. Soft ground's support row in `kn-couple-terrain`, and the physics core's resisting row (plan 1.10) (2026-12-17)
+
+**What was built.** `kn-constraint` gained `ExternalKind::Resist { cap, rate }`, the one-sided capped row that
+`terrain.md` §6.2 asks for (`0 ≤ F ≤ cap`, holding `J v ≥ rate` within it), added last so saved kinds keep their
+indexes; it is checked by hand on a falling cube. `kn-couple-terrain` (couple, rank 21) gives a pad on soft ground
+its support: Wong's elastic unloading line in series with a plastic slider at Bekker's virgin pressure, as two
+compliant rows in parallel.
+
+**Where it leaves the design, and why.**
+- **The yield's hardening is in the solve.** With one row capped at `A p_virgin(s)` and the slider moved after
+  the step, a light plate overshot Bekker by about 6 % in sandy loam: the cap stayed a step behind the sinkage. A second
+  row from the yield point, the virgin tangent in series with the elastic part, carries the hardening implicitly.
+  In series the tangent's singularity at `s → 0` (`n < 1`) tends to the elastic stiffness, so firm clay does not
+  float a load, which is what sank the first design's tangent row.
+- **The damping is the ground's radiation damping**, Lysmer's analog for a footing on an elastic half-space
+  (Lysmer & Richart 1966; Richart, Hall & Woods 1970), with the shear modulus that matches the elastic part's
+  stiffness. It needs the soil's density and Poisson's ratio, which `Ground` takes.
+- **Test 18's energy bound includes the elastic part's energy** (`p A z = ∫ A p ds + F² / 2 k_e`): the design's
+  `z_s (n + 1)^(1/n) + p / k_u` adds only the static elastic part, and the dropped load passed it by 0.08 mm in dry
+  sand because the elastic part is stretched further at the deepest point.
+- **The ramp is a half-cosine** over 2 s, so the plate is still when the load stops rising; a straight ramp's end
+  left a light plate moving and it went on 1 mm in heavy clay, which is physics, not the row.
+
+**Measured, not tuned.** At a stated `k_u` of 20 MN/m³ (inside §6.1's 5–50; no soil has a cited `k_u`, #109), a
+stated density of 1,700 kg/m³ and Poisson's ratio of 0.3, and a working load of 5 cm Bekker sinkage capped at a
+third of the bearing capacity: the ramped load rests within 2 % of Bekker plus `p / k_u` on all ten rows of Wong's
+Table 2.3; the dropped load stays within the energy bound and never above the surface. After 1 s eight rows move
+less than 2e-8 m, but the two stiff clays, whose working load is 1 MPa (10 t on the 0.3 m pad), still ring by 9 and
+18 mm with radiation damping alone (a damping ratio near 0.03). The design's "< 1 µm after 1 s" needs a cited
+material damping ratio per soil; it is listed in #109 and the stillness is not asserted until then.
+
+**Next in 1.10.** The cutting row on `Resist` with its dependent vertical, bucket payloads through
+`set_body_payload`, rigid bodies on the height field, then the lab and scenes T1–T6.

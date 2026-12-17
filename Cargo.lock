@@ -3568,6 +3568,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-couple-terrain"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-physics",
+ "kn-terrain-soil",
+ "kn-units",
+ "libm",
+]
+
+[[package]]
 name = "kn-flowview"
 version = "0.1.0"
 dependencies = [

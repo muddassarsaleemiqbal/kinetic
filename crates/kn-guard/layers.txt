@@ -64,6 +64,7 @@ kn-terrain-world terrain 12
 kn-terrain terrain 13
 
 kn-couple couple 20
+kn-couple-terrain couple 21
 kn-couple-lod couple 22
 
 kn-stress stress 27

@@ -47,6 +47,7 @@ place, and `just ci` fails on any edge that breaks it.
 | terrain | `kn-terrain-world` | The terrain world: macro tiles, fine patches made where the ground changes, loose soil in exact ticks, repose relaxation, caving, soil parcels and region saves. |
 | terrain | `kn-terrain` | The terrain facade: the fixed five-phase step that applies tool edits in order, settles and caves the ground, flies thrown soil, and the once-a-second weather tick. |
 | coupling | `kn-couple` | A network's mechanical port on a multibody joint. |
+| | `kn-couple-terrain` | Soft ground under the multibody world: elastoplastic support rows that sink a load onto Bekker's curve and spring back. |
 | | `kn-couple-lod` | The one 240 Hz step driver: the world and its coupled domains in their fixed phases. |
 | stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`). |
 | game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers. |
