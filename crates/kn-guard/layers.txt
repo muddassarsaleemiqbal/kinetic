@@ -39,6 +39,7 @@ kn-math foundation 1
 kn-limits foundation 1
 kn-sparse foundation 2
 kn-geom foundation 2
+kn-align foundation 3
 
 kn-body physics 10
 kn-structure physics 11

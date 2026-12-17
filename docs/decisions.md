@@ -11547,3 +11547,23 @@ half".
 `kn-track`'s 19 tests. Left for 1.14 (`kn-couple-traction`), because each needs a machine's bodies or the link
 chain: the series rows on the solver, the full-detail link chain, TR-05 at full detail, TR-06 standstill, TR-07 tier
 agreement, TR-08 cost, and the steady-turn thrusts of a whole two-track machine.
+
+## 234. One alignment crate for rail and road; clothoids by Gauss–Legendre panels (plan 1.13, part 1) (2026-12-17)
+
+**Why.** `kn-rail-network` needs exact arc-length centrelines (`rail.md` §6.1), and `kn-world-road` needs the same
+primitives in Phase 3 (`world-roads.md` §2.2). `consistency.md` §1.2 puts them in one foundation crate, `kn-align`
+(rank 3), so there is one copy.
+
+**Chosen.**
+- `Plan`: straights, arcs and Euler clothoids end to end from a start pose, looked up by station by binary search,
+  with a point's projection by Newton's method on `(p − P(s)) · t(s) = 0`.
+- An arc's position is the closed-form chord `s sinc(κs/2)` along the mean heading, which keeps its digits as the
+  curvature goes to zero. A clothoid's is the Fresnel integral, taken by five-point Gauss–Legendre on panels that turn
+  at most a quarter radian (Abramowitz & Stegun §25.4.29), not by Boersma's rational approximations in `kn_math::det`
+  as `world-roads.md` §2.2 proposed. The panels handle a clothoid that does not start at zero curvature (the shifted
+  Fresnel integral) with no special case, and need no table of coefficients copied by hand. WLD-01 holds: the unit
+  clothoid's end over `u ∈ [0, 4]` matches a 100,000-step Simpson reference within 1e-9 m and its heading within
+  1e-10 rad.
+- `Profile`: tangent grades joined by parabolic vertical curves (AASHTO 2018 §3.4.6). `Ramp<Q>`: any quantity linear
+  between stations, for cant (EN 13803) and superelevation.
+- `kn-units` gains `RadiansPerMeter` for curvature, with `RadiansPerMeter * Meters = Radians`.

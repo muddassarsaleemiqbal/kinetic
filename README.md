@@ -27,6 +27,7 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-limits` | The real-world ranges the simulation accepts (size, density, joint mass ratio). |
 | | `kn-sparse` | The sparse LU: fill-reducing order, symbolic and numeric factorisation. |
 | | `kn-geom` | Shapes and their parry colliders. |
+| | `kn-align` | Alignments shared by rail and road: exact arc-length straights, circular arcs and Euler clothoids in plan, parabolic vertical curves, stationed ramps for cant, and a point's projection. |
 | | `kn-agent` | The agent player's wire format (no Bevy, so `kn-play` builds in seconds). |
 | | `kn-save` | The save format: any `serde` value as exact, versioned bytes (full-state save and restore). |
 | physics | `kn-body` | Poses, spatial algebra, materials, mass properties, the body record, the step profiler. |

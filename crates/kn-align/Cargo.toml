@@ -1,0 +1,16 @@
+[package]
+name = "kn-align"
+version = "0.1.0"
+description = "Alignments: exact arc-length straights, circular arcs and Euler clothoids in plan, parabolic vertical curves, and stationed ramps for cant and superelevation, shared by rail and road."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+libm.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

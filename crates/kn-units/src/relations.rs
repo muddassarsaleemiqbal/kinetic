@@ -10,8 +10,8 @@ use crate::{
     Siemens, SquareMeters, Volts, Watts,
 };
 use crate::{
-    CubicMetersPerRadian, DeltaKelvin, JoulesPerKelvin, JoulesPerKilogram, KilogramsPerSecond, VoltSecondsPerRadian,
-    WattsPerKelvin,
+    CubicMetersPerRadian, DeltaKelvin, JoulesPerKelvin, JoulesPerKilogram, KilogramsPerSecond, RadiansPerMeter,
+    VoltSecondsPerRadian, WattsPerKelvin,
 };
 
 macro_rules! product {
@@ -85,6 +85,7 @@ product!(MetersPerSecond * Seconds = Meters);
 product!(MetersPerSecondSquared * Seconds = MetersPerSecond);
 product!(RadiansPerSecond * Seconds = Radians);
 product!(RadiansPerSecondSquared * Seconds = RadiansPerSecond);
+product!(RadiansPerMeter * Meters = Radians);
 
 // Geometry, flow and mass
 square!(Meters * Meters = SquareMeters);

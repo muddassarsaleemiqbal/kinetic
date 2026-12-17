@@ -407,6 +407,11 @@ quantity!(
     /// of speed, and torque per unit of current (Hughes & Drury, *Electric Motors and Drives*, section 3.2).
     VoltSecondsPerRadian, "V·s/rad"
 );
+quantity!(
+    /// A path's curvature in radians per metre (rad/m): how fast its heading turns with distance along it, `1/R` on a
+    /// circle.
+    RadiansPerMeter, "rad/m"
+);
 
 impl CubicMetersPerRadian {
     /// From a displacement per revolution in cubic centimetres (cc/rev), the catalogue unit.
