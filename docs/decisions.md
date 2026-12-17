@@ -10989,3 +10989,21 @@ run at 2.4 kHz at every eighth of the run.
   use rates, or re-measure what they need from angles each step (§203), and the Hooke joint corrects its own phase;
   but a torsion spring measured across a locked clutch or a geared row under load would read this drift as twist.
   Not fixed here, as §207 says why.
+
+## 213. What the drivetrain costs, measured and not optimised; MECH-07 left for the coupled network (plan 1.17, close) (2026-12-17)
+
+- **Costs** (`cargo test --release`, one case at a time on the shared 4-core machine at a load of about 5, so noisy;
+  wall time including the test binary's start): the 240 Hz launch, 720 steps of five shafts, a clutch, a coupling, a
+  lash spring and the explicit comparison, 26 ms in all (some 30 µs a step); DT-09's converter, 10,560 steps of two
+  shafts, 0.24 s (about 23 µs a step); the 18F/6R ploughing twice, 1,920 steps of four shafts and eleven packs (22
+  rows), 0.17 s (about 85 µs a step); DT-07's two soft starts, 3,840 steps, 84 ms. The driveline's own bookkeeping
+  (its `Vec`s of rows and parts, a `Box<dyn Part>` a part, a downcast on each `get`) has not been measured apart from
+  the world's step; nothing is optimised, as the brief holds speed work for the end.
+- **MECH-07 is not done.** The winch (2,000 kg on a 0.15 m drum through a 20:1 planetary of 92 %, a 50 cc motor,
+  a 3:1 counterbalance valve at 280 bar, 40 L/min) needs the motor's and pump's mechanical ports coupled to the world
+  through `kn-couple` (`Port`, `Line`, `apply`, `Groups`) alongside the driveline's link, which also sets a drive on
+  every shaft: the port's drive must win on the motor's shaft. The drivetrain side is here: the 20:1 reduction is a
+  `Planetary` with its ring held and its 92 % loss on the sun (§207), the load a torque and `m r²` on the drum's shaft.
+  What remains is the network (pump, relief, directional valve, counterbalance, motor, tank, hose volumes) and the
+  step's order (`sense`, solve, `drive`, the link's `before`, `apply`, the world's step, the link's `after`,
+  `settle`), in `kn-couple-machines` with `kn-net-fluid` and `kn-couple` as dependencies (both rank below it).
