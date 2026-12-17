@@ -8,6 +8,7 @@
 //! It depends only on `kn-units`, `kn-math`, `kn-body`, `kn-articulation` and `kn-contact`. No Bevy.
 
 mod block;
+mod closed;
 mod dense;
 mod drift;
 mod external;

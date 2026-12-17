@@ -303,6 +303,15 @@ pub struct Tree {
     /// Links whose pose lags their joint positions after [`Tree::displace_joints`] (empty when none does): a
     /// projection moves the joints block by block, and each block reads only its own rows' links.
     pub stale: Vec<bool>,
+    /// Whether nothing outside it acts on it this substep but uniform gravity, so that it keeps its momentum about
+    /// its centre of mass exactly (`closed.rs`): marked by the constraint solver each substep before the momenta's
+    /// move (`kn-constraint`, `closed.rs`). Not saved: it is marked again.
+    #[serde(skip)]
+    pub closed: bool,
+    /// A free tree's totals at the current substep's start (`closed.rs`), until a closed tree's momenta's move takes
+    /// them; `None` for a tree that is not free. Not saved: they are kept again at the next substep's start.
+    #[serde(skip)]
+    pub start: Option<crate::Totals>,
 }
 
 /// A force on a link held through a substep's free motion (see `held.rs` in `kn-constraint`): a loop joint's at a

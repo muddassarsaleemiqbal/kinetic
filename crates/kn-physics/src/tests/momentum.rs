@@ -70,11 +70,11 @@ fn drift(mut w: World, rods: &[BodyId], steps: usize) -> f64 {
 
 /// Three rods ball-jointed into a triangle (two joints of the tree, the third closing the loop), free in no gravity,
 /// spinning about an oblique axis, one rod started across the loop so its rows act. The exact motion keeps its angular
-/// momentum; the substep's split does not (#91, decisions §36–§37): it loses at most 3.7e-5 of it a step at one
-/// substep (measured 3.34e-5), and at four at most a sixteenth of what it lost at one, as `h²` (measured 2.4e-9, far
-/// less). When #91's variational substep lands, both hold to 1e-12.
+/// momentum, and so does the substep, to rounding, at any number of substeps (#91, decisions §159): measured 5.3e-16 of
+/// it a step at most at one substep and 7.4e-16 at four. The split lost up to 1.2e-5 a step at one substep, 2.5e-8 once
+/// its loop had settled.
 #[test]
-fn a_free_jointed_triangle_loses_angular_momentum_only_as_h_squared() {
+fn a_free_jointed_triangle_keeps_its_angular_momentum() {
     let mut lost = [0.0; 2];
     for (slot, substeps) in lost.iter_mut().zip([1, 4]) {
         let mut w = World::new(Settings { gravity: DVec3::ZERO, substeps, ..Settings::default() });
@@ -93,28 +93,22 @@ fn a_free_jointed_triangle_loses_angular_momentum_only_as_h_squared() {
         *slot = drift(w, &rods, 240);
     }
     let [one, four] = lost;
-    assert!(one <= 3.7e-5 && four <= one / 16.0, "a step lost {one:.2e} of it at one substep, {four:.2e} at four");
+    assert!(one <= 1e-12 && four <= 1e-12, "a step changed it by {one:.2e} of it at one substep, {four:.2e} at four");
 }
 
 /// Two rods on a hinge limited to ±0.2 rad, free in no gravity, turning about an oblique axis with the second swinging
-/// at 3 rad/s about the hinge into its stop. The exact impact keeps the angular momentum; the split loses some at the
-/// impact (#91, decisions §36–§37): at most 3.4e-4 of it at one substep (measured 3.08e-4), and at four at most an
-/// eighth of that, as `h^1.5` (measured 2.70e-5, `h^1.75`). When #91's variational substep lands, both hold to 1e-12.
+/// at 3 rad/s about the hinge into its stop. The exact impact keeps the angular momentum, and so does the substep, to
+/// rounding (#91, decisions §159): measured 6.5e-16 of it a step at most at one substep and 8.6e-16 at four. The split
+/// lost 3.08e-4 of it at the impact at one substep and 2.70e-5 at four.
 #[test]
-fn a_hinge_striking_its_stop_loses_angular_momentum_only_with_its_substep() {
+fn a_hinge_striking_its_stop_keeps_its_angular_momentum() {
     let mut lost = [0.0; 2];
     for (slot, substeps) in lost.iter_mut().zip([1, 4]) {
-        let mut w = World::new(Settings { gravity: DVec3::ZERO, substeps, ..Settings::default() });
-        let spin = DVec3::new(0.4, -0.3, 1.0);
-        let a = rod(&mut w, (DVec3::NEG_X, DVec3::ZERO), (spin, DVec3::ZERO, DVec3::ZERO));
-        let b = rod(&mut w, (DVec3::ZERO, DVec3::X), (spin + DVec3::Z * 3.0, DVec3::ZERO, DVec3::ZERO));
-        let limits = Some([Radians::new(-0.2), Radians::new(0.2)]);
-        let hinge = joint_here(&w, JointKind::Hinge { limits }, a, b, DVec3::ZERO, DVec3::Z);
-        w.add_joint(a, b, &hinge).unwrap();
-        *slot = drift(w, &[a, b], 120);
+        let (w, rods) = hinged_rods(substeps, DVec3::ZERO, DVec3::ZERO);
+        *slot = drift(w, &rods, 120);
     }
     let [one, four] = lost;
-    assert!(one <= 3.4e-4 && four <= one / 8.0, "a step lost {one:.2e} of it at one substep, {four:.2e} at four");
+    assert!(one <= 1e-12 && four <= 1e-12, "a step changed it by {one:.2e} of it at one substep, {four:.2e} at four");
 }
 
 /// Two free rods, crossed and 1 mm into each other, the upper sliding over the lower at 2 m/s and striking it at 1
@@ -142,4 +136,91 @@ fn free_rods_striking_each_other_get_no_turn_from_their_contact() {
     let slowed = w.velocity(upper).unwrap().0.x;
     assert!(slowed < 1.99, "friction never acted: the upper rod still slides at {slowed} m/s");
     assert!(most < 1e-12, "a step's contact changed the angular momentum by {most:.2e} of it");
+}
+
+/// The hinged rods of [`a_hinge_striking_its_stop_keeps_its_angular_momentum`], at `substeps`, with `gravity`, both
+/// carried at `carry` besides.
+fn hinged_rods(substeps: usize, gravity: DVec3, carry: DVec3) -> (World, [BodyId; 2]) {
+    let mut w = World::new(Settings { gravity, substeps, ..Settings::default() });
+    let spin = DVec3::new(0.4, -0.3, 1.0);
+    let a = rod(&mut w, (DVec3::NEG_X, DVec3::ZERO), (spin, DVec3::ZERO, carry));
+    let b = rod(&mut w, (DVec3::ZERO, DVec3::X), (spin + DVec3::Z * 3.0, DVec3::ZERO, carry));
+    let limits = Some([Radians::new(-0.2), Radians::new(0.2)]);
+    let hinge = joint_here(&w, JointKind::Hinge { limits }, a, b, DVec3::ZERO, DVec3::Z);
+    w.add_joint(a, b, &hinge).unwrap();
+    (w, [a, b])
+}
+
+/// The hinged rods thrown up at 3 m/s under gravity, striking their stop on the way: a free tree that only gravity
+/// acts on from outside keeps its momentum about its centre of mass, and its centre flies as a thrown point
+/// (Goldstein, *Classical Mechanics*, 3rd ed., section 1.2). Both hold to rounding through the stop's impact (#91,
+/// decisions §159): each step changes the momentum by at most 6.5e-16 of it at one substep and 8.6e-16 at four, and
+/// puts the centre at most 9.2e-16 m off its parabola (they were 3.1e-4 and 6.2e-6 m at one substep, 2.7e-5 and 4.3e-7
+/// m at four). The impact takes 1.03e-2 of the energy, and the energy never passes where it started by more than
+/// 2.5e-11 of it at one substep and 9.3e-14 at four, the free motion's own error, which reached 1.3e-10 at one substep
+/// before.
+#[test]
+fn hinged_rods_thrown_up_keep_their_momentum_about_their_centre_and_fly_as_a_point() {
+    let g = DVec3::new(0.0, -9.81, 0.0);
+    let m = Material::STEEL.density.value() * LENGTH * SIDE * SIDE;
+    for substeps in [1, 4] {
+        let (mut w, rods) = hinged_rods(substeps, g, DVec3::new(0.5, 3.0, -0.2));
+        let centre = |w: &World| rods.iter().map(|&r| w.pose(r).unwrap().position).sum::<DVec3>() / 2.0;
+        let carry = |w: &World| rods.iter().map(|&r| w.velocity(r).unwrap().0).sum::<DVec3>() / 2.0;
+        let energy = |w: &World| w.kinetic_energy().value() - 2.0 * m * g.dot(centre(w));
+        // The first step takes the joint's start up from the bodies' velocities (see `drift`).
+        w.step();
+        let (c0, v0, l0, e0) = (centre(&w), carry(&w), momentum(&w, &rods), energy(&w));
+        let mut l_was = l0;
+        let dt = w.settings().step.value();
+        let mut least = e0;
+        for k in 1..=60_u32 {
+            w.step();
+            let t = f64::from(k) * dt;
+            let off = (centre(&w) - (c0 + v0 * t + g * (0.5 * t * t))).length();
+            let (l, e) = (momentum(&w, &rods), energy(&w));
+            let dl = (l - l_was).length() / l0.length();
+            assert!(off <= 1e-12, "{substeps} substeps, step {k}: the centre is {off:.2e} m off its parabola");
+            assert!(dl <= 1e-12, "{substeps} substeps, step {k}: the momentum changed by {dl:.2e} of it");
+            assert!(e <= e0 + 5e-11 * e0.abs(), "{substeps} substeps, step {k}: energy {e} from {e0}, gained");
+            least = least.min(e);
+            l_was = l;
+        }
+        assert!(least < e0 * (1.0 - 1e-3), "{substeps} substeps: the rods never struck their stop");
+    }
+}
+
+/// A steel wheel on a hinge through its centre along its axis, nothing hanging from it, carried at one end of the
+/// hinged rods in no gravity, spinning at 40 rad/s. Its spin about its axis is cyclic (`I₃ ω̇₃ = 0`; Goldstein,
+/// *Classical Mechanics*, 3rd ed., section 5.6), so the rigid turn that gives the tree back the momentum the stop's
+/// impact took takes no share of it (`kn-articulation`, `closed.rs`): with the fix the wheel's spin ends within 3.8e-6
+/// rad/s of where it did without. What it moves is the split's own error at the impact, 2.0e-4 rad/s at one substep and
+/// 5.0e-5 at four (decisions §159: open); turned with the tree, it moved 1.9e-3 and 3.5e-4.
+#[test]
+fn a_wheel_on_hinged_rods_keeps_its_spin_through_their_stop() {
+    for (substeps, most) in [(1, 2.5e-4), (4, 6.5e-5)] {
+        let (mut w, [a, _]) = hinged_rods(substeps, DVec3::ZERO, DVec3::ZERO);
+        let at = DVec3::new(-1.0, 0.0, 0.2);
+        let turn = DQuat::from_rotation_arc(DVec3::X, DVec3::Z);
+        let shape = Shape::Cylinder { half_length: kn_units::Meters::new(0.025), radius: kn_units::Meters::new(0.2) };
+        let mut d = BodyDesc::dynamic(shape, Material::STEEL, Pose::new(at, turn));
+        let (va, wa) = w.velocity(a).unwrap();
+        d.velocity = va + wa.cross(at - w.pose(a).unwrap().position);
+        d.angular_velocity = wa + DVec3::Z * 40.0;
+        let wheel = w.add_body(&d).unwrap();
+        w.ignore_contacts(a, wheel);
+        let hinge = joint_here(&w, JointKind::Hinge { limits: None }, a, wheel, at, DVec3::Z);
+        w.add_joint(a, wheel, &hinge).unwrap();
+        let spin = |w: &World| {
+            let p = w.pose(wheel).unwrap();
+            w.velocity(wheel).unwrap().1.dot(p.rotation * DVec3::X)
+        };
+        w.step();
+        let s0 = spin(&w);
+        for k in 1..120 {
+            w.step();
+            let off = (spin(&w) - s0).abs();
+            assert!(off <= most, "{substeps} substeps, step {k}: the wheel's spin moved by {off:.2e} rad/s");
+        }
+    }
 }

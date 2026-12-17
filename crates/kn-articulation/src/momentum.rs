@@ -14,21 +14,21 @@
 //! refinement from the rates as they stand, to convergence, without the balls' conditioning armature (`Tree::move_to`),
 //! so no joint the momenta do not move is dragged.
 //!
-//! **A free tree's momentum about its centre of mass is not kept exactly** (issue #91, open). Each link's momentum is
-//! held about its own centre, which moves on by `h Δv`, so the total about the tree's centre changes by
+//! **A free tree's momentum about its centre of mass is not kept by the move alone** (issue #91). Each link's momentum
+//! is held about its own centre, which moves on by `h Δv`, so the total about the tree's centre changes by
 //! `h Σ (Δvᵢ − ΔV) × mᵢ vᵢ`, and the projection's moves and the gyroscopic term below change it again: a hinge striking
-//! its stop loses 1.5e-4 of it at the impact, a ball-jointed triangle whose loop works 3.3e-5 a step, a pair spinning on
-//! a slider's stop 8.6e-4 on its first substep there (at one substep a step; as `h²`). The rows are solved at the free
-//! motion's end, where their impulses are moment-free, while the positions move on as from the substep's start;
-//! symplectic Euler and SHAKE keep the momentum map exactly only when the constraint forces act along the Jacobian at
-//! the configuration the step starts from (Leimkuhler & Reich, *Simulating Hamiltonian Dynamics*, 2004, sections 4.3
-//! and 7.2; Marsden & West, *Acta Numerica* 10, 2001, section 1.3). Round 19 gave the difference back as a rigid turn
-//! of the whole tree; it spun a rotor on a ball at its own centre, whose spin nothing can change, read its target from
-//! velocities a join had discarded, and with a stop's end rate made energy (the round 19 review, findings 1–4 and 12).
-//! Carrying the tree's generalized momenta through the move instead (`J` at the free motion's end) kept the momentum to
-//! 6e-6 at the stop, but the chains then gained energy (a fifty-link chain 304 J in 410 steps): `½ pᵀ M⁻¹ p` is not
-//! bounded once `p` is held while `M` changes (branch `exp/canonical-remap`, decisions §36). Both together need the
-//! substep's integrator made variational, the rows and the move at one configuration.
+//! its stop lost 3.1e-4 of it at the impact, a ball-jointed triangle whose loop works up to 1.2e-5 a step, a pair
+//! spinning on a slider's stop 8.6e-4 on its first substep there (at one substep a step; as `h²`). The rows are solved
+//! at the free motion's end, where their impulses are moment-free, while the positions move on as from the substep's
+//! start; symplectic Euler and SHAKE keep the momentum map exactly only when the constraint forces act along the
+//! Jacobian at the configuration the step starts from (Leimkuhler & Reich, *Simulating Hamiltonian Dynamics*, 2004,
+//! sections 4.3 and 7.2; Marsden & West, *Acta Numerica* 10, 2001, section 1.3). Carrying the tree's generalized momenta
+//! through the move instead (`J` at the free motion's end) kept the momentum to 6e-6 at the stop, but the chains then
+//! gained energy (a fifty-link chain 304 J in 410 steps): `½ pᵀ M⁻¹ p` is not bounded once `p` is held while `M` changes
+//! (branch `exp/canonical-remap`, decisions §36). So a tree that nothing outside acts on but gravity is given its
+//! momentum and its centre's flight back from the substep's start, as the least rigid turn that carries the difference,
+//! one that spins no link whose spin nothing can change (`closed.rs`, decisions §159). A tree acted on from outside
+//! keeps the move's error, which its outside loads' own changes of momentum swamp.
 //!
 //! Holding each link's momentum about a fixed point instead (`L + (c_free − c_moved) × p`) keeps the total too, but
 //! puts `h Δvᵢ × mᵢ vᵢ` into each link's spin: a wheel rolling at `u` on a contact that holds its weight (`Δv = g h`)
@@ -69,7 +69,7 @@ impl Tree {
         if self.is_lone() || self.links.is_empty() {
             return;
         }
-        let momenta: Vec<Sv> = self
+        let mut momenta: Vec<Sv> = self
             .links
             .iter()
             .map(|l| {
@@ -85,6 +85,8 @@ impl Tree {
                 Sv::new(turn * (p.ang + gyro), p.lin)
             })
             .collect();
+        // A closed tree's centre and totals, from the substep's start (`closed.rs`).
+        self.close_momenta(&mut momenta, g, h);
         // Each sprung joint's armature and its rates before the move: the free motion's mass carries it (`¼ h² k`,
         // `dynamics.rs`, `compliance`), so its share of the momenta is held too.
         let held: Vec<(f64, DVec3)> = self

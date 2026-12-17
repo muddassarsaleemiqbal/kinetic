@@ -36,8 +36,8 @@
 //! impact's excess there drives only its own coordinate back off the stop, at about the speed it struck, and its row
 //! takes it back. Held only as far as it persisted, a hinge striking its stop at four substeps lost three times the
 //! angular momentum (8.2e-5 of it against 2.7e-5, `kn-physics` test
-//! `a_hinge_striking_its_stop_loses_angular_momentum_only_with_its_substep`): its first substep on the stop went without
-//! the steady push, and the projection took back the difference.
+//! `a_hinge_striking_its_stop_keeps_its_angular_momentum`, before a free tree's momentum was kept exactly, decisions
+//! §159): its first substep on the stop went without the steady push, and the projection took back the difference.
 //!
 //! **Contacts are not held.** They once were (a chain draped over a bar, pulled into it by its tension, rocked about
 //! its contacts for a whole substep and gained 1.9 kJ in 3 s), with the last substep's impulse and then the lesser of

@@ -75,11 +75,11 @@ fn slide_rate(w: &World, slider: crate::JointId) -> f64 {
 
 /// The review's finding 1: the pair on its stop keeps its slide at rest and gains no energy, from the first step on,
 /// one substep and four (it ended each step moving out at 0.208 m/s, one substep). Its first substep on the stop
-/// takes it past by the free motion's `Δr` and back, which loses angular momentum, 8.6e-4 of it at one substep and
-/// 5.4e-5 at four (as `h²`), and twice that of its energy, as an inelastic stop would (#91). The stop's force, held
-/// through the free motion from then on, settles within three steps (7.5e-7, 6.4e-10, 3.8e-13 at one substep); after
-/// that each step changes the momentum and the energy by under 1e-12 of themselves (measured 1.7e-13 and 3.5e-13 at
-/// one substep, 4.4e-14 and 8.7e-14 at four).
+/// takes it past by the free motion's `Δr` and back. That lost angular momentum, 8.6e-4 of it at one substep and
+/// 5.4e-5 at four, and twice that of its energy, as an inelastic stop would; the free tree's momentum about its centre
+/// is now kept through it (#91, decisions §159), and with it the energy of its turn as one. From the second step on
+/// each step changes the momentum and the energy by under 1e-12 of themselves (measured at most 3.4e-16 and 1.1e-15 at
+/// one substep, 8.6e-16 and 1.7e-15 at four).
 #[test]
 fn a_spinning_pair_on_its_stop_gains_no_energy_and_keeps_still() {
     for substeps in [1, 4] {
@@ -95,7 +95,7 @@ fn a_spinning_pair_on_its_stop_gains_no_energy_and_keeps_still() {
                 "{substeps} substeps, step {step}: the slide moves out at {rate:.3e} m/s on its stop"
             );
             assert!(e <= e0 * (1.0 + 1e-12), "{substeps} substeps, step {step}: energy {e} from {e0}, gained");
-            if step >= 3 {
+            if step >= 1 {
                 let dl = (l - l_was).length() / l.length();
                 assert!(dl <= 1e-12, "{substeps} substeps, step {step}: angular momentum changed by {dl:.2e} of it");
                 let de = (e - e_was).abs() / e;
@@ -106,11 +106,11 @@ fn a_spinning_pair_on_its_stop_gains_no_energy_and_keeps_still() {
     }
 }
 
-/// The pair's first substep on its stop: the exact motion keeps its angular momentum, the split loses some (#91,
-/// decisions §36–§37), at most 9.5e-4 of it at one substep (measured 8.64e-4) and at four at most a fifteenth of that,
-/// as `h²` (measured 5.40e-5, a sixteenth). When #91's variational substep lands, both hold to 1e-12.
+/// The pair's first substep on its stop: the exact motion keeps its angular momentum, and so does the substep, to
+/// rounding (#91, decisions §159): measured 1.7e-16 of it at one substep and 3.4e-16 at four. The split lost 8.64e-4 of
+/// it at one substep and 5.40e-5 at four.
 #[test]
-fn a_spinning_pair_loses_angular_momentum_on_its_first_substep_on_the_stop_as_h_squared() {
+fn a_spinning_pair_keeps_its_angular_momentum_on_its_first_substep_on_the_stop() {
     let mut lost = [0.0; 2];
     for (slot, substeps) in lost.iter_mut().zip([1, 4]) {
         let (mut w, pair, _, _) = spinning_pair(substeps, None);
@@ -120,7 +120,7 @@ fn a_spinning_pair_loses_angular_momentum_on_its_first_substep_on_the_stop_as_h_
         *slot = (l - l0).length() / l0.length();
     }
     let [one, four] = lost;
-    assert!(one <= 9.5e-4 && four <= one / 15.0, "it lost {one:.2e} of it at one substep, {four:.2e} at four");
+    assert!(one <= 1e-12 && four <= 1e-12, "it changed by {one:.2e} of it at one substep, {four:.2e} at four");
 }
 
 /// The review's finding 2: a rotor on a ball at its carrier's centre, not turning (world), stays not turning while

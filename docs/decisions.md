@@ -9433,3 +9433,102 @@ caught it: a cargo box cut loose from its bed, resting a few micrometres in it, 
 passes and 100096 now fails (9 still): it breaks two welds early and later, at step 29, two of its links spinning at
 thousands of rad/s meet 14 mm deep in each other, the class of the seeds still open, not the parting (its parted pairs
 were apart before that step).
+
+## 159. A closed free tree keeps its momentum about its centre of mass exactly (#91) (2026-12-17)
+
+**Why it was lost** (§35–§37, measured again). The rows are solved at the free motion's end, where an internal impulse
+pair is moment-free, but the positions then move on by `h Δv` and the projection moves them again: each link's momentum,
+held about its own moving centre (`momentum.rs`), changes the tree's total about its centre by `h Σ Δvᵢ × mᵢ vᵢ`, and
+#86's gyroscopic term, the projection's turn and the free motion's Runge-Kutta error change it again. Traced phase by
+phase on the two rigs at one substep: the solve changes nothing (to 3e-11, a loop's anchor gap); the move, the
+projection and the momenta's move carry the loss. A hinge striking its stop lost 3.08e-4 of it at the impact and 2.18e-4
+on the next step, and 1e-10 to 2e-10 a step before it struck, the free motion's own Runge-Kutta error; the ball-jointed
+triangle up to 1.2e-5 a step, 2.5e-8 a step once its loop settled; the pair on a slider's stop 8.64e-4. The centre of
+mass drifted with it (6.2e-6 m off the thrown point's parabola after one strike), which a total read about the moving
+centre also sees.
+
+**What was done.** A free tree that nothing outside acts on this substep but uniform gravity is *closed*
+(`kn-constraint`, `closed.rs`): more than one link, its links plain (no added mass or damping), carrying no load, pushed
+by no applied force or moment (theirs or their riders'), and every row and held force on it its own: a contact between
+two of its links, a loop joint, a stop or a joint's friction between two of them, a coupling whose joints are all its
+own; never a rope's span or an external row. For a closed tree the exact motion keeps `L_c`, and its centre and momentum
+fly as a thrown point's: so its totals are kept at the substep's start (`Tree::start`), and at the momenta's move
+(`kn-articulation`, `closed.rs`) its links are moved alike to put its centre where the start's motion puts it (`C₀ + h
+P₀ / M + ½ g h²`), and the difference of the links' held momenta from `L_c` and `P₀ + M g h` is added to them as the
+least rigid motion that carries it: a twist `μ` about the centre, `(Iᵢ' μ, mᵢ μ × dᵢ)` on each link with `μ = I_lock'⁻¹
+δL`, and `δP / M` on every unit of mass. The move, `(M + A) q̇ = Jᵀ p + A q̇₀` since §154, keeps a free tree's totals
+(the joints' impulses and the springs' share are internal), so the tree ends the substep with them to rounding. One more
+solve of the move is not needed: the increment is added before it.
+
+Choices, each with its reason:
+- **The least rigid turn, with what nothing can spin left out of it.** Round 19's rigid turn (§35) spun a rotor on a
+  ball at its own centre (§36, finding 2). The rotor's angular momentum about the ball is conserved exactly (the ball's
+  force has no moment about it), and a round body on a hinge through its centre along its axis keeps its spin about the
+  axis (`I₃ ω̇₃ = 0`). So such a link, when nothing hangs from it, takes `Iᵢ' = 0` (the ball's) or `Pᵢ Iᵢ Pᵢ` with `Pᵢ =
+  1 − aaᵀ` (the hinge's) in `I_lock'` and in its own increment: the move gives each such joint the rate its own momentum
+  asks (`M q̇ = Jᵀ p`), so neither changes. Otherwise it is the rigid turn, the change of the links' velocities least in
+  kinetic energy that carries `δL`. Its share of the energy is about 1e-7 at a stop's impact; a turn needing more than
+  1e-4 of the tree's kinetic energy (a lock near singular, a slender root whose spin about its axis is all a rotor's) is
+  not given.
+- **The target from the substep's start, not from the free motion's end.** Round 19 read its target from velocities a
+  join had discarded (§36, finding 3, since fixed in the join) and turned the tree after the free motion too. Here the
+  start's totals are read where the substep starts, after any join or edit, and given back once, at the end; the free
+  motion's own Runge-Kutta error (1e-10 a step on the hinge's rods) goes with the rest.
+- **The centre moved, not only the momenta.** The momentum about the centre is kept without it, but the centre then
+  drifts off the thrown point's parabola by the same split (6.5e-11 m a step on the thrown rods in free flight, 6.2e-6 m
+  over a strike). A translation of the whole tree changes no velocity and no joint, and puts it back.
+- **Only closed trees.** Given to every free tree (an experiment, the turn taken at the root), twelve `kn-physics` tests
+  failed, ten for their outside loads: a force on a rider, a weld's load, damping (two), a drive's reaction, a round
+  side on a slope, a light box grafted on, a rolling axle downhill, the chain sliding off a bar, a wagon laid on the
+  ground (the other two were #91's own `h²` ratios, which rounding cannot meet). Their outside loads change the
+  momentum, and a total "kept" across them is the wrong one. A tree touched from outside keeps the move's error, which
+  its outside load's own change of momentum swamps; it is #91's case only while it flies free.
+- **Not the root's couple.** Giving `δL` to the root alone (the same experiment) was exact too, but depends on which
+  link is the root and puts the whole couple into a small root's spin (a ball-jointed link chosen as the root would take
+  it).
+- **Not a fixed-point hold, a canonical remap or a variational substep.** Holding each link's momentum about a fixed
+  point spins rolling wheels (`momentum.rs`); the generalized momenta held through the move gain energy on chains (§36,
+  304 J on a fifty-link chain); a variational substep, the rows and the move at one configuration, is the whole
+  substep's redesign, for trees with outside loads as much as without, and the closed tree is the one case where its
+  invariants are known in closed form. It is left for when an open tree's error matters.
+
+**Not fixed: a round body's spin at an impact.** The new wheel test found that the split moves a wheel's spin about its
+own axis at a stop's impact, 2.0e-4 rad/s of 41 at one substep and 5.0e-5 at four, with or without this change (they
+agree to 3.8e-6 rad/s at one substep, 3.1e-8 at four). The cyclic spin should hold exactly through any impact on the
+hinge; where the split moves it (the move, the projection's turn, #86's gyroscopic term as §154 turns it) was not traced
+here. Before the protection, the turn moved it 1.9e-3 rad/s.
+
+**Energy on long chains** (`kn-physics` rigs, gained over the run, branch against main). The anchored chains are not
+free and are untouched: the fifty-link chain hung from its anchor, and the chain over a bar anchored (30 and 60 links, 3
+s at 240 Hz: never above their start, -3.8e-9 and -7.8e-9 J at most, as before). The free 60-link chain sliding off the
+bar is closed only once it falls clear: never above its start (-2.7e-12 J at most), as before. A free 50-link chain
+thrown up spinning (3 m/s, 0.3, 0.4, 2 rad/s, 60 Hz, its links striking each other) is closed throughout: in no gravity
+over 10 s it gained up to 4.1e-3 J of its 1,799 J before and now never passes its start (-1.1e-6 J at most), ending
+9.7e-5 J below it; under gravity over 4 s, 9.8e-5 J of 42,121 J before, now none.
+
+**Everything else** (measured on 864851d, against it). The `kn-physics` (nothing ignored), `kn-constraint`,
+`kn-articulation`, `kn-implicit`, `kn-save`, `kn-rope` and `kn-stress` tests pass; clippy on the three touched crates
+with `-D warnings`; `cargo fmt`. The fuzzer's five minutes from seed 100000 fail no seed before or after (100000 to
+100046 both; on 5bdbb8d both failed 100024 alike, which §154 and §155 fixed). Every scene's hash after 1,200 steps is
+the same on the pool and one thread. E, G and H changed, and only in the state's text: `World::write_state` prints the
+trees with `{:?}`, so the two new fields show in it (they differ from the very first hash, at no steps). Hashed on their
+bodies' poses and velocities and their networks alone, E, G and H are bit for bit what they were over 1,200 steps: the
+correction changed nothing in them (E's trees stand on fixed bases, H's are lone bodies). Their stress runs (600 frames,
+120 s cap) show faults 0, failed solves 0, unconverged 0 on both: E 23.4 s (main 20.9 s), physics 8.0 ms a frame (7.3);
+H a world step 1.40 and 1.56 ms in two runs (main 1.59 and 1.46); G 2 min 5 s both, capped at 295 and 304 frames, 407 ms
+a frame (394). The run-to-run spread is about 10 % on this shared machine, and on 5bdbb8d the branch was the faster in
+all three; no slowdown shows above it. The extra work is a closed-or-not mark over each substep's rows, the free trees'
+totals at each substep's start, and, for a closed tree only, one 3×3 solve and a pass over its links before the
+momenta's move.
+
+**Tests.** The three #91 tests now ask 1e-12 at one substep and at four (they asked `h²` ratios), renamed for it:
+`a_free_jointed_triangle_keeps_its_angular_momentum` (measured 5.3e-16 and 7.4e-16 of it a step at most),
+`a_hinge_striking_its_stop_keeps_its_angular_momentum` (6.5e-16, 8.6e-16) and
+`a_spinning_pair_keeps_its_angular_momentum_on_its_first_substep_on_the_stop` (1.7e-16, 3.4e-16); each fails without the
+change. `a_spinning_pair_on_its_stop_gains_no_energy_and_keeps_still` asks 1e-12 a step from its second step, not its
+fourth: no step loses anything now (3.4e-16 and 1.1e-15 at most). New:
+`hinged_rods_thrown_up_keep_their_momentum_about_their_centre_and_fly_as_a_point` (the hinge's rods thrown up under
+gravity: momentum 1e-12 a step, centre 1e-12 m off its parabola, energy never past its start by 5e-11 of it; without the
+change 3.1e-4, 6.2e-6 m and 1.3e-10, the last the free motion's own) and
+`a_wheel_on_hinged_rods_keeps_its_spin_through_their_stop` (2.5e-4 and 6.5e-5 rad/s, the split's own above; without the
+protection 1.9e-3 and 3.5e-4).

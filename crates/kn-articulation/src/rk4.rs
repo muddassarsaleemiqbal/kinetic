@@ -254,6 +254,7 @@ impl Tree {
             }
         }
         self.root_rk.start = self.links.first().map_or(Pose::IDENTITY, |l| l.pose);
+        self.keep_start();
         let by_end = self.links.iter().any(|l| l.rk.by_end_rate);
         let leaves = self.leaves();
         let mut children = vec![0_usize; self.links.len()];

@@ -159,7 +159,10 @@ impl Scene<'_> {
         self.lone_hand_out(true);
         phase("sub.relax", || self.run_parts(&mut islands, |p, rows, blocks| p.sweep(rows, blocks, false)));
         self.lone_take_back(true);
-        phase("sub.momenta", || self.keep_momenta(h));
+        phase("sub.momenta", || {
+            self.mark_closed(&islands.rows);
+            self.keep_momenta(h);
+        });
         // Before the impulses are stored: the loop joints still hold what this substep's free motion applied.
         if last {
             self.record_impulses(&islands.rows);

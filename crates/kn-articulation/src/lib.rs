@@ -11,6 +11,7 @@
 //!
 //! It depends only on `kn-units`, `kn-math`, `kn-body` and `kn-structure`. No Bevy.
 
+mod closed;
 mod cluster;
 mod composite;
 mod dynamics;
@@ -31,6 +32,7 @@ mod stiff;
 mod transmitted;
 mod tree;
 
+pub use closed::Totals;
 pub use composite::{Load, Rider};
 pub use dynamics::{u_mul, ut};
 pub use entry::{Compliant, CouplingEntry, JointEntry, JointPlace, drives};
