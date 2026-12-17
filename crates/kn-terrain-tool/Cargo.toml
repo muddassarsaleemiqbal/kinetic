@@ -1,0 +1,15 @@
+[package]
+name = "kn-terrain-tool"
+version = "0.1.0"
+description = "Tools in soil: Reece's earthmoving equation with McKyes's wedge, the bucket's ISO 7451 capacity and Beverloo discharge."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

@@ -42,6 +42,7 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-net-dc`, `kn-net-ac`, `kn-net-fluid` | One crate per flow domain. |
 | | `kn-net` | The facade: the core at its root, each domain as a module. |
 | terrain | `kn-terrain-soil` | Soil kinds, the exact mass ledger, sinkage with unloading, shear, bearing capacity, cut-face heights, mud and frost. |
+| terrain | `kn-terrain-tool` | Tools in soil: Reece's earthmoving equation over McKyes's wedge with a fixed-cost failure-plane search, a bucket's ISO 7451 capacity and Beverloo discharge. |
 | terrain | `kn-terrain-world` | The terrain world: macro tiles, fine patches made where the ground changes, loose soil in exact ticks, repose relaxation, caving, soil parcels and region saves. |
 | terrain | `kn-terrain` | The terrain facade: the fixed five-phase step that applies tool edits in order, settles and caves the ground, flies thrown soil, and the once-a-second weather tick. |
 | coupling | `kn-couple` | A network's mechanical port on a multibody joint. |

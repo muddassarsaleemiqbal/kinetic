@@ -3873,6 +3873,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-terrain-tool"
+version = "0.1.0"
+dependencies = [
+ "kn-units",
+ "libm",
+]
+
+[[package]]
 name = "kn-terrain-world"
 version = "0.1.0"
 dependencies = [
