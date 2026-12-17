@@ -85,6 +85,16 @@ pub enum ExternalKind {
         /// The stroke left to crush.
         stroke: f64,
     },
+    /// One-sided on the rate as [`ExternalKind::OneWay`], capped: `0 ≤ F ≤ cap`, holding `J v ≥ rate` while it can.
+    /// A soil's plastic resistance to a tool's advance (`terrain.md` §6.2): it holds a bucket still against a bank
+    /// that is stronger than the cylinder's push, yields at its cap once the push is greater, and never pulls the
+    /// bucket back into the cut.
+    Resist {
+        /// The greatest force.
+        cap: f64,
+        /// The least rate held.
+        rate: f64,
+    },
 }
 
 /// An external row as a world keeps it.

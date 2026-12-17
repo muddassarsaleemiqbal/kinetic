@@ -258,3 +258,42 @@ fn bad_external_rows_are_refused_and_removed_rows_act_no_more() {
     }
     assert!((rate(&w, joints[0]) - 1.0).abs() < 1e-12 && rate(&w, joints[1]).abs() < 1e-12);
 }
+
+/// A free 0.2 m steel cube under gravity on a resisting row along y (a tool against a bank): with a cap of twice its
+/// weight it is held still, the row carrying `m g`; with half its weight it yields, falling at `g / 2` with the row at
+/// its cap; thrown up at 1 m/s it is never pulled back, slowing at `g` alone. To 1e-9.
+#[test]
+fn a_resisting_row_holds_up_to_its_cap_and_never_pulls() {
+    for (cap_weights, up) in [(2.0, 0.0), (0.5, 0.0), (2.0, 1.0)] {
+        let mut w = World::new(Settings::default());
+        let g = -w.settings().gravity.y;
+        let h = w.settings().step.value();
+        let shape = Shape::cuboid(DVec3::splat(0.2));
+        let m = crate::MassProperties::of(&shape, &Material::STEEL).mass.value();
+        let start = DVec3::Y * 5.0;
+        let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(start));
+        desc.velocity = DVec3::Y * up;
+        let cube = w.add_body(&desc).unwrap();
+        let side = RowSide::Body { body: cube, force: DVec3::Y, point: start, moment: DVec3::ZERO };
+        let cap = cap_weights * m * g;
+        let row = w.add_external_row(&[side], ExternalKind::Resist { cap, rate: 0.0 }).unwrap();
+        for k in 1..=24 {
+            w.step();
+            let v = w.velocity(cube).unwrap().0.y;
+            let t = f64::from(k) * h;
+            let (want, force) = if up > 0.0 {
+                (up - g * t, 0.0)
+            } else if cap_weights >= 1.0 {
+                (0.0, m * g)
+            } else {
+                (-(g - cap / m) * t, cap)
+            };
+            if up > 0.0 && want < 0.0 {
+                break;
+            }
+            assert!((v - want).abs() < 1e-9, "cap {cap_weights}, up {up}, step {k}: {v} against {want}");
+            let got = w.external_row_force(row).unwrap();
+            assert!((got - force).abs() < 1e-6, "cap {cap_weights}, up {up}, step {k}: {got} against {force}");
+        }
+    }
+}

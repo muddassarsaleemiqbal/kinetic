@@ -11,6 +11,8 @@
 //!   methods for the control of machines with friction", Automatica 30 (7), 1994).
 //! - **OneWay**: `λ ≥ 0`, `J v ≥ rate`, on the rate alone (a sprag clutch: Shigley's *Mechanical Engineering
 //!   Design*, 10th ed. 2015, chapter 16, on clutches).
+//! - **Resist**: `0 ≤ λ ≤ h cap`, `J v ≥ rate` while within the cap (OneWay's row bounded: a tool's plastic cutting
+//!   resistance, Reece's `P_max` held as an impulse bound, `terrain.md` §6.2, as a joint's dry friction is).
 //! - **Unilateral**: `λ ≥ 0`, `J v ≥ −gap / h` (a speculative contact: Catto, "Solver2D", 2024), an overlap pushed out
 //!   while biased at no more than the contacts' `MAX_PUSH`.
 //! - **Compliant**: an implicit spring-damper, its force read at the substep's end, `F = −k C₁ − c u₁`, as a soft
@@ -220,6 +222,7 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
             rigid(true_rate - rate, -most, most)
         }
         ExternalKind::OneWay { rate } => rigid(true_rate - rate, 0.0, f64::INFINITY),
+        ExternalKind::Resist { cap, rate } => rigid(true_rate - rate, 0.0, h * kn_math::det::max(cap, 0.0)),
         ExternalKind::Unilateral { .. } => rigid(v + one_sided(c), 0.0, f64::INFINITY),
         ExternalKind::Crush { cap, stroke, .. } => {
             let most = h * kn_math::det::max(cap, 0.0);
@@ -292,6 +295,6 @@ fn base(kind: ExternalKind) -> f64 {
     match kind {
         ExternalKind::Unilateral { gap } | ExternalKind::Crush { gap, .. } => gap,
         ExternalKind::Compliant { position, .. } => position,
-        ExternalKind::Bounded { .. } | ExternalKind::OneWay { .. } => 0.0,
+        ExternalKind::Bounded { .. } | ExternalKind::OneWay { .. } | ExternalKind::Resist { .. } => 0.0,
     }
 }

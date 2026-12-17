@@ -142,14 +142,14 @@ impl World {
     }
 
     /// Where an external row's gap or position stands now: as set, plus its motion since; `None` for a row not in
-    /// this world, or one that holds neither (a bounded or one-way row).
+    /// this world, or one that holds neither (a bounded, one-way or resisting row).
     #[must_use]
     pub fn external_row_position(&self, row: ExternalRowId) -> Option<f64> {
         let e = self.externals.get(row.0)?;
         let base = match e.kind {
             ExternalKind::Unilateral { gap } | ExternalKind::Crush { gap, .. } => gap,
             ExternalKind::Compliant { position, .. } => position,
-            ExternalKind::Bounded { .. } | ExternalKind::OneWay { .. } => return None,
+            ExternalKind::Bounded { .. } | ExternalKind::OneWay { .. } | ExternalKind::Resist { .. } => return None,
         };
         Some(base + e.moved)
     }
@@ -239,6 +239,7 @@ fn valid(kind: ExternalKind) -> bool {
     match kind {
         ExternalKind::Bounded { cap, slope, rate } => cap.is_finite() && slope.is_finite() && rate.is_finite(),
         ExternalKind::OneWay { rate } => rate.is_finite(),
+        ExternalKind::Resist { cap, rate } => cap.is_finite() && cap >= 0.0 && rate.is_finite(),
         ExternalKind::Unilateral { gap } => gap.is_finite(),
         ExternalKind::Compliant { stiffness, damping, position, least, most } => {
             stiffness.is_finite()
