@@ -280,6 +280,12 @@ where:
   - Renderer switches that side's chain to a slack 12-segment draped catenary off the idler flange so the player sees the
     exact failure and repairs it on foot by bleeding grease, prying the track back on, and pumping grease to spec.
 
+**Changed by `docs/decisions.md` §233 (2026-12-17).** The reduced form above had three unsourced constants (the 0.7,
+`k_climb_rate` and `F_guide`'s +35 %). `kn-track` holds the link on with Nadal's flange limit,
+`Y ≤ Q (tan δ − μ) / (1 + μ tan δ)`, `Q = 2 T sin(θ/2)` the load the runs press the link down with, and the link climbs
+as the run's end slides across the wheel, coming off once it has slid the flange's reach `h / tan δ`. Slack tension
+and shallow rubber lugs lower the limit by the same law (a 40° lug holds 0.46 of a 60° flange).
+
 ### 6.2 Rubber tracks (`track_rubber`) vs steel tracks (`track_chain`)
 
 | Property | Steel track (`track_chain`) | Rubber track (`track_rubber`) |

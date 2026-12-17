@@ -9,7 +9,9 @@
 //! Every model cites its published source in its module's doc comment; nothing is taken from any game. The §8
 //! validation cases are tests beside the models they check.
 
+pub mod detrack;
 pub mod pressure;
+pub mod rubber;
 pub mod running;
 pub mod shoe;
 pub mod steer;

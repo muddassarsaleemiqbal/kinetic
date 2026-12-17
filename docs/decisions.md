@@ -11515,3 +11515,35 @@ run's own centre.
 
 **Left for 1.14.** The steady-turn thrusts on a whole two-track machine in equilibrium (`R/2 ± M/B` within 10 %)
 need the machine's bodies; the three lumped rows' Jacobians (`tracks.md` §4.2) go with the series rows there.
+
+## 233. De-tracking by Nadal's flange limit; rubber tracks; 1.12's analytic tier done (plan 1.12, part 5) (2026-12-17)
+
+**Why.** TR-05: a properly tensioned track (45 mm sag) must hold a turn on a 25° side slope and a slack one (130 mm)
+must come off within a metre of travel (`tracks.md` §6.1, §8). Rubber tracks are the other half of §6.
+
+**Chosen** (`kn-track`).
+- `detrack/`: the design's reduced form had three constants with no source (the `0.7` on the sag ratio,
+  `k_climb_rate`, and `F_guide`). It is replaced by Nadal's flange limit (1908; the wheel-on-rail form in Wong,
+  *Theory of Ground Vehicles*, ch. 7), `Y ≤ Q (tan δ − μ) / (1 + μ tan δ)`, with `Q = 2 T sin(θ/2)` the load the two
+  runs press a link onto the wheel with. Slack lowers `T` and so `Q`, so the sag ratio falls out of the physics. Past
+  the limit the link slides up the flange as the run's end slides across the wheel and comes off once it has slid
+  `h / tan δ`; below it, tension draws it back, so a brief knock does not derail. `Climb::Off` stays off until put
+  back. `tracks.md` §6.1 carries a note.
+- `rubber/`: Euler–Eytelwein's capstan limit `T_slack e^{μθ}` for a friction-driven band, and the cords' stretch
+  `EA (L − L₀) / L₀` round the exact open-belt path. A rubber track's lugs use the same Nadal limit at their own
+  angle. Its ground pressure is the steel track's cell model with the steel cores' pitch as the rigid length under each
+  wheel, so no separate rim-following case was built.
+
+**Measured** (TR-05 by hand: 2450 N/m chain on 1.2 m spans, a 60° 40 mm flange, steel on steel `μ` 0.3, a 200 kN
+machine whose end three shoes carry their turning friction `μ_t` 0.897 sideways, 13.4 kN). At 45 mm sag, `T` 9.8 kN
+holds the link to 18.5 kN: it never comes off. At 130 mm, `T` 3.39 kN holds only 6.4 kN: off after 16 mm of belt travel
+in a 0.3 rad/s turn. A 40° rubber lug holds 0.457 of the steel flange at the same tension, matching the design's "about
+half".
+
+**Watch.** The outcome turns on the flange's friction: at 60° the 45 mm track holds up to `μ` ≈ 0.48 at this load.
+`μ` and the flange's angle and height are each part's own values, not the crate's.
+
+**1.12 stands at:** TR-01, TR-02, TR-03 (moment and centre shift), TR-04 and TR-05 (analytic tier) green in
+`kn-track`'s 19 tests. Left for 1.14 (`kn-couple-traction`), because each needs a machine's bodies or the link
+chain: the series rows on the solver, the full-detail link chain, TR-05 at full detail, TR-06 standstill, TR-07 tier
+agreement, TR-08 cost, and the steady-turn thrusts of a whole two-track machine.
