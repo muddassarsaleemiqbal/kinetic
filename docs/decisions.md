@@ -8533,3 +8533,39 @@ same terrain, and every step the loose soil plus the soil about to be dropped eq
 cut soil not yet taken. A bucket driven 2 m at 0.4 m deep through clay cuts its swept 16 × 8 cells' volume (by hand,
 `128 × 10,000 ρ` ticks, less at most a unit a cell for the floating sum of a cell's swept area), carries exactly what
 was dug, and pours it all back onto the ground.
+
+## 137. Scene T1, the terrain bench, and where T1 stands against its budget (plan 1.10) (2026-12-17)
+
+**The scene.** `kn_stress::terrain` holds the terrain scenes, each a `Site`: the multibody world, the terrain, the
+weather and the machines, stepped in `terrain.md` §6.5's phases (the machines read the ground and set their rows; the
+multibody step; their commits; the terrain step; the cut soil into their loads) and timed by side, so the terrain-only
+time (§7.2's Phase 1c gate) is every phase but the multibody solve. T1's excavator is a rig with ideal drives, as plan
+1.10 has it until 1e: its bucket follows a dig cycle through six rows that hold its velocity and keep it square, its
+carrier rests on the ground's columns (§135) and is driven along the trench ahead of the face. The trench is dug in
+2.5 m segments of 0.3 m passes, each of the two 1 m lanes in turn, from the trench already open behind the bucket,
+so the lip enters the bank only as it advances; the first segment starts from a pit dug at the start whose soil is
+dropped on the spoil line through the same cuts and deposits, so the ledger is exact from the first frame.
+
+**A lip cuts only as it advances.** `Bucket` takes the cut along its face's forward direction, `+y × (ends[1] −
+ends[0])`, level, at the lip's speed along it: a lip pressed down, lifted or drawn back forms no Reece wedge (Reece
+1964; McKyes 1985, ch. 4, whose wedge is ahead of an advancing face) and cuts nothing.
+
+**Pouring.** The bucket pours at Beverloo's rate (`circular_discharge`, Beverloo et al. 1961) through its mouth taken
+as a circular opening 0.8 m across, for the kind it holds most of. The slot form would fit a bucket's mouth better,
+but its constant is still the caller's until a cited value is found (#109); a circular opening as wide as the mouth is
+narrow is the cited law without an invented constant.
+
+**The bench.** `just stress-terrain [scene] [scales] [frames] [warm-up]` (kn-stress example `terrain`) measures each
+scene's terrain-only average and worst frame against §7.2, the multibody time beside it, checks the ledger after every
+frame against the ground itself (§136's `World::dug`), prints the ×8/×1 ratio, and compares the site's hash (the
+multibody world's state, the terrain's save and each machine's place in its cycle) after the run on one thread and
+on ten.
+
+**Where T1 stands (4-core development VM, ×1, 600 frames after 600).** Ledger exact on every frame; hashes on one and
+ten threads identical. Terrain-only 5.9 ms a frame on average, worst 23 ms, against 0.6 and 1.5 ms: it misses. The
+time is in two places: the terrain step while the lip cuts, 11–21 ms a frame, nearly all of it the caving check of
+every face near each cut cell (`set_bank` marks the 3 × 3 patches round a cut, and each 60 Hz tick checks every face in
+them); and the machines' reads and rows, about 2 ms a frame whatever they do, most of it the carrier's resting rows
+over its 4 m × 3 m footprint and the bucket's sweep. The owner's order is to finish the plan's work first and make it
+fast at the end, so both go to the speed phase, with this measurement as its starting point. The excavator digs a
+pass of about 1 t every 9 s.

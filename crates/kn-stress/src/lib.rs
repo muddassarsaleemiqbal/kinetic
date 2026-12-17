@@ -27,6 +27,7 @@ pub mod save;
 mod scene;
 mod scenes;
 mod stage;
+pub mod terrain;
 
 pub use composite::{Composite, Part};
 pub use couple::{Coupled, Grouped};

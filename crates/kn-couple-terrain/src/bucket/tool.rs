@@ -1,6 +1,8 @@
 //! A bucket through one step, in the terrain step's phases (`terrain.md` §6.5):
 //! 1. [`Bucket::prepare`] reads the ground half a step ahead of the lip and sets its cutting row to the cut found
-//!    there (Reece's draft, `kn_terrain_tool::cut`, for the soil kind at the lip's depth under the macro ground);
+//!    there (Reece's draft, `kn_terrain_tool::cut`, for the soil kind at the lip's depth under the macro ground).
+//!    A lip cuts only as it advances: along its face's forward direction, `+y × (ends[1] − ends[0])`, level; a lip
+//!    pressed down, lifted or drawn back cuts nothing, as Reece's wedge forms only ahead of an advancing face;
 //! 2. the multibody world steps;
 //! 3. [`Bucket::commits`] sweeps the lip's edge from where it was to where it is (`kn_terrain_tool::Stroke`) and
 //!    hands each cell's cut to the terrain as an [`Edit::Cut`], numbered by the bucket's body and its own order, so
@@ -58,8 +60,7 @@ impl Bucket {
         floor: (DVec3, Meters, Meters),
     ) -> Result<Self, JointError> {
         let lip = (ends[0] + ends[1]) * 0.5;
-        let advance = (ends[1] - ends[0]).cross(DVec3::Y);
-        let cutter = Cutter::new(world, body, lip, advance)?;
+        let cutter = Cutter::new(world, body, lip, forward(ends))?;
         let load = Load::new(body, floor.0, floor.1, floor.2).ok_or(JointError::NoSuchBody)?;
         Ok(Self { id, cutter, load, stroke: Stroke::new(CELL), ends, rake, before: None, sub: 0 })
     }
@@ -97,16 +98,17 @@ impl Bucket {
         self.cutter.prepare(world, advance, found.as_ref().map(|(c, _)| c))
     }
 
-    /// The cut half a step ahead of the lip, and the way the lip moves; `None` where the lip is out of the bank or
-    /// still.
+    /// The cut half a step ahead of the lip, and its forward direction; `None` where the lip is out of the bank or
+    /// not advancing.
     fn cut_ahead(&self, world: &World, ground: &kn_terrain_world::World) -> Option<(Cut, DVec3)> {
         let ahead = self.cutter.ahead(world)?;
         let [a, b] = self.ends_now(world)?;
         let (v, w) = world.velocity(self.load.body())?;
         let centre = world.pose(self.load.body())?.position;
         let lip = (a + b) * 0.5;
-        let speed = v + w.cross(lip - centre);
-        if speed.length() < STILL {
+        let ahead_of = forward([a, b]);
+        let speed = (v + w.cross(lip - centre)).dot(ahead_of);
+        if speed.is_nan() || speed < STILL {
             return None;
         }
         let cell = CellPos::under(Meters::new(ahead.x), Meters::new(ahead.z));
@@ -132,9 +134,9 @@ impl Bucket {
             adhesion: soil.adhesion,
             surcharge: Pascals::new(0.0),
             density: KilogramsPerCubicMeter::new(density),
-            speed: MetersPerSecond::new(speed.length()),
+            speed: MetersPerSecond::new(speed),
         })?;
-        Some((found, speed.normalize_or_zero()))
+        Some((found, ahead_of))
     }
 
     /// Phase 3: the cuts the lip's edge made over the step, from where it was to where it is, as the terrain's
@@ -194,6 +196,13 @@ impl Bucket {
         }
         commits
     }
+}
+
+/// A lip's forward direction from its ends: `+y × (ends[1] − ends[0])`, level, a unit vector (zero for a lip
+/// standing upright).
+fn forward(ends: [DVec3; 2]) -> DVec3 {
+    let f = DVec3::Y.cross(ends[1] - ends[0]);
+    DVec3::new(f.x, 0.0, f.z).normalize_or_zero()
 }
 
 /// Whether either end of a lip at `ends` is under the bank's surface.

@@ -32,6 +32,12 @@ test-crate crate:
 stress *args:
     cargo run --release -p kn-stress --example stress -- {{args}}
 
+# The terrain stress bench, optimised: the terrain scenes T1-T6 or one, at each scale, against their terrain-only
+# budgets, the ledger checked every frame, and the hashes on one thread and ten (kn-stress example `terrain`;
+# `just stress-terrain t1 1,2 600 60`). Not part of `ci`.
+stress-terrain *args:
+    cargo run --release -p kn-stress --example terrain -- {{args}}
+
 # The fuzzer, optimised, for `minutes` (seeded and deterministic; prints each failure's seed). Not part of `ci`.
 fuzz minutes first="1":
     cargo run --release -p kn-stress --example fuzz -- {{minutes}} {{first}}
