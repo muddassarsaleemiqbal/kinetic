@@ -10751,6 +10751,7 @@ crate, the two `lib.rs` files merge by module.
   owner; changing the shared solver files was not needed. So every driveline row that holds a position (a compliant
   shaft, a lash, a Hooke joint's phase) is set each step from the hinges' own angles: `Torsion` sets its springs'
   positions and stops' gaps to the twist `Σ rₖ θₖ − x₀`, and the solver carries them on within the step only.
+  (Fixed in the solver by §242; `Torsion` now measures the twist once and lets the solver carry it.)
 - **A compliant shaft with backlash is two one-sided spring rows**, not a spring in series with stops on an extra
   inertia: each flank's row is `Compliant` with its force bounded to push only (`least` 0), its position the flank's
   gap, so inside the deadband neither pushes, a flank met within a step is met inside the solve, and which row carries
@@ -10855,6 +10856,7 @@ run at 2.4 kHz at every eighth of the run.
   one-way row is not). **For the owner**: rows on coupled shafts that must stop a train abruptly need this fixed
   before 1.19 hangs stops or rigid lash on real gearboxes; the reproduction is three lines (two 0.01 kg·m² hinges,
   coupling `(a, 10), (b, 270)`, 10 N·m on `a`, a stop on `b` at −0.5 rad).
+  (Fixed by §242; MECH-03's stop is now two `Unilateral` rows on the output, and holds 270.000 N·m at −0.5 rad.)
 - **Results** (`kn-couple-machines/src/tests/gear.rs`): MECH-03 free ratio −0.0370370370 against −1/27 (3.6e-10
   relative), held 270.000 N·m (5e-14 relative) with the output at −0.500 rad; DT-03's kinematic half: the Willis
   equation to 1e-9 of the speeds with all three members driven, and a held ring giving 4.000000 (k = 3). Estimates:
@@ -10989,6 +10991,7 @@ run at 2.4 kHz at every eighth of the run.
   use rates, or re-measure what they need from angles each step (§203), and the Hooke joint corrects its own phase;
   but a torsion spring measured across a locked clutch or a geared row under load would read this drift as twist.
   Not fixed here, as §207 says why.
+  (Fixed by §242: the power split's ring now stays within 2e-9 rad of its start, the leg row's angles within 4e-9.)
 
 ## 213. What the drivetrain costs, measured and not optimised; MECH-07 left for the coupled network (plan 1.17, close) (2026-12-17)
 
@@ -11746,3 +11749,61 @@ a cube at `−mg/k` with no creep over 1 s, and with `τ` 1e-4 the hold creeps a
 carries `−C` and the cube gains `h(P−C)/m` a step; a pair lies on its ellipse (the box corner would read 2) and, equal
 caps pushed on the diagonal, each carries `−a/√2`. Measured on the way: with `τ` 1e-6 the cube fell asleep creeping
 0.6 mm/s, under the sleep speed; the drive-awake fix (§4.2 step 6) is where that belongs, not this row.
+
+## 242. External rows on joints' coordinates are re-read after the projection, held in it when bound, and held through the free motion (issue #114) (2026-12-17)
+
+Plan 1.17 found three faults in rows on shafts that are also in a ratio coupling (§203, §207, §212). One cause runs
+through all three: the substep's projection (`project.rs`, Cline and Pai's post-stabilisation) moves joints after
+`move_externals` has moved the external rows on, and external rows neither saw that move nor took part in it.
+
+- **The cause.** A coupling's projection puts its position error back on its joints, mass-weighted (`M⁻¹ Jᵀ y`). An
+  external row's carried position was `travel + h J (v − v_free)` only, so (1) a spring from a coupled shaft read its
+  twist short by the coupling's share of every substep's correction, building up over steps (0.165 against 0.218 rad
+  in §203's case; 0.19 rad in 0.5 s in the new drivetrain test); (3) a rigid bounded row in a coupling's block was left
+  out of the projection, which put the coupling's correction on the side the row was holding, so the row's rates held
+  but its angles drifted by about the free motion's curvature each substep (12.5 rad in 1 s on §212's power split).
+  (2) A stop on a coupled shaft had a second cause on top: couplings' and joint stops' impulses are held through the
+  free motion (`held.rs`), external rows' were not, so on the step after a strike the coupling's held impulse pushed
+  the shaft into the stop with nothing against it, and `integrate_positions`' correction `h (q̇ − q̇_free)` threw the
+  shaft 0.47 rad back off it on the 27:1 pair; the coupling's projection then put it back into the stop. That is §207's
+  540, 0, 540 and, as a one-way row, its divergence.
+- **The fix, three parts, all for rows whose sides are joints' coordinates alone on trees that hold forces**
+  (`external.rs`, `on_coordinates`):
+  1. After the projection, `Scene::measure_externals` re-reads such a row's position from its joints' travel since the
+     substep's start, `start + Σ jₓ (q − q_start)` (`View::coordinate_travel`), into both its carried `moved` and the
+     end its spring is read at while relaxing.
+  2. A rigid row that bound in the biased pass (impulse strictly inside its bounds, no compliance:
+     `holds_in_projection`) is an equality in its block's projection, held where the biased pass left it, as a joint's
+     stop that pushes or its friction that sticks already is; a `Unilateral` stop also gives back any overlap, as a joint
+     stop does (the biased pass pushes overlap out at `MAX_PUSH` only, and a train's strike overlapped by 2.1e-5 rad).
+  3. Its kept impulse, clamped into what its kind allows now, is held through the next free motion with the
+     couplings' (`held_external`, `held.rs`), and the row starts its solve from it (`Row::held`). Springs and crush
+     zones are not held: their integration splits their impulse between the passes (`external_terms`), and neither is
+     a bounded or resisting row held at its cap (§227's `saturated`), a steady force whose impulse §227 splits the same
+     way; at its biased bound, it is not held in the projection either. §241's series row is neither: its bound is a
+     friction ellipse shared with its partner (`series.rs`).
+- **Why joints' coordinates only.** A body side's travel along a row has no coordinate to read it from (the row's
+  direction turns with the body), the scenes' body-side rows (`kn-couple-terrain`) showed none of these faults, and
+  leaving them alone keeps every scene's hash. A row on a tree that does not hold forces is left as it was: its joints
+  are not moved by a held impulse, and the probes showed uncoupled hinges exact before the fix.
+- **Results** (`kn-physics` `tests/external_coupled.rs`, all failing before): a spring from a coupled shaft reads
+  `θ_a − θ_b` to 1e-12 every step (it read 0.00537 against 0.00541 at the first); a stop on the §207 pair holds
+  270 N·m to 1e-9 at −0.5 rad every step once struck, as `Unilateral` (the step after) and as a one-way row (four steps
+  after; it was past the stop by 1.4e-9 rad and its force 270.0009 before then), and on the three-stage 27:1 train
+  (it held 0 on alternate steps); a rigid clutch under load across a coupled shaft keeps `2 θ_a − θ_b` within 1e-8 (it
+  was 3.5e-5 after one step and grew). In the drivetrain (`kn-couple-machines`): MECH-03 holds 270.000 N·m with the
+  output at −0.5 rad on two `Unilateral` rows (held 0, the output at −87.6 rad, without the fix); the power split's
+  ring stays within 2e-9 rad of its start (−11.5 rad before) and the leg row's angles within 4e-9 rad (23 rad before);
+  a half-shaft from a 14.8:1 geared axle carries the hinges' twist to 1e-18 across steps with and without lash.
+- **Workarounds removed.** `Torsion` measures the twist from the hinges once, at the first step, and lets the solver
+  carry it (a row is set again only when its kind changes, at the carried position); its `twist()` reads the solver's
+  position. MECH-03's stop is two `Unilateral` rows, not the output hinge's limit, and the test rig's limited shaft is
+  gone. The Hooke joint's phase correction stays: it is the design's way to hold its angle relation (§205), not a
+  workaround.
+- **Left, measured.** A coupled spring's steady twist reads 3.2e-5 rad (0.04 %) above `F / k` at `k` = 100, `c` = 1:
+  the coupling's projection moves the spring's shaft by its share each substep, and the damper reads that move as rate.
+  Adding the projection's shift over `h` to the relaxing pass's damper term over-corrected (0.083236 against 0.083270),
+  so it was not kept; the test allows 1e-3.
+- **Scenes and fuzz.** Every scene's hash at 1200 steps is unchanged (the scenes' external rows all have a body side),
+  pool and one thread the same; the five-minute fuzz from seed 100000 failed none of 50 runs on main and none of 49
+  with the fix.

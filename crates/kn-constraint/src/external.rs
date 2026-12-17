@@ -49,12 +49,7 @@ impl Scene<'_> {
     pub(crate) fn external_rows(&self, ei: usize, rows: &mut Vec<Row>) {
         let Some(e) = self.externals.get(ei) else { return };
         let h = self.substep();
-        let mut sides = [Side::Still; 3];
-        for (slot, side) in sides.iter_mut().zip(&e.sides) {
-            if let Some(side) = side {
-                *slot = self.external_side(side);
-            }
-        }
+        let sides = self.external_sides(ei);
         if sides.iter().all(|s| *s == Side::Still) {
             return;
         }
@@ -63,16 +58,25 @@ impl Scene<'_> {
         // Held at its cap over the last substep (`store_external`), or new, with no substep yet to say.
         let saturated = matches!(e.kind, ExternalKind::Bounded { .. } | ExternalKind::Resist { .. })
             && (e.lambda_step <= 0.0 || e.saturated);
+        let held = self.held_external(ei, &sides, h);
         let mut row = Row {
             sides,
-            kind: Kind::External { kind: e.kind, start: c, was: 0.0, end: None, saturated, partner: e.partner },
+            kind: Kind::External {
+                kind: e.kind,
+                start: c,
+                was: 0.0,
+                end: None,
+                saturated,
+                partner: e.partner,
+                hold: false,
+            },
             owner: Owner::External(ei),
             c,
             mass: 0.0,
             share: 1.0,
             fast: NO_FAST,
             lambda,
-            held: 0.0,
+            held,
         };
         let (travel, was) = self.free_motion(&row, h);
         // Its position is kept from the substep's start, but a row on a tree that holds forces is built where that
@@ -132,6 +136,59 @@ impl Scene<'_> {
         })
     }
 
+    /// External row `ei`'s sides as built this substep (`external_rows`), all still if it is gone.
+    pub(crate) fn external_sides(&self, ei: usize) -> [Side; 3] {
+        let mut sides = [Side::Still; 3];
+        if let Some(e) = self.externals.get(ei) {
+            for (slot, side) in sides.iter_mut().zip(&e.sides) {
+                if let Some(side) = side {
+                    *slot = self.external_side(side);
+                }
+            }
+        }
+        sides
+    }
+
+    /// The impulse external row `ei` on `sides` holds through the free motion of a substep `h` (`held.rs`), as a joint's
+    /// stop holds its own: its kept impulse, within what its kind now allows, for a rigid row on joints' coordinates
+    /// alone (see [`Scene::on_coordinates`]); none for any other. Its row starts its solve from it, the free motion
+    /// having applied it (`Row::held`).
+    ///
+    /// Unheld, a stop on a shaft in a ratio coupling held its load on alternate steps only (issue #114, decisions §207):
+    /// the coupling's impulse is held, so the free motion pushed the shaft into the stop with the coupling's whole load
+    /// and nothing against it, and the solve's correction of that push moved the shaft by its free motion's curvature
+    /// the other way (`h (q̇ − q̇_free)`, `Tree::integrate_positions`): 0.47 rad off the stop in one step on a 27:1 pair,
+    /// where only the coupling's projection put it back, into the stop. A spring, a crush zone and a row held at its cap
+    /// are not held: their impulses are split between the passes by their integration (`external_terms`).
+    pub(crate) fn held_external(&self, ei: usize, sides: &[Side; 3], h: f64) -> f64 {
+        let Some(e) = self.externals.get(ei) else { return 0.0 };
+        if e.lambda_step <= 0.0 || e.saturated || h <= 0.0 || !self.on_coordinates(sides) {
+            return 0.0;
+        }
+        let kept = e.lambda * h / e.lambda_step;
+        let (lo, hi) = match e.kind {
+            ExternalKind::Bounded { cap, slope, .. } => {
+                let most = h * kn_math::det::max(cap + slope * e.rate.abs(), 0.0);
+                (-most, most)
+            }
+            ExternalKind::OneWay { .. } | ExternalKind::Unilateral { .. } => (0.0, f64::INFINITY),
+            ExternalKind::Resist { cap, .. } => (0.0, h * kn_math::det::max(cap, 0.0)),
+            ExternalKind::Compliant { .. } | ExternalKind::Crush { .. } | ExternalKind::Series { .. } => return 0.0,
+        };
+        let held = kn_math::det::clamp(kept, lo, hi);
+        if held.is_finite() { held } else { 0.0 }
+    }
+
+    /// Whether a row's sides are joints' coordinates alone, on trees that hold forces (at least one): a row whose
+    /// travel its joints' coordinates give (`View::coordinate_travel`) and whose force the free motion can hold.
+    pub(crate) fn on_coordinates(&self, sides: &[Side; 3]) -> bool {
+        sides.iter().all(|s| match *s {
+            Side::Still => true,
+            Side::Dof { tree, .. } => self.holds(tree),
+            Side::Body { .. } => false,
+        }) && sides.iter().any(|s| matches!(s, Side::Dof { .. }))
+    }
+
     /// A side of an external row: a body's (its point placed where the body is now) or a joint's coordinates.
     fn external_side(&self, side: &ExternalSide) -> Side {
         match *side {
@@ -176,16 +233,43 @@ impl Scene<'_> {
     /// so it follows its sides as the joints' coordinates do. Read from `h J v` alone, a free body's spring missed the
     /// free motion's own travel and held a 62.8 kg cube 16 mm short of its `m g / k`.
     /// The row keeps that end for the relaxing pass.
+    ///
+    /// A rigid row on joints' coordinates alone that bound its sides here is held there by the projection too
+    /// (`holds_in_projection`).
     pub(crate) fn move_externals(&mut self, rows: &mut [Vec<Row>], h: f64) {
         for row in rows.iter_mut().flatten() {
             if let Owner::External(ei) = row.owner {
                 let rate = self.external_rate(row, Some(h));
+                let on_coordinates = self.coordinate_travel(row).is_some();
                 if let Some(e) = self.externals.get_mut(ei) {
                     e.moved += h * rate;
-                    if let Kind::External { end, .. } = &mut row.kind {
-                        *end = Some(base(e.kind) + e.moved);
+                    let at_end = base(e.kind) + e.moved;
+                    if let Kind::External { kind, start, was, end, saturated, hold, .. } = &mut row.kind {
+                        *end = Some(at_end);
+                        let at = At { c: row.c, start: *start, was: *was, end: None, saturated: *saturated };
+                        let v = if h > 0.0 { rate - (row.c - *start) / h } else { rate };
+                        *hold = on_coordinates && holds_in_projection(*kind, at, row.lambda, h, v);
                     }
                 }
+            }
+        }
+    }
+
+    /// Reads each external row on joints' coordinates alone where the substep's projection left its joints (a
+    /// coupling's, a stop's or a loop's, `project.rs`): its position at the substep's start and its joints' travel
+    /// since, `start + Σ jₓ (q − q_start)`, both its carried position and the end its spring is read at while relaxing.
+    /// Moved on by `h J v` alone, it missed what the projection moved its joints by: a spring across a shaft in a ratio
+    /// coupling read its twist short by the coupling's share of each substep's correction, which built up over the
+    /// steps, and a stop on a coupled shaft read a gap the coupling had taken (issue #114). A row with a body's side
+    /// keeps its move: a body's travel along a row has no coordinate to read it from.
+    pub(crate) fn measure_externals(&mut self, rows: &mut [Vec<Row>]) {
+        for row in rows.iter_mut().flatten() {
+            let Owner::External(ei) = row.owner else { continue };
+            let Some(travel) = self.coordinate_travel(row) else { continue };
+            if let (Some(e), Kind::External { start, end, .. }) = (self.externals.get_mut(ei), &mut row.kind) {
+                let at = *start + travel;
+                e.moved = at - base(e.kind);
+                *end = Some(at);
             }
         }
     }
@@ -319,6 +403,21 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
             }
         }
     }
+}
+
+/// Whether an external row of kind `kind`, standing `at`, with impulse `lambda` after the biased pass at the velocity
+/// `v`, over a substep `h`, is held where the pass left it by the projection: rigid (no compliance), and bound, its
+/// impulse strictly inside its bounds (a stop or a one-way row that pushed, a clutch or a resisting row that stuck).
+/// Such a row is an equality for that substep, as a joint's stop that pushes or its friction that sticks is
+/// (`project.rs`): left out, the projection of a coupling in its block put the coupling's correction on the side the
+/// row held, and a rigid clutch under load drifted by the free motion's curvature each substep (issue #114).
+fn holds_in_projection(kind: ExternalKind, at: At, lambda: f64, h: f64, v: f64) -> bool {
+    // A series row's bound is its friction ellipse, shared with its partner (`series.rs`): never an equality here.
+    if matches!(kind, ExternalKind::Series { .. }) {
+        return false;
+    }
+    let t = external_terms(kind, at, lambda, h, v, false);
+    t.soft == 0.0 && t.lo < lambda && lambda < t.hi
 }
 
 /// Where an external row stands for its terms: its position with the drift, `c`; at the substep's start, `start`, and

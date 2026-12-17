@@ -19,6 +19,7 @@ mod damping;
 mod detect;
 mod edit;
 mod external;
+mod external_coupled;
 mod found;
 mod fourbar;
 mod friction;

@@ -52,6 +52,7 @@ use kn_body::Place;
 use kn_math::DVec3;
 
 use crate::Scene;
+use crate::rows::Side;
 use crate::view::View;
 
 impl Scene<'_> {
@@ -160,6 +161,19 @@ impl Scene<'_> {
                             held.push((tree, link, DVec3::new(ratio * c.lambda / h, 0.0, 0.0)));
                         }
                     }
+                }
+            }
+        }
+        // A rigid external row on joints' coordinates holds its impulse as a stop does (`external.rs`, `held_external`).
+        for ei in 0..self.externals.len() {
+            let sides = self.external_sides(ei);
+            let lambda = self.held_external(ei, &sides, h);
+            if lambda == 0.0 {
+                continue;
+            }
+            for side in sides {
+                if let Side::Dof { tree, link, j } = side {
+                    held.push((tree, link, j * (lambda / h)));
                 }
             }
         }

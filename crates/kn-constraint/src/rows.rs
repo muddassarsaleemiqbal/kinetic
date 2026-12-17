@@ -81,14 +81,19 @@ pub(crate) enum Kind {
         start: f64,
         /// Its rate `J v` at the substep's start.
         was: f64,
-        /// Where the biased pass's move left it, `c + h J v` (`Scene::move_externals`): the position a spring's force
-        /// is read at while relaxing; `None` until then.
+        /// Where the biased pass's move left it, `c + h J v` (`Scene::move_externals`), and once the positions are
+        /// projected where they left it, read from its joints' coordinates (`Scene::measure_externals`): the position a
+        /// spring's force is read at while relaxing; `None` until the move.
         end: Option<f64>,
         /// A bounded row held at its cap over the last substep (its load then its cap's), and so taken to be a steady
         /// force through this one (`external.rs`, `external_terms`).
         saturated: bool,
         /// A series row's partner, by external index, whose force shares its friction ellipse (`series.rs`).
         partner: Option<usize>,
+        /// Whether the projection holds it at `end` (`external.rs`, `holds_in_projection`): a rigid row on joints'
+        /// coordinates alone that bound its sides in the biased pass, so the projection of the rows it shares a block
+        /// with (a coupling, a stop) moves its joints together and not across it.
+        hold: bool,
     },
     /// A compliant coupling's row (`kn-articulation`, `Compliant`): `J v − target + Σ_s Γ_ts λ_s = 0`, always free,
     /// with the coupling's compliance `Γ = Y / h` over its rows (`compliance` is this row's own, `Γ_tt`; the others

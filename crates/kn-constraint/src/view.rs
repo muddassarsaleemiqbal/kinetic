@@ -8,7 +8,7 @@ use kn_body::{BodyEntry, Place, Pose};
 use kn_math::DVec3;
 
 use crate::Scene;
-use crate::rows::{Kind, Row};
+use crate::rows::{Kind, Row, Side};
 
 /// How far two links of one tree may sit in each other before their contact pushes them apart, in metres: a
 /// machine's own fit. The builder takes a machine whose parts overlap by up to 1 mm (decisions §29 finding 9, §69:
@@ -112,6 +112,32 @@ pub(crate) trait View {
     fn holds(&self, tree: usize) -> bool {
         self.general_trees().binary_search(&tree).is_ok()
             && self.tree(tree).is_some_and(|t| !t.asleep && !t.links.is_empty())
+    }
+
+    /// How far a row on joints' coordinates alone has moved along itself since the substep's start, read from its
+    /// joints' coordinates: `Σ jₓ (q − q_start)`, exact for hinges and sliders. `None` unless every side that moves is
+    /// a hinge's or a slider's coordinate on a tree that holds forces (`external.rs`): a body's side has no coordinate
+    /// to read its travel from, only its velocities, and a joint on a tree that does not hold forces keeps no start.
+    fn coordinate_travel(&self, row: &Row) -> Option<f64> {
+        let mut travel = 0.0;
+        let mut any = false;
+        for side in &row.sides {
+            match *side {
+                Side::Still => {}
+                Side::Dof { tree, link, j } if self.holds(tree) => {
+                    let l = self.tree(tree)?.links.get(link)?;
+                    match (l.q, l.rk.start?) {
+                        (JointPos::Angle(q), JointPos::Angle(s)) | (JointPos::Travel(q), JointPos::Travel(s)) => {
+                            travel += j.x * (q - s);
+                            any = true;
+                        }
+                        _ => return None,
+                    }
+                }
+                Side::Dof { .. } | Side::Body { .. } => return None,
+            }
+        }
+        any.then_some(travel)
     }
 
     /// How much farther a row's side on joint coordinates (`j` on link `link` of tree `tree`) moves over the substep

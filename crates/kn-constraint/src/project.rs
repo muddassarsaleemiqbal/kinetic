@@ -41,6 +41,8 @@ impl Part<'_> {
             // A compliant coupling's row is a damper's: it has no position to hold.
             (Kind::Compliant { .. }, _) => None,
             (_, Owner::Coupling(ci)) => self.coupling_error(ci),
+            // An external row on joints' coordinates: where it stood at the substep's start and its joints' travel since.
+            (Kind::External { start, .. }, Owner::External(_)) => self.coordinate_travel(row).map(|t| start + t),
             (_, Owner::Loop { joint, row: r }) => self.loop_error(joint, r, row),
             (Kind::Limit, Owner::Limit { joint, upper }) => {
                 let j = self.joints.get(joint)?;
@@ -86,6 +88,14 @@ impl Part<'_> {
         match (row.kind, row.owner) {
             (Kind::Compliant { .. }, _) => None,
             (_, Owner::Coupling(_) | Owner::Loop { .. }) => Some(0.0),
+            // A rigid external row that bound its joints in the biased pass is held where that pass left it
+            // (`external.rs`, `holds_in_projection`); a stop, as a joint's stop is, with any overlap given back: the
+            // biased pass pushes an overlap out at no more than `MAX_PUSH`, and a coupled train's impact, held through
+            // the next free motion, overlapped its stop by more than that (2.1e-5 rad on the 27:1 pair, #114).
+            (Kind::External { hold: true, end, kind, .. }, _) => match kind {
+                kn_articulation::ExternalKind::Unilateral { .. } => end.map(|e| kn_math::det::max(e, 0.0)),
+                _ => end,
+            },
             (Kind::Normal { .. }, _) if row.lambda > 0.0 => Some(row.c + h * self.row_velocity(row)),
             // A hard stop also gives back any overlap, pushing this substep or not: the biased pass can leave a stop
             // that overlaps without impulse while a loop's soft rows pull its joint in, and unprojected the joint
@@ -264,7 +274,8 @@ impl Part<'_> {
             })
             .collect();
         let f = active.len();
-        if f == 0 {
+        // Held external rows alone stand where the biased pass left them already: nothing to project.
+        if active.iter().all(|(_, row, _)| matches!(row.kind, Kind::External { .. })) {
             return;
         }
         if let Some(y) = self.project_reduced(block, &active) {

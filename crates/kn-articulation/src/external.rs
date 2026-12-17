@@ -129,7 +129,8 @@ pub struct ExternalEntry {
     /// The substep `lambda` was taken over (0 for none).
     pub lambda_step: f64,
     /// How far its position has moved since its kind was set: `Σ h J v` over every substep since, at the velocity its
-    /// positions were moved with (the biased pass's).
+    /// positions were moved with (the biased pass's); for a row on joints' coordinates alone, re-read each substep from
+    /// its joints' travel once the projection has moved them (`kn-constraint`, `Scene::measure_externals`).
     pub moved: f64,
     /// Its generalized force over the last substep, `λ / h`.
     pub load: f64,

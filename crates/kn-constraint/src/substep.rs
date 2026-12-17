@@ -154,6 +154,9 @@ impl Scene<'_> {
                 p.project_contacts(rows, h);
             });
         });
+        if !self.externals.is_empty() {
+            self.measure_externals(&mut islands.rows);
+        }
         self.lone_take_back(false);
         self.lone_settle();
         self.lone_hand_out(true);
