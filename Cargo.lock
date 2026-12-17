@@ -3864,6 +3864,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-terrain-contact"
+version = "0.1.0"
+dependencies = [
+ "kn-terrain-soil",
+ "kn-units",
+ "libm",
+]
+
+[[package]]
 name = "kn-terrain-soil"
 version = "0.1.0"
 dependencies = [

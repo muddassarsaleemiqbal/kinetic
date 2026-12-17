@@ -59,6 +59,7 @@ kn-net networks 13
 
 kn-terrain-soil terrain 10
 kn-terrain-tool terrain 11
+kn-terrain-contact terrain 11
 kn-terrain-world terrain 12
 kn-terrain terrain 13
 

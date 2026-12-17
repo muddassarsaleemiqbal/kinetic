@@ -1,0 +1,16 @@
+[package]
+name = "kn-terrain-contact"
+version = "0.1.0"
+description = "The contact seam between soil and wheels, tracks and feet: the query, the sample and the commit, with bulldozing, multi-pass and slip-sinkage laws."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-terrain-soil.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true
