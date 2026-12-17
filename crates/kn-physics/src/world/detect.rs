@@ -9,7 +9,8 @@ use super::World;
 
 impl World {
     /// Candidate pairs (lower body first), sorted: their bounds overlap, at least one side is a link, no joint joins
-    /// them, they are not welded to each other through other links, and they are not told to ignore each other.
+    /// them or their welds (`may_touch`), they are not welded to each other through other links, and they are not
+    /// told to ignore each other.
     pub(crate) fn broad_phase(&mut self) -> Vec<(usize, usize)> {
         let mut broad = core::mem::take(&mut self.broad);
         let mut now = core::mem::take(&mut self.now);
@@ -31,13 +32,43 @@ impl World {
             self.active.welded = Some((structure, table));
         }
         if let Some((_, welded)) = &self.active.welded {
-            pairs.retain(|&(a, b)| {
-                welded.get(a).copied().flatten().is_none_or(|w| welded.get(b).copied().flatten() != Some(w))
-            });
+            pairs.retain(|&(a, b)| self.may_touch(welded.get(a).copied().flatten(), welded.get(b).copied().flatten()));
         } else {
-            pairs.retain(|&(a, b)| self.welded_to(a).is_none_or(|w| self.welded_to(b) != Some(w)));
+            pairs.retain(|&(a, b)| self.may_touch(self.welded_to(a), self.welded_to(b)));
         }
         pairs
+    }
+
+    /// Whether two bodies with these welds (`welded_to`) may touch: not when welded to the same link, nor when one's
+    /// weld hangs on its joint from the other's. A weld is one rigid body, so the joint between two welds joins them
+    /// as it joins its own two bodies, which never collide (`jointed`), as MuJoCo's parent filter keeps a body's geoms
+    /// from its parent's (MuJoCo documentation, Computation, Collision detection). A contact across it, between a body welded to
+    /// the joint's child and one welded to its parent, is blocked along its normal by the joint where the joint passes
+    /// near it: its mass was a cancelling sum's rounding (3e10 against links of a few kg) and its push-out of a
+    /// millimetre spun a chain's links to 2e4 rad/s in its first step (fuzz seed 100488, #43; `kn-physics` test
+    /// `a_plate_hinged_on_a_weld_beside_a_rod_does_not_collide_with_the_rod`).
+    pub(super) fn may_touch(&self, a: Option<(usize, usize)>, b: Option<(usize, usize)>) -> bool {
+        let (Some((tree, la)), Some((tb, lb))) = (a, b) else { return true };
+        if tree != tb {
+            return true;
+        }
+        let up = |link: usize| match self.trees.get(tree).and_then(|t| t.links.get(link)).map(|l| l.parent) {
+            Some(Parent::Link(p)) => self.weld_of(tree, p),
+            _ => None,
+        };
+        la != lb && up(la) != Some(lb) && up(lb) != Some(la)
+    }
+
+    /// The link `link` of tree `tree` is welded to (`welded_to`).
+    fn weld_of(&self, tree: usize, mut link: usize) -> Option<usize> {
+        let t = self.trees.get(tree)?;
+        while let Some(l) = t.links.get(link) {
+            match (l.parent, l.joint) {
+                (Parent::Link(p), Some((_, desc))) if matches!(desc.kind, JointKind::Fixed) => link = p,
+                _ => break,
+            }
+        }
+        Some(link)
     }
 
     /// The tree and link a body is welded to: up from its link through fixed joints to the first link that moves on
@@ -46,15 +77,8 @@ impl World {
     /// links to NaN in its first step (core stress gate, the fuzzer; `kn-physics` test
     /// `links_welded_across_each_other_do_not_collide`). `None` for a body that is not a tree's link.
     pub(super) fn welded_to(&self, body: usize) -> Option<(usize, usize)> {
-        let Some(Place::Link { tree, mut link }) = self.bodies.get(body).map(|b| b.place) else { return None };
-        let t = self.trees.get(tree)?;
-        while let Some(l) = t.links.get(link) {
-            match (l.parent, l.joint) {
-                (Parent::Link(p), Some((_, desc))) if matches!(desc.kind, JointKind::Fixed) => link = p,
-                _ => break,
-            }
-        }
-        Some((tree, link))
+        let Some(Place::Link { tree, link }) = self.bodies.get(body).map(|b| b.place) else { return None };
+        Some((tree, self.weld_of(tree, link)?))
     }
 
     /// The time contacts are found for: `detect_steps` steps.

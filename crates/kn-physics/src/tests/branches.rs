@@ -72,21 +72,24 @@ fn see_saw(branches: bool) -> Vec<DVec3> {
 
 /// Each boom weighs under a fifteenth of the rest, so it has blocks of its own, and its loop and seal friction are
 /// solved apart from the other's, which it reaches only through the beam. After a third of a second, in which the
-/// booms move 8 cm and brush the beam, every body stands within 1 µm of where the exact solve puts it (measured: 0.27
-/// µm). The see-saw is a chaotic pendulum: past that the two solves' orders of rounding grow about sevenfold every
-/// sixth of a second (1.8 µm at 0.5 s, 35 µm at 1 s), so the comparison was once made at 1 s within 10 µm and passed or
-/// failed by where the swing had carried a change of rounding (decisions §26, #76). Since a sticking seal holds its
-/// rod where its velocity takes it (`kn-constraint`, `project.rs`, round 22), the two solves part once by a sticking
-/// substep's `½ α h²` where one reads the seal's impulse a rounding inside its bound and the other at it: 0.24 µm
-/// until the tenth sixtieth, 2.95 µm from the eleventh on, unchanged after. Within 5 µm. The split's error step by
-/// step, free of the chaos, is [`the_split_parts_from_the_exact_solve_by_a_bounded_amount_each_step`].
+/// booms move 5 cm, every body stands within 160 µm of where the exact solve puts it (measured: 23 µm). Each step
+/// parts the split from the exact solve by at most 0.53 µm and 3.2e-5 m/s
+/// ([`the_split_parts_from_the_exact_solve_by_a_bounded_amount_each_step`], measured), and a parted velocity is
+/// carried: over 20 steps, at most 20 × 1 µm + (1 + 2 + … + 20) × 4e-5 m/s × 1/60 s = 160 µm. The heavier boom's
+/// block once rested on the beam its boom hangs from, which held the two within 3 µm; a body welded to a link no
+/// longer touches the link's parent (decisions §155), and the boom swings free. The see-saw is a chaotic pendulum:
+/// past that the two solves' orders of rounding grow, so the comparison was once made at 1 s within 10 µm and passed
+/// or failed by where the swing had carried a change of rounding (decisions §26, #76). A sticking seal holds its rod
+/// where its velocity takes it (`kn-constraint`, `project.rs`, round 22): the two solves part once by a sticking
+/// substep's `½ α h²` where one reads the seal's impulse a rounding inside its bound and the other at it (3.5 µm, the
+/// fifth sixtieth).
 #[test]
 fn light_branches_solved_apart_move_as_the_whole_tree_solved_at_once() {
     let (split, exact) = (see_saw(true), see_saw(false));
     let moved = exact.iter().zip(see_saw_start()).map(|(a, b)| (*a - b).length()).fold(0.0, f64::max);
     assert!(moved > 0.05, "the booms barely moved ({moved} m): nothing to compare");
     for (i, (a, b)) in split.iter().zip(&exact).enumerate() {
-        assert!((*a - *b).length() < 5e-6, "body {i}: {} m apart", (*a - *b).length());
+        assert!((*a - *b).length() < 1.6e-4, "body {i}: {} m apart", (*a - *b).length());
     }
 }
 
@@ -102,8 +105,8 @@ fn see_saw_start() -> Vec<DVec3> {
 /// no friction here: a seal's stick or slip is a decision the two solves may take a rounding apart, at most one
 /// step's friction impulse (`300 N × h` on a 1.8 kg rod, 0.7 m/s; measured 0.28 m/s once in 2 s with the booms
 /// swinging free), which [`light_branches_solved_apart_move_as_the_whole_tree_solved_at_once`] covers. Over 480
-/// steps, in which the booms swing to 2 m/s and brush the beam, the most one step parts the two is 0.46 µm and
-/// 2.0e-5 m/s (measured), with no growth over the run: within 2 µm and 1e-4 m/s.
+/// steps, in which the booms swing to 2 m/s, the most one step parts the two is 0.53 µm and
+/// 3.2e-5 m/s (measured), with no growth over the run: within 2 µm and 1e-4 m/s.
 #[test]
 fn the_split_parts_from_the_exact_solve_by_a_bounded_amount_each_step() {
     let (mut w, bodies) = see_saw_world(false, 0.0);

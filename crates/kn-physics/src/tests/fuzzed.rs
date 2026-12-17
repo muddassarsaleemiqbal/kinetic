@@ -1,7 +1,7 @@
 //! Chains the fuzzer built that once threw themselves apart (#43), cut to the fewest links that still did.
 
 use kn_math::{DQuat, DVec3};
-use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Seconds};
+use kn_units::{Meters, NewtonMeterSecondsPerRadian, NewtonMetersPerRadian, Radians, Seconds};
 
 use crate::{BodyDesc, BodyId, Compliance, JointDesc, JointKind, Material, Pose, Settings, Shape, World};
 
@@ -162,5 +162,187 @@ fn a_rod_rolling_fast_on_its_own_axis_gains_no_energy_at_its_bounces() {
     let (gained, e0, faults) = flung(&rod, &[(JointKind::Hinge { limits: None }, Compliance::default())], 130);
     println!("rod: gained {gained:.3e} J of {e0:.3e} J, {faults} faults");
     assert_eq!(faults, 0);
+    assert!(gained <= 1e-9 * e0, "gained {gained:.3e} J of {e0:.3e} J");
+}
+
+/// A joint's springs on its turning: stiffness (N·m/rad) and damping (N·m·s/rad).
+fn sprung(stiffness: f64, damping: f64) -> Compliance {
+    Compliance {
+        angular_stiffness: NewtonMetersPerRadian::new(stiffness),
+        angular_damping: NewtonMeterSecondsPerRadian::new(damping),
+        ..Compliance::default()
+    }
+}
+
+/// A link from its start, direction, shape, length (m) and mass (kg).
+fn link(at: [f64; 3], dir: [f64; 3], shape: Shape, len: f64, kg: f64) -> Link {
+    Link { at: DVec3::from_array(at), dir: DVec3::from_array(dir), shape, len, kg }
+}
+
+/// A capsule of this half length and radius (m).
+fn capsule(half_length: f64, radius: f64) -> Shape {
+    Shape::Capsule { half_length: Meters::new(half_length), radius: Meters::new(radius) }
+}
+
+/// A box of these half extents (m).
+fn block(half_extents: [f64; 3]) -> Shape {
+    Shape::Box { half_extents: DVec3::from_array(half_extents) }
+}
+
+/// A cylinder of this half length and radius (m).
+fn cylinder(half_length: f64, radius: f64) -> Shape {
+    Shape::Cylinder { half_length: Meters::new(half_length), radius: Meters::new(radius) }
+}
+
+/// Seed 100488's links 10 to 22, from a 0.09 kg rod 1.58 m long: a 0.8 g tab welded to its end, on a hinge on the tab
+/// a 0.47 kg plate 1.48 m long lying a millimetre into the rod beside the hinge, and ten links hanging below it.
+fn seed_100488() -> ([Link; 13], [(JointKind, Compliance); 12]) {
+    (seed_100488_links(), seed_100488_joints())
+}
+
+/// Seed 100488's links 10 to 22 (`seed_100488`).
+fn seed_100488_links() -> [Link; 13] {
+    [
+        link(
+            [0.3232516470998876, 8.206643748245055, -0.16013521122757618],
+            [-0.6629900523484941, -0.14900103662232073, -0.7336503810211066],
+            capsule(0.7516627062023208, 0.03905806257894122),
+            1.581441537562524,
+            0.0895627421685117,
+        ),
+        link(
+            [-0.7252283606747731, 7.971007319790642, -1.3203603978229266],
+            [-0.7187654286458253, -0.6813500387711021, 0.13834154564049203],
+            block([0.009777523879114899, 0.15628739794864155, 0.021980315849577374]),
+            0.019555047758229797,
+            0.0008024884816615353,
+        ),
+        link(
+            [-0.7392838529589068, 7.957683487242401, -1.3176551222909794],
+            [-0.5021736677406745, -0.8637385547692019, -0.04215823090558512],
+            block([0.740050693269444, 0.018596367980527946, 0.0040419904531114065]),
+            1.480101386538888,
+            0.47267437352269637,
+        ),
+        link(
+            [-1.482551794865198, 6.679262854721411, -1.3800535783083625],
+            [0.365574894661784, 0.5197205635260018, 0.7721693675879928],
+            block([0.02061422236711461, 0.02859912004615579, 0.003987341181039912]),
+            0.04122844473422922,
+            0.00037274758226647363,
+        ),
+        link(
+            [-1.467479710524413, 6.700690125251985, -1.3482182362112962],
+            [-0.5272863340379634, -0.037977198679732135, 0.848838532535632],
+            cylinder(0.013497611722784644, 0.2016533649058384),
+            0.02699522344556929,
+            0.11499602887833625,
+        ),
+        link(
+            [-1.481713922931563, 6.699664922287789, -1.3253036503562876],
+            [-0.8030635955973123, -0.47011428234193847, 0.36617130275929677],
+            capsule(0.006063570847115429, 0.004360839638011155),
+            0.020848820970253167,
+            1.278552972585892e-5,
+        ),
+        link(
+            [-1.4984568520638992, 6.689863593779682, -1.3176694104206146],
+            [-0.8627921681078801, 0.4132105716316678, 0.29128456557726107],
+            capsule(0.0, 0.014627546061983925),
+            0.02925509212396785,
+            0.01839327088240515,
+        ),
+        link(
+            [-1.5236979164257332, 6.701952107119364, -1.3091478536203618],
+            [-0.2771712159089695, 0.20903084333513375, 0.9378071356127262],
+            block([0.04111904148827775, 0.05334225402600285, 0.020152474015267513]),
+            0.0822380829765555,
+            0.002793572219182452,
+        ),
+        link(
+            [-1.5464919458783677, 6.7191424029582185, -1.2320243925858365],
+            [0.015856900955134545, -0.7270679587268183, 0.6863823585181346],
+            block([0.45794657535004246, 0.007550435089985051, 0.026957732674266092]),
+            0.9158931507000849,
+            0.4890799338536511,
+        ),
+        link(
+            [-1.5319687189022304, 6.053225839466833, -0.603371491657707],
+            [-0.24399990906685579, -0.13400174529578215, -0.9604725798444486],
+            capsule(0.20041109133018759, 0.025536948195831542),
+            0.45189607905203827,
+            0.005895431728415133,
+        ),
+        link(
+            [-1.6422313210985964, 5.9926709761815395, -1.037405284526409],
+            [0.6553107209508182, -0.3115553402209046, -0.6881141831024524],
+            cylinder(0.30798423568421773, 0.13035966079807948),
+            0.6159684713684355,
+            0.23046909178453268,
+        ),
+        link(
+            [-1.2385805780431736, 5.800762709518996, -1.4612619260189663],
+            [0.17200365772840115, -0.8799968872957311, 0.44274170808483304],
+            cylinder(0.021280561564430613, 0.003874531364559218),
+            0.04256112312886123,
+            5.2018185982496895e-5,
+        ),
+        link(
+            [-1.2312599091879806, 5.763309053645788, -1.4424183416668854],
+            [0.6563125115168623, -0.03175421609158899, -0.7538206397989093],
+            cylinder(0.007271847098282316, 0.014769506947496996),
+            0.014543694196564632,
+            4.2302084445274445e-5,
+        ),
+    ]
+}
+
+/// The joints between seed 100488's links 10 to 22 (`seed_100488`): each one's kind and its springs on its turning.
+fn seed_100488_joints() -> [(JointKind, Compliance); 12] {
+    [
+        (JointKind::Fixed, sprung(639044676.4410297, 10128.99895770758)),
+        (
+            JointKind::Hinge { limits: Some([Radians::new(0.0), Radians::new(1.779178155329927)]) },
+            sprung(6.060514419102942, 0.0019884155608513756),
+        ),
+        (JointKind::Hinge { limits: Some([Radians::new(0.0), Radians::new(0.17009300866767976)]) }, sprung(0.0, 0.0)),
+        (JointKind::Ball, sprung(0.0, 0.0)),
+        (JointKind::Fixed, sprung(0.0, 0.0)),
+        (JointKind::Ball, sprung(706820.3441259412, 32.21672489494492)),
+        (
+            JointKind::Slider { limits: Some([Meters::new(0.0), Meters::new(0.2725012876752118)]) },
+            sprung(4810080.172032885, 0.014196178724967496),
+        ),
+        (JointKind::Slider { limits: Some([Meters::new(0.0), Meters::new(0.27681342110471513)]) }, sprung(0.0, 0.0)),
+        (JointKind::Fixed, sprung(15013.80259123584, 944423.8665138285)),
+        (
+            JointKind::Hinge { limits: Some([Radians::new(0.0), Radians::new(1.3268469090719628)]) },
+            sprung(29601163.888336398, 9749.164456524131),
+        ),
+        (JointKind::Ball, sprung(238503.46642009233, 48838.16466993763)),
+        (JointKind::Fixed, sprung(0.0, 0.0)),
+    ]
+}
+
+/// Seed 100488's chain at rest 8 m up, at 60 Hz in four substeps: a plate hinged on a tab welded to a rod's end, lying
+/// a millimetre into the rod beside the hinge. Nothing gives the chain energy, so it never holds more than it started
+/// with (to rounding, 1e-9 of it). The tab and the rod are one rigid body, so the hinge joins the plate to the rod as
+/// it joins it to the tab, and they do not collide. Their contact was blocked along its normal by the hinge: its mass
+/// was 3e10 kg, and its push-out spun the chain's links to 2e4 rad/s in its first step (#43).
+#[test]
+fn a_plate_hinged_on_a_weld_beside_a_rod_does_not_collide_with_the_rod() {
+    let (links, joints) = seed_100488();
+    let mut world = World::new(Settings { step: Seconds::new(1.0 / 60.0), substeps: 4, ..Settings::default() });
+    let ground = Pose::at(DVec3::new(0.0, -0.5, 0.0));
+    world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(200.0, 1.0, 200.0)), Material::CONCRETE, ground)).unwrap();
+    let bodies = built(&mut world, &links, &joints);
+    let e0 = energy(&world, &bodies);
+    let mut gained = f64::NEG_INFINITY;
+    for _ in 0..30 {
+        world.step();
+        gained = gained.max(energy(&world, &bodies) - e0);
+    }
+    println!("plate: gained {gained:.3e} J of {e0:.3e} J, {} faults", world.faults());
+    assert_eq!(world.faults(), 0);
     assert!(gained <= 1e-9 * e0, "gained {gained:.3e} J of {e0:.3e} J");
 }

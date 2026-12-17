@@ -9324,3 +9324,26 @@ to I, on the pool and one thread alike: none steps a general tree in that time),
 **Tests.** `a_light_pin_on_a_stiff_sprung_ball_flung_at_the_ground_gains_no_energy` (it faults without the armature)
 and `a_rod_rolling_fast_on_its_own_axis_gains_no_energy_at_its_bounces` (1.6e5 J gained with the first order), in
 `kn-physics`'s `tests/fuzzed.rs`.
+
+## 155. Bodies welded to two links that a joint joins do not collide (#43) (2026-12-17)
+
+**Decision.** Two bodies never collide when the link one is welded to hangs on its joint from the link the other is
+welded to (`kn-physics`, `world/detect.rs`, `may_touch`), as two bodies joined directly by a joint never have. A weld
+is one rigid body, so the joint between two welds joins every body of the one to every body of the other. This is the
+rule of MuJoCo's parent filter, which keeps the geoms of a body from those of its parent (MuJoCo documentation,
+Computation, Collision detection).
+
+**Why.** Fuzz seed 100488 threw its chain apart in its first step: a 0.47 kg plate on a hinge on a tab welded to a
+rod's end lay a millimetre into the rod beside the hinge. The hinge blocked their contact along its normal, so its
+mass was a cancelling sum's rounding (3e10 kg), and its push-out spun the chain's links to 2e4 rad/s. The contact
+between the plate and the tab was already left out (the hinge joins them); the one with the rod, the same rigid body,
+was not. The test `a_plate_hinged_on_a_weld_beside_a_rod_does_not_collide_with_the_rod` holds the 13 links: before,
+they gained 1,303 J of 94 J in 30 steps; now none, to rounding.
+
+**What it changes.** Scenes A to I and the eleven saves are bit for bit as before. The fuzzer's sweep of 200 seeds
+fails 13, not 20. In the see-saw of `kn-physics` `tests/branches.rs` the heavier boom's block, welded to the boom,
+rested on the beam the boom hangs from, which held the split and the exact solve within 3 µm; it now passes through,
+the boom swings free and the split's parting of at most 3.2e-5 m/s a step is carried. Its bound at a third of a second
+is now 160 µm, summed by hand from the per-step bound (measured: 23 µm). A builder who wants a part to stop against the
+part it hangs from gives the joint a limit.
+
