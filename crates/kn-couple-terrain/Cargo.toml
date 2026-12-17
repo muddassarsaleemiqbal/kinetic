@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 kn-math.workspace = true
 kn-physics.workspace = true
+kn-terrain.workspace = true
 kn-terrain-soil.workspace = true
 kn-terrain-tool.workspace = true
 kn-terrain-world.workspace = true

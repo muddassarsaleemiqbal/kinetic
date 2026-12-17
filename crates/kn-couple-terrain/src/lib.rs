@@ -3,14 +3,17 @@
 //! yields onto Bekker's virgin curve without floating above firm clay; a tool's lip as a resisting row capped at
 //! Reece's draft, so a weak drive stalls against the bank and a strong one cuts at its own speed; the soil it cuts
 //! comes out of the bank into a ledger at its exact mass, and rides on its body as a payload;
-//! and a rigid body rests on the ground's columns through one-sided rows and Coulomb's friction.
+//! a rigid body rests on the ground's columns through one-sided rows and Coulomb's friction; and a bucket hands its
+//! cuts to the terrain step as sorted commits, carries what the terrain took for it and pours it as parcels.
 
+mod bucket;
 mod cutter;
 mod load;
 mod pad;
 mod rest;
 mod take;
 
+pub use bucket::Bucket;
 pub use cutter::Cutter;
 pub use load::Load;
 pub use pad::{Ground, Pad};

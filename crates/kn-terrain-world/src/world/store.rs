@@ -2,7 +2,7 @@
 
 use kn_terrain_soil::{Ledger, SoilKind};
 
-use crate::coord::{BlockKey, CellPos, PatchKey};
+use crate::coord::{BlockKey, CellPos, PATCH_CELLS, PatchKey};
 use crate::directory::Directory;
 use crate::loose::LooseBlock;
 use crate::macro_tile::MacroMap;
@@ -133,6 +133,46 @@ impl World {
             p.set_bank(cell, units);
         }
         self.shaken(cell);
+    }
+
+    /// What a cut of up to `units` at `cell` would take: how far the bank can go down before bedrock, and the ticks of
+    /// each kind that come out (a unit of bank at a whole density `ρ` weighs exactly `ρ` ticks; `terrain.md` §2.4).
+    /// `None` where nothing would come out: no strata, bedrock reached, or a count past an integer.
+    #[must_use]
+    pub fn cut_ticks(&self, cell: CellPos, units: i64) -> Option<(i64, [u64; 8])> {
+        let strata = self.strata(cell)?;
+        let depth = self.original_units(cell) - self.solid_units(cell);
+        let lower = units.min(strata.soil_depth() - depth).max(0);
+        if lower == 0 {
+            return None;
+        }
+        Some((lower, strata.ticks(depth, lower)?))
+    }
+
+    /// The bank dug out below the macro ground, over every made patch, by kind, to the tick: what the ground has lost
+    /// to cuts and caving, worked out from the ground itself. A cell raised above the macro ground counts nothing.
+    /// `None` where a count passes an integer.
+    #[must_use]
+    pub fn dug(&self) -> Option<Ledger> {
+        let mut sum = Ledger::default();
+        for (key, patch) in self.patches.iter() {
+            let origin = key.origin();
+            for z in 0..PATCH_CELLS {
+                for x in 0..PATCH_CELLS {
+                    let cell = CellPos::new(origin.x + x, origin.z + z);
+                    let (Some(bank), Some(original)) = (patch.bank(cell), patch.original(cell)) else { continue };
+                    let depth = i64::from(original) - i64::from(bank);
+                    if depth <= 0 {
+                        continue;
+                    }
+                    let ticks = self.strata(cell)?.ticks(0, depth)?;
+                    if !SoilKind::ALL.iter().zip(ticks).all(|(&k, n)| sum.add(k, n)) {
+                        return None;
+                    }
+                }
+            }
+        }
+        Some(sum)
     }
 
     /// Marks the patches whose faces `cell` can reach for a caving check, and wakes the loose soil around it.

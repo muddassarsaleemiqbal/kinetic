@@ -1,6 +1,6 @@
 //! The five phases of a terrain step (`terrain.md` §6.5).
 
-use kn_terrain_soil::SoilKind;
+use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{CellPos, MacroMap, PatchKey, SaveError, World, advance_parcels, cave_pass, relax_pass};
 use kn_units::{Meters, MetersPerSecond, Seconds};
 
@@ -24,6 +24,14 @@ pub enum Edit {
         cell: CellPos,
         /// The bank's new height.
         units: i32,
+    },
+    /// Lowers the bank at `cell` by up to `units` (40 µm units), no deeper than bedrock, and keeps what comes out,
+    /// to the tick, for the body that cut it ([`Terrain::take_cut`]): a tool's cut whose soil it carries away.
+    Cut {
+        /// The cell.
+        cell: CellPos,
+        /// How far down.
+        units: i64,
     },
     /// Drops loose soil on `cell`.
     Deposit {
@@ -51,7 +59,7 @@ impl Edit {
     /// The cell the edit is about: a launch's is the cell under its start.
     fn cell(&self) -> CellPos {
         match self {
-            Self::Bank { cell, .. } | Self::Deposit { cell, .. } => *cell,
+            Self::Bank { cell, .. } | Self::Cut { cell, .. } | Self::Deposit { cell, .. } => *cell,
             Self::Launch { position: [x, _, z], .. } => CellPos::under(*x, *z),
         }
     }
@@ -82,18 +90,20 @@ pub struct StepReport {
     pub weathered: bool,
 }
 
-/// The terrain: its world and the count of steps run.
+/// The terrain: its world, the count of steps run, and the soil cut for each body not yet taken away.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Terrain {
     world: World,
     step: u64,
+    /// Each body's cut soil, by body.
+    cut: Vec<(u32, Ledger)>,
 }
 
 impl Terrain {
     /// Fresh terrain over `ground`.
     #[must_use]
     pub fn new(ground: MacroMap) -> Self {
-        Self { world: World::new(ground), step: 0 }
+        Self { world: World::new(ground), step: 0, cut: Vec::new() }
     }
 
     /// The world.
@@ -121,7 +131,7 @@ impl Terrain {
             (PatchKey::of(a.edit.cell()), a.body, a.sub).cmp(&(PatchKey::of(b.edit.cell()), b.body, b.sub))
         });
         for c in commits {
-            self.apply(c.edit);
+            self.apply(c);
         }
         let mut report = StepReport::default();
         if self.step.is_multiple_of(RELAX_EVERY) {
@@ -143,13 +153,46 @@ impl Terrain {
         report
     }
 
-    fn apply(&mut self, edit: Edit) {
-        match edit {
+    /// The soil cut so far for each body and not yet taken, by body: what a step's [`Edit::Cut`]s took from the bank,
+    /// to the tick. The coupling takes it after every step into the bodies' loads.
+    #[must_use]
+    pub fn cut(&self) -> &[(u32, Ledger)] {
+        &self.cut
+    }
+
+    /// Takes the soil cut for every body, by body, leaving none.
+    pub fn take_cut(&mut self) -> Vec<(u32, Ledger)> {
+        core::mem::take(&mut self.cut)
+    }
+
+    fn apply(&mut self, commit: Commit) {
+        match commit.edit {
             Edit::Bank { cell, units } => self.world.set_bank(cell, units),
+            Edit::Cut { cell, units } => self.cut_bank(commit.body, cell, units),
             Edit::Deposit { cell, kind, ticks } => self.world.deposit_wide(cell, kind, u64::from(ticks)),
             Edit::Launch { kind, ticks, position, velocity } => {
                 let _ = self.world.launch(kind, ticks, position, velocity);
             }
+        }
+    }
+
+    /// Lowers `cell` by up to `units` into `body`'s cut soil; a cell whose count would not fit the ledger is left as
+    /// it is, so no tick is lost.
+    fn cut_bank(&mut self, body: u32, cell: CellPos, units: i64) {
+        let Some((lower, ticks)) = self.world.cut_ticks(cell, units) else { return };
+        let Ok(bank) = i32::try_from(self.world.solid_units(cell) - lower) else { return };
+        let at = match self.cut.binary_search_by_key(&body, |(b, _)| *b) {
+            Ok(at) => at,
+            Err(at) => {
+                self.cut.insert(at, (body, Ledger::default()));
+                at
+            }
+        };
+        let Some((_, held)) = self.cut.get_mut(at) else { return };
+        let mut more = *held;
+        if SoilKind::ALL.iter().zip(ticks).all(|(&k, n)| more.add(k, n)) {
+            *held = more;
+            self.world.set_bank(cell, bank);
         }
     }
 
@@ -158,7 +201,7 @@ impl Terrain {
     /// # Errors
     /// Where the binary form fails.
     pub fn save(&self) -> Result<Vec<u8>, SaveError> {
-        kn_save::to_bytes(&(self.step, self.world.save()?)).map_err(SaveError::Form)
+        kn_save::to_bytes(&(self.step, self.world.save()?, &self.cut)).map_err(SaveError::Form)
     }
 
     /// The terrain saved in `bytes`, over `ground`.
@@ -166,7 +209,8 @@ impl Terrain {
     /// # Errors
     /// Where the bytes are not a terrain save.
     pub fn restore(ground: MacroMap, bytes: &[u8]) -> Result<Self, SaveError> {
-        let (step, world): (u64, Vec<u8>) = kn_save::from_bytes(bytes).map_err(SaveError::Form)?;
-        Ok(Self { world: World::restore(ground, &world)?, step })
+        let (step, world, cut): (u64, Vec<u8>, Vec<(u32, Ledger)>) =
+            kn_save::from_bytes(bytes).map_err(SaveError::Form)?;
+        Ok(Self { world: World::restore(ground, &world)?, step, cut })
     }
 }

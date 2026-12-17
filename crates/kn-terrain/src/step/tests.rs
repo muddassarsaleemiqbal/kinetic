@@ -132,3 +132,71 @@ fn rain_the_soil_cannot_take_in_stands_as_water() {
     let wet = Weather { water_table: Some(Meters::new(0.5)), ..rain };
     assert_eq!(one_tick(SoilKind::Sand, wet), (255, 10_000));
 }
+
+/// Two bodies cutting a trench through sand into clay, body 2 a cell row ahead and body 1 cutting deeper where it
+/// has been, each dropping what it cut beside the trench a step later: `(cut by body 1, cut by body 2)` over the run.
+fn dig(terrain: &mut Terrain, steps: u64, reversed: bool) -> (u64, u64) {
+    let weather = Weather::default();
+    let mut carried = (0, 0);
+    let mut drop = Vec::new();
+    for step in 0..steps {
+        let mut commits = core::mem::take(&mut drop);
+        let row = i64::try_from(step / 4).unwrap();
+        for body in [1u32, 2] {
+            for z in 0..6 {
+                let x = row + i64::from(body) - 1;
+                if x < 24 {
+                    let sub = u32::try_from(z).unwrap();
+                    commits.push(Commit { body, sub, edit: Edit::Cut { cell: CellPos::new(x, z), units: 10_000 } });
+                }
+            }
+        }
+        if reversed {
+            commits.reverse();
+        }
+        let _ = terrain.step(commits, &weather, DT);
+        for (body, soil) in terrain.take_cut() {
+            if body == 1 {
+                carried.0 += soil.total()
+            } else {
+                carried.1 += soil.total()
+            }
+            for (sub, kind) in (0u32..).zip(SoilKind::ALL) {
+                let ticks = soil.ticks(kind);
+                if ticks > 0 {
+                    let cell = CellPos::new(i64::from(body) * 4, -4);
+                    let edit = Edit::Deposit { cell, kind, ticks: u32::try_from(ticks).unwrap() };
+                    drop.push(Commit { body, sub, edit });
+                }
+            }
+        }
+        // Every tick the bank lost, to the cut or to caving, is cut soil about to be dropped or loose on the ground.
+        let mut held = terrain.world().total();
+        for c in &drop {
+            if let Edit::Deposit { kind, ticks, .. } = c.edit {
+                assert!(held.add(kind, u64::from(ticks)));
+            }
+        }
+        assert_eq!(Some(held), terrain.world().dug(), "step {step}");
+    }
+    carried
+}
+
+#[test]
+fn a_cut_carries_the_bank_to_the_tick_whichever_way_its_commits_arrive() {
+    let layered = || MacroMap::flat(0, Strata::new(&[(SoilKind::Sand, PER_METER), (SoilKind::Clay, 4 * PER_METER)]));
+    let mut a = Terrain::new(layered());
+    let mut b = Terrain::new(layered());
+    let (one, two) = dig(&mut a, 120, false);
+    assert_eq!(dig(&mut b, 120, true), (one, two));
+    assert_eq!(a, b);
+    // Both cut, and into the clay under the sand.
+    assert!(one > 0 && two > 0);
+    assert!(a.world().dug().unwrap().ticks(SoilKind::Clay) > 0);
+    // A save keeps the soil cut and not yet taken.
+    let cell = CellPos::new(30, 2);
+    let _ = a.step(vec![Commit { body: 7, sub: 0, edit: Edit::Cut { cell, units: 5_000 } }], &Weather::default(), DT);
+    assert_eq!(a.cut().len(), 1);
+    let restored = Terrain::restore(layered(), &a.save().unwrap()).unwrap();
+    assert_eq!(restored, a);
+}

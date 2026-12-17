@@ -8503,3 +8503,33 @@ ground; a box wider than a raised 0.375 m block rests level on its top; a ball r
 bumps (vertical speed under 0.01 m/s) and rolls without slipping.
 
 **Next in 1.10.** The terrain lab (`kn-lab-terrain`, benches 1–6) and scenes T1–T6 in `kn-stress`.
+
+## 136. A tool's cuts go through the terrain step in one sorted order, and a bucket carries what it took (plan 1.10) (2026-12-17)
+
+**The problem.** `take` (§134) lowered the bank straight away, from whichever tool called it first. Two tools on the
+same cell in one step then took soil in the order their threads ran, and the terrain's own step (`kn-terrain`,
+`terrain.md` §6.5 phase 3) could not put them in order, because it only knew `Edit::Bank`, which sets a height and
+keeps no mass.
+
+**The decision.** A cut is a commit like any other edit. `kn_terrain::Edit::Cut { cell, units }` lowers the bank by up
+to `units`, no deeper than bedrock, in the step's one order (by patch, then body, then the body's own number), and
+keeps what came out to the tick for the body that cut it; the coupling takes it after the step
+(`Terrain::take_cut`) into the body's load. The rule for a cell (how far to bedrock, the ticks of each kind) is one
+function, `kn_terrain_world::World::cut_ticks`, shared with `take`. What is cut and not yet taken is part of the
+terrain and its save, so a save between the step and the coupling loses nothing.
+
+`kn_couple_terrain::Bucket` puts §134's pieces together through one step: the cutting row set from the ground half a
+step ahead (phase 1), the multibody step (phase 2), the lip's swept cells as `Edit::Cut` commits (phase 3), the cut
+soil into its `Load` at rest (phase 4), and pouring as parcels from the lip at the lip's velocity (phase 5). A stroke
+ends when no part of the lip is under the bank, so the next pass finds each cell's depth at its own first contact.
+
+**A check that does not trust the events.** `World::dug` works out, from the ground alone, the ticks the bank has lost
+below the macro ground (cuts and caving). The ledger's invariant is then checked against the state, not against a
+count the same code kept: loose soil on the ground and in the air, plus the soil cut and not yet taken, plus every
+load, equals what was dug.
+
+**Checks.** Two bodies cutting a trench through sand into clay, their commits arriving in either order, end in the
+same terrain, and every step the loose soil plus the soil about to be dropped equals what was dug; a save holds the
+cut soil not yet taken. A bucket driven 2 m at 0.4 m deep through clay cuts its swept 16 × 8 cells' volume (by hand,
+`128 × 10,000 ρ` ticks, less at most a unit a cell for the floating sum of a cell's swept area), carries exactly what
+was dug, and pours it all back onto the ground.

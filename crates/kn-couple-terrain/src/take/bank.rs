@@ -23,7 +23,7 @@ pub fn take(world: &mut World, cut: &[(CellIndex, i64)]) -> Taken {
     let mut out = Taken::default();
     for &(at, units) in cut {
         let cell = CellPos { x: at.x, z: at.z };
-        let Some((lower, ticks)) = lowered(world, cell, units) else { continue };
+        let Some((lower, ticks)) = world.cut_ticks(cell, units) else { continue };
         let mut soil = out.soil;
         if !SoilKind::ALL.iter().zip(ticks).all(|(&k, n)| soil.add(k, n)) {
             continue;
@@ -35,15 +35,4 @@ pub fn take(world: &mut World, cut: &[(CellIndex, i64)]) -> Taken {
         out.cells.push((cell, lower));
     }
     out
-}
-
-/// How far `cell` can go down for `units` before bedrock, and the ticks of each kind that come out.
-fn lowered(world: &World, cell: CellPos, units: i64) -> Option<(i64, [u64; 8])> {
-    let strata = world.strata(cell)?;
-    let depth = world.original_units(cell) - world.solid_units(cell);
-    let lower = units.min(strata.soil_depth() - depth).max(0);
-    if lower == 0 {
-        return None;
-    }
-    Some((lower, strata.ticks(depth, lower)?))
 }
