@@ -11312,3 +11312,23 @@ with no heat loss, and the integral runs from IVC; both make it hotter and longe
 Eyzat's 17.68 ms prefactor is usually tuned to each engine in 0-D models (also from memory). The case asks only for the
 gap between the octanes, which comes from `(RON/100)^3.402` and the integral's slope against the spark and so does not
 depend on the prefactor; I have left the prefactor as published and recorded the offset as an open calibration.
+
+## 225. M1's engine cost is measured by an example, not a test: 7.5–8.2 µs an engine a step, about 6.5× the estimate (plan 1.18, part 10) (2026-12-17)
+
+**What is measured.** `cargo run --release -p kn-engine --example m1 [engines] [seconds]` steps a mixed fleet on one
+thread at 240 Hz: a third each of MECH-05's 4.5 L diesel four, ENG-04's 6.7 L VGT six with its DOC, DPF and SCR line,
+and ENG-03's 2.0 L boosted petrol four. Each is governed (4 % droop) at one of seven set speeds from 1,200 to
+2,400 rpm and turns its own shaft (implicit in the engine's damping) against 20–70 % of its torque, ramped in over a
+four-second untimed warm-up so that none stalls on its turbo lag; then four seconds are timed. It is an example and not
+a test because a timing on this shared machine is not a pass or fail, and the scene itself (with drivelines) is plan
+1.19's. The engines are an array of structs (`Vec<Engine>`), the simplest layout; a struct-of-arrays bank is speed work,
+held for later.
+
+**Result.** 1,000 engines: 7.80, 7.99 and 8.23 µs an engine a step over three runs (the fleet's step 7.8–8.2 ms, worst
+12–18 ms); 100 engines: 7.48 µs, so the cost is per engine and not the cache's. The machine was shared with three other
+builds (load average 4.5 on 4 cores), so these are upper figures. Against the design's 1.2 µs that is about 6.5×, and
+about 3–7× the pre-validation's 1.1–2.7 µs for a pickup four (`machines-engines.md`). One thread's 1,000 engines take
+7.8 ms against M1's 1.2 ms machines budget; spread perfectly over 8 threads they would take about 1.0 ms, leaving
+nothing for the clutches and gearboxes. **M1 does not fit as built.** The design's own note (`machines.md` §5: LOD1 at
+3–6 µs, or about 50 engines at full detail) already expects this; the event cycle (a 79-point integration with Woschni's
+`exp`/`ln` and Douaud and Eyzat's `pow` at each point, once per cylinder per cycle) is the first place to look.

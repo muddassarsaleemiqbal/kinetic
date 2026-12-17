@@ -64,11 +64,9 @@ kn-terrain-world terrain 12
 kn-terrain terrain 13
 
 kn-tyre traction 12
-kn-drivetrain machines 12
-
 kn-storage machines 12
 kn-electric-machine machines 12
-
+kn-drivetrain machines 12
 kn-engine machines 12
 
 kn-couple couple 20
