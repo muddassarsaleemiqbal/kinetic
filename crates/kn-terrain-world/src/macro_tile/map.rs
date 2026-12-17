@@ -28,6 +28,12 @@ impl MacroMap {
         }
     }
 
+    /// The same map, the ground no tile covers at moisture `byte` before weather (`0..=255` for saturation `0..=1`).
+    #[must_use]
+    pub fn with_moisture(self, byte: u8) -> Self {
+        Self { base: MacroCell { base_moisture: byte, ..self.base }, ..self }
+    }
+
     /// Adds a strata profile and returns its index for [`MacroCell::strata`].
     pub fn add_strata(&mut self, strata: Strata) -> u16 {
         self.palette.push(strata);

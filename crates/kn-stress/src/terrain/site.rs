@@ -4,10 +4,11 @@
 use std::time::Instant;
 
 use kn_physics::World;
+use kn_terrain::Streamed;
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::Ledger;
 use kn_terrain_world::World as Ground;
-use kn_units::Seconds;
+use kn_units::{Meters, Seconds};
 
 use crate::Hasher;
 
@@ -26,6 +27,11 @@ pub trait Machine: Send {
     fn describe(&self) -> String;
     /// Adds its own state (its controls' place in their cycle) to a hash.
     fn hash(&self, h: &mut Hasher);
+    /// Where it is on the ground (east, south), for a site that streams its ground (`terrain.md` §2.5); `None` for a
+    /// machine that never leaves its site.
+    fn place(&self, _world: &World) -> Option<(Meters, Meters)> {
+        None
+    }
 }
 
 /// One step's or frame's wall time by side, ms.
@@ -51,6 +57,11 @@ pub struct Site {
     /// Loose soil laid on the ground when the scene was built, from no bank.
     placed: Ledger,
     commits: Vec<Commit>,
+    /// Whether it keeps only the ground near its machines made, and the speed its weather's front moves east, m/s.
+    streams: bool,
+    drift: f64,
+    /// What streaming has done so far.
+    streamed: Streamed,
 }
 
 impl Site {
@@ -65,7 +76,23 @@ impl Site {
             held: Ledger::default(),
             placed: Ledger::default(),
             commits: Vec::new(),
+            streams: false,
+            drift: 0.0,
+            streamed: Streamed::default(),
         }
+    }
+
+    /// The same site keeping only the ground near its machines made (`Terrain::stream`), its weather's front moving
+    /// east at `drift` m/s.
+    #[must_use]
+    pub fn streaming(self, drift: f64) -> Self {
+        Self { streams: true, drift, ..self }
+    }
+
+    /// What streaming has done so far: the regions brought back and put away.
+    #[must_use]
+    pub const fn streamed(&self) -> Streamed {
+        self.streamed
     }
 
     /// The same site, `placed` loose soil having been laid on its ground from no bank when it was built.
@@ -90,6 +117,13 @@ impl Site {
     /// commit their changes, the terrain steps, and the cut soil goes to its machines.
     pub fn step(&mut self) -> SiteSplit {
         let start = Instant::now();
+        if self.streams {
+            let near: Vec<(Meters, Meters)> = self.machines.iter().filter_map(|m| m.place(&self.world)).collect();
+            if let Ok(done) = self.terrain.stream(&near) {
+                self.streamed.brought += done.brought;
+                self.streamed.stowed += done.stowed;
+            }
+        }
         for m in &mut self.machines {
             m.prepare(&mut self.world, self.terrain.world());
         }
@@ -104,6 +138,9 @@ impl Site {
         let dt = Seconds::new(self.world.settings().step.value());
         let stepping = Instant::now();
         let _ = self.terrain.step(core::mem::take(&mut commits), &self.weather, dt);
+        if let Some(front) = &mut self.weather.front {
+            front.lead = Meters::new(front.lead.value() + self.drift * dt.value());
+        }
         let stepped = Instant::now();
         self.commits = commits;
         for (id, mut soil) in self.terrain.take_cut() {

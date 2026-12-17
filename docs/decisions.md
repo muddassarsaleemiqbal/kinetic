@@ -9374,3 +9374,38 @@ of one tree within 1 mm). The fuzzer's 200 seeds fail 9, not 13: 100060, 100080,
 One that passed now fails, 100380: on landing, a sprung weld with a member breaks, and its two pieces, built 14 mm into
 each other (a weld's two bodies are not checked for overlap), start pushed apart, and the chain faults. That is a cause
 of its own, left to the next fix: the same chain with no members passes either way.
+
+## 157. Scene T5: ten vehicles at 40 m/s across a 128 km world, its rutted regions streamed under a sweeping rain front (plan 1.10, part 17) (2026-12-17)
+
+**The scene** (`kn_stress::terrain`, `roads.rs`; `terrain.md` §7.1). A 128 × 128 km world of 0.5 m of dry loam over
+clay (saturation 0.25), the macro ground one value everywhere (`MacroMap::with_moisture`, new), so it costs nothing
+to hold. Ten vehicles, T2's 2 t pickups on four rigid test wheels with ideal drives (§137), drive east along lanes
+12.8 km apart at 40 m/s, holding their lane and heading by rows as T2's do. Along each lane lie twenty rutted regions
+6 km apart, two ruts 100 m long pressed 5 cm deep at 200 kPa beside the lane, their berms settled before the scene:
+200 rutted regions, put away at the start with everything else beyond 768 m of a vehicle. A band of rain 6 km wide,
+7.6 mm/h (the American Meteorological Society's *Glossary of Meteorology*, "rain": the boundary of heavy rain), moves
+east at 10 m/s over the vehicles. `k` times the lanes at scale `k`.
+
+**The vehicles join at speed.** A vehicle brought up to 40 m/s from rest takes about 15 s and 300 m, so a bench of a
+few hundred frames would never see it reach ground that was put away. So the vehicles join the scene already at
+speed, as traffic entering a map does, and are let down onto the ground over their first 2 s by the crane T2's
+vehicles have. Each starts 800 m short of its lane's first rutted region, just past the 768 m at which a region goes,
+so that region starts away and comes back when the vehicle is 512 m from it, 7.2 s in.
+
+**What it does** (`t5`-probe at ×1, 4 threads, 1,200 frames, 20 s). Built in 18 s: 230 regions away in 624 KB,
+no patch made. The vehicles settle to 4.7–5.0 cm of sinkage at speed. At frame 450 the ten first rutted regions come
+back, with the weather they missed run on them; the ledger stays exact on every frame. By 20 s the vehicles have
+made 4,310 patches and 8,980 loose blocks of rut and berm along their 800 m. In a longer run (3,300 frames, 55 s)
+the regions the vehicles started in, rutted by their own wheels, go away between 35 and 40 s in, once the vehicles
+are 768 m past them, and the ledger stays exact at every check, with the ten regions away holding their soil.
+
+**Bench** (`terrain T5-streaming 1 600 0`, 4 threads, the first 600 frames, the bringing back included): terrain
+287 ms a frame on average and 1,193 ms at worst, against the budget's 0.5 and 2.0 ms; physics 2.7 ms; the ledger
+exact; 1 and 10 threads give the same hash (a3f435cb40dbbffe) over the 600 frames, the same as the 4-thread run, so
+the regions coming back change nothing between thread counts. The terrain time is far over its budget, like T2's to
+T4's, and joins the speed phase: most of it is the forty test wheels' reads and ruts and the berms settling, and the
+frame that brings ten regions back at once (each decoded and caught up in the step) is the worst.
+
+**Left for later.** The loads are synchronous: the design's asynchronous prefetch, which would take the bringing back
+off the frame, and its randomised-delay determinism test, come with the speed phase. Freezing under the front waits
+for #109.
