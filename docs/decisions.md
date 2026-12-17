@@ -11489,3 +11489,29 @@ goes, so it stays within 9 % of uniform. Neither is gated against the envelope, 
 **Left.** The run's ends where the belt climbs to the idler and sprocket, the frame's pitch, and the multi-pass
 reloading behind the first wheel belong to the full-detail links. A solve is a few milliseconds in a debug build:
 it is for when the tension changes, and its cost goes to C2 with the rest.
+
+## 232. Skid steering from the shoes' own sideways shear; TR-03's moment and centre shift green (plan 1.12, part 4) (2026-12-17)
+
+**Why.** TR-03: a crawler's turning resistance must come out of its shoes sliding sideways, matching Steiling's and
+Wong's closed forms (`tracks.md` §5).
+
+**Chosen** (`kn-track`). A shoe now holds across the track its base shear plus the passive wedge its sunk edge
+pushes (Hegedus–Bekker through `kn_terrain_contact::bulldozing`; the grousers slide along their length and add
+nothing across). The shoe belt gives its run's whole wrench (along, across and the moment about the run's middle)
+from each shoe's two strengths, which the caller gives per shoe. `steer/` holds the closed forms: `μ_t W L / 4`,
+`R/2 ± M/B` and the centre's shift `L F_c / (2 μ_t W)`.
+
+**Measured** (20 t, sandy loam, 0.6 × 3.6 m runs, 50 mm grousers, `μ_t` = 0.90). A pivot turn at 0.3 rad/s: the run's
+moment is 2.1 % under `μ_t W L / 4` (gate 3 %), the shoes near the middle not yet sliding at their strength. A slow
+tight turn under a lateral load of 0.1 W and 0.2 W: the centre moves forward 0.199 and 0.398 m against the closed
+form's 0.201 and 0.401 m (gate 10 %).
+
+**Found: a single run is not balanced sideways.** Each shoe carries its shear from where it touched down, so the half
+of the run a shoe reaches second lags; in a pivot turn one run is pushed sideways by about 0.11 μ_t W and its own
+centre sits 0.21 m off the middle. This is the shear-history effect of Wong and Chiang's theory of skid steering
+(*Proc. IMechE D* 215, 2001), not an error: the other track's belt runs the other way, lags the other way, and the
+test checks the two cancel to one shoe's discreteness. The centre-shift case is therefore measured from the unloaded
+run's own centre.
+
+**Left for 1.14.** The steady-turn thrusts on a whole two-track machine in equilibrium (`R/2 ± M/B` within 10 %)
+need the machine's bodies; the three lumped rows' Jacobians (`tracks.md` §4.2) go with the series rows there.

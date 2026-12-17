@@ -14,11 +14,18 @@
 //! depends only on `∫ w |u| dt`, a shoe sheared one way at a constant slip ends exactly where the shoe-sum closed form
 //! says, `j(s) = i W(s)` at slip `i`, whatever the step (TR-01).
 
-use kn_terrain_contact::{ShearLocal, SurfaceClass};
 use kn_units::{Meters, MetersPerSecond, Newtons, Seconds};
 
 use super::bristle::Bristle;
-use super::strength::Plate;
+
+/// What the ground puts on a track's run, about the run's middle.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wrench {
+    /// The force along (forward) and across (left).
+    pub force: [Newtons; 2],
+    /// The moment about the vertical (anticlockwise seen from above), N·m.
+    pub moment: f64,
+}
 
 /// One slot of the ground run.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -148,27 +155,24 @@ impl Belt {
         }
     }
 
-    /// The force the ground puts on the track, along and across, with the run carrying `line_load(s)` newtons a metre.
+    /// What the ground puts on the track, about the run's middle: the force along (forward) and across (left) and
+    /// the moment about the vertical, the shoe at `s` holding at most `strength(s, w)` along and across.
     #[must_use]
-    pub fn force(
-        &self,
-        plate: &Plate,
-        soil: &ShearLocal,
-        class: SurfaceClass,
-        line_load: impl Fn(Meters) -> f64,
-    ) -> [Newtons; 2] {
-        let mut total = [0.0; 2];
+    pub fn wrench(&self, modulus: Meters, residual: f64, strength: impl Fn(Meters, f64) -> [Newtons; 2]) -> Wrench {
+        let middle = self.run.value() / 2.0;
+        let mut out = Wrench::default();
         for slot in &self.slots {
             let w = self.weight(slot.centre);
             if w <= 0.0 {
                 continue;
             }
-            let normal = Newtons::new(line_load(slot.centre).max(0.0) * self.pitch.value() * w);
-            let most = plate.strength(soil, class, w, normal).value();
-            let share = slot.bristle.share(soil.modulus, soil.residual);
-            total[0] -= most * share[0];
-            total[1] -= most * share[1];
+            let [along, across] = strength(slot.centre, w).map(Newtons::value);
+            let [x, y] = slot.bristle.share(modulus, residual);
+            let (fx, fy) = (-along * x, -across * y);
+            out.force[0] += Newtons::new(fx);
+            out.force[1] += Newtons::new(fy);
+            out.moment += (middle - slot.centre.value()) * fy;
         }
-        total.map(Newtons::new)
+        out
     }
 }

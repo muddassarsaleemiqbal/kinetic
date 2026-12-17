@@ -8,7 +8,7 @@ mod strength;
 mod tests;
 mod uniform;
 
-pub use belt::{Belt, Slot};
+pub use belt::{Belt, Slot, Wrench};
 pub use bristle::{Bristle, hump, phi};
 pub use strength::Plate;
 pub use uniform::{compaction, sinkage, thrust};

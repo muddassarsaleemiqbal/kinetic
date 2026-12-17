@@ -78,7 +78,13 @@ fn tr01(ground: &ShearLocal, slip: f64) -> (f64, f64) {
         belt.advance(Meters::new(v_belt * h), Seconds::new(h), ground.modulus, |_| [along, MetersPerSecond::new(0.0)]);
     }
     let q = load / run;
-    let got = belt.force(&plate, ground, SurfaceClass::Deformable, |_| q)[0].value();
+    let got = belt
+        .wrench(ground.modulus, ground.residual, |_, w| {
+            let n = Newtons::new(q * 0.19 * w);
+            [plate.strength(ground, SurfaceClass::Deformable, w, n), Newtons::new(0.0)]
+        })
+        .force[0]
+        .value();
     let mut sum = 0.0;
     for slot in belt.slots() {
         let w = belt.weight(slot.centre);
