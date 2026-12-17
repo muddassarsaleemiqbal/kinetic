@@ -2,19 +2,19 @@
 //! at `−1/27` and holds 270 N·m against its output stop; a lossy mesh passes `η` of the power either way; a planetary
 //! set keeps the Willis equation.
 
+use kn_drivetrain::RowKind;
 use kn_drivetrain::gearbox::{GearStage, Mesh, Planetary};
 
 use super::rig::Rig;
 
 /// Three 10:30 external stages on four shafts (0.01 kg·m² each), 10 N·m on the input: free, the output turns at
-/// `(−1/3)³ = −1/27` of the input; against its stop at ±0.5 rad (its hinge's own limit,
-/// `docs/decisions.md` §207), the stop holds `27 × 10` = 270 N·m (Shigley eq.
-/// 13-29), both within 0.1 %.
+/// `(−1/3)³ = −1/27` of the input; against its end stop at ±0.5 rad (two one-sided rows on the output's angle, their
+/// gaps carried by the solver from the first step, `docs/decisions.md` §242), the stop holds `27 × 10` = 270 N·m
+/// (Shigley eq. 13-29), both within 0.1 %, and the output stands on it.
 #[test]
 fn mech_03_a_three_stage_train_turns_at_one_twenty_seventh_and_holds_270() {
     let mut rig = Rig::new();
-    let mut shafts: Vec<_> = (0..3).map(|_| rig.shaft(0.01, 0.0)).collect();
-    shafts.push(rig.stopped_shaft(0.01, [-0.5, 0.5]));
+    let shafts: Vec<_> = (0..4).map(|_| rig.shaft(0.01, 0.0)).collect();
     let stages: Vec<_> = shafts
         .windows(2)
         .map(|w| GearStage::new(&mut rig.line, (w[0], 10.0), (w[1], 30.0), Mesh::External, 1.0))
@@ -24,6 +24,9 @@ fn mech_03_a_three_stage_train_turns_at_one_twenty_seventh_and_holds_270() {
         rig.line.add(s);
     }
     let (input, output) = (shafts[0], shafts[3]);
+    // The stop: `θ ≥ −0.5` and `θ ≤ 0.5`, each a row on the output's angle closing its gap at most to zero.
+    let lower = rig.line.row((output, 1.0), None, RowKind::Unilateral { gap: 0.5 });
+    let upper = rig.line.row((output, -1.0), None, RowKind::Unilateral { gap: 0.5 });
     rig.line.apply(input, 10.0, 0.0);
     let mut free = None;
     for _ in 0..960 {
@@ -33,7 +36,7 @@ fn mech_03_a_three_stage_train_turns_at_one_twenty_seventh_and_holds_270() {
         }
     }
     let free = free.unwrap();
-    let held = rig.held(output);
+    let held = rig.line.rows()[lower.index()].force - rig.line.rows()[upper.index()].force;
     eprintln!("free ratio {free} ({ratio}), held {held}, output at {}", rig.angle(output));
     assert!((free / (-1.0 / 27.0) - 1.0).abs() < 1e-3, "ratio {free}");
     assert!((ratio + 1.0 / 27.0).abs() < 1e-12);

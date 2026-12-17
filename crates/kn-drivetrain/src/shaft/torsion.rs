@@ -3,11 +3,13 @@
 //! rates (Budynas and Nisbett, *Shigley's Mechanical Engineering Design*, 10th ed. 2015, §3-12), in series with a
 //! deadband of `±δ / 2` (spline or tooth clearance).
 //!
-//! The twist is measured each step from the hinges' own angles, `x = Σ rₖ θₖ − x₀`, and the solver's rows are set to
-//! it; the solver carries it on only within the step. (A row's carried position drifted from its sides' angles where a
-//! side is also in a ratio coupling: by 24 % of a 0.22 rad twist in 0.3 s through a 14.8:1 coupling, `docs/decisions.md`
-//! §202.) The spring and the deadband are two one-sided implicit spring rows, one a flank: each pushes only
-//! once its flank is reached, so inside the deadband neither pushes, a flank met within a step is met inside the solve, and which row carries the load is the
+//! The twist is measured from the hinges' own angles once, `x = Σ rₖ θₖ − x₀` at the first step, and the solver's
+//! rows carry it on from there with their sides' motion, across steps (its spring rows' positions and its stops' gaps);
+//! a row is set again only when its damping changes, at the position the solver carried it to. (Until issue #114 the
+//! solver's carried position drifted from its sides' angles where a side was also in a ratio coupling, and the twist
+//! was set from the angles each step instead: `docs/decisions.md` §203, §242.) The spring and the deadband are two
+//! one-sided implicit spring rows, one a flank: each pushes only once its flank is reached, so inside the deadband
+//! neither pushes, a flank met within a step is met inside the solve, and which row carries the load is the
 //! side bit (§5.1). Each flank's damper acts only while that flank touched at the step's start, so the shaft is not
 //! damped across its free play. With no deadband it is one row; with no stiffness given, the flanks are rigid stops.
 
@@ -88,8 +90,14 @@ impl Torsion {
 
 impl Part for Torsion {
     fn prepare(&mut self, motion: &Motion<'_>, plan: &mut Plan<'_>) {
-        let raw = self.raw(motion);
-        let x = raw - *self.rest.get_or_insert(raw);
+        // The twist at the step's start: from the angles at the first step, then as the solver carried it.
+        let x = match self.rest {
+            Some(_) => self.twist,
+            None => {
+                self.rest = Some(self.raw(motion));
+                0.0
+            }
+        };
         let half = 0.5 * self.spec.lash.value().max(0.0);
         let c = self.spec.damping.value().max(0.0);
         let [upper, lower] = self.rows;
@@ -97,8 +105,8 @@ impl Part for Torsion {
         let Some(k) = self.spec.stiffness.map(|k| k.value().max(0.0)) else {
             // Rigid flanks: two stops, each closing its gap at most to zero; with no deadband, one rigid row.
             if half > 0.0 {
-                plan.set(upper, RowKind::Unilateral { gap: up });
-                plan.set(lower, RowKind::Unilateral { gap: down });
+                carry(plan, upper, RowKind::Unilateral { gap: up });
+                carry(plan, lower, RowKind::Unilateral { gap: down });
             } else {
                 plan.set(upper, RowKind::OPEN);
                 plan.set(lower, RowKind::friction(crate::line::RIGID));
@@ -113,11 +121,11 @@ impl Part for Torsion {
             }
         };
         if half > 0.0 {
-            plan.set(upper, spring(up, if up <= 0.0 { c } else { 0.0 }, 0.0));
-            plan.set(lower, spring(down, if down <= 0.0 { c } else { 0.0 }, 0.0));
+            carry(plan, upper, spring(up, if up <= 0.0 { c } else { 0.0 }, 0.0));
+            carry(plan, lower, spring(down, if down <= 0.0 { c } else { 0.0 }, 0.0));
         } else {
             plan.set(upper, RowKind::OPEN);
-            plan.set(lower, spring(x, c, f64::NEG_INFINITY));
+            carry(plan, lower, spring(x, c, f64::NEG_INFINITY));
         }
     }
 
@@ -132,6 +140,23 @@ impl Part for Torsion {
         } else {
             0
         };
-        self.twist = self.raw(motion) - self.rest.unwrap_or(0.0);
+        // The lower row's position is the twist past the lower flank, `x + δ/2` (`x` itself with no deadband); a rigid
+        // shaft with no deadband holds no position, and its twist is the angles'.
+        let half = 0.5 * self.spec.lash.value().max(0.0);
+        self.twist = solved.position(lower).map_or_else(|| self.raw(motion) - self.rest.unwrap_or(0.0), |p| p - half);
     }
+}
+
+/// Sets `row` to `want`, but where it already is the same spring or stop, at the position the solver has carried it
+/// to: set afresh, a row's position is measured from `want`'s, and the solver's carried twist would be thrown away.
+fn carry(plan: &mut Plan<'_>, row: RowId, want: RowKind) {
+    let kind = match (plan.kind(row), want) {
+        (Some(now @ RowKind::Unilateral { .. }), RowKind::Unilateral { .. }) => now,
+        (
+            Some(now @ RowKind::Compliant { stiffness, damping, least, most, .. }),
+            RowKind::Compliant { stiffness: k, damping: c, least: l, most: m, .. },
+        ) if (stiffness, damping, least, most) == (k, c, l, m) => now,
+        _ => want,
+    };
+    plan.set(row, kind);
 }

@@ -35,20 +35,10 @@ impl Rig {
 
     /// A shaft of `inertia` kg·m² about its axis, turning at `rate` rad/s.
     pub fn shaft(&mut self, inertia: f64, rate: f64) -> Shaft {
-        self.hinged(inertia, rate, None)
+        self.hinged(inertia, rate)
     }
 
-    /// A shaft at rest whose hinge stops it at `limits`, rad (`docs/decisions.md` §207).
-    pub fn stopped_shaft(&mut self, inertia: f64, limits: [f64; 2]) -> Shaft {
-        self.hinged(inertia, 0.0, Some(limits.map(kn_units::Radians::new)))
-    }
-
-    /// The moment the hinge of shaft `s` holds about its axis, N·m.
-    pub fn held(&self, s: Shaft) -> f64 {
-        self.world.joint_load(self.joints[s.index()]).unwrap().moment.x
-    }
-
-    fn hinged(&mut self, inertia: f64, rate: f64, limits: Option<[kn_units::Radians; 2]>) -> Shaft {
+    fn hinged(&mut self, inertia: f64, rate: f64) -> Shaft {
         let k = f64::from(u32::try_from(self.joints.len()).unwrap());
         let at = DVec3::new(0.0, 2.0 + k, 0.0);
         let mass = MassProperties {
@@ -60,7 +50,7 @@ impl Rig {
         let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(at)).with_mass(mass);
         desc.angular_velocity = DVec3::X * rate;
         let body = self.world.add_body(&desc).unwrap();
-        let mut joint = JointDesc::new(JointKind::Hinge { limits }, DVec3::ZERO, DVec3::ZERO, DVec3::X);
+        let mut joint = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::X);
         joint.anchor_parent = at;
         let j = self.world.add_joint(self.housing, body, &joint).unwrap();
         self.joints.push(j);

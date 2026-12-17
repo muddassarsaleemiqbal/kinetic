@@ -81,6 +81,40 @@ fn dt_06_a_lash_takes_up_with_a_clunk() {
     assert!((part.torque().value() + 5.0 * 0.3 / 0.4).abs() < 1e-6, "{}", part.torque().value());
 }
 
+/// A compliant shaft from a geared shaft reads the hinges' twist: 10 N·m on a 0.03 kg·m² input geared 14.8:1 to a
+/// 0.1 kg·m² axle, a half-shaft (10 kN·m/rad, 20 N·m·s/rad, with and without 0.01 rad of lash) to a 1 kg·m² wheel.
+/// The twist the solver carries across steps is the axle's angle less the wheel's, to 1e-9 rad every step for 0.5 s
+/// (without the fix for issue #114 it left them by 0.19 rad, `docs/decisions.md` §203, §242).
+#[test]
+fn a_geared_compliant_shaft_carries_the_hinges_twist() {
+    for lash in [0.0, 0.01] {
+        let mut rig = Rig::new();
+        let (input, axle, wheel) = (rig.shaft(0.03, 0.0), rig.shaft(0.1, 0.0), rig.shaft(1.0, 0.0));
+        rig.line.couple(&[(input, 1.0), (axle, -14.8)]);
+        let spec = TorsionSpec {
+            stiffness: Some(NewtonMetersPerRadian::new(10_000.0)),
+            damping: NewtonMeterSecondsPerRadian::new(20.0),
+            lash: Radians::new(lash),
+        };
+        let s = Torsion::new(&mut rig.line, (axle, 1.0), (wheel, -1.0), spec);
+        let s = rig.line.add(s);
+        rig.line.apply(input, 10.0, 0.0);
+        let mut most: f64 = 0.0;
+        for _ in 0..120 {
+            rig.step();
+            let twist = rig.line.get(s).unwrap().twist().value();
+            let off = (twist - (rig.angle(axle) - rig.angle(wheel))).abs();
+            most = most.max(off);
+        }
+        eprintln!(
+            "lash {lash}: twist {} from the angles by at most {most:e}",
+            rig.line.get(s).unwrap().twist().value()
+        );
+        assert!(most < 1e-9, "lash {lash}: the twist left the angles by {most}");
+        assert!(rig.line.get(s).unwrap().twist().value() > lash / 2.0, "the shaft is loaded");
+    }
+}
+
 /// A Hooke joint at `β` = 20°: a heavy input at 10 rad/s turns a light output whose speed ratio ripples between
 /// `cos β` and `1 / cos β`, peak to peak `1 / cos β − cos β` = 0.12449 within 0.5 % (Wilson and Sadler ch. 9), twice a
 /// turn. Two joints phased a quarter turn apart cancel: the output turns with the input to 1e-6.

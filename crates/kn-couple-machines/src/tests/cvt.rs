@@ -83,8 +83,8 @@ fn a_power_split_keeps_willis_and_peaks_where_its_leg_is_still() {
 
 /// Active standstill: with the leg at `1 + k` the ring stands still under 500 N·m (its speed within 1e-9 of the
 /// fastest shaft's, the sun's 600 rad/s) with the engine turning: the sun carries `500 / k` = 250 N·m, the leg 200 of
-/// it and its 80 % loss row the rest. Its angle is not held: the solver lets a loaded rigid row's angles drift
-/// (`docs/decisions.md` §212), and the ring's angle creeps with its rate at zero.
+/// it and its 80 % loss row the rest. The angles hold too: the loaded leg row keeps the sun at `r_h` times the
+/// engine's angle and the ring stays where it started, each to 1e-6 rad (`docs/decisions.md` §212, §242).
 #[test]
 fn a_power_split_holds_its_output_still_with_the_engine_turning() {
     let mut rig = Rig::new();
@@ -94,17 +94,19 @@ fn a_power_split_holds_its_output_still_with_the_engine_turning() {
     let p = rig.line.add(p);
     rig.line.apply(e, 200.0 * 210.0, 200.0);
     rig.line.apply(r, -500.0, 0.0);
-    let mut most: f64 = 0.0;
+    let (mut most, mut apart): (f64, f64) = (0.0, 0.0);
     for _ in 0..480 {
         rig.step();
         most = most.max(rig.rate(r).abs());
+        apart = apart.max((rig.angle(s) - 3.0 * rig.angle(e)).abs());
     }
     let leg = rig.line.get(p).unwrap().leg_torque().value();
     eprintln!(
-        "standstill: ring at most {most:.3e} rad/s, at {:.3e} rad, engine {} rad/s, leg {leg:.3} N·m",
+        "standstill: ring at most {most:.3e} rad/s, at {:.3e} rad, engine {} rad/s, leg {leg:.3} N·m, leg apart {apart:.3e} rad",
         rig.angle(r),
         rig.rate(e)
     );
     assert!(most < 1e-9 * 601.0 && rig.rate(e) > 150.0);
+    assert!(rig.angle(r).abs() < 1e-6 && apart < 1e-6, "ring at {}, leg apart {apart}", rig.angle(r));
     assert!((leg.abs() / 200.0 - 1.0).abs() < 1e-6, "leg {leg}");
 }
