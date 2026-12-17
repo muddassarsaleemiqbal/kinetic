@@ -10883,3 +10883,24 @@ run at 2.4 kHz at every eighth of the run.
   hold once. Held on to 1.4 times the input torque, the same shift ties up (the output dips to 104.6 N·m); let go at
   half, it flares (the ring runs backwards to −5.57 rad/s). The design's "monotonic output torque during overlap" is
   read as the torque phase's output: the inertia phase lifts it to the clutch's capacity, as a real upshift does.
+
+## 209. A differential is one coupling and one bias row across its half-shafts; DT-05 on Coulomb wheels (plan 1.17, part 6) (2026-12-17)
+
+- **The model** (`differential.rs`): the open differential is the design's coupling `ω_l + ω_r − 2 ω_c = 0`; every
+  bias is one more row `ω_l − ω_r`: rigid when locked, a friction row for a helical or clutch-pack unit, a damper for a
+  viscous one. The friction row's force goes on each half-shaft, one way on one and the other on the other, so the
+  wheels' difference is **twice** the row's force; the design's caps are read as limits on the difference (the
+  locking torque, `τ_h − τ_l`), the definition a torque bias ratio needs (`τ_h / τ_l ≤ TBR` is
+  `τ_h − τ_l ≤ (TBR − 1)/(TBR + 1) τ_c`), so the row's cap is half the design's. A first version that capped the row
+  at the design's figure itself let the helical unit hold 8:1 and act locked; the test caught it. The viscous
+  coupling's `c` is the torque on each shaft per rad/s of difference. Caps take `|τ_c|` a step late, as §207's mesh
+  loss does.
+- **The case** (`tests/diff.rs`): DT-05's split-μ road with no tyre model (the tyre's coupling to the axle is 1.19's):
+  each wheel stands on the road through a Coulomb row of `μ N r`, `N` = 5 kN and `r` = 0.4 m (**test values**, not a
+  vehicle's), so 1,600 N·m on 0.8 and 200 N·m on 0.1, the vehicle stalled against its grip, and the carrier's torque
+  rises at 500 N·m/s until a wheel breaks away. Results at breakaway: open, 200.97 / 200.97 N·m (50:50, the axle held
+  to 401.9 N·m, twice the low wheel's grip); helical `TBR = 3`, 599.44 / 200.48 (2.990:1); clutch pack of 50 N·m
+  preload and `k_ramp = 0.3` (**estimates**, the design gives the law, not a unit's numbers), 443.08 / 200.58 against
+  442.86 / 200 by hand; locked, the wheels' speeds equal to 5.8e-10 rad/s and the axle carrying 1,801.8 N·m (both
+  grips, 1,800) before both spin together. Each within 1 %, the excess being the half-step of torque ramp before the
+  break is seen and the wheels' inertia. A viscous unit's torque across is `c Δω` to 1e-9 every step.

@@ -10,6 +10,7 @@
 
 pub mod clutch;
 pub mod converter;
+pub mod differential;
 pub mod gearbox;
 pub mod line;
 pub mod shaft;
