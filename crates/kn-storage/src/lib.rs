@@ -10,6 +10,8 @@
 //! check.
 
 pub mod cell;
+#[cfg(test)]
+mod cost;
 pub mod lead_acid;
 pub mod lithium;
 pub mod pack;

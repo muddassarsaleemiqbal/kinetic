@@ -232,3 +232,34 @@ fn the_alternator_cuts_in_regulates_and_limits_itself() {
     assert!((duty - 1.0).abs() < 1e-12 && most < limit && most > 0.9 * limit, "{most} A at {low} V, limit {limit} A");
     println!("alternator: 14.4 V regulated at 3000 rpm ({bus:.3} V), {hot:.3} V at 50 °C; {most:.0} A at 18 000 rpm");
 }
+
+/// What M5's pack networks might cost (printed, not gated): a hundred packs, each a Thevenin line (the `Battery`
+/// standing for the pack's `(E_eq, R_eq)`) driving a permanent-magnet machine on a turning shaft, in one network,
+/// a 240 Hz step with every port linearised.
+#[test]
+fn m5_pack_network_cost_a_step() {
+    let mut net = Network::<f64>::default();
+    let k = VoltSecondsPerRadian::new(1.0);
+    let motors: Vec<_> = (0..100)
+        .map(|_| {
+            let pos = net.node(Domain::Electric);
+            net.add(Battery::lead_acid(pos, Node::REFERENCE, 175, Ohms::new(0.1), Coulombs::from_amp_hours(60.0)));
+            net.add(DcMachine::permanent(pos, Node::REFERENCE, k, Ohms::new(0.05), Henries::new(1e-4)))
+        })
+        .collect();
+    let steps = 480;
+    let start = std::time::Instant::now();
+    for s in 0..steps {
+        for (n, &m) in motors.iter().enumerate() {
+            let w = 300.0 + f64::from(u32::try_from((n + s) % 7).unwrap_or(0));
+            net.set_motion(m, PortMotion::Turning { angle: Radians::new(0.0), rate: RadiansPerSecond::new(w) });
+        }
+        net.solve(DT).unwrap();
+        for &m in &motors {
+            std::hint::black_box(net.drive(m));
+        }
+        net.commit();
+    }
+    let per = start.elapsed().as_secs_f64() / f64::from(u32::try_from(steps).unwrap_or(1)) / 100.0 * 1e6;
+    println!("M5 pack network a 240 Hz step: {per:.2} µs a pack (line, machine and port)");
+}

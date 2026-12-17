@@ -10416,3 +10416,28 @@ DC-08: stall 3.02857 N·m, no-load 254.400 rad/s, 160.76 rad/s at `τ_m` (0.03 %
 torque is the closed form's and `τ / i²` is `k / i_sat` unsaturated (both within 1 %); cranking against
 `2 N·m + 0.01 ω` the steady speed (273.5 rad/s), current (169.0 A) and sagged battery (11.03 V) match the closed form
 to its printed figures.
+
+## 191. Scene M5's cost: the storage arithmetic is about four times its machines budget; recorded, not yet optimised (plan 1.15, part 7) (2026-12-17)
+
+M5 (`machines.md` §5.2) is built in plan 1.19; its per-unit costs are measured now by two printed, ungated tests
+(`kn-storage` `cost.rs`, `kn-net-dc` `m5_pack_network_cost_a_step`), release build, on the shared 4-core box with the
+sibling agents' builds running (load average about 4, so the figures are high by an unknown share). A frame's wall time
+is four 240 Hz steps' CPU over `consistency.md` §3.1's 4.0 P-units, so it equals one step's CPU.
+
+| A 240 Hz step | Measured | M5 holds | Its CPU |
+| --- | --- | --- | --- |
+| 96S pack (60 Ah NMC, BMS, cooling row, runaway, ageing, spread) | 19.5–25 µs (203–261 ns a cell) | 100 | 1.95–2.5 ms |
+| a cell's electrochemistry alone / its three reactions alone | 74–93 ns / 38–40 ns | | |
+| 6-cell lead-acid cold-crank rig at −18 °C | 1.7–2.7 µs | 100 | 0.17–0.27 ms |
+| 95 m³ wagon, 3 baffles (slosh, exact free surface, pick-up) | 0.33–0.45 µs | 20 | 0.01 ms |
+| a pack's network (Thevenin line, PM machine, port; network row) | 2.3–4.0 µs | 100 | 0.23–0.40 ms |
+
+The machines row is **2.1–2.8 ms against its 0.5 ms average: about 4–5.5× over**; with the networks M5 is about
+2.4–3.2 ms against its 3.0 ms total. The budget allows about 49 ns a cell-step. The cell is not near that: a pack's
+cell pays its chemistry (four `exp`, a bisection in the OCV table, a `pow` for self-discharge), its three runaway
+`exp`s even at 25 °C, the companion line computed twice a step (once for the open check), the ageing gather, and the
+thermal row. Levers, held for the speed work at the end as the brief asks, all exact or nearly so: index the uniform
+OCV table directly instead of bisecting; cache the Arrhenius factor per cell until its temperature moves; skip the
+reactions while `A e^(−E/RT) Δt` is below rounding (below about 60 °C); compute the pack's companion once a step;
+fold self-discharge into the ageing period; and lay the cells out as structure-of-arrays (`StorageBank`, the design's
+§6.1, not built). The prevalidation's 30 ns a cell looks reachable only with all of these.
