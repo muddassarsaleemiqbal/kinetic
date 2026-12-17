@@ -12324,3 +12324,28 @@ off its axis). Terrain scenes (`terrain`, 120 frames after 10; T6 40 after 5): T
 from the shear's Jacobian written as a moment (the same row to rounding); the soil dug is the same (T2 117.06 t, T6
 102.58 t; T5 891.64 → 891.67 t), every ledger exact, 1 and 10 threads equal, and physics time the same within the
 cloud machine's noise (T2 13.4 → 12.0 ms, T6 8.1 → 8.3 ms).
+
+## 258. The frozen turbulence field is two FFT boxes split at 80 m waves, checked against von Kármán, not EN's code (plan 1.20, part 6) (2026-12-17)
+
+ATMO-07 asks the frozen, advected von Kármán field (`air-water-atmosphere.md` §4) for the right coherence at 10, 30
+and 60 m. The design's example, one 64 × 64 × 32 box, cannot give it: by the field's own spectral sums, 5 m cells
+lose 25–40 % of the variance to the box's size (integral scale `L` 67–131 m) and under-state the 60 m coherence by a
+quarter; 20 m cells cut the small eddies instead. Tried before choosing, each measured on the realised field:
+- **Two boxes split at the coarse box's Nyquist (π/20)** with a fine box of 80 m: trilinear lookup at two cells a wave
+  and the fine box's repeat at 80 m left the 60 m transverse coherence 11 % low.
+- **Three boxes of 32³** (2048 m, 256 m, 64 m): the 64 m box repeats inside the 60 m test, so it read 20 % high.
+- **Chosen: two boxes split at `|k| = π/40`** (80 m waves): a coarse 64 × 64 × 16 box of 20 m cells (four cells to
+  its shortest wave) and a fine 64 × 64 × 32 box of 2.5 m cells (160 m across, twice its longest wave). Each bin's
+  amplitude is divided by the power trilinear lookup keeps, `∏ (2 + cos kᵢΔ)/3`. Over 32 fields it holds every
+  coherence within 7 % of von Kármán's `f` and `g` and the 60 m boom's span average within 4 %.
+- **Divergence-free** by `û = A (k × ξ)` with three complex Gaussians (Mann 1998), from `kn_math::noise`, so a region's
+  field is the same on every machine. The fine box's 80 m vertical repeat is accepted: vertical pairs that far apart
+  matter far less than horizontal ones, and a taller box doubles its memory.
+- **4.7 MB a region in `f64`.** The design's budget said "a few MB"; storing `f32` halves it and is left to the speed
+  work at the end, with everything else on speed.
+- **ATMO-07's boom check is against von Kármán's span average of `g`** (0.684 for `L` = 100 m), not EN 1991-1-4
+  Annex B's `B²` (0.60 there, 0.64 at `L` = 131 m): EN's formula is a code's conservative bound and differs from the
+  turbulence it bounds by 14 %, so no correct field could meet it to ±10 %. The design's motivating "12 %"
+  over-statement stays as EN's figure, with a note.
+- The field has unit variance per component and is scaled by §4.1's intensities (`σ_u` on both horizontal axes, equal
+  under MIL-F-8785C, `σ_w` vertically), so it needs no rotation into the wind; the region chooses its integral scale.

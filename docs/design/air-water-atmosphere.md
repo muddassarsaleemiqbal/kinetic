@@ -201,12 +201,17 @@ Continuous stochastic-looking (but strictly **deterministic**) turbulence follow
 
 **Default: a frozen, advected turbulence field** (pre-validation 2026-12-12). One Dryden state per body makes two
 mistakes: it applies one gust coherently over a 60 m boom (EN 1991-1-4 Annex B's background factor for a 60 m × 2 m
-boom is `B² = 0.64`, so the coherent gust over-states the peak load by **12 %**, 9 % at 30 m), and it gives two
+boom is `B² = 0.64`, so the coherent gust over-states the peak load by **12 %**, 9 % at 30 m; von Kármán's own span
+average at that scale is 0.73, so the true gap is smaller, decision §258), and it gives two
 vehicles side by side unrelated gusts. Plan §17.6a asks for "gusts that vary in space"; per-body filters cannot vary
 inside a body and vary the wrong way between bodies. So:
 - a periodic 3-D field with the **von Kármán spectrum** is synthesised once per region, deterministically, by the
-  design's own fixed-order FFT (Veers 1988; Mann 1998), from the region seed (for example a 64 × 64 × 32 box of three
-  components, about 3 MB in f64);
+  design's own fixed-order FFT (Veers 1988; Mann 1998), from the region seed. One box cannot do it (decision §258): a
+  64 × 64 × 32 box of 5 m cells loses 25–40 % of the variance to its size (for `L` from 67 to 131 m) and
+  under-states the 60 m coherence by a quarter.
+  So the spectrum is split at `|k| = π/40` rad/m between a coarse box (64 × 64 × 16 cells of 20 m, 1 280 m across,
+  four cells to its shortest wave) and a fine box (64 × 64 × 32 cells of 2.5 m, 160 m across, twice its longest wave),
+  each bin pre-divided by the power trilinear lookup keeps; 4.7 MB a region in `f64`;
 - it is **advected with the mean wind** (Taylor's frozen-turbulence hypothesis) and sampled by trilinear lookup at each
   body or boom station, scaled by §4.1's intensities for the local height and stability;
 - it costs about one lookup a station, cheaper than a filter a body, and gives the correct spatial coherence for free.
@@ -354,7 +359,7 @@ pub struct AtmoSample {
 | Weather synoptic grid (256 × 256 over 128 km, 500 m cells) | `1 Hz` (step `% 240 == 0`) | `< 0.05 ms` | `2.0 MB` (32 B/cell) |
 | Active discrete gust packets (`≤ 64`) | `60 Hz` (step `% 4 == 0`) | `< 0.01 ms` | `8 KB` |
 | Static `ShelterBox` spatial hash (buildings/hangars) | Static / on building edit | `< 0.02 ms` query | `≤ 2 MB` (32k boxes) |
-| Frozen turbulence field (per active region) | Synthesised once per region; advected and sampled at `240 Hz` | one trilinear lookup a station | a few MB a region |
+| Frozen turbulence field (per active region) | Synthesised once per region; advected and sampled at `240 Hz` | two trilinear lookups a station | 4.7 MB a region (`f64`; half in `f32`) |
 | Per-body `DrydenState` (engineering option, `≤ 2,048` active bodies) | `240 Hz` (fixed step) | `~0.03 ms` (parallel) | `192 KB` (96 B/body) |
 | Active `DownwashEmitter` (`≤ 128` rotors) + wake vortex segments (`≤ 2,048`) | `240 Hz` (rotors) / `4 Hz` (segment spawn) | `~0.04 ms` (BVH/grid) | `256 KB` |
 | Point `sample_atmo(&AtmoQuery)` | `240 Hz` (called by `kn-aero-*`, engines, terrain, renderer) | **0.3–2 µs** scalar (estimate) | `0 B` heap |
@@ -386,7 +391,7 @@ All seven cases run in **CI** (`< 50 ms` total) against exact analytical or stan
 | **ATMO-05** | **Log boundary layer & ridge speedup** | $v_{10} = 10\text{ m/s}$, $z_0 = 0.03\text{ m}$; query $z = 2, 10, 50\text{ m}$ + Gaussian hill $\Phi = 0.25$ | Flat $z = 2\text{ m}$: $7.23\text{ m/s}$; $z = 50\text{ m}$: $12.77\text{ m/s}$; hill crest speedup matches Jackson–Hunt formula and lee shelter reduces wind below $0.5\,v_{10}$ | Stull (1988) §9.7; Jackson & Hunt (1975); EN 1991-1-4 | `≤ 0.1%` vs closed form |
 | **ATMO-06** | **Burnham–Hallock wake vortex & rotor downwash** | $\Gamma_0 = 200\text{ m}^2/\text{s}$, $r_c = 1.0\text{ m}$; rotor $v_i = 7.3\text{ m/s}, R = 3.85\text{ m}$ | Peak vortex swirl $v_\theta(r_c) = \Gamma_0 / (4 \pi r_c) = 15.915\text{ m/s}$; far-wake rotor downwash approaches $2 v_i$ before entrainment decay | Burnham & Hallock (1982); Leishman (2006) §2.14 | `≤ 0.5%` |
 
-| **ATMO-07** | **Spatial coherence of the turbulence field** | Two points 10, 30 and 60 m apart, across and along the wind | Coherence against the von Kármán coherence function; background factor on a 60 m × 2 m boom against EN 1991-1-4 Annex B (`B² ≈ 0.64`) | Veers (1988); Mann (1998); EN 1991-1-4 | `±10 %` |
+| **ATMO-07** | **Spatial coherence of the turbulence field** | Two points 10, 30 and 60 m apart, across and along the wind | Coherence against von Kármán's longitudinal and transverse correlations `f` and `g`; the variance of the gust averaged over a 60 m boom against the span average of `g` (0.68 for `L` = 100 m; EN 1991-1-4 Annex B's `B²` is 0.60 there, a code's conservative bound, so it is quoted, not tested; decision §258) | Veers (1988); Mann (1998); Hinze (1975) | `±10 %` |
 
 ### 7.2 Edge cases
 
