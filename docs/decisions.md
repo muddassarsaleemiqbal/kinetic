@@ -11332,3 +11332,21 @@ about 3–7× the pre-validation's 1.1–2.7 µs for a pickup four (`machines-en
 nothing for the clutches and gearboxes. **M1 does not fit as built.** The design's own note (`machines.md` §5: LOD1 at
 3–6 µs, or about 50 engines at full detail) already expects this; the event cycle (a 79-point integration with Woschni's
 `exp`/`ln` and Douaud and Eyzat's `pow` at each point, once per cylinder per cycle) is the first place to look.
+
+## 226. A shoe pressed past its soil stops on the bedrock (2026-12-17)
+
+**Found by** the terrain benches: a pad on 4 m of saturated clay, loaded past what the clay bears, fell 197 m.
+
+**Cause.** The shoe's support row (a crush zone) had its gap clamped at zero and its stroke read from the sample's
+bedrock clearance. Once the contact stood below the bedrock, the overlap was forgiven every step, so the pad crept on
+by its free drift each step; and the clearance does not measure the way from the surface to the bedrock (it moves with
+compaction and loose soil).
+
+**Decision.** The bedrock under the patch is read from the strata (`soil::bedrock`, the highest original height less
+the soil's depth over the patch's cells). The stroke is the way from the contact, or the surface where that is lower,
+down to it; where the contact stands below the bedrock, the gap is that overlap and the stroke zero, so the row pushes
+it out as a rigid contact does.
+
+**Test** (`kn-couple-terrain`, `a_shoe_punched_through_its_soil_stops_on_the_bedrock`): a 1.96 t steel block on 0.2 m
+of loam pushed at 1.5 times the soil's bearing capacity sinks past 0.15 m, stops by 0.201 m and stays there to 1e-6.
+Without the fix it sank 0.287 m and kept going.

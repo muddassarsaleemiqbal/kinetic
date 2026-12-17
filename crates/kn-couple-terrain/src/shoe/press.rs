@@ -34,7 +34,7 @@ use kn_terrain_soil::Bekker;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Meters, Newtons, Pascals, Radians};
 
-use super::soil::{Patch, carried_load, datum_of, entry, level, resistance};
+use super::soil::{Patch, bedrock, carried_load, datum_of, entry, level, resistance};
 
 /// A support row's gap when it has nothing under it: far past any step's motion.
 const IDLE: f64 = 1e6;
@@ -261,8 +261,15 @@ impl Shoe {
         let query = self.query(patch, forward, right);
         let found = sample(ground, &query);
         // Under the surface the contact has pressed in (the rut's floor is rounded up to a whole unit over it): the soil
-        // yielded to where it stands and pushes nothing back out, so it meets it there, not at the surface.
-        let gap = (low.y - found.surface_height.value()).max(0.0);
+        // yielded to where it stands and pushes nothing back out, so it meets it there, not at the surface. The bedrock
+        // under the soil does not yield: the stroke is the way from the contact, or the surface where that is lower, down
+        // to the highest bedrock under the patch, and where the contact stands below the bedrock itself the row's gap is
+        // that overlap, pushed out as a rigid contact's is. Measured from the surface alone, the overlap was forgiven every step and a contact pressed past
+        // the soil's bearing capacity punched through the bedrock (a pad on 4 m of wet clay fell 70 m in 5 s).
+        let surface = found.surface_height.value();
+        let rock = bedrock(ground, &Self::cells(&query)).min(surface);
+        let left = low.y.min(surface) - rock;
+        let (gap, stroke) = if left < 0.0 { (left, 0.0) } else { ((low.y - surface).max(0.0), left) };
         let ahead = patch.centre + forward * (self.way * (0.5 * patch.length + 0.5 * CELL.value()));
         let onto = entry(ground, (ahead, right), self.width);
         let datum = if self.wheel {
@@ -289,7 +296,6 @@ impl Shoe {
         let z = (datum - low.y).max(0.0);
         self.depth = z;
         let (load, area) = carried_load(&found, self.wheel.then_some(self.length), patch.length, self.width, z);
-        let stroke = found.bedrock_clearance.value().max(0.0);
         let shear = &found.shear;
         let strength = area * shear.cohesion.value() + carried * libm::tan(shear.friction.value());
         let resist = resistance(ground, &found.bekker.law, &onto, self.width, low.y);

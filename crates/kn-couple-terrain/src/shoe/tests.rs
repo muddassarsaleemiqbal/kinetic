@@ -116,3 +116,34 @@ fn a_shoe_holds_sideways_to_the_soils_shear_strength() {
         }
     }
 }
+
+/// A steel block 1 m tall (1.96 t) on the patch, pressed at one and a half times the bearing capacity of 0.2 m of loam
+/// over bedrock, punches through the loam and stops on the bedrock (`terrain.md` §6.2: a contact's stroke is the soil
+/// left over bedrock, where it stops dead), and stays there: its sinkage no more than the soil's depth, and not moving
+/// on over the last 2 s.
+/// Measured from the surface alone, the contact's overlap with the bedrock was forgiven every step, and it sank on
+/// through the rock by its free motion's travel each step.
+#[test]
+fn a_shoe_punched_through_its_soil_stops_on_the_bedrock() {
+    let mut w = World::new(Settings::default());
+    let tall = 1.0;
+    let shape = Shape::cuboid(DVec3::new(SIDE, tall, SIDE));
+    let body =
+        w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(DVec3::new(0.5, 0.5 * tall, 0.5)))).unwrap();
+    let mut shoe = Shoe::new(&mut w, (body, 1), DVec3::Y * (-0.5 * tall), [Meters::new(SIDE); 2]).unwrap();
+    let depth = 0.2;
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, PER_METER / 5)])));
+    let push = 1.5 * bearing() * SIDE * SIDE;
+    let sinkage = |w: &World| -(w.pose(body).unwrap().position.y - 0.5 * tall);
+    press(&mut w, body, &mut shoe, &mut terrain, (0.0, push), 240);
+    let first = sinkage(&w);
+    for _ in 0..480 {
+        let at = w.pose(body).unwrap().position;
+        w.apply_force(body, DVec3::Y * -push, at);
+        step(&mut w, &mut shoe, &mut terrain);
+    }
+    let last = sinkage(&w);
+    assert!(first > 0.15, "never punched through: sank {first} m");
+    assert!(last <= depth + 1e-3, "sank {last} m through {depth} m of soil");
+    assert!((last - first).abs() < 1e-6, "still sinking: {first} then {last}");
+}

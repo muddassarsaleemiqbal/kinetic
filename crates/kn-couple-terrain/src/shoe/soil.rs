@@ -83,6 +83,15 @@ pub(super) fn resistance(ground: &Ground, law: &Bekker, entry: &[(CellPos, f64);
     width * sum / 4.0
 }
 
+/// The height of the highest bedrock under `cells`: each cell's first surface less its soil's depth (the strata's
+/// soil over bedrock); minus infinity under ground with no strata.
+pub(super) fn bedrock(ground: &Ground, cells: &[CellPos; MAX_SAMPLES]) -> f64 {
+    cells
+        .iter()
+        .filter_map(|&cell| ground.strata(cell).map(|s| units_m(ground.original_units(cell) - s.soil_depth())))
+        .fold(f64::NEG_INFINITY, f64::max)
+}
+
 /// A direction along the ground, level and of unit length.
 pub(super) fn level(v: DVec3) -> DVec3 {
     DVec3::new(v.x, 0.0, v.z).normalize_or_zero()
