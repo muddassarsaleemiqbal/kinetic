@@ -8082,3 +8082,23 @@ the machine's noise.
 
 **Housekeeping.** The development machine's disk passed 80 %: the debug build's incremental and example caches and
 two old work trees (about 21 GB) were deleted.
+
+## 128. The flow view's F-core counters wait for F1: counting at the network's commit is not free (plan 1.06) (2026-12-17)
+
+**Decision.** `throughput()` and `dissipated()` (`flow-view.md` §8, step F-core) are not added in Phase 1. The step
+went in "only if free" (`roadmap.md`, note 11), and it is not: they move to step F1, where the flow view that reads
+them is built.
+
+**Measured.** The cheapest form that needs no change in the 38 element types was tried and reverted: the network
+counts each element at its commit, from one more evaluation at the committed potentials (`flows[0] Δt`, and
+`Σ flow · potential · Δt` as the power into it). On this 4-core machine, release, x1, three runs each: E-hydraulics'
+networks went from 1.95–1.97 to 2.13–2.20 ms a frame (+10 %), and D-grid's from 0.58–0.68 to 6.4–6.9 ms (×10),
+since its parts are latent and their solves are skipped, so the commit's evaluation is most of what is left.
+
+**What F1 needs to do instead.** Each element keeps its own counters inside its own commit, from the flow and loss
+it already works out there (no new evaluation), which touches every element type and needs a rule for a steady
+element in a latent part, whose commit is skipped: the skipped steps are counted at the next commit, their flow
+being the last one. The power into an element is not its heat (a capacitor or an oil volume stores it), so
+`dissipated` is the element's own, not the network's.
+
+**Also.** The lock file of §127's commit missed `kn-stress`'s new dependency on `kn-couple-lod`; it is in this commit.
