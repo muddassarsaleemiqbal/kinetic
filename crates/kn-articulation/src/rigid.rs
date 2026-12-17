@@ -119,14 +119,25 @@ pub fn free_motion(body: &Rigid, g: DVec3, h: f64) -> Option<FreeMotion> {
 }
 
 /// `m`, a free motion of `body` over `h` ([`free_motion`]), with its spin held fixed in space through the substep
-/// when Euler's equations would swing it by more than `limit` radians over `h`: the applied moments' change alone
-/// then, `ω + h I⁻¹ τ`, and the turn at the mean of the two spins. `None` when the swing is within `limit`.
+/// when the spin Euler's equations end it with, read at the start's inertia, holds more than `1 + gain` times the
+/// rotational energy the held spin does: the applied moments' change alone then, `ω + h I⁻¹ τ`, and the turn at the
+/// mean of the two spins. `None` when the read is within `gain`.
+///
+/// A solve's rows read a substep's spin with the inertia at its start (`m.inv_inertia`), but Euler's equations turn
+/// a fast spin about a thin body's axis with the axis as the body tumbles: read at the start, that swung spin is a
+/// tumble across the axis, where the inertia is hundreds of times larger, and holds energy the body does not have.
+/// The held spin keeps `I ω` at the start's inertia, the angular momentum the rows conserve: the gyroscopic term
+/// dropped for that substep, as games commonly drop it (Catto, "Numerical Methods", GDC 2015).
 #[must_use]
-pub fn spin_held(body: &Rigid, m: &FreeMotion, h: f64, limit: f64) -> Option<FreeMotion> {
+pub fn spin_held(body: &Rigid, m: &FreeMotion, h: f64, gain: f64) -> Option<FreeMotion> {
     let tau =
         if body.levers == DMat3::ZERO { body.torque } else { body.torque + lever_moment(body.rotation, &body.levers) };
     let w = body.w + m.inv_inertia * tau * h;
-    ((m.w - w).length() * h > limit).then(|| FreeMotion { dth: (body.w + w) * (0.5 * h), w, ..*m })
+    let read = |s: DVec3| {
+        let b = body.rotation.inverse() * s;
+        b.dot(b * body.inertia)
+    };
+    (read(m.w) > read(w) * (1.0 + gain)).then(|| FreeMotion { dth: (body.w + w) * (0.5 * h), w, ..*m })
 }
 
 impl Tree {

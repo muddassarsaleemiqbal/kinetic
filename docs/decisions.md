@@ -9604,3 +9604,37 @@ the resistance moves forward) and meet about 4.2 kN; 6.5 s in, they are steady, 
 T6's wet loam ran 12 s steady at 16 cm, and once the vehicles come round into their leaders' ruts (7.6 s in) they meet
 0.1 to 1 kN, Holm's multi-pass reload (§140). One thread and ten give the same T2 hash (7cb0fcd17d584d4d, 30 frames
 after 60).
+
+## 162. A touching body's spin is held when the rows would read it as more energy than it has (#43) (2026-12-17)
+
+**Decision.** §160's rule now asks what the contact rows would read, not how far the spin swings. A body held by
+constraints keeps its spin fixed in space over a substep when the spin Euler's equations end it with, read at the
+substep's start inertia (the inertia the rows use), holds more than a ten-thousandth more rotational energy than the
+held spin `ω + h I⁻¹ τ` (`kn-articulation`, `rigid.rs`, `spin_held`; `kn-constraint`, `lone/state.rs`,
+`READ_GAIN`). The quarter-radian swing test is gone. A body in no constraint keeps Euler's motion whole.
+
+**Why.** Fuzz seed 100484, cut to one link, is a 61 g cylinder 0.36 m long and 9.3 mm in radius, as dense as wood,
+that lands across its axis at 19 m/s and slides into a roll. Friction spins it toward `v / r`; its inertia about its
+axis is a 250th of that across it. As it wobbles, Euler's equations carry its axial spin round with its axis, so its
+spin swings by about `ω_axis ω_tumble h` a substep: a hundredth of a radian or less, far under §160's quarter, yet
+read with the start's inertia that swung part is a tumble across the axis, where the inertia is 250 times larger, and
+it holds 0.3 % more energy than the body has, every substep. The rows answer what they read, and the real tumble
+grew: at 100 rad/s about its axis, the tumble went from 3 to 260 rad/s in eight steps and the cylinder threw itself
+up with twice the energy it landed with. The read gain is what does harm, so it is the test. Held, the spin keeps
+`I ω` at the start's inertia, the momentum the rows conserve: the gyroscopic term dropped for that substep, as games
+commonly drop it (Catto, "Numerical Methods", GDC 2015).
+
+- Read gains measured, per substep: the §160 rod, 39 times its energy; this cylinder 3e-3 from its first slide,
+  rising; a 0.6 m steel disc leaning 11° and rolling at 5 m/s, about 1e-6, so it keeps its gyroscopic motion and
+  moves bit for bit as before.
+- Tried and dropped: holding every touching body's spin, with no threshold (it cured the cylinder but bent the
+  disc's path by about a fifth); gains of 1e-2 and 1e-3 (both cured it; 1e-2 left the tumble ringing for 30 steps).
+- Test `a_thin_cylinder_sliding_into_a_roll_gains_no_energy` (`kn-physics`, `tests/rolling.rs`): the cylinder as the
+  fuzzer threw it, 60 steps at 60 Hz in four substeps, never holds more energy than it started with (to 1e-9 of it)
+  and ends rolling, `ω r = v` to 2 % (2.561 m/s both); without the rule it gained 21 J on its 11 J and ended
+  sliding (`ω r` 0.13 m/s at 1.78 m/s). §160's test still passes.
+
+**What it changes.** Of the eleven benchmark scenes only G (the collapse) moves: a chaotic fall whose pieces now take
+other paths. Without and with the rule it has no faults, its fastest piece (read every 100 steps) peaks at 165 and
+81 rad/s, it settles to under 10 J by step 1,200, and 300 steps take 34.8 and 33.2 s. The eleven saves round-trip
+bit for bit.

@@ -8,9 +8,15 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use kn_math::{DMat3, DQuat, DVec3};
 
-use kn_articulation::{MAX_TURN, Rigid, Tree, free_motion, spin_held};
+use kn_articulation::{Rigid, Tree, free_motion, spin_held};
 use kn_body::Pose;
 use kn_body::{Si, Sv};
+
+/// How much more rotational energy than its held spin a touching body's free spin may read at the substep's start
+/// inertia before it is held ([`spin_held`]): a ten-thousandth. A 0.6 m steel disc rolling at 5 m/s, leaning, reads
+/// about a millionth more a substep and keeps its gyroscopic motion; the thin bodies that ran away read thousandths
+/// and more.
+const READ_GAIN: f64 = 1e-4;
 
 /// Three `f64`s stored as atomics.
 #[derive(Debug, Default)]
@@ -244,10 +250,11 @@ impl BodyMass {
 
     /// Integrates the free motion over `h` from where the last substep left the body (`state`), and starts the
     /// substep there with the free motion's velocities. A body `held` by constraints keeps its spin fixed in space over
-    /// the substep where Euler's equations would swing it more than [`MAX_TURN`] ([`spin_held`]): the rows read the
-    /// spin the substep ends with against their arms at its start, and a 47 mg rod rolling at 2,700 rad/s, its spin
-    /// swung with its wobbling axis by a radian a substep, read its end as moving at 200 m/s and was driven there
-    /// (#43, decision 160). A body in no constraint keeps Euler's motion whole.
+    /// the substep where the spin Euler's equations end it with, read at the start's inertia as the rows read it,
+    /// holds more than [`READ_GAIN`] more energy than the held spin ([`spin_held`]). A 47 mg rod rolling at 2,700
+    /// rad/s, its spin swung with its wobbling axis, read 39 times its energy and was driven to it (decision 160); a
+    /// 61 g, 0.36 m cylinder sliding into a roll read 0.3 % more a substep, and its tumble grew until it threw itself
+    /// up spinning (#43, decision 162). A body in no constraint keeps Euler's motion whole.
     pub(crate) fn integrate(&self, state: &BodyState, g: DVec3, h: f64, held: bool) {
         let pose = state.pose(self);
         self.set_start(pose);
@@ -265,7 +272,7 @@ impl BodyMass {
         };
         let motion = if self.frozen() { None } else { free_motion(&body, g, h) };
         let motion = match motion {
-            Some(m) if held => Some(spin_held(&body, &m, h, MAX_TURN).unwrap_or(m)),
+            Some(m) if held => Some(spin_held(&body, &m, h, READ_GAIN).unwrap_or(m)),
             m => m,
         };
         let (dx, dth, v, w) = match motion {

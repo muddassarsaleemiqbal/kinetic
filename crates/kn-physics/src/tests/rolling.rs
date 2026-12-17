@@ -1,11 +1,11 @@
 //! A round body rolling on the ground stays on it (the round 8 review's risk 1).
 
 use super::sixtieth;
-use kn_math::DVec3;
-use kn_units::Meters;
+use kn_math::{DQuat, DVec3};
+use kn_units::{Meters, Seconds};
 
 use super::ground;
-use crate::{BodyDesc, Material, Pose, Shape, World};
+use crate::{BodyDesc, Material, Pose, Settings, Shape, World};
 
 /// A solid steel sphere of radius `r`, or a disc of radius `r` and 0.2 m thick standing on its rim (`wheel`), rolling
 /// without slipping at `speed` along x on level concrete, stepped `steps` sixtieths of a second at the default 240 Hz: its centre's
@@ -281,4 +281,45 @@ fn a_rolling_sphere_loses_almost_none_of_its_energy() {
             assert!(change > -1e-3, "the {what} at {speed} m/s lost {} of its energy", -change);
         }
     }
+}
+
+/// A 61 g, 0.36 m cylinder of 9.3 mm radius, as dense as wood, that the fuzzer dropped from 15 m lands across its
+/// axis and slides into a roll. Friction spins it up about its axis toward `v / r`, near 280 rad/s, where its inertia
+/// is a 250th of that across it. Read at the substep's start inertia, the spin Euler's equations swung with its
+/// wobbling axis was a tumble across it with 0.3 % more energy a substep; the rows drove the tumble, which grew until
+/// the cylinder threw itself up at 300 rad/s with twice the energy it landed with (#43, decision 162). It ends
+/// rolling, its contact still (`ω r = v`, to 2 %), and never holds more energy than it started with (to 1e-9 of it).
+#[test]
+fn a_thin_cylinder_sliding_into_a_roll_gains_no_energy() {
+    let mut world = World::new(Settings { step: Seconds::new(1.0 / 60.0), substeps: 4, ..Settings::default() });
+    let _ = ground(&mut world);
+    let shape = Shape::Cylinder {
+        half_length: Meters::new(0.181_015_373_384_773_2),
+        radius: Meters::new(0.009_307_039_772_127_736),
+    };
+    let density = kn_units::KilogramsPerCubicMeter::new(614.331_191_688_032_7);
+    let rotation = DQuat::from_xyzw(0.0, 0.177_910_511_557_524_9, -0.392_965_853_353_075, 0.902_178_301_654_295_9);
+    let at = DVec3::new(-3.294_983_081_156_692_7, 0.313_028_806_887_149_9, 8.478_468_876_376_358);
+    let pose = Pose::new(at, rotation);
+    let rod = world.add_body(&BodyDesc::dynamic(shape, Material { density, ..Material::STEEL }, pose)).unwrap();
+    let v = DVec3::new(-2.424_014_608_379_16, -17.662_736_466_279_327, 6.440_021_266_929_454);
+    world.teleport(rod, pose, v, DVec3::ZERO).unwrap();
+    let m = crate::MassProperties::of(&shape, &world.material(rod).unwrap()).mass.value();
+    let energy = |w: &World| m * 9.806_65 * w.pose(rod).unwrap().position.y + w.kinetic_energy().value();
+    let e0 = energy(&world);
+    let mut most = f64::NEG_INFINITY;
+    for _ in 0..60 {
+        world.step();
+        most = most.max(energy(&world) - e0);
+    }
+    let (v, w) = world.velocity(rod).unwrap();
+    let spin = (world.pose(rod).unwrap().rotation * DVec3::X).dot(w).abs();
+    println!(
+        "thin cylinder: gained {most:.3e} J of {e0:.3e} J, rolls at {:.3} m/s, spin x r {:.3} m/s",
+        v.length(),
+        spin * 0.009_307_039_772_127_736
+    );
+    assert_eq!(world.faults(), 0);
+    assert!(most <= 1e-9 * e0, "gained {most:.3e} J of {e0:.3e} J");
+    assert!((spin * 0.009_307_039_772_127_736 - v.length()).abs() <= 0.02 * v.length(), "slides: {v} against {w}");
 }
