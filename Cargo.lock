@@ -3837,6 +3837,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-storage"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-units",
+ "libm",
+ "serde",
+]
+
+[[package]]
 name = "kn-stress"
 version = "0.1.0"
 dependencies = [

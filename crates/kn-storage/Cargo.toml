@@ -1,0 +1,17 @@
+[package]
+name = "kn-storage"
+version = "0.1.0"
+description = "Energy storage: two-RC Thevenin cells, KiBaM lead-acid with cold cranking and freezing, Li-ion packs with their BMS, ageing and thermal runaway, supercapacitors, and sloshing liquid tanks."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+kn-math.workspace = true
+kn-units.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

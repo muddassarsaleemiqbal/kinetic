@@ -45,6 +45,7 @@ kn-terrain = { path = "crates/kn-terrain" }
 kn-terrain-tool = { path = "crates/kn-terrain-tool" }
 kn-terrain-contact = { path = "crates/kn-terrain-contact" }
 kn-tyre = { path = "crates/kn-tyre" }
+kn-storage = { path = "crates/kn-storage" }
 kn-stress = { path = "crates/kn-stress" }
 kn-shell = { path = "crates/kn-shell" }
 kn-agent-host = { path = "crates/kn-agent-host" }

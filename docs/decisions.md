@@ -10195,3 +10195,64 @@ fail now: 100096, 100308 and 100376 hold every invariant, and 100484's ninth lin
 now lands its chain's first impact differently (173 J lost at step 59 instead of 773 J) and later fails as its 1 g
 end capsule, jointed on a spring to a 79 g cylinder, spins up with its spin flipping each step, from 77 to
 3,000 rad/s in 14 steps, the impact estimate under 1 rad/s until it passed 500: a defect of its own, the next to cut.
+
+## 182. Lead-acid capacity: the kinetic battery model with its exchange rate tabulated against current, so a constant current runs Peukert's time (plan 1.15, part 1) (2026-12-17)
+
+**The problem.** `machines-storage.md` §2.1 asks for the kinetic battery model (Manwell & McGowan 1993) and for
+Peukert's law at constant current within 2 % (DC-06). With one exchange rate `k'` the model cannot do both: fitted
+by least squares to a 100 Ah, `k` = 1.20 battery from C/20 to C/1, its runtime is off by up to 3.5 %, and pinned at
+C/20 it is −2.8 % at C/2 (both checked numerically with the model's closed form). Its runtime falls as `1/I` at both
+ends and Peukert's as `I^−k` throughout.
+
+**Chosen** (`lead_acid/kibam.rs`): `k'` is a function of the current, tabulated when the cell is made: 25
+log-spaced currents from the 20-hour rate to 600 times it, each `k'` found by bisection so that the model's closed-form
+runtime from full equals Peukert's `H (I_ref / I)^k`. A step reads `k'` at its own current (at rest, the 20-hour
+rate's) and moves the wells by Manwell & McGowan's exact constant-current solution, so the step length changes
+nothing. Above the current where the available well alone outlasts Peukert's time the table holds its last value
+(Peukert's law itself overstates the loss there). A varying current keeps the exchange, so a rest gives charge back
+(DC-06's test rests an hour after the cut-off and draws again).
+
+**Parameters** (estimates, no public source for a generic battery): available share `c` = 0.4, full charge 1.05 times
+the rating. The open-circuit voltage reads the available well (the acid at the plates), linear in specific gravity
+(`SG + 0.84 V`, Linden & Reddy §23.3), with a knee over the last 5 % of the usable level falling 0.35 V a cell
+(estimate). Cold capacity is a floor under the available well (below).
+
+**Results.** DC-06: 12.2197 V under 50 A (12.220 by hand), 75.68 min (75.71). Peukert's time within 1 % at C/20, C/5,
+C/1 and 3C.
+
+## 183. Lead-acid in the cold: IEEE 485's capacity factors as a floor under the available well, Arrhenius resistance, and CCA by SAE J537's definition (plan 1.15, part 1) (2026-12-17)
+
+**Capacity.** The share of the 25 °C capacity usable in the cold is a table (`lead_acid/rating.rs`): IEEE Std 485-2020
+Table 1's cell-size factors `1/K_T` from 25 °F to 77 °F (1.52, 1.43, 1.35, 1.30, 1.19, 1.11, 1.04, 1.00; **as
+recalled, not checked against the standard's text**), and Linden & Reddy §23.4's 50–55 % at −18 °C taken at 52.5 %.
+It acts as a floor under the available well: the cell is spent when the well's level reaches `1 − share`, and the
+charge below the floor comes back as it warms, as cold capacity does. At the 20-hour rate this gives 99.96, 70.14 and
+50.12 Ah at 25, 0 and −18 °C (DC-07: 100, 71.4 ± 5 %, 50–55 %).
+
+**`validation.md` and `machines-storage.md` disagree on DC-07** (`K_T` 1.40 and 71.4 Ah against 1.30 and 76.9 Ah at
+0 °C). 1.30 is Table 1's value at 40 °F (4.4 °C); at 32 °F it is about 1.40, so `validation.md`'s figure is the one
+tested. `machines-storage.md` §6.2's line should read 1.40 and 71.4 Ah.
+
+**Resistance.** `R(T) = R_25 exp(2100 K (1/T − 1/298.15))` on all three resistances, each pair's capacitance held (so
+its time constant rises with it): 1.905 times at 0 °C (the design's 1.8–2.0) and 3.28 at −18 °C. The design's text
+says 3.8 at −18 °C, which its own 2,100 K does not give; the constant is kept. 0 °C sags 0.453 V deeper at 50 A.
+
+**Cold cranking.** A battery is made from its CCA by SAE J537's definition of the rating: the `R_0` at which a full
+battery at −18 °C holds exactly 7.2 V after 30 s at that current, found by bisection on the model itself. ST-02's
+"holds 7.2 V at 30 s" is then true by construction; what it checks is that a half-flat or doubly aged battery sags
+under 7 V within 10 s (both do), and it prints EN 50342-1's 10 s figure (7.566 V at 760 A for a 90 Ah battery; EN
+asks 7.5 V). Anchoring on EN's 10 s test instead left 6.7–7.1 V at 30 s for every parameter set tried: whether one
+battery's EN and SAE ratings agree was not checked against data, so neither is tested against the other.
+
+**RC pairs** (estimates inside the design's ranges): `R_1` = 0.25 `R_0`, `τ_1` = 2 s; `R_2` = 0.35 `R_0`, `τ_2` = 300
+s. The fast pair was first 10 s; with it no CCA anchor held both standards' points, and charge transfer in a cranking
+battery settles within seconds. Charge efficiency 0.90, self-discharge 3 % a month doubling every 10 K (estimates).
+
+## 184. Lead-acid freezing: specific gravity linear in charge, a freezing-point table, and a thaw margin (plan 1.15, part 1) (2026-12-17)
+
+Specific gravity runs from 1.10 empty to 1.28 full, linear in the total charge (Linden & Reddy §23.3). The freezing
+point against specific gravity is a table, `(1.00, 0 °C), (1.10, −7.8), (1.15, −15), (1.20, −27), (1.25, −52),
+(1.28, −68)`: **an estimate** of the handbooks' curve, not checked against one (`machines-storage.md` gives −7 °C at
+1.10 and −65 °C at 1.28). A frozen cell's line is open (infinite resistance) and it carries nothing; it thaws 2 K
+above its freezing point (an estimate standing in for the latent heat, which is not modelled). At 5 % charge it
+freezes near −9 °C, so ST-02's night at −10 °C freezes it. A cracked case is the damage model's (Phase 1g).
