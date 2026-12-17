@@ -10714,3 +10714,72 @@ average about 4), so each figure is the range of four runs. Printed by release t
 - **The PMSM's locus** costs 2.1 µs a step at MTPA and 4.0 µs in field weakening, against §5.2's estimate of 0.15 µs:
   its fixed 60-halving bisections take about 200 transcendental calls. No budget names it; for a fleet of electric
   vehicles it would matter, and the bisections' brackets are where to start.
+
+## 202. The drivetrain knows no solver; a thin seam in `kn-couple-machines` puts it on a world, and the cases live there (plan 1.17, part 1) (2026-12-17)
+
+**The layers.** `machines.md` §6.1 ranks `kn-drivetrain` at machines 12, using only the foundation, so it cannot
+depend on `kn-physics`, not even for its tests (`layers.txt` checks dev edges too). Yet DT-01 and the chatter case are
+only meaningful through the solver's own active-set block. So:
+- `kn-drivetrain` holds the physics alone: a `Driveline` of shafts (each a hinge in some solver), the rows and ratio
+  couplings its parts ask for (`RowKind`: the solver's Bounded, OneWay, Unilateral and Compliant kinds, in the
+  drivetrain's own types), and parts (`Part`: `prepare` sets rows and shaft torques from the shafts' motion, `settle`
+  reads the solved forces). Parts are boxed and found again by typed handle, as `kn-net-core`'s elements are (R5: no
+  central enum).
+- `kn-couple-machines` (couple 21, the crate the design names for 1.19) is created now holding only
+  `drivetrain_link`: `DrivelineLink` maps shafts to hinges, adds the rows as external rows (§123) and the couplings as
+  `CouplingDesc`, and each step sets changed rows (`set_external_row`, `set_external_row_sides` for a changed ratio)
+  and one `Drive::Torque` per shaft, steps, and reads back forces, rates and positions. The 1.19 step driver, the
+  engines' and machines' links and the networks' ports are not built.
+- The driveline owns its shafts' drives: an engine, motor or load in a test turns a shaft through
+  `Driveline::apply`, added to the parts' torques. The test bench (`tests/rig.rs`) hinges each shaft to one fixed
+  housing as an axisymmetric leaf, so no shaft splits the world's step (`machines-drivetrain.md` §1.1).
+Why not a test-only solver in `kn-drivetrain` (as `kn-tyre`'s rig, §169): the claim under test is the core's own
+lock-up and active set, which a second solver would not prove. Why not `kn-couple`: it is the network port crate other
+sessions edit, and `machines.md` names `kn-couple-machines` for this seam. If a sibling machines session makes the same
+crate, the two `lib.rs` files merge by module.
+
+## 203. Rigid rows for what engages and lets go; twists and gaps measured from the hinges' angles each step (plan 1.17, part 1) (2026-12-17)
+
+- **A ratio coupling is for good** (`World::add_coupling` has no remove), so only what is always meshed is one: a
+  constant-mesh pair, a planetary set's Willis equation, an open differential, a CV joint. What engages and lets go
+  (a dog, a synchroniser that has synchronised, a locker, a rigid Hooke ratio that changes) is a Bounded row at a cap
+  of `RIGID` = 1e12 N·m: the solver takes only finite caps, and this is far above any shaft's strength.
+- **The solver's carried position drifts where a side is also in a ratio coupling.** A compliant row from a coupled
+  shaft read 0.165 rad of twist where the hinges' angles differed by 0.218 rad after 0.3 s through a 14.8:1 coupling
+  (and 7 % at 1:1); with no coupling it matched to 1e-12. The rates are right; the row's `moved` misses the coupled
+  joint's position correction. It is a `kn-constraint` question (external rows beside couplings, §123), left for its
+  owner; changing the shared solver files was not needed. So every driveline row that holds a position (a compliant
+  shaft, a lash, a Hooke joint's phase) is set each step from the hinges' own angles: `Torsion` sets its springs'
+  positions and stops' gaps to the twist `Σ rₖ θₖ − x₀`, and the solver carries them on within the step only.
+- **A compliant shaft with backlash is two one-sided spring rows**, not a spring in series with stops on an extra
+  inertia: each flank's row is `Compliant` with its force bounded to push only (`least` 0), its position the flank's
+  gap, so inside the deadband neither pushes, a flank met within a step is met inside the solve, and which row carries
+  load is the side bit (`machines-drivetrain.md` §5.1). Each flank's damper acts only while it touched at the step's
+  start, so the free play is not damped. A rigid lash (no stiffness) is the two `Unilateral` stops.
+
+## 204. The clutch: one Stribeck curve linearised about the start slip, its fall held to what a step can follow; stuck is relative (plan 1.17, part 1) (2026-12-17)
+
+- The cap is `N μ(ω) F r_eff`, `r_eff = (r_o + r_i) / 2` (Shigley §16.5, uniform wear), `μ` one Stribeck curve
+  (§2.1). The solver's Bounded row reads its cap at the iterate as `cap + slope |J v|`; the clutch gives the tangent of
+  `N F μ(|ω|)` at the step's start slip, so the slipping cap is the end-of-step slip's to first order (§2.1's "cap from
+  the end-of-step slip inside the row solve").
+- **The tangent's fall is held to `I / (2 h)`**, `I` the lighter side's inertia given in `ClutchSpec::runaway`. A
+  falling cap faster than that runs away within a step (the runaway time `I / |dτ/dω|`, pre-validation §3.2, 1.4 ms
+  against 4.2 ms), and the row's equation then has its solution on the wrong side of zero slip. With `runaway` zero the
+  cap is the start slip's, with no fall. Judder's amplitude stays under the fine reference's (DT-10, not built), as
+  §2.1 says it must without a clutch subcycle.
+- **Stuck is `|slip| ≤ 1e-9 (1 + |ωₐ| + |ω_b|)`.** DT-01's pair locks to `|Δω|` 0 exactly; through a gearbox and a
+  compliant half-shaft the block solve leaves 2–5e-9 rad/s at 150–380 rad/s, steady. An absolute 1e-9 read that as
+  650 stick/slip flips in 3 s; it is rounding, not slip.
+- **Slip heat** is `−λ (s₀ + s₁) h / 2`, the trapezoid on the slip, exact for the work of a steady torque between rigid
+  inertias under the solver's velocity update (DT-01 to 1e-9).
+- The wet clutch's open drag is Petroff's film shear as a damper row (§2.3); the design's centrifugal piston pressure
+  is left out until a piston cavity is given.
+
+**Cases** (`kn-couple-machines`, `tests/clutch.rs`, 240 Hz): DT-01 dry and wet, final speed 34.9066 rad/s, slip
+energy 913.85 J and lock-up within the step of 58.18 ms, `|Δω|` under 1e-12 after; on a falling curve, momentum exact
+and the slip energy equal to the lost kinetic energy to 1e-9, one flip. **No chatter at 240 Hz**: a pickup launch
+(governor line, falling-curve clutch released over 1 s to 500 N·m, 14.8:1, a 10 kN·m/rad half-shaft with 0.01 rad of
+lash, 318 kg·m² at the wheel) locks at 0.996 s and never slips again in 3 s (one flip; slip 5e-9 rad/s at 380 rad/s),
+no shaft splits the step; the same launch with an explicit `−τ sign(Δω)` clutch flips its slip's sign more than 50
+times.

@@ -1,0 +1,17 @@
+//! Mechanical power transmission (`docs/design/machines-drivetrain.md`; plan 1.17): clutches, torque converters,
+//! stepped gearboxes, CVT and power split, compliant shafts and U-joints, differentials and PTOs.
+//!
+//! The crate is the drivetrain's physics alone (`machines` group, rank 12): no world, no bodies and no solver. A
+//! [`Driveline`] holds shafts, each one hinge in the multibody solver, and the rows and ratio couplings its parts ask
+//! that solver to hold between them; each step its parts set their rows and torques from the shafts' motion, and
+//! read back what was solved. Putting a driveline to a world is `kn-couple-machines`'s.
+//!
+//! Every model cites its published source in its module's doc comment; nothing is taken from any game.
+
+pub mod clutch;
+pub mod line;
+pub mod shaft;
+
+pub use line::{
+    Coupling, CouplingId, Driveline, Handle, Motion, Part, Plan, RIGID, Row, RowId, RowKind, Shaft, ShaftDrive, Solved,
+};

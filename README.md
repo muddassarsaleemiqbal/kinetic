@@ -49,8 +49,10 @@ place, and `just ci` fails on any edge that breaks it.
 | traction | `kn-tyre` | Pneumatic tyres: the anisotropic brush with combined slip and relaxation, the gas spring, heat, wear and water, enveloping, soft ground through the terrain seam, and sizes from ETRTO, ISO and TRA designations. |
 | machines | `kn-storage` | Energy storage: two-RC Thevenin cells, KiBaM lead-acid with cold cranking and freezing, Li-ion packs with their BMS, ageing and thermal runaway, supercapacitors, and sloshing liquid tanks. |
 | machines | `kn-electric-machine` | Electric machines as pure physics: synchronous machines with flux states and rotor angle, exciters, AVRs, droop and synchronising; PMSM with field-oriented control; IEC 60034 machine heat and insulation ageing. |
+| machines | `kn-drivetrain` | Mechanical power transmission: chatter-free clutches, torque converters, stepped gearboxes, CVT and power split, compliant shafts and U-joints, differentials and PTOs, as rows the multibody solver holds. |
 | coupling | `kn-couple` | A network's mechanical port on a multibody joint. |
 | | `kn-couple-terrain` | Soft ground under the multibody world: elastoplastic support rows that sink a load onto Bekker's curve and spring back. |
+| | `kn-couple-machines` | The machines on the multibody world: for now a driveline's rows, couplings and shaft drives on a world's hinges. |
 | | `kn-couple-lod` | The one 240 Hz step driver: the world and its coupled domains in their fixed phases. |
 | stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`). |
 | game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers. |

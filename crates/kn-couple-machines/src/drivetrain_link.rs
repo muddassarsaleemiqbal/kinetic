@@ -1,0 +1,183 @@
+//! A driveline on a world's hinges (`machines-drivetrain.md` §1.1): each shaft one hinge, each row an external row
+//! of the world's solve (`docs/decisions.md` §123) and each ratio coupling a `CouplingDesc`, so the driveline's
+//! clutches, stops and springs are solved with the joints, exactly, in every substep.
+//!
+//! Each step: [`DrivelineLink::before`] reads the hinges' angles and rates, lets the driveline's parts set their rows
+//! and torques, sets each changed row's kind and each shaft's drive; the world steps; [`DrivelineLink::after`] reads
+//! back each row's force, rate and position and each coupling's force, and the parts settle. The driveline owns its
+//! shafts' drives: anything else that turns a shaft (an engine, a load) applies its torque through the driveline
+//! ([`Driveline::apply`]).
+
+use kn_drivetrain::{Driveline, RowKind};
+use kn_math::DVec3;
+use kn_physics::{
+    CouplingDesc, CouplingId, Drive, Effort, ExternalKind, ExternalRowId, JointError, JointId, JointMotion, RowSide,
+    World,
+};
+use kn_units::{NewtonMeterSecondsPerRadian, NewtonMeters};
+
+/// A driveline's shafts, rows and couplings in a world.
+#[derive(Clone, Debug, Default)]
+pub struct DrivelineLink {
+    joints: Vec<JointId>,
+    rows: Vec<ExternalRowId>,
+    couplings: Vec<CouplingId>,
+    angle: Vec<f64>,
+    rate: Vec<f64>,
+}
+
+impl DrivelineLink {
+    /// Links `line` to `world`, its shafts to `joints` (one hinge a shaft, by shaft index), adding its rows and
+    /// couplings.
+    ///
+    /// # Errors
+    ///
+    /// [`JointError::NotCouplable`] when there are fewer joints than shafts, or the world's error for a row or
+    /// coupling it refuses.
+    pub fn new(world: &mut World, line: &mut Driveline, joints: &[JointId]) -> Result<Self, JointError> {
+        if joints.len() < line.shafts() {
+            return Err(JointError::NotCouplable);
+        }
+        let mut link = Self { joints: joints.to_vec(), ..Self::default() };
+        link.sync(world, line)?;
+        Ok(link)
+    }
+
+    /// Adds the rows and couplings made on `line` since it was linked or last synced.
+    ///
+    /// # Errors
+    ///
+    /// The world's error for a row or coupling it refuses, or [`JointError::NotCouplable`] for a shaft with no joint.
+    pub fn sync(&mut self, world: &mut World, line: &mut Driveline) -> Result<(), JointError> {
+        for row in line.rows().iter().skip(self.rows.len()) {
+            let mut sides = vec![self.side(row.first)?];
+            if let Some(second) = row.second {
+                sides.push(self.side(second)?);
+            }
+            self.rows.push(world.add_external_row(&sides, kind(row.kind))?);
+        }
+        for c in line.couplings().iter().skip(self.couplings.len()) {
+            let terms =
+                c.terms.iter().map(|&(s, r)| self.joint(s.index()).map(|j| (j, r))).collect::<Result<Vec<_>, _>>()?;
+            self.couplings.push(world.add_coupling(&CouplingDesc { terms })?);
+        }
+        line.taken();
+        Ok(())
+    }
+
+    /// Before the world's step: the parts set their rows and torques from the hinges' motion, and the world gets them.
+    pub fn before(&mut self, world: &mut World, line: &mut Driveline) {
+        self.read(world);
+        line.prepare(&self.angle, &self.rate, world.settings().step.value());
+        for (row, id) in line.rows().iter().zip(&self.rows) {
+            if row.moved
+                && let Ok(first) = self.side(row.first)
+            {
+                let mut sides = vec![first];
+                if let Some(second) = row.second.and_then(|s| self.side(s).ok()) {
+                    sides.push(second);
+                }
+                world.set_external_row_sides(*id, &sides);
+            }
+            if row.changed {
+                world.set_external_row(*id, kind(row.kind));
+            }
+        }
+        line.taken();
+        for (d, j) in line.drives().iter().zip(&self.joints) {
+            let drive = Drive::Torque {
+                torque: NewtonMeters::new(d.effort),
+                damping: NewtonMeterSecondsPerRadian::new(d.damping),
+            };
+            world.set_joint_drive(*j, drive);
+        }
+    }
+
+    /// After the world's step: the parts read what was solved.
+    pub fn after(&mut self, world: &World, line: &mut Driveline) {
+        self.read(world);
+        let step = world.settings().step.value();
+        let rows = &self.rows;
+        let couplings = &self.couplings;
+        let joints = &self.joints;
+        let row = |i: usize| {
+            rows.get(i).map_or((0.0, 0.0, None), |&id| {
+                let force = world.external_row_force(id).unwrap_or(0.0);
+                let rate = world.external_row_rate(id).unwrap_or(0.0);
+                (force, rate, world.external_row_position(id))
+            })
+        };
+        let forces: Vec<f64> = line
+            .couplings()
+            .iter()
+            .zip(couplings)
+            .map(|(c, &id)| {
+                let Some(&(shaft, ratio)) = c.terms.first() else { return 0.0 };
+                match joints.get(shaft.index()).and_then(|&j| world.coupling_effort(id, j)) {
+                    Some(Effort::Torque(t)) if ratio != 0.0 => t.value() / ratio,
+                    Some(Effort::Force(f)) if ratio != 0.0 => f.value() / ratio,
+                    _ => 0.0,
+                }
+            })
+            .collect();
+        let coupling = |i: usize| forces.get(i).copied().unwrap_or(0.0);
+        let (angle, rate) = (self.angle.clone(), self.rate.clone());
+        line.settle(&angle, &rate, step, row, coupling);
+    }
+
+    /// One step of the world with the driveline on it.
+    pub fn step(&mut self, world: &mut World, line: &mut Driveline) {
+        self.before(world, line);
+        world.step();
+        self.after(world, line);
+    }
+
+    /// A shaft's hinge.
+    #[must_use]
+    pub fn joint_of(&self, shaft: kn_drivetrain::Shaft) -> Option<JointId> {
+        self.joints.get(shaft.index()).copied()
+    }
+
+    /// A row's external row in the world.
+    #[must_use]
+    pub fn row_of(&self, row: kn_drivetrain::RowId) -> Option<ExternalRowId> {
+        self.rows.get(row.index()).copied()
+    }
+
+    /// Reads every shaft's angle and rate.
+    fn read(&mut self, world: &World) {
+        self.angle.clear();
+        self.rate.clear();
+        for &j in &self.joints {
+            let (a, r) = match world.joint_motion(j) {
+                Some(JointMotion::Turning { angle, rate }) => (angle.value(), rate.value()),
+                Some(JointMotion::Sliding { travel, rate }) => (travel.value(), rate.value()),
+                None => (0.0, 0.0),
+            };
+            self.angle.push(a);
+            self.rate.push(r);
+        }
+    }
+
+    /// A shaft's hinge.
+    fn joint(&self, shaft: usize) -> Result<JointId, JointError> {
+        self.joints.get(shaft).copied().ok_or(JointError::NotCouplable)
+    }
+
+    /// A row's term as a side on its shaft's hinge.
+    fn side(&self, (shaft, ratio): (kn_drivetrain::Shaft, f64)) -> Result<RowSide, JointError> {
+        Ok(RowSide::Joint { joint: self.joint(shaft.index())?, j: DVec3::X * ratio })
+    }
+}
+
+/// The world's kind for a driveline row's.
+fn kind(kind: RowKind) -> ExternalKind {
+    match kind {
+        RowKind::Bounded { cap, slope, rate } => ExternalKind::Bounded { cap, slope, rate },
+        RowKind::OneWay { rate } => ExternalKind::OneWay { rate },
+        RowKind::Unilateral { gap } => ExternalKind::Unilateral { gap },
+        RowKind::Compliant { stiffness, damping, position, least, most } => {
+            ExternalKind::Compliant { stiffness, damping, position, least, most }
+        }
+    }
+}

@@ -3570,6 +3570,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-couple-machines"
+version = "0.1.0"
+dependencies = [
+ "kn-drivetrain",
+ "kn-math",
+ "kn-physics",
+ "kn-units",
+]
+
+[[package]]
 name = "kn-couple-terrain"
 version = "0.1.0"
 dependencies = [
@@ -3580,6 +3590,14 @@ dependencies = [
  "kn-terrain-soil",
  "kn-terrain-tool",
  "kn-terrain-world",
+ "kn-units",
+ "libm",
+]
+
+[[package]]
+name = "kn-drivetrain"
+version = "0.1.0"
+dependencies = [
  "kn-units",
  "libm",
 ]

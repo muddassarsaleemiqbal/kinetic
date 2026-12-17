@@ -1,0 +1,17 @@
+[package]
+name = "kn-couple-machines"
+version = "0.1.0"
+description = "The coupling between the machines' crates and the multibody world: for now only a driveline's rows and shaft torques put to the world's joints."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-drivetrain.workspace = true
+kn-math.workspace = true
+kn-physics.workspace = true
+kn-units.workspace = true
+
+[lints]
+workspace = true

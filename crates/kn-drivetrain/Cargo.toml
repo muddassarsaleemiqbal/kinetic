@@ -1,0 +1,15 @@
+[package]
+name = "kn-drivetrain"
+version = "0.1.0"
+description = "Mechanical power transmission: chatter-free clutches, torque converters, stepped gearboxes, CVT and power split, compliant shafts and U-joints, differentials and PTOs, as rows a multibody solver solves."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true
