@@ -10821,3 +10821,41 @@ coupling-point ratio 1.000, `D⁵` 32.000; the motors' torques and power match t
 DT-09: a pump on a governor's line driving a 0.06 kg·m² turbine to 300 kg·m² through 10:1, from stall past the coupling
 point in 4 s: imbalance under 1e-9 every step, heat never negative, the turbine within 0.3 rad/s (0.15 %) of the same
 run at 2.4 kHz at every eighth of the run.
+
+## 207. Gear stages and planetary sets are ratio couplings, their losses one friction row a step late; an end stop is the hinge's own limit (plan 1.17, part 4) (2026-12-17)
+
+- **A fixed stage** (`gearbox/stage.rs`) is one ratio coupling `z₁ ω₁ ± z₂ ω₂ = 0` (Shigley eq. 13-29), external
+  meshes turning the shafts opposite ways. **A planetary set** (`gearbox/planetary.rs`) is one three-term coupling,
+  the Willis equation `ω_s + k ω_r − (1 + k) ω_c = 0` (Naunheimer ch. 5; Wilson and Sadler ch. 10), a held member
+  simply left out of it. No body for a planet or a mesh: the design's §1.1, each gear a leaf hinge or a ratio.
+- **Mesh loss** (`gearbox/mesh.rs`): a Coulomb friction row on the driving shaft against the housing, its cap
+  `τ_m (1/η − 1)` driving and `τ_m (1 − η)` back-driven, from the mesh torque `τ_m` the coupling carried over the last
+  step and the sign of `τ_m ω`. Why a friction row and not a lossy ratio: a coupling is an equality, so a loss written
+  into its ratio would break the kinematics; a friction row solved in the step's block never drives the shaft and
+  sticks when it stops, so a loss can't turn a held train backwards. Its cap is a step late (the coupling's force is
+  only known after the solve); in a steady state that is exact: 29.400 N·m out of a 98 % 10:30 stage driven with
+  10 N·m, and 9.800 N·m back-driven with 30 N·m, both to 1e-12. A set takes its loss on its sun only when two of its
+  members turn (a fixed-ratio reduction); a set with all three turning has no single direction of power, and a loss
+  for it is left for the automatic gearbox that needs one.
+- **An end stop on a coupled train is the hinge's own limit, not an external row.** MECH-03's output limited at ±0.5
+  rad was first a part with two stop rows measured from the hinge angle. With the solver's `Unilateral` kind, a stop
+  on a shaft that is in a ratio coupling held its load at **twice the torque on alternate steps and none between**
+  (270 N·m at the output read 540, 0, 540, …; the shaft fell 2.86e-4 rad into the stop and was pushed out each
+  other step); the same stop on an uncoupled shaft of the reflected inertia held 270.000 still. As a one-way row on
+  `−gap / h` it held a two-shaft 3:1 stage to 1e-10 but **diverged** on a 27:1 pair and on the three-stage train: the
+  step the output reached its stop, both shafts' rates went to zero but their angles jumped 111 rad and 4.1 rad with
+  the coupling kept (a biased-pass velocity of about 986 rad/s that the relaxing pass took back), and it grew to 1e+160
+  within 20 steps. The likely cause, not confirmed: on a general tree an external row's free travel (`external.rs`,
+  `free_motion`) includes the coupling's kept impulse, which the free motion applies as a force (`held.rs`), and a
+  train stopped in one step carries a large one. This is the same family as §203's spring drift through a coupling.
+  Not fixed here: `kn-constraint` is being edited by another session, and a fix belongs with its owner. A hinge's
+  limit (`Kind::Limit`, projected with the couplings) holds the train exactly, as kn-physics' own gear-train test
+  does, so MECH-03 runs with its output hinge limited at ±0.5 rad; the drivetrain gets no stop part, and the rigid
+  lash of §203 keeps `Unilateral` (uncoupled in DT-06; its alternating torque on a coupled shaft is bounded where the
+  one-way row is not). **For the owner**: rows on coupled shafts that must stop a train abruptly need this fixed
+  before 1.19 hangs stops or rigid lash on real gearboxes; the reproduction is three lines (two 0.01 kg·m² hinges,
+  coupling `(a, 10), (b, 270)`, 10 N·m on `a`, a stop on `b` at −0.5 rad).
+- **Results** (`kn-couple-machines/src/tests/gear.rs`): MECH-03 free ratio −0.0370370370 against −1/27 (3.6e-10
+  relative), held 270.000 N·m (5e-14 relative) with the output at −0.500 rad; DT-03's kinematic half: the Willis
+  equation to 1e-9 of the speeds with all three members driven, and a held ring giving 4.000000 (k = 3). Estimates:
+  none for MECH-03; the 98 % stage in the loss test is a value inside the design's range, not a measured gear.
