@@ -12,6 +12,12 @@ use crate::{BodyDesc, Drive, JointKind, Material, Pose, Settings, Shape, World};
 /// placed `offset` from its hinge (in its own axes, its x along the hinge), driven by 5 N·m, at `height`. Stepped 1 s
 /// at the default 240 Hz with one substep; the most substeps a step took and the shaft's own spin about z, rad/s.
 fn spun(shape: Shape, offset: DVec3, height: f64) -> (usize, f64) {
+    spun_with(shape, offset, height, None)
+}
+
+/// [`spun`], with an external row on the rotor (`row`: its point from the hub, world, and its moment): a force along
+/// world x of no size, so it changes no motion, only what the rotor's turn is read by.
+fn spun_with(shape: Shape, offset: DVec3, height: f64, row: Option<(DVec3, DVec3)>) -> (usize, f64) {
     let mut w = World::new(Settings::default());
     ground(&mut w);
     let post = Shape::cuboid(DVec3::splat(0.2));
@@ -27,6 +33,11 @@ fn spun(shape: Shape, offset: DVec3, height: f64) -> (usize, f64) {
     w.set_group(frame, 1);
     let d = joint_here(&w, JointKind::Hinge { limits: None }, frame, rotor, hub, DVec3::Z);
     let shaft = w.add_joint(frame, rotor, &d).unwrap();
+    if let Some((point, moment)) = row {
+        let side = crate::RowSide::Body { body: rotor, force: DVec3::X, point: hub + point, moment };
+        let none = crate::ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
+        w.add_external_row(&[side], none).unwrap();
+    }
     let torque = Drive::Torque { torque: NewtonMeters::new(5.0), damping: NewtonMeterSecondsPerRadian::new(0.0) };
     let mut most = 0;
     for _ in 0..240 {
@@ -526,4 +537,19 @@ fn a_ball_eyed_cylinder_in_a_closed_loop_keeps_no_spin() {
         }
         assert!(most < 1e-9, "{substeps} substeps: the cylinder spun at {most} rad/s about its own axis");
     }
+}
+
+/// A tyre's rows written in its hub's frame (`tyres-tracks-rail.md` §4.2, K5): a row through a point on the rotor's
+/// axle, its lever to the contact given as a moment in world axes, is the same row at any angle the rotor turns to,
+/// so the 324 rad/s rotor of [`a_rotor_spinning_on_its_axis_does_not_split_the_steps`] keeps one substep a step. The
+/// same row through the contact point itself, 50 mm below the axle on the rotor's rim, turns with the rotor, so the
+/// rotor's turn is read and splits the steps.
+#[test]
+fn a_row_on_a_rotors_axle_does_not_split_the_steps_and_one_on_its_rim_does() {
+    let rotor = Shape::Cylinder { half_length: Meters::new(0.1), radius: Meters::new(0.05) };
+    let rim = DVec3::new(0.0, -0.05, 0.0);
+    let (axle, _) = spun_with(rotor, DVec3::ZERO, 1.0, Some((DVec3::ZERO, rim.cross(DVec3::X))));
+    assert_eq!(axle, 1, "a row on the axle: {axle} substeps");
+    let (on_rim, _) = spun_with(rotor, DVec3::ZERO, 1.0, Some((rim, DVec3::ZERO)));
+    assert!(on_rim > 1, "a row on the rim: {on_rim} substeps");
 }

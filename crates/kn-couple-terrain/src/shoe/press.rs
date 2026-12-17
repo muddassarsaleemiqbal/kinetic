@@ -300,11 +300,14 @@ impl Shoe {
         let strength = area * shear.cohesion.value() + carried * libm::tan(shear.friction.value());
         let resist = resistance(ground, &found.bekker.law, &onto, self.width, low.y);
         self.found = Some((found, patch));
-        let side = |force: DVec3, point: DVec3| [RowSide::Body { body: self.body, force, point, moment: DVec3::ZERO }];
+        let side = |force: DVec3, moment: DVec3| [RowSide::Body { body: self.body, force, point: at, moment }];
         let [support, sideways, along] = self.rows;
-        let moved = world.set_external_row_sides(support, &side(DVec3::Y, at))
-            && world.set_external_row_sides(sideways, &side(right, low))
-            && world.set_external_row_sides(along, &side(forward, at));
+        // The shear acts at the contact's lowest point, given as the same force through the axle and its lever's
+        // moment, in world axes: the same row, which a wheel's spin does not turn, so a fast wheel's turn is not read
+        // and splits no step (`tyres-tracks-rail.md` §4.2, K5).
+        let moved = world.set_external_row_sides(support, &side(DVec3::Y, DVec3::ZERO))
+            && world.set_external_row_sides(sideways, &side(right, (low - at).cross(right)))
+            && world.set_external_row_sides(along, &side(forward, DVec3::ZERO));
         let hold = |cap: f64| ExternalKind::Bounded { cap: cap.max(0.0), slope: 0.0, rate: 0.0 };
         moved
             && world.set_external_row(support, ExternalKind::Crush { gap, cap: load, stroke })

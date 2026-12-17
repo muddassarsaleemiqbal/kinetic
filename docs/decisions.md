@@ -12295,3 +12295,32 @@ DNV-RP-C205 §3.5) with cos-2s spreading (default s = 10), and the FFT ocean of 
   cost question, not a correctness one.
 - **Depth-limited height:** where `H_s` would pass McCowan's 0.78 h, every amplitude is scaled so `H_s` = 0.78 h
   exactly, a simple stand-in for depth-induced breaking until the shore model (HYDW-05) brings dissipation.
+
+## 257. A row on a wheel's axle does not read its spin, one on its rim does; the soil shoe's shear goes through the axle (plan 1.14, part 5, K5) (2026-12-17)
+
+**What the step rule did.** A step is split so that nothing turns more than `MAX_TURN` (0.25 rad) a substep, because
+the rows are linearised at the substep's start; a leaf spinning on its own axis that nothing reads is left out
+(§§ on spinning shafts, `world/step.rs`, `turning`). What reads a body's turn was its contacts off its axis, loop
+joints and ropes. **External rows were not counted at all**, though a body side's point is kept in the body's own
+frame (`ExternalSide::Body`'s `local`) and so turns with it: a row through a hub's rim turned with the hub, and a fast
+hub with one kept one substep a step, its row linearised about a turn of up to `ω h` (a 0.4 m wheel at 24 m/s turns
+0.25 rad in a 240 Hz step).
+
+**The rule now (K5, `tyres-tracks-rail.md` §4.2).** An external row reads its body's turn unless its point is on the
+axis the body spins about (the hinge's axis, or a lone body's axis of symmetry; the same test a round contact's centre
+of curvature passes). A row through a point on the axle, with its force and moment in world axes, is the same row at
+any angle the wheel turns to: a force at the contact is the same force through the axle with the moment of its lever,
+`(p − c) × f` (statics). So a tyre's rows written that way leave a spinning wheel on one substep, and a row through the
+rim splits as a contact there would. `kn-couple-terrain`'s shoe now writes its sideways shear that way (its support
+and resistance already acted at the axle).
+
+**Tests** (`kn-physics`, `tests/spin.rs`): the rotor of `a_rotor_spinning_on_its_axis_does_not_split_the_steps`
+(324 rad/s on a swinging frame), with an external row through its axle and a moment, keeps one substep a step; the
+same row through its rim, 50 mm below the axle, splits them. The second failed before (one substep). Every other
+test passes.
+
+**Effect on the scenes.** Scenes A–I: every hash after 300 steps unchanged (no fast body there has an external row
+off its axis). Terrain scenes (`terrain`, 120 frames after 10; T6 40 after 5): T1's hashes unchanged; T2–T6's change,
+from the shear's Jacobian written as a moment (the same row to rounding); the soil dug is the same (T2 117.06 t, T6
+102.58 t; T5 891.64 → 891.67 t), every ledger exact, 1 and 10 threads equal, and physics time the same within the
+cloud machine's noise (T2 13.4 → 12.0 ms, T6 8.1 → 8.3 ms).

@@ -478,6 +478,18 @@ impl World {
                 mark(n.body);
             }
         }
+        // An external row reads its body's turn unless its point is on the axis the body spins about: then the row,
+        // its force and moment in world axes, is the same at any angle the body turns to (a tyre's rows written in its
+        // hub's frame, `tyres-tracks-rail.md` §4.2, K5). Through a point on the rim, it turns with the body.
+        for e in &self.externals {
+            for side in e.sides.iter().flatten() {
+                if let kn_articulation::ExternalSide::Body { body, local, .. } = *side
+                    && !self.on_axis(body, local)
+                {
+                    mark(body);
+                }
+            }
+        }
         read
     }
 
@@ -485,11 +497,14 @@ impl World {
     /// round about the axis of the hinge the body turns on: its centre on that axis, to rounding. For a lone free
     /// body, on its axis of symmetry (`Link::on_symmetry_axis`; #81).
     fn round_on_axis(&self, body: usize, round: f64, centre: DVec3) -> bool {
+        round > 0.0 && self.on_axis(body, centre)
+    }
+
+    /// Whether a point on `body` (the body's coordinates) is on the axis of the hinge it turns on, to rounding, or for
+    /// a lone free body on its axis of symmetry: a point the body's spin does not move.
+    fn on_axis(&self, body: usize, centre: DVec3) -> bool {
         let Some(b) = self.bodies.get(body) else { return false };
         let Place::Link { tree, link } = b.place else { return false };
-        if round <= 0.0 {
-            return false;
-        }
         // A rider's centre in its composite link's frame, where the link's joint is given.
         let centre = b.rider.map_or(centre, |r| r.offset.transform_point(centre));
         let Some(t) = self.trees.get(tree) else { return false };

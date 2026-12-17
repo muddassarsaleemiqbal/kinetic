@@ -209,7 +209,9 @@ in the tree's joint blocks.
 5. **K5:** the axisymmetric wheel's spin must not split substeps or Runge-Kutta microsteps. Extend `step.rs`'s rule
    from "a shaft spinning on its own axis that nothing touches" to "touched only by patch rows"; the rows are written
    in the hub's frame, so they are valid at any spin. This is the biggest win for vehicles: 3–5× on a moving vehicle's
-   free motion (`kernels-and-fleets.md`).
+   free motion (`kernels-and-fleets.md`). *Built* (`decisions.md` §257): a row through a point on the wheel's axle,
+   its lever given as a moment in world axes, does not read the wheel's turn; one through a point off the axle now
+   does (it was not counted at all), and the soil shoe's shear is written through the axle.
 6. **The drive-awake fix** and a sleep test over the patch rows.
 
 The physics-agnostic hooks shared with [`terrain.md` §6.2](terrain.md#62-implicit-and-constraint-based-coupling-kn-couple-terrain)
