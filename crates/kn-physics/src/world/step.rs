@@ -293,6 +293,9 @@ impl World {
         }
         for c in &mut self.couplings {
             c.lambda *= ratio;
+            if let Some(compliant) = c.compliant.as_deref_mut() {
+                compliant.lambda.iter_mut().for_each(|l| *l *= ratio);
+            }
         }
     }
 

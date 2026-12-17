@@ -5,6 +5,13 @@
 /// before it and the trees' joints: within about a milliradian of their span (see [`solve_symmetric`]).
 pub(super) const DEPENDENT: f64 = 1e-6;
 
+/// A row's `reference` that marks it soft (see [`solve_symmetric`]).
+pub(crate) const SOFT: f64 = -1.0;
+
+/// A soft row's pivot below this fraction of its own diagonal is rounding: its compliance is lost in its diagonal's
+/// last digits.
+const SOFT_ROUNDING: f64 = 1e-12;
+
 /// A square matrix stored row-major, read without panicking.
 pub(super) fn at(m: &[f64], n: usize, i: usize, j: usize) -> f64 {
     m.get(i * n + j).copied().unwrap_or(0.0)
@@ -42,6 +49,13 @@ pub(super) fn at(m: &[f64], n: usize, i: usize, j: usize) -> f64 {
 /// Algorithms*, 2nd ed., section 10.3): the most independent rows come first, and what is left once the
 /// largest share falls below [`DEPENDENT`] is the dependent combination, every row of it dropped. Ties keep the rows'
 /// order, so the factorisation is the same on any thread.
+///
+/// **Soft rows.** A row whose `reference` is below zero ([`SOFT`]) has a compliance of its own on its diagonal (a
+/// compliant coupling's, `kn-articulation`'s `Compliant`), which no other row's dependence takes away: it is factorised
+/// after every independent rigid row, so a rigid row it overlaps (a stop on the joint its rows act on) is judged
+/// against the rigid rows alone and keeps its pivot, and it is dropped only where its pivot is rounding of its own
+/// diagonal. A compliant coupling has more rows than joints (a cylinder's two chambers on its one slider), so its
+/// rows' parts in `A` are dependent; its compliance alone decides how they share, and only their sum moves the joints.
 ///
 /// Where rows were dropped the answer is not unique: any multiple of a self-stress may be added. The one returned
 /// is the least (minimum-norm) answer, which shares a self-stress evenly as equally stiff slings do: setting the
@@ -111,28 +125,53 @@ impl<S: AsRef<[f64]> + AsMut<[f64]>> Factor<S> {
         let mut d = vec![0.0; n];
         // Column j below the diagonal as it stood before its row's elimination, kept for the rows after it.
         let mut col = vec![0.0; n];
+        let soft = |order: &[usize], k: usize| order.get(k).and_then(|&o| reference.get(o)).is_some_and(|&r| r < 0.0);
+        // Each soft row's own diagonal, by row (none where there is no soft row).
+        let own: Vec<f64> =
+            if reference.iter().any(|&r| r < 0.0) { (0..n).map(|i| at(s, n, i, i)).collect() } else { Vec::new() };
         for j in 0..n {
-            // The remaining row whose pivot is the largest share of its reference (the first of equals), each share
-            // found once (spike `blocks`: the same choice as finding the best's again at every comparison). Row `j`'s
-            // own share starts the search, as it did then: a NaN share is never passed, and never replaces it (the
-            // round 18 review, nit 3: started from −∞, a NaN at `j` gave way to the next finite share).
-            let (mut best, mut high) = (j, share(s, &order, j));
-            for k in j + 1..n {
+            // The remaining rigid row whose pivot is the largest share of its reference (the first of equals), each
+            // share found once (spike `blocks`: the same choice as finding the best's again at every comparison). The
+            // first of them starts the search, as row `j`'s own share did before soft rows: a NaN share is never
+            // passed, and never replaces it (the round 18 review, nit 3: started from −∞, a NaN at `j` gave way to
+            // the next finite share).
+            let mut best: Option<(usize, f64)> = None;
+            for k in j..n {
+                if soft(&order, k) {
+                    continue;
+                }
                 let score = share(s, &order, k);
-                if score > high {
-                    (best, high) = (k, score);
+                if best.is_none_or(|(_, high)| score > high) {
+                    best = Some((k, score));
                 }
             }
+            let rigid = best.map(|(k, _)| k).filter(|&k| {
+                let dk = at(s, n, k, k);
+                let r = order.get(k).and_then(|&o| reference.get(o)).copied().unwrap_or(0.0);
+                !(dk < tiny || dk < DEPENDENT * r)
+            });
+            // Every rigid row left is dependent (none has a larger share, and eliminating more only lowers them): the
+            // soft rows left come next, the largest pivot first, and then the factorisation ends.
+            let pick = rigid.or_else(|| {
+                let mut most: Option<(usize, f64)> = None;
+                for k in (j..n).filter(|&k| soft(&order, k)) {
+                    let dk = at(s, n, k, k);
+                    if most.is_none_or(|(_, m)| dk > m) {
+                        most = Some((k, dk));
+                    }
+                }
+                most.filter(|&(k, dk)| {
+                    let diagonal = order.get(k).and_then(|&o| own.get(o)).copied().unwrap_or(0.0);
+                    dk > f64::MIN_POSITIVE * 1e10 && dk >= SOFT_ROUNDING * diagonal
+                })
+                .map(|(k, _)| k)
+            });
+            let Some(best) = pick else { break };
             if best != j {
                 swap_lower(s, n, j, best);
                 order.swap(j, best);
             }
             let dj = at(s, n, j, j);
-            let r = order.get(j).and_then(|&o| reference.get(o)).copied().unwrap_or(0.0);
-            if dj < tiny || dj < DEPENDENT * r {
-                // Every row left is dependent: none has a larger share, and eliminating more only lowers them.
-                break;
-            }
             if let Some(slot) = d.get_mut(j) {
                 *slot = dj;
             }

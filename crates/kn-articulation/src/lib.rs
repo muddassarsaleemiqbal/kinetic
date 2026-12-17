@@ -33,7 +33,7 @@ mod tree;
 
 pub use composite::{Load, Rider};
 pub use dynamics::{u_mul, ut};
-pub use entry::{CouplingEntry, JointEntry, JointPlace, drives};
+pub use entry::{Compliant, CouplingEntry, JointEntry, JointPlace, drives};
 pub use external::{ExternalEntry, ExternalKind, ExternalSide};
 pub use joint::{Bushing, Compliance, Drive, Effort, JointDesc, JointFriction, JointKind, JointMotion, Snubber};
 pub use kn_structure::Member;

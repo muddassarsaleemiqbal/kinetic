@@ -121,7 +121,12 @@ impl Part<'_> {
                     }
                 }
             }
-            Kind::Limit | Kind::Bounded { .. } | Kind::Equality | Kind::Rope { .. } | Kind::External { .. } => {
+            Kind::Limit
+            | Kind::Bounded { .. }
+            | Kind::Equality
+            | Kind::Rope { .. }
+            | Kind::External { .. }
+            | Kind::Compliant { .. } => {
                 return 0.0;
             }
         };

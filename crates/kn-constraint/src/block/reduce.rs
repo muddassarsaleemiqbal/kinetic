@@ -51,7 +51,12 @@ impl Reduced {
         let (eq, ineq): (Vec<usize>, Vec<usize>) = (0..n).partition(|&k| {
             members.get(k).and_then(|&r| rows.get(r)).is_some_and(|row| matches!(row.kind, Kind::Equality))
         });
-        if eq.is_empty() {
+        // A compliant coupling's rows are always free, as the equalities are, but their compliance reaches across its
+        // rows (`Part::solve_blocks`) and they are never projected: such a block is solved whole, and projected by its
+        // parts (`Block::parts`).
+        if eq.is_empty()
+            || members.iter().filter_map(|&r| rows.get(r)).any(|row| matches!(row.kind, Kind::Compliant { .. }))
+        {
             return None;
         }
         let ne = eq.len();

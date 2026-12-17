@@ -4,12 +4,12 @@
 
 use rayon::prelude::*;
 
-use kn_articulation::{drives, sleep};
+use kn_articulation::{JointPlace, drives, sleep};
 use kn_body::Sv;
 use kn_body::profile::phase;
 
 use crate::Scene;
-use crate::rows::{Owner, Row, Side};
+use crate::rows::{Kind, Owner, Row, Side};
 use crate::solve::first_contact;
 use crate::view::View;
 
@@ -59,6 +59,7 @@ impl Scene<'_> {
         let base = self.settings.substep_length(self.settings.substeps).value();
         let statics = self.statics;
         phase("free.hold", || self.hold_forces(h));
+        self.mark_by_end_rate();
         let drives = phase("free.drives", || drives(self.joints));
         let faults = core::sync::atomic::AtomicU64::new(0);
         let mut work = general_awake(self.trees.as_mut_slice(), &self.lone.general_trees);
@@ -193,6 +194,69 @@ impl Scene<'_> {
             .for_each(|(_, t)| t.integrate_positions(statics, h));
     }
 
+    /// Marks, before the free motion, every joint of each tree a compliant coupling's rows act on to move by its end
+    /// rate this substep ([`kn_articulation::Stage::by_end_rate`]), and of each tree a rigid coupling ties to one.
+    ///
+    /// The rows solve the flow the coupled joints' end rates move (`rows.rs`), and the network they stand for commits
+    /// what the joints' coordinates moved (`kn-couple`, `Port::settle`): moved on from the free motion's end, a joint
+    /// would carry the free motion's `½ h² q̈` past it, a displacement the rows never saw, which in a stiff chamber is
+    /// a pressure the next step must take back (1 µm of a 0.24 m bore's travel is 100 kPa in a litre of oil). Its
+    /// free motion ends where its rate takes it instead, so the rows built there (a stop, a loop joint through it) see
+    /// where the substep leaves it: moved by its end rate only once the free motion had ended, a light linkage the
+    /// free motion swung 0.1 rad across its range sank 55 mm past its stop, and the loop through it opened 32 mm
+    /// (scene A, while its linkages were coupled: `kn-physics`, `World::closes_a_loop`).
+    ///
+    /// The whole tree moves alike: its joints' free motions are no longer damped by the coupled ports' lines, and a
+    /// row across a joint moved by its end rate and one moved by the free motion's curvature reads their difference as
+    /// an error. A pump shaft's rigid coupling to its engine broke by 23 mm a substep; a steering cylinder held at its
+    /// stop beside a sticking pivot's dry friction (`project.rs`, held where its velocity takes it from the substep's
+    /// start) left the projection a conflict, and the loop joint between them opened 5 mm.
+    fn mark_by_end_rate(&mut self) {
+        let mut marked = vec![false; self.trees.len()];
+        let tree_of = |joint: usize| match self.joints.get(joint).map(|j| j.place) {
+            Some(JointPlace::Tree { tree, .. }) => Some(tree),
+            _ => None,
+        };
+        let mut any = false;
+        for c in self.couplings.iter() {
+            if c.compliant.as_deref().is_some_and(|k| !k.rows.is_empty()) {
+                for tree in c.terms.iter().filter_map(|&(j, _)| tree_of(j)) {
+                    if let Some(slot) = marked.get_mut(tree) {
+                        *slot = true;
+                        any = true;
+                    }
+                }
+            }
+        }
+        if !any {
+            return;
+        }
+        let mut grew = true;
+        while grew {
+            grew = false;
+            for c in self.couplings.iter().filter(|c| c.compliant.is_none()) {
+                let trees = || c.terms.iter().filter_map(|&(j, _)| tree_of(j));
+                if trees().any(|t| marked.get(t).copied().unwrap_or(false))
+                    && trees().any(|t| marked.get(t).is_some_and(|&m| !m))
+                {
+                    for t in trees() {
+                        if let Some(slot) = marked.get_mut(t) {
+                            *slot = true;
+                        }
+                    }
+                    grew = true;
+                }
+            }
+        }
+        for (tree, _) in marked.iter().enumerate().filter(|&(_, &m)| m) {
+            if let Some(t) = self.trees.get_mut(tree) {
+                for l in &mut t.links {
+                    l.rk.by_end_rate = true;
+                }
+            }
+        }
+    }
+
     /// Keeps each awake general tree's solved momenta (and a free root's velocities), on the thread pool. A state
     /// the solve left not finite goes no further: the tree stops where the substep started, counted, as a failed
     /// free motion does (the fuzzer found non-finite velocities read out).
@@ -248,7 +312,8 @@ impl Scene<'_> {
                         if let Some(l) = self.trees.get_mut(tree).and_then(|t| t.links.get_mut(link)) {
                             // The mesh's whole load: its held part is in the joint's generalized force too.
                             l.dyn_.joint_impulse += j * lambda;
-                            if matches!(row.owner, Owner::Coupling(_)) {
+                            // A compliant coupling's push is a damper's, as a drive's is: no mesh carries it.
+                            if matches!(row.owner, Owner::Coupling(_)) && !matches!(row.kind, Kind::Compliant { .. }) {
                                 l.dyn_.mesh_impulse += j * row.lambda;
                             }
                         }

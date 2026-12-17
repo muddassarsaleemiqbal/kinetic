@@ -91,7 +91,7 @@ pub struct Link {
 }
 
 /// A link's Runge-Kutta bookkeeping for one substep.
-#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub struct Stage {
     /// The joint position at the substep's start.
     pub start: Option<JointPos>,
@@ -121,6 +121,36 @@ pub struct Stage {
     pub w_free: DVec3,
     /// The link's rotation once moved on by the solve's change in velocity, before any position projection.
     pub rot_moved: DQuat,
+    /// Its joint coordinate moves over the substep by its end rate, `q = q_start + h q̇`, without the free motion's
+    /// curvature (`½ h² q̈` and higher): its free motion ends at `q_start + h q̇_free` (`Tree::integrate_free`), and the
+    /// solve's change in its rate moves it on from there. Set for one substep by the constraint solver, before the free
+    /// motion, on a joint a compliant coupling's rows act on (`kn-constraint`, `substep.rs`); cleared by the free
+    /// motion.
+    pub by_end_rate: bool,
+}
+
+impl core::fmt::Debug for Stage {
+    // As derived, but `by_end_rate` only where set: a world's state written for its hash (`kn-physics`,
+    // `World::write_state`) is unchanged where no joint moves by its end rate (the free motion clears it).
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let mut d = f.debug_struct("Stage");
+        d.field("start", &self.start)
+            .field("q0", &self.q0)
+            .field("qd0", &self.qd0)
+            .field("sum_qd", &self.sum_qd)
+            .field("sum_qdd", &self.sum_qdd)
+            .field("qd_free", &self.qd_free)
+            .field("v_damp", &self.v_damp)
+            .field("v_start", &self.v_start)
+            .field("start_at", &self.start_at)
+            .field("rot_free", &self.rot_free)
+            .field("w_free", &self.w_free)
+            .field("rot_moved", &self.rot_moved);
+        if self.by_end_rate {
+            d.field("by_end_rate", &self.by_end_rate);
+        }
+        d.finish()
+    }
 }
 
 /// A link's articulated-body quantities for the current substep (RBDA table 7.1).

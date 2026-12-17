@@ -251,7 +251,7 @@ impl World {
             rest += ratio * q;
             terms.push((joint.0, ratio));
         }
-        self.couplings.push(CouplingEntry { terms, rest, lambda: 0.0, load: 0.0 });
+        self.couplings.push(CouplingEntry { terms, rest, lambda: 0.0, load: 0.0, compliant: None });
         Ok(self.couplings.len() - 1)
     }
 

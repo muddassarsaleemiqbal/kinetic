@@ -7,8 +7,8 @@
 //! section 16.5) settles which limits push and which friction rows slip, each step a dense `L D Lᵀ` solve (Golub & Van
 //! Loan, *Matrix Computations*, 4th ed., algorithm 4.1.2).
 
-use super::dense::{at, solve_symmetric};
-use super::rows::{Kind, Row, Side, row_trees};
+use super::dense::{SOFT, at, solve_symmetric};
+use super::rows::{Kind, Owner, Row, Side, row_trees};
 use crate::part::Part;
 
 mod branch;
@@ -35,6 +35,12 @@ pub struct Block {
     /// Its paths on each of the part's trees its rows touch: the links on its rows' paths to the root, by index
     /// (`path.rs`).
     pub(super) spans: Vec<(usize, Vec<usize>)>,
+    /// A block a compliant coupling's rows joined: its other rows in the blocks they form alone, which the projection
+    /// takes in its stead (`project.rs`); none for any other block. A compliant row is never projected, so its
+    /// coupling joins nothing there, and each part keeps its reduction (`reduce.rs`): scene A's four assemblies,
+    /// joined by their pumps' couplings (before loops were left out of them, `kn-physics`, `World::closes_a_loop`),
+    /// were projected as one dense set of 170 rows, and a loop joint its pivoting judged dependent opened 6 mm.
+    pub(super) parts: Vec<Block>,
 }
 
 /// Where a row stands in the active set.
@@ -84,11 +90,40 @@ impl Part<'_> {
                 }
             }
         }
+        // The blocks the rows form alone, for the projection of a block a compliant coupling joins (`Block::parts`).
+        let alone: Vec<usize> = (0..count).map(|i| owner.find(i)).collect();
+        // A compliant coupling's rows are one block, whatever trees they stand on: its compliance joins them.
+        let mut first_row_of_coupling = std::collections::BTreeMap::new();
+        for (i, row) in rows.iter().take(count).enumerate() {
+            if let (Kind::Compliant { .. }, Owner::Coupling(ci)) = (row.kind, row.owner) {
+                match first_row_of_coupling.get(&ci).copied() {
+                    None => {
+                        first_row_of_coupling.insert(ci, i);
+                    }
+                    Some(other) => {
+                        owner.join(i, other);
+                    }
+                }
+            }
+        }
         let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
         for i in 0..count {
             groups.entry(owner.find(i)).or_default().push(i);
         }
-        let blocks = self.prepare_all(rows, groups.into_values().collect());
+        let mut blocks = self.prepare_all(rows, groups.into_values().collect());
+        if !first_row_of_coupling.is_empty() {
+            for block in &mut blocks {
+                let compliant = |r: usize| rows.get(r).is_some_and(|row| matches!(row.kind, Kind::Compliant { .. }));
+                if !block.rows.iter().any(|&r| compliant(r)) {
+                    continue;
+                }
+                let mut parts: std::collections::BTreeMap<usize, Vec<usize>> = std::collections::BTreeMap::new();
+                for &r in block.rows.iter().filter(|&&r| !compliant(r)) {
+                    parts.entry(alone.get(r).copied().unwrap_or(r)).or_default().push(r);
+                }
+                block.parts = self.prepare_all(rows, parts.into_values().collect());
+            }
+        }
         if kn_body::profile::ENABLED {
             count_blocks(&blocks, rows.len().saturating_sub(count));
         }
@@ -159,6 +194,11 @@ impl Part<'_> {
                 let at = crate::external::At { c: row.c, start, was, end: end.filter(|_| relaxing) };
                 crate::external::external_terms(kind, at, row.lambda, h, v, relaxing)
             }
+            // A damper about its target rate, the same in both passes; its compliance across the coupling's rows is
+            // added where its block is solved (`Part::compliance_across`).
+            Kind::Compliant { compliance, target, .. } => {
+                Terms { r: v - target, lo: f64::NEG_INFINITY, hi: f64::INFINITY, soft: compliance }
+            }
         }
     }
 
@@ -220,6 +260,25 @@ impl Part<'_> {
             let ties = self.ties(rows, block, &previous);
             let reduced = ties.is_empty() && block.reduced.is_some();
             let mut m = if reduced { Vec::new() } else { block.a.clone() };
+            // A compliant coupling's compliance across its rows (none where the block has none, and then the reduction
+            // may solve it: `Reduced::new`), and its rows marked soft for the dense solves (`dense.rs`, `SOFT`).
+            let across = self.compliance_across(rows, block, h);
+            let alone: std::borrow::Cow<'_, [f64]> = if across.soft.is_empty() {
+                std::borrow::Cow::Borrowed(&block.free)
+            } else {
+                let mut alone = block.free.clone();
+                for &k in &across.soft {
+                    if let Some(slot) = alone.get_mut(k) {
+                        *slot = SOFT;
+                    }
+                }
+                std::borrow::Cow::Owned(alone)
+            };
+            for &(i, k, g) in &across.pairs {
+                if let Some(slot) = m.get_mut(i * n + k) {
+                    *slot += g;
+                }
+            }
             let mut base = vec![0.0; n];
             for (i, a_row) in block.a.chunks_exact(n.max(1)).enumerate() {
                 let t = terms.get(i).copied();
@@ -234,11 +293,11 @@ impl Part<'_> {
             }
             let x = kn_body::profile::phase("blk.dense", || {
                 if let (true, Some(r)) = (ties.is_empty(), &block.reduced) {
-                    r.solve(&block.a, &base, (&terms, &block.free), &previous)
+                    r.solve(&block.a, &base, (&terms, &alone), &previous)
                 } else if ties.is_empty() {
-                    active_set(&m, &base, (&terms, &block.free), &previous, n)
+                    active_set(&m, &base, (&terms, &alone), &previous, n)
                 } else {
-                    let tied = tie::tied(&m, &base, (&terms, &block.free), &previous, n, &ties);
+                    let tied = tie::tied(&m, &base, (&terms, &alone), &previous, n, &ties);
                     tie::record_slides(rows, block, (&m, &base), &tied, &ties);
                     tied.x
                 }
@@ -261,6 +320,45 @@ impl Part<'_> {
                 }
             }
         }
+    }
+}
+
+/// A block's compliant rows: their places in it, marked soft for its dense solves, and their compliance across one
+/// another (place, place, `Γ_ts`), off the diagonal.
+#[derive(Default)]
+struct Across {
+    soft: Vec<usize>,
+    pairs: Vec<(usize, usize, f64)>,
+}
+
+impl Part<'_> {
+    /// Block `block`'s compliant rows (see [`Across`]): each pair of rows of one compliant coupling takes the
+    /// coupling's admittance between them over the substep `h` (`kn-articulation`, `Compliant`).
+    fn compliance_across(&self, rows: &[Row], block: &Block, h: f64) -> Across {
+        let mut out = Across::default();
+        let compliant: Vec<(usize, usize, usize)> = block
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(k, &r)| match rows.get(r).map(|row| (row.kind, row.owner)) {
+                Some((Kind::Compliant { row, .. }, Owner::Coupling(ci))) => Some((k, ci, row)),
+                _ => None,
+            })
+            .collect();
+        if compliant.is_empty() || h <= 0.0 {
+            return out;
+        }
+        for &(k, ci, t) in &compliant {
+            out.soft.push(k);
+            let Some(c) = self.couplings.get(ci).and_then(|c| c.compliant.as_deref()) else { continue };
+            let n = c.rows.len();
+            for &(l, cj, s) in &compliant {
+                if cj == ci && l != k {
+                    out.pairs.push((k, l, c.admittance.get(t * n + s).copied().unwrap_or(0.0) / h));
+                }
+            }
+        }
+        out
     }
 }
 

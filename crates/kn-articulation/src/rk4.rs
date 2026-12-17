@@ -254,6 +254,7 @@ impl Tree {
             }
         }
         self.root_rk.start = self.links.first().map_or(Pose::IDENTITY, |l| l.pose);
+        let by_end = self.links.iter().any(|l| l.rk.by_end_rate);
         let leaves = self.leaves();
         let mut children = vec![0_usize; self.links.len()];
         for l in &self.links {
@@ -268,9 +269,11 @@ impl Tree {
             let dt = self.step_length(h, left, (&leaves, &children));
             // A large free tree's single step runs branch by branch, bit for bit the same (`dynamics/branches.rs`).
             // A step it declines or that fails is left at its start for the serial path, with the same `dt`.
-            // A bushing's slide is the serial path's alone.
+            // A bushing's slide is the serial path's alone, and so is a tree with a joint moved by its end rate, which
+            // ends its free motion by `end_rate_positions` (the branch-by-branch step leaves it out).
             if branches
                 && dt == h
+                && !by_end
                 && self.links.len() >= BRANCH_LINKS
                 && self.is_free()
                 && !self.has_slides()
@@ -284,6 +287,9 @@ impl Tree {
                 return false;
             }
             left -= dt;
+        }
+        if by_end {
+            self.end_rate_positions(statics, h);
         }
         for l in &mut self.links {
             l.rk.qd_free = l.qd;
@@ -307,6 +313,21 @@ impl Tree {
         true
     }
 
+    /// Ends the free motion of each joint marked [`Stage::by_end_rate`] at `q_start + h q̇` instead of where the
+    /// Runge-Kutta step took it, and the links' poses with them. The solve's change in its rate then moves it on from
+    /// there (`integrate_positions`), so the substep moves it by `h` times its end rate, and the rows, built at the
+    /// free motion's end, see where it will be (`kn-constraint`, `drift.rs`). Clears the marks.
+    fn end_rate_positions(&mut self, statics: &[Pose], h: f64) {
+        for l in &mut self.links {
+            if core::mem::take(&mut l.rk.by_end_rate)
+                && let Some(start @ (JointPos::Angle(_) | JointPos::Travel(_))) = l.rk.start
+            {
+                l.q = moved(start, l.qd * h);
+            }
+        }
+        self.forward_kinematics(statics);
+    }
+
     /// Puts the tree back at the substep's start configuration, after a failed [`Tree::integrate_free`].
     pub fn restore_start(&mut self, statics: &[Pose]) {
         for l in &mut self.links {
@@ -316,6 +337,7 @@ impl Tree {
             if let Some(s) = l.slide.as_deref_mut() {
                 s.rate = s.rate_start;
             }
+            l.rk.by_end_rate = false;
         }
         let start = self.root_rk.start;
         if self.is_free()

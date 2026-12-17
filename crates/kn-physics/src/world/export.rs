@@ -109,7 +109,9 @@ impl World {
                 Some((id, JointExport { parent: j.parent, child: j.child, desc: j.desc, position }))
             })
             .collect();
-        let couplings = self.couplings.iter().map(|c| (c.terms.clone(), c.rest)).collect();
+        // A compliant coupling is set each step by what it couples (`compliant.rs`); another solver takes none.
+        let couplings =
+            self.couplings.iter().filter(|c| c.compliant.is_none()).map(|c| (c.terms.clone(), c.rest)).collect();
         let ropes = self
             .ropes
             .iter()

@@ -104,7 +104,7 @@ impl Part<'_> {
             })
             .collect();
         let reduced = kn_body::profile::phase("blk.factor", || Reduced::new(rows, &members, &a, &free));
-        Block { rows: members, a, free, reduced, spans }
+        Block { rows: members, a, free, reduced, spans, parts: Vec::new() }
     }
 
     /// Every row's terms of a block, its velocities read in one outward pass over the block's paths of the pending

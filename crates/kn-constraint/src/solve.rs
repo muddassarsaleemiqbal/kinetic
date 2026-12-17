@@ -436,7 +436,14 @@ impl Scene<'_> {
             }
             Owner::Coupling(c) => {
                 if let Some(c) = self.couplings.get_mut(c) {
-                    c.lambda = row.lambda;
+                    match (row.kind, c.compliant.as_deref_mut()) {
+                        (Kind::Compliant { row: t, .. }, Some(compliant)) => {
+                            if let Some(slot) = compliant.lambda.get_mut(t) {
+                                *slot = row.lambda;
+                            }
+                        }
+                        _ => c.lambda = row.lambda,
+                    }
                 }
             }
             Owner::External(ei) => self.store_external(ei, row, h),

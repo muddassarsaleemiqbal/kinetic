@@ -64,10 +64,11 @@ pub struct JointEntry {
     pub drive_damping: f64,
 }
 
-/// A ratio coupling between joints.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+/// A ratio coupling between joints, rigid, or compliant ([`Compliant`]).
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct CouplingEntry {
-    /// (joint index, coefficient) terms: `Σ cₖ qₖ` is held at its value when the coupling was made.
+    /// (joint index, coefficient) terms: `Σ cₖ qₖ` is held at its value when the coupling was made. A compliant
+    /// coupling's joints, each with a coefficient of 1 (its rows' own coefficients are in [`Compliant::rows`]).
     pub terms: Vec<(usize, f64)>,
     /// The value `Σ cₖ qₖ` is held at.
     pub rest: f64,
@@ -75,6 +76,39 @@ pub struct CouplingEntry {
     pub lambda: f64,
     /// Its generalized force over the last step.
     pub load: f64,
+    /// A compliant coupling's rows, set each step; `None` for a rigid one.
+    pub compliant: Option<Box<Compliant>>,
+}
+
+impl core::fmt::Debug for CouplingEntry {
+    // A rigid coupling's record reads as it did before compliant couplings, so a world's state written for its hash
+    // (`kn-physics`, `World::write_state`) is unchanged where it has none.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let mut d = f.debug_struct("CouplingEntry");
+        d.field("terms", &self.terms).field("rest", &self.rest).field("lambda", &self.lambda).field("load", &self.load);
+        if let Some(c) = &self.compliant {
+            d.field("compliant", c);
+        }
+        d.finish()
+    }
+}
+
+/// A compliant coupling's rows (`docs/decisions.md`, §1XX): each row `t` a velocity constraint on its joints,
+/// `Σ J_tk q̇_k − b_t + Σ_s Γ_ts λ_s = 0`, solved in the substep's joint blocks with the coupling's whole compliance
+/// `Γ = Y / h` (`h` the substep): an implicit damper of matrix `Jᵀ Y⁻¹ J` about the target rates. A network's ports
+/// coupled through its nodes take it (`kn-couple`): each row a node, `J` the oil (or charge) the ports move there per
+/// unit of their joints' rates, `Y⁻¹` the network's impedance between the nodes, and `λ / h` the change in the nodes'
+/// pressures over the substep.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Compliant {
+    /// Each row's terms: (place in the coupling's terms, coefficient), at most three a row.
+    pub rows: Vec<Vec<(usize, f64)>>,
+    /// The rows' admittance `Y`, rows by rows, row-major: symmetric and positive definite.
+    pub admittance: Vec<f64>,
+    /// Each row's target rate `b_t`.
+    pub targets: Vec<f64>,
+    /// Each row's impulse over the last substep.
+    pub lambda: Vec<f64>,
 }
 
 /// Each driven joint's drive and its damping, by (tree, link).

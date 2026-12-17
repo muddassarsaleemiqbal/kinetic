@@ -71,6 +71,18 @@ pub(crate) enum Kind {
         /// is read at while relaxing; `None` until then.
         end: Option<f64>,
     },
+    /// A compliant coupling's row (`kn-articulation`, `Compliant`): `J v − target + Σ_s Γ_ts λ_s = 0`, always free,
+    /// with the coupling's compliance `Γ = Y / h` over its rows (`compliance` is this row's own, `Γ_tt`; the others
+    /// are read from the coupling where its block is solved, `block.rs`). Never projected. Its last impulse is held
+    /// through the next free motion and starts its solve (`held.rs`), as a ratio coupling's is.
+    Compliant {
+        /// Its place among the coupling's rows.
+        row: usize,
+        /// `Γ_tt`, per N·s (or its row's units).
+        compliance: f64,
+        /// Its target rate.
+        target: f64,
+    },
 }
 
 /// Where the row's impulse is kept between substeps and steps.
@@ -445,9 +457,13 @@ impl Scene<'_> {
         }
     }
 
-    /// Coupling `ci`'s row.
+    /// Coupling `ci`'s row, or a compliant coupling's rows.
     fn coupling_rows(&self, ci: usize, rows: &mut Vec<Row>) {
-        if let Some(c) = self.couplings.get(ci) {
+        if let Some(c) = self.couplings.get(ci)
+            && c.compliant.is_some()
+        {
+            self.compliant_rows(ci, rows);
+        } else if let Some(c) = self.couplings.get(ci) {
             let mut sides = [Side::Still; 3];
             for (side, &(joint, ratio)) in sides.iter_mut().zip(&c.terms) {
                 let Some(JointPlace::Tree { tree, link }) = self.joints.get(joint).map(|j| j.place) else { continue };
@@ -468,6 +484,47 @@ impl Scene<'_> {
                     held: c.lambda,
                 });
             }
+        }
+    }
+}
+
+impl Scene<'_> {
+    /// Compliant coupling `ci`'s rows, one for each of its rows, each with its terms on their joints' coordinates; a
+    /// term on a broken joint or a sleeping tree moves nothing. A slack coupling (no rows) has none.
+    fn compliant_rows(&self, ci: usize, rows: &mut Vec<Row>) {
+        let Some(c) = self.couplings.get(ci) else { return };
+        let Some(compliant) = c.compliant.as_deref() else { return };
+        let h = self.substep();
+        let n = compliant.rows.len();
+        if h <= 0.0 {
+            return;
+        }
+        for (t, terms) in compliant.rows.iter().enumerate() {
+            let mut sides = [Side::Still; 3];
+            for (side, &(place, coefficient)) in sides.iter_mut().zip(terms) {
+                let joint = c.terms.get(place).map(|t| t.0);
+                let Some(JointPlace::Tree { tree, link }) = joint.and_then(|j| self.joints.get(j)).map(|j| j.place)
+                else {
+                    continue;
+                };
+                if self.trees.get(tree).is_some_and(|t| !t.asleep) {
+                    *side = Side::Dof { tree, link, j: DVec3::new(coefficient, 0.0, 0.0) };
+                }
+            }
+            let compliance = compliant.admittance.get(t * n + t).copied().unwrap_or(0.0) / h;
+            let target = compliant.targets.get(t).copied().unwrap_or(0.0);
+            // Its last impulse, held through the free motion (`held.rs`), as a ratio coupling's is.
+            let lambda = compliant.lambda.get(t).copied().unwrap_or(0.0);
+            rows.push(Row {
+                sides,
+                kind: Kind::Compliant { row: t, compliance, target },
+                owner: Owner::Coupling(ci),
+                c: 0.0,
+                mass: 0.0,
+                fast: NO_FAST,
+                lambda,
+                held: lambda,
+            });
         }
     }
 }

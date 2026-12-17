@@ -38,6 +38,8 @@ impl Part<'_> {
     pub(crate) fn row_position(&self, row: &Row) -> Option<f64> {
         match (row.kind, row.owner) {
             (Kind::Normal { .. }, _) => Some(self.separation(&row.kind).0),
+            // A compliant coupling's row is a damper's: it has no position to hold.
+            (Kind::Compliant { .. }, _) => None,
             (_, Owner::Coupling(ci)) => self.coupling_error(ci),
             (_, Owner::Loop { joint, row: r }) => self.loop_error(joint, r, row),
             (Kind::Limit, Owner::Limit { joint, upper }) => {
@@ -82,6 +84,7 @@ impl Part<'_> {
     /// Where an active row's position should be: zero for a coupling, else where its velocity takes it.
     fn row_target(&mut self, row: &Row, h: f64) -> Option<f64> {
         match (row.kind, row.owner) {
+            (Kind::Compliant { .. }, _) => None,
             (_, Owner::Coupling(_) | Owner::Loop { .. }) => Some(0.0),
             (Kind::Normal { .. }, _) if row.lambda > 0.0 => Some(row.c + h * self.row_velocity(row)),
             // A hard stop also gives back any overlap, pushing this substep or not: the biased pass can leave a stop
@@ -152,6 +155,19 @@ impl Part<'_> {
 
     /// Projects every active row back to its target position (see the module documentation).
     pub(crate) fn project(&mut self, rows: &[Row], blocks: &[Block], h: f64) {
+        // A block a compliant coupling joined is projected by its parts (`Block::parts`).
+        let blocks: std::borrow::Cow<'_, [Block]> = if blocks.iter().any(|b| !b.parts.is_empty()) {
+            std::borrow::Cow::Owned(
+                blocks
+                    .iter()
+                    .flat_map(|b| if b.parts.is_empty() { core::slice::from_ref(b) } else { b.parts.as_slice() })
+                    .cloned()
+                    .collect(),
+            )
+        } else {
+            std::borrow::Cow::Borrowed(blocks)
+        };
+        let blocks = &*blocks;
         kn_body::profile::phase("proj.blocks", || {
             // A large free tree's blocks are replayed branch by branch (`project/replay.rs`), bit for bit.
             let mut replay = Replay::plan(self, blocks);

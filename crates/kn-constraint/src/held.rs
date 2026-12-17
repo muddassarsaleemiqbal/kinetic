@@ -136,9 +136,30 @@ impl Scene<'_> {
             held.push((tree, link, DVec3::new(push / h, 0.0, 0.0)));
         }
         for c in self.couplings.iter() {
-            for &(joint, ratio) in &c.terms {
-                if let Some(JointPlace::Tree { tree, link }) = self.joints.get(joint).map(|j| j.place) {
-                    held.push((tree, link, DVec3::new(ratio * c.lambda / h, 0.0, 0.0)));
+            let place = |joint: usize| match self.joints.get(joint).map(|j| j.place) {
+                Some(JointPlace::Tree { tree, link }) => Some((tree, link)),
+                _ => None,
+            };
+            match c.compliant.as_deref() {
+                // A compliant coupling's rows each push their joints by their coefficients (`rows.rs`): its nodes'
+                // pressures on its ports, held as a ratio coupling's impulse is, so the free motion carries the oil's
+                // push on a load (a boom on its cylinder) as the rows will, and the load's other joints do not fall
+                // from under it.
+                Some(compliant) => {
+                    for (row, &lambda) in compliant.rows.iter().zip(&compliant.lambda) {
+                        for &(k, coefficient) in row {
+                            if let Some((tree, link)) = c.terms.get(k).and_then(|t| place(t.0)) {
+                                held.push((tree, link, DVec3::new(coefficient * lambda / h, 0.0, 0.0)));
+                            }
+                        }
+                    }
+                }
+                None => {
+                    for &(joint, ratio) in &c.terms {
+                        if let Some((tree, link)) = place(joint) {
+                            held.push((tree, link, DVec3::new(ratio * c.lambda / h, 0.0, 0.0)));
+                        }
+                    }
                 }
             }
         }
