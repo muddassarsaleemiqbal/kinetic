@@ -23,9 +23,14 @@ use crate::tangent::{Circle, common, signed_angle};
 
 mod clamp;
 mod leave;
+mod nodes;
 mod weight;
 
 pub use clamp::Clamp;
+pub use nodes::{
+    FORCED_FREE, Lump, MERGE_BEND, MERGE_RATIO, MOST_NODES, SPLIT_FREE, SPLIT_RATIO, accrete, given_back, merge_change,
+    merge_parts, restore,
+};
 
 /// Where a node holds the rope, in its body's frame.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -43,6 +48,9 @@ pub enum Place {
         /// `1.0` or `-1.0`: which way the rope turns about the axis.
         sense: f64,
     },
+    /// A mass node the rope owns (`nodes.rs`): a point body without rotation along a span, the rope through its
+    /// centre, which carries its share of the rope's mass.
+    Mass,
 }
 
 /// A node: a body, where on it the rope is held, how it grips, and where the rope's tangent points lay on it in its
@@ -276,8 +284,11 @@ impl<B: Copy> Rope<B> {
         if let (0, Some(c)) = (i, self.clamp) {
             return Some(pose(node.body).transform_point(c.at));
         }
-        let Place::Point(p) = node.place else { return None };
-        Some(pose(node.body).transform_point(p))
+        match node.place {
+            Place::Point(p) => Some(pose(node.body).transform_point(p)),
+            Place::Mass => Some(pose(node.body).position),
+            Place::Rim { .. } => None,
+        }
     }
 
     /// Whether segment `k` holds rope: it starts on a node the rope lies on. The segment after a rim the rope has
@@ -499,7 +510,7 @@ impl<B: Copy> Rope<B> {
         let arcs: f64 = (1..self.nodes.len().saturating_sub(1))
             .filter_map(|i| match self.nodes.get(i)?.place {
                 Place::Rim { radius, .. } => Some(radius * self.wrap(i)),
-                Place::Point(_) => None,
+                Place::Point(_) | Place::Mass => None,
             })
             .sum();
         spans + arcs

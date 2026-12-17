@@ -8905,7 +8905,7 @@ under other sessions' load were within their noise: A-machine 1.9 s against 2.0,
 417.9, the branch's run under the heavier load; on a scene without a tied normal the change adds only the flags' plan
 and the projection's split, which runs the same steps.
 
-**Not done: mass nodes on slack spans** (part 1 of #104; Servin et al., "Hybrid, multiresolution wires with massless
+**Not done: mass nodes on slack spans** (since done, §149) (part 1 of #104; Servin et al., "Hybrid, multiresolution wires with massless
 frictional contacts", IEEE TVCG 17(7), 2011). Left out of this change, not started: the session went to the three causes
 above. What it needs, for whoever takes it: a node is a body the rope owns, neither a tree link nor a static side, so a
 rope row has no side for it today (`rows.rs`, `Side`); inserting and removing nodes mid-run changes the rope's spans and
@@ -9011,3 +9011,84 @@ cohesion along a ripped groove (§4.2 C) waits on frozen ground.
 and `plough`'s for a 0.2 m by 0.35 m body, to 1e-6; the soil laid equals the bank's loss to the tick; it lies on the
 lip's line for the shank and 0.35 m over for the plough, to half a cell; and the broken cells remember no pressure where
 the pressed strip beside them still does. Without the stroke's record, or without `Edit::Loosen`, the test fails.
+
+## 149. Mass nodes along a rope's slack or long spans (#104, part 1) (2026-12-17)
+
+A span without nodes is straight, its mass a weight hung half on each end (§107): a slack span or a long, lightly loaded
+one could not sag. Now a span whose own weight would make it sag is split at its chord's midpoint by a **mass node**, a
+point mass the rope owns (Servin, Lacoursière, Teichmann and Nordfelth, "Hybrid, multiresolution wires with massless
+frictional contacts", IEEE TVCG 17(7), 2011), and nodes are merged out again where the rope runs straight through them.
+The code is `kn-rope`'s `rope/nodes.rs` (criteria, split, merge, their energy) and `kn-physics`'s
+`world/rope_nodes.rs` (the bodies). Choices, each with its reason:
+
+**A node is an ordinary world body, not a new kind of row side.** §145 noted that a rope row has no side for a body the
+rope owns (`rows.rs`, `Side`). Rather than add one to the shared solver, a node is a free single-link tree of its own
+(a 1 cm steel sphere's shape, its mass the rope's), so the rope's rows hold it as they hold any lone body at a span's
+end, gravity moves it through the free motion, and it sleeps with its rope. `kn-constraint` is untouched. The node is
+`Place::Mass` among the rope's nodes: a new variant, so a rope without nodes prints, saves and hashes as before. Its
+body is hidden from `World::bodies`, its broad-phase pairs are dropped (nodes touch nothing; contacts on a sagging rope
+are not modelled), and a node taken off its rope is parked (asleep, still) and reused by the next split rather than
+removed, so a rope that sags and straightens again and again does not grow the world, and body indices stay stable for
+the save (§124). The list of node bodies is saved with the world.
+
+**When.** Spans are split and merged once a step, at its end after the finish and before the sleep update
+(`complete`, phase `ropes.nodes`), so a step always solves the rope it began with. Split while
+`ρ = w g⊥ L₀ / (T + w |g| L₀) > 0.1` (taut, a sag over 1.25 % of the span, `d / L = ρ / 8` by Irvine's parabola,
+*Cable Structures*, 1981, ch. 2; slack, a span tilted more than 5.7° from plumb, so a slack rope hanging plumb, which
+would pile on whatever is below, is not noded) and its free length is at least 1 m; at most 64 nodes a rope; halves
+split again in later steps, so nodes gather where the rope sags most. **The cranes' taut hoists take no node**: plumb,
+`g⊥ = 0` (the test hoists a 5 t hook 26 m under a drum and finds none).
+
+**What a split keeps.** The free length is halved exactly (the rope's length to the last bit); the node is placed on
+the chord, so no rim's tangent point moves; it takes a quarter of the span's mass from each end's share. A share held by
+a mass node moves with it; a share hung on any other end is a weight without inertia (§107), which carries no
+momentum. So the node moves at half the sum of its mass-node ends' velocities and each neighbouring node keeps its
+velocity as its share halves: the momentum the solver moves is kept exactly and the kinetic energy never rises
+(`w L₀ (|s_a v_a + s_b v_b|² / 2 − s_a |v_a|² − s_b |v_b|²) / 8 ≤ 0`). Giving a span's first node the chord's
+interpolated velocity instead looked natural, but it made up motion the inertialess share never had and gained up to
+22 J at one split of a swinging rope; a first node starts still and the rope's tension brings it up to speed.
+
+**What a merge keeps.** A node goes when both neighbours are mass nodes, the span they would make reads a ratio under
+0.05 (half the split's), the node stands off their chord by no more than such a span sags (`d / L ≤ 0.05 / 8`), and the
+change in energy is not a gain. The bend test was added because the tension a step reads swings as a rope whips: with
+the ratio alone a swinging rope merged and split nodes on alternate steps (15, 21, 14, 5, 4, 7, 13 …), and each round
+lost energy. The neighbours take their shares with the node's momentum (as bodies that stick: momentum exact). What
+sticking lost and lifting the node to the chord did not take is given back to the neighbours as motion of the one
+against the other across their chord, which stretches no rope at first order (`given_back`, `restore`): motion and
+weight together keep their energy, the wave carried on by the coarser span. The stretch a merge releases is not made
+motion: the solver holds a rope's stretch as a damped spring (`τ`), not the store the elastic formula reads, and making
+motion of it set a hard-damped slack span (`τ` 0.2 s) whipping until it flew apart (10⁵ J in a frame). At rest a
+hanging node is below its chord and a merge would lift it, a gain, so a span hanging still keeps its nodes.
+
+**A node hauled into an end.** When the span from a non-mass node (a drum, a sheave, an end) to its first node falls
+under 0.25 m, the node is merged whatever the energy, as the drum would otherwise stall on the span's floor: its share
+on that side becomes a weight without inertia again, that share's momentum and the small lift are not kept (an
+approximation, recorded here).
+
+**Mass follows the rope.** Each step a node's mass is set to half its two spans' (rope moving onto or off a rim changes
+them): gaining mass keeps its momentum, losing keeps its velocity.
+
+**The API speaks of design spans.** Callers index spans and nodes as the rope was made (start, sheaves, end):
+`rope_tension` is the largest of a design span's parts, `rope_span_length` and `rope_free_length` their sums,
+`rope_on_sheave` and the end tensions map through `design_node`; new `rope_path` (the polyline, nodes included) and
+`rope_mass_nodes`. `World::export` joins a design span's parts into one span and exports node bodies as fixed and
+massless like removed bodies, so `kn-implicit` (another session's) still sees a straight rope with the weight on its
+ends; `kn-stress`'s model maps a `Place::Mass` it never meets to a point. A body removed from a rope cuts it and parks
+its nodes.
+
+**Tests** (`kn-rope` `rope/nodes/tests.rs`, `kn-physics` `tests/rope_nodes.rs`). A 26 m span of 5.7 kg/m drawn in to
+24 m between level points hangs to Irvine's elastic catenary sag, 4.365 m, within 0.5 % (4.374 m on 31 nodes; a chain
+of 16 equal sub-spans hangs 0.19 % low of the curve), its length kept to 1e-9 m, its nodes hidden. Splits and merges of
+two free blocks' rope keep the length to 1e-9 m, the momentum to 1e-9, never gain energy, and the merges lose under
+1e-4 of it. A 50 kg hook swinging 0.5 rad on 20 m of noded rope (114 kg of it) gains under 1e-3 of the swing's energy
+over 10 s (the solver's own wander of the stretch's energy; it loses about 14 %, nearly all at splits, each starting a
+node at its neighbours' mean). A taut hoist takes no node. A noded world saves and restores bit for bit.
+
+**Scenes** (`hash all 1 1200`, against this branch's base `e24c9dd`). All eleven, A-machine to I-vehicle, the same bit
+for bit, on one thread as on the pool: no scene has a rope that sags past the split's ratio, so none takes a node; a
+rope without nodes costs the update only a read of its spans' ratios. No stress run is due. Times on a shared machine
+were within their noise (A-machine 2.1 s against 1.9, F 59.5 against 52.7, G 254.6 against 392.1).
+
+**Not done.** Nodes have no contacts and no air drag; a noded rope cannot lie on the ground or on a jib. Nodes over a
+rim (a sheave between two nodes) are not modelled: a node is only ever inserted on a straight span, but a rope that
+then slides over a rim keeps its nodes where they are. `kn-implicit` sees a noded span straight.

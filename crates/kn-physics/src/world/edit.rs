@@ -94,9 +94,9 @@ impl World {
             }
         }
         self.contacts.retain(|a, b| a != body.0 && b != body.0);
-        for r in &mut self.ropes {
-            if r.touches(body.0) {
-                r.cut();
+        for ri in 0..self.ropes.len() {
+            if self.ropes.get(ri).is_some_and(|r| r.touches(body.0)) {
+                self.cut_rope(ri);
             }
         }
         // The packed bodies' state no longer matches the trees.

@@ -221,6 +221,8 @@ impl World {
         // credited all the time since to whatever was there, a body just added too (round 13 review, finding 10).
         let sleeps = self.sleep_steps + 1 >= span;
         phase("finish", || self.finish_step(h, sleeps));
+        // The ropes' mass nodes split in and merged out for the next step, before the sleep update reads the trees.
+        phase("ropes.nodes", || self.update_rope_nodes());
         if self.cargo.is_some() {
             phase("cargo", || self.cargo_step());
         }

@@ -7,6 +7,7 @@
 //! - [`Spool`]: a drum's layers and the radius at which it pays out.
 //! - Wrap friction on rims the rope slides over (`capstan.rs`).
 //! - [`TwoBlock`]: an anti-two-block switch, a sensor read from a span's length for the controls.
+//! - Mass nodes along a span that sags (`rope/nodes.rs`): point bodies the rope owns, split in and merged out.
 //!
 //! It depends only on `kn-units`, `kn-math` and `kn-body` (for [`Pose`](kn_body::Pose)). No Bevy.
 
@@ -19,5 +20,8 @@ pub mod tangent;
 
 pub use desc::{Anchor, Drum, Grip, RopeDesc, Sense, Sheave};
 pub use limit::TwoBlock;
-pub use rope::{Node, Place, Rope, Segment, Span};
+pub use rope::{
+    FORCED_FREE, Lump, MERGE_BEND, MERGE_RATIO, MOST_NODES, Node, Place, Rope, SPLIT_FREE, SPLIT_RATIO, Segment, Span,
+    accrete, given_back, merge_change, merge_parts, restore,
+};
 pub use spool::Spool;

@@ -34,6 +34,7 @@ mod payload;
 mod pool;
 mod readout;
 mod reload;
+mod rope_nodes;
 mod ropes;
 mod save;
 mod sleep;

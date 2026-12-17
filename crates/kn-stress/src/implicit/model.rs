@@ -82,36 +82,39 @@ pub fn model(export: &Export) -> (Model, Map) {
             rest: *rest,
         })
         .collect();
-    let ropes = export
-        .ropes
-        .iter()
-        .map(|r| RopeDesc {
-            spool: r.spool.map(|s| Spool { root: s.root, width: s.width, diameter: s.diameter, length: s.length }),
-            nodes: r
-                .nodes
-                .iter()
-                .enumerate()
-                .map(|(ni, &(body, place))| RopeNode {
-                    body,
-                    place: match place {
-                        kn_physics::RopePlace::Point(p) => RopePlace::Point(p),
-                        kn_physics::RopePlace::Rim { centre, axis, radius, .. } => RopePlace::Rim {
-                            centre,
-                            axis,
-                            radius,
-                            slip_friction: r.slip_friction.get(ni).copied().flatten(),
-                        },
-                    },
-                })
-                .collect(),
-            free: r.free.clone(),
-            ends: r.ends.clone(),
-            stiffness: r.stiffness,
-            retardation: r.retardation,
-            mass: r.density,
-        })
-        .collect();
+    let ropes = export.ropes.iter().map(rope).collect();
     (Model { bodies, joints, ropes, couplings }, map)
+}
+
+/// A rope as the solver takes it.
+fn rope(r: &kn_physics::RopeExport) -> RopeDesc {
+    RopeDesc {
+        spool: r.spool.map(|s| Spool { root: s.root, width: s.width, diameter: s.diameter, length: s.length }),
+        nodes: r
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(ni, &(body, place))| RopeNode {
+                body,
+                place: match place {
+                    kn_physics::RopePlace::Point(p) => RopePlace::Point(p),
+                    // `World::export` leaves a rope's mass nodes out; were one there, it is a point at its centre.
+                    kn_physics::RopePlace::Mass => RopePlace::Point(kn_math::DVec3::ZERO),
+                    kn_physics::RopePlace::Rim { centre, axis, radius, .. } => RopePlace::Rim {
+                        centre,
+                        axis,
+                        radius,
+                        slip_friction: r.slip_friction.get(ni).copied().flatten(),
+                    },
+                },
+            })
+            .collect(),
+        free: r.free.clone(),
+        ends: r.ends.clone(),
+        stiffness: r.stiffness,
+        retardation: r.retardation,
+        mass: r.density,
+    }
 }
 
 /// The solver's joints as the ports read them.

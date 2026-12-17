@@ -280,6 +280,9 @@ impl World {
             }
             r
         }));
+        self.rope_nodes.made.extend(other.rope_nodes.made.iter().map(|&b| body(b)));
+        self.rope_nodes.made.sort_unstable();
+        self.rope_nodes.parked.extend(other.rope_nodes.parked.iter().map(|&b| body(b)));
         let pairs = |mine: &mut Vec<(usize, usize)>, theirs: &[(usize, usize)]| {
             mine.extend(theirs.iter().map(|&(a, b)| (body(a).min(body(b)), body(a).max(body(b)))));
             mine.sort_unstable();

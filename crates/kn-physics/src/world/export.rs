@@ -118,19 +118,27 @@ impl World {
             .map(|r| RopeExport {
                 // The rims the rope lies on and the spans that hold rope: one it has left is not on its path
                 // (`kn-rope`, `leave.rs`).
-                nodes: r.nodes.iter().filter(|n| n.is_on()).map(|n| (n.body, n.place)).collect(),
+                // A span hanging on mass nodes (`rope_nodes.rs`) is exported as the one span it was made as, its parts'
+                // free lengths added and its ends its first part's start and its last part's end: the machine solver
+                // has no mass nodes, and the nodes' bodies are exported as a removed body is.
+                nodes: r
+                    .nodes
+                    .iter()
+                    .filter(|n| n.is_on() && n.place != kn_rope::Place::Mass)
+                    .map(|n| (n.body, n.place))
+                    .collect(),
                 slip_friction: r
                     .nodes
                     .iter()
-                    .filter(|n| n.is_on())
+                    .filter(|n| n.is_on() && n.place != kn_rope::Place::Mass)
                     .map(|n| match n.grip {
                         kn_rope::Grip::Slides { friction } => Some(friction),
                         kn_rope::Grip::Turns => None,
                     })
                     .collect(),
                 spool: r.spool,
-                free: live(r).map(|s| s.free).collect(),
-                ends: live(r).map(|s| (s.span.a, s.span.b)).collect(),
+                free: spans(r).map(|(free, _)| free).collect(),
+                ends: spans(r).map(|(_, ends)| ends).collect(),
                 stiffness: r.stiffness,
                 density: r.density,
                 retardation: r.retardation,
@@ -165,12 +173,24 @@ impl World {
             }
             Place::Static(_) | Place::Removed => (0.0, DVec3::ZERO, true),
         };
+        // A rope's mass node is exported as a removed body is: the machine solver has no mass nodes.
+        let (mass, inertia, fixed) =
+            if self.rope_nodes.has(i) { (0.0, DVec3::ZERO, true) } else { (mass, inertia, fixed) };
         let group = self.groups.get(i).copied().unwrap_or(0);
         BodyExport { mass, inertia, pose, shape: b.shape, friction: b.material.friction, group, fixed }
     }
 }
 
-/// A rope's segments that hold rope, in order.
-fn live(r: &kn_rope::Rope<usize>) -> impl Iterator<Item = &kn_rope::Segment> {
-    r.segments.iter().enumerate().filter(|&(k, _)| r.live(k)).map(|(_, s)| s)
+/// A rope's design spans that hold rope, in order: each one's free length and ends, its parts between its mass nodes
+/// joined.
+fn spans(r: &kn_rope::Rope<usize>) -> impl Iterator<Item = (f64, (DVec3, DVec3))> + '_ {
+    (0..r.design_spans()).filter_map(|j| {
+        let parts = r.design_segments(j)?;
+        if !r.live(parts.start) {
+            return None;
+        }
+        let live = || parts.clone().filter(|&k| r.live(k)).filter_map(|k| r.segments.get(k));
+        let free = live().map(|s| s.free).sum();
+        Some((free, (live().next()?.span.a, live().next_back()?.span.b)))
+    })
 }

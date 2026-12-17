@@ -75,10 +75,14 @@ impl World {
         }
     }
 
-    /// A rope span's tension over the last substep, from the start's span (0) to the end's.
+    /// A rope span's tension over the last substep, from the start's span (0) to the end's. A span is one of those the
+    /// rope was made with, between its start, its sheaves and its end; of one hanging on mass nodes (`rope_nodes.rs`),
+    /// the highest of its parts' tensions.
     #[must_use]
     pub fn rope_tension(&self, rope: RopeId, span: usize) -> Option<Newtons> {
-        Some(Newtons::new(self.ropes.get(rope.0)?.segments.get(span)?.tension()))
+        let r = self.ropes.get(rope.0)?;
+        let most = r.design_segments(span)?.filter_map(|k| r.segments.get(k)).map(kn_rope::Segment::tension);
+        Some(Newtons::new(most.fold(0.0, kn_math::det::max)))
     }
 
     /// A rope span's tension at its two ends over the last substep, from its start's end to its end's: they differ by
@@ -86,29 +90,55 @@ impl World {
     #[must_use]
     pub fn rope_end_tensions(&self, rope: RopeId, span: usize) -> Option<[Newtons; 2]> {
         let r = self.ropes.get(rope.0)?;
-        r.segments.get(span)?;
-        Some(r.end_tensions(span, self.settings.gravity).map(Newtons::new))
+        let (first, last) = parts(r, span)?;
+        let g = self.settings.gravity;
+        let ([top, _], [_, bottom]) = (r.end_tensions(first, g), r.end_tensions(last, g));
+        Some([Newtons::new(top), Newtons::new(bottom)])
     }
 
     /// A rope span's ends (world) as last read: where it leaves one rim or point and meets the next.
     #[must_use]
     pub fn rope_span(&self, rope: RopeId, span: usize) -> Option<(DVec3, DVec3)> {
-        let s = self.ropes.get(rope.0)?.segments.get(span)?.span;
-        Some((s.a, s.b))
+        let r = self.ropes.get(rope.0)?;
+        let (first, last) = parts(r, span)?;
+        Some((r.segments.get(first)?.span.a, r.segments.get(last)?.span.b))
     }
 
-    /// A rope span's length between its ends as last read, stretched: what an anti-two-block switch on the span
-    /// reads ([`TwoBlock`](crate::TwoBlock)). `None` for a span that is not on the rope's path (`rope_on_sheave`).
+    /// A rope span's length between its ends as last read, stretched, along its mass nodes if it hangs on any: what an
+    /// anti-two-block switch on the span reads ([`TwoBlock`](crate::TwoBlock)). `None` for a span that is not on the
+    /// rope's path (`rope_on_sheave`).
     #[must_use]
     pub fn rope_span_length(&self, rope: RopeId, span: usize) -> Option<Meters> {
         let r = self.ropes.get(rope.0)?;
-        r.live(span).then(|| Meters::new(r.segments.get(span).map_or(0.0, |s| s.span.length())))
+        let parts = r.design_segments(span)?;
+        r.live(parts.start).then(|| {
+            Meters::new(parts.filter(|&k| r.live(k)).filter_map(|k| r.segments.get(k)).map(|s| s.span.length()).sum())
+        })
     }
 
-    /// A rope span's free (unstretched) length.
+    /// A rope span's free (unstretched) length, its parts' between its mass nodes added.
     #[must_use]
     pub fn rope_free_length(&self, rope: RopeId, span: usize) -> Option<Meters> {
-        Some(Meters::new(self.ropes.get(rope.0)?.segments.get(span)?.free))
+        let r = self.ropes.get(rope.0)?;
+        Some(Meters::new(r.design_segments(span)?.filter_map(|k| r.segments.get(k)).map(|s| s.free).sum()))
+    }
+
+    /// The points a rope's path runs through as last read, appended to `out`: each span's ends in turn, the tangent
+    /// points on its rims and its mass nodes, for drawing it.
+    pub fn rope_path(&self, rope: RopeId, out: &mut Vec<DVec3>) {
+        let Some(r) = self.ropes.get(rope.0) else { return };
+        for (k, s) in r.segments.iter().enumerate().filter(|&(k, _)| r.live(k)) {
+            if k == 0 || out.last() != Some(&s.span.a) {
+                out.push(s.span.a);
+            }
+            out.push(s.span.b);
+        }
+    }
+
+    /// The number of mass nodes a rope hangs on now (`rope_nodes.rs`).
+    #[must_use]
+    pub fn rope_mass_nodes(&self, rope: RopeId) -> usize {
+        self.ropes.get(rope.0).map_or(0, kn_rope::Rope::mass_nodes)
     }
 
     /// Every rope, in the order they were added.
@@ -128,13 +158,14 @@ impl World {
     /// no rope, its tension and free length nothing.
     #[must_use]
     pub fn rope_on_sheave(&self, rope: RopeId, node: usize) -> Option<bool> {
-        Some(self.ropes.get(rope.0)?.nodes.get(node)?.is_on())
+        let r = self.ropes.get(rope.0)?;
+        Some(r.nodes.get(r.design_node(node)?)?.is_on())
     }
 
-    /// The number of a rope's spans (0 once it is cut).
+    /// The number of a rope's spans (0 once it is cut): those it was made with, whatever mass nodes it hangs on.
     #[must_use]
     pub fn rope_spans(&self, rope: RopeId) -> usize {
-        self.ropes.get(rope.0).map_or(0, |r| r.segments.len())
+        self.ropes.get(rope.0).map_or(0, kn_rope::Rope::design_spans)
     }
 
     /// The rope wound on a rope's drum (0 for a rope made fast at its start).
@@ -142,6 +173,13 @@ impl World {
     pub fn rope_spooled(&self, rope: RopeId) -> Option<Meters> {
         Some(Meters::new(self.ropes.get(rope.0)?.spooled()))
     }
+}
+
+/// Design span `span`'s first segment and its last that holds rope (its first, if none does).
+fn parts(r: &kn_rope::Rope<usize>, span: usize) -> Option<(usize, usize)> {
+    let range = r.design_segments(span)?;
+    let first = range.start;
+    Some((first, range.rev().find(|&k| r.live(k)).unwrap_or(first)))
 }
 
 /// Whether a rope's numbers are finite and positive where they must be.

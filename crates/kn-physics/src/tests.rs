@@ -32,6 +32,7 @@ mod rolling;
 mod rope_damping;
 mod rope_limits;
 mod rope_loop;
+mod rope_nodes;
 mod ropes;
 mod settle;
 mod slender;

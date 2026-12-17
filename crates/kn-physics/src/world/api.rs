@@ -105,6 +105,7 @@ impl World {
             couplings: Vec::new(),
             externals: Vec::new(),
             ropes: Vec::new(),
+            rope_nodes: super::rope_nodes::RopeNodes::default(),
             contacts: kn_contact::ContactSet::default(),
             spare_contacts: kn_contact::ContactSet::default(),
             now: Vec::new(),
@@ -376,9 +377,13 @@ impl World {
         }
     }
 
-    /// The bodies, in the order they were added (removed ones left out).
+    /// The bodies, in the order they were added (removed ones and the ropes' mass nodes left out).
     pub fn bodies(&self) -> impl Iterator<Item = BodyId> + '_ {
-        self.bodies.iter().enumerate().filter(|(_, b)| b.place != Place::Removed).map(|(i, _)| BodyId(i))
+        self.bodies
+            .iter()
+            .enumerate()
+            .filter(|&(i, b)| b.place != Place::Removed && !self.rope_nodes.has(i))
+            .map(|(i, _)| BodyId(i))
     }
 
     /// A joint's load in its child-side frame at the anchor (see [`World::joint_frame`]), from the last step.

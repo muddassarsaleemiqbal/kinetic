@@ -9,7 +9,7 @@
 //! tension there, `T + w Δh / 2` to first order, and the lower body's `T − w Δh / 2`, so the two differ by `w Δh`.
 //! At a rim, half the weight at the tangent point turns it as the end tension's extra pull at its radius does.
 //! Where the sag matters (a slack or long span) the hybrid wire model puts mass nodes along it (Servin, Lacoursière,
-//! Teichmann and Nordfelth, *IEEE TVCG* 17(7), 2011); not modelled here.
+//! Teichmann and Nordfelth, *IEEE TVCG* 17(7), 2011; `nodes.rs`), and a span's half on a mass node is that node's mass.
 
 use kn_math::DVec3;
 
@@ -43,19 +43,24 @@ impl<B: Copy> Rope<B> {
         self.end_forces(k, g).map(DVec3::length)
     }
 
-    /// Each span's weight, half at each of its tangent points: `(body, point, force)`, world, appended to `out`.
+    /// Each span's weight, half at each of its tangent points: `(body, point, force)`, world, appended to `out`. A mass
+    /// node's half is not among them: it is the node's own mass, which gravity moves with the node (`nodes.rs`).
     pub fn weights(&self, g: DVec3, out: &mut Vec<(B, DVec3, DVec3)>) {
         if self.density <= 0.0 {
             return;
         }
         for (k, s) in self.segments.iter().enumerate() {
-            let Some((a, b)) = self.ends(k) else { continue };
+            let (Some((a, b)), Some(j)) = (self.ends(k), self.next_on(k)) else { continue };
             let half = g * (0.5 * self.mass(k));
             if half == DVec3::ZERO {
                 continue;
             }
-            out.push((a, s.span.a, half));
-            out.push((b, s.span.b, half));
+            if !self.is_mass(k) {
+                out.push((a, s.span.a, half));
+            }
+            if !self.is_mass(j) {
+                out.push((b, s.span.b, half));
+            }
         }
     }
 }

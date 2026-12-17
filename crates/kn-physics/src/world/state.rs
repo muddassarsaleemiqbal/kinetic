@@ -61,6 +61,8 @@ pub struct World {
     pub(crate) externals: Vec<kn_articulation::ExternalEntry>,
     /// The ropes, their bodies by index (`world/ropes.rs`).
     pub(crate) ropes: Vec<kn_rope::Rope<usize>>,
+    /// The bodies made the ropes' mass nodes (`world/rope_nodes.rs`).
+    pub(crate) rope_nodes: super::rope_nodes::RopeNodes,
     /// Contact points by body pair (lower index first), from the last step.
     pub(crate) contacts: ContactSet,
     /// The contact set being built, kept for its storage.
