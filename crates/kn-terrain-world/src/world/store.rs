@@ -236,6 +236,18 @@ impl World {
         true
     }
 
+    /// Takes all the loose soil off `cell` and returns it, ticks per kind (a blade shoving it on), and wakes the soil
+    /// round it.
+    pub fn lift_loose(&mut self, cell: CellPos) -> [u32; 8] {
+        let key = BlockKey::of(cell);
+        let Some(block) = self.loose.get_mut(key) else { return [0; 8] };
+        let i = cell.in_block();
+        let out = block.cell(i);
+        block.set_cell(i, [0; 8]);
+        self.wake(key);
+        out
+    }
+
     /// Drops `ticks` of loose `kind` on `cell`, as much as the cell holds; the rest is kept in the overflow ledger,
     /// so no tick is lost.
     pub fn deposit_wide(&mut self, cell: CellPos, kind: SoilKind, ticks: u64) {

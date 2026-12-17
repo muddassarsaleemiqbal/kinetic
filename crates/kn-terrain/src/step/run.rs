@@ -33,6 +33,13 @@ pub enum Edit {
         /// How far down.
         units: i64,
     },
+    /// Moves all the loose soil on `cell` to `to`: a blade shoving its pile on (`terrain.md` §4.2 B).
+    Shift {
+        /// The cell it leaves.
+        cell: CellPos,
+        /// The cell it goes to.
+        to: CellPos,
+    },
     /// Drops loose soil on `cell`.
     Deposit {
         /// The cell.
@@ -59,7 +66,10 @@ impl Edit {
     /// The cell the edit is about: a launch's is the cell under its start.
     fn cell(&self) -> CellPos {
         match self {
-            Self::Bank { cell, .. } | Self::Cut { cell, .. } | Self::Deposit { cell, .. } => *cell,
+            Self::Bank { cell, .. }
+            | Self::Cut { cell, .. }
+            | Self::Shift { cell, .. }
+            | Self::Deposit { cell, .. } => *cell,
             Self::Launch { position: [x, _, z], .. } => CellPos::under(*x, *z),
         }
     }
@@ -169,6 +179,12 @@ impl Terrain {
         match commit.edit {
             Edit::Bank { cell, units } => self.world.set_bank(cell, units),
             Edit::Cut { cell, units } => self.cut_bank(commit.body, cell, units),
+            Edit::Shift { cell, to } => {
+                let moved = self.world.lift_loose(cell);
+                for (kind, ticks) in SoilKind::ALL.into_iter().zip(moved) {
+                    self.world.deposit_wide(to, kind, u64::from(ticks));
+                }
+            }
             Edit::Deposit { cell, kind, ticks } => self.world.deposit_wide(cell, kind, u64::from(ticks)),
             Edit::Launch { kind, ticks, position, velocity } => {
                 let _ = self.world.launch(kind, ticks, position, velocity);

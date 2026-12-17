@@ -22,6 +22,7 @@ use kn_terrain_tool::{CellIndex, Cut, Stroke, Tool, cut};
 use kn_terrain_world::{CELL, CellPos, UNIT};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians};
 
+use crate::cutter::{f64_of, forward, under_bank, whole};
 use crate::{Cutter, Load};
 
 /// Below this speed the lip is taken as still: its cut has no direction to resist.
@@ -196,44 +197,4 @@ impl Bucket {
         }
         commits
     }
-}
-
-/// A lip's forward direction from its ends: `+y × (ends[1] − ends[0])`, level, a unit vector (zero for a lip
-/// standing upright).
-fn forward(ends: [DVec3; 2]) -> DVec3 {
-    let f = DVec3::Y.cross(ends[1] - ends[0]);
-    DVec3::new(f.x, 0.0, f.z).normalize_or_zero()
-}
-
-/// Whether either end of a lip at `ends` is under the bank's surface.
-fn under_bank(ground: &kn_terrain_world::World, ends: &[DVec3; 2]) -> bool {
-    ends.iter().any(|p| {
-        let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
-        f64_of(ground.solid_units(cell)) * UNIT.value() > p.y
-    })
-}
-
-/// `n` as an `f64` (exact below 2⁵³; the ground's heights are far inside it).
-fn f64_of(n: i64) -> f64 {
-    i32::try_from(n).map_or_else(|_| if n < 0 { f64::from(i32::MIN) } else { f64::from(i32::MAX) }, f64::from)
-}
-
-/// The floor of `v` as a whole number, saturating near ±2³¹ units (±86 km, past any ground).
-fn whole(v: f64) -> i64 {
-    i64::from(to_i32(libm::floor(v.clamp(-2_147_483_647.0, 2_147_483_647.0))))
-}
-
-/// A whole `f` in `i32`'s range as an `i32`, by halving.
-fn to_i32(f: f64) -> i32 {
-    let neg = f < 0.0;
-    let mut left = libm::fabs(f);
-    let mut out: i32 = 0;
-    for bit in (0..31).rev() {
-        let w = libm::ldexp(1.0, bit);
-        if left >= w {
-            left -= w;
-            out |= 1 << bit;
-        }
-    }
-    if neg { -out } else { out }
 }

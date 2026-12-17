@@ -6,6 +6,7 @@
 //! a rigid body rests on the ground's columns through one-sided rows and Coulomb's friction; and a bucket hands its
 //! cuts to the terrain step as sorted commits, carries what the terrain took for it and pours it as parcels.
 
+mod blade;
 mod bucket;
 mod cutter;
 mod load;
@@ -13,6 +14,7 @@ mod pad;
 mod rest;
 mod take;
 
+pub use blade::Blade;
 pub use bucket::Bucket;
 pub use cutter::Cutter;
 pub use load::Load;

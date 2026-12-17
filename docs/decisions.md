@@ -8653,3 +8653,33 @@ step writes needs keeping.
 **Save (§124).** The departure is the network's and its save holds it. `finished`, the unwound copies and the solve's
 start are within a step, never across one, and are not saved. `hydraulics_round_trips_bit_for_bit_with_its_couplings`
 passes.
+
+## 139. A dozer's blade shoves its pile as loose ground (plan 1.10) (2026-12-17)
+
+**Chosen.** `terrain.md` §4.2 B as written: the pile ahead of a blade is never carried outside the terrain. A new
+terrain edit, `Edit::Shift { cell, to }`, lifts every loose layer off one cell (`World::lift_loose`) and lays it on
+another, through the same sorted commits as §136's cuts, so the ledger stays exact and the order commits arrive in
+changes nothing. `kn_couple_terrain::Blade` (`blade/shove.rs`) each step shoves the loose soil on every cell its foot
+swept over, and on the two cells behind its face, to the cell just ahead of the face; bank its edge cuts is dropped
+there a step later. Two cells behind, because the ground's two relaxation passes a tick move soil at most a cell each,
+and the relaxation does not know the mouldboard is a wall. Windrows past the blade's ends come from the relaxation
+alone (§4.3).
+
+**Force.** One resisting row, its cap the draft of `kn_terrain_tool::blade`: Reece's cut at the edge with the pile
+over its wedge as surcharge, plus the pile's sliding on its base, `m g tan φ + c A` (Coulomb 1785; `terrain.md` §4.2
+B). The pile is the loose soil within two mouldboard heights ahead of the face and within its width; its friction is
+the mass-weighted repose angle (loose soil sliding on itself), its cohesion none. With the edge above the bank, the
+push alone, and a vertical `−tan δ` of it on the face.
+
+**Not done.** Holding the pile as a carried mass, as the bucket holds its load: the pile could then not be driven on,
+would not spill as windrows, and would need a rule for when it leaves the blade, which §4.2 B does not have. Treating
+the mouldboard as a wall inside the relaxation: a per-cell wall the terrain step would have to know about, for one
+tool.
+
+**Test** (`kn-couple-terrain`, `blade/tests.rs`,
+`a_blade_pushes_its_pile_by_coulomb_and_leaves_nothing_behind_it`). A 6 × 12 cell sand layer on loam; a 2 m blade a
+unit above the ground, driven 3 m at 1 m/s by an ideal drive. Its push on its first moving step equals `m g tan φ` of
+the layer by hand to 1e-9; it cuts no bank; the sand's ticks are exactly those laid; no loose soil is left behind the
+face along its width. `kn-terrain`, `kn-terrain-world`, `kn-couple-terrain` and `kn-stress` pass unchanged.
+
+**Next.** Scene T3: a 40 t dozer on uneven ground with a 50 m³ pile.
