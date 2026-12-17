@@ -361,3 +361,37 @@ fn a_drive_against_a_resisting_row_meets_the_weaker_cap() {
         }
     }
 }
+
+/// A free cube pushed into a crush zone by a steady force `P` above its crushing force `F` moves as the difference
+/// drives it, `y = −(P − F) t² / 2m`, whatever the two forces' size: within the stroke the zone holds back only `F`,
+/// at every step. Pushed 1 % over, and 10 % over, a zone of 10, 1,000 and 100,000 times the cube's weight, its stroke
+/// far past the travel. To 1e-6. (The zone gave its whole impulse to the biased pass that moves the positions: the
+/// velocity came out right and the travel short, the cube standing still at a thousand weights.)
+#[test]
+fn a_crush_zone_pushed_past_its_force_gives_way_by_the_difference() {
+    for weights in [10.0, 1e3, 1e5] {
+        for over in [0.01, 0.1] {
+            let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+            let shape = Shape::cuboid(DVec3::splat(0.2));
+            let m = crate::MassProperties::of(&shape, &Material::STEEL).mass.value();
+            let start = DVec3::Y * 5.0;
+            let cube = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(start))).unwrap();
+            let side = RowSide::Body { body: cube, force: DVec3::Y, point: start, moment: DVec3::ZERO };
+            let cap = weights * m * 9.81;
+            let _ = w.add_external_row(&[side], ExternalKind::Crush { gap: 0.0, cap, stroke: 1e9 }).unwrap();
+            let push = cap * (1.0 + over);
+            let steps = 120;
+            for _ in 0..steps {
+                let at = w.pose(cube).unwrap().position;
+                w.apply_force(cube, DVec3::Y * -push, at);
+                w.step();
+            }
+            let t = f64::from(steps) * w.settings().step.value();
+            let want = 0.5 * (push - cap) / m * t * t;
+            let travel = start.y - w.pose(cube).unwrap().position.y;
+            let v = -w.velocity(cube).unwrap().0.y;
+            assert!((v - (push - cap) / m * t).abs() < 1e-6 * v, "{weights} weights, {over} over: v {v}");
+            assert!((travel - want).abs() < 1e-6 * want, "{weights} weights, {over} over: {travel} against {want}");
+        }
+    }
+}

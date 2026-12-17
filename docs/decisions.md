@@ -8731,3 +8731,25 @@ by the relaxation alone: the two relaxation passes a tick spread a too-tall berm
   load; the next sample's settled depth is `(p / (k_c/b + k_φ))^(1/n)` by hand within the scale's step.
 - A bias of +1 sends every share right, to the cells half a cell beyond each side.
 - The world crate's press: exact bank ticks through loam into clay, a partial loose lift, a memory that never falls.
+
+## 141. A crush zone folding at its force moves its body by the trapezoid rule (2026-12-17)
+
+**Found.** The first track shoe (§142) stood on a crush row (`ExternalKind::Crush`) whose cap was the soil's yield
+force. Pressed past that force it sank far too slowly, and under a cap of many times the shoe's weight it stood still
+while its velocity grew. A free cube in zero gravity reproduces it: pushed 10 % past a zone of a thousand times its
+weight it travelled 0.0417 m in 2 s where `(P − F) t² / 2m` gives 0.1226 m, and at a hundred thousand weights it did
+not move at all.
+
+**Cause.** Within its stroke the zone is a steady force `F` on its sides while it folds. The substep's biased pass,
+which moves the positions, gave it its whole impulse `F h`, and the relaxing pass, which sets the velocities, gave it
+again. So the positions moved as if the zone had held back for twice the substep while the velocities were right.
+Compliant rows already split their impulse between the two passes (the trapezoid rule, `C₁ = C₀ + h (u₀ + u₁) / 2`;
+Hairer, Lubich and Wanner, *Geometric Numerical Integration*, 2006, §II.1); the crush zone did not.
+
+**Chosen.** The biased pass's bound within the stroke is half the substep's impulse (`kn-constraint`, `external.rs`).
+Bottomed out, the zone stays rigid as before.
+
+**Test** (`kn-physics`, `tests/external.rs`): a cube pushed 1 % and 10 % past zones of 10, 1,000 and 100,000 weights
+moves `(P − F) t² / 2m` and reaches `(P − F) t / m`, to 1e-6. It failed before the change and passes after it, exactly.
+Every other test of `kn-constraint`, `kn-physics` and `kn-articulation`, the only crates with crush rows, passes
+unchanged.

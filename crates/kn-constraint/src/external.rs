@@ -241,7 +241,12 @@ pub(crate) fn external_terms(kind: ExternalKind, at: At, lambda: f64, h: f64, v:
                 if bottom + h * v < 0.0 {
                     return rigid(v + bottom / h, 0.0, f64::INFINITY);
                 }
-                rigid(v + kn_math::det::max(c, 0.0) / h, 0.0, most)
+                // Folding at its force, the zone is a steady force on its sides, as a pushing force is: the biased pass
+                // moves the positions with half the substep's impulse and the relaxing pass gives the rest, as a
+                // compliant row's does (the trapezoid rule, `C₁ = C₀ + h (u₀ + u₁) / 2`). Given whole in the biased
+                // pass, it moved them as if it had pushed for twice the substep, and a cube pushed past the force
+                // crept, or stood still while its velocity grew.
+                rigid(v + kn_math::det::max(c, 0.0) / h, 0.0, 0.5 * most)
             } else {
                 rigid(v + one_sided(c + stroke), 0.0, f64::INFINITY)
             }
