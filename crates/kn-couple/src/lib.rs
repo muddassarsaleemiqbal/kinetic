@@ -7,6 +7,8 @@
 
 mod group;
 mod port;
+mod search;
 
 pub use group::Groups;
 pub use port::{Joints, Line, Port, apply};
+pub use search::Search;

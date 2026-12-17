@@ -108,6 +108,12 @@ impl Groups {
         }
     }
 
+    /// Whether any group has a coupling in the world: the step's rows may then carry its ports.
+    #[must_use]
+    pub fn coupled(&self) -> bool {
+        self.kept.iter().any(|k| k.coupling.is_some())
+    }
+
     /// Every coupling and joint renumbered, its world taken into another ([`World::absorb`]).
     pub fn renumber(&mut self, ids: &Absorbed) {
         for k in &mut self.kept {

@@ -71,6 +71,31 @@ impl Port {
         }
     }
 
+    /// Before a solve that takes the step again from its start (a coupled step whose commit departed from its rows'
+    /// line, `docs/decisions.md` §1XX): tells the network where the joint is, as [`Port::sense`] does, but with `rate`
+    /// as its rate (the mean rate it moved at over the try undone, [`Port::mean_rate`]), so the step is linearised
+    /// where that try ended.
+    pub fn sense_at<S: Scalar, T: Element<S>, W: Joints + ?Sized>(
+        &mut self,
+        world: &W,
+        net: &mut Network<S>,
+        h: Handle<T>,
+        rate: f64,
+    ) {
+        let Some((motion, at)) = Self::motion(world, self.joint) else { return };
+        self.at = at;
+        let motion = match motion {
+            PortMotion::Turning { angle, .. } => PortMotion::Turning { angle, rate: RadiansPerSecond::new(rate) },
+            PortMotion::Sliding { travel, .. } => PortMotion::Sliding { travel, rate: MetersPerSecond::new(rate) },
+        };
+        net.set_motion(h, motion);
+    }
+
+    /// After the world's step: the joint's mean rate over it, as [`Port::settle`] tells the network.
+    pub fn mean_rate<W: Joints + ?Sized>(&self, world: &W, dt: f64) -> Option<f64> {
+        Self::motion(world, self.joint).map(|(_, at)| (at - self.at) / dt)
+    }
+
     /// After the solve: the port's drive line, added to `lines`.
     pub fn drive<S: Scalar, T: Element<S>>(&self, net: &Network<S>, h: Handle<T>, lines: &mut Vec<Line>) {
         let (rotary, effort, damping) = match net.drive(h) {
