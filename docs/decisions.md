@@ -12367,3 +12367,28 @@ quarter; 20 m cells cut the small eddies instead. Tried before choosing, each me
   weather (1.30) will fill the cloud.
 - **`W₂₀` for the intensities** is the open-terrain wind at 6.096 m from the 10 m wind by the log profile, before
   terrain and shelter, as MIL-F-8785C defines it.
+
+## 260. One water query: seven Airy fields a band, Gerstner inverted by fixed point, lake before river before sea before puddle (plan 1.20, part 8) (2026-12-17)
+
+`kn-water-surface` now answers `sample_water` (`air-water-hydro.md` §1.2, §2.3), closing plan 1.20's build list with
+§252–§259.
+- **Each band's frame is seven inverse transforms** (height, two horizontal displacements, vertical velocity, two
+  horizontal velocities, vertical acceleration), the fourteen §1.2 counts, all from linear wave theory at the band's
+  depth with `coth(kh)` (Dean and Dalrymple 1991 §4.4). The tests hold one wave to Airy's closed forms within 1e-8 at
+  the grid nodes, and a whole sea's velocities and acceleration to its own time differences.
+- **The horizontal (Gerstner) displacement is undone by four fixed-point passes**, so the height over a point is the
+  water that has moved there; for waves of steepness `k a coth(kh)` below 0.1 that leaves under 1e-5 m.
+- **The normal is by central differences 0.5 m wide** on the summed surface, not two more transforms a band. The 4 m
+  swell grid reads a long wave's slope a few per cent low; the speed work may swap in gradient transforms.
+- **The 60 Hz tick with Hermite interpolation to 240 Hz, and the 0.08 ms budget, are left to the speed work** at the
+  end, as the owner set. The frame is a plain value for one time, so the scheduler can hold two.
+- **Lakes are polygons with a flat surface** (even-odd crossing rule); the optional wind ripples wait for the renderer.
+  **Rivers are station lines**: surface and bed interpolated along the nearest segment, Manning's mean velocity for a
+  rectangular section, the `(1 − (2y/W)⁴)` profile scaled by 1.25 so its mean over the width is Manning's, nothing past
+  the first and last stations. The reroute hand-over to run-off (§2.4) is Phase 4.
+- **Tides are `M2` and `S2`** by their harmonic constants; the regional current is a given vector until the world grid
+  (Phase 4) provides it, and the tidal stream in estuaries comes with it.
+- **Precedence: lake, river, sea, puddle, dry.** A lake or river counts only where its surface is above the ground; the
+  sea where the tidal mean is above it. Sea water is 1 025 kg/m³ and the rest 999.
+- Only the **vertical acceleration** is carried (`lift`), as §1.2's transforms give it; the horizontal one comes with
+  the hull coupling in 1.23 if Froude–Krylov needs it.

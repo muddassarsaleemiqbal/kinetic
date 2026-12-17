@@ -67,3 +67,43 @@ fn hydw_02_shallow_water_holds_the_sea_to_the_breaking_limit() {
     let held = Ocean::new(3, &hydw_02_sea(), Some(Meters::new(2.0))).significant_height().value();
     assert!((held - 1.56).abs() < 1e-12, "{held}");
 }
+
+/// The surface over a point is that of the water that has moved there: with a 0.5 m swell and a 5 cm chop wave, the
+/// water starting at a node `x₀` common to both grids moves to `x₀ + D(x₀)`, and reading the surface there gives the
+/// node's own height and velocity within 1e-5 once the fixed-point passes undo the displacement.
+#[test]
+fn the_surface_is_read_where_the_water_has_moved() {
+    let swell = super::Band::regular(256.0, 64, Some(8.0), 4, Complex::real(0.25));
+    let chop = super::Band::regular(32.0, 64, Some(8.0), 64 * 3, Complex::real(0.025));
+    let frame = Ocean { bands: [swell, chop] }.frame(Seconds::new(3.0));
+    let [s, c] = &frame.bands;
+    for (i, j) in [(5_usize, 9_usize), (30, 41), (63, 0)] {
+        let nodes = [i + 64 * j, (8 * i) % 64 + 64 * ((8 * j) % 64)];
+        let both = |f: fn(&super::Frame) -> &Vec<f64>| {
+            [s, c].iter().zip(nodes).map(|(b, n)| f(b).get(n).copied().unwrap_or(f64::NAN)).sum::<f64>()
+        };
+        let [x0, z0] = [i, j].map(|v| f64::from(u32::try_from(v).unwrap_or(0)) * 4.0);
+        let (x, z) = (x0 + both(|f| &f.shift[0]), z0 + both(|f| &f.shift[1]));
+        let got = frame.surface(x, z);
+        assert!((got.height - both(|f| &f.height)).abs() < 1e-5, "{} against {}", got.height, both(|f| &f.height));
+        assert!((got.velocity.x - both(|f| &f.flow[0])).abs() < 1e-5);
+        assert!((got.velocity.y - both(|f| &f.rise)).abs() < 1e-5);
+    }
+}
+
+/// Over one 0.5 m swell wave the normal tilts as the slope `∂η/∂x = −a k sin(kx + ωt)` says: where the water from
+/// phase `−π/2` has moved (`x₀ + a coth kh`), the slope is `a k` and the normal `(−a k, 1, 0)` normalised; its tilt
+/// is within 4 % (the 4 m grid's linear interpolation reads the slope as the chord of the cell the point falls in,
+/// which for this 64 m wave, `kΔ` = 0.39, runs a few per cent low).
+#[test]
+fn the_normal_follows_the_slope() {
+    let (a, k, omega, coth) = (0.5, 2.0 * core::f64::consts::PI * 4.0 / 256.0, 0.794_591_786, 1.524_868_619);
+    let swell = super::Band::regular(256.0, 64, Some(8.0), 4, Complex::real(a / 2.0));
+    let quiet = super::Band::regular(32.0, 64, Some(8.0), 0, Complex::ZERO);
+    let t = 2.0;
+    let frame = Ocean { bands: [swell, quiet] }.frame(Seconds::new(t));
+    let x0 = (-core::f64::consts::FRAC_PI_2 - omega * t + 4.0 * core::f64::consts::PI) / k;
+    let got = frame.normal(x0 + a * coth, 0.0);
+    let want = kn_math::DVec3::new(-a * k, 1.0, 0.0).normalize();
+    assert!((got.x / want.x - 1.0).abs() < 0.04 && got.z.abs() < 1e-12, "{got:?} against {want:?}");
+}

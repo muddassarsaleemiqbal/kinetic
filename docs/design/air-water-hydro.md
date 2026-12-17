@@ -134,11 +134,15 @@ pub struct WaterSample {
     pub depth: Meters,                    // water column depth (surface_y - seabed_y); <= 0 if dry
     pub normal: DVec3,                    // unit upward surface normal
     pub velocity: DVec3,                  // total fluid velocity (wave orbital + current + river + wake)
-    pub acceleration: DVec3,              // fluid parcel acceleration a_f (for Froude–Krylov)
+    pub lift: f64,                        // vertical parcel acceleration ∂²η/∂t² (Froude–Krylov), m/s²
     pub density: KilogramsPerCubicMeter,  // 1025.0 seawater, 999.0 freshwater (temperature/salinity)
     pub kind: WaterKind,                  // Dry | Puddle | River | Lake | Ocean
 }
 ```
+As built (decision §260): `sample_water(&Water, &WaterQuery, now)`, with the region's lakes, reaches, tide, current
+and ocean frame borrowed in `Water` and the ground and the terrain's puddle filled by the caller in `WaterQuery`.
+Precedence is lake, river, sea (where the tide's mean level is above the ground), puddle, dry. Only the vertical
+acceleration is carried, as §1.2's seven transforms a band give it; the horizontal one waits for hull coupling (1.23).
 
 ### 2.4 Run-time surface water and erosion (`runoff/`)
 

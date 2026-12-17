@@ -1,5 +1,9 @@
 //! One periodic band of the FFT ocean.
 
+mod motion;
+
+pub use motion::Frame;
+
 use kn_math::Complex;
 use kn_units::{Meters, RadiansPerMeter, RadiansPerSecond, Seconds};
 
@@ -18,6 +22,8 @@ pub struct Band {
     omega: Vec<f64>,
     /// `P Δk²` per bin, the bin's expected share of the variance.
     power: Vec<f64>,
+    /// The water's depth, `None` for deep.
+    depth: Option<f64>,
 }
 
 impl Band {
@@ -35,7 +41,9 @@ impl Band {
         let l = kn_math::det::max(size.value(), 1e-3);
         let n = if cells.is_power_of_two() { cells } else { 1 };
         let dk = 2.0 * core::f64::consts::PI / l;
-        let mut band = Self { size: l, cells: n, amplitude: Vec::new(), omega: Vec::new(), power: Vec::new() };
+        let water = depth.map(Meters::value);
+        let mut band =
+            Self { size: l, cells: n, amplitude: Vec::new(), omega: Vec::new(), power: Vec::new(), depth: water };
         let mut bin = 0_u64;
         for j in 0..n {
             for i in 0..n {
@@ -53,6 +61,27 @@ impl Band {
             }
         }
         band
+    }
+
+    /// A test band holding one wave: bin `bin`'s `h₀` and nothing else.
+    #[cfg(test)]
+    pub(crate) fn regular(size: f64, cells: usize, depth: Option<f64>, bin: usize, h0: Complex) -> Self {
+        let dk = 2.0 * core::f64::consts::PI / size;
+        let (i, j) = (bin % cells, bin / cells);
+        let mirror = (cells - i) % cells + cells * ((cells - j) % cells);
+        let k = match (wave(i, cells), wave(j, cells)) {
+            (Some(a), Some(c)) => kn_math::det::hypot(a * dk, c * dk),
+            _ => 0.0,
+        };
+        let omega = frequency(RadiansPerMeter::new(k), depth.map(Meters::new)).value();
+        Self {
+            size,
+            cells,
+            amplitude: (0..cells * cells).map(|b| if b == bin { h0 } else { Complex::ZERO }).collect(),
+            omega: (0..cells * cells).map(|b| if b == bin || b == mirror { omega } else { 0.0 }).collect(),
+            power: vec![0.0; cells * cells],
+            depth,
+        }
     }
 
     /// The band's patch size.
@@ -106,7 +135,7 @@ impl Band {
 }
 
 /// Bin `i`'s signed wave count on an `n` grid, `None` on the Nyquist row.
-fn wave(i: usize, n: usize) -> Option<f64> {
+pub(super) fn wave(i: usize, n: usize) -> Option<f64> {
     let half = n / 2;
     if n > 1 && i == half {
         None
@@ -131,7 +160,7 @@ fn bin_power(sea: &SeaState, depth: Option<Meters>, kx: f64, kz: f64, dk: f64, k
 }
 
 /// `n` as a float, exactly below 2⁵³.
-fn count(n: usize) -> f64 {
+pub(crate) fn count(n: usize) -> f64 {
     let n = u64::try_from(n).unwrap_or(u64::MAX);
     f64::from(u32::try_from(n >> 32).unwrap_or(u32::MAX)) * 4_294_967_296.0
         + f64::from(u32::try_from(n & 0xFFFF_FFFF).unwrap_or(0))

@@ -1,16 +1,21 @@
-//! The open sea's surface (`air-water-hydro.md` §1, plan 1.20).
+//! Free-surface water (`air-water-hydro.md` §1 and §2, plan 1.20).
 //!
 //! - [`spectrum`]: the JONSWAP and Pierson–Moskowitz wave spectra and the cos-2s directional spreading.
 //! - [`dispersion`]: linear (Airy) dispersion at any depth, both ways.
 //! - [`ocean`]: the deterministic two-band FFT ocean, its amplitudes drawn from a counter noise so the simulation
-//!   and the renderer derive the same waves from the same seed, advanced by the simulation's own time.
+//!   and the renderer derive the same waves from the same seed, advanced by the simulation's own time, with the
+//!   surface's motion from linear wave theory.
+//! - [`water`]: one query for the water at a point: lakes, rivers by Manning's equation, the sea with its tide and
+//!   current, and the terrain's puddles.
 //!
 //! Every model cites its published source in its module's doc comment; nothing is taken from any game.
 
 pub mod dispersion;
 pub mod ocean;
 pub mod spectrum;
+pub mod water;
 
 pub use dispersion::{frequency, group_speed, wavenumber};
-pub use ocean::{Band, Ocean};
+pub use ocean::{Band, Frame, Ocean, OceanFrame, Surface};
 pub use spectrum::{SeaState, pierson_moskowitz, pierson_moskowitz_peak, spreading};
+pub use water::{Lake, Reach, Station, Tide, Water, WaterKind, WaterQuery, WaterSample, manning, sample_water};

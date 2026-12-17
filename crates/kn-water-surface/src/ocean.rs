@@ -14,8 +14,10 @@
 //! permanent type", Phil. Mag. 38, 1894) by scaling every amplitude alike.
 
 mod band;
+mod frame;
 
-pub use band::Band;
+pub use band::{Band, Frame};
+pub use frame::{OceanFrame, Surface};
 
 use kn_math::Complex;
 use kn_units::{Meters, Seconds};
@@ -61,6 +63,12 @@ impl Ocean {
     #[must_use]
     pub fn significant_height(&self) -> Meters {
         Meters::new(4.0 * kn_math::det::sqrt(self.bands.iter().map(Band::expected_variance).sum::<f64>()))
+    }
+
+    /// Both bands' surface fields at `t`.
+    #[must_use]
+    pub fn frame(&self, t: Seconds) -> OceanFrame {
+        OceanFrame { bands: self.bands.each_ref().map(|b| b.frame(t)) }
     }
 
     /// Each band's surface grid at `t`.
