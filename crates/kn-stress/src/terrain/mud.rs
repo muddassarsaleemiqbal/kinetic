@@ -1,0 +1,259 @@
+//! Scene T2 (`terrain.md` §7.1): 100 four-wheeled vehicles driving without stop across a 200 × 200 m field of
+//! saturated mud, half heavy clay and half loam over clay; `k` such fields side by side at scale `k`.
+//!
+//! Each vehicle is a rig with ideal drives, as plan 1.10 has it until the machines of 1e (§137): a 2 t body on four
+//! rigid test wheels (`kn_couple_terrain::Shoe::wheel`, §144), which sink into the mud on Bekker's curve for a rigid
+//! wheel, pay its compaction resistance, hold the body sideways to the soil's strength and leave their ruts; rows hold
+//! its velocity across the ground and its heading to its path, as a stiff controller on its wheels would (their
+//! traction, slip and Lyasko's slip-sinkage come with the tyres of 1e); it pitches, rolls and settles with the ground.
+//!
+//! The field holds ten lanes 20 m apart, each a closed loop of two 164 m straights joined by half circles of 8 m
+//! radius, driven by ten vehicles spaced evenly round it at 5 m/s: every point of a loop is passed again every 7.6 s,
+//! so the ruts are passed over and over (multi-pass rutting, `terrain.md` §7.1), and every vehicle crosses both soils
+//! twice a lap. The mud is the macro ground's moisture before weather, 225 of 255 (saturation 0.88, Wong's heavy clay
+//! at 40 % moisture; the loam is past its own upper row, so it is Wong's sandy loam at 22 %: `kn_terrain_soil::wetted`).
+//! The vehicles are let down onto the mud over their first 2 s, as a crane would lower them, while their speed rises:
+//! the soil is rigid-plastic (it takes back nothing it was pressed), so a vehicle dropped onto it would sink to about
+//! twice its resting depth, as the energy of the fall worked into the soil, and keep that rut (the test wheel's load
+//! is eased on for the same reason, §144).
+
+use kn_math::{DQuat, DVec3};
+use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, RowSide, Settings, Shape, World};
+use kn_terrain::{Commit, Terrain, Weather};
+use kn_terrain_soil::{Ledger, SoilKind};
+use kn_terrain_world::{GRAVITY, MacroCell, MacroMap, MacroTile, Strata, World as Ground};
+use kn_units::{KilogramsPerCubicMeter, Meters};
+
+use super::{Machine, Site};
+use crate::Hasher;
+use kn_couple_terrain::Shoe;
+
+/// 40 µm units in a metre.
+const PER_METER: i64 = 25_000;
+/// The body: 4.6 m long, 1 m tall, 1.8 m wide, 2 t, a pickup's size and weight.
+const BODY: DVec3 = DVec3::new(4.6, 1.0, 1.8);
+const MASS: f64 = 2_000.0;
+/// The wheels: 0.4 m radius and 0.25 m wide (a light truck's 265 mm tyre), on axles 1.4 m either side of the
+/// middle and 0.8 m either side of the centre line, at the body's bottom, so the body clears the ground by a radius.
+const WHEEL: [f64; 2] = [0.4, 0.25];
+const AXLES: [f64; 2] = [-1.4, 1.4];
+const TRACK: f64 = 0.8;
+/// The speed along the path, m/s, and the time it takes to reach it, s.
+const SPEED: f64 = 5.0;
+const START: f64 = 2.0;
+/// How fast the drive takes up a miss in place and in heading, 1/s.
+const GAIN: f64 = 2.0;
+/// A field: 200 m square, ten lanes 20 m apart, each a loop whose half circles of radius 8 m are centred 18 m in
+/// from the field's ends; ten vehicles a lane.
+const FIELD: f64 = 200.0;
+const LANES: u32 = 10;
+const PER_LANE: u32 = 10;
+const RADIUS: f64 = 8.0;
+const ENDS: [f64; 2] = [18.0, 182.0];
+/// The mud: the macro ground's moisture byte, saturation 0.88.
+const MUD: u8 = 225;
+/// The rows' caps: far above any drive, so the drives are ideal.
+const DRIVE: f64 = 1e8;
+
+/// A closed loop: two straights along x at `z ± RADIUS` from `ENDS[0]` to `ENDS[1]`, joined by half circles.
+#[derive(Clone, Copy)]
+struct Lane {
+    z: f64,
+}
+
+impl Lane {
+    /// Its length, m.
+    fn length() -> f64 {
+        2.0 * (ENDS[1] - ENDS[0]) + core::f64::consts::TAU * RADIUS
+    }
+
+    /// The point `s` metres round it (x, z), its heading there (forward is `(cos θ, 0, -sin θ)`), and the heading's
+    /// rate per metre.
+    fn at(self, s: f64) -> (f64, f64, f64, f64) {
+        let pi = core::f64::consts::PI;
+        let (a, b, r, z) = (ENDS[0], ENDS[1], RADIUS, self.z);
+        let straight = b - a;
+        let s = s.rem_euclid(Self::length());
+        if s < straight {
+            (a + s, z - r, 0.0, 0.0)
+        } else if s < straight + pi * r {
+            let t = (s - straight) / r;
+            (b + r * libm::sin(t), z - r * libm::cos(t), -t, -1.0 / r)
+        } else if s < 2.0 * straight + pi * r {
+            (b - (s - straight - pi * r), z + r, pi, 0.0)
+        } else {
+            let t = (s - 2.0 * straight - pi * r) / r;
+            (a - r * libm::sin(t), z + r * libm::cos(t), pi - t, -1.0 / r)
+        }
+    }
+}
+
+/// One vehicle.
+struct Vehicle {
+    lane: Lane,
+    body: BodyId,
+    /// Its wheels: rear left, rear right, front left, front right.
+    wheels: Vec<Shoe>,
+    /// Velocity rows along x and z, the heading row about y, and the crane holding it up until it is let down.
+    drive: [ExternalRowId; 4],
+    /// How far round its lane it should be, m, and the time since it set off, s.
+    s: f64,
+    time: f64,
+    /// The mud's resistance to its wheels over the last step, N, and how far its axles stand below where they
+    /// would on the unrutted ground, m.
+    resisted: f64,
+    sunk: f64,
+}
+
+impl Vehicle {
+    /// Sets the drive rows to follow its lane, the coming step's point on it moved on at the speed of the moment.
+    fn drive(&mut self, world: &mut World) -> bool {
+        let Some(pose) = world.pose(self.body) else { return false };
+        let h = world.settings().step.value();
+        self.time += h;
+        self.sunk = WHEEL[0] + 0.5 * BODY.y - pose.position.y;
+        let ease = 0.5 - 0.5 * libm::cos(core::f64::consts::PI * (self.time / START).min(1.0));
+        let speed = SPEED * ease;
+        self.s += speed * h;
+        let (x, z, heading, turn) = self.lane.at(self.s);
+        let along = DVec3::new(libm::cos(heading), 0.0, -libm::sin(heading));
+        let miss = DVec3::new(x - pose.position.x, 0.0, z - pose.position.z);
+        let v = along * speed + miss * GAIN;
+        let f = pose.transform_point(DVec3::X) - pose.position;
+        let w = turn * speed + wrap(heading - libm::atan2(-f.z, f.x)) * GAIN;
+        let crane = MASS * GRAVITY * (1.0 - ease);
+        let rows = [
+            (DVec3::X, DVec3::ZERO, v.x, DRIVE),
+            (DVec3::Z, DVec3::ZERO, v.z, DRIVE),
+            (DVec3::ZERO, DVec3::Y, w, DRIVE),
+            (DVec3::Y, DVec3::ZERO, 0.0, crane),
+        ];
+        let mut ok = true;
+        for (row, (force, moment, rate, cap)) in self.drive.iter().zip(rows) {
+            let side = [RowSide::Body { body: self.body, force, point: pose.position, moment }];
+            ok &= world.set_external_row_sides(*row, &side)
+                && world.set_external_row(*row, ExternalKind::Bounded { cap, slope: 0.0, rate });
+        }
+        ok
+    }
+}
+
+impl Machine for Vehicle {
+    fn prepare(&mut self, world: &mut World, ground: &Ground) {
+        let _ = self.drive(world);
+        for wheel in &mut self.wheels {
+            let _ = wheel.prepare(world, ground);
+        }
+    }
+
+    fn commits(&mut self, world: &mut World, _ground: &Ground, out: &mut Vec<Commit>) {
+        self.resisted = self.wheels.iter().map(|w| w.resistance(world).map_or(0.0, |r| r.value())).sum();
+        for wheel in &mut self.wheels {
+            out.extend(wheel.commits(world));
+        }
+    }
+
+    fn fill(&mut self, _world: &mut World, _id: u32, _soil: &mut Ledger) -> bool {
+        false
+    }
+
+    fn carried(&self) -> Ledger {
+        Ledger::default()
+    }
+
+    fn describe(&self) -> String {
+        let (lap, sunk, kn) = (self.s / Lane::length(), self.sunk * 100.0, self.resisted / 1e3);
+        format!("lap {lap:.2} sunk {sunk:.1} cm resisted {kn:.2} kN")
+    }
+
+    fn hash(&self, h: &mut Hasher) {
+        h.f64(self.s);
+        h.f64(self.time);
+    }
+}
+
+/// `a` brought into (-π, π].
+fn wrap(a: f64) -> f64 {
+    let tau = core::f64::consts::TAU;
+    let r = libm::remainder(a, tau);
+    if r <= -core::f64::consts::PI { r + tau } else { r }
+}
+
+/// The ground: flat, 5 m of clay; in each field, 0.5 m of loam over it from x = 100 m on; all of it as wet as
+/// `MUD` within the fields, `fields` of them side by side along z.
+fn ground(fields: u32) -> MacroMap {
+    let m = |x: i64| x * PER_METER;
+    let mut map = MacroMap::flat(0, Strata::new(&[(SoilKind::Clay, m(5))]));
+    let clay = map.add_strata(Strata::new(&[(SoilKind::Clay, m(5))]));
+    let loam = map.add_strata(Strata::new(&[(SoilKind::Loam, m(1) / 2), (SoilKind::Clay, m(5))]));
+    // Macro nodes are 2 m apart, 128 to a tile: a field is 100 nodes square, its loam from node 50.
+    let rows = 100 * i64::from(fields);
+    for tz in 0..=rows / 128 {
+        let mut tile = MacroTile::filled(MacroCell::default());
+        for j in 0i64..128 {
+            for i in 0i64..100 {
+                if let Some(c) = tile.cell_mut(i, j)
+                    && tz * 128 + j < rows
+                {
+                    c.strata = if i >= 50 { loam } else { clay };
+                    c.base_moisture = MUD;
+                }
+            }
+        }
+        map.set_tile(0, tz, tile);
+    }
+    map
+}
+
+/// The vehicle numbered `id` on `lane`, `s` metres round it, its wheels standing on the flat ground.
+fn vehicle(world: &mut World, id: u32, lane: Lane, s: f64) -> Option<Vehicle> {
+    let (x, z, heading, _) = lane.at(s);
+    let y = WHEEL[0] + 0.5 * BODY.y;
+    let half = 0.5 * heading;
+    let rotation = DQuat::from_xyzw(0.0, libm::sin(half), 0.0, libm::cos(half));
+    let at = DVec3::new(x, y, z);
+    let material =
+        Material { density: KilogramsPerCubicMeter::new(MASS / (BODY.x * BODY.y * BODY.z)), ..Material::STEEL };
+    let desc = BodyDesc::dynamic(Shape::cuboid(BODY), material, Pose::new(at, rotation));
+    let body = world.add_body(&desc).ok()?;
+    let mut wheels = Vec::new();
+    for (n, (ax, side)) in (1u32..).zip(AXLES.iter().flat_map(|&ax| [(ax, -TRACK), (ax, TRACK)])) {
+        let local = DVec3::new(ax, -0.5 * BODY.y, side);
+        wheels.push(Shoe::wheel(world, (body, id * 10 + n), local, WHEEL.map(Meters::new)).ok()?);
+    }
+    let drive = [
+        row(world, body, at, DVec3::X, DVec3::ZERO)?,
+        row(world, body, at, DVec3::Z, DVec3::ZERO)?,
+        row(world, body, at, DVec3::ZERO, DVec3::Y)?,
+        row(world, body, at, DVec3::Y, DVec3::ZERO)?,
+    ];
+    Some(Vehicle { lane, body, wheels, drive, s, time: 0.0, resisted: 0.0, sunk: 0.0 })
+}
+
+/// An ideal drive's row on `body` through `at`: a force along `force` or a moment about `moment`, held still for now.
+fn row(world: &mut World, body: BodyId, at: DVec3, force: DVec3, moment: DVec3) -> Option<ExternalRowId> {
+    let side = [RowSide::Body { body, force, point: at, moment }];
+    world.add_external_row(&side, ExternalKind::Bounded { cap: DRIVE, slope: 0.0, rate: 0.0 }).ok()
+}
+
+/// Scene T2 at scale `k`.
+#[must_use]
+pub fn scene(k: u32) -> Site {
+    let fields = k.max(1);
+    let mut world = World::new(Settings::default());
+    let mut machines: Vec<Box<dyn Machine>> = Vec::new();
+    let mut id = 1u32;
+    for field in 0..fields {
+        for l in 0..LANES {
+            let lane = Lane { z: FIELD * f64::from(field) + FIELD / f64::from(LANES) * (f64::from(l) + 0.5) };
+            for v in 0..PER_LANE {
+                let s = Lane::length() * f64::from(v) / f64::from(PER_LANE);
+                if let Some(vehicle) = vehicle(&mut world, id, lane, s) {
+                    machines.push(Box::new(vehicle));
+                }
+                id += 1;
+            }
+        }
+    }
+    Site::new(world, Terrain::new(ground(fields)), Weather::default(), machines)
+}

@@ -84,7 +84,7 @@ impl World {
         for (key, patch) in self.patches.iter().filter(|(k, _)| RegionKey::of_patch(*k) == region) {
             let local = local_patch(key);
             let made = FinePatch::from_macro(key, &self.ground);
-            if patch.untouched(&made.strata) {
+            if patch.untouched(&made) {
                 delta.made.push(local);
             } else {
                 delta.patches.push(PatchDelta {

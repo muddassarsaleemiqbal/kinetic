@@ -33,25 +33,27 @@ pub struct FinePatch {
 }
 
 impl FinePatch {
-    /// The patch `key`, as the macro ground has it.
+    /// The patch `key`, as the macro ground has it: its heights, strata and moisture before weather.
     #[must_use]
     pub fn from_macro(key: PatchKey, ground: &MacroMap) -> Self {
         let o = key.origin();
         let mut original = Vec::with_capacity(PATCH_AREA);
         let mut strata = Vec::with_capacity(PATCH_AREA);
+        let mut moisture_frost = Vec::with_capacity(PATCH_AREA);
         for z in 0..PATCH_CELLS {
             for x in 0..PATCH_CELLS {
                 let cell = CellPos::new(o.x + x, o.z + z);
                 let h = ground.height_units(cell);
                 original.push(i32::try_from(h).unwrap_or(if h < 0 { i32::MIN } else { i32::MAX }));
                 strata.push(ground.strata_index(cell));
+                moisture_frost.push(u16::from_be_bytes([ground.base_moisture(cell), 0]));
             }
         }
         Self {
             bank: original.clone(),
             original,
             compaction: vec![0; PATCH_AREA],
-            moisture_frost: vec![0; PATCH_AREA],
+            moisture_frost,
             snow_mm: vec![0; PATCH_AREA],
             snow_density: vec![0; PATCH_AREA],
             puddle_nm: vec![0; PATCH_AREA],
@@ -78,12 +80,13 @@ impl FinePatch {
         self.original.get(cell.in_patch()).copied()
     }
 
-    /// Whether nothing in it differs from the macro ground it was made from (`strata` given per cell, as made).
+    /// Whether nothing in it differs from `made`, the patch as the macro ground makes it.
     #[must_use]
-    pub fn untouched(&self, strata: &[u16]) -> bool {
+    pub fn untouched(&self, made: &Self) -> bool {
         self.bank == self.original
-            && self.strata == strata
-            && [&self.compaction, &self.moisture_frost, &self.snow_mm].iter().all(|v| v.iter().all(|&x| x == 0))
+            && self.strata == made.strata
+            && self.moisture_frost == made.moisture_frost
+            && [&self.compaction, &self.snow_mm].iter().all(|v| v.iter().all(|&x| x == 0))
             && self.snow_density.iter().all(|&x| x == 0)
             && self.puddle_nm.iter().all(|&x| x == 0)
     }

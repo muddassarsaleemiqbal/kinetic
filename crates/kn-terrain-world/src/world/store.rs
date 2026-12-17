@@ -101,6 +101,16 @@ impl World {
         self.ground.strata(index.unwrap_or_else(|| self.ground.strata_index(cell)))
     }
 
+    /// The moisture byte at `cell` (`0..=255` for saturation `0..=1`): its patch's where one is made, else the
+    /// macro ground's before weather.
+    #[must_use]
+    pub fn moisture(&self, cell: CellPos) -> u8 {
+        self.patches
+            .get(PatchKey::of(cell))
+            .and_then(|p| p.moisture_frost(cell))
+            .map_or_else(|| self.ground.base_moisture(cell), |(m, _)| m)
+    }
+
     /// Every made patch, in key order.
     #[must_use]
     pub fn patch_keys(&self) -> Vec<PatchKey> {

@@ -51,7 +51,7 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     let kind = kind_under(world, middle);
     let soil = kind.params();
     let patch = world.patch(PatchKey::of(middle));
-    let saturation = patch.and_then(|p| p.moisture_frost(middle)).map_or(0.0, |(m, _)| f64::from(m) / 255.0);
+    let saturation = f64::from(world.moisture(middle)) / 255.0;
     let law = wetted(kind, saturation);
     let preconsolidation = Pascals::new(pressed / n);
     let width = q.width.min(q.length);

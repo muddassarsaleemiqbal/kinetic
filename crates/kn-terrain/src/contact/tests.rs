@@ -1,6 +1,6 @@
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery};
 use kn_terrain_soil::{SoilKind, wetted};
-use kn_terrain_world::{CellPos, GRAVITY, MacroMap, Strata, World};
+use kn_terrain_world::{CellPos, GRAVITY, MacroCell, MacroMap, MacroTile, RegionKey, Strata, World};
 use kn_units::{Meters, Pascals, Seconds};
 
 use crate::{Commit, Terrain, Weather, rut_edits, sample};
@@ -78,6 +78,31 @@ fn a_patch_reads_the_plane_under_it_and_the_soil_there() {
     assert!(close(s.bedrock_clearance.value(), 5.0 - 0.016 * 12.0));
     // Unpressed ground remembers nothing, so it has no settled depth.
     assert_eq!((s.bekker.preconsolidation.value(), s.bekker.deepest.value()), (0.0, 0.0));
+}
+
+#[test]
+fn ground_laid_wet_is_mud_before_and_after_its_patch_is_made_and_saves_as_its_moisture() {
+    // Wong's sandy loam at 22 % moisture, saturation 0.65 (`kn_terrain_soil::wetted`): 166 of 255.
+    let map = || {
+        let mut m = loam();
+        m.set_tile(0, 0, MacroTile::filled(MacroCell { base_moisture: 166, ..MacroCell::default() }));
+        m
+    };
+    let mut world = World::new(map());
+    let wet = wetted(SoilKind::Loam, 166.0 / 255.0);
+    assert_ne!(wet, wetted(SoilKind::Loam, 0.0));
+    assert_eq!(sample(&world, &query(0.0)).bekker.law, wet);
+    // Making the patch (a bank set to its own height) changes nothing a contact reads, and it saves as untouched.
+    let cell = CellPos::new(20, 20);
+    let at = i32::try_from(world.solid_units(cell)).unwrap();
+    world.set_bank(cell, at);
+    assert_eq!(world.moisture(CellPos::new(4, 4)), 166);
+    assert_eq!(sample(&world, &query(0.0)).bekker.law, wet);
+    let region = RegionKey { x: 0, z: 0 };
+    let bytes = world.save_region(region).unwrap();
+    let mut back = World::new(map());
+    back.load_region(region, &bytes).unwrap();
+    assert_eq!(back.moisture(CellPos::new(4, 4)), 166);
 }
 
 #[test]

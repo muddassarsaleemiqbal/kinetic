@@ -8912,3 +8912,40 @@ rope row has no side for it today (`rows.rs`, `Side`); inserting and removing no
 the islands' bodies, which the save (§124), the replay of a large tree's projection and `kn-implicit`'s export of crane
 ropes all read; and the insertion test (by `w L / T` against a stated tolerance) has to split a span's free length and
 its momentum exactly. §107's weight on the spans' ends stays the model of a span's mass meanwhile.
+
+## 146. Scene T2: a hundred vehicles in mud on test wheels, and ground laid wet (plan 1.10, part 12) (2026-12-17)
+
+**Why.** T2 (`terrain.md` §7.1) drives 100 four-wheeled vehicles without stop across 200 × 200 m of saturated
+clay and loam. Its mud has to be the ground's own state before anything digs it, and nothing set it: a fine patch was
+made dry, and a contact on ground with no patch yet read it dry.
+
+**Chosen.**
+- **Ground laid wet.** A macro cell's `base_moisture` ("its moisture before weather", `terrain.md` §2.1) is now what a
+  fine patch starts with, and what a contact reads where no patch is made yet (`World::moisture`). A made patch still
+  saves as untouched while its moisture is the macro ground's. Weather changes it from there as before. Test
+  (`kn-terrain`, `contact/tests.rs`): wet loam reads as Wong's wet loam before and after its patch is made, and after a
+  save and a reload; it failed before (there was no such reading).
+- **The scene** (`kn-stress`, `terrain/mud.rs`): ten lanes 20 m apart, each a closed loop of two 164 m straights and
+  two 8 m half circles, ten vehicles evenly round each at 5 m/s, so every rut is passed every 7.6 s. Each vehicle is a
+  2 t body on four rigid test wheels (§144: 0.4 m radius, 0.25 m wide, a light truck's size), with ideal drives
+  holding it to its path and heading as T3's dozer (§137). The field is 5 m of clay, its eastern half under 0.5 m of
+  loam, at moisture 225 of 255 (saturation 0.88: Wong's heavy clay at 40 %; the loam past its wetter row is Wong's
+  sandy loam at 22 %). `k` fields side by side at scale `k`.
+- **Let down, not dropped.** A row holds each vehicle up and eases off by a half cosine over its first 2 s while its
+  speed rises. Dropped even 1 cm, a vehicle sank to twice its resting depth (16 cm in the clay against Bekker's 7.5 cm),
+  as the energy of the fall went into soil that springs nothing back: the same cause as the test wheel's eased load.
+- **No belly contacts yet.** The wheels hold the body a radius over their lowest points; the design's occasional
+  belly-pan contacts come with the vehicles of 1e.
+
+**What it does** (probe and bench at ×1, 4 threads). In the clay the vehicles ride 7.8 cm deep (Bekker's rigid wheel
+under a quarter of 2 t: 7.5 cm; the difference is the load the resistance moves onto the front axle) and meet about
+4 kN each. In the wet loam they ride about 31 cm deep (Bekker: 31 cm), with 9 cm left under the body, and meet 1 to
+14 kN, more in the turns, where the rear wheels run beside their leaders' ruts. The ledger is exact on every frame,
+and one thread and ten give the same hash (6b503e160076d5da after 60 frames).
+
+**Over budget, deferred to the speed phase** (owner, 2026-12-16: speed comes last). The terrain averages 1557 ms a
+frame against 2.0 ms (worst 2678 ms against 3.5 ms; 60 frames after 30), physics 24 ms. Over 90 % of it is the caving
+pass: every press marks its patch unstable, and each of the 180 to 700 marked patches checks all 1,024 cells against
+8 directions and 8 runs, about 65,000 ground reads a patch (measured with timers in the step: caving 843 ms of a
+frame's 862 ms of ground at 180 patches). The speed phase should check only the cells within reach of a change, from
+a gathered copy of the heights, which gives the same answer. The full 600-frame bench waits for that.

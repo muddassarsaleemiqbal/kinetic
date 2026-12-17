@@ -46,6 +46,13 @@ impl MacroMap {
         self.node((2 * cell.x + 1).div_euclid(32), (2 * cell.z + 1).div_euclid(32)).strata
     }
 
+    /// The moisture before weather under a fine cell (`0..=255` for saturation `0..=1`): its macro cell's, by the
+    /// same node as its strata.
+    #[must_use]
+    pub fn base_moisture(&self, cell: CellPos) -> u8 {
+        self.node((2 * cell.x + 1).div_euclid(32), (2 * cell.z + 1).div_euclid(32)).base_moisture
+    }
+
     /// Sets the tile at tile coordinates `tx`, `tz`.
     pub fn set_tile(&mut self, tx: i64, tz: i64, tile: MacroTile) {
         let key = TileKey::at(tx, tz);
