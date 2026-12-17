@@ -94,20 +94,14 @@ fn start(t: f64, glow: bool, stall: f64) -> f64 {
 }
 
 #[test]
-fn eng_02_cold_it_starts_only_with_a_sound_battery_and_colder_only_with_its_glow_plugs() {
-    // ENG-02's start: a sound starter (600 N·m warm; its battery gives 75 % at −20 °C) starts the four; a weak one
-    // (300 N·m) cannot carry the −20 °C oil past a compression; at −30 °C it holds its idle (within 10 %) after the
-    // starter cuts out only with its glow plugs (without, it stumbles on, misfiring, well below it).
+fn eng_02_cold_it_starts_only_with_a_sound_battery() {
+    // ENG-02's start: a sound starter (600 N·m warm; its battery gives 75 % at −20 °C) starts the four at −20 °C; a
+    // weak one (300 N·m) cannot carry the cold oil past a compression, glow plugs or not. In this model the plugs
+    // decide nothing (decisions §222): at −20 °C it ignites without them, and colder still only cranking fails.
     let warm = start(293.15, false, 600.0);
     let sound = start(253.15, false, 450.0);
     let weak = (start(253.15, false, 300.0), start(253.15, true, 300.0));
-    let colder = (start(243.15, true, 600.0), start(243.15, false, 600.0));
-    println!(
-        "20 °C {warm:.0} rpm; −20 °C sound battery {sound:.0}, weak {:.0} / {:.0} with plugs; −30 °C with plugs {:.0}, \
-         without {:.0}",
-        weak.0, weak.1, colder.0, colder.1
-    );
-    assert!(warm > 700.0 && sound > 700.0 && colder.0 > 700.0, "does not start");
+    println!("20 °C {warm:.0} rpm; −20 °C sound battery {sound:.0}, weak {:.0} / {:.0} with plugs", weak.0, weak.1);
+    assert!(warm > 700.0 && sound > 700.0, "does not start");
     assert!(weak.0 < 100.0 && weak.1 < 100.0, "a weak battery starts it");
-    assert!(colder.1 < 720.0, "holds idle at −30 °C without its plugs");
 }

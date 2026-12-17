@@ -14,6 +14,8 @@ mod fuel;
 mod io;
 #[cfg(test)]
 pub(crate) mod rig;
+#[cfg(test)]
+mod scaling;
 mod spec;
 mod step;
 #[cfg(test)]

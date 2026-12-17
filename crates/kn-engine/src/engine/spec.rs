@@ -17,7 +17,7 @@ pub struct Injection {
     /// Fuel per cylinder per cycle at full rack, kg.
     pub full: f64,
     /// The start of combustion the ECU aims for, rad from firing TDC (negative before): it injects earlier by the
-    /// ignition delay it estimates at the motored TDC state, at most 30° before TDC.
+    /// ignition delay it estimates at the motored TDC state, at most 40° before TDC.
     pub soc: f64,
     /// The smoke limiter's least air–fuel equivalence `λ`.
     pub smoke_lambda: f64,

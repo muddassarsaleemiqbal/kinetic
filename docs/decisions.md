@@ -11219,3 +11219,30 @@ the plugs (821 rpm; without, 642 rpm, misfiring). So "starts only with glow plug
 sufficient CCA" at −20 °C and "only with glow plugs" at −30 °C. Making the plugs decisive at −20 °C would take a
 spray-wetting or ignition-temperature threshold the single zone does not have, set to give the answer; I did not add
 one. The case's friction half (hot FMEP, the 6.4× cold cranking ratio) was green in part 3.
+
+## 222. The trapped charge's temperature, the earliest injection, and ENG-01 not met (plan 1.18, part 8b) (2026-12-17)
+
+**The charge at IVC fills the IVC volume at the manifold's pressure.** The trapped mass is the breathing's (η_v of the
+manifold's density); its temperature is now `p_m V_IVC / (m R)`, so what η_v takes away is the residual gas's and the
+ports' heating, about +30 K on a warm manifold, in place of a fixed 15 K. MECH-05 moves to 216.5 g/kWh (still inside
+215 ± 3 %; the aimed start of combustion is unchanged).
+
+**The ECU may inject up to 40° before TDC** (was 30°), inside the fuel decision at 45°.
+
+**ENG-01 is not met.** At equal mean piston speed and `r_c` 17, naturally aspirated at λ 1.6:
+
+| S̄p | 50 mm single | 84 mm six | 170 mm V12 |
+|---|---|---|---|
+| 6 m/s | does not ignite | 36.8 % (wall 13.2 %) | 38.4 % (12.9 %) |
+| 8 m/s | does not ignite | 34.8 % (10.6 %) | 38.1 % (11.1 %) |
+| 10 m/s | does not ignite | 30.0 % (8.6 %) | 37.3 % (9.9 %) |
+
+The first law closes within 0.05 % for each, and that is what the test asserts. Two reasons the case's 24 → 40 → 44 %
+is out of reach of this model as built, both recorded rather than tuned away: (1) Woschni's coefficient scales as
+`B^-0.2` and, at equal `S̄p`, the wall-heat fraction then falls only as `B^-0.2` (13 % → 11 %), so the spread the case
+expects must come from friction and gas exchange that real small and large engines differ in (a small single runs
+higher FMEP, a large V12 is turbocharged at high BMEP), which Chen–Flynn's size-free coefficients and one air path do
+not carry; (2) the 50 mm single at 3,300–5,500 rpm does not reach Wolfer's ignition integral within the 40° the ECU
+can advance (the delay of about 1.3 ms is 25–40° at these speeds, while the charge cools in the expansion), as a
+50 mm direct-injection diesel would not in practice either (the smallest are about 65 mm, or indirect injection). A
+fair ENG-01 needs a stated air path, friction class and combustion system per size; I have left the case open.

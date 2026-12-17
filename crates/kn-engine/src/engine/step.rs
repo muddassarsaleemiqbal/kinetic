@@ -19,10 +19,8 @@ use crate::spec::{SpecError, cylinders};
 
 /// The fuel decision's angle, rad before firing TDC: ahead of every injection and spark.
 const DECIDE: f64 = 45.0 * PI / 180.0;
-/// The earliest injection the ECU commands, rad before TDC.
-pub(super) const EARLIEST: f64 = 30.0 * PI / 180.0;
-/// The charge's rise over the manifold by IVC (residual gas and warm ports), K.
-const HEATING: f64 = 15.0;
+/// The earliest injection the ECU commands, rad before TDC (inside the fuel decision at 45°).
+pub(super) const EARLIEST: f64 = 40.0 * PI / 180.0;
 /// Below this speed friction is a stiff ramp through zero, rad/s; the hold covers rest.
 const STICK: f64 = 2.0;
 /// Below this crank speed the bearings count as filmed while the oil is supplied, rad/s (about 500 rpm).
@@ -315,10 +313,13 @@ impl Engine {
                 match c.due(&self.table, ahead, self.decide_angle) {
                     Some(Event::Trap) => {
                         let env = self.surroundings(i.omega, c.wall, i.p_ambient);
-                        let t = self.air.t_intake + HEATING;
                         let mass = self.breathing() * self.table.period / self.spec.geometry.count()
                             * self.air.p_intake
                             / self.air.t_intake;
+                        // The charge fills the IVC volume at the manifold's pressure: what η_v takes from the
+                        // manifold's density is the residual gas's and the ports' heating, so it sets the temperature.
+                        let v = self.table.volume.first().copied().unwrap_or(0.0);
+                        let t = (self.air.p_intake * v / (mass.max(1e-12) * R)).max(self.air.t_intake);
                         c.trap(&self.table, mass, t, self.decide, &env, false);
                     }
                     Some(Event::Fuel) => {
