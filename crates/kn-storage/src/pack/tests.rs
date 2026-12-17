@@ -1,0 +1,134 @@
+//! ST-03 and ST-04: a lithium-ion pack's weak cell, BMS cut-off, balancing and cold-charge lockout; a nailed cell's
+
+#![expect(clippy::as_conversions, reason = "test arithmetic on cell indices")]
+//! runaway, its spread to a neighbour, and its arrest by a fire barrier.
+
+use kn_units::{Amps, JoulesPerKelvin, Kelvin, Seconds, WattsPerKelvin};
+
+use super::{Bms, Contactors, Fault, Pack, Thermal};
+use crate::cell::{Cell, Chemistry};
+use crate::lithium::{GRAPHITE, cell};
+
+/// A row of 5 Ah NMC cells, each about 90 g (90 J/K), on a cold plate at 25 °C: 1 W/K between neighbours (no barrier)
+/// and 0.5 W/K to the plate (estimates of a module's).
+fn thermal(adjacent: f64) -> Thermal {
+    Thermal {
+        heat_capacity: JoulesPerKelvin::new(90.0),
+        adjacent: WattsPerKelvin::new(adjacent),
+        cooling: WattsPerKelvin::new(0.5),
+        coolant: Kelvin::from_celsius(25.0).unwrap(),
+    }
+}
+
+/// The design's NMC BMS: the cell window 2.8–4.2 V, 50 A, 60 °C, no charge below 0 °C.
+fn bms() -> Bms {
+    Bms::new((2.8, 4.2), 50.0, 273.15 + 60.0, 273.15)
+}
+
+/// A pack with its contactors closed through pre-charge.
+fn closed(count: usize) -> Pack {
+    let mut pack = Pack::new(cell(Chemistry::Nmc, 5.0), count, thermal(1.0)).with_bms(bms());
+    pack.bms_mut().unwrap().close();
+    pack.advance(Amps::ZERO, Seconds::new(1.0));
+    assert_eq!(pack.bms().unwrap().contactors(), Contactors::Closed);
+    pack
+}
+
+/// ST-03 (`machines-storage.md` §6.2; Plett 2015, vol. 2): twelve cells, the sixth with 15 % less capacity, at 1C. The
+/// BMS cuts off when the weak cell reaches 2.8 V, while the others still hold some 15 % of their charge; the pack
+/// delivers what that cell alone delivers to 2.8 V at the same current (by hand, run on its own: within 1 %).
+#[test]
+fn st03_a_weak_cell_sets_the_cut_off() {
+    let mut pack = closed(12);
+    pack.cells_mut()[5].set_spread(0.85, 1.0);
+    let dt = Seconds::new(1.0);
+    let mut ah = 0.0;
+    while pack.bms().unwrap().contactors() == Contactors::Closed && ah < 6.0 {
+        pack.advance(Amps::new(5.0), dt);
+        ah += 5.0 / 3600.0;
+    }
+    ah -= 5.0 / 3600.0;
+    assert_eq!(pack.bms().unwrap().fault(), Some(Fault::UnderVoltage(5)));
+    let others = pack.cells().iter().enumerate().filter(|(k, _)| *k != 5);
+    assert!(others.clone().all(|(_, c)| c.state_of_charge() > 0.12), "the strong cells keep their charge");
+    let spec = cell(Chemistry::Nmc, 5.0);
+    let mut alone = Cell::new(&spec, 298.15);
+    alone.set_spread(0.85, 1.0);
+    let mut want: f64 = 0.0;
+    while alone.advance(&spec, 5.0, 1.0).terminal >= 2.8 && want < 6.0 {
+        want += 5.0 / 3600.0;
+    }
+    assert!((ah - want).abs() / want < 0.01, "pack {ah} Ah, the weak cell alone {want} Ah");
+    assert_eq!(pack.advance(Amps::new(5.0), dt).value(), pack.volts().iter().sum::<f64>(), "open, nothing flows");
+}
+
+/// ST-03's balancing: eight cells left at 95 % to 98.5 % charge stand some 40 mV apart; resting with the contactors
+/// closed, the bleed resistors (33 Ω) bring them within 10 mV.
+#[test]
+fn st03_balancing_narrows_the_spread() {
+    let mut pack = closed(8);
+    let spec = pack.spec().clone();
+    for (k, c) in pack.cells_mut().iter_mut().enumerate() {
+        c.set_state_of_charge(&spec, 0.95 + 0.005 * k as f64);
+    }
+    pack.advance(Amps::ZERO, Seconds::new(1.0));
+    let spread = |p: &Pack| {
+        let v = p.volts();
+        v.iter().copied().fold(f64::MIN, f64::max) - v.iter().copied().fold(f64::MAX, f64::min)
+    };
+    assert!(spread(&pack) > 0.03, "{}", spread(&pack));
+    for _ in 0..(6 * 3600) {
+        pack.advance(Amps::ZERO, Seconds::new(1.0));
+    }
+    assert!(spread(&pack) < 0.010, "after balancing {} V", spread(&pack));
+}
+
+/// ST-03's cold-charge lockout: at −5 °C the BMS allows no charge current, and a charge pushed in anyway opens it.
+#[test]
+fn st03_no_charge_below_freezing() {
+    let mut pack = closed(4);
+    let spec = pack.spec().clone();
+    for c in pack.cells_mut() {
+        c.set_state_of_charge(&spec, 0.5);
+    }
+    pack.set_temperature(273.15 - 5.0);
+    pack.thermal_mut().coolant = Kelvin::from_celsius(-5.0).unwrap();
+    let (discharge, charge) = pack.limits().unwrap();
+    assert!(discharge.value() > 0.0 && charge.value() == 0.0);
+    pack.advance(Amps::new(-2.0), Seconds::new(1.0));
+    assert_eq!(pack.bms().unwrap().fault(), Some(Fault::ColdCharge));
+    assert!(pack.companion(Seconds::new(1.0)).is_none());
+}
+
+/// Runs four cells in a row with cell 0 nailed (5 mΩ) for 20 minutes; the peak temperature of cells 0 and 1 (K) and
+/// the share of cell 1's reaction heat released.
+fn nail(adjacent: f64) -> (f64, f64, f64, f64) {
+    let mut pack = Pack::new(cell(Chemistry::Nmc, 5.0), 4, thermal(adjacent));
+    pack.cells_mut()[0].set_short(0.005);
+    let (mut peak0, mut peak1) = (0.0_f64, 0.0_f64);
+    for _ in 0..(20 * 60 * 20) {
+        pack.advance(Amps::ZERO, Seconds::new(0.05));
+        peak0 = peak0.max(pack.temperatures()[0]);
+        peak1 = peak1.max(pack.temperatures()[1]);
+    }
+    (peak0, peak1, pack.reactants()[0].spent(&GRAPHITE), pack.reactants()[1].spent(&GRAPHITE))
+}
+
+/// ST-04 (`machines-storage.md` §6.2; Hatchard et al. 2001). Nailed, cell 0 passes 150 °C and runs away (its
+/// reactions spent). Without a barrier (1 W/K between cells) the neighbour is dragged past its own onset and runs away
+/// too; with a fire barrier (0.02 W/K) and the cold plate the neighbour stays far below onset and its reactants keep.
+#[test]
+fn st04_runaway_spreads_without_a_barrier_and_is_arrested_with_one() {
+    let (p0, p1, s0, s1) = nail(1.0);
+    assert!(p0 > 423.15 && s0 > 0.9, "nailed cell: peak {} °C, spent {s0}", p0 - 273.15);
+    assert!(s1 > 0.9, "neighbour without barrier: peak {} °C, spent {s1}", p1 - 273.15);
+    let (b0, b1, t0, t1) = nail(0.02);
+    assert!(b0 > 423.15 && t0 > 0.9, "nailed cell behind a barrier: spent {t0}");
+    assert!(b1 < 273.15 + 80.0 && t1 < 0.01, "neighbour behind a barrier: peak {} °C, spent {t1}", b1 - 273.15);
+    println!(
+        "ST-04: nailed cell peaks {:.0} °C; neighbour {:.0} °C without barrier, {:.0} °C with",
+        p0 - 273.15,
+        p1 - 273.15,
+        b1 - 273.15
+    );
+}

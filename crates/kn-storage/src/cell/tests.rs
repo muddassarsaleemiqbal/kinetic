@@ -82,3 +82,26 @@ fn hysteresis_moves_by_the_charge_passed() {
     let want = -(1.0 - libm::exp(-1.0));
     assert!((cell.hysteresis() - want).abs() < 1e-9, "{}", cell.hysteresis());
 }
+
+/// A shorted cell far above its fitted temperatures only drains: its charge never rises, its heat never goes
+/// negative and it ends at its over-discharge floor (the temperature laws hold their edge values, §186).
+#[test]
+fn a_shorted_cell_in_runaway_only_drains() {
+    let mut spec = spec();
+    spec.self_discharge = 1e-7;
+    let mut v = [0.0; POINTS];
+    for (k, slot) in v.iter_mut().enumerate() {
+        *slot = 3.0 + 1.2 * k as f64 / 20.0;
+    }
+    spec.ocv = Ocv::new(v, 1e-4);
+    let mut cell = Cell::new(&spec, 1500.0);
+    cell.set_short(0.005);
+    let mut last = cell.state_of_charge();
+    for _ in 0..20_000 {
+        let step = cell.advance(&spec, 0.0, 0.05);
+        let z = cell.state_of_charge();
+        assert!(z <= last + 1e-15 && step.heat >= -1e-9, "charge {last} → {z}, heat {}", step.heat);
+        last = z;
+    }
+    assert!(last < 0.0, "ends at {last}");
+}

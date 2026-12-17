@@ -10,9 +10,9 @@
 //! Soc.* 132(1), 1985): `Q = I (U − V) − I T dU/dT`, discharge positive, plus an internal short's `V² G_s`.
 
 use super::Chemistry;
-use super::ocv::T_REF;
+use super::ocv::{T_REF, fitted};
 use super::spec::CellSpec;
-use crate::lead_acid::{THAW_MARGIN, Wells, freezing_point};
+use crate::lead_acid::{OVER_DISCHARGE, THAW_MARGIN, Wells, freezing_point};
 
 /// What one step of a cell did.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,16 +80,16 @@ impl Cell {
         self.wells.total()
     }
 
-    /// The state of charge its open-circuit voltage reads: the counted charge, or the lead-acid available well's
-    /// level above its cold floor.
-    fn ocv_charge(&self, spec: &CellSpec) -> f64 {
-        spec.wells.as_ref().map_or(self.wells.total(), |k| self.wells.plates(k))
-    }
-
     /// Its open-circuit voltage without hysteresis, V: the table at its charge, less a lead-acid cell's knee.
     fn equilibrium(&self, spec: &CellSpec) -> f64 {
-        let knee = spec.wells.as_ref().map_or(0.0, |k| self.wells.knee(k, self.temperature));
-        spec.ocv.volts(self.ocv_charge(spec), self.temperature) - knee
+        let Some(k) = spec.wells.as_ref() else {
+            // A counted cell driven past empty falls linearly to zero over its over-discharge, never reversing
+            // (`machines-storage.md` §6.3's knee).
+            let z = self.wells.total();
+            let v = spec.ocv.volts(z, self.temperature);
+            return if z < 0.0 { v * kn_math::det::max(1.0 + z / OVER_DISCHARGE, 0.0) } else { v };
+        };
+        spec.ocv.volts(self.wells.plates(k), self.temperature) - self.wells.knee(k, self.temperature)
     }
 
     /// Its open-circuit voltage with its hysteresis, V.
@@ -135,7 +135,7 @@ impl Cell {
         let i = current + terminal * self.short;
         let t = self.temperature;
         let u = self.equilibrium(spec);
-        let heat = i * (u - terminal) - i * t * spec.ocv.entropic() + terminal * terminal * self.short;
+        let heat = i * (u - terminal) - i * t * spec.ocv.entropic(t) + terminal * terminal * self.short;
         let z = spec.impedance(t, self.resistance_scale * self.growth);
         let a1 = kn_math::det::exp(-dt / z.tau1);
         let a2 = kn_math::det::exp(-dt / z.tau2);
@@ -144,7 +144,9 @@ impl Cell {
         let q = self.capacity(spec);
         if q > 0.0 {
             let stored = if i < 0.0 { i * spec.charge_efficiency } else { i };
-            let leak = spec.self_discharge * kn_math::det::pow(2.0, (t - T_REF) / 10.0) * self.wells.total();
+            let leak = spec.self_discharge
+                * kn_math::det::pow(2.0, (fitted(t) - T_REF) / 10.0)
+                * kn_math::det::max(self.wells.total(), 0.0);
             let reference = spec.capacity.value() * self.capacity_scale;
             self.wells.advance(spec.wells.as_ref(), stored / q + leak, i / reference, dt);
         }

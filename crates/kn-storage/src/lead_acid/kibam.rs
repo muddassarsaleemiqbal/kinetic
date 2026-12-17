@@ -27,6 +27,10 @@ const SPAN: f64 = 6.396_929_655_216_146;
 /// One step of the table in `ln I`.
 const DELTA: f64 = SPAN / 24.0;
 
+/// How far below empty a counted cell may be driven, a share of its capacity: its voltage falls to zero over it
+/// (`Cell::open_circuit`).
+pub const OVER_DISCHARGE: f64 = 0.05;
+
 /// The level below which the open-circuit voltage falls into its knee, and how far it falls, V.
 const KNEE: f64 = 0.05;
 const KNEE_DEPTH: f64 = 0.35;
@@ -168,7 +172,7 @@ impl Wells {
         kibam.map_or(Self { available: z, bound: 0.0 }, |k| Self { available: k.c * z, bound: (1.0 - k.c) * z })
     }
 
-    /// The state of charge: both wells.
+    /// The state of charge: both wells (below zero for a counted cell driven past empty).
     #[must_use]
     pub fn total(&self) -> f64 {
         self.available + self.bound
@@ -205,7 +209,7 @@ impl Wells {
     /// self-discharge in it) at a terminal current of `rate` times the rated capacity a second.
     pub fn advance(&mut self, kibam: Option<&Kibam>, drain: f64, rate: f64, dt: f64) {
         let Some(k) = kibam else {
-            self.available = kn_math::det::clamp(self.available - drain * dt, 0.0, 1.0);
+            self.available = kn_math::det::clamp(self.available - drain * dt, -OVER_DISCHARGE, 1.0);
             return;
         };
         let i = drain / k.ratio;

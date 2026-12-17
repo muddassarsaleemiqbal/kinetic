@@ -14,6 +14,17 @@ const STEP: f64 = 0.05;
 /// The reference temperature of the table, 25 °C.
 pub const T_REF: f64 = 298.15;
 
+/// The temperatures, K, over which the cell laws were fitted, −40 to 80 °C: outside them every
+/// temperature law (the entropic slope, Arrhenius impedance, self-discharge) holds its edge value, so a cell
+/// in runaway at 1000 °C neither loses all resistance nor leaks its charge in a step (`decisions.md` §186).
+pub const FITTED: (f64, f64) = (233.15, 353.15);
+
+/// `t` held inside [`FITTED`].
+#[must_use]
+pub fn fitted(t: f64) -> f64 {
+    kn_math::det::clamp(t, FITTED.0, FITTED.1)
+}
+
 /// An open-circuit voltage table and its slopes.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Ocv {
@@ -104,13 +115,14 @@ impl Ocv {
             + h10 * STEP * at(&self.slopes, lo)
             + h01 * at(&self.volts, hi)
             + h11 * STEP * at(&self.slopes, hi);
-        v + self.entropic * (t - T_REF)
+        v + self.entropic * (fitted(t) - T_REF)
     }
 
-    /// The entropic coefficient `dE/dT`, V/K.
+    /// The entropic coefficient `dE/dT` at temperature `t` (K), V/K: zero outside [`FITTED`], where the
+    /// voltage holds.
     #[must_use]
-    pub const fn entropic(&self) -> f64 {
-        self.entropic
+    pub fn entropic(&self, t: f64) -> f64 {
+        if t < FITTED.0 || t > FITTED.1 { 0.0 } else { self.entropic }
     }
 
     /// The voltage at full charge, 25 °C.

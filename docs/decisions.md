@@ -10256,3 +10256,56 @@ point against specific gravity is a table, `(1.00, 0 °C), (1.10, −7.8), (1.15
 1.10 and −65 °C at 1.28). A frozen cell's line is open (infinite resistance) and it carries nothing; it thaws 2 K
 above its freezing point (an estimate standing in for the latent heat, which is not modelled). At 5 % charge it
 freezes near −9 °C, so ST-02's night at −10 °C freezes it. A cracked case is the damage model's (Phase 1g).
+
+## 185. Lithium-ion cells: tabulated open-circuit curves, one cell type per pack, the BMS as a small state machine, and an over-discharge knee (plan 1.15, part 2) (2026-12-17)
+
+NMC, LFP and LTO share the two-RC cell of ST-01; they differ only in their tables and constants. The 21-point
+open-circuit curves are **estimates** shaped after published discharge curves (NMC 3.0–4.2 V, LFP's 3.2–3.35 V
+plateau, LTO 1.8–2.7 V), not digitised from any one source. `R_0` per amp-hour is the design's (0.040 / 0.035 /
+0.025 Ω·Ah); the rest are **estimates**: `R_1 = 0.5 R_0` with `τ_1` 10 s, `R_2 = 0.4 R_0` with `τ_2` 200 s, hysteresis
+5 / 15 / 3 mV with rate 30, Arrhenius `E_a/R_u` 3500 K, charge efficiency 0.995, self-discharge 2 % a month doubling
+every 10 K. A pack is one cell spec in series (`E = Σ E_i`, `R = Σ R_i`), each cell with its own state, its capacity
+and resistance spread by a seeded SplitMix64 so that two runs agree bit for bit. Parallel strings are left to the
+1.19 coupling (a module of `p` parallel cells is one cell of `p` times the capacity).
+
+The BMS is the one design §6 sketches and no more: contactors Open → Precharge (through 33 Ω) → Closed once the
+current falls below 0.05 A; a fault opens them and latches until `reset`; under-voltage only while discharging,
+over-voltage and the cold-charge lockout only while charging, over-temperature and over-current always. Passive
+balancing bleeds every cell more than 5 mV above the lowest through 33 Ω while the pack rests or charges. All these
+values are **estimates** of a typical design, not from a source.
+
+A counted cell driven past empty does not stop at zero: it may go 5 % below, its open-circuit voltage falling
+linearly to zero over that margin. Without it a cell at zero still read 3.0 V and a pack test's discharge loop never
+ended; with it the weak cell's terminal falls through the 2.8 V cut-off as a real cell's does. The 5 % is an
+estimate; reversal is not modelled.
+
+ST-03: the 96-cell pack with one cell at 85 % capacity cuts off at the weak cell's own capacity within 1 %; balancing
+brings eight cells standing over 30 mV apart within 10 mV in six hours; at −5 °C the charge limit is zero and a
+charge pushed in anyway opens the contactors (cold-charge fault).
+
+## 186. Thermal runaway: three first-order Arrhenius reactions with exact depletion, a 1-D cell row for heat, and temperature laws held at the edge of their fit (plan 1.15, part 2) (2026-12-17)
+
+Runaway follows Hatchard et al. (2001) as Kim et al. (2007) tabulate it: SEI breakdown, anode–electrolyte and
+cathode–electrolyte, each `dc/dt = −A e^(−E/RT) c`. The constants are **recalled and not checked against the paper's
+text** (see `lithium/runaway.rs`), and the per-amp-hour masses (2.4 g carbon, 4.8 g cathode) are **estimates**. Two
+simplifications: the anode reaction drops its SEI-thickness tunnelling factor and the cathode's `α(1 − α)` is first
+order; both bring the onset slightly earlier. Each step depletes `c ← c e^(−kΔt)` at the step's starting
+temperature, so a reaction never releases more than it holds and the step is bounded however fast it runs.
+
+Heat moves along a 1-D row of cells (each to its neighbours through one conductance, each to a coolant through
+another), solved by backward Euler with the Thomas algorithm: unconditionally stable and linear in the cell count.
+It lives in `kn-storage`, not `kn-net-heat`, because the pack needs it inside its own step for the BMS's
+over-temperature and the runaway's feedback, and `kn-storage` may not depend on a network crate; the pack reports the
+heat it gives the coolant so 1.19 can hand it to a thermal network. The cell heat capacity (90 J/K for 5 Ah) and the
+conductances in the tests are **estimates**.
+
+Every temperature law of a cell (the entropic slope, Arrhenius resistance, self-discharge's doubling) holds its value
+at the edge of the range it was fitted over, −40 to 80 °C. Found by ST-04: left free, at 1500 °C the Arrhenius
+resistance fell to 10⁻⁷ Ω and self-discharge doubled 120 times, so the self-discharge leak swung the shorted cell's
+charge between full and its floor each step, making heat from nothing (the cell sat at 1855 °C indefinitely). Self-
+discharge now acts only on positive charge. A test holds a shorted cell at 1500 °C and checks its charge only falls.
+The 80 °C edge is an estimate of where such fits stop being trusted.
+
+ST-04 (5 Ah NMC, 5 mΩ nail, 90 J/K, 0.5 W/K to the plate): the nailed cell peaks at 768 °C with its reactants spent;
+without a barrier (1 W/K to its neighbour) the neighbour reaches 448 °C and runs away; with a fire barrier (0.02 W/K)
+the neighbour peaks at 39 °C and its reactants keep.

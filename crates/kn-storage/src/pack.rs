@@ -1,0 +1,224 @@
+//! A string of cells in series (`machines-storage.md` §3.1): every cell carries the string's current, plus its own
+//! bleed while it balances, so the whole string is one Thevenin line at its two terminals, `E = Σ E_i`, `R = Σ R_i`,
+//! while every cell keeps its own charge, polarisation, hysteresis, temperature, age and reactants.
+//!
+//! A cell here is one series group (its parallel cells lumped: capacity times `N_p`, resistance over `N_p`). A 12 V
+//! lead-acid battery is six; a 350 V pack about 96. A pack may have a BMS (`bms`) and holds its cells' heat
+//! (`thermal`); a lithium-ion pack's cells can run away (`lithium::runaway`).
+
+mod bms;
+mod spread;
+#[cfg(test)]
+mod tests;
+mod thermal;
+
+pub use bms::{Bms, Contactors, Fault};
+pub use spread::SplitMix64;
+pub use thermal::Thermal;
+
+use kn_units::{Amps, Ohms, Seconds, Volts, Watts};
+
+use crate::cell::{Cell, CellSpec, Chemistry};
+use crate::lithium::{GRAPHITE, Reactants};
+
+/// A series string of cells.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Pack {
+    spec: CellSpec,
+    cells: Vec<Cell>,
+    reactants: Vec<Reactants>,
+    /// Each cell's terminal voltage and heat at the last step, V and W.
+    volts: Vec<f64>,
+    heat: Vec<f64>,
+    temperatures: Vec<f64>,
+    bleeding: Vec<bool>,
+    thermal: Thermal,
+    bms: Option<Bms>,
+    current: f64,
+    to_coolant: f64,
+    #[serde(skip)]
+    scratch: Vec<(f64, f64)>,
+}
+
+impl Pack {
+    /// `count` new cells of `spec` in series, full and at the coolant's temperature, without a BMS.
+    #[must_use]
+    pub fn new(spec: CellSpec, count: usize, thermal: Thermal) -> Self {
+        let t = thermal.coolant.value();
+        let cell = Cell::new(&spec, t);
+        let volts = vec![cell.open_circuit(&spec); count];
+        Self {
+            cells: vec![cell; count],
+            reactants: vec![Reactants::default(); count],
+            volts,
+            heat: vec![0.0; count],
+            temperatures: vec![t; count],
+            bleeding: vec![false; count],
+            thermal,
+            bms: None,
+            current: 0.0,
+            to_coolant: 0.0,
+            scratch: Vec::with_capacity(count),
+            spec,
+        }
+    }
+
+    /// Fits a BMS (its contactors start open).
+    #[must_use]
+    pub fn with_bms(mut self, bms: Bms) -> Self {
+        self.bms = Some(bms);
+        self
+    }
+
+    /// Gives every cell a manufacturing spread, drawn from `seed`: capacity within ±`capacity` and resistance within
+    /// ±`resistance` of the spec (fractions), uniformly (`machines.md` §4: seeded, never the wall clock).
+    pub fn spread(&mut self, seed: u64, capacity: f64, resistance: f64) {
+        let mut rng = SplitMix64::new(seed);
+        for cell in &mut self.cells {
+            let (a, b) = (rng.symmetric(), rng.symmetric());
+            cell.set_spread(1.0 + capacity * a, 1.0 + resistance * b);
+        }
+    }
+
+    /// Its Thevenin line over a step of `dt`, `(E_eq, R_eq)`: its terminal voltage at the step's end is
+    /// `E_eq − R_eq I` (discharge positive). `None` while its contactors are open or a cell is frozen.
+    #[must_use]
+    pub fn companion(&self, dt: Seconds) -> Option<(Volts, Ohms)> {
+        let mut r_extra = 0.0;
+        if let Some(b) = &self.bms {
+            match b.contactors {
+                Contactors::Open => return None,
+                Contactors::Precharge => r_extra = b.precharge,
+                Contactors::Closed => {}
+            }
+        }
+        let bleed = self.bms.as_ref().map_or(f64::INFINITY, |b| b.bleed);
+        let (mut e, mut r) = (0.0, r_extra);
+        for ((cell, &bleeding), &v) in self.cells.iter().zip(&self.bleeding).zip(&self.volts) {
+            let (ei, ri) = cell.companion(&self.spec, dt.value());
+            if !ri.is_finite() {
+                return None;
+            }
+            let b = if bleeding { v / bleed } else { 0.0 };
+            e += ei - ri * b;
+            r += ri;
+        }
+        Some((Volts::new(e), Ohms::new(r)))
+    }
+
+    /// Advances it over `dt` carrying `current` at its terminals (discharge positive; nothing flows while it is
+    /// open): every cell, the reactions in lithium-ion cells, the heat, then the BMS. Returns its terminal voltage.
+    pub fn advance(&mut self, current: Amps, dt: Seconds) -> Volts {
+        let dt = dt.value();
+        let open = self.companion(Seconds::new(dt)).is_none();
+        let i = if open { 0.0 } else { current.value() };
+        let bleed = self.bms.as_ref().map_or(f64::INFINITY, |b| b.bleed);
+        let lithium = self.spec.chemistry != Chemistry::LeadAcid;
+        let ah = self.spec.capacity.to_amp_hours();
+        let mut total = 0.0;
+        for ((((cell, v), q), r), &bleeding) in
+            self.cells.iter_mut().zip(&mut self.volts).zip(&mut self.heat).zip(&mut self.reactants).zip(&self.bleeding)
+        {
+            let b = if bleeding { *v / bleed } else { 0.0 };
+            let step = cell.advance(&self.spec, i + b, dt);
+            *v = step.terminal;
+            *q = step.heat;
+            if lithium {
+                *q += r.advance(&GRAPHITE, ah, cell.temperature(), dt);
+            }
+            total += step.terminal;
+        }
+        self.to_coolant = self.thermal.step(&mut self.temperatures, &self.heat, dt, &mut self.scratch);
+        for (cell, &t) in self.cells.iter_mut().zip(&self.temperatures) {
+            cell.set_temperature(&self.spec, t);
+        }
+        if let Some(b) = &mut self.bms {
+            b.check(&self.volts, &self.temperatures, i);
+            b.balance(&self.volts, i, &mut self.bleeding);
+        }
+        self.current = i;
+        let extra =
+            self.bms.as_ref().map_or(0.0, |b| if b.contactors == Contactors::Precharge { b.precharge } else { 0.0 });
+        Volts::new(total - extra * i)
+    }
+
+    /// The cells' spec.
+    #[must_use]
+    pub const fn spec(&self) -> &CellSpec {
+        &self.spec
+    }
+
+    /// The cells.
+    #[must_use]
+    pub fn cells(&self) -> &[Cell] {
+        &self.cells
+    }
+
+    /// The cells, to change (a short, a state of charge, a temperature).
+    pub fn cells_mut(&mut self) -> &mut [Cell] {
+        &mut self.cells
+    }
+
+    /// Each cell's terminal voltage at the last step, V.
+    #[must_use]
+    pub fn volts(&self) -> &[f64] {
+        &self.volts
+    }
+
+    /// Each cell's temperature, K.
+    #[must_use]
+    pub fn temperatures(&self) -> &[f64] {
+        &self.temperatures
+    }
+
+    /// Sets every cell's temperature, K (and the row the heat steps from).
+    pub fn set_temperature(&mut self, t: f64) {
+        for (cell, slot) in self.cells.iter_mut().zip(&mut self.temperatures) {
+            cell.set_temperature(&self.spec, t);
+            *slot = t;
+        }
+    }
+
+    /// Each cell's reactants.
+    #[must_use]
+    pub fn reactants(&self) -> &[Reactants] {
+        &self.reactants
+    }
+
+    /// Which cells bleed.
+    #[must_use]
+    pub fn bleeding(&self) -> &[bool] {
+        &self.bleeding
+    }
+
+    /// The heat it gave its coolant over the last step.
+    #[must_use]
+    pub const fn to_coolant(&self) -> Watts {
+        Watts::new(self.to_coolant)
+    }
+
+    /// Its heat and coolant settings, to change (a fire barrier, a cooling failure, the coolant's temperature).
+    pub const fn thermal_mut(&mut self) -> &mut Thermal {
+        &mut self.thermal
+    }
+
+    /// The BMS, if fitted.
+    #[must_use]
+    pub const fn bms(&self) -> Option<&Bms> {
+        self.bms.as_ref()
+    }
+
+    /// The BMS, to command.
+    pub const fn bms_mut(&mut self) -> Option<&mut Bms> {
+        self.bms.as_mut()
+    }
+
+    /// The current limits the BMS publishes now (discharge, charge), A; without a BMS, none.
+    #[must_use]
+    pub fn limits(&self) -> Option<(Amps, Amps)> {
+        self.bms.as_ref().map(|b| {
+            let (d, c) = b.limits(&self.volts, &self.temperatures);
+            (Amps::new(d), Amps::new(c))
+        })
+    }
+}

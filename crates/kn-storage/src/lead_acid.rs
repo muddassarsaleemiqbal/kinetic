@@ -9,5 +9,5 @@ mod rating;
 mod tests;
 
 pub use freeze::{THAW_MARGIN, freezing_point, specific_gravity};
-pub use kibam::{Kibam, Wells};
+pub use kibam::{Kibam, OVER_DISCHARGE, Wells};
 pub use rating::{cell, cranking_cell};

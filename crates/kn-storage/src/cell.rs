@@ -9,7 +9,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-pub use ocv::{Ocv, POINTS, T_REF};
+pub use ocv::{FITTED, Ocv, POINTS, T_REF, fitted};
 pub use spec::{CellSpec, Impedance};
 pub use state::{Cell, Step};
 

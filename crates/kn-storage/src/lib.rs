@@ -11,3 +11,5 @@
 
 pub mod cell;
 pub mod lead_acid;
+pub mod lithium;
+pub mod pack;

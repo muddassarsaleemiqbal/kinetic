@@ -2,7 +2,7 @@
 
 use kn_units::{Coulombs, Ohms, Seconds, Volts};
 
-use super::ocv::{Ocv, T_REF};
+use super::ocv::{Ocv, T_REF, fitted};
 use crate::lead_acid::Kibam;
 
 /// The parameters one kind of cell shares (Plett, *Battery Management Systems*, vol. 1, 2015, ch. 2): its open-circuit
@@ -60,10 +60,10 @@ pub struct Impedance {
 }
 
 impl CellSpec {
-    /// Its impedance at temperature `t` (K), each resistance times `scale` (a cell's own spread and its ageing).
+    /// Its impedance at temperature `t` (K, held inside [`super::FITTED`]), each resistance times `scale` (a cell's own spread and its ageing).
     #[must_use]
     pub fn impedance(&self, t: f64, scale: f64) -> Impedance {
-        let a = kn_math::det::exp(self.activation * (1.0 / t - 1.0 / T_REF));
+        let a = kn_math::det::exp(self.activation * (1.0 / fitted(t) - 1.0 / T_REF));
         Impedance {
             r0: self.r0.value() * a * scale,
             r1: self.r1.value() * a * scale,
