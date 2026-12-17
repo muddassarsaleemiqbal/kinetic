@@ -10904,3 +10904,28 @@ run at 2.4 kHz at every eighth of the run.
   442.86 / 200 by hand; locked, the wheels' speeds equal to 5.8e-10 rad/s and the axle carrying 1,801.8 N·m (both
   grips, 1,800) before both spin together. Each within 1 %, the excess being the half-step of torque ramp before the
   break is seen and the wheels' inertia. A viscous unit's torque across is `c Δω` to 1e-9 every step.
+
+## 210. The tractor PTO: a geared wet clutch ramped in pressure until it locks, a wet brake, and the implement's bolt and freewheel; DT-07 (plan 1.17, part 7) (2026-12-17)
+
+- **The part** (`pto.rs`, `TractorPto`): the design's independent PTO, a wet pack on the engine's shaft driving the
+  stub through the 540 (or 1000) gear as one geared clutch row (§208), a wet brake on the stub, and the soft-start: the
+  clutch's pressure ramps straight toward full over a time the caller gives, and goes to full at once when the pack
+  locks (Renius ch. 5 describes the modulated engagement; the straight ramp and the jump on lock are this crate's
+  choice, an **estimate** of a controller, not a published schedule). Disengaging opens the clutch and applies the
+  brake. The implement's shear bolt and overrunning clutch are the existing `ShearBolt` and `Freewheel`; the bolt's
+  rows are bounded, the freewheel's one-way, and no coupling joins these shafts, so §207's finding does not reach
+  them.
+- **The bench** (`tests/pto.rs`): engine 3 kg·m², a droop governor from 600 N·m at 2,000 rpm to none 8 % above and
+  600 N·m flat below (a 100 kW class tractor engine, **estimates**), the PTO gear 2,000:540, stub and implement
+  driveline 0.05 kg·m² each, the 40 kg·m² rotor (DT-07's) with a drag of 2 N·m·s/rad (**estimate**). The bolt is one
+  M8 class 8.8 bolt in double shear (the damage design's `τ_shear = α_v R_m`): `A_s` = 36.6 mm², `R_m` = 800 MPa,
+  `α_v` = 0.6, from ISO 898-1 and EN 1993-1-8 Table 3.4 as I know them; **not checked against the standards' text
+  here**. Its radius is chosen so it rates 1,500 N·m (42.7 mm). The clutch reaches 900 N·m on the engine's side, the
+  brake holds 1,000 N·m.
+- **Results**: soft-started over a 12 s ramp (about 75 N·m/s on the engine's side, **estimate**), the clutch locks
+  once, the baler runs at 580.7 rpm (540 at rated; the governor sits up its droop line at this light load) with the
+  engine never below 217.3 rad/s, 1.04 of rated, and the bolt's peak 1,192 N·m; the same clutch dumped shears the
+  bolt. Jammed at speed, the bolt carries 1,500.000 N·m and shears (0.0 % off its rating; the bounded row slips at its
+  cap exactly), the PTO clutch never slips and the engine stays governed. Braked, the stub stops in two steps while
+  the rotor overruns its freewheel, which carries nothing, and runs down on its drag alone, to 1e-9 of the implicit
+  step's `ω₀ / (1 + c h / J)ⁿ`.

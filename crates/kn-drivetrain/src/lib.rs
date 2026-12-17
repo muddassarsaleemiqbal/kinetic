@@ -13,6 +13,7 @@ pub mod converter;
 pub mod differential;
 pub mod gearbox;
 pub mod line;
+pub mod pto;
 pub mod shaft;
 
 pub use line::{
