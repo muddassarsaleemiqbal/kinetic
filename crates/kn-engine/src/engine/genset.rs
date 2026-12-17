@@ -19,8 +19,13 @@ const RATED: f64 = 80e3;
 const ALTERNATOR: f64 = 0.93;
 /// Engine, flywheel and rotor, kg·m²: `H = J ω² / 2S` = 0.30 s on 100 kVA.
 const INERTIA: f64 = 2.43;
+/// The smoke limiter's least `λ` in a transient.
+const LIMITER: f64 = 1.2;
 
-/// The set's 3.6 L turbocharged, charge-cooled four (98 × 120 mm): 548 N·m at 1,500 rpm is 19 bar BMEP.
+/// The set's 3.6 L turbocharged, charge-cooled four (98 × 120 mm): 548 N·m at 1,500 rpm is 19 bar BMEP. Built for load
+/// acceptance (decisions §244): a turbine a quarter smaller than one matched at rated, so the wastegate holds the boost
+/// at rated and the set carries 1.85 bar at 40 % load; a transient smoke limit of `λ` 1.2; a slow pneumatic wastegate
+/// actuator (1 s).
 fn engine() -> EngineSpec {
     let geometry =
         Geometry::new(Meters::new(0.098), Meters::new(0.120), Meters::new(0.200), 17.0, 4, Cycle::FourStroke).unwrap();
@@ -36,9 +41,9 @@ fn engine() -> EngineSpec {
                 compressor: Compressor::typical(0.048),
                 turbine: Turbine {
                     diameter: 0.045,
-                    area: 3.6e-4,
+                    area: 2.7e-4,
                     variable: false,
-                    wastegate: 1.5e-4,
+                    wastegate: 2.25e-4,
                     eta_max: 0.72,
                     bsr_best: 0.7,
                 },
@@ -63,9 +68,9 @@ fn engine() -> EngineSpec {
         balance_shafts: true,
         inertia: INERTIA,
         leak: 3e-6,
-        injection: Injection { soc: 4.0 * PI / 180.0, ..Injection::common_rail(0.115e-3) },
+        injection: Injection { soc: 4.0 * PI / 180.0, smoke_lambda: LIMITER, ..Injection::common_rail(0.115e-3) },
         spark: Spark::typical(25.0),
-        boost: Some(Boost { limit: 3.0e5, band: 0.2e5, drive: 0.5e5, lag: 0.2 }),
+        boost: Some(Boost { limit: 3.0e5, band: 0.2e5, drive: 0.5e5, lag: 1.0 }),
         thermal: Thermal::default(),
         governor: Some(Governor::placed(SET, 0.0, INERTIA, 650.0, 10.0)),
     }
@@ -155,13 +160,17 @@ fn mech_06_the_genset_takes_its_block_loads_inside_iso_8528_5() {
         println!("{name}: {dip:+.2} %, into ±2 % in {recovery:.2} s, settled {settled}: {class}");
         (dip, recovery, settled)
     };
-    // (a) The first step inside the BMEP guide at 19 bar (about 40 %) passes G2 and settles inside ±1.5 %.
-    let (dip, recovery, settled) = row("0→40 %", 0.0, 0.4);
-    assert!(g2(dip, recovery) && settled && dip.abs() < 9.5, "0→40 %: {dip} %, {recovery} s");
-    // Characterised, not asserted: the case's other steps (§223).
-    for (name, from, to) in [("0→60 %", 0.0, 0.6), ("40→60 %", 0.4, 0.6), ("40→70 %", 0.4, 0.7), ("40→100 %", 0.4, 1.0)]
-    {
-        row(name, from, to);
+    // (a) The case's block loads: 0 → 40 %, 0 → 60 % and the 40 → 100 % second step, and the smaller second steps,
+    // pass G2 (not within 0.5 points of its dip) and settle inside ±1.5 %.
+    for (name, from, to) in [
+        ("0→40 %", 0.0, 0.4),
+        ("0→60 %", 0.0, 0.6),
+        ("40→60 %", 0.4, 0.6),
+        ("40→70 %", 0.4, 0.7),
+        ("40→100 %", 0.4, 1.0),
+    ] {
+        let (dip, recovery, settled) = row(name, from, to);
+        assert!(g2(dip, recovery) && settled && dip.abs() < 9.5, "{name}: {dip} %, {recovery} s");
     }
     // (b) 100 → 0 % rejection: the rise inside +12 %, settled inside ±1.5 %.
     let (rise, recovery, settled) = row("100→0 %", 1.0, 0.0);
@@ -171,7 +180,7 @@ fn mech_06_the_genset_takes_its_block_loads_inside_iso_8528_5() {
     assert!(dip < -10.5, "one step passes G2: {dip} %");
     // The smoke limiter holds: λ never below its setting.
     println!("lowest λ {lowest:.3}");
-    assert!(lowest >= 1.4 - 1e-9, "λ {lowest}");
+    assert!(lowest >= LIMITER - 1e-9, "λ {lowest}");
 }
 
 #[test]

@@ -11852,3 +11852,61 @@ V12 (39.7 %) falls below the six (41.1 %): the friction class is worth about 1.5
 are rated at (about 7.5–8 bar, recalled), and Douaud–Eyzat (uncalibrated until §246) marks its cycles as knocking; with
 no knock control that changes nothing here. Not modelled: an air-cooled engine's fan, the turbochargers' better
 efficiency at large size.
+
+## 244. MECH-06: the set built for load acceptance (a smaller wastegated turbine, a transient smoke limit of `λ` 1.2); every step of the case passes, at the edge of what is defensible (issue #115) (2026-12-17)
+
+**Does a real 19 bar set take these steps?** ISO 8528-5's Fig. 6 guide (which I have not read; the case gives it as
+confirmed approximately, and the rest is recalled) puts a 19–20 bar set's first step at about 35–45 % and each later
+step smaller still, so a typical set reaches full load in three or four steps. A 60-point second step (40 → 100 %) and
+a 60 % first step are outside that guide: a set rated by the guide alone is not expected to take them inside G2. Makers
+do sell sets that beat the guide; what such a set has, and what moves the model, was measured on §223's set
+(`genset.rs`; dip in % / recovery into ±2 % in s):
+
+| Set | Boost at 40 % | 0 → 60 % | 40 → 100 % | 0 → 100 % |
+|---|---|---|---|---|
+| §223's (turbine matched at rated, limiter `λ` 1.4) | 1.43 bar | −12.8 / 1.87 | −60.6, bogs | −60.7, bogs |
+| limiter `λ` 1.2 | 1.43 | −8.6 / 1.03 | −18.0 / 1.98 | |
+| limiter 1.1 | 1.43 | −7.2 / 0.81 | −13.3 / 1.30 | |
+| turbine area × 0.75, wastegate × 1.5 | 1.85 | −10.3 / 1.03 | −13.4 / 1.19 | −59.0 |
+| turbine × 0.75 and limiter 1.3 | 1.85 | −8.9 / 0.87 | −11.1 / 1.08 | −52.0 |
+| turbine × 0.75 and limiter 1.25 | 1.85 | −8.2 / 0.82 | −10.0 / 1.13 | −46.7 |
+| **turbine × 0.75 and limiter 1.2** | 1.85 | −7.6 / 0.75 | **−9.2 / 1.05** | −28.1 |
+| turbine × 0.85 and limiter 1.2 | 1.62 | −8.0 / 0.84 | −12.2 / 1.23 | −45.7 |
+| rotor inertia × 0.5 or × 2 (on the chosen) | | −7.3 or −8.1 | −8.9 or −9.8 | −22.7 or −36.8 |
+| governor `a` 7 or 14 (on the chosen) | | | −10.1 or −11.1 | |
+
+The 40 → 100 % step is air-limited, not control-limited: neither the turbo's inertia nor the governor's gain moves it
+much (at `a` 14 the governor no longer settles; at 7 the rejection rises 12.3 %, outside G2). Two things a real set
+can have do move it: boost at part load, and how rich the governor may go in a transient.
+
+**The choices** (each an estimate of a set built for load acceptance, none a maker's data):
+- **A turbine a quarter smaller** (area 2.7 × 10⁻⁴ m², wastegate 2.25 × 10⁻⁴), so the wastegate holds the 3.0 bar
+  limit at rated and the set carries 1.85 bar (not 1.43) at 40 %. It costs fuel: 227 g/kWh at 40 % (was 221) and
+  211–212 at rated (was 206), the exhaust manifold standing up to 0.3 bar over the boost at rated.
+- **A transient smoke limit of `λ` 1.2** (was 1.4): a DI diesel's smoke-limited full load is about `φ` 0.7–0.8 (`λ`
+  1.25–1.4; Heywood, recalled), and a set allowed a black puff on a block load goes richer for a second; older sets
+  with no boost-compensated limit go richer still. Below 1.2 I would call it a value chosen for the case.
+- **The wastegate's actuator lag 1 s** (was 0.2 s): with the wastegate now holding the boost at rated, the 0.2 s
+  actuator and the governor limit-cycled at about 1.6 Hz (boost 2.77–3.17 bar, rack 0.82–0.92); 1 s gives 2.97–3.10
+  bar. The transients do not depend on it (−9.1 to −9.3 % on 40 → 100 % from 0.05 s to 1 s). The cause is the boost
+  controller's form (proportional, on the larger of the boost error and the exhaust's drive over the boost; §220),
+  which switches between its two errors; a PI controller would be the fix and is left, since it moves ENG-03, ENG-04
+  and MECH-05's calibrated runs. **For the owner:** any wastegated engine that holds its limit at full load may show
+  this ripple.
+
+**Result** (asserted: every step of (a) inside G2 and not within 0.5 points of its dip, settled inside ±1.5 %; the
+rejection inside +12 %; the one step failing on its dip; `λ` never below 1.2):
+
+| Step | Dip or rise | Into ±2 % | G2 |
+|---|---|---|---|
+| 0 → 40 % | −4.4 % | 0.22 s | inside |
+| 0 → 60 % | −7.7 % | 0.75 s | inside |
+| 40 → 60 % | −2.8 % | 0.16 s | inside |
+| 40 → 70 % | −4.0 % | 0.20 s | inside |
+| 40 → 100 % | −9.3 % | 0.93 s | inside, 0.7 points from the limit |
+| 100 → 0 % | +10.3 % | 0.79 s | inside |
+| 0 → 100 % | −28.5 % | 2.55 s | outside, as it must (the prototype's 19 bar set dipped about 25 %) |
+
+240 Hz and 24 kHz agree within 0.09 points and 0.01 s on 0 → 60 %. The 40 → 100 % step passes only at the corner of
+both choices; at a limiter of 1.25 it sits on the limit (−10.0 %). So the case is met, by a set better than ISO's
+guide, and I would not call any looser value defensible.
