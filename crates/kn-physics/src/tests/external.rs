@@ -297,3 +297,67 @@ fn a_resisting_row_holds_up_to_its_cap_and_never_pulls() {
         }
     }
 }
+
+/// A resisting row moved onto a new direction (`set_external_row_sides`) resists along it from the next step: a cube
+/// in no gravity sliding at 1 m/s along +x and +z each is stopped along x alone by a row along −x of cap far above what
+/// it takes, and then along z alone once the row is turned to −z. The row will not move onto another body.
+#[test]
+fn a_resisting_row_follows_its_new_sides() {
+    let mut w = World::new(Settings { gravity: DVec3::ZERO, ..Settings::default() });
+    let shape = Shape::cuboid(DVec3::splat(0.2));
+    let start = DVec3::Y * 2.0;
+    let mut desc = BodyDesc::dynamic(shape, Material::STEEL, Pose::at(start));
+    desc.velocity = DVec3::new(1.0, 0.0, 1.0);
+    let cube = w.add_body(&desc).unwrap();
+    let other = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::at(start + DVec3::Y * 3.0))).unwrap();
+    let side = |body: BodyId, force: DVec3, point: DVec3| RowSide::Body { body, force, point, moment: DVec3::ZERO };
+    let row =
+        w.add_external_row(&[side(cube, -DVec3::X, start)], ExternalKind::Resist { cap: 1e9, rate: 0.0 }).unwrap();
+    w.step();
+    let v = w.velocity(cube).unwrap().0;
+    assert!(v.x.abs() < 1e-9 && (v.z - 1.0).abs() < 1e-9, "{v}");
+    let here = w.pose(cube).unwrap().position;
+    assert!(w.set_external_row_sides(row, &[side(cube, -DVec3::Z, here)]));
+    w.step();
+    let v = w.velocity(cube).unwrap().0;
+    assert!(v.length() < 1e-9, "{v}");
+    let refused = w.refused();
+    assert!(!w.set_external_row_sides(row, &[side(other, -DVec3::Z, here)]));
+    assert_eq!(w.refused(), refused + 1);
+}
+
+/// A drive holding a speed and a resisting row along the same line against it (a cylinder pushing a tool into the
+/// bank): the two rows depend on each other, and the solve must put the weaker at its cap. A 0.5 m steel cube held
+/// level by a guide, driven along +x at 0.6 m/s by a row capped at `drive`, against a resisting row capped at `bank`:
+/// where the drive is the stronger the cube keeps its speed and both rows carry the bank's cap (and a cube at rest
+/// is brought to the drive's speed in one step, then held there); where the bank is, a cube at rest stays at rest and
+/// both carry the drive's. Before the solve put unmet dependent rows at a bound, it
+/// dropped the resisting row and the cube went on at 0.6 m/s through a bank that carried nothing.
+#[test]
+fn a_drive_against_a_resisting_row_meets_the_weaker_cap() {
+    for (drive, bank, from, speed) in [(1e6, 5000.0, 0.6, 0.6), (1e6, 5000.0, 0.0, 0.6), (5000.0, 1e6, 0.0, 0.0)] {
+        let mut w = World::new(Settings::default());
+        let start = DVec3::Y * 2.0;
+        let mut desc = BodyDesc::dynamic(Shape::cuboid(DVec3::splat(0.5)), Material::STEEL, Pose::at(start));
+        desc.velocity = DVec3::X * from;
+        let b = w.add_body(&desc).unwrap();
+        let along = |force: DVec3| [RowSide::Body { body: b, force, point: start, moment: DVec3::ZERO }];
+        let push =
+            w.add_external_row(&along(DVec3::X), ExternalKind::Bounded { cap: drive, slope: 0.0, rate: 0.6 }).unwrap();
+        w.add_external_row(&along(DVec3::Y), ExternalKind::Bounded { cap: 1e9, slope: 0.0, rate: 0.0 }).unwrap();
+        let held = w.add_external_row(&along(-DVec3::X), ExternalKind::Resist { cap: bank, rate: 0.0 }).unwrap();
+        let weaker = drive.min(bank);
+        for k in 0..24 {
+            w.step();
+            let v = w.velocity(b).unwrap().0.x;
+            assert!((v - speed).abs() < 1e-9, "drive {drive}, bank {bank}, step {k}: {v}");
+            for (row, name) in [(push, "drive"), (held, "bank")].into_iter().filter(|_| k > 0 || from == speed) {
+                let f = w.external_row_force(row).unwrap();
+                assert!(
+                    (f - weaker).abs() < 1e-6 * weaker,
+                    "drive {drive}, bank {bank}, step {k}: the {name} gave {f}"
+                );
+            }
+        }
+    }
+}

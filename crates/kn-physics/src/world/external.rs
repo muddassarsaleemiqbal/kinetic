@@ -115,6 +115,39 @@ impl World {
         true
     }
 
+    /// Moves an external row onto `sides`: the same bodies and joints, in the same order, along new directions or
+    /// through new points (a tool's lip turning as it cuts, its row along the way it now moves). Its kind and its kept
+    /// impulse stay, to start the next solve from, and its gap or position is measured afresh from now, as
+    /// [`World::set_external_row`] does. Returns `false`, changing nothing, for a row not in this world, sides that are
+    /// not valid (as [`World::add_external_row`] takes them) or that are on other bodies or joints; that refusal is
+    /// counted ([`World::refused`]).
+    pub fn set_external_row_sides(&mut self, row: ExternalRowId, sides: &[RowSide]) -> bool {
+        let Ok(new) = self.external_sides(sides) else {
+            self.refused += 1;
+            return false;
+        };
+        let same = |a: &Option<ExternalSide>, b: &Option<ExternalSide>| match (a, b) {
+            (Some(ExternalSide::Body { body: x, .. }), Some(ExternalSide::Body { body: y, .. })) => x == y,
+            (Some(ExternalSide::Dof { joint: x, .. }), Some(ExternalSide::Dof { joint: y, .. })) => x == y,
+            (None, None) => true,
+            _ => false,
+        };
+        let fits = self
+            .externals
+            .get(row.0)
+            .is_some_and(|e| e.sides.iter().any(Option::is_some) && e.sides.iter().zip(&new).all(|(a, b)| same(a, b)));
+        if !fits {
+            self.refused += 1;
+            return false;
+        }
+        if let Some(e) = self.externals.get_mut(row.0) {
+            e.sides = new;
+            e.moved = 0.0;
+        }
+        self.wake_external(row.0);
+        true
+    }
+
     /// Removes an external row; its id is not used again. Returns `false` for a row not in this world or removed.
     pub fn remove_external_row(&mut self, row: ExternalRowId) -> bool {
         let Some(e) = self.externals.get(row.0).filter(|e| e.sides.iter().any(Option::is_some)) else { return false };

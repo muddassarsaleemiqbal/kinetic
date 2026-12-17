@@ -433,15 +433,18 @@ fn active_set(m: &[f64], base: &[f64], (terms, alone): (&[Terms], &[f64]), start
                 *slot = rhs.get(r).copied().unwrap_or(0.0);
             }
         }
-        // A free row past a bound goes to it; else a bound row that pulls inward is freed.
-        let mut changed = false;
-        for &i in &free {
-            let (Some(t), Some(xi)) = (terms.get(i), x.get(i).copied()) else { continue };
-            if xi < t.lo || xi > t.hi {
-                if let Some(s) = state.get_mut(i) {
-                    *s = State::Bound(if xi < t.lo { t.lo } else { t.hi });
+        // A free row the solve left unmet goes to the bound it pushes towards; else a free row past a bound goes to
+        // it; else a bound row that pulls inward is freed.
+        let mut changed = bound_unmet(m, base, terms, &x, &free, &mut state);
+        if !changed {
+            for &i in &free {
+                let (Some(t), Some(xi)) = (terms.get(i), x.get(i).copied()) else { continue };
+                if xi < t.lo || xi > t.hi {
+                    if let Some(s) = state.get_mut(i) {
+                        *s = State::Bound(if xi < t.lo { t.lo } else { t.hi });
+                    }
+                    changed = true;
                 }
-                changed = true;
             }
         }
         if !changed {
@@ -466,4 +469,35 @@ fn active_set(m: &[f64], base: &[f64], (terms, alone): (&[Terms], &[f64]), start
         }
     }
     x.iter().zip(terms).map(|(&xi, t)| kn_math::det::clamp(xi, t.lo, t.hi)).collect()
+}
+
+/// Puts at a bound each free row the solve left unmet: a row that depends on the other free rows (`solve_symmetric`
+/// drops it) and asks for what they do not give, as a drive holding a speed and a resisting row along the same line
+/// against it. The dropped row's equation is not in the solve, so its `w` is not zero; but a free row must have
+/// `w = 0`, so the pair can have no solution with both free, and the row that is unmet goes to the bound it pushes
+/// towards: its upper where it wants more impulse (`w < 0`), its lower where less (Cottle, Pang and Stone, *The Linear
+/// Complementarity Problem*, Academic Press 1992, §4.1: a principal pivot on a singular block moves the dependent
+/// variable to a bound). A row with no finite bound that way stays free, as before. Returns whether any row moved.
+fn bound_unmet(m: &[f64], base: &[f64], terms: &[Terms], x: &[f64], free: &[usize], state: &mut [State]) -> bool {
+    let n = terms.len();
+    let mut changed = false;
+    for &i in free {
+        let Some(t) = terms.get(i) else { continue };
+        let parts = (0..n).map(|k| at(m, n, i, k) * x.get(k).copied().unwrap_or(0.0));
+        let (sum, size) = parts.fold((0.0, 0.0), |(s, a), p| (s + p, a + p.abs()));
+        let b = base.get(i).copied().unwrap_or(0.0);
+        let w = b + sum;
+        // Unmet beyond the sum's rounding: a met row's `w` is its terms' sum cancelled to a few ulps.
+        if w.abs() <= 1e-9 * (b.abs() + size) {
+            continue;
+        }
+        let to = if w < 0.0 { t.hi } else { t.lo };
+        if to.is_finite()
+            && let Some(s) = state.get_mut(i)
+        {
+            *s = State::Bound(to);
+            changed = true;
+        }
+    }
+    changed
 }
