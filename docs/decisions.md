@@ -12092,3 +12092,31 @@ The transients barely move: at part load the boost is under its limit and the ga
 starts from a cold engine whose actuator starts fully open, and the 0.2 s actuator shuts it sooner; it still agrees
 within 0.13 points and 0.01 s. `λ` never falls below 1.2. On the 1 s actuator the same PI gives the transients within
 0.05 points of §244's; the 0.2 s actuator was chosen for the reason above, not for these numbers.
+
+## 249. MECH-07's ports are settled by `Port::settle` again; the hold's creep is read from the drum's angle, 1.6e-8 mm/s (issue #115) (2026-12-17)
+
+§247 settled the winch bench's ports at the joints' end-of-step rates through a local `settle`, because the angles
+drifted under the held brake (#114, item 3: 9.6 rad/s on the motor's hinge in a step) and `Port::settle`'s mean rate
+`(θ₁ − θ₀)/h` read that drift as the motor turning. §242 fixed item 3, and on main (03f223c) the bench's own
+diagnostic, the largest gap between the motor's mean rate from its angles and its end rate, already read 6.6e-12 rad/s
+while held and 1.0e-4 rad/s while lifting (the planetary's mesh-loss row slipping at its bound is not held in the
+projection, §242, so the coupling's correction still moves its angles a little). So the workaround is gone:
+`bench.rs` settles both ports with `Port::settle`, the network is told the mean rate over the step, as every other
+coupled bench tells it, and the hold's creep is measured from the drum's angle over the ten held seconds as well as from
+its rate, both asserted under 1 mm/s. The `drift` diagnostic stays and is printed; the angle's creep is the assertion
+that would catch item 3 coming back (9.6 rad/s on the motor would be 72 mm/s at the drum).
+
+**MECH-07 before → after** (240 Hz; every step converges, none split):
+
+| | §247 (end rates) | `Port::settle` |
+|---|---|---|
+| Drum torque, motor torque, motor Δp | 2,942 N·m, 159.9 N·m, 218.4 bar | the same |
+| Motor and line speed | 749 rpm, 0.5881 m/s (±1.9e-5) | 749 rpm, 0.5881 m/s (±8.0e-5) |
+| Angles' drift while lifting | 1.0e-4 rad/s | 4.7e-4 rad/s |
+| Hold creep (brake) | −3.8e-8 mm/s from the rate | −1.6e-8 mm/s from the angle, −3.8e-8 from the rate; drift 6.6e-12 rad/s |
+| Lowering | −0.6472 m/s ± 0.00 %, pilot 36.7 bar, motor port 193.1 bar, lowest node 0.01 bar | −0.6472 m/s ± 0.08 %, the rest the same |
+| Without the brake | −22.51 mm/s against −22.51 | the same |
+
+Telling the network the mean rate puts the angles' small motion while lifting into its flow, which is why the line
+speed's ripple and the lowering speed's spread grow (both still far inside the case's 2 %); nothing the case measures
+moves past its last printed digit.

@@ -1,7 +1,7 @@
 //! MECH-07, the coupled hydraulic winch (`validation.md` §2.6; Merritt, *Hydraulic Control Systems*, 1967, §3.10,
 //! §6.6; Manring, *Hydraulic Control Systems*, 2005, §6.6): 2,000 kg on a 0.15 m drum through a 20:1 planetary of
 //! 92 %, a 50 cc motor (`η_hm` 0.92, `η_v` 0.95), a 3:1 counterbalance valve at 280 bar and a 40 L/min pump
-//! (`docs/decisions.md` §247).
+//! (`docs/decisions.md` §247, §249).
 
 mod bench;
 
@@ -35,7 +35,7 @@ fn run(w: &mut Winch, seconds: u32, last: u32) -> (f64, f64, f64) {
 /// Lifting at full spool, steady: the case's drum torque `W r` = 2,942 N·m, motor torque `W r / (20 × 0.92)` =
 /// 159.9 N·m, motor pressure drop `T_m 2π / (D η_hm)` = 218.4 bar, motor speed `Q η_v / D` = 760 rpm and line speed
 /// 0.597 m/s, each within 2 %. Centred, the valve's lines vent, the brake sets and the load holds with under 1 mm/s
-/// of creep. Lowered, the lever eased to full over a second, the brake lifts once and stays off, the load never
+/// of creep, read from the drum's angle over ten seconds and from its rate. Lowered, the lever eased to full over a second, the brake lifts once and stays off, the load never
 /// rises, its speed holds within 2 % of its mean over the last two of four seconds after, and no node falls toward
 /// a vacuum (the cavity sets in at −0.96 bar gauge; every node stays above −0.5 bar). Every step converges.
 #[test]
@@ -58,7 +58,7 @@ fn mech_07_a_hydraulic_winch_lifts_holds_and_lowers_its_rated_load() {
     let (got_drop, got_drum) = (w.motor_drop(), w.drum_torque());
     eprintln!(
         "lifting: drum {got_drum:.0} N·m, motor {motor:.1} N·m, {:.1} bar, {motor_rpm:.0} rpm, line {lift:.4} m/s \
-         (±{ripple:.1e}); pump {:.2} L/min at {:.1} bar, the motor swallows {:.2}; angles drift {:.2} rad/s (#114)",
+         (±{ripple:.1e}); pump {:.2} L/min at {:.1} bar, the motor swallows {:.2}; angles drift {:.1e} rad/s (#114)",
         got_drop / 1e5,
         w.delivery() * 6e4,
         w.pressure(w.nodes[4]) / 1e5,
@@ -74,14 +74,18 @@ fn mech_07_a_hydraulic_winch_lifts_holds_and_lowers_its_rated_load() {
     w.spool(0.0);
     run(&mut w, 2, 1);
     w.drift = 0.0;
+    let start = w.rig.angle(w.shafts[1]);
     let (creep, ..) = run(&mut w, 10, 10);
+    let crept = (w.rig.angle(w.shafts[1]) - start) * DRUM / 10.0;
     eprintln!(
-        "held: creep {:.1e} mm/s on the brake ({:?}); angles drift {:.2} rad/s (#114)",
+        "held: creep {:.1e} mm/s from the drum's angle, {:.1e} from its rate, on the brake ({:?}); angles drift \
+         {:.1e} rad/s (#114)",
+        crept * 1e3,
         creep * 1e3,
         w.brake(),
         w.drift
     );
-    assert!(creep.abs() < 1e-3, "creep {creep} m/s");
+    assert!(crept.abs() < 1e-3 && creep.abs() < 1e-3, "creep {crept} m/s from the angle, {creep} from the rate");
 
     let (mut floor, mut rose, mut lifted, mut reset) = (f64::INFINITY, false, false, false);
     for k in 0..PER_SECOND {

@@ -1,6 +1,6 @@
 //! MECH-07's winch on a world: the oil network of `kn-net-fluid` and the driveline of `kn-drivetrain` on the same
 //! hinges, the hydraulic motor's and the pump's mechanical ports coupled to their joints through `kn-couple`
-//! (`docs/decisions.md` §213, §247).
+//! (`docs/decisions.md` §213, §247, §249).
 //!
 //! The circuit: a tank, a suction hose and a pump of 40 L/min delivery on a shaft held at 1,500 rpm, a relief, one
 //! section of an open-centre valve with a motor spool (its A and B lines open to the tank in neutral, as a
@@ -63,9 +63,10 @@ pub struct Winch {
     pub every: Vec<Node>,
     /// Steps whose solve or commit did not converge.
     pub unconverged: u32,
-    /// Steps the world split into substeps, whose mean rate is not their end rate (`settle` takes it as such).
+    /// Steps the world split into substeps (the case asserts none).
     pub split: u32,
-    /// The largest gap between the motor's mean rate over a step, from its hinge's angles, and its rate, rad/s.
+    /// The largest gap between the motor's mean rate over a step, from its hinge's angles (what `Port::settle` tells
+    /// the network), and its rate at the step's end, rad/s: issue #114's item 3 when large.
     pub drift: f64,
 }
 
@@ -226,25 +227,10 @@ impl Winch {
         link.after(&self.rig.world, &mut self.rig.line);
         let mean = motor_port.mean_rate(&self.rig.world, h).unwrap_or(0.0);
         self.drift = self.drift.max((mean - self.rig.rate(self.shafts[0])).abs());
-        settle(&self.rig.world, &mut self.net, motor_port.joint, self.motor);
-        settle(&self.rig.world, &mut self.net, pump_port.joint, self.pump);
+        motor_port.settle(&self.rig.world, &mut self.net, self.motor, h);
+        pump_port.settle(&self.rig.world, &mut self.net, self.pump, h);
         self.net.commit();
         self.unconverged += u32::from(!self.net.report().converged);
-    }
-}
-
-/// After the world's step: tells the network a ported joint's angle and its rate at the step's end, which is its mean
-/// rate over the step (`x₁ = x₀ + h v₁`). `Port::settle` takes the mean from the angles, and a loaded rigid bounded
-/// row (the brake holding) lets the angles drift while the rates hold (issue #114, item 3; `docs/decisions.md` §212):
-/// the drift read as the motor turning, about 1.3 rad/s with the brake on, and the network pumped oil for it.
-fn settle<T: kn_net_core::Element<f64>>(
-    world: &kn_physics::World,
-    net: &mut Network<f64>,
-    joint: kn_physics::JointId,
-    h: Handle<T>,
-) {
-    if let Some(kn_physics::JointMotion::Turning { angle, rate }) = world.joint_motion(joint) {
-        net.set_motion(h, kn_net_core::PortMotion::Turning { angle, rate });
     }
 }
 
