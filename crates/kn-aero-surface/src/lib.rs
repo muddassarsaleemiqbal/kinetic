@@ -1,0 +1,17 @@
+//! Aerodynamics of built shapes (`docs/design/air-water-aero.md`; plan 1.21): the forces the air puts on what the
+//! builder made, from its own surfaces, with no drag or lift coefficient typed in for a vehicle.
+//!
+//! - [`section`]: an airfoil section's lift, drag and moment at any angle, attached flow to 360° (Viterna–Corrigan).
+//! - [`wing`]: a lifting surface as spanwise strips solved by the nonlinear lifting line each step.
+//!
+//! The crate is the air's forces alone: no bodies, no world (`airwater` group). A caller gives each strip or panel
+//! the air's velocity relative to it, the density and the speed of sound, and gets forces and moments back.
+//!
+//! Every model cites its published source in its module's doc comment; nothing is taken from any game. The §7.1
+//! validation cases are tests beside the models they check.
+
+pub mod section;
+pub mod wing;
+
+pub use section::{Coefficients, Section};
+pub use wing::{Strip, Wing, WingLoads};

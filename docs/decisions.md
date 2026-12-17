@@ -12437,3 +12437,34 @@ hash unchanged. Terrain T1 to T6 (fixed frames): every hash unchanged, the
 dug amounts and ledgers the same, 1 and 10 threads equal, physics times within the cloud machine's noise (T2 11.3 →
 11.7 ms, T6 8.07 → 8.11 ms). No gate scene parks a machine with its drives held, so none falls asleep sooner; parked
 vehicles (`kn-couple-traction`, scenes C1 to C4) are where it will show.
+
+## 262. Wings are Prandtl's lifting line solved by Newton, read at the strips' mid-angles; sections go to 360° by Viterna–Corrigan (plan 1.21, part 1) (2026-12-17)
+
+**Context.** Plan 1.21 starts `kn-aero-surface` with §2.1's lifting line and §2.2's sections. §7.1's AERO-01 expects
+`C_L ≈ 0.414` and `e ≈ 0.94` for a rectangular AR 7.5 wing at 5°, "within the lifting-line solution"; the roadmap
+calls the wings "Weissinger".
+
+**Decision.**
+- **Prandtl's lifting line, not Weissinger's three-quarter-chord method.** AERO-01's numbers are Prandtl's: Glauert's
+  series gives `C_L = 0.41648`, `e = 0.9409`; a one-panel vortex lattice with its control points at three-quarter
+  chord (Weissinger) converges to 0.392 and `e ≈ 0.98`, 6 % below §7.1. Each strip is a horseshoe on the quarter-chord
+  line whose induced velocity is read on that line, and its section gives its lift at the angle it meets, the
+  general nonlinear form of Phillips & Snyder (2000), so sweep, dihedral, twist, any polar and a non-uniform air field
+  all work.
+- **Solved directly by Newton on the exact Jacobian**, refactored each step (a 12 × 12 LU with first-largest pivots,
+  deterministic), up to 12 steps to 1e-13. In the attached range it converges in one or two; the section's falling
+  slope past the stall is held at zero in the Jacobian, which keeps it bounded. A gust is taken whole in its step
+  (AERO-13: within 0.1 % of the direct solution; §2.1 had two Gauss–Seidel sweeps leaving 4–16 %).
+- **Control points at the cosine mid-angle**, not the strip's mid-span: with 12 strips the linearised wing is within
+  0.2 % of Glauert in `C_L` and `e`; at mid-span it was +2.8 % and +8 % in `e`. The full nonlinear strip form reads
+  +0.6 % on `C_L` and −0.3 % on induced drag (AERO-01, 2 %).
+- **Sections are parametric for now:** lift slope, zero-lift angle, `c_l,max` and `c_l,min`, a quadratic drag polar,
+  the quarter-chord moment and the thickness. Past the stall, Viterna–Corrigan to 90°, mirrored with 0.7 of its lift
+  on the reversed side and a 0.7-slope thin airfoil near 180° (AirfoilPrep's extension), joined at each stall by a
+  smoothstep over ±3°, so lift and drag are continuous with their slopes at the stall (a test walks the whole circle in
+  0.01° steps); the 0.7 mirror leaves a kink, not a jump, at 90°. Prandtl–Glauert held at M 0.82 and Korn's wave drag
+  as §2.2. The catalogue's published tables (§2.2's NACA sections at three Reynolds numbers) are content, to come with
+  the builder's parts; [`Section::thin`] is the inviscid check.
+
+**Effect.** New crate `kn-aero-surface` (`airwater`, rank 10; depends on `kn-math` and `kn-units`): `Section`,
+`Coefficients`, `Wing`, `Strip`, `WingLoads`. AERO-01 and AERO-13 green. Nothing else changed.

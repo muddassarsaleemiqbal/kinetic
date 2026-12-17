@@ -1,0 +1,88 @@
+//! The lifting line's tests: §7.1's AERO-01 and AERO-13.
+
+use core::f64::consts::PI;
+
+use kn_math::{DVec3, det};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond};
+
+use crate::{Section, Wing};
+
+/// AERO-01's wing: rectangular, AR 7.5, S = 16.2 m², a thin section with `C_D0 = 0.008`, in 12 strips.
+fn aero_01() -> Wing {
+    let span = det::sqrt(16.2 * 7.5);
+    Wing::rectangular(Meters::new(span), Meters::new(16.2 / span), 12, Section::thin(0.008))
+}
+
+/// Prandtl's lifting-line equation for a rectangular wing of AR 7.5 and `a₀ = 2π`, solved by Glauert's sine series
+/// (Glauert, *The Elements of Aerofoil and Airscrew Theory*, 1926, ch. XI; Anderson, *Fundamentals of
+/// Aerodynamics*, §5.3.2), here with 80 odd terms collocated at `θ_k = kπ/161`: `C_L/α = 4.772469` per radian and
+/// span efficiency `e = 0.940851` (converged to 7 digits from 20 terms on).
+fn glauert(n: usize) -> (f64, f64) {
+    let aspect = 7.5;
+    let mu = 2.0 * PI / (4.0 * aspect);
+    let m = n;
+    let mut a = vec![0.0; m * m];
+    let mut b = vec![mu; m];
+    let size = f64::from(u32::try_from(2 * m + 1).unwrap_or(1));
+    for (k, row) in a.chunks_mut(m).enumerate() {
+        let theta = f64::from(u32::try_from(k + 1).unwrap_or(0)) * PI / size;
+        for (j, cell) in row.iter_mut().enumerate() {
+            let order = f64::from(u32::try_from(2 * j + 1).unwrap_or(0));
+            *cell = det::sin(order * theta) * (mu * order / det::sin(theta) + 1.0);
+        }
+    }
+    assert!(super::dense::solve(&mut a, &mut b, m));
+    let a1 = b.first().copied().unwrap_or(0.0);
+    let delta: f64 = b
+        .iter()
+        .enumerate()
+        .skip(1)
+        .map(|(j, an)| f64::from(u32::try_from(2 * j + 1).unwrap_or(0)) * (an / a1) * (an / a1))
+        .sum();
+    (PI * aspect * a1, 1.0 / (1.0 + delta))
+}
+
+/// AERO-01: at α = 5° and 55 m/s in ρ = 1.225 kg/m³, the 12-strip wing's lift coefficient is within 2 % of
+/// Prandtl's lifting line solved exactly (Glauert's series: `C_L = 0.416476`, against §7.1's 0.414) and its induced
+/// drag within 2 % of `C_L²/(π e AR)` with Glauert's `e = 0.9409` (§7.1: about 0.94); lift ≈ 12.4 kN. Measured:
+/// +0.6 % (the series is linearised in α, the strips read their angle by `atan2` and their speed with the induced
+/// flow) and −0.3 %; lift 12.58 kN. The profile drag, `C_D0 = 0.008`, is the rest of the drag.
+#[test]
+fn aero_01_finite_wing_lift_and_induced_drag() {
+    let (slope, e) = glauert(80);
+    assert!((slope - 4.772_469).abs() < 1e-5 && (e - 0.940_851).abs() < 1e-5, "series: {slope} {e}");
+    let alpha = 5.0 * PI / 180.0;
+    let (speed, rho, area, aspect) = (55.0, 1.225, 16.2, 7.5);
+    let mut wing = aero_01();
+    let air = vec![DVec3::new(det::cos(alpha), 0.0, det::sin(alpha)) * speed; 12];
+    let loads = wing.solve(&air, KilogramsPerCubicMeter::new(rho), MetersPerSecond::new(340.0));
+    let q_s = 0.5 * rho * speed * speed * area;
+    let lift = loads.force.dot(DVec3::new(-det::sin(alpha), 0.0, det::cos(alpha)));
+    let drag = loads.force.dot(DVec3::new(det::cos(alpha), 0.0, det::sin(alpha)));
+    let (cl, cd) = (lift / q_s, drag / q_s);
+    let exact = slope * alpha;
+    assert!((cl / exact - 1.0).abs() < 0.02, "C_L {cl} against {exact}");
+    assert!((cl / 0.414 - 1.0).abs() < 0.02, "C_L {cl} against §7.1's 0.414");
+    assert!((lift - 12_400.0).abs() < 0.02 * 12_400.0, "lift {lift} N");
+    let induced = cd - 0.008;
+    let expected = cl * cl / (PI * e * aspect);
+    assert!((induced / expected - 1.0).abs() < 0.02, "C_Di {induced} against {expected}");
+}
+
+/// AERO-13: a 2° gust (5° to 7°) is taken whole in the one solve after it: every strip's circulation is within
+/// 0.2 % of 7/5 of its value before, which is the direct solution in the attached range, where lift is linear in α
+/// (measured: −0.08 % to −0.1 %, the induced flow's own small nonlinearity).
+/// (§2.1: two Gauss–Seidel sweeps left 4–16 % of such a change unsolved.)
+#[test]
+fn aero_13_a_gust_is_solved_in_one_step() {
+    let mut wing = aero_01();
+    let at = |deg: f64| vec![DVec3::new(det::cos(deg * PI / 180.0), 0.0, det::sin(deg * PI / 180.0)) * 55.0; 12];
+    let (rho, sound) = (KilogramsPerCubicMeter::new(1.225), MetersPerSecond::new(1.0e9));
+    wing.solve(&at(5.0), rho, sound);
+    let before = wing.circulation().to_vec();
+    wing.solve(&at(7.0), rho, sound);
+    for (k, (after, before)) in wing.circulation().iter().zip(&before).enumerate() {
+        let ratio = after / before;
+        assert!((ratio / 1.4 - 1.0).abs() < 0.002, "strip {k}: {ratio} against 1.4");
+    }
+}

@@ -116,6 +116,11 @@ Phillips & Snyder 2000):
   - Profile drag: $D_{0,j} = q_j c_j \Delta b_j C_d(\alpha_{\text{eff},j}, Re_j, M_j, \delta_j, \text{ice}_j)$.
   - Pitching moment: $M_{c/4,j} = q_j c_j^2 \Delta b_j C_m(\alpha_{\text{eff},j}, \delta_j)$.
 
+**As built (decision §262, plan 1.21).** Prandtl's lifting line in Phillips & Snyder's general nonlinear form (the
+induced velocity read on the quarter-chord line, at each cosine strip's mid-angle), solved by Newton on the exact
+Jacobian each step; AERO-01's reference values are Prandtl's (Weissinger's three-quarter-chord method gives 6 % less
+lift on that wing).
+
 ### 2.2 Airfoil polars: pre-stall published data + $360^\circ$ post-stall
 
 - **Published linear & stall region ($|\alpha| \le 22^\circ$):** Tabulated from published NASA / NACA wind-tunnel data

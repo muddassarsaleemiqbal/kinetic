@@ -1,0 +1,274 @@
+//! A lifting surface as spanwise strips: the nonlinear lifting line (§2.1).
+//!
+//! Each strip is a horseshoe vortex: its bound segment on the quarter-chord line and two legs trailing downstream to
+//! infinity. The circulation on every strip is solved each step so that it carries the lift its section gives at
+//! the angle its air meets it, the wing's own induced velocity included (Prandtl's lifting line in the general,
+//! nonlinear form of Phillips & Snyder, *Modern adaptation of Prandtl's classic lifting-line theory*, J. Aircraft
+//! 37(4), 2000; Katz & Plotkin, *Low-Speed Aerodynamics*, 2nd ed., 2001, §8.1):
+//!
+//! ```text
+//! V_i = v_i + Σ_j u_ij Γ_j,   α_i = atan2(V_i·n_i, V_i·c_i),   Γ_i = ½ |V_⊥,i| c_i c_l(α_i)
+//! ```
+//!
+//! It is solved directly, by Newton steps on that system with its exact Jacobian (§2.1's correction: iterating the
+//! downwash diverges on cosine-spaced strips); in the attached range one step solves it, and a gust is taken whole in
+//! the step it arrives (AERO-13). Past the stall the section's falling slope is held at zero in the Jacobian, which
+//! keeps the steps bounded. The control point of each strip is where its induced velocity is read; on cosine-spaced
+//! strips it sits at the mid-angle (Phillips & Snyder), which brings a 12-strip wing's linearised solution to within
+//! 0.2 % of the exact continuous one (at the midpoint in span it was 2.8 % off); AERO-01 checks it.
+//!
+//! Each strip's force is Kutta–Joukowski's `ρ Γ V × dl` with the profile drag along its local flow and its pitching
+//! moment about the span, at its quarter-chord control point.
+
+mod dense;
+mod vortex;
+
+use kn_math::{DVec3, det};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians};
+
+use crate::Section;
+
+/// At most this many Newton steps a solve.
+const STEPS: usize = 12;
+/// A solve stops when no circulation changes by more than this fraction of the largest.
+const CONVERGED: f64 = 1e-13;
+/// The smallest squared speed a strip divides by, (m/s)².
+const STILL: f64 = 1e-12;
+/// The angle step for a section's lift slope, rad.
+const SLOPE_STEP: f64 = 1e-6;
+
+/// One spanwise strip of a lifting surface, in the wing's own axes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Strip {
+    /// The quarter-chord line's start (inboard end of the bound vortex on a right wing, the port end of a whole span).
+    pub start: DVec3,
+    /// The quarter-chord line's end. The lift side is `downstream × (end − start)`.
+    pub end: DVec3,
+    /// Where along the line the strip reads its air and applies its force, 0 at `start` to 1 at `end`.
+    pub control: f64,
+    /// Chord.
+    pub chord: Meters,
+    /// Twist, nose up positive, about the span.
+    pub twist: Radians,
+    /// Its airfoil section.
+    pub section: Section,
+}
+
+/// A wing's net force and moment.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WingLoads {
+    /// Force, N, in the wing's axes.
+    pub force: DVec3,
+    /// Moment about the wing's origin, N·m.
+    pub moment: DVec3,
+}
+
+/// A lifting surface: its strips, their mutual influence and the circulation last solved.
+#[derive(Clone, Debug)]
+pub struct Wing {
+    strips: Vec<Strip>,
+    frames: Vec<Frame>,
+    /// `u_ij`: the velocity at strip i's control point per unit circulation on strip j, row-major.
+    influence: Vec<DVec3>,
+    circulation: Vec<f64>,
+    forces: Vec<DVec3>,
+}
+
+/// A strip's control point and section axes.
+#[derive(Clone, Copy, Debug)]
+struct Frame {
+    point: DVec3,
+    span: DVec3,
+    chord: DVec3,
+    normal: DVec3,
+    length: f64,
+}
+
+impl Wing {
+    /// A wing of `strips`, whose wake trails along `downstream` (the wing's +x for an aircraft's wing).
+    #[must_use]
+    pub fn new(strips: Vec<Strip>, downstream: DVec3) -> Self {
+        let d = downstream.normalize_or_zero();
+        let frames: Vec<Frame> = strips.iter().map(|s| Frame::new(s, d)).collect();
+        let mut influence = Vec::with_capacity(strips.len() * strips.len());
+        for f in &frames {
+            for s in &strips {
+                influence.push(vortex::horseshoe(f.point, s.start, s.end, d));
+            }
+        }
+        let n = strips.len();
+        Self { strips, frames, influence, circulation: vec![0.0; n], forces: vec![DVec3::ZERO; n] }
+    }
+
+    /// A straight, untwisted, rectangular wing along +y, centred on the origin, its quarter-chord line on the y axis,
+    /// in `count` cosine-spaced strips with their control points at the mid-angles; its wake trails along +x.
+    #[must_use]
+    pub fn rectangular(span: Meters, chord: Meters, count: u32, section: Section) -> Self {
+        let half = span.value() / 2.0;
+        let edge = |k: u32| -half * det::cos(core::f64::consts::PI * f64::from(k) / f64::from(count.max(1)));
+        let strips = (0..count)
+            .map(|k| {
+                let (y0, y1) = (edge(k), edge(k + 1));
+                let mid = -half * det::cos(core::f64::consts::PI * (f64::from(k) + 0.5) / f64::from(count.max(1)));
+                let control = if y1 > y0 { (mid - y0) / (y1 - y0) } else { 0.5 };
+                Strip {
+                    start: DVec3::new(0.0, y0, 0.0),
+                    end: DVec3::new(0.0, y1, 0.0),
+                    control,
+                    chord,
+                    twist: Radians::new(0.0),
+                    section,
+                }
+            })
+            .collect();
+        Self::new(strips, DVec3::X)
+    }
+
+    /// The strips.
+    #[must_use]
+    pub fn strips(&self) -> &[Strip] {
+        &self.strips
+    }
+
+    /// The circulation on each strip at the last solve, m²/s.
+    #[must_use]
+    pub fn circulation(&self) -> &[f64] {
+        &self.circulation
+    }
+
+    /// Each strip's force at the last solve, N, at its control point.
+    #[must_use]
+    pub fn strip_forces(&self) -> &[DVec3] {
+        &self.forces
+    }
+
+    /// Each strip's control point, where it reads its air and its force acts.
+    pub fn control_points(&self) -> impl Iterator<Item = DVec3> + '_ {
+        self.frames.iter().map(|f| f.point)
+    }
+
+    /// Solves the circulation for `air`, the velocity of the air relative to each strip at its control point (wing
+    /// axes, m/s; the wing's own induced flow excluded), in air of `density` and speed of sound `sound`, starting from
+    /// the last solve; returns the net force and moment.
+    pub fn solve(&mut self, air: &[DVec3], density: KilogramsPerCubicMeter, sound: MetersPerSecond) -> WingLoads {
+        let n = self.strips.len();
+        if air.len() != n {
+            return WingLoads::default();
+        }
+        let sound = sound.value().max(1.0);
+        let mut matrix = vec![0.0; n * n];
+        let mut step = vec![0.0; n];
+        for _ in 0..STEPS {
+            for i in 0..n {
+                let row = self.linearise(i, air, sound, matrix.get_mut(i * n..(i + 1) * n).unwrap_or(&mut []));
+                if let Some(s) = step.get_mut(i) {
+                    *s = -row;
+                }
+            }
+            if !dense::solve(&mut matrix, &mut step, n) {
+                break;
+            }
+            let largest = self.circulation.iter().fold(0.0_f64, |m, g| m.max(g.abs()));
+            let mut change = 0.0_f64;
+            for (g, s) in self.circulation.iter_mut().zip(&step) {
+                *g += s;
+                change = change.max(s.abs());
+            }
+            if change <= CONVERGED * largest.max(1e-30) {
+                break;
+            }
+        }
+        self.loads(air, density.value(), sound)
+    }
+
+    /// The air strip `i` meets: its own velocity plus the wing's induced velocity at its control point.
+    fn local(&self, i: usize, air: &[DVec3]) -> DVec3 {
+        let n = self.strips.len();
+        let row = self.influence.get(i * n..(i + 1) * n).unwrap_or(&[]);
+        let induced = row.iter().zip(&self.circulation).fold(DVec3::ZERO, |sum, (u, g)| sum + *u * *g);
+        air.get(i).copied().unwrap_or(DVec3::ZERO) + induced
+    }
+
+    /// Fills `row` with strip i's row of the Newton Jacobian and returns its residual `Γ_i − ½ |V_⊥| c c_l`.
+    fn linearise(&self, i: usize, air: &[DVec3], sound: f64, row: &mut [f64]) -> f64 {
+        let (Some(frame), Some(strip)) = (self.frames.get(i), self.strips.get(i)) else { return 0.0 };
+        let v = self.local(i, air);
+        let (vn, vc) = (v.dot(frame.normal), v.dot(frame.chord));
+        let speed2 = (vn * vn + vc * vc).max(STILL);
+        let speed = det::sqrt(speed2);
+        let alpha = det::atan2(vn, vc);
+        let mach = speed / sound;
+        let lift = strip.section.coefficients(Radians::new(alpha), mach).lift;
+        let ahead = strip.section.coefficients(Radians::new(alpha + SLOPE_STEP), mach).lift;
+        let behind = strip.section.coefficients(Radians::new(alpha - SLOPE_STEP), mach).lift;
+        let slope = ((ahead - behind) / (2.0 * SLOPE_STEP)).max(0.0);
+        let half_chord = 0.5 * strip.chord.value();
+        let n = self.strips.len();
+        let influence = self.influence.get(i * n..(i + 1) * n).unwrap_or(&[]);
+        for (j, (cell, u)) in row.iter_mut().zip(influence).enumerate() {
+            let (un, uc) = (u.dot(frame.normal), u.dot(frame.chord));
+            let d_alpha = (un * vc - uc * vn) / speed2;
+            let d_speed = (vn * un + vc * uc) / speed;
+            let identity = if i == j { 1.0 } else { 0.0 };
+            *cell = identity - half_chord * (lift * d_speed + speed * slope * d_alpha);
+        }
+        self.circulation.get(i).copied().unwrap_or(0.0) - half_chord * speed * lift
+    }
+
+    /// Each strip's force and the wing's net loads at the solved circulation.
+    fn loads(&mut self, air: &[DVec3], density: f64, sound: f64) -> WingLoads {
+        let mut total = WingLoads::default();
+        for i in 0..self.strips.len() {
+            let force_moment = self.strip_load(i, air, density, sound);
+            if let Some(f) = self.forces.get_mut(i) {
+                *f = force_moment.0;
+            }
+            let point = self.frames.get(i).map_or(DVec3::ZERO, |f| f.point);
+            total.force += force_moment.0;
+            total.moment += point.cross(force_moment.0) + force_moment.1;
+        }
+        total
+    }
+
+    /// Strip i's force and pitching moment.
+    fn strip_load(&self, i: usize, air: &[DVec3], density: f64, sound: f64) -> (DVec3, DVec3) {
+        let (Some(frame), Some(strip)) = (self.frames.get(i), self.strips.get(i)) else {
+            return (DVec3::ZERO, DVec3::ZERO);
+        };
+        let v = self.local(i, air);
+        let (vn, vc) = (v.dot(frame.normal), v.dot(frame.chord));
+        let speed2 = vn * vn + vc * vc;
+        if speed2 <= STILL {
+            return (DVec3::ZERO, DVec3::ZERO);
+        }
+        let speed = det::sqrt(speed2);
+        let c = strip.section.coefficients(Radians::new(det::atan2(vn, vc)), speed / sound);
+        let gamma = self.circulation.get(i).copied().unwrap_or(0.0);
+        let dl = strip.end - strip.start;
+        let q_area = 0.5 * density * speed2 * strip.chord.value() * frame.length;
+        let flow = (frame.normal * vn + frame.chord * vc) / speed;
+        let force = v.cross(dl) * (density * gamma) + flow * (q_area * c.drag);
+        (force, frame.span * (q_area * strip.chord.value() * c.moment))
+    }
+}
+
+impl Frame {
+    /// A strip's control point and axes for a wake trailing along `d`.
+    fn new(s: &Strip, d: DVec3) -> Self {
+        let line = s.end - s.start;
+        let span = line.normalize_or_zero();
+        let chord0 = (d - span * d.dot(span)).normalize_or_zero();
+        let normal0 = d.cross(span).normalize_or_zero();
+        let (sin, cos) = det::sin_cos(s.twist.value());
+        Self {
+            point: s.start + line * s.control,
+            span,
+            chord: chord0 * cos - normal0 * sin,
+            normal: normal0 * cos + chord0 * sin,
+            length: line.length(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

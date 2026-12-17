@@ -3484,6 +3484,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-aero-surface"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-units",
+]
+
+[[package]]
 name = "kn-agent"
 version = "0.1.0"
 dependencies = [

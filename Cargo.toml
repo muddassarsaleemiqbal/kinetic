@@ -56,6 +56,7 @@ kn-couple-machines = { path = "crates/kn-couple-machines" }
 kn-engine = { path = "crates/kn-engine" }
 kn-atmo = { path = "crates/kn-atmo" }
 kn-water-surface = { path = "crates/kn-water-surface" }
+kn-aero-surface = { path = "crates/kn-aero-surface" }
 kn-stress = { path = "crates/kn-stress" }
 kn-shell = { path = "crates/kn-shell" }
 kn-agent-host = { path = "crates/kn-agent-host" }
