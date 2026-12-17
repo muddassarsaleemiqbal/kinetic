@@ -3,9 +3,11 @@
 //!
 //! Each vehicle is a rig with ideal drives, as plan 1.10 has it until the machines of 1e (§137): a 2 t body on four
 //! rigid test wheels (`kn_couple_terrain::Shoe::wheel`, §144), which sink into the mud on Bekker's curve for a rigid
-//! wheel, pay its compaction resistance, hold the body sideways to the soil's strength and leave their ruts; rows hold
-//! its velocity across the ground and its heading to its path, as a stiff controller on its wheels would (their
-//! traction, slip and Lyasko's slip-sinkage come with the tyres of 1e); it pitches, rolls and settles with the ground.
+//! wheel, pay its compaction resistance, hold the body sideways to the soil's strength and leave their ruts. Its front
+//! wheels are steered to its path by the Stanley rule, as T4's tractors' are (§152), and a drive row pushes every wheel
+//! along its own heading at its axle with the same force, a four-wheel drive through open differentials held to its
+//! speed by a stiff controller (the wheels' traction, slip and Lyasko's slip-sinkage come with the tyres of 1e); its
+//! wheels hold it across and to its heading (§265); it pitches, rolls and settles with the ground.
 //!
 //! The field holds ten lanes 20 m apart, each a closed loop of two 164 m straights joined by half circles of 8 m
 //! radius, driven by ten vehicles spaced evenly round it at 5 m/s: every point of a loop is passed again every 7.6 s,
@@ -22,8 +24,9 @@ use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, 
 use kn_terrain::{Commit, Terrain, Weather};
 use kn_terrain_soil::{Ledger, SoilKind};
 use kn_terrain_world::{GRAVITY, MacroCell, MacroMap, MacroTile, Strata, World as Ground};
-use kn_units::{KilogramsPerCubicMeter, Meters};
+use kn_units::{KilogramsPerCubicMeter, Meters, Radians};
 
+use super::steering::{Aim, ackermann, level, stanley};
 use super::{Machine, Site};
 use crate::Hasher;
 use kn_couple_terrain::Shoe;
@@ -45,8 +48,6 @@ const TRACK: f64 = 0.8;
 /// The speed along the path, m/s, and the time it takes to reach it, s.
 const SPEED: f64 = 5.0;
 const START: f64 = 2.0;
-/// How fast the drive takes up a miss in place and in heading, 1/s.
-const GAIN: f64 = 2.0;
 /// A field: 200 m square, ten lanes 20 m apart, each a loop whose half circles of radius 8 m are centred 18 m in
 /// from the field's ends; ten vehicles a lane.
 const FIELD: f64 = 200.0;
@@ -103,7 +104,8 @@ pub(super) struct Vehicle {
     body: BodyId,
     /// Its wheels: rear left, rear right, front left, front right.
     wheels: Vec<Shoe>,
-    /// Velocity rows along x and z, the heading row about y, and the crane holding it up until it is let down.
+    /// The drive along its heading; two rows that hold nothing, across it and about `y` (its wheels hold it there);
+    /// and the crane holding it up until it is let down.
     drive: [ExternalRowId; 4],
     /// How far round its lane it should be, m, and the time since it set off, s.
     s: f64,
@@ -115,7 +117,10 @@ pub(super) struct Vehicle {
 }
 
 impl Vehicle {
-    /// Sets the drive rows to follow its lane, the coming step's point on it moved on at the speed of the moment.
+    /// Sets the drive rows to follow its lane, the coming step's point on it moved on at the speed of the moment: its
+    /// front wheels steered to it by the Stanley rule, and its drive pushing every wheel along its own heading with the
+    /// same force, at its axle. Its wheels hold it across and to its heading; no row twists it or pushes it sideways
+    /// (§265).
     fn drive(&mut self, world: &mut World) -> bool {
         let Some(pose) = world.pose(self.body) else { return false };
         let h = world.settings().step.value();
@@ -124,17 +129,32 @@ impl Vehicle {
         let ease = 0.5 - 0.5 * libm::cos(core::f64::consts::PI * (self.time / START).min(1.0));
         let speed = SPEED * ease;
         self.s += speed * h;
-        let (x, z, heading, turn) = self.lane.at(self.s);
-        let along = DVec3::new(libm::cos(heading), 0.0, -libm::sin(heading));
-        let miss = DVec3::new(x - pose.position.x, 0.0, z - pose.position.z);
-        let v = along * speed + miss * GAIN;
-        let f = pose.transform_point(DVec3::X) - pose.position;
-        let w = turn * speed + wrap(heading - libm::atan2(-f.z, f.x)) * GAIN;
+        let (x, z, heading, turn) = self.lane.at(self.s + AXLES[1]);
+        let (angle, rate) = stanley(pose, AXLES, Aim { x, z, heading, turn }, speed);
+        let base = AXLES[1] - AXLES[0];
+        let mut thrust = (DVec3::ZERO, DVec3::ZERO);
+        for (n, (ax, across)) in AXLES.iter().flat_map(|&ax| [(ax, -TRACK), (ax, TRACK)]).enumerate() {
+            let steer = if ax > 0.0 { ackermann(base, angle, across) } else { 0.0 };
+            if ax > 0.0
+                && let Some(wheel) = self.wheels.get_mut(n)
+            {
+                wheel.steer(Radians::new(steer));
+            }
+            let along = level(pose.rotation * DVec3::new(libm::cos(steer), 0.0, -libm::sin(steer)));
+            let axle = pose.transform_point(DVec3::new(ax, -0.5 * BODY.y, across));
+            thrust.0 += along;
+            thrust.1 += (axle - pose.position).cross(along);
+        }
         let crane = MASS * GRAVITY * (1.0 - ease);
+        // The drive is four-wheel through open differentials: each wheel pushes along its own heading at its axle with
+        // the same force, the row's, and the row holds the sum of their speeds along their headings at four times the
+        // rule's. Through the body's middle, it and the wheels' resistance at the axles made a couple that pitched the
+        // body forward onto its front wheels; along the body's heading, it left a steered front wheel's resistance
+        // pulling the front out of a turn with nothing pushing it in (§265).
         let rows = [
-            (DVec3::X, DVec3::ZERO, v.x, DRIVE),
-            (DVec3::Z, DVec3::ZERO, v.z, DRIVE),
-            (DVec3::ZERO, DVec3::Y, w, DRIVE),
+            (thrust.0, thrust.1, 4.0 * rate, DRIVE),
+            (DVec3::Z, DVec3::ZERO, 0.0, 0.0),
+            (DVec3::ZERO, DVec3::Y, 0.0, 0.0),
             (DVec3::Y, DVec3::ZERO, 0.0, crane),
         ];
         let mut ok = true;
@@ -179,13 +199,6 @@ impl Machine for Vehicle {
         h.f64(self.s);
         h.f64(self.time);
     }
-}
-
-/// `a` brought into (-π, π].
-fn wrap(a: f64) -> f64 {
-    let tau = core::f64::consts::TAU;
-    let r = libm::remainder(a, tau);
-    if r <= -core::f64::consts::PI { r + tau } else { r }
 }
 
 /// The ground: flat, 5 m of clay; in each field, 0.5 m of loam over it from x = 100 m on; all of it as wet as
@@ -290,3 +303,6 @@ pub fn scene(k: u32) -> Site {
     }
     Site::new(world, Terrain::new(ground(fields)), Weather::default(), machines)
 }
+
+#[cfg(test)]
+mod tests;

@@ -12537,3 +12537,78 @@ occlusion table by integer triangle rasterisation and a "trilinear" three-direct
 AERO-03 green: inside a closed 2 m shell ten boxes carry none of the force head-on or at 30° yaw and 10° pitch
 (19 % without the table), and opening the front exposes their faces fully; a 3 m box behind a 2 m one is
 measured a third exposed.
+
+## 265. T2's vehicles steer their front wheels and drive all four through open differentials; no row twists them or pushes them through their middle (issue #118) (2026-12-17)
+
+**Found by** the terrain lab (bench 6, T2 at ×1): within 10 s many of the 2 t vehicles on the loam half tipped over or
+stood on end. Headless (`mud::scene(1)`, 10 s): 50 vehicles past 10° by 2.5 s, all just onto the loam at x ≈ 101 m
+and pitching nose down at 3 to 6 rad/s; at 10 s, 52 past 10°, 33 past 30°, 21 past 60°, the worst at 147°. The ledger
+stayed exact and the solver reported no fault.
+
+**The cause: the rig, not the soil.** Probed one vehicle at a time on T2's own ground, three faults of the ideal drive
+(§146), each a force no machine on wheels applies:
+- **The heading row twisted the body against four wheels fixed along it**, the fault §152 found on T4's tractors. A
+  rigid body on four unsteered wheels cannot yaw without sliding all four sideways, so any yaw rate the row asked for
+  saturated every wheel's sideways grip (`A c + N tan φ`, capped by the wheel's load of the step before), front against
+  rear: on a straight, 3 s in, the heading row held 21 kN·m. On the wet loam (Wong's sandy loam at 22 %, `φ` 38°,
+  against the wet clay's 6°) the grips are large, and a rear wheel's load and grip drove each other from step to step
+  (2.2, 0, 2.9, 0 kN). The two grip rows of one axle are the same row (one line of action through the body), so with
+  the heading and sideways rows the set was six rows of rank three, four of them at their bounds; at 3.208 s the body
+  moved 14.7° in roll and 2.6° in pitch in one step at an angular velocity under 0.1 rad/s, a move of position that no
+  velocity carried, the heading row held −745 kN·m the step after, and the vehicle lay over at 30°.
+- **The drive pushed through the body's middle**, 0.5 m over the axles where the wheels' compaction resistance acts
+  (§144): a couple that pitched the body nose down onto its front wheels. Onto the loam the front wheels' resistance
+  rose to 4.4 kN each, they carried 8.6 kN each against the rear's 5.3 and 2.2, and sank 33 cm (Bekker: 15 cm for a
+  quarter of 2 t), which raised their resistance further.
+- **A drive along the body's heading leaves a steered front wheel's resistance unopposed across it.** With the heading
+  row gone, the front wheels steered (§152's Stanley rule) and the drive along the body's heading at the axles' height
+  (§152's tractor rig), the vehicle crossing onto the loam stayed upright (5.3°), but the one on the loam half circle
+  went wide: the steered front wheels' resistance (4.8 kN on the outer one, 29 cm deep under the turn's load transfer)
+  acts along their heading, 19° into the turn, and pulled the front out with about 2.2 kN that nothing pushed back;
+  the front grips saturated, it yawed at 0.46 rad/s against the path's 0.625, the rule's drive rate (`v + k × miss
+  along`) chased its point to 13 m/s at 6.9 s and 50 m/s at 7.4 s, and it went over.
+
+**Decision** (`kn-stress`, `terrain/mud.rs`, `terrain/steering.rs`):
+- **Steered front wheels.** Each vehicle's front wheels are turned by the Stanley rule (Hoffmann, Tomlin, Montemerlo
+  and Thrun, ACC 2007), each about the one centre (Ackermann), within a 50° lock, as T4's tractors are (§152). The rule
+  is in `terrain/steering.rs` (`stanley`, `ackermann`), the same code as `tillage.rs`'s `Rig::steer`; T4 keeps its own
+  copy for now, so its results do not move. The sideways and heading rows stay on the body holding nothing.
+- **Four-wheel drive through open differentials.** One row pushes every wheel along its own heading at its axle with
+  the same force, which is what open differentials do (equal torque to each wheel, the wheels' speeds free); its sides
+  are the sum of the four wheels' headings and of their moments about the middle, so its rate is the sum of the wheels'
+  speeds along their headings, held at four times the rule's rate by a stiff controller (cap 1e8 N as before). So the
+  drive meets each wheel's resistance where it acts and along the same line: no couple pitches the body, and a steered
+  wheel's own thrust holds its resistance across the turn.
+- **Not changed:** the soil, the wheels, their rows and caps, the mass and the speed. Nothing is stiffened or clamped.
+  The fault was forces the scene applied that no wheeled machine applies.
+
+**Test** (`kn-stress`, `terrain/mud/tests.rs`, `t2s_vehicles_stay_upright_onto_round_and_off_the_loam`): three of T2's
+vehicles on T2's field for 10 s, one crossing onto the loam, one round the loam's half circle, one crossing off it,
+stay under 12° and within 0.5 m of their paths' points at the end. The ground's own give, from Bekker's rigid wheel
+(Wong 2008, eq. 4.4, `z ∝ W^(1/(n + 1/2))`, `n` 0.2): onto the loam 2.5° settled, about twice that while the front
+drops in; round the half circle at 0.32 g, 3.9 kN moves to the outer wheels (the turn's force 1 m over the soles,
+across 1.6 m), which sink about 24 cm against 7 cm: 6°, 8° once the roll moves the weight further out. Measured: 5.5°,
+8.2°, 1.4°; off the path 0.03, 0.25, 0.03 m. On main the three went over (172°, 27°, 120°). 25 s in the dev profile,
+like the other scene tests of `kn-stress`; run on to 40 s, nothing tilted further.
+
+**Before → after** (T2 at ×1, 10 s, headless, all 100 vehicles): at 10 s, vehicles past 10° 52 → 0, past 30° 33 → 0,
+past 60° 21 → 0, the worst 147° → under 8.2°; after, the worst at any time is 8.1°, and 30 vehicles passed 5° at some
+time (each crossing onto the loam or rounding its half circle). The middle's speed over the ground is 5.00 m/s on the
+straights and 4.2 to 5.0 m/s in the half circles; the test's vehicle is back within 0.25 m of its point after its turn.
+
+**Also changed by it:** T6's mud trucks (`mud::lane`) and bench 2's vehicles (`mud::looping`) are the same rig, so their
+results move too. T5's vehicles (`roads.rs`) and T6's dump trucks (`hauler.rs`) still drive on heading and sideways
+rows through their middles; they run straight, on dry ground or short shuttles, and nothing reported tips them, so they
+are left for their own issue if one comes.
+
+**Left, measured:**
+- **A rolling rigid wheel never climbs out of a depth deeper than its load needs.** The support is a crush row: it holds
+  any load up to Bekker's `W(z)` and pushes nothing back, so a wheel that sank past its load's depth (dropping in off the
+  clay, or the outer wheels in a loam turn) rides on at that depth on fresh ground. T2's vehicles that crossed onto the
+  loam ride 29 to 30 cm deep (Bekker: 15 cm; those that started on the loam, 16.5 cm) and meet 4 to 9 kN; after the
+  half circle a vehicle keeps 6.8° of roll on the straight. A rolling wheel's front arc loads fresh soil all the time,
+  so `W(z)` is the soil's push on it whatever it carries, and it would rise back to its load's depth; that is a change
+  to `kn-couple-terrain`'s wheel in every scene, and wants its own issue (with #109's unloading).
+- **The solver's 14.7° jump in one step** from a degenerate set of saturated rows against a row capped at 1e8 is a
+  solver question this fix takes away from T2 but does not answer. Reproduction: main at 7cf7134, one vehicle,
+  `vehicle(&mut world, 1, Lane { z: 10.0, ends: ENDS, radius: RADIUS }, 72.0)` on `ground(1)`, step 769.
