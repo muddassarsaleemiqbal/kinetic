@@ -10386,3 +10386,33 @@ given baffle (Abramson ch. 4's ring-baffle results) should replace it.
 ST-06 (14 × 2.6 × 2.6 m wagon of diesel, half full): ω 0.7903 rad/s bare and 2.6924 with 3 baffles, `m₁` 31 336 and
 22 733 kg, all within 0.01 % of the closed forms; braking at 1.5 m/s² the surge above `m a` is 44.9 kN bare and 13.8 kN
 baffled (3.26×); a pick-up on a slope matches the exact depth to 1e-9 m from level to 17°, starving where it should.
+
+## 190. Brushed DC machines and the alternator: new elements beside `DcMotor`, exact RL steps, an internal Newton, and a PI regulator (plan 1.15, part 6) (2026-12-17)
+
+`kn-net-dc` gains `DcMachine` (permanent-magnet, series and shunt fields) and `Alternator`. The design asks to
+upgrade the existing `DcMotor`; it is left as it was, because scenes B and C are built on it and replacing its
+backward-Euler inductance would change their hashes for no case's sake (it passes DC-08's time constant as it is:
+160.76 rad/s at `τ_m` against 160.81). `DcMachine::permanent` is the upgrade, and a scene can move to it when it
+wants exact RL steps.
+
+Each RL loop steps by its exact zero-order hold under its end-of-step voltage (`i' = α i + (1 − α) V / R`). The brush
+drop `V_b0 tanh(i / i_b0)` and a series field's flux `Φ_res + Φ_sat tanh(i / i_sat)` depend on the current being
+found, so the element solves its own scalar loop equation by Newton (its slope is `1 + G (V_b' + k Φ' ω)`, clamped
+positive; a series machine driven backwards fast enough to self-excite is not modelled) and gives the network the
+implicit derivative. A shunt machine's armature current depends on its field's voltage, so it declares no branch
+structure and the general solver takes its part. Winding resistance follows copper's 0.00393 /K. Compound fields
+are not built.
+
+The alternator is the design's single element: `E_rect = k Φ(i_f) |ω| − 2 V_d`, `I = soft_positive((E − V) / Z)`,
+`Z = √(R_s² + (p ω L_s)²)`, torque `−k Φ I`. The design's proportional regulator, sampled once a step, made a limit
+cycle at 240 Hz: with the field's lag of 0.1 s, any gain that held the bus within 50 mV gave a discrete loop pole
+beyond −1. The regulator is instead a proportional-integral law (0.5 /V, 5 /(V·s), integral held when the duty
+saturates), standing for the average of a real regulator's switching; it settles to the set point exactly. Its
+gains, the diode drop (0.9 V), and every machine constant in the tests (starter, shunt machine, alternator) are
+**estimates**; the set point (14.4 V at 25 °C, −24 mV/K) is the design's. Diode faults, the LIN trim and the
+starter's solenoid are left for 1.19.
+
+DC-08: stall 3.02857 N·m, no-load 254.400 rad/s, 160.76 rad/s at `τ_m` (0.03 % off). EM-01: at stall the series
+torque is the closed form's and `τ / i²` is `k / i_sat` unsaturated (both within 1 %); cranking against
+`2 N·m + 0.01 ω` the steady speed (273.5 rad/s), current (169.0 A) and sagged battery (11.03 V) match the closed form
+to its printed figures.

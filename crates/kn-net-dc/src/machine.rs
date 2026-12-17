@@ -1,0 +1,321 @@
+//! Brushed DC machines with wound or permanent fields (`machines-electric.md` §2.1): permanent-magnet, series and
+//! shunt, with saturation, brush drop, winding temperature and exact exponential (zero-order-hold) RL steps.
+//!
+//! The armature loop (Hughes & Drury, *Electric Motors and Drives*, 5th ed., ch. 3; Fitzgerald, Kingsley & Umans,
+//! *Electric Machinery*, 6th ed., ch. 7):
+//!
+//! ```text
+//! V_a = R i_a + L di_a/dt + V_b(i_a) + k Φ(i_f) ω,      τ = k Φ(i_f) i_a
+//! V_b(i) = V_b0 tanh(i / i_b0),      Φ(i) = Φ_res + Φ_sat tanh(i / i_sat)   (Φ ≡ 1 with magnets)
+//! ```
+//!
+//! A series machine's field carries the armature current (`R` and `L` are both windings'); a shunt machine's field
+//! has terminals of its own. Over a step each RL loop moves exactly as it would under its end-of-step driving voltage
+//! held (Franklin, Powell & Workman, *Digital Control of Dynamic Systems*, §4.3): `i' = α i + (1 − α) V / R` with
+//! `α = e^(−R Δt / L)`, so an armature whose `L/R` is under a step (a starter's, about 2 ms) takes its first step's
+//! current whole, where backward Euler lags it by up to a half (`validation.md` DC-05). The brush drop and the
+//! series field's flux depend on the current being found, so the element solves its own scalar equation by Newton.
+//!
+//! Resistances rise with the windings' temperature, `R = R₂₀ (1 + 0.00393 (T − 20 °C))` (annealed copper, IEC 60028).
+//! The existing [`crate::DcMotor`] is left as it was (backward Euler), since scenes are built on it
+//! (`docs/decisions.md` §190).
+
+use kn_units::{Amps, Henries, Kelvin, NewtonMeters, Ohms, RadiansPerSecond, VoltSecondsPerRadian, Volts};
+
+use kn_net_core::stamp::{add, at};
+use kn_net_core::{Branch, Ctx, Element, Node, PortKind};
+
+/// Annealed copper's resistance coefficient at 20 °C, 1/K (IEC 60028).
+const COPPER: f64 = 0.003_93;
+
+/// A wound field's flux against its current: `Φ_res + Φ_sat tanh(i / i_sat)`, per unit of the machine's `k`.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Saturation {
+    /// `Φ_sat`.
+    pub saturated: f64,
+    /// `i_sat`, where the curve bends.
+    pub knee: Amps,
+    /// `Φ_res`, the residual magnetism.
+    pub residual: f64,
+}
+
+impl Saturation {
+    /// Its flux and the flux's slope at field current `i`.
+    #[must_use]
+    pub fn flux(&self, i: f64) -> (f64, f64) {
+        let knee = self.knee.value();
+        let t = kn_math::det::tanh(i / knee);
+        (self.residual + self.saturated * t, self.saturated * (1.0 - t * t) / knee)
+    }
+}
+
+/// A DC machine's field.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Field {
+    /// Magnets: `Φ ≡ 1`.
+    Permanent,
+    /// A field in series with the armature.
+    Series {
+        /// Its resistance at 20 °C.
+        resistance: Ohms,
+        /// Its inductance.
+        inductance: Henries,
+        /// Its flux curve.
+        saturation: Saturation,
+    },
+    /// A field on terminals of its own.
+    Shunt {
+        /// Its resistance at 20 °C.
+        resistance: Ohms,
+        /// Its inductance.
+        inductance: Henries,
+        /// Its flux curve.
+        saturation: Saturation,
+    },
+}
+
+/// The current through a resistance and inductance after `dt` under `volts` held, from `i`, and its slope in `volts`.
+pub(crate) fn zoh(i: f64, r: f64, l: f64, dt: f64, volts: f64) -> (f64, f64) {
+    let alpha = if l > 0.0 { kn_math::det::exp(-r * dt / l) } else { 0.0 };
+    let g = (1.0 - alpha) / r;
+    (alpha * i + g * volts, g)
+}
+
+/// A brushed DC machine.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct DcMachine {
+    terminals: [Node; 4],
+    count: usize,
+    field: Field,
+    k: VoltSecondsPerRadian,
+    resistance: Ohms,
+    inductance: Henries,
+    /// The brush drop `V_b0` and its knee current.
+    brushes: (f64, f64),
+    winding: f64,
+    rate: f64,
+    angle: f64,
+    current: f64,
+    field_current: f64,
+}
+
+impl DcMachine {
+    fn with(terminals: [Node; 4], count: usize, field: Field, k: VoltSecondsPerRadian, r: Ohms, l: Henries) -> Self {
+        Self {
+            terminals,
+            count,
+            field,
+            k,
+            resistance: r,
+            inductance: l,
+            brushes: (0.0, 1.0),
+            winding: 293.15,
+            rate: 0.0,
+            angle: 0.0,
+            current: 0.0,
+            field_current: 0.0,
+        }
+    }
+
+    /// A permanent-magnet machine between its positive and negative terminals, armature `k`, `R` and `L`.
+    #[must_use]
+    pub fn permanent(positive: Node, negative: Node, k: VoltSecondsPerRadian, r: Ohms, l: Henries) -> Self {
+        Self::with([positive, negative, Node::REFERENCE, Node::REFERENCE], 2, Field::Permanent, k, r, l)
+    }
+
+    /// A series machine (a starter, a winch): armature `R` and `L`, with `field` (a [`Field::Series`]) in series.
+    #[must_use]
+    pub fn series(positive: Node, negative: Node, k: VoltSecondsPerRadian, r: Ohms, l: Henries, field: Field) -> Self {
+        Self::with([positive, negative, Node::REFERENCE, Node::REFERENCE], 2, field, k, r, l)
+    }
+
+    /// A shunt (or separately excited) machine: armature terminals, field terminals, and `field` (a
+    /// [`Field::Shunt`]).
+    #[must_use]
+    pub fn shunt(
+        armature: (Node, Node),
+        field_terminals: (Node, Node),
+        k: VoltSecondsPerRadian,
+        r: Ohms,
+        l: Henries,
+        field: Field,
+    ) -> Self {
+        Self::with([armature.0, armature.1, field_terminals.0, field_terminals.1], 4, field, k, r, l)
+    }
+
+    /// Gives it carbon brushes dropping `drop` (`V_b0`), rising to it as `tanh(i / knee)`.
+    #[must_use]
+    pub fn with_brushes(mut self, drop: Volts, knee: Amps) -> Self {
+        self.brushes = (drop.value(), knee.value());
+        self
+    }
+
+    /// Sets its windings' temperature (their resistances follow).
+    pub fn set_winding_temperature(&mut self, t: Kelvin) {
+        self.winding = t.value();
+    }
+
+    fn copper(&self) -> f64 {
+        1.0 + COPPER * (self.winding - 293.15)
+    }
+
+    /// The field current at the step's end under field voltage `volts` (a shunt field), and its slope.
+    fn field_at(&self, ctx: &Ctx, volts: f64) -> (f64, f64) {
+        match self.field {
+            Field::Shunt { resistance, inductance, .. } => {
+                zoh(self.field_current, resistance.value() * self.copper(), inductance.value(), ctx.dt.value(), volts)
+            }
+            Field::Permanent | Field::Series { .. } => (0.0, 0.0),
+        }
+    }
+
+    /// The flux and its slope in its own field current `i_f`, or in the armature's for a series field.
+    fn flux(&self, i: f64) -> (f64, f64) {
+        match self.field {
+            Field::Permanent => (1.0, 0.0),
+            Field::Series { saturation, .. } | Field::Shunt { saturation, .. } => saturation.flux(i),
+        }
+    }
+
+    /// The armature current at the step's end under armature voltage `va` (with field current `i_f` for a shunt
+    /// field), and its slopes in `va` and in `i_f`.
+    fn armature(&self, ctx: &Ctx, va: f64, i_f: f64) -> (f64, f64, f64) {
+        let c = self.copper();
+        let (r, l, series) = match self.field {
+            Field::Series { resistance, inductance, .. } => {
+                ((self.resistance.value() + resistance.value()) * c, self.inductance.value() + inductance.value(), true)
+            }
+            Field::Permanent | Field::Shunt { .. } => (self.resistance.value() * c, self.inductance.value(), false),
+        };
+        let (i0, g) = zoh(self.current, r, l, ctx.dt.value(), 0.0);
+        let (k, w) = (self.k.value(), self.rate);
+        let (drop, knee) = self.brushes;
+        let (phi_f, dphi_f) = if series { (0.0, 0.0) } else { self.flux(i_f) };
+        let solve_at = |i: f64| {
+            let (phi, dphi) = if series { self.flux(i) } else { (phi_f, 0.0) };
+            let t = kn_math::det::tanh(i / knee);
+            let f = i - i0 - g * (va - drop * t - k * phi * w);
+            let df = 1.0 + g * (drop * (1.0 - t * t) / knee + k * dphi * w);
+            (f, kn_math::det::max(df, 1e-6))
+        };
+        let mut i = self.current;
+        for _ in 0..60 {
+            let (f, df) = solve_at(i);
+            let step = f / df;
+            i -= step;
+            if step.abs() <= 1e-12 * (1.0 + i.abs()) {
+                break;
+            }
+        }
+        let (_, df) = solve_at(i);
+        (i, g / df, -g * k * dphi_f * w / df)
+    }
+
+    /// The flux at the step's end for armature current `i` and field current `i_f`.
+    fn flux_now(&self, i: f64, i_f: f64) -> f64 {
+        match self.field {
+            Field::Series { .. } => self.flux(i).0,
+            Field::Permanent | Field::Shunt { .. } => self.flux(i_f).0,
+        }
+    }
+
+    /// The armature and field currents at terminal potentials `v`.
+    fn currents(&self, ctx: &Ctx, v: &[f64]) -> (f64, f64) {
+        let (i_f, _) = self.field_at(ctx, at(v, 2) - at(v, 3));
+        (self.armature(ctx, at(v, 0) - at(v, 1), i_f).0, i_f)
+    }
+
+    /// The armature current.
+    #[must_use]
+    pub const fn current(&self) -> Amps {
+        Amps::new(self.current)
+    }
+
+    /// The field current (the armature's, for a series field; zero with magnets).
+    #[must_use]
+    pub const fn field_current(&self) -> Amps {
+        match self.field {
+            Field::Series { .. } => Amps::new(self.current),
+            Field::Shunt { .. } => Amps::new(self.field_current),
+            Field::Permanent => Amps::ZERO,
+        }
+    }
+
+    /// The torque on its shaft, `k Φ i_a`.
+    #[must_use]
+    pub fn torque(&self) -> NewtonMeters {
+        NewtonMeters::new(self.k.value() * self.flux_now(self.current, self.field_current) * self.current)
+    }
+
+    /// Its back-EMF.
+    #[must_use]
+    pub fn back_emf(&self) -> Volts {
+        Volts::new(self.k.value() * self.flux_now(self.current, self.field_current) * self.rate)
+    }
+
+    /// Its shaft speed.
+    #[must_use]
+    pub const fn speed(&self) -> RadiansPerSecond {
+        RadiansPerSecond::new(self.rate)
+    }
+}
+
+impl Element<f64> for DcMachine {
+    fn terminals(&self) -> &[Node] {
+        self.terminals.get(..self.count).unwrap_or(&[])
+    }
+
+    fn nonlinear(&self) -> bool {
+        !matches!(self.field, Field::Permanent) || self.brushes.0 > 0.0
+    }
+
+    fn branches(&self) -> &[Branch] {
+        // A shunt machine's armature current depends on its field's voltage: no branch structure.
+        if self.count == 2 { &[Branch::Pair(0, 1)] } else { &[] }
+    }
+
+    fn eval(&self, ctx: &Ctx, v: &[f64], flows: &mut [f64], jac: &mut [f64]) {
+        let n = self.count;
+        let (i_f, gf) = self.field_at(ctx, at(v, 2) - at(v, 3));
+        let (i, ga, gx) = self.armature(ctx, at(v, 0) - at(v, 1), i_f);
+        let mut pair = |(p, q): (usize, usize), current: f64, rows: (usize, usize), g: f64, both: bool| {
+            if both {
+                add(flows, p, current);
+                add(flows, q, -current);
+            }
+            add(jac, p * n + rows.0, g);
+            add(jac, p * n + rows.1, -g);
+            add(jac, q * n + rows.0, -g);
+            add(jac, q * n + rows.1, g);
+        };
+        pair((0, 1), i, (0, 1), ga, true);
+        if n == 4 {
+            pair((2, 3), i_f, (2, 3), gf, true);
+            pair((0, 1), 0.0, (2, 3), gx * gf, false);
+        }
+    }
+
+    fn commit(&mut self, ctx: &Ctx, v: &[f64]) {
+        let (i, i_f) = self.currents(ctx, v);
+        self.current = i;
+        self.field_current = i_f;
+    }
+
+    fn port(&self) -> Option<PortKind> {
+        Some(PortKind::Rotary)
+    }
+
+    fn set_motion(&mut self, rate: f64, position: f64) {
+        self.rate = rate;
+        self.angle = position;
+    }
+
+    fn motion(&self) -> (f64, f64) {
+        (self.rate, self.angle)
+    }
+
+    fn effort(&self, ctx: &Ctx, v: &[f64]) -> f64 {
+        let (i, i_f) = self.currents(ctx, v);
+        self.k.value() * self.flux_now(i, i_f) * i
+    }
+}

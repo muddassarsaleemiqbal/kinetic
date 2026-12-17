@@ -1,7 +1,7 @@
 [package]
 name = "kn-net-dc"
 version = "0.1.0"
-description = "DC electrical elements: battery, resistor, switch, cable, lamp, fuse, chopper and DC motor."
+description = "DC electrical elements: battery, resistor, switch, cable, lamp, fuse, chopper, DC motor, brushed DC machines and alternator."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
