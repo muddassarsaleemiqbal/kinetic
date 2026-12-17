@@ -266,7 +266,7 @@ only work before it, and only because it is a few lines inside code already bein
 
 | Step | Deliverables | Exit |
 | --- | --- | --- |
-| **F-core** (with the core, only if free) | `throughput()` and `dissipated()` counters in `kn-net-core` elements; nothing else | Counters equal `Σ flow Δt` to `1e-12` relative over a 1-hour run; no measurable change in the stress scenes' times |
+| **F-core** (with the core, only if free; measured not free, so moved into F1: `decisions.md` §128) | `throughput()` and `dissipated()` counters in `kn-net-core` elements; nothing else | Counters equal `Σ flow Δt` to `1e-12` relative over a 1-hour run; no measurable change in the stress scenes' times |
 | **F0 spike** (with `rendering.md` step 2.0, about 3 days) | Conductor impostors on 49,300 lines of the 100,000-part vehicle, the ghost layer, depth-dependent halos; measured on the M4 | §6's GPU rows re-estimated; impostors or swept meshes chosen; an entry in `docs/decisions.md` |
 | **F1** (Phase 2, with the renderer baseline) | `kn-flow-map` (contract, palettes, CVD checks), `kn-couple-flow`, the instanced pass, ghost layer, Electrical and Fluids lenses, hover read-outs in both layers, slow motion, the agent player's flow checks | **BS-11** at budget, signed off; FV-01 to FV-14 green; networks lab moved onto the new pass |
 | **F2** (Phase 2, with the builder) | Schematic mode (`kn-schematic`) for DC, AC, hydraulic and pneumatic circuits, linked selection, SVG/PDF export; probes and CSV | A maker's trailer-lights circuit and log-splitter hydraulics exported and checked against hand-drawn references (MKR cases, `validation.md`) |

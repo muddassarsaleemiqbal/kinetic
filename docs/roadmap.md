@@ -314,7 +314,7 @@ Where the designs left an order open or two documents differ, this roadmap chose
 10. **Phase 5 includes the sports car** (`PLAN.md` §16.6), **the tractor and the construction machines** (§23.2) beside
     `PLAN.md` §10's list, and puts the machines first in each lane (§23.4).
 11. **The flow view's F-core counters** go in with 1.06's hooks, since they are a few lines in `kn-net-core`, only if
-    they cost nothing measurable (`flow-view.md` §8).
+    they cost nothing measurable (`flow-view.md` §8). They did not (`decisions.md` §128), so they moved to F1.
 
 ---
 
