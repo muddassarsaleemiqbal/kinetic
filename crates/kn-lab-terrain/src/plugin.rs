@@ -13,7 +13,7 @@ impl Plugin for TerrainLabPlugin {
         app.insert_resource(sim::Lab::new())
             .init_resource::<look::Looks>()
             .init_resource::<ground::GroundLook>()
-            .add_systems(Startup, (camera::spawn, panel::spawn, sim::spawn_light))
+            .add_systems(Startup, ((camera::spawn, sim::expose).chain(), panel::spawn, sim::spawn_light))
             .add_systems(
                 Update,
                 (

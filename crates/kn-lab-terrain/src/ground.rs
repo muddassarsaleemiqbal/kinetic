@@ -11,6 +11,7 @@ use kn_terrain_world::{CELL, CellPos, World as Ground};
 use kn_units::Meters;
 
 use crate::look::Drawn;
+use crate::palette;
 use crate::sim::Lab;
 
 /// Quads along each side of the height field.
@@ -30,7 +31,7 @@ pub(crate) enum Shade {
     /// The soil at its top: the loose soil lying on it, or the bank's layer at the depth it has been cut to.
     #[default]
     Soil,
-    /// Its wetness, dry tan to saturated blue.
+    /// Its wetness, dry tan through slate to saturated deep blue.
     Wetness,
     /// Its height over the square, low dark to high light.
     Height,
@@ -71,23 +72,6 @@ pub(crate) struct Field(Handle<Mesh>);
 /// A drawn parcel.
 #[derive(Component)]
 pub(crate) struct Flying;
-
-/// A soil's colour.
-const fn soil_colour(kind: SoilKind) -> [f32; 3] {
-    match kind {
-        SoilKind::Sand => [0.86, 0.76, 0.52],
-        SoilKind::Loam => [0.45, 0.33, 0.2],
-        SoilKind::Clay => [0.62, 0.38, 0.26],
-        SoilKind::Gravel => [0.6, 0.58, 0.55],
-        SoilKind::Peat => [0.22, 0.16, 0.11],
-        SoilKind::Silt => [0.66, 0.6, 0.48],
-        SoilKind::Snow => [0.94, 0.95, 0.98],
-        SoilKind::CrushedRock => [0.5, 0.5, 0.52],
-    }
-}
-
-/// The bedrock's colour, where the soil has been cut away to it.
-const ROCK: [f32; 3] = [0.36, 0.36, 0.38];
 
 /// The soil at the top of `cell`: the loose kind with the most ticks lying on it, or the bank's layer at the depth
 /// it has been cut to; `None` on bedrock.
@@ -143,18 +127,11 @@ fn field(lab: &Lab, shade: Shade) -> Mesh {
     let colours: Vec<[f32; 4]> = cells
         .iter()
         .map(|&(_, _, cell, y)| {
-            let [r, g, b] = match shade {
-                Shade::Soil => top_soil(ground, cell).map_or(ROCK, soil_colour),
-                Shade::Wetness => {
-                    let w = f32::from(ground.moisture(cell)) / 255.0;
-                    [0.82 - 0.66 * w, 0.72 - 0.42 * w, 0.52 + 0.3 * w]
-                }
-                Shade::Height => {
-                    let t = f32_of((y - low) / span);
-                    [0.15 + 0.75 * t, 0.2 + 0.7 * t, 0.15 + 0.6 * t]
-                }
-            };
-            [r, g, b, 1.0]
+            palette::vertex(match shade {
+                Shade::Soil => top_soil(ground, cell).map_or(palette::ROCK, palette::soil),
+                Shade::Wetness => palette::wetness(ground.moisture(cell)),
+                Shade::Height => palette::height(f32_of((y - low) / span)),
+            })
         })
         .collect();
     let mut indices = Vec::new();
@@ -228,7 +205,7 @@ pub(crate) fn parcels(
     let (mesh, material) = look
         .parcel
         .get_or_insert_with(|| {
-            let [r, g, b] = soil_colour(SoilKind::Loam);
+            let [r, g, b] = palette::soil(SoilKind::Loam);
             (
                 meshes.add(Cuboid::new(0.15, 0.15, 0.15)),
                 materials.add(StandardMaterial { base_color: Color::srgb(r, g, b), ..default() }),

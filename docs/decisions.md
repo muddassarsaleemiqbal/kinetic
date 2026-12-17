@@ -12674,3 +12674,35 @@ frame per drawn frame, so a lab run at a second a frame covers only a few). What
 
 Kept: `kn-stress`'s example `terrain_growth` (`-- <scene> [scale] [frames] [every]`), which prints these counts and
 the frame times for any terrain scene, so the speed phase can check the same curve.
+
+## 267. The terrain lab's colours: vertex colours in linear RGB, and an exposure for its sun (issue #123) (2026-12-17)
+
+**Cause.** Two faults together. (1) The ground's colours were written into the mesh's vertex colours as sRGB values,
+but Bevy reads `Mesh::ATTRIBUTE_COLOR` as linear RGB and puts it straight into the shader's base colour
+(`bevy_pbr` 0.20, `pbr_fragment.wesl`), so every colour showed lighter and greyer than chosen (sRGB 0.5 shown as
+0.74). (2) The camera kept Bevy's default exposure, EV100 9.7 (`Exposure::BLENDER`), under the lab's 18,000 lx sun.
+Bevy's diffuse is `albedo / π · E · cos θ` scaled by `2^-EV100 / 1.2` (Filament's physically based camera, which
+`Exposure` follows), so a white surface on flat ground read about 4.8 before tonemapping: every colour was pushed
+four times over the top, and the tonemapper took it to near white. The wetness view, whose dry end was already a
+pale tan, came out nearly white.
+
+**Fix** (`kn-lab-terrain`, `palette.rs`). Colours are chosen in sRGB and handed to the mesh through
+`Color::srgb(..).to_linear()`. The camera's exposure is set from the sun: `EV100 = log2(E cos θ / (π · 1.2 · 0.8))`,
+12.27 for 18,000 lx at the lab's sun angle, so the sun alone lights a white surface on flat ground to 0.8, and the
+ambient light is set to 0.2 at that exposure (brightness about 1,190), so flat ground in sun shows its own colour
+and a face turned from the sun still shows a fifth of it. The sun keeps its illuminance; the exposure follows it.
+
+**Palette.** The soils are re-picked so that any two of the eight and the bedrock differ by at least 10 in CIE ΔE76, the
+closest two by 21.9 (2.3 is a just-noticeable difference; Sharma, *Digital Color Imaging Handbook*, 2003): gravel,
+crushed rock and bedrock had been three near greys. Wetness runs dry tan, through slate at half, to saturated deep blue,
+each half blended in sRGB; its lightness falls with every step of the moisture byte, from 78 to 25 in L*, and the
+benches' three wetnesses (bytes 64, 153 and 242) differ pairwise by at least 20 in ΔE76. Height runs dark green to pale.
+All of this is tested in `palette/tests.rs`.
+
+**Why the exposure and not the light.** Lowering the sun to about 3,000 lx would give the same picture at Bevy's
+default exposure, but an exposure set from the light keeps the lab's light physical and keeps the bodies'
+materials, which were washed out too, right with it. The other labs light their scenes the same way (15,000 to
+20,000 lx at the default exposure) and are left as they are (not this issue); the same fix would suit them.
+
+**Not verified here.** No screen on the development machine: the arithmetic is tested, the picture is not. The
+tonemapper (Bevy's default, TonyMcMapface) still bends the brightest colours; snow in full sun is the one to look at.
