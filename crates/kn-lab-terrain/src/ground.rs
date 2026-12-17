@@ -1,27 +1,23 @@
 //! The ground as a height field read from the terrain's own surface (solid and loose, `World::surface`) over the
-//! square the bench's bodies span, made again every half second as the machines press and cut it; coloured by the
-//! soil at its top, its wetness or its height (`V`); and the soil in flight as small cubes.
+//! square round the bench's bodies and the ground it has made (`extent`), made again every half second as the
+//! machines press and cut it; coloured by the soil at its top, its wetness or its height (`V`); and the soil in
+//! flight as small cubes.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use kn_shell::draw::f32_of;
 use kn_terrain_soil::SoilKind;
-use kn_terrain_world::{CELL, CellPos, World as Ground};
+use kn_terrain_world::{CellPos, World as Ground};
 use kn_units::Meters;
 
+use crate::extent::{self, QUADS};
 use crate::look::Drawn;
 use crate::palette;
 use crate::sim::Lab;
 
-/// Quads along each side of the height field.
-const QUADS: u32 = 160;
 /// Frames between two height fields: half a second at 60 fps.
 const EVERY: u32 = 30;
-/// The margin round the bodies' square, and its least and greatest side, m.
-const MARGIN: f64 = 6.0;
-const LEAST: f64 = 16.0;
-const MOST: f64 = 256.0;
 /// Parcels drawn at most.
 const PARCELS: usize = 400;
 
@@ -85,33 +81,10 @@ fn top_soil(ground: &Ground, cell: CellPos) -> Option<SoilKind> {
     ground.strata(cell).and_then(|s| s.kind_at(cut))
 }
 
-/// The square to draw: its west and north edges, and its quad's side, all m; the bodies' square with a margin.
-fn square(lab: &Lab) -> (f64, f64, f64) {
-    let world = &lab.site.world;
-    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
-    for b in world.bodies() {
-        let small = world.shape(b).is_some_and(|s| s.volume().value() < 1e6);
-        if let (true, Some(pose)) = (small, world.pose(b)) {
-            let p = pose.position;
-            lo = [lo[0].min(p.x), lo[1].min(p.z)];
-            hi = [hi[0].max(p.x), hi[1].max(p.z)];
-        }
-    }
-    if lo[0] > hi[0] {
-        (lo, hi) = ([0.0; 2], [0.0; 2]);
-    }
-    let side = (hi[0] - lo[0]).max(hi[1] - lo[1]) + 2.0 * MARGIN;
-    let side = side.clamp(LEAST, MOST);
-    let quad = CELL.value() * libm::ceil(side / f64::from(QUADS) / CELL.value());
-    let whole = quad * f64::from(QUADS);
-    let mid = [0.5 * (lo[0] + hi[0]), 0.5 * (lo[1] + hi[1])];
-    (mid[0] - 0.5 * whole, mid[1] - 0.5 * whole, quad)
-}
-
 /// The height field over the square, shaded by `shade`.
 fn field(lab: &Lab, shade: Shade) -> Mesh {
     let ground = lab.site.terrain().world();
-    let (west, north, quad) = square(lab);
+    let (west, north, quad) = extent::square(extent::shown(&lab.site));
     let n = QUADS + 1;
     let mut cells = Vec::new();
     for i in 0..n {

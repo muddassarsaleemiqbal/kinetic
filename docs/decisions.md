@@ -12720,3 +12720,20 @@ lab which benches take a wetness. On those the panel reads "dry ground" and so o
 "its own wetness (M does not apply)", and `M` does nothing there. The wetness view (`V`) still shows those benches'
 real moisture, cell by cell, which is what they hold. The label is tested for every bench in `panel/tests.rs`.
 Display only: no site is built or stepped differently.
+
+
+## 269. The terrain lab draws the ground round what the bench has made, not only its bodies (issue #120) (2026-12-17)
+
+**Cause.** The drawn ground was the square round the bench's bodies plus 6 m. On bench 5 the bodies are the
+outrigger's pad and the mat, at z = 4 and 12 m, so the square ended about z = 18 m; the two pits, cut at
+z = 24–28 m (sand) and 40–44 m (clay) with their soil laid at x = 8–12 m, are ground with no body on it.
+
+**Fix** (`extent.rs`). The square now holds the bodies and every made fine patch (`World::patch_keys`, each 4 m),
+since the terrain makes a patch wherever the ground has been cut, pressed or had soil laid on it: what the bench has
+done to its ground is drawn, whether a body is there or not. Bench 5's square runs from the pads to past the clay
+pit; tested against the real bench in `extent/tests.rs`. The height field keeps its 160 quads a side, so a wider
+square has coarser quads (bench 5: 0.375 m, a pit 11 quads across).
+
+**Why patches, not a list of the bench's places.** A bench could declare where it wants drawing, but that is one
+more thing each bench must keep right; the made patches are the terrain's own record of where it changed and need
+nothing from the bench.
