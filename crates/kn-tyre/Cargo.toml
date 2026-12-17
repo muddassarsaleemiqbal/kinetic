@@ -1,0 +1,17 @@
+[package]
+name = "kn-tyre"
+version = "0.1.0"
+description = "Pneumatic tyres: the anisotropic brush with combined slip, relaxation and the series row's coefficients, the gas spring, heat, wear and water, enveloping, soft ground through the terrain seam, and sizes from ETRTO, ISO and TRA designations."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-terrain-soil.workspace = true
+kn-terrain-contact.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true
