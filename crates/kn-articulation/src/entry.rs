@@ -93,7 +93,7 @@ impl core::fmt::Debug for CouplingEntry {
     }
 }
 
-/// A compliant coupling's rows (`docs/decisions.md`, §1XX): each row `t` a velocity constraint on its joints,
+/// A compliant coupling's rows (`docs/decisions.md`, §133): each row `t` a velocity constraint on its joints,
 /// `Σ J_tk q̇_k − b_t + Σ_s Γ_ts λ_s = 0`, solved in the substep's joint blocks with the coupling's whole compliance
 /// `Γ = Y / h` (`h` the substep): an implicit damper of matrix `Jᵀ Y⁻¹ J` about the target rates. A network's ports
 /// coupled through its nodes take it (`kn-couple`): each row a node, `J` the oil (or charge) the ports move there per

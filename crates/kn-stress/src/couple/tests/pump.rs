@@ -114,7 +114,7 @@ fn gain(dense: f64) -> (f64, f64) {
 /// diverges where both ports are stiff against their joints (`docs/decisions.md`, §103). Measured at `55171dd`: 28 J
 /// at the opening; eleven steps later the rotor turned backwards at 4,800 rad/s (530 J). The same rig with a rotor four
 /// times as dense held. The pump and the cylinder are now one group, solved in the multibody step through the oil's
-/// impedance (`kn-couple`, `group.rs`; §1XX): 32.5 J at the opening, and at most 90 % of it after.
+/// impedance (`kn-couple`, `group.rs`; §133): 32.5 J at the opening, and at most 90 % of it after.
 #[test]
 fn an_unpowered_light_rotor_pumping_a_light_load_gains_no_energy() {
     let (at_opening, most) = gain(1.0);

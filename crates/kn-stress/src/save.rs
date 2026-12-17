@@ -138,7 +138,7 @@ mod tests {
     }
 
     /// Scene E (the hydraulics: each machine's pump and cylinders coupled through their oil, as compliant couplings
-    /// the world solves with their joints, decisions §1XX) saved after its couplings were made goes on bit for bit:
+    /// the world solves with their joints, decisions §133) saved after its couplings were made goes on bit for bit:
     /// the couplings' rows and held impulses are the world's save, and which couplings its port groups made is the
     /// stage's (`Coupled::save_groups`). Read back without the latter, the copy made its couplings again and parted.
     #[test]

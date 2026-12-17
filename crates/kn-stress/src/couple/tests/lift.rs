@@ -20,7 +20,7 @@ use crate::{Coupled, DT_COUPLED, Stage};
 /// of a 0.238 m cylinder (0.119 m rod, 1 m stroke) whose rod end drains to another; the cylinder lifts a 0.66 m steel
 /// cube (2,260 kg) on a slider from the bottom of its travel, so the cap end holds about 5 bar. The oil in the cap end
 /// is a spring of `D² β / V` ≈ 20 N·m/rad at the shaft, `h² k / J` ≈ 7 at 1/240 s: the two ports are stiff against
-/// their joints, as the seed's were (`docs/decisions.md`, §103 and §1XX).
+/// their joints, as the seed's were (`docs/decisions.md`, §103 and §133).
 ///
 /// After 1 s the rig turns steadily (its electrical time constant, `J_eff R / k²`, is under a millisecond; the
 /// block's on the oil, `√(m / k)`, about one). There the motor's torque `k (E − k ω) / (R + R_b)` (Hughes & Drury,

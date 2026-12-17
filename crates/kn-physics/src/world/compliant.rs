@@ -1,5 +1,5 @@
 //! Compliant couplings (`kn-articulation`, [`Compliant`]): rows on joints' rates with a dense compliance, set each
-//! step, which the joint blocks solve implicitly in every substep (`docs/decisions.md`, §1XX). A network's ports that
+//! step, which the joint blocks solve implicitly in every substep (`docs/decisions.md`, §133). A network's ports that
 //! push each other through its nodes (a pump and the cylinder it feeds) are coupled through one (`kn-couple`).
 
 use kn_articulation::{Compliant, CouplingEntry, JointPlace, JointPos};
@@ -113,7 +113,7 @@ impl World {
     /// scene A's linkages, its pumps' and cylinders' ports coupled, opened a loop joint 5 to 29 mm within 4.6 s where
     /// a steering cylinder came to its stop, its stop and the loop joints of its linkage near dependent in the
     /// projection (`kn-constraint`, `project.rs`), and its displacements, ten times scene A's on its lines, carried the
-    /// linkage off it (`docs/decisions.md`, §1XX).
+    /// linkage off it (`docs/decisions.md`, §133).
     pub(crate) fn closes_a_loop(&self, joints: impl IntoIterator<Item = usize>) -> bool {
         let mut trees: Vec<usize> = joints
             .into_iter()

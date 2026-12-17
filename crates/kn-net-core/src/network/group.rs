@@ -1,5 +1,5 @@
 //! The ports of one part coupled through its nodes, for the multibody solver to take inside its own step
-//! (`docs/decisions.md`, §1XX).
+//! (`docs/decisions.md`, §133).
 //!
 //! A port's own line (`ports.rs`) is its effort's fall with its own rate, every other port held at its rate: the
 //! diagonal of the part's port matrix `C_ij = −∂effort_i/∂rate_j`. Two stiff ports on one chamber (a pump and the

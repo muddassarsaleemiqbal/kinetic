@@ -118,6 +118,7 @@ A per-domain `gmin` shunt keeps an isolated node solvable: a single 1e-12 for ev
    `A²/(G + C/Δt)`);
 3. the multibody solver applies `effort − c (ω − ω₀)` as a joint drive with the damping solved implicitly in every
    substep (`kn_physics::Drive`, new): stable at any stiffness (test: `c h / J` = 106 settles without overshoot);
+   ports on one part whose oil or charge couples them also take the part's port matrix there as rows (§133);
 4. the potentials are moved along the same line to the joint's actual mean rate over the step, Newton finishes
    them where the network is nonlinear, and the elements commit.
 
@@ -7174,6 +7175,9 @@ motor by its outlet's pressure it gives its shaft a ninth more than the oil give
 **Nothing else changed.** The fuzz seeds named in #46 (100079, 100087, 100103, 100107, 100163, 100187, 101235, 108747,
 112939, 200403, 200911, 201035, 201431, 201455) hold on main; 401583 fails as before. #46 stays open on this design.
 
+**Made in §133**, as rows by node rather than the rank-one or pairwise couplings above, with the ports' joints
+ending their free motion at the end rate, and with machines whose trees a loop closes on left to their lines.
+
 ## 104. #43: a contact's projection turns a sprung joint with no spring force in it, so a jammed chain spins up (no fix landed) (2026-12-16)
 
 **The fault** (fuzz seed 100096; reduced to `a_falling_chain_jammed_on_a_sprung_ball_gains_no_energy`, `kn-physics`,
@@ -8253,3 +8257,159 @@ material damping ratio per soil; it is listed in #109 and the stillness is not a
 
 **Next in 1.10.** The cutting row on `Resist` with its dependent vertical, bucket payloads through
 `set_body_payload`, rigid bodies on the height field, then the lab and scenes T1–T6.
+
+## 133. Two stiff ports on one chamber are coupled inside the multibody step (#46) (2026-12-17)
+
+**The fault** is §103's: each port's drive line carries only its own fall, the diagonal `C_ii` of its part's port
+matrix, so two stiff ports on one chamber (seed 401583's light rotor turning a pump that feeds a cylinder) feel each
+other a step late, a block-Jacobi split that diverges once both are stiff against their joints. §103's design is made
+here, with the changes below where it met the solver.
+
+**The rows** (`kn-net-core`, `network/group.rs`). For each part with two or more moved ports the step finds a
+`PortGroup`: one row a node, each port's coefficient there `J_ti = sgn(F_ti) √(E_ti F_ti)` (`F_ti` the flow the port
+draws from node `t` per unit of its rate, `E_ti` its effort's slope with that node's potential, each read by a nudge),
+the part's impedance between the rows' nodes `Z = (G⁻¹)_TT` from the step's own factorisation (`Lu::solve_at`, one
+back-substitution a node), and each node's potential `x_t` at the solve. A transformer port (a cylinder's area, a pump's
+displacement) has `E = F`, so `Jᵀ Z J` is exactly the network part of `C`; a pump's efficiency makes `E_t = r F_t` and
+the geometric mean keeps `C`'s diagonal and rank, leaving the off-diagonal remainder (of the order of `1/η − 1/√η`) on
+the lines. This is §103's general case: rows by node rather than §103's rank-one coupling by part, because a part with a
+valve between two chambers is not rank one, and rather than pairwise couplings, which neither cover three ports on one
+node nor stay positive definite. A port whose `E_ti F_ti` is not positive (a motor's back-EMF behind its resistance) has
+no row and keeps its line. AC parts (phasor potentials) are left to their lines. Test: `kn-net-fluid`, `tests/group.rs`,
+a pump and the cylinder it feeds form one group whose `Jᵀ Z J` is their port matrix found by nudging (to 1 %, the cross
+terms to their geometric mean).
+
+**The coupling** (`kn-physics`, `world/compliant.rs`; `kn-constraint`). A compliant coupling (`add_compliant_coupling`,
+set each step by `set_compliant_coupling`) is a set of bilateral rows on at most `MOST_ROW_JOINTS` (3) joints each, `J
+q̇ − b + Γ λ = 0`, with `Y` the inverse of `Z`'s symmetric part over the rows kept (the part's admittance), `Γ = Y / h`
+and the target `b = J r + Y x`. At the rates solved at the rows' impulse over a substep is then `h x`, the nodes'
+potentials the network found, and it falls with the joints' motion from those rates as the part's own stiffness says: `λ
+= h (x − Z (J q̇ − J r))`. They are solved in the blocks' `Terms { soft }` as a rope's span is (`Kind::Compliant`), with
+the joints of every tree they touch, in every substep. `kn-couple` (`group.rs`, `Groups`) sets them each step, called by
+the step driver (below), and the ports' lines give up what they carry, the push `(Jᵀ x)_i` and the fall `(Jᵀ Z J)_ii`,
+so nothing counts twice; they give it up only if the world accepted the rows (`compliant_coupling(c).rows` not empty),
+so a refused group stays on its lines. Test: `kn-physics`, `tests/compliant.rs`, two carriages on one compliant row are
+the implicit damper its admittance stands for (velocity to 1e-8 of the closed form, momentum kept, each moving `h q̇` a
+substep, at 1 and 4 substeps).
+
+**Not built on §123's external rows.** §123 landed while this was made, and it is the solver's other door for rows
+from outside, so it was weighed first. It does not fit, and widening it would cost every external row:
+- an external row is one scalar `J v` on at most two sides with its own scalar compliance; a part's rows are one a node,
+  each on up to three joints (every port at its node: a pump, a cylinder, a second cylinder), and their compliance
+  `Γ = Y / h` is a full matrix across the rows: a valve between two chambers couples their nodes, and a diagonal `Γ`
+  is exact only where `Z` is. Diagonalising `Y` puts every joint on every row, past two sides (it is the "rows by
+  joint" tried below);
+- §123's `Compliant` kind is a spring-damper whose position it carries from substep to substep, its impulse split
+  between the biased and relaxing passes by Newmark's rule; these rows are a damper about a target set each step from
+  the network's solve, with no position, their impulse held through the next free motion and their joints moved by
+  their end rate, because the network counts the oil by the joints' end rates. The integration differs on purpose.
+
+So the rows stay their own kind (`Kind::Compliant`, beside `Kind::External`), solved in the same blocks through the same
+`Terms { soft }` path; `ExternalEntry` and its block path are untouched, and a rigid coupling's record is as it was.
+
+What the solver needed besides §103's list:
+- *Where the joints end.* The network commits at each port's mean rate over the step, `Δq / h`. A joint's position
+  normally moves by the free motion's own integration and then by its correction, which is not `h q̇_end`; the rows'
+  pressure then drifts from the oil the network counts (`½ h² q̈` a step, which pumped seed 401583's chamber). So every
+  link of a tree that a compliant coupling reaches, and of every tree tied to those by rigid couplings (to a fixpoint),
+  is marked before the free motion (`substep.rs`, `mark_by_end_rate`), and its free motion ends at `q_start + h q̇_free`
+  (`kn-articulation`, `rk4.rs`, `end_rate_positions`, with forward kinematics before the articulated quantities are
+  read); the usual fix then gives `q_start + h q̇_end`. A marked tree takes the serial path (no branch-by-branch step);
+  unmarked trees are bit-identical. Marking only the coupled joints, after the free motion, broke stops (scene A's boom
+  ran 55 mm past one) and loops; marking only the coupled joints before it left a pump's rigidly coupled shaft 23 mm a
+  substep apart from its partner and fought friction sticks at stops.
+- *The held impulse.* A compliant row's `λ` is held through the next free motion (`held.rs`) and starts its solve, as a
+  ratio coupling's is: the oil's push on a load is there before the solve, not found from zero each substep.
+- *Projection.* The rows are never projected (`project.rs`) or reduced as equalities (`block/reduce.rs`): they are soft.
+  A block that they join is solved whole for velocities but projected by its parts (`Block::parts`), the blocks its
+  other rows form alone, each keeping its own reduction; projecting the joined block whole made it 170 dense rows and
+  opened loops by 6 mm. The dense factorisation (`dense.rs`) takes soft rows after every independent rigid row, so a
+  stop on a coupled joint is judged against the rigid rows alone and keeps its pivot; a soft row is dropped only where
+  its pivot is rounding of its own diagonal (a cylinder's two chambers on one slider are dependent rows: their
+  compliance shares them).
+- *Loops.* A compliant coupling is refused (`add` gives `NotCouplable`; `set` leaves it slack, not counted as refused)
+  where a loop joint closes on any tree of its joints (`World::closes_a_loop`). With scene A's linkages coupled, the
+  steering stop's rows and the loops' rows were near-dependent in the projection and the loops opened 5–29 mm by 4.6 s.
+  Those machines (scenes A and F) keep their lines and their hashes.
+- *State text.* `Stage::by_end_rate` is left out of `Stage`'s `Debug` while false, and `CouplingEntry::compliant` while
+  `None`: the stress hash reads them, and the derived text moved scenes G and H without moving their physics (§119's
+  lesson). The hand-written `Debug` of `Stage` follows the derived one field for field, §121's `v_damp` included.
+
+**On main's step (§120–§127).** The work was first made on §119 and brought onto §130:
+- *The step driver* (§127). `Domain` gains two phases' hooks, each a no-op unless a domain has them: `prepare`, in the
+  read phase before the domain senses (the couplings its groups found at the last step are added to the world, a
+  change of structure a step's own solve must not make), and `couple`, in the networks phase after the domain's drive
+  lines (its groups' rows set on their couplings, its lines given up what they carry). `couple` is given the domain's
+  own lines alone: the old stage gave every network's lines and a port's line was found by its joint, which could have
+  taken another network's line on the same joint. `kn-stress`'s `Coupled` does both for real-valued networks
+  (`Grouped`: `f64` yes, `Complex` no, as an AC part's potentials are phasors and finding its groups costs its every
+  solve for nothing).
+- *Added inertia and body damping* (§120, §121) enter the articulated inertias the rows' blocks read, as they do any
+  row's; nothing here reads them apart. A marked tree's free motion still integrates its velocities with them; only its
+  hinges' and sliders' coordinates are then set at `q_start + h q̇_free`.
+- *Contacts found again each substep* (§122) and *the pressed body's split* (§125): the rows take the substep they are
+  built in (`Γ = Y / h`, `h` as the step is split), and their held impulses are rescaled with every other kept impulse
+  when the substep changes (`rescale_impulses`).
+- *The bushing* (§126): a tree with a slide already takes the serial free motion; on a marked tree a bushing's slide
+  keeps its Runge-Kutta motion, as a ball joint's does (end-rate positions move hinges and sliders only).
+- *External rows* (§123) on a marked tree read their joints' travel from the free motion's start (`free_motion`); with
+  the coordinates set by the end rate that travel is exactly `h q̇_free`, which is the rate the rows meant.
+
+**Save (§124).** Everything new is written whole: `CouplingEntry` with its `Compliant` (rows, admittance, targets, held
+impulses) and `Stage` with `by_end_rate` derive `serde`, so `World::save` holds them; a network's `PortGroup`s
+(`groups`, `kept_groups`, `grouping`) are the network's and its save holds them. Which couplings a network's groups
+made, and which the world refused, is the coupling's own state (`kn_couple::Groups`, with `JointId` and `CouplingId` now
+`serde` too); `kn-stress`'s stage save writes it after each real network (`Coupled::save_groups`). Tests:
+`a_world_with_a_compliant_coupling_restores_bit_for_bit` (`kn-physics`, the world's state text equal at each of 60 steps
+after a restore, with the rows set each step and a moving target) and
+`hydraulics_round_trips_bit_for_bit_with_its_couplings` (`kn-stress`, scene E saved after 12 steps and run 12 more; read
+back without the groups' save, the copy made its couplings again and parted).
+
+**Tried, not kept.** Rows by joint (an eigen or Cholesky split of `C`): too many sides, and `C` over the joints is
+singular wherever ports outnumber nodes. Schur or inertia-weighted approximations of the coupling: inexact by
+construction. A mean-rate target (`b −= J · free drift`): a violent sawtooth. Carrying the potentials on the lines
+alone: the `½ h² q̈` drift above. Linear-mode Rosenbrock on the network alone: the lag is in the split, not the network.
+Reducing the joined block over its non-compliant rows: failed the reduction's own "crosses" check.
+
+**What it gives** (measured again on §130; the same to the digits shown as on §119). Seed 401583's rig (`kn-stress`,
+`couple/tests/pump.rs`, now run): 32.52 J at the opening, at most 89.85 % of it after (main: 106.5×, its test still
+ignored there). The sweep over four decades of rotor inertia (wood 0.003× to 30× as dense) holds at most 27.8 %,
+34.6 %, 73.8 %, 96.4 % and 99.85 % (on §119's main: up to 2,030×). A powered light rotor pumping a 2,260 kg block up
+(`couple/tests/lift.rs`): 488.0891 rad/s against 488.0891 by the torque balance, the block rising 0.03096 m/s against
+the pump's 0.03098 of bore.
+
+**Scenes** (`hash` example, all scenes, 1,200 steps, on main at 9a3e8f9 and here): every line "same" on the pool and
+on one thread; only E-hydraulics changes (6d45aef56d3cb6a9 to ce9174488d11ef87), the one scene whose ports are coupled
+(A and F keep their lines, their trees closed by loops). E at 600 frames (`stress e-hydraulics 1 600 120`): no faults,
+failed solves or unconverged steps.
+
+**Cost.** E-hydraulics' physics takes 5.9 ms a frame against main's 1.2 (about 5×), its networks 2.8 against 1.9 and
+its coupling 0.78 against 0.05 (interleaved, two runs each, this 4-core machine; network step 0.89 ms against 0.48, its
+0.3 ms budget missed on both). A-machine, B-pickups and C-harness step in main's time (interleaved, within the runs'
+noise). Speed is for later: the group's factorisation reuse, the soft block's size, and the serial path for marked
+trees are the places to look.
+
+**Left.** A machine whose coupled trees a loop closes on (scenes A and F) stays on its lines, so §103's split can still
+diverge there; it needs the projection to tell a stop's rows from a loop's where they are nearly dependent. A pump's
+efficiency remainder stays a step late (small). `kn-implicit` was not touched: the world's export (`export.rs`) leaves
+compliant couplings out, as §103 asked, since they are set each step by what they couple.
+
+**Fuzz** (on main at 9a3e8f9 and here). Timed, 10 minutes from seed 400000: both reached about 150 seeds (36 or 37
+coupled), the same 5 chain failures (#43's), no coupled failure; from seed 100000: about 82 seeds (20 coupled), the same
+3 chain failures, no coupled one. The fuzzer is slower than on §119 (piles and chains under §122 and §125), so every
+coupled seed was also run on its own (`fuzz seed`), 400003 to 402999, 100003 to 102999 and 200003 to 201999 (1,750
+seeds): main fails 400159, 401655, 100727 and 102735, which hold here; here 400267, 101503 and 102427 fail, which hold
+on main. The three are one fault, §119's 400267: a rotor of 1e-5 to 2.6e-5 kg·m² driven hard (400267 by a 25 kW motor;
+the other two from batteries that can give 0.18 and 0.53 MW), its pump deadheaded behind a closed valve at its relief.
+The rows are linearised once a step, at the start rate, with the relief open (the outlet's impedance 7e8 Pa·s/m³ against
+3.5e10 shut); the step carries the rotor through standstill to −580 rad/s, the commit at that end rate puts the outlet
+hundreds of bar below zero, and it rings with period three until a commit finds no root (400267: 1,376, −576, 7, 2,335
+rad/s, ...). It wants the coupled step iterated where the commit lands far from the rows' line (the network solved again
+at the end rate, the rows set again and the world's step taken again), which needs the world and the network kept from
+the step's start: left for its own issue. The seeds named in #46 and §103 (100079, 100087, 100103, 100107, 100163,
+100187, 101235, 108747, 112939, 200403, 200911, 201035, 201431, 201455) and 400159 and 401583 all hold.
+
+**Before this was brought onto §130** (on §119): only E changed its hash, its physics 5.7 ms a frame against 0.95;
+fuzz from 400000, main 220 coupled runs, 1 failed (400159), the branch 195, 1 failed (400267); from 100000, 159 and
+138, none failed. With the joints' free motion not ended at the end rate 400267 holds, but the rotors of `pump.rs` gain
+up to 94× their energy: the end rate stays.

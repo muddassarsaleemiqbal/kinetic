@@ -1,4 +1,4 @@
-//! A network's ports coupled through its nodes, solved implicitly in the multibody step (`docs/decisions.md`, §1XX).
+//! A network's ports coupled through its nodes, solved implicitly in the multibody step (`docs/decisions.md`, §133).
 //!
 //! Each port's drive line ([`crate::Line`]) carries its own fall with its rate, the diagonal of the part's port matrix;
 //! two stiff ports on one chamber push each other only from one step to the next, a block-Jacobi split that diverges
