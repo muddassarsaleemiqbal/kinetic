@@ -2,10 +2,10 @@
 //! the overload relay trips (EM-02).
 
 use kn_math::Complex;
-use kn_units::{Amps, Radians, RadiansPerSecond};
+use kn_units::{Amps, Radians, RadiansPerSecond, Seconds};
 
 use crate::motor_tests::{AC04, DT, OMEGA, PHASE, bus, close, rate};
-use crate::{CLASS_10, Contactor, InductionMotor};
+use crate::{CLASS_10, Contactor, InductionMotor, SoftStarter};
 use kn_net_core::{Domain, Handle, Network, PortDrive, PortMotion};
 
 /// The rotor and fan's inertia, kg·m² (an estimate for a 15 kW four-pole motor and its load).
@@ -120,4 +120,76 @@ fn em02_a_motor_running_single_phased_trips_its_relay() {
     let m2 = low * low;
     let want = CLASS_10.tau.value() * libm::log((m2 - theta) / (m2 - CLASS_10.limit()));
     assert!((lost - want).abs() < 0.5, "tripped {lost} s after the loss at {low} In, law {want} s");
+}
+
+/// AC-06 (Hughes & Drury §7.4): a soft starter holding AC-04's motor at half its line voltage at standstill draws
+/// half the DOL current, 64.39 A, and makes a quarter of its torque, 22.38 N·m (0.5 %); ramping from 200 V to 400 V
+/// over 5 s on a fan, the motor's voltage follows the ramp within 2 % at every step, and after the bypass closes the
+/// motor settles at its full-load point.
+#[test]
+fn ac06_soft_starter_holds_half_voltage_and_follows_its_ramp() {
+    let mut b = bus(PHASE, OMEGA);
+    let [l1, l2, l3] = b.lines;
+    let [a, bb, c, n] = [0; 4].map(|_| b.net.node(Domain::Electric));
+    let m = b.net.add(InductionMotor::star([a, bb, c, n], AC04));
+    let held = b.net.add(SoftStarter::new([l1, l2, l3, a, bb, c], 0.5, Seconds::new(1e9)));
+    b.net.get_mut(held).unwrap().start();
+    let still = RadiansPerSecond::ZERO;
+    for _ in 0..3 {
+        b.net.set_motion(m, PortMotion::Turning { angle: Radians::ZERO, rate: still });
+        b.net.step(DT).unwrap();
+    }
+    let s = b.net.get(held).unwrap();
+    let (i, tau) = (s.currents()[0].value(), b.net.get(m).unwrap().torque().value());
+    assert!(close(s.ratio(), 0.5, 1e-3), "the motor sees {} of the line", s.ratio());
+    assert!(close(i, 128.789 / 2.0, 0.005), "{i} A");
+    assert!(close(tau, 89.507 / 4.0, 0.005), "{tau} N·m");
+
+    let mut b = bus(PHASE, OMEGA);
+    let [l1, l2, l3] = b.lines;
+    let [a, bb, c, n] = [0; 4].map(|_| b.net.node(Domain::Electric));
+    let m = b.net.add(InductionMotor::star([a, bb, c, n], AC04));
+    let ramp = b.net.add(SoftStarter::new([l1, l2, l3, a, bb, c], 0.5, Seconds::new(5.0)));
+    b.net.get_mut(ramp).unwrap().start();
+    let mut omega = 0.0;
+    spin(&mut b.net, m, &mut omega, fan);
+    let mut asked = b.net.get(ramp).unwrap().alpha();
+    let mut worst = 0.0_f64;
+    for _ in 0..1_200 {
+        spin(&mut b.net, m, &mut omega, fan);
+        let s = b.net.get(ramp).unwrap();
+        if !s.bypassed() {
+            worst = worst.max((s.ratio() - asked).abs() / asked);
+        }
+        asked = s.alpha();
+    }
+    assert!(worst < 0.02, "the motor's voltage strayed {worst} from the ramp");
+    assert!(b.net.get(ramp).unwrap().bypassed(), "not bypassed after the ramp");
+    for _ in 0..2_400 {
+        spin(&mut b.net, m, &mut omega, fan);
+    }
+    let motor = b.net.get(m).unwrap();
+    assert!(close(motor.slip(), 0.028, 0.005), "slip {}", motor.slip());
+}
+
+/// AC-07 (Hughes & Drury §8.2; Fitzgerald et al. §11.3): AC-04's motor on a VFD's output at 25 Hz and 200 V (constant
+/// `V/f`, no boost), loaded to 708 rpm (`s` = 0.056): its reactances halve with the frequency, and it draws 21.42 A
+/// for 77.71 N·m and 5.761 kW, a little under 50 Hz's torque for the same 42 rpm of slip because `I R₁` is not
+/// compensated. Tolerance 1 %.
+#[test]
+fn ac07_vfd_at_25_hz_and_200_v() {
+    let omega = 2.0 * core::f64::consts::PI * 25.0;
+    let mut b = bus(200.0 / libm::sqrt(3.0), omega);
+    let [x, y, z] = b.lines;
+    let n = b.net.node(Domain::Electric);
+    let m = b.net.add(InductionMotor::star([x, y, z, n], AC04));
+    let shaft = 708.0 * 2.0 * core::f64::consts::PI / 60.0;
+    b.net.set_motion(m, PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(shaft) });
+    b.net.step(DT).unwrap();
+    let motor = b.net.get(m).unwrap();
+    let (i, tau) = (motor.currents()[0].value(), motor.torque().value());
+    assert!(close(motor.slip(), 0.056, 1e-9), "slip {}", motor.slip());
+    assert!(close(i, 21.419, 0.01), "{i} A");
+    assert!(close(tau, 77.708, 0.01), "{tau} N·m");
+    assert!(close(tau * shaft, 5_761.4, 0.01), "{} W", tau * shaft);
 }

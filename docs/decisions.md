@@ -10532,3 +10532,24 @@ estimated 0.12 kg·m².
 **EM-02 running**: the same motor DOL through a contactor whose relay is set to its full-load current, a phase then
 lost: it runs on single-phased above the relay's pickup and trips at the law's time for its settled current from the
 heat its start left, `τ ln((m² − θ₀)/(m² − k²))`, within 0.5 s, opening every pole.
+
+## 196. A soft starter is a series reactance its controller sets for the voltage it asks; AC-07 is the motor on a network at 25 Hz (plan 1.16, part 4) (2026-12-17)
+
+**Question.** `machines-electric.md` §3.2 models a soft starter as an "effective RMS voltage gain `α_v`" with the line
+current `α_v I_DOL`. A gain is an ideal transformer, which would make the line current `α_v²` of DOL's; the
+thyristors are in series, so the line carries the motor's own current.
+
+**Chosen.** `kn_net_ac::SoftStarter`: each line a series reactance set at every commit from the motor's impedance
+just read, `X_s = −X + √(|Z|²/α² − R²)`, so the motor sees `α` of the line's voltage and the line carries its
+current (Hughes & Drury §7.4's `I ∝ V`, `T ∝ V²`). The thyristors' fundamental drop is largely in quadrature, which
+the reactance keeps: the line's real power is conserved and its power factor falls. It lags the slip by a step on a
+ramp and is exact once it settles. Its first step reads the motor through a near-blocking 1 kΩ (not yet fired) rather
+than at full voltage. The controller ramps `α` linearly, holds it under a current limit if set (never below half the
+starting fraction), and closes its bypass at the ramp's top. The conduction loss, `V_T0 (2√2/π) I` a line with an
+estimated `V_T0` = 1.0 V, is reported, not stamped. Kick start and soft stop are not built.
+
+**AC-06** (gate; 0.5 % steady, 2 % trace): held at half voltage at standstill, 64.39 A and 22.38 N·m; ramping
+200 → 400 V over 5 s on a fan, the motor's voltage stays within 0.73 % of the ramp at every step, the bypass closes at
+the top and the motor settles at full load. **AC-07** (1 %): AC-04's motor on a source at 25 Hz and 200 V (the
+network's frequency scales its reactances) at 708 rpm: 21.42 A, 77.71 N·m, 5.761 kW. The drive's `V/f` law that gives
+200 V at 25 Hz is `kn-electric-machine`'s (§197); joining the two is 1.19's.

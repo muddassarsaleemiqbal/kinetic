@@ -15,6 +15,7 @@ mod line;
 mod load;
 mod motor;
 mod phase;
+mod soft_starter;
 mod source;
 mod transformer;
 
@@ -26,6 +27,7 @@ pub use line::Line;
 pub use load::Load;
 pub use motor::{InductionMotor, MotorCircuit};
 use phase::phase;
+pub use soft_starter::SoftStarter;
 pub use source::Source;
 pub use transformer::Transformer;
 
