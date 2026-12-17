@@ -41,7 +41,7 @@ pub use joint::{Bushing, Compliance, Drive, Effort, JointDesc, JointFriction, Jo
 pub use kn_structure::Member;
 pub use response::Source;
 pub use rest::{SLEEP_RANGE, SLEEP_SPEED, WINDOW, WINDOW_SPEED, excursion, fastest_point, renew, sleep, speed};
-pub use rigid::{FreeMotion, Rigid, free_motion};
+pub use rigid::{FreeMotion, Rigid, free_motion, spin_held};
 pub use slide::Slide;
 pub use stiff::{MAX_TURN, own_inertia};
 pub use tree::{Held, JointPos, Link, LinkDynamics, Parent, RigidPart, RootStage, Stage, Tree, world_inertia};

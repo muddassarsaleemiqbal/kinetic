@@ -9532,3 +9532,34 @@ gravity: momentum 1e-12 a step, centre 1e-12 m off its parabola, energy never pa
 change 3.1e-4, 6.2e-6 m and 1.3e-10, the last the free motion's own) and
 `a_wheel_on_hinged_rods_keeps_its_spin_through_their_stop` (2.5e-4 and 6.5e-5 rad/s, the split's own above; without the
 protection 1.9e-3 and 3.5e-4).
+
+## 160. A touching body whose spin Euler's equations would swing far in a substep keeps it fixed in space (#43) (2026-12-17)
+
+**Decision.** In the packed solver, a body held by constraints keeps its angular velocity fixed in space over a
+substep when Euler's equations would swing it by more than a quarter radian over that substep (`MAX_TURN`, the most
+the solver lets a body turn in a substep; `kn-articulation`, `rigid.rs`, `spin_held`; `kn-constraint`,
+`lone/state.rs`, `integrate`). Its spin then changes only by its applied moments, `ω + h I⁻¹ τ`, and it turns at the
+mean of the two spins. A body in no constraint keeps Euler's motion whole, so a free body still precesses and
+tumbles as before.
+
+**Why.** The free motion runs first and the contact rows are then solved at their arms at the substep's start, against
+the velocities the free motion ended with (Box2D v3's soft step; Catto, "Solver2D", 2024). In 2D, and in 3D for a
+body spinning about one principal axis, the free motion leaves the spin's direction alone, so arms and spin agree.
+Fuzz seed 100756, cut to one link, is a 47 mg steel rod 0.39 m long and 6.2 mm across that lands nearly flat with
+its sideways speed square to its axis. It rolls at v/r, 2,700 rad/s, and wobbles, and a prolate body's spin follows
+its axis (Euler's equations for a symmetric top: `ω = L / I₁ + ω₃ (1 − I₃ / I₁) â`), so the spin swung by a radian a
+substep. Read against the start's arms, the rod's end moved at 200 m/s; the solve drove it there, and the rod rose
+with three times its energy. Holding its spin in space, it turns about that spin, and a rotation about `ω` keeps
+`½ ωᵀ I ω` exactly, so the rows and the turn agree and the contact takes energy and gives none. What it gives up is
+the precession within that substep, of a body already far past what the substep can follow.
+
+- Tried and dropped: fresh inverse inertias for each substep's rows (no change); capping the spin (still gained at
+  960 rad/s, and it would slow wheels); a floor on the ratio of a body's moments of inertia (it needed 30 to 1, which
+  would change every long beam); the turn kept unwrapped past half a turn (worse).
+- Test `a_thin_rod_landing_across_its_axis_with_friction_gains_no_energy` (`kn-physics`, `tests/fuzzed.rs`): the rod
+  as the fuzzer threw it, its speed along its axis taken out, 70 steps at 60 Hz in four substeps, never holds more
+  energy than it started with (to 1e-9 of it); it gained 1.4e-2 J on its 4.5e-3 J without the rule.
+
+**What it changes.** Scenes A to I and the eleven saves are bit for bit as before. In the fuzzer's 200 seeds the set
+that fails is the same as on main before it: seed 100756 whole still faults at step 60, through nine of its links
+together. Seed 100376 now faults at step 196 on main with or without this rule, after §159.

@@ -156,7 +156,7 @@ impl Scene<'_> {
     pub(crate) fn lone_free(&mut self, h: f64) {
         let g = self.settings.gravity;
         let lone = &mut self.lone;
-        lone.mass.par_iter().zip(&lone.state).with_min_len(BODY_CHUNK).for_each(|(m, s)| m.integrate(s, g, h));
+        lone.mass.par_iter().zip(&lone.state).with_min_len(BODY_CHUNK).for_each(|(m, s)| m.integrate(s, g, h, true));
         for &i in &self.lone.shared {
             let Some((s, m, t)) = self.lone.body(i) else { continue };
             if let Some(t) = self.trees.get_mut(t) {

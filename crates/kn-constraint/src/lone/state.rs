@@ -8,7 +8,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use kn_math::{DMat3, DQuat, DVec3};
 
-use kn_articulation::{Rigid, Tree, free_motion};
+use kn_articulation::{MAX_TURN, Rigid, Tree, free_motion, spin_held};
 use kn_body::Pose;
 use kn_body::{Si, Sv};
 
@@ -243,8 +243,12 @@ impl BodyMass {
     }
 
     /// Integrates the free motion over `h` from where the last substep left the body (`state`), and starts the
-    /// substep there with the free motion's velocities.
-    pub(crate) fn integrate(&self, state: &BodyState, g: DVec3, h: f64) {
+    /// substep there with the free motion's velocities. A body `held` by constraints keeps its spin fixed in space over
+    /// the substep where Euler's equations would swing it more than [`MAX_TURN`] ([`spin_held`]): the rows read the
+    /// spin the substep ends with against their arms at its start, and a 47 mg rod rolling at 2,700 rad/s, its spin
+    /// swung with its wobbling axis by a radian a substep, read its end as moving at 200 m/s and was driven there
+    /// (#43, decision 160). A body in no constraint keeps Euler's motion whole.
+    pub(crate) fn integrate(&self, state: &BodyState, g: DVec3, h: f64, held: bool) {
         let pose = state.pose(self);
         self.set_start(pose);
         self.v_start.set(state.v.get());
@@ -260,6 +264,10 @@ impl BodyMass {
             w: state.w.get(),
         };
         let motion = if self.frozen() { None } else { free_motion(&body, g, h) };
+        let motion = match motion {
+            Some(m) if held => Some(spin_held(&body, &m, h, MAX_TURN).unwrap_or(m)),
+            m => m,
+        };
         let (dx, dth, v, w) = match motion {
             Some(m) => {
                 self.inv_mass.set(1.0 / self.mass);

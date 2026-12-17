@@ -412,3 +412,41 @@ fn a_pin_built_into_its_drum_between_two_stopped_hinges_gains_no_energy() {
     assert_eq!(world.faults(), 0);
     assert!(gained <= 1e-9 * e0, "gained {gained:.3e} J of {e0:.3e} J");
 }
+
+/// Seed 100756's link 3 alone: a 47 mg steel rod, 0.39 m long and 6.2 mm across, falling from 6.1 m nearly flat at
+/// 13 m/s with its sideways speed square to its axis, at 60 Hz in four substeps. It lands rolling at its own axis at
+/// v/r, 2,700 rad/s, and wobbles. Euler's equations then swing its spin with its axis by a radian a substep, while
+/// the contact rows read it at the substep's start arms: the solve took the rod's end as moving at 200 m/s and drove
+/// it there. It rose spinning at 2,400 rad/s with 1,700 times its energy (#43). The contacts take energy and give
+/// none, so it never holds more than it started with (to rounding, 1e-9 of it).
+#[test]
+fn a_thin_rod_landing_across_its_axis_with_friction_gains_no_energy() {
+    let mut world = World::new(Settings { step: Seconds::new(1.0 / 60.0), substeps: 4, ..Settings::default() });
+    let ground = Pose::at(DVec3::new(0.0, -0.5, 0.0));
+    world.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::new(200.0, 1.0, 200.0)), Material::CONCRETE, ground)).unwrap();
+    let shape = capsule(0.196_613_860_235_183_62, 0.003_102_453_367_186_65);
+    let density = kn_units::KilogramsPerCubicMeter::new(4.665_242_389_171_615e-5 / shape.volume().value());
+    let rotation = DQuat::from_xyzw(
+        5.830_860_551_195_734e-17,
+        0.682_144_067_777_232_7,
+        0.027_268_203_452_275_985,
+        0.730_709_186_938_836_5,
+    );
+    let pose =
+        Pose::new(DVec3::new(0.018_134_855_517_229_452, 6.098_434_721_868_698, -0.209_750_324_344_845_3), rotation);
+    let rod = world.add_body(&BodyDesc::dynamic(shape, Material { density, ..Material::STEEL }, pose)).unwrap();
+    // The fuzzer's velocity, its part along the axis taken out so that the rod lands rolling.
+    let (v, axis) =
+        (DVec3::new(9.171_322_492_952_063, -1.095_132_591_840_051_4, -9.509_639_170_203_414), rotation * DVec3::X);
+    let level = DVec3::new(v.x, 0.0, v.z);
+    world.teleport(rod, pose, v - axis * axis.dot(level), DVec3::ZERO).unwrap();
+    let e0 = energy(&world, &[rod]);
+    let mut most = f64::NEG_INFINITY;
+    for _ in 0..70 {
+        world.step();
+        most = most.max(energy(&world, &[rod]) - e0);
+    }
+    println!("thin rod: gained {most:.3e} J of {e0:.3e} J, {} faults", world.faults());
+    assert_eq!(world.faults(), 0);
+    assert!(most <= 1e-9 * e0, "gained {most:.3e} J of {e0:.3e} J");
+}

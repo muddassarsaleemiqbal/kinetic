@@ -124,7 +124,7 @@ fn a_refreshed_anchor_has_its_own_effective_mass() {
         let tree = kn_articulation::Tree::single(0, kn_body::Pose::IDENTITY, 1.0, inertia, DVec3::ZERO, DVec3::ZERO);
         let m = BodyMass::of(&tree);
         let state = BodyState::default();
-        m.integrate(&state, DVec3::ZERO, h);
+        m.integrate(&state, DVec3::ZERO, h, true);
         let mut c = Bundle::EMPTY;
         let mut lanes = Lanes::default();
         let head = Head { a: STILL, b: 0, bodies: [STILL; 2], count: 1, n: DVec3::X, ..Head::default() };
@@ -134,7 +134,7 @@ fn a_refreshed_anchor_has_its_own_effective_mass() {
         // The next substep: the body turned, its start there.
         let [m] = &mass;
         state.dth.set(DVec3::Z * turn);
-        m.integrate(&state, DVec3::ZERO, h);
+        m.integrate(&state, DVec3::ZERO, h, true);
         state.dth.set(DVec3::ZERO);
         c.refresh(&lanes, (&mass, &[]), &points, h);
         let k = c.points[0].mass.lane(0);

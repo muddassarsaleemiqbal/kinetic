@@ -200,7 +200,7 @@ impl<'a> Blocks<'a> {
             match stage {
                 Stage::Warm { first, free, .. } => {
                     if free {
-                        each_body(c, at, cx.first, cx, |s, m| m.integrate(s, cx.g, cx.h));
+                        each_body(c, at, cx.first, cx, |s, m| m.integrate(s, cx.g, cx.h, true));
                     }
                     let lanes = cx.lanes.get(at).copied().unwrap_or_default();
                     if first {
@@ -291,7 +291,7 @@ fn bodies(stage: Stage, block: usize, cx: &Context<'_>) {
     let (Some(state), Some(mass)) = (cx.state.get(start..end), cx.mass.get(start..end)) else { return };
     for (s, m) in state.iter().zip(mass) {
         if stage == Stage::Free {
-            m.integrate(s, cx.g, cx.h);
+            m.integrate(s, cx.g, cx.h, true);
         } else {
             place_body(s, m, cx.h);
         }
@@ -305,7 +305,7 @@ fn loose(block: usize, cx: &Context<'_>) {
     for &i in cx.loose.get(start..end).unwrap_or(&[]) {
         let Ok(i) = usize::try_from(i) else { continue };
         if let (Some(s), Some(m)) = (cx.state.get(i), cx.mass.get(i)) {
-            m.integrate(s, cx.g, cx.h);
+            m.integrate(s, cx.g, cx.h, false);
             place_body(s, m, cx.h);
         }
     }

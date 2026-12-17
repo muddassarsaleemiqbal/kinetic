@@ -118,6 +118,17 @@ pub fn free_motion(body: &Rigid, g: DVec3, h: f64) -> Option<FreeMotion> {
     })
 }
 
+/// `m`, a free motion of `body` over `h` ([`free_motion`]), with its spin held fixed in space through the substep
+/// when Euler's equations would swing it by more than `limit` radians over `h`: the applied moments' change alone
+/// then, `ω + h I⁻¹ τ`, and the turn at the mean of the two spins. `None` when the swing is within `limit`.
+#[must_use]
+pub fn spin_held(body: &Rigid, m: &FreeMotion, h: f64, limit: f64) -> Option<FreeMotion> {
+    let tau =
+        if body.levers == DMat3::ZERO { body.torque } else { body.torque + lever_moment(body.rotation, &body.levers) };
+    let w = body.w + m.inv_inertia * tau * h;
+    ((m.w - w).length() * h > limit).then(|| FreeMotion { dth: (body.w + w) * (0.5 * h), w, ..*m })
+}
+
 impl Tree {
     /// Whether the tree is one rigid body whose response is its inverse inertia: a single free body, or a composite
     /// the packed solver steps whole ([`Tree::rigid`]). A composite the general solver steps is not: its riders' loads
