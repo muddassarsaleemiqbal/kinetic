@@ -10,6 +10,7 @@
 pub mod isa;
 pub mod moist;
 pub mod transport;
+pub mod wake;
 pub mod wind;
 
 pub use isa::{Isa, SurfaceWeather, geopotential, standard};

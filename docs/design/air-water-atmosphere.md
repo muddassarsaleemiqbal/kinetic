@@ -277,7 +277,7 @@ Every active rotor (`kn-aero-rotor`) publishes a compact `DownwashEmitter` (`64 
   forward flight or crosswind).
 - **Slipstream velocity below the disk** (axial distance $s > 0$ along the skewed wake axis, radial offset $r$ from
   wake centreline; Leishman 2006 §2.14; Bramwell 2001 ch. 3):
-  - Wake contraction radius: $R_w(s) = R \sqrt{\frac{1 + s/R / \sqrt{1 + (s/R)^2}}{2}}$ (smoothly contracting from $R$
+  - Wake contraction radius: $R_w(s) = R \big/ \sqrt{1 + (s/R) / \sqrt{1 + (s/R)^2}}$ (continuity with the axial speed below; corrected 2026-12-17, `decisions.md` §254) (smoothly contracting from $R$
     at the disk to $R / \sqrt{2}$ in the far wake, then expanding linearly by turbulent entrainment $+0.08 s$ beyond
     $s > 2 R$).
   - Centreline downwash speed: $v_{\text{ax}}(s) = v_i \bigl(1 + (s/R) / \sqrt{1 + (s/R)^2}\bigr) \cdot \exp(-s / (8 R))$

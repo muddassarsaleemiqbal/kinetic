@@ -12232,3 +12232,24 @@ session is changing, so it starts now while those land. The atmosphere goes in a
 - **Tests:** ATMO-05 flat and terrain, the wall's and hangar's shelter and the gust's shape and travel, each against its
   closed form by hand. Nothing outside the crate reads it, so the fingerprints stand.
 
+## 254. Rotor downwash keeps its mass flow; wake vortices are Burnham–Hallock segments (plan 1.20, part 3) (2026-12-17)
+
+`kn-atmo::wake` builds §5 of `air-water-atmosphere.md` as fields the caller sums in ID order.
+
+- **Wake contraction, corrected in the design.** §5.1 wrote `R_w = R √((1 + ξ/√(1 + ξ²)) / 2)`, which grows from
+  `R/√2` at the disk to `R` far down, the opposite of what the same line says (contracting from `R` to `R/√2`) and of
+  momentum theory. Continuity with §5.1's own axial speed gives `R_w = R / √(1 + ξ/√(1 + ξ²))`, which does contract
+  from `R` to `R/√2`; the design now says that, and a test checks the mass flow `v R_w²` is the disk's.
+- **Wall jet profile.** §5.1 named `f_wall` without a law. It is Verhoff's (1963) fit
+  `1.48 η^(1/7) (1 − erf(0.68 η))`, the usual one for turbulent wall jets, with §5.1's `δ = 0.08 r` as the
+  half-thickness. `erf` comes from `libm` directly (a workspace dependency already, permissive), since `kn_math::det`
+  has no `erf` and this session does not touch `kn-math`.
+- **The slipstream stops at the ground**; past that only the wall jet blows. Nothing blows above the disk (the inflow
+  is left out, as §5.1 has it).
+- **Vortex segments** use the straight-filament Biot–Savart law (Katz and Plotkin 2001 §2.11) with Burnham and
+  Hallock's core in the denominator, so an endless segment gives their law exactly and a finite one fades at its ends.
+  Spawning, the ring buffer, sinking and the ground's image vortices belong to whoever owns the aircraft's segments;
+  this part gives the helpers (`initial_circulation`, `core_radius`, `sink_speed`) and the field.
+- **Tests:** ATMO-06 (15.915 m/s at the core's edge; downwash toward `2 v_i`) within 0.5 %, the mass flow, the wall
+  jet's speed and direction against hand values. Nothing outside the crate reads it, so the fingerprints stand.
+
