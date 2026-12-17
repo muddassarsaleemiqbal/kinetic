@@ -3990,6 +3990,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-track"
+version = "0.1.0"
+dependencies = [
+ "kn-terrain-contact",
+ "kn-terrain-soil",
+ "kn-units",
+ "libm",
+]
+
+[[package]]
 name = "kn-tyre"
 version = "0.1.0"
 dependencies = [

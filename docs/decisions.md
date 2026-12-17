@@ -11412,3 +11412,29 @@ sank 46 cm on moist clay; before §226 a pad on saturated clay fell through its 
 - No tests: a lab is content, checked by playing (`CLAUDE.md`). It compiles and is lint-clean here; it has not been
   run on a screen (no GPU on this machine), so "lab played clean" waits for the owner's Mac or the agent player.
 - Bench 2's frame grows with its laps (75 ms at 5 s, 218 ms at 10 s): left for the speed phase.
+
+## 229. Tracks are a physics crate like tyres; the running gear first (plan 1.12, part 1) (2026-12-17)
+
+**Why.** Plan 1.12 builds `kn-track`; `tracks.md` §8 is its gate. `kn-tyre` (§165–§177) set the shape for traction:
+the crate is the physics alone, and the rows on a machine's bodies are `kn-couple-traction`'s (plan 1.14).
+
+**Chosen.**
+- **`kn-track`, `traction` group, rank 12**, beside `kn-tyre`, on `kn-units`, `kn-terrain-soil` and
+  `kn-terrain-contact`. It holds the analytic belt of the LOD tier and the closed forms the full-detail link chain must
+  reproduce (`tracks.md` §2). The link chain itself is bodies and joints built by the builder, so it, the series rows
+  and the cases that need a machine standing on the ground (TR-05 at full detail, TR-06, TR-07, TR-08) are 1.14's,
+  as `kn-tyre` left L3 and P1 to 1.14.
+- **Part 1, the running gear** (`running/`): ISO 606 pitch radius, chordal speed, the exact open-belt length
+  (Shigley eq. 17-1; the design's form is its second-order expansion), the grease adjuster and recoil spring with the
+  top run's parabolic cables (Meriam & Kraige §5/8) solved by 64 bisection steps, the spans under forward and reverse
+  drive, and the internal resistance. TR-04 is green against its closed forms, including that the spans' parabolic
+  extra lengths `8δ²/(3l)` add back to the slack to 1e-12.
+- **Two departures from the design, for want of a source.** A worn chain rides out on the sprocket by its own pitch
+  growth (factor 1, the chord geometry), not the design's `k_climb ≈ 1.2`. The internal resistance is Bekker's
+  empirical `W (222 + 3V)` for the analytic belt, and pin-articulation and roller-bearing journal friction (closed
+  forms derived from Meriam & Kraige §6/8) for the joints at full detail; the design's sprocket-churning term, fitted
+  to Bekker's `3V`, is left out.
+
+**Next parts.** Ground pressure under the road wheels (the flexible belt between rollers, TR-02); per-shoe shear with
+grousers and the shoe-sum thrust against Wong's closed form (TR-01); skid steering (TR-03); the de-tracking criterion
+and rubber tracks (TR-05's analytic form).
