@@ -3,6 +3,8 @@
 //!
 //! - [`section`]: an airfoil section's lift, drag and moment at any angle, attached flow to 360° (Viterna–Corrigan).
 //! - [`wing`]: a lifting surface as spanwise strips solved by the nonlinear lifting line each step.
+//! - [`flap`]: a hinged flap's lift and moment increments and its hinge moment, by thin-airfoil theory.
+//! - [`ice`]: leading-edge ice, how fast it grows and what it does to the section.
 //!
 //! The crate is the air's forces alone: no bodies, no world (`airwater` group). A caller gives each strip or panel
 //! the air's velocity relative to it, the density and the speed of sound, and gets forces and moments back.
@@ -10,8 +12,12 @@
 //! Every model cites its published source in its module's doc comment; nothing is taken from any game. The §7.1
 //! validation cases are tests beside the models they check.
 
+pub mod flap;
+pub mod ice;
 pub mod section;
 pub mod wing;
 
+pub use flap::Flap;
+pub use ice::{Ice, Icing, LeadingEdge};
 pub use section::{Coefficients, Section};
 pub use wing::{Strip, Wing, WingLoads};

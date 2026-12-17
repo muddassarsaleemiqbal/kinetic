@@ -12468,3 +12468,28 @@ calls the wings "Weissinger".
 
 **Effect.** New crate `kn-aero-surface` (`airwater`, rank 10; depends on `kn-math` and `kn-units`): `Section`,
 `Coefficients`, `Wing`, `Strip`, `WingLoads`. AERO-01 and AERO-13 green. Nothing else changed.
+
+## 263. Flaps by Glauert's thin-airfoil theory with closed-form hinge moments; leading-edge ice by Langmuir–Blodgett collection and a fitted saturation (plan 1.21, part 2, AERO-10) (2026-12-17)
+
+**Context.** §2.3 gives a flap's lift and moment increments and `C_h = b₁ α + b₂ δ` but not `b₁`, `b₂`; AERO-10
+asks the hinge moment to match "the thin-airfoil formula". §2.6 gives the ice's growth law and the forms of its
+effects (`ΔC_d0 ∝ (t/c)^0.8` up to +250 %, `c_l,max` down to −35 %), but no coefficient.
+
+**Decision.**
+- **A flap moves its section's zero-lift angle by `−τ η δ`** and adds `Δc_m`; the stall then comes sooner with the flap
+  down, as it does on a real wing. Thin-airfoil `η = 1`; the builder can lower it.
+- **`b₁` and `b₂` in closed form**, from the thin-airfoil pressure times the arm to the hinge, integrated over the flap.
+  The flap camber's logarithmic term (`Σ sin nθ_f sin nθ / n`) integrates by parts to
+  `I_δ = (2 sin θ_f/π)(cos θ_f (π − θ_f) + sin θ_f)`. Checked against adaptive quadrature of the same pressure to
+  1e-12: `b₁ = −0.565347`, `b₂ = −0.943608` per radian for `E = 0.25`. AERO-10: the wing's hinge moment within 0.5 %
+  of `q S_f c_f (b₁ α + b₂ δ)` at the strip's own angle.
+- **§2.3's `ΔC_m` is corrected:** thin-airfoil theory gives `−½ sin θ_f (1 − cos θ_f) δ` (`π/4 (A₂ − A₁)`); §2.3 has ¼.
+- **Ice:** Langmuir & Blodgett's stagnation collection efficiency on the leading edge's radius (range parameter at 1),
+  glaze (917 kg/m³) above −10 °C and rime (600) below, growth only while the recovery temperature is below freezing.
+  The effects share one shape, `s = min(1, (t/c ÷ 0.035)^0.8)`: profile drag `× (1 + 2.5 s)`, `c_l,max` and `c_l,min`
+  `× (1 − 0.35 s)`. **The saturation at 3.5 % of the chord is a fit**, set so AERO-10's ten minutes of glaze
+  (13.4 mm on a 1 m chord, by hand) lands in §7.1's bands: +116 % drag, −16 % lift. It is not a measurement; a
+  published iced-airfoil correlation would replace it.
+
+**Effect.** `kn-aero-surface` gains `Flap`, `Ice`, `Icing` and `LeadingEdge`; a strip carries its flap and its ice,
+and the wing gives each flap's hinge moment. AERO-10 green.

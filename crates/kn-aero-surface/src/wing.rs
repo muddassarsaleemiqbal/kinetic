@@ -24,9 +24,9 @@ mod dense;
 mod vortex;
 
 use kn_math::{DVec3, det};
-use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, Radians};
+use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeters, Radians};
 
-use crate::Section;
+use crate::{Flap, Ice, Section};
 
 /// At most this many Newton steps a solve.
 const STEPS: usize = 12;
@@ -52,6 +52,10 @@ pub struct Strip {
     pub twist: Radians,
     /// Its airfoil section.
     pub section: Section,
+    /// Its hinged flap, if it has one.
+    pub flap: Option<Flap>,
+    /// The ice on its leading edge.
+    pub ice: Ice,
 }
 
 /// A wing's net force and moment.
@@ -72,6 +76,8 @@ pub struct Wing {
     influence: Vec<DVec3>,
     circulation: Vec<f64>,
     forces: Vec<DVec3>,
+    /// Each strip's angle of attack and dynamic pressure at the last solve.
+    flow: Vec<(f64, f64)>,
 }
 
 /// A strip's control point and section axes.
@@ -97,7 +103,14 @@ impl Wing {
             }
         }
         let n = strips.len();
-        Self { strips, frames, influence, circulation: vec![0.0; n], forces: vec![DVec3::ZERO; n] }
+        Self {
+            strips,
+            frames,
+            influence,
+            circulation: vec![0.0; n],
+            forces: vec![DVec3::ZERO; n],
+            flow: vec![(0.0, 0.0); n],
+        }
     }
 
     /// A straight, untwisted, rectangular wing along +y, centred on the origin, its quarter-chord line on the y axis,
@@ -118,6 +131,8 @@ impl Wing {
                     chord,
                     twist: Radians::new(0.0),
                     section,
+                    flap: None,
+                    ice: Ice::default(),
                 }
             })
             .collect();
@@ -140,6 +155,31 @@ impl Wing {
     #[must_use]
     pub fn strip_forces(&self) -> &[DVec3] {
         &self.forces
+    }
+
+    /// Sets strip `i`'s flap deflection (trailing edge down positive), as its hinge joint reads it; nothing if it has
+    /// no flap.
+    pub fn set_flap(&mut self, i: usize, deflection: Radians) {
+        if let Some(f) = self.strips.get_mut(i).and_then(|s| s.flap.as_mut()) {
+            f.deflection = deflection;
+        }
+    }
+
+    /// Strip `i`'s ice, to grow each icing tick; `None` past the last strip.
+    pub fn ice_mut(&mut self, i: usize) -> Option<&mut Ice> {
+        self.strips.get_mut(i).map(|s| &mut s.ice)
+    }
+
+    /// The aerodynamic moment on strip `i`'s flap hinge at the last solve, `q c_f² Δb C_h`, N·m, trailing edge down
+    /// positive; `None` if the strip has no flap.
+    #[must_use]
+    pub fn hinge_moment(&self, i: usize) -> Option<NewtonMeters> {
+        let (strip, frame, &(alpha, q)) = (self.strips.get(i)?, self.frames.get(i)?, self.flow.get(i)?);
+        let flap = strip.flap?;
+        let flap_chord = flap.chord_ratio * strip.chord.value();
+        Some(NewtonMeters::new(
+            q * flap_chord * flap_chord * frame.length * flap.hinge_coefficient(Radians::new(alpha)),
+        ))
     }
 
     /// Each strip's control point, where it reads its air and its force acts.
@@ -198,9 +238,10 @@ impl Wing {
         let speed = det::sqrt(speed2);
         let alpha = det::atan2(vn, vc);
         let mach = speed / sound;
-        let lift = strip.section.coefficients(Radians::new(alpha), mach).lift;
-        let ahead = strip.section.coefficients(Radians::new(alpha + SLOPE_STEP), mach).lift;
-        let behind = strip.section.coefficients(Radians::new(alpha - SLOPE_STEP), mach).lift;
+        let section = strip.section();
+        let lift = section.coefficients(Radians::new(alpha), mach).lift;
+        let ahead = section.coefficients(Radians::new(alpha + SLOPE_STEP), mach).lift;
+        let behind = section.coefficients(Radians::new(alpha - SLOPE_STEP), mach).lift;
         let slope = ((ahead - behind) / (2.0 * SLOPE_STEP)).max(0.0);
         let half_chord = 0.5 * strip.chord.value();
         let n = self.strips.len();
@@ -223,6 +264,9 @@ impl Wing {
             if let Some(f) = self.forces.get_mut(i) {
                 *f = force_moment.0;
             }
+            if let Some(f) = self.flow.get_mut(i) {
+                *f = force_moment.2;
+            }
             let point = self.frames.get(i).map_or(DVec3::ZERO, |f| f.point);
             total.force += force_moment.0;
             total.moment += point.cross(force_moment.0) + force_moment.1;
@@ -231,24 +275,35 @@ impl Wing {
     }
 
     /// Strip i's force and pitching moment.
-    fn strip_load(&self, i: usize, air: &[DVec3], density: f64, sound: f64) -> (DVec3, DVec3) {
+    fn strip_load(&self, i: usize, air: &[DVec3], density: f64, sound: f64) -> (DVec3, DVec3, (f64, f64)) {
         let (Some(frame), Some(strip)) = (self.frames.get(i), self.strips.get(i)) else {
-            return (DVec3::ZERO, DVec3::ZERO);
+            return (DVec3::ZERO, DVec3::ZERO, (0.0, 0.0));
         };
         let v = self.local(i, air);
         let (vn, vc) = (v.dot(frame.normal), v.dot(frame.chord));
         let speed2 = vn * vn + vc * vc;
         if speed2 <= STILL {
-            return (DVec3::ZERO, DVec3::ZERO);
+            return (DVec3::ZERO, DVec3::ZERO, (0.0, 0.0));
         }
         let speed = det::sqrt(speed2);
-        let c = strip.section.coefficients(Radians::new(det::atan2(vn, vc)), speed / sound);
+        let alpha = det::atan2(vn, vc);
+        let c = strip.section().coefficients(Radians::new(alpha), speed / sound);
         let gamma = self.circulation.get(i).copied().unwrap_or(0.0);
         let dl = strip.end - strip.start;
         let q_area = 0.5 * density * speed2 * strip.chord.value() * frame.length;
         let flow = (frame.normal * vn + frame.chord * vc) / speed;
         let force = v.cross(dl) * (density * gamma) + flow * (q_area * c.drag);
-        (force, frame.span * (q_area * strip.chord.value() * c.moment))
+        let moment = frame.span * (q_area * strip.chord.value() * c.moment);
+        (force, moment, (alpha, 0.5 * density * speed2))
+    }
+}
+
+impl Strip {
+    /// Its section with its flap set and its ice on.
+    #[must_use]
+    pub fn section(&self) -> Section {
+        let flapped = self.flap.map_or(self.section, |f| f.applied(self.section));
+        self.ice.applied(flapped, self.chord)
     }
 }
 
