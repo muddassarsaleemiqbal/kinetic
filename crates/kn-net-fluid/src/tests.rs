@@ -3,6 +3,7 @@
 
 mod counterbalance;
 mod elements;
+mod group;
 mod hydraulic;
 mod invariants;
 mod latency;

@@ -26,4 +26,4 @@ pub use element::{
     Store,
 };
 pub use kn_sparse::{Scalar, SolveError};
-pub use network::{Network, Report, Settings};
+pub use network::{Network, PortGroup, Report, Settings};

@@ -244,8 +244,10 @@ impl<S: Scalar> Network<S> {
     pub(super) fn keep_lines(&mut self) {
         if self.settings.latency {
             self.kept_lines = core::mem::take(&mut self.lines);
+            self.kept_groups = core::mem::take(&mut self.groups);
         } else {
             self.lines.clear();
+            self.groups.clear();
         }
     }
 

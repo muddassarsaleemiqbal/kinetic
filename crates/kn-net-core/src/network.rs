@@ -1,6 +1,7 @@
 //! A network: nodes, the elements between them, and the solve that ties them.
 
 mod component;
+mod group;
 mod latency;
 mod newton;
 mod ports;
@@ -10,6 +11,7 @@ mod substep;
 use crate::Scalar;
 use crate::element::{Ctx, Domain, Element, Handle, Node, Store};
 use component::{Around, Component};
+pub use group::PortGroup;
 use kn_sparse::SolveError;
 use kn_units::{RadiansPerSecond, Seconds};
 
@@ -204,6 +206,12 @@ pub struct Network<S: Scalar> {
     pub(crate) owner: Vec<usize>,
     pub(crate) ctx: Ctx,
     pub(crate) lines: Vec<PortLine<S>>,
+    /// Each part's ports coupled through its nodes over the step just solved (`network/group.rs`).
+    pub(crate) groups: Vec<PortGroup>,
+    /// The groups of the last step, kept for the next step's skipped parts as `kept_lines` are.
+    pub(crate) kept_groups: Vec<PortGroup>,
+    /// Whether the solve finds the groups ([`Network::find_port_groups`]).
+    pub(crate) grouping: bool,
     pub(crate) report: Report,
     /// The conservation error at the last commit, before the elements' states moved on.
     pub(crate) imbalance: f64,
@@ -256,6 +264,9 @@ impl<S: Scalar> Network<S> {
             owner: Vec::new(),
             ctx: Ctx { dt: Seconds::new(1.0 / 60.0), omega: RadiansPerSecond::ZERO },
             lines: Vec::new(),
+            groups: Vec::new(),
+            kept_groups: Vec::new(),
+            grouping: false,
             report: Report::default(),
             imbalance: 0.0,
             refused: false,
@@ -522,6 +533,7 @@ impl<S: Scalar> Network<S> {
             self.substep_unconverged(false, &mut report);
         }
         kn_math::profile::phase("net: linearise_ports", || self.linearise_ports());
+        kn_math::profile::phase("net: group_ports", || self.group_ports());
         self.report = report;
         Ok(report)
     }
