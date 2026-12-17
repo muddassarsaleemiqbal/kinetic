@@ -150,12 +150,22 @@ pub(crate) fn bounded(world: &World, bodies: &[BodyId], fastest: f64) -> Result<
     Ok(())
 }
 
-/// The speed of a body's fastest point, `|v| + |ω| r`, `r` its bounds' half-diagonal: a rotor spinning on its own
-/// axis has no speed of its centre, and one that rang to 1e8 rad/s passed a check of `|v|` alone (the round 11
-/// review, finding 5).
+/// A bound on the speed of a body's fastest point, `|v| + max |ω × c|` over its bounds' corners `c` (in its own axes;
+/// `|ω × c|²` is convex in `c`, so its largest over the box is at a corner): a rotor spinning on its own axis has no
+/// speed of its centre, and one that rang to 1e8 rad/s passed a check of `|v|` alone (the round 11 review, finding 5).
+/// `|ω|` times the half-diagonal instead read a rod rolling on its side at 30 m/s, 1,800 rad/s about its own axis, as
+/// a point at 560 m/s, where its rim moves at 60 (#43).
 pub(crate) fn point_speed(world: &World, b: BodyId) -> f64 {
-    let reach = world.shape(b).map_or(0.0, |s| s.local_half_extents().length());
-    world.velocity(b).map_or(0.0, |(v, w)| v.length() + w.length() * reach)
+    let (Some(shape), Some(pose), Some((v, w))) = (world.shape(b), world.pose(b), world.velocity(b)) else {
+        return 0.0;
+    };
+    let e = shape.local_half_extents();
+    let own = pose.rotation.inverse() * w;
+    let turn = [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)]
+        .into_iter()
+        .map(|(y, z)| own.cross(DVec3::new(e.x, e.y * y, e.z * z)).length())
+        .fold(0.0, kn_math::det::max);
+    v.length() + turn
 }
 
 /// Whether a feature is switched off for diagnosis (`KN_FZ_<NAME>`).
@@ -245,17 +255,23 @@ fn link_joint(
     d.frame_child = pc.rotation.inverse() * frame;
     let kind = if off("KIND") { JointKind::Ball } else { kind };
     d.kind = kind;
-    if rng.chance(0.3) && !off("SPRING") {
+    // A switch turned off for diagnosis still takes its draws, so the rest of the case is drawn as before.
+    if rng.chance(0.3) {
         let k = rng.log_range(1.0, 1e9);
-        d = d.with_compliance(Compliance {
-            angular_stiffness: NewtonMetersPerRadian::new(k),
-            angular_damping: NewtonMeterSecondsPerRadian::new(rng.log_range(1e-3, 1e6)),
-            ..Compliance::default()
-        });
+        let damping = rng.log_range(1e-3, 1e6);
+        if !off("SPRING") {
+            d = d.with_compliance(Compliance {
+                angular_stiffness: NewtonMetersPerRadian::new(k),
+                angular_damping: NewtonMeterSecondsPerRadian::new(damping),
+                ..Compliance::default()
+            });
+        }
     }
-    if matches!(kind, JointKind::Fixed) && rng.chance(0.3) && !off("MEMBER") {
+    if matches!(kind, JointKind::Fixed) && rng.chance(0.3) {
         let side = Meters::new(real_size(rng, 0.05));
-        d = d.with_member(Member { section: Section::Rectangle { y: side, z: side }, material: Material::STEEL });
+        if !off("MEMBER") {
+            d = d.with_member(Member { section: Section::Rectangle { y: side, z: side }, material: Material::STEEL });
+        }
     }
     Some(d)
 }
@@ -366,12 +382,14 @@ pub(crate) fn chain(rng: &mut Rng) -> Result<WorldTrial, String> {
         prev = Some(b);
         at += dir * len;
     }
-    if n > 3 && rng.chance(0.3) && !off("LOOP") {
+    if n > 3 && rng.chance(0.3) {
         let (i, j) = (rng.below(n / 2), n / 2 + rng.below(n / 2));
         if let (Some(&a), Some(&b)) = (links.get(i), links.get(j)) {
             // Closed at b's centre, from a: mismatched unless they happen to meet.
             let p = world.pose(b).map_or(DVec3::ZERO, |p| p.position);
-            if let Some(mut d) = link_joint(rng, &world, a, b, p, DVec3::X) {
+            if let Some(mut d) = link_joint(rng, &world, a, b, p, DVec3::X)
+                && !off("LOOP")
+            {
                 d.kind = JointKind::Ball;
                 let _ = world.add_joint(a, b, &d);
             }
@@ -379,17 +397,20 @@ pub(crate) fn chain(rng: &mut Rng) -> Result<WorldTrial, String> {
     }
     if !anchored
         && rng.chance(0.3)
-        && !off("FLING")
         && let Some(&first) = links.first()
         && let Some(p) = world.pose(first)
     {
         let v =
             DVec3::new(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0)) * rng.log_range(10.0, 100.0);
-        let _ = world.teleport(first, p, v, DVec3::ZERO);
+        if !off("FLING") {
+            let _ = world.teleport(first, p, v, DVec3::ZERO);
+        }
     }
-    let graft = (!off("GRAFT") && rng.chance(0.3))
+    let graft = rng
+        .chance(0.3)
         .then(|| links.get(rng.below(links.len())).copied())
         .flatten()
+        .filter(|_| !off("GRAFT"))
         .map(|b| (super::STEPS / 2, b));
     let (links, graft) = kept(&mut world, links, graft);
     let mut t = WorldTrial::new(world, links);
