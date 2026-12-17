@@ -12207,3 +12207,28 @@ session is changing, so it starts now while those land. The atmosphere goes in a
   point 26.17 °C), ATMO-03 (viscosity at 220, 288.15 and 320 K within 0.1 %), plus the QNH altimeter height by hand,
   the dew point's exact inverse and the profile's ends. Nothing else reads the crate yet, so every fingerprint stands.
 
+## 253. The mean wind: the log profile, Taylor and Lee's ridge speedup, the windbreak law for lees, advecting gusts (plan 1.20, part 2) (2026-12-17)
+
+`kn-atmo::wind` builds §3 of `air-water-atmosphere.md`: `v = v₁₀ s_bl S_terrain S_shelter + v_y,orog + Σ v_gust`.
+`kn-atmo` still never reads terrain; the caller's coupler hands in the probes (`Orography`) and the boxes.
+
+- **Profile.** The neutral log law against open country (z₀,ref = 0.03 m), read at no less than 0.05 m or 2 z₀ and held
+  at its 600 m value above. ATMO-05's 7.23, 10 and 12.77 m/s at 2, 10 and 50 m hold within 0.01 %.
+- **Crest speedup.** §3.3 wrote `S = 1 + 2 s_JH(z/L) min(Φ, 0.45)` without saying what `s_JH` is. It is now Taylor and
+  Lee's (1984) engineering fit to Jackson–Hunt for a two-dimensional ridge, `s_JH = e^(−3 z / L)` (B = 2, A = 3): the
+  published, simplest form with the doc's factor 2. At the ground over the steepest hill that is +90 %, falling to the
+  doc's "up to +60 %" by z = 0.14 L, so the doc's figure stands as the value at a vehicle's height on a short ridge.
+- **Lee shelter.** §3.3 said the lee attenuates "exponentially" to a floor of 0.25 without a law. It now uses the
+  windbreak law of the next point with the upwind rise as the wall and η = 0.25, so a hill's lee and a wall's lee are
+  one model; the doc's 0.15 steepness threshold is where that law's effect has already faded to about a tenth, so no
+  hard switch is added. The lee's extra turbulence waits for the turbulence part.
+- **Shelter boxes.** Raine and Stevenson's law in §3.3's form, up to 8 H downwind, inside a box the open-door share.
+  Several boxes give the deepest shelter (a minimum, so their order does not matter). For a box turned to the wind,
+  the lee is measured from the footprint's farthest reach along the wind and its shadow is the footprint's reach across
+  it, a conservative box shadow rather than the exact rotated outline. The boxes are a plain slice for now; the spatial
+  grid of §6.2 is speed work and waits for the speed phase.
+- **Gusts.** MIL-F-8785C's 1 − cos packet, advecting along its axis, gradient clamped to 9–107 m, summed in the
+  caller's (ID) order.
+- **Tests:** ATMO-05 flat and terrain, the wall's and hangar's shelter and the gust's shape and travel, each against its
+  closed form by hand. Nothing outside the crate reads it, so the fingerprints stand.
+
