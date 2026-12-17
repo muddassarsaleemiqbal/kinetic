@@ -7,3 +7,8 @@
 //! (`kn-terrain-contact`). Coupling the rows to a vehicle's wheels is `kn-couple-traction`'s (plan 1.14).
 //!
 //! Every model cites its published source in its module's doc comment; nothing is taken from any game.
+
+pub mod brush;
+pub mod patch;
+#[cfg(test)]
+mod reference;

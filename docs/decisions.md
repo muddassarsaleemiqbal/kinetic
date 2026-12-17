@@ -9742,3 +9742,38 @@ falls `g h² / 2` a tick behind it. The comparison starts the solver at the worl
 **Not done.** The solver still finds its tangent points from their last place, not by the rim's sense, and counts no
 whole turns on an interior rim (a sheave's `turns`); a hook that passes through its sheave (no contact between them in
 the solver) leaves the wrap meaningless, as anything inside a rim does.
+
+## 165. The tyre's brush in `kn-tyre`: closed form, its inverse for the series row, and the crown that spreads its load (plan 1.11, part 2) (2026-12-17)
+
+**No legacy crate.** `tyres.md` §1 audits the first game's `kn-tyre`; nothing of it is in this tree or its history,
+so the crate is new, built from the design's published sources, and §1's "keep" column is read as a list of models
+to build, not of code to port.
+
+**Chosen.**
+- **The brush is `tyres.md` §2.3's closed form**, with the sliding force along the normalised slip `ψ̂`, each axis
+  scaled by its own friction (pre-validation correction 1). Its moment is the integral of `x q_y(x)`, so the
+  initial trail is `a / 3`. It is checked against Pacejka's eq. 3.11 and 3.39 (isotropic, 1e-9 of the load) and
+  against the brush integrated bristle by bristle with a bisected breakaway point and Simpson's rule (anisotropic,
+  sliding friction at 0.72 of static: within 1e-6 of the load, TY-01's analytical gate).
+- **The brush's inverse and its slope** (`Brush::slip_for`, `Brush::slip_slope`): with the sliding friction at the
+  static, `ψ = 1 − ∛(1 − |φ|)` in the direction of `φ = F / (μ F_z)`, closed form and never divided by speed. The
+  series row (part 3) linearises the tread with this slope at the last solved force, as Spike T found it must
+  (`tyre-RESULTS.md`: the secant's iteration diverges above ψ ≈ 0.38). A force on or past the ellipse is read at
+  `|φ| = 1 − 10⁻⁴`, where the slope is steep but finite.
+- **The crown** (`patch::Crown`): the toroidal cross-section of `tyres.md` §2.2. Under camber the contact sits
+  `(r_b − δ) tan γ` toward the lean from the wheel plane's ground line and the load gives `M_x = −F_z (r_b − δ) tan γ`;
+  both match a torus searched point by point within 1e-6 from 0 to 15° (TY-C1's geometry). Across the tread the load
+  is carried where the crown interferes with the road, in proportion (a Winkler bed), which gives the load's
+  centroid and each half's share: half and half upright, the centroid `r_b γ` toward the lean while the patch lies
+  inside the tread. This is what issue #107's part 2 asks of the tyre (§167).
+
+**Measured against the reference (TY-01).** Bakker, Nyborg and Pacejka (1987)'s Magic Formula example, with its
+coefficients as widely reprinted (the paper was not reachable; the design's caveat stands). Given the reference's
+cornering stiffness and peak at 2, 4 and 6 kN, the brush's lateral curve over 0–12° is within 2.2 %, 4.7 % and 7.5 %
+RMS of the peak (gate 8 %); the parabolic brush's knee is softer, so at 4° it is −2.7 %, −10.4 % and −15.4 % and it
+peaks at 8.2°, 10.7° and 14.4° against 9.3°, 9.4° and 10.8°. The longitudinal peak slip at 4 kN is 0.110 against
+0.104 (+5.8 %). The trail `a / 3`, with the half-length from the 205/55R16's deflection under Rhyne's stiffness, is
+25.0 mm against 25.5 mm at 4 kN (gated, 8 %), 18.0 against 14.6 at 2 kN and 30.1 against 40.0 at 6 kN (printed, not
+gated: the shortfall `tyres.md` §2.3 already records). The design's remedy for both the knee and the trail, the
+flatter `m = 2` pressure profile (`η_p`), is not built: its breakaway point has no closed form in the brush's
+present terms and it needs measured profiles to set.
