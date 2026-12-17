@@ -15,6 +15,8 @@ mod fuel;
 mod genset;
 mod io;
 #[cfg(test)]
+mod knock;
+#[cfg(test)]
 pub(crate) mod rig;
 #[cfg(test)]
 mod scaling;

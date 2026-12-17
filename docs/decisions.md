@@ -11286,3 +11286,29 @@ approximately") puts the first step at 35–45 % at 19 bar, and this model agree
 second step from 40 % that passes is between 30 and 60 points; I did not search for it more finely. Passing 40 → 100 %
 would need the limiter set nearer λ 1.1–1.2 during the step (black smoke), or a faster turbo, and I have not tuned
 either to the case. The test characterises 0 → 60 %, 40 → 60 %, 40 → 70 % and 40 → 100 % and asserts none of them.
+
+## 224. ENG-03: Douaud and Eyzat's integral, uncalibrated, on a 2.0 L boosted four; the limits are 7.5° apart and late (plan 1.18, part 9) (2026-12-17)
+
+**The engine.** A 2.0 L turbocharged, charge-cooled, port-injected petrol four (86 × 86 mm, `r_c` 9.5, λ 1, a 55° Wiebe
+burn), held at 3,500 rpm and full throttle by the dyno, boost limited to 1.3 bar (it runs at 1.39 bar: the wastegate
+controller's band and the actuator leave it 0.09 bar over). Every number in its specification is an estimate of an
+engine of this class, not a maker's data.
+
+**The knock limit** is the most advanced spark, on a 0.5° grid, at which no cycle's end-gas integral
+(`∫ dt / τ`, Douaud and Eyzat 1978, from IVC while under 95 % burned) reaches 1 in a measured second, knock control off.
+87 RON: 5.0° ATDC (209 N·m). 98 RON: 2.5° BTDC (226 N·m). The gap is 7.5° (asserted ≥ 6°). Spark at about MBT (20°)
+gives 246 N·m. The integral grows smoothly with advance (about 7 % a degree), with a small saw-tooth of about 4 % every
+4° where the 95 %-burned cutoff crosses one of the angle table's nodes; the two limits do not fall on a tooth.
+
+**The ECU** retards 1.5° for each knocking cycle and recovers 0.1° a cycle without (`Spark::typical`, an estimate of a
+typical strategy). At 20° on 87 RON it knocks on 22 % of cycles in the first second, settles at 5.7° ATDC against the
+limit's 5.0°, and knocks on 6.4 % of cycles in the steady seconds as it probes the limit (asserted under 10 %, the spark
+within 3° of the limit).
+
+**The absolute limits are late, and I have not calibrated them.** As far as I know, a boosted engine like this runs on
+98 RON at about 10–15° BTDC at this load (from memory; I have no source to hand), so the uncalibrated correlation puts
+the limit about 10° too early in the cycle. The end gas here is compressed isentropically (γ 1.35) from the IVC state
+with no heat loss, and the integral runs from IVC; both make it hotter and longer than in an engine. Douaud and
+Eyzat's 17.68 ms prefactor is usually tuned to each engine in 0-D models (also from memory). The case asks only for the
+gap between the octanes, which comes from `(RON/100)^3.402` and the integral's slope against the spark and so does not
+depend on the prefactor; I have left the prefactor as published and recorded the offset as an open calibration.
