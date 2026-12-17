@@ -10334,3 +10334,22 @@ other temperature laws (§186), so a cell in runaway does not age to its floor i
 (sulphation, grid corrosion) is not modelled; its resistance growth is set by hand in ST-02.
 
 NMC at 4.1 V and 50 °C fades 0.30 % in a day and 25 % in a year by these constants.
+
+## 188. Supercapacitors: Zubieta & Bonert's capacitance, an exact charge step with implicit leakage, one balanced string (plan 1.15, part 4) (2026-12-17)
+
+A supercapacitor is a string of identical cells, each `C(V) = C₀ + k_V V` behind its ESR with a leakage resistance
+across it (Zubieta & Bonert 2000, the design's §4). The step moves the charge by `I Δt` and the leakage at the step's
+end, and solves the resulting quadratic in the end voltage in closed form: exact under constant current with no
+leakage, so ST-05's voltage and energy agree with the integral to rounding; leakage steps are cut to a thousandth of
+`R_leak C₀`, which keeps a 72-hour skip within 6·10⁻⁵ of the closed-form self-discharge (stepped by the second,
+6·10⁻⁸). The string is taken as balanced (one cell's state for all) and the network sees one Thevenin line, linear in
+the current to first order (the companion's slope is `Δt / C(V)` plus the ESR).
+
+Not built, left for later: the slow redistribution branch (`R_d, C_d`), ESR's temperature dependence, ESR growth and
+venting past 2.85 V a cell (the string only reports over-voltage), and cell-by-cell strings with their balancing. The
+test cell (`C₀` 2000 F, `k_V` 400 F/V, 0.3 mΩ, 500 Ω) is **an estimate** shaped like a 3000 F cell; no datasheet was
+checked.
+
+ST-05: charging from empty at 100 A to 2.7 V and discharging at 200 A for 25 s, every step's voltage and the terminal
+energy (60.7 kJ in, 52.79 kJ out for six cells) match the closed forms well inside 0.2 %; 72 hours' self-discharge
+leaves 2.2704 V.
