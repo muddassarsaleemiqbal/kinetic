@@ -116,6 +116,8 @@ Phase 1 total: **about 105–215 agent-days** (3.5 to 7 months at the current pa
   Janosi–Hanamoto and Wong shear, moisture, frost and compaction, Terzaghi bearing, Culmann stability.
 - **Implements:** `terrain.md` §3. **Done when:** `terrain.md` §8's soil cases green (Wong 2008 tables).
 - **Size:** M, **1–3 agent-days**. **Owner can try:** nothing on screen yet.
+- **Status:** done for every case with published data (`decisions.md` §129); the per-soil numbers with no open
+  source yet (unloading slopes, frozen strength, moisture rows for the other kinds) wait in issue #109.
 
 ### 1.08 [1c.2] The terrain world
 
