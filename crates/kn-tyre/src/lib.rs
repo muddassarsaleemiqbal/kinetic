@@ -6,9 +6,12 @@
 //! the heat, the wear and the water, the effective road under the patch, and soft ground through the terrain seam
 //! (`kn-terrain-contact`). Coupling the rows to a vehicle's wheels is `kn-couple-traction`'s (plan 1.14).
 //!
-//! Every model cites its published source in its module's doc comment; nothing is taken from any game.
+//! Every model cites its published source in its module's doc comment; nothing is taken from any game. The §7
+//! validation cases are tests beside the models they check; `cases` lists where each lives.
 
 pub mod brush;
+#[cfg(test)]
+mod cases;
 pub mod envelope;
 pub mod gas;
 pub mod load;

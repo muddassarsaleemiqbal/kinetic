@@ -10045,3 +10045,28 @@ estimated as the load at 0.21 of its section height's deflection at the placard 
 two rows: the 385/65R22.5 at 9 bar gives 1,541 kN/m (table 1,420, +8.5 %) and the bias 6.00-6 at 2.9 bar 203 kN/m
 (table 235, −13.5 %). The law is kept. The design's aircraft section width (0.160 m) is not the nominal 6.00 in
 (0.152 m), which is used.
+
+## 177. The §7 cases: where each stands, the scrub moment's sign corrected, and what the tyre's arithmetic costs (plan 1.11, part 11) (2026-12-17)
+
+**Green against their references**: TY-01 (RMS, peaks, stiffness and trail as §165 records), TY-01a, TY-C1, TY-R1,
+L1, L2, L4, L5, L6 (§169, on the one-tyre rig), TY-03 (§171), TY-04 (§170 and §173), TY-05's wet half (§173,
+calibrated), TY-06's analytical half (§175), TY-07 (§174).
+
+**Not runnable as written, and why**: TY-02 needs measured combined-slip data, not in hand; the test checks the shape
+instead (`F_y` falls monotonically under braking at 4° and 8°, and the aligning moment with the carcass's scrub
+reverses). TY-05's thermal half and TY-06's Holm half need measured ratios (Farroni 2014; Holm 1969, #109). L3 is
+reduced to one tyre and P1 is a stress-bench cost of a whole tyre with its solver rows: both wait for the vehicle
+(plan 1.14).
+
+**The scrub moment's sign was wrong** (`load::scrub_moment`, part 4): in the brush's frame (`+y` left, `M_z = −t F_y`
+at small slip) the tread base deflects `F_y / k_cy` and the longitudinal force there turns it by `−F_x F_y / k_cy`. The
+part-4 form, `+F_x F_y / k_cy`, made braking strengthen the aligning moment and driving reverse it, the opposite of
+Pacejka 2012 §3.4; nothing used it yet. The TY-02 shape test now sees the reversal under braking, between κ 0 and −0.1 at both 4° and 8°.
+
+**Cost** (`cases`, printed, not gated; single-threaded on the shared 4-core machine): a 240 Hz step of `kn-tyre`'s own
+arithmetic on level road is about 0.4–0.5 µs: brush 25–35 ns, inverse slope 45–65, enveloping 230–350, a quarter of
+the thermal step 20–50. The enveloping first cost 3.6 µs (about 150 `pow` calls over six cams); the cam now evaluates
+the piece under its centre first, skips any piece no higher than its best (the contour is never below zero), and takes
+a concave piece's top at its foot or its nearer end alone. It is still 3–8 times the design's estimate of 0.04–0.08 µs,
+held for the speed work. Soft ground is not in the figure: its bisection costs about 60 × 33 Bekker `pow` calls, which
+the design's per-material `z(p)` table is meant to remove.

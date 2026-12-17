@@ -4,7 +4,7 @@
 //! ```text
 //! tan α_γ = k_γ sin γ                     k_γ = C_γ / C_α: 0.08–0.14 radial, 0.25–0.38 bias-ply (Gillespie 1992, ch. 10)
 //! M_z,γ   = c_Mγ F_z a sin γ              c_Mγ ≈ 0.03–0.06
-//! M_scrub = F_x F_y / k_cy                the carcass's lateral deflection moving the longitudinal force's line
+//! M_scrub = −F_x F_y / k_cy               the carcass's lateral deflection moving the longitudinal force's line
 //! ```
 //!
 //! Ply-steer reverses with the rolling direction; conicity does not. Both add to the lateral slip, so a well aligned car
@@ -68,11 +68,14 @@ impl Alignment {
     }
 }
 
-/// The carcass's scrub moment `F_x F_y / k_cy`: under braking in a turn it turns the steering into the turn.
+/// The carcass's scrub moment `−F_x F_y / k_cy`: the tread base deflects `F_y / k_cy` sideways (`+y` left), and the
+/// longitudinal force acting there turns about the patch normal. In the brush's frame (`M_z = −t F_y` at small slip)
+/// braking in a turn adds to the pneumatic trail's moment with the opposite sign, so a hard enough brake reverses the
+/// aligning moment (Pacejka 2012 §3.4).
 #[must_use]
 pub fn scrub_moment(force: [Newtons; 2], lateral_carcass: f64) -> NewtonMeters {
     if lateral_carcass.is_nan() || lateral_carcass <= 0.0 {
         return NewtonMeters::new(0.0);
     }
-    NewtonMeters::new(force[0].value() * force[1].value() / lateral_carcass)
+    NewtonMeters::new(-force[0].value() * force[1].value() / lateral_carcass)
 }

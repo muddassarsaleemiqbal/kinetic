@@ -37,11 +37,17 @@ impl Cam {
     #[must_use]
     pub fn shape(&self, u: f64) -> f64 {
         let t = (u.abs() / self.length).min(1.0);
+        if t == 0.0 {
+            return 0.0;
+        }
         self.height * (1.0 - libm::pow(1.0 - libm::pow(t, self.order), 1.0 / self.order))
     }
 
     /// Where the contour's slope is `s`, from the centre.
     pub(super) fn foot(&self, s: f64) -> f64 {
+        if s == 0.0 {
+            return 0.0;
+        }
         let c = self.order;
         let r = libm::pow(s.abs() * self.length / self.height, 1.0 / (c - 1.0));
         let u = self.length * r / libm::pow(1.0 + libm::pow(r, c), 1.0 / c);
@@ -50,31 +56,55 @@ impl Cam {
 
     /// The highest the cam's centre is lifted at `centre` over the profile `points`, sorted by `x` (a vertical step
     /// is two points at one `x`), read only within the cam's length; `None` if no point lies under it.
+    ///
+    /// The piece under the centre goes first; then any piece or point no higher than the best so far is skipped, as
+    /// `road − z ≤ road` (`z ≥ 0`). On level ground that leaves one piece and no powers.
     #[must_use]
     pub fn lift(&self, centre: f64, points: &[(f64, f64)]) -> Option<f64> {
-        let (lo, hi) = (centre - self.length, centre + self.length);
-        let lift = |x: f64, z: f64| z - self.shape(x - centre);
         let mut best: Option<f64> = None;
-        let mut take = |v: f64| best = Some(best.map_or(v, |b: f64| b.max(v)));
+        let under = points.windows(2).position(|w| matches!(w, [(x0, _), (x1, _)] if *x0 <= centre && centre <= *x1));
+        if let Some(i) = under {
+            self.piece(centre, points.get(i..i + 2).unwrap_or(&[]), &mut best);
+        }
+        let beaten = |z: f64, best: Option<f64>| best.is_some_and(|b| z <= b);
         for (i, &(x, z)) in points.iter().enumerate() {
-            if x >= lo && x <= hi {
-                take(lift(x, z));
+            if (x - centre).abs() <= self.length && !beaten(z, best) {
+                Self::take(&mut best, z - self.shape(x - centre));
             }
-            let Some(&(x1, z1)) = points.get(i + 1) else { break };
-            let (a, b) = (x.max(lo), x1.min(hi));
-            if x1 <= x || b <= a {
-                continue;
-            }
-            let s = (z1 - z) / (x1 - x);
-            let at = |p: f64| z + s * (p - x);
-            take(lift(a, at(a)));
-            take(lift(b, at(b)));
-            let p = centre + self.foot(s);
-            if p > a && p < b {
-                take(lift(p, at(p)));
+            let pair = points.get(i..i + 2).unwrap_or(&[]);
+            if Some(i) != under && matches!(pair, [(_, z0), (_, z1)] if !beaten(z0.max(*z1), best)) {
+                self.piece(centre, pair, &mut best);
             }
         }
         best
+    }
+
+    /// Keeps the higher of `best` and `v`.
+    fn take(best: &mut Option<f64>, v: f64) {
+        *best = Some(best.map_or(v, |b| b.max(v)));
+    }
+
+    /// The highest lift over one straight piece `[(x, z), (x₁, z₁)]`, clipped to the cam: at its foot, or the end
+    /// nearer it.
+    fn piece(&self, centre: f64, pair: &[(f64, f64)], best: &mut Option<f64>) {
+        let [(x, z), (x1, z1)] = pair else { return };
+        let (x, z, x1, z1) = (*x, *z, *x1, *z1);
+        let (a, b) = (x.max(centre - self.length), x1.min(centre + self.length));
+        if x1 <= x || b <= a {
+            return;
+        }
+        let s = (z1 - z) / (x1 - x);
+        let lift = |p: f64| z + s * (p - x) - self.shape(p - centre);
+        // Concave on the piece: an interior foot is its top; otherwise the nearer end is.
+        let p = centre + self.foot(s);
+        let top = if p <= a {
+            a
+        } else if p >= b {
+            b
+        } else {
+            p
+        };
+        Self::take(best, lift(top));
     }
 }
 
