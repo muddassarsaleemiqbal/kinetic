@@ -100,6 +100,32 @@ fn st03_no_charge_below_freezing() {
     assert!(pack.companion(Seconds::new(1.0)).is_none());
 }
 
+/// Ageing inside a pack: ten minutes' charge at 1 C at −10 °C with no BMS to stop it plates 10 % of the 0.833 Ah
+/// pushed in (the limit is zero there), so every cell loses 1.67 % of its capacity to plating (to within the one ageing
+/// period still gathering), a little more to cycling, and its resistance grows twice its fade.
+#[test]
+fn a_cold_fast_charge_ages_the_cells() {
+    let mut pack = Pack::new(cell(Chemistry::Nmc, 5.0), 4, thermal(1.0));
+    let spec = pack.spec().clone();
+    for c in pack.cells_mut() {
+        c.set_state_of_charge(&spec, 0.3);
+    }
+    pack.set_temperature(263.15);
+    pack.thermal_mut().coolant = Kelvin::from_celsius(-10.0).unwrap();
+    pack.thermal_mut().cooling = WattsPerKelvin::new(1.0e6);
+    for _ in 0..(600 * 240) {
+        pack.advance(Amps::new(-5.0), Seconds::new(1.0 / 240.0));
+    }
+    let want = 0.1 * (5.0 * 600.0 / 3600.0) / 5.0;
+    for (c, a) in pack.cells().iter().zip(pack.aged().0) {
+        let (fade, growth) = c.ageing();
+        assert!((a.parts().2 - want).abs() < want / 600.0, "plated {} vs {want}", a.parts().2);
+        let (calendar, cycle, plated) = a.parts();
+        assert!((fade - calendar - cycle - plated).abs() < 1e-15 && (growth - 1.0 - 2.0 * fade).abs() < 1e-12);
+        assert!(cycle > 0.0 && cycle < 0.15 * fade && calendar < 1e-6, "{:?}", a.parts());
+    }
+}
+
 /// Runs four cells in a row with cell 0 nailed (5 mΩ) for 20 minutes; the peak temperature of cells 0 and 1 (K) and
 /// the share of cell 1's reaction heat released.
 fn nail(adjacent: f64) -> (f64, f64, f64, f64) {

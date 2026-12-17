@@ -19,7 +19,7 @@ pub use thermal::Thermal;
 use kn_units::{Amps, Ohms, Seconds, Volts, Watts};
 
 use crate::cell::{Cell, CellSpec, Chemistry};
-use crate::lithium::{GRAPHITE, Reactants};
+use crate::lithium::{Aged, Ageing, GRAPHITE, Reactants, ageing, stress};
 
 /// A series string of cells.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -27,6 +27,8 @@ pub struct Pack {
     spec: CellSpec,
     cells: Vec<Cell>,
     reactants: Vec<Reactants>,
+    ageing: Option<Ageing>,
+    aged: Vec<Aged>,
     /// Each cell's terminal voltage and heat at the last step, V and W.
     volts: Vec<f64>,
     heat: Vec<f64>,
@@ -50,6 +52,8 @@ impl Pack {
         Self {
             cells: vec![cell; count],
             reactants: vec![Reactants::default(); count],
+            ageing: ageing(spec.chemistry),
+            aged: vec![Aged::default(); count],
             volts,
             heat: vec![0.0; count],
             temperatures: vec![t; count],
@@ -107,7 +111,8 @@ impl Pack {
     }
 
     /// Advances it over `dt` carrying `current` at its terminals (discharge positive; nothing flows while it is
-    /// open): every cell, the reactions in lithium-ion cells, the heat, then the BMS. Returns its terminal voltage.
+    /// open): every cell, the reactions and ageing in lithium-ion cells, the heat,
+    /// then the BMS. Returns its terminal voltage.
     pub fn advance(&mut self, current: Amps, dt: Seconds) -> Volts {
         let dt = dt.value();
         let open = self.companion(Seconds::new(dt)).is_none();
@@ -116,8 +121,14 @@ impl Pack {
         let lithium = self.spec.chemistry != Chemistry::LeadAcid;
         let ah = self.spec.capacity.to_amp_hours();
         let mut total = 0.0;
-        for ((((cell, v), q), r), &bleeding) in
-            self.cells.iter_mut().zip(&mut self.volts).zip(&mut self.heat).zip(&mut self.reactants).zip(&self.bleeding)
+        for (((((cell, v), q), r), &bleeding), aged) in self
+            .cells
+            .iter_mut()
+            .zip(&mut self.volts)
+            .zip(&mut self.heat)
+            .zip(&mut self.reactants)
+            .zip(&self.bleeding)
+            .zip(&mut self.aged)
         {
             let b = if bleeding { *v / bleed } else { 0.0 };
             let step = cell.advance(&self.spec, i + b, dt);
@@ -125,6 +136,12 @@ impl Pack {
             *q = step.heat;
             if lithium {
                 *q += r.advance(&GRAPHITE, ah, cell.temperature(), dt);
+            }
+            if let Some(law) = &self.ageing
+                && aged.gather(law, ah, cell.temperature(), step.current, dt)
+            {
+                let (fade, growth) = aged.age(law, ah, stress(cell.state_of_charge()));
+                cell.set_ageing(fade, growth);
             }
             total += step.terminal;
         }
@@ -183,6 +200,12 @@ impl Pack {
     #[must_use]
     pub fn reactants(&self) -> &[Reactants] {
         &self.reactants
+    }
+
+    /// Each cell's age (its calendar, cycle and plating fade), and the law it ages by (`None` for lead-acid).
+    #[must_use]
+    pub fn aged(&self) -> (&[Aged], Option<&Ageing>) {
+        (&self.aged, self.ageing.as_ref())
     }
 
     /// Which cells bleed.

@@ -10306,6 +10306,31 @@ charge between full and its floor each step, making heat from nothing (the cell 
 discharge now acts only on positive charge. A test holds a shorted cell at 1500 °C and checks its charge only falls.
 The 80 °C edge is an estimate of where such fits stop being trusted.
 
-ST-04 (5 Ah NMC, 5 mΩ nail, 90 J/K, 0.5 W/K to the plate): the nailed cell peaks at 768 °C with its reactants spent;
+ST-04 (5 Ah NMC, 5 mΩ nail, 90 J/K, 0.5 W/K to the plate): the nailed cell peaks at 766 °C with its reactants spent;
 without a barrier (1 W/K to its neighbour) the neighbour reaches 448 °C and runs away; with a fire barrier (0.02 W/K)
 the neighbour peaks at 39 °C and its reactants keep.
+
+## 187. Lithium-ion ageing: Schmalstieg's laws by equivalent time, folded once a second, stress read on NMC's curve (plan 1.15, part 3) (2026-12-17)
+
+The design names Wang et al. (2011) and Schmalstieg et al. (2014); the code takes Schmalstieg's, which give both
+calendar (`α t^0.75`, `α` from voltage and temperature) and cycle (`β √Ah`, `β` from mean voltage and depth) fade
+for one NMC cell. Their constants are **recalled and not checked against the paper's text** (`lithium/ageing.rs`).
+The design writes calendar fade with `√t`; Schmalstieg's fitted exponent is 0.75 and the code keeps it.
+
+Varying stress is integrated by equivalent time (and equivalent throughput): the fade so far is converted to the time
+that would have caused it under the present stress, and the step adds to that. Under constant stress this is the
+closed form however the time is cut, so a time skip (§5.3) is one call and a day of one-second periods agrees with a
+single day's call to 1e-9. A cell gathers its stress every step (mean temperature, amp-hours, charge past the plating
+limit) and folds it into its fade once a second (`PERIOD`): the laws are far too slow for 240 Hz to matter, and it
+keeps the `pow` calls out of the step.
+
+Estimates, from no source: LFP ages at 0.5× NMC's calendar and 0.3× its cycle law, LTO at 0.1× both; the stress
+voltage of every chemistry is NMC's at the same state of charge (Schmalstieg's voltage terms are NMC's); the depth of
+discharge is fixed at 0.5 since cycles are not counted (rainflow counting is left for later); resistance grows by
+twice the capacity fade; fade stops at 90 %. Plating: the charge current allowed is 0.5 C at the plating temperature
+(0 °C for NMC and LFP, −30 °C for LTO, the design's table), zero 5 K below it and 0.1 C more per kelvin above, to 2 C;
+10 % of the charge pushed in past it plates and is lost. Ageing reads its temperature inside the fitted range like the
+other temperature laws (§186), so a cell in runaway does not age to its floor in a second. Lead-acid ageing
+(sulphation, grid corrosion) is not modelled; its resistance growth is set by hand in ST-02.
+
+NMC at 4.1 V and 50 °C fades 0.30 % in a day and 25 % in a year by these constants.

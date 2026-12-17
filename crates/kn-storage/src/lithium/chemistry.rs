@@ -84,3 +84,19 @@ pub fn cell(chemistry: Chemistry, amp_hours: f64) -> CellSpec {
         wells: None,
     }
 }
+
+/// The voltage by which ageing reads a cell's stress at state of charge `z`: NMC's curve, linear between its points,
+/// whatever the chemistry (`lithium::ageing`).
+#[must_use]
+pub fn stress(z: f64) -> f64 {
+    let mut x = kn_math::det::clamp(z, 0.0, 1.0) * 20.0;
+    let mut v = NMC[0];
+    for (lo, hi) in NMC.iter().zip(NMC.iter().skip(1)) {
+        v = lo + kn_math::det::min(x, 1.0) * (hi - lo);
+        if x <= 1.0 {
+            break;
+        }
+        x -= 1.0;
+    }
+    v
+}

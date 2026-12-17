@@ -199,6 +199,18 @@ impl Cell {
         self.resistance_scale = resistance;
     }
 
+    /// Sets its age: its capacity `fade` (a fraction lost) and its resistance `growth` (a factor, 1 new).
+    pub fn set_ageing(&mut self, fade: f64, growth: f64) {
+        self.fade = fade;
+        self.growth = growth;
+    }
+
+    /// Its capacity fade and resistance growth.
+    #[must_use]
+    pub const fn ageing(&self) -> (f64, f64) {
+        (self.fade, self.growth)
+    }
+
     /// Puts an internal short of `ohms` across it (a nail, a crush), or takes it away with infinity.
     pub fn set_short(&mut self, ohms: f64) {
         self.short = if ohms.is_finite() && ohms > 0.0 { 1.0 / ohms } else { 0.0 };
