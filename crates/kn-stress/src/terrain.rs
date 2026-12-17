@@ -9,6 +9,7 @@ mod budget;
 mod dozer;
 mod everything;
 mod hauler;
+pub mod keep;
 mod mud;
 mod roads;
 mod site;

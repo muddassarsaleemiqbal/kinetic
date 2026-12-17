@@ -10140,3 +10140,24 @@ the excavators' cuts and the berms settling under every machine at once.
 
 **Left for later.** Real engines and hydraulics in 1.19 (plan 1.10's seam), loam turned to mud by the rain (#109), and
 the 4-hour soak, which waits for the speed phase (at today's cost an hour of T6 takes about three days of wall).
+
+## 180. A terrain site saves and restores bit for bit, checked on every terrain scene (plan 1.10, part 19) (2026-12-17)
+
+**Why.** Plan 1.10 is done only when "save and restore" gives identical hashes (`terrain.md` §8 test 13). The terrain
+(§130) and the multibody world (§124) each had a save; a site, the two together with its weather and the soil no machine
+took, had none, and nothing checked that a scene read back goes on as it would have.
+
+**Chosen.** `Site::save` writes the site in the binary form of §124: the world's save, the terrain's (the ground, the
+parcels in flight, the cut soil not yet taken, the regions put away and the weather they missed), the weather (the
+front's place) and the soil no machine took. `Site::load` makes the world and the terrain afresh from it, the terrain
+over its own macro ground, which a site never changes. The machines' controls are not in it: they are rigs built in code
+with ideal drives until 1e, and the gate builds a second copy and steps it alike, as the stress scenes' gate does (plan
+1.06, `kn_stress::save`). The machines of 1e save their own state with the vehicle.
+
+**The gate** (`kn_stress::terrain::keep::round_trip`, run by hand by `cargo run --example terrain_save`, and on T1 by a
+test): two copies of a scene are built and stepped alike; the second is read back from the first's save, must save the
+same bytes and hash the same, and both are stepped on alike. A save that lost anything the next steps read shows as the
+hashes parting.
+
+**What it found** (×1, saved after 30 frames, stepped 30 more): all six scenes go on bit for bit. Saves: T1 31 KB, T2
+661 KB, T3 57 KB, T4 54 KB, T5 888 KB (230 regions away and their missed weather), T6 435 KB.

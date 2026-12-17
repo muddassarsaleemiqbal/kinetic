@@ -12,6 +12,9 @@ use kn_units::{Meters, Seconds};
 
 use crate::Hasher;
 
+/// A site's save as read back: its world's bytes, its terrain's, its weather and the soil no machine took.
+type Kept = (Vec<u8>, Vec<u8>, Weather, Ledger);
+
 /// A machine working the ground: a rig's bodies, rows and controls.
 pub trait Machine: Send {
     /// Phase 1: its controls for the coming step, and its rows set from the ground.
@@ -207,6 +210,37 @@ impl Site {
     #[must_use]
     pub fn dug(&self) -> u64 {
         self.terrain.world().dug().map_or(0, |l| l.total())
+    }
+
+    /// The site's save: its multibody world's, its terrain's (the ground, the soil in flight, the cut not yet taken,
+    /// the regions put away and the weather they missed), its weather and the soil no machine took (`terrain.md`
+    /// §8 test 13). The machines' controls are not in it: like the stress scenes' (plan 1.06, `save.rs`), they are
+    /// rigs built in code, and a copy built and stepped alike holds them already.
+    ///
+    /// # Errors
+    ///
+    /// A part that cannot be written.
+    pub fn save(&self) -> Result<Vec<u8>, String> {
+        let world = self.world.save().map_err(|e| format!("saving the world: {e}"))?;
+        let terrain = self.terrain.save().map_err(|e| format!("saving the terrain: {e:?}"))?;
+        kn_save::to_bytes(&(&world, &terrain, &self.weather, &self.held)).map_err(|e| format!("saving the site: {e}"))
+    }
+
+    /// Reads [`Site::save`]'s bytes back into a site built the same way: its world and terrain made afresh from them,
+    /// the terrain over its own macro ground.
+    ///
+    /// # Errors
+    ///
+    /// Bytes that are not a site's save.
+    pub fn load(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let (world, terrain, weather, held): Kept =
+            kn_save::from_bytes(bytes).map_err(|e| format!("reading the site: {e}"))?;
+        self.world = World::restore(&world).map_err(|e| format!("reading the world: {e}"))?;
+        let ground = self.terrain.world().ground().clone();
+        self.terrain = Terrain::restore(ground, &terrain).map_err(|e| format!("reading the terrain: {e:?}"))?;
+        self.weather = weather;
+        self.held = held;
+        Ok(())
     }
 
     /// The site's state hash: the multibody world's, the terrain's save, and each machine's own.
