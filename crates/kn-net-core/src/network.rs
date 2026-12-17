@@ -1,6 +1,7 @@
 //! A network: nodes, the elements between them, and the solve that ties them.
 
 mod component;
+mod finish;
 mod group;
 mod latency;
 mod newton;
@@ -178,6 +179,9 @@ pub(crate) struct PortLine<S: Scalar> {
     pub(crate) rhs: PortRhs<S>,
 }
 
+/// Copies of some of a network's elements, kept to put them back (`network/substep.rs`, `network/finish.rs`).
+pub(crate) type Elements<S> = Vec<Box<dyn Element<S>>>;
+
 /// A network of one scalar kind: `f64` for DC, fluids and heat; [`kn_math::Complex`] for AC phasors.
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Network<S: Scalar> {
@@ -212,6 +216,19 @@ pub struct Network<S: Scalar> {
     pub(crate) kept_groups: Vec<PortGroup>,
     /// Whether the solve finds the groups ([`Network::find_port_groups`]).
     pub(crate) grouping: bool,
+    /// How far the last commit landed from the groups' line ([`Network::departure`]).
+    pub(crate) departure: f64,
+    /// Whether the step has been finished ([`Network::finish`]) since its solve, its elements not yet advanced.
+    #[serde(skip)]
+    pub(crate) finished: bool,
+    /// Each component whose finish committed its elements over short steps, with copies of them as they were at the
+    /// step's start, for [`Network::rewind`] (`network/finish.rs`).
+    #[serde(skip)]
+    pub(crate) unwound: Vec<(usize, Elements<S>)>,
+    /// With groups found, every node's potential and each port's secant points as they were at the solve's start,
+    /// for [`Network::rewind`].
+    #[serde(skip)]
+    pub(crate) before: (Vec<S>, Vec<ports::Point>),
     pub(crate) report: Report,
     /// The conservation error at the last commit, before the elements' states moved on.
     pub(crate) imbalance: f64,
@@ -267,6 +284,10 @@ impl<S: Scalar> Network<S> {
             groups: Vec::new(),
             kept_groups: Vec::new(),
             grouping: false,
+            departure: 0.0,
+            finished: false,
+            unwound: Vec::new(),
+            before: (Vec::new(), Vec::new()),
             report: Report::default(),
             imbalance: 0.0,
             refused: false,
@@ -521,6 +542,12 @@ impl<S: Scalar> Network<S> {
             return Err(SolveError::InvalidInput);
         }
         self.ctx.dt = dt;
+        self.finished = false;
+        self.unwound.clear();
+        if self.grouping {
+            self.before.0.clone_from(&self.x);
+            self.before.1.clone_from(&self.last_points);
+        }
         if self.settings.linear {
             self.x_start.clone_from(&self.x);
             for c in &mut self.components {
@@ -540,86 +567,24 @@ impl<S: Scalar> Network<S> {
 
     /// Finishes the step: the potentials are moved to each port's motion now set (the mean over the step, from
     /// the multibody solver) along the step's linearisation, Newton's method finishes them where the network is
-    /// nonlinear, and every element's state advances. Couple at 1/240 s or finer: at 1/60 s a stiff hydraulic
-    /// circuit's finished commit drifted from the line the multibody solver used and rang
-    /// (`docs/decisions.md`, entry 4).
+    /// nonlinear ([`Network::finish`], unless it has run since the solve), and every element's state advances. Couple
+    /// at 1/240 s or finer: at 1/60 s a stiff hydraulic circuit's finished commit drifted from the line the multibody
+    /// solver used and rang (`docs/decisions.md`, entry 4).
     pub fn commit(&mut self) {
+        if !core::mem::take(&mut self.finished) {
+            self.finish();
+        }
+        self.finished = false;
+        self.unwound.clear();
         if core::mem::take(&mut self.refused) {
             return;
         }
-        kn_math::profile::phase("net: correct_for_motion", || self.correct_for_motion());
-        if self.settings.linear {
-            // No Newton finish but where a part's solve fell back to Newton's method (a switching inside the step):
-            // the step is the one linear solve, moved along the ports' lines.
-            let fallen = self.components.iter().filter(|c| c.newton).count();
-            kn_math::profile::count("net: linear steps finished by newton", u64::try_from(fallen).unwrap_or(0));
-            if fallen > 0 {
-                let finished = kn_math::profile::phase("net: linear fallen newton", || {
-                    self.newton_where(|c, _| {
-                        c.residual_here = None;
-                        c.newton
-                    })
-                });
-                // A part whose whole step has no root its Newton finish reaches (a fold, whose solve took short
-                // steps) commits in short steps, as the Newton step's does below: without them a crane's
-                // counterbalance valves snapping in one step left its commit unconverged (issue #99).
-                if let Ok(mut r) = finished {
-                    if !r.converged {
-                        self.substep_unconverged(true, &mut r);
-                    }
-                    self.report.iterations += r.iterations;
-                    self.report.substeps += r.substeps;
-                    self.report.gave_up += r.gave_up;
-                    self.report.converged &= r.converged;
-                }
-            }
-            self.imbalance = 0.0;
-            for c in &mut self.components {
-                c.residual_here = None;
-            }
-            kn_math::profile::phase("net: element commits", || self.commit_elements(COMMITS_PER_TASK));
-            self.keep_lines();
-            kn_math::profile::phase("net: move_stores", || self.move_stores());
-            return;
-        }
-        // A nonlinear component moved off its line: Newton finishes from there, so every node's law holds at the
-        // commit. Its matrix was factorised a moment ago, so it cannot have become singular; a failure leaves the
-        // corrected potentials in place and shows in the imbalance.
-        let finished = kn_math::profile::phase("net: commit's newton", || {
-            self.newton_where(|c, around| {
-                // A nonlinear component the motion moved is checked by its Newton solve's first stamp, which evaluates
-                // every element there anyway (`Component::checking`).
-                if c.residual_here.is_none() && c.is_nonlinear(around) {
-                    c.checking = true;
-                    return true;
-                }
-                let r = c.residual_here.unwrap_or_else(|| c.scaled_residual(around));
-                c.residual_here = Some(r);
-                r > 1.0
-            })
-        });
-        if let Ok(mut r) = finished {
-            if !r.converged {
-                self.substep_unconverged(true, &mut r);
-            }
-            self.report.iterations += r.iterations;
-            self.report.substeps += r.substeps;
-            self.report.gave_up += r.gave_up;
-            self.report.converged &= r.converged;
-            self.report.residual = kn_math::det::max(self.report.residual, r.residual);
-        }
-        let around = Around::new(&self.elements, &self.ctx, &self.settings);
-        self.imbalance = self
-            .components
-            .iter_mut()
-            .map(|c| c.residual_here.take().unwrap_or_else(|| c.scaled_residual(around)))
-            .fold(0.0, kn_math::det::max);
         // Each element's state advances from its own terminals alone, so they advance side by side; a component
         // that took short steps commits over its last one (`latency.rs`).
         kn_math::profile::phase("net: element commits", || self.commit_elements(COMMITS_PER_TASK));
         self.keep_lines();
-        self.move_stores();
-        if kn_math::profile::ENABLED {
+        kn_math::profile::phase("net: move_stores", || self.move_stores());
+        if !self.settings.linear && kn_math::profile::ENABLED {
             self.profile_counts();
         }
     }

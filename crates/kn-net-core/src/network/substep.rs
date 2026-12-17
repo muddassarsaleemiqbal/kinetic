@@ -80,7 +80,12 @@ impl<S: Scalar> Network<S> {
                     }
                     match after {
                         Some(after) => {
+                            // Their state at the step's start, for a step taken again (`finish.rs`).
+                            let start = if self.grouping { self.snapshot(index) } else { Vec::new() };
                             self.restore(index, after);
+                            if self.grouping {
+                                self.unwound.push((index, start));
+                            }
                             if let Some(c) = self.components.get_mut(index) {
                                 c.x = stepped.x;
                                 c.commit_dt = Some(stepped.last);
@@ -127,7 +132,7 @@ impl<S: Scalar> Network<S> {
     }
 
     /// Puts a component's elements back from copies.
-    fn restore(&mut self, index: usize, saved: Vec<Box<dyn Element<S>>>) {
+    pub(super) fn restore(&mut self, index: usize, saved: Vec<Box<dyn Element<S>>>) {
         let Some(c) = self.components.get(index) else { return };
         for (&g, e) in c.elements.iter().zip(saved) {
             if let Some(slot) = self.elements.get_mut(g) {

@@ -40,6 +40,8 @@ pub struct PortGroup {
     /// Each row's node's potential at the solve (Pa, V), `x_t`: with `Jᵀ x` it is what the rows push the ports with
     /// at the rates they were solved at, so the multibody solver can carry it as their impulse.
     pub potentials: Vec<f64>,
+    /// Each row's node in the network (its index, as [`crate::Node`] numbers them).
+    pub nodes: Vec<usize>,
     /// Its part.
     pub(crate) component: usize,
 }
@@ -160,7 +162,9 @@ impl<S: Scalar> Network<S> {
         let impedance = impedance(c, &nodes)?;
         let potentials = nodes.iter().map(|&t| c.x.get(t).map_or(0.0, |x| x.parts()[0])).collect();
         let ports = seats.iter().map(|s| (s.element, s.rate)).collect();
-        Some(PortGroup { ports, rows, impedance, potentials, component: part })
+        let nodes =
+            nodes.iter().map(|&t| t.checked_sub(1).and_then(|k| c.nodes.get(k)).copied()).collect::<Option<_>>()?;
+        Some(PortGroup { ports, rows, impedance, potentials, nodes, component: part })
     }
 
     /// Whether each solve finds its parts' groups ([`Network::port_groups`]): off until asked for, as only a caller
@@ -176,7 +180,47 @@ impl<S: Scalar> Network<S> {
     pub fn port_groups(&self) -> &[PortGroup] {
         &self.groups
     }
+
+    /// The potentials at every group's nodes, in the groups' order: read at the commit once the ports' motion has
+    /// moved them along the step's linearisation, which is where the multibody solver's rows put them.
+    pub(super) fn group_potentials(&self) -> Vec<f64> {
+        let at = |n: &usize| self.x.get(*n).map_or(f64::NAN, |x| x.parts()[0]);
+        self.groups.iter().flat_map(|g| g.nodes.iter().map(at)).collect()
+    }
+
+    /// The commit's departure from the rows' line (see [`Network::departure`]), from the potentials the
+    /// linearisation gave (`linearised`, [`Network::group_potentials`]) and those the commit ends with.
+    pub(super) fn note_departure(&mut self, linearised: &[f64]) {
+        let mut worst = 0.0_f64;
+        let mut at = linearised.iter();
+        for g in &self.groups {
+            for (&n, &solved) in g.nodes.iter().zip(&g.potentials) {
+                let Some(&line) = at.next() else { break };
+                let end = self.x.get(n).map_or(f64::NAN, |x| x.parts()[0]);
+                let floor = self.domains.get(n).map_or(0.0, |d| DEPARTURE_FLOOR * d.potential_tolerance());
+                let ratio = (end - line).abs() / kn_math::det::max((line - solved).abs(), floor);
+                // A potential that is not finite departs without bound.
+                worst = if ratio.is_nan() { f64::INFINITY } else { kn_math::det::max(worst, ratio) };
+            }
+        }
+        self.departure = worst;
+    }
+
+    /// How far the last commit landed from the line the step's ports were coupled on, at its groups' nodes: the
+    /// largest move of its Newton finish from the potentials the step's linearisation gave at the ports' motion, as
+    /// a multiple of the move the linearisation itself made from the solve (at least [`DEPARTURE_FLOOR`] times the
+    /// node's potential tolerance). Small where the part is near linear over the ports' motion; past one where the
+    /// motion crossed a valve's or a relief's opening, which the multibody solver's rows did not see. Zero without
+    /// groups.
+    #[must_use]
+    pub fn departure(&self) -> f64 {
+        self.departure
+    }
 }
+
+/// The least move a departure is measured against, in multiples of a node's potential tolerance: a hundredth of a
+/// bar in oil (1e3 Pa), 1e-4 V. Below it the linearisation's move is the Newton finish's own convergence.
+const DEPARTURE_FLOOR: f64 = 1e5;
 
 /// The part's `G⁻¹` between `nodes` (local nodes, none the reference), row-major: a unit flow solved at each, read at
 /// all of them, with the step's own factorisation (`Lu::solve_at` over their paths alone). `None` if any is not
