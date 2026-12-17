@@ -9563,3 +9563,44 @@ the precession within that substep, of a body already far past what the substep 
 **What it changes.** Scenes A to I and the eleven saves are bit for bit as before. In the fuzzer's 200 seeds the set
 that fails is the same as on main before it: seed 100756 whole still faults at step 60, through nine of its links
 together. Seed 100376 now faults at step 196 on main with or without this rule, after §159.
+## 161. A rut's memory is read back through the soil that carried it, and T2's vehicles get flotation wheels (2026-12-17)
+
+**Why.** Run for longer than §146's 90 frames, T2 went wrong: from about 3.7 s its vehicles on the loam half pitched,
+spun and were thrown into the air (probe at ×1: a T2 vehicle 1 m up and rising 4.3 s in; the same rig on T6's
+ground 79 m up 6.7 s in; the ledger stayed exact). Found while building T6, whose mud trucks run the same rig on the same ground.
+
+**The cause.** A cell's memory is a pressure (§140); a contact turns it back into the depth the ground was pressed
+by, `z = (p / k)^(1 / n)`, to find where the ground stood before (the virgin datum). It was written through the law of
+the soil under the writer's patch and read through the law of the soil under the reader's. Once a rut cut through
+T2's 0.5 m of loam into the clay, its cells were written through the wet clay's law (Wong 2008, Table 2.3: heavy clay
+at 40 %, `n` 0.11) and read by wheels whose patch stood on loam (sandy loam at 22 %, `n` 0.2): the clay's 91 kPa at
+0.2 m reads 17 m in the loam. The wheel then measured itself 17 m deep, the patch's chord grew to metres, and the
+supports and resistances jumped from step to step. Test (`kn-couple-terrain`, `shoe/rolling.rs`): a wheel presses a
+rut through 0.1 m of wet loam into wet clay, and the datum a wheel standing on the loam reads over the rut is where
+the ground stood, within a millimetre; it read 17.47 m before the fix.
+
+**Chosen.**
+- **One law per cell, both ways** (`kn_terrain::bank_law`): the law of the bank soil at the cell, its kind at the
+  bank's depth under the original surface, wetted to the cell's moisture. A contact writes each pressed cell's memory
+  through this law at the floor it pressed to (`Shoe::commits`, which now takes the ground), and every reader (the
+  wheel's entry datum, the shoe's datum, the resistance's yielded depth) reads it back through this law at the cell's
+  bank. Nothing but a deeper press, which writes the memory again, moves the bank down, so the two laws are the same.
+  Loose soil over the bank does not count: the memory is the bank's. A uniform ground reads exactly as before, so every
+  earlier test passes unchanged.
+- **Left open:** a cell's moisture can change between the write and the read once rain soaks in (#109). The law then
+  changes under a kept pressure; #109 should decide whether the memory follows the wetted soil (which then yields
+  more) or the depth stays.
+- **T2's vehicles on flotation wheels** (`kn-stress`, `terrain/mud.rs`): 0.5 m radius and 0.4 m wide, from 0.4 m and
+  0.25 m. With the memory fixed, the vehicles no longer flew but still tipped: on the light truck's wheels a quarter of
+  2 t sinks 31 cm into the wet loam (§146), and with the load the turns and the drive move onto one wheel, ruts passed
+  the 0.4 m axle and reached the clay, where the support stiffens at once. Bekker's rigid wheel is only good for wheels
+  over 0.5 m across sinking less than a sixth of their diameter (Wong 2008, §4.1); 31 cm on 0.8 m is far outside it.
+  On the new wheels a quarter of 2 t sinks 15.0 cm into the wet loam and 3.0 cm into the wet clay (Bekker's equation,
+  Wong 2008 eq. 4.4), inside the model's range, as vehicles built for mud run. T5 keeps the light truck's wheels: its
+  ground is dry and they sink 5 cm.
+
+**What it does** (probe at ×1). T2's vehicles on the loam settle to 16 cm at speed (the 1 cm over Bekker is the load
+the resistance moves forward) and meet about 4.2 kN; 6.5 s in, they are steady, the ledger exact. The same rig on
+T6's wet loam ran 12 s steady at 16 cm, and once the vehicles come round into their leaders' ruts (7.6 s in) they meet
+0.1 to 1 kN, Holm's multi-pass reload (§140). One thread and ten give the same T2 hash (7cb0fcd17d584d4d, 30 frames
+after 60).

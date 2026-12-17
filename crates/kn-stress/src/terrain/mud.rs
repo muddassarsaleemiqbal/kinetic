@@ -33,9 +33,13 @@ const PER_METER: i64 = 25_000;
 /// The body: 4.6 m long, 1 m tall, 1.8 m wide, 2 t, a pickup's size and weight.
 const BODY: DVec3 = DVec3::new(4.6, 1.0, 1.8);
 const MASS: f64 = 2_000.0;
-/// The wheels: 0.4 m radius and 0.25 m wide (a light truck's 265 mm tyre), on axles 1.4 m either side of the
-/// middle and 0.8 m either side of the centre line, at the body's bottom, so the body clears the ground by a radius.
-const WHEEL: [f64; 2] = [0.4, 0.25];
+/// The wheels: 0.5 m radius and 0.4 m wide (a flotation tyre, as soft-ground vehicles run), on axles 1.4 m either
+/// side of the middle and 0.8 m either side of the centre line, at the body's bottom, so the body clears the ground by
+/// a radius. Bekker's rigid wheel holds for wheels over 0.5 m across sinking less than a sixth of their diameter (Wong
+/// 2008, §4.1): a quarter of the 2 t on these sinks 15 cm into the wet loam and 3 cm into the wet clay. On the light
+/// truck's 0.4 m by 265 mm it sank 31 cm into the loam, past its own axle in the ruts, where the model no longer holds
+/// (`docs/decisions.md` §161).
+const WHEEL: [f64; 2] = [0.5, 0.4];
 const AXLES: [f64; 2] = [-1.4, 1.4];
 const TRACK: f64 = 0.8;
 /// The speed along the path, m/s, and the time it takes to reach it, s.
@@ -146,10 +150,10 @@ impl Machine for Vehicle {
         }
     }
 
-    fn commits(&mut self, world: &mut World, _ground: &Ground, out: &mut Vec<Commit>) {
+    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
         self.resisted = self.wheels.iter().map(|w| w.resistance(world).map_or(0.0, |r| r.value())).sum();
         for wheel in &mut self.wheels {
-            out.extend(wheel.commits(world));
+            out.extend(wheel.commits(world, ground));
         }
     }
 

@@ -1,6 +1,7 @@
 //! What the soil under a contact carries and resists, from the ground's own cells (`docs/decisions.md` §142, §144).
 
 use kn_math::DVec3;
+use kn_terrain::bank_law;
 use kn_terrain_contact::{MAX_SAMPLES, PatchSample};
 use kn_terrain_soil::Bekker;
 use kn_terrain_world::{CellPos, UNIT, World as Ground};
@@ -15,17 +16,12 @@ pub(super) struct Patch {
 
 /// The height of the ground's virgin datum under the patch: the mean over its sample points of the bank's height
 /// (the surface less its loose soil) plus the depth Bekker's virgin curve reaches at the pressure that cell remembers
-/// carrying, at the contact's `width`. On ground nothing has pressed it is the bank; in a rut it is where the bank stood
+/// carrying, at the contact's `width`, through the law of the soil that carried it ([`bank_law`]). On ground nothing has pressed it is the bank; in a rut it is where the bank stood
 /// before the rut was pressed. Averaged point by point, not from the patch's mean memory, which a patch half on its own
 /// rut and half on fresh ground would read too shallow (the depth grows faster than the pressure).
 pub(super) fn datum_of(ground: &Ground, found: &PatchSample, cells: &[CellPos; MAX_SAMPLES], width: f64) -> f64 {
-    let law = &found.bekker.law;
     let points = found.point_heights.iter().zip(&found.point_loose).zip(cells);
-    let sum: f64 = points
-        .map(|((h, l), &cell)| {
-            h.value() - l.value() + law.sinkage(Meters::new(width), ground.preconsolidation(cell)).value()
-        })
-        .sum();
+    let sum: f64 = points.map(|((h, l), &cell)| h.value() - l.value() + pressed(ground, cell, width)).sum();
     sum / f64::from(u32::try_from(MAX_SAMPLES).unwrap_or(1))
 }
 
@@ -50,20 +46,27 @@ pub(super) fn carried_load(found: &PatchSample, radius: Option<f64>, length: f64
 
 /// The ground a rolling wheel rolls onto: the cells at four points across the contact's `width` at `ahead`, and each
 /// point's virgin datum, the bank's height plus the depth Bekker's virgin curve reaches at the pressure that cell
-/// remembers. Bekker's sinkage `z` and compaction resistance are measured from this ground, the surface the wheel's
+/// remembers, through the law of the soil that carried it ([`bank_law`]). Bekker's sinkage `z` and compaction resistance are measured from this ground, the surface the wheel's
 /// front arc first meets (Bekker 1956; Wong 2008, §4.1, fig. 4.1); the wheel's own rut lies behind it.
-pub(super) fn entry(ground: &Ground, law: &Bekker, (ahead, right): (DVec3, DVec3), width: f64) -> [(CellPos, f64); 4] {
-    let b = Meters::new(width);
+pub(super) fn entry(ground: &Ground, (ahead, right): (DVec3, DVec3), width: f64) -> [(CellPos, f64); 4] {
     [-0.375, -0.125, 0.125, 0.375].map(|r| {
         let p = ahead + right * (r * width);
         let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
-        (cell, units_m(ground.solid_units(cell)) + law.sinkage(b, ground.preconsolidation(cell)).value())
+        (cell, units_m(ground.solid_units(cell)) + pressed(ground, cell, width))
     })
 }
 
+/// The depth `cell`'s bank was pressed by: Bekker's sinkage, at `width`, under the pressure it remembers, through the
+/// law of its bank soil ([`bank_law`]).
+fn pressed(ground: &Ground, cell: CellPos, width: f64) -> f64 {
+    let law = bank_law(ground, cell, ground.solid_units(cell));
+    law.sinkage(Meters::new(width), ground.preconsolidation(cell)).value()
+}
+
 /// The compaction resistance of the ground ahead, its points' datums `entry` ([`entry`]): the mean over them of
-/// `b k (z^(n+1) − s^(n+1)) / (n + 1)` (Bekker 1956; Wong 2008, eq. 2.49), `z` the contact's lowest point `low` under
-/// that point's virgin datum and `s` the depth that point's ground has already yielded. With rigid unloading (issue
+/// `b k (z^(n+1) − s^(n+1)) / (n + 1)` (Bekker 1956; Wong 2008, eq. 2.49) in the soil under the patch, `law`, `z` the
+/// contact's lowest point `low` under that point's virgin datum and `s` the depth that point's ground has already
+/// yielded ([`entry`]'s depth, read through the law of the soil that yielded). With rigid unloading (issue
 /// #109), the ground above `s` reloads without work and only what passes it yields along the virgin curve, so a wheel
 /// in its leader's rut pays for nothing it does not press deeper.
 pub(super) fn resistance(ground: &Ground, law: &Bekker, entry: &[(CellPos, f64); 4], width: f64, low: f64) -> f64 {
@@ -72,7 +75,7 @@ pub(super) fn resistance(ground: &Ground, law: &Bekker, entry: &[(CellPos, f64);
     let sum: f64 = entry
         .iter()
         .map(|&(cell, datum)| {
-            let s = law.sinkage(b, ground.preconsolidation(cell)).value();
+            let s = pressed(ground, cell, width);
             let z = (datum - low).max(0.0);
             k * (libm::pow(z, n1) - libm::pow(s.min(z), n1)) / n1
         })

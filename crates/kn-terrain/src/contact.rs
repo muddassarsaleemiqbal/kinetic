@@ -2,11 +2,13 @@
 //! or foot's [`PatchQuery`](kn_terrain_contact::PatchQuery), and the rut its
 //! [`PatchCommit`](kn_terrain_contact::PatchCommit) leaves, as the terrain step's sorted edits.
 
+mod law;
 mod rut;
 mod sample;
 
 #[cfg(test)]
 mod tests;
 
+pub use law::bank_law;
 pub use rut::{rut_edits, rut_floor};
 pub use sample::{SURFACE_TEMPERATURE, sample};

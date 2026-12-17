@@ -312,7 +312,7 @@ impl Machine for Rig {
             out.extend(tine.commits(world, ground));
         }
         for contact in &mut self.contacts {
-            out.extend(contact.commits(world));
+            out.extend(contact.commits(world, ground));
         }
     }
 

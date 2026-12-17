@@ -137,7 +137,7 @@ impl Machine for Dozer {
     fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
         out.extend(self.blade.commits(world, ground));
         for shoe in &mut self.shoes {
-            out.extend(shoe.commits(world));
+            out.extend(shoe.commits(world, ground));
         }
     }
 

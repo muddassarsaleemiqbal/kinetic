@@ -4,7 +4,7 @@ use kn_math::DVec3;
 use kn_physics::{BodyDesc, BodyId, ExternalKind, ExternalRowId, Material, Pose, RowSide, Settings, Shape, World};
 use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{SoilKind, wetted};
-use kn_terrain_world::{CellPos, MacroMap, Strata};
+use kn_terrain_world::{CellPos, MacroMap, Strata, UNIT};
 use kn_units::{KilogramsPerCubicMeter, Meters, Pascals, Radians, Seconds};
 
 use super::Shoe;
@@ -69,7 +69,7 @@ fn run(w: &mut World, terrain: &mut Terrain, rigs: &mut [Rig], steps: u32) -> Ve
         }
         w.step();
         for (r, s) in rigs.iter_mut().zip(&mut sums) {
-            commits.extend(r.wheel.commits(w));
+            commits.extend(r.wheel.commits(w, terrain.world()));
             if k >= steps - 60 {
                 s.0 += w.external_row_force(r.drive).unwrap() / 60.0;
                 s.1 += -(w.pose(r.body).unwrap().position.y - RADIUS) / 60.0;
@@ -152,7 +152,7 @@ fn a_rigid_wheel_past_the_bearing_capacity_sinks_until_its_chord_carries_the_loa
             w.apply_force(r.body, DVec3::Y * -(ramp * heavy - weight).max(0.0), centre);
             assert!(r.wheel.prepare(&mut w, terrain.world()));
             w.step();
-            let commits = r.wheel.commits(&w);
+            let commits = r.wheel.commits(&w, terrain.world());
             if k >= 420 {
                 depths.push(datum - (w.pose(r.body).unwrap().position.y - RADIUS));
             }
@@ -167,5 +167,44 @@ fn a_rigid_wheel_past_the_bearing_capacity_sinks_until_its_chord_carries_the_loa
         assert!(virgin > q_u, "not past the bearing capacity: {virgin} against {q_u}");
         let carried = WIDTH * libm::sqrt(2.0 * RADIUS * hi) * q_u;
         assert!((carried - heavy).abs() < 0.02 * heavy, "pressed {pressed}: sank {hi}, carries {carried} of {heavy}");
+    }
+}
+
+/// A rigid wheel pressing a rut through 0.1 m of wet loam into the wet clay under it leaves ground whose virgin datum,
+/// read by a wheel standing beside the rut on the loam, is where the ground stood before it was pressed, within a
+/// millimetre (the memory's rounding, 0.021 % of the pressure, over the clay's exponent `n = 0.11`, and a 40 µm unit):
+/// each cell's remembered pressure is read back through the law of the soil that carried it (Bekker 1969; Wong 2008,
+/// Table 2.3). Read through the loam's law, `z = (p / k)^(1 / n)` with its `n = 0.2`, the clay's 91 kPa reads 17 m.
+#[test]
+fn a_rut_pressed_into_the_clay_under_a_loam_reads_its_datum_where_the_ground_stood() {
+    let wet = 225;
+    let mut w = World::new(Settings::default());
+    let strata = Strata::new(&[(SoilKind::Loam, 2_500), (SoilKind::Clay, 125_000)]);
+    let mut terrain = Terrain::new(MacroMap::flat(0, strata).with_moisture(wet));
+    let mut rigs = [rig(&mut w, 0.0, 1)];
+    let clay = wetted(SoilKind::Clay, f64::from(wet) / 255.0);
+    let b = Meters::new(WIDTH);
+    let heavy =
+        WIDTH * libm::sqrt(2.0 * RADIUS * 0.2) * (3.0 - clay.n) / 3.0 * clay.pressure(b, Meters::new(0.2)).value();
+    let weight = 100.0 * 0.027 * -w.settings().gravity.y;
+    for k in 0..960u32 {
+        let ramp = 0.5 - 0.5 * libm::cos(core::f64::consts::PI * (f64::from(k) / 240.0).min(1.0));
+        let r = &mut rigs[0];
+        let centre = w.pose(r.body).unwrap().position;
+        w.apply_force(r.body, DVec3::Y * -(ramp * heavy - weight).max(0.0), centre);
+        assert!(r.wheel.prepare(&mut w, terrain.world()));
+        w.step();
+        let commits = r.wheel.commits(&w, terrain.world());
+        let _ = terrain.step(commits, &Weather::default(), Seconds::new(w.settings().step.value()));
+    }
+    let ground = terrain.world();
+    for x in [2.0, 2.2, 2.4, 2.6, 2.8] {
+        let at = DVec3::new(x, 0.0, LANE);
+        let cell = CellPos::under(Meters::new(x), Meters::new(LANE));
+        let floor = f64::from(i32::try_from(ground.solid_units(cell)).unwrap()) * UNIT.value();
+        assert!(floor < -0.1, "the rut at {x} is not in the clay: {floor}");
+        for (_, datum) in super::soil::entry(ground, (at, DVec3::Z), WIDTH) {
+            assert!(datum.abs() < 1e-3, "the datum at {x} reads {datum}, the rut's floor {floor}");
+        }
     }
 }

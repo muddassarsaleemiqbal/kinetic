@@ -104,9 +104,9 @@ impl Machine for Vehicle {
         }
     }
 
-    fn commits(&mut self, world: &mut World, _ground: &Ground, out: &mut Vec<Commit>) {
+    fn commits(&mut self, world: &mut World, ground: &Ground, out: &mut Vec<Commit>) {
         for wheel in &mut self.wheels {
-            out.extend(wheel.commits(world));
+            out.extend(wheel.commits(world, ground));
         }
     }
 

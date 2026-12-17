@@ -33,7 +33,7 @@ fn block() -> (World, BodyId, Shoe) {
 fn step(w: &mut World, shoe: &mut Shoe, terrain: &mut Terrain) {
     assert!(shoe.prepare(w, terrain.world()));
     w.step();
-    let commits = shoe.commits(w);
+    let commits = shoe.commits(w, terrain.world());
     let _ = terrain.step(commits, &Weather::default(), Seconds::new(w.settings().step.value()));
 }
 

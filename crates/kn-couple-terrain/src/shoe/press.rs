@@ -28,8 +28,9 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
-use kn_terrain::{Commit, rut_edits, rut_floor, sample};
+use kn_terrain::{Commit, Edit, bank_law, rut_edits, rut_floor, sample};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, PatchSample};
+use kn_terrain_soil::Bekker;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Meters, Newtons, Pascals, Radians};
 
@@ -263,7 +264,7 @@ impl Shoe {
         // yielded to where it stands and pushes nothing back out, so it meets it there, not at the surface.
         let gap = (low.y - found.surface_height.value()).max(0.0);
         let ahead = patch.centre + forward * (self.way * (0.5 * patch.length + 0.5 * CELL.value()));
-        let onto = entry(ground, &found.bekker.law, (ahead, right), self.width);
+        let onto = entry(ground, (ahead, right), self.width);
         let datum = if self.wheel {
             // A rolling wheel's depth is Bekker's sinkage under the ground its front arc meets, ahead of the rut it
             // presses. Read over its own rut, the datum is the rut's floor plus the depth the remembered pressure
@@ -311,9 +312,11 @@ impl Shoe {
         if self.wheel { self.width } else { patch.length.min(self.width) }
     }
 
-    /// After the step: the rut the patch leaves where the support carried a load, as the terrain's commits.
+    /// After the step: the rut the patch leaves on `ground` where the support carried a load, as the terrain's
+    /// commits. Each cell remembers the virgin pressure at the depth reached through the law of the soil left at its
+    /// floor ([`bank_law`]), the law it is read back through.
     #[must_use]
-    pub fn commits(&mut self, world: &World) -> Vec<Commit> {
+    pub fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
         let (Some(force), Some([low, _, forward, right])) = (self.force(world), self.frame(world)) else {
             return Vec::new();
         };
@@ -327,8 +330,9 @@ impl Shoe {
         let floor = rut_floor(Meters::new(low.y)).value();
         let reached = Meters::new((datum - floor).max(0.0));
         let width = Meters::new(self.contact_width(*patch));
-        let virgin = found.bekker.law.pressure(width, reached).value();
-        let pressure = virgin.min(found.bearing.ultimate.value()).max(0.0);
+        let most = found.bearing.ultimate.value();
+        let carried = |law: &Bekker| Pascals::new(law.pressure(width, reached).value().min(most).max(0.0));
+        let pressure = carried(&found.bekker.law).value();
         let centre = DVec3::new(patch.centre.x, low.y, patch.centre.z);
         let commit = PatchCommit {
             owner: ContactOwner(u64::from(self.id)),
@@ -346,6 +350,13 @@ impl Shoe {
         rut_edits(&commit)
             .into_iter()
             .map(|edit| {
+                let edit = match edit {
+                    Edit::Press { cell, floor, berms, right, .. } => {
+                        let pressure = carried(&bank_law(ground, cell, floor));
+                        Edit::Press { cell, floor, pressure, berms, right }
+                    }
+                    other => other,
+                };
                 self.sub = self.sub.wrapping_add(1);
                 Commit { body: self.id, sub: self.sub, edit }
             })
