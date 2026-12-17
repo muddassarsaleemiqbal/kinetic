@@ -72,7 +72,7 @@ before the body is built (§8.3, step 1i.0):
 | Round-box and compound shapes (torso, sole with heel) | `kn-geom` has box, sphere, capsule, cylinder | A round box, or compounds of capsules |
 | Self-collision filtering inside one tree | None | A short pair list (forearm–thigh, hand–torso), or limits only |
 | A push-out cap per body and per-pair materials (boot rubber on wet steel or ice) | One global push-out; friction per material | Per pair |
-| Sleep with drives at rest | A joint drive keeps its island awake forever | A drive whose target has not changed and whose island is still may sleep |
+| Sleep with drives at rest | Built (`decisions.md` §261): a drive set again unchanged wakes nothing, and a driven tree still within the sleep range sleeps | Nothing more for a person standing still |
 
 1. **Joint drives (`Drive` and the new `BallDrive`):** Implicit speed-damped joint torque drives (`effort = τ_ff + k_p Δq`,
    `damping = k_d`) on all 14 joints (`10` `Ball` + `4` `Hinge`), clamped to anatomical torque limits.

@@ -12392,3 +12392,48 @@ quarter; 20 m cells cut the small eddies instead. Tried before choosing, each me
   sea where the tidal mean is above it. Sea water is 1 025 kg/m³ and the rest 999.
 - Only the **vertical acceleration** is carried (`lift`), as §1.2's transforms give it; the horizontal one comes with
   the hull coupling in 1.23 if Froude–Krylov needs it.
+
+## 261. A drive or a row set again unchanged wakes nothing; a driven tree sleeps once its points stay within the sleep range (plan 1.14, part 6, the drive-awake fix) (2026-12-17)
+
+**What was wrong.** A joint drive kept its tree's whole link group awake for as long as it was set (§25 left "a drive
+keeping its island awake" unbuilt: every port-coupled joint has drive damping, so a parked machine never slept), and
+setting a drive or an external row again, even unchanged, woke its trees and restarted their still time. A vehicle's
+controller sets its brakes every step, so a parked car stayed awake forever, carrying the forced-awake residual
+`tyres-tracks-rail.md` §3.2 measures (about 1 mm an hour); a person standing still would have done the same
+(`person.md` §2.2, `consistency.md`).
+
+**The rule now.**
+- `World::set_joint_drive` with the drive the joint already has (the same effort and damping, to the bit) changes
+  nothing and wakes nothing. `World::set_external_row` with the kind the row already has changes nothing and wakes
+  nothing when the kind holds no gap or position (bounded, one-way, resisting, series rows), or when its gap or position
+  has not moved since it was set; a kind that holds one is otherwise measured afresh, a change, as before. A series
+  row's kind carries the solver's deflection, so setting it again from `external_row_deflection` is no change.
+- A drive no longer keeps its link group from falling asleep by itself: a tree still under a steady drive is at rest,
+  and a changed drive (or a row set to a new kind) wakes it in the call that changes it.
+- A driven tree is still only where its points have gone no farther than the sleep range (2 mm) since its window
+  started (`kn_articulation::in_strict_range`), not by its speed alone, and without the window's allowance for a
+  settling creep. A drive can turn a tree slower than the sleep speed for longer than the sleep time: the friction test's
+  arm, 2 N·m past its 10 N·m friction on 26 kg·m², reached only 0.038 m/s at its tip in 0.5 s and slept, turning, under
+  the first version of this change (caught by `a_hinge_held_by_friction_against_a_drive_does_not_creep`). Its points
+  leave the 2 mm range in 0.23 s, so it stays awake. A drive creeping slower than 4 mm/s on average over half a second
+  can still sleep, the same bound every tree's sleep has.
+- A row whose trees are all asleep reads no rate (`World::external_row_rate`): its sides were stopped when they slept,
+  and the rate it kept was the last substep's. Its load is kept, to start the solve from when they wake.
+- `World::wake(body)`: a caller that holds something awake on purpose (a running engine's shake on a frame, a test
+  reading a settled load) says so; setting something again unchanged no longer does it.
+
+**Tests.** New: `a_bar_driven_against_its_stop_falls_asleep_and_a_new_drive_wakes_it` (a bar driven against its stop
+sleeps within 2 s, stays asleep and where it was to the bit under the same drive, and a reversed drive wakes it and
+swings it to the other stop, its tip moving the stops' chord within 1 mm) and
+`a_braked_car_falls_asleep_on_its_tyres_and_wakes_when_its_brakes_let_go` (the series rows' braked car with its brakes
+set again every step falls asleep within 4 s, its tyre rows' rates zero, holds where it is through 60 s, and wakes and
+moves off down the slope when its brakes let go). Both failed before the change (neither ever slept). Five existing
+tests had relied on a drive or an unchanged re-set to stay awake while they read a solve at rest (the braked car's
+creep, the light branch's rest, the round side on a slope, a heavy rope's tension and the two-blocked winch's stall);
+each now keeps its bodies awake with `World::wake` and says so, and every assertion stands as it was.
+
+**Effect.** Stress scenes A to I (Monster, Fleet, Pickups, Everything, Collapse, Pile, Vehicle at 300 steps): every
+hash unchanged. Terrain T1 to T6 (fixed frames): every hash unchanged, the
+dug amounts and ledgers the same, 1 and 10 threads equal, physics times within the cloud machine's noise (T2 11.3 →
+11.7 ms, T6 8.07 → 8.11 ms). No gate scene parks a machine with its drives held, so none falls asleep sooner; parked
+vehicles (`kn-couple-traction`, scenes C1 to C4) are where it will show.

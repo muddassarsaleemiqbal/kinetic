@@ -222,8 +222,9 @@ waking hitches and phantom drift:
 
 ### 6.2 Selective wake without cascading mass-wake hitches
 
-- **Drive-aware sleep:** Currently (`step.rs` line 219), *any* non-zero joint drive keeps an entire island awake — even
-  a parked excavator whose engine is idling on soft mounts while its boom and undercarriage are dead still! With LOD,
+- **Drive-aware sleep:** Built for whole trees (`decisions.md` §261): a drive no longer keeps its tree awake by itself,
+  a drive or a row set again unchanged wakes nothing, and a driven tree sleeps once its points have stayed within the
+  sleep range for the sleep time, so a parked machine whose drives are held falls asleep. With LOD,
   an idling engine/generator mounted on a parked vehicle can keep its **internal shaft/engine subsystem active** while
   the vehicle's chassis/undercarriage island sleeps (once external wheels/tracks are below `v_stick` under active-set
   brake stiction, `tyres-tracks-rail.md` §3.2), waking the chassis immediately only when wheel torque exceeds brake

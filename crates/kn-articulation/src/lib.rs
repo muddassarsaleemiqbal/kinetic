@@ -40,7 +40,9 @@ pub use external::{ExternalEntry, ExternalKind, ExternalSide};
 pub use joint::{Bushing, Compliance, Drive, Effort, JointDesc, JointFriction, JointKind, JointMotion, Snubber};
 pub use kn_structure::Member;
 pub use response::Source;
-pub use rest::{SLEEP_RANGE, SLEEP_SPEED, WINDOW, WINDOW_SPEED, excursion, fastest_point, renew, sleep, speed};
+pub use rest::{
+    SLEEP_RANGE, SLEEP_SPEED, WINDOW, WINDOW_SPEED, excursion, fastest_point, in_strict_range, renew, sleep, speed,
+};
 pub use rigid::{FreeMotion, Rigid, free_motion, spin_held};
 pub use slide::Slide;
 pub use stiff::{MAX_TURN, own_inertia};

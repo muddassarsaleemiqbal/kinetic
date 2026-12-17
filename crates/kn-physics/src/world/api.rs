@@ -257,7 +257,8 @@ impl World {
     /// Sets a one-axis joint's drive as a straight line in its rate, held until changed: a torque
     /// `τ = torque − damping · ω` on a hinge, or a force `F = force − damping · v` on a slider. The damping is solved
     /// implicitly in every substep, so a stiff drive (an electric motor's `k²/R`, a hydraulic cylinder's `A²/G`)
-    /// stays stable at any value (`docs/decisions.md`, entry 4). A drive of the wrong kind for the joint is ignored.
+    /// stays stable at any value (`docs/decisions.md`, entry 4). A drive of the wrong kind for the joint is ignored. A
+    /// new drive wakes the joint's tree; the same drive set again changes nothing, and wakes nothing.
     pub fn set_joint_drive(&mut self, joint: JointId, drive: Drive) {
         let Some(j) = self.joints.get_mut(joint.0) else { return };
         let (effort, damping) = match (drive, j.desc.kind) {
@@ -269,6 +270,14 @@ impl World {
         // lets the joint go, counted (`World::refused`): kept, the last finite drive went on acting while a network
         // whose line had turned NaN set it again every step (the round 10a review, finding 3).
         let finite = effort.is_finite() && damping.is_finite();
+        // A drive set again unchanged is no change: it does not wake the tree, so a tree held still by a steady drive
+        // may sleep (`tyres-tracks-rail.md` §4.2, step 6).
+        if finite
+            && j.drive.to_bits() == effort.to_bits()
+            && j.drive_damping.to_bits() == kn_math::det::max(damping, 0.0).to_bits()
+        {
+            return;
+        }
         // The packed bodies' state no longer matches the trees.
         self.lone.resident = false;
         j.drive = if finite { effort } else { 0.0 };
@@ -368,6 +377,20 @@ impl World {
     #[must_use]
     pub fn material(&self, body: BodyId) -> Option<Material> {
         self.bodies.get(body.0).map(|b| b.material)
+    }
+
+    /// Wakes a body's tree and keeps it awake through the next sleep update, as a force on it would: what a caller
+    /// that holds something awake on purpose calls each step (a running engine's shake on its frame, a measurement of a
+    /// settled load). Setting a drive or a row again unchanged no longer does this: it changes nothing.
+    pub fn wake(&mut self, body: BodyId) {
+        let Some(tree) = self.tree_of(body.0) else { return };
+        // The packed bodies' state no longer matches the trees.
+        self.lone.resident = false;
+        if let Some(t) = self.trees.get_mut(tree) {
+            t.asleep = false;
+            t.still_time = 0.0;
+            t.poked = true;
+        }
     }
 
     /// Whether a body is asleep (resting, not simulated until something touches it).

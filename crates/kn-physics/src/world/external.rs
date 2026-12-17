@@ -99,7 +99,8 @@ impl World {
     }
 
     /// Sets an external row's kind, its gap or position measured afresh from now; its kept impulse stays, to start
-    /// the next solve from. Returns `false`, changing nothing, for a row not in this world or a kind that is not valid
+    /// the next solve from. A changed kind wakes the row's trees; the same kind set again, its gap or position not
+    /// moved since, changes nothing and wakes nothing. Returns `false`, changing nothing, for a row not in this world or a kind that is not valid
     /// (as [`World::add_external_row`] takes it); that refusal is counted ([`World::refused`]).
     pub fn set_external_row(&mut self, row: ExternalRowId, kind: ExternalKind) -> bool {
         let live = self.externals.get(row.0).is_some_and(|e| e.sides.iter().any(Option::is_some));
@@ -108,6 +109,12 @@ impl World {
             return false;
         }
         if let Some(e) = self.externals.get_mut(row.0) {
+            // The same kind set again, its gap or position (if it holds one) not moved since, is no change: it wakes
+            // nothing, so a tree held still by rows its controller sets each step may sleep (`tyres-tracks-rail.md`
+            // §4.2, step 6).
+            if e.kind == kind && (e.moved == 0.0 || !holds_position(kind)) {
+                return true;
+            }
             e.kind = kind;
             e.moved = 0.0;
         }
@@ -318,5 +325,17 @@ fn valid(kind: ExternalKind) -> bool {
         ExternalKind::Series { stiffness, damping, deflection, tread, cap } => {
             [stiffness, damping, tread, cap].iter().all(|x| x.is_finite() && *x >= 0.0) && deflection.is_finite()
         }
+    }
+}
+
+/// Whether a kind holds a gap or a position measured from when it was set (what [`ExternalEntry::moved`] carries on):
+/// set again, such a kind is measured afresh, a change unless it has not moved since.
+fn holds_position(kind: ExternalKind) -> bool {
+    match kind {
+        ExternalKind::Unilateral { .. } | ExternalKind::Crush { .. } | ExternalKind::Compliant { .. } => true,
+        ExternalKind::Bounded { .. }
+        | ExternalKind::OneWay { .. }
+        | ExternalKind::Resist { .. }
+        | ExternalKind::Series { .. } => false,
     }
 }

@@ -126,8 +126,8 @@ Instead, every tangential contact is the **series row** of §4.1, at every speed
   (car mass against wheel inertia at the rim 33 : 1), so cold Gauss-Seidel contracts only 17 % a sweep and the wheel
   crept 3.8 m in 60 s at 4 + 1 sweeps; warm-started it held; the exact block also converges in transients;
 - **relaxation gated by net tread transport** (`tyres.md` §2.4), not the hub's speed (1.8 mm/min rocked);
-- **sleeping**, once the drive-awake fix exists (`decisions.md` §25: "a drive keeping its island awake", not built),
-  with a sleep test that counts the contact rows' velocities. Sleep removes the forced-awake residual of about 1 mm an
+- **sleeping**, now that the drive-awake fix exists (`decisions.md` §261; §25 had left "a drive keeping its island
+  awake" unbuilt), with a sleep test that reads the contact rows' rates. Sleep removes the forced-awake residual of about 1 mm an
   hour.
 
 ---
@@ -212,7 +212,10 @@ in the tree's joint blocks.
    free motion (`kernels-and-fleets.md`). *Built* (`decisions.md` §257): a row through a point on the wheel's axle,
    its lever given as a moment in world axes, does not read the wheel's turn; one through a point off the axle now
    does (it was not counted at all), and the soil shoe's shear is written through the axle.
-6. **The drive-awake fix** and a sleep test over the patch rows.
+6. **The drive-awake fix** and a sleep test over the patch rows. *Built* (`decisions.md` §261): a drive or a row set
+   again unchanged changes nothing and wakes nothing, a drive no longer keeps its tree awake by itself, and a driven
+   tree is still only where its points stayed within the sleep range (not by its speed alone); the braked car parked on
+   its tyre rows falls asleep, its rows' rates zero, and wakes when its brakes let go.
 
 The physics-agnostic hooks shared with [`terrain.md` §6.2](terrain.md#62-implicit-and-constraint-based-coupling-kn-couple-terrain)
 (no `kn-physics` dependency on `kn-tyre`, `kn-track` or `kn-rail`) are therefore:

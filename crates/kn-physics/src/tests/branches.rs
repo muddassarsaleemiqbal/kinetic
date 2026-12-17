@@ -251,17 +251,9 @@ fn a_spring_on_a_light_branch_leaves_its_tree_at_rest() {
     let feet = [DVec3::new(-1.4, 0.75, -0.8), DVec3::new(-1.4, 0.75, 0.8), DVec3::new(1.4, 0.75, -0.8)];
     let mut rows = vec![w.add_external_row(&[up(hub, hub_at)], spring).unwrap()];
     rows.extend(feet.iter().map(|&p| w.add_external_row(&[up(chassis, p)], spring).unwrap()));
-    // A row of no force on the chassis, set again each step, keeps the tree awake, so the rest it reaches is the
-    // solve's and not sleep's.
-    let still = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
-    let awake = w
-        .add_external_row(
-            &[RowSide::Body { body: chassis, force: DVec3::X, point: DVec3::Y, moment: DVec3::ZERO }],
-            still,
-        )
-        .unwrap();
+    // Kept awake (`World::wake`), so the rest it reaches is the solve's and not sleep's.
     for _ in 0..960 {
-        w.set_external_row(awake, still);
+        w.wake(chassis);
         w.step();
     }
     let rates: Vec<f64> = rows.iter().map(|&r| w.external_row_rate(r).unwrap()).collect();

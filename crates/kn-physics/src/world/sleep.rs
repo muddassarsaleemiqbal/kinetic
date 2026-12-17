@@ -10,7 +10,11 @@
 //! - An awake tree in a contact pair with a blocking one is *held*: it stays awake, its still time reset (a buffer of
 //!   one contact between what moves and what sleeps).
 //! - Every other awake tree counts its own still time, and falls asleep once that reaches [`SLEEP_TIME`] with its
-//!   whole link group ready and no drive in it, and beside an awake neighbour only if it is at least as heavy (below).
+//!   whole link group ready, and beside an awake neighbour only if it is at least as heavy (below). A drive does not
+//!   keep a tree awake by itself: a tree still under a steady drive is at rest, and only a changed drive (or a row
+//!   set to a new kind) acts on it again and wakes it (`tyres-tracks-rail.md` §4.2, step 6). A driven tree is still
+//!   only where its points stayed within the sleep range over its window (`kn_articulation::in_strict_range`), not by
+//!   its speed alone: a drive can move a tree slower than the sleep speed for longer than the sleep time.
 //!
 //! Waking mirrors it. A sleeping tree in a pair with an awake blocking tree is woken *quietly* (it alone: it is held
 //! at the next update, so the wake spreads only as far as the motion does). A touch faster than [`WAKE_SPEED`] wakes
@@ -77,6 +81,16 @@ impl World {
             })
             .unzip();
         self.lone.speeds = pre;
+        // A driven tree is still only if its points stayed within the sleep range over its window, read against the
+        // old one as its speed was: a drive can move it slower than the sleep speed for longer than the sleep time.
+        let mut fast = fast;
+        for &(tree, _) in kn_articulation::drives(&self.joints).keys() {
+            if let (Some(f @ Some(false)), Some(t)) = (fast.get_mut(tree), self.trees.get(tree))
+                && !kn_articulation::in_strict_range(t)
+            {
+                *f = Some(true);
+            }
+        }
         // Each awake tree that has gone past its range since its window started starts it again here, after its
         // stillness was read against the old one.
         self.trees.par_iter_mut().with_min_len(TREES_A_TASK).for_each(|t| {
@@ -153,18 +167,15 @@ impl World {
                 tree.still_time = if h { 0.0 } else { tree.still_time + dt };
             }
         });
-        // A link group is ready when every awake tree in it has been still for the sleep time and none is driven.
+        // A link group is ready when every awake tree in it has been still for the sleep time. A drive does not keep
+        // it awake by itself: a still tree under a steady drive is at rest, and a changed drive wakes it
+        // (`World::set_joint_drive`; `tyres-tracks-rail.md` §4.2, step 6).
         let mut ready = vec![true; n];
         for (t, tree) in self.trees.iter().enumerate() {
             if awake(t)
                 && tree.still_time < SLEEP_TIME
                 && let Some(r) = groups.get(t).and_then(|&g| ready.get_mut(g))
             {
-                *r = false;
-            }
-        }
-        for k in kn_articulation::drives(&self.joints).keys() {
-            if let Some(r) = groups.get(k.0).and_then(|&g| ready.get_mut(g)) {
                 *r = false;
             }
         }
@@ -188,17 +199,33 @@ impl World {
             .reduce(|| (0, false), |a, b| (a.0 + b.0, a.1 || b.1));
         self.awake_links = count;
         self.blocking_last = blocking;
-        // A tree fallen asleep has its velocities zeroed: the packed state no longer matches it.
+        // A tree fallen asleep has its velocities zeroed: the packed state no longer matches it, nor do the rates its
+        // rows last read.
         if fell {
             self.lone.resident = false;
+            self.still_rows();
         }
         self.trees_counted = n;
         self.active.groups = Some((self.structure(), groups));
     }
 
+    /// Every external row whose trees are all asleep reads no rate: its sides no longer move (`kn_articulation::sleep`
+    /// zeroed them), while the rate it kept was the last substep's, before they slept. Its load is kept, to start the
+    /// solve from when they wake.
+    fn still_rows(&mut self) {
+        let asleep: Vec<bool> = (0..self.externals.len())
+            .map(|ei| self.external_trees(ei).iter().all(|&t| self.trees.get(t).is_some_and(|x| x.asleep)))
+            .collect();
+        for (e, still) in self.externals.iter_mut().zip(asleep) {
+            if still {
+                e.rate = 0.0;
+            }
+        }
+    }
+
     /// Hands the profile why each awake tree stays awake at this update (`kn_math::profile`): moving or acted on, in
     /// a link group with such a tree, held beside one, counting its still time, its group not ready for another
-    /// tree's still time or a drive, or kept by the mass rule (resting on an awake tree, or lighter beside one).
+    /// tree's still time, or kept by the mass rule (resting on an awake tree, or lighter beside one).
     fn count_awake(
         &self,
         (fast, poked): (&[Option<bool>], &[bool]),

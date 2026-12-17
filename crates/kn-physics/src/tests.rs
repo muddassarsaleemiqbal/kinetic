@@ -17,6 +17,7 @@ mod compliant;
 mod composite;
 mod damping;
 mod detect;
+mod drive_sleep;
 mod edit;
 mod external;
 mod external_coupled;

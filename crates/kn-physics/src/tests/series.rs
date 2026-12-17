@@ -150,12 +150,9 @@ fn only_two_series_rows_pair() {
 /// as `tyres-tracks-rail.md` §3.2 has it: a 1 t chassis on four 20 kg wheels hinged to it, each wheel's brake a
 /// bounded row on its hinge, its tyre a compliant normal row and a paired longitudinal and lateral series row through
 /// its contact point (the carcass 100 kN/m, critically damped for a quarter of the car, the tread stuck at rest, the
-/// caps 0.9 of its share of the weight). The brake and the tread rows meet on the wheel's small inertia, so they are
-/// solved together, exactly, in the tree's block: the car settles and then holds, creeping less than 1 µm in 10 s
-/// (the design's prototype, on cold Gauss-Seidel sweeps, crept 3.8 m in 60 s). The brakes are set again every step,
-/// as a vehicle's controller sets them, which keeps the car awake: the hold is the solver's, not sleep's.
-#[test]
-fn a_braked_car_holds_on_a_slope_without_creep() {
+/// caps 0.9 of its share of the weight). The world, the chassis, the brakes, the longitudinal tyre rows and the pull
+/// down the slope.
+fn braked_car() -> (World, BodyId, Vec<ExternalRowId>, Vec<ExternalRowId>, f64) {
     let slope = 20f64.to_radians();
     let g = 9.81;
     let mut w =
@@ -171,14 +168,13 @@ fn a_braked_car_holds_on_a_slope_without_creep() {
     let weight = (mass + 4.0 * wheel_mass) * g * slope.cos() / 4.0;
     let k = 1e5;
     let quarter = (mass + 4.0 * wheel_mass) / 4.0;
-    let brake = ExternalKind::Bounded { cap: 1e6, slope: 0.0, rate: 0.0 };
     let (mut tyres, mut brakes) = (Vec::new(), Vec::new());
     for (x, z) in [(-1.4, -1.1), (-1.4, 1.1), (1.4, -1.1), (1.4, 1.1)] {
         let at = DVec3::new(x, r, z);
         let hub = w.add_body(&BodyDesc::dynamic(Shape::cuboid(wheel), steel(wheel_mass, wheel), Pose::at(at))).unwrap();
         let d = super::joint_here(&w, crate::JointKind::Hinge { limits: None }, chassis, hub, at, DVec3::Z);
         let joint = w.add_joint(chassis, hub, &d).unwrap();
-        brakes.push(w.add_external_row(&[RowSide::Joint { joint, j: DVec3::X }], brake).unwrap());
+        brakes.push(w.add_external_row(&[RowSide::Joint { joint, j: DVec3::X }], brake(1e6)).unwrap());
         let contact = at - DVec3::Y * r;
         let side = |force: DVec3| [RowSide::Body { body: hub, force, point: contact, moment: DVec3::ZERO }];
         let normal = ExternalKind::Compliant {
@@ -195,17 +191,33 @@ fn a_braked_car_holds_on_a_slope_without_creep() {
         assert!(w.pair_external_rows(along, across));
         tyres.push(along);
     }
+    let pull = (mass + 4.0 * wheel_mass) * g * slope.sin();
+    (w, chassis, brakes, tyres, pull)
+}
+
+/// A brake of `cap` holding its wheel still.
+fn brake(cap: f64) -> ExternalKind {
+    ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 }
+}
+
+/// The braked car of [`braked_car`] settles and then holds, creeping less than 1 µm in 10 s (the design's prototype,
+/// on cold Gauss-Seidel sweeps, crept 3.8 m in 60 s): the brake and the tread rows meet on the wheel's small inertia,
+/// so they are solved together, exactly, in the tree's block. Its brakes are set again each step, as a vehicle's
+/// controller sets them, and it is kept awake (`World::wake`): the hold is the solver's, not sleep's.
+#[test]
+fn a_braked_car_holds_on_a_slope_without_creep() {
+    let (mut w, chassis, brakes, tyres, pull) = braked_car();
     let step = |w: &mut World| {
         for &b in &brakes {
-            assert!(w.set_external_row(b, brake));
+            assert!(w.set_external_row(b, brake(1e6)));
         }
+        w.wake(chassis);
         w.step();
     };
     for _ in 0..480 {
         step(&mut w);
     }
     let held: f64 = tyres.iter().map(|&t| w.external_row_force(t).unwrap()).sum();
-    let pull = (mass + 4.0 * wheel_mass) * g * slope.sin();
     assert!((held - pull).abs() < 1e-6 * pull, "the tyres hold {held} N against {pull} N");
     let before = w.pose(chassis).unwrap().position;
     for _ in 0..2400 {
@@ -213,4 +225,46 @@ fn a_braked_car_holds_on_a_slope_without_creep() {
     }
     let crept = w.pose(chassis).unwrap().position - before;
     assert!(crept.length() < 1e-6, "crept {crept:?} in 10 s");
+}
+
+/// The braked car of [`braked_car`] with its brakes set again unchanged every step (`tyres-tracks-rail.md` §4.2, step
+/// 6): settled, it is still, so it falls asleep within 4 s, its tyre rows' rates then exactly zero; it stays asleep,
+/// and where it is, through 60 s of the same brakes. Its brakes let go (a cap of zero) wake it in the same call, and it
+/// moves off down the slope (−x), more than 0.1 m in 2 s, fifty times the sleep range (its tyre rows here stay on the
+/// points of the rims they were set through, so it does not roll freely as a tyre's patch rows, set again each step,
+/// would let it). A row set again unchanged kept every such car awake forever (`decisions.md` §25).
+#[test]
+fn a_braked_car_falls_asleep_on_its_tyres_and_wakes_when_its_brakes_let_go() {
+    let (mut w, chassis, brakes, tyres, _) = braked_car();
+    let set = |w: &mut World, cap: f64| {
+        for &b in &brakes {
+            assert!(w.set_external_row(b, brake(cap)));
+        }
+    };
+    let mut slept = None;
+    for n in 0..960 {
+        set(&mut w, 1e6);
+        w.step();
+        if slept.is_none() && w.is_asleep(chassis) {
+            slept = Some(n);
+        }
+    }
+    assert!(slept.is_some(), "the parked car never fell asleep in 4 s");
+    let rates: Vec<f64> = tyres.iter().map(|&t| w.external_row_rate(t).unwrap()).collect();
+    assert!(rates.iter().all(|&r| r == 0.0), "asleep, its tyre rows move at {rates:?}");
+    let parked = w.pose(chassis).unwrap().position;
+    for n in 0..14_400 {
+        set(&mut w, 1e6);
+        w.step();
+        assert!(w.is_asleep(chassis), "the same brakes woke the car at step {n}");
+    }
+    assert_eq!(w.pose(chassis).unwrap().position, parked, "asleep, the car moved");
+    set(&mut w, 0.0);
+    assert!(!w.is_asleep(chassis), "letting the brakes go did not wake the car");
+    for _ in 0..480 {
+        set(&mut w, 0.0);
+        w.step();
+    }
+    let rolled = parked.x - w.pose(chassis).unwrap().position.x;
+    assert!(rolled > 0.1, "with its brakes let go the car moved {rolled} m down the slope in 2 s");
 }

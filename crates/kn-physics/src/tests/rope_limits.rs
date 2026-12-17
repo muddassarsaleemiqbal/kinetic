@@ -85,6 +85,9 @@ fn a_heavy_ropes_tension_is_higher_at_the_drum_by_its_weight() {
     let (mut at_drum, mut at_hook, mut read_drum) = (0.0, 0.0, 0.0);
     let frames = 180;
     for n in 0..frames {
+        // Kept awake, so the tensions read are the settled solve's: held still by its drive, the drum would fall
+        // asleep once within the sleep range, with its loads as they stood then.
+        w.wake(hook);
         sixtieth(&mut w);
         if n >= frames - 30 {
             // The hinge carries the drum's weight and the rope's pull at the drum.
@@ -220,6 +223,9 @@ fn two_block(tau: f64) -> Blocked {
         Blocked { peak: 0.0, bound: 0.0, came: 0.0, back: 0.0, fell: 0.0, into: f64::MIN, stalled: 0.0, faults: 0 };
     let mut contact = false;
     for n in 0..360 {
+        // Kept awake, so the stalled tension read is the solve's: stalled against the head, the rig would fall asleep
+        // once within the sleep range, its tension as it stood then.
+        w.wake(block);
         sixtieth(&mut w);
         let y = w.pose(block).unwrap().position.y + side / 2.0;
         let t = w.rope_tension(rope, 0).unwrap().value();

@@ -112,6 +112,16 @@ fn in_range(t: &Tree) -> bool {
     excursion_m(t) <= SLEEP_RANGE.value() * kn_math::det::max(1.0, t.rest_age / WINDOW.value())
 }
 
+/// Whether a tree's points have gone no farther than [`SLEEP_RANGE`] since its window started, whatever the window's
+/// age: how a driven tree is judged still (`kn-physics`, `sleep.rs`). A drive can turn a tree slower than
+/// [`SLEEP_SPEED`] for longer than the sleep time (a 2 N·m surplus on a 26 kg·m² arm reaches 0.038 m/s at its tip
+/// in 0.5 s), so its speed alone does not show that it is at rest; where its points went does. Without
+/// [`in_range`]'s allowance for a settling creep, a drive that creeps restarts the window and keeps the tree awake.
+#[must_use]
+pub fn in_strict_range(t: &Tree) -> bool {
+    excursion_m(t) <= SLEEP_RANGE.value()
+}
+
 /// Starts a tree's sleep window again where it now stands, if it has gone past [`SLEEP_RANGE`] since the last start,
 /// else counts `dt` on it. Returns whether it started again.
 ///
