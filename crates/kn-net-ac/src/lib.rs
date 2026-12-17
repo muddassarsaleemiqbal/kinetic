@@ -8,6 +8,7 @@
 //! breaker's laws), `kn-units`, `kn-math` and `libm`. No Bevy.
 
 mod breaker;
+mod contactor;
 mod fault;
 mod generator;
 mod line;
@@ -18,6 +19,7 @@ mod source;
 mod transformer;
 
 pub use breaker::{Breaker, Trip};
+pub use contactor::{CLASS_10, Contactor};
 pub use fault::{Fault, FaultKind};
 pub use generator::Generator;
 pub use line::Line;
@@ -29,5 +31,7 @@ pub use transformer::Transformer;
 
 #[cfg(test)]
 mod motor_tests;
+#[cfg(test)]
+mod starter_tests;
 #[cfg(test)]
 mod tests;

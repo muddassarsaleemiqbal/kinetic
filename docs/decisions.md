@@ -10512,3 +10512,23 @@ source.
 **AC-04** (0.5 %): locked rotor 128.79 A and 89.51 N·m, breakdown 235.05 N·m at `s` = 0.1753 (and less either side),
 full load 22.05 A, 82.37 N·m, 12.58 kW at power factor 0.880, the bus's power equal to the motor's to 10⁻⁶.
 **EM-02's locked half**: one phase open, `|τ|` < 10⁻³ N·m and the live lines at `√3/2` of the DOL current (0.5 %).
+
+## 195. Contactors with per-pole state and a class 10 overload relay; star–delta is three of them (plan 1.16, part 3) (2026-12-17)
+
+**Chosen.** `kn_net_ac::Contactor` (IEC 60947-4-1): three poles that open and close on command and each on its own (a
+lost phase is a pole left open), an optional thermal overload relay per pole on `kn-net-protection`'s inverse-time
+law that opens every pole when it trips, and a readout of its heat. `CLASS_10` (`k` = 1.12, `τ` = 286 s) is fitted
+inside class 10's limits as widely reprinted from the standard's Tables 2 and 3 (the text was not at hand): it holds
+1.05 `I_r`, trips 1.2 `I_r` in 586 s (within 2 h), 1.5 `I_r` in 233 s (within 4 min) and 7.2 `I_r` in 7.0 s (4–10 s).
+A star–delta starter is a main, a star and a delta contactor on the motor's six terminals (§194); its open
+transition is a dead time between the star opening and the delta closing, run by whoever drives it (a timer relay,
+the test).
+
+**AC-05** (0.5 %): the delta-wound motor (each winding three times AC-04's star-equivalent impedance) in star at
+standstill draws 42.93 A and makes 29.84 N·m, a third of DOL's; switched at `s` = 0.20 with a 50 ms dead time, it
+settles on a fan load at `s` = 0.028, 22.05 A and 82.37 N·m. The shaft in the test is stepped as the multibody solver
+steps a joint on a port's line (implicit in the line's damping, the network committed at the mean rate), with an
+estimated 0.12 kg·m².
+**EM-02 running**: the same motor DOL through a contactor whose relay is set to its full-load current, a phase then
+lost: it runs on single-phased above the relay's pickup and trips at the law's time for its settled current from the
+heat its start left, `τ ln((m² − θ₀)/(m² − k²))`, within 0.5 s, opening every pole.
