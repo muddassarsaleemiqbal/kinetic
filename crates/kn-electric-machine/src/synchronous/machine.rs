@@ -12,8 +12,11 @@
 //!   first current is `E″ / Z″` (IEC 60909-0, AC-10, EM-03); and they decay to the field's sustained current.
 //!   The sub-transient reactance is taken equal on both axes (`X″_q = X″_d`), so the machine is one EMF behind one
 //!   impedance in each phase (Kundur §5.1's usual simplification), which a network stamps as a source.
-//! - **Stepping:** the currents a step's network solve gives are held over the step, and the states advance by their
-//!   exact solution for held inputs (zero-order hold; `E′q` and `E″q` are a cascade of two lags, solved in closed form).
+//! - **Stepping:** the states advance by their exact solution for a current held over the step (`E′q` and `E″q` are a
+//!   cascade of two lags, solved in closed form). The current held is the step's end's, found from the network's
+//!   solved current and its sensitivity to the machine's own EMF: the sub-transient q-axis mode is as fast as the step
+//!   (`T″q = T″q0 X″/X_q`, about 4 ms), and holding the step's start's current over-shoots it, past stability for a
+//!   round rotor with a high `X_q/X″`.
 //! - **Rotor angle:** `δ = p θ_m − θ_ref`, the q-axis's electrical position against the island's reference frame
 //!   (`sharing::reference`), so two machines on one bus exchange synchronising power through the network alone. The synchronising
 //!   torque is explicit in `δ`; it is stable for real sets at 240 Hz (pre-validation 2026-12-12: `ω_n h` ≤ 0.45).
@@ -245,23 +248,43 @@ impl SyncMachine {
     }
 
     /// Advances its flux states over `dt` from the phase currents out of its terminals that the network solved with
-    /// its EMFs (RMS phasors, amperes), its field held at `efd` (per unit).
-    pub fn commit(&mut self, currents: &[Complex; 3], efd: f64, dt: Seconds) {
-        let p = &self.params;
-        let i = forward(currents).scale(1.0 / p.base_current()) * self.frame().conj();
-        self.current = i;
-        let air_gap =
-            currents.iter().enumerate().fold(0.0, |s, (k, &ik)| s + (self.emf_per_speed() * phase(k) * ik.conj()).re);
+    /// its EMFs (RMS phasors, amperes), its field held at `efd` (per unit). `sensitivity` is the change in its phase
+    /// current per volt of change in its EMF with the rest of the network held (siemens; what the network's port
+    /// linearisation gives, `1/Z″` on a stiff bus, nothing on an open one): the current the states are advanced with is
+    /// the step's end's, implicitly, so the fast sub-transient modes stay stable at any step.
+    pub fn commit(&mut self, currents: &[Complex; 3], efd: f64, dt: Seconds, sensitivity: Complex) {
+        let p = self.params;
+        let i0 = forward(currents).scale(1.0 / p.base_current()) * self.frame().conj();
+        self.current = i0;
+        let e1 = self.emf_per_speed();
+        let air_gap = currents.iter().enumerate().fold(0.0, |s, (k, &ik)| s + (e1 * phase(k) * ik.conj()).re);
         // P / ω_m with the EMF per unit of speed: E = ν E₁, ω_m = ν ω_rated / p.
         self.torque = -air_gap * p.pole_pairs() / p.rated.value();
-        let (id, iq) = (i.re, i.im);
         let h = dt.value();
-        let u1 = efd - (p.xd - p.xd1) * id;
-        let u2 = -(p.xd1 - p.xd2) * id;
-        let (eq1, eq2) = cascade(self.eq1, self.eq2, u1, u2, p.td0.value(), p.td0_2.value(), h);
-        self.eq1 = eq1;
-        self.eq2 = eq2;
-        self.ed2 = lag(self.ed2, (p.xq - p.xd2) * iq, p.tq0_2.value(), h);
+        let advance = |id: f64, iq: f64| {
+            let u1 = efd - (p.xd - p.xd1) * id;
+            let u2 = -(p.xd1 - p.xd2) * id;
+            let (eq1, eq2) = cascade(self.eq1, self.eq2, u1, u2, p.td0.value(), p.td0_2.value(), h);
+            (eq1, eq2, lag(self.ed2, (p.xq - p.xd2) * iq, p.tq0_2.value(), h))
+        };
+        // The states at the step's end are affine in the held current: `c + g I`.
+        let c = advance(0.0, 0.0);
+        let one = advance(1.0, 1.0);
+        let g = (one.0 - c.0, one.1 - c.1, one.2 - c.2);
+        // The current at the end: `I = I₀ + k ν (E″_end − E″_now)` in the rotor's frame, with `E″_end = c + g I`.
+        let k = sensitivity.scale(p.base_impedance() * self.nu());
+        let (dd, dq) = (c.2 - self.ed2, c.1 - self.eq2);
+        let a = [[1.0 + k.im * g.1, -k.re * g.2], [-k.re * g.1, 1.0 - k.im * g.2]];
+        let r = [i0.re + k.re * dd - k.im * dq, i0.im + k.im * dd + k.re * dq];
+        let det = a[0][0] * a[1][1] - a[0][1] * a[1][0];
+        let (id, iq) = if det.abs() > 1e-12 && det.is_finite() {
+            ((r[0] * a[1][1] - a[0][1] * r[1]) / det, (a[0][0] * r[1] - a[1][0] * r[0]) / det)
+        } else {
+            (i0.re, i0.im)
+        };
+        self.eq1 = c.0 + g.0 * id;
+        self.eq2 = c.1 + g.1 * id;
+        self.ed2 = c.2 + g.2 * iq;
     }
 }
 

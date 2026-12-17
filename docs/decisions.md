@@ -10583,8 +10583,9 @@ once its contactor opens.
   frequency. The rotor angle is `δ = p θ_m − θ_ref`, and the torque is the air-gap power per unit of speed, so it is
   finite at standstill; the amortisseur's damping toward the island's frequency is handed to the shaft as a damping,
   which its solver takes implicitly.
-- **Holding the step's current is explicit in the stator–rotor coupling.** A bolted fault's current follows the model's
-  own exact solution (its matrix exponential) within 1.4 % at 240 Hz, the error all in the first sub-transient cycles.
+- **Holding the step's current is explicit in the stator–rotor coupling** (revised in §199). A bolted fault's current
+  follows the model's own exact solution (its matrix exponential) within 1.4 % at 240 Hz, the error all in the first
+  sub-transient cycles.
   The classical envelope (`T′_d = T′d0 X′_d / X_d`) is that solution's approximation: for EM-03's set its transient
   mode is 0.222 s against the classical 0.240 s, a property of the model, not of the stepping. Parameters entered from
   short-circuit time constants should be converted with the exact relation; the scene data in 1.19 does.
@@ -10608,3 +10609,43 @@ once its contactor opens.
 **EM-03** (0.5 %, 5 %): 250 kVA, 690 V, `x″_d = 0.12`, `R = 0.15 X″_d`, bolted fault from no load: the first current
 is `E″/|Z″|` = 8.241 pu exactly; a PMG regulator with ceiling `3 |R_a + j X_d|` holds 3.000 pu from 5 s to 10 s; a
 shunt regulator's field collapses with the voltage and the current with it (below 10⁻⁸ pu).
+
+## 199. The synchronous machine holds the step's end's current, from the network's sensitivity to its EMF; AC-09 and EM-04 on free shafts (plan 1.16, part 7) (2026-12-17)
+
+**Revises §198's stepping.** Holding the current a step's network solve gave over the step is explicit in the coupling
+between the stator and the sub-transient windings, whose own time constants short-circuited are `T″q = T″q0 X″/X_q`
+and `T″d = T″d0 X″/X′_d` — 1 to 5 ms, as fast as the step. EM-04's first steps showed it: `E″d` moved by 0.9 pu in
+one step. For a round rotor with `X_q/X″ = 24` and `T″q0` = 30 ms the explicit hold doubles `E″d` a step without
+bound. **Chosen:** the machine is handed, with the step's currents, the network's sensitivity of its own current to
+its own EMF, `k = ∂I/∂E` (siemens, the rest of the network held): the port linearisation the network already does
+for a shaft's damping, `1/Z″` on a stiff bus, zero on an open one. The states at the step's end are affine in the
+held current, so the current at the end, `I = I₀ + k ν (E″_end − E″_now)`, is one 2×2 solve, and the states advance
+with it held. It is the hold backward Euler would make, with each lag still exact for its held input: stable at any
+step, first order in the coupling. A bolted fault now follows the exact solution within 1.3 %; the steady states
+(AC-08, EM-03) are unchanged, being fixed points of either hold. 1.19's coupling passes `k` from the port
+linearisation; the tests here compute it from the bus by hand, `k = Y″ (1 − Y″/ΣY)`.
+
+**The prime mover in these tests** is a stand-in for 1.19's engines: a PI governor on the set's electrical frequency
+against its droop line's reference (`kp` 20 and `ki` 20 /s per unit torque per unit frequency, estimates), whose
+integral holds each set on its line exactly in the steady state. Shafts step by the coupling protocol 1.19 runs:
+the machine's drive with its damping implicit, then the rate, then the angle. Inertia constants are 1 s (an estimate
+for diesel sets). The island's reference is the centre of inertia (§198's correction); on a grid, the grid's frame.
+
+**AC-09** (gate; 0.5 %, ±0.02 Hz), 125 kVA and 250 kVA sets (100 and 200 kW), 210 kW of load held at rated voltage:
+(a) 4 % from 52 Hz: 70.000 and 140.000 kW at 50.6000 Hz (70, 140, 50.60 by hand); (b) 3 % and 5 % from 51.5 Hz:
+95.455 and 114.545 kW at 50.0682 Hz (95.45, 114.55, 50.068). Without reactive droop the two regulators hold one
+voltage between them and the reactive split is undetermined (±20 kvar circulates in (b)), as in a real pair. With
+3 % reactive droop on both and the load at 0.8 PF: 51.22 and 102.43 kvar, 1 : 2 by rating, the bus at 0.98771 pu
+= `1 − 0.03 Q_pu`. Isochronous sharing over a load-share line (bias gain 2.5 Hz per unit, an estimate): 50.000 Hz,
+70 and 140 kW.
+
+**EM-04** (CI; exact relay, 10 %): EM-03's 250 kVA set (amortisseur damping 2 pu, an estimate), at no load, 0.05 Hz
+fast, onto a stiff 690 V grid behind 0.01 pu. The sync-check relay (here the design's 5 %, 0.2 Hz, 15°) blocks at
+120° and passes at 5°; closed at 5° the set pulls in with 0.66 pu of torque at worst. Forced closed at 120°, the first
+torque is the transfer between the two EMFs through `R_a + j(X″ + X_grid)`, `Re(E (E − V)* / Z*)` over the shaft's
+speed = 8.105 pu (by hand, exactly); the worst over the event is 8.728 pu (7.7 % above, as the rotor swings through
+the transfer's peak before the sub-transient flux has decayed), over 4 times the rated torque (0.8 pu); the current
+is 13.2 pu, over a generator breaker's 10 `I_n` instantaneous setting (an estimate of a typical setting). The design
+quotes `2E/X″` for this case, which is the current at 180° with no resistance; the torque reference here is the
+same phasor sum at the actual angle with the resistance, which is 22 % above the lossless `E V sin Δθ / X`: at 13 pu
+the stator's copper loss, 3.1 pu, is drawn from the shaft.

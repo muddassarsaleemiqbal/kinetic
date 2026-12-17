@@ -17,4 +17,6 @@ pub use sharing::{Droop, Rotor};
 pub use synchroscope::{Reading, Side, SyncCheck};
 
 #[cfg(test)]
+mod parallel_tests;
+#[cfg(test)]
 mod tests;

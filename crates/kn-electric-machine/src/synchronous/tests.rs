@@ -19,12 +19,17 @@ pub(super) enum Load {
     Admittance(Complex),
     /// A bolted three-phase fault at the terminals.
     Fault,
+    /// A stiff grid: phase A's EMF behind its impedance, in the reference frame (which is then the grid's).
+    Grid(Complex, Complex),
 }
 
 /// A set: its machine, its regulator, and its shaft.
 pub(super) struct Set {
+    /// The machine.
     pub machine: SyncMachine,
+    /// Its regulator.
     pub avr: Avr,
+    /// Its shaft's angle and rate.
     pub angle: f64,
     pub rate: f64,
 }
@@ -35,7 +40,7 @@ impl Set {
         Self { machine: SyncMachine::new(params, efd), avr: Avr::new(avr, efd), angle: delta / p, rate: OMEGA / p }
     }
 
-    fn z(&self, frequency: f64) -> Complex {
+    pub(super) fn z(&self, frequency: f64) -> Complex {
         let (r, l) = self.machine.impedance();
         Complex::new(r.value(), frequency * l.value())
     }
@@ -43,7 +48,9 @@ impl Set {
 
 /// What one step of the bus gave: its phase A voltage and each set's phase A current (RMS phasors).
 pub(super) struct Solved {
+    /// Phase A's voltage.
     pub voltage: Complex,
+    /// Each set's phase A current, out of its terminals.
     pub currents: Vec<Complex>,
 }
 
@@ -60,8 +67,12 @@ pub(super) fn step(sets: &mut [Set], load: Load, theta: f64, frequency: f64) -> 
     }
     let voltage = match load {
         Load::Fault => Complex::ZERO,
-        Load::Admittance(y) => {
-            let (mut num, mut den) = (Complex::ZERO, y);
+        Load::Admittance(_) | Load::Grid(..) => {
+            let (mut num, mut den) = match load {
+                Load::Grid(e, z) => (e / z, Complex::ONE / z),
+                Load::Admittance(y) => (Complex::ZERO, y),
+                Load::Fault => (Complex::ZERO, Complex::ZERO),
+            };
             for s in sets.iter() {
                 let z = s.z(frequency);
                 num += s.machine.emf()[0] / z;
@@ -70,15 +81,28 @@ pub(super) fn step(sets: &mut [Set], load: Load, theta: f64, frequency: f64) -> 
             num / den
         }
     };
+    // Each machine's outside admittance: the load's or the grid's, and every other machine's.
+    let outside: Complex = match load {
+        Load::Admittance(y) => y,
+        Load::Grid(_, z) => Complex::ONE / z,
+        Load::Fault => Complex::ZERO,
+    };
+    let own: Vec<Complex> = sets.iter().map(|s| Complex::ONE / s.z(frequency)).collect();
+    let all = own.iter().fold(outside, |a, &y| a + y);
     let mut currents = Vec::with_capacity(sets.len());
-    for s in sets.iter_mut() {
+    for (s, &y) in sets.iter_mut().zip(&own) {
+        // dI/dE = (1/Z″) (1 − (1/Z″) / Σ Y): the machine's own admittance less what its EMF raises the bus by.
+        let sensitivity = match load {
+            Load::Fault => y,
+            _ => y * (Complex::ONE - y / all),
+        };
         let i = (s.machine.emf()[0] - voltage) / s.z(frequency);
         let p = *s.machine.params();
         let v = voltage.abs() / p.phase_voltage();
         let q = 3.0 * (voltage * i.conj()).im / p.rating.value();
         let nu = s.rate * f64::from(p.poles) / 2.0 / p.rated.value();
         let efd = s.avr.efd();
-        s.machine.commit(&core::array::from_fn(|k| i * phase(k)), efd, DT);
+        s.machine.commit(&core::array::from_fn(|k| i * phase(k)), efd, DT, sensitivity);
         s.avr.step(v, q, nu, DT);
         currents.push(i);
     }
@@ -104,7 +128,7 @@ fn held(set: &mut Set, load: Load, seconds: f64, mut each: impl FnMut(&Set, &Sol
 
 /// AC-08's set: 100 kVA, 400 V, 4 poles, `X_d = X_q = 1.2`, `R_a = 0.03` (validation.md); the transient parameters are
 /// typical of a set of this size (estimates; they do not change the steady state).
-fn ac08() -> SyncParams {
+pub(super) fn ac08() -> SyncParams {
     SyncParams {
         rating: VoltAmperes::new(100e3),
         line: Volts::new(400.0),
@@ -122,7 +146,7 @@ fn ac08() -> SyncParams {
     }
 }
 
-fn regulator(ceiling: f64, supply: Supply) -> AvrSettings {
+pub(super) fn regulator(ceiling: f64, supply: Supply) -> AvrSettings {
     AvrSettings { set: 1.0, kp: 10.0, ki: 20.0, droop: 0.0, knee: 0.0, ceiling, exciter: Seconds::new(0.05), supply }
 }
 
@@ -151,7 +175,7 @@ fn ac08_the_steady_state_is_the_phasor_diagram() {
 
 /// EM-03's set: 250 kVA, 690 V, `x″_d = 0.12` and `R = 0.15 X″_d` (IEC 60909-0's generator values, validation.md);
 /// the rest typical (estimates).
-fn em03() -> SyncParams {
+pub(super) fn em03() -> SyncParams {
     SyncParams {
         rating: VoltAmperes::new(250e3),
         line: Volts::new(690.0),
@@ -267,4 +291,31 @@ fn a_held_field_decays_by_its_exact_solution() {
         t += DT.value();
     });
     assert!(worst < 0.02, "{worst}");
+}
+
+/// A round rotor with a fast q-axis (`X_q/X″ = 24`, `T″q0` = 30 ms, so `T″q` = 1.25 ms against a 4.2 ms step) on a
+/// stiff bus at δ = 57°: the current held at the step's start makes `E″d` grow by a factor of two a step without bound;
+/// held at the step's end, it settles in a few steps to its steady `(X_q − X″) I_q` (§198).
+#[test]
+fn a_fast_q_axis_stays_stable() {
+    let params = SyncParams { xd: 2.4, xq: 2.4, xd1: 0.25, xd2: 0.1, ra: 0.01, tq0_2: Seconds::new(0.03), ..em03() };
+    let mut set = Set::new(params, AvrSettings { kp: 0.0, ki: 0.0, ..regulator(10.0, Supply::Pmg) }, 1.0, 1.0);
+    let v = Complex::real(params.phase_voltage());
+    let mut last = Vec::new();
+    for _ in 0..240 {
+        set.machine.set_motion(
+            Radians::new(set.angle),
+            RadiansPerSecond::new(set.rate),
+            Radians::new(0.0),
+            RadiansPerSecond::new(OMEGA),
+        );
+        let z = set.z(OMEGA);
+        let i = (set.machine.emf()[0] - v) / z;
+        set.machine.commit(&core::array::from_fn(|k| i * phase(k)), 1.0, DT, Complex::ONE / z);
+        last.push(set.machine.flux().2);
+    }
+    let (_, iq) = set.machine.current_dq();
+    let ed2 = set.machine.flux().2;
+    assert!(last.iter().all(|x| x.is_finite() && x.abs() < 2.0), "E″d left its range");
+    assert!((ed2 - (params.xq - params.xd2) * iq).abs() < 1e-3, "{ed2} against {}", (params.xq - params.xd2) * iq);
 }
