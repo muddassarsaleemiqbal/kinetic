@@ -12612,3 +12612,65 @@ are left for their own issue if one comes.
 - **The solver's 14.7° jump in one step** from a degenerate set of saturated rows against a row capped at 1e8 is a
   solver question this fix takes away from T2 but does not answer. Reproduction: main at 7cf7134, one vehicle,
   `vehicle(&mut world, 1, Lane { z: 10.0, ends: ENDS, radius: RADIUS }, 72.0)` on `ground(1)`, step 769.
+
+## 266. T2's rising frame time is not something piling up: it is the ruts being laid, then the lying vehicles of #118 digging; held for the speed phase (issue #124) (2026-12-17)
+
+**Why.** In the terrain lab, T2 at ×1 took 320 ms of terrain a frame at first and 1,249 ms later on (#124). A cost
+that grows every frame without end would be a bug to fix now; a cost that grows with the ground the vehicles have
+worked is the speed phase's (owner, 2026-12-16).
+
+**Measured** (`kn-stress` example `terrain_growth`, and a scratch build with timers in the terrain step, not kept;
+a 4-core Linux machine shared with other work, so the times are about one core's and only their trend counts). Every
+collection the terrain keeps was counted once a second over 60 s simulated (3,600 frames): the patches due a caving
+check, the loose blocks settling, the fine patches made, the loose blocks, the parcels (none), the cut soil and the
+weather history (both empty after every step), and the contact points (none: the wheels are rows). Over the first 10 s,
+with every caving pass run:
+
+| Simulated | Terrain, ms a frame | of it caving | Patches checked a pass | Patches made | Loose blocks | Lying (#118) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 s | 679 | 619 | 168 | 240 | 580 | 0 |
+| 2 s | 1,210 | 1,105 | 265 | 388 | 1,091 | 0 |
+| 4 s | 2,240 | 2,092 | 412 | 672 | 2,084 | 7 |
+| 6 s | 1,680 | 1,541 | 316 | 994 | 3,187 | 5 |
+| 8 s | 3,891 | 3,707 | 684 | 1,224 | 4,061 | 21 |
+| 10 s | 2,591 | 2,434 | 454 | 1,298 | 4,145 | 29 |
+
+On to 60 s the counts were taken with the caving pass run on one tick in 30 (the same counts as the full run to 10 s,
+since nothing caved before 12 s): the patches checked a pass stay between 400 and 720 (717 at 20 s, 594 at 30 s, 483
+at 40 s, 428 at 60 s), the blocks settling between 1,000 and 1,800, and the patches made and the loose blocks level
+off at the worked ground (1,609 and 4,549 at 20 s, 1,991 and 5,039 at 60 s; no new patch in the last 5 s).
+
+**What grows, and why.**
+1. *The patches checked for caving* (over 90 % of the time, as §146 found). The list is emptied by every pass; what
+   fills it is every cell whose bank a press lowered, which marks its patch and the eight round it. That number rises
+   over the first 8 s as the vehicles are let down (2 s), come up to speed and make the ground round their wheels,
+   then jumps at 7.6 s, when each vehicle reaches the rut of the one ahead and every pass deepens it again (banks
+   lowered: 1,200 to 1,400 a frame on new ground at speed, 2,500 to 3,400 in the ruts; the patches checked near upright
+   vehicles went from 3 to 4 a vehicle at 4 to 6 s to 6.1 at 8 s, so the jump is the ruts, not #118). From there it
+   holds, and the upright vehicles' share falls as their ruts stop deepening (about 200 banks lowered a frame by
+   60 s).
+2. *The cost of each check*, from 3.7 to 5.6 ms a patch over the first 10 s, because every ground read is a binary
+   search in the sorted directories, which grow with the ground made; they stop where the ground does.
+3. *Relaxation*, from 7 to about 200 ms a frame: the berms are fed by every press, so about 1,500 blocks stay awake.
+   They are kept awake, not stuck: from copies of the ground at 5, 10, 15 and 20 s with the vehicles stopped, every
+   block settled within 22 to 66 ticks (0.4 to 1.1 s) and nothing caved.
+4. *The lying vehicles of #118* (their bodies past 45°: 21 at 8 s, about 50 from 15 s on). Their wheels press rut
+   floors 2.5 to 5.2 m down, to the bedrock at 5 m, and from 12 s on their holes are the only ground that caves. By
+   patch, the checks nearest a lying vehicle were 5.8 a vehicle against 5.0 for an upright one at 17 s, and 6.1
+   against 1.1 at 60 s, when 305 of the 360 checked patches were theirs. So late in the run most of the caving work is
+   #118's, and should fall once that is fixed; the rise over the first 8 s is not.
+
+**Chosen: no fix now.** Nothing accumulates: every list is emptied or bounded by the vehicles and the ground they have
+worked, and both level off. The owner's 320 to 1,249 ms fits the first several simulated seconds (the lab runs one
+frame per drawn frame, so a lab run at a second a frame covers only a few). What T2 needs is the speed phase's:
+- the caving check reads all 1,024 cells of a marked patch in 8 directions over 8 runs, about 65,000 reads, though in
+  60 s it found nothing to drop except in #118's holes; checking only the changed cells and the crests within `MARCH`
+  of them, from a gathered copy of the heights, gives the same answer (§146);
+- reads through the directories cost more as the ground grows; the same gathered copy removes that;
+- relaxation's pass also walks every loose block, awake or not (`par_map_mut`, `keys`, `retain`), not only the awake
+  ones and their neighbours;
+- the weather tick and the bake walk every made patch once a second: about 9 ms a frame on average here, which is
+  about 0.5 s in one frame in 60, a worst-frame item.
+
+Kept: `kn-stress`'s example `terrain_growth` (`-- <scene> [scale] [frames] [every]`), which prints these counts and
+the frame times for any terrain scene, so the speed phase can check the same curve.
