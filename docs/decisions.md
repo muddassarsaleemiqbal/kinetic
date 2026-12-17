@@ -8949,3 +8949,29 @@ pass: every press marks its patch unstable, and each of the 180 to 700 marked pa
 8 directions and 8 runs, about 65,000 ground reads a patch (measured with timers in the step: caving 843 ms of a
 frame's 862 ms of ground at 180 patches). The speed phase should check only the cells within reach of a change, from
 a gathered copy of the heights, which gives the same answer. The full 600-frame bench waits for that.
+
+## 147. A ripper shank by Godwin and Spoor's two failures, with Meyerhof's deep factors at η = 90° (plan 1.10, part 13) (2026-12-17)
+
+**Why.** T4 rips compacted clay with three-shank rippers, and `terrain.md` §4.2 C models a narrow shank by Godwin and
+Spoor's two-zone failure. `kn-terrain-tool` had the wedge, the crescents and the plough body, and no shank.
+
+**Chosen** (`kn-terrain-tool`, `ripper/shank.rs`; Godwin and Spoor, *J. Agric. Eng. Res.* 22(3):213–228, 1977).
+- **Above the critical depth** the soil fails forward and up as the wedge with McKyes and Ali's crescents and Swick and
+  Perumpral's speed term, the tine's existing `cut`, to the depth `d_c`.
+- **Below it** the soil flows round the shank in the horizontal plane: their eqs. 14–16,
+  `Q = w c N'_c (d − d_c) + ½ K₀ γ w N'_q (d² − d_c²)` with `K₀ = 1 − sin φ`. It adds no vertical force.
+- **`d_c`** is where the total draft is least (their procedure (a)), by the wedge's own fixed search (16 points and 16
+  golden steps), so the same on every thread; at the working depth everything is a crescent.
+- **The lateral factors** are Meyerhof's (1951) general ones,
+  `N'_q = (1 + sin φ) e^(2θ tan φ) / (1 − sin φ sin(2η + φ))`, `N'_c = (N'_q − 1) cot φ`, `θ = 3π/4 + η − φ/2`, with the
+  equivalent free surface along the shank's own side (`η = 90°`): the soil passes the face to the void behind it. The
+  paper's own eqs. 17–18 and its chart (Fig. 8) could not be read from here (the publisher's page is closed to this
+  machine, and the scanned text's equations are illegible), so `η` is chosen and checked instead: without friction it
+  gives `N'_c = 1 + 5π/2 = 8.85`, the `9 c` of a long pile pushed sideways through clay (Broms 1964), the same failure.
+  When the paper's chart is read, the factors are compared with it; this is §8 test 8's open item, as before.
+
+**Tests** (by hand): the factors at 0° (8.854, 1) and 30° (141.41, 82.64); a broad shallow tine (0.3 m wide, 0.15 m
+deep) is all crescent and its forces are the cut's; a narrow deep shank (0.08 m wide, 0.6 m deep, upright, in clay of
+20 kPa and 20°) splits at `d_c = 0.256 m`, its draft (40.1 kN, of which `Q` 28.9 kN) is the cut to `d_c` plus `Q` by
+hand to 1e-9, no split on a 5 mm grid is less, and it is less than one crescent all the way down (58.2 kN). Its
+`d_c / w` of 3.2 is not yet checked against measurement: that waits for the soil-bin tables above.

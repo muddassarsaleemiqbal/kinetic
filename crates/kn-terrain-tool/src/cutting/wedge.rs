@@ -164,7 +164,7 @@ pub fn cut(tool: &Tool) -> Option<Cut> {
 
 /// The least value of `f` on `[lo, hi]`, with where it is: a uniform bracket, then golden-section steps inside the
 /// best point's neighbours. Points where `f` is `None` count as no candidate.
-fn least(f: impl Fn(f64) -> Option<f64>, lo: f64, hi: f64) -> Option<(f64, f64)> {
+pub(crate) fn least(f: impl Fn(f64) -> Option<f64>, lo: f64, hi: f64) -> Option<(f64, f64)> {
     let step = (hi - lo) / 15.0;
     let at = |i: usize| lo + step * f64::from(u32::try_from(i).unwrap_or(0));
     let mut best: Option<(usize, f64)> = None;
