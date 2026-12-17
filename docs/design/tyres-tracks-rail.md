@@ -192,7 +192,11 @@ in the tree's joint blocks.
 1. **A series friction row kind:** `Rope`'s `(β, γ)` form on friction rows, with a coupled x–y ellipse bound. It
    replaces the planned `BodyDamping` hook, which is **removed from the plan**. *Built:* `ExternalKind::Series`, the
    ellipse by return mapping over a paired row (`decisions.md` §241).
-2. **The wheel block,** with the hub's `Bounded` row moved into it.
+2. **The wheel block,** with the hub's `Bounded` row moved into it. *Built differently* (`decisions.md` §250): a
+   wheel's rows and its brake are solved exactly in its tree's block, not in a block of their own. A wheel solved
+   apart from its chassis is block Gauss-Seidel through the hub's joint, and the ground's push it carries left the
+   chassis a steady false rate at rest (#125), on which a braked car crept. A cheaper exact form (each wheel's
+   block reduced onto the chassis) is for the speed phase.
 3. **Warm start** of these rows (the core already warm-starts contacts and joints), with coefficients frozen from the
    last solved state.
 4. **Narrow-phase exclusion:** a tyre-bearing wheel's collider never pairs with terrain or decks (those go through the

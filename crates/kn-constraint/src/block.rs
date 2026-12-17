@@ -84,8 +84,9 @@ impl Part<'_> {
         let mut owner = kn_math::UnionFind::new(members.len());
         let mut cache = std::collections::BTreeMap::new();
         let mut first_row_of_key = std::collections::BTreeMap::new();
+        let loaded = self.loaded_branches(members.iter().filter_map(|&r| rows.get(r)), self.branches, &mut cache);
         for (i, row) in members.iter().enumerate().filter_map(|(i, &r)| rows.get(r).map(|row| (i, row))) {
-            for key in self.row_keys(row, self.branches, &mut cache) {
+            for key in self.row_keys(row, self.branches, &loaded, &mut cache) {
                 match first_row_of_key.get(&key).copied() {
                     None => {
                         first_row_of_key.insert(key, i);

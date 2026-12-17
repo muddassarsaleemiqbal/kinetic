@@ -217,3 +217,68 @@ fn a_block_across_trees_solves_a_later_friction_block_again() {
         assert!((*a - *b).length() < 5e-5, "body {i}: {} m apart", (*a - *b).length());
     }
 }
+
+/// A 1 t chassis on three springs and a 20 kg hub hinged to it on a fourth (each spring an external row, as a tyre's
+/// support is): the hub is a light branch, and its row brings the ground's push into the tree from outside it. At rest
+/// every spring's rate is zero and the four forces carry the whole weight about the centre of mass (statics). Solved
+/// apart, the hub's block left the chassis a steady false rate the next substep's biased pass cancelled: the rows read
+/// 1.2 mm/s and 0.66 mm/s with the bodies still, and a braked car on a slope crept on it (#125).
+#[test]
+fn a_spring_on_a_light_branch_leaves_its_tree_at_rest() {
+    use crate::{ExternalKind, RowSide};
+    let g = 9.81;
+    let mut w = World::new(Settings { gravity: DVec3::new(0.0, -g, 0.0), ..Settings::default() });
+    let block = |kg: f64, size: DVec3| Material {
+        density: kn_units::KilogramsPerCubicMeter::new(kg / (size.x * size.y * size.z)),
+        ..Material::STEEL
+    };
+    let (body, wheel) = (DVec3::new(4.0, 0.5, 1.6), DVec3::splat(0.3));
+    let chassis = w.add_body(&BodyDesc::dynamic(Shape::cuboid(body), block(1000.0, body), Pose::at(DVec3::Y))).unwrap();
+    let hub_at = DVec3::new(1.4, 0.3, 0.8);
+    let hub = w.add_body(&BodyDesc::dynamic(Shape::cuboid(wheel), block(20.0, wheel), Pose::at(hub_at))).unwrap();
+    let d = joint_here(&w, JointKind::Hinge { limits: None }, chassis, hub, hub_at, DVec3::Z);
+    w.add_joint(chassis, hub, &d).unwrap();
+    // Each spring a quarter of the weight's, critically damped on a quarter of the mass.
+    let (k, quarter) = (2e5, 1020.0 / 4.0);
+    let spring = ExternalKind::Compliant {
+        stiffness: k,
+        damping: 2.0 * f64::sqrt(k * quarter),
+        position: 0.0,
+        least: 0.0,
+        most: f64::INFINITY,
+    };
+    let up = |body, point| RowSide::Body { body, force: DVec3::Y, point, moment: DVec3::ZERO };
+    let feet = [DVec3::new(-1.4, 0.75, -0.8), DVec3::new(-1.4, 0.75, 0.8), DVec3::new(1.4, 0.75, -0.8)];
+    let mut rows = vec![w.add_external_row(&[up(hub, hub_at)], spring).unwrap()];
+    rows.extend(feet.iter().map(|&p| w.add_external_row(&[up(chassis, p)], spring).unwrap()));
+    // A row of no force on the chassis, set again each step, keeps the tree awake, so the rest it reaches is the
+    // solve's and not sleep's.
+    let still = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
+    let awake = w
+        .add_external_row(
+            &[RowSide::Body { body: chassis, force: DVec3::X, point: DVec3::Y, moment: DVec3::ZERO }],
+            still,
+        )
+        .unwrap();
+    for _ in 0..960 {
+        w.set_external_row(awake, still);
+        w.step();
+    }
+    let rates: Vec<f64> = rows.iter().map(|&r| w.external_row_rate(r).unwrap()).collect();
+    let forces: Vec<f64> = rows.iter().map(|&r| w.external_row_force(r).unwrap()).collect();
+    let (v, om) = w.velocity(chassis).unwrap();
+    let hub_v = w.velocity(hub).unwrap().0;
+    assert!(rates.iter().all(|r| r.abs() < 1e-9), "spring rates {rates:?} m/s at rest");
+    // Only the vertical motions are held (the springs push up and nothing holds the tree sideways or about the vertical).
+    let held = [v.y, om.x, om.z, hub_v.y];
+    assert!(held.iter().all(|x| x.abs() < 1e-9), "chassis {v} {om}, hub {hub_v} at rest");
+    let weight = 1020.0 * g;
+    let total: f64 = forces.iter().sum();
+    assert!((total - weight).abs() < 1e-6 * weight, "springs carry {total} N of {weight} N");
+    // Their moments about the centre of mass balance, each spring at where its point now is.
+    let (frame, hub_now) = (w.pose(chassis).unwrap(), w.pose(hub).unwrap().position);
+    let centre = (frame.position * 1000.0 + hub_now * 20.0) / 1020.0;
+    let at = std::iter::once(hub_now).chain(feet.iter().map(|&p| frame.transform_point(p - DVec3::Y)));
+    let moment: DVec3 = at.zip(&forces).map(|(p, &f)| (p - centre).cross(DVec3::Y * f)).sum();
+    assert!(moment.x.abs() < 1e-6 * weight && moment.z.abs() < 1e-6 * weight, "moment {moment} N m about the centre");
+}

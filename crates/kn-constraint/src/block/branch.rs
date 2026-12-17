@@ -10,11 +10,17 @@
 //! as Mukherjee and Anderson's divide-and-conquer splits a tree at its joints; "An orthogonal complement based
 //! divide-and-conquer algorithm for constrained multibody systems", *Nonlinear Dynamics* 48, 2007).
 //!
-//! The split depends only on the model (the tree's topology and its links' masses), and the blocks are solved in
-//! the order of their first rows, so the result is the same on one thread or many. It differs from one exact block
-//! by what the branches' coupling through the root leaves after a pass; `kn-physics`'s tests bound it.
+//! That bound holds for rows inside the tree, whose impulses on a branch the branch passes to the root only by its own
+//! change of momentum. A row that pushes on a branch from outside its tree (the world, a static or sleeping body,
+//! another tree) passes its impulse through the branch's joint to the whole tree: a hub's spring on the ground carries
+//! the chassis, and solved apart it left the chassis a steady false rate at rest (#125). A branch such a row stands on
+//! stays in its tree's whole block.
+//!
+//! The split depends only on the model (the tree's topology, its links' masses and the rows on them), and the blocks
+//! are solved in the order of their first rows, so the result is the same on one thread or many. It differs from one
+//! exact block by what the branches' coupling through the root leaves after a pass; `kn-physics`'s tests bound it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use kn_articulation::{Parent, Tree};
 
@@ -62,19 +68,74 @@ fn branch_keys(tree: &Tree) -> Vec<usize> {
         .collect()
 }
 
+/// Whether `row` pushes on `tree` from outside it, so its impulse reaches the whole tree: unless every side it has is
+/// on `tree` and it acts between two of its bodies, or only on joints between links, its push comes from elsewhere.
+fn from_outside(row: &Row, tree: usize, parent_of: impl Fn(usize) -> Option<Parent>) -> bool {
+    let (mut bodies, mut inner) = (0, true);
+    for s in &row.sides {
+        match *s {
+            Side::Still => {}
+            Side::Body { tree: t, .. } if t == tree => bodies += 1,
+            Side::Dof { tree: t, link, .. } if t == tree => {
+                inner &= matches!(parent_of(link), Some(Parent::Link(_)));
+            }
+            Side::Body { .. } | Side::Dof { .. } => inner = false,
+        }
+    }
+    !inner || bodies == 1
+}
+
 impl Part<'_> {
-    /// The keys a row stands on: each side's tree and branch (only its tree's when `split` is off), and its rope.
-    pub(super) fn row_keys(&self, row: &Row, split: bool, cache: &mut BTreeMap<usize, Vec<usize>>) -> Vec<Key> {
+    /// A link's branch key: its branch's head, or [`WHOLE`] (always when `split` is off).
+    fn branch_of(&self, tree: usize, link: usize, split: bool, cache: &mut BTreeMap<usize, Vec<usize>>) -> usize {
+        if !split {
+            return WHOLE;
+        }
+        let keys = cache.entry(tree).or_insert_with(|| self.trees.get(tree).map_or_else(Vec::new, branch_keys));
+        keys.get(link).copied().unwrap_or(WHOLE)
+    }
+
+    /// The branches a row of `rows` pushes on from outside their tree ([`from_outside`]), which stay in their trees'
+    /// whole blocks.
+    pub(super) fn loaded_branches<'r>(
+        &self,
+        rows: impl Iterator<Item = &'r Row>,
+        split: bool,
+        cache: &mut BTreeMap<usize, Vec<usize>>,
+    ) -> BTreeSet<Key> {
+        let mut out = BTreeSet::new();
+        if !split {
+            return out;
+        }
+        for row in rows {
+            for s in &row.sides {
+                let (Side::Body { tree, link, .. } | Side::Dof { tree, link, .. }) = *s else { continue };
+                let parent_of = |link: usize| self.trees.get(tree).and_then(|t| t.links.get(link)).map(|l| l.parent);
+                if from_outside(row, tree, parent_of) {
+                    let branch = self.branch_of(tree, link, split, cache);
+                    if branch != WHOLE {
+                        out.insert((tree, branch));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The keys a row stands on: each side's tree and branch (only its tree's when `split` is off, or when its branch
+    /// is `loaded`), and its rope.
+    pub(super) fn row_keys(
+        &self,
+        row: &Row,
+        split: bool,
+        loaded: &BTreeSet<Key>,
+        cache: &mut BTreeMap<usize, Vec<usize>>,
+    ) -> Vec<Key> {
         let mut out = Vec::with_capacity(3);
         for s in &row.sides {
             let (Side::Body { tree, link, .. } | Side::Dof { tree, link, .. }) = *s else { continue };
-            let branch = if split {
-                let keys = cache.entry(tree).or_insert_with(|| self.trees.get(tree).map_or_else(Vec::new, branch_keys));
-                keys.get(link).copied().unwrap_or(WHOLE)
-            } else {
-                WHOLE
-            };
-            out.push((tree, branch));
+            let branch = self.branch_of(tree, link, split, cache);
+            out.push((tree, if loaded.contains(&(tree, branch)) { WHOLE } else { branch }));
         }
         if let Owner::Rope { rope, .. } = row.owner {
             out.push((WHOLE, rope));

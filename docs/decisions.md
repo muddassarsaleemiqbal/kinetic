@@ -12120,3 +12120,46 @@ that would catch item 3 coming back (9.6 rad/s on the motor would be 72 mm/s at 
 Telling the network the mean rate puts the angles' small motion while lifting into its flow, which is why the line
 speed's ripple and the lowering speed's spread grow (both still far inside the case's 2 %); nothing the case measures
 moves past its last printed digit.
+
+## 250. A light branch pushed on from outside its tree stays in the tree's exact block; a braked car holds on a slope (#125; plan 1.14, part 2) (2026-12-17)
+
+**The fault (#125).** A 1 t chassis on three springs and a 20 kg hub hinged to it on a fourth (each spring a compliant
+external row, as a tyre's support is) never came to rest in the solve: with the bodies still, the springs' rates read
+−1.23 mm/s and +0.66 mm/s, a false rate each relaxing pass left and the next biased pass cancelled. A fixed joint, or
+the hub under the chassis's middle, was exact; with `Settings::branch_blocks` off it was exact to 1e-14 m/s. So the
+cause was §22's split: the hub is a light branch, so its rows had a block of their own, solved one after the other
+with the chassis's.
+
+**Why the split's bound did not hold there.** §22's argument is that a row inside a tree moves the rest of the tree
+through a light branch only by the branch's own change of momentum, a fraction of the impulse set by the masses
+(Mukherjee and Anderson 2007 split a tree at its joints on the same ground). A row that pushes on a branch from
+outside its tree (the world, a static or sleeping body, another tree) passes its impulse through the branch's joint to
+the whole tree: the ground's push on a hub carries the chassis. Block Gauss-Seidel between the hub's block and the
+chassis's is then not exact, whatever the masses.
+
+**The fix.** A branch a row pushes on from outside its tree is keyed to the tree's whole block (`block/branch.rs`,
+`loaded_branches`). A row is from outside a tree unless every side it has is on that tree and it acts between two of
+its bodies, or only on joints between its links. The keys still depend only on the model, so the result is the same
+on one thread and many. A loop joint, a stop or seal friction inside a branch, as in §22's booms, still has its block.
+
+**Tests.**
+- New `a_spring_on_a_light_branch_leaves_its_tree_at_rest` (`kn-physics`, `tests/branches.rs`): after 4 s every
+  spring's rate and the tree's vertical motions are under 1e-9 m/s, and the springs carry the whole 1,020 kg weight
+  and balance its moments about the centre of mass to 1e-6 of the weight (statics). It failed before the fix (rates
+  −1.2e-3, +6.6e-4, −4.8e-4, −9.3e-5 m/s).
+- New `a_braked_car_holds_on_a_slope_without_creep` (`tests/series.rs`): a 1 t car on four 20 kg wheels on a 20°
+  slope, each wheel's brake a bounded row on its hinge, its tyre a compliant normal row and the paired series rows of
+  §241 at the contact. The tyre forces carry the whole pull down the slope to 1e-6 after 2 s, and the car creeps
+  under 1 µm in the next 10 s. Before the fix it held 3,613 N of 3,624 N and crept 0.9 mm/s on the false rate.
+- Every existing test in `kn-constraint`, `kn-articulation` and `kn-physics` passes unchanged.
+
+**Effect on the scenes.** None: every scene's hash after 300 steps (A-monster, B fleet, B pickups, F, G, H, I) and
+scene A's after 2,400 is the same before and after, since no scene has an outside row on a light branch (their
+wheels touch the ground through contacts, which are swept, not blocked). Frame times are the same within the cloud
+machine's noise (A 2.92 → 2.64 ms, I 40.3 → 42.0 ms on the 4-core machine).
+
+**Plan 1.14's step 2 (the wheel block), built differently.** `tyres-tracks-rail.md` §4.2 asked for a small exact block
+per wheel with the hub's brake moved into it. A wheel solved apart from its chassis is the same block Gauss-Seidel
+through the hub's joint, so it is the fault above. A wheel's tyre rows and its brake are now solved exactly with the
+rest of its tree. Its cost (a vehicle's tree in one dense block) is for the speed phase, where each wheel's block can
+be reduced onto the chassis exactly (a Schur complement) instead of iterated.

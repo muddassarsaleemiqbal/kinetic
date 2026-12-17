@@ -145,3 +145,72 @@ fn only_two_series_rows_pair() {
     assert!(!w.pair_external_rows(x, other));
     assert_eq!(w.refused(), refused + 2);
 }
+
+/// A braked car on a 20° slope (gravity tilted, as its slope's frame sees it) held by its tyres' series rows alone,
+/// as `tyres-tracks-rail.md` §3.2 has it: a 1 t chassis on four 20 kg wheels hinged to it, each wheel's brake a
+/// bounded row on its hinge, its tyre a compliant normal row and a paired longitudinal and lateral series row through
+/// its contact point (the carcass 100 kN/m, critically damped for a quarter of the car, the tread stuck at rest, the
+/// caps 0.9 of its share of the weight). The brake and the tread rows meet on the wheel's small inertia, so they are
+/// solved together, exactly, in the tree's block: the car settles and then holds, creeping less than 1 µm in 10 s
+/// (the design's prototype, on cold Gauss-Seidel sweeps, crept 3.8 m in 60 s). The brakes are set again every step,
+/// as a vehicle's controller sets them, which keeps the car awake: the hold is the solver's, not sleep's.
+#[test]
+fn a_braked_car_holds_on_a_slope_without_creep() {
+    let slope = 20f64.to_radians();
+    let g = 9.81;
+    let mut w =
+        World::new(Settings { gravity: DVec3::new(-g * slope.sin(), -g * slope.cos(), 0.0), ..Settings::default() });
+    let steel = |kg: f64, size: DVec3| Material {
+        density: kn_units::KilogramsPerCubicMeter::new(kg / (size.x * size.y * size.z)),
+        ..Material::STEEL
+    };
+    let (body, wheel, r) = (DVec3::new(4.0, 0.5, 1.6), DVec3::splat(0.3), 0.3);
+    let (mass, wheel_mass) = (1000.0, 20.0);
+    let chassis =
+        w.add_body(&BodyDesc::dynamic(Shape::cuboid(body), steel(mass, body), Pose::at(DVec3::Y * 1.0))).unwrap();
+    let weight = (mass + 4.0 * wheel_mass) * g * slope.cos() / 4.0;
+    let k = 1e5;
+    let quarter = (mass + 4.0 * wheel_mass) / 4.0;
+    let brake = ExternalKind::Bounded { cap: 1e6, slope: 0.0, rate: 0.0 };
+    let (mut tyres, mut brakes) = (Vec::new(), Vec::new());
+    for (x, z) in [(-1.4, -1.1), (-1.4, 1.1), (1.4, -1.1), (1.4, 1.1)] {
+        let at = DVec3::new(x, r, z);
+        let hub = w.add_body(&BodyDesc::dynamic(Shape::cuboid(wheel), steel(wheel_mass, wheel), Pose::at(at))).unwrap();
+        let d = super::joint_here(&w, crate::JointKind::Hinge { limits: None }, chassis, hub, at, DVec3::Z);
+        let joint = w.add_joint(chassis, hub, &d).unwrap();
+        brakes.push(w.add_external_row(&[RowSide::Joint { joint, j: DVec3::X }], brake).unwrap());
+        let contact = at - DVec3::Y * r;
+        let side = |force: DVec3| [RowSide::Body { body: hub, force, point: contact, moment: DVec3::ZERO }];
+        let normal = ExternalKind::Compliant {
+            stiffness: 2e5,
+            damping: 2.0 * (2e5 * quarter).sqrt(),
+            position: 0.0,
+            least: 0.0,
+            most: f64::INFINITY,
+        };
+        w.add_external_row(&side(DVec3::Y), normal).unwrap();
+        let tread = carcass(k, quarter, 0.9 * weight);
+        let along = w.add_external_row(&side(DVec3::X), tread).unwrap();
+        let across = w.add_external_row(&side(DVec3::Z), tread).unwrap();
+        assert!(w.pair_external_rows(along, across));
+        tyres.push(along);
+    }
+    let step = |w: &mut World| {
+        for &b in &brakes {
+            assert!(w.set_external_row(b, brake));
+        }
+        w.step();
+    };
+    for _ in 0..480 {
+        step(&mut w);
+    }
+    let held: f64 = tyres.iter().map(|&t| w.external_row_force(t).unwrap()).sum();
+    let pull = (mass + 4.0 * wheel_mass) * g * slope.sin();
+    assert!((held - pull).abs() < 1e-6 * pull, "the tyres hold {held} N against {pull} N");
+    let before = w.pose(chassis).unwrap().position;
+    for _ in 0..2400 {
+        step(&mut w);
+    }
+    let crept = w.pose(chassis).unwrap().position - before;
+    assert!(crept.length() < 1e-6, "crept {crept:?} in 10 s");
+}
