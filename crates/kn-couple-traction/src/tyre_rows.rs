@@ -25,5 +25,5 @@ mod tests;
 mod wheel;
 
 pub use heat::BrakeHeat;
-pub use road::{ASPHALT_MODULUS, ASPHALT_POISSON, Plane, Road, RoadPoint};
+pub use road::{ASPHALT_MODULUS, ASPHALT_POISSON, Plane, Road, RoadPoint, Soil};
 pub use wheel::Tyre;

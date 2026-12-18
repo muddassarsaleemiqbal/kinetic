@@ -14559,3 +14559,49 @@ vented mass equal to the receiver's loss. Left: the compressible hose (PNE-03), 
   knuckle holds, the hoses stay joined and neither wagon brakes.
 - **Left for the train:** a whole consist's brake pipe from the locomotive's driver's valve, its emergency
   propagating wagon to wagon and its rigging stopping the train, belongs to C3's train and the traction lab.
+
+## 334. Tracks on soil: the shoes' shear as Dahl's bristle in the series rows (2026-12-18)
+
+Plan 1.14's tracks now shear soil. Where the road under a station carries a soil (`kn_couple_traction::Soil`: its
+`ShearLocal`, surface class and unit weight, as a terrain patch sample gives them), the station's along and across rows
+are no longer the elastic footprint on a rigid surface but the shoes' shear of the soil.
+
+- **The law.** Janosi and Hanamoto's `F_max (1 − e^(−j/K))`, with Wong and Preston-Thomas's hump for a brittle soil,
+  carried as Dahl's bristle `dz/dt = a − |a| z / K`, exactly as `kn_track::shoe::Bristle` and `tracks.md` §4.2 have
+  it. A series row is a spring in series with a tread damper; with the spring `F_max η / K` (its deflection is then
+  `z`) and the tread compliance `|a| / (F_max η)`, the tread's slip is Dahl's decay term, so the row *is* the bristle.
+  `|a|` is the last step's slip speed, read from the rows' rates, as a brush tyre's `V_r / C` is from its rolling
+  speed. At rest the tread is still and the row is the soil's shear spring: static friction, as `tracks.md` asks.
+- **Strength.** `F_max` is the station's cell taken as one plate a cell long: `Plate::strength` along (with the
+  grousers' side walls), `Plate::across` across (with the passive wedge at the edge, sunk by the grousers and any
+  sinkage). The cap is `F_max min(1, η(j))`, a true bound on the bristle's force since `z ≤ K (1 − e^(−j/K))`.
+- **State.** Each station keeps its shoes' sheared travel `j`, carried rearward with the belt as their shear is, and
+  reset when the station lifts.
+- **Normal damping.** On soil the normal row now has Lysmer's analog damper `3.4 a² √(G ρ) / (1 − ν)` (Lysmer &
+  Richart 1966; Richart, Hall & Woods 1970), the footing's radiation into the half-space whose spring is the punch's
+  `4 G a / (1 − ν)` already used. It changed little below (the loam drop's later creep 7.6 → 6.3 mm); it stays
+  because it is the same half-space's other half. No horizontal radiation damper was added: in parallel with the soil spring it would act on
+  the advected shear and bias the steady thrust by about 1.4 % (estimated), and steady sliding does not radiate.
+- **Rigid ground is unchanged:** a road without a soil, or a soil classed rigid, keeps the elastic punch and `μ N`.
+
+**Measured.**
+- Thrust against slip on flat dense sand (the frame drawn at 0.5 m/s at ground height, the sprockets turned for slip):
+  at 1.82 % slip the shoes push 96.3 kN against Wong's continuous `(A c + W tan φ)[1 − K/(iL)(1 − e^(−iL/K))]`
+  93.7 kN, +2.70 %; at 13.8 % 127.6 kN against 127.3 kN, +0.29 %. Both inside TR-01's 5 %. The sign and size match
+  `tracks.md`'s note that discrete shoes read high at low slip; the seven stations' steady upwind form is
+  `1 − (1 + i l / K)^(−(k+1))` per station.
+- TR-06 on 30° of dense sand (ductile): the pull put on quasi-statically by a hand released over 10 s, 20 s to settle,
+  then 60 s: drift 0.029 mm, the shoes carrying 98 066 N of 98 066 N against 115.6 kN of strength.
+- **Not passing: TR-06 on the table's loam, which is brittle (`K_r` 0.85). Issue #130.** Dropped onto the slope from
+  rest, the machine slides 144 mm while its shoes shear past the peak, then creeps 6.3 mm in the next 60 s. Loaded
+  quasi-statically it stands still for about 10 s, then a fore-aft and pitch oscillation grows from round-off and it
+  slides about 15 mm before settling; at 960 Hz it slides 37 mm, so it is not the step. The hump driven by total
+  travel softens the soil on every reversal, and Dahl's law ratchets under vibration (its known drift; Dupont et al.,
+  *IEEE Trans. Automatic Control* 47(5), 2002); together they draw on the slope's energy. The fix needs a cited law
+  for small cyclic shear that still gives Wong and Preston-Thomas's curve under monotone loading. TR-06 on sand stands
+  in the tests meanwhile; loam stays open on the issue, not exempted.
+
+**Test elasticity.** The test grounds take Young's modulus and Poisson's ratio from the middle of Das's ranges
+(*Principles of Foundation Engineering*, 7th ed., 2010): dense sand 34.5–55.2 MPa, 0.30–0.45. They only set the
+stations' elastic sinkage, which no test checks; the soil's own support and sinkage under the shoes remain
+`kn-couple-terrain`'s, joined in the lab.

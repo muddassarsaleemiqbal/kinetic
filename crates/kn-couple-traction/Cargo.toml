@@ -15,6 +15,7 @@ kn-net-heat.workspace = true
 kn-physics.workspace = true
 kn-rail.workspace = true
 kn-rail-network.workspace = true
+kn-terrain-contact.workspace = true
 kn-track.workspace = true
 kn-tyre.workspace = true
 kn-units.workspace = true
@@ -22,6 +23,7 @@ libm.workspace = true
 
 [dev-dependencies]
 kn-align.workspace = true
+kn-terrain-soil.workspace = true
 
 [lints]
 workspace = true

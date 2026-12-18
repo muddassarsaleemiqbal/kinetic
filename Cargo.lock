@@ -3676,6 +3676,8 @@ dependencies = [
  "kn-physics",
  "kn-rail",
  "kn-rail-network",
+ "kn-terrain-contact",
+ "kn-terrain-soil",
  "kn-track",
  "kn-tyre",
  "kn-units",

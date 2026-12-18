@@ -192,6 +192,10 @@ row is static friction by itself and a parked machine holds on 30° (TR-06).
   shoe's Dahl tangent `τ_max/K · (1 − z/K)`). The longitudinal row couples the frame and the sprocket. With one normal
   row a station that is 26 rows a machine instead of 60.
 - **Full detail:** a series row pair on each grounded link's contact.
+- **As built (decisions §334):** the LOD tier's rows are per station, not lumped per track: each station's along and
+  across series rows carry its cell's Dahl bristle, spring `F_max η / K` with the deflection `z`, tread compliance
+  `|a| / (F_max η)` from the last step's slip, cap `F_max min(1, η)`; the normal row radiates as Lysmer's analog. Thrust
+  meets Wong's continuous law within 2.7 %; TR-06 holds on dense sand, and on brittle loam waits on issue #130.
 
 - **Grouser traction enhancement (Bekker 1956; Wong 2008, eqs. 2.41–2.44):**
   On deformable soil, each grouser of height `h_g` (`0.025–0.075 m` for single/double/triple steel grousers, `0` for flat

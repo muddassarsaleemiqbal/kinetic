@@ -2,8 +2,9 @@
 //! its elasticity.
 
 use kn_math::DVec3;
+use kn_terrain_contact::{ShearLocal, SurfaceClass};
 use kn_tyre::brush::Savkoor;
-use kn_units::{Pascals, Radians};
+use kn_units::{Pascals, PascalsPerMeter, Radians};
 
 /// Asphalt concrete's elastic modulus at 20 °C: 450 000 psi, the modulus of AASHTO's structural layer coefficient
 /// `a₁ = 0.44` (AASHTO, *Guide for Design of Pavement Structures*, 1993, Part II, Fig. 2.5).
@@ -28,6 +29,20 @@ pub struct RoadPoint {
     pub young: Pascals,
     /// The surface layer's Poisson's ratio.
     pub poisson: f64,
+    /// The soil a shoe shears, where the surface is soil; `None` for a rigid surface, which holds by friction alone.
+    pub soil: Option<Soil>,
+}
+
+/// A soil surface as a shoe's shear sees it: its strength and shear law, its class and its weight
+/// (`kn_terrain_contact::PatchSample`'s `shear`, `surface_class` and `bearing.unit_weight`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Soil {
+    /// Its Mohr–Coulomb strength and its Janosi–Hanamoto (or, brittle, Wong–Preston-Thomas) shear law.
+    pub shear: ShearLocal,
+    /// What kind of surface it is.
+    pub class: SurfaceClass,
+    /// Its unit weight `γ`, which the passive wedge ahead of a shoe's edge lifts.
+    pub unit_weight: PascalsPerMeter,
 }
 
 /// What a tyre stands on.
@@ -58,6 +73,7 @@ impl Plane {
                 sliding: Savkoor::DRY,
                 young: Pascals::new(ASPHALT_MODULUS),
                 poisson: ASPHALT_POISSON,
+                soil: None,
             },
         }
     }

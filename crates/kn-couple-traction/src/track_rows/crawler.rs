@@ -40,8 +40,13 @@ pub(super) struct State {
     pub load: f64,
     /// The along and across forces on the frame.
     pub force: [f64; 2],
-    /// The along and across rows' tangential deflections, as the solver carried them on.
+    /// The along and across rows' tangential deflections, as the solver carried them on: on soil, the shoes' shear
+    /// displacement `z` (`soil`).
     pub bend: [f64; 2],
+    /// The shoes' slip speed over the ground at the step's end, `|w u|` of the Dahl bristle (`kn_track::shoe`).
+    pub slip: f64,
+    /// The shoes' total sheared travel `j` since they touched down, carried rearward with them.
+    pub travel: f64,
 }
 
 /// One road wheel's station.

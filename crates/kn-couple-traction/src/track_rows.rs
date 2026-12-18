@@ -1,5 +1,5 @@
 //! A crawler track on a machine's frame (`tracks.md` §2, §4.2; `tyres-tracks-rail.md` §4.2), its analytic belt's
-//! rows on firm ground: each road wheel's station stands on the ground and drives its belt over it.
+//! rows on firm ground and on soil: each road wheel's station stands on the ground and drives its belt over it.
 //!
 //! The track's ground run is taken as equal cells, one a road wheel, each a station on the frame (the LOD tier's
 //! stations, `tracks.md` §4.1). Per station and step:
@@ -19,15 +19,20 @@
 //!   internal resistance, Bekker's `W (222 + 3 V)` over the sprocket's radius (`kn_track::running`), acting between
 //!   the sprocket and the frame, never against the ground.
 //!
-//! After the step the stations' loads, forces and carried deflections are read back as the next step's state: the
-//! friction caps are the loads the last step found, as a tyre's are.
+//! - **On soil** (a road whose point carries a [`crate::Soil`]): the along and across rows are the shoes' shear of the
+//!   soil instead, Janosi and Hanamoto's law as a Dahl bristle in the series row's form, capped at the cell's
+//!   Mohr–Coulomb strength (`soil`), and the normal row radiates into the soil as Lysmer's analog damper.
+//!
+//! After the step the stations' loads, forces, carried deflections, slip and sheared travel are read back as the next
+//! step's state: the friction caps are the loads the last step found, as a tyre's are.
 //!
 //! The belt's own mass is the sprocket body's to carry (its reflected inertia, `tracks.md` §3.2); the full-detail link
-//! chain and soil under the shoes are later parts of plan 1.14.
+//! chain, and the soil's own sinkage and support under the shoes (`kn-couple-terrain`), are later parts of plan 1.14.
 
 mod crawler;
 mod finish;
 mod prepare;
+mod soil;
 #[cfg(test)]
 mod tests;
 

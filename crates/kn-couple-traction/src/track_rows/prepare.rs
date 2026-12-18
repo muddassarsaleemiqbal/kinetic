@@ -7,8 +7,14 @@ use kn_physics::{ExternalKind, RowSide, World};
 use kn_track::running::bekker_internal;
 use kn_units::{MetersPerSecond, Newtons};
 
+use kn_terrain_contact::SurfaceClass;
+
 use super::crawler::{IDLE_NORMAL, IDLE_SERIES, Station, Track};
+use super::soil::{Shear, sheared};
 use crate::{Road, RoadPoint};
+
+/// A series row's terms that carry nothing.
+const IDLE_SHEAR: Shear = Shear { stiffness: 0.0, tread: 0.0, cap: 0.0 };
 
 /// A station footprint's stiffness on the ground's elastic half-space, normal and tangential, N/m: a rigid flat punch
 /// of radius `a`, the circle of the footprint's `area`. Normal `2 a E / (1 − ν²)` (Johnson, *Contact Mechanics*, 1985,
@@ -18,6 +24,23 @@ fn punch(road: &RoadPoint, area: f64) -> [f64; 2] {
     let a = libm::sqrt(area.max(0.0) / PI);
     let shear = young / (2.0 * (1.0 + nu));
     [2.0 * a * young / (1.0 - nu * nu), 8.0 * a * shear / (2.0 - nu)]
+}
+
+/// Standard gravity (CGPM 1901), to read a soil's density from its unit weight.
+const GRAVITY: f64 = 9.806_65;
+
+/// A station footprint's radiation damping into soil, N s/m: the waves a rigid circular footing of radius `a` sends
+/// into the elastic half-space under it as it moves along its normal, Lysmer's analog `c = 3.4 a² √(G ρ) / (1 − ν)`
+/// (Lysmer & Richart, *J. Soil Mech. Found. Div.* 92, 1966; Richart, Hall & Woods, *Vibrations of Soils and
+/// Foundations*, 1970), whose spring `4 G a / (1 − ν)` is [`punch`]'s normal. Nil off soil, whose density the road
+/// does not give.
+fn radiation(road: &RoadPoint, area: f64) -> f64 {
+    let Some(soil) = road.soil else { return 0.0 };
+    let (young, nu) = (road.young.value(), road.poisson);
+    let density = soil.unit_weight.value() / GRAVITY;
+    let shear = young / (2.0 * (1.0 + nu));
+    let c = 3.4 * (area.max(0.0) / PI) * libm::sqrt((shear * density).max(0.0)) / (1.0 - nu);
+    if c.is_finite() { c.max(0.0) } else { 0.0 }
 }
 
 impl Track {
@@ -58,20 +81,34 @@ impl Track {
                 RowSide::Body { body: self.gear.sprocket, force: DVec3::ZERO, point: sprocket.position, moment: spin };
             let normal = ExternalKind::Compliant {
                 stiffness: normal_k,
-                damping: 0.0,
+                damping: radiation(&g, area),
                 position: (point - g.point).dot(n),
                 least: 0.0,
                 most: f64::INFINITY,
             };
-            // The shoes' Coulomb coefficient on the reference surface, scaled as a tyre's by the surface's grip.
-            let cap = friction * g.grip.max(0.0) * station.state.load;
-            let series = |i: usize| ExternalKind::Series {
-                stiffness: tangent_k,
-                damping: 0.0,
-                deflection: station.state.bend.get(i).copied().unwrap_or(0.0),
-                tread: 0.0,
-                drift: 0.0,
-                cap,
+            // On soil the shoes shear it (`soil`); on a rigid surface they hold by its elasticity up to the shoes'
+            // Coulomb coefficient on the reference surface, scaled as a tyre's by the surface's grip.
+            let sunk = (g.point - point).dot(n).max(0.0);
+            let shear = g.soil.filter(|s| s.class != SurfaceClass::Rigid).map_or_else(
+                || {
+                    let cap = friction * g.grip.max(0.0) * station.state.load;
+                    [Shear { stiffness: tangent_k, tread: 0.0, cap }; 2]
+                },
+                |s| {
+                    let edge = self.plate.grouser.value() + sunk;
+                    sheared(&self.plate, self.cell, &s, &station.state, (station.state.load, edge))
+                },
+            );
+            let series = |i: usize| {
+                let Shear { stiffness, tread, cap } = shear.get(i).copied().unwrap_or(IDLE_SHEAR);
+                ExternalKind::Series {
+                    stiffness,
+                    damping: 0.0,
+                    deflection: station.state.bend.get(i).copied().unwrap_or(0.0),
+                    tread,
+                    drift: 0.0,
+                    cap,
+                }
             };
             let [r_normal, r_along, r_across] = station.rows;
             ok &= world.set_external_row_sides(r_normal, &[at(n, DVec3::ZERO)])
@@ -87,8 +124,8 @@ impl Track {
 
 impl Track {
     /// Brings fresh shoes under the stations as the belt runs over a step `h`: each shoe touches down unsheared at the
-    /// front of the run (rear, running backward) and carries its shear rearward with the belt (`kn_track::shoe::Belt`;
-    /// Janosi & Hanamoto 1961, the shear `j = i x` grown along the run). A station's shoes are its cell's, so in a step
+    /// front of the run (rear, running backward) and carries its shear and sheared travel rearward with the belt
+    /// (`kn_track::shoe::Belt`; Janosi & Hanamoto 1961, the shear `j = i x` grown along the run). A station's shoes are its cell's, so in a step
     /// the belt runs `s` a share `s / l` of them comes from the cell ahead, upwind.
     fn renew(&mut self, h: f64) {
         let share = (self.speed.abs() * h / self.cell).clamp(0.0, 1.0);
@@ -102,10 +139,12 @@ impl Track {
         // From the run's tail to its head, so each cell takes its upwind neighbour's shear from before the step.
         for at in (0..order.len()).rev() {
             let ahead = at.checked_sub(1).and_then(|a| order.get(a)).and_then(|&k| self.stations.get(k));
-            let fresh = ahead.map_or([0.0; 2], |s| s.state.bend);
+            let fresh = ahead.map_or(([0.0; 2], 0.0), |s| (s.state.bend, s.state.travel));
             if let Some(station) = order.get(at).and_then(|&k| self.stations.get_mut(k)) {
-                let bend = &mut station.state.bend;
-                *bend = [bend[0] + (fresh[0] - bend[0]) * share, bend[1] + (fresh[1] - bend[1]) * share];
+                let state = &mut station.state;
+                let bend = state.bend;
+                state.bend = [bend[0] + (fresh.0[0] - bend[0]) * share, bend[1] + (fresh.0[1] - bend[1]) * share];
+                state.travel += (fresh.1 - state.travel) * share;
             }
         }
     }
