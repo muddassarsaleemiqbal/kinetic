@@ -14454,3 +14454,27 @@ wave's; the check waits for a case the step resolves, and RL-06 is not met until
 wheel nearly unloaded where the curves begin), widest shift 8.1 mm against the flange's touch at 7.7 mm, 10.61 m/s at the
 end from 11.11. Grade: the four couplers carry 17,726.9, 13,295.2, 8,863.4 and 4,431.7 N, each equal to the hand value
 to 0.1 N; the most any wagon moved in the 60 s was under 0.1 µm.
+
+## 329. A coupler picks its side by where the step ends; RL-06's coupler peaks against wave theory (2026-12-18)
+
+**What was wrong.** An unloaded knuckle chose which end of its slack to load by where the pair stood (`x`'s sign).
+A slackless coupler at rest stands at `x = 0` and chose the pull side, so a blow in buff went a whole step
+unresisted into the steel; the next step found the overlap and closed the gear past its preload, a 100 kN kick
+however soft the blow. Any pair inside its slack moving fast toward the far end did the same. And a gear in its slack
+was held rigid only while it carried some force, so an unloaded overlap closed it at once.
+
+**Fix.** The side is where the ends will be as the step ends, `x + rate h`, the only end they can reach in it. A gear in
+its slack stays held until it carries its preload, whatever its closure reads; one with no preload (a buffer) is
+loaded as soon as it closes. The test `a_struck_string_on_the_steel_carries_the_wave_solutions_peaks` failed on the old
+gear ("coupler 0's gear stroked") and passes now; every coupler and train test passes as before.
+
+**RL-06's wave-theory check.** Ten 20 t vehicles on slackless knuckles, the head struck, against the exact solution of
+a chain of equal masses on equal springs (free-free modes `cos(nπ(i + ½)/N)` at `2 √(k/M) sin(nπ/2N)`; Timoshenko,
+*Vibration Problems in Engineering*; checked by direct integration). The coupler rows converge on it: a blow that
+strokes elastic gears is within 1.1 % at 24 kHz, a blow under the preload on the steel alone within 4.5 % at 96 kHz.
+At the game's 240 Hz the compliant row's implicit step (Newmark `γ = 1`, `kn-constraint` `external.rs`) damps the
+chain's faster modes and spreads the wavefront: 3 % at the head and 45 % at the tail on the stroking gears, worse on the
+steel. No coupler model can meet "within 5 %" at that step; it needs a less damping compliant row in the solver, a core
+change measured against every scene (issue #129). **Decided:** the tests hold the rows to the wave solution at the
+steps that resolve it, and RL-06's peak criterion stays open on #129. Real gears' friction and slack damp these waves
+far more than the step does (AAR M-901E), so the 40-wagon run in C3 is not held back for it.

@@ -66,23 +66,27 @@ impl Gear {
         (close, self.draft.returned * close, slope, stroke)
     }
 
-    /// The side the spring is loaded on, separated `x` past its rest: a buffer's always buff, else the side it was on,
-    /// else `x`'s.
-    fn side_at(&self, x: f64) -> f64 {
+    /// The side the spring is loaded on, separated `x` past its rest and parting at `rate` over a step of `h`: a
+    /// buffer's always buff, else the side it was on, else the side the ends will be on as the step ends, `x + rate h`,
+    /// the only end of the slack they can reach in it (taken from `x` alone, a pair at rest in a slackless coupler is
+    /// on the pull side, and a blow in buff passes a whole step unresisted into the steel).
+    fn side_at(&self, x: f64, rate: f64, h: f64) -> f64 {
+        let ahead = x + rate * h;
         if self.ways == Ways::Buff {
             -1.0
         } else if self.side != 0.0 {
             self.side
-        } else if x >= 0.0 {
+        } else if ahead >= 0.0 {
             1.0
         } else {
             -1.0
         }
     }
 
-    /// The row's kind for the coming step, the ends separated `x` past rest, on the spring's branch.
-    pub(super) fn kind(&self, x: f64) -> ExternalKind {
-        let s = self.side_at(x);
+    /// The row's kind for a coming step of `h`, the ends separated `x` past rest and parting at `rate`, on the
+    /// spring's branch.
+    pub(super) fn kind(&self, x: f64, rate: f64, h: f64) -> ExternalKind {
+        let s = self.side_at(x, rate, h);
         let (close, open, slope, stroke) = self.lines(self.closure);
         let k = self.steel;
         let returned = self.draft.returned;
@@ -138,8 +142,11 @@ impl Gear {
         let g = s * x - self.slack - carried / self.steel;
         let deeper = s * rate > 0.0;
         let preload = self.draft.preload.value();
-        let held = g <= 0.0 || (self.branch == Branch::Slack && carried > 0.0);
-        if held && (carried <= 0.0 || carried < preload) {
+        // A spring in its slack, or back at its free length, holds rigid until it carries its preload; one with no
+        // preload (a buffer) is loaded as soon as it closes.
+        let held =
+            (self.branch == Branch::Slack && carried < preload) || (g <= 0.0 && (carried <= 0.0 || carried < preload));
+        if held {
             (self.closure, self.side, self.branch) = (0.0, 0.0, Branch::Slack);
             if carried > 0.0 && g <= 0.0 {
                 self.side = s;

@@ -3,3 +3,4 @@
 mod knuckle;
 mod screw;
 mod vehicles;
+mod wave;

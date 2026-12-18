@@ -70,9 +70,10 @@ impl Buffered {
             }
         };
         let mut set = self.hook.set(world, &along.sides, kind);
+        let h = world.settings().step.value();
         for (link, gear) in &self.buffers {
             let Some(along) = link.along(world, e) else { return false };
-            set &= link.set(world, &along.sides, gear.kind(along.x));
+            set &= link.set(world, &along.sides, gear.kind(along.x, along.rate, h));
         }
         set
     }

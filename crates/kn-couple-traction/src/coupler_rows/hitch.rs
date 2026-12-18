@@ -49,7 +49,7 @@ impl Coupler {
         let Some([pa, pb]) = self.link.points(world) else { return false };
         let Some(e) = (pb - pa).try_normalize() else { return false };
         let Some(along) = self.link.along(world, e) else { return false };
-        let kind = if self.broken { IDLE } else { self.gear.kind(along.x) };
+        let kind = if self.broken { IDLE } else { self.gear.kind(along.x, along.rate, world.settings().step.value()) };
         self.link.set(world, &along.sides, kind)
     }
 

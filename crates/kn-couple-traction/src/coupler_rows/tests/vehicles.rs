@@ -9,7 +9,7 @@ pub(super) const MASS: f64 = 20_000.0;
 /// Their centres' distance at rest.
 pub(super) const APART: f64 = 12.0;
 
-fn vehicle(w: &mut World, x: f64, v: f64) -> BodyId {
+pub(super) fn vehicle(w: &mut World, x: f64, v: f64) -> BodyId {
     let shape = Shape::cuboid(DVec3::new(10.0, 2.0, 2.8));
     let i = MASS * 10.0;
     let props = MassProperties {
