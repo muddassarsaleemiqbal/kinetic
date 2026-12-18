@@ -14882,3 +14882,34 @@ over the feet, the head's centre at 1.63 m; without it the body sinks in fresh w
 
 **Estimates (no public source in hand):** the bed's friction under boots, 0.5; the toppling lever (the sole's
 length); the sole points' places; the box segments' equivalent radii; the upright float posture.
+
+## 344. Falling and getting up as a state machine on whole steps (plan 1.33, part 5) (2026-12-18)
+
+**Context.** §4.1 lists the physical triggers for a fall, §4.2 the braced fall and the settling test, §4.4 the
+staged get-up and the stuck guard. They must not depend on the step rate beyond rounding, and must not jitter.
+
+**Decision.**
+- **`kn-person-balance::fall::Fall`** reads a `Sense` each step (contacts, the capture point's escape, the drop and
+  the downward speed, the landing's impact speed, the trunk's knock and spin, the kinetic energy per kilogram, which
+  way the trunk faces, the centre of mass's height over standing, whether the capture point is held) and gives a
+  `Mode`: the state, the joints' stiffness share and damping ratio, and the stuck flag. It decides; the coupling
+  crate senses and drives.
+- **Durations are whole steps**: milliseconds times the rate, rounded up (`div_ceil`), so 80 ms is 20 steps at
+  240 Hz and 77 at 960 Hz.
+- **Triggers**, as §4.1: an escape past 0.75 m lasting past 80 ms; a knock past 2.2 m/s or a spin past 5 rad/s; an
+  airborne drop (no contact, past 1.2 m or 4.5 m/s) that lands faster than the legs absorb (3.8 m/s stiff, 6.5 m/s
+  with a crouch roll). A landing the legs absorb bends the knees for 0.3 s and stands once the capture point is held.
+- **The braced fall** keeps 15 % of the standing stiffness (§4.2's 10–20 %) at damping ratio 0.7; lying still is
+  under 0.15 J/kg for 0.35 s without a break (a twitch restarts the count).
+- **Getting up**: face up rolls first; each stage lasts at least §4.4's shortest time and ends on its goal (face
+  down; the centre of mass at 40 % of standing, on all fours; at 85 % with the capture point held). A stage that runs
+  its longest time without its goal starts again (from the roll if the body is face up again). The stuck guard
+  counts steps since the last rise of 2 % of standing height, across stages, and raises the stand-clear prompt at
+  3 s; a knock while getting up is a new fall.
+
+**Checked:** each trigger on both sides of its threshold; settling after exactly 84 steps at 240 Hz; the stages in
+order with their least durations (96, 120 and 144 steps); prone skips the roll; a stage retries after its longest
+time; the stuck guard at exactly 720 steps; 77 steps for 80 ms at 960 Hz.
+
+**Estimates (no public source in hand):** the landing's 0.3 s; the 15 % within §4.2's range; the push-up's 40 %
+height goal; the 2 % progress step; facing up or down past a dot product of 0.5.
