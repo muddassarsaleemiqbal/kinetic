@@ -15706,3 +15706,22 @@ is set by the hip strategy's second pike, which slides the feet 5 cm at 38 N·s 
 the ankle law is made exact.
 
 **Estimates:** none new.
+
+## 368. The weather's air as closed-form laws in `kn-weather-synoptic` before its driver and grid (plan 1.30, part 3a) (2026-12-18)
+
+**Context.** `weather-synoptic.md` asks for a seeded driver of moving lows, highs and fronts, a 256 × 256 grid and a
+time skip, and under them a set of laws checked by WTH-01 to 05: wind from pressure, the condensation level,
+visibility, precipitation phase and orographic rain. The owner asked for decisions to be made without waiting.
+
+**Decision.** The laws come first, as pure functions in a new crate, `kn-weather-synoptic` (weather group, rank 11,
+over `kn-weather-radiation` for moist air), so the driver and the grid (part 3b) only call them. Four choices the
+design left open or got wrong: the Coriolis floor is sign(φ) max(|f|, 1.5e-5 1/s), since the design's √(f² + f_min²)
+shifts f by 0.9 % at 50° N and fails WTH-01's 0.1 %; Bourgouin's areas are integrated exactly on each linear piece of
+the sounding, with 2 J/kg melting snow (Bourgouin 2000) and 60 J/kg of cold below refreezing it (the design's value);
+orographic rain is Smith and Barstad's upslope source with conversion and fallout delays of 600 s and no airflow
+dynamics, run along a line of cells downwind, with C_w scaled by the relative humidity; and the föhn is the latent
+heat of the share of the condensate that fell, (Γ_d − Γ_m) times the saturated lift.
+
+**Effect.** WTH-01 to 05 pass. Haze and blowing snow add no extinction until a coefficient is chosen. The line pass
+suits a wind along the grid's rows or columns; part 3b decides how the grid runs it for any wind.
+

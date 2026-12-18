@@ -33,6 +33,7 @@ kn-corrosion = { path = "crates/kn-corrosion" }
 kn-wear = { path = "crates/kn-wear" }
 kn-fault = { path = "crates/kn-fault" }
 kn-weather-radiation = { path = "crates/kn-weather-radiation" }
+kn-weather-synoptic = { path = "crates/kn-weather-synoptic" }
 kn-couple-damage = { path = "crates/kn-couple-damage" }
 kn-articulation = { path = "crates/kn-articulation" }
 kn-implicit = { path = "crates/kn-implicit" }

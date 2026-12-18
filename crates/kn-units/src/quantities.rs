@@ -444,6 +444,15 @@ quantity!(
     /// Volumetric heat capacity in joules per cubic metre kelvin (J/(m³·K)).
     JoulesPerCubicMeterKelvin, "J/(m³·K)"
 );
+quantity!(
+    /// Mass flux per area in kilograms per square metre second (kg/(m²·s)): a precipitation rate, 1 kg/(m²·s) being
+    /// 1 mm of water a second.
+    KilogramsPerSquareMeterSecond, "kg/(m²·s)"
+);
+quantity!(
+    /// An attenuation or extinction coefficient in reciprocal metres (1/m).
+    PerMeter, "1/m"
+);
 
 impl CubicMetersPerRadian {
     /// From a displacement per revolution in cubic centimetres (cc/rev), the catalogue unit.

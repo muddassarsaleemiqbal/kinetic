@@ -323,6 +323,19 @@ only cells where it changed by more than a tolerance is required** (decided 2026
 uncached tick is 0.11–0.33 ms of wall a frame at 4.0 P-units with the radiation and surface grids, and the weather row
 is 0.30 ms (`consistency.md` §3.1). WTH-20 tests it.
 
+**As built (2026-12-18, plan 1.30 part 3a; `docs/decisions.md` §368).** `kn-weather-synoptic` (weather group, rank
+11) holds the closed-form laws the grid will call, with no driver or grid yet: `wind` (`coriolis`, `geostrophic`,
+`gradient_wind`, `surface` blending sea and land drag and backing), `moisture` (Bolton's `condensation`, Espy, Stull's
+2011 `wet_bulb`, `moist_lapse`), `visibility` (`range` by Koschmieder, `rain` as π N₀ / Λ³ exactly, `snow`, `fog`),
+`phase` (`areas` as Bourgouin's c_p ∫ (T − T₀) d ln θ in closed form on each linear piece of a sounding, and `classify`)
+and `orographic::along`, a line of cells downwind. WTH-01 to 05 pass. Differences from the text above: the Coriolis
+floor is sign(φ) max(|f|, f_min), not √(f² + f_min²), which moved f by 0.9 % at 50° N and failed WTH-01; a warm nose
+melts snow from 2 J/kg (Bourgouin) and its drops refreeze into sleet past 60 J/kg of cold below (this text's value);
+orographic rain is Smith and Barstad's upslope source with the two delays and no airflow dynamics, the air saturated
+in the share RH of the column, and the föhn is (Γ_d − Γ_m) times the saturated lift times the share of the condensate
+that fell. Haze and blowing snow give no extinction yet, as this text gives them no coefficient. Next (part 3b): the
+seeded driver, the grid, the time skip and WTH-06.
+
 ---
 
 ## 7. Validation cases and edge cases

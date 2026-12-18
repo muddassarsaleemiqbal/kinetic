@@ -1,0 +1,16 @@
+[package]
+name = "kn-weather-synoptic"
+version = "0.1.0"
+description = "The weather's air: geostrophic and surface wind, the lifting condensation level and wet-bulb temperature, Koschmieder visibility in rain, snow and fog, precipitation phase from the temperature profile, and orographic rain with its föhn."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-units.workspace = true
+kn-weather-radiation.workspace = true
+
+[lints]
+workspace = true
