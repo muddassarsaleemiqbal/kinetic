@@ -14166,3 +14166,26 @@ past where its flange first touches (as in RL-04). The instantaneous peak is rep
 rails' lateral forces on the four wheels hold the wagon at 1.0005 of `m v² / R`; the worst 2 m mean `Y/Q` is 0.883
 against Nadal's 1.222; the widest shift 7.9 mm against the flange's touch at 7.7 mm; both wheelsets follow the thrown
 switch onto the reverse route.
+
+## 320. A rigid wheel on soil climbs back to its own sinkage, and cuts its rut to its rim (2026-12-18)
+
+**Context.** Issue #127: the soil under a rigid wheel only resisted sinking (rigid unloading, §142), so a wheel that
+had sunk deeper than its present load needs, after a heavier moment or a pass over softer ground, rolled on at that
+depth over fresh ground for ever: in T2, vehicles ran 29–30 cm deep on loam where Bekker gives about 15 cm, and kept
+their roll after a turn. Reproduced in `a_wheel_pressed_deeper_than_its_load_needs_climbs_back_on_fresh_ground`: a
+0.5 m wheel pressed to twice its sinkage, then eased to the load that sinks it 3 cm, rolled on at 6.0 cm.
+
+**Decision.** Two changes, both the rigid wheel's own geometry (Bekker 1969; Wong, *Theory of Ground Vehicles*, 4th
+ed., 2008, §4.1, fig. 4.1).
+- **It climbs.** A rolling wheel on its own floor, deeper than the load it last carried presses the ground its front arc
+  meets, is lifted by its support row as it rolls onto that ground: by at most the front arc's slope where it meets it,
+  `x / (r − h)` per metre rolled with `x = √(2 r h − h²)`, `h` the ground's height over the lowest point; no higher than
+  that ground; and no higher than the depth at which the soil carries the load the wheel last put on it. Standing still
+  or in its own rut it climbs nothing, so unloading stays rigid where the soil was pressed.
+- **Its rut follows the rim.** A wheel's commit cut every cell under its patch flat to its lowest point, though the patch
+  reaches ahead under the front arc, where the rim stands `r − √(r² − x²)` higher. A wheel climbing out of a deeper rut
+  thus cut the cells ahead to its depth at the time, fell back into each one as it reached it, and cut the next one deep
+  again: a 1 cm dip at every 12.5 cm cell. Each cell is now pressed to the rim over its centre
+  (`kn_terrain::rim_rut_edits`) and remembers the pressure at its own floor. Shoes and pads keep the flat cut.
+
+**Effect.** The test's wheel climbs from 6.0 cm to 3.000 cm, within 0.1 % of Bekker's sinkage, and holds it.

@@ -1,6 +1,6 @@
 //! The rut a contact leaves (`terrain.md` §3.3, §5.2): every cell whose centre lies under the patch is pressed to the
-//! patch's floor, its centre's height rounded up to a whole 40 µm unit, and what stood above goes into the berms just outside the patch's width,
-//! split by the commit's lateral bias. Each cell is one [`Edit::Press`], so ruts go through the terrain step in the
+//! patch's floor, its centre's height rounded up to a whole 40 µm unit (under a rigid wheel, the rim's height over the
+//! cell), and what stood above goes into the berms just outside the patch's width, split by the commit's lateral bias. Each cell is one [`Edit::Press`], so ruts go through the terrain step in the
 //! same sorted order as every other change and land the same whichever order they arrive in.
 
 use kn_math::DVec3;
@@ -13,6 +13,36 @@ use crate::Edit;
 /// The edits of `commit`'s rut, in cell order.
 #[must_use]
 pub fn rut_edits(commit: &PatchCommit) -> Vec<Edit> {
+    let floor = floor_units(commit.centre[1].value());
+    edits(commit, |_| floor)
+}
+
+/// The edits of the rut a rigid wheel of `radius` leaves under `commit`'s patch, its lowest point at `lowest`: each
+/// cell is pressed to the wheel's rim over its centre, `lowest.y + r − √(r² − x²)` at `x` along the patch's forward
+/// axis from the lowest point, not to the lowest point's own height. The soil under a rigid wheel's front arc is pressed
+/// to the arc (Bekker 1969; Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §4.1, fig. 4.1: the soil meets the rim
+/// from the entry angle down to the bottom dead centre), so a cell the arc has only begun to press is cut no deeper
+/// than the rim stands over it. Cut flat to the lowest point, the cells ahead of a wheel climbing out of a deeper rut
+/// were cut as deep as the wheel then stood, and it fell back into them at each one (issue #127).
+#[must_use]
+pub fn rim_rut_edits(commit: &PatchCommit, (lowest, radius): (DVec3, Meters)) -> Vec<Edit> {
+    let r = radius.value().max(0.0);
+    let forward = DVec3::new(commit.forward[0], 0.0, commit.forward[2]).normalize_or_zero();
+    edits(commit, |c| {
+        let x = libm::fabs((c - lowest).dot(forward)).min(r);
+        floor_units(lowest.y + r - libm::sqrt((r * r - x * x).max(0.0)))
+    })
+}
+
+/// The height of a rut floor of `units` whole 40 µm units, as an [`Edit::Press`] carries it.
+#[must_use]
+pub fn rut_height(units: i64) -> Meters {
+    Meters::new(f64_of(units) * UNIT.value())
+}
+
+/// The edits of `commit`'s rut, each cell pressed to `floor_at` its centre (at the patch centre's height), in cell
+/// order.
+fn edits(commit: &PatchCommit, floor_at: impl Fn(DVec3) -> i64) -> Vec<Edit> {
     let centre = DVec3::new(commit.centre[0].value(), commit.centre[1].value(), commit.centre[2].value());
     let forward = DVec3::new(commit.forward[0], 0.0, commit.forward[2]).normalize_or_zero();
     let right = DVec3::new(commit.right[0], 0.0, commit.right[2]).normalize_or_zero();
@@ -20,7 +50,6 @@ pub fn rut_edits(commit: &PatchCommit) -> Vec<Edit> {
     let reach = half_l.hypot(half_w);
     let under = |p: DVec3| CellPos::under(Meters::new(p.x), Meters::new(p.z));
     let (lo, hi) = (under(centre - DVec3::new(reach, 0.0, reach)), under(centre + DVec3::new(reach, 0.0, reach)));
-    let floor = floor_units(centre.y);
     let share = ((commit.lateral_berm_bias.clamp(-1.0, 1.0) + 1.0) * 0.5 * 65_535.0).clamp(0.0, 65_535.0);
     let right_share = (0u16..=u16::MAX).find(|&k| f64::from(k) >= libm::floor(share)).unwrap_or(u16::MAX);
     let side = half_w + 0.5 * CELL.value();
@@ -36,7 +65,7 @@ pub fn rut_edits(commit: &PatchCommit) -> Vec<Edit> {
             let at = centre + forward * along;
             out.push(Edit::Press {
                 cell,
-                floor,
+                floor: floor_at(c),
                 pressure: commit.peak_pressure,
                 berms: [under(at - right * side), under(at + right * side)],
                 right: right_share,
@@ -52,7 +81,7 @@ pub fn rut_edits(commit: &PatchCommit) -> Vec<Edit> {
 /// again every step.
 #[must_use]
 pub fn rut_floor(height: Meters) -> Meters {
-    Meters::new(f64_of(floor_units(height.value())) * UNIT.value())
+    rut_height(floor_units(height.value()))
 }
 
 /// [`rut_floor`] in whole units.

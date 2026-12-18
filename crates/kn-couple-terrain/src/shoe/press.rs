@@ -28,13 +28,13 @@
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
-use kn_terrain::{Commit, Edit, bank_law, rut_edits, rut_floor, sample};
+use kn_terrain::{Commit, Edit, bank_law, rim_rut_edits, rut_edits, rut_floor, rut_height, sample};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, PatchSample};
 use kn_terrain_soil::Bekker;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Meters, Newtons, Pascals, Radians};
 
-use super::soil::{Patch, bedrock, carried_load, datum_of, entry, level, resistance};
+use super::soil::{Patch, bedrock, carried_load, climb, datum_of, entry, level, resistance, settled};
 
 /// A support row's gap when it has nothing under it: far past any step's motion.
 const IDLE: f64 = 1e6;
@@ -296,6 +296,16 @@ impl Shoe {
         let z = (datum - low.y).max(0.0);
         self.depth = z;
         let (load, area) = carried_load(&found, self.wheel.then_some(self.length), patch.length, self.width, z);
+        // A rolling wheel on its floor deeper than its load presses the ground ahead rides up onto that ground (issue
+        // #127): the support is asked to lift it by the climb, no further than the depth at which the soil carries the
+        // load the wheel last put on it, and lifts it only while the soil carries more.
+        let gap = if self.wheel && stroke > 0.0 && gap <= 0.0 && load > carried {
+            let needs = |d: f64| carried_load(&found, Some(self.length), patch.length, self.width, d).0;
+            let travel = self.travel(world, low, forward) * world.settings().step.value();
+            -climb(ground, &onto, self.length, travel, low.y).min(z - settled(needs, carried, z))
+        } else {
+            gap
+        };
         let shear = &found.shear;
         let strength = area * shear.cohesion.value() + carried * libm::tan(shear.friction.value());
         let resist = resistance(ground, &found.bekker.law, &onto, self.width, low.y);
@@ -337,11 +347,13 @@ impl Shoe {
         // step, and the memory would run ahead of the rut.
         let datum = self.datum;
         let floor = rut_floor(Meters::new(low.y)).value();
-        let reached = Meters::new((datum - floor).max(0.0));
         let width = Meters::new(self.contact_width(*patch));
         let most = found.bearing.ultimate.value();
-        let carried = |law: &Bekker| Pascals::new(law.pressure(width, reached).value().min(most).max(0.0));
-        let pressure = carried(&found.bekker.law).value();
+        let carried = |law: &Bekker, floor: f64| {
+            let reached = Meters::new((datum - floor).max(0.0));
+            Pascals::new(law.pressure(width, reached).value().min(most).max(0.0))
+        };
+        let pressure = carried(&found.bekker.law, floor).value();
         let centre = DVec3::new(patch.centre.x, low.y, patch.centre.z);
         let commit = PatchCommit {
             owner: ContactOwner(u64::from(self.id)),
@@ -356,12 +368,15 @@ impl Shoe {
             slip_displacement: [Meters::new(0.0); 2],
             lateral_berm_bias: 0.0,
         };
-        rut_edits(&commit)
+        // A wheel cuts each cell to its rim over it, and each cell remembers the pressure at its own floor.
+        let edits =
+            if self.wheel { rim_rut_edits(&commit, (low, Meters::new(self.length))) } else { rut_edits(&commit) };
+        edits
             .into_iter()
             .map(|edit| {
                 let edit = match edit {
                     Edit::Press { cell, floor, berms, right, .. } => {
-                        let pressure = carried(&bank_law(ground, cell, floor));
+                        let pressure = carried(&bank_law(ground, cell, floor), rut_height(floor).value());
                         Edit::Press { cell, floor, pressure, berms, right }
                     }
                     other => other,

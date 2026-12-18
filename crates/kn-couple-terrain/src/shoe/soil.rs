@@ -56,6 +56,35 @@ pub(super) fn entry(ground: &Ground, (ahead, right): (DVec3, DVec3), width: f64)
     })
 }
 
+/// How far a rigid wheel of `radius` rolling `travel` onto the ground `entry` ([`entry`]) climbs onto it, its lowest
+/// point at `low`. The ground ahead stands `h` over the wheel's lowest point, and yields only as far as the load presses
+/// it, so a wheel deeper than its load needs rides up its front arc onto it: by at most the arc's slope where it meets
+/// that ground, `x / (r − h)` with `x = √(2 r h − h²)`, for each metre rolled, and no higher than the ground itself
+/// (Bekker 1969; Wong 2008, §4.1: a rolling wheel's sinkage is set by its load on the ground it meets). How far it
+/// truly climbs is the support row's to say, at the load the soil carries; over its own rut (`h` nothing) it climbs
+/// nothing, and standing still it climbs nothing: rigid unloading.
+pub(super) fn climb(ground: &Ground, entry: &[(CellPos, f64); 4], radius: f64, travel: f64, low: f64) -> f64 {
+    let surface = entry.iter().map(|&(cell, _)| units_m(ground.solid_units(cell))).sum::<f64>() / 4.0;
+    let h = (surface - low).clamp(0.0, radius);
+    let rest = radius - h;
+    if h <= 0.0 || rest <= 0.0 {
+        return h;
+    }
+    let x = libm::sqrt(2.0 * radius * h - h * h);
+    (travel.abs() * x / rest).min(h)
+}
+
+/// The depth in `0..=deepest` at which `carries`, rising with depth, carries `load`: bisected to a nanometre, far under
+/// the ground's 40 µm unit.
+pub(super) fn settled(carries: impl Fn(f64) -> f64, load: f64, deepest: f64) -> f64 {
+    let (mut lo, mut hi) = (0.0, deepest.max(0.0));
+    while hi - lo > 1e-9 {
+        let mid = 0.5 * (lo + hi);
+        if carries(mid) < load { lo = mid } else { hi = mid }
+    }
+    hi
+}
+
 /// The depth `cell`'s bank was pressed by: Bekker's sinkage, at `width`, under the pressure it remembers, through the
 /// law of its bank soil ([`bank_law`]).
 fn pressed(ground: &Ground, cell: CellPos, width: f64) -> f64 {

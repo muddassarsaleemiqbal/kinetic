@@ -208,3 +208,39 @@ fn a_rut_pressed_into_the_clay_under_a_loam_reads_its_datum_where_the_ground_sto
         }
     }
 }
+
+/// A rigid wheel pressed to 6 cm by a heavy load and then rolled on at the load for 3 cm climbs back to 3 cm within 3 %
+/// on the fresh ground ahead of it (issue #127): the loam it rolls onto yields only as far as its load presses it, so
+/// its front arc rides up onto that loam (Bekker 1969; Wong 2008, §4.1: a rolling wheel's sinkage is set by its load
+/// on the ground it meets, not by how deep it once was). The soil it has passed over keeps its rut: rigid unloading.
+#[test]
+fn a_wheel_pressed_deeper_than_its_load_needs_climbs_back_on_fresh_ground() {
+    let mut w = World::new(Settings::default());
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
+    let mut rigs = [rig(&mut w, 0.0, 1)];
+    let weight = 100.0 * 0.027 * -w.settings().gravity.y;
+    let (heavy, light) = (load(2.0 * SINK), load(SINK));
+    let (mut deepest, mut depths) = (0.0_f64, Vec::new());
+    for k in 0..1440u32 {
+        // Up to the heavy load over the first second, held a second, down to the light one over the next.
+        let half = |t: f64| 0.5 - 0.5 * libm::cos(core::f64::consts::PI * t.clamp(0.0, 1.0));
+        let t = f64::from(k) / 240.0;
+        let applied = half(t) * heavy - half(t - 2.0) * (heavy - light);
+        let r = &mut rigs[0];
+        let centre = w.pose(r.body).unwrap().position;
+        w.apply_force(r.body, DVec3::Y * -(applied - weight).max(0.0), centre);
+        assert!(r.wheel.prepare(&mut w, terrain.world()));
+        w.step();
+        let commits = r.wheel.commits(&w, terrain.world());
+        let depth = -(w.pose(r.body).unwrap().position.y - RADIUS);
+        deepest = deepest.max(depth);
+        if k >= 1380 {
+            depths.push(depth);
+        }
+        let _ = terrain.step(commits, &Weather::default(), Seconds::new(w.settings().step.value()));
+    }
+    let sunk = depths.iter().sum::<f64>() / 60.0;
+    eprintln!("pressed to {deepest:.4} m, rolled on at the lighter load to {sunk:.4} m against {SINK} m");
+    assert!(deepest > 1.9 * SINK, "never pressed deep: {deepest}");
+    assert!((sunk - SINK).abs() < 0.03 * SINK, "rolled on at {sunk} m against Bekker's {SINK} m");
+}

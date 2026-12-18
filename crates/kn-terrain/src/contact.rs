@@ -10,5 +10,5 @@ mod sample;
 mod tests;
 
 pub use law::bank_law;
-pub use rut::{rut_edits, rut_floor};
+pub use rut::{rim_rut_edits, rut_edits, rut_floor, rut_height};
 pub use sample::{SURFACE_TEMPERATURE, sample};
