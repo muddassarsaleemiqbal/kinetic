@@ -214,6 +214,23 @@ fn scene_lines(lab: &Lab, scene: &MachineScene) -> Vec<(String, Tone)> {
                 if r.finite { Tone::Good } else { Tone::Bad },
             ));
         }
+        MachineScene::Ground(g) => {
+            let r = g.reading();
+            out.push((
+                format!(
+                    "pass {}: cranks {:.0} to {:.0} rpm, {:.2} to {:.2} m/s, pull {:.1} to {:.1} kN, {} group steps",
+                    r.passes,
+                    r.rpm.0,
+                    r.rpm.1,
+                    r.speed.0,
+                    r.speed.1,
+                    r.pull.0 / 1e3,
+                    r.pull.1 / 1e3,
+                    r.shifts
+                ),
+                if r.finite { Tone::Good } else { Tone::Bad },
+            ));
+        }
         MachineScene::Gensets(g) => {
             let r = g.farm().reading();
             out.push((format!("bus {:.3} Hz, {:.3} pu, load {:.0} %", r.hertz, r.volts, 100.0 * r.load), Tone::Good));

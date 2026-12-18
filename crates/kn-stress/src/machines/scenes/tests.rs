@@ -1,6 +1,7 @@
 //! The machine scenes, small: each runs as it should (the timing is the example's, `examples/machines.rs`).
 
 use super::fleet::{Fleet, Mix};
+use super::ground::Ground;
 use super::yard::Yard;
 use super::*;
 
@@ -46,6 +47,31 @@ fn m4_tractors_shift_under_load_and_loaders_run_through_converters() {
     assert!(least > 1700.0 && most < 2600.0, "{least} to {most}");
 }
 
+/// M4 on the ground at two tractors and two loaders for 8 s: the tractors plough and step their groups up and down
+/// under load, the loaders drag their blades through their converters, and every machine keeps moving forward with its
+/// engine between 1,700 and 2,600 rpm.
+#[test]
+fn m4_on_the_ground_tractors_plough_and_shift_while_loaders_push() {
+    let mut g = Ground::new(2, 2).unwrap();
+    let (mut least, mut most, mut slowest) = (f64::INFINITY, 0.0_f64, f64::INFINITY);
+    for _ in 0..480 {
+        g.frame();
+        let r = g.reading();
+        assert!(r.finite);
+        if r.time > 3.0 {
+            (least, most, slowest) = (least.min(r.rpm.0), most.max(r.rpm.1), slowest.min(r.speed.0));
+        }
+    }
+    let r = g.reading();
+    println!(
+        "M4 on the ground, 2 + 2: {} shifts; cranks from {least:.0} to {most:.0} rpm; slowest {slowest:.2} m/s; {r:?}",
+        r.shifts
+    );
+    assert!(r.shifts >= 4, "{} shifts", r.shifts);
+    assert!(least > 1700.0 && most < 2600.0, "{least} to {most}");
+    assert!(slowest > 0.5, "slowest {slowest} m/s");
+}
+
 /// M3 at four sets for 19.5 s: through the 0 → 60 % and 60 → 100 % steps the bus dips within 10 % and through the
 /// 100 → 0 % rejection rises within 12 % (MECH-06's G2 figures, `kn-engine`'s `genset.rs`), and 4.5 s after the
 /// rejection it is back inside ±2 % of 50 Hz.
@@ -69,14 +95,15 @@ fn m3_gensets_ride_the_load_cycle() {
     assert!((r.hertz - 50.0).abs() < 1.0, "{}", r.hertz);
 }
 
-/// M5 at two of each for 15 s: the EV cells stay inside their BMS window, the cold-crank batteries sag under their
-/// load but hold above ST-02's 7.2 V, and the bare wagon surges harder than the baffled one, both brought to rest.
+/// M5 at two of each for 20 s: the EV cells stay inside their BMS window, the cold-crank batteries sag under their
+/// load but hold above ST-02's 7.2 V, and the bare wagon surges harder on its rails than the baffled one, both
+/// braked to rest.
 #[test]
 fn m5_the_yard_runs_its_packs_rigs_and_wagons() {
     let mut y = Yard::new(2, 2, 2).unwrap();
     let mut cranking = f64::INFINITY;
     let (mut low, mut high) = (f64::INFINITY, 0.0_f64);
-    for _ in 0..900 {
+    for _ in 0..1200 {
         y.frame();
         let r = y.reading();
         cranking = cranking.min(r.cranking);

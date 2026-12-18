@@ -1,7 +1,8 @@
 //! Scene M5's machine-only part: EV packs cell by cell behind their BMS, each driving its load in staggered bursts;
 //! ST-02's cold-crank rigs at −18 °C, each a starting battery into its 10 mΩ crank load for 30 s in each minute; all
-//! on one `kn-net-dc` network through `PackLink`; and rail tank wagons, half baffled, braked from 10 m/s by a force
-//! as bodies along their track, their slosh pushing back (on rails through the rail coupling after plan 1.14).
+//! on one `kn-net-dc` network through `PackLink`; and rail tank wagons, half baffled, on plan 1.14's rails, braked
+//! from 10 m/s by their air brakes over the first 4 s, staggered, their slosh pushing back
+//! ([`crate::machines::tanker`], plan 1.19).
 
 use std::time::Instant;
 
@@ -13,15 +14,15 @@ use kn_units::{Ohms, Seconds};
 
 use super::Split;
 use crate::machines::specs::{EV_AMP_HOURS, ev_pack, starting_battery};
-use crate::machines::wagon::Wagon;
+use crate::machines::tanker::Siding;
 
 const DT: f64 = 1.0 / 240.0;
 /// The EV pack's burst load: 2C at its nominal voltage.
 const BURST: f64 = 3.7 * 96.0 / (2.0 * EV_AMP_HOURS);
 /// The cold-crank rig's load, Ω (ST-02's, §308: about 760 A).
 const CRANK: f64 = 0.01;
-/// A wagon's brake's deceleration of the laden wagon, m/s² (an estimate).
-const BRAKING: f64 = 1.0;
+/// The wagons' speed before their brakes, m/s.
+const SPEED: f64 = 10.0;
 
 /// A pack or a battery on the network, switched into its load.
 struct Loaded {
@@ -43,7 +44,7 @@ pub struct YardReading {
     pub cells: (f64, f64),
     /// The lowest cold-crank battery voltage, V.
     pub cranking: f64,
-    /// The largest slosh push on a bare and on a baffled wagon so far, N.
+    /// The largest braking surge on a bare and on a baffled wagon so far, N.
     pub surge: (f64, f64),
     /// Wagons still rolling.
     pub rolling: usize,
@@ -54,7 +55,9 @@ pub struct Yard {
     net: Network<f64>,
     packs: Vec<Loaded>,
     rigs: Vec<Loaded>,
-    wagons: Vec<Wagon>,
+    wagons: Siding,
+    /// When each wagon's brake goes on, s.
+    brakes: Vec<f64>,
     time: f64,
     reading: YardReading,
 }
@@ -75,7 +78,7 @@ fn load(net: &mut Network<f64>, pack: Pack, ohms: f64, (at, on, period): (f64, f
 }
 
 impl Yard {
-    /// `packs` EV packs, `rigs` cold-crank rigs and `wagons` wagons. `None` if a battery cannot be built.
+    /// `packs` EV packs, `rigs` cold-crank rigs and `wagons` wagons. `None` if a battery or a wagon cannot be built.
     #[must_use]
     pub fn new(packs: usize, rigs: usize, wagons: usize) -> Option<Self> {
         let mut net = Network::<f64>::default();
@@ -87,10 +90,11 @@ impl Yard {
         for k in 0..rigs {
             r.push(load(&mut net, starting_battery(-18.0)?, CRANK, (60.0 * share(k, rigs), 30.0, 60.0)));
         }
-        let w = (0..wagons)
-            .map(|k| Wagon::new(if k % 2 == 0 { 0 } else { 3 }, 10.0, 1.0 + 4.0 * share(k, wagons), BRAKING))
-            .collect();
-        Some(Self { net, packs: p, rigs: r, wagons: w, time: 0.0, reading: YardReading::default() })
+        let baffles: Vec<u16> = (0..wagons).map(|k| if k % 2 == 0 { 0 } else { 3 }).collect();
+        let siding = Siding::new(&baffles, SPEED)?;
+        let brakes = (0..wagons).map(|k| 1.0 + 4.0 * share(k, wagons)).collect();
+        let reading = YardReading::default();
+        Some(Self { net, packs: p, rigs: r, wagons: siding, brakes, time: 0.0, reading })
     }
 
     /// The last reading.
@@ -126,16 +130,23 @@ impl Yard {
         for l in &mut self.rigs {
             cranking = cranking.min(l.link.after(&self.net, &mut l.pack, dt).voltage.value());
         }
+        let packed = Instant::now();
+        for (k, &at) in self.brakes.iter().enumerate() {
+            if self.time >= at {
+                self.wagons.brake_one(k);
+            }
+        }
+        let (wagons, _) = self.wagons.step_timed();
         let mut r = self.reading;
         r.rolling = 0;
-        for (k, w) in self.wagons.iter_mut().enumerate() {
-            let push = w.step(self.time, DT);
+        for k in 0..self.wagons.len() {
+            let Some(w) = self.wagons.reading(k) else { continue };
             let surge = if k % 2 == 0 { &mut r.surge.0 } else { &mut r.surge.1 };
-            *surge = surge.max(push.abs());
-            r.rolling += usize::from(w.speed() > 0.0);
+            *surge = surge.max(w.surge);
+            r.rolling += usize::from(w.stopped.is_none());
         }
         let end = Instant::now();
-        models += mark.duration_since(start).as_secs_f64() + end.duration_since(solved).as_secs_f64();
+        models += mark.duration_since(start).as_secs_f64() + packed.duration_since(solved).as_secs_f64() + wagons;
         self.time += DT;
         (r.time, r.cells, r.cranking) = (self.time, (low, high), cranking);
         self.reading = r;

@@ -12,6 +12,8 @@
 //! its point on the carbody, the world steps, and the barrel sloshes under the specific force the carbody felt over
 //! the step (its velocity's change less gravity, in its own frame).
 
+use std::time::Instant;
+
 use kn_align::{Piece, Plan, Pose};
 use kn_couple_traction::{Rails, Wheelset};
 use kn_math::DVec3;
@@ -158,17 +160,30 @@ impl Siding {
 
     /// Applies every wagon's emergency brake.
     pub fn brake(&mut self) {
-        for w in &mut self.wagons {
-            if w.braked.is_none() {
-                w.air.emergency();
-                w.braked = Some(self.time);
-                w.from = self.world.pose(w.body).map_or(0.0, |p| p.position.x);
-            }
+        for k in 0..self.wagons.len() {
+            self.brake_one(k);
+        }
+    }
+
+    /// Applies wagon `k`'s emergency brake.
+    pub fn brake_one(&mut self, k: usize) {
+        let Some(w) = self.wagons.get_mut(k) else { return };
+        if w.braked.is_none() {
+            w.air.emergency();
+            w.braked = Some(self.time);
+            w.from = self.world.pose(w.body).map_or(0.0, |p| p.position.x);
         }
     }
 
     /// One 240 Hz step.
     pub fn step(&mut self) {
+        self.step_timed();
+    }
+
+    /// One 240 Hz step, timed: the machines' own share (the brakes' rigging, the wheelsets' rows and the barrels'
+    /// slosh) and the whole step with the world's and the brake networks', s.
+    pub fn step_timed(&mut self) -> (f64, f64) {
+        let start = Instant::now();
         let rails = Rails { network: &self.network, table: &self.table, head: self.head, flange: self.flange };
         let mut fine = true;
         for w in &mut self.wagons {
@@ -181,13 +196,18 @@ impl Siding {
                 self.world.apply_force(w.body, pose.rotation * force, pose.position + pose.rotation * point);
             }
         }
+        let prepared = start.elapsed().as_secs_f64();
         self.world.step();
+        let stepped = start.elapsed().as_secs_f64();
         self.time += self.dt;
+        let mut networks = 0.0;
         for w in &mut self.wagons {
             for s in &mut w.sets {
                 s.finish(&self.world);
             }
+            let mark = Instant::now();
             fine &= w.air.step(&[]);
+            networks += mark.elapsed().as_secs_f64();
             let (Some(pose), Some((velocity, _))) = (self.world.pose(w.body), self.world.velocity(w.body)) else {
                 fine = false;
                 continue;
@@ -208,6 +228,8 @@ impl Siding {
             }
         }
         self.fault |= !fine;
+        let total = start.elapsed().as_secs_f64();
+        (prepared + total - stepped - networks, total)
     }
 
     /// Wagon `k`'s state.

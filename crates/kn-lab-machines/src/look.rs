@@ -105,25 +105,37 @@ pub(crate) fn dials(lab: &Lab) -> Vec<Dial> {
             out.push(Dial { rpm: r.engine_rpm, tone: if r.shifting { Tone::Busy } else { Tone::Good } });
             out.push(Dial { rpm: r.output_rpm, tone: Tone::Plain });
         }
-        Rig::Scene(s) => match s.as_ref() {
-            MachineScene::Fleet(f) => {
-                let (stand, units) = f.parts();
-                for u in units.iter().take(MOST) {
-                    let rpm = stand.motion(u.ends().0).1 * 30.0 / core::f64::consts::PI;
-                    out.push(Dial { rpm, tone: Tone::Good });
-                }
-            }
-            MachineScene::Gensets(g) => {
-                for s in g.farm().sets().iter().take(MOST) {
-                    let r = s.reading();
-                    out.push(Dial { rpm: r.rpm, tone: if r.closed { Tone::Good } else { Tone::Plain } });
-                }
-            }
-            MachineScene::Yard(_) => {}
-        },
+        Rig::Scene(s) => scene_dials(s, &mut out),
         Rig::Broken => {}
     }
     out
+}
+
+/// The dials of a scene's first machines.
+fn scene_dials(scene: &MachineScene, out: &mut Vec<Dial>) {
+    match scene {
+        MachineScene::Fleet(f) => {
+            let (stand, units) = f.parts();
+            for u in units.iter().take(MOST) {
+                let rpm = stand.motion(u.ends().0).1 * 30.0 / core::f64::consts::PI;
+                out.push(Dial { rpm, tone: Tone::Good });
+            }
+        }
+        MachineScene::Ground(g) => {
+            let field = g.field();
+            for k in 0..field.machines().len().min(MOST) {
+                let r = field.reading(k);
+                out.push(Dial { rpm: r.engine_rpm, tone: if r.shifting { Tone::Busy } else { Tone::Good } });
+            }
+        }
+        MachineScene::Gensets(g) => {
+            for s in g.farm().sets().iter().take(MOST) {
+                let r = s.reading();
+                out.push(Dial { rpm: r.rpm, tone: if r.closed { Tone::Good } else { Tone::Plain } });
+            }
+        }
+        MachineScene::Yard(_) => {}
+    }
 }
 
 /// The drawn machines' speeds, rpm.

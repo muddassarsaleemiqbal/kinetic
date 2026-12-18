@@ -5,10 +5,11 @@
 //!   and a flywheel, each taking a load step every 2 s, staggered.
 //! - **M3**, gensets on one bus ([`crate::machines::farm`]): every set closed and sharing over the load-share line,
 //!   taking 0 → 60 %, 60 → 100 % and 100 → 0 % steps of the farm's rating.
-//! - **M4**, tractors and loaders on stands ([`fleet`]): half tractors stepping their groups under load, half loaders
-//!   through converters. On the ground after plan 1.14.
-//! - **M5**, the yard ([`yard`]): EV packs cell by cell, cold-crank rigs at −18 °C, and tank wagons braked by a force.
-//!   On rails after plan 1.14.
+//! - **M4**, tractors and loaders on the ground ([`ground`], plan 1.19): half tractors ploughing loam and stepping
+//!   their groups under load, half loaders through converters dragging a blade. The stand's version ([`fleet`]'s
+//!   [`fleet::Mix::Machines`]) is kept for its test.
+//! - **M5**, the yard ([`yard`]): EV packs cell by cell, cold-crank rigs at −18 °C, and tank wagons on rails braked
+//!   by their air brakes (plan 1.19).
 //!
 //! M2 (10,000 motors) was measured at the network (§201) and is not rebuilt here.
 //!
@@ -17,11 +18,13 @@
 //! (drivelines on their stands, whose parts run inside it) and the networks' solves.
 
 pub mod fleet;
+pub mod ground;
 pub mod yard;
 
 use std::time::Instant;
 
 use fleet::{Fleet, Mix};
+use ground::Ground;
 use yard::Yard;
 
 use crate::machines::farm::{Farm, Sharing};
@@ -98,9 +101,9 @@ impl MachineKind {
         let k = scale.max(1);
         Some(match self {
             Self::Engines => MachineScene::Fleet(Box::new(Fleet::new(Mix::Engines, 1000 * k)?)),
-            Self::Machines => MachineScene::Fleet(Box::new(Fleet::new(Mix::Machines, 20 * k)?)),
-            Self::Gensets => MachineScene::Gensets(Gensets::new(20 * k)?),
-            Self::Yard => MachineScene::Yard(Yard::new(100 * k, 100 * k, 20 * k)?),
+            Self::Machines => MachineScene::Ground(Box::new(Ground::new(10 * k, 10 * k)?)),
+            Self::Gensets => MachineScene::Gensets(Box::new(Gensets::new(20 * k)?)),
+            Self::Yard => MachineScene::Yard(Box::new(Yard::new(100 * k, 100 * k, 20 * k)?)),
         })
     }
 }
@@ -161,12 +164,14 @@ impl Gensets {
 
 /// A built scene.
 pub enum MachineScene {
-    /// M1 or M4 (boxed: a stand's world is large).
+    /// M1 (boxed: a stand's world is large).
     Fleet(Box<Fleet>),
-    /// M3.
-    Gensets(Gensets),
-    /// M5.
-    Yard(Yard),
+    /// M4 on the ground (boxed: a field's world and terrain are large).
+    Ground(Box<Ground>),
+    /// M3 (boxed, as the others are).
+    Gensets(Box<Gensets>),
+    /// M5 (boxed: its siding's world is large).
+    Yard(Box<Yard>),
 }
 
 impl MachineScene {
@@ -174,6 +179,7 @@ impl MachineScene {
     pub fn frame(&mut self) -> Split {
         match self {
             Self::Fleet(f) => f.frame(),
+            Self::Ground(g) => g.frame(),
             Self::Gensets(g) => g.frame(),
             Self::Yard(y) => y.frame(),
         }

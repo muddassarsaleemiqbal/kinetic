@@ -16,6 +16,7 @@
 //! digs in at about 70 mm (`docs/decisions.md` §391), in the tyre's and the terrain's crates, not here.
 
 use core::f64::consts::PI;
+use std::time::Instant;
 
 use kn_drivetrain::differential::Bias;
 use kn_math::DVec3;
@@ -207,6 +208,13 @@ impl Field {
 
     /// One 240 Hz step.
     pub fn step(&mut self) {
+        self.step_timed();
+    }
+
+    /// One 240 Hz step, timed: the machines' own share (engines, drivelines, hitches and tyres before and after the
+    /// world's step) and the whole step with the world's and the terrain's, s.
+    pub fn step_timed(&mut self) -> (f64, f64) {
+        let start = Instant::now();
         let ramp = |t: f64| 0.5 - 0.5 * libm::cos(PI * t.clamp(0.0, 1.0));
         let g = -self.world.settings().gravity.y;
         let held = Machine::weight(g) * (1.0 - ramp(self.time / SET_DOWN));
@@ -214,13 +222,17 @@ impl Field {
         for m in &mut self.machines {
             m.before(&mut self.world, self.terrain.world(), (held, lowered), DT);
         }
+        let before = start.elapsed().as_secs_f64();
         self.world.step();
+        let stepped = start.elapsed().as_secs_f64();
         let mut commits = Vec::new();
         for m in &mut self.machines {
             commits.extend(m.after(&self.world, self.terrain.world()));
         }
+        let after = start.elapsed().as_secs_f64();
         let _ = self.terrain.step(commits, &Weather::default(), Seconds::new(DT));
         self.time += DT;
+        (before + after - stepped, start.elapsed().as_secs_f64())
     }
 
     /// Runs `seconds` more.

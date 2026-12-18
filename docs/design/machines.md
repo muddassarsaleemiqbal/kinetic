@@ -181,6 +181,11 @@ Times are **per 60 fps frame** (4 fixed 240 Hz steps), reporting **Machines Core
 | **M4 — Heavy Machines & Tractors** | **≤ 0.8 ms** | **≤ 1.6 ms** | ≤ 5.0 / 8.5 ms | ≤ 110 MB / ≤ 750 MB | ≤ 1.6 ms | ≤ 3.3 ms | ≤ 6.7 ms | ≤ 8.5× |
 | **M5 — 100 EV Packs + Cold-Crank + Slosh** | **≤ 0.5 ms** | **≤ 1.0 ms** | ≤ 3.0 / 5.5 ms | ≤ 80 MB / ≤ 500 MB | ≤ 1.0 ms | ≤ 2.1 ms | ≤ 4.3 ms | ≤ 8.6× |
 
+**As built (decision §394, plan 1.19).** M4 runs on the ground (`kn_stress::machines::scenes::ground`: ten tractors
+ploughing and ten loaders on one loam field, in 12 s passes) and M5's wagons on rails (`tanker`). On this shared
+machine M4 measured 13.2 ms machines and 115.7 ms whole a frame, most of it the terrain's step taking the tyres' rut
+commits; M5 23.5 ms machines with the 80 wheelsets' rail rows on top of its packs' 10.7 ms.
+
 **Headroom check, corrected** (pre-validation 2026-12-12; `prevalidate-machines.md` §1). The first check counted each
 model's arithmetic ("`1,000` engines × `~1.2 µs` + `1,000` clutches/boxes × `~0.4 µs`") and left out about 95 % of
 the cost: each item's shaft links, driveline rows and the block they merge into, its ports, and its fuel, coolant, oil,

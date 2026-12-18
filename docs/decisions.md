@@ -16544,3 +16544,40 @@ rocks the wagon at up to 41.3 kN, the baffled at 3.6 kN, 11.5×. ST-06 asks 3×.
 as the blocks' friction, rising steeply toward standstill, takes the last of the speed within a few steps. It is
 reported, not gated. The cylinders' 10 s to full pressure is slower than UIC 540's 3–5 s for a P brake; it is C3's
 distributor (plan 1.14's), not changed here.
+
+## 394. M4 on the ground and M5's wagons on rails, timed (plan 1.19, ground part 4) (2026-12-18)
+
+**Context.** `machines.md` §5.1's M4 is ten tractors and ten heavy machines, M5 a yard with twenty tank wagons; the
+scenes built before (decision of the machines' scenes, the table above at "M4, 20 units") ran them on stands and as
+force-braked bodies, waiting for plan 1.14's traction. Plan 1.19 asks for them on the ground.
+
+**Decision.**
+- **M4** (`scenes::ground::Ground`) is a `Field` (§391) of ten tractors ploughing loam behind three bottoms and ten
+  loaders through their converters dragging a 1.2 m blade 10 cm deep (a plough's draft at half the depth, an
+  estimate of a loader levelling), alternating 6 m apart across one terrain. The tractors step up a group 3 s into
+  a pass plus a stagger of up to 2 s, and down 2 s later, every 4 s. **A pass is 12 s** (24 m at ploughing speed),
+  under §391's 30 m: at its end the scene lays a fresh field between frames, so no frame's time holds the rebuild.
+  The machines' share is the engines', drivelines', hitches' and tyres' own work before and after the world's step;
+  the whole adds the world's step and the terrain's. The stand's M4 (`fleet`, `Mix::Machines`) stays for its test.
+- **M5**'s wagons are `tanker::Siding`'s (§393) on rails, half of them baffled, their emergency brakes applied
+  staggered over the first 4 s; the surge each reports is the braking surge until it stops. The machines' share is
+  the rigging, the wheelsets' rows and the barrels; the whole adds the world's step and the brake networks'. The
+  `MachineScene` variants are boxed, as the larger ones' worlds now are.
+
+**Measured** (`examples/machines.rs`, release, this shared 4-core machine; §5.2's budgets are an Apple M4's):
+
+| Scene, 1× | Machines avg / worst (budget) | Total avg / worst (budget) | Peak RAM |
+| --- | --- | --- | --- |
+| M4 on the ground, 10 + 10 (900 frames after 60) | 13.2 / 23.8 ms (0.8 / 1.6) | 115.7 / 256.2 ms (5.0 / 8.5) | 21 MB |
+| M5, 100 + 100 + 20 on rails (300 after 60) | 23.5 / 32.1 ms (0.5 / 1.0) | 38.6 / 54.1 ms (3.0 / 5.5) | 13 MB |
+
+A probe of M4's step, 20 machines and 230 bodies after 3 s: the terrain's step 11.3 ms (taking the 80 tyres' rut
+commits), the world's 5.6 ms, the machines' 1.96 ms before it (engines and tyre rows over the terrain) and 1.13 ms
+after (the tyres' commits). **M4 on the ground is about 23 times over its whole** and the larger part is the
+terrain's (`kn-terrain`, another thread's); the stands' M4 was 4.64 ms. **M5's machines doubled** from 10.7 ms (its
+packs) with the 80 wheelsets' rail rows. Nothing here was optimised (§201 holds speed work for the end of phase 1).
+
+**Checked** (release tests): M4 on the ground at two tractors and two loaders for 8 s makes five group steps under
+load, every crank between 2151 and 2282 rpm after 3 s, the slowest machine at 1.02 m/s and pulls from 6.3 kN (a
+loader) to 16.6 kN (a tractor); M5 at two of each for 20 s brings both wagons to rest with braking surges of 9.2 kN
+bare and 0.35 kN baffled.
