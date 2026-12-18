@@ -3664,6 +3664,7 @@ dependencies = [
  "kn-net-core",
  "kn-net-heat",
  "kn-physics",
+ "kn-track",
  "kn-tyre",
  "kn-units",
  "libm",

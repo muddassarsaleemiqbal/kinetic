@@ -1,0 +1,120 @@
+//! Setting a track's rows for the coming step from its ground and its last state.
+
+use core::f64::consts::PI;
+
+use kn_math::DVec3;
+use kn_physics::{ExternalKind, RowSide, World};
+use kn_track::running::bekker_internal;
+use kn_units::{MetersPerSecond, Newtons};
+
+use super::crawler::{IDLE_NORMAL, IDLE_SERIES, Station, Track};
+use crate::{Road, RoadPoint};
+
+/// A station footprint's stiffness on the ground's elastic half-space, normal and tangential, N/m: a rigid flat punch
+/// of radius `a`, the circle of the footprint's `area`. Normal `2 a E / (1 − ν²)` (Johnson, *Contact Mechanics*, 1985,
+/// §3.8); tangential with no slip `8 a G / (2 − ν)`, `G = E / (2 (1 + ν))` (Mindlin 1949; Johnson 1985, §7.2).
+fn punch(road: &RoadPoint, area: f64) -> [f64; 2] {
+    let (young, nu) = (road.young.value(), road.poisson);
+    let a = libm::sqrt(area.max(0.0) / PI);
+    let shear = young / (2.0 * (1.0 + nu));
+    [2.0 * a * young / (1.0 - nu * nu), 8.0 * a * shear / (2.0 - nu)]
+}
+
+impl Track {
+    /// Sets the rows for the coming step from `road` under each station: a station with no ground under it idle.
+    /// False where the frame or sprocket is gone or the world refused a row.
+    pub fn prepare(&mut self, world: &mut World, road: &impl Road) -> bool {
+        let Some(frame) = world.pose(self.gear.frame) else { return false };
+        let Some(sprocket) = world.pose(self.gear.sprocket) else { return false };
+        let heading = frame.rotation * self.gear.heading;
+        let axle = sprocket.rotation * self.gear.axle;
+        let r = self.gear.radius.value();
+        let h = world.settings().step.value();
+        let carried = self.stations.iter().map(|s| s.state.load).sum::<f64>();
+        let resist = bekker_internal(Newtons::new(carried), MetersPerSecond::new(self.speed)).value() * r;
+        let held = ExternalKind::Bounded { cap: self.brake + resist, slope: 0.0, rate: 0.0 };
+        let mut ok = world.set_external_row(self.hub, held);
+        self.renew(h);
+        let area = self.cell * self.plate.width.value();
+        let friction = self.plate.rigid_friction.max(0.0);
+        for k in 0..self.stations.len() {
+            let Some(station) = self.stations.get(k).copied() else { continue };
+            let point = frame.transform_point(station.local);
+            let ground = road.under(point).and_then(|g| {
+                let n = g.normal.try_normalize()?;
+                let forward = (heading - n * n.dot(heading)).try_normalize()?;
+                Some((g, [n, forward, forward.cross(n)]))
+            });
+            let Some((g, [n, forward, across])) = ground else {
+                ok &= idle(world, &station);
+                continue;
+            };
+            let [normal_k, tangent_k] = punch(&g, area);
+            // The along row's spin term turns the sprocket so its belt runs rearward under a forward roll.
+            self.turn = if axle.dot(across) >= 0.0 { 1.0 } else { -1.0 };
+            let spin = axle * (self.turn * r);
+            let at = |force: DVec3, moment: DVec3| RowSide::Body { body: self.gear.frame, force, point, moment };
+            let belt =
+                RowSide::Body { body: self.gear.sprocket, force: DVec3::ZERO, point: sprocket.position, moment: spin };
+            let normal = ExternalKind::Compliant {
+                stiffness: normal_k,
+                damping: 0.0,
+                position: (point - g.point).dot(n),
+                least: 0.0,
+                most: f64::INFINITY,
+            };
+            // The shoes' Coulomb coefficient on the reference surface, scaled as a tyre's by the surface's grip.
+            let cap = friction * g.grip.max(0.0) * station.state.load;
+            let series = |i: usize| ExternalKind::Series {
+                stiffness: tangent_k,
+                damping: 0.0,
+                deflection: station.state.bend.get(i).copied().unwrap_or(0.0),
+                tread: 0.0,
+                drift: 0.0,
+                cap,
+            };
+            let [r_normal, r_along, r_across] = station.rows;
+            ok &= world.set_external_row_sides(r_normal, &[at(n, DVec3::ZERO)])
+                && world.set_external_row_sides(r_along, &[at(forward, -spin), belt])
+                && world.set_external_row_sides(r_across, &[at(across, DVec3::ZERO)])
+                && world.set_external_row(r_normal, normal)
+                && world.set_external_row(r_along, series(0))
+                && world.set_external_row(r_across, series(1));
+        }
+        ok
+    }
+}
+
+impl Track {
+    /// Brings fresh shoes under the stations as the belt runs over a step `h`: each shoe touches down unsheared at the
+    /// front of the run (rear, running backward) and carries its shear rearward with the belt (`kn_track::shoe::Belt`;
+    /// Janosi & Hanamoto 1961, the shear `j = i x` grown along the run). A station's shoes are its cell's, so in a step
+    /// the belt runs `s` a share `s / l` of them comes from the cell ahead, upwind.
+    fn renew(&mut self, h: f64) {
+        let share = (self.speed.abs() * h / self.cell).clamp(0.0, 1.0);
+        if share.is_nan() || share <= 0.0 {
+            return;
+        }
+        let mut order = self.order.clone();
+        if self.speed < 0.0 {
+            order.reverse();
+        }
+        // From the run's tail to its head, so each cell takes its upwind neighbour's shear from before the step.
+        for at in (0..order.len()).rev() {
+            let ahead = at.checked_sub(1).and_then(|a| order.get(a)).and_then(|&k| self.stations.get(k));
+            let fresh = ahead.map_or([0.0; 2], |s| s.state.bend);
+            if let Some(station) = order.get(at).and_then(|&k| self.stations.get_mut(k)) {
+                let bend = &mut station.state.bend;
+                *bend = [bend[0] + (fresh[0] - bend[0]) * share, bend[1] + (fresh[1] - bend[1]) * share];
+            }
+        }
+    }
+}
+
+/// A station with nothing under it: no force, and its shoes forget their shear.
+fn idle(world: &mut World, station: &Station) -> bool {
+    let [r_normal, r_along, r_across] = station.rows;
+    world.set_external_row(r_normal, IDLE_NORMAL)
+        && world.set_external_row(r_along, IDLE_SERIES)
+        && world.set_external_row(r_across, IDLE_SERIES)
+}

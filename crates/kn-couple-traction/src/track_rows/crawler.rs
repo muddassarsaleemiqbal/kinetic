@@ -1,0 +1,171 @@
+//! A track on its frame: the sprocket that drives its belt, its stations, its rows and the state its last step left.
+
+use kn_math::DVec3;
+use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
+use kn_track::shoe::Plate;
+use kn_units::{Meters, NewtonMeters, Newtons};
+
+/// The frame a track hangs on and the sprocket that drives its belt.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gear {
+    /// The track frame (or the machine's body, where the track hangs on it).
+    pub frame: BodyId,
+    /// Forward along the track, in the frame's frame.
+    pub heading: DVec3,
+    /// The sprocket.
+    pub sprocket: BodyId,
+    /// The sprocket's hinge on the frame.
+    pub hub: JointId,
+    /// The sprocket's spin axis in its own frame.
+    pub axle: DVec3,
+    /// The sprocket's pitch radius `r_s` (`kn_track::running`).
+    pub radius: Meters,
+}
+
+/// The track's ground run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    /// Each road wheel's station: the middle of the shoe under it, on the track's bottom face, in the frame's frame.
+    pub stations: Vec<DVec3>,
+    /// The run's contact length `L`, which the stations share equally.
+    pub length: Meters,
+    /// The shoes.
+    pub plate: Plate,
+}
+
+/// What one step's solve left a station with, for the next.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct State {
+    /// The ground's normal force on the station.
+    pub load: f64,
+    /// The along and across forces on the frame.
+    pub force: [f64; 2],
+    /// The along and across rows' tangential deflections, as the solver carried them on.
+    pub bend: [f64; 2],
+}
+
+/// One road wheel's station.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Station {
+    /// The shoe's middle, in the frame's frame.
+    pub local: DVec3,
+    /// Normal, along and across.
+    pub rows: [ExternalRowId; 3],
+    pub state: State,
+}
+
+/// A crawler track on its frame, in the analytic belt's tier on firm ground.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    pub(super) gear: Gear,
+    pub(super) stations: Vec<Station>,
+    /// The stations by place along the track, front first.
+    pub(super) order: Vec<usize>,
+    /// A station's share of the run.
+    pub(super) cell: f64,
+    pub(super) plate: Plate,
+    /// The hinge's bounded row: brake and internal resistance.
+    pub(super) hub: ExternalRowId,
+    /// The travel brake's torque.
+    pub(super) brake: f64,
+    /// The belt's speed over the frame over the last step, forward positive.
+    pub(super) speed: f64,
+    /// `1` where the sprocket's axle points to the track's left over its ground, `−1` where to its right.
+    pub(super) turn: f64,
+}
+
+/// A normal row that touches nothing.
+pub(super) const IDLE_NORMAL: ExternalKind =
+    ExternalKind::Compliant { stiffness: 1.0, damping: 0.0, position: 0.0, least: 0.0, most: 0.0 };
+
+/// A series row that carries nothing.
+pub(super) const IDLE_SERIES: ExternalKind =
+    ExternalKind::Series { stiffness: 0.0, damping: 0.0, deflection: 0.0, tread: 0.0, drift: 0.0, cap: 0.0 };
+
+impl Track {
+    /// A track on `gear` over `run`. Its rows are added to `world`, holding nothing until [`Self::prepare`] finds its
+    /// ground.
+    ///
+    /// # Errors
+    ///
+    /// The world's refusal of a row (a body not in it, a hub not a joint of a tree), a heading or axle that is not a
+    /// direction, a radius or length that is not positive, or a run without stations.
+    pub fn new(world: &mut World, gear: Gear, run: &Run) -> Result<Self, JointError> {
+        let heading = gear.heading.try_normalize().ok_or(JointError::BadExternalRow)?;
+        let axle = gear.axle.try_normalize().ok_or(JointError::BadExternalRow)?;
+        let (radius, length) = (gear.radius.value(), run.length.value());
+        let count = run.stations.iter().map(|_| 1.0).sum::<f64>();
+        if !(radius > 0.0 && length > 0.0 && count > 0.0) || run.stations.iter().any(|s| !s.is_finite()) {
+            return Err(JointError::BadExternalRow);
+        }
+        let pose = world.pose(gear.frame).ok_or(JointError::NoSuchBody)?;
+        let hub_at = world.pose(gear.sprocket).ok_or(JointError::NoSuchBody)?.position;
+        // The along row's second side turns the sprocket: the belt it drives (`prepare`).
+        let belt = RowSide::Body { body: gear.sprocket, force: DVec3::ZERO, point: hub_at, moment: DVec3::ZERO };
+        let mut stations = Vec::new();
+        for local in &run.stations {
+            let side = |force: DVec3| RowSide::Body {
+                body: gear.frame,
+                force,
+                point: pose.transform_point(*local),
+                moment: DVec3::ZERO,
+            };
+            let normal = world.add_external_row(&[side(DVec3::Y)], IDLE_NORMAL)?;
+            let along = world.add_external_row(&[side(DVec3::X), belt], IDLE_SERIES)?;
+            let across = world.add_external_row(&[side(DVec3::Z)], IDLE_SERIES)?;
+            if !world.pair_external_rows(along, across) {
+                return Err(JointError::BadExternalRow);
+            }
+            stations.push(Station { local: *local, rows: [normal, along, across], state: State::default() });
+        }
+        let mut order: Vec<usize> = (0..stations.len()).collect();
+        let along = |k: &usize| stations.get(*k).map_or(0.0, |s: &Station| s.local.dot(heading));
+        order.sort_by(|a, b| along(b).total_cmp(&along(a)));
+        let held = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
+        let hub = world.add_external_row(&[RowSide::Joint { joint: gear.hub, j: DVec3::X }], held)?;
+        Ok(Self {
+            gear: Gear { heading, axle, ..gear },
+            stations,
+            order,
+            cell: length / count,
+            plate: run.plate,
+            hub,
+            brake: 0.0,
+            speed: 0.0,
+            turn: 1.0,
+        })
+    }
+
+    /// Sets the travel brake's torque on the sprocket from the next step on: it holds the sprocket on its hinge up to
+    /// it, and slips at it.
+    pub fn set_brake(&mut self, torque: NewtonMeters) {
+        self.brake = torque.value().abs();
+        if !self.brake.is_finite() {
+            self.brake = 0.0;
+        }
+    }
+
+    /// The gear.
+    #[must_use]
+    pub const fn gear(&self) -> &Gear {
+        &self.gear
+    }
+
+    /// The ground's normal force on each station over the last step.
+    #[must_use]
+    pub fn loads(&self) -> Vec<Newtons> {
+        self.stations.iter().map(|s| Newtons::new(s.state.load)).collect()
+    }
+
+    /// The ground's force on each station along and across the track over the last step.
+    #[must_use]
+    pub fn forces(&self) -> Vec<[Newtons; 2]> {
+        self.stations.iter().map(|s| s.state.force.map(Newtons::new)).collect()
+    }
+
+    /// The belt's speed over the frame over the last step, forward positive: the sprocket's turn over its pitch radius.
+    #[must_use]
+    pub const fn belt_speed(&self) -> kn_units::MetersPerSecond {
+        kn_units::MetersPerSecond::new(self.speed)
+    }
+}

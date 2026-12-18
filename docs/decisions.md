@@ -13479,3 +13479,49 @@ included (VH-02, VH-03, VH-05, camber, brake heat), and 1-thread and 10-thread h
 rarely slide together on one body, which is why the tyres never showed it. The crawler's pivot turn now matches
 Coulomb's law to five digits (§301). The cost is extra dense solves for blocks with sliding pairs; it is for
 the speed phase.
+
+## 301. Track rows on firm ground: each road wheel's station on the half-space, its shoes renewed by the belt (2026-12-18)
+
+**What.** `kn-couple-traction::track_rows` (plan 1.14, part 14): a crawler track in the analytic belt's tier, on a
+frame with its sprocket on a hinge. Each road wheel's station has three rows:
+- a compliant one-sided normal row;
+- along and across series rows paired on the shoes' friction circle `μ N` (the shoe's Coulomb coefficient on a rigid
+  surface, `kn_track::shoe::Plate`, scaled by the road's grip). The along row's rate is the shoe's slip,
+  `v · t + r_s (ω_s − ω_f) · a`, so its force pushes the frame and turns the sprocket, as the belt carries it.
+
+One bounded row on the hinge carries the travel brake plus Bekker's internal resistance `W (222 + 3 V)` times `r_s`.
+`RoadPoint` gains the surface's Young's modulus and Poisson's ratio. `Plane::slope` uses asphalt concrete's: 3.10 GPa
+(AASHTO 1993, `a₁ = 0.44`) and 0.35 (Huang 2004).
+
+**Why stations, not the design's three lumped rows a track.** `tracks.md` §4.2 lumps a track's shear into three rows
+for cost. A row a station (two tangential and one normal, 42 a machine instead of 26) gives Coulomb's coupling of
+sliding and turning, and the turning centre's shift with the load, for free, where the lumped rows would need the
+shoe integral's Jacobians. Speed waits for the last phase, as the owner set.
+
+**Why compliant normals.** Rigid supports on one rigid frame are redundant. The solver drops the dependent ones, so
+all but three stations carried nothing. Each station's footprint presses the ground as a rigid flat punch on an
+elastic half-space, using the circle of the footprint's area:
+- normal `2 a E / (1 − ν²)` (Johnson, *Contact Mechanics*, 1985, §3.8);
+- tangential with no slip `8 a G / (2 − ν)` (Mindlin 1949; Johnson §7.2).
+
+So the stations share the load uniquely, as a car's tyres do by their carcasses. The track's own compliance in series
+is left out, so the stations are stiffer than real. It is a recorded simplification until a source gives it.
+
+**Why the shear is carried rearward.** A station's shoes are replaced as the belt runs: they touch down unsheared at
+the front and carry their shear back (Janosi and Hanamoto's `j = i x`, `kn_track::shoe::Belt`). So each step a share
+`|V| h / l` of a station's shear comes from the cell ahead. Without this, the spin-up's shear stayed locked in the
+shoes of a machine driving straight on flat paving: ±6.9 kN a station, summing to nothing, for as long as it drove.
+
+**Checks** (`track_rows/tests`), on a 20 t crawler with 3.6 × 0.6 m tracks 2.4 m apart, seven road wheels a track and
+μ 0.5:
+- TR-06 on paving: braked on 20° (below `atan μ`) it drifts 0.0000 mm in 60 s, and its stations carry its weight's
+  normal part to 1e-3;
+- braked on 30° it slides at 0.65692 m/s², Coulomb's `g (sin θ − μ cos θ)` = 0.65692;
+- a pivot turn, sprockets driven ±0.5 m/s: yaw 0.27047 rad/s about a centre 72.2 mm behind the middle. The hand
+  calculation (Newton's method on Coulomb's law at each station with its measured load, the centripetal balance and
+  no moment about the centre of mass) gives the same to five digits. It needed the solver fix of §300;
+  without it the yaw was 0.336;
+- driven straight on flat paving, after two run lengths every station's force is under 1 N.
+
+**Left for later parts of 1.14:** shoes on soil (Janosi's slip curve through the tread's secant, as the brush tyre's),
+the full-detail link chain (TR-07, TR-08), de-tracking in the rows (TR-05), and TR-03's skid-steer figures on soil.
