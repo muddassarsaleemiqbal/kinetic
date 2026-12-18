@@ -259,6 +259,13 @@ For each triangle $(\mathbf{v}_0, \mathbf{v}_1, \mathbf{v}_2)$ of a closed outwa
    F_FK = ρ_w · V_sub · a_f · exp(-k_eff · z_B)     (Smith effect exponential depth attenuation)
    ```
 
+**As built (decision §285, plan 1.23 part 1).** `kn-hydro`'s `HydroMesh` is the closed outward shell and `wet` clips
+it at the surface `y_w(x, z)` given by the caller (one call per vertex for now; the 9-probe quadratic fit is speed
+work) and sums the exact linear-pressure force and centre of pressure per wetted sub-triangle. The displaced volume
+and its centre are signed tetrahedra on an apex at the surface above the body's origin, so no waterplane cap is built.
+Froude–Krylov's wave-acceleration term waits for the coupling part. HYDW-01: the barge's draft and its 5° righting
+moment agree with the hand values to 1e-9.
+
 ---
 
 ## 4. Added mass, radiation damping, hull drag, planing, slamming and wakes

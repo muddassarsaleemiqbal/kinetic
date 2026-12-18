@@ -1,0 +1,15 @@
+[package]
+name = "kn-hydro"
+version = "0.1.0"
+description = "Hydrodynamics of built hulls: exact waterline clipping for buoyancy and righting moments, added mass, hull resistance, planing, slamming, marine propellers, rudders and waterjets."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-math.workspace = true
+
+[lints]
+workspace = true

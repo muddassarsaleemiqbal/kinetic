@@ -13105,3 +13105,23 @@ inside the bench's 36–41 m. An ABS that uses at least 75 % of the adhesion, as
 can then stop within the bench.
 
 **Effect.** Only the dry sliding law changed. The slope-hold tests (§283) do not slide and pass unchanged.
+
+## 285. Buoyancy is the shell's own hydrostatic pressure, clipped per triangle, with the volume from tetrahedra on a surface apex (plan 1.23, part 1, HYDW-01) (2026-12-18)
+
+**Context.** §3.2 chooses exact waterline clipping of a closed shell with the pressure integrated over the wetted
+triangles, but leaves open where the shell comes from, how the water's height reaches it, and how the displaced
+volume is found without building the waterplane cap.
+
+**Decision.** A new crate, `kn-hydro` (`airwater`, rank 10, on `kn-math` and `kn-units` only), holds the water's forces
+alone. `HydroMesh` is a closed outward triangle shell in body axes, refused if a triangle names a missing vertex or the
+enclosed volume is not positive; the builder's compiled hull envelope will be one, and `HydroMesh::cuboid` makes the
+boxes the cases need. `wet` takes the shell's pose, the water's density and gravity, the surface height as a closure
+of a point, and the point to take moments about, and returns the force, the moment, the displaced volume and its
+centre, and the wetted area. Each triangle is cut where its linear depth is zero into one or two sub-triangles wound
+as it was; the force and centre of pressure are the exact first moments of linear pressure. The volume is the sum of
+signed tetrahedra from an apex on the surface above the body's origin, which makes the flat waterplane cap add zero.
+
+**Effect.** HYDW-01: the 40 t barge floats at 0.975610 m, its centre of buoyancy at half that, its wetted area
+`L B + 2 (L + B) T`, and heeled 5° it rights with 25 973 N·m, all to 1e-9 of the hand values (band 0.1 %). A hull's
+stability, `GM` and capsize now come from the shell alone.
+

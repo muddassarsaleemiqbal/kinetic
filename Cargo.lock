@@ -3611,6 +3611,7 @@ dependencies = [
  "kn-aero-duct",
  "kn-aero-rotor",
  "kn-aero-surface",
+ "kn-hydro",
  "kn-math",
  "kn-net-core",
  "kn-net-heat",
@@ -3717,6 +3718,14 @@ name = "kn-guard"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+]
+
+[[package]]
+name = "kn-hydro"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-units",
 ]
 
 [[package]]

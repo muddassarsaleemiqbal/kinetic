@@ -1,0 +1,18 @@
+//! Hydrodynamics of built hulls (`docs/design/air-water-hydro.md` §3–§5; plan 1.23): the forces water puts on what
+//! the builder made, from its own closed shell, with no float points or draft typed in for a boat.
+//!
+//! - [`mesh`]: a closed, outward-wound triangle shell in body axes, the hull as the water sees it.
+//! - [`wet`]: the shell clipped at the free surface each step, its hydrostatic pressure integrated exactly over the
+//!   wetted triangles: buoyancy, the righting moment, the displaced volume and its centre, and the wetted area.
+//!
+//! The crate is the water's forces alone: no bodies, no world (`airwater` group). A caller gives the shell's pose and
+//! the water's surface height and density, and gets forces and moments back.
+//!
+//! Every model cites its published source in its module's doc comment; nothing is taken from any game. The §9.1
+//! validation cases are tests beside the models they check.
+
+pub mod mesh;
+pub mod wet;
+
+pub use mesh::{HydroMesh, MeshError};
+pub use wet::{Wetted, wet};
