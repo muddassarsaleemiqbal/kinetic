@@ -18,6 +18,7 @@
 //!   two blades' own accelerations taken with opposite signs. A hinge carries no moment about its own axis, so that
 //!   part of the blades' moment does not reach the hub.
 //! - **Tip loss:** inside `B R` the elements lift and drag; outside it they only drag (Leishman 2006 §3.3.3).
+//! - **The vortex ring's roughness:** deep in the ring the thrust and the hub's moments shake at 1–3 Hz ([`rough`]).
 //! - **Sub-intervals:** a step is cut into `⌈Ω h / 0.25⌉` pieces, each read at its midpoint: the azimuth, each flap
 //!   carried half a piece at its rate, and the inflow carried half a piece under the last piece's forcing. The blades'
 //!   loads there force the whole piece.
@@ -26,6 +27,7 @@
 mod tests;
 
 mod element;
+mod rough;
 mod step;
 
 use kn_math::DVec3;
@@ -135,6 +137,8 @@ pub struct State {
     scale: f64,
     /// The inflow's last forcing, which carries it to each sub-interval's midpoint before the blades read it.
     forcing: [f64; 3],
+    /// The time stepped since the rotor was made, s: the vortex ring's roughness is read at it.
+    clock: f64,
 }
 
 impl State {
@@ -152,6 +156,7 @@ impl State {
             inflow: Inflow::default(),
             scale: 1.0,
             forcing: [0.0; 3],
+            clock: 0.0,
         }
     }
 

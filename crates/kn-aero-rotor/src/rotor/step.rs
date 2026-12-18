@@ -7,7 +7,7 @@ use kn_math::{DVec3, det};
 use kn_units::Seconds;
 
 use super::element::{Air, Loads};
-use super::{Controls, Flap, Hub, Motion, Rotor, State};
+use super::{Controls, Flap, Hub, Motion, Rotor, State, rough};
 use crate::{Propagator, ground};
 
 /// The most azimuth a sub-interval may cover, rad.
@@ -78,7 +78,22 @@ impl State {
             done += 1.0;
         }
         self.azimuth = kn_units::Radians::new(self.azimuth.value().rem_euclid(TAU));
+        let (force, moment) = self.rough(rotor, motion, total.force.z, dt.value());
+        total.force += force;
+        total.moment += moment;
+        self.clock += dt.value();
         total
+    }
+
+    /// The vortex ring's roughness over a step of `dt` seconds making `thrust`, read at the step's middle.
+    fn rough(&self, rotor: &Rotor, motion: &Motion, thrust: f64, dt: f64) -> (DVec3, DVec3) {
+        let hover = det::sqrt(0.5 * det::max(self.forcing[0], 0.0));
+        if hover <= 0.0 {
+            return (DVec3::ZERO, DVec3::ZERO);
+        }
+        let (mu, climb) = self.wind(motion);
+        let depth = crate::wake::depth(climb / hover, mu / hover);
+        rough::roughness(self.clock + 0.5 * dt, depth, thrust, rotor.blade.radius.value())
     }
 
     /// One sub-interval of `h` seconds.

@@ -299,3 +299,97 @@ fn aero_11_tail_rotor_in_edgewise_flow() {
     let (coarse, fine) = (mean(240.0), mean(48_000.0));
     assert!((coarse / fine - 1.0).abs() < 0.02, "{coarse} N at 240 Hz against {fine} N at 48 kHz");
 }
+
+/// Steady vertical autorotation by hand: the rotor of [`hover_by_hand`] (uniform inflow, small angles) turns with no
+/// torque on its shaft when its induced torque `λ C_T` pays its profile torque `σ C_d0 (1 − r₀⁴) / 8` (Leishman 2006
+/// §2.10 and §5.4), so `λ = −σ C_d0 (1 − r₀⁴) / (8 C_T)` and `C_T = k (θ_t − λ)`, `k = σ a (1 − r₀²) / 4`; and the
+/// through-flow is the descent plus the vortex ring curve's induced velocity, `λ = λ_c + λ_h v(λ_c / λ_h)`. With
+/// `θ_t` = 0.05: `C_T` = 0.004 831, `λ` = −0.012 93 and a descent of 1.846 `v_h`. At that descent the model's thrust
+/// is within 0.1 % and its shaft torque within 1 % of the profile torque from zero (0.016 % and 0.25 %).
+#[test]
+fn steady_vertical_autorotation_by_hand() {
+    let count = 4;
+    let blade = Blade {
+        radius: Meters::new(1.0),
+        chord: Meters::new(0.05 * PI / f64::from(count)),
+        count,
+        root: 0.15,
+        twist: Twist::Ideal,
+        section: Section { lift_max: 9.0, lift_min: -9.0, ..Section::thin(0.01) },
+        slope: 1.0,
+    };
+    let rotor = Rotor { blade, tip: 1.0, ..light(Hub::Rigid) };
+    let (theta, spin, r0) = (0.05, 100.0, 0.15_f64);
+    let k = 0.05 * 2.0 * PI * (1.0 - r0 * r0) / 4.0;
+    let profile = 0.05 * 0.01 * (1.0 - r0.powi(4)) / 8.0;
+    let ct = 0.5 * (k * theta + (k * k * theta * theta + 4.0 * k * profile).sqrt());
+    let through = -profile / ct;
+    let lambda_h = (0.5 * ct).sqrt();
+    let (mut low, mut high) = (-2.0, -1.772);
+    for _ in 0..60 {
+        let x = 0.5 * (low + high);
+        if x + crate::wake::induced(x) < through / lambda_h {
+            low = x;
+        } else {
+            high = x;
+        }
+    }
+    let descent = 0.5 * (low + high) * lambda_h * spin;
+    let air = DVec3::new(0.0, 0.0, -descent);
+    let motion = Motion { air, sound: MetersPerSecond::new(1.0e9), ..hover(spin) };
+    let mut state = State::new(&rotor);
+    let (mut thrust, mut torque, mut n) = (0.0, 0.0, 0.0);
+    let mut t = 0.0;
+    while t < 6.0 {
+        let w = state.step(&rotor, &motion, &collective(theta / 0.75), Seconds::new(RATE));
+        t += RATE;
+        if t > 5.0 {
+            thrust += w.force.z;
+            torque += w.moment.z;
+            n += 1.0;
+        }
+    }
+    let q = 1.225 * PI * spin * spin;
+    let (measured_ct, measured_cq) = (thrust / n / q, -torque / n / q);
+    assert!((measured_ct / ct - 1.0).abs() < 1.0e-3, "C_T {measured_ct}, by hand {ct}");
+    assert!(measured_cq.abs() < 0.01 * profile, "C_Q {measured_cq}, profile {profile}");
+}
+
+/// The vortex ring's roughness: the rotor of [`hover_by_hand`] descending at its hover inflow, deep in the ring, shakes
+/// its thrust with the root mean square of the mean of three unit sines, `√(3/2) / 3`, times 15 % of the mean thrust
+/// and the ring's depth there (at 0.93 `v_h`, within 5 % over 20 s; 0.7 %); descending 2.2 times as fast, 1.65 `v_h`,
+/// outside the ring's core, its thrust is steady.
+#[test]
+fn the_vortex_ring_shakes_the_thrust_and_only_there() {
+    let blade = Blade {
+        radius: Meters::new(1.0),
+        chord: Meters::new(0.05 * PI / 4.0),
+        count: 4,
+        root: 0.15,
+        twist: Twist::Ideal,
+        section: Section { lift_max: 9.0, lift_min: -9.0, ..Section::thin(0.01) },
+        slope: 1.0,
+    };
+    let rotor = Rotor { blade, tip: 1.0, ..light(Hub::Rigid) };
+    let spin = 100.0;
+    let shake = |descent: f64| {
+        let motion = Motion { air: DVec3::Z * descent, sound: MetersPerSecond::new(1.0e9), ..hover(spin) };
+        let mut state = State::new(&rotor);
+        let (mut thrusts, mut n) = (Vec::new(), 0.0);
+        run(&mut state, &rotor, &motion, &collective(0.05 / 0.75), 25.0, |t, _, f| {
+            if t > 5.0 {
+                thrusts.push(f.z);
+                n += 1.0;
+            }
+        });
+        let mean = thrusts.iter().sum::<f64>() / n;
+        let rms = (thrusts.iter().map(|t| (t - mean) * (t - mean)).sum::<f64>() / n).sqrt();
+        let hover = (0.5 * mean / (1.225 * PI * spin * spin)).sqrt();
+        (mean, rms, -descent / spin / hover)
+    };
+    let (mean, rms, x) = shake(2.85);
+    let expected = (1.5_f64).sqrt() / 3.0 * super::rough::THRUST * crate::wake::depth(x, 0.0) * mean;
+    assert!(x > -1.0 && (rms / expected - 1.0).abs() < 0.05, "{rms} N, expected {expected} at {x}");
+    let (mean, rms, x) = shake(2.2 * 2.85);
+    assert!(rms < 1.0e-6 * mean, "{rms} N at {x}");
+}

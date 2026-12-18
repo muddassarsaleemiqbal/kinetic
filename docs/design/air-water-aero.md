@@ -464,6 +464,11 @@ at −1); ideal autorotation then falls at −1.772. The ring state's depth is a
 −1.5 to −0.5, faded out between forward speeds of 0.25 and 0.5 `v_h`. Forward flight's effect on the mean inflow is
 Pitt–Peters's, not this curve's.
 
+**As built (decision §280).** The roughness is two chosen sizes, a thrust swing of up to 15 % of the mean and the
+thrust's centre wandering by up to 3 % of the radius at full depth, each axis the mean of three sines between 1.07 and
+2.91 Hz, added to the wrench and not to the inflow; the AERO-08 Gate judges them. Steady vertical autorotation matches
+the hand balance of induced and profile torque within 0.25 % of the profile torque, at 1.846 `v_h`.
+
 ### 4.6 Rotor ground effect (Cheeseman–Bennett)
 
 Near ground or water ($z / R < 4$), induced velocity is scaled by **Cheeseman & Bennett (1955)** (Leishman 2006 §5.11):

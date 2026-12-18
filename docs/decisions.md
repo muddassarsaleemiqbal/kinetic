@@ -12991,3 +12991,22 @@ moment not of unit size went on wrong (a 300 N·m torque on a rotor sent it to 1
 its spin then slowing by the air's shaft torque alone within 1 %; with that rotor and a propeller at 250 rad/s
 (1.04 rad a step) on one body in gravity, the world keeps one substep a step over 2 s (AERO-12's own check in stress
 scene A is the lab's, plan 1.24). No other crate depends on `kn-couple-air-water`, so no fingerprint moves.
+
+## 280. The vortex ring's roughness is a chosen narrowband signal on the thrust and hub moments; steady vertical autorotation checked by hand (plan 1.22, part 5, AERO-08's rotor) (2026-12-18)
+
+**Context.** §4.5 asks for a deterministic 1–3 Hz roughness on thrust, roll and pitch, scaled by the ring's depth,
+but gives no size, and no published source we hold gives one that fits a mean-inflow model. AERO-08's autorotation
+rests on the rotor turning with no shaft torque in descent, which §276's model had not been checked for.
+
+**Decision.** The roughness is added to the rotor's wrench, not fed to its inflow: on the thrust and on the two hub
+moments, each the mean of three sines at fixed incommensurate frequencies between 1.07 and 2.91 Hz, times the ring's
+depth (`wake::depth`, §275) and the mean thrust; at full depth the thrust swings by up to 15 % of its mean and its
+centre wanders by up to 3 % of the radius. These sizes are chosen, not measured, and are for the AERO-08 Gate to
+judge by feel; they live as two constants in `rotor/rough.rs`. The rotor keeps a clock for it, so it is deterministic.
+The whole-helicopter AERO-08 case (engine cut at 150 m, autorotation at 60–65 kt, the flare) is the air-and-water
+lab's (plan 1.24), on `RotorMount` (§279).
+
+**Effect.** Steady vertical autorotation by hand (uniform inflow, small angles: induced torque pays the profile
+torque, through-flow from the vortex ring curve): at the descent this gives, 1.846 `v_h`, the model's thrust is within
+0.016 % and its shaft torque within 0.25 % of the profile torque from zero. Deep in the ring the thrust's rms swing is
+the chosen one within 0.7 %; at 1.65 `v_h`, outside the core, the thrust is steady.
