@@ -16484,3 +16484,30 @@ TY-06's rig, towed, creeps the same way at 1.6 bar (46 mm at 4 m, 63 mm at 60 m)
 30 m), and the 540/65R28 and TY-06's own sizes do not creep. It is in `kn-couple-traction`'s rut or
 `kn-terrain`'s contact memory, which this thread does not edit; it is reported to their thread with the probe.
 Until it is fixed, a run on soil stays under about 30 m: DT-04 ends at 13.5 s, 28 m on.
+
+## 392. DT-05 on tyres: a stalled axle on a split-μ road, breakaway read as spin (plan 1.19, ground part 2) (2026-12-18)
+
+**Context.** DT-05 is checked on `kn-couple-machines`' stand (`src/tests/diff.rs`), each wheel held by a Coulomb row
+capped at `μ N r`. Plan 1.19 asks for it on tyres, the road's grip through `kn_couple_traction::Tyre`'s brush rows.
+
+**Decision.** `kn_stress::machines::split::SplitAxle`: the stand's case, a stalled vehicle against its own grip,
+with tyres. The axle's housing (its mass making 5 kN a tyre with its wheels) hangs on a vertical slider from a
+fixed base, damped at 0.3 of critical on the two tyres' springs (Gillespie ch. 5, as TY-06's fork); a carrier and
+two 205/55R16 91V tyres at 1.5 m track on hinges linked to a `Driveline` (`DrivelineLink`, §322), the differential's
+half-shafts the hubs. The road (`Split`) is split down its middle: each side's grip is the tyre's own peak friction at
+5 kN scaled to the side's `μ` (0.8 left, 0.1 right), so each patch peaks at `μ F_z`. The carrier's torque rises at
+500 N·m/s after the load has settled for 1 s, as on the stand.
+
+- **Breakaway is spin.** The housing cannot move along the road, so any wheel speed is slip. A wheel has broken away
+  once it spins at 0.5 rad/s (about 0.16 m/s at its rim; estimate, well past the brush tyre's peak); the reading is
+  the step before, the axle at its last grip.
+- **The tolerances on tyres.** A brush tyre's force at its last grip is short of `μ F_z` by the slip it needs, and
+  its wheel's torque carries its rolling resistance and spin-up, so the forces are held to 3 % of `μ F_z` and the
+  differential's own laws, which act on torques, to the stand's 1 %.
+
+**Checked** (release; deterministic). Open: the low wheel breaks away at 370.7 N·m on the carrier, 185.3 N·m to each
+wheel (equal to 1e-6), its tyre at 489.0 N (0.977 of `0.1 F_z`), the axle drawing 1025.7 N against `2 × 0.1 F_z` =
+1001 N (+2.5 %). Helical, `TBR = 3`: 542.0 against 181.3 N·m, 2.989. Clutch pack, 50 N·m and `k_ramp = 0.3`:
+`τ_h − τ_l` = 227.6 N·m against 228.2 (0.25 %). Locked: the wheels' speeds equal to 4.6e-10 rad/s until both break
+away at 1451.6 N·m on the carrier, the axle drawing 4402.7 N against `0.9 F_z` = 4504 N (−2.2 %). The low wheel
+spins first in every unlocked case.
