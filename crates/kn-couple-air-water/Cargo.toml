@@ -1,7 +1,7 @@
 [package]
 name = "kn-couple-air-water"
 version = "0.1.0"
-description = "Couples the air to bodies and networks: built shapes' and wings' wrenches with their damping split implicit and explicit, cooling air through stacked radiator cores, and rotors on their spinning shafts."
+description = "Couples the air to bodies and networks: built shapes' and wings' wrenches with their damping split implicit and explicit, cooling air through stacked radiator cores, rotors on their spinning shafts, and hulls in the water with their added inertia."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -11,6 +11,7 @@ publish.workspace = true
 kn-aero-duct.workspace = true
 kn-aero-rotor.workspace = true
 kn-aero-surface.workspace = true
+kn-hydro.workspace = true
 kn-math.workspace = true
 kn-net-core.workspace = true
 kn-net-heat.workspace = true

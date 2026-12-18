@@ -13125,3 +13125,23 @@ signed tetrahedra from an apex on the surface above the body's origin, which mak
 `L B + 2 (L + B) T`, and heeled 5° it rights with 25 973 N·m, all to 1e-9 of the hand values (band 0.1 %). A hull's
 stability, `GM` and capsize now come from the shell alone.
 
+## 286. A hull's pressure is read at the step's midpoint pose, its added inertia held while half afloat, and "none" is accepted as none (plan 1.23, part 2, HYDW-03) (2026-12-18)
+
+**Context.** HYDW-03 drops a 10 t box carrying 12 t of water in heave and asks for its heave period and that it stay
+stable. Read at the start of each step, the hydrostatic force made the bob grow by 1 % every half swing: the physics
+moves a body by the mean of its start and end velocities (the trapezoid rule), and with that, a restoring force taken
+at the start pumps in `(ω h)²/2` of energy a step. Separately, `set_added_inertia(AddedInertia::NONE)` and
+`set_body_damping(BodyDamping::NONE)` were refused, though documented as "none": the positive-semidefinite check's
+scale was zero, its regularised inverse infinite and `0 × ∞` NaN.
+
+**Decision.** `kn-couple-air-water` gains `HullBody`: each step its shell is wetted (`kn_hydro::wet`) at the body's
+pose carried half a step on at its velocity, and the force and moment applied for the step. Its added inertia, given
+at its floating displacement, is set on the body, held whole while at least half that displacement is wetted and
+taken down in a straight line to nothing as the hull leaves the water (a choice; the estimate from the hull's sections
+comes with radiation damping). It is set only when it changes, as each set rebuilds the body's place in the solver.
+In `kn-physics`, an all-zero added inertia or damping is valid and takes the old one off (three lines in
+`is_symmetric_psd`, with a test).
+
+**Effect.** HYDW-03: the box bobs at 2.9375 s against `2π √((m + m_A)/(ρ g A_wp))` = 2.9395 s (band 3 %), and its
+swing holds at 0.5000 m over ten periods. No scene changes: nothing set "none" before except an aero body's fallback,
+which now does what it says.

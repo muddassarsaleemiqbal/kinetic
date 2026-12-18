@@ -305,6 +305,12 @@ as an explicit force is unconditionally unstable whenever $m_A > m_{\text{hull}}
    at $\omega \to 0$ and $\omega \to \infty$ (preventing unrealistically over-damped static trim while accurately
    damping wave-excited heave and roll!).
 
+**As built (decision §286, plan 1.23 part 2).** `kn-couple-air-water`'s `HullBody` applies the shell's pressure read
+at the step's midpoint pose (the physics advances poses by the trapezoid rule, and a restoring force read at the start
+pumps energy in) and sets the added inertia given at the floating draft, held whole while half the floating volume is
+wetted and faded to nothing as the hull leaves the water. The strip-theory estimate from the hull's sections and the
+Cummins memory come next. HYDW-03: heave period within 0.07 %, swing held.
+
 ### 4.2 Hull resistance: ITTC 1957 friction, wave-making, squat and spray drag
 
 1. **ITTC 1957 model-ship correlation friction line (ITTC 1957; Molland, Turnock & Hudson 2017 §4.3):**

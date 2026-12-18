@@ -1,0 +1,87 @@
+//! A hull in the water (`air-water-hydro.md` §3.2 and §4.1; plan 1.23): its shell's hydrostatic pressure put on its
+//! body each step, and the water it carries with it handed to the physics as added inertia.
+//!
+//! Each step the shell ([`kn_hydro::HydroMesh`], body axes about the centre of mass) is clipped at the water's surface
+//! ([`kn_hydro::wet`]) and the pressure's force and moment about the centre are applied for the step, the moment as a
+//! couple. The shell is placed at the step's midpoint, the body's pose carried half a step on at its velocity: the
+//! physics moves a body by the mean of its start and end velocities (the trapezoid rule), and a restoring force read
+//! at the start of the step would pump the bob's energy up by `(ω h)²/2` a step (1 % a half swing at 3 rad/s and
+//! 240 Hz), where read at the midpoint it holds it.
+//!
+//! The hull's infinite-frequency added inertia, given at its floating draft, is set on the body
+//! (`World::set_added_inertia`), which takes it implicitly inside the articulated pass, so an added mass above the
+//! hull's own (a box's heave, §4.1) stays stable at any step. It is held whole while at least half the floating
+//! displacement is wetted and taken down in a straight line to nothing as the hull leaves the water. That hold and
+//! fade are a choice; the estimate from the hull's own sections comes with the radiation damping.
+
+use kn_hydro::{HydroMesh, Wetted, wet};
+use kn_math::DQuat;
+use kn_physics::{AddedInertia, BodyId, World};
+use kn_units::{CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared};
+
+use crate::body::apply;
+
+/// The fraction of the floating displacement from which the added inertia is held whole.
+const HELD_FROM: f64 = 0.5;
+
+/// A body's hull.
+#[derive(Clone, Debug)]
+pub struct HullBody {
+    /// The body.
+    pub body: BodyId,
+    /// Its shell, body axes about its centre of mass.
+    pub shell: HydroMesh,
+    /// The water it carries with it at its floating draft.
+    pub added: AddedInertia,
+    /// The volume it displaces floating.
+    pub floating: CubicMeters,
+    last: Wetted,
+    set: AddedInertia,
+}
+
+impl HullBody {
+    /// `body` with `shell`, carrying `added` when it displaces `floating`.
+    #[must_use]
+    pub fn new(body: BodyId, shell: HydroMesh, added: AddedInertia, floating: CubicMeters) -> Self {
+        Self { body, shell, added, floating, last: Wetted::default(), set: AddedInertia::NONE }
+    }
+
+    /// What the water did at the last step, world axes, the moment about the centre of mass.
+    #[must_use]
+    pub fn last(&self) -> Wetted {
+        self.last
+    }
+
+    /// Puts the water's pressure and added inertia on the body for the coming step, in water of `density` whose
+    /// surface height at a point's `(x, z)` is `surface`. Returns `false`, doing nothing, for a body the world does not
+    /// move.
+    pub fn load(
+        &mut self,
+        world: &mut World,
+        density: KilogramsPerCubicMeter,
+        surface: &impl Fn(kn_math::DVec3) -> Meters,
+    ) -> bool {
+        let (Some(pose), Some((v, w))) = (world.pose(self.body), world.velocity(self.body)) else { return false };
+        let half = 0.5 * world.settings().step.value();
+        let (position, rotation) = (pose.position + v * half, DQuat::from_scaled_axis(w * half) * pose.rotation);
+        let gravity = MetersPerSecondSquared::new(world.settings().gravity.length());
+        let wetted = wet(&self.shell, (position, rotation), (density, gravity), surface, position);
+        let share =
+            kn_math::det::clamp(wetted.volume.value() / (HELD_FROM * self.floating.value().max(1e-12)), 0.0, 1.0);
+        let added = AddedInertia {
+            mass: self.added.mass * share,
+            coupling: self.added.coupling * share,
+            inertia: self.added.inertia * share,
+        };
+        if added != self.set && !world.set_added_inertia(self.body, added) {
+            return false;
+        }
+        self.set = added;
+        apply(world, self.body, pose.position, wetted.force, wetted.moment);
+        self.last = wetted;
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -6,14 +6,18 @@
 //! - [`split`]: that split, a 6 × 6 symmetric eigendecomposition by Jacobi rotations.
 //! - [`rotor`]: a rotor on a body, stepped at its carrier's motion and loading its spinning leaf, and a freewheel
 //!   from an engine's shaft (plan 1.22).
+//! - [`hull`]: a hull's shell in the water, its hydrostatic pressure applied each step and the water it carries set
+//!   as added inertia (plan 1.23).
 //! - [`cooling`]: a cooling path's air fed through its stacked radiator cores in the heat network.
 
 pub mod body;
 pub mod cooling;
+pub mod hull;
 pub mod rotor;
 pub mod split;
 
 pub use body::{AeroBody, Medium, Mounted};
 pub use cooling::CoolingPath;
+pub use hull::HullBody;
 pub use rotor::{RotorMount, freewheel};
 pub use split::Split;

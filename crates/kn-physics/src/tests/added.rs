@@ -3,7 +3,7 @@
 
 use kn_math::{DMat3, DVec3};
 
-use crate::{AddedInertia, BodyDesc, BodyId, MassProperties, Material, Pose, Settings, Shape, World};
+use crate::{AddedInertia, BodyDamping, BodyDesc, BodyId, MassProperties, Material, Pose, Settings, Shape, World};
 
 /// A 0.2 m steel cube at 5 m, its mass and its principal inertia.
 fn cube(w: &mut World) -> (BodyId, f64, f64) {
@@ -68,4 +68,22 @@ fn a_coupled_added_inertia_turns_a_body_pushed_straight() {
     let (a, alpha) = (100.0 * (i + 4.0) / det, -c * 100.0 / det);
     assert!((v.x - a * h).abs() < 1e-6 * a * h, "{} against {}", v.x, a * h);
     assert!((omega.z - alpha * h).abs() < 1e-6 * alpha.abs() * h, "{} against {}", omega.z, alpha * h);
+}
+
+/// None is none: a body given added inertia and damping takes [`AddedInertia::NONE`] and [`BodyDamping::NONE`] back
+/// (they were refused, the check's scale being zero), and then falls under gravity as if it had never had either:
+/// `g h` after one step, to 1e-12.
+#[test]
+fn none_takes_added_inertia_and_damping_off() {
+    let mut w = World::default();
+    let (body, _, _) = cube(&mut w);
+    let mass = DMat3::from_diagonal(DVec3::new(0.0, 20.0, 0.0));
+    assert!(w.set_added_inertia(body, AddedInertia { mass, ..AddedInertia::NONE }));
+    assert!(w.set_body_damping(body, BodyDamping { linear: mass, ..BodyDamping::NONE }));
+    assert!(w.set_added_inertia(body, AddedInertia::NONE));
+    assert!(w.set_body_damping(body, BodyDamping::NONE));
+    w.step();
+    let want = w.settings().gravity.y * w.settings().step.value();
+    let (v, _) = w.velocity(body).unwrap();
+    assert!((v.y - want).abs() < 1e-12, "{} against {want}", v.y);
 }

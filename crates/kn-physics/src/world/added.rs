@@ -53,6 +53,10 @@ pub(super) fn is_symmetric_psd(mass: DMat3, coupling: DMat3, inertia: DMat3) -> 
     if blocks.iter().any(|m| !m.to_cols_array().iter().all(|x| x.is_finite())) {
         return false;
     }
+    if blocks.iter().all(|&m| m == DMat3::ZERO) {
+        // None: valid, and the scale below would be zero (its regularised inverse infinite, `0 × ∞` NaN).
+        return true;
+    }
     let trace = |m: DMat3| m.x_axis.x.abs() + m.y_axis.y.abs() + m.z_axis.z.abs();
     let scale = kn_math::det::max(trace(mass) + trace(inertia), f64::MIN_POSITIVE);
     let tiny = 1e-12 * scale;
