@@ -14512,10 +14512,31 @@ vented mass equal to the receiver's loss. Left: the compressible hose (PNE-03), 
   TP-410 §1.3), which PNE-03 checks. But a brake pipe is a wave: a train's brakes apply as the pressure drop travels
   down it at about the speed of sound. A line with friction alone turns that into slow diffusion. With the column's
   inertia, a chain of lines and receivers is a lumped transmission line and carries the drop at `√(R T)`
-  (Beater, *Pneumatic Drives*, §2.4).
+  (the lumped transmission line's `1/√(L′C′)`).
 - **Checks:** PNE-03, the hose's drop, 27,800 Pa within 5 % (a step long against the column's time, so the flow is
   steady); the slopes against central differences within 1e-5 in both turbulent directions and laminar; a 280 m line
   of twenty 32 mm × 14 m lines, vented at its head, falls 0.1 bar at its tail within 5 % of 0.965 s (280 m over
   290.1 m/s), stepped at 1 ms and at 4 ms. UIC 540 asks a brake pipe for at least 250 m/s; the line gives about
   290 m/s, the isothermal speed, since its receivers are held at the air's temperature.
 - **Next:** each wagon's distributor and the driver's brake valve, then the pipe on the train's wheels (plan 1.14).
+
+## 332. The brake distributor and the self-lapping relay valve (2026-12-18)
+
+- **What:** the gas domain gains `Relay`, a self-lapping relay valve that feeds its delivery from a supply or exhausts
+  it to the atmosphere toward a set pressure, each poppet opening in proportion over a 0.05 bar band, its openings
+  following the delivery within the step (a driver's brake valve, or a distributor's cylinder valve); and
+  `Distributor`, a graduated train brake distributor. The ISO 6358 law moves into one `Orifice` that `Valve`, `Relay`
+  and `Distributor` share, unchanged.
+- **The distributor:** the pipe charges the auxiliary reservoir through a check valve and, while released, the
+  control reservoir through a choke. A fall of the pipe 0.1 bar under the control reservoir applies the brake: the
+  control reservoir is cut off and the cylinder fills from the auxiliary reservoir toward `k (p_control − p_pipe)`,
+  `k` 3.8/1.5, at most 3.8 bar (UIC 540); as the pipe rises the target falls with it, and within 0.05 bar of the
+  control reservoir the brake releases. Insensitivity to a slow fall comes from the choke itself, as in a real
+  distributor: the control reservoir follows a slow fall and lags a fast one.
+- **Checks** (a rig of a driver's relay, a wagon's pipe, 150 L auxiliary, 9 L control and an 8 L cylinder, a P
+  distributor whose chokes were sized by integrating the ISO law by hand for the middles of UIC 540's windows):
+  half service 1.877 bar (1.9 ± 0.1), full service 3.777 bar and emergency 3.800 bar (3.8 ± 0.1); EN 15355's
+  sensitivity, 0.6 bar in 6 s applies (1.45 bar), and insensitivity, 0.3 bar in 60 s leaves the cylinder at 0;
+  emergency fill to 95 % in 4.03 s (P: 3 to 5 s) and release to 0.4 bar in 17.9 s (P: 15 to 20 s).
+- **Next:** the brake pipe on the train: a pipe and a distributor per wagon, the cylinder's force through the rigging
+  onto the wheels, and a parted train venting both halves.

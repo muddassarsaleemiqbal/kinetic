@@ -4,13 +4,18 @@
 //! Drives*, Springer 2007, ch. 2).
 
 mod air;
+mod distributor;
+mod orifice;
 mod pipe;
 mod receiver;
+mod relay;
 mod supply;
 mod valve;
 
 pub use air::{AIR, ATMOSPHERE, Gas, REFERENCE_DENSITY, REFERENCE_TEMPERATURE};
+pub use distributor::{Distributor, Graduation};
 pub use pipe::Pipe;
 pub use receiver::{Receiver, Walls};
+pub use relay::Relay;
 pub use supply::Supply;
 pub use valve::Valve;

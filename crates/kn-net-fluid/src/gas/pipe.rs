@@ -7,7 +7,7 @@
 //! the gas's acceleration as it expands. Steady, it is exactly the isothermal compressible pipe equation
 //! `(p₁² − p₂²) / (2 R T) = G² (f L / (2 d) + ln(p₁ / p₂))`, since `p₁² − p₂² = 2 p̄ (p₁ − p₂)` (White, *Fluid
 //! Mechanics*, §9.7; Crane Technical Paper No. 410, §1.3). The first term is the column's inertia (the lumped
-//! momentum equation of a line: Beater, *Pneumatic Drives*, §2.4), so a train of pipes and receivers carries a pressure
+//! momentum equation of a line, as a transmission line's inductance), so a train of pipes and receivers carries a pressure
 //! wave at about the speed of sound, as a brake pipe does, rather than diffusing it. It holds no gas itself: its volume
 //! belongs at its nodes as receivers. Each step solves for the flow by Newton's method kept inside a bracket (the
 //! residual rises steadily with the flow), backward Euler in the inertia.

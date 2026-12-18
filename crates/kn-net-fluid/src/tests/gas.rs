@@ -167,7 +167,7 @@ fn a_hoses_slopes_are_its_flows() {
 /// A brake pipe's length, 20 lines of 32 mm × 14 m with their volumes at their ends, held at the air's temperature and
 /// charged to 5 bar, vented at its head: the drop reaches its tail after the line's length over the speed of sound at
 /// constant temperature, `√(R T)` = 290.1 m/s (a lumped line of inertance `1/A` and capacity `A/(R T)` per metre
-/// carries a wave at `1/√(L′C′)`: Beater, *Pneumatic Drives*, §2.4), 0.965 s. The front is taken where the tail has
+/// carries a wave at `1/√(L′C′)`, as a transmission line does), 0.965 s. The front is taken where the tail has
 /// fallen 0.1 bar, two fifths of the first wave's drop; tolerance 5 %, friction slowing the front's foot. Stepped at
 /// 1 ms and at 4 ms (a twelfth of a line's 48 ms).
 #[test]
