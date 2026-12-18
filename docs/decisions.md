@@ -13382,3 +13382,24 @@ half full of 2 m has a 2.80 s first period, settles on the level surface at a st
 about its free surface swings 2.55 times its level share (the closed form to 1 %), inside the design's 2–3 times.
 Still to come: the coupling that puts the water's mass and centre on the hull's body each step, trapped air and the
 drowned weir.
+
+## 297. Kelvin wakes are ring buffers of packet nodes on Kelvin's circles, whose crowding makes the 19.47° cusp (plan 1.23, part 10, HYDW-09) (2026-12-18)
+
+**Context.** `docs/design/air-water-hydro.md` §4.4 has each moving hull leave 32 wave-packet nodes, one every 0.5 s,
+fading over 16 s, amplitude `√(R_W/(ρ g B))`, spreading as `r^{−1/2}`, summed in emitter order and never felt by the
+hull that made them. It does not say what one node's wave is. HYDW-09 asks that a boat at 10 m/s passing 15 m abeam
+of a skiff reach it with its wake at the cusp angle, 19.47° within 2°, and roll it.
+
+**Decision.** `kn-hydro::wake` gives each node Kelvin's construction: the waves a point of the track sent out `τ` ago
+that keep pace with the hull lie on the circle `d = ½ U τ cos θ` through it, with `k = g/(U cos θ)²`. A node's wave is a
+Gaussian packet one node's spacing wide on that circle, moving at the group speed with its crests at the phase speed,
+spread as `d^{−1/2}` beyond a transverse wavelength and faded by `cos²` over its life. Nothing is put on the cusp by
+hand: every circle touches the `arcsin(1/3)` lines, so the packets crowd and add there. The velocity is the deep-water
+orbital velocity of the same wave. `sample` leaves out the asking hull's own wake and sums the rest in emitter order;
+`amplitude` is the design's `√(R_W/(ρ g B))`, with the factor 1. The 9-probe spatial grid and the GPU buffer are the
+coupling's and the renderer's.
+
+**Effect.** In HYDW-09 the highest wave reaches the skiff with the boat 42.0 m past, 19.65° against Kelvin's 19.47°,
+and the water a metre either side of the skiff's centre line differs by up to 0.59 of the amplitude, so it rolls. A hull
+sampling its own wake gets exactly nothing; nothing runs ahead of a hull; the sum is the same in any order of wakes.
+The cusp comes out near 20° at 30 m abeam too; closer than about 10 m the packets' width blurs it (15° at 8 m).

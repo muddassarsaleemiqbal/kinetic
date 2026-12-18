@@ -9,6 +9,7 @@
 //! - [`resist`]: a displacement hull's calm-water resistance from its particulars: ITTC 1957 friction and Holtrop &
 //!   Mennen's form factor and wave-making hump.
 //! - [`slam`]: Wagner's slamming pressure on each panel as it strikes the water.
+//! - [`wake`]: a moving hull's Kelvin wake as a ring buffer of wave packets, felt by every other hull.
 //! - [`waterjet`]: a waterjet's momentum thrust.
 //!
 //! The crate is the water's forces alone: no bodies, no world (`airwater` group). A caller gives the shell's pose and
@@ -22,6 +23,7 @@ pub mod planing;
 pub mod propeller;
 pub mod resist;
 pub mod slam;
+pub mod wake;
 pub mod waterjet;
 pub mod wet;
 
@@ -30,4 +32,5 @@ pub use planing::{Equilibrium, Planing};
 pub use propeller::{BSeries, Immersion, Loads};
 pub use resist::{Hull, Water};
 pub use slam::{Impact, Slamming};
+pub use wake::{Wake, WakeSample};
 pub use wet::{Wetted, wet};

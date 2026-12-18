@@ -409,6 +409,11 @@ To let boats genuinely rock and surf each other's wakes without a 128 km 2D shal
   wake), in ID order after the spatial query — and passes the exact same buffer to the GPU water shader so the drawn
   Kelvin V-wake matches the physical wake! A hull samples wakes at its **9 probes only**, never per vertex (§3.2).
 
+> **As built (plan 1.23, part 10, `decisions.md` §297).** `kn-hydro::wake` gives each node Kelvin's construction: a
+> Gaussian packet on the circle `d = ½ U τ cos θ` with `k = g/(U cos θ)²`, moving at the group speed with its crests
+> at the phase speed. Every such circle touches the `arcsin(1/3)` lines, so the packets crowd there and the cusp comes
+> out of the sum (19.65° in HYDW-09). The spatial grid of segments and the shader buffer are still to come.
+
 ---
 
 ## 5. Marine propulsion and steering
