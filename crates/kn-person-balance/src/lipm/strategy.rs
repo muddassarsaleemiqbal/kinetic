@@ -58,6 +58,8 @@ pub struct Stance {
     pub height: Meters,
     /// The sole's centre-of-pressure reach.
     pub foot: FootRange,
+    /// The boot sole's width.
+    pub sole_width: Meters,
     /// How far ahead of the ankles the centre of mass stands quietly.
     pub lead: Meters,
     /// The hip strategy's torque.
@@ -83,6 +85,7 @@ impl Stance {
             mass: layout.mass(),
             height: Meters::new(layout.centre_of_mass().y),
             foot: FootRange::of(layout),
+            sole_width: layout.sole().1,
             lead: Meters::new(QUIET_LEAD * h),
             hip_torque: NewtonMeters::new(150.0),
             hip_angle: Radians::new(40.0 * (core::f64::consts::PI / 180.0)),

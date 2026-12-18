@@ -14812,3 +14812,36 @@ times are to be re-examined before (e) is set.
 stance's centre of mass 0.0228 H ahead of the ankles (4 cm); the recovery step's 0.10 s reaction, 0.20 s swing and
 0.49 H longest step, chosen together so lean-and-release meets the published means: (e) is a calibration of these,
 not an independent check.
+
+## 342. Moving supports: the gated feed-forward, the lean over the resting centre of pressure, and the ride model (plan 1.33, part 3) (2026-12-18)
+
+**Context.** §2.2 evaluates the capture point in the support's frame: effective gravity
+`g − (a_p + α×r + ω×(ω×r) + 2ω×v_rel)`, an upright axis clamped to 30°, and only the acceleration that has persisted
+40 ms fed forward, then low-passed at 4 Hz. PER-03 asks for an 11.5° ± 1.5° lean on a truck bed at 2 m/s² (jerk
+5 m/s³), no step side-on with a 0.30 m stance, at most one step facing forward with the feet together, a slip on ice
+(μ 0.10), no step on a crane swaying ±0.1 m (and ±0.2 m side-on) at 0.4 Hz, and no step for a one-step 30 m/s² spike.
+
+**Decision.**
+- **`kn-person-balance::platform`** holds the frame (`Support`, `effective_gravity`, `up_axis`, `slips`), the gate and a
+  reduced sagittal ride model at 240 Hz that checks them; the full body on a moving deck is part 8.
+- **The gate** keeps a ring of the last ten accelerations indexed by the step number (so the same steps give the same
+  bits). Each axis passes the smallest magnitude it held over the window when it kept one sign throughout, else zero:
+  "the part that persisted". A one-step spike passes nothing, a step change passes in full after 40 ms. The 4 Hz
+  low-pass is the exact first-order factor `1 − e^{−2π·4·dt}`.
+- **The lean target is over the resting centre of pressure**: `ξ* = x_rest + a_ff/ω²`, with the law
+  `p = ξ − a_ff/ω² − ξ̇*/ω + k (ξ − ξ*)`, k = 2, clamped to the reach. A target that kept the centre of pressure a fifth
+  of the reach from the edges was tried and rejected: its lean target stays put until the centre of pressure
+  saturates, and side-on it stepped at every reach tried.
+- **A step is taken** only when the centre of pressure that would hold the capture point still, `ξ − a_ff/ω²`, lies
+  past the reach plus the hip's margin; it shifts the stance to where the capture point's equilibrium will stand.
+  Judging by the raw ZMP (with its gain) made the spike step, so the gain is kept out of the criterion.
+- **Side-on the reach** is the ankles' spacing plus 80 % of the sole's half-width on each side (as along the sole).
+- **The boots' friction demand** is `|a + ẍ|/g`; past μ the ride reports a slip.
+
+**Checked (PER-03 on the reduced model):** (a) dry, side-on: 0 steps, lean 11.53°, peak demand 0.26; facing forward:
+one step, no fall, lean 11.53°, peak demand 0.37 (< 0.75); ice: slips both ways. (b) ±0.1 m: 0 steps both ways;
+±0.2 m side-on: 0 steps (facing forward takes steps, which PER-03 allows). (c) spike: 0 steps, the centre of mass's
+velocity over the ground changes by 0.142 m/s (< 0.15; PER-03 names the pelvis, which the full body in part 8 checks).
+Effective gravity at 2 m/s² tilts the upright 11.53° to 1e-12; the clamp holds 30°.
+
+**Estimates (no public source in hand):** the side-on reach's 80 % of the sole's half-width; the tracking gain 2.
