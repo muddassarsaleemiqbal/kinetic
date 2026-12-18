@@ -48,6 +48,8 @@ pub struct Person {
     pub(crate) set: [[Option<RowSet>; 3]; 14],
     /// The ankles' torques as last asked, low-passed ([`crate::stand`]).
     pub(crate) ankle_torques: [DVec3; 2],
+    /// The hip strategy's pike: its direction along the heading and the time left of its hold and return, s.
+    pub(crate) pike: (f64, f64),
     /// Each joint's anchor in its parent's frame.
     pub(crate) anchors: [DVec3; 14],
     /// Each foot's stance row, shank against the ground it stands on, and that ground ([`crate::hold`]).
@@ -146,6 +148,7 @@ impl Person {
             gains,
             set: [[None; 3]; 14],
             ankle_torques: [DVec3::ZERO; 2],
+            pike: (0.0, 0.0),
             anchors,
             stance_rows: [None; 2],
         })

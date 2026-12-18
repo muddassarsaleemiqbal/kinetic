@@ -14956,3 +14956,31 @@ on level ground and on a 20° slope with under 1 mm of motion in 1 s and under 1
 **Estimates (no public source in hand):** the 2.5 Hz drive frequency; the ankle at 1.5 times gravity's stiffness;
 the boot's friction 0.7 and clothing's 0.5; the 8 Hz smoothing; the 5 % cap, 0.01 rad turn and 1 mrad stray
 thresholds; the stops' 3° margin.
+
+## 346. Pushes in the world: the ankles, then a timed hip pike; what the feet do under a push (plan 1.33, part 7) (2026-12-18)
+
+**Context.** PER-02 asks the person to take 25 N·s at the pelvis without a step, and to take at most Δv
+0.45–0.55 m/s with the feet in place, ankles and hips together; §2.1 models the hips as Pratt et al.'s flywheel, a
+bang-bang torque that moves the centroidal moment pivot ahead and back.
+
+**Decision.**
+- **The ankles act first**, by §345's law. When the capture point leaves the soles' reach along the heading, the
+  **hips pike toward it**: both hips' targets flex 60° (extend, for a push from the front) for 0.25 s, then return
+  to rest over as long again before they may pike again. The hip drives' strength clamps their torque, so the pike is
+  the flywheel's bang-bang torque with its time set by the trunk's travel.
+- **Open loop by design**: a pike is a short burst whose effect comes after it ends; a law that steered the trunk
+  by the capture point would feed the trunk's own swing back into it. The angle and time come from a sweep with the
+  pike started on the push's step (40° to 80°, 0.15 to 0.25 s): 40° for 0.25 s took Δv 0.475 m/s, 60° took 0.50,
+  80° slid the feet 5–7 cm; 0.15 s took less. Started by the capture point, as it is here, 60° for 0.25 s takes
+  0.475 m/s and loses 0.50.
+
+**Checked:** 25 N·s (0.31 m/s): the centre of mass goes 7.9 cm ahead of the ankles and comes back, no step, the
+person standing still within 3 s. The feet-in-place limit lies between 38 and 40 N·s (Δv 0.475–0.50 m/s), inside
+PER-02 (d)'s 0.45–0.55; the test pins 36 N·s recovered and 44 N·s not.
+
+**Found, in `kn-physics` (not changed here):** a standing foot slides under a push through the body's tree: 6 mm at
+25 N·s and 1.4 cm at 36 N·s at 240 Hz with one substep, the friction on the foot pointing the way it slides; four
+substeps cut the 25 N·s slide to 1.2 mm, more contact sweeps change nothing, and a lone box or a jointed pair holds
+still on a 20° slope. It is reported, not worked around.
+
+**Estimates (no public source in hand):** the 60° pike and its 0.25 s, past §2.1's low end of 40°.

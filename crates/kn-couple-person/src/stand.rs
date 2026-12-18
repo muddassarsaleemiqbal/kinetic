@@ -1,4 +1,5 @@
-//! Standing still: every joint held at rest, and the ankles' torques from the capture point (§2.1).
+//! Standing still: every joint held at rest, the ankles' torques from the capture point, and the hips' pike when the
+//! ankles cannot hold it (§2.1).
 //!
 //! Standing, the body is a stiff pendulum on its ankles, and the ankles move the centre of pressure under the soles
 //! to bring the capture point to the quiet-stance point 4 cm ahead of them (`docs/decisions.md` §341). The torques
@@ -7,7 +8,7 @@
 //! ground and the legs stand upright; the weight's line is vertical, so the same law holds with the soles' reach
 //! measured across the ground.
 
-use kn_math::{DVec3, det};
+use kn_math::{DQuat, DVec3, det};
 use kn_person_balance::lipm::{G, Stance};
 use kn_person_body::{Joint, Segment};
 use kn_physics::World;
@@ -20,6 +21,11 @@ use crate::statics::Support;
 const GAIN: f64 = 2.0;
 /// The ankle torques' low-pass corner, Hz: estimate (`docs/decisions.md` §345).
 const SMOOTHING: f64 = 8.0;
+/// How far the hips flex in the hip strategy, degrees: estimate, past §2.1's low end of 40° (`docs/decisions.md`
+/// §346).
+const PIKE: f64 = 60.0;
+/// How long the hips hold the pike, s: estimate (§346).
+const PIKE_TIME: f64 = 0.25;
 
 impl Person {
     /// The posture that stands still, facing `heading` (a horizontal unit vector, world): every joint at rest, and
@@ -44,8 +50,6 @@ impl Person {
         let half = 0.5 * stance.mass.value() * G;
         let torque = |j: Joint| {
             let a = self.ankle(world, j)?;
-            let shank = self.body(j.parent()).and_then(|b| world.pose(b))?;
-            let _ = shank;
             // Each foot's centre of pressure sits level with its own ankle across the body, `p` along it; the
             // ground's push there turns the shank about the ankle by `d × (N ŷ)`.
             let d = heading * (p + (ankles - a).dot(heading));
@@ -67,7 +71,38 @@ impl Person {
             let at = a + heading * (p + (ankles - a).dot(heading));
             Some(Support { at, load: half })
         });
-        Posture { soles, ankle_torques: out, feet, ..Posture::default() }
+        let mut posture = Posture { soles, ankle_torques: out, feet, ..Posture::default() };
+        let pike = self.pike(xi, heel, toe, world.settings().step.value());
+        for j in [Joint::HipLeft, Joint::HipRight] {
+            if let (Some(o), Some(axes)) = (posture.offsets.get_mut(j.index()), self.axes.get(j.index())) {
+                *o = DQuat::from_axis_angle(axes[0], pike);
+            }
+        }
+        posture
+    }
+
+    /// The hip strategy (§2.1, Pratt et al. 2006's flywheel): once the capture point leaves the soles' reach, the
+    /// hips flex toward it (the trunk pikes over a forward push, arches back from a backward one) by [`PIKE`] for
+    /// [`PIKE_TIME`], then return to rest over as long again before they may pike again. The drives' strength
+    /// clamps the hips' torque, so the pike is §2.1's bang-bang flywheel. The flexion angle this step, rad.
+    fn pike(&mut self, xi: f64, heel: f64, toe: f64, step: f64) -> f64 {
+        let (sign, left) = self.pike;
+        if left > 0.0 {
+            self.pike = (sign, left - step);
+            return if left > PIKE_TIME { sign * PIKE.to_radians() } else { 0.0 };
+        }
+        let out = if xi > toe {
+            1.0
+        } else if xi < heel {
+            -1.0
+        } else {
+            0.0
+        };
+        if out == 0.0 {
+            return 0.0;
+        }
+        self.pike = (out, 2.0 * PIKE_TIME - step);
+        out * PIKE.to_radians()
     }
 
     /// How far behind and ahead of the ankles' midpoint, along `heading`, the soles' functional reach goes: the
