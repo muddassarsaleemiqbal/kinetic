@@ -56,6 +56,11 @@ impl Pad {
         }
     }
 
+    /// Fits new pads of the same lining: a service insert swapped (`damage-wear-wear-faults.md` §4.2).
+    pub fn renew(&mut self) {
+        self.worn = 0.0;
+    }
+
     /// The thickness worn so far.
     #[must_use]
     pub const fn worn(&self) -> Meters {

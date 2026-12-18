@@ -415,6 +415,19 @@ Every single fault is a **real physical state variable** on a placed module, con
    parts & fluid cost in career) — **never a vehicle respawn!** Structural bends, dents and broken modules remain
    explicitly listed for repair or replacement so quick service keeps upkeep fun without erasing real crashes.
 
+**As built (plan 1.28, `decisions.md` §356).** `kn-fault` (damage, rank 13) holds §4.1's table as code with no
+health number anywhere: an `Inspect` trait that each part's own state answers (a pad's lining left, a fluid's water,
+a filter's drop at rated flow against its terminal drop, a bush's clearance, a bearing's life used, a contact's or an
+insulation's resistance, rust lost, a crack's ratio), each `Fault` naming the `Tool` families that find it, what they
+read and its `Fix`. `inspect` shows only what the tools in hand find; `quick_service` runs each part's `Service`
+(swap an insert past its threshold, drain and refill, grease every joint) and lists every fault left, which it never
+touches. Thresholds: pads at three quarters of the lining, brake fluid at 3 % water, oil at its drain interval, 3 %
+soot or a 25 % move of its 100 °C viscosity, a filter at its terminal drop, a joint dry below a quarter of its grease
+and knocking at twice its new clearance, a contact past 50 mΩ, insulation under IEC 60364-6's 1 MΩ, rust past 1 µm.
+`kn-couple-damage`'s `FuseSlot` makes a network fuse a service insert. WR-13 passes at the module level with a cracked
+weld standing in for the bent wing until panels deform (1.27); the bay, its tools in the hand and billing come with
+the game.
+
 ---
 
 ## 5. Data layout, validation cases (`WR-01` to `WR-15`) and edge cases

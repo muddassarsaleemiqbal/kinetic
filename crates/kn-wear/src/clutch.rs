@@ -99,6 +99,13 @@ impl Clutch {
         Meters::new(depth)
     }
 
+    /// Fits a new driven plate of the same facing: a service insert swapped, clean and unglazed.
+    pub fn renew(&mut self) {
+        self.worn = 0.0;
+        self.glazed = false;
+        self.oil = 0.0;
+    }
+
     /// The depth each facing has worn.
     #[must_use]
     pub const fn worn(&self) -> Meters {

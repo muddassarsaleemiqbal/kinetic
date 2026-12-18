@@ -88,6 +88,13 @@ impl Oil {
         self.shear = SHEAR_MAX - (SHEAR_MAX - self.shear) * keep;
     }
 
+    /// Drains it and refills with new oil of the same grade.
+    pub fn renew(&mut self) {
+        self.oxidation = 0.0;
+        self.shear = 0.0;
+        self.soot = 0.0;
+    }
+
     /// Adds soot blown past the rings, as a mass fraction of the oil.
     pub fn add_soot(&mut self, share: f64) {
         self.soot = (self.soot + share.max(0.0)).min(SOOT_MAX);

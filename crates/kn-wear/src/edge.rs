@@ -46,6 +46,11 @@ impl Edge {
         Meters::new(depth)
     }
 
+    /// Fits a new edge or tooth of the same kind: a service insert swapped.
+    pub fn renew(&mut self) {
+        self.worn = 0.0;
+    }
+
     /// The depth worn so far.
     #[must_use]
     pub const fn worn(&self) -> Meters {

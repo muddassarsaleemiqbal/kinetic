@@ -3,6 +3,7 @@
 mod brake;
 mod hose;
 mod relay;
+mod workshop;
 
 use kn_net_core::stamp::{at, shunt};
 use kn_net_core::{Ctx, Element, Node};

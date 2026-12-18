@@ -59,6 +59,11 @@ impl Filter {
         Self { beta, capacity, clean, terminal, flow, viscosity, bypass, dirt: 0.0 }
     }
 
+    /// Fits a new element of the same kind: a service insert swapped.
+    pub fn renew(&mut self) {
+        self.dirt = 0.0;
+    }
+
     /// The share of contaminant the element captures, 1 − 1/β.
     #[must_use]
     pub fn efficiency(&self) -> f64 {

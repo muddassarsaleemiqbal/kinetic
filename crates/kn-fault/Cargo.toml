@@ -1,0 +1,17 @@
+[package]
+name = "kn-fault"
+version = "0.1.0"
+description = "Zero hidden health bars: every fault read from a part's own physical state, found only with the tool that shows it, and the workshop's Quick Service that swaps inserts, refills fluids and greases without touching structural damage."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-corrosion.workspace = true
+kn-fatigue.workspace = true
+kn-units.workspace = true
+kn-wear.workspace = true
+
+[lints]
+workspace = true

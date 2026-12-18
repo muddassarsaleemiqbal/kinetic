@@ -4,12 +4,15 @@
 //! - [`leak`]: a hose's weep or burst as an orifice from its line to the atmosphere.
 //! - [`vapour`]: wet brake fluid boiling in a hot caliper as a vapour pocket in the caliper's volume.
 //! - [`contact`]: a relay's contacts eroding with every switching and welding on an inrush.
+//! - [`fuse`]: a fuse in its holder as a workshop service insert ([`kn_fault`]).
 
 pub mod contact;
+pub mod fuse;
 pub mod leak;
 pub mod vapour;
 
 pub use contact::RelayWear;
+pub use fuse::FuseSlot;
 pub use leak::Leak;
 pub use vapour::VapourLock;
 

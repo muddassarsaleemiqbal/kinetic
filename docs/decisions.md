@@ -15257,3 +15257,29 @@ boiling point; a closing's erosion and weld are judged on the first step that ca
 (the weep's orifice law within 0.5 %, the burst within 1 % and the line falling to 118.5 bar) and WR-08 (Holm erosion
 within 1 % in the circuit, a weld that outlasts the coil) pass in the networks. `kn-fault` and WR-13 follow.
 
+
+## 356. Faults read from physical state in `kn-fault`, found by tool, with Quick Service that never touches structure (plan 1.28, part 5) (2026-12-18)
+
+**Context.** Plan §23 and `damage-wear-wear-faults.md` §4 forbid a hidden health bar: a fault is a real state, found
+on foot with a real tool, and the workshop's Quick Service does the real operations without respawning anything.
+WR-13 asks for four injected faults found only with tools and a service that leaves an unrelated bent wing as it
+was. The wear laws (§353–355) had the states but nothing read them as faults, chose when an insert is due or put
+them right.
+
+**Decision.** A new crate `kn-fault` (damage, rank 13) with two traits each part's own type answers: `Inspect`
+(its faults now, each with the tool families that find it, its reading and its fix) and `Service` (what Quick
+Service may do to it: swap an insert past its threshold, drain and refill, grease; a module or structure keeps the
+empty default). Tools are catalogue ids, not an enum, so a new tool needs no edit (R5). The service thresholds,
+chosen and recorded here: pads at 75 % of the lining worn; brake fluid at 3 % water, before DOT 4's 3.7 % wet point
+(155 °C, FMVSS 116); oil at its drain interval, 3 % soot (under the 4 % where it thickens) or a 25 % move of its
+100 °C viscosity; a filter when its indicator's drop at rated flow reaches the terminal drop; a joint dry below a
+quarter of its grease and due for a bush at twice its new clearance; a relay at 50 mΩ, ten times new; insulation
+under 1 MΩ, IEC 60364-6's minimum to 500 V; rust once 1 µm of metal has gone; a weld once its crack shows. The brake
+fluid tester joins `test_gauge_kit`'s presets. A network fuse becomes an insert through `kn-couple-damage`'s
+`FuseSlot`, since `kn-fault` may not reach the networks. `kn-wear`'s inserts and fluids gained `renew`.
+
+**Effect.** Nothing about a part's condition exists but its physical state. WR-13 passes at the module level: with
+no tool nothing is found; the meter finds the fuse, the gauges the hose and filter, the torch all four and the crack;
+Quick Service fits the fuse, the filter element and the pads, lists the hose and the crack bit for bit unchanged, and
+the lamp lights again. A cracked weld stands in for the bent wing until panels deform (1.27); the bay, tools held in
+the hands and billing arrive with the game. 1.28's crates are all in.
