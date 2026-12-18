@@ -17124,3 +17124,56 @@ fuse blowing only after, the coolant draining and its head falling. How fast it 
 0.2 bar the orifice's fixed laminar transition leaks about a quarter of the square-root law (issue #142). The dented
 collider (`DeformCage`, `update_sub_collider`), a crush between two bodies, and the fire's coupling into the world
 (plume heat, a heated beam's sag, ignition from hot surfaces, sparks and lightning) are the rest of 1.27.
+
+## 415. Plan 1.34, the person's motion: its crates and their layers, the limb's swivel solver, and a parametric gait before clips (plan 1.34, part 1) (2026-12-18)
+
+**Context.** Plan 1.34 builds `kn-person-motion` (motion matching over physics, foot IK) and `kn-person-interact`
+(arm IK onto real controls, cab doors and belts, climbing, carrying and pushing, tools on ports), done when PER-09 to
+14 are green and the hands track controls within 3 mm (`person-motion-interaction.md` §5.1). The roadmap words it as
+`kn-person-motion` driving `kn-couple-person`'s tree, but the `person` group uses the foundation alone
+(`crates/kn-guard/layers.txt`), so a person crate cannot see the world.
+
+**Decision: the layers.** `kn-person-motion` (person, rank 12) and `kn-person-interact` (person, rank 13) are laws on
+plain numbers, as `kn-person-balance` is; `kn-couple-person` (couple, rank 21) reads the bodies into them and sets the
+drive rows. The motion crate plans; the coupling crate drives.
+
+**Decision: one limb solver for arms and legs.** An arm (shoulder ball, elbow hinge, wrist ball) and a leg (hip ball,
+knee hinge, ankle ball) are the same seven-joint chain, solved in closed form by Tolani, Goswami & Badler's swivel
+angle (2000): the end joint from the tip and the end segment's turn, the hinge's bend by the law of cosines, the middle
+joint on its circle about the root–end line. The swivel is tried at the comfortable pole first, then 10° at a time
+out both ways, then 1° at a time, and the first that keeps all seven angles inside `kn-person-body`'s ranges is taken.
+A ball's angles are read as `Rz(flexion) · Rx(−abduction) · Ry(−twist)` in the right limb's frame (abduction out,
+twist external positive); a left limb is the right one mirrored across the mid-plane. The reach is held between
+`|L₁ − L₂| + 0.02 m` and `0.985 (L₁ + L₂)` (§2.1's soft extension); outside it the target is refused, not chased.
+
+**Decision: a parametric gait before clips.** §1's motion matcher searches clips whose licence fits a sold product;
+none is in hand (§1's own note on CMU and SFU), so the gait starts parametric: step length and cadence from the speed
+by the walk ratio (step length over cadence, about constant across speeds; Sekiya & Nagasaki 1998), the swing 0.8 of
+the step (swing 40 % of the cycle; Perry & Burnfield 2010), the walk ending at a Froude number of 0.5 (Alexander
+1989). The clip bank and its search tree are left for when clips exist; the gait's interface (a reference per joint)
+stays the one a matcher would fill.
+
+**Decision: the footfall plan and PER-05's envelope.** The ground is scanned along the new foot's line at 1 cm; a rise
+of more than 2 cm in 1 cm (about 63°) is an edge, anything gentler a slope. Past an edge the foot lands on the first
+level (one tread a step), the ankle over it and no part of the sole into a higher level: on a tread shorter than the
+sole the toe goes against the next riser and the heel overhangs the lower side going up, and the reverse going down.
+The rise is then held to the envelope: up to 0.400 m walked (ISO 2867; `structure.md`'s `step`), up to 1.15 m a mantle
+(§3.2a), higher refused; down more than 0.400 m a drop. The swing's ankle follows a minimum-jerk path along the
+ground and two cubic Hermite halves up and down, its apex the lowest that keeps the sole 6 cm (§2.1) over the highest
+ground at three probes, each probe taking the ground the sole passes over between its neighbours.
+
+**Also.** The sole is laid on the ground's normal within the ankle's range (−45° to 25° pitch, ±22° roll), and the
+pelvis comes down by the shortfall when a leg would stretch past 96 % (§2.1). A reference that jumps is blended out by
+Bollo's quintic inertialisation (GDC 2018) over §1's 0.15 s.
+
+**Checked.** PER-09's limbs: 1,000 random targets each for the right and left arm and leg, drawn by the forward
+kinematics of angles 5° inside the ranges and kept only within the reach: all solved, tips within 1e-14 m, the end's
+turn within 1e-7 rad, no NaN, no angle outside its range; 1.4 µs a solve for an arm and 0.6 µs for a leg in a release
+build (best of three passes). Free walk at 1.3 m/s: 110.4 steps a minute of 0.707 m (Perry & Burnfield's 113 and
+0.71 m). PER-05's plan: 180 mm stairs on 280 mm treads climbed and descended one tread a step with no sole into a
+higher level; 0.380 and 0.400 m walked, 0.401 and 0.480 m a mantle, a 0.6 m drop not a step. The swing over a stair's
+nose stays out of the ground and clears it by 6 cm at the probes.
+
+**Estimates (no public source in hand):** the elbow's pole (down, 0.3 back, 0.4 out) and the knee's (forward, 0.1
+out); the palm's grip point halfway along the hand; the walk ratio scaled with stature (0.0064 m·min at 1.755 m, the
+figure itself from memory); the slowest walk 0.3 m/s; the 2 cm-in-1 cm edge; the 1 cm kept from a level's edges.

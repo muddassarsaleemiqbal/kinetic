@@ -1,0 +1,16 @@
+[package]
+name = "kn-person-motion"
+version = "0.1.0"
+description = "The person's motion: the seven-joint limb's inverse kinematics by its swivel angle, a parametric walking gait and its footstep plan with the step-height envelope, the swing's clearing path, foot placement on uneven ground, and inertialised blends."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-units.workspace = true
+kn-person-body.workspace = true
+
+[lints]
+workspace = true

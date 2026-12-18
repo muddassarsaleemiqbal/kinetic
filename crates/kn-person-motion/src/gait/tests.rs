@@ -1,0 +1,132 @@
+//! The parametric gait's numbers, the footfall plan over stairs and steps (PER-05's envelope), and the swing's
+//! clearance.
+
+use kn_math::DVec3;
+use kn_units::{Meters, MetersPerSecond};
+
+use super::plan::{self, Envelope, Sole, Step};
+use super::{Cadence, SwingPath};
+
+/// The reference person's boot: 5.5 cm of heel behind the ankle, 22 cm of toe ahead, the ankle 6.8 cm up.
+const SOLE: Sole = Sole { heel: Meters::new(0.055), toe: Meters::new(0.22), ankle: Meters::new(0.068) };
+
+/// At 1.3 m/s a 1.755 m adult takes about 110 steps a minute of about 0.71 m (Perry & Burnfield 2010's free walk:
+/// 113 steps a minute, 0.71 m), each step 0.55 s with 0.44 s in the air; the walking limit is near 2.1 m/s.
+#[test]
+fn free_walk_cadence() {
+    let c = Cadence::at(MetersPerSecond::new(1.3), Meters::new(1.755));
+    let per_minute = 60.0 / c.time.value();
+    eprintln!("1.3 m/s: {per_minute:.1} steps/min, {:.3} m, swing {:.3} s", c.length.value(), c.swing.value());
+    assert!((per_minute - 110.3).abs() < 1.0, "{per_minute}");
+    assert!((c.length.value() - 0.706).abs() < 0.01);
+    assert!((c.length.value() * per_minute / 60.0 - 1.3).abs() < 1e-9);
+    let fastest = Cadence::fastest(Meters::new(1.755)).value();
+    assert!((fastest - 2.14).abs() < 0.02, "{fastest}");
+}
+
+/// A flight of stairs of `rise` and `tread`, its first riser at `x0`, `steps` of them, then a landing.
+fn stairs(x0: f64, rise: f64, tread: f64, steps: u32) -> impl Fn(f64, f64) -> f64 {
+    move |x: f64, _z: f64| {
+        if x < x0 {
+            return 0.0;
+        }
+        let k = ((x - x0) / tread).floor() + 1.0;
+        rise * k.min(f64::from(steps))
+    }
+}
+
+/// Walks the planner up (or down) a ground: each footfall from the other foot's, alternating sides.
+fn climb(ground: &impl Fn(f64, f64) -> f64, from: DVec3, steps: u32) -> Vec<Step> {
+    let mut feet = [DVec3::new(from.x, from.y, -0.09), DVec3::new(from.x, from.y, 0.09)];
+    let mut out = Vec::new();
+    for k in 0..steps {
+        let (stance, swing) = if k % 2 == 0 { (0, 1) } else { (1, 0) };
+        let aside = DVec3::new(0.0, 0.0, feet[swing].z - feet[stance].z);
+        let step = plan::next(feet[stance], aside, DVec3::X, Meters::new(0.7), &SOLE, &Envelope::PERSON, ground);
+        let Step::Walk(f) = step else {
+            out.push(step);
+            break;
+        };
+        feet[swing] = f.at;
+        out.push(step);
+    }
+    out
+}
+
+/// PER-05: standard 180 mm stairs (280 mm treads) are walked one tread a step, every ankle over its tread and no sole
+/// into a higher one; a
+/// 380 mm truck step is walked; a 480 mm block is refused for walking (a mantle), the boundary exact at 400 mm.
+#[test]
+fn per05_step_envelope() {
+    let flight = stairs(0.30, 0.18, 0.28, 6);
+    let steps = climb(&flight, DVec3::ZERO, 10);
+    let mut level = 0.0;
+    for s in &steps {
+        let Step::Walk(f) = s else { panic!("{s:?}") };
+        let (hi, _) = plan::under(f.at, DVec3::X, &SOLE, &flight);
+        assert!((hi - f.at.y).abs() < 1e-12, "sole into a higher level at {:?}", f.at);
+        assert!((flight(f.at.x, 0.0) - f.at.y).abs() < 1e-12, "ankle off its tread at {:?}", f.at);
+        assert!(f.rise.value() <= 0.18 + 1e-9);
+        level = f.at.y;
+    }
+    assert!((level - 6.0 * 0.18).abs() < 1e-9, "{level}");
+    for (rise, walked) in [(0.38, true), (0.400, true), (0.401, false), (0.48, false)] {
+        let block = move |x: f64, _z: f64| if x >= 0.35 { rise } else { 0.0 };
+        let next = plan::next(
+            DVec3::ZERO,
+            DVec3::new(0.0, 0.0, 0.18),
+            DVec3::X,
+            Meters::new(0.7),
+            &SOLE,
+            &Envelope::PERSON,
+            &block,
+        );
+        eprintln!("{rise} m: {next:?}");
+        match next {
+            Step::Walk(f) => assert!(walked && (f.rise.value() - rise).abs() < 1e-12),
+            Step::Mantle(f) => assert!(!walked && (f.rise.value() - rise).abs() < 1e-12),
+            other => panic!("{other:?}"),
+        }
+    }
+    // Down the same flight: one tread a step, and a 0.6 m drop is not a step.
+    let top = 6.0 * 0.18;
+    let down = move |x: f64, z: f64| top - flight(-x + 2.0, z);
+    let steps = climb(&down, DVec3::ZERO, 10);
+    assert!(steps.iter().all(|s| matches!(s, Step::Walk(f) if f.rise.value() >= -0.18 - 1e-9)), "{steps:?}");
+    let ledge = |x: f64, _z: f64| if x >= 0.3 { -0.6 } else { 0.0 };
+    let next = plan::next(
+        DVec3::ZERO,
+        DVec3::new(0.0, 0.0, 0.18),
+        DVec3::X,
+        Meters::new(0.7),
+        &SOLE,
+        &Envelope::PERSON,
+        &ledge,
+    );
+    assert!(matches!(next, Step::Drop(_)), "{next:?}");
+}
+
+/// The swing over a stair's nose never dips into it, and clears the ground by 6 cm at the three probes.
+#[test]
+fn swing_clears_the_nose() {
+    let flight = stairs(0.30, 0.18, 0.30, 6);
+    let ankle = SOLE.ankle.value();
+    let from = DVec3::new(-0.35, ankle, 0.09);
+    let to = DVec3::new(0.37, 0.18 + ankle, 0.09);
+    let path = SwingPath::over(from, to, DVec3::X, &SOLE, &flight);
+    let mut least = f64::INFINITY;
+    for k in 0..=200 {
+        let p = path.at(f64::from(k) / 200.0);
+        let (hi, _) = plan::under(p, DVec3::X, &SOLE, &flight);
+        least = least.min(p.y - ankle - hi);
+    }
+    let probes = [0.25, 0.5, 0.75].map(|s| {
+        let p = path.at(s);
+        p.y - ankle - plan::under(p, DVec3::X, &SOLE, &flight).0
+    });
+    eprintln!("apex {:.3} m, least clearance {:.3} m, at the probes {probes:.3?}", path.apex, least);
+    // Never into the ground (it touches at lift-off and at the footfall), and 6 cm clear at the probes.
+    assert!(least > -1e-9, "{least}");
+    assert!(probes.iter().all(|c| *c >= super::swing::CLEARANCE - 1e-9), "{probes:?}");
+    assert!((path.at(0.0) - from).length() < 1e-12 && (path.at(1.0) - to).length() < 1e-12);
+}
