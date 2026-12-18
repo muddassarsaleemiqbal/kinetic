@@ -16,7 +16,7 @@ pub mod rail_rows;
 pub mod track_rows;
 pub mod tyre_rows;
 
-pub use coupler_rows::{Coupler, Hitch};
+pub use coupler_rows::{Buffered, Buffers, Coupler, Hitch};
 pub use rail_rows::{Axle, Rails, Wheelset};
 pub use track_rows::{Gear, Run, Track};
 pub use tyre_rows::{ASPHALT_MODULUS, ASPHALT_POISSON, BrakeHeat, Plane, Road, RoadPoint, Tyre};

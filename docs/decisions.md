@@ -14022,3 +14022,38 @@ softer than the gear's own loop. A harder hit bottoms the gear: 45 kJ at 3 m/s i
 m/s drives the shank past 2.2 MN and the knuckle breaks.
 
 Left for later in 1.14: the screw coupling and buffers, latching on contact, and the brake pipe parting with the train.
+
+## 314. Screw couplings and side buffers; the solver's step damping measured (2026-12-18)
+
+Plan 1.14's second coupler (`rail.md` §5.1; EN 15551, EN 15566). The screw coupling (`kn-couple-traction`,
+`coupler_rows::Buffered`) is three rows along the hooks' line: the hook, a compliant row that pulls only, past its
+slack, at its drawgear's stiffness, breaking above 1.25 times its proof load (`kn_rail::coupler::Screw`); and two side
+buffers, each its own row through the buffer heads 0.875 m either side, each a friction spring loaded in buff only. The
+buffer is the knuckle's draft-gear loop of §313 run one way, so that loop now lives in one place (`coupler_rows/gear.rs`)
+and both couplers use it, and the rows' bookkeeping (the hitches, their separation along a line and its rate) in another
+(`link.rs`).
+
+The buffer heads' sliding friction (`μ 0.15` greased, `0.35` dry), which damps two coaches' yaw, is not built yet: it
+needs a row across the heads, and comes with curving.
+
+Measured (`coupler_rows/tests/screw.rs`), two free 20 t vehicles:
+
+- **Buffers, 1 m/s buff impact** against the hand's energy balance (each buffer half the pair's energy, a 105 mm,
+  1 MN category A spring from nothing returning 35 %, its plunger in series; 22.81 mm, parting 0.597 m/s): at 240 Hz
+  21.90 mm and 0.553 m/s; at 960 Hz 22.45 mm and 0.580; at 4800 Hz 22.73 mm and 0.593, each nearer.
+- **The hook, 0.5 m/s snatch:** its spring has no loss, so what it loses is the solver's step. The compliant rows are
+  Newmark's with `γ = 1`, whose algorithmic damping ratio is `(γ − ½) Ω / 2 = Ω / 4` at `Ω = ω h` (T. J. R. Hughes,
+  *The Finite Element Method*, 2000, §9.3). With `ω` = 17.3 rad/s that predicts a stretch of 28.06 mm and a return at
+  0.4725 m/s at 240 Hz; the row gives 28.05 mm and 0.4726. At 4800 Hz 28.83 mm and 0.4986, again as predicted.
+- **A hard snatch** at 7 m/s takes the hook past 1.06 MN and breaks it; 3 m/s holds.
+
+What this means for trains: at the game's 240 Hz every stiff compliant row loses about `π Ω / 2` of its energy each
+half swing on top of its own losses. A coupler's draw spring (`Ω` 0.07) loses about 11 % a swing; the knuckle's draft
+gear loading line (`Ω` 0.2) more, which is the 240 Hz shortfall §313 recorded. The run-in and run-out waves of a long
+train will die somewhat faster than the hardware's own. This is the solver's integrator, the same for every spring in the
+game, so it is recorded here and not tuned away per part.
+
+The refactor moved §313's 240 Hz figures a little (closure 16.38 to 15.65 mm, parting 0.494 to 0.477 m/s), the 960
+and 4800 Hz ones by less than 0.01 %: a knuckle that meets its stop exactly as a step ends is now taken as closing on
+its loading line, not as resting on its preload, which is the same loop judged either side of a touch; the test is the
+convergence to the hand, unchanged.
