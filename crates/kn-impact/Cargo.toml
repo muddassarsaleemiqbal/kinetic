@@ -1,0 +1,15 @@
+[package]
+name = "kn-impact"
+version = "0.1.0"
+description = "Impacts on built parts: thin-walled tubes folding axially (Abramowicz and Jones) with strain-rate strengthening (Cowper and Symonds), panels denting by yield lines and membrane stretch and tearing through by shear plugging, and glazing to UN ECE R43."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-math.workspace = true
+
+[lints]
+workspace = true

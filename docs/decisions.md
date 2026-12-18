@@ -17060,3 +17060,21 @@ tool model's known gap (#109), recorded, not tuned.
 
 **Open.** On the third pass, at about 86 s, a front tyre crossing the first furrow's start digs itself in, the tractor
 stalls and rears; filed, next.
+
+## 412. Impacts on built parts: tube crush, panel dents and holes, glazing (plan 1.27 part 1) (2026-12-18)
+
+**Context.** Plan 1.27 asks for what a crash does to the parts it hits: a crush tube folds and soaks up energy, a
+panel dents or tears, a windscreen dices or cracks. None of it needs the solver, so it sits below the world.
+
+**Decision.** A new crate `kn-impact` (damage group, rank 12, no Bevy). The tube's mean crush force follows
+Abramowicz and Jones's progressive folding (box and round), strengthened by Cowper–Symonds at the crush speed, with
+the first fold's peak and the usable stroke 0.73 (box) or 0.75 (round) of the length. A panel dents by an energy
+balance of a yield-line ring and its membrane stretch (a quadratic in the depth), springs back by its own ratio when
+thermoplastic, splinters when brittle past its reach, and tears a shear plug `π d t f_u / √3` when a narrow punch
+passes it. Glazing to ECE R43: toughened glass dices whole past its breaking energy and leaves the frame open;
+laminated glass cracks in a web whose density grows with the energy and tears a hole only past its interlayer's
+limit.
+
+**Effect.** IMP-01 (a 23.2 mm fold, 53.15 kN mean, 117.85 kN at 10 m/s), IMP-03, IMP-04 and IMP-05 pass against
+hand values. IMP-02 (the barrier's energy over the crush row) and IMP-06 (a short circuit and a fuel puncture in a
+crash) need the crush coupled into the world and wait for it.

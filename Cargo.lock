@@ -3835,6 +3835,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-impact"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-units",
+]
+
+[[package]]
 name = "kn-implicit"
 version = "0.1.0"
 dependencies = [

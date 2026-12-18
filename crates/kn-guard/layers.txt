@@ -53,6 +53,7 @@ kn-physics physics 14
 kn-fatigue damage 12
 kn-corrosion damage 12
 kn-wear damage 12
+kn-impact damage 12
 kn-fault damage 13
 
 kn-weather-lightning weather 10
