@@ -1,11 +1,17 @@
-//! The boot on soft ground: how far it sinks (§2.4; PER-04 (b)).
+//! The boot on soft ground: how far it sinks, and the footprint it leaves (§2.4; PER-04 (b)).
 //!
 //! The sole is a plate of its own width `b` (the smaller side) under Bekker's pressure–sinkage law with Reece's
 //! width correction, `kn-terrain-soil`'s [`Bekker`]: a foot carrying `W` over the sole's area `A` sinks to
 //! `z₀ = (W / (A (k_c / b + k_φ (b / b_ref)^{1−n})))^{1/n}` in virgin ground (Bekker 1969; Reece 1965; Wong 2008,
 //! §2.4).
+//!
+//! The sunk boot leaves its footprint as a `kn-terrain-contact` [`PatchCommit`]: the sole's rectangle, its floor at
+//! the sinkage, its pressure the sole's mean. `kn-terrain`'s `rut_edits` turn it into the terrain step's presses, which
+//! move what stood above the floor to the berms, so the ground's soil is conserved to the tick.
 
+use kn_math::DVec3;
 use kn_person_balance::sole::BootSole;
+use kn_terrain_contact::{ContactOwner, PatchCommit};
 use kn_terrain_soil::{Bekker, SoilParams};
 use kn_units::{Meters, Pascals};
 
@@ -22,14 +28,49 @@ pub fn sinkage_in(sole: &BootSole, law: &Bekker, load: f64) -> Meters {
     law.sinkage(Meters::new(b), Pascals::new(sole.pressure(load)))
 }
 
+/// The footprint of a boot of sole `sole` carrying `load` N, sunk `sunk` into the ground: `at` is the sole's centre
+/// on the surface before it sank and `forward` its heel-to-toe direction (both world; east, up, south), `owner` and
+/// `sub_id` whose it is. No slip, its soil split evenly between the berms.
+#[must_use]
+pub fn footprint(
+    owner: ContactOwner,
+    sub_id: u16,
+    sole: &BootSole,
+    (at, forward): (DVec3, DVec3),
+    load: f64,
+    sunk: Meters,
+) -> PatchCommit {
+    let forward = DVec3::new(forward.x, 0.0, forward.z).normalize_or(DVec3::X);
+    let right = forward.cross(DVec3::Y);
+    let floor = at - DVec3::Y * sunk.value();
+    PatchCommit {
+        owner,
+        sub_id,
+        centre: [Meters::new(floor.x), Meters::new(floor.y), Meters::new(floor.z)],
+        forward: forward.to_array(),
+        right: right.to_array(),
+        length: Meters::new(sole.length),
+        width: Meters::new(sole.width),
+        peak_pressure: Pascals::new(sole.pressure(load)),
+        plastic_sinkage: sunk,
+        slip_displacement: [Meters::new(0.0); 2],
+        lateral_berm_bias: 0.0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use kn_math::DVec3;
     use kn_person_balance::lipm::G;
     use kn_person_balance::sole::BootSole;
     use kn_person_body::{Build, Layout};
+    use kn_terrain::world::{CellPos, MacroMap, Strata};
+    use kn_terrain::{Commit, Terrain, Weather, rut_edits, rut_floor, rut_height};
+    use kn_terrain_contact::ContactOwner;
     use kn_terrain_soil::SoilKind;
+    use kn_units::{Meters, Seconds};
 
-    use super::sinkage;
+    use super::{footprint, sinkage};
 
     /// PER-04 (b): the reference person on one boot in fresh snow (`terrain.md` §3.5, b = 0.105 m) sinks
     /// 0.218 m ± 5 %; on both, by `2^{−1/n}` as far.
@@ -47,5 +88,34 @@ mod tests {
         // Snow's n is 1.5: half the load sinks by 2^(−2/3).
         assert!((snow.sinkage.n - 1.5).abs() < 1e-12);
         assert!((two / one - 0.629_960_524_947_436_6).abs() < 1e-9);
+    }
+
+    /// PER-04 (b): one boot's footprint in a snowpack. The terrain step presses the cells under the sole to the
+    /// sinkage's floor and moves what stood there to the berms: the soil dug equals the loose soil laid down, to
+    /// the tick.
+    #[test]
+    fn per04b_snow_footprint() {
+        let layout = Layout::standing(Build::REFERENCE);
+        let sole = BootSole::of(&layout);
+        let weight = layout.build.mass().value() * G;
+        let sunk = sinkage(&sole, SoilKind::Snow.params(), weight);
+        // The sole's centre over a cell's centre, heading east: its length covers three cells' centres.
+        let at = DVec3::new(0.0625, 0.0, 0.0625);
+        let print = footprint(ContactOwner(7), 0, &sole, (at, DVec3::X), weight, sunk);
+        // Two metres of snowpack, in 40 µm units.
+        let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Snow, 2 * 25_000)])));
+        let commits: Vec<Commit> =
+            rut_edits(&print).into_iter().zip(0u32..).map(|(edit, sub)| Commit { body: 7, sub, edit }).collect();
+        eprintln!("snow footprint: sunk {:.4} m, {} cells pressed", sunk.value(), commits.len());
+        assert_eq!(commits.len(), 3);
+        let _ = terrain.step(commits, &Weather::default(), Seconds::new(1.0 / 240.0));
+        let world = terrain.world();
+        let floor = rut_floor(Meters::new(-sunk.value()));
+        for x in -1..=1 {
+            assert_eq!(rut_height(world.solid_units(CellPos::new(x, 0))), floor, "cell {x}");
+        }
+        let dug = world.dug().expect("dug");
+        assert_eq!(world.total(), dug);
+        assert!(dug.ticks(SoilKind::Snow) > 0);
     }
 }

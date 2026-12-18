@@ -15595,3 +15595,27 @@ balance law nor the step knows about buoyancy or the current. Added mass is not 
 
 **Estimates (no public source in hand):** the jacket's place (a quarter of the torso's length up, on its front); the
 foam's 0.10 m ramp; the 0.10 m slide that counts as swept; C_D 1.1 for the vertical drag; the mouth's place.
+
+## 365. The boot's footprint as a terrain patch commit (plan 1.33, part 13) (2026-12-18)
+
+**Context.** PER-04 (b) asks for the single-leg sinkage in fresh snow (0.218 m ± 5 %, checked in part 8) "with
+conserved footprint `PatchCommit`": the print the boot leaves must reach the terrain, and the terrain must keep its
+soil.
+
+**Decision.**
+- **`ground::footprint`** builds a `kn-terrain-contact` `PatchCommit` for a sunk boot: the sole's rectangle (§2.4's
+  0.275 m × 0.105 m, scaled), heading heel to toe, its centre at the floor the sinkage leaves, its peak pressure the
+  sole's mean, the plastic sinkage the whole sinkage, no slip, and the soil split evenly between the berms. It is a
+  pure function: whoever steps the terrain sends it, through `kn-terrain`'s `rut_edits`, with the other contacts'
+  commits.
+- The person crate now depends on `kn-terrain-contact` (the patch types), and on `kn-terrain` only in its tests.
+  Both are in the terrain group, below the couple group, so the layering holds.
+- **Not done:** when a boot commits. A foot that stands sinks once. A foot that walks would commit at each
+  touchdown, and nothing walks yet. Snow's own compaction (a print that packs rather than pushes snow to the berms)
+  is `kn-terrain`'s.
+
+**Checked:** the reference on one boot sinks 0.2205 m (+1.1 %). Its print, centred on a cell heading east, covers
+three cells' centres. After one terrain step those cells stand at the floor the sinkage leaves, and the soil dug
+equals the loose soil laid down, to the tick.
+
+**Estimates:** none new (the even berm split is the commit's neutral value).
