@@ -13669,3 +13669,64 @@ One lane of T2 (ten vehicles on `ground(1)`) ran for 2,400 steps before and afte
 
 The end tilts agree to within 0.01°. The only difference is in the last digits, which is where the unsettled
 solves now answer differently.
+
+## 305. Plan 1.19 split at 1.14: the coupling, the lab and the machine-only scenes now; wheels, ground, T1 and T6 after (plan 1.19, part 1) (2026-12-18)
+
+**Why split.** Plan 1.14 (traction coupling) is still being built and changes `kn-couple-terrain`, `kn-tyre`'s
+coupling, the track and rail couplings and the wheel code in `kn-physics`. Everything in 1.19 that meets the ground
+through a wheel or a track waits for it; everything that does not is built now, in this order: the intake's air from
+`kn-atmo`, the Norton handoff to the grid, the flow view's `PowerBalance`, the benches as plain tested code, the lab,
+and the machine-only scenes.
+
+**The 38 cases** (`machines.md` §7). Every one already has its test in its own crate (plans 1.15–1.18; the
+decisions named). "Coupled now" means 1.19 also runs it through `kn-couple-machines` on the real network or world;
+"1.14" means the part that needs traction waits.
+
+| Case | Where it stands | 1.19 now | Needs 1.14 |
+| --- | --- | --- | --- |
+| MECH-03 | green, `kn-couple-machines` (§207) | | no |
+| MECH-05 | green, `kn-engine` (§219, §222) | `PowerBalance` closes on it | no |
+| MECH-06 | green, `kn-engine` with a stand-in AVR load (§244, §248) | genset bench: the real machine and AVR on `kn-net-ac` | no |
+| MECH-07 | green, `kn-couple-machines` (§247, §249) | | no |
+| DC-06, DC-07 | green, `kn-storage` (§182, §183) | | no |
+| DC-08 | green, `kn-net-dc` (§190) | | no |
+| AC-04 to AC-07 | green, `kn-net-ac` (§194–§196) | | no |
+| AC-08, AC-09 | green, `kn-electric-machine`, bus solved by hand (§198, §199) | the Norton handoff on `kn-net-ac`, `k` from the network | no |
+| THM-04 | green, `kn-electric-machine` (§193) | | no |
+| ENG-01 | green by class (§243) | | no |
+| ENG-02 | green as §221 states it; the glow-plug half at −20 °C open for data (§246) | cold-start bench: battery, starter and engine coupled, intake air at −18 °C | no |
+| ENG-03 | green (the gap); prefactor uncalibrated (§245) | | no |
+| ENG-04, ENG-05, ENG-06 | green, `kn-engine` (§220, §221, §218) | | no |
+| EM-01 | green, `kn-net-dc` (§190) | the starter on the cold-start bench | no |
+| EM-02 | green, `kn-net-ac` (§194, §195) | | no |
+| EM-03, EM-04 | green, `kn-electric-machine` (§198, §199) | synchronising bench through the coupling | no |
+| EM-05 | green, `kn-electric-machine` (§200) | | no |
+| DT-01 to DT-03, DT-06, DT-07 | green, `kn-couple-machines` (§203–§210) | DT-03's shift on the powershift bench | no |
+| DT-04 | green on a rig, its drawbar pull a torque (§211) | the powershift bench under a dyno load | **its drawbar pull on soil through tyres** |
+| DT-05 | green on Coulomb wheels (§209) | | **its split-μ on tyres** |
+| ST-01 to ST-06 | green, `kn-storage` (§182–§189) | ST-02's rig on the cold-start bench | ST-06's wagon braking on rails (C3's rail coupling); now a body braked by a force |
+
+So no case needs 1.14 to be green; two (DT-04, DT-05) and ST-06's wagon want a re-run on real traction after it,
+recorded here so it is not forgotten.
+
+**The scenes** (`machines.md` §5.1).
+
+| Scene | Machine-only part, now | After 1.14 |
+| --- | --- | --- |
+| M1, 1,000 engines and drivelines on stands | all of it: engines, clutches, gearboxes and flywheels on stands, staggered load steps | nothing |
+| M2, 10,000 motors | all of it (motors on fans, no ground); already measured at the network (§201) | nothing |
+| M3, 20 paralleled gensets | all of it | nothing |
+| M4, tractors and heavy machines | drivelines on stands: powershift, PTO and converter trees under dyno loads | the tractors, loaders, cranes and ADTs driving on ground |
+| M5, packs, cold-crank rigs, tank wagons | packs, cold-crank rigs, and the wagons as bodies braked by a force | the wagons braking on rails |
+
+**Benches** (`machines.md` §6.2). Built now: 1 (cold start at −18 °C and the dyno), 2 (block load, synchronising and
+load sharing), 4 (the powershift under load on an inertia dyno) and 6 (the scenes built now). Benches 3 (motor starters
+and the e-axle) and 5 (cells and the tank wagon) do not need traction and are left for the next pass; bench 4's split-μ
+differential and PTO baler on ground need 1.14. T1 and T6's re-runs with real engines and hydraulics need 1.14's
+wheels and tracks on the ground and are left for after it.
+
+**What is built where.** `kn-couple-machines` gains the intake (`intake`), the grid handoff (`grid`) and the power
+balance (`flow`); `kn-net-core` gains the `NortonEquivalent` that `consistency.md` §2 places there; the benches and
+scenes are plain stepped code in `kn-stress` (as the terrain lab's are, §228), tested there; `kn-lab-machines` is the
+Bevy shell over them. Nothing in `kn-couple-terrain`, `kn-tyre`, `kn-track`, `kn-rail`, `kn-physics`' wheel code,
+`kn-aero-*`, `kn-atmo`'s internals or `kn-constraint` is touched.
