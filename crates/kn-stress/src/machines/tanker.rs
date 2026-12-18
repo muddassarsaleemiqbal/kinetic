@@ -1,0 +1,264 @@
+//! ST-06 on rails (bench 5's tank wagon and scene M5, plan 1.19): ST-06's barrel half full of diesel, bare or with
+//! baffles, in a four-axle wagon rolling on plan 1.14's rails, its emergency brake applied through 1.14's air brake
+//! and block rigging ([`crate::traction::train`]), the slosh's force on the barrel acting on the carbody each step.
+//!
+//! The wagon is C3's (`traction::train::vehicle`: two bogies, rigid wheelsets on `kn_rail`'s flanged wheel and
+//! crowned rail), its carbody carrying the tank wagon's tare of 25 t (bench 5's estimate, as in
+//! [`crate::machines::wagon`]) less its bogies, plus the liquid as a rigid payload; the barrel's slosh modes
+//! (`kn_storage::tank`, Abramson's) add their force on top. Each wagon runs on its own straight, level lane, 5 m from
+//! the next, so wagons never meet; each has its own brake pipe, vented by its own emergency valve.
+//!
+//! Each step: the brake's rigging sets its wheelsets' brakes from its cylinder, the slosh's last force is applied at
+//! its point on the carbody, the world steps, and the barrel sloshes under the specific force the carbody felt over
+//! the step (its velocity's change less gravity, in its own frame).
+
+use kn_align::{Piece, Plan, Pose};
+use kn_couple_traction::{Rails, Wheelset};
+use kn_math::DVec3;
+use kn_physics::{BodyId, Settings, World};
+use kn_rail::creep::{Adhesion, Railhead};
+use kn_rail::table::ContactTable;
+use kn_rail_network::{Edge, EdgeId, Network};
+use kn_storage::tank::{Tank, TankSpec};
+use kn_units::{CubicMeters, Meters, Radians};
+
+use crate::traction::train::brake::Air;
+use crate::traction::train::profile::table;
+use crate::traction::train::vehicle::{Design, Laid, WAGON, add};
+
+/// The tank wagon's tare, kg (bench 5's estimate for a four-axle tank wagon, [`crate::machines::wagon`]).
+const TARE: f64 = 25_000.0;
+/// The lanes' length, m, and where a wagon starts along its lane.
+const LANE: f64 = 400.0;
+const START: f64 = 20.0;
+/// The lanes' spacing, m.
+const SPACING: f64 = 5.0;
+/// Standard gauge, m.
+const GAUGE: f64 = 1.435;
+/// Gravity, m/s².
+const G: f64 = 9.81;
+
+/// ST-06's barrel: 14 × 2.6 × 2.6 m of diesel, half full, with `baffles`.
+fn barrel(baffles: u16) -> Tank {
+    let spec =
+        TankSpec { size: DVec3::new(14.0, 2.6, 2.6), density: 840.0, baffles, pickup: DVec3::new(0.0, -1.28, 0.0) };
+    let mut tank = Tank::new(spec, CubicMeters::new(0.5 * 14.0 * 2.6 * 2.6));
+    tank.settle(DVec3::new(0.0, G, 0.0));
+    tank
+}
+
+/// One tank wagon on its lane.
+pub struct Tanker {
+    body: BodyId,
+    sets: Vec<Wheelset>,
+    tank: Tank,
+    air: Air,
+    /// The carbody's velocity at the last step's end, world.
+    velocity: DVec3,
+    /// The slosh's force on the barrel and its point, the barrel's frame.
+    push: (DVec3, DVec3),
+    /// When its brake was applied, s.
+    braked: Option<f64>,
+    /// Its acceleration along its lane over the last step, m/s².
+    acceleration: f64,
+    /// The largest forward push of its slosh from its brake going on until it stopped, N.
+    surge: f64,
+    /// The largest push either way from 2 s after it stopped, N.
+    held: f64,
+    /// When it stopped, s.
+    stopped: Option<f64>,
+    /// Its carbody's position along its lane when the brake went on, m.
+    from: f64,
+}
+
+/// A wagon's state.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TankerReading {
+    /// Its speed along its lane, m/s.
+    pub speed: f64,
+    /// Its deceleration over the last step, m/s².
+    pub deceleration: f64,
+    /// The slosh's push on it along its lane, N, forward positive.
+    pub push: f64,
+    /// The largest forward push from its brake going on until it stopped, N: the braking surge.
+    pub surge: f64,
+    /// The largest push either way from 2 s after it stopped, N: its liquid rocking the held wagon.
+    pub held: f64,
+    /// How far it has run since its brake went on, m.
+    pub run: f64,
+    /// When it stopped, s from the start.
+    pub stopped: Option<f64>,
+    /// Its brake cylinder's pressure, Pa over the atmosphere.
+    pub cylinder: f64,
+}
+
+/// Tank wagons on parallel lanes.
+pub struct Siding {
+    world: World,
+    network: Network,
+    table: ContactTable,
+    head: Adhesion,
+    flange: Adhesion,
+    wagons: Vec<Tanker>,
+    time: f64,
+    dt: f64,
+    fault: bool,
+}
+
+/// The tank wagon's design: C3's wagon with the tank wagon's tare and the liquid in its carbody.
+fn design(liquid: f64) -> Design {
+    Design { body: TARE - 2.0 * WAGON.frame - 4.0 * WAGON.set + liquid, ..WAGON }
+}
+
+impl Siding {
+    /// One wagon a lane, each with its barrel's `baffles`, rolling at `speed` (m/s). `None` if a part cannot be built.
+    #[must_use]
+    pub fn new(baffles: &[u16], speed: f64) -> Option<Self> {
+        let mut world = World::new(Settings::default());
+        let dt = world.settings().step.value();
+        let table = table()?;
+        let lift = table.at(Meters::new(0.0)).lift.value();
+        let mut network = Network::new();
+        let mut lanes: Vec<EdgeId> = Vec::new();
+        for z in (0..baffles.len()).map(|k| SPACING * f64::from(u32::try_from(k).unwrap_or(u32::MAX))) {
+            let pose = Pose { x: Meters::new(0.0), z: Meters::new(z), heading: Radians::new(0.0) };
+            let plan = Plan::new(pose, &[Piece::Line { length: Meters::new(LANE) }])?;
+            lanes.push(network.add(Edge::level(plan, Meters::new(0.0), 0.0, Meters::new(GAUGE))?));
+        }
+        let mut wagons = Vec::new();
+        for (&b, &edge) in baffles.iter().zip(&lanes) {
+            let tank = barrel(b);
+            let d = design(tank.payload().0.value());
+            let laid = Laid { network: &network, edge, mid: START, speed, lift };
+            let v = add(&mut world, &d, &laid)?;
+            let air = Air::new(&[d], dt)?;
+            let velocity = DVec3::X * speed;
+            let push = (DVec3::ZERO, DVec3::ZERO);
+            let (braked, stopped, from) = (None, None, START);
+            let (acceleration, surge, held) = (0.0, 0.0, 0.0);
+            let (body, sets) = (v.body, v.sets);
+            wagons.push(Tanker {
+                body,
+                sets,
+                tank,
+                air,
+                velocity,
+                push,
+                braked,
+                acceleration,
+                surge,
+                held,
+                stopped,
+                from,
+            });
+        }
+        let (head, flange) = (Railhead::Dry.adhesion(), Railhead::FlangeDry.adhesion());
+        Some(Self { world, network, table, head, flange, wagons, time: 0.0, dt, fault: false })
+    }
+
+    /// Applies every wagon's emergency brake.
+    pub fn brake(&mut self) {
+        for w in &mut self.wagons {
+            if w.braked.is_none() {
+                w.air.emergency();
+                w.braked = Some(self.time);
+                w.from = self.world.pose(w.body).map_or(0.0, |p| p.position.x);
+            }
+        }
+    }
+
+    /// One 240 Hz step.
+    pub fn step(&mut self) {
+        let rails = Rails { network: &self.network, table: &self.table, head: self.head, flange: self.flange };
+        let mut fine = true;
+        for w in &mut self.wagons {
+            w.air.apply(0, &mut w.sets);
+            for s in &mut w.sets {
+                fine &= s.prepare(&mut self.world, &rails);
+            }
+            if let Some(pose) = self.world.pose(w.body) {
+                let (force, point) = w.push;
+                self.world.apply_force(w.body, pose.rotation * force, pose.position + pose.rotation * point);
+            }
+        }
+        self.world.step();
+        self.time += self.dt;
+        for w in &mut self.wagons {
+            for s in &mut w.sets {
+                s.finish(&self.world);
+            }
+            fine &= w.air.step(&[]);
+            let (Some(pose), Some((velocity, _))) = (self.world.pose(w.body), self.world.velocity(w.body)) else {
+                fine = false;
+                continue;
+            };
+            let acceleration = (velocity - w.velocity) / self.dt;
+            w.velocity = velocity;
+            w.acceleration = acceleration.x;
+            let felt = pose.rotation.inverse() * (acceleration + DVec3::new(0.0, G, 0.0));
+            let [along, _] = w.tank.advance(felt, self.dt);
+            w.push = along;
+            if w.stopped.is_none() && w.braked.is_some() && velocity.x <= 0.0 {
+                w.stopped = Some(self.time);
+            }
+            match (w.braked, w.stopped) {
+                (Some(_), None) => w.surge = w.surge.max(along.0.x),
+                (_, Some(t)) if self.time >= t + 2.0 => w.held = w.held.max(along.0.x.abs()),
+                _ => {}
+            }
+        }
+        self.fault |= !fine;
+    }
+
+    /// Wagon `k`'s state.
+    #[must_use]
+    pub fn reading(&self, k: usize) -> Option<TankerReading> {
+        let w = self.wagons.get(k)?;
+        let speed = self.world.velocity(w.body)?.0.x;
+        let run = self.world.pose(w.body)?.position.x - w.from;
+        let cylinder = w.air.pressures(0).map_or(0.0, |p| p.1);
+        Some(TankerReading {
+            speed,
+            deceleration: -w.acceleration,
+            push: w.push.0.x,
+            surge: w.surge,
+            held: w.held,
+            run: if w.braked.is_some() { run } else { 0.0 },
+            stopped: w.stopped,
+            cylinder,
+        })
+    }
+
+    /// The wagons.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.wagons.len()
+    }
+
+    /// Whether it has none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.wagons.is_empty()
+    }
+
+    /// Time, s.
+    #[must_use]
+    pub const fn time(&self) -> f64 {
+        self.time
+    }
+
+    /// Whether a row could not be set or a brake network failed to solve.
+    #[must_use]
+    pub const fn fault(&self) -> bool {
+        self.fault
+    }
+
+    /// Wagon `k`'s barrel, to read.
+    #[must_use]
+    pub fn tank(&self, k: usize) -> Option<&Tank> {
+        self.wagons.get(k).map(|w| &w.tank)
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -10,6 +10,7 @@
 //! - [`cells`]: bench 5's cell lab: the EV pack with a weak or nailed cell, balancing and fire barriers.
 //! - [`crank`]: bench 5's cold-crank rig: ST-02's battery cranked at −18 °C or run down against Peukert's law.
 //! - [`wagon`]: bench 5's tank wagon (and M5's): ST-06's barrel sloshing in a braked wagon.
+//! - [`tanker`]: ST-06 on rails: tank wagons, bare and baffled, braked by plan 1.14's air brake on its rails.
 //! - [`field`]: DT-04 on soil: the tractor ploughing loam on its tyres through a mounted plough's hitch.
 //! - [`split`]: DT-05 on tyres: an axle on a split-μ road through each kind of differential.
 //! - [`tractor`]: bench 4's powershift stepping under load behind the 4.5 L diesel on an inertia dyno ([`stand`],
@@ -27,6 +28,7 @@ pub mod specs;
 pub mod split;
 pub mod stand;
 pub mod starter;
+pub mod tanker;
 pub mod tractor;
 pub mod unit;
 pub mod wagon;

@@ -16511,3 +16511,36 @@ wheel (equal to 1e-6), its tyre at 489.0 N (0.977 of `0.1 F_z`), the axle drawin
 `τ_h − τ_l` = 227.6 N·m against 228.2 (0.25 %). Locked: the wheels' speeds equal to 4.6e-10 rad/s until both break
 away at 1451.6 N·m on the carrier, the axle drawing 4402.7 N against `0.9 F_z` = 4504 N (−2.2 %). The low wheel
 spins first in every unlocked case.
+
+## 393. ST-06 on rails: the barrel's slosh pushes on a carbody braked by 1.14's air brake (plan 1.19, ground part 3) (2026-12-18)
+
+**Context.** Bench 5's tank wagon (`kn_stress::machines::wagon`) is a one-dimensional body braked by a force at a
+set rate; its own docs leave the rails, the wheels and the brake's law to plan 1.14. 1.14 built them for C3
+(`kn_stress::traction::train`). Plan 1.19 asks for ST-06 coupled on them.
+
+**Decision.** `kn_stress::machines::tanker`: a `Siding` of tank wagons, each on its own straight, level 400 m lane
+of standard gauge 5 m from the next, so they never meet.
+
+- **The wagon** is C3's four-axle wagon (`vehicle::add`: two bogies on centre pins, rigid wheelsets on `kn_rail`'s
+  flanged wheel and crowned rail) with the tank wagon's tare of 25 t (bench 5's estimate) less its bogies and
+  wheelsets in its carbody, and the barrel's liquid added to the carbody's mass as a rigid payload: 64.7 t laden.
+- **The brake** is C3's (`brake::Air`): each wagon its own brake pipe, P distributor, reservoirs and 16 L of
+  cylinders, its rigging putting cast-iron blocks on every wheelset by Karwatzki's friction, vented by its own
+  emergency valve. That rigging is sized for C3's 90 t wagon; on 64.7 t it brakes harder, as an empty-load device
+  would not let it (no such device is modelled).
+- **The slosh** is ST-06's barrel (`kn_storage::tank`, Abramson's modes): each step, after the world's, it advances
+  under the specific force the carbody felt (its velocity's change over the step, less gravity, in its own frame),
+  and its force along and its point act on the carbody in the next step, one step behind as on the bench.
+- **The surge** is the largest forward push of the slosh from the brake going on until the wagon stops, as
+  `kn-storage`'s own ST-06 surge is the peak while braking. The stop is measured apart (below).
+
+**Checked** (release, `machines::tanker::tests`). From 10 m/s, braked at 1 s: the cylinders reach 3.8 bar in about
+10 s, the wagons stop in 100.1 m and 101.2 m, 15.3 s and 15.6 s after the brake, decelerating at up to 1.29 m/s²
+over a second near the stop. Braking surge: 9.23 kN bare, 0.346 kN with three baffles, 26.7×; the slowly building
+brake hardly excites the baffled bays' shorter, more damped modes. Held from 2 s after the stop: the bare liquid
+rocks the wagon at up to 41.3 kN, the baffled at 3.6 kN, 11.5×. ST-06 asks 3×.
+
+**Left.** The stop itself jolts the barrel: within a second of it the push peaks at 52.4 kN bare and 37.7 kN baffled,
+as the blocks' friction, rising steeply toward standstill, takes the last of the speed within a few steps. It is
+reported, not gated. The cylinders' 10 s to full pressure is slower than UIC 540's 3–5 s for a P brake; it is C3's
+distributor (plan 1.14's), not changed here.

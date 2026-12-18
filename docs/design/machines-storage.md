@@ -267,6 +267,10 @@ calendar ageing, thermal cool-down to ambient and tank water condensation) witho
 | **`ST-05`** | Supercapacitor `C(V) = C_0 + k_V V` constant-current charge/discharge energy `∫ V I dt` & self-discharge | Zubieta & Bonert (2000) | `0.2%` voltage & energy vs analytical integral | **CI** |
 | **`ST-06`** | Tank slosh natural frequency `ω_s` (rectangular & baffled), braking surge force on 50% full rail tank wagon & slope pick-up starvation | Abramson (NASA SP-106) ch. 6; Dodge (2000) | `1%` on `ω_s` & `m_1`; `3×` surge reduction with 3 baffles; exact starvation depth | **CI** |
 
+**As built (decision §393, plan 1.19).** ST-06's barrel also rides a four-axle wagon on plan 1.14's rails
+(`kn_stress::machines::tanker`), braked from 10 m/s by C3's air brake and block rigging: the braking surge is 9.23 kN
+bare against 0.346 kN with three baffles (26.7×), and the held wagon rocks 11.5× harder bare.
+
 ### 6.3 Edge cases
 
 - **Zero-SoC / deep over-discharge (`V_cell → 0`):** OCV rolls off smoothly below `z = 0.05` via a steep diode-like
