@@ -1,0 +1,76 @@
+//! Each joint's static torque: what its drive must give to hold the body where it stands against gravity, fed
+//! forward so the drives' springs hold the posture without sagging.
+//!
+//! For a joint whose child's subtree hangs free (the trunk, the head, an arm, a swinging leg), the torque on the child
+//! is minus gravity's moment on that subtree about the joint. For a leg joint whose foot stands, the ground's push
+//! on that foot (its share of the weight, through its centre of pressure) is added to the subtree's loads.
+
+use kn_math::DVec3;
+use kn_person_body::{Joint, Segment};
+use kn_physics::World;
+
+use crate::rig::Person;
+
+/// A foot's support: where the ground's push acts (world) and how hard, N, straight up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Support {
+    /// The centre of pressure.
+    pub at: DVec3,
+    /// The push.
+    pub load: f64,
+}
+
+impl Person {
+    /// The torque each joint's drive puts on its child to hold the body still as it stands now, world, with the
+    /// feet's supports `feet` (left, right) where they stand.
+    #[must_use]
+    pub fn static_torques(&self, world: &World, feet: &[Option<Support>; 2]) -> [DVec3; 14] {
+        let g = world.settings().gravity;
+        let mut out = [DVec3::ZERO; 14];
+        let centres: Vec<Option<DVec3>> =
+            Segment::ALL.iter().map(|s| self.body(*s).and_then(|b| world.pose(b)).map(|p| p.position)).collect();
+        for (joint, slot) in Joint::ALL.iter().zip(out.iter_mut()) {
+            let Some(a) = self.anchor(world, *joint) else { continue };
+            let mut moment = DVec3::ZERO;
+            for (s, c) in Segment::ALL.iter().zip(&centres) {
+                if let (Some(c), Some(body)) = (c, self.layout.segment(*s))
+                    && beyond(*s, *joint)
+                {
+                    moment += (*c - a).cross(g * body.mass.value());
+                }
+            }
+            for (foot, support) in [Segment::FootLeft, Segment::FootRight].iter().zip(feet) {
+                if let Some(sp) = support
+                    && beyond(*foot, *joint)
+                {
+                    moment += (sp.at - a).cross(DVec3::Y * sp.load);
+                }
+            }
+            *slot = -moment;
+        }
+        out
+    }
+
+    /// The joint's anchor, world, as its parent carries it.
+    #[must_use]
+    pub fn anchor(&self, world: &World, joint: Joint) -> Option<DVec3> {
+        let parent = world.pose(self.body(joint.parent())?)?;
+        let local = self.anchors.get(joint.index())?;
+        Some(parent.position + parent.rotation * *local)
+    }
+}
+
+/// Whether `segment` lies beyond `joint` in the tree rooted at the pelvis.
+pub(crate) fn beyond(segment: Segment, joint: Joint) -> bool {
+    let mut s = segment;
+    for _ in 0..15 {
+        if s == joint.child() {
+            return true;
+        }
+        match Joint::ALL.iter().find(|j| j.child() == s) {
+            Some(j) => s = j.parent(),
+            None => return false,
+        }
+    }
+    false
+}

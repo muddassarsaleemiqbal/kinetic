@@ -14913,3 +14913,46 @@ time; the stuck guard at exactly 720 steps; 77 steps for 80 ms at 960 Hz.
 
 **Estimates (no public source in hand):** the landing's 0.3 s; the 15 % within §4.2's range; the push-up's 40 %
 height goal; the 2 % progress step; facing up or down past a dot product of 0.5.
+
+## 345. The person in `kn-physics`: one tree of fifteen bodies, drives as clamped spring rows, and the ankles' torque through the ground (plan 1.33, part 6) (2026-12-18)
+
+**Context.** §1.1 asks for the person as real masses in the world, so a plank tips and a boat heels under them; §2.1
+asks for the ankles to hold the capture point over the quiet-stance point; PER-04 (a) asks a spawned person to stand
+on level ground and on a 20° slope with under 1 mm of motion in 1 s and under 1 mm of creep over 10 s, with no jitter.
+`kn-physics` is used through its public API only.
+
+**Decision.**
+- **`kn-couple-person::Person::spawn`** adds the fifteen segments of §339 as dynamic bodies with their de Leva masses
+  and inertias, in one collision group, and joins them as one tree rooted at the pelvis: balls for the spine, neck,
+  shoulders, hips, wrists and ankles, hinges for the elbows and knees (with stops at the joint's range plus 3°). The
+  feet are laid on the ground's normal; everything above them is leaned forward about the ankles by the quiet-stance
+  lead (§341), so the body spawns where it will stand and does not settle into the lean.
+- **Drives are external `Compliant` rows**, one per degree of freedom, on the joint's rate: `F = −k(x + h Jv) − c Jv`
+  clamped to the joint's strength each way (§1.4, `kn-person-body::limits`), implicit so stiff drives are stable. The
+  stiffness is `ω² I` and the damping `2 ω I` at 2.5 Hz, `I` the inertia the joint moves (the legs' joints carry the
+  body above them); the ankles' is 1.5 times gravity's toppling stiffness `m g h`.
+- **A row is set only when it must be**: when its gains change, a cap moves past 5 %, a ball's axis turns 0.01 rad
+  with its parent, or the position it carries strays 1 mrad from the error. Setting every row every step restarts
+  their solves and kept a standing body creeping.
+- **Static torques are fed forward**: each spring's position is offset by the torque its joint must give to hold
+  the body as it stands, gravity on the subtree beyond the joint plus the standing feet's support, so the drives
+  hold the posture without sagging. Without it the body sank 0.7 mm and moved 3 mm in its first second.
+- **The ankles' balance torque acts between the shank and the ground the foot stands on** (the body it presses
+  hardest), through a two-sided row set to the torque, with the ankle's pitch drive slack. Torque through the light
+  foot's own joint spun it against its contact each step: at 240 Hz the foot chattered, slid and sank (eight
+  substeps cured it, at eight times the cost). A real ankle passes the torque through the sole to the ground; this
+  is that, without the foot in the loop. The foot then lies flat under the ankle's load.
+- **A standing ankle's twist drive is slack too**: the ground holds the foot's yaw. With both ankles' twist springs
+  on, the pelvis loaded one foot against the other through the closed loop of legs and ground (±2 N·m, growing), and
+  the person walked backwards on its friction 1.7 mm in 9 s; slack, 0.1 mm. The ankle's roll drive stays, for the
+  side-to-side balance a narrow stance needs.
+- **The standing law** is §341's capture-point law on the body above the ankles: `p = ξ + 2 (ξ − ξ_ref)` along the
+  heading, clamped to the soles' reach, each foot carrying half the weight through `p`, so each ankle's torque is
+  `(p − a) × (m g / 2) ŷ`; low-passed at 8 Hz so a step's change never rings the foot.
+
+**Checked (PER-04 (a)):** level, 0.24 mm in the first second and 0.10 mm of creep over the next 9 s; 20° concrete
+(μ 0.70), 0.31 mm and 0.10 mm; no step taken. A lone box and a jointed pair on the same slope creep 0.
+
+**Estimates (no public source in hand):** the 2.5 Hz drive frequency; the ankle at 1.5 times gravity's stiffness;
+the boot's friction 0.7 and clothing's 0.5; the 8 Hz smoothing; the 5 % cap, 0.01 rad turn and 1 mrad stray
+thresholds; the stops' 3° margin.

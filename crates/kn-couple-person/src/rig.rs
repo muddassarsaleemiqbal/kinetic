@@ -1,0 +1,280 @@
+//! The fifteen segments as one `kn-physics` tree, rooted at the pelvis, spawned at rest.
+
+mod gains;
+
+use kn_math::{DQuat, DVec3, det};
+use kn_person_balance::lipm::Stance;
+use kn_person_body::{Joint, JointKind as Kind, Layout, Segment};
+use kn_physics::{
+    BodyDesc, BodyId, ExternalKind, ExternalRowId, JointDesc, JointId, JointKind, MassProperties, Material, Pose,
+    RowSide, World,
+};
+use kn_units::{CubicMeters, Radians};
+
+pub use gains::Gain;
+
+/// A boot's sole on a dry hard floor: its own friction coefficient, so that with a floor of 0.7 the pair is 0.7
+/// (`kn-physics` takes the geometric mean): estimate (`docs/decisions.md` §345).
+pub const BOOT: Material = Material { friction: 0.7, ..Material::RUBBER };
+/// Clothed limbs on the ground: estimate (`docs/decisions.md` §345).
+pub const CLOTHED: Material = Material { friction: 0.5, ..Material::RUBBER };
+/// How far past the range of motion a hinge's stop stands, so the drive and not the stop holds a straight knee or
+/// elbow: 3°.
+const STOP_MARGIN: f64 = 3.0 * core::f64::consts::PI / 180.0;
+
+/// Why a person could not be put in the world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpawnError {
+    /// The world refused a segment.
+    Body,
+    /// The world refused a joint or a drive row.
+    Joint,
+}
+
+/// A person in the world.
+#[derive(Clone, Debug)]
+pub struct Person {
+    pub(crate) layout: Layout,
+    pub(crate) bodies: [BodyId; 15],
+    pub(crate) joints: [JointId; 14],
+    /// Each joint's drive rows: three on a ball (flexion, abduction, twist), one on a hinge.
+    pub(crate) rows: [[Option<ExternalRowId>; 3]; 14],
+    /// Each joint's child's rotation relative to its parent at the spawn, `R_p⁻¹ R_c`.
+    pub(crate) rest: [DQuat; 14],
+    /// Each joint's drive axes in its parent's frame: flexion, abduction, twist.
+    pub(crate) axes: [[DVec3; 3]; 14],
+    pub(crate) gains: [Gain; 14],
+    /// What each drive row was last set to, so it is set again only when that changes ([`crate::hold`]).
+    pub(crate) set: [[Option<RowSet>; 3]; 14],
+    /// The ankles' torques as last asked, low-passed ([`crate::stand`]).
+    pub(crate) ankle_torques: [DVec3; 2],
+    /// Each joint's anchor in its parent's frame.
+    pub(crate) anchors: [DVec3; 14],
+    /// Each foot's stance row, shank against the ground it stands on, and that ground ([`crate::hold`]).
+    pub(crate) stance_rows: [Option<(ExternalRowId, BodyId)>; 2],
+}
+
+/// A drive row as last set: its axis (world), its kind's parts, and the error it was set from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RowSet {
+    pub(crate) axis: DVec3,
+    pub(crate) stiffness: f64,
+    pub(crate) damping: f64,
+    pub(crate) least: f64,
+    pub(crate) most: f64,
+}
+
+/// A body's pose standing, placed by `at`.
+fn placed(at: &Pose, centre: DVec3, rotation: DQuat) -> Pose {
+    Pose { position: at.transform_point(centre), rotation: at.rotation * rotation }
+}
+
+impl Person {
+    /// Puts `layout` in `world` standing at rest in quiet stance (leaned forward about the ankles so its centre of
+    /// mass stands 4 cm ahead of them, `docs/decisions.md` §341), its ground point between the ankles at `at`'s
+    /// position, facing `at`'s rotation of +x. Each foot is turned about its ankle to lie flat on a ground of normal
+    /// `ground_normal` (world; `Y` for level ground), the legs kept upright. Its segments are put in collision
+    /// group `group`, so they never touch one another.
+    ///
+    /// # Errors
+    ///
+    /// A segment or a joint the world refuses.
+    pub fn spawn(
+        world: &mut World,
+        layout: Layout,
+        at: Pose,
+        ground_normal: DVec3,
+        group: u32,
+    ) -> Result<Self, SpawnError> {
+        let tilt = DQuat::from_rotation_arc(at.rotation * DVec3::Y, ground_normal.normalize_or(DVec3::Y));
+        // Leaned forward about the ankles into quiet stance, so the body spawns at rest where it will stand.
+        let stance = Stance::of(&layout);
+        let lean = DQuat::from_axis_angle(DVec3::Z, -det::atan2(stance.lead.value(), stance.height.value()));
+        let pivot = layout.joint(Joint::AnkleLeft).map_or(DVec3::ZERO, |p| DVec3::new(0.0, p.anchor.y, 0.0));
+        let mut poses = [Pose::at(DVec3::ZERO); 15];
+        for (pose, s) in poses.iter_mut().zip(&layout.segments) {
+            let (centre, rotation) = if s.segment.is_foot() {
+                (s.centre, s.rotation)
+            } else {
+                (pivot + lean * (s.centre - pivot), lean * s.rotation)
+            };
+            *pose = placed(&at, centre, rotation);
+        }
+        for joint in [Joint::AnkleLeft, Joint::AnkleRight] {
+            let (Some(place), Some(pose)) = (layout.joint(joint), poses.get_mut(joint.child().index())) else {
+                continue;
+            };
+            let ankle = at.transform_point(place.anchor);
+            *pose = Pose { position: ankle + tilt * (pose.position - ankle), rotation: tilt * pose.rotation };
+        }
+        let mut bodies = Vec::with_capacity(15);
+        for (s, pose) in layout.segments.iter().zip(&poses) {
+            let material = if s.segment.is_foot() { BOOT } else { CLOTHED };
+            let mass =
+                MassProperties { mass: s.mass, inertia: s.inertia, volume: CubicMeters::new(s.shape.volume().value()) };
+            let desc = BodyDesc::dynamic(s.shape, material, *pose).with_mass(mass);
+            let id = world.add_body(&desc).map_err(|_| SpawnError::Body)?;
+            world.set_group(id, group);
+            bodies.push(id);
+        }
+        let bodies: [BodyId; 15] = bodies.try_into().map_err(|_| SpawnError::Body)?;
+        let gains = Joint::ALL.map(|j| Gain::of(&layout, j));
+        let mut joints = Vec::with_capacity(14);
+        let (mut rows, mut rest, mut axes) = ([[None; 3]; 14], [DQuat::IDENTITY; 14], [[DVec3::ZERO; 3]; 14]);
+        let mut anchors = [DVec3::ZERO; 14];
+        for joint in Joint::ALL {
+            let i = joint.index();
+            let made = join(world, &layout, &bodies, &gains, joint, &(at, lean, pivot), &poses)?;
+            joints.push(made.id);
+            if let (Some(r), Some(rs), Some(ax), Some(an)) =
+                (rows.get_mut(i), rest.get_mut(i), axes.get_mut(i), anchors.get_mut(i))
+            {
+                *r = made.rows;
+                *rs = made.rest;
+                *ax = made.axes;
+                *an = made.anchor;
+            }
+        }
+        let joints: [JointId; 14] = joints.try_into().map_err(|_| SpawnError::Joint)?;
+        Ok(Self {
+            layout,
+            bodies,
+            joints,
+            rows,
+            rest,
+            axes,
+            gains,
+            set: [[None; 3]; 14],
+            ankle_torques: [DVec3::ZERO; 2],
+            anchors,
+            stance_rows: [None; 2],
+        })
+    }
+
+    /// The layout it was made from.
+    #[must_use]
+    pub fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    /// The segment's body.
+    #[must_use]
+    pub fn body(&self, segment: Segment) -> Option<BodyId> {
+        self.bodies.get(segment.index()).copied()
+    }
+
+    /// The joint's world joint.
+    #[must_use]
+    pub fn joint(&self, joint: Joint) -> Option<JointId> {
+        self.joints.get(joint.index()).copied()
+    }
+
+    /// The whole body's centre of mass and its velocity, world.
+    #[must_use]
+    pub fn centre_of_mass(&self, world: &World) -> (DVec3, DVec3) {
+        self.centre_of(world, |_| true)
+    }
+
+    /// The centre of mass and velocity of the body above the ankles: what the ankles balance. The feet are left
+    /// out: their contact's chatter is in their velocities, not in the body's motion.
+    #[must_use]
+    pub fn centre_above_ankles(&self, world: &World) -> (DVec3, DVec3) {
+        self.centre_of(world, |s| !s.is_foot())
+    }
+
+    fn centre_of(&self, world: &World, keep: impl Fn(Segment) -> bool) -> (DVec3, DVec3) {
+        let (mut x, mut v, mut m) = (DVec3::ZERO, DVec3::ZERO, 0.0);
+        for (s, &b) in self.layout.segments.iter().zip(&self.bodies).filter(|(s, _)| keep(s.segment)) {
+            let mass = s.mass.value();
+            if let (Some(p), Some((lin, _))) = (world.pose(b), world.velocity(b)) {
+                x += p.position * mass;
+                v += lin * mass;
+                m += mass;
+            }
+        }
+        if m > 0.0 { (x / m, v / m) } else { (DVec3::ZERO, DVec3::ZERO) }
+    }
+
+    /// The whole body's kinetic energy per kilogram, J/kg.
+    #[must_use]
+    pub fn kinetic_per_kg(&self, world: &World) -> f64 {
+        let (mut e, mut m) = (0.0, 0.0);
+        for (s, &b) in self.layout.segments.iter().zip(&self.bodies) {
+            let mass = s.mass.value();
+            if let (Some(p), Some((lin, ang))) = (world.pose(b), world.velocity(b)) {
+                let local = p.rotation.inverse() * ang;
+                let i = s.inertia.map(|x| x.value());
+                let [a, b2, c] = i;
+                e += 0.5 * mass * lin.length_squared()
+                    + 0.5 * (a * local.x * local.x + b2 * local.y * local.y + c * local.z * local.z);
+                m += mass;
+            }
+        }
+        if m > 0.0 { e / m } else { 0.0 }
+    }
+}
+
+/// A joint as joined: its id, drive rows, rest rotation and drive axes.
+struct Joined {
+    id: JointId,
+    anchor: DVec3,
+    rows: [Option<ExternalRowId>; 3],
+    rest: DQuat,
+    axes: [DVec3; 3],
+}
+
+/// Joins `joint`'s parent and child where they stand, and adds its drive rows.
+fn join(
+    world: &mut World,
+    layout: &Layout,
+    bodies: &[BodyId; 15],
+    gains: &[Gain; 14],
+    joint: Joint,
+    &(at, lean, pivot): &(Pose, DQuat, DVec3),
+    poses: &[Pose; 15],
+) -> Result<Joined, SpawnError> {
+    let i = joint.index();
+    let place = layout.joint(joint).copied().ok_or(SpawnError::Joint)?;
+    let (p, c) = (joint.parent().index(), joint.child().index());
+    let (Some(pp), Some(pc), Some(&bp), Some(&bc)) = (poses.get(p), poses.get(c), bodies.get(p), bodies.get(c)) else {
+        return Err(SpawnError::Joint);
+    };
+    // The ankles sit on the lean's pivot line; every other joint leans with the body.
+    let anchor = at.transform_point(pivot + lean * (place.anchor - pivot));
+    let axis = at.rotation * (lean * place.axis);
+    let kind = match place.kind {
+        Kind::Hinge => {
+            let r = kn_person_body::limits::range(joint).flexion;
+            JointKind::Hinge {
+                limits: Some([Radians::new(r[0].value() - STOP_MARGIN), Radians::new(r[1].value() + STOP_MARGIN)]),
+            }
+        }
+        Kind::Ball => JointKind::Ball,
+    };
+    let frame = DQuat::from_rotation_arc(DVec3::X, axis.normalize_or(DVec3::Z));
+    let mut desc = JointDesc::new(kind, DVec3::ZERO, DVec3::ZERO, DVec3::X);
+    desc.anchor_parent = pp.inverse().transform_point(anchor);
+    desc.frame_parent = pp.rotation.inverse() * frame;
+    desc.anchor_child = pc.inverse().transform_point(anchor);
+    desc.frame_child = pc.rotation.inverse() * frame;
+    let id = world.add_joint(bp, bc, &desc).map_err(|_| SpawnError::Joint)?;
+    let rest = pp.rotation.inverse() * pc.rotation;
+    // Flexion about the joint's own axis (the knee's −z, the trunk's −z, the rest's +z), abduction about the
+    // forward axis, twist about the vertical, all as they stand, in the parent's frame.
+    let flex = match joint {
+        Joint::Lumbar | Joint::Neck => -(at.rotation * DVec3::Z),
+        _ => axis,
+    };
+    let axes =
+        [flex, at.rotation * (lean * DVec3::X), at.rotation * (lean * DVec3::Y)].map(|a| pp.rotation.inverse() * a);
+    let mut rows = [None; 3];
+    let count = if matches!(place.kind, Kind::Hinge) { 1 } else { 3 };
+    for (k, (slot, a)) in rows.iter_mut().zip(axes).enumerate().take(count) {
+        let j = if count == 1 { DVec3::X } else { pp.rotation * a };
+        let g = gains.get(i).ok_or(SpawnError::Joint)?;
+        let (least, most) = g.caps(k);
+        let row = ExternalKind::Compliant { stiffness: g.stiffness, damping: g.damping, position: 0.0, least, most };
+        *slot = Some(world.add_external_row(&[RowSide::Joint { joint: id, j }], row).map_err(|_| SpawnError::Joint)?);
+    }
+    Ok(Joined { id, anchor: desc.anchor_parent, rows, rest, axes })
+}

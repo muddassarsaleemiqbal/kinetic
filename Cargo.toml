@@ -20,6 +20,7 @@ kn-math = { path = "crates/kn-math" }
 kn-limits = { path = "crates/kn-limits" }
 kn-person-body = { path = "crates/kn-person-body" }
 kn-person-balance = { path = "crates/kn-person-balance" }
+kn-couple-person = { path = "crates/kn-couple-person" }
 kn-save = { path = "crates/kn-save" }
 kn-physics = { path = "crates/kn-physics" }
 kn-net = { path = "crates/kn-net" }

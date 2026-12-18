@@ -1,0 +1,263 @@
+//! Holding a posture: each joint's drive rows set from its error each step.
+//!
+//! A joint's target is its child's rotation relative to its parent, `R_p · offset · rest`; its error is the rotation
+//! vector of `R_c · R_target⁻¹`, world. Each drive row is a spring and damper on the error's part along one of the
+//! joint's axes (flexion, abduction, twist, carried with the parent), clamped to the joint's strength that way. An
+//! ankle may instead hold its shank at a world rotation, whatever the foot does: then its error is the rotation
+//! vector of `R_shank,target · R_shank⁻¹` (the same error, with the target set by the shank).
+//!
+//! Each spring is offset by its joint's static torque ([`crate::statics`]), so it gives that torque on target and the
+//! body does not sag under its own weight. A standing foot's ankle passes its balance torque from the shank straight
+//! to the ground the foot stands on, through a row of its own, and leaves its pitch and twist drives slack: the ground
+//! holds the foot.
+
+use kn_math::{DQuat, DVec3, rotation_vector};
+use kn_person_body::{Joint, Segment};
+use kn_physics::{BodyId, ExternalKind, RowSide, World};
+
+use crate::rig::{Person, RowSet};
+use crate::statics::Support;
+
+/// What the drives hold this step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Posture {
+    /// Each joint's offset from its rest, in its parent's frame, by [`Joint::index`].
+    pub offsets: [DQuat; 14],
+    /// The shanks' world rotations the ankles hold, left then right, where set.
+    pub shanks: [Option<DQuat>; 2],
+    /// Each foot's support, left then right: the torque its sole can carry about the ankle before its centre of
+    /// pressure leaves it, N·m: toes up (flexion), toes down (extension), and sideways. The ankle's drive is clamped
+    /// to it as well as to its strength, so it never rocks the foot.
+    pub soles: [Option<[f64; 3]>; 2],
+    /// The torque each stance ankle puts on its shank, left then right, world, N·m, where set: the balance
+    /// controller's. It acts between the shank and the ground the foot stands on, and the ankle's own pitch drive
+    /// goes slack meanwhile: the torque a real ankle passes through the foot to the ground, without spinning the light
+    /// foot against its contact each step (which, at 240 Hz, slid and sank the foot). A foot touching nothing keeps
+    /// its drive.
+    pub ankle_torques: [Option<DVec3>; 2],
+    /// Each foot's support, left then right, where it stands: its share of the weight through its centre of
+    /// pressure, for the drives' static torques ([`crate::statics`]).
+    pub feet: [Option<Support>; 2],
+    /// The drives' stiffness share of their own (1 standing; a braced fall's sixth).
+    pub stiffness: f64,
+    /// The drives' damping ratio.
+    pub damping_ratio: f64,
+}
+
+impl Default for Posture {
+    /// The rest posture at full stiffness, critically damped.
+    fn default() -> Self {
+        Self {
+            offsets: [DQuat::IDENTITY; 14],
+            shanks: [None; 2],
+            soles: [None; 2],
+            ankle_torques: [None; 2],
+            feet: [None; 2],
+            stiffness: 1.0,
+            damping_ratio: 1.0,
+        }
+    }
+}
+
+/// How far a row's carried position may stray from the joint's error before it is set again, rad: the row carries
+/// its position with its own rate, which is the error's rate to first order.
+const STRAY: f64 = 1e-3;
+/// How far a ball's drive axis may turn with its parent before the row's axis is set again, rad.
+const TURN: f64 = 1e-2;
+
+/// The share a row's torque cap may move before the row is set again: a foot's caps follow its load, which changes a
+/// little every step, and setting a row restarts its solve; a cap 5 % off changes no held posture, only how hard a
+/// push the foot takes before it rolls (estimate).
+const CAP: f64 = 0.05;
+
+impl Person {
+    /// Sets every drive row for `posture`, from the bodies' poses now. A row is set again only when its gains or
+    /// caps change, its axis has turned with the parent, or the position it carries has strayed from the error:
+    /// setting a row restarts its solve, and setting all of them every step kept a standing body creeping.
+    pub fn hold(&mut self, world: &mut World, posture: &Posture) {
+        let statics = self.static_torques(world, &posture.feet);
+        for (joint, torque) in Joint::ALL.iter().zip(statics) {
+            self.hold_joint(world, *joint, posture, torque);
+        }
+    }
+
+    /// The error of `joint` from `posture`, world rotation vector.
+    #[must_use]
+    pub fn error(&self, world: &World, joint: Joint, posture: &Posture) -> Option<DVec3> {
+        let i = joint.index();
+        let pp = world.pose(*self.bodies.get(joint.parent().index())?)?;
+        let pc = world.pose(*self.bodies.get(joint.child().index())?)?;
+        let shank = match joint {
+            Joint::AnkleLeft => posture.shanks.first().copied().flatten(),
+            Joint::AnkleRight => posture.shanks.get(1).copied().flatten(),
+            _ => None,
+        };
+        Some(match shank {
+            Some(target) => rotation_vector(target * pp.rotation.inverse()),
+            None => {
+                let target = pp.rotation * *posture.offsets.get(i)? * *self.rest.get(i)?;
+                rotation_vector(pc.rotation * target.inverse())
+            }
+        })
+    }
+
+    fn hold_joint(&mut self, world: &mut World, joint: Joint, posture: &Posture, statics: DVec3) {
+        let i = joint.index();
+        let (Some(e), Some(rows), Some(axes), Some(gain), Some(&id), Some(&parent)) = (
+            self.error(world, joint, posture),
+            self.rows.get(i).copied(),
+            self.axes.get(i).copied(),
+            self.gains.get(i).copied(),
+            self.joints.get(i),
+            self.bodies.get(joint.parent().index()),
+        ) else {
+            return;
+        };
+        let Some(pp) = world.pose(parent) else { return };
+        let g = gain.scaled(posture.stiffness, posture.damping_ratio);
+        let hinge = rows.get(1).is_some_and(Option::is_none);
+        let sole = match joint {
+            Joint::AnkleLeft => posture.soles.first().copied().flatten(),
+            Joint::AnkleRight => posture.soles.get(1).copied().flatten(),
+            _ => None,
+        };
+        let standing = match joint {
+            Joint::AnkleLeft => self.stance(world, 0, posture.ankle_torques.first().copied().flatten()),
+            Joint::AnkleRight => self.stance(world, 1, posture.ankle_torques.get(1).copied().flatten()),
+            _ => false,
+        };
+        for (k, (row, axis)) in rows.iter().zip(axes).enumerate() {
+            let Some(row) = *row else { continue };
+            let along = pp.rotation * axis;
+            let (mut least, mut most) = g.caps(k);
+            if let Some([up, down, side]) = sole {
+                let (lo, hi) = if k == 0 { (-down, up) } else { (-side, side) };
+                least = least.max(lo);
+                most = most.min(hi);
+            }
+            // The spring's position offset by the static torque, so it gives that torque on target: `F = −k x + τ`.
+            let x = e.dot(along) - if g.stiffness > 0.0 { statics.dot(along) / g.stiffness } else { 0.0 };
+            // A standing foot's pitch is the stance row's and its yaw the ground's: a twist spring there fights the
+            // other foot's through the pelvis, and the preload walked the person 1.7 mm in 9 s on its friction.
+            if standing && (k == 0 || k == 2) {
+                // Slack: a token spring held at no force.
+                let slack = RowSet { axis: along, stiffness: f64::NAN, damping: 0.0, least: 0.0, most: 0.0 };
+                if self
+                    .set
+                    .get(i)
+                    .and_then(|r| r.get(k))
+                    .copied()
+                    .flatten()
+                    .is_none_or(|l| l.most != 0.0 || !l.stiffness.is_nan())
+                {
+                    let kind =
+                        ExternalKind::Compliant { stiffness: 1.0, damping: 0.0, position: 0.0, least: 0.0, most: 0.0 };
+                    world.set_external_row(row, kind);
+                    if let Some(slot) = self.set.get_mut(i).and_then(|r| r.get_mut(k)) {
+                        *slot = Some(slack);
+                    }
+                }
+                continue;
+            }
+            let want = RowSet { axis: along, stiffness: g.stiffness, damping: g.damping, least, most };
+            let last = self.set.get(i).and_then(|r| r.get(k)).copied().flatten();
+            let carried = world.external_row_position(row).unwrap_or(f64::INFINITY);
+            let turned = turned_axis(last, along, hinge);
+            let changed = last.is_none_or(|l| {
+                (l.stiffness, l.damping) != (want.stiffness, want.damping)
+                    || moved_cap(l.least, want.least)
+                    || moved_cap(l.most, want.most)
+            });
+            if !(turned || changed || (carried - x).abs() > STRAY) {
+                continue;
+            }
+            if turned && !hinge {
+                world.set_external_row_sides(row, &[RowSide::Joint { joint: id, j: along }]);
+            }
+            let kind = ExternalKind::Compliant { stiffness: g.stiffness, damping: g.damping, position: x, least, most };
+            world.set_external_row(row, kind);
+            if let Some(slot) = self.set.get_mut(i).and_then(|r| r.get_mut(k)) {
+                *slot = Some(if turned || last.is_none() {
+                    want
+                } else {
+                    RowSet { axis: last.map_or(along, |l| l.axis), ..want }
+                });
+            }
+        }
+    }
+}
+
+impl Person {
+    /// Sets foot `side`'s stance row to `torque` on its shank against the ground it stands on, making the row if the
+    /// ground is new; slackens it if there is no torque or no ground. Whether the torque is carried.
+    fn stance(&mut self, world: &mut World, side: usize, torque: Option<DVec3>) -> bool {
+        let (foot, shank) =
+            if side == 0 { (Segment::FootLeft, Segment::ShankLeft) } else { (Segment::FootRight, Segment::ShankRight) };
+        let ground = torque.and_then(|_| self.ground_under(world, foot));
+        let (Some(t), Some(ground), Some(shank)) = (torque, ground, self.body(shank)) else {
+            if let Some((row, _)) = self.stance_rows.get(side).copied().flatten() {
+                world.set_external_row(row, slack());
+            }
+            return false;
+        };
+        let size = t.length();
+        let axis = if size > 0.0 { t / size } else { DVec3::X };
+        let sides = [
+            RowSide::Body { body: shank, force: DVec3::ZERO, point: DVec3::ZERO, moment: axis },
+            RowSide::Body { body: ground, force: DVec3::ZERO, point: DVec3::ZERO, moment: -axis },
+        ];
+        let kind = ExternalKind::Compliant { stiffness: 1.0, damping: 0.0, position: 0.0, least: size, most: size };
+        let existing = self.stance_rows.get(side).copied().flatten();
+        let row = match existing {
+            Some((row, on)) if on == ground => {
+                world.set_external_row_sides(row, &sides);
+                world.set_external_row(row, kind);
+                Some(row)
+            }
+            other => {
+                if let Some((old, _)) = other {
+                    world.remove_external_row(old);
+                }
+                world.add_external_row(&sides, kind).ok()
+            }
+        };
+        if let Some(slot) = self.stance_rows.get_mut(side) {
+            *slot = row.map(|r| (r, ground));
+        }
+        row.is_some()
+    }
+
+    /// The body a foot stands on: the one its contacts press hardest, not one of the person's own.
+    #[must_use]
+    pub fn ground_under(&self, world: &World, foot: Segment) -> Option<BodyId> {
+        let mut touches = Vec::new();
+        world.touches(self.body(foot)?, &mut touches);
+        let mut best: Option<(BodyId, f64)> = None;
+        for t in &touches {
+            if self.bodies.contains(&t.other) {
+                continue;
+            }
+            let push = t.force.dot(t.normal);
+            let total = touches.iter().filter(|u| u.other == t.other).map(|u| u.force.dot(u.normal)).sum::<f64>();
+            if push > 0.0 && best.is_none_or(|(_, b)| total > b) {
+                best = Some((t.other, total));
+            }
+        }
+        best.map(|(b, _)| b)
+    }
+}
+
+/// Whether a cap, last set as `last`, has moved past [`CAP`] of itself to `now` (or crossed zero).
+fn moved_cap(last: f64, now: f64) -> bool {
+    (now - last).abs() > CAP * last.abs().max(now.abs()) || (last == 0.0) != (now == 0.0)
+}
+
+/// A row held at no force.
+fn slack() -> ExternalKind {
+    ExternalKind::Compliant { stiffness: 1.0, damping: 0.0, position: 0.0, least: 0.0, most: 0.0 }
+}
+
+/// Whether a row's axis, last set as `last`, has turned past [`TURN`] (a hinge's never does).
+fn turned_axis(last: Option<RowSet>, along: DVec3, hinge: bool) -> bool {
+    last.is_none_or(|l| !hinge && l.axis.angle_between(along) > TURN)
+}
