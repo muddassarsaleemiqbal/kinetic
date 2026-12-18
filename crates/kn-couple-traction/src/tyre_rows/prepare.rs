@@ -103,11 +103,16 @@ impl Tyre {
         let mut tread = secant.map(|s| speed.value() * s);
         let mut cap = brush.friction.map(|f| ratio * f * load);
         // On soil the tread shears the soil by Janosi's law in place of the brush's friction (`super::soil`).
-        if let Some(soil) = c.road.soil.filter(|s| s.class != SurfaceClass::Rigid) {
+        let soil = c.road.soil.filter(|s| s.class != SurfaceClass::Rigid).map(|soil| {
             let ground = speed.value() + self.state.ahead;
-            let shear = sheared(&size, &soil, half, load, (speed.value().abs().max(ground.abs()), self.state.slip));
+            sheared(&size, &soil, half, load, (speed.value().abs().max(ground.abs()), self.state.slip))
+        });
+        if let Some(shear) = soil {
             (own, tread, cap) = ([0.0; 2], [shear.tread; 2], [shear.cap; 2]);
         }
+        let [mu_x, mu_y] = brush.friction;
+        let mu = ratio * (mu_x + mu_y) / 2.0;
+        let turn = self.turn((fz, pressure), half, speed.value(), (mu, soil));
         let series = |i: usize| ExternalKind::Series {
             stiffness: self.stiffness.spring.get(i).copied().unwrap_or(0.0),
             damping: self.stiffness.damper.get(i).copied().unwrap_or(0.0),
@@ -123,27 +128,34 @@ impl Tyre {
         let side =
             |force: DVec3| [RowSide::Body { body: self.wheel, force, point: c.centre, moment: lever.cross(force) }];
         let spin_side = [RowSide::Body { body: self.wheel, force: DVec3::ZERO, point: c.centre, moment: axle }];
-        let [r_normal, r_along, r_across, r_rolling, r_brake] = self.rows;
+        // About the normal less its part along the axle: the wheel's own rolling spin is no turn slip, since the camber's
+        // effect is already the tread's drift `k_γ sin γ` (Pacejka's camber term `(1 − ε_γ) Ω sin γ` with `ε_γ = 1`).
+        let twist = n - axle * n.dot(axle);
+        let turn_side = [RowSide::Body { body: self.wheel, force: DVec3::ZERO, point: c.centre, moment: twist }];
+        let [r_normal, r_along, r_across, r_rolling, r_brake, r_turn] = self.rows;
         let held = |cap: f64| ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 };
         self.state.touching = true;
         world.set_external_row_sides(r_normal, &side(n))
             && world.set_external_row_sides(r_along, &side(forward))
             && world.set_external_row_sides(r_across, &side(across))
             && world.set_external_row_sides(r_rolling, &spin_side)
+            && world.set_external_row_sides(r_turn, &turn_side)
             && world.set_external_row(r_normal, normal)
             && world.set_external_row(r_along, series(0))
             && world.set_external_row(r_across, series(1))
             && world.set_external_row(r_rolling, held(resist))
             && world.set_external_row(r_brake, held(self.brake))
+            && world.set_external_row(r_turn, turn)
     }
 
     /// The rows for a tyre clear of its road: nothing but its brake. Its carcass springs back and its tread forgets.
     fn idle(&mut self, world: &mut World) -> bool {
         let transport = self.state.transport;
         self.state = State { transport, ..State::default() };
-        let [r_normal, r_along, r_across, r_rolling, r_brake] = self.rows;
+        let [r_normal, r_along, r_across, r_rolling, r_brake, r_turn] = self.rows;
         let held = |cap: f64| ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 };
-        world.set_external_row(r_normal, IDLE_NORMAL)
+        world.set_external_row(r_turn, IDLE_SERIES)
+            && world.set_external_row(r_normal, IDLE_NORMAL)
             && world.set_external_row(r_along, IDLE_SERIES)
             && world.set_external_row(r_across, IDLE_SERIES)
             && world.set_external_row(r_rolling, held(0.0))

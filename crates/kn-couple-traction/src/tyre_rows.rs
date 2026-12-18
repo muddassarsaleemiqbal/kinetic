@@ -13,6 +13,8 @@
 //!   Ground Vehicles*, 4th ed., 2008, §1.2), so it opposes rolling and holds nothing past it.
 //! - **Brake**: a bounded row on the hub joint, its cap the brake's torque; the heat it makes slipping goes to its
 //!   disc's node in a heat network ([`BrakeHeat`]).
+//! - **Turn**: a series row about the road's normal, the torsional carcass in series with the tread's spin damper,
+//!   its cap the bore torque, so a wheel steered at a standstill meets its twist and then the bore torque (`turn`).
 //!
 //! The rows act through the wheel's centre with the moment about it of the point the patch's rolling radius below it,
 //! toward the contact point (K5; `State::radius`). After the step, the series rows' forces and carried deflections and
@@ -25,6 +27,7 @@ mod road;
 mod soil;
 #[cfg(test)]
 mod tests;
+mod turn;
 mod wheel;
 
 pub use heat::BrakeHeat;

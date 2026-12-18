@@ -1,0 +1,52 @@
+//! The tyre's sixth row, its turn: spin about the road's normal, so a wheel steered at a standstill meets the tread's
+//! twist and then the bore torque, where slip angle has no meaning (`tyres.md` §2.4, L6; `kn_tyre::relax::turn`).
+//!
+//! A series row like the along and across ones: the torsional carcass `k_t = (k_cx b² + k_cy (2a)²) / 12` (the two
+//! carcass springs spread over the `2a × b` patch) in series with the tread's damper `V_r / C_Mφ`, `C_Mφ = C_κ b² / 12`
+//! (a rectangular brush's spin stiffness), both estimates (`docs/decisions.md` §168); its cap the bore torque.
+//!
+//! - **On a road** the bore torque is Johnson's `(3π / 16) μ F_z a_eq` (*Contact Mechanics*, 1985, §8.3), `a_eq` the
+//!   radius of the circle of the patch's area, `μ` the mean of the friction ellipse's two coefficients with Savkoor's
+//!   sliding fall, as the other rows have it.
+//! - **On soil** the strength is uniform over the patch, not Hertzian: a disc of uniform shear strength `τ` turns
+//!   against `(2/3) τ A a_eq`, the uniform-pressure clutch's torque (Shigley, *Mechanical Engineering Design*, the
+//!   uniform-pressure disc clutch, `T = (2/3) μ F R` for a full disc), with `τ A` the contact's strength
+//!   (`super::soil`). The tread's spin compliance is the soil secant's `C = F(i) / i` spread as the brush's,
+//!   `C_Mφ = C b² / 12`: the along rows' compliance times `12 / b²`.
+
+use kn_physics::ExternalKind;
+use kn_tyre::relax::{bore_torque, spin_stiffness};
+use kn_units::{Meters, Newtons, Pascals, SquareMeters};
+
+use super::Tyre;
+use super::soil::Shear;
+
+impl Tyre {
+    /// The turn row for the coming step: `load` and `pressure` on a patch `2 half` long, its tread passing at `speed`,
+    /// on a road of friction `mu` or on soil sheared as `soil`.
+    pub(super) fn turn(
+        &self,
+        (load, pressure): (Newtons, Pascals),
+        half: Meters,
+        speed: f64,
+        (mu, soil): (f64, Option<Shear>),
+    ) -> ExternalKind {
+        let b = self.size.tread.value();
+        let l = 2.0 * half.value();
+        let [kx, ky] = self.stiffness.spring;
+        let torsion = (kx * b * b + ky * l * l) / 12.0;
+        let a_eq = libm::sqrt(b * l / core::f64::consts::PI);
+        let (tread, cap) = match soil {
+            Some(s) if b > 0.0 => (s.tread * 12.0 / (b * b), 2.0 / 3.0 * s.cap * a_eq),
+            _ => {
+                let spin = spin_stiffness(self.size.load.slip_stiffness(load, pressure), self.size.tread);
+                let tread = if spin > 0.0 { speed.abs() / spin } else { 0.0 };
+                (tread, bore_torque(mu, load, SquareMeters::new(b * l)).value())
+            }
+        };
+        if !(torsion > 0.0 && tread.is_finite() && cap.is_finite()) {
+            return super::wheel::IDLE_SERIES;
+        }
+        ExternalKind::Series { stiffness: torsion, damping: 0.0, deflection: self.state.twist, tread, drift: 0.0, cap }
+    }
+}

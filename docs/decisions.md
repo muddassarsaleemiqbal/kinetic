@@ -14643,3 +14643,27 @@ deflection's backbone travel, `j = −K ln(1 − z_peak / K)` (the Masing idea t
 backbone, Kramer, *Geotechnical Earthquake Engineering*, 1996, §6.4.3), in place of the total travel: the parked
 machine on 30° loam then slid 2.0 m at 37 mm/s with a 0.5 Hz oscillation, the bristle held at 0.4–0.6 `K`, against
 15 mm before. Reverted; the issue stays open with the measurements on it.
+
+## 336. The tyre's turn row in the world: spin about the normal, bore torque on roads, the disc's torque on soil (2026-12-18)
+
+The turn row `kn_tyre::relax::turn` describes (`tyres.md` §2.4, §168's two stiffnesses) is now each tyre's sixth row
+in `kn-couple-traction`: a series row, the torsional carcass `k_t = (k_cx b² + k_cy (2a)²) / 12` in series with the
+tread's spin damper `V_r / C_Mφ`, `C_Mφ = C_κ b² / 12`, capped at Johnson's bore torque `(3π / 16) μ F_z a_eq` with `μ`
+the mean of the brush's two coefficients and Savkoor's fall, as the other rows have it.
+
+- **Its axis is the normal less its part along the axle.** About the bare normal, a cambered wheel's own rolling spin
+  `Ω sin γ` is turn slip too (Pacejka's camber term `(1 − ε_γ) Ω sin γ`). The brush already carries camber as the
+  tread's drift `k_γ sin γ`, and the turn row's estimated `C_Mφ` gave a 205/55R16 about 67 times the camber moment of
+  `tyres.md`'s `c_Mγ F_z a sin γ`; so the row takes `ε_γ = 1` and leaves camber to the drift.
+- **The path's curvature is turn slip.** On VH-02's circle each wheel yaws with the car, and the rows' moments then
+  enter the car's yaw balance. The test's hand balance now counts them; leaving them out it read 0.0321° against the
+  run's 0.0403° at 5 m/s. Counted, the three speeds agree within 0.5 % (0.0403/0.0402, 0.0930/0.0932,
+  0.1696/0.1704°), inside the 1 % that test already had.
+- **On soil** the strength is uniform over the patch, so the cap is the uniform-pressure disc's `(2/3) τ A a_eq`
+  (Shigley, the uniform-pressure disc clutch), `τ A` the contact's strength from §335, and the spin compliance is the
+  soil secant spread as the brush's, `12 / b²` times the along rows'.
+
+**Measured (L6, `tyres.md` §7).** A braked 205/55R16 under 4 kN steered at 0.2 rad/s at a standstill about a vertical
+axis through its patch: it twists and slips at 203.4 N·m against the hand value's 203.4 N·m (§168 estimated 190–205),
+holds 203.1 N·m while it stands, and steered back meets 203.4 N·m the other way. On dense sand it slips at 145.2 N·m
+against the disc's 145.2 N·m. L6's rack-force part waits for a steered car (a steering rack is the machines session's).

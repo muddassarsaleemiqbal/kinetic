@@ -4,8 +4,9 @@
 //! at which its two tyres' brushes give the lateral force the steady turn puts on that axle (Gillespie, *Fundamentals
 //! of Vehicle Dynamics*, SAE, 1992, §6; Milliken and Milliken, *Race Car Vehicle Dynamics*, SAE, 1995, ch. 5). That
 //! force comes from the whole car's balance, centripetal force across it and no yaw moment, with the tyres'
-//! longitudinal forces (rolling resistance and the drive that holds the speed) as the run left them: the textbook
-//! split `m_f a_y` leaves those out, which here moves the axles' forces by 0.7 % (`docs/decisions.md` §287). Its
+//! longitudinal forces (rolling resistance and the drive that holds the speed) and their turn torques (the path's
+//! curvature is turn slip, §336) as the run left them: the textbook split `m_f a_y` leaves those out, which here moves
+//! the axles' forces by 0.7 % (`docs/decisions.md` §287). Its
 //! small-slip limit is the understeer gradient `K = m_f / C_f − m_r / C_r` (Gillespie eq. 6-12), printed for the lab.
 
 use kn_math::DVec3;
@@ -75,6 +76,8 @@ fn axle_forces(car: &super::car::Car) -> ([f64; 2], [f64; 2]) {
         let along = forward * t.state.force[0];
         lateral -= along.dot(side);
         moment -= (point - cg).cross(along).y;
+        // The tread's turn torque about the road's normal: the path's curvature is turn slip too.
+        moment -= t.state.turn;
         let a = i / 2;
         *across.get_mut(a).unwrap() = forward.cross(DVec3::Y);
         *at.get_mut(a).unwrap() += point / 2.0;

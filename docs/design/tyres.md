@@ -245,6 +245,10 @@ the slip-angle force today, and slip angle is undefined at zero speed, so parkin
 wrong at low speed. Each wheel gets a spin row about the patch normal: a torsional carcass spring in series with the
 tread's damper, as for the other directions, bounded by a bore torque of about `(3π/16) μ F_z a_eq`, where `a_eq` is
 the radius of the circle with the patch's area (Johnson, *Contact Mechanics*, 1985).
+As built (2026-12-18, `docs/decisions.md` §336): the sixth row of `kn-couple-traction`'s tyre, about the normal less
+its part along the axle (the camber's effect stays the tread's drift, `ε_γ = 1`); on soil its cap is the
+uniform-strength disc's `(2/3) τ A a_eq` and its tread the soil secant spread as the brush's. L6 meets 203.4 N·m
+against the hand value's 203.4 N·m.
 
 ### 2.5 Load sensitivity, camber, ply-steer, conicity and rolling resistance
 

@@ -17,6 +17,10 @@ pub(super) struct State {
     pub bend: [f64; 2],
     /// The along and across forces on the wheel, newtons.
     pub force: [f64; 2],
+    /// The turn row's carcass twist, radians, as the solver carried it on, and its torque about the road's normal on
+    /// the wheel, N·m.
+    pub twist: f64,
+    pub turn: f64,
     /// The stretch of ground the patch has touched (`kn_tyre::relax::transport`).
     pub transport: Transport,
     /// The patch's rolling radius: where the rows act below the centre, zero before the tyre first touches.
@@ -52,8 +56,8 @@ pub struct Tyre {
     /// The gauge pressure.
     pub(super) pressure: f64,
     pub(super) stiffness: CarcassStiffness,
-    /// Normal, along, across, rolling resistance and brake.
-    pub(super) rows: [ExternalRowId; 5],
+    /// Normal, along, across, rolling resistance, brake and turn.
+    pub(super) rows: [ExternalRowId; 6],
     /// The brake's torque.
     pub(super) brake: f64,
     /// The carcass's temperature.
@@ -95,6 +99,8 @@ impl Tyre {
             RowSide::Body { body: wheel, force: DVec3::ZERO, point: pose.position, moment: pose.rotation * axle };
         let rolling = world.add_external_row(&[spin], held)?;
         let brake = world.add_external_row(&[RowSide::Joint { joint: hub, j: DVec3::X }], held)?;
+        let twist = RowSide::Body { body: wheel, force: DVec3::ZERO, point: pose.position, moment: DVec3::Y };
+        let turn = world.add_external_row(&[twist], IDLE_SERIES)?;
         if !world.pair_external_rows(along, across) {
             return Err(JointError::BadExternalRow);
         }
@@ -104,7 +110,7 @@ impl Tyre {
             size,
             pressure: pressure.value(),
             stiffness: size.carcass(),
-            rows: [normal, along, across, rolling, brake],
+            rows: [normal, along, across, rolling, brake, turn],
             brake: 0.0,
             carcass: Kelvin::new(WARM).unwrap_or(Kelvin::STANDARD_AMBIENT),
             state: State::default(),
@@ -164,6 +170,12 @@ impl Tyre {
     #[must_use]
     pub const fn slip_speed(&self) -> MetersPerSecond {
         MetersPerSecond::new(self.state.slip)
+    }
+
+    /// The road's torque on the wheel about its normal over the last step: the tread's twist, up to the bore torque.
+    #[must_use]
+    pub const fn turn_torque(&self) -> NewtonMeters {
+        NewtonMeters::new(self.state.turn)
     }
 
     /// The carcass's deflections along and across, as the road's force bends it.
