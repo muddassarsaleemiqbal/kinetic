@@ -5,7 +5,7 @@ use kn_math::{DMat3, DQuat, DVec3};
 use kn_physics::{AddedInertia, BodyDesc, BodyId, Material, Pose, Settings, Shape, World};
 use kn_units::{CubicMeters, KilogramsPerCubicMeter, Meters};
 
-use super::HullBody;
+use super::{HullBody, Swell};
 
 /// Standard gravity, m/s².
 const G: f64 = 9.80665;
@@ -78,4 +78,32 @@ fn hydw_03_with_its_added_mass_from_its_own_sections() {
     assert!((by_hand - 2.9048).abs() < 1e-3, "by hand {by_hand}");
     assert!(swings >= 10 && (period / by_hand - 1.0).abs() < 0.03, "{swings} swings at {period} s");
     assert!(widest <= 0.5 + 1e-3, "swung to {widest}");
+}
+
+/// Froude–Krylov: the box (draft `T` = 0.97561 m, waterplane 10 m²) floating at rest under a 1 cm crest of a 125.7 m
+/// swell (`k` = 0.05 rad/m, the water's lift `−g k η`) feels `ρ g A η (1 − k (T + η) e^{−k (T + η)/2})` more than in
+/// calm water, to 1e-9, which is linear theory's `ρ g A η e^{−kT}` within 0.1 % (Newman 1977): the crest lifts it
+/// less than its height in still water would.
+#[test]
+fn under_a_crest_the_water_lifts_a_hull_less_than_still_water_would() {
+    let size = DVec3::new(5.0, 2.0, 2.0);
+    let draft = 10_000.0 / (SEA * 10.0);
+    let mut world = World::new(Settings { gravity: DVec3::Y * -G, ..Settings::default() });
+    let material = Material { density: KilogramsPerCubicMeter::new(10_000.0 / 20.0), ..Material::WOOD };
+    let pose = Pose::new(DVec3::Y * (1.0 - draft), DQuat::IDENTITY);
+    let body = world.add_body(&BodyDesc::dynamic(Shape::cuboid(size), material, pose)).unwrap();
+    let mut hull = HullBody::new(body, HydroMesh::cuboid(size), AddedInertia::NONE, CubicMeters::new(draft * 10.0));
+    let rho = KilogramsPerCubicMeter::new(SEA);
+    assert!(hull.load(&mut world, rho, &|_| Meters::new(0.0)));
+    let calm = hull.last().force.y;
+    let (eta, k) = (0.01, 0.05);
+    let swell = Swell { lift: -G * k * eta, wavenumber: k };
+    assert!(hull.load_in(&mut world, rho, &|_| Meters::new(eta), swell));
+    let more = hull.last().force.y - calm;
+    let wet = draft + eta;
+    let by_hand = SEA * G * 10.0 * eta * (1.0 - k * wet * (-0.5 * k * wet).exp());
+    assert!((more - by_hand).abs() < 1e-9 * by_hand, "{more} against {by_hand}");
+    let linear = SEA * G * 10.0 * eta * (-k * draft).exp();
+    assert!((more / linear - 1.0).abs() < 1e-3, "{more} against {linear}");
+    assert!(more < SEA * G * 10.0 * eta);
 }

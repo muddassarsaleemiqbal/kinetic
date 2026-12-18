@@ -14057,3 +14057,18 @@ The refactor moved §313's 240 Hz figures a little (closure 16.38 to 15.65 mm, p
 and 4800 Hz ones by less than 0.01 %: a knuckle that meets its stop exactly as a step ends is now taken as closing on
 its loading line, not as resting on its preload, which is the same loop judged either side of a touch; the test is the
 convergence to the hand, unchanged.
+
+## 315. Froude–Krylov's heave term is `ρ V a e^{−k d}` through the centre of buoyancy, on top of the pressure under the local surface; its horizontal fall with depth waits (plan 1.23, part 14) (2026-12-18)
+
+**Context.** `docs/design/air-water-hydro.md` §3.2 adds `ρ V_sub a_f e^{−k z_B}` for the water's own acceleration under
+a wave. Part 1 (§285) integrates the hydrostatic pressure under the local surface, which already holds the waves'
+height and their horizontal slope; the ocean carries only the vertical acceleration (§260).
+
+**Decision.** `HullBody::load_in` takes a `Swell`, the water's vertical acceleration sampled under the hull and the
+wavenumber its fall with depth goes by (the ocean's peak), and adds `ρ V a e^{−k d}` straight up through the centre of
+buoyancy, `d` its depth under the local surface. With the local-surface sum this is the first-order Smith effect: a
+crest lifts a hull less than its height in still water would. The horizontal term's fall with depth, and the 9-probe
+sampling, wait for the ocean's horizontal accelerations and the speed work.
+
+**Effect.** The 10 t box under a 1 cm crest of a 125.7 m swell feels `ρ g A η (1 − k (T + η) e^{−k (T + η)/2})` more
+than in calm water, to 1e-9, which is linear theory's `ρ g A η e^{−kT}` within 0.1 %.

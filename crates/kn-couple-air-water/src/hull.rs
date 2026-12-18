@@ -15,7 +15,7 @@
 //! fade are a choice. [`HullBody::estimated`] takes the added inertia from the hull's own sections by strip theory.
 
 use kn_hydro::{HydroMesh, Wetted, wet};
-use kn_math::DQuat;
+use kn_math::{DQuat, DVec3};
 use kn_physics::{AddedInertia, BodyId, World};
 use kn_units::{CubicMeters, KilogramsPerCubicMeter, Meters, MetersPerSecondSquared};
 
@@ -74,11 +74,26 @@ impl HullBody {
         density: KilogramsPerCubicMeter,
         surface: &impl Fn(kn_math::DVec3) -> Meters,
     ) -> bool {
+        self.load_in(world, density, surface, Swell::CALM)
+    }
+
+    /// [`HullBody::load`] on waves: the pressure under the local surface, and Froude–Krylov's `ρ V a e^{−k d}` for
+    /// the water's vertical acceleration `swell.lift` under the hull, through its centre of buoyancy (§3.2).
+    pub fn load_in(
+        &mut self,
+        world: &mut World,
+        density: KilogramsPerCubicMeter,
+        surface: &impl Fn(kn_math::DVec3) -> Meters,
+        swell: Swell,
+    ) -> bool {
         let (Some(pose), Some((v, w))) = (world.pose(self.body), world.velocity(self.body)) else { return false };
         let half = 0.5 * world.settings().step.value();
         let (position, rotation) = (pose.position + v * half, DQuat::from_scaled_axis(w * half) * pose.rotation);
         let gravity = MetersPerSecondSquared::new(world.settings().gravity.length());
-        let wetted = wet(&self.shell, (position, rotation), (density, gravity), surface, position);
+        let mut wetted = wet(&self.shell, (position, rotation), (density, gravity), surface, position);
+        let push = swell.push(&wetted, density, surface);
+        wetted.force += push;
+        wetted.moment += (wetted.centre - position).cross(push);
         let share =
             kn_math::det::clamp(wetted.volume.value() / (HELD_FROM * self.floating.value().max(1e-12)), 0.0, 1.0);
         let added = AddedInertia {
@@ -93,6 +108,36 @@ impl HullBody {
         apply(world, self.body, pose.position, wetted.force, wetted.moment);
         self.last = wetted;
         true
+    }
+}
+
+/// The waves' vertical acceleration under a hull: what the caller samples at its centre (`WaterSample::lift`), and
+/// the waves' wavenumber for its fall with depth, the ocean's peak.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Swell {
+    /// The water's vertical acceleration at the surface, m/s².
+    pub lift: f64,
+    /// The wavenumber its fall with depth goes by, rad/m.
+    pub wavenumber: f64,
+}
+
+impl Swell {
+    /// Still water.
+    pub const CALM: Self = Self { lift: 0.0, wavenumber: 0.0 };
+
+    /// Froude–Krylov's dynamic push on the wetted volume `wetted`: the pressure gradient `−ρ a` of the water's own
+    /// acceleration over the displaced volume, fallen by `e^{−k d}` at the centre of buoyancy's depth `d` (Newman,
+    /// *Marine Hydrodynamics*, 1977; Fossen 2011). The hydrostatic sum under the local surface already holds the
+    /// waves' height; this is the first-order part of the pressure's fall with depth that it leaves out, the Smith
+    /// effect, so a wall-sided hull of draft `T` under a crest `η` feels `ρ g A η (1 − k T e^{−kT/2})` in all,
+    /// linear theory's `ρ g A η e^{−kT}` to second order in `kT`.
+    fn push(self, wetted: &Wetted, density: KilogramsPerCubicMeter, surface: &impl Fn(DVec3) -> Meters) -> DVec3 {
+        let volume = wetted.volume.value();
+        if volume <= 0.0 || self.lift == 0.0 {
+            return DVec3::ZERO;
+        }
+        let depth = (surface(wetted.centre).value() - wetted.centre.y).max(0.0);
+        DVec3::Y * (density.value() * volume * self.lift * kn_math::det::exp(-self.wavenumber.max(0.0) * depth))
     }
 }
 

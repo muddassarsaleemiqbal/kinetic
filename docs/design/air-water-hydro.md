@@ -266,6 +266,11 @@ and its centre are signed tetrahedra on an apex at the surface above the body's 
 Froude–Krylov's wave-acceleration term waits for the coupling part. HYDW-01: the barge's draft and its 5° righting
 moment agree with the hand values to 1e-9.
 
+*As built (plan 1.23, part 14, `decisions.md` §315):* `HullBody::load_in` adds `ρ V a e^{−k d}` straight up through the
+centre of buoyancy, `a` the water's vertical acceleration sampled under the hull and `k` the ocean's peak wavenumber,
+on top of the pressure under the local surface; together they are linear theory's crest force to second order in `kT`.
+The horizontal term's fall with depth waits for the ocean's horizontal accelerations.
+
 ---
 
 ## 4. Added mass, radiation damping, hull drag, planing, slamming and wakes

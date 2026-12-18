@@ -18,6 +18,6 @@ pub mod split;
 
 pub use body::{AeroBody, Jet, Medium, Mounted};
 pub use cooling::CoolingPath;
-pub use hull::HullBody;
+pub use hull::{HullBody, Swell};
 pub use rotor::{RotorMount, freewheel};
 pub use split::Split;
