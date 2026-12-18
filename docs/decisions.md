@@ -15989,3 +15989,57 @@ tolerances (PER-04 (a) level 0.61 mm and 0.024 mm, slope 0.63 mm and 0.008 mm).
 
 **Estimates (no public source in hand):** the knee's 0.4 s return; the 0.1 m/s vertical speed that counts as
 settled; the closing step's 0.75 of the sideways reach.
+
+## 376. Side-on on an accelerating deck: a wide stance, and the legs leaning sideways as a parallelogram (plan 1.33, part 17) (2026-12-18)
+
+**Context.** PER-03 (a) asks the person side-on to the truck bed's 2 m/s² (5 m/s³ of jerk) with a 0.30 m stance to
+lean 11.5° ± 1.5° with no step, and PER-03 (b) side-on at ±0.2 m with no step. The layout stood the feet at the
+hips' spacing (0.176 m) and had no other stance. Side-on, the balance law's only means across the heading was §375's
+weight share: the closed chain through both feet, every joint held at rest, keeps the body upright, so the centre of
+pressure reaches at most to the outer foot's edge (0.088 + 0.042 m at the hips' spacing, 0.150 + 0.042 m at 0.30 m),
+short of the 0.198 m that 2 m/s² asks under a 0.97 m centre of mass (`a h / g`). Measured before: side-on at the hips'
+spacing, the truck and the ±0.2 m sway both fell (no step).
+
+Also, the deck tests' lean read the centre of pressure from the feet's contacts alone. The stance ankles' torques go
+from the shanks to the deck through rows of their own (§345), not through the soles, so that reading missed them: a
+person standing still at 2 m/s² read 9.1°, where the moments about the centre of mass make it `atan(a/g)` = 11.5° in
+any steady lean.
+
+**Decision.**
+- **`Layout::with_stance(width)`** turns each leg out about its hip (thigh and shank, the knee's hinge axis with them)
+  until its ankle stands half the width from the middle, moves the foot with it and keeps it flat, and lowers the body
+  above the feet so the ankles stay at their height (2.3 mm at 0.30 m). The joints' rests come from the spawned poses,
+  so the drives hold the wider stance. `stance_width` now reads the ankles' spacing. The swing's leg solution (§361)
+  still assumes legs hanging straight under the hips; no test steps from a wide stance yet.
+- **The legs lean sideways as a parallelogram** under a level pelvis: both hips abduct by φ about their forward axis
+  and both ankles roll back by φ, so the feet stay flat and the centre of mass moves `L sin φ` across, `L` its lever
+  (each segment above the hips moves the hips' height over the ankles, each leg segment its own centre's height:
+  0.70 m for the reference build). The lean carries the centre of mass across by an amount the sideways law keeps:
+  toward the equilibrium `a_ff/ω²` that way while the law asks for a centre of pressure past the feet's reach, at
+  0.2 m/s; held, never past the equilibrium, while it asks past 0.7 of the reach; back to upright while it asks
+  within. φ is capped at 20°. The ankles' pitch still leans the whole body along the heading as before.
+- **The deck tests' centre of pressure counts the stance rows**: their torques `τ` over the feet's push `N` move it by
+  `(ŷ × τ) / N`.
+- **Tried and not kept:**
+  - the lean set straight from the equilibrium: the truck held, but the light foot slid 2.4 cm under the ±0.2 m sway
+    and 1.6 cm under ±0.1 m side-on at the hips' spacing (0.7 mm and 0.1 mm before);
+  - leaning only for the part of the equilibrium past 0.7 of the reach: the truck fell, because the lean asked for
+    only partly moves the centre of mass (at a full ask of 0.192 m it stands 0.061 m off the middle, the centre of
+    pressure the rest);
+  - leaning only once the law had asked past the reach for 0.15 s, or by a 0–1 share taken up over 0.1–0.2 s when the
+    equilibrium, carried 0.25 s on at its rate, passed 0.8 of the reach: the truck and some sways fell;
+  - a lean rate of 0.5 m/s: the truck's light foot slid 4.9 cm, and 0.3 m/s 1.3 cm with 0.9–1.2 cm under the sways.
+- **Facing forward is not met yet** (§363's test stays ignored). Traced: the centre of pressure is at the heel 0.1 s
+  into the ramp; the step is called at 0.55 s with the capture point 7 cm behind the ankles; the foot, aimed 10 cm
+  short of it, swings past at 0.78 s, and from a straight stance leg the deck lies 7 cm below its reach 0.3 m behind
+  the hip, so it hovers until 1.25 s and lands 12 cm short. Steps 1, fell, lean −83°.
+
+**Checked.** PER-03 (a) side-on at 0.30 m: lean 11.53° at one substep (11.72° at two, 11.55° at four), no step, no
+fall; the light foot slides 2.1 cm over the deck during the onset (1.7–2.1 cm across substep counts), the loaded one
+0.2 mm. PER-03 (b) ±0.2 m side-on at 0.30 m: no step, no fall, feet 4.4 mm. At the hips' spacing side-on, the truck
+and ±0.2 m still fall (the design asks for 0.30 m). Unchanged: ±0.1 m facing forward (no step, 1.5 µm) and side-on
+(no step, 4.8 mm; 0.1 mm before); the spike (0.1415 m/s); ice (slips); PER-02 (b) and the sweep (one step, settled
+2.38–2.78 s); PER-04 (a) (0.61 mm and 0.024 mm level, 0.63 mm and 0.008 mm slope); PER-07.
+
+**Estimates (no public source in hand):** the 20° cap on the legs' lean; the 0.7 of the feet's reach within which it
+lets go; its 0.2 m/s rate.

@@ -186,7 +186,71 @@ impl Layout {
     /// The ankle joints' spacing, m.
     #[must_use]
     pub fn stance_width(&self) -> Meters {
-        Meters::new(HIP_SPAN * self.build.stature().value())
+        let z = |j: Joint| self.joint(j).map_or(0.0, |p| p.anchor.z);
+        Meters::new(z(Joint::AnkleRight) - z(Joint::AnkleLeft))
+    }
+
+    /// This layout with the feet `width` apart (ankle to ankle; the hips' own spacing, [`HIP_SPAN`] of the stature,
+    /// when standing): each leg turned out about its hip joint, abducted, so its ankle lands half the width out from
+    /// the middle, the foot moved with it and kept flat, and the body above the feet lowered so the ankles stay at
+    /// their height. A width that the legs cannot reach (out past a right angle) leaves the layout as it is.
+    #[must_use]
+    pub fn with_stance(mut self, width: Meters) -> Self {
+        for side in [Side::Left, Side::Right] {
+            let ([hip, knee, ankle], [thigh, shank, foot]) = match side {
+                Side::Left => (
+                    [Joint::HipLeft, Joint::KneeLeft, Joint::AnkleLeft],
+                    [Segment::ThighLeft, Segment::ShankLeft, Segment::FootLeft],
+                ),
+                Side::Right => (
+                    [Joint::HipRight, Joint::KneeRight, Joint::AnkleRight],
+                    [Segment::ThighRight, Segment::ShankRight, Segment::FootRight],
+                ),
+            };
+            let (Some(h), Some(a)) = (self.joint(hip).map(|p| p.anchor), self.joint(ankle).map(|p| p.anchor)) else {
+                continue;
+            };
+            let leg = h.y - a.y;
+            let out = side.sign() * 0.5 * width.value() - h.z;
+            if leg <= 0.0 || out.abs() >= leg {
+                return self;
+            }
+            // About +x, a turn of α takes the ankle, `leg` below the hip, to `−leg sin α` across.
+            let turn = DQuat::from_rotation_x(-det::asin(out / leg));
+            for s in &mut self.segments {
+                if s.segment == thigh || s.segment == shank {
+                    s.centre = h + turn * (s.centre - h);
+                    s.rotation = turn * s.rotation;
+                }
+            }
+            let moved = h + turn * (a - h) - a;
+            for p in &mut self.joints {
+                if p.joint == knee {
+                    p.anchor = h + turn * (p.anchor - h);
+                    p.axis = turn * p.axis;
+                } else if p.joint == ankle {
+                    p.anchor += moved;
+                }
+            }
+            for s in &mut self.segments {
+                if s.segment == foot {
+                    s.centre += DVec3::new(moved.x, 0.0, moved.z);
+                }
+            }
+        }
+        // The ankles rose as the legs turned out: lower everything but the feet back onto them.
+        let rise =
+            self.joint(Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y) - ANKLE_HEIGHT * self.build.stature().value();
+        let down = DVec3::new(0.0, rise, 0.0);
+        for s in &mut self.segments {
+            if !s.segment.is_foot() {
+                s.centre -= down;
+            }
+        }
+        for p in &mut self.joints {
+            p.anchor -= down;
+        }
+        self
     }
 
     /// The boot sole's size: its length (heel to toe) and its width.

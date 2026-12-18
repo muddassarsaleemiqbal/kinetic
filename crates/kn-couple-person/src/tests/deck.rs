@@ -23,13 +23,19 @@ struct Deck {
     person: Person,
     deck: BodyId,
     slider: JointId,
+    /// The posture held last step.
+    posture: crate::Posture,
 }
 
 /// The reference person standing on a deck whose surface gives the boot a friction of `mu` (the pair's, geometric
 /// mean with the boot's 0.7), facing `facing` (a horizontal unit vector), the deck sliding along `x`.
-fn on_deck(mu: f64, facing: DVec3, substeps: usize) -> Deck {
+fn on_deck(mu: f64, facing: DVec3, width: Option<f64>, substeps: usize) -> Deck {
     let mut world = World::new(Settings { substeps, ..Settings::default() });
-    let layout = Layout::standing(Build::REFERENCE);
+    let standing = Layout::standing(Build::REFERENCE);
+    let layout = match width {
+        Some(w) => standing.with_stance(kn_units::Meters::new(w)),
+        None => standing,
+    };
     let turn = DQuat::from_rotation_arc(DVec3::X, facing);
     let person = Person::spawn(&mut world, layout, Pose::new(DVec3::ZERO, turn), DVec3::Y, 1).expect("spawn");
     let ankles = person.ankles(&world).expect("ankles");
@@ -51,7 +57,7 @@ fn on_deck(mu: f64, facing: DVec3, substeps: usize) -> Deck {
     let mut desc = JointDesc::new(JointKind::Slider { limits: None }, DVec3::Y, DVec3::ZERO, DVec3::X);
     desc.anchor_parent = DVec3::Y;
     let slider = world.add_joint(anchor, deck, &desc).expect("slider");
-    Deck { world, person, deck, slider }
+    Deck { world, person, deck, slider, posture: crate::Posture::default() }
 }
 
 impl Deck {
@@ -65,13 +71,34 @@ impl Deck {
                 damping: kn_units::NewtonSecondsPerMeter::new(SERVO),
             },
         );
-        let posture = self.person.balance_posture(&self.world, facing);
-        self.person.hold(&mut self.world, &posture);
+        self.posture = self.person.balance_posture(&self.world, facing);
+        self.person.hold(&mut self.world, &self.posture);
         self.world.step();
     }
 
-    /// The centre of pressure under the feet, world: the feet's contact points weighted by their push.
+    /// The centre of pressure under the feet, world: the feet's contact points weighted by their push, moved by the
+    /// stance ankles' torques, which pass from the shanks to the deck through rows of their own rather than through
+    /// the soles' contacts (a torque `τ` on the body over the push `N` moves it by `(ŷ × τ) / N`).
     fn pressure(&self) -> Option<DVec3> {
+        let p = self.contact_pressure()?;
+        let (mut torque, mut push) = (DVec3::ZERO, 0.0);
+        let mut touches = Vec::new();
+        for (side, foot) in [Segment::FootLeft, Segment::FootRight].into_iter().enumerate() {
+            self.world.touches(self.person.body(foot)?, &mut touches);
+            push += touches.iter().map(|t| t.force.dot(t.normal).max(0.0)).sum::<f64>();
+            let row = self.person.stance_rows.get(side).copied().flatten();
+            if let (Some((row, _)), Some(t)) = (row, self.posture.ankle_torques.get(side).copied().flatten())
+                && self.world.external_row_force(row).is_some_and(|f| f.abs() > 0.0)
+            {
+                torque += t;
+            }
+        }
+        let shift = DVec3::Y.cross(torque) / push;
+        Some(p + DVec3::new(shift.x, 0.0, shift.z))
+    }
+
+    /// The feet's contact points weighted by their push, world.
+    fn contact_pressure(&self) -> Option<DVec3> {
         let (mut sum, mut weight) = (DVec3::ZERO, 0.0);
         let mut touches = Vec::new();
         for foot in [Segment::FootLeft, Segment::FootRight] {
@@ -113,7 +140,24 @@ struct Ride {
 
 /// Stands the person on the deck for 1 s, then servoes the deck to `profile(t)` m/s for `seconds`, watching.
 fn ride(mu: f64, facing: DVec3, profile: impl Fn(f64) -> f64, seconds: f64) -> Ride {
-    let mut d = on_deck(mu, facing, Settings::default().substeps);
+    ride_wide(mu, facing, None, profile, seconds)
+}
+
+/// [`ride`] with the feet `width` apart (m; the hips' spacing when `None`).
+fn ride_wide(mu: f64, facing: DVec3, width: Option<f64>, profile: impl Fn(f64) -> f64, seconds: f64) -> Ride {
+    ride_n(mu, facing, width, profile, seconds, Settings::default().substeps)
+}
+
+/// [`ride_wide`] at `substeps` substeps.
+fn ride_n(
+    mu: f64,
+    facing: DVec3,
+    width: Option<f64>,
+    profile: impl Fn(f64) -> f64,
+    seconds: f64,
+    substeps: usize,
+) -> Ride {
+    let mut d = on_deck(mu, facing, width, substeps);
     let rate = 1.0 / d.world.settings().step.value();
     for _ in 0..240 {
         d.step(0.0, facing);
@@ -163,7 +207,10 @@ fn truck(t: f64) -> f64 {
 /// A second step follows at 2.21 s and the person falls at 2.32 s. Result: steps 2, fell, lean 67.9°. With 4
 /// substeps: 0.107 m at 0.5 s, the step called at 0.49 s lands at 0.62 s 6 cm behind the stance foot and 11 cm ahead
 /// of the capture point, and the person falls at 1.75 s (steps 1). After §375's knee return and sideways law: steps 1,
-/// fell, lean −83° (the body down).
+/// fell, lean −83° (the body down). After §376 (unchanged facing forward): the centre of pressure, the stance rows'
+/// torques counted, reaches the heel 0.1 s into the ramp and the step is called at 0.55 s with the capture point 7 cm
+/// behind the ankles; the foot, aimed 10 cm short of it, swings past at 0.78 s and cannot reach the deck from a
+/// straight stance leg, hovers 7 cm up until 1.25 s and lands 12 cm short; steps 1, fell, lean −83°.
 #[test]
 #[ignore = "PER-03 (a) facing forward: the capture step on an accelerating deck is not met yet (§363)"]
 fn per03a_truck_bed_dry_facing_forward() {
@@ -171,6 +218,17 @@ fn per03a_truck_bed_dry_facing_forward() {
     eprintln!("dry, facing forward: {r:?}");
     assert!((r.lean - 11.5).abs() <= 1.5, "{r:?}");
     assert!(r.steps <= 1, "{r:?}");
+    assert!(!r.fell, "{r:?}");
+}
+
+/// PER-03 (a), dry deck, side-on with the feet 0.30 m apart: the person leans 11.5° ± 1.5° into the acceleration
+/// with no step and does not fall.
+#[test]
+fn per03a_truck_bed_dry_side_on() {
+    let r = ride_wide(0.75, DVec3::Z, Some(0.30), truck, 4.0);
+    eprintln!("dry, side-on: {r:?}");
+    assert!((r.lean - 11.5).abs() <= 1.5, "{r:?}");
+    assert_eq!(r.steps, 0, "{r:?}");
     assert!(!r.fell, "{r:?}");
 }
 
@@ -205,4 +263,15 @@ fn per03b_crane_sway() {
         assert_eq!(r.steps, 0, "{r:?}");
         assert!(!r.fell, "{r:?}");
     }
+}
+
+/// PER-03 (b): the walkway swaying ±0.2 m at 0.4 Hz, side-on with the feet 0.30 m apart (PER-03 (a)'s side-on
+/// stance): no step.
+#[test]
+fn per03b_crane_sway_wide_side_on() {
+    let w = core::f64::consts::TAU * 0.4;
+    let r = ride_wide(0.75, DVec3::Z, Some(0.30), move |t: f64| 0.2 * w * (w * t).sin(), 6.25);
+    eprintln!("±0.2 m side-on: {r:?}");
+    assert_eq!(r.steps, 0, "{r:?}");
+    assert!(!r.fell, "{r:?}");
 }

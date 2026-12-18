@@ -51,3 +51,28 @@ fn tree_order() {
         assert!(j.parent().index() < j.child().index());
     }
 }
+
+/// A wide stance: the ankles the width apart at their height, the legs' joints still a segment's length apart, the
+/// feet flat, and the default width the hips' spacing.
+#[test]
+fn wide_stance() {
+    let standing = Layout::standing(Build::REFERENCE);
+    assert!((standing.stance_width().value() - 0.1755).abs() < 1e-12);
+    let l = standing.clone().with_stance(Meters::new(0.30));
+    let at = |j: Joint| l.joint(j).unwrap().anchor;
+    let len = |s: Segment| l.segment(s).unwrap().length.value();
+    assert!((l.stance_width().value() - 0.30).abs() < 1e-12, "{}", l.stance_width().value());
+    let ankle = standing.joint(Joint::AnkleLeft).unwrap().anchor.y;
+    assert!((at(Joint::AnkleLeft).y - ankle).abs() < 1e-12);
+    assert!((at(Joint::AnkleRight).y - ankle).abs() < 1e-12);
+    assert!(((at(Joint::KneeLeft) - at(Joint::AnkleLeft)).length() - len(Segment::ShankLeft)).abs() < 1e-12);
+    assert!(((at(Joint::HipRight) - at(Joint::KneeRight)).length() - len(Segment::ThighRight)).abs() < 1e-12);
+    for foot in [Segment::FootLeft, Segment::FootRight] {
+        let (a, b) = (l.segment(foot).unwrap(), standing.segment(foot).unwrap());
+        assert_eq!(a.rotation, b.rotation);
+        assert!((a.centre.y - b.centre.y).abs() < 1e-12);
+    }
+    assert!(l.centre_of_mass().z.abs() < 1e-12);
+    // Out of reach: unchanged.
+    assert_eq!(standing.clone().with_stance(Meters::new(3.0)), standing);
+}

@@ -24,6 +24,14 @@ const ANTICIPATION: f64 = 0.8;
 /// How far out past its ankle, over the sole's width, a foot's centre of pressure may go across the heading: the
 /// swing's 0.4 (estimate, §361).
 pub(crate) const SIDE_REACH: f64 = 0.4;
+/// The sideways lean's largest sine, the legs' tilt then 20° (estimate, §376).
+const LEAN_MOST: f64 = 0.34;
+/// The share of the feet's reach across (ankle to the outer foot's edge) within which the sideways law's ask lets the
+/// legs come back upright (estimate, §376).
+const LEAN_FROM: f64 = 0.7;
+/// How fast the legs' lean carries the centre of mass across, m/s (estimate, §376): the truck's 0.2 m in 1 s, slow
+/// enough that the light foot barely slides under a sway.
+const LEAN_RATE: f64 = 0.2;
 /// The capture point's tracking gain (§2.1).
 const GAIN: f64 = 2.0;
 /// The ankle torques' low-pass corner, Hz: estimate (`docs/decisions.md` §345).
@@ -51,9 +59,15 @@ impl Person {
                     return posture;
                 }
                 let pike = self.pike(xi, heel, toe, world.settings().step.value());
-                for j in [Joint::HipLeft, Joint::HipRight] {
-                    if let (Some(o), Some(axes)) = (posture.offsets.get_mut(j.index()), self.axes.get(j.index())) {
-                        *o = DQuat::from_axis_angle(axes[0], pike);
+                let tilt = self.lean_across();
+                for (hip, ankle) in [(Joint::HipLeft, Joint::AnkleLeft), (Joint::HipRight, Joint::AnkleRight)] {
+                    if let (Some(o), Some(axes)) = (posture.offsets.get_mut(hip.index()), self.axes.get(hip.index())) {
+                        *o = DQuat::from_axis_angle(axes[1], tilt) * DQuat::from_axis_angle(axes[0], pike);
+                    }
+                    if let (Some(o), Some(axes)) =
+                        (posture.offsets.get_mut(ankle.index()), self.axes.get(ankle.index()))
+                    {
+                        *o = DQuat::from_axis_angle(axes[1], -tilt);
                     }
                 }
                 posture
@@ -164,12 +178,59 @@ impl Person {
         let [left, right] = place;
         let side = SIDE_REACH * stance.sole_width.value();
         let (low, high) = (det::min(left, right), det::max(left, right));
-        let p = det::clamp(lateral - shift - rate / omega + GAIN * (lateral - shift), low - side, high + side);
+        let asked = lateral - shift - rate / omega + GAIN * (lateral - shift);
+        let p = det::clamp(asked, low - side, high + side);
+        // The legs lean the centre of mass toward the equilibrium while the law asks for more than the feet reach, at
+        // [`LEAN_RATE`]; they hold the lean, never past the equilibrium, while it asks near their edge, past
+        // [`LEAN_FROM`] of their reach, and come back upright once it asks within (§376).
+        let reach = det::max(high + side, side - low);
+        let lean = self.support.lean;
+        let goal = if asked < low - side || asked > high + side {
+            shift
+        } else if asked.abs() < LEAN_FROM * reach {
+            0.0
+        } else {
+            det::clamp(lean, det::min(shift, 0.0), det::max(shift, 0.0))
+        };
+        let most = LEAN_RATE * dt;
+        self.support.lean = lean + det::clamp(goal - lean, -most, most);
         let span = left - right;
         let w_left = if span.abs() > 1e-6 { det::clamp((p - right) / span, 0.0, 1.0) } else { 0.5 };
         let past = p - det::clamp(p, low, high);
         let offsets = [if w_left >= 1.0 { past } else { 0.0 }, if w_left <= 0.0 { past } else { 0.0 }];
         ([w_left, 1.0 - w_left], offsets)
+    }
+
+    /// The sideways lean on an accelerating support (§376): the legs tilt together about the heading, a
+    /// parallelogram under a level pelvis, the hips abducting one way and the ankles rolling back so the feet stay
+    /// flat, to carry the centre of mass across by the lean the sideways law keeps ([`Self::across_feet`]). Facing along the
+    /// acceleration the ankles' pitch leans the whole body; across it, the closed chain through both feet holds the
+    /// body upright, and the weight's share alone reaches only to the outer foot's edge, short of the 0.2 m that
+    /// 2 m/s² asks at a 0.97 m centre of mass. The angle about the joints' forward axis, rad.
+    fn lean_across(&self) -> f64 {
+        let lever = self.lean_lever();
+        if lever <= 0.0 {
+            return 0.0;
+        }
+        // The pelvis, `L` above the ankles, moves `−L sin φ` across (`ŷ × heading`) for a turn φ about the heading.
+        -det::asin(det::clamp(self.support.lean / lever, -LEAN_MOST, LEAN_MOST))
+    }
+
+    /// How far the centre of mass moves across for the legs' tilt's sine: each segment above the hips moves the
+    /// hips' height over the ankles, each leg segment its own centre's height, the feet not at all; weighted by mass.
+    fn lean_lever(&self) -> f64 {
+        let l = &self.layout;
+        let (Some(hip), Some(ankle)) = (l.joint(Joint::HipLeft), l.joint(Joint::AnkleLeft)) else { return 0.0 };
+        let top = hip.anchor.y - ankle.anchor.y;
+        let (mut sum, mut mass) = (0.0, 0.0);
+        for s in &l.segments {
+            let m = s.mass.value();
+            mass += m;
+            if !s.segment.is_foot() {
+                sum += m * det::clamp(s.centre.y - ankle.anchor.y, 0.0, top);
+            }
+        }
+        if mass > 0.0 { sum / mass } else { 0.0 }
     }
 
     /// The hip strategy (§2.1, Pratt et al. 2006's flywheel): once the capture point leaves the soles' reach, the

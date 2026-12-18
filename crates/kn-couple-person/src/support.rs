@@ -27,6 +27,8 @@ pub(crate) struct Support {
     pub(crate) shift: f64,
     /// The same across the heading, m.
     pub(crate) shift_across: f64,
+    /// How far across the legs' lean carries the centre of mass, m (§376).
+    pub(crate) lean: f64,
     gate: Gate,
 }
 
