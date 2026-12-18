@@ -101,7 +101,7 @@ impl Frame {
 
     /// Each node's displacement and rotation under each of `cases`, node 0 held, the inertia relief of each case
     /// added (with no gravity or turning: superposed into a balanced load, the reliefs cancel).
-    fn displacements(&self, cases: &[Vec<Load>], scratch: &mut Scratch) -> Option<Vec<Vec<(DVec3, DVec3)>>> {
+    pub(super) fn displacements(&self, cases: &[Vec<Load>], scratch: &mut Scratch) -> Option<Vec<Vec<(DVec3, DVec3)>>> {
         let lu = self.lu.as_ref()?;
         let (rhs, y) = &mut scratch.one;
         let mut out = Vec::with_capacity(cases.len());

@@ -23,7 +23,7 @@ mod warping;
 pub use buckling::{Column, Curve};
 pub use check::{SIXTY_HERTZ, Schedule, Watch};
 pub use fastening::{Bolt, Bolted, Clamp, Fillet, Outline, Seam, Throat};
-pub use frame::{Beam, DAMPING, Frame, Impact, Load, Mode, Node, Relief, Response, Scratch};
+pub use frame::{Beam, DAMPING, End, Frame, Impact, Load, Mode, Node, Relief, Response, Scratch, Yielded};
 pub use hinge::Hinge;
 pub use influence::{Check, Coefficients, Common, CutError, GUARD, Influence, InfluenceError, PointLoad, Verdict};
 pub use member::{JointLoad, Member, Section, Stress};

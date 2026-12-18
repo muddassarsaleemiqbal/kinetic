@@ -16959,3 +16959,20 @@ change was needed: both pass as the world stands.
 holds only its node 0, so it cannot yet carry a propped cantilever's second support, and a pin-ended prop has no
 section; supports for the frame come first. The world still breaks welds by their member's section; checking them
 by their seam needs `Member` to carry a seam, and that waits for the builder's weld (Phase 2).
+
+## 408. A plastic hinge inside a frame, by one more load case on its factors (plan 1.25 part 3) (2026-12-18)
+
+**Context.** STR-12 asks for a plastic hinge inside a welded frame: once a beam's end passes `M_p`, how far it turns
+and what it then carries, in at most three back-solves. §407 put it off because the frame holds only node 0; a
+second support can be a short plate stiff along its length and limp across it, which is how the test props the
+cantilever.
+
+**Decision.** `Frame::yield_hinge` treats the hinge as a turn imposed at one beam end about one of its axes: the beam's
+stiffness times that turn, put at its nodes, is one more load case on the frame's existing factors (a released
+degree of freedom's rank-one update, read through its influence). With the elastic case it gives `M_e` and the
+moment `S` one radian takes off, and `θ_p = (M_e − M_p) / (S + H)` with the hinge's own hardening. Two back-solves,
+no new factorisation.
+
+**Effect.** STR-12 passes: the propped root's elastic moment, `S = 3EI/L`, the plastic turn and the moment after
+are within 1 % of the hand values. One hinge at a time; a second hinge is the same step again on the released frame,
+which waits for a scene that needs it.

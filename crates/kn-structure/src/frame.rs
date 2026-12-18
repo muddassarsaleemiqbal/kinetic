@@ -396,9 +396,11 @@ fn outer(a: DVec3, b: DVec3) -> DMat3 {
 
 mod impact;
 mod modes;
+mod plastic;
 mod solve;
 pub use impact::Impact;
 pub use modes::{DAMPING, Mode, Response};
+pub use plastic::{End, Yielded};
 pub use solve::Scratch;
 #[cfg(test)]
 mod tests;
