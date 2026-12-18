@@ -18,7 +18,7 @@ use crate::ageing;
 const TEST: f64 = 1.33;
 
 /// Spikes below this share of working pressure spend no impulse life.
-const GATE: f64 = 0.85;
+pub const GATE: f64 = 0.85;
 
 /// The Basquin exponent of the impulse line.
 const SLOPE: f64 = 5.0;
@@ -118,7 +118,13 @@ impl Hose {
     /// pressure splits the hose. Gives whether it burst now.
     pub fn pressure(&mut self, peak: Pascals) -> bool {
         self.fatigue = (self.fatigue + 1.0 / self.cycles_at(peak)).min(1.0);
-        let now = !self.burst && peak.value() > self.burst_pressure().value();
+        self.check(peak)
+    }
+
+    /// Takes a line pressure without counting it as a spike: above the residual burst pressure the hose splits.
+    /// Gives whether it burst now.
+    pub fn check(&mut self, line: Pascals) -> bool {
+        let now = !self.burst && line.value() > self.burst_pressure().value();
         self.burst |= now;
         now
     }

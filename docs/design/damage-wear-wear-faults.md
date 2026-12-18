@@ -311,6 +311,17 @@ form, a diaphragm cover's margin or a self-adjusting cover's range, ×4 finger t
 viscosity, shear to 35 % off the hot viscosity, oxidation and soot thickening). Tests WR-02, 05, 06, 08, 11 and 12
 check the laws; the fluid network's orifices, vapour pocket and bypass flow come with `kn-couple-damage`.
 
+**As built, part 4 (`decisions.md` §355).** `kn-couple-damage` (couple, rank 21) puts three of them into the
+networks. `Leak` gives each hose an `Orifice` from its line to the atmosphere, counts a spike once at its peak when
+the line falls back under 0.85 p_w, bursts it above its residual pressure and sizes the orifice to the hose's hole.
+`VapourLock` turns a caliper fluid's superheat into a pocket (sensible heat over water's latent heat, capped by the
+water held, at its Clausius–Clapeyron pressure from the fluid's own boiling point) that `Volume::set_vapour` holds
+until pressure condenses it. `RelayWear` erodes a relay's contacts on each closing (read on the first step that
+carries it) and opening, sets the relay's contact resistance and welds it shut past the making capacity. The networks
+gained `Orifice::set_area`, `Volume::set_vapour` and `Relay::set_contact`/`weld`. WR-02, WR-05 and WR-08 pass in the
+networks; the filter's bypass path, the clutch's torque limit and the oil's viscosity reach their crates with
+`kn-fault` and the machines' own steps.
+
 ## 3. Corrosion and weathering (`kn-corrosion`)
 
 Corrosion and weathering are slow physical processes driven by `kn-weather` (humidity, temperature, rain, winter road

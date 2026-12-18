@@ -94,6 +94,7 @@ kn-couple-traction couple 21
 kn-couple-machines couple 21
 kn-couple-air-water couple 21
 kn-couple-person couple 21
+kn-couple-damage couple 21
 kn-couple-lod couple 22
 
 kn-stress stress 27

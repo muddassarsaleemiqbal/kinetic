@@ -1,0 +1,23 @@
+[package]
+name = "kn-couple-damage"
+version = "0.1.0"
+description = "Couples wear to the networks: an aged or burst hose as a leak orifice, boiling brake fluid as a vapour pocket, and a relay's contacts eroding and welding."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-net-core.workspace = true
+kn-net-dc.workspace = true
+kn-net-fluid.workspace = true
+kn-units.workspace = true
+kn-wear.workspace = true
+libm.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+
+[lints]
+workspace = true

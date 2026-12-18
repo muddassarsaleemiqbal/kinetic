@@ -41,6 +41,17 @@ impl Orifice {
         Self { terminals: [a, b], area, fluid, flow: CubicMetersPerSecond::ZERO }
     }
 
+    /// Sets its area, as a leak opens or grows; zero shuts it.
+    pub fn set_area(&mut self, area: SquareMeters) {
+        self.area = SquareMeters::new(area.value().max(0.0));
+    }
+
+    /// Its area.
+    #[must_use]
+    pub fn area(&self) -> SquareMeters {
+        self.area
+    }
+
     /// The flow from the first terminal to the second.
     #[must_use]
     pub fn flow(&self) -> CubicMetersPerSecond {

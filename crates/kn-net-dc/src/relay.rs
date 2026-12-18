@@ -29,6 +29,9 @@ pub struct Relay {
     release: f64,
     contact: Ohms,
     closed: bool,
+    /// Whether its contacts have welded shut: closed whatever the coil does.
+    #[serde(default)]
+    welded: bool,
     /// How long the coil has been past the threshold that would move the armature, s.
     timer: f64,
     coil_current: Amps,
@@ -51,6 +54,7 @@ impl Relay {
             release: 3e-3,
             contact: Ohms::new(5e-3),
             closed: false,
+            welded: false,
             timer: 0.0,
             coil_current: Amps::ZERO,
             contact_current: Amps::ZERO,
@@ -89,6 +93,30 @@ impl Relay {
 
     fn contact_conductance(&self) -> f64 {
         if self.closed { 1.0 / self.contact.value() } else { 0.0 }
+    }
+
+    /// Sets the closed contact's resistance, as its contacts erode.
+    pub fn set_contact(&mut self, contact: Ohms) {
+        self.contact = Ohms::new(contact.value().max(1e-9));
+    }
+
+    /// The closed contact's resistance.
+    #[must_use]
+    pub fn contact(&self) -> Ohms {
+        self.contact
+    }
+
+    /// Welds its contacts shut, as closing into more than its making capacity does: they stay closed from the next
+    /// step whatever the coil does.
+    pub fn weld(&mut self) {
+        self.welded = true;
+        self.closed = true;
+    }
+
+    /// Whether its contacts have welded shut.
+    #[must_use]
+    pub fn welded(&self) -> bool {
+        self.welded
     }
 
     /// Whether its contact is closed.
@@ -153,7 +181,7 @@ impl Element<f64> for Relay {
         self.timer = if moving { self.timer + past } else { 0.0 };
         let needed = if self.closed { self.release } else { self.operate };
         // A step's end within a microsecond of the time counts as reaching it (rounding of the summed steps).
-        if moving && self.timer >= needed - 1e-9 {
+        if moving && self.timer >= needed - 1e-9 && !self.welded {
             self.closed = !self.closed;
             self.timer = 0.0;
         }

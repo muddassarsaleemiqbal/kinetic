@@ -15239,3 +15239,21 @@ by 5 % a percent.
 **Effect.** All six cases pass against hand values within their stated tolerances. `kn-fault`, the network coupling
 and WR-13's workshop run follow.
 
+## 355. Wear reaches the networks through `kn-couple-damage`: a leak orifice, a vapour pocket and a relay's contacts (plan 1.28, part 4) (2026-12-18)
+
+**Context.** WR-02, WR-05 and WR-08 ask for their effect in the circuit, not a flag: a leak that drains the
+reservoir, a pedal that sinks, a relay that stays shut. The networks had no way to change an orifice's area, hold a
+vapour pocket or wear a relay's contact.
+
+**Decision.** Three small additions to the networks, each state the element's own law reads: `Orifice::set_area`;
+`Volume::set_vapour`, a pocket that stands below its saturation pressure and condenses over a 1 kPa logistic band
+above it, so Newton's method stays smooth; `Relay::set_contact` and `Relay::weld`, a welded relay staying closed
+whatever its coil does (its new field reads as unwelded from older saves). A new crate `kn-couple-damage` (couple,
+rank 21) drives them from `kn-wear` after each step. Choices: a spike counts once at its peak; the vapour is water
+boiled by the superheat's sensible heat at 2.257 MJ/kg, its pressure by Clausius–Clapeyron from the fluid's own
+boiling point; a closing's erosion and weld are judged on the first step that carries its current.
+
+**Effect.** WR-02 (a 0.82 L pocket holds the clamp at the vapour's 0.67 bar where dry fluid builds 66.7 bar), WR-05
+(the weep's orifice law within 0.5 %, the burst within 1 % and the line falling to 118.5 bar) and WR-08 (Holm erosion
+within 1 % in the circuit, a weld that outlasts the coil) pass in the networks. `kn-fault` and WR-13 follow.
+
