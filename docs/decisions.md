@@ -14128,3 +14128,23 @@ still bearing, the flange's own `Y/Q` stands at Nadal's limit with the friction 
 Nadal's 1.279 and 1.318 (4.2 % and 2.0 %), and climbs. Unyawed, the flange slips along the rail only and holds to
 `tan δ`, as a flange with no lateral slip should. The wagon's other rail tests, held, braked and on its knuckle and screw
 couplers, are unchanged.
+
+## 318. Spin creep on every rail patch, as the across row's own slip (2026-12-18)
+
+**Context.** Plan 1.14 and `rail.md` §2.1 and §2.3: a wheel spins about its contact's normal at `ω · n`, `sin γ / r` on
+a coned tread (0.11 m⁻¹ on the 1:20 pair) and near 2 m⁻¹ on a flange. Polach's closed form (`kn_rail::creep::force`)
+already takes it, as the lateral creepage `ξ_y + √(ab) (C₂₃ / C₂₂) φ` (§238), but the rail rows passed it no spin.
+
+**Decision.** Each patch reads its spin from the axle's angular velocity and its own normal, `φ = (ω · n) / V`, with
+Kalker's axes along the rolling, across, and `t × s = n` (rolling backward turns the first two round and leaves the
+normal). The across row carries the spin's lateral force as its tread's own slip, `drift = −√(ab) (C₂₃ / C₂₂) (ω · n)`,
+the `drift` a brush tyre's camber thrust takes (§170): the row pushes with the wheel's material still over
+the rail, and its secant is taken on the equivalent slip. No row of its own: a moment row about the normal would carry
+Kalker's spin moment, `G (ab)² C₃₃ φ`, a few N m on a flange patch against the kN m its lateral forces bring, so it is
+left out.
+
+**Effect.** `coned_treads_push_outward_by_their_spin`: a lone wheelset rolling centred on straight track pushes each
+tread outward by 950.3 N against Kalker's linear `G a b √(ab) C₂₃ φ` with Polach's `(k_A + k_S)/2`, 953.0 N (0.3 %), and
+keeps to its centre; with no drift the test reads 0 N and fails. The other rail tests hold: Klingel's wavelength 16.5053
+m against 16.505 (16.5049 before); the rolling line on a 500 m curve −13.801 mm against −13.800 (−13.793 before); RL-04's
+onset `Y/Q` 1.326 and 1.343 against Nadal's 1.280 and 1.318 (1.333 and 1.345 before), the sliding flange within 2.3 %.

@@ -5,7 +5,7 @@ use kn_physics::{BodyId, ExternalKind, RowSide, World};
 use kn_rail::creep::{Adhesion, Creepage, Rolling, STEEL_SHEAR, force, kalker};
 use kn_rail::hertz::{contact_modulus, patch};
 use kn_rail_network::Heading;
-use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
+use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, RadiansPerMeter};
 use libm::{asin, cos, pow, sin, sqrt};
 
 use super::wheelset::{IDLE_NORMAL, IDLE_SERIES, Patch, Rails, State, Wheelset};
@@ -152,13 +152,14 @@ impl Wheelset {
         }
         let Some(touches) = self.touches(world, rails) else { return false };
         let Some(pose) = world.pose(self.axle.body) else { return false };
+        let motion = world.velocity(self.axle.body).unwrap_or((DVec3::ZERO, DVec3::ZERO));
         let speed = self.speed.abs();
         let mut ok = true;
         for (wheel, places) in self.wheels.iter_mut().zip(touches) {
             // The tread runs on the head's friction, the flange on the gauge face's.
             for ((patch, touch), head) in wheel.patches.iter_mut().zip(places).zip([rails.head, rails.flange]) {
                 ok &= match touch {
-                    Some(touch) => set(world, patch, &touch, (self.axle.body, pose.position), speed, head),
+                    Some(touch) => set(world, patch, &touch, (self.axle.body, pose.position, motion), speed, head),
                     None => idle(world, patch),
                 };
             }
@@ -172,7 +173,7 @@ fn set(
     world: &mut World,
     wheel: &mut Patch,
     touch: &Touch,
-    (body, centre): (BodyId, DVec3),
+    (body, centre, (velocity, spin)): (BodyId, DVec3, (DVec3, DVec3)),
     speed: f64,
     head: Adhesion,
 ) -> bool {
@@ -213,7 +214,19 @@ fn set(
     };
     let [wx, wy] = wheel.state.slip;
     let v = speed.max(CREEPING);
-    let creep = force(&rolling, Creepage { longitudinal: wx / v, lateral: wy / v, ..Creepage::default() }, &head);
+    // The wheel's spin about the contact's normal, `φ = (ω · n) / V` (`rail.md` §2.1): `sin γ / r` on a coned tread,
+    // near 2 m⁻¹ on a flange. Kalker's axes run `x` along the rolling, `y` across and `z = x × y`, here `t × s = n`;
+    // rolling backward turns `x` and `y` round together and leaves `z`. Its lateral force is the lateral creep's at
+    // the equivalent creepage `ξ_y + √(ab) (C₂₃ / C₂₂) φ` (Kalker 1990, the linear `C₂₃` term; Polach 2005, eq. 11):
+    // the across row carries it as its tread's own slip, `drift = −√(ab) (C₂₃ / C₂₂) (ω · n)` along `s`, at which it
+    // pushes with the wheel's material still over the rail. It leans each tread's force outward, the coned wheelset's
+    // camber thrust (Pacejka 2012, §3.2.4; Wickens 2003, §2.4).
+    let [n, t, s] = touch.frame;
+    let way = if velocity.dot(t) < 0.0 { -1.0 } else { 1.0 };
+    let turning = spin.dot(n);
+    let drift = -way * sqrt(a * b) * (c.c23 / c.c22) * turning;
+    let creepage = Creepage { longitudinal: wx / v, lateral: way * wy / v, spin: RadiansPerMeter::new(turning / v) };
+    let creep = force(&rolling, creepage, &head);
     let tread = |w: f64, f: f64, slope: f64| {
         if w.abs() > 1e-9 && f.abs() > 0.0 { w.abs() / f.abs() } else { speed / slope }
     };
@@ -224,14 +237,13 @@ fn set(
         damping: 0.0,
         deflection: wheel.state.bend.get(k).copied().unwrap_or(0.0),
         tread: t,
-        drift: 0.0,
+        drift: if k == 1 { drift } else { 0.0 },
         cap,
     };
     let along = series(0, tread(wx, creep.longitudinal.value(), linear * c.c11));
-    let across = series(1, tread(wy, creep.lateral.value(), linear * c.c22));
+    let across = series(1, tread(wy - drift, creep.lateral.value(), linear * c.c22));
     let lever = touch.point - centre;
     let side = |dir: DVec3| [RowSide::Body { body, force: dir, point: centre, moment: lever.cross(dir) }];
-    let [n, t, s] = touch.frame;
     let [r_normal, r_along, r_across] = wheel.rows;
     wheel.state.lever = lever;
     wheel.state.frame = touch.frame;

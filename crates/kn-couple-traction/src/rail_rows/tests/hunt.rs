@@ -138,3 +138,39 @@ fn lone_wheelset_curves_on_its_rolling_line() {
     eprintln!("rolling line {:.4} mm against {:.4} mm", line * 1e3, hand * 1e3);
     assert!((line / hand - 1.0).abs() < 0.01, "rolling line {line} against {hand}");
 }
+
+/// Each coned tread spins `φ = sin γ / r₀` about its contact's normal as it rolls (`rail.md` §2.1), and Kalker's linear
+/// theory gives it the lateral force `G a b √(ab) C₂₃ φ` for it (Kalker 1990; Polach 2005 reduces Kalker's slope by
+/// `(k_A + k_S) / 2`), pushing each wheel outward, as a cambered tyre's thrust leans with it (Pacejka 2012, §3.2.4).
+/// The two cancel across the axle, and a wheelset rolling centred on straight track keeps to its centre carrying them.
+#[test]
+fn coned_treads_push_outward_by_their_spin() {
+    use kn_rail::creep::{STEEL_SHEAR, kalker};
+    use kn_rail::hertz::{contact_modulus, patch};
+    use kn_units::Pascals;
+
+    let mut lone = lone(0.0, 0.0);
+    let mut shifts = 0.0_f64;
+    for _ in 0..60 {
+        let (_, shift) = lone.step();
+        shifts = shifts.max(shift.abs());
+    }
+    let contact = lone.table.seat(Meters::new(0.0)).contact;
+    let (radius, angle) = (contact.radius.value(), contact.angle.value());
+    let steel = (Pascals::new(210.0e9), 0.28);
+    let modulus = contact_modulus(steel, steel);
+    let head = Railhead::Dry.adhesion();
+    let [left, right] = lone.wheelset.forces().map(|[_, across]| across.value());
+    let loads = lone.wheelset.loads();
+    // The tread's frame runs `s` across it, near the track's right: the left wheel pushed outward reads negative.
+    for (outward, load) in [(-left, loads[0]), (right, loads[1])] {
+        let p = patch(load, (1.0 / radius, contact.curvature), modulus).unwrap();
+        let (a, b) = (p.along.value(), p.across.value());
+        let c = kalker(p.along, p.across).unwrap();
+        let spin = libm::sin(angle) / R0;
+        let hand = 0.5 * (head.stick + head.slip) * STEEL_SHEAR.value() * a * b * libm::sqrt(a * b) * c.c23 * spin;
+        eprintln!("spin thrust {outward:.1} N against {hand:.1} N at {:.0} N", load.value());
+        assert!((outward / hand - 1.0).abs() < 0.03, "spin thrust {outward} against {hand}");
+    }
+    assert!(shifts < 1e-4, "the centred wheelset wandered {shifts} m");
+}

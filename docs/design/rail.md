@@ -134,8 +134,9 @@ linear theory!)*
 55 at 0.5 m/s). In series form the creep row is a pure damper, `c = G a b C₁₁ / V`, with no carcass spring; Polach's
 force is its bound and its secant `F/ξ` its coefficient, frozen from the last solved state. Its compliance
 `γ = V / (h G a b C₁₁)` goes to zero at rest, so the row becomes static friction by itself. The first design's
-hand-off to static rows below 0.20 m/s is dropped, with its force step. A spin-creep moment row is added only where
-the spin matters, at the flange (`φ ≈ 2 m⁻¹`).
+hand-off to static rows below 0.20 m/s is dropped, with its force step. The spin's lateral force rides on every
+patch's across row as the tread's own slip, `drift = −√(ab) (C₂₃ / C₂₂) (ω · n)`, the equivalent creepage above, with
+no row of its own; Kalker's spin moment `M_z` (a few N m on a flange patch) is left out (`decisions.md` §318).
 
 ---
 
@@ -320,7 +321,7 @@ Carbody (root rigid body, 6 DOF)
 - **Rows per wheelset, in one wheel block** (as tyres, `tyres-tracks-rail.md` §4.2): a one-sided tread normal on
   each wheel (compliant at Hertz's tangent stiffness, not rigid: a wagon's four wheels on one body are redundant
   supports, `decisions.md` §302), two series creep rows on each, a second patch of the same three rows at the flange when the contact table says
-  two-point contact (`decisions.md` §317), a spin-creep row at the flange, and the brake blocks' `Bounded` row on the spin joint. Couplers are joints
+  two-point contact (`decisions.md` §317), spin carried on each patch's across row (§318), and the brake blocks' `Bounded` row on the spin joint. Couplers are joints
   with slack limits (rigid limit rows, §5).
 - **A coupled train is one island** (pre-validation 2026-12-12). Couplers are joints, so the 42-vehicle C3 train of
   about 300 bodies runs serially on one core: Spike R's S1, a 360-body train, measures 1.0 ms a step, so C3's bodies
