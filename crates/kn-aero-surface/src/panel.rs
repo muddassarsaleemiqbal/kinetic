@@ -1,0 +1,227 @@
+//! A built shape's drag from its own surfaces (§1.2): flat panels for its skin and analytic cylinders for its rods,
+//! poles and booms, each loaded by the air it meets, so a body's drag, side force and moments come from what was
+//! built in every direction the air comes from.
+//!
+//! For a panel of area `A`, outward normal `n̂`, in air of relative velocity `v` (`q = ½ ρ V²`, `c_n = −v̂·n̂`):
+//!
+//! - **Windward** (`c_n > 0`): `F = q A C_wind c_n² (−n̂)`, the face-averaged stagnation pressure of a sharp-edged face
+//!   `C_wind = 0.80`, falling with the edge radius over the body's frontal width `r/D` to 0.30 at `r/D = 0.10` and
+//!   past (Hoerner, *Fluid-Dynamic Drag*, 1965, ch. 3: a cube's drag falls from 1.05 to about 0.55 when its edges are
+//!   rounded to `r/D = 0.10`).
+//! - **Leeward** (`c_n < 0`): base suction `F = q A C_base |c_n|^1.5 (−n̂)`, `C_base` from the body's length along the
+//!   flow over its frontal width `L/D`: −0.37 for a plate, −0.25 at `L/D = 1`, −0.20 from `L/D = 3` (Hoerner ch. 3:
+//!   a square plate broadside 1.17, a cube 1.05, long bluff boxes about −0.2 at the base).
+//! - **Skin friction** along the panel's tangential flow, Prandtl–Schlichting's flat plate on the body's length,
+//!   `C_f = max(1.328/√Re, 0.455/(log₁₀ Re)^2.58 − 1700/Re)` (Schlichting & Gersten, *Boundary-Layer Theory*, 9th ed.,
+//!   2017, ch. 21, the transitional form from `Re = 5·10⁵`).
+//!
+//! The 0.80, the edge-radius line and the `L/D` line are fits to those few published values, not a pressure
+//! measurement. Each panel's area is scaled by its solid fraction `1 − porosity` (an open hole carries nothing) and by
+//! its exposure from the occlusion table ([`Occlusion`], `AERO-03`): a windward face as seen from upstream, a leeward
+//! one from downstream; 1 when there is no table. The frontal width counts only what the air reaches.
+
+mod bluff;
+
+use kn_math::{DVec3, det};
+use kn_units::{KilogramsPerCubicMeter, Meters, PascalSeconds, SquareMeters};
+
+use crate::Occlusion;
+
+pub use bluff::Cylinder;
+
+/// The face-averaged windward pressure of a sharp-edged face.
+const SHARP: f64 = 0.80;
+/// The windward pressure of a face whose edges are rounded to `r/D = 0.10` or more.
+const ROUNDED: f64 = 0.30;
+/// The edge radius over frontal width at which rounding stops helping.
+const ROUND_ENOUGH: f64 = 0.10;
+/// Base pressure of a plate (`L/D = 0`), at `L/D = 1` and from `L/D = 3`.
+const BASE: [f64; 3] = [-0.37, -0.25, -0.20];
+/// Below this squared speed nothing is loaded, (m/s)².
+const STILL: f64 = 1e-12;
+
+/// One flat piece of a built shape's skin, in body axes: a parallelogram `centroid ± half[0] ± half[1]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Panel {
+    /// Its centre, where its force acts.
+    pub centroid: DVec3,
+    /// Its outward unit normal.
+    pub normal: DVec3,
+    /// Its two half-edge vectors, in its plane.
+    pub half: [DVec3; 2],
+    /// The radius its edges are rounded to (zero for sharp).
+    pub edge: Meters,
+    /// The fraction of it that is open, for a grille or vent (0 for a solid panel); air passes it to what is behind.
+    pub porosity: f64,
+}
+
+impl Panel {
+    /// Its area, `4 |h₀ × h₁|`.
+    #[must_use]
+    pub fn area(&self) -> SquareMeters {
+        let [a, b] = self.half;
+        SquareMeters::new(4.0 * a.cross(b).length())
+    }
+
+    /// Whether a point in its plane lies on it (on its edge counts).
+    pub(crate) fn contains(&self, at: DVec3) -> bool {
+        let [a, b] = self.half;
+        let r = at - self.centroid;
+        let (aa, ab, bb) = (a.dot(a), a.dot(b), b.dot(b));
+        let gram = aa * bb - ab * ab;
+        if gram <= 0.0 {
+            return false;
+        }
+        let (ra, rb) = (r.dot(a), r.dot(b));
+        let (s, t) = ((ra * bb - rb * ab) / gram, (rb * aa - ra * ab) / gram);
+        s.abs() <= 1.0 + 1e-12 && t.abs() <= 1.0 + 1e-12
+    }
+}
+
+/// The air a shape moves through, in body axes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flow {
+    /// The air's velocity relative to the body's origin, m/s.
+    pub air: DVec3,
+    /// The body's angular velocity, rad/s (each panel's air is `air − ω × r`).
+    pub spin: DVec3,
+    /// Density.
+    pub density: KilogramsPerCubicMeter,
+    /// Dynamic viscosity.
+    pub viscosity: PascalSeconds,
+}
+
+/// A force and its moment about the body's origin.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wrench {
+    /// Force, N.
+    pub force: DVec3,
+    /// Moment about the body's origin, N·m.
+    pub moment: DVec3,
+}
+
+/// A built shape's skin panels and rods.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shape {
+    /// The skin.
+    pub panels: Vec<Panel>,
+    /// The rods, poles, booms and slung pipes.
+    pub cylinders: Vec<Cylinder>,
+}
+
+impl Shape {
+    /// A box of `size` centred on the origin, its six faces as panels with edges rounded to `edge`.
+    #[must_use]
+    pub fn cuboid(size: DVec3, edge: Meters) -> Self {
+        let half = size / 2.0;
+        Self { panels: box_panels(DVec3::ZERO, half, edge), cylinders: Vec::new() }
+    }
+
+    /// The air's force and moment on the shape, each panel's area scaled by its exposure in `occlusion` (all exposed
+    /// without one).
+    pub fn loads(&self, flow: &Flow, occlusion: Option<&Occlusion>) -> Wrench {
+        let speed2 = flow.air.length_squared();
+        if speed2 <= STILL {
+            return self.cylinder_loads(flow);
+        }
+        let along = flow.air / det::sqrt(speed2);
+        let (length, width) = self.extent(along, occlusion);
+        let base = base_pressure(length / width.max(1e-9));
+        let reynolds = flow.density.value() * det::sqrt(speed2) * length / flow.viscosity.value().max(1e-12);
+        let friction = skin_friction(reynolds);
+        let mut total = self.cylinder_loads(flow);
+        for (i, p) in self.panels.iter().enumerate() {
+            let v = flow.air - flow.spin.cross(p.centroid);
+            let v2 = v.length_squared();
+            if v2 <= STILL {
+                continue;
+            }
+            let cn = -v.dot(p.normal) / det::sqrt(v2);
+            // A windward face is seen from upstream; a leeward face from downstream, where its wake is.
+            let view = if cn > 0.0 { along } else { -along };
+            let exposure = occlusion.map_or(1.0, |o| o.exposure(i, view));
+            let q_area = 0.5 * flow.density.value() * v2 * p.area().value() * exposure * (1.0 - p.porosity);
+            let pressure =
+                if cn > 0.0 { windward(p.edge.value() / width.max(1e-9)) * cn * cn } else { base * det::pow(-cn, 1.5) };
+            let tangential = v - p.normal * v.dot(p.normal);
+            let force = -p.normal * (q_area * pressure) + tangential.normalize_or_zero() * (q_area * friction);
+            total.force += force;
+            total.moment += p.centroid.cross(force);
+        }
+        total
+    }
+
+    /// The shape's length along `along` (corner to corner) and its frontal width, the square root of the windward
+    /// area the air reaches.
+    fn extent(&self, along: DVec3, occlusion: Option<&Occlusion>) -> (f64, f64) {
+        let (mut lo, mut hi, mut frontal) = (f64::MAX, f64::MIN, 0.0);
+        for (i, p) in self.panels.iter().enumerate() {
+            let [a, b] = p.half;
+            let (middle, reach) = (p.centroid.dot(along), a.dot(along).abs() + b.dot(along).abs());
+            lo = lo.min(middle - reach);
+            hi = hi.max(middle + reach);
+            let facing = det::max(-p.normal.dot(along), 0.0);
+            if facing > 0.0 {
+                let reached = occlusion.map_or(1.0, |o| o.exposure(i, along)) * (1.0 - p.porosity);
+                frontal += p.area().value() * facing * reached;
+            }
+        }
+        if lo > hi {
+            return (0.0, 1.0);
+        }
+        (hi - lo, det::sqrt(frontal))
+    }
+
+    /// The rods' share.
+    fn cylinder_loads(&self, flow: &Flow) -> Wrench {
+        self.cylinders.iter().fold(Wrench::default(), |sum, c| {
+            let w = c.loads(flow);
+            Wrench { force: sum.force + w.force, moment: sum.moment + w.moment }
+        })
+    }
+}
+
+/// The six faces of a box centred on `centre` with half-sizes `half`, outward, edges rounded to `edge`.
+pub(crate) fn box_panels(centre: DVec3, half: DVec3, edge: Meters) -> Vec<Panel> {
+    let faces = [
+        (DVec3::X, half.x, [DVec3::Y * half.y, DVec3::Z * half.z]),
+        (DVec3::NEG_X, half.x, [DVec3::Z * half.z, DVec3::Y * half.y]),
+        (DVec3::Y, half.y, [DVec3::Z * half.z, DVec3::X * half.x]),
+        (DVec3::NEG_Y, half.y, [DVec3::X * half.x, DVec3::Z * half.z]),
+        (DVec3::Z, half.z, [DVec3::X * half.x, DVec3::Y * half.y]),
+        (DVec3::NEG_Z, half.z, [DVec3::Y * half.y, DVec3::X * half.x]),
+    ];
+    faces
+        .iter()
+        .map(|&(normal, out, half)| Panel { centroid: centre + normal * out, normal, half, edge, porosity: 0.0 })
+        .collect()
+}
+
+/// The windward face's pressure for edges rounded to `ratio` of the frontal width.
+fn windward(ratio: f64) -> f64 {
+    let t = det::clamp(ratio / ROUND_ENOUGH, 0.0, 1.0);
+    SHARP + (ROUNDED - SHARP) * t
+}
+
+/// The base pressure behind a body of length over width `ratio`.
+fn base_pressure(ratio: f64) -> f64 {
+    let [plate, cube, long] = BASE;
+    if ratio <= 1.0 {
+        plate + (cube - plate) * det::max(ratio, 0.0)
+    } else {
+        cube + (long - cube) * det::min((ratio - 1.0) / 2.0, 1.0)
+    }
+}
+
+/// A flat plate's mean skin-friction coefficient at Reynolds number `re` (Prandtl–Schlichting).
+pub(crate) fn skin_friction(re: f64) -> f64 {
+    if re <= 1.0 {
+        return 0.0;
+    }
+    let laminar = 1.328 / det::sqrt(re);
+    let turbulent = 0.455 / det::pow(det::log10(re), 2.58) - 1700.0 / re;
+    det::max(laminar, turbulent)
+}
+
+#[cfg(test)]
+mod tests;

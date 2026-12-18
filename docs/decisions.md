@@ -12493,3 +12493,47 @@ effects (`ΔC_d0 ∝ (t/c)^0.8` up to +250 %, `c_l,max` down to −35 %), but no
 
 **Effect.** `kn-aero-surface` gains `Flap`, `Ice`, `Icing` and `LeadingEdge`; a strip carries its flap and its ice,
 and the wing gives each flap's hinge moment. AERO-10 green.
+
+## 264. Built shapes' drag from flat panels and rods with fitted Hoerner coefficients; the 26-direction occlusion table by cell-centre rays (plan 1.21, parts 3 and 4, AERO-02, AERO-03) (2026-12-17)
+
+**Context.** §1.2 gives each panel's windward, leeward and friction load with the forms but few numbers
+(`C_p,stag = 1.00`, a linear deflection term `C_p,lin` with no value, a base pressure from "aspect ratio and taper").
+AERO-02 asks the cube, the cylinder's drag crisis and the box truck to land on Hoerner's numbers. §3.1 describes the
+occlusion table by integer triangle rasterisation and a "trilinear" three-direction blend without saying how.
+
+**Decision.**
+- **Windward `q A C_wind c_n²` with `C_wind = 0.80`** for a sharp-edged face, the face-averaged pressure rather than
+  §1.2's stagnation 1.00 (which with any base suction puts a cube past 1.25), falling linearly with the edge radius over
+  the frontal width to 0.30 at `r/D = 0.10`. **No linear deflection term:** §1.2 gives it no value; a panel at a
+  grazing angle carries the `c_n²` share and its friction.
+- **Base suction `q A C_base |c_n|^1.5` with `C_base` from length over frontal width alone:** −0.37 for a plate,
+  −0.25 at `L/D = 1`, −0.20 from 3. The length is corner to corner along the flow; the frontal width is the square
+  root of the windward area the air reaches. **These three numbers and the 0.80 are fits** to Hoerner's plate (1.17),
+  cube (1.05), rounded cube (about 0.55) and box-truck band, not pressure measurements. By hand and measured: cube
+  1.062, truck head-on 0.770, truck broadside 0.970.
+- **Skin friction** is Prandtl–Schlichting's transitional flat plate on the body's length.
+- **Rods are cylinders** with §1.2's normal and axial split and the drag crisis as a smoothstep in `ln Re` from 1.17
+  below `Re_D = 2·10⁵` to 0.35 above `4·10⁵`; axial flow loads only skin friction.
+- **A panel's porosity** (a grille's open fraction) lets air through to what is behind it, and the panel itself is
+  loaded on its solid fraction `1 − φ` only.
+- **The occlusion table:** per direction, every panel is projected as a parallelogram; the 32 × 32 grid spans all the
+  shadows; each cell's centre is followed along the direction through the panels it lies in, sorted by depth (ties by
+  panel index), and each panel facing the direction takes the mean, over its cells, of the product of the porosities in
+  front of it; panels meeting at the same depth (two faces along their shared edge) do not hide each other. A panel
+  smaller than a cell, or not facing the direction, is judged by one line back up the flow from its centre stood
+  0.1 mm off its outer side: along the direction for a side face the air runs along, along the direction mirrored in
+  its plane for one the direction comes from behind (the air that reaches its outer side grazes past it). So a side
+  face is exposed outside a shell and hidden inside it, and a convex box is fully exposed from all 26. One byte per
+  panel per direction.
+- **The blend** takes the three directions nearest the flow, each weighted by how much nearer it is than the fourth,
+  normalised: exact on each of the 26 and continuous as the nearest three change. A windward panel looks up the flow's
+  direction, a leeward one the opposite (its wake), which also covers §3.1's "base panels shielded in a cavity".
+- **Deferred, each with a note in the design:** §1.2's underbody Venturi ground effect (it needs the ground's height,
+  which the coupling crate has), the taper-dependent base pressure (Ahmed's fastback), rods casting or receiving
+  shadows, and the rebuild triggers (the caller rebuilds the table when the shape changes). The build time is not yet
+  measured: speed work comes last.
+
+**Effect.** `kn-aero-surface` gains `Shape`, `Panel`, `Cylinder`, `Flow`, `Wrench` and `Occlusion`. AERO-02 and
+AERO-03 green: inside a closed 2 m shell ten boxes carry none of the force head-on or at 30° yaw and 10° pitch
+(19 % without the table), and opening the front exposes their faces fully; a 3 m box behind a 2 m one is
+measured a third exposed.

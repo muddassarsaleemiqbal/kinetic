@@ -78,6 +78,12 @@ $q = \frac{1}{2} \rho V^2$, incidence cosine $c_n = -\hat{\mathbf{u}} \cdot \hat
    from local ride-height expansion ratio $A_{\text{exit}} / A_{\text{throat}}$ (Katz, *Race Car Aerodynamics*, 1995,
    ch. 5), yielding real front-splitter/rear-diffuser downforce that changes with pitch and suspension travel.
 
+**As built (decision §264, plan 1.21).** Windward `q A C_wind c_n²` with the face-averaged `C_wind = 0.80` falling to
+0.30 at `r/D = 0.10` (no linear deflection term); base `q A C_base |c_n|^1.5` with `C_base` −0.37, −0.25, −0.20 at
+`L/D` 0, 1 and 3 and past, length corner to corner and width from the windward area the air reaches; these are fits to
+Hoerner's plate, cube and box-truck values. A porous panel is loaded on its solid fraction. Not yet built: item 5's
+underbody ground effect and the taper-dependent base pressure.
+
 ---
 
 ## 2. Wings, tails, hydrofoils and control surfaces
@@ -226,6 +232,13 @@ axes):
   re-evaluates the affected local occlusion bits (`< 0.15 ms` incremental) — raising drag and increasing engine-bay
   airflow automatically!
 - Open pickup bed: windward cab shields the front of the bed, while crosswind pushes the full side profile.
+
+**As built (decision §264, plan 1.21).** Each panel is projected as a parallelogram and each grid cell's centre is
+followed through the panels it lies in, by depth (ties by index), in floating point; panels meeting at one depth do
+not hide each other. A panel smaller than a cell or not facing the direction is judged by one line back up the flow
+from its centre stood just off its outer side (the direction mirrored in its plane when it comes from behind). The blend weights the three
+nearest directions by how much nearer each is than the fourth. Windward panels look up the flow's direction, leeward
+ones the opposite. Rods neither cast nor receive shadows yet; the caller rebuilds the table when the shape changes.
 
 ---
 

@@ -5,6 +5,8 @@
 //! - [`wing`]: a lifting surface as spanwise strips solved by the nonlinear lifting line each step.
 //! - [`flap`]: a hinged flap's lift and moment increments and its hinge moment, by thin-airfoil theory.
 //! - [`ice`]: leading-edge ice, how fast it grows and what it does to the section.
+//! - [`panel`]: a built shape's skin panels and rods, loaded by pressure, base suction and skin friction.
+//! - [`occlusion`]: how much of each panel the air reaches from each of 26 directions, so hidden parts feel no wind.
 //!
 //! The crate is the air's forces alone: no bodies, no world (`airwater` group). A caller gives each strip or panel
 //! the air's velocity relative to it, the density and the speed of sound, and gets forces and moments back.
@@ -14,10 +16,14 @@
 
 pub mod flap;
 pub mod ice;
+pub mod occlusion;
+pub mod panel;
 pub mod section;
 pub mod wing;
 
 pub use flap::Flap;
 pub use ice::{Ice, Icing, LeadingEdge};
+pub use occlusion::Occlusion;
+pub use panel::{Cylinder, Flow, Panel, Shape, Wrench};
 pub use section::{Coefficients, Section};
 pub use wing::{Strip, Wing, WingLoads};
