@@ -8,10 +8,12 @@
 //! - [`sky`]: the sky's longwave radiation (Brutsaert 1975; Crawford & Duchon 1999).
 //! - [`moist`]: saturation vapour pressure, dew point and specific humidity (Alduchov & Eskridge 1996).
 //! - [`surface`]: a surface's energy balance and the temperature it settles at.
+//! - [`ground`]: soil, road and bridge columns under the weather, with dew, frost and ice on top.
 
 pub mod air;
 pub mod clear;
 pub mod cloud;
+pub mod ground;
 pub mod moist;
 pub mod plane;
 pub mod sky;
@@ -20,6 +22,7 @@ pub mod surface;
 
 pub use clear::Irradiance;
 pub use cloud::CloudLayer;
+pub use ground::{Column, Surroundings, Wetness};
 pub use plane::Plane;
 pub use sun::{Place, Sun};
 pub use surface::Exposure;

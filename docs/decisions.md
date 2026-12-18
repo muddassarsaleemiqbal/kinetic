@@ -15361,3 +15361,23 @@ arbitrary split (18.3 mm to 1.4 mm along a track), and the ground tests take 79 
 **Open.** Compaction now counts the plastic rut as the work done; the energy the soil returns is half the press times
 the springback, so the true drag lies between this and Wong's at the loaded sinkage (issue to follow). Depths are read
 vertically, not along the slope's normal (about 13 % on 30°). `kn-couple-terrain`'s shoes still leave a level rut.
+
+## 359. Ground, road and bridge as layered columns, not force-restore, so the bridge freezes first (plan 1.30, part 2) (2026-12-18)
+
+**Context.** `weather-radiation.md` §3.2 asks for Deardorff's (1978) two-layer force-restore for soil, road and bridge
+surfaces, and WTH-11a asks that the bridge cross 0 °C before the road on a clear night. §357 recorded that a
+force-restore road froze before a lumped 0.2 m deck in every spin-up tried.
+
+**Decision.** Each surface is a column of layered cells stepped by backward Euler as one tridiagonal solve, as road
+weather models do (Sass 1992, *J. Appl. Meteor.* 31; Crevier & Delage 2001, *J. Appl. Meteor.* 40). The road sits on a
+deep base held at the season's subsoil temperature; the bridge deck (5 cm asphalt on 20 cm concrete) is open beneath
+to the air and the ground below. Convection is Watmuff et al.'s h = 2.8 + 3.0 V, which counts no radiation, since
+radiation has its own terms. Dew and hoarfrost form by the Lewis relation with Le = 1, their latent heat linearised in
+the skin's row; the film freezes into ice and melts with the skin's own heat, so energy balances. Water skin and the
+grid's memory layout wait for part 3, with the grid.
+
+**Effect.** WTH-11a holds: the bridge freezes 0.7 h before the road. The margin is smaller than the design text's
+(0.5 K at dawn, not 3–4 K), the road freezes too, and a thick bare concrete deck can freeze after the road; the design
+note records this. A column is about 18 cells, against force-restore's two numbers, so the grid's memory budget is
+checked again when part 3 lays the grid out.
+

@@ -41,3 +41,26 @@ pub fn specific(vapour: Pascals, pressure: Pascals) -> f64 {
     let e = vapour.value();
     0.622 * e / (pressure.value() - 0.378 * e).max(1.0)
 }
+
+/// How fast [`saturation`] rises with temperature, Pa/K: the AERK form's derivative, e_s · a b / (t + b)².
+#[must_use]
+pub fn saturation_slope(temperature: Kelvin) -> f64 {
+    let t = temperature.value() - FREEZING;
+    let shape = t + 243.04;
+    saturation(temperature).value() * 17.625 * 243.04 / (shape * shape)
+}
+
+/// How fast [`saturation_ice`] rises with temperature, Pa/K.
+#[must_use]
+pub fn saturation_ice_slope(temperature: Kelvin) -> f64 {
+    let t = temperature.value() - FREEZING;
+    let shape = t + 273.86;
+    saturation_ice(temperature).value() * 22.587 * 273.86 / (shape * shape)
+}
+
+/// How fast [`specific`] rises with vapour pressure, per pascal: 0.622 p / (p − 0.378 e)².
+#[must_use]
+pub fn specific_slope(vapour: Pascals, pressure: Pascals) -> f64 {
+    let room = (pressure.value() - 0.378 * vapour.value()).max(1.0);
+    0.622 * pressure.value() / (room * room)
+}

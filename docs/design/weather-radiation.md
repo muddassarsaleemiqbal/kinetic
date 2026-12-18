@@ -294,9 +294,21 @@ holds the sun and the sky as pure functions with no grid yet: `Sun::at(clock, &P
 `hdkr`, `moist` (Alduchov–Eskridge saturation over water and ice), `sky` (Brutsaert clear-sky emissivity raised by
 the three layers weighted 1, 0.7 and 0.3) and `Exposure::equilibrium` for a surface in sun, sky and air. WTH-07 to 10
 and WTH-11b pass; WTH-11b checks the daily top-of-air total against Duffie and Beckman's closed form (eq. 1.10.3).
-Not yet built: the moon, the 256 × 256 force-restore grid, dew and hoarfrost, the wind-dependent outside film, and
-WTH-11a (part 2): a lumped 0.2 m deck did not freeze before a force-restore road in any spin-up tried, so the deck
-needs layers or an underside sky view before that case can hold.
+Not yet built: the moon and the wind-dependent outside film of §3.3.
+
+**As built (2026-12-18, plan 1.30 part 2; `docs/decisions.md` §359).** The surfaces of §3.2 are `ground::Column`: a
+stack of layered cells stepped by backward Euler as one tridiagonal solve, not Deardorff's two-layer force-restore. A
+force-restore road froze before a lumped 0.2 m deck in every case tried, because one deck temperature holds the whole
+slab's heat; cells let the deck's asphalt top cool on its own, as a real deck's does. `Column::soil`, `road` and
+`bridge` are the three archetypes (the road on a deep base held at the season's subsoil temperature, the bridge open
+beneath, trading convection and longwave with the air and the ground below). Convection is h = 2.8 + 3.0 V (Watmuff et
+al. 1977, via Duffie & Beckman §3.15), which leaves out radiation, counted on its own. Dew and hoarfrost (§3.4) form at
+(h / c_p)(q_air − q_sat(T_s)), over ice at or below 0 °C, with their latent heat in the same implicit row; a film below
+0 °C freezes into `Wetness::ice` and ice or frost above it melts, each with the skin's heat. WTH-11a holds: after ten
+clear October days on a 10 °C subsoil the bridge crosses 0 °C at 8.5 h into the +6 → +1 °C night and the road at
+9.2 h. The gap is 0.5 K at dawn, not the 3–4 K the text above claims, and the road freezes too; a 30 cm bare concrete
+deck with no asphalt can freeze after the road. A ten-minute step lands within 0.1 K of one-minute steps. Water skin
+and the 256 × 256 grid come with the moving weather (part 3).
 
 ---
 

@@ -436,6 +436,14 @@ quantity!(
     /// Mass per area in kilograms per square metre (kg/m²): a cloud's liquid water path, dew or frost on a surface.
     KilogramsPerSquareMeter, "kg/m²"
 );
+quantity!(
+    /// Thermal conductivity in watts per metre kelvin (W/(m·K)).
+    WattsPerMeterKelvin, "W/(m·K)"
+);
+quantity!(
+    /// Volumetric heat capacity in joules per cubic metre kelvin (J/(m³·K)).
+    JoulesPerCubicMeterKelvin, "J/(m³·K)"
+);
 
 impl CubicMetersPerRadian {
     /// From a displacement per revolution in cubic centimetres (cc/rev), the catalogue unit.
