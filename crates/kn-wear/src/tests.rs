@@ -141,3 +141,6 @@ fn wr_09_gravel_wears_a_tooth_six_times_faster_than_loam() {
     }
     assert!(close(gravel.tip().value(), 25e-3, 1e-12), "fully blunt");
 }
+
+mod fluids;
+mod parts;

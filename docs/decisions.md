@@ -15219,3 +15219,23 @@ other pad compounds wait until a part needs them.
 **Effect.** WR-01, 03, 04, 07, 09 and 15 pass against hand values within their stated tolerances. The fluid-side
 cases (WR-02, 05, 06, 08, 11, 12), `kn-fault` and the coupling to damage follow in later parts of 1.28.
 
+## 354. Fluids, hoses, filters, contacts, clutches and oil wear as laws in `kn-wear`; the networks couple them later (plan 1.28, part 3) (2026-12-18)
+
+**Context.** WR-02, 05, 06, 08, 11 and 12 each pair a wear law with a network effect: a vapour pocket in the brake
+line, a leak orifice, a bypass, a welded contact, a clutch's torque limit, a thinner oil. `kn-wear` sits at the same
+rank as the networks, so it cannot reach them, and the design leaves several constants open.
+
+**Decision.** The laws go into `kn-wear` as plain state with its own units (a new `SquareMetersPerSecond` for
+kinematic viscosity joins `kn-units`); the coupling crate will open the orifices, vapour pockets and bypass paths.
+Constants chosen where the design gives a range or none: brake fluid tends to 4 % water with τ = 1.158 years (3.7 %
+at three years); a hose's impulse line has Basquin exponent 5, its elastomer 10,000 h at its limit halving every
+10 K, the weep 0.05 mm² past age 0.8; a filter's cake factor comes from its terminal drop; inductive loads erode
+contacts three times as fast, the making capacity is four times the rating and the contact resistance runs from
+5 to 100 mΩ; a clutch's facing k is 10⁻¹⁴, its diaphragm fingers a 4:1 lever, its cover loses clamp over 1 mm
+past the margin (0.5 mm past a self-adjuster's range), glazing keeps 70 % of friction and oil takes off up to 60 %;
+oil shears to 35 % over a 500 h time constant at full severity, oxidation thickens it by up to half and soot past 4 %
+by 5 % a percent.
+
+**Effect.** All six cases pass against hand values within their stated tolerances. `kn-fault`, the network coupling
+and WR-13's workshop run follow.
+

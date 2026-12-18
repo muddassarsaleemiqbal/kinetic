@@ -123,6 +123,11 @@ quantity!(
     PascalSeconds, "Pa·s"
 );
 quantity!(
+    /// Kinematic viscosity in square metres per second (m²/s): dynamic viscosity over density. Oil grades are quoted
+    /// in centistokes, 1 cSt = 1 mm²/s = 10⁻⁶ m²/s.
+    SquareMetersPerSecond, "m²/s"
+);
+quantity!(
     /// Specific heat capacity or specific gas constant in joules per kilogram kelvin (J/(kg·K)).
     JoulesPerKilogramKelvin, "J/(kg·K)"
 );

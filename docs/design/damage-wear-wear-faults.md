@@ -297,8 +297,19 @@ L₁₀ and a_ISO from κ, e_c and C_u/P, damage by revolutions over L₁₀ₘ,
 `Bush` (pressure × sliding, a dry joint ×15, clearance grows by the depth), `Edge` (Rabinowicz with a quartz
 fraction, the tip rounding from sharp to blunt) and `Insulation` (IEC 60085 Arrhenius life from the class, halving
 every 10 K, consumed fraction D, resistance 500 MΩ × (1/500)^D, breakdown at D = 1). Tests WR-01, 03, 04, 07, 09 and
-15. Brake fluid, hoses, filters, contacts, clutches and oil (WR-02, 05, 06, 08, 11, 12), disc wear and other pad
-compounds come next.
+15. Disc wear and other pad compounds come later.
+
+**As built, part 3 (`decisions.md` §354).** `kn-wear` also holds `BrakeFluid` (FMVSS 116 dry and wet points, water
+approaching 4 % with τ = 1.158 years so new fluid holds 3.7 % at three years), `Hose` (an Arrhenius elastomer clock
+shared with insulation, 10,000 h at the compound's limit; impulse life N(p) = N_imp (1.33 p_w / p)^5 above 0.85 p_w;
+burst pressure 4 p_w falling to p_w with the worse of age and fatigue; a 0.05 mm² crimp weep past age 0.8 and half
+the bore once burst), `Filter` (β capture, Darcy clean drop times 1 + k (m/M)^3.5 with k from the terminal drop, a
+bypass that caps the drop and passes the rest unfiltered), `Contact` (Holm's I^1.6 per operation over the rated
+endurance, ×3 on an inductive load, 5 → 100 mΩ, a weld above four times the rating), `Clutch` (Archard in energy
+form, a diaphragm cover's margin or a self-adjusting cover's range, ×4 finger travel at the bite point, glazing past
+320 °C to 70 % friction, oil taking friction off one for one up to 60 %) and `Oil` (rule-of-ten oxidation, Walther
+viscosity, shear to 35 % off the hot viscosity, oxidation and soot thickening). Tests WR-02, 05, 06, 08, 11 and 12
+check the laws; the fluid network's orifices, vapour pocket and bypass flow come with `kn-couple-damage`.
 
 ## 3. Corrosion and weathering (`kn-corrosion`)
 

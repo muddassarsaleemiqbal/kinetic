@@ -1,0 +1,61 @@
+//! WR-08 and WR-11: contacts and clutches against hand values.
+
+use kn_units::{Amps, Joules, Kelvin, Meters, Newtons};
+
+use crate::{Clutch, Contact, Cover, Load};
+
+fn close(actual: f64, expected: f64, tolerance: f64) -> bool {
+    (actual / expected - 1.0).abs() <= tolerance
+}
+
+/// WR-08: a 12 V 40 A relay (100,000 operations at its rating) switching a 30 A inductive load spends
+/// 3 × 0.75^1.6 / 100,000 a cycle, so it lasts 52,818 cycles, within 1 %, its resistance rising from 5 mΩ to
+/// 52.5 mΩ at half life. Closing into a 250 A dead short, over its 160 A making capacity, welds it shut; 150 A
+/// does not.
+#[test]
+fn wr_08_a_relay_erodes_by_holm_and_welds_on_a_short() {
+    let mut relay = Contact::relay(Amps::new(40.0));
+    let mut cycles = 0.0;
+    while relay.eroded() < 1.0 && cycles < 200_000.0 {
+        relay.close(Amps::new(30.0), Load::Inductive);
+        relay.open(Amps::new(0.0), Load::Inductive);
+        cycles += 1.0;
+        if (cycles - 26_409.0_f64).abs() < 0.5 {
+            assert!(close(relay.resistance().value(), 52.5e-3, 1e-2));
+        }
+    }
+    assert!(close(cycles, 52_818.0, 1e-2), "{cycles} cycles");
+    assert!(!relay.welded());
+    let mut fresh = Contact::relay(Amps::new(40.0));
+    assert!(!fresh.close(Amps::new(150.0), Load::Resistive));
+    assert!(fresh.close(Amps::new(250.0), Load::Resistive) && fresh.welded());
+}
+
+/// WR-11: a 280 × 180 mm organic clutch (two faces of 0.036 13 m², mean radius 0.1168 m, μ 0.30, 7 kN clamp,
+/// k = 10⁻¹⁴) carries 490.6 N·m. Two hundred 20 kJ hill starts thin each facing by 200 × 9.226 nm = 1.845 µm,
+/// within 1 %, moving a diaphragm cover's bite point four times that and leaving a self-adjusting one's put. Oil at
+/// 0.5 halves the capacity (inside the 40–60 % loss); slipping past 320 °C glazes it to 70 % of its friction.
+#[test]
+fn wr_11_a_clutch_wears_by_slip_energy_and_slips_when_oiled() {
+    let new = Clutch::organic(Meters::new(0.14), Meters::new(0.09), Newtons::new(7000.0));
+    assert!(close(new.capacity().value(), 490.61, 1e-3));
+    let mut plain = new;
+    let mut adjusting = new;
+    adjusting.cover = Cover::SelfAdjusting(Meters::new(3e-3));
+    let warm = Kelvin::from_celsius(150.0).unwrap_or(Kelvin::STANDARD_AMBIENT);
+    for _ in 0..200 {
+        plain.slip(Joules::new(20e3), warm);
+        adjusting.slip(Joules::new(20e3), warm);
+    }
+    assert!(close(plain.worn().value(), 1.845_27e-6, 1e-2));
+    assert!(close(plain.bite_shift().value(), 4.0 * plain.worn().value(), 1e-12));
+    assert!(adjusting.bite_shift().value() == 0.0);
+    assert!(close(plain.capacity().value(), new.capacity().value(), 1e-12), "still inside its wear margin");
+    let mut oiled = new;
+    oiled.oil = 0.5;
+    let loss = 1.0 - oiled.capacity().value() / new.capacity().value();
+    assert!((0.4..=0.6).contains(&loss) && close(loss, 0.5, 1e-9));
+    let mut abused = new;
+    abused.slip(Joules::new(60e3), Kelvin::from_celsius(350.0).unwrap_or(Kelvin::STANDARD_AMBIENT));
+    assert!(abused.glazed() && close(abused.friction_now(), 0.21, 1e-9));
+}

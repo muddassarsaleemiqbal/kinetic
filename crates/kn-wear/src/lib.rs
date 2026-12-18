@@ -5,18 +5,37 @@
 //! - [`bush`]: plain pins and bushes by Archard's pressure-times-sliding law, their clearance growing.
 //! - [`edge`]: cutting edges and teeth by Rabinowicz's abrasion, their tips rounding.
 //! - [`insulation`]: winding and cable insulation by IEC 60085's Arrhenius ageing.
+//! - [`brake_fluid`]: glycol brake fluid taking up water and boiling lower (FMVSS 116).
+//! - [`hose`]: hoses ageing, fatiguing under pressure spikes, weeping and bursting.
+//! - [`filter`]: liquid and air filters loading with dirt until they restrict or bypass.
+//! - [`contact`]: switching contacts eroding by Holm's arc law and welding on inrush.
+//! - [`clutch`]: dry clutches wearing from slip energy, their bite point moving.
+//! - [`oil`]: sump oil oxidising, shearing thin and carrying soot.
 
+mod ageing;
 pub mod bearing;
 pub mod brake;
+pub mod brake_fluid;
 pub mod bush;
+pub mod clutch;
+pub mod contact;
 pub mod edge;
+pub mod filter;
+pub mod hose;
 pub mod insulation;
+pub mod oil;
 
 pub use bearing::{Bearing, BearingStage};
 pub use brake::Pad;
+pub use brake_fluid::{BrakeFluid, Grade};
 pub use bush::Bush;
+pub use clutch::{Clutch, Cover};
+pub use contact::{Contact, Load};
 pub use edge::Edge;
+pub use filter::{Filter, Pass};
+pub use hose::{Elastomer, Hose};
 pub use insulation::Insulation;
+pub use oil::Oil;
 
 #[cfg(test)]
 mod tests;

@@ -5,6 +5,8 @@
 //! (`damage-wear-wear-faults.md` §2.9).
 
 use kn_math::det;
+
+use crate::ageing;
 use kn_units::{DeltaKelvin, Kelvin, Ohms, Seconds};
 
 /// The insulation resistance when new.
@@ -41,15 +43,13 @@ impl Insulation {
     /// The Arrhenius constant B, in kelvin.
     #[must_use]
     pub fn activation(&self) -> f64 {
-        let class = self.class.value();
-        core::f64::consts::LN_2 * class * (class + self.halving.value()) / self.halving.value()
+        ageing::activation(self.class, self.halving)
     }
 
     /// The life at a steady temperature.
     #[must_use]
     pub fn life(&self, temperature: Kelvin) -> Seconds {
-        let inverse = 1.0 / temperature.value().max(1.0) - 1.0 / self.class.value();
-        Seconds::new(self.rated.value() * det::exp(self.activation() * inverse))
+        ageing::life(self.rated, self.class, self.halving, temperature)
     }
 
     /// Ages `step` at this temperature.
