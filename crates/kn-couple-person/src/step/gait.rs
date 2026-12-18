@@ -49,6 +49,8 @@ pub(crate) struct Swing {
     /// The capture point predicted at lift-off for the planned touchdown, on the ground plane.
     pub(crate) predicted: DVec3,
     pub(crate) phase: Phase,
+    /// Seconds since the foot began to come down (0 before).
+    pub(crate) lowering: f64,
     /// Whether it has left the ground.
     pub(crate) aloft: bool,
     /// The feet's level rotation, world, as they stood before the step.
@@ -155,6 +157,7 @@ impl Person {
             aside,
             predicted,
             phase: Phase::Tuck,
+            lowering: 0.0,
             aloft: false,
             sole,
             capture,
@@ -187,6 +190,7 @@ impl Person {
             aside: -swing.aside,
             predicted: swing.predicted,
             phase: Phase::Shift,
+            lowering: 0.0,
             aloft: false,
             sole: swing.sole,
             capture: false,

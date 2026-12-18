@@ -25,6 +25,9 @@ const NEAR: f64 = 0.1;
 /// How near over its target, on the ground plane, the free ankle must come before it is lowered, m (estimate,
 /// §361).
 const OVER: f64 = 0.03;
+/// How long the foot takes to come down from its clearance onto the ground, s: the place it is lowered from is its
+/// ankle carried on this long at its speed (estimate, `docs/decisions.md` §366).
+const LOWERING: f64 = 0.1;
 /// When the foot is lowered at the latest, over the planned swing (estimate, §361).
 const LATE: f64 = 1.5;
 /// How far short of the capture point a step lands, m: a straight leg's touchdown takes about this much of the
@@ -87,21 +90,36 @@ impl Person {
         }
         let swing = stance.swing.value();
         let now = self.ankle(world, leg.ankle).and_then(|a| self.bend_to(world, leg, a));
-        let (high, _) = self.raised_and_lowered(world, leg, target, sw.ground);
+        let high = self.over(world, leg, target, sw.ground, 0.0);
         let near = |f: fn(&Bend) -> f64| matches!((now, high), (Some(a), Some(b)) if (f(&a) - f(&b)).abs() < NEAR);
-        let over = self.ankle(world, leg.ankle).is_some_and(|a| (flat(a) - target).length() < OVER);
+        // Over the target where the foot would come down: its ankle carried on by its own speed over the support for
+        // the time lowering takes, so a foot sweeping past at a hip's full swing is not lowered on the way through.
+        let over = self
+            .ankle(world, leg.ankle)
+            .zip(self.ankle_velocity(world, leg.ankle))
+            .is_some_and(|(a, v)| (flat(a + (v - self.support.velocity) * LOWERING) - target).length() < OVER);
         let phase = match sw.phase {
             Phase::Tuck if near(|b| b.hip) || sw.t >= swing => Phase::Reach,
             Phase::Reach if (near(|b| b.knee) && over) || sw.t >= LATE * swing => Phase::Lower,
             p => p,
         };
-        let next = Swing { t: sw.t + dt, phase, aloft, ..sw };
+        let lowering = if sw.phase == Phase::Lower { sw.lowering + dt } else { 0.0 };
+        let next = Swing { t: sw.t + dt, phase, lowering, aloft, ..sw };
         if (aloft && sw.phase != Phase::Tuck && touching) || sw.t > LONGEST_SWING * swing {
             self.touch_down(world, &next);
         } else {
             self.gait = Gait::Swinging(next);
         }
         posture
+    }
+
+    /// The ankle `joint`'s velocity, world: its shank's at the ankle's centre.
+    fn ankle_velocity(&self, world: &World, joint: Joint) -> Option<DVec3> {
+        let at = self.ankle(world, joint)?;
+        let shank = self.body(joint.parent())?;
+        let centre = world.pose(shank)?.position;
+        let (v, w) = world.velocity(shank)?;
+        Some(v + w.cross(at - centre))
     }
 
     /// Where the free foot goes and where the stance foot's centre of pressure stands, on the ground plane. A capture
@@ -139,14 +157,12 @@ impl Person {
         (target, base + heading * p + aside)
     }
 
-    /// The free leg's bends raised over `target` and lowered onto it.
-    fn raised_and_lowered(&self, world: &World, leg: Leg, target: DVec3, ground: f64) -> (Option<Bend>, Option<Bend>) {
+    /// The free leg's bend over `target`, its ankle `down` of the way (0 to 1) from raised to pressed into the ground.
+    fn over(&self, world: &World, leg: Leg, target: DVec3, ground: f64, down: f64) -> Option<Bend> {
         let h = self.layout.build.stature().value();
         let level = ground + self.layout.joint(Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y);
-        (
-            self.bend_to(world, leg, target + DVec3::Y * (level + CLEARANCE * h)),
-            self.bend_to(world, leg, target + DVec3::Y * (level - PRESS)),
-        )
+        let raised = CLEARANCE * h;
+        self.bend_to(world, leg, target + DVec3::Y * (level + raised - (raised + PRESS) * down))
     }
 
     /// The posture: the free leg's hip and knee by the swing's phase, its foot level; the stance hip holding the
@@ -167,13 +183,16 @@ impl Person {
             (Phase::Reach | Phase::Lower, Some(a)) => target + (target - flat(a)) * LEAN,
             _ => target,
         };
-        let (high, low) = self.raised_and_lowered(world, leg, aim, sw.ground);
         // Tucked while the hip swings, the knee bent at least [`TUCK`] so the foot clears the ground under a hip
-        // slower than the knee; then the knee reaches out over the target, and the foot is lowered onto it.
+        // slower than the knee; then the knee reaches out over the target, and the foot is lowered onto it along a
+        // minimum-jerk path over [`LOWERING`] (Flash & Hogan 1985), not dropped at once.
         let bend = match sw.phase {
-            Phase::Tuck => high.map(|b| Bend { knee: det::max(b.knee, TUCK), ..b }),
-            Phase::Reach => high,
-            Phase::Lower | Phase::Shift => low,
+            Phase::Tuck => {
+                self.over(world, leg, aim, sw.ground, 0.0).map(|b| Bend { knee: det::max(b.knee, TUCK), ..b })
+            }
+            Phase::Reach => self.over(world, leg, aim, sw.ground, 0.0),
+            Phase::Lower => self.over(world, leg, aim, sw.ground, minimum_jerk(sw.lowering / LOWERING)),
+            Phase::Shift => self.over(world, leg, aim, sw.ground, 1.0),
         };
         let mut set = |j: Joint, q: Option<DQuat>| {
             if let (Some(o), Some(q)) = (posture.offsets.get_mut(j.index()), q) {
@@ -224,4 +243,11 @@ impl Person {
 pub(crate) fn edge(stance: &Stance, ankle: DVec3, xi: DVec3, heading: DVec3) -> DVec3 {
     let reach = if (xi - flat(ankle)).dot(heading) >= 0.0 { stance.foot.ahead } else { -stance.foot.behind };
     flat(ankle) + heading * reach.value()
+}
+
+/// The minimum-jerk path's share at `x` of its time (clamped to 0 to 1), `x³ (10 − 15 x + 6 x²)` (Flash & Hogan,
+/// *J. Neurosci.* 5, 1985).
+fn minimum_jerk(x: f64) -> f64 {
+    let x = det::clamp(x, 0.0, 1.0);
+    x * x * x * (10.0 - 15.0 * x + 6.0 * x * x)
 }

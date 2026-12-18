@@ -15619,3 +15619,45 @@ three cells' centres. After one terrain step those cells stand at the floor the 
 equals the loose soil laid down, to the tick.
 
 **Estimates:** none new (the even berm split is the commit's neutral value).
+
+## 366. The capture step on the agreeing solve: the foot lowered where it will land, over 0.1 s (plan 1.33, part 14) (2026-12-18)
+
+**Context.** §361's capture step was tuned on the solve before §360. On the solve after it, the one-substep case
+§361 had to ignore passes (one step, landed 0.671 m, the capture point 0.716 m after the touchdown), but the
+four-substep case it ran fails: three steps and a fall, the pelvis down to 0.15 of standing, and the fall machine
+falls under the same push at 2.28 s (`per02_no_fall_short_of_200`).
+
+**Cause** (four substeps, traced step by step). The capture step itself lands as at one substep (the foot 7 mm
+further on). The closing step does not: the rear foot's hip swings at its strength, and the foot sweeps over its target beside the stance foot at
+about 4 m/s. Its lowering began the first step its ankle stood within §361's 3 cm of the target, on the way through,
+and the target then dropped at once by the clearance and press, 11 cm, on the swing's 6 Hz gains. The foot came down
+0.2 m past the stance foot; the leg yanked down lifted the body off the stance foot (its push 20–100 N for 12 ms,
+770 N standing), and over the next 0.13 s that foot slid 2.2 cm on its friction cone. The person stood with the feet split and the centre of mass behind
+them, called a step back, and fell. At one substep the sweeping foot happened never to be sampled within the 3 cm,
+was lowered at §361's latest time, and landed beside the stance foot: luck, not design. Pushes of 60 to 80 N·s
+showed it: at one, two and four substeps, 14 of those 15 cases took two or three steps and fell (85 to 100 N·s took
+one).
+
+**Decision.**
+- **Lowered where it will land.** The foot is "over" its target when its ankle, carried on at its velocity over the
+  support's for the time the foot takes to come down, is within the 3 cm: a foot sweeping past is not lowered on the
+  way through, and one braking onto its target is lowered a little before it is there.
+- **Lowered over 0.1 s.** The raised target comes down to the pressed one along a minimum-jerk path (Flash & Hogan,
+  *J. Neurosci.* 5, 1985) over that time, not at once. The gains, timings and §361's other estimates are unchanged.
+
+**Checked.** PER-02 (b), 80 N·s: one substep, landed 0.761 m, capture point 0.801 m (0.040 apart), swing 0.383 s,
+still after 2.73 s, pelvis down to 0.82; four substeps, 0.767 against 0.803 m (0.036), 0.387 s, 2.55 s, 0.82. The
+fall machine stays `Standing` under 80 N·s at one and at four substeps (the test now runs both). Pushes of 60 to
+100 N·s in steps of 5, at one, two and four substeps, take one step and stand again, except 85 N·s (two steps; it
+falls at one and two substeps). Each half alone is not enough: with the ramp alone 22 of those 27 cases step two or
+more times; with the place alone 80 N·s at four substeps steps twice.
+
+**Left.**
+- **85 N·s.** The stance knee rebounds from the dip after the capture step (pelvis 0.77 of standing) at about 1 m/s
+  and lifts the body off the stance foot (its push under 250 N for 0.15 s) just as the rear foot lifts; the stance
+  foot slides 9 cm. The shift's end could wait for the stance foot to carry the weight, or the stance leg's return
+  from the dip be slowed; neither is done.
+- The landing is 0.21 m past the capture point predicted at lift-off for the planned 0.20 s swing (§361: 0.14 m),
+  the swing now taking 0.38 s; PER-02 (b) reads the capture point after the touchdown, as §361 set out.
+
+**Estimates (no public source in hand):** the 0.1 s the foot takes to come down.

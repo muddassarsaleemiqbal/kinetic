@@ -141,17 +141,14 @@ fn check_capture_step(s: &Stepped) {
 
 /// PER-02 (b): 80 N·s (Δv 1.0 m/s) takes one capture step and the person arrests without falling.
 ///
-/// At one substep the stepping foot slides on the floor as the weight shifts onto it, 87 mm back in 0.17 s
-/// (4 mm at four substeps), which issue #132 (a stance foot sliding under friction through the tree) covers; the
-/// person then takes two more steps and falls.
+/// The stepping foot holds on the floor as the weight shifts onto it now that a part's contacts and joint blocks
+/// agree (issue #132, `docs/decisions.md` §360); it slid 87 mm before.
 #[test]
-#[ignore = "issue #132"]
 fn per02b_one_capture_step() {
     check_capture_step(&push_to_step(80.0, Settings::default().substeps));
 }
 
-/// PER-02 (b) at four substeps, where the stepping foot holds on the floor (issue #132): one capture step, landed
-/// along the push within ±0.05 m of the capture point, and the person stands again.
+/// PER-02 (b) at four substeps: the same push, step and checks, the solve's substeps not changing the outcome.
 #[test]
 fn per02b_one_capture_step_four_substeps() {
     check_capture_step(&push_to_step(80.0, 4));

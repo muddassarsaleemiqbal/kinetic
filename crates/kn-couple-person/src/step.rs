@@ -14,8 +14,9 @@
 //!   (the touchdown's collision takes the rest, `docs/decisions.md` §361), no longer than the longest step, and
 //!   across the heading at the capture point but never nearer the stance foot than the feet stood, so the legs never
 //!   cross. The swing is in three phases: the hip swings with the knee tucked, the knee reaches out over the target,
-//!   and the foot comes down onto it once it is there, so the foot lands only where it should and never scuffs short
-//!   under a hip that swings at its strength. The leg is placed in the world from the hip (the pelvis's own tilt
+//!   and the foot comes down onto it once it would land there, carried on at its speed for the time it takes to come
+//!   down, along a minimum-jerk path (`docs/decisions.md` §366), so the foot lands only where it should, never scuffs
+//!   short under a hip that swings at its strength, and never drops at once and lifts the body off the stance foot. The leg is placed in the world from the hip (the pelvis's own tilt
 //!   taken out), the hip turning the leg out as well as forward, and the aim leans against the foot's miss. The
 //!   stance hip holds the pelvis upright in the world (§2.3's trunk held to the upright); the free foot is held level,
 //!   as the feet stood before the step.

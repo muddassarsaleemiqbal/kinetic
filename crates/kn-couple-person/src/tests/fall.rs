@@ -74,11 +74,11 @@ fn per02c_braced_fall_and_settling() {
     assert!(fell.head.is_none_or(|head| hand <= head), "{fell:?}");
 }
 
-/// Pushes the person steps out of, or takes on the ankles, never start a fall: 25 N·s, and 80 N·s at four substeps
-/// (issue #132 at one).
+/// Pushes the person steps out of, or takes on the ankles, never start a fall: 25 N·s, and 80 N·s at one substep and
+/// at four.
 #[test]
 fn per02_no_fall_short_of_200() {
-    for (impulse, substeps) in [(25.0, Settings::default().substeps), (80.0, 4)] {
+    for (impulse, substeps) in [(25.0, Settings::default().substeps), (80.0, 4), (80.0, 1)] {
         let fell = push_and_watch(impulse, 3.0, substeps);
         assert_eq!(fell.states.len(), 1, "{impulse} N·s: {fell:?}");
     }
