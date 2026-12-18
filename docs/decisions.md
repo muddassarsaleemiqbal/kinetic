@@ -13989,3 +13989,36 @@ and text (tested), so they are told apart across the row.
 
 **Not run here.** The lab builds and its tests run against the stub window, sound and input libraries
 (this Linux build machine has none); it was not opened on a display. On the owner's Mac: `--lab machines`.
+
+## 313. Knuckle couplers: the draft gear's loop as one row on its branch (2026-12-18)
+
+Plan 1.14 builds the couplers. The knuckle coupler (`kn-couple-traction`, `coupler_rows`) joins two vehicles' hitches
+with one compliant external row along the line between them, set before each step on the branch of the draft gear's
+loop it is on (`rail.md` §5.2; AAR M-901E; C. Cole, "Longitudinal train dynamics", in Iwnicki (ed.), *Handbook of
+Railway Vehicle Dynamics*, 2006, ch. 9): free in the slack (±25 mm each way, as `Knuckle::slack` means it); rigid up
+to the preload; closing along the loading line (100 kN to 2 MN over 82 mm); stuck between the lines while the force
+falls from the loading line to the returned one (0.30 of it); opening along the returned line to the gear's free
+length. Every branch is in series with the shank, a steel bar's `E A / L`, which alone carries the load past the solid
+stop; a force past the knuckle's shear (Type E 2.2 MN) breaks it. The force's sign turns each branch to pull or buff, so
+the two sides are one code path.
+
+Decided, with the reasons:
+
+- **The branch is read from the hitches' rate as the step ends**, not from how far they moved in it: judged by the
+  step's motion, the step after the pair stopped closing stayed on the loading line and gave back its work; read from
+  the rate, it sticks at once.
+- **Opening is judged against the returned line at the closure the step began with**, the bound the solver held: judged
+  at the new closure, a gear sliding open on its lower bound read as stuck, and opened one step late all the way down.
+- **Opening runs on the chord to the gear's free length** (`open / g`, never shallower than the returned line): the
+  returned line ends at 0.3 × preload at closure zero, and a row that followed it on past zero pushed 4 mm into the
+  slack. Each step restarts on the true line, so the chord's error goes with the step.
+
+Measured (the test `buff_impact_closes_the_gear_and_returns_its_share`): two free 20 t vehicles meeting at 1 m/s
+against the hand's energy balance (closure 16.86 mm, parting 0.550 m/s): at 240 Hz 16.38 mm and 0.494 m/s; at 960 Hz
+16.56 mm and 0.526 m/s; at 4800 Hz 16.80 mm and 0.544 m/s, each step nearer, the finest within 0.4 % and 1.1 %. Draft
+and buff give the same numbers to 1e-9. At the game's 240 Hz the implicit step loses about a tenth of the rebound to
+the gear's stiff loading line (about 48 rad/s against a 10 t pair): a train's run-in at the game's step is a little
+softer than the gear's own loop. A harder hit bottoms the gear: 45 kJ at 3 m/s is held within its 86 kJ; 125 kJ at 5
+m/s drives the shank past 2.2 MN and the knuckle breaks.
+
+Left for later in 1.14: the screw coupling and buffers, latching on contact, and the brake pipe parting with the train.

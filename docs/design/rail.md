@@ -240,7 +240,9 @@ Two mechanical families from [`docs/catalogue/rail.md`](../catalogue/rail.md) co
     when starting on a hill or applying air brakes!
   - **Friction wedge draft gear:** Stroke `82 mm`, loading force ramping from `100 kN` preload to `2,000 kN` at solid
     stop, dissipating `~70%` of compression/tension energy (`40–60 kJ` per gear, AAR M-901E), transitioning to a rigid
-    unilateral `kn-constraint` limit row at solid bottom-out.
+    unilateral `kn-constraint` limit row at solid bottom-out. As built (`kn-couple-traction`, `coupler_rows`): one
+    compliant row along the hitches' line, set each step on the gear's branch (slack, closing, sticking, opening) in
+    series with the shank's `E A / L`, which alone carries the load past the solid stop (`decisions.md` §313).
   - **Geometric latching & failure:** Two open knuckles touching above `0.25 m/s` closing speed within `±80 mm` alignment
     latch automatically; sustained longitudinal force above `2.2 MN` (Type E) / `3.8 MN` (Type F) shears the knuckle
     cleanly — splitting the train and rupturing the brake pipe (triggering an instant emergency air-brake application on
