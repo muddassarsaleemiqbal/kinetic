@@ -1,74 +1,140 @@
-//! RL-03 with a body: a lone wheelset on its axle boxes, free to shift and yaw, rolls on the 1:20 cone pair and
-//! sways at Klingel's kinematic wavelength `2π √(r₀ s₀ / λ)`, 16.51 m (Klingel 1883; Wickens 2003, §2.2): at 5 m/s
-//! its creep forces hold it to its rolling line, and its inertia barely moves the wavelength.
+//! A lone wheelset on its axle boxes, free to shift and yaw, on the 1:20 cone pair (Wickens 2003, ch. 2). RL-03 with a
+//! body: on straight track it sways at Klingel's kinematic wavelength `2π √(r₀ s₀ / λ)`, 16.51 m (Klingel 1883). On a
+//! curve of radius `R` it sways about the line where its wheels roll the curve's two rails without slip, each wheel
+//! touching `r₀ s₀ / (λ R)` outward of its taping line: the centre's shift plus the `r₀ φ` its underside swings as the
+//! cones roll it `φ`. At 5 m/s its creep forces hold it to its rolling line, and its inertia barely shows.
 
-use kn_math::DVec3;
-use kn_physics::{JointDesc, JointKind, Pose, Settings, World};
+use kn_align::{Piece, Plan, Pose as Place};
+use kn_math::{DQuat, DVec3};
+use kn_physics::{BodyId, JointDesc, JointKind, Pose, Settings, World};
 use kn_rail::creep::Railhead;
-use kn_rail_network::{Cursor, Edge, Heading, Network};
-use kn_units::Meters;
+use kn_rail::table::ContactTable;
+use kn_rail_network::{Cursor, Edge, EdgeId, Heading, Network};
+use kn_units::{Meters, Radians, RadiansPerMeter};
 
 use super::wagon::{R0, S0, SET, SPIN, START, body, table};
 use crate::{Axle, Rails, Wheelset};
 
 /// The axle boxes' mass, riding on the axle: the wheel load's share of a body, carried by the wheelset alone.
 const BOXES: f64 = 5_000.0;
+const SPEED: f64 = 5.0;
+/// The cone's conicity.
+const CONE: f64 = 0.05;
 
-#[test]
-fn lone_wheelset_sways_at_klingel() {
+struct Lone {
+    world: World,
+    set: BodyId,
+    wheelset: Wheelset,
+    network: Network,
+    edge: EdgeId,
+    table: ContactTable,
+}
+
+/// The wheelset at `START` on track of `curvature`, heading straight along it there, `start` to the track's lateral.
+fn lone(curvature: f64, start: f64) -> Lone {
     let table = table();
     let mut network = Network::new();
-    let plan = kn_align::Plan::new(
-        kn_align::Pose { x: Meters::new(0.0), z: Meters::new(0.0), heading: kn_units::Radians::new(0.0) },
-        &[kn_align::Piece::Line { length: Meters::new(2_000.0) }],
-    )
-    .unwrap();
+    let pose = Place { x: Meters::new(0.0), z: Meters::new(0.0), heading: Radians::new(-curvature * START) };
+    let piece = if curvature == 0.0 {
+        Piece::Line { length: Meters::new(2_000.0) }
+    } else {
+        Piece::Arc { length: Meters::new(2_000.0), curvature: RadiansPerMeter::new(curvature) }
+    };
+    let plan = Plan::new(pose, &[piece]).unwrap();
     let edge = network.add(Edge::level(plan, Meters::new(0.0), 0.0, Meters::new(1.435)).unwrap());
     let f = network.edge(edge).unwrap().frame(Meters::new(START));
     let (tangent, up, lateral) = (DVec3::from(f.tangent), DVec3::from(f.up), DVec3::from(f.lateral));
-    let start = 0.002;
+    assert!((tangent - DVec3::X).length() < 1e-9 && (lateral - DVec3::Z).length() < 1e-9);
     let lift = table.at(Meters::new(start)).lift.value();
-    let origin = DVec3::new(f.position[0].value(), f.position[1].value(), f.position[2].value()) + lateral * start;
-    let speed = 5.0;
-    let v = tangent * speed;
+    let origin = DVec3::from(f.position.map(Meters::value)) + lateral * start;
+    let v = tangent * SPEED;
     let mut world = World::new(Settings::default());
-    let place = Pose { position: origin + up * lift, rotation: kn_math::DQuat::IDENTITY };
+    let place = Pose { position: origin + up * lift, rotation: DQuat::IDENTITY };
     let size = DVec3::new(0.4, 0.4, 2.0 * S0);
     let boxes = body(&mut world, (BOXES, size), [BOXES * 0.1, BOXES * 0.4, BOXES * 0.4], place, (v, DVec3::ZERO));
     let side = SET * (3.0 * S0 * S0 + R0 * R0) / 3.0;
-    let spin = DVec3::Z * (-speed / R0);
+    let spin = DVec3::Z * (-SPEED / R0);
     let set = body(&mut world, (SET, DVec3::new(2.0 * R0, 2.0 * R0, 2.0 * S0)), [side, side, SPIN], place, (v, spin));
     let hinge = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::Z);
     let joint = world.add_joint(boxes, set, &hinge).unwrap();
     let axle = Axle { body: set, hinge: joint, axis: DVec3::Z };
     let cursor = Cursor { edge, station: Meters::new(START), heading: Heading::Up };
-    let mut wheelset = Wheelset::new(&mut world, axle, cursor).unwrap();
-    let rails = Rails {
-        network: &network,
-        table: &table,
-        head: Railhead::Dry.adhesion(),
-        flange: Railhead::FlangeDry.adhesion(),
-    };
+    let wheelset = Wheelset::new(&mut world, axle, cursor).unwrap();
+    Lone { world, set, wheelset, network, edge, table }
+}
+
+impl Lone {
+    /// One step; then how far along the track the wheelset's centre stands, and its shift to the track's lateral there.
+    fn step(&mut self) -> (f64, f64) {
+        let (along, shift, _) = self.rolled();
+        (along, shift)
+    }
+
+    /// One step; then how far along the track the wheelset's centre stands, its shift to the track's lateral there, and
+    /// its roll, positive raising its left wheel.
+    fn rolled(&mut self) -> (f64, f64, f64) {
+        let rails = Rails {
+            network: &self.network,
+            table: &self.table,
+            head: Railhead::Dry.adhesion(),
+            flange: Railhead::FlangeDry.adhesion(),
+        };
+        assert!(self.wheelset.prepare(&mut self.world, &rails));
+        self.world.step();
+        self.wheelset.finish(&self.world);
+        let station = self.wheelset.cursor().station;
+        let f = self.network.edge(self.edge).unwrap().frame(station);
+        let pose = self.world.pose(self.set).unwrap();
+        let at = pose.position - DVec3::from(f.position.map(Meters::value));
+        let roll = libm::asin((pose.rotation * DVec3::Z).dot(DVec3::from(f.up)).clamp(-1.0, 1.0));
+        (station.value() + at.dot(DVec3::from(f.tangent)), at.dot(DVec3::from(f.lateral)), roll)
+    }
+}
+
+/// Klingel's wavelength for the pair.
+fn klingel() -> f64 {
+    2.0 * core::f64::consts::PI * libm::sqrt(R0 * S0 / CONE)
+}
+
+#[test]
+fn lone_wheelset_sways_at_klingel() {
+    let mut lone = lone(0.0, 0.002);
     // Where the shift crosses zero going the same way, along the track: one wavelength apart.
     let mut crossings = Vec::new();
-    let mut last = start;
+    let mut last = 0.002;
     while crossings.len() < 4 {
-        assert!(wheelset.prepare(&mut world, &rails));
-        world.step();
-        wheelset.finish(&world);
-        let at = world.pose(set).unwrap().position - DVec3::from(f.position.map(Meters::value));
-        let shift = at.dot(lateral);
+        let (along, shift) = lone.step();
         if last > 0.0 && shift <= 0.0 {
             // Back along the last step to where the shift was zero, the step's travel `v Δt` shared linearly.
-            crossings.push(at.dot(tangent) - shift / (shift - last) * (speed / 240.0));
+            crossings.push(along - shift / (shift - last) * (SPEED / 240.0));
         }
         last = shift;
-        assert!(at.dot(tangent) < 200.0, "no sway: crossings {crossings:?}");
+        assert!(along < 200.0, "no sway: crossings {crossings:?}");
     }
-    let klingel = 2.0 * core::f64::consts::PI * libm::sqrt(R0 * S0 / 0.05);
     let waves: Vec<f64> = crossings.windows(2).filter_map(|p| Some(p.get(1)? - p.first()?)).collect();
-    eprintln!("wavelengths {waves:?} against {klingel:.3} m");
+    eprintln!("wavelengths {waves:?} against {:.3} m", klingel());
     for wave in waves {
-        assert!((wave / klingel - 1.0).abs() < 0.02, "wavelength {wave} against {klingel}");
+        assert!((wave / klingel() - 1.0).abs() < 0.02, "wavelength {wave} against {}", klingel());
     }
+}
+
+#[test]
+fn lone_wheelset_curves_on_its_rolling_line() {
+    let radius = 500.0;
+    let mut lone = lone(1.0 / radius, 0.0);
+    // Where the wheels touch, the shift and its swing, averaged over the last two of four whole waves: the line the sway
+    // is about.
+    let (mut sum, mut count, mut along) = (0.0, 0.0, START);
+    while along < START + 4.0 * klingel() {
+        let (now, shift, roll) = lone.rolled();
+        along = now;
+        if along > START + 2.0 * klingel() {
+            sum += shift + R0 * roll;
+            count += 1.0;
+        }
+    }
+    let line = sum / count;
+    let hand = -R0 * S0 / (CONE * radius);
+    eprintln!("rolling line {:.4} mm against {:.4} mm", line * 1e3, hand * 1e3);
+    assert!((line / hand - 1.0).abs() < 0.01, "rolling line {line} against {hand}");
 }
