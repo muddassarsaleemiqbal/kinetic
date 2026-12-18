@@ -10,15 +10,19 @@ publish.workspace = true
 [dependencies]
 kn-atmo.workspace = true
 kn-drivetrain.workspace = true
+kn-electric-machine.workspace = true
 kn-engine.workspace = true
 kn-math.workspace = true
+kn-net-core.workspace = true
 kn-physics.workspace = true
+kn-storage.workspace = true
 kn-units.workspace = true
 
 [dev-dependencies]
 # MECH-07's winch: its oil network and the ports that couple it to the world (`docs/decisions.md` §247).
 kn-couple.workspace = true
-kn-net-core.workspace = true
+kn-net-ac.workspace = true
+kn-net-dc.workspace = true
 kn-net-fluid.workspace = true
 libm.workspace = true
 

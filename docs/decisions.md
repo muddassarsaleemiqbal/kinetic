@@ -13775,3 +13775,35 @@ none). An element that is not sensitive gets `false` and zeros.
 
 **Checked by hand:** a 12.6 V, 20 mΩ Thevenin line into 0.5 Ω divides exactly and its response to one ampere is the
 two in parallel (1e-12); the same for a phasor source into an R–L load; a three-terminal equivalent's flows.
+
+## 308. A pack and a synchronous machine on a network by the Norton handoff, the machine's sensitivity from the step's factorisation (plan 1.19, part 4) (2026-12-18)
+
+**Chosen** (`kn-couple-machines/src/grid.rs`). Two links, each a `kn_net_core::Norton` element the device's own model
+sets before the step and reads after it (§307):
+- `PackLink`: the pack's Thevenin line over the step (`Pack::companion`), open while its contactors are open or a cell
+  is frozen; after the step the pack advances with the current out of its positive terminal. It is a plain two-terminal
+  branch, so a harness keeps the radial solve.
+- `GeneratorLink`: the machine star-connected, its sub-transient EMF behind `R_a + j ω L″` in each phase at the
+  network's frequency (Kundur §5.1's one-EMF form, as the machine is built, §199). Its element is sensitive (§307), and
+  after the step it asks `Network::response` how its terminals move when a forward-sequence volt more of EMF pushes
+  `Y″ phase(k)` more out of terminal `k`; `δI_k = Y″ (phase(k) − (Δv_k − Δv_star))` and the machine takes
+  `forward(δI)` as its `∂I/∂E″`. Where the network cannot answer (a part solved without its factorisation kept) it
+  takes `Y″`, the stiff bus's.
+The link reads and advances; the motion (`set_motion`), the AVR and the prime mover stay the caller's, as the
+five-phase step puts them (machines.md §2.2). The terminal reading gives the power out and the forward voltage the
+AVR regulates.
+
+**Why not stamp the machine as `kn-net-ac`'s `Source`.** `Source` is a fixed EMF; the machine's EMF moves with its flux
+states and must be held implicitly against the network (§199's stability argument), which needs the sensitivity. The
+Norton element keeps one stamping path for every device the network cannot stamp itself.
+
+**Checked by hand:**
+- ST-02 through the network: a 90 Ah, 760 CCA battery at −18 °C on 10 mΩ carries 778 A at 7.779 V after 30 s (above
+  SAE J537's 7.2 V at a draw above its rating); every step the resistor's current and voltage are the pack's, and a
+  twin pack advanced by hand with the same currents reads the same voltage to the bit.
+- AC-09 (a) and (b) through the link on `kn-net-ac`'s star load: 70,000 and 140,000 W at 50.6000 Hz; 95,455 and
+  114,545 W at 50.0682 Hz (hand: 70/140 kW at 50.60 Hz; 95.45/114.55 kW at 50.068 Hz).
+- The sensitivity against `Y″ (1 − Y″/ΣY)` with one and with two sets on a 0.8 PF load: equal to 1e-9.
+
+**Estimates:** the test battery's cell heat capacity (3.8 kJ/K) and cooling (0.5 W/K), and the sets' H = 1 s (as in
+`kn-electric-machine`'s AC-09 tests); none changes a checked number.
