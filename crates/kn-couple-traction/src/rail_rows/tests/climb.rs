@@ -61,7 +61,7 @@ fn crowned() -> Section {
     section((-at.x.value(), -at.z.value(), face), &pieces)
 }
 
-fn table() -> ContactTable {
+pub fn table() -> ContactTable {
     let pair = Pair {
         wheel: flanged(),
         rail: crowned(),

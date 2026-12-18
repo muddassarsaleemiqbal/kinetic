@@ -14148,3 +14148,21 @@ tread outward by 950.3 N against Kalker's linear `G a b √(ab) C₂₃ φ` with
 keeps to its centre; with no drift the test reads 0 N and fails. The other rail tests hold: Klingel's wavelength 16.5053
 m against 16.505 (16.5049 before); the rolling line on a 500 m curve −13.801 mm against −13.800 (−13.793 before); RL-04's
 onset `Y/Q` 1.326 and 1.343 against Nadal's 1.280 and 1.318 (1.333 and 1.345 before), the sliding flange within 2.3 %.
+
+## 319. A wagon through a 1:9 turnout at 40 km/h; flange climbing judged as EN 14363 judges it (2026-12-18)
+
+**Context.** Plan 1.14 asks for no phantom derailment, and RL-06 runs a train through a 1:9 turnout ladder at 40 km/h
+(`rail.md` §8). The test wagon carries its axles in its body with no suspension between, so where an unrelieved curve
+begins, its leading wheelset strikes the outer rail hard and short: a peak `Y/Q` near 2 for a few milliseconds, the
+strike `Δv m_eff` (0.1 m/s on a 12.5 t effective mass at the leading axle) over the flange's Hertz contact, and the far
+wheel of the trailing axle briefly near unloaded. Nadal's limit is a sliding wheel's steady balance, and a strike that
+short lifts nothing.
+
+**Decision.** A wheel's climb is judged as EN 14363 (2016, §7.6) assesses a running test, on its `Y/Q` as a 2 m sliding
+mean, against Nadal's limit for the flange, together with the wheelset's own shift: no wheelset may ride more than 2 mm
+past where its flange first touches (as in RL-04). The instantaneous peak is reported, not judged.
+
+**Effect.** `wagon_curves_a_yard_turnout_at_forty`: off straight track into the 190 m reverse route at 40 km/h, the
+rails' lateral forces on the four wheels hold the wagon at 1.0005 of `m v² / R`; the worst 2 m mean `Y/Q` is 0.883
+against Nadal's 1.222; the widest shift 7.9 mm against the flange's touch at 7.7 mm; both wheelsets follow the thrown
+switch onto the reverse route.

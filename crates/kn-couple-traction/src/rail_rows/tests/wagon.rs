@@ -7,7 +7,7 @@ use kn_physics::{BodyDesc, BodyId, JointDesc, JointKind, MassProperties, Materia
 use kn_rail::creep::{Adhesion, Railhead};
 use kn_rail::section::Section;
 use kn_rail::table::{ContactTable, Pair};
-use kn_rail_network::{Cursor, Edge, Heading, Network};
+use kn_rail_network::{Cursor, Edge, EdgeId, Heading, Network};
 use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonMeters, Radians, RadiansPerMeter};
 use libm::{asin, atan, sqrt};
 
@@ -92,7 +92,7 @@ pub fn wagon(grade: f64, speed: f64, head: Railhead) -> Wagon {
 /// The wagon on `table`'s profiles, shifted `shift` to the track's left (its lateral) and yawed `yaw` towards it (an
 /// angle of attack on both wheelsets), at rest or rolling at `speed` up a track of `grade`, its treads on rails of
 /// `head` and its flanges on dry gauge faces.
-pub fn on(table: ContactTable, (shift, yaw): (f64, f64), grade: f64, speed: f64, head: Railhead) -> Wagon {
+pub fn on(table: ContactTable, place: (f64, f64), grade: f64, speed: f64, head: Railhead) -> Wagon {
     let mut network = Network::new();
     let plan = Plan::new(
         Place { x: Meters::new(0.0), z: Meters::new(0.0), heading: Radians::new(0.0) },
@@ -100,13 +100,25 @@ pub fn on(table: ContactTable, (shift, yaw): (f64, f64), grade: f64, speed: f64,
     )
     .unwrap();
     let edge = network.add(Edge::level(plan, Meters::new(0.0), grade, Meters::new(1.435)).unwrap());
+    placed(table, (network, edge), place, speed, head)
+}
+
+/// The wagon on `table`'s profiles on `network`, its middle at `START` along `edge`, where the track runs straight
+/// along the world's `x` (tilted by any grade) for the wagon's length, shifted `shift` and yawed `yaw` as in [`on`].
+pub fn placed(
+    table: ContactTable,
+    (network, edge): (Network, EdgeId),
+    (shift, yaw): (f64, f64),
+    speed: f64,
+    head: Railhead,
+) -> Wagon {
     let lift = table.at(Meters::new(shift)).lift.value();
     let f = network.edge(edge).unwrap().frame(Meters::new(START));
     let tangent = DVec3::from(f.tangent);
     let up = DVec3::from(f.up);
     let origin = DVec3::new(f.position[0].value(), f.position[1].value(), f.position[2].value())
         + DVec3::from(f.lateral) * shift;
-    let tilt = DQuat::from_rotation_z(atan(grade));
+    let tilt = DQuat::from_rotation_arc(DVec3::X, tangent);
     // Each wheelset is held by the deck yawed towards the track's lateral (`+z`): a turn about its own `−y`.
     let turn = DQuat::from_rotation_y(-yaw);
     let mut world = World::new(Settings::default());
