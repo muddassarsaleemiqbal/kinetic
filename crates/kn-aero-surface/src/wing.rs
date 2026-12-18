@@ -21,7 +21,10 @@
 //! moment about the span, at its quarter-chord control point.
 
 mod dense;
+mod ground;
 mod vortex;
+
+pub use ground::wieselsberger;
 
 use kn_math::{DVec3, det};
 use kn_units::{KilogramsPerCubicMeter, Meters, MetersPerSecond, NewtonMeters, Radians};
@@ -78,6 +81,8 @@ pub struct Wing {
     forces: Vec<DVec3>,
     /// Each strip's angle of attack and dynamic pressure at the last solve.
     flow: Vec<(f64, f64)>,
+    /// What the ground leaves of the wing's induced velocity: 1 in free air, `1 − σ` in ground effect.
+    ground: f64,
 }
 
 /// A strip's control point and section axes.
@@ -110,6 +115,7 @@ impl Wing {
             circulation: vec![0.0; n],
             forces: vec![DVec3::ZERO; n],
             flow: vec![(0.0, 0.0); n],
+            ground: 1.0,
         }
     }
 
@@ -163,6 +169,15 @@ impl Wing {
         if let Some(f) = self.strips.get_mut(i).and_then(|s| s.flap.as_mut()) {
             f.deflection = deflection;
         }
+    }
+
+    /// Sets the wing's height above the ground (its quarter-chord line's, `None` in free air): the ground takes
+    /// Wieselsberger's share `σ` of the induced velocity away ([`wieselsberger`]), which cuts the induced drag at a
+    /// given lift by the same share and, at a given angle, raises the lift. The span it divides by is the strips'
+    /// summed length.
+    pub fn set_ground(&mut self, height: Option<Meters>) {
+        let span: f64 = self.frames.iter().map(|f| f.length).sum();
+        self.ground = height.map_or(1.0, |h| 1.0 - wieselsberger(h, Meters::new(span)));
     }
 
     /// Strip `i`'s ice, to grow each icing tick; `None` past the last strip.
@@ -226,7 +241,7 @@ impl Wing {
         let n = self.strips.len();
         let row = self.influence.get(i * n..(i + 1) * n).unwrap_or(&[]);
         let induced = row.iter().zip(&self.circulation).fold(DVec3::ZERO, |sum, (u, g)| sum + *u * *g);
-        air.get(i).copied().unwrap_or(DVec3::ZERO) + induced
+        air.get(i).copied().unwrap_or(DVec3::ZERO) + induced * self.ground
     }
 
     /// Fills `row` with strip i's row of the Newton Jacobian and returns its residual `Γ_i − ½ |V_⊥| c c_l`.
@@ -247,6 +262,7 @@ impl Wing {
         let n = self.strips.len();
         let influence = self.influence.get(i * n..(i + 1) * n).unwrap_or(&[]);
         for (j, (cell, u)) in row.iter_mut().zip(influence).enumerate() {
+            let u = *u * self.ground;
             let (un, uc) = (u.dot(frame.normal), u.dot(frame.chord));
             let d_alpha = (un * vc - uc * vn) / speed2;
             let d_speed = (vn * un + vc * uc) / speed;

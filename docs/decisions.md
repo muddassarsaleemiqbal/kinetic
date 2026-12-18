@@ -16631,3 +16631,27 @@ slewing house rocks a parked machine on its tracks (TR-06).
   and a slewing house, which is a machine of its own. The tractor in T6 could be §391's `field::Kind::tractor`, but
   its rear tyres dig in past about 30 m (§391), shorter than T6's runs. Both wait for the excavator and for the rut's
   ratchet to be fixed in the traction or terrain crates.
+
+## 397. AW5: twenty aircraft, their wakes, a ridge's lift, ground effect and ice (plan 1.24 part 5) (2026-12-18)
+
+**Context.** `air-water.md` §5.1's AW5 asks for twenty light aircraft with five hinged control surfaces, a
+constant-speed propeller and a trailing wake each, flying circuits and low ground-effect passes in a ridge wind and
+icing, with Burnham–Hallock wake encounters and Wieselsberger's ground effect. `kn-aero-surface` had the lifting line,
+flaps, hinge moments and ice, `kn-atmo` the vortex segments and `kn-aero-rotor` the propeller kernel, but nothing put
+ground effect on a wing, and an `AeroBody`'s wings could feel only the wind and jets, not a field such as a wake.
+
+**Decision.** `Wing::set_ground` takes Wieselsberger's share (NACA TM 77) off the wing's induced velocity, in the
+residual and in the Newton Jacobian alike; its test checks the induced-drag factor against Glauert's series at the
+higher effective aspect ratio this gives a rectangular wing (within 1 %; against `1 − σ` alone it is 5.7 % over,
+since σ is the elliptic wing's). `AeroBody::load_with` adds a field (world point to world velocity) at each wing's
+control points, read once a step and held through the Jacobian's probes; a test checks that a uniform field is
+the same as wind. AW5 itself (`airframe`, `aircraft`, `pilot`, `wake`, `ridge`, `airfield` in `kn_stress::air_water`)
+builds the aircraft from parts, the surfaces as hinged bodies whose servos carry the air's hinge moment through the
+joint, the propeller as a governed `RotorMount`; the ridge is the Witch of Agnesi with Queney's linear potential flow;
+leaders start with 30 s of wake laid behind them so their trailers meet it in the bench's 5 s.
+
+**Effect.** All twenty fly steadily for 20 s. Air 40.5 ms a frame at ×1 against 1.2 ms, 359 ms at ×8 (ratio 8.9
+against 8.8); hashes match on 1 and 10 threads. The cost is the aero body's 13 wrench evaluations a step (the
+central-difference Jacobian) over three lifting lines and the propeller's blade elements, and the wake search: both
+are for the speed pass at the end, as the owner set. Not built: the tail's downwash, landings to touchdown, density
+with height.

@@ -17,8 +17,7 @@ fn aero_01() -> Wing {
 /// (Glauert, *The Elements of Aerofoil and Airscrew Theory*, 1926, ch. XI; Anderson, *Fundamentals of
 /// Aerodynamics*, §5.3.2), here with 80 odd terms collocated at `θ_k = kπ/161`: `C_L/α = 4.772469` per radian and
 /// span efficiency `e = 0.940851` (converged to 7 digits from 20 terms on).
-fn glauert(n: usize) -> (f64, f64) {
-    let aspect = 7.5;
+fn glauert(n: usize, aspect: f64) -> (f64, f64) {
     let mu = 2.0 * PI / (4.0 * aspect);
     let m = n;
     let mut a = vec![0.0; m * m];
@@ -49,7 +48,7 @@ fn glauert(n: usize) -> (f64, f64) {
 /// flow) and −0.3 %; lift 12.58 kN. The profile drag, `C_D0 = 0.008`, is the rest of the drag.
 #[test]
 fn aero_01_finite_wing_lift_and_induced_drag() {
-    let (slope, e) = glauert(80);
+    let (slope, e) = glauert(80, 7.5);
     assert!((slope - 4.772_469).abs() < 1e-5 && (e - 0.940_851).abs() < 1e-5, "series: {slope} {e}");
     let alpha = 5.0 * PI / 180.0;
     let (speed, rho, area, aspect) = (55.0, 1.225, 16.2, 7.5);
@@ -85,4 +84,37 @@ fn aero_13_a_gust_is_solved_in_one_step() {
         let ratio = after / before;
         assert!((ratio / 1.4 - 1.0).abs() < 0.002, "strip {k}: {ratio} against 1.4");
     }
+}
+
+/// Ground effect (§2.1): at a tenth of its span above the ground, Wieselsberger's fit takes
+/// `σ = (1 − 0.132)/(1.05 + 0.74) = 0.484 92` of the induced velocity away (NACA TM 77). On AERO-01's rectangular
+/// wing that is Prandtl's equation at the aspect ratio `AR/(1 − σ)`, whose loading is fuller and less elliptic: the
+/// induced drag factor `C_Di / C_L²` falls to `(1 − σ) e(AR) / e(AR/(1 − σ))` of its free-air value (Glauert's
+/// series at both ratios: 0.5151 × 0.9409 / 0.8901 = 0.5445), and the solved wing keeps that within 1 % at 5°
+/// (measured 0.5444), lifting more. Against `1 − σ` alone it is 5.7 % over: Wieselsberger's share is the elliptic
+/// wing's.
+#[test]
+fn ground_effect_cuts_the_induced_drag_by_wieselsbergers_share() {
+    let span = det::sqrt(16.2 * 7.5);
+    let sigma = super::wieselsberger(Meters::new(0.1 * span), Meters::new(span));
+    assert!((sigma - 0.868 / 1.79).abs() < 1e-12, "σ {sigma}");
+    let alpha = 5.0 * PI / 180.0;
+    let air = vec![DVec3::new(det::cos(alpha), 0.0, det::sin(alpha)) * 55.0; 12];
+    let (rho, sound) = (KilogramsPerCubicMeter::new(1.225), MetersPerSecond::new(340.0));
+    let factor = |wing: &mut Wing| {
+        let loads = wing.solve(&air, rho, sound);
+        let lift = loads.force.dot(DVec3::new(-det::sin(alpha), 0.0, det::cos(alpha)));
+        let drag = loads.force.dot(DVec3::new(det::cos(alpha), 0.0, det::sin(alpha)));
+        let q_s = 0.5 * 1.225 * 55.0 * 55.0 * 16.2;
+        let (cl, cd) = (lift / q_s, drag / q_s);
+        ((cd - 0.008) / (cl * cl), lift)
+    };
+    let (free, free_lift) = factor(&mut aero_01());
+    let mut low = aero_01();
+    low.set_ground(Some(Meters::new(0.1 * span)));
+    let (ground, ground_lift) = factor(&mut low);
+    let ((_, e_free), (_, e_ground)) = (glauert(80, 7.5), glauert(80, 7.5 / (1.0 - sigma)));
+    let expected = (1.0 - sigma) * e_free / e_ground;
+    assert!((ground / free / expected - 1.0).abs() < 0.01, "{ground} / {free} against {expected}");
+    assert!(ground_lift > free_lift, "lift {ground_lift} against {free_lift}");
 }

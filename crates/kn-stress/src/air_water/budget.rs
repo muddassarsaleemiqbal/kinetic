@@ -1,6 +1,7 @@
 //! The air-and-water scenes and their budgets (`air-water.md` §5.1, §5.2): the air and water's own time a 60 fps
 //! frame at ×1, its worst frame, and the scaling targets, the machines left out as the design's table does.
 
+use super::airfield::Airfield;
 use super::convoy::Convoy;
 use super::fleet::Fleet;
 use super::rotorcraft::Rotorcraft;
@@ -87,7 +88,8 @@ impl AirWaterKind {
             Self::Ship => Some(Box::new(Ships::aw2(scale))),
             Self::Helicopters => Some(Box::new(Rotorcraft::aw3(scale))),
             Self::Vehicles => Some(Box::new(Convoy::aw4(scale))),
-            Self::Aircraft | Self::Coast => None,
+            Self::Aircraft => Some(Box::new(Airfield::aw5(scale))),
+            Self::Coast => None,
         }
     }
 }

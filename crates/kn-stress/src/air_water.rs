@@ -1,8 +1,12 @@
 //! The air and water's monster scenes AW1–AW6 (`air-water.md` §5; plan 1.24), each timed against its air-and-water
 //! budget (§5.2) and hashed on one thread and ten (§6). Built so far: AW1, a hundred boats in a storm, AW2, the
-//! 100,000-part ship, AW3, fifty helicopters, and AW4, a hundred trucks in a crosswind, puddles and a river.
+//! 100,000-part ship, AW3, fifty helicopters, AW4, a hundred trucks in a crosswind, puddles and a river, and AW5, twenty
+//! aircraft and their wakes by a ridge.
 
 mod aero;
+mod aircraft;
+mod airfield;
+mod airframe;
 pub mod bench;
 mod boat;
 mod budget;
@@ -10,15 +14,20 @@ mod convoy;
 mod cooling;
 mod fleet;
 mod heli;
+mod pilot;
+mod ridge;
 mod rotorcraft;
 mod scene;
 mod shell;
 mod ship;
 mod truck;
 mod vessel;
+mod wake;
 mod weldment;
 mod wheel;
 
+pub use aircraft::Aircraft;
+pub use airfield::Airfield;
 pub use boat::{Boat, Class};
 pub use budget::{AirWaterBudget, AirWaterKind};
 pub use convoy::Convoy;

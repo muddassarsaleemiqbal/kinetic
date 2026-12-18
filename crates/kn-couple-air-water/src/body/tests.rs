@@ -190,3 +190,27 @@ fn a_rudder_in_a_screws_wash_steers_with_no_way_on() {
     assert!(aft.load_in(&mut world, &sea(DVec3::ZERO), &[behind]));
     assert!(aft.last().force.length() < 1e-9, "{:?}", aft.last().force);
 }
+
+/// A field the same everywhere is only more wind to the wings: a winged box in a 30 m/s wind with a 4 m/s updraft as
+/// a field carries the wrench it carries with the updraft in the wind, to 1e-9 of it.
+#[test]
+fn a_uniform_field_is_wind_to_the_wings() {
+    let make = || {
+        let (mut world, mut body) = boxed(DVec3::ZERO, DVec3::new(2.0, 0.5, 0.5), 50.0);
+        body.reshape(Skin::default());
+        let section = Section::thin(0.01);
+        let wing = Wing::rectangular(Meters::new(6.0), Meters::new(1.0), 8, section);
+        body.wings.push(Mounted { wing, origin: DVec3::ZERO, turn: DQuat::IDENTITY });
+        world.step();
+        (world, body)
+    };
+    let (wind, up) = (DVec3::new(-30.0, 0.0, 0.0), DVec3::Z * 4.0);
+    let (mut world, mut field) = make();
+    assert!(field.load_with(&mut world, &air(wind), &[], &|_| up));
+    let (mut world, mut plain) = make();
+    assert!(plain.load(&mut world, &air(wind + up)));
+    let (a, b) = (field.last(), plain.last());
+    let gap = (a.force - b.force).length() + (a.moment - b.moment).length();
+    assert!(gap <= 1e-9 * b.force.length().max(1.0), "{a:?} against {b:?}");
+    assert!(b.force.length() > 100.0, "the wing carries {b:?}");
+}

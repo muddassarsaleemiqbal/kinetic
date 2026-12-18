@@ -285,6 +285,25 @@ hydrolock. Measured on the 4-thread container: air and water 173 ms a frame at �
 physics 10.5 ms, 1,612 ms at ×8 (ratio 9.3); the hashes match on 1 and 10 threads. Not built yet: wheel bodies, a
 drivetrain and gearbox, the fan in water, the puddles as a heightfield and the town's buildings as shelter.
 
+**As built (AW5, 2026-12-18, `decisions.md` §397).** Twenty generic light singles (11 m span, 1,175 kg), each a box
+fuselage of six round-edged panels carrying a 12-strip main wing, a 6-strip tailplane and a 4-strip fin on one
+`AeroBody`; five control surfaces (two ailerons, the flaps, the elevator and the rudder), each a body on its own hinge
+whose servo holds the autopilot's setting against the air's hinge moment, so the hinge joint carries that moment; and
+a two-bladed constant-speed propeller, a spinning leaf stepped by `RotorMount`, its governor turning the blades to
+hold 250 rad/s while the engine's torque follows the throttle, its momentum-theory slipstream over the tail. A long
+Witch-of-Agnesi ridge (150 m high, 500 m half-width) stands across a 12 m/s wind, with Queney's linear potential flow
+over it. A fifth each fly a right-hand circuit, lead straight and level with 30 s of wake behind them, trail 20 s
+behind a leader with its starboard vortex under their centreline, fly a 3° approach with flaps to float 4 m up in
+ground effect, and in turn soar the ridge's lift or cruise with ten minutes' rime ice in a stratus at −8 °C. Each
+sheds its two tip vortices every quarter second as Burnham–Hallock segments that drift, sink and decay, and every
+other aircraft within 60 m reads them on every strip through `AeroBody::load_with`'s field. The wing's ground effect
+is `Wing::set_ground`: Wieselsberger's share taken off the induced velocity (on a rectangular wing that is the lifting
+line at a higher aspect ratio, which its test checks against Glauert's series). All twenty fly 20 s steadily.
+Measured on the 4-thread container: air 40.5 ms a frame at ×1 against 1.2 (worst 54.3 against 2.2), physics 6.2 ms,
+359 ms at ×8 (ratio 8.9 against 8.8); the hashes match on 1 and 10 threads. Not built yet: the tail's downwash from
+the main wing, the propeller's own wake as segments, landings to touchdown (the scene has no ground body), the air's
+density and temperature with height, and turbulence on the wakes' decay.
+
 ---
 
 ## 6. Strict determinism rules
