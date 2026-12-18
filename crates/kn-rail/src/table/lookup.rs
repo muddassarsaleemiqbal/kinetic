@@ -5,12 +5,19 @@ use core::f64::consts::PI;
 use kn_units::{Meters, Radians};
 use libm::sin;
 
-use super::solve::{Contact, Entry, Pair, Sides};
+use super::leap;
+use super::side::{APART, usize_of};
+use super::solve::{Contact, Entry, Pair, Seat, Second, Sides};
 
 /// The widest shift tabulated, either way.
 const WIDEST: f64 = 0.015;
 /// Intervals across the table: 128 entries less one.
 const INTERVALS: f64 = 127.0;
+/// The widest offset either way one wheel alone is tabulated at: the shift and the swing of its underside as the
+/// wheelset rolls.
+const SEATS: f64 = 0.03;
+/// Intervals across one wheel's seats: a tenth of a millimetre each.
+const SEAT_INTERVALS: f64 = 600.0;
 /// Trapezoid points over one period for the conicity.
 const PERIOD: f64 = 256.0;
 
@@ -18,6 +25,7 @@ const PERIOD: f64 = 256.0;
 #[derive(Clone, Debug, PartialEq)]
 pub struct ContactTable {
     entries: Vec<Entry>,
+    seats: Vec<Seat>,
 }
 
 impl ContactTable {
@@ -31,7 +39,26 @@ impl ContactTable {
             entries.push(sides.solve(-WIDEST + 2.0 * WIDEST * i / INTERVALS)?);
             i += 1.0;
         }
-        Some(ContactTable { entries })
+        let mut seats = Vec::new();
+        let mut i = 0.0;
+        while i <= SEAT_INTERVALS {
+            seats.push(sides.alone(-SEATS + 2.0 * SEATS * i / SEAT_INTERVALS));
+            i += 1.0;
+        }
+        Some(ContactTable { entries, seats })
+    }
+
+    /// One wheel alone, unrolled, at `offset` outward from its place centred on the track: the axle's height at which
+    /// it just touches, and its places, each place's height read on its own across a leap (`leap`); held at the ends.
+    #[must_use]
+    pub fn seat(&self, offset: Meters) -> Seat {
+        let f = (offset.value().clamp(-SEATS, SEATS) + SEATS) / (2.0 * SEATS) * SEAT_INTERVALS;
+        let base = f.floor().clamp(0.0, SEAT_INTERVALS - 1.0);
+        let index = usize_of(base).unwrap_or(0);
+        let a = self.seats.get(index).copied().unwrap_or_default();
+        let b = self.seats.get(index + 1).copied().unwrap_or(a);
+        let t = (f - base).clamp(0.0, 1.0);
+        leap::seat(offset, &a, &b, t).unwrap_or(if t < 0.5 { Seat { offset, ..a } } else { Seat { offset, ..b } })
     }
 
     /// The widest shift either way that the table covers.
@@ -46,7 +73,9 @@ impl ContactTable {
         &self.entries
     }
 
-    /// The geometry at shift `y`, held at the table's ends; each contact's second place is the nearer entry's.
+    /// The geometry at shift `y`, held at the table's ends, each contact mixed with its neighbour's where they are one
+    /// place on the wheel; across the leap from one place to another each place's rigid height is read on its own and
+    /// the wheel stands on the higher (`leap`), the nearer entry's kept whole only where the places do not match.
     #[must_use]
     pub fn at(&self, y: Meters) -> Entry {
         let f = ((y.value().clamp(-WIDEST, WIDEST) + WIDEST) / (2.0 * WIDEST) * INTERVALS).clamp(0.0, INTERVALS);
@@ -59,12 +88,43 @@ impl ContactTable {
         let b = self.entries.get(index + 1).copied().unwrap_or(a);
         let t = f - base;
         let mix = |p: f64, q: f64| p + (q - p) * t;
-        let side = |p: Contact, q: Contact| Contact {
-            across: Meters::new(mix(p.across.value(), q.across.value())),
-            angle: Radians::new(mix(p.angle.value(), q.angle.value())),
-            radius: Meters::new(mix(p.radius.value(), q.radius.value())),
-            curvature: mix(p.curvature, q.curvature),
-            second: if t < 0.5 { p.second } else { q.second },
+        let near = t < 0.5;
+        let leaps = |p: &Contact, q: &Contact| (p.across.value() - q.across.value()).abs() >= APART;
+        if (leaps(&a.left, &b.left) || leaps(&a.right, &b.right))
+            && let Some(entry) = leap::across(y, &a, &b, t)
+        {
+            return entry;
+        }
+        // A contact is mixed with its neighbour's only where both are the same place on the wheel: across the leap from
+        // tread to flange the nearer entry's is kept whole, and the other place is its second.
+        let same = |p: f64, q: f64| (p - q).abs() < APART;
+        let second = |p: Option<Second>, q: Option<Second>| match (p, q) {
+            (Some(p), Some(q)) if same(p.across.value(), q.across.value()) => Some(Second {
+                gap: Meters::new(mix(p.gap.value(), q.gap.value())),
+                across: Meters::new(mix(p.across.value(), q.across.value())),
+                angle: Radians::new(mix(p.angle.value(), q.angle.value())),
+                radius: Meters::new(mix(p.radius.value(), q.radius.value())),
+                curvature: mix(p.curvature, q.curvature),
+            }),
+            _ => {
+                if near {
+                    p
+                } else {
+                    q
+                }
+            }
+        };
+        let side = |p: Contact, q: Contact| {
+            if !same(p.across.value(), q.across.value()) {
+                return if near { p } else { q };
+            }
+            Contact {
+                across: Meters::new(mix(p.across.value(), q.across.value())),
+                angle: Radians::new(mix(p.angle.value(), q.angle.value())),
+                radius: Meters::new(mix(p.radius.value(), q.radius.value())),
+                curvature: mix(p.curvature, q.curvature),
+                second: second(p.second, q.second),
+            }
         };
         Entry {
             shift: y,

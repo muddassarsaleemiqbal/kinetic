@@ -141,6 +141,39 @@ fn flanged_wheel_leaps_to_its_flange() {
     // Before the leap the flange is the second place, its gap closing as the wheelset shifts towards it.
     let leap = table.entries().windows(2).find(|w| w[1].left.angle.value() - w[0].left.angle.value() > 0.5).unwrap();
     let (before, at) = (leap[0].left, leap[1].left);
-    assert!(before.second.is_some_and(|(gap, angle, _)| gap.value() < 1e-4 && angle.value() > 1.0), "{before:?}");
+    assert!(before.second.is_some_and(|s| s.gap.value() < 1e-4 && s.angle.value() > 1.0), "{before:?}");
     assert!(at.radius.value() > 0.465, "{at:?}");
+}
+
+/// One wheel alone, unrolled: its axle rises with its offset at the slope of the place it stands on, the 1:40 tread and
+/// then the 70° flange (`dz/dy = tan δ`, the rigid-profile contact of Wickens 2003, §2.3), with no jump where the
+/// contact leaps from one to the other.
+#[test]
+fn a_wheel_alone_rides_up_its_flange() {
+    let pair = Pair {
+        wheel: flanged(),
+        rail: crowned(),
+        taping: m(0.75),
+        rail_at: m(0.75),
+        incline: Radians::new(atan(1.0 / 40.0)),
+    };
+    let table = ContactTable::new(&pair).unwrap();
+    let seat = |u: f64| table.seat(m(u));
+    let touch = (0..900).map(|i| 0.006 + 1e-5 * f64::from(i)).find(|&u| seat(u).contact.angle.value() > 1.0).unwrap();
+    let slope = |u: f64| (seat(u + 2e-4).lift.value() - seat(u).lift.value()) / 2e-4;
+    assert!((slope(touch - 2e-3) - 1.0 / 40.0).abs() < 1e-3, "tread {}", slope(touch - 2e-3));
+    let flange = libm::tan(70f64.to_radians());
+    assert!((slope(touch + 2e-3) - flange).abs() < 0.01 * flange, "flange {}", slope(touch + 2e-3));
+    // Through the leap the axle's height moves no faster than the flange's slope allows: no jump.
+    for i in 0..400 {
+        let u = touch - 2e-3 + 1e-5 * f64::from(i);
+        let rise = seat(u + 1e-5).lift.value() - seat(u).lift.value();
+        assert!(rise >= -1e-9 && rise <= flange * 1e-5 * 1.01, "at {u}: {rise}");
+    }
+    // Just short of the touch the flange's root is the second place, its gap closing at its own slope less the
+    // tread's.
+    let (before, after) = (seat(touch - 6e-5).contact.second.unwrap(), seat(touch - 5e-5).contact.second.unwrap());
+    let closing = (before.gap.value() - after.gap.value()) / 1e-5;
+    let by_hand = libm::tan(0.5 * (before.angle.value() + after.angle.value())) - 1.0 / 40.0;
+    assert!((closing - by_hand).abs() < 0.05 * by_hand, "closing {closing}, by hand {by_hand}");
 }

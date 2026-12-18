@@ -14093,3 +14093,38 @@ cross term, sway and roll wait for a closed form of their own.
 filtered heave equation by hand, within 3 %, each swing 0.5404 of the last within 3 %: its waves leave it lighter at
 its own frequency than at infinite frequency, 12 % quicker than the 2.9048 s of `M_A(∞)` alone, as a box's
 strip-theory curves dip there. The case typed in with 12 t and no memory still bobs at 2.9395 s within 3 %.
+
+## 317. A flange is a second Hertz patch read wheel by wheel at its own offset, touching at its contact lead, its slip read where the step's rows acted; a yawed wagon pushed onto its flange climbs at Nadal's limit (plan 1.14, part 18, RL-04) (2026-12-18)
+
+**Context.** `docs/design/rail.md` §1.1 gives each wheel a second, flange place in two-point contact, and §4.1 asks
+that Nadal's limit emerge from the flange row's own normal and friction, not be checked as a rule. The rows so far gave
+each wheel one patch, its tread's, from the wheelset's rolled equilibrium in the contact table.
+
+**Decision.** Each wheel keeps two patches, its tread's and its flange's, each a Hertz normal row and two paired creep
+rows at the gauge face's friction. Four things make the flange honest, each found by a trace of a wagon pushed onto its
+flange while rolling:
+- *The table reads each wheel alone* (`ContactTable::seat`, 0.1 mm apart, Wickens 2003 §2.3 taken wheel by wheel):
+  a wheel seats at its own offset, the wheelset's shift plus the `r φ` its underside swings as the wheelset rolls. Read
+  from the wheelset's rolled equilibrium, a 70° flange climbs its whole 28 mm within 0.7 mm of shift, and an approach
+  linearised about that pose ran ahead of the rows' own motion: each touch rebounded faster than it struck (a flange
+  launched at 1.4 m/s).
+- *Across a leap* (`table::leap`), each place keeps its own rigid height and is interpolated alone; mixing the nearer
+  entry whole made the tread's lift jump 0.24 mm and its row 1.2 MN.
+- *A yawed wheel touches at its contact lead*: the point of its surface whose own normal is the rail's, `n · (a × r) = 0`
+  with `a` the axle, `r tan δ tan ψ` from below its centre on a flange (Wickens 2003, §2.3; Iwnicki 2006, ch. 8),
+  nothing on a tread. Placed below the centre, the wheel's spin moved the point off the rail at `Ω r tan δ tan ψ` (5 cm/s
+  at 20 mrad), the normal row let the flange go each step, and its friction, capped from the load its approach
+  predicted (810 kN) and not the 30 kN it carried, held the wheel up at 1.6 times its normal force: the wheel "climbed"
+  at `Y/Q` 0.2.
+- *The slip is read where the rows acted*: the patch keeps its contact point from the centre (`State::lever`), not the
+  point in the world, which the rolling centre leaves a step's travel behind; read from there, the spin added
+  `Ω v Δt`, 0.23 m/s up the flange and 6 mm/s across a tread at 5 m/s. `coasting_wagon_slips_nothing_across` failed on
+  the old reading (11 mm/s) and holds now.
+
+**Effect.** RL-04 (`flange_climbs_at_nadal`): the test wagon at 5 m/s, its wheelsets yawed 20 and 40 mrad, pushed
+sideways at its axles' height by a force growing at 100 kN/s. While its flange slides down the gauge face with the tread
+still bearing, the flange's own `Y/Q` stands at Nadal's limit with the friction share of its slip across the face
+(Elkins and Wu 1999) within 2.8 %; its wheel lifts off its tread at a whole-wheel `Y/Q` of 1.333 and 1.345, against
+Nadal's 1.279 and 1.318 (4.2 % and 2.0 %), and climbs. Unyawed, the flange slips along the rail only and holds to
+`tan δ`, as a flange with no lateral slip should. The wagon's other rail tests, held, braked and on its knuckle and screw
+couplers, are unchanged.

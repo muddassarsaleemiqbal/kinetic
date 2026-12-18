@@ -7,16 +7,18 @@ use kn_rail::table::ContactTable;
 use kn_rail_network::{Cursor, Event, Network};
 use kn_units::{MetersPerSecond, NewtonMeters, Newtons};
 
-/// The track a wheelset runs on: the network, the contact table of its wheels' and rails' profiles, and the rail
-/// head's friction.
+/// The track a wheelset runs on: the network, the contact table of its wheels' and rails' profiles, and the friction
+/// of the rail's head and of its gauge face against the flange.
 #[derive(Clone, Copy, Debug)]
 pub struct Rails<'a> {
     /// The network the wheelset's cursor runs on.
     pub network: &'a Network,
     /// The rigid contact geometry of the wheel and rail profiles (`kn_rail::table`).
     pub table: &'a ContactTable,
-    /// The rail head's friction (`kn_rail::creep::Railhead::adhesion`).
+    /// The rail head's friction under the tread (`kn_rail::creep::Railhead::adhesion`).
     pub head: Adhesion,
+    /// The friction between the flange and the rail's gauge face (`Railhead::FlangeDry` or `FlangeLubricated`).
+    pub flange: Adhesion,
 }
 
 /// A wheelset body and the hinge it turns on.
@@ -42,17 +44,33 @@ pub(super) struct State {
     pub bend: [f64; 2],
     /// The wheel's slip velocity over the rail along and across, at the end of the step.
     pub slip: [f64; 2],
-    /// The contact point the step's rows acted at.
-    pub point: DVec3,
-    /// The along and across directions of its tangent plane.
-    pub dirs: [DVec3; 2],
+    /// The contact point the step's rows acted at, from the axle's centre where the step began.
+    pub lever: DVec3,
+    /// The rail's normal on the wheel, then the along and across directions of its tangent plane.
+    pub frame: [DVec3; 3],
 }
 
-/// One wheel: its normal, along and across rows.
+/// One place a wheel meets its rail: its normal, along and across rows.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Wheel {
+pub(super) struct Patch {
     pub rows: [ExternalRowId; 3],
     pub state: State,
+}
+
+impl Patch {
+    /// The rail's whole force on the wheel at this patch, world.
+    pub(super) fn push(&self) -> DVec3 {
+        let [n, t, s] = self.state.frame;
+        let [along, across] = self.state.force;
+        n * self.state.load + t * along + s * across
+    }
+}
+
+/// One wheel: its tread's patch, then its flange's. Each takes whichever of the wheel's two places of contact is the
+/// shallower and the steeper (`kn_rail::table`), so a wheel in two-point contact bears on both.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Wheel {
+    pub patches: [Patch; 2],
 }
 
 /// A wheelset on a rail network.
@@ -93,16 +111,16 @@ impl Wheelset {
         let axis = axle.axis.try_normalize().ok_or(JointError::BadExternalRow)?;
         let at = world.pose(axle.body).ok_or(JointError::NoSuchBody)?.position;
         let side = |force: DVec3| RowSide::Body { body: axle.body, force, point: at, moment: DVec3::ZERO };
-        let mut wheel = || -> Result<Wheel, JointError> {
+        let mut patch = || -> Result<Patch, JointError> {
             let normal = world.add_external_row(&[side(DVec3::Y)], IDLE_NORMAL)?;
             let along = world.add_external_row(&[side(DVec3::X)], IDLE_SERIES)?;
             let across = world.add_external_row(&[side(DVec3::Z)], IDLE_SERIES)?;
             if !world.pair_external_rows(along, across) {
                 return Err(JointError::BadExternalRow);
             }
-            Ok(Wheel { rows: [normal, along, across], state: State::default() })
+            Ok(Patch { rows: [normal, along, across], state: State::default() })
         };
-        let wheels = [wheel()?, wheel()?];
+        let wheels = [Wheel { patches: [patch()?, patch()?] }, Wheel { patches: [patch()?, patch()?] }];
         let held = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
         let hinge = world.add_external_row(&[RowSide::Joint { joint: axle.hinge, j: DVec3::X }], held)?;
         Ok(Self { axle: Axle { axis, ..axle }, cursor, wheels, hinge, brake: 0.0, speed: 0.0, event: None })
@@ -135,22 +153,54 @@ impl Wheelset {
         self.event
     }
 
-    /// The rails' normal force on the left and right wheels over the last step.
+    /// The rails' normal force on the left and right wheels over the last step, tread and flange together.
     #[must_use]
     pub fn loads(&self) -> [Newtons; 2] {
-        self.wheels.map(|w| Newtons::new(w.state.load))
+        self.wheels.map(|w| Newtons::new(w.patches.iter().map(|p| p.state.load).sum()))
     }
 
-    /// The rails' force on each wheel along and across the rail over the last step.
+    /// The rails' force on each wheel's tread along and across the rail over the last step.
     #[must_use]
     pub fn forces(&self) -> [[Newtons; 2]; 2] {
-        self.wheels.map(|w| w.state.force.map(Newtons::new))
+        self.wheels.map(|w| w.patches.first().map_or([0.0; 2], |p| p.state.force).map(Newtons::new))
     }
 
-    /// Each wheel's slip velocity over its rail, along and across, at the end of the last step.
+    /// The rails' whole force on each wheel over the last step, tread and flange together, world; with the track's
+    /// lateral and up it gives each wheel's `Y` and `Q`.
+    #[must_use]
+    pub fn pushes(&self) -> [DVec3; 2] {
+        self.wheels.map(|w| w.patches.iter().map(Patch::push).sum())
+    }
+
+    /// The rails' whole force on each wheel's flange over the last step, world: nothing where the flange stands clear.
+    #[must_use]
+    pub fn flange_pushes(&self) -> [DVec3; 2] {
+        self.wheels.map(|w| w.patches.get(1).map_or(DVec3::ZERO, Patch::push))
+    }
+
+    /// The rail's normal on each wheel's flange over the last step, world: nothing where the flange stands clear.
+    #[must_use]
+    pub fn flange_normals(&self) -> [DVec3; 2] {
+        self.wheels.map(|w| w.patches.get(1).map_or(DVec3::ZERO, |p| p.state.frame[0]))
+    }
+
+    /// The rails' normal force on each wheel's flange over the last step.
+    #[must_use]
+    pub fn flange_loads(&self) -> [Newtons; 2] {
+        self.wheels.map(|w| Newtons::new(w.patches.get(1).map_or(0.0, |p| p.state.load)))
+    }
+
+    /// Each wheel's tread's slip velocity over its rail, along and across, at the end of the last step.
     #[must_use]
     pub fn slips(&self) -> [[MetersPerSecond; 2]; 2] {
-        self.wheels.map(|w| w.state.slip.map(MetersPerSecond::new))
+        self.wheels.map(|w| w.patches.first().map_or([0.0; 2], |p| p.state.slip).map(MetersPerSecond::new))
+    }
+
+    /// Each wheel's flange's slip velocity over its rail's gauge face, along and across, at the end of the last step:
+    /// nothing where the flange stands clear.
+    #[must_use]
+    pub fn flange_slips(&self) -> [[MetersPerSecond; 2]; 2] {
+        self.wheels.map(|w| w.patches.get(1).map_or([0.0; 2], |p| p.state.slip).map(MetersPerSecond::new))
     }
 
     /// The rolling speed over the last step: the centre's speed along the track.

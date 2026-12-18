@@ -12,6 +12,7 @@
 //! spacing linear is within the profiles' own sampling. The equivalent conicity follows from the rolling radius
 //! difference by harmonic linearisation (EN 15302:2021; Wickens §2.6).
 
+mod leap;
 mod lookup;
 mod side;
 mod solve;
@@ -19,4 +20,4 @@ mod solve;
 mod tests;
 
 pub use lookup::ContactTable;
-pub use solve::{Contact, Entry, Pair};
+pub use solve::{Contact, Entry, Pair, Seat, Second};

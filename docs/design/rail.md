@@ -41,6 +41,10 @@ an exact rigid-penetration profile solver computes a **128-entry 1D table** over
 | Secondary (flange) contact flag, gap & angle | `(has_2, g_2, γ_2, r_2)` | **Two-point contact** (tread + `68°–70°` flange root simultaneously in sharp curves!) |
 | Wheelset roll angle `φ_w(y)` & vertical lift `z_w(y)` | `(φ_w, z_w)` | Kinematic constraint rise as the flange climbs the gauge corner |
 
+*(Decisions §317: the rows read each wheel alone, from a table of one wheel seated at its own offset, 0.1 mm apart:
+the wheelset's shift plus the `r φ` its underside swings as it rolls. A flange's places each keep their own rigid height
+across the leap from tread to flange, and a yawed wheel touches at its contact lead.)*
+
 ### 1.2 Hertzian elastic normal contact
 
 Steel-on-steel normal compliance follows Hertz (1882) (Johnson, *Contact Mechanics*, 1985, ISBN `978-0-521-34796-9`,
@@ -196,6 +200,11 @@ face) or `z_climb ≥ h_flange`, the wheelset transitions cleanly:
 WheelsetState::RailBound  →  WheelsetState::Derailed
 ```
 
+*(Decisions §317: emerged as stated. The flange is a second Hertz patch with paired creep rows at the gauge face's
+friction, touching at its contact lead `r tan δ tan ψ`; sliding down its face it stands at Nadal's limit with the
+friction share of its slip across the face, and the wheel climbs once its tread lifts clear, within 5 % of that limit
+at 20 and 40 mrad (RL-04).)*
+
 *(Decisions §239: the climb is measured in the wheelset's lateral approach, `h/(ψ tan δ)` of travel at angle of
 attack `ψ`, about 2 m at 5 mrad for this flange, in place of a fixed 0.08–0.15 m; flange-climb distance criteria fall with
 the angle of attack in the same way, Wu and Elkins 1999.)*
@@ -310,8 +319,8 @@ Carbody (root rigid body, 6 DOF)
 
 - **Rows per wheelset, in one wheel block** (as tyres, `tyres-tracks-rail.md` §4.2): a one-sided tread normal on
   each wheel (compliant at Hertz's tangent stiffness, not rigid: a wagon's four wheels on one body are redundant
-  supports, `decisions.md` §302), two series creep rows on each, a rigid one-sided flange row when the contact table says two-point
-  contact, a spin-creep row at the flange, and the brake blocks' `Bounded` row on the spin joint. Couplers are joints
+  supports, `decisions.md` §302), two series creep rows on each, a second patch of the same three rows at the flange when the contact table says
+  two-point contact (`decisions.md` §317), a spin-creep row at the flange, and the brake blocks' `Bounded` row on the spin joint. Couplers are joints
   with slack limits (rigid limit rows, §5).
 - **A coupled train is one island** (pre-validation 2026-12-12). Couplers are joints, so the 42-vehicle C3 train of
   about 300 bodies runs serially on one core: Spike R's S1, a 360-body train, measures 1.0 ms a step, so C3's bodies

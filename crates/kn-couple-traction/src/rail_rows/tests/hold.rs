@@ -33,3 +33,19 @@ fn braked_wagon_stands_on_a_two_percent_grade() {
     assert!(drift.abs() < 0.05e-3, "drift {drift}");
     assert!((load - weight).abs() < 1e-3 * weight, "load {load} against {weight}");
 }
+
+/// A wagon coasting straight on its rails at 5 m/s, centred and square, slips across neither tread: a wheel rolling
+/// on its own heading has no lateral creepage (Kalker 1990, §1.2). Measured where the step's rows acted, not a step's
+/// travel behind them, so the wheel's spin adds no slip of its own.
+#[test]
+fn coasting_wagon_slips_nothing_across() {
+    let mut w = wagon(0.0, 5.0, Railhead::Dry);
+    for _ in 0..steps(0.5) {
+        w.step();
+    }
+    for set in &w.sets {
+        for [along, across] in set.slips() {
+            assert!(across.value().abs() < 1e-3, "slip across {across:?}, along {along:?}");
+        }
+    }
+}

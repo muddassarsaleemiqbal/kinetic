@@ -2,5 +2,6 @@
 //! brakes holding below adhesion and the wheels locked and sliding (`rail.md` §8).
 
 mod brake;
+mod climb;
 mod hold;
 mod wagon;

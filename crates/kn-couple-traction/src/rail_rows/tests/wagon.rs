@@ -34,7 +34,9 @@ pub struct Wagon {
     pub network: Network,
     pub table: ContactTable,
     pub head: Adhesion,
+    pub flange: Adhesion,
     pub tangent: DVec3,
+    pub lateral: DVec3,
 }
 
 fn section(start: (f64, f64, f64), pieces: &[Piece]) -> Section {
@@ -78,6 +80,13 @@ fn body(w: &mut World, (mass, size): (f64, DVec3), inertia: [f64; 3], pose: Pose
 
 /// The wagon at rest or rolling at `speed` up a track of `grade`, its wheels on the rails of `head`.
 pub fn wagon(grade: f64, speed: f64, head: Railhead) -> Wagon {
+    on(table(), (0.0, 0.0), grade, speed, head)
+}
+
+/// The wagon on `table`'s profiles, shifted `shift` to the track's left (its lateral) and yawed `yaw` towards it (an
+/// angle of attack on both wheelsets), at rest or rolling at `speed` up a track of `grade`, its treads on rails of
+/// `head` and its flanges on dry gauge faces.
+pub fn on(table: ContactTable, (shift, yaw): (f64, f64), grade: f64, speed: f64, head: Railhead) -> Wagon {
     let mut network = Network::new();
     let plan = Plan::new(
         Place { x: Meters::new(0.0), z: Meters::new(0.0), heading: Radians::new(0.0) },
@@ -85,13 +94,15 @@ pub fn wagon(grade: f64, speed: f64, head: Railhead) -> Wagon {
     )
     .unwrap();
     let edge = network.add(Edge::level(plan, Meters::new(0.0), grade, Meters::new(1.435)).unwrap());
-    let table = table();
-    let lift = table.at(Meters::new(0.0)).lift.value();
+    let lift = table.at(Meters::new(shift)).lift.value();
     let f = network.edge(edge).unwrap().frame(Meters::new(START));
     let tangent = DVec3::from(f.tangent);
     let up = DVec3::from(f.up);
-    let origin = DVec3::new(f.position[0].value(), f.position[1].value(), f.position[2].value());
+    let origin = DVec3::new(f.position[0].value(), f.position[1].value(), f.position[2].value())
+        + DVec3::from(f.lateral) * shift;
     let tilt = DQuat::from_rotation_z(atan(grade));
+    // Each wheelset is held by the deck yawed towards the track's lateral (`+z`): a turn about its own `−y`.
+    let turn = DQuat::from_rotation_y(-yaw);
     let mut world = World::new(Settings::default());
     let v = tangent * speed;
     let (l, h, w) = (12.0, 2.0, 2.8);
@@ -100,25 +111,37 @@ pub fn wagon(grade: f64, speed: f64, head: Railhead) -> Wagon {
     let deck = body(&mut world, (BODY, DVec3::new(l, h, w)), inertia, place, (v, DVec3::ZERO));
     let mut sets = Vec::new();
     for x in [BASE, -BASE] {
-        let at = Pose { position: origin + tangent * x + up * lift, rotation: tilt };
+        let at = Pose { position: origin + tangent * x + up * lift, rotation: tilt * turn };
         let side = SET * (3.0 * S0 * S0 + R0 * R0) / 3.0;
         // Rolling forward turns each wheelset back about `+z`, the track's lateral: `ω = −v / r`.
-        let spin = DVec3::Z * (-speed / R0);
+        let spin = tilt * turn * DVec3::Z * (-speed / R0);
         let set = body(&mut world, (SET, DVec3::new(2.0 * R0, 2.0 * R0, 2.0 * S0)), [side, side, SPIN], at, (v, spin));
-        let hinge =
+        let mut hinge =
             JointDesc::new(JointKind::Hinge { limits: None }, DVec3::new(x, lift - DECK, 0.0), DVec3::ZERO, DVec3::Z);
+        hinge.frame_parent = turn * hinge.frame_parent;
         let joint = world.add_joint(deck, set, &hinge).unwrap();
         let axle = Axle { body: set, hinge: joint, axis: DVec3::Z };
         let cursor = Cursor { edge, station: Meters::new(START + x), heading: Heading::Up };
         sets.push(Wheelset::new(&mut world, axle, cursor).unwrap());
     }
-    Wagon { world, body: deck, sets, network, table, head: head.adhesion(), tangent }
+    let flange = Railhead::FlangeDry.adhesion();
+    Wagon {
+        world,
+        body: deck,
+        sets,
+        network,
+        table,
+        head: head.adhesion(),
+        flange,
+        tangent,
+        lateral: DVec3::from(f.lateral),
+    }
 }
 
 impl Wagon {
     /// One step.
     pub fn step(&mut self) {
-        let rails = Rails { network: &self.network, table: &self.table, head: self.head };
+        let rails = Rails { network: &self.network, table: &self.table, head: self.head, flange: self.flange };
         for s in &mut self.sets {
             assert!(s.prepare(&mut self.world, &rails));
         }

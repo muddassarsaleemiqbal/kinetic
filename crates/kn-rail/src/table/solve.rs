@@ -36,8 +36,23 @@ pub struct Contact {
     pub radius: Meters,
     /// The relative curvature across the rail there, in 1/m: the wheel's and the rail's together, for Hertz.
     pub curvature: f64,
-    /// The next separate place of near contact, if any: its gap, angle and rolling radius.
-    pub second: Option<(Meters, Radians, Meters)>,
+    /// The next separate place of near contact, if any: the flange beside the tread, or the tread beside the flange.
+    pub second: Option<Second>,
+}
+
+/// A wheel's second place of near contact: where it is, and how far it stands clear of its rail.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Second {
+    /// Its vertical gap over the rail with the wheelset where the first contact puts it.
+    pub gap: Meters,
+    /// Its distance out from the track's centre.
+    pub across: Meters,
+    /// Its contact angle.
+    pub angle: Radians,
+    /// The wheel's rolling radius there.
+    pub radius: Meters,
+    /// The relative curvature across the rail there, in 1/m.
+    pub curvature: f64,
 }
 
 /// The wheelset at one lateral shift.
@@ -55,6 +70,18 @@ pub struct Entry {
     pub right: Contact,
 }
 
+/// One wheel over its rail alone, unrolled: the rigid pose the wheelset's rows read each wheel's places from, the
+/// wheel's own offset carrying the swing of its underside when the wheelset rolls.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Seat {
+    /// The wheel's offset outward from its place centred on the track.
+    pub offset: Meters,
+    /// The axle's height over the rails' datum at which the wheel just touches.
+    pub lift: Meters,
+    /// Where it touches, and its second place.
+    pub contact: Contact,
+}
+
 /// Both sides of a pair, ready to solve.
 pub(super) struct Sides {
     rail: Rail,
@@ -66,6 +93,16 @@ impl Sides {
         Sides {
             rail: Rail::new(&pair.rail, pair.rail_at.value(), pair.incline.value()),
             wheel: Wheel::new(&pair.wheel, pair.taping.value()),
+        }
+    }
+
+    /// One wheel alone at `offset` outward and no roll: the axle's height at which it just touches, and where.
+    pub(super) fn alone(&self, offset: f64) -> Seat {
+        let lift = self.lift(offset, 0.0);
+        Seat {
+            offset: Meters::new(offset),
+            lift: Meters::new(lift),
+            contact: contact(nearest(&self.rail, &self.wheel, (offset, lift, 0.0))),
         }
     }
 
@@ -109,6 +146,12 @@ fn contact((first, second): (Near, Option<Near>)) -> Contact {
         angle: Radians::new(first.angle),
         radius: Meters::new(first.radius),
         curvature: first.curvature,
-        second: second.map(|n| (Meters::new(n.gap), Radians::new(n.angle), Meters::new(n.radius))),
+        second: second.map(|n| Second {
+            gap: Meters::new(n.gap),
+            across: Meters::new(n.x),
+            angle: Radians::new(n.angle),
+            radius: Meters::new(n.radius),
+            curvature: n.curvature,
+        }),
     }
 }

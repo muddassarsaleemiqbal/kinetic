@@ -9,7 +9,7 @@ const BIN: f64 = 2.5e-5;
 /// Neighbours either side for a contact's angle and curvature: half a millimetre at the usual sampling.
 const REACH: usize = 10;
 /// A second contact must lie at least this far across from the first.
-const APART: f64 = 0.003;
+pub(super) const APART: f64 = 0.003;
 /// Samples either side for a contact's parabolic vertex.
 const VERTEX: usize = 5;
 
@@ -86,7 +86,7 @@ impl Rail {
 }
 
 /// A non-negative whole number below 2⁵² as an index: added to 2⁵², its value is its mantissa's bits.
-fn usize_of(x: f64) -> Option<usize> {
+pub(super) fn usize_of(x: f64) -> Option<usize> {
     const TWO52: f64 = 4_503_599_627_370_496.0;
     let x = x.floor();
     if x.is_nan() || !(0.0..TWO52).contains(&x) {
