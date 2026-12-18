@@ -16784,3 +16784,33 @@ down, shanks down and back, lumbar flexed 30°, hands still pushing) slid the hi
 the ground, which wants the hands walked back toward the feet (or the knees brought under the hips for §4.4's
 half-kneel) with the centre of pressure watched, then the standing law handed a crouched body. The roll of a body
 lying face up. Both, with the push-up, then meet the 3.5 s.
+
+## 402. PER-06 (a): the 1.5 m drop in the world, measured; the landing not driven yet (plan 1.33, part 23) (2026-12-18)
+
+**Context.** PER-06 (a) asks that a 1.5 m jump landing (5.42 m/s) be absorbed by flexing knees without a fall. The
+known gaps were no stop at the ankle's dorsiflexion while the ankle is slack in stance (§400 adds it) and no balance
+law for the crouch.
+
+**Decision.** `tests/jump.rs` drops the reference person from rest, soles 1.5 m over a concrete floor, under the
+fall machine, and reads the touchdown speed, the machine's states, the knees' deepest bend, the pelvis's lowest
+height and whether anything but the feet touches. The criterion test asserts no `Falling`, knees past 30° (an
+estimate of "knees flex"), and only the feet on the ground; it stays ignored. No landing law is added.
+
+**Checked.** The harness reaches 5.35 m/s at the last step before touchdown (`per06a_drop_reaches_its_touchdown_speed`,
+±0.1 m/s of 5.42). Measured: the machine turns `Airborne` at 0.467 s (drop past 1.2 m) and `Falling` at 0.554 s, at
+touchdown, the impact past its 3.8 m/s for a stiff landing (the coupling reports `crouched` false); the knees bend
+1.4° at most, the centre of mass stops within about two steps of the world, and the pelvis stays at 0.97 of standing.
+
+**Tried and dropped.** A crouch in the air (knees and hips at 30°, full stiffness) and the same crouch yielding at
+0.3 of the drives' stiffness on landing, with `crouched` read from the knees past 15°: the machine turns airborne
+only after 1.2 m of the 1.5 m, so the knees had reached 15° at touchdown, and the body still stopped in about two
+steps, the knees bending to 38° and springing back. Near straight, a knee's 210 N·m holds a load of thousands of
+newtons through its short moment arm, and the drive, aiming at a shallow crouch, does not yield.
+
+**Left.** A landing law: the crouch begun when the feet leave the ground, not 1.2 m down; on touchdown the knees and
+hips aimed at a deep crouch (60–90°) with their torques limited to a ground force of a few body weights, the
+centre of pressure kept between the feet by the ankles (now stopped at the end of their range); then the standing
+law handed the crouched body. A check that the joints' work (knees 2 × 210 N·m, hips 2 × 240 N·m and ankles
+2 × 140 N·m over their ranges, about 1.3 kJ) covers the drop's 1.2 kJ plus the crouch's descent, so the landing
+reaches a deep squat at the isometric strengths. Separately, the machine reads the stiff-landed body, standing
+still, as lying (its energy under 0.15 J/kg for 350 ms) and starts the roll; a height check on `Lying` would stop it.

@@ -2,6 +2,7 @@
 
 mod deck;
 mod fall;
+mod jump;
 mod lean;
 mod push;
 mod stand;
