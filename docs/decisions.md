@@ -16690,3 +16690,59 @@ loaders' light front tyres (about 2.3 kN) lift clear of the soil at about 3.4 s,
 a front reads 2273 kN and a rear 869 mm of sinkage; the loader is thrown at −23 m/s. With f9a640f reverted the test
 passes, so the cause is in the tyre's rows on soil (another thread's crate), filed as #140 with the trace. The test
 keeps its criteria and a note of the numbers; it comes back when #140 closes.
+
+## 400. PER-02 (e) in the world: the ankles' stop, the tether lean, and the single-step limit it shows (plan 1.33, part 21) (2026-12-18)
+
+**Context.** PER-02 (e) asks that the largest lean a person recovers from with a single step, released from a
+tether, be 32.5° ± 3° (Thelen et al. 1997, young men). The analytic check (`lipm/release.rs`) passes; in the world
+it was blocked (§375's Left): a ball joint has no limits and a standing ankle's pitch drive is slack, so nothing
+held the shank over the foot at the end of the ankle's 25° of dorsiflexion, and the joint targets come from the
+spawn pose, so a body leaning 32° on flat feet could not be spawned or held.
+
+**Decision.**
+- *The ankle's stop* (`stop.rs`). Each ankle carries a one-sided compliant row on its flexion axis, slack below the
+  end of its dorsiflexion and a spring past it, with a damper only once engaged (a damper on the way braked a fast
+  swing at 15°, 109 N·m). Its end is §1.4's 25° with the knee straight, moving out by 10° as the knee bends to 60°:
+  the gastrocnemius crosses the knee, and the knee-bent, weight-bearing lunge measure of dorsiflexion (Bennell et
+  al. 1998) reads well past the knee-straight one. With 25° alone, stepping back on the facing-forward truck bed
+  drove the stance ankle into the stop at 26° with the knee bent 37° and the person fell (deck.rs's PER-03 (a)).
+  Stiffness 1500 N·m/rad and damping 200 N·m·s/rad: a rigid one-sided row (unilateral) let the carried gap drift
+  from the measured angle once engaged and kicked the foot off the floor on each reset; 3000 N·m/rad held the
+  lean but heel-lifted the stance foot hard enough (up to 187 N·m) that no step length passed all of PER-02 (b).
+  The row is set again when the ankle's axis turns 0.01 rad or the carried gap strays 0.001 rad, as the drives are.
+- *The lean* (`lean.rs`, `tests/lean.rs`). The person stands, then leans into a strap at the pelvis at the centre
+  of mass's height, a one-sided compliant row to the world (20 kN/m, 2 kN·s/m) paid out at 0.15 m/s, the body held
+  straight at full stiffness and the ankles slack through zero-torque stance rows (`Person::leaning_posture`); past
+  the stop the heels lift and the body turns over the toes. The lean is held 0.5 s and the strap removed; the
+  balance law takes over from zero ankle torque. This keeps the spawn pose, and the drives' rest, upright.
+- *A step ahead lands 0.055 m short of the capture point* (was 0.10, still so for a step back). With the stance
+  heel now lifting at the end of the range, the body rolls over the toes and carries the capture point further:
+  at 0.10, 80 N·s landed 0.08–0.09 m short of it, outside PER-02 (b)'s ±0.05 m. Swept: 0.02 lands within 0.001 m
+  but the 95–100 N·s pushes take two steps; 0.04–0.05 fail the 95–100 N·s sweep; 0.06 fails the landing.
+- *The short never flips a step.* `along − SHORT` for a step back with the capture point less than 0.10 m behind
+  the stance foot turned it into a step ahead; the shortfall now stops at the stance foot.
+- *A closing step is not aimed past its target.* The aim leans against the foot's miss (§361); for a closing step
+  the part of the miss still ahead along its way is dropped, since leaning the aim ahead of a foot already swinging
+  at its target carried it 0.06–0.09 m past the stance foot (released at 20°, the second step went away).
+
+**Checked.** At one substep: held at 32° the ankle stands at 28.3° against its end of 25.0° and the heels are up
+4.5° (`per02e_lean_past_the_ankle_lifts_the_heels`). Released at 10, 12, 14 and 16° (actual 11.0, 13.1, 15.1 and
+17.1°): one step, standing still within 3 s. At 18 and 20° (19.1°, 21.2°): one step, up but not still at 3 s. From
+22° (23.2°) up: falls, after one or two steps. **The single-step limit is 17.1° against 32.5° ± 3°**;
+`per02e_largest_single_step_recovery` stays ignored with these numbers. PER-02 (b): 80 N·s lands within 0.05 m at
+1 and 4 substeps; every push of the sweeps recovers in one step except 100 N·s at four substeps, which now falls
+after the closing step (`per02b_hundred_four_substeps`, ignored: the body rests 0.07–0.08 m behind the closed
+ankles, rocks back, and the step back is too short). PER-03 (a), side-on and facing forward, still passes.
+
+**Tried and dropped.** A staggered-stance split of the centre of pressure between the feet (each foot's own centre
+of pressure, the soles' hull for the reach) broke PER-03 (a) facing forward and side-on and four push tests. A
+closing step that lands at the capture point along the heading rather than beside the stance foot broke seven. A
+closing step paced along a minimum-jerk path over 0.35 s (the leg flung by stiff drives whips the whole body round
+at the fall machine's 5 rad/s tumble, which is what fells the release at 22°) made every release from 14° up worse
+and broke five push tests.
+
+**Left.** What stops the release short of 32°: past 20° the capture step lands, but the body sinks into the lunge
+over the front knee while the rear foot only rests (§378), and the closing step, flung by the drives at up to
+5 m/s, spins the body past the fall machine's 5 rad/s tumble threshold. A rear foot that presses and shares the
+weight in the lunge, and a closing step whose pace the drives follow rather than outrun, are the next steps; both
+touch PER-02 (b)'s and PER-03 (a)'s tuning. The 100 N·s push at four substeps wants the same.

@@ -83,6 +83,8 @@ pub struct Person {
     pub(crate) rise: Option<crate::step::Rise>,
     /// How far the stance knee has brought the hip down for a capture step's foot to reach the ground, m.
     pub(crate) sink: f64,
+    /// Each ankle's stop at the end of its dorsiflexion, and its axis as last set ([`crate::stop`]).
+    pub(crate) stops: [Option<(ExternalRowId, DVec3)>; 2],
 }
 
 /// A drive row as last set: its axis (world), its kind's parts, and the error it was set from.
@@ -168,7 +170,7 @@ impl Person {
             }
         }
         let joints: [JointId; 14] = joints.try_into().map_err(|_| SpawnError::Joint)?;
-        Ok(Self {
+        let mut person = Self {
             layout,
             bodies,
             joints,
@@ -194,7 +196,10 @@ impl Person {
             stance_rows: [None; 2],
             rise: None,
             sink: 0.0,
-        })
+            stops: [None; 2],
+        };
+        person.add_stops(world);
+        Ok(person)
     }
 
     /// The layout it was made from.

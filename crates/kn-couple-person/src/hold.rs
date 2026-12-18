@@ -83,6 +83,7 @@ impl Person {
         for (joint, torque) in Joint::ALL.iter().zip(statics) {
             self.hold_joint(world, *joint, posture, torque);
         }
+        self.hold_stops(world);
     }
 
     /// The error of `joint` from `posture`, world rotation vector.

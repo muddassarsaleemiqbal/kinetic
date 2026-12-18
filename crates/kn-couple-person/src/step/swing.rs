@@ -46,9 +46,12 @@ const SINK: f64 = 0.12;
 const SINK_RATE: f64 = 0.5;
 /// When the foot is lowered at the latest, over the planned swing (estimate, §361).
 const LATE: f64 = 1.5;
-/// How far short of the capture point a step lands, m: a straight leg's touchdown takes about this much of the
+/// How far short of the capture point a step back lands, m: a straight leg's touchdown takes about this much of the
 /// capture point's lead away, which the point-mass pendulum does not have (estimate, §361).
 const SHORT: f64 = 0.10;
+/// How far short of it a step ahead lands, m: less, since the stance heel now lifts at the end of the ankle's range
+/// and the body rolls over the toes, carrying the capture point further than over a flat foot (estimate, §400).
+const SHORT_AHEAD: f64 = 0.055;
 /// How long after touchdown the capture point is read for the landing, s: past the touchdown's collision (§361).
 const SETTLE: f64 = 0.05;
 /// How far the aim leans against the free foot's miss on the ground plane as it reaches and comes down, over the
@@ -184,7 +187,9 @@ impl Person {
             let end = capture_step(xi, toe, w, remaining, DVec3::ZERO);
             let longest = stance.longest_step.value();
             let along = (end - base).dot(heading);
-            let reach = det::clamp(along - if along >= 0.0 { SHORT } else { -SHORT }, -longest, longest);
+            // Short of it, but never past the stance foot the other way (§400).
+            let short = if along >= 0.0 { det::max(along - SHORT_AHEAD, 0.0) } else { det::min(along + SHORT, 0.0) };
+            let reach = det::clamp(short, -longest, longest);
             // Across the heading, the capture point too, but never nearer the stance foot than the feet stood.
             let width = sw.aside.length();
             let out = sw.aside.normalize_or(DVec3::ZERO);
@@ -227,8 +232,16 @@ impl Person {
         let mut posture = Posture { free: [sw.side == 0, sw.side == 1], ..Posture::default() };
         // The leg's twist under a fast swing carries the foot sideways off the plane the hip aims it in, and its
         // swing carries it past; the aim leans the other way by the miss, so the foot itself comes over its target.
+        // A closing step's foot still short of its target along its way is not aimed past it: leaning the aim ahead
+        // of a foot already swinging fast toward the target carried it past the stance foot, and the body left
+        // behind the closed feet fell back (§400).
         let aim = match (sw.phase, self.ankle(world, leg.ankle)) {
-            (Phase::Reach | Phase::Lower, Some(a)) => target + (target - flat(a)) * LEAN,
+            (Phase::Reach | Phase::Lower, Some(a)) => {
+                let miss = target - flat(a);
+                let way = (target - flat(sw.from)).normalize_or(DVec3::ZERO);
+                let ahead = if sw.capture { 0.0 } else { det::max(miss.dot(way), 0.0) };
+                target + (miss - way * ahead) * LEAN
+            }
             _ => target,
         };
         // Tucked while the hip swings, the knee bent at least [`TUCK`] so the foot clears the ground under a hip
