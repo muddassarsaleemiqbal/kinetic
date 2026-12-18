@@ -91,7 +91,11 @@ impl Gear {
         let closing = if solid { k } else { series(slope, k) };
         // Opening, the spring follows its returned line down to its free length and no further: at closure 0 its
         // preload holds it, and the force falls to nothing through the steel. Within a step the line is the chord to
-        // that free length, `open / g`, no shallower than the returned line's own slope.
+        // that free length, `open / g`, no shallower than the returned line's own slope, and it is aimed at the free
+        // length from the pair's whole stretch as it stands, spring and steel together, so the force is nothing just
+        // where the pair is back at its slack. Aimed from the returned line's force instead, its end lay inside the
+        // slack by the difference between that force and the one the step carried, over the steel, and a parting pair
+        // was still pushed a few micrometres into its slack.
         let g = self.closure;
         let opening = if solid || g <= 0.0 { k } else { series((open / g).max(returned * slope), k) };
         // The stretch past the slack and the closure: `F = −k (s x − slack − g)` in pull.
@@ -100,7 +104,7 @@ impl Gear {
             Branch::Slack => (k, stretch, 0.0, self.draft.preload.value()),
             Branch::Closing => (closing, close / closing, 0.0, f64::INFINITY),
             Branch::Sticking => (k, self.force.abs() / k, open, close),
-            Branch::Opening => (opening, open / opening, 0.0, close),
+            Branch::Opening => (opening, stretch + g, 0.0, close),
         };
         // Written for pull, where the force `−s F` draws the ends together: its bounds turn with it.
         ExternalKind::Compliant {
@@ -134,7 +138,8 @@ impl Gear {
         let g = s * x - self.slack - carried / self.steel;
         let deeper = s * rate > 0.0;
         let preload = self.draft.preload.value();
-        if g <= 0.0 && (carried <= 0.0 || carried < preload) {
+        let held = g <= 0.0 || (self.branch == Branch::Slack && carried > 0.0);
+        if held && (carried <= 0.0 || carried < preload) {
             (self.closure, self.side, self.branch) = (0.0, 0.0, Branch::Slack);
             if carried > 0.0 && g <= 0.0 {
                 self.side = s;

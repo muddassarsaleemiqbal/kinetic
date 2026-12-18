@@ -14412,3 +14412,24 @@ stress-machines` measures it, §311) does not.
 already run on rayon's pool, as the gate's scenes do, so the check is `bench::determinism`'s two runs; what is missing
 is a `hash()` over each scene's state (every engine's, box's, cell's and tank's, not only the world's bodies), a
 larger piece than this pass. Recorded with the speed work held for the end of phase 1 (§201, §311).
+
+## 327. A draft gear under its preload does not stroke; its returned line ends at the free length (2026-12-18)
+
+**Context.** A train braked on a grade (RL-06) never settled: its couplers rattled between nothing and 100 kN for ever,
+and a lone 20 t vehicle hanging on a knuckle from a fixed one under a steady 4 kN pull bounced off its slack's end every
+second or so. The slack row, holding the pair on the shank's steel alone (`F = k · stretch`), leaves the gear's
+closure `g = s x − slack − F / k` a rounding over nothing (about 1e-16 m); `read` took any `g > 0` as the gear closing,
+so the next step put the gear on its loading line, which starts at the 100 kN preload, then on the returned line at
+`0.30 P`, and the vehicle was thrown back each time it touched. A second fault showed once the first was fixed: the
+opening row aimed its chord from the returned line's force, not from the force the step carried, so its end lay a few
+micrometres inside the slack and a parting pair was still pushed there.
+
+**Decision.** A preloaded friction gear does not stroke below its preload (AAR M-901E; `rail.md` §5.2): a slack row
+that carried a load short of the preload leaves the gear in its slack, whatever the rounding in `g`. A slack row that
+carried nothing and ends past the slack was overrun within the step, and the gear is caught closing as before. The
+opening chord is aimed at the free length from the pair's whole stretch as it stands, spring and steel together.
+
+**Effect.** New test `a_vehicle_hanging_on_its_knuckle_rests_on_the_slacks_end`: after landing and a few rebounds on the
+returned line, the vehicle rests with the knuckle carrying `m a`, 4,000 N, to 1e-3 every step, still to a micrometre,
+the gear unstroked (it bounced for ever before). The coupler tests hold: the 1 m/s buff impact closes the gear to
+0.021900 m and parts at 0.55329 m/s at 240 Hz as before; the screw hook's snatch is unchanged.

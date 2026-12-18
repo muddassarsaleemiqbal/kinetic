@@ -2,9 +2,9 @@
 //! gear by its loading line's work and gives back its returned share; a harder one bottoms it and shears the knuckle.
 
 use kn_math::DVec3;
-use kn_physics::{BodyId, World};
+use kn_physics::{BodyDesc, BodyId, MassProperties, Material, Pose, Settings, Shape, World};
 use kn_rail::coupler::{Draft, Knuckle, TYPE_E};
-use kn_units::{Meters, Newtons, NewtonsPerMeter};
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, Newtons, NewtonsPerMeter, Seconds};
 use libm::sqrt;
 
 use super::vehicles::{MASS, closing, separation};
@@ -110,4 +110,49 @@ fn a_hard_impact_bottoms_the_gear_and_shears_the_knuckle() {
         }
         assert_eq!(c.broken(), shears, "at {v} m/s");
     }
+}
+
+/// A 20 t vehicle hanging on a knuckle from a fixed one under a steady 4 kN pull (0.2 m/s² along the line), far under
+/// the gear's 100 kN preload: it runs out its slack and rests on the slack's end, the knuckle carrying `m a` and the
+/// gear unstroked (Newton; AAR M-901E: a preloaded gear does not stroke below its preload). Before the fix it bounced
+/// off the slack's end every second or so for ever, the gear reading a rounding of closure and pushing back with its
+/// returned share of the preload, 30 kN, each touch.
+#[test]
+fn a_vehicle_hanging_on_its_knuckle_rests_on_the_slacks_end() {
+    let a = 0.2;
+    let mut w = World::new(Settings {
+        gravity: DVec3::new(-a, 0.0, 0.0),
+        step: Seconds::new(1.0 / 240.0),
+        ..Settings::default()
+    });
+    let shape = Shape::cuboid(DVec3::new(10.0, 2.0, 2.8));
+    let anchor = Pose { position: DVec3::new(12.0, 0.0, 0.0), ..Pose::default() };
+    let fixed = w.add_body(&BodyDesc::fixed(shape, Material::STEEL, anchor)).unwrap();
+    let i = MASS * 10.0;
+    let props = MassProperties {
+        mass: Kilograms::new(MASS),
+        inertia: [i, i, i].map(KilogramMetersSquared::new),
+        volume: shape.volume(),
+    };
+    let hung = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, Pose::default()).with_mass(props)).unwrap();
+    w.set_group(fixed, 1);
+    w.set_group(hung, 1);
+    let ends = [Hitch { body: hung, point: DVec3::X * 5.5 }, Hitch { body: fixed, point: DVec3::X * -5.5 }];
+    let knuckle = Knuckle { slack: Meters::new(SLACK), gear: gear(), shear: TYPE_E };
+    let mut c = Coupler::new(&mut w, ends, knuckle, NewtonsPerMeter::new(SHANK)).unwrap();
+    // It runs out the slack in half a second and meets its end at 0.1 m/s, hard enough to close the gear (on the steel
+    // alone the blow would be `v √(k m)`, 1.1 MN), and rebounds on the returned line a few times, lower each time; once
+    // the blow is under the preload the steel stops it dead. Five seconds is ample.
+    for _ in 0..1200 {
+        step_once(&mut w, &mut c);
+    }
+    let hand = MASS * a;
+    let rest = w.pose(hung).unwrap().position.x;
+    for n in 0..1200 {
+        step_once(&mut w, &mut c);
+        let (pull, moved) = (c.pull().value(), w.pose(hung).unwrap().position.x - rest);
+        assert!((pull - hand).abs() < 1e-3 * hand, "step {n}: the knuckle carries {pull} N against {hand} N");
+        assert!(moved.abs() < 1e-6, "step {n}: the vehicle moved {moved} m off the slack's end");
+    }
+    assert!(c.closure().value() == 0.0, "the gear stroked {} m", c.closure().value());
 }
