@@ -13235,3 +13235,22 @@ of the same equations to 10⁻⁶. The lift equals the weight and the centre of 
 transom, both to 10⁻⁹. Applying planing lift to a moving hull from its wetted shell comes with the hull coupling's
 next part.
 
+## 291. Slamming is Wagner's wedge pressure on each panel as it enters the water, its deadrise floored at 4° (plan 1.23, part 6, HYDW-06) (2026-12-18)
+
+**Context.** §4.3 gives the slamming pressure `½ ρ C_s(β) v_n²` with Wagner's `C_s = π² / (4 tan² β)` clamped at 40
+for flat bottoms. HYDW-06 asks for Wagner's own value at 10° and 25° to 2 %, and about seven times as much at 10°.
+But Wagner's factor is 79 at 10° and reaches 40 at 13.9°, so the clamp and the case cannot both hold.
+
+**Decision.** `kn-hydro` gets a `slam` module. `slam_pressure` is Wagner's formula. In place of the clamp, the
+deadrise is floored at 4° (`C_s ≈ 505`), so a flat bottom still slams hard, and finitely, where trapped air cushions
+the impact, while every deadrise a planing hull has keeps Wagner's value. The impact speed is the panel's speed down
+through the surface, the entry speed Wagner's wedge is taken at, rather than along the panel's normal, which would
+read the 25° wedge 18 % low. `Slamming` keeps which triangles were wet at the last step and reports each one facing
+down that has just entered, moving down faster than a given threshold, with its pressure, deadrise, area, centre and
+normal, for the hull coupling's impulse and the plates' stresses later. Water is taken at rest; wave orbital velocity
+joins with the ocean surface.
+
+**Effect.** HYDW-06 passes: at 4 m/s, 10° gives 651 kPa and 25° 93.0 kPa, both to 10⁻¹² of Wagner's formula, a ratio
+of 6.99. A wedge dropped at 4 m/s reports its four bottom triangles once, as they enter, at 10° and Wagner's pressure,
+and nothing the step after.
+

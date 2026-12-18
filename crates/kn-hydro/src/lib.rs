@@ -7,6 +7,7 @@
 //! - [`planing`]: Savitsky's lift, centre of pressure, trim and resistance of a planing bottom.
 //! - [`resist`]: a displacement hull's calm-water resistance from its particulars: ITTC 1957 friction and Holtrop &
 //!   Mennen's form factor and wave-making hump.
+//! - [`slam`]: Wagner's slamming pressure on each panel as it strikes the water.
 //!
 //! The crate is the water's forces alone: no bodies, no world (`airwater` group). A caller gives the shell's pose and
 //! the water's surface height and density, and gets forces and moments back.
@@ -17,9 +18,11 @@
 pub mod mesh;
 pub mod planing;
 pub mod resist;
+pub mod slam;
 pub mod wet;
 
 pub use mesh::{HydroMesh, MeshError};
 pub use planing::{Equilibrium, Planing};
 pub use resist::{Hull, Water};
+pub use slam::{Impact, Slamming};
 pub use wet::{Wetted, wet};

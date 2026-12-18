@@ -389,6 +389,13 @@ prismatic bottom (`Planing`: chine beam and deadrise): `lift_coefficient`, `pres
 its centre of gravity. The bottom friction uses §4.2's ITTC line at the mean bottom speed. Applying the lift to a
 moving hull, with `τ`, `λ` and `β` read from its wetted shell, and the spray drag of item 2 are not built yet.
 
+**As built (decision §291, plan 1.23 part 6).** `kn-hydro`'s `slam` gives item 3's pressure with Wagner's factor
+taken at the panel's deadrise and its speed down through the surface. In place of the clamp at `C_s,max = 40`, the
+deadrise is floored at 4° (`C_s ≈ 505`): a clamp at 40 would act from 13.9° down and cut HYDW-06's 10° case in half.
+`Slamming` keeps each triangle's wetness from the last step and reports every downward-facing triangle that has just
+entered the water, moving down faster than a threshold, with its pressure, deadrise, area, centre and normal. Turning
+those into the hull's impulse and the plates' stresses is not built yet.
+
 ### 4.4 Kelvin wakes acting on other boats (plan §17.6a)
 
 To let boats genuinely rock and surf each other's wakes without a 128 km 2D shallow-water PDE grid:
