@@ -3656,6 +3656,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-couple-traction"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-physics",
+ "kn-tyre",
+ "kn-units",
+ "libm",
+]
+
+[[package]]
 name = "kn-drivetrain"
 version = "0.1.0"
 dependencies = [

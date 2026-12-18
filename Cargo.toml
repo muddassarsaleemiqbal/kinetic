@@ -39,6 +39,7 @@ kn-net-fluid = { path = "crates/kn-net-fluid" }
 kn-couple = { path = "crates/kn-couple" }
 kn-couple-lod = { path = "crates/kn-couple-lod" }
 kn-couple-terrain = { path = "crates/kn-couple-terrain" }
+kn-couple-traction = { path = "crates/kn-couple-traction" }
 kn-terrain-soil = { path = "crates/kn-terrain-soil" }
 kn-terrain-world = { path = "crates/kn-terrain-world" }
 kn-terrain = { path = "crates/kn-terrain" }

@@ -62,6 +62,7 @@ place, and `just ci` fails on any edge that breaks it.
 | airwater | `kn-aero-rotor` | Rotors and propellers: blade-element momentum with Prandtl's tip loss, trim to a thrust, ground effect and the vortex ring state's inflow. |
 | coupling | `kn-couple` | A network's mechanical port on a multibody joint. |
 | | `kn-couple-terrain` | Soft ground under the multibody world: elastoplastic support rows that sink a load onto Bekker's curve and spring back. |
+| | `kn-couple-traction` | Tyres on the multibody world: each wheel's gas-spring normal row, its paired series rows on the friction ellipse, its rolling resistance and its brake, set from the road under it each step. |
 | | `kn-couple-machines` | The machines on the multibody world: for now a driveline's rows, couplings and shaft drives on a world's hinges. |
 | | `kn-couple-air-water` | The air on the multibody world: each body's aero wrench, its stiff part as implicit damping, the cooling path's air through the radiators, and rotors on their spinning shafts with a freewheel. |
 | | `kn-couple-lod` | The one 240 Hz step driver: the world and its coupled domains in their fixed phases. |

@@ -1,0 +1,18 @@
+[package]
+name = "kn-couple-traction"
+version = "0.1.0"
+description = "The coupling of tyres, tracks and rail wheels to the multibody world: each contact's normal, series and hub rows, set each step from the ground under it and read back after."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-physics.workspace = true
+kn-tyre.workspace = true
+kn-units.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

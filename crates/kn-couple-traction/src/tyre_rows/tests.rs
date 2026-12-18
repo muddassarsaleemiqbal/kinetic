@@ -1,0 +1,4 @@
+//! A sedan on its four tyres against the published full-vehicle cases (`tyres-tracks-rail.md` §5.1).
+
+mod car;
+mod hold;

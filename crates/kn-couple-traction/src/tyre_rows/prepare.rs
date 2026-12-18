@@ -1,0 +1,133 @@
+//! Setting a tyre's rows for the coming step from its road and its last state.
+
+use kn_math::DVec3;
+use kn_physics::{ExternalKind, RowSide, World};
+use kn_tyre::patch::{half_length, rolling_radius};
+use kn_tyre::relax::transport;
+use kn_units::{Meters, MetersPerSecond, Newtons, Pascals, Seconds};
+
+use super::wheel::{IDLE_NORMAL, IDLE_SERIES, State, Tyre};
+use super::{Road, RoadPoint};
+
+/// Where the tyre meets its road this step.
+struct Contact {
+    /// The wheel's centre, where every row acts.
+    centre: DVec3,
+    /// The contact point on the road.
+    point: DVec3,
+    /// The road's normal, the heading along it and the axle's line across it.
+    frame: [DVec3; 3],
+    /// The radial deflection, the loaded radius.
+    deflection: f64,
+    loaded: f64,
+    road: RoadPoint,
+}
+
+impl Tyre {
+    /// Where the tyre meets `road`, or `None` where it stands clear of it (or lies flat on it, its axle along the
+    /// normal). The contact point is the rim's lowest point toward the road in the wheel's plane, `r_l` from the centre
+    /// along the normal's part in that plane (a cambered wheel's patch centre, Pacejka 2012, §4.3).
+    fn contact(&self, world: &World, road: &impl Road) -> Option<Contact> {
+        let pose = world.pose(self.wheel)?;
+        let centre = pose.position;
+        let axle = pose.rotation * self.axle;
+        let found = road.under(centre)?;
+        let n = found.normal.try_normalize()?;
+        let height = (centre - found.point).dot(n);
+        let in_plane = n - axle * n.dot(axle);
+        let share = in_plane.length();
+        if share.is_nan() || share < 1e-6 {
+            return None;
+        }
+        let loaded = height / share;
+        let deflection = self.size.free.value() - loaded;
+        if deflection.is_nan() || deflection <= 0.0 {
+            return None;
+        }
+        let point = centre - in_plane * (loaded / share);
+        let forward = n.cross(axle).try_normalize()?;
+        let across = forward.cross(n);
+        Some(Contact { centre, point, frame: [n, forward, across], deflection, loaded, road: found })
+    }
+
+    /// Sets the rows for the coming step from `road` under the wheel: all idle where it stands clear. False where the
+    /// wheel is gone or the world refused a row.
+    pub fn prepare(&mut self, world: &mut World, road: &impl Road) -> bool {
+        let Some(c) = self.contact(world, road) else { return self.idle(world) };
+        let Some((_, spin)) = world.velocity(self.wheel) else { return false };
+        let h = world.settings().step.value();
+        let size = self.size;
+        let pressure = Pascals::new(self.pressure);
+        let [n, forward, across] = c.frame;
+        let axle = forward.cross(n).try_normalize().unwrap_or(across);
+        // The gas spring linearised at the deflection the step starts from: its tangent, and the position that gives
+        // its force there exactly (`F = −k x` at no rate).
+        let deflection = Meters::new(c.deflection);
+        let load = size.spring.force(deflection, pressure).value();
+        let tangent =
+            size.spring.stiffness(pressure) + if size.spring.bottomed(deflection) { size.spring.rim } else { 0.0 };
+        // No radial damping: no published figure for this size was found to set it from, and the suspension's damper
+        // carries the wheel hop (`docs/decisions.md`, the traction rows' entry).
+        let normal = ExternalKind::Compliant {
+            stiffness: tangent,
+            damping: 0.0,
+            position: -load / tangent,
+            least: 0.0,
+            most: f64::INFINITY,
+        };
+        // The rolling transport `ω r_e` (a forward roll turns the wheel backward about its axle), gated.
+        let half = half_length(size.free, deflection, size.construction);
+        let effective = rolling_radius(size.free, deflection, size.rim / 2.0, size.construction).value();
+        let rolling = -spin.dot(axle) * effective;
+        let (speed, carried) = transport(self.state.transport, MetersPerSecond::new(rolling), half, Seconds::new(h));
+        self.state.transport = carried;
+        // The patch's rolling radius, renewed only by the tread the step brought in (`State::radius`).
+        let span = 2.0 * half.value();
+        let fresh = if span > 0.0 { (speed.value() * h / span).clamp(0.0, 1.0) } else { 1.0 };
+        let radius = if self.state.radius > 0.0 { self.state.radius } else { effective };
+        self.state.radius = radius + (effective - radius) * fresh;
+        let fz = Newtons::new(load);
+        let brush = size.load.brush(fz, pressure, half, c.road.grip);
+        let secant = brush.secant(self.state.force.map(Newtons::new), fz);
+        let ratio = c.road.sliding.ratio(MetersPerSecond::new(self.state.slip));
+        let series = |i: usize| ExternalKind::Series {
+            stiffness: self.stiffness.spring.get(i).copied().unwrap_or(0.0),
+            damping: self.stiffness.damper.get(i).copied().unwrap_or(0.0),
+            deflection: self.state.bend.get(i).copied().unwrap_or(0.0),
+            tread: speed.value() * secant.get(i).copied().unwrap_or(0.0),
+            cap: ratio * brush.friction.get(i).copied().unwrap_or(0.0) * load,
+        };
+        let resist = size.rolling.force(fz, pressure, MetersPerSecond::new(rolling), self.carcass).value() * c.loaded;
+        // Every row acts at the patch's rolling radius below the centre, so a stuck patch moves the hub `r dθ` for each
+        // turn `dθ` whatever the load does meanwhile (`State::radius`).
+        let lever = (c.point - c.centre) * (self.state.radius / c.loaded);
+        let side =
+            |force: DVec3| [RowSide::Body { body: self.wheel, force, point: c.centre, moment: lever.cross(force) }];
+        let spin_side = [RowSide::Body { body: self.wheel, force: DVec3::ZERO, point: c.centre, moment: axle }];
+        let [r_normal, r_along, r_across, r_rolling, r_brake] = self.rows;
+        let held = |cap: f64| ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 };
+        self.state.touching = true;
+        world.set_external_row_sides(r_normal, &side(n))
+            && world.set_external_row_sides(r_along, &side(forward))
+            && world.set_external_row_sides(r_across, &side(across))
+            && world.set_external_row_sides(r_rolling, &spin_side)
+            && world.set_external_row(r_normal, normal)
+            && world.set_external_row(r_along, series(0))
+            && world.set_external_row(r_across, series(1))
+            && world.set_external_row(r_rolling, held(resist))
+            && world.set_external_row(r_brake, held(self.brake))
+    }
+
+    /// The rows for a tyre clear of its road: nothing but its brake. Its carcass springs back and its tread forgets.
+    fn idle(&mut self, world: &mut World) -> bool {
+        let transport = self.state.transport;
+        self.state = State { transport, ..State::default() };
+        let [r_normal, r_along, r_across, r_rolling, r_brake] = self.rows;
+        let held = |cap: f64| ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 };
+        world.set_external_row(r_normal, IDLE_NORMAL)
+            && world.set_external_row(r_along, IDLE_SERIES)
+            && world.set_external_row(r_across, IDLE_SERIES)
+            && world.set_external_row(r_rolling, held(0.0))
+            && world.set_external_row(r_brake, held(self.brake))
+    }
+}

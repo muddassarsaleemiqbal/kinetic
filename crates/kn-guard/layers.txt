@@ -81,6 +81,7 @@ kn-aero-rotor airwater 11
 
 kn-couple couple 20
 kn-couple-terrain couple 21
+kn-couple-traction couple 21
 kn-couple-machines couple 21
 kn-couple-air-water couple 21
 kn-couple-lod couple 22

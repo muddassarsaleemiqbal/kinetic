@@ -13054,3 +13054,31 @@ minute. Carried by travel: 0.0056 mm a minute with the rear brakes alone and 0.0
 
 **Effect.** Every test in the workspace passes unchanged, among them the series row's own and §278's sprung block.
 Only tyres use series rows today.
+
+## 283. Tyre rows for the traction coupling: the patch's rolling radius as the lever, the relaxation's touched-ground stretch, and no radial damper (plan 1.14, part 9) (2026-12-18)
+
+The first of `kn-couple-traction`: a wheel's tyre as a normal row and a pair of series rows (`kn-tyre`'s carcass and
+brush), with VH-05 as its tests (`tyre_rows/tests/hold.rs`: parked on 20°, drift under 0.5 mm; kept awake and rocked,
+with all four brakes and with the rear pair alone, creep at most 0.05 mm a minute and total at most 1 mm).
+
+1. **The lever is the rolling radius, followed only as fresh tread comes in.** The rows acted at the loaded radius
+   `r_l`. Rocking the car changes each wheel's load, so `r_l` changes, and a locked wheel turned through the same angle
+   back and forth moved its patch by `∮ r dθ`, which is not zero when `r` follows the load: the car walked uphill 4.9
+   mm a minute with the rear brakes alone. Levered at the effective rolling radius `r_e` (Pacejka 2012, §2.2 and
+   §9.2.2; `kn_tyre::patch::rolling_radius`), still load-varying: 1.56. A constant lever: 0.17, downhill. A patch's radius is set by the tread that
+   lies on the ground, so it now follows `r_e` only by the share of tread renewed in the step, `V_r h / 2a`: a locked
+   wheel keeps its radius, a rolling one tracks `r_e` (`wheel.rs`, `State::radius`). That gave the 0.17 that §282 then
+   took to 0.0056.
+2. **The relaxation's transport keeps the stretch of ground touched.** The gate (`kn-tyre` `relax/gate.rs`) kept a
+   signed roll clamped to `±2a`, so a wheel rocked about an offset relaxed on every swing although its tread landed back
+   on ground it had touched. It now keeps that stretch, up to `2a` long, and where the rim stands on it; only travel
+   past either end brings fresh tread in (the brush model's adhesion, Pacejka 2012, ch. 3). Measured: it changed the
+   rocked creep not at all, and switching the relaxation off gave the same, so the creep was never from here. It is
+   kept because it is what the gate's own premise says, and a wheel rolling one way sees exactly what it saw before.
+3. **No radial damper on the tyre.** No published figure for a passenger tyre's radial damping at this size was found,
+   so the normal row carries none; the suspension's damper carries the wheel hop, as `tyres.md` §2 allows. When a
+   source gives one, it goes in.
+4. **Carcass stiffness from the class's relaxation length.** `kn-tyre` `size/relax.rs` gives a generated tyre's carcass
+   spring `k_c = C / σ`, with `σ` the middle of each class's range (`tyres.md` §2.4, after Pacejka 2012, §7.2.2 and
+   Fig. 7.12), and no carcass damper, as the relaxation equation has none (Pacejka 2012, eq. 7.11). `Brush::secant`
+   gives the secant slip stiffness the tread's damper reads.

@@ -1,0 +1,24 @@
+//! Reading a tyre's rows back after the step: what the next step's rows are built from.
+
+use kn_physics::World;
+
+use super::Tyre;
+
+impl Tyre {
+    /// After the step: the normal and tangential forces the solve found, the carcass deflections the solver carried
+    /// on, and the contact point's slip speed, kept as the state the next step's rows are frozen from
+    /// (`tyres-tracks-rail.md` §4.2, a W-method). A tyre clear of its road keeps nothing.
+    pub fn finish(&mut self, world: &World) {
+        if !self.state.touching {
+            return;
+        }
+        let [normal, along, across, _, _] = self.rows;
+        let read = |row| world.external_row_force(row).unwrap_or(0.0);
+        let rate = |row| world.external_row_rate(row).unwrap_or(0.0);
+        let bend = |row| world.external_row_position(row).unwrap_or(0.0);
+        self.state.load = read(normal);
+        self.state.force = [read(along), read(across)];
+        self.state.bend = [bend(along), bend(across)];
+        self.state.slip = libm::hypot(rate(along), rate(across));
+    }
+}
