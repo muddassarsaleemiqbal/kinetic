@@ -2,7 +2,7 @@
 
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, ExternalRowId, JointError, RowSide, World};
-use kn_terrain::{compaction_ahead, ground_ahead, plane_height, sample, virgin};
+use kn_terrain::{compaction_ahead, ground_ahead, ground_points, plane_height, sample, virgin};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
 use kn_terrain_world::{CELL, UNIT, World as Ground};
 use kn_tyre::brush::Savkoor;
@@ -10,6 +10,7 @@ use kn_units::{Meters, Newtons};
 
 use super::super::Track;
 use super::super::prepare::{Footing, Yield, soil_punch};
+use super::rest::{bear, resting};
 use crate::{ASPHALT_MODULUS, ASPHALT_POISSON, RoadPoint, Soil};
 
 /// What the ground answered one station for the coming step.
@@ -19,10 +20,13 @@ pub(super) struct Found {
     pub sample: PatchSample,
     /// The query it answered.
     pub query: PatchQuery,
-    /// The road the station's rows met: a point on the floor it stands on, and the virgin ground's normal.
+    /// The road the station's rows met: a point on the floor its shoes' face rests on, and the face's normal.
     pub road: RoadPoint,
     /// The virgin datum's height under the station.
     pub datum: f64,
+    /// How deep under the virgin ground the station leaves its rut as the step starts: the deepest its face stands
+    /// under the ground it presses less the elastic press of its last load, which the soil gives back behind it.
+    pub rut: f64,
     /// The station's normal stiffness on the soil's elasticity, N/m, below its yield; infinite where the soil stands
     /// rigid until it yields.
     pub stiffness: f64,
@@ -76,10 +80,10 @@ impl GroundTrack {
         self.id
     }
 
-    /// How deep each station's floor lies under the virgin ground this step, in the stations' order.
+    /// How deep each station leaves its rut under the virgin ground this step, in the stations' order.
     #[must_use]
     pub fn sinkage(&self) -> Vec<Meters> {
-        self.found.iter().map(|f| Meters::new(f.map_or(0.0, |f| (f.datum - f.road.point.y).max(0.0)))).collect()
+        self.found.iter().map(|f| Meters::new(f.map_or(0.0, |f| f.rut.max(0.0)))).collect()
     }
 
     /// The compaction resistance's force along its heading over the last step.
@@ -108,6 +112,7 @@ impl GroundTrack {
             self.way = -self.way;
         }
         let (cell, width) = (self.track.cell, self.track.plate.width);
+        let face = self.face(world, heading);
         let mut grounds = Vec::with_capacity(self.track.stations.len());
         let (mut drag, mut moment) = (0.0, DVec3::ZERO);
         for (k, station) in self.track.stations.iter().enumerate() {
@@ -115,26 +120,36 @@ impl GroundTrack {
             let query = self.query(k, point, (forward, right));
             let found = sample(ground, &query);
             let ground_is = virgin(ground, &query, &found, width);
-            let floor = ground_is.floor.value();
-            let road = road_on(&found, DVec3::new(point.x, floor, point.z), ground_is.normal);
-            let datum = ground_is.datum.value();
+            let points = ground_points(ground, &query, &found, width);
+            let n = face.unwrap_or_else(|| DVec3::from_array(ground_is.normal));
+            let highest = resting(&points, (point, n)).unwrap_or(ground_is.floor.value() - point.y);
+            let floor = point.y + highest / n.y.max(1e-6);
+            let road = road_on(&found, DVec3::new(point.x, floor, point.z), n.to_array());
             let rock = found.surface_height.value() - found.bedrock_clearance.value();
             let area = cell * width.value();
-            let stiffness = found.bearing.elastic.map_or(f64::INFINITY, |e| soil_punch(&road, e, area));
-            let soil = (road.soil.is_some() && floor - rock > UNIT.value()).then(|| {
+            let bearing = (road.soil.is_some() && floor - rock > UNIT.value()).then(|| {
+                let elastic = found.bearing.elastic.is_some();
                 let law = &found.bekker.law;
-                // The soil yields at Bekker's pressure at the depth the station has reached, its floor's and its own
-                // elastic press of it together: on the elastic soil its bottom stands under its floor.
-                let sunk = (datum - point.y).max(0.0);
-                let reached = if stiffness.is_finite() { sunk.max(datum - floor) } else { datum - floor };
-                let z = Meters::new(reached.max(0.0));
-                let p = law.pressure(width, z).value().min(found.bearing.embedded.value());
-                Yield { cap: area * p.max(0.0), stroke: floor - rock, sunk, elastic: found.bearing.elastic }
+                let most = found.bearing.embedded.value();
+                bear(&points, (point, n, highest), elastic, |z| law.pressure(width, Meters::new(z)).value().min(most))
             });
+            let share = bearing.map_or(1.0, |b| b.share);
+            // The virgin ground over the station: as deep over its face as the ground it presses stands, on the mean.
+            let datum = bearing.map_or(ground_is.datum.value(), |b| point.y + b.depth);
+            let stiffness = found.bearing.elastic.map_or(f64::INFINITY, |e| soil_punch(&road, e, area * share));
+            let soil = bearing.map(|b| Yield {
+                cap: area * b.pressure,
+                stroke: floor - rock,
+                sunk: b.sunk,
+                elastic: found.bearing.elastic,
+            });
+            let back = if stiffness.is_finite() { station.state.load.max(0.0) / stiffness } else { 0.0 };
+            let rut = bearing.map_or(datum - (point.y + back).min(floor), |b| b.sunk - back).max(0.0);
             if soil.is_some() && station.state.load > 0.0 {
-                // The floor runs on along the ground's slope to the ground ahead. The station pays for the ground it
-                // presses for good, to its floor: what its elastic press adds the soil gives back behind it.
-                let under = DVec3::new(point.x, floor, point.z);
+                // The rut's floor, the lowest ground under the virgin plane, runs on along the ground's slope to the
+                // ground ahead. The station pays for the ground it presses for good, to that floor: what its elastic
+                // press adds the soil gives back behind it.
+                let under = DVec3::new(point.x, ground_is.floor.value(), point.z);
                 let ahead = under + forward * (self.way * 0.5 * (cell + CELL.value()));
                 let low = plane_height((under, ground_is.normal), ahead);
                 let onto = ground_ahead(ground, (ahead, right), width);
@@ -144,7 +159,7 @@ impl GroundTrack {
             }
             grounds.push(Some(Footing { road, soil }));
             if let Some(slot) = self.found.get_mut(k) {
-                *slot = Some(Found { sample: found, query, road, datum, stiffness });
+                *slot = Some(Found { sample: found, query, road, datum, rut, stiffness });
             }
         }
         // The drag acts where the stations that pay it stand, weighted by their shares.
@@ -158,6 +173,15 @@ impl GroundTrack {
     /// After the step: the track's own state read back ([`Track::finish`]).
     pub fn finish(&mut self, world: &World) {
         self.track.finish(world);
+    }
+
+    /// The shoes' face, world: square to the track's `heading` (world) and its sprocket's axle, rising. None where the
+    /// sprocket is gone or the face stands on its edge.
+    fn face(&self, world: &World, heading: DVec3) -> Option<DVec3> {
+        let axle = world.pose(self.track.gear.sprocket)?.rotation * self.track.gear.axle;
+        let face = heading.cross(axle).try_normalize()?;
+        let face = if face.y < 0.0 { -face } else { face };
+        (face.y > 1e-6).then_some(face)
     }
 
     /// The query for station `k`'s cell centred under `point` along `forward`: sixteen points on a 4 × 4 grid at the

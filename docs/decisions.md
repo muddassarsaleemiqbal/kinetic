@@ -15894,3 +15894,51 @@ WTH-18's boom tip 45 m up in a 14 m/s wind reads 17.625 m/s, the log law exactly
 ice and snow take the measured grip. Left for later: the snow's melt and the film's run-off into the terrain's puddles
 cell by cell, the road columns' own skin temperature, the snowplough's drift and wheels packing snow, the IP-rated water
 ingress, PV and heat seams, rail adhesion, and the weather lab and scenes W1–W5 (parts 2 and 3).
+
+## 374. A track's shoe rests on the ground it stands on: its face's normal, the highest ground under it, the soil it presses (2026-12-18)
+
+**Found by** the C2 dozer on T3's rolling loam (issue #138). Pivoting in place it dug its own pits. An end station
+half over a pit beside a loose pile was thrown off at 18 s, its hull fallen from 1.24 m to 0.50 m.
+
+**Why.** Three faults in how a station stood on uneven ground, all of one cause: the ground under a station was read
+as a plane fitted through it.
+- The station's floor was that plane lowered to the lowest ground under it. Half over a pit the floor was the pit's
+  bottom, and the station hung over it, its half on the loam carrying nothing. The failing test
+  (`a_station_half_over_a_pit_stands_on_the_ground_beside_it`) read 0 N.
+- It was pushed along that plane's normal. Over a pit's edge the plane stood 70° to 80° from level, so the station was
+  pushed out sideways; near the bedrock its row was rigid, and the loads reached meganewtons.
+- Its rut remembered its pressure from that plane too. Beside a pit the plane rose steeply behind the station, so the
+  loam it pressed remembered the pressure of a rut 70 mm deep, and the next step read that ground as sunk that far.
+
+**Decision.** A station's shoes are a rigid flat plate (Wong 2008, ch. 4), and the ground pushes a flat face back along
+the face's own normal (Johnson, *Contact Mechanics*, 1985, §5.2, the flat punch).
+- The face is square to the track's heading and its sprocket's axle. It rests on the highest ground under it, measured
+  along its normal (`kn_terrain::ground_points`, each point at its cell's centre).
+- At each of the face's 16 points whose ground reaches the face, the soil yields at Bekker's `p(z)`, `z` the depth the
+  face has reached under that point's own virgin datum, capped at the bearing capacity (§372). The station's cap is
+  the sum over the points' shares of its cell; points over a pit carry nothing. Its punch stiffness is that of the
+  area it presses.
+- A station clear of its ground shears nothing. Before, a station hanging over its ground still held its cohesion's
+  shear, slid at that cap and crept its frame down TR-06's slope with it.
+- Each cell of the rut remembers the pressure at the depth its floor reached under its own virgin ground, its bank plus
+  the depth its memory already holds (`kn_terrain::remembered_each`). A plane through the patch is not consulted.
+- The station's sinkage is the deepest its face presses the ground less its elastic press: the rut it leaves.
+- The compaction resistance is left as it was (§358): the floor of the fitted plane run on along its slope.
+
+**Tried and dropped.** Running the compaction resistance on from the station's face, or from each point's datum less
+the station's rut, both measured. Along the face TR-01 read 119.8 N against Wong's 154.2 N (22 % short): the frame
+pitches nose up as it is drawn, and the face rose over the ground ahead. From the datums TR-01 held (159.1 N against
+156.4 N) but TR-06's crawler crept 20.6 mm in its minute: the resistance then held 0.5 kN of the slope's pull instead
+of 4.8 kN, and the shoes, sheared past their peak on the brittle loam while the load came on, crept under the rest.
+Neither is kept; the resistance stays as §358 has it. At a pit's edge its fitted plane is steep, so it overstates the
+ground ahead there: that is left open.
+
+**Measured.**
+- The new test: the station half over the pit carries 7,711 N against its neighbours' 15,079 N, 0.51 of theirs, as
+  Bekker's law over half the area has it. Before: 0 N.
+- TR-01: sinkage 6.584 mm against Wong's 6.610 mm (was 6.763 mm); compaction 157.0 N against 156.4 N.
+- TR-06: drift 0.026 mm in the minute; held 98,728 N of 98,066 N. The stations' loads now fall evenly from the rear,
+  22.4 kN, to the front, which lifts clear, as a rigid frame on even supports carries the slope's pull at its height.
+  Before they ran 26.8, 24.0, 5.0, 18.9, 2.1, 0.0 and 9.9 kN, the cells' steps under the fitted plane's lowest point.
+- C2 on T3's rolling loam (`--example c2 -- run 150`): its whole cycle, pushing, reversing and turning, for 150 s,
+  sunk 36 mm to 72 mm, never thrown. Before: thrown at 18 s.

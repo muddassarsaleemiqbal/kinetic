@@ -162,16 +162,23 @@ impl Track {
         // On soil the shoes shear it (`soil`); on a rigid surface they hold by its elasticity up to the shoes'
         // Coulomb coefficient on the reference surface, scaled as a tyre's by the surface's grip.
         let sunk = footing.soil.map_or_else(|| (-gap).max(0.0), |y| y.sunk.max(0.0));
-        let shear = g.soil.filter(|s| s.class != SurfaceClass::Rigid).map_or_else(
-            || {
-                let cap = friction * g.grip.max(0.0) * station.state.load;
-                [Shear { stiffness: tangent_k, tread: 0.0, cap }; 2]
-            },
-            |s| {
-                let edge = self.plate.grouser.value() + sunk;
-                sheared(&self.plate, self.cell, &s, &station.state, (station.state.load, edge))
-            },
-        );
+        // A station clear of its ground touches nothing to shear: the soil's cohesion grips only the face it touches
+        // (Mohr–Coulomb over the contact area, Janosi & Hanamoto 1961). Held at its cohesion with no load on it, a
+        // station hanging over its ground slid at its cap and crept its whole frame down a slope with it.
+        let shear = if gap > 0.0 {
+            [IDLE_SHEAR; 2]
+        } else {
+            g.soil.filter(|s| s.class != SurfaceClass::Rigid).map_or_else(
+                || {
+                    let cap = friction * g.grip.max(0.0) * station.state.load;
+                    [Shear { stiffness: tangent_k, tread: 0.0, cap }; 2]
+                },
+                |s| {
+                    let edge = self.plate.grouser.value() + sunk;
+                    sheared(&self.plate, self.cell, &s, &station.state, (station.state.load, edge))
+                },
+            )
+        };
         let series = |i: usize| {
             let Shear { stiffness, tread, cap } = shear.get(i).copied().unwrap_or(IDLE_SHEAR);
             // The shoes' shear spring is the soil's, so the waves its motion sends into the ground damp it.

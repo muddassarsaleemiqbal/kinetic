@@ -4,9 +4,9 @@
 
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, RowSide};
-use kn_terrain::{Terrain, Weather};
+use kn_terrain::{Commit, Edit, Terrain, Weather};
 use kn_terrain_soil::{SoilKind, wetted};
-use kn_terrain_world::{MACRO_CELLS_PER_TILE, MacroCell, MacroMap, MacroTile, Strata};
+use kn_terrain_world::{CellPos, MACRO_CELLS_PER_TILE, MacroCell, MacroMap, MacroTile, Strata};
 use kn_units::{Meters, NewtonMeters, Radians, Seconds};
 
 use super::GroundTrack;
@@ -174,4 +174,43 @@ fn tr06_braked_crawler_holds_on_30_degrees_of_the_terrains_loam_for_a_minute() {
     eprintln!("drift {:.5} mm; held {held:.0} N of {pull:.0} N; sinkage {sunk:.2?} mm", drift * 1e3);
     assert!(drift < 0.5e-3, "drift {drift}");
     assert!((held.abs() - pull).abs() < 0.01 * pull, "held {held} against {pull}");
+}
+
+/// A station half over a pit stands on the ground beside it (Wong 2008, ch. 4: a track's shoes are rigid plates under
+/// its road wheels): the 20 t crawler set down on flat loam with a pit 0.25 m deep under the front half of one track's
+/// front station, its rear half on the loam. The frame stands on its other stations at their sinkage, so the shoe's
+/// rear half presses the loam beside the pit as deep as they press theirs, and at their pressure carries about half
+/// their load (Bekker's `p = k zⁿ` over half the area). A floor read at the pit's bottom left the station hanging 0.25
+/// m over it, its loam carrying nothing.
+#[test]
+fn a_station_half_over_a_pit_stands_on_the_ground_beside_it() {
+    let mut c = crawler(Radians::new(0.0));
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&LOAM)));
+    // Cells of 0.125 m: x from 1.5 m on, the front half of the front station (1.29 m to 1.80 m) and on past it, and z
+    // 0.75 m to 1.625 m, across its shoe (0.9 m to 1.5 m).
+    let pit: Vec<Commit> = (12..=20)
+        .flat_map(|x| (6..=12).map(move |z| CellPos::new(x, z)))
+        .zip(0u32..)
+        .map(|(cell, sub)| Commit { body: 9, sub, edit: Edit::Bank { cell, units: -6250 } })
+        .collect();
+    let _ = terrain.step(pit, &Weather::default(), Seconds::new(c.world.settings().step.value()));
+    let mut tracks: Vec<GroundTrack> =
+        c.tracks.drain(..).zip(1..).map(|(t, id)| GroundTrack::new(&mut c.world, t, id).unwrap()).collect();
+    let weight = MASS * c.world.settings().gravity.length();
+    let up = RowSide::Body { body: c.frame, force: DVec3::Y, point: c.at(), moment: DVec3::ZERO };
+    let hand = c.world.add_external_row(&[up], ExternalKind::Bounded { cap: weight, slope: 0.0, rate: 0.0 }).unwrap();
+    let lower = 240;
+    for k in 0..lower {
+        let cap = weight * (0.5 + 0.5 * libm::cos(core::f64::consts::PI * f64::from(k) / f64::from(lower)));
+        assert!(c.world.set_external_row(hand, ExternalKind::Bounded { cap, slope: 0.0, rate: 0.0 }));
+        step(&mut c, &mut tracks, &mut terrain);
+    }
+    assert!(c.world.remove_external_row(hand));
+    for _ in 0..120 {
+        step(&mut c, &mut tracks, &mut terrain);
+    }
+    let loads: Vec<f64> = tracks[0].track().stations.iter().map(|s| s.state.load).collect();
+    let others = loads[1..6].iter().sum::<f64>() / 5.0;
+    eprintln!("front station {:.0} N; the middle five {others:.0} N each; loads {loads:.0?}", loads[6]);
+    assert!(loads[6] > 0.25 * others, "the station over the pit carries {} N against {others} N", loads[6]);
 }

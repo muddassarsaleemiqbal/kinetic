@@ -11,6 +11,9 @@ mod sample;
 mod tests;
 
 pub use law::bank_law;
-pub use memory::{Virgin, compaction_ahead, ground_ahead, pressed_depth, remembered, remembered_on, standing, virgin};
+pub use memory::{
+    GroundPoint, Virgin, compaction_ahead, ground_ahead, ground_points, pressed_depth, remembered, remembered_each,
+    remembered_on, standing, virgin,
+};
 pub use rut::{plane_height, plane_rut_edits, rim_rut_edits, rut_edits, rut_floor, rut_height};
 pub use sample::{SURFACE_TEMPERATURE, sample};

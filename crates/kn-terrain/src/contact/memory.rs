@@ -75,34 +75,52 @@ pub struct Virgin {
     pub floor: Meters,
 }
 
-/// The virgin ground under the patch `q` that `found` answered: at each sample point the bank's height (the surface
-/// less its loose soil) plus the depth Bekker's virgin curve reaches at `width` under the pressure that cell remembers
-/// ([`pressed_depth`]), and the least-squares plane through those heights, each placed at the centre of the cell it was
-/// read from. Where a rut has been pressed it is the ground as it stood before (Bekker 1969; Holm 1969), so a contact
-/// half on its own rut and half on fresh ground reads the ground's own slope, not a step up the length of its patch,
-/// and measures its sinkage from the ground it pressed.
-///
-/// A cell's height is its centre's: placed at the sample point instead, a hillside read as its cells' steps, every
-/// cell a sample point's offset from its centre too high or too low, and the patch's floor a step under the hill
-/// (decisions §358).
+/// One sample point of the ground under a patch ([`ground_points`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GroundPoint {
+    /// The centre of the cell the point was read from, level, from the patch's centre, world.
+    pub at: DVec3,
+    /// The ground's height there, its loose soil on it.
+    pub surface: Meters,
+    /// The virgin datum's height there: the bank's height (the surface less its loose soil) plus the depth Bekker's
+    /// virgin curve reaches at the contact's width under the pressure that cell remembers ([`pressed_depth`]).
+    pub datum: Meters,
+}
+
+/// The ground under the patch `q` that `found` answered, at each of its sample points, each placed at the centre of
+/// the cell it was read from: a cell's height is its centre's. Placed at the sample point instead, a hillside read as
+/// its cells' steps, every cell a sample point's offset from its centre too high or too low, and the patch's floor a
+/// step under the hill (decisions §358).
 #[must_use]
-pub fn virgin(world: &World, q: &PatchQuery, found: &PatchSample, width: Meters) -> Virgin {
+pub fn ground_points(world: &World, q: &PatchQuery, found: &PatchSample, width: Meters) -> Vec<GroundPoint> {
     let centre = DVec3::new(q.centre[0].value(), 0.0, q.centre[2].value());
     let level = |v: [f64; 3]| DVec3::new(v[0], 0.0, v[2]).normalize_or_zero();
     let (forward, right) = (level(q.forward), level(q.right));
     let count = usize::from(q.sample_count).min(MAX_SAMPLES);
-    let points: Vec<(f64, f64, f64, f64)> = q
-        .sample_offsets
+    q.sample_offsets
         .iter()
         .zip(found.point_heights.iter().zip(&found.point_loose))
         .take(count)
         .map(|(&(f, r), (h, l))| {
             let p = centre + forward * f.value() + right * r.value();
             let cell = CellPos::under(Meters::new(p.x), Meters::new(p.z));
-            let at = middle(cell) - centre;
             let datum = h.value() - l.value() + pressed_depth(world, cell, width).value();
-            (at.dot(forward), at.dot(right), datum, h.value())
+            GroundPoint { at: middle(cell) - centre, surface: *h, datum: Meters::new(datum) }
         })
+        .collect()
+}
+
+/// The virgin ground under the patch `q` that `found` answered: the least-squares plane through its points' virgin
+/// datums ([`ground_points`]). Where a rut has been pressed it is the ground as it stood before (Bekker 1969; Holm
+/// 1969), so a contact half on its own rut and half on fresh ground reads the ground's own slope, not a step up the
+/// length of its patch, and measures its sinkage from the ground it pressed.
+#[must_use]
+pub fn virgin(world: &World, q: &PatchQuery, found: &PatchSample, width: Meters) -> Virgin {
+    let level = |v: [f64; 3]| DVec3::new(v[0], 0.0, v[2]).normalize_or_zero();
+    let (forward, right) = (level(q.forward), level(q.right));
+    let points: Vec<(f64, f64, f64, f64)> = ground_points(world, q, found, width)
+        .iter()
+        .map(|g| (g.at.dot(forward), g.at.dot(right), g.datum.value(), g.surface.value()))
         .collect();
     let n = f64::from(u32::try_from(points.len()).unwrap_or(0));
     if n < 1.0 {
@@ -174,6 +192,29 @@ pub fn remembered_on(
                 let law = bank_law(world, cell, floor);
                 let over = plane_height(datum, middle(cell)).value();
                 let reached = Meters::new((over - rut_height(floor).value()).max(0.0));
+                let pressure = Pascals::new(law.pressure(width, reached).value().min(most.value()).max(0.0));
+                Edit::Press { cell, floor, pressure, berms, right }
+            }
+            other => other,
+        })
+        .collect()
+}
+
+/// [`remembered`] with each cell's depth measured from its own virgin datum as it stood before the press: its bank's
+/// height plus the depth Bekker's virgin curve reaches at `width` under the pressure the cell already remembers
+/// ([`pressed_depth`]), as [`ground_ahead`] reads the ground a contact rolls onto (Bekker 1969; Holm 1969). A plane
+/// datum fitted through the patch read a pit's edge as a steep hill: a flat face pressing the ground beside the pit
+/// remembered the pressure of a rut its fall down that hill deep, and the next step read that ground as sunk that far
+/// (decisions §374).
+#[must_use]
+pub fn remembered_each(world: &World, edits: Vec<Edit>, width: Meters, most: Pascals) -> Vec<Edit> {
+    edits
+        .into_iter()
+        .map(|edit| match edit {
+            Edit::Press { cell, floor, berms, right, .. } => {
+                let law = bank_law(world, cell, floor);
+                let datum = units_m(world.solid_units(cell)) + pressed_depth(world, cell, width).value();
+                let reached = Meters::new((datum - rut_height(floor).value()).max(0.0));
                 let pressure = Pascals::new(law.pressure(width, reached).value().min(most.value()).max(0.0));
                 Edit::Press { cell, floor, pressure, berms, right }
             }

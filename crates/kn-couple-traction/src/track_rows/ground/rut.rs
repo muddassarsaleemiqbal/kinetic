@@ -1,8 +1,7 @@
 //! The rut a track's stations leave where the soil yielded under them.
 
-use kn_math::DVec3;
 use kn_physics::World;
-use kn_terrain::{Commit, plane_rut_edits, remembered_on, standing};
+use kn_terrain::{Commit, plane_rut_edits, remembered_each, standing};
 use kn_terrain_contact::{PatchCommit, SurfaceClass};
 use kn_terrain_world::{UNIT, World as Ground};
 use kn_units::{Meters, Pascals};
@@ -15,9 +14,9 @@ impl GroundTrack {
     ///
     /// The station's bottom stands past the floor of the step's road by the soil's elastic press under its load, which
     /// springs back once it has passed, and by what yielded (`super`): its cell is pressed that much under the floor,
-    /// along the ground's slope, no deeper than the bedrock, and each of its ground's cells remembers the virgin
-    /// pressure at the depth its floor reached ([`kn_terrain::remembered_on`], the datum lying along the ground's
-    /// slope), no more than the soil's bearing capacity at the depth it stands under its rut's walls.
+    /// along its face, no deeper than the bedrock, and each of its ground's cells remembers the virgin pressure at the
+    /// depth its floor reached under that cell's own virgin ground ([`kn_terrain::remembered_each`]), no more than the
+    /// soil's bearing capacity at the depth it stands under its rut's walls.
     #[must_use]
     pub fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
         let Some(pose) = world.pose(self.track.gear.frame) else { return Vec::new() };
@@ -63,8 +62,7 @@ impl GroundTrack {
                 slip_displacement: [Meters::new(0.0); 2],
                 lateral_berm_bias: 0.0,
             };
-            let datum = (DVec3::new(q.centre[0].value(), found.datum, q.centre[2].value()), tilt);
-            edits.extend(remembered_on(ground, plane_rut_edits(&commit, tilt), datum, width, most));
+            edits.extend(remembered_each(ground, plane_rut_edits(&commit, tilt), width, most));
         }
         edits
             .into_iter()
