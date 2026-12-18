@@ -1,0 +1,17 @@
+[package]
+name = "kn-person-interact"
+version = "0.1.0"
+description = "The person's hands on the world: reaching controls with the arm and a leaning torso, the hand's force limits and grip, hand-over-hand on a steering wheel, cab doors' clearance, three-point climbing, carrying and pushing within a person's limits, and probes on live ports."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-units.workspace = true
+kn-person-body.workspace = true
+kn-person-motion.workspace = true
+
+[lints]
+workspace = true

@@ -97,6 +97,7 @@ kn-flood airwater 11
 kn-person-body person 10
 kn-person-balance person 11
 kn-person-motion person 12
+kn-person-interact person 13
 
 kn-couple couple 20
 kn-couple-terrain couple 21

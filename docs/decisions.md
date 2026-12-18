@@ -17272,3 +17272,50 @@ both feet on the ground, no step, the pelvis 0.3° from upright and turned 3.4°
 down that far before the weight goes over the hanging side. Walking onto uneven ground (§416's stairs) is not done.
 
 **Estimates (no public source in hand):** the 5 mm level band; the straighter leg at 0.995 of its length.
+
+## 419. `kn-person-interact`: reaching with a leaning torso, the hand's caps, the wheel, cab openings, the ladder, carrying and pushing, probes (plan 1.34, part 5) (2026-12-18)
+
+**Context.** §2.2 and §3 of `person-motion-interaction.md` give the hands' laws: reaching controls, the hand's force
+caps, the steering wheel's hand-over-hand, cab entry, three-point climbing, carrying and pushing, tools on ports.
+`kn-person-interact` (person, rank 13, §415) holds them as laws on plain numbers; the world's half is
+`kn-couple-person`'s.
+
+**Decision.**
+- **Reach.** The arm is `kn-person-motion`'s limb solved from the shoulder in the torso's frame. A grip up to 0.28 m
+  past its reach leans the torso about the lumbar joint by damped least squares on the lumbar's rotation (Buss 2004,
+  `λ = 0.08`), clamped to the lumbar's range and to a belt's slack, aiming the shoulder to 0.995 of the arm's reach of
+  the wrist. §2.2 says two iterations; four are used, the clamp undoing part of each (a 0.15 m lean reached in four).
+  Past 0.28 m, or not reached, the grip is refused.
+- **The hand's caps** are the middle of the design's bands: 150 N for one hand's lever pull seated (120–180), 100 N
+  tangential on a rim per hand (80–120), 550 N pull-off on a rung (450–650), wet or icy holds 45 % less, the assist
+  1.5 times with half the loss. The rendered hand's pose (preset, diameter, closure, thumb, index) is five bytes.
+- **The wheel.** No holding hand is carried past 140° from home; once both hands have been carried 70° together, the
+  one carried further lets go and grips again at home after 0.25 s, so they stagger and one always holds; a hand at
+  140° whose partner is away stops the wheel until it is back.
+- **Cab openings.** A locked or blocked door refuses; the crouched body (0.48 × 1.05 m, crawling 0.88 m high, §3.1)
+  must fit the opening's section, its width across the narrower side: a straight sweep through a flat opening.
+- **The ladder** is the reduced climber: the four limbs' holds as states, one limb moving a rung at a time in the
+  order right hand, right foot, left hand, left foot; the hands' pull about the feet by statics, `(W d + F h_F) / h_H`;
+  a hand lets go only when the other alone carries the pull with a 1.25 margin on its cap, and the nearer the pull is
+  to the cap the slower each move. A broken rung releases the limb on it; with the assist, the limb grips the nearest
+  whole rung below.
+- **Carrying** goes by the mass's band (§3.3): one hand to 12 kg, two to 25 kg (1.45 m/s, no ladder), braced to 50 kg
+  (0.85 m/s), refused above; the feet's load rises by `m g`. **Pushing** holds the lesser of the muscles' 415 N at
+  first and 250 N sustained (the middles of Snook & Ciriello's bands as §3.3 gives them) and the boots' `μ N`.
+- **A meter** across a port reads `V R_in / (R_in + R_s)`, `R_in` 10 MΩ.
+
+**Checked.** Reach: 0.45 m ahead by the arm alone; 0.152 m past the arm by a 21.7° lean, the grip point within
+3e-16 m; a 5° belt's slack refuses it; 1.5 m away refused. PER-10 (c) wheel to +360° and −360° at 2 rad/s at 240 Hz:
+19 re-grips, a hand never carried past 98.4°, one hand always holding. PER-11's openings: the 0.85 m door crouched,
+locked and blocked refused, the 0.35 m hatch 0.13 m too narrow, a 0.6 × 0.9 m hatch crawled. PER-12 (reduced): a 4 m
+ladder dry in 8.40 s with never fewer than three holds and the lone hand's pull 140 N; icy in a 15 m/s gust (96 N)
+13.77 s, the pull 209 N under the icy 302.5 N cap; a broken rung releases cleanly and the assist grips the rung
+below. PER-13 (a) 25 kg two-handed, 245.17 N more on the feet, 60 kg refused; (b) 250 N on dry concrete, the boots
+sliding at 78.45 N on ice. A 12.72 V source read within 0.1 %.
+
+**Left.** The climb in the world (the fifteen-body tree on rungs through grip rows) is not done; PER-12 is checked on
+the reduced climber only. The design's "0.05–0.28 m" lean band is read as up to 0.28 m.
+
+**Estimates (no public source in hand):** the band middles above (the bands are the design's); the four DLS steps and
+0.995 aim; the wheel's 70° stagger and 0.25 s re-grip; the climber's 0.15 s move, 1.25 margin, 0.25 m hang, 1.4 m
+hand height and 1.0 m gust height; the gust's 0.7 m² drag area.

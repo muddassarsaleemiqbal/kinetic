@@ -110,6 +110,15 @@ impl Limb {
         STRETCHED * (self.upper.value() + self.lower.value())
     }
 
+    /// The tip's offset from the end joint on side `side`, in the end segment's rest frame (the left mirrored).
+    #[must_use]
+    pub fn tip_of(&self, side: kn_person_body::skeleton::Side) -> DVec3 {
+        match side {
+            kn_person_body::skeleton::Side::Right => self.tip,
+            kn_person_body::skeleton::Side::Left => DVec3::new(self.tip.x, self.tip.y, -self.tip.z),
+        }
+    }
+
     /// The nearest the end joint folds to the root, m.
     #[must_use]
     pub fn fold(&self) -> f64 {

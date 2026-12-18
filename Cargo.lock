@@ -4098,6 +4098,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-person-interact"
+version = "0.1.0"
+dependencies = [
+ "kn-math",
+ "kn-person-body",
+ "kn-person-motion",
+ "kn-units",
+]
+
+[[package]]
 name = "kn-person-motion"
 version = "0.1.0"
 dependencies = [
