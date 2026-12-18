@@ -15,7 +15,7 @@ mod mud;
 mod roads;
 mod site;
 mod steering;
-mod tillage;
+pub(crate) mod tillage;
 pub(crate) mod trench;
 
 pub use budget::{TerrainBudget, TerrainKind};

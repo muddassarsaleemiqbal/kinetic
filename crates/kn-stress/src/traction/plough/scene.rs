@@ -1,0 +1,182 @@
+//! C4's scene, its budget and its measurement: T4's field (`terrain.md` §7.1), pressed by its traffic, with its four
+//! tractors' strips, `k` fields side by side at scale `k`.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
+
+use kn_math::DVec3;
+use kn_physics::{Settings, World};
+use kn_terrain::{Terrain, Weather};
+use kn_terrain_soil::SoilKind;
+use kn_terrain_world::{MacroMap, Strata};
+
+use super::Tractor;
+use super::tractor::inner;
+use crate::terrain::tillage::{FIELD, STRIP, STRIPS, path, press_fields, tractor};
+use crate::terrain::{Machine, Site};
+use crate::traction::c2::{Budget, Measured};
+
+/// C4's budget at 1× (four tractors), ms a 60 fps frame of four steps: the traction's share (the tyres' rows and
+/// ruts) and the whole, average and worst (`tyres-tracks-rail.md` §6.2).
+pub const BUDGET: Budget = Budget { traction: (0.3, 0.7), total: (3.5, 6.0) };
+
+/// 40 µm units in a metre.
+const PER_METER: i64 = 25_000;
+
+/// What a tractor showed after its last step: its frame's centre and its speed along its heading, m/s; its plough's
+/// draft, N; whether it is ploughing; and for each tyre (rear left, rear right, front left, front right) its thrust
+/// along its heading, its load and its compaction resistance, N, its sinkage, m, and its slip.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reading {
+    /// The frame's centre.
+    pub at: DVec3,
+    /// Its speed along its heading.
+    pub speed: f64,
+    /// The plough's draft.
+    pub draft: f64,
+    /// Whether it is on a straight, its plough in.
+    pub working: bool,
+    /// How far the hitch stands raised from the plough's working place, rad.
+    pub raised: f64,
+    /// The plough's frame's centre.
+    pub plough: DVec3,
+    /// What the plough's heels carry, N.
+    pub heels: f64,
+    /// The drag of the heels' landsides along the furrow floor, N.
+    pub drag: f64,
+    /// The lift's push on the hinge, N·m.
+    pub lift: f64,
+    /// Where the driver has set the lift's lever for work, rad raised.
+    pub lever: f64,
+    /// How far the tractor's nose stands up, rad.
+    pub pitch: f64,
+    /// Each tyre's thrust.
+    pub thrust: Vec<f64>,
+    /// Each tyre's load.
+    pub loads: Vec<f64>,
+    /// Each tyre's compaction resistance.
+    pub resist: Vec<f64>,
+    /// Each tyre's sinkage.
+    pub sinkage: Vec<f64>,
+    /// Each wheel's slip.
+    pub slip: Vec<f64>,
+}
+
+/// What a tractor shows the scene: its tyres' time, ns, summed, and its reading.
+#[derive(Debug, Default)]
+pub struct Gauge {
+    clock: AtomicU64,
+    reading: Mutex<Reading>,
+}
+
+impl Gauge {
+    pub(super) fn add(&self, start: Instant) {
+        let ns = u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX);
+        self.clock.fetch_add(ns, Ordering::Relaxed);
+    }
+
+    pub(super) fn set(&self, reading: Reading) {
+        *self.reading.lock().unwrap_or_else(PoisonError::into_inner) = reading;
+    }
+
+    fn reading(&self) -> Reading {
+        self.reading.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+/// C4 at scale `k`: `k` of T4's fields, each with its four tractors.
+pub struct Scene {
+    /// The site: the world, the terrain and the tractors.
+    pub site: Site,
+    gauges: Vec<Arc<Gauge>>,
+}
+
+impl Scene {
+    /// `k` fields; `None` where a tractor cannot be built.
+    #[must_use]
+    pub fn new(k: u32) -> Option<Self> {
+        Self::with(k, &[0, 2, 3, 5])
+    }
+
+    /// `k` fields with tractors on the strips `strips` of each (T4's tractors work strips 0, 2, 3 and 5).
+    #[must_use]
+    pub fn with(k: u32, strips: &[u32]) -> Option<Self> {
+        let m = |x: i64| x * PER_METER;
+        let map = MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, m(3) / 10), (SoilKind::Clay, m(3))]));
+        let mut world = World::new(Settings::default());
+        let (mut machines, mut gauges): (Vec<Box<dyn Machine>>, _) = (Vec::new(), Vec::new());
+        let kind = tractor();
+        let mut id = 1u32;
+        let fields: Vec<f64> = (0..k.max(1)).map(|f| FIELD * f64::from(f)).collect();
+        for z0 in &fields {
+            for j in strips.iter().filter(|j| **j < STRIPS) {
+                let middle = z0 + STRIP * (f64::from(*j) + 0.5);
+                let gauge = Arc::new(Gauge::default());
+                let t = Tractor::new(&mut world, id, path(&kind, middle, STRIP, inner()), Arc::clone(&gauge))?;
+                machines.push(Box::new(t));
+                gauges.push(gauge);
+                id += 1;
+            }
+        }
+        let mut terrain = Terrain::new(map);
+        let pressed: Vec<(f64, f64)> = fields.iter().map(|z| (*z, FIELD)).collect();
+        press_fields(&mut terrain, &pressed);
+        Some(Self { site: Site::new(world, terrain, Weather::default(), machines), gauges })
+    }
+
+    /// One 60 fps frame of four steps: its wall time, ms, the whole and the tyres' share.
+    pub fn frame(&mut self) -> (f64, f64) {
+        let before: u64 = self.gauges.iter().map(|g| g.clock.load(Ordering::Relaxed)).sum();
+        let start = Instant::now();
+        let _ = self.site.frame();
+        let total = start.elapsed().as_secs_f64() * 1e3;
+        let after: u64 = self.gauges.iter().map(|g| g.clock.load(Ordering::Relaxed)).sum();
+        (total, u32::try_from(after.saturating_sub(before) / 1000).map_or(f64::MAX, f64::from) / 1e3)
+    }
+
+    /// What each tractor showed after the last step.
+    #[must_use]
+    pub fn readings(&self) -> Vec<Reading> {
+        self.gauges.iter().map(|g| g.reading()).collect()
+    }
+}
+
+/// C4 at scale `k` (`Scene::new`).
+#[must_use]
+pub fn scene(k: u32) -> Option<Scene> {
+    Scene::new(k)
+}
+
+/// `k` fields run `warm` frames, then `frames` timed. `None` if the scene cannot be built.
+#[must_use]
+pub fn measure(k: u32, warm: u32, frames: u32) -> Option<Measured> {
+    let mut scene = Scene::new(k)?;
+    for _ in 0..warm {
+        let _ = scene.frame();
+    }
+    let mut m = Measured::default();
+    for _ in 0..frames {
+        let (total, traction) = scene.frame();
+        m.traction = (m.traction.0 + traction, m.traction.1.max(traction));
+        m.total = (m.total.0 + total, m.total.1.max(total));
+    }
+    let n = f64::from(frames.max(1));
+    (m.traction.0, m.total.0) = (m.traction.0 / n, m.total.0 / n);
+    Some(m)
+}
+
+/// The site's hash after `frames` frames of `k` fields on the pool's threads, and on a pool of one thread.
+#[must_use]
+pub fn determinism(k: u32, frames: u32) -> (Option<u64>, Option<u64>) {
+    let run = || {
+        let mut scene = Scene::new(k)?;
+        for _ in 0..frames {
+            let _ = scene.frame();
+        }
+        Some(scene.site.hash())
+    };
+    let wide = run();
+    let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().ok().and_then(|pool| pool.install(run));
+    (wide, one)
+}

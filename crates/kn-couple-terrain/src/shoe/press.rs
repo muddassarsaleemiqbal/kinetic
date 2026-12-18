@@ -331,6 +331,20 @@ impl Shoe {
             && world.set_external_row(along, hold(resist))
     }
 
+    /// Lifts the contact clear of the ground for the coming step, as a plough body's heel is when its share leaves
+    /// the land: its rows hold nothing and it leaves no rut, and where it comes down again it reads the ground afresh.
+    /// False where the world refused a row.
+    pub fn lift(&mut self, world: &mut World) -> bool {
+        self.found = None;
+        self.ground = None;
+        self.depth = 0.0;
+        let [support, sideways, along] = self.rows;
+        let none = ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 };
+        world.set_external_row(support, ExternalKind::Crush { gap: IDLE, cap: 0.0, stroke: 0.0 })
+            && world.set_external_row(sideways, none)
+            && world.set_external_row(along, none)
+    }
+
     /// The width the soil's law is read at: the patch's lesser side on a shoe, the wheel's width on a wheel (Wong 2008,
     /// §4.1).
     fn contact_width(&self, patch: Patch) -> f64 {

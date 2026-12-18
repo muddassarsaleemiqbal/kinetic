@@ -17010,3 +17010,53 @@ changes, so TY-06 and the other 47 tests are untouched. Now: 33.92 mm (the whole
 up to twice what their width carries. Carried on their share alone, the half-tread tyre sank past the loam's bearing
 capacity, whose remembered pressure no longer gives back the virgin datum, and the datum's slope along a two-cell
 patch ran away. Recorded; it wants the memory past bearing capacity fixed first.
+
+## 411. C4: tractors ploughing on their own tyres, a position-controlled hitch and landside heels (2026-12-18)
+
+**What.** Scene C4 (`tyres-tracks-rail.md` §6.1; `kn_stress::traction::plough`, bench `examples/c4.rs`): T4's four
+10 t tractors, each now on its four `GroundTyre`s (650/65R38 rear, 540/65R28 front, three quarters liquid ballast),
+steered through its front knuckles by T4's Stanley rule, pulling a fully mounted six-body plough (6 × 0.35 m at 0.2 m)
+along T4's laps. Its test (`c4_a_tractor_pulls_its_plough_steadily_against_its_draft`): over the steady stretch of
+the first furrow the tyres' pull, 18.42 kN, balances the bodies' draft and the heels' drag, 17.88 kN, within 3 % (5 %
+asked: at a steady speed the forces along the furrow sum to nothing); speed 2.501 m/s (2.5 asked); slips 3.5–4.6 %;
+every tick of soil accounted for; one hash on 1 thread and on the pool.
+
+**Decided, with why.**
+- **The hitch is on position control** (ASABE S217.12; Srivastava, Goering, Rohrbach and Buckmaster, *Engineering
+  Principles of Agricultural Machines*, 2nd ed., 2006, ch. 3–4): the plough is its own body hinged at the lower
+  links' pivot (one hinge, an estimate); a single-acting lift row holds it at its working place, can only lift, and
+  lets it down no faster than its valve (0.35 rad/s: links through ~0.7 rad in ~2 s, manufacturers' tables). The
+  driver resets the lever slowly (2 s) toward 0.2 m depth read at the bodies' lips, and, while the bodies in the
+  ground carry the plough and the lift idles, leaves the lever where the plough stands rather than winding it on.
+- **Each body has a landside heel** (a `Shoe`, 0.5 × 0.1 m) on the floor its share has just cut, carrying the bodies'
+  pull down and their side push (Srivastava ch. 4). `Shoe::lift` idles a shoe out of the ground (new).
+- **Front ballast, 1.1 t on the nose 3.5 m ahead of the rear axle**, so the front axle carries 20 % with the plough
+  raised (Regulation (EU) 2015/208, Annex XV).
+- **The crane that lets the tractor down lifts at its mass centre**, and the tractor **pulls away over 5 s** after
+  it (peak 0.79 m/s², under 0.1 g).
+- **Wheel speeds follow the steering the knuckles stand at**, not the steering asked.
+- **Its laps are as tight as its steering can follow**: innermost half width `L / sin(0.75 δ_lock)` = 4.27 m
+  (Gillespie, *Fundamentals of Vehicle Dynamics*, 1992, ch. 6: the front axle runs on `L / sin δ`). T4's 2.5 m is
+  for its drive-row rigs, which no lock bounds; `Path` now carries its innermost half width (T4's unchanged).
+
+**Levers tried and dropped (measured, so nobody repeats them).**
+- *Float hitch with a gauge wheel:* the wheel sank in the soft loam carrying 20 kN with 21 kN of rolling resistance,
+  the plough dropped 0.2 m and the draft ran past 100 kN.
+- *No ballast, crane at the frame's centre, pull-away while being let down:* front loads 0, pitch to 0.3 rad.
+- *No heels:* the bodies' suction, about the draft, pitched the tractor and dug them deeper.
+- *Lever wound on while the heels carried the plough:* it reached −0.42 rad; on the headland the plough came down
+  1 m into the ground.
+- *2.5 m laps:* the front axle cannot run under 2.6 m at this lock; the steering saturated, the tractor swung 2 m off
+  its line and broke up.
+- *Look-ahead on the bend term (half the lock's slew):* turned in early and cut the bend.
+- *The driver keeping place by the front axle instead of T4's clock:* the tractor weaved ±2 m, growing; T4's rule
+  (`u = V + GAIN·along`) settles on the line to the centimetre.
+
+**Draft** 13.24 kN against ASABE D497.5's 31.3 kN for medium soil at 9 km/h (`0.70 (652 + 5.1 S²) W T`): 0.42, the
+tool model's known gap (#109), recorded, not tuned.
+
+**Budget** (§6.2: tyres ≤ 0.3/0.7 ms, total ≤ 3.5/6.0 ms): at 1× after 700 frames, tyres 1.94/2.20 ms and the whole
+174.6/333.7 ms a frame. Over; left for the speed phase.
+
+**Open.** On the third pass, at about 86 s, a front tyre crossing the first furrow's start digs itself in, the tractor
+stalls and rears; filed, next.

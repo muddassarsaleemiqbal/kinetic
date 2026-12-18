@@ -34,50 +34,50 @@ use kn_couple_terrain::{Shoe, Throw, Tine};
 /// 40 µm units in a metre.
 const PER_METER: i64 = 25_000;
 /// A field, 100 m square, in six strips; the tines work from x = 15 m to 85 m.
-const FIELD: f64 = 100.0;
-const STRIPS: u32 = 6;
-const WORKED: [f64; 2] = [15.0, 85.0];
+pub(crate) const FIELD: f64 = 100.0;
+pub(crate) const STRIPS: u32 = 6;
+pub(crate) const WORKED: [f64; 2] = [15.0, 85.0];
 /// The innermost lap's half width, m.
-const INNER: f64 = 2.5;
+pub(crate) const INNER: f64 = 2.5;
 /// The speed along the path, m/s, the time it takes to reach it and to let the machine down, s.
-const SPEED: f64 = 2.5;
-const START: f64 = 2.0;
+pub(crate) const SPEED: f64 = 2.5;
+pub(crate) const START: f64 = 2.0;
 /// How fast the drive takes up a miss in place and in heading, 1/s.
-const GAIN: f64 = 2.0;
+pub(crate) const GAIN: f64 = 2.0;
 /// The field's pressing by its traffic before the scene, Pa.
 const PRESSED: f64 = 200e3;
 /// The Stanley rule's softening speed, m/s (Hoffmann et al. 2007), and a tractor's steering lock, degrees.
-const SOFT: f64 = 1.0;
-const LOCK: f64 = 50.0;
+pub(crate) const SOFT: f64 = 1.0;
+pub(crate) const LOCK: f64 = 50.0;
 /// The rows' caps: far above any drive, so the drives are ideal.
 const DRIVE: f64 = 1e8;
 
 /// A tine on a rig: its lip's middle in the body's frame, its width, its face's rake (degrees) and its throw.
-struct TineAt {
-    at: DVec3,
-    width: f64,
-    rake: f64,
-    throw: Throw,
+pub(crate) struct TineAt {
+    pub(crate) at: DVec3,
+    pub(crate) width: f64,
+    pub(crate) rake: f64,
+    pub(crate) throw: Throw,
 }
 
 /// A rig: its body's size and mass; its wheels (axle in the body's frame, radius and width) or track shoes (middle,
 /// length and width); its tines; and its swath, how far apart its passes lie.
-pub(super) struct Kind {
-    size: DVec3,
-    mass: f64,
-    wheels: Vec<(DVec3, [f64; 2])>,
-    shoes: Vec<(DVec3, [f64; 2])>,
-    tines: Vec<TineAt>,
-    swath: f64,
+pub(crate) struct Kind {
+    pub(crate) size: DVec3,
+    pub(crate) mass: f64,
+    pub(crate) wheels: Vec<(DVec3, [f64; 2])>,
+    pub(crate) shoes: Vec<(DVec3, [f64; 2])>,
+    pub(crate) tines: Vec<TineAt>,
+    pub(crate) swath: f64,
     /// A wheeled machine's rear and steered front axle along its `x`; a tracked one turns on its tracks.
-    axles: Option<[f64; 2]>,
+    pub(crate) axles: Option<[f64; 2]>,
 }
 
 /// A 10 t farm tractor with a six-furrow mouldboard plough: rear tyres 0.85 m in radius and 0.6 m wide, fronts
 /// 0.6 m and 0.4 m, 2.6 m apart along and 1.9 m across; six bodies 0.35 m wide, 0.2 m deep, the share at a 25° rake
 /// and the mouldboard turning 40° (`terrain.md` §4.2 D), 0.8 m apart along and stepped a furrow across, the front one
 /// on the open furrow's side, each throwing its slice a furrow over.
-pub(super) fn tractor() -> Kind {
+pub(crate) fn tractor() -> Kind {
     let size = DVec3::new(4.4, 1.6, 2.4);
     let bottom = -0.5 * size.y;
     let (rear, front) = ([0.85, 0.6], [0.6, 0.4]);
@@ -86,15 +86,23 @@ pub(super) fn tractor() -> Kind {
         wheels.push((DVec3::new(-1.0, bottom, z), rear));
         wheels.push((DVec3::new(1.6, bottom - (rear[0] - front[0]), z), front));
     }
-    let tines = (0..6u32)
+    let tines = plough(bottom - rear[0]);
+    Kind { size, mass: 10_000.0, wheels, shoes: Vec::new(), tines, swath: 2.1, axles: Some([-1.0, 1.6]) }
+}
+
+/// How deep the plough's bodies work, m.
+pub(crate) const FURROW: f64 = 0.2;
+
+/// The six-furrow plough on a tractor whose ground lies at `ground` in its frame, as [`tractor`] mounts it.
+pub(crate) fn plough(ground: f64) -> Vec<TineAt> {
+    (0..6u32)
         .map(|i| TineAt {
-            at: DVec3::new(-3.0 - 0.8 * f64::from(i), bottom - rear[0] - 0.2, 0.875 - 0.35 * f64::from(i)),
+            at: DVec3::new(-3.0 - 0.8 * f64::from(i), ground - FURROW, 0.875 - 0.35 * f64::from(i)),
             width: 0.35,
             rake: 25.0,
             throw: Throw::Turned { turn: Radians::new(40f64.to_radians()), side: Meters::new(0.35) },
         })
-        .collect();
-    Kind { size, mass: 10_000.0, wheels, shoes: Vec::new(), tines, swath: 2.1, axles: Some([-1.0, 1.6]) }
+        .collect()
 }
 
 /// A 40 t crawler dozer, as T3's (§143), with a rear ripper of three shanks 0.1 m wide and 1 m apart, 0.6 m deep
@@ -118,21 +126,23 @@ pub(super) fn dozer() -> Kind {
 /// A strip's path: laps about the line `z = middle`, from `WORKED` widened by `reach` (so the last tine leaves the
 /// worked ground before the turn), each lap a swath wider, back to the innermost after `laps`.
 #[derive(Clone, Copy)]
-struct Path {
-    middle: f64,
-    reach: f64,
-    swath: f64,
-    laps: u32,
+pub(crate) struct Path {
+    /// The innermost lap's half width, m.
+    pub(crate) inner: f64,
+    pub(crate) middle: f64,
+    pub(crate) reach: f64,
+    pub(crate) swath: f64,
+    pub(crate) laps: u32,
 }
 
 impl Path {
     /// The lap `n`'s half width.
     fn half(self, n: u32) -> f64 {
-        INNER + self.swath * f64::from(n % self.laps.max(1))
+        self.inner + self.swath * f64::from(n % self.laps.max(1))
     }
 
     /// The lap `n`'s length.
-    fn length(self, n: u32) -> f64 {
+    pub(crate) fn length(self, n: u32) -> f64 {
         let straight = WORKED[1] - WORKED[0] + 2.0 * self.reach;
         let (r, next) = (self.half(n), self.half(n + 1));
         2.0 * straight + core::f64::consts::PI * (r + 0.5 * (r + next))
@@ -140,7 +150,7 @@ impl Path {
 
     /// The point `s` metres into lap `n` (x, z), its heading (forward is `(cos θ, 0, -sin θ)`), the heading's rate
     /// per metre, and whether it is on a straight.
-    fn at(self, n: u32, s: f64) -> (f64, f64, f64, f64, bool) {
+    pub(crate) fn at(self, n: u32, s: f64) -> (f64, f64, f64, f64, bool) {
         let pi = core::f64::consts::PI;
         let (a, b) = (WORKED[0] - self.reach, WORKED[1] + self.reach);
         let (r, next) = (self.half(n), self.half(n + 1));
@@ -342,7 +352,7 @@ impl Machine for Rig {
 }
 
 /// `a` brought into (-π, π].
-fn wrap(a: f64) -> f64 {
+pub(crate) fn wrap(a: f64) -> f64 {
     let tau = core::f64::consts::TAU;
     let r = libm::remainder(a, tau);
     if r <= -core::f64::consts::PI { r + tau } else { r }
@@ -417,7 +427,7 @@ fn press(terrain: &mut Terrain, fields: u32) {
 }
 
 /// Each field `(z, width)`, 100 m along x from x = 0 and `width` across from `z`, pressed as [`press`] does.
-pub(super) fn press_fields(terrain: &mut Terrain, fields: &[(f64, f64)]) {
+pub(crate) fn press_fields(terrain: &mut Terrain, fields: &[(f64, f64)]) {
     let cells = |metres: f64| CellPos::under(Meters::new(metres), Meters::new(0.0)).x;
     let dt = Seconds::new(1.0 / 240.0);
     for &(z0, width) in fields {
@@ -440,14 +450,19 @@ pub(super) fn press_fields(terrain: &mut Terrain, fields: &[(f64, f64)]) {
 
 /// A strip `strip` m wide about `middle` worked by the rig of `kind` numbered `id`, as scene T4 lays its strips.
 pub(super) fn strip(world: &mut World, id: u32, kind: &Kind, middle: f64, strip: f64) -> Option<Rig> {
+    rig(world, id, kind, path(kind, middle, strip, INNER))
+}
+
+/// The laps of a strip `strip` m wide about `middle` for a machine of `kind`, as scene T4 lays them.
+pub(crate) fn path(kind: &Kind, middle: f64, strip: f64, inner: f64) -> Path {
     let reach = kind.tines.iter().map(|t| -t.at.x).fold(0.0, f64::max);
-    let fits = |n: &u32| INNER + kind.swath * (f64::from(*n) + 0.5) <= 0.5 * strip;
+    let fits = |n: &u32| inner + kind.swath * (f64::from(*n) + 0.5) <= 0.5 * strip;
     let laps = 1 + (1u32..64).take_while(fits).fold(0, |c, _| c + 1);
-    rig(world, id, kind, Path { middle, reach, swath: kind.swath, laps })
+    Path { inner, middle, reach, swath: kind.swath, laps }
 }
 
 /// The width of one of scene T4's strips, m.
-pub(super) const STRIP: f64 = FIELD / 6.0;
+pub(crate) const STRIP: f64 = FIELD / 6.0;
 
 /// Scene T4 at scale `k`.
 #[must_use]

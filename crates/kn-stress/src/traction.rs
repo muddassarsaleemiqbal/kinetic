@@ -6,6 +6,8 @@
 //!   on the terrain's ground, steered by its tracks' speeds; and its excavator ([`excavator`]), a 20 t crawler
 //!   digging T1's trench from its own tracks, the arm's loads carried into its hull. Both ride on [`crawler`]'s
 //!   undercarriage.
+//! - **C4** ([`plough`]): T4's four tractors and their six-furrow ploughs, each driven on its own four tyres on the
+//!   field's loam, steered through its front knuckles.
 //! - **C3**, a freight train through a yard ladder ([`train`]): two six-axle locomotives and forty four-axle wagons
 //!   on bogies, coupled by AAR knuckles, their brake pipe charged, running at 60 km/h through six turnouts and onto a
 //!   1.5 % grade, where the pipe is vented and the train stops on its air brakes and holds.
@@ -14,4 +16,5 @@ pub mod c2;
 pub mod crawler;
 pub mod dozer;
 pub mod excavator;
+pub mod plough;
 pub mod train;
