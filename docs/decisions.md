@@ -17248,3 +17248,27 @@ heading at the pelvis, so the body's motion pays the soil's work. Rigid ground (
 `kn-terrain-soil`, so mud's drag in the world is as small as its sinkage.
 
 **Estimates:** none new.
+
+## 418. Foot IK on uneven ground: each leg to its own ground, the pelvis lowered for the lower foot (plan 1.34, part 4) (2026-12-18)
+
+**Context.** §2.1 (steps 3 and 4) asks the feet to keep firm contact on uneven ground: each leg solved to its foot's
+ground and the pelvis lowered when the lower foot would stretch its leg. The standing law (§345) holds both legs
+straight at rest, so over grounds of different heights one foot hangs.
+
+**Decision.** `Person::standing_posture_on(world, heading, ground)`: the standing posture, and when the grounds under
+the two ankles differ by more than 5 mm, each hip and knee set by the leg's two-link solution (§361's) to put its
+ankle at its own ground's height, from hips as they would stand with the higher leg straight, lowered by
+`kn-person-motion`'s pelvis drop with the straighter leg held at 0.995 of its length. The hip's target is held from
+the pelvis as it stands, not from upright in the world: held in the world, the pelvis turned freely about the
+vertical (44° in 3 s), the standing ankles' twist being slack (§345). The sole is laid on its ground by the contact,
+the ankles' balance law unchanged; `kn-person-motion`'s `sole_on` (the sole on the ground's normal within the ankle's
+range) is for a swing foot's landing, not yet used.
+
+**Checked.** Spawned standing with the right foot 6 cm over its ground (the left's ground at the spawn's), held 3 s:
+both feet on the ground, no step, the pelvis 0.3° from upright and turned 3.4°, the body still (8 mm/s), the pelvis
+6.4 cm lower. Without it the right foot hangs, the person steps and falls off the ledge.
+
+**Left.** From a spawn with the foot 18 cm over its ground the person steps once and falls: the pelvis cannot come
+down that far before the weight goes over the hanging side. Walking onto uneven ground (§416's stairs) is not done.
+
+**Estimates (no public source in hand):** the 5 mm level band; the straighter leg at 0.995 of its length.

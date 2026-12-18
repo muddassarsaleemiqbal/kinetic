@@ -17,6 +17,7 @@
 //! - [`step`]: the capture step when the hips cannot hold it either: the reaction, the free leg's swing to where the
 //!   capture point will be, the weight's shift onto it, and the rear foot closing up.
 //! - [`stop`]: each ankle's stop at the end of its dorsiflexion.
+//! - [`uneven`]: standing on uneven ground, each leg reaching its own ground and the pelvis lowered (foot IK).
 //! - [`walk`]: walking at a commanded speed over the ground's footfalls (`kn-person-motion`'s plan), each step a
 //!   capture-point step aimed at its planned footfall.
 //! - [`water`]: each segment's buoyancy and the current's drag in a level body of water, and a life jacket (§3).
@@ -36,6 +37,7 @@ pub mod statics;
 pub mod step;
 pub mod stop;
 mod support;
+pub mod uneven;
 pub mod walk;
 pub mod water;
 
