@@ -4,6 +4,7 @@
 
 use core::f64::consts::PI;
 
+use kn_electric_machine::pmsm::{Inverter, PmsmParams};
 use kn_electric_machine::synchronous::{AvrSettings, Supply, SyncParams};
 use kn_engine::air::{AirPath, Compressor, Rotor, Turbine, Turbo};
 use kn_engine::combustion::Timing;
@@ -12,12 +13,15 @@ use kn_engine::friction::{ChenFlynn, OilGrade, OilPump};
 use kn_engine::governor::Governor;
 use kn_engine::spec::{Cycle, Fuel, Geometry, Layout};
 use kn_net::Node;
+use kn_net::ac::MotorCircuit;
 use kn_net::dc::{DcMachine, Field, Saturation};
+use kn_storage::cell::Chemistry;
 use kn_storage::lead_acid::cranking_cell;
-use kn_storage::pack::{Pack, Thermal as PackThermal};
+use kn_storage::lithium::cell;
+use kn_storage::pack::{Bms, Pack, Thermal as PackThermal};
 use kn_units::{
-    Amps, Coulombs, Henries, JoulesPerKelvin, Kelvin, Meters, Ohms, RadiansPerSecond, Seconds, VoltAmperes,
-    VoltSecondsPerRadian, Volts, WattsPerKelvin,
+    Amps, Coulombs, Henries, Hertz, Joules, JoulesPerKelvin, Kelvin, Meters, Ohms, RadiansPerSecond, Seconds,
+    VoltAmperes, VoltSecondsPerRadian, Volts, WattsPerKelvin,
 };
 
 /// A genset's set speed, rad/s: a four-pole alternator at 50 Hz.
@@ -205,3 +209,73 @@ pub fn starter(positive: Node) -> DcMachine {
 pub const STARTER_RATIO: f64 = 16.0;
 /// The starter armature's inertia, kg·m² (EM-01's cranking rig's).
 pub const STARTER_INERTIA: f64 = 0.002;
+
+/// AC-04's motor (`validation.md` §2.2; `kn-net-ac`'s motor tests): 15 kW, four poles, 400 V, 50 Hz, its
+/// star-equivalent circuit per phase. At full load it runs at `s` = 0.028 drawing 22.05 A; locked, 128.8 A.
+#[must_use]
+pub const fn ac04() -> MotorCircuit {
+    MotorCircuit {
+        r1: Ohms::new(0.35),
+        x1: Ohms::new(0.85),
+        r2: Ohms::new(0.30),
+        x2: Ohms::new(0.85),
+        xm: Ohms::new(28.0),
+        rc: None,
+        poles: 4,
+        rated: RadiansPerSecond::new(OMEGA_50),
+    }
+}
+
+/// EM-05's interior PMSM (`kn-electric-machine`'s PMSM tests): `L_d` 0.25 mH and `L_q` 0.60 mH (the validation
+/// case's), 4 pole pairs, 0.08 Wb, 10 mΩ and a 400 A peak limit (estimates typical of an 80 kW traction machine).
+#[must_use]
+pub const fn em05() -> PmsmParams {
+    PmsmParams {
+        pole_pairs: 4,
+        ld: Henries::new(0.25e-3),
+        lq: Henries::new(0.60e-3),
+        flux: VoltSecondsPerRadian::new(0.08),
+        remanence: -0.0011,
+        rs: Ohms::new(0.01),
+        current: Amps::new(400.0),
+    }
+}
+
+/// EM-05's inverter: a 600 A, 750 V IGBT module set (estimates, as `kn-electric-machine`'s test).
+#[must_use]
+pub const fn traction_inverter() -> Inverter {
+    Inverter {
+        knee: Volts::new(0.8),
+        on: Ohms::new(2e-3),
+        switching: Joules::new(0.06),
+        reference_voltage: Volts::new(400.0),
+        reference_current: Amps::new(300.0),
+        frequency: Hertz::new(10e3),
+    }
+}
+
+/// An EV pack: 96 NMC cells of 50 Ah in series (about 355 V, 18 kWh; an estimate of a small car's), each 900 J/K, 1 W/K
+/// to its neighbours and 2 W/K to its cold plate at 25 °C (estimates), behind the design's NMC BMS (2.8–4.2 V, 400 A,
+/// 60 °C, no charge below 0 °C), its contactors asked to close (they pre-charge first).
+#[must_use]
+pub fn ev_pack() -> Option<Pack> {
+    let thermal = PackThermal {
+        heat_capacity: JoulesPerKelvin::new(900.0),
+        adjacent: WattsPerKelvin::new(1.0),
+        cooling: WattsPerKelvin::new(2.0),
+        coolant: Kelvin::from_celsius(25.0)?,
+    };
+    let mut pack = Pack::new(cell(Chemistry::Nmc, EV_AMP_HOURS), EV_SERIES, thermal).with_bms(Bms::new(
+        (2.8, 4.2),
+        400.0,
+        273.15 + 60.0,
+        273.15,
+    ));
+    pack.bms_mut()?.close();
+    Some(pack)
+}
+
+/// The EV pack's cells in series and each one's capacity, Ah.
+pub const EV_SERIES: usize = 96;
+/// See [`EV_SERIES`].
+pub const EV_AMP_HOURS: f64 = 50.0;

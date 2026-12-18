@@ -14239,3 +14239,65 @@ charging one at 85 % (BMS, pre-charge, two bleeding cells, a 20 Ω short) over a
 gives 115.72 W (cell heat 0.55, side 0.003, stored −116.28), the other takes 114.62 W (cell heat 2.99, copper 1.03, side
 0.56, stored 110.03), unaccounted 2e-13 and 3e-13 W, and the first's output is the second's input and the cable's `I² R`
 to 1e-9. The engine meter's tolerance is 1 % (MECH-05's); the pack's residual is ten orders under it.
+
+## 323. Bench 3: AC-04's motor started four ways and losing a phase; EM-05's e-axle off the EV pack on an inertia dyno (plan 1.19, part 11) (2026-12-18)
+
+**Chosen** (`kn-stress/src/machines/starter.rs`, `axle.rs`; the reference machines in `specs.rs`). Bench 3 needs no
+traction (§305), so it is built as benches 1, 2 and 4 were: plain stepped code the lab draws and the tests check.
+- **Motor starts** (`MotorStart`): AC-04's 15 kW four-pole motor on a fan (`τ ∝ ω²`, meeting its full-load point;
+  rotor and fan 0.12 kg·m², `kn-net-ac`'s estimates) from a stiff 400 V, 50 Hz supply, each step `kn-net-ac`'s own
+  coupled step (the port's line, the shaft implicit on it, the network committed at the step's mean rate). Four
+  methods: direct on line; star–delta (AC-05: the star contactor opens at 80 % of synchronous speed, the delta closes
+  50 ms later); a soft starter from half voltage over 5 s (AC-06); a VFD (AC-07's motor on the drive's own output,
+  `drive::vf`'s constant `V/f` with a 20 V boost, the frequency ramped to 50 Hz over 5 s, the drive's link fed by a
+  six-pulse rectifier, `drive::dc_link`). The line-fed methods start through a contactor whose class 10 relay is set
+  to the full-load current; losing a pole while running is EM-02.
+- **The e-axle** (`Axle`): EM-05's interior PMSM and inverter (`TractionDrive`) on a 1 mF link tripping at 500 V, fed
+  by M5's EV pack (96 NMC 50 Ah cells behind their BMS, now `specs::ev_pack`) as a battery behind the pack's Thevenin
+  line over the step, which the link's backward Euler holds implicitly; the pack advances with that line's current
+  `(E − v)/R`, so its terminal is the link's. The load is an inertia dyno standing for a car through its reduction:
+  `m r²/G²` on the rotor and SAE J2264's road-load form (rolling and drag) as a torque. The accelerator asks a share of
+  300 N·m (more than the machine has, so full travel is its envelope); nothing is asked above 12,000 rpm, and no
+  braking torque below 10 rpm.
+
+**Decided, with the reasons:**
+- **The pack feeds the link directly, not through a network.** A traction inverter's link is the pack's one load; the
+  link's own implicit step already holds the battery line exactly, and a network solve would add a second copy of the
+  same node. The coupling is ten lines in the bench; a vehicle that needs it lifts it into `kn-couple-machines`.
+- **The inverter is enabled once the pack's contactors close.** Enabled at once, it drew its losses as `P / V` from a
+  link at 0 V and held it there (as a real drive's would-be inrush; real drives wait for pre-charge).
+- **The VFD's ramp starts at 2 Hz, not 0.5 Hz.** At 0.5 Hz the motor's torque falls from about 80 N·m at standstill to
+  nothing at 1.57 rad/s, so its mechanical time constant on the fan's 0.12 kg·m² is about 2 ms, under the 4.17 ms
+  step: the coupled step's linearisation at standstill overshot synchronous speed (−94 N·m on the first step, the
+  shaft driven to −300 rpm and back). From 2 Hz the step settles on the synchronous speed in five steps. **This is a
+  finding for the game:** a VFD-fed motor started from below about 1 Hz at 240 Hz needs the port's secant damping
+  (`Settings::secant`) or a lower first frequency; recorded for issue #113's list, not fixed here (`kn-net-core`'s
+  port linearisation is shared by every scene).
+- **Region names on the panel** come from the controller's own limits at the step's link voltage: MTPA below base speed,
+  MTPV where the envelope's current is under the limit, field weakening between, tripped once the link has.
+
+**Checked** (release tests):
+- Starts on the fan, the largest line current of the first three steps against the hand figure at standstill (1 %):
+  direct 128.7 A (128.79), star 42.9 A (a third), soft starter 65.6 A on its third step (half, 64.39, the rotor already
+  turning); every method settles at AC-04's full-load point, 22.05 A at `s` = 0.0280 (0.5 %), the relay at 4–5 % of
+  its trip. Up to 95 % of full-load speed: direct 0.14 s, star–delta 0.58 s (a 109.5 A transient as the delta closes
+  on a running motor, the open transition's known cost), soft starter 1.45 s, VFD 4.75 s with its motor current never
+  above 26.3 A (1.2 times full load).
+- A phase lost a minute into a direct-on-line run: the motor runs on single-phased above the relay's 1.12 pickup and
+  the relay trips 94 s later, opening every pole (EM-02's law; its exact time is `kn-net-ac`'s test). The VFD refuses
+  the fault (its rectifier runs on two phases; the drive's own protection is not modelled).
+- The e-axle at full accelerator from rest: MTPA, then field weakening, then MTPV; 0–100 km/h in 7.74 s; at 15 s
+  10,093 rpm, 140 km/h, 96 N·m and 105.1 kW from the link; the link from 381.1 V sags to 347.6 V; the pack's
+  terminal equals the link's every step to 1 µV, and its balance (§322) over each second closes to 1e-9 (at 15 s:
+  105.6 kW out, 8.7 kW of cell heat, stored −114.3 kW).
+- Braking at 60 % from 8 s of full throttle returns power: the link above the pack, the pack charging, its charge
+  rising. The pack disconnected while braking: the link reaches its 500 V trip within the step, the torque and the
+  pack's current are zero after it, nothing is NaN, and the car coasts.
+
+**Estimates (no public source):** the car (1,600 kg, 0.33 m wheels, a 9:1 reduction, rolling coefficient 0.010, drag
+area 0.65 m², rotor 0.05 kg·m²), the rotor's 12,000 rpm top speed, the pack starting at 80 %, the accelerator's
+300 N·m; the VFD's 20 V boost, 5 s ramp, 2 Hz first frequency, 97 % efficiency, 2 mF link and 50 mΩ rectifier;
+star–delta's 80 % changeover speed and 50 ms dead time; the motor and fan inertia (`kn-net-ac`'s). EM-05's machine is
+an 80 kW class machine (its own estimates); `machines.md` §6.2's bench names a 120 kW e-axle, which no validated
+machine in the repository is. The EV pack is small for this machine (105 kW from 18 kWh is about 6 C), so its sag and
+heat are a small car's worst, not a typical one's.

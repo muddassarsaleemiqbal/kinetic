@@ -5,14 +5,18 @@
 //! - [`specs`]: the reference machines, copies of the validated cases'.
 //! - [`cold`]: bench 1's cold start (battery, starter and the 4.5 L diesel; the intake's air from `kn-atmo`).
 //! - [`farm`]: bench 2's gensets: block loads, synchronising and load sharing on `kn-net-ac`.
+//! - [`axle`]: bench 3's e-axle: EM-05's machine and inverter off the EV pack on an inertia dyno.
+//! - [`starter`]: bench 3's motor starts (direct on line, star–delta, soft starter, VFD) and a lost phase.
 //! - [`tractor`]: bench 4's powershift stepping under load behind the 4.5 L diesel on an inertia dyno ([`stand`],
 //!   [`unit`]).
 //! - [`scenes`]: the monster scenes M1, M3, M4 and M5 without traction, timed against their budgets.
 
+pub mod axle;
 pub mod cold;
 pub mod farm;
 pub mod scenes;
 pub mod specs;
 pub mod stand;
+pub mod starter;
 pub mod tractor;
 pub mod unit;

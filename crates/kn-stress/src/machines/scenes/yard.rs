@@ -9,22 +9,17 @@ use kn_couple_machines::PackLink;
 use kn_math::DVec3;
 use kn_net::dc::{Resistor, Switch};
 use kn_net::{Domain, Handle, Network, Node};
-use kn_storage::cell::Chemistry;
-use kn_storage::lithium::cell;
-use kn_storage::pack::{Bms, Pack, Thermal};
+use kn_storage::pack::Pack;
 use kn_storage::tank::{Tank, TankSpec};
-use kn_units::{CubicMeters, JoulesPerKelvin, Kelvin, Ohms, Seconds, WattsPerKelvin};
+use kn_units::{CubicMeters, Ohms, Seconds};
 
 use super::Split;
-use crate::machines::specs::starting_battery;
+use crate::machines::specs::{EV_AMP_HOURS, ev_pack, starting_battery};
 
 const DT: f64 = 1.0 / 240.0;
 const G: f64 = 9.81;
-/// An EV pack: 96 NMC cells of 50 Ah in series (about 355 V, 18 kWh; an estimate of a small car's).
-const SERIES: usize = 96;
-const AMP_HOURS: f64 = 50.0;
-/// Its burst load: 2C at its nominal voltage.
-const BURST: f64 = 3.7 * 96.0 / (2.0 * AMP_HOURS);
+/// The EV pack's burst load: 2C at its nominal voltage.
+const BURST: f64 = 3.7 * 96.0 / (2.0 * EV_AMP_HOURS);
 /// The cold-crank rig's load, Ω (ST-02's, §308: about 760 A).
 const CRANK: f64 = 0.01;
 /// A wagon's tare, kg, and its brake's deceleration of the laden wagon, m/s² (estimates).
@@ -81,24 +76,6 @@ pub struct Yard {
 fn share(k: usize, n: usize) -> f64 {
     let at = |x: usize| f64::from(u32::try_from(x).unwrap_or(u32::MAX));
     at(k) / at(n.max(1))
-}
-
-/// An EV pack behind its BMS (the design's NMC window, 400 A, 60 °C, no charge below 0 °C), contactors closed.
-fn ev_pack() -> Option<Pack> {
-    let thermal = Thermal {
-        heat_capacity: JoulesPerKelvin::new(900.0),
-        adjacent: WattsPerKelvin::new(1.0),
-        cooling: WattsPerKelvin::new(2.0),
-        coolant: Kelvin::from_celsius(25.0)?,
-    };
-    let mut pack = Pack::new(cell(Chemistry::Nmc, AMP_HOURS), SERIES, thermal).with_bms(Bms::new(
-        (2.8, 4.2),
-        400.0,
-        273.15 + 60.0,
-        273.15,
-    ));
-    pack.bms_mut()?.close();
-    Some(pack)
 }
 
 /// A pack on the network into a load through a switch.

@@ -1,0 +1,387 @@
+//! Bench 3's motor starts (`machines.md` §6.2; AC-04 to AC-07 and EM-02 together): AC-04's 15 kW four-pole motor on a
+//! fan, started direct on line, star–delta, by a soft starter or by a VFD from a stiff 400 V, 50 Hz supply, behind a
+//! contactor whose class 10 overload relay is set to its full-load current; a phase can be lost while it runs.
+//!
+//! Each step is `kn-net-ac`'s own tests' coupled step (`starter_tests.rs`): the port's line from the solve, the shaft
+//! (rotor and fan, 0.12 kg·m²) stepped implicitly on it, then the network committed at the step's mean rate.
+//! - **Direct on line**: the motor in star across the line.
+//! - **Star–delta** (AC-05): wound for 400 V in delta, started in star; the star contactor opens at 80 % of
+//!   synchronous speed (a speed relay; a timer set for this load does the same), and the delta contactor closes 50 ms
+//!   later (an open transition's dead time).
+//! - **Soft starter** (AC-06): from half voltage to full over 5 s, then bypassed.
+//! - **VFD** (AC-07): the motor on the drive's own output, its frequency ramped from 2 to 50 Hz over 5 s on a
+//!   constant `V/f` law with a 20 V boost (`drive::vf`), the drive's DC link fed by a six-pulse rectifier from the line
+//!   (`drive::dc_link`). The drive protects the motor itself, so its line has no contactor here.
+
+use core::f64::consts::PI;
+
+use kn_electric_machine::drive::dc_link::{DcLink, Feed};
+use kn_electric_machine::drive::vf::VfLaw;
+use kn_math::Complex;
+use kn_net::ac::{CLASS_10, Contactor, InductionMotor, SoftStarter, Source};
+use kn_net::{Domain, Handle, Network, Node, PortDrive, PortMotion};
+use kn_units::{Amps, Farads, Henries, Hertz, Ohms, Radians, RadiansPerSecond, Seconds, Volts, Watts};
+
+use super::specs::{OMEGA_50, ac04};
+
+const DT: f64 = 1.0 / 240.0;
+/// 400 V line to line, per phase.
+const PHASE: f64 = 400.0 / 1.732_050_807_568_877_2;
+/// The rotor and fan's inertia, kg·m² (`kn-net-ac`'s estimate for this motor and its load).
+const INERTIA: f64 = 0.12;
+/// AC-04's full-load current (the relay's setting), A, and its slip there.
+const FULL_LOAD: f64 = 22.05;
+const FULL_SLIP: f64 = 0.028;
+/// The star contactor opens at this share of synchronous speed.
+const STAR_UNTIL: f64 = 0.8;
+/// The open transition's dead time, steps (50 ms).
+const DEAD: u32 = 12;
+/// The VFD's ramp, s, its lowest frequency, Hz (the ramp starts there: at 0.5 Hz the motor's mechanical time constant on
+/// its synchronous speed is about 2 ms, under a step, and the coupled step overshoots it; §323), and its boost, V (line to
+/// line; estimates of a fan drive's settings).
+const RAMP: f64 = 5.0;
+const LOWEST: f64 = 2.0;
+const BOOST: f64 = 20.0;
+/// The VFD's efficiency from its DC link to the motor (an estimate for a 15 kW drive), its link's capacitance and
+/// its rectifier's commutation resistance (estimates).
+const DRIVE_EFFICIENCY: f64 = 0.97;
+const LINK: f64 = 2e-3;
+const RECTIFIER: f64 = 0.05;
+
+/// How the motor is started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Method {
+    /// Direct on line.
+    Direct,
+    /// Star, then delta.
+    StarDelta,
+    /// A soft starter's voltage ramp.
+    Soft,
+    /// A VFD's frequency ramp.
+    Drive,
+}
+
+impl Method {
+    /// Every method, in the order the lab steps round them.
+    pub const ALL: [Self; 4] = [Self::Direct, Self::StarDelta, Self::Soft, Self::Drive];
+
+    /// Its name on a panel.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Direct => "direct on line",
+            Self::StarDelta => "star-delta",
+            Self::Soft => "soft starter",
+            Self::Drive => "VFD",
+        }
+    }
+}
+
+/// Where the start stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Run {
+    /// Not yet asked to start.
+    Stopped,
+    /// Running up.
+    Starting,
+    /// Within 5 % of its full-load speed.
+    Running,
+    /// Its overload relay tripped.
+    Tripped,
+}
+
+/// What the bench shows each step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StarterReading {
+    /// Time since the bench started, s.
+    pub time: f64,
+    /// Where it stands.
+    pub run: Run,
+    /// Shaft speed, rpm.
+    pub rpm: f64,
+    /// The forward field's slip.
+    pub slip: f64,
+    /// The largest line current (for the VFD, the motor's), A RMS.
+    pub amps: f64,
+    /// The largest of [`Self::amps`] since the start.
+    pub peak: f64,
+    /// The motor's torque, N·m.
+    pub torque: f64,
+    /// The power taken from the line, W (for the VFD, its rectifier's).
+    pub line: f64,
+    /// The supply frequency the motor sees, Hz.
+    pub hertz: f64,
+    /// The relay's hottest pole as a share of its trip.
+    pub relay: f64,
+    /// When it reached its running speed, s after the start.
+    pub started: Option<f64>,
+    /// Whether a phase has been lost.
+    pub single_phased: bool,
+}
+
+/// What wires the motor to its supply.
+enum Wiring {
+    Direct,
+    StarDelta { star: Handle<Contactor>, delta: Handle<Contactor>, dead: Option<u32> },
+    Soft(Handle<SoftStarter>),
+    Drive { link: Box<DcLink>, law: VfLaw },
+}
+
+/// The motor-start bench.
+pub struct MotorStart {
+    method: Method,
+    net: Network<Complex>,
+    source: Handle<Source>,
+    /// The line contactor and its overload relay (none behind a VFD).
+    supply: Option<Handle<Contactor>>,
+    motor: Handle<InductionMotor>,
+    wiring: Wiring,
+    omega: f64,
+    time: f64,
+    from: Option<f64>,
+    reading: StarterReading,
+}
+
+/// The fan's torque: `82.367 (ω / ω_fl)²`, which meets AC-04's motor at its full-load point.
+fn fan(omega: f64) -> f64 {
+    let full = (1.0 - FULL_SLIP) * OMEGA_50 / 2.0;
+    82.367 * (omega / full) * (omega / full)
+}
+
+impl MotorStart {
+    /// The bench wired for `method`, stopped.
+    #[must_use]
+    pub fn new(method: Method) -> Self {
+        let mut net = Network::<Complex>::default();
+        let mut node = || net.node(Domain::Electric);
+        let lines = [node(), node(), node()];
+        let [l1, l2, l3] = lines;
+        let source = Source::balanced(
+            [l1, l2, l3, Node::REFERENCE],
+            Volts::new(PHASE),
+            0.0,
+            Ohms::new(1e-6),
+            Henries::new(1e-9),
+        );
+        let source = net.add(source);
+        net.set_frequency(RadiansPerSecond::new(OMEGA_50));
+        let relay = |c: Contactor| c.with_overload(Amps::new(FULL_LOAD), CLASS_10);
+        let (supply, motor, wiring) = match method {
+            Method::Direct | Method::Drive => {
+                let [a, b, c, n] = [0; 4].map(|_| net.node(Domain::Electric));
+                let motor = net.add(InductionMotor::star([a, b, c, n], ac04()));
+                if method == Method::Direct {
+                    let k = net.add(relay(Contactor::new([l1, l2, l3, a, b, c])));
+                    (Some(k), motor, Wiring::Direct)
+                } else {
+                    // The drive's output is the motor's whole supply: its lines are the motor's.
+                    let k = net.add(Contactor::new([l1, l2, l3, a, b, c]));
+                    if let Some(c) = net.get_mut(k) {
+                        c.close();
+                    }
+                    let law = VfLaw { rated: Volts::new(400.0), base: Hertz::new(50.0), boost: Volts::new(BOOST) };
+                    let link = DcLink::new(
+                        Farads::new(LINK),
+                        Feed::Rectifier(Volts::new(400.0), Ohms::new(RECTIFIER)),
+                        Volts::new(800.0),
+                        Volts::new(1.35 * 400.0),
+                    );
+                    (None, motor, Wiring::Drive { link: Box::new(link), law })
+                }
+            }
+            Method::StarDelta => {
+                let [u1, v1, w1, u2, v2, w2, star] = [0; 7].map(|_| net.node(Domain::Electric));
+                let motor = net.add(InductionMotor::new([u1, v1, w1, u2, v2, w2], ac04().delta_from_star()));
+                let k = net.add(relay(Contactor::new([l1, l2, l3, u1, v1, w1])));
+                let star = net.add(Contactor::new([u2, v2, w2, star, star, star]));
+                let delta = net.add(Contactor::new([u2, v2, w2, v1, w1, u1]));
+                (Some(k), motor, Wiring::StarDelta { star, delta, dead: None })
+            }
+            Method::Soft => {
+                let [x, y, z, a, b, c, n] = [0; 7].map(|_| net.node(Domain::Electric));
+                let motor = net.add(InductionMotor::star([a, b, c, n], ac04()));
+                let k = net.add(relay(Contactor::new([l1, l2, l3, x, y, z])));
+                let soft = net.add(SoftStarter::new([x, y, z, a, b, c], 0.5, Seconds::new(RAMP)));
+                (Some(k), motor, Wiring::Soft(soft))
+            }
+        };
+        let reading = StarterReading {
+            time: 0.0,
+            run: Run::Stopped,
+            rpm: 0.0,
+            slip: 1.0,
+            amps: 0.0,
+            peak: 0.0,
+            torque: 0.0,
+            line: 0.0,
+            hertz: 50.0,
+            relay: 0.0,
+            started: None,
+            single_phased: false,
+        };
+        Self { method, net, source, supply, motor, wiring, omega: 0.0, time: 0.0, from: None, reading }
+    }
+
+    /// How it is started.
+    #[must_use]
+    pub const fn method(&self) -> Method {
+        self.method
+    }
+
+    /// The last step's reading.
+    #[must_use]
+    pub const fn reading(&self) -> StarterReading {
+        self.reading
+    }
+
+    /// The step, s.
+    #[must_use]
+    pub const fn dt() -> f64 {
+        DT
+    }
+
+    /// Starts it (nothing once started).
+    pub fn start(&mut self) {
+        if self.from.is_some() {
+            return;
+        }
+        self.from = Some(self.time);
+        if let Some(k) = self.supply.and_then(|k| self.net.get_mut(k)) {
+            k.close();
+        }
+        match &self.wiring {
+            Wiring::StarDelta { star, .. } => {
+                if let Some(s) = self.net.get_mut(*star) {
+                    s.close();
+                }
+            }
+            Wiring::Soft(s) => {
+                if let Some(s) = self.net.get_mut(*s) {
+                    s.start();
+                }
+            }
+            Wiring::Direct | Wiring::Drive { .. } => {}
+        }
+        self.reading.run = Run::Starting;
+    }
+
+    /// Loses the line's third phase (a blown fuse, a burnt pole). Refused, `false`, behind a VFD: its rectifier runs
+    /// on from two phases and the drive's own protection is not modelled.
+    pub fn lose_phase(&mut self) -> bool {
+        let Some(k) = self.supply.and_then(|k| self.net.get_mut(k)) else { return false };
+        k.set_pole(2, false);
+        self.reading.single_phased = true;
+        true
+    }
+
+    /// The VFD's frequency now, Hz: its ramp from the start.
+    fn ramp(&self) -> f64 {
+        self.from.map_or(LOWEST, |t0| (50.0 * (self.time - t0) / RAMP).clamp(LOWEST, 50.0))
+    }
+
+    /// Sets the drive's output for this step: its frequency on the ramp and its voltage on its law.
+    fn drive_output(&mut self) -> f64 {
+        let hertz = self.ramp();
+        if let Wiring::Drive { law, .. } = &self.wiring {
+            let running = self.from.is_some();
+            let volts = if running { law.voltage(Hertz::new(hertz)).value() / 1.732_050_807_568_877_2 } else { 0.0 };
+            if let Some(s) = self.net.get_mut(self.source) {
+                s.set_balanced(Volts::new(volts), 0.0);
+            }
+            self.net.set_frequency(RadiansPerSecond::new(2.0 * PI * hertz));
+        }
+        hertz
+    }
+
+    /// Star–delta's transition: the star contactor opens at its speed, the delta closes after the dead time.
+    fn transition(&mut self) {
+        let synchronous = OMEGA_50 / 2.0;
+        let Wiring::StarDelta { star, delta, dead } = &mut self.wiring else { return };
+        match dead {
+            None if self.from.is_some() && self.omega >= STAR_UNTIL * synchronous => {
+                if let Some(s) = self.net.get_mut(*star).filter(|s| s.closed()) {
+                    s.open();
+                    *dead = Some(DEAD);
+                }
+            }
+            Some(0) => {
+                if let Some(d) = self.net.get_mut(*delta) {
+                    d.close();
+                }
+                *dead = Some(u32::MAX);
+            }
+            Some(n) if *n != u32::MAX => *n -= 1,
+            _ => {}
+        }
+    }
+
+    /// One 240 Hz step.
+    pub fn step(&mut self) {
+        let hertz = self.drive_output();
+        self.transition();
+        let turning = |w: f64| PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(w) };
+        self.net.set_motion(self.motor, turning(self.omega));
+        let solved = self.net.solve(Seconds::new(DT)).is_ok();
+        let (torque, damping) = match self.net.drive(self.motor) {
+            Some(PortDrive::Torque { torque, damping }) if solved => (torque.value(), damping.value()),
+            _ => (0.0, 0.0),
+        };
+        let mut next = (INERTIA * self.omega + DT * (torque - fan(self.omega))) / (INERTIA + DT * damping);
+        if !next.is_finite() {
+            next = 0.0;
+        }
+        self.net.set_motion(self.motor, turning(0.5 * (self.omega + next)));
+        if solved {
+            self.net.commit();
+        }
+        self.omega = next;
+        self.time += DT;
+        self.read(hertz);
+    }
+
+    fn read(&mut self, hertz: f64) {
+        let motor = self.net.get(self.motor);
+        let power = motor.map_or(0.0, |m| m.input().re);
+        let contactor = self.supply.and_then(|k| self.net.get(k));
+        let amps = match contactor {
+            Some(k) => k.currents().iter().fold(0.0_f64, |a, i| a.max(i.value())),
+            None => motor.map_or(0.0, |m| m.currents().iter().fold(0.0_f64, |a, i| a.max(i.value()))),
+        };
+        let line = match &mut self.wiring {
+            Wiring::Drive { link, .. } => {
+                link.step(Watts::new(power / DRIVE_EFFICIENCY), Seconds::new(DT));
+                link.fed().value()
+            }
+            _ => power,
+        };
+        let r = &mut self.reading;
+        r.time = self.time;
+        r.rpm = self.omega * 30.0 / PI;
+        r.slip = motor.map_or(1.0, InductionMotor::slip);
+        r.amps = amps;
+        r.torque = motor.map_or(0.0, |m| m.torque().value());
+        r.line = line;
+        r.hertz = hertz;
+        r.relay = contactor.map_or(0.0, Contactor::heat);
+        if self.from.is_some() {
+            r.peak = r.peak.max(amps);
+        }
+        if contactor.is_some_and(Contactor::tripped) {
+            r.run = Run::Tripped;
+        } else if r.run == Run::Starting && self.omega >= 0.95 * (1.0 - FULL_SLIP) * OMEGA_50 / 2.0 {
+            r.run = Run::Running;
+            r.started = self.from.map(|t0| self.time - t0);
+        }
+    }
+
+    /// Runs `seconds` more.
+    pub fn run(&mut self, seconds: f64) {
+        let end = self.time + seconds;
+        while self.time < end - 0.5 * DT {
+            self.step();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
