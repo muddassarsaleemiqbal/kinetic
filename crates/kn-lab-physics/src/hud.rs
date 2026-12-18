@@ -45,7 +45,7 @@ pub(super) fn refresh(lab: Res<Lab>, mut hud: Query<(&mut Text, &mut Visibility)
     }
     for (mut text, mut visibility) in &mut hud {
         *visibility = if out.is_empty() { Visibility::Hidden } else { Visibility::Inherited };
-        text.0.clone_from(&out);
+        text.0 = kn_shell::text::ascii(&out);
     }
 }
 

@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use kn_shell::camera;
 
-use crate::{map, marks, panel, sim};
+use crate::{map, marks, panel, plot, sim, sky};
 
 /// The weather lab.
 pub struct WeatherLabPlugin;
@@ -12,7 +12,7 @@ impl Plugin for WeatherLabPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(sim::Lab::new())
             .init_resource::<map::MapLook>()
-            .add_systems(Startup, ((camera::spawn, sim::aim).chain(), panel::spawn, sim::spawn_light))
+            .add_systems(Startup, ((camera::spawn, sim::aim).chain(), panel::spawn, sim::spawn_light, sky::spawn))
             .add_systems(
                 Update,
                 (
@@ -22,6 +22,9 @@ impl Plugin for WeatherLabPlugin {
                     sim::step,
                     map::draw,
                     marks::gauges,
+                    marks::lines,
+                    plot::draw,
+                    sky::follow,
                     marks::flashes,
                     panel::refresh,
                 )

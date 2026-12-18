@@ -6,6 +6,7 @@
 //! - [`ScenePlugin`]: phase 0's default scene.
 //! - [`camera`]: the free-flying camera both labs use.
 //! - [`draw`]: a solver shape as a mesh, flat meshes, metres as the renderer's single precision.
+//! - [`text`]: readings spelt in the characters the interface's font has.
 //!
 //! It depends only on Bevy, `kn-geom` (the shapes it draws) and `memory-stats`.
 
@@ -15,6 +16,7 @@ pub mod draw;
 mod overlay;
 mod scene;
 mod stamp;
+pub mod text;
 
 pub use overlay::{OverlayLines, OverlayPlugin};
 pub use scene::ScenePlugin;

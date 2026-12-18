@@ -297,6 +297,7 @@ pub(crate) fn refresh(
     let out = lines(&lab);
     for (line, mut span, mut colour) in &mut spans {
         let (text, tone) = out.get(line.0).cloned().unwrap_or((String::new(), Tone::Plain));
+        let text = kn_shell::text::ascii(&text);
         span.0 = if line.0 + 1 < out.len() { format!("{text}\n") } else { text };
         colour.0 = palette::colour(palette::text(tone));
     }

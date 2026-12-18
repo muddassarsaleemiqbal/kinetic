@@ -16408,3 +16408,29 @@ at ×1 against 1.5 (worst 205 against 2.5), physics 10.5 ms, 1,612 ms at ×8 (ra
 ten-thread hashes match. Not built: wheel bodies, a drivetrain and gearbox, the fan in water, puddles as a heightfield,
 the town's buildings as shelter. The speed work waits for the speed pass (the owner, 2026-12-17). Next: AW5, the
 aircraft.
+
+## 390. The weather lab's faults from the Mac, and every lab's text in the font's characters (plan 1.32) (2026-12-18)
+
+**Context.** The owner ran the weather lab on the Mac mini at 83a573a and found: degree, squared and times signs drawn
+as empty boxes; bench 2's noon and midnight looking alike; W4's panel showing a green "0 ms" skip before any skip and
+"-0.00" times; precipitation printed as code names ("DrySnow"); bench 3's site not drawn, its rain staying at 0.00 mm;
+the town on bench 5 never struck in a watch, its lines not drawn; the island's relief not showing; and bench 3's
+weather time reading 0.00 ms. The interface's default font holds only ASCII, and the networks lab already spelt its
+readings out for it on its own.
+
+**Decision.** `kn_shell::text::ascii` spells units' symbols, degrees, dots, superscripts and signs in plain characters
+and drops the sign of a number that rounds to zero; every lab's panel, the physics lab's readout and the overlay's
+lines go through it (the networks lab's own copy now calls it). In the weather lab: the backdrop follows the sun's
+height and the cloud (night, dusk, day, overcast), and on bench 2 a sun stands where the sun is and the map darkens
+with the light reaching it; W4 says its skip has not run yet and that it stands still between skips, and no time is
+shown before a frame is timed; precipitation is named in words; bench 3's 200 m mud plot is drawn a kilometre wide at
+the centre, coloured by its film and snow, its readings to the thousandth of a millimetre, and every bench says how fast
+its clock runs against the real one at its frame rate; the town's feeders are drawn as bars and `L` sends a live strike
+down on it (the design's "triggering live strikes"), through `kn_stress`'s new `Storm::strike_town`: a stroke drawn as
+the weather's own, landing by the same rolling sphere and put on the grid by the same taps, every fifth on a crane; the
+relief is stretched twelve times instead of four and shaded by its slopes under a low north-western light.
+
+**Effect.** A natural strike still lands anywhere under a storm, so a watch can pass without one on the town (it is a
+sixty-fourth of the map and a span draws a stroke only within about 40 m); `L` shows the town's reaction at once. Bench
+3's weather time was right: about 0.005 ms a frame, which the panel now shows to three places. The site's own ground and
+machines stay the terrain lab's to draw. The frame rates stay for the speed pass.

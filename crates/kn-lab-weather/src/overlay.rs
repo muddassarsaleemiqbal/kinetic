@@ -91,7 +91,7 @@ fn temperature(celsius: f64) -> [f32; 3] {
 }
 
 /// `base` under the road film's water (to 1 kg/m²) blue, its ice cyan, and the snow (to 10 kg/m²) white.
-fn wet(base: [f32; 3], cover: &Cover) -> [f32; 3] {
+pub(crate) fn wet(base: [f32; 3], cover: &Cover) -> [f32; 3] {
     let water = mix(base, [0.1, 0.35, 0.95], f32_of((cover.film.water.value() / 1.0).clamp(0.0, 1.0)));
     let iced = mix(water, [0.4, 0.95, 0.95], f32_of((cover.film.ice.value() / 0.5).clamp(0.0, 1.0)));
     mix(iced, [0.97, 0.97, 1.0], f32_of((cover.snow.water.value() / 10.0).clamp(0.0, 1.0)))

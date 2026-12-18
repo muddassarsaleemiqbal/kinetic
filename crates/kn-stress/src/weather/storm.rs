@@ -11,7 +11,7 @@ use kn_couple_weather::{Feed, air_weather, cup_wind, terrain_weather};
 use kn_math::DVec3;
 use kn_units::{Meters, MetersPerSecond, Seconds};
 use kn_weather::WeatherWorld;
-use kn_weather_lightning::LightningStrikeEvent;
+use kn_weather_lightning::{LightningStrikeEvent, Point, Source, Target, strike};
 
 use super::scenario::{real, whole};
 use super::town::Town;
@@ -21,6 +21,10 @@ use crate::terrain::Site;
 /// The town's storm flashes this many times as often as the weather's own: a sixty-fourth of the map, it then takes
 /// about 20 strikes a minute, `weather.md` §5.1's accelerated storm over Scene D.
 const PACE: f64 = 16.0;
+
+/// The seed of a lab's live strikes, apart from the weather's own, and their leaders' start above the target, m.
+const LIVE_SEED: u64 = 0x5EED_1A65;
+const CLOUD_BASE: f64 = 1_500.0;
 
 /// Physics steps a second and a 60 fps frame.
 const STEPS: u32 = 240;
@@ -84,6 +88,8 @@ pub struct Storm {
     skip: Option<Seconds>,
     /// The last frame's strikes, oldest first.
     struck: Vec<LightningStrikeEvent>,
+    /// The town's lightning targets, their tops above the sea.
+    targets: Vec<Target>,
 }
 
 impl Storm {
@@ -102,6 +108,7 @@ impl Storm {
             read: (0.0, 0.0),
             skip: None,
             struck: Vec::new(),
+            targets: Vec::new(),
         }
     }
 
@@ -118,15 +125,15 @@ impl Storm {
     /// The same, its lightning striking `town` through `targets` (their tops above the ground, raised here to the
     /// map's heights), its storms at [`PACE`].
     #[must_use]
-    pub fn with_town(mut self, (town, targets): (Town, Vec<kn_weather_lightning::Target>)) -> Self {
-        let raised = |target: kn_weather_lightning::Target| kn_weather_lightning::Target {
+    pub fn with_town(mut self, (town, targets): (Town, Vec<Target>)) -> Self {
+        let raised = |target: Target| Target {
             top: target.top + ground_at(&self.weather, (target.east, target.north)),
             ..target
         };
-        let targets = targets.into_iter().map(raised).collect();
-        self.weather.set_targets(targets);
+        let targets: Vec<Target> = targets.into_iter().map(raised).collect();
+        self.weather.set_targets(targets.clone());
         self.weather.set_storm_pace(PACE);
-        Self { town: Some(town), ..self }
+        Self { town: Some(town), targets, ..self }
     }
 
     /// The same, read by `gauges`.
@@ -187,6 +194,35 @@ impl Storm {
     #[must_use]
     pub fn struck(&self) -> &[LightningStrikeEvent] {
         &self.struck
+    }
+
+    /// The town's lines' spans and its cranes as lightning targets, their tops above the sea; none without a town.
+    #[must_use]
+    pub fn targets(&self) -> &[Target] {
+        &self.targets
+    }
+
+    /// A lab's live strike on the town (`weather.md` §8.2, bench 5): flash `n` of a storm cell standing straight over
+    /// target `n` (round the targets), its stroke drawn as the weather draws its own, landing by the same rolling
+    /// sphere and put on the town as the weather's strikes are. A natural strike lands anywhere under a storm, and
+    /// the town is a sixty-fourth of the map, so a watch can pass without one on it. None without a town.
+    pub fn strike_town(&mut self, n: u64) -> Option<LightningStrikeEvent> {
+        let count = u64::try_from(self.targets.len()).ok().filter(|c| *c > 0)?;
+        let aim = self.targets.get(usize::try_from(n % count).ok()?).copied()?;
+        let source = Source {
+            seed: LIVE_SEED,
+            step: self.steps,
+            cell: u64::MAX - n,
+            centre: Point { east: aim.east, north: aim.north, height: aim.top + Meters::new(CLOUD_BASE) },
+            radius: Meters::new(0.0),
+        };
+        let weather = &self.weather;
+        let event = strike(&source, n, &self.targets, |east, north| ground_at(weather, (east, north)));
+        if let Some(town) = &mut self.town {
+            town.strike(&[event]);
+        }
+        self.struck.push(event);
+        Some(event)
     }
 
     /// Skips the weather `by` ahead at once, its rows over every thread: the site and the town stand still.

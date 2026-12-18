@@ -63,7 +63,7 @@ fn refresh(store: Res<DiagnosticsStore>, lines: Res<OverlayLines>, mut overlay: 
         text.0 = format!("{fps:5.1} fps  {ms:5.2} ms\n{entities:.0} entities\n{memory:.2} GiB");
         for line in lines.0.values() {
             text.0.push('\n');
-            text.0.push_str(line);
+            text.0.push_str(&crate::text::ascii(line));
         }
     }
 }

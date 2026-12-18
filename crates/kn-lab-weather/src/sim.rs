@@ -8,7 +8,7 @@ use kn_shell::camera::Flyer;
 use kn_stress::weather::bench::determinism;
 use kn_stress::weather::{Scenario, Storm, StormSplit, WeatherBench, WeatherKind};
 use kn_units::Seconds;
-use kn_weather_lightning::LightningStrikeEvent;
+use kn_weather_lightning::{LightningStrikeEvent, Target, TargetKind};
 
 /// Frames the panel's averages and worsts run over.
 const WINDOW: usize = 120;
@@ -16,6 +16,9 @@ const WINDOW: usize = 120;
 /// What `T` and `Shift+T` skip, s.
 const HOUR: f64 = 3_600.0;
 const DAY: f64 = 86_400.0;
+
+/// The live strikes' stride through the town's spans, a prime past a feeder's 50 spans, so they go round the feeders.
+const LIVE_STRIDE: u64 = 1_009;
 
 /// Frames `H` runs each side of its hash check.
 const CHECKED: u32 = 60;
@@ -25,6 +28,8 @@ const CHECKED: u32 = 60;
 pub(crate) struct Frame {
     pub(crate) total: f64,
     pub(crate) split: StormSplit,
+    /// The real time since the frame before, ms: the game's whole frame, drawing and all.
+    pub(crate) real: f64,
 }
 
 /// The lab's state.
@@ -46,6 +51,9 @@ pub(crate) struct Lab {
     pub(crate) last: Option<LightningStrikeEvent>,
     /// Asked to build the bench again.
     rebuild: bool,
+    /// Live strikes asked for (`L`) and not yet made, and those made since the build.
+    asked: u32,
+    live: u64,
 }
 
 impl Lab {
@@ -63,6 +71,8 @@ impl Lab {
             hashes: None,
             last: None,
             rebuild: false,
+            asked: 0,
+            live: 0,
         }
     }
 
@@ -168,6 +178,9 @@ pub(crate) fn keys(keys: Res<ButtonInput<KeyCode>>, mut lab: ResMut<Lab>) {
     if keys.just_pressed(KeyCode::KeyR) {
         lab.rebuild = true;
     }
+    if keys.just_pressed(KeyCode::KeyL) && lab.storm.town().is_some() {
+        lab.asked = lab.asked.saturating_add(1);
+    }
 }
 
 /// Builds the bench again when asked.
@@ -183,21 +196,48 @@ pub(crate) fn rebuild(mut lab: ResMut<Lab>) {
     lab.hashes = None;
     lab.last = None;
     lab.rebuild = false;
+    lab.asked = 0;
+    lab.live = 0;
+}
+
+/// The target live strike `n` aims at: every fifth a crane, the rest spans spread over the feeders by a stride, so
+/// the guarded and the unguarded feeders both take them.
+fn aimed(targets: &[Target], n: u64) -> u64 {
+    let pick = |kind: TargetKind, k: u64| {
+        let of: Vec<u64> = (0..).zip(targets).filter(|(_, t)| t.kind == kind).map(|(i, _)| i).collect();
+        let count = u64::try_from(of.len()).unwrap_or(0).max(1);
+        of.get(usize::try_from(k % count).unwrap_or(0)).copied().unwrap_or(0)
+    };
+    if n % 5 == 4 { pick(TargetKind::Machine, n / 5) } else { pick(TargetKind::Line, n.wrapping_mul(LIVE_STRIDE)) }
+}
+
+/// The live strikes asked for, each on the town after the frame's own (paused or not), so its bolt is drawn.
+fn strike_live(lab: &mut Lab) {
+    while lab.asked > 0 {
+        lab.asked = lab.asked.saturating_sub(1);
+        let n = lab.live;
+        lab.live = lab.live.wrapping_add(1);
+        if let Some(strike) = lab.storm.strike_town(aimed(lab.storm.targets(), n)) {
+            lab.last = Some(strike);
+        }
+    }
 }
 
 /// One frame's four steps, in full, and their times; nothing while paused or on W4.
-pub(crate) fn step(mut lab: ResMut<Lab>) {
+pub(crate) fn step(mut lab: ResMut<Lab>, time: Res<Time<Real>>) {
     if lab.paused || lab.skipping() {
+        strike_live(&mut lab);
         return;
     }
     let start = Instant::now();
     let split = lab.storm.frame();
     let total = start.elapsed().as_secs_f64() * 1e3;
-    lab.frames.push(Frame { total, split });
+    lab.frames.push(Frame { total, split, real: time.delta_secs_f64() * 1e3 });
     if let Some(strike) = lab.storm.struck().last().copied() {
         lab.last = Some(strike);
     }
     if lab.frames.len() > WINDOW {
         lab.frames.remove(0);
     }
+    strike_live(&mut lab);
 }

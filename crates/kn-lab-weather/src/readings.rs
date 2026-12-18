@@ -4,6 +4,7 @@
 use kn_stress::weather::{Storm, WeatherBench};
 use kn_units::Meters;
 use kn_weather_lightning::{LightningStrikeEvent, TargetKind};
+use kn_weather_synoptic::PrecipKind;
 
 /// The test crane's in-service wind limit at the boom tip, m/s (WTH-18: its load chart's `v_i`, EN 13000).
 const CRANE_LIMIT: f64 = 9.8;
@@ -33,16 +34,41 @@ pub(crate) fn centre(storm: &Storm) -> String {
     let Some(w) = storm.weather().weather(east, north) else { return "no weather at the centre".to_owned() };
     let cloud = w.cloud.iter().copied().fold(0.0, kn_math::det::max);
     format!(
-        "centre: {:.1} hPa, {:.1} °C, wind {:.1} m/s, {:?} {:.1} mm/h, cloud {:.0} %, sight {:.1} km, storm {:.0} J/kg",
+        "centre: {:.1} hPa, {:.1} °C, wind {:.1} m/s, {} {:.1} mm/h, cloud {:.0} %, sight {:.1} km, storm {:.0} J/kg",
         w.pressure.value() / 100.0,
         w.temperature.value() - 273.15,
         w.wind.speed().value(),
-        w.kind,
+        falling(w.kind),
         w.rate.value() * 3_600.0,
         cloud * 100.0,
         w.visibility.value() / 1_000.0,
         w.energy.value(),
     )
+}
+
+/// How fast the bench's clock runs against the real one, each frame being a 60th of a second of weather and
+/// `real` ms of real time.
+pub(crate) fn pace(real: f64) -> String {
+    let rate = (1_000.0 / 60.0) / real.max(1e-3);
+    if rate >= 0.95 {
+        "the weather's clock keeps real time".to_owned()
+    } else {
+        format!("at {:.0} fps the weather's clock runs at {rate:.2} of real time (T skips ahead)", 1_000.0 / real)
+    }
+}
+
+/// What is falling, in words.
+const fn falling(kind: PrecipKind) -> &'static str {
+    match kind {
+        PrecipKind::None => "nothing falling",
+        PrecipKind::Drizzle => "drizzle",
+        PrecipKind::Rain => "rain",
+        PrecipKind::FreezingRain => "freezing rain",
+        PrecipKind::Sleet => "sleet",
+        PrecipKind::WetSnow => "wet snow",
+        PrecipKind::DrySnow => "dry snow",
+        PrecipKind::Hail => "hail",
+    }
 }
 
 /// The bench's own readings, line by line; `last` is the last strike seen.
@@ -87,12 +113,13 @@ fn ground(storm: &Storm) -> Vec<String> {
     let Some(cover) = storm.weather().cover(east, north) else { return vec!["no ground at the site".to_owned()] };
     vec![
         format!(
-            "site's road film {:.2} mm water, {:.2} mm ice; snow {:.1} mm water",
+            "site's road film {:.3} mm water, {:.3} mm ice; snow {:.2} mm water",
             cover.film.water.value(),
             cover.film.ice.value() / 0.917,
             cover.snow.water.value(),
         ),
-        "the mud site takes this rain each second: watch it with the terrain lab's colours".to_owned(),
+        "the mud plot (drawn 1 km wide at the centre) takes this rain each second; its ground is the terrain lab's"
+            .to_owned(),
         "not built yet: the braking lanes and the snowplough".to_owned(),
     ]
 }
@@ -141,6 +168,7 @@ fn lightning(storm: &Storm, last: Option<&LightningStrikeEvent>) -> Vec<String> 
         };
         out.push(format!("last strike on {what}, {:.1} km off: thunder {:.0} s later", far / 1e3, far / SOUND));
     }
+    out.push("L strikes the town: storms strike anywhere under them, and the town is a 64th of the map".to_owned());
     out.push("not built yet: the mast, the earth rods and the thunder's sound".to_owned());
     out
 }

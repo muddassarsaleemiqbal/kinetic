@@ -10,7 +10,7 @@ use crate::readings;
 use crate::sim::Lab;
 
 /// Lines the panel holds.
-const LINES: usize = 16;
+const LINES: usize = 18;
 const GREEN: Color = Color::srgb(0.45, 0.95, 0.45);
 const RED: Color = Color::srgb(1.0, 0.4, 0.35);
 const PLAIN: Color = Color::srgb(0.95, 0.95, 0.9);
@@ -81,8 +81,15 @@ fn budget_lines(lab: &Lab, weather: [f64; 2]) -> Vec<(String, Color)> {
     let pass = |ok: bool| if ok { GREEN } else { RED };
     let mut out = Vec::new();
     if kind == WeatherKind::Skip {
-        let took = lab.skipped.map_or(0.0, |(_, s)| s * 1e3);
-        out.push((format!("a day's skip {took:.0} ms of {average:.0} (Space skips a day)\n"), pass(took <= average)));
+        out.push(match lab.skipped {
+            Some((_, s)) => {
+                let took = s * 1e3;
+                (format!("a day's skip {took:.0} ms of {average:.0} (Space skips a day)\n"), pass(took <= average))
+            }
+            None => (format!("a day's skip: not run yet, Space skips a day (budget {average:.0} ms)\n"), PLAIN),
+        });
+    } else if lab.frames.is_empty() {
+        out.push(("weather: no frames timed yet\n".to_owned(), PLAIN));
     } else {
         out.push((format!("weather average {:.2} ms of {average:.2}\n", weather[0]), pass(weather[0] <= average)));
         if k == 1 {
@@ -123,15 +130,25 @@ pub(crate) fn refresh(
     let mut out: Vec<(String, Color)> = vec![
         (format!("{}{paused}\n", title(&lab)), PLAIN),
         (format!("{}, coloured by {}\n", readings::clock(&lab.storm), look.overlay.name()), PLAIN),
-        (format!("frame {:.2} ms, worst {:.2} ({} frames)\n", total[0], total[1], frames.len()), PLAIN),
-        (
+    ];
+    if frames.is_empty() {
+        let why = if lab.monster().is_some_and(|(kind, _)| kind == WeatherKind::Skip) {
+            "W4 stands still between skips: each Space is one day's skip"
+        } else {
+            "no frames timed yet"
+        };
+        out.push((format!("{why}\n"), PLAIN));
+    } else {
+        out.push((format!("frame {:.2} ms, worst {:.2} ({} frames)\n", total[0], total[1], frames.len()), PLAIN));
+        out.push((
             format!(
-                "by side: weather {:.2}, site physics {physics:.2}, terrain {terrain:.2}, town grid {grid:.2} ms\n",
+                "by side: weather {:.3}, site physics {physics:.2}, terrain {terrain:.2}, town grid {grid:.2} ms\n",
                 weather[0]
             ),
             PLAIN,
-        ),
-    ];
+        ));
+        out.push((format!("{}\n", readings::pace(side(|f| f.real))), PLAIN));
+    }
     out.extend(budget_lines(&lab, weather));
     if let Some((by, took)) = lab.skipped {
         out.push((format!("skipped {:.0} h in {took:.1} s\n", by / 3_600.0), PLAIN));
@@ -141,13 +158,13 @@ pub(crate) fn refresh(
         out.push((format!("{line}\n"), PLAIN));
     }
     out.push((
-        "1-6 bench  C weather  Tab W1-W5  [ ] scale  T skip  Space pause  H hashes  V colours  R rebuild  F3"
+        "1-6 bench  C weather  Tab W1-W5  [ ] scale  T skip  Space pause  L strike  H hashes  V colours  R rebuild  F3"
             .to_owned(),
         PLAIN,
     ));
     for (line, mut span, mut colour) in &mut lines {
         let (text, c) = out.get(line.0).cloned().unwrap_or_default();
-        span.0 = text;
+        span.0 = kn_shell::text::ascii(&text);
         colour.0 = c;
     }
 }

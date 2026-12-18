@@ -74,27 +74,7 @@ pub(super) fn place(
 /// A legend's height on screen, two lines at 11 px, in pixels.
 const HEIGHT: f32 = 30.0;
 
-/// A reading spelt in the characters the interface's font has: ohms, degrees, dots and superscripts written out.
+/// A reading spelt in the characters the interface's font has.
 pub(super) fn ascii(s: &str) -> String {
-    let s = s.replace('Ω', " ohm").replace('·', " ").replace("°C", "C").replace('°', " deg").replace('²', "2");
-    unsigned_zeros(&s.replace('³', "3"))
-}
-
-/// Drops the sign of a number that rounds to zero ("-0.00" reads "0.00"), so a value at rest does not flicker a sign.
-fn unsigned_zeros(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(at) = rest.find('-') {
-        let (head, tail) = rest.split_at(at);
-        out.push_str(head);
-        let after = tail.get(1..).unwrap_or("");
-        let number: String = after.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
-        let zero = !number.is_empty() && number.starts_with('0') && number.chars().all(|c| c == '0' || c == '.');
-        if !zero {
-            out.push('-');
-        }
-        rest = after;
-    }
-    out.push_str(rest);
-    out
+    kn_shell::text::ascii(s)
 }

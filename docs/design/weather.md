@@ -390,6 +390,12 @@ a day. Not built yet, each named on its bench: the 72 h forecast and the +30 d s
 the bridge, the braking lane and the plough, the cold-start stand, the 11 kV line, the earth rods and the mast, the
 rolling-sphere zones and the RAM readout; their parts have no crates yet.
 
+**Fixed from the owner's run on the Mac (2026-12-18, `docs/decisions.md` §390).** The panel spells every unit in the
+font's own characters; the backdrop follows the sun and the cloud, and bench 2 shows the sun and dims the map at night;
+W4 waits for its first skip without a time; precipitation is named in words; bench 3's mud plot is drawn (a kilometre
+wide at the centre) and every bench gives its clock's pace; the town's feeders are drawn and `L` strikes the town; the
+relief is stretched twelve times and shaded by its slopes.
+
 ### 8.3 Phased implementation plan
 
 | Phase / Step | Scope | Exit criteria |

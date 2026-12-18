@@ -154,7 +154,7 @@ pub(crate) fn refresh(
     ));
     for (line, mut span, mut colour) in &mut lines {
         let (text, c) = out.get(line.0).cloned().unwrap_or_default();
-        span.0 = text;
+        span.0 = kn_shell::text::ascii(&text);
         colour.0 = c;
     }
 }

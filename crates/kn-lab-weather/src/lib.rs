@@ -7,10 +7,10 @@
 //! - **Keys:** `C` steps benches 1 to 5 through clear weather, a storm front, a blizzard, freezing rain and a
 //!   thunderstorm (the design's `W` flies the camera); `Tab` steps bench 6 through W1–W5 and `[` and `]` halve and
 //!   double its scale (1 to 8 times, W1 and W5 to 2, as they carry T5); `T` skips an hour and `Shift+T` a day; `Space`
-//!   pauses, and on W4 skips its day; `H` runs bench 6 on one thread and on ten and compares their hashes; `V` colours
-//!   the map by pressure, by temperature under the cloud, by the ground's water, ice and snow, or by the rain and the
-//!   storms; `R` builds the bench again. The camera flies as in the other labs (WASD, the right mouse button held to
-//!   look, Q and E, Shift).
+//!   pauses, and on W4 skips its day; `L` sends a live strike down on the town (benches 5 and 6); `H` runs bench 6 on
+//!   one thread and on ten and compares their hashes; `V` colours the map by pressure, by temperature under the cloud,
+//!   by the ground's water, ice and snow, or by the rain and the storms; `R` builds the bench again. The camera flies
+//!   as in the other labs (WASD, the right mouse button held to look, Q and E, Shift).
 //! - **Stepping:** every frame runs the bench's four 240 Hz steps for one 60 fps frame in full, so the frame rate
 //!   shows what it costs; nothing is skipped to keep up. W4 skips a day only when asked, as a day's skip takes
 //!   minutes until the speed pass.
@@ -29,8 +29,10 @@ mod map;
 mod marks;
 mod overlay;
 mod panel;
+mod plot;
 mod plugin;
 mod readings;
 mod sim;
+mod sky;
 
 pub use plugin::WeatherLabPlugin;

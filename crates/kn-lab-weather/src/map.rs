@@ -1,6 +1,7 @@
 //! The map: the weather grid's cells as a relief a thousandth of the island's size (a lab unit is a kilometre), its
-//! height four times over and shaded from the north-west, each cell coloured by the overlay (`V`). The relief is made
-//! when the bench is built and its colours again each second, after a skip and when the overlay changes.
+//! height twelve times over and shaded by its slopes as under a low sun in the north-west, each cell coloured by the
+//! overlay (`V`). The relief is made when the bench is built and its colours again each second, after a skip and when
+//! the overlay changes.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
@@ -12,7 +13,13 @@ use crate::sim::Lab;
 
 /// Map metres to a lab unit, and the heights' stretch.
 const TO_UNITS: f64 = 1.0e-3;
-const STRETCH: f64 = 4.0;
+const STRETCH: f64 = 12.0;
+
+/// The shading's light: from the north-west, 35 degrees up (east, up, north), and the shade on flat ground and on a
+/// slope facing straight away from it.
+const LIGHT: [f64; 3] = [-0.579, 0.574, 0.579];
+const FLAT: f64 = 0.85;
+const AWAY: f64 = 0.35;
 
 /// Frames between two colourings: a second at 60 fps.
 const EVERY: u32 = 60;
@@ -54,11 +61,12 @@ pub(crate) fn ground(lab: &Lab, east: f64, north: f64) -> f64 {
     grid.grounds().get(index).map_or(0.0, |g| g.height.value())
 }
 
-/// The cells' places and their shading from the north-west, and the triangles between them.
+/// The cells' places and their shading by their slopes under [`LIGHT`], and the triangles between them.
 fn relief(lab: &Lab) -> (Vec<[f32; 3]>, Vec<f32>, Vec<u32>) {
     let grid = lab.storm.weather().grid();
     let (size, spacing) = (grid.size(), grid.spacing().value());
     let heights: Vec<f64> = grid.grounds().iter().map(|g| g.height.value()).collect();
+    let at = |column: usize, row: usize| heights.get(row.saturating_mul(size).saturating_add(column)).copied();
     let mut positions = Vec::with_capacity(heights.len());
     let mut shade = Vec::with_capacity(heights.len());
     for (i, h) in heights.iter().enumerate() {
@@ -66,10 +74,20 @@ fn relief(lab: &Lab) -> (Vec<[f32; 3]>, Vec<f32>, Vec<u32>) {
         let east = (real(column) + 0.5) * spacing;
         let north = (real(row) + 0.5) * spacing;
         positions.push(place(lab, east, north, *h).to_array());
-        // The north-west neighbour: higher ground there shades this cell, lower lights it.
-        let behind = (row + 1 < size && column > 0).then(|| (row + 1) * size + column - 1);
-        let rise = behind.and_then(|b| heights.get(b)).map_or(0.0, |b| h - b);
-        shade.push(f32_of((1.0 + rise / 300.0).clamp(0.7, 1.2)));
+        // The slope as drawn, by the neighbours either side (one side at an edge), the height stretched.
+        let side = |less: Option<f64>, more: Option<f64>| {
+            let (a, b) = (less.unwrap_or(*h), more.unwrap_or(*h));
+            let gap = if less.is_some() && more.is_some() { 2.0 } else { 1.0 };
+            STRETCH * (b - a) / (gap * spacing)
+        };
+        let up = |n: usize, last: usize| (n + 1 < last).then_some(n + 1);
+        let de = side(column.checked_sub(1).and_then(|c| at(c, row)), up(column, size).and_then(|c| at(c, row)));
+        let dn = side(row.checked_sub(1).and_then(|r| at(column, r)), up(row, size).and_then(|r| at(column, r)));
+        let length = kn_math::det::sqrt(de * de + 1.0 + dn * dn);
+        let [lx, ly, lz] = LIGHT;
+        let lit = (-de * lx + ly - dn * lz) / length;
+        // Flat ground (lit = 0.574) at FLAT, a slope facing away at AWAY, one facing the light brighter.
+        shade.push(f32_of((AWAY + (FLAT - AWAY) * lit / ly).clamp(AWAY, 1.25)));
     }
     let n = u32::try_from(size).unwrap_or(0);
     let mut indices = Vec::new();
@@ -85,6 +103,7 @@ fn relief(lab: &Lab) -> (Vec<[f32; 3]>, Vec<f32>, Vec<u32>) {
 /// Each cell's colour under `overlay`, shaded, as the linear RGB a vertex colour is read in.
 fn colours(lab: &Lab, overlay: Overlay, shade: &[f32]) -> Vec<[f32; 4]> {
     let weather = lab.storm.weather();
+    let light = crate::sky::daylight(lab);
     let grid = weather.grid();
     grid.cells()
         .iter()
@@ -93,6 +112,7 @@ fn colours(lab: &Lab, overlay: Overlay, shade: &[f32]) -> Vec<[f32; 4]> {
         .zip(shade)
         .map(|(((cell, ground), cover), s)| {
             let [r, g, b] = overlay.colour(cell, ground, cover);
+            let s = s * light;
             Color::srgb((r * s).min(1.0), (g * s).min(1.0), (b * s).min(1.0)).to_linear().to_f32_array()
         })
         .collect()
