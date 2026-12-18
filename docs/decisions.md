@@ -14845,3 +14845,40 @@ velocity over the ground changes by 0.142 m/s (< 0.15; PER-03 names the pelvis, 
 Effective gravity at 2 m/s² tilts the upright 11.53° to 1e-12; the clamp holds 30°.
 
 **Estimates (no public source in hand):** the side-on reach's 80 % of the sole's half-width; the tracking gain 2.
+
+## 343. Water as cylinders cut by a level plane, the current's sweep, floating, and the boot's sole (plan 1.33, part 4) (2026-12-18)
+
+**Context.** §3 asks for each segment's exact submerged share, buoyancy at 1,010 kg/m³ (PER-07 (a): 776.0 N fresh,
+796.2 N sea for 80 kg), a wader swept off their feet per Abt et al. (1989), `h v ≈ 0.7–1.2 m²/s` (PER-07 (b): 1.0 m
+at 1.5 m/s is swept), depth regimes, and a 150 N life jacket that keeps the head clear at zero effort (PER-07 (c)).
+§2.4 gives the boot's four-point sole, 0.275 m × 0.105 m with 8 mm lugs.
+
+**Decision.**
+- **`kn-person-balance::water`.** Every segment is a cylinder along its local x axis (a capsule's whole length; a box
+  with a circular section of its own area). A level plane cuts a tilted cylinder's cross-sections at a chord
+  `t = (level − y)/e`, `e = r sin(tilt)`, with share `F(t) = 1 − (acos t − t√(1−t²))/π`; `y` is linear along the
+  axis, so the volume's share is the mean of `F` through its closed-form antiderivative. Upright pieces are slabs.
+  The end caps are not treated separately. A segment's volume is its mass over 1,010 kg/m³, so the pieces' buoyancy
+  fully submerged equals the whole body's to 1e-9.
+- **The sweep** is the drag `½ ρ C_D A v²` (C_D 1.1, Hoerner's 1.0–1.2 for cylinders; `A` the pieces' wetted
+  frontal area) against two limits: sliding, past `μ (m g − F_B)`, and toppling, the drag's moment about the
+  downstream edge of the sole past the reduced weight's, with the weight's line leaned to the sole's upstream end
+  (lever: the sole's length). It is checked standing upright; the full body in the world gets the same forces per
+  segment (part 8).
+- **Regimes** by depth, scaled with stature from §3's metres: dry below 0.10 m, shallow to 0.50 m, wading to 1.25 m,
+  swimming above 1.35 m or once swept; between 1.25 and 1.35 m the regime holds, so a wader at the chest does not
+  flicker.
+- **Floating** is checked upright: the water level at which the pieces' buoyancy plus the jacket's 150 N carries the
+  weight, by sixty halvings. The real float posture lies back, which this does not model; the upright check is the
+  stricter one for the head's clearance only if the jacket's lift acts on the chest, as here.
+- **`kn-person-balance::sole`**: the boot's length is 0.275 m scaled with stature, its width the layout's 0.105 m;
+  heel, the ball's two sides and the toe sit at 12 %, 72 % (±35 % of the width) and 95 % of the length from the heel.
+
+**Checked:** (a) 776.0 N and 796.2 N within 0.1 %. (b) 1.0 m at 1.5 m/s: swept (drag 419 N against 199 N of grip);
+the onset is at `h v` 0.94 (0.4 m, sliding), 1.16 (0.6 m), 1.18 (0.8 m), 1.03 (1.0 m, toppling), 0.80 (1.2 m): inside
+Abt's band from 0.6 to 1.0 m. (c) with the jacket the reference floats with the water 1.37 m (fresh) or 1.35 m (sea)
+over the feet, the head's centre at 1.63 m; without it the body sinks in fresh water and floats with the water at
+1.70 m in the sea, over the head's centre. One leg carrying 80 kg presses 27.2 kPa on the sole (§2.4: ≈ 26.7 kPa).
+
+**Estimates (no public source in hand):** the bed's friction under boots, 0.5; the toppling lever (the sole's
+length); the sole points' places; the box segments' equivalent radii; the upright float posture.

@@ -7,8 +7,14 @@
 //! - [`platform`]: effective gravity on a moving support (§2.2), the feed-forward's persistence gate, the boots'
 //!   friction, and the reduced model that rides a truck bed and a swaying deck (PER-03).
 //!
+//! - [`water`]: segments' submerged shares, buoyancy, a current's drag and sweep (Abt et al. 1989), the depth
+//!   regimes, and floating with a life jacket (PER-07).
+//! - [`sole`]: the boot's sole and its four terrain points, and the pressure it carries (§2.4).
+//!
 //! The crate is the person's controller alone, on the foundation and the body (`person` group, rank 11): no world and
 //! no solver. `kn-couple-person` reads the bodies' state into it and applies what it asks for.
 
 pub mod lipm;
 pub mod platform;
+pub mod sole;
+pub mod water;
