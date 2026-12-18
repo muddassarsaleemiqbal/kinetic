@@ -154,7 +154,10 @@ fn kind_under(world: &World, cell: CellPos) -> SoilKind {
 }
 
 /// The least-squares plane `h = a + b f + c r` through the points' heights: its slopes `b`, `c` along the patch's
-/// two axes (none where the points do not span a plane).
+/// two axes (none where the points do not span a plane). A slope is fitted only along an axis the points spread
+/// along by a quarter of a cell or more, root mean square, as two rows of cells do: points in one row of cells show
+/// the ground's slope across them and none along, which they cannot resolve. Fitted along a spread of a millimetre,
+/// a few centimetres between the cells across read as a wall.
 pub(super) fn slopes(points: &[(f64, f64, f64)]) -> (f64, f64) {
     let n = f64::from(u32::try_from(points.len()).unwrap_or(0));
     if n < 3.0 {
@@ -171,11 +174,19 @@ pub(super) fn slopes(points: &[(f64, f64, f64)]) -> (f64, f64) {
         fh += f * h;
         rh += r * h;
     }
-    let det = ff * rr - fr * fr;
-    if det.abs() < 1e-12 {
-        return (0.0, 0.0);
+    let least = n * (0.25 * CELL.value()) * (0.25 * CELL.value());
+    match (ff >= least, rr >= least) {
+        (true, true) => {
+            let det = ff * rr - fr * fr;
+            if det.abs() < 1e-12 {
+                return (0.0, 0.0);
+            }
+            ((fh * rr - rh * fr) / det, (rh * ff - fh * fr) / det)
+        }
+        (true, false) => (fh / ff, 0.0),
+        (false, true) => (0.0, rh / rr),
+        (false, false) => (0.0, 0.0),
     }
-    ((fh * rr - rh * fr) / det, (rh * ff - fh * fr) / det)
 }
 
 /// A direction along the ground, level and of unit length.

@@ -260,3 +260,19 @@ fn the_weathers_film_lies_on_hard_ground_only() {
         assert!((s.surface_temp.value() - 268.15).abs() < 1e-9);
     }
 }
+
+/// The ground's slope along a direction is only what its cells show there. Points read from one row of cells across
+/// a patch, their centres a millimetre apart along it (a patch one cell long read at a slant), show no slope along it,
+/// and their slope across, 0.2, is the cells' own. Fitted in least squares through them anyway, the half of them 0.05
+/// m higher read as a slope of 50 along the patch: a tyre's ground stood nearly on end, and its rut was pressed 2.6 m
+/// deep (scene C4).
+#[test]
+fn points_in_one_row_of_cells_show_no_slope_along_it() {
+    let points: Vec<(f64, f64, f64)> = [-0.1875, -0.0625, 0.0625, 0.1875]
+        .into_iter()
+        .flat_map(|r| [(0.0, r, 0.2 * r), (0.001, r, 0.2 * r + 0.05)])
+        .collect();
+    let (along, across) = super::sample::slopes(&points);
+    assert!(along.abs() < 1e-9, "along {along}");
+    assert!((across - 0.2).abs() < 1e-9, "across {across}");
+}

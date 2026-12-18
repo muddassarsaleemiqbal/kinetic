@@ -16976,3 +16976,15 @@ no new factorisation.
 **Effect.** STR-12 passes: the propped root's elastic moment, `S = 3EI/L`, the plastic turn and the moment after
 are within 1 % of the hand values. One hinge at a time; a second hinge is the same step again on the released frame,
 which waits for a scene that needs it.
+
+## 409. A ground slope is fitted only along an axis its cells span (2026-12-18)
+
+**Bug.** `kn_terrain`'s least-squares slopes through a patch's points took a slope along any axis with a nonzero
+spread. A tyre's patch one cell long, read at a slant, put its points in one row of cells a millimetre apart along
+it; 5 cm between cells across read as a slope of 50, the ground stood on end, and a rut was pressed 2.6 m deep (C4).
+
+**Failing test first** (`points_in_one_row_of_cells_show_no_slope_along_it`): it read 50.
+
+**Fix.** A slope is fitted along an axis only where the points spread along it by a quarter of a cell or more, root
+mean square, as two rows of cells do; otherwise that axis is level and the other is fitted alone. The tyre's lanes use
+the same rule. kn-terrain's 15, kn-couple-terrain's 25 and kn-couple-traction's 48 tests pass.
