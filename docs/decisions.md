@@ -14707,3 +14707,73 @@ counting only that slip as the hump's travel, stopped the ratchet: the loam drif
 took away the tread's damping inside that range, and on dense sand the undamped rocking grew until the machine slid
 204 m. With the radiation damping added it held both to 0.00001 mm; the damping alone holds them to 0.00007 mm (sand)
 and 0.00023 mm (loam), well inside TR-06's 0.5 mm, so the rule was not kept: one missing physical term, not two.
+
+## 339. Plan 1.33, the person's body and balance: its parts, and the body's layout (plan 1.33, part 1) (2026-12-18)
+
+**Context.** Plan 1.33 builds `kn-person-body`, `kn-person-balance` and `kn-couple-person` and is done when PER-01 to
+07 are green (`person-body-balance.md` §7.1). The core primitives step 1i.0 asks for (`person.md` §2.2, §8.3) have
+not landed as named types: there is no `BallDrive` and a ball joint has no limits. But `ExternalKind::Compliant` on a
+ball joint's coordinates (`RowSide::Joint`, whose rate is the relative angular velocity in world axes) is an implicit
+spring and damper, `F = −k (x + h J v) − c J v` within bounds: one row per axis is the 3×3 drive `h K_d + h² K_p`
+clamped to a torque, and a `Unilateral` row is a limit. The person is built on those, with no edit to the core.
+
+**Decision: the parts, in order.** Each part's cases are green when it lands.
+1. `kn-person-body`: anthropometry, the skeleton laid out standing, ranges of motion and peak torques, the
+   `kn-limits` check (PER-01); the HIC formula and the impact-severity table (PER-06's formula and (c)'s table).
+2. `kn-person-balance`, `lipm/`: ω₀, the capture point, the ZMP clamped into the support polygon (monotone chain,
+   index tie-breaks, a segment or a point when it collapses), the capture step and `b_walk`, the ankle and hip
+   strategies' margins; push recovery and lean-and-release on the reduced model (PER-02 (a), (b), (d), (e)).
+3. `kn-person-balance`, `platform/`: `g_eff` in the support's frame, the 40 ms persistence gate and 4 Hz low-pass,
+   the up axis clamped to 30°, the friction cap; the truck bed, the sway and the spike on the reduced model (PER-03).
+4. `kn-person-balance`, `water/` and `sole/`: each segment's submerged fraction, buoyancy, Abt's sweep criterion, the
+   life jacket, the depth regimes (PER-07); the boot sole's four points and its pressure (PER-04 (b)'s input).
+5. `kn-person-balance`, `fall/`: the fall triggers, the protective reflex's gains, settling and the three get-up
+   stages, as a state machine on integer steps.
+6. `kn-couple-person`: the body on the multibody world (fifteen links, ball drives and limits as external rows,
+   spawned at rest), standing on flat ground and a 20° slope (PER-04 (a)).
+7. `kn-couple-person`: pushes, the capture step, the protective fall and getting up in full physics (PER-02 (a)–(c)).
+8. `kn-couple-person`: the moving support one way (truck bed, crane), soil sinkage through `kn-terrain-soil`, water
+   forces, stairs and landing (PER-03 to 07 in full physics).
+
+**Decision: the body's layout** (`kn-person-body`).
+- **Lengths stack to the stature.** de Leva's stacked lengths (shank, thigh, pelvis, torso, head) sum to 0.971 H over
+  Winter's 0.039 H ankle, from different landmarks; they are scaled together by 0.990 so the vertex is H. The
+  shoulders sit at Winter's 0.818 H, the arms at de Leva's lengths. Knee 0.284 H and hip 0.522 H land on Winter's 0.285
+  and 0.530.
+- **Centres of mass are measured from de Leva's origin**: the vertex, the cervicale (torso), the omphalion (pelvis),
+  each limb's proximal joint, the heel. §1.2's "prox→dist" column copies those fractions.
+- **Gear is 2.5 kg**, as §1.2's total says: pelvis 0.4, torso 0.7, upper arms 0.1 each, boots 0.6 each. §1.2's
+  column also put 0.2 on each thigh and 0.1 on each shank, summing to 3.1 kg against its own 2.5; those are dropped.
+- **Colliders are centred on the centres of mass**, as `BodyDesc` asks: the boot's box lies 1.5 cm behind the true
+  heel. The pelvis and torso are boxes, the head and limbs capsules, the hands and boots boxes, sized by §1.2 and
+  scaled with stature. Contacts between the person's own segments are left out (§1.1 allows "limits only").
+- **Inertia axes:** local x along the segment, z medio-lateral, so `I = m (r L)²` about x (de Leva's longitudinal), y
+  (transverse) and z (sagittal flexion).
+- **Peak torques:** where §1.4 gives one figure it holds every way; the ankle's plantar flexion is its extension.
+
+**Checked (PER-01):** the fractions sum to 1 within 1e-6; standing `z_CoM / H` is 0.555, 0.558 and 0.560 for the
+5th (1.53 m, 52 kg), 50th (1.755 m, 80 kg) and 95th (1.88 m, 102 kg) builds, inside 0.560 ± 1.5 %; every segment
+passes `kn-limits`' size, density and mass-ratio checks, the worst ratio across a joint about 12 (torso to upper arm).
+
+**Estimates (no public source):** the hip joint centres 0.10 H apart and the shoulder joint centres 0.20 H; the heel
+0.0313 H behind the ankle (5.5 cm at 1.755 m, the research's figure); colliders scaled with stature alone.
+
+## 340. Impact severity from the impact speed: one contact frequency per surface pair (plan 1.33, part 1) (2026-12-18)
+
+**Context.** §4.3 maps the normal impact speed and the surface pair to HIC and peak g by a calibrated table, never the
+solver's head acceleration. The research gives reference HICs at 3.0, 5.4 and 7.7 m/s on four surfaces
+(`prevalidate-person.md` §2.5), from rough stiffnesses.
+
+**Decision.** A surface that acts as a linear spring stops the head in a half-sine `v ω sin ω t` whose length does not
+depend on `v`, so HIC grows exactly as `v^2.5`: the research's three speeds keep that ratio on every surface. Each
+pair is one HIC at 5.4 m/s; its contact frequency ω follows (the pulse's best window is its middle 67 %, where
+`HIC = 0.41465 T A^2.5`; past 15 ms, the window about the peak), and from ω the peak g and the pulse's length.
+`hic15` is NHTSA's formula on a sampled resultant acceleration, for checks and for any measured pulse.
+
+**Checked (PER-06 formula and (c)):** a square pulse gives `T A^2.5`, a half-sine `0.41465 T A^2.5`, within 1 %; on
+each pair the table gives the research's HIC at all three speeds within 2 % (their rounding), and the formula over the
+pair's own pulse agrees within 1 % at 1/19,200 s and 1e-5 s sampling: the result does not depend on the step.
+Concrete at 5.4 m/s peaks at 323 g in 5.4 ms; snow at 28 g.
+
+**Estimates:** all four reference HICs (steel or concrete 4,162, compacted soil 1,006, turf 355, mud or snow 106 at
+5.4 m/s), to be calibrated against ASTM F1292 / EN 1177 drop data.

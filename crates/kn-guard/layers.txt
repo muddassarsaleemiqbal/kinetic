@@ -81,6 +81,8 @@ kn-aero-rotor airwater 11
 kn-hydro airwater 10
 kn-flood airwater 11
 
+kn-person-body person 10
+
 kn-couple couple 20
 kn-couple-terrain couple 21
 kn-couple-traction couple 21

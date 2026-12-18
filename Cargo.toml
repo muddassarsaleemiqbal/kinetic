@@ -18,6 +18,7 @@ kn-agent = { path = "crates/kn-agent" }
 kn-units = { path = "crates/kn-units" }
 kn-math = { path = "crates/kn-math" }
 kn-limits = { path = "crates/kn-limits" }
+kn-person-body = { path = "crates/kn-person-body" }
 kn-save = { path = "crates/kn-save" }
 kn-physics = { path = "crates/kn-physics" }
 kn-net = { path = "crates/kn-net" }

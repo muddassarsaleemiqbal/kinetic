@@ -1,0 +1,17 @@
+[package]
+name = "kn-person-body"
+version = "0.1.0"
+description = "The person's body: fifteen segments sized from stature and mass by de Leva and ISO 7250, their joints' ranges and strengths, the real-world limits checked, and impact severity (HIC15)."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-math.workspace = true
+kn-units.workspace = true
+kn-geom.workspace = true
+kn-limits.workspace = true
+
+[lints]
+workspace = true
