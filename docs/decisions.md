@@ -15184,3 +15184,21 @@ and by the stream. STR-07: ASTM E1049's example counts exactly; 1,000 cycles of 
 ASTM's three-point offline count within 1e-4. The crane year cracks and breaks the category 36 boss welds within
 0.5 % of the hand lifts, ends the others at D = 25,000 / N, and runs bit for bit alike on 1 and 10 threads in
 about 0.05 s.
+
+## 352. Corrosion in its own crate: ISO 9224 by equivalent age, one class a segment (plan 1.28, part 1) (2026-12-18)
+
+**Context.** Plan 1.28 builds wear, corrosion, faults and repair; corrosion is the closed-form part and the one whose
+time skip the research found path-dependent (`prevalidate-damage-wear.md` §2.5: a mean-rate skip is 2.5 % short over
+ten seasonal years). The design gives each ISO 9223 class one bare-steel first-year loss and aluminium shares per
+class, so a segment of a skip is most naturally a class, not a free rate. It gives zinc a rate (8 % of steel's) but no
+exponent.
+
+**Decision.** `kn-corrosion` sits in the damage group at rank 12, on `kn-units` and `kn-math` only. A `Layer` keeps
+only its loss and grows it by equivalent age; a `Surface` is a metal under a finish, with an optional galvanic
+contact that multiplies its rate by four in salt-wet air (C5 and CX). `advance_calendar(elapsed, segments)` takes
+`(duration, class)` segments, and time past the segments is dry. Zinc keeps steel's exponent until a source for its
+own is checked. The part's section, its fasteners and its surface layers move with `kn-couple-damage`.
+
+**Effect.** WR-10: 216.73 µm in C4 and 500.14 µm in C5 over ten years, by 100 s ticks and by one skip, equal within
+1e-9. WR-14: the seasonal skip gives 179.524 µm, as the ticks do, within 1e-6, and the mean-rate skip's 175.049 µm
+is shown short. Paint, chipping, a zinc coat and a galvanic 5083 plate match their hand power laws within 1e-9.

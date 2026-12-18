@@ -331,6 +331,14 @@ Each exposed vehicle/structure updates an environmental corrosivity index `r_cor
    plume direction (`PLAN.md` §21.2a), and solar UV — driving layered PBR roughness/albedo in the renderer and washed off
    by rain or a workshop pressure washer!
 
+**As built (plan 1.28, `decisions.md` §352).** `kn-corrosion` (damage, rank 12): `Class` C1–CX with the table's
+first-year steel losses (C5 at 150 µm, CX at 350), a `Layer` that grows ISO 9224's power law by equivalent age, and a
+`Surface` of a metal (carbon steel, or aluminium 6061 or 5083 at the table's share) under a finish (bare; paint at 2 %
+until chipped; a zinc coat at 8 % of steel's rate, with the steel untouched until it is gone), four times faster as
+the anode of a galvanic pair wet with salt (C5, CX). A live `tick` and `advance_calendar(elapsed, segments)` with one
+class a segment give the same wall, WR-10 and WR-14 within 1e-6. Zinc keeps steel's exponent B = 0.523 for now.
+Section thinning, seized fasteners and surface dirt are the coupling's (`kn-couple-damage`).
+
 ---
 
 ## 4. Zero hidden health bars: real faults, diagnostics and workshop repair (`PLAN.md` §23)
