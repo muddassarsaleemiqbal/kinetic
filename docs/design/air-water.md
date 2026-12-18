@@ -275,6 +275,16 @@ physics 6.1 ms, 28 ms at ×8 (ratio 7.9); the hashes match on 1 and 10 threads. 
 each other, the ground wall-jet, engine models, swashplate dynamics, vortex-ring checks and the tail rotor geared to
 the main one (it slows when the engine is cut).
 
+**As built (AW4, 2026-12-18, `decisions.md` §389).** A hundred generic trucks in ten lanes of ten, each a 2,600 kg
+5.2 × 1.3 × 1.9 m box chassis with 64 occluded panels, four spring-damper brush-tyre wheels (front pair steered), a
+1.58 m³ sealed hull, a 70 mm intake at the stock height or on a snorkel (every second truck), a governed flywheel and a
+fan-and-radiator loop (`kn-aero-duct`'s grille, fan and viscous clutch over an ε-NTU core). They drive at 12 m/s in a
+25 m/s crosswind with Dryden gusts behind a windbreak, through two 0.15 m puddles and across a 40 m, 1 m deep river
+flowing at 1 m/s, slowing to a 2.5 m/s wade. In 8 s the snorkel trucks cross at about 1.6 m/s and the stock trucks
+hydrolock. Measured on the 4-thread container: air and water 173 ms a frame at ×1 against 1.5 (worst 205 against 2.5),
+physics 10.5 ms, 1,612 ms at ×8 (ratio 9.3); the hashes match on 1 and 10 threads. Not built yet: wheel bodies, a
+drivetrain and gearbox, the fan in water, the puddles as a heightfield and the town's buildings as shelter.
+
 ---
 
 ## 6. Strict determinism rules

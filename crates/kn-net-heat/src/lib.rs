@@ -14,7 +14,7 @@ mod elements;
 mod exchanger;
 
 pub use elements::{Conductance, Convection, HeatCapacity, HeatSource, Transport};
-pub use exchanger::CrossFlowExchanger;
+pub use exchanger::{CrossFlowExchanger, effectiveness};
 
 #[cfg(test)]
 mod tests;

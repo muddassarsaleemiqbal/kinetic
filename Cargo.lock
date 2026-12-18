@@ -4155,6 +4155,7 @@ dependencies = [
 name = "kn-stress"
 version = "0.1.0"
 dependencies = [
+ "kn-aero-duct",
  "kn-aero-rotor",
  "kn-aero-surface",
  "kn-align",
@@ -4174,6 +4175,7 @@ dependencies = [
  "kn-implicit",
  "kn-math",
  "kn-net",
+ "kn-net-heat",
  "kn-physics",
  "kn-rail",
  "kn-rail-network",
@@ -4185,6 +4187,7 @@ dependencies = [
  "kn-terrain-tool",
  "kn-terrain-world",
  "kn-track",
+ "kn-tyre",
  "kn-units",
  "kn-water-surface",
  "kn-weather",

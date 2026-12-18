@@ -90,8 +90,10 @@ impl CrossFlowExchanger {
     }
 }
 
-/// Unmixed–unmixed cross-flow effectiveness for capacity rates `low ≤ high` and conductance `ua` (eq. 11.32).
-fn effectiveness(low: f64, high: f64, ua: f64) -> f64 {
+/// Unmixed–unmixed cross-flow effectiveness for capacity rates `low ≤ high` and conductance `ua` (eq. 11.32): 0 when
+/// `low` or `ua` is not positive. Public for a caller that lumps a core outside a network (`kn-stress`'s AW4).
+#[must_use]
+pub fn effectiveness(low: f64, high: f64, ua: f64) -> f64 {
     if low <= 0.0 || ua <= 0.0 {
         return 0.0;
     }

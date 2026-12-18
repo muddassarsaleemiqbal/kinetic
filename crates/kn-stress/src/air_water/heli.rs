@@ -124,7 +124,7 @@ fn body(
 }
 
 /// A hinge from `parent` to `child` about `axis` through `at`, world axes.
-fn hinge(world: &mut World, (parent, child): (BodyId, BodyId), at: DVec3, axis: DVec3) -> Option<JointId> {
+pub(super) fn hinge(world: &mut World, (parent, child): (BodyId, BodyId), at: DVec3, axis: DVec3) -> Option<JointId> {
     let (pp, pc) = (world.pose(parent)?, world.pose(child)?);
     let frame = DQuat::from_rotation_arc(DVec3::X, axis);
     let mut desc = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::X);

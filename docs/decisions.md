@@ -16383,3 +16383,28 @@ its placard pressure under 30 kN, on its own damping alone, drawn over virgin lo
 
 **Effect on what stands.** TY-06 unchanged: 33.921 mm and 599.5 N at 3.5 bar; 26.761 mm and 400.6 N aired down. All
 47 traction-coupling tests and kn-tyre's 61 pass. No other scene runs a terrain-coupled tyre yet.
+
+## 389. AW4, the hundred trucks in wind and water, in `kn-stress` (plan 1.24, part 4) (2026-12-18)
+
+**Context.** AW4 (`air-water.md` §5.1) is 100 4×4 trucks driving through a 25 m/s crosswind, puddles and a 1 m
+flowing river, half with snorkels and half stock, timing the road vehicles' panel aero and occlusion, the shelter of a
+windbreak, the fan and radiator loop, the river's lift and drag and the intakes' hydrolock. There is no builder truck
+to load (R1), no drivetrain or gearbox crate to put under it yet, and the radiator's ε-NTU sizing lived only inside
+`kn-net-heat`'s network.
+
+**Decision.** `kn_stress::air_water` gains a generic truck: a 5.2 × 1.3 × 1.9 m, 2,600 kg box chassis with 64 panels
+in the wind (occlusion from `kn-couple-air-water`'s `AeroBody`), four spring-damper wheels with brush tyres
+(`kn-tyre`) whose drive is held to the friction circle, a sealed hull that floats in the river (`HullBody`), wading drag
+on its wetted front, an intake at the stock height or a snorkel's (`EngineIntake`) with its rod buckling from
+`kn-flood`, a flywheel on a governor and a cooling loop (`cooling.rs`): `kn-aero-duct`'s grille, fan and viscous clutch
+pushing air through a lumped radiator whose ε-NTU effectiveness `kn-net-heat` now makes public. A driver holds 12 m/s
+on dry road, slows to a 2.5 m/s wade 25 m before water deeper than 0.3 m, and steers to its lane. `Convoy::aw4` places
+100 × scale trucks in blocks of 100, each block with a windbreak (`kn_atmo::wind::shelter`) and Dryden gusts, two
+puddles and the river across their road, and puts them through the bench's `AirWaterScene`.
+
+**Effect.** In 8 s the dry trucks hold 12 m/s, the snorkel trucks cross the river at about 1.6 m/s, crabbing upstream,
+and the stock trucks hydrolock (21 of 100 by the timed window). On the 4-thread container: air and water 173 ms a frame
+at ×1 against 1.5 (worst 205 against 2.5), physics 10.5 ms, 1,612 ms at ×8 (ratio 9.3 against 8.7); one-thread and
+ten-thread hashes match. Not built: wheel bodies, a drivetrain and gearbox, the fan in water, puddles as a heightfield,
+the town's buildings as shelter. The speed work waits for the speed pass (the owner, 2026-12-17). Next: AW5, the
+aircraft.
