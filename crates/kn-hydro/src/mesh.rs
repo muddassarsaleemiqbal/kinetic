@@ -52,6 +52,17 @@ impl HydroMesh {
         Self { vertices, triangles }
     }
 
+    /// A box from corner `min` to corner `max`: a compartment between bulkheads, or a float off the centre line.
+    #[must_use]
+    pub fn block(min: DVec3, max: DVec3) -> Self {
+        let mut cube = Self::cuboid(max - min);
+        let centre = (min + max) / 2.0;
+        for v in &mut cube.vertices {
+            *v += centre;
+        }
+        cube
+    }
+
     /// The vertices, body axes.
     #[must_use]
     pub fn vertices(&self) -> &[DVec3] {

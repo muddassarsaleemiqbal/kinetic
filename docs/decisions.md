@@ -13353,3 +13353,32 @@ with no step of reversed flow, and water is conserved to 10⁻¹². A heeled box
 `B² tan φ / (12 d)` and up by `B² tan² φ / (24 d)` to 10⁻⁹, and its free surface's inertia is `L (B / cos φ)³ / 12`.
 Still to come: the capsize of an undivided hold against a subdivided one (the rest of HYDW-08), slosh (HYDW-08b),
 trapped air and the weir drowned from below.
+
+## 296. A flooded hull's stability by exact clipping, and each compartment's first sloshing mode as a damped oscillator with a chosen default damping of 0.1 (plan 1.23, part 9, HYDW-08 and HYDW-08b) (2026-12-18)
+
+**Context.** HYDW-08 asks that an undivided hold capsize where a subdivided hull survives, and HYDW-08b that a tank
+rolled at its sloshing period swing its free surface 2–3 times the roll, with GM reduced by `I_FS/∇` once. The design
+replaces the old slosh lag with the first mode as a damped oscillator but gives no damping, and the 2–3 times of its
+prototype came with a damping it does not state. At resonance a linear mode's swing is set by its damping alone.
+
+**Decision.** `kn-flood::stability` floats a hull at a heel by bisection in heave and trim (or at a set trim), on the
+hull's own shell: water held in a compartment is added weight at its sounded centre, so the free surface is counted
+once, and a compartment open to the sea is lost buoyancy, the volume it encloses below the surface taken out with its
+centre. `GZ` is the buoyancy's lead over the weight across the hull. `kn-flood::slosh` is the first antisymmetric mode
+of a rectangular tank, `ω₁² = (πg/B) tanh(πh/B)` (Abramson, NASA SP-106, 1966), its forcing derived here by linear
+potential flow in the tank's axes (the modal method of Faltinsen & Timokha, 2009): the tank's lateral acceleration and
+gravity's tilt through `c₁ ω₁²/g`, and its roll acceleration through the rotating rectangle's potential,
+`2 tanh(kh/2) tanh(kh)`. Only the mode's excess over its share of the level surface moves the water's centre beyond the
+sounding, so a steady heel gives the sounding exactly. Each step integrates the oscillator exactly for the forcing held
+over it. The damping ratio is each compartment's; the default, 0.1, is a chosen value for a compartment with frames and
+cargo, not a published one, and the coupling may set another.
+
+**Effect.** The intact 10 × 4 × 2 m barge's GZ at 10° matches the wall-sided `sin φ (GM + ½ BM tan² φ)` to 10⁻⁶.
+4 m³ held across the whole hold takes all of BM (GM −0.277 m, by hand to 0.5 %), and free to trim the water runs to one
+end and the barge still will not stand; the same water in two of the four compartments three bulkheads make leaves GM
++0.232 m. Breached open to the sea the undivided barge sinks; with the two middle compartments open it floats at
+1.6 m with GM 0.633 m, and with the bow compartment open it trims by the bow and still rights itself at 5°. A 4 m tank
+half full of 2 m has a 2.80 s first period, settles on the level surface at a steady heel, and rolled at that period
+about its free surface swings 2.55 times its level share (the closed form to 1 %), inside the design's 2–3 times.
+Still to come: the coupling that puts the water's mass and centre on the hull's body each step, trapped air and the
+drowned weir.

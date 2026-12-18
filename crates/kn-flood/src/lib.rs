@@ -8,6 +8,9 @@
 //! - [`transfer`]: the exact pairwise square-root step, which moves water through one opening over a step and stops
 //!   at equal levels, with no reversal.
 //! - [`flooding`]: a hull's compartments and openings stepped together against the sea.
+//! - [`slosh`]: a compartment's first sloshing mode, a damped oscillator driven by the hull's roll and sway.
+//! - [`stability`]: where a flooded hull floats at a heel and its righting arm, the water held counted as added
+//!   weight or the compartments open to the sea as lost buoyancy.
 //!
 //! The free-surface effect is the water's own centre, moved as the free surface lies flat in a heeled hull; it is
 //! counted once (IMO 2008 Intact Stability Code, Part B §3.1), never again as `ρ g I_FS sin φ`.
@@ -17,10 +20,14 @@
 
 pub mod flooding;
 pub mod opening;
+pub mod slosh;
 pub mod sounding;
+pub mod stability;
 pub mod transfer;
 
 pub use flooding::Flooding;
 pub use opening::{Opening, Room};
+pub use slosh::{Motion, Slosh};
 pub use sounding::{Compartment, Moments, Sounding};
+pub use stability::{Floating, Ship, float, float_at};
 pub use transfer::Side;

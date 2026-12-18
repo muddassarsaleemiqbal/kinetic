@@ -562,6 +562,13 @@ At **60 Hz** (every 4th physics step), the laws the network carries:
 > layers keep `airwater` from `networks`, and the network's orifice, regularised below 20 kPa, passes 66 % of the
 > square-root flow at a 1 m head. Joining the two is the coupling's. Trapped air, the drowned weir, slosh and the
 > capsize split are still to come.
+>
+> **As built (plan 1.23, part 9, `decisions.md` §296).** `kn-flood::stability` floats a hull at a heel in heave and
+> trim on its own shell, held water as added weight at its sounded centre (the free surface once) and open
+> compartments as lost buoyancy; the barge's undivided hold capsizes and its subdivided twin stands. `kn-flood::slosh`
+> is the first mode as a damped oscillator, its roll forcing derived by linear potential flow, with only its excess
+> over the level surface added to the sounded centre. Its default damping ratio, 0.1, is a chosen value, which gives
+> the 2–3 times of HYDW-08b at resonance.
 
 ---
 

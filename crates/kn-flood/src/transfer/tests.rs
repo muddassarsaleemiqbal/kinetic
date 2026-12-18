@@ -18,19 +18,7 @@ fn gravity() -> MetersPerSecondSquared {
 
 /// A box from `min` to `max`.
 fn room(min: DVec3, max: DVec3) -> HydroMesh {
-    let centre = (min + max) / 2.0;
-    let cube = HydroMesh::cuboid(max - min);
-    let vertices = cube.vertices().iter().map(|v| *v + centre).collect();
-    let triangles = (0..12).map(|t| [0, 1, 2].map(|j| corner(t, j))).collect();
-    HydroMesh::new(vertices, triangles).unwrap_or(cube)
-}
-
-/// The cuboid's triangles, as [`HydroMesh::cuboid`] winds them.
-fn corner(triangle: usize, j: usize) -> usize {
-    let faces = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
-    let [a, b, c, d] = faces.get(triangle / 2).copied().unwrap_or_default();
-    let tri = if triangle.is_multiple_of(2) { [a, b, c] } else { [a, c, d] };
-    tri.get(j).copied().unwrap_or_default()
+    HydroMesh::block(min, max)
 }
 
 fn close(a: f64, b: f64, tolerance: f64) -> bool {
