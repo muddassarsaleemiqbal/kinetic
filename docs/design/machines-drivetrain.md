@@ -369,6 +369,11 @@ Every PTO branches off its exact physical shaft in the tree — zero implied pow
 | **`DT-11`** | 1 s pedal launch, first gear, compliant half-shafts and lash | 2.4 kHz reference (the undamped two-inertia closed form, 2.73 Hz, ignores the engine drive: a range, not a tolerance) | Zero stick/slip flips after lock-up; shuffle frequency within 5 % (prototype 1.88 against 1.85 Hz) | **CI** |
 | **`DT-07`** | Independent 540 rpm PTO soft-start of high-inertia baler (`J = 40 kg·m²`), shear-bolt trip at `1,500 N·m` & overrunning run-down | ISO 500-1; ISO 5673-1; Renius ch. 5 | Engages without engine stall; bolt shears within `1%` of `1,500 N·m`; rotor coasts freely when PTO brakes | **CI** |
 
+**As built (decision §391, plan 1.19).** DT-04's 18F/6R under-load step is also checked on the ground:
+`kn_stress::machines::field` ploughs loam with a 7.4 t tractor on `GroundTyre`s and ASABE D497.7's mouldboard draft,
+the pull read as the hitch spring's force. Up a group at 15.5 kN it keeps 99.9 % of the pull, down 93.1 %, the
+engine above 2147 rpm.
+
 ### 6.3 Edge cases
 
 - **Zero-inertia or disconnected output shaft:** Neutral gear leaves the output shaft free (tiny bearing drag only)

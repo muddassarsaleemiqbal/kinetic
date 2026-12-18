@@ -16434,3 +16434,53 @@ relief is stretched twelve times instead of four and shaded by its slopes under 
 sixty-fourth of the map and a span draws a stroke only within about 40 m); `L` shows the town's reaction at once. Bench
 3's weather time was right: about 0.005 ms a frame, which the panel now shows to three places. The site's own ground and
 machines stay the terrain lab's to draw. The frame rates stay for the speed pass.
+
+## 391. DT-04 on soil: a ploughing tractor on its tyres, its pull read at the hitch (plan 1.19, ground part 1) (2026-12-18)
+
+**Context.** DT-04's second half asks that the 18F/6R powershift's group step under load keep at least 70 % of the
+drawbar pull without a stall (Renius, *Fundamentals of Tractor Design*, 2020, ch. 6). §310 checks it on the stand,
+the pull a road-load law on the box's output. Plan 1.19 asks for it on the ground: the tractor's tyres on the
+terrain's loam (`kn_couple_traction::GroundTyre`, §348), the drivetrain linked to the wheels' hinges
+(`kn_couple_machines::DrivelineLink`, §322), and a draft behind it.
+
+**Decision.** `kn_stress::machines::field`. A `Field` holds machines side by side on one flat loam terrain, each its
+own tree; `Field::one(Kind::tractor(..))` is DT-04's. Where it lives and what it is made of:
+
+- **In `kn-stress`, not `kn-couple-machines`.** The machine needs `GroundTyre`, and `kn-couple-traction` sits on the
+  same couple rank as `kn-couple-machines` (21), so `kn-couple-machines` cannot use it; `kn-stress` (27) already
+  uses both, and gains `kn-tyre` for the tyres' sizes.
+- **The tractor** is a 90 kW, 7.4 t two-wheel-drive class: a 5.6 t chassis box, rear wheels of 300 kg on
+  650/65R38 157D, front of 120 kg on 540/65R28 142D, all at 1.6 bar, 2.6 m wheelbase, 1.8 m track, and a 1 t
+  plough (all estimates of the class, no single machine's data). The engine is MECH-05's 4.5 L diesel (`four_five`)
+  with its placed governor at 1.08 × 2200 rpm on a 7.5 % droop; the box is §310's 18F/6R (`box_spec`) straight on
+  the crank (the loader's `Kind` adds DT-02's converter); a final drive of 24 (estimate: group 3, range 2 is about
+  8 km/h at rated speed before slip) into an open differential whose half-shafts are the rear hubs' hinges.
+- **The draft** is ASABE D497.7's mouldboard plough, `D = F_i (A + C S²) W T` with `A = 652`, `C = 5.1` and
+  `F_i = 0.70` (medium soil, loam), `S` in km/h, `W` in m and `T` in cm: three 40 cm bottoms 20 cm deep draw about
+  15.5 kN at 7 km/h. It acts on the plough's body along the heading, ramped in over 2 s and faded to nothing below
+  0.05 m/s so it never pushes back. The plough rides a slider on the chassis held by a spring of 2 MN/m damped at
+  half critical (estimate: a three-point linkage's lower links, putting the plough's mode near 6.5 Hz); **the
+  drawbar pull is that spring's force**, read over §310's 0.1 s window. Reading the draft law instead would read
+  back what was put in.
+- **The tyres' radial damping is the vehicle's.** `kn-couple-traction`'s tyres have no radial damping (its TY-06
+  rig damps the fork, `tyre_rows/ground/tests.rs`), and undamped the tractor power-hops: the first run pitched until
+  the front tyres left the ground. Each wheel gets a ground-referenced vertical damper while its tyre touches,
+  0.1 of critical on its tyre's spring at rated load (an estimate of a radial tyre's own damping, which is about
+  that), pushing up without limit and pulling down no more than the tyre's load.
+- **Placing it.** The machine is placed with its wheels at their free radii; its weight is held up and ramped onto
+  the tyres by a half cosine over the first second, as TY-06 ramps its load, so the tyres press their ruts without
+  the overshoot a sudden load would press into rigid-plastic soil.
+
+**Checked** (release, `machines::field::tests`). Ploughing in group 3, range 2: 2.0 m/s (7.2 km/h), 17 % slip,
+pull 15.5 kN, engine 2200 rpm at about 255 N·m, rear tyres 27.7 kN each about 53 mm deep, front 8.9 kN. Up to group
+4 at 8 s: pull 15,481 N before, least 15,471 N (99.9 %), engine never below 2147 rpm; in group 4, 2.23 m/s, 16.7 kN,
+19 % slip. Down to 3 at 12 s: 16,575 N before, least 15,429 N (93.1 %), engine never below 2191 rpm. Both well past
+70 % and 80 % of rated speed.
+
+**Left.** The rear tyres' ruts deepen with distance at a steady load, about 0.3 mm a metre on virgin loam, and at
+about 70 mm the rear tyres dig in within half a second: the rut under them falls to 2 m and the machine blows up.
+It happens with no plough at 35 m, with a light one at 70 m and with the full plough at 34 m. A lone 650/65R38 on
+TY-06's rig, towed, creeps the same way at 1.6 bar (46 mm at 4 m, 63 mm at 60 m), settles at 2.4 bar (62 mm from
+30 m), and the 540/65R28 and TY-06's own sizes do not creep. It is in `kn-couple-traction`'s rut or
+`kn-terrain`'s contact memory, which this thread does not edit; it is reported to their thread with the probe.
+Until it is fixed, a run on soil stays under about 30 m: DT-04 ends at 13.5 s, 28 m on.

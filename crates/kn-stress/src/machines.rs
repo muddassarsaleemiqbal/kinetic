@@ -10,6 +10,7 @@
 //! - [`cells`]: bench 5's cell lab: the EV pack with a weak or nailed cell, balancing and fire barriers.
 //! - [`crank`]: bench 5's cold-crank rig: ST-02's battery cranked at −18 °C or run down against Peukert's law.
 //! - [`wagon`]: bench 5's tank wagon (and M5's): ST-06's barrel sloshing in a braked wagon.
+//! - [`field`]: DT-04 on soil: the tractor ploughing loam on its tyres through a mounted plough's hitch.
 //! - [`tractor`]: bench 4's powershift stepping under load behind the 4.5 L diesel on an inertia dyno ([`stand`],
 //!   [`unit`]).
 //! - [`scenes`]: the monster scenes M1, M3, M4 and M5 without traction, timed against their budgets.
@@ -19,6 +20,7 @@ pub mod cells;
 pub mod cold;
 pub mod crank;
 pub mod farm;
+pub mod field;
 pub mod scenes;
 pub mod specs;
 pub mod stand;
