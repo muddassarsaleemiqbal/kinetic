@@ -300,6 +300,9 @@ record at a `TrackNode` linking one trunk edge (`Toe`) to two diverging edges (`
 - **Crossing frog & check rail:** Across the `~80–120 mm` frog throat gap where the running rail breaks, the opposite
   **check rail** applies a back-of-flange unilateral guide contact (`y_back ≥ B_b/2 − c_check`), preventing the wheelset
   from picking the crossing nose unless the wheelset's back-to-back gauge is damaged.
+  - **As built:** not yet. The network stores each check rail, but its running rails run on through every crossing and
+    no wheelset carries `B_b`, so there is no gap to guard; the check rail comes with the gap and `B_b` (`decisions.md`
+    §321, issue #128).
 
 ---
 

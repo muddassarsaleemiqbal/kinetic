@@ -14189,3 +14189,15 @@ ed., 2008, §4.1, fig. 4.1).
   (`kn_terrain::rim_rut_edits`) and remembers the pressure at its own floor. Shoes and pads keep the flat cut.
 
 **Effect.** The test's wheel climbs from 6.0 cm to 3.000 cm, within 0.1 % of Bekker's sinkage, and holds it.
+
+## 321. Check rails wait for the crossing's gap (2026-12-18)
+
+**Context.** `rail.md` §6.2 has a check rail guide the back of the far wheel's flange across the crossing's 80–120 mm
+gap, so the near wheel cannot pick the crossing nose. The network already stores each check rail (`CheckRail`: its
+edge, span, side and gap), but its running rails are continuous through every crossing: no edge breaks at a frog, and
+no wheelset part carries a back-to-back distance. A guide row there would hold against a gap that never opens, and
+could only push a wheelset that is already guided by its own flange.
+
+**Decision.** No check-rail row for now. It comes together with the crossing's gap (the running rail breaking over the
+frog's throat and the nose beyond it) and the wheelset's back-to-back distance, so that it guards against a fall that
+can happen. Tracked as issue #128; the turnout test (§319) runs over a switch with continuous rails.
