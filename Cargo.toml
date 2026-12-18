@@ -59,6 +59,7 @@ kn-atmo = { path = "crates/kn-atmo" }
 kn-water-surface = { path = "crates/kn-water-surface" }
 kn-aero-surface = { path = "crates/kn-aero-surface" }
 kn-hydro = { path = "crates/kn-hydro" }
+kn-flood = { path = "crates/kn-flood" }
 kn-aero-duct = { path = "crates/kn-aero-duct" }
 kn-aero-rotor = { path = "crates/kn-aero-rotor" }
 kn-couple-air-water = { path = "crates/kn-couple-air-water" }

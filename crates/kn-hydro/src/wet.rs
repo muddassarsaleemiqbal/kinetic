@@ -94,11 +94,12 @@ impl Sum {
 }
 
 /// One wetted sub-triangle: its corners and their depths.
-pub(crate) type Piece = ([DVec3; 3], [f64; 3]);
+pub type Piece = ([DVec3; 3], [f64; 3]);
 
 /// The wetted part of triangle `v` with depths `d` (positive below the surface), as up to two triangles wound as `v`
-/// is.
-pub(crate) fn clip(v: [DVec3; 3], d: [f64; 3]) -> [Option<Piece>; 2] {
+/// is. Any flat level works: a compartment's water is its shell clipped at the water's level the same way.
+#[must_use]
+pub fn clip(v: [DVec3; 3], d: [f64; 3]) -> [Option<Piece>; 2] {
     let wet = d.map(|x| x > 0.0);
     match wet {
         [false, false, false] => [None, None],

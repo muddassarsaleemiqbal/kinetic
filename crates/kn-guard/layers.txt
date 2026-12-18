@@ -79,6 +79,7 @@ kn-aero-surface airwater 10
 kn-aero-duct airwater 10
 kn-aero-rotor airwater 11
 kn-hydro airwater 10
+kn-flood airwater 11
 
 kn-couple couple 20
 kn-couple-terrain couple 21

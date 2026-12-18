@@ -554,6 +554,15 @@ At **60 Hz** (every 4th physics step), the laws the network carries:
      properly bulkhead-subdivided hull survives a single-compartment breach while its electric `pump_liquid` bilge pump
      (wired to a battery and `through_hull` discharge!) fights the leak!
 
+> **As built (plan 1.23, part 8, `decisions.md` §295).** `kn-flood` sounds each compartment by clipping its own
+> shell exactly at the level (volume, centre, free-surface area and second moments, the level found by bisection;
+> the tables are speed work for later), and steps each opening by the exact pairwise square-root step: the orifice
+> law (the low side taken no lower than the opening's centre) and a free weir over the sill, each integrated in
+> closed form over the step, so the flow stops where the levels meet. It is not yet a `kn-net-fluid` network: the
+> layers keep `airwater` from `networks`, and the network's orifice, regularised below 20 kPa, passes 66 % of the
+> square-root flow at a 1 m head. Joining the two is the coupling's. Trapped air, the drowned weir, slosh and the
+> capsize split are still to come.
+
 ---
 
 ## 7. Wading machines and engine hydrolock

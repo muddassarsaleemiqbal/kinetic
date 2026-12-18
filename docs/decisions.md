@@ -13323,3 +13323,33 @@ into heat, `P = |τ ω|` (Shigley, *Mechanical Engineering Design*, 9th ed., §1
   a metre, `F_z` with the steady pitch transfer), they take 284.7 kJ: 0.14 % of the motion apart, held to 0.5 %.
 - **Not here yet.** The pad's friction does not yet fall with the disc's heat (SAE J866 fade), and the disc's
   temperature does not yet feed back into the brake's torque: that is `kn-wear`'s and the brake parts' (machines).
+
+## 295. Flooding is a new crate, kn-flood: compartments sounded by exact clipping, and the exact pairwise square-root step through each opening; the fluid network waits (plan 1.23, part 8, HYDW-08) (2026-12-18)
+
+**Context.** `docs/design/air-water-hydro.md` §6.2 makes flooding a `kn-net-fluid` network: compartments as tanks,
+openings as its orifices. Two things stop that now. The layer table lets an `airwater` crate use only `foundation`, so
+`kn-flood` cannot reach `kn-net-fluid` (networks); only a coupling crate can join them. And the network's orifice is
+regularised below a transition pressure of 20 kPa, about 2 m of water: at the design's own breach, 1 m down, it passes
+66 % of the square-root law's flow, where HYDW-08 asks for 1 %. Its tank also has a fixed floor area, where a hull's
+compartment changes plan area with its level, heel and trim.
+
+**Decision.** `kn-flood` is a new crate in `airwater` at rank 11, above `kn-hydro`, whose exact triangle clip it uses
+(now public). A `Compartment` is a closed shell in body axes and the water in it; its `Sounding` at a pose clips the
+shell at the level and gives the water's volume and centre and the free surface's area, centroid and second moments,
+the last from the wetted pieces' plan projections by the divergence theorem. The level for a volume is found by
+bisection; the design's sounding tables are speed work for later, with the owner's deferral. An `Opening` is upright,
+with the orifice law on the head between the surfaces (the low side taken no lower than the centre, so a jet falling
+free sees the centre's depth) and a free weir over its sill, `C_d = 0.62` (Ruponen 2007). The step is the design's
+stated minimum, the exact pairwise square-root step: each regime is integrated in closed form with the plan areas held
+over the step, and a regime that ends inside the step hands the rest of the step to the next, so the flow stops where
+the levels meet and never reverses. The free-surface effect is the water's own shifted centre, counted once. Joining
+flooding to the fluid network (bilge pumps, through-hulls) is the coupling's, once the network's orifice takes a
+transition pressure per fluid.
+
+**Effect.** HYDW-08's 0.10 m breach 1 m down passes 21.565 L/s (design 21.56). A hold flooding through it follows the
+closed form, constant flow until the inside water reaches the breach and the square-root law after, to 10⁻⁹ at 60 s,
+2,060 s and 3,060 s. HYDW-08c: two 20 m² rooms 1 m apart through a 0.5 × 0.4 m door meet at the closed form's time
+with no step of reversed flow, and water is conserved to 10⁻¹². A heeled box tank's water moves across by
+`B² tan φ / (12 d)` and up by `B² tan² φ / (24 d)` to 10⁻⁹, and its free surface's inertia is `L (B / cos φ)³ / 12`.
+Still to come: the capsize of an undivided hold against a subdivided one (the rest of HYDW-08), slosh (HYDW-08b),
+trapped air and the weir drowned from below.
