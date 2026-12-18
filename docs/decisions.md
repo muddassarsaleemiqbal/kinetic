@@ -13195,3 +13195,22 @@ wetted shell, so a builder's hull needs nothing typed in (R1), is the next part.
 and grows faster than `V⁴` from 0.40 to 0.45; the form factor and both `R_W` values match a hand evaluation of the
 paper's equations to 10⁻⁹. Nothing else changes.
 
+## 289. A hull's particulars are measured from its wetted shell each time they are asked for (plan 1.23, part 4) (2026-12-18)
+
+**Context.** §288's resistance reads a hull's particulars, and §4.2 says they come from the hull mesh. A builder's
+hull has no typed-in length, beam or coefficients (R1), and trim, heel and load change them as it moves.
+
+**Decision.** `kn-hydro`'s `resist::measure` clips the shell at the surface as `wet` does and reads the particulars
+from the wetted pieces, given the direction of travel. `L` and `B` are the waterline's level extents along and across
+it, and `T` is the deepest wetted point. `A_WP` is the area the waterline's segments enclose. `A_M` is the area of the
+wetted shell's cut across the travel at mid-length, each cut segment oriented along the outward normal crossed with the
+plane's normal and summed about a point on the waterline. That way the closing waterline edge adds nothing and no cap
+is built. The coefficients follow, and `lcb` is the centre of buoyancy forward of mid-length. The immersed transom is
+the wetted area facing within 45° of straight aft, projected across the travel. That is a flat stern below the water,
+and a raked or canoe stern that leaves the water has none. A dry shell, or travel with no level part, gives none.
+
+**Effect.** A 12 × 3.6 m box floating 0.8 m deep, turned 0.6 rad and moving along its length, measures `L`, `B`, `T`,
+`∇`, `S`, `C_P = C_M = C_WP = 1`, `lcb = 0` and a 2.88 m² transom, all to 10⁻⁹. Trimmed bow down, its `lcb` moves
+forward. A V-section prism gives `C_M = 0.5` and its waterline beam to 10⁻⁹. The hull coupling can now feed §288's
+resistance with no figures typed in.
+

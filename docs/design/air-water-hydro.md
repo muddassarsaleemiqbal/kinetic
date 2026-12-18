@@ -348,6 +348,12 @@ paper's piecewise coefficients for slender and full hulls. Above `Fn ≈ 0.45` t
 planing lift takes over. Measuring the particulars from the wetted shell is the next part. Items 3 and 4 (squat,
 cross-flow drag) are not built yet.
 
+**As built (decision §289, plan 1.23 part 4).** `resist::measure` reads a `Hull` from the shell itself, clipped
+at the surface as for its pressure, given the direction of travel. `L` and `B` come from the waterline's extents, `T`
+from the deepest wetted point, `A_WP` from the area the waterline encloses, and `A_M` from the wetted shell's cut at
+mid-length. `lcb` comes from the centre of buoyancy, and the transom from the wetted area facing within 45° of aft.
+A box and a V-section prism give their hand values to 10⁻⁹.
+
 ### 4.3 Planing hydrodynamics, spray drag and wave slamming
 
 1. **Planing lift & dynamic trim (Savitsky 1964; Morabito 2014):**
