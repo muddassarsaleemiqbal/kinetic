@@ -58,6 +58,9 @@ impl Person {
         };
         let stance = Stance::of(&self.layout);
         let dt = world.settings().step.value();
+        // The foot's place at lift-off rides with the support, so a rear foot left where it stood stays there on a
+        // moving deck.
+        let sw = Swing { from: sw.from + self.support.velocity * dt, ..sw };
         let (leg, other) = (Leg::of(sw.side), Leg::of(1 - sw.side));
         let Some(st) = self.ankle(world, other.ankle) else {
             return Posture::default();

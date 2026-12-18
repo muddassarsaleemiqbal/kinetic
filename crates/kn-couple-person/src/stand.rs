@@ -37,6 +37,7 @@ impl Person {
     #[must_use]
     pub fn standing_posture(&mut self, world: &World, heading: DVec3) -> Posture {
         let heading = DVec3::new(heading.x, 0.0, heading.z).normalize_or(DVec3::X);
+        self.read_support(world);
         match self.gait {
             Gait::Standing => {
                 let (mut posture, xi, heel, toe) = self.both_feet(world, heading);
@@ -80,7 +81,8 @@ impl Person {
     }
 
     /// Standing on both feet, every joint at rest, the ankles' torques from the capture point; with the capture
-    /// point along the heading from the ankles' midpoint and the soles' reach behind and ahead.
+    /// point's equilibrium on the support (`ξ − a_ff/ω²`, the capture point itself on a still one) along the heading
+    /// from the ankles' midpoint, and the soles' reach behind and ahead.
     ///
     /// The centre of pressure asked for is §2.1's `p = ξ + k (ξ − ξ_ref)`, k = 2, with `ξ_ref` the quiet-stance point
     /// `lead` ahead of the ankles, along `heading`, clamped to the soles' reach; each foot carries half the weight
@@ -92,10 +94,17 @@ impl Person {
             return (Posture::default(), 0.0, 0.0, 0.0);
         };
         let omega = kn_person_balance::lipm::omega(G, com.y - ankles.y);
-        let xi = (com.x - ankles.x + vel.x / omega) * heading.x + (com.z - ankles.z + vel.z / omega) * heading.z;
+        let rel = vel - self.support.velocity;
+        let xi = (com.x - ankles.x + rel.x / omega) * heading.x + (com.z - ankles.z + rel.z / omega) * heading.z;
         let (heel, toe) = self.reach_along(world, heading);
-        let target = stance.lead.value();
-        let p = det::clamp(xi + GAIN * (xi - target), heel, toe);
+        // On a support that accelerates, the lean over the resting centre of pressure: `ξ* = x_rest + a_ff / ω²`,
+        // and the law `p = ξ − a_ff/ω² − ξ̇*/ω + k (ξ − ξ*)` (§342).
+        let shift = self.support.feed.dot(heading) / (omega * omega);
+        let dt = world.settings().step.value();
+        let rate = if dt > 0.0 { (shift - self.support.shift) / dt } else { 0.0 };
+        self.support.shift = shift;
+        let target = stance.lead.value() + shift;
+        let p = det::clamp(xi - shift - rate / omega + GAIN * (xi - target), heel, toe);
         let half = 0.5 * stance.mass.value() * G;
         let torque = |j: Joint| {
             let a = self.ankle(world, j)?;
@@ -120,7 +129,7 @@ impl Person {
             let at = a + heading * (p + (ankles - a).dot(heading));
             Some(Support { at, load: half })
         });
-        (Posture { soles, ankle_torques: out, feet, ..Posture::default() }, xi, heel, toe)
+        (Posture { soles, ankle_torques: out, feet, ..Posture::default() }, xi - shift, heel, toe)
     }
 
     /// The hip strategy (§2.1, Pratt et al. 2006's flywheel): once the capture point leaves the soles' reach, the

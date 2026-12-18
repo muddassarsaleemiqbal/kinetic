@@ -15514,3 +15514,44 @@ leave `Standing`.
 PER-02 (c)'s get-up and PER-02 (e)'s lean-and-release are not checked.
 
 **Estimates (no public source in hand):** the arms' 45° below the horizontal.
+
+## 363. The support under the feet in the full body, and the deck rides (plan 1.33, part 11) (2026-12-18)
+
+**Context.** PER-03 has a truck bed accelerating at 2 m/s² (jerk 5 m/s³), a crane walkway swaying at 0.4 Hz, and a
+one-step 30 m/s² spike. §342 checked the law on the reduced model. The full body has to read its support from the
+world and carry it into the standing law and the step.
+
+**Decision.**
+- **The support is read from contact.** `support.rs` takes the body under a foot (`ground_under`) and its velocity
+  under the ankles, `v + ω × r`. Its acceleration is the difference between two steps on the same body. A change of
+  body, or no foot down, restarts the difference, so stepping from the ground onto a deck never feeds the jump in
+  velocity forward. The horizontal part goes through `kn-person-balance`'s gate (40 ms persistence, 4 Hz). The
+  solver's own acceleration of the support (prevalidate §2.3) is not in kn-physics's public API, so the difference
+  stands in for it.
+- **The capture point is taken against the support.** Standing and swinging, the velocity is relative to the
+  support's. The fall's senses still read it over the ground, so on a deck already moving fast they are not yet right. On an accelerating support, the point the step and the stance foot aim at is the
+  equilibrium `ξ − a_ff/ω²` (§342). Both feet standing use §342's law unchanged: target `lead + a_ff/ω²`, rate term
+  `ξ̇*/ω` from the shift's change over the step.
+- **A swing's places ride with the support.** The rear foot's place at lift-off is carried by the support's velocity
+  each step. Without this, the rear foot left behind during the weight shift was pulled back toward its world-fixed
+  lift-off point and dragged along the deck.
+
+**Checked (240 Hz, one substep; a 20 t steel slab on a slider, servoed to the profile):**
+- Spike: 0 steps, no fall, pelvis Δv 0.142 m/s (< 0.15).
+- Crane ±0.1 m at 0.4 Hz: facing along, 0 steps, no fall; side-on, 0 steps, no fall (feet slid 3.9 cm).
+- Ice (μ 0.10): the boots slip, 2.96 m over 2 s.
+- On a still deck all earlier cases are unchanged.
+
+**Not met (left):**
+- **Facing forward, dry.** Under the 5 m/s³ onset, the heel's 3.5 cm of reach cannot lean the body forward fast
+  enough: the centre of mass is 0.124 m ahead of the ankles at 0.5 s, where 0.23 m is wanted. A capture step is
+  called at 0.58 s. By the time the foot is in the air, the capture point is running back over the deck faster than
+  the swing reaches its target, so the foot lands beside the stance foot, not behind it, and the person falls
+  (1 substep: steps 1, fell at 1.95 s; 4 substeps: steps 2, fell at 3.6 s, so issue #132 is not the cause). The swing
+  needs planning in the support's frame (its target and timing against the support's velocity), and perhaps an
+  earlier step or a hip strategy during the onset. The test is kept, ignored, with these numbers.
+- **The 11.5° ± 1.5° lean is not checked.** It needs the facing-forward case above, or a side-on law.
+- **Side-on (0.30 m stance, 2 m/s²) and ±0.2 m side-on.** Both feet standing use a one-axis law along the heading,
+  so across it nothing leans the body into the acceleration. They are not run.
+
+**Estimates:** none new.

@@ -72,6 +72,8 @@ pub struct Person {
     pub(crate) senses: Senses,
     /// The machine's last answer.
     pub(crate) fall_mode: Mode,
+    /// The support under the feet ([`crate::support`]).
+    pub(crate) support: crate::support::Support,
     /// Each joint's anchor in its parent's frame.
     pub(crate) anchors: [DVec3; 14],
     /// Each foot's stance row, shank against the ground it stands on, and that ground ([`crate::hold`]).
@@ -182,6 +184,7 @@ impl Person {
             fall: crate::fall::machine(world),
             senses: Senses::default(),
             fall_mode: Mode { state: State::Standing, stiffness: 1.0, damping_ratio: 1.0, stuck: false },
+            support: crate::support::Support::default(),
             anchors,
             stance_rows: [None; 2],
         })

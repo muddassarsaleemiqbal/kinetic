@@ -40,7 +40,7 @@ pub(crate) struct Swing {
     pub(crate) side: usize,
     /// Seconds since it lifted.
     pub(crate) t: f64,
-    /// Its ankle at lift-off, world.
+    /// Its ankle at lift-off, world, carried with the support since.
     pub(crate) from: DVec3,
     /// The ground's height under the stance foot.
     pub(crate) ground: f64,
@@ -96,11 +96,12 @@ impl Person {
     }
 
     /// The capture point of the whole body over the ground at height `ground` (world), on the ground plane, and `ω`
-    /// there.
+    /// there; its velocity is taken against the support's ([`crate::support`]), and on a support that accelerates it is
+    /// the point it would hold still over, `ξ − a_ff/ω²` (§342).
     pub(crate) fn whole_capture(&self, world: &World, ground: f64) -> (DVec3, f64) {
         let (c, v) = self.centre_of_mass(world);
         let w = omega(world.settings().gravity.length(), c.y - ground);
-        (flat(c + v / w), w)
+        (flat(c + (v - self.support.velocity) / w - self.support.feed / (w * w)), w)
     }
 
     /// The ground's height under foot `side`, from its ankle.
