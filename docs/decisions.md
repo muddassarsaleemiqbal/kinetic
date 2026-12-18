@@ -13254,3 +13254,27 @@ joins with the ocean surface.
 of 6.99. A wedge dropped at 4 m/s reports its four bottom triangles once, as they enter, at 10° and Wagner's pressure,
 and nothing the step after.
 
+## 292. Propellers are the published B-series polynomials, first quadrant, cut by Carmichael's fit to Burrill's diagram and the disc's submerged share; a waterjet is its momentum flux (plan 1.23, part 7, HYDW-07) (2026-12-18)
+
+**Context.** §5.1 asks for Wageningen B-series thrust and torque in four quadrants, thrust lost to cavitation past
+Burrill's limits (`η_cav` from 1 down to 0.35), and ventilation near the surface. HYDW-07 checks a B4-70 at
+`J = 0, 0.4, 0.8` against the published polynomials to 0.5 %, thrust dropping past the Burrill line, and a waterjet
+at `ṁ (v_j − V)` to 2 %. The four-quadrant Fourier coefficients and a formula for Burrill's lines were not in hand.
+
+**Decision.** `kn-hydro` gets `propeller` and `waterjet` modules. The 86 open-water terms are taken whole from
+Roddy, Hess and Faller's 2006 NSWCCD report (table A1), which tabulates Oosterveld and van Oossanen (1975). They
+were checked against the B4-70's familiar curve: `K_T(0) = 0.455`, peak efficiency 0.69 near `J = 0.85`. Integer
+powers are repeated products, so the result is the same on every machine. Until four-quadrant data is taken in, a
+screw turning astern gives its first-quadrant thrust reversed, water from behind is read as bollard (`J = 0`), and
+`J` is held at 1.6. Cavitation uses the 0.7 R cavitation number and thrust loading, with Taylor's projected area,
+and reads the back-cavitation extent from Carmichael's fit to Burrill's diagram (MIT OpenCourseWare 2.611, 2006). The
+thrust and torque kept stay whole up to 10 % of back cavitation and fall linearly to the design's 0.35 at 50 %. That
+shape is chosen, not published, and is stated so in the code. Ventilation scales both by the disc's share under the
+surface, a circular segment, with no drawdown. The waterjet's thrust is `ρ Q (Q / A_n − V_in)`.
+
+**Effect.** HYDW-07 passes: `K_T`, `K_Q` and `η₀` of the B4-70 at the three advance ratios equal the published
+polynomials evaluated by hand to 10⁻¹². Carmichael's fit gives the notes' own 8.88 % at `σ = 0.4`, `τ_c = 0.2`. At
+`J = 0.4` with the shaft 1 m deep, 10 rev/s runs clean, 20 rev/s cavitates 25.9 % and keeps 74 %, and 25 rev/s gives
+less thrust than 20 rev/s. A 0.25 m nozzle at a 25 m/s jet and 12 m/s gives 16352.2 N. Wake fraction, thrust
+deduction, the shaft coupling and cavitation noise come with the hull coupling.
+

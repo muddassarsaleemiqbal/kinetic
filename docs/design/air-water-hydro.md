@@ -445,6 +445,14 @@ T_eff = (1 - t) · T_0 · η_cav · η_vent · k_duct
 - **Implicit shaft coupling:** Propeller torque $Q$ and $-\partial Q / \partial \Omega$ couple to the real shaft joint
   via `kn_physics::Drive::Torque`.
 
+**As built (decision §292, plan 1.23 part 7).** `kn-hydro`'s `propeller` takes the B-series's 39 `K_T` and 47 `K_Q`
+terms as Roddy, Hess and Faller (2006, table A1) tabulate Oosterveld and van Oossanen (1975), at `Rn = 2 × 10⁶`.
+Only the first quadrant is built: a screw turning astern gives its thrust reversed, water from behind reads `J = 0`,
+and `J` is held at 1.6. The four-quadrant Fourier series wait for their coefficients. Cavitation reads the back-sheet
+extent from Carmichael's fit to Burrill's diagram, as MIT's 2.611 notes give it. Thrust and torque are kept whole to
+10 % and fall linearly to 0.35 at 50 %, a chosen shape. Ventilation scales them by the disc's submerged share, with no
+drawdown. The wake fraction, thrust deduction, noise and erosion are left to the coupling.
+
 ### 5.2 Rudders in propeller slipstream
 
 A `rudder` (`NACA 0012`–`0021` hydrofoil, area $A_R$, aspect ratio $AR_R$) sits inside `kn-aero-surface`'s exact
@@ -478,6 +486,10 @@ heavy helm loads or needs a hydraulic helm cylinder on large boats!).
   fading naturally past $4\text{–}5\text{ knots}$.
 
 ---
+
+**As built (decision §292, plan 1.23 part 7).** `kn-hydro`'s `waterjet` gives the jet's momentum thrust
+`ρ Q (Q / A_n − V_in)` from the pump's flow; the pump, its head and losses, the reversing bucket and the tunnel
+thrusters are not built yet.
 
 ## 6. Flooding compartments and damaged stability
 
