@@ -72,7 +72,7 @@ impl WeatherWorld {
                     spacing,
                     targets: &self.targets,
                 };
-                self.strikes.extend(strikes(weather, ground, &scene, pass.dt));
+                self.strikes.extend(strikes(weather, ground, &scene, Seconds::new(pass.dt.value() * self.pace)));
             }
         }
     }
@@ -125,6 +125,12 @@ impl WeatherWorld {
     /// The tall things lightning can strike.
     pub fn set_targets(&mut self, targets: Vec<Target>) {
         self.targets = targets;
+    }
+
+    /// Makes the storms' ground flashes come `pace` times as often (1 in play, never below 0): a lab's or a bench's
+    /// accelerated storm (`weather.md` §5.1). Like the targets it is the game's to set again after a restore.
+    pub fn set_storm_pace(&mut self, pace: f64) {
+        self.pace = pace.max(0.0);
     }
 
     /// The strikes since the last call, oldest first.

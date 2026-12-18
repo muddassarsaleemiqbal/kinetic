@@ -1,0 +1,309 @@
+//! A weather scene's world: the weather over the island stepped at 240 Hz (`weather.md` §6, the grid's tick spread
+//! over each second's steps) with what it reaches through `kn-couple-weather`: a terrain site whose rain, drying,
+//! films and snow it lays each second, a town's grid it strikes, cranes' anemometers it blows on, and places whose
+//! ground it is read at. Each side is timed apart, the weather's own share (its step, the seams, the strikes put on
+//! the grid) against its budget (§5.2).
+
+use std::time::Instant;
+
+use kn_atmo::{Air, Cloud, SurfaceWeather};
+use kn_couple_weather::{Feed, air_weather, cup_wind, terrain_weather};
+use kn_math::DVec3;
+use kn_units::{Meters, MetersPerSecond, Seconds};
+use kn_weather::WeatherWorld;
+
+use super::scenario::{real, whole};
+use super::town::Town;
+use crate::Hasher;
+use crate::terrain::Site;
+
+/// The town's storm flashes this many times as often as the weather's own: a sixty-fourth of the map, it then takes
+/// about 20 strikes a minute, `weather.md` §5.1's accelerated storm over Scene D.
+const PACE: f64 = 16.0;
+
+/// Physics steps a second and a 60 fps frame.
+const STEPS: u32 = 240;
+const PER_FRAME: u32 = 4;
+
+/// One frame's wall time by side, ms.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StormSplit {
+    /// The weather's: its step and skip, the seams that carry it to the ground, the air and the grid, and the
+    /// strikes put on the grid.
+    pub weather: f64,
+    /// The terrain site's multibody solve.
+    pub physics: f64,
+    /// The terrain site's terrain phases.
+    pub terrain: f64,
+    /// The town's grid, its networks' solve.
+    pub grid: f64,
+}
+
+/// A terrain site under the weather: the site, its feed, and where its rain is read on the map.
+pub struct Grounded {
+    /// The site.
+    pub site: Site,
+    feed: Feed,
+    rain_at: (Meters, Meters),
+}
+
+impl Grounded {
+    /// `site` whose terrain's corner (east, south) at the map's south-west corner is `corner`, its rain read at
+    /// `rain_at` on the map.
+    #[must_use]
+    pub fn new(site: Site, corner: (Meters, Meters), rain_at: (Meters, Meters)) -> Self {
+        Self { site, feed: Feed::new(corner.0, corner.1, kn_weather_surface::Road::default()), rain_at }
+    }
+}
+
+/// A cup anemometer on a crane's boom tip: where on the map, how far above its ground.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gauge {
+    /// Where it stands, east and north.
+    pub at: (Meters, Meters),
+    /// Its height above the ground.
+    pub height: Meters,
+}
+
+/// A weather scene.
+pub struct Storm {
+    weather: WeatherWorld,
+    start: Seconds,
+    steps: u64,
+    site: Option<Grounded>,
+    town: Option<Town>,
+    gauges: Vec<Gauge>,
+    /// The gauges' last whole-second readings.
+    readings: Vec<MetersPerSecond>,
+    /// Places whose ground is read each second (W4's parked vehicles and rutted patches).
+    probes: Vec<(Meters, Meters)>,
+    /// The deepest water and snow the probes last read, kg/m².
+    read: (f64, f64),
+    /// How long each frame skips, for a time-skip scene (W4).
+    skip: Option<Seconds>,
+}
+
+impl Storm {
+    /// The weather `weather` from `start`, reaching nothing yet.
+    #[must_use]
+    pub fn new(weather: WeatherWorld, start: Seconds) -> Self {
+        Self {
+            weather,
+            start,
+            steps: 0,
+            site: None,
+            town: None,
+            gauges: Vec::new(),
+            readings: Vec::new(),
+            probes: Vec::new(),
+            read: (0.0, 0.0),
+            skip: None,
+        }
+    }
+
+    /// The same, its weather reaching the ground of `site`.
+    #[must_use]
+    pub fn with_site(self, mut site: Grounded) -> Self {
+        let sample = self.weather.weather(site.rain_at.0, site.rain_at.1);
+        if let Some(sample) = sample {
+            site.site.set_weather(terrain_weather(&sample, &self.weather.sky(self.start)));
+        }
+        Self { site: Some(site), ..self }
+    }
+
+    /// The same, its lightning striking `town` through `targets` (their tops above the ground, raised here to the
+    /// map's heights), its storms at [`PACE`].
+    #[must_use]
+    pub fn with_town(mut self, (town, targets): (Town, Vec<kn_weather_lightning::Target>)) -> Self {
+        let raised = |target: kn_weather_lightning::Target| kn_weather_lightning::Target {
+            top: target.top + ground_at(&self.weather, (target.east, target.north)),
+            ..target
+        };
+        let targets = targets.into_iter().map(raised).collect();
+        self.weather.set_targets(targets);
+        self.weather.set_storm_pace(PACE);
+        Self { town: Some(town), ..self }
+    }
+
+    /// The same, read by `gauges`.
+    #[must_use]
+    pub fn with_gauges(self, gauges: Vec<Gauge>) -> Self {
+        let readings = vec![MetersPerSecond::new(0.0); gauges.len()];
+        Self { gauges, readings, ..self }
+    }
+
+    /// The same, its ground read each second at `probes`.
+    #[must_use]
+    pub fn with_probes(self, probes: Vec<(Meters, Meters)>) -> Self {
+        Self { probes, ..self }
+    }
+
+    /// The same, each frame skipping `skip` ahead instead of stepping.
+    #[must_use]
+    pub fn skipping(self, skip: Seconds) -> Self {
+        Self { skip: Some(skip), ..self }
+    }
+
+    /// The time now.
+    #[must_use]
+    pub fn now(&self) -> Seconds {
+        Seconds::new(self.start.value() + real(usize::try_from(self.steps).unwrap_or(usize::MAX)) / f64::from(STEPS))
+    }
+
+    /// The weather.
+    #[must_use]
+    pub const fn weather(&self) -> &WeatherWorld {
+        &self.weather
+    }
+
+    /// The terrain site, if it has one.
+    #[must_use]
+    pub fn site(&self) -> Option<&Site> {
+        self.site.as_ref().map(|g| &g.site)
+    }
+
+    /// The town, if it has one.
+    #[must_use]
+    pub const fn town(&self) -> Option<&Town> {
+        self.town.as_ref()
+    }
+
+    /// The gauges and their last readings.
+    pub fn gauges(&self) -> impl Iterator<Item = (&Gauge, MetersPerSecond)> {
+        self.gauges.iter().zip(self.readings.iter().copied())
+    }
+
+    /// The deepest road water and snow the probes last read, kg/m².
+    #[must_use]
+    pub const fn probed(&self) -> (f64, f64) {
+        self.read
+    }
+
+    /// One 60 fps frame: four 240 Hz steps, or for a time-skip scene one skip.
+    pub fn frame(&mut self) -> StormSplit {
+        let mut sum = StormSplit::default();
+        if let Some(skip) = self.skip {
+            let started = Instant::now();
+            let to = Seconds::new(self.now().value() + skip.value());
+            self.weather.skip(to, rayon::current_num_threads());
+            self.steps = self.steps.saturating_add(whole(skip.value() * f64::from(STEPS)));
+            self.probe();
+            sum.weather = started.elapsed().as_secs_f64() * 1e3;
+            return sum;
+        }
+        for _ in 0..PER_FRAME {
+            let s = self.step();
+            sum.weather += s.weather;
+            sum.physics += s.physics;
+            sum.terrain += s.terrain;
+            sum.grid += s.grid;
+        }
+        sum
+    }
+
+    /// One 240 Hz step: the weather's slice, each whole second the seams, the strikes on the grid; then the site and
+    /// the town.
+    pub fn step(&mut self) -> StormSplit {
+        let started = Instant::now();
+        self.steps += 1;
+        let now = self.now();
+        self.weather.step(now, STEPS);
+        if self.steps.is_multiple_of(u64::from(STEPS)) {
+            self.second(now);
+        }
+        let strikes = self.weather.take_strikes();
+        if let Some(town) = &mut self.town {
+            town.strike(&strikes);
+        }
+        let mut split = StormSplit { weather: started.elapsed().as_secs_f64() * 1e3, ..StormSplit::default() };
+        if let Some(g) = &mut self.site {
+            let s = g.site.step();
+            split.physics = s.physics;
+            split.terrain = s.terrain;
+        }
+        if let Some(town) = &mut self.town {
+            split.grid = town.step();
+        }
+        split
+    }
+
+    /// Each whole second: the site's rain and drying and its patches' films and snow, the gauges, the probes.
+    fn second(&mut self, now: Seconds) {
+        if let Some(g) = &mut self.site {
+            if let Some(sample) = self.weather.weather(g.rain_at.0, g.rain_at.1) {
+                g.site.set_weather(terrain_weather(&sample, &self.weather.sky(now)));
+            }
+            g.feed.lay(&self.weather, g.site.terrain_mut());
+        }
+        for (gauge, reading) in self.gauges.iter().zip(self.readings.iter_mut()) {
+            let Some(sample) = self.weather.weather(gauge.at.0, gauge.at.1) else { continue };
+            let ground = ground_at(&self.weather, gauge.at);
+            let mut air = still_air();
+            air_weather(&sample, ground).apply(&mut air);
+            *reading = cup_wind(&air, DVec3::new(0.0, ground.value() + gauge.height.value(), 0.0), ground, now);
+        }
+        self.probe();
+    }
+
+    /// Reads the ground at every probe.
+    fn probe(&mut self) {
+        let mut read = (0.0_f64, 0.0_f64);
+        for &(east, north) in &self.probes {
+            if let Some(cover) = self.weather.cover(east, north) {
+                read.0 = read.0.max(cover.film.water.value());
+                read.1 = read.1.max(cover.snow.water.value());
+            }
+        }
+        self.read = read;
+    }
+
+    /// The scene's state hash: the weather's grid, driver and ground, the site's, the town's and the gauges'.
+    #[must_use]
+    pub fn hash(&self) -> u64 {
+        let mut h = Hasher::default();
+        h.u64(self.weather.grid().digest());
+        h.u64(self.weather.driver().digest());
+        for cover in self.weather.covers() {
+            for x in [cover.film.water, cover.film.ice, cover.film.salt, cover.snow.water] {
+                h.f64(x.value());
+            }
+        }
+        if let Some(g) = &self.site {
+            h.u64(g.site.hash());
+        }
+        if let Some(town) = &self.town {
+            town.mix(&mut h);
+        }
+        for r in &self.readings {
+            h.f64(r.value());
+        }
+        h.finish()
+    }
+}
+
+/// The ground's height in the weather's cell holding `at`.
+fn ground_at(weather: &WeatherWorld, at: (Meters, Meters)) -> Meters {
+    let grid = weather.grid();
+    let size = grid.size();
+    let last = real(size.saturating_sub(1));
+    let cell = |v: Meters| usize::try_from(whole((v.value() / grid.spacing().value()).clamp(0.0, last))).unwrap_or(0);
+    let index = cell(at.1).saturating_mul(size).saturating_add(cell(at.0));
+    grid.grounds().get(index).map_or(Meters::new(0.0), |g| g.height)
+}
+
+/// Still standard air over open country, for the weather to be laid on.
+fn still_air() -> Air<'static> {
+    Air {
+        weather: SurfaceWeather::STANDARD,
+        humidity: 0.5,
+        wind10: DVec3::ZERO,
+        roughness: Meters::new(0.03),
+        high_sigma: MetersPerSecond::new(0.0),
+        cloud: Cloud::default(),
+        shelters: &[],
+        gusts: &[],
+        field: None,
+        emitters: &[],
+        vortices: &[],
+    }
+}

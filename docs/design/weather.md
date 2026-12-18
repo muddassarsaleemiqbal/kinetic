@@ -234,6 +234,21 @@ accepted additions; `terrain.md` §10.2 Q7).
   `kn-weather-surface` `1.3 MB` + `kn-weather-lightning` `2.0 MB` + double-buffered GPU/audio snapshots `≈ 1.5 MB`, two `256 KiB` textures twice plus the rest) is
   **`≤ 13 MB`** at 1× — leaving `> 5.5 GB` free in the 6 GB game budget (and `< 3.0 GB` even at 8× W5 stress!).
 
+**As built (2026-12-18, plan 1.32 part 3; `docs/decisions.md` §380).** `kn_stress::weather` builds W1–W5 on the
+256 × 256 island (a 1400 m mountain in the middle, sea 6 km in from every edge), each started from one seeded system
+at its own day and hour: W1 a 976 hPa low over T5's streamed roads; W2 a blizzard over T6's site with 10 boom-tip
+gauges 45 m up; W3 a summer thunderstorm over Scene D's town (its 100 feeders laid as 5,000 spans of 30 m over 16 km,
+every other feeder guarded by an arrester, 10 cranes beside them) with the storms' pace at 16, so the town takes about
+20 strikes a minute; W4 a 24 h skip read at 1.1 million points; W5 W1's roads, W3's town and W2's gauges at once.
+`cargo run --release -p kn-stress --example weather` times each against the table above and checks the hash on one
+thread and ten. Differences from the text: W1 and W5 carry T5's 10 vehicles, not 100, and W5 has no boats,
+helicopters or mountain blizzard, as those crates do not exist yet; W2's blizzard peaks at 8 mm/h and −11 °C, not 15
+mm/h and −14 °C, the deepest this driver makes; the terrain's rain is read at one point per site; Scene D's 400 V
+network carries 11 kV line insulation; W4 has no parked vehicles, PV or ruts yet. First timings here (4 threads, not
+the owner's Mac): every scene repeats bit for bit; the weather takes 1.0 to 1.5 ms a frame in W2, W3 and W5; a 24 h
+skip takes 216 s, by count most of it the road film's 5 s sub-steps in every cell; the terrain's own cost is
+unchanged by the weather. All wait for the speed pass, as does the 4 h W5 soak.
+
 ---
 
 ## 6. Strict determinism rules (`PLAN.md` §17.4)

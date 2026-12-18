@@ -1,8 +1,8 @@
 //! Saving and restoring the weather (`weather.md` §8.1): the driver, the grid's tick and the ground's cover are state;
 //! the grid is a pure function of the driver, the tick and the ground, so a restored world fills its grid again at that
 //! tick. A world saved part way through a second's rows restores with every row at the last whole tick, and from the
-//! next second on the two agree bit for bit. The road, the lightning's targets and strikes not yet taken belong to the
-//! game, which sets them again.
+//! next second on the two agree bit for bit. The road, the lightning's targets, the storms' pace and strikes not yet
+//! taken belong to the game, which sets them again.
 
 use kn_units::{Meters, Seconds};
 use kn_weather_synoptic::driver::PressureSystem;

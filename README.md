@@ -82,7 +82,7 @@ place, and `just ci` fails on any edge that breaks it.
 | | `kn-couple-damage` | Wear made real in the networks: an aged or burst hose as an orifice from its line to the atmosphere, boiling brake fluid as a vapour pocket in the caliper that locks the pedal, and a relay's contacts eroding, carrying their resistance and welding shut on an inrush. |
 | | `kn-couple-weather` | The weather on the world: the air engines and sensors breathe, rain and drying for the terrain's puddles, snow and the road's water and ice laid into its patches, lightning's flashovers as faults the breakers clear, and a cup anemometer anywhere. |
 | | `kn-couple-lod` | The one 240 Hz step driver: the world and its coupled domains in their fixed phases. |
-| stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`); the terrain's and the machines' benches and scenes. |
+| stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`); the terrain's, the machines' and the weather's benches and scenes. |
 | game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers. |
 | | `kn-agent-host` | The agent player's link, offscreen picture and input injection. |
 | | `kn-flowview` | The flow view's material, shader and tubes. |

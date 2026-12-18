@@ -31,7 +31,7 @@ const CENTRE_RAIN: f64 = 2.0;
 /// The warm sector's lift above the climate, the cold air's drop and the warm nose aloft, K.
 const WARM_SECTOR: f64 = 3.5;
 const COLD_SECTOR: f64 = 2.5;
-const NOSE: f64 = 6.0;
+const NOSE: f64 = 10.0;
 
 /// The ground under a place.
 #[derive(Clone, Copy, Debug, PartialEq)]

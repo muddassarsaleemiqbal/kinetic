@@ -117,6 +117,17 @@ impl Site {
         &self.terrain
     }
 
+    /// The terrain, to lay the weather on (`kn_couple_weather::Feed`).
+    pub fn terrain_mut(&mut self) -> &mut Terrain {
+        &mut self.terrain
+    }
+
+    /// The weather its terrain steps under from now on: the weather's scenes set it each second from the weather
+    /// over the site.
+    pub fn set_weather(&mut self, weather: Weather) {
+        self.weather = weather;
+    }
+
     /// The machines.
     #[must_use]
     pub fn machines(&self) -> usize {

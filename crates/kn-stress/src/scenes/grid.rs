@@ -24,7 +24,7 @@ const SPEED: f64 = OMEGA / 2.0;
 /// Generators at scale 1, feeders each, buses a feeder.
 const GENERATORS: usize = 4;
 const FEEDERS: usize = 25;
-const BUSES: usize = 50;
+pub(crate) const BUSES: usize = 50;
 /// Steps between faults, steps a fault lasts, and steps before a tripped breaker is closed again.
 const FAULT_EVERY: u64 = 120;
 const FAULT_STEPS: u64 = 3;
@@ -41,6 +41,8 @@ pub(crate) struct Grid {
     rng: Rng,
     applied: Option<(usize, u64)>,
     pub(crate) trips: usize,
+    /// Whether it puts its own faults on (Scene D); the weather's scenes leave the faults to lightning.
+    own_faults: bool,
 }
 
 /// `n` new electric nodes.
@@ -90,6 +92,16 @@ impl Grid {
         Self::add_with(stage, k, seed, kn_net::Settings::default())
     }
 
+    /// The same grid putting no faults on of its own: its breakers still trip and reclose.
+    pub(crate) fn quiet(self) -> Self {
+        Self { own_faults: false, ..self }
+    }
+
+    /// Each feeder's fault point, at its third bus.
+    pub(crate) fn faults(&self) -> &[Handle<Fault>] {
+        &self.faults
+    }
+
     /// The grid, its network solved with `settings` (the gates solve it with exact latency and without).
     pub(crate) fn add_with(stage: &mut Stage, k: u32, seed: u64, settings: kn_net::Settings) -> Self {
         let mut rng = Rng::new(seed ^ 0xD0D0);
@@ -114,7 +126,8 @@ impl Grid {
         }
         stage.ac.push(c);
         let opened = vec![None; breakers.len()];
-        Self { net: stage.ac.len() - 1, generators, breakers, faults, opened, rng, applied: None, trips: 0 }
+        let net = stage.ac.len() - 1;
+        Self { net, generators, breakers, faults, opened, rng, applied: None, trips: 0, own_faults: true }
     }
 }
 
@@ -154,7 +167,7 @@ impl Part for Grid {
             self.applied = None;
             changed = true;
         }
-        if step > 0 && step.is_multiple_of(FAULT_EVERY) && self.applied.is_none() {
+        if self.own_faults && step > 0 && step.is_multiple_of(FAULT_EVERY) && self.applied.is_none() {
             let f = self.rng.below(self.faults.len().max(1));
             let kind = if self.rng.chance(0.7) { FaultKind::LineToEarth } else { FaultKind::ThreePhase };
             if let Some(fault) = self.faults.get(f).and_then(|&h| net.get_mut(h)) {

@@ -1,0 +1,167 @@
+//! A town's grid under lightning (W3; `weather.md` §5.1): Scene D's grid, its own faults off, its feeders laid out as
+//! overhead lines across the storm's ground, every 30 m span a lightning target whose flashover is a fault on its
+//! feeder; every other feeder guarded by an arrester; and tall cranes beside them. A strike the weather makes on a
+//! span goes through `kn-couple-weather`'s taps, and the breakers clear it as they clear any fault.
+
+use std::time::Instant;
+
+use kn_couple_weather::{LineTap, Taps};
+use kn_units::{Joules, Meters, Ohms, Volts};
+use kn_weather_lightning::{Arrester, LightningStrikeEvent, Line, LineStrike, Target, TargetKind};
+
+use super::scenario::real;
+use crate::scenes::grid::{BUSES, Grid};
+use crate::scenes::machine::coupled_world;
+use crate::{Part, Stage};
+
+/// A span's length, m (the grid's cable runs 30 m a bus), and its conductors' height.
+const SPAN: f64 = 30.0;
+const CONDUCTOR: f64 = 10.0;
+
+/// An 11 kV wood-pole line's surge impedance and insulation (95 kV BIL, IEC 60071-1 Table 2), and a distribution
+/// arrester's residual voltage and energy rating (IEC 60099-4, a 10 kA class arrester of about 4.5 kJ/kV on 12 kV).
+const LINE: Line = Line { impedance: Ohms::new(400.0), insulation: Volts::new(95e3) };
+const ARRESTER: Arrester = Arrester { residual: Volts::new(30e3), rated: Joules::new(54e3) };
+
+/// The cranes beside the lines at ×1.
+pub const CRANES: u32 = 10;
+
+/// A crane's boom tip's height, m (WTH-18's 45 m crane).
+pub const BOOM: f64 = 45.0;
+
+/// The numbers lightning targets start at: spans, then cranes.
+const CRANE_IDS: u32 = 1_000_000;
+
+/// What lightning has done to the town.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    /// Strikes on the map.
+    pub strikes: u64,
+    /// Strikes on the town's spans.
+    pub on_lines: u64,
+    /// Strikes on its cranes.
+    pub on_cranes: u64,
+    /// Insulators that flashed over.
+    pub flashovers: u64,
+    /// Surges arresters clamped and survived.
+    pub clamped: u64,
+    /// Arresters that failed short.
+    pub failed: u64,
+}
+
+/// A town's grid under lightning.
+pub struct Town {
+    stage: Stage,
+    grid: Grid,
+    taps: Taps,
+    steps: u64,
+    tally: Tally,
+}
+
+impl Town {
+    /// Scene D at scale `k` from `seed`, its feeders laid west to east in rows over a square `across` m wide centred
+    /// on (`east`, `north`), with the lightning targets of its spans and of [`CRANES`] `k` cranes, their tops given
+    /// above the ground.
+    #[must_use]
+    pub fn new(k: u32, seed: u64, centre: (Meters, Meters), across: Meters) -> (Self, Vec<Target>) {
+        let mut stage = Stage::new(coupled_world());
+        let grid = Grid::add(&mut stage, k, seed).quiet();
+        let feeders = grid.faults().len();
+        let rows = crate::weather::scenario::whole(kn_math::det::sqrt(real(feeders)).ceil()).max(1);
+        let rows = usize::try_from(rows).unwrap_or(1);
+        let pitch = across.value() / real(rows);
+        let length = SPAN * real(BUSES);
+        let (west, south) = (centre.0.value() - across.value() / 2.0, centre.1.value() - across.value() / 2.0);
+        let (mut taps, mut targets) = (Vec::new(), Vec::new());
+        let mut id = 0u32;
+        for (f, &fault) in grid.faults().iter().enumerate() {
+            let (column, row) = (f % rows, f / rows);
+            let start = west + (real(column) + 0.5) * pitch - length / 2.0;
+            let north = south + (real(row) + 0.5) * pitch;
+            let arrester = (f % 2 == 0).then_some(ARRESTER);
+            for span in 0..BUSES {
+                let east = start + (real(span) + 0.5) * SPAN;
+                let (east, north, top) = (Meters::new(east), Meters::new(north), Meters::new(CONDUCTOR));
+                targets.push(Target { id, kind: TargetKind::Line, east, north, top });
+                taps.push(LineTap { target: id, fault, line: LINE, arrester });
+                id = id.saturating_add(1);
+            }
+        }
+        for c in 0..CRANES.saturating_mul(k.max(1)) {
+            let along = (f64::from(c) + 0.5) / f64::from(CRANES.saturating_mul(k.max(1)));
+            let east = Meters::new(west + along * across.value());
+            let north = Meters::new(centre.1.value() + pitch / 2.0);
+            let id = CRANE_IDS.saturating_add(c);
+            targets.push(Target { id, kind: TargetKind::Machine, east, north, top: Meters::new(BOOM) });
+        }
+        (Self { stage, grid, taps: Taps::new(taps), steps: 0, tally: Tally::default() }, targets)
+    }
+
+    /// The weather's `strikes`: each one on a span put on the grid, and counted.
+    pub fn strike(&mut self, strikes: &[LightningStrikeEvent]) {
+        let Some(c) = self.stage.ac.get_mut(self.grid.net) else { return };
+        for event in strikes {
+            self.tally.strikes += 1;
+            match event.target {
+                Some((TargetKind::Line, _)) => self.tally.on_lines += 1,
+                Some((TargetKind::Machine, _)) => self.tally.on_cranes += 1,
+                _ => {}
+            }
+            match self.taps.strike(event, &mut c.net) {
+                Some(LineStrike::Flashover { .. }) => self.tally.flashovers += 1,
+                Some(LineStrike::Clamped { survived: true, .. }) => self.tally.clamped += 1,
+                Some(LineStrike::Clamped { survived: false, .. }) => self.tally.failed += 1,
+                _ => {}
+            }
+        }
+    }
+
+    /// One step of the grid: its breakers' reclosing, the networks' solve, and the arcs whose current is cut going
+    /// out. The time it took, ms.
+    pub fn step(&mut self) -> f64 {
+        let started = Instant::now();
+        let t = crate::time_of(self.steps, self.stage.dt);
+        let _ = self.grid.control(&mut self.stage, t, self.steps);
+        self.steps += 1;
+        let _ = self.stage.step();
+        if let Some(c) = self.stage.ac.get_mut(self.grid.net) {
+            self.taps.quench(&mut c.net);
+        }
+        started.elapsed().as_secs_f64() * 1e3
+    }
+
+    /// What lightning has done so far.
+    #[must_use]
+    pub const fn tally(&self) -> Tally {
+        self.tally
+    }
+
+    /// The breakers' trips so far, the arcs burning and the arresters still standing.
+    #[must_use]
+    pub fn state(&self) -> (usize, usize, usize) {
+        let standing = self.taps.taps().iter().filter(|t| t.arrester.is_some()).count();
+        (self.grid.trips, self.taps.arcs(), standing)
+    }
+
+    /// The town's spans and its feeders.
+    #[must_use]
+    pub fn size(&self) -> (usize, usize) {
+        (self.taps.taps().len(), self.grid.faults().len())
+    }
+
+    /// Its state, for the scene's hash: its stage's world, its grid's network and what lightning did.
+    pub fn mix(&self, h: &mut crate::Hasher) {
+        h.world(&self.stage.world);
+        for c in &self.stage.ac {
+            h.network(&c.net);
+        }
+        let (trips, arcs, standing) = self.state();
+        for n in [trips, arcs, standing] {
+            h.u64(u64::try_from(n).unwrap_or(u64::MAX));
+        }
+        let t = self.tally;
+        for n in [t.strikes, t.on_lines, t.on_cranes, t.flashovers, t.clamped, t.failed] {
+            h.u64(n);
+        }
+    }
+}

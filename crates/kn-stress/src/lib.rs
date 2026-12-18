@@ -32,6 +32,7 @@ mod scenes;
 mod stage;
 pub mod terrain;
 pub mod traction;
+pub mod weather;
 
 pub use composite::{Composite, Part};
 pub use couple::{Coupled, Grouped};

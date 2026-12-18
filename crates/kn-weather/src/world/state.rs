@@ -43,6 +43,9 @@ pub struct WeatherWorld {
     pub(crate) road: Road,
     /// What lightning can strike.
     pub(crate) targets: Vec<Target>,
+    /// The storms' pace: their ground flashes come this many times as often (1 in play; a lab's or a bench's
+    /// accelerated storm, `weather.md` §5.1).
+    pub(crate) pace: f64,
     /// Strikes not yet taken.
     pub(crate) strikes: Vec<LightningStrikeEvent>,
 }
@@ -81,6 +84,7 @@ impl WeatherWorld {
             covered: time,
             road: Road::default(),
             targets: Vec::new(),
+            pace: 1.0,
             strikes: Vec::new(),
         }
     }
