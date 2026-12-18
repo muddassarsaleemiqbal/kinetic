@@ -13888,3 +13888,72 @@ limit; the glow plugs' 0.23 Ω (about 12 A each, hot); two batteries for this 4.
 figures (§308); the breakers' 250 A rating and 2,500 A instantaneous trip; the synchroniser's 0.05 Hz target slip and
 its trim gain 0.5, and the load-share gain 0.5; the tractor governor's 7.5 % droop (2,376 rpm no-load), its 3.0 kg·m²
 crank and flywheel, and DT-04's box figures (§211's estimates).
+
+## 311. The machine scenes without traction: M1 and M4 on stands, M3 on one bus, M5's packs, rigs and wagons; timed, not optimised (plan 1.19, part 7) (2026-12-18)
+
+**Chosen** (`kn-stress/src/machines/scenes.rs`, `scenes/fleet.rs`, `scenes/yard.rs`, `unit.rs`; the bench
+`just stress-machines`, kn-stress example `machines`). Each scene is built at a scale and timed a 60 fps frame of
+four steps, as §5.2 asks, split as near as the code allows: **machines**, the models' own steps (engines; alternators
+with their regulators, links and the network's response for their sensitivity; packs; tanks), and **total**, the whole
+step with the world's (the drivelines' parts run inside the stand's world step) and the networks' solves.
+- **M1** (1,000 units): MECH-05's 4.5 L diesel on its governor into DT-04's powershift and a 13 kg·m² flywheel, each on
+  one shared stand (`Unit`, the shaft hinges of one world), stepping its load between 30 % and 80 % of 450 N·m every
+  2 s, staggered over a second. The design's mix of I4 to V12 diesels and petrols is one validated engine here: the
+  repository holds one validated tractor diesel (MECH-05) and one genset diesel (MECH-06).
+- **M3** (20 sets): `Farm::fleet`, MECH-06's sets with AC-08's 100 kVA alternator and AVR through `GeneratorLink` on
+  one bus, all closed, sharing over the load-share line, the load cycled 0 → 60 → 100 → 0 % of the farm's rating
+  every 5 s. The design's sets are 1,250 kVA V12s; the model's cost does not change with its rating, so 100 kVA sets
+  time the same.
+- **M4** (20 units): ten tractors (the same unit, their groups stepped up half a period after a load step and down a
+  period later) and ten loaders (the engine at 2,100 rpm rated through DT-02's 300 mm converter into the box in group
+  2, range 1). The design's cranes, ADTs, PTO balers and sloshing fuel tanks are not in it: the rest of M4 is its
+  machines on the ground (1.14).
+- **M5** (100 + 100 + 20): EV packs of 96 NMC 50 Ah cells behind their BMS, each switched into a 2C load for 4 s in
+  10; ST-02's cold-crank rigs (the 90 Ah, 760 CCA battery at −18 °C into 10 mΩ for 30 s in 60), all on one
+  `kn-net-dc` network through `PackLink`; and ST-06's 95 m³ wagons half full, half of them with three baffles,
+  braked from 10 m/s at 1 m/s² as one-dimensional bodies along their track with the slosh pushing back (the rails are
+  1.14's).
+
+**Why one stand for a fleet.** A world per unit would time 1,000 worlds' fixed costs, which a real scene does not have;
+one world with the units as separate islands is what a yard of machines on stands is. **Why M2 is not rebuilt.** §201
+measured it at the network, where its cost is; it has no machine-side part that 1.19 adds.
+
+**Measured** (this 4-core Linux machine, shared with other agents' builds and runs, load average about 3; §5.2's
+budgets are for an Apple M4 Mac mini, so these are this machine's figures, not a verdict):
+| Scene, 1× | Machines avg / worst (budget) | Total avg / worst (budget) | Peak RAM | Machines at 2×, 4×, 8× (budget) |
+| --- | --- | --- | --- | --- |
+| M1, 1,000 units | 35.8 / 44.5 ms (1.2 / 2.2) | 418.7 / 461.4 ms (5.5 / 9.0) | 89 MB | not run (1× is far over) |
+| M3, 20 sets | 0.56 / 0.87 ms (0.4 / 0.9) | 0.63 / 0.94 ms (2.5 / 5.0) | 5 MB | 1.19, 2.60, 6.07 ms (0.8, 1.7, 3.5) |
+| M4, 20 units | 0.62 / 1.08 ms (0.8 / 1.6) | 4.64 / 13.98 ms (5.0 / 8.5) | 7 MB | 1.27, 2.52, 5.45 ms (1.6, 3.3, 6.7) |
+| M5, 100 + 100 + 20 | 10.7 / 17.1 ms (0.5 / 1.0) | 11.3 / 17.9 ms (3.0 / 5.5) | 8 MB | 20.6, 43.1, 86.5 ms (1.0, 2.1, 4.3) |
+
+300 frames after 60 at 1×, 120 after 30 scaled; peak RAM from separate runs of each scene (M1's in a run of all
+four).
+
+**What the figures say.**
+- **M4 fits** its machines budget at every scale and its whole average at 1×; its one worst frame of 14 ms came while
+  another agent's terrain bench ran on this machine. Its whole is the stands' world: 58 µs a unit-step for four
+  hinged shafts and a powershift's packs.
+- **M3 is 1.4 times over** its machines average (7 µs a set-step: the engine model, the alternator's commit and the
+  network's response for its sensitivity, the AVR and the meters); its whole fits. §201's 0.3–0.7 µs a set-step had
+  a governor stand-in and no engine model, which is the main thing added since. Scaling is near linear (8× is 10.8 times 1×).
+- **M1 is about 30 times over** its machines budget (9 µs an engine-step) and 76 times over its whole (105 µs a
+  unit-step, nine tenths of it the stands' world): above the pre-validation's 30–60 µs a full-detail engine and stand,
+  which already called M1 25–50 times over and asked to redefine it as 1,000 engines at LOD1 or about 50 at full
+  detail. This confirms the redefinition and sharpens it: at this cost about 13 units fit the 5.5 ms whole.
+- **M5 is about 20 times over**: 10,200 cells at about 260 ns a cell-step against §5.2's estimate of 30 ns. The packs'
+  own arithmetic is the cost (the network's solve is a twentieth); `Pack::advance` per cell (its thermal row, its BMS
+  checks, its ageing) is where to look.
+Speed work is held for the end of phase 1 (§201); nothing here was optimised.
+
+**Checked** (release tests, small counts): M1 at ten units holds every crank between 2,181 and 2,378 rpm through the
+load steps; M4 at four units makes six group steps under load with every crank between 2,092 and 2,454 rpm (a step
+down at light load pushes the crank past its no-load speed by up to the groups' 15 % ratio step: engine braking); M3
+at four sets rides the cycle between 46.94 and 55.65 Hz (inside MECH-06's G2 dip of 10 % and rejection rise of 12 %)
+and is back at 50.02 Hz 4.5 s after the rejection; M5 at two of each keeps its EV cells at 4.07–4.18 V, its cranking
+batteries above ST-02's 7.2 V (least 7.95 V), the bare wagon's surge 60.5 kN against the baffled one's 33.2 kN, and
+both wagons at rest.
+
+**Estimates (no public source):** the EV pack (96 NMC 50 Ah cells, 900 J/K a cell, 2 W/K cooling, its 2C duty cycle);
+the wagon's 25 t tare and 1 m/s² braking; the loader's rated speed and its use of DT-04's box; the load cycles' levels
+and periods.

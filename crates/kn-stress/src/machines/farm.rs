@@ -49,7 +49,7 @@ pub struct FarmReading {
     pub hertz: f64,
     /// The bus's voltage, per unit.
     pub volts: f64,
-    /// The load switched in, a fraction of one set's rating.
+    /// The load switched in, a fraction of the farm's rated load (one set's rating, or every set's in a fleet).
     pub load: f64,
     /// The synchroscope on the set being synchronised, if any.
     pub scope: Option<(usize, Reading)>,
@@ -67,6 +67,8 @@ pub struct Farm {
     synchronising: Option<usize>,
     check: SyncCheck,
     load: f64,
+    /// Seconds spent in the network's solve since last taken.
+    solving: f64,
     reading: FarmReading,
 }
 
@@ -75,6 +77,18 @@ impl Farm {
     /// cannot be built.
     #[must_use]
     pub fn new(rpms: &[f64], droop: f64, closed: usize) -> Option<Self> {
+        Self::build(rpms, droop, closed, 1)
+    }
+
+    /// `count` sets on 4 % droop, all on the bus, the load blocks each a tenth of the farm's rating: scene M3's.
+    #[must_use]
+    pub fn fleet(count: usize) -> Option<Self> {
+        let rpms = vec![SET_SPEED * 30.0 / core::f64::consts::PI; count];
+        Self::build(&rpms, 0.04, count, count)
+    }
+
+    /// The farm, its blocks each a tenth of `rated` sets' rating.
+    fn build(rpms: &[f64], droop: f64, closed: usize, rated: usize) -> Option<Self> {
         let mut net = Network::<Complex>::default();
         net.set_frequency(RadiansPerSecond::new(NOMINAL));
         let bus: [Node; 3] = core::array::from_fn(|_| net.node(Domain::Electric));
@@ -83,7 +97,7 @@ impl Farm {
             sets.push(Set::new(&mut net, bus, rpm, droop, k < closed)?);
         }
         let phase = alternator().phase_voltage();
-        let block = Watts::new(0.8 * alternator().rating.value() / f64::from(10_u8) / 3.0);
+        let block = Watts::new(0.8 * alternator().rating.value() * count(rated) / f64::from(10_u8) / 3.0);
         let blocks = (0..BLOCKS)
             .map(|_| {
                 let mut load =
@@ -104,6 +118,7 @@ impl Farm {
             synchronising: None,
             check: SyncCheck::IEEE_1547,
             load: 0.0,
+            solving: 0.0,
             reading,
         })
     }
@@ -161,6 +176,12 @@ impl Farm {
             count((0..BLOCKS).filter(|&k| f64::from(u8::try_from(k).unwrap_or(u8::MAX)) + 0.5 < on).count()) / 10.0;
     }
 
+    /// One step, and the seconds its network's solve took.
+    pub fn step_timed(&mut self) -> f64 {
+        self.step();
+        core::mem::take(&mut self.solving)
+    }
+
     /// Starts synchronising set `k` onto the bus.
     pub fn synchronise(&mut self, k: usize) {
         if self.sets.get(k).is_some_and(|s| !s.reading().closed) {
@@ -202,7 +223,9 @@ impl Farm {
         for (s, &f) in self.sets.iter_mut().zip(&frames) {
             s.stamp(&mut self.net, f);
         }
+        let solve = std::time::Instant::now();
         let _ = self.net.step(Seconds::new(DT));
+        self.solving += solve.elapsed().as_secs_f64();
         for (s, &f) in self.sets.iter_mut().zip(&frames) {
             s.advance(&self.net, f, DT);
         }

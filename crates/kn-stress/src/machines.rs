@@ -5,10 +5,14 @@
 //! - [`specs`]: the reference machines, copies of the validated cases'.
 //! - [`cold`]: bench 1's cold start (battery, starter and the 4.5 L diesel; the intake's air from `kn-atmo`).
 //! - [`farm`]: bench 2's gensets: block loads, synchronising and load sharing on `kn-net-ac`.
-//! - [`tractor`]: bench 4's powershift stepping under load behind the 4.5 L diesel on an inertia dyno ([`stand`]).
+//! - [`tractor`]: bench 4's powershift stepping under load behind the 4.5 L diesel on an inertia dyno ([`stand`],
+//!   [`unit`]).
+//! - [`scenes`]: the monster scenes M1, M3, M4 and M5 without traction, timed against their budgets.
 
 pub mod cold;
 pub mod farm;
+pub mod scenes;
 pub mod specs;
 pub mod stand;
 pub mod tractor;
+pub mod unit;

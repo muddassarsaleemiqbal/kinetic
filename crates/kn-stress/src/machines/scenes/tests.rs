@@ -1,0 +1,95 @@
+//! The machine scenes, small: each runs as it should (the timing is the example's, `examples/machines.rs`).
+
+use super::fleet::{Fleet, Mix};
+use super::yard::Yard;
+use super::*;
+
+/// M1 at ten units for 6 s: every engine holds between its rated and no-load speeds through the load steps (the
+/// governor's droop line, 2,000 to 2,376 rpm, with room for the step's dip), and nothing turns at a non-finite rate.
+#[test]
+fn m1_engines_hold_their_governors_through_the_load_steps() {
+    let mut f = Fleet::new(Mix::Engines, 10).unwrap();
+    let mut least = f64::INFINITY;
+    let mut most = 0.0_f64;
+    for _ in 0..360 {
+        f.frame();
+        let r = f.reading();
+        assert!(r.finite);
+        if r.time > 0.5 {
+            (least, most) = (least.min(r.rpm.0), most.max(r.rpm.1));
+        }
+    }
+    println!("M1 ×10 units: cranks from {least:.0} to {most:.0} rpm");
+    assert!(least > 1900.0 && most < 2400.0, "{least} to {most}");
+}
+
+/// M4 at four units (two tractors, two loaders) for 8 s: the tractors step their groups under load, up and down, and
+/// every crank stays turning between 1,700 and 2,600 rpm (a step down at light load drives the crank past its
+/// governor's no-load speed by up to the groups' 15 % ratio step until the governor and friction take it back:
+/// engine braking).
+#[test]
+fn m4_tractors_shift_under_load_and_loaders_run_through_converters() {
+    let mut f = Fleet::new(Mix::Machines, 4).unwrap();
+    let mut least = f64::INFINITY;
+    let mut most = 0.0_f64;
+    for _ in 0..480 {
+        f.frame();
+        let r = f.reading();
+        assert!(r.finite);
+        if r.time > 0.5 {
+            (least, most) = (least.min(r.rpm.0), most.max(r.rpm.1));
+        }
+    }
+    let r = f.reading();
+    println!("M4 ×4 units: {} shifts; cranks from {least:.0} to {most:.0} rpm", r.shifts);
+    assert!(r.shifts >= 4, "{} shifts", r.shifts);
+    assert!(least > 1700.0 && most < 2600.0, "{least} to {most}");
+}
+
+/// M3 at four sets for 19.5 s: through the 0 → 60 % and 60 → 100 % steps the bus dips within 10 % and through the
+/// 100 → 0 % rejection rises within 12 % (MECH-06's G2 figures, `kn-engine`'s `genset.rs`), and 4.5 s after the
+/// rejection it is back inside ±2 % of 50 Hz.
+#[test]
+fn m3_gensets_ride_the_load_cycle() {
+    let mut g = Gensets::new(4).unwrap();
+    let (mut least, mut most) = (f64::INFINITY, 0.0_f64);
+    for _ in 0..1170 {
+        g.frame();
+        let r = g.farm().reading();
+        if r.time > 1.0 {
+            (least, most) = (least.min(r.hertz), most.max(r.hertz));
+        }
+    }
+    let r = g.farm().reading();
+    println!(
+        "M3 ×4 sets: bus from {least:.3} to {most:.3} Hz; at {:.1} s {:.3} Hz, load {:.1}",
+        r.time, r.hertz, r.load
+    );
+    assert!(least > 45.0 && most < 56.0, "{least} to {most}");
+    assert!((r.hertz - 50.0).abs() < 1.0, "{}", r.hertz);
+}
+
+/// M5 at two of each for 15 s: the EV cells stay inside their BMS window, the cold-crank batteries sag under their
+/// load but hold above ST-02's 7.2 V, and the bare wagon surges harder than the baffled one, both brought to rest.
+#[test]
+fn m5_the_yard_runs_its_packs_rigs_and_wagons() {
+    let mut y = Yard::new(2, 2, 2).unwrap();
+    let mut cranking = f64::INFINITY;
+    let (mut low, mut high) = (f64::INFINITY, 0.0_f64);
+    for _ in 0..900 {
+        y.frame();
+        let r = y.reading();
+        cranking = cranking.min(r.cranking);
+        (low, high) = (low.min(r.cells.0), high.max(r.cells.1));
+    }
+    let r = y.reading();
+    println!(
+        "M5 ×2 each: cells {low:.3} to {high:.3} V; cranking least {cranking:.2} V; surge bare {:.0} N, baffled {:.0} N; \
+         {} rolling",
+        r.surge.0, r.surge.1, r.rolling
+    );
+    assert!(low > 2.8 && high < 4.2, "{low} to {high}");
+    assert!(cranking > 7.2 && cranking < 12.0, "{cranking}");
+    assert!(r.surge.0 > r.surge.1, "bare {} baffled {}", r.surge.0, r.surge.1);
+    assert_eq!(r.rolling, 0);
+}

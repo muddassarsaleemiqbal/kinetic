@@ -1,0 +1,165 @@
+//! An engine and its driveline on a stand: MECH-05's 4.5 L diesel on an all-speed governor, optionally through a
+//! torque converter, into DT-04's 18F/6R powershift, its output a flywheel against an absorber's torque. Bench 4's
+//! tractor is one; scenes M1 and M4 put many on one stand.
+//!
+//! The box's shift controller is told the torque at its input as an ECU knows it: the engine's brake torque (or the
+//! converter's turbine torque) low-passed over 0.1 s, since one 240 Hz sample of a four's gas torque swings with the
+//! cylinder in its stroke (`docs/decisions.md` §310).
+
+use core::f64::consts::PI;
+
+use kn_drivetrain::converter::{Converter, ConverterLaw};
+use kn_drivetrain::gearbox::Powershift;
+use kn_drivetrain::{Handle, Shaft};
+use kn_engine::engine::{Engine, Inputs};
+use kn_engine::governor::Governor;
+use kn_units::NewtonMeters;
+
+use super::specs::four_five;
+use super::stand::Stand;
+use super::tractor::box_spec;
+
+/// The torque the controller knows settles over this, s.
+const KNOWN: f64 = 0.1;
+
+/// What a unit's engine does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UnitSpec {
+    /// The engine's rated speed, rad/s; the governor's no-load speed is 8 % above it, at full hand throttle.
+    pub rated: f64,
+    /// The governor's droop to full rack, a fraction of its no-load speed.
+    pub droop: f64,
+    /// Through a torque converter (a loader's) or straight onto the box's shuttle pack (a tractor's).
+    pub converter: bool,
+    /// The group and range the box starts in, from 0.
+    pub gear: (usize, usize),
+    /// The absorber's torque at the output, N·m.
+    pub load: f64,
+}
+
+impl UnitSpec {
+    /// Bench 4's tractor: 2,200 rpm rated (2,376 rpm at no load, 7.5 % droop), no converter, group 3, range 2.
+    #[must_use]
+    pub const fn tractor(load: f64) -> Self {
+        Self { rated: 2200.0 * PI / 30.0, droop: 0.075, converter: false, gear: (2, 1), load }
+    }
+
+    /// A wheel loader's driveline: the same engine rated at 2,100 rpm through a 300 mm converter (stall ratio 2.2),
+    /// group 2, range 1 (the box standing in for a loader's own powershift; an estimate).
+    #[must_use]
+    pub const fn loader(load: f64) -> Self {
+        Self { rated: 2100.0 * PI / 30.0, droop: 0.075, converter: true, gear: (1, 0), load }
+    }
+}
+
+/// One engine and its driveline on a stand.
+pub struct Unit {
+    engine: Engine,
+    crank: Shaft,
+    shafts: [Shaft; 4],
+    gearbox: Handle<Powershift>,
+    converter: Option<Handle<Converter>>,
+    load: f64,
+    known: f64,
+}
+
+/// A converter for this engine: 300 mm in 860 kg/m³ oil, stall ratio 2.2, coupling point 0.85 (DT-02's).
+fn law() -> Option<ConverterLaw> {
+    ConverterLaw::new(0.3, 860.0, 0.0044, 2.2, 0.85)
+}
+
+impl Unit {
+    /// A unit on `stand`, turning at about its rated speed. `None` if the engine, the converter or a shaft cannot be
+    /// built.
+    pub fn new(stand: &mut Stand, spec: UnitSpec) -> Option<Self> {
+        let rated = spec.rated;
+        let governor = Governor::placed(1.08 * rated, spec.droop, 3.0, 600.0, 6.0);
+        let engine = Engine::new(four_five(Some(governor))?, 0.0, 101_325.0, 293.15, 363.15).ok()?;
+        let bx = box_spec();
+        let (g, r) = (bx.group.get(spec.gear.0).copied()?, bx.range.get(spec.gear.1).copied()?);
+        let we = 0.98 * rated;
+        let crank = stand.shaft(3.0, we)?;
+        let (input, converter) = if spec.converter {
+            let turbine = stand.shaft(0.1, 0.9 * we)?;
+            let c = Converter::new(&mut stand.line, crank, turbine, law()?);
+            (turbine, Some(stand.line.add(c)))
+        } else {
+            (crank, None)
+        };
+        let wi = if spec.converter { 0.9 * we } else { we };
+        let shafts = [input, stand.shaft(0.1, wi)?, stand.shaft(0.1, wi / g)?, stand.shaft(13.0, wi / (g * r))?];
+        let mut gearbox = Powershift::new(&mut stand.line, shafts, bx);
+        gearbox.shift_group(spec.gear.0);
+        gearbox.set_range(spec.gear.1);
+        let gearbox = stand.line.add(gearbox);
+        Some(Self { engine, crank, shafts, gearbox, converter, load: spec.load, known: 0.0 })
+    }
+
+    /// The engine.
+    #[must_use]
+    pub const fn engine(&self) -> &Engine {
+        &self.engine
+    }
+
+    /// The box.
+    #[must_use]
+    pub fn gearbox<'a>(&self, stand: &'a Stand) -> Option<&'a Powershift> {
+        stand.line.get(self.gearbox)
+    }
+
+    /// The torque its controller knows at the box's input, N·m.
+    #[must_use]
+    pub const fn known(&self) -> f64 {
+        self.known
+    }
+
+    /// The crank's and the output's shafts.
+    #[must_use]
+    pub const fn ends(&self) -> (Shaft, Shaft) {
+        let [_, _, _, output] = self.shafts;
+        (self.crank, output)
+    }
+
+    /// The absorber's torque at the output, N·m.
+    pub fn set_load(&mut self, load: f64) {
+        self.load = load.max(0.0);
+    }
+
+    /// The absorber's torque at the output, N·m.
+    #[must_use]
+    pub const fn load(&self) -> f64 {
+        self.load
+    }
+
+    /// Steps the group by `by` (+1 up, −1 down) under load, inside 1 to 6, unless a step is under way.
+    pub fn shift(&mut self, stand: &mut Stand, by: isize) {
+        if let Some(b) = stand.line.get_mut(self.gearbox) {
+            let to = b.gear()[1].checked_add_signed(by).filter(|&t| t < 6);
+            if let Some(to) = to
+                && !b.shifting()
+            {
+                b.shift_group(to);
+            }
+        }
+    }
+
+    /// The engine's step and the drives it puts on the stand for the next world step (the step itself is the
+    /// stand's, once for every unit on it).
+    pub fn drive(&mut self, stand: &mut Stand, dt: f64) {
+        let (theta, omega) = stand.motion(self.crank);
+        let out = self.engine.step(&Inputs::warm(theta, omega, dt, 1.0));
+        let at_input = match self.converter.and_then(|c| stand.line.get(c)) {
+            Some(c) => c.turbine_torque().value().abs(),
+            None => out.torque - out.damping * omega,
+        };
+        if at_input.is_finite() {
+            self.known += (at_input - self.known) * dt / KNOWN;
+        }
+        stand.line.apply(self.crank, out.torque, out.damping);
+        let [_, _, _, output] = self.shafts;
+        stand.line.apply(output, -self.load, 0.0);
+        if let Some(b) = stand.line.get_mut(self.gearbox) {
+            b.set_input_torque(NewtonMeters::new(self.known));
+        }
+    }
+}

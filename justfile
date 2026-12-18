@@ -38,6 +38,12 @@ stress *args:
 stress-terrain *args:
     cargo run --release -p kn-stress --example terrain -- {{args}}
 
+# The machines stress bench, optimised: the machine scenes M1, M3, M4 and M5 or one, at each scale, against their
+# budgets (machines.md section 5.2): the machines' share and the whole, average and worst, and peak memory
+# (kn-stress example `machines`; `just stress-machines m3 1,2 300 60`). Not part of `ci`.
+stress-machines *args:
+    cargo run --release -p kn-stress --example machines -- {{args}}
+
 # The fuzzer, optimised, for `minutes` (seeded and deterministic; prints each failure's seed). Not part of `ci`.
 fuzz minutes first="1":
     cargo run --release -p kn-stress --example fuzz -- {{minutes}} {{first}}
