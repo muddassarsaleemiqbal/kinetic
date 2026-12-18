@@ -5,11 +5,15 @@
 //! A tyre stands on its road through a compliant one-sided normal row, rolls and slides through two series rows
 //! paired on its friction ellipse, and meets its rolling resistance and its brake about its axle
 //! ([`tyre_rows`]). A crawler track stands on its stations' compliant normal rows and holds and slides through each
-//! station's series rows, which drive its belt from its sprocket ([`track_rows`]). Every row acts through the wheel's axle with the moment of its contact point about it, so a fast
-//! wheel's spin is not read and splits no step (`tyres-tracks-rail.md` §4.2, K5).
+//! station's series rows, which drive its belt from its sprocket ([`track_rows`]). A rail wheelset presses its rails
+//! through each wheel's Hertz normal and creeps on them through Polach's creep rows ([`rail_rows`]). Every row acts
+//! through the wheel's axle with the moment of its contact point about it, so a fast wheel's spin is not read and
+//! splits no step (`tyres-tracks-rail.md` §4.2, K5).
 
+pub mod rail_rows;
 pub mod track_rows;
 pub mod tyre_rows;
 
+pub use rail_rows::{Axle, Rails, Wheelset};
 pub use track_rows::{Gear, Run, Track};
 pub use tyre_rows::{ASPHALT_MODULUS, ASPHALT_POISSON, BrakeHeat, Plane, Road, RoadPoint, Tyre};

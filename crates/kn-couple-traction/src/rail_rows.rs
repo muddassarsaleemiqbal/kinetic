@@ -1,0 +1,26 @@
+//! A wheelset's rows on its rails (`tyres-tracks-rail.md` §4.2; `rail.md` §7): each wheel's Hertz normal and its two
+//! creep rows, and the brake on its hinge.
+//!
+//! Each step the wheelset's cursor is rolled to stand under its centre, and the contact table at its lateral shift
+//! gives each wheel's contact: where it touches, at what angle and on what radius (`kn_rail::table`). The body's own
+//! height and roll against the table's rigid lift and roll give each wheel's approach to its rail.
+//!
+//! - **Normal:** a one-sided compliant row along the contact's normal, Hertz's load at that approach and its tangent
+//!   stiffness, so the four wheels of a wagon share its weight by their approaches and none is dropped as redundant.
+//! - **Creep:** along and across the contact's tangent plane, a pair of series rows on the friction circle at `μ(w) N`
+//!   (Polach's friction at the last slip velocity): the patch's tangential stiffness with no slip (Mindlin) in series
+//!   with Polach's secant creep damper. At rest the creep damper sticks and the patch's stiffness holds the wheel, so a
+//!   braked wagon on a grade stands without creeping (`rail.md` §2.3, correction 23).
+//! - **Brake:** the brake's torque as a bounded row on the hinge's coordinate, in the tree's block.
+//!
+//! Call [`Wheelset::prepare`] before each step and [`Wheelset::finish`] after it, as the tyre's and the track's rows.
+//! Not yet: the second contact of two-point contact at the flange, spin creep, check rails and the gauge's widening;
+//! the table's one contact a wheel climbs onto the flange with, its normal steepening as it does.
+
+mod finish;
+mod prepare;
+#[cfg(test)]
+mod tests;
+mod wheelset;
+
+pub use wheelset::{Axle, Rails, Wheelset};

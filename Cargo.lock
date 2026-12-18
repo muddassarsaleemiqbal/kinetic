@@ -3660,10 +3660,13 @@ dependencies = [
 name = "kn-couple-traction"
 version = "0.1.0"
 dependencies = [
+ "kn-align",
  "kn-math",
  "kn-net-core",
  "kn-net-heat",
  "kn-physics",
+ "kn-rail",
+ "kn-rail-network",
  "kn-track",
  "kn-tyre",
  "kn-units",

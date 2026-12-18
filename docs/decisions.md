@@ -13525,3 +13525,41 @@ shoes of a machine driving straight on flat paving: ±6.9 kN a station, summing 
 
 **Left for later parts of 1.14:** shoes on soil (Janosi's slip curve through the tread's secant, as the brush tyre's),
 the full-detail link chain (TR-07, TR-08), de-tracking in the rows (TR-05), and TR-03's skid-steer figures on soil.
+
+## 302. Rail wheel rows: each wheel's Hertz normal and Polach's creep through the patch's stiffness (2026-12-18)
+
+**What.** `kn-couple-traction::rail_rows` (plan 1.14, part 15): a wheelset body on a hinge, running on a
+`kn-rail-network` edge with a `kn-rail` contact table. Each step its cursor is rolled to stand under its centre. The
+table at its lateral shift gives each wheel's contact point, angle and radius. The body's own height and roll against
+the table's rigid lift and roll give each wheel's approach. Each wheel has three rows:
+- a one-sided normal along the contact's normal: Hertz's load at that approach, `N = N_ref (δ/δ_ref)^{3/2}`, with its
+  tangent stiffness `3N/2δ` (Johnson 1985 §4.2);
+- along and across series rows paired on the circle `μ(w) N`, Polach's friction at the last slip velocity. The
+  carcass term is the patch's tangential stiffness with no slip, `4 √(ab) G / (2 − ν)` for two steel bodies (Mindlin
+  1949; Johnson §7.2). The tread term is Polach's secant creep damper at the last slip, falling back to his
+  small-creep slope `(k_A + k_S)/2 · G a b C_ii` (Polach 2005).
+
+The brake is a bounded row on the hinge.
+
+**Why compliant normals, not `rail.md` §7's rigid tread normal.** A two-axle wagon stands on four wheels on one rigid
+body. Rigid normals are redundant there, and the solver drops the dependent ones, as it did the crawler's (§301).
+Hertz's contact is the wheel's real stiffness, so the wheels share the load by their approaches.
+
+**Why a stiffness in the creep rows.** Polach's creep is a damper in slip velocity, and goes rigid at rest (correction
+23). Four rigid tangential rows on one body would be dropped the same way. The patch's own elastic tangential
+stiffness holds a stopped wheel instead, which is the physics of a braked wheel at rest.
+
+**Checks** (`rail_rows/tests`), on a 20 t two-axle wagon with RL-03's 1:20 cone on round rail heads:
+- RL-L1: braked on a 2 % grade, after 10 s it creeps 0.000000 mm in the next minute (limit 0.05). Its wheels carry
+  its weight's normal part to 3e-4;
+- braked below adhesion at 2 kN m a wheelset from 10 m/s, it slows at 0.36393 m/s². The hand value
+  `2T/r / (M + 2I/r²)` is 0.36383;
+- RL-05 as a vehicle with its wheels locked from 80 km/h: it stops in 112.2 m on dry rail and 813.1 m on leaves. The
+  hand quadrature of Polach's force at full creepage gives 113.2 m and 814.8 m (0.9 % and 0.2 %).
+
+Locked, leaves stop 7.2 times longer than dry, past the published 3–5 times. That range is for braking at the
+adhesion peak (slide protection), which `kn-rail` checks without a body (§238). Braking at the peak on a vehicle
+needs a slide-protection controller, a brake part for 1.19.
+
+**Not yet:** two-point contact (the flange's second normal), spin creep, check rails, gauge widening, couplers in
+rows, curving and RL-06's train.

@@ -303,8 +303,9 @@ Carbody (root rigid body, 6 DOF)
  └── Rear Bogie Frame (same; or 3 wheelsets on Co-Co heavy locomotives)
 ```
 
-- **Rows per wheelset, in one wheel block** (as tyres, `tyres-tracks-rail.md` §4.2): a rigid one-sided tread normal on
-  each wheel, two series creep rows on each, a rigid one-sided flange row when the contact table says two-point
+- **Rows per wheelset, in one wheel block** (as tyres, `tyres-tracks-rail.md` §4.2): a one-sided tread normal on
+  each wheel (compliant at Hertz's tangent stiffness, not rigid: a wagon's four wheels on one body are redundant
+  supports, `decisions.md` §302), two series creep rows on each, a rigid one-sided flange row when the contact table says two-point
   contact, a spin-creep row at the flange, and the brake blocks' `Bounded` row on the spin joint. Couplers are joints
   with slack limits (rigid limit rows, §5).
 - **A coupled train is one island** (pre-validation 2026-12-12). Couplers are joints, so the 42-vehicle C3 train of
