@@ -16236,3 +16236,26 @@ frame's strikes (`struck`) for the lab, additively. The 1.1 million probe points
 has not been played: the agent player plays it on the owner's Mac. The +30 d skip, the 72 h forecast, the RAM readout
 and §8.2's props wait for their crates or the speed pass. Part 3's decision went in as a second §380 beside PER-07's and
 is now §382. Next: the next unclaimed Phase 1 step.
+
+## 384. AW1, a hundred boats in a storm, in `kn-stress` (plan 1.24, part 1) (2026-12-18)
+
+**Context.** Plan 1.24 is the air-and-water lab and its six monster scenes (`air-water.md` §5). The water crates
+(`kn-hydro`, `kn-water-surface`, `kn-flood`, `kn-couple-air-water`) exist; boats, engines, rudders, planing and
+slamming do not, and R1 forbids a boat made anywhere but in the builder.
+
+**Decision.** The scenes start as headless benches in a new `kn_stress::air_water` module, like the weather's, with
+the lab to follow. AW1 is built first: 100 boats, 60 workboats (10 m, 8 t) and 40 trawlers (24 m, 300 t), in a grid
+heading into a Force 8 storm (20 m/s over 185 km of fetch, JONSWAP γ 3.3, Hs 5.28 m measured; 300 km gave 7.5 m). Each
+is a generic box hull of 128 triangles in `HydroMesh`'s form, its bow tapered over the last seventh, since Holtrop's
+form factor has (1 − C_P)^−0.6042 and a box's C_P of 1 left the boats unable to move; one B-series screw below the keel
+at a fixed shaft speed; Holtrop resistance against the forward speed; 4 or 6 transverse compartments; a wake. Every
+fifth boat has a 0.15 m breach low in its foremost compartment. The ocean frame and the wakes run at 60 Hz, the loads
+and the physics at 240 Hz. The bench (`--example air_water`) times water and physics apart, as the budget table does.
+
+**Effect.** On this 4-thread container (not the M4): air and water 84 ms a frame at ×1 against 3.5 (worst 106 against
+5.5), 166 ms at ×2; physics 5.3 ms; the hashes match on 1 and 10 threads. Most of the cost is 384 surface reads a hull a
+step; fewer fixed-point passes, a cached height grid and parallel hulls wait for the speed pass, as the owner asked. In
+calm water a workboat settles at 3.4 m/s and a trawler reaches 4.1 m/s after 16 s; in the storm the trawlers are held
+back by the sea. Not built: rudders, Savitsky planing, Wagner slamming, engines and drivetrains, second screws, the
+wake felt anywhere but at each hull's centre; the "awash" count compares the deck with the mean sea. Next: AW2 to AW6,
+then `--lab air-water`.

@@ -244,6 +244,15 @@ rows when those are measured. The table's air-and-water columns stand as targets
   100k-part vehicles) **well under 2.5 GB** (more than 3.5 GB headroom below the 6 GB ceiling!).
 - As in `decisions.md` §17, `kn-stress` enforces the 6 GB process memory guard on all `×1..×8` sweeps.
 
+**As built (AW1, 2026-12-18, `decisions.md` §384).** `kn_stress::air_water` builds AW1 headless (`cargo run --release
+-p kn-stress --example air_water aw1`): 60 workboats and 40 trawlers, each a generic 128-triangle box hull with its
+bow tapered over the last seventh (a box's prismatic coefficient of 1 gives Holtrop's form factor no finite value), one
+B-series screw at a fixed shaft speed, Holtrop resistance, 4 or 6 compartments and one wake; every fifth boat is
+breached. Measured on a 4-thread cloud container, not the M4: 84 ms a frame of air and water at ×1 against 3.5 (worst
+106 against 5.5) and 166 ms at ×2, physics 5.3 ms; the sea's Hs is 5.28 m; the hashes match on 1 and 10 threads. Most
+of the cost is the hulls' surface reads, 384 a hull a step. Not built yet: rudders, Savitsky planing, Wagner slamming,
+engines and drivetrains, a second screw, and the wake felt anywhere but at each hull's centre.
+
 ---
 
 ## 6. Strict determinism rules
