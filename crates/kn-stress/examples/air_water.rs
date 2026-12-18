@@ -34,13 +34,15 @@ fn main() {
             let pass = m.average <= allowed && (scale != 1 || m.worst <= b.worst);
             println!(
                 "{} x{scale}: water avg {:.3} ms (allowed {allowed:.2}), worst {:.3} ms ({}); physics \
-                 {:.3} ms avg; worst frame {:.2} ms; Hs {:.2} m; mean speed {:.2} m/s; flooded {:.1} m3; awash {}; \
+                 {:.3} ms avg; re-split {:.3} ms; worst frame {:.2} ms; Hs {:.2} m; mean speed {:.2} m/s; \
+                 flooded {:.1} m3; awash {}; \
                  hash {:016x}; {}",
                 kind.name(),
                 m.average,
                 m.worst,
                 if scale == 1 { format!("allowed {:.2}", b.worst) } else { "no worst-frame budget".to_owned() },
                 m.physics,
+                m.edit,
                 m.total_worst,
                 m.height,
                 m.speed,

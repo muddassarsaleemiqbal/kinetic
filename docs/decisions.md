@@ -16305,3 +16305,26 @@ sites.
 
 **Still to do in C2.** The excavator's slew (T1's bucket digs along its trench; it does not swing to a spoil pile),
 and the hydraulics coupled to the tracks' motors (plan 1.19).
+
+## 386. AW2, the 100,000-part ship, in `kn-stress` (plan 1.24, part 2) (2026-12-18)
+
+**Context.** AW2 (`air-water.md` §5.1) is one ship of 100,000 welded parts in a storm, holed and losing its
+superstructure part way through, timing the water on a 512-triangle hull with 24 compartments and the re-split of the
+welded parts (under 2 ms). There is no builder ship to load (R1), no crane on a moving deck in the air-and-water crates,
+and no `apply_torque` on the world.
+
+**Decision.** `kn_stress::air_water` gains a generic ship (`vessel.rs`): a 120 × 12 × 20 m box with AW1's tapered bow,
+its 100,000 parts point masses on two lattices welded to their neighbours (`weldment.rs`: groups by
+`kn_math::UnionFind`, mass, centre and inertia from the parts, products of inertia left out), its body at the group's
+centre of mass with the shell, compartments and panels moved to match, four screws, two bow thrusters on a
+proportional-derivative heading hold, and the superstructure's 256 panels loaded by `kn_aero_surface::Shape::loads`, the
+moment put on as a couple. At 2 s two bow holes open; at 3 s the welds under the superstructure break, the groups are
+found again, the hull's body takes its own parts' mass in place, and the superstructure gets a body and a floating
+shell of its own. The bench asks every scene for the same things through `AirWaterScene` (a frame split into water,
+physics and re-split; a hash; a tally), so AW1 and AW2 share it.
+
+**Effect.** On the 4-thread container: air and water 8.3 ms a frame at ×1 against 0.8 (worst 18 against 2.5), the
+re-split 8.6 ms against 2, physics 0.7 ms, 37 ms at ×8; one-thread and ten-thread hashes match. In 20 s the ship heaves
+about ±1.5 m, rolls under 0.1 rad, gathers 2.7 m/s against the sea and takes on 84 m³; the superstructure rides on the
+deck after the break. Not built: rudders, the deck cranes, pumps and gensets, the hull's centre of mass moving when the
+superstructure goes. The speed work waits for the speed pass. Next: AW3, the helicopters.

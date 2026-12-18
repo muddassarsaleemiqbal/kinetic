@@ -253,6 +253,16 @@ breached. Measured on a 4-thread cloud container, not the M4: 84 ms a frame of a
 of the cost is the hulls' surface reads, 384 a hull a step. Not built yet: rudders, Savitsky planing, Wagner slamming,
 engines and drivetrains, a second screw, and the wake felt anywhere but at each hull's centre.
 
+**As built (AW2, 2026-12-18, `decisions.md` §386).** The ship is a generic 120 × 12 × 20 m box with a tapered bow:
+100,000 point-mass parts on two lattices (90,000 in the hull, 10,000 in a 20 × 10 × 16 m superstructure aft) welded to
+their neighbours, one rigid group on one 12,000 t body; a 512-triangle shell; 24 transverse compartments; four
+4.2 m B-series screws at 2.2 rev/s; two bow thrusters holding its heading; 256 superstructure panels in the storm's
+20 m/s wind. At 2 s two bow compartments are holed (0.8 m each); at 3 s the weld line under the superstructure breaks
+and the groups are found again by union-find. Measured on the 4-thread container: 8.3 ms a frame of air and water at
+×1 against 0.8 (about 4.5 ms of it the ocean's two bands), the re-split hitch 8.6 ms against 2, physics 0.7 ms; 37 ms at
+×8 (ratio 4.5); the hashes match on 1 and 10 threads. Not built yet: the rudders, the four deck cranes, the bilge pumps
+and gensets, and moving the hull body's centre of mass when the superstructure goes.
+
 ---
 
 ## 6. Strict determinism rules

@@ -14,6 +14,7 @@ use kn_water_surface::{Ocean, OceanFrame, SeaState};
 use rayon::prelude::*;
 
 use super::boat::{Boat, Class, GRAVITY, SEA, water};
+use super::scene::{AirWaterScene, FleetSplit, Tally};
 use crate::hash::Hasher;
 
 /// Steps a second.
@@ -25,16 +26,7 @@ const ROW: u32 = 10;
 /// The grid's spacing, m: wide enough that no two hulls touch as they drift.
 const SPACING: f64 = 80.0;
 /// The seed of the sea's waves.
-const SEED: u64 = 0xA111;
-
-/// A frame's time by side, ms.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct FleetSplit {
-    /// The water: the ocean, the wakes, every hull's pressure, screw, resistance and flooding.
-    pub water: f64,
-    /// The physics' step of the bodies.
-    pub physics: f64,
-}
+pub(super) const SEED: u64 = 0xA111;
 
 /// A fleet in a sea.
 pub struct Fleet {
@@ -117,9 +109,7 @@ impl Fleet {
     pub fn frame(&mut self) -> FleetSplit {
         let mut sum = FleetSplit::default();
         for _ in 0..PER_FRAME {
-            let s = self.step();
-            sum.water += s.water;
-            sum.physics += s.physics;
+            sum.add(self.step());
         }
         sum
     }
@@ -145,7 +135,7 @@ impl Fleet {
         let started = Instant::now();
         self.world.step();
         self.steps += 1;
-        FleetSplit { water, physics: started.elapsed().as_secs_f64() * 1e3 }
+        FleetSplit { water, physics: started.elapsed().as_secs_f64() * 1e3, edit: 0.0 }
     }
 
     /// Each 60 Hz frame: the ocean's bands at `now`, and the others' wakes at each boat's centre, boat by boat in
@@ -188,5 +178,36 @@ impl Fleet {
             h.f64(boat.felt.0);
         }
         h.finish()
+    }
+}
+
+impl AirWaterScene for Fleet {
+    fn frame(&mut self) -> FleetSplit {
+        Self::frame(self)
+    }
+
+    fn hash(&self) -> u64 {
+        Self::hash(self)
+    }
+
+    fn tally(&self) -> Tally {
+        let mut out = Tally::default();
+        let mut speeds = 0.0;
+        for boat in &self.boats {
+            let (Some(pose), Some((v, _))) = (self.world.pose(boat.body()), self.world.velocity(boat.body())) else {
+                continue;
+            };
+            speeds += v.dot(pose.rotation * DVec3::X);
+            out.flooded += boat.flooded();
+            if pose.position.y + 0.5 * boat.class.size().y < 0.0 {
+                out.awash += 1;
+            }
+        }
+        out.speed = speeds / f64::from(u32::try_from(self.boats.len()).unwrap_or(u32::MAX).max(1));
+        out
+    }
+
+    fn significant_height(&self) -> Meters {
+        Self::significant_height(self)
     }
 }

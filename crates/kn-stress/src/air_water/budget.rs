@@ -2,6 +2,8 @@
 //! frame at ×1, its worst frame, and the scaling targets, the machines left out as the design's table does.
 
 use super::fleet::Fleet;
+use super::scene::AirWaterScene;
+use super::ship::Ships;
 
 /// A scene's air-and-water budget.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,10 +79,11 @@ impl AirWaterKind {
 
     /// The scene at `scale`, for those built so far.
     #[must_use]
-    pub fn build(self, scale: u32) -> Option<Fleet> {
+    pub fn build(self, scale: u32) -> Option<Box<dyn AirWaterScene>> {
         match self {
-            Self::Boats => Some(Fleet::aw1(scale)),
-            Self::Ship | Self::Helicopters | Self::Vehicles | Self::Aircraft | Self::Coast => None,
+            Self::Boats => Some(Box::new(Fleet::aw1(scale))),
+            Self::Ship => Some(Box::new(Ships::aw2(scale))),
+            Self::Helicopters | Self::Vehicles | Self::Aircraft | Self::Coast => None,
         }
     }
 }

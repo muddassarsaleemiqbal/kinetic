@@ -1,13 +1,23 @@
 //! The air and water's monster scenes AW1–AW6 (`air-water.md` §5; plan 1.24), each timed against its air-and-water
-//! budget (§5.2) and hashed on one thread and ten (§6). Built so far: AW1, a hundred boats in a storm.
+//! budget (§5.2) and hashed on one thread and ten (§6). Built so far: AW1, a hundred boats in a storm, and AW2, the
+//! 100,000-part ship.
 
+mod aero;
 pub mod bench;
 mod boat;
 mod budget;
 mod fleet;
+mod scene;
 mod shell;
+mod ship;
+mod vessel;
+mod weldment;
 
 pub use boat::{Boat, Class};
 pub use budget::{AirWaterBudget, AirWaterKind};
-pub use fleet::{Fleet, FleetSplit, storm};
-pub use shell::{compartments, shell};
+pub use fleet::{Fleet, storm};
+pub use scene::{AirWaterScene, FleetSplit, Tally};
+pub use shell::{compartments, compartments_at, shell, shell_cut};
+pub use ship::Ships;
+pub use vessel::Ship;
+pub use weldment::{Group, Part, Weld, Weldment};

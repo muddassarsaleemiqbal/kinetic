@@ -12,6 +12,7 @@ kn-save.workspace = true
 kn-align.workspace = true
 kn-atmo.workspace = true
 kn-couple.workspace = true
+kn-aero-surface.workspace = true
 kn-couple-air-water.workspace = true
 kn-couple-lod.workspace = true
 kn-couple-machines.workspace = true
