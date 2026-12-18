@@ -29,6 +29,9 @@ pub(super) struct Sweep {
     /// Whether the friction rows are swept too: the normals settle first with the friction as it stands
     /// (`Part::sweep`).
     pub(super) friction: bool,
+    /// Whether the contact rows are swept once only, not to `SETTLED`: a later turn with the joint blocks
+    /// (`Part::sweep`).
+    pub(super) once: bool,
 }
 
 impl Part<'_> {

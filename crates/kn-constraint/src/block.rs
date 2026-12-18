@@ -242,15 +242,17 @@ impl Part<'_> {
     /// Solves each block exactly and applies the change in its rows' impulses. With `touched` (each tree, whether
     /// a velocity on it changed since the last solve), a block on untouched trees keeps its answer; a block that
     /// changes its impulses touches its trees, so a later block on one of them (another branch of a tree it reaches
-    /// across) is solved again from the velocities it left.
+    /// across) is solved again from the velocities it left. Returns the largest change of a row's own velocity by its
+    /// change of impulse, `|Δλ| A_ii`.
     pub(crate) fn solve_blocks(
         &mut self,
         rows: &mut [Row],
         blocks: &[Block],
         h: f64,
         mut touched: Option<&mut [bool]>,
-    ) {
+    ) -> f64 {
         let relaxing = touched.is_some();
+        let mut changed = 0.0_f64;
         for block in blocks {
             if let Some(touched) = touched.as_deref() {
                 // A block with a stop that pushes or now overlaps is solved again too: its biased answer read the gap
@@ -344,6 +346,7 @@ impl Part<'_> {
                 let Some(row) = rows.get_mut(ri) else { continue };
                 let delta = new - row.lambda;
                 row.lambda = new;
+                changed = kn_math::det::max(changed, delta.abs() * at(&block.a, n, k, k));
                 let copy = *row;
                 if delta != 0.0 {
                     self.apply_row(&copy, delta);
@@ -357,6 +360,7 @@ impl Part<'_> {
                 }
             }
         }
+        changed
     }
 }
 

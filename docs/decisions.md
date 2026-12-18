@@ -14981,7 +14981,7 @@ PER-02 (d)'s 0.45–0.55; the test pins 36 N·s recovered and 44 N·s not.
 **Found, in `kn-physics` (not changed here):** a standing foot slides under a push through the body's tree: 6 mm at
 25 N·s and 1.4 cm at 36 N·s at 240 Hz with one substep, the friction on the foot pointing the way it slides; four
 substeps cut the 25 N·s slide to 1.2 mm, more contact sweeps change nothing, and a lone box or a jointed pair holds
-still on a 20° slope. It is reported, not worked around.
+still on a 20° slope. It is reported, not worked around (the cause and its fix: §360).
 
 **Estimates (no public source in hand):** the 60° pike and its 0.25 s, past §2.1's low end of 40°.
 
@@ -15381,3 +15381,54 @@ grid's memory layout wait for part 3, with the grid.
 note records this. A column is about 18 cells, against force-restore's two numbers, so the grid's memory budget is
 checked again when part 3 lays the grid out.
 
+## 360. A part's contacts and its joint blocks take turns until they agree where they share a tree (issue #132) (2026-12-18)
+
+**Found** while pushing plan 1.33's person (§346): at 240 Hz and one substep a stance foot slid 6 mm under a 25 N·s
+push at the pelvis and 1.4 cm under 36 N·s, the friction on it pointing the way it slid. Four substeps cut it to
+1.2 mm; more contact sweeps changed nothing; a lone box or a jointed pair on a 20° slope held.
+
+**Cause.** `kn-constraint`'s `Part::sweep` solved each pass's contacts to their residual with the joint blocks'
+impulses held as they stood, then the blocks once, exactly, with the contacts' held; nothing went back. Where a block
+stands on a tree a contact stands on, the two disagreed at the pass's end. Their warm start made it large: a compliant
+row (the person's drives) gives half its substep's impulse while biased and the whole while relaxing (the trapezoid
+rule, `external_terms` in `external.rs`), so each pass began from the other pass's drive impulses (in the repro below
+the warm start was 0.0081 and 0.0218 against biased answers of 0.0029 and 0.0120), the friction stopped the foot against
+those, and the blocks then moved it. The friction ended each pass pointing the way the foot then slid. More sweeps of the
+contacts alone could not reach it, since the blocks come after them. More substeps shrank each pass's mismatch.
+
+**Reproduced** in `kn-physics` (`tests/pushed_foot.rs`): a 1.5 kg box foot, a shank on a free ankle held upright by a
+compliant row against the ground (as §345 stands the person), a body on a compliant knee, 5 N·s at the body. The
+friction stays under 0.6 of the load (μ 0.7), yet the sole slid 0.35 mm, first the way the friction pointed.
+
+**Decision.** Where a block's rows stand on a tree a contact's rows stand on too, the pass repeats: the contacts swept
+again (once a turn after the first, which still sweeps to `SETTLED`), the blocks solved again, until a block solve
+changes no row's own velocity, `|Δλ| A_ii`, by more than 1 µm/s, or for 8 turns. Block Gauss-Seidel between the two
+sets (Saad, *Iterative Methods for Sparse Linear Systems*, 2nd ed., 2003, chapter 4; Jean, *CMAME* 177, 1999, for
+contacts). A part whose blocks and contacts share no tree is solved exactly as before, bit for bit.
+
+**Rejected.** Each pass keeping its own warm start for the compliant rows and the contacts: it targets the warm start,
+not the disagreement, and puts new state in `kn-articulation`'s rows, which plan 1.14 is changing. Solving the contacts
+inside the blocks: the right end state, but friction on a disk whose radius is another row's impulse is not something
+the active-set solve does; too large for this fix. Iterating every part: the stress scenes' parts gain nothing.
+
+**Why 8 turns and 1 µm/s (estimates).** On the person the turns cut the blocks' change by about 0.5 to 0.7 each, so
+1 µm/s is a stop for quiet parts and 8 turns the usual end under a push; the 36 N·s push's slide, 4.2 mm at 8 turns,
+is 4.0 mm solved to agreement. Later turns sweep the contacts once: swept to `SETTLED` each turn, a box foot's four
+points (statically indeterminate, slow under Gauss-Seidel) ran 32 sweeps a turn, and with 16 turns the person's tests
+took 52 s against 6.
+
+**Effect.** The pushed person (`kn-couple-person` `tests/push.rs`): feet 6.1 → 0.3 mm at 25 N·s, 14.1 → 4.2 mm at
+36 N·s. The 4.2 mm is Coulomb sliding in the push's steps (friction on its cone, against the slip), then it sticks.
+The test leg: 0.35 mm → 3 µm. PER-04 (a): the standing person sways further in its first second (the head 1.4 mm
+forward at 0.4 s; 0.89 mm from the start at 1 s on level ground, was 0.22, and 0.94 on the slope, was 0.31, against a 1 mm
+limit; the creep after is about 0.09 mm in both). Stepped with the old solve
+at 4 and 8 substeps it sways the same, 1.3 mm, so the sway is the person's own and one substep's disagreement had
+damped it; the test's margin is now small, for plan 1.33 to look at. The person's tests take 6.7 s, were 4.2. The
+see-saw of `tests/branches.rs` swings 2.7 cm in its third of a second, was 5.2 (its arms rest on the beam its blocks
+stand on): the swing is chaotic (the old solve at 4 and 16 substeps: 2.7 and 3.9 cm), so its guard asks 2 cm, and the
+split stands 61 µm from the exact solve, inside its 160 µm. All eleven stress scenes' fingerprints are unchanged
+(1200 steps, pool and one thread), and the fuzzer's 50 seeds pass as before.
+
+**Limit.** A light foot on a joint driven by a stiff compliant row of its own (the ankle drive §345 took off the foot)
+converges slowly, about 0.94 a turn: the test leg so built slid 2.9 mm and now 1.75 mm. §345's way of standing, the
+ankle's torque through the ground, stays the one to use.

@@ -26,6 +26,13 @@ pub(crate) use disk::disk_block;
 /// The largest speed at which overlap is pushed out, in m/s.
 pub(crate) const MAX_PUSH: f64 = 3.0;
 
+/// The most turns the contacts and the joint blocks take in one pass of a part where a block's rows stand on a tree a
+/// contact's rows stand on too (`Part::sweep`).
+const AGREE_TURNS: usize = 8;
+/// The joint blocks agree with the contacts once a solve of them changes no row's own velocity by more than this, in m/s
+/// (rad/s on a joint's coordinate): a micrometre a second.
+const AGREED: f64 = 1e-6;
+
 /// A row whose response `J M⁻¹ Jᵀ` is below this fraction of its sides' responses as free bodies moves nothing: what
 /// is left is rounding in a direction its joints block. Ω's product is rounding linear in `ε` there (the round 11b
 /// review, finding 3), of order `ε` times the free response, measured at 1e-16 of it (a 1.25 mg foam lever: 8e-11
@@ -340,7 +347,19 @@ impl Part<'_> {
     /// "Solver2D", 2024), left a contact's points solved one after another short of their answer and leaning: a welded
     /// pair of cubes sliding at 3 m/s read 1e-2 rad/s of yaw and a sideways weld load four times what it read at
     /// 12 m/s, and at rest 2 mm/s of velocity its pose never showed (#90).
-    /// The joint rows are then solved once, exactly, block by block, so a gear train ends each pass in mesh.
+    /// The joint rows are then solved exactly, block by block, so a gear train ends each pass in mesh.
+    ///
+    /// Where a block's rows stand on a tree a contact's rows stand on too, the contacts are swept again against the
+    /// blocks' answer, and the blocks solved again against theirs, until the blocks' answer stands (`AGREED`) or for
+    /// `AGREE_TURNS` turns: block Gauss-Seidel between the two sets (Saad, *Iterative Methods for Sparse Linear
+    /// Systems*, 2nd ed., 2003, chapter 4, block relaxation; over contacts, Jean, "The non-smooth contact dynamics
+    /// method", *CMAME* 177, 1999), each set solved as before, the contacts' later sweeps once each. Solved once each, a
+    /// pass left them disagreeing (issue #132). The contacts were solved against the blocks' kept impulses, which are
+    /// the other pass's: a compliant row gives half its substep's impulse while biased and the whole while relaxing
+    /// (`external.rs`), and a drive's kept impulse was about twice its biased answer. The blocks then moved what the
+    /// contacts had just stopped, after the friction had settled: a pushed person's stance foot, the drives on the
+    /// tree above it, slid 6 mm at 1 to 2 cm/s while its friction stood at about a tenth of its load, pointing the way
+    /// it slid (`kn-physics`, `tests/pushed_foot.rs`).
     pub(crate) fn sweep(&mut self, rows: &mut [Row], blocks: &[Block], bias: bool) {
         let h = self.substep();
         let contact = Soft::new(contact_hertz(h, self.contact_scale()), CONTACT_DAMPING, h);
@@ -363,21 +382,31 @@ impl Part<'_> {
         // the same, to rounding: a push and a read along the path to the root each row cost the solve nine tenths of
         // a 100,000-part vehicle's physics (decisions §26); the clusters and the chain took the train's physics from
         // 3.26 to 1.22 ms a step (spike `train`, decisions §34).
-        let mut st = Sweep { h, contact, bias, cl: None, second: None, touched, friction: false };
-        // The normals settle first, the friction held as it stands (last step's, or none), and then the normals and
-        // the friction together: one stagger of a staggered projection (Kaufman, Sueda, James and Pai, "Staggered
-        // projections for frictional contact in multibody systems", ACM TOG 27(5), 2008), which solves the normal
-        // problem with the friction fixed, then the friction with the normals fixed. Swept together from the start,
-        // a point's friction took up the slip the points solved before it left in the others before their pushes
-        // took it back, and kept it: a rigid wagon laid on its eight tread points held each wheel toward its middle
-        // by 0.37 of its weight, a pair of pushes nothing applied, and its rims read it as a sideways bend (#107).
-        self.sweep_contacts(rows, first_contact, &mut st);
-        st.friction = true;
-        self.sweep_contacts(rows, first_contact, &mut st);
-        let Sweep { mut cl, mut touched, .. } = st;
-        self.end_cluster(&mut cl);
-        self.chain_commit();
-        phase("sweep.blocks", || self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_mut_slice())));
+        let turns = if self.blocks_reach_contacts(rows, blocks, first_contact) { AGREE_TURNS } else { 1 };
+        for turn in 0..turns {
+            let mut st = Sweep { h, contact, bias, cl: None, second: None, touched, friction: false, once: turn > 0 };
+            // The normals settle first, the friction held as it stands (last step's, or none), and then the normals and
+            // the friction together: one stagger of a staggered projection (Kaufman, Sueda, James and Pai, "Staggered
+            // projections for frictional contact in multibody systems", ACM TOG 27(5), 2008), which solves the normal
+            // problem with the friction fixed, then the friction with the normals fixed. Swept together from the
+            // start, a point's friction took up the slip the points solved before it left in the others before their
+            // pushes took it back, and kept it: a rigid wagon laid on its eight tread points held each wheel toward its
+            // middle by 0.37 of its weight, a pair of pushes nothing applied, and its rims read it as a sideways bend
+            // (#107).
+            self.sweep_contacts(rows, first_contact, &mut st);
+            st.friction = true;
+            self.sweep_contacts(rows, first_contact, &mut st);
+            let Sweep { mut cl, touched: kept, .. } = st;
+            touched = kept;
+            self.end_cluster(&mut cl);
+            self.chain_commit();
+            let changed =
+                phase("sweep.blocks", || self.solve_blocks(rows, blocks, h, (!bias).then_some(touched.as_mut_slice())));
+            // The blocks' answer stood: the contacts took it already.
+            if changed <= AGREED {
+                break;
+            }
+        }
         self.flush_trees();
     }
 }
@@ -387,8 +416,9 @@ impl Part<'_> {
     /// than `SETTLED`, at most `contact_sweeps` times: a Gauss-Seidel solve run to its residual rather than a fixed
     /// count, as one sweep left a sliding pair leaning and a wheel's load short through the tree it shares with its
     /// neighbours (#90).
+    /// Swept `once`, it stops after one sweep.
     fn sweep_contacts(&mut self, rows: &mut [Row], first: usize, st: &mut Sweep) {
-        for _ in 0..self.contact_sweeps.max(1) {
+        for _ in 0..if st.once { 1 } else { self.contact_sweeps.max(1) } {
             let mut most = 0.0_f64;
             for k in first..rows.len() {
                 most = max(most, self.contact_row(rows, k, st));
@@ -397,6 +427,25 @@ impl Part<'_> {
                 break;
             }
         }
+    }
+
+    /// Whether a block's rows stand on a tree that a contact's rows (from `first`) stand on too.
+    fn blocks_reach_contacts(&self, rows: &[Row], blocks: &[Block], first: usize) -> bool {
+        let contacts = rows.get(first..).unwrap_or(&[]);
+        if blocks.is_empty() || contacts.is_empty() {
+            return false;
+        }
+        let mut on = vec![false; self.trees.len()];
+        for t in contacts.iter().flat_map(|r| row_trees(r).into_iter().flatten()) {
+            if let Some(slot) = self.trees.slot(t).and_then(|s| on.get_mut(s)) {
+                *slot = true;
+            }
+        }
+        let touches = |t: usize| self.trees.slot(t).and_then(|s| on.get(s)).copied().unwrap_or(false);
+        blocks
+            .iter()
+            .flat_map(|b| b.rows.iter().filter_map(|&i| rows.get(i)))
+            .any(|r| row_trees(r).into_iter().flatten().any(touches))
     }
 
     /// Applies an impulse `delta` along a row up its trees, and marks them touched.

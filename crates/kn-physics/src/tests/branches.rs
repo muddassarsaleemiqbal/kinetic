@@ -72,7 +72,11 @@ fn see_saw(branches: bool) -> Vec<DVec3> {
 
 /// Each boom weighs under a fifteenth of the rest, so it has blocks of its own, and its loop and seal friction are
 /// solved apart from the other's, which it reaches only through the beam. After a third of a second, in which the
-/// booms move 5 cm, every body stands within 160 µm of where the exact solve puts it (measured: 23 µm). Each step
+/// booms move 2.7 cm, every body stands within 160 µm of where the exact solve puts it (measured: 61 µm). The booms'
+/// arms rest on the beam their loops and seals stand on, and while those contacts and the blocks were solved once each a
+/// pass the booms moved 5.2 cm and the bodies stood 23 µm apart; solved until they agree (`kn-constraint`,
+/// `Part::sweep`, issue #132), 2.7 cm. How far the swing carries them in a third of a second is not a figure to hold:
+/// solved once each a pass, at 4 and 16 substeps, they moved 2.7 and 3.9 cm. So the test asks only that they move 2 cm. Each step
 /// parts the split from the exact solve by at most 0.53 µm and 3.2e-5 m/s
 /// ([`the_split_parts_from_the_exact_solve_by_a_bounded_amount_each_step`], measured), and a parted velocity is
 /// carried: over 20 steps, at most 20 × 1 µm + (1 + 2 + … + 20) × 4e-5 m/s × 1/60 s = 160 µm. The heavier boom's
@@ -87,7 +91,7 @@ fn see_saw(branches: bool) -> Vec<DVec3> {
 fn light_branches_solved_apart_move_as_the_whole_tree_solved_at_once() {
     let (split, exact) = (see_saw(true), see_saw(false));
     let moved = exact.iter().zip(see_saw_start()).map(|(a, b)| (*a - b).length()).fold(0.0, f64::max);
-    assert!(moved > 0.05, "the booms barely moved ({moved} m): nothing to compare");
+    assert!(moved > 0.02, "the booms barely moved ({moved} m): nothing to compare");
     for (i, (a, b)) in split.iter().zip(&exact).enumerate() {
         assert!((*a - *b).length() < 1.6e-4, "body {i}: {} m apart", (*a - *b).length());
     }
