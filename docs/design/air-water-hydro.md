@@ -603,6 +603,12 @@ storm-flooded roads seamlessly through the exact same `kn-hydro` and `kn-water-s
    - **Real engineering fix:** Routing a watertight `duct` snorkel above cab roof height keeps `intake_pos.y > surface_y`,
      letting a properly prepared 4×4 or truck ford deep rivers cleanly.
 
+*As built (plan 1.23, part 11, `decisions.md` §298):* `kn-flood::hydrolock`. The intake's mouth takes the orifice law
+with the vacuum only once wholly under water; partly under it is a free weir with no vacuum, the part above still
+breathing. The duct and airbox hold a set volume first; past it each intake stroke draws all the water waiting, and
+water beyond the clearance volume locks that cylinder. The piston's stop angle and the rod's force are exact; the hard
+stop, the bent rod and the wading run with buoyancy on the tyres are the coupling's and 1.24's lab.
+
 ---
 
 ## 8. Data layout, implicit coupling and performance budget

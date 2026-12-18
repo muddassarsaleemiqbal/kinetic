@@ -8,6 +8,8 @@
 //! - [`transfer`]: the exact pairwise square-root step, which moves water through one opening over a step and stops
 //!   at equal levels, with no reversal.
 //! - [`flooding`]: a hull's compartments and openings stepped together against the sea.
+//! - [`hydrolock`]: water drawn in through an engine's air intake, and the cylinder it locks: the piston's stop and
+//!   the rod's load against Euler's.
 //! - [`slosh`]: a compartment's first sloshing mode, a damped oscillator driven by the hull's roll and sway.
 //! - [`stability`]: where a flooded hull floats at a heel and its righting arm, the water held counted as added
 //!   weight or the compartments open to the sea as lost buoyancy.
@@ -19,6 +21,7 @@
 //! published source in its module's doc comment; nothing is taken from any game.
 
 pub mod flooding;
+pub mod hydrolock;
 pub mod opening;
 pub mod slosh;
 pub mod sounding;
@@ -26,6 +29,7 @@ pub mod stability;
 pub mod transfer;
 
 pub use flooding::Flooding;
+pub use hydrolock::{Cylinder, Induction, Intake};
 pub use opening::{Opening, Room};
 pub use slosh::{Motion, Slosh};
 pub use sounding::{Compartment, Moments, Sounding};

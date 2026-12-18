@@ -13403,3 +13403,28 @@ coupling's and the renderer's.
 and the water a metre either side of the skiff's centre line differs by up to 0.59 of the amplitude, so it rolls. A hull
 sampling its own wake gets exactly nothing; nothing runs ahead of a hull; the sum is the same in any order of wakes.
 The cusp comes out near 20° at 30 m abeam too; closer than about 10 m the packets' width blurs it (15° at 8 m).
+
+## 298. Hydrolock is a kn-flood model: the intake's orifice and weir flow with the manifold vacuum, an airbox that holds water first, each intake stroke drawing what waits, and the piston's stop and the rod's load exact; the wading run goes to the lab (plan 1.23, part 11, HYDW-10) (2026-12-18)
+
+**Context.** `docs/design/air-water-hydro.md` §7.4 has water enter a submerged air intake at
+`C_d A √(2 g (h + Δp/(ρ g)))` and lock an engine once a cylinder holds more than its clearance volume
+`V_d/(r_c − 1)`, stopping the crank and bending the rod past Euler's load. It does not say how the water reaches the
+cylinders, what a half-submerged mouth takes, or where the piston stops. HYDW-10 is a pickup fording 1.2 m of river:
+the stock intake at 0.9 m must lock within 1 s, the snorkel at 2.1 m never, with buoyancy cutting tyre grip.
+
+**Decision.** `kn-flood::hydrolock` holds the sums. `Intake` is a round sharp mouth on the machine that uses
+`opening`'s laws with the duct side far below: wholly under water, an orifice on the head over its centre plus the
+vacuum's head; partly under, a free weir over its lowest point with no vacuum, since the engine still breathes through
+the part above; `breathing` gives that part by height for the air path. `Induction` lets the duct and airbox hold a set
+volume first; past it, water waits at the ports and each cylinder's intake stroke draws all of it. Water drawn within
+the clearance volume leaves with the exhaust; more locks the cylinder on its compression stroke. `Cylinder` gives the
+clearance volume, the crank angle before top dead centre where the piston meets the water (the law of cosines on the
+slider-crank, exact), and the rod's force for a crank torque; `buckling` is Euler's pinned load. The piston's hard stop,
+the bent rod and the starved air path are rows and states of the engine's coupling (plan 1.19), and the wading run
+itself, with buoyancy on the chassis and tyres, waits for 1.14's tyre rows and 1.19's engine coupling, in 1.24's lab.
+
+**Effect.** At 1800 rpm with 5 kPa of vacuum, the stock 100 mm mouth 0.3 m under takes 19.41 L/s, fills a 2 L airbox
+in 0.103 s, and the next stroke at 7/60 s draws 264 mL against the 2.8 L diesel's 44.8 mL clearance: locked within the
+1 s. The snorkel takes nothing in a minute. 100 mL stops the piston 28.71° before top dead centre with the cylinder's
+volume equal to the water's to 1e-15 m³, and the rod's force matches virtual work to 1e-6. The airbox's volume and its
+not draining are chosen; the stroke-by-stroke draw follows the coupling's valve timing.
