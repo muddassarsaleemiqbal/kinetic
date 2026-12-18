@@ -63,7 +63,7 @@ place, and `just ci` fails on any edge that breaks it.
 | coupling | `kn-couple` | A network's mechanical port on a multibody joint. |
 | | `kn-couple-terrain` | Soft ground under the multibody world: elastoplastic support rows that sink a load onto Bekker's curve and spring back. |
 | | `kn-couple-machines` | The machines on the multibody world: for now a driveline's rows, couplings and shaft drives on a world's hinges. |
-| | `kn-couple-air-water` | The air on the multibody world: each body's aero wrench, its stiff part as implicit damping, and the cooling path's air through the radiators. |
+| | `kn-couple-air-water` | The air on the multibody world: each body's aero wrench, its stiff part as implicit damping, the cooling path's air through the radiators, and rotors on their spinning shafts with a freewheel. |
 | | `kn-couple-lod` | The one 240 Hz step driver: the world and its coupled domains in their fixed phases. |
 | stress | `kn-stress` | The core stress gate: its monster scenes, their bench (`just stress`) and the fuzzer (`just fuzz`). |
 | game | `kn-shell` | Window, plugins, build stamp, performance overlay, fly camera, drawing helpers. |

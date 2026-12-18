@@ -3609,6 +3609,7 @@ name = "kn-couple-air-water"
 version = "0.1.0"
 dependencies = [
  "kn-aero-duct",
+ "kn-aero-rotor",
  "kn-aero-surface",
  "kn-math",
  "kn-net-core",

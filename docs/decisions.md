@@ -12969,3 +12969,25 @@ gave no creep at all in the test car, but the game's suspensions are joint compl
 **Effect.** The parked car's creep fell from 0.17 to 0.0075 mm a minute. Every test in the workspace passes unchanged.
 The new state (`pose_start`, `qd_start`) is set afresh at every substep's start, is left out of the state hash, and
 defaults when an older save lacks it.
+
+## 279. A rotor on a body: stepped at its carrier's motion, its wrench put on one spinning leaf, a freewheel as one row on two shafts' rates, and no core change (plan 1.22, part 4, AERO-12) (2026-12-18)
+
+**Context.** §4.1 makes the spinning assembly one axisymmetric leaf hinged to its carrier that nothing reads, so the
+core keeps one substep a step however fast it turns, and gives the mast a sprag freewheel from the engine. The claim
+for this part expected changes in `kn-articulation` and `kn-physics`. The core already leaves such a leaf out of the
+step split (`Link::spins_on_its_axis`, #81), and a row on a hinge's coordinate reads no angle.
+
+**Decision.** No core change. `kn-couple-air-water` gains `RotorMount`: each step it reads the carrier's motion at the
+hub in hub axes that ride on the carrier (its angular acceleration the change of its rate over the last step), the
+shaft hinge's rate as the spin and its angle, plus a phase, as the first blade's azimuth, steps the rotor (§276-§277)
+over the world's step, and puts the wrench on the leaf at the hub's centre, the moment as a couple. The air's shaft
+torque thus slows the leaf alone; the hub's other loads reach the carrier through the hinge. `freewheel` joins an
+engine's shaft to the rotor's as one `OneWay` row on the two hinges' rates. The couple helper of §274 is fixed on the
+way: it took its arm from glam's `any_orthonormal_vector` of the moment itself, which wants a unit vector, so any
+moment not of unit size went on wrong (a 300 N·m torque on a rotor sent it to 10¹⁰ rad/s); it now normalises first.
+
+**Effect.** A 400 kg body with a 3.85 m rotor at 50 rad/s gains exactly the rotor's force times the step in momentum
+(within 1e-6); the freewheel drives the rotor within 0.1 % of the engine's rate and, the engine cut, lets it overrun,
+its spin then slowing by the air's shaft torque alone within 1 %; with that rotor and a propeller at 250 rad/s
+(1.04 rad a step) on one body in gravity, the world keeps one substep a step over 2 s (AERO-12's own check in stress
+scene A is the lab's, plan 1.24). No other crate depends on `kn-couple-air-water`, so no fingerprint moves.

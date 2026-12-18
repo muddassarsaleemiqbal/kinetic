@@ -153,11 +153,13 @@ fn unit(k: usize) -> DVec3 {
 }
 
 /// Puts `force` at the body's centre and `moment` as a couple of two equal and opposite forces (world axes).
-fn apply(world: &mut World, body: BodyId, centre: DVec3, force: DVec3, moment: DVec3) {
+pub(crate) fn apply(world: &mut World, body: BodyId, centre: DVec3, force: DVec3, moment: DVec3) {
     world.apply_force(body, force, centre);
     let m2 = moment.length_squared();
     if m2 > 0.0 {
-        let arm = moment.any_orthonormal_vector();
+        // glam's `any_orthonormal_vector` wants a unit vector: from the moment itself it gave an arm neither of unit
+        // length nor across the moment, and a couple of the wrong size and direction (§278).
+        let arm = (moment / kn_math::det::sqrt(m2)).any_orthonormal_vector();
         let push = moment.cross(arm) * 0.5;
         world.apply_force(body, push, centre + arm);
         world.apply_force(body, -push, centre - arm);

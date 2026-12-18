@@ -278,6 +278,12 @@ No rotor thrust is ever faked from stick inputs (`docs/catalogue/aero.md`, plan 
   - marine propellers, tail-rotor shafts and fans follow the same rule. Gear and belt coupling rows are not readers, so
     coupled drive shafts keep the exemption. AERO-12 tests it.
 
+  As built (2026-12-18, `docs/decisions.md` §279): the core needed no change. `kn-couple-air-water`'s `RotorMount`
+  steps the rotor at the carrier's motion in hub axes that ride on the carrier, reads the first blade's azimuth from
+  the shaft hinge's angle each step, and puts the wrench on the leaf at the hub's centre, its moment as a couple; the
+  freewheel is one `OneWay` row on the engine's and the rotor's hinge rates. The pitch links and the non-rotating ring
+  are still to come with the swashplate part.
+
 ### 4.2 Blade Element Momentum Theory (BEMT)
 
 Each blade $b = 1 \dots N_b$ is discretised into $N_r = 8$ radial stations (root cutout $r_0 \approx 0.15 R$ to tip $R$,
