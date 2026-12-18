@@ -16923,3 +16923,21 @@ ground with the hands and feet. Standing needs the centre of mass 0.6 m further 
 the hands back can give while the weight bears on them; walking the feet in toward the hands (a four-limbed gait the
 crate has no law for) or a pose from the push-up with the knees under the hips is what is left. Not attempted
 further here.
+
+## 406. Steel members' and joints' strength: profiles, buckling, warping, hinges, bolts and welds (plan 1.25 part 1) (2026-12-18)
+
+**Context.** Plan 1.25 extends `kn-structure` with real sections and their limits (`damage-wear-structure.md` §3,
+§4; STR-01 to 05 and 08). It had only solid and tube sections with elastic stresses.
+
+**Decision.** New feature files in `kn-structure`, each with its tests against the hand values of §8.1:
+`profile` (an I with root fillets, a rounded-corner box and a tube: area, both axes' `I`, `W_el`, `W_pl`, the
+torsion constant by El Darwish and Johnston's fit for the I and Bredt's for the box, the I's warping constant; the
+corners as spandrels integrated by hand), `buckling` (Euler, Johnson below the transition, EN 1993-1-1's `χ` on its
+five curves, and a buckled column's `M_p / δ`), `warping` (a cantilever's non-uniform torsion; its test solves the
+same equation by finite differences), `hinge` (bilinear kinematic hardening, moment- or turn-driven, keeping its
+plastic turn) and `fastening` (VDI 2230 torque with the thread's exact small-angle constants, slip and shear-off; the
+fillet's directional throat stresses). `kn-units` gains `MetersToSixth`. The IPE 200 and the cold-formed SHS 100 × 5
+match the steel tables within 0.3 %.
+
+**Effect.** STR-01 to 05 and STR-08 pass. Not yet: the frame's welds as seams (STR-11), the hinge inside the frame by
+Woodbury (STR-12), event-to-event breaking (STR-14), the split's conservation (STR-09) and lugs.

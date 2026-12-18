@@ -394,6 +394,11 @@ quantity!(
     /// *Mechanics of Materials*, ch. 5) or, as the polar moment, to torsion (ch. 3).
     MetersToFourth, "m⁴"
 );
+quantity!(
+    /// Warping constant in metres to the sixth (m⁶): an open section's resistance to the warping of its cross-section
+    /// when it twists (Timoshenko & Gere, *Theory of Elastic Stability*, 2nd ed. 1961, §5.2).
+    MetersToSixth, "m⁶"
+);
 
 quantity!(
     /// Heat capacity in joules per kelvin (J/K): the heat that warms a body by one kelvin.
