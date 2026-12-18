@@ -243,3 +243,20 @@ fn a_footing_in_its_rut_carries_the_weight_of_the_soil_beside_it() {
     assert!((got - want).abs() < 1e-6 * want, "q_u in the rut {got} against {want} by hand, {on_top} on top");
     assert!((s.bearing.ultimate.value() - on_top).abs() < 1e-9 * on_top, "the surface's q_u moved");
 }
+
+/// The weather's road film (`kn-couple-weather`) lies on hard ground only: on bare rock the sample carries its
+/// 0.5 mm of water and 1 mm of ice, on loam neither; its −5 °C skin reaches both. Exact.
+#[test]
+fn the_weathers_film_lies_on_hard_ground_only() {
+    let film = kn_terrain_world::RoadFilm { water_nm: 500_000, ice_nm: 1_000_000, temperature_ck: 26_815 };
+    for (ground, hard) in [(MacroMap::flat(0, Strata::new(&[])), true), (loam(), false)] {
+        let mut world = World::new(ground);
+        let cell = CellPos::new(4, 4);
+        world.set_bank(cell, 0);
+        world.patch_mut(kn_terrain_world::PatchKey::of(cell)).unwrap().set_road(film);
+        let s = sample(&world, &query(0.0));
+        let (water, ice) = if hard { (0.0005, 0.001) } else { (0.0, 0.0) };
+        assert_eq!((s.water_depth.value(), s.ice_film.value()), (water, ice), "hard {hard}");
+        assert!((s.surface_temp.value() - 268.15).abs() < 1e-9);
+    }
+}

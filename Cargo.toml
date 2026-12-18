@@ -38,6 +38,7 @@ kn-weather-surface = { path = "crates/kn-weather-surface" }
 kn-weather-radiation = { path = "crates/kn-weather-radiation" }
 kn-weather-synoptic = { path = "crates/kn-weather-synoptic" }
 kn-couple-damage = { path = "crates/kn-couple-damage" }
+kn-couple-weather = { path = "crates/kn-couple-weather" }
 kn-articulation = { path = "crates/kn-articulation" }
 kn-implicit = { path = "crates/kn-implicit" }
 kn-contact = { path = "crates/kn-contact" }

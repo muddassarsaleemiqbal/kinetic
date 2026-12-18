@@ -59,6 +59,20 @@ fn radiation(sky: &Sky, temperature: f64, takes: f64, emits: f64) -> f64 {
     takes * sky.sunlight.value() + emits * (sky.longwave.value() - STEFAN * squared * squared)
 }
 
+/// How fast standing water dries in `weather` under `sky`: Penman's rate for a dark wet surface at the air's
+/// temperature, with the 2 m wind. The road film dries at it, and the terrain's puddles are given it.
+#[must_use]
+pub fn drying(weather: &Sample, sky: &Sky) -> KilogramsPerSquareMeterSecond {
+    let air = weather.temperature;
+    penman(&Drying {
+        temperature: air,
+        humidity: weather.humidity,
+        wind: MetersPerSecond::new(weather.wind.speed().value() * TWO_METRE),
+        net: WattsPerSquareMeter::new(radiation(sky, air.value(), ROAD_TAKES, ROAD_EMITS)),
+        pressure: weather.pressure,
+    })
+}
+
 impl Cover {
     /// `dt` of `weather` and `sky` over the cell.
     pub fn step(&mut self, weather: &Sample, sky: &Sky, road: &Road, dt: Seconds) {
@@ -80,15 +94,8 @@ impl Cover {
             let melted = self.snow.melt(WattsPerSquareMeter::new(net), dt);
             self.film.water += melted;
         }
-        let drying = Drying {
-            temperature: air,
-            humidity: weather.humidity,
-            wind,
-            net: WattsPerSquareMeter::new(radiation(sky, air.value(), ROAD_TAKES, ROAD_EMITS)),
-            pressure: weather.pressure,
-        };
         let falling = KilogramsPerSquareMeterSecond::new(rain);
-        self.film.step(road, dt, falling, penman(&drying));
+        self.film.step(road, dt, falling, drying(weather, sky));
         self.film.settle(air, JoulesPerSquareMeterKelvin::new(ASPHALT));
     }
 }

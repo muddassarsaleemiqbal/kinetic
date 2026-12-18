@@ -7,7 +7,7 @@ use kn_terrain_contact::{
     slip_sinkage_k,
 };
 use kn_terrain_soil::{Footing, SoilKind, capacity, wetted};
-use kn_terrain_world::{CELL, CellPos, GRAVITY, PatchKey, UNIT, World};
+use kn_terrain_world::{CELL, CellPos, FinePatch, GRAVITY, PatchKey, UNIT, World};
 use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, PascalsPerMeter};
 
 /// The surface's temperature until the weather carries one: the ISA's sea-level 15 °C (ISO 2533:1975).
@@ -71,6 +71,7 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
     };
     let (left, right_wall) =
         (edge(centre - right * (0.5 * q.width.value() + half)), edge(centre + right * (0.5 * q.width.value() + half)));
+    let (road_water, ice, surface_temp) = weather_film(patch, class);
     PatchSample {
         surface_height: Meters::new(floor),
         surface_normal: normal.to_array(),
@@ -80,13 +81,13 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
         side_rut_left: left,
         side_rut_right: right_wall,
         bedrock_clearance: Meters::new(units_m(clearance.max(0))),
-        water_depth: Meters::new(water),
+        water_depth: Meters::new(water + road_water),
         snow_depth: Meters::new(snow),
-        surface_temp: SURFACE_TEMPERATURE,
+        surface_temp,
         deck_velocity: [MetersPerSecond::new(0.0); 3],
         surface_class: class,
         texture: SurfaceTexture::default(),
-        ice_film: Meters::new(0.0),
+        ice_film: Meters::new(ice),
         bekker: BekkerLocal {
             law,
             reload: soil.reload,
@@ -123,6 +124,18 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
 /// of Foundation Engineering*, 7th ed., 2010, ch. 3): read at depth 0, a track's station that sank in its own rut never
 /// carried more, and a crawler turning on its spot sank on and on (decisions §372). Terzaghi's theory is that of a
 /// shallow footing, `D` no more than its width `B` (Das 2010, §3.2), so the depth is held to that.
+/// The weather's film on the patch (`kn-couple-weather`): its water and ice, m, lie on hard ground only; its
+/// temperature on all ground, the standard surface temperature where the weather has written none.
+fn weather_film(patch: Option<&FinePatch>, class: SurfaceClass) -> (f64, f64, Kelvin) {
+    let road = patch.map(FinePatch::road).unwrap_or_default();
+    let hard = class == SurfaceClass::Rigid;
+    let film = |nm: u32| if hard { f64::from(nm) * 1e-9 } else { 0.0 };
+    let temperature = Kelvin::new(f64::from(road.temperature_ck) / 100.0)
+        .filter(|_| road.temperature_ck > 0)
+        .unwrap_or(SURFACE_TEMPERATURE);
+    (film(road.water_nm), film(road.ice_nm), temperature)
+}
+
 fn embedment(footing: &Footing, left: Meters, right: Meters) -> Meters {
     Meters::new(left.value().min(right.value()).clamp(0.0, footing.width.value()))
 }

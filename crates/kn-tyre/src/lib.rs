@@ -19,6 +19,7 @@ pub mod patch;
 #[cfg(test)]
 mod reference;
 pub mod relax;
+pub mod road;
 pub mod size;
 pub mod soft;
 pub mod thermal;

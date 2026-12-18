@@ -1,5 +1,6 @@
 //! One fine patch.
 
+use super::road::RoadFilm;
 use crate::coord::{CellPos, PATCH_CELLS, PatchKey};
 use crate::macro_tile::MacroMap;
 
@@ -30,6 +31,9 @@ pub struct FinePatch {
     /// The strata profile of each cell, in the macro map's palette (a `u16` rather than the design's `u8` into a
     /// per-tile palette: one palette for the map, 1 KiB more a patch).
     pub(crate) strata: Vec<u16>,
+    /// The weather's film on its hard ground: the weather's state, so never saved.
+    #[serde(skip)]
+    pub(crate) road: RoadFilm,
 }
 
 impl FinePatch {
@@ -58,6 +62,7 @@ impl FinePatch {
             snow_density: vec![0; PATCH_AREA],
             puddle_nm: vec![0; PATCH_AREA],
             strata,
+            road: RoadFilm::default(),
         }
     }
 
@@ -117,6 +122,24 @@ impl FinePatch {
     #[must_use]
     pub fn snow_mm(&self, cell: CellPos) -> Option<u16> {
         self.snow_mm.get(cell.in_patch()).copied()
+    }
+
+    /// Sets the snowpack's depth at `cell`, in millimetres.
+    pub fn set_snow_mm(&mut self, cell: CellPos, mm: u16) {
+        if let Some(v) = self.snow_mm.get_mut(cell.in_patch()) {
+            *v = mm;
+        }
+    }
+
+    /// The weather's film on the patch's hard ground.
+    #[must_use]
+    pub fn road(&self) -> RoadFilm {
+        self.road
+    }
+
+    /// Sets the weather's film on the patch's hard ground.
+    pub fn set_road(&mut self, road: RoadFilm) {
+        self.road = road;
     }
 
     /// The compaction word at `cell`: its pre-consolidation pressure on the log scale of `terrain.md` §2.4.

@@ -308,6 +308,9 @@ freezing point (0.66 K per percent, at most 10 K), the film's freeze and thaw on
 sphere, a line's surge against its insulation and arresters, a struck mast's ground rise, thunder's delay and
 `LightningStrikeEvent`. `kn-weather` runs phases C and D with phase B's rows and queues strikes for `take_strikes`.
 The breaker trip, the road columns per cell, grip and the snowplough's drift come with plan 1.32.
+Since plan 1.32 (§373) `kn-couple-weather` lays the film and the snow into the terrain, puts flashovers on the AC
+network and gives tyres Svendenius's measured grip on ice (0.08 of dry) and packed snow (0.36); the road columns per
+cell and the snowplough's drift are still to come.
 
 ## 7. References
 

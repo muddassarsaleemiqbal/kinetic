@@ -8,11 +8,17 @@ use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, Sur
 use kn_terrain_world::{CELL, UNIT, World as Ground};
 use kn_tyre::brush::Savkoor;
 use kn_tyre::patch::half_length;
+use kn_tyre::road::road_grip;
 use kn_tyre::size::Generated;
-use kn_units::{Meters, Newtons, Pascals};
+use kn_tyre::thermal::Tread;
+use kn_tyre::wet::grip;
+use kn_units::{Meters, MetersPerSecond, Newtons, Pascals};
 
 use super::super::{ASPHALT_MODULUS, ASPHALT_POISSON, Plane, Road, RoadPoint, Soil, Tyre};
 use super::support::{carried, soft};
+
+/// The tread the rows take until they carry its wear: a car tyre's 8 mm, new (`kn_tyre::wet`).
+const NEW_TREAD: Tread = Tread::new(Meters::new(0.008), 1.0);
 
 /// What the ground answered a tyre for the coming step.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -148,12 +154,20 @@ impl GroundTyre {
             class: found.surface_class,
             unit_weight: found.bearing.unit_weight,
         });
-        // Rock and paving hold the reference road's grip until the terrain carries a texture's grip (`terrain.md`
-        // §5.1, the tyre owns μ; `docs/decisions.md` §348).
+        // Rock and paving hold the reference road's grip under the weather's film: its water by the tread's wet grip
+        // and hydroplaning (a new tread until the rows carry wear), its ice and snow by `kn_tyre::road` (`terrain.md`
+        // §5.1, the tyre owns μ; `docs/decisions.md` §348 and §372).
+        let grip = if soil.is_none() {
+            let rolling = MetersPerSecond::new(v.dot(forward));
+            grip(&NEW_TREAD, found.water_depth, pressure, rolling)
+                * road_grip(found.ice_film, found.snow_depth, found.texture.macro_depth)
+        } else {
+            1.0
+        };
         let road = RoadPoint {
             point,
             normal: DVec3::from_array(ground_is.normal),
-            grip: 1.0,
+            grip,
             sliding: Savkoor::DRY,
             young: Pascals::new(ASPHALT_MODULUS),
             poisson: ASPHALT_POISSON,

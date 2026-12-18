@@ -1,7 +1,9 @@
 //! The five phases of a terrain step (`terrain.md` §6.5).
 
 use kn_terrain_soil::{Ledger, SoilKind};
-use kn_terrain_world::{CellPos, MacroMap, PatchKey, SaveError, World, advance_parcels, cave_pass, relax_pass};
+use kn_terrain_world::{
+    CellPos, FinePatch, MacroMap, PatchKey, SaveError, World, advance_parcels, cave_pass, relax_pass,
+};
 use kn_units::{Meters, MetersPerSecond, Pascals, Seconds};
 
 use crate::weather::{Weather, weather_tick};
@@ -151,6 +153,16 @@ impl Terrain {
     #[must_use]
     pub const fn world(&self) -> &World {
         &self.world
+    }
+
+    /// Hands every loaded fine patch, in key order, to the weather to lay its snow depth and road film into
+    /// (`kn-couple-weather`). Neither is kept in anything the step rebuilds.
+    pub fn lay_weather(&mut self, mut lay: impl FnMut(PatchKey, &mut FinePatch)) {
+        for key in self.world.patch_keys() {
+            if let Some(patch) = self.world.patch_mut(key) {
+                lay(key, patch);
+            }
+        }
     }
 
     /// Steps run so far.

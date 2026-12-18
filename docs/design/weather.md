@@ -336,6 +336,14 @@ driver's settings, sub-step count and live systems and the grid's last tick. Sin
 row the grid fills also steps its ground's film and snow a second and lets its storms strike; a skip steps the ground
 in 600 s stretches and strikes nothing, and `Saved` holds the ground too.
 
+**As built (2026-12-18, plan 1.32 part 1; `docs/decisions.md` §373).** `kn-couple-weather` (couple rank 21) holds five
+seams, one module each: `air` (a weather sample as `kn-atmo`'s offsets, humidity, 10 m wind and rain water), `terrain`
+(the terrain's rain and drying, and a cell's cover as a `RoadFilm`), `feed` (each loaded fine patch laid once a second
+through `Terrain::lay_weather`, snow by its change since the last lay), `grid` (a flashover or a failed arrester as a
+line-to-earth fault the breakers clear, the arc going out once its current is cut) and `anemometer` (a cup's horizontal
+wind anywhere). Tyres read the film through `PatchSample` and `kn_tyre::road::road_grip`. The other seams of §2 (water
+surface, rail, engines' cold soak beyond the intake, PV, heat, ingress, glazing) come with their own crates.
+
 ### 8.2 `--lab weather` for the agent player
 
 `kinetic --lab weather` opens six interactive benches (`1`–`6`, `[`/`]` scale, `R` reset, `T` scrubs time of day/season,

@@ -26,7 +26,7 @@ pub use directory::Directory;
 pub use loose::{BLOCK_AREA, LooseBlock};
 pub use macro_tile::{MACRO_CELLS_PER_TILE, MacroCell, MacroMap, MacroTile};
 pub use parcel::{Parcel, ParcelId, advance_parcels};
-pub use patch::{FinePatch, PATCH_AREA, PUDDLE_MAX_NM};
+pub use patch::{FinePatch, PATCH_AREA, PUDDLE_MAX_NM, RoadFilm};
 pub use press::{PRESSURE_HIGH, PRESSURE_LOW};
 pub use relax::{SETTLE, START_MARGIN, relax_pass};
 pub use save::{REGION_PATCHES, RegionKey, SaveError};

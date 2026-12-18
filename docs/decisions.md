@@ -15854,3 +15854,43 @@ station back along its shoe's face (Johnson 1985, §5.2; Wong 2008, ch. 4) broug
 22.6° cross-slope from 13.8 kN to 0.2 kN, with TR-01 and TR-06 holding. But C2 was then thrown at 7 s: a vertical push
 through a steep plane measured a deep penetration, and the station pressed its rut that deep in one step. Reverted. The
 floor rule and the push direction have to be settled together.
+
+## 373. The weather reaches the ground, the tyres, the air and the grid (plan 1.32, part 1) (2026-12-18)
+
+**Context.** Plan 1.32 couples the weather to the rest of the world (`weather.md` §2). Until now the road film, the
+snowpack and the strikes stayed inside `kn-weather`, every tyre ran at full dry grip on any hard ground, and `kn-atmo`'s
+air was set by hand.
+
+**Decision.** A new crate, `kn-couple-weather` (couple rank 21), with one module a seam. `air` turns a weather sample
+into `kn-atmo`'s sea-level offsets, solving the sea-level temperature back through ISO 2533's lapse with its tapering
+offset, so the air reads the weather's own temperature at the ground's height. Rain, drizzle and freezing rain carry
+Best's (1950) water content, `67 R^0.846` mg/m³, in Marshall–Palmer (1948) drops of `D₀ = 0.895 R^0.21` mm; `kn-atmo`
+lets it ice only below 0 °C. `terrain` gives the terrain's puddles the liquid rain and the road film's own Penman drying
+rate (now `kn_weather::ground::drying`, shared), and turns a cell's cover into a `RoadFilm`: Gallaway's water above the
+texture, the ice by 917 kg/m³, and the skin at the air's temperature, as the weather's ground takes it. `feed` lays each
+loaded fine patch, once a second, with the cover of the weather cell under its centre through a new narrow door,
+`Terrain::lay_weather`. The snow goes in as the change in the weather's depth since that patch was last laid, to every
+cell and never below none, so a cleared cell refills as snow falls and thaws with the rest. `Feed::laid` is the record
+to save beside the terrain. `grid` puts a flashover or a failed arrester on the AC network as a line-to-earth fault; the
+breaker clears it like any other, and an arc whose current the protection has cut goes out after the next step, so a
+recloser restores the line. A failed arrester stays a fault and leaves the line unprotected. `anemometer` reads the
+horizontal wind `kn-atmo` gives at the cups, ignoring the vertical (ISO 17713-1).
+
+In the terrain thread's crates, by additive edits recorded in `bug-claims.md`: `kn-terrain-world` keeps a per-patch
+`RoadFilm` (water and ice in nanometres, the skin in centikelvin; weather state, not saved, laid again each second), and
+`kn_terrain::sample` adds its water to `water_depth` and gives its ice as `ice_film` on hard ground only, and its
+temperature on all ground. In `kn-tyre`, `road::road_grip` scales the dry grip for ice and snow by Svendenius's measured
+peaks (Lund PhD thesis, 2007, Tables 4–12): dry asphalt 1.04–1.16 (taken as 1.10), packed snow with winter tyres
+0.36–0.41 (0.40), ice 0.077–0.10 (0.088). Ice reaches its full effect once it covers half the texture depth, snow at 10
+mm, each by a smoothstep. `kn-couple-traction` now sets a tyre's grip on hard ground to the wet grip of a new 8 mm tread
+times `road_grip`; a tyre's own tread will replace the fixed one when the rows carry wear.
+
+**Effect.** Tests: the air reads −6 °C back at 0 to 4,200 m within 1 mK; 5 mm/h of freezing rain carries 261.5 mg/m³ in
+1.255 mm drops; 7.2 mm/h of rain is 2 µm/s on the terrain; 1.5 kg/m² of water on a 1 mm texture is 500,000 nm, 0.917
+kg/m² of ice 1,000,000 nm; snow laid 50, 60, 0 mm reads 50, 60, 0 in a plain cell and 50, 10, 0 in one cleared after the
+first; a 30 kA stroke on a 400 Ω line surges at 6 MV, flashes over 95 kV insulators, trips the breaker on its magnetic
+release and the arc goes out a step later; a 30 kV arrester takes 64.9 kJ and survives at 100 kJ, fails short at 50 kJ;
+WTH-18's boom tip 45 m up in a 14 m/s wind reads 17.625 m/s, the log law exactly; the film lies on rock and not on loam;
+ice and snow take the measured grip. Left for later: the snow's melt and the film's run-off into the terrain's puddles
+cell by cell, the road columns' own skin temperature, the snowplough's drift and wheels packing snow, the IP-rated water
+ingress, PV and heat seams, rail adhesion, and the weather lab and scenes W1–W5 (parts 2 and 3).

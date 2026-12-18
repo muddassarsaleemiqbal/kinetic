@@ -3727,6 +3727,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "kn-couple-weather"
+version = "0.1.0"
+dependencies = [
+ "kn-atmo",
+ "kn-math",
+ "kn-net",
+ "kn-terrain",
+ "kn-terrain-soil",
+ "kn-terrain-world",
+ "kn-units",
+ "kn-weather",
+ "kn-weather-lightning",
+ "kn-weather-surface",
+ "kn-weather-synoptic",
+ "libm",
+]
+
+[[package]]
 name = "kn-drivetrain"
 version = "0.1.0"
 dependencies = [

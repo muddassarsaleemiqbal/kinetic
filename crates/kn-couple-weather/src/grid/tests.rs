@@ -1,0 +1,112 @@
+use super::*;
+use kn_net::ac::{Breaker, Generator, Transformer, Trip};
+use kn_net::{Domain, Node, PortMotion};
+use kn_units::{Amps, Henries, Joules, Meters, Ohms, Radians, RadiansPerSecond, Seconds, VoltAmperes, Volts};
+use kn_weather_lightning::{Point, Stroke};
+
+const DT: Seconds = Seconds::new(1.0 / 60.0);
+/// 50 Hz, from a four-pole set at 1,500 rpm.
+const OMEGA: f64 = 100.0 * core::f64::consts::PI;
+const SPEED: f64 = 50.0 * core::f64::consts::PI;
+
+/// `kn-net-ac`'s own rig (its `bolted_faults_match_iec_60909…` test): a 250 kVA, 690 V set, a Dyn11 transformer to
+/// 400 V, a 250 A moulded-case breaker (1250 A instantaneous) and 20 m of line to a fault point.
+fn rig() -> (Network<Complex>, Handle<Breaker>, Handle<Fault>) {
+    let mut net = Network::<Complex>::default();
+    let mut nodes = |n: usize| -> Vec<Node> { (0..n).map(|_| net.node(Domain::Electric)).collect() };
+    let (hv, lv, after, end) = (nodes(4), nodes(3), nodes(3), nodes(4));
+    let emf = Volts::new(690.0 / libm::sqrt(3.0));
+    let g = net.add(Generator::new(
+        [hv[0], hv[1], hv[2], hv[3]],
+        VoltAmperes::new(250e3),
+        Volts::new(690.0),
+        4,
+        RadiansPerSecond::new(SPEED),
+        0.12,
+        emf,
+    ));
+    net.set_motion(g, PortMotion::Turning { angle: Radians::ZERO, rate: RadiansPerSecond::new(SPEED) });
+    net.set_frequency(RadiansPerSecond::new(OMEGA));
+    let t = [hv[0], hv[1], hv[2], lv[0], lv[1], lv[2], Node::REFERENCE];
+    net.add(Transformer::dyn11(t, VoltAmperes::new(250e3), Volts::new(690.0), Volts::new(400.0), 0.04, 0.012, OMEGA));
+    let breaker = net.add(Breaker::moulded_case(
+        [lv[0], lv[1], lv[2], after[0], after[1], after[2]],
+        Amps::new(250.0),
+        Amps::new(1250.0),
+    ));
+    let (r, l) = (Ohms::new(0.193e-3 * 20.0), Henries::new(0.080e-3 * 20.0 / OMEGA));
+    net.add(kn_net::ac::Line::new(&[after[0], after[1], after[2], Node::REFERENCE], &end, r, l));
+    let fault = net.add(Fault::new([end[0], end[1], end[2], end[3]]));
+    (net, breaker, fault)
+}
+
+fn stroke_on(target: u32) -> LightningStrikeEvent {
+    let at = Point { east: Meters::new(0.0), north: Meters::new(0.0), height: Meters::new(10.0) };
+    let stroke = Stroke { peak: Amps::new(-30_000.0), positive: false };
+    LightningStrikeEvent {
+        step: 0,
+        cell: 0,
+        flash: 0,
+        origin: Point { height: Meters::new(1500.0), ..at },
+        landed: at,
+        stroke,
+        specific_energy: stroke.specific_energy(),
+        target: Some((TargetKind::Line, target)),
+        channel_seed: 0,
+    }
+}
+
+fn tap(fault: Handle<Fault>, arrester: Option<Arrester>) -> Taps {
+    let line = Line { impedance: Ohms::new(400.0), insulation: Volts::new(95e3) };
+    Taps::new(vec![LineTap { target: 7, fault, line, arrester }])
+}
+
+/// A 30 kA stroke on a 400 Ω line surges at ½ Z₀ I = 6 MV, far past the 95 kV insulators: the insulator flashes over,
+/// the power-follow current trips the breaker on its magnetic release in the step it flows, and once the current
+/// is cut the arc goes out and the fault clears. A stroke on some other target leaves the grid alone.
+#[test]
+fn a_flashover_trips_the_breaker_and_the_arc_goes_out() {
+    let (mut net, breaker, fault) = rig();
+    let mut taps = tap(fault, None);
+    net.step(DT).unwrap();
+    assert_eq!(taps.strike(&stroke_on(8), &mut net), None);
+    let struck = taps.strike(&stroke_on(7), &mut net).unwrap();
+    assert!(matches!(struck, LineStrike::Flashover { surge } if (surge.value() - 6e6).abs() < 1.0));
+    taps.quench(&mut net);
+    assert_eq!(taps.arcs(), 1, "the arc burns until the network has stepped");
+    net.step(DT).unwrap();
+    assert!(net.get(fault).unwrap().currents()[0].value() > 1000.0, "the power-follow current flows");
+    assert_eq!(net.get(breaker).unwrap().trip().map(|t| t.0), Some(Trip::Magnetic));
+    taps.quench(&mut net);
+    assert_eq!(taps.arcs(), 1);
+    net.step(DT).unwrap();
+    taps.quench(&mut net);
+    assert_eq!((taps.arcs(), net.get(fault).unwrap().kind), (0, FaultKind::None));
+}
+
+/// An arrester at 30 kV residual takes 30 kV × 30 kA × 50 µs / ln 2 = 64.9 kJ: rated 100 kJ it survives and the
+/// line stays in service; rated 50 kJ it fails short to earth, a fault that stays, and the line has no arrester left.
+#[test]
+fn an_arrester_clamps_or_fails_short() {
+    let arrester = |kj: f64| Arrester { residual: Volts::new(30e3), rated: Joules::new(kj * 1e3) };
+    let (mut net, breaker, fault) = rig();
+    let mut taps = tap(fault, Some(arrester(100.0)));
+    net.step(DT).unwrap();
+    let struck = taps.strike(&stroke_on(7), &mut net).unwrap();
+    let LineStrike::Clamped { absorbed, survived } = struck else { panic!("{struck:?}") };
+    assert!((absorbed.value() - 64_921.0).abs() < 1.0 && survived, "{absorbed:?}");
+    net.step(DT).unwrap();
+    assert!(net.get(breaker).unwrap().closed());
+
+    let (mut net, breaker, fault) = rig();
+    let mut taps = tap(fault, Some(arrester(50.0)));
+    net.step(DT).unwrap();
+    assert!(matches!(taps.strike(&stroke_on(7), &mut net), Some(LineStrike::Clamped { survived: false, .. })));
+    for _ in 0..3 {
+        net.step(DT).unwrap();
+        taps.quench(&mut net);
+    }
+    assert!(!net.get(breaker).unwrap().closed());
+    assert_eq!(net.get(fault).unwrap().kind, FaultKind::LineToEarth);
+    assert_eq!(taps.taps()[0].arrester, None);
+}

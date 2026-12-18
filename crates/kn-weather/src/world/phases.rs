@@ -42,7 +42,8 @@ pub(crate) struct Pass {
 
 impl WeatherWorld {
     /// The sky over the map's centre at `time`.
-    pub(crate) fn sky(&self, time: Seconds) -> Sky {
+    #[must_use]
+    pub fn sky(&self, time: Seconds) -> Sky {
         let middle = Meters::new(real(self.grid.size()) * self.grid.spacing().value() / 2.0);
         self.light(time, middle, middle, Meters::new(0.0))
             .map_or_else(Sky::default, |light| Sky { sunlight: light.sunlight.global, longwave: light.longwave })
