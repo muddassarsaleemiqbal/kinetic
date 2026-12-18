@@ -15,10 +15,9 @@ impl GroundTyre {
     ///
     /// The tyre stands `δ` past the floor of the step's road, its geometric deflection; its carcass carries the load
     /// `F` the solve found with `δ_c(F)` of it (`kn_tyre::gas::VerticalSpring::deflection`), so the soil gave way by
-    /// the
-    /// rest, `δ − δ_c`, and the patch `2a` at `δ_c` is pressed that much under the floor, no deeper than the bedrock.
-    /// Each cell remembers the virgin pressure at the depth its floor reached ([`kn_terrain::remembered`]), no more
-    /// than the soil's bearing capacity.
+    /// the rest, `δ − δ_c`, and the patch `2a` at `δ_c` is pressed that much under the floor, no deeper than the
+    /// bedrock. Each cell remembers the virgin pressure at the depth its floor reached ([`kn_terrain::remembered`]), no
+    /// more than the soil's bearing capacity.
     #[must_use]
     pub fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
         let Some(found) =

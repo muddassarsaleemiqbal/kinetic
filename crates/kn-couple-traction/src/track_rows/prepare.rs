@@ -8,6 +8,7 @@ use kn_track::running::bekker_internal;
 use kn_units::{MetersPerSecond, Newtons};
 
 use kn_terrain_contact::SurfaceClass;
+use kn_terrain_soil::Elastic;
 
 use super::crawler::{IDLE_NORMAL, IDLE_SERIES, Station, Track};
 use super::soil::{Shear, sheared};
@@ -45,14 +46,42 @@ fn radiation(road: &RoadPoint, area: f64) -> [f64; 2] {
         .map(|c| if c.is_finite() { c.max(0.0) } else { 0.0 })
 }
 
+/// What a station stands on for the coming step: the road under it and, on the terrain's soil, the soil's plastic
+/// support.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Footing {
+    pub road: RoadPoint,
+    pub soil: Option<Yield>,
+}
+
+/// The soil's support under a station on the terrain's ground (`super::ground`): rigid until it yields at `cap`
+/// newtons, with `stroke` metres of soil left over the bedrock, the station's edge `sunk` metres under the virgin
+/// ground, and the soil's elastic constants for the waves its shoes' shear sends into it, where they are cited.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Yield {
+    pub cap: f64,
+    pub stroke: f64,
+    pub sunk: f64,
+    pub elastic: Option<Elastic>,
+}
+
 impl Track {
     /// Sets the rows for the coming step from `road` under each station: a station with no ground under it idle.
     /// False where the frame or sprocket is gone or the world refused a row.
     pub fn prepare(&mut self, world: &mut World, road: &impl Road) -> bool {
         let Some(frame) = world.pose(self.gear.frame) else { return false };
+        let grounds: Vec<Option<Footing>> = self
+            .stations
+            .iter()
+            .map(|s| road.under(frame.transform_point(s.local)).map(|road| Footing { road, soil: None }))
+            .collect();
+        self.prepare_on(world, &grounds)
+    }
+
+    /// Sets the rows for the coming step from each station's footing, `grounds` in the stations' order.
+    pub(super) fn prepare_on(&mut self, world: &mut World, grounds: &[Option<Footing>]) -> bool {
+        let Some(frame) = world.pose(self.gear.frame) else { return false };
         let Some(sprocket) = world.pose(self.gear.sprocket) else { return false };
-        let heading = frame.rotation * self.gear.heading;
-        let axle = sprocket.rotation * self.gear.axle;
         let r = self.gear.radius.value();
         let h = world.settings().step.value();
         let carried = self.stations.iter().map(|s| s.state.load).sum::<f64>();
@@ -60,69 +89,97 @@ impl Track {
         let held = ExternalKind::Bounded { cap: self.brake + resist, slope: 0.0, rate: 0.0 };
         let mut ok = world.set_external_row(self.hub, held);
         self.renew(h);
-        let area = self.cell * self.plate.width.value();
-        let friction = self.plate.rigid_friction.max(0.0);
+        let heading = frame.rotation * self.gear.heading;
+        let axle = sprocket.rotation * self.gear.axle;
         for k in 0..self.stations.len() {
             let Some(station) = self.stations.get(k).copied() else { continue };
             let point = frame.transform_point(station.local);
-            let ground = road.under(point).and_then(|g| {
-                let n = g.normal.try_normalize()?;
+            let ground = grounds.get(k).copied().flatten().and_then(|f| {
+                let n = f.road.normal.try_normalize()?;
                 let forward = (heading - n * n.dot(heading)).try_normalize()?;
-                Some((g, [n, forward, forward.cross(n)]))
+                Some((f, [n, forward, forward.cross(n)]))
             });
-            let Some((g, [n, forward, across])) = ground else {
+            let Some((footing, frame_at)) = ground else {
                 ok &= idle(world, &station);
                 continue;
             };
-            let [normal_k, tangent_k] = punch(&g, area);
-            let [normal_c, tangent_c] = radiation(&g, area);
             // The along row's spin term turns the sprocket so its belt runs rearward under a forward roll.
-            self.turn = if axle.dot(across) >= 0.0 { 1.0 } else { -1.0 };
+            self.turn = if axle.dot(frame_at[2]) >= 0.0 { 1.0 } else { -1.0 };
             let spin = axle * (self.turn * r);
-            let at = |force: DVec3, moment: DVec3| RowSide::Body { body: self.gear.frame, force, point, moment };
             let belt =
                 RowSide::Body { body: self.gear.sprocket, force: DVec3::ZERO, point: sprocket.position, moment: spin };
-            let normal = ExternalKind::Compliant {
-                stiffness: normal_k,
-                damping: normal_c,
-                position: (point - g.point).dot(n),
-                least: 0.0,
-                most: f64::INFINITY,
-            };
-            // On soil the shoes shear it (`soil`); on a rigid surface they hold by its elasticity up to the shoes'
-            // Coulomb coefficient on the reference surface, scaled as a tyre's by the surface's grip.
-            let sunk = (g.point - point).dot(n).max(0.0);
-            let shear = g.soil.filter(|s| s.class != SurfaceClass::Rigid).map_or_else(
-                || {
-                    let cap = friction * g.grip.max(0.0) * station.state.load;
-                    [Shear { stiffness: tangent_k, tread: 0.0, cap }; 2]
-                },
-                |s| {
-                    let edge = self.plate.grouser.value() + sunk;
-                    sheared(&self.plate, self.cell, &s, &station.state, (station.state.load, edge))
-                },
-            );
-            let series = |i: usize| {
-                let Shear { stiffness, tread, cap } = shear.get(i).copied().unwrap_or(IDLE_SHEAR);
-                // The shoes' shear spring is the soil's, so the waves its motion sends into the ground damp it.
-                ExternalKind::Series {
-                    stiffness,
-                    damping: tangent_c,
-                    deflection: station.state.bend.get(i).copied().unwrap_or(0.0),
-                    tread,
-                    drift: 0.0,
-                    cap,
-                }
-            };
-            let [r_normal, r_along, r_across] = station.rows;
-            ok &= world.set_external_row_sides(r_normal, &[at(n, DVec3::ZERO)])
-                && world.set_external_row_sides(r_along, &[at(forward, -spin), belt])
-                && world.set_external_row_sides(r_across, &[at(across, DVec3::ZERO)])
-                && world.set_external_row(r_normal, normal)
-                && world.set_external_row(r_along, series(0))
-                && world.set_external_row(r_across, series(1));
+            ok &= self.stand(world, &station, (point, frame_at), &footing, (belt, spin));
         }
         ok
+    }
+
+    /// Sets one station's rows on its footing: at `point`, the ground's normal, the track's forward and its across
+    /// `frame_at`, the belt's side of the along row `belt` with its spin term.
+    fn stand(
+        &self,
+        world: &mut World,
+        station: &Station,
+        (point, [n, forward, across]): (DVec3, [DVec3; 3]),
+        footing: &Footing,
+        (belt, spin): (RowSide, DVec3),
+    ) -> bool {
+        let g = footing.road;
+        let area = self.cell * self.plate.width.value();
+        let friction = self.plate.rigid_friction.max(0.0);
+        let [normal_k, tangent_k] = punch(&g, area);
+        // On the terrain's soil the waves go into the soil, at its own elasticity, where it is cited.
+        let [normal_c, tangent_c] = match footing.soil {
+            Some(y) => {
+                y.elastic.map_or([0.0; 2], |e| radiation(&RoadPoint { young: e.young, poisson: e.poisson, ..g }, area))
+            }
+            None => radiation(&g, area),
+        };
+        let at = |force: DVec3, moment: DVec3| RowSide::Body { body: self.gear.frame, force, point, moment };
+        let gap = (point - g.point).dot(n);
+        // On the terrain's soil the shoes stand rigid until the soil yields (`super::ground`); elsewhere they press the
+        // surface elastically.
+        let normal = footing.soil.map_or(
+            ExternalKind::Compliant {
+                stiffness: normal_k,
+                damping: normal_c,
+                position: gap,
+                least: 0.0,
+                most: f64::INFINITY,
+            },
+            |y| ExternalKind::Crush { gap, cap: y.cap.max(0.0), stroke: y.stroke.max(0.0) },
+        );
+        // On soil the shoes shear it (`soil`); on a rigid surface they hold by its elasticity up to the shoes'
+        // Coulomb coefficient on the reference surface, scaled as a tyre's by the surface's grip.
+        let sunk = footing.soil.map_or_else(|| (-gap).max(0.0), |y| y.sunk.max(0.0));
+        let shear = g.soil.filter(|s| s.class != SurfaceClass::Rigid).map_or_else(
+            || {
+                let cap = friction * g.grip.max(0.0) * station.state.load;
+                [Shear { stiffness: tangent_k, tread: 0.0, cap }; 2]
+            },
+            |s| {
+                let edge = self.plate.grouser.value() + sunk;
+                sheared(&self.plate, self.cell, &s, &station.state, (station.state.load, edge))
+            },
+        );
+        let series = |i: usize| {
+            let Shear { stiffness, tread, cap } = shear.get(i).copied().unwrap_or(IDLE_SHEAR);
+            // The shoes' shear spring is the soil's, so the waves its motion sends into the ground damp it.
+            ExternalKind::Series {
+                stiffness,
+                damping: tangent_c,
+                deflection: station.state.bend.get(i).copied().unwrap_or(0.0),
+                tread,
+                drift: 0.0,
+                cap,
+            }
+        };
+        let [r_normal, r_along, r_across] = station.rows;
+        world.set_external_row_sides(r_normal, &[at(n, DVec3::ZERO)])
+            && world.set_external_row_sides(r_along, &[at(forward, -spin), belt])
+            && world.set_external_row_sides(r_across, &[at(across, DVec3::ZERO)])
+            && world.set_external_row(r_normal, normal)
+            && world.set_external_row(r_along, series(0))
+            && world.set_external_row(r_across, series(1))
     }
 }
 

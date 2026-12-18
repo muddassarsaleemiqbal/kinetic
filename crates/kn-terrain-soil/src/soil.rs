@@ -6,5 +6,5 @@ mod params;
 mod reference;
 
 pub use kind::{RigidSurface, SoilKind};
-pub use params::SoilParams;
+pub use params::{Elastic, SoilParams};
 pub use reference::{Reference, TABLE_2_3};

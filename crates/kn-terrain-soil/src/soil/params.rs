@@ -37,7 +37,24 @@ pub struct SoilParams {
     pub repose: Radians,
     /// Its grain or clod size.
     pub grain: Meters,
+    /// Its elastic constants under a footing, where a source gives them for the kind: the middle of the ranges of Das,
+    /// *Principles of Foundation Engineering*, 7th ed., 2010, the elastic parameters of soils. `None` until one is
+    /// cited (silt, peat, snow and crushed rock are not in Das's table).
+    #[serde(default)]
+    pub elastic: Option<Elastic>,
 }
+
+/// A soil's elastic constants, as a footing on it sees them.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Elastic {
+    /// Its Young's modulus `E_s`.
+    pub young: Pascals,
+    /// Its Poisson's ratio `ν_s`.
+    pub poisson: f64,
+}
+
+/// Megapascals to pascals.
+const MEGA: f64 = 1.0e6;
 
 /// Degrees to radians, exact to the last bit of `π / 180`.
 const fn deg(d: f64) -> Radians {
@@ -61,6 +78,9 @@ pub(crate) const SAND: SoilParams = SoilParams {
     adhesion: Pascals::new(0.0 * KILO),
     repose: deg(33.0),
     grain: Meters::new(0.4e-3),
+    // Das's medium dense sand, 17.25–27.60 MPa and 0.25–0.40: the middle of his three sands for a sand neither loose
+    // nor dense.
+    elastic: Some(Elastic { young: Pascals::new(22.425 * MEGA), poisson: 0.325 }),
 };
 
 /// Loam: sandy loam at 15 % moisture (Wong 2008, Table 2.3; cohesion McKyes 1985's 1.7–8 kPa, middle).
@@ -77,6 +97,8 @@ pub(crate) const LOAM: SoilParams = SoilParams {
     adhesion: Pascals::new(3.0 * KILO),
     repose: deg(35.0),
     grain: Meters::new(25.0e-3),
+    // Das's silty sand, 10.35–17.25 MPa and 0.20–0.40.
+    elastic: Some(Elastic { young: Pascals::new(13.8 * MEGA), poisson: 0.30 }),
 };
 
 /// Clay: firm clay; sinkage moduli Wong's heavy clay (WES) at 25 % moisture (Table 2.3), strength a softer firm clay inside the published 12–70 kPa (`terrain.md` §3.5, note on clay's default state).
@@ -93,6 +115,8 @@ pub(crate) const CLAY: SoilParams = SoilParams {
     adhesion: Pascals::new(6.0 * KILO),
     repose: deg(40.0),
     grain: Meters::new(60.0e-3),
+    // Das's medium clay, 20.7–41.4 MPa, and his 0.20–0.50 for clay.
+    elastic: Some(Elastic { young: Pascals::new(31.05 * MEGA), poisson: 0.35 }),
 };
 
 /// Gravel: dense sandy gravel (Das 2010; Peurifoy et al. 2006).
@@ -109,6 +133,8 @@ pub(crate) const GRAVEL: SoilParams = SoilParams {
     adhesion: Pascals::new(0.0 * KILO),
     repose: deg(37.0),
     grain: Meters::new(10.0e-3),
+    // Das's sand and gravel, 69.0–172.5 MPa and 0.15–0.35.
+    elastic: Some(Elastic { young: Pascals::new(120.75 * MEGA), poisson: 0.25 }),
 };
 
 /// Peat: muskeg, unfrozen (Wong 2008, Table 2.3, middle of its range).
@@ -125,6 +151,7 @@ pub(crate) const PEAT: SoilParams = SoilParams {
     adhesion: Pascals::new(2.0 * KILO),
     repose: deg(28.0),
     grain: Meters::new(40.0e-3),
+    elastic: None,
 };
 
 /// Silt: alluvial silt at 20 % moisture (Das 2010; Wong 2008).
@@ -141,6 +168,7 @@ pub(crate) const SILT: SoilParams = SoilParams {
     adhesion: Pascals::new(2.0 * KILO),
     repose: deg(30.0),
     grain: Meters::new(15.0e-3),
+    elastic: None,
 };
 
 /// Snow: U.S. and Harrison snow (Wong 2008, Table 2.3, middle of its range).
@@ -157,6 +185,7 @@ pub(crate) const SNOW: SoilParams = SoilParams {
     adhesion: Pascals::new(0.3 * KILO),
     repose: deg(38.0),
     grain: Meters::new(5.0e-3),
+    elastic: None,
 };
 
 /// Crushed rock: quarry or road aggregate (Das 2010; Peurifoy et al. 2006).
@@ -173,4 +202,5 @@ pub(crate) const CRUSHED_ROCK: SoilParams = SoilParams {
     adhesion: Pascals::new(0.0 * KILO),
     repose: deg(39.0),
     grain: Meters::new(30.0e-3),
+    elastic: None,
 };

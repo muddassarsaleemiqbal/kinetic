@@ -26,14 +26,19 @@
 //! After the step the stations' loads, forces, carried deflections, slip and sheared travel are read back as the next
 //! step's state: the friction caps are the loads the last step found, as a tyre's are.
 //!
+//! On the terrain's ground ([`GroundTrack`]) the stations stand on the soil's plastic support instead, sink into it,
+//! leave their rut and pay to compact the ground ahead (`ground`).
+//!
 //! The belt's own mass is the sprocket body's to carry (its reflected inertia, `tracks.md` §3.2); the full-detail link
-//! chain, and the soil's own sinkage and support under the shoes (`kn-couple-terrain`), are later parts of plan 1.14.
+//! chain is a later part of plan 1.14.
 
 mod crawler;
 mod finish;
+mod ground;
 mod prepare;
 mod soil;
 #[cfg(test)]
 mod tests;
 
 pub use crawler::{Gear, Run, Track};
+pub use ground::GroundTrack;

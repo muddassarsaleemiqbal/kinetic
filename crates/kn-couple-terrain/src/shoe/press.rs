@@ -23,9 +23,8 @@
 //! After the step, where the support carried a load, the contact commits its patch: the rut is pressed to its lowest
 //! point and its soil pushed to the berms ([`kn_terrain::rut_edits`]), and the ground remembers the virgin pressure at
 //! the depth reached (capped by `q_u`). So the sinkage lives in the ground: the next wheel in the rut finds the rut
-//! floor
-//! as the surface and the remembered pressure as its depth, and a load no greater than the one that made the rut sinks
-//! no further (Holm 1969, multi-pass).
+//! floor as the surface and the remembered pressure as its depth, and a load no greater than the one that made the rut
+//! sinks no further (Holm 1969, multi-pass).
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};

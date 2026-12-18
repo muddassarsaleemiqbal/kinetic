@@ -1,7 +1,7 @@
 //! What a contact patch asks, what the ground answers and what the patch leaves behind. Terrain knows nothing of
 //! tyres or tracks, and they nothing of patches and tiles: they meet only here, with no heap allocation.
 
-use kn_terrain_soil::{Bekker, Reload};
+use kn_terrain_soil::{Bekker, Elastic, Reload};
 use kn_units::{Kelvin, Meters, MetersPerSecond, Pascals, PascalsPerMeter, Radians};
 
 /// The most sample points a patch may ask for.
@@ -94,6 +94,8 @@ pub struct BearingLocal {
     pub ultimate: Pascals,
     /// The soil's unit weight `γ`.
     pub unit_weight: PascalsPerMeter,
+    /// The soil's elastic constants under a footing, where cited (`kn_terrain_soil::SoilParams::elastic`).
+    pub elastic: Option<Elastic>,
 }
 
 /// The ground's answer to a [`PatchQuery`].

@@ -15091,3 +15091,48 @@ into `kn-terrain`, so both contacts read the ground the same way. The shoe's beh
 - Slip-sinkage waits for a cited law (`tyres.md` §5.2 item 4).
 - On rock and paving the terrain carries no grip yet, so a tyre there has the reference road's (`terrain.md` §5.1).
 - Tracks on the same ground come next.
+
+## 349. A track stands on the terrain's ground: rigid until the soil yields under each station (2026-12-18)
+
+Plan 1.14's tracks now stand on the terrain's deformable ground, as tyres do from §348. `kn_couple_traction::GroundTrack`
+wraps a `Track`: each step every road wheel's station asks the ground what lies under its cell of the run (a patch a
+cell long and the shoes wide), and stands on what it finds.
+
+- **The normal row on soil is a crush row, not the elastic punch.** It holds the station rigid until the soil yields at
+  `b l min(p(z), q_u)`: the cell `l` long of the track's plate `b` wide, Bekker's `p(z) = (k_c / b + k_φ) zⁿ` at the
+  station's depth `z` under the virgin ground (§348's least-squares datum), no more than the bearing capacity (Bekker
+  1969; Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §4.1, the track as one plate `b` wide). Its stroke is the
+  soil left over the bedrock. Why rigid: the soil is rigid-plastic (issue #109, no cited unloading stiffness), and
+  Bekker's curve is the whole of the loading sinkage, so an elastic spring of the soil in series would sink the station
+  twice. On rock the station keeps the elastic punch of a firm road. The station's footing is passed to the track's
+  rows as a `Footing`; `Track::prepare` on a `Road` is unchanged.
+- **The rut.** After the step each station that stands on its floor presses its cell to the depth its bottom reached,
+  no deeper than the bedrock, and each cell remembers the pressure it carried there (`kn_terrain::remembered`; Holm
+  1969). A station clear of its floor presses nothing. (A first version pressed only stations that had carried a load;
+  a station starting at the surface carries nothing, since `p(0) = 0`, so the machine fell through the ground.)
+- **Compaction resistance.** One bounded row along the heading carries the sum of each loaded station's
+  `b k (z^(n+1) − s^(n+1)) / (n + 1)` for the ground ahead of it, `s` the depth that ground already yielded. The front
+  station meets virgin ground and the rest run in its rut, so the sum telescopes to the work of making the rut the
+  track leaves, Wong's `b k z₀^(n+1) / (n + 1)` under uniform pressure. The row acts at the paying stations' points
+  weighted by their shares, so it pitches the frame as the front station's drag does.
+- **Soil elasticity, where cited.** `kn_terrain_soil::SoilParams` gains `elastic`: Young's modulus and Poisson's ratio
+  at the middle of Das's ranges (*Principles of Foundation Engineering*, 7th ed., 2010, the elastic parameters of
+  soils): sand as his medium dense sand (22.4 MPa, 0.325), sandy loam as his silty sand (13.8 MPa, 0.30), firm clay as
+  his medium clay (31.05 MPa, 0.35), sandy gravel as his sand and gravel (120.75 MPa, 0.25). Silt, peat, snow and
+  crushed rock are not in Das's table and stay `None`. The patch sample carries it (`BearingLocal::elastic`). The
+  shear rows' Hall damping (§338) uses it (the crush row needs none); with none cited there is no radiation damping
+  rather than a borrowed modulus. The road the rows meet keeps asphalt's elasticity, used only where the ground is
+  rock, as §348's tyre does. Using asphalt's modulus for the radiation on soil was rejected: Hall's damper grows with
+  `√G`, about 15 times the soil's, and §334 measured that even the soil's own biases steady thrust about 1.4 %.
+
+**Measured (TR-01, `tracks.md` §8).** The 20 t test crawler (two tracks 3.6 × 0.6 m, seven stations each) set down on
+flat sandy loam over 1 s, then drawn at 1 m/s by a bar at its frame's centre: mean sinkage 6.843 mm against Wong's
+uniform-pressure `z₀ = (W / (2 b L k))^(1/n)` = 6.610 mm, +3.5 %, inside TR-01's 5 %. The machine's sprockets sit at
+its rear, so its rear stations carry 15.5 kN and sink 7.56 mm, its front ones 13.3 kN and 6.13 mm; Bekker's law is
+convex in pressure, so the mean sinks a little past the uniform `z₀`. Compaction 267.1 N against 271.0 N for the ruts
+the two tracks leave, −1.4 %. A first run drew the frame by a drawbar at the ground's height jumping to 1 m/s in one
+step: the 4.8 MN impulse below the centre of mass pitched the machine nose up into the rigid-plastic soil, which kept
+the pitch, and only three stations of seven carried; brought to speed over 0.5 s at its centre it stays level.
+
+**Not done yet.** The sunk contour's slip-sinkage; the bulldozing at a deep track's front; TR-06 parked on the terrain's
+slope; tracks and the full link chain (TR-07, TR-08).

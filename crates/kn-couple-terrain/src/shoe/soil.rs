@@ -29,10 +29,9 @@ pub(super) fn datum_of(ground: &Ground, found: &PatchSample, cells: &[CellPos; M
 
 /// The load the soil carries at depth `z` under the datum, and the area it bears on. On a flat patch `length × width`,
 /// `A · min(p_virgin(z), q_u)` (Bekker 1969; Wong 2008, §2.2). Under a rigid wheel of radius `r` and width `b`,
-/// rolling,
-/// Bekker's `W = b √(2 r z) (3 − n) p_virgin(z) / 3` over the chord `√(2 r z)`, its pressure integrated round the front
-/// arc (Bekker, *Theory of Land Locomotion*, 1956; Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §4.1, eq. 4.4),
-/// its mean pressure no more than `q_u`.
+/// rolling, Bekker's `W = b √(2 r z) (3 − n) p_virgin(z) / 3` over the chord `√(2 r z)`, its pressure integrated round
+/// the front arc (Bekker, *Theory of Land Locomotion*, 1956; Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §4.1,
+/// eq. 4.4), its mean pressure no more than `q_u`.
 pub(super) fn carried_load(found: &PatchSample, radius: Option<f64>, length: f64, width: f64, z: f64) -> (f64, f64) {
     let law = &found.bekker.law;
     let most = found.bearing.ultimate.value();
@@ -48,14 +47,12 @@ pub(super) fn carried_load(found: &PatchSample, radius: Option<f64>, length: f64
 }
 
 /// How far a rigid wheel of `radius` rolling `travel` onto the ground `entry` ([`kn_terrain::ground_ahead`]) climbs
-/// onto
-/// it, its lowest point at `low`. The ground ahead stands `h` over the wheel's lowest point, and yields only as far as
-/// the load presses it, so a wheel deeper than its load needs rides up its front arc onto it: by at most the arc's
-/// slope where it meets
-/// that ground, `x / (r − h)` with `x = √(2 r h − h²)`, for each metre rolled, and no higher than the ground itself
-/// (Bekker 1969; Wong 2008, §4.1: a rolling wheel's sinkage is set by its load on the ground it meets). How far it
-/// truly climbs is the support row's to say, at the load the soil carries; over its own rut (`h` nothing) it climbs
-/// nothing, and standing still it climbs nothing: rigid unloading.
+/// onto it, its lowest point at `low`. The ground ahead stands `h` over the wheel's lowest point, and yields only as
+/// far as the load presses it, so a wheel deeper than its load needs rides up its front arc onto it: by at most the
+/// arc's slope where it meets that ground, `x / (r − h)` with `x = √(2 r h − h²)`, for each metre rolled, and no higher
+/// than the ground itself (Bekker 1969; Wong 2008, §4.1: a rolling wheel's sinkage is set by its load on the ground it
+/// meets). How far it truly climbs is the support row's to say, at the load the soil carries; over its own rut (`h`
+/// nothing) it climbs nothing, and standing still it climbs nothing: rigid unloading.
 pub(super) fn climb(ground: &Ground, entry: &[(CellPos, Meters); 4], radius: f64, travel: f64, low: f64) -> f64 {
     let surface = entry.iter().map(|&(cell, _)| units_m(ground.solid_units(cell))).sum::<f64>() / 4.0;
     let h = (surface - low).clamp(0.0, radius);

@@ -197,6 +197,11 @@ row is static friction by itself and a parked machine holds on 30° (TR-06).
   `|a| / (F_max η)` from the last step's slip, cap `F_max min(1, η)`; the normal row radiates as Lysmer's analog and,
   from §338, the along and across rows as Hall's sliding analog. Thrust meets Wong's continuous law within 3 %; TR-06
   holds undisturbed on dense sand and on the table's brittle loam (§338, issue #130 closed).
+- **On the terrain's ground (decisions §349):** `GroundTrack` stands each station on the soil under its cell, rigid
+  until the soil yields at `b l min(p(z), q_u)` at its depth under the virgin ground (Bekker's law over the track as
+  one plate `b` wide), presses its rut with the pressure it carried, and pays the compaction of the ground ahead through
+  one bounded row; the shear rows' radiation damping takes the soil's own elasticity where Das gives it. TR-01 on sandy
+  loam: sinkage within 3.5 % of Wong's uniform-pressure `z₀`, compaction within 1.4 % of the rut's.
 
 - **Grouser traction enhancement (Bekker 1956; Wong 2008, eqs. 2.41–2.44):**
   On deformable soil, each grouser of height `h_g` (`0.025–0.075 m` for single/double/triple steel grousers, `0` for flat

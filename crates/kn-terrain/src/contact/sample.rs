@@ -101,6 +101,7 @@ pub fn sample(world: &World, q: &PatchQuery) -> PatchSample {
         bearing: BearingLocal {
             ultimate: capacity(&footing, Meters::new(0.0), soil.cohesion, soil.friction, unit_weight),
             unit_weight,
+            elastic: soil.elastic,
         },
         slip_sinkage_k: slip_sinkage_k(kind).unwrap_or(0.0),
     }
