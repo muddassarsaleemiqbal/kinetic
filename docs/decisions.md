@@ -17078,3 +17078,22 @@ limit.
 **Effect.** IMP-01 (a 23.2 mm fold, 53.15 kN mean, 117.85 kN at 10 m/s), IMP-03, IMP-04 and IMP-05 pass against
 hand values. IMP-02 (the barrier's energy over the crush row) and IMP-06 (a short circuit and a fuel puncture in a
 crash) need the crush coupled into the world and wait for it.
+
+## 413. Fire: pool burning, the room's oxygen, CO₂ flooding and steel softening (plan 1.27 part 2) (2026-12-18)
+
+**Context.** IMP-07 asks for a diesel pool fire under a loaded steel beam in a closed genset room, with a CO₂
+discharge at 60 s: the heat release, the beam heating past 550 °C and softening, and the fire going out. Its stated
+heat release of 680 kW does not follow from the design's own constants: a 0.5 m² pool (D 0.798 m) at
+ṁ″∞ 0.045 kg/(m²·s), kβ 2.1 1/m, χ 0.80 and ΔH_c 42.6 MJ/kg gives 623 kW by Babrauskas's law.
+
+**Decision.** A new crate `kn-fire` (damage group, rank 12, no Bevy). The pool burns by Babrauskas's law. The room
+is well mixed: the fire uses oxygen at Huggett's 13.1 MJ/kg with the room's moles held, burns more slowly as the
+oxygen falls (Peatross and Beyler, nothing at 11 %), and goes out below the limiting 14 %; a vented CO₂ discharge
+dilutes it exactly as `e^(−q t/V)`. Steel softens by EN 1993-1-2 Table 3.1 and heats unprotected by §4.2.5.1 with its
+temperature-dependent specific heat. IMP-07 is checked against the hand value from the constants, 623 kW, not 680.
+
+**Effect.** IMP-07's three parts pass in the crate: the heat release within 2 % of 623 kW, a 200 1/m beam past
+550 °C in the standard fire keeping at most 0.625 of its yield, the fire starving itself at the hand time
+(about 133 s in 40 m³) and a 34 % CO₂ flood at 60 s putting it out within 30 s. The beam's sag in the world, the
+plume's heat into neighbouring parts and ignition from hot surfaces and sparks wait for the fire's coupling into the
+world.

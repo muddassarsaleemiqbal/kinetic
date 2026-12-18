@@ -1,0 +1,15 @@
+[package]
+name = "kn-fire"
+version = "0.1.0"
+description = "Fire on built things: pool and surface burning by Babrauskas's law, the oxygen it consumes (Huggett) and the room it burns in, CO2 flooding that puts it out, and unprotected steel heating and softening to EN 1993-1-2."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kn-units.workspace = true
+kn-math.workspace = true
+
+[lints]
+workspace = true
