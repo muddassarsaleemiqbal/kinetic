@@ -13145,3 +13145,33 @@ In `kn-physics`, an all-zero added inertia or damping is valid and takes the old
 **Effect.** HYDW-03: the box bobs at 2.9375 s against `2π √((m + m_A)/(ρ g A_wp))` = 2.9395 s (band 3 %), and its
 swing holds at 0.5000 m over ten periods. No scene changes: nothing set "none" before except an aero body's fallback,
 which now does what it says.
+
+## 287. VH-02 steady cornering: the hand sum takes each axle's force from the whole car's balance (2026-12-18)
+
+Plan 1.14, the traction rows. The test sedan (60 % on the front axle, 205/55R16 brush tyres, 2° of parallel steer)
+is driven round a circle at 5, 8 and 11 m/s, its rear wheels given equal torques by a speed governor (an open
+differential). The steer it needs beyond `L / R` must equal the front axle's slip angle less the rear's, each found
+from the brush at the axle's lateral force (Gillespie, *Fundamentals of Vehicle Dynamics*, 1992, §6).
+
+- **What was found.** With the textbook split `m_f a_y`, `m_r a_y`, the run needed 5 % more steer than the hand sum
+  (0.1460° against 0.1395° at 0.147 g). Each tyre's measured slip angle matched the brush's inverse of its measured
+  force to 0.0005°, and the tyre forces summed to `m a` with a yaw moment of −0.7 N·m about the centre, so the
+  coupling was right and the hand sum was short. The rolling resistance (about 1.2 % of the load on the free front
+  wheels) and the rear drive that balances it are longitudinal forces at the wheels; their moments about the centre
+  and the steered wheels' share of them move 0.7 % of the lateral force onto the front axle. Taken into the balance
+  (centripetal force across the car, no yaw moment, each tyre's longitudinal force as the run left it), the hand sum
+  agrees to 0.34 %, 0.13 % and 0.32 % at the three speeds. The test holds it to 1 %, which covers what the hand sum
+  still leaves out: the moment of an axle's two unequal lateral forces (about 0.1 %) and each wheel's own path angle
+  about the axle's (± t / 2R).
+- **A failed lever, recorded.** A viscous drive equalising the two rear wheels' rates acted as a locked
+  differential: its yaw moment raised the understeer to 1.67°/g against 0.88°/g by hand. The governor's equal torques
+  replaced it.
+- **The roll balance closes too.** The measured lateral load transfer (615 N a side at 0.147 g) is 20 % above
+  `m a_y h / t` because the rows act at the rolling radius below the hub (about 14 mm below the road) and the rolled
+  wheels' contact sits 6 mm inboard; with those points and the spinning wheels' gyroscopic moment (19 N·m) the roll
+  moment balances to a few N·m.
+- **What is not here yet.** Camber thrust is not in the tyre rows; the body rolls 0.9° at 0.15 g and the wheels with
+  it, so the lab's cornering bench will read low until it is. The bench's band for `K` (2 to 4.5°/g for a sedan) is a
+  property of a vehicle's suspension (compliance steer, roll steer, roll stiffness split), which this rigid test car
+  has none of: its `K` is 0.88°/g by the small-slip formula, and VH-02's band belongs to the traction lab's built
+  sedan, not to this test.

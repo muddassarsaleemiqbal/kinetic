@@ -22,6 +22,8 @@ pub struct Car {
     pub world: World,
     pub body: BodyId,
     pub tyres: Vec<Tyre>,
+
+    pub hubs: Vec<JointId>,
 }
 
 fn body(w: &mut World, (mass, size): (f64, DVec3), inertia: [f64; 3], pose: Pose, motion: [DVec3; 2]) -> BodyId {
@@ -48,6 +50,20 @@ pub fn sedan(slope: Radians) -> Car {
 
 /// The sedan as [`sedan`], moving forward at `speed` m/s with its wheels rolling at their free radius.
 pub fn sedan_at(slope: Radians, speed: f64) -> Car {
+    build(slope, speed, Layout { front: 0.5, steer: 0.0 })
+}
+
+/// Where the sedan's weight sits and how its front wheels are set.
+#[derive(Clone, Copy, Debug)]
+pub struct Layout {
+    /// The share of the weight on the front axle: the body moves forward to put it there.
+    pub front: f64,
+    /// The front wheels' steer, radians to the left (about `+y`), both the same (parallel steer).
+    pub steer: f64,
+}
+
+/// The sedan laid out as `layout`, each corner sprung for 1.2 Hz on the weight it carries.
+pub fn build(slope: Radians, speed: f64, layout: Layout) -> Car {
     let mut world = World::new(Settings::default());
     let size = Generated::from(&Designation::parse("205/55R16 91V").unwrap(), None).unwrap();
     let r0 = size.free.value();
@@ -58,31 +74,41 @@ pub fn sedan_at(slope: Radians, speed: f64) -> Car {
     let box_inertia =
         [sprung * (hgt * hgt + wd * wd) / 12.0, sprung * (l * l + wd * wd) / 12.0, sprung * (l * l + hgt * hgt) / 12.0];
     let ahead = [tilt * DVec3::X * speed, DVec3::ZERO];
-    let rolling = [ahead[0], tilt * DVec3::Z * (-speed / r0)];
+    // The whole car's centre `(front − 1/2) L` ahead of the wheelbase's middle; the wheels and knuckles sit
+    // symmetrically, so the body carries all of that moment.
+    let forward = (layout.front - 0.5) * WHEELBASE * MASS / sprung;
     let chassis =
-        body(&mut world, (sprung, DVec3::new(l, hgt, wd)), box_inertia, place(DVec3::new(0.0, CG, 0.0)), ahead);
-    let quarter = MASS / 4.0;
+        body(&mut world, (sprung, DVec3::new(l, hgt, wd)), box_inertia, place(DVec3::new(forward, CG, 0.0)), ahead);
     let omega = 2.0 * core::f64::consts::PI * 1.2;
-    let k = quarter * omega * omega;
-    let c = 2.0 * 0.3 * libm::sqrt(k * quarter);
-    let spring = Compliance {
-        linear_stiffness: NewtonsPerMeter::new(k),
-        linear_damping: NewtonSecondsPerMeter::new(c),
-        ..Compliance::default()
-    };
     let mut tyres = Vec::new();
+    let mut hubs = Vec::new();
     for (x, z) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+        let share = if x > 0.0 { layout.front } else { 1.0 - layout.front };
+        let corner = MASS * share / 2.0;
+        let k = corner * omega * omega;
+        let spring = Compliance {
+            linear_stiffness: NewtonsPerMeter::new(k),
+            linear_damping: NewtonSecondsPerMeter::new(2.0 * 0.3 * libm::sqrt(k * corner)),
+            ..Compliance::default()
+        };
+        let steer = if x > 0.0 { DQuat::from_rotation_y(layout.steer) } else { DQuat::IDENTITY };
         let hub = DVec3::new(x * WHEELBASE / 2.0, r0, z * TRACK / 2.0);
-        let knuckle = body(&mut world, (KNUCKLE, DVec3::splat(0.2)), [0.05; 3], place(hub), ahead);
-        let wheel = body(&mut world, (WHEEL, DVec3::new(0.6, 0.6, 0.2)), [0.6, 0.6, 1.0], place(hub), rolling);
+        let turned = Pose { position: tilt * hub, rotation: tilt * steer };
+        let rolling = [ahead[0], tilt * steer * DVec3::Z * (-speed / r0)];
+        let knuckle = body(&mut world, (KNUCKLE, DVec3::splat(0.2)), [0.05; 3], turned, ahead);
+        let wheel = body(&mut world, (WHEEL, DVec3::new(0.6, 0.6, 0.2)), [0.6, 0.6, 1.0], turned, rolling);
         let slide = JointKind::Slider { limits: Some([Meters::new(-0.3), Meters::new(0.3)]) };
-        let joint = JointDesc::new(slide, hub - DVec3::Y * CG, DVec3::ZERO, DVec3::Y).with_compliance(spring);
+        let mut joint =
+            JointDesc::new(slide, hub - DVec3::new(forward, CG, 0.0), DVec3::ZERO, DVec3::Y).with_compliance(spring);
+        // The knuckle stands turned by the steer in the body: its own frame turned back by it.
+        joint.frame_child = steer.inverse() * joint.frame_child;
         world.add_joint(chassis, knuckle, &joint).unwrap();
         let hinge = JointDesc::new(JointKind::Hinge { limits: None }, DVec3::ZERO, DVec3::ZERO, DVec3::Z);
         let joint: JointId = world.add_joint(knuckle, wheel, &hinge).unwrap();
+        hubs.push(joint);
         tyres.push(Tyre::new(&mut world, (wheel, joint), DVec3::Z, size, size.placard).unwrap());
     }
-    Car { world, body: chassis, tyres }
+    Car { world, body: chassis, tyres, hubs }
 }
 
 impl Car {
