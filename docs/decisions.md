@@ -13583,3 +13583,72 @@ far behind the disc; the rudder's section (and its stall) is content, given by w
 **Effect.** A 0.6 m screw giving 10 kN washes at 8.307 m/s with no way on and 9.696 m/s at 5 m/s, with the disc's flow
 kept to 1e-12. A rudder in a wash over all of it feels what a current at that speed gives, to 1e-9; partly in it, less
 but not nothing; a jet that starts behind it, nothing.
+
+## 304. A joint block whose active set does not settle answers the least of its own objective, not its last try; T2's 14.7° step was a cycle's last try (issue #126) (2026-12-18)
+
+**Reproduced.** §265's rig, one vehicle (`vehicle(&mut world, 1, Lane { z: 10.0, .. }, 72.0)` on `ground(1)`): on
+7cf7134 the body turned 28.6° in step 770 (the issue's 769, counted from 0; 14.7° of it roll) with under 0.05 rad/s of
+rotation before or after, and lay over. On main, with the old rig's rows put back over the new rig's vehicle in a test,
+the same fault came at step 720 (26.4°, 0.29 rad/s after) and again at step 1845 (27.9°); the body tilted to 110°.
+
+**Where the position moved: the biased pass.** Not the projection: an external row on a body is never projected (only a
+rigid row on joints' coordinates is held there, §242), and the body touches nothing. Not the free motion: it holds only
+gravity. A body's external rows are one joint block (`block.rs`), here sixteen: each wheel's support, sideways grip and
+resistance, the two velocity rows, the heading row and the crane. The left and right wheels' grip rows on an axle are
+the same row (one line of action, the same lever), so with the heading and sideways velocity rows the block is rank
+deficient and its solution's impulses are not unique, though its rates are. In step 720's biased solve the active set
+ran through twelve working sets over and over (its iterations 20 to 31 repeat 8 to 19) and was cut off at
+`MAX_CHANGES` (32) on one where `bound_unmet` had sent the heading row, dropped as dependent and unmet, to its bound:
+`−h × 1e8 = −4.2e5` N·m·s. The block kept its last answer, so the positions moved with that impulse
+(`integrate_positions` follows the biased pass); the relaxing pass's solve, cut off at 32 too, happened to end on one of
+the cycle's good answers (−84 N·m·s on the heading row) and took the velocity back. A move of position that no velocity
+carried: §265's "−745 kN·m the step after" is the relaxing pass of the next step on a body already 15° over.
+
+**Repeated rows are enough on their own.** A 7850 kg cube on a line, no gravity, held along it by two dry-friction rows
+(10 to 30 kN) and a drive capped at 1e8 N at 0.1 m/s: the block cycled, a step moved the cube up to 0.11 m more than
+its velocities carried it, and it ended at −0.3 m/s, 105 m/s or −0.15 m/s instead of the drive's 0.1. In a random
+search over blocks of 3 to 6 rows with repeated rows and some at caps of 2e5 or 4e5, 6 of the first 55 seeds did not
+settle and answered with an objective above their warm start's, by 58 to 2.6e8.
+
+**The fix** (`kn-constraint`, `block.rs` `active_set`, `block/fallback.rs`). A block's rows are the optimality
+conditions of `min f(x) = ½ xᵀ M x + baseᵀ x` over the impulses' bounds (Cottle, Pang and Stone, *The Linear
+Complementarity Problem*, 1992, §1.2); for rows on bodies, `f` is, up to a constant, the kinetic energy the impulses
+leave less the work they do at the rows' target rates. The active set keeps every answer it tries, the warm start first.
+If it settles, its answer is used as before, bit for bit. If not, the tried answer with the least `f` is swept by
+projected Gauss-Seidel (§5.2 of the same, projected SOR at `ω = 1`; at most 64 sweeps, until no impulse moves by 1e-12
+of the largest), each row moved to the least `f` along it within its bounds. Neither step can raise `f`, so an
+unsettled block never leaves the bodies with more motion than the rows ask for than the impulses it started from, and
+a row repeated any number of times adds nothing: `f` counts the bodies' motion once. Cost: only in a block that does not
+settle, at most 33 objective evaluations and 64 sweeps of `n²` each, against the 32 dense factorisations it has done.
+
+**Considered and not done.**
+- **More changes.** A cycle does not end.
+- **An anti-cycling pivot rule** (least-index, Murty's): finite only for P-matrices, and `M` here is semidefinite; it
+  would also change the path of every block that settles now.
+- **The warm start alone.** Safe, but leaves the rows unmet; the fix's answer is never worse than it.
+- **Dropping or merging repeated rows, or capping the drives lower.** A rig's rows are the user's; the solver must hold
+  whatever set it is given.
+
+**Measured.**
+- The old rig on main, one vehicle, 10 s: largest turn in a step beyond its velocities 0.48 rad → 3e-5 rad; worst tilt
+  109.6° → 6.2°. 1,250 of its block solves did not settle in 2,400 steps; every one ended at the problem's minimum, its
+  rows met to 5.7e-12 m/s. On 7cf7134 with the fix: no step turns 2°, 2.4° tilt at 10 s.
+- Random blocks of 3 to 8 rows (1 to 3 freedoms, repeated rows, caps 1 to 4e5, 200,000 each): of the 79,771 that did
+  not settle, none answered above its warm start. About half end short of the minimum after 64 sweeps: two drives
+  capped at 4e5 fighting along one line need more sweeps to reach their caps than that. They stay no worse than where
+  they started, which is the guarantee.
+
+**What it says about §265.** With the fix, the old rig's vehicle crossing onto the loam stays upright: the 14.7° step
+and the heading row's −745 kN·m were this fault. §265's other findings (the drive through the body's middle pitching it
+onto its front wheels, a steered wheel's resistance unopposed across a turn) and its rig stand; the rig is not reverted.
+
+**Test.** New `a_drive_holds_its_rate_against_friction_rows_along_the_same_line_and_moves_only_as_its_velocity_carries`
+(`kn-physics`, `tests/repeated.rs`): the cube above in three cases (the friction rows asking rates either side of the
+drive's, both asking against it, and one row twice the other). By hand the drive holds 0.1 m/s from the first step, each
+friction row slips at its cap towards its own rate and the drive's force balances them; every step the cube moves
+between `h v` at the step's start and its end. It failed on main at the first step (−53 m/s). Every existing test in
+`kn-constraint`, `kn-physics`, `kn-articulation` and `kn-stress` passes unchanged.
+
+**Effect on the scenes.** None: all eleven scenes' hashes after 1,200 steps (`hash -- all 1 1200`), on the pool and on
+one thread, are the same before and after, so none of their blocks took the new path to another answer. Fuzz
+(`fuzz -- 5 100000`, seeds 100000 to 100050): 50 runs, 0 failed, before and after.

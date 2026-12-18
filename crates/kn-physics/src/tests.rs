@@ -34,6 +34,7 @@ mod momentum;
 mod parting;
 mod payload;
 mod pour;
+mod repeated;
 mod rest;
 mod rolling;
 mod rope_damping;

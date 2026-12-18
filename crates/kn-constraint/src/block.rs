@@ -14,13 +14,15 @@ use crate::solve::{Soft, speculative};
 use crate::view::View;
 
 mod branch;
+mod fallback;
 mod path;
 mod reduce;
 mod tie;
 
 pub use reduce::Reduced;
 
-/// The most active-set changes per solve; a solve that has not settled by then keeps its last bounded answer.
+/// The most active-set changes per solve; a solve that has not settled by then takes the best answer it tried, taken
+/// further by projected Gauss-Seidel (`fallback.rs`).
 const MAX_CHANGES: usize = 32;
 /// Added to each diagonal, relative to it, so redundant rows (a closed loop of gears) stay solvable.
 pub(super) const REGULARISE: f64 = 1e-10;
@@ -426,8 +428,26 @@ fn count_blocks(blocks: &[Block], contacts: usize) {
 }
 
 /// Finds impulses `x` within their bounds with `w = base + M x` zero on free rows and pushing outward at bounds
-/// (`alone`: each row's diagonal with its bodies free, for finding dependent rows).
+/// (`alone`: each row's diagonal with its bodies free, for finding dependent rows). One that does not settle within
+/// `MAX_CHANGES` (a set of rows that repeat one another can cycle) answers with the tried answer that leaves the least
+/// unasked motion, the warm start `start` among them, taken further by projected Gauss-Seidel (`fallback.rs`): its last
+/// answer could be anything the cycle passed through, a row capped at `1e8` at its cap among them (issue #126).
 fn active_set(m: &[f64], base: &[f64], (terms, alone): (&[Terms], &[f64]), start: &[f64], n: usize) -> Vec<f64> {
+    let (x, settled, tried) = pivot(m, base, (terms, alone), start, n);
+    if settled { x } else { tried.best(m, base, terms, n) }
+}
+
+/// The active set's changes from `start`: its last answer within the bounds, whether it settled, and the best answer
+/// it tried (`fallback.rs`).
+fn pivot(
+    m: &[f64],
+    base: &[f64],
+    (terms, alone): (&[Terms], &[f64]),
+    start: &[f64],
+    n: usize,
+) -> (Vec<f64>, bool, fallback::Tried) {
+    let mut tried = fallback::Tried::new(terms, start);
+    let mut settled = false;
     let mut state: Vec<State> = terms
         .iter()
         .zip(start)
@@ -482,6 +502,7 @@ fn active_set(m: &[f64], base: &[f64], (terms, alone): (&[Terms], &[f64]), start
                 *slot = rhs.get(r).copied().unwrap_or(0.0);
             }
         }
+        tried.offer(terms, &x);
         // A free row the solve left unmet goes to the bound it pushes towards; else a free row past a bound goes to
         // it; else a bound row that pulls inward is freed.
         let mut changed = bound_unmet(m, base, terms, &x, &free, &mut state);
@@ -514,10 +535,11 @@ fn active_set(m: &[f64], base: &[f64], (terms, alone): (&[Terms], &[f64]), start
             }
         }
         if !changed {
+            settled = true;
             break;
         }
     }
-    x.iter().zip(terms).map(|(&xi, t)| kn_math::det::clamp(xi, t.lo, t.hi)).collect()
+    (fallback::clamped(&x, terms), settled, tried)
 }
 
 /// Puts at a bound each free row the solve left unmet: a row that depends on the other free rows (`solve_symmetric`
