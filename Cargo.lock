@@ -4163,6 +4163,7 @@ dependencies = [
  "kn-terrain-soil",
  "kn-terrain-tool",
  "kn-terrain-world",
+ "kn-track",
  "kn-units",
  "libm",
  "memory-stats",

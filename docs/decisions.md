@@ -16152,3 +16152,34 @@ mouth, sometimes quoted from EN ISO 12402-3's performance tests, was not verifie
 **Decision.** The test keeps the design's criterion: the mouth above the water, the reference face up, no swimming.
 No freeboard figure is added until the standard's own clause is read; when it is, the test takes its figure, and
 the jacket's place and the body's float posture are the parts to revisit. Nothing in the code changes.
+## 381. C2's dozer: a 40 t crawler on its own tracks pushes T3's heap (2026-12-18)
+
+**Decision.** C2's first half (`tyres-tracks-rail.md` §6.1) is in `kn-stress` (`traction::dozer`, bench
+`examples/c2.rs`): T3's 40 t dozer, its blade and its 50 m³ heap on T3's rolling loam, but standing and driving on its
+own tracks, two `GroundTrack`s of eight road-wheel stations each (3.22 m on the ground, 0.6 m shoes with 65 mm
+grousers), where T3's rig stood on shoes carried by ideal rows. A stiff hydrostatic motor drives each rear sprocket
+toward the speed the operator asks; it steers by skidding. The operator drives T3's cycle (push 40 m, back off, go
+round the heap, push it back) as points to reach, and ends a push that has crept under 5 cm/s for 1 s: the blade's
+load is past what the grousers can shear, and an operator backs off rather than spin the tracks into the ground.
+
+**Why.** C2 is the traction stress scene for tracks (high-surcharge grouser shear, uneven road-wheel loads, skid
+steering, the blade's reaction). Building it on T3's site reuses T3's terrain, blade and heap unchanged, so whatever C2
+measures beyond T3 is the tracks'.
+
+**Test** (`c2_dozer_settles_and_stalls_its_push_at_the_grousers_shear`, a hand calculation): the grousers can shear
+`H = A c + W tan φ` = 2 × 3.22 m × 0.6 m × 5 kPa + 392 kN × tan 28° = 228 kN on the loam (Bekker 1969; Wong 2008,
+ch. 2). The push must stall within its first 3 s, after holding more than 0.8 H, with the hull still at the heap, the
+stations sunk 1 mm to 0.2 m, the soil's ledger exact, and the same hash on one thread and on the pool. Measured: held
+233 kN, stalled at about 2.1 s, sunk 63 mm. Since §374 the stall comes later than the 1.5 s first written for the
+test: the even station loads let the hull win back a few centimetres after the heap first pushes it back, which resets
+the operator's creep clock, so the test's limit is 3 s. It runs 10.4 s in a debug build.
+
+**Measured** (this 4-core cloud machine, release, 60 frames after 10; not the owner's Mac): traction 3.45 ms average
+and 4.76 ms worst against 0.3 and 0.8 ms; the whole 46.2 ms and 76.1 ms against 3.5 and 6.5 ms. At 4 dozers, traction
+15.3 ms and the whole 197 ms. T3 alone on the same machine costs 43.7 ms of terrain a frame, so the terrain's blade and
+heap are nearly all of the whole; the tracks are the 3.45 ms. Both are over budget, and both wait for the speed phase
+the owner set last (no budget was changed). Hashes are the same on one thread and on the pool at 1 and 4 dozers.
+`kn-stress`'s whole debug test run takes 397 s here, already past `just ci`'s 2 minutes before this test; that too is
+speed-phase work.
+
+**Still to build.** C2's second half, the 20 t crawler excavator on 18 stations digging and slewing (T1's).

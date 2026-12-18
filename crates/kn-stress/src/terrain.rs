@@ -7,7 +7,7 @@
 pub mod bench;
 pub mod benches;
 mod budget;
-mod dozer;
+pub(crate) mod dozer;
 mod everything;
 mod hauler;
 pub mod keep;

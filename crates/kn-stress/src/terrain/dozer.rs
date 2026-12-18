@@ -27,32 +27,32 @@ use kn_couple_terrain::{Blade, Shoe};
 /// 40 µm units in a metre.
 const PER_METER: i64 = 25_000;
 /// The hull: 5 m long, 1.5 m tall, 3.4 m wide, 40 t.
-const HULL: DVec3 = DVec3::new(5.0, 1.5, 3.4);
+pub(crate) const HULL: DVec3 = DVec3::new(5.0, 1.5, 3.4);
 const MASS: f64 = 40_000.0;
 /// Each track: seven shoes 0.46 m long and 0.6 m wide under the hull's bottom, their centres 1.4 m either side of its
 /// middle, 3.22 m of track on the ground (about 100 kPa under the 40 t: a crawler dozer of this weight carries
 /// 60-110 kPa; Wong, *Theory of Ground Vehicles*, 2008, ch. 5).
 const SHOES: u32 = 7;
 const SHOE: [f64; 2] = [0.46, 0.6];
-const GAUGE: f64 = 1.4;
+pub(crate) const GAUGE: f64 = 1.4;
 /// The blade: 4 m wide, its mouldboard 1.7 m tall, its face at 55° at the edge; its edge 0.6 m ahead of the hull and
 /// 5 cm above its tracks' bottom.
-const WIDTH: f64 = 4.0;
-const HEIGHT: f64 = 1.7;
-const RAKE: f64 = 55.0;
+pub(crate) const WIDTH: f64 = 4.0;
+pub(crate) const HEIGHT: f64 = 1.7;
+pub(crate) const RAKE: f64 = 55.0;
 const EDGE: DVec3 = DVec3::new(3.1, -0.7, 0.0);
 /// Pushing, backing and travelling speeds, m/s, and the turning rate, rad/s.
-const PUSHING: f64 = 1.2;
-const BACKING: f64 = 1.5;
-const TRAVEL: f64 = 2.0;
-const TURN: f64 = 0.4;
+pub(crate) const PUSHING: f64 = 1.2;
+pub(crate) const BACKING: f64 = 1.5;
+pub(crate) const TRAVEL: f64 = 2.0;
+pub(crate) const TURN: f64 = 0.4;
 /// Each push's length; the back-up after it; how far aside it goes round the heap; how far past it it goes.
-const PUSH: f64 = 40.0;
-const BACK: f64 = 3.0;
-const SIDE: f64 = 7.0;
-const PASS: f64 = 20.0;
+pub(crate) const PUSH: f64 = 40.0;
+pub(crate) const BACK: f64 = 3.0;
+pub(crate) const SIDE: f64 = 7.0;
+pub(crate) const PASS: f64 = 20.0;
 /// Lanes apart at scale `k`, m.
-const SPACING: f64 = 24.0;
+pub(crate) const SPACING: f64 = 24.0;
 /// The heap: from 4 m to 10 m ahead of the hull's centre, 4 m wide, 50 m³.
 const HEAP: [f64; 2] = [4.0, 10.0];
 const HEAP_WIDTH: f64 = 4.0;
@@ -161,7 +161,7 @@ impl Machine for Dozer {
 }
 
 /// `a` brought into (-π, π].
-fn wrap(a: f64) -> f64 {
+pub(crate) fn wrap(a: f64) -> f64 {
     let tau = core::f64::consts::TAU;
     let r = libm::remainder(a, tau);
     if r <= -core::f64::consts::PI { r + tau } else { r }
@@ -169,7 +169,7 @@ fn wrap(a: f64) -> f64 {
 
 /// The ground: 0.5 m of loam over 2 m of clay, rolling: two crossing triangle waves of 32 m and 24 m in the 2 m
 /// macro nodes, up to 0.48 m and 0.3 m tall, so every slope is a few per cent.
-fn ground() -> MacroMap {
+pub(crate) fn ground() -> MacroMap {
     let m = |x: i64| x * PER_METER;
     let mut map = MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, m(1) / 2), (SoilKind::Clay, m(2))]));
     for tx in -1i64..=1 {
@@ -192,12 +192,12 @@ fn ground() -> MacroMap {
 }
 
 /// The cell holding the point `x` metres along an axis.
-fn cell(x: f64) -> i64 {
+pub(crate) fn cell(x: f64) -> i64 {
     CellPos::under(Meters::new(x), Meters::new(0.0)).x
 }
 
 /// The heap in front of each lane's dozer, as the terrain's deposits; the soil laid.
-pub(super) fn heap(terrain: &mut Terrain, lines: &[f64]) -> Ledger {
+pub(crate) fn heap(terrain: &mut Terrain, lines: &[f64]) -> Ledger {
     let c = CELL.value();
     let height = HEAP_VOLUME / ((HEAP[1] - HEAP[0]) * HEAP_WIDTH);
     let per_kind = |kind: SoilKind| {
@@ -286,6 +286,6 @@ pub fn scene(k: u32) -> Site {
 }
 
 /// `n` as an `f64` (exact for the heights here).
-fn f64_of(n: i64) -> f64 {
+pub(crate) fn f64_of(n: i64) -> f64 {
     i32::try_from(n).map_or(0.0, f64::from)
 }

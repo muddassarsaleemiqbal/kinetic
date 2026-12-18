@@ -1,0 +1,41 @@
+//! C2's dozer, small: set down before T3's heap, it settles onto its tracks, its stations sunk into the loam, and
+//! drives into its push. The heap within the blade's reach (two mouldboard heights, `kn_couple_terrain::Blade`) is
+//! about 30 t of loose soil, whose Coulomb push, `m g tan φ` at the soil's repose, is near what the tracks' grousers
+//! can shear: by hand, `H = A c + W tan φ` over both tracks' ground (Bekker, *Introduction to Terrain-Vehicle Systems*,
+//! 1969; Wong, *Theory of Ground Vehicles*, 4th ed., 2008, ch. 2), 2 × 3.22 m × 0.6 m × 5 kPa + 392 kN × tan 28° = 228
+//! kN on the loam. So the push stalls, within its first 3 s, at a load no less than most of `H`, and the operator
+//! backs off. Every tick of soil stays accounted for, and the site hashes alike on one thread and on many (the whole
+//! cycle is the bench's, `examples/c2.rs`).
+
+use kn_terrain_soil::SoilKind;
+
+use super::Scene;
+use super::measure::determinism;
+
+#[test]
+fn c2_dozer_settles_and_stalls_its_push_at_the_grousers_shear() {
+    let Some(mut scene) = Scene::new(1) else { panic!("the dozer was not built") };
+    let loam = SoilKind::Loam.params();
+    let area = 2.0 * 3.22 * 0.6;
+    let weight = 40_000.0 * 9.81;
+    let shear = area * loam.cohesion.value() + weight * libm::tan(loam.friction.value());
+    let mut held = 0.0_f64;
+    let mut stalled = None;
+    for _ in 0..180 {
+        let _ = scene.frame();
+        let r = scene.readings()[0];
+        if r.leg == 0 {
+            held = held.max(r.push);
+        } else {
+            stalled = Some(r);
+            break;
+        }
+    }
+    assert!(scene.site.balanced());
+    let Some(r) = stalled else { panic!("the push never stalled: held {held} N") };
+    assert!(r.at.x.abs() < 0.1, "{r:?}");
+    assert!(r.sinkage > 1e-3 && r.sinkage < 0.2, "{r:?}");
+    assert!(held > 0.8 * shear, "stalled at {held} N against the grousers' {shear} N");
+    let (wide, one) = determinism(1, 8);
+    assert!(wide.is_some() && wide == one, "{wide:?} against {one:?}");
+}
