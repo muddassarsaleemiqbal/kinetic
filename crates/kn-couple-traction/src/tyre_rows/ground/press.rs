@@ -1,0 +1,217 @@
+//! A tyre standing on the ground each step: its patch's question to the ground, the road its rows meet and the soil's
+//! support under them.
+
+use kn_math::DVec3;
+use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, JointId, RowSide, World};
+use kn_terrain::{compaction_ahead, ground_ahead, sample, virgin};
+use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchQuery, PatchSample, SurfaceClass};
+use kn_terrain_world::{CELL, UNIT, World as Ground};
+use kn_tyre::brush::Savkoor;
+use kn_tyre::patch::half_length;
+use kn_tyre::size::Generated;
+use kn_units::{Meters, Newtons, Pascals};
+
+use super::super::{ASPHALT_MODULUS, ASPHALT_POISSON, Plane, Road, RoadPoint, Soil, Tyre};
+use super::support::{carried, soft};
+
+/// What the ground answered a tyre for the coming step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Found {
+    /// The sample under the patch.
+    pub sample: PatchSample,
+    /// The query it answered.
+    pub query: PatchQuery,
+    /// The road the tyre's rows met: the plane through the floor it stands on, along the virgin ground's normal.
+    pub plane: Plane,
+    /// The virgin datum's height under the patch's centre.
+    pub datum: f64,
+    /// The load the soil carried, newtons (infinite where it holds whatever it is given).
+    pub cap: f64,
+}
+
+/// A pneumatic tyre on a wheel, standing on the terrain's ground.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroundTyre {
+    pub(super) tyre: Tyre,
+    /// Its number in the terrain's commits.
+    pub(super) id: u32,
+    pub(super) sub: u32,
+    /// The compaction resistance's row.
+    resist: ExternalRowId,
+    /// Which way along its heading it rolls: `1` or `-1`.
+    way: f64,
+    pub(super) found: Option<Found>,
+}
+
+/// A road that is nowhere: the tyre's rows idle on it.
+struct Clear;
+
+impl Road for Clear {
+    fn under(&self, _: DVec3) -> Option<RoadPoint> {
+        None
+    }
+}
+
+impl GroundTyre {
+    /// A tyre of `size` at gauge pressure `pressure` on `wheel`, which spins about `axle` (its own frame) on the hinge
+    /// `hub`, numbered `id` in the terrain's commits. Its rows are added to `world`, holding nothing until
+    /// [`Self::prepare`] finds its ground.
+    ///
+    /// # Errors
+    ///
+    /// The world's refusal of a row, as [`Tyre::new`]'s.
+    pub fn new(
+        world: &mut World,
+        (wheel, hub, id): (BodyId, JointId, u32),
+        axle: DVec3,
+        size: Generated,
+        pressure: Pascals,
+    ) -> Result<Self, JointError> {
+        let tyre = Tyre::new(world, (wheel, hub), axle, size, pressure)?;
+        let pose = world.pose(wheel).ok_or(JointError::NoSuchBody)?;
+        let side = RowSide::Body { body: wheel, force: DVec3::X, point: pose.position, moment: DVec3::ZERO };
+        let resist = world.add_external_row(&[side], ExternalKind::Bounded { cap: 0.0, slope: 0.0, rate: 0.0 })?;
+        Ok(Self { tyre, id, sub: 0, resist, way: 1.0, found: None })
+    }
+
+    /// The tyre.
+    #[must_use]
+    pub const fn tyre(&self) -> &Tyre {
+        &self.tyre
+    }
+
+    /// The tyre, to brake it or set its carcass's temperature.
+    pub fn tyre_mut(&mut self) -> &mut Tyre {
+        &mut self.tyre
+    }
+
+    /// Its number in the terrain's commits.
+    #[must_use]
+    pub const fn id(&self) -> u32 {
+        self.id
+    }
+
+    /// What the ground answered for this step.
+    #[must_use]
+    pub fn found(&self) -> Option<&PatchSample> {
+        self.found.as_ref().map(|f| &f.sample)
+    }
+
+    /// How deep the floor it stands on lies under the virgin ground this step.
+    #[must_use]
+    pub fn sinkage(&self) -> Meters {
+        let z = self.found.map_or(0.0, |f| f.datum - f.plane.road.point.y);
+        Meters::new(z.max(0.0))
+    }
+
+    /// The compaction resistance's force along its heading over the last step.
+    #[must_use]
+    pub fn compaction(&self, world: &World) -> Option<Newtons> {
+        world.external_row_force(self.resist).map(Newtons::new)
+    }
+
+    /// Sets the rows for the coming step from what lies under the patch on `ground`. False where the wheel is gone or
+    /// the world refused a row.
+    pub fn prepare(&mut self, world: &mut World, ground: &Ground) -> bool {
+        let wheel = self.tyre.wheel;
+        let (Some(pose), Some((v, w))) = (world.pose(wheel), world.velocity(wheel)) else { return false };
+        let centre = pose.position;
+        let axle = pose.rotation * self.tyre.axle;
+        let forward = DVec3::Y.cross(axle);
+        let forward = DVec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
+        let hold = |cap: f64| ExternalKind::Bounded { cap: cap.max(0.0), slope: 0.0, rate: 0.0 };
+        if forward == DVec3::ZERO {
+            self.found = None;
+            return world.set_external_row(self.resist, hold(0.0)) && self.tyre.prepare(world, &Clear);
+        }
+        let right = forward.cross(DVec3::Y);
+        // It turns about only when its centre moves at least a 40 µm unit back the other way in a step, as a rolling
+        // rigid wheel does (`kn-couple-terrain`'s shoe): slower than that the ground cannot tell it moved.
+        let moved = (v + w.cross(centre - pose.position)).dot(forward) * world.settings().step.value();
+        if moved * self.way <= -UNIT.value() {
+            self.way = -self.way;
+        }
+        let size = self.tyre.size;
+        let pressure = Pascals::new(self.tyre.pressure);
+        let deflection = size.spring.deflection(Newtons::new(self.tyre.state.load), pressure);
+        let half = half_length(size.free, deflection, size.construction).value();
+        let length = (2.0 * half).max(CELL.value());
+        let low = centre - DVec3::Y * (size.free.value() - deflection.value());
+        let query = self.query(low, (forward, right), length);
+        let found = sample(ground, &query);
+        let tread = size.tread;
+        let ground_is = virgin(ground, &query, &found, tread);
+        let floor = ground_is.floor.value();
+        let point = DVec3::new(centre.x, floor, centre.z);
+        let soil = (found.surface_class != SurfaceClass::Rigid).then_some(Soil {
+            shear: found.shear,
+            class: found.surface_class,
+            unit_weight: found.bearing.unit_weight,
+        });
+        // Rock and paving hold the reference road's grip until the terrain carries a texture's grip (`terrain.md`
+        // §5.1, the tyre owns μ; `docs/decisions.md` §348).
+        let road = RoadPoint {
+            point,
+            normal: DVec3::from_array(ground_is.normal),
+            grip: 1.0,
+            sliding: Savkoor::DRY,
+            young: Pascals::new(ASPHALT_MODULUS),
+            poisson: ASPHALT_POISSON,
+            soil,
+        };
+        let plane = Plane { road };
+        let datum = ground_is.datum.value();
+        let (cap, resist) = if soil.is_some() && self.under_soil(&found, floor) {
+            let ahead = low + forward * (self.way * (0.5 * length + 0.5 * CELL.value()));
+            let onto = ground_ahead(ground, (ahead, right), tread);
+            let law = &found.bekker.law;
+            let resist = compaction_ahead(ground, law, &onto, tread, Meters::new(floor)).value();
+            (carried(&found, &soft(&size, pressure), datum - floor), resist)
+        } else {
+            (f64::INFINITY, 0.0)
+        };
+        self.found = Some(Found { sample: found, query, plane, datum, cap });
+        let side = [RowSide::Body { body: wheel, force: forward, point: centre, moment: DVec3::ZERO }];
+        let touching = self.tyre.prepare_held(world, &plane, cap);
+        let resist = if self.tyre.state.touching { resist } else { 0.0 };
+        touching
+            && world.set_external_row_sides(self.resist, &side)
+            && world.set_external_row(self.resist, hold(resist))
+    }
+
+    /// Whether soil is left between `floor` and the bedrock under the patch `found` answered for: more than a 40 µm
+    /// unit of it. Where none is, the bedrock carries the tyre.
+    fn under_soil(&self, found: &PatchSample, floor: f64) -> bool {
+        let rock = found.surface_height.value() - found.bedrock_clearance.value();
+        self.tyre.size.free.value() > 0.0 && floor - rock > UNIT.value()
+    }
+
+    /// After the step: the tyre's own state read back ([`Tyre::finish`]).
+    pub fn finish(&mut self, world: &World) {
+        self.tyre.finish(world);
+    }
+
+    /// The query for a patch `length` long centred under `low` along `forward`: sixteen points on a 4 × 4 grid at the
+    /// centres of its quarters, across the tread.
+    fn query(&self, low: DVec3, (forward, right): (DVec3, DVec3), length: f64) -> PatchQuery {
+        let width = self.tyre.size.tread.value();
+        let mut sample_offsets = [(Meters::new(0.0), Meters::new(0.0)); MAX_SAMPLES];
+        let quarters = [-0.375, -0.125, 0.125, 0.375];
+        let grid = quarters.iter().flat_map(|&f| quarters.iter().map(move |&r| (f, r)));
+        for (o, (f, r)) in sample_offsets.iter_mut().zip(grid) {
+            *o = (Meters::new(f * length), Meters::new(r * width));
+        }
+        PatchQuery {
+            owner: ContactOwner(u64::from(self.id)),
+            sub_id: 0,
+            centre: low.to_array().map(Meters::new),
+            forward: forward.to_array(),
+            right: right.to_array(),
+            length: Meters::new(length),
+            width: Meters::new(width),
+            grouser_height: self.tyre.size.lugs,
+            sample_offsets,
+            sample_count: u8::try_from(MAX_SAMPLES).unwrap_or(u8::MAX),
+        }
+    }
+}

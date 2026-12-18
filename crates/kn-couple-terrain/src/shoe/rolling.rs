@@ -203,8 +203,8 @@ fn a_rut_pressed_into_the_clay_under_a_loam_reads_its_datum_where_the_ground_sto
         let cell = CellPos::under(Meters::new(x), Meters::new(LANE));
         let floor = f64::from(i32::try_from(ground.solid_units(cell)).unwrap()) * UNIT.value();
         assert!(floor < -0.1, "the rut at {x} is not in the clay: {floor}");
-        for (_, datum) in super::soil::entry(ground, (at, DVec3::Z), WIDTH) {
-            assert!(datum.abs() < 1e-3, "the datum at {x} reads {datum}, the rut's floor {floor}");
+        for (_, datum) in kn_terrain::ground_ahead(ground, (at, DVec3::Z), Meters::new(WIDTH)) {
+            assert!(datum.value().abs() < 1e-3, "the datum at {x} reads {datum:?}, the rut's floor {floor}");
         }
     }
 }

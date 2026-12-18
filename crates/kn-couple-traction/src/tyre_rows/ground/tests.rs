@@ -1,0 +1,135 @@
+//! TY-06 (`tyres.md` §7): a light-truck tyre rolling on loam, at its placard pressure and aired down, against Wong's
+//! rigid and elastic modes (Wong, *Theory of Ground Vehicles*, 4th ed., 2008, §2.5.2).
+
+use kn_math::DVec3;
+use kn_physics::{
+    BodyDesc, BodyId, Compliance, ExternalKind, JointDesc, JointKind, MassProperties, Material, Pose, RowSide,
+    Settings, Shape, World,
+};
+use kn_terrain::{Terrain, Weather};
+use kn_terrain_soil::{SoilKind, wetted};
+use kn_terrain_world::{MacroMap, Strata};
+use kn_tyre::size::{Designation, Generated};
+use kn_units::{KilogramMetersSquared, Kilograms, Meters, NewtonSecondsPerMeter, Pascals, Seconds};
+
+use super::GroundTyre;
+
+/// The load the tyre carries, newtons: a quarter of its rated load.
+const LOAD: f64 = 3800.0;
+/// The speed it is drawn at, m/s.
+const SPEED: f64 = 1.0;
+/// The fork's and the wheel's masses, kg.
+const FORK: f64 = 20.0;
+const WHEEL: f64 = 20.0;
+
+fn body(w: &mut World, mass: f64, pose: Pose) -> BodyId {
+    let shape = Shape::cuboid(DVec3::splat(0.2));
+    let props = MassProperties {
+        mass: Kilograms::new(mass),
+        inertia: [KilogramMetersSquared::new(0.6 * mass / 20.0); 3],
+        volume: shape.volume(),
+    };
+    let id = w.add_body(&BodyDesc::dynamic(shape, Material::STEEL, pose).with_mass(props)).unwrap();
+    w.set_group(id, 1);
+    id
+}
+
+/// The tyre of size `LT265/75R16 123S` at `bar` gauge on a wheel hinged to a fork that slides up and down a sled, which
+/// slides along `x` on a fixed base, drawn at [`SPEED`] by a row as stiff as an ideal drive, over flat loam. The load
+/// is ramped onto the fork by a half cosine over the first second, so the tyre comes to its depth without the overshoot
+/// a sudden load would press into rigid-plastic soil. Returns the tyre's mean sinkage, from its centre's height and its
+/// carcass's deflection under its load, and its compaction resistance's mean force, over the last quarter second.
+fn rolled(bar: f64, steps: u32) -> (f64, f64, GroundTyre) {
+    let mut w = World::new(Settings::default());
+    let mut terrain = Terrain::new(MacroMap::flat(0, Strata::new(&[(SoilKind::Loam, 125_000)])));
+    let size = Generated::from(&Designation::parse("LT265/75R16 123S").unwrap(), None).unwrap();
+    let pressure = Pascals::from_bar(bar);
+    let free = size.free.value();
+    let centre = DVec3::new(0.0, free, 0.5);
+    let at = Pose { position: centre, ..Pose::IDENTITY };
+    let base = w.add_body(&BodyDesc::fixed(Shape::cuboid(DVec3::splat(0.2)), Material::STEEL, Pose::IDENTITY)).unwrap();
+    w.set_group(base, 1);
+    let (sled, fork, wheel) = (body(&mut w, 10.0, at), body(&mut w, FORK, at), body(&mut w, WHEEL, at));
+    let joint = |kind, axis| JointDesc::new(kind, DVec3::ZERO, DVec3::ZERO, axis);
+    let slide = JointKind::Slider { limits: None };
+    w.add_joint(base, sled, &JointDesc { anchor_parent: centre, ..joint(slide, DVec3::X) }).unwrap();
+    // A damper on the fork's slide, 0.3 of critical on the tyre's spring (a suspension's, Gillespie, *Fundamentals of
+    // Vehicle Dynamics*, 1992, ch. 5), so the load settles: the tyre itself has no radial damping.
+    let mass = LOAD / 9.806_65;
+    let k = size.spring.stiffness(pressure);
+    let damper = Compliance {
+        linear_damping: NewtonSecondsPerMeter::new(2.0 * 0.3 * libm::sqrt(k * mass)),
+        ..Compliance::default()
+    };
+    w.add_joint(sled, fork, &joint(slide, DVec3::Y).with_compliance(damper)).unwrap();
+    let hub = w.add_joint(fork, wheel, &joint(JointKind::Hinge { limits: None }, DVec3::Z)).unwrap();
+    let mut tyre = GroundTyre::new(&mut w, (wheel, hub, 1), DVec3::Z, size, pressure).unwrap();
+    let side = [RowSide::Body { body: sled, force: DVec3::X, point: centre, moment: DVec3::ZERO }];
+    w.add_external_row(&side, ExternalKind::Bounded { cap: 1e7, slope: 0.0, rate: SPEED }).unwrap();
+    let weight = (FORK + WHEEL) * -w.settings().gravity.y;
+    let (mut sunk, mut drag, mut n) = (0.0, 0.0, 0.0);
+    for k in 0..steps {
+        let ramp = 0.5 - 0.5 * libm::cos(core::f64::consts::PI * (f64::from(k) / 240.0).min(1.0));
+        let on = w.pose(fork).unwrap().position;
+        w.apply_force(fork, DVec3::Y * -(ramp * LOAD - weight).max(0.0), on);
+        assert!(tyre.prepare(&mut w, terrain.world()));
+        w.step();
+        tyre.finish(&w);
+        let commits = tyre.commits(&w, terrain.world());
+        if k >= steps - 60 {
+            let load = tyre.tyre().load();
+            let carcass = size.spring.deflection(load, pressure).value();
+            sunk += free - carcass - w.pose(wheel).unwrap().position.y;
+            drag += tyre.compaction(&w).unwrap().value().abs();
+            n += 1.0;
+        }
+        let _ = terrain.step(commits, &Weather::default(), Seconds::new(w.settings().step.value()));
+    }
+    (sunk / n, drag / n, tyre)
+}
+
+/// Bekker's compaction resistance of the tread `b` at sinkage `z` in dry loam: `b k z^(n+1) / (n + 1)` (Bekker 1956;
+/// Wong 2008, eq. 2.49).
+fn compaction(b: f64, z: f64) -> f64 {
+    let law = wetted(SoilKind::Loam, 0.0);
+    b * law.modulus(Meters::new(b)) * libm::pow(z, law.n + 1.0) / (law.n + 1.0)
+}
+
+/// At its 3.5 bar placard pressure the tyre is stiffer than the loam (`p_g` 387 kPa past the loam's pressure at its
+/// sinkage) and sinks round, as Bekker's rigid wheel of its free radius: to `z = (3 W / ((3 − n) b k √(2 r₀)))^(2 / (2n
+/// + 1))` (Wong 2008, eq. 2.54), within TY-06's 3 %, and meets the compaction resistance at that depth, within 2 %.
+#[test]
+fn ty06_at_its_placard_pressure_a_tyre_sinks_in_loam_as_a_rigid_wheel() {
+    let (sunk, drag, tyre) = rolled(3.5, 720);
+    let size = tyre.tyre().size();
+    let (r, b) = (size.free.value(), size.tread.value());
+    let law = wetted(SoilKind::Loam, 0.0);
+    let k = law.modulus(Meters::new(b));
+    let load = tyre.tyre().load().value();
+    let want = libm::pow(3.0 * load / ((3.0 - law.n) * b * k * libm::sqrt(2.0 * r)), 2.0 / (2.0 * law.n + 1.0));
+    assert!((load - LOAD).abs() < 0.02 * LOAD, "carries {load}");
+    let pressure = law.pressure(Meters::new(b), Meters::new(want)).value();
+    assert!(pressure < 3.5e5, "not in the rigid mode: {pressure} Pa at {want} m");
+    assert!((sunk - want).abs() < 0.03 * want, "sank {sunk} against {want}");
+    let resist = compaction(b, sunk);
+    assert!((drag - resist).abs() < 0.02 * resist, "compaction {drag} against {resist}");
+}
+
+/// Aired down to 0.8 bar the tyre is softer than the loam: it flattens on it at its ground pressure `p_g` and sinks to
+/// `z₀ = (p_g / k)^(1 / n)` whatever its load (Wong 2008, §2.5.2, the elastic mode), within TY-06's 3 %, shallower
+/// than at its placard pressure, and its compaction resistance at that depth falls with it, within 2 % (airing down
+/// rescues a vehicle from soft ground, `tyres.md` §5.2 item 1).
+#[test]
+fn ty06_aired_down_a_tyre_flattens_on_loam_and_sinks_less() {
+    let (sunk, drag, tyre) = rolled(0.8, 720);
+    let size = tyre.tyre().size();
+    let b = size.tread.value();
+    let law = wetted(SoilKind::Loam, 0.0);
+    let ground = super::support::soft(size, Pascals::from_bar(0.8)).ground.value();
+    let want = libm::pow(ground / law.modulus(Meters::new(b)), 1.0 / law.n);
+    assert!((sunk - want).abs() < 0.03 * want, "sank {sunk} against {want}");
+    let resist = compaction(b, sunk);
+    assert!((drag - resist).abs() < 0.02 * resist, "compaction {drag} against {resist}");
+    let (placard, _, _) = rolled(3.5, 720);
+    assert!(sunk < 0.9 * placard, "aired down it sank {sunk}, at its placard {placard}");
+}

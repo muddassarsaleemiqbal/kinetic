@@ -15042,3 +15042,52 @@ after the remaining plan work.
 
 **Not done yet.** C3's 2×, 4× and 8× tiers would be several trains on parallel tracks, and they wait for #133. So does
 C3's full 40-wagon run to the stop, which takes about ten hours at today's cost.
+
+## 348. A tyre stands on the terrain's ground: its spring in series with the soil (2026-12-18)
+
+Plan 1.14 joins the tyre to the deformable ground (`tyres.md` §5.2). Until now a tyre on soil sheared it (§335) but
+stood on a flat road, so it neither sank, left a rut nor paid compaction resistance. `kn-couple-traction` now has
+`GroundTyre`: a `Tyre` that asks the terrain what lies under its patch each step.
+
+**How it stands.** The tyre's normal row is its gas spring, capped at the load the soil carries at the depth it stands
+under the virgin ground. That is the elastoplastic ground row of `terrain.md` §6.2.2, with the tyre's own spring as
+its elastic part, because the soil is rigid-plastic here (no soil has a cited unloading stiffness, #109). The cap:
+- while the soil's pressure at that depth is below the tyre's ground pressure `p_g = p_gauge + K_c δ_nom / A_nom`, it is
+  Bekker's rigid wheel of the tyre's free radius, `b √(2 r₀ z) (3 − n) p(z) / 3`, its mean no more than `q_u`;
+- once the soil carries `p_g`, there is no cap: the tyre is the softer and flattens on the soil.
+
+So the tyre sinks to the lesser of the rigid wheel's sinkage and `z(p_g)`, which is Wong's criterion between his rigid
+and elastic modes (Wong 2008, §2.5.2). No Bekker tangent is ever taken (`tyres.md` §5.2 item 0). `p_carcass` comes from
+the tyre's own spring: its carcass stiffness, its deflection at its rated load and placard pressure, and its patch there.
+
+**What it measures from.** The ground's virgin datum: at each sample point the bank's height plus the depth its
+remembered pressure reaches (Holm 1969). Fitted as a plane, it gives the ground's slope without the step a rut puts
+under half a patch. The tyre stands on the deepest point of the ground under its patch.
+
+**The rut.** After the step the patch is pressed to the tyre's deflected bottom: the floor less what the soil gave, the
+tyre's geometric deflection past its carcass's own under the load it carried. The patch is pressed even where the soil
+held, if ground under it still stands above that floor: a flattened tyre rolling on presses the fresh ground its flat
+moves onto. Without that, the aired-down tyre stood on its rut's floor with fresh ground inside its patch, and sank 45 %
+past `z(p_g)` (measured, then fixed). Each cell remembers the virgin pressure at its floor.
+
+**Compaction resistance.** A bounded row along the heading at the wheel's centre, as the rigid wheel's (§142): Bekker's
+`b k (z^(n+1) − s^(n+1)) / (n + 1)` for the ground ahead, which pays only for what it presses deeper. It holds the wheel
+when it stands still and resists it whichever way it rolls.
+
+**Shared with the rigid wheel.** The ground-memory helpers that `kn-couple-terrain`'s shoe kept to itself (the ground
+ahead, the depth a cell was pressed by, the compaction ahead and the pressure each pressed cell remembers) moved down
+into `kn-terrain`, so both contacts read the ground the same way. The shoe's behaviour is unchanged; its tests pass.
+
+**TY-06, as measured.** An LT265/75R16 under 3.8 kN, drawn at 1 m/s over dry loam:
+
+| Gauge | Mode | Sinkage, hand | Sinkage, measured | Compaction resistance |
+| --- | --- | --- | --- | --- |
+| 3.5 bar | rigid | 33.9 mm | 33.9 mm | within 2 % of Bekker's |
+| 0.8 bar | elastic | 26.7 mm | 26.7 mm | within 2 % of Bekker's |
+
+**Not done yet.**
+- The tread still shears over the tyre's own flat `2a`; the sunk contour's longer contact (entry arc and flat) joins
+  in the traction lab.
+- Slip-sinkage waits for a cited law (`tyres.md` §5.2 item 4).
+- On rock and paving the terrain carries no grip yet, so a tyre there has the reference road's (`terrain.md` §5.1).
+- Tracks on the same ground come next.

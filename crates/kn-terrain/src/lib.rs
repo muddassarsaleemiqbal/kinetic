@@ -5,7 +5,10 @@ mod contact;
 mod step;
 mod weather;
 
-pub use contact::{SURFACE_TEMPERATURE, bank_law, rim_rut_edits, rut_edits, rut_floor, rut_height, sample};
+pub use contact::{
+    SURFACE_TEMPERATURE, Virgin, bank_law, compaction_ahead, ground_ahead, pressed_depth, remembered, rim_rut_edits,
+    rut_edits, rut_floor, rut_height, sample, virgin,
+};
 pub use kn_terrain_soil as soil;
 pub use kn_terrain_world as world;
 pub use step::{BRING, Commit, Edit, RELAX_EVERY, RELAX_PASSES, STOW, StepReport, Streamed, Terrain, WEATHER_EVERY};

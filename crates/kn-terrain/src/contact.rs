@@ -3,6 +3,7 @@
 //! [`PatchCommit`](kn_terrain_contact::PatchCommit) leaves, as the terrain step's sorted edits.
 
 mod law;
+mod memory;
 mod rut;
 mod sample;
 
@@ -10,5 +11,6 @@ mod sample;
 mod tests;
 
 pub use law::bank_law;
+pub use memory::{Virgin, compaction_ahead, ground_ahead, pressed_depth, remembered, virgin};
 pub use rut::{rim_rut_edits, rut_edits, rut_floor, rut_height};
 pub use sample::{SURFACE_TEMPERATURE, sample};

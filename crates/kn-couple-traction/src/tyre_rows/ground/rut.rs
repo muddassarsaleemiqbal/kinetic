@@ -1,0 +1,72 @@
+//! The rut a tyre leaves where the soil yielded under it (`tyres.md` §5.2 item 4).
+
+use kn_physics::World;
+use kn_terrain::{Commit, remembered, rut_edits};
+use kn_terrain_contact::{PatchCommit, SurfaceClass};
+use kn_terrain_world::{UNIT, World as Ground};
+use kn_tyre::patch::half_length;
+use kn_units::{Meters, Newtons, Pascals};
+
+use super::press::GroundTyre;
+
+impl GroundTyre {
+    /// After the step ([`Self::finish`]): the rut its patch leaves on `ground` where the soil yielded, as the terrain's
+    /// commits, and nothing where it held.
+    ///
+    /// The tyre stands `δ` past the floor of the step's road, its geometric deflection; its carcass carries the load
+    /// `F` the solve found with `δ_c(F)` of it (`kn_tyre::gas::VerticalSpring::deflection`), so the soil gave way by
+    /// the
+    /// rest, `δ − δ_c`, and the patch `2a` at `δ_c` is pressed that much under the floor, no deeper than the bedrock.
+    /// Each cell remembers the virgin pressure at the depth its floor reached ([`kn_terrain::remembered`]), no more
+    /// than the soil's bearing capacity.
+    #[must_use]
+    pub fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
+        let Some(found) =
+            self.found.filter(|f| f.sample.surface_class != SurfaceClass::Rigid && self.tyre.state.touching)
+        else {
+            return Vec::new();
+        };
+        let Some(contact) = self.tyre.contact(world, &found.plane) else { return Vec::new() };
+        let size = self.tyre.size;
+        let carcass = size.spring.deflection(Newtons::new(self.tyre.state.load), Pascals::new(self.tyre.pressure));
+        let n = contact.frame[0];
+        // The soil's give along the road's normal, as a drop of the floor.
+        let give = (contact.deflection - carcass.value()).max(0.0) / n.y.max(1e-6);
+        let rock = found.sample.surface_height.value() - found.sample.bedrock_clearance.value();
+        let road = found.plane.road.point.y;
+        let floor = (road - give).max(rock);
+        // Nothing to press where the soil held and no ground under the patch stands over the floor.
+        let highest = found.sample.point_heights.iter().map(|h| h.value()).fold(f64::NEG_INFINITY, f64::max);
+        if road - floor < UNIT.value() && highest - floor < UNIT.value() {
+            return Vec::new();
+        }
+        let half = half_length(size.free, carcass, size.construction).value();
+        let q = found.query;
+        let mut centre = q.centre;
+        centre[1] = Meters::new(floor);
+        let width = size.tread;
+        let most = found.sample.bearing.ultimate;
+        let reached = Meters::new((found.datum - floor).max(0.0));
+        let peak = found.sample.bekker.law.pressure(width, reached).value().min(most.value()).max(0.0);
+        let commit = PatchCommit {
+            owner: q.owner,
+            sub_id: q.sub_id,
+            centre,
+            forward: q.forward,
+            right: q.right,
+            length: Meters::new((2.0 * half).max(q.length.value())),
+            width,
+            peak_pressure: Pascals::new(peak),
+            plastic_sinkage: Meters::new(give),
+            slip_displacement: [Meters::new(0.0); 2],
+            lateral_berm_bias: 0.0,
+        };
+        remembered(ground, rut_edits(&commit), Meters::new(found.datum), width, most)
+            .into_iter()
+            .map(|edit| {
+                self.sub = self.sub.wrapping_add(1);
+                Commit { body: self.id, sub: self.sub, edit }
+            })
+            .collect()
+    }
+}

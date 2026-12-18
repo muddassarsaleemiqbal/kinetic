@@ -21,6 +21,7 @@
 //! the slip speed are read back as the next step's state.
 
 mod finish;
+mod ground;
 mod heat;
 mod prepare;
 mod road;
@@ -30,6 +31,7 @@ mod tests;
 mod turn;
 mod wheel;
 
+pub use ground::GroundTyre;
 pub use heat::BrakeHeat;
 pub use road::{ASPHALT_MODULUS, ASPHALT_POISSON, Plane, Road, RoadPoint, Soil};
 pub use wheel::Tyre;

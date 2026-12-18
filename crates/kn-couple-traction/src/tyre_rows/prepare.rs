@@ -13,26 +13,26 @@ use super::wheel::{IDLE_NORMAL, IDLE_SERIES, State, Tyre};
 use super::{Road, RoadPoint};
 
 /// Where the tyre meets its road this step.
-struct Contact {
+pub(super) struct Contact {
     /// The wheel's centre, where every row acts.
-    centre: DVec3,
+    pub(super) centre: DVec3,
     /// The contact point on the road.
-    point: DVec3,
+    pub(super) point: DVec3,
     /// The road's normal, the heading along it and the axle's line across it.
-    frame: [DVec3; 3],
+    pub(super) frame: [DVec3; 3],
     /// The camber's sine, the wheel's top leaning toward `across` positive.
-    camber: f64,
+    pub(super) camber: f64,
     /// The radial deflection, the loaded radius.
-    deflection: f64,
-    loaded: f64,
-    road: RoadPoint,
+    pub(super) deflection: f64,
+    pub(super) loaded: f64,
+    pub(super) road: RoadPoint,
 }
 
 impl Tyre {
     /// Where the tyre meets `road`, or `None` where it stands clear of it (or lies flat on it, its axle along the
     /// normal). The contact point is the rim's lowest point toward the road in the wheel's plane, `r_l` from the centre
     /// along the normal's part in that plane (a cambered wheel's patch centre, Pacejka 2012, §4.3).
-    fn contact(&self, world: &World, road: &impl Road) -> Option<Contact> {
+    pub(super) fn contact(&self, world: &World, road: &impl Road) -> Option<Contact> {
         let pose = world.pose(self.wheel)?;
         let centre = pose.position;
         let axle = pose.rotation * self.axle;
@@ -60,6 +60,12 @@ impl Tyre {
     /// Sets the rows for the coming step from `road` under the wheel: all idle where it stands clear. False where the
     /// wheel is gone or the world refused a row.
     pub fn prepare(&mut self, world: &mut World, road: &impl Road) -> bool {
+        self.prepare_held(world, road, f64::INFINITY)
+    }
+
+    /// [`Self::prepare`] on a road that carries no more than `most` newtons along its normal: the gas spring in series
+    /// with a ground that yields at that load and pushes nothing back (`super::ground`).
+    pub(super) fn prepare_held(&mut self, world: &mut World, road: &impl Road, most: f64) -> bool {
         let Some(c) = self.contact(world, road) else { return self.idle(world) };
         let Some((_, spin)) = world.velocity(self.wheel) else { return false };
         let h = world.settings().step.value();
@@ -80,7 +86,7 @@ impl Tyre {
             damping: 0.0,
             position: -load / tangent,
             least: 0.0,
-            most: f64::INFINITY,
+            most: most.max(0.0),
         };
         // The rolling transport `ω r_e` (a forward roll turns the wheel backward about its axle), gated.
         let half = half_length(size.free, deflection, size.construction);
@@ -128,7 +134,8 @@ impl Tyre {
         let side =
             |force: DVec3| [RowSide::Body { body: self.wheel, force, point: c.centre, moment: lever.cross(force) }];
         let spin_side = [RowSide::Body { body: self.wheel, force: DVec3::ZERO, point: c.centre, moment: axle }];
-        // About the normal less its part along the axle: the wheel's own rolling spin is no turn slip, since the camber's
+        // About the normal less its part along the axle: the wheel's own rolling spin is no turn slip, since the
+        // camber's
         // effect is already the tread's drift `k_γ sin γ` (Pacejka's camber term `(1 − ε_γ) Ω sin γ` with `ε_γ = 1`).
         let twist = n - axle * n.dot(axle);
         let turn_side = [RowSide::Body { body: self.wheel, force: DVec3::ZERO, point: c.centre, moment: twist }];

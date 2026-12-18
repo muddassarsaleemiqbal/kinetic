@@ -22,19 +22,20 @@
 //!
 //! After the step, where the support carried a load, the contact commits its patch: the rut is pressed to its lowest
 //! point and its soil pushed to the berms ([`kn_terrain::rut_edits`]), and the ground remembers the virgin pressure at
-//! the depth reached (capped by `q_u`). So the sinkage lives in the ground: the next wheel in the rut finds the rut floor
+//! the depth reached (capped by `q_u`). So the sinkage lives in the ground: the next wheel in the rut finds the rut
+//! floor
 //! as the surface and the remembered pressure as its depth, and a load no greater than the one that made the rut sinks
 //! no further (Holm 1969, multi-pass).
 
 use kn_math::DVec3;
 use kn_physics::{BodyId, ExternalKind, ExternalRowId, JointError, RowSide, World};
-use kn_terrain::{Commit, Edit, bank_law, rim_rut_edits, rut_edits, rut_floor, rut_height, sample};
+use kn_terrain::{Commit, compaction_ahead, ground_ahead, remembered, rim_rut_edits, rut_edits, rut_floor, sample};
 use kn_terrain_contact::{ContactOwner, MAX_SAMPLES, PatchCommit, PatchQuery, PatchSample};
 use kn_terrain_soil::Bekker;
 use kn_terrain_world::{CELL, CellPos, UNIT, World as Ground};
 use kn_units::{Meters, Newtons, Pascals, Radians};
 
-use super::soil::{Patch, bedrock, carried_load, climb, datum_of, entry, level, resistance, settled};
+use super::soil::{Patch, bedrock, carried_load, climb, datum_of, level, settled};
 
 /// A support row's gap when it has nothing under it: far past any step's motion.
 const IDLE: f64 = 1e6;
@@ -87,7 +88,8 @@ impl Shoe {
     }
 
     /// A rigid wheel on `body`, numbered `id`: its axle at `local` in the body's frame, rolling along the body's `x`
-    /// until steered ([`Self::steer`]), `radius` and `width` across. Its rows are added to `world`, holding nothing yet.
+    /// until steered ([`Self::steer`]), `radius` and `width` across. Its rows are added to `world`, holding nothing
+    /// yet.
     ///
     /// # Errors
     ///
@@ -260,25 +262,29 @@ impl Shoe {
         let patch = self.patch(frame);
         let query = self.query(patch, forward, right);
         let found = sample(ground, &query);
-        // Under the surface the contact has pressed in (the rut's floor is rounded up to a whole unit over it): the soil
+        // Under the surface the contact has pressed in (the rut's floor is rounded up to a whole unit over it): the
+        // soil
         // yielded to where it stands and pushes nothing back out, so it meets it there, not at the surface. The bedrock
-        // under the soil does not yield: the stroke is the way from the contact, or the surface where that is lower, down
-        // to the highest bedrock under the patch, and where the contact stands below the bedrock itself the row's gap is
-        // that overlap, pushed out as a rigid contact's is. Measured from the surface alone, the overlap was forgiven every step and a contact pressed past
+        // under the soil does not yield: the stroke is the way from the contact, or the surface where that is lower,
+        // down
+        // to the highest bedrock under the patch, and where the contact stands below the bedrock itself the row's gap
+        // is
+        // that overlap, pushed out as a rigid contact's is. Measured from the surface alone, the overlap was forgiven
+        // every step and a contact pressed past
         // the soil's bearing capacity punched through the bedrock (a pad on 4 m of wet clay fell 70 m in 5 s).
         let surface = found.surface_height.value();
         let rock = bedrock(ground, &Self::cells(&query)).min(surface);
         let left = low.y.min(surface) - rock;
         let (gap, stroke) = if left < 0.0 { (left, 0.0) } else { ((low.y - surface).max(0.0), left) };
         let ahead = patch.centre + forward * (self.way * (0.5 * patch.length + 0.5 * CELL.value()));
-        let onto = entry(ground, (ahead, right), self.width);
+        let onto = ground_ahead(ground, (ahead, right), Meters::new(self.width));
         let datum = if self.wheel {
             // A rolling wheel's depth is Bekker's sinkage under the ground its front arc meets, ahead of the rut it
             // presses. Read over its own rut, the datum is the rut's floor plus the depth the remembered pressure
             // reaches, and where the soil failed (the pressure capped at `q_u`) that falls short of the depth the
             // wheel reached: each time the patch came onto cells it had pressed, the depth was read too shallow, the
             // load too light, and the wheel sank on to bedrock (issue #111).
-            onto.iter().map(|&(_, d)| d).sum::<f64>() / 4.0
+            onto.iter().map(|&(_, d)| d.value()).sum::<f64>() / 4.0
         } else {
             // A shoe's datum is read from the ground under it when it comes onto it and kept while it stays on the same
             // cells. Read afresh every step, it would carry the memory's rounding (up to 0.021 % of the pressure, the
@@ -308,7 +314,8 @@ impl Shoe {
         };
         let shear = &found.shear;
         let strength = area * shear.cohesion.value() + carried * libm::tan(shear.friction.value());
-        let resist = resistance(ground, &found.bekker.law, &onto, self.width, low.y);
+        let resist =
+            compaction_ahead(ground, &found.bekker.law, &onto, Meters::new(self.width), Meters::new(low.y)).value();
         self.found = Some((found, patch));
         let side = |force: DVec3, moment: DVec3| [RowSide::Body { body: self.body, force, point: at, moment }];
         let [support, sideways, along] = self.rows;
@@ -333,7 +340,7 @@ impl Shoe {
 
     /// After the step: the rut the patch leaves on `ground` where the support carried a load, as the terrain's
     /// commits. Each cell remembers the virgin pressure at the depth reached through the law of the soil left at its
-    /// floor ([`bank_law`]), the law it is read back through.
+    /// floor ([`remembered`]), the law it is read back through.
     #[must_use]
     pub fn commits(&mut self, world: &World, ground: &Ground) -> Vec<Commit> {
         let (Some(force), Some([low, _, forward, right])) = (self.force(world), self.frame(world)) else {
@@ -368,19 +375,13 @@ impl Shoe {
             slip_displacement: [Meters::new(0.0); 2],
             lateral_berm_bias: 0.0,
         };
-        // A wheel cuts each cell to its rim over it, and each cell remembers the pressure at its own floor.
+        // A wheel cuts each cell to its rim over it, and each cell remembers the pressure at its own floor, through the
+        // law of the soil left there.
         let edits =
             if self.wheel { rim_rut_edits(&commit, (low, Meters::new(self.length))) } else { rut_edits(&commit) };
-        edits
+        remembered(ground, edits, Meters::new(datum), width, Pascals::new(most))
             .into_iter()
             .map(|edit| {
-                let edit = match edit {
-                    Edit::Press { cell, floor, berms, right, .. } => {
-                        let pressure = carried(&bank_law(ground, cell, floor), rut_height(floor).value());
-                        Edit::Press { cell, floor, pressure, berms, right }
-                    }
-                    other => other,
-                };
                 self.sub = self.sub.wrapping_add(1);
                 Commit { body: self.id, sub: self.sub, edit }
             })

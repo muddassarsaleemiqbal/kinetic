@@ -457,8 +457,13 @@ When `PatchSample.surface_class` is `Deformable`, `SnowOverSoil`, or `Submerged`
    tread's along and across compliance on soil is the secant of Janosi's thrust–slip curve over the tyre's own flat
    `2a`, at the last step's resultant slip over the soil's speed through the contact (the larger of the rolling and
    the ground speed, so a locked wheel skids at `i_s = 1`), with the cap the contact's Mohr–Coulomb strength and its
-   lugs' walls, mobilised in the tread's share. Sinkage, the entry arc and compaction resistance join from
-   `kn-couple-terrain` in the traction lab.
+   lugs' walls, mobilised in the tread's share.
+6. **As built (2026-12-18, `docs/decisions.md` §348):** `GroundTyre` stands the tyre on the terrain's ground. Its gas
+   spring is capped at the load the soil carries at its depth under the virgin datum: Bekker's rigid wheel of its free
+   radius while the soil there carries less than `p_g`, no cap once it carries `p_g`, so it sinks to Wong's lesser
+   of the two modes. It presses its patch to its deflected bottom, the cells remembering the pressure, and a bounded
+   row along its heading carries the compaction resistance of the ground ahead. TY-06's two pressures match Wong's
+   modes to the millimetre on loam. The sunk contour's longer shear contact and slip-sinkage are still to come.
 
 ---
 

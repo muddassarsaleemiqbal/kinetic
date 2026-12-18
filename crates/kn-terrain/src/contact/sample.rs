@@ -121,7 +121,7 @@ fn kind_under(world: &World, cell: CellPos) -> SoilKind {
 
 /// The least-squares plane `h = a + b f + c r` through the points' heights: its slopes `b`, `c` along the patch's
 /// two axes (none where the points do not span a plane).
-fn slopes(points: &[(f64, f64, f64)]) -> (f64, f64) {
+pub(super) fn slopes(points: &[(f64, f64, f64)]) -> (f64, f64) {
     let n = f64::from(u32::try_from(points.len()).unwrap_or(0));
     if n < 3.0 {
         return (0.0, 0.0);
