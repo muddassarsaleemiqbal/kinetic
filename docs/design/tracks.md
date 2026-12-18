@@ -194,8 +194,9 @@ row is static friction by itself and a parked machine holds on 30° (TR-06).
 - **Full detail:** a series row pair on each grounded link's contact.
 - **As built (decisions §334):** the LOD tier's rows are per station, not lumped per track: each station's along and
   across series rows carry its cell's Dahl bristle, spring `F_max η / K` with the deflection `z`, tread compliance
-  `|a| / (F_max η)` from the last step's slip, cap `F_max min(1, η)`; the normal row radiates as Lysmer's analog. Thrust
-  meets Wong's continuous law within 2.7 %; TR-06 holds on dense sand, and on brittle loam waits on issue #130.
+  `|a| / (F_max η)` from the last step's slip, cap `F_max min(1, η)`; the normal row radiates as Lysmer's analog and,
+  from §338, the along and across rows as Hall's sliding analog. Thrust meets Wong's continuous law within 3 %; TR-06
+  holds undisturbed on dense sand and on the table's brittle loam (§338, issue #130 closed).
 
 - **Grouser traction enhancement (Bekker 1956; Wong 2008, eqs. 2.41–2.44):**
   On deformable soil, each grouser of height `h_g` (`0.025–0.075 m` for single/double/triple steel grousers, `0` for flat
