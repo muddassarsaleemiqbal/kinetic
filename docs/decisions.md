@@ -15942,3 +15942,50 @@ ground ahead there: that is left open.
   Before they ran 26.8, 24.0, 5.0, 18.9, 2.1, 0.0 and 9.9 kN, the cells' steps under the fitted plane's lowest point.
 - C2 on T3's rolling loam (`--example c2 -- run 150`): its whole cycle, pushing, reversing and turning, for 150 s,
   sunk 36 mm to 72 mm, never thrown. Before: thrown at 18 s.
+
+## 375. The capture step's landing: the stance knee brought back straight, the rear foot lifted once the body has settled on it, and a sideways law on both feet (plan 1.33, part 16) (2026-12-18)
+
+**Context.** §366 left 85 N·s: two or three steps at one and two substeps. Traced at one substep: the capture step
+lands at 0.50 s with the pelvis at 0.80 of standing, the new stance knee bent. Its drive springs back to straight
+(2.5 Hz, critically damped), the pelvis rises at up to 0.86 m/s, and at the straight knee the body runs on upward off
+the foot: the stance foot's push falls from 1,670 N to 160 N by 0.73 s, just as the shift ends and the rear foot
+lifts. The stance foot then slides 8 cm back, the person stands with the centre of mass ahead of both feet, and steps
+twice more.
+
+**Decision.**
+- **The stance knee comes back along a minimum-jerk path.** At a capture step's touchdown its knee's flexion is read;
+  its target goes from there to straight over 0.4 s (Flash & Hogan 1985's path, as §366's lowering), not at once.
+  With this alone 85 N·s takes one step, but 95 and 100 N·s took two: their deeper dip (pelvis 0.75) still rose at
+  0.9 m/s, and the rear foot lifted while the body rose.
+- **The rear foot lifts once the body has settled on the stance leg**: §361's conditions, and the knee's return done
+  and the centre of mass's vertical speed under 0.1 m/s. Without this, 95 and 100 N·s take two steps at every
+  substep count.
+- **A standing ankle's twist goes slack only while both feet are down**, not only asked to stand. After a closing
+  step whose foot had not yet come down, both twists were slack and the body turned about the loaded foot at
+  1.3 rad/s (pelvis yaw), the free foot sliding; it then stepped again.
+- **Both feet standing, a sideways law.** §345's law was along the heading only, so after a closing step the weight
+  stayed on the stance foot, the other foot hung 6–16 mm over the ground for up to a second, and the person did not
+  stand still within 3 s. The same law now runs across the heading: the capture point's sideways part from the
+  ankles' midpoint (on an accelerating support, against `a_ff/ω²` that way, as §342), `p = ξ − a_ff/ω² − ξ̇*/ω +
+  k (ξ − a_ff/ω²)`, k = 2, clamped to the ankles' span plus 0.4 of the sole's width outside each (the swing's reach
+  across, §361). Between the ankles `p` is made by sharing the weight (each foot's share by where `p` lies between
+  them, its centre of pressure under its own ankle); past one ankle that foot carries all of it, its centre of
+  pressure out toward its edge. The shares go into each ankle's torque and the drives' static torques. In quiet
+  stance `p` is the midpoint and nothing changes (PER-04 (a) reads the same to 1e-9 m).
+- **While the rear foot closes up**, the stance foot brings the capture point toward the side it will land on, to
+  0.75 of the sole's sideways reach (3 cm), so less weight has to cross once both feet stand. Reversed, 80 N·s does
+  not stand still within 3 s.
+- **Tried and not kept:** a closing step that lands only once its foot carries 5 % or 20 % of the weight and its knee
+  is near its pressed bend (it landed later and settled later); both hips holding the pelvis upright while a standing
+  foot is light (no gain once the sideways law was in).
+
+**Checked (PER-02 (b) and the sweep).** 80 N·s: one substep, landed 0.762 m, capture point 0.801 m (0.039 apart),
+swing 0.383 s, still at 2.63 s; four substeps, 0.767 against 0.804 m (0.037), 2.60 s. Pushes of 60 to 100 N·s in
+steps of 5 at one, two and four substeps, and 62.5 to 102.5 in steps of 5 at the same, all take one step, never leave
+`Standing` and stand still within 3 s (2.38 to 2.78 s); 85 N·s at one substep takes one step and is still at 2.58 s
+(before: three steps, not standing at 3 s). The tests run every 5 N·s at one substep, 65 to 95 by 10 at two and
+60 to 100 by 10 at four. PER-02 (a), (c), (d), PER-03 (b), (c), PER-04 (a) and PER-07 are unchanged within their
+tolerances (PER-04 (a) level 0.61 mm and 0.024 mm, slope 0.63 mm and 0.008 mm).
+
+**Estimates (no public source in hand):** the knee's 0.4 s return; the 0.1 m/s vertical speed that counts as
+settled; the closing step's 0.75 of the sideways reach.

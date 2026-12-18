@@ -162,7 +162,8 @@ fn truck(t: f64) -> f64 {
 /// stance foot but 9 cm ahead of the capture point, which runs back over the deck faster than the swing reaches it.
 /// A second step follows at 2.21 s and the person falls at 2.32 s. Result: steps 2, fell, lean 67.9°. With 4
 /// substeps: 0.107 m at 0.5 s, the step called at 0.49 s lands at 0.62 s 6 cm behind the stance foot and 11 cm ahead
-/// of the capture point, and the person falls at 1.75 s (steps 1).
+/// of the capture point, and the person falls at 1.75 s (steps 1). After §375's knee return and sideways law: steps 1,
+/// fell, lean −83° (the body down).
 #[test]
 #[ignore = "PER-03 (a) facing forward: the capture step on an accelerating deck is not met yet (§363)"]
 fn per03a_truck_bed_dry_facing_forward() {

@@ -79,6 +79,8 @@ pub struct Person {
     pub(crate) anchors: [DVec3; 14],
     /// Each foot's stance row, shank against the ground it stands on, and that ground ([`crate::hold`]).
     pub(crate) stance_rows: [Option<(ExternalRowId, BodyId)>; 2],
+    /// The stance knee's return from the dip a capture step's landing leaves it in ([`crate::step`]).
+    pub(crate) rise: Option<crate::step::Rise>,
 }
 
 /// A drive row as last set: its axis (world), its kind's parts, and the error it was set from.
@@ -188,6 +190,7 @@ impl Person {
             support: crate::support::Support::default(),
             anchors,
             stance_rows: [None; 2],
+            rise: None,
         })
     }
 

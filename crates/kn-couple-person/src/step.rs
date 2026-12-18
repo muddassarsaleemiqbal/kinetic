@@ -21,13 +21,15 @@
 //!   stance hip holds the pelvis upright in the world (§2.3's trunk held to the upright); the free foot is held level,
 //!   as the feet stood before the step.
 //! - **Shifting.** At touchdown the weight moves onto the new foot, its centre of pressure following §2.1's law about
-//!   its own quiet-stance point, while the rear foot stays where it is and rolls onto its toes. Once the capture point
-//!   is at the quiet-stance point (or after 1 s) the rear foot lifts.
-//! - **Closing.** The rear foot swings up beside the stance foot, as far across as the feet stood. When it lands the
-//!   person stands again on both feet.
+//!   its own quiet-stance point, while the rear foot stays where it is and rolls onto its toes. The new stance knee,
+//!   bent by the landing, comes back straight along a minimum-jerk path over 0.4 s rather than springing back and
+//!   lifting the body off the foot. Once the capture point is at the quiet-stance point, the knee is back and the body
+//!   neither rises nor sinks (or after 1 s), the rear foot lifts (`docs/decisions.md` §375).
+//! - **Closing.** The rear foot swings up beside the stance foot, as far across as the feet stood, the stance foot
+//!   bringing the capture point toward it. When it lands the person stands again on both feet.
 
 mod gait;
 mod swing;
 
 pub use gait::Landing;
-pub(crate) use gait::{Gait, flat};
+pub(crate) use gait::{Gait, Rise, flat};

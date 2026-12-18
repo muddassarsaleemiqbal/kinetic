@@ -28,6 +28,15 @@ const OVER: f64 = 0.03;
 /// How long the foot takes to come down from its clearance onto the ground, s: the place it is lowered from is its
 /// ankle carried on this long at its speed (estimate, `docs/decisions.md` §366).
 const LOWERING: f64 = 0.1;
+/// How long the stance knee takes to come back straight from the dip a capture step's landing leaves it in, s
+/// (estimate, `docs/decisions.md` §375).
+const RISE: f64 = 0.4;
+/// The centre of mass's vertical speed under which the body counts as settled on the stance leg, m/s (estimate,
+/// §375).
+const SETTLED_RISE: f64 = 0.1;
+/// How far toward the closing foot, over the stance sole's sideways reach, the capture point is held while it
+/// closes up (estimate, §375).
+const INWARD: f64 = 0.75;
 /// When the foot is lowered at the latest, over the planned swing (estimate, §361).
 const LATE: f64 = 1.5;
 /// How far short of the capture point a step lands, m: a straight leg's touchdown takes about this much of the
@@ -81,7 +90,10 @@ impl Person {
                 landing.capture = xi;
             }
             let along = (xi - flat(st)).dot(heading) - stance.lead.value();
-            if (sw.t >= SHIFT_LEAST && along.abs() < SHIFTED) || sw.t > LONGEST_SHIFT {
+            // The stance leg back up from the landing's dip and the body no longer rising or sinking, so the rear foot
+            // never lifts while the body is carried up off the stance foot (§375).
+            let risen = self.rise.is_none_or(|r| r.t >= RISE) && self.centre_of_mass(world).1.y.abs() < SETTLED_RISE;
+            if (sw.t >= SHIFT_LEAST && along.abs() < SHIFTED && risen) || sw.t > LONGEST_SHIFT {
                 self.lift(world, sw.side, heading, Some((sw.aside, sw.sole)));
             } else {
                 self.gait = Gait::Swinging(Swing { t: sw.t + dt, ..sw });
@@ -133,8 +145,11 @@ impl Person {
         // sole's reach to the side (§2.1's law across the foot).
         let across = DVec3::Y.cross(heading);
         let lateral = (xi - base).dot(across);
-        let side = 0.4 * stance.sole_width.value();
-        let aside = across * det::clamp(lateral + GAIN * lateral, -side, side);
+        let side = crate::stand::SIDE_REACH * stance.sole_width.value();
+        // While the rear foot closes up, the capture point is brought toward the side it will land on, to the
+        // sole's inner edge but no further, so less of the weight has to cross once both feet stand (§375).
+        let inward = if sw.capture { 0.0 } else { INWARD * side * sw.aside.normalize_or(DVec3::ZERO).dot(across) };
+        let aside = across * det::clamp(lateral + GAIN * (lateral - inward), -side, side);
         if sw.capture && sw.phase != Phase::Shift {
             let toe = edge(stance, st, xi, heading);
             let remaining = Seconds::new(det::max(stance.swing.value() - sw.t, 0.0));
@@ -208,6 +223,7 @@ impl Person {
             set(leg.ankle, self.foot_offset(world, leg, sw.sole));
         }
         set(other.hip, self.pelvis_upright(world, other.hip));
+        set(other.knee, self.knee_return(world, 1 - sw.side));
         let weight = stance.mass.value() * G;
         let at = cop + DVec3::Y * st.y;
         let asked = (at - st).cross(DVec3::Y * weight);
@@ -226,6 +242,17 @@ impl Person {
             *slot = Some(Support { at, load: weight });
         }
         posture
+    }
+
+    /// The stance knee's offset on its way back to straight after a capture step's landing (`Rise`), straight once
+    /// [`RISE`] has passed, and the return moved on by a step; none for the other leg or with no landing.
+    fn knee_return(&mut self, world: &World, side: usize) -> Option<DQuat> {
+        let rise = self.rise.filter(|r| r.side == side)?;
+        let dt = world.settings().step.value();
+        self.rise = Some(super::Rise { t: rise.t + dt, ..rise });
+        let left = 1.0 - minimum_jerk(rise.t / RISE);
+        let axis = self.axes.get(Leg::of(side).knee.index())?.first().copied()?;
+        Some(DQuat::from_axis_angle(axis, rise.from * left))
     }
 
     /// The offset for the hip `joint` that holds the pelvis upright in the world, its thigh as it stands: the target

@@ -136,9 +136,11 @@ impl Person {
             Joint::AnkleRight => self.stance(world, 1, posture.ankle_torques.get(1).copied().flatten()),
             _ => false,
         };
-        // A twist spring is slack only while both feet stand: on one foot, the ground's grip alone would let the
-        // swinging leg turn the body about the stance foot.
-        let both = posture.ankle_torques.iter().all(Option::is_some);
+        // A twist spring is slack only while both feet stand, asked to and down: on one foot, the ground's grip alone
+        // would let the swinging leg turn the body about the stance foot, as it did a foot still in the air after a
+        // closing step (§375).
+        let both = posture.ankle_torques.iter().all(Option::is_some)
+            && [Segment::FootLeft, Segment::FootRight].iter().all(|f| self.ground_under(world, *f).is_some());
         for (k, (row, axis)) in rows.iter().zip(axes).enumerate() {
             let Some(row) = *row else { continue };
             let along = pp.rotation * axis;

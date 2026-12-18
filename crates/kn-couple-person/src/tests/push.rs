@@ -84,23 +84,28 @@ struct Stepped {
     standing: bool,
     /// The pelvis's lowest height over its height standing.
     lowest: f64,
+    /// Whether the fall machine ever left standing.
+    fell: bool,
 }
 
 /// Pushes the standing person forward at the pelvis with `impulse` N·s in one step of a world with `substeps`
-/// substeps, and holds it standing, stepping as it must, for 3 s.
+/// substeps, and holds it standing under the fall machine, stepping as it must, for 3 s.
 fn push_to_step(impulse: f64, substeps: usize) -> Stepped {
     let (mut world, mut person) = standing_with(DVec3::Y, Settings { substeps, ..Settings::default() });
     stand(&mut world, &mut person, 240);
     let pelvis = person.body(Segment::Pelvis).expect("pelvis");
     let at = world.pose(pelvis).expect("pose").position;
     let rate = 1.0 / world.settings().step.value();
-    let posture = person.standing_posture(&world, DVec3::X);
+    let posture = person.balance_posture(&world, DVec3::X);
     person.hold(&mut world, &posture);
     world.apply_force(pelvis, DVec3::X * impulse * rate, at);
     world.step();
-    let (mut still, mut settled, mut lowest) = (0, None, f64::INFINITY);
+    let (mut still, mut settled, mut lowest, mut fell) = (0, None, f64::INFINITY, false);
     for n in 0..720_u32 {
-        stand(&mut world, &mut person, 1);
+        let posture = person.balance_posture(&world, DVec3::X);
+        person.hold(&mut world, &posture);
+        world.step();
+        fell |= person.fall_state() != kn_person_balance::fall::State::Standing;
         lowest = lowest.min(world.pose(pelvis).expect("pose").position.y);
         still = if person.centre_of_mass(&world).1.length() < 0.02 { still + 1 } else { 0 };
         if still == 120 && settled.is_none() {
@@ -113,6 +118,7 @@ fn push_to_step(impulse: f64, substeps: usize) -> Stepped {
         settled,
         standing: person.is_standing(),
         lowest: lowest / at.y,
+        fell,
     }
 }
 
@@ -133,6 +139,7 @@ fn check_capture_step(s: &Stepped) {
         s.lowest
     );
     assert_eq!(s.steps, 1);
+    assert!(!s.fell);
     assert!((landing.ankle.x - landing.capture.x).abs() < 0.05, "{landing:?}");
     assert!(s.settled.is_some());
     assert!(s.standing);
@@ -152,4 +159,37 @@ fn per02b_one_capture_step() {
 #[test]
 fn per02b_one_capture_step_four_substeps() {
     check_capture_step(&push_to_step(80.0, 4));
+}
+
+/// Pushes of `impulses` N·s at `substeps` substeps: each takes one capture step, never falls, and stands still on
+/// both feet again within 3 s (`docs/decisions.md` §375).
+fn sweep(impulses: &[f64], substeps: usize) {
+    for &impulse in impulses {
+        let s = push_to_step(impulse, substeps);
+        eprintln!(
+            "{impulse} N·s, {substeps} substeps: {} steps, fell {}, settled {:?}, standing {}, pelvis down to {:.2}",
+            s.steps, s.fell, s.settled, s.standing, s.lowest
+        );
+        assert_eq!(s.steps, 1, "{impulse} N·s");
+        assert!(!s.fell, "{impulse} N·s");
+        assert!(s.standing && s.settled.is_some(), "{impulse} N·s");
+    }
+}
+
+/// PER-02 (b) over 60 to 100 N·s (Δv 0.75 to 1.25 m/s): every 5 N·s at one substep.
+#[test]
+fn per02b_sweep_one_substep() {
+    sweep(&[60.0, 65.0, 70.0, 75.0, 80.0, 85.0, 90.0, 95.0, 100.0], 1);
+}
+
+/// The sweep at two substeps, between the one-substep pushes' tens.
+#[test]
+fn per02b_sweep_two_substeps() {
+    sweep(&[65.0, 75.0, 85.0, 95.0], 2);
+}
+
+/// The sweep at four substeps, at the tens (80 N·s is [`per02b_one_capture_step_four_substeps`]).
+#[test]
+fn per02b_sweep_four_substeps() {
+    sweep(&[60.0, 70.0, 90.0, 100.0], 4);
 }

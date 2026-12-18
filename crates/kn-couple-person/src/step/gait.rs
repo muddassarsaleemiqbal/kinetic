@@ -59,6 +59,19 @@ pub(crate) struct Swing {
     pub(crate) capture: bool,
 }
 
+/// The stance knee's return to straight after a capture step's landing: the leg that landed is bent by the
+/// collision, and a spring on a straight target sends the body up at a metre a second, which lifts it off the foot
+/// (`docs/decisions.md` §375). The target instead comes back to straight along a minimum-jerk path.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Rise {
+    /// The leg that landed: 0 left, 1 right.
+    pub(crate) side: usize,
+    /// Its knee's flexion at touchdown, rad.
+    pub(crate) from: f64,
+    /// Seconds since touchdown.
+    pub(crate) t: f64,
+}
+
 /// A capture step's landing, world, on the ground plane.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Landing {
@@ -104,6 +117,16 @@ impl Person {
         let (c, v) = self.centre_of_mass(world);
         let w = omega(world.settings().gravity.length(), c.y - ground);
         (flat(c + (v - self.support.velocity) / w - self.support.feed / (w * w)), w)
+    }
+
+    /// The flexion of `joint` from its rest about its first drive axis, rad: the angle `a` for which the child stands
+    /// at `R_p · Q(axis, a) · rest`, read as the rotation vector's part along that axis.
+    pub(crate) fn flexion(&self, world: &World, joint: Joint) -> Option<f64> {
+        let i = joint.index();
+        let pp = world.pose(*self.bodies.get(joint.parent().index())?)?.rotation;
+        let pc = world.pose(*self.bodies.get(joint.child().index())?)?.rotation;
+        let axis = self.axes.get(i)?.first().copied()?;
+        Some(kn_math::rotation_vector(pp.inverse() * pc * self.rest.get(i)?.inverse()).dot(axis))
     }
 
     /// The ground's height under foot `side`, from its ankle.
@@ -170,12 +193,14 @@ impl Person {
         if !swing.capture {
             self.gait = Gait::Standing;
             self.pike = (0.0, 0.0);
+            self.rise = None;
             return;
         }
         let leg = Leg::of(swing.side);
         let ankle = self.ankle(world, leg.ankle).map_or(DVec3::ZERO, flat);
         let (capture, _) = self.whole_capture(world, swing.ground);
         self.landing = Some(Landing { predicted: swing.predicted, ankle, capture, swing: swing.t });
+        self.rise = self.flexion(world, leg.knee).map(|from| Rise { side: swing.side, from, t: 0.0 });
         self.steps = self.steps.saturating_add(1);
         let rear = Leg::of(1 - swing.side);
         let Some(from) = self.ankle(world, rear.ankle) else {

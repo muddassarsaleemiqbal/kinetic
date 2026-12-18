@@ -25,6 +25,8 @@ pub(crate) struct Support {
     pub(crate) feed: DVec3,
     /// The feed-forward's lean along the heading last step, `a_ff / ω²`, m.
     pub(crate) shift: f64,
+    /// The same across the heading, m.
+    pub(crate) shift_across: f64,
     gate: Gate,
 }
 

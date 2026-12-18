@@ -2,11 +2,12 @@
 //! ankles cannot hold it (§2.1).
 //!
 //! Standing, the body is a stiff pendulum on its ankles, and the ankles move the centre of pressure under the soles
-//! to bring the capture point to the quiet-stance point 4 cm ahead of them (`docs/decisions.md` §341). The torques
-//! are set outright, between each shank and the ground under its foot ([`crate::hold`]), and low-passed: a spring on
-//! the shank's angle, tried first, overshot the lean and tipped the body onto its toes. On a slope the feet lie on the
-//! ground and the legs stand upright; the weight's line is vertical, so the same law holds with the soles' reach
-//! measured across the ground.
+//! to bring the capture point to the quiet-stance point 4 cm ahead of them (`docs/decisions.md` §341). Across the
+//! heading the same law shares the weight between the feet, bringing the capture point over the ankles' midpoint
+//! (§375). The torques are set outright, between each shank and the ground under its foot ([`crate::hold`]), and
+//! low-passed: a spring on the shank's angle, tried first, overshot the lean and tipped the body onto its toes. On a
+//! slope the feet lie on the ground and the legs stand upright; the weight's line is vertical, so the same law holds
+//! with the soles' reach measured across the ground.
 
 use kn_math::{DQuat, DVec3, det};
 use kn_person_balance::lipm::{G, Stance};
@@ -20,6 +21,9 @@ use crate::step::Gait;
 
 /// The share of the weight the swing foot is pressed with while a step is called (estimate, §361).
 const ANTICIPATION: f64 = 0.8;
+/// How far out past its ankle, over the sole's width, a foot's centre of pressure may go across the heading: the
+/// swing's 0.4 (estimate, §361).
+pub(crate) const SIDE_REACH: f64 = 0.4;
 /// The capture point's tracking gain (§2.1).
 const GAIN: f64 = 2.0;
 /// The ankle torques' low-pass corner, Hz: estimate (`docs/decisions.md` §345).
@@ -99,24 +103,28 @@ impl Person {
         let (heel, toe) = self.reach_along(world, heading);
         // On a support that accelerates, the lean over the resting centre of pressure: `ξ* = x_rest + a_ff / ω²`,
         // and the law `p = ξ − a_ff/ω² − ξ̇*/ω + k (ξ − ξ*)` (§342).
-        let shift = self.support.feed.dot(heading) / (omega * omega);
         let dt = world.settings().step.value();
+        let shift = self.support.feed.dot(heading) / (omega * omega);
         let rate = if dt > 0.0 { (shift - self.support.shift) / dt } else { 0.0 };
         self.support.shift = shift;
         let target = stance.lead.value() + shift;
         let p = det::clamp(xi - shift - rate / omega + GAIN * (xi - target), heel, toe);
-        let half = 0.5 * stance.mass.value() * G;
-        let torque = |j: Joint| {
-            let a = self.ankle(world, j)?;
-            // Each foot's centre of pressure sits level with its own ankle across the body, `p` along it; the
-            // ground's push there turns the shank about the ankle by `d × (N ŷ)`.
-            let d = heading * (p + (ankles - a).dot(heading));
-            Some(d.cross(DVec3::Y * half))
+        let (shares, offsets) = self.across_feet(world, heading, (ankles, com, rel, omega));
+        let weight = stance.mass.value() * G;
+        let ankle = [self.ankle(world, Joint::AnkleLeft), self.ankle(world, Joint::AnkleRight)];
+        let across = DVec3::Y.cross(heading);
+        // Each foot's centre of pressure: `p` along the heading from the ankles' midpoint, and across, under its own
+        // ankle or past it toward the side the law leans to; the ground's push there turns the shank about the ankle
+        // by `d × (N ŷ)`.
+        let cop = |i: usize| {
+            let a = ankle.get(i).copied().flatten()?;
+            let d = heading * (p + (ankles - a).dot(heading)) + across * offsets.get(i).copied().unwrap_or(0.0);
+            Some((a, d, weight * shares.get(i).copied().unwrap_or(0.5)))
         };
         let soles = [Segment::FootLeft, Segment::FootRight].map(|f| self.sole_support(world, f, &stance, 0.5));
-        let asked = [torque(Joint::AnkleLeft), torque(Joint::AnkleRight)];
+        let asked = [cop(0).map(|(_, d, n)| d.cross(DVec3::Y * n)), cop(1).map(|(_, d, n)| d.cross(DVec3::Y * n))];
         // Low-passed at 8 Hz, so a step's change of torque never rings the foot on its contact.
-        let k = 1.0 - det::exp(-core::f64::consts::TAU * SMOOTHING * world.settings().step.value());
+        let k = 1.0 - det::exp(-core::f64::consts::TAU * SMOOTHING * dt);
         let mut out = [None; 2];
         for ((o, last), a) in out.iter_mut().zip(self.ankle_torques.iter_mut()).zip(asked) {
             if let Some(a) = a {
@@ -125,12 +133,43 @@ impl Person {
                 *o = Some(*last);
             }
         }
-        let feet = [Joint::AnkleLeft, Joint::AnkleRight].map(|j| {
-            let a = self.ankle(world, j)?;
-            let at = a + heading * (p + (ankles - a).dot(heading));
-            Some(Support { at, load: half })
-        });
+        let feet = [
+            cop(0).map(|(a, d, load)| Support { at: a + d, load }),
+            cop(1).map(|(a, d, load)| Support { at: a + d, load }),
+        ];
         (Posture { soles, ankle_torques: out, feet, ..Posture::default() }, xi - shift, heel, toe)
+    }
+
+    /// The law across the heading on both feet (§2.1, its sideways half): the centre of pressure that brings the
+    /// capture point back over the ankles' midpoint (on an accelerating support, over its equilibrium `a_ff/ω²` to
+    /// the side), clamped to the reach of the soles. Between the ankles it is made by sharing the weight between the
+    /// feet, each foot's centre of pressure under its own ankle; past one ankle that foot carries it all, its centre
+    /// of pressure out toward its edge (§375). Each foot's share of the weight and its centre of pressure's offset
+    /// across, left then right.
+    fn across_feet(
+        &mut self,
+        world: &World,
+        heading: DVec3,
+        (mid, com, rel, omega): (DVec3, DVec3, DVec3, f64),
+    ) -> ([f64; 2], [f64; 2]) {
+        let stance = Stance::of(&self.layout);
+        let across = DVec3::Y.cross(heading);
+        let dt = world.settings().step.value();
+        let lateral = (com - mid).dot(across) + rel.dot(across) / omega;
+        let shift = self.support.feed.dot(across) / (omega * omega);
+        let rate = if dt > 0.0 { (shift - self.support.shift_across) / dt } else { 0.0 };
+        self.support.shift_across = shift;
+        let place =
+            [Joint::AnkleLeft, Joint::AnkleRight].map(|j| self.ankle(world, j).map_or(0.0, |a| (a - mid).dot(across)));
+        let [left, right] = place;
+        let side = SIDE_REACH * stance.sole_width.value();
+        let (low, high) = (det::min(left, right), det::max(left, right));
+        let p = det::clamp(lateral - shift - rate / omega + GAIN * (lateral - shift), low - side, high + side);
+        let span = left - right;
+        let w_left = if span.abs() > 1e-6 { det::clamp((p - right) / span, 0.0, 1.0) } else { 0.5 };
+        let past = p - det::clamp(p, low, high);
+        let offsets = [if w_left >= 1.0 { past } else { 0.0 }, if w_left <= 0.0 { past } else { 0.0 }];
+        ([w_left, 1.0 - w_left], offsets)
     }
 
     /// The hip strategy (§2.1, Pratt et al. 2006's flywheel): once the capture point leaves the soles' reach, the
