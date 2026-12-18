@@ -8,8 +8,8 @@
 //!
 //! `ψ₀` is the shutoff pressure, `φ_max` free delivery, `η` the fan's peak efficiency and `λ₀` its windage with no
 //! flow. Written out, `Δp = ρ ψ₀ (D² ω|ω| − Q|Q| / (φ_max² D⁴))`, so a stopped fan is the resistance its blades make,
-//! and past free delivery (ram air through a slow fan) its pressure rise turns negative and the air drives it. At one `φ`,
-//! flow goes as `ω`, pressure as `ω²`, power as `ω³` and torque as `ω²`: halving the speed halves the flow and
+//! and past free delivery (ram air through a slow fan) its pressure rise turns negative and the air drives it. At one
+//! `φ`, flow goes as `ω`, pressure as `ω²`, power as `ω³` and torque as `ω²`: halving the speed halves the flow and
 //! quarters the torque. The torque is `P ω / (ω² + ω_c²)` with `ω_c` = 1 rad/s, so a stopped fan in a ram flow
 //! feels none rather than an unbounded one; above a few rad/s that is `P / ω` to 1e-4.
 //!

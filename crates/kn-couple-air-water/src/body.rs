@@ -1,0 +1,168 @@
+//! A body in the air (§6.1): its built shape's panels and rods and its wings, loaded each step by the air moving past
+//! it, the stiff part of that load taken implicitly.
+//!
+//! Each step, at the body's motion `x₀ = (v, ω)` (its own axes, about its centre of mass, which is its origin), the
+//! wrench `F₀` is worked out with the shape's occlusion table and every wing's lifting line, and so is its velocity
+//! Jacobian `C = −∂F/∂x`, here by central differences of the same model (12 more evaluations; the analytic form of
+//! §6.1 is speed work). Its symmetric positive semidefinite part `P` ([`crate::Split`]) goes to the physics as the
+//! body's damping, which takes `−P x₁` at the end of the step implicitly; the explicit wrench applied is `F₀ + P x₀`,
+//! so over the step the body feels `F₀ − P (x₁ − x₀)`: the whole force at `x₀`, its stiff part backward Euler, and the
+//! rest of the Jacobian (the skew and negative parts that make galloping and stall flutter) explicit.
+
+use kn_aero_surface::{Flow, Occlusion, Shape, Wing, Wrench};
+use kn_math::{DQuat, DVec3};
+use kn_physics::{BodyDamping, BodyId, World};
+use kn_units::{KilogramsPerCubicMeter, MetersPerSecond, PascalSeconds};
+
+use crate::Split;
+
+/// The velocity step of the central differences, as a fraction of the air's speed (at least 1 mm/s).
+const PROBE: f64 = 1e-4;
+
+/// The air a body is in, at its centre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Medium {
+    /// The wind, world axes, m/s.
+    pub wind: DVec3,
+    /// Density.
+    pub density: KilogramsPerCubicMeter,
+    /// Dynamic viscosity.
+    pub viscosity: PascalSeconds,
+    /// The speed of sound.
+    pub sound: MetersPerSecond,
+}
+
+/// A wing on a body: a point `p` of the wing's axes is `origin + turn · p` in the body's.
+#[derive(Clone, Debug)]
+pub struct Mounted {
+    /// The wing.
+    pub wing: Wing,
+    /// Its origin, body axes.
+    pub origin: DVec3,
+    /// Its axes' turn from the body's.
+    pub turn: DQuat,
+}
+
+/// A body's aerodynamics.
+#[derive(Clone, Debug)]
+pub struct AeroBody {
+    /// The body.
+    pub body: BodyId,
+    /// Its skin and rods, body axes.
+    pub shape: Shape,
+    /// Its wings.
+    pub wings: Vec<Mounted>,
+    occlusion: Occlusion,
+    length: f64,
+    last: Wrench,
+}
+
+impl AeroBody {
+    /// `body` with `shape` and `wings`; the occlusion table is built here (again with [`AeroBody::reshape`]).
+    #[must_use]
+    pub fn new(body: BodyId, shape: Shape, wings: Vec<Mounted>) -> Self {
+        let mut out = Self {
+            body,
+            shape: Shape::default(),
+            wings,
+            occlusion: Occlusion::default(),
+            length: 1.0,
+            last: Wrench::default(),
+        };
+        out.reshape(shape);
+        out
+    }
+
+    /// Changes the shape (a door opened, a panel torn off) and builds its occlusion table again.
+    pub fn reshape(&mut self, shape: Shape) {
+        self.occlusion = Occlusion::build(&shape);
+        let reach = shape.panels.iter().map(|p| p.centroid.length()).fold(0.0, f64::max);
+        self.length = kn_math::det::max(reach * 2.0, 0.1);
+        self.shape = shape;
+    }
+
+    /// The wrench applied at the last step, body axes about its centre, at the motion it started from.
+    #[must_use]
+    pub fn last(&self) -> Wrench {
+        self.last
+    }
+
+    /// Works out the air's wrench and its damping and puts both on the body for the coming step. Returns `false`,
+    /// doing nothing, for a body the world does not move.
+    pub fn load(&mut self, world: &mut World, medium: &Medium) -> bool {
+        let (Some(pose), Some((v, w))) = (world.pose(self.body), world.velocity(self.body)) else { return false };
+        let back = pose.rotation.inverse();
+        let (wind, v, w) = (back * medium.wind, back * v, back * w);
+        let mut wings = self.wings.clone();
+        let applied = self.wrench(&mut wings, medium, wind - v, w);
+        let dv = PROBE * kn_math::det::max((wind - v).length(), 10.0);
+        let dw = dv / self.length;
+        let mut c = Split::default();
+        for k in 0..6 {
+            let (sv, sw) = if k < 3 { (unit(k) * dv, DVec3::ZERO) } else { (DVec3::ZERO, unit(k - 3) * dw) };
+            let up = self.wrench(&mut wings.clone(), medium, wind - v - sv, w + sw);
+            let down = self.wrench(&mut wings.clone(), medium, wind - v + sv, w - sw);
+            let h = 2.0 * if k < 3 { dv } else { dw };
+            for (block, d) in [up.force - down.force, up.moment - down.moment].iter().enumerate() {
+                for (r, x) in [d.x, d.y, d.z].iter().enumerate() {
+                    c.set(block * 3 + r, k, -x / h);
+                }
+            }
+        }
+        // The solve at the body's own motion warms the wings' circulation for the next step.
+        self.wings = wings;
+        let p = c.positive_part(self.length);
+        let damping = BodyDamping { linear: p.block(0, 0), coupling: p.block(0, 3), angular: p.block(3, 3) };
+        let (force, moment) = if world.set_body_damping(self.body, damping) {
+            let (pf, pm) = p.apply(v, w);
+            (applied.force + pf, applied.moment + pm)
+        } else {
+            world.set_body_damping(self.body, BodyDamping::NONE);
+            (applied.force, applied.moment)
+        };
+        apply(world, self.body, pose.position, pose.rotation * force, pose.rotation * moment);
+        self.last = applied;
+        true
+    }
+
+    /// The wrench, body axes about the centre, with the air at `air` relative to the centre and the body turning at
+    /// `spin`.
+    fn wrench(&self, wings: &mut [Mounted], medium: &Medium, air: DVec3, spin: DVec3) -> Wrench {
+        let flow = Flow { air, spin, density: medium.density, viscosity: medium.viscosity };
+        let mut total = self.shape.loads(&flow, Some(&self.occlusion));
+        for m in wings.iter_mut() {
+            let back = m.turn.inverse();
+            let local: Vec<DVec3> =
+                m.wing.control_points().map(|p| back * (air - spin.cross(m.origin + m.turn * p))).collect();
+            let loads = m.wing.solve(&local, medium.density, medium.sound);
+            let force = m.turn * loads.force;
+            total.force += force;
+            total.moment += m.turn * loads.moment + m.origin.cross(force);
+        }
+        total
+    }
+}
+
+/// The unit vector along axis `k`.
+fn unit(k: usize) -> DVec3 {
+    match k {
+        0 => DVec3::X,
+        1 => DVec3::Y,
+        _ => DVec3::Z,
+    }
+}
+
+/// Puts `force` at the body's centre and `moment` as a couple of two equal and opposite forces (world axes).
+fn apply(world: &mut World, body: BodyId, centre: DVec3, force: DVec3, moment: DVec3) {
+    world.apply_force(body, force, centre);
+    let m2 = moment.length_squared();
+    if m2 > 0.0 {
+        let arm = moment.any_orthonormal_vector();
+        let push = moment.cross(arm) * 0.5;
+        world.apply_force(body, push, centre + arm);
+        world.apply_force(body, -push, centre - arm);
+    }
+}
+
+#[cfg(test)]
+mod tests;

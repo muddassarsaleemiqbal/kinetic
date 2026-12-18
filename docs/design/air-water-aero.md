@@ -236,9 +236,9 @@ axes):
 **As built (decision §264, plan 1.21).** Each panel is projected as a parallelogram and each grid cell's centre is
 followed through the panels it lies in, by depth (ties by index), in floating point; panels meeting at one depth do
 not hide each other. A panel smaller than a cell or not facing the direction is judged by one line back up the flow
-from its centre stood just off its outer side (the direction mirrored in its plane when it comes from behind). The blend weights the three
-nearest directions by how much nearer each is than the fourth. Windward panels look up the flow's direction, leeward
-ones the opposite. Rods neither cast nor receive shadows yet; the caller rebuilds the table when the shape changes.
+from its centre stood just off its outer side (the direction mirrored in its plane when it comes from behind). The
+blend weights the three nearest directions by how much nearer each is than the fourth. Windward panels look up the
+flow's direction, leeward ones the opposite. Rods neither cast nor receive shadows yet; the caller rebuilds the table when the shape changes.
 
 ---
 
@@ -539,6 +539,14 @@ High-speed wings, tailplanes and spinning rotor blades create stiff aerodynamic 
   These instabilities grow at 0.1–3 Hz, far below the step rate, so explicit treatment is accurate.
 - Rotor mast torque, propeller torque and fan shaft torque couple via `kn_physics::Drive::Torque { torque, damping }`
   using analytical $-\partial Q / \partial \Omega$.
+
+**As built (decision §274, plan 1.21).** `kn-couple-air-water`'s `AeroBody` reads the wrench `F₀` at the body's motion
+and `C = −∂F/∂(v, ω)` by central differences (six extra wrench evaluations; the analytic Jacobian waits for the speed
+phase). It takes the positive part of `sym(C)` in the units `(v, L ω)`, `L` the body's size, by cyclic Jacobi with the
+negative eigenvalues dropped (Higham 1988), and hands it to `kn-physics` as `BodyDamping`; the force applied is
+`F₀ + P x₀`, so that with the implicit `−P x` the body feels `F₀` at the start of the step plus only the remainder's
+change. The moment goes on as a couple. If the world refuses the damping, `F₀` alone is applied. `CoolingPath` sets
+each core's air from the duct's operating point, the cores in series one step lagged.
 
 ### 6.2 Cache-friendly SoA layout
 

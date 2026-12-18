@@ -12827,3 +12827,26 @@ ramping tenfold across 75–90 °C. It gives no curve, no `C_ram` and no shutter
 
 **Effect.** New crate `kn-aero-duct` (`airwater`, rank 10). AERO-09's airflow green: 1.80 kg/s, 181.9 Pa, 8.33 N·m
 by hand; half speed gives half the flow and a quarter of the torque.
+
+## 274. The aero wrench is read with a finite-difference Jacobian; its symmetric positive part goes to the solver as damping, the rest explicitly; the cooling cores lag one step (plan 1.21, part 7, AERO-09's heat) (2026-12-18)
+
+**Context.** §6.1 asks each `AeroBody` for its wrench `F₀` and the analytical 6×6 `C = −∂F/∂(v, ω)`, the symmetric
+positive part implicit through `BodyDamping`, the remainder explicit, so galloping and stall flutter survive. The
+analytic Jacobian of the lifting line plus the panels with occlusion is long to write and to keep right. AERO-09's heat
+half (77.04 kW at 2,200 rpm) needs the duct's airflow in the radiator element, which only a coupling crate may join.
+
+**Decision.**
+- **`C` by central differences** of the wrench, probe `10⁻⁴ max(|air|, 10 m/s)` in `v` and that over the body's size
+  in `ω`. Six extra evaluations a body a step; the analytic Jacobian is a speed-phase task (owner: speed work last).
+- **The positive part of `sym(C)`** in `(v, L ω)` units, by 6×6 cyclic Jacobi (Golub and Van Loan §8.5.1), negative
+  eigenvalues set to zero: the nearest positive semidefinite matrix in the Frobenius norm (Higham 1988). The
+  antisymmetric part and the negative eigenvalues stay explicit, so galloping is not damped away.
+- **Applied as `F₀ + P x₀`** at the centre of mass, so the implicit `−P x` makes the step see `F₀` at its start. The
+  moment is a pair of equal and opposite forces. A world that refuses the damping gets `F₀` alone.
+- **The cooling cores run in series, one step lagged:** each core's air inlet is the previous core's outlet from the
+  last step. At 240 Hz that lag is 4 ms against the air's transit of tens of milliseconds.
+
+**Effect.** New crate `kn-couple-air-water` (`couple`, rank 21). A falling 30 kg/m³ cube reaches 21.27 m/s, the hand
+terminal speed, to 0.1 %; a 20 g plate in a 20 m/s wind never passes the wind (explicit would reach 29.8 m/s in one
+step). AERO-09 green: 77.04 kW at 2,200 rpm and 52.32 kW at 1,100 rpm within 1 %. AERO-14 (galloping) waits for the
+iced-cable fixture.
