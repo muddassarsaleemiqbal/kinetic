@@ -38,6 +38,9 @@ pub struct Posture {
     /// Each foot's support, left then right, where it stands: its share of the weight through its centre of
     /// pressure, for the drives' static torques ([`crate::statics`]).
     pub feet: [Option<Support>; 2],
+    /// Whether each leg swings free, left then right: its hip, knee and ankle then move the leg alone, on the
+    /// swing's gains ([`crate::Gain::swinging`]).
+    pub free: [bool; 2],
     /// The drives' stiffness share of their own (1 standing; a braced fall's sixth).
     pub stiffness: f64,
     /// The drives' damping ratio.
@@ -53,6 +56,7 @@ impl Default for Posture {
             soles: [None; 2],
             ankle_torques: [None; 2],
             feet: [None; 2],
+            free: [false; 2],
             stiffness: 1.0,
             damping_ratio: 1.0,
         }
@@ -103,11 +107,17 @@ impl Person {
 
     fn hold_joint(&mut self, world: &mut World, joint: Joint, posture: &Posture, statics: DVec3) {
         let i = joint.index();
+        let free = match joint {
+            Joint::HipLeft | Joint::KneeLeft | Joint::AnkleLeft => posture.free.first().copied().unwrap_or(false),
+            Joint::HipRight | Joint::KneeRight | Joint::AnkleRight => posture.free.get(1).copied().unwrap_or(false),
+            _ => false,
+        };
+        let gains = if free { &self.swing_gains } else { &self.gains };
         let (Some(e), Some(rows), Some(axes), Some(gain), Some(&id), Some(&parent)) = (
             self.error(world, joint, posture),
             self.rows.get(i).copied(),
             self.axes.get(i).copied(),
-            self.gains.get(i).copied(),
+            gains.get(i).copied(),
             self.joints.get(i),
             self.bodies.get(joint.parent().index()),
         ) else {
@@ -126,6 +136,9 @@ impl Person {
             Joint::AnkleRight => self.stance(world, 1, posture.ankle_torques.get(1).copied().flatten()),
             _ => false,
         };
+        // A twist spring is slack only while both feet stand: on one foot, the ground's grip alone would let the
+        // swinging leg turn the body about the stance foot.
+        let both = posture.ankle_torques.iter().all(Option::is_some);
         for (k, (row, axis)) in rows.iter().zip(axes).enumerate() {
             let Some(row) = *row else { continue };
             let along = pp.rotation * axis;
@@ -139,7 +152,7 @@ impl Person {
             let x = e.dot(along) - if g.stiffness > 0.0 { statics.dot(along) / g.stiffness } else { 0.0 };
             // A standing foot's pitch is the stance row's and its yaw the ground's: a twist spring there fights the
             // other foot's through the pelvis, and the preload walked the person 1.7 mm in 9 s on its friction.
-            if standing && (k == 0 || k == 2) {
+            if standing && (k == 0 || (k == 2 && both)) {
                 // Slack: a token spring held at no force.
                 let slack = RowSet { axis: along, stiffness: f64::NAN, damping: 0.0, least: 0.0, most: 0.0 };
                 if self

@@ -16,6 +16,9 @@ use crate::statics::beyond;
 
 /// The drives' natural frequency, rad/s: 2.5 Hz (estimate, `docs/decisions.md` §345).
 const FREQUENCY: f64 = 2.5 * core::f64::consts::TAU;
+/// A swinging leg's drives' natural frequency on the leg alone, rad/s: 6 Hz (estimate, `docs/decisions.md` §361),
+/// so a 0.2 s swing is tracked; the hip's torque cap bounds it well before this matters.
+const SWING_FREQUENCY: f64 = 6.0 * core::f64::consts::TAU;
 
 /// One joint's drive.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +58,20 @@ impl Gain {
         }
     }
 
+    /// `joint`'s drive while its leg swings free: the load is the leg beyond the joint, not the body above it,
+    /// critically damped at [`SWING_FREQUENCY`]. Joints off the legs keep [`Gain::of`].
+    #[must_use]
+    pub fn swinging(layout: &Layout, joint: Joint) -> Self {
+        let standing = Self::of(layout, joint);
+        if !is_leg(joint) {
+            return standing;
+        }
+        let anchor = layout.joint(joint).map_or(DVec3::ZERO, |p| p.anchor);
+        let i: f64 = layout.segments.iter().filter(|s| beyond(s.segment, joint)).map(|s| own_inertia(s, anchor)).sum();
+        let w = SWING_FREQUENCY;
+        Self { stiffness: w * w * i, damping: 2.0 * w * i, ..standing }
+    }
+
     /// The least and greatest torque on drive axis `k` (0 flexion, 1 abduction, 2 twist).
     #[must_use]
     pub fn caps(&self, k: usize) -> (f64, f64) {
@@ -88,18 +105,21 @@ fn gravity_stiffness(layout: &Layout, joint: Joint) -> f64 {
 /// The inertia about `joint` of what it holds up standing, kg·m².
 fn load_inertia(layout: &Layout, joint: Joint) -> f64 {
     let anchor = layout.joint(joint).map_or(DVec3::ZERO, |p| p.anchor);
-    let leg = matches!(
+    let leg = is_leg(joint);
+    layout.segments.iter().filter(|s| beyond(s.segment, joint) != leg).map(|s| own_inertia(s, anchor)).sum()
+}
+
+/// A segment's inertia about `anchor`: its mass at its distance, plus its largest own moment, kg·m².
+fn own_inertia(s: &kn_person_body::SegmentBody, anchor: DVec3) -> f64 {
+    let r = s.centre - anchor;
+    let [long, trans, sag] = s.inertia.map(|x| x.value());
+    s.mass.value() * r.length_squared() + det::max(long, det::max(trans, sag))
+}
+
+/// Whether `joint` is a hip, knee or ankle.
+pub(crate) fn is_leg(joint: Joint) -> bool {
+    matches!(
         joint,
         Joint::HipLeft | Joint::HipRight | Joint::KneeLeft | Joint::KneeRight | Joint::AnkleLeft | Joint::AnkleRight
-    );
-    layout
-        .segments
-        .iter()
-        .filter(|s| beyond(s.segment, joint) != leg)
-        .map(|s| {
-            let r = s.centre - anchor;
-            let [long, trans, sag] = s.inertia.map(|x| x.value());
-            s.mass.value() * r.length_squared() + det::max(long, det::max(trans, sag))
-        })
-        .sum()
+    )
 }

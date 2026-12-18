@@ -1,0 +1,224 @@
+//! A swing's posture: the stance foot carrying the weight, the free leg on its way to its target.
+
+use kn_math::{DQuat, DVec3, det};
+use kn_person_balance::lipm::{G, Stance, capture_step};
+use kn_person_body::Joint;
+use kn_physics::World;
+use kn_units::Seconds;
+
+use super::gait::{Gait, Phase, Swing, flat};
+use crate::hold::Posture;
+use crate::leg::{Bend, Leg};
+use crate::rig::Person;
+use crate::statics::Support;
+
+/// How high the raised foot's ankle is aimed over its height standing, over the stature: 9 cm at 1.755 m
+/// (estimate, `docs/decisions.md` §361).
+const CLEARANCE: f64 = 0.05;
+/// How far below its standing height the ankle is aimed as the foot comes down, so it meets the ground, m
+/// (estimate, §361).
+const PRESS: f64 = 0.02;
+/// The knee's least bend while the hip swings, rad: 50° (estimate, §361).
+const TUCK: f64 = 0.87;
+/// How near its target a joint must come before the swing's next phase, rad (estimate, §361).
+const NEAR: f64 = 0.1;
+/// How near over its target, on the ground plane, the free ankle must come before it is lowered, m (estimate,
+/// §361).
+const OVER: f64 = 0.03;
+/// When the foot is lowered at the latest, over the planned swing (estimate, §361).
+const LATE: f64 = 1.5;
+/// How far short of the capture point a step lands, m: a straight leg's touchdown takes about this much of the
+/// capture point's lead away, which the point-mass pendulum does not have (estimate, §361).
+const SHORT: f64 = 0.10;
+/// How long after touchdown the capture point is read for the landing, s: past the touchdown's collision (§361).
+const SETTLE: f64 = 0.05;
+/// How far the aim leans against the free foot's miss on the ground plane as it reaches and comes down, over the
+/// miss (estimate, §361).
+const LEAN: f64 = 1.5;
+/// The longest a swing may last before it is counted down, over the planned swing.
+const LONGEST_SWING: f64 = 3.0;
+/// The least time the weight takes to shift onto the front foot after a capture step, s (estimate, §361).
+const SHIFT_LEAST: f64 = 0.2;
+/// How near the stance foot's quiet-stance point the capture point must come before the rear foot closes up, m
+/// (estimate, §361).
+const SHIFTED: f64 = 0.02;
+/// The longest the weight may take to shift before the rear foot closes up anyway, s (estimate, §361).
+const LONGEST_SHIFT: f64 = 1.0;
+/// The capture point's tracking gain about the stance foot's quiet-stance point while the other foot closes up
+/// (§2.1).
+const GAIN: f64 = 2.0;
+
+impl Person {
+    /// The posture of a swing, and the swing moved on by a step of the world: landed at the free foot's first
+    /// contact once it is past its tuck; after a capture step, the rear foot lifts to close up once the weight is
+    /// over the front foot.
+    pub(crate) fn swing_posture(&mut self, world: &World, heading: DVec3) -> Posture {
+        let Gait::Swinging(sw) = self.gait else {
+            return Posture::default();
+        };
+        let stance = Stance::of(&self.layout);
+        let dt = world.settings().step.value();
+        let (leg, other) = (Leg::of(sw.side), Leg::of(1 - sw.side));
+        let Some(st) = self.ankle(world, other.ankle) else {
+            return Posture::default();
+        };
+        let (target, cop) = self.aim(world, &sw, st, heading, &stance);
+        let posture = self.swung(world, &sw, (target, cop), st, &stance);
+        let touching = self.ground_under(world, leg.foot).is_some();
+        let aloft = sw.aloft || !touching;
+        if sw.phase == Phase::Shift {
+            let (xi, _) = self.whole_capture(world, sw.ground);
+            if sw.t < SETTLE
+                && sw.t + dt >= SETTLE
+                && let Some(landing) = self.landing.as_mut()
+            {
+                landing.capture = xi;
+            }
+            let along = (xi - flat(st)).dot(heading) - stance.lead.value();
+            if (sw.t >= SHIFT_LEAST && along.abs() < SHIFTED) || sw.t > LONGEST_SHIFT {
+                self.lift(world, sw.side, heading, Some((sw.aside, sw.sole)));
+            } else {
+                self.gait = Gait::Swinging(Swing { t: sw.t + dt, ..sw });
+            }
+            return posture;
+        }
+        let swing = stance.swing.value();
+        let now = self.ankle(world, leg.ankle).and_then(|a| self.bend_to(world, leg, a));
+        let (high, _) = self.raised_and_lowered(world, leg, target, sw.ground);
+        let near = |f: fn(&Bend) -> f64| matches!((now, high), (Some(a), Some(b)) if (f(&a) - f(&b)).abs() < NEAR);
+        let over = self.ankle(world, leg.ankle).is_some_and(|a| (flat(a) - target).length() < OVER);
+        let phase = match sw.phase {
+            Phase::Tuck if near(|b| b.hip) || sw.t >= swing => Phase::Reach,
+            Phase::Reach if (near(|b| b.knee) && over) || sw.t >= LATE * swing => Phase::Lower,
+            p => p,
+        };
+        let next = Swing { t: sw.t + dt, phase, aloft, ..sw };
+        if (aloft && sw.phase != Phase::Tuck && touching) || sw.t > LONGEST_SWING * swing {
+            self.touch_down(world, &next);
+        } else {
+            self.gait = Gait::Swinging(next);
+        }
+        posture
+    }
+
+    /// Where the free foot goes and where the stance foot's centre of pressure stands, on the ground plane. A capture
+    /// step lands [`SHORT`] of the capture point carried to touchdown about the stance foot's edge; the closing step
+    /// lands beside the stance foot, and while the weight shifts the rear foot stays where it is, the stance foot's
+    /// centre of pressure holding the capture point to its quiet-stance point.
+    fn aim(&self, world: &World, sw: &Swing, st: DVec3, heading: DVec3, stance: &Stance) -> (DVec3, DVec3) {
+        let (xi, w) = self.whole_capture(world, sw.ground);
+        let base = flat(st);
+        // Across the heading, the stance foot's centre of pressure holds the capture point over its ankle within the
+        // sole's reach to the side (§2.1's law across the foot).
+        let across = DVec3::Y.cross(heading);
+        let lateral = (xi - base).dot(across);
+        let side = 0.4 * stance.sole_width.value();
+        let aside = across * det::clamp(lateral + GAIN * lateral, -side, side);
+        if sw.capture && sw.phase != Phase::Shift {
+            let toe = edge(stance, st, xi, heading);
+            let remaining = Seconds::new(det::max(stance.swing.value() - sw.t, 0.0));
+            let end = capture_step(xi, toe, w, remaining, DVec3::ZERO);
+            let longest = stance.longest_step.value();
+            let along = (end - base).dot(heading);
+            let reach = det::clamp(along - if along >= 0.0 { SHORT } else { -SHORT }, -longest, longest);
+            // Across the heading, the capture point too, but never nearer the stance foot than the feet stood.
+            let width = sw.aside.length();
+            let out = sw.aside.normalize_or(DVec3::ZERO);
+            let wide = det::clamp((end - base).dot(out), width, det::max(width, longest));
+            return (base + heading * reach + out * wide, toe + aside);
+        }
+        // The weight shifting onto the stance foot, or the other foot closing up beside it: its centre of pressure
+        // holds the capture point to its quiet-stance point.
+        let lead = stance.lead.value();
+        let along = (xi - base).dot(heading);
+        let p = det::clamp(along + GAIN * (along - lead), -stance.foot.behind.value(), stance.foot.ahead.value());
+        let target = if sw.phase == Phase::Shift { flat(sw.from) } else { base + sw.aside };
+        (target, base + heading * p + aside)
+    }
+
+    /// The free leg's bends raised over `target` and lowered onto it.
+    fn raised_and_lowered(&self, world: &World, leg: Leg, target: DVec3, ground: f64) -> (Option<Bend>, Option<Bend>) {
+        let h = self.layout.build.stature().value();
+        let level = ground + self.layout.joint(Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y);
+        (
+            self.bend_to(world, leg, target + DVec3::Y * (level + CLEARANCE * h)),
+            self.bend_to(world, leg, target + DVec3::Y * (level - PRESS)),
+        )
+    }
+
+    /// The posture: the free leg's hip and knee by the swing's phase, its foot level; the stance hip holding the
+    /// pelvis upright; the stance foot carrying the weight through `cop`.
+    fn swung(
+        &mut self,
+        world: &World,
+        sw: &Swing,
+        (target, cop): (DVec3, DVec3),
+        st: DVec3,
+        stance: &Stance,
+    ) -> Posture {
+        let (leg, other) = (Leg::of(sw.side), Leg::of(1 - sw.side));
+        let mut posture = Posture { free: [sw.side == 0, sw.side == 1], ..Posture::default() };
+        // The leg's twist under a fast swing carries the foot sideways off the plane the hip aims it in, and its
+        // swing carries it past; the aim leans the other way by the miss, so the foot itself comes over its target.
+        let aim = match (sw.phase, self.ankle(world, leg.ankle)) {
+            (Phase::Reach | Phase::Lower, Some(a)) => target + (target - flat(a)) * LEAN,
+            _ => target,
+        };
+        let (high, low) = self.raised_and_lowered(world, leg, aim, sw.ground);
+        // Tucked while the hip swings, the knee bent at least [`TUCK`] so the foot clears the ground under a hip
+        // slower than the knee; then the knee reaches out over the target, and the foot is lowered onto it.
+        let bend = match sw.phase {
+            Phase::Tuck => high.map(|b| Bend { knee: det::max(b.knee, TUCK), ..b }),
+            Phase::Reach => high,
+            Phase::Lower | Phase::Shift => low,
+        };
+        let mut set = |j: Joint, q: Option<DQuat>| {
+            if let (Some(o), Some(q)) = (posture.offsets.get_mut(j.index()), q) {
+                *o = q;
+            }
+        };
+        if let Some((hip, knee)) = bend.and_then(|b| self.bend_offsets(world, leg, b)) {
+            set(leg.hip, Some(hip));
+            set(leg.knee, Some(knee));
+        }
+        // Behind the stance foot while the weight shifts, the foot turns with its shank and stands on its toes.
+        if sw.phase != Phase::Shift {
+            set(leg.ankle, self.foot_offset(world, leg, sw.sole));
+        }
+        set(other.hip, self.pelvis_upright(world, other.hip));
+        let weight = stance.mass.value() * G;
+        let at = cop + DVec3::Y * st.y;
+        let asked = (at - st).cross(DVec3::Y * weight);
+        let k = 1.0 - det::exp(-core::f64::consts::TAU * crate::stand::SMOOTHING * world.settings().step.value());
+        if let Some(last) = self.ankle_torques.get_mut(1 - sw.side) {
+            *last += (asked - *last) * k;
+            if let Some(slot) = posture.ankle_torques.get_mut(1 - sw.side) {
+                *slot = Some(*last);
+            }
+        }
+        if let Some(slot) = posture.soles.get_mut(1 - sw.side) {
+            *slot = self.sole_support(world, other.foot, stance, 1.0);
+        }
+        if let Some(slot) = posture.feet.get_mut(1 - sw.side) {
+            *slot = Some(Support { at, load: weight });
+        }
+        posture
+    }
+
+    /// The offset for the hip `joint` that holds the pelvis upright in the world, its thigh as it stands: the target
+    /// `R_pelvis · offset · rest` is the thigh's rotation when the pelvis stands upright, so the drive's error is the
+    /// pelvis's tilt from upright, and its torque turns the pelvis back over a leg the ground holds (§2.3's trunk
+    /// held to the upright).
+    pub(crate) fn pelvis_upright(&self, world: &World, joint: Joint) -> Option<DQuat> {
+        let thigh = world.pose(self.body(joint.child())?)?.rotation;
+        let rest = *self.rest.get(joint.index())?;
+        Some(self.upright.inverse() * thigh * rest.inverse())
+    }
+}
+
+/// The stance foot's centre of pressure during a capture step: its toe for a step ahead, its heel for one back, on
+/// the ground plane.
+pub(crate) fn edge(stance: &Stance, ankle: DVec3, xi: DVec3, heading: DVec3) -> DVec3 {
+    let reach = if (xi - flat(ankle)).dot(heading) >= 0.0 { stance.foot.ahead } else { -stance.foot.behind };
+    flat(ankle) + heading * reach.value()
+}

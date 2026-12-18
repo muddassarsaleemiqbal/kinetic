@@ -9,17 +9,22 @@
 //! - [`statics`]: each joint's static torque against gravity and the feet's support, fed forward to the drives.
 //! - [`stand`]: standing still, the ankles' torques from the capture point (§2.1) holding the centre of mass over the
 //!   quiet-stance point, and the hip strategy's pike past the soles' reach.
+//! - [`step`]: the capture step when the hips cannot hold it either: the reaction, the free leg's swing to where the
+//!   capture point will be, the weight's shift onto it, and the rear foot closing up.
 //!
 //! The balance laws are `kn-person-balance`'s; this crate senses the bodies, asks the laws, and sets the rows.
 
 pub mod ground;
 pub mod hold;
+mod leg;
 pub mod rig;
 pub mod stand;
 pub mod statics;
+pub mod step;
 
 pub use hold::Posture;
 pub use rig::{BOOT, CLOTHED, Gain, Person, SpawnError};
+pub use step::Landing;
 
 #[cfg(test)]
 mod tests;

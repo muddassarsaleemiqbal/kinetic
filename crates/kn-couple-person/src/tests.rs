@@ -22,7 +22,12 @@ pub(crate) fn floor(world: &mut World, point: DVec3, normal: DVec3) {
 /// A world with the reference person standing at the origin, facing +x, on ground of normal `normal` through the
 /// soles.
 pub(crate) fn standing_on(normal: DVec3) -> (World, Person) {
-    let mut world = World::new(Settings::default());
+    standing_with(normal, Settings::default())
+}
+
+/// [`standing_on`] in a world of `settings`.
+pub(crate) fn standing_with(normal: DVec3, settings: Settings) -> (World, Person) {
+    let mut world = World::new(settings);
     let layout = Layout::standing(Build::REFERENCE);
     let person =
         Person::spawn(&mut world, layout, Pose::at(DVec3::ZERO), normal, 1).unwrap_or_else(|e| panic!("spawn: {e:?}"));

@@ -15432,3 +15432,53 @@ split stands 61 µm from the exact solve, inside its 160 µm. All eleven stress 
 **Limit.** A light foot on a joint driven by a stiff compliant row of its own (the ankle drive §345 took off the foot)
 converges slowly, about 0.94 a turn: the test leg so built slid 2.9 mm and now 1.75 mm. §345's way of standing, the
 ankle's torque through the ground, stays the one to use.
+
+## 361. The capture step in the world: swing in phases, the leg placed from the hip in the world, landing short of the capture point, the weight shifted before the rear foot closes up (plan 1.33, part 9) (2026-12-18)
+
+**Context.** PER-02 (b) asks an 80 N·s push at the pelvis (Δv 1.0 m/s) to be taken with one capture step landing
+within ±0.05 m of the capture point, the person arresting without falling. §341 gives the reaction (0.10 s), the swing
+(0.20 s) and the longest step (0.49 H); §346's ankles and hip pike come first.
+
+**Decision.**
+- **When.** The step is called when the capture point passes the soles' reach plus `Stance::hip_margin`. The foot on
+  the side the capture point leans to steps (more than 1 cm either way; the right otherwise). Through the 0.10 s
+  reaction both hips hold the pelvis upright in the world and the legs press the stepping foot with 80 % of the
+  weight, an anticipatory shift toward the stance foot: without it the body rolled 0.2 rad toward the free side in
+  single stance, the stance sole's sideways reach (31 N·m) being half gravity's moment about it.
+- **The swing in three phases** (tuck, reach, lower): the hip swings with the knee bent at least 50°, then the knee
+  reaches out over the target, then the foot is lowered onto it once the ankle is within 3 cm of it on the ground
+  plane (at the latest at 1.5 × the planned swing). A Cartesian minimum-jerk path tried first lagged by ~0.2 rad at
+  the hip, whose drive is at its strength through the swing, and the foot scuffed short; lowering by time alone
+  landed the foot at 3.8 m/s along the ground and it slid.
+- **The leg placed in the world.** Hip and knee come from a planar two-link solution (Craig 2005 §4.4) in the frame of
+  the pelvis as it spawned upright, the leg's plane turned about the forward axis to reach the ankle's sideways place
+  (at most 30°), and the hip's offset carries the pelvis's own turn from upright back out; the aim leans against
+  the foot's miss by 1.5 × the miss as it reaches and comes down. Solved in the pelvis's own frame, the pelvis's
+  10° turn in single stance carried the foot 7 cm inward.
+- **Where.** The target is the capture point carried to touchdown about the stance toe (Koolen et al. 2012), re-aimed
+  every step, along the heading **0.10 m short of it**, and across it at the capture point but never nearer the
+  stance foot than the feet stood. The point-mass pendulum has no touchdown collision; the 15-segment body's
+  straight-legged touchdown takes 0.09–0.15 m of the capture point's lead at once (measured), and a step landed on
+  the capture point left it behind the new heel and the person fell back.
+- **Shifting, then closing.** At touchdown the rear foot stays where it is, its ankle following its shank (onto its
+  toes), while the new stance foot's centre of pressure brings the capture point to its quiet-stance point; after at
+  least 0.2 s, once within 2 cm (or after 1 s), the rear foot swings up beside it. Lifting the rear foot at once, tried
+  first, left the capture point at the new heel and the person fell back. Across the foot, the stance foot's centre
+  of pressure holds the capture point over the ankle within 0.4 of the sole's width either side.
+- **The free leg's gains**: the leg beyond each joint as the load, critically damped at 6 Hz, so a 0.2 s swing can be
+  tracked; the hip's strength bounds it first.
+- **The check.** PER-02 (b)'s ±0.05 m is read along the push, between the landing ankle and the capture point
+  0.05 s after touchdown, once the collision is over: that is where the pendulum's prediction holds for this body.
+  The capture point predicted at lift-off for the planned 0.20 s swing is reported beside it; the swing takes
+  0.34 s, so that prediction (0.55 m) falls 0.14 m short of the landing.
+
+**Checked (four substeps, 960 Hz contact):** one step; the ankle lands 0.686 m ahead, the capture point after the
+collision 0.728 m (0.042 m apart); the person stands still on both feet again 2.6 s after the push, the pelvis never
+below 0.86 of its standing height. **At one substep** the stepping foot slides 87 mm back in 0.17 s as the weight
+shifts onto it (4 mm at four substeps), the stance-foot slide under friction reported in §346 (issue #132), and the
+person steps twice more and falls; that test is ignored on #132, the four-substep one runs.
+
+**Estimates (no public source in hand):** the 80 % anticipatory press; the 9 cm swing clearance (0.05 H), 2 cm press
+into the ground, 50° tuck, 0.1 rad phase nearness, 3 cm lowering nearness and 1.5 × latest lowering; the 30° most
+the leg is turned out; the 1.5 × lean; the 0.10 m short landing; the 0.05 s collision; the shift's 0.2 s, 2 cm and
+1 s; the 6 Hz swing gains; the 1 cm side choice.

@@ -1,0 +1,199 @@
+//! The step's states and their changes.
+
+use kn_math::{DQuat, DVec3};
+use kn_person_balance::lipm::{Stance, capture_step, omega};
+use kn_person_body::Joint;
+use kn_physics::World;
+
+use crate::leg::Leg;
+use crate::rig::Person;
+
+/// Where the person is in a step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Gait {
+    /// On both feet, the ankles' and hips' law in charge.
+    Standing,
+    /// A step called: the foot `side` (0 left, 1 right) lifts after `left` more steps.
+    Reacting { side: usize, left: u32 },
+    /// A foot swings.
+    Swinging(Swing),
+}
+
+/// A swing's phase.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Phase {
+    /// The hip swings, the knee tucked.
+    Tuck,
+    /// The knee reaches out over the target.
+    Reach,
+    /// The foot comes down onto it.
+    Lower,
+    /// Down again behind (or beside) the stance foot after a capture step, it stays where it is while the weight
+    /// moves onto the stance foot, before it lifts to close up.
+    Shift,
+}
+
+/// A foot in the air.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Swing {
+    /// The foot that swings: 0 left, 1 right.
+    pub(crate) side: usize,
+    /// Seconds since it lifted.
+    pub(crate) t: f64,
+    /// Its ankle at lift-off, world.
+    pub(crate) from: DVec3,
+    /// The ground's height under the stance foot.
+    pub(crate) ground: f64,
+    /// Its offset across the heading from the stance ankle, where it lands.
+    pub(crate) aside: DVec3,
+    /// The capture point predicted at lift-off for the planned touchdown, on the ground plane.
+    pub(crate) predicted: DVec3,
+    pub(crate) phase: Phase,
+    /// Whether it has left the ground.
+    pub(crate) aloft: bool,
+    /// The feet's level rotation, world, as they stood before the step.
+    pub(crate) sole: DQuat,
+    /// A capture step (aimed at the capture point), or the closing step (beside the stance foot).
+    pub(crate) capture: bool,
+}
+
+/// A capture step's landing, world, on the ground plane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Landing {
+    /// The capture point at touchdown as predicted at lift-off.
+    pub predicted: DVec3,
+    /// The stepping ankle at touchdown.
+    pub ankle: DVec3,
+    /// The capture point just after touchdown, once the touchdown's collision is over (0.05 s on).
+    pub capture: DVec3,
+    /// The swing's length, s.
+    pub swing: f64,
+}
+
+impl Person {
+    /// Whether the person takes capture steps (on by default). Off, the ankles and hips alone hold a push: the
+    /// feet-in-place limit (PER-02 (d)).
+    pub fn set_stepping(&mut self, on: bool) {
+        self.stepping = on;
+    }
+
+    /// The capture steps taken (the closing steps after them not counted).
+    #[must_use]
+    pub fn steps_taken(&self) -> u32 {
+        self.steps
+    }
+
+    /// The last capture step's landing.
+    #[must_use]
+    pub fn landing(&self) -> Option<Landing> {
+        self.landing
+    }
+
+    /// Whether the person stands on both feet, no step under way.
+    #[must_use]
+    pub fn is_standing(&self) -> bool {
+        self.gait == Gait::Standing
+    }
+
+    /// The capture point of the whole body over the ground at height `ground` (world), on the ground plane, and `ω`
+    /// there.
+    pub(crate) fn whole_capture(&self, world: &World, ground: f64) -> (DVec3, f64) {
+        let (c, v) = self.centre_of_mass(world);
+        let w = omega(world.settings().gravity.length(), c.y - ground);
+        (flat(c + v / w), w)
+    }
+
+    /// The ground's height under foot `side`, from its ankle.
+    pub(crate) fn ground_height(&self, world: &World, side: usize) -> f64 {
+        let lift = self.layout.joint(Joint::AnkleLeft).map_or(0.0, |p| p.anchor.y);
+        self.ankle(world, Leg::of(side).ankle).map_or(0.0, |a| a.y - lift)
+    }
+
+    /// Calls a capture step toward the whole body's capture point.
+    pub(crate) fn call_step(&mut self, world: &World, heading: DVec3) {
+        let stance = Stance::of(&self.layout);
+        let (Some(left), Some(right), Some(mid)) =
+            (self.ankle(world, Joint::AnkleLeft), self.ankle(world, Joint::AnkleRight), self.ankles(world))
+        else {
+            return;
+        };
+        let (xi, _) = self.whole_capture(world, self.ground_height(world, 0));
+        let across = flat(left - right).normalize_or(DVec3::Y.cross(heading));
+        let side = if flat(xi - mid).dot(across) > 0.01 { 0 } else { 1 };
+        let dt = world.settings().step.value();
+        let left_steps = (1_u32..10_000).find(|n| f64::from(*n) * dt >= stance.reaction.value() - 1e-12).unwrap_or(1);
+        self.gait = Gait::Reacting { side, left: left_steps };
+        self.pike = (0.0, 0.0);
+    }
+
+    /// Lifts foot `side` for a capture step, or (`capture` false) for the closing step, which lands `aside` across
+    /// the heading from the stance foot. The feet's level is `sole`, or, unset, the stance foot's as it stands.
+    pub(crate) fn lift(&mut self, world: &World, side: usize, heading: DVec3, close: Option<(DVec3, DQuat)>) {
+        let stance = Stance::of(&self.layout);
+        let (Some(from), Some(st), Some(foot)) = (
+            self.ankle(world, Leg::of(side).ankle),
+            self.ankle(world, Leg::of(1 - side).ankle),
+            self.body(Leg::of(1 - side).foot).and_then(|b| world.pose(b)).map(|p| p.rotation),
+        ) else {
+            self.gait = Gait::Standing;
+            return;
+        };
+        let ground = self.ground_height(world, 1 - side);
+        let off = flat(from - st);
+        let (xi, w) = self.whole_capture(world, ground);
+        let predicted = capture_step(xi, super::swing::edge(&stance, st, xi, heading), w, stance.swing, DVec3::ZERO);
+        let (aside, sole, capture) = match close {
+            Some((aside, sole)) => (aside, sole, false),
+            None => (off - heading * off.dot(heading), foot, true),
+        };
+        self.gait = Gait::Swinging(Swing {
+            side,
+            t: 0.0,
+            from,
+            ground,
+            aside,
+            predicted,
+            phase: Phase::Tuck,
+            aloft: false,
+            sole,
+            capture,
+        });
+    }
+
+    /// The swing `swing` has touched down: a capture step records its landing and the weight then shifts onto it
+    /// before the rear foot closes up; the closing step stands the person on both feet again.
+    pub(crate) fn touch_down(&mut self, world: &World, swing: &Swing) {
+        if !swing.capture {
+            self.gait = Gait::Standing;
+            self.pike = (0.0, 0.0);
+            return;
+        }
+        let leg = Leg::of(swing.side);
+        let ankle = self.ankle(world, leg.ankle).map_or(DVec3::ZERO, flat);
+        let (capture, _) = self.whole_capture(world, swing.ground);
+        self.landing = Some(Landing { predicted: swing.predicted, ankle, capture, swing: swing.t });
+        self.steps = self.steps.saturating_add(1);
+        let rear = Leg::of(1 - swing.side);
+        let Some(from) = self.ankle(world, rear.ankle) else {
+            self.gait = Gait::Standing;
+            return;
+        };
+        self.gait = Gait::Swinging(Swing {
+            side: 1 - swing.side,
+            t: 0.0,
+            from,
+            ground: swing.ground,
+            aside: -swing.aside,
+            predicted: swing.predicted,
+            phase: Phase::Shift,
+            aloft: false,
+            sole: swing.sole,
+            capture: false,
+        });
+    }
+}
+
+/// `v` on the ground plane.
+pub(crate) fn flat(v: DVec3) -> DVec3 {
+    DVec3::new(v.x, 0.0, v.z)
+}

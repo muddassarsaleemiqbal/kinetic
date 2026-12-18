@@ -16,11 +16,14 @@ use kn_physics::World;
 use crate::hold::Posture;
 use crate::rig::Person;
 use crate::statics::Support;
+use crate::step::Gait;
 
+/// The share of the weight the swing foot is pressed with while a step is called (estimate, §361).
+const ANTICIPATION: f64 = 0.8;
 /// The capture point's tracking gain (§2.1).
 const GAIN: f64 = 2.0;
 /// The ankle torques' low-pass corner, Hz: estimate (`docs/decisions.md` §345).
-const SMOOTHING: f64 = 8.0;
+pub(crate) const SMOOTHING: f64 = 8.0;
 /// How far the hips flex in the hip strategy, degrees: estimate, past §2.1's low end of 40° (`docs/decisions.md`
 /// §346).
 const PIKE: f64 = 60.0;
@@ -28,19 +31,65 @@ const PIKE: f64 = 60.0;
 const PIKE_TIME: f64 = 0.25;
 
 impl Person {
-    /// The posture that stands still, facing `heading` (a horizontal unit vector, world): every joint at rest, and
-    /// the ankles' torques from the capture point.
+    /// The posture that keeps the person on their feet, facing `heading` (a horizontal unit vector, world): standing
+    /// still on both feet, the hips piking when the ankles cannot hold the capture point, and a capture step when
+    /// the hips cannot either ([`crate::step`]). Moves the step on by one step of the world.
+    #[must_use]
+    pub fn standing_posture(&mut self, world: &World, heading: DVec3) -> Posture {
+        let heading = DVec3::new(heading.x, 0.0, heading.z).normalize_or(DVec3::X);
+        match self.gait {
+            Gait::Standing => {
+                let (mut posture, xi, heel, toe) = self.both_feet(world, heading);
+                let margin = Stance::of(&self.layout).hip_margin();
+                if self.stepping && (xi > toe + margin || xi < heel - margin) {
+                    self.call_step(world, heading);
+                    return posture;
+                }
+                let pike = self.pike(xi, heel, toe, world.settings().step.value());
+                for j in [Joint::HipLeft, Joint::HipRight] {
+                    if let (Some(o), Some(axes)) = (posture.offsets.get_mut(j.index()), self.axes.get(j.index())) {
+                        *o = DQuat::from_axis_angle(axes[0], pike);
+                    }
+                }
+                posture
+            }
+            Gait::Reacting { side, left } => {
+                let (mut posture, ..) = self.both_feet(world, heading);
+                // The anticipatory shift: the legs press the swing foot harder, so the ground's push moves the body
+                // toward the stance foot before the swing foot lifts.
+                let weight = Stance::of(&self.layout).mass.value() * G;
+                for (i, f) in posture.feet.iter_mut().enumerate() {
+                    if let Some(f) = f {
+                        f.load = weight * if i == side { ANTICIPATION } else { 1.0 - ANTICIPATION };
+                    }
+                }
+                for j in [Joint::HipLeft, Joint::HipRight] {
+                    if let (Some(o), Some(u)) = (posture.offsets.get_mut(j.index()), self.pelvis_upright(world, j)) {
+                        *o = u;
+                    }
+                }
+                if left <= 1 {
+                    self.lift(world, side, heading, None);
+                } else {
+                    self.gait = Gait::Reacting { side, left: left - 1 };
+                }
+                posture
+            }
+            Gait::Swinging(_) => self.swing_posture(world, heading),
+        }
+    }
+
+    /// Standing on both feet, every joint at rest, the ankles' torques from the capture point; with the capture
+    /// point along the heading from the ankles' midpoint and the soles' reach behind and ahead.
     ///
     /// The centre of pressure asked for is §2.1's `p = ξ + k (ξ − ξ_ref)`, k = 2, with `ξ_ref` the quiet-stance point
     /// `lead` ahead of the ankles, along `heading`, clamped to the soles' reach; each foot carries half the weight
     /// through it, so its ankle's torque is `(m g / 2) ŷ × (p − a)` on the flexion axis. The capture point then
     /// returns to `ξ_ref` at `ω k` per second, and the body stands still over it.
-    #[must_use]
-    pub fn standing_posture(&mut self, world: &World, heading: DVec3) -> Posture {
+    fn both_feet(&mut self, world: &World, heading: DVec3) -> (Posture, f64, f64, f64) {
         let stance = Stance::of(&self.layout);
-        let heading = DVec3::new(heading.x, 0.0, heading.z).normalize_or(DVec3::X);
         let (Some(ankles), (com, vel)) = (self.ankles(world), self.centre_above_ankles(world)) else {
-            return Posture::default();
+            return (Posture::default(), 0.0, 0.0, 0.0);
         };
         let omega = kn_person_balance::lipm::omega(G, com.y - ankles.y);
         let xi = (com.x - ankles.x + vel.x / omega) * heading.x + (com.z - ankles.z + vel.z / omega) * heading.z;
@@ -71,14 +120,7 @@ impl Person {
             let at = a + heading * (p + (ankles - a).dot(heading));
             Some(Support { at, load: half })
         });
-        let mut posture = Posture { soles, ankle_torques: out, feet, ..Posture::default() };
-        let pike = self.pike(xi, heel, toe, world.settings().step.value());
-        for j in [Joint::HipLeft, Joint::HipRight] {
-            if let (Some(o), Some(axes)) = (posture.offsets.get_mut(j.index()), self.axes.get(j.index())) {
-                *o = DQuat::from_axis_angle(axes[0], pike);
-            }
-        }
-        posture
+        (Posture { soles, ankle_torques: out, feet, ..Posture::default() }, xi, heel, toe)
     }
 
     /// The hip strategy (§2.1, Pratt et al. 2006's flywheel): once the capture point leaves the soles' reach, the

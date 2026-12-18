@@ -13,6 +13,8 @@ use kn_units::{CubicMeters, Radians};
 
 pub use gains::Gain;
 
+use crate::step::{Gait, Landing};
+
 /// A boot's sole on a dry hard floor: its own friction coefficient, so that with a floor of 0.7 the pair is 0.7
 /// (`kn-physics` takes the geometric mean): estimate (`docs/decisions.md` §345).
 pub const BOOT: Material = Material { friction: 0.7, ..Material::RUBBER };
@@ -44,12 +46,23 @@ pub struct Person {
     /// Each joint's drive axes in its parent's frame: flexion, abduction, twist.
     pub(crate) axes: [[DVec3; 3]; 14],
     pub(crate) gains: [Gain; 14],
+    /// Each joint's drive while its leg swings free ([`Gain::swinging`]).
+    pub(crate) swing_gains: [Gain; 14],
+    /// Where the person is in a step ([`crate::step`]).
+    pub(crate) gait: Gait,
+    /// Whether the person steps when the ankles and hips cannot hold the capture point.
+    pub(crate) stepping: bool,
+    /// The capture steps taken, and the last one's landing.
+    pub(crate) steps: u32,
+    pub(crate) landing: Option<Landing>,
     /// What each drive row was last set to, so it is set again only when that changes ([`crate::hold`]).
     pub(crate) set: [[Option<RowSet>; 3]; 14],
     /// The ankles' torques as last asked, low-passed ([`crate::stand`]).
     pub(crate) ankle_torques: [DVec3; 2],
     /// The hip strategy's pike: its direction along the heading and the time left of its hold and return, s.
     pub(crate) pike: (f64, f64),
+    /// The pelvis's world rotation at the spawn: upright in quiet stance, facing the spawn's heading.
+    pub(crate) upright: DQuat,
     /// Each joint's anchor in its parent's frame.
     pub(crate) anchors: [DVec3; 14],
     /// Each foot's stance row, shank against the ground it stands on, and that ground ([`crate::hold`]).
@@ -121,6 +134,7 @@ impl Person {
         }
         let bodies: [BodyId; 15] = bodies.try_into().map_err(|_| SpawnError::Body)?;
         let gains = Joint::ALL.map(|j| Gain::of(&layout, j));
+        let swing_gains = Joint::ALL.map(|j| Gain::swinging(&layout, j));
         let mut joints = Vec::with_capacity(14);
         let (mut rows, mut rest, mut axes) = ([[None; 3]; 14], [DQuat::IDENTITY; 14], [[DVec3::ZERO; 3]; 14]);
         let mut anchors = [DVec3::ZERO; 14];
@@ -146,9 +160,15 @@ impl Person {
             rest,
             axes,
             gains,
+            swing_gains,
+            gait: Gait::Standing,
+            stepping: true,
+            steps: 0,
+            landing: None,
             set: [[None; 3]; 14],
             ankle_torques: [DVec3::ZERO; 2],
             pike: (0.0, 0.0),
+            upright: poses.first().map_or(DQuat::IDENTITY, |p| p.rotation),
             anchors,
             stance_rows: [None; 2],
         })
