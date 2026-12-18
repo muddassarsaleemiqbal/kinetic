@@ -12,7 +12,9 @@
 //! deflection is `z`, and `1 / c_s = |a| / (F_max η)`, the tread's slip `F / c_s = |a| z / K` is Dahl's decay term,
 //! and the row is the bristle, its slip speed `|a|` taken from the last step as a brush tyre's `V_r / C` is from its
 //! rolling speed. At rest the tread is still and the row is the soil's shear spring alone, static friction, so a
-//! parked machine holds on its slope (`tracks.md` §4.2, TR-06).
+//! parked machine holds on its slope (`tracks.md` §4.2, TR-06). The spring is the ground's own, so beside it sits the
+//! waves' damping its motion sends into the ground (Hall's analog, `prepare`'s `radiation`); without it a small rocking
+//! of a machine parked on a brittle soil grew, softened the soil and slid it (issue #130).
 //!
 //! `F_max` is the cell's Mohr–Coulomb strength (`kn_track::shoe::Plate::strength` along, with its grousers' side
 //! walls; `Plate::across` across, with the passive wedge at its edge), and the cap is the most the bristle can push,

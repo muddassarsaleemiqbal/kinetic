@@ -29,18 +29,20 @@ fn punch(road: &RoadPoint, area: f64) -> [f64; 2] {
 /// Standard gravity (CGPM 1901), to read a soil's density from its unit weight.
 const GRAVITY: f64 = 9.806_65;
 
-/// A station footprint's radiation damping into soil, N s/m: the waves a rigid circular footing of radius `a` sends
-/// into the elastic half-space under it as it moves along its normal, Lysmer's analog `c = 3.4 a² √(G ρ) / (1 − ν)`
-/// (Lysmer & Richart, *J. Soil Mech. Found. Div.* 92, 1966; Richart, Hall & Woods, *Vibrations of Soils and
-/// Foundations*, 1970), whose spring `4 G a / (1 − ν)` is [`punch`]'s normal. Nil off soil, whose density the road
-/// does not give.
-fn radiation(road: &RoadPoint, area: f64) -> f64 {
-    let Some(soil) = road.soil else { return 0.0 };
+/// A station footprint's radiation damping into soil, normal and tangential, N s/m: the waves a rigid circular footing
+/// of radius `a` sends into the elastic half-space under it. Along its normal Lysmer's analog
+/// `c = 3.4 a² √(G ρ) / (1 − ν)` (Lysmer & Richart, *J. Soil Mech. Found. Div.* 92, 1966), whose spring
+/// `4 G a / (1 − ν)` is [`punch`]'s normal; sliding, Hall's analog `c = 18.4 (1 − ν) a² √(G ρ) / (7 − 8 ν)` (Hall 1967;
+/// both in Richart, Hall & Woods, *Vibrations of Soils and Foundations*, 1970). Nil off soil, whose density the
+/// road does not give.
+fn radiation(road: &RoadPoint, area: f64) -> [f64; 2] {
+    let Some(soil) = road.soil else { return [0.0; 2] };
     let (young, nu) = (road.young.value(), road.poisson);
     let density = soil.unit_weight.value() / GRAVITY;
     let shear = young / (2.0 * (1.0 + nu));
-    let c = 3.4 * (area.max(0.0) / PI) * libm::sqrt((shear * density).max(0.0)) / (1.0 - nu);
-    if c.is_finite() { c.max(0.0) } else { 0.0 }
+    let wave = (area.max(0.0) / PI) * libm::sqrt((shear * density).max(0.0));
+    [3.4 * wave / (1.0 - nu), 18.4 * (1.0 - nu) * wave / (7.0 - 8.0 * nu)]
+        .map(|c| if c.is_finite() { c.max(0.0) } else { 0.0 })
 }
 
 impl Track {
@@ -73,6 +75,7 @@ impl Track {
                 continue;
             };
             let [normal_k, tangent_k] = punch(&g, area);
+            let [normal_c, tangent_c] = radiation(&g, area);
             // The along row's spin term turns the sprocket so its belt runs rearward under a forward roll.
             self.turn = if axle.dot(across) >= 0.0 { 1.0 } else { -1.0 };
             let spin = axle * (self.turn * r);
@@ -81,7 +84,7 @@ impl Track {
                 RowSide::Body { body: self.gear.sprocket, force: DVec3::ZERO, point: sprocket.position, moment: spin };
             let normal = ExternalKind::Compliant {
                 stiffness: normal_k,
-                damping: radiation(&g, area),
+                damping: normal_c,
                 position: (point - g.point).dot(n),
                 least: 0.0,
                 most: f64::INFINITY,
@@ -101,9 +104,10 @@ impl Track {
             );
             let series = |i: usize| {
                 let Shear { stiffness, tread, cap } = shear.get(i).copied().unwrap_or(IDLE_SHEAR);
+                // The shoes' shear spring is the soil's, so the waves its motion sends into the ground damp it.
                 ExternalKind::Series {
                     stiffness,
-                    damping: 0.0,
+                    damping: tangent_c,
                     deflection: station.state.bend.get(i).copied().unwrap_or(0.0),
                     tread,
                     drift: 0.0,

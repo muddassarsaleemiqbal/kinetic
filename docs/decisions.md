@@ -14684,3 +14684,26 @@ class's constants without guessing, and the brush's parabolic rise may not take 
 stiffness; a fix needs several Code 2 reports on radial agricultural tyres and then the constants, `tyres.md` §6.2 and
 VH-04's range set from them with the reports cited. The loam half of VH-04 needs sinkage and belongs to the traction
 lab. Nothing in the code changed.
+
+## 338. The track shoes' shear spring carries the ground's sliding radiation damping; TR-06 holds on brittle loam (2026-12-18)
+
+**Decision.** The along and across series rows of a station on soil take, beside their shear spring, the radiation
+damping of a rigid circular footing sliding on the elastic half-space, Hall's analog
+`c = 18.4 (1 − ν) a² √(G ρ) / (7 − 8 ν)` (Hall 1967, in Richart, Hall & Woods, *Vibrations of Soils and Foundations*,
+1970), `a` the radius of the station's footprint, as the normal row already takes Lysmer's (§334). Off soil it is nil,
+as the normal row's is. Closes issue #130.
+
+**Why.** The shoes' shear spring is the ground's own stiffness, so moving it sends waves into the ground as pressing it
+does; the rows had the normal half of that and not the sliding half, so on soil a small fore-aft and pitch rocking of a
+parked machine had nothing to take its energy but the Dahl tread. On the brittle loam the rocking grew, its shear
+travel softened the soil (Wong and Preston-Thomas's hump) and the machine slid about 15 mm (#130). With the damping it
+holds: TR-06's braked 20 t crawler on 30° of the table's sandy loam drifts 0.00001 mm in 60 s (was 14.7 mm, the test
+written first and failing), and on dense sand 0.00001 mm (was 0.03). TR-01's thrust against Wong's law moves from
++2.70 % / +0.29 % to +2.97 % / +0.27 % (within its 5 %): in steady shear the damper carries nothing.
+
+**A lever measured and not kept: Masing's rule on the Dahl tread.** Letting the tread slip only while the shoes push
+past the largest shear they have reached (Masing 1926, as in Kramer, *Geotechnical Earthquake Engineering*, 1996), and
+counting only that slip as the hump's travel, stopped the ratchet: the loam drift fell from 14.7 to 2.4 mm. But it also
+took away the tread's damping inside that range, and on dense sand the undamped rocking grew until the machine slid
+204 m. With the radiation damping added it held both to 0.00001 mm; the damping alone holds them to 0.00007 mm (sand)
+and 0.00023 mm (loam), well inside TR-06's 0.5 mm, so the rule was not kept: one missing physical term, not two.

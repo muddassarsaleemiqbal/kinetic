@@ -1,5 +1,5 @@
 //! The crawler on soil: its thrust against slip by Janosi and Hanamoto's law (`tracks.md` §8, TR-01's thrust), and
-//! TR-06's standstill on 30° of a ductile soil.
+//! TR-06's standstill on 30° of a ductile and of a brittle soil.
 
 use kn_math::DVec3;
 use kn_physics::{ExternalKind, RowSide};
@@ -119,8 +119,23 @@ fn thrust_follows_janosi_at_high_slip() {
 /// drifting under 0.5 mm, its shoes carrying the slope's pull.
 #[test]
 fn braked_crawler_holds_on_30_degrees_of_sand_for_a_minute() {
+    hold(SoilKind::Sand, SAND);
+}
+
+/// The same on the soil table's sandy loam, a brittle soil (its residual 0.85 of its peak). Without the waves the
+/// shoes' shear sends into the ground to damp it, a small rocking grew here, softened the soil and slid the machine
+/// 15 mm (issue #130).
+#[test]
+fn braked_crawler_holds_on_30_degrees_of_brittle_loam_for_a_minute() {
+    hold(SoilKind::Loam, SILTY_SAND);
+}
+
+/// Sandy loam's elasticity: Das's silty sand, 10.35–17.25 MPa and 0.20–0.40.
+const SILTY_SAND: (f64, f64) = (13.8e6, 0.30);
+
+fn hold(kind: SoilKind, elasticity: (f64, f64)) {
     let slope = Radians::new(30f64.to_radians());
-    let plane = ground(SoilKind::Sand, slope, SAND);
+    let plane = ground(kind, slope, elasticity);
     let mut c = crawler(slope);
     c.brake(50_000.0);
     let up = DVec3::new(libm::cos(slope.value()), libm::sin(slope.value()), 0.0);
