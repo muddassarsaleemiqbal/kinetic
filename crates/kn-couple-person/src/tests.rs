@@ -4,6 +4,7 @@ mod deck;
 mod fall;
 mod push;
 mod stand;
+mod water;
 
 use kn_math::DVec3;
 use kn_person_body::{Build, Layout};

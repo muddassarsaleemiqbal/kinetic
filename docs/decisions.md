@@ -15555,3 +15555,43 @@ world and carry it into the standing law and the step.
   so across it nothing leans the body into the acceleration. They are not run.
 
 **Estimates:** none new.
+
+## 364. Water on the body in the world: buoyancy, the current's drag, and the life jacket (plan 1.33, part 12) (2026-12-18)
+
+**Context.** §343 checked buoyancy, the sweep and floating on the upright layout. PER-07 needs the same forces on
+the fifteen bodies in the world: 776.0 N fresh and 796.2 N sea, a 1.0 m river at 1.5 m/s sweeping the wader into
+swimming, and a 150 N jacket keeping the head above water with no swimming.
+
+**Decision.**
+- **`Person::wet(world, &Water)`** applies every segment's water forces for the next step: buoyancy `ρ V s g` at the
+  middle of the piece's wet length; `½ ρ C_D A |u| u` across the flow, from the water's velocity relative to the wet
+  point (the body's spin included) and the wetted frontal area; and the same law along the vertical on the piece's
+  plan area times its share, so a floating body settles instead of bobbing (C_D 1.1 both ways). The water is a level
+  plane with a density, a current and a jacket. Sampling a `kn-water-surface` surface or a `kn-hydro` cell for the
+  level and current is left to whoever puts the person in a scene, so the coupling does not depend on either.
+- **The jacket's lift acts on the front of the upper chest**, a quarter of the torso's length above its centre and
+  the torso's radius ahead of its axis (§3: "on the upper anterior torso"). It ramps from none to full as that point
+  sinks through the foam's 0.10 m. Lift ahead of and above the centre of mass turns the wearer face up. At the torso's
+  centre it gave no righting moment, and the body lay face down with the head under.
+- **Swept** in the world means the fall machine left standing, or a foot carried more than 0.10 m downstream; then
+  `kn-person-balance`'s `regime` gives swimming.
+- **Head above water** is measured at the mouth: the front of the head at its centre's height, the point flotation
+  standards measure the freeboard at.
+- Added mass (§3's `set_added_inertia`) is not applied.
+
+**Checked (240 Hz, one substep):**
+- (a) The body fully under: 775.99 N fresh, 796.18 N sea. A metre deep at the spawn: 386.87 N, against the upright
+  wader's 386.42 N.
+- (b) 1.0 m at 1.5 m/s against the face: the feet slide 3.84 m downstream in 3 s: swimming. The balance law does
+  not know the current, and the person does not fall but is carried. 0.6 m at 0.8 m/s (`h v` 0.48): the feet move
+  0.01 mm, no fall: wading.
+- (c) With the jacket, adrift in fresh water at rest posture, the body turns face up and lies back about 70° from
+  upright. In the last 5 s of 10 the mouth's lowest is 1.6 cm above the water and the head's centre 7.2 cm below it.
+  Without the jacket the mouth is 1.97 m under.
+
+**Left:** the margin in (c) is small. EN ISO 12402-3 asks for a larger mouth freeboard (about 100 mm from memory,
+not verified), and the float posture depends on the neck and trunk holding their rest posture. Neither the
+balance law nor the step knows about buoyancy or the current. Added mass is not applied.
+
+**Estimates (no public source in hand):** the jacket's place (a quarter of the torso's length up, on its front); the
+foam's 0.10 m ramp; the 0.10 m slide that counts as swept; C_D 1.1 for the vertical drag; the mouth's place.

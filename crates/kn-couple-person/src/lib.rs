@@ -13,6 +13,7 @@
 //!   quiet-stance point, and the hip strategy's pike past the soles' reach.
 //! - [`step`]: the capture step when the hips cannot hold it either: the reaction, the free leg's swing to where the
 //!   capture point will be, the weight's shift onto it, and the rear foot closing up.
+//! - [`water`]: each segment's buoyancy and the current's drag in a level body of water, and a life jacket (§3).
 //!
 //! The balance laws are `kn-person-balance`'s; this crate senses the bodies, asks the laws, and sets the rows.
 
@@ -25,6 +26,7 @@ pub mod stand;
 pub mod statics;
 pub mod step;
 mod support;
+pub mod water;
 
 pub use hold::Posture;
 pub use rig::{BOOT, CLOTHED, Gain, Person, SpawnError};
