@@ -241,10 +241,22 @@ impl Person {
     /// The whole body's kinetic energy per kilogram, J/kg.
     #[must_use]
     pub fn kinetic_per_kg(&self, world: &World) -> f64 {
+        self.kinetic_per_kg_on(world, None)
+    }
+
+    /// [`Person::kinetic_per_kg`] over the body `ground` (none: over the world): each segment's velocity less the
+    /// ground's at the segment's centre, and its rate of turn less the ground's.
+    #[must_use]
+    pub fn kinetic_per_kg_on(&self, world: &World, ground: Option<BodyId>) -> f64 {
+        let frame = ground.and_then(|g| Some((world.pose(g)?.position, world.velocity(g)?)));
         let (mut e, mut m) = (0.0, 0.0);
         for (s, &b) in self.layout.segments.iter().zip(&self.bodies) {
             let mass = s.mass.value();
             if let (Some(p), Some((lin, ang))) = (world.pose(b), world.velocity(b)) {
+                let (lin, ang) = match frame {
+                    Some((at, (v, w))) => (lin - v - w.cross(p.position - at), ang - w),
+                    None => (lin, ang),
+                };
                 let local = p.rotation.inverse() * ang;
                 let i = s.inertia.map(|x| x.value());
                 let [a, b2, c] = i;

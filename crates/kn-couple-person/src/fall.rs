@@ -1,7 +1,9 @@
 //! Falling and lying still in the world (§4.1, §4.2): `kn-person-balance`'s [`Fall`] machine fed from the bodies,
 //! and the braced posture it asks for.
 //!
-//! Each step the person's state is sensed from the bodies ([`Person::sense`]) and the machine moves on. Standing, the
+//! Each step the person's state is sensed from the bodies ([`Person::sense`]) and the machine moves on. The body's
+//! kinetic energy is read over the ground it bears on, so a person lying on a moving deck lies still on it; a knock
+//! and the vertical speeds stay in the world (`docs/decisions.md` §377). Standing, the
 //! balance law ([`Person::standing_posture`]) is in charge. Falling and lying, every drive keeps the machine's share
 //! of its standing stiffness (15 %) at its damping ratio (0.7), and the protective reflex reaches both arms down and
 //! ahead along the fall, 45° below the horizontal, so the hands meet the ground first (Hsiao & Robinovitch 1998).
@@ -11,7 +13,7 @@ use kn_math::{DMat3, DQuat, DVec3, det};
 use kn_person_balance::fall::{Fall, Mode, Sense, State};
 use kn_person_balance::lipm::Stance;
 use kn_person_body::{Joint, Segment};
-use kn_physics::World;
+use kn_physics::{BodyId, World};
 
 use crate::hold::Posture;
 use crate::leg::Leg;
@@ -101,7 +103,7 @@ impl Person {
             impact_speed: impact,
             knock,
             spin,
-            kinetic: self.kinetic_per_kg(world),
+            kinetic: self.kinetic_per_kg_on(world, self.bearing(world)),
             facing_up: self.facing_up(world),
             height: if standing > 0.0 { (com.y - ground) / standing } else { 1.0 },
             captured: feet.iter().all(|f| *f) && along >= heel && along <= toe,
@@ -129,6 +131,30 @@ impl Person {
             l += d.cross(v - vc) * m + own * w;
         }
         if inertia.determinant().abs() > 1e-12 { inertia.inverse() * l } else { DVec3::ZERO }
+    }
+
+    /// The body the person bears on hardest, not one of their own: the ground they stand or lie on, whose motion
+    /// the senses read the body's own against (§377).
+    fn bearing(&self, world: &World) -> Option<BodyId> {
+        let mut touches = Vec::new();
+        let mut pushes: Vec<(BodyId, f64)> = Vec::new();
+        for &b in &self.bodies {
+            world.touches(b, &mut touches);
+            for t in touches.iter().filter(|t| !self.bodies.contains(&t.other)) {
+                let push = det::max(t.force.dot(t.normal), 0.0);
+                match pushes.iter_mut().find(|(o, _)| *o == t.other) {
+                    Some((_, sum)) => *sum += push,
+                    None => pushes.push((t.other, push)),
+                }
+            }
+        }
+        pushes
+            .into_iter()
+            .fold(None, |best: Option<(BodyId, f64)>, (b, p)| match best {
+                Some((_, q)) if q >= p => best,
+                _ => Some((b, p)),
+            })
+            .map(|(b, _)| b)
     }
 
     /// The trunk's forward axis dotted with up: positive face up.

@@ -16043,3 +16043,21 @@ and ±0.2 m still fall (the design asks for 0.30 m). Unchanged: ±0.1 m facing f
 
 **Estimates (no public source in hand):** the 20° cap on the legs' lean; the 0.7 of the feet's reach within which it
 lets go; its 0.2 m/s rate.
+
+## 377. The fall machine reads the body's energy over the ground it bears on (plan 1.33, part 18) (2026-12-18)
+
+**Context.** §362 fed the fall machine the body's kinetic energy per kilogram in the world. On a deck carried at
+3 m/s that is 4.5 J/kg before the body moves at all, thirty times §4.2's 0.15 J/kg for lying still, so a person
+knocked down on a moving truck or ship would never lie still, and so never get up.
+
+**Decision.** The kinetic energy is read over the body the person bears on hardest (the other body their segments'
+contacts push on most, summed per body): each segment's velocity less that body's at the segment's centre, its rate
+of turn less that body's. With no contact it is the world's. The knock (the trunk's change of velocity less
+gravity's) stays in the world: a deck's own acceleration is a knock to the body only through the feet, and §363's
+spike case reads it so (0.125 m/s, far under 2.2 m/s). The vertical speeds (drop, impact) stay in the world, as the
+decks here move level.
+
+**Checked.** A new test brings the deck to 3 m/s at 0.5 m/s² with the person standing (no step), carries it on for a
+second, and pushes 200 N·s at the pelvis: the person lies still 1.18 s after the push (on still ground, 1.23 s);
+with the world's energy the machine never leaves Falling in 3 s. PER-02 (c), the deck rides and the sweep are
+unchanged.

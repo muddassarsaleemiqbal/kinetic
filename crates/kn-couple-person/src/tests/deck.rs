@@ -275,3 +275,34 @@ fn per03b_crane_sway_wide_side_on() {
     assert_eq!(r.steps, 0, "{r:?}");
     assert!(!r.fell, "{r:?}");
 }
+
+/// PER-02 (c) on a deck carried at 3 m/s: the fall machine reads the body's motion over the deck, so a person knocked
+/// over on it lies still on it as on the ground (§377); over the world they would never be still.
+#[test]
+fn per02c_lying_still_on_a_moving_deck() {
+    let facing = DVec3::X;
+    let mut d = on_deck(0.75, facing, None, Settings::default().substeps);
+    let rate = 1.0 / d.world.settings().step.value();
+    for _ in 0..240 {
+        d.step(0.0, facing);
+    }
+    // Brought up to 3 m/s at 0.5 m/s², then carried on for a second.
+    for n in 1..=(7 * 240_u32) {
+        d.step((0.5 * f64::from(n) / rate).min(3.0), facing);
+    }
+    assert_eq!(d.person.fall_state(), kn_person_balance::fall::State::Standing);
+    assert_eq!(d.person.steps_taken(), 0);
+    let pelvis = d.person.body(Segment::Pelvis).expect("pelvis");
+    let at = d.world.pose(pelvis).expect("pose").position;
+    d.world.apply_force(pelvis, DVec3::X * 200.0 * rate, at);
+    let mut lying = None;
+    for n in 1..=(3 * 240_u32) {
+        d.step(3.0, facing);
+        if lying.is_none() && matches!(d.person.fall_state(), kn_person_balance::fall::State::Lying { .. }) {
+            lying = Some(f64::from(n) / rate);
+        }
+    }
+    let speed = d.person.centre_of_mass(&d.world).1.x;
+    eprintln!("on a deck at 3 m/s: lying at {lying:?} s, the centre of mass at {speed:.3} m/s");
+    assert!(lying.is_some_and(|t| t <= 3.0), "{lying:?}");
+}
